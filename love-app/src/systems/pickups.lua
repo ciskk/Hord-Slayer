@@ -546,15 +546,6 @@ function M.update(world, player, playerMod, dt60, audioMod, worldMod, opts)
         if tier == "BOSS" and opts and opts.onBossChestCollected then
           opts.onBossChestCollected(world, worldMod)
         end
-        if worldMod and worldMod.announce then
-          if evoText then
-            worldMod.announce(world, "ARMA EVOLUÍDA: " .. evoText, { 1.0, 0.84, 0.25 }, 3.2)
-          elseif tier == "LEGENDARY_ALTAR" then
-            worldMod.announce(world, "BAÚ DO ALTAR! HP CHEIO + " .. tostring(goldBonus) .. " OURO", { 1.0, 0.84, 0.25 }, 2.6)
-          else
-            worldMod.announce(world, "BAÚ ENCONTRADO! +" .. tostring(goldBonus) .. " OURO", { 0.96, 0.78, 0.25 }, 2.2)
-          end
-        end
         if audioMod and audioMod.play then audioMod.play(evoText and "evolution" or "chest_fanfare") end
         table.remove(chests, i)
       end

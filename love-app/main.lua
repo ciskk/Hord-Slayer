@@ -5382,8 +5382,6 @@ local function pickLevelUpCard(idx)
   if ch then
     local evos = playerMod.applyUpgradeEffect(ch.id, playerMod.player)
     if evos and #evos > 0 then
-      local evoName = i18n.t("evolutions." .. tostring(evos[1]) .. ".name")
-      worldMod.announce(world, i18n.t("match.upgrade.evolvedBanner", { name = evoName }), { 1.0, 0.85, 0.2 }, 3.0)
       if activeAudio() then activeAudio().play("evolution", 1.0, { noJitter = true }) end
     else
       if activeAudio() then activeAudio().play("card_select", 1.0, { noJitter = true }) end
@@ -5417,8 +5415,7 @@ local function autoCompleteLevelUps()
   if not levelUpModal.canAcceptInput() then return end
   local n = world.pendingLevelUps or 1
   local p = playerMod.player
-  local applied = 0
-  local evolvedNames = {}
+  local hasEvolution = false
   for i = 1, n do
     local choices = (i == 1 and world.levelUpChoices and #world.levelUpChoices > 0)
       and world.levelUpChoices
@@ -5426,11 +5423,8 @@ local function autoCompleteLevelUps()
     local pick = pickBestAutoChoice(choices, p)
     if pick then
       local evos = playerMod.applyUpgradeEffect(pick.id, p)
-      applied = applied + 1
       if evos and #evos > 0 then
-        for _, eid in ipairs(evos) do
-          evolvedNames[#evolvedNames + 1] = i18n.t("evolutions." .. tostring(eid) .. ".name")
-        end
+        hasEvolution = true
       end
     end
   end
@@ -5439,13 +5433,9 @@ local function autoCompleteLevelUps()
   world.levelUpChoices = nil
   world.bossRewardContext = nil
   world.postScreenSlowMoTimer = 18
-  if #evolvedNames > 0 then
-    worldMod.announce(world, i18n.t("match.upgrade.evolvedBanner", { name = table.concat(evolvedNames, ", ") }), { 1.0, 0.85, 0.2 }, 3.0)
+  if hasEvolution then
     if activeAudio() then activeAudio().play("evolution", 1.0, { noJitter = true }) end
   else
-    if applied > 0 then
-      worldMod.announce(world, i18n.t("match.upgrade.autoSummary", { count = applied }), { 0.0, 0.96, 0.83 }, 2.2)
-    end
     if activeAudio() then activeAudio().play("card_select", 1.0, { noJitter = true }) end
   end
 end

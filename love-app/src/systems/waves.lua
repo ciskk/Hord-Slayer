@@ -319,9 +319,6 @@ function M.onBossDefeated(world, worldMod, spawner, boss, audioMod)
     world.isWavePaused = true
     world.waitingForBossChest = true
     pickups.spawnChest(world, bx, by, true, "BOSS")
-    if worldMod and worldMod.announce then
-      worldMod.announce(world, "ABRA O BAÚ DO CHEFE PARA CONTINUAR!", { 1.0, 0.84, 0.25 }, 4.5)
-    end
   end
 end
 
@@ -334,9 +331,6 @@ function M.onBossChestCollected(world, worldMod)
   world.postScreenSlowMoTimer = 18
   local regionIdx = ((world.bossesDefeated or 1) % #M.HORDE_REGIONS) + 1
   world.arenaTheme = M.HORDE_REGIONS[regionIdx]
-  if worldMod and worldMod.announce then
-    worldMod.announce(world, "NOVA REGIÃO: " .. world.arenaTheme, { 0.45, 0.90, 0.65 }, 2.8)
-  end
 end
 
 M.completeBossEncounter = M.onBossDefeated
@@ -405,9 +399,6 @@ function M.update(world, worldMod, spawner, player, dt60, audioMod, cam)
         local sx, sy = spawner.getOffscreenSpawnPoint(player, cam, nil, 96, 148)
         spawner.spawnEnemy(world, worldMod, s.type, sx, sy, { emergeTimer = em, emergeDuration = em })
       end
-      if worldMod and worldMod.announce then
-        worldMod.announce(world, "MINIBOSS: " .. (s.label or s.type), { 0.98, 0.55, 0.22 }, 2.6)
-      end
       if audioMod and audioMod.play then audioMod.play("barbarian_roar") end
       break
     end
@@ -417,9 +408,6 @@ function M.update(world, worldMod, spawner, player, dt60, audioMod, cam)
   if world.hordeSeconds >= (world.nextEncircleTime or 32) then
     world.nextEncircleTime = (world.nextEncircleTime or 32) + 25
     spawner.spawnEncirclementRing(world, worldMod, player, 14 + min(12, world.waveLevel * 2), 460, cam)
-    if worldMod and worldMod.announce then
-      worldMod.announce(world, "ENCIRCLEMENT SWARM!", { 0.95, 0.35, 0.35 }, 2.0)
-    end
   end
 
   -- 3. Regular continuous wave spawning (progressive % unlocking, retirement & arena filter)

@@ -186,25 +186,12 @@ function M.new(opts)
     modalTransitionAlpha = 0,
     showPerfOverlay = false,
 
-    -- Banner / Toast announcement
-    announcement = nil,
-
     -- Unit-test / telemetry counters
     lastPlayerDamageBreakdown = nil,
   }
 
   M.world = w
   return w
-end
-
-function M.announce(w, text, color, durationSec)
-  if not w then return end
-  w.announcement = {
-    text = text,
-    color = color or { 0.96, 0.78, 0.25 },
-    timer = durationSec or 2.8,
-    maxTimer = durationSec or 2.8,
-  }
 end
 
 return M

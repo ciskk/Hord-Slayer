@@ -142,14 +142,6 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod)
       world.comboKills = 0
     end
   end
-
-  -- Announcement toast decay
-  if world.announcement then
-    world.announcement.timer = world.announcement.timer - dt60 / 60
-    if world.announcement.timer <= 0 then
-      world.announcement = nil
-    end
-  end
 end
 
 return M

@@ -1542,20 +1542,6 @@ local function drawHudInner(world, player, viewW, viewH, opts)
   -- Bottom-Right 5-Hero Diegetic ULT Medallion
   drawUltMedallion(viewW, viewH, player, mode, safe, opts.onUltTap)
 
-  -- World Announcement Banner
-  if world.announcement and world.announcement.text then
-    local an = world.announcement
-    local alpha = min(1, max(0, (an.timer or 1) / 0.5))
-    local col = an.color or { 1.0, 0.85, 0.3 }
-    local bw = min(viewW - 36, 460)
-    local bx = (viewW - bw) * 0.5
-    local by = ctxY + (altarActive and 56 or 28)
-    theme.drawChamferedPanel(bx, by, bw, 32, 6, { 0.04, 0.055, 0.11, 0.90 * alpha }, { col[1], col[2], col[3], 0.85 * alpha }, 1.4)
-    lg.setFont(theme.font("cinzel", isPortrait and 10.5 or 12))
-    lg.setColor(col[1], col[2], col[3], alpha)
-    lg.printf(tostring(an.text):upper(), bx + 10, by + 9, bw - 20, "center")
-  end
-
   -- Mobile Blood Altar Touch Button (HIDDEN on Desktop!)
   if (mode ~= "desktop" or opts.forceMobileAltarBtn) and altar and altar.state == "SPAWNED" then
     local dx, dy = player.x - altar.x, player.y - altar.y
