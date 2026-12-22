@@ -21,3 +21,19 @@ keystore.properties
 # Migracoes pontuais ja aplicadas; nao sao ferramentas de manutencao
 /scripts/update-card-effects.mjs
 /scripts/update-card-copy.mjs
+
+# LOVE2D — perfis temporarios de Chrome (scripts em love-app/tools/)
+love-app/.chrome-*-tmp/
+love-app/.tmp_chrome_baker/
+
+# LOVE2D — builds, empacotamento local e assinaturas
+love-app/dist/
+love-app/packaging/build/
+love-app/packaging/tools/
+love-app/packaging/generated/
+love-app/packaging/keystore/
+
+# LOVE2D — capturas locais de QA visual
+love-app/qa_captures/
+love-app/qa_compare/
+love-app/qa_reference/

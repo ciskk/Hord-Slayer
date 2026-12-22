@@ -1,5 +1,8 @@
 # ⚔️ Hord Slayer
 
+> [!IMPORTANT]
+> **Versão ativa em desenvolvimento:** O projeto migrou para a engine **LÖVE2D (Lua / LÖVE 11.5)** na pasta **`love-app/`** para alcançar desempenho nativo no PC e Android. Os arquivos HTML5/Canvas na raiz (`index.html`, `src/`, `css/`, `style.css`) são mantidos apenas como referência legada (somente leitura) — consulte [`AGENTS.md`](AGENTS.md) antes de qualquer alteração.
+
 <p align="center">
   <img src="https://img.shields.io/badge/Tecnologia-HTML5%20%7C%20Canvas%202D-E34F26?style=for-the-badge&logo=html5&logoColor=white" alt="HTML5 Canvas 2D" />
   <img src="https://img.shields.io/badge/Linguagem-JavaScript%20(ES6%2B)-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript ES6" />
