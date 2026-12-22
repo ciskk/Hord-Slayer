@@ -3662,6 +3662,7 @@ local function stepWorldSimulation(dt60, qaAutoPick)
   if not qaAutoPick and (world.pendingLevelUps or 0) > 0 and not world.isLevelUpOpen and not playerMod.isInUninterruptibleState(p) then
     world.isLevelUpOpen = true
     world.levelUpChoices = playerMod.generateUpgradeChoices(p, 3)
+    levelUpModal.onOpen()
   end
 
   weapons.fireWeapons(world, p, playerMod, dt60, audioMod, cam, combat, onEnemyKilled, input)
@@ -5072,13 +5073,43 @@ local function formatTime(sec)
   return string.format("%02d:%02d", m, s)
 end
 
+local function pickBestAutoChoice(choices, p)
+  if not choices or #choices == 0 then return nil end
+  local best, bestScore = choices[1], -1
+  for _, c in ipairs(choices) do
+    local score = 0
+    local isDestiny = c.isDestinyCard or (c.rarity == "card-cursed") or (c.category == "DESTINY")
+    if isDestiny then
+      score = -100
+    else
+      if c.rarity == "card-legendary" or c.rarity == "legendary" then score = 30
+      elseif c.rarity == "card-rare" or c.rarity == "rare" then score = 20
+      else score = 10
+      end
+      if playerMod.isSynergyIngredient and playerMod.isSynergyIngredient(c.id, p) then
+        score = score + 50
+      end
+      if c.category == "WEAPON" then
+        score = score + 5
+      end
+    end
+    if score > bestScore then
+      bestScore = score
+      best = c
+    end
+  end
+  return best
+end
+
 local function pickLevelUpCard(idx)
   if not world or not world.isLevelUpOpen or not world.levelUpChoices then return end
+  if not levelUpModal.canAcceptInput() then return end
   local ch = world.levelUpChoices[idx]
   if ch then
     local evos = playerMod.applyUpgradeEffect(ch.id, playerMod.player)
     if evos and #evos > 0 then
-      worldMod.announce(world, "EVOLVED: " .. evos[1], { 1.0, 0.85, 0.2 }, 3.0)
+      local evoName = i18n.t("evolutions." .. tostring(evos[1]) .. ".name")
+      worldMod.announce(world, i18n.t("match.upgrade.evolvedBanner", { name = evoName }), { 1.0, 0.85, 0.2 }, 3.0)
       if activeAudio() then activeAudio().play("evolution", 1.0, { noJitter = true }) end
     else
       if activeAudio() then activeAudio().play("card_select", 1.0, { noJitter = true }) end
@@ -5086,6 +5117,7 @@ local function pickLevelUpCard(idx)
     world.pendingLevelUps = math_max(0, (world.pendingLevelUps or 1) - 1)
     if world.pendingLevelUps > 0 then
       world.levelUpChoices = playerMod.generateUpgradeChoices(playerMod.player, 3)
+      levelUpModal.onChoicesChanged()
     else
       world.isLevelUpOpen = false
       world.levelUpChoices = nil
@@ -5097,20 +5129,35 @@ end
 
 local function rerollLevelUpCards()
   if not world or not world.isLevelUpOpen then return end
+  if not levelUpModal.canAcceptInput() then return end
   local p = playerMod.player
   if (p.rerolls or 0) <= 0 then return end
   p.rerolls = p.rerolls - 1
   world.levelUpChoices = playerMod.generateUpgradeChoices(p, 3)
-  if activeAudio() then activeAudio().play("level", 1.0, { noJitter = true }) end
+  levelUpModal.onChoicesChanged()
+  if activeAudio() then activeAudio().play("warp", 0.55, { noJitter = true }) end
 end
 
 local function autoCompleteLevelUps()
   if not world or not world.isLevelUpOpen then return end
+  if not levelUpModal.canAcceptInput() then return end
   local n = world.pendingLevelUps or 1
-  for _ = 1, n do
-    local choices = playerMod.generateUpgradeChoices(playerMod.player, 3)
-    if choices[1] then
-      playerMod.applyUpgradeEffect(choices[1].id, playerMod.player)
+  local p = playerMod.player
+  local applied = 0
+  local evolvedNames = {}
+  for i = 1, n do
+    local choices = (i == 1 and world.levelUpChoices and #world.levelUpChoices > 0)
+      and world.levelUpChoices
+      or playerMod.generateUpgradeChoices(p, 3)
+    local pick = pickBestAutoChoice(choices, p)
+    if pick then
+      local evos = playerMod.applyUpgradeEffect(pick.id, p)
+      applied = applied + 1
+      if evos and #evos > 0 then
+        for _, eid in ipairs(evos) do
+          evolvedNames[#evolvedNames + 1] = i18n.t("evolutions." .. tostring(eid) .. ".name")
+        end
+      end
     end
   end
   world.pendingLevelUps = 0
@@ -5118,7 +5165,15 @@ local function autoCompleteLevelUps()
   world.levelUpChoices = nil
   world.bossRewardContext = nil
   world.postScreenSlowMoTimer = 18
-  if activeAudio() then activeAudio().play("level", 1.0, { noJitter = true }) end
+  if #evolvedNames > 0 then
+    worldMod.announce(world, i18n.t("match.upgrade.evolvedBanner", { name = table.concat(evolvedNames, ", ") }), { 1.0, 0.85, 0.2 }, 3.0)
+    if activeAudio() then activeAudio().play("evolution", 1.0, { noJitter = true }) end
+  else
+    if applied > 0 then
+      worldMod.announce(world, i18n.t("match.upgrade.autoSummary", { count = applied }), { 0.0, 0.96, 0.83 }, 2.2)
+    end
+    if activeAudio() then activeAudio().play("card_select", 1.0, { noJitter = true }) end
+  end
 end
 
 local function returnToMenu()
@@ -7848,10 +7903,16 @@ function love.keypressed(key, scancode, isrepeat)
   end
 
   if world and world.isLevelUpOpen then
+    local nChoices = world.levelUpChoices and #world.levelUpChoices or 0
     if key == "1" or key == "kp1" then pickLevelUpCard(1)
     elseif key == "2" or key == "kp2" then pickLevelUpCard(2)
     elseif key == "3" or key == "kp3" then pickLevelUpCard(3)
     elseif key == "r" then rerollLevelUpCards()
+    elseif key == "left" or key == "a" then levelUpModal.moveFocus(-1, nChoices)
+    elseif key == "right" or key == "d" then levelUpModal.moveFocus(1, nChoices)
+    elseif key == "return" or key == "kpenter" or key == "space" then
+      local fi = levelUpModal.getFocusIndex()
+      if fi > 0 then pickLevelUpCard(fi) end
     end
     return
   end

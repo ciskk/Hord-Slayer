@@ -355,6 +355,82 @@ function M.isSynergyIngredient(upgradeId, p)
   return false
 end
 
+function M.getSynergyTargets(upgradeId, p)
+  p = p or player
+  local targets = {}
+  local function pushTarget(evoId, weaponId, passiveId, willBeReady)
+    targets[#targets + 1] = {
+      evoId = evoId,
+      weaponId = weaponId,
+      passiveId = passiveId,
+      willBeReady = willBeReady == true,
+    }
+  end
+  if upgradeId == "armor" then
+    local wH = findWeapon(p, "HAMMER")
+    if wH and not p.evolvedHammer then
+      pushTarget("evolved_hammer", "HAMMER", "armor", (wH.count or 1) >= 3)
+    end
+    if (p.auraLvl or 0) > 0 and not p.evolvedAura then
+      pushTarget("evolved_aura", "AURA", "armor", (p.auraLvl or 0) >= 5)
+    end
+  elseif upgradeId == "wings" then
+    local wS = findWeapon(p, "SWORD")
+    if wS and not p.evolvedSword then
+      pushTarget("evolved_sword", "SWORD", "wings", (wS.count or 1) >= 4)
+    end
+    if (p.orbitals or 0) > 0 and not p.evolvedOrbitals then
+      pushTarget("evolved_orbitals", "ORBITALS", "wings", (p.orbitals or 0) >= 3)
+    end
+  elseif upgradeId == "dmg" then
+    local wSt = findWeapon(p, "STAFF")
+    if wSt and not p.evolvedStaff then
+      pushTarget("evolved_staff", "STAFF", "dmg", (wSt.count or 1) >= 3)
+    end
+    if (p.axeCount or 0) > 0 and not p.evolvedAxe then
+      pushTarget("evolved_axe", "AXE", "dmg", (p.axeCount or 0) >= 3)
+    end
+  elseif upgradeId == "frost_passive" then
+    local wP = findWeapon(p, "POTION")
+    if wP and not p.evolvedPotion then
+      pushTarget("evolved_potion", "POTION", "frost_passive", (wP.count or 1) >= 3 and ((p.slowChance or 0) + 0.06) >= 0.15)
+    end
+  elseif upgradeId == "hammer_crush" then
+    if p.hasArmorPassive and not p.evolvedHammer then
+      local wH = findWeapon(p, "HAMMER")
+      pushTarget("evolved_hammer", "HAMMER", "armor", ((wH and wH.count or 1) + 1) >= 3)
+    end
+  elseif upgradeId == "sword_extra" then
+    if p.hasWingsPassive and not p.evolvedSword then
+      local wS = findWeapon(p, "SWORD")
+      pushTarget("evolved_sword", "SWORD", "wings", ((wS and wS.count or 1) + 1) >= 4)
+    end
+  elseif upgradeId == "staff_projectiles" then
+    if p.hasPowerPassive and not p.evolvedStaff then
+      local wSt = findWeapon(p, "STAFF")
+      pushTarget("evolved_staff", "STAFF", "dmg", ((wSt and wSt.count or 1) + 1) >= 3)
+    end
+  elseif upgradeId == "potion_volley" then
+    if (p.slowChance or 0) >= 0.15 and not p.evolvedPotion then
+      local wP = findWeapon(p, "POTION")
+      pushTarget("evolved_potion", "POTION", "frost_passive", ((wP and wP.count or 1) + 1) >= 3)
+    end
+  elseif upgradeId == "axe_extra" then
+    if p.hasPowerPassive and not p.evolvedAxe then
+      pushTarget("evolved_axe", "AXE", "dmg", ((p.axeCount or 0) + 1) >= 3)
+    end
+  elseif upgradeId == "aura" then
+    if p.hasArmorPassive and not p.evolvedAura then
+      pushTarget("evolved_aura", "AURA", "armor", ((p.auraLvl or 0) + 1) >= 5)
+    end
+  elseif upgradeId == "orbitals" then
+    if p.hasWingsPassive and not p.evolvedOrbitals then
+      pushTarget("evolved_orbitals", "ORBITALS", "wings", ((p.orbitals or 0) + 1) >= 3)
+    end
+  end
+  return targets
+end
+
 function M.isInUninterruptibleState(p)
   p = p or player
   return (p.dashDuration or 0) > 0 or (p.ignisDashDuration or 0) > 0 or (p.invisTimer or 0) > 0

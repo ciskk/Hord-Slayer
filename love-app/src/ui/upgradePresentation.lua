@@ -66,6 +66,8 @@ function M.formatUpgradeEffect(eff)
   elseif mode == "relative" then
     local pct = (after / before - 1) * 100
     valStr = (pct >= 0 and "+" or "−") .. roundNum(abs(pct)) .. "%"
+  elseif mode == "value" then
+    valStr = unitValue(after, unit)
   else -- amount
     local prefix = (after >= 0) and "+" or "−"
     valStr = prefix .. roundNum(abs(after))
@@ -90,6 +92,10 @@ function M.getUpgradePresentation(id, state)
     if type(before) ~= "number" or before <= 0 then return end
     effects[#effects + 1] = { kind = kind or "bonus", key = key, before = before, after = after, mode = "relative" }
   end
+  local function directValue(key, after, unit, kind)
+    if type(after) ~= "number" then return end
+    effects[#effects + 1] = { kind = kind or "bonus", key = key, after = after, unit = unit or "", mode = "value" }
+  end
   local function wDamage(wtype)
     local b = (findW(state, wtype) or {}).damageMult or 1.0
     local a = (findW(nextState, wtype) or {}).damageMult or 1.0
@@ -112,11 +118,22 @@ function M.getUpgradePresentation(id, state)
   end
 
   local progress = ""
+  local isNewUnlock = false
+  local levelCurrent, levelNext, levelMax = nil, nil, nil
   if id == "axe_speed" then
     relative("rotation", state.axeSpinSpeed or 0.085, nextState.axeSpinSpeed or 0.085)
     relative("weaponDamage", state.axeDamageMult or 1.0, nextState.axeDamageMult or 1.0)
   elseif id == "axe_extra" then
-    progress = counts("axes", state.axeCount or 0, nextState.axeCount or 0, 3)
+    local bLvl = state.axeCount or 0
+    local aLvl = nextState.axeCount or 0
+    levelCurrent, levelNext, levelMax = bLvl, aLvl, 3
+    isNewUnlock = (bLvl == 0)
+    if isNewUnlock then
+      directValue("axes", aLvl)
+      progress = i18n.t("cards.limit", { value = roundNum(3) })
+    else
+      progress = counts("axes", bLvl, aLvl, 3)
+    end
   elseif id == "axe_radius" then
     change("radius", state.axeRadius or 56, nextState.axeRadius or 56)
     relative("weaponDamage", state.axeDamageMult or 1.0, nextState.axeDamageMult or 1.0)
@@ -124,6 +141,7 @@ function M.getUpgradePresentation(id, state)
   elseif id == "potion_volley" then
     local bw = (findW(state, "POTION") or {}).count or 1
     local aw = (findW(nextState, "POTION") or {}).count or 1
+    levelCurrent, levelNext, levelMax = bw, aw, 4
     progress = counts("flasks", bw, aw, 4)
   elseif id == "potion_potency" then
     wDamage("POTION")
@@ -131,6 +149,7 @@ function M.getUpgradePresentation(id, state)
   elseif id == "staff_projectiles" then
     local bw = (findW(state, "STAFF") or {}).count or 1
     local aw = (findW(nextState, "STAFF") or {}).count or 1
+    levelCurrent, levelNext, levelMax = bw, aw, 5
     progress = counts("spheres", bw, aw, 5)
   elseif id == "staff_pierce" then
     change("pierce", 2 + (state.staffPierceBonus or 0), 2 + (nextState.staffPierceBonus or 0))
@@ -139,6 +158,7 @@ function M.getUpgradePresentation(id, state)
   elseif id == "sword_extra" then
     local bw = (findW(state, "SWORD") or {}).count or 1
     local aw = (findW(nextState, "SWORD") or {}).count or 1
+    levelCurrent, levelNext, levelMax = bw, aw, 5
     progress = counts("swords", bw, aw, 5)
   elseif id == "sword_speed" then
     relative("flightSpeed", playerMod.swordFlightSpeed(findW(state, "SWORD"), state.evolvedSword), playerMod.swordFlightSpeed(findW(nextState, "SWORD"), nextState.evolvedSword))
@@ -146,6 +166,7 @@ function M.getUpgradePresentation(id, state)
   elseif id == "hammer_crush" then
     local bc = (findW(state, "HAMMER") or {}).count or 1
     local ac = (findW(nextState, "HAMMER") or {}).count or 1
+    levelCurrent, levelNext, levelMax = bc, ac, 4
     change("reach", 78 + (bc - 1) * 12, 78 + (ac - 1) * 12)
     wDamage("HAMMER")
     progress = i18n.t("cards.level", { current = bc, next = ac, max = 4 })
@@ -179,11 +200,27 @@ function M.getUpgradePresentation(id, state)
   elseif id == "aura" then
     local bLvl = state.auraLvl or 0
     local aLvl = nextState.auraLvl or 0
-    change("radius", (bLvl > 0) and (65 + bLvl * 18) or 0, 65 + aLvl * 18)
-    change("pulseDamage", (state.damage or 25) * 0.45 * bLvl, (state.damage or 25) * 0.45 * aLvl)
+    levelCurrent, levelNext, levelMax = bLvl, aLvl, 5
+    isNewUnlock = (bLvl == 0)
+    if isNewUnlock then
+      directValue("radius", 65 + aLvl * 18)
+      directValue("pulseDamage", (state.damage or 25) * 0.45 * aLvl)
+    else
+      change("radius", 65 + bLvl * 18, 65 + aLvl * 18)
+      change("pulseDamage", (state.damage or 25) * 0.45 * bLvl, (state.damage or 25) * 0.45 * aLvl)
+    end
     progress = i18n.t("cards.level", { current = bLvl, next = aLvl, max = 5 })
   elseif id == "orbitals" then
-    progress = counts("bibles", state.orbitals or 0, nextState.orbitals or 0, 3)
+    local bLvl = state.orbitals or 0
+    local aLvl = nextState.orbitals or 0
+    levelCurrent, levelNext, levelMax = bLvl, aLvl, 3
+    isNewUnlock = (bLvl == 0)
+    if isNewUnlock then
+      directValue("bibles", aLvl)
+      progress = i18n.t("cards.limit", { value = roundNum(3) })
+    else
+      progress = counts("bibles", bLvl, aLvl, 3)
+    end
   elseif id == "armor" or id == "destiny_titan" then
     change("maxHealth", state.maxHp or 120, nextState.maxHp or 120)
     change("health", state.hp or 120, nextState.hp or 120)
@@ -227,6 +264,10 @@ function M.getUpgradePresentation(id, state)
     effects = effects,
     progress = progress,
     summary = table.concat(lines, "\n"),
+    isNewUnlock = isNewUnlock,
+    levelCurrent = levelCurrent,
+    levelNext = levelNext,
+    levelMax = levelMax,
   }
 end
 
