@@ -1857,14 +1857,17 @@ local function runUnitAssertions()
     pickups.spawnGem(pW, 10, 0, 6)
     assert(#pW.gems == 1 and pW.gems[1].value == 8 and pW.gems[1].color == "#f1c40f", "gem merge promotes to gold tier")
 
-    -- CLOCK drop triggers global freeze = 240; HEART heals; drop expiration removes <= 0
-    pickups.spawnDrop(pW, 0, 0, "CLOCK", 1)
+    -- MAGNET/CLOCK drops removed; HEART heals; GOLD adds gold; drop expiration removes <= 0
+    assert(pickups.spawnDrop(pW, 0, 0, "CLOCK", 1) == nil, "CLOCK drop should be removed")
+    assert(pickups.spawnDrop(pW, 0, 0, "MAGNET", 1) == nil, "MAGNET drop should be removed")
+    pW.goldEarned = 0
     pickups.spawnDrop(pW, 0, 0, "HEART", 1)
-    local expDrop = pickups.spawnDrop(pW, 500, 500, "MAGNET", 1)
+    pickups.spawnDrop(pW, 0, 0, "GOLD", 4)
+    local expDrop = pickups.spawnDrop(pW, 500, 500, "GOLD", 4)
     expDrop.life = 1
     pickups.update(pW, uP, playerMod, 1.5, nil, worldMod, {})
-    assert((pW.freezeTimer or 0) == 240, "CLOCK sets world.freezeTimer = 240")
     assert(uP.hp > 50, "HEART heals player")
+    assert((pW.goldEarned or 0) >= 4, "GOLD increases world.goldEarned")
     assert(#pW.drops == 0, "expired drop removed")
 
     -- Chest ballistic bounce physics -> rests cleanly
@@ -1921,7 +1924,7 @@ local function runUnitAssertions()
     local vl = bossRegistry.getBossModule(1)
     assert(vl and type(vl.init) == "function" and type(vl.update) == "function" and type(vl.draw) == "function", "vampireLord module valid")
 
-    local b = { x = 0, y = 0, radius = 38, hp = 28000, maxHp = 28000, dmg = 81, facing = 1 }
+    local b = { x = 0, y = 0, radius = 38, hp = 28000, maxHp = 28000, dmg = 49, facing = 1 }
     vl.init(b, nil)
     assert(b.titleMaxTimer == 180 and b.hasTriggeredTitle == false and b.cleaveProgress == 0 and b.afterImages == b.afterimages, "FSM fields initialized")
 
@@ -4563,6 +4566,12 @@ function love.load(args)
     onOpenAchievements = function(tab)
       achievementsScreen.open(tab or "JOURNEY")
       uiScreen = "ACHIEVEMENTS"
+    end,
+    onOpenSettings = function()
+      pauseModal.openHomeSettings()
+    end,
+    onQuit = function()
+      love.event.quit()
     end
   })
   talentsScreen.setOnClose(function() uiScreen = "CHAR_SELECT" end)
@@ -4917,6 +4926,9 @@ function love.update(dt)
 
   if uiScreen == "CHAR_SELECT" then
     charSelectScreen.update(dt)
+    if pauseModal.isHomeSettingsOpen() then
+      pauseModal.update(dt)
+    end
     return
   elseif uiScreen == "TALENTS" then
     talentsScreen.update(dt)
@@ -6328,9 +6340,10 @@ function love.draw()
             { x = 125,  y = -30, value = 80, tier = 4, color = "#e056fd", radius = 10.5, isSuper = true, pulseOffset = 1.4 },
           },
           drops = {
-            { x = -135, y = 42, kind = "HEART", life = 900 },
-            { x = -65,  y = 42, kind = "MAGNET", life = 900 },
-            { x = 5,    y = 42, kind = "CLOCK", life = 900 },
+            { x = -135, y = 42, kind = "HEART", value = 1, life = 900 },
+            { x = -65,  y = 42, kind = "HEART", value = 2, life = 900 },
+            { x = 5,    y = 42, kind = "GOLD", value = 4, life = 900 },
+            { x = 68,   y = 42, kind = "GOLD", value = 18, life = 900 },
           },
           worldProps = {},
           particles = {
@@ -7616,7 +7629,7 @@ function love.draw()
 
     local captured = postfx.beginWorldCapture(w, h, stasisPreset ~= nil)
     drawWorldScene()
-    if world and (world.isGameOver or world.chestModal ~= nil) then
+    if world and (world.isGameOver or world.chestModal ~= nil or world.isLevelUpOpen) then
       -- Blur frozen arena + HUD together behind Game Over / Chest modal (exact HTML5 parity)
       if world.isGameOver then
         deathAnimation.drawScreenOverlay(world, w, h)
@@ -7652,7 +7665,7 @@ function love.draw()
         end
       end
     end
-    if not deathAnimation.isActive(world) and not (world and (world.isGameOver or world.chestModal))
+    if not deathAnimation.isActive(world) and not (world and (world.isGameOver or world.chestModal or world.isLevelUpOpen))
       and not cam.matchIntro.active and not isAnyBossDying then
       joystickRenderer.draw(input.stick, tFrame)
     end
@@ -7733,7 +7746,11 @@ local function handleFocusLost()
 end
 
 function love.focus(hasFocus)
-  if not hasFocus then handleFocusLost() end
+  if not hasFocus then
+    handleFocusLost()
+  else
+    audio.checkOutputDevice(true)
+  end
 end
 
 function love.visible(isVisible)
@@ -7774,6 +7791,12 @@ function love.keypressed(key, scancode, isrepeat)
 
   -- Menu Screens
   if uiScreen == "CHAR_SELECT" then
+    if pauseModal.isHomeSettingsOpen() then
+      if key == "escape" then
+        pauseModal.handleHomeSettingsEscape()
+      end
+      return
+    end
     charSelectScreen.keypressed(key)
     return
   elseif uiScreen == "TALENTS" then
@@ -7858,6 +7881,8 @@ function love.mousemoved(x, y, dx, dy, istouch)
   if uiScreen == "CHAR_SELECT" then
     local w, h = love.graphics.getDimensions()
     charSelectScreen.mousemoved(x, y, w, h)
+  elseif uiScreen == "BESTIARY" then
+    bestiaryScreen.mousemoved(x, y)
   end
   if widgets.handlePointerMoved(x, y) then return end
   if uiScreen == "TALENTS" then talentsScreen.mousemoved(x, y) end
@@ -7887,6 +7912,12 @@ function love.wheelmoved(wx, wy)
     pauseModal.wheelmoved(mx, my, wx, wy)
     return
   end
+  if uiScreen == "CHAR_SELECT" then
+    if not pauseModal.isHomeSettingsOpen() then
+      charSelectScreen.wheelmoved(wx, wy)
+    end
+    return
+  end
   if uiScreen == "TALENTS" then talentsScreen.wheelmoved(wx, wy)
   elseif uiScreen == "BESTIARY" then bestiaryScreen.wheelmoved(wx, wy)
   elseif uiScreen == "ACHIEVEMENTS" then achievementsScreen.wheelmoved(wx, wy)
@@ -7895,9 +7926,17 @@ end
 
 function love.mousepressed(x, y, btn, istouch)
   if istouch or qa.isActive() then return end
+  if btn == 1 and uiScreen == "BESTIARY" and not devConsoleModal.isOpen() then
+    bestiaryScreen.mousepressed(x, y, btn)
+  end
   if btn == 1 and widgets.handlePointerPressed(x, y) then return end
   if devConsoleModal.isOpen() then return end
-  if uiScreen == "CHAR_SELECT" then charSelectScreen.mousepressed(x, y, btn); return end
+  if uiScreen == "CHAR_SELECT" then
+    if not pauseModal.isHomeSettingsOpen() then
+      charSelectScreen.mousepressed(x, y, btn)
+    end
+    return
+  end
   if uiScreen == "TALENTS" then talentsScreen.mousepressed(x, y, btn); return end
   if uiScreen ~= "PLAYING" then return end
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
@@ -7911,6 +7950,7 @@ function love.mousereleased(x, y, btn, istouch)
   mobileAltarHolding = false
   widgets.handlePointerReleased()
   if uiScreen == "CHAR_SELECT" then charSelectScreen.mousereleased(x, y, btn) end
+  if uiScreen == "BESTIARY" then bestiaryScreen.mousereleased(x, y, btn) end
   if uiScreen == "TALENTS" then talentsScreen.mousereleased() end
   input.mousereleased(x, y, btn)
 end
@@ -7922,7 +7962,10 @@ function love.touchpressed(id, x, y)
     devConsoleModal.touchpressed(id, x, y)
     return
   end
-  if uiScreen == "CHAR_SELECT" then charSelectScreen.touchpressed(id, x, y)
+  if uiScreen == "CHAR_SELECT" then
+    if not pauseModal.isHomeSettingsOpen() then
+      charSelectScreen.touchpressed(id, x, y)
+    end
   elseif uiScreen == "TALENTS" then talentsScreen.touchpressed(id, x, y)
   elseif uiScreen == "BESTIARY" then bestiaryScreen.touchpressed(id, x, y)
   elseif uiScreen == "ACHIEVEMENTS" then achievementsScreen.touchpressed(id, x, y)
