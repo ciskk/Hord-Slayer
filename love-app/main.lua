@@ -7749,7 +7749,7 @@ function love.focus(hasFocus)
   if not hasFocus then
     handleFocusLost()
   else
-    audio.checkOutputDevice(true)
+    pcall(audio.checkOutputDevice, true)
   end
 end
 

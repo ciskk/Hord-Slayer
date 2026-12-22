@@ -29,6 +29,17 @@ local gemStreak = 0
 local lastGemTime = -10
 local srcFilterCache = {}
 
+local function applyFilterToVoice(src, mode)
+  if srcFilterCache[src] == mode then return end
+  srcFilterCache[src] = mode
+  local spec = FILTER_PARAMS[mode]
+  if spec then
+    pcall(src.setFilter, src, spec)
+  else
+    pcall(src.setFilter, src)
+  end
+end
+
 -- Windows audio output hot-switch watcher (LuaJIT FFI + OpenAL Soft ALC_SOFT_reopen_device + winmm)
 -- Zero background threads: ultra-fast (~0.08ms) main-thread polling every 0.5s + immediate check on focus regain.
 local OUTPUT_POLL_INTERVAL = 0.5
@@ -293,17 +304,6 @@ local function shouldJitter(key)
     return false
   end
   return true
-end
-
-local function applyFilterToVoice(src, mode)
-  if srcFilterCache[src] == mode then return end
-  srcFilterCache[src] = mode
-  local spec = FILTER_PARAMS[mode]
-  if spec then
-    pcall(src.setFilter, src, spec)
-  else
-    pcall(src.setFilter, src)
-  end
 end
 
 function audio.init()
