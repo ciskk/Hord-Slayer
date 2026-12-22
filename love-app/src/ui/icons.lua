@@ -1,4 +1,4 @@
--- Preloaded UI & Card icon atlases (ui_icons.png 64x64 cells, card_icons.png 96x96 cells)
+-- Preloaded UI & Card icon atlases (ui_icons.png 64x64 cells, card_icons.png 192x192 cells)
 local json = require("src.core.json")
 
 local M = {}
@@ -42,10 +42,16 @@ function M.init()
   end
 
   if love.filesystem.getInfo("assets/images/card_icons.png") and love.filesystem.getInfo("assets/images/card_icons.json") then
-    cardImg = love.graphics.newImage("assets/images/card_icons.png")
+    local okMip, imgMip = pcall(love.graphics.newImage, "assets/images/card_icons.png", { mipmaps = true })
+    if okMip and imgMip then
+      cardImg = imgMip
+      pcall(function() cardImg:setMipmapFilter("linear", 0) end)
+    else
+      cardImg = love.graphics.newImage("assets/images/card_icons.png")
+    end
     cardImg:setFilter("linear", "linear")
     local meta = json.decode(love.filesystem.read("assets/images/card_icons.json"))
-    cardCellW = meta.cellW or 96
+    cardCellW = meta.cellW or 192
     local iw, ih = cardImg:getDimensions()
     for name, f in pairs(meta.frames or {}) do
       cardQuads[name] = love.graphics.newQuad(f.x, f.y, f.w, f.h, iw, ih)
