@@ -1,5 +1,5 @@
--- Compact Lower-Center Floating Boss Subtitle with Animated Boss Head Portrait
--- Non-blocking translucent feather strip (zero heavy card box) matching user option A1.
+-- Clean Black Boss Subtitle Box (Inter-Bold #cccccc) with Animated Boss Head Portrait
+-- Only appears after boss intro / phase / camera animations finish completely.
 local vg = require("src.render.vg")
 local i18n = require("src.core.i18n")
 local theme = require("src.ui.theme")
@@ -68,15 +68,42 @@ local EVENT_TAGS = {
   MINIBOSS = { tagKey = "match.bark.mini",   color = { 230 / 255, 126 / 255, 34 / 255 },  idx = 1, sfx = "shoot" },
 }
 
-function M.clear(world)
-  if world then world.activeBark = nil end
+local function stripOuterQuotes(s)
+  local out = tostring(s or "")
+  out = out:gsub("^%s+", ""):gsub("%s+$", "")
+  -- Strip leading/trailing curly quotes “ ”
+  out = out:gsub("^\226\128\156", ""):gsub("\226\128\157$", "")
+  -- Strip leading/trailing French guillemets « »
+  out = out:gsub("^\194\171[\194\160%s]*", ""):gsub("[\194\160%s]*\194\187$", "")
+  -- Strip leading/trailing straight quotes "
+  out = out:gsub('^"', ""):gsub('"$', "")
+  out = out:gsub("^%s+", ""):gsub("%s+$", "")
+  return out
 end
 
-function M.trigger(world, keyOrBossId, eventType, audioMod)
-  if not world then return end
-  if world.currentBoss and world.currentBoss.actionState == "DEATH_COLLAPSE" then
-    return
+function M.isBossAnimationActive(world, cam)
+  if not world then return false end
+  if world.phaseCinematic ~= nil then return true end
+  local boss = world.currentBoss
+  if boss and not boss.dead then
+    local st = boss.actionState or ""
+    if st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE" or st:find("TRANSITION") then
+      return true
+    end
+    if (boss.titleTimer or 0) > 0 then
+      return true
+    end
   end
+  if cam and cam.cinematic then
+    if cam.cinematic.isCinematic or cam.cinematic.returningToPlayer or (cam.cinematic.letterboxProgress or 0) > 0.02 then
+      return true
+    end
+  end
+  return false
+end
+
+local function activateBark(world, keyOrBossId, eventType, audioMod)
+  if not world then return end
   local ev = EVENT_TAGS[eventType or "SPAWN"] or EVENT_TAGS.SPAWN
   local speaker, color, quoteText, bossKey, minibossId
 
@@ -120,12 +147,53 @@ function M.trigger(world, keyOrBossId, eventType, audioMod)
   end
 end
 
-function M.update(world, dtSec)
-  if not world or not world.activeBark then return end
-  if world.currentBoss and world.currentBoss.actionState == "DEATH_COLLAPSE" then
+function M.clear(world)
+  if world then
     world.activeBark = nil
+    world.pendingBark = nil
+  end
+end
+
+function M.trigger(world, keyOrBossId, eventType, audioMod, cam)
+  if not world then return end
+  if world.currentBoss and world.currentBoss.actionState == "DEATH_COLLAPSE" then
     return
   end
+  local evType = eventType or "SPAWN"
+  if evType ~= "DEFEAT" and evType ~= "MINIBOSS" and M.isBossAnimationActive(world, cam) then
+    world.pendingBark = {
+      keyOrBossId = keyOrBossId,
+      eventType = evType,
+    }
+    if world.activeBark and world.activeBark.eventType ~= "DEFEAT" and world.activeBark.eventType ~= "MINIBOSS" then
+      world.activeBark = nil
+    end
+    return
+  end
+  world.pendingBark = nil
+  activateBark(world, keyOrBossId, evType, audioMod)
+end
+
+function M.update(world, dtSec, cam, audioMod)
+  if not world then return end
+  if world.currentBoss and world.currentBoss.actionState == "DEATH_COLLAPSE" then
+    world.activeBark = nil
+    world.pendingBark = nil
+    return
+  end
+  if M.isBossAnimationActive(world, cam) then
+    if world.activeBark and world.activeBark.eventType ~= "DEFEAT" and world.activeBark.eventType ~= "MINIBOSS" then
+      world.activeBark = nil
+    end
+    return
+  end
+  if world.pendingBark then
+    local pb = world.pendingBark
+    world.pendingBark = nil
+    activateBark(world, pb.keyOrBossId, pb.eventType, audioMod)
+    return
+  end
+  if not world.activeBark then return end
   world.activeBark.timer = world.activeBark.timer - (dtSec or 0)
   if world.activeBark.timer <= 0 then
     world.activeBark = nil
@@ -144,34 +212,6 @@ local function inferBossKey(bark)
   return "MINIBOSS"
 end
 
--- Reusable horizontal feather gradient descriptors (zero per-frame alloc)
-local G_WASH = {
-  type = 1, x0 = 0, y0 = 0, x1 = 1, y1 = 0, r0 = 0, r1 = 0,
-  stopCount = 4,
-  stops = { 0.0, 0.18, 0.82, 1.0, 1.0, 1.0, 1.0, 1.0 },
-  colors = {
-    { 6 / 255, 8 / 255, 14 / 255, 0.0 },
-    { 8 / 255, 10 / 255, 18 / 255, 0.68 },
-    { 8 / 255, 10 / 255, 18 / 255, 0.62 },
-    { 6 / 255, 8 / 255, 14 / 255, 0.0 },
-    { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 },
-  },
-  stopsId = 0,
-}
-
-local G_HAIRLINE = {
-  type = 1, x0 = 0, y0 = 0, x1 = 1, y1 = 0, r0 = 0, r1 = 0,
-  stopCount = 3,
-  stops = { 0.0, 0.42, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 },
-  colors = {
-    { 1, 1, 1, 0.0 },
-    { 1, 1, 1, 0.30 },
-    { 1, 1, 1, 0.0 },
-    { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 },
-  },
-  stopsId = 0,
-}
-
 local function drawDiamond(cx, cy, rx, ry)
   vg.beginPath()
   vg.moveTo(cx, cy - ry)
@@ -189,11 +229,11 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
   local hy = cy + bob
   local s = r / 20 -- normalize design space around r = 20
 
-  -- Soft atmospheric aura behind portrait (NO heavy solid frame)
-  vg.setFillColor(spCol[1], spCol[2], spCol[3], 0.14 + pulse * 0.08)
-  vg.fillCircle(cx, hy, r * 1.18, 22)
-  vg.setFillColor(spCol[1], spCol[2], spCol[3], isEnrage and 0.28 or 0.18)
-  vg.fillCircle(cx, hy, r * 0.86, 20)
+  -- Soft atmospheric aura behind portrait (subtle inside solid black subtitle box)
+  vg.setFillColor(spCol[1], spCol[2], spCol[3], 0.08 + pulse * 0.04)
+  vg.fillCircle(cx, hy, r * 1.12, 22)
+  vg.setFillColor(spCol[1], spCol[2], spCol[3], isEnrage and 0.18 or 0.12)
+  vg.fillCircle(cx, hy, r * 0.84, 20)
 
   vg.push()
   vg.translate(cx, hy)
@@ -395,7 +435,7 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
   vg.pop()
 end
 
--- Draw compact lower-center translucent floating subtitle + animated boss head (Option A1)
+-- Draw clean black Inter-Bold subtitle box with animated boss head icon on the left
 function M.drawBarkBox(bark, viewW, by, isMobile, opts)
   if not bark then return end
   local maxT = max(0.01, bark.maxTimer or 4.2)
@@ -418,107 +458,76 @@ function M.drawBarkBox(bark, viewW, by, isMobile, opts)
 
   local bossKey = inferBossKey(bark)
   local spCol = bark.speakerColor or { 1, 71 / 255, 87 / 255 }
-  local tc = bark.tagColor or { 1.0, 209 / 255, 102 / 255 }
   local isEnrage = (bark.eventType == "ENRAGE")
   local animT = (opts and opts.static) and 0.8 or ((love.timer and love.timer.getTime and love.timer.getTime()) or elapsed)
 
-  local headR = isMobile and 17 or 21
+  local quoteFont = theme.font("inter_bold", isMobile and 14 or 17)
+  local cleanQuote = stripOuterQuotes(bark.quote or "")
+
+  local headR = isMobile and 17 or 20
   local headGap = isMobile and 10 or 14
-  local boxW = min(viewW - 28, isMobile and 340 or 500)
-  local sidePad = isMobile and 14 or 22
-  local textXOff = sidePad + headR * 2 + headGap
-  local textW = max(120, boxW - textXOff - sidePad)
+  local padH = isMobile and 13 or 18
+  local padV = isMobile and 10 or 12
+  local maxBoxW = min(viewW - 24, isMobile and 360 or 540)
+  local maxTextW = max(120, maxBoxW - padH * 2 - headR * 2 - headGap)
 
-  local speakerText = (bark.speaker or ""):upper()
-  local tagText = (bark.tagKey and i18n.t(bark.tagKey) or bark.tag or ""):upper()
-  local headerFont = theme.font("cinzel", isMobile and 8.5 or 9.5, 900)
-  local tagFont = theme.font("outfit", isMobile and 8.0 or 8.8, 800)
-  local headerH = max(headerFont:getHeight(), tagFont:getHeight())
+  local _, wrappedLines = quoteFont:getWrap(cleanQuote, maxTextW)
+  local lines = (wrappedLines and #wrappedLines > 0) and wrappedLines or { cleanQuote }
+  local actualTextW = 0
+  for i = 1, #lines do
+    local lw = quoteFont:getWidth(lines[i])
+    if lw > actualTextW then actualTextW = lw end
+  end
+  actualTextW = min(maxTextW, max(120, actualTextW))
 
-  local quoteFont = theme.font("italic", isMobile and 11.5 or 13, 400)
-  local _, wrappedLines = quoteFont:getWrap(bark.quote or "", textW)
-  local lineCount = max(1, wrappedLines and #wrappedLines or 1)
-  local lineStep = quoteFont:getHeight() * 1.15
-  local quoteH = lineCount * lineStep
+  local lineH = quoteFont:getHeight()
+  local lineStep = floor(lineH * 1.18 + 0.5)
+  local quoteH = (#lines - 1) * lineStep + lineH
 
-  local innerH = max(headR * 2, headerH + 3 + quoteH)
-  local padV = isMobile and 7 or 8
-  local boxH = innerH + padV * 2
+  local boxW = floor(padH + headR * 2 + headGap + actualTextW + padH + 0.5)
+  local boxH = floor(max(headR * 2, quoteH) + padV * 2 + 0.5)
 
-  local cx = viewW * 0.5
-  local bx = cx - boxW * 0.5
-  local topY = by + dy
+  local bx = floor((viewW - boxW) * 0.5)
+  local topY = floor(by + dy)
   local midY = topY + boxH * 0.5
-  local headCx = bx + sidePad + headR
-  local textX = bx + textXOff
-  local textTopY = midY - (headerH + 3 + quoteH) * 0.5
+  local headCx = bx + padH + headR
+  local textX = floor(bx + padH + headR * 2 + headGap)
+  local qy = floor(midY - quoteH * 0.5)
 
+  local lg = love.graphics
+  -- 1. Clean solid black subtitle plate (zero borders / gradients)
+  lg.setColor(0, 0, 0, 0.94 * alpha)
+  lg.rectangle("fill", bx, topY, boxW, boxH, 6, 6)
+
+  -- 2. Animated Boss Head portrait on the left
   vg.push()
   vg.setIdentity()
   vg.setAlpha(alpha)
-
-  -- 1. Soft horizontal translucent feather wash (no heavy box border)
-  G_WASH.x0, G_WASH.y0, G_WASH.x1, G_WASH.y1 = bx - 22, midY, bx + boxW + 22, midY
-  G_WASH.colors[2][4] = 0.64
-  G_WASH.colors[3][4] = 0.56
-  vg.setFillGradient(G_WASH)
-  vg.fillRect(bx - 22, topY, boxW + 44, boxH)
-  vg.setFillGradient(nil)
-
-  -- Whisper-thin top & bottom hairline glow fading cleanly at both sides
-  G_HAIRLINE.x0, G_HAIRLINE.y0, G_HAIRLINE.x1, G_HAIRLINE.y1 = bx, topY, bx + boxW, topY
-  local hc = G_HAIRLINE.colors[2]
-  hc[1], hc[2], hc[3], hc[4] = spCol[1], spCol[2], spCol[3], 0.34
-  vg.setFillGradient(G_HAIRLINE)
-  vg.fillRect(bx, topY, boxW, 1.0)
-  vg.fillRect(bx, topY + boxH - 1.0, boxW, 1.0)
-  vg.setFillGradient(nil)
-
-  -- 2. Animated Boss Head portrait on the left
   drawAnimatedBossHead(bossKey, headCx, midY, headR, animT, isEnrage, spCol)
-
   vg.setLineDash(nil)
   vg.setFillGradient(nil)
   vg.pop()
 
-  -- 3. Compact text pass: small [Name  •  State] line + italic quote
-  local lg = love.graphics
-  local spTrack = 0.8
-  local spW = theme.measureTrackedText(speakerText, headerFont, spTrack)
-  local sepText = "  •  "
-  local sepW = headerFont:getWidth(sepText)
-  local headerY = textTopY
-  theme.drawTrackedText(speakerText, textX, headerY + 1, nil, headerFont, { 0, 0, 0, 0.90 * alpha }, "left", spTrack)
-  theme.drawTrackedText(speakerText, textX, headerY, nil, headerFont, { spCol[1], spCol[2], spCol[3], alpha }, "left", spTrack)
-
-  local tagX = textX + spW + sepW
-  if tagX + tagFont:getWidth(tagText) <= bx + boxW - sidePad + 8 then
-    lg.setFont(headerFont)
-    lg.setColor(0.75, 0.78, 0.85, 0.55 * alpha)
-    lg.print(sepText, textX + spW, headerY)
-    theme.drawTrackedText(tagText, tagX, headerY + 1, nil, tagFont, { 0, 0, 0, 0.88 * alpha }, "left", 0.5)
-    theme.drawTrackedText(tagText, tagX, headerY, nil, tagFont, { tc[1], tc[2], tc[3], 0.96 * alpha }, "left", 0.5)
-  end
-
-  local qy = textTopY + headerH + 3
-  local lines = (wrappedLines and #wrappedLines > 0) and wrappedLines or { bark.quote or "" }
-  local shCol = { 0, 0, 0, 0.94 * alpha }
-  local mnCol = { 245 / 255, 243 / 255, 236 / 255, alpha }
+  -- 3. Crisp Inter-Bold subtitle text (#cccccc, native kerning)
+  lg.setFont(quoteFont)
+  lg.setColor(204 / 255, 204 / 255, 204 / 255, alpha)
   for i = 1, #lines do
-    local ly = qy + (i - 1) * lineStep
-    theme.drawTrackedText(lines[i], textX, ly + 1.2, textW, quoteFont, shCol, "left", 0.2)
-    theme.drawTrackedText(lines[i], textX, ly, textW, quoteFont, mnCol, "left", 0.2)
+    lg.print(lines[i], textX, qy + (i - 1) * lineStep)
   end
 
   lg.setColor(1, 1, 1, 1)
 end
 
--- Positioned near screen center, slightly below the hero (~68%–72% height)
-function M.draw(world, _fonts, viewW, isMobile, viewH)
+-- Positioned near lower center below the hero, clear of mobile controls
+function M.draw(world, _fonts, viewW, isMobile, viewH, cam)
   if not world or not world.activeBark then return end
+  local bark = world.activeBark
+  if bark.eventType ~= "DEFEAT" and bark.eventType ~= "MINIBOSS" and M.isBossAnimationActive(world, cam) then
+    return
+  end
   local vh = viewH or (love.graphics and love.graphics.getHeight and love.graphics.getHeight() or 720)
-  local by = floor(vh * (isMobile and 0.68 or 0.72))
-  M.drawBarkBox(world.activeBark, viewW, by, isMobile)
+  local by = floor(vh * (isMobile and 0.67 or 0.74))
+  M.drawBarkBox(bark, viewW, by, isMobile)
 end
 
 return M

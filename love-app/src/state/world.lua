@@ -185,6 +185,8 @@ function M.new(opts)
     ultReadyFlareTimer = 0,
     modalTransitionAlpha = 0,
     showPerfOverlay = false,
+    activeBark = nil,
+    pendingBark = nil,
 
     -- Unit-test / telemetry counters
     lastPlayerDamageBreakdown = nil,

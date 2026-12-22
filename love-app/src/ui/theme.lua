@@ -123,6 +123,7 @@ local FONT_FILES = {
   italic_bold  = "assets/fonts/PlusJakartaSans-SemiBoldItalic.ttf",
   mono         = "assets/fonts/JetBrainsMono-Medium.ttf",
   mono_bold    = "assets/fonts/JetBrainsMono-Bold.ttf",
+  inter_bold   = "assets/fonts/Inter-Bold.ttf",
 }
 M.FONT_FILES = FONT_FILES
 
@@ -142,6 +143,7 @@ local FALLBACK_FILES = {
   italic_bold  = "assets/fonts/Outfit-SemiBold.ttf",
   mono         = "assets/fonts/Outfit-Medium.ttf",
   mono_bold    = "assets/fonts/Outfit-Bold.ttf",
+  inter_bold   = "assets/fonts/Outfit-Bold.ttf",
 }
 
 local fontCache = {}
@@ -154,7 +156,8 @@ local PRESET_SIZES = {
   cinzel = { 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26 },
   outfit = { 9, 10, 11, 12, 13, 14, 15, 16, 18, 20 },
   italic = { 10, 11, 12, 13, 14, 15 },
-  mono   = { 9, 10, 11, 12, 14, 16 },
+  mono       = { 9, 10, 11, 12, 14, 16 },
+  inter_bold = { 13, 14, 15, 16, 17, 18 },
 }
 
 local function loadFontExact(famKey, sz)
@@ -207,6 +210,8 @@ local function resolveFamilyKey(fam, weight)
     return (w >= 550) and "italic_bold" or "italic"
   elseif f == "mono" then
     return (w >= 650) and "mono_bold" or "mono"
+  elseif f == "inter" or f == "inter_bold" then
+    return "inter_bold"
   end
   return FONT_FILES[f] and f or "outfit"
 end

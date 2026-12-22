@@ -333,9 +333,9 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
     if e and not e.dead and (e.hp > 0 or (e.isFinalBoss and e.actionState == "DEATH_COLLAPSE")) then
       if e.isBoss then
         bossRegistry.updateBoss(world, player, e, dt60, combat, bossHazards, audioMod, cam)
-        if not e.enrageBarkSent and (e.isEnraged or (e.hp / max(1, e.maxHp)) <= 0.5) then
+        if not e.enrageBarkSent and e.isEnraged then
           e.enrageBarkSent = true
-          barks.trigger(world, e.bossId, "ENRAGE", audioMod)
+          barks.trigger(world, e.bossId, "ENRAGE", audioMod, cam)
         end
       elseif e.isBossSubTarget then
         -- Parent boss updates sub-target orbital/anchor positioning and death backlash

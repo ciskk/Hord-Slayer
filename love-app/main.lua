@@ -975,6 +975,127 @@ local function runKaelUltParityUnitTest()
   return ok
 end
 
+local function runBossBarkRedesignAndTimingUnitTest()
+  local ok, err = pcall(function()
+    local info = love.filesystem.getInfo("assets/fonts/Inter-Bold.ttf")
+    assert(info and (info.size or 0) >= 100000, "Inter-Bold.ttf missing or too small")
+    local interF = theme.font("inter_bold", 17)
+    assert(interF ~= nil, "theme.font('inter_bold', 17) returned nil")
+
+    local mockCam = {
+      x = -640, y = -360, viewW = 1280, viewH = 720, zoom = 1.0, baseZoom = 1.0, camViewW = 1280, camViewH = 720,
+      cinematic = { isCinematic = false, returningToPlayer = false, letterboxProgress = 0 }
+    }
+
+    -- 1. All 4 bosses: SPAWN bark must wait for SPAWN_INTRO + titleTimer + camera cinematic to fully finish
+    for bossId = 1, 4 do
+      local w = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+      local p = { x = 0, y = 0, hp = 200, maxHp = 200, radius = 14, iFrames = 0, bossIFrames = 0 }
+      mockCam.cinematic.isCinematic = false
+      mockCam.cinematic.returningToPlayer = false
+      mockCam.cinematic.letterboxProgress = 0
+      local b = spawner.spawnBoss(w, p, bossId, nil, mockCam, combat)
+      assert(b.actionState == "SPAWN_INTRO", "Boss " .. bossId .. " should start in SPAWN_INTRO")
+      assert(w.activeBark == nil and w.pendingBark ~= nil and w.pendingBark.eventType == "SPAWN",
+        "Boss " .. bossId .. " SPAWN bark must be queued during SPAWN_INTRO")
+
+      -- Still blocked while titleTimer > 0
+      b.actionState = "CHASE"
+      b.titleTimer = 90
+      barks.update(w, 0.016, mockCam, nil)
+      assert(w.activeBark == nil and w.pendingBark ~= nil, "Boss " .. bossId .. " bark released during titleTimer")
+
+      -- Still blocked while camera cinematic active
+      b.titleTimer = 0
+      mockCam.cinematic.isCinematic = true
+      barks.update(w, 0.016, mockCam, nil)
+      assert(w.activeBark == nil and w.pendingBark ~= nil, "Boss " .. bossId .. " bark released during camera cinematic")
+
+      -- Still blocked while letterboxProgress fading out
+      mockCam.cinematic.isCinematic = false
+      mockCam.cinematic.letterboxProgress = 0.20
+      barks.update(w, 0.016, mockCam, nil)
+      assert(w.activeBark == nil and w.pendingBark ~= nil, "Boss " .. bossId .. " bark released during letterbox fade")
+
+      -- Released once ALL intro/camera animations complete
+      mockCam.cinematic.letterboxProgress = 0
+      barks.update(w, 0.016, mockCam, nil)
+      assert(w.pendingBark == nil and w.activeBark ~= nil and w.activeBark.eventType == "SPAWN"
+        and w.activeBark.bossKey == "BOSS_" .. bossId,
+        "Boss " .. bossId .. " SPAWN bark failed to release after animation end")
+    end
+
+    -- 2. Phase 2 / Phase 3 transitions: no premature 50% enrage bark; hide active bark & queue ENRAGE during cinematics
+    for bossId = 1, 4 do
+      local w = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+      local p = { x = 0, y = 0, hp = 200, maxHp = 200, radius = 14, iFrames = 0, bossIFrames = 0 }
+      mockCam.cinematic.isCinematic = false
+      mockCam.cinematic.returningToPlayer = false
+      mockCam.cinematic.letterboxProgress = 0
+      local b = spawner.spawnBoss(w, p, bossId, nil, mockCam, combat)
+      b.actionState = "CHASE"
+      b.titleTimer = 0
+      b.isTargetable = true
+      b.hp = math.floor(b.maxHp * 0.49)
+      if bossId == 1 or bossId == 3 then
+        -- Still above 45% enrage threshold -> must NOT fire enrageBarkSent prematurely
+        b.isEnraged = false
+        b.hasEnraged = false
+        enemyLifecycle.updateAll(w, worldMod, p, 1.0, combat, nil, mockCam)
+        assert(not b.enrageBarkSent, "Boss " .. bossId .. " fired ENRAGE bark prematurely at 49% HP")
+      end
+
+      -- Queue ENRAGE during phaseCinematic / TRANSITION state
+      w.activeBark = { bossKey = "BOSS_" .. bossId, eventType = "SPAWN", quote = "Test", timer = 3.0, maxTimer = 4.2, speakerColor = { 1, 0.2, 0.2 } }
+      w.phaseCinematic = { boss = b, phase = 2 }
+      barks.trigger(w, bossId, "ENRAGE", nil, mockCam)
+      assert(w.activeBark == nil and w.pendingBark ~= nil and w.pendingBark.eventType == "ENRAGE",
+        "Boss " .. bossId .. " did not hide old bark / queue ENRAGE during phaseCinematic")
+
+      local transState = (bossId == 2) and "OVERHEAT_TRANSITION" or ((bossId == 4) and "PHASE_TRANSITION" or "ENRAGE_TRANSITION")
+      w.phaseCinematic = nil
+      b.actionState = transState
+      barks.update(w, 0.016, mockCam, nil)
+      assert(w.activeBark == nil and w.pendingBark ~= nil,
+        "Boss " .. bossId .. " released ENRAGE during " .. transState)
+
+      b.actionState = "CHASE"
+      mockCam.cinematic.returningToPlayer = true
+      barks.update(w, 0.016, mockCam, nil)
+      assert(w.activeBark == nil and w.pendingBark ~= nil,
+        "Boss " .. bossId .. " released ENRAGE while camera returningToPlayer")
+
+      mockCam.cinematic.returningToPlayer = false
+      barks.update(w, 0.016, mockCam, nil)
+      assert(w.pendingBark == nil and w.activeBark ~= nil and w.activeBark.eventType == "ENRAGE",
+        "Boss " .. bossId .. " ENRAGE bark failed to release after transition finished")
+    end
+
+    -- 3. Draw smoke test for all 4 bosses + miniboss on desktop & mobile, checking vg state balance
+    local wDraw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    mockCam.cinematic.isCinematic = false
+    mockCam.cinematic.returningToPlayer = false
+    mockCam.cinematic.letterboxProgress = 0
+    vg.reset()
+    vg.push()
+    vg.setAlpha(0.75)
+    for _, ev in ipairs({ { 1, "SPAWN" }, { 2, "ENRAGE" }, { 3, "DEFEAT" }, { 4, "SPAWN" }, { "CHAOS_HERALD", "MINIBOSS" } }) do
+      barks.trigger(wDraw, ev[1], ev[2], nil, mockCam)
+      barks.update(wDraw, 0.5, mockCam, nil)
+      barks.draw(wDraw, fonts, 1280, false, 720, mockCam)
+      barks.draw(wDraw, fonts, 390, true, 844, mockCam)
+    end
+    local tx1, ty1 = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4,
+      "vg stack unbalanced after barks.draw")
+    vg.pop()
+    vg.reset()
+    barks.clear(wDraw)
+  end)
+  if not ok then print("[UNIT BOSS_BARK_REDESIGN ERR]", tostring(err)) end
+  return ok
+end
+
 local function runBoss1ReworkUnitTest()
   local ok, err = pcall(function()
     local b1Mod = require("src.entities.bosses.vampireLord")
@@ -1285,7 +1406,8 @@ local function runUnitAssertions()
     and (stressW.currentBoss ~= nil)
     and (stressW.currentBoss.bossId == 1)
     and (stressW.currentBoss.maxHp == 28000)
-    and (stressW.activeBark ~= nil)
+    and (stressW.activeBark == nil)
+    and (stressW.pendingBark ~= nil and stressW.pendingBark.eventType == "SPAWN")
     and (stressW.grid.totalItems == #stressW.enemies)
 
   -- 6. Phase 3 Unit Check: All 4 Bosses Instantiate + Sub-targets
@@ -1502,6 +1624,7 @@ local function runUnitAssertions()
     "assets/fonts/PlusJakartaSans-SemiBoldItalic.ttf",
     "assets/fonts/JetBrainsMono-Medium.ttf",
     "assets/fonts/JetBrainsMono-Bold.ttf",
+    "assets/fonts/Inter-Bold.ttf",
   }
   local fontFilesOk = true
   for _, fp in ipairs(requiredFonts) do
@@ -1521,6 +1644,7 @@ local function runUnitAssertions()
     and (theme.font("italic", 11, 600) ~= nil)
     and (theme.font("mono", 11, 500) ~= nil)
     and (theme.font("mono", 11, 700) ~= nil)
+    and (theme.font("inter_bold", 17) ~= nil)
   local df18 = theme.font("deco", 18)
   local trackOk = (theme.measureTrackedText("ALTAR DOS CONDENADOS", df18, 2) > df18:getWidth("ALTAR DOS CONDENADOS"))
     and (theme.measureTrackedText("BÊNÇÃOS — ASTROLÁBIO", theme.font("cinzel", 12), 1.5) > 0)
@@ -3862,10 +3986,9 @@ local function stepWorldSimulation(dt60, qaAutoPick)
   if world.isPaused or devConsoleModal.isOpen() then return end
   if world.isLevelUpOpen and not qaAutoPick then return end
 
-  barks.update(world, dt60 / 60)
-
   -- Phase 3 Slow-Mo Metamorphosis Gate
   if bossPhaseCinematic.update(world, p, cam, dt60, audioMod, combat, bossHazards) then
+    barks.update(world, dt60 / 60, cam, audioMod)
     tFrame = tFrame - dt60 + dt60 * 0.15
     fieldEffects.update(world, p, dt60 * 0.15, combat, onEnemyKilled, audioMod)
     return
@@ -3917,6 +4040,7 @@ local function stepWorldSimulation(dt60, qaAutoPick)
   bossHazards.update(world, p, dt60, combat, audioMod, cam)
   persistentAreas.update(world, p, dt60, combat, onEnemyKilled, audioMod, cam)
   enemyLifecycle.updateAll(world, worldMod, p, dt60, combat, audioMod, cam)
+  barks.update(world, dt60 / 60, cam, audioMod)
   bossHazards.syncFollowingTelegraphs(world)
   persistentAreas.syncFollowingZones(world)
   pickups.update(world, p, playerMod, dt60, audioMod, worldMod, {
@@ -4774,6 +4898,7 @@ function love.load(args)
     unitChecks.arena_obstacles_horde_ai_bat_teleport = runArenaObstaclesAndHordeAiUnitTest()
     unitChecks.gameover_attacking_preview_and_owners = runGameOverPreviewUnitTest()
     unitChecks.kael_ult_parity = runKaelUltParityUnitTest()
+    unitChecks.boss_bark_redesign_and_timing = runBossBarkRedesignAndTimingUnitTest()
     progression.resetInMemory()
     playerMod.reset("KNIGHT")
   end
@@ -5059,6 +5184,7 @@ function love.load(args)
       and (unitChecks.boss1_rework_gargoyles_knockback_barks == true)
       and (unitChecks.arena_obstacles_horde_ai_bat_teleport == true)
       and (unitChecks.kael_ult_parity == true)
+      and (unitChecks.boss_bark_redesign_and_timing == true)
       and (metrics.fps_avg >= 120)
 
     if qaScene == "phase2_boss60s_stress" then
@@ -5121,6 +5247,7 @@ function love.load(args)
       boss1_rework_gargoyles_knockback_barks = unitChecks.boss1_rework_gargoyles_knockback_barks,
       arena_obstacles_horde_ai_bat_teleport = unitChecks.arena_obstacles_horde_ai_bat_teleport,
       kael_ult_parity = unitChecks.kael_ult_parity,
+      boss_bark_redesign_and_timing = unitChecks.boss_bark_redesign_and_timing,
       scene_boss_mode = world and world.bossMode or false,
       scene_theme = world and world.arenaTheme or nil,
       live_15hero_ms = live15HeroMs,
@@ -5500,7 +5627,7 @@ local function drawGameplayHudAndModals(w, h, hudAlpha)
         bossRegistry.drawBossTitleBanner(world.currentBoss, fonts, w, h, tFrame)
       end
       bossRegistry.drawWaveAnnouncement(world, w, h)
-      barks.draw(world, fonts, w, isMobile, h)
+      barks.draw(world, fonts, w, isMobile, h, cam)
     end
 
     if world.isPaused and not devConsoleModal.isOpen() then

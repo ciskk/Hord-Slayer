@@ -524,7 +524,7 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     if cam and cam.triggerShake then cam.triggerShake(4) end
   end
 
-  barks.trigger(world, bossId, "SPAWN", audioMod)
+  barks.trigger(world, bossId, "SPAWN", audioMod, cam)
   return boss
 end
 
