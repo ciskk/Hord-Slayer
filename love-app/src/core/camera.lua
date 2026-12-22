@@ -33,7 +33,12 @@ local cam = {
     letterboxProgress = 0,
     panX = 0,
     panY = 0,
-    bossZoom = 1.0,
+    bossZoom = 1.25,
+    returnOffsetX = 0,
+    returnOffsetY = 0,
+    returnStartZoom = 1.25,
+    returnTimer = 0,
+    returnDuration = 28,
   },
   matchIntro = {
     active = false,
@@ -110,6 +115,9 @@ function cam.startMatchIntro(player)
   cam.cinematic.isCinematic = true
   cam.cinematic.returningToPlayer = false
   cam.cinematic.letterboxProgress = 1.0
+  cam.cinematic.returnTimer = 0
+  cam.cinematic.returnOffsetX = 0
+  cam.cinematic.returnOffsetY = 0
   cam.setZoom(cam.baseZoom * mi.startZoomMult)
   if player then
     cam.x = player.x - cam.camViewW * 0.5
@@ -124,7 +132,11 @@ function cam.endMatchIntro()
   mi.skipped = false
   mi.hudRevealed = false
   cam.cinematic.isCinematic = false
+  cam.cinematic.returningToPlayer = false
   cam.cinematic.letterboxProgress = 0
+  cam.cinematic.returnTimer = 0
+  cam.cinematic.returnOffsetX = 0
+  cam.cinematic.returnOffsetY = 0
   cam.resetZoom()
 end
 
@@ -206,6 +218,9 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     cam.cinematic.isCinematic = false
     cam.cinematic.returningToPlayer = false
     cam.cinematic.letterboxProgress = 0
+    cam.cinematic.returnTimer = 0
+    cam.cinematic.returnOffsetX = 0
+    cam.cinematic.returnOffsetY = 0
     cam.resetZoom()
     cam.followTarget(player and player.x or 0, player and player.y or 0)
     return
@@ -222,13 +237,16 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
   local py = player and player.y or 0
 
   if inBossCine then
-    if not cam.cinematic.isCinematic then
+    if not cam.cinematic.isCinematic or cam.cinematic.returningToPlayer then
       cam.cinematic.panX = cam.x + cam.camViewW * 0.5
       cam.cinematic.panY = cam.y + cam.camViewH * 0.5
       cam.cinematic.bossZoom = cam.zoom
     end
     cam.cinematic.isCinematic = true
     cam.cinematic.returningToPlayer = false
+    cam.cinematic.returnTimer = 0
+    cam.cinematic.returnOffsetX = 0
+    cam.cinematic.returnOffsetY = 0
     cam.cinematic.letterboxProgress = math_min(1, cam.cinematic.letterboxProgress + 0.05 * dt60)
 
     local targetZoom = cam.baseZoom
@@ -252,18 +270,38 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     cam.cinematic.panY = cam.cinematic.panY + (focusY - cam.cinematic.panY) * lerp
     cam.followTarget(cam.cinematic.panX, cam.cinematic.panY)
   elseif cam.cinematic.isCinematic and not cam.matchIntro.active then
-    cam.cinematic.returningToPlayer = true
+    if not cam.cinematic.returningToPlayer then
+      local curCx = cam.x + cam.camViewW * 0.5
+      local curCy = cam.y + cam.camViewH * 0.5
+      cam.cinematic.returnOffsetX = curCx - px
+      cam.cinematic.returnOffsetY = curCy - py
+      cam.cinematic.returnStartZoom = cam.zoom
+      cam.cinematic.returnTimer = 0
+      cam.cinematic.returningToPlayer = true
+    end
+    cam.cinematic.returnTimer = (cam.cinematic.returnTimer or 0) + dt60
+    local dur = math_max(1, cam.cinematic.returnDuration or 28)
+    local t = math_min(1, cam.cinematic.returnTimer / dur)
+    local rem = (1 - t) * (1 - t) * (1 - t)
+    local curX = px + (cam.cinematic.returnOffsetX or 0) * rem
+    local curY = py + (cam.cinematic.returnOffsetY or 0) * rem
+    local curZ = cam.baseZoom + ((cam.cinematic.returnStartZoom or cam.baseZoom) - cam.baseZoom) * rem
+    cam.cinematic.panX = curX
+    cam.cinematic.panY = curY
+    cam.cinematic.bossZoom = curZ
+    cam.setZoom(curZ)
+    cam.followTarget(curX, curY)
     cam.cinematic.letterboxProgress = math_max(0, cam.cinematic.letterboxProgress - 0.08 * dt60)
-    local lerp = 1 - 0.88 ^ dt60
-    cam.cinematic.bossZoom = (cam.cinematic.bossZoom or cam.zoom) + (cam.baseZoom - (cam.cinematic.bossZoom or cam.zoom)) * lerp
-    cam.setZoom(cam.cinematic.bossZoom)
-    cam.cinematic.panX = (cam.cinematic.panX or px) + (px - (cam.cinematic.panX or px)) * lerp
-    cam.cinematic.panY = (cam.cinematic.panY or py) + (py - (cam.cinematic.panY or py)) * lerp
-    cam.followTarget(cam.cinematic.panX, cam.cinematic.panY)
-    if math_abs(cam.cinematic.panX - px) < 2 and math_abs(cam.cinematic.panY - py) < 2 and math_abs(cam.zoom - cam.baseZoom) < 0.01 then
+    if t >= 1 then
       cam.cinematic.isCinematic = false
       cam.cinematic.returningToPlayer = false
       cam.cinematic.letterboxProgress = 0
+      cam.cinematic.returnTimer = 0
+      cam.cinematic.returnOffsetX = 0
+      cam.cinematic.returnOffsetY = 0
+      cam.cinematic.panX = px
+      cam.cinematic.panY = py
+      cam.cinematic.bossZoom = cam.baseZoom
       cam.resetZoom()
       cam.followTarget(px, py)
     end
@@ -271,6 +309,9 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     if cam.cinematic.letterboxProgress > 0 then
       cam.cinematic.letterboxProgress = math_max(0, cam.cinematic.letterboxProgress - 0.08 * dt60)
     end
+    cam.cinematic.panX = px
+    cam.cinematic.panY = py
+    cam.cinematic.bossZoom = cam.baseZoom
     cam.followTarget(px, py)
   end
 end

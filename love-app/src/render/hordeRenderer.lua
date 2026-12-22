@@ -358,12 +358,15 @@ local function drawStalkerSubterraneanFX(e, world, fc, mobAlpha)
       -- Inner dug trough
       lg.setColor(fR, fG, fB, a * 0.72 * mobAlpha)
       lg.ellipse("fill", n.x, n.y, nr * 0.68, nr * 0.38, 10)
-      -- Center fracture spine connecting consecutive nodes
+      -- Center fracture spine connecting consecutive nodes (guard against long jumps)
       if i > 1 then
         local prev = trail[i - 1]
-        lg.setColor(cR, cG, cB, a * 0.78 * mobAlpha)
-        lg.setLineWidth(2.0)
-        lg.line(prev.x, prev.y, n.x, n.y)
+        local dxN, dyN = n.x - prev.x, n.y - prev.y
+        if dxN * dxN + dyN * dyN <= 48 * 48 then
+          lg.setColor(cR, cG, cB, a * 0.78 * mobAlpha)
+          lg.setLineWidth(2.0)
+          lg.line(prev.x, prev.y, n.x, n.y)
+        end
       end
       -- Tiny pebble / sand clod highlight
       if i % 2 == 0 then
@@ -386,34 +389,32 @@ local function drawStalkerSubterraneanFX(e, world, fc, mobAlpha)
     return
 
   elseif st == "TUNNEL_TELEGRAPH" then
+    -- Localized organic subterranean tremor mound rising smoothly into TUNNEL_CHASE (no long dark line)
     local maxT = max(1, e.stalkerTelegraphMax or 27)
     local p = max(0, min(1, 1 - (e.stalkerTimer or 0) / maxT))
-    local ang = e.fissureAngle or e.moveAngle or 0
-    local len = (e.fissureLen or 130) * p
-    local ca, sa = cos(ang), sin(ang)
-    local nx, ny = -sa, ca
-    local segs = 7
-    local prevX, prevY = e.x, e.y
-    for s = 1, segs do
-      local f = s / segs
-      local jitter = sin(fc * 0.9 + s * 2.3) * 4.8 * (1 - f * 0.35)
-      local sx = e.x + ca * (len * f) + nx * jitter
-      local sy = e.y + sa * (len * f) + ny * jitter
-      -- Outer disturbed earth glow line
-      lg.setColor(rR, rG, rB, 0.78 * mobAlpha)
-      lg.setLineWidth(4.5 * (1 - f * 0.3))
-      lg.line(prevX, prevY, sx, sy)
-      -- Crisp dark crack
-      lg.setColor(cR, cG, cB, 0.92 * mobAlpha)
-      lg.setLineWidth(1.9)
-      lg.line(prevX, prevY, sx, sy)
-      prevX, prevY = sx, sy
-    end
-    -- Trembling dust specks at advancing fissure tip
-    for k = 1, 4 do
-      local ka = fc * 0.3 + k * 1.57
-      lg.setColor(dR, dG, dB, 0.85 * mobAlpha)
-      lg.circle("fill", prevX + cos(ka) * (5 + sin(fc + k) * 3), prevY + sin(ka) * 4 - 2, 1.9, 6)
+    local ease = 1 - (1 - p) * (1 - p)
+    local shakeX = sin(fc * 1.8 + (e.seed or 0)) * (2.2 * ease)
+    local shakeY = cos(fc * 2.2 + (e.seed or 0)) * (1.5 * ease)
+    local mx, my = e.x + shakeX, e.y + shakeY
+    -- Subtle expanding ground tremor ring
+    lg.setColor(dR, dG, dB, (0.15 + (1 - ease) * 0.35) * ease * mobAlpha)
+    lg.setLineWidth(1.3)
+    lg.ellipse("line", e.x, e.y + 1, R * (0.85 + ease * 1.15), R * (0.48 + ease * 0.65), 18)
+    -- Rising outer & inner earth/sand mound (morphs into TUNNEL_CHASE mound at p = 1)
+    local sc = 0.38 + 0.62 * ease
+    local moundAlpha = (0.35 + 0.60 * ease) * mobAlpha
+    lg.setColor(rR, rG, rB, moundAlpha)
+    lg.ellipse("fill", mx, my, R * 1.48 * sc, R * 0.92 * sc, 14)
+    lg.setColor(fR, fG, fB, moundAlpha)
+    lg.ellipse("fill", mx, my - 1.5 * sc, R * 1.05 * sc, R * 0.64 * sc, 12)
+    -- 4 tiny rising dust/sand specks
+    for k = 0, 3 do
+      local age = ((p * 1.4 + k * 0.25) % 1)
+      local ka = k * 1.57 + fc * 0.05
+      local px = mx + cos(ka) * (R * (0.35 + age * 0.72) * sc)
+      local py = my + sin(ka) * (R * 0.28 * sc) - age * R * 0.95 * ease
+      lg.setColor(dR, dG, dB, (1 - age * 0.7) * ease * 0.85 * mobAlpha)
+      lg.circle("fill", px, py, 1.4 + (1 - age) * 0.8, 6)
     end
     lg.setLineWidth(1)
 

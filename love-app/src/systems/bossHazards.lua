@@ -186,7 +186,7 @@ local function triggerTelegraph(world, player, tel, combat, audioMod, cam)
       M.addTelegraph(world, {
         type = "SCYTHE_CLEAVE", x = b.x, y = b.y, angle = b.aimAngle,
         radius = 135, arcHalf = PI * 0.38, timer = b.actionTimer, maxTimer = b.actionTimer,
-        damage = floor((b.dmg or 81) * 0.55 + 0.5), color = "#ff4757", boss = b, followBoss = true,
+        damage = floor((b.dmg or 49) * 0.55 + 0.5), color = "#ff4757", boss = b, followBoss = true,
         knockback = 22
       })
     end
@@ -208,7 +208,7 @@ local function triggerTelegraph(world, player, tel, combat, audioMod, cam)
       local spd = 3.6 + random() * 1.2
       world.enemyBullets[#world.enemyBullets + 1] = {
         x = tel.x, y = tel.y, vx = cos(a) * spd, vy = sin(a) * spd,
-        radius = 6.5, dmg = floor((tel.damage or 28) * 0.6 + 0.5), life = 85,
+        radius = 6.5, dmg = floor((tel.damage or 17) * 0.6 + 0.5), life = 85,
         color = "#ff1744", kind = "BLOOD_DAGGER", isBoss = true, bossId = tel.boss and tel.boss.bossId or 1, owner = tel.boss, knockback = 10.5
       }
     end

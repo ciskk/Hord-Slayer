@@ -452,7 +452,7 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
       end
       if not e.swoopHit and dist <= (e.radius or 18) + (player.radius or 14) + 5 then
         e.swoopHit = true
-        combat.applyPlayerDamage(world, player, e.dmg or 22, {
+        combat.applyPlayerDamage(world, player, e.dmg or 13, {
           source = "VAMPIRE_GARGOYLE_SWOOP", attacker = e, iFrames = 26, knockback = 12, audioMod = audioMod, cam = cam
         })
       end
@@ -469,7 +469,7 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
       e.facing = (cos(baseAng) >= 0) and 1 or -1
       e.gargoyleTimer = (e.gargoyleTimer or 36) - dtStep
       if e.gargoyleTimer <= 0 then
-        local dmg = max(1, math.floor((e.dmg or 22) * 0.85 + 0.5))
+        local dmg = max(1, math.floor((e.dmg or 13) * 0.85 + 0.5))
         local shotAng = e.shardAngle or baseAng
         spawnEnemyBullet(world, e.x, e.y, shotAng, 4.6, dmg, "#ff4757", 6.5, "BLOOD_DAGGER", { knockback = 7.5, angle = shotAng, owner = e })
         combat.addHitParticles(world, e.x, e.y, "#ff4757", 8)

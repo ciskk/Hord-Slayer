@@ -60,7 +60,7 @@ M.WAVE_DEFS = {
       { type = "ZOMBIE", minPct = 0.0, weight = 7 },
       { type = "BAT", minPct = 0.0, weight = 7 },
       { type = "TRAIL_CRAWLER", minPct = 0.0, weight = 6 },
-      { type = "STALKER", minPct = 0.40, weight = 5 },
+      { type = "STALKER", minPct = 0.40, weight = 1.3, maxActive = 2 },
     },
     squads = {
       { id = "HORDE_SCOUT", minPct = 0.0 },
@@ -72,7 +72,7 @@ M.WAVE_DEFS = {
     spawnInterval = 39, maxEnemies = 52, eliteChance = 0.09,
     entries = {
       { type = "ZOMBIE", minPct = 0.0, weight = 5 },
-      { type = "STALKER", minPct = 0.0, weight = 5 },
+      { type = "STALKER", minPct = 0.0, weight = 1.2, maxActive = 2 },
       { type = "SHIELDED", minPct = 0.25, weight = 7 },
       { type = "EXPLODER", minPct = 0.60, weight = 6 },
     },

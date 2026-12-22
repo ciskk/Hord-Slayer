@@ -132,7 +132,7 @@ local VAMPIRE_GARGOYLE_CFG = {
   radius = 18,
   speed = 2.05,
   hp = 115,
-  damage = 22,
+  damage = 13,
   xp = 14,
   color = "#c0392b",
   behavior = "vampire_gargoyle",
@@ -343,6 +343,30 @@ function M.spawnEnemy(world, worldMod, typeKey, x, y, opts)
   return e
 end
 
+local function pickWeightedFromUnlockedPool(world, excludeCursedChest)
+  local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world)
+  local pool = {}
+  local totalW = 0
+  for i = 1, #unlockedPool do
+    local entry = unlockedPool[i]
+    if (not excludeCursedChest or entry.type ~= "CURSED_CHEST") and waves.isEnemyAllowedInArena(entry.type, world.arenaTheme) then
+      local w = entry.weight or 1
+      pool[#pool + 1] = { type = entry.type, weight = w }
+      totalW = totalW + w
+    end
+  end
+  if #pool == 0 or totalW <= 0 then return "ZOMBIE" end
+  local roll = random() * totalW
+  local acc = 0
+  for i = 1, #pool do
+    acc = acc + pool[i].weight
+    if roll <= acc then
+      return pool[i].type
+    end
+  end
+  return pool[#pool].type
+end
+
 function M.spawnSquad(world, worldMod, player, squadKey, _anchorDist, cam)
   if not world or not worldMod or not worldMod.SQUADS or not player then return 0 end
   local squad = worldMod.SQUADS[squadKey]
@@ -361,25 +385,21 @@ function M.spawnSquad(world, worldMod, player, squadKey, _anchorDist, cam)
   local latX = -fwdY
   local latY = fwdX
 
-  local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world)
-  local allowedSet = {}
-  local fallbackTypes = {}
-  for i = 1, #unlockedPool do
-    local ut = unlockedPool[i].type
-    allowedSet[ut] = true
-    if ut ~= "CURSED_CHEST" then
-      fallbackTypes[#fallbackTypes + 1] = ut
-    end
-  end
-  if #fallbackTypes == 0 then fallbackTypes[1] = "ZOMBIE" end
-
   local spawned = 0
   local em = M.DEFAULT_EMERGE_FRAMES
   for i = 1, #squad.members do
     local m = squad.members[i]
     local mType = m.type
-    if not allowedSet[mType] or not waves.isEnemyAllowedInArena(mType, world.arenaTheme) then
-      mType = fallbackTypes[random(1, #fallbackTypes)]
+    local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world)
+    local isAllowed = false
+    for j = 1, #unlockedPool do
+      if unlockedPool[j].type == mType then
+        isAllowed = true
+        break
+      end
+    end
+    if not isAllowed or not waves.isEnemyAllowedInArena(mType, world.arenaTheme) then
+      mType = pickWeightedFromUnlockedPool(world, true)
     end
     local jitterFwd = (random() - 0.5) * 16
     local jitterLat = (random() - 0.5) * 16
@@ -403,19 +423,10 @@ function M.spawnEncirclementRing(world, worldMod, player, count, radius, cam)
   count = count or 18
   local minR = radius or 0
   local offset = random() * TAU
-  local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world)
-  local pool = {}
-  for i = 1, #unlockedPool do
-    local ut = unlockedPool[i].type
-    if ut ~= "CURSED_CHEST" and waves.isEnemyAllowedInArena(ut, world.arenaTheme) then
-      pool[#pool + 1] = ut
-    end
-  end
-  if #pool == 0 then pool[1] = "ZOMBIE" end
   local em = M.DEFAULT_EMERGE_FRAMES
   for i = 0, count - 1 do
     local ang = offset + i * (TAU / count)
-    local t = pool[(i % #pool) + 1]
+    local t = pickWeightedFromUnlockedPool(world, true)
     local sx, sy = M.getOffscreenSpawnPoint(player, cam, ang, 78, 118)
     local ox, oy = sx - player.x, sy - player.y
     local offDist = (ox * ox + oy * oy) ^ 0.5
@@ -455,7 +466,7 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     hp = cfg.hp or 28000,
     maxHp = cfg.hp or 28000,
     speed = cfg.speed or 1.85,
-    dmg = cfg.damage or 81,
+    dmg = cfg.damage or 49,
     xp = cfg.xp or 450,
     color = cfg.color or "#8e44ad",
     facing = (bx >= player.x) and -1 or 1,

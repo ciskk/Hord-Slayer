@@ -82,6 +82,7 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
             morphProgress = 0,
             climaxTriggered = false,
             startedAudio = false,
+            cameraInitialized = false,
           }
           boss.phaseCinematic = world.phaseCinematic
           boss.transformationProgress = 0
@@ -143,15 +144,29 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     player.bossIFrames = max(player.bossIFrames or 0, 60)
   end
   if cam then
+    if not pc.cameraInitialized then
+      pc.cameraInitialized = true
+      cam.cinematic.panX = (cam.x or 0) + (cam.camViewW or 0) * 0.5
+      cam.cinematic.panY = (cam.y or 0) + (cam.camViewH or 0) * 0.5
+      cam.cinematic.bossZoom = cam.zoom or cam.baseZoom or 1.25
+      cam.cinematic.returnTimer = 0
+      cam.cinematic.returnOffsetX = 0
+      cam.cinematic.returnOffsetY = 0
+    end
     cam.cinematic.isCinematic = true
-    cam.cinematic.returningToPlayer = true
+    cam.cinematic.returningToPlayer = false
     local targetZoom = (cam.baseZoom or 1.25) * (1 + 0.35 * sin(p * PI))
-    cam.setZoom(targetZoom)
-    local targetX = boss.x - cam.camViewW * 0.5
-    local targetY = boss.y - cam.camViewH * 0.5
     local pan = 1 - (0.94 ^ dt60)
-    cam.x = cam.x + (targetX - cam.x) * pan
-    cam.y = cam.y + (targetY - cam.y) * pan
+    cam.cinematic.panX = cam.cinematic.panX + (boss.x - cam.cinematic.panX) * pan
+    cam.cinematic.panY = cam.cinematic.panY + (boss.y - cam.cinematic.panY) * pan
+    cam.cinematic.bossZoom = targetZoom
+    cam.setZoom(targetZoom)
+    if cam.followTarget then
+      cam.followTarget(cam.cinematic.panX, cam.cinematic.panY)
+    else
+      cam.x = cam.cinematic.panX - cam.camViewW * 0.5
+      cam.y = cam.cinematic.panY - cam.camViewH * 0.5
+    end
     cam.cinematic.letterboxProgress = cam.cinematic.letterboxProgress + (1 - cam.cinematic.letterboxProgress) * pan
     if cam.decayShake then cam.decayShake(dt60 * 0.5) end
   end
@@ -162,7 +177,20 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     boss.phaseCinematic = nil
     world.phaseCinematic = nil
     if cam then
+      local cx = cam.cinematic.panX or ((cam.x or 0) + (cam.camViewW or 0) * 0.5)
+      local cy = cam.cinematic.panY or ((cam.y or 0) + (cam.camViewH or 0) * 0.5)
+      cam.cinematic.isCinematic = true
+      cam.cinematic.returningToPlayer = false
       cam.resetZoom()
+      cam.cinematic.bossZoom = cam.zoom
+      cam.cinematic.panX = cx
+      cam.cinematic.panY = cy
+      if cam.followTarget then
+        cam.followTarget(cx, cy)
+      else
+        cam.x = cx - cam.camViewW * 0.5
+        cam.y = cy - cam.camViewH * 0.5
+      end
     end
     return false
   end

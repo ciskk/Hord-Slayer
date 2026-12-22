@@ -415,7 +415,7 @@
     "threat": 5,
     "color": "#8e44ad",
     "hp": 28000,
-    "damage": 81,
+    "damage": 49,
     "speedValue": 1.85,
     "bossId": 1
   },
