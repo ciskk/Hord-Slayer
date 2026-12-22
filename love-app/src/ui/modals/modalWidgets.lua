@@ -21,20 +21,23 @@ local M = {}
 -- Precompiled radial backdrop gradients (zero per-frame allocations)
 local BACKDROP_DEFS = {
   levelup = {
-    bg = { 0.025, 0.020, 0.045, 0.72 },
+    bg = { 0, 0, 0, 0 },
+    farthestCorner = true,
     stops1 = vg.compileStops({
-      { 0.0, { 0.961, 0.620, 0.043, 0.16 } },
-      { 0.42, { 0.35, 0.18, 0.06, 0.10 } },
-      { 1.0, { 0.02, 0.015, 0.03, 0.0 } },
+      { 0.0,  { 35 / 255, 24 / 255,  8 / 255, 0.46 } },
+      { 0.55, { 14 / 255, 18 / 255, 32 / 255, 0.70 } },
+      { 1.0,  {  4 / 255,  5 / 255,  8 / 255, 0.88 } },
     }),
-    stops2 = vg.compileStops({
-      { 0.0, { 0.18, 0.10, 0.28, 0.18 } },
-      { 0.6, { 0.04, 0.025, 0.07, 0.08 } },
-      { 1.0, { 0.0, 0.0, 0.0, 0.0 } },
-    }),
-    c1 = { 0.50, 0.16, 0.55 },
-    c2 = { 0.50, 0.84, 0.62 },
-    vignette = { 0.012, 0.008, 0.024, 0.55 },
+    stops2 = nil,
+    c1 = { 0.50, 0.25, 0.65 },
+    c2 = { 0.50, 0.50, 0.50 },
+    vignette = { 0, 0, 0, 0 },
+    stasisVeil = {
+      dot = { 255 / 255, 209 / 255, 102 / 255, 0.0375 },
+      line = { 241 / 255, 196 / 255, 15 / 255, 0.015 },
+      dotStep = 26,
+      lineStep = 52,
+    },
   },
   chest_miniboss = {
     bg = { 0, 0, 0, 0 },
@@ -469,8 +472,8 @@ function M.drawEffectTextWithArrow(font, text, x, y, maxW, align, baseCol, newCo
   local right = s:sub(sepE + 1):gsub("^%s+", "")
   local lw = font:getWidth(left)
   local rw = font:getWidth(right)
-  local gap = 6
-  local arrowW = 10
+  local gap = 3.5
+  local arrowW = 7.5
   local totalW = lw + gap + arrowW + gap + rw
   local fh = font:getHeight()
   if totalW > maxW then
@@ -491,9 +494,9 @@ function M.drawEffectTextWithArrow(font, text, x, y, maxW, align, baseCol, newCo
   local ax = sx + lw + gap
   local ay = y + fh * 0.52
   lg.setColor(newCol[1], newCol[2], newCol[3], (newCol[4] or 1) * a)
-  lg.setLineWidth(1.5)
-  lg.line(ax, ay, ax + arrowW - 2, ay)
-  lg.polygon("fill", ax + arrowW, ay, ax + arrowW - 4.5, ay - 3.2, ax + arrowW - 4.5, ay + 3.2)
+  lg.setLineWidth(1.35)
+  lg.line(ax, ay, ax + arrowW - 1.5, ay)
+  lg.polygon("fill", ax + arrowW, ay, ax + arrowW - 3.6, ay - 2.6, ax + arrowW - 3.6, ay + 2.6)
   lg.print(right, ax + arrowW + gap, y)
   return fh
 end
@@ -534,26 +537,147 @@ function M.drawStar5(cx, cy, r, filled, col, alpha)
   end
 end
 
--- 1) Level-Up Golden Ascension Sigil
+local LEVELUP_MIST_STOPS = vg.compileStops({
+  { 0.0,  "rgba(255, 209, 102, 0.34)" },
+  { 0.45, "rgba(241, 196, 15, 0.22)" },
+  { 0.78, "rgba(241, 196, 15, 0)" },
+  { 1.0,  "rgba(241, 196, 15, 0)" },
+})
+
+local LEVELUP_CORE_STOPS = vg.compileStops({
+  { 0.0,  "rgba(255, 255, 255, 1.0)" },
+  { 0.35, "rgba(255, 209, 102, 0.95)" },
+  { 0.72, "rgba(211, 84, 0, 0.38)" },
+  { 1.0,  "rgba(211, 84, 0, 0)" },
+})
+
+local LEVELUP_RUNE_STOPS = vg.compileStops({
+  { 0.0, "#ffd166" },
+  { 0.5, "#67e8cb" },
+  { 1.0, "#f1c40f" },
+})
+
+-- 1) Level-Up 8-Layer Golden Ascension Sigil (1:1 HTML5 index.html:1170-1207 + upgrades.css:144-199)
 function M.drawLevelUpSigil(cx, cy, r, clock, alpha)
   local a = alpha or 1
-  local pulse = 0.85 + 0.15 * sin((clock or 0) * 3.0)
-  lg.setColor(0.96, 0.72, 0.18, 0.12 * pulse * a)
-  lg.circle("fill", cx, cy, r * 1.45)
-  lg.setColor(0.96, 0.78, 0.28, 0.35 * a)
-  lg.setLineWidth(1.2)
-  lg.circle("line", cx, cy, r * 1.05)
-  -- Rotating inner diamond frame
-  local ang = (clock or 0) * 0.35
-  local ir = r * 0.74
-  lg.setColor(1.0, 0.85, 0.40, 0.65 * a)
-  lg.polygon("line",
-    cx + cos(ang) * ir, cy + sin(ang) * ir,
-    cx + cos(ang + pi * 0.5) * ir, cy + sin(ang + pi * 0.5) * ir,
-    cx + cos(ang + pi) * ir, cy + sin(ang + pi) * ir,
-    cx + cos(ang + pi * 1.5) * ir, cy + sin(ang + pi * 1.5) * ir
-  )
-  M.drawStar4(cx, cy, r * 0.52 * pulse, { 1.0, 0.92, 0.62 }, a)
+  if a <= 0.004 then return end
+  local t = clock or 0
+  local s = r / 50
+  local breathe = 0.5 - 0.5 * cos(t * (pi / 3.0))
+  local rotOuter = t * (pi * 2 / 28.0)
+  local rotInner = -t * (pi * 2 / 20.0)
+  local lev = 0.5 - 0.5 * cos(t * (pi / 3.4))
+  local sy = cy - 4.0 * lev * (r / 38.4)
+  local tilt = (1.5 * pi / 180) * lev
+
+  vg.push()
+  vg.setIdentity()
+
+  -- Layer 1: .levelup-sigil-mist radial glow
+  local mistR = (r + 14) * (0.92 + 0.24 * breathe)
+  vg.setAlpha((0.45 + 0.45 * breathe) * a)
+  applyCompiledRadial(cx, cy, 0, cx, cy, mistR, LEVELUP_MIST_STOPS)
+  vg.fillCircle(cx, cy, mistR, 36)
+  vg.setFillGradient(nil)
+
+  -- Layer 2: .levelup-sigil-halo-outer (dashed gold ring + soft aura)
+  vg.setAlpha(0.14 * a)
+  vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, 1)
+  vg.setLineWidth(max(3.5, 5.5 * s))
+  vg.strokeCircle(cx, cy, r + 9, 48)
+  vg.setAlpha(0.08 * a)
+  vg.setStrokeColor(0, 245 / 255, 212 / 255, 1)
+  vg.setLineWidth(max(1.8, 2.4 * s))
+  vg.strokeCircle(cx, cy, r + 6, 48)
+  vg.setAlpha(0.42 * a)
+  vg.setStrokeColor(255 / 255, 209 / 255, 102 / 255, 1)
+  vg.setLineWidth(1.4)
+  vg.dashedCircle(cx, cy, r + 9, 5.0, 4.2, rotOuter)
+
+  -- Layer 3: .levelup-sigil-halo-inner (dotted cyan ring)
+  vg.setAlpha(0.42 * a)
+  vg.setStrokeColor(0, 245 / 255, 212 / 255, 1)
+  vg.setLineWidth(1.0)
+  vg.dashedCircle(cx, cy, r + 4, 1.5, 3.4, rotInner)
+
+  -- Floating SVG group
+  vg.translate(cx, sy)
+  vg.rotate(tilt)
+
+  -- Shared linear rune gradient across (-r, -r) -> (+r, +r)
+  local runeGrad = vg.linearGradientCompiled(-r, -r, r, r, LEVELUP_RUNE_STOPS)
+
+  -- Layer 4: Outer dashed SVG rune ring (r * 0.88)
+  vg.setAlpha(0.68 * a)
+  vg.setStrokeGradient(runeGrad)
+  vg.setLineWidth(max(1.0, 1.35 * s))
+  vg.dashedCircle(0, 0, r * 0.88, max(2.2, 6 * s), max(1.4, 3 * s), 0)
+  vg.setStrokeGradient(nil)
+
+  -- Layer 5: Inner thin solid gold circle (r * 0.74)
+  vg.setAlpha(0.50 * a)
+  vg.setStrokeColor(255 / 255, 209 / 255, 102 / 255, 1)
+  vg.setLineWidth(max(0.8, 0.9 * s))
+  vg.strokeCircle(0, 0, r * 0.74, 48)
+
+  -- Layer 6: 4 cardinal ticks (N, S, E, W)
+  vg.setAlpha(0.95 * a)
+  vg.setStrokeColor(255 / 255, 209 / 255, 102 / 255, 1)
+  vg.setLineWidth(max(1.4, 2.0 * s))
+  vg.setLineCap("round")
+  local t0, t1 = r * 0.78, r * 0.94
+  vg.beginPath(); vg.moveTo(0, -t0); vg.lineTo(0, -t1); vg.stroke()
+  vg.beginPath(); vg.moveTo(0, t0); vg.lineTo(0, t1); vg.stroke()
+  vg.beginPath(); vg.moveTo(-t0, 0); vg.lineTo(-t1, 0); vg.stroke()
+  vg.beginPath(); vg.moveTo(t0, 0); vg.lineTo(t1, 0); vg.stroke()
+
+  -- Layer 7: Double nested TALL diamonds
+  vg.setAlpha(0.80 * a)
+  vg.setStrokeGradient(runeGrad)
+  vg.setLineWidth(max(1.1, 1.5 * s))
+  vg.setLineJoin("miter")
+  vg.beginPath()
+  vg.moveTo(0, -0.72 * r)
+  vg.lineTo(0.64 * r, 0)
+  vg.lineTo(0, 0.72 * r)
+  vg.lineTo(-0.64 * r, 0)
+  vg.closePath()
+  vg.stroke()
+  vg.setStrokeGradient(nil)
+
+  vg.setAlpha(0.55 * a)
+  vg.setStrokeColor(255 / 255, 209 / 255, 102 / 255, 1)
+  vg.setLineWidth(max(0.8, 1.0 * s))
+  vg.beginPath()
+  vg.moveTo(0, -0.52 * r)
+  vg.lineTo(0.44 * r, 0)
+  vg.lineTo(0, 0.52 * r)
+  vg.lineTo(-0.44 * r, 0)
+  vg.closePath()
+  vg.stroke()
+
+  -- Layer 8: Radiant core + pure white center diamond
+  local coreR = r * 0.24
+  vg.setAlpha(a)
+  applyCompiledRadial(0, 0, 0, 0, 0, coreR, LEVELUP_CORE_STOPS)
+  vg.fillCircle(0, 0, coreR, 28)
+  vg.setFillGradient(nil)
+
+  vg.setFillColor(1, 1, 1, 1)
+  vg.beginPath()
+  vg.moveTo(0, -0.12 * r)
+  vg.lineTo(0.12 * r, 0)
+  vg.lineTo(0, 0.12 * r)
+  vg.lineTo(-0.12 * r, 0)
+  vg.closePath()
+  vg.fill()
+
+  vg.setStrokeGradient(nil)
+  vg.setFillGradient(nil)
+  vg.setAlpha(1)
+  vg.pop()
+  lg.setColor(1, 1, 1, 1)
+  lg.setLineWidth(1)
 end
 
 -- 2) Pause Stasis Sigil 1:1 (cyan arcane double concentric ring + rotated diamond + star core)

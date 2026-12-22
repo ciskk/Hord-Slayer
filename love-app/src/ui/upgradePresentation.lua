@@ -12,12 +12,8 @@ local floor = math.floor
 local function roundNum(val)
   if type(val) ~= "number" or val ~= val then return "0" end
   local rounded = floor(val * 100 + 0.5) / 100
-  if abs(rounded - floor(rounded + 0.5)) < 0.005 then
-    return tostring(floor(rounded + 0.5))
-  end
-  local s = string.format("%.2f", rounded)
-  s = s:gsub("0+$", ""):gsub("%.$", "")
-  return s
+  if abs(rounded) < 0.005 then rounded = 0 end
+  return i18n.formatNumber(rounded)
 end
 
 local function cloneForPreview(state)
