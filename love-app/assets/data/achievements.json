@@ -1,0 +1,261 @@
+{
+  "heroUnlockMap": {
+    "MAGE": "hero_ignis",
+    "ROGUE": "hero_kael",
+    "BARBARIAN": "hero_kragdor",
+    "BERSERKER": "hero_kragdor",
+    "ALCHEMIST": "hero_valeria"
+  },
+  "achievements": [
+    {
+      "id": "hero_ignis",
+      "category": "hero",
+      "tierId": "heroic",
+      "heroKey": "MAGE",
+      "icon": "staff",
+      "rewardGold": 200,
+      "target": 1,
+      "isDynamic": false
+    },
+    {
+      "id": "hero_kael",
+      "category": "hero",
+      "tierId": "heroic",
+      "heroKey": "ROGUE",
+      "icon": "sword",
+      "rewardGold": 350,
+      "target": 1,
+      "isDynamic": false
+    },
+    {
+      "id": "hero_kragdor",
+      "category": "hero",
+      "tierId": "heroic",
+      "heroKey": "BARBARIAN",
+      "icon": "axe",
+      "rewardGold": 500,
+      "target": 5000,
+      "isDynamic": false
+    },
+    {
+      "id": "hero_valeria",
+      "category": "hero",
+      "tierId": "heroic",
+      "heroKey": "ALCHEMIST",
+      "icon": "potion",
+      "rewardGold": 500,
+      "target": 5,
+      "isDynamic": false
+    },
+    {
+      "id": "all_heroes_unlocked",
+      "category": "hero",
+      "tierId": "primordial",
+      "heroKey": null,
+      "icon": "keystone",
+      "rewardGold": 1000,
+      "target": 5,
+      "isDynamic": false
+    },
+    {
+      "id": "first_blood",
+      "category": "combat",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "skull",
+      "rewardGold": 200,
+      "target": 1000,
+      "isDynamic": false
+    },
+    {
+      "id": "kills_10k",
+      "category": "combat",
+      "tierId": "legendary",
+      "heroKey": null,
+      "icon": "blood_drop",
+      "rewardGold": 400,
+      "target": 10000,
+      "isDynamic": false
+    },
+    {
+      "id": "kills_25k",
+      "category": "combat",
+      "tierId": "primordial",
+      "heroKey": null,
+      "icon": "execute",
+      "rewardGold": 800,
+      "target": 25000,
+      "isDynamic": false
+    },
+    {
+      "id": "single_run_kills_2k",
+      "category": "combat",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "wave_swords",
+      "rewardGold": 350,
+      "target": 2000,
+      "isDynamic": false
+    },
+    {
+      "id": "survive_10m",
+      "category": "combat",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "timer",
+      "rewardGold": 300,
+      "target": 600,
+      "isDynamic": false
+    },
+    {
+      "id": "survive_15m",
+      "category": "combat",
+      "tierId": "legendary",
+      "heroKey": null,
+      "icon": "timer",
+      "rewardGold": 600,
+      "target": 900,
+      "isDynamic": false
+    },
+    {
+      "id": "boss_vampire",
+      "category": "boss",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "blood_drop",
+      "rewardGold": 250,
+      "target": 1,
+      "isDynamic": false
+    },
+    {
+      "id": "boss_monolith",
+      "category": "boss",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "hammer",
+      "rewardGold": 400,
+      "target": 1,
+      "isDynamic": false
+    },
+    {
+      "id": "boss_reaper",
+      "category": "boss",
+      "tierId": "legendary",
+      "heroKey": null,
+      "icon": "execute",
+      "rewardGold": 700,
+      "target": 1,
+      "isDynamic": false
+    },
+    {
+      "id": "abyss_conqueror",
+      "category": "boss",
+      "tierId": "primordial",
+      "heroKey": null,
+      "icon": "boss_crown",
+      "rewardGold": 1500,
+      "target": 1,
+      "isDynamic": false
+    },
+    {
+      "id": "all_bosses_slain",
+      "category": "boss",
+      "tierId": "primordial",
+      "heroKey": null,
+      "icon": "trophy",
+      "rewardGold": 1000,
+      "target": 4,
+      "isDynamic": false
+    },
+    {
+      "id": "wave_5_reached",
+      "category": "boss",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "wave_swords",
+      "rewardGold": 250,
+      "target": 5,
+      "isDynamic": false
+    },
+    {
+      "id": "first_evolution",
+      "category": "arsenal",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "star_evolution",
+      "rewardGold": 200,
+      "target": 1,
+      "isDynamic": false
+    },
+    {
+      "id": "evolutions_10",
+      "category": "arsenal",
+      "tierId": "legendary",
+      "heroKey": null,
+      "icon": "transmute",
+      "rewardGold": 500,
+      "target": 10,
+      "isDynamic": false
+    },
+    {
+      "id": "max_weapons_evolved",
+      "category": "arsenal",
+      "tierId": "legendary",
+      "heroKey": null,
+      "icon": "orbitals",
+      "rewardGold": 600,
+      "target": 3,
+      "isDynamic": false
+    },
+    {
+      "id": "chests_opened_15",
+      "category": "arsenal",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "soul_coin",
+      "rewardGold": 300,
+      "target": 15,
+      "isDynamic": false
+    },
+    {
+      "id": "bestiary_15",
+      "category": "mastery",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "scroll",
+      "rewardGold": 300,
+      "target": 15,
+      "isDynamic": false
+    },
+    {
+      "id": "bestiary_35",
+      "category": "mastery",
+      "tierId": "legendary",
+      "heroKey": null,
+      "icon": "xp_tome",
+      "rewardGold": 700,
+      "target": 35,
+      "isDynamic": false
+    },
+    {
+      "id": "reach_level_30",
+      "category": "mastery",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "sparkle",
+      "rewardGold": 400,
+      "target": 30,
+      "isDynamic": false
+    },
+    {
+      "id": "score_100k",
+      "category": "mastery",
+      "tierId": "primordial",
+      "heroKey": null,
+      "icon": "trophy",
+      "rewardGold": 1200,
+      "target": 100000,
+      "isDynamic": false
+    }
+  ]
+}

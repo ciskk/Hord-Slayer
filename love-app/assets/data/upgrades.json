@@ -1,0 +1,181 @@
+{
+  "upgrades": [
+    {
+      "id": "axe_speed",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "axe_extra",
+      "category": "WEAPON",
+      "rarity": "card-legendary"
+    },
+    {
+      "id": "axe_radius",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "potion_volley",
+      "category": "WEAPON",
+      "rarity": "card-legendary"
+    },
+    {
+      "id": "potion_potency",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "staff_projectiles",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "staff_pierce",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "sword_extra",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "sword_speed",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "hammer_crush",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "hammer_impact",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "frost_passive",
+      "category": "PASSIVE",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "dmg",
+      "category": "PASSIVE",
+      "rarity": "card-common"
+    },
+    {
+      "id": "haste",
+      "category": "PASSIVE",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "ult_cooldown",
+      "category": "PASSIVE",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "wings",
+      "category": "PASSIVE",
+      "rarity": "card-common"
+    },
+    {
+      "id": "crit",
+      "category": "PASSIVE",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "magnet",
+      "category": "PASSIVE",
+      "rarity": "card-common"
+    },
+    {
+      "id": "aura",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "orbitals",
+      "category": "WEAPON",
+      "rarity": "card-rare"
+    },
+    {
+      "id": "armor",
+      "category": "PASSIVE",
+      "rarity": "card-common"
+    },
+    {
+      "id": "heal",
+      "category": "UTILITY",
+      "rarity": "card-common"
+    }
+  ],
+  "destinyCards": [
+    {
+      "id": "destiny_berserker",
+      "category": "PACT",
+      "rarity": "card-cursed",
+      "isDestinyCard": true
+    },
+    {
+      "id": "destiny_titan",
+      "category": "PACT",
+      "rarity": "card-cursed",
+      "isDestinyCard": true
+    },
+    {
+      "id": "destiny_arcane_frenzy",
+      "category": "PACT",
+      "rarity": "card-cursed",
+      "isDestinyCard": true
+    },
+    {
+      "id": "destiny_midas",
+      "category": "PACT",
+      "rarity": "card-cursed",
+      "isDestinyCard": true
+    },
+    {
+      "id": "destiny_executioner",
+      "category": "PACT",
+      "rarity": "card-cursed",
+      "isDestinyCard": true
+    },
+    {
+      "id": "destiny_spectral",
+      "category": "PACT",
+      "rarity": "card-cursed",
+      "isDestinyCard": true
+    },
+    {
+      "id": "destiny_temporal_rift",
+      "category": "PACT",
+      "rarity": "card-cursed",
+      "isDestinyCard": true
+    }
+  ],
+  "axes": {
+    "AXE_BASE_RADIUS": 56,
+    "AXE_MAX_COUNT": 3,
+    "AXE_EVOLVED_COUNT": 4,
+    "AXE_SPIN_DIRECTION": -1
+  },
+  "kaelUlt": {
+    "duration": 180,
+    "entryDuration": 11,
+    "exitDuration": 16,
+    "speedMult": 2,
+    "trailSpacing": 18,
+    "trailLife": 50,
+    "hitFissureLife": 16
+  },
+  "kragdorUlt": {
+    "duration": 240,
+    "radius": 220,
+    "stunDuration": 90,
+    "vulnerableDuration": 180,
+    "waveDuration": 48,
+    "poseDuration": 36
+  }
+}

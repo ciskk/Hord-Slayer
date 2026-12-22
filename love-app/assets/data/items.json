@@ -1,0 +1,200 @@
+{
+  "items": [
+    {
+      "id": "SWORD",
+      "category": "WEAPON",
+      "icon": "sword",
+      "maxLevel": 5,
+      "evolutionId": "evolved_sword"
+    },
+    {
+      "id": "STAFF",
+      "category": "WEAPON",
+      "icon": "staff",
+      "maxLevel": 5,
+      "evolutionId": "evolved_staff"
+    },
+    {
+      "id": "POTION",
+      "category": "WEAPON",
+      "icon": "potion",
+      "maxLevel": 5,
+      "evolutionId": "evolved_potion"
+    },
+    {
+      "id": "HAMMER",
+      "category": "WEAPON",
+      "icon": "hammer",
+      "maxLevel": 5,
+      "evolutionId": "evolved_hammer"
+    },
+    {
+      "id": "AXE",
+      "category": "WEAPON",
+      "icon": "axe",
+      "maxLevel": 3,
+      "evolutionId": "evolved_axe"
+    },
+    {
+      "id": "orbitals",
+      "category": "WEAPON",
+      "icon": "orbitals",
+      "maxLevel": 3,
+      "evolutionId": "evolved_orbitals"
+    },
+    {
+      "id": "aura",
+      "category": "WEAPON",
+      "icon": "aura",
+      "maxLevel": 5,
+      "evolutionId": "evolved_aura"
+    },
+    {
+      "id": "dmg",
+      "category": "PASSIVE",
+      "icon": "damage",
+      "maxLevel": 999,
+      "evolutionId": null
+    },
+    {
+      "id": "armor",
+      "category": "PASSIVE",
+      "icon": "armor",
+      "maxLevel": 999,
+      "evolutionId": null
+    },
+    {
+      "id": "wings",
+      "category": "PASSIVE",
+      "icon": "wings",
+      "maxLevel": 999,
+      "evolutionId": null
+    },
+    {
+      "id": "frost_passive",
+      "category": "PASSIVE",
+      "icon": "frost",
+      "maxLevel": 999,
+      "evolutionId": null
+    },
+    {
+      "id": "haste",
+      "category": "PASSIVE",
+      "icon": "cooldown",
+      "maxLevel": 999,
+      "evolutionId": null
+    },
+    {
+      "id": "ult_cooldown",
+      "category": "PASSIVE",
+      "icon": "ult_cooldown",
+      "maxLevel": 999,
+      "evolutionId": null
+    },
+    {
+      "id": "crit",
+      "category": "PASSIVE",
+      "icon": "crit",
+      "maxLevel": 999,
+      "evolutionId": null
+    },
+    {
+      "id": "magnet",
+      "category": "PASSIVE",
+      "icon": "magnet",
+      "maxLevel": 999,
+      "evolutionId": null
+    },
+    {
+      "id": "heal",
+      "category": "UTILITY",
+      "icon": "heal",
+      "maxLevel": 999,
+      "evolutionId": null
+    }
+  ],
+  "synergies": [
+    {
+      "id": "evolved_sword",
+      "weaponId": "SWORD",
+      "weaponUpgradeIds": [
+        "sword_extra",
+        "sword_speed"
+      ],
+      "passiveId": "wings"
+    },
+    {
+      "id": "evolved_axe",
+      "weaponId": "AXE",
+      "weaponUpgradeIds": [
+        "axe_extra",
+        "axe_speed",
+        "axe_radius"
+      ],
+      "passiveId": "dmg"
+    },
+    {
+      "id": "evolved_potion",
+      "weaponId": "POTION",
+      "weaponUpgradeIds": [
+        "potion_volley",
+        "potion_potency"
+      ],
+      "passiveId": "frost_passive"
+    },
+    {
+      "id": "evolved_staff",
+      "weaponId": "STAFF",
+      "weaponUpgradeIds": [
+        "staff_projectiles",
+        "staff_pierce"
+      ],
+      "passiveId": "dmg"
+    },
+    {
+      "id": "evolved_hammer",
+      "weaponId": "HAMMER",
+      "weaponUpgradeIds": [
+        "hammer_crush",
+        "hammer_impact"
+      ],
+      "passiveId": "armor"
+    },
+    {
+      "id": "evolved_aura",
+      "weaponId": "AURA",
+      "weaponUpgradeIds": [
+        "aura"
+      ],
+      "passiveId": "armor"
+    },
+    {
+      "id": "evolved_orbitals",
+      "weaponId": "ORBITALS",
+      "weaponUpgradeIds": [
+        "orbitals"
+      ],
+      "passiveId": "wings"
+    }
+  ],
+  "weaponIcons": {
+    "SWORD": "sword",
+    "STAFF": "staff",
+    "POTION": "potion",
+    "HAMMER": "hammer",
+    "AXE": "axe",
+    "ORBITALS": "orbitals",
+    "AURA": "aura"
+  },
+  "passiveIcons": {
+    "dmg": "damage",
+    "armor": "armor",
+    "wings": "wings",
+    "frost_passive": "frost",
+    "haste": "cooldown",
+    "ult_cooldown": "ult_cooldown",
+    "crit": "crit",
+    "magnet": "magnet",
+    "heal": "heal"
+  }
+}

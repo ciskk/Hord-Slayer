@@ -1,0 +1,142 @@
+[
+  {
+    "id": "damage",
+    "constellation": "guerra",
+    "tier": 1,
+    "parent": null,
+    "isKeystone": false,
+    "maxLvl": 10,
+    "costBase": 65,
+    "costScale": 1.4
+  },
+  {
+    "id": "crit",
+    "constellation": "guerra",
+    "tier": 2,
+    "parent": "damage",
+    "isKeystone": false,
+    "maxLvl": 5,
+    "costBase": 110,
+    "costScale": 1.55
+  },
+  {
+    "id": "cooldown",
+    "constellation": "guerra",
+    "tier": 2,
+    "parent": "damage",
+    "isKeystone": false,
+    "maxLvl": 5,
+    "costBase": 120,
+    "costScale": 1.55
+  },
+  {
+    "id": "execute",
+    "constellation": "guerra",
+    "tier": 3,
+    "parent": "crit",
+    "isKeystone": false,
+    "maxLvl": 5,
+    "costBase": 160,
+    "costScale": 1.6
+  },
+  {
+    "id": "hp",
+    "constellation": "egide",
+    "tier": 1,
+    "parent": null,
+    "isKeystone": false,
+    "maxLvl": 10,
+    "costBase": 55,
+    "costScale": 1.4
+  },
+  {
+    "id": "armor",
+    "constellation": "egide",
+    "tier": 2,
+    "parent": "hp",
+    "isKeystone": false,
+    "maxLvl": 5,
+    "costBase": 100,
+    "costScale": 1.55
+  },
+  {
+    "id": "speed",
+    "constellation": "egide",
+    "tier": 2,
+    "parent": "hp",
+    "isKeystone": false,
+    "maxLvl": 6,
+    "costBase": 80,
+    "costScale": 1.45
+  },
+  {
+    "id": "regen",
+    "constellation": "egide",
+    "tier": 3,
+    "parent": "armor",
+    "isKeystone": false,
+    "maxLvl": 5,
+    "costBase": 150,
+    "costScale": 1.6
+  },
+  {
+    "id": "phoenix",
+    "constellation": "egide",
+    "tier": 4,
+    "parent": "regen",
+    "isKeystone": true,
+    "maxLvl": 1,
+    "costBase": 600,
+    "costScale": 1
+  },
+  {
+    "id": "magnet",
+    "constellation": "destino",
+    "tier": 1,
+    "parent": null,
+    "isKeystone": false,
+    "maxLvl": 8,
+    "costBase": 50,
+    "costScale": 1.4
+  },
+  {
+    "id": "gold",
+    "constellation": "destino",
+    "tier": 2,
+    "parent": "magnet",
+    "isKeystone": false,
+    "maxLvl": 8,
+    "costBase": 90,
+    "costScale": 1.45
+  },
+  {
+    "id": "xp",
+    "constellation": "destino",
+    "tier": 2,
+    "parent": "magnet",
+    "isKeystone": false,
+    "maxLvl": 5,
+    "costBase": 110,
+    "costScale": 1.5
+  },
+  {
+    "id": "reroll",
+    "constellation": "destino",
+    "tier": 3,
+    "parent": "gold",
+    "isKeystone": false,
+    "maxLvl": 3,
+    "costBase": 220,
+    "costScale": 1.85
+  },
+  {
+    "id": "transmute",
+    "constellation": "destino",
+    "tier": 4,
+    "parent": "xp",
+    "isKeystone": true,
+    "maxLvl": 1,
+    "costBase": 550,
+    "costScale": 1
+  }
+]

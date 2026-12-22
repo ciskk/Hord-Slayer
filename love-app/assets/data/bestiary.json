@@ -1,0 +1,452 @@
+[
+  {
+    "id": "ZOMBIE",
+    "category": "HORDE",
+    "threat": 1,
+    "color": "#2ecc71",
+    "hp": 175,
+    "damage": 25,
+    "speedValue": 1.38,
+    "bossId": null
+  },
+  {
+    "id": "BAT",
+    "category": "HORDE",
+    "threat": 2,
+    "color": "#ff4757",
+    "hp": 73,
+    "damage": 18,
+    "speedValue": 3.25,
+    "bossId": null
+  },
+  {
+    "id": "GOLEM",
+    "category": "HORDE",
+    "threat": 3,
+    "color": "#747d8c",
+    "hp": 686,
+    "damage": 56,
+    "speedValue": 0.82,
+    "bossId": null
+  },
+  {
+    "id": "STALKER",
+    "category": "HORDE",
+    "threat": 3,
+    "color": "#d9b783",
+    "hp": 189,
+    "damage": 34,
+    "speedValue": 1.35,
+    "bossId": null
+  },
+  {
+    "id": "EXPLODER",
+    "category": "HORDE",
+    "threat": 3,
+    "color": "#e67e22",
+    "hp": 147,
+    "damage": 39,
+    "speedValue": 2.1,
+    "bossId": null
+  },
+  {
+    "id": "NECRO",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#34495e",
+    "hp": 294,
+    "damage": 34,
+    "speedValue": 0.95,
+    "bossId": null
+  },
+  {
+    "id": "SHOOTER",
+    "category": "HORDE",
+    "threat": 3,
+    "color": "#0984e3",
+    "hp": 231,
+    "damage": 29,
+    "speedValue": 1.1,
+    "bossId": null
+  },
+  {
+    "id": "SHIELDED",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#b2bec3",
+    "hp": 406,
+    "damage": 40,
+    "speedValue": 1,
+    "bossId": null
+  },
+  {
+    "id": "SPLITTER",
+    "category": "HORDE",
+    "threat": 3,
+    "color": "#00d2d3",
+    "hp": 217,
+    "damage": 29,
+    "speedValue": 1.4,
+    "bossId": null
+  },
+  {
+    "id": "SPLITTER_MINI",
+    "category": "HORDE",
+    "threat": 2,
+    "color": "#48dbfb",
+    "hp": 84,
+    "damage": 18,
+    "speedValue": 2.2,
+    "bossId": null
+  },
+  {
+    "id": "TRAIL_CRAWLER",
+    "category": "HORDE",
+    "threat": 2,
+    "color": "#16a085",
+    "hp": 160,
+    "damage": 23,
+    "speedValue": 1.45,
+    "bossId": null
+  },
+  {
+    "id": "CRYPT_WEAVER",
+    "category": "HORDE",
+    "threat": 3,
+    "color": "#636e72",
+    "hp": 210,
+    "damage": 21,
+    "speedValue": 1.2,
+    "bossId": null
+  },
+  {
+    "id": "CHAIN_FLAYER",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#b33939",
+    "hp": 310,
+    "damage": 36,
+    "speedValue": 1.05,
+    "bossId": null
+  },
+  {
+    "id": "BASALT_GARGOYLE",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#57606f",
+    "hp": 520,
+    "damage": 42,
+    "speedValue": 1.35,
+    "bossId": null
+  },
+  {
+    "id": "TOLL_BELLRINGER",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#f39c12",
+    "hp": 240,
+    "damage": 20,
+    "speedValue": 0.9,
+    "bossId": null
+  },
+  {
+    "id": "PLAGUE_APOTHECARY",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#27ae60",
+    "hp": 260,
+    "damage": 23,
+    "speedValue": 1,
+    "bossId": null
+  },
+  {
+    "id": "RUNE_SCRIBE",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#2980b9",
+    "hp": 280,
+    "damage": 26,
+    "speedValue": 0.95,
+    "bossId": null
+  },
+  {
+    "id": "FORGE_PYREGUARD",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#d35400",
+    "hp": 340,
+    "damage": 34,
+    "speedValue": 0.85,
+    "bossId": null
+  },
+  {
+    "id": "MAIDEN_THORNS",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#8e44ad",
+    "hp": 380,
+    "damage": 38,
+    "speedValue": 1.15,
+    "bossId": null
+  },
+  {
+    "id": "MIRROR_BANSHEE",
+    "category": "HORDE",
+    "threat": 3,
+    "color": "#a29bfe",
+    "hp": 170,
+    "damage": 27,
+    "speedValue": 2.1,
+    "bossId": null
+  },
+  {
+    "id": "DULLAHAN_VANGUARD",
+    "category": "HORDE",
+    "threat": 5,
+    "color": "#2c3e50",
+    "hp": 440,
+    "damage": 49,
+    "speedValue": 1.1,
+    "bossId": null
+  },
+  {
+    "id": "SNIPER_CULTIST",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#9c88ff",
+    "hp": 180,
+    "damage": 55,
+    "speedValue": 0.8,
+    "bossId": null
+  },
+  {
+    "id": "VOID_SCAVENGER",
+    "category": "HORDE",
+    "threat": 3,
+    "color": "#00d2d3",
+    "hp": 95,
+    "damage": 18,
+    "speedValue": 2.3,
+    "bossId": null
+  },
+  {
+    "id": "GRAVE_GORGON",
+    "category": "HORDE",
+    "threat": 4,
+    "color": "#535c68",
+    "hp": 350,
+    "damage": 31,
+    "speedValue": 1.1,
+    "bossId": null
+  },
+  {
+    "id": "CURSED_CHEST",
+    "category": "HORDE",
+    "threat": 5,
+    "color": "#e056fd",
+    "hp": 850,
+    "damage": 47,
+    "speedValue": 2.5,
+    "bossId": null
+  },
+  {
+    "id": "BLOOD_GARGOYLE",
+    "category": "MINIBOSS",
+    "threat": 4,
+    "color": "#c0392b",
+    "hp": 380,
+    "damage": 22,
+    "speedValue": 1.95,
+    "bossId": null
+  },
+  {
+    "id": "ZOMBIE_ALPHA",
+    "category": "MINIBOSS",
+    "threat": 4,
+    "color": "#27ae60",
+    "hp": 952,
+    "damage": 39,
+    "speedValue": 1.1,
+    "bossId": null
+  },
+  {
+    "id": "PHALANX_LEADER",
+    "category": "MINIBOSS",
+    "threat": 4,
+    "color": "#7f8c8d",
+    "hp": 1190,
+    "damage": 44,
+    "speedValue": 1.2,
+    "bossId": null
+  },
+  {
+    "id": "SEISMIC_SMASHER",
+    "category": "MINIBOSS",
+    "threat": 4,
+    "color": "#95a5a6",
+    "hp": 1288,
+    "damage": 47,
+    "speedValue": 0.9,
+    "bossId": null
+  },
+  {
+    "id": "ARTILLERY_MECH",
+    "category": "MINIBOSS",
+    "threat": 4,
+    "color": "#2980b9",
+    "hp": 1050,
+    "damage": 31,
+    "speedValue": 0.9,
+    "bossId": null
+  },
+  {
+    "id": "FIRE_INCINERATOR",
+    "category": "MINIBOSS",
+    "threat": 4,
+    "color": "#e67e22",
+    "hp": 812,
+    "damage": 40,
+    "speedValue": 2,
+    "bossId": null
+  },
+  {
+    "id": "BROOD_MATRIARCH",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#00cec9",
+    "hp": 1232,
+    "damage": 34,
+    "speedValue": 1.3,
+    "bossId": null
+  },
+  {
+    "id": "SPECTRAL_STALKER",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#6c5ce7",
+    "hp": 868,
+    "damage": 49,
+    "speedValue": 2.5,
+    "bossId": null
+  },
+  {
+    "id": "HIGH_OCCULTIST",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#341f97",
+    "hp": 1330,
+    "damage": 38,
+    "speedValue": 1,
+    "bossId": null
+  },
+  {
+    "id": "RUNIC_WARDEN",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#0984e3",
+    "hp": 1680,
+    "damage": 31,
+    "speedValue": 1.1,
+    "bossId": null
+  },
+  {
+    "id": "RUST_COLOSSUS",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#d35400",
+    "hp": 2240,
+    "damage": 55,
+    "speedValue": 0.85,
+    "bossId": null
+  },
+  {
+    "id": "SIEGE_CAPTAIN",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#b71540",
+    "hp": 1540,
+    "damage": 44,
+    "speedValue": 1,
+    "bossId": null
+  },
+  {
+    "id": "MOBILE_HIVE",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#16a085",
+    "hp": 1820,
+    "damage": 34,
+    "speedValue": 1.3,
+    "bossId": null
+  },
+  {
+    "id": "QUANTUM_SLICER",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#a29bfe",
+    "hp": 1372,
+    "damage": 56,
+    "speedValue": 2.2,
+    "bossId": null
+  },
+  {
+    "id": "VOID_PRECURSOR",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#8e44ad",
+    "hp": 2520,
+    "damage": 49,
+    "speedValue": 1.2,
+    "bossId": null
+  },
+  {
+    "id": "CHAOS_HERALD",
+    "category": "MINIBOSS",
+    "threat": 5,
+    "color": "#c0392b",
+    "hp": 3080,
+    "damage": 62,
+    "speedValue": 1.7,
+    "bossId": null
+  },
+  {
+    "id": "BOSS_1",
+    "category": "BOSS",
+    "threat": 5,
+    "color": "#8e44ad",
+    "hp": 28000,
+    "damage": 81,
+    "speedValue": 1.85,
+    "bossId": 1
+  },
+  {
+    "id": "BOSS_2",
+    "category": "BOSS",
+    "threat": 5,
+    "color": "#c0392b",
+    "hp": 98000,
+    "damage": 135,
+    "speedValue": 0.95,
+    "bossId": 2
+  },
+  {
+    "id": "BOSS_3",
+    "category": "BOSS",
+    "threat": 5,
+    "color": "#00cec9",
+    "hp": 140000,
+    "damage": 246,
+    "speedValue": 2.1,
+    "bossId": 3
+  },
+  {
+    "id": "BOSS_4",
+    "category": "BOSS",
+    "threat": 5,
+    "color": "#8e44ad",
+    "hp": 309400,
+    "damage": 365,
+    "speedValue": 1.25,
+    "bossId": 4
+  }
+]
