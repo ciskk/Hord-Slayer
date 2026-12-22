@@ -24,6 +24,9 @@ local FLYING_SORT_TYPES = {
 
 local interleaveScratch = {}
 local inlineLiveScratch = {}
+local qMinX, qMaxX, qMinY, qMaxY = {}, {}, {}, {}
+local drawCtx = { world = nil, player = nil, fc = 0, mobAlpha = 1, teleState = nil }
+local teleStateScratch = { count = 0, max = 6 }
 local function sortDrawItems(a, b)
   if a.sortY ~= b.sortY then return a.sortY < b.sortY end
   return a.tie < b.tie
@@ -1065,6 +1068,194 @@ local function resolveDyingFrame(de)
   return f, f and ((f.page == 1) and mobImg1 or mobImg2) or nil
 end
 
+local function drawEnemyDecorAndQueueBatch(e)
+  if e.isBoss or e.isBossPlaceholder then return end
+  local world = drawCtx.world
+  local player = drawCtx.player
+  local fc = drawCtx.fc
+  local mobAlpha = drawCtx.mobAlpha
+  local teleState = drawCtx.teleState
+  local lg = love.graphics
+  local er = e.radius or 14
+
+  -- Exact enemyDecorators attack telegraph (cone + 360° ring + STRIKE white slash)
+  enemyDecorators.drawEnemyAttackTelegraph(e, player, fc, mobAlpha, teleState)
+
+  -- Miniboss subtle ground elliptical threatGlyph
+  local emergeAlpha = getEmergeAlpha(e)
+  if e.isMiniBoss and emergeAlpha > 0.05 then
+    enemyDecorators.drawThreatGlyph(e.x, e.y, er, e.enraged, mobAlpha * emergeAlpha)
+  end
+
+  -- Stalker subterranean ambush FX (curved dirt/sand trail, tremor mound, 600ms emerge, invincible lunge)
+  local isStalker = (e.baseType == "STALKER")
+  local stalkerHidden = false
+  local stalkerScaleX, stalkerScaleY, stalkerOffX, stalkerOffY = 1, 1, 0, 0
+  if isStalker then
+    if (e.landingSplashTimer or 0) > 0 or e.leapState == "windup" or (e.emergeTimer or 0) > 0 or (e.isCharging and (e.chargeWindupTimer or 0) > 0) then
+      enemyDecorators.drawCommonEnemyGroundDecorations(e, fc, mobAlpha)
+    end
+    drawStalkerSubterraneanFX(e, world, fc, mobAlpha)
+    local st = e.stalkerState
+    if not st then
+      if e.dashState == "aim" then stalkerHidden = true end
+    elseif st == "BURROW_SPAWN" or st == "TUNNEL_TELEGRAPH" or st == "TUNNEL_CHASE" then
+      stalkerHidden = true
+    elseif st == "EMERGE_WINDUP" then
+      local wMax = max(1, e.stalkerWindupMax or 36)
+      local p = min(1, max(0, 1 - (e.stalkerTimer or 0) / wMax))
+      local sc = 0.35 + 0.72 * p
+      stalkerScaleX, stalkerScaleY = sc, sc
+      stalkerOffX = sin(fc * 1.6) * 2.2
+      stalkerOffY = (1 - p) * 9
+    elseif st == "LUNGE" then
+      stalkerScaleX, stalkerScaleY = 1.24, 0.84
+    elseif st == "BURROW_DOWN" then
+      local sc = max(0.15, min(1, (e.stalkerTimer or 0) / max(1, e.stalkerBurrowDownMax or 24)))
+      stalkerScaleX, stalkerScaleY = sc, sc
+      stalkerOffY = (1 - sc) * 6
+    end
+  end
+
+  if not stalkerHidden then
+    if not isStalker and ((e.emergeTimer or 0) > 0 or (not e.isMiniBoss and ((e.landingSplashTimer or 0) > 0 or e.leapState == "windup" or (e.isCharging and (e.chargeWindupTimer or 0) > 0)))) then
+      enemyDecorators.drawCommonEnemyGroundDecorations(e, fc, mobAlpha)
+    end
+
+    -- Forge Pyreguard 115px flame cone indicator under body
+    if e.baseType == "FORGE_PYREGUARD" and (e.flameState == "aim" or e.flameState == "firing") then
+      local aim = e.flameAngle or e.aimAngle or (((e.facing or 1) < 0) and PI or 0)
+      local aiming = e.flameState == "aim"
+      lg.setColor(1, 133 / 255, 31 / 255, (aiming and 0.18 or 0.55) * mobAlpha)
+      lg.arc("fill", e.x, e.y, 115, aim - 0.52, aim + 0.52, 20)
+      if aiming then
+        lg.setColor(1, 133 / 255, 31 / 255, mobAlpha)
+        lg.setLineWidth(0.065 * er)
+        lg.arc("line", e.x, e.y, 115, aim - 0.52, aim + 0.52, 20)
+        lg.setLineWidth(1)
+      end
+    end
+
+    local skipBatch = (e.baseType == "VAMPIRE_GARGOYLE")
+      or (e.baseType == "CHAOS_HERALD" and e.currentSkill == "CHAOS_SPIRAL"
+        and (e.actionState == "WINDUP" or e.actionState == "STRIKE"))
+
+    if not skipBatch then
+      local isFlash = (e.hitFlash or 0) > 0
+      local facing = e.facing or 1
+      local rot = 0
+      local xOff, yOff, kRot, stretchX, stretchY = enemyDecorators.computeKinematicDeformation(e, kragdorUlt.CFG)
+      rot = kRot
+      if isStalker then
+        xOff = xOff + stalkerOffX
+        yOff = yOff + stalkerOffY
+        stretchX = stretchX * stalkerScaleX
+        stretchY = stretchY * stalkerScaleY
+      end
+      if e.baseType == "BLOOD_GARGOYLE" and (e.elevZ or 0) > 0 then
+        yOff = yOff - e.elevZ
+      end
+      if e.isCrawler then
+        rot = e.moveAngle or e.leapAngle or e.dashAngle or e.aimAngle or (facing < 0 and PI or 0)
+        facing = 1
+      end
+
+      if e.baseType == "SPLITTER_MINI" and (e.jumpZ or 0) > 0 then
+        enemyDecorators.drawSplitterMiniJumpTrail(e, mobAlpha)
+      end
+
+      local entityAlpha = emergeAlpha
+      if e.baseType == "MIRROR_BANSHEE" and e.isDecoy then
+        entityAlpha = entityAlpha * (0.42 / 0.92)
+      elseif e.baseType == "SPECTRAL_STALKER" and e.isStealthed then
+        entityAlpha = entityAlpha * 0.42
+      end
+
+      if entityAlpha > 0.005 then
+        if e.isMiniBoss then
+          local f = resolveMinibossFrame(e, fc)
+          local baseScale = (er / f.baseRadius) / f.scaleFactor
+          local batch
+          if f.page == 1 then
+            batch = isFlash and mbBatch1Flash or mbBatch1
+          else
+            batch = isFlash and mbBatch2Flash or mbBatch2
+          end
+          batch:setColor(1, 1, 1, entityAlpha)
+          batch:add(f.quad, e.x + xOff, e.y + yOff, rot, baseScale * facing * stretchX, baseScale * stretchY, f.ox, f.oy)
+        else
+          local useSplit = (e.baseType == "SHOOTER" or e.baseType == "NECRO")
+          local f = resolveMobFrame(e, fc, useSplit)
+          local baseScale = (er / f.baseRadius) / f.scaleFactor
+          local batch
+          if f.page == 1 then
+            batch = isFlash and mobBatch1Flash or mobBatch1
+          else
+            batch = isFlash and mobBatch2Flash or mobBatch2
+          end
+          batch:setColor(1, 1, 1, entityAlpha)
+          batch:add(f.quad, e.x + xOff, e.y + yOff, rot, baseScale * facing * stretchX, baseScale * stretchY, f.ox, f.oy)
+        end
+      end
+    end
+  end
+end
+
+local function drawEnemyLiveAndOverlay(e)
+  local world = drawCtx.world
+  local player = drawCtx.player
+  local fc = drawCtx.fc
+  local mobAlpha = drawCtx.mobAlpha
+  if e.isBoss then
+    bossRegistry.drawBoss(e, fc, world)
+    return
+  end
+  local emergeAlpha = getEmergeAlpha(e)
+  if emergeAlpha > 0.05 then
+    local liveAlpha = mobAlpha * emergeAlpha
+    if e.isMiniBoss then
+      drawMinibossLiveLayer(e, fc, liveAlpha)
+    elseif e.baseType == "VAMPIRE_GARGOYLE" then
+      vampireGargoyleRenderer.draw(e, fc, liveAlpha)
+    elseif not (e.baseType == "STALKER" and e.dashState == "aim") then
+      drawCommonLiveLayer(e, player, fc, liveAlpha)
+    end
+    enemyDecorators.drawEnemyStatusOverlays(e, fc, liveAlpha)
+    if e.isMiniBoss and not e.isBossPlaceholder then
+      enemyDecorators.drawMiniBossHpOverlay(e, liveAlpha)
+    end
+  end
+end
+
+local function flushQueuedBatches(liveCount)
+  local lg = love.graphics
+  local mobAlpha = drawCtx.mobAlpha
+  lg.setShader()
+  lg.setColor(1, 1, 1, mobAlpha)
+  if mobBatch1:getCount() > 0 then lg.draw(mobBatch1); mobBatch1:clear() end
+  if mobBatch2:getCount() > 0 then lg.draw(mobBatch2); mobBatch2:clear() end
+  if mbBatch1:getCount() > 0 then lg.draw(mbBatch1); mbBatch1:clear() end
+  if mbBatch2:getCount() > 0 then lg.draw(mbBatch2); mbBatch2:clear() end
+  if mobBatch1Flash:getCount() + mobBatch2Flash:getCount() + mbBatch1Flash:getCount() + mbBatch2Flash:getCount() > 0 then
+    lg.setShader(hitFlashShader)
+    hitFlashShader:send("u_flash", 1.0)
+    lg.setColor(1, 1, 1, mobAlpha)
+    if mobBatch1Flash:getCount() > 0 then lg.draw(mobBatch1Flash); mobBatch1Flash:clear() end
+    if mobBatch2Flash:getCount() > 0 then lg.draw(mobBatch2Flash); mobBatch2Flash:clear() end
+    if mbBatch1Flash:getCount() > 0 then lg.draw(mbBatch1Flash); mbBatch1Flash:clear() end
+    if mbBatch2Flash:getCount() > 0 then lg.draw(mbBatch2Flash); mbBatch2Flash:clear() end
+    lg.setShader()
+  end
+  if liveCount and liveCount > 0 then
+    for li = 1, liveCount do
+      drawEnemyLiveAndOverlay(inlineLiveScratch[li])
+      inlineLiveScratch[li] = nil
+    end
+    lg.setShader()
+  end
+  lg.setColor(1, 1, 1, 1)
+end
+
 function M.draw(world, player, cam, frameCount, interleaveOpts)
   if not initialized then M.init() end
   if not world then return end
@@ -1092,7 +1283,13 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
   local qCfg = graphicsQuality.config()
   local visibleList = visibleScratch
   for vi = #visibleList, 1, -1 do visibleList[vi] = nil end
-  local teleState = { count = 0, max = qCfg.maxTelegraphs or MAX_TELEGRAPH_RENDERS_PER_FRAME }
+  teleStateScratch.count = 0
+  teleStateScratch.max = qCfg.maxTelegraphs or MAX_TELEGRAPH_RENDERS_PER_FRAME
+  drawCtx.world = world
+  drawCtx.player = player
+  drawCtx.fc = fc
+  drawCtx.mobAlpha = mobAlpha
+  drawCtx.teleState = teleStateScratch
 
   -- Pass 1A: Gather visible entities & batch grounded contact shadows (1 GPU draw call)
   local drawShadows = qCfg.enableMobShadows
@@ -1200,186 +1397,11 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
   local structs, structCount = nil, 0
   local useInterleave = (interleaveOpts ~= nil) and arenaObstacles.isThemeEnabled(theme)
   if useInterleave then
+    structureRenderer.beginFrame()
     structs, structCount = arenaObstacles.getVisibleStructures(theme, cam)
     if structCount <= 0 then
       useInterleave = false
     end
-  end
-
-  local function drawEnemyDecorAndQueueBatch(e)
-    if e.isBoss or e.isBossPlaceholder then return end
-    local er = e.radius or 14
-
-    -- Exact enemyDecorators attack telegraph (cone + 360° ring + STRIKE white slash)
-    enemyDecorators.drawEnemyAttackTelegraph(e, player, fc, mobAlpha, teleState)
-
-    -- Miniboss subtle ground elliptical threatGlyph
-    local emergeAlpha = getEmergeAlpha(e)
-    if e.isMiniBoss and emergeAlpha > 0.05 then
-      enemyDecorators.drawThreatGlyph(e.x, e.y, er, e.enraged, mobAlpha * emergeAlpha)
-    end
-
-    -- Stalker subterranean ambush FX (curved dirt/sand trail, tremor mound, 600ms emerge, invincible lunge)
-    local isStalker = (e.baseType == "STALKER")
-    local stalkerHidden = false
-    local stalkerScaleX, stalkerScaleY, stalkerOffX, stalkerOffY = 1, 1, 0, 0
-    if isStalker then
-      if (e.landingSplashTimer or 0) > 0 or e.leapState == "windup" or (e.emergeTimer or 0) > 0 or (e.isCharging and (e.chargeWindupTimer or 0) > 0) then
-        enemyDecorators.drawCommonEnemyGroundDecorations(e, fc, mobAlpha)
-      end
-      drawStalkerSubterraneanFX(e, world, fc, mobAlpha)
-      local st = e.stalkerState
-      if not st then
-        if e.dashState == "aim" then stalkerHidden = true end
-      elseif st == "BURROW_SPAWN" or st == "TUNNEL_TELEGRAPH" or st == "TUNNEL_CHASE" then
-        stalkerHidden = true
-      elseif st == "EMERGE_WINDUP" then
-        local wMax = max(1, e.stalkerWindupMax or 36)
-        local p = min(1, max(0, 1 - (e.stalkerTimer or 0) / wMax))
-        local sc = 0.35 + 0.72 * p
-        stalkerScaleX, stalkerScaleY = sc, sc
-        stalkerOffX = sin(fc * 1.6) * 2.2
-        stalkerOffY = (1 - p) * 9
-      elseif st == "LUNGE" then
-        stalkerScaleX, stalkerScaleY = 1.24, 0.84
-      elseif st == "BURROW_DOWN" then
-        local sc = max(0.15, min(1, (e.stalkerTimer or 0) / max(1, e.stalkerBurrowDownMax or 24)))
-        stalkerScaleX, stalkerScaleY = sc, sc
-        stalkerOffY = (1 - sc) * 6
-      end
-    end
-
-    if not stalkerHidden then
-      if not isStalker and ((e.emergeTimer or 0) > 0 or (not e.isMiniBoss and ((e.landingSplashTimer or 0) > 0 or e.leapState == "windup" or (e.isCharging and (e.chargeWindupTimer or 0) > 0)))) then
-        enemyDecorators.drawCommonEnemyGroundDecorations(e, fc, mobAlpha)
-      end
-
-      -- Forge Pyreguard 115px flame cone indicator under body
-      if e.baseType == "FORGE_PYREGUARD" and (e.flameState == "aim" or e.flameState == "firing") then
-        local aim = e.flameAngle or e.aimAngle or (((e.facing or 1) < 0) and PI or 0)
-        local aiming = e.flameState == "aim"
-        lg.setColor(1, 133 / 255, 31 / 255, (aiming and 0.18 or 0.55) * mobAlpha)
-        lg.arc("fill", e.x, e.y, 115, aim - 0.52, aim + 0.52, 20)
-        if aiming then
-          lg.setColor(1, 133 / 255, 31 / 255, mobAlpha)
-          lg.setLineWidth(0.065 * er)
-          lg.arc("line", e.x, e.y, 115, aim - 0.52, aim + 0.52, 20)
-          lg.setLineWidth(1)
-        end
-      end
-
-      local skipBatch = (e.baseType == "VAMPIRE_GARGOYLE")
-        or (e.baseType == "CHAOS_HERALD" and e.currentSkill == "CHAOS_SPIRAL"
-          and (e.actionState == "WINDUP" or e.actionState == "STRIKE"))
-
-      if not skipBatch then
-        local isFlash = (e.hitFlash or 0) > 0
-        local facing = e.facing or 1
-        local rot = 0
-        local xOff, yOff, kRot, stretchX, stretchY = enemyDecorators.computeKinematicDeformation(e, kragdorUlt.CFG)
-        rot = kRot
-        if isStalker then
-          xOff = xOff + stalkerOffX
-          yOff = yOff + stalkerOffY
-          stretchX = stretchX * stalkerScaleX
-          stretchY = stretchY * stalkerScaleY
-        end
-        if e.baseType == "BLOOD_GARGOYLE" and (e.elevZ or 0) > 0 then
-          yOff = yOff - e.elevZ
-        end
-        if e.isCrawler then
-          rot = e.moveAngle or e.leapAngle or e.dashAngle or e.aimAngle or (facing < 0 and PI or 0)
-          facing = 1
-        end
-
-        if e.baseType == "SPLITTER_MINI" and (e.jumpZ or 0) > 0 then
-          enemyDecorators.drawSplitterMiniJumpTrail(e, mobAlpha)
-        end
-
-        local entityAlpha = emergeAlpha
-        if e.baseType == "MIRROR_BANSHEE" and e.isDecoy then
-          entityAlpha = entityAlpha * (0.42 / 0.92)
-        elseif e.baseType == "SPECTRAL_STALKER" and e.isStealthed then
-          entityAlpha = entityAlpha * 0.42
-        end
-
-        if entityAlpha > 0.005 then
-          if e.isMiniBoss then
-            local f = resolveMinibossFrame(e, fc)
-            local baseScale = (er / f.baseRadius) / f.scaleFactor
-            local batch
-            if f.page == 1 then
-              batch = isFlash and mbBatch1Flash or mbBatch1
-            else
-              batch = isFlash and mbBatch2Flash or mbBatch2
-            end
-            batch:setColor(1, 1, 1, entityAlpha)
-            batch:add(f.quad, e.x + xOff, e.y + yOff, rot, baseScale * facing * stretchX, baseScale * stretchY, f.ox, f.oy)
-          else
-            local useSplit = (e.baseType == "SHOOTER" or e.baseType == "NECRO")
-            local f = resolveMobFrame(e, fc, useSplit)
-            local baseScale = (er / f.baseRadius) / f.scaleFactor
-            local batch
-            if f.page == 1 then
-              batch = isFlash and mobBatch1Flash or mobBatch1
-            else
-              batch = isFlash and mobBatch2Flash or mobBatch2
-            end
-            batch:setColor(1, 1, 1, entityAlpha)
-            batch:add(f.quad, e.x + xOff, e.y + yOff, rot, baseScale * facing * stretchX, baseScale * stretchY, f.ox, f.oy)
-          end
-        end
-      end
-    end
-  end
-
-  local function drawEnemyLiveAndOverlay(e)
-    if e.isBoss then
-      bossRegistry.drawBoss(e, fc, world)
-      return
-    end
-    local emergeAlpha = getEmergeAlpha(e)
-    if emergeAlpha > 0.05 then
-      local liveAlpha = mobAlpha * emergeAlpha
-      if e.isMiniBoss then
-        drawMinibossLiveLayer(e, fc, liveAlpha)
-      elseif e.baseType == "VAMPIRE_GARGOYLE" then
-        vampireGargoyleRenderer.draw(e, fc, liveAlpha)
-      elseif not (e.baseType == "STALKER" and e.dashState == "aim") then
-        drawCommonLiveLayer(e, player, fc, liveAlpha)
-      end
-      enemyDecorators.drawEnemyStatusOverlays(e, fc, liveAlpha)
-      if e.isMiniBoss and not e.isBossPlaceholder then
-        enemyDecorators.drawMiniBossHpOverlay(e, liveAlpha)
-      end
-    end
-  end
-
-  local function flushQueuedBatches(liveCount)
-    lg.setShader()
-    lg.setColor(1, 1, 1, mobAlpha)
-    if mobBatch1:getCount() > 0 then lg.draw(mobBatch1); mobBatch1:clear() end
-    if mobBatch2:getCount() > 0 then lg.draw(mobBatch2); mobBatch2:clear() end
-    if mbBatch1:getCount() > 0 then lg.draw(mbBatch1); mbBatch1:clear() end
-    if mbBatch2:getCount() > 0 then lg.draw(mbBatch2); mbBatch2:clear() end
-    if mobBatch1Flash:getCount() + mobBatch2Flash:getCount() + mbBatch1Flash:getCount() + mbBatch2Flash:getCount() > 0 then
-      lg.setShader(hitFlashShader)
-      hitFlashShader:send("u_flash", 1.0)
-      lg.setColor(1, 1, 1, mobAlpha)
-      if mobBatch1Flash:getCount() > 0 then lg.draw(mobBatch1Flash); mobBatch1Flash:clear() end
-      if mobBatch2Flash:getCount() > 0 then lg.draw(mobBatch2Flash); mobBatch2Flash:clear() end
-      if mbBatch1Flash:getCount() > 0 then lg.draw(mbBatch1Flash); mbBatch1Flash:clear() end
-      if mbBatch2Flash:getCount() > 0 then lg.draw(mbBatch2Flash); mbBatch2Flash:clear() end
-      lg.setShader()
-    end
-    if liveCount and liveCount > 0 then
-      for li = 1, liveCount do
-        drawEnemyLiveAndOverlay(inlineLiveScratch[li])
-        inlineLiveScratch[li] = nil
-      end
-      lg.setShader()
-    end
-    lg.setColor(1, 1, 1, 1)
   end
 
   if useInterleave then
@@ -1419,6 +1441,8 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
     if total > 1 then table.sort(interleaveScratch, sortDrawItems) end
 
     local liveN = 0
+    local qHasBoss = false
+    local uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
     for i = 1, total do
       local item = interleaveScratch[i]
       if item.kind == 2 then
@@ -1426,16 +1450,52 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
         drawEnemyDecorAndQueueBatch(e)
         liveN = liveN + 1
         inlineLiveScratch[liveN] = e
-      elseif item.kind == 1 then
-        if liveN > 0 then
-          flushQueuedBatches(liveN)
-          liveN = 0
+        if e.isBoss then
+          qHasBoss = true
+        else
+          local er = e.radius or 14
+          local padX = (e.isMiniBoss and 64 or 36) + er
+          local padTop = (e.isMiniBoss and 84 or 48) + er
+          local padBot = (e.isMiniBoss and 38 or 24) + er
+          local ex0 = e.x - padX
+          local ex1 = e.x + padX
+          local ey0 = e.y - padTop
+          local ey1 = e.y + padBot
+          qMinX[liveN], qMaxX[liveN], qMinY[liveN], qMaxY[liveN] = ex0, ex1, ey0, ey1
+          if ex0 < uMinX then uMinX = ex0 end
+          if ex1 > uMaxX then uMaxX = ex1 end
+          if ey0 < uMinY then uMinY = ey0 end
+          if ey1 > uMaxY then uMaxY = ey1 end
         end
-        structureRenderer.drawStructure(item.ref, theme, 1.0)
+      elseif item.kind == 1 then
+        local s = item.ref
+        if liveN > 0 then
+          local needFlush = qHasBoss
+          if not needFlush then
+            local sMinX, sMinY, sMaxX, sMaxY = structureRenderer.getSpriteBounds(s, theme)
+            if sMaxX >= uMinX and sMinX <= uMaxX and sMaxY >= uMinY and sMinY <= uMaxY then
+              for k = 1, liveN do
+                if sMaxX >= qMinX[k] and sMinX <= qMaxX[k] and sMaxY >= qMinY[k] and sMinY <= qMaxY[k] then
+                  needFlush = true
+                  break
+                end
+              end
+            end
+          end
+          if needFlush then
+            flushQueuedBatches(liveN)
+            liveN = 0
+            qHasBoss = false
+            uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
+          end
+        end
+        structureRenderer.drawStructure(s, theme, 1.0)
       else
         if liveN > 0 then
           flushQueuedBatches(liveN)
           liveN = 0
+          qHasBoss = false
+          uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
         end
         interleaveOpts.drawPlayerFn()
       end

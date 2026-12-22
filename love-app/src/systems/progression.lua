@@ -11,6 +11,7 @@ local min = math.min
 
 local SAVE_PATH = "save_v1.json"
 local SAVE_DELAY = 1.5
+local LOW_PRIO_SAVE_DELAY = 15.0
 
 local talentsData = {}
 local talentsById = {}
@@ -29,6 +30,9 @@ local itemsData = {}
 
 local inMemoryOnly = false
 local dirty = false
+local urgentDirty = false
+local deferCombatFlush = false
+local lastSavedEncoded = nil
 local flushTimer = 0
 local store = nil
 
@@ -193,6 +197,7 @@ function M.init(opts)
   itemsData = loadJsonAsset("assets/data/items.json")
 
   local loadedStore = nil
+  lastSavedEncoded = nil
   if not inMemoryOnly then
     for _, path in ipairs({ SAVE_PATH, "save_v1.bak" }) do
       if love.filesystem.getInfo(path) then
@@ -201,6 +206,9 @@ function M.init(opts)
           local ok, decoded = pcall(json.decode, rawStr)
           if ok and type(decoded) == "table" then
             loadedStore = normalizeStore(decoded)
+            if path == SAVE_PATH then
+              lastSavedEncoded = rawStr
+            end
             break
           end
         end
@@ -210,6 +218,8 @@ function M.init(opts)
   store = loadedStore or defaultStore()
 
   dirty = false
+  urgentDirty = false
+  deferCombatFlush = false
   flushTimer = 0
   return M
 end
@@ -217,35 +227,59 @@ end
 function M.resetInMemory()
   store = defaultStore()
   dirty = false
+  urgentDirty = false
+  lastSavedEncoded = nil
   flushTimer = 0
+end
+
+function M.setDeferredCombatFlush(flag)
+  deferCombatFlush = not not flag
+end
+
+function M.isDirty()
+  return dirty
 end
 
 function M.markDirty()
   dirty = true
-  if flushTimer <= 0 then
+  urgentDirty = true
+  if flushTimer <= 0 or flushTimer > SAVE_DELAY then
     flushTimer = SAVE_DELAY
+  end
+end
+
+function M.markDirtyLowPriority()
+  dirty = true
+  if not deferCombatFlush then
+    if flushTimer <= 0 then
+      flushTimer = LOW_PRIO_SAVE_DELAY
+    end
   end
 end
 
 function M.flush()
   dirty = false
+  urgentDirty = false
   flushTimer = 0
   if inMemoryOnly or not store then return true end
   local encoded = json.encode(store)
   if not encoded or #encoded == 0 then return false end
-  if love.filesystem.getInfo(SAVE_PATH) then
-    local prev = love.filesystem.read(SAVE_PATH)
-    if prev and #prev > 0 then
-      love.filesystem.write("save_v1.bak", prev)
-    end
+  if encoded == lastSavedEncoded then return true end
+  if lastSavedEncoded and #lastSavedEncoded > 0 then
+    love.filesystem.write("save_v1.bak", lastSavedEncoded)
   end
-  love.filesystem.write("save_v1.tmp", encoded)
   local ok = love.filesystem.write(SAVE_PATH, encoded)
+  if ok then
+    lastSavedEncoded = encoded
+  end
   return not not ok
 end
 
 function M.update(dtSec)
   if dirty and not inMemoryOnly then
+    if deferCombatFlush and not urgentDirty then
+      return
+    end
     flushTimer = flushTimer - (dtSec or 0)
     if flushTimer <= 0 then
       M.flush()
@@ -417,7 +451,7 @@ end
 function M.recordCreatureKill(id)
   if not store or not id or not bestiaryById[id] then return end
   store.bestiary[id] = (store.bestiary[id] or 0) + 1
-  M.markDirty()
+  M.markDirtyLowPriority()
 end
 
 function M.getDiscoveredBestiaryCount()

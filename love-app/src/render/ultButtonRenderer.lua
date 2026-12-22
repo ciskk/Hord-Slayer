@@ -24,6 +24,12 @@ local TAU = PI * 2
 local BUTTON_RADIUS = 36
 local MAX_PARTICLES = 36
 
+local COL_EMB_LOCKED = { 100/255, 116/255, 139/255 }
+local COL_BADGE_READY = { 1, 1, 1, 1 }
+local COL_BADGE_CD = { 226/255, 232/255, 240/255, 1 }
+local cachedSpaceLang, cachedSpaceLabel = nil, nil
+local lastCdTenths, lastCdStr = nil, "0.0s"
+
 -- Precomputed 12 solar monstrance rays for Sir Roland
 local SOLAR_RAYS = {}
 for i = 0, 11 do
@@ -1032,7 +1038,7 @@ function M.draw(cx, cy, r, player, layoutMode, clock, flareTimer, burstTimer, op
     end
     vectorIcons.drawHeroEmblem(hk, 0, 0, 32 * embScale, prof.emblem, 1.0)
   else
-    vectorIcons.drawHeroEmblem(hk, 0, 0, 30, { 100/255, 116/255, 139/255 }, 0.38)
+    vectorIcons.drawHeroEmblem(hk, 0, 0, 30, COL_EMB_LOCKED, 0.38)
   end
 
   -- Layer 5: Conic Cooldown Mask
@@ -1087,7 +1093,12 @@ function M.draw(cx, cy, r, player, layoutMode, clock, flareTimer, burstTimer, op
   if not isReady then
     local fSize = (mode == "portrait") and 14 or ((mode == "landscape_short") and 13 or 13.5)
     local tf = theme.font("cinzel", fSize, 900)
-    local txt = string.format("%.1fs", max(0, cdSec))
+    local cdTenths = floor(max(0, cdSec) * 10 + 0.5)
+    if cdTenths ~= lastCdTenths then
+      lastCdTenths = cdTenths
+      lastCdStr = string.format("%.1fs", cdTenths * 0.1)
+    end
+    local txt = lastCdStr
     local ty = cy - tf:getHeight() * 0.5
     lg.setFont(tf)
     lg.setColor(0, 0, 0, 0.95)
@@ -1099,7 +1110,12 @@ function M.draw(cx, cy, r, player, layoutMode, clock, flareTimer, burstTimer, op
   end
 
   if mode == "desktop" then
-    local label = i18n.t("controls.space"):upper()
+    local lang = i18n.getLanguage and i18n.getLanguage() or "pt-BR"
+    if cachedSpaceLang ~= lang then
+      cachedSpaceLang = lang
+      cachedSpaceLabel = i18n.t("controls.space"):upper()
+    end
+    local label = cachedSpaceLabel
     local kf = theme.font("cinzel", 8.5, 800)
     local tw = theme.measureTrackedText(label, kf, 0.9)
     local bw = max(50, tw + 16)
@@ -1128,7 +1144,7 @@ function M.draw(cx, cy, r, player, layoutMode, clock, flareTimer, burstTimer, op
     vg.roundRect("line", bx, by, bw, bh, 4)
     vg.pop()
 
-    theme.drawTrackedText(label, bx, by + (bh - kf:getHeight()) * 0.5 + 0.5, bw, kf, isReady and { 1, 1, 1, 1 } or { 226/255, 232/255, 240/255, 1 }, "center", 0.9)
+    theme.drawTrackedText(label, bx, by + (bh - kf:getHeight()) * 0.5 + 0.5, bw, kf, isReady and COL_BADGE_READY or COL_BADGE_CD, "center", 0.9)
   end
 
   lg.setColor(1, 1, 1, 1)

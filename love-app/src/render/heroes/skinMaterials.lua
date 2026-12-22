@@ -7,6 +7,15 @@ local math_cos = math.cos
 local M = {}
 
 local paletteCache = {}
+local gradPool = {}
+local gradPoolIdx = 0
+local GRAD_POOL_SIZE = 32
+for i = 1, GRAD_POOL_SIZE do
+  gradPool[i] = {
+    type = 1, x0 = 0, y0 = 0, x1 = 0, y1 = 0, r0 = 0, r1 = 0,
+    stopCount = 0, stops = nil, colors = nil, stopsId = 0,
+  }
+end
 
 function M.skinGradient(x, y, width, height, dark, mid, light)
   local dk = dark or "#000000"
@@ -32,7 +41,15 @@ function M.skinGradient(x, y, width, height, dark, mid, light)
     })
     t2[lt] = compiled
   end
-  return vg.linearGradientCompiled(x, y, x + width, y + height, compiled)
+  gradPoolIdx = (gradPoolIdx % GRAD_POOL_SIZE) + 1
+  local g = gradPool[gradPoolIdx]
+  g.x0, g.y0 = x, y
+  g.x1, g.y1 = x + width, y + height
+  g.stopCount = compiled.stopCount
+  g.stops = compiled.stops
+  g.colors = compiled.colors
+  g.stopsId = compiled.stopsId
+  return g
 end
 
 function M.skinPolygon(points, fill, edge, width)

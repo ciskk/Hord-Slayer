@@ -19,15 +19,53 @@ local volcanicFoldStops = vg.compileStops({
   { 0.62, "#251b2c" },
   { 1.0, "#100d19" }
 })
+local stormHaloStops = vg.compileStops({
+  { 0.0, "#fff1b89c" },
+  { 0.4, "#ff922855" },
+  { 1.0, "#e54b1600" }
+})
+local stormHaloGrad = vg.radialGradientCompiled(0, -1, 0.5, 0, -1, 8, stormHaloStops)
+local volcanicFoldGrad = vg.linearGradientCompiled(0, 0, 10, 10, volcanicFoldStops)
 
 local function drawVolcanicCloth(clipFn, x, y, width, height, wave, detailed)
+  if not detailed then
+    -- Fast gameplay path (scale=1): skips expensive MSAA stencil vg.clip & concave triangulations
+    volcanicFoldGrad.x0, volcanicFoldGrad.y0 = x, y
+    volcanicFoldGrad.x1, volcanicFoldGrad.y1 = x + width, y + height * 0.15
+    vg.setFillGradient(volcanicFoldGrad)
+    local insetX = x + width * 0.18
+    local spanW = width * 0.64
+    for i = 0, 2 do
+      local fx = insetX + i * (spanW * 0.42)
+      vg.beginPath()
+      vg.moveTo(fx, y + 1.5)
+      vg.lineTo(fx + wave * 0.55 - 1.2, y + height - 3.5)
+      vg.lineTo(fx + wave * 0.55 + 1.4, y + height - 3.5)
+      vg.lineTo(fx + 1.4, y + 1.5)
+      vg.closePath()
+      vg.fill()
+    end
+    vg.setFillGradient(nil)
+    vg.setStrokeColor("#bd825a")
+    vg.setLineWidth(0.5)
+    vg.beginPath()
+    for i = 0, 4 do
+      local sx = insetX + i * (spanW * 0.24)
+      vg.moveTo(sx, y + height - 4.5 + (i % 2) * 0.5)
+      vg.lineTo(sx + 0.9, y + height - 4.0 + (i % 2) * 0.5)
+    end
+    vg.stroke()
+    return
+  end
+
   local function maskFn()
     clipFn()
     vg.fill()
   end
   vg.clip(maskFn, function()
-    local fold = vg.linearGradientCompiled(x, y, x + width, y + height * 0.15, volcanicFoldStops)
-    vg.setFillGradient(fold)
+    volcanicFoldGrad.x0, volcanicFoldGrad.y0 = x, y
+    volcanicFoldGrad.x1, volcanicFoldGrad.y1 = x + width, y + height * 0.15
+    vg.setFillGradient(volcanicFoldGrad)
     for i = 0, 3 do
       local fx = x + i * width / 4
       vg.beginPath()
@@ -83,13 +121,10 @@ local function drawStormCore(y, t, casting, corona, core)
   local pulse = 1 + math_sin(t * 0.13) * 0.08 + math_sin(t * 0.31) * 0.04
   vg.scale(pulse, pulse)
   local rHalo = casting and 11 or 8
-  local halo = vg.radialGradient(0, -1, 0.5, 0, -1, rHalo, {
-    { 0.0, "#fff1b89c" },
-    { 0.4, "#ff922855" },
-    { 1.0, "#e54b1600" }
-  })
-  vg.setFillGradient(halo)
+  stormHaloGrad.r1 = rHalo
+  vg.setFillGradient(stormHaloGrad)
   vg.fillCircle(0, -1, rHalo)
+  vg.setFillGradient(nil)
   for i = 0, 2 do
     local sway = math_sin(t * 0.17 + i * 2.1) * 2 + math_sin(t * 0.29 + i) * 0.7
     ignisUlt.drawIgnisFlame((i - 1) * 2.2, 2, 2.5, (casting and 11 or 8) + math_sin(t * 0.21 + i) * 2, sway, i == 1 and corona or "#ce4432")

@@ -59,6 +59,59 @@ end
 local D_4_4 = { 4, 4 }
 local D_2_3 = { 2, 3 }
 
+-- Static color & option tables (zero per-frame GC)
+local COL_SHADOW_92   = { 0, 0, 0, 0.92 }
+local COL_HP_LBL      = { 241/255, 238/255, 235/255, 0.96 }
+local COL_XP_LBL      = { 241/255, 238/255, 235/255, 0.95 }
+local COL_LBL_MUTED   = { 185/255, 180/255, 168/255, 0.95 }
+local COL_WAVE_TXT    = { 234/255, 220/255, 189/255, 0.98 }
+local COL_BOSS_NAME   = { 236/255, 213/255, 178/255, 1 }
+local COL_BOSS_ENRAGED= { 1, 149/255, 138/255, 1 }
+local COL_LVL_VAL     = { 164/255, 225/255, 232/255 }
+local COL_KILLS_VAL   = { 242/255, 217/255, 214/255 }
+local COL_GOLD_VAL    = { 234/255, 210/255, 155/255 }
+local COL_TIME_VAL    = { 1, 234/255, 167/255 }
+local OPT_SILENT      = { silent = true }
+local EMPTY_OPTS      = {}
+local numFmtCache     = {
+  lang = nil,
+  level = nil, levelStr = "1",
+  kills = nil, killsStr = "0",
+  gold = nil, goldStr = "0",
+  sec = nil, secStr = "00:00",
+  bossRem = nil, bossRemStr = "00:00",
+  hpCur = nil, hpMax = nil, hpStr = "0 / 0",
+  xpCur = nil, xpMax = nil, xpStr = "0 / 20",
+  waveRaw = nil, waveFont = nil, waveMaxW = nil, waveStr = "",
+}
+local medOptsScratch  = {}
+local curOnPauseClick = nil
+local curOnUltTap     = nil
+local function dispatchPauseClick()
+  if curOnPauseClick then curOnPauseClick() end
+end
+local function dispatchUltTap()
+  if curOnUltTap then curOnUltTap() end
+end
+
+local hudTextLang = nil
+local hudTxt = {}
+local function getHudTextCache()
+  local lang = i18n.getLanguage and i18n.getLanguage() or "pt-BR"
+  if hudTextLang ~= lang then
+    hudTextLang = lang
+    hudTxt.health = i18n.t("match.hud.health"):upper()
+    hudTxt.xp = i18n.t("match.hud.xp"):upper()
+    hudTxt.boss = i18n.t("match.common.boss"):upper() .. " "
+    hudTxt.openChest = i18n.t("match.hud.openChest"):upper()
+    hudTxt.levelShort = i18n.t("match.hud.levelShort"):upper()
+    hudTxt.kills = i18n.t("match.hud.kills"):upper()
+    hudTxt.gold = i18n.t("match.hud.gold"):upper()
+    hudTxt.altarTitle = i18n.t("match.hud.altarTitle"):upper()
+  end
+  return hudTxt
+end
+
 -- =========================================================================
 -- PRE-COMPILED STATIC GRADIENTS (Zero GC)
 -- =========================================================================
@@ -492,7 +545,7 @@ local function drawNinePips(bx, by, bw, bh, alpha)
 end
 
 function M.drawHpBar(x, y, w, world, player, mode, opts)
-  opts = opts or {}
+  opts = opts or EMPTY_OPTS
   local isCompact = (mode == "landscape_short")
   local medR = isCompact and 14 or 17
   local gap = isCompact and 6 or 8
@@ -509,7 +562,11 @@ function M.drawHpBar(x, y, w, world, player, mode, opts)
   local gRatio = max(ratio, min(1, (world.hpGhost or hp) / maxHp))
   local critical = (ratio <= 0.30 and hp > 0)
 
-  M.drawBronzeMedallion(x + medR + shakeX, y + rowH * 0.5, medR, "heart", { critical = critical, t = opts.t or clock })
+  medOptsScratch.critical = critical
+  medOptsScratch.queued = nil
+  medOptsScratch.enraged = nil
+  medOptsScratch.t = opts.t or clock
+  M.drawBronzeMedallion(x + medR + shakeX, y + rowH * 0.5, medR, "heart", medOptsScratch)
 
   vg.push()
   vg.setIdentity()
@@ -569,13 +626,18 @@ function M.drawHpBar(x, y, w, world, player, mode, opts)
   -- Left label + right readout with dark shadows
   local lg = love.graphics
   local lf = theme.font("outfit", 9, 600)
-  local lbl = i18n.t("match.hud.health"):upper()
+  local lbl = getHudTextCache().health
   local ly = by + (bh - lf:getHeight()) * 0.5
-  theme.drawTrackedText(lbl, bx + 10, ly + 1, nil, lf, { 0, 0, 0, 0.92 }, "left", 1.4)
-  theme.drawTrackedText(lbl, bx + 10, ly, nil, lf, { 241/255, 238/255, 235/255, 0.96 }, "left", 1.4)
+  theme.drawTrackedText(lbl, bx + 10, ly + 1, nil, lf, COL_SHADOW_92, "left", 1.4)
+  theme.drawTrackedText(lbl, bx + 10, ly, nil, lf, COL_HP_LBL, "left", 1.4)
 
   local vf = theme.font("outfit", 12, 600)
-  local hpTxt = tostring(floor(hp + 0.5)) .. " / " .. tostring(floor(maxHp + 0.5))
+  local hpCurInt, hpMaxInt = floor(hp + 0.5), floor(maxHp + 0.5)
+  if numFmtCache.hpCur ~= hpCurInt or numFmtCache.hpMax ~= hpMaxInt then
+    numFmtCache.hpCur, numFmtCache.hpMax = hpCurInt, hpMaxInt
+    numFmtCache.hpStr = tostring(hpCurInt) .. " / " .. tostring(hpMaxInt)
+  end
+  local hpTxt = numFmtCache.hpStr
   local vy = by + (bh - vf:getHeight()) * 0.5
   lg.setFont(vf)
   lg.setColor(0, 0, 0, 0.92)
@@ -586,7 +648,7 @@ function M.drawHpBar(x, y, w, world, player, mode, opts)
 end
 
 function M.drawXpBar(x, y, w, world, player, mode, opts)
-  opts = opts or {}
+  opts = opts or EMPTY_OPTS
   local isCompact = (mode == "landscape_short")
   local medR = isCompact and 14 or 17
   local gap = isCompact and 6 or 8
@@ -602,7 +664,11 @@ function M.drawXpBar(x, y, w, world, player, mode, opts)
   local queued = (world.xpQueuedPulseTimer or 0) > 0 or (world.pendingLevelUps or 0) > 0
   local t = opts.t or clock
 
-  M.drawBronzeMedallion(x + medR, y + rowH * 0.5, medR, "xp_star", { queued = queued, t = t })
+  medOptsScratch.critical = nil
+  medOptsScratch.queued = queued
+  medOptsScratch.enraged = nil
+  medOptsScratch.t = t
+  M.drawBronzeMedallion(x + medR, y + rowH * 0.5, medR, "xp_star", medOptsScratch)
 
   vg.push()
   vg.setIdentity()
@@ -655,13 +721,18 @@ function M.drawXpBar(x, y, w, world, player, mode, opts)
 
   local lg = love.graphics
   local lf = theme.font("outfit", 9, 600)
-  local lbl = i18n.t("match.hud.xp"):upper()
+  local lbl = getHudTextCache().xp
   local ly = by + (bh - lf:getHeight()) * 0.5
-  theme.drawTrackedText(lbl, bx + 10, ly + 1, nil, lf, { 0, 0, 0, 0.92 }, "left", 1.4)
-  theme.drawTrackedText(lbl, bx + 10, ly, nil, lf, { 241/255, 238/255, 235/255, 0.95 }, "left", 1.4)
+  theme.drawTrackedText(lbl, bx + 10, ly + 1, nil, lf, COL_SHADOW_92, "left", 1.4)
+  theme.drawTrackedText(lbl, bx + 10, ly, nil, lf, COL_XP_LBL, "left", 1.4)
 
   local vf = theme.font("outfit", 12, 600)
-  local xpTxt = tostring(floor(xp)) .. " / " .. tostring(floor(nextXp))
+  local xpCurInt, xpMaxInt = floor(xp), floor(nextXp)
+  if numFmtCache.xpCur ~= xpCurInt or numFmtCache.xpMax ~= xpMaxInt then
+    numFmtCache.xpCur, numFmtCache.xpMax = xpCurInt, xpMaxInt
+    numFmtCache.xpStr = tostring(xpCurInt) .. " / " .. tostring(xpMaxInt)
+  end
+  local xpTxt = numFmtCache.xpStr
   local vy = by + (bh - vf:getHeight()) * 0.5
   lg.setFont(vf)
   lg.setColor(0, 0, 0, 0.92)
@@ -672,7 +743,7 @@ function M.drawXpBar(x, y, w, world, player, mode, opts)
 end
 
 function M.drawBossBar(x, y, w, world, boss, mode, opts)
-  opts = opts or {}
+  opts = opts or EMPTY_OPTS
   local bid = max(1, min(4, boss.bossId or 1))
   local isCompact = (mode == "landscape_short")
   local isPortrait = (mode == "portrait")
@@ -693,7 +764,11 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   local gPct = max(hpPct, min(1, (world.bossHpGhost or hp) / maxHp))
   local enraged = not not boss.isEnraged
 
-  M.drawBronzeMedallion(x + medR + shakeX, y + rowH * 0.5, medR, "boss", { enraged = enraged, t = t })
+  medOptsScratch.critical = nil
+  medOptsScratch.queued = nil
+  medOptsScratch.enraged = enraged
+  medOptsScratch.t = t
+  M.drawBronzeMedallion(x + medR + shakeX, y + rowH * 0.5, medR, "boss", medOptsScratch)
 
   -- Top header row: Name + optional status | Raw HP + %
   local lg = love.graphics
@@ -705,8 +780,8 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   end
   local nf = theme.font("cinzel", (isPortrait or isCompact) and 10 or 11, 700)
   local ny = y + (topRowH - nf:getHeight()) * 0.5
-  local nameCol = enraged and { 1, 149/255, 138/255, 1 } or { 236/255, 213/255, 178/255, 1 }
-  theme.drawTrackedText(titleStr, bx, ny + 1, nil, nf, { 0, 0, 0, 0.92 }, "left", 0.6)
+  local nameCol = enraged and COL_BOSS_ENRAGED or COL_BOSS_NAME
+  theme.drawTrackedText(titleStr, bx, ny + 1, nil, nf, COL_SHADOW_92, "left", 0.6)
   theme.drawTrackedText(titleStr, bx, ny, nil, nf, nameCol, "left", 0.6)
 
   local pctTxt = tostring(floor(hpPct * 100 + 0.5)) .. "%"
@@ -1161,9 +1236,18 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
   local tFont = theme.font("outfit", isPortrait and 11 or (isCompact and 12 or 13.5), 600)
   local lFont = theme.font("outfit", isCompact and 8 or 9, 600)
 
+  local ht = getHudTextCache()
   local bossIconSz = isPortrait and 11 or 13
-  local bossLbl = (not isPortrait) and (i18n.t("match.common.boss"):upper() .. " ") or ""
-  local bossTimeStr = showBossTimer and theme.formatClock(nextBossRem) or ""
+  local bossLbl = (not isPortrait) and ht.boss or ""
+  local bossTimeStr = ""
+  if showBossTimer then
+    local remInt = floor(nextBossRem)
+    if numFmtCache.bossRem ~= remInt then
+      numFmtCache.bossRem = remInt
+      numFmtCache.bossRemStr = theme.formatClock(remInt)
+    end
+    bossTimeStr = numFmtCache.bossRemStr
+  end
   local bossW = 0
   if showBossTimer then
     bossW = bossIconSz + 5 + ((bossLbl ~= "") and (lFont:getWidth(bossLbl) + 2) or 0) + tFont:getWidth(bossTimeStr)
@@ -1171,10 +1255,19 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
 
   local waveName = opts.waveName or ("ONDA " .. tostring(world.waveLevel or 1))
   local arenaName = opts.arenaName or tostring(world.arenaTheme or "CEMETERY")
-  local rawWave = (world.waitingForBossChest and not world.chestModal) and i18n.t("match.hud.openChest"):upper() or (waveName .. "  •  " .. arenaName)
+  local rawWave = (world.waitingForBossChest and not world.chestModal) and ht.openChest or (waveName .. "  •  " .. arenaName)
   local gap = (showBossTimer and showWave) and (isPortrait and 8 or 14) or 0
   local maxWaveW = max(80, viewW - (isPortrait and 28 or 80) - bossW - gap - 20)
-  local waveStr = showWave and truncateToWidth(rawWave, font, maxWaveW) or ""
+  local waveStr = ""
+  if showWave then
+    if numFmtCache.waveRaw ~= rawWave or numFmtCache.waveFont ~= font or numFmtCache.waveMaxW ~= maxWaveW then
+      numFmtCache.waveRaw = rawWave
+      numFmtCache.waveFont = font
+      numFmtCache.waveMaxW = maxWaveW
+      numFmtCache.waveStr = truncateToWidth(rawWave, font, maxWaveW)
+    end
+    waveStr = numFmtCache.waveStr
+  end
   local waveW = showWave and (16 + theme.measureTrackedText(waveStr, font, 0.55)) or 0
 
   local totalW = bossW + gap + waveW
@@ -1189,8 +1282,8 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
     curX = curX + bossIconSz + 5
     if bossLbl ~= "" then
       local ly = midY - lFont:getHeight() * 0.5
-      theme.drawTrackedText(bossLbl, curX, ly + 1, nil, lFont, { 0, 0, 0, 0.92 }, "left", 0.9)
-      theme.drawTrackedText(bossLbl, curX, ly, nil, lFont, { 185/255, 180/255, 168/255, 0.95 }, "left", 0.9)
+      theme.drawTrackedText(bossLbl, curX, ly + 1, nil, lFont, COL_SHADOW_92, "left", 0.9)
+      theme.drawTrackedText(bossLbl, curX, ly, nil, lFont, COL_LBL_MUTED, "left", 0.9)
       curX = curX + theme.measureTrackedText(bossLbl, lFont, 0.9) + 2
     end
     local ty = midY - tFont:getHeight() * 0.5
@@ -1220,8 +1313,8 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
     vg.beginPath(); vg.moveTo(sx + 4, sy + 1); vg.lineTo(sx + 1, sy + 4); vg.stroke()
     vg.pop()
     local wy = midY - font:getHeight() * 0.5
-    theme.drawTrackedText(waveStr, curX + 16, wy + 1, nil, font, { 0, 0, 0, 0.92 }, "left", 0.55)
-    theme.drawTrackedText(waveStr, curX + 16, wy, nil, font, { 234/255, 220/255, 189/255, 0.98 }, "left", 0.55)
+    theme.drawTrackedText(waveStr, curX + 16, wy + 1, nil, font, COL_SHADOW_92, "left", 0.55)
+    theme.drawTrackedText(waveStr, curX + 16, wy, nil, font, COL_WAVE_TXT, "left", 0.55)
   end
   lg.setColor(1, 1, 1, 1)
 end
@@ -1244,9 +1337,8 @@ end
 
 local function drawUltMedallion(viewW, viewH, player, mode, safe, onUltTap)
   local cx, cy, r = getUltLayout(viewW, viewH, mode, safe)
-  widgets.registerRect("hud_ult_btn", cx - r - 6, cy - r - 6, (r + 6) * 2, (r + 6) * 2, function()
-    if onUltTap then onUltTap() end
-  end, { silent = true })
+  curOnUltTap = onUltTap
+  widgets.registerRect("hud_ult_btn", cx - r - 6, cy - r - 6, (r + 6) * 2, (r + 6) * 2, dispatchUltTap, OPT_SILENT)
   ultButtonRenderer.draw(cx, cy, r, player, mode, clock, ultFlareTimer, ultBurstTimer)
 end
 
@@ -1256,6 +1348,44 @@ end
 
 local hudFadeCanvas = nil
 local hudFadeW, hudFadeH = 0, 0
+
+local function drawMetaStat(mx, my, iconKind, iconCol, lbl, valStr, valCol, showLbl, numSz, lblSz)
+  local lg = love.graphics
+  local xCur = mx
+  if iconKind then
+    vg.push(); vg.setIdentity()
+    if iconKind == "skull" then
+      vectorIcons.drawNavIcon("skull", xCur + 7, my, 14, iconCol, 1)
+    elseif iconKind == "gold" then
+      vg.setFillColor(iconCol[1], iconCol[2], iconCol[3], 1)
+      drawDiamond(xCur + 6, my, 4.5, 6.2); vg.fill()
+      vg.setStrokeColor(1, 240/255, 190/255, 0.85)
+      vg.setLineWidth(0.9); vg.stroke()
+    elseif iconKind == "clock" then
+      vg.setStrokeColor(iconCol[1], iconCol[2], iconCol[3], 0.95)
+      vg.setLineWidth(1.5)
+      vg.strokeCircle(xCur + 7, my, 5.5, 14)
+      vg.beginPath(); vg.moveTo(xCur + 7, my - 3); vg.lineTo(xCur + 7, my); vg.lineTo(xCur + 9.2, my + 1.5); vg.stroke()
+    end
+    vg.pop()
+    xCur = xCur + 18
+  end
+  if showLbl and lbl and lbl ~= "" then
+    local lf = theme.font("outfit", lblSz, 600)
+    local ly = my - lf:getHeight() * 0.5
+    theme.drawTrackedText(lbl, xCur, ly + 1, nil, lf, COL_SHADOW_92, "left", 1.0)
+    theme.drawTrackedText(lbl, xCur, ly, nil, lf, COL_LBL_MUTED, "left", 1.0)
+    xCur = xCur + theme.measureTrackedText(lbl, lf, 1.0) + 5
+  end
+  local vf = theme.font("outfit", numSz, 600)
+  local vy = my - vf:getHeight() * 0.5
+  lg.setFont(vf)
+  lg.setColor(0, 0, 0, 0.92)
+  lg.print(valStr, xCur + 1, vy + 1)
+  lg.setColor(valCol[1], valCol[2], valCol[3], 1)
+  lg.print(valStr, xCur, vy)
+  return xCur + vf:getWidth(valStr)
+end
 
 local function drawHudInner(world, player, viewW, viewH, opts)
   local lg = love.graphics
@@ -1295,43 +1425,33 @@ local function drawHudInner(world, player, viewW, viewH, opts)
   local topY = max(isPortrait and 8 or (isCompact and 6 or 16), safe.top + 2)
   local ctxY = 0
 
-  local function drawMetaStat(mx, my, iconKind, iconCol, lbl, valStr, valCol, showLbl, numSz, lblSz)
-    local xCur = mx
-    if iconKind then
-      vg.push(); vg.setIdentity()
-      if iconKind == "skull" then
-        vectorIcons.drawNavIcon("skull", xCur + 7, my, 14, iconCol, 1)
-      elseif iconKind == "gold" then
-        vg.setFillColor(iconCol[1], iconCol[2], iconCol[3], 1)
-        drawDiamond(xCur + 6, my, 4.5, 6.2); vg.fill()
-        vg.setStrokeColor(1, 240/255, 190/255, 0.85)
-        vg.setLineWidth(0.9); vg.stroke()
-      elseif iconKind == "clock" then
-        vg.setStrokeColor(iconCol[1], iconCol[2], iconCol[3], 0.95)
-        vg.setLineWidth(1.5)
-        vg.strokeCircle(xCur + 7, my, 5.5, 14)
-        vg.beginPath(); vg.moveTo(xCur + 7, my - 3); vg.lineTo(xCur + 7, my); vg.lineTo(xCur + 9.2, my + 1.5); vg.stroke()
-      end
-      vg.pop()
-      xCur = xCur + 18
-    end
-    if showLbl and lbl and lbl ~= "" then
-      local lf = theme.font("outfit", lblSz, 600)
-      local ly = my - lf:getHeight() * 0.5
-      theme.drawTrackedText(lbl, xCur, ly + 1, nil, lf, { 0, 0, 0, 0.92 }, "left", 1.0)
-      theme.drawTrackedText(lbl, xCur, ly, nil, lf, { 185/255, 180/255, 168/255, 0.95 }, "left", 1.0)
-      xCur = xCur + theme.measureTrackedText(lbl, lf, 1.0) + 5
-    end
-    local vf = theme.font("outfit", numSz, 600)
-    local vy = my - vf:getHeight() * 0.5
-    lg.setFont(vf)
-    lg.setColor(0, 0, 0, 0.92)
-    lg.print(valStr, xCur + 1, vy + 1)
-    lg.setColor(valCol[1], valCol[2], valCol[3], 1)
-    lg.print(valStr, xCur, vy)
-    return xCur + vf:getWidth(valStr)
+  local ht = getHudTextCache()
+  local curLang = hudTextLang
+  if numFmtCache.lang ~= curLang then
+    numFmtCache.lang = curLang
+    numFmtCache.kills = nil
+    numFmtCache.gold = nil
   end
-
+  local lvlVal = player.level or 1
+  if numFmtCache.level ~= lvlVal then
+    numFmtCache.level = lvlVal
+    numFmtCache.levelStr = tostring(lvlVal)
+  end
+  local killsVal = world.kills or 0
+  if numFmtCache.kills ~= killsVal then
+    numFmtCache.kills = killsVal
+    numFmtCache.killsStr = i18n.formatNumber(killsVal)
+  end
+  if numFmtCache.gold ~= totalGold then
+    numFmtCache.gold = totalGold
+    numFmtCache.goldStr = i18n.formatNumber(totalGold)
+  end
+  local secVal = floor(world.seconds or 0)
+  if numFmtCache.sec ~= secVal then
+    numFmtCache.sec = secVal
+    numFmtCache.secStr = theme.formatClock(secVal)
+  end
+  curOnPauseClick = opts.onPauseClick
   if not isPortrait then
     -- DESKTOP & LANDSCAPE SHORT (2-column grid matching hud-layout.css:13-22, 225-246)
     local leftW = isCompact and 226 or 264
@@ -1346,19 +1466,21 @@ local function drawHudInner(world, player, viewW, viewH, opts)
 
     -- Left Row 1: NV | Kills | Gold
     local r1Mid = topY + rowH * 0.5
-    local nx = drawMetaStat(startX, r1Mid, nil, nil, i18n.t("match.hud.levelShort"):upper(), tostring(player.level or 1), { 164/255, 225/255, 232/255 }, true, numSz, lblSz)
-    local kx = drawMetaStat(nx + (isCompact and 10 or 14), r1Mid, "skull", C.crimsonBright, i18n.t("match.hud.kills"):upper(), i18n.formatNumber(world.kills or 0), { 242/255, 217/255, 214/255 }, showStatLbl, numSz, lblSz)
-    drawMetaStat(kx + (isCompact and 10 or 14), r1Mid, "gold", C.gold, i18n.t("match.hud.gold"):upper(), i18n.formatNumber(totalGold), { 234/255, 210/255, 155/255 }, showStatLbl, numSz, lblSz)
+    local nx = drawMetaStat(startX, r1Mid, nil, nil, ht.levelShort, numFmtCache.levelStr, COL_LVL_VAL, true, numSz, lblSz)
+    local kx = drawMetaStat(nx + (isCompact and 10 or 14), r1Mid, "skull", C.crimsonBright, ht.kills, numFmtCache.killsStr, COL_KILLS_VAL, showStatLbl, numSz, lblSz)
+    drawMetaStat(kx + (isCompact and 10 or 14), r1Mid, "gold", C.gold, ht.gold, numFmtCache.goldStr, COL_GOLD_VAL, showStatLbl, numSz, lblSz)
 
     -- Left Row 2: Timer + Pause Medallion
     local r2Y = topY + rowH + rowGap
     local r2Mid = r2Y + rowH * 0.5
-    local tx = drawMetaStat(startX, r2Mid, "clock", { 1, 234/255, 167/255 }, nil, theme.formatClock(world.seconds or 0), { 1, 234/255, 167/255 }, false, numSz, lblSz)
+    local tx = drawMetaStat(startX, r2Mid, "clock", COL_TIME_VAL, nil, numFmtCache.secStr, COL_TIME_VAL, false, numSz, lblSz)
     local px, py = tx + (isCompact and 26 or 30), r2Mid
-    local pHit = widgets.registerRect("hud_pause_btn", px - 22, py - 22, 44, 44, function()
-      if opts.onPauseClick then opts.onPauseClick() end
-    end)
-    M.drawBronzeMedallion(px, py, pHit.hovered and 15.5 or 14.5, "pause", { t = clock })
+    local pHit = widgets.registerRect("hud_pause_btn", px - 22, py - 22, 44, 44, dispatchPauseClick)
+    medOptsScratch.critical = nil
+    medOptsScratch.queued = nil
+    medOptsScratch.enraged = nil
+    medOptsScratch.t = clock
+    M.drawBronzeMedallion(px, py, pHit.hovered and 15.5 or 14.5, "pause", medOptsScratch)
     if not isCompact then
       local ef = theme.font("outfit", 8, 700)
       lg.setFont(ef)
@@ -1378,20 +1500,22 @@ local function drawHudInner(world, player, viewW, viewH, opts)
     -- MOBILE PORTRAIT (390x844 matching hud-layout.css:193-218)
     local row1H = 32
     local r1Mid = topY + row1H * 0.5
-    local nx = drawMetaStat(startX, r1Mid, nil, nil, i18n.t("match.hud.levelShort"):upper(), tostring(player.level or 1), { 164/255, 225/255, 232/255 }, true, 12, 9)
-    local kx = drawMetaStat(nx + 10, r1Mid, "skull", C.crimsonBright, nil, i18n.formatNumber(world.kills or 0), { 242/255, 217/255, 214/255 }, false, 12, 9)
-    drawMetaStat(kx + 10, r1Mid, "gold", C.gold, nil, i18n.formatNumber(totalGold), { 234/255, 210/255, 155/255 }, false, 12, 9)
+    local nx = drawMetaStat(startX, r1Mid, nil, nil, ht.levelShort, numFmtCache.levelStr, COL_LVL_VAL, true, 12, 9)
+    local kx = drawMetaStat(nx + 10, r1Mid, "skull", C.crimsonBright, nil, numFmtCache.killsStr, COL_KILLS_VAL, false, 12, 9)
+    drawMetaStat(kx + 10, r1Mid, "gold", C.gold, nil, numFmtCache.goldStr, COL_GOLD_VAL, false, 12, 9)
 
     local px, py = startX + containerW - 18, r1Mid
-    local timeStr = theme.formatClock(world.seconds or 0)
+    local timeStr = numFmtCache.secStr
     local tf = theme.font("outfit", 12, 600)
     local tW = tf:getWidth(timeStr)
-    drawMetaStat(px - 22 - tW - 22, r1Mid, "clock", { 1, 234/255, 167/255 }, nil, timeStr, { 1, 234/255, 167/255 }, false, 12, 9)
+    drawMetaStat(px - 22 - tW - 22, r1Mid, "clock", COL_TIME_VAL, nil, timeStr, COL_TIME_VAL, false, 12, 9)
 
-    widgets.registerRect("hud_pause_btn_m", px - 22, py - 22, 44, 44, function()
-      if opts.onPauseClick then opts.onPauseClick() end
-    end)
-    M.drawBronzeMedallion(px, py, 14.5, "pause", { t = clock })
+    widgets.registerRect("hud_pause_btn_m", px - 22, py - 22, 44, 44, dispatchPauseClick)
+    medOptsScratch.critical = nil
+    medOptsScratch.queued = nil
+    medOptsScratch.enraged = nil
+    medOptsScratch.t = clock
+    M.drawBronzeMedallion(px, py, 14.5, "pause", medOptsScratch)
 
     local hpY = topY + row1H + 4
     local xpY = hpY + 41
@@ -1460,7 +1584,7 @@ local function drawHudInner(world, player, viewW, viewH, opts)
 end
 
 function M.draw(world, player, viewW, viewH, opts)
-  opts = opts or {}
+  opts = opts or EMPTY_OPTS
   if not world or not player then return end
   if world.isGameOver or world.isVictory or world.victoryOverlay then return end
   local hudAlpha = opts.hudAlpha

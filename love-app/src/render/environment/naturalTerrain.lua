@@ -37,12 +37,86 @@ local soilShader = nil
 local whitePixel = nil
 local chunkQuad = nil
 
--- LRU Cache + Canvas Pool (zero VRAM churn/leaks)
-local cacheMap = {}
-local lruList = {} -- array of keys, index 1 = oldest, #lruList = MRU
+-- O(1) stamp-based LRU Cache + Canvas Pool (zero string alloc, zero VRAM churn/leaks)
+local cacheByTheme = {}
+local cacheEntries = {}
+local lruStamp = 0
 local canvasPool = {}
 local prefetchQueue = {}
 local prefetchQueued = {}
+local budgetUnlimited = false
+local frameBuiltCount = 0
+local activeFrameBudget = 2
+local beginFrameCalled = false
+local originVec = { 0, 0 }
+
+local DESERT_DUNE_STOPS = vg.compileStops({
+  { 0.0, "rgba(243,216,158,0)" },
+  { 0.34, "rgba(235,198,131,0.1)" },
+  { 0.39, "rgba(96,65,30,0.08)" },
+  { 1.0, "rgba(117,84,39,0)" },
+})
+local MONOLITH_OUTCROP_STOPS = vg.compileStops({
+  { 0, "rgba(126,116,99,0.13)" },
+  { 1, "rgba(24,31,28,0.12)" },
+})
+local HIGHLANDS_OUTCROP_STOPS = vg.compileStops({
+  { 0, "rgba(171,180,168,0.15)" },
+  { 1, "rgba(24,31,28,0.12)" },
+})
+local reusableGrad = {
+  type = 1, x0 = 0, y0 = 0, x1 = 0, y1 = 0, r0 = 0, r1 = 0,
+  stopCount = 0, stops = nil, colors = nil, stopsId = 0,
+}
+
+local function setReusableLinearGrad(x0, y0, x1, y1, compiled)
+  reusableGrad.type = 1
+  reusableGrad.x0, reusableGrad.y0 = x0, y0
+  reusableGrad.x1, reusableGrad.y1 = x1, y1
+  reusableGrad.stopCount = compiled.stopCount
+  reusableGrad.stops = compiled.stops
+  reusableGrad.colors = compiled.colors
+  reusableGrad.stopsId = compiled.stopsId
+  return reusableGrad
+end
+
+local function isPrefetchQueued(theme, cx, cy)
+  local t = prefetchQueued[theme]
+  if not t then return false end
+  local col = t[cx]
+  return col ~= nil and col[cy] == true
+end
+
+local function markPrefetchQueued(theme, cx, cy, val)
+  if val then
+    local t = prefetchQueued[theme]
+    if not t then t = {}; prefetchQueued[theme] = t end
+    local col = t[cx]
+    if not col then col = {}; t[cx] = col end
+    col[cy] = true
+  else
+    local t = prefetchQueued[theme]
+    if t and t[cx] then t[cx][cy] = nil end
+  end
+end
+
+local function getCachedEntry(theme, cx, cy)
+  local t = cacheByTheme[theme]
+  if not t then return nil end
+  local col = t[cx]
+  if not col then return nil end
+  return col[cy]
+end
+
+local function enqueuePrefetch(theme, cx, cy, distSq, maxPriority)
+  if getCachedEntry(theme, cx, cy) or isPrefetchQueued(theme, cx, cy) then
+    return
+  end
+  prefetchQueue[#prefetchQueue + 1] = {
+    theme = theme, cx = cx, cy = cy, distSq = maxPriority and -1 or (distSq or 0)
+  }
+  markPrefetchQueued(theme, cx, cy, true)
+end
 
 local function mod(n, d)
   return ((n % d) + d) % d
@@ -90,7 +164,12 @@ function naturalTerrain.init(shader, whiteImg)
       light = a.light,
       vegetation = a.vegetation,
       dust = a.dust,
-      mist = a.mist
+      mist = a.mist,
+      stoneStops = vg.compileStops({
+        { 0.0, a.light },
+        { 0.3, a.stone },
+        { 1.0, a.shade },
+      })
     }
   end
 end
@@ -132,6 +211,9 @@ local function shadow(x, y, w, h)
 end
 
 local function stoneGradient(x, y, size, p)
+  if p.stoneStops then
+    return setReusableLinearGrad(x - size, y - size, x + size, y + size * 0.4, p.stoneStops)
+  end
   return vg.linearGradient(x - size, y - size, x + size, y + size * 0.4, {
     { 0.0, p.light },
     { 0.3, p.stone },
@@ -459,18 +541,14 @@ local function drawGroundFeatures(ox, oy, theme, p)
         vg.push()
         vg.translate(x, y)
         vg.rotate(-0.18)
-        vg.setFillGradient(vg.linearGradient(0, -18, 0, 38, {
-          { 0.0, "rgba(243,216,158,0)" },
-          { 0.34, "rgba(235,198,131,0.1)" },
-          { 0.39, "rgba(96,65,30,0.08)" },
-          { 1.0, "rgba(117,84,39,0)" }
-        }))
+        vg.setFillGradient(setReusableLinearGrad(0, -18, 0, 38, DESERT_DUNE_STOPS))
         vg.beginPath()
         vg.moveTo(-spread, 12)
         vg.bezierCurveTo(-spread * 0.5, -17, spread * 0.22, -26, spread, 5, 14)
         vg.bezierCurveTo(spread * 0.35, 35, -spread * 0.5, 46, -spread, 12, 14)
         vg.closePath()
         vg.fill()
+        vg.setFillGradient(nil)
         vg.pop()
       elseif theme == "MONOLITH" or (theme == "HIGHLANDS" and h > 0.45 and pathDistance(x, y) > 130) then
         local pts = {}
@@ -479,11 +557,10 @@ local function drawGroundFeatures(ox, oy, theme, p)
           local rad = 66 + terrainHash(gx + i, gy, 78) * 52
           pts[i + 1] = { x + math_cos(a) * rad, y + math_sin(a) * rad * 0.55 }
         end
-        vg.setFillGradient(vg.linearGradient(x - 80, y - 60, x + 60, y + 60, {
-          { 0, theme == "MONOLITH" and "rgba(126,116,99,0.13)" or "rgba(171,180,168,0.15)" },
-          { 1, "rgba(24,31,28,0.12)" }
-        }))
+        vg.setFillGradient(setReusableLinearGrad(x - 80, y - 60, x + 60, y + 60,
+          theme == "MONOLITH" and MONOLITH_OUTCROP_STOPS or HIGHLANDS_OUTCROP_STOPS))
         vg.fillPolygon(pts)
+        vg.setFillGradient(nil)
         line({ pts[1], pts[2], pts[3], pts[4], pts[5] }, "rgba(25,29,27,0.2)", 1.5)
         for i = 0, 2 do
           local st = pts[((i * 3) % #pts) + 1]
@@ -509,6 +586,44 @@ local function drawSurfaceDetails(ox, oy, p)
   local minGx = math_floor(ox / 24) - 1
   local maxGx = math_floor((ox + CHUNK) / 24) + 1
 
+  if p.material == "sand" then
+    local lg = love.graphics
+    local dxOff = GUTTER - ox
+    local dyOff = GUTTER - oy
+    lg.setShader()
+    lg.setLineWidth(1)
+    for gy = minGy, maxGy do
+      for gx = minGx, maxGx do
+        local h = terrainHash(gx, gy, p.seed + 5)
+        local h2 = terrainHash(gx, gy, p.seed + 6)
+        local x = gx * 24 + h * 22
+        local y = gy * 24 + h2 * 22
+        if h > 0.34 and noise(x, y, 130, p.seed) > 0.37 then
+          local lx = x + dxOff
+          local ly = y + dyOff
+          local x0, y0 = lx - 10, ly
+          local x1, y1 = lx, ly - 4
+          local x2, y2 = lx + 15 + h * 17, ly - 2
+          -- 4-segment direct quadratic Bezier sample (zero vg/shader overhead)
+          local px1 = 0.5625 * x0 + 0.375 * x1 + 0.0625 * x2
+          local py1 = 0.5625 * y0 + 0.375 * y1 + 0.0625 * y2
+          local px2 = 0.25 * x0 + 0.5 * x1 + 0.25 * x2
+          local py2 = 0.25 * y0 + 0.5 * y1 + 0.25 * y2
+          local px3 = 0.0625 * x0 + 0.375 * x1 + 0.5625 * x2
+          local py3 = 0.0625 * y0 + 0.375 * y1 + 0.5625 * y2
+          lg.setColor(229/255, 196/255, 138/255, 0.18)
+          lg.line(x0, y0, px1, py1, px2, py2, px3, py3, x2, y2)
+        end
+        if h < 0.08 then
+          lg.setColor(88/255, 67/255, 45/255, 0.3)
+          lg.ellipse("fill", x + dxOff, y + dyOff, 1 + h2 * 2, 0.8, 8)
+        end
+      end
+    end
+    lg.setColor(1, 1, 1, 1)
+    return
+  end
+
   for gy = minGy, maxGy do
     for gx = minGx, maxGx do
       local h = terrainHash(gx, gy, p.seed + 5)
@@ -522,18 +637,6 @@ local function drawSurfaceDetails(ox, oy, p)
           if h > 0.96 then
             ellipse(x, y - 4, 1.1, 0.8, "#b4b294")
           end
-        end
-      elseif p.material == "sand" then
-        if h > 0.34 and noise(x, y, 130, p.seed) > 0.37 then
-          vg.setStrokeColor(229/255, 196/255, 138/255, 0.18)
-          vg.setLineWidth(1)
-          vg.beginPath()
-          vg.moveTo(x - 10, y)
-          vg.quadraticCurveTo(x, y - 4, x + 15 + h * 17, y - 2, 6)
-          vg.stroke()
-        end
-        if h < 0.08 then
-          ellipse(x, y, 1 + h2 * 2, 0.8, "rgba(88,67,45,0.3)")
         end
       else
         if h < 0.45 then
@@ -644,12 +747,13 @@ local function buildChunk(theme, cx, cy)
   love.graphics.push("all")
   love.graphics.origin()
   love.graphics.setScissor()
-  love.graphics.setCanvas({ canvas, stencil = true })
+  love.graphics.setCanvas(canvas)
   love.graphics.clear(0, 0, 0, 1)
   love.graphics.setBlendMode("alpha", "alphamultiply")
 
   -- 1. Soil pass via GPU shader
-  soilShader:send("u_worldOrigin", { ox - GUTTER, oy - GUTTER })
+  originVec[1], originVec[2] = ox - GUTTER, oy - GUTTER
+  soilShader:send("u_worldOrigin", originVec)
   soilShader:send("u_chunkSize", CHUNK_PX)
   soilShader:send("u_low", p.low)
   soilShader:send("u_high", p.high)
@@ -682,62 +786,94 @@ local function buildChunk(theme, cx, cy)
   return canvas
 end
 
-local function touchLru(key)
-  for i = 1, #lruList do
-    if lruList[i] == key then
-      table.remove(lruList, i)
-      break
+local function storeChunk(theme, cx, cy, canvas, limit)
+  lruStamp = lruStamp + 1
+  local t = cacheByTheme[theme]
+  if not t then t = {}; cacheByTheme[theme] = t end
+  local col = t[cx]
+  if not col then col = {}; t[cx] = col end
+  local existing = col[cy]
+  if existing then
+    if existing.canvas and existing.canvas ~= canvas then
+      releaseChunkCanvas(existing.canvas)
     end
+    existing.canvas = canvas
+    existing.lastUsed = lruStamp
+    return existing
   end
-  lruList[#lruList + 1] = key
-end
 
-local function storeChunk(key, canvas, limit)
-  cacheMap[key] = canvas
-  touchLru(key)
-  while #lruList > limit do
-    local oldKey = table.remove(lruList, 1)
-    local oldCanvas = cacheMap[oldKey]
-    cacheMap[oldKey] = nil
-    if oldCanvas then
-      releaseChunkCanvas(oldCanvas)
+  if #cacheEntries >= limit then
+    local evictIdx = 1
+    local oldest = cacheEntries[1].lastUsed
+    for i = 2, #cacheEntries do
+      local lu = cacheEntries[i].lastUsed
+      if lu < oldest then
+        oldest = lu
+        evictIdx = i
+      end
     end
+    local old = cacheEntries[evictIdx]
+    local ot = cacheByTheme[old.theme]
+    if ot and ot[old.cx] then ot[old.cx][old.cy] = nil end
+    if old.canvas then releaseChunkCanvas(old.canvas) end
+    local entry = { theme = theme, cx = cx, cy = cy, canvas = canvas, lastUsed = lruStamp }
+    cacheEntries[evictIdx] = entry
+    col[cy] = entry
+    return entry
   end
+
+  local entry = { theme = theme, cx = cx, cy = cy, canvas = canvas, lastUsed = lruStamp }
+  cacheEntries[#cacheEntries + 1] = entry
+  col[cy] = entry
+  return entry
 end
 
 local function getChunk(theme, cx, cy, limit)
-  local key = theme .. ":" .. cx .. ":" .. cy
-  local canvas = cacheMap[key]
-  if canvas then
-    touchLru(key)
-    return canvas
+  lruStamp = lruStamp + 1
+  local entry = getCachedEntry(theme, cx, cy)
+  if entry then
+    entry.lastUsed = lruStamp
+    return entry.canvas
   end
-  canvas = buildChunk(theme, cx, cy)
-  storeChunk(key, canvas, limit)
+  local canvas = buildChunk(theme, cx, cy)
+  storeChunk(theme, cx, cy, canvas, limit)
   return canvas
+end
+
+function naturalTerrain.setBudgetUnlimited(flag)
+  budgetUnlimited = not not flag
 end
 
 function naturalTerrain.clearCache(preserveTheme, releasePool)
   if preserveTheme then
-    for i = #lruList, 1, -1 do
-      local k = lruList[i]
-      if k:sub(1, #preserveTheme + 1) ~= (preserveTheme .. ":") then
-        local c = cacheMap[k]
-        cacheMap[k] = nil
-        table.remove(lruList, i)
-        if c then releaseChunkCanvas(c) end
-      end
-    end
-  else
-    for _, c in pairs(cacheMap) do
-      if releasePool then
-        c:release()
+    local keepEntries = {}
+    local keptByTheme = {}
+    for i = 1, #cacheEntries do
+      local e = cacheEntries[i]
+      if e.theme == preserveTheme then
+        keepEntries[#keepEntries + 1] = e
+        local kt = keptByTheme[e.theme]
+        if not kt then kt = {}; keptByTheme[e.theme] = kt end
+        local kc = kt[e.cx]
+        if not kc then kc = {}; kt[e.cx] = kc end
+        kc[e.cy] = e
       else
-        releaseChunkCanvas(c)
+        if e.canvas then
+          if releasePool then e.canvas:release() else releaseChunkCanvas(e.canvas) end
+        end
       end
     end
-    cacheMap = {}
-    lruList = {}
+    cacheEntries = keepEntries
+    cacheByTheme = keptByTheme
+  else
+    for i = 1, #cacheEntries do
+      local c = cacheEntries[i].canvas
+      if c then
+        if releasePool then c:release() else releaseChunkCanvas(c) end
+      end
+    end
+    cacheEntries = {}
+    cacheByTheme = {}
     if releasePool then
       for i = 1, #canvasPool do
         canvasPool[i]:release()
@@ -745,6 +881,7 @@ function naturalTerrain.clearCache(preserveTheme, releasePool)
       canvasPool = {}
     end
   end
+  lruStamp = 0
   prefetchQueue = {}
   prefetchQueued = {}
 end
@@ -764,20 +901,15 @@ function naturalTerrain.warmup(targetTheme, cam)
 
   for y = -1, 0 do
     for x = -1, 0 do
-      local key = theme .. ":" .. x .. ":" .. y
-      if not cacheMap[key] then
-        storeChunk(key, buildChunk(theme, x, y), limit)
+      if not getCachedEntry(theme, x, y) then
+        storeChunk(theme, x, y, buildChunk(theme, x, y), limit)
       end
     end
   end
 
   for y = top, bottom do
     for x = left, right do
-      local key = theme .. ":" .. x .. ":" .. y
-      if not cacheMap[key] and not prefetchQueued[key] then
-        prefetchQueue[#prefetchQueue + 1] = { theme = theme, cx = x, cy = y, distSq = x * x + y * y }
-        prefetchQueued[key] = true
-      end
+      enqueuePrefetch(theme, x, y, x * x + y * y, false)
     end
   end
 end
@@ -789,18 +921,66 @@ function naturalTerrain.prefetchTheme(theme, camX, camY, width, height)
   local top = math_floor(camY / CHUNK)
   local right = math_floor((camX + width) / CHUNK)
   local bottom = math_floor((camY + height) / CHUNK)
+  local ccx = (left + right) * 0.5
+  local ccy = (top + bottom) * 0.5
   for y = top, bottom do
     for x = left, right do
-      local key = resolved .. ":" .. x .. ":" .. y
-      if not cacheMap[key] and not prefetchQueued[key] then
-        prefetchQueue[#prefetchQueue + 1] = { theme = resolved, cx = x, cy = y, distSq = 0 }
-        prefetchQueued[key] = true
+      local d2 = (x - ccx) * (x - ccx) + (y - ccy) * (y - ccy)
+      enqueuePrefetch(resolved, x, y, d2, true)
+    end
+  end
+end
+
+local function drainPrefetchQueue(budget, limit)
+  if budget <= 0 or #prefetchQueue == 0 then return end
+  for _ = 1, budget do
+    local qn = #prefetchQueue
+    if qn == 0 then break end
+    local bestIdx = 1
+    local bestD = prefetchQueue[1].distSq or 0
+    for i = 2, qn do
+      local d = prefetchQueue[i].distSq or 0
+      if d < bestD then
+        bestD = d
+        bestIdx = i
+      end
+    end
+    local nxt = prefetchQueue[bestIdx]
+    prefetchQueue[bestIdx] = prefetchQueue[qn]
+    prefetchQueue[qn] = nil
+    markPrefetchQueued(nxt.theme, nxt.cx, nxt.cy, false)
+    if not getCachedEntry(nxt.theme, nxt.cx, nxt.cy) then
+      storeChunk(nxt.theme, nxt.cx, nxt.cy, buildChunk(nxt.theme, nxt.cx, nxt.cy), limit)
+      frameBuiltCount = frameBuiltCount + 1
+    end
+  end
+end
+
+function naturalTerrain.prewarmNextThemeStep(theme, cam, budget)
+  if not cam then return end
+  local resolved = naturalTerrain.resolveTheme(theme)
+  if not arenasData[resolved] then return end
+  local camX, camY = cam.x or 0, cam.y or 0
+  local width, height = cam.camViewW or 1280, cam.camViewH or 720
+  local left = math_floor(camX / CHUNK)
+  local top = math_floor(camY / CHUNK)
+  local right = math_floor((camX + width) / CHUNK)
+  local bottom = math_floor((camY + height) / CHUNK)
+  local limit = math_max(CACHE_LIMIT, (right - left + 1) * (bottom - top + 1) * 2 + 24)
+  local built = 0
+  local maxBuild = budget or 1
+  for y = top, bottom do
+    for x = left, right do
+      if not getCachedEntry(resolved, x, y) then
+        storeChunk(resolved, x, y, buildChunk(resolved, x, y), limit)
+        built = built + 1
+        if built >= maxBuild then return end
       end
     end
   end
 end
 
-local function updatePrefetch(theme, cam, width, height, limit)
+local function updatePrefetch(theme, cam, width, height, limit, builtThisFrame)
   local isIntro = cam.matchIntro and cam.matchIntro.active
   local baseZoom = cam.baseZoom or 1.25
   local effW = isIntro and (cam.viewW / baseZoom) or width
@@ -824,57 +1004,96 @@ local function updatePrefetch(theme, cam, width, height, limit)
   for y = top - 1, bottom + 1 do
     for x = left - 1, right + 1 do
       if not (x >= curLeft and x <= curRight and y >= curTop and y <= curBottom) then
-        local key = theme .. ":" .. x .. ":" .. y
-        if not cacheMap[key] and not prefetchQueued[key] then
-          local d2 = (x - ccx) * (x - ccx) + (y - ccy) * (y - ccy)
-          prefetchQueue[#prefetchQueue + 1] = { theme = theme, cx = x, cy = y, distSq = d2 }
-          prefetchQueued[key] = true
-        end
+        local d2 = (x - ccx) * (x - ccx) + (y - ccy) * (y - ccy)
+        enqueuePrefetch(theme, x, y, d2, false)
       end
     end
   end
 
-  if #prefetchQueue > 36 then
-    table.sort(prefetchQueue, function(a, b) return a.distSq < b.distSq end)
-    while #prefetchQueue > 24 do
+  if #prefetchQueue > 40 then
+    table.sort(prefetchQueue, function(a, b) return (a.distSq or 0) < (b.distSq or 0) end)
+    while #prefetchQueue > 28 do
       local rem = table.remove(prefetchQueue)
-      prefetchQueued[rem.theme .. ":" .. rem.cx .. ":" .. rem.cy] = nil
+      markPrefetchQueued(rem.theme, rem.cx, rem.cy, false)
     end
   end
 
-  local budget = (isIntro and cam.matchIntro.timer < cam.matchIntro.holdDuration) and 2 or 1
-  for _ = 1, budget do
-    if #prefetchQueue == 0 then break end
-    local nxt = table.remove(prefetchQueue, 1)
-    local key = nxt.theme .. ":" .. nxt.cx .. ":" .. nxt.cy
-    prefetchQueued[key] = nil
-    if not cacheMap[key] then
-      storeChunk(key, buildChunk(nxt.theme, nxt.cx, nxt.cy), limit)
-    end
-  end
+  local desired = (isIntro and cam.matchIntro.timer < cam.matchIntro.holdDuration) and 2 or 1
+  local remBudget = (builtThisFrame > 0) and 0 or math_max(0, desired - builtThisFrame)
+  drainPrefetchQueue(remBudget, limit)
 end
 
-function naturalTerrain.render(theme, cam)
+function naturalTerrain.beginFrame(budget)
+  frameBuiltCount = 0
+  activeFrameBudget = budget or 2
+  beginFrameCalled = true
+end
+
+function naturalTerrain.endFrame()
+  beginFrameCalled = false
+end
+
+function naturalTerrain.render(theme, cam, opts)
   theme = naturalTerrain.resolveTheme(theme)
   if not arenasData[theme] then theme = "CEMETERY" end
+  local p = arenasData[theme]
   local camX, camY = cam.x, cam.y
   local width, height = cam.camViewW, cam.camViewH
+  local noBuild = opts and opts.noBuild
+
+  if not beginFrameCalled then
+    frameBuiltCount = 0
+    activeFrameBudget = 2
+  end
 
   local left = math_floor(camX / CHUNK)
   local top = math_floor(camY / CHUNK)
   local right = math_floor((camX + width) / CHUNK)
   local bottom = math_floor((camY + height) / CHUNK)
   local limit = math_max(CACHE_LIMIT, (right - left + 1) * (bottom - top + 1) * 2 + 16)
+  local frameBudget = budgetUnlimited and 1e9 or activeFrameBudget
+  local ccx = (left + right) * 0.5
+  local ccy = (top + bottom) * 0.5
 
   love.graphics.setColor(1, 1, 1, 1)
   for y = top, bottom do
     for x = left, right do
-      local chunkCanvas = getChunk(theme, x, y, limit)
-      love.graphics.draw(chunkCanvas, chunkQuad, x * CHUNK, y * CHUNK)
+      local entry = getCachedEntry(theme, x, y)
+      if entry then
+        lruStamp = lruStamp + 1
+        entry.lastUsed = lruStamp
+        love.graphics.draw(entry.canvas, chunkQuad, x * CHUNK, y * CHUNK)
+      elseif (not noBuild) and (frameBuiltCount < frameBudget) then
+        local chunkCanvas = buildChunk(theme, x, y)
+        storeChunk(theme, x, y, chunkCanvas, limit)
+        frameBuiltCount = frameBuiltCount + 1
+        love.graphics.draw(chunkCanvas, chunkQuad, x * CHUNK, y * CHUNK)
+      else
+        -- Instant seamless GPU soilShader fallback until budgeted bake finishes next frame
+        originVec[1], originVec[2] = x * CHUNK, y * CHUNK
+        soilShader:send("u_worldOrigin", originVec)
+        soilShader:send("u_chunkSize", CHUNK)
+        soilShader:send("u_low", p.low)
+        soilShader:send("u_high", p.high)
+        soilShader:send("u_soil", p.soil)
+        soilShader:send("u_seed", p.seed)
+        soilShader:send("u_material", p.materialId)
+        love.graphics.setShader(soilShader)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(whitePixel, x * CHUNK, y * CHUNK, 0, CHUNK, CHUNK)
+        love.graphics.setShader()
+        love.graphics.setColor(1, 1, 1, 1)
+        if not noBuild then
+          local d2 = (x - ccx) * (x - ccx) + (y - ccy) * (y - ccy)
+          enqueuePrefetch(theme, x, y, d2, true)
+        end
+      end
     end
   end
 
-  updatePrefetch(theme, cam, width, height, limit)
+  if not noBuild then
+    updatePrefetch(theme, cam, width, height, limit, frameBuiltCount)
+  end
 end
 
 -- Canopies & tall structures now render in interleaved 2.5D Y-sort via structureRenderer.lua

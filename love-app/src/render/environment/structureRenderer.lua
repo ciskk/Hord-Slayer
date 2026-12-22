@@ -19,11 +19,21 @@ local math_pi = math.pi
 local terrainHash = mathCore.terrainHash
 
 local SPRITE_DPI = 2
-local CACHE_LIMIT = 96
+local CACHE_LIMIT = 160
+local MAX_BAKES_PER_FRAME = 2
 local INK_COLOR = "#161c19"
 
 local spriteCache = {}
-local spriteLru = {}
+local spriteEntries = {}
+local lruStamp = 0
+local cacheGen = 1
+local bakesThisFrame = 0
+local budgetUnlimited = false
+local stoneStopsByTheme = {}
+local reusableStoneGrad = {
+  type = 1, x0 = 0, y0 = 0, x1 = 0, y1 = 0, r0 = 0, r1 = 0,
+  stopCount = 0, stops = nil, colors = nil, stopsId = 0,
+}
 local fadeMap = {}
 local fadeCount = 0
 
@@ -59,11 +69,23 @@ local function line(points, color, width)
 end
 
 local function stoneGrad(x, y, size, p)
-  return vg.linearGradient(x - size, y - size, x + size, y + size * 0.4, {
-    { 0.0, p.light },
-    { 0.35, p.stone },
-    { 1.0, p.shade },
-  })
+  local key = (p and p.stone) or "#777777"
+  local stops = stoneStopsByTheme[key]
+  if not stops then
+    stops = vg.compileStops({
+      { 0.0, p.light },
+      { 0.35, p.stone },
+      { 1.0, p.shade },
+    })
+    stoneStopsByTheme[key] = stops
+  end
+  reusableStoneGrad.x0, reusableStoneGrad.y0 = x - size, y - size
+  reusableStoneGrad.x1, reusableStoneGrad.y1 = x + size, y + size * 0.4
+  reusableStoneGrad.stopCount = stops.stopCount
+  reusableStoneGrad.stops = stops.stops
+  reusableStoneGrad.colors = stops.colors
+  reusableStoneGrad.stopsId = stops.stopsId
+  return reusableStoneGrad
 end
 
 local function drawBlock(x, y, w, h, p, seed)
@@ -346,77 +368,114 @@ local function drawRockArt(sz, seed, p)
   end
 end
 
-local function makeSpriteSpec(s, theme)
+local function makeSpriteKeyAndMetrics(s, theme)
   local k = s.kind
   if k == "oak" then
     local sz = q(s.size or 56, 4)
     local hw = math_floor(sz * 0.95) + 12
     local top = math_floor(sz * 1.56) + 12
-    local bot = 18
-    return theme .. ":oak:" .. sz, hw * 2, top + bot, hw, top, function(p) drawOakArt(sz, p) end
+    return theme .. ":oak:" .. sz, hw * 2, top + 18, hw, top
   elseif k == "pine" then
     local sz = q(s.size or 60, 4)
     local hw = math_floor(sz * 0.72) + 12
     local top = math_floor(sz * 1.42) + 12
-    local bot = 18
-    return theme .. ":pine:" .. sz, hw * 2, top + bot, hw, top, function(p) drawPineArt(sz, p) end
+    return theme .. ":pine:" .. sz, hw * 2, top + 18, hw, top
   elseif k == "grave" then
     local sb = math_floor((s.seed or 0.5) * 4 + 0.5) * 0.25
-    return theme .. ":grave:" .. sb, 48, 58, 24, 42, function(p) drawGraveArt(sb, p) end
+    return theme .. ":grave:" .. sb, 48, 58, 24, 42
   elseif k == "tomb" then
-    return theme .. ":tomb", 76, 84, 38, 28, function(p) drawTombArt(p) end
+    return theme .. ":tomb", 76, 84, 38, 28
   elseif k == "mausoleum" then
-    return theme .. ":maus", 104, 104, 52, 48, function(p) drawMausoleumArt(p) end
+    return theme .. ":maus", 104, 104, 52, 48
   elseif k == "wall" then
     local len = s.length or 4
     local w = len * 30 + 28
-    return theme .. ":wall:" .. len .. ":" .. (s.seed or 11), w, 58, 8, 24, function(p) drawWallArt(len, s.seed or 11, p) end
+    return theme .. ":wall:" .. len .. ":" .. (s.seed or 11), w, 58, 8, 24
   elseif k == "iron_fence" then
     local len = s.length or 100
-    return theme .. ":fence:" .. len, len + 20, 56, 10, 46, function(_p) drawIronFenceArt(len) end
+    return theme .. ":fence:" .. len, len + 20, 56, 10, 46
   elseif k == "arch_left" then
-    return theme .. ":archL", 44, 100, 62, 66, function(p) drawArchLeftArt(p) end
+    return theme .. ":archL", 44, 100, 62, 66
   elseif k == "arch_right" then
     local br = s.broken and 1 or 0
-    return theme .. ":archR:" .. br, 44, 100, -22, 66, function(p) drawArchRightArt(s.broken, p) end
+    return theme .. ":archR:" .. br, 44, 100, -22, 66
   elseif k == "arch_lintel" then
     local br = s.broken and 1 or 0
-    return theme .. ":archT:" .. br, 128, 72, 64, 114, function(p) drawArchLintelArt(s.broken, p) end
+    return theme .. ":archT:" .. br, 128, 72, 64, 114
   elseif k == "column" then
     local cc = s.colCount or 4
-    return theme .. ":col:" .. cc, 64, 128, 32, 108, function(p) drawColumnArt(cc, p) end
+    return theme .. ":col:" .. cc, 64, 128, 32, 108
   elseif k == "rock" then
-    local sz = q(s.size or 20, 3)
-    local sb = math_floor((s.seed or 0.5) * 4 + 0.5) * 0.25
+    local sz = q(s.size or 20, 4)
+    local sb = math_floor((s.seed or 0.5) * 2 + 0.5) * 0.5
     local hw = math_floor(sz * 1.18) + 8
     local top = math_floor(sz * 1.08) + 8
     local bot = math_floor(sz * 0.42) + 8
-    return theme .. ":rock:" .. sz .. ":" .. sb, hw * 2, top + bot, hw, top, function(p) drawRockArt(sz, sb, p) end
+    return theme .. ":rock:" .. sz .. ":" .. sb, hw * 2, top + bot, hw, top
   else -- block
     local bw = q(s.w or 26, 4)
     local bh = q(s.h or 16, 4)
-    return theme .. ":blk:" .. bw .. ":" .. bh, bw + 16, bh + 28, 8, 10, function(p) drawBlock(0, 0, bw, bh, p, 0) end
+    return theme .. ":blk:" .. bw .. ":" .. bh, bw + 16, bh + 28, 8, 10
   end
 end
 
-local function touchLru(key)
-  for i = 1, #spriteLru do
-    if spriteLru[i] == key then
-      table.remove(spriteLru, i)
-      break
-    end
+local function drawSpriteSpec(s, p)
+  local k = s.kind
+  if k == "oak" then
+    drawOakArt(q(s.size or 56, 4), p)
+  elseif k == "pine" then
+    drawPineArt(q(s.size or 60, 4), p)
+  elseif k == "grave" then
+    drawGraveArt(math_floor((s.seed or 0.5) * 4 + 0.5) * 0.25, p)
+  elseif k == "tomb" then
+    drawTombArt(p)
+  elseif k == "mausoleum" then
+    drawMausoleumArt(p)
+  elseif k == "wall" then
+    drawWallArt(s.length or 4, s.seed or 11, p)
+  elseif k == "iron_fence" then
+    drawIronFenceArt(s.length or 100)
+  elseif k == "arch_left" then
+    drawArchLeftArt(p)
+  elseif k == "arch_right" then
+    drawArchRightArt(s.broken, p)
+  elseif k == "arch_lintel" then
+    drawArchLintelArt(s.broken, p)
+  elseif k == "column" then
+    drawColumnArt(s.colCount or 4, p)
+  elseif k == "rock" then
+    drawRockArt(q(s.size or 20, 4), math_floor((s.seed or 0.5) * 2 + 0.5) * 0.5, p)
+  else
+    drawBlock(0, 0, q(s.w or 26, 4), q(s.h or 16, 4), p, 0)
   end
-  spriteLru[#spriteLru + 1] = key
 end
 
-local function getSprite(s, theme)
+local function getSprite(s, theme, allowBake)
   local rTheme = arenaObstacles.resolveTheme(theme) or "CEMETERY"
-  local key, cw, ch, ox, oy, drawFn = makeSpriteSpec(s, rTheme)
+  -- O(1) zero-allocation fast-path on cached struct instance
+  local cached = s._spriteEntry
+  if cached and s._spriteGen == cacheGen and s._spriteTheme == rTheme and not cached.released then
+    lruStamp = lruStamp + 1
+    cached.lastUsed = lruStamp
+    return cached
+  end
+
+  local key, cw, ch, ox, oy = makeSpriteKeyAndMetrics(s, rTheme)
   local entry = spriteCache[key]
-  if entry then
-    touchLru(key)
+  if entry and not entry.released then
+    lruStamp = lruStamp + 1
+    entry.lastUsed = lruStamp
+    s._spriteEntry = entry
+    s._spriteGen = cacheGen
+    s._spriteTheme = rTheme
     return entry
   end
+
+  if allowBake == false then return nil end
+  if not budgetUnlimited and bakesThisFrame >= MAX_BAKES_PER_FRAME then
+    return nil
+  end
+  bakesThisFrame = bakesThisFrame + 1
 
   local p = naturalTerrain.getArenaDef(rTheme) or naturalTerrain.getArenaDef("CEMETERY")
   local canvas = love.graphics.newCanvas(cw, ch, { msaa = 0, dpiscale = SPRITE_DPI })
@@ -427,14 +486,14 @@ local function getSprite(s, theme)
   love.graphics.push("all")
   love.graphics.origin()
   love.graphics.setScissor()
-  love.graphics.setCanvas({ canvas, stencil = true })
+  love.graphics.setCanvas(canvas)
   love.graphics.clear(0, 0, 0, 0)
   love.graphics.setBlendMode("alpha", "alphamultiply")
 
   vg.reset()
   vg.push()
   vg.translate(ox, oy)
-  drawFn(p)
+  drawSpriteSpec(s, p)
   vg.pop()
   vg.reset()
 
@@ -442,24 +501,90 @@ local function getSprite(s, theme)
   love.graphics.pop()
   love.graphics.setShader(prevShader)
 
-  entry = { canvas = canvas, ox = ox, oy = oy }
-  spriteCache[key] = entry
-  touchLru(key)
-  while #spriteLru > CACHE_LIMIT do
-    local oldKey = table.remove(spriteLru, 1)
-    local old = spriteCache[oldKey]
-    spriteCache[oldKey] = nil
-    if old and old.canvas then old.canvas:release() end
+  lruStamp = lruStamp + 1
+  entry = { key = key, canvas = canvas, ox = ox, oy = oy, w = cw, h = ch, lastUsed = lruStamp, released = false }
+  if #spriteEntries >= CACHE_LIMIT then
+    local evictIdx = 1
+    local oldest = spriteEntries[1].lastUsed
+    for i = 2, #spriteEntries do
+      local lu = spriteEntries[i].lastUsed
+      if lu < oldest then
+        oldest = lu
+        evictIdx = i
+      end
+    end
+    local old = spriteEntries[evictIdx]
+    old.released = true
+    spriteCache[old.key] = nil
+    if old.canvas then old.canvas:release() end
+    spriteEntries[evictIdx] = entry
+  else
+    spriteEntries[#spriteEntries + 1] = entry
   end
+  spriteCache[key] = entry
+  s._spriteEntry = entry
+  s._spriteGen = cacheGen
+  s._spriteTheme = rTheme
   return entry
 end
 
+function M.beginFrame()
+  bakesThisFrame = 0
+end
+
+function M.setBudgetUnlimited(flag)
+  budgetUnlimited = not not flag
+end
+
+function M.getSpriteBounds(s, theme)
+  local rTheme = arenaObstacles.resolveTheme(theme) or "CEMETERY"
+  local cached = s._spriteEntry
+  if cached and s._spriteGen == cacheGen and s._spriteTheme == rTheme and not cached.released then
+    local x0 = s.x - cached.ox
+    local y0 = s.y - cached.oy
+    return x0, y0, x0 + cached.w, y0 + cached.h
+  end
+  local _, cw, ch, ox, oy = makeSpriteKeyAndMetrics(s, rTheme)
+  local x0 = s.x - ox
+  local y0 = s.y - oy
+  return x0, y0, x0 + cw, y0 + ch
+end
+
+function M.prewarmThemeStep(theme, cam, budget)
+  if not cam or not arenaObstacles.isThemeEnabled(theme) then return end
+  local structs, count = arenaObstacles.getVisibleStructures(theme, cam)
+  local built = 0
+  local maxBuild = budget or 2
+  local savedUnlimited = budgetUnlimited
+  budgetUnlimited = true
+  for i = 1, count do
+    local s = structs[i]
+    local rTheme = arenaObstacles.resolveTheme(theme) or "CEMETERY"
+    local cached = s._spriteEntry
+    if not (cached and s._spriteGen == cacheGen and s._spriteTheme == rTheme and not cached.released) then
+      local key = makeSpriteKeyAndMetrics(s, rTheme)
+      if not spriteCache[key] then
+        getSprite(s, rTheme, true)
+        built = built + 1
+        if built >= maxBuild then break end
+      else
+        getSprite(s, rTheme, false)
+      end
+    end
+  end
+  budgetUnlimited = savedUnlimited
+end
+
 function M.clearCache()
-  for _, e in pairs(spriteCache) do
+  for i = 1, #spriteEntries do
+    local e = spriteEntries[i]
+    e.released = true
     if e.canvas then e.canvas:release() end
   end
   spriteCache = {}
-  spriteLru = {}
+  spriteEntries = {}
+  cacheGen = cacheGen + 1
+  lruStamp = 0
   fadeMap = {}
   fadeCount = 0
 end
@@ -549,10 +674,17 @@ end
 
 function M.drawStructure(s, theme, alphaMul)
   if not s then return end
-  local sp = getSprite(s, theme)
+  local sp = getSprite(s, theme, true)
   local a = (fadeMap[s.id] or 1.0) * (alphaMul or 1.0)
-  love.graphics.setColor(1, 1, 1, a)
-  love.graphics.draw(sp.canvas, s.x - sp.ox, s.y - sp.oy)
+  if sp then
+    love.graphics.setColor(1, 1, 1, a)
+    love.graphics.draw(sp.canvas, s.x - sp.ox, s.y - sp.oy)
+  else
+    -- Subtle silhouette fallback when cold-bake budget is exhausted for this frame
+    love.graphics.setColor(0.28, 0.24, 0.19, 0.45 * a)
+    local r = s.size or ((s.w or 26) * 0.5)
+    love.graphics.ellipse("fill", s.x, s.y - r * 0.3, r * 0.72, r * 0.42)
+  end
 end
 
 -- Optional W+5 live hitbox debug overlay

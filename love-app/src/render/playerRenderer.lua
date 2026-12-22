@@ -315,6 +315,8 @@ function M.drawPlayerEquipment(player, heroKey, frameCount, matchIntroActive, is
   M.drawSpinningAxes(player, charDef and charDef.color or {})
 end
 
+local heroStateScratch = {}
+
 function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress)
   local isIntro = not not matchIntroActive
   local deadOrDying = (not not isDying) or (not not isDead)
@@ -357,48 +359,48 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
   local fp = fallProgress or (isDead and 1.0 or 0)
   local soulPal = (deathAnimation.HERO_SOUL_PALETTES and (deathAnimation.HERO_SOUL_PALETTES[heroKey] or deathAnimation.HERO_SOUL_PALETTES.KNIGHT)) or { primary = "#e74c3c" }
 
-  heroIndex.renderHeroModel(heroKey, {
-    x = player.x,
-    y = player.y,
-    facing = player.facing or 1,
-    showDorsalAxe = false,
-    scale = 1,
-    isDying = deadOrDying,
-    fallProgress = fp,
-    evaporateProgress = evaporateProgress or 0,
-    soulColor = soulPal.primary,
-    isMoving = (isIntro or deadOrDying) and false or (not not player.isMoving),
-    walkCycle = (isIntro or deadOrDying) and 0 or (player.walkCycle or 0),
-    tFrame = (isIntro or deadOrDying) and 0 or frameCount,
-    berserkTimer = (isIntro or deadOrDying) and 0 or (player.berserkTimer or 0),
-    invisTimer = (isIntro or deadOrDying) and 0 or (player.invisTimer or 0),
-    dashDuration = (isIntro or deadOrDying) and 0 or (player.dashDuration or 0),
-    dashVx = player.dashVx,
-    dashVy = player.dashVy,
-    ignisDashDuration = (isIntro or deadOrDying) and 0 or (player.ignisDashDuration or 0),
-    ignisDashVx = player.ignisDashVx,
-    ignisDashVy = player.ignisDashVy,
-    staffCastTimer = (isIntro or deadOrDying) and 0 or (player.staffCastTimer or 0),
-    isPhasing = (isIntro or deadOrDying) and false or (not not player.isPhasing),
-    evolvedPotion = player.evolvedPotion,
-    evolvedAxe = player.evolvedAxe,
-    evolvedStaff = player.evolvedStaff,
-    evolvedSword = player.evolvedSword,
-    iFrames = (isIntro or deadOrDying) and 0 or (player.iFrames or 0),
-    isRetaliating = (isIntro or deadOrDying) and false or nil,
-    isDashing = (isIntro or deadOrDying) and false or nil,
-    radius = player.radius or 14,
-    hammerProgress = hammerProgress,
-    isHammerAttacking = isHammerAttacking,
-    evolvedHammer = player.evolvedHammer,
-    isStaffCasting = isStaffCasting,
-    isSwordAttacking = isSwordAttacking,
-    potionThrowTimer = (isIntro or deadOrDying) and 0 or (player.potionThrowTimer or 0),
-    alchemistSkillTimer = (isIntro or deadOrDying) and 0 or (player.alchemistSkillTimer or 0),
-    isThrowingPotion = (isIntro or deadOrDying) and false or (((player.potionThrowTimer or 0) > 0) or isThrowingFromBullet),
-    isAlchemistSkill = (isIntro or deadOrDying) and false or ((player.alchemistSkillTimer or 0) > 0),
-    effectHeadroom = player.effectHeadroom
-  })
+  local hs = heroStateScratch
+  hs.x = player.x
+  hs.y = player.y
+  hs.facing = player.facing or 1
+  hs.showDorsalAxe = false
+  hs.scale = 1
+  hs.isDying = deadOrDying
+  hs.fallProgress = fp
+  hs.evaporateProgress = evaporateProgress or 0
+  hs.soulColor = soulPal.primary
+  hs.isMoving = (isIntro or deadOrDying) and false or (not not player.isMoving)
+  hs.walkCycle = (isIntro or deadOrDying) and 0 or (player.walkCycle or 0)
+  hs.tFrame = (isIntro or deadOrDying) and 0 or frameCount
+  hs.berserkTimer = (isIntro or deadOrDying) and 0 or (player.berserkTimer or 0)
+  hs.invisTimer = (isIntro or deadOrDying) and 0 or (player.invisTimer or 0)
+  hs.dashDuration = (isIntro or deadOrDying) and 0 or (player.dashDuration or 0)
+  hs.dashVx = player.dashVx
+  hs.dashVy = player.dashVy
+  hs.ignisDashDuration = (isIntro or deadOrDying) and 0 or (player.ignisDashDuration or 0)
+  hs.ignisDashVx = player.ignisDashVx
+  hs.ignisDashVy = player.ignisDashVy
+  hs.staffCastTimer = (isIntro or deadOrDying) and 0 or (player.staffCastTimer or 0)
+  hs.isPhasing = (isIntro or deadOrDying) and false or (not not player.isPhasing)
+  hs.evolvedPotion = player.evolvedPotion
+  hs.evolvedAxe = player.evolvedAxe
+  hs.evolvedStaff = player.evolvedStaff
+  hs.evolvedSword = player.evolvedSword
+  hs.iFrames = (isIntro or deadOrDying) and 0 or (player.iFrames or 0)
+  hs.isRetaliating = (isIntro or deadOrDying) and false or nil
+  hs.isDashing = (isIntro or deadOrDying) and false or nil
+  hs.radius = player.radius or 14
+  hs.hammerProgress = hammerProgress
+  hs.isHammerAttacking = isHammerAttacking
+  hs.evolvedHammer = player.evolvedHammer
+  hs.isStaffCasting = isStaffCasting
+  hs.isSwordAttacking = isSwordAttacking
+  hs.potionThrowTimer = (isIntro or deadOrDying) and 0 or (player.potionThrowTimer or 0)
+  hs.alchemistSkillTimer = (isIntro or deadOrDying) and 0 or (player.alchemistSkillTimer or 0)
+  hs.isThrowingPotion = (isIntro or deadOrDying) and false or (((player.potionThrowTimer or 0) > 0) or isThrowingFromBullet)
+  hs.isAlchemistSkill = (isIntro or deadOrDying) and false or ((player.alchemistSkillTimer or 0) > 0)
+  hs.effectHeadroom = player.effectHeadroom
+  heroIndex.renderHeroModel(heroKey, hs)
 
   vg.pop()
 end

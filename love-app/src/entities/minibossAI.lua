@@ -177,11 +177,13 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
           if t == "ARTILLERY_MECH" then
             e.lastFiredBarrel = (e.lastFiredBarrel == "UPPER") and "LOWER" or "UPPER"
           end
+          local bSpd = (bKind == "TECH") and 2.8 or 5.6
+          local bLife = (bKind == "TECH") and 260 or 140
           for i = 1, fan do
             local a = (e.windupAngle or e.aimAngle) + (i - (fan + 1) * 0.5) * spread
             world.enemyBullets[#world.enemyBullets + 1] = {
-              x = e.x, y = e.y, vx = cos(a) * 5.6, vy = sin(a) * 5.6,
-              radius = 6, dmg = e.dmg or 14, life = 140, color = e.color or "#74b9ff",
+              x = e.x, y = e.y, vx = cos(a) * bSpd, vy = sin(a) * bSpd,
+              radius = 6, dmg = e.dmg or 14, life = bLife, color = e.color or "#74b9ff",
               kind = bKind, bulletType = bKind, owner = e,
             }
           end

@@ -151,11 +151,23 @@ function environment.warmup(theme, cam)
   naturalTerrain.warmup(theme, cam)
 end
 
-local function renderArena(theme, cam, tFrame, player, activeBoss)
+function environment.setBudgetUnlimited(flag)
+  naturalTerrain.setBudgetUnlimited(flag)
+  structureRenderer.setBudgetUnlimited(flag)
+end
+
+function environment.prewarmThemeStep(theme, cam, chunkBudget, structBudget)
+  naturalTerrain.prewarmNextThemeStep(theme, cam, chunkBudget or 1)
+  structureRenderer.prewarmThemeStep(theme, cam, structBudget or 2)
+end
+
+local NO_BUILD_OPTS = { noBuild = true }
+
+local function renderArena(theme, cam, tFrame, player, activeBoss, opts)
   if theme == "ABYSS" then
     abyssArena.render(cam, tFrame, player, activeBoss)
   else
-    naturalTerrain.render(theme, cam)
+    naturalTerrain.render(theme, cam, opts)
   end
 end
 
@@ -176,7 +188,11 @@ local function renderIncomingArena(theme, opacity, cam, tFrame, player, activeBo
   love.graphics.push("all")
   love.graphics.origin()
   love.graphics.setScissor()
-  love.graphics.setCanvas({ transitionCanvas, stencil = true })
+  if theme == "ABYSS" then
+    love.graphics.setCanvas({ transitionCanvas, stencil = true })
+  else
+    love.graphics.setCanvas(transitionCanvas)
+  end
   love.graphics.clear(0, 0, 0, 0)
   love.graphics.translate(-x, -y)
   renderArena(theme, cam, tFrame, player, activeBoss)
@@ -250,8 +266,10 @@ function environment.render(cam, tFrame, player, activeBoss)
   transitionProgress = math_min(1, transitionProgress + elapsed / transitionDuration)
   local t = transitionProgress * transitionProgress * (3 - 2 * transitionProgress)
 
-  if transitionProgress < 1 and graphicsQuality.config().enableCrossfade then
-    renderArena(previousTheme, cam, tFrame, player, activeBoss)
+  local isCrossfading = (transitionProgress < 1 and graphicsQuality.config().enableCrossfade)
+  naturalTerrain.beginFrame(isCrossfading and 1 or 2)
+  if isCrossfading then
+    renderArena(previousTheme, cam, tFrame, player, activeBoss, NO_BUILD_OPTS)
     structureRenderer.drawGroundShadows(previousTheme, cam, 1 - t)
     renderIncomingArena(currentTheme, t, cam, tFrame, player, activeBoss)
     structureRenderer.drawGroundShadows(currentTheme, cam, t)
@@ -265,6 +283,7 @@ function environment.render(cam, tFrame, player, activeBoss)
     renderArena(currentTheme, cam, tFrame, player, activeBoss)
     structureRenderer.drawGroundShadows(currentTheme, cam, 1.0)
   end
+  naturalTerrain.endFrame()
 
   if bloodCount > 0 and not (currentTheme == "ABYSS" and transitionProgress >= 1) then
     local left = cam.x - 32

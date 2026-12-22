@@ -632,6 +632,46 @@ local function runArenaObstaclesAndHordeAiUnitTest()
     local obsZ = { x = ox - 42, y = oy, radius = 14, baseType = "ZOMBIE", flankBias = 1, obsSteerDir = 0, obsSteerTimer = 0, obsSteerOffset = 0 }
     local steeredAng = cf.applyObstacleAvoidance(obsZ, 0, { arenaTheme = "CEMETERY" }, 1.0)
     assert(math.abs(steeredAng) > 0.05, "Expected ground zombie approaching obstacle to steer around it")
+
+    -- 5. Desert TECH laser beams 50% slower (SHOOTER = 2.4, ARTILLERY_MECH = 2.8, life >= 240)
+    local lw = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    local lp = { x = 220, y = 0, radius = 14, hp = 500, maxHp = 500 }
+    local shooter = spawner.spawnEnemy(lw, worldMod, "SHOOTER", 0, 0, { emergeTimer = 0 })
+    shooter.rangedCd = 0; shooter.burstRemaining = 1; shooter.burstCd = 0; shooter.emergeTimer = 0
+    eb.updateCommon(lw, worldMod, lp, shooter, 1.0, combat, spawner, nil, cam)
+    assert(#lw.enemyBullets >= 1, "SHOOTER should fire TECH laser")
+    local sb = lw.enemyBullets[1]
+    local sSpd = math.sqrt((sb.vx or 0) ^ 2 + (sb.vy or 0) ^ 2)
+    assert(sb.kind == "TECH" and sSpd >= 2.35 and sSpd <= 2.45 and (sb.life or 0) >= 240,
+      "Expected SHOOTER TECH speed ~2.4 and life >= 240, got " .. tostring(sSpd) .. " / " .. tostring(sb.life))
+
+    local mechW = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    local mech = spawner.spawnEnemy(mechW, worldMod, "ARTILLERY_MECH", 0, 0, { emergeTimer = 0 })
+    mech.actionState = "WINDUP"; mech.stateTimer = 0.5; mech.windupAngle = 0; mech.aimAngle = 0; mech.currentSkill = "BARRAGE"
+    require("src.entities.minibossAI").update(mechW, lp, mech, 1.0, combat, spawner, nil, cam, worldMod)
+    assert(#mechW.enemyBullets == 7, "ARTILLERY_MECH should fire 7 TECH lasers")
+    local mb = mechW.enemyBullets[1]
+    local mSpd = math.sqrt((mb.vx or 0) ^ 2 + (mb.vy or 0) ^ 2)
+    assert(mb.kind == "TECH" and mSpd >= 2.75 and mSpd <= 2.85 and (mb.life or 0) >= 240,
+      "Expected ARTILLERY_MECH TECH speed ~2.8 and life >= 240, got " .. tostring(mSpd) .. " / " .. tostring(mb.life))
+
+    -- 6. arenaObstacles memoization + clearCache integrity
+    obs.clearCache()
+    assert(obs.getCacheSize() == 0, "arenaObstacles cache should be empty after clearCache")
+    local vs1, vc1 = obs.getVisibleStructures("DESERT", cam)
+    local vs2, vc2 = obs.getVisibleStructures("DESERT", cam)
+    assert(vs1 == vs2 and vc1 == vc2 and vc1 > 0, "getVisibleStructures should return memoized result")
+    assert(obs.getCacheSize() > 0, "arenaObstacles cache should populate after query")
+
+    -- 7. progression deferred combat flush
+    progression.setDeferredCombatFlush(true)
+    progression.recordCreatureKill("ZOMBIE")
+    assert(progression.isDirty() == true, "recordCreatureKill should mark progression dirty")
+    progression.update(20.0)
+    assert(progression.isDirty() == true, "deferred combat flush should stay dirty during active combat")
+    progression.setDeferredCombatFlush(false)
+    progression.flush()
+    assert(progression.isDirty() == false, "flush should clear dirty flag")
   end)
   if not ok then print("[UNIT OBSTACLES/HORDE/BAT_TELEPORT ERR]", tostring(err)) end
   return ok
@@ -4540,6 +4580,9 @@ function love.load(args)
   hordeRenderer.init()
   soilShader = love.graphics.newShader("src/render/shaders/soil.glsl")
   environment.init(soilShader, whitePixel)
+  if qa.isActive() then
+    environment.setBudgetUnlimited(true)
+  end
   graphicsQuality.setOnChange(function()
     postfx.onLowMemory()
     naturalTerrain.clearCache(nil, true)
@@ -4909,6 +4952,8 @@ function love.load(args)
   end)
 end
 
+local prevInActiveCombat = false
+
 function love.update(dt)
   local clampedDt = math_min(dt, 0.1)
   local dt60 = math_max(0.01, math_min(2.5, clampedDt * 60))
@@ -4919,6 +4964,15 @@ function love.update(dt)
   end
 
   audio.update(dt)
+  local inActiveCombat = (uiScreen == "PLAYING") and world ~= nil
+    and not world.isPaused and not world.isLevelUpOpen and (world.chestModal == nil)
+    and not world.isGameOver and not world.isVictory and not world.victoryOverlay
+    and not devConsoleModal.isOpen()
+  progression.setDeferredCombatFlush(inActiveCombat)
+  if prevInActiveCombat and not inActiveCombat and progression.isDirty() then
+    progression.flush()
+  end
+  prevInActiveCombat = inActiveCombat
   progression.update(dt)
   devTools.recordFrame(clampedDt)
 
@@ -5016,9 +5070,25 @@ function love.update(dt)
   joystickRenderer.update(input.stick, dt60)
 end
 
+local interleavePlayerCtx = { p = nil, heroKey = nil, bullets = nil, isDying = false, isGameOver = false, fallP = 0, evapP = 0 }
+local function drawInterleavedPlayer()
+  local c = interleavePlayerCtx
+  vg.reset()
+  playerRenderer.drawPlayerCharacter(c.p, c.heroKey, tFrame, c.bullets, cam.matchIntro.active, c.isDying or c.isGameOver, c.isGameOver, c.fallP, c.evapP)
+  vg.reset()
+end
+local interleaveOptsScratch = { theme = nil, drawPlayerFn = drawInterleavedPlayer }
+
 local function drawWorldScene()
   cam.applyWorldTransform()
   environment.render(cam, tFrame, playerMod.player, world and world.currentBoss or nil)
+  if world and (world.waitingForBossChest or world.chestModal) and not qa.isActive() then
+    local regionIdx = ((world.bossesDefeated or 1) % #waves.HORDE_REGIONS) + 1
+    local nextBiome = waves.HORDE_REGIONS[regionIdx]
+    if nextBiome and nextBiome ~= world.arenaTheme then
+      environment.prewarmThemeStep(nextBiome, cam, 1, 2)
+    end
+  end
 
   local vLeft, vTop = cam.x - 120, cam.y - 120
   local vRight, vBottom = cam.x + cam.camViewW + 120, cam.y + cam.camViewH + 120
@@ -5056,14 +5126,15 @@ local function drawWorldScene()
     local obsMod = require("src.world.arenaObstacles")
     if obsMod.isThemeEnabled(world.arenaTheme) then
       didInterleave = true
-      hordeRenderer.draw(world, p, cam, tFrame, {
-        theme = world.arenaTheme,
-        drawPlayerFn = function()
-          vg.reset()
-          playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver, fallP, evapP)
-          vg.reset()
-        end,
-      })
+      interleavePlayerCtx.p = p
+      interleavePlayerCtx.heroKey = heroKey
+      interleavePlayerCtx.bullets = bullets
+      interleavePlayerCtx.isDying = isDying
+      interleavePlayerCtx.isGameOver = not not (world and world.isGameOver)
+      interleavePlayerCtx.fallP = fallP
+      interleavePlayerCtx.evapP = evapP
+      interleaveOptsScratch.theme = world.arenaTheme
+      hordeRenderer.draw(world, p, cam, tFrame, interleaveOptsScratch)
     else
       hordeRenderer.draw(world, p, cam, tFrame)
     end

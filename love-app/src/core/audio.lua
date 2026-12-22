@@ -65,6 +65,7 @@ local watcher = {
   flagsBuf = nil,
   sizeBuf = nil,
   connBuf = nil,
+  endpointBuf = nil,
 }
 
 local ALC_CONNECTED = 0x313
@@ -102,7 +103,8 @@ local function queryWindowsDefaultEndpointKey()
   if r1 ~= 0 or byteSize <= 2 or byteSize > 4096 then
     return nil
   end
-  local buf = ffi.new("uint8_t[?]", byteSize)
+  local buf = watcher.endpointBuf
+  if not buf then return nil end
   local r2 = winmm.waveOutMessage(
     devPtr,
     DRV_QUERYFUNCTIONINSTANCEID,
@@ -189,6 +191,7 @@ local function initOutputWatcher()
   watcher.flagsBuf = ffi.new("unsigned long[1]")
   watcher.sizeBuf = ffi.new("unsigned long[1]")
   watcher.connBuf = ffi.new("HS_ALCint[1]")
+  watcher.endpointBuf = ffi.new("uint8_t[4096]")
   watcher.enabled = true
 
   watcher.lastEndpointKey = queryWindowsDefaultEndpointKey()

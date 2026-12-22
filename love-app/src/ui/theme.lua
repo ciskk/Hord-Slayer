@@ -251,6 +251,60 @@ local function getGlyphList(str)
   return chars
 end
 
+local trackedTextCache = {}
+local trackedTextCacheCount = 0
+local TRACKED_TEXT_CACHE_LIMIT = 160
+
+local function getTrackedTextEntry(str, font, tr)
+  local t1 = trackedTextCache[font]
+  if t1 then
+    local t2 = t1[tr]
+    if t2 then
+      local entry = t2[str]
+      if entry then return entry end
+    end
+  end
+  if trackedTextCacheCount >= TRACKED_TEXT_CACHE_LIMIT then
+    for _, byTr in pairs(trackedTextCache) do
+      for _, byStr in pairs(byTr) do
+        for _, entry in pairs(byStr) do
+          if entry.text then entry.text:release() end
+        end
+      end
+    end
+    trackedTextCache = {}
+    trackedTextCacheCount = 0
+  end
+  local chars = getGlyphList(str)
+  local n = #chars
+  local txtObj = love.graphics.newText(font)
+  local total = 0
+  local prev = nil
+  for i = 1, n do
+    local ch = chars[i]
+    if prev then
+      total = total + font:getKerning(prev, ch) + tr
+    end
+    txtObj:add(ch, total, 0)
+    total = total + font:getWidth(ch)
+    prev = ch
+  end
+  local entry = { text = txtObj, width = total }
+  t1 = trackedTextCache[font]
+  if not t1 then
+    t1 = {}
+    trackedTextCache[font] = t1
+  end
+  local t2 = t1[tr]
+  if not t2 then
+    t2 = {}
+    t1[tr] = t2
+  end
+  t2[str] = entry
+  trackedTextCacheCount = trackedTextCacheCount + 1
+  return entry
+end
+
 function M.measureTrackedText(text, font, tracking)
   local str = tostring(text or "")
   if str == "" then return 0 end
@@ -259,32 +313,19 @@ function M.measureTrackedText(text, font, tracking)
   if tr == 0 then
     return font:getWidth(str)
   end
-  local chars = getGlyphList(str)
-  local n = #chars
-  if n == 0 then return 0 end
-  local total = 0
-  local prev = nil
-  for i = 1, n do
-    local ch = chars[i]
-    if prev then
-      total = total + font:getKerning(prev, ch) + tr
-    end
-    total = total + font:getWidth(ch)
-    prev = ch
-  end
-  return total
+  return getTrackedTextEntry(str, font, tr).width
 end
 
 function M.drawTrackedText(text, x, y, maxW, font, color, align, tracking)
   local str = tostring(text or "")
   if str == "" then return end
   font = font or M.font("outfit", 12)
-  love.graphics.setFont(font)
   if color then
     love.graphics.setColor(color[1], color[2], color[3], color[4] or 1)
   end
   local tr = tracking or 0
   if tr == 0 then
+    love.graphics.setFont(font)
     if maxW then
       love.graphics.printf(str, x, y, maxW, align or "left")
     else
@@ -292,7 +333,8 @@ function M.drawTrackedText(text, x, y, maxW, font, color, align, tracking)
     end
     return
   end
-  local totalW = M.measureTrackedText(str, font, tr)
+  local entry = getTrackedTextEntry(str, font, tr)
+  local totalW = entry.width
   local startX = x
   if maxW then
     local al = align or "left"
@@ -302,18 +344,7 @@ function M.drawTrackedText(text, x, y, maxW, font, color, align, tracking)
       startX = x + (maxW - totalW)
     end
   end
-  local chars = getGlyphList(str)
-  local cx = startX
-  local prev = nil
-  for i = 1, #chars do
-    local ch = chars[i]
-    if prev then
-      cx = cx + font:getKerning(prev, ch) + tr
-    end
-    love.graphics.print(ch, cx, y)
-    cx = cx + font:getWidth(ch)
-    prev = ch
-  end
+  love.graphics.draw(entry.text, startX, y)
 end
 
 M.TEXT_SHADOWS = {

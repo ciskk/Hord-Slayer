@@ -35,6 +35,8 @@ function M.getCharacter(heroKey)
   return chars[heroKey] or chars.KNIGHT
 end
 
+local heroOptionsScratch = {}
+
 function M.renderHeroModel(heroKey, state, charDefOverride)
   state = state or {}
   local charDef = charDefOverride or M.getCharacter(heroKey)
@@ -128,34 +130,33 @@ function M.renderHeroModel(heroKey, state, charDefOverride)
   local legSwing = isDying and 0 or (isMoving and (math_sin(walkCycle) * 5.5) or 0)
   local capeWave = isDying and 0 or (isMoving and (math_sin(walkCycle) * 4) or (math_sin(tFrame * 0.08) * 1.5))
 
-  local heroOptions = {
-    bob = bob,
-    legSwing = legSwing,
-    capeWave = capeWave,
-    tFrame = tFrame,
-    isMoving = isMoving,
-    walkCycle = walkCycle,
-    scale = scale,
-    facing = facing,
-    radius = radius,
-    isDashing = isDashing,
-    isRetaliating = isRetaliating,
-    isHammerAttacking = isHammerAttacking,
-    evolvedHammer = evolvedHammer,
-    hammerProgress = hammerProgress,
-    isBerserk = isBerserk,
-    berserkTimer = berserkTimer,
-    isThrowing = isThrowing,
-    isAlchemistSkill = isAlchemistSkill,
-    isAlchemistCombat = isAlchemistCombat,
-    alchemistSkillTimer = alchemistSkillTimer,
-    fluidColor = fluidColor,
-    isCasting = isCasting,
-    staffCastTimer = staffCastTimer,
-    isPhasing = isPhasing,
-    isAttacking = isAttacking,
-    invisTimer = invisTimer
-  }
+  local heroOptions = heroOptionsScratch
+  heroOptions.bob = bob
+  heroOptions.legSwing = legSwing
+  heroOptions.capeWave = capeWave
+  heroOptions.tFrame = tFrame
+  heroOptions.isMoving = isMoving
+  heroOptions.walkCycle = walkCycle
+  heroOptions.scale = scale
+  heroOptions.facing = facing
+  heroOptions.radius = radius
+  heroOptions.isDashing = isDashing
+  heroOptions.isRetaliating = isRetaliating
+  heroOptions.isHammerAttacking = isHammerAttacking
+  heroOptions.evolvedHammer = evolvedHammer
+  heroOptions.hammerProgress = hammerProgress
+  heroOptions.isBerserk = isBerserk
+  heroOptions.berserkTimer = berserkTimer
+  heroOptions.isThrowing = isThrowing
+  heroOptions.isAlchemistSkill = isAlchemistSkill
+  heroOptions.isAlchemistCombat = isAlchemistCombat
+  heroOptions.alchemistSkillTimer = alchemistSkillTimer
+  heroOptions.fluidColor = fluidColor
+  heroOptions.isCasting = isCasting
+  heroOptions.staffCastTimer = staffCastTimer
+  heroOptions.isPhasing = isPhasing
+  heroOptions.isAttacking = isAttacking
+  heroOptions.invisTimer = invisTimer
 
   if heroKey == "KNIGHT" then
     roland.draw(charDef, state, heroOptions)

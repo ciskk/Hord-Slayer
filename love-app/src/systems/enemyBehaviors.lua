@@ -608,7 +608,7 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         if e.burstCd <= 0 then
           e.burstCd = 8
           e.burstRemaining = e.burstRemaining - 1
-          spawnEnemyBullet(world, e.x, e.y, aimAng, 4.8, e.dmg or 10, e.color, 5, "TECH", { owner = e })
+          spawnEnemyBullet(world, e.x, e.y, aimAng, 2.4, e.dmg or 10, e.color, 5, "TECH", { owner = e, life = 260 })
         end
       end
     elseif t == "NECRO" then

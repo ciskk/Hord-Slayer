@@ -48,10 +48,16 @@ local THEME_SEEDS = {
   SANCTUARY = 83,
 }
 
-local cacheMap = {}
-local lruList = {}
+local chunkCacheByTheme = {}
+local chunkEntries = {}
+local lruStamp = 0
 local visibleScratch = {}
 local seenScratch = {}
+local visCacheGen = 1
+local lastVisTheme = nil
+local lastVisX, lastVisY, lastVisW, lastVisH = nil, nil, nil, nil
+local lastVisGen = 0
+local lastVisCount = 0
 
 local function mod(n, d)
   return ((n % d) + d) % d
@@ -493,38 +499,79 @@ local function buildChunkData(theme, cx, cy)
   return { structs = cStructs, obs = cObs, bodies = cBodies }
 end
 
-local function touchLru(key)
-  for i = 1, #lruList do
-    if lruList[i] == key then
-      table.remove(lruList, i)
-      break
-    end
-  end
-  lruList[#lruList + 1] = key
-end
-
 local function getChunkData(theme, cx, cy)
   local rTheme = M.resolveTheme(theme)
   if not rTheme or not HORDE_THEMES[rTheme] then return nil end
-  local key = rTheme .. ":" .. cx .. ":" .. cy
-  local entry = cacheMap[key]
-  if entry then
-    touchLru(key)
-    return entry
+  lruStamp = lruStamp + 1
+  local tMap = chunkCacheByTheme[rTheme]
+  if tMap then
+    local col = tMap[cx]
+    if col then
+      local entry = col[cy]
+      if entry then
+        entry.lastUsed = lruStamp
+        return entry.data
+      end
+    end
   end
-  entry = buildChunkData(rTheme, cx, cy)
-  cacheMap[key] = entry
-  touchLru(key)
-  while #lruList > CACHE_LIMIT do
-    local oldKey = table.remove(lruList, 1)
-    cacheMap[oldKey] = nil
+
+  local data = buildChunkData(rTheme, cx, cy)
+  if #chunkEntries >= CACHE_LIMIT then
+    local evictIdx = 1
+    local oldestStamp = chunkEntries[1].lastUsed
+    for i = 2, #chunkEntries do
+      local st = chunkEntries[i].lastUsed
+      if st < oldestStamp then
+        oldestStamp = st
+        evictIdx = i
+      end
+    end
+    local old = chunkEntries[evictIdx]
+    local oldT = chunkCacheByTheme[old.theme]
+    if oldT and oldT[old.cx] then
+      oldT[old.cx][old.cy] = nil
+    end
+    local entry = { theme = rTheme, cx = cx, cy = cy, data = data, lastUsed = lruStamp }
+    chunkEntries[evictIdx] = entry
+    if not tMap then
+      tMap = {}
+      chunkCacheByTheme[rTheme] = tMap
+    end
+    local col = tMap[cx]
+    if not col then
+      col = {}
+      tMap[cx] = col
+    end
+    col[cy] = entry
+    return data
   end
-  return entry
+
+  if not tMap then
+    tMap = {}
+    chunkCacheByTheme[rTheme] = tMap
+  end
+  local col = tMap[cx]
+  if not col then
+    col = {}
+    tMap[cx] = col
+  end
+  local entry = { theme = rTheme, cx = cx, cy = cy, data = data, lastUsed = lruStamp }
+  col[cy] = entry
+  chunkEntries[#chunkEntries + 1] = entry
+  return data
+end
+
+function M.getCacheSize()
+  return #chunkEntries
 end
 
 function M.clearCache()
-  cacheMap = {}
-  lruList = {}
+  chunkCacheByTheme = {}
+  chunkEntries = {}
+  lruStamp = 0
+  visCacheGen = visCacheGen + 1
+  lastVisTheme = nil
+  lastVisCount = 0
 end
 
 function M.getChunkObstacles(theme, cx, cy)
@@ -554,10 +601,20 @@ function M.getVisibleStructures(theme, cam, outList)
     for i = #out, 1, -1 do out[i] = nil end
     return out, 0
   end
-  local vMinX = (cam.x or 0) - 96
-  local vMaxX = (cam.x or 0) + (cam.camViewW or 1024) + 96
-  local vMinY = (cam.y or 0) - 110
-  local vMaxY = (cam.y or 0) + (cam.camViewH or 720) + 150
+  local rTheme = M.resolveTheme(theme)
+  local camX = cam.x or 0
+  local camY = cam.y or 0
+  local camW = cam.camViewW or 1024
+  local camH = cam.camViewH or 720
+  if not outList and lastVisGen == visCacheGen and lastVisTheme == rTheme
+    and lastVisX == camX and lastVisY == camY and lastVisW == camW and lastVisH == camH then
+    return visibleScratch, lastVisCount
+  end
+
+  local vMinX = camX - 96
+  local vMaxX = camX + camW + 96
+  local vMinY = camY - 110
+  local vMaxY = camY + camH + 150
   local minCx = math_floor(vMinX / CHUNK)
   local maxCx = math_floor(vMaxX / CHUNK)
   local minCy = math_floor(vMinY / CHUNK)
@@ -566,7 +623,7 @@ function M.getVisibleStructures(theme, cam, outList)
   for k in pairs(seenScratch) do seenScratch[k] = nil end
   for cy = minCy, maxCy do
     for cx = minCx, maxCx do
-      local data = getChunkData(theme, cx, cy)
+      local data = getChunkData(rTheme, cx, cy)
       if data then
         local st = data.structs
         for i = 1, #st do
@@ -584,6 +641,12 @@ function M.getVisibleStructures(theme, cam, outList)
   end
   for i = n + 1, #out do out[i] = nil end
   if n > 1 then table_sort(out, sortByBaseY) end
+  if not outList then
+    lastVisGen = visCacheGen
+    lastVisTheme = rTheme
+    lastVisX, lastVisY, lastVisW, lastVisH = camX, camY, camW, camH
+    lastVisCount = n
+  end
   return out, n
 end
 
