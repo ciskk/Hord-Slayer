@@ -7883,6 +7883,8 @@ function love.mousemoved(x, y, dx, dy, istouch)
     charSelectScreen.mousemoved(x, y, w, h)
   elseif uiScreen == "BESTIARY" then
     bestiaryScreen.mousemoved(x, y)
+  elseif uiScreen == "ACHIEVEMENTS" then
+    achievementsScreen.mousemoved(x, y)
   end
   if widgets.handlePointerMoved(x, y) then return end
   if uiScreen == "TALENTS" then talentsScreen.mousemoved(x, y) end
@@ -7928,6 +7930,8 @@ function love.mousepressed(x, y, btn, istouch)
   if istouch or qa.isActive() then return end
   if btn == 1 and uiScreen == "BESTIARY" and not devConsoleModal.isOpen() then
     bestiaryScreen.mousepressed(x, y, btn)
+  elseif btn == 1 and uiScreen == "ACHIEVEMENTS" and not devConsoleModal.isOpen() then
+    achievementsScreen.mousepressed(x, y, btn)
   end
   if btn == 1 and widgets.handlePointerPressed(x, y) then return end
   if devConsoleModal.isOpen() then return end
@@ -7951,6 +7955,7 @@ function love.mousereleased(x, y, btn, istouch)
   widgets.handlePointerReleased()
   if uiScreen == "CHAR_SELECT" then charSelectScreen.mousereleased(x, y, btn) end
   if uiScreen == "BESTIARY" then bestiaryScreen.mousereleased(x, y, btn) end
+  if uiScreen == "ACHIEVEMENTS" then achievementsScreen.mousereleased(x, y, btn) end
   if uiScreen == "TALENTS" then talentsScreen.mousereleased() end
   input.mousereleased(x, y, btn)
 end

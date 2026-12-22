@@ -751,7 +751,8 @@ function M.recordRunEnd(summary, audioMod)
       passives = summary.passives or {},
       bossesDefeatedCount = #bossesList,
       isVictory = isVictory,
-      score = score
+      score = score,
+      date = os.date("%d/%m/%Y")
     }
   end
 
@@ -800,7 +801,8 @@ function M.devUnlockAll(audioMod)
   ls.highestWave = max(ls.highestWave, 10)
   ls.highestLevel = max(ls.highestLevel, 35)
   ls.maxSurvivalSeconds = max(ls.maxSurvivalSeconds, 950)
-  ls.singleRunMaxKills = max(ls.singleRunMaxKills, 2500)
+  ls.singleRunMaxKills = max(ls.singleRunMaxKills, 2640)
+  ls.runsPlayed = max(ls.runsPlayed, 12)
   ls.maxEvolvedWeaponsInRun = max(ls.maxEvolvedWeaponsInRun, 5)
   ls.highestScore = max(ls.highestScore, 184250)
   for i = 1, 4 do addUnique(ls.bossesDefeated, i) end
@@ -842,6 +844,12 @@ function M.devSeedMockBestRun()
   }
   store.heroRecords.KNIGHT = {
     runsPlayed = 4, victories = 2, maxKills = 2640, bestSeconds = 742, maxLevel = 28, highestWave = 10
+  }
+  store.heroRecords.MAGE = {
+    runsPlayed = 3, victories = 1, maxKills = 1890, bestSeconds = 680, maxLevel = 24, highestWave = 10
+  }
+  store.heroRecords.ROGUE = {
+    runsPlayed = 2, victories = 0, maxKills = 1120, bestSeconds = 495, maxLevel = 18, highestWave = 7
   }
   M.flush()
 end

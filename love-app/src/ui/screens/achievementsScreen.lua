@@ -1,10 +1,15 @@
--- Grimório de Conquistas & Santuário da Maior Jornada (1:1 HTML5 parity)
--- 7 Tabs: JOURNEY (Tarot Sanctuary), ALL (25), hero (5), combat (6), boss (6), arsenal (4), mastery (4).
+-- Grimório de Conquistas & Santuário da Maior Jornada
+-- PC / Desktop (viewW >= 720): Neo-Arcane 2.0 Chamfered Widescreen Redesign
+-- Mobile (viewW < 720): Legacy layout preserved with data/i18n fixes.
 
 local lg = love.graphics
 local theme = require("src.ui.theme")
 local widgets = require("src.ui.widgets")
 local i18n = require("src.core.i18n")
+local audio = require("src.core.audio")
+local icons = require("src.ui.icons")
+local vectorIcons = require("src.ui.vectorIcons")
+local vg = require("src.render.vg")
 local heroIndex = require("src.render.heroes.index")
 local progression = require("src.systems.progression")
 local csw = require("src.ui.screens.charSelectWidgets")
@@ -16,11 +21,38 @@ local max = math.max
 local min = math.min
 local abs = math.abs
 local sin = math.sin
+local cos = math.cos
 local floor = math.floor
+local ceil = math.ceil
+local PI = math.pi
 
 local TABS = { "JOURNEY", "ALL", "hero", "combat", "boss", "arsenal", "mastery" }
+local CAT_TABS = { "ALL", "hero", "combat", "boss", "arsenal", "mastery" }
+local SORT_ORDER = { "default", "progress", "reward", "tier" }
+local STATUS_ORDER = { "all", "pending", "done" }
+local HERO_ORDER = { "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }
+local HERO_SHORT_NAME = {
+  KNIGHT = "Roland",
+  MAGE = "Ignis",
+  ROGUE = "Kael",
+  BARBARIAN = "Kragdor",
+  ALCHEMIST = "Valéria",
+}
 
--- Corrected HTML5 tier palette (achievements.css:371-387)
+local BOSS_ACH_MAP = {
+  boss_vampire = 1,
+  boss_monolith = 2,
+  boss_reaper = 3,
+  abyss_conqueror = 4,
+}
+
+local TIER_RANK = {
+  heroic = 1,
+  legendary = 2,
+  primordial = 3,
+}
+
+-- Tier palette (preserved for V22 unit assertions)
 local TIER_COLORS = {
   heroic     = { 162/255, 155/255, 254/255 }, -- #a29bfe
   legendary  = { 255/255, 209/255, 102/255 }, -- #ffd166
@@ -36,18 +68,36 @@ local CAT_COLORS = {
 }
 
 local PASSIVE_THEME = {
-  dmg          = { icon = "bolt",         col = { 255/255, 118/255, 117/255 }, bd = { 255/255, 118/255, 117/255, 0.38 } },
-  armor        = { icon = "armor",        col = { 0/255,   245/255, 212/255 }, bd = { 0/255,   245/255, 212/255, 0.38 } },
-  wings        = { icon = "wings",        col = { 116/255, 185/255, 255/255 }, bd = { 116/255, 185/255, 255/255, 0.38 } },
-  frost_passive= { icon = "frost",        col = { 129/255, 236/255, 236/255 }, bd = { 129/255, 236/255, 236/255, 0.38 } },
-  orbitals     = { icon = "orbitals",     col = { 255/255, 234/255, 167/255 }, bd = { 255/255, 234/255, 167/255, 0.38 } },
-  aura         = { icon = "aura",         col = { 253/255, 203/255, 110/255 }, bd = { 253/255, 203/255, 110/255, 0.38 } },
-  crit         = { icon = "crit",         col = { 253/255, 121/255, 168/255 }, bd = { 253/255, 121/255, 168/255, 0.38 } },
-  haste        = { icon = "cooldown",     col = { 162/255, 155/255, 254/255 }, bd = { 162/255, 155/255, 254/255, 0.38 } },
-  ult_cooldown = { icon = "ult_cooldown", col = { 192/255, 132/255, 252/255 }, bd = { 192/255, 132/255, 252/255, 0.38 } },
-  magnet       = { icon = "magnet",       col = { 250/255, 177/255, 160/255 }, bd = { 250/255, 177/255, 160/255, 0.38 } },
+  dmg           = { icon = "bolt",         col = { 255/255, 118/255, 117/255 } },
+  armor         = { icon = "armor",        col = { 0/255,   245/255, 212/255 } },
+  wings         = { icon = "wings",        col = { 116/255, 185/255, 255/255 } },
+  frost_passive = { icon = "frost",        col = { 129/255, 236/255, 236/255 } },
+  orbitals      = { icon = "orbitals",     col = { 255/255, 234/255, 167/255 } },
+  aura          = { icon = "aura",         col = { 253/255, 203/255, 110/255 } },
+  crit          = { icon = "crit",         col = { 253/255, 121/255, 168/255 } },
+  haste         = { icon = "cooldown",     col = { 162/255, 155/255, 254/255 } },
+  ult_cooldown  = { icon = "ult_cooldown", col = { 192/255, 132/255, 252/255 } },
+  magnet        = { icon = "magnet",       col = { 250/255, 177/255, 160/255 } },
 }
 
+local BASE_WEAPON_CARD_ICONS = {
+  HAMMER   = "hammer_crush",
+  SWORD    = "sword_extra",
+  STAFF    = "staff_projectiles",
+  POTION   = "potion_volley",
+  AXE      = "axe_extra",
+  AURA     = "aura",
+  ORBITALS = "orbitals",
+}
+
+local ARSENAL_SHOWCASE = {
+  first_evolution     = { "evolved_sword" },
+  evolutions_10       = { "evolved_staff", "evolved_hammer", "evolved_potion" },
+  max_weapons_evolved = { "evolved_hammer", "evolved_aura", "evolved_orbitals" },
+  chests_opened_15    = { "soul_transmutation" },
+}
+
+local COL_WHITE  = { 1, 1, 1 }
 local COL_CYAN   = { 0/255,   245/255, 212/255 }
 local COL_GOLD   = { 255/255, 209/255, 102/255 }
 local COL_LAV    = { 162/255, 155/255, 254/255 }
@@ -59,21 +109,65 @@ local COL_AMBER  = { 243/255, 156/255, 18/255  }
 local COL_MUTED  = { 148/255, 163/255, 184/255 }
 local COL_DIM    = { 100/255, 116/255, 139/255 }
 local COL_SLATE  = { 203/255, 213/255, 225/255 }
+local COL_TEXT   = { 241/255, 245/255, 249/255 }
+local COL_BODY   = { 216/255, 226/255, 238/255 }
+
+-- Deterministic subtle chamber motes (zero per-frame alloc)
+local CHAMBER_MOTES = {}
+do
+  local seed = 913741
+  local function rnd()
+    seed = (seed * 1664525 + 1013904223) % 4294967296
+    return seed / 4294967296
+  end
+  for i = 1, 18 do
+    CHAMBER_MOTES[i] = {
+      u = (rnd() - 0.5) * 1.9,
+      phase = rnd(),
+      speed = 0.14 + rnd() * 0.24,
+      size = 1.2 + rnd() * 1.9,
+      maxH = 0.35 + rnd() * 0.45,
+    }
+  end
+end
+
+-- Reusable scratch buffers to keep draw loops allocation-free
+local _workList = {}
+local _progById = {}
+local _tabWidths = {}
+local _heroColors = {}
+for _, hk in ipairs(HERO_ORDER) do
+  local r, g, b = theme.hexToRgb(theme.HERO_COLORS[hk] or "#f1c40f", 1)
+  _heroColors[hk] = { r, g, b }
+end
 
 local activeTab = "JOURNEY"
+local lastAchTab = "ALL"
+local sortMode = "default"     -- "default" | "progress" | "reward" | "tier"
+local statusFilter = "all"     -- "all" | "pending" | "done"
 local selectedAchId = "hero_ignis"
 local listScroll, listMaxScroll = 0, 0
+local scrollToSelected = false
+local tarotFacing = 1
+local achHeroFacing = 1
 local clock = 0
 local deterministicTime = nil
+local lastMouseX, lastMouseY = 0, 0
 local listBox = { x = 0, y = 0, w = 200, h = 200 }
-local listTouchId = nil
-local listTouchLastX, listTouchLastY = 0, 0
-local listDragMoved = 0
+local dossierBox = { x = 0, y = 0, w = 0, h = 0 }
+local pointerId = nil
+local pointerMode = nil
+local pointerLastX, pointerLastY = 0, 0
+local pointerDragMoved = 0
 local isMobileList = false
 local onCloseCb = nil
 
 local function curClock()
   return deterministicTime ~= nil and deterministicTime or clock
+end
+
+local function inRect(r, x, y)
+  return x >= r.x and x <= r.x + r.w and y >= r.y and y <= r.y + r.h
 end
 
 local function stripStars(s)
@@ -84,6 +178,27 @@ end
 local function firstPart(s)
   if type(s) ~= "string" then return "" end
   return (s:match("^([^,]+)") or s):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function printAutoFit(font, text, x, y, maxW, r, g, b, a, align)
+  lg.setFont(font)
+  lg.setColor(r, g, b, a or 1)
+  local rw = font:getWidth(text)
+  if rw > maxW and maxW > 8 then
+    local sx = maxW / rw
+    local drawX = x
+    if align == "center" then drawX = x + (maxW - rw * sx) * 0.5
+    elseif align == "right" then drawX = x + maxW - rw * sx end
+    lg.print(text, drawX, y, 0, sx, 1)
+  else
+    lg.printf(text, x, y, maxW, align or "left")
+  end
+end
+
+local function trFallback(key, fb)
+  local v = i18n.t(key)
+  if v and v ~= key then return v end
+  return fb
 end
 
 function M.getTierColor(tierId)
@@ -101,12 +216,19 @@ end
 
 function M.selectAchievement(id)
   selectedAchId = id
+  scrollToSelected = true
 end
 
 function M.open(initialTab)
   progression.markAllAchievementsSeen()
   activeTab = initialTab or "JOURNEY"
+  if activeTab ~= "JOURNEY" then
+    lastAchTab = activeTab
+  end
   listScroll = 0
+  scrollToSelected = false
+  tarotFacing = 1
+  achHeroFacing = 1
   if activeTab ~= "JOURNEY" then
     local list = progression.getAchievements()
     if list[1] then selectedAchId = list[1].id end
@@ -119,16 +241,48 @@ function M.update(dt)
   end
 end
 
-local function filteredAchievements()
+local function buildFilteredAchievements()
   local all = progression.getAchievements()
-  if activeTab == "ALL" then return all end
-  local out = {}
-  for _, a in ipairs(all) do
-    if a.category == activeTab then
-      out[#out + 1] = a
+  local n = 0
+  for i = 1, #all do
+    local a = all[i]
+    local prog = progression.getAchievementProgress(a)
+    _progById[a.id] = prog
+    local catOk = (activeTab == "ALL") or (a.category == activeTab)
+    local stOk = (statusFilter == "all")
+      or (statusFilter == "done" and prog.unlocked)
+      or (statusFilter == "pending" and not prog.unlocked)
+    if catOk and stOk then
+      n = n + 1
+      _workList[n] = a
     end
   end
-  return out
+  for i = n + 1, #_workList do
+    _workList[i] = nil
+  end
+
+  if sortMode == "progress" then
+    table.sort(_workList, function(a, b)
+      local pa, pb = _progById[a.id], _progById[b.id]
+      if pa.unlocked ~= pb.unlocked then return not pa.unlocked end
+      if pa.ratio ~= pb.ratio then return pa.ratio > pb.ratio end
+      return (a.rewardGold or 0) > (b.rewardGold or 0)
+    end)
+  elseif sortMode == "reward" then
+    table.sort(_workList, function(a, b)
+      local ra, rb = (a.rewardGold or 0), (b.rewardGold or 0)
+      if ra ~= rb then return ra > rb end
+      return a.id < b.id
+    end)
+  elseif sortMode == "tier" then
+    table.sort(_workList, function(a, b)
+      local ta, tb = (TIER_RANK[a.tierId] or 1), (TIER_RANK[b.tierId] or 1)
+      if ta ~= tb then return ta > tb end
+      return (a.rewardGold or 0) > (b.rewardGold or 0)
+    end)
+  end
+
+  return _workList
 end
 
 local function tabLabel(id)
@@ -162,34 +316,89 @@ end
 local function tierLabel(tierId)
   local key = "content.tiers." .. tostring(tierId or "heroic")
   local val = i18n.t(key)
-  if val and val ~= key then return val:upper() end
-  return i18n.t("contentUI.heroic"):upper()
+  if val and val ~= key then return theme.utf8Upper(val) end
+  return theme.utf8Upper(i18n.t("contentUI.heroic"))
 end
 
--- Resolve evolved weapon name from items.json synergies
+local function sortLabel(mode)
+  if mode == "progress" then return theme.utf8Upper(trFallback("contentUI.sortProgress", "PROGRESSO"))
+  elseif mode == "reward" then return theme.utf8Upper(trFallback("contentUI.sortReward", "RECOMPENSA"))
+  elseif mode == "tier" then return theme.utf8Upper(trFallback("contentUI.sortTier", "TIER"))
+  else return theme.utf8Upper(trFallback("contentUI.sortDefault", "PADRÃO")) end
+end
+
+local function statusFilterLabel(st)
+  if st == "pending" then return theme.utf8Upper(trFallback("contentUI.filterPending", "PENDENTES"))
+  elseif st == "done" then return theme.utf8Upper(trFallback("contentUI.filterDone", "CONCLUÍDAS"))
+  else return theme.utf8Upper(trFallback("contentUI.filterAll", "TODAS")) end
+end
+
+local function formatAchievementRequirement(ach, prog)
+  local id = ach.id
+  local target = prog.target or ach.target or 1
+  if id == "survive_10m" or id == "survive_15m" then
+    return theme.formatClock(target)
+  elseif id == "hero_ignis" or id == "boss_vampire" or id == "hero_kael" or id == "boss_monolith" or id == "boss_reaper" or id == "abyss_conqueror" then
+    return tostring(target) .. " " .. trFallback("contentUI.unitBoss", "Chefe")
+  elseif id == "all_bosses_slain" then
+    return tostring(target) .. " " .. trFallback("contentUI.unitBosses", "Chefes")
+  elseif id == "all_heroes_unlocked" then
+    return tostring(target) .. " " .. trFallback("contentUI.unitHeroes", "Heróis")
+  elseif id == "hero_kragdor" or id == "first_blood" or id == "kills_10k" or id == "kills_25k" or id == "single_run_kills_2k" then
+    return i18n.formatNumber(target) .. " " .. trFallback("contentUI.unitKills", "Abates")
+  elseif id == "hero_valeria" or id == "first_evolution" or id == "evolutions_10" or id == "max_weapons_evolved" then
+    return tostring(target) .. " " .. trFallback(target == 1 and "contentUI.unitFusion" or "contentUI.unitFusions", target == 1 and "Fusão" or "Fusões")
+  elseif id == "chests_opened_15" then
+    return tostring(target) .. " " .. trFallback("contentUI.unitChests", "Baús")
+  elseif id == "bestiary_15" or id == "bestiary_35" then
+    return tostring(target) .. " " .. trFallback("contentUI.unitSpecimens", "Espécimes")
+  elseif id == "wave_5_reached" then
+    return i18n.t("contentUI.wave", { value1 = target })
+  elseif id == "reach_level_30" then
+    return i18n.t("contentUI.level", { value1 = target })
+  elseif id == "score_100k" then
+    return i18n.formatNumber(target) .. " " .. i18n.t("contentUI.points")
+  end
+  return i18n.formatNumber(target)
+end
+
+local function formatAchievementFraction(ach, prog)
+  local id = ach.id
+  local cur = prog.current or 0
+  local target = prog.target or ach.target or 1
+  if id == "survive_10m" or id == "survive_15m" then
+    return theme.formatClock(cur) .. " / " .. theme.formatClock(target)
+  end
+  return i18n.formatNumber(cur) .. " / " .. i18n.formatNumber(target)
+end
+
+-- Resolve evolved weapon name, vector fallback icon, and HD 192x192 card_icons.png key
 local function resolveSavedWeapon(w)
   local wType = tostring(w.type or w.id or "HAMMER")
+  local wUpper = wType:upper()
   local itemsData = progression.getItemsData and progression.getItemsData() or nil
   local iconKey = wType:lower()
   if itemsData and itemsData.weaponIcons then
-    iconKey = itemsData.weaponIcons[wType:upper()] or iconKey
+    iconKey = itemsData.weaponIcons[wUpper] or iconKey
   end
+  local cardIconKey = w.evolved and ("evolved_" .. wType:lower()) or (BASE_WEAPON_CARD_ICONS[wUpper] or wType:lower())
   if w.evolved and itemsData and itemsData.synergies then
     for _, syn in ipairs(itemsData.synergies) do
-      if tostring(syn.weaponId):upper() == wType:upper() then
+      if tostring(syn.weaponId):upper() == wUpper then
         local evoKey = "evolutions." .. tostring(syn.id) .. ".name"
         local evoName = i18n.t(evoKey)
         if evoName and evoName ~= evoKey then
-          return evoName, iconKey
+          return evoName, iconKey, cardIconKey
         end
       end
     end
   end
   local baseKey = "items." .. theme.itemKey(wType) .. ".name"
   local baseName = i18n.t(baseKey)
-  return (baseName ~= baseKey and baseName) or w.name or wType, iconKey
+  return (baseName ~= baseKey and baseName) or w.name or wType, iconKey, cardIconKey
 end
 
+-- Resolve passive name, localized bonus string (detail > value > count), and HD card_icons.png key
 local function resolveSavedPassive(p)
   if type(p) == "table" then
     local pid = tostring(p.id or "dmg")
@@ -197,42 +406,1657 @@ local function resolveSavedPassive(p)
     local nm = i18n.t(nameKey)
     if nm == nameKey then nm = p.name or pid end
     local valStr = ""
-    if p.value ~= nil then
+    if type(p.detail) == "string" and p.detail ~= "" then
+      valStr = p.detail
+    elseif p.value ~= nil then
       local num = (p.signed and p.value >= 0 and "+" or "") .. i18n.formatNumber(p.value)
       valStr = i18n.t("content.savedValue." .. tostring(p.unit or "number"), { value = num })
     elseif p.count ~= nil then
-      valStr = "Nv. " .. tostring(p.count)
+      valStr = i18n.t("contentUI.level", { value1 = p.count })
     end
-    return pid, nm, valStr
+    return pid, nm, valStr, pid
   elseif type(p) == "string" then
-    return "dmg", p, ""
+    return "dmg", p, "", "dmg"
   end
-  return "dmg", tostring(p), ""
+  return "dmg", tostring(p), "", "dmg"
 end
 
--- =========================================================
--- JOURNEY SANCTUARY (Monumento à Maior Jornada 1:1)
--- =========================================================
-local function drawJourneyMonument(bx, by, bw, bh, isMobile, tm)
+local function closeScreen()
+  audio.play("click", 0.50, { noJitter = true })
+  if onCloseCb then onCloseCb() end
+end
+
+local function cycleSortMode()
+  local idx = 1
+  for i, m in ipairs(SORT_ORDER) do
+    if m == sortMode then idx = i; break end
+  end
+  sortMode = SORT_ORDER[(idx % #SORT_ORDER) + 1]
+  listScroll = 0
+  scrollToSelected = true
+  audio.play("click", 0.55, { noJitter = true })
+end
+
+local function cycleStatusFilter()
+  local idx = 1
+  for i, s in ipairs(STATUS_ORDER) do
+    if s == statusFilter then idx = i; break end
+  end
+  statusFilter = STATUS_ORDER[(idx % #STATUS_ORDER) + 1]
+  listScroll = 0
+  scrollToSelected = true
+  audio.play("click", 0.55, { noJitter = true })
+end
+
+local function stepTab(delta)
+  local idx = 1
+  for i, t in ipairs(TABS) do
+    if t == activeTab then idx = i; break end
+  end
+  idx = ((idx - 1 + delta) % #TABS) + 1
+  activeTab = TABS[idx]
+  if activeTab ~= "JOURNEY" then
+    lastAchTab = activeTab
+  end
+  listScroll = 0
+  scrollToSelected = true
+  audio.play("click", 0.55, { noJitter = true })
+end
+
+local function stepAchievement(delta)
+  if activeTab == "JOURNEY" then return end
+  local list = buildFilteredAchievements()
+  if #list == 0 then return end
+  local idx = 1
+  for i, a in ipairs(list) do
+    if a.id == selectedAchId then idx = i; break end
+  end
+  idx = ((idx - 1 + delta) % #list) + 1
+  selectedAchId = list[idx].id
+  scrollToSelected = true
+  audio.play("click", 0.45, { noJitter = true })
+end
+
+local function drawRotateButton(id, x, y, w, h, cut, accentCol, S, onClick)
+  local hit = widgets.registerRect(id, x, y, w, h, onClick)
+  local f = theme.font("cinzel", max(8.5, 7.6 * S), 800)
+  local flipLbl = theme.utf8Upper(i18n.t("characterSelect.rotate"))
+  if hit.hovered then
+    lg.setColor(20/255, 32/255, 52/255, 0.90)
+  else
+    lg.setColor(8/255, 14/255, 26/255, 0.86)
+  end
+  theme.drawChamferRect("fill", x, y, w, h, cut)
+  if hit.hovered then
+    lg.setColor(accentCol[1], accentCol[2], accentCol[3], 0.86)
+  else
+    lg.setColor(1, 1, 1, 0.22)
+  end
+  lg.setLineWidth(1.0)
+  theme.drawChamferRect("line", x, y, w, h, cut)
+  local iconCol = hit.hovered and COL_WHITE or COL_SLATE
+  vectorIcons.drawNavIcon("pose_rotate", x + floor(11 * S + 0.5), y + h * 0.5, floor(10.5 * S + 0.5), iconCol, 1)
+  lg.setFont(f)
+  lg.setColor(iconCol[1], iconCol[2], iconCol[3], 1)
+  lg.print(flipLbl, x + floor(20 * S + 0.5), y + (h - f:getHeight()) * 0.5)
+end
+
+-- ============================================================================
+-- DESKTOP 2.0: CHAMBER ARTWORK FOR CONSECRATION ALTAR
+-- ============================================================================
+local function drawAchievementChamberVisual(selAch, prog, px, py, pw, ph, S, tm)
+  local function sc(v) return floor(v * S + 0.5) end
+  local cx = px + pw * 0.5
+  local cy = py + ph * 0.62
+  local tc = M.getTierColor(selAch.tierId)
+  local accentR, accentG, accentB = tc[1], tc[2], tc[3]
+  if selAch.heroKey and _heroColors[selAch.heroKey] then
+    local hc = _heroColors[selAch.heroKey]
+    accentR, accentG, accentB = hc[1], hc[2], hc[3]
+  elseif BOSS_ACH_MAP[selAch.id] and theme.BOSS_COLORS[BOSS_ACH_MAP[selAch.id]] then
+    accentR, accentG, accentB = theme.hexToRgb(theme.BOSS_COLORS[BOSS_ACH_MAP[selAch.id]], 1)
+  end
+
+  local cut = sc(8)
+  vg.push()
+  vg.setIdentity()
+  vg.clip(function()
+    vg.beginPath()
+    vg.moveTo(px + cut, py); vg.lineTo(px + pw - cut, py); vg.lineTo(px + pw, py + cut)
+    vg.lineTo(px + pw, py + ph - cut); vg.lineTo(px + pw - cut, py + ph); vg.lineTo(px + cut, py + ph)
+    vg.lineTo(px, py + ph - cut); vg.lineTo(px, py + cut); vg.closePath()
+  end, function()
+    cw.GRAD_PREVIEW_ACH.x0, cw.GRAD_PREVIEW_ACH.y0, cw.GRAD_PREVIEW_ACH.r0 = cx, py + ph * 0.50, 0
+    cw.GRAD_PREVIEW_ACH.x1, cw.GRAD_PREVIEW_ACH.y1, cw.GRAD_PREVIEW_ACH.r1 = cx, py + ph * 0.50, max(pw, ph) * 0.72
+    vg.setFillGradient(cw.GRAD_PREVIEW_ACH)
+    vg.fillRect(px, py, pw, ph)
+    vg.setFillGradient(nil)
+
+    cw.GRAD_CHAMBER_NEBULA.x0, cw.GRAD_CHAMBER_NEBULA.y0, cw.GRAD_CHAMBER_NEBULA.r0 = cx, py + ph * 0.28, 0
+    cw.GRAD_CHAMBER_NEBULA.x1, cw.GRAD_CHAMBER_NEBULA.y1, cw.GRAD_CHAMBER_NEBULA.r1 = cx, py + ph * 0.28, max(pw * 0.45, ph * 0.55)
+    vg.setFillGradient(cw.GRAD_CHAMBER_NEBULA)
+    vg.fillRect(px, py, pw, ph)
+    vg.setFillGradient(nil)
+
+    cw.drawGothicArches(px, py, pw, ph, cx)
+  end)
+  vg.pop()
+
+  local clipped = theme.setSafeScissor(px + 2, py + 2, pw - 4, ph - 4)
+  if clipped then
+    local pulseMul = 0.85 + 0.15 * sin(tm * 1.8)
+    local gr, gg, gb = prog.unlocked and accentR or COL_LAV[1], prog.unlocked and accentG or COL_LAV[2], prog.unlocked and accentB or COL_LAV[3]
+    cw.drawSoftChamberGlow(cx, py + ph * 0.44, max(sc(110), ph * 0.52), gr, gg, gb, pulseMul)
+
+    -- 2-tier sculpted basalt pedestal shared with Bestiary/Tarot
+    local rx = min(pw * 0.22, sc(118))
+    local ry = rx * 0.27
+    lg.setColor(gr, gg, gb, 0.10)
+    lg.ellipse("fill", cx, cy + sc(4), rx * 1.28, ry * 1.32, 44)
+    lg.setColor(11/255, 16/255, 25/255, 1)
+    lg.ellipse("fill", cx, cy + sc(6), rx * 1.06, ry * 1.08, 44)
+    lg.setColor(44/255, 56/255, 72/255, 0.90)
+    lg.setLineWidth(1.6)
+    lg.ellipse("line", cx, cy + sc(6), rx * 1.06, ry * 1.08, 44)
+    lg.setColor(19/255, 26/255, 38/255, 1)
+    lg.ellipse("fill", cx, cy, rx, ry, 44)
+    lg.setColor(gr, gg, gb, prog.unlocked and 0.58 or 0.34)
+    lg.setLineWidth(1.3)
+    lg.ellipse("line", cx, cy, rx, ry, 44)
+
+    -- Perspective dashed runic ring
+    vg.push()
+    vg.setIdentity()
+    vg.translate(cx, cy)
+    vg.scale(1, 0.27)
+    vg.rotate(tm * 0.75)
+    vg.setLineDash({ 8, 12 })
+    vg.setLineDashOffset(0)
+    vg.setStrokeColor(gr, gg, gb, prog.unlocked and 0.62 or 0.34)
+    vg.setLineWidth(1.4)
+    vg.strokeCircle(0, 0, rx * 0.82, 44)
+    vg.setLineDash(nil)
+    vg.pop()
+
+    -- Subtle floating motes
+    local spanY = ph * 0.58
+    for i = 1, #CHAMBER_MOTES do
+      local m = CHAMBER_MOTES[i]
+      local p = (m.phase + tm * m.speed * 0.55) % 1
+      local my = cy + sc(2) - p * spanY * m.maxH * 1.35
+      local ma = max(0, sin(p * PI) * (prog.unlocked and 0.62 or 0.30))
+      lg.setColor(gr, gg, gb, ma)
+      lg.rectangle("fill", cx + m.u * rx * 1.45, my, m.size * S, m.size * S)
+    end
+
+    local bossId = BOSS_ACH_MAP[selAch.id]
+    local arsenalIcons = ARSENAL_SHOWCASE[selAch.id]
+
+    if selAch.heroKey then
+      -- Live procedural hero on pedestal
+      local hScale = max(2.2, min(4.3, ph / 76))
+      local bob = sin(tm * 2.8) * 2.0
+      lg.setColor(0, 0, 0, 0.56)
+      lg.ellipse("fill", cx, cy - sc(1), max(sc(20), rx * 0.36), max(sc(6), ry * 0.34), 24)
+      heroIndex.renderHeroModel(selAch.heroKey, {
+        x = cx,
+        y = cy - hScale * 14.5 + bob,
+        facing = achHeroFacing,
+        scale = hScale,
+        tFrame = tm * 60,
+        evolvedHammer = prog.unlocked,
+        evolvedPotion = prog.unlocked,
+        showShadow = false,
+      })
+      if not prog.unlocked then
+        lg.setColor(6/255, 8/255, 16/255, 0.48)
+        lg.rectangle("fill", px, py, pw, ph)
+        vectorIcons.drawNavIcon("lock", cx, py + ph * 0.44, sc(26), COL_MUTED, 0.88)
+      end
+
+    elseif selAch.id == "all_heroes_unlocked" then
+      -- 5 hero emblems in a gentle arc around the primordial crown
+      local arcR = min(pw * 0.28, ph * 0.34, sc(142))
+      local arcCy = py + ph * 0.48
+      for i = 1, #HERO_ORDER do
+        local hk = HERO_ORDER[i]
+        local unlocked = progression.isHeroUnlocked(hk)
+        local ang = -PI * 0.82 + (i - 1) * (PI * 0.64 / 4)
+        local ex = cx + cos(ang) * arcR
+        local ey = arcCy + sin(ang) * arcR * 0.68
+        local hc = _heroColors[hk]
+        local sz = sc(40)
+        lg.setColor(8/255, 12/255, 22/255, 0.90)
+        theme.drawChamferRect("fill", ex - sz * 0.5, ey - sz * 0.5, sz, sz, sc(7))
+        lg.setColor(unlocked and hc[1] or COL_DIM[1], unlocked and hc[2] or COL_DIM[2], unlocked and hc[3] or COL_DIM[3], unlocked and 0.85 or 0.30)
+        lg.setLineWidth(unlocked and 1.3 or 1.0)
+        theme.drawChamferRect("line", ex - sz * 0.5, ey - sz * 0.5, sz, sz, sc(7))
+        vectorIcons.drawHeroEmblem(hk, ex, ey, sc(22), unlocked and hc or COL_DIM, unlocked and 1 or 0.42)
+      end
+      local centerSz = sc(54)
+      lg.setColor(6/255, 10/255, 20/255, 0.94)
+      theme.drawChamferRect("fill", cx - centerSz * 0.5, arcCy - sc(4) - centerSz * 0.5, centerSz, centerSz, sc(10))
+      lg.setColor(gr, gg, gb, 0.90)
+      lg.setLineWidth(1.5)
+      theme.drawChamferRect("line", cx - centerSz * 0.5, arcCy - sc(4) - centerSz * 0.5, centerSz, centerSz, sc(10))
+      cw.drawIcon("boss_crown", cx, arcCy - sc(4), sc(28), prog.unlocked and COL_CYAN or COL_MUTED, 1)
+
+    elseif bossId then
+      if prog.unlocked then
+        cw.drawBossChamberPreview(bossId, cx, cy, pw * 0.92, ph * 0.88, 1, tm)
+      else
+        cw.drawHornedSilhouette(cx, cy - sc(4), max(0.95, min(1.55, ph / 195)), tm, nil, true)
+      end
+
+    elseif selAch.id == "all_bosses_slain" then
+      local ls = progression.getLifetimeStats()
+      local defeated = ls.bossesDefeated or {}
+      local rowY = py + ph * 0.42
+      local stepX = min(sc(88), pw * 0.16)
+      local boxSz = sc(48)
+      for bId = 1, 4 do
+        local isDef = false
+        for i = 1, #defeated do
+          if defeated[i] == bId then isDef = true; break end
+        end
+        local bx = cx + (bId - 2.5) * stepX
+        local br, bg, bb = theme.hexToRgb(theme.BOSS_COLORS[bId] or "#c084fc", 1)
+        lg.setColor(8/255, 12/255, 22/255, 0.90)
+        theme.drawChamferRect("fill", bx - boxSz * 0.5, rowY - boxSz * 0.5, boxSz, boxSz, sc(8))
+        if isDef then
+          lg.setColor(br, bg, bb, 0.88)
+          lg.setLineWidth(1.4)
+        else
+          lg.setColor(COL_DIM[1], COL_DIM[2], COL_DIM[3], 0.30)
+          lg.setLineWidth(1.0)
+        end
+        theme.drawChamferRect("line", bx - boxSz * 0.5, rowY - boxSz * 0.5, boxSz, boxSz, sc(8))
+        cw.drawIcon("boss_crown", bx, rowY, sc(24), isDef and { br, bg, bb } or COL_DIM, isDef and 1 or 0.38)
+      end
+      local trY = cy - sc(4)
+      cw.drawIcon("trophy", cx, trY - sc(10), sc(30), prog.unlocked and COL_GOLD or COL_MUTED, 1)
+
+    elseif arsenalIcons then
+      local nIcons = #arsenalIcons
+      local mainY = py + ph * 0.41 + sin(tm * 2.1) * sc(2.5)
+      if nIcons == 1 then
+        local sz = min(sc(104), ph * 0.44)
+        local sock = sz + sc(16)
+        lg.setColor(8/255, 12/255, 22/255, 0.86)
+        theme.drawChamferRect("fill", cx - sock * 0.5, mainY - sock * 0.5, sock, sock, sc(12))
+        lg.setColor(gr, gg, gb, prog.unlocked and 0.78 or 0.34)
+        lg.setLineWidth(1.4)
+        theme.drawChamferRect("line", cx - sock * 0.5, mainY - sock * 0.5, sock, sock, sc(12))
+        icons.drawCard(arsenalIcons[1], cx, mainY, sz, 1, 1, 1, prog.unlocked and 1 or 0.45)
+      else
+        local stepX = min(sc(96), pw * 0.19)
+        local baseSz = min(sc(72), ph * 0.31)
+        for i = 1, nIcons do
+          local off = i - (nIcons + 1) * 0.5
+          local ix = cx + off * stepX
+          local iy = mainY + (abs(off) > 0.2 and sc(8) or -sc(8))
+          local sz = abs(off) > 0.2 and baseSz * 0.88 or baseSz * 1.06
+          local sock = sz + sc(12)
+          lg.setColor(8/255, 12/255, 22/255, 0.88)
+          theme.drawChamferRect("fill", ix - sock * 0.5, iy - sock * 0.5, sock, sock, sc(10))
+          lg.setColor(gr, gg, gb, (abs(off) > 0.2 and 0.46 or 0.82) * (prog.unlocked and 1 or 0.45))
+          lg.setLineWidth(abs(off) > 0.2 and 1.1 or 1.4)
+          theme.drawChamferRect("line", ix - sock * 0.5, iy - sock * 0.5, sock, sock, sc(10))
+          icons.drawCard(arsenalIcons[i], ix, iy, sz, 1, 1, 1, prog.unlocked and 1 or 0.45)
+        end
+      end
+
+    else
+      -- Octagonal chamfered reliquary with fine filigree & enlarged crisp vector icon
+      local relY = py + ph * 0.41 + sin(tm * 2.0) * sc(2.0)
+      local relSz = min(sc(92), ph * 0.38)
+      local outerSz = relSz + sc(16)
+      lg.setColor(gr, gg, gb, prog.unlocked and 0.24 or 0.12)
+      lg.setLineWidth(1.0)
+      theme.drawChamferRect("line", cx - outerSz * 0.5, relY - outerSz * 0.5, outerSz, outerSz, sc(20))
+      lg.setColor(8/255, 12/255, 24/255, 0.92)
+      theme.drawChamferRect("fill", cx - relSz * 0.5, relY - relSz * 0.5, relSz, relSz, sc(16))
+      lg.setColor(gr, gg, gb, prog.unlocked and 0.92 or 0.42)
+      lg.setLineWidth(1.8)
+      theme.drawChamferRect("line", cx - relSz * 0.5, relY - relSz * 0.5, relSz, relSz, sc(16))
+      cw.drawIcon(selAch.icon or "trophy", cx, relY, sc(42), prog.unlocked and tc or COL_MUTED, prog.unlocked and 1 or 0.72)
+    end
+
+    -- Bottom identity scrim so monumental title + description read crisply
+    local scrimH = floor(min(ph * 0.44, sc(126)) + 0.5)
+    vg.push()
+    vg.setIdentity()
+    cw.GRAD_CHAMBER_SCRIM.x0, cw.GRAD_CHAMBER_SCRIM.y0 = cx, py + ph - scrimH
+    cw.GRAD_CHAMBER_SCRIM.x1, cw.GRAD_CHAMBER_SCRIM.y1 = cx, py + ph
+    vg.setFillGradient(cw.GRAD_CHAMBER_SCRIM)
+    vg.fillRect(px, py + ph - scrimH, pw, scrimH)
+    vg.setFillGradient(nil)
+    vg.pop()
+  end
+  theme.setSafeScissor()
+
+  -- Crisp chamfered outer + subtle inner filigree border
+  lg.setColor(accentR, accentG, accentB, prog.unlocked and 0.48 or 0.28)
+  lg.setLineWidth(1.3)
+  theme.drawChamferRect("line", px, py, pw, ph, cut)
+  lg.setColor(1, 1, 1, 0.07)
+  lg.setLineWidth(0.9)
+  theme.drawChamferRect("line", px + 3, py + 3, pw - 6, ph - 6, max(4, cut - 3))
+  lg.setLineWidth(1)
+end
+
+-- ============================================================================
+-- DESKTOP 2.0: JOURNEY MONUMENT (Tarot Card + 3-Band Bento Sanctuary)
+-- ============================================================================
+local function drawJourneyDesktop(bx, by, bw, bh, S, tm)
+  local function sc(v) return floor(v * S + 0.5) end
+  local function fs(v) return max(9, v * S) end
+
   local best = progression.getBestRun()
   local ls = progression.getLifetimeStats()
+  local pCut = sc(10)
 
-  -- Outer Sanctuary Pillar
+  -- Empty state
+  if not best then
+    lg.setColor(0, 0, 0, 0.50)
+    theme.drawChamferRect("fill", bx, by + 5, bw, bh, pCut)
+    lg.setColor(9/255, 14/255, 26/255, 0.90)
+    theme.drawChamferRect("fill", bx, by, bw, bh, pCut)
+    lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.28)
+    lg.setLineWidth(1.2)
+    theme.drawChamferRect("line", bx, by, bw, bh, pCut)
+    csw.drawFadeRule(bx + sc(40), by + 1.5, bw - sc(80), COL_LAV, "center", 0.85)
+    vg.push()
+    vg.setIdentity()
+    cw.drawGothicArches(bx, by, bw, bh, bx + bw * 0.5)
+    vg.pop()
+    local cx, cy = bx + bw * 0.5, by + bh * 0.41
+    cw.drawSoftChamberGlow(cx, cy, sc(110), COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.85)
+    local sockSz = sc(64)
+    lg.setColor(12/255, 16/255, 28/255, 0.92)
+    theme.drawChamferRect("fill", cx - sockSz * 0.5, cy - sockSz * 0.5, sockSz, sockSz, sc(12))
+    lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.45)
+    theme.drawChamferRect("line", cx - sockSz * 0.5, cy - sockSz * 0.5, sockSz, sockSz, sc(12))
+    cw.drawIcon("trophy", cx, cy, sc(28), COL_MUTED, 0.92)
+    lg.setFont(theme.font("cinzel", fs(9.5), 800))
+    lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.95)
+    lg.printf(theme.utf8Upper(i18n.t("contentUI.monument")), bx + sc(40), cy + sc(46), bw - sc(80), "center")
+    lg.setFont(theme.font("deco", fs(20), 900))
+    lg.setColor(COL_TEXT[1], COL_TEXT[2], COL_TEXT[3], 0.96)
+    lg.printf(theme.utf8Upper(i18n.t("contentUI.noChronicle")), bx + sc(40), cy + sc(66), bw - sc(80), "center")
+    theme.drawWrappedText(i18n.t("contentUI.chronicleHint"), bx + bw * 0.22, cy + sc(102), bw * 0.56, theme.font("outfit", fs(12), 400), COL_MUTED, "center", 3)
+    return
+  end
+
+  local isVic = not not best.isVictory
+  local frameCol = isVic and COL_GOLD or COL_RUBY_L
+  local hk = best.heroKey or "KNIGHT"
+  local hc = _heroColors[hk] or COL_GOLD
+  local cDef = heroIndex.getCharacter(hk)
+
+  local colGap = sc(14)
+  local tW = floor(min(sc(420), max(sc(310), bw * 0.305)))
+  local rX = bx + tW + colGap
+  local rW = bw - tW - colGap
+
+  -- ==========================================================================
+  -- LEFT COLUMN: MONUMENTAL TAROT CARD (Single chamfered frame — zero nesting)
+  -- ==========================================================================
+  lg.setColor(0, 0, 0, 0.54)
+  theme.drawChamferRect("fill", bx, by + 5, tW, bh, pCut)
+  lg.setColor(10/255, 13/255, 24/255, 0.94)
+  theme.drawChamferRect("fill", bx, by, tW, bh, pCut)
+  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.62)
+  lg.setLineWidth(1.5)
+  theme.drawChamferRect("line", bx, by, tW, bh, pCut)
+  csw.drawFadeRule(bx + sc(26), by + 1.5, tW - sc(52), frameCol, "center", 0.92)
+  lg.setLineWidth(1)
+
+  -- Subtle corner 4-point stars
+  csw.drawStar4(bx + sc(14), by + sc(14), sc(4.2), frameCol, 0.88)
+  csw.drawStar4(bx + tW - sc(14), by + sc(14), sc(4.2), frameCol, 0.88)
+  csw.drawStar4(bx + sc(14), by + bh - sc(14), sc(4.2), frameCol, 0.88)
+  csw.drawStar4(bx + tW - sc(14), by + bh - sc(14), sc(4.2), frameCol, 0.88)
+
+  local tPad = sc(16)
+  local heroName = theme.utf8Upper(cDef.name or hk)
+  local heroTitle = i18n.t("heroes." .. hk .. ".title")
+  local eyF = theme.font("cinzel", fs(7.8), 800)
+  local eyTxt = theme.utf8Upper(stripStars(i18n.t("contentUI.supremeCodex")))
+  lg.setFont(eyF)
+  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.88)
+  lg.printf(eyTxt, bx + tPad, by + sc(15), tW - tPad * 2, "center")
+
+  local tnF = theme.font("deco", fs(22), 900)
+  theme.drawShadowedText(heroName, bx + tPad, by + sc(30), tW - tPad * 2, tnF, { hc[1], hc[2], hc[3], 1 }, "center", {
+    tracking = 1.0 * S,
+    dropShadow = { dx = 2, dy = 2, alpha = 0.88 },
+    glow = { color = hc, radius = 2.5, alpha = 0.24, passes = 4 },
+  })
+
+  local tsF = theme.font("italic", fs(11.6), 400)
+  lg.setFont(tsF)
+  lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 0.92)
+  lg.printf(heroTitle, bx + tPad, by + sc(30) + tnF:getHeight() + sc(2), tW - tPad * 2, "center")
+
+  local winTop = by + sc(30) + tnF:getHeight() + tsF:getHeight() + sc(14)
+  local quoteH = sc(38)
+  local winH = max(sc(180), by + bh - quoteH - sc(8) - winTop)
+  cw.drawTarotPedestal(bx + tPad, winTop, tW - tPad * 2, winH, hk, isVic, tm, {
+    heroStage = true,
+    chamferCut = sc(8),
+    facing = tarotFacing,
+  })
+
+  -- Discrete Rotate button inside top-right of Tarot stage
+  local rotF = theme.font("cinzel", max(8.5, 7.6 * S), 800)
+  local rotLbl = theme.utf8Upper(i18n.t("characterSelect.rotate"))
+  local rotW = sc(20) + rotF:getWidth(rotLbl) + sc(12)
+  local rotH = sc(23)
+  drawRotateButton("ach_tarot_flip", bx + tW - tPad - rotW - sc(10), winTop + sc(10), rotW, rotH, sc(4), frameCol, S, function()
+    tarotFacing = -tarotFacing
+    audio.play("click", 0.45, { noJitter = true })
+  end)
+
+  local qTxt = "“" .. (isVic and i18n.t("contentUI.victoryQuote") or i18n.t("contentUI.defeatQuote")) .. "”"
+  local qF = theme.font("italic", fs(11.2), 400)
+  printAutoFit(qF, qTxt, bx + tPad, winTop + winH + sc(12), tW - tPad * 2, COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 0.94, "center")
+
+  -- ==========================================================================
+  -- RIGHT COLUMN: 3-BAND BENTO SANCTUARY (zero dead space in 720p & 1080p!)
+  -- ==========================================================================
+  local bandGap = sc(12)
+  local b1H = floor(bh * 0.34)
+  local b2H = floor(bh * 0.35)
+  local b3H = bh - b1H - b2H - bandGap * 2
+  local b1Y = by
+  local b2Y = b1Y + b1H + bandGap
+  local b3Y = b2Y + b2H + bandGap
+
+  -- BAND 1: Header + 3x2 Metrics Grid
+  lg.setColor(0, 0, 0, 0.50)
+  theme.drawChamferRect("fill", rX, b1Y + 4, rW, b1H, pCut)
+  lg.setColor(9/255, 14/255, 26/255, 0.92)
+  theme.drawChamferRect("fill", rX, b1Y, rW, b1H, pCut)
+  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.32)
+  lg.setLineWidth(1.2)
+  theme.drawChamferRect("line", rX, b1Y, rW, b1H, pCut)
+  csw.drawFadeRule(rX + sc(22), b1Y + 1.5, rW - sc(44), frameCol, "center", 0.90)
+
+  local pad = sc(14)
+  local pulseG = 0.72 + 0.28 * sin(tm * 2.5)
+  local hdrRowY = b1Y + sc(12)
+  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.32 * pulseG)
+  lg.circle("fill", rX + pad + sc(4), hdrRowY + sc(11), sc(7.5), 14)
+  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 1)
+  lg.circle("fill", rX + pad + sc(4), hdrRowY + sc(11), sc(3.8), 14)
+  local mhF = theme.font("cinzel", fs(12.6), 900)
+  lg.setFont(mhF)
+  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 1)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.monument")), rX + pad + sc(16), hdrRowY + sc(11) - mhF:getHeight() * 0.5)
+
+  -- Right side of Band 1 header: Fate badge + passive recorded date (only if best.date exists!)
+  local fateTxt = theme.utf8Upper(isVic and i18n.t("content.record.victory") or i18n.t("content.record.defeat"))
+  local fF = theme.font("cinzel", fs(9.8), 900)
+  local fW = sc(12) + sc(13) + sc(6) + fF:getWidth(fateTxt) + sc(12)
+  local fH = sc(24)
+  local fX = rX + rW - pad - fW
+  local fY = hdrRowY + sc(11) - fH * 0.5
+  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.18)
+  theme.drawChamferRect("fill", fX, fY, fW, fH, sc(4))
+  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.88)
+  lg.setLineWidth(1.1)
+  theme.drawChamferRect("line", fX, fY, fW, fH, sc(4))
+  cw.drawIcon(isVic and "boss_crown" or "skull", fX + sc(14), fY + fH * 0.5, sc(12), frameCol, 1)
+  lg.setFont(fF)
+  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 1)
+  lg.print(fateTxt, fX + sc(25), fY + (fH - fF:getHeight()) * 0.5)
+
+  if type(best.date) == "string" and best.date ~= "" then
+    local dTxt = i18n.t("contentUI.recordedOn", { value1 = best.date })
+    local dF = theme.font("outfit", fs(10.0), 500)
+    local dW = dF:getWidth(dTxt)
+    local dX = fX - sc(16) - dW
+    cw.drawIcon("timer", dX - sc(9), fY + fH * 0.5, sc(11), COL_LAV, 0.90)
+    lg.setFont(dF)
+    lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.96)
+    lg.print(dTxt, dX, fY + (fH - dF:getHeight()) * 0.5)
+  end
+
+  local divY = b1Y + sc(42)
+  lg.setColor(1, 1, 1, 0.09)
+  lg.line(rX + pad, divY, rX + rW - pad, divY)
+
+  local mGap = sc(10)
+  local gridTop = divY + sc(10)
+  local gridH = b1Y + b1H - pad - gridTop
+  local mW = (rW - pad * 2 - mGap * 2) / 3
+  local mH = (gridH - mGap) * 0.5
+  local mlF = theme.font("outfit", fs(8.0), 800)
+  local mvHeroF = theme.font("cinzel", fs(18.5), 900)
+  local mvF = theme.font("mono", fs(15.2), 700)
+  local uf = theme.font("outfit", fs(8.4), 800)
+
+  local function drawMetricCell(ci, ri, icon, lbl, val, unit, vCol, bgCol, isHero)
+    local px = rX + pad + ci * (mW + mGap)
+    local py = gridTop + ri * (mH + mGap)
+    local cCut = sc(6)
+    if isHero then
+      cw.fillLinearRoundRect(px, py, mW, mH, 6, cw.GRAD_SCORE_PILL)
+      lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.62)
+      lg.setLineWidth(1.2)
+      theme.drawChamferRect("line", px, py, mW, mH, cCut)
+    else
+      lg.setColor(12/255, 17/255, 30/255, 0.88)
+      theme.drawChamferRect("fill", px, py, mW, mH, cCut)
+      lg.setColor(1, 1, 1, 0.12)
+      lg.setLineWidth(1.0)
+      theme.drawChamferRect("line", px, py, mW, mH, cCut)
+    end
+    local ibSz = min(sc(38), mH - sc(16))
+    local ibX, ibY = px + sc(11), py + (mH - ibSz) * 0.5
+    lg.setColor(bgCol[1], bgCol[2], bgCol[3], 0.14)
+    theme.drawChamferRect("fill", ibX, ibY, ibSz, ibSz, sc(5))
+    lg.setColor(bgCol[1], bgCol[2], bgCol[3], 0.42)
+    theme.drawChamferRect("line", ibX, ibY, ibSz, ibSz, sc(5))
+    cw.drawIcon(icon, ibX + ibSz * 0.5, ibY + ibSz * 0.5, ibSz * 0.44, bgCol, 1)
+
+    local tx = ibX + ibSz + sc(11)
+    local availW = (px + mW - sc(10)) - tx
+    local lblY = py + (mH - (mlF:getHeight() + (isHero and mvHeroF:getHeight() or mvF:getHeight()) + sc(2))) * 0.5
+    printAutoFit(mlF, theme.utf8Upper(lbl), tx, lblY, availW, isHero and COL_GOLD[1] or COL_MUTED[1], isHero and COL_GOLD[2] or COL_MUTED[2], isHero and COL_GOLD[3] or COL_MUTED[3], 0.96, "left")
+    local valFont = isHero and mvHeroF or mvF
+    local valY = lblY + mlF:getHeight() + sc(2)
+    if unit then
+      local uw = uf:getWidth(unit) + sc(5)
+      printAutoFit(valFont, val, tx, valY, max(20, availW - uw), vCol[1], vCol[2], vCol[3], 1, "left")
+      local vw = min(availW - uw, valFont:getWidth(val))
+      lg.setFont(uf)
+      lg.setColor(212/255, 175/255, 55/255, 0.92)
+      lg.print(unit, tx + vw + sc(5), valY + valFont:getHeight() - uf:getHeight() - sc(2))
+    else
+      printAutoFit(valFont, val, tx, valY, availW, vCol[1], vCol[2], vCol[3], 1, "left")
+    end
+  end
+
+  drawMetricCell(0, 0, "trophy",      i18n.t("contentUI.legendScore"),    i18n.formatNumber(best.score or 0), i18n.t("contentUI.points"), COL_GOLD, COL_GOLD, true)
+  drawMetricCell(1, 0, "timer",       i18n.t("contentUI.survival"),       theme.formatClock(best.seconds or 0), nil, COL_TEXT, COL_AMBER, false)
+  drawMetricCell(2, 0, "wave_swords", i18n.t("contentUI.highestHorde"),   i18n.t("wave.title", { number = best.wave or 1 }), nil, COL_CYAN, COL_CYAN, false)
+  drawMetricCell(0, 1, "skull",       i18n.t("contentUI.totalKills"),     i18n.formatNumber(best.kills or 0), nil, COL_RUBY_L, COL_RUBY, false)
+  drawMetricCell(1, 1, "sparkle",     i18n.t("contentUI.ascension"),      i18n.t("contentUI.level", { value1 = best.level or 1 }), nil, COL_PURPLE, COL_PURPLE, false)
+  drawMetricCell(2, 1, "soul_coin",   i18n.t("contentUI.soulsCollected"), "+" .. i18n.formatNumber(best.souls or 0), nil, COL_GOLD, COL_GOLD, false)
+
+  -- Helper for chamfered section card with left accent bar
+  local function drawSectionCard(cx, cy, w, h, accentCol, iconKind, titleStr)
+    local cCut = sc(8)
+    lg.setColor(0, 0, 0, 0.45)
+    theme.drawChamferRect("fill", cx, cy + 4, w, h, cCut)
+    lg.setColor(10/255, 16/255, 30/255, 0.88)
+    theme.drawChamferRect("fill", cx, cy, w, h, cCut)
+    lg.setColor(accentCol[1], accentCol[2], accentCol[3], 0.28)
+    lg.setLineWidth(1.1)
+    theme.drawChamferRect("line", cx, cy, w, h, cCut)
+    lg.setColor(accentCol[1], accentCol[2], accentCol[3], 0.86)
+    lg.rectangle("fill", cx, cy + cCut + 1, 3, max(8, h - (cCut + 1) * 2))
+    cw.drawIcon(iconKind, cx + sc(18), cy + sc(17), sc(12.5), accentCol, 1)
+    local hf = theme.font("cinzel", fs(9.2), 900)
+    printAutoFit(hf, theme.utf8Upper(titleStr), cx + sc(30), cy + sc(17) - hf:getHeight() * 0.5, w - sc(42), COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 0.98, "left")
+    lg.setColor(1, 1, 1, 0.08)
+    lg.line(cx + sc(12), cy + sc(31), cx + w - sc(12), cy + sc(31))
+  end
+
+  -- BAND 2: Build Consagrada (Arsenal 52% | Bênçãos 48%)
+  local b2LeftW = floor((rW - bandGap) * 0.52)
+  local b2RightW = rW - bandGap - b2LeftW
+  local b2RightX = rX + b2LeftW + bandGap
+
+  drawSectionCard(rX, b2Y, b2LeftW, b2H, COL_GOLD, "sword", i18n.t("contentUI.arsenalConsecrated"))
+  local weaps = best.weapons or {}
+  local wAreaX, wAreaY = rX + sc(12), b2Y + sc(39)
+  local wAreaW, wAreaH = b2LeftW - sc(24), b2H - sc(49)
+  if #weaps == 0 then
+    lg.setFont(theme.font("italic", fs(10.5), 400))
+    lg.setColor(COL_DIM[1], COL_DIM[2], COL_DIM[3], 1)
+    lg.printf(i18n.t("contentUI.noWeapons"), wAreaX, wAreaY + wAreaH * 0.35, wAreaW, "center")
+  elseif theme.setSafeScissor(wAreaX - 1, wAreaY - 1, wAreaW + 2, wAreaH + 2) then
+    local cols = (#weaps == 1) and 1 or 2
+    local gapW = sc(8)
+    local slotW = (wAreaW - (cols - 1) * gapW) / cols
+    local slotH = min(sc(52), max(sc(40), (wAreaH - gapW * 2) / max(1, min(3, ceil(#weaps / cols)))))
+    local wnF = theme.font("cinzel", fs(9.4), 800)
+    local wlF = theme.font("outfit", fs(8.4), 600)
+    local ftF = theme.font("outfit", fs(7.2), 800)
+    local fusTxt = theme.utf8Upper(i18n.t("contentUI.fusion"))
+    for i = 1, #weaps do
+      local w = weaps[i]
+      local ci = (i - 1) % cols
+      local ri = floor((i - 1) / cols)
+      local sx = wAreaX + ci * (slotW + gapW)
+      local sy = wAreaY + ri * (slotH + gapW)
+      if sy > wAreaY + wAreaH then break end
+      local wName, _, cardKey = resolveSavedWeapon(w)
+      local isEvo = not not w.evolved
+      if isEvo then
+        cw.fillLinearRoundRect(sx, sy, slotW, slotH, 6, cw.GRAD_WPN_EVO)
+        lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.80)
+      else
+        lg.setColor(12/255, 16/255, 28/255, 0.90)
+        theme.drawChamferRect("fill", sx, sy, slotW, slotH, sc(5))
+        lg.setColor(1, 1, 1, 0.14)
+      end
+      lg.setLineWidth(1.0)
+      theme.drawChamferRect("line", sx, sy, slotW, slotH, sc(5))
+
+      local icSz = min(sc(34), slotH - sc(12))
+      local ixW, iyW = sx + sc(8), sy + (slotH - icSz) * 0.5
+      lg.setColor(5/255, 7/255, 14/255, 0.90)
+      theme.drawChamferRect("fill", ixW, iyW, icSz, icSz, sc(4))
+      lg.setColor(isEvo and COL_GOLD[1] or 1, isEvo and COL_GOLD[2] or 1, isEvo and COL_GOLD[3] or 1, isEvo and 0.78 or 0.14)
+      theme.drawChamferRect("line", ixW, iyW, icSz, icSz, sc(4))
+      icons.drawCard(cardKey, ixW + icSz * 0.5, iyW + icSz * 0.5, icSz * 0.86, 1, 1, 1, 1)
+
+      local txW = ixW + icSz + sc(8)
+      local maxTW = (sx + slotW - sc(8)) - txW
+      printAutoFit(wnF, theme.utf8Upper(wName), txW, sy + sc(7), maxTW, COL_TEXT[1], COL_TEXT[2], COL_TEXT[3], 0.98, "left")
+      local lvlTxt = i18n.t("contentUI.level", { value1 = w.level or 1 })
+      lg.setFont(wlF)
+      lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.95)
+      lg.print(lvlTxt, txW, sy + slotH - wlF:getHeight() - sc(7))
+      if isEvo then
+        local fW2 = sc(10) + ftF:getWidth(fusTxt) + sc(8)
+        local fx = txW + wlF:getWidth(lvlTxt) + sc(6)
+        local fy = sy + slotH - sc(19)
+        if fx + fW2 <= sx + slotW - sc(6) then
+          lg.setColor(241/255, 196/255, 15/255, 0.20)
+          theme.drawChamferRect("fill", fx, fy, fW2, sc(14), sc(3))
+          lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.52)
+          theme.drawChamferRect("line", fx, fy, fW2, sc(14), sc(3))
+          csw.drawStar4(fx + sc(7), fy + sc(7), sc(2.8), COL_GOLD, 1)
+          lg.setFont(ftF)
+          lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1)
+          lg.print(fusTxt, fx + sc(13), fy + (sc(14) - ftF:getHeight()) * 0.5)
+        end
+      end
+    end
+    theme.setSafeScissor()
+  end
+
+  local passives = best.passives or {}
+  drawSectionCard(b2RightX, b2Y, b2RightW, b2H, COL_CYAN, "sparkle", i18n.t("contentUI.activeTransmutations", { value1 = #passives }))
+  local pAreaX, pAreaY = b2RightX + sc(12), b2Y + sc(39)
+  local pAreaW, pAreaH = b2RightW - sc(24), b2H - sc(49)
+  if #passives == 0 then
+    lg.setFont(theme.font("italic", fs(10.5), 400))
+    lg.setColor(COL_DIM[1], COL_DIM[2], COL_DIM[3], 1)
+    lg.printf(i18n.t("contentUI.noCollectedBlessings"), pAreaX, pAreaY + pAreaH * 0.35, pAreaW, "center")
+  elseif theme.setSafeScissor(pAreaX - 1, pAreaY - 1, pAreaW + 2, pAreaH + 2) then
+    local pCols = 2
+    local pGap = sc(7)
+    local chipW = (pAreaW - pGap) * 0.5
+    local chipH = min(sc(38), max(sc(30), (pAreaH - pGap * 3) / 4))
+    local pnF = theme.font("outfit", fs(9.2), 600)
+    local pvF = theme.font("mono", fs(8.6), 700)
+    for i = 1, #passives do
+      local ci = (i - 1) % pCols
+      local ri = floor((i - 1) / pCols)
+      local px = pAreaX + ci * (chipW + pGap)
+      local py = pAreaY + ri * (chipH + pGap)
+      if py + chipH > pAreaY + pAreaH + 2 then break end
+      local pid, pName, pVal, pCardKey = resolveSavedPassive(passives[i])
+      local pt = PASSIVE_THEME[pid] or PASSIVE_THEME.dmg
+      lg.setColor(12/255, 16/255, 28/255, 0.88)
+      theme.drawChamferRect("fill", px, py, chipW, chipH, sc(5))
+      lg.setColor(pt.col[1], pt.col[2], pt.col[3], 0.36)
+      lg.setLineWidth(1.0)
+      theme.drawChamferRect("line", px, py, chipW, chipH, sc(5))
+
+      local icSz = min(sc(22), chipH - sc(8))
+      icons.drawCard(pCardKey, px + sc(8) + icSz * 0.5, py + chipH * 0.5, icSz, 1, 1, 1, 1)
+
+      local valW = (pVal ~= "") and (pvF:getWidth(pVal) + sc(10)) or 0
+      local nameX = px + sc(13) + icSz
+      local maxNW = max(sc(30), (px + chipW - sc(8) - (valW > 0 and (valW + sc(5)) or 0)) - nameX)
+      printAutoFit(pnF, pName, nameX, py + (chipH - pnF:getHeight()) * 0.5, maxNW, COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 0.98, "left")
+
+      if valW > 0 then
+        local vx = px + chipW - sc(6) - valW
+        local vh = max(sc(18), chipH - sc(10))
+        local vy = py + (chipH - vh) * 0.5
+        lg.setColor(241/255, 196/255, 15/255, 0.14)
+        theme.drawChamferRect("fill", vx, vy, valW, vh, sc(3))
+        lg.setFont(pvF)
+        lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1)
+        lg.printf(pVal, vx, vy + (vh - pvF:getHeight()) * 0.5, valW, "center")
+      end
+    end
+    theme.setSafeScissor()
+  end
+
+  -- BAND 3: Legado da Conta (Marcos Históricos 48% | Panteão dos Campeões 52%)
+  local b3LeftW = floor((rW - bandGap) * 0.48)
+  local b3RightW = rW - bandGap - b3LeftW
+  local b3RightX = rX + b3LeftW + bandGap
+
+  drawSectionCard(rX, b3Y, b3LeftW, b3H, COL_LAV, "keystone", i18n.t("contentUI.milestones"))
+  local lAreaX, lAreaY = rX + sc(12), b3Y + sc(39)
+  local lAreaW, lAreaH = b3LeftW - sc(24), b3H - sc(49)
+  local lGap = sc(7)
+  local lcW = (lAreaW - lGap * 2) / 3
+  local lcH = (lAreaH - lGap) * 0.5
+  local llF = theme.font("outfit", fs(7.6), 800)
+  local lvF = theme.font("mono", fs(13.2), 700)
+
+  local function drawMilestoneCell(ci, ri, lbl, val, vCol)
+    local cx = lAreaX + ci * (lcW + lGap)
+    local cy = lAreaY + ri * (lcH + lGap)
+    lg.setColor(7/255, 11/255, 22/255, 0.80)
+    theme.drawChamferRect("fill", cx, cy, lcW, lcH, sc(5))
+    lg.setColor(1, 1, 1, 0.08)
+    theme.drawChamferRect("line", cx, cy, lcW, lcH, sc(5))
+    local cleanLbl = theme.utf8Upper(tostring(lbl):gsub(":%s*$", ""))
+    local blockH = llF:getHeight() + lvF:getHeight() + sc(2)
+    local ty = cy + (lcH - blockH) * 0.5
+    printAutoFit(llF, cleanLbl, cx + sc(6), ty, lcW - sc(12), COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.94, "center")
+    printAutoFit(lvF, val, cx + sc(6), ty + llF:getHeight() + sc(2), lcW - sc(12), vCol[1], vCol[2], vCol[3], 1, "center")
+  end
+
+  drawMilestoneCell(0, 0, i18n.t("contentUI.totalKills"),      i18n.formatNumber(ls.totalKills or 0),        COL_RUBY_L)
+  drawMilestoneCell(1, 0, i18n.t("contentUI.maxKills"),        i18n.formatNumber(ls.singleRunMaxKills or 0), COL_RUBY)
+  drawMilestoneCell(2, 0, i18n.t("contentUI.timeRecord"),      theme.formatClock(ls.maxSurvivalSeconds or 0), COL_AMBER)
+  drawMilestoneCell(0, 1, i18n.t("contentUI.openedChests"),    i18n.formatNumber(ls.totalChestsOpened or 0), COL_GOLD)
+  drawMilestoneCell(1, 1, trFallback("contentUI.totalEvolutions", "FUSÕES"), i18n.formatNumber(ls.totalEvolutions or 0), COL_CYAN)
+  drawMilestoneCell(2, 1, trFallback("contentUI.runsPlayed", "PARTIDAS"),    i18n.formatNumber(ls.runsPlayed or 0),      COL_LAV)
+
+  -- Right: Panteão dos Campeões (5 hero record mini-columns)
+  drawSectionCard(b3RightX, b3Y, b3RightW, b3H, COL_PURPLE, "boss_crown", trFallback("contentUI.heroPantheon", "PANTEÃO DOS CAMPEÕES"))
+  local pntX, pntY = b3RightX + sc(10), b3Y + sc(39)
+  local pntW, pntH = b3RightW - sc(20), b3H - sc(49)
+  local hGap = sc(6)
+  local hColW = (pntW - hGap * 4) / 5
+  local hnF = theme.font("cinzel", fs(8.2), 800)
+  local hsF = theme.font("mono", fs(8.0), 700)
+  local htF = theme.font("outfit", fs(7.6), 600)
+
+  for i = 1, #HERO_ORDER do
+    local hk2 = HERO_ORDER[i]
+    local hx = pntX + (i - 1) * (hColW + hGap)
+    local hUnlocked = progression.isHeroUnlocked(hk2)
+    local rec = progression.getHeroRecord(hk2)
+    local hasRuns = rec and (rec.runsPlayed or 0) > 0
+    local hCol = _heroColors[hk2]
+
+    lg.setColor(hasRuns and 12/255 or 7/255, hasRuns and 17/255 or 10/255, hasRuns and 30/255 or 18/255, hasRuns and 0.90 or 0.62)
+    theme.drawChamferRect("fill", hx, pntY, hColW, pntH, sc(5))
+    if hasRuns then
+      lg.setColor(hCol[1], hCol[2], hCol[3], (rec.victories or 0) > 0 and 0.56 or 0.28)
+    else
+      lg.setColor(1, 1, 1, hUnlocked and 0.10 or 0.06)
+    end
+    lg.setLineWidth(1.0)
+    theme.drawChamferRect("line", hx, pntY, hColW, pntH, sc(5))
+
+    local hCx = hx + hColW * 0.5
+    local emY = pntY + pntH * 0.27
+    local emSz = min(sc(22), pntH * 0.24)
+    if hUnlocked then
+      vectorIcons.drawHeroEmblem(hk2, hCx, emY, emSz, hasRuns and hCol or COL_MUTED, hasRuns and 1 or 0.52)
+    else
+      vectorIcons.drawNavIcon("lock", hCx, emY, emSz * 0.80, COL_DIM, 0.72)
+    end
+
+    printAutoFit(hnF, theme.utf8Upper(HERO_SHORT_NAME[hk2]), hx + sc(4), pntY + pntH * 0.48, hColW - sc(8), hUnlocked and (hasRuns and COL_TEXT[1] or COL_MUTED[1]) or COL_DIM[1], hUnlocked and (hasRuns and COL_TEXT[2] or COL_MUTED[2]) or COL_DIM[2], hUnlocked and (hasRuns and COL_TEXT[3] or COL_MUTED[3]) or COL_DIM[3], 1, "center")
+
+    if hasRuns then
+      if (rec.victories or 0) > 0 then
+        local vStr = i18n.t("contentUI.victoriesShort", { value1 = rec.victories })
+        if vStr == "contentUI.victoriesShort" then vStr = tostring(rec.victories) .. "V" end
+        printAutoFit(hsF, vStr, hx + sc(4), pntY + pntH * 0.65, hColW - sc(8), COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1, "center")
+      else
+        local wStr = i18n.t("contentUI.wave", { value1 = rec.highestWave or 1 })
+        printAutoFit(hsF, wStr, hx + sc(4), pntY + pntH * 0.65, hColW - sc(8), COL_CYAN[1], COL_CYAN[2], COL_CYAN[3], 0.96, "center")
+      end
+      printAutoFit(htF, theme.formatClock(rec.bestSeconds or 0), hx + sc(4), pntY + pntH * 0.80, hColW - sc(8), COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 0.90, "center")
+    elseif hUnlocked then
+      printAutoFit(htF, trFallback("contentUI.noRunsYet", "Sem partidas"), hx + sc(4), pntY + pntH * 0.69, hColW - sc(8), COL_DIM[1], COL_DIM[2], COL_DIM[3], 0.90, "center")
+    else
+      printAutoFit(htF, trFallback("contentUI.lockedShort", "Selado"), hx + sc(4), pntY + pntH * 0.69, hColW - sc(8), COL_DIM[1], COL_DIM[2], COL_DIM[3], 0.78, "center")
+    end
+  end
+end
+
+-- ============================================================================
+-- DESKTOP 2.0: MAIN DRAW
+-- ============================================================================
+local function drawDesktopLayout(viewW, viewH)
+  local tm = curClock()
+  local S = max(0.84, min(1.30, min(viewW / 1440, viewH / 840)))
+  local function sc(v) return floor(v * S + 0.5) end
+  local function fs(v) return max(9, v * S) end
+
+  local achs = progression.getAchievements()
+  local compCount, earnedGold = 0, 0
+  for i = 1, #achs do
+    local a = achs[i]
+    if progression.isAchievementUnlocked(a.id) then
+      compCount = compCount + 1
+      earnedGold = earnedGold + (a.rewardGold or 0)
+    end
+  end
+  local totalAchs = max(1, #achs)
+  local pct = floor((compCount / totalAchs) * 100 + 0.5)
+  local heroesAwake = progression.getUnlockedHeroCount()
+
+  -- 1. Cached cosmic backdrop
+  cw.drawCodexBackdrop(viewW, viewH, "achievements")
+
+  -- 2. Unified Chamfered Top Bar (56*S — zero redundant bottom footer!)
+  local hdrH = sc(56)
+  local hdrY = sc(10)
+  local barBottom = hdrY + hdrH
+  local padX = sc(20)
+
+  lg.setColor(6/255, 10/255, 22/255, 0.88)
+  lg.rectangle("fill", 0, 0, viewW, barBottom)
+  lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.24)
+  lg.setLineWidth(1.2)
+  lg.line(0, barBottom, viewW, barBottom)
+  csw.drawFadeRule(padX, barBottom, min(sc(420), viewW * 0.36), COL_LAV, "right_to_left", 0.92)
+  lg.setLineWidth(1)
+
+  -- Left cluster: Chamfered Back Button + Divider + Title
+  local bh = sc(36)
+  local by = hdrY + floor((hdrH - bh) * 0.5)
+  local bCut = sc(6)
+  local altarLbl = theme.utf8Upper(trFallback("contentUI.altarShort", "ALTAR"))
+  local backF = theme.font("cinzel", fs(10.0), 800)
+  local escF = theme.font("outfit", fs(7.6), 800)
+  local escW = escF:getWidth("ESC") + sc(8)
+  local backW = sc(12) + sc(12) + sc(5) + backF:getWidth(altarLbl) + sc(8) + escW + sc(10)
+  local backHit = widgets.registerRect("ach_back", padX, by, backW, bh, closeScreen)
+  if backHit.hovered then
+    lg.setColor(24/255, 22/255, 52/255, 0.96)
+  else
+    lg.setColor(10/255, 16/255, 32/255, 0.94)
+  end
+  theme.drawChamferRect("fill", padX, by, backW, bh, bCut)
+  if backHit.hovered then
+    lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.96)
+  else
+    lg.setColor(180/255, 186/255, 224/255, 0.32)
+  end
+  lg.setLineWidth(1.1)
+  theme.drawChamferRect("line", padX, by, backW, bh, bCut)
+  local bCol = backHit.hovered and COL_WHITE or COL_SLATE
+  vectorIcons.drawNavIcon("chevron_left", padX + sc(15), by + bh * 0.5, sc(12), bCol, 1)
+  lg.setFont(backF)
+  lg.setColor(bCol[1], bCol[2], bCol[3], 1)
+  lg.print(altarLbl, padX + sc(26), by + (bh - backF:getHeight()) * 0.5)
+  local escX = padX + backW - escW - sc(8)
+  local escH = sc(16)
+  local escY = by + floor((bh - escH) * 0.5)
+  lg.setColor(0, 0, 0, 0.48)
+  theme.drawChamferRect("fill", escX, escY, escW, escH, sc(3))
+  lg.setColor(1, 1, 1, 0.18)
+  theme.drawChamferRect("line", escX, escY, escW, escH, sc(3))
+  lg.setFont(escF)
+  lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.95)
+  lg.printf("ESC", escX, escY + (escH - escF:getHeight()) * 0.5, escW, "center")
+
+  local divX = padX + backW + sc(14)
+  lg.setColor(1, 1, 1, 0.12)
+  lg.line(divX, by + sc(6), divX, by + bh - sc(6))
+
+  local titleX = divX + sc(14)
+  local eyF = theme.font("cinzel", fs(7.6), 800)
+  local titleF = theme.font("deco", fs(15.2), 900)
+  local eyTxt = theme.utf8Upper((i18n.t("contentUI.achievementsEyebrow"):match("^[^•]+") or "CÓDICE ANCESTRAL")):gsub("%s+$", "")
+  local titleTxt = theme.utf8Upper(i18n.t("contentUI.achievementGrimoire"))
+  local tBlockH = eyF:getHeight() + sc(1) + titleF:getHeight()
+  local tTopY = hdrY + floor((hdrH - tBlockH) * 0.5)
+  lg.setFont(eyF)
+  lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.90)
+  lg.print(eyTxt, titleX, tTopY)
+  theme.drawShadowedText(titleTxt, titleX, tTopY + eyF:getHeight() + sc(1), nil, titleF, { 1, 1, 1, 1 }, "left", {
+    tracking = 0.8 * S,
+    dropShadow = { dx = 1, dy = 2, alpha = 0.85 },
+    glow = { color = COL_LAV, radius = 2.0, alpha = 0.24, passes = 4 },
+  })
+  local leftClusterEnd = titleX + theme.measureTrackedText(titleTxt, titleF, 0.8 * S)
+
+  -- Right cluster: Passive Meta Telemetry (NO button borders!)
+  local rx = viewW - padX
+  local knF = theme.font("cinzel", fs(12.8), 900)
+  local klF = theme.font("outfit", fs(7.2), 800)
+  local heroValStr = heroesAwake .. "/5"
+  local heroLblStr = theme.utf8Upper(trFallback("contentUI.unitHeroes", "HERÓIS"))
+  local heroIconSz = sc(12)
+  local heroBlockW = heroIconSz + sc(5) + max(knF:getWidth(heroValStr), klF:getWidth(heroLblStr))
+  local hLeft = rx - heroBlockW
+  cw.drawIcon("boss_crown", hLeft + heroIconSz * 0.5, hdrY + hdrH * 0.5, heroIconSz, COL_CYAN, 1)
+  lg.setFont(knF); lg.setColor(COL_CYAN[1], COL_CYAN[2], COL_CYAN[3], 1)
+  lg.print(heroValStr, hLeft + heroIconSz + sc(5), hdrY + hdrH * 0.5 - knF:getHeight() * 0.65)
+  lg.setFont(klF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.92)
+  lg.print(heroLblStr, hLeft + heroIconSz + sc(5), hdrY + hdrH * 0.5 + sc(4))
+
+  local rDiv1 = hLeft - sc(12)
+  lg.setColor(1, 1, 1, 0.12)
+  lg.line(rDiv1, by + sc(6), rDiv1, by + bh - sc(6))
+
+  local soulValStr = "+" .. i18n.formatNumber(earnedGold)
+  local soulLblStr = theme.utf8Upper(i18n.t("contentUI.souls"))
+  local soulBlockW = heroIconSz + sc(5) + max(knF:getWidth(soulValStr), klF:getWidth(soulLblStr))
+  local sLeft = rDiv1 - sc(12) - soulBlockW
+  cw.drawIcon("star5", sLeft + heroIconSz * 0.5, hdrY + hdrH * 0.5, heroIconSz, COL_GOLD, 1)
+  lg.setFont(knF); lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1)
+  lg.print(soulValStr, sLeft + heroIconSz + sc(5), hdrY + hdrH * 0.5 - knF:getHeight() * 0.65)
+  lg.setFont(klF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.92)
+  lg.print(soulLblStr, sLeft + heroIconSz + sc(5), hdrY + hdrH * 0.5 + sc(4))
+
+  local rDiv2 = sLeft - sc(12)
+  lg.setColor(1, 1, 1, 0.12)
+  lg.line(rDiv2, by + sc(6), rDiv2, by + bh - sc(6))
+
+  local compValStr = compCount .. "/" .. #achs
+  local cvF = theme.font("cinzel", fs(11.4), 900)
+  local cpStr = pct .. "%"
+  local cpF = theme.font("mono", fs(8.4), 700)
+  local barMiniW = sc(72)
+  local progBlockW = max(barMiniW + sc(6) + cpF:getWidth(cpStr), cvF:getWidth(compValStr) + sc(6) + klF:getWidth(theme.utf8Upper(i18n.t("contentUI.completedPlural"))))
+  local pLeft = rDiv2 - sc(12) - progBlockW
+  lg.setFont(cvF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
+  lg.print(compValStr, pLeft, hdrY + sc(10))
+  lg.setFont(klF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.92)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.completedPlural")), pLeft + cvF:getWidth(compValStr) + sc(6), hdrY + sc(13))
+  csw.drawLaserBar(pLeft, hdrY + sc(32), barMiniW, sc(6), compCount / totalAchs, { 108/255, 92/255, 231/255 }, COL_LAV)
+  lg.setFont(cpF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.96)
+  lg.print(cpStr, pLeft + barMiniW + sc(6), hdrY + sc(29))
+  local rightClusterStart = pLeft
+
+  -- Center cluster: 2 clean Mode Tabs (MAIOR JORNADA | CONQUISTAS (25))
+  local availTabsW = max(sc(200), (rightClusterStart - sc(14)) - (leftClusterEnd + sc(14)))
+  local mTabF = theme.font("cinzel", fs(9.2), 800)
+  local modeLbl1 = theme.utf8Upper(i18n.t("contentUI.greatestJourney"))
+  local modeLbl2 = theme.utf8Upper(trFallback("contentUI.achievementsShort", "CONQUISTAS")) .. " (" .. tostring(#achs) .. ")"
+  local mPad, mGap, mSide = sc(4), sc(4), sc(14)
+  local mw1 = mSide * 2 + sc(10) + mTabF:getWidth(modeLbl1)
+  local mw2 = mSide * 2 + sc(10) + mTabF:getWidth(modeLbl2)
+  if mw1 + mw2 + mGap + mPad * 2 > availTabsW then
+    local shrink = (availTabsW - mPad * 2 - mGap) / max(1, mw1 + mw2)
+    mw1 = floor(mw1 * shrink)
+    mw2 = floor(mw2 * shrink)
+  end
+  local modeBarW = mw1 + mw2 + mGap + mPad * 2
+  local modeBarH = sc(36)
+  local modeBarX = floor(leftClusterEnd + sc(14) + (availTabsW - modeBarW) * 0.5)
+  local modeBarY = hdrY + floor((hdrH - modeBarH) * 0.5)
+
+  lg.setColor(8/255, 13/255, 26/255, 0.90)
+  theme.drawChamferRect("fill", modeBarX, modeBarY, modeBarW, modeBarH, sc(6))
+  lg.setColor(1, 1, 1, 0.16)
+  lg.setLineWidth(1.0)
+  theme.drawChamferRect("line", modeBarX, modeBarY, modeBarW, modeBarH, sc(6))
+
+  local function drawModeTab(id, tx, tw, lbl, col, isAct, onClick)
+    local ty, th = modeBarY + mPad, modeBarH - mPad * 2
+    local hit = widgets.registerRect(id, tx, ty, tw, th, onClick)
+    if isAct then
+      lg.setColor(col[1] * 0.20 + 0.04, col[2] * 0.20 + 0.04, col[3] * 0.20 + 0.07, 0.96)
+      theme.drawChamferRect("fill", tx, ty, tw, th, sc(4))
+      lg.setColor(col[1], col[2], col[3], 0.88)
+      lg.setLineWidth(1.1)
+      theme.drawChamferRect("line", tx, ty, tw, th, sc(4))
+      lg.setColor(col[1], col[2], col[3], 1)
+      lg.rectangle("fill", tx + sc(6), ty + th - 2.5, tw - sc(12), 2.5)
+    elseif hit.hovered then
+      lg.setColor(1, 1, 1, 0.07)
+      theme.drawChamferRect("fill", tx, ty, tw, th, sc(4))
+    end
+    local dotSpace = sc(9)
+    local maxLW = tw - sc(8) - dotSpace
+    local rw = mTabF:getWidth(lbl)
+    local sxScale = (rw > maxLW) and (maxLW / rw) or 1
+    local sx = tx + (tw - (dotSpace + rw * sxScale)) * 0.5
+    local cy = ty + th * 0.5
+    lg.setColor(col[1], col[2], col[3], isAct and 1 or 0.55)
+    lg.circle("fill", sx + sc(2.5), cy, sc(2.5), 10)
+    lg.setFont(mTabF)
+    if isAct then lg.setColor(1, 1, 1, 1)
+    elseif hit.hovered then lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
+    else lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 1) end
+    lg.print(lbl, sx + dotSpace, cy - mTabF:getHeight() * 0.5, 0, sxScale, 1)
+  end
+
+  drawModeTab("ach_mode_journey", modeBarX + mPad, mw1, modeLbl1, COL_GOLD, activeTab == "JOURNEY", function()
+    if activeTab ~= "JOURNEY" then
+      activeTab = "JOURNEY"
+      audio.play("click", 0.55, { noJitter = true })
+    end
+  end)
+  drawModeTab("ach_mode_codex", modeBarX + mPad + mw1 + mGap, mw2, modeLbl2, COL_LAV, activeTab ~= "JOURNEY", function()
+    if activeTab == "JOURNEY" then
+      activeTab = lastAchTab or "ALL"
+      listScroll = 0
+      scrollToSelected = true
+      audio.play("click", 0.55, { noJitter = true })
+    end
+  end)
+  lg.setLineWidth(1)
+
+  -- 3. Main Body (Widescreen full width — zero dead margins!)
+  local stageW = viewW - padX * 2
+  local bodyY = barBottom + sc(12)
+  local bodyH = viewH - bodyY - sc(14)
+
+  if activeTab == "JOURNEY" then
+    dossierBox.x, dossierBox.y, dossierBox.w, dossierBox.h = 0, 0, 0, 0
+    listBox.x, listBox.y, listBox.w, listBox.h = 0, 0, 0, 0
+    drawJourneyDesktop(padX, bodyY, stageW, bodyH, S, tm)
+    return
+  end
+
+  -- ==========================================================================
+  -- ACHIEVEMENTS MODE: Category Sub-Bar + Sort/Status Controls
+  -- ==========================================================================
+  local subBarH = sc(32)
+  local subY = bodyY
+  local subPad, subGap = sc(3), sc(5)
+
+  -- Right utility controls: Status Filter + Sort Mode
+  local uf = theme.font("outfit", fs(8.2), 800)
+  local statusLbl = statusFilterLabel(statusFilter)
+  local statusW = uf:getWidth(statusLbl) + sc(22)
+  local sortTxt = theme.utf8Upper(trFallback("contentUI.orderPrefix", "ORDEM:")) .. " " .. sortLabel(sortMode)
+  local sortW = uf:getWidth(sortTxt) + sc(22)
+  local utilTotalW = statusW + sc(6) + sortW
+
+  local stX = padX + stageW - statusW
+  local stHit = widgets.registerRect("ach_filter_status", stX, subY, statusW, subBarH, cycleStatusFilter)
+  local stAct = (statusFilter ~= "all")
+  local stCol = (statusFilter == "done") and COL_GREEN or ((statusFilter == "pending") and COL_GOLD or COL_LAV)
+  if stAct then
+    lg.setColor(stCol[1] * 0.22 + 0.03, stCol[2] * 0.22 + 0.04, stCol[3] * 0.22 + 0.06, 0.94)
+  elseif stHit.hovered then
+    lg.setColor(22/255, 28/255, 50/255, 0.94)
+  else
+    lg.setColor(10/255, 16/255, 30/255, 0.90)
+  end
+  theme.drawChamferRect("fill", stX, subY, statusW, subBarH, sc(5))
+  if stAct then lg.setColor(stCol[1], stCol[2], stCol[3], 0.82)
+  elseif stHit.hovered then lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.50)
+  else lg.setColor(1, 1, 1, 0.16) end
+  theme.drawChamferRect("line", stX, subY, statusW, subBarH, sc(5))
+  lg.setFont(uf)
+  if stAct then lg.setColor(stCol[1], stCol[2], stCol[3], 1)
+  else lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 0.96) end
+  lg.printf(statusLbl, stX, subY + (subBarH - uf:getHeight()) * 0.5, statusW, "center")
+
+  local soX = stX - sc(6) - sortW
+  local soHit = widgets.registerRect("ach_sort", soX, subY, sortW, subBarH, cycleSortMode)
+  if soHit.hovered then
+    lg.setColor(24/255, 30/255, 52/255, 0.94)
+  else
+    lg.setColor(10/255, 16/255, 30/255, 0.90)
+  end
+  theme.drawChamferRect("fill", soX, subY, sortW, subBarH, sc(5))
+  if soHit.hovered then lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.72)
+  else lg.setColor(1, 1, 1, 0.16) end
+  theme.drawChamferRect("line", soX, subY, sortW, subBarH, sc(5))
+  lg.setFont(uf)
+  lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.96)
+  lg.printf(sortTxt, soX, subY + (subBarH - uf:getHeight()) * 0.5, sortW, "center")
+
+  -- Left 6 Category Tabs (auto-fit so zero overlap even in long French strings at 720p)
+  local availCatW = stageW - utilTotalW - sc(14)
+  local catF = theme.font("cinzel", fs(8.6), 800)
+  local sumCatW = 0
+  for i = 1, #CAT_TABS do
+    local lbl = theme.utf8Upper(tabLabel(CAT_TABS[i]))
+    local w = sc(20) + sc(9) + catF:getWidth(lbl)
+    _tabWidths[i] = w
+    sumCatW = sumCatW + w + (i < #CAT_TABS and subGap or 0)
+  end
+  if sumCatW + subPad * 2 > availCatW then
+    local shrink = (availCatW - subPad * 2 - subGap * (#CAT_TABS - 1)) / max(1, sumCatW - subGap * (#CAT_TABS - 1))
+    for i = 1, #CAT_TABS do
+      _tabWidths[i] = floor(_tabWidths[i] * shrink)
+    end
+  end
+  local ctx = padX
+  for i = 1, #CAT_TABS do
+    local tid = CAT_TABS[i]
+    local tw = _tabWidths[i]
+    local isAct = (activeTab == tid)
+    local cCol = (tid == "ALL") and COL_LAV or (CAT_COLORS[tid] or COL_LAV)
+    local hit = widgets.registerRect("ach_tab_" .. tid, ctx, subY, tw, subBarH, function()
+      activeTab = tid
+      lastAchTab = tid
+      listScroll = 0
+      scrollToSelected = true
+      audio.play("click", 0.55, { noJitter = true })
+    end)
+    if isAct then
+      lg.setColor(cCol[1] * 0.22 + 0.03, cCol[2] * 0.22 + 0.04, cCol[3] * 0.22 + 0.07, 0.96)
+      theme.drawChamferRect("fill", ctx, subY, tw, subBarH, sc(5))
+      lg.setColor(cCol[1], cCol[2], cCol[3], 0.88)
+      lg.setLineWidth(1.1)
+      theme.drawChamferRect("line", ctx, subY, tw, subBarH, sc(5))
+      lg.setColor(cCol[1], cCol[2], cCol[3], 1)
+      lg.rectangle("fill", ctx + sc(6), subY + subBarH - 2.5, tw - sc(12), 2.5)
+    elseif hit.hovered then
+      lg.setColor(20/255, 26/255, 46/255, 0.86)
+      theme.drawChamferRect("fill", ctx, subY, tw, subBarH, sc(5))
+      lg.setColor(1, 1, 1, 0.22)
+      theme.drawChamferRect("line", ctx, subY, tw, subBarH, sc(5))
+    else
+      lg.setColor(8/255, 13/255, 26/255, 0.84)
+      theme.drawChamferRect("fill", ctx, subY, tw, subBarH, sc(5))
+      lg.setColor(1, 1, 1, 0.12)
+      theme.drawChamferRect("line", ctx, subY, tw, subBarH, sc(5))
+    end
+    local lbl = theme.utf8Upper(tabLabel(tid))
+    local dotSpace = sc(9)
+    local rw = catF:getWidth(lbl)
+    local maxLW = tw - sc(10) - dotSpace
+    local sxScale = (rw > maxLW) and (maxLW / rw) or 1
+    local sx = ctx + (tw - (dotSpace + rw * sxScale)) * 0.5
+    local cy = subY + subBarH * 0.5
+    lg.setColor(cCol[1], cCol[2], cCol[3], isAct and 1 or 0.58)
+    lg.circle("fill", sx + sc(2.4), cy, sc(2.4), 10)
+    lg.setFont(catF)
+    if isAct then lg.setColor(1, 1, 1, 1)
+    elseif hit.hovered then lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
+    else lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 1) end
+    lg.print(lbl, sx + dotSpace, cy - catF:getHeight() * 0.5, 0, sxScale, 1)
+    ctx = ctx + tw + subGap
+  end
+  lg.setLineWidth(1)
+
+  -- ==========================================================================
+  -- 2-PILLAR BENTO: 31% GLORY ROSTER | 69% CONSECRATION ALTAR
+  -- ==========================================================================
+  local gridY = subY + subBarH + sc(10)
+  local gridH = viewH - gridY - sc(14)
+  local colGap = sc(14)
+  local rosW = floor(min(sc(412), max(sc(322), stageW * 0.305)))
+  local rosX, rosY, rosH = padX, gridY, gridH
+  local dosX, dosY, dosW, dosH = padX + rosW + colGap, gridY, stageW - rosW - colGap, gridH
+  listBox.x, listBox.y, listBox.w, listBox.h = rosX, rosY, rosW, rosH
+  dossierBox.x, dossierBox.y, dossierBox.w, dossierBox.h = dosX, dosY, dosW, dosH
+
+  local list = buildFilteredAchievements()
+  local selAch = nil
+  for i = 1, #list do
+    if list[i].id == selectedAchId then selAch = list[i]; break end
+  end
+  if not selAch and list[1] then
+    selAch = list[1]
+    selectedAchId = selAch.id
+  end
+
+  local pCut = sc(10)
+  local pPad = sc(14)
+
+  -- LEFT PILLAR: ROL DE GLÓRIAS & FEITOS
+  lg.setColor(0, 0, 0, 0.52)
+  theme.drawChamferRect("fill", rosX, rosY + 5, rosW, rosH, pCut)
+  lg.setColor(9/255, 14/255, 26/255, 0.90)
+  theme.drawChamferRect("fill", rosX, rosY, rosW, rosH, pCut)
+  lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.24)
+  lg.setLineWidth(1.2)
+  theme.drawChamferRect("line", rosX, rosY, rosW, rosH, pCut)
+  csw.drawFadeRule(rosX + sc(22), rosY + 1.5, rosW - sc(44), COL_LAV, "center", 0.92)
+
+  local phF = theme.font("cinzel", fs(9.8), 900)
+  lg.setFont(phF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.gloryRoster")), rosX + pPad, rosY + sc(11))
+  local cntTxt = tostring(#list) .. " / " .. tostring(#achs)
+  local cf = theme.font("mono", fs(8.4), 700)
+  local cwPill = cf:getWidth(cntTxt) + sc(14)
+  lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.12)
+  theme.drawChamferRect("fill", rosX + rosW - pPad - cwPill, rosY + sc(9), cwPill, sc(18), sc(4))
+  lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.34)
+  theme.drawChamferRect("line", rosX + rosW - pPad - cwPill, rosY + sc(9), cwPill, sc(18), sc(4))
+  lg.setFont(cf); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.98)
+  lg.printf(cntTxt, rosX + rosW - pPad - cwPill, rosY + sc(9) + (sc(18) - cf:getHeight()) * 0.5, cwPill, "center")
+
+  lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.16)
+  lg.line(rosX + pPad, rosY + sc(34), rosX + rosW - pPad, rosY + sc(34))
+
+  local hintH = sc(24)
+  local lx = rosX + pPad
+  local ly = rosY + sc(42)
+  local lw = rosW - pPad * 2
+  local lh = rosY + rosH - hintH - sc(4) - ly
+  local rowH = sc(58)
+  local rowGap = sc(6)
+  local totalH = max(0, #list * (rowH + rowGap) - rowGap)
+  listMaxScroll = max(0, totalH - lh)
+
+  if scrollToSelected and selAch then
+    for idx = 1, #list do
+      if list[idx].id == selAch.id then
+        local topE = (idx - 1) * (rowH + rowGap)
+        if topE < listScroll or topE + rowH > listScroll + lh then
+          listScroll = max(0, min(listMaxScroll, topE - lh * 0.32))
+        end
+        break
+      end
+    end
+    scrollToSelected = false
+  end
+  listScroll = max(0, min(listMaxScroll, listScroll))
+
+  if #list == 0 then
+    theme.drawWrappedText(trFallback("contentUI.noMatchingAchievements", "Nenhuma conquista corresponde a este filtro."), lx + sc(16), ly + lh * 0.42, lw - sc(32), theme.font("outfit", fs(11), 500), COL_MUTED, "center", 3)
+  elseif theme.setSafeScissor(lx - 2, ly, lw + 4, lh) then
+    local cardW = (listMaxScroll > 0) and (lw - sc(8)) or lw
+    local rCut = sc(6)
+    local nameF = theme.font("cinzel", fs(10.0), 800)
+    local pillF = theme.font("outfit", fs(6.8), 800)
+    local rewF  = theme.font("outfit", fs(7.8), 700)
+    local tierMiniF = theme.font("cinzel", fs(7.0), 800)
+    local monoF = theme.font("mono", fs(7.8), 700)
+
+    for idx = 1, #list do
+      local a = list[idx]
+      local ry = ly + (idx - 1) * (rowH + rowGap) - listScroll
+      if ry + rowH >= ly - 2 and ry <= ly + lh + 2 then
+        local prog = _progById[a.id]
+        local isSel = (a.id == selectedAchId)
+        local tc = M.getTierColor(a.tierId)
+        local cCol = CAT_COLORS[a.category] or COL_LAV
+
+        local hy1, hy2 = max(ly, ry), min(ly + lh, ry + rowH)
+        local hit = (hy2 > hy1) and widgets.registerRect("ach_row_" .. a.id, lx, hy1, cardW, hy2 - hy1, function()
+          if pointerDragMoved <= 10 and selectedAchId ~= a.id then
+            selectedAchId = a.id
+            achHeroFacing = 1
+            audio.play("click", 0.50, { noJitter = true })
+          end
+        end) or { hovered = false }
+
+        -- Calm Neo-Arcane surfaces: tier-accented obsidian (NO neon green wall!)
+        if isSel then
+          lg.setColor(tc[1] * 0.16 + 0.04, tc[2] * 0.16 + 0.05, tc[3] * 0.16 + 0.10, 0.96)
+          theme.drawChamferRect("fill", lx, ry, cardW, rowH, rCut)
+          lg.setColor(tc[1], tc[2], tc[3], 0.96)
+          lg.setLineWidth(1.3)
+          theme.drawChamferRect("line", lx, ry, cardW, rowH, rCut)
+          lg.setColor(tc[1], tc[2], tc[3], 1)
+          lg.rectangle("fill", lx, ry + rCut, 3.2, max(8, rowH - rCut * 2))
+        elseif prog.unlocked then
+          if hit.hovered then
+            lg.setColor(22/255, 28/255, 48/255, 0.92)
+          else
+            lg.setColor(12/255, 17/255, 29/255, 0.86)
+          end
+          theme.drawChamferRect("fill", lx, ry, cardW, rowH, rCut)
+          lg.setColor(tc[1], tc[2], tc[3], hit.hovered and 0.62 or 0.26)
+          lg.setLineWidth(1.0)
+          theme.drawChamferRect("line", lx, ry, cardW, rowH, rCut)
+          lg.setColor(tc[1], tc[2], tc[3], 0.72)
+          lg.rectangle("fill", lx, ry + rCut + 2, 2.2, max(6, rowH - (rCut + 2) * 2))
+        else
+          if hit.hovered then
+            lg.setColor(19/255, 24/255, 42/255, 0.86)
+          else
+            lg.setColor(10/255, 13/255, 24/255, 0.64)
+          end
+          theme.drawChamferRect("fill", lx, ry, cardW, rowH, rCut)
+          lg.setColor(1, 1, 1, hit.hovered and 0.24 or 0.08)
+          lg.setLineWidth(1.0)
+          theme.drawChamferRect("line", lx, ry, cardW, rowH, rCut)
+        end
+        lg.setLineWidth(1)
+
+        -- Icon socket
+        local avSz = sc(38)
+        local ax, ay = lx + sc(9), ry + floor((rowH - avSz) * 0.5)
+        lg.setColor(5/255, 8/255, 16/255, 0.92)
+        theme.drawChamferRect("fill", ax, ay, avSz, avSz, sc(5))
+        if prog.unlocked then
+          lg.setColor(tc[1], tc[2], tc[3], isSel and 0.92 or 0.48)
+          lg.setLineWidth(1.2)
+        else
+          lg.setColor(1, 1, 1, isSel and 0.42 or 0.14)
+          lg.setLineWidth(1.0)
+        end
+        theme.drawChamferRect("line", ax, ay, avSz, avSz, sc(5))
+        cw.drawIcon(a.icon or "trophy", ax + avSz * 0.5, ay + avSz * 0.5, sc(16), prog.unlocked and (isSel and COL_WHITE or tc) or COL_MUTED, prog.unlocked and 1 or 0.70)
+
+        local ix2 = ax + avSz + sc(10)
+        local rightEdge = lx + cardW - sc(9)
+
+        -- Top-right: Checkmark (if done) + Category badge (only on ALL tab)
+        local topRightUsed = 0
+        if prog.unlocked then
+          cw.drawIcon("check", rightEdge - sc(6), ry + sc(15), sc(10), COL_GREEN, 1)
+          topRightUsed = sc(16)
+        end
+        if activeTab == "ALL" then
+          local cTxt = theme.utf8Upper(catShort(a.category))
+          local cpW = pillF:getWidth(cTxt) + sc(10)
+          local cpX = rightEdge - topRightUsed - cpW
+          local cpY = ry + sc(8)
+          lg.setColor(cCol[1], cCol[2], cCol[3], 0.12)
+          theme.drawChamferRect("fill", cpX, cpY, cpW, sc(14), sc(3))
+          lg.setColor(cCol[1], cCol[2], cCol[3], 0.36)
+          theme.drawChamferRect("line", cpX, cpY, cpW, sc(14), sc(3))
+          lg.setFont(pillF); lg.setColor(cCol[1], cCol[2], cCol[3], 0.96)
+          lg.printf(cTxt, cpX, cpY + (sc(14) - pillF:getHeight()) * 0.5, cpW, "center")
+          topRightUsed = topRightUsed + cpW + sc(6)
+        end
+
+        -- Auto-fitted title (ZERO overlap with badges!)
+        local titleMaxW = max(sc(50), rightEdge - topRightUsed - ix2 - sc(4))
+        local titleStr = theme.utf8Upper(i18n.t("achievements." .. a.id .. ".title"))
+        local tr, tg, tb = COL_SLATE[1], COL_SLATE[2], COL_SLATE[3]
+        if isSel then tr, tg, tb = 1, 1, 1
+        elseif prog.unlocked then tr, tg, tb = COL_TEXT[1], COL_TEXT[2], COL_TEXT[3] end
+        printAutoFit(nameF, titleStr, ix2, ry + sc(8), titleMaxW, tr, tg, tb, 1, "left")
+
+        if prog.unlocked then
+          -- Clean bottom metadata row (reward left + tier label right — no neon bar!)
+          local rwY = ry + rowH - sc(22)
+          if a.heroKey then
+            local hNm = firstPart(i18n.t("achievements." .. a.id .. ".heroTitle"))
+            cw.drawIcon("keystone", ix2 + sc(5), rwY + sc(7), sc(9.5), COL_LAV, 0.96)
+            lg.setFont(rewF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.96)
+            lg.print(hNm, ix2 + sc(14), rwY + sc(7) - rewF:getHeight() * 0.5)
+          else
+            local rTxt = i18n.t("contentUI.soulsReward", { value1 = i18n.formatNumber(a.rewardGold or 0) })
+            cw.drawIcon("soul_coin", ix2 + sc(5), rwY + sc(7), sc(9.5), COL_GOLD, 0.96)
+            lg.setFont(rewF); lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.96)
+            lg.print(rTxt, ix2 + sc(14), rwY + sc(7) - rewF:getHeight() * 0.5)
+          end
+          local tTxt = tierLabel(a.tierId)
+          printAutoFit(tierMiniF, tTxt, rightEdge - sc(90), rwY + sc(7) - tierMiniF:getHeight() * 0.5, sc(90), tc[1], tc[2], tc[3], 0.88, "right")
+        else
+          -- Pending: crisp laser progress bar + percentage + fraction
+          local railY = ry + sc(29)
+          local pctStr = tostring(floor(prog.ratio * 100 + 0.5)) .. "%"
+          local pctW = monoF:getWidth(pctStr) + sc(6)
+          local railW = max(sc(40), rightEdge - ix2 - pctW)
+          csw.drawLaserBar(ix2, railY, railW, sc(5.5), prog.ratio, { 108/255, 92/255, 231/255 }, COL_CYAN)
+          lg.setFont(monoF); lg.setColor(COL_CYAN[1], COL_CYAN[2], COL_CYAN[3], 0.92)
+          lg.printf(pctStr, rightEdge - pctW, railY - sc(3), pctW, "right")
+
+          local rwY = ry + rowH - sc(18)
+          if a.heroKey then
+            local hNm = firstPart(i18n.t("achievements." .. a.id .. ".heroTitle"))
+            lg.setFont(rewF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.82)
+            lg.print(hNm, ix2, rwY)
+          else
+            local rTxt = i18n.t("contentUI.soulsReward", { value1 = i18n.formatNumber(a.rewardGold or 0) })
+            lg.setFont(rewF); lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.86)
+            lg.print(rTxt, ix2, rwY)
+          end
+          printAutoFit(monoF, formatAchievementFraction(a, prog), rightEdge - sc(110), rwY, sc(110), COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.94, "right")
+        end
+      end
+    end
+
+    -- Slim scrollbar with track
+    if listMaxScroll > 0 then
+      local sbH = max(sc(28), (lh - 4) * (lh / totalH))
+      local sbY = ly + 2 + (listScroll / listMaxScroll) * (lh - 4 - sbH)
+      lg.setColor(1, 1, 1, 0.08)
+      lg.rectangle("fill", lx + lw - 3, ly, 3.5, lh, 2, 2)
+      lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.66)
+      lg.rectangle("fill", lx + lw - 3, sbY, 3.5, sbH, 2, 2)
+    end
+    theme.setSafeScissor()
+  end
+
+  local hLbl = theme.utf8Upper(trFallback("contentUI.navHintAch", "↑ / ↓ NAVEGAR  •  TAB ABA"))
+  local hf = theme.font("outfit", fs(7.6), 700)
+  lg.setFont(hf); lg.setColor(COL_DIM[1], COL_DIM[2], COL_DIM[3], 0.92)
+  lg.printf(hLbl, rosX + pPad, rosY + rosH - hintH + sc(4), rosW - pPad * 2, "center")
+
+  -- ==========================================================================
+  -- RIGHT PILLAR: ALTAR DE CONSAGRAÇÃO (Full height — zero dead abyss!)
+  -- ==========================================================================
+  if not selAch then return end
+  local prog = _progById[selAch.id] or progression.getAchievementProgress(selAch)
+  local tc = M.getTierColor(selAch.tierId)
+  local tLbl = tierLabel(selAch.tierId)
+  local cCol = CAT_COLORS[selAch.category] or COL_LAV
+
+  lg.setColor(0, 0, 0, 0.52)
+  theme.drawChamferRect("fill", dosX, dosY + 5, dosW, dosH, pCut)
+  lg.setColor(9/255, 14/255, 26/255, 0.92)
+  theme.drawChamferRect("fill", dosX, dosY, dosW, dosH, pCut)
+  lg.setColor(tc[1], tc[2], tc[3], prog.unlocked and 0.34 or 0.22)
+  lg.setLineWidth(1.2)
+  theme.drawChamferRect("line", dosX, dosY, dosW, dosH, pCut)
+  csw.drawFadeRule(dosX + sc(22), dosY + 1.5, dosW - sc(44), tc, "center", 0.92)
+
+  local dx = dosX + pPad
+  local dy = dosY + pPad
+  local dw = dosW - pPad * 2
+  local innerH = dosH - pPad * 2
+  local secGap = sc(12)
+
+  -- 1. Top Half (~50%): Consecration Chamber
+  local stageH = floor(innerH * 0.50)
+  drawAchievementChamberVisual(selAch, prog, dx, dy, dw, stageH, S, tm)
+
+  -- Overlay Top-Left: SINGLE Category Badge
+  local catPillTxt = theme.utf8Upper(catFull(selAch.category))
+  local cpF = theme.font("cinzel", fs(8.4), 800)
+  local cpW = sc(12) + cpF:getWidth(catPillTxt) + sc(12)
+  local cpH = sc(24)
+  lg.setColor(6/255, 10/255, 18/255, 0.88)
+  theme.drawChamferRect("fill", dx + sc(12), dy + sc(12), cpW, cpH, sc(4))
+  lg.setColor(cCol[1], cCol[2], cCol[3], 0.68)
+  lg.setLineWidth(1.1)
+  theme.drawChamferRect("line", dx + sc(12), dy + sc(12), cpW, cpH, sc(4))
+  lg.setFont(cpF); lg.setColor(cCol[1], cCol[2], cCol[3], 1)
+  lg.printf(catPillTxt, dx + sc(12), dy + sc(12) + (cpH - cpF:getHeight()) * 0.5, cpW, "center")
+
+  -- Overlay Top-Right: SINGLE Status Badge (+ Rotate button for Hero achievements)
+  local spTxt = theme.utf8Upper(prog.unlocked and i18n.t("contentUI.gloriousCompletion") or i18n.t("contentUI.inProgress"))
+  local spCol = prog.unlocked and COL_GREEN or COL_GOLD
+  local spF = theme.font("outfit", fs(8.2), 800)
+  local spW = sc(10) + sc(12) + sc(5) + spF:getWidth(spTxt) + sc(10)
+  local spX = dx + dw - spW - sc(12)
+  lg.setColor(6/255, 10/255, 18/255, 0.90)
+  theme.drawChamferRect("fill", spX, dy + sc(12), spW, cpH, sc(4))
+  lg.setColor(spCol[1], spCol[2], spCol[3], 0.68)
+  theme.drawChamferRect("line", spX, dy + sc(12), spW, cpH, sc(4))
+  cw.drawIcon(prog.unlocked and "check" or "timer", spX + sc(13), dy + sc(12) + cpH * 0.5, sc(10), spCol, 1)
+  lg.setFont(spF); lg.setColor(spCol[1], spCol[2], spCol[3], 1)
+  lg.print(spTxt, spX + sc(23), dy + sc(12) + (cpH - spF:getHeight()) * 0.5)
+
+  if selAch.heroKey then
+    local rotF = theme.font("cinzel", max(8.5, 7.6 * S), 800)
+    local rotLbl = theme.utf8Upper(i18n.t("characterSelect.rotate"))
+    local rotW = sc(20) + rotF:getWidth(rotLbl) + sc(12)
+    drawRotateButton("ach_hero_flip", dx + dw - sc(12) - rotW, dy + sc(12) + cpH + sc(7), rotW, sc(23), sc(4), tc, S, function()
+      achHeroFacing = -achHeroFacing
+      audio.play("click", 0.45, { noJitter = true })
+    end)
+  end
+
+  -- Overlay Bottom: Monumental Title + SINGLE Tier Badge + Description
+  local nmF = theme.font("deco", fs(22), 900)
+  local descF = theme.font("outfit", fs(11.4), 500)
+  local aName = theme.utf8Upper(i18n.t("achievements." .. selAch.id .. ".title"))
+  local descStr = i18n.t("achievements." .. selAch.id .. ".description", { target = i18n.formatNumber(prog.target) })
+
+  local tierF = theme.font("cinzel", fs(8.8), 800)
+  local tbW = tierF:getWidth(tLbl) + sc(22)
+  local tbH = sc(24)
+  local descBottomY = dy + stageH - sc(14)
+  local _, dLines = descF:getWrap(descStr, dw - sc(32))
+  local descBlockH = min(2, max(1, #dLines)) * descF:getHeight() * 1.25
+  local descY = descBottomY - descBlockH
+  local titleY = descY - nmF:getHeight() - sc(5)
+  local maxTitleW = dw - tbW - sc(44)
+  local rawNW = theme.measureTrackedText(aName, nmF, 0.9 * S)
+  if rawNW > maxTitleW then
+    local sx = maxTitleW / rawNW
+    lg.setFont(nmF)
+    lg.setColor(0, 0, 0, 0.88); lg.print(aName, dx + sc(18), titleY + 2, 0, sx, 1)
+    lg.setColor(prog.unlocked and tc[1] or 1, prog.unlocked and tc[2] or 1, prog.unlocked and tc[3] or 1, 1)
+    lg.print(aName, dx + sc(16), titleY, 0, sx, 1)
+  else
+    theme.drawShadowedText(aName, dx + sc(16), titleY, maxTitleW, nmF, prog.unlocked and { tc[1], tc[2], tc[3], 1 } or { 1, 1, 1, 1 }, "left", {
+      tracking = 0.9 * S,
+      dropShadow = { dx = 2, dy = 2, alpha = 0.90 },
+      glow = { color = tc, radius = 2.8, alpha = 0.30, passes = 4 },
+    })
+  end
+
+  local tbX = dx + dw - tbW - sc(14)
+  local tbY = titleY + floor((nmF:getHeight() - tbH) * 0.5)
+  lg.setColor(6/255, 10/255, 18/255, 0.86)
+  theme.drawChamferRect("fill", tbX, tbY, tbW, tbH, sc(4))
+  lg.setColor(tc[1], tc[2], tc[3], 0.72)
+  lg.setLineWidth(1.1)
+  theme.drawChamferRect("line", tbX, tbY, tbW, tbH, sc(4))
+  lg.setFont(tierF); lg.setColor(tc[1], tc[2], tc[3], 1)
+  lg.printf(tLbl, tbX, tbY + (tbH - tierF:getHeight()) * 0.5, tbW, "center")
+
+  theme.drawWrappedText(descStr, dx + sc(16), descY, dw - sc(32), descF, COL_BODY, "left", 2)
+
+  -- 2. Middle Strip (~15%): Progress & Rewards Bar
+  local stripY = dy + stageH + secGap
+  local stripH = max(sc(66), floor(innerH * 0.145))
+  local cCut = sc(8)
+  lg.setColor(10/255, 16/255, 30/255, 0.88)
+  theme.drawChamferRect("fill", dx, stripY, dw, stripH, cCut)
+  lg.setColor(tc[1], tc[2], tc[3], 0.28)
+  lg.setLineWidth(1.1)
+  theme.drawChamferRect("line", dx, stripY, dw, stripH, cCut)
+  lg.setColor(tc[1], tc[2], tc[3], 0.84)
+  lg.rectangle("fill", dx, stripY + cCut + 1, 3, max(8, stripH - (cCut + 1) * 2))
+
+  local progSecW = floor(dw * 0.54)
+  local rewSecW = floor(dw * 0.23)
+  local unlSecW = dw - progSecW - rewSecW
+  local sLblF = theme.font("outfit", fs(7.8), 800)
+  local sValF = theme.font("cinzel", fs(12.6), 900)
+  local sMonoF = theme.font("mono", fs(10.0), 700)
+
+  -- Left section: Human-readable requirement + laser progress bar
+  local pPad = sc(16)
+  local reqStr = formatAchievementRequirement(selAch, prog)
+  local fracStr = formatAchievementFraction(selAch, prog)
+  local pctTxt = tostring(floor(prog.ratio * 100 + 0.5)) .. "%"
+  lg.setFont(sLblF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.96)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.progress")) .. "  •  " .. theme.utf8Upper(reqStr), dx + pPad, stripY + sc(12))
+  printAutoFit(sMonoF, fracStr .. "  (" .. pctTxt .. ")", dx + pPad, stripY + sc(11), progSecW - pPad * 2, prog.unlocked and COL_GREEN[1] or COL_CYAN[1], prog.unlocked and COL_GREEN[2] or COL_CYAN[2], prog.unlocked and COL_GREEN[3] or COL_CYAN[3], 1, "right")
+  csw.drawLaserBar(dx + pPad, stripY + floor(stripH * 0.56), progSecW - pPad * 2, sc(10), prog.ratio, prog.unlocked and { 46/255, 204/255, 113/255 } or { 108/255, 92/255, 231/255 }, prog.unlocked and COL_GREEN or COL_CYAN)
+
+  -- Dividers
+  lg.setColor(1, 1, 1, 0.09)
+  lg.line(dx + progSecW, stripY + sc(12), dx + progSecW, stripY + stripH - sc(12))
+  lg.line(dx + progSecW + rewSecW, stripY + sc(12), dx + progSecW + rewSecW, stripY + stripH - sc(12))
+
+  -- Center section: Reward
+  local rwX = dx + progSecW + sc(14)
+  local sLblY = stripY + sc(12)
+  local sLblMidY = sLblY + sLblF:getHeight() * 0.5
+  local sValY = stripY + floor(stripH * 0.52) - sc(2)
+  cw.drawIcon("soul_coin", rwX + sc(6), sLblMidY, sc(11), COL_GOLD, 1)
+  lg.setFont(sLblF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.96)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.reward")), rwX + sc(16), sLblY)
+  local rewStr = i18n.t("contentUI.soulsReward", { value1 = i18n.formatNumber(selAch.rewardGold or 0) })
+  printAutoFit(sValF, rewStr, rwX, sValY, rewSecW - sc(24), COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1, "left")
+
+  -- Right section: Unlock
+  local ulX = dx + progSecW + rewSecW + sc(14)
+  local unlCol = selAch.heroKey and COL_LAV or COL_MUTED
+  cw.drawIcon("keystone", ulX + sc(6), sLblMidY, sc(11), selAch.heroKey and COL_LAV or COL_PURPLE, 1)
+  lg.setFont(sLblF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 0.96)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.unlock")), ulX + sc(16), sLblY)
+  local unlStr = selAch.heroKey and firstPart(i18n.t("achievements." .. selAch.id .. ".heroTitle")) or i18n.t("contentUI.glory")
+  printAutoFit(sValF, unlStr, ulX, sValY, unlSecW - sc(24), unlCol[1], unlCol[2], unlCol[3], 1, "left")
+
+  -- 3. Bottom Area (~35%): 2-Column Lore & Tactics Grid (fills full height!)
+  local botY = stripY + stripH + secGap
+  local botH = (dosY + dosH - pPad) - botY
+  local botGap = sc(12)
+  local leftW = floor((dw - botGap) * 0.50)
+  local rightW = dw - botGap - leftW
+  local rightX = dx + leftW + botGap
+
+  local function drawInfoColumn(cx, cy, w, h, accentCol, iconKind, titleStr, statusOk, statusTxt, statusCol, bodyTxt, isItalic)
+    lg.setColor(10/255, 16/255, 30/255, 0.86)
+    theme.drawChamferRect("fill", cx, cy, w, h, cCut)
+    lg.setColor(accentCol[1], accentCol[2], accentCol[3], 0.30)
+    lg.setLineWidth(1.1)
+    theme.drawChamferRect("line", cx, cy, w, h, cCut)
+    lg.setColor(accentCol[1], accentCol[2], accentCol[3], 0.86)
+    lg.rectangle("fill", cx, cy + cCut + 1, 3, max(8, h - (cCut + 1) * 2))
+
+    cw.drawIcon(iconKind, cx + sc(18), cy + sc(18), sc(13), accentCol, 1)
+    local hF = theme.font("cinzel", fs(9.2), 900)
+    printAutoFit(hF, theme.utf8Upper(titleStr), cx + sc(30), cy + sc(18) - hF:getHeight() * 0.5, w - sc(160), COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 0.98, "left")
+
+    local sf = theme.font("outfit", fs(7.8), 800)
+    local stClean = theme.utf8Upper(statusTxt)
+    local sW = sf:getWidth(stClean) + sc(22)
+    local sH = sc(18)
+    local sX = cx + w - sW - sc(12)
+    local sY = cy + sc(9)
+    lg.setColor(statusCol[1], statusCol[2], statusCol[3], 0.14)
+    theme.drawChamferRect("fill", sX, sY, sW, sH, sc(3))
+    lg.setColor(statusCol[1], statusCol[2], statusCol[3], 0.44)
+    theme.drawChamferRect("line", sX, sY, sW, sH, sc(3))
+    cw.drawIcon(statusOk and (iconKind == "sword" and "sparkle" or "check") or "lock", sX + sc(8), sY + sH * 0.5, sc(9), statusCol, 1)
+    lg.setFont(sf); lg.setColor(statusCol[1], statusCol[2], statusCol[3], 1)
+    lg.print(stClean, sX + sc(16), sY + (sH - sf:getHeight()) * 0.5)
+
+    lg.setColor(1, 1, 1, 0.08)
+    lg.line(cx + sc(12), cy + sc(33), cx + w - sc(12), cy + sc(33))
+
+    local bF = theme.font(isItalic and "italic" or "outfit", fs(12.0), isItalic and 400 or 500)
+    local maxLines = max(2, floor((h - sc(54)) / (bF:getHeight() * 1.32)))
+    theme.drawWrappedText(bodyTxt, cx + sc(16), cy + sc(45), w - sc(32), bF, isItalic and { 216/255, 226/255, 240/255, 0.96 } or COL_BODY, "left", maxLines)
+  end
+
+  local loreTxt = "“" .. i18n.t("achievements." .. selAch.id .. ".lore") .. "”"
+  drawInfoColumn(
+    dx, botY, leftW, botH, COL_GOLD, "scroll",
+    i18n.t("contentUI.ancestralLore"),
+    prog.unlocked,
+    prog.unlocked and i18n.t("contentUI.immortalized") or i18n.t("contentUI.onTrial"),
+    prog.unlocked and COL_GREEN or COL_GOLD,
+    loreTxt, true
+  )
+  drawInfoColumn(
+    rightX, botY, rightW, botH, COL_CYAN, "sword",
+    i18n.t("contentUI.combatGuidance"),
+    true,
+    i18n.t("contentUI.recommendation"),
+    COL_CYAN,
+    i18n.t("achievements." .. selAch.id .. ".tactics"), false
+  )
+  lg.setLineWidth(1)
+end
+
+-- ============================================================================
+-- MOBILE PORTRAIT (< 720px — Legacy layout preserved with data/i18n fixes)
+-- ============================================================================
+local function drawJourneyMonumentMobile(bx, by, bw, bh, tm)
+  local best = progression.getBestRun()
   cw.fillGradRoundRect(bx, by, bw, bh, 12, cw.GRAD_PILLAR_ACH, bx + bw * 0.5, by + bh * 0.15, 0, bx + bw * 0.5, by + bh * 0.15, max(bw, bh) * 0.78)
   lg.setColor(162/255, 155/255, 254/255, 0.28)
   lg.setLineWidth(1.2)
   lg.rectangle("line", bx, by, bw, bh, 12, 12)
   lg.setLineWidth(1)
 
-  local pPadX, pPadY, pHdrH = isMobile and 8 or 14, isMobile and 6 or 9, isMobile and 18 or 24
-  local phF = theme.font("cinzel", isMobile and 8.0 or 10.0, 800)
+  local pPadX, pPadY, pHdrH = 8, 6, 18
+  local phF = theme.font("cinzel", 8.0, 800)
   lg.setFont(phF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
-  lg.print(i18n.t("contentUI.recordShrine"):upper(), bx + pPadX, by + pPadY + (pHdrH - phF:getHeight()) * 0.5 - 2)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.recordShrine")), bx + pPadX, by + pPadY + (pHdrH - phF:getHeight()) * 0.5 - 2)
 
-  local arcTxt = i18n.t("contentUI.supremeArcana"):upper()
-  local af = theme.font("cinzel", isMobile and 7.2 or 8.5, 800)
+  local arcTxt = theme.utf8Upper(i18n.t("contentUI.supremeArcana"))
+  local af = theme.font("cinzel", 7.2, 800)
   local awW = af:getWidth(arcTxt) + 16
-  local awH = isMobile and 15 or 18
+  local awH = 15
   cw.drawChamferPanel(bx + bw - pPadX - awW, by + pPadY + (pHdrH - awH) * 0.5 - 2, awW, awH, 4, { 255/255, 209/255, 102/255, 0.14 }, { 255/255, 209/255, 102/255, 0.55 }, 1, nil)
   lg.setFont(af); lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1)
   lg.printf(arcTxt, bx + bw - pPadX - awW, by + pPadY + (pHdrH - awH) * 0.5 - 2 + (awH - af:getHeight()) * 0.5, awW, "center")
@@ -259,9 +2083,9 @@ local function drawJourneyMonument(bx, by, bw, bh, isMobile, tm)
     lg.circle("line", cx, cy, 26, 28)
     cw.drawIcon("soul_coin", cx, cy, 24, COL_DIM, 0.9)
     lg.setFont(theme.font("cinzel", 9.0, 800)); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
-    lg.printf(i18n.t("contentUI.monument"):upper(), mx + 20, cy + 38, mw - 40, "center")
-    lg.setFont(theme.font("deco", isMobile and 14 or 18, 900)); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
-    lg.printf(i18n.t("contentUI.noChronicle"):upper(), mx + 20, cy + 54, mw - 40, "center")
+    lg.printf(theme.utf8Upper(i18n.t("contentUI.monument")), mx + 20, cy + 38, mw - 40, "center")
+    lg.setFont(theme.font("deco", 14, 900)); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
+    lg.printf(theme.utf8Upper(i18n.t("contentUI.noChronicle")), mx + 20, cy + 54, mw - 40, "center")
     theme.drawWrappedText(i18n.t("contentUI.chronicleHint"), mx + 40, cy + 82, mw - 80, theme.font("outfit", 11, 400), COL_DIM, "center", 3)
     return
   end
@@ -270,342 +2094,181 @@ local function drawJourneyMonument(bx, by, bw, bh, isMobile, tm)
   local frameCol = isVic and { 241/255, 196/255, 15/255 } or { 231/255, 76/255, 60/255 }
   local cardBd = isVic and { 212/255, 175/255, 55/255 } or { 192/255, 57/255, 43/255 }
   local hk = best.heroKey or "KNIGHT"
-  local hr, hg, hb = theme.hexToRgb(theme.HERO_COLORS[hk] or "#f1c40f", 1)
+  local hc = _heroColors[hk] or COL_GOLD
   local cDef = heroIndex.getCharacter(hk)
 
-  -- Monument Inner Gold/Crimson Box
   cw.fillGradRoundRect(mx, my, mw, mh, 12, cw.GRAD_MONUMENT, mx + mw * 0.5, my + mh * 0.10, 0, mx + mw * 0.5, my + mh * 0.5, max(mw, mh) * 0.72)
   lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.54)
   lg.setLineWidth(1.5)
   lg.rectangle("line", mx, my, mw, mh, 12, 12)
   lg.setLineWidth(1)
 
-  local iPad = isMobile and 10 or 18
-  local topH = isMobile and 34 or 42
+  local iPad = 10
+  local topH = 34
   local ix, iy, iw = mx + iPad, my + iPad * 0.75, mw - iPad * 2
 
-  -- Monument Header Row
-  local pulseG = 0.72 + 0.28 * sin(tm * 2.5)
-  lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.35 * pulseG)
-  lg.circle("fill", ix + 5, iy + 16, 8, 14)
   lg.setColor(frameCol[1], frameCol[2], frameCol[3], 1)
   lg.circle("fill", ix + 5, iy + 16, 4.2, 14)
-
-  lg.setFont(theme.font("cinzel", isMobile and 7.0 or 8.2, 800))
+  lg.setFont(theme.font("cinzel", 7.0, 800))
   lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
-  lg.print(i18n.t("contentUI.recordSanctuary"):upper(), ix + 18, iy + 2)
-  lg.setFont(theme.font("cinzel", isMobile and 12 or 16, 900))
+  lg.print(theme.utf8Upper(i18n.t("contentUI.recordSanctuary")), ix + 18, iy + 2)
+  lg.setFont(theme.font("cinzel", 12, 900))
   lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1)
-  lg.print(i18n.t("contentUI.monument"):upper(), ix + 18, iy + (isMobile and 12 or 14))
+  lg.print(theme.utf8Upper(i18n.t("contentUI.monument")), ix + 18, iy + 12)
 
-  -- Date chip & Victory/Defeat badge (top-right)
-  local fateTxt = (isVic and i18n.t("content.record.victory") or i18n.t("content.record.defeat")):upper()
-  local fF = theme.font("cinzel", isMobile and 9.0 or 11.5, 900)
-  local fW = 14 + 14 + 6 + fF:getWidth(fateTxt) + 12
-  local fH = isMobile and 24 or 28
+  local fateTxt = theme.utf8Upper(isVic and i18n.t("content.record.victory") or i18n.t("content.record.defeat"))
+  local fF = theme.font("cinzel", 9.0, 900)
+  local fW = 34 + fF:getWidth(fateTxt) + 12
+  local fH = 24
   local fX = ix + iw - fW
   local fY = iy + (topH - fH) * 0.5 - 2
   lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.22)
   lg.rectangle("fill", fX, fY, fW, fH, 6, 6)
   lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.95)
-  lg.setLineWidth(1.2)
   lg.rectangle("line", fX, fY, fW, fH, 6, 6)
-  lg.setLineWidth(1)
   cw.drawIcon(isVic and "boss_crown" or "skull", fX + 16, fY + fH * 0.5, 13, isVic and COL_GOLD or COL_RUBY_L, 1)
-  lg.setFont(fF); lg.setColor(isVic and COL_GOLD[1] or COL_RUBY_L[1], isVic and COL_GOLD[2] or COL_RUBY_L[2], isVic and COL_GOLD[3] or COL_RUBY_L[3], 1)
+  lg.setFont(fF); lg.setColor(isVic and COL_GOLD or COL_RUBY_L)
   lg.print(fateTxt, fX + 27, fY + (fH - fF:getHeight()) * 0.5)
-
-  if not isMobile then
-    local dateStr = best.date or "14/12/2026"
-    local dTxt = i18n.t("contentUI.recordedOn", { value1 = dateStr })
-    local dF = theme.font("outfit", 10.5, 500)
-    local dW = 12 + 12 + 6 + dF:getWidth(dTxt) + 10
-    local dH = 26
-    local dX = fX - 10 - dW
-    local dY = fY + 1
-    lg.setColor(162/255, 155/255, 254/255, 0.12)
-    lg.rectangle("fill", dX, dY, dW, dH, 6, 6)
-    lg.setColor(162/255, 155/255, 254/255, 0.28)
-    lg.rectangle("line", dX, dY, dW, dH, 6, 6)
-    cw.drawIcon("timer", dX + 14, dY + dH * 0.5, 11, COL_LAV, 1)
-    lg.setFont(dF); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
-    lg.print(dTxt, dX + 24, dY + (dH - dF:getHeight()) * 0.5)
-  end
 
   local divY = iy + topH
   lg.setColor(frameCol[1], frameCol[2], frameCol[3], 0.28)
   lg.line(ix, divY, ix + iw, divY)
 
-  -- Main Split: Left Tarot Card | Right Details
-  local gY = divY + (isMobile and 8 or 14)
+  local gY = divY + 8
   local gH = my + mh - iPad * 0.85 - gY
-  local tW = isMobile and iw or min(334, floor(iw * 0.285))
-  local tH = isMobile and 170 or gH
-  local rx = isMobile and ix or (ix + tW + 22)
-  local ry = isMobile and (gY + tH + 10) or gY
-  local rw = isMobile and iw or (iw - tW - 22)
-  local rh = isMobile and (gH - tH - 10) or gH
+  local tH = 170
+  local rx, ry, rw = ix, gY + tH + 10, iw
 
-  -- LEFT: TAROT HERO CARD
-  cw.fillGradRoundRect(ix, gY, tW, tH, 12, cw.GRAD_TAROT_CARD, ix + tW * 0.5, gY + tH * 0.15, 0, ix + tW * 0.5, gY + tH * 0.5, max(tW, tH) * 0.72)
+  cw.fillGradRoundRect(ix, gY, iw, tH, 12, cw.GRAD_TAROT_CARD, ix + iw * 0.5, gY + tH * 0.15, 0, ix + iw * 0.5, gY + tH * 0.5, max(iw, tH) * 0.72)
   lg.setColor(cardBd[1], cardBd[2], cardBd[3], 0.98)
   lg.setLineWidth(2.0)
-  lg.rectangle("line", ix, gY, tW, tH, 12, 12)
+  lg.rectangle("line", ix, gY, iw, tH, 12, 12)
   lg.setLineWidth(1)
+  cw.drawTarotPedestal(ix + 10, gY + 10, 128, tH - 20, hk, isVic, tm)
+  lg.setFont(theme.font("cinzel", 7.8, 800)); lg.setColor(cardBd[1], cardBd[2], cardBd[3], 1)
+  lg.print(theme.utf8Upper(stripStars(i18n.t("contentUI.supremeCodex"))), ix + 150, gY + 26)
+  lg.setFont(theme.font("deco", 18, 900)); lg.setColor(hc[1], hc[2], hc[3], 1)
+  lg.print(theme.utf8Upper(cDef.name or hk), ix + 150, gY + 42)
+  lg.setFont(theme.font("italic", 11, 400)); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
+  lg.print(i18n.t("heroes." .. hk .. ".title"), ix + 150, gY + 68)
+  theme.drawWrappedText('"' .. (isVic and i18n.t("contentUI.victoryQuote") or i18n.t("contentUI.defeatQuote")) .. '"', ix + 150, gY + 100, iw - 166, theme.font("italic", 10, 400), COL_SLATE, "left", 3)
 
-  -- 4 vector corner stars ✦ (TL/TR/BL/BR)
-  csw.drawStar4(ix + 11, gY + 11, 4.5, cardBd, 0.92)
-  csw.drawStar4(ix + tW - 11, gY + 11, 4.5, cardBd, 0.92)
-  csw.drawStar4(ix + 11, gY + tH - 11, 4.5, cardBd, 0.92)
-  csw.drawStar4(ix + tW - 11, gY + tH - 11, 4.5, cardBd, 0.92)
-
-  if isMobile then
-    cw.drawTarotPedestal(ix + 10, gY + 10, 128, tH - 20, hk, isVic, tm)
-    lg.setFont(theme.font("cinzel", 7.8, 800)); lg.setColor(cardBd[1], cardBd[2], cardBd[3], 1)
-    lg.print(stripStars(i18n.t("contentUI.supremeCodex")):upper(), ix + 150, gY + 26)
-    lg.setFont(theme.font("deco", 18, 900)); lg.setColor(hr, hg, hb, 1)
-    lg.print((cDef.name or hk):upper(), ix + 150, gY + 42)
-    lg.setFont(theme.font("italic", 11, 400)); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
-    lg.print(i18n.t("heroes." .. hk .. ".title"), ix + 150, gY + 68)
-    theme.drawWrappedText('"' .. (isVic and i18n.t("contentUI.victoryQuote") or i18n.t("contentUI.defeatQuote")) .. '"', ix + 150, gY + 100, tW - 166, theme.font("italic", 10, 400), COL_SLATE, "left", 3)
-  else
-    -- Desktop Tarot Card Header
-    local eyTxt = stripStars(i18n.t("contentUI.supremeCodex")):upper()
-    local teF = theme.font("cinzel", 8.2, 800)
-    local teW = teF:getWidth(eyTxt)
-    local teX = ix + (tW - teW) * 0.5
-    csw.drawStar4(teX - 9, gY + 22, 3.6, cardBd, 0.95)
-    lg.setFont(teF); lg.setColor(cardBd[1], cardBd[2], cardBd[3], 1)
-    lg.print(eyTxt, teX, gY + 17)
-    csw.drawStar4(teX + teW + 9, gY + 22, 3.6, cardBd, 0.95)
-
-    local tnF = theme.font("deco", 22, 900)
-    lg.setFont(tnF); lg.setColor(hr, hg, hb, 1)
-    lg.printf((cDef.name or hk):upper(), ix + 12, gY + 32, tW - 24, "center")
-    local tsF = theme.font("italic", 12, 400)
-    lg.setFont(tsF); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
-    lg.printf(i18n.t("heroes." .. hk .. ".title"), ix + 12, gY + 58, tW - 24, "center")
-
-    local winY = gY + 84
-    local winH = tH - 84 - 46
-    cw.drawTarotPedestal(ix + 16, winY, tW - 32, winH, hk, isVic, tm)
-
-    local qTxt = '"' .. (isVic and i18n.t("contentUI.victoryQuote") or i18n.t("contentUI.defeatQuote")) .. '"'
-    local qF = theme.font("italic", 11.2, 400)
-    lg.setFont(qF); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
-    lg.printf(qTxt, ix + 18, winY + winH + 14, tW - 36, "center")
-  end
-
-  -- RIGHT: 6 METRIC PILLS (3x2 desktop / 2x3 mobile)
   local metrics = {
-    { icon = "trophy",      lbl = i18n.t("contentUI.legendScore"),    val = i18n.formatNumber(best.score or 0), unit = i18n.t("contentUI.points"), col = COL_GOLD,   bgCol = { 241/255, 196/255, 15/255 }, hero = true },
-    { icon = "timer",       lbl = i18n.t("contentUI.survival"),       val = theme.formatClock(best.seconds or 0), col = { 241/255, 245/255, 249/255 }, bgCol = COL_AMBER },
+    { icon = "trophy",      lbl = i18n.t("contentUI.legendScore"),    val = i18n.formatNumber(best.score or 0), col = COL_GOLD,   bgCol = COL_GOLD, hero = true },
+    { icon = "timer",       lbl = i18n.t("contentUI.survival"),       val = theme.formatClock(best.seconds or 0), col = COL_TEXT, bgCol = COL_AMBER },
     { icon = "wave_swords", lbl = i18n.t("contentUI.highestHorde"),   val = i18n.t("wave.title", { number = best.wave or 1 }), col = COL_CYAN, bgCol = COL_CYAN },
     { icon = "skull",       lbl = i18n.t("contentUI.totalKills"),     val = i18n.formatNumber(best.kills or 0), col = COL_RUBY,   bgCol = COL_RUBY },
     { icon = "sparkle",     lbl = i18n.t("contentUI.ascension"),      val = i18n.t("contentUI.level", { value1 = best.level or 1 }), col = COL_PURPLE, bgCol = COL_PURPLE },
-    { icon = "soul_coin",   lbl = i18n.t("contentUI.soulsCollected"), val = "+" .. i18n.formatNumber(best.souls or 0), col = COL_GOLD, bgCol = { 241/255, 196/255, 15/255 } },
+    { icon = "soul_coin",   lbl = i18n.t("contentUI.soulsCollected"), val = "+" .. i18n.formatNumber(best.souls or 0), col = COL_GOLD, bgCol = COL_GOLD },
   }
-  local mCols = isMobile and 2 or 3
-  local mGap = isMobile and 6 or 12
-  local mW = (rw - (mCols - 1) * mGap) / mCols
-  local mH = isMobile and 44 or 64
-  local mlF = theme.font("outfit", isMobile and 7.2 or 8.8, 800)
+  local mCols, mGap, mH = 2, 6, 44
+  local mW = (rw - mGap) / 2
+  local mlF = theme.font("outfit", 7.2, 800)
   for idx, m in ipairs(metrics) do
     local ci = (idx - 1) % mCols
     local ri = floor((idx - 1) / mCols)
     local px = rx + ci * (mW + mGap)
-    local py = ry + ri * (mH + (isMobile and 6 or 12))
-    if m.hero then
-      cw.fillLinearRoundRect(px, py, mW, mH, 9, cw.GRAD_SCORE_PILL)
-      lg.setColor(241/255, 196/255, 15/255, 0.56)
-      lg.setLineWidth(1.3)
-      lg.rectangle("line", px, py, mW, mH, 9, 9)
-      lg.setLineWidth(1)
-    else
-      lg.setColor(14/255, 18/255, 30/255, 0.88)
-      lg.rectangle("fill", px, py, mW, mH, 9, 9)
-      lg.setColor(162/255, 155/255, 254/255, 0.20)
-      lg.setLineWidth(1.0)
-      lg.rectangle("line", px, py, mW, mH, 9, 9)
-    end
-    local ibSz = isMobile and 28 or 38
-    local ibX, ibY = px + (isMobile and 8 or 14), py + (mH - ibSz) * 0.5
-    lg.setColor(m.bgCol[1], m.bgCol[2], m.bgCol[3], 0.16)
-    lg.rectangle("fill", ibX, ibY, ibSz, ibSz, 8, 8)
-    lg.setColor(m.bgCol[1], m.bgCol[2], m.bgCol[3], 0.40)
-    lg.rectangle("line", ibX, ibY, ibSz, ibSz, 8, 8)
-    cw.drawIcon(m.icon, ibX + ibSz * 0.5, ibY + ibSz * 0.5, isMobile and 12 or 15, m.bgCol, 1)
-
-    local tx = ibX + ibSz + (isMobile and 7 or 11)
-    lg.setFont(mlF); lg.setColor(m.hero and COL_GOLD[1] or COL_MUTED[1], m.hero and COL_GOLD[2] or COL_MUTED[2], m.hero and COL_GOLD[3] or COL_MUTED[3], 1)
-    lg.print(m.lbl:upper(), tx, py + (isMobile and 8 or 14))
-    local mvF = theme.font("cinzel", m.hero and (isMobile and 13 or 19) or (isMobile and 12 or 16.5), 900)
-    lg.setFont(mvF); lg.setColor(m.col[1], m.col[2], m.col[3], 1)
-    lg.print(m.val, tx, py + (isMobile and 21 or 29))
-    if m.unit and not isMobile then
-      local uf = theme.font("outfit", 8.5, 800)
-      lg.setFont(uf); lg.setColor(212/255, 175/255, 55/255, 0.92)
-      lg.print(m.unit, tx + mvF:getWidth(m.val) + 5, py + 37)
-    end
+    local py = ry + ri * (mH + 6)
+    lg.setColor(14/255, 18/255, 30/255, 0.88)
+    lg.rectangle("fill", px, py, mW, mH, 9, 9)
+    lg.setColor(m.hero and COL_GOLD[1] or 162/255, m.hero and COL_GOLD[2] or 155/255, m.hero and COL_GOLD[3] or 254/255, m.hero and 0.56 or 0.20)
+    lg.rectangle("line", px, py, mW, mH, 9, 9)
+    cw.drawIcon(m.icon, px + 22, py + mH * 0.5, 12, m.bgCol, 1)
+    lg.setFont(mlF); lg.setColor(m.hero and COL_GOLD or COL_MUTED)
+    lg.print(theme.utf8Upper(m.lbl), px + 40, py + 8)
+    lg.setFont(theme.font("cinzel", m.hero and 13 or 12, 900)); lg.setColor(m.col)
+    lg.print(m.val, px + 40, py + 21)
   end
 
-  local cy = ry + (isMobile and 3 or 2) * (mH + (isMobile and 6 or 12)) + (isMobile and 4 or 10)
-
-  -- ARSENAL CONSAGRADO
+  local cy = ry + 3 * (mH + 6) + 4
+  local shF = theme.font("cinzel", 9.5, 800)
   cw.drawIcon("sword", rx + 6, cy + 7, 11.5, COL_GOLD, 1)
-  local shF = theme.font("cinzel", isMobile and 9.5 or 11.5, 800)
-  lg.setFont(shF); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
-  lg.print(i18n.t("contentUI.arsenalConsecrated"):upper(), rx + 18, cy + 1)
-  lg.setColor(1, 1, 1, 0.09)
-  lg.line(rx, cy + 19, rx + rw, cy + 19)
+  lg.setFont(shF); lg.setColor(COL_SLATE)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.arsenalConsecrated")), rx + 18, cy + 1)
+  lg.setColor(1, 1, 1, 0.09); lg.line(rx, cy + 19, rx + rw, cy + 19)
   cy = cy + 27
 
   local weaps = best.weapons or {}
   local wx = rx
-  local wCardH = isMobile and 38 or 48
-  local wNameF = theme.font("cinzel", isMobile and 9.5 or 11.5, 800)
-  local wLvlF = theme.font("outfit", isMobile and 8.5 or 9.5, 700)
-  local fTagF = theme.font("outfit", 7.8, 800)
+  local wCardH = 38
+  local wNameF = theme.font("cinzel", 9.5, 800)
+  local wLvlF = theme.font("outfit", 8.5, 700)
   for _, w in ipairs(weaps) do
     local wName, wIcon = resolveSavedWeapon(w)
     local isEvo = not not w.evolved
     local lvlTxt = i18n.t("contentUI.level", { value1 = w.level or 1 })
-    local fusTxt = i18n.t("contentUI.fusion"):upper()
-    local fusW = isEvo and (10 + 10 + fTagF:getWidth(fusTxt) + 8) or 0
-    local subW = wLvlF:getWidth(lvlTxt) + (isEvo and (6 + fusW) or 0)
-    local cardW = max(140, 12 + 34 + 10 + max(wNameF:getWidth(wName:upper()), subW) + 14)
+    local cardW = max(120, 46 + max(wNameF:getWidth(theme.utf8Upper(wName)), wLvlF:getWidth(lvlTxt)) + 12)
     if wx + cardW > rx + rw + 2 then break end
-
-    if isEvo then
-      cw.fillLinearRoundRect(wx, cy, cardW, wCardH, 8, cw.GRAD_WPN_EVO)
-      lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.95)
-    else
-      lg.setColor(12/255, 16/255, 26/255, 0.90)
-      lg.rectangle("fill", wx, cy, cardW, wCardH, 8, 8)
-      lg.setColor(1, 1, 1, 0.14)
-    end
-    lg.setLineWidth(1.1)
+    lg.setColor(12/255, 16/255, 26/255, 0.90)
+    lg.rectangle("fill", wx, cy, cardW, wCardH, 8, 8)
+    lg.setColor(isEvo and COL_GOLD or { 1, 1, 1, 0.14 })
     lg.rectangle("line", wx, cy, cardW, wCardH, 8, 8)
-    lg.setLineWidth(1)
-
-    local bSz = isMobile and 24 or 32
-    local bxW, byW = wx + 10, cy + (wCardH - bSz) * 0.5
-    lg.setColor(4/255, 6/255, 12/255, 0.88)
-    lg.rectangle("fill", bxW, byW, bSz, bSz, 6, 6)
-    lg.setColor(isEvo and COL_GOLD[1] or 1, isEvo and COL_GOLD[2] or 1, isEvo and COL_GOLD[3] or 1, isEvo and 0.92 or 0.15)
-    lg.rectangle("line", bxW, byW, bSz, bSz, 6, 6)
-    cw.drawIcon(wIcon, bxW + bSz * 0.5, byW + bSz * 0.5, isMobile and 12 or 14, isEvo and COL_GOLD or COL_SLATE, 1)
-
-    local txW = bxW + bSz + 9
-    lg.setFont(wNameF); lg.setColor(241/255, 245/255, 249/255, 1)
-    lg.print(wName:upper(), txW, cy + (isMobile and 6 or 9))
-    lg.setFont(wLvlF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 1)
-    lg.print(lvlTxt, txW, cy + (isMobile and 20 or 26))
-    if isEvo then
-      local fx = txW + wLvlF:getWidth(lvlTxt) + 6
-      local fy = cy + (isMobile and 18 or 24)
-      lg.setColor(241/255, 196/255, 15/255, 0.20)
-      lg.rectangle("fill", fx, fy, fusW, 15, 4, 4)
-      lg.setColor(241/255, 196/255, 15/255, 0.48)
-      lg.rectangle("line", fx, fy, fusW, 15, 4, 4)
-      csw.drawStar4(fx + 8, fy + 7.5, 3.2, COL_GOLD, 1)
-      lg.setFont(fTagF); lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1)
-      lg.print(fusTxt, fx + 15, fy + (15 - fTagF:getHeight()) * 0.5)
-    end
-    wx = wx + cardW + 10
+    cw.drawIcon(wIcon, wx + 22, cy + wCardH * 0.5, 12, isEvo and COL_GOLD or COL_SLATE, 1)
+    lg.setFont(wNameF); lg.setColor(COL_TEXT)
+    lg.print(theme.utf8Upper(wName), wx + 39, cy + 6)
+    lg.setFont(wLvlF); lg.setColor(COL_MUTED)
+    lg.print(lvlTxt, wx + 39, cy + 20)
+    wx = wx + cardW + 8
   end
-  cy = cy + wCardH + (isMobile and 10 or 18)
+  cy = cy + wCardH + 10
 
-  -- BÊNÇÃOS & TRANSMUTAÇÕES ATIVAS (RESTORED!)
   local passives = best.passives or {}
   cw.drawIcon("sparkle", rx + 6, cy + 7, 11.5, COL_CYAN, 1)
-  lg.setFont(shF); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
-  lg.print(i18n.t("contentUI.activeTransmutations", { value1 = #passives }):upper(), rx + 18, cy + 1)
-  lg.setColor(1, 1, 1, 0.09)
-  lg.line(rx, cy + 19, rx + rw, cy + 19)
+  lg.setFont(shF); lg.setColor(COL_SLATE)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.activeTransmutations", { value1 = #passives })), rx + 18, cy + 1)
+  lg.setColor(1, 1, 1, 0.09); lg.line(rx, cy + 19, rx + rw, cy + 19)
   cy = cy + 27
-
-  if #passives == 0 then
-    lg.setFont(theme.font("italic", 10, 400)); lg.setColor(COL_DIM[1], COL_DIM[2], COL_DIM[3], 1)
-    lg.print(i18n.t("contentUI.noCollectedBlessings"), rx, cy)
-  else
+  if #passives > 0 then
     local px = rx
-    local pChipH = isMobile and 24 or 30
-    local pnF = theme.font("outfit", isMobile and 9.0 or 10.5, 600)
-    local pvF = theme.font("cinzel", isMobile and 8.0 or 8.8, 800)
+    local pChipH = 24
+    local pnF = theme.font("outfit", 9.0, 600)
+    local pvF = theme.font("cinzel", 8.0, 800)
+    local maxPy = my + mh - 56
     for _, p in ipairs(passives) do
       local pid, pName, pVal = resolveSavedPassive(p)
-      local pt = PASSIVE_THEME[pid] or { icon = "sparkle", col = COL_GOLD, bd = { 1, 0.82, 0.4, 0.35 } }
+      local pt = PASSIVE_THEME[pid] or PASSIVE_THEME.dmg
       local valBoxW = (pVal ~= "") and (pvF:getWidth(pVal) + 12) or 0
-      local chipW = 10 + 14 + pnF:getWidth(pName) + (valBoxW > 0 and (7 + valBoxW) or 0) + 10
+      local chipW = 24 + pnF:getWidth(pName) + (valBoxW > 0 and (7 + valBoxW) or 0) + 10
       if px + chipW > rx + rw then
-        px = rx
-        cy = cy + pChipH + 6
+        px = rx; cy = cy + pChipH + 6
       end
+      if cy + pChipH > maxPy then break end
       lg.setColor(12/255, 16/255, 26/255, 0.86)
       lg.rectangle("fill", px, cy, chipW, pChipH, 6, 6)
-      lg.setColor(pt.bd[1], pt.bd[2], pt.bd[3], pt.bd[4])
+      lg.setColor(pt.col[1], pt.col[2], pt.col[3], 0.38)
       lg.rectangle("line", px, cy, chipW, pChipH, 6, 6)
       cw.drawIcon(pt.icon, px + 14, cy + pChipH * 0.5, 11.5, pt.col, 1)
-      lg.setFont(pnF); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
+      lg.setFont(pnF); lg.setColor(COL_SLATE)
       lg.print(pName, px + 24, cy + (pChipH - pnF:getHeight()) * 0.5)
       if valBoxW > 0 then
         local vx = px + 24 + pnF:getWidth(pName) + 7
         lg.setColor(241/255, 196/255, 15/255, 0.16)
         lg.rectangle("fill", vx, cy + 5, valBoxW, pChipH - 10, 4, 4)
-        lg.setFont(pvF); lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1)
+        lg.setFont(pvF); lg.setColor(COL_GOLD)
         lg.printf(pVal, vx, cy + 5 + (pChipH - 10 - pvF:getHeight()) * 0.5, valBoxW, "center")
       end
       px = px + chipW + 8
     end
   end
 
-  -- MARCOS HISTÓRICOS DA CONTA (colored strip pinned to bottom)
-  local stripH = isMobile and 48 or 42
+  local stripH = 44
   local sy = my + mh - iPad * 0.85 - stripH
   lg.setColor(10/255, 12/255, 20/255, 0.90)
   lg.rectangle("fill", rx, sy, rw, stripH, 8, 8)
   lg.setColor(162/255, 155/255, 254/255, 0.24)
   lg.rectangle("line", rx, sy, rw, stripH, 8, 8)
-
-  local ltF = theme.font("cinzel", isMobile and 8.5 or 10.2, 800)
-  local lbF = theme.font("outfit", isMobile and 8.5 or 10.2, 700)
-  local lvF = theme.font("cinzel", isMobile and 9.5 or 11.2, 800)
+  local ltF = theme.font("cinzel", 8.5, 800)
   cw.drawIcon("keystone", rx + 18, sy + stripH * 0.5, 12.5, COL_LAV, 1)
-  lg.setFont(ltF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
-  lg.print(i18n.t("contentUI.milestones"):upper(), rx + 29, sy + (stripH - ltF:getHeight()) * 0.5)
-
-  if not isMobile then
-    local benchItems = {
-      { lbl = i18n.t("contentUI.maxKills"),     val = i18n.formatNumber(ls.singleRunMaxKills or 0),     col = COL_RUBY },
-      { lbl = i18n.t("contentUI.timeRecord"),   val = theme.formatClock(ls.maxSurvivalSeconds or 0),    col = COL_AMBER },
-      { lbl = i18n.t("contentUI.openedChests"), val = i18n.formatNumber(ls.totalChestsOpened or 0),     col = COL_GOLD },
-    }
-    local bxR = rx + rw - 16
-    for i = #benchItems, 1, -1 do
-      local bi = benchItems[i]
-      local vw = lvF:getWidth(bi.val)
-      local lw = lbF:getWidth(bi.lbl)
-      bxR = bxR - vw
-      lg.setFont(lvF); lg.setColor(bi.col[1], bi.col[2], bi.col[3], 1)
-      lg.print(bi.val, bxR, sy + (stripH - lvF:getHeight()) * 0.5)
-      bxR = bxR - 6 - lw
-      lg.setFont(lbF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 1)
-      lg.print(bi.lbl, bxR, sy + (stripH - lbF:getHeight()) * 0.5)
-      bxR = bxR - 18
-    end
-  end
+  lg.setFont(ltF); lg.setColor(COL_LAV)
+  lg.print(theme.utf8Upper(i18n.t("contentUI.milestones")), rx + 29, sy + (stripH - ltF:getHeight()) * 0.5)
 end
 
--- =========================================================
--- MAIN DRAW
--- =========================================================
-function M.draw(viewW, viewH)
+local function drawMobileLayout(viewW, viewH)
   local tm = curClock()
-  local isMobile = (viewW < 720)
   local achs = progression.getAchievements()
   local compCount, earnedGold = 0, 0
-  for _, a in ipairs(achs) do
+  for i = 1, #achs do
+    local a = achs[i]
     if progression.isAchievementUnlocked(a.id) then
       compCount = compCount + 1
       earnedGold = earnedGold + (a.rewardGold or 0)
@@ -614,544 +2277,309 @@ function M.draw(viewW, viewH)
   local pct = floor((compCount / max(1, #achs)) * 100 + 0.5)
   local heroesAwake = progression.getUnlockedHeroCount()
 
-  -- 1. Cached cosmic backdrop
   cw.drawCodexBackdrop(viewW, viewH, "achievements")
 
-  local padX = isMobile and 8 or 12
-  local stageW = min(viewW - padX * 2, 1216)
-  local stageX = floor((viewW - stageW) * 0.5)
+  local padX = 8
+  local stageW = viewW - padX * 2
+  local stageX = padX
+  local curY = 6
 
-  -- 2. Monumental Header
-  local curY = isMobile and 6 or 9
-  local eyTxt = i18n.t("contentUI.achievementsEyebrow"):upper()
-  local eyF = theme.font("cinzel", isMobile and 7.0 or 9.2, 800)
-  local lineW = isMobile and 16 or 42
-  local eyTotalW = min(stageW, lineW * 2 + 16 + eyF:getWidth(eyTxt))
-  local eyX = (viewW - eyTotalW) * 0.5
-  csw.drawFadeRule(eyX, curY + eyF:getHeight() * 0.5, lineW, COL_LAV, "left_to_right", 0.55)
+  local eyTxt = theme.utf8Upper(i18n.t("contentUI.achievementsEyebrow"))
+  local eyF = theme.font("cinzel", 7.0, 800)
   lg.setFont(eyF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.96)
-  lg.printf(eyTxt, eyX + lineW + 8, curY, max(20, eyTotalW - lineW * 2 - 16), "center")
-  csw.drawFadeRule(eyX + eyTotalW - lineW, curY + eyF:getHeight() * 0.5, lineW, COL_LAV, "right_to_left", 0.55)
-  curY = curY + eyF:getHeight() + (isMobile and 2 or 3)
+  lg.printf(eyTxt, padX, curY, stageW, "center")
+  curY = curY + eyF:getHeight() + 2
 
-  local titleTxt = i18n.t("contentUI.achievementGrimoire"):upper()
-  local titleF = theme.font("deco", isMobile and 15 or 22, 900)
-  lg.setFont(titleF)
-  lg.setColor(0, 0, 0, 0.90); lg.printf(titleTxt, 2, curY + 2.5, viewW, "center")
-  lg.setColor(9/255, 132/255, 227/255, 0.36); lg.printf(titleTxt, -1, curY - 0.5, viewW, "center")
-  lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.44); lg.printf(titleTxt, 1, curY + 0.5, viewW, "center")
-  lg.setColor(1, 1, 1, 1); lg.printf(titleTxt, 0, curY, viewW, "center")
-  curY = curY + titleF:getHeight() + 1
+  local titleF = theme.font("deco", 15, 900)
+  lg.setFont(titleF); lg.setColor(1, 1, 1, 1)
+  lg.printf(theme.utf8Upper(i18n.t("contentUI.achievementGrimoire")), 0, curY, viewW, "center")
+  curY = curY + titleF:getHeight() + 4
 
-  if not isMobile then
-    local subF = theme.font("outfit", 10.5, 400)
-    lg.setFont(subF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 1)
-    lg.printf(i18n.t("contentUI.achievementsSubtitle"), 0, curY, viewW, "center")
-    curY = curY + subF:getHeight() + 4
-  else
-    curY = curY + 3
-  end
-
-  -- 4 Global Meta Chips
-  local chipH = isMobile and 19 or 22
-  local chipGap = isMobile and 4 or 8
-  local clF = theme.font("outfit", isMobile and 6.6 or 7.6, 800)
-  local cvF = theme.font("cinzel", isMobile and 8.2 or 10.5, 800)
+  local chipH, chipGap = 19, 4
+  local clF = theme.font("outfit", 6.6, 800)
+  local cvF = theme.font("cinzel", 8.2, 800)
   local chips = {
-    { lbl = i18n.t("contentUI.completedPlural"):upper(), val = compCount .. " / " .. #achs, col = COL_LAV,    icon = nil },
-    { lbl = i18n.t("contentUI.earnedSouls"):upper(),     val = "+" .. i18n.formatNumber(earnedGold), col = COL_GOLD, icon = "star5" },
-    { lbl = i18n.t("contentUI.completion"):upper(),      val = pct .. "%", col = COL_PURPLE, icon = nil },
-    { lbl = i18n.t("contentUI.awakenedHeroes"):upper(),  val = heroesAwake .. " / 5", col = COL_CYAN, icon = "boss_crown" },
+    { lbl = theme.utf8Upper(i18n.t("contentUI.completedPlural")), val = compCount .. " / " .. #achs, col = COL_LAV },
+    { lbl = theme.utf8Upper(i18n.t("contentUI.earnedSouls")),     val = "+" .. i18n.formatNumber(earnedGold), col = COL_GOLD, icon = "star5" },
+    { lbl = theme.utf8Upper(i18n.t("contentUI.completion")),      val = pct .. "%", col = COL_PURPLE },
+    { lbl = theme.utf8Upper(i18n.t("contentUI.awakenedHeroes")),  val = heroesAwake .. " / 5", col = COL_CYAN, icon = "boss_crown" },
   }
   local function drawChip(cx, cy, ch)
     local iw = ch.icon and 14 or 0
     local w = 10 + iw + clF:getWidth(ch.lbl) + 5 + cvF:getWidth(ch.val) + 10
     cw.drawChamferPanel(cx, cy, w, chipH, 6, { 8/255, 14/255, 28/255, 0.88 }, { COL_LAV[1], COL_LAV[2], COL_LAV[3], 0.30 }, 1, nil)
     local tx = cx + 10
-    if ch.icon then
-      cw.drawIcon(ch.icon, tx + 4.5, cy + chipH * 0.5, 10, ch.col, 1)
-      tx = tx + 14
-    end
-    lg.setFont(clF); lg.setColor(COL_DIM[1], COL_DIM[2], COL_DIM[3], 1)
+    if ch.icon then cw.drawIcon(ch.icon, tx + 4.5, cy + chipH * 0.5, 10, ch.col, 1); tx = tx + 14 end
+    lg.setFont(clF); lg.setColor(COL_DIM)
     lg.print(ch.lbl, tx, cy + (chipH - clF:getHeight()) * 0.5 + 0.5)
-    lg.setFont(cvF); lg.setColor(ch.col[1], ch.col[2], ch.col[3], 1)
+    lg.setFont(cvF); lg.setColor(ch.col)
     lg.print(ch.val, tx + clF:getWidth(ch.lbl) + 5, cy + (chipH - cvF:getHeight()) * 0.5)
     return w
   end
-  if isMobile then
-    local w1 = 10 + clF:getWidth(chips[1].lbl) + 5 + cvF:getWidth(chips[1].val) + 10
-    local w2 = 10 + 14 + clF:getWidth(chips[2].lbl) + 5 + cvF:getWidth(chips[2].val) + 10
-    local r1x = (viewW - (w1 + chipGap + w2)) * 0.5
-    drawChip(r1x, curY, chips[1]); drawChip(r1x + w1 + chipGap, curY, chips[2])
-    curY = curY + chipH + 4
-    local w3 = 10 + clF:getWidth(chips[3].lbl) + 5 + cvF:getWidth(chips[3].val) + 10
-    local w4 = 10 + 14 + clF:getWidth(chips[4].lbl) + 5 + cvF:getWidth(chips[4].val) + 10
-    local r2x = (viewW - (w3 + chipGap + w4)) * 0.5
-    drawChip(r2x, curY, chips[3]); drawChip(r2x + w3 + chipGap, curY, chips[4])
-    curY = curY + chipH + 5
-  else
-    local totalW = 0
-    for i, ch in ipairs(chips) do
-      totalW = totalW + (10 + (ch.icon and 14 or 0) + clF:getWidth(ch.lbl) + 5 + cvF:getWidth(ch.val) + 10) + (i < #chips and chipGap or 0)
-    end
-    local cx = (viewW - totalW) * 0.5
-    for _, ch in ipairs(chips) do
-      cx = cx + drawChip(cx, curY, ch) + chipGap
-    end
-    curY = curY + chipH + 7
-  end
+  local w1 = 10 + clF:getWidth(chips[1].lbl) + 5 + cvF:getWidth(chips[1].val) + 10
+  local w2 = 10 + 14 + clF:getWidth(chips[2].lbl) + 5 + cvF:getWidth(chips[2].val) + 10
+  local r1x = (viewW - (w1 + chipGap + w2)) * 0.5
+  drawChip(r1x, curY, chips[1]); drawChip(r1x + w1 + chipGap, curY, chips[2])
+  curY = curY + chipH + 4
+  local w3 = 10 + clF:getWidth(chips[3].lbl) + 5 + cvF:getWidth(chips[3].val) + 10
+  local w4 = 10 + 14 + clF:getWidth(chips[4].lbl) + 5 + cvF:getWidth(chips[4].val) + 10
+  local r2x = (viewW - (w3 + chipGap + w4)) * 0.5
+  drawChip(r2x, curY, chips[3]); drawChip(r2x + w3 + chipGap, curY, chips[4])
+  curY = curY + chipH + 5
 
-  -- 3. Segmented Tabs Bar (7 tabs)
-  local tabH = isMobile and 24 or 28
-  local tabPad, tGap = 3, 3
-  local tabF = theme.font("cinzel", isMobile and 6.8 or 8.8, 800)
-  if isMobile then
-    local r1W = floor((stageW - 3 * 4) / 4)
-    for i = 1, 4 do
-      local tid = TABS[i]
-      local isAct = (activeTab == tid)
-      local tx = stageX + (i - 1) * (r1W + 4)
-      widgets.registerRect("ach_tab_" .. tid, tx, curY, r1W, tabH, function() activeTab = tid; listScroll = 0 end)
-      if isAct then
-        cw.fillLinearRoundRect(tx, curY, r1W, tabH, 6, tid == "JOURNEY" and cw.GRAD_TAB_JOURNEY or cw.GRAD_TAB_ACH)
-        lg.setColor(tid == "JOURNEY" and COL_GOLD or COL_LAV)
-        lg.rectangle("line", tx, curY, r1W, tabH, 6, 6)
-      else
-        lg.setColor(4/255, 8/255, 18/255, 0.78); lg.rectangle("fill", tx, curY, r1W, tabH, 6, 6)
-        lg.setColor(162/255, 155/255, 254/255, 0.22); lg.rectangle("line", tx, curY, r1W, tabH, 6, 6)
-      end
-      lg.setFont(tabF); lg.setColor(isAct and (tid == "JOURNEY" and COL_GOLD or COL_LAV) or COL_DIM)
-      lg.printf(tabLabel(tid):upper(), tx, curY + (tabH - tabF:getHeight()) * 0.5, r1W, "center")
+  local tabH = 24
+  local tabF = theme.font("cinzel", 6.8, 800)
+  local r1W = floor((stageW - 3 * 4) / 4)
+  for i = 1, 4 do
+    local tid = TABS[i]
+    local isAct = (activeTab == tid)
+    local tx = stageX + (i - 1) * (r1W + 4)
+    widgets.registerRect("ach_tab_" .. tid, tx, curY, r1W, tabH, function() activeTab = tid; listScroll = 0 end)
+    if isAct then
+      cw.fillLinearRoundRect(tx, curY, r1W, tabH, 6, tid == "JOURNEY" and cw.GRAD_TAB_JOURNEY or cw.GRAD_TAB_ACH)
+      lg.setColor(tid == "JOURNEY" and COL_GOLD or COL_LAV)
+    else
+      lg.setColor(4/255, 8/255, 18/255, 0.78); lg.rectangle("fill", tx, curY, r1W, tabH, 6, 6)
+      lg.setColor(162/255, 155/255, 254/255, 0.22)
     end
-    curY = curY + tabH + 4
-    local r2W = floor((stageW - 2 * 4) / 3)
-    for i = 5, 7 do
-      local tid = TABS[i]
-      local isAct = (activeTab == tid)
-      local tx = stageX + (i - 5) * (r2W + 4)
-      widgets.registerRect("ach_tab_" .. tid, tx, curY, r2W, tabH, function() activeTab = tid; listScroll = 0 end)
-      if isAct then
-        cw.fillLinearRoundRect(tx, curY, r2W, tabH, 6, cw.GRAD_TAB_ACH)
-        lg.setColor(COL_LAV); lg.rectangle("line", tx, curY, r2W, tabH, 6, 6)
-      else
-        lg.setColor(4/255, 8/255, 18/255, 0.78); lg.rectangle("fill", tx, curY, r2W, tabH, 6, 6)
-        lg.setColor(162/255, 155/255, 254/255, 0.22); lg.rectangle("line", tx, curY, r2W, tabH, 6, 6)
-      end
-      lg.setFont(tabF); lg.setColor(isAct and COL_LAV or COL_DIM)
-      lg.printf(tabLabel(tid):upper(), tx, curY + (tabH - tabF:getHeight()) * 0.5, r2W, "center")
-    end
-    curY = curY + tabH + 6
-  else
-    local tws, barInnerW = {}, 0
-    for i, tid in ipairs(TABS) do
-      local w = 10 + 5 + 5 + tabF:getWidth(tabLabel(tid):upper()) + 10
-      tws[i] = w
-      barInnerW = barInnerW + w + (i < #TABS and tGap or 0)
-    end
-    local barW = barInnerW + tabPad * 2
-    local barX = (viewW - barW) * 0.5
-    lg.setColor(4/255, 8/255, 18/255, 0.80); lg.rectangle("fill", barX, curY, barW, tabH, 8, 8)
-    lg.setColor(162/255, 155/255, 254/255, 0.24); lg.setLineWidth(1.1); lg.rectangle("line", barX, curY, barW, tabH, 8, 8); lg.setLineWidth(1)
-    local tx = barX + tabPad
-    for i, tid in ipairs(TABS) do
-      local tw = tws[i]
-      local isAct = (activeTab == tid)
-      local isJ = (tid == "JOURNEY")
-      local hit = widgets.registerRect("ach_tab_" .. tid, tx, curY + tabPad, tw, tabH - tabPad * 2, function()
-        activeTab = tid
-        listScroll = 0
-      end)
-      local aCol = isJ and COL_GOLD or COL_LAV
-      if isAct then
-        cw.fillLinearRoundRect(tx, curY + tabPad, tw, tabH - tabPad * 2, 6, isJ and cw.GRAD_TAB_JOURNEY or cw.GRAD_TAB_ACH)
-        lg.setColor(aCol[1], aCol[2], aCol[3], 0.62); lg.setLineWidth(1.1)
-        lg.rectangle("line", tx, curY + tabPad, tw, tabH - tabPad * 2, 6, 6); lg.setLineWidth(1)
-      elseif hit.hovered then
-        lg.setColor(1, 1, 1, 0.05); lg.rectangle("fill", tx, curY + tabPad, tw, tabH - tabPad * 2, 6, 6)
-      end
-      local lbl = tabLabel(tid):upper()
-      local sx = tx + (tw - (10 + tabF:getWidth(lbl))) * 0.5
-      local cy = curY + tabH * 0.5
-      lg.setColor(isAct and aCol[1] or (isJ and COL_GOLD[1] or 1), isAct and aCol[2] or (isJ and COL_GOLD[2] or 1), isAct and aCol[3] or (isJ and COL_GOLD[3] or 1), isAct and 1 or (isJ and 0.35 or 0.22))
-      lg.circle("fill", sx + 2.2, cy, 2.2, 12)
-      lg.setFont(tabF); lg.setColor(isAct and aCol or (hit.hovered and COL_SLATE or COL_DIM))
-      lg.print(lbl, sx + 10, cy - tabF:getHeight() * 0.5)
-      tx = tx + tw + tGap
-    end
-    curY = curY + tabH + 8
+    lg.rectangle("line", tx, curY, r1W, tabH, 6, 6)
+    lg.setFont(tabF); lg.setColor(isAct and (tid == "JOURNEY" and COL_GOLD or COL_LAV) or COL_DIM)
+    lg.printf(theme.utf8Upper(tabLabel(tid)), tx, curY + (tabH - tabF:getHeight()) * 0.5, r1W, "center")
   end
+  curY = curY + tabH + 4
+  local r2W = floor((stageW - 2 * 4) / 3)
+  for i = 5, 7 do
+    local tid = TABS[i]
+    local isAct = (activeTab == tid)
+    local tx = stageX + (i - 5) * (r2W + 4)
+    widgets.registerRect("ach_tab_" .. tid, tx, curY, r2W, tabH, function() activeTab = tid; listScroll = 0 end)
+    if isAct then
+      cw.fillLinearRoundRect(tx, curY, r2W, tabH, 6, cw.GRAD_TAB_ACH)
+      lg.setColor(COL_LAV)
+    else
+      lg.setColor(4/255, 8/255, 18/255, 0.78); lg.rectangle("fill", tx, curY, r2W, tabH, 6, 6)
+      lg.setColor(162/255, 155/255, 254/255, 0.22)
+    end
+    lg.rectangle("line", tx, curY, r2W, tabH, 6, 6)
+    lg.setFont(tabF); lg.setColor(isAct and COL_LAV or COL_DIM)
+    lg.printf(theme.utf8Upper(tabLabel(tid)), tx, curY + (tabH - tabF:getHeight()) * 0.5, r2W, "center")
+  end
+  curY = curY + tabH + 6
 
-  -- 4. Body (Journey Sanctuary OR 2-Pillar Achievements Bento)
-  local footerH = isMobile and 34 or 36
-  local bodyH = viewH - curY - footerH - (isMobile and 11 or 16)
+  local footerH = 34
+  local bodyH = viewH - curY - footerH - 11
+  isMobileList = true
 
   if activeTab == "JOURNEY" then
-    drawJourneyMonument(stageX, curY, stageW, bodyH, isMobile, tm)
+    drawJourneyMonumentMobile(stageX, curY, stageW, bodyH, tm)
   else
-    local list = filteredAchievements()
+    local oldFilter = statusFilter
+    statusFilter = "all"
+    local list = buildFilteredAchievements()
+    statusFilter = oldFilter
     local selAch = list[1]
-    for _, a in ipairs(list) do
-      if a.id == selectedAchId then selAch = a; break end
+    for i = 1, #list do
+      if list[i].id == selectedAchId then selAch = list[i]; break end
     end
     if selAch then selectedAchId = selAch.id end
 
-    local rosX, rosY, rosW, rosH, dosX, dosY, dosW, dosH
-    isMobileList = isMobile
-    if isMobile then
-      rosX, rosY, rosW, rosH = stageX, curY, stageW, 60
-      dosX, dosY, dosW, dosH = stageX, curY + 66, stageW, bodyH - 66
-    else
-      rosW = floor(stageW * 0.41)
-      rosX, rosY, rosH = stageX, curY, bodyH
-      dosX, dosY, dosW, dosH = stageX + rosW + 10, curY, stageW - rosW - 10, bodyH
-    end
+    local rosX, rosY, rosW, rosH = stageX, curY, stageW, 60
+    local dosX, dosY, dosW, dosH = stageX, curY + 66, stageW, bodyH - 66
     listBox.x, listBox.y, listBox.w, listBox.h = rosX, rosY, rosW, rosH
-    local pPadX, pPadY, pHdrH = isMobile and 8 or 12, isMobile and 6 or 9, isMobile and 18 or 24
 
-    -- PILAR 1: ROL DE GLÓRIAS & FEITOS
     cw.fillGradRoundRect(rosX, rosY, rosW, rosH, 12, cw.GRAD_PILLAR_ACH, rosX + rosW * 0.5, rosY + rosH * 0.15, 0, rosX + rosW * 0.5, rosY + rosH * 0.15, max(rosW, rosH) * 0.78)
-    lg.setColor(162/255, 155/255, 254/255, 0.25); lg.setLineWidth(1.2); lg.rectangle("line", rosX, rosY, rosW, rosH, 12, 12); lg.setLineWidth(1)
-
-    if isMobile then
-      local cwItem, cGap = 128, 6
-      listMaxScroll = max(0, #list * (cwItem + cGap) - (rosW - 16))
-      listScroll = max(0, min(listScroll, listMaxScroll))
-      if theme.setSafeScissor(rosX + 4, rosY + 4, rosW - 8, rosH - 8) then
-        local nf = theme.font("outfit", 8.5, 800)
-        for idx, a in ipairs(list) do
-          local ex = rosX + 8 + (idx - 1) * (cwItem + cGap) - listScroll
-          if ex + cwItem >= rosX + 4 and ex <= rosX + rosW - 4 then
-            local prog = progression.getAchievementProgress(a)
-            local isSel = (a.id == selectedAchId)
-            widgets.registerRect("m_ach_" .. a.id, ex, rosY + 8, cwItem, rosH - 16, function()
-              if listDragMoved <= 10 then selectedAchId = a.id end
-            end)
-            lg.setColor(prog.unlocked and 14/255 or 12/255, prog.unlocked and 32/255 or 18/255, prog.unlocked and 30/255 or 34/255, 0.90)
-            lg.rectangle("fill", ex, rosY + 8, cwItem, rosH - 16, 7, 7)
-            local bc = isSel and (prog.unlocked and COL_GREEN or COL_LAV) or (prog.unlocked and { 46/255, 204/255, 113/255, 0.45 } or { 1, 1, 1, 0.14 })
-            lg.setColor(bc[1], bc[2], bc[3], bc[4] or 1); lg.rectangle("line", ex, rosY + 8, cwItem, rosH - 16, 7, 7)
-            lg.setFont(nf); lg.setColor(prog.unlocked and COL_GOLD or COL_SLATE)
-            lg.printf(i18n.t("achievements." .. a.id .. ".title"), ex + 4, rosY + 22, cwItem - 8, "center")
-          end
+    lg.setColor(162/255, 155/255, 254/255, 0.25); lg.rectangle("line", rosX, rosY, rosW, rosH, 12, 12)
+    local cwItem, cGap = 128, 6
+    listMaxScroll = max(0, #list * (cwItem + cGap) - (rosW - 16))
+    listScroll = max(0, min(listScroll, listMaxScroll))
+    if theme.setSafeScissor(rosX + 4, rosY + 4, rosW - 8, rosH - 8) then
+      local nf = theme.font("outfit", 8.5, 800)
+      for idx = 1, #list do
+        local a = list[idx]
+        local ex = rosX + 8 + (idx - 1) * (cwItem + cGap) - listScroll
+        if ex + cwItem >= rosX + 4 and ex <= rosX + rosW - 4 then
+          local prog = _progById[a.id]
+          local isSel = (a.id == selectedAchId)
+          widgets.registerRect("m_ach_" .. a.id, ex, rosY + 8, cwItem, rosH - 16, function()
+            if pointerDragMoved <= 10 then selectedAchId = a.id end
+          end)
+          lg.setColor(prog.unlocked and 14/255 or 12/255, prog.unlocked and 32/255 or 18/255, prog.unlocked and 30/255 or 34/255, 0.90)
+          lg.rectangle("fill", ex, rosY + 8, cwItem, rosH - 16, 7, 7)
+          if isSel then lg.setColor(prog.unlocked and COL_GREEN or COL_LAV)
+          elseif prog.unlocked then lg.setColor(46/255, 204/255, 113/255, 0.45)
+          else lg.setColor(1, 1, 1, 0.14) end
+          lg.rectangle("line", ex, rosY + 8, cwItem, rosH - 16, 7, 7)
+          lg.setFont(nf); lg.setColor(prog.unlocked and COL_GOLD or COL_SLATE)
+          lg.printf(i18n.t("achievements." .. a.id .. ".title"), ex + 4, rosY + 22, cwItem - 8, "center")
         end
-        theme.setSafeScissor()
       end
-    else
-      local phF = theme.font("cinzel", 10.0, 800)
-      lg.setFont(phF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
-      lg.print(i18n.t("contentUI.gloryRoster"):upper(), rosX + pPadX, rosY + pPadY + (pHdrH - phF:getHeight()) * 0.5 - 2)
-      local fTxt = tabLabel(activeTab):upper()
-      local bf = theme.font("outfit", 8.8, 800)
-      local bw = bf:getWidth(fTxt) + 14
-      lg.setColor(0, 245/255, 212/255, 0.14); lg.rectangle("fill", rosX + rosW - pPadX - bw, rosY + pPadY + 1, bw, 18, 4, 4)
-      lg.setColor(0, 245/255, 212/255, 0.36); lg.rectangle("line", rosX + rosW - pPadX - bw, rosY + pPadY + 1, bw, 18, 4, 4)
-      lg.setFont(bf); lg.setColor(COL_CYAN[1], COL_CYAN[2], COL_CYAN[3], 1)
-      lg.printf(fTxt, rosX + rosW - pPadX - bw, rosY + pPadY + 1 + (18 - bf:getHeight()) * 0.5, bw, "center")
-      lg.setColor(162/255, 155/255, 254/255, 0.20); lg.setLineWidth(1.5)
-      lg.line(rosX + pPadX, rosY + pPadY + pHdrH, rosX + rosW - pPadX, rosY + pPadY + pHdrH); lg.setLineWidth(1)
-
-      local lx, ly = rosX + pPadX, rosY + pPadY + pHdrH + 6
-      local lw, lh = rosW - pPadX * 2, rosH - pPadY * 2 - pHdrH - 6
-      local rowH, gap = 58, 5
-      local totalH = #list * (rowH + gap) - gap
-      listMaxScroll = max(0, totalH - lh)
-      listScroll = max(0, min(listMaxScroll, listScroll))
-
-      if theme.setSafeScissor(lx - 1, ly, lw + 2, lh) then
-        local cardW = lw - 7
-        local nameF = theme.font("cinzel", 10.2, 800)
-        local pillF = theme.font("outfit", 7.2, 800)
-        local rewF  = theme.font("outfit", 7.8, 800)
-        for idx, a in ipairs(list) do
-          local ry = ly + (idx - 1) * (rowH + gap) - listScroll
-          if ry + rowH >= ly - 2 and ry <= ly + lh + 2 then
-            local prog = progression.getAchievementProgress(a)
-            local isSel = (a.id == selectedAchId)
-            local cCol = CAT_COLORS[a.category] or COL_LAV
-            local hy1, hy2 = max(ly, ry), min(ly + lh, ry + rowH)
-            local hit = (hy2 > hy1) and widgets.registerRect("ach_row_" .. a.id, lx, hy1, cardW, hy2 - hy1, function()
-              if listDragMoved <= 10 then selectedAchId = a.id end
-            end) or { hovered = false }
-
-            if prog.unlocked then
-              cw.fillLinearRoundRect(lx, ry, cardW, rowH, 7, isSel and cw.GRAD_CARD_ACH_DONE_ACT or cw.GRAD_CARD_ACH_DONE)
-              lg.setColor(COL_GREEN[1], COL_GREEN[2], COL_GREEN[3], isSel and 1 or 0.42)
-            elseif isSel then
-              cw.fillLinearRoundRect(lx, ry, cardW, rowH, 7, cw.GRAD_CARD_ACH_ACT)
-              lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
-            else
-              lg.setColor(hit.hovered and 18/255 or 12/255, hit.hovered and 28/255 or 18/255, hit.hovered and 54/255 or 34/255, 0.72)
-              lg.rectangle("fill", lx, ry, cardW, rowH, 7, 7)
-              lg.setColor(hit.hovered and COL_LAV[1] or 1, hit.hovered and COL_LAV[2] or 1, hit.hovered and COL_LAV[3] or 1, hit.hovered and 0.44 or 0.09)
-            end
-            lg.setLineWidth(isSel and 1.3 or 1.0)
-            lg.rectangle("line", lx, ry, cardW, rowH, 7, 7)
-            if isSel then
-              local eCol = prog.unlocked and COL_GREEN or COL_LAV
-              lg.setColor(eCol[1], eCol[2], eCol[3], 1)
-              lg.rectangle("fill", lx, ry + 2, 3.2, rowH - 4, 1.5, 1.5)
-            end
-            lg.setLineWidth(1)
-
-            -- Avatar socket 34x34
-            local ax, ay = lx + 9, ry + (rowH - 34) * 0.5
-            lg.setColor(prog.unlocked and 46/255 or 4/255, prog.unlocked and 204/255 or 6/255, prog.unlocked and 113/255 or 14/255, prog.unlocked and 0.16 or 0.85)
-            lg.rectangle("fill", ax, ay, 34, 34, 6, 6)
-            lg.setColor(prog.unlocked and COL_GREEN[1] or COL_LAV[1], prog.unlocked and COL_GREEN[2] or COL_LAV[2], prog.unlocked and COL_GREEN[3] or COL_LAV[3], prog.unlocked and 0.96 or 0.36)
-            lg.setLineWidth(1.4); lg.rectangle("line", ax, ay, 34, 34, 6, 6); lg.setLineWidth(1)
-            cw.drawIcon(a.icon or "trophy", ax + 17, ay + 17, 15, prog.unlocked and COL_GOLD or COL_LAV, 1)
-
-            local ix2 = ax + 42
-            local rightEdge = lx + cardW - 9
-            -- Category pill top-right
-            local cTxt = catShort(a.category):upper()
-            local cpW = pillF:getWidth(cTxt) + 10
-            lg.setColor(cCol[1], cCol[2], cCol[3], 0.16); lg.rectangle("fill", rightEdge - cpW, ry + 6, cpW, 13, 3, 3)
-            lg.setColor(cCol[1], cCol[2], cCol[3], 0.42); lg.rectangle("line", rightEdge - cpW, ry + 6, cpW, 13, 3, 3)
-            lg.setFont(pillF); lg.setColor(cCol[1], cCol[2], cCol[3], 1)
-            lg.printf(cTxt, rightEdge - cpW, ry + 6 + (13 - pillF:getHeight()) * 0.5, cpW, "center")
-
-            -- Title
-            lg.setFont(nameF); lg.setColor(prog.unlocked and COL_GOLD or { 241/255, 245/255, 249/255 })
-            lg.print(i18n.t("achievements." .. a.id .. ".title"):upper(), ix2, ry + 7)
-
-            -- Progress rail (4px)
-            local rW = rightEdge - ix2
-            local railY = ry + 26
-            lg.setColor(6/255, 8/255, 14/255, 0.92); lg.rectangle("fill", ix2, railY, rW, 4.5, 2, 2)
-            if prog.ratio > 0.005 then
-              cw.fillLinearRoundRect(ix2, railY, max(4, rW * prog.ratio), 4.5, 2, prog.unlocked and cw.GRAD_ACH_PROG_DONE or cw.GRAD_ACH_PROG_PEND)
-            end
-            lg.setColor(1, 1, 1, 0.08); lg.rectangle("line", ix2, railY, rW, 4.5, 2, 2)
-
-            -- Reward pill bottom-left
-            local rwY = ry + 36
-            if a.heroKey then
-              local hNm = firstPart(i18n.t("achievements." .. a.id .. ".heroTitle"))
-              local rW2 = 10 + 11 + rewF:getWidth(hNm) + 6
-              lg.setColor(162/255, 155/255, 254/255, 0.14); lg.rectangle("fill", ix2, rwY, rW2, 15, 3, 3)
-              lg.setColor(162/255, 155/255, 254/255, 0.42); lg.rectangle("line", ix2, rwY, rW2, 15, 3, 3)
-              cw.drawIcon("keystone", ix2 + 8, rwY + 7.5, 9, COL_LAV, 1)
-              lg.setFont(rewF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
-              lg.print(hNm, ix2 + 16, rwY + (15 - rewF:getHeight()) * 0.5)
-            else
-              local rTxt = i18n.t("contentUI.soulsReward", { value1 = i18n.formatNumber(a.rewardGold or 0) })
-              local rW2 = 10 + 11 + rewF:getWidth(rTxt) + 6
-              lg.setColor(241/255, 196/255, 15/255, 0.14); lg.rectangle("fill", ix2, rwY, rW2, 15, 3, 3)
-              lg.setColor(241/255, 196/255, 15/255, 0.42); lg.rectangle("line", ix2, rwY, rW2, 15, 3, 3)
-              cw.drawIcon("soul_coin", ix2 + 8, rwY + 7.5, 9, COL_GOLD, 1)
-              lg.setFont(rewF); lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 1)
-              lg.print(rTxt, ix2 + 16, rwY + (15 - rewF:getHeight()) * 0.5)
-            end
-
-            -- Status badge bottom-right
-            if prog.unlocked then
-              local stTxt = i18n.t("contentUI.completed"):upper()
-              local stW = 10 + 10 + rewF:getWidth(stTxt) + 6
-              local stX = rightEdge - stW
-              lg.setColor(46/255, 204/255, 113/255, 0.18); lg.rectangle("fill", stX, rwY, stW, 15, 3, 3)
-              lg.setColor(COL_GREEN[1], COL_GREEN[2], COL_GREEN[3], 1); lg.rectangle("line", stX, rwY, stW, 15, 3, 3)
-              cw.drawIcon("check", stX + 8, rwY + 7.5, 8.5, COL_GREEN, 1)
-              lg.setFont(rewF); lg.setColor(COL_GREEN[1], COL_GREEN[2], COL_GREEN[3], 1)
-              lg.print(stTxt, stX + 15, rwY + (15 - rewF:getHeight()) * 0.5)
-            else
-              local pTxt = tostring(floor(prog.ratio * 100 + 0.5)) .. "%"
-              lg.setFont(rewF); lg.setColor(COL_MUTED[1], COL_MUTED[2], COL_MUTED[3], 1)
-              lg.printf(pTxt, rightEdge - 48, rwY + (15 - rewF:getHeight()) * 0.5, 48, "right")
-            end
-          end
-        end
-
-        if listMaxScroll > 0 then
-          local sbH = max(28, (lh - 4) * (lh / totalH))
-          local sbY = ly + 2 + (listScroll / listMaxScroll) * (lh - 4 - sbH)
-          lg.setColor(162/255, 155/255, 254/255, 0.36)
-          lg.rectangle("fill", lx + lw - 3, sbY, 3.5, sbH, 1.5, 1.5)
-        end
-        theme.setSafeScissor()
-      end
+      theme.setSafeScissor()
     end
 
-    -- PILAR 2: ALTAR DE CONSAGRAÇÃO (DOSSIER)
     if selAch then
-      local prog = progression.getAchievementProgress(selAch)
+      local prog = _progById[selAch.id] or progression.getAchievementProgress(selAch)
       local tc = M.getTierColor(selAch.tierId)
       local tLbl = tierLabel(selAch.tierId)
-      local cCol = CAT_COLORS[selAch.category] or COL_LAV
-
+      local pPadX, pPadY, pHdrH = 8, 6, 18
       cw.fillGradRoundRect(dosX, dosY, dosW, dosH, 12, cw.GRAD_PILLAR_ACH, dosX + dosW * 0.5, dosY + dosH * 0.15, 0, dosX + dosW * 0.5, dosY + dosH * 0.15, max(dosW, dosH) * 0.78)
-      lg.setColor(162/255, 155/255, 254/255, 0.25); lg.setLineWidth(1.2); lg.rectangle("line", dosX, dosY, dosW, dosH, 12, 12); lg.setLineWidth(1)
-
-      local phF = theme.font("cinzel", isMobile and 8.0 or 10.0, 800)
-      lg.setFont(phF); lg.setColor(COL_LAV[1], COL_LAV[2], COL_LAV[3], 1)
-      lg.print(i18n.t("contentUI.consecrationAltar"):upper(), dosX + pPadX, dosY + pPadY + (pHdrH - phF:getHeight()) * 0.5 - 2)
-      local af = theme.font("cinzel", isMobile and 7.2 or 8.5, 800)
+      lg.setColor(162/255, 155/255, 254/255, 0.25); lg.rectangle("line", dosX, dosY, dosW, dosH, 12, 12)
+      local phF = theme.font("cinzel", 8.0, 800)
+      lg.setFont(phF); lg.setColor(COL_LAV)
+      lg.print(theme.utf8Upper(i18n.t("contentUI.consecrationAltar")), dosX + pPadX, dosY + pPadY + (pHdrH - phF:getHeight()) * 0.5 - 2)
+      local af = theme.font("cinzel", 7.2, 800)
       local awW = af:getWidth(tLbl) + 16
-      local awH = isMobile and 15 or 18
-      cw.drawChamferPanel(dosX + dosW - pPadX - awW, dosY + pPadY + (pHdrH - awH) * 0.5 - 2, awW, awH, 4, { tc[1], tc[2], tc[3], 0.16 }, { tc[1], tc[2], tc[3], 0.52 }, 1, nil)
-      lg.setFont(af); lg.setColor(tc[1], tc[2], tc[3], 1)
-      lg.printf(tLbl, dosX + dosW - pPadX - awW, dosY + pPadY + (pHdrH - awH) * 0.5 - 2 + (awH - af:getHeight()) * 0.5, awW, "center")
-      lg.setColor(162/255, 155/255, 254/255, 0.20); lg.setLineWidth(1.5)
-      lg.line(dosX + pPadX, dosY + pPadY + pHdrH, dosX + dosW - pPadX, dosY + pPadY + pHdrH); lg.setLineWidth(1)
-
-      local dx = dosX + pPadX
-      local y = dosY + pPadY + pHdrH + (isMobile and 5 or 7)
-      local dw = dosW - pPadX * 2
-
-      -- 1. Preview Viewport with glowing sigil
-      local pvH = isMobile and 104 or 132
+      cw.drawChamferPanel(dosX + dosW - pPadX - awW, dosY + pPadY, awW, 15, 4, { tc[1], tc[2], tc[3], 0.16 }, { tc[1], tc[2], tc[3], 0.52 }, 1, nil)
+      lg.setFont(af); lg.setColor(tc)
+      lg.printf(tLbl, dosX + dosW - pPadX - awW, dosY + pPadY + (15 - af:getHeight()) * 0.5, awW, "center")
+      local dx, y, dw = dosX + pPadX, dosY + pPadY + pHdrH + 5, dosW - pPadX * 2
+      local pvH = 104
       cw.fillGradRoundRect(dx, y, dw, pvH, 10, cw.GRAD_PREVIEW_ACH, dx + dw * 0.5, y + pvH * 0.65, 0, dx + dw * 0.5, y + pvH * 0.65, max(dw, pvH) * 0.68)
-      local ambCol = prog.unlocked and COL_GREEN or COL_LAV
       local cx, cy = dx + dw * 0.5, y + pvH * 0.5
-      lg.setColor(ambCol[1], ambCol[2], ambCol[3], 0.11 + 0.05 * sin(tm * 1.8))
-      lg.circle("fill", cx, cy, 58, 32)
       local sigCol = prog.unlocked and COL_GOLD or COL_LAV
-      local sigR = isMobile and 30 or 38
-      lg.setColor(sigCol[1], sigCol[2], sigCol[3], 0.22); lg.circle("fill", cx, cy, sigR + 9, 32)
-      lg.setColor(8/255, 10/255, 20/255, 0.88); lg.circle("fill", cx, cy, sigR, 32)
-      lg.setColor(sigCol[1], sigCol[2], sigCol[3], 0.96); lg.setLineWidth(2.0); lg.circle("line", cx, cy, sigR, 32); lg.setLineWidth(1)
-      cw.drawIcon(selAch.icon or "trophy", cx, cy, isMobile and 28 or 34, sigCol, 1)
-
-      -- Category pill top-left & Status pill top-right
-      local cfP = theme.font("cinzel", 7.6, 800)
-      local catTxt = catFull(selAch.category):upper()
-      local cpW = cfP:getWidth(catTxt) + 14
-      cw.drawChamferPanel(dx + 8, y + 7, cpW, 18, 4, { cCol[1], cCol[2], cCol[3], 0.14 }, { cCol[1], cCol[2], cCol[3], 0.45 }, 1, nil)
-      lg.setFont(cfP); lg.setColor(cCol[1], cCol[2], cCol[3], 1)
-      lg.printf(catTxt, dx + 8, y + 7 + (18 - cfP:getHeight()) * 0.5, cpW, "center")
-
-      local spTxt = prog.unlocked and i18n.t("contentUI.gloriousCompletion") or i18n.t("contentUI.inProgress")
-      local spCol = prog.unlocked and COL_GREEN or COL_GOLD
-      local spF = theme.font("outfit", 8.0, 800)
-      local spW = 10 + 12 + spF:getWidth(spTxt) + 8
-      local spX = dx + dw - spW - 8
-      cw.drawChamferPanel(spX, y + 7, spW, 18, 4, prog.unlocked and { 6/255, 18/255, 12/255, 0.92 } or { 18/255, 16/255, 6/255, 0.92 }, { spCol[1], spCol[2], spCol[3], 0.55 }, 1, nil)
-      cw.drawIcon(prog.unlocked and "check" or "timer", spX + 10, y + 16, 9.5, spCol, 1)
-      lg.setFont(spF); lg.setColor(spCol[1], spCol[2], spCol[3], 1)
-      lg.print(spTxt, spX + 19, y + 7 + (18 - spF:getHeight()) * 0.5)
-
-      lg.setColor(162/255, 155/255, 254/255, 0.30); lg.setLineWidth(1.2); lg.rectangle("line", dx, y, dw, pvH, 10, 10); lg.setLineWidth(1)
+      lg.setColor(8/255, 10/255, 20/255, 0.88); lg.circle("fill", cx, cy, 30, 32)
+      lg.setColor(sigCol[1], sigCol[2], sigCol[3], 0.96); lg.setLineWidth(2.0); lg.circle("line", cx, cy, 30, 32); lg.setLineWidth(1)
+      cw.drawIcon(selAch.icon or "trophy", cx, cy, 28, sigCol, 1)
       y = y + pvH + 9
-
-      -- 2. Title + Tier Badge + Description
-      local nmF = theme.font("deco", isMobile and 15 or 19, 900)
-      local tCol = prog.unlocked and COL_GOLD or { 241/255, 245/255, 249/255 }
-      local aName = i18n.t("achievements." .. selAch.id .. ".title"):upper()
-      lg.setFont(nmF)
-      lg.setColor(0, 0, 0, 0.85); lg.print(aName, dx + 2, y + 2)
-      lg.setColor(tCol[1], tCol[2], tCol[3], 0.32); lg.print(aName, dx + 0.8, y + 0.8)
-      lg.setColor(tCol[1], tCol[2], tCol[3], 1); lg.print(aName, dx, y)
-
-      local tbW = af:getWidth(tLbl) + 16
-      lg.setColor(tc[1], tc[2], tc[3], 0.14); lg.rectangle("fill", dx + dw - tbW, y + 2, tbW, 18, 5, 5)
-      lg.setColor(tc[1], tc[2], tc[3], 0.48); lg.rectangle("line", dx + dw - tbW, y + 2, tbW, 18, 5, 5)
-      lg.setFont(af); lg.setColor(tc[1], tc[2], tc[3], 1)
-      lg.printf(tLbl, dx + dw - tbW, y + 2 + (18 - af:getHeight()) * 0.5, tbW, "center")
+      local nmF = theme.font("deco", 15, 900)
+      lg.setFont(nmF); lg.setColor(prog.unlocked and COL_GOLD or COL_TEXT)
+      lg.print(theme.utf8Upper(i18n.t("achievements." .. selAch.id .. ".title")), dx, y)
       y = y + nmF:getHeight() + 2
-
-      local descStr = i18n.t("achievements." .. selAch.id .. ".description", { target = i18n.formatNumber(prog.target) })
-      local dh = theme.drawWrappedText(descStr, dx, y, dw, theme.font("outfit", isMobile and 9.5 or 10.5, 400), COL_SLATE, "left", 2)
+      local dh = theme.drawWrappedText(i18n.t("achievements." .. selAch.id .. ".description", { target = i18n.formatNumber(prog.target) }), dx, y, dw, theme.font("outfit", 9.5, 400), COL_SLATE, "left", 2)
       y = y + dh + 8
-
-      -- 3. 4 Biometric Stat Cards
       local bios = {
-        { icon = "execute",   icCol = COL_LAV,    lbl = i18n.t("contentUI.requirement"), val = i18n.formatNumber(prog.target), vCol = { 241/255, 245/255, 249/255 } },
+        { icon = "execute",   icCol = COL_LAV,    lbl = i18n.t("contentUI.requirement"), val = formatAchievementRequirement(selAch, prog), vCol = COL_TEXT },
         { icon = "timer",     icCol = COL_CYAN,   lbl = i18n.t("contentUI.progress"),    val = prog.unlocked and i18n.t("contentUI.done") or (floor(prog.ratio * 100 + 0.5) .. "%"), vCol = prog.unlocked and COL_GREEN or COL_CYAN },
         { icon = "soul_coin", icCol = COL_GOLD,   lbl = i18n.t("contentUI.reward"),      val = i18n.t("contentUI.soulsReward", { value1 = i18n.formatNumber(selAch.rewardGold or 0) }), vCol = COL_GOLD },
         { icon = "keystone",  icCol = COL_PURPLE, lbl = i18n.t("contentUI.unlock"),      val = selAch.heroKey and firstPart(i18n.t("achievements." .. selAch.id .. ".heroTitle")) or i18n.t("contentUI.glory"), vCol = selAch.heroKey and COL_PURPLE or COL_MUTED },
       }
-      local cols = isMobile and 2 or 4
-      local bgap = 5
-      local bW = (dw - (cols - 1) * bgap) / cols
-      local bH = 40
+      local bW = (dw - 5) / 2
       local blF = theme.font("outfit", 7.5, 800)
-      local bvF = theme.font("outfit", isMobile and 9.8 or 10.6, 800)
+      local bvF = theme.font("outfit", 9.8, 800)
       for idx, b in ipairs(bios) do
-        local ci = (idx - 1) % cols
-        local ri = floor((idx - 1) / cols)
-        local bx = dx + ci * (bW + bgap)
-        local by = y + ri * (bH + 5)
-        lg.setColor(12/255, 18/255, 34/255, 0.72); lg.rectangle("fill", bx, by, bW, bH, 6, 6)
-        lg.setColor(1, 1, 1, 0.08); lg.rectangle("line", bx, by, bW, bH, 6, 6)
+        local ci = (idx - 1) % 2
+        local ri = floor((idx - 1) / 2)
+        local bx = dx + ci * (bW + 5)
+        local by = y + ri * 45
+        lg.setColor(12/255, 18/255, 34/255, 0.72); lg.rectangle("fill", bx, by, bW, 40, 6, 6)
+        lg.setColor(1, 1, 1, 0.08); lg.rectangle("line", bx, by, bW, 40, 6, 6)
         cw.drawIcon(b.icon, bx + 12, by + 11, 9.5, b.icCol, 1)
         lg.setFont(blF); lg.setColor(140/255, 148/255, 168/255, 1)
-        lg.print(b.lbl:upper(), bx + 20, by + 6)
-        lg.setFont(bvF); lg.setColor(b.vCol[1], b.vCol[2], b.vCol[3], 1)
-        lg.printf(tostring(b.val), bx + 8, by + 20, bW - 14, "left")
-      end
-      y = y + (isMobile and 90 or 48)
-
-      -- 4. Lore & Tactics Cards
-      if not isMobile then
-        local function drawInfoCard(boxY, borderCol, iconKind, iconCol, titleStr, statusOk, statusTxt, bodyTxt)
-          local bf2 = theme.font("outfit", 10.0, 400)
-          local _, lines = bf2:getWrap(bodyTxt, dw - 24)
-          local boxH = 26 + max(1, #lines) * bf2:getHeight() + 8
-          lg.setColor(14/255, 18/255, 30/255, 0.78); lg.rectangle("fill", dx, boxY, dw, boxH, 7, 7)
-          lg.setColor(borderCol[1], borderCol[2], borderCol[3], 0.28); lg.rectangle("line", dx, boxY, dw, boxH, 7, 7)
-          cw.drawIcon(iconKind, dx + 16, boxY + 13, 11.5, iconCol, 1)
-          local hf = theme.font("cinzel", 8.8, 800)
-          lg.setFont(hf); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
-          lg.print(titleStr:upper(), dx + 27, boxY + 8)
-          local sf = theme.font("outfit", 8.0, 800)
-          local tw = sf:getWidth(statusTxt)
-          cw.drawIcon(statusOk and (iconKind == "sword" and "sparkle" or "check") or "lock", dx + dw - tw - 18, boxY + 13, 9.0, statusOk and (iconKind == "sword" and COL_CYAN or COL_GREEN) or COL_RUBY_L, 1)
-          lg.setFont(sf); lg.setColor(statusOk and COL_CYAN or COL_RUBY_L)
-          lg.print(statusTxt, dx + dw - tw - 10, boxY + 8)
-          lg.setColor(1, 1, 1, 0.07); lg.line(dx + 10, boxY + 23, dx + dw - 10, boxY + 23)
-          lg.setFont(bf2); lg.setColor(COL_SLATE[1], COL_SLATE[2], COL_SLATE[3], 1)
-          lg.printf(bodyTxt, dx + 11, boxY + 28, dw - 22, "left")
-          return boxH
-        end
-
-        local loreTxt = '"' .. i18n.t("achievements." .. selAch.id .. ".lore") .. '"'
-        local lh = drawInfoCard(y, COL_GOLD, "scroll", COL_GOLD, i18n.t("contentUI.ancestralLore"), prog.unlocked, prog.unlocked and i18n.t("contentUI.immortalized") or i18n.t("contentUI.onTrial"), loreTxt)
-        y = y + lh + 7
-        drawInfoCard(y, COL_CYAN, "sword", COL_CYAN, i18n.t("contentUI.combatGuidance"), true, i18n.t("contentUI.recommendation"), i18n.t("achievements." .. selAch.id .. ".tactics"))
+        lg.print(theme.utf8Upper(b.lbl), bx + 20, by + 6)
+        printAutoFit(bvF, tostring(b.val), bx + 8, by + 20, bW - 14, b.vCol[1], b.vCol[2], b.vCol[3], 1, "left")
       end
     end
   end
 
-  -- 5. Footer Return Button (lavender-indigo-cyan gradient)
-  local retW = min(isMobile and stageW or 400, stageW)
-  local retX = (viewW - retW) * 0.5
-  local retY = viewH - footerH - (isMobile and 6 or 8)
-  cw.drawReturnButton("ach_back", retX, retY, retW, footerH, i18n.t("contentUI.return"):upper(), isMobile and nil or "[ESC]", "achievements", tm, function()
-    if onCloseCb then onCloseCb() end
-  end)
+  cw.drawReturnButton("ach_back", (viewW - stageW) * 0.5, viewH - footerH - 6, stageW, footerH, theme.utf8Upper(i18n.t("contentUI.return")), nil, "achievements", tm, closeScreen)
 end
 
-function M.wheelmoved(_, dy)
-  if dy == 0 then return end
-  listScroll = max(0, min(listMaxScroll, listScroll - dy * 48))
-end
-
-function M.touchpressed(id, x, y)
-  if x >= listBox.x and x <= listBox.x + listBox.w and y >= listBox.y and y <= listBox.y + listBox.h then
-    listTouchId = id
-    listTouchLastX, listTouchLastY = x, y
-    listDragMoved = 0
+-- ============================================================================
+-- DISPATCH & INPUT
+-- ============================================================================
+function M.draw(viewW, viewH)
+  if viewW < 720 then
+    isMobileList = true
+    drawMobileLayout(viewW, viewH)
+  else
+    isMobileList = false
+    drawDesktopLayout(viewW, viewH)
   end
 end
 
-function M.touchmoved(id, x, y)
-  if listTouchId ~= id then return end
-  local dx = x - listTouchLastX
-  local dy = y - listTouchLastY
-  listDragMoved = listDragMoved + abs(dx) + abs(dy)
+local function beginPointerDrag(id, x, y)
+  pointerId = id
+  pointerLastX, pointerLastY = x, y
+  pointerDragMoved = 0
+  if activeTab ~= "JOURNEY" and inRect(listBox, x, y) then
+    pointerMode = "list"
+  else
+    pointerMode = nil
+  end
+end
+
+local function movePointerDrag(id, x, y)
+  if pointerId ~= id or pointerMode ~= "list" then return end
+  local dx = x - pointerLastX
+  local dy = y - pointerLastY
+  pointerDragMoved = pointerDragMoved + abs(dx) + abs(dy)
   local delta = isMobileList and dx or dy
   listScroll = max(0, min(listMaxScroll, listScroll - delta))
-  listTouchLastX, listTouchLastY = x, y
+  pointerLastX, pointerLastY = x, y
+end
+
+local function endPointerDrag(id)
+  if pointerId ~= id then return end
+  pointerId = nil
+  pointerMode = nil
+end
+
+function M.mousepressed(x, y, btn)
+  lastMouseX, lastMouseY = x, y
+  if btn == 1 then
+    beginPointerDrag("mouse", x, y)
+  end
+end
+
+function M.mousemoved(x, y)
+  lastMouseX, lastMouseY = x, y
+  if pointerId == "mouse" then
+    movePointerDrag("mouse", x, y)
+  end
+end
+
+function M.mousereleased(_, _, btn)
+  if btn == 1 then
+    endPointerDrag("mouse")
+  end
+end
+
+function M.wheelmoved(_, dy)
+  if dy == 0 or activeTab == "JOURNEY" then return end
+  if inRect(listBox, lastMouseX, lastMouseY) then
+    listScroll = max(0, min(listMaxScroll, listScroll - dy * 48))
+  end
+end
+
+function M.touchpressed(id, x, y)
+  lastMouseX, lastMouseY = x, y
+  beginPointerDrag(id, x, y)
+end
+
+function M.touchmoved(id, x, y)
+  lastMouseX, lastMouseY = x, y
+  movePointerDrag(id, x, y)
 end
 
 function M.touchreleased(id)
-  if listTouchId == id then listTouchId = nil end
+  endPointerDrag(id)
 end
 
 function M.keypressed(key)
   if key == "escape" then
-    if onCloseCb then onCloseCb() end
+    closeScreen()
     return true
+  elseif key == "up" or key == "w" then
+    stepAchievement(-1)
+    return true
+  elseif key == "down" or key == "s" then
+    stepAchievement(1)
+    return true
+  elseif key == "tab" or key == "right" or key == "d" then
+    stepTab(1)
+    return true
+  elseif key == "left" or key == "a" then
+    stepTab(-1)
+    return true
+  elseif key == "r" then
+    if activeTab == "JOURNEY" then
+      tarotFacing = -tarotFacing
+      audio.play("click", 0.45, { noJitter = true })
+      return true
+    else
+      achHeroFacing = -achHeroFacing
+      audio.play("click", 0.45, { noJitter = true })
+      return true
+    end
   end
   return false
 end

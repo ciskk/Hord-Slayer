@@ -307,26 +307,27 @@ function M.fillLinearRoundRect(x, y, w, h, r, desc)
   vg.pop()
 end
 
--- Shared 5-point star row (zero missing ★ / ☆ glyphs)
+-- Shared 5-point star row (zero missing ★ / ☆ glyphs, zero per-call alloc)
+local STAR_PTS = {}
 local function drawStar5Poly(cx, cy, rOut, rIn, filled, col, alpha)
-  local pts = {}
   for i = 0, 9 do
     local a = -PI * 0.5 + i * (PI / 5)
     local r = (i % 2 == 0) and rOut or rIn
-    pts[#pts + 1] = cx + cos(a) * r
-    pts[#pts + 1] = cy + sin(a) * r
+    local idx = i * 2 + 1
+    STAR_PTS[idx] = cx + cos(a) * r
+    STAR_PTS[idx + 1] = cy + sin(a) * r
   end
   if filled then
     -- Convex triangle fan around center (no triangulation artifacts)
     lg.setColor(col[1], col[2], col[3], alpha)
-    for i = 1, #pts - 2, 2 do
-      lg.polygon("fill", cx, cy, pts[i], pts[i + 1], pts[i + 2], pts[i + 3])
+    for i = 1, 17, 2 do
+      lg.polygon("fill", cx, cy, STAR_PTS[i], STAR_PTS[i + 1], STAR_PTS[i + 2], STAR_PTS[i + 3])
     end
-    lg.polygon("fill", cx, cy, pts[#pts - 1], pts[#pts], pts[1], pts[2])
+    lg.polygon("fill", cx, cy, STAR_PTS[19], STAR_PTS[20], STAR_PTS[1], STAR_PTS[2])
   else
     lg.setColor(col[1], col[2], col[3], alpha * 0.38)
     lg.setLineWidth(1.0)
-    lg.polygon("line", pts)
+    lg.polygon("line", STAR_PTS)
   end
 end
 
@@ -577,6 +578,52 @@ local function drawSoftChamberGlow(cx, cy, r, cr, cg, cb, alpha)
   vg.setFillGradient(nil)
   vg.pop()
 end
+M.drawSoftChamberGlow = drawSoftChamberGlow
+
+-- 3 faint gothic pointed arches echoing the Altar architecture
+local function drawGothicArches(px, py, pw, ph, stageCx)
+  local cx = stageCx or (px + pw * 0.5)
+  local baseY = py + ph
+  for i = 2, 0, -1 do
+    local halfW = pw * (0.19 + i * 0.12)
+    local apexY = py + ph * (0.04 + (2 - i) * 0.05)
+    local springY = py + ph * (0.44 + i * 0.05)
+    vg.setStrokeColor(115 / 255, 148 / 255, 198 / 255, 0.06 + (2 - i) * 0.03)
+    vg.setLineWidth(1.2)
+    vg.beginPath()
+    vg.moveTo(cx - halfW, baseY)
+    vg.lineTo(cx - halfW, springY)
+    vg.quadraticCurveTo(cx - halfW, apexY + ph * 0.12, cx, apexY)
+    vg.quadraticCurveTo(cx + halfW, apexY + ph * 0.12, cx + halfW, springY)
+    vg.lineTo(cx + halfW, baseY)
+    vg.stroke()
+  end
+end
+M.drawGothicArches = drawGothicArches
+M.GRAD_CHAMBER_NEBULA = GRAD_CHAMBER_NEBULA
+M.GRAD_CHAMBER_SCRIM = GRAD_CHAMBER_SCRIM
+
+-- Reusable Boss preview renderer for Achievements & Codex chambers
+function M.drawBossChamberPreview(bossId, cx, cy, pw, ph, facing, tm)
+  local bId = tonumber(bossId) or 1
+  local boss = getMockBoss({
+    id = "BOSS_" .. tostring(bId),
+    bossId = bId,
+    color = theme.BOSS_COLORS[bId] or "#c084fc",
+  })
+  local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or 0.84
+  local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or -42
+  local finalScale = baseScale * max(0.72, min(1.55, min(ph / 210, pw / 340)))
+  boss.floatBob = sin(tm * 2.7) * 3.2
+  boss.x, boss.y, boss.facing = 0, 0, facing or 1
+  boss.actionState = "IDLE"
+  boss.tFrame = tm * 60
+  lg.push()
+  lg.translate(cx, cy + offsetY * finalScale)
+  lg.scale(finalScale, finalScale)
+  pcall(bossRegistry.drawBoss, boss, tm * 60, nil)
+  lg.pop()
+end
 
 -- Horned dark silhouette for undiscovered Bestiary specimens (bestiaryPreview.js:252-321)
 local function drawHornedSilhouette(cx, cy, sc, tm, lockedLabel, hideLabel)
@@ -640,8 +687,7 @@ local function drawHornedSilhouette(cx, cy, sc, tm, lockedLabel, hideLabel)
     lg.print(txt, sx + iconSz + 5, ly - lf:getHeight() * 0.5)
   end
 end
-
--- Lazy-loaded, VRAM-frugal LRU cache for 512x512 HD Bestiary specimen spritesheets
+M.drawHornedSilhouette = drawHornedSilhouette
 local _hdMeta = nil
 local _hdMetaTried = false
 local _hdCache = {}
@@ -796,21 +842,7 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
       vg.setFillGradient(nil)
 
       -- 3 faint gothic pointed arches echoing the Altar architecture
-      for i = 2, 0, -1 do
-        local halfW = pw * (0.19 + i * 0.12)
-        local apexY = py + ph * (0.04 + (2 - i) * 0.05)
-        local springY = py + ph * (0.44 + i * 0.05)
-        local baseY = py + ph
-        vg.setStrokeColor(115 / 255, 148 / 255, 198 / 255, 0.06 + (2 - i) * 0.03)
-        vg.setLineWidth(1.2)
-        vg.beginPath()
-        vg.moveTo(stageCx - halfW, baseY)
-        vg.lineTo(stageCx - halfW, springY)
-        vg.quadraticCurveTo(stageCx - halfW, apexY + ph * 0.12, stageCx, apexY)
-        vg.quadraticCurveTo(stageCx + halfW, apexY + ph * 0.12, stageCx + halfW, springY)
-        vg.lineTo(stageCx + halfW, baseY)
-        vg.stroke()
-      end
+      drawGothicArches(px, py, pw, ph, stageCx)
     end)
     vg.pop()
 
@@ -1039,10 +1071,140 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
   lg.setLineWidth(1)
 end
 
--- 1:1 Journey Tarot Pedestal (2.5D stone dais + dashed ring + 24 motes + live hero model)
-function M.drawTarotPedestal(px, py, pw, ph, heroKey, isVictory, tm)
+-- 1:1 Journey Tarot Pedestal (legacy rounded mode for mobile + monumental heroStage mode for PC)
+function M.drawTarotPedestal(px, py, pw, ph, heroKey, isVictory, tm, opts)
   local rCol = isVictory and { 241/255, 196/255, 15/255 } or { 231/255, 76/255, 60/255 }
   local dCol = isVictory and { 212/255, 175/255, 55/255 } or { 192/255, 57/255, 43/255 }
+
+  if opts and opts.heroStage then
+    local cut = opts.chamferCut or 8
+    local facing = opts.facing or 1
+    local cx = px + pw * 0.5
+    local cy = py + ph * 0.72
+    local rx = min(pw * 0.36, ph * 0.25)
+    local ry = rx * 0.32
+    local hScale = max(2.1, min(5.4, min(pw / 66, ph / 86)))
+    local glowR = max(rx * 1.95, ph * 0.42)
+
+    vg.push()
+    vg.setIdentity()
+    vg.clip(function()
+      vg.beginPath()
+      vg.moveTo(px + cut, py); vg.lineTo(px + pw - cut, py); vg.lineTo(px + pw, py + cut)
+      vg.lineTo(px + pw, py + ph - cut); vg.lineTo(px + pw - cut, py + ph); vg.lineTo(px + cut, py + ph)
+      vg.lineTo(px, py + ph - cut); vg.lineTo(px, py + cut); vg.closePath()
+    end, function()
+      GRAD_TAROT_WIN.x0, GRAD_TAROT_WIN.y0, GRAD_TAROT_WIN.r0 = cx, py + ph * 0.52, 0
+      GRAD_TAROT_WIN.x1, GRAD_TAROT_WIN.y1, GRAD_TAROT_WIN.r1 = cx, py + ph * 0.52, max(pw, ph) * 0.72
+      vg.setFillGradient(GRAD_TAROT_WIN)
+      vg.fillRect(px, py, pw, ph)
+      vg.setFillGradient(nil)
+
+      GRAD_CHAMBER_NEBULA.x0, GRAD_CHAMBER_NEBULA.y0, GRAD_CHAMBER_NEBULA.r0 = cx, py + ph * 0.28, 0
+      GRAD_CHAMBER_NEBULA.x1, GRAD_CHAMBER_NEBULA.y1, GRAD_CHAMBER_NEBULA.r1 = cx, py + ph * 0.28, max(pw * 0.55, ph * 0.52)
+      vg.setFillGradient(GRAD_CHAMBER_NEBULA)
+      vg.fillRect(px, py, pw, ph)
+      vg.setFillGradient(nil)
+
+      drawGothicArches(px, py, pw, ph, cx)
+    end)
+    vg.pop()
+
+    local clipped = theme.setSafeScissor(px + 2, py + 2, pw - 4, ph - 4)
+    if clipped then
+      local pulseMul = 0.86 + 0.14 * sin(tm * 1.9)
+      drawSoftChamberGlow(cx, cy - hScale * 18, glowR, rCol[1], rCol[2], rCol[3], pulseMul)
+
+      -- Soft elliptical ground aura
+      lg.setColor(rCol[1], rCol[2], rCol[3], 0.11)
+      lg.ellipse("fill", cx, cy + 4, rx * 1.24, ry * 1.28, 44)
+
+      -- 2-tier sculpted basalt pedestal
+      lg.setColor(11 / 255, 16 / 255, 25 / 255, 1)
+      lg.ellipse("fill", cx, cy + 8, rx * 1.08, ry * 1.12, 48)
+      lg.setColor(44 / 255, 56 / 255, 72 / 255, 0.92)
+      lg.setLineWidth(1.8)
+      lg.ellipse("line", cx, cy + 8, rx * 1.08, ry * 1.12, 48)
+
+      lg.setColor(19 / 255, 26 / 255, 38 / 255, 1)
+      lg.ellipse("fill", cx, cy, rx, ry, 48)
+      lg.setColor(rCol[1], rCol[2], rCol[3], isVictory and 0.62 or 0.54)
+      lg.setLineWidth(1.4)
+      lg.ellipse("line", cx, cy, rx, ry, 48)
+      lg.setColor(1, 1, 1, 0.10)
+      lg.setLineWidth(1.0)
+      lg.ellipse("line", cx, cy, rx * 0.94, ry * 0.92, 48)
+
+      -- Rotating perspective dashed runic ring + 4 cardinal pips
+      vg.push()
+      vg.setIdentity()
+      vg.translate(cx, cy)
+      vg.scale(1, 0.32)
+      vg.rotate(tm * 0.85)
+      vg.setLineDash({ 7, 10 })
+      vg.setLineDashOffset(0)
+      vg.setStrokeColor(rCol[1], rCol[2], rCol[3], 0.60)
+      vg.setLineWidth(1.5)
+      vg.strokeCircle(0, 0, rx * 0.84, 48)
+      vg.setLineDash(nil)
+      vg.setFillColor(rCol[1], rCol[2], rCol[3], 0.92)
+      for m = 0, 3 do
+        local ang = m * (PI * 0.5)
+        vg.fillRect(cos(ang) * rx * 0.84 - 2.4, sin(ang) * rx * 0.84 - 2.4, 4.8, 4.8)
+      end
+      vg.pop()
+
+      -- 24 rising motes spanning full chamber height
+      local mCol = isVictory and { 255/255, 209/255, 102/255 } or { 255/255, 118/255, 117/255 }
+      local riseSpan = max(120, ph * 0.62)
+      for i = 1, #TAROT_MOTES do
+        local m = TAROT_MOTES[i]
+        local p = (m.phase + tm * m.speed * 0.72) % 1
+        local my = cy + 6 - p * riseSpan
+        local fade = sin(p * PI) * 0.80
+        lg.setColor(mCol[1], mCol[2], mCol[3], max(0, min(1, fade)))
+        lg.rectangle("fill", cx + m.u * rx * 1.15, my, m.size * 0.95, m.size * 0.95)
+      end
+
+      -- Hero contact shadow + monumental live hero model centered on pedestal
+      local idleBob = sin(tm * 2.8) * 2.4
+      local heroFootY = cy - hScale * 14.5 + idleBob
+      lg.setColor(0, 0, 0, 0.58)
+      lg.ellipse("fill", cx, cy - 2, max(18, rx * 0.42), max(6, ry * 0.34), 28)
+      heroIndex.renderHeroModel(heroKey or "KNIGHT", {
+        x = cx,
+        y = heroFootY,
+        facing = facing,
+        scale = hScale,
+        tFrame = tm * 60,
+        evolvedHammer = isVictory,
+        evolvedPotion = isVictory,
+        auraLvl = isVictory and 1 or 0,
+        showShadow = false,
+      })
+
+      -- Bottom dark scrim for quote contrast
+      local scrimH = min(ph * 0.24, 72)
+      vg.push()
+      vg.setIdentity()
+      GRAD_CHAMBER_SCRIM.x0, GRAD_CHAMBER_SCRIM.y0 = cx, py + ph - scrimH
+      GRAD_CHAMBER_SCRIM.x1, GRAD_CHAMBER_SCRIM.y1 = cx, py + ph
+      vg.setFillGradient(GRAD_CHAMBER_SCRIM)
+      vg.fillRect(px, py + ph - scrimH, pw, scrimH)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+    theme.setSafeScissor()
+
+    lg.setColor(rCol[1], rCol[2], rCol[3], isVictory and 0.46 or 0.42)
+    lg.setLineWidth(1.3)
+    theme.drawChamferRect("line", px, py, pw, ph, cut)
+    lg.setColor(1, 1, 1, 0.08)
+    lg.setLineWidth(0.9)
+    theme.drawChamferRect("line", px + 3, py + 3, pw - 6, ph - 6, max(4, cut - 3))
+    lg.setLineWidth(1)
+    return
+  end
 
   aw.fillGradRoundRect(px, py, pw, ph, 9, GRAD_TAROT_WIN,
     px + pw * 0.5, py + ph * 0.6, 0,
