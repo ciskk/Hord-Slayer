@@ -31,6 +31,21 @@ function M.isStalkerAllowedInArena(themeId)
   return themeId == "CEMETERY" or themeId == "DESERT"
 end
 
+M.WORM_TYPES = {
+  STALKER = true,
+  SPLITTER = true,
+  SPLITTER_MINI = true,
+  TRAIL_CRAWLER = true,
+}
+
+function M.isWormEnemyType(enemyType)
+  return M.WORM_TYPES[enemyType] == true
+end
+
+function M.isKaelInvisible(player)
+  return player ~= nil and player.characterKey == "ROGUE" and ((player.invisTimer or 0) > 0 or player.isPhasing)
+end
+
 function M.isEnemyAllowedInArena(enemyType, themeId)
   if enemyType == "STALKER" then
     return M.isStalkerAllowedInArena(themeId)
@@ -217,13 +232,14 @@ local function countLiveType(world, enemyType)
   return cnt
 end
 
-function M.getUnlockedPool(hordeSec, arenaTheme, world)
+function M.getUnlockedPool(hordeSec, arenaTheme, world, player)
   local def, _, pct = M.getWaveProgress(hordeSec)
   local pool = {}
   local theme = arenaTheme or (world and world.arenaTheme) or "CEMETERY"
+  local suppressWorms = M.isKaelInvisible(player)
   for i = 1, #def.entries do
     local en = def.entries[i]
-    if pct >= (en.minPct or 0) and M.isEnemyAllowedInArena(en.type, theme) then
+    if pct >= (en.minPct or 0) and M.isEnemyAllowedInArena(en.type, theme) and (not suppressWorms or not M.isWormEnemyType(en.type)) then
       if not en.maxActive or countLiveType(world, en.type) < en.maxActive then
         pool[#pool + 1] = { type = en.type, weight = en.weight or 1 }
       end
@@ -235,8 +251,8 @@ function M.getUnlockedPool(hordeSec, arenaTheme, world)
   return pool
 end
 
-function M.pickUnlockedType(hordeSec, arenaTheme, world)
-  local pool = M.getUnlockedPool(hordeSec, arenaTheme, world)
+function M.pickUnlockedType(hordeSec, arenaTheme, world, player)
+  local pool = M.getUnlockedPool(hordeSec, arenaTheme, world, player)
   local totalW = 0
   for i = 1, #pool do
     totalW = totalW + (pool[i].weight or 1)
@@ -419,7 +435,7 @@ function M.update(world, worldMod, spawner, player, dt60, audioMod, cam)
     local em = spawner.DEFAULT_EMERGE_FRAMES
     for _ = 1, batchCount do
       if #world.enemies < maxEnemies then
-        local t = M.pickUnlockedType(world.hordeSeconds, world.arenaTheme, world)
+        local t = M.pickUnlockedType(world.hordeSeconds, world.arenaTheme, world, player)
         local sx, sy = spawner.getOffscreenSpawnPoint(player, cam, nil, 72, 140)
         local isElite = (eliteChance > 0) and (random() < eliteChance)
         spawner.spawnEnemy(world, worldMod, t, sx, sy, { isElite = isElite, emergeTimer = em, emergeDuration = em })

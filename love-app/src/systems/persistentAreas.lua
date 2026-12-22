@@ -131,7 +131,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
         local dx = player.x - a.x
         local dy = player.y - a.y
         local r = a.radius or 52
-        if dx * dx + dy * dy <= (r + (player.radius or 14))^2 then
+        if dx * dx + dy * dy <= (r + (player.radius or 14))^2 and (player.invisTimer or 0) <= 0 and not player.isPhasing then
           if a.kind == "FROST" then
             player.slowTimer = max(player.slowTimer or 0, 35)
           end
@@ -199,7 +199,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
       local maxL = w.maxLife or 40
       local prog = 1 - max(0, w.life / maxL)
       w.curRadius = (w.startRadius or 10) + ((w.maxRadius or 180) - (w.startRadius or 10)) * prog
-      if not w.hitPlayer then
+      if not w.hitPlayer and (player.invisTimer or 0) <= 0 and not player.isPhasing then
         local dx = player.x - w.x
         local dy = player.y - w.y
         local dist = sqrt(dx * dx + dy * dy)
@@ -233,7 +233,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
       local dy = v.y - player.y
       local dist = max(1, sqrt(dx * dx + dy * dy))
       local pullR = v.pullRadius or 210
-      if dist <= pullR and (player.dashDuration or 0) <= 0 and (player.ignisDashDuration or 0) <= 0 then
+      if dist <= pullR and (player.dashDuration or 0) <= 0 and (player.ignisDashDuration or 0) <= 0 and (player.invisTimer or 0) <= 0 and not player.isPhasing then
         local pullStrength = (v.pullStrength or 1.85) * (1 - dist / (pullR * 1.15))
         player.x = player.x + (dx / dist) * pullStrength * dt60
         player.y = player.y + (dy / dist) * pullStrength * dt60

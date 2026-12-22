@@ -460,6 +460,7 @@ local NO_CONE_MINIBOSS_SKILLS = {
 
 function M.drawEnemyAttackTelegraph(e, player, frameCount, mobAlpha, state)
   if not e or (e.stunTimer or 0) > 0 then return false end
+  if player and ((player.invisTimer or 0) > 0 or player.isPhasing) and not e.isBoss then return false end
   if e.noMelee or e.isTargetable == false or NO_CONE_TYPES[e.baseType] then return false end
   if e.isMiniBoss and e.actionState == "WINDUP" and NO_CONE_MINIBOSS_SKILLS[e.currentSkill] then
     return false

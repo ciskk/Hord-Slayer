@@ -77,10 +77,51 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
     return
   end
 
-  local dx = player.x - e.x
-  local dy = player.y - e.y
-  local dist = max(1, sqrt(dx * dx + dy * dy))
-  local nx, ny = dx / dist, dy / dist
+  local t = e.baseType
+  local isPlayerVisible = not (player and ((player.invisTimer or 0) > 0 or player.isPhasing))
+  local isDisoriented = (not isPlayerVisible) or ((e.confusedTimer or 0) > 0)
+
+  if isDisoriented then
+    if e.actionState == "WINDUP" then
+      e.actionState = "CHASE"
+      e.currentSkill = nil
+      e.stateTimer = 0
+      e.castProgress = 0
+      e.isStealthed = false
+      e.isSiegeMode = false
+      e.isFlamethrowing = false
+      if world.telegraphZones then
+        for zi = #world.telegraphZones, 1, -1 do
+          local z = world.telegraphZones[zi]
+          if z and z.owner == e and z.kind == "MINIBOSS_TELEGRAPH" then
+            table.remove(world.telegraphZones, zi)
+          end
+        end
+      end
+    end
+    if not isPlayerVisible and e.actionState == "STRIKE" and t == "FIRE_INCINERATOR" then
+      e.isFlamethrowing = false
+      e.actionState = "CHASE"
+      e.currentSkill = nil
+      e.stateTimer = 0
+    end
+    e.skillCd = max(e.skillCd or 0, 30)
+  end
+
+  local dx, dy, dist
+  if isDisoriented then
+    local fc = (world and world.frameCount) or 0
+    local seed = (e.seed or e.id or 0) * 0.37
+    dx = sin(fc * 0.05 + seed) * 120
+    dy = cos(fc * 0.05 + seed) * 120
+    dist = 99999
+  else
+    dx = player.x - e.x
+    dy = player.y - e.y
+    dist = max(1, sqrt(dx * dx + dy * dy))
+  end
+  local dirLen = max(1, sqrt(dx * dx + dy * dy))
+  local nx, ny = dx / dirLen, dy / dirLen
   e.aimAngle = atan2(dy, dx)
   if t == "PHALANX_LEADER" then
     local desiredFacing = (dx >= 0) and 1 or -1
@@ -112,7 +153,6 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
   elseif (e.slowTimer or 0) > 0 then speedMult = 0.55 end
   if e.enraged then speedMult = speedMult * 1.18 end
 
-  local t = e.baseType
   local cdMult = e.enraged and 0.78 or 1.0
 
   -- State transitions
@@ -240,7 +280,7 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
           x = e.x, y = e.y, radius = 32, life = 160, maxLife = 160, isEnemy = true, dmg = 8, tickTimer = 0, owner = e
         }
       end
-      if dist <= (e.radius or 26) + (player.radius or 14) + 6 then
+      if isPlayerVisible and dist <= (e.radius or 26) + (player.radius or 14) + 6 then
         combat.applyPlayerDamage(world, player, (e.dmg or 15) * 1.15, {
           source = "MINIBOSS_DASH", attacker = e, iFrames = 32, knockback = 7.5, audioMod = audioMod, cam = cam
         })
@@ -279,14 +319,16 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
   end
 
   -- Close melee body contact damage for minibosses
-  if dist <= (e.radius or 24) + (player.radius or 14) + 4 then
+  if isPlayerVisible and dist <= (e.radius or 24) + (player.radius or 14) + 4 then
     combat.applyPlayerDamage(world, player, e.dmg or 14, {
       source = "MINIBOSS_CONTACT", attacker = e, iFrames = 30, knockback = 6.0, audioMod = audioMod, cam = cam
     })
   end
 
-  e.skillCd = (e.skillCd or 90) - dt60
-  if e.skillCd <= 0 and speedMult > 0 then
+  if not isDisoriented then
+    e.skillCd = (e.skillCd or 90) - dt60
+  end
+  if isPlayerVisible and e.skillCd <= 0 and speedMult > 0 then
     e.windupAngle = e.aimAngle
     e.targetX = player.x
     e.targetY = player.y

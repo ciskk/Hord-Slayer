@@ -130,7 +130,7 @@ function M.applyPlayerDamage(world, player, rawAmount, opts)
   end
 
   if not opts.ignoreIFrames then
-    if (player.iFrames or 0) > 0 or (player.bossIFrames or 0) > 0 or (player.invisTimer or 0) > 0 then
+    if (player.iFrames or 0) > 0 or (player.bossIFrames or 0) > 0 or (player.invisTimer or 0) > 0 or player.isPhasing then
       return 0, false
     end
   end
@@ -478,10 +478,45 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
   return dmg
 end
 
+function M.cancelEnemyMeleeAttack(e, cooldown)
+  if not e then return end
+  if e.combatState == "WINDUP" or e.combatState == "STRIKE" then
+    e.combatState = "CHASE"
+    e.stateTimer = 0
+    e.strikeProgress = 0
+    e.strikeHitDone = false
+  end
+  if cooldown and cooldown > 0 then
+    e.attackCooldown = max(e.attackCooldown or 0, cooldown)
+  end
+end
+
 -- Telegraphed melee state machine for common enemies
 function M.updateEnemyMeleeState(world, player, e, distToPlayer, dt60, combatOpts)
   if e.isBoss or e.isMiniBoss or e.noMelee then return false end
-  if (e.freezeTimer or 0) > 0 or (e.stunTimer or 0) > 0 or (e.emergeTimer or 0) > 0 then
+  if (e.stunTimer or 0) > 0 then
+    M.cancelEnemyMeleeAttack(e, 20)
+    return false
+  end
+  if (e.freezeTimer or 0) > 0 or (e.emergeTimer or 0) > 0 then
+    return false
+  end
+
+  local isKaelIntangible = player and ((player.invisTimer or 0) > 0 or player.isPhasing)
+  if isKaelIntangible or (e.confusedTimer or 0) > 0 then
+    if e.combatState == "WINDUP" or e.combatState == "STRIKE" then
+      M.cancelEnemyMeleeAttack(e, 0)
+    elseif e.combatState == "RECOVERY" then
+      e.stateTimer = (e.stateTimer or 0) - dt60
+      if e.stateTimer <= 0 then
+        e.combatState = "CHASE"
+        e.attackCooldown = e.baseAttackCd or 30
+        e.stateTimer = 0
+      end
+    end
+    if (e.attackCooldown or 0) > 0 then
+      e.attackCooldown = max(0, e.attackCooldown - dt60)
+    end
     return false
   end
 
@@ -513,7 +548,7 @@ function M.updateEnemyMeleeState(world, player, e, distToPlayer, dt60, combatOpt
     local dur = e.strikeDuration or 12
     e.stateTimer = (e.stateTimer or 0) - dt60
     e.strikeProgress = 1 - max(0, e.stateTimer / dur)
-    if not e.strikeHitDone and e.strikeProgress >= 0.35 then
+    if not e.strikeHitDone and not isKaelIntangible and (player.iFrames or 0) <= 0 and e.strikeProgress >= 0.35 then
       e.strikeHitDone = true
       -- Hit check within attack cone (arcHalf = 0.42 * PI)
       if distToPlayer <= attackRange + 14 then

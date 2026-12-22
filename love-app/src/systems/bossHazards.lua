@@ -313,7 +313,7 @@ function M.update(world, player, dt60, combat, audioMod, cam)
       local dx = player.x - sw.x
       local dy = player.y - sw.y
       local sDist = sqrt(dx * dx + dy * dy)
-      if abs(sDist - sw.radius) < 16 and (player.bossIFrames or 0) <= 0 then
+      if abs(sDist - sw.radius) < 16 and (player.bossIFrames or 0) <= 0 and (player.invisTimer or 0) <= 0 and not player.isPhasing then
         sw.hitPlayer = true
         if (sw.knockback or 0) > 0 and sDist > 0.1 then
           local kb = sw.knockback * (player.knockbackReceived or 1.0)

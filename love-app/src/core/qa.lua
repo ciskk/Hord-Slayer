@@ -58,6 +58,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_modal_chest_miniboss",
   "v1_modal_chest_altar",
   "v1_modal_chest_mobile",
+  "v1_gameplay_kael_ult",
 }
 
 local PARITY_SET = {}
@@ -920,6 +921,25 @@ function qa.setupParityScene(scene, deps)
     end
     return true
 
+  elseif scene == "v1_gameplay_kael_ult" then
+    deps.startNewMatch("ROGUE", { theme = "DESERT", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 6; world.seconds = 48; world.waveLevel = 3; world.kills = 140
+    p.hp = p.maxHp
+    -- Spawn a dense ring of zombies, exploder, shooter, stalker, and minibosses around Kael
+    for i = 1, 14 do
+      local a = (i / 14) * TAU
+      spawner.spawnEnemy(world, worldMod, "ZOMBIE", cos(a) * (48 + (i % 3) * 38), sin(a) * (48 + (i % 3) * 38))
+    end
+    spawner.spawnEnemy(world, worldMod, "EXPLODER", 45, 25)
+    spawner.spawnEnemy(world, worldMod, "SHOOTER", 130, -40)
+    spawner.spawnEnemy(world, worldMod, "SNIPER_CULTIST", -155, -25)
+    spawner.spawnEnemy(world, worldMod, "PHALANX_LEADER", -72, 30)
+    spawner.spawnEnemy(world, worldMod, "ZOMBIE_ALPHA", 82, 55)
+    world.grid:rebuild(world.enemies)
+    return true
+
   elseif scene == "v1_modal_gameover_zombie" then
     progression.resetInMemory()
     deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
@@ -974,6 +994,12 @@ function qa.stepParityScript(scene, frame, deps)
     if p then p.iFrames = 999999; p.hp = p.maxHp end
     if frame == 32 and world then
       deps.playerMod.triggerSkill(nil, deps.cam, input, nil, world.bullets, world.enemies)
+    end
+  elseif scene == "v1_gameplay_kael_ult" then
+    input.x = math.cos(frame * 0.05) * 0.85
+    input.y = math.sin(frame * 0.05) * 0.55
+    if frame == 8 and world then
+      deps.playerMod.triggerSkill({ ignoreCursor = true }, deps.cam, input, nil, world.bullets, world.enemies)
     end
   elseif scene == "v1_gameplay_mobile" then
     if p then p.iFrames = 999999; p.hp = p.maxHp end

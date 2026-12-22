@@ -1223,7 +1223,7 @@ function M.triggerSkill(opts, cam, inputState, audioMod, bullets, enemies)
 
   elseif selectedHeroKey == "ROGUE" then
     player.invisTimer = kaelUlt.KAEL_ULT.duration
-    player.kaelCritBuffTimer = 240
+    player.kaelCritBuffTimer = kaelUlt.KAEL_ULT.duration
     player.kaelConfusePending = true
     player.iFrames = 20
     player.isPhasing = true

@@ -245,7 +245,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
       end
     end
 
-    if eb.life > 0 then
+    if eb.life > 0 and (player.invisTimer or 0) <= 0 and not player.isPhasing then
       local dx = player.x - eb.x
       local dy = player.y - eb.y
       local hitR = pr + (eb.radius or 5)

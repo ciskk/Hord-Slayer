@@ -101,7 +101,7 @@ function M.update(world, player, dt60, combat)
   -- 2. Player vs Enemy collision + body contact damage
   local pr = player.radius or 14
   local pSpd = player.speed or 3.5
-  local isPhasing = (player.invisTimer or 0) > 0
+  local isPhasing = not not (player.isPhasing or ((player.invisTimer or 0) > 0))
   local isShieldBash = (player.knightShieldBashTimer or 0) > 0
   local isIgnisDash = (player.ignisDashDuration or 0) > 0
   local isBerserk = (player.berserkTimer or 0) > 0
@@ -128,6 +128,9 @@ function M.update(world, player, dt60, combat)
           e.x = e.x - nx * push
           e.y = e.y - ny * push
           e.stunTimer = max(e.stunTimer or 0, 22)
+          if combat and combat.cancelEnemyMeleeAttack then
+            combat.cancelEnemyMeleeAttack(e, 20)
+          end
         else
           if isIgnisDash and e.ignisHitSeq ~= (player.ignisDashSeq or 0) then
             e.ignisHitSeq = player.ignisDashSeq or 0

@@ -629,24 +629,12 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
     end
   end
 
-  -- Kael Phantom Veil 160px shadow confusion burst + 46 smoke/astral particles
+  -- Kael Phantom Veil 46 activation smoke/astral particles (global invisibility is handled by invisTimer)
   if player.kaelConfusePending then
     player.kaelConfusePending = false
     combat.addHitParticles(world, player.x, player.y, "#171324", 16)
     combat.addHitParticles(world, player.x, player.y, "#7c3aed", 18)
     combat.addHitParticles(world, player.x, player.y, "#38bdf8", 12)
-    local kBuf, kN = world.grid:getNeighborIndices(player.x, player.y, 165)
-    for k = 1, kN do
-      local e = world.enemies[kBuf[k]]
-      if e and not e.dead and e.hp > 0 and not e.isBoss and e.isTargetable ~= false then
-        local dx = e.x - player.x
-        local dy = e.y - player.y
-        if dx * dx + dy * dy <= 160 * 160 then
-          e.confusedTimer = max(e.confusedTimer or 0, 150)
-          combat.addHitParticles(world, e.x, e.y, "#9b59b6", 3)
-        end
-      end
-    end
   end
 
   -- Alchemist Volatile Elixir activation particles + 120px acid/confusion burst

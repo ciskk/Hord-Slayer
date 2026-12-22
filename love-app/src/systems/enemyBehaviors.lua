@@ -41,6 +41,9 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
     e.landingSplashTimer = max(0, e.landingSplashTimer - dt60)
   end
 
+  local isPlayerVisible = not (player and ((player.invisTimer or 0) > 0 or player.isPhasing))
+  local isConfused = ((not isPlayerVisible) or ((e.confusedTimer or 0) > 0)) and not e.isBoss
+
   if (e.emergeTimer or 0) > 0 then
     e.emergeTimer = max(0, e.emergeTimer - dt60)
     if e.emergeTimer <= 0 then
@@ -48,7 +51,7 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
       if et == "SPLITTER" or et == "SPLITTER_MINI" or et == "TRAIL_CRAWLER" then
         if audioMod and audioMod.play then audioMod.play("acid") end
         combat.addHitParticles(world, e.x, e.y, "#00cec9", 8)
-        if et == "SPLITTER_MINI" then
+        if et == "SPLITTER_MINI" and isPlayerVisible then
           e.leapState = "windup"
           e.leapTimer = 0
           e.leapDuration = 8
@@ -61,15 +64,223 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
   end
 
   if (e.freezeTimer or 0) > 0 or (e.stunTimer or 0) > 0 then
+    if (e.stunTimer or 0) > 0 then
+      if combat and combat.cancelEnemyMeleeAttack then
+        combat.cancelEnemyMeleeAttack(e, 20)
+      end
+      if e.leapState == "windup" then
+        e.leapState = "none"
+        e.leapTimer = 0
+      end
+      if e.flameState == "aim" then
+        e.flameState = "chase"
+        e.flameTimer = 0
+      end
+      if e.lanceState == "aim" then
+        e.lanceState = "chase"
+        e.lanceTimer = 0
+      end
+      if e.baseType == "SNIPER_CULTIST" then
+        e.sniperCharge = 0
+      elseif e.baseType == "SHOOTER" then
+        e.burstRemaining = 0
+      end
+    end
     return
   end
 
-  if (e.confusedTimer or 0) > 0 then
-    local cAng = (e.seed or 0) * 0.37 + (world.frameCount or 0) * 0.09
-    local cSpd = (e.speed or 1.2) * 0.75
-    e.x = e.x + cos(cAng) * cSpd * dt60
-    e.y = e.y + sin(cAng) * cSpd * dt60
-    e.facing = (cos(cAng) >= 0) and 1 or -1
+  if isConfused then
+    combat.updateEnemyMeleeState(world, player, e, 99999, dt60, { audioMod = audioMod, cam = cam })
+    if e.lanceState == "aim" then
+      e.lanceState = "chase"
+      e.lanceTimer = 0
+    end
+    if e.flameState == "aim" then
+      e.flameState = "chase"
+      e.flameTimer = 0
+    end
+    if e.baseType == "SNIPER_CULTIST" then
+      e.sniperCharge = 0
+    elseif e.baseType == "SHOOTER" then
+      e.burstRemaining = 0
+    elseif e.baseType == "SPLITTER_MINI" and e.leapState == "windup" then
+      e.leapState = "none"
+      e.leapTimer = 0
+    end
+
+    local fc = (world and world.frameCount) or 0
+    local seedOff = ((e.seed or e.id or 0) * 0.37)
+    local wanderAng = atan2(cos(fc * 0.05 + seedOff), sin(fc * 0.05 + seedOff))
+    local slowMult = (e.slowTimer or 0) > 0 and 0.55 or 1.0
+    local wanderSpd = (e.speed or 1.2) * slowMult * worldEvents.getEnemySpeedMult(world)
+    local t = e.baseType
+
+    if t == "EXPLODER" then
+      if e.fuseState == "FUSE" then
+        e.fuseTimer = (e.fuseTimer or 38) - dt60
+        if e.fuseTimer <= 0 then
+          local edx, edy = player.x - e.x, player.y - e.y
+          if isPlayerVisible and (edx * edx + edy * edy) <= (92 + (player.radius or 14)) ^ 2 then
+            combat.applyPlayerDamage(world, player, (e.dmg or 16) * 1.4, {
+              source = "EXPLODER_BLAST", attacker = e, iFrames = 32, knockback = 9.0, audioMod = audioMod, cam = cam
+            })
+          end
+          combat.addHitParticles(world, e.x, e.y, "#ff9f43", 12)
+          e.explodedNaturally = true
+          e.hp = 0
+          e.dead = true
+        end
+        return
+      end
+    elseif t == "STALKER" then
+      local dtStep = dt60 or 1
+      local trail = e.burrowTrail
+      if trail then
+        for i = #trail, 1, -1 do
+          local node = trail[i]
+          node.life = (node.life or 0) - dtStep
+          if node.life <= 0 then
+            table.remove(trail, i)
+          end
+        end
+      end
+      local st = e.stalkerState or "EXPOSED"
+      if st == "EMERGE_WINDUP" then
+        e.stalkerState = "TUNNEL_CHASE"
+        e.dashState = "burrowed"
+        e.isTargetable = false
+        e.stalkerTimer = 180
+        e.combatState = "CHASE"
+        st = "TUNNEL_CHASE"
+      elseif st == "LUNGE" then
+        e.stalkerState = "EXPOSED"
+        e.dashState = "chase"
+        e.isTargetable = true
+        e.stalkerTimer = 120
+        e.stalkerLungeHit = true
+        e.combatState = "CHASE"
+        st = "EXPOSED"
+      end
+      if st == "BURROW_SPAWN" then
+        e.isTargetable = false
+        e.dashState = "burrowed"
+        e.combatState = "CHASE"
+        e.stalkerTimer = max(0, (e.stalkerTimer or 24) - dtStep)
+        return
+      elseif st == "TUNNEL_TELEGRAPH" then
+        e.isTargetable = false
+        e.dashState = "burrowed"
+        e.combatState = "CHASE"
+        e.fissureAngle = wanderAng
+        e.stalkerTimer = (e.stalkerTimer or 27) - dtStep
+        if e.stalkerTimer <= 0 then
+          e.stalkerState = "TUNNEL_CHASE"
+          e.stalkerTimer = 180
+        end
+        return
+      elseif st == "TUNNEL_CHASE" then
+        e.isTargetable = false
+        e.dashState = "burrowed"
+        e.combatState = "CHASE"
+        local bSpd = 1.65 * slowMult * worldEvents.getEnemySpeedMult(world)
+        e.x = e.x + cos(wanderAng) * bSpd * dtStep
+        e.y = e.y + sin(wanderAng) * bSpd * dtStep
+        e.moveAngle = wanderAng
+        e.aimAngle = wanderAng
+        e.facing = (cos(wanderAng) >= 0) and 1 or -1
+        e.burrowTrailTick = (e.burrowTrailTick or 0) + dtStep
+        if trail and e.burrowTrailTick >= 2.5 then
+          e.burrowTrailTick = e.burrowTrailTick - 2.5
+          if #trail >= 36 then table.remove(trail, 1) end
+          trail[#trail + 1] = {
+            x = e.x, y = e.y,
+            r = (e.radius or 13) * (0.78 + random() * 0.30),
+            ang = wanderAng,
+            life = 54, maxLife = 54,
+          }
+        end
+        return
+      elseif st == "BURROW_DOWN" then
+        e.isTargetable = false
+        e.dashState = "burrow_down"
+        e.combatState = "CHASE"
+        e.stalkerTimer = (e.stalkerTimer or 24) - dtStep
+        if e.stalkerTimer <= 0 then
+          e.stalkerState = "TUNNEL_CHASE"
+          e.stalkerTimer = 180
+          e.dashState = "burrowed"
+        end
+        return
+      end
+    elseif t == "CURSED_CHEST" then
+      if not e.isAwakeMimic then
+        if e.hp < e.maxHp then
+          e.isAwakeMimic = true
+        else
+          return
+        end
+      end
+    elseif t == "VAMPIRE_GARGOYLE" then
+      local gs = e.gargoyleState or "ORBIT"
+      if gs == "SWOOP_WINDUP" or gs == "SHARD_WINDUP" or gs == "SWOOP_DASH" then
+        e.gargoyleState = "ORBIT"
+        e.gargoyleCd = max(e.gargoyleCd or 0, 45)
+        e.swoopHit = false
+      end
+      e.elevZ = 18 + sin(fc * 0.12 + (e.seed or 0)) * 3.5
+      local gSpd = wanderSpd * 0.85
+      e.x = e.x + cos(wanderAng) * gSpd * dt60
+      e.y = e.y + sin(wanderAng) * gSpd * dt60
+      e.moveAngle = wanderAng
+      e.aimAngle = wanderAng
+      e.facing = (cos(wanderAng) >= 0) and 1 or -1
+      return
+    elseif t == "SPLITTER_MINI" then
+      local ls = e.leapState or "none"
+      if ls == "jumping" then
+        e.leapTimer = (e.leapTimer or 0) + dt60
+        local dur = max(1, e.leapDuration or 14)
+        local lp = min(1, e.leapTimer / dur)
+        e.jumpZ = sin(lp * PI) * (e.jumpMaxZ or 22)
+        local lAng = e.leapAngle or wanderAng
+        e.moveAngle = lAng
+        e.x = e.x + cos(lAng) * (e.leapSpeed or 7.2) * dt60
+        e.y = e.y + sin(lAng) * (e.leapSpeed or 7.2) * dt60
+        if e.leapTimer >= dur then
+          e.jumpZ = 0
+          e.leapState = "landing"
+          e.leapTimer = 0
+          e.leapDuration = 8
+          e.landingSplashTimer = 16
+        end
+        return
+      elseif ls == "landing" then
+        e.leapTimer = (e.leapTimer or 0) + dt60
+        if e.leapTimer >= (e.leapDuration or 8) then
+          e.leapState = "none"
+          e.leapTimer = 0
+          e.leapCooldown = 45 + random(0, 35)
+        end
+        return
+      end
+    elseif t == "FORGE_PYREGUARD" and e.flameState == "firing" then
+      e.flameFireTimer = (e.flameFireTimer or 24) - dt60
+      e.flameTimer = 0
+      if e.flameFireTimer <= 0 then e.flameState = "chase" end
+      return
+    end
+
+    local moveAng = wanderAng
+    if not crowdFlanking.isFlying(t) then
+      moveAng = crowdFlanking.applyObstacleAvoidance(e, moveAng, world, dt60)
+    end
+    local spdMult = e.noMelee and 0.35 or 0.85
+    local effSpd = wanderSpd * spdMult
+    e.x = e.x + cos(moveAng) * effSpd * dt60
+    e.y = e.y + sin(moveAng) * effSpd * dt60
+    e.moveAngle = moveAng
+    e.aimAngle = moveAng
+    e.facing = (cos(moveAng) >= 0) and 1 or -1
     return
   end
 

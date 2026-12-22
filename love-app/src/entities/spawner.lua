@@ -354,8 +354,8 @@ function M.spawnEnemy(world, worldMod, typeKey, x, y, opts)
   return e
 end
 
-local function pickWeightedFromUnlockedPool(world, excludeCursedChest)
-  local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world)
+local function pickWeightedFromUnlockedPool(world, excludeCursedChest, player)
+  local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world, player)
   local pool = {}
   local totalW = 0
   for i = 1, #unlockedPool do
@@ -398,32 +398,39 @@ function M.spawnSquad(world, worldMod, player, squadKey, _anchorDist, cam)
 
   local spawned = 0
   local em = M.DEFAULT_EMERGE_FRAMES
+  local suppressWorms = waves.isKaelInvisible(player)
   for i = 1, #squad.members do
     local m = squad.members[i]
     local mType = m.type
-    local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world)
-    local isAllowed = false
-    for j = 1, #unlockedPool do
-      if unlockedPool[j].type == mType then
-        isAllowed = true
-        break
+    local skipMember = false
+    if suppressWorms and waves.isWormEnemyType(mType) then
+      skipMember = true
+    end
+    if not skipMember then
+      local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world, player)
+      local isAllowed = false
+      for j = 1, #unlockedPool do
+        if unlockedPool[j].type == mType then
+          isAllowed = true
+          break
+        end
       end
-    end
-    if not isAllowed or not waves.isEnemyAllowedInArena(mType, world.arenaTheme) then
-      mType = pickWeightedFromUnlockedPool(world, true)
-    end
-    local jitterFwd = (random() - 0.5) * 16
-    local jitterLat = (random() - 0.5) * 16
-    local fwd = (m.offsetForward or 0) + jitterFwd
-    local lat = (m.offsetLateral or 0) + jitterLat
-    local sx = ax + fwdX * fwd + latX * lat
-    local sy = ay + fwdY * fwd + latY * lat
-    sx, sy = M.pushOutsideViewport(sx, sy, player, cam, 72)
-    if not FLYING_TYPES[mType] and mType ~= "STALKER" then
-      sx, sy = arenaObstacles.findClearPosition(world.arenaTheme, sx, sy, 18)
-    end
-    if M.spawnEnemy(world, worldMod, mType, sx, sy, { emergeTimer = em, emergeDuration = em }) then
-      spawned = spawned + 1
+      if not isAllowed or not waves.isEnemyAllowedInArena(mType, world.arenaTheme) then
+        mType = pickWeightedFromUnlockedPool(world, true, player)
+      end
+      local jitterFwd = (random() - 0.5) * 16
+      local jitterLat = (random() - 0.5) * 16
+      local fwd = (m.offsetForward or 0) + jitterFwd
+      local lat = (m.offsetLateral or 0) + jitterLat
+      local sx = ax + fwdX * fwd + latX * lat
+      local sy = ay + fwdY * fwd + latY * lat
+      sx, sy = M.pushOutsideViewport(sx, sy, player, cam, 72)
+      if not FLYING_TYPES[mType] and mType ~= "STALKER" then
+        sx, sy = arenaObstacles.findClearPosition(world.arenaTheme, sx, sy, 18)
+      end
+      if M.spawnEnemy(world, worldMod, mType, sx, sy, { emergeTimer = em, emergeDuration = em }) then
+        spawned = spawned + 1
+      end
     end
   end
   return spawned
@@ -437,7 +444,7 @@ function M.spawnEncirclementRing(world, worldMod, player, count, radius, cam)
   local em = M.DEFAULT_EMERGE_FRAMES
   for i = 0, count - 1 do
     local ang = offset + i * (TAU / count)
-    local t = pickWeightedFromUnlockedPool(world, true)
+    local t = pickWeightedFromUnlockedPool(world, true, player)
     local sx, sy = M.getOffscreenSpawnPoint(player, cam, ang, 78, 118)
     local ox, oy = sx - player.x, sy - player.y
     local offDist = (ox * ox + oy * oy) ^ 0.5

@@ -800,6 +800,181 @@ local function runGameOverPreviewUnitTest()
   return ok
 end
 
+local function runKaelUltParityUnitTest()
+  local ok, err = pcall(function()
+    local zeroInput = { x = 0, y = 0 }
+    local mockCam = { x = -640, y = -360, viewW = 1280, viewH = 720, zoom = 1.0, baseZoom = 1.0, camViewW = 1280, camViewH = 720 }
+
+    -- 1. Common mobs near (30px) & far (260px, 420px), including pre-existing WINDUP
+    local w = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    playerMod.reset("ROGUE")
+    local p = playerMod.player
+    p.x, p.y, p.hp, p.maxHp, p.iFrames, p.bossIFrames = 0, 0, 200, 200, 0, 0
+
+    local zNear = spawner.spawnEnemy(w, worldMod, "ZOMBIE", 30, 0)
+    zNear.combatState = "WINDUP"
+    zNear.stateTimer = 4
+    zNear.windupDuration = 24
+    zNear.attackCooldown = 0
+    local zMid = spawner.spawnEnemy(w, worldMod, "ZOMBIE", 260, 0)
+    local zFar = spawner.spawnEnemy(w, worldMod, "ZOMBIE", -420, 0)
+
+    -- 2. Special archetypes
+    local exploder = spawner.spawnEnemy(w, worldMod, "EXPLODER", 40, 20)
+    exploder.fuseState = nil
+    local stalker = spawner.spawnEnemy(w, worldMod, "STALKER", 80, 0)
+    stalker.stalkerState = "EMERGE_WINDUP"
+    stalker.dashState = "emerge"
+    stalker.stalkerTimer = 10
+    local miniSplit = spawner.spawnEnemy(w, worldMod, "SPLITTER_MINI", -50, 40)
+    miniSplit.leapState = "windup"
+    miniSplit.leapTimer = 5
+    miniSplit.leapDuration = 12
+    local shooter = spawner.spawnEnemy(w, worldMod, "SHOOTER", 140, 0)
+    shooter.rangedCd = 0
+    shooter.burstRemaining = 3
+    local sniper = spawner.spawnEnemy(w, worldMod, "SNIPER_CULTIST", -160, 0)
+    sniper.rangedCd = 0
+    sniper.sniperCharge = 0.9
+    local pyro = spawner.spawnEnemy(w, worldMod, "FORGE_PYREGUARD", 70, -30)
+    pyro.flameState = "aim"
+    pyro.rangedCd = 0
+    local flayer = spawner.spawnEnemy(w, worldMod, "CHAIN_FLAYER", 100, 40)
+    flayer.specialCd = 0
+    local weaver = spawner.spawnEnemy(w, worldMod, "CRYPT_WEAVER", -100, 40)
+    weaver.specialCd = 0
+    local mimic = spawner.spawnEnemy(w, worldMod, "CURSED_CHEST", 45, -10)
+    mimic.isAwakeMimic = false
+    local garg = spawner.spawnEnemy(w, worldMod, "VAMPIRE_GARGOYLE", 90, -50)
+    garg.gargoyleState = "SWOOP_WINDUP"
+    garg.gargoyleTimer = 10
+    garg.gargoyleCd = 0
+
+    -- 3. Minibosses (including PHALANX_LEADER latent `t` check & active telegraph cancellation)
+    local mbAlpha = spawner.spawnEnemy(w, worldMod, "ZOMBIE_ALPHA", 15, 0)
+    mbAlpha.actionState = "WINDUP"
+    mbAlpha.currentSkill = "POUNCE"
+    mbAlpha.stateTimer = 12
+    mbAlpha.skillCd = 0
+    w.telegraphZones[#w.telegraphZones + 1] = {
+      x = 15, y = 0, radius = 65, timer = 10, duration = 30, dmg = 25,
+      kind = "MINIBOSS_TELEGRAPH", owner = mbAlpha
+    }
+    local mbPhalanx = spawner.spawnEnemy(w, worldMod, "PHALANX_LEADER", -15, 0)
+    mbPhalanx.facing = 1
+    mbPhalanx.skillCd = 0
+    local mbSlicer = spawner.spawnEnemy(w, worldMod, "QUANTUM_SLICER", 300, 0)
+    mbSlicer.skillCd = 0
+    mbSlicer.actionState = "WINDUP"
+    mbSlicer.currentSkill = "BARRAGE"
+    mbSlicer.stateTimer = 2
+    local mbVoid = spawner.spawnEnemy(w, worldMod, "VOID_PRECURSOR", 120, -120)
+    mbVoid.skillCd = 0
+
+    -- Trigger Kael ULT
+    w.grid:rebuild(w.enemies)
+    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, w.bullets, w.enemies), "Kael triggerSkill failed")
+    assert(p.invisTimer == 180 and p.isPhasing == true and p.kaelCritBuffTimer == 180, "Kael ULT timers mismatch (expected 180)")
+
+    -- Step frame 1: check immediate cancellations & zero damage
+    playerMod.update(1.0, 1, zeroInput, mockCam, nil, w.bullets, w.acidPuddles, nil, w.pulseRings, "DESERT")
+    weapons.updateUltCombatEffects(w, p, 1.0, nil, combat, nil)
+    physics.update(w, p, 1.0, combat)
+    enemyLifecycle.updateAll(w, worldMod, p, 1.0, combat, nil, mockCam)
+
+    assert(p.hp == p.maxHp, "Kael took damage on ULT frame 1")
+    assert(zNear.combatState == "CHASE", "zNear WINDUP was not cancelled on Kael ULT")
+    assert(exploder.fuseState ~= "FUSE", "EXPLODER ignited fuse while Kael invisible")
+    assert(stalker.stalkerState == "TUNNEL_CHASE" and stalker.dashState == "burrowed", "STALKER did not cancel EMERGE_WINDUP")
+    assert(miniSplit.leapState == "none", "SPLITTER_MINI did not cancel leap windup")
+    assert((shooter.burstRemaining or 0) == 0, "SHOOTER did not clear burstRemaining")
+    assert((sniper.sniperCharge or 0) == 0, "SNIPER_CULTIST did not reset sniperCharge")
+    assert(pyro.flameState == "chase", "FORGE_PYREGUARD did not cancel aim")
+    assert(mimic.isAwakeMimic == false, "CURSED_CHEST awoke near invisible Kael")
+    assert(garg.gargoyleState == "ORBIT", "VAMPIRE_GARGOYLE did not cancel SWOOP_WINDUP")
+    assert(#w.enemyBullets == 0, "Enemies spawned bullets while Kael invisible")
+    assert(#w.telegraphZones == 0, "Miniboss telegraph zone was not cleared on cancel")
+    assert(mbAlpha.actionState == "CHASE" and (mbAlpha.skillCd or 0) >= 30, "ZOMBIE_ALPHA did not cancel WINDUP or clamp skillCd")
+    assert((mbPhalanx.skillCd or 0) >= 30, "PHALANX_LEADER skillCd not clamped")
+    assert(mbSlicer.actionState == "CHASE" and mbSlicer.x > 220, "QUANTUM_SLICER teleported near invisible Kael")
+    assert(mbVoid.actionState == "CHASE" and (mbVoid.skillCd or 0) >= 30, "VOID_PRECURSOR triggered skill during invis")
+
+    -- Verify enemy bullet, voidVortex, FROST area & bossShockwave ignore invisible Kael
+    local hw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    local hp = { x = 0, y = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 0, bossIFrames = 0, invisTimer = 60, isPhasing = true, pushVx = 0, pushVy = 0, armor = 0, characterKey = "ROGUE" }
+    hw.enemyBullets = { { x = 0, y = 0, vx = 2, vy = 0, radius = 8, dmg = 20, life = 60, kind = "TECH" } }
+    hw.voidVortices = { { x = 100, y = 0, pullRadius = 210, coreRadius = 36, life = 60, maxLife = 60, dmg = 15, pullStrength = 3.0 } }
+    hw.persistentAreas = { { x = 0, y = 0, radius = 60, life = 60, kind = "FROST", dmg = 10, tickTimer = 25 } }
+    hw.bossShockwaves = { { x = 50, y = 0, radius = 50, maxRadius = 150, speed = 0, damage = 0, knockback = 10, hitPlayer = false } }
+    hw.grid:rebuild(hw.enemies)
+    projectiles.update(hw, hp, 1.0, combat, nil, nil, mockCam)
+    persistentAreas.update(hw, hp, 1.0, combat, nil, nil, mockCam)
+    bossHazards.update(hw, hp, 1.0, combat, nil, mockCam)
+    assert(#hw.enemyBullets == 1 and hp.hp == 200, "Enemy bullet hit or vanished on invisible Kael")
+    assert(hp.x == 0 and hp.y == 0, "voidVortex pulled invisible Kael")
+    assert((hp.slowTimer or 0) == 0, "FROST area slowed invisible Kael")
+    assert(hw.bossShockwaves[1].hitPlayer == false and hp.pushVx == 0 and hp.pushVy == 0, "bossShockwave affected invisible Kael")
+
+    -- Verify wave pool suppresses worms when Kael is invisible
+    local wormPool = waves.getUnlockedPool(135, "DESERT", w, hp)
+    for _, entry in ipairs(wormPool) do
+      assert(not waves.isWormEnemyType(entry.type), "Worm type leaked into unlocked pool while Kael invisible: " .. tostring(entry.type))
+    end
+
+    -- Verify telegraph decorator suppresses red cones while Kael is invisible
+    local enemyDec = require("src.render.enemyDecorators")
+    assert(enemyDec.drawEnemyAttackTelegraph({ combatState = "WINDUP", radius = 14, x = 20, y = 0, aimAngle = 0 }, hp, 10, 1.0) == false, "Telegraph drew while Kael invisible")
+
+    -- Advance rest of ULT (frames 2..175): zero damage, zero windup/strike, zero bullets
+    local midStartDist = math.sqrt(zMid.x * zMid.x + zMid.y * zMid.y)
+    local farStartDist = math.sqrt(zFar.x * zFar.x + zFar.y * zFar.y)
+    for f = 2, 175 do
+      w.frameCount = (w.frameCount or 0) + 1
+      playerMod.update(1.0, f, zeroInput, mockCam, nil, w.bullets, w.acidPuddles, nil, w.pulseRings, "DESERT")
+      weapons.updateUltCombatEffects(w, p, 1.0, nil, combat, nil)
+      physics.update(w, p, 1.0, combat)
+      enemyLifecycle.updateAll(w, worldMod, p, 1.0, combat, nil, mockCam)
+      assert(p.hp == p.maxHp, "Kael took damage during ULT frame " .. tostring(f))
+      assert(zNear.combatState ~= "WINDUP" and zNear.combatState ~= "STRIKE", "zNear attacked during ULT frame " .. tostring(f))
+      assert(zMid.combatState ~= "WINDUP" and zMid.combatState ~= "STRIKE", "zMid attacked during ULT frame " .. tostring(f))
+      assert(zFar.combatState ~= "WINDUP" and zFar.combatState ~= "STRIKE", "zFar attacked during ULT frame " .. tostring(f))
+      assert(exploder.fuseState ~= "FUSE", "EXPLODER lit fuse during ULT frame " .. tostring(f))
+      assert(mimic.isAwakeMimic == false, "CURSED_CHEST woke during ULT frame " .. tostring(f))
+    end
+    assert(#w.enemyBullets == 0, "Enemy bullets fired during Kael ULT")
+    -- Confirm mid/far mobs wandered rather than marching straight to Kael (175 * 1.38 = ~241px straight!)
+    local midEndDist = math.sqrt(zMid.x * zMid.x + zMid.y * zMid.y)
+    local farEndDist = math.sqrt(zFar.x * zFar.x + zFar.y * zFar.y)
+    assert(midEndDist > midStartDist - 120, "zMid marched straight at invisible Kael: " .. tostring(midEndDist))
+    assert(farEndDist > farStartDist - 120, "zFar marched straight at invisible Kael: " .. tostring(farEndDist))
+
+    -- Post-ULT: expire invisTimer, isolate common mob cancelled WINDUP (move minibosses out of contact range), confirm frame 1 does NOT instant-hit and mobs resume chasing
+    for _ = 1, 10 do
+      w.frameCount = (w.frameCount or 0) + 1
+      playerMod.update(1.0, 200, zeroInput, mockCam, nil, w.bullets, w.acidPuddles, nil, w.pulseRings, "DESERT")
+    end
+    assert(p.invisTimer == 0 and p.isPhasing == false, "Kael ULT did not expire")
+    mbAlpha.x, mbAlpha.y = 600, 600
+    mbPhalanx.x, mbPhalanx.y = -600, 600
+    mbSlicer.x, mbSlicer.y = 600, -600
+    mbVoid.x, mbVoid.y = -600, -600
+    zNear.x, zNear.y = 20, 0
+    local beforeChaseDist = math.sqrt(zFar.x * zFar.x + zFar.y * zFar.y)
+    local zPostHp = p.hp
+    enemyLifecycle.updateAll(w, worldMod, p, 1.0, combat, nil, mockCam)
+    assert(p.hp == zPostHp, "Cancelled WINDUP caused instant hit on frame 1 post-ULT (zNear state=" .. tostring(zNear.combatState) .. ")")
+    assert(zNear.combatState ~= "STRIKE", "zNear resumed directly in STRIKE on frame 1 post-ULT")
+    for f = 2, 20 do
+      w.frameCount = (w.frameCount or 0) + 1
+      enemyLifecycle.updateAll(w, worldMod, p, 1.0, combat, nil, mockCam)
+    end
+    local afterChaseDist = math.sqrt(zFar.x * zFar.x + zFar.y * zFar.y)
+    assert(afterChaseDist < beforeChaseDist - 10, "zFar did not resume chasing Kael after ULT expired")
+  end)
+  if not ok then print("[UNIT KAEL_ULT_PARITY ERR]", tostring(err)) end
+  return ok
+end
+
 local function runBoss1ReworkUnitTest()
   local ok, err = pcall(function()
     local b1Mod = require("src.entities.bosses.vampireLord")
@@ -4598,6 +4773,7 @@ function love.load(args)
     unitChecks.boss1_rework_gargoyles_knockback_barks = runBoss1ReworkUnitTest()
     unitChecks.arena_obstacles_horde_ai_bat_teleport = runArenaObstaclesAndHordeAiUnitTest()
     unitChecks.gameover_attacking_preview_and_owners = runGameOverPreviewUnitTest()
+    unitChecks.kael_ult_parity = runKaelUltParityUnitTest()
     progression.resetInMemory()
     playerMod.reset("KNIGHT")
   end
@@ -4882,6 +5058,7 @@ function love.load(args)
       and (unitChecks.dev_console_w5_full_parity == true)
       and (unitChecks.boss1_rework_gargoyles_knockback_barks == true)
       and (unitChecks.arena_obstacles_horde_ai_bat_teleport == true)
+      and (unitChecks.kael_ult_parity == true)
       and (metrics.fps_avg >= 120)
 
     if qaScene == "phase2_boss60s_stress" then
@@ -4943,6 +5120,7 @@ function love.load(args)
       dev_console_w5_full_parity = unitChecks.dev_console_w5_full_parity,
       boss1_rework_gargoyles_knockback_barks = unitChecks.boss1_rework_gargoyles_knockback_barks,
       arena_obstacles_horde_ai_bat_teleport = unitChecks.arena_obstacles_horde_ai_bat_teleport,
+      kael_ult_parity = unitChecks.kael_ult_parity,
       scene_boss_mode = world and world.bossMode or false,
       scene_theme = world and world.arenaTheme or nil,
       live_15hero_ms = live15HeroMs,
