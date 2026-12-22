@@ -21,6 +21,7 @@ local floor = math.floor
 local sin = math.sin
 
 local activeTab = "battle" -- desktop: "battle"|"settings"; mobile: "equip"|"synergies"|"settings"
+local homeSettingsOpen = false
 local clock = 0
 local openTime = 0
 local langDropdownOpen = false
@@ -80,6 +81,34 @@ end
 function M.handleEscape()
   if langDropdownOpen then
     langDropdownOpen = false
+    return true
+  end
+  return false
+end
+
+function M.openHomeSettings()
+  homeSettingsOpen = true
+  langDropdownOpen = false
+  openTime = 0
+  if audio and audio.play then audio.play("click", 0.75, { noJitter = true }) end
+end
+
+function M.closeHomeSettings()
+  homeSettingsOpen = false
+  langDropdownOpen = false
+end
+
+function M.isHomeSettingsOpen()
+  return homeSettingsOpen
+end
+
+function M.handleHomeSettingsEscape()
+  if langDropdownOpen then
+    langDropdownOpen = false
+    return true
+  end
+  if homeSettingsOpen then
+    homeSettingsOpen = false
     return true
   end
   return false
@@ -376,10 +405,10 @@ local function drawLanguageDropdown(x, y, w, h, idPrefix)
   modalWidgets.drawGlobeIcon(x + 20, y + h * 0.5, 14, C.astroGold, 0.95)
   lg.setFont(theme.font("cinzel", 11.5))
   lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
-  lg.print(tostring(curObj and curObj.label or "PORTUGUÊS"):upper(), x + 36, y + (h - 14) * 0.5)
+  lg.print(theme.utf8Upper(tostring(curObj and curObj.label or "PORTUGUÊS")), x + 36, y + (h - 14) * 0.5)
 
   -- Right short badge + chevron
-  local shortTxt = tostring(curObj and curObj.short or "PT"):upper()
+  local shortTxt = theme.utf8Upper(tostring(curObj and curObj.short or "PT"))
   local bw = 30
   local bx = x + w - 58
   lg.setColor(0.18, 0.14, 0.06, 0.92)
@@ -429,10 +458,10 @@ local function drawLanguageDropdown(x, y, w, h, idPrefix)
       end
       lg.setFont(theme.font("cinzel", 10.5))
       lg.setColor(sel and C.astroGold[1] or C.textPrimary[1], sel and C.astroGold[2] or C.textPrimary[2], sel and C.astroGold[3] or C.textPrimary[3], 1)
-      lg.print(tostring(l.label):upper(), x + 16, iy + 10)
+      lg.print(theme.utf8Upper(tostring(l.label)), x + 16, iy + 10)
       lg.setFont(theme.font("mono", 9.5))
       lg.setColor(sel and C.astroGold[1] or C.textMuted[1], sel and C.astroGold[2] or C.textMuted[2], sel and C.astroGold[3] or C.textMuted[3], 0.95)
-      lg.printf(tostring(l.short):upper(), x + 16, iy + 11, w - 32, "right")
+      lg.printf(theme.utf8Upper(tostring(l.short)), x + 16, iy + 11, w - 32, "right")
     end
   end
 end
@@ -471,7 +500,7 @@ local function drawSettingsGrid(bx, by, bw, bh, isMobile, viewW, viewH)
     modalWidgets.drawSpeakerIcon(bx + pad + 16, py + 20, 13, C.cyan, 0.95)
     lg.setFont(theme.font("cinzel", 10.5))
     lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
-    lg.print(i18n.t("match.settings.volume"):upper(), bx + pad + 30, py + 13)
+    lg.print(theme.utf8Upper(i18n.t("match.settings.volume")), bx + pad + 30, py + 13)
     lg.setFont(theme.font("outfit", 11))
     lg.setColor(C.cyan[1], C.cyan[2], C.cyan[3], 1)
     lg.printf(isMuted and "MUDO" or (floor(curVol * 100 + 0.5) .. "%"), bx + pad, py + 13, innerW - 12, "right")
@@ -488,11 +517,11 @@ local function drawSettingsGrid(bx, by, bw, bh, isMobile, viewW, viewH)
     lg.rectangle("line", bx + pad, py, innerW, 96, 8, 8)
     lg.setFont(theme.font("cinzel", 10.5))
     lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
-    lg.print(i18n.t("match.settings.resolution"):upper(), bx + pad + 14, py + 12)
+    lg.print(theme.utf8Upper(i18n.t("match.settings.resolution")), bx + pad + 14, py + 12)
     local qOpts = {
-      { id = "native",      lbl = "• " .. i18n.t("match.settings.native"):upper() },
-      { id = "high",        lbl = "• " .. i18n.t("match.settings.high"):upper() },
-      { id = "performance", lbl = "• " .. i18n.t("match.settings.performance"):upper() },
+      { id = "native",      lbl = "• " .. theme.utf8Upper(i18n.t("match.settings.native")) },
+      { id = "high",        lbl = "• " .. theme.utf8Upper(i18n.t("match.settings.high")) },
+      { id = "performance", lbl = "• " .. theme.utf8Upper(i18n.t("match.settings.performance")) },
     }
     local qw = (innerW - 24) / 3
     for idx, qo in ipairs(qOpts) do
@@ -514,10 +543,10 @@ local function drawSettingsGrid(bx, by, bw, bh, isMobile, viewW, viewH)
     lg.rectangle("line", bx + pad, py, innerW, 78, 8, 8)
     lg.setFont(theme.font("cinzel", 10.5))
     lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
-    lg.print(i18n.t("match.settings.joystick"):upper(), bx + pad + 14, py + 12)
+    lg.print(theme.utf8Upper(i18n.t("match.settings.joystick")), bx + pad + 14, py + 12)
     lg.setFont(theme.font("cinzel", 9.5))
     lg.setColor(C.cyan[1], C.cyan[2], C.cyan[3], 1)
-    lg.printf(i18n.t("match.settings." .. (joyMode == "dynamic" and "dynamic" or "floating")):upper(), bx + pad, py + 12, innerW - 12, "right")
+    lg.printf(theme.utf8Upper(i18n.t("match.settings." .. (joyMode == "dynamic" and "dynamic" or "floating"))), bx + pad, py + 12, innerW - 12, "right")
     local jw = (innerW - 24) * 0.5
     drawCyanTab("pm_joy_float", bx + pad + 12, py + 34, jw, 34, "• " .. modalWidgets.upperPt(i18n.t("match.settings.floating")), (joyMode == "floating"), 9.5, function()
       input.setJoystickMode("floating")
@@ -542,7 +571,7 @@ local function drawSettingsGrid(bx, by, bw, bh, isMobile, viewW, viewH)
   theme.drawRoundedPanel(c1x, by, colW, bh, 12, { 0.04, 0.058, 0.105, 0.94 }, { 0, 0.96, 0.83, 0.34 }, 1.2, { gradient = "obsidian", shadow = { dy = 6, alpha = 0.55 }, insetHighlight = 0.14 })
   lg.setFont(theme.font("cinzel", 12))
   lg.setColor(C.cyan[1], C.cyan[2], C.cyan[3], 1)
-  lg.print(i18n.t("match.pause.audio"):upper(), c1x + 18, by + 16)
+  lg.print(theme.utf8Upper(i18n.t("match.pause.audio")), c1x + 18, by + 16)
   lg.setFont(theme.font("outfit", 12))
   lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
   lg.print(i18n.t("match.settings.volume") .. ": " .. (isMuted and "MUDO" or (floor(curVol * 100 + 0.5) .. "%")), c1x + 18, by + 54)
@@ -560,11 +589,11 @@ local function drawSettingsGrid(bx, by, bw, bh, isMobile, viewW, viewH)
   theme.drawRoundedPanel(c2x, by, colW, bh, 12, { 0.04, 0.058, 0.105, 0.94 }, { 1, 0.82, 0.4, 0.34 }, 1.2, { gradient = "obsidian", shadow = { dy = 6, alpha = 0.55 }, insetHighlight = 0.14 })
   lg.setFont(theme.font("cinzel", 12))
   lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
-  lg.print(i18n.t("match.pause.video"):upper(), c2x + 18, by + 16)
+  lg.print(theme.utf8Upper(i18n.t("match.pause.video")), c2x + 18, by + 16)
   local qOpts = {
-    { id = "native",      lbl = i18n.t("match.settings.native"):upper() },
-    { id = "high",        lbl = i18n.t("match.settings.high"):upper() },
-    { id = "performance", lbl = i18n.t("match.settings.performance"):upper() },
+    { id = "native",      lbl = theme.utf8Upper(i18n.t("match.settings.native")) },
+    { id = "high",        lbl = theme.utf8Upper(i18n.t("match.settings.high")) },
+    { id = "performance", lbl = theme.utf8Upper(i18n.t("match.settings.performance")) },
   }
   for idx, qo in ipairs(qOpts) do
     drawCyanTab("pq_" .. qo.id, c2x + 18, by + 50 + (idx - 1) * 40, colW - 36, 34, qo.lbl, (graphicsQuality.get() == qo.id), 10, function()
@@ -578,7 +607,7 @@ local function drawSettingsGrid(bx, by, bw, bh, isMobile, viewW, viewH)
 
   lg.setFont(theme.font("cinzel", 11))
   lg.setColor(C.cyan[1], C.cyan[2], C.cyan[3], 1)
-  lg.print(i18n.t("match.settings.joystick"):upper(), c2x + 18, by + 204)
+  lg.print(theme.utf8Upper(i18n.t("match.settings.joystick")), c2x + 18, by + 204)
   local jw = (colW - 44) * 0.5
   drawCyanTab("pd_joy_float", c2x + 18, by + 228, jw, 34, modalWidgets.upperPt(i18n.t("match.settings.floating")), (joyMode == "floating"), 10, function()
     input.setJoystickMode("floating")
@@ -593,12 +622,12 @@ local function drawSettingsGrid(bx, by, bw, bh, isMobile, viewW, viewH)
   theme.drawRoundedPanel(c3x, by, colW, bh, 12, { 0.04, 0.058, 0.105, 0.94 }, { 0.66, 0.33, 0.97, 0.36 }, 1.2, { gradient = "obsidian", shadow = { dy = 6, alpha = 0.55 }, insetHighlight = 0.14 })
   lg.setFont(theme.font("cinzel", 12))
   lg.setColor(C.amethystLight[1], C.amethystLight[2], C.amethystLight[3], 1)
-  lg.print(i18n.t("match.pause.controls"):upper(), c3x + 18, by + 16)
+  lg.print(theme.utf8Upper(i18n.t("match.pause.controls")), c3x + 18, by + 16)
   drawLanguageDropdown(c3x + 18, by + 50, colW - 36, 44, "pd")
 
   lg.setFont(theme.font("cinzel", 11))
   lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
-  lg.print(i18n.t("match.pause.keyGuideTitle"):upper(), c3x + 18, by + 124)
+  lg.print(theme.utf8Upper(i18n.t("match.pause.keyGuideTitle")), c3x + 18, by + 124)
   local keys = {
     { k = "WASD", d = i18n.t("match.pause.move") },
     { k = "ESPAÇO", d = i18n.t("match.pause.action") },
@@ -995,6 +1024,103 @@ function M.draw(world, player, playerMod, viewW, viewH, onResume, onAbandon)
   widgets.drawButton("pause_abandon", footX + resW + 10, footY, abW, 44, i18n.t("match.pause.abandon"):upper(), "crimson", onAbandon, {
     shape = "rounded", radius = 8, fontSize = isMobile and 10 or 11
   })
+end
+
+function M.drawHomeSettings(viewW, viewH)
+  if not homeSettingsOpen then return end
+  local lg = love.graphics
+  local C = theme.C
+  local isMobile = (viewW < 760)
+
+  widgets.registerBlocker("home_settings_blocker", 0, 0, viewW, viewH, function()
+    if langDropdownOpen then
+      langDropdownOpen = false
+    else
+      M.closeHomeSettings()
+    end
+  end)
+
+  modalWidgets.drawModalBackdrop(viewW, viewH, "pause")
+
+  local padOuter = isMobile and 12 or 24
+  local boxW = min(1140, viewW - padOuter * 2)
+  local boxH = isMobile and min(viewH - 28, 560) or min(540, viewH - 72)
+  local boxX = floor((viewW - boxW) * 0.5)
+  local boxY = floor((viewH - boxH) * 0.5)
+
+  -- Inner blocker stops clicks inside panel from closing modal
+  widgets.registerBlocker("home_settings_panel", boxX, boxY, boxW, boxH, function()
+    if langDropdownOpen then langDropdownOpen = false end
+  end)
+
+  local cut = isMobile and 10 or 14
+  lg.setColor(0, 0, 0, 0.72)
+  theme.drawChamferRect("fill", boxX - 2, boxY + 8, boxW + 4, boxH, cut)
+  lg.setColor(0.028, 0.040, 0.078, 0.97)
+  theme.drawChamferRect("fill", boxX, boxY, boxW, boxH, cut)
+  lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.48)
+  lg.setLineWidth(1.4)
+  theme.drawChamferRect("line", boxX, boxY, boxW, boxH, cut)
+  lg.setColor(1, 1, 1, 0.08)
+  lg.setLineWidth(1.0)
+  theme.drawChamferRect("line", boxX + 4, boxY + 4, boxW - 8, boxH - 8, max(4, cut - 3))
+
+  -- Header
+  local hdrH = isMobile and 50 or 58
+  local iconX = boxX + (isMobile and 26 or 32)
+  local hdrCY = boxY + hdrH * 0.5
+  vectorIcons.drawNavIcon("settings_gear", iconX, hdrCY, isMobile and 18 or 22, C.astroGold, 0.98)
+  local tf = theme.font("deco", isMobile and 15 or 20, 900)
+  lg.setFont(tf)
+  lg.setColor(1, 0.98, 0.94, 1)
+  lg.print(theme.utf8Upper(i18n.t("match.pause.settings")), iconX + (isMobile and 18 or 22), hdrCY - tf:getHeight() * 0.5)
+
+  -- Close X button
+  local closeSz = isMobile and 30 or 34
+  local closeX = boxX + boxW - closeSz - 16
+  local closeY = boxY + floor((hdrH - closeSz) * 0.5)
+  local closeHit = widgets.registerRect("home_settings_close", closeX, closeY, closeSz, closeSz, function()
+    M.closeHomeSettings()
+  end)
+  lg.setColor(closeHit.hovered and 0.35 or 0.06, closeHit.hovered and 0.10 or 0.08, closeHit.hovered and 0.12 or 0.14, 0.92)
+  theme.drawChamferRect("fill", closeX, closeY, closeSz, closeSz, 6)
+  lg.setColor(closeHit.hovered and 1 or C.textMuted[1], closeHit.hovered and 0.45 or C.textMuted[2], closeHit.hovered and 0.45 or C.textMuted[3], closeHit.hovered and 0.95 or 0.45)
+  lg.setLineWidth(1.1)
+  theme.drawChamferRect("line", closeX, closeY, closeSz, closeSz, 6)
+  vectorIcons.drawNavIcon("close", closeX + closeSz * 0.5, closeY + closeSz * 0.5, 13, closeHit.hovered and { 1, 0.72, 0.72 } or C.textSecondary, 1)
+
+  -- Divider under header
+  lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.22)
+  lg.setLineWidth(1.0)
+  lg.line(boxX + 18, boxY + hdrH, boxX + boxW - 18, boxY + hdrH)
+
+  -- Body: reused drawSettingsGrid
+  local footH = isMobile and 56 or 62
+  local innerX = boxX + (isMobile and 12 or 20)
+  local innerY = boxY + hdrH + (isMobile and 10 or 16)
+  local innerW = boxW - (isMobile and 24 or 40)
+  local innerH = boxH - hdrH - footH - (isMobile and 20 or 30)
+  drawSettingsGrid(innerX, innerY, innerW, innerH, isMobile, viewW, viewH)
+
+  -- Footer: Close button
+  local btnW = isMobile and min(innerW, 200) or 220
+  local btnH = isMobile and 38 or 40
+  local btnX = floor(boxX + (boxW - btnW) * 0.5)
+  local btnY = boxY + boxH - btnH - (isMobile and 12 or 14)
+  local btnHit = widgets.registerRect("home_settings_done", btnX, btnY, btnW, btnH, function()
+    M.closeHomeSettings()
+  end)
+  lg.setColor(btnHit.hovered and 0.08 or 0.05, btnHit.hovered and 0.22 or 0.14, btnHit.hovered and 0.28 or 0.20, 0.96)
+  theme.drawChamferRect("fill", btnX, btnY, btnW, btnH, 8)
+  lg.setColor(C.cyan[1], C.cyan[2], C.cyan[3], btnHit.hovered and 1.0 or 0.70)
+  lg.setLineWidth(1.3)
+  theme.drawChamferRect("line", btnX, btnY, btnW, btnH, 8)
+  local bf = theme.font("cinzel", 11.5, 800)
+  local doneLbl = isMobile and "FECHAR" or "FECHAR  [ESC]"
+  lg.setFont(bf)
+  lg.setColor(1, 1, 1, 1)
+  lg.printf(doneLbl, btnX, btnY + (btnH - bf:getHeight()) * 0.5, btnW, "center")
+  lg.setLineWidth(1)
 end
 
 return M

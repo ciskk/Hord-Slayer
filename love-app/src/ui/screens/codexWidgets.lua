@@ -4,6 +4,7 @@
 -- and Journey Tarot pedestal (+ 24 motes + live hero model).
 
 local lg = love.graphics
+local json = require("src.core.json")
 local theme = require("src.ui.theme")
 local widgets = require("src.ui.widgets")
 local vectorIcons = require("src.ui.vectorIcons")
@@ -541,8 +542,44 @@ local function getMockBoss(entry)
   return boss
 end
 
+local GRAD_CHAMBER_SCRIM = makeDesc(1, {
+  { 0.00, { 4/255, 6/255, 12/255, 0.00 } },
+  { 0.55, { 4/255, 6/255, 12/255, 0.54 } },
+  { 1.00, { 4/255, 6/255, 12/255, 0.90 } },
+})
+
+local GRAD_CHAMBER_NEBULA = makeDesc(2, {
+  { 0.00, { 18/255, 32/255, 68/255, 0.50 } },
+  { 0.55, { 8/255,  14/255, 32/255, 0.28 } },
+  { 1.00, { 4/255,   6/255, 12/255, 0.00 } },
+})
+
+local GRAD_CHAMBER_BACKLIGHT = nil
+local _lastBacklightKey = ""
+local function drawSoftChamberGlow(cx, cy, r, cr, cg, cb, alpha)
+  local key = floor(cr * 255) .. ":" .. floor(cg * 255) .. ":" .. floor(cb * 255)
+  if not GRAD_CHAMBER_BACKLIGHT or _lastBacklightKey ~= key then
+    _lastBacklightKey = key
+    GRAD_CHAMBER_BACKLIGHT = makeDesc(2, {
+      { 0.00, { cr, cg, cb, 0.34 } },
+      { 0.42, { cr, cg, cb, 0.14 } },
+      { 0.78, { cr, cg, cb, 0.04 } },
+      { 1.00, { cr, cg, cb, 0.00 } },
+    })
+  end
+  vg.push()
+  vg.setIdentity()
+  vg.setAlpha(alpha)
+  GRAD_CHAMBER_BACKLIGHT.x0, GRAD_CHAMBER_BACKLIGHT.y0, GRAD_CHAMBER_BACKLIGHT.r0 = cx, cy, 0
+  GRAD_CHAMBER_BACKLIGHT.x1, GRAD_CHAMBER_BACKLIGHT.y1, GRAD_CHAMBER_BACKLIGHT.r1 = cx, cy, r
+  vg.setFillGradient(GRAD_CHAMBER_BACKLIGHT)
+  vg.fillCircle(cx, cy, r, 40)
+  vg.setFillGradient(nil)
+  vg.pop()
+end
+
 -- Horned dark silhouette for undiscovered Bestiary specimens (bestiaryPreview.js:252-321)
-local function drawHornedSilhouette(cx, cy, sc, tm, lockedLabel)
+local function drawHornedSilhouette(cx, cy, sc, tm, lockedLabel, hideLabel)
   local bob = sin(tm * 3.6) * 3.0
   local eyeGlow = sin(tm * 4.8) * 0.3 + 0.7
   local frame = floor(tm * 60)
@@ -587,27 +624,318 @@ local function drawHornedSilhouette(cx, cy, sc, tm, lockedLabel)
   end
   vg.pop()
 
-  -- Lock icon + NÃO CATALOGADO label below pedestal
-  local lf = theme.font("cinzel", 8.5, 800)
-  local txt = (lockedLabel or "NÃO CATALOGADO"):upper()
-  local iconSz = 10
-  local tw = iconSz + 5 + lf:getWidth(txt)
-  local sx = cx - tw * 0.5
-  local ly = cy + 23 * sc
-  vectorIcons.drawNavIcon("lock", sx + iconSz * 0.5, ly, iconSz, { 255/255, 118/255, 117/255 }, 1)
-  lg.setFont(lf)
-  lg.setColor(0, 0, 0, 0.85)
-  lg.print(txt, sx + iconSz + 5 + 1, ly - lf:getHeight() * 0.5 + 1)
-  lg.setColor(255/255, 118/255, 117/255, 1)
-  lg.print(txt, sx + iconSz + 5, ly - lf:getHeight() * 0.5)
+  -- Lock icon + NÃO CATALOGADO label below pedestal (suppressed in heroStage mode)
+  if not hideLabel then
+    local lf = theme.font("cinzel", 8.5, 800)
+    local txt = (lockedLabel or "NÃO CATALOGADO"):upper()
+    local iconSz = 10
+    local tw = iconSz + 5 + lf:getWidth(txt)
+    local sx = cx - tw * 0.5
+    local ly = cy + 23 * sc
+    vectorIcons.drawNavIcon("lock", sx + iconSz * 0.5, ly, iconSz, { 255/255, 118/255, 117/255 }, 1)
+    lg.setFont(lf)
+    lg.setColor(0, 0, 0, 0.85)
+    lg.print(txt, sx + iconSz + 5 + 1, ly - lf:getHeight() * 0.5 + 1)
+    lg.setColor(255/255, 118/255, 117/255, 1)
+    lg.print(txt, sx + iconSz + 5, ly - lf:getHeight() * 0.5)
+  end
 end
 
--- 1:1 Bestiary Specimen Pedestal (2-layer dais + dashed ring + 20 motes + live entity)
-function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLabel)
+-- Lazy-loaded, VRAM-frugal LRU cache for 512x512 HD Bestiary specimen spritesheets
+local _hdMeta = nil
+local _hdMetaTried = false
+local _hdCache = {}
+local _hdUseClock = 0
+local HD_CACHE_MAX = 3
+
+local function ensureHdMeta()
+  if _hdMetaTried then return _hdMeta end
+  _hdMetaTried = true
+  local path = "assets/data/bestiary_hd_atlas.json"
+  if not love.filesystem.getInfo(path) then return nil end
+  local raw = love.filesystem.read(path)
+  if not raw then return nil end
+  local ok, decoded = pcall(json.decode, raw)
+  if ok and type(decoded) == "table" and type(decoded.creatures) == "table" then
+    _hdMeta = decoded
+  end
+  return _hdMeta
+end
+
+local function getHdEntry(id)
+  local metaRoot = ensureHdMeta()
+  if not metaRoot then return nil end
+  local meta = metaRoot.creatures[id]
+  if not meta then return nil end
+
+  _hdUseClock = _hdUseClock + 1
+  local cached = _hdCache[id]
+  if cached then
+    cached.lastUsed = _hdUseClock
+    return cached
+  end
+
+  if not love.filesystem.getInfo(meta.file) then return nil end
+
+  -- Evict least-recently-used texture if cache is full
+  local count = 0
+  local oldestId, oldestTick = nil, math.huge
+  for k, v in pairs(_hdCache) do
+    count = count + 1
+    if v.lastUsed < oldestTick then
+      oldestTick = v.lastUsed
+      oldestId = k
+    end
+  end
+  if count >= HD_CACHE_MAX and oldestId then
+    local old = _hdCache[oldestId]
+    _hdCache[oldestId] = nil
+    if old and old.img then pcall(old.img.release, old.img) end
+  end
+
+  local okImg, img = pcall(lg.newImage, meta.file, { mipmaps = true })
+  if not okImg or not img then return nil end
+  img:setFilter("linear", "linear")
+  pcall(img.setMipmapFilter, img, "linear")
+
+  local imgW, imgH = img:getDimensions()
+  local cell = meta.cellSize or 512
+  local cols = max(1, meta.cols or 1)
+  local frames = max(1, meta.frames or 1)
+  local quads = {}
+  for i = 0, frames - 1 do
+    local col = i % cols
+    local row = floor(i / cols)
+    quads[i + 1] = lg.newQuad(col * cell, row * cell, cell, cell, imgW, imgH)
+  end
+
+  local rec = { img = img, quads = quads, meta = meta, lastUsed = _hdUseClock }
+  _hdCache[id] = rec
+  return rec
+end
+
+function M.releaseBestiaryHdCache()
+  for k, v in pairs(_hdCache) do
+    if v and v.img then pcall(v.img.release, v.img) end
+    _hdCache[k] = nil
+  end
+end
+
+function M.drawBestiaryHdCreature(id, isMiniBoss, cx, cy, targetRadius, tm)
+  local key = tostring(id)
+  local rec = getHdEntry(key)
+  if not rec then
+    return hordeRenderer.drawPreviewCreature(id, isMiniBoss, cx, cy, targetRadius, (tm or 0) * 60, false)
+  end
+  local meta = rec.meta
+  local frameIdx = 1
+  if (meta.frames or 1) > 1 then
+    frameIdx = (floor((tm or 0) * (meta.animSpeed or 4.8)) % meta.frames) + 1
+  end
+  local denom = max(1, (meta.baseRadius or 14) * (meta.scaleFactor or 1))
+  local s = (targetRadius or 28) / denom
+  lg.setColor(1, 1, 1, 1)
+  lg.draw(rec.img, rec.quads[frameIdx], cx, cy, 0, s, s, meta.ox or 256, meta.oy or 256)
+  return true
+end
+
+-- Compact monster avatar renderer for Bestiary roster rows
+function M.drawPreviewMiniCreature(entry, cx, cy, size, tm)
+  if not entry then return end
+  if entry.category == "BOSS" then
+    local r, g, b = theme.hexToRgb(entry.color or "#c084fc", 1)
+    aw.drawIcon("keystone_crown", cx, cy, size * 0.62, { r, g, b }, 1)
+    return
+  end
+  local isMb = (entry.category == "MINIBOSS")
+  local tRad = size * (isMb and 0.42 or 0.38)
+  local clipped = theme.setSafeScissor(cx - size * 0.48, cy - size * 0.48, size * 0.96, size * 0.96)
+  if clipped then
+    pcall(hordeRenderer.drawPreviewCreature, entry.id, isMb, cx, cy, tRad, (tm or 0) * 60, false)
+  end
+  theme.setSafeScissor()
+end
+
+-- 1:1 Bestiary Specimen Pedestal (legacy rounded mode for mobile + monumental heroStage mode for PC)
+function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLabel, opts)
   local glowHex = (discovered and entry.color) or "#ff4757"
   local gr, gg, gb = theme.hexToRgb(glowHex, 1)
 
-  -- Rounded viewport background
+  if opts and opts.heroStage then
+    local cut = opts.chamferCut or 10
+    local facing = opts.facing or 1
+    local zoom = opts.zoom or 1.0
+    local uiS = opts.uiScale or 1.0
+    local isCompactStage = (opts.compactStage == true) or (pw < 450)
+    local stageCx = px + pw * 0.5
+    local stageCy = py + ph * (isCompactStage and 0.60 or 0.70)
+    local stageSc = isCompactStage
+      and max(0.84, min(1.26, min(ph / 184, pw / 295)))
+      or max(1.15, min(2.15, ph / 172))
+
+    -- Chamfered cosmic backdrop
+    vg.push()
+    vg.setIdentity()
+    vg.clip(function()
+      vg.beginPath()
+      vg.moveTo(px + cut, py); vg.lineTo(px + pw - cut, py); vg.lineTo(px + pw, py + cut)
+      vg.lineTo(px + pw, py + ph - cut); vg.lineTo(px + pw - cut, py + ph); vg.lineTo(px + cut, py + ph)
+      vg.lineTo(px, py + ph - cut); vg.lineTo(px, py + cut); vg.closePath()
+    end, function()
+      GRAD_PREVIEW_BEST.x0, GRAD_PREVIEW_BEST.y0, GRAD_PREVIEW_BEST.r0 = stageCx, py + ph * 0.54, 0
+      GRAD_PREVIEW_BEST.x1, GRAD_PREVIEW_BEST.y1, GRAD_PREVIEW_BEST.r1 = stageCx, py + ph * 0.54, max(pw, ph) * 0.72
+      vg.setFillGradient(GRAD_PREVIEW_BEST)
+      vg.fillRect(px, py, pw, ph)
+      vg.setFillGradient(nil)
+
+      -- Cool indigo upper nebula
+      GRAD_CHAMBER_NEBULA.x0, GRAD_CHAMBER_NEBULA.y0, GRAD_CHAMBER_NEBULA.r0 = stageCx, py + ph * 0.30, 0
+      GRAD_CHAMBER_NEBULA.x1, GRAD_CHAMBER_NEBULA.y1, GRAD_CHAMBER_NEBULA.r1 = stageCx, py + ph * 0.30, max(pw * 0.45, ph * 0.55)
+      vg.setFillGradient(GRAD_CHAMBER_NEBULA)
+      vg.fillRect(px, py, pw, ph)
+      vg.setFillGradient(nil)
+
+      -- 3 faint gothic pointed arches echoing the Altar architecture
+      for i = 2, 0, -1 do
+        local halfW = pw * (0.19 + i * 0.12)
+        local apexY = py + ph * (0.04 + (2 - i) * 0.05)
+        local springY = py + ph * (0.44 + i * 0.05)
+        local baseY = py + ph
+        vg.setStrokeColor(115 / 255, 148 / 255, 198 / 255, 0.06 + (2 - i) * 0.03)
+        vg.setLineWidth(1.2)
+        vg.beginPath()
+        vg.moveTo(stageCx - halfW, baseY)
+        vg.lineTo(stageCx - halfW, springY)
+        vg.quadraticCurveTo(stageCx - halfW, apexY + ph * 0.12, stageCx, apexY)
+        vg.quadraticCurveTo(stageCx + halfW, apexY + ph * 0.12, stageCx + halfW, springY)
+        vg.lineTo(stageCx + halfW, baseY)
+        vg.stroke()
+      end
+    end)
+    vg.pop()
+
+    local clipped = theme.setSafeScissor(px + 2, py + 2, pw - 4, ph - 4)
+    if clipped then
+      local cx = stageCx
+      local cy = stageCy
+      local sc = stageSc
+
+      -- Soft volumetric radial specimen backlight (smooth feathered falloff — zero hard ring!)
+      local pulseMul = 0.84 + 0.16 * sin(tm * 1.8)
+      drawSoftChamberGlow(cx, py + ph * (isCompactStage and 0.44 or 0.46), 118 * sc, gr, gg, gb, pulseMul)
+
+      -- Soft elliptical ground aura
+      lg.setColor(gr, gg, gb, 0.12)
+      lg.ellipse("fill", cx, cy, 108 * sc, 33 * sc, 44)
+      lg.setColor(gr, gg, gb, 0.05)
+      lg.ellipse("fill", cx, cy, 134 * sc, 42 * sc, 44)
+
+      -- Sculpted 2-tier basalt pedestal
+      lg.setColor(11 / 255, 16 / 255, 25 / 255, 1)
+      lg.ellipse("fill", cx, cy + 7 * sc, 90 * sc, 27 * sc, 48)
+      lg.setColor(44 / 255, 56 / 255, 72 / 255, 0.92)
+      lg.setLineWidth(max(1.8, 2.2 * sc * 0.6))
+      lg.ellipse("line", cx, cy + 7 * sc, 90 * sc, 27 * sc, 48)
+
+      lg.setColor(19 / 255, 26 / 255, 38 / 255, 1)
+      lg.ellipse("fill", cx, cy, 82 * sc, 23 * sc, 48)
+      lg.setColor(gr, gg, gb, 0.52)
+      lg.setLineWidth(max(1.4, 1.5 * sc * 0.7))
+      lg.ellipse("line", cx, cy, 82 * sc, 23 * sc, 48)
+      lg.setColor(1, 1, 1, 0.10)
+      lg.setLineWidth(1.0)
+      lg.ellipse("line", cx, cy, 78 * sc, 21.5 * sc, 48)
+
+      -- Rotating perspective dashed runic ring + 4 cardinal glowing pips
+      local rPulse = (68 + sin(tm * 3.0) * 1.6) * sc
+      local rot = tm * 0.85
+      vg.push()
+      vg.setIdentity()
+      vg.translate(cx, cy)
+      vg.scale(1, 0.28)
+      vg.rotate(rot)
+      vg.setLineDash({ 10 * sc * 0.7, 14 * sc * 0.7 })
+      vg.setLineDashOffset(0)
+      vg.setStrokeColor(gr, gg, gb, 0.68)
+      vg.setLineWidth(1.5)
+      vg.strokeCircle(0, 0, rPulse, 48)
+      vg.setLineDash(nil)
+      vg.setFillColor(gr, gg, gb, 0.92)
+      for m = 0, 3 do
+        local ang = m * (PI * 0.5)
+        vg.fillRect(cos(ang) * rPulse - 2.6, sin(ang) * rPulse - 2.6, 5.2, 5.2)
+      end
+      vg.pop()
+
+      -- 20 floating atmospheric motes across wider chamber
+      for i = 1, #PED_MOTES do
+        local m = PED_MOTES[i]
+        local p = (m.phase + tm * m.speed * 0.36) % 1
+        local my = cy - p * m.maxH * sc * 1.25
+        local ma = max(0, (1 - p) * 0.72)
+        lg.setColor(gr, gg, gb, ma)
+        lg.rectangle("fill", cx + m.x * sc * 1.5, my, m.size * sc * 0.85, m.size * sc * 0.85)
+      end
+
+      -- Live specimen or horned dark silhouette
+      if not discovered then
+        drawHornedSilhouette(cx, cy - 6 * sc, sc * 1.05, tm, nil, opts.hideLockedLabel == true)
+      elseif entry.category == "BOSS" then
+        local boss = getMockBoss(entry)
+        local bId = boss.bossId
+        local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or 0.84
+        local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or -42
+        local finalScale = isCompactStage
+          and (baseScale * max(0.72, min(1.18, min(ph / 225, pw / 340))) * zoom)
+          or (baseScale * max(1.0, min(1.75, ph / 215)) * zoom)
+        boss.floatBob = sin(tm * 2.7) * 3.2
+        boss.x, boss.y, boss.facing = 0, 0, facing
+        boss.actionState = "IDLE"
+        boss.tFrame = tm * 60
+        lg.push()
+        lg.translate(cx, cy + offsetY * finalScale)
+        lg.scale(finalScale, finalScale)
+        pcall(bossRegistry.drawBoss, boss, tm * 60, nil)
+        lg.pop()
+      else
+        local isMb = (entry.category == "MINIBOSS")
+        local tRad = (isCompactStage and (isMb and 40 or 33) or (isMb and 42 or 34)) * sc * zoom
+        local liftY = (isCompactStage and 24 or 25) * sc * zoom
+        -- Contact shadow directly under feet
+        lg.setColor(0, 0, 0, 0.58)
+        lg.ellipse("fill", cx, cy - 2 * sc, tRad * 0.72, tRad * 0.24, 24)
+        lg.push()
+        lg.translate(cx, cy - liftY)
+        lg.scale(facing, 1)
+        pcall(M.drawBestiaryHdCreature, entry.id, isMb, 0, 0, tRad, tm)
+        lg.pop()
+      end
+
+      -- Bottom dark identity scrim so monumental creature name sits with high contrast
+      local scrimH = floor(min(ph * (isCompactStage and 0.36 or 0.34), (isCompactStage and 74 or 92) * uiS) + 0.5)
+      vg.push()
+      vg.setIdentity()
+      GRAD_CHAMBER_SCRIM.x0, GRAD_CHAMBER_SCRIM.y0 = cx, py + ph - scrimH
+      GRAD_CHAMBER_SCRIM.x1, GRAD_CHAMBER_SCRIM.y1 = cx, py + ph
+      vg.setFillGradient(GRAD_CHAMBER_SCRIM)
+      vg.fillRect(px, py + ph - scrimH, pw, scrimH)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+    theme.setSafeScissor()
+
+    -- Crisp chamfered frame tinted by specimen color
+    lg.setColor(gr, gg, gb, discovered and 0.42 or 0.38)
+    lg.setLineWidth(1.3)
+    theme.drawChamferRect("line", px, py, pw, ph, cut)
+    lg.setColor(1, 1, 1, 0.08)
+    lg.setLineWidth(0.9)
+    theme.drawChamferRect("line", px + 3, py + 3, pw - 6, ph - 6, max(4, cut - 3))
+    lg.setLineWidth(1)
+    return
+  end
+
+  -- Legacy rounded viewport background (Mobile untouched)
   aw.fillGradRoundRect(px, py, pw, ph, 10, GRAD_PREVIEW_BEST,
     px + pw * 0.5, py + ph * 0.65, 0,
     px + pw * 0.5, py + ph * 0.65, max(pw, ph) * 0.68)
@@ -700,7 +1028,7 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
     else
       local isMb = (entry.category == "MINIBOSS")
       local tRad = (isMb and 28 or 24) * sc
-      hordeRenderer.drawPreviewCreature(entry.id, isMb, cx, cy - 20 * sc, tRad, tm * 60, false)
+      pcall(M.drawBestiaryHdCreature, entry.id, isMb, cx, cy - 20 * sc, tRad, tm)
     end
   end
   theme.setSafeScissor()

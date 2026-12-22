@@ -396,12 +396,12 @@ local function drawBackdropStone(width, height, colors, heroKey)
   vg.fillRect(0, 0, width, height)
   vg.setFillGradient(nil)
 
-  -- 2. Procedural cosmic nebula glows
+  -- 2. Procedural cosmic nebula glows (cool indigo depth behind warm armor silhouettes)
   local nebY = height * (isPortrait and 0.28 or 0.36)
-  glow(cx, nebY, width * (isPortrait and 0.46 or 0.38), height * 0.38, "#101b38", 0.55)
-  glow(cx - width * 0.04, nebY - height * 0.04, width * 0.28, height * 0.28, "#180d30", 0.40)
-  glow(cx + width * 0.05, nebY + height * 0.03, width * 0.24, height * 0.24, sec, 0.16)
-  glow(cx, nebY, width * 0.20, height * 0.20, prim, 0.12)
+  glow(cx, nebY, width * (isPortrait and 0.46 or 0.40), height * 0.40, "#0c1a3a", 0.62)
+  glow(cx - width * 0.04, nebY - height * 0.04, width * 0.30, height * 0.30, "#0a1530", 0.52)
+  glow(cx + width * 0.05, nebY + height * 0.03, width * 0.24, height * 0.24, sec, 0.07)
+  glow(cx, nebY, width * 0.20, height * 0.20, prim, 0.05)
 
   -- 3. Starfield & Per-Hero Constellation
   drawCosmicStarfield(width, height, colors, heroKey)
@@ -444,11 +444,11 @@ local function drawBackdropStone(width, height, colors, heroKey)
   drawGothicPillar(0, 0, pillarW, height * 0.85, true, colors)
   drawGothicPillar(width - pillarW, 0, pillarW, height * 0.85, false, colors)
 
-  -- 6. Depth halos
+  -- 6. Depth halos (cool slate rim contrast behind hero silhouette)
   local haloY = height * (isPortrait and 0.36 or 0.43)
-  glow(cx, haloY, width * 0.34, height * 0.36, "#8b9fb8", 0.09)
-  glow(cx, haloY, width * 0.29, height * 0.32, prim, 0.12)
-  glow(cx, height * 0.18, width * (isPortrait and 0.20 or 0.13), height * 0.42, prim, 0.045)
+  glow(cx, haloY, width * 0.34, height * 0.36, "#4f6f9c", 0.11)
+  glow(cx, haloY, width * 0.29, height * 0.32, prim, 0.055)
+  glow(cx, height * 0.18, width * (isPortrait and 0.20 or 0.13), height * 0.42, prim, 0.032)
 
   -- Horizontal dark edge vignette
   local edgeGrad = vg.linearGradient(0, 0, width, 0, {
@@ -642,7 +642,7 @@ local function getRosetteLayers(radius, prim)
     local starOut = intR * 0.82
     local starIn = intR * 0.52
 
-    vg.setStrokeColor(1, 1, 1, 0.22)
+    vg.setStrokeColor(1, 1, 1, 0.14)
     vg.setLineWidth(1.3)
     for sq = 0, 1 do
       local off = (sq * math_pi) / 4
@@ -706,7 +706,7 @@ local function getRosetteLayers(radius, prim)
       vg.stroke()
     end
 
-    vg.setStrokeColor(1, 1, 1, 0.35)
+    vg.setStrokeColor(1, 1, 1, 0.20)
     vg.setLineWidth(0.8)
     vg.strokeCircle(0, 0, intR * 0.28, 36)
   end)
@@ -717,16 +717,18 @@ local function getRosetteLayers(radius, prim)
   return entry
 end
 
-function M.drawArcaneRosette(cx, cy, radius, colors, timeSec, heroKey, recoilAngle)
+function M.drawArcaneRosette(cx, cy, radius, colors, timeSec, heroKey, recoilAngle, scale)
   if not radius or radius <= 10 then return end
   colors = colors or { primary = "#f1c40f" }
   timeSec = timeSec or 0
   recoilAngle = recoilAngle or 0
+  local s = scale or 1
   local prim = colors.primary or "#00f5d4"
   local pulse = 0.88 + 0.12 * math_sin(timeSec * 1.8)
 
-  -- Volumetric halo behind hero silhouette
-  glow(cx, cy, radius * 1.15, radius * 1.15, prim, 0.11)
+  -- Volumetric cool-indigo backing + subtle primary halo for clean silhouette separation
+  glow(cx, cy, radius * 1.18 * s, radius * 1.18 * s, "#162848", 0.16)
+  glow(cx, cy, radius * 1.08 * s, radius * 1.08 * s, prim, 0.05)
 
   local layers = getRosetteLayers(radius, prim)
   if not layers then return end
@@ -736,9 +738,9 @@ function M.drawArcaneRosette(cx, cy, radius, colors, timeSec, heroKey, recoilAng
   local rot2 = -timeSec * 0.022 - recoilAngle * 1.5
   local rot3 = timeSec * 0.015 + recoilAngle * 0.8
 
-  blitCanvas(layers.c1, cx, cy, nil, nil, 1, rot1, half, half, 1, 1)
-  blitCanvas(layers.c2, cx, cy, nil, nil, pulse, rot2, half, half, 1, 1)
-  blitCanvas(layers.c3, cx, cy, nil, nil, pulse, rot3, half, half, 1, 1)
+  blitCanvas(layers.c1, cx, cy, nil, nil, 1, rot1, half, half, s, s)
+  blitCanvas(layers.c2, cx, cy, nil, nil, pulse, rot2, half, half, s, s)
+  blitCanvas(layers.c3, cx, cy, nil, nil, pulse, rot3, half, half, s, s)
 end
 
 -- Stone pedestal stair (4-step dais)
@@ -846,24 +848,36 @@ end
 
 local DAIS_PROGRESS = { 0, 0.20, 0.52, 1.0 }
 
-function M.drawDesktopDais(x, y, width, height, cx, footY, rx, ry, colors, heroKey)
+function M.drawDesktopDais(x, y, width, height, cx, footY, rx, ry, colors, heroKey, scale, wideCanvas, dstFootY)
   if width <= 0 or height <= 0 then return end
   colors = colors or { primary = "#f1c40f" }
   local prim = colors.primary or "#f1c40f"
-  local anchorX = math_floor((cx - x) + 0.5)
-  local anchorY = math_floor((footY - y) + 0.5)
+  local s = scale or 1
+  local useWide = (wideCanvas == true)
   local intRx = math_floor(rx + 0.5)
   local intRy = math_floor(ry + 0.5)
-  local cw = math_ceil(width)
-  local ch = math_ceil(height)
-  local key = cw .. ":" .. ch .. ":" .. anchorX .. ":" .. anchorY .. ":" .. intRx .. ":" .. intRy .. ":" .. prim
+  local cw, ch, anchorX, anchorY, key
+
+  if useWide then
+    cw = math_ceil(width * 1.70)
+    ch = math_ceil(height)
+    anchorX = math_floor(cw * 0.5 + 0.5)
+    anchorY = math_floor((footY - y) + 0.5)
+    key = "wide:" .. cw .. ":" .. ch .. ":" .. anchorY .. ":" .. intRx .. ":" .. intRy .. ":" .. prim
+  else
+    cw = math_ceil(width)
+    ch = math_ceil(height)
+    anchorX = math_floor((cx - x) + 0.5)
+    anchorY = math_floor((footY - y) + 0.5)
+    key = cw .. ":" .. ch .. ":" .. anchorX .. ":" .. anchorY .. ":" .. intRx .. ":" .. intRy .. ":" .. prim
+  end
 
   cacheStamp = cacheStamp + 1
   local entry = daisCaches[key]
   if not entry then
     local canvas = bakeCanvas(nil, cw, ch, function()
       local remaining = math_max(40, ch - anchorY - intRy + 24)
-      local baseRx = math_max(intRx * 2.5, cw * 0.68)
+      local baseRx = math_max(intRx * 2.5, (useWide and width or cw) * 0.68)
       for i = 3, 0, -1 do
         local p = DAIS_PROGRESS[i + 1]
         local stepRx = intRx + (baseRx - intRx) * p
@@ -881,18 +895,20 @@ function M.drawDesktopDais(x, y, width, height, cx, footY, rx, ry, colors, heroK
         vg.stroke()
       end
 
-      -- Peripheral dark edge gradient
-      local shade = vg.linearGradient(0, 0, cw, 0, {
-        { 0.0, "#020409aa" },
-        { 0.23, "#02040900" },
-        { 0.77, "#02040900" },
-        { 1.0, "#020409aa" }
-      })
-      vg.setFillGradient(shade)
-      vg.fillRect(0, anchorY - intRy, cw, ch - anchorY + intRy)
-      vg.setFillGradient(nil)
+      -- Peripheral dark edge gradient (skip on wide scalable canvas so edges never pull inward)
+      if not useWide then
+        local shade = vg.linearGradient(0, 0, cw, 0, {
+          { 0.0, "#020409aa" },
+          { 0.23, "#02040900" },
+          { 0.77, "#02040900" },
+          { 1.0, "#020409aa" }
+        })
+        vg.setFillGradient(shade)
+        vg.fillRect(0, anchorY - intRy, cw, ch - anchorY + intRy)
+        vg.setFillGradient(nil)
+      end
     end)
-    entry = { canvas = canvas, w = cw, h = ch, stamp = cacheStamp }
+    entry = { canvas = canvas, w = cw, h = ch, anchorX = anchorX, anchorY = anchorY, stamp = cacheStamp }
     daisCaches[key] = entry
     pruneCache(daisCaches)
   else
@@ -901,7 +917,11 @@ function M.drawDesktopDais(x, y, width, height, cx, footY, rx, ry, colors, heroK
 
   local prevSx, prevSy, prevSw, prevSh = love.graphics.getScissor()
   love.graphics.intersectScissor(math_floor(x), math_floor(y), math_ceil(width), math_ceil(height))
-  blitCanvas(entry.canvas, x, y, cw, ch, 1)
+  if useWide then
+    blitCanvas(entry.canvas, cx, dstFootY or footY, nil, nil, 1, 0, anchorX, anchorY, s, s)
+  else
+    blitCanvas(entry.canvas, x, y, cw, ch, 1)
+  end
   if prevSx then
     love.graphics.setScissor(prevSx, prevSy, prevSw, prevSh)
   else
@@ -911,17 +931,18 @@ end
 
 local RUNE_COUNTS = { 0, 5, 7, 9 }
 
-function M.drawDesktopFloorRunes(cx, footY, rx, ry, colors, timeSec, heroKey, surgeProgress, runeOverload, stageWidth, stageHeight, stageTopY)
+function M.drawDesktopFloorRunes(cx, footY, rx, ry, colors, timeSec, heroKey, surgeProgress, runeOverload, stageWidth, stageHeight, stageTopY, scale)
   if rx <= 1 or ry <= 1 then return end
   colors = colors or { primary = "#f1c40f", secondary = "#f39c12" }
   local prim = colors.primary or "#00f5d4"
   local sec = colors.secondary or prim
   local time = timeSec or 0
+  local s = scale or 1
   surgeProgress = surgeProgress or 0
   runeOverload = runeOverload or 0
   local width = stageWidth or (rx * 4)
   local bottomY = (stageTopY or 0) + (stageHeight or (ry * 12))
-  local remaining = math_max(40, bottomY - footY - ry + 24)
+  local remaining = math_max(40 * s, bottomY - footY - ry + 24 * s)
   local baseRx = math_max(rx * 2.5, width * 0.68)
 
   -- 3.2s breathing cycle
@@ -1090,7 +1111,7 @@ function M.drawDesktopFloorRunes(cx, footY, rx, ry, colors, timeSec, heroKey, su
     local stepRx = rx + (baseRx - rx) * p
     local stepRy = ry + remaining * 0.42 * p
     local stepY = footY + remaining * 0.58 * p
-    local depth = math_min(26, remaining * 0.085) * (1 + i * 0.16)
+    local depth = math_min(26 * s, remaining * 0.085) * (1 + i * 0.16)
     local tierBreath = 0.28 + 0.32 * math_sin(time * 1.96 - i * 0.72)
 
     vg.setStrokeColor(prim)
@@ -1113,11 +1134,11 @@ function M.drawDesktopFloorRunes(cx, footY, rx, ry, colors, timeSec, heroKey, su
       vg.setStrokeColor(stepSurge > 0.35 and "#ffffff" or prim)
       vg.setLineWidth(stepSurge > 0.35 and 1.5 or 1.0)
       vg.setAlpha(stepAlpha)
-      drawRune(gx, gy, math_min(3.8, depth * 0.25), r + i * 3)
+      drawRune(gx, gy, math_min(3.8 * s, depth * 0.25), r + i * 3)
 
       vg.setFillColor(stepSurge > 0.35 and "#ffffff" or prim)
       vg.setAlpha(math_min(1, stepAlpha * 1.15))
-      vg.fillCircle(gx, gy, 1.2, 8)
+      vg.fillCircle(gx, gy, math_max(0.8, 1.2 * s), 8)
     end
   end
 

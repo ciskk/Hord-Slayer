@@ -5,6 +5,7 @@ local qa = {}
 
 local scenario = nil
 local outDir = nil
+local qaCreatureOverride = nil
 local targetW = 1280
 local targetH = 720
 local active = false
@@ -77,6 +78,8 @@ local function parseArgs(args)
     if type(v) == "string" then
       local s = v:match("^%-%-qa=(.+)$")
       if s then scenario = s end
+      local c = v:match("^%-%-qa%-creature=(.+)$")
+      if c then qaCreatureOverride = c end
       local o = v:match("^%-%-out=(.+)$")
       if o then outDir = o end
       local rw, rh = v:match("^%-%-res=(%d+)x(%d+)$")
@@ -358,7 +361,12 @@ function qa.setupParityScene(scene, deps)
     progression.recordCreatureKill("BOSS_2")
     progression.markAllBestiarySeen()
     bestiaryScreen.setCategory("ALL")
-    bestiaryScreen.open(scene == "v1_bestiary_locked" and "BOSS_4" or "BOSS_1")
+    if scene == "v1_bestiary_discovered" and qaCreatureOverride then
+      progression.recordCreatureKill(qaCreatureOverride)
+      bestiaryScreen.open(qaCreatureOverride)
+    else
+      bestiaryScreen.open(scene == "v1_bestiary_locked" and "BOSS_4" or "BOSS_1")
+    end
     bestiaryScreen.setDeterministicTime(1.2)
     deps.setUiScreen("BESTIARY")
     return true
@@ -437,8 +445,9 @@ function qa.setupParityScene(scene, deps)
     pickups.spawnGem(world, p.x + 15, p.y - 45, 15)
     pickups.spawnGem(world, p.x + 55, p.y - 40, 80)
     pickups.spawnDrop(world, p.x - 75, p.y + 90, "HEART", 1)
-    pickups.spawnDrop(world, p.x, p.y + 95, "MAGNET", 1)
-    pickups.spawnDrop(world, p.x + 75, p.y + 90, "CLOCK", 1)
+    pickups.spawnDrop(world, p.x - 25, p.y + 95, "HEART", 2)
+    pickups.spawnDrop(world, p.x + 25, p.y + 95, "GOLD", 4)
+    pickups.spawnDrop(world, p.x + 75, p.y + 90, "GOLD", 18)
     pickups.spawnChest(world, p.x - 140, p.y - 75, true, "BOSS", { isResting = true })
     pickups.spawnChest(world, p.x + 160, p.y - 65, false, "MINI_BOSS", { isResting = true })
     world.grid:rebuild(world.enemies)

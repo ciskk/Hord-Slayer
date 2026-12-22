@@ -73,6 +73,40 @@ function M.hexToRgb(hex, alpha)
   return c[1], c[2], c[3], alpha or 1
 end
 
+local UTF8_UPPER_MAP = {
+  ["á"] = "Á", ["à"] = "À", ["â"] = "Â", ["ã"] = "Ã", ["ä"] = "Ä",
+  ["é"] = "É", ["è"] = "È", ["ê"] = "Ê", ["ë"] = "Ë",
+  ["í"] = "Í", ["ì"] = "Ì", ["î"] = "Î", ["ï"] = "Ï",
+  ["ó"] = "Ó", ["ò"] = "Ò", ["ô"] = "Ô", ["õ"] = "Õ", ["ö"] = "Ö",
+  ["ú"] = "Ú", ["ù"] = "Ù", ["û"] = "Û", ["ü"] = "Ü",
+  ["ç"] = "Ç", ["ñ"] = "Ñ", ["œ"] = "Œ", ["æ"] = "Æ",
+}
+
+function M.utf8Upper(str)
+  local s = tostring(str or ""):upper()
+  for lo, up in pairs(UTF8_UPPER_MAP) do
+    s = s:gsub(lo, up)
+  end
+  return s
+end
+
+-- Crisp convex 8-vertex chamfered rectangle (zero allocations)
+function M.drawChamferRect(mode, x, y, w, h, cut)
+  local c = min(cut or 8, w * 0.45, h * 0.45)
+  if c < 0 then c = 0 end
+  love.graphics.polygon(
+    mode,
+    x + c, y,
+    x + w - c, y,
+    x + w, y + c,
+    x + w, y + h - c,
+    x + w - c, y + h,
+    x + c, y + h,
+    x, y + h - c,
+    x, y + c
+  )
+end
+
 local FONT_FILES = {
   deco         = "assets/fonts/CinzelDecorative-Black.ttf",
   deco_bold    = "assets/fonts/CinzelDecorative-Bold.ttf",
@@ -117,10 +151,10 @@ end
 
 local PRESET_SIZES = {
   deco   = { 14, 16, 18, 20, 22, 24, 26, 30, 38 },
-  cinzel = { 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22 },
-  outfit = { 9, 10, 11, 12, 13, 14, 15, 16, 18 },
-  italic = { 10, 11, 12 },
-  mono   = { 9, 10, 11, 12, 14 },
+  cinzel = { 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26 },
+  outfit = { 9, 10, 11, 12, 13, 14, 15, 16, 18, 20 },
+  italic = { 10, 11, 12, 13, 14, 15 },
+  mono   = { 9, 10, 11, 12, 14, 16 },
 }
 
 local function loadFontExact(famKey, sz)

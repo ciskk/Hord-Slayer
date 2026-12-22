@@ -995,6 +995,24 @@ function M.drawNavIcon(name, cx, cy, size, color, alpha)
     vg.moveTo(8.8, 15.2)
     vg.arc(12, 15.2, 3.2, PI, PI * 1.48, false, 10)
     vg.stroke()
+  elseif id == "settings_gear" or id == "gear" then
+    vg.setLineWidth(1.9)
+    vg.strokeCircle(12, 12, 3.3, 16)
+    vg.strokeCircle(12, 12, 6.8, 20)
+    vg.setLineWidth(2.3)
+    for i = 0, 7 do
+      local ang = (i * PI) / 4
+      local ca, sa = math.cos(ang), math.sin(ang)
+      strokeLine(12 + ca * 6.6, 12 + sa * 6.6, 12 + ca * 9.6, 12 + sa * 9.6)
+    end
+
+  elseif id == "power_exit" or id == "exit" then
+    vg.setLineWidth(2.1)
+    vg.beginPath()
+    vg.arc(12, 12.6, 7.4, -PI * 0.28, PI * 1.28, false, 20)
+    vg.stroke()
+    strokeLine(12, 3.2, 12, 11.4)
+
   else
     -- Unknown icon graceful diamond fallback
     drawPoly({ 12, 4, 20, 12, 12, 20, 4, 12 }, "fill")

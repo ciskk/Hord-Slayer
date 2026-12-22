@@ -229,29 +229,34 @@ function M.computeHeroScale(width, height, isDesktop)
   else
     heroScale = math_min(
       safeScale * 1.15,
-      (width * 0.94) / 52,
-      (height * 0.55) / 44
+      (width * 0.86) / 56,
+      (height * 0.54) / 44
     )
   end
   return heroScale, isCompact, isTall
 end
 
-function M.computeStageMetrics(width, height, isMobile)
+function M.computeStageMetrics(width, height, isMobile, bottomReserve, topReserve)
   local desktop = not isMobile
-  local stageInset = desktop and math_min(32, height * 0.065) or 0
-  local heroHeight = desktop and math_max(80, height - math_min(76, height * 0.20)) or height
+  local topR = (not desktop and topReserve) or 0
+  local botR = bottomReserve or 0
+  local availH = desktop and math_max(120, height - botR) or math_max(120, height - topR - botR)
+  local stageInset = desktop and math_min(26, availH * 0.055) or 0
+  local heroHeight = desktop and math_max(80, availH - math_min(64, availH * 0.16)) or availH
   local heroScale, isCompact, isTall = M.computeHeroScale(width, heroHeight, desktop)
   local centerX = width * 0.5
   local centerY
   if desktop then
-    centerY = stageInset + (isCompact and (heroHeight * 0.52) or (isTall and (heroHeight * 0.46) or (heroHeight * 0.48)))
+    centerY = stageInset + (isCompact and (heroHeight * 0.52) or (isTall and (heroHeight * 0.45) or (heroHeight * 0.47)))
   else
-    centerY = math_floor((isCompact and (heroHeight * 0.50) or (isTall and (heroHeight * 0.47) or (heroHeight * 0.48))) + 0.5)
+    centerY = topR + math_floor(availH * 0.49 + 0.5)
   end
   local footY = centerY + math_floor(13.2 * heroScale + 0.5)
   local rx = math_floor(heroScale * 24.2 + 0.5)
   local ry = math_floor(rx * 0.275 + 0.5)
-  local rosetteR = math_floor(math_max(60, math_min(width * (desktop and 0.22 or 0.36), height * 0.26, heroScale * 17.0)) + 0.5)
+  local rosetteR = desktop
+    and math_floor(math_max(60, math_min(width * 0.22, height * 0.26, heroScale * 17.0)) + 0.5)
+    or math_floor(math_max(54, math_min(width * 0.34, availH * 0.30, heroScale * 16.5)) + 0.5)
   local rosetteCY = centerY - math_floor(heroScale * 2.2 + 0.5)
   return {
     desktop = desktop,
@@ -658,6 +663,21 @@ local function drawSimpleHeroShadow(cx, cy, heroKey, facing, heroScale, pose, sk
   vg.setFillGradient(nil)
   vg.pop()
 
+  -- Weapon tip contact shadow for Knight hammer grounding on pedestal step
+  if heroKey == "KNIGHT" and not isCombat then
+    local tipX = originX + facing * 7.8 * heroScale
+    local tipY = soleY + 1.1 * heroScale
+    local tipGrad = vg.radialGradientCompiled(0, 0, 0, 0, 0, 1, SHADOW_BODY_STOPS)
+    vg.push()
+    vg.translate(tipX, tipY)
+    vg.scale(math_floor(heroScale * 4.4 + 0.5), math_floor(heroScale * 1.25 + 0.5))
+    vg.mulAlpha(0.58)
+    vg.setFillGradient(tipGrad)
+    vg.fillCircle(0, 0, 1, 20)
+    vg.setFillGradient(nil)
+    vg.pop()
+  end
+
   local midX = (footLX + footRX) * 0.5
   local bridgeRx = math_max(math_abs(footRX - footLX) * 0.72, heroScale * 3.8)
   local bridgeRy = math_floor(heroScale * 1.6 + 0.5)
@@ -1036,7 +1056,7 @@ function M.draw(x, y, w, h, opts)
   if w <= 0 or h <= 0 then return end
   opts = opts or {}
   local isMobile = not not opts.isMobile
-  local metrics = M.computeStageMetrics(w, h, isMobile)
+  local metrics = M.computeStageMetrics(w, h, isMobile, opts.bottomReserve, opts.topReserve)
   local heroScale = opts.scaleOverride or metrics.heroScale
   local centerX = x + metrics.centerX
   local centerY = y + metrics.centerY
@@ -1072,30 +1092,41 @@ function M.draw(x, y, w, h, opts)
   local fgCY = centerY + fgOffY + shakeY
   local fgFootY = footY + fgOffY + shakeY
 
+  local camScale = opts.cameraScale or 1.0
+  local camLiftY = opts.cameraLiftY or 0.0
+  local wideDais = opts.wideDais == true
+  local scaledHero = heroScale * camScale
+  local scaledRx = metrics.rx * camScale
+  local scaledRy = metrics.ry * camScale
+  local dstCY = fgCY + camLiftY
+  local dstFootY = dstCY + (fgFootY - fgCY) * camScale
+  local dstRosetteY = dstCY - (fgCY - rosetteCY) * camScale
+  local bgLiftY = math_max(-12, math_min(12, camLiftY * 0.085))
+
   local prevSx, prevSy, prevSw, prevSh = love.graphics.getScissor()
   love.graphics.intersectScissor(math_floor(x), math_floor(y), math_ceil(w), math_ceil(h))
 
   -- 1. Cosmic Backdrop (constellations, gothic arches, basalt pillars)
   local flashA = (not opts.heroKeyOverride) and heroTransition.getAtmosphericFlashAlpha() or 0
-  desktopHeroStage.drawDesktopStageBackground(x, y, w, h, colors, atmosphereTime, activeHero, bgOffX, bgOffY, flashA)
+  desktopHeroStage.drawDesktopStageBackground(x, y, w, h, colors, atmosphereTime, activeHero, bgOffX, bgOffY + bgLiftY, flashA)
 
   -- 2. Counter-Rotating 3-Layer Arcane Rosette
   local recoil = (not opts.heroKeyOverride) and heroTransition.getRosetteRecoil() or 0
-  desktopHeroStage.drawArcaneRosette(centerX + rosOffX + shakeX, rosetteCY + rosOffY + shakeY, metrics.rosetteR, colors, atmosphereTime, activeHero, recoil)
+  desktopHeroStage.drawArcaneRosette(centerX + rosOffX + shakeX, dstRosetteY + rosOffY + shakeY, metrics.rosetteR, colors, atmosphereTime, activeHero, recoil, camScale)
 
   -- 3. Sculpted 4-Step Stone Dais + Breathing Floor Runes & Ley-Lines
   local surgeProg = (not opts.heroKeyOverride and surgeTimer > 0) and (1 - surgeTimer / MAX_SURGE_TIMER) or 0
   local runeOverload = (not opts.heroKeyOverride) and heroTransition.getRuneOverloadProgress() or 0
-  desktopHeroStage.drawDesktopDais(x, y, w, h, fgCX, fgFootY, metrics.rx, metrics.ry, colors, activeHero)
-  desktopHeroStage.drawDesktopFloorRunes(fgCX, fgFootY, metrics.rx, metrics.ry, colors, atmosphereTime, activeHero, surgeProg, runeOverload, w, h, y)
+  desktopHeroStage.drawDesktopDais(x, y, w, h, fgCX, fgFootY, metrics.rx, metrics.ry, colors, activeHero, camScale, wideDais, dstFootY)
+  desktopHeroStage.drawDesktopFloorRunes(fgCX, dstFootY, scaledRx, scaledRy, colors, atmosphereTime, activeHero, surgeProg, runeOverload, w * camScale, (y + h - fgFootY) * camScale, dstFootY, camScale)
 
   -- 4. Reactive Ground Mist
   local mistDisp = (not opts.heroKeyOverride) and heroTransition.getMistDisplacement() or 0
-  desktopHeroStage.drawDesktopGroundMist(x, y, w, h, fgFootY, colors, atmosphereTime, mistDisp)
+  desktopHeroStage.drawDesktopGroundMist(x, y, w, h, dstFootY, colors, atmosphereTime, mistDisp)
 
   -- 5. Surge Shockwaves
   if not opts.heroKeyOverride then
-    drawShockwaves(fgCX, fgFootY, colors)
+    drawShockwaves(fgCX, dstFootY, colors)
   end
 
   -- 6. Anatomical 2-Layer Contact Shadow
@@ -1109,7 +1140,7 @@ function M.draw(x, y, w, h, opts)
     vg.push()
     vg.setIdentity()
     vg.setAlpha(shAlpha)
-    drawSimpleHeroShadow(fgCX, fgCY, activeHero, facing, heroScale, effectivePose, skillAge, t)
+    drawSimpleHeroShadow(fgCX, dstCY, activeHero, facing, scaledHero, effectivePose, skillAge, t)
     vg.pop()
   end
 
@@ -1127,22 +1158,22 @@ function M.draw(x, y, w, h, opts)
       or ((transPhase ~= "dissolution" and transPhase ~= "vacuum") and isHeroLocked(newKey))
 
     local function drawTransitionLayers(dx, dy, dFootY, dTopY)
-      heroTransition.drawBackLayer(dx, dy, dFootY, heroScale, w, h, dTopY)
+      heroTransition.drawBackLayer(dx, dy, dFootY, scaledHero, w, h, dTopY)
       if ht.showOld then
-        populateAndDrawHero(oldKey, dx, dy, facing, heroScale, "idle", 0, 0, t, ht.oldAlpha, ht.scaleX, ht.scaleY, ht.offsetY)
+        populateAndDrawHero(oldKey, dx, dy, facing, scaledHero, "idle", 0, 0, t, ht.oldAlpha, ht.scaleX, ht.scaleY, ht.offsetY)
       end
       if ht.showNew then
-        populateAndDrawHero(newKey, dx, dy, facing, heroScale, "idle", 0, 0, t, ht.newAlpha, ht.scaleX, ht.scaleY, ht.offsetY)
+        populateAndDrawHero(newKey, dx, dy, facing, scaledHero, "idle", 0, 0, t, ht.newAlpha, ht.scaleX, ht.scaleY, ht.offsetY)
       end
-      heroTransition.drawFrontLayer(dx, dy, dFootY, heroScale, w, h, dTopY)
+      heroTransition.drawFrontLayer(dx, dy, dFootY, scaledHero, w, h, dTopY)
     end
 
     if phaseLocked then
       drawInMonochrome(x, y, w, h, function()
-        drawTransitionLayers(fgCX - x, fgCY - y, fgFootY - y, 0)
+        drawTransitionLayers(fgCX - x, dstCY - y, dstFootY - y, 0)
       end)
     else
-      drawTransitionLayers(fgCX, fgCY, fgFootY, y)
+      drawTransitionLayers(fgCX, dstCY, dstFootY, y)
     end
   else
     -- Combined PODER (Skill) back-layer, Hero model & front-layer weapons so monochrome covers 100% of hero/ult colors
@@ -1150,7 +1181,7 @@ function M.draw(x, y, w, h, opts)
       -- PODER (Skill) back-layer previews
       if effectivePose == "skill" then
         if activeHero == "BARBARIAN" then
-          local roarR = math_min(kragdorUlt.CFG.radius * heroScale, w * 0.46, h * 0.40)
+          local roarR = math_min(kragdorUlt.CFG.radius * scaledHero, w * 0.46, h * 0.40)
           vg.push()
           vg.setIdentity()
           kragdorUlt.drawRoar(drawX, drawY, skillAge, roarR)
@@ -1160,7 +1191,7 @@ function M.draw(x, y, w, h, opts)
           vg.push()
           vg.setIdentity()
           vg.translate(drawX, drawY)
-          vg.scale(heroScale, heroScale)
+          vg.scale(scaledHero, scaledHero)
           local origin = -facing * 9
           local arrival = facing * 9
           vg.push(); vg.translate(origin, 12); vg.scale(0.5, 0.5); ignisUlt.drawIgnisHeatRing(0, 0, age, false); vg.pop()
@@ -1180,10 +1211,10 @@ function M.draw(x, y, w, h, opts)
         elseif activeHero == "ROGUE" then
           vg.push()
           vg.setIdentity()
-          kaelUlt.drawKaelPreviewStage(drawX, drawY, heroScale, skillAge, facing)
+          kaelUlt.drawKaelPreviewStage(drawX, drawY, scaledHero, skillAge, facing)
           vg.pop()
         elseif activeHero == "KNIGHT" or (not opts.heroKeyOverride and surgeTimer > 0) then
-          local pulseR = math_floor(heroScale * 11.5 + 0.5) + math_sin(t * 0.2) * 8
+          local pulseR = math_floor(scaledHero * 11.5 + 0.5) + math_sin(t * 0.2) * 8
           vg.push()
           vg.setIdentity()
           vg.setFillColor(colors.glow)
@@ -1194,7 +1225,7 @@ function M.draw(x, y, w, h, opts)
           vg.pop()
         end
       elseif not opts.heroKeyOverride and surgeTimer > 0 then
-        local pulseR = math_floor(heroScale * 11.5 + 0.5) + math_sin(t * 0.2) * 8
+        local pulseR = math_floor(scaledHero * 11.5 + 0.5) + math_sin(t * 0.2) * 8
         vg.push()
         vg.setIdentity()
         vg.setFillColor(colors.glow)
@@ -1205,19 +1236,19 @@ function M.draw(x, y, w, h, opts)
         vg.pop()
       end
 
-      populateAndDrawHero(activeHero, drawX, drawY, facing, heroScale, effectivePose, atkT, skillAge, t, 1.0, 1, 1, 0)
+      populateAndDrawHero(activeHero, drawX, drawY, facing, scaledHero, effectivePose, atkT, skillAge, t, 1.0, 1, 1, 0)
 
       -- Weapon / Orbital Axe front-layer previews
       if activeHero == "BARBARIAN" and effectivePose ~= "idle" then
         -- CRITICAL: kragdorAxes.draw uses love.graphics.draw for sprites, so pass screen-space coords with identity!
         local bobFactor = (effectivePose == "combat") and 1.2 or 1.0
         local breathBob = math_sin(t * 0.06) * 2.8 * bobFactor
-        local orbitCY = drawY + breathBob - math_floor(2 * heroScale + 0.5)
+        local orbitCY = drawY + breathBob - math_floor(2 * scaledHero + 0.5)
         local berserk = (effectivePose == "skill") and math_max(0, kragdorUlt.CFG.duration - skillAge) or 0
         local axeAngle = (opts.axeAngleOverride ~= nil) and opts.axeAngleOverride or previewAxeAngle
         local charDef = heroIndex.getCharacter("BARBARIAN")
-        local orbitR = math_min(w * 0.36, math_max(28, heroScale * 17.5))
-        local axeScl = math_max(0.45, heroScale * 0.19)
+        local orbitR = math_min(w * 0.36, math_max(28, scaledHero * 17.5))
+        local axeScl = math_max(0.45, scaledHero * 0.19)
         vg.push()
         vg.setIdentity()
         love.graphics.origin()
@@ -1234,26 +1265,26 @@ function M.draw(x, y, w, h, opts)
       elseif effectivePose == "combat" then
         if activeHero == "KNIGHT" and atkT >= 18 then
           if not knightCrackData then
-            knightCrackData = groundCracks.generateGroundCracks(0.15, 36 * heroScale, 2, false)
+            knightCrackData = groundCracks.generateGroundCracks(0.15, 36 * scaledHero, 2, false)
           end
         elseif activeHero == "KNIGHT" then
           knightCrackData = nil
         end
-        drawHeroWeaponAttack(drawX, drawY, activeHero, facing, heroScale, atkT, (activeHero == "KNIGHT") and knightCrackData or nil)
+        drawHeroWeaponAttack(drawX, drawY, activeHero, facing, scaledHero, atkT, (activeHero == "KNIGHT") and knightCrackData or nil)
       end
     end
 
     if isHeroLocked(activeHero) then
       drawInMonochrome(x, y, w, h, function()
-        drawHeroStageLayers(fgCX - x, fgCY - y)
+        drawHeroStageLayers(fgCX - x, dstCY - y)
       end)
     else
-      drawHeroStageLayers(fgCX, fgCY)
+      drawHeroStageLayers(fgCX, dstCY)
     end
   end
 
   -- 8. Shaped Elemental Atmospheric Particles
-  drawAtmosphericParticles(fgCX, fgCY + math_floor(10 * heroScale + 0.5), activeHero, colors, metrics.desktop and 10 or 16, t)
+  drawAtmosphericParticles(fgCX, dstCY + math_floor(10 * scaledHero + 0.5), activeHero, colors, metrics.desktop and 10 or 16, t)
 
   if prevSx then
     love.graphics.setScissor(prevSx, prevSy, prevSw, prevSh)

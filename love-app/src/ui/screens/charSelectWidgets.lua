@@ -129,18 +129,19 @@ end
 -- Gradient bar (horizontal) using smooth multi-slice fill (zero allocation)
 function M.drawLaserBar(x, y, w, h, ratio, colFrom, colTo)
   ratio = max(0, min(1, ratio or 0))
+  local rad = 2
   -- Track
-  lg.setColor(0, 0, 0, 0.62)
-  lg.rectangle("fill", x, y, w, h, 4, 4)
-  lg.setColor(1, 1, 1, 0.08)
+  lg.setColor(0, 0, 0, 0.68)
+  lg.rectangle("fill", x, y, w, h, rad, rad)
+  lg.setColor(1, 1, 1, 0.14)
   lg.setLineWidth(1.0)
-  lg.rectangle("line", x, y, w, h, 4, 4)
+  lg.rectangle("line", x, y, w, h, rad, rad)
 
   if ratio > 0.005 then
     local fw = max(4, w * ratio)
     -- Subtle outer glow
-    lg.setColor(colTo[1], colTo[2], colTo[3], 0.22)
-    lg.rectangle("fill", x - 1, y - 1, fw + 2, h + 2, 4, 4)
+    lg.setColor(colTo[1], colTo[2], colTo[3], 0.20)
+    lg.rectangle("fill", x - 1, y - 1, fw + 2, h + 2, rad, rad)
     local slices = 10
     local sw = fw / slices
     for i = 0, slices - 1 do
@@ -149,21 +150,22 @@ function M.drawLaserBar(x, y, w, h, ratio, colFrom, colTo)
       local g = colFrom[2] + (colTo[2] - colFrom[2]) * t
       local b = colFrom[3] + (colTo[3] - colFrom[3]) * t
       lg.setColor(r, g, b, 0.98)
-      local rad = (i == 0 or i == slices - 1) and 3 or 0
-      lg.rectangle("fill", x + i * sw, y + 0.5, sw + 0.6, h - 1, rad, rad)
+      local sRad = (i == 0 or i == slices - 1) and 1.5 or 0
+      lg.rectangle("fill", x + i * sw, y + 0.5, sw + 0.6, h - 1, sRad, sRad)
     end
     -- Specular top highlight
-    lg.setColor(1, 1, 1, 0.24)
+    lg.setColor(1, 1, 1, 0.26)
     lg.rectangle("fill", x + 2, y + 1, max(0, fw - 4), 1.5, 1, 1)
   end
 
   -- 4 dark pip dividers at 20/40/60/80%
-  lg.setColor(0, 0, 0, 0.52)
-  lg.setLineWidth(1.0)
+  lg.setColor(0, 0, 0, 0.62)
+  lg.setLineWidth(1.2)
   for p = 1, 4 do
     local px = x + w * (p * 0.2)
     lg.line(px, y, px, y + h)
   end
+  lg.setLineWidth(1)
 end
 
 -- Diagonal clipped shimmer sweep (zero allocation)
@@ -185,32 +187,36 @@ function M.drawShimmerSweep(x, y, w, h, r, clock, period, color, alpha)
   lg.pop()
 end
 
--- Catalytic Ignition CTA (.btn-ignition-catalyst) with 4 convex corner stars & shimmer
+-- Catalytic Ignition CTA (chamfered arcane plate) with optically centered label, corner sparks & shimmer
 function M.drawCatalystCTA(id, x, y, w, h, label, accentRgb, onClick, opts)
   opts = opts or {}
   local locked = not not opts.locked
   local clock = opts.clock or widgets.getClock()
   local hit = widgets.registerRect(id, x, y, w, h, onClick)
-  local rad = h * 0.5
+  local cut = min(12, floor(h * 0.26))
   local lift = hit.hovered and -2 or 0
   local by = y + lift
 
-  local cA = locked and { 65/255, 16/255, 26/255 } or accentRgb
-  local cB = locked and { 150/255, 25/255, 45/255 } or { accentRgb[1] * 0.74, accentRgb[2] * 0.74, accentRgb[3] * 0.74 }
-  local glowCol = locked and { 1, 118/255, 117/255 } or accentRgb
+  local cA = locked and { 62/255, 18/255, 30/255 } or accentRgb
+  local cB = locked and { 126/255, 28/255, 48/255 } or {
+    min(1, accentRgb[1] * 0.80),
+    min(1, accentRgb[2] * 0.76),
+    min(1, accentRgb[3] * 0.70),
+  }
+  local glowCol = locked and { 1, 134/255, 134/255 } or accentRgb
 
-  -- Outer glow halo
-  local ga = hit.hovered and 0.42 or 0.22
-  lg.setColor(glowCol[1], glowCol[2], glowCol[3], ga * 0.45)
-  lg.rectangle("fill", x - 5, by - 4, w + 10, h + 8, rad + 4, rad + 4)
+  -- Outer chamfered glow halo
+  local ga = hit.hovered and 0.38 or 0.20
+  lg.setColor(glowCol[1], glowCol[2], glowCol[3], ga * 0.42)
+  theme.drawChamferRect("fill", x - 5, by - 4, w + 10, h + 8, cut + 2)
   lg.setColor(glowCol[1], glowCol[2], glowCol[3], ga)
-  lg.rectangle("fill", x - 2, by - 2, w + 4, h + 4, rad + 2, rad + 2)
+  theme.drawChamferRect("fill", x - 2, by - 2, w + 4, h + 4, cut + 1)
 
   -- Drop shadow
-  lg.setColor(0, 0, 0, 0.72)
-  lg.rectangle("fill", x, by + 5, w, h, rad, rad)
+  lg.setColor(0, 0, 0, 0.74)
+  theme.drawChamferRect("fill", x, by + 5, w, h, cut)
 
-  -- Gradient body
+  -- Gradient chamfered body via vg 8-vertex path
   vg.push()
   vg.setIdentity()
   local g = vg.linearGradient(x, by, x + w, by + h, {
@@ -220,83 +226,96 @@ function M.drawCatalystCTA(id, x, y, w, h, label, accentRgb, onClick, opts)
   })
   vg.setFillGradient(g)
   vg.beginPath()
-  vg.roundRect("fill", x, by, w, h, rad)
+  vg.moveTo(x + cut, by)
+  vg.lineTo(x + w - cut, by)
+  vg.lineTo(x + w, by + cut)
+  vg.lineTo(x + w, by + h - cut)
+  vg.lineTo(x + w - cut, by + h)
+  vg.lineTo(x + cut, by + h)
+  vg.lineTo(x, by + h - cut)
+  vg.lineTo(x, by + cut)
+  vg.closePath()
+  vg.fill()
   vg.setFillGradient(nil)
   vg.pop()
 
   -- Hover brightness lift
   if hit.hovered then
     lg.setColor(1, 1, 1, 0.14)
-    lg.rectangle("fill", x, by, w, h, rad, rad)
+    theme.drawChamferRect("fill", x, by, w, h, cut)
   end
 
   -- Shimmer sweep
-  M.drawShimmerSweep(x, by, w, h, rad, clock, 3.2, locked and { 1, 0.46, 0.46 } or { 1, 1, 1 }, locked and 0.30 or 0.42)
+  M.drawShimmerSweep(x, by, w, h, 0, clock, 3.4, locked and { 1, 0.55, 0.55 } or { 1, 1, 1 }, locked and 0.24 or 0.36)
 
-  -- Top specular line + border
-  lg.setColor(1, 1, 1, locked and 0.25 or 0.55)
+  -- Top specular line + double arcane border
+  lg.setColor(1, 1, 1, locked and 0.24 or 0.58)
   lg.setLineWidth(1.0)
-  lg.line(x + rad, by + 1.5, x + w - rad, by + 1.5)
-  lg.setColor(glowCol[1], glowCol[2], glowCol[3], 0.95)
+  lg.line(x + cut + 2, by + 1.5, x + w - cut - 2, by + 1.5)
+  lg.setColor(glowCol[1], glowCol[2], glowCol[3], 0.96)
   lg.setLineWidth(1.5)
-  lg.rectangle("line", x, by, w, h, rad, rad)
+  theme.drawChamferRect("line", x, by, w, h, cut)
+  lg.setColor(1, 1, 1, locked and 0.16 or 0.28)
+  lg.setLineWidth(0.9)
+  theme.drawChamferRect("line", x + 3, by + 3, w - 6, h - 6, max(2, cut - 2))
   lg.setLineWidth(1)
 
-  -- 4 corner convex stars (like .corner-spark)
+  -- Subtle corner sparks on horizontal top/bottom bevels
   local spCol = locked and { 1, 234/255, 167/255 } or { 1, 1, 1 }
-  local spScale = hit.hovered and 6.2 or 4.6
-  local spA = 0.72 + 0.28 * sin(clock * 2.2)
-  M.drawStar4(x + 3, by + 3, spScale, spCol, spA)
-  M.drawStar4(x + w - 3, by + 3, spScale * 0.9, spCol, spA)
-  M.drawStar4(x + 3, by + h - 3, spScale * 0.85, spCol, spA * 0.85)
-  M.drawStar4(x + w - 3, by + h - 3, spScale, spCol, spA)
+  local spScale = hit.hovered and 4.8 or 3.6
+  local spA = 0.65 + 0.30 * sin(clock * 2.2)
+  M.drawStar4(x + cut, by + 2, spScale, spCol, spA)
+  M.drawStar4(x + w - cut, by + h - 2, spScale, spCol, spA)
 
-  -- Label & hotkey hint
-  local f = theme.font("cinzel", opts.fontSize or 12, 900)
-  local textCol = locked and { 1, 184/255, 184/255 } or { 4/255, 5/255, 8/255 }
+  -- Optically centered label + icon, with optional right-aligned hotkey badge
+  local f = theme.font("cinzel", opts.fontSize or 13, 900)
+  local textCol = locked and { 1, 214/255, 214/255 } or { 0.03, 0.04, 0.06 }
   lg.setFont(f)
 
-  if opts.hideHotkey then
-    local totalW = f:getWidth(label) + (locked and 20 or 0)
-    local sx = x + (w - totalW) * 0.5
-    if locked then
-      vectorIcons.drawNavIcon("lock", sx + 7, by + h * 0.5, 13, { 1, 118/255, 117/255 }, 1)
-      sx = sx + 20
-    end
-    lg.setColor(textCol[1], textCol[2], textCol[3], 1)
-    lg.print(label, sx, by + (h - f:getHeight()) * 0.5)
-  else
-    local lx = x + 22
-    if locked then
-      vectorIcons.drawNavIcon("lock", lx + 6, by + h * 0.5, 13, { 1, 118/255, 117/255 }, 1)
-      lx = lx + 20
-    end
-    lg.setColor(textCol[1], textCol[2], textCol[3], 1)
-    lg.print(label, lx, by + (h - f:getHeight()) * 0.5)
+  local iconSz = locked and 13 or 12
+  local iconGap = 7
+  local lblW = f:getWidth(label)
+  local contentW = iconSz + iconGap + lblW
 
-    local hk = opts.hotkey
-    if hk and hk ~= "" then
-      local hf = theme.font("outfit", 9.5, 900)
-      local hkw = hf:getWidth(hk) + 14
-      local hkh = 20
-      local hkx = x + w - hkw - 16
-      local hky = by + (h - hkh) * 0.5
-      if locked then
-        lg.setColor(1, 118/255, 117/255, 0.22)
-        lg.rectangle("fill", hkx, hky, hkw, hkh, 4, 4)
-        lg.setColor(1, 118/255, 117/255, 0.45)
-        lg.rectangle("line", hkx, hky, hkw, hkh, 4, 4)
-        lg.setColor(1, 234/255, 167/255, 1)
-      else
-        lg.setColor(1, 1, 1, 0.30)
-        lg.rectangle("fill", hkx, hky, hkw, hkh, 4, 4)
-        lg.setColor(0, 0, 0, 0.16)
-        lg.rectangle("line", hkx, hky, hkw, hkh, 4, 4)
-        lg.setColor(4/255, 5/255, 8/255, 0.88)
-      end
-      lg.setFont(hf)
-      lg.printf(hk, hkx, hky + (hkh - hf:getHeight()) * 0.5, hkw, "center")
+  local hk = (not opts.hideHotkey) and opts.hotkey or nil
+  local hf, hkw, hkh, hkx, hky
+  if hk and hk ~= "" then
+    hf = theme.font("outfit", max(9, floor((opts.fontSize or 12) * 0.72)), 900)
+    hkw = hf:getWidth(hk) + 14
+    hkh = min(h - 16, 22)
+    hkx = x + w - hkw - max(12, cut + 2)
+    hky = by + (h - hkh) * 0.5
+  end
+
+  local sx = x + (w - contentW) * 0.5
+  if hkx and (sx + contentW + 12 > hkx) then
+    sx = max(x + cut + 8, hkx - 12 - contentW)
+  end
+
+  if locked then
+    vectorIcons.drawNavIcon("lock", sx + iconSz * 0.5, by + h * 0.5, iconSz, { 1, 150/255, 150/255 }, 1)
+  else
+    vectorIcons.drawNavIcon("play", sx + iconSz * 0.5, by + h * 0.5, iconSz, textCol, 0.95)
+  end
+  lg.setColor(textCol[1], textCol[2], textCol[3], 1)
+  lg.print(label, sx + iconSz + iconGap, by + (h - f:getHeight()) * 0.5)
+
+  if hkx then
+    if locked then
+      lg.setColor(1, 118/255, 117/255, 0.24)
+      theme.drawChamferRect("fill", hkx, hky, hkw, hkh, 4)
+      lg.setColor(1, 148/255, 148/255, 0.52)
+      theme.drawChamferRect("line", hkx, hky, hkw, hkh, 4)
+      lg.setColor(1, 234/255, 167/255, 1)
+    else
+      lg.setColor(0, 0, 0, 0.14)
+      theme.drawChamferRect("fill", hkx, hky, hkw, hkh, 4)
+      lg.setColor(0, 0, 0, 0.28)
+      theme.drawChamferRect("line", hkx, hky, hkw, hkh, 4)
+      lg.setColor(0.03, 0.04, 0.06, 0.90)
     end
+    lg.setFont(hf)
+    lg.printf(hk, hkx, hky + (hkh - hf:getHeight()) * 0.5, hkw, "center")
   end
   lg.setLineWidth(1)
   return hit
