@@ -549,6 +549,13 @@ local GRAD_CHAMBER_SCRIM = makeDesc(1, {
   { 1.00, { 4/255, 6/255, 12/255, 0.90 } },
 })
 
+local GRAD_BOTTOM_FADE = makeDesc(1, {
+  { 0.00, { 6/255, 10/255, 22/255, 0.00 } },
+  { 0.65, { 6/255, 10/255, 22/255, 0.68 } },
+  { 1.00, { 6/255, 10/255, 22/255, 0.94 } },
+})
+M.GRAD_BOTTOM_FADE = GRAD_BOTTOM_FADE
+
 local GRAD_CHAMBER_NEBULA = makeDesc(2, {
   { 0.00, { 18/255, 32/255, 68/255, 0.50 } },
   { 0.55, { 8/255,  14/255, 32/255, 0.28 } },
@@ -1079,11 +1086,12 @@ function M.drawTarotPedestal(px, py, pw, ph, heroKey, isVictory, tm, opts)
   if opts and opts.heroStage then
     local cut = opts.chamferCut or 8
     local facing = opts.facing or 1
+    local isCompact = (opts.compactStage == true)
     local cx = px + pw * 0.5
-    local cy = py + ph * 0.72
-    local rx = min(pw * 0.36, ph * 0.25)
-    local ry = rx * 0.32
-    local hScale = max(2.1, min(5.4, min(pw / 66, ph / 86)))
+    local cy = isCompact and (py + ph * 0.80) or (py + ph * 0.72)
+    local rx = isCompact and min(pw * 0.39, ph * 0.27) or min(pw * 0.36, ph * 0.25)
+    local ry = rx * (isCompact and 0.30 or 0.32)
+    local hScale = isCompact and max(1.75, min(2.95, min(pw / 50, ph / 64))) or max(2.1, min(5.4, min(pw / 66, ph / 86)))
     local glowR = max(rx * 1.95, ph * 0.42)
 
     vg.push()
@@ -1156,7 +1164,7 @@ function M.drawTarotPedestal(px, py, pw, ph, heroKey, isVictory, tm, opts)
 
       -- 24 rising motes spanning full chamber height
       local mCol = isVictory and { 255/255, 209/255, 102/255 } or { 255/255, 118/255, 117/255 }
-      local riseSpan = max(120, ph * 0.62)
+      local riseSpan = isCompact and max(72, ph * 0.55) or max(120, ph * 0.62)
       for i = 1, #TAROT_MOTES do
         local m = TAROT_MOTES[i]
         local p = (m.phase + tm * m.speed * 0.72) % 1
@@ -1167,10 +1175,10 @@ function M.drawTarotPedestal(px, py, pw, ph, heroKey, isVictory, tm, opts)
       end
 
       -- Hero contact shadow + monumental live hero model centered on pedestal
-      local idleBob = sin(tm * 2.8) * 2.4
-      local heroFootY = cy - hScale * 14.5 + idleBob
+      local idleBob = sin(tm * 2.8) * (isCompact and 1.8 or 2.4)
+      local heroFootY = cy - hScale * (isCompact and 13.5 or 14.5) + idleBob
       lg.setColor(0, 0, 0, 0.58)
-      lg.ellipse("fill", cx, cy - 2, max(18, rx * 0.42), max(6, ry * 0.34), 28)
+      lg.ellipse("fill", cx, cy - 2, max(16, rx * 0.42), max(5, ry * 0.34), 28)
       heroIndex.renderHeroModel(heroKey or "KNIGHT", {
         x = cx,
         y = heroFootY,
@@ -1183,16 +1191,18 @@ function M.drawTarotPedestal(px, py, pw, ph, heroKey, isVictory, tm, opts)
         showShadow = false,
       })
 
-      -- Bottom dark scrim for quote contrast
-      local scrimH = min(ph * 0.24, 72)
-      vg.push()
-      vg.setIdentity()
-      GRAD_CHAMBER_SCRIM.x0, GRAD_CHAMBER_SCRIM.y0 = cx, py + ph - scrimH
-      GRAD_CHAMBER_SCRIM.x1, GRAD_CHAMBER_SCRIM.y1 = cx, py + ph
-      vg.setFillGradient(GRAD_CHAMBER_SCRIM)
-      vg.fillRect(px, py + ph - scrimH, pw, scrimH)
-      vg.setFillGradient(nil)
-      vg.pop()
+      -- Bottom dark scrim for quote contrast (omitted in compact mobile horizontal card)
+      if not isCompact then
+        local scrimH = min(ph * 0.24, 72)
+        vg.push()
+        vg.setIdentity()
+        GRAD_CHAMBER_SCRIM.x0, GRAD_CHAMBER_SCRIM.y0 = cx, py + ph - scrimH
+        GRAD_CHAMBER_SCRIM.x1, GRAD_CHAMBER_SCRIM.y1 = cx, py + ph
+        vg.setFillGradient(GRAD_CHAMBER_SCRIM)
+        vg.fillRect(px, py + ph - scrimH, pw, scrimH)
+        vg.setFillGradient(nil)
+        vg.pop()
+      end
     end
     theme.setSafeScissor()
 
