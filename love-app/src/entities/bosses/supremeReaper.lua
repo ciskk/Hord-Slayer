@@ -1,0 +1,1249 @@
+-- Boss 3: Thanatos, o Ceifador Supremo (src/entities/bosses/supremeReaper/*)
+-- 3 Phases (100% -> <45% -> <20% Dual Scythes), Spirit Lanterns + Lattice, Purgatory Chains 4-Anchor Cage,
+-- Death Toll rings w/ 3 safe gaps, 15 active skills (dt60 accumulators) & procedural 6-wing Reaper render.
+
+local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
+local supremeReaperRenderer = require("src.render.bosses.supremeReaperRenderer")
+
+local M = {}
+
+local sqrt = math.sqrt
+local cos = math.cos
+local sin = math.sin
+local atan2 = math.atan2
+local abs = math.abs
+local max = math.max
+local min = math.min
+local floor = math.floor
+local random = math.random
+local PI = math.pi
+local TAU = PI * 2
+
+M.CONFIG = {
+  bossId = 3,
+  name = "Thanatos, o Ceifador Supremo",
+  title = "CEIFADOR SUPREMO",
+  subtitle = "THANATOS, ARAUTO DO VÉU",
+  hp = 140000,
+  radius = 44,
+  speed = 2.1,
+  damage = 246,
+  xp = 2400,
+  color = "#00cec9",
+  introDuration = 360,
+}
+
+local function distToSeg(px, py, x1, y1, x2, y2)
+  local vx, vy = x2 - x1, y2 - y1
+  local l2 = vx * vx + vy * vy
+  if l2 <= 0.0001 then return sqrt((px - x1)^2 + (py - y1)^2) end
+  local t = max(0, min(1, ((px - x1) * vx + (py - y1) * vy) / l2))
+  local projX, projY = x1 + t * vx, y1 + t * vy
+  return sqrt((px - projX)^2 + (py - projY)^2)
+end
+
+local function spawnLanterns(e, world, count, hp)
+  e.lanterns = {}
+  local isIntro = (e.actionState == "SPAWN_INTRO")
+  for i = 1, count do
+    local ang = ((i - 1) / count) * TAU
+    local o = {
+      id = (e.id or 3000) * 100 + i,
+      baseType = "LANTERNA",
+      type = "LANTERNA",
+      isBossSubTarget = true,
+      parentBoss = e,
+      active = true,
+      isTargetable = not isIntro,
+      orbitAngle = ang,
+      angle = ang,
+      dist = 110,
+      sway = 0,
+      flickerPhase = i * 2.1,
+      x = e.x + cos(ang) * 110,
+      y = e.y + sin(ang) * 110 * 0.48,
+      vx = 0, vy = 0,
+      radius = 16,
+      hp = hp,
+      maxHp = hp,
+      color = "#00cec9",
+      facing = 1,
+      hitFlash = 0,
+      knockbackMult = 0,
+      dead = false,
+      xp = 0,
+    }
+    e.lanterns[i] = o
+    if world and world.enemies then
+      world.enemies[#world.enemies + 1] = o
+    end
+  end
+  if world and world.grid and world.grid.rebuild then
+    world.grid:rebuild(world.enemies)
+  end
+end
+
+-- 1:1 port of src/entities/bosses/supremeReaper/rangedAttacks.js
+local REAPER_RANGED = {
+  SOUL_LANCES = { name = "Lanças do Sepulcro", warning = 64, duration = 174, color = "#a9ede1", damage = 0.32 },
+  GRAVE_CROSS = { name = "Cruz do Juízo", warning = 78, duration = 48, color = "#e3afef", damage = 0.46 },
+  WAILING_RING = { name = "Coro dos Condenados", warning = 72, duration = 250, color = "#ffb579", damage = 0.36 },
+}
+
+local function cancelReaperRanged(e)
+  e.rangedAttack = nil
+end
+
+local function beginReaperRanged(e, player, skill)
+  local cfg = REAPER_RANGED[skill]
+  if not cfg then return end
+  local px, py = player and player.x or (e.x + 260), player and player.y or e.y
+  local angle = atan2(py - e.y, px - e.x)
+  local phase = e.isPhase3 and 3 or (e.isEnraged and 2 or 1)
+  local attack = {
+    skill = skill,
+    name = cfg.name,
+    warning = cfg.warning,
+    duration = cfg.duration,
+    color = cfg.color,
+    damage = cfg.damage,
+    x = e.x,
+    y = e.y,
+    angle = angle,
+    elapsed = -cfg.warning,
+    lines = {},
+    bolts = {},
+    gap = angle + 0.65,
+    phase = phase,
+  }
+  if skill == "SOUL_LANCES" then
+    local count = (phase == 1) and 3 or 5
+    local waves = (phase == 3) and 3 or 2
+    for i = 0, count - 1 do
+      local a = angle + (i - (count - 1) * 0.5) * 0.19
+      attack.lines[#attack.lines + 1] = { x = e.x, y = e.y, angle = a, length = 1100, width = 16 }
+      for wave = 0, waves - 1 do
+        attack.bolts[#attack.bolts + 1] = { angle = a, delay = wave * 22, speed = 9, start = 38, radius = 8, range = 1100, hit = false }
+      end
+    end
+  elseif skill == "GRAVE_CROSS" then
+    local dist = min(900, sqrt((px - e.x)^2 + (py - e.y)^2))
+    local cx, cy = e.x + cos(angle) * dist, e.y + sin(angle) * dist
+    for i = 0, 1 do
+      local a = angle + PI * 0.25 + i * PI * 0.5
+      attack.lines[#attack.lines + 1] = {
+        x = cx - cos(a) * 430,
+        y = cy - sin(a) * 430,
+        angle = a,
+        length = 860,
+        width = (phase == 3) and 42 or 34,
+        delay = i * 22,
+        hit = false,
+      }
+    end
+  else
+    local count = (phase == 1) and 36 or 48
+    for i = 0, count - 1 do
+      local offset = (i / count) * TAU
+      if abs(atan2(sin(offset), cos(offset))) >= PI / 12 then
+        attack.bolts[#attack.bolts + 1] = { angle = attack.gap + offset, delay = 0, speed = 4.33, start = 70, radius = 11, range = 1100, hit = false }
+      end
+    end
+  end
+  e.rangedAttack = attack
+  e.currentSkill = skill
+  e.lastUsedSkill = skill
+  e.aimAngle = angle
+  e.facing = (cos(angle) >= 0) and 1 or -1
+  e.actionState = "WINDUP_RANGED"
+  e.actionTimer = cfg.warning
+end
+
+local function updateReaperRanged(world, e, dt60, player, combat, bossHazards, audioMod, cam)
+  local a = e.rangedAttack
+  if not a then return end
+  if e.hp <= 0 or e.isVulnerable or (e.actionState ~= "WINDUP_RANGED" and e.actionState ~= "RANGED_ATTACK") then
+    cancelReaperRanged(e)
+    return
+  end
+  local previous = a.elapsed
+  a.elapsed = a.elapsed + max(0, dt60)
+  e.actionTimer = max(0, -a.elapsed)
+  if a.skill == "SOUL_LANCES" or (a.skill == "WAILING_RING" and previous < 0) then
+    a.x = e.x
+    a.y = e.y
+    if a.lines then
+      for i = 1, #a.lines do
+        a.lines[i].x = e.x
+        a.lines[i].y = e.y
+      end
+    end
+  end
+  if a.elapsed < 0 then return end
+  e.actionState = "RANGED_ATTACK"
+  if previous < 0 and audioMod and audioMod.play then audioMod.play("boss") end
+  local baseDmg = e.dmg or M.CONFIG.damage
+  local function hitTarget(target)
+    if not target.hit and player and player.hp > 0 and (player.bossIFrames or 0) <= 0 then
+      target.hit = true
+      if bossHazards and bossHazards.applyHazardDamage then
+        bossHazards.applyHazardDamage(world, player, floor(baseDmg * a.damage + 0.5), {
+          source = a.skill, attacker = e, bossIFrames = 22, audioMod = audioMod, cam = cam
+        }, combat)
+      end
+    end
+  end
+  if a.skill == "GRAVE_CROSS" then
+    for i = 1, #a.lines do
+      local line = a.lines[i]
+      if a.elapsed >= (line.delay or 0) and previous < (line.delay or 0) + 12 then
+        local ex = line.x + cos(line.angle) * line.length
+        local ey = line.y + sin(line.angle) * line.length
+        if player and distToSeg(player.x, player.y, line.x, line.y, ex, ey) <= line.width * 0.5 + (player.radius or 0) then
+          hitTarget(line)
+        end
+      end
+    end
+  end
+  for i = 1, #a.bolts do
+    local b = a.bolts[i]
+    if not b.hit and a.elapsed >= (b.delay or 0) then
+      if b.ox == nil then
+        b.ox = e.x
+        b.oy = e.y
+      end
+      local bx, by = b.ox, b.oy
+      local oldDist = b.start + max(0, previous - (b.delay or 0)) * b.speed
+      if oldDist <= b.range then
+        local newDist = min(b.range, b.start + (a.elapsed - (b.delay or 0)) * b.speed)
+        local dx, dy = cos(b.angle), sin(b.angle)
+        if player and distToSeg(player.x, player.y, bx + dx * oldDist, by + dy * oldDist, bx + dx * newDist, by + dy * newDist) <= b.radius + (player.radius or 0) then
+          hitTarget(b)
+        end
+      end
+    end
+  end
+  if a.elapsed >= a.duration then
+    cancelReaperRanged(e)
+    e.actionState = "POST_ATTACK_RECOVERY"
+    e.actionTimer = e.isPhase3 and 12 or 18
+  end
+end
+
+M.beginReaperRanged = beginReaperRanged
+M.updateReaperRanged = updateReaperRanged
+M.cancelReaperRanged = cancelReaperRanged
+
+local function selectNextSkill(e, dist, player)
+  local enr = e.isEnraged
+  local isP3 = e.isPhase3
+  local knightOrBarb = player and (player.characterKey == "KNIGHT" or player.characterKey == "BARBARIAN")
+  local w = {}
+
+  if dist < 170 then
+    w.DOUBLE_CLEAVE = 45; w.VORTEX_HARVEST = 25; w.SOUL_SCYTHES = 10; w.SOUL_WELLS = 15; w.VEIL_CLEAVE = 16
+    if not e.soulTether then w.SOUL_TETHER = 25 end
+    if enr then w.PHANTOM_TRIAD_SLASH = 35 end
+    if not e.purgatoryChains then w.PURGATORY_CHAINS = knightOrBarb and (enr and 45 or 36) or (enr and 35 or 26) end
+  elseif dist <= 280 then
+    w.PHANTOM_BLINK = 35; w.SOUL_SCYTHES = 30; w.SOUL_WELLS = 30; w.VEIL_CLEAVE = enr and 36 or 28; w.DEATH_TOLL = 26
+    w.PURGATORY_CHAINS = (not e.purgatoryChains) and (enr and 32 or 24) or nil
+    if dist <= 260 and not e.soulTether then w.SOUL_TETHER = 20 end
+    if dist <= 270 then w.VORTEX_HARVEST = 20 end
+    if enr then w.SCYTHE_BOOMERANG = 35; w.PHANTOM_TRIAD_SLASH = 30; w.WALL_OF_RESTLESS = isP3 and 45 or 28 end
+  else
+    w.PHANTOM_BLINK = 40; w.SOUL_SCYTHES = 35; w.SOUL_WELLS = 30; w.DEATH_TOLL = enr and 38 or 30; w.VEIL_CLEAVE = 22
+    w.PURGATORY_CHAINS = (not e.purgatoryChains) and (enr and 35 or 25) or nil
+    if enr then w.SCYTHE_BOOMERANG = 45; w.WALL_OF_RESTLESS = isP3 and 50 or 32 end
+  end
+
+  if dist >= 220 then w.SOUL_LANCES = 42 end
+  if dist >= 280 then w.GRAVE_CROSS = 38 end
+  if dist >= 240 then w.WAILING_RING = 34 end
+
+  if player and player.hp and player.maxHp then
+    local pr = player.hp / max(1, player.maxHp)
+    if pr > 0.70 then
+      if w.SOUL_LANCES then w.SOUL_LANCES = w.SOUL_LANCES * 1.45 end
+      if w.GRAVE_CROSS then w.GRAVE_CROSS = w.GRAVE_CROSS * 1.40 end
+      if w.WAILING_RING then w.WAILING_RING = w.WAILING_RING * 1.35 end
+      if w.PURGATORY_CHAINS then w.PURGATORY_CHAINS = w.PURGATORY_CHAINS * 1.40 end
+    elseif pr < 0.35 then
+      if w.PHANTOM_BLINK then w.PHANTOM_BLINK = w.PHANTOM_BLINK * 1.55 end
+      if w.DOUBLE_CLEAVE then w.DOUBLE_CLEAVE = w.DOUBLE_CLEAVE * 1.45 end
+    end
+  end
+
+  local control = { SOUL_LANCES = true, GRAVE_CROSS = true, WAILING_RING = true, PURGATORY_CHAINS = true, WALL_OF_RESTLESS = true }
+  if e.lastUsedSkill and control[e.lastUsedSkill] then w[e.lastUsedSkill] = nil end
+  if e.soulTether or dist > 900 then
+    for k in pairs(control) do w[k] = nil end
+  end
+  if e.lastUsedSkill and w[e.lastUsedSkill] then w[e.lastUsedSkill] = w[e.lastUsedSkill] * 0.20 end
+
+  local total = 0
+  for _, v in pairs(w) do total = total + v end
+  if total <= 0 then return "SOUL_SCYTHES" end
+  local roll, acc = random() * total, 0
+  for k, v in pairs(w) do
+    acc = acc + v
+    if roll <= acc then return k end
+  end
+  return "DOUBLE_CLEAVE"
+end
+
+function M.init(e, world)
+  e.bossId = 3
+  e.name = M.CONFIG.name
+  e.bannerTitle = M.CONFIG.title
+  e.bannerSubtitle = M.CONFIG.subtitle
+  e.actionState = "SPAWN_INTRO"
+  e.introDuration = M.CONFIG.introDuration
+  e.introTimer = M.CONFIG.introDuration
+  e.isTargetable = false
+  e.isVulnerable = false
+  e.isEnraged = false
+  e.hasEnraged = false
+  e.isPhase3 = false
+  e.hasDualScythes = false
+  e.lanternAngularSpeed = 0.026
+  e.cinematicCompletedPhase = 1
+  e.transformationProgress = 0
+  e.skillCooldown = 75
+  e.titleTimer = 0
+  e.titleMaxTimer = 180
+  e.delayedActions = {}
+  e.soulWells = {}
+  e.triadClones = {}
+  e.soulShards = {}
+  e.veilCleaves = {}
+  e.afterImages = {}
+  e.afterimages = e.afterImages
+  e.eyeTrails = {}
+  e.ghostTrail = {}
+  e.ghostTrailAcc = 0
+  e.soulTether = nil
+  e.tetherActive = false
+  e.tetherTimer = 0
+  e.tetherTension = 0
+  e.tetherMaxDist = 310
+  e.boomerangScythe = nil
+  e.deathToll = nil
+  e.purgatoryChains = nil
+  e.wallOfRestless = nil
+  e.sinnerShadow = nil
+  e.rangedAttack = nil
+  e.blinkTarget = nil
+  e.isUnarmed = false
+  e.unarmedDartTimer = 30
+  e.knockbackMult = 0.10
+  e.floatBob = 0
+  e.wingSpan = 0.20
+  e.wingTargetSpan = 0.20
+  e.wingFlap = 0
+  e.scytheAngle = 0.4
+  e.scytheTargetAngle = 0.4
+  e.prevScytheAngle = 0.4
+  e.crankAngle = 0
+  e.crankVelocity = 0
+  e.prevBossX = e.x or 0
+  e.prevBossY = e.y or 0
+  e.scytheGlow = 0
+  e.eyePulse = 0
+  e.jawDrop = 0
+  e.jawTarget = 0
+  e.haloAngle = 0
+  e.astrolabeAngle = 0
+  e.astrolabeSpeed = 0.035
+  e.scalesTilt = 0
+  e.scalesTiltVelocity = 0
+  e.clothWavePhase = 0
+  e.phase3Glow = 0
+  e.tilt = 0
+  e.tiltTarget = 0
+  e.collapseProgress = 0
+  e.introRuneAngle = 0
+  e.introScytheY = -600
+  e.introScytheEmbedded = false
+  spawnLanterns(e, world, 3, 4000)
+end
+
+local function breakPurgatoryChains(e, world, stunned, combat, audioMod, cam)
+  if not e.purgatoryChains then return end
+  local anchors = e.purgatoryChains.anchors or {}
+  for i = 1, #anchors do
+    if anchors[i] then
+      anchors[i].dead = true
+      anchors[i].hp = 0
+    end
+  end
+  e.purgatoryChains = nil
+  e.sinnerShadow = nil
+  if audioMod and audioMod.play then audioMod.play("shatter") end
+  if cam and cam.triggerShake then cam.triggerShake(14) end
+  if stunned then
+    e.actionState = "RECOVERY"
+    e.recoveryTimer = 72
+    e.isVulnerable = true
+    combat.addDamageText(world, e.x, e.y - e.radius - 20, "PARRICÍDIO!", "#00cec9", true)
+  else
+    e.actionState = "POST_ATTACK_RECOVERY"
+    e.actionTimer = 18
+  end
+end
+
+local function updateSubsystems(world, player, e, dt60, combat, bossHazards, audioMod, cam)
+  local baseDmg = e.dmg or M.CONFIG.damage
+  local fc = world.frameCount or 0
+
+  -- 1. Lanterns orbit, Spirit Lattice lasers & Soul Shards
+  local activeL = {}
+  local lanterns = e.lanterns or {}
+  local bob = e.isVulnerable and 10 or (e.floatBob or 0)
+  for i = #lanterns, 1, -1 do
+    local l = lanterns[i]
+    if l.active and not l.dead and l.hp > 0 then
+      l.orbitAngle = (l.orbitAngle or l.angle or 0) + (e.lanternAngularSpeed or 0.026) * dt60
+      l.angle = l.orbitAngle
+      l.dist = l.dist or 110
+      l.sway = sin(fc * 0.09 + i * 1.9) * 3.2
+      l.x = e.x + cos(l.orbitAngle) * l.dist
+      l.y = e.y + sin(l.orbitAngle) * l.dist * 0.48 + bob + l.sway
+      activeL[#activeL + 1] = l
+    elseif l.active and (l.dead or l.hp <= 0) then
+      l.active = false
+      local backlash = floor(e.maxHp * 0.05 + 0.5)
+      e.hp = max(1, e.hp - backlash)
+      e.hitFlash = 6
+      combat.addDamageText(world, e.x, e.y - e.radius - 10, tostring(backlash), "#00cec9", true)
+      if audioMod and audioMod.play then audioMod.play("shatter") end
+      e.soulShards[#e.soulShards + 1] = { x = l.x, y = l.y, life = 900, radius = 12, bobOffset = i * 1.7 }
+    end
+  end
+
+  if #activeL == 0 and #lanterns > 0 and e.actionState ~= "RECOVERY" and e.actionState ~= "ENRAGE_TRANSITION" then
+    e.lanterns = {}
+    if e.actionState == "SPAWN_INTRO" then
+      e.pendingCollapse = true
+    else
+      e.actionState = "RECOVERY"
+      e.recoveryTimer = 120
+      e.isVulnerable = true
+      if audioMod and audioMod.play then audioMod.play("boss") end
+      if cam and cam.triggerShake then cam.triggerShake(14) end
+    end
+  elseif #activeL >= 2 and e.actionState ~= "SPAWN_INTRO" then
+    -- Spirit Lattice beams between adjacent active lanterns
+    for i = 1, #activeL do
+      local a, b = activeL[i], activeL[(i % #activeL) + 1]
+      local d = distToSeg(player.x, player.y, a.x, a.y, b.x, b.y)
+      if d <= 7 + (player.radius or 14) and (player.bossIFrames or 0) <= 0 then
+        bossHazards.applyHazardDamage(world, player, floor(baseDmg * 0.20 + 0.5), {
+          source = "SPIRIT_LATTICE", attacker = e, bossIFrames = 22, audioMod = audioMod, cam = cam
+        }, combat)
+        if audioMod and audioMod.play then audioMod.play("forcefield") end
+      end
+    end
+  end
+
+  -- 2. Soul Shards pickups (+15 HP + 20% speed for 180f)
+  for i = #e.soulShards, 1, -1 do
+    local s = e.soulShards[i]
+    s.life = s.life - dt60
+    local dx, dy = player.x - s.x, player.y - s.y
+    local d2 = dx * dx + dy * dy
+    if d2 < (140 * 140) and d2 > 1 then
+      local d = sqrt(d2)
+      s.x = s.x + (dx / d) * 4.2 * dt60
+      s.y = s.y + (dy / d) * 4.2 * dt60
+    end
+    if d2 < ((player.radius or 14) + 12)^2 then
+      player.hp = min(player.maxHp, player.hp + 15)
+      player.soulSpeedBuffTimer = 180
+      combat.addDamageText(world, player.x, player.y - 22, "+15 HP & VELOCIDADE!", "#00cec9", true)
+      if audioMod and audioMod.play then audioMod.play("gem") end
+      table.remove(e.soulShards, i)
+    elseif s.life <= 0 then
+      table.remove(e.soulShards, i)
+    end
+  end
+
+  -- 3. Soul Tether (dt60 drain every 15f, breakable at 310px)
+  if e.soulTether then
+    local th = e.soulTether
+    th.timer = th.timer - dt60
+    th.drainAcc = (th.drainAcc or 0) + dt60
+    local dx, dy = e.x - player.x, e.y - player.y
+    local d = max(1, sqrt(dx * dx + dy * dy))
+    e.tetherActive = true
+    e.tetherMaxDist = 310
+    e.tetherTension = max(0, min(1, d / 310))
+    player.x = player.x + (dx / d) * 0.65 * dt60
+    player.y = player.y + (dy / d) * 0.65 * dt60
+    if th.drainAcc >= 15 then
+      th.drainAcc = th.drainAcc - 15
+      bossHazards.applyHazardDamage(world, player, 5, { source = "SOUL_TETHER", bossIFrames = 15, iFrames = 15, audioMod = audioMod }, combat)
+      e.hp = min(e.maxHp, e.hp + 45)
+    end
+    if d > 310 then
+      -- Tether snapped! Smooth impulse (~32px glide, no instant teleport snap)
+      e.pushVx = (e.pushVx or 0) + (dx / d) * 5.8
+      e.pushVy = (e.pushVy or 0) + (dy / d) * 5.8
+      e.soulTether = nil
+      e.tetherActive = false
+      e.tetherTension = 0
+      if audioMod and audioMod.play then audioMod.play("warp") end
+      if cam and cam.triggerShake then cam.triggerShake(9) end
+    elseif th.timer <= 0 then
+      e.soulTether = nil
+      e.tetherActive = false
+      e.tetherTension = 0
+    end
+  else
+    e.tetherActive = false
+    e.tetherTension = 0
+  end
+
+  -- 4. Soul Wells (delayed detonation + dt60 miasma)
+  for i = #e.soulWells, 1, -1 do
+    local w = e.soulWells[i]
+    if not w.detonated then
+      w.fuse = (w.fuse or w.timer or 36) - dt60
+      if w.timer ~= nil then w.timer = w.fuse end
+      if w.maxTimer ~= nil then w.maxTimer = w.maxTimer or w.maxFuse or 44 end
+      if w.fuse <= 0 then
+        w.detonated = true
+        w.miasmaLife = 140
+        w.miasmaTimer = 140
+        w.miasmaAcc = 0
+        if audioMod and audioMod.play then audioMod.play("shatter") end
+        if cam and cam.triggerShake then cam.triggerShake(7) end
+        combat.addHitParticles(world, w.x, w.y, "#00cec9", 12)
+        if (player.x - w.x)^2 + (player.y - w.y)^2 <= (w.radius or 44)^2 then
+          bossHazards.applyHazardDamage(world, player, floor(baseDmg * 0.44 + 0.5), { source = "SOUL_WELL", attacker = e, bossIFrames = 22, audioMod = audioMod, cam = cam }, combat)
+        end
+      end
+    else
+      w.miasmaLife = (w.miasmaLife or w.miasmaTimer or 140) - dt60
+      w.miasmaTimer = w.miasmaLife
+      w.miasmaAcc = (w.miasmaAcc or 0) + dt60
+      if w.miasmaAcc >= 20 then
+        w.miasmaAcc = w.miasmaAcc - 20
+        if (player.x - w.x)^2 + (player.y - w.y)^2 <= (w.radius or 44)^2 then
+          bossHazards.applyHazardDamage(world, player, 6, { source = "SOUL_WELL_MIASMA", attacker = e, bossIFrames = 18, audioMod = audioMod }, combat)
+        end
+      end
+      if w.miasmaLife <= 0 then table.remove(e.soulWells, i) end
+    end
+  end
+
+  -- 5. Veil Cleaves (pull + explosion into 8 shards)
+  for i = #e.veilCleaves, 1, -1 do
+    local vc = e.veilCleaves[i]
+    local vcLen = vc.length or vc.len or 580
+    local vcW = vc.width or vc.w or 114
+    if not vc.detonated and not vc.exploded then
+      vc.fuse = (vc.fuse or vc.timer or 68) - dt60
+      vc.timer = vc.fuse
+      vc.maxTimer = vc.maxTimer or vc.maxFuse or 68
+      local dx, dy = player.x - vc.x, player.y - vc.y
+      local ca, sa = cos(vc.angle), sin(vc.angle)
+      local proj = dx * ca + dy * sa
+      local perp = -dx * sa + dy * ca
+      if abs(proj) <= 0.55 * vcLen and abs(perp) > 4 and abs(perp) < 160 then
+        local pull = (e.isEnraged and 0.70 or 0.45) * (perp > 0 and -1 or 1)
+        player.x = player.x - sa * pull * dt60
+        player.y = player.y + ca * pull * dt60
+      end
+      if vc.fuse <= 0 then
+        vc.detonated = true
+        vc.exploded = true
+        vc.fade = 24
+        vc.fadeTimer = 24
+        if audioMod and audioMod.play then audioMod.play("shatter") end
+        if cam and cam.triggerShake then cam.triggerShake(14) end
+        bossHazards.addShockwave(world, { x = vc.x, y = vc.y, radius = 20, maxRadius = 260, speed = 8.5, damage = floor(baseDmg * 0.28 + 0.5), isReaperWave = true })
+        if abs(proj) <= vcLen * 0.5 and abs(perp) <= vcW * 0.5 then
+          bossHazards.applyHazardDamage(world, player, floor(baseDmg * 0.38 + 0.5), { source = "VEIL_CLEAVE", attacker = e, bossIFrames = 22, audioMod = audioMod, cam = cam }, combat)
+        end
+        for s = -1.5, 1.5, 1 do
+          local ox, oy = vc.x + ca * (s * 120), vc.y + sa * (s * 120)
+          for dir = -1, 1, 2 do
+            local na = vc.angle + dir * (PI * 0.5)
+            world.enemyBullets[#world.enemyBullets + 1] = {
+              x = ox, y = oy, vx = cos(na) * 5.2, vy = sin(na) * 5.2, angle = na,
+              radius = 6.5, dmg = floor(baseDmg * 0.22 + 0.5), life = 65, color = "#00cec9", kind = "REAPER_SOUL_ORB", isBoss = true, bossId = 3, owner = e
+            }
+          end
+        end
+      end
+    else
+      vc.fade = (vc.fade or vc.fadeTimer or 24) - dt60
+      vc.fadeTimer = vc.fade
+      if vc.fade <= 0 then table.remove(e.veilCleaves, i) end
+    end
+  end
+
+  -- 6. Triad Clones
+  for i = #e.triadClones, 1, -1 do
+    local cl = e.triadClones[i]
+    if not cl.slashed then
+      cl.timer = cl.timer - dt60
+      cl.slashAngle = atan2(player.y - cl.y, player.x - cl.x)
+      if cl.timer <= 0 then
+        cl.slashed = true
+        cl.fadeTimer = 20
+        bossHazards.addTelegraph(world, {
+          type = "SCYTHE_CLEAVE", x = cl.x, y = cl.y, angle = cl.slashAngle,
+          radius = 175, arcHalf = PI * 0.50, timer = 36, maxTimer = 36, damage = floor(baseDmg * 0.32 + 0.5), color = "#00cec9"
+        })
+        if audioMod and audioMod.play then audioMod.play("crit") end
+      end
+    else
+      cl.fadeTimer = (cl.fadeTimer or 20) - dt60
+      cl.alpha = max(0, cl.fadeTimer / 20)
+      if cl.fadeTimer <= 0 then table.remove(e.triadClones, i) end
+    end
+  end
+
+  -- 7. Purgatory Chains 4-Anchor Cage & Sinner Shadow
+  if e.purgatoryChains then
+    local pc = e.purgatoryChains
+    pc.timer = pc.timer - dt60
+    local anchors = pc.anchors
+    local anyBroken = false
+    for i = 1, 4 do
+      if anchors[i] and (anchors[i].dead or anchors[i].hp <= 0) then
+        anyBroken = true
+        e.soulShards[#e.soulShards + 1] = { x = anchors[i].x, y = anchors[i].y, life = 900, radius = 12 }
+        break
+      end
+    end
+    -- Check Shattered Link Dash escape
+    if not anyBroken then
+      local si = (pc.shatteredLinkIndex or 0) + 1
+      local a1, a2 = anchors[si], anchors[(si % 4) + 1]
+      if a1 and a2 and ((player.dashDuration or 0) > 0 or (player.ignisDashDuration or 0) > 0 or (player.invisTimer or 0) > 0 or (player.iFrames or 0) > 8) then
+        if distToSeg(player.x, player.y, a1.x, a1.y, a2.x, a2.y) <= (player.radius or 14) + 20 then
+          anyBroken = true
+        end
+      end
+    end
+    -- Enforce radial cage containment
+    local pdx, pdy = player.x - pc.cx, player.y - pc.cy
+    local pDist = sqrt(pdx * pdx + pdy * pdy)
+    local maxR = pc.radius - (player.radius or 14) - 4
+    if pDist > maxR and pDist > 0.01 then
+      player.x = pc.cx + (pdx / pDist) * maxR
+      player.y = pc.cy + (pdy / pDist) * maxR
+    end
+    -- Boss inside cage chases & cleaves
+    local dx, dy = player.x - e.x, player.y - e.y
+    local dist = max(1, sqrt(dx * dx + dy * dy))
+    if dist > 75 then
+      local spd = min(3.40, (e.speed or 2.1) * 1.10)
+      e.x = e.x + (dx / dist) * spd * dt60
+      e.y = e.y + (dy / dist) * spd * dt60
+    end
+    pc.cleaveCd = (pc.cleaveCd or 40) - dt60
+    if dist <= 145 and pc.cleaveCd <= 0 then
+      pc.cleaveCd = e.isEnraged and 45 or 60
+      local aim = atan2(dy, dx)
+      bossHazards.addTelegraph(world, {
+        type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim, radius = 180, arcHalf = PI * 0.55,
+        timer = e.isEnraged and 36 or 44, maxTimer = e.isEnraged and 36 or 44, damage = floor(baseDmg * 0.45 + 0.5), color = "#8e44ad",
+        boss = e, followBoss = true
+      })
+      -- Cleave Parricide check on anchors
+      for i = 1, 4 do
+        local an = anchors[i]
+        if an and not an.dead and (an.x - e.x)^2 + (an.y - e.y)^2 <= 185 * 185 then
+          an.hp = 0; an.dead = true
+          breakPurgatoryChains(e, world, true, combat, audioMod, cam)
+          return
+        end
+      end
+    end
+
+    -- Sinner Shadow fixed-60Hz history + trail + puddle drop
+    if e.sinnerShadow then
+      local ss = e.sinnerShadow
+      ss.active = true
+      ss.trail = ss.trail or {}
+      ss.sampleAcc = (ss.sampleAcc or 0) + dt60
+      if ss.sampleAcc >= 1.0 then
+        ss.sampleAcc = ss.sampleAcc - 1.0
+        ss.history[#ss.history + 1] = { x = player.x, y = player.y }
+        if #ss.history > 90 then
+          local pt = table.remove(ss.history, 1)
+          ss.x, ss.y = pt.x, pt.y
+          ss.shadowX, ss.shadowY = pt.x, pt.y
+          ss.trail[#ss.trail + 1] = { x = pt.x, y = pt.y, life = 70, maxLife = 70 }
+          if #ss.trail > 18 then table.remove(ss.trail, 1) end
+        end
+      end
+      for ti = #ss.trail, 1, -1 do
+        ss.trail[ti].life = ss.trail[ti].life - dt60
+        if ss.trail[ti].life <= 0 then table.remove(ss.trail, ti) end
+      end
+      ss.puddleAcc = (ss.puddleAcc or 0) + dt60
+      if ss.puddleAcc >= 5 and ss.x then
+        ss.puddleAcc = ss.puddleAcc - 5
+        world.acidPuddles[#world.acidPuddles + 1] = {
+          x = ss.x, y = ss.y, radius = 12 + (player.radius or 14), life = 70, maxLife = 70,
+          isEnemy = true, dmg = floor(baseDmg * 0.15 + 0.5), tickTimer = 0, color = "#8e44ad"
+        }
+      end
+    end
+
+    if anyBroken then
+      breakPurgatoryChains(e, world, false, combat, audioMod, cam)
+    elseif pc.timer <= 0 then
+      breakPurgatoryChains(e, world, false, combat, audioMod, cam)
+    end
+  end
+
+  -- 8. Delayed actions
+  for i = #e.delayedActions, 1, -1 do
+    local da = e.delayedActions[i]
+    da.timer = da.timer - dt60
+    if da.timer <= 0 then da.fn(); table.remove(e.delayedActions, i) end
+  end
+end
+
+local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam)
+  local baseDmg = e.dmg or M.CONFIG.damage
+  local aim = e.aimAngle or atan2(player.y - e.y, player.x - e.x)
+  local enr = e.isEnraged
+  local isP3 = e.isPhase3
+  local sk = e.currentSkill
+
+  if sk == "DOUBLE_CLEAVE" then
+    bossHazards.addTelegraph(world, {
+      type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim, radius = 180, arcHalf = PI * 0.52,
+      timer = 36, maxTimer = 36, damage = floor(baseDmg * 0.35 + 0.5), color = "#00cec9",
+      boss = e, followBoss = true
+    })
+    e.delayedActions[#e.delayedActions + 1] = {
+      timer = 20,
+      fn = function()
+        bossHazards.addTelegraph(world, {
+          type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim + 0.38 * (e.facing or 1), radius = 215, arcHalf = PI * 0.55,
+          timer = 38, maxTimer = 38, damage = floor(baseDmg * 0.42 + 0.5), color = "#ff4757",
+          boss = e, followBoss = true
+        })
+      end
+    }
+    e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 18
+
+  elseif sk == "SOUL_SCYTHES" then
+    local count = isP3 and 7 or (enr and 5 or 3)
+    local arc = enr and (0.65 * PI) or (0.45 * PI)
+    for k = 0, count - 1 do
+      local a = aim + (k / max(1, count - 1) - 0.5) * arc
+      bossHazards.addBossProjectile(world, {
+        type = "SOUL_SCYTHE", x = e.x + cos(a) * 24, y = e.y + sin(a) * 24,
+        vx = cos(a) * 6.5, vy = sin(a) * 6.5, radius = 20,
+        damage = floor(baseDmg * 0.28 + 0.5), life = 140, maxLife = 140, angle = a, color = "#00cec9"
+      })
+    end
+    if audioMod and audioMod.play then audioMod.play("shoot") end
+    e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 16
+
+  elseif sk == "SOUL_TETHER" then
+    e.soulTether = { timer = 160, drainAcc = 0 }
+    e.tetherActive = true
+    e.tetherTimer = 160
+    e.tetherMaxDist = 310
+    e.tetherTension = 0
+    if audioMod and audioMod.play then audioMod.play("boss") end
+    e.actionState = "CHASE"; e.skillCooldown = 18
+
+  elseif sk == "VORTEX_HARVEST" then
+    e.actionState = "VORTEX_HARVEST"
+    e.actionTimer = enr and 75 or 95
+    if audioMod and audioMod.play then audioMod.play("boss") end
+
+  elseif sk == "PHANTOM_BLINK" then
+    local bt = e.blinkTarget
+    local tx, ty, cleaveAim
+    if bt then
+      tx, ty = bt.x, bt.y
+      cleaveAim = bt.cleaveAngle or atan2(player.y - ty, player.x - tx)
+    else
+      local lead = enr and 26 or 18
+      local px, py = player.x + (player.vx or 0) * lead, player.y + (player.vy or 0) * lead
+      local flank = atan2(e.y - py, e.x - px) + ((random() < 0.5) and 0.32 * PI or -0.32 * PI)
+      tx, ty = px + cos(flank) * 155, py + sin(flank) * 155
+      cleaveAim = atan2(player.y - ty, player.x - tx)
+    end
+    e.afterImages = e.afterImages or {}
+    e.afterImages[#e.afterImages + 1] = { x = e.x, y = e.y, facing = e.facing or 1, life = 22, maxLife = 22, alpha = 0.7 }
+    e.x, e.y = tx, ty
+    e.pushVx, e.pushVy = 0, 0
+    e.blinkTarget = nil
+    e.scytheGlow = 1.0
+    bossHazards.addTelegraph(world, {
+      type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = cleaveAim, radius = 170, arcHalf = PI * 0.50,
+      timer = enr and 28 or 34, maxTimer = enr and 28 or 34, damage = floor(baseDmg * 0.55 + 0.5), color = "#00cec9",
+      boss = e, followBoss = true
+    })
+    if audioMod and audioMod.play then audioMod.play("boss") end
+    e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 20
+
+  elseif sk == "SCYTHE_BOOMERANG" then
+    e.actionState = "BOOMERANG_ACTIVE"
+    e.isUnarmed = true
+    e.scytheGlow = 0
+    e.unarmedDartTimer = 30
+    e.actionTimer = 180
+    local maxD = max(220, min(520, sqrt((player.x - e.x)^2 + (player.y - e.y)^2) + 60))
+    e.boomerangScythe = {
+      active = true, x = e.x, y = e.y, sx = e.x, sy = e.y, angle = aim, phase = "OUT", state = "OUT",
+      maxDist = maxD, timer = 0, rot = 0, radius = 34, dartAcc = 0
+    }
+
+  elseif sk == "SOUL_WELLS" then
+    local cnt = enr and 6 or 5
+    for w = 0, cnt - 1 do
+      local wx, wy
+      if w == 0 then wx, wy = player.x, player.y
+      elseif w == 1 then wx, wy = player.x + (player.vx or 0) * 16, player.y + (player.vy or 0) * 16
+      else
+        local a = w * (TAU / (cnt - 1))
+        local d = 110 + random() * 90
+        wx, wy = player.x + cos(a) * d, player.y + sin(a) * d
+      end
+      local fz = 36 + w * 4
+      e.soulWells[#e.soulWells + 1] = { x = wx, y = wy, radius = 44, fuse = fz, maxFuse = fz, timer = fz, maxTimer = fz, detonated = false }
+    end
+    if audioMod and audioMod.play then audioMod.play("singularity") end
+    e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 16
+
+  elseif sk == "PHANTOM_TRIAD_SLASH" then
+    local baseA = atan2(e.y - player.y, e.x - player.x)
+    e.x, e.y = player.x + cos(baseA) * 180, player.y + sin(baseA) * 180
+    e.pushVx, e.pushVy = 0, 0
+    bossHazards.addTelegraph(world, {
+      type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = atan2(player.y - e.y, player.x - e.x),
+      radius = 185, arcHalf = PI * 0.50, timer = 36, maxTimer = 36, damage = floor(baseDmg * 0.40 + 0.5), color = "#ff4757",
+      boss = e, followBoss = true
+    })
+    for c = 1, 2 do
+      local ca = baseA + c * (TAU / 3)
+      local cx, cy = player.x + cos(ca) * 180, player.y + sin(ca) * 180
+      e.triadClones[#e.triadClones + 1] = {
+        x = cx, y = cy, slashAngle = atan2(player.y - cy, player.x - cx),
+        timer = 36, slashed = false, fadeTimer = 20, alpha = 0.95
+      }
+    end
+    if audioMod and audioMod.play then audioMod.play("warp") end
+    e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 18
+
+  elseif sk == "SOUL_LANCES" or sk == "GRAVE_CROSS" or sk == "WAILING_RING" then
+    beginReaperRanged(e, player, sk)
+    if audioMod and audioMod.play then audioMod.play("charge") end
+
+  elseif sk == "DEATH_TOLL" then
+    e.actionState = "DEATH_TOLL_ACTIVE"
+    e.deathToll = {
+      active = true, x = e.x, y = e.y - 70, bellAlpha = 1.0, bellScale = 1.0,
+      chimeCount = 0, maxChimes = 3, timer = 10, interval = 63,
+      chimesLeft = 3, nextChimeTimer = 10, rings = {}
+    }
+    if audioMod and audioMod.play then audioMod.play("singularity") end
+
+  elseif sk == "VEIL_CLEAVE" then
+    local rifts = enr and { aim, aim + PI * 0.5 } or { aim }
+    for _, ra in ipairs(rifts) do
+      e.veilCleaves[#e.veilCleaves + 1] = {
+        x = player.x, y = player.y, angle = ra,
+        len = 580, length = 580, w = 114, width = 114,
+        fuse = 68, maxFuse = 68, timer = 68, maxTimer = 68,
+        detonated = false, exploded = false, fade = 24, fadeTimer = 24,
+        isEnraged = enr or isP3
+      }
+    end
+    if audioMod and audioMod.play then audioMod.play("warp") end
+    e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 18
+
+  elseif sk == "PURGATORY_CHAINS" then
+    local cx, cy = (e.x + player.x) * 0.5, (e.y + player.y) * 0.5
+    local rad = 554
+    local anchors = {}
+    for i = 1, 4 do
+      local a = (i - 1) * (PI * 0.5) + PI * 0.25
+      local an = {
+        id = i - 1, baseType = "PURGATORY_ANCHOR", type = "PURGATORY_ANCHOR",
+        isBossSubTarget = true, isTargetable = true, active = true, parentBoss = e,
+        x = cx + cos(a) * rad, y = cy + sin(a) * rad,
+        vx = 0, vy = 0, radius = 22, hp = 3000, maxHp = 3000, color = "#8e44ad", facing = 1, hitFlash = 0, knockbackMult = 0, dead = false, xp = 0
+      }
+      anchors[i] = an
+      world.enemies[#world.enemies + 1] = an
+    end
+    world.grid:rebuild(world.enemies)
+    e.purgatoryChains = { active = true, cx = cx, cy = cy, radius = rad, anchors = anchors, timer = 720, maxTimer = 720, shatteredLinkIndex = random(0, 3), cleaveCd = 40 }
+    e.sinnerShadow = { active = true, history = {}, trail = {}, sampleAcc = 0, puddleAcc = 0 }
+    if audioMod and audioMod.play then audioMod.play("boss") end
+    e.actionState = "PURGATORY_CHAINS_ACTIVE"
+
+  elseif sk == "WALL_OF_RESTLESS" then
+    e.actionState = "WALL_OF_RESTLESS_ACTIVE"
+    local ox, oy = e.x - cos(aim) * 120, e.y - sin(aim) * 120
+    local g1 = -280 + (random() - 0.5) * 80
+    local g2 = 280 + (random() - 0.5) * 80
+    e.wallOfRestless = {
+      active = true, x = ox, y = oy, angle = aim, dirAngle = aim,
+      len = 1400, length = 1400, thick = 52, width = 52, thickness = 52,
+      life = 480, maxLife = 480, fadeTimer = 30, shardAcc = 0,
+      gap1 = g1, gap2 = g2,
+      safeGates = { { centerOffset = g1, width = 90 }, { centerOffset = g2, width = 90 } }
+    }
+    if audioMod and audioMod.play then audioMod.play("boss") end
+  end
+end
+
+function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
+  if not e or e.dead or e.hp <= 0 then return end
+  e.floatBob = sin((world.frameCount or 0) * 0.08) * 5
+  if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
+  local hpRatio = (player.hp or 100) / max(1, player.maxHp or 100)
+  e.scalesTilt = (e.scalesTilt or 0) + ((hpRatio - 0.5) * 0.8 - (e.scalesTilt or 0)) * min(1, 0.1 * dt60)
+  -- Procedural visual state updates
+  local lerpK = min(1, 0.12 * dt60)
+  e.wingSpan = (e.wingSpan or 1.0) + ((e.wingTargetSpan or 1.0) - (e.wingSpan or 1.0)) * lerpK
+  e.wingFlap = sin((world.frameCount or 0) * 0.10) * 0.08
+  e.prevScytheAngle = e.scytheAngle or -0.45
+  e.scytheAngle = (e.scytheAngle or -0.45) + ((e.scytheTargetAngle or -0.45) - (e.scytheAngle or -0.45)) * lerpK
+  e.crankAngle = ((e.crankAngle or 0) + ((e.scytheAngle - e.prevScytheAngle) * 2.2)) * (0.92 ^ dt60)
+  e.scytheGlow = max(0, (e.scytheGlow or 0) - 0.02 * dt60)
+  e.eyePulse = (sin((world.frameCount or 0) * 0.14) + 1) * 0.5
+  e.jawDrop = (e.jawDrop or 0) + ((e.jawTarget or (e.isEnraged and 0.18 or 0)) - (e.jawDrop or 0)) * lerpK
+  e.haloAngle = (e.haloAngle or 0) + (e.isPhase3 and 0.04 or 0.018) * dt60
+  e.astrolabeAngle = (e.astrolabeAngle or 0) + (e.astrolabeSpeed or 0.04) * dt60
+  e.clothWavePhase = ((e.clothWavePhase or 0) + 0.018 * dt60) % 1.0
+  local moveDx = (e.x or 0) - (e.prevBossX or e.x or 0)
+  e.prevBossX, e.prevBossY = e.x or 0, e.y or 0
+  e.tiltTarget = max(-0.18, min(0.18, moveDx * 0.03))
+  e.tilt = (e.tilt or 0) + (e.tiltTarget - (e.tilt or 0)) * lerpK
+  e.collapseProgress = e.isVulnerable and min(1, (e.collapseProgress or 0) + 0.05 * dt60) or max(0, (e.collapseProgress or 0) - 0.08 * dt60)
+  if e.afterImages then
+    for ai = #e.afterImages, 1, -1 do
+      e.afterImages[ai].life = e.afterImages[ai].life - dt60
+      if e.afterImages[ai].life <= 0 then table.remove(e.afterImages, ai) end
+    end
+  end
+
+  -- Ghost trail sampled at fixed ~60Hz
+  e.ghostTrailAcc = (e.ghostTrailAcc or 0) + dt60
+  if e.ghostTrailAcc >= 3 then
+    e.ghostTrailAcc = e.ghostTrailAcc - 3
+    e.ghostTrail[#e.ghostTrail + 1] = { x = e.x, y = e.y, life = 18, alpha = 0.35, enraged = e.isEnraged or e.isPhase3 }
+    if #e.ghostTrail > 8 then table.remove(e.ghostTrail, 1) end
+  end
+  for i = #e.ghostTrail, 1, -1 do
+    local gt = e.ghostTrail[i]
+    gt.life = gt.life - dt60
+    gt.alpha = max(0, (gt.life / 18) * 0.35)
+    if gt.life <= 0 then table.remove(e.ghostTrail, i) end
+  end
+
+  local ratio = e.hp / max(1, e.maxHp)
+  if e.actionState ~= "SPAWN_INTRO" then
+    if ratio < 0.45 and not e.hasEnraged and bossPhaseCinematic.isBossPhaseReady(e, 2) then
+      e.hasEnraged = true; e.isEnraged = true; e.speed = M.CONFIG.speed * 1.32; e.lanternAngularSpeed = 0.026 * 1.5
+      e.isVulnerable = false; e.actionState = "ENRAGE_TRANSITION"; e.actionTimer = 65
+      breakPurgatoryChains(e, world, false, combat, audioMod, cam)
+      bossHazards.addShockwave(world, { x = e.x, y = e.y, radius = 18, maxRadius = 340, speed = 6.5, damage = floor((e.dmg or 246) * 0.42 + 0.5), isReaperWave = true, color = "#ff4757", colorRgb = "255, 71, 87" })
+      if e.lanterns then
+        for _, l in ipairs(e.lanterns) do l.dead = true; l.hp = 0; l.active = false end
+      end
+      spawnLanterns(e, world, 4, 4800)
+      if cam and cam.triggerShake then cam.triggerShake(18) end
+      if audioMod and audioMod.play then audioMod.play("boss") end
+      return
+    elseif ratio < 0.20 and not e.isPhase3 and bossPhaseCinematic.isBossPhaseReady(e, 3) then
+      e.isPhase3 = true; e.hasDualScythes = true; e.speed = e.speed * 1.25; e.lanternAngularSpeed = e.lanternAngularSpeed * 1.4
+      breakPurgatoryChains(e, world, false, combat, audioMod, cam)
+      bossHazards.addShockwave(world, { x = e.x, y = e.y, radius = 20, maxRadius = 420, speed = 7.5, damage = floor((e.dmg or 246) * 0.45 + 0.5), isReaperWave = true, color = "#ff4757", colorRgb = "255, 71, 87" })
+      if cam and cam.triggerShake then cam.triggerShake(20) end
+      if audioMod and audioMod.play then audioMod.play("boss") end
+    end
+  end
+
+  updateSubsystems(world, player, e, dt60, combat, bossHazards, audioMod, cam)
+
+  local dx, dy = player.x - e.x, player.y - e.y
+  local dist = max(1, sqrt(dx * dx + dy * dy))
+  local st = e.actionState
+
+  if st == "SPAWN_INTRO" then
+    e.isTargetable = false
+    e.introTimer = max(0, e.introTimer - dt60)
+    local p = 1 - (e.introTimer / e.introDuration)
+    if p < 0.25 then
+      if not e.s1 then e.s1 = true; if audioMod and audioMod.play then audioMod.play("singularity") end end
+    elseif p < 0.50 then
+      if (p >= 0.3375) and not e.s2 then e.s2 = true; if audioMod and audioMod.play then audioMod.play("shatter") end; if cam and cam.triggerShake then cam.triggerShake(22) end end
+    elseif p < 0.75 then
+      if not e.s3 then e.s3 = true; e.titleTimer = 180; if audioMod and audioMod.play then audioMod.play("forcefield") end end
+    else
+      if not e.s4 then
+        e.s4 = true
+        if audioMod and audioMod.play then audioMod.play("boss") end
+        if cam and cam.triggerShake then cam.triggerShake(20) end
+        bossHazards.addShockwave(world, { x = e.x, y = e.y, radius = 20, maxRadius = 360, speed = 9.0, damage = 0, isReaperWave = true, color = "#00cec9", colorRgb = "0, 206, 201" })
+      end
+    end
+    if e.introTimer <= 0 then
+      for i = 1, #(e.lanterns or {}) do e.lanterns[i].isTargetable = true end
+      e.isTargetable = true
+      if e.pendingCollapse or #(e.lanterns or {}) == 0 then
+        e.pendingCollapse = false; e.actionState = "RECOVERY"; e.recoveryTimer = 120; e.isVulnerable = true
+      else
+        e.actionState = "CHASE"; e.skillCooldown = 75
+      end
+    end
+    return
+
+  elseif st == "ENRAGE_TRANSITION" then
+    e.actionTimer = e.actionTimer - dt60
+    if e.actionTimer <= 0 then e.actionState = "CHASE"; e.skillCooldown = 25 end
+    return
+
+  elseif st == "RECOVERY" then
+    e.isVulnerable = true; e.recoveryTimer = e.recoveryTimer - dt60
+    if e.recoveryTimer <= 0 then
+      e.isVulnerable = false; e.actionState = "CHASE"; e.skillCooldown = e.isEnraged and 12 or 18
+      if audioMod and audioMod.play then audioMod.play("boss") end
+    end
+    return
+
+  elseif st == "POST_ATTACK_RECOVERY" then
+    e.actionTimer = e.actionTimer - dt60 * (e.isPhase3 and 1.5 or 1.0)
+    if e.actionTimer <= 0 then e.actionState = "CHASE"; e.skillCooldown = e.isPhase3 and 8 or (e.isEnraged and 12 or 18) end
+    return
+
+  elseif st == "VORTEX_HARVEST" then
+    e.actionTimer = e.actionTimer - dt60
+    if dist > 40 and dist < 360 then
+      local pull = e.isEnraged and 1.20 or 0.90
+      player.x = player.x - (dx / dist) * pull * dt60
+      player.y = player.y - (dy / dist) * pull * dt60
+    end
+    if e.actionTimer <= 0 then
+      local dmg = floor((e.dmg or 246) * 0.55 + 0.5)
+      bossHazards.addShockwave(world, { x = e.x, y = e.y, radius = 18, maxRadius = 330, speed = 6.5, damage = dmg, isReaperWave = true })
+      local cnt = e.isEnraged and 16 or 12
+      for k = 0, cnt - 1 do
+        local a = k * (TAU / cnt)
+        world.enemyBullets[#world.enemyBullets + 1] = {
+          x = e.x + cos(a) * 80, y = e.y + sin(a) * 80, vx = cos(a) * 4.6, vy = sin(a) * 4.6,
+          radius = 7, dmg = floor((e.dmg or 246) * 0.28 + 0.5), life = 120, color = "#00cec9", kind = "REAPER_SOUL_ORB", isBoss = true, bossId = 3, owner = e
+        }
+      end
+      if audioMod and audioMod.play then audioMod.play("boss") end
+      e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 22
+    end
+    return
+
+  elseif st == "BOOMERANG_ACTIVE" and e.boomerangScythe then
+    local bs = e.boomerangScythe
+    e.actionTimer = e.actionTimer - dt60
+    if dist > 120 then
+      e.x = e.x + (dx / dist) * (e.speed * 0.70) * dt60
+      e.y = e.y + (dy / dist) * (e.speed * 0.70) * dt60
+    end
+    bs.dartAcc = (bs.dartAcc or 0) + dt60
+    if bs.dartAcc >= (e.isEnraged and 24 or 32) then
+      bs.dartAcc = 0
+      local aim = atan2(dy, dx)
+      for s = -1, 1, 2 do
+        local a = aim + s * 0.25
+        world.enemyBullets[#world.enemyBullets + 1] = {
+          x = e.x, y = e.y, vx = cos(a) * 4.4, vy = sin(a) * 4.4, radius = 6.5,
+          dmg = floor((e.dmg or 246) * 0.22 + 0.5), life = 110, color = "#00cec9", kind = "REAPER_SOUL_ORB", isBoss = true, bossId = 3, owner = e
+        }
+      end
+    end
+    if bs.phase == "OUT" then
+      bs.rot = bs.rot + 0.38 * dt60
+      bs.angle = bs.rot
+      bs.x = bs.x + cos(bs.angle) * 9.5 * dt60; bs.y = bs.y + sin(bs.angle) * 9.5 * dt60
+      if sqrt((bs.x - bs.sx)^2 + (bs.y - bs.sy)^2) >= bs.maxDist then bs.phase = "GRINDING"; bs.state = "GRINDING"; bs.timer = 42 end
+    elseif bs.phase == "GRINDING" then
+      bs.rot = bs.rot + 0.65 * dt60; bs.angle = bs.rot; bs.timer = bs.timer - dt60
+      if bs.timer <= 0 then bs.phase = "RETURNING"; bs.state = "RETURNING" end
+    else
+      bs.rot = bs.rot + 0.45 * dt60; bs.angle = bs.rot
+      local ra = atan2(e.y - bs.y, e.x - bs.x)
+      bs.x = bs.x + cos(ra) * 11.875 * dt60; bs.y = bs.y + sin(ra) * 11.875 * dt60
+      if (e.x - bs.x)^2 + (e.y - bs.y)^2 <= 42 * 42 then
+        e.boomerangScythe = nil; e.isUnarmed = false; e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 14
+        return
+      end
+    end
+    bs.active = true
+    e.unarmedDartTimer = max(0, (e.unarmedDartTimer or 30) - dt60)
+    if bs.dartAcc == 0 then e.unarmedDartTimer = 0 end
+    if (player.x - bs.x)^2 + (player.y - bs.y)^2 <= (34 + (player.radius or 14))^2 then
+      bossHazards.applyHazardDamage(world, player, floor((e.dmg or 246) * 0.25 + 0.5), { source = "SCYTHE_BOOMERANG", bossIFrames = 20, audioMod = audioMod, cam = cam }, combat)
+    end
+    if e.actionTimer <= 0 then e.boomerangScythe = nil; e.isUnarmed = false; e.actionState = "CHASE"; e.skillCooldown = 14 end
+    return
+
+  elseif st == "DEATH_TOLL_ACTIVE" and e.deathToll then
+    local dtObj = e.deathToll
+    if dtObj.active then
+      dtObj.x = e.x; dtObj.y = e.y - 70
+    end
+    if (dtObj.chimesLeft or 0) > 0 then
+      dtObj.nextChimeTimer = (dtObj.nextChimeTimer or 0) - dt60
+      if dtObj.nextChimeTimer <= 0 then
+        local idx = 4 - dtObj.chimesLeft
+        dtObj.chimesLeft = dtObj.chimesLeft - 1
+        dtObj.chimeCount = idx
+        dtObj.nextChimeTimer = 63
+        dtObj.rings[#dtObj.rings + 1] = {
+          x = e.x, y = e.y, r = 25, radius = 25, maxR = 680, maxRadius = 680,
+          safeOffset = idx * 1.1, baseGapAngle = idx * 1.1, gapCount = 3, gapHalfWidth = 0.585, hitPlayer = false
+        }
+        if audioMod and audioMod.play then audioMod.play("boss") end
+        if cam and cam.triggerShake then cam.triggerShake(10 + idx * 2) end
+      end
+    end
+    for i = #dtObj.rings, 1, -1 do
+      local rg = dtObj.rings[i]
+      local curR = (rg.radius or rg.r or 25) + 4.03 * dt60
+      rg.r = curR
+      if rg.radius ~= nil then rg.radius = curR end
+      rg.x = e.x
+      rg.y = e.y
+      local rx, ry = e.x, e.y
+      local maxR = rg.maxRadius or rg.maxR or 680
+      local pDist = sqrt((player.x - rx)^2 + (player.y - ry)^2)
+      if abs(pDist - curR) <= (player.radius or 14) + 12 and (player.bossIFrames or 0) <= 0 then
+        local pa = atan2(player.y - ry, player.x - rx)
+        local inGap = false
+        local baseG = rg.baseGapAngle or rg.safeOffset or 0
+        for g = 0, 2 do
+          local ga = baseG + g * (TAU / 3)
+          local diff = pa - ga
+          while diff > PI do diff = diff - TAU end
+          while diff < -PI do diff = diff + TAU end
+          if abs(diff) <= 0.585 then inGap = true; break end
+        end
+        if not inGap then
+          rg.hitPlayer = true
+          player.judgmentSlowTimer = 150
+          bossHazards.applyHazardDamage(world, player, floor((e.dmg or 246) * 0.22 + 0.5), { source = "DEATH_TOLL", attacker = e, bossIFrames = 24, audioMod = audioMod, cam = cam }, combat)
+        end
+      end
+      if curR >= maxR then table.remove(dtObj.rings, i) end
+    end
+    if (dtObj.chimesLeft or 0) <= 0 and #dtObj.rings == 0 then
+      e.deathToll = nil; e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = e.isEnraged and 14 or 18
+    end
+    return
+
+  elseif st == "WALL_OF_RESTLESS_ACTIVE" and e.wallOfRestless then
+    local wl = e.wallOfRestless
+    wl.life = wl.life - dt60
+    wl.x = wl.x + cos(wl.angle) * 3.5 * dt60
+    wl.y = wl.y + sin(wl.angle) * 3.5 * dt60
+    local ca, sa = cos(wl.angle), sin(wl.angle)
+    local pdx, pdy = player.x - wl.x, player.y - wl.y
+    local fwd = pdx * ca + pdy * sa
+    local lat = -pdx * sa + pdy * ca
+    if abs(fwd) <= wl.thick * 0.5 + (player.radius or 14) and abs(lat) <= wl.len * 0.5 then
+      if abs(lat - wl.gap1) > 45 and abs(lat - wl.gap2) > 45 then
+        bossHazards.applyHazardDamage(world, player, floor((e.dmg or 246) * 0.42 + 0.5), { source = "WALL_OF_RESTLESS", attacker = e, bossIFrames = 24, audioMod = audioMod, cam = cam }, combat)
+        player.x = player.x + ca * 24; player.y = player.y + sa * 24
+      end
+    end
+    wl.shardAcc = (wl.shardAcc or 0) + dt60
+    if wl.shardAcc >= (e.isPhase3 and 34 or 46) then
+      wl.shardAcc = 0
+      local aim = atan2(dy, dx)
+      world.enemyBullets[#world.enemyBullets + 1] = {
+        x = e.x, y = e.y, vx = cos(aim) * 5.2, vy = sin(aim) * 5.2, angle = aim,
+        radius = 7.5, dmg = floor((e.dmg or 246) * 0.24 + 0.5), life = 110, color = "#a29bfe", kind = "ASTRAL_SCYTHE_SHARD", isBoss = true, bossId = 3, owner = e
+      }
+      if audioMod and audioMod.play then audioMod.play("shoot") end
+    end
+    if wl.life <= 0 then e.wallOfRestless = nil; e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = e.isPhase3 and 12 or 16 end
+    return
+
+  elseif st == "PURGATORY_CHAINS_ACTIVE" then
+    return
+
+  elseif st == "WINDUP_RANGED" or st == "RANGED_ATTACK" then
+    updateReaperRanged(world, e, dt60, player, combat, bossHazards, audioMod, cam)
+    return
+
+  elseif st == "BLINK_AIM" then
+    e.actionTimer = (e.actionTimer or 0) - dt60
+    if e.actionTimer <= 0 then
+      executeSkill(world, player, e, combat, bossHazards, audioMod, cam)
+    end
+    return
+
+  elseif st == "WINDUP" or st:sub(1, 7) == "WINDUP_" then
+    e.actionTimer = e.actionTimer - dt60
+    if e.actionTimer <= 0 then
+      executeSkill(world, player, e, combat, bossHazards, audioMod, cam)
+    end
+    return
+  end
+
+  -- CHASE
+  e.isTargetable = true
+  e.isVulnerable = false
+  local activeCnt = #(e.lanterns or {})
+  local maxSpd = (e.isEnraged or e.isPhase3) and 3.35 or 3.15
+  local curSpd = min(maxSpd, (e.speed or 2.1) * (1 + 0.04 * activeCnt)) * (((e.slowTimer or 0) > 0) and 0.82 or 1.0)
+  if dist > 85 then
+    e.x = e.x + (dx / dist) * curSpd * dt60
+    e.y = e.y + (dy / dist) * curSpd * dt60
+  end
+  if abs(dx) > 2 then e.facing = (dx >= 0) and 1 or -1 end
+
+  e.skillCooldown = (e.skillCooldown or 40) - dt60 * (1 + 0.20 * activeCnt)
+  if e.skillCooldown <= 0 then
+    local sk = selectNextSkill(e, dist, player)
+    e.currentSkill = sk
+    e.lastUsedSkill = sk
+    e.aimAngle = atan2(dy, dx)
+    e.facing = cos(e.aimAngle) >= 0 and 1 or -1
+    local enr = e.isEnraged
+    if sk == "SOUL_LANCES" or sk == "GRAVE_CROSS" or sk == "WAILING_RING" then
+      beginReaperRanged(e, player, sk)
+      if audioMod and audioMod.play then audioMod.play("charge") end
+    elseif sk == "PHANTOM_BLINK" then
+      local lead = enr and 26 or 18
+      local px, py = player.x + (player.vx or 0) * lead, player.y + (player.vy or 0) * lead
+      local flank = atan2(e.y - py, e.x - px) + ((random() < 0.5) and 0.32 * PI or -0.32 * PI)
+      local tx, ty = px + cos(flank) * 155, py + sin(flank) * 155
+      e.blinkTarget = { x = tx, y = ty, angle = flank, cleaveAngle = atan2(py - ty, px - tx) }
+      e.actionState = "BLINK_AIM"
+      e.actionTimer = enr and 36 or 46
+    else
+      e.actionTimer = enr and 36 or 44
+      if sk == "SCYTHE_BOOMERANG" then e.actionState = "WINDUP_BOOMERANG"
+      elseif sk == "SOUL_WELLS" then e.actionState = "WINDUP_SOUL_WELLS"
+      elseif sk == "PHANTOM_TRIAD_SLASH" then e.actionState = "WINDUP_TRIAD_SLASH"
+      elseif sk == "DEATH_TOLL" then e.actionState = "WINDUP_DEATH_TOLL"
+      elseif sk == "VEIL_CLEAVE" then e.actionState = "WINDUP_VEIL_CLEAVE"
+      elseif sk == "PURGATORY_CHAINS" then e.actionState = "WINDUP_PURGATORY_CHAINS"
+      elseif sk == "WALL_OF_RESTLESS" then e.actionState = "WINDUP_WALL_OF_RESTLESS"
+      else e.actionState = "WINDUP" end
+    end
+  end
+end
+
+function M.draw(e, frameCount, world)
+  supremeReaperRenderer.draw(e, frameCount, world)
+end
+
+return M

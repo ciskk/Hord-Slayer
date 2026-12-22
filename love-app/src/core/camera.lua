@@ -1,0 +1,418 @@
+-- Responsive camera, dynamic zoom, screen shake, matchIntro zoom-out, and cinema letterbox.
+local mathCore = require("src.core.math")
+local vg = require("src.render.vg")
+local theme = require("src.ui.theme")
+
+local G_INTRO_VIG = vg.radialGradient(0, 0, 60, 0, 0, 800, {
+  { 0.0, { 4 / 255, 6 / 255, 10 / 255, 0 } },
+  { 0.5, { 6 / 255, 8 / 255, 14 / 255, 0.3 } },
+  { 1.0, { 2 / 255, 3 / 255, 6 / 255, 0.72 } },
+})
+G_INTRO_VIG.stopsId = nil
+
+local math_min = math.min
+local math_max = math.max
+local math_floor = math.floor
+local math_sin = math.sin
+local math_abs = math.abs
+local math_random = math.random
+
+local cam = {
+  x = 0,
+  y = 0,
+  viewW = 1280,
+  viewH = 720,
+  baseZoom = 1.25,
+  zoom = 1.25,
+  camViewW = 1280 / 1.25,
+  camViewH = 720 / 1.25,
+  screenShake = 0,
+  cinematic = {
+    isCinematic = false,
+    returningToPlayer = false,
+    letterboxProgress = 0,
+    panX = 0,
+    panY = 0,
+    bossZoom = 1.0,
+  },
+  matchIntro = {
+    active = false,
+    timer = 0,
+    duration = 135,
+    holdDuration = 25,
+    zoomProgress = 0,
+    startZoomMult = 2.2,
+    skipped = false,
+    hudRevealed = false
+  }
+}
+
+function cam.calculateCameraZoom(w, h)
+  local minDim = math_min(w, h)
+  if minDim >= 650 then
+    return 1.25
+  end
+  return mathCore.clamp(minDim / 490, 0.70, 1.25)
+end
+
+function cam.setZoom(z)
+  cam.zoom = math_max(0.4, z)
+  cam.camViewW = cam.viewW / cam.zoom
+  cam.camViewH = cam.viewH / cam.zoom
+end
+
+function cam.resetZoom()
+  cam.baseZoom = cam.calculateCameraZoom(cam.viewW, cam.viewH)
+  cam.setZoom(cam.baseZoom)
+end
+
+function cam.updateDimensions(w, h)
+  w = math_max(1, tonumber(w) or 1280)
+  h = math_max(1, tonumber(h) or 720)
+  cam.viewW = w
+  cam.viewH = h
+  cam.baseZoom = cam.calculateCameraZoom(w, h)
+  if not cam.matchIntro.active and not cam.cinematic.isCinematic then
+    cam.setZoom(cam.baseZoom)
+  else
+    cam.camViewW = cam.viewW / cam.zoom
+    cam.camViewH = cam.viewH / cam.zoom
+  end
+end
+
+function cam.triggerShake(intensity)
+  if intensity and intensity > cam.screenShake then
+    cam.screenShake = intensity
+  end
+end
+
+function cam.resetShake()
+  cam.screenShake = 0
+end
+
+function cam.decayShake(dt60)
+  if cam.screenShake > 0 then
+    cam.screenShake = math_max(0, cam.screenShake - 0.7 * dt60)
+  end
+end
+
+function cam.startMatchIntro(player)
+  cam.resetShake()
+  cam.baseZoom = cam.calculateCameraZoom(cam.viewW, cam.viewH)
+  local mi = cam.matchIntro
+  mi.active = true
+  mi.timer = 0
+  mi.duration = 135
+  mi.holdDuration = 25
+  mi.zoomProgress = 0
+  mi.skipped = false
+  mi.hudRevealed = false
+  cam.cinematic.isCinematic = true
+  cam.cinematic.returningToPlayer = false
+  cam.cinematic.letterboxProgress = 1.0
+  cam.setZoom(cam.baseZoom * mi.startZoomMult)
+  if player then
+    cam.x = player.x - cam.camViewW * 0.5
+    cam.y = player.y - cam.camViewH * 0.5
+  end
+end
+
+function cam.endMatchIntro()
+  local mi = cam.matchIntro
+  mi.active = false
+  mi.zoomProgress = 1.0
+  mi.skipped = false
+  mi.hudRevealed = false
+  cam.cinematic.isCinematic = false
+  cam.cinematic.letterboxProgress = 0
+  cam.resetZoom()
+end
+
+function cam.skipMatchIntro()
+  local mi = cam.matchIntro
+  if not mi.active or mi.skipped then return end
+  mi.skipped = true
+  if mi.timer < mi.holdDuration then
+    mi.timer = mi.holdDuration
+  end
+end
+
+-- Returns true if matchIntro consumed this tick (world gameplay remains paused during intro)
+function cam.updateMatchIntro(dt60, player, inputX, inputY)
+  local mi = cam.matchIntro
+  if not mi.active then return false end
+
+  if math_abs(inputX or 0) > 0.08 or math_abs(inputY or 0) > 0.08 then
+    cam.skipMatchIntro()
+  end
+
+  mi.timer = mi.timer + (mi.skipped and dt60 * 3.5 or dt60)
+  cam.decayShake(dt60)
+
+  local zoomPhase = math_max(1, mi.duration - mi.holdDuration)
+  local elapsedZoom = math_max(0, mi.timer - mi.holdDuration)
+  local rawProgress = math_min(1.0, elapsedZoom / zoomPhase)
+  local easedProgress = rawProgress * rawProgress * (3 - 2 * rawProgress)
+  mi.zoomProgress = easedProgress
+
+  local startZoom = cam.baseZoom * mi.startZoomMult
+  local curZoom = startZoom + (cam.baseZoom - startZoom) * easedProgress
+  cam.setZoom(curZoom)
+
+  if player then
+    cam.x = player.x - cam.camViewW * 0.5
+    cam.y = player.y - cam.camViewH * 0.5
+  end
+
+  local targetLetterbox = rawProgress < 0.60 and 1.0 or math_max(0, 1.0 - (rawProgress - 0.60) / 0.40)
+  cam.cinematic.letterboxProgress = cam.cinematic.letterboxProgress +
+    (targetLetterbox - cam.cinematic.letterboxProgress) * (1 - (1 - 0.08) ^ dt60)
+
+  if rawProgress >= 0.65 and not mi.hudRevealed then
+    mi.hudRevealed = true
+  end
+
+  if mi.timer >= mi.duration then
+    cam.endMatchIntro()
+    return false
+  end
+  return true
+end
+
+function cam.getMatchIntroHudAlpha()
+  local mi = cam.matchIntro
+  if not mi.active then return 1.0 end
+  local raw = math_min(1.0, math_max(0, (mi.timer or 0) - (mi.holdDuration or 25)) / math_max(1, (mi.duration or 135) - (mi.holdDuration or 25)))
+  if raw < 0.65 then return 0.0 end
+  return math_min(1.0, (raw - 0.65) / 0.35)
+end
+
+function cam.followTarget(tx, ty)
+  cam.x = tx - cam.camViewW * 0.5
+  cam.y = ty - cam.camViewH * 0.5
+end
+
+local abyssSovereignIntroDeath = require("src.render.bosses.abyssSovereignIntroDeath")
+
+-- Smooth boss SPAWN_INTRO / DEATH_COLLAPSE camera framing + graceful ease-back to player
+function cam.updateBossChoreography(dt60, world, player, qaScene)
+  if qaScene == "phase1_abyss" then
+    cam.followTarget(40, 20)
+    return
+  elseif qaScene == "phase3_boss4_sovereign" or qaScene == "phase3_boss_mobile" then
+    cam.followTarget(0, 60)
+    return
+  elseif qaScene == "v1_boss4_death" or qaScene == "v1_boss1_intro" then
+    cam.cinematic.isCinematic = false
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 0
+    cam.resetZoom()
+    cam.followTarget(player and player.x or 0, player and player.y or 0)
+    return
+  end
+
+  if world and world.phaseCinematic then
+    return
+  end
+
+  local boss = world and world.currentBoss
+  local st = boss and boss.actionState or nil
+  local inBossCine = (boss ~= nil) and (st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE")
+  local px = player and player.x or 0
+  local py = player and player.y or 0
+
+  if inBossCine then
+    if not cam.cinematic.isCinematic then
+      cam.cinematic.panX = cam.x + cam.camViewW * 0.5
+      cam.cinematic.panY = cam.y + cam.camViewH * 0.5
+      cam.cinematic.bossZoom = cam.zoom
+    end
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = math_min(1, cam.cinematic.letterboxProgress + 0.05 * dt60)
+
+    local targetZoom = cam.baseZoom
+    local focusX, focusY = boss.x, boss.y
+    if st == "DEATH_COLLAPSE" then
+      local prog = boss.defeatProgress
+        or (boss.collapseTimer and math_min(1, boss.collapseTimer / math_max(1, boss.collapseMax or 540)))
+        or math_min(1, 1 - (boss.defeatTimer or 540) / math_max(1, boss.defeatMaxTimer or 540))
+      targetZoom = cam.baseZoom * (1.40 + 0.35 * math_sin(math_min(1.0, prog * 1.25) * math.pi * 0.5))
+    elseif boss.bossId == 4 and st == "SPAWN_INTRO" then
+      local prog = math_min(1, math_max(0, 1 - (boss.introTimer or 0) / math_max(1, boss.introDuration or 560)))
+      local fZoom, fY = abyssSovereignIntroDeath.getIntroFraming(cam.viewW, cam.viewH, boss.radius or 52, cam.baseZoom, prog)
+      targetZoom = fZoom
+      focusY = boss.y + cam.camViewH * (0.5 - fY)
+    end
+    cam.cinematic.bossZoom = cam.cinematic.bossZoom + (targetZoom - cam.cinematic.bossZoom) * (1 - 0.92 ^ dt60)
+    cam.setZoom(cam.cinematic.bossZoom)
+
+    local lerp = 1 - 0.93 ^ dt60
+    cam.cinematic.panX = cam.cinematic.panX + (focusX - cam.cinematic.panX) * lerp
+    cam.cinematic.panY = cam.cinematic.panY + (focusY - cam.cinematic.panY) * lerp
+    cam.followTarget(cam.cinematic.panX, cam.cinematic.panY)
+  elseif cam.cinematic.isCinematic and not cam.matchIntro.active then
+    cam.cinematic.returningToPlayer = true
+    cam.cinematic.letterboxProgress = math_max(0, cam.cinematic.letterboxProgress - 0.08 * dt60)
+    local lerp = 1 - 0.88 ^ dt60
+    cam.cinematic.bossZoom = (cam.cinematic.bossZoom or cam.zoom) + (cam.baseZoom - (cam.cinematic.bossZoom or cam.zoom)) * lerp
+    cam.setZoom(cam.cinematic.bossZoom)
+    cam.cinematic.panX = (cam.cinematic.panX or px) + (px - (cam.cinematic.panX or px)) * lerp
+    cam.cinematic.panY = (cam.cinematic.panY or py) + (py - (cam.cinematic.panY or py)) * lerp
+    cam.followTarget(cam.cinematic.panX, cam.cinematic.panY)
+    if math_abs(cam.cinematic.panX - px) < 2 and math_abs(cam.cinematic.panY - py) < 2 and math_abs(cam.zoom - cam.baseZoom) < 0.01 then
+      cam.cinematic.isCinematic = false
+      cam.cinematic.returningToPlayer = false
+      cam.cinematic.letterboxProgress = 0
+      cam.resetZoom()
+      cam.followTarget(px, py)
+    end
+  else
+    if cam.cinematic.letterboxProgress > 0 then
+      cam.cinematic.letterboxProgress = math_max(0, cam.cinematic.letterboxProgress - 0.08 * dt60)
+    end
+    cam.followTarget(px, py)
+  end
+end
+
+function cam.getRenderOffset()
+  local shakeX = cam.screenShake > 0 and (math_random() - 0.5) * cam.screenShake or 0
+  local shakeY = cam.screenShake > 0 and (math_random() - 0.5) * cam.screenShake or 0
+  local isContinuous = cam.matchIntro.active or cam.cinematic.isCinematic
+  if isContinuous then
+    return -cam.x + shakeX, -cam.y + shakeY
+  end
+  return math_floor(-cam.x + shakeX + 0.5), math_floor(-cam.y + shakeY + 0.5)
+end
+
+function cam.applyWorldTransform()
+  love.graphics.push()
+  love.graphics.scale(cam.zoom, cam.zoom)
+  local rx, ry = cam.getRenderOffset()
+  love.graphics.translate(rx, ry)
+end
+
+function cam.popWorldTransform()
+  love.graphics.pop()
+end
+
+function cam.screenToWorld(sx, sy)
+  return cam.x + sx / cam.zoom, cam.y + sy / cam.zoom
+end
+
+function cam.worldToScreen(wx, wy)
+  return (wx - cam.x) * cam.zoom, (wy - cam.y) * cam.zoom
+end
+
+function cam.drawMatchIntroOverlay(fonts, i18n, charDef, heroKey, arenaKey, tFrame)
+  local mi = cam.matchIntro
+  if not mi.active then return end
+
+  local viewW, viewH = cam.viewW, cam.viewH
+  local progress = mi.zoomProgress or 0
+  local timer = mi.timer or 0
+
+  -- 1. Radial theatrical vignette focusing on hero
+  local vignetteAlpha = math_max(0, (1 - progress) * 0.72)
+  if vignetteAlpha > 0.01 then
+    local cx, cy = viewW * 0.5, viewH * 0.5
+    local maxDim = math_max(viewW, viewH)
+    G_INTRO_VIG.x0, G_INTRO_VIG.y0, G_INTRO_VIG.r0 = cx, cy, math_max(60, maxDim * 0.12)
+    G_INTRO_VIG.x1, G_INTRO_VIG.y1, G_INTRO_VIG.r1 = cx, cy, maxDim * 0.68
+    G_INTRO_VIG.colors[2][4] = vignetteAlpha * 0.42
+    G_INTRO_VIG.colors[3][4] = vignetteAlpha
+    vg.push()
+    vg.setIdentity()
+    vg.setFillGradient(G_INTRO_VIG)
+    vg.fillRect(0, 0, viewW, viewH)
+    vg.setFillGradient(nil)
+    vg.pop()
+  end
+
+  -- 2. Gothic presentation card (Arena + Hero)
+  local textAlpha = 0
+  if timer < 22 then
+    textAlpha = timer / 22
+  elseif progress < 0.65 then
+    textAlpha = 1.0
+  elseif progress < 0.95 then
+    textAlpha = math_max(0, (0.95 - progress) / 0.30)
+  end
+
+  if textAlpha > 0.01 then
+    local isCompactH = viewH < 520
+    local driftY = progress * 12
+    local baseY = math_floor(viewH * (isCompactH and 0.76 or 0.73)) + driftY
+    local maxHeaderW = math_max(160, viewW - 28)
+
+    local arenaLabel = string.upper("— " .. i18n.t("match.arena." .. (arenaKey or "CEMETERY")) .. " —")
+    local arenaSz = isCompactH and 10.5 or 12
+    local arenaFont = theme.font("cinzel", arenaSz, 700)
+    while arenaFont:getWidth(arenaLabel) > maxHeaderW and arenaSz > 8 do
+      arenaSz = arenaSz - 0.5
+      arenaFont = theme.font("cinzel", arenaSz, 700)
+    end
+    love.graphics.setFont(arenaFont)
+    local arenaY = baseY - (isCompactH and 24 or 30) - arenaFont:getHeight() * 0.5
+    love.graphics.setColor(0, 0, 0, 0.9 * textAlpha)
+    love.graphics.printf(arenaLabel, 15, arenaY + 1, maxHeaderW, "center")
+    love.graphics.setColor(241 / 255, 196 / 255, 15 / 255, textAlpha)
+    love.graphics.printf(arenaLabel, 14, arenaY, maxHeaderW, "center")
+
+    local heroName = string.upper((charDef and charDef.name) or "SIR ROLAND")
+    local heroSz = isCompactH and 20 or 26
+    local heroFont = theme.font("deco", heroSz, 900)
+    while heroFont:getWidth(heroName) > maxHeaderW and heroSz > 13 do
+      heroSz = heroSz - 1
+      heroFont = theme.font("deco", heroSz, 900)
+    end
+    love.graphics.setFont(heroFont)
+    local heroOffY = -heroFont:getHeight() * 0.5
+    love.graphics.setColor(0, 0, 0, 0.95 * textAlpha)
+    love.graphics.printf(heroName, 15.5, baseY + heroOffY + 1.5, maxHeaderW, "center")
+    love.graphics.setColor(241 / 255, 196 / 255, 15 / 255, 0.35 * textAlpha)
+    love.graphics.printf(heroName, 14, baseY + heroOffY + 1, maxHeaderW, "center")
+    love.graphics.setColor(1, 1, 1, textAlpha)
+    love.graphics.printf(heroName, 14, baseY + heroOffY, maxHeaderW, "center")
+
+    local heroSubtitle = i18n.t("heroes." .. (heroKey or "KNIGHT") .. ".title")
+    local subSz = isCompactH and 10.5 or 12
+    local subFont = theme.font("italic", subSz, 400)
+    while subFont:getWidth(heroSubtitle) > maxHeaderW and subSz > 8 do
+      subSz = subSz - 0.5
+      subFont = theme.font("italic", subSz, 400)
+    end
+    love.graphics.setFont(subFont)
+    local subY = baseY + (isCompactH and 21 or 26) - subFont:getHeight() * 0.5
+    love.graphics.setColor(0, 0, 0, 0.85 * textAlpha)
+    love.graphics.printf(heroSubtitle, 15, subY + 1, maxHeaderW, "center")
+    love.graphics.setColor(223 / 255, 228 / 255, 234 / 255, textAlpha)
+    love.graphics.printf(heroSubtitle, 14, subY, maxHeaderW, "center")
+
+    if timer > 25 and progress < 0.60 then
+      local hintPulse = 0.35 + math_sin((tFrame or 0) * 0.08) * 0.25
+      love.graphics.setFont(fonts.outfit10)
+      love.graphics.setColor(223 / 255, 228 / 255, 234 / 255, hintPulse * textAlpha)
+      love.graphics.printf(i18n.t("match.canvas.start"), 14, baseY + (isCompactH and 40 or 48) - fonts.outfit10:getHeight() * 0.5, maxHeaderW, "center")
+    end
+  end
+end
+
+function cam.drawLetterbox()
+  local p = cam.cinematic.letterboxProgress
+  if p <= 0.005 then return end
+  local viewW, viewH = cam.viewW, cam.viewH
+  local barH = math_floor(viewH * 0.11 * p)
+  if barH <= 0 then return end
+
+  love.graphics.setColor(0, 0, 0, 1)
+  love.graphics.rectangle("fill", 0, 0, viewW, barH)
+  love.graphics.rectangle("fill", 0, viewH - barH, viewW, barH)
+
+  love.graphics.setColor(241 / 255, 196 / 255, 15 / 255, 0.65 * p)
+  love.graphics.setLineWidth(1.5)
+  love.graphics.line(0, barH, viewW, barH)
+  love.graphics.line(0, viewH - barH, viewW, viewH - barH)
+end
+
+return cam

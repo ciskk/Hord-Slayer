@@ -1,0 +1,504 @@
+-- Enemy & Squad Spawner + Atomic Horde Cleanup & SpatialGrid Sync
+-- Fixes stale-index 60s boss transition crash by ALWAYS calling world.grid:rebuild(world.enemies).
+
+local minibossAI = require("src.entities.minibossAI")
+local bossRegistry = require("src.entities.bosses.bossRegistry")
+local worldEvents = require("src.systems.worldEvents")
+local barks = require("src.systems.barks")
+local pickups = require("src.systems.pickups")
+local waves = require("src.systems.waves")
+local arenaObstacles = require("src.world.arenaObstacles")
+
+local M = {}
+
+local cos = math.cos
+local sin = math.sin
+local abs = math.abs
+local atan2 = math.atan2
+local max = math.max
+local min = math.min
+local floor = math.floor
+local random = math.random
+local TAU = math.pi * 2
+
+-- 700ms at 60Hz fixed simulation step
+M.DEFAULT_EMERGE_FRAMES = 42
+
+local function getViewportHalfExtents(cam)
+  local vw = (cam and cam.viewW) or 1280
+  local vh = (cam and cam.viewH) or 720
+  local baseZoom = max(0.4, (cam and (cam.baseZoom or cam.zoom)) or 1.25)
+  local curW = (cam and cam.camViewW) or (vw / baseZoom)
+  local curH = (cam and cam.camViewH) or (vh / baseZoom)
+  local halfW = max(curW, vw / baseZoom) * 0.5
+  local halfH = max(curH, vh / baseZoom) * 0.5
+  return halfW, halfH
+end
+
+function M.getOffscreenSpawnPoint(player, cam, forcedAngle, minMargin, maxMargin)
+  local px = player and player.x or 0
+  local py = player and player.y or 0
+  local halfW, halfH = getViewportHalfExtents(cam)
+  local refX = (cam and cam.x and cam.camViewW) and (cam.x + cam.camViewW * 0.5) or px
+  local refY = (cam and cam.y and cam.camViewH) and (cam.y + cam.camViewH * 0.5) or py
+  local lo = minMargin or 72
+  local hi = maxMargin or (lo + 68)
+  local margin = lo + random() * max(0, hi - lo)
+  local ang = forcedAngle or (random() * TAU)
+  local ca = cos(ang)
+  local sa = sin(ang)
+  local padX = halfW + margin + abs(refX - px)
+  local padY = halfH + margin + abs(refY - py)
+  local distX = (abs(ca) > 1e-5) and (padX / abs(ca)) or 1e9
+  local distY = (abs(sa) > 1e-5) and (padY / abs(sa)) or 1e9
+  local dist = min(distX, distY)
+  return px + ca * dist, py + sa * dist, ang
+end
+
+function M.pushOutsideViewport(x, y, player, cam, minMargin)
+  local px = player and player.x or 0
+  local py = player and player.y or 0
+  local halfW, halfH = getViewportHalfExtents(cam)
+  local refX = (cam and cam.x and cam.camViewW) and (cam.x + cam.camViewW * 0.5) or px
+  local refY = (cam and cam.y and cam.camViewH) and (cam.y + cam.camViewH * 0.5) or py
+  local m = minMargin or 72
+  local inCamBox = abs(x - refX) <= (halfW + m) and abs(y - refY) <= (halfH + m)
+  local inPlayerBox = abs(x - px) <= (halfW + m) and abs(y - py) <= (halfH + m)
+  if inCamBox or inPlayerBox then
+    local ang = atan2(y - py, x - px)
+    if x == px and y == py then ang = random() * TAU end
+    local nx, ny = M.getOffscreenSpawnPoint(player, cam, ang, m, m + 24)
+    return nx, ny
+  end
+  return x, y
+end
+
+local CRAWLER_TYPES = {
+  STALKER = true,
+  SPLITTER = true,
+  SPLITTER_MINI = true,
+  TRAIL_CRAWLER = true,
+  CRYPT_WEAVER = true,
+  BROOD_MATRIARCH = true,
+}
+
+local RANGED_TYPES = {
+  NECRO = true,
+  SHOOTER = true,
+  TOLL_BELLRINGER = true,
+  PLAGUE_APOTHECARY = true,
+  RUNE_SCRIBE = true,
+  FORGE_PYREGUARD = true,
+  MIRROR_BANSHEE = true,
+  SNIPER_CULTIST = true,
+}
+
+function M.clearHordeAndRebuildGrid(world)
+  if not world then return end
+  world.enemies = {}
+  world.dyingEnemies = {}
+  world.enemyBullets = {}
+  world.telegraphZones = {}
+  world.shockwaves = {}
+  world.bossShockwaves = {}
+  world.bossTelegraphs = {}
+  world.bossProjectiles = {}
+  world.voidVortices = {}
+  world.grid:rebuild(world.enemies)
+end
+
+local enemyIdSeq = 0
+
+local FLYING_TYPES = {
+  BAT = true,
+  VAMPIRE_GARGOYLE = true,
+  BLOOD_GARGOYLE = true,
+  MIRROR_BANSHEE = true,
+  MOBILE_HIVE = true,
+}
+
+local FIRM_VANGUARD_TYPES = {
+  SHIELDED = true,
+  GOLEM = true,
+  BASALT_GARGOYLE = true,
+  DULLAHAN_VANGUARD = true,
+  PHALANX_LEADER = true,
+  RUST_COLOSSUS = true,
+  SEISMIC_SMASHER = true,
+}
+
+local VAMPIRE_GARGOYLE_CFG = {
+  name = "Gárgula Vampírica",
+  radius = 18,
+  speed = 2.05,
+  hp = 115,
+  damage = 22,
+  xp = 14,
+  color = "#c0392b",
+  behavior = "vampire_gargoyle",
+}
+
+function M.spawnEnemy(world, worldMod, typeKey, x, y, opts)
+  if not world then return nil end
+  opts = opts or {}
+
+  local enemiesData = (worldMod and worldMod.ENEMIES) or {}
+  local commonTypes = enemiesData.enemies or {}
+  local miniBossTypes = enemiesData.miniBosses or {}
+  local cfg = (typeKey == "VAMPIRE_GARGOYLE") and VAMPIRE_GARGOYLE_CFG or commonTypes[typeKey]
+  local isMiniBoss = false
+  if not cfg then
+    cfg = miniBossTypes[typeKey]
+    if cfg then isMiniBoss = true end
+  end
+  if not cfg then
+    cfg = commonTypes.ZOMBIE or { radius = 13, speed = 1.38, hp = 175, color = "#2ecc71", damage = 25, xp = 1 }
+    typeKey = "ZOMBIE"
+  end
+
+  local isElite = not not opts.isElite
+  local minutes = (world.seconds or 0) / 60
+  local waveMult = 1.0 + minutes * 0.28
+  local eliteHpMult = isElite and 2.8 or 1.0
+  local eliteDmgMult = isElite and 1.35 or 1.0
+  local eliteRadiusMult = isElite and 1.25 or 1.0
+  local eliteMod = nil
+  local entityColor = opts.color or cfg.color or "#ff4757"
+  if isElite and not isMiniBoss then
+    eliteMod = opts.eliteMod or ((random() < 0.5) and "FROST" or "TOXIC")
+    if not opts.color then
+      entityColor = (eliteMod == "FROST") and "#74b9ff" or "#9b59b6"
+    end
+  end
+
+  local hp = floor((cfg.hp or 30) * waveMult * eliteHpMult * (opts.hpMult or 1.0) + 0.5)
+  local radius = (cfg.radius or 14) * eliteRadiusMult
+  local baseDmg = cfg.damage or cfg.dmg or 10
+
+  -- Ensure ground enemies never spawn embedded inside solid arena obstacles
+  if not FLYING_TYPES[typeKey] and typeKey ~= "STALKER" then
+    x, y = arenaObstacles.findClearPosition(world.arenaTheme, x, y, radius)
+  end
+
+  -- HTML5 organic speed variance (+/- 12%) for common mobs so hordes never march as a robotic block
+  local speedVariance = (isMiniBoss or opts.noSpeedVariance) and 1.0 or (0.88 + random() * 0.24)
+  local effSpeed = floor(((cfg.speed or 1.4) * speedVariance * (opts.speedMult or 1.0)) * 100 + 0.5) / 100
+  local isFirm = (FIRM_VANGUARD_TYPES[typeKey] == true)
+  local canFlank = not isFirm
+
+  enemyIdSeq = enemyIdSeq + 1
+  local e = {
+    id = enemyIdSeq,
+    baseType = typeKey,
+    type = typeKey,
+    name = opts.name or cfg.name or typeKey,
+    behavior = cfg.behavior or "chase",
+    isMiniBoss = isMiniBoss,
+    isBoss = false,
+    isElite = isElite,
+    eliteMod = eliteMod,
+    x = x,
+    y = y,
+    vx = 0,
+    vy = 0,
+    pushVx = 0,
+    pushVy = 0,
+    radius = radius,
+    hp = hp,
+    maxHp = hp,
+    speed = effSpeed,
+    baseSpeed = effSpeed,
+    dmg = floor(baseDmg * eliteDmgMult + 0.5),
+    xp = (cfg.xp or 2) * (isElite and 3 or 1),
+    color = entityColor,
+    facing = 1,
+    aimAngle = 0,
+    -- HTML5 organic biometrics & crowd flanking state
+    canFlank = canFlank,
+    isFirmVanguard = isFirm,
+    flankBias = (random() < 0.5) and 1 or -1,
+    flankDir = 0,
+    flankTimer = 0,
+    flankAngleOffset = 0,
+    flankCheckInterval = 8,
+    obsSteerDir = 0,
+    obsSteerTimer = 0,
+    obsSteerOffset = 0,
+    phaseOffset = random() * TAU,
+    wobbleFreq = (typeKey == "BAT") and (0.09 + random() * 0.06) or (0.06 + random() * 0.05),
+    wobbleAmp = (typeKey == "BAT") and (0.28 + random() * 0.22) or (0.12 + random() * 0.12),
+    diveThreshold = 110 + random() * 45,
+    preferDistJitter = (random() - 0.5) * 56,
+    turnDelayTimer = 0,
+    variant = (typeKey == "ZOMBIE") and ((opts.variant ~= nil) and (opts.variant % 4) or random(0, 3)) or 0,
+    isCrawler = not not CRAWLER_TYPES[typeKey],
+    noMelee = (typeKey == "VAMPIRE_GARGOYLE") or (not not RANGED_TYPES[typeKey]),
+    isVampireGargoyle = (typeKey == "VAMPIRE_GARGOYLE"),
+    gargoyleVariant = (typeKey == "VAMPIRE_GARGOYLE") and (opts.variant or random(1, 5)) or nil,
+    elevZ = (typeKey == "VAMPIRE_GARGOYLE") and 18 or 0,
+    gargoyleState = (typeKey == "VAMPIRE_GARGOYLE") and "ORBIT" or nil,
+    gargoyleTimer = 0,
+    gargoyleCd = (typeKey == "VAMPIRE_GARGOYLE") and (120 + random(0, 60)) or 0,
+    gargoyleOrbitSign = (typeKey == "VAMPIRE_GARGOYLE") and ((random() < 0.5) and 1 or -1) or 1,
+    swoopAngle = 0,
+    swoopHit = false,
+    shardAngle = 0,
+    crawlPhaseOffset = random() * TAU,
+    seed = random(1, 9999),
+
+    -- Combat & status state
+    combatState = "CHASE",
+    stateTimer = 0,
+    windupDuration = isElite and 22 or 26,
+    strikeDuration = 12,
+    recoveryDuration = 20,
+    strikeProgress = 0,
+    attackCooldown = 10,
+    rangedCd = 55 + random(0, 45),
+    specialCd = 70 + random(0, 60),
+    hitFlash = 0,
+    freezeTimer = 0,
+    slowTimer = 0,
+    stunTimer = 0,
+    vulnerableTimer = 0,
+    acidStacks = 0,
+    acidStackTimer = 0,
+    acidBurnTimer = 0,
+    acidBurnDps = 0,
+    fireBurnTimer = 0,
+    fireBurnDps = 0,
+    axeHitCd = 0,
+    orbitalHitCd = 0,
+    shieldStaggerTimer = 0,
+    shieldHp = (cfg.shieldHp or (typeKey == "SHIELDED" and 35 or (typeKey == "DULLAHAN_VANGUARD" and 55 or 0))),
+    maxShieldHp = (cfg.shieldHp or (typeKey == "SHIELDED" and 35 or (typeKey == "DULLAHAN_VANGUARD" and 55 or 0))),
+    knockbackMult = cfg.knockbackMult or (isMiniBoss and 0.20 or (typeKey == "GOLEM" and 0.25 or (isElite and 0.50 or 1.0))),
+
+    -- Type-specific timers & live-layer states
+    dashState = (typeKey == "STALKER") and "burrowed" or "chase",
+    dashTimer = 60 + random(0, 60),
+    dashWindupMax = (typeKey == "STALKER") and 36 or 30,
+    stalkerState = (typeKey == "STALKER") and "BURROW_SPAWN" or nil,
+    stalkerTimer = (typeKey == "STALKER") and 24 or 0,
+    stalkerTelegraphMax = (typeKey == "STALKER") and 27 or nil,
+    stalkerWindupMax = (typeKey == "STALKER") and 36 or nil,
+    stalkerLungeMax = (typeKey == "STALKER") and 14 or nil,
+    stalkerBurrowDownMax = (typeKey == "STALKER") and 24 or nil,
+    stalkerWeavePhase = (typeKey == "STALKER") and (random() * TAU) or nil,
+    stalkerWeaveSign = (typeKey == "STALKER") and ((random() < 0.5) and 1 or -1) or nil,
+    stalkerWeaveFreq = (typeKey == "STALKER") and (0.085 + random() * 0.035) or nil,
+    stalkerBurstDone = false,
+    stalkerLungeHit = false,
+    burrowTrail = (typeKey == "STALKER") and {} or nil,
+    burrowTrailTick = 0,
+    fuseState = nil,
+    fuseTimer = 0,
+    spikeHits = 0,
+    spikeBurstTimer = 0,
+    isAwakeMimic = (typeKey == "CURSED_CHEST") and (opts.isAwakeMimic == true) or false,
+    isDecoy = not not opts.isDecoy,
+    hasMirrored = false,
+    shieldBlockFlash = 0,
+    sniperCharge = 0,
+    sniperAimAngle = 0,
+    flameState = "chase",
+    flameTimer = 0,
+    flameAngle = 0,
+    lanceState = "chase",
+    lanceTimer = 0,
+    lanceAngle = 0,
+    isCharging = false,
+    chargeWindupTimer = 0,
+    chargeWindupMax = 35,
+    chargeAngle = 0,
+    leapState = opts.leapState or "none",
+    leapTimer = opts.leapTimer or 0,
+    leapDuration = opts.leapDuration or 0,
+    leapAngle = opts.leapAngle or 0,
+    leapSpeed = opts.leapSpeed or 0,
+    jumpZ = opts.jumpZ or 0,
+    jumpMaxZ = opts.jumpMaxZ or 0,
+    leapCooldown = opts.leapCooldown or ((typeKey == "SPLITTER_MINI") and random(0, 35) or 60),
+    landingSplashTimer = 0,
+    eatenGemsCount = 0,
+    explodedNaturally = false,
+    shootTimer = (typeKey == "SHOOTER") and random(0, 60) or 0,
+    burstRemaining = 0,
+    shadowBoltTimer = (typeKey == "NECRO") and random(0, 80) or 0,
+    summonTimer = 0,
+    moveAngle = 0,
+    emergeTimer = (typeKey == "STALKER") and 0 or (opts.emergeTimer or 0),
+    emergeDuration = (typeKey == "STALKER") and 0 or (opts.emergeDuration or (opts.emergeTimer or 0)),
+    isTargetable = (typeKey ~= "STALKER"),
+    dead = false,
+  }
+
+  if isMiniBoss then
+    e.shieldHp = cfg.shieldHp or 0
+    e.maxShieldHp = e.shieldHp
+    minibossAI.initEntity(e)
+  end
+
+  world.enemies[#world.enemies + 1] = e
+  return e
+end
+
+function M.spawnSquad(world, worldMod, player, squadKey, _anchorDist, cam)
+  if not world or not worldMod or not worldMod.SQUADS or not player then return 0 end
+  local squad = worldMod.SQUADS[squadKey]
+  if not squad or not squad.members then return 0 end
+
+  local maxFwd = 0
+  for i = 1, #squad.members do
+    local mf = squad.members[i].offsetForward or 0
+    if mf > maxFwd then maxFwd = mf end
+  end
+
+  local angle = random() * TAU
+  local ax, ay = M.getOffscreenSpawnPoint(player, cam, angle, 90 + maxFwd, 150 + maxFwd)
+  local fwdX = -cos(angle)
+  local fwdY = -sin(angle)
+  local latX = -fwdY
+  local latY = fwdX
+
+  local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world)
+  local allowedSet = {}
+  local fallbackTypes = {}
+  for i = 1, #unlockedPool do
+    local ut = unlockedPool[i].type
+    allowedSet[ut] = true
+    if ut ~= "CURSED_CHEST" then
+      fallbackTypes[#fallbackTypes + 1] = ut
+    end
+  end
+  if #fallbackTypes == 0 then fallbackTypes[1] = "ZOMBIE" end
+
+  local spawned = 0
+  local em = M.DEFAULT_EMERGE_FRAMES
+  for i = 1, #squad.members do
+    local m = squad.members[i]
+    local mType = m.type
+    if not allowedSet[mType] or not waves.isEnemyAllowedInArena(mType, world.arenaTheme) then
+      mType = fallbackTypes[random(1, #fallbackTypes)]
+    end
+    local jitterFwd = (random() - 0.5) * 16
+    local jitterLat = (random() - 0.5) * 16
+    local fwd = (m.offsetForward or 0) + jitterFwd
+    local lat = (m.offsetLateral or 0) + jitterLat
+    local sx = ax + fwdX * fwd + latX * lat
+    local sy = ay + fwdY * fwd + latY * lat
+    sx, sy = M.pushOutsideViewport(sx, sy, player, cam, 72)
+    if not FLYING_TYPES[mType] and mType ~= "STALKER" then
+      sx, sy = arenaObstacles.findClearPosition(world.arenaTheme, sx, sy, 18)
+    end
+    if M.spawnEnemy(world, worldMod, mType, sx, sy, { emergeTimer = em, emergeDuration = em }) then
+      spawned = spawned + 1
+    end
+  end
+  return spawned
+end
+
+function M.spawnEncirclementRing(world, worldMod, player, count, radius, cam)
+  if not world or not player then return end
+  count = count or 18
+  local minR = radius or 0
+  local offset = random() * TAU
+  local unlockedPool = waves.getUnlockedPool(world.hordeSeconds or 0, world.arenaTheme, world)
+  local pool = {}
+  for i = 1, #unlockedPool do
+    local ut = unlockedPool[i].type
+    if ut ~= "CURSED_CHEST" and waves.isEnemyAllowedInArena(ut, world.arenaTheme) then
+      pool[#pool + 1] = ut
+    end
+  end
+  if #pool == 0 then pool[1] = "ZOMBIE" end
+  local em = M.DEFAULT_EMERGE_FRAMES
+  for i = 0, count - 1 do
+    local ang = offset + i * (TAU / count)
+    local t = pool[(i % #pool) + 1]
+    local sx, sy = M.getOffscreenSpawnPoint(player, cam, ang, 78, 118)
+    local ox, oy = sx - player.x, sy - player.y
+    local offDist = (ox * ox + oy * oy) ^ 0.5
+    if minR > offDist and offDist > 0.001 then
+      local s = minR / offDist
+      sx = player.x + ox * s
+      sy = player.y + oy * s
+    end
+    M.spawnEnemy(world, worldMod, t, sx, sy, { emergeTimer = em, emergeDuration = em })
+  end
+end
+
+-- Real Phase 3 Boss Spawner (Boss 1 Vampire Lord, Boss 2 Monolith, Boss 3 Reaper, Boss 4 Abyss Sovereign)
+function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
+  if not world or not player then return nil end
+  local cfg = bossRegistry.getConfig(bossId)
+  local ang = random() * TAU
+  local bx = player.x + cos(ang) * 380
+  local by = player.y + sin(ang) * 380
+
+  worldEvents.dismissBloodAltar(world, combat)
+
+  local boss = {
+    id = 990000 + bossId,
+    baseType = "BOSS_" .. tostring(bossId),
+    type = "BOSS_" .. tostring(bossId),
+    name = cfg.name,
+    isBoss = true,
+    isMiniBoss = false,
+    isFinalBoss = not not cfg.isFinalBoss,
+    bossId = bossId,
+    x = bx,
+    y = by,
+    vx = 0, vy = 0,
+    pushVx = 0, pushVy = 0,
+    radius = cfg.radius or 44,
+    hp = cfg.hp or 28000,
+    maxHp = cfg.hp or 28000,
+    speed = cfg.speed or 1.85,
+    dmg = cfg.damage or 81,
+    xp = cfg.xp or 450,
+    color = cfg.color or "#8e44ad",
+    facing = (bx >= player.x) and -1 or 1,
+    aimAngle = 0,
+    hitFlash = 0,
+    freezeTimer = 0,
+    slowTimer = 0,
+    stunTimer = 0,
+    vulnerableTimer = 0,
+    acidStacks = 0,
+    acidStackTimer = 0,
+    acidBurnTimer = 0,
+    fireBurnTimer = 0,
+    axeHitCd = 0,
+    orbitalHitCd = 0,
+    shieldHp = 0,
+    maxShieldHp = 0,
+    knockbackMult = (bossId == 4 and 0) or (bossId == 1 and 0.20) or 0.10,
+    isTargetable = false,
+    emergeTimer = 0,
+    dead = false,
+  }
+
+  world.enemies[#world.enemies + 1] = boss
+  world.currentBoss = boss
+  bossRegistry.initBoss(boss, world)
+  world.grid:rebuild(world.enemies)
+
+  if bossId == 4 then
+    pickups.purgeWorldForFinalBoss(world, player, boss.arenaCenterX, boss.arenaCenterY, boss.arenaRadius)
+    if audioMod and audioMod.play then audioMod.play("warp") end
+    if cam and cam.triggerShake then cam.triggerShake(6) end
+  elseif bossId == 2 then
+    if audioMod and audioMod.play then audioMod.play("boss") end
+    if cam and cam.triggerShake then cam.triggerShake(16) end
+  else
+    if cam and cam.triggerShake then cam.triggerShake(4) end
+  end
+
+  barks.trigger(world, bossId, "SPAWN", audioMod)
+  return boss
+end
+
+M.spawnPhase2BossPlaceholder = M.spawnBoss
+
+return M

@@ -1,0 +1,308 @@
+-- Boss Phase Transitions: 0.15x slow-mo metamorphosis, radial spotlight & morph curves (src/systems/bossPhaseCinematic.js)
+local vg = require("src.render.vg")
+local i18n = require("src.core.i18n")
+local theme = require("src.ui.theme")
+
+local M = {}
+
+local sin = math.sin
+local min = math.min
+local max = math.max
+local floor = math.floor
+local PI = math.pi
+
+local D_12_8 = { 12, 8 }
+local D_6_6 = { 6, 6 }
+
+local G_VIG = vg.radialGradient(0, 0, 80, 0, 0, 800, {
+  { 0.00, { 0, 0, 0, 0 } },
+  { 0.55, { 0, 0, 0, 0.2 } },
+  { 1.00, { 0, 0, 0, 0.4 } },
+})
+G_VIG.stopsId = nil
+
+local G_AURA = vg.radialGradient(0, 0, 10, 0, 0, 100, {
+  { 0.00, { 1, 1, 1, 0.45 } },
+  { 0.65, { 1, 1, 1, 0.20 } },
+  { 1.00, { 0, 0, 0, 0 } },
+})
+G_AURA.stopsId = nil
+
+local SEQUENCES = {
+  [1] = {
+    { phase = 2, hpRatio = 0.45, strict = true,  flag = "hasEnraged",         titleKey = "match.phase.rage",        color = { 231/255, 76/255, 60/255 },   hex = "#e74c3c", duration = 160 }
+  },
+  [2] = {
+    { phase = 2, hpRatio = 0.60, strict = true,  flag = "hasTransitionedP2",  titleKey = "match.phase.magma",       color = { 255/255, 159/255, 67/255 },  hex = "#ff9f43", duration = 160 },
+    { phase = 3, hpRatio = 0.25, strict = true,  flag = "isPhase3",           titleKey = "match.phase.fusion",      color = { 255/255, 71/255, 87/255 },   hex = "#ff4757", duration = 180 }
+  },
+  [3] = {
+    { phase = 2, hpRatio = 0.45, strict = true,  flag = "hasEnraged",         titleKey = "match.phase.reaper",      color = { 162/255, 155/255, 254/255 }, hex = "#a29bfe", duration = 160 },
+    { phase = 3, hpRatio = 0.20, strict = true,  flag = "isPhase3",           titleKey = "match.phase.dance",       color = { 223/255, 230/255, 233/255 }, hex = "#dfe6e9", duration = 180 }
+  },
+  [4] = {
+    { phase = 2, hpRatio = 0.70, strict = false, flag = "hasTriggeredPhase2", titleKey = "match.phase.horizon",     color = { 232/255, 67/255, 147/255 },  hex = "#e84393", duration = 160 },
+    { phase = 3, hpRatio = 0.30, strict = false, flag = "hasTriggeredPhase3", titleKey = "match.phase.singularity", color = { 0/255, 206/255, 201/255 },   hex = "#00cec9", duration = 180 }
+  }
+}
+
+function M.isBossPhaseReady(boss, phase)
+  if not boss then return true end
+  return (boss.cinematicCompletedPhase or 1) >= phase
+end
+
+function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
+  if not world or not world.currentBoss then return false end
+  local boss = world.currentBoss
+
+  -- 1. Check if a new phase cinematic should start
+  if not world.phaseCinematic then
+    local st = boss.actionState or ""
+    if boss.hp <= 0 or st == "DEATH_COLLAPSE" or st == "SPAWN_INTRO" or st:find("TRANSITION") then
+      return false
+    end
+    local seqList = SEQUENCES[boss.bossId]
+    if not seqList then return false end
+    local ratio = boss.hp / max(1, boss.maxHp)
+    local completed = boss.cinematicCompletedPhase or 1
+    for i = 1, #seqList do
+      local s = seqList[i]
+      if completed < s.phase and not boss[s.flag] then
+        local hit = s.strict and (ratio < s.hpRatio) or (ratio <= s.hpRatio)
+        if hit then
+          world.phaseCinematic = {
+            boss = boss,
+            phase = s.phase,
+            titleKey = s.titleKey,
+            title = i18n.t(s.titleKey),
+            color = s.color,
+            hex = s.hex,
+            duration = s.duration,
+            elapsed = 0,
+            morphProgress = 0,
+            climaxTriggered = false,
+            startedAudio = false,
+          }
+          boss.phaseCinematic = world.phaseCinematic
+          boss.transformationProgress = 0
+          break
+        end
+      end
+    end
+  end
+
+  local pc = world.phaseCinematic
+  if not pc then return false end
+
+  if not pc.startedAudio then
+    pc.startedAudio = true
+    if audioMod and audioMod.play then audioMod.play("charge") end
+  end
+
+  pc.elapsed = pc.elapsed + dt60
+  local p = min(1, pc.elapsed / max(1, pc.duration))
+  local morph = 0
+  if p >= 0.20 and p <= 0.75 then
+    local t = (p - 0.20) / 0.55
+    morph = t * t * (3 - 2 * t)
+  elseif p > 0.75 then
+    morph = 1.0
+  end
+  pc.morphProgress = morph
+  boss.phaseCinematic = pc
+  boss.transformationProgress = morph
+  boss.morphPhase = pc.phase
+
+  -- Damping boss drift during transformation
+  local damp = 0.85 ^ dt60
+  boss.vx = (boss.vx or 0) * damp
+  boss.vy = (boss.vy or 0) * damp
+  boss.pushVx = (boss.pushVx or 0) * damp
+  boss.pushVy = (boss.pushVy or 0) * damp
+
+  -- 75% Climax burst
+  if p >= 0.75 and not pc.climaxTriggered then
+    pc.climaxTriggered = true
+    if cam and cam.triggerShake then cam.triggerShake(14) end
+    if audioMod and audioMod.play then audioMod.play("boss") end
+    if bossHazards and bossHazards.addShockwave then
+      bossHazards.addShockwave(world, {
+        x = boss.x, y = boss.y,
+        radius = 18, maxRadius = 320, speed = 4.8,
+        damage = 0, color = pc.hex
+      })
+    end
+    if combat and combat.addHitParticles then
+      combat.addHitParticles(world, boss.x, boss.y, pc.hex, 26)
+    end
+  end
+
+  -- Protect player & focus camera smoothly
+  if player then
+    player.iFrames = max(player.iFrames or 0, 60)
+    player.bossIFrames = max(player.bossIFrames or 0, 60)
+  end
+  if cam then
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = true
+    local targetZoom = (cam.baseZoom or 1.25) * (1 + 0.35 * sin(p * PI))
+    cam.setZoom(targetZoom)
+    local targetX = boss.x - cam.camViewW * 0.5
+    local targetY = boss.y - cam.camViewH * 0.5
+    local pan = 1 - (0.94 ^ dt60)
+    cam.x = cam.x + (targetX - cam.x) * pan
+    cam.y = cam.y + (targetY - cam.y) * pan
+    cam.cinematic.letterboxProgress = cam.cinematic.letterboxProgress + (1 - cam.cinematic.letterboxProgress) * pan
+    if cam.decayShake then cam.decayShake(dt60 * 0.5) end
+  end
+
+  if pc.elapsed >= pc.duration then
+    boss.cinematicCompletedPhase = pc.phase
+    boss.transformationProgress = 1.0
+    boss.phaseCinematic = nil
+    world.phaseCinematic = nil
+    if cam then
+      cam.resetZoom()
+    end
+    return false
+  end
+
+  return true
+end
+
+function M.draw(world, cam, _fonts, viewW, viewH)
+  if not world or not world.phaseCinematic then return end
+  local pc = world.phaseCinematic
+  local boss = pc.boss
+  if not boss then return end
+
+  local p = min(1, max(0, (pc.elapsed or 0) / max(1, pc.duration or 160)))
+  local morph = pc.morphProgress or 0
+  local zoom = (cam and cam.zoom) or 1
+  local bx = cam and (((boss.x or 0) - (cam.x or 0)) * zoom) or (viewW * 0.5)
+  local by = cam and (((boss.y or 0) - (cam.y or 0)) * zoom) or (viewH * 0.5)
+  local col = pc.color or { 232/255, 67/255, 147/255 }
+  local sinP = sin(p * PI)
+
+  vg.push()
+  vg.setIdentity()
+
+  -- 1. Radial theater spotlight vignette focused on boss
+  local vigA = sinP * 0.42
+  local maxR = max(viewW, viewH) * 0.75
+  G_VIG.x0, G_VIG.y0, G_VIG.r0 = bx, by, max(1, 80 * zoom)
+  G_VIG.x1, G_VIG.y1, G_VIG.r1 = bx, by, max(2, maxR)
+  G_VIG.colors[2][4] = vigA * 0.50
+  G_VIG.colors[3][4] = vigA * 0.95
+  vg.setFillGradient(G_VIG)
+  vg.fillRect(0, 0, viewW, viewH)
+  vg.setFillGradient(nil)
+
+  -- 2. Slow-motion radial metamorphosis aura
+  local auraR = max(12, (boss.radius or 45) * zoom * (1.1 + morph * 0.9 + sin((pc.elapsed or 0) * 0.08) * 0.15))
+  G_AURA.x0, G_AURA.y0, G_AURA.r0 = bx, by, 10
+  G_AURA.x1, G_AURA.y1, G_AURA.r1 = bx, by, auraR
+  local c1, c2 = G_AURA.colors[1], G_AURA.colors[2]
+  c1[1], c1[2], c1[3], c1[4] = col[1], col[2], col[3], 0.45 * sinP
+  c2[1], c2[2], c2[3], c2[4] = col[1], col[2], col[3], 0.20 * sinP
+  vg.setFillGradient(G_AURA)
+  vg.fillCircle(bx, by, auraR, 38)
+  vg.setFillGradient(nil)
+
+  -- 3. Two counter-rotating dashed runic rings
+  if morph > 0.05 and morph < 0.95 then
+    local ringA = sin(morph * PI) * 0.65
+    local ringRot = (pc.elapsed or 0) * 0.025
+    local ringR = auraR * 1.05
+
+    vg.push()
+    vg.translate(bx, by)
+    vg.rotate(ringRot)
+    vg.setStrokeColor(col[1], col[2], col[3], ringA)
+    vg.setLineWidth(1.8)
+    vg.setLineDash(D_12_8)
+    vg.strokeCircle(0, 0, ringR, 40)
+
+    vg.rotate(-ringRot * 2)
+    vg.setStrokeColor(1, 1, 1, ringA * 0.75)
+    vg.setLineWidth(1.2)
+    vg.setLineDash(D_6_6)
+    vg.strokeCircle(0, 0, ringR * 0.78, 36)
+    vg.setLineDash(nil)
+    vg.pop()
+  end
+
+  -- 4. Smoothstep cinematic typography & divider line
+  local textAlpha = 1.0
+  if p < 0.15 then textAlpha = p / 0.15
+  elseif p > 0.80 then textAlpha = max(0, (1 - p) / 0.20) end
+  textAlpha = textAlpha * textAlpha * (3 - 2 * textAlpha)
+
+  local isCompact = viewH < 520 or viewW < 600
+  local cy = viewH * (isCompact and 0.81 or 0.77)
+
+  local lineW = min(isCompact and 160 or 240, viewW * 0.50) * min(1.0, p * 2.5)
+  vg.setStrokeColor(col[1], col[2], col[3], 0.70 * textAlpha)
+  vg.setLineWidth(1.5)
+  vg.beginPath()
+  vg.moveTo(viewW * 0.5 - lineW * 0.5, cy + 18)
+  vg.lineTo(viewW * 0.5 + lineW * 0.5, cy + 18)
+  vg.stroke()
+
+  vg.setFillColor(1, 1, 1, textAlpha)
+  vg.fillCircle(viewW * 0.5, cy + 18, 2.5, 10)
+  vg.pop()
+
+  local badgeFont = theme.font("outfit", isCompact and 10 or 12, 700)
+  local badgeText = i18n.t("match.canvas.phase", { number = pc.phase or 2 }):gsub("\226\151\134", ""):match("^%s*(.-)%s*$") or ""
+  local badgeTrack = 3
+  local badgeW = theme.measureTrackedText(badgeText, badgeFont, badgeTrack)
+  local badgeBaseY = cy - (isCompact and 18 or 22)
+  local byBadge = badgeBaseY - badgeFont:getBaseline()
+  local badgeMidY = badgeBaseY - badgeFont:getAscent() * 0.42
+
+  local function drawDiamond(cx, cyD, rx, ry)
+    vg.beginPath()
+    vg.moveTo(cx, cyD - ry)
+    vg.lineTo(cx + rx, cyD)
+    vg.lineTo(cx, cyD + ry)
+    vg.lineTo(cx - rx, cyD)
+    vg.closePath()
+    vg.fill()
+  end
+
+  vg.push()
+  vg.setIdentity()
+  for _, sx in ipairs({ -1, 1 }) do
+    local dx = viewW * 0.5 + sx * (badgeW * 0.5 + 12)
+    vg.setFillColor(col[1], col[2], col[3], 0.45 * textAlpha)
+    drawDiamond(dx, badgeMidY, 5.5, 5.5)
+    vg.setFillColor(1, 1, 1, textAlpha)
+    drawDiamond(dx, badgeMidY, 3.8, 3.8)
+  end
+  vg.pop()
+
+  local lg = love.graphics
+  theme.drawTrackedText(badgeText, 0, byBadge + 1, viewW, badgeFont, { col[1], col[2], col[3], 0.45 * textAlpha }, "center", badgeTrack)
+  theme.drawTrackedText(badgeText, 0, byBadge, viewW, badgeFont, { 1, 1, 1, textAlpha }, "center", badgeTrack)
+
+  local titleText = pc.titleKey and i18n.t(pc.titleKey) or tostring(pc.title or "")
+  local fSize = max(16, min(isCompact and 24 or 32, floor(viewW / 22)))
+  local tFont = theme.font("cinzel", fSize, 700)
+  while tFont:getWidth(titleText) > viewW * 0.88 and fSize > 14 do
+    fSize = fSize - 1
+    tFont = theme.font("cinzel", fSize, 700)
+  end
+  lg.setFont(tFont)
+  local ty = cy + 6 - tFont:getBaseline()
+  lg.setColor(0, 0, 0, 0.72 * textAlpha)
+  lg.printf(titleText, 2, ty + 2, viewW, "center")
+  lg.setColor(col[1], col[2], col[3], 0.32 * textAlpha)
+  lg.printf(titleText, -1, ty, viewW, "center")
+  lg.printf(titleText, 1, ty, viewW, "center")
+  lg.setColor(col[1], col[2], col[3], textAlpha)
+  lg.printf(titleText, 0, ty, viewW, "center")
+  lg.setColor(1, 1, 1, 1)
+end
+
+return M

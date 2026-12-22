@@ -1,0 +1,1105 @@
+-- Automated QA CLI runner: warmup, FPS telemetry, assertions, PNG screenshot capture, JSON report.
+local json = require("src.core.json")
+
+local qa = {}
+
+local scenario = nil
+local outDir = nil
+local targetW = 1280
+local targetH = 720
+local active = false
+local frameIdx = 0
+local warmupFrames = 20
+local totalFrames = 90
+local captureRequested = false
+local captureCompleted = false
+local frameTimes = {}
+local checkCallback = nil
+
+qa.PARITY_SCENARIOS = {
+  "v1_altar_roland_idle",
+  "v1_altar_ignis_attack",
+  "v1_altar_kael_power",
+  "v1_altar_kragdor_idle",
+  "v1_altar_valeria_attack",
+  "v1_altar_locked_modal",
+  "v1_altar_mobile",
+  "v1_astrolabe_forge",
+  "v1_astrolabe_blessings",
+  "v1_bestiary_discovered",
+  "v1_bestiary_locked",
+  "v1_achievements_all",
+  "v1_journey_monument",
+  "v1_gameplay_horde_desktop",
+  "v1_gameplay_desert_miniboss",
+  "v1_gameplay_highlands_pickups",
+  "v1_gameplay_blood_altar",
+  "v1_gameplay_mobile",
+  "v1_boss1_intro",
+  "v1_boss1_combat",
+  "v1_boss2_monolith",
+  "v1_boss3_reaper",
+  "v1_boss4_sovereign",
+  "v1_boss4_death",
+  "v1_modal_levelup_desktop",
+  "v1_modal_levelup_mobile",
+  "v1_modal_chest",
+  "v1_modal_pause_desktop",
+  "v1_modal_pause_mobile",
+  "v1_hero_death_cinematic",
+  "v1_modal_gameover",
+  "v1_modal_victory",
+}
+
+local EXTRA_QA_SCENARIOS = {
+  "v1_modal_gameover_zombie",
+  "v1_dropped_chests_all_tiers",
+  "v1_modal_chest_miniboss",
+  "v1_modal_chest_altar",
+  "v1_modal_chest_mobile",
+}
+
+local PARITY_SET = {}
+for _, name in ipairs(qa.PARITY_SCENARIOS) do
+  PARITY_SET[name] = true
+end
+for _, name in ipairs(EXTRA_QA_SCENARIOS) do
+  PARITY_SET[name] = true
+end
+
+function qa.isParityScenario(name)
+  return name ~= nil and PARITY_SET[name] == true
+end
+
+local function parseArgs(args)
+  if type(args) ~= "table" then return end
+  for _, v in ipairs(args) do
+    if type(v) == "string" then
+      local s = v:match("^%-%-qa=(.+)$")
+      if s then scenario = s end
+      local o = v:match("^%-%-out=(.+)$")
+      if o then outDir = o end
+      local rw, rh = v:match("^%-%-res=(%d+)x(%d+)$")
+      if rw and rh then
+        targetW = tonumber(rw)
+        targetH = tonumber(rh)
+      end
+      local fr = v:match("^%-%-frames=(%d+)$")
+      if fr then
+        local n = math.max(35, tonumber(fr) or 90)
+        totalFrames = n
+      end
+    end
+  end
+end
+
+function qa.init(args)
+  parseArgs(args)
+  active = scenario ~= nil
+  frameIdx = 0
+  captureRequested = false
+  captureCompleted = false
+  frameTimes = {}
+end
+
+function qa.isActive()
+  return active
+end
+
+function qa.getScenario()
+  return scenario
+end
+
+function qa.registerChecks(fn)
+  checkCallback = fn
+end
+
+function qa.update(dtSec)
+  if not active or captureCompleted then return end
+  frameIdx = frameIdx + 1
+  if frameIdx > warmupFrames and dtSec > 0 then
+    frameTimes[#frameTimes + 1] = dtSec
+  end
+end
+
+local function computeMetrics()
+  local n = #frameTimes
+  if n == 0 then
+    return { fps_avg = 0, fps_1pct_low = 0, frame_ms_p95 = 0, samples = 0 }
+  end
+  local sorted = {}
+  local sum = 0
+  for i = 1, n do
+    sorted[i] = frameTimes[i]
+    sum = sum + frameTimes[i]
+  end
+  table.sort(sorted)
+  local avgDt = sum / n
+  local fpsAvg = avgDt > 0 and (1 / avgDt) or 0
+  local p95Idx = math.max(1, math.min(n, math.ceil(n * 0.95)))
+  local p99Idx = math.max(1, math.min(n, math.ceil(n * 0.99)))
+  local p95Ms = sorted[p95Idx] * 1000
+  local p99Dt = sorted[p99Idx]
+  local fps1PctLow = p99Dt > 0 and (1 / p99Dt) or 0
+  return {
+    fps_avg = math.floor(fpsAvg * 10 + 0.5) / 10,
+    fps_1pct_low = math.floor(fps1PctLow * 10 + 0.5) / 10,
+    frame_ms_p95 = math.floor(p95Ms * 100 + 0.5) / 100,
+    samples = n
+  }
+end
+
+local function ensureDir(dir)
+  if not dir or dir == "" then return end
+  local winDir = dir:gsub("/", "\\")
+  os.execute('if not exist "' .. winDir .. '" mkdir "' .. winDir .. '"')
+end
+
+function qa.afterDraw()
+  if not active or captureRequested or captureCompleted then return end
+  if frameIdx < totalFrames then return end
+
+  captureRequested = true
+  local w, h = love.graphics.getDimensions()
+  local metrics = computeMetrics()
+  local checkRes = checkCallback and checkCallback(metrics) or { passed = true, checks = {} }
+  local passed = checkRes.passed == true and (metrics.fps_avg >= 120)
+
+  local dir = (outDir and outDir ~= "") and outDir or "qa_captures"
+  ensureDir(dir)
+
+  local baseName = string.format("%s_%dx%d", scenario, targetW, targetH)
+  local pngPath = dir .. "/" .. baseName .. ".png"
+  local reportPath = dir .. "/" .. baseName .. "_report.json"
+
+  local report = {
+    scenario = scenario,
+    width = w,
+    height = h,
+    passed = passed,
+    fps_avg = metrics.fps_avg,
+    fps_1pct_low = metrics.fps_1pct_low,
+    frame_ms_p95 = metrics.frame_ms_p95,
+    samples = metrics.samples,
+    lua_mem_kb = math.floor(collectgarbage("count")),
+    checks = checkRes.checks or {}
+  }
+
+  love.graphics.captureScreenshot(function(imgData)
+    local encoded = imgData:encode("png"):getString()
+    local fPng, errPng = io.open(pngPath, "wb")
+    if not fPng then
+      io.stderr:write("Failed to write PNG: " .. tostring(errPng) .. "\n")
+      love.event.quit(1)
+      return
+    end
+    fPng:write(encoded)
+    fPng:close()
+
+    local fJson, errJson = io.open(reportPath, "wb")
+    if not fJson then
+      io.stderr:write("Failed to write report: " .. tostring(errJson) .. "\n")
+      love.event.quit(1)
+      return
+    end
+    fJson:write(json.encode(report, true))
+    fJson:close()
+
+    print(string.format("[QA] %s (%dx%d) passed=%s fps_avg=%.1f 1pct_low=%.1f p95=%.2fms",
+      scenario, w, h, tostring(passed), metrics.fps_avg, metrics.fps_1pct_low, metrics.frame_ms_p95))
+    io.flush()
+    captureCompleted = true
+    love.event.quit(passed and 0 or 1)
+  end)
+end
+
+function qa.setupParityScene(scene, deps)
+  if not qa.isParityScenario(scene) then return false end
+
+  local TAU = math.pi * 2
+  local cos, sin, floor = math.cos, math.sin, math.floor
+  local progression = deps.progression
+  local charSelectScreen = deps.charSelectScreen
+  local talentsScreen = deps.talentsScreen
+  local bestiaryScreen = deps.bestiaryScreen
+  local achievementsScreen = deps.achievementsScreen
+  local playerMod = deps.playerMod
+  local worldMod = deps.worldMod
+  local spawner = deps.spawner
+  local pickups = deps.pickups
+  local worldEvents = deps.worldEvents
+  local bossHazards = deps.bossHazards
+  local barks = deps.barks
+  local abyssArena = deps.abyssArena
+  local cam = deps.cam
+  local input = deps.input
+  local pauseModal = deps.pauseModal
+  local chestModal = deps.chestModal
+  local levelUpModal = deps.levelUpModal
+  local gameOverModal = deps.gameOverModal
+  local victoryModal = deps.victoryModal
+  local deathAnimation = deps.deathAnimation
+  local combat = deps.combat
+
+  -- Altar (Character Select) Scenarios
+  if scene == "v1_altar_roland_idle" then
+    progression.resetInMemory()
+    progression.recordRunProgress({ bossDefeated = 1 }, nil)
+    for _ = 1, 5 do progression.recordCreatureKill("ZOMBIE") end
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(1250)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
+    charSelectScreen.setDeterministicStageTime(1.2, 0)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_ignis_attack" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("MAGE", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("combat", { noAudio = true, silent = true, frame = 26 })
+    charSelectScreen.setDeterministicStageTime(1.5, 26)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_kael_power" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("ROGUE", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("skill", { noAudio = true, silent = true, frame = 28 })
+    charSelectScreen.setDeterministicStageTime(1.8, 28)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_kragdor_idle" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("BARBARIAN", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
+    charSelectScreen.setDeterministicStageTime(1.1, 0)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_valeria_attack" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("ALCHEMIST", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("combat", { noAudio = true, silent = true, frame = 26 })
+    charSelectScreen.setDeterministicStageTime(1.4, 26)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_locked_modal" then
+    progression.resetInMemory()
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(800)
+    charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
+    charSelectScreen.setDeterministicStageTime(1.0, 0)
+    charSelectScreen.openLockedHeroModal("MAGE")
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_mobile" then
+    progression.resetInMemory()
+    progression.recordRunProgress({ bossDefeated = 1 }, nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("MAGE", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
+    charSelectScreen.setDeterministicStageTime(1.2, 0)
+    charSelectScreen.setMobileSheetState("half")
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  -- Astrolabe Scenarios
+  elseif scene == "v1_astrolabe_forge" or scene == "v1_astrolabe_blessings" then
+    progression.resetInMemory()
+    progression.setGold(3200)
+    progression.buyTalent("damage", nil); progression.buyTalent("damage", nil); progression.buyTalent("crit", nil)
+    progression.buyTalent("hp", nil); progression.buyTalent("armor", nil); progression.buyTalent("regen", nil)
+    progression.buyTalent("magnet", nil); progression.buyTalent("gold", nil)
+    progression.setGold(3200)
+    talentsScreen.open(scene == "v1_astrolabe_blessings" and "damage" or "phoenix")
+    talentsScreen.setForgeTab(scene == "v1_astrolabe_blessings" and "blessings" or "forge")
+    talentsScreen.setDeterministicTime(1.2)
+    deps.setUiScreen("TALENTS")
+    return true
+
+  -- Bestiary Scenarios
+  elseif scene == "v1_bestiary_discovered" or scene == "v1_bestiary_locked" then
+    progression.resetInMemory()
+    for _ = 1, 14 do progression.recordCreatureKill("ZOMBIE") end
+    for _ = 1, 5 do progression.recordCreatureKill("STALKER") end
+    progression.recordCreatureKill("BLOOD_GARGOYLE")
+    progression.recordCreatureKill("BOSS_1")
+    progression.recordCreatureKill("BOSS_2")
+    progression.markAllBestiarySeen()
+    bestiaryScreen.setCategory("ALL")
+    bestiaryScreen.open(scene == "v1_bestiary_locked" and "BOSS_4" or "BOSS_1")
+    bestiaryScreen.setDeterministicTime(1.2)
+    deps.setUiScreen("BESTIARY")
+    return true
+
+  -- Achievements & Journey Scenarios
+  elseif scene == "v1_achievements_all" or scene == "v1_journey_monument" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.devSeedMockBestRun()
+    progression.setGold(5400)
+    progression.markAllAchievementsSeen()
+    achievementsScreen.open(scene == "v1_achievements_all" and "ALL" or "JOURNEY")
+    achievementsScreen.setDeterministicTime(1.2)
+    deps.setUiScreen("ACHIEVEMENTS")
+    return true
+
+  -- Gameplay Scenarios
+  elseif scene == "v1_gameplay_horde_desktop" then
+    deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.auraLvl = 2; p.orbitals = 2
+    playerMod.applyUpgradeEffect("hammer_crush", p)
+    playerMod.applyUpgradeEffect("dmg", p)
+    local types = { "ZOMBIE", "BAT", "SHIELDED", "GOLEM", "SHOOTER", "NECRO", "STALKER", "TRAIL_CRAWLER", "CRYPT_WEAVER" }
+    for i = 1, 64 do
+      local ang = (i / 64) * TAU + (i % 5) * 0.14
+      local dist = 105 + (i % 7) * 40
+      local e = spawner.spawnEnemy(world, worldMod, types[((i - 1) % #types) + 1], p.x + cos(ang) * dist, p.y + sin(ang) * dist, { isElite = (i % 14 == 0) })
+      if i % 9 == 0 then e.hitFlash = 6 end
+      if i % 6 == 0 then pickups.spawnGem(world, e.x + 12, e.y - 8, i % 15 == 0 and 15 or 4) end
+    end
+    pickups.spawnChest(world, p.x + 150, p.y - 95, true, "BOSS")
+    world.grid:rebuild(world.enemies)
+    world.seconds = 34; world.hordeSeconds = 34; world.waveLevel = 2; world.kills = 48; world.goldEarned = 95
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_gameplay_desert_miniboss" then
+    deps.startNewMatch("MAGE", { theme = "DESERT", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.hpRegen = 2
+    playerMod.applyUpgradeEffect("staff_projectiles", p)
+    playerMod.applyUpgradeEffect("staff_projectiles", p)
+    playerMod.applyUpgradeEffect("dmg", p)
+    local h1 = spawner.spawnEnemy(world, worldMod, "CHAOS_HERALD", p.x + 175, p.y - 65)
+    local h2 = spawner.spawnEnemy(world, worldMod, "SEISMIC_SMASHER", p.x - 185, p.y - 45)
+    local h3 = spawner.spawnEnemy(world, worldMod, "VOID_PRECURSOR", p.x + 25, p.y + 165)
+    h1.skillCd = 4; h2.skillCd = 6; h3.skillCd = 8
+    for i = 1, 30 do
+      local ang = (i / 30) * TAU
+      spawner.spawnEnemy(world, worldMod, i % 2 == 0 and "BASALT_GARGOYLE" or "RUNE_SCRIBE", p.x + cos(ang) * 235, p.y + sin(ang) * 190)
+    end
+    world.grid:rebuild(world.enemies)
+    world.seconds = 142; world.hordeSeconds = 82; world.nextBossIdx = 5; world.waveLevel = 5; world.kills = 214
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_gameplay_highlands_pickups" then
+    deps.startNewMatch("ALCHEMIST", { theme = "HIGHLANDS", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.orbitals = 2; p.auraLvl = 3
+    local pool = { "DULLAHAN_VANGUARD", "MAIDEN_THORNS", "MIRROR_BANSHEE", "CHAIN_FLAYER", "FORGE_PYREGUARD", "GRAVE_GORGON" }
+    for i = 1, 36 do
+      local ang = (i / 36) * TAU
+      local dist = 135 + (i % 4) * 44
+      spawner.spawnEnemy(world, worldMod, pool[((i - 1) % #pool) + 1], p.x + cos(ang) * dist, p.y + sin(ang) * dist, { isElite = (i % 10 == 0) })
+    end
+    world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 95, y = p.y + 40, radius = 42, life = 180, maxLife = 220, isAlchemist = true, isEvolved = true, damage = 15 }
+    world.acidPuddles[#world.acidPuddles + 1] = { x = p.x + 115, y = p.y + 55, radius = 36, life = 160, maxLife = 220, isAlchemist = true, isEvolved = false, damage = 12 }
+    world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 30, y = p.y - 110, radius = 38, life = 170, maxLife = 220, isFire = true, isIgnisStep = true, damage = 14 }
+    pickups.spawnGem(world, p.x - 55, p.y - 35, 2)
+    pickups.spawnGem(world, p.x - 25, p.y - 45, 4)
+    pickups.spawnGem(world, p.x + 15, p.y - 45, 15)
+    pickups.spawnGem(world, p.x + 55, p.y - 40, 80)
+    pickups.spawnDrop(world, p.x - 75, p.y + 90, "HEART", 1)
+    pickups.spawnDrop(world, p.x, p.y + 95, "MAGNET", 1)
+    pickups.spawnDrop(world, p.x + 75, p.y + 90, "CLOCK", 1)
+    pickups.spawnChest(world, p.x - 140, p.y - 75, true, "BOSS", { isResting = true })
+    pickups.spawnChest(world, p.x + 160, p.y - 65, false, "MINI_BOSS", { isResting = true })
+    world.grid:rebuild(world.enemies)
+    world.seconds = 230; world.hordeSeconds = 170; world.nextBossIdx = 5; world.waveLevel = 7; world.kills = 412
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_gameplay_blood_altar" then
+    deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.auraLvl = 2
+    local altar = worldEvents.spawnBloodAltar(world, p, 95, nil)
+    altar.state = "ACTIVE"; altar.timer = 6.4; altar.maxTimer = 10.0; altar.outOfCircleGrace = 1.5
+    for i = 1, 45 do
+      local ang = (i / 45) * TAU
+      local d = 155 + (i % 5) * 40
+      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "SHIELDED" or "ZOMBIE", altar.x + cos(ang) * d, altar.y + sin(ang) * d)
+    end
+    world.grid:rebuild(world.enemies)
+    world.seconds = 104; world.hordeSeconds = 104; world.waveLevel = 4; world.nextBossIdx = 5; world.kills = 162
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_gameplay_mobile" then
+    deps.startNewMatch("ALCHEMIST", { theme = "SANCTUARY", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.orbitals = 2
+    for i = 1, 36 do
+      local ang = (i / 36) * TAU
+      local dist = 115 + (i % 4) * 42
+      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "PLAGUE_APOTHECARY" or "TOLL_BELLRINGER", p.x + cos(ang) * dist, p.y + sin(ang) * dist)
+    end
+    pickups.spawnChest(world, p.x + 85, p.y - 120, true, "BOSS")
+    pickups.spawnGem(world, p.x - 45, p.y + 45, 15)
+    world.grid:rebuild(world.enemies)
+    input.stick.active = true; input.stick.mode = "floating"
+    input.stick.startX, input.stick.startY = 82, 710; input.stick.curX, input.stick.curY = 122, 682
+    input.stick.normMag = 0.85; input.x, input.y = 0.72, -0.68
+    world.seconds = 195; world.hordeSeconds = 135; world.nextBossIdx = 5; world.waveLevel = 6; world.kills = 310
+    p.iFrames = 999999
+    return true
+
+  -- Boss Scenarios
+  elseif scene == "v1_boss1_intro" then
+    deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.vx = 0; p.vy = 0
+    local boss = spawner.spawnBoss(world, p, 1, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 1
+    boss.x = p.x + 150; boss.y = p.y - 45; boss.facing = -1
+    boss.actionState = "SPAWN_INTRO"
+    boss.introTimer = 110
+    boss.sfxAct1 = true; boss.sfxAct2 = true; boss.sfxAct3 = true
+    boss.hasTriggeredTitle = true
+    boss.titleTimer = 140
+    boss.titleMaxTimer = 180
+    barks.clear(world)
+    world.waveAnnouncement = nil
+    world.lastAnnouncedWaveIndex = world.waveLevel or 1
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss1_combat" then
+    deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.auraLvl = 3; p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 1, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 1
+    boss.actionState = "CHASE"; boss.isTargetable = true
+    boss.isEnraged = true; boss.hasEnraged = true; boss.hp = floor(boss.maxHp * 0.36)
+    boss.x = p.x + 150; boss.y = p.y - 35; boss.facing = -1
+    boss.titleTimer = 0
+    bossHazards.addTelegraph(world, { type = "SCYTHE_CLEAVE", x = boss.x, y = boss.y, angle = math.pi * 0.9, radius = 155, arcHalf = math.pi * 0.38, timer = 40, maxTimer = 60, damage = 45, color = "#ff4757" })
+    bossHazards.addTelegraph(world, { type = "MIST_DASH_LANE", x = boss.x, y = boss.y + 45, angle = math.pi, length = 280, width = 68, timer = 22, maxTimer = 40 })
+    barks.trigger(world, 1, "ENRAGE", nil)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_monolith" then
+    deps.startNewMatch("ALCHEMIST", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.orbitals = 2
+    p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "PROPAGATING_SURGE"; boss.actionTimer = 32; boss.surgeMaxTimer = 41; boss.maxActionTimer = 41
+    boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.phase = 2; boss.isEnraged = true
+    boss.enrageBarkSent = true
+    boss.hp = floor(boss.maxHp * 0.48)
+    boss.x = p.x + 160; boss.y = p.y - 20; boss.facing = -1
+    boss.titleTimer = 0
+    for i, o in ipairs(boss.orbitals or {}) do
+      local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.9
+      o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
+      o.x = boss.x + math.cos(ang) * 114
+      o.y = boss.y + math.sin(ang) * 114
+    end
+    boss.thermalVents[1] = { x = p.x - 120, y = p.y + 70, radius = 32, life = 500, maxLife = 660, active = true, pulsePhase = 0 }
+    bossHazards.addTelegraph(world, { type = "FALLING_ROCK", x = p.x - 95, y = p.y - 80, radius = 44, timer = 16, maxTimer = 52, damage = 65 })
+    bossHazards.addTelegraph(world, { type = "FISSURE_NODE", x = p.x - 45, y = p.y + 100, originX = boss.x, originY = boss.y, radius = 30, timer = 22, maxTimer = 52, damage = 57 })
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss3_reaper" then
+    deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.evolvedSword = true; p.orbitals = 3
+    world.props = {}
+    world.gems = {}
+    local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 3
+    boss.actionState = "DEATH_TOLL_ACTIVE"; boss.isTargetable = true
+    boss.hasEnraged = true; boss.isEnraged = true; boss.isPhase3 = true; boss.hasDualScythes = true
+    boss.enrageBarkSent = true; boss.phase3BarkSent = true
+    boss.hp = floor(boss.maxHp * 0.16)
+    boss.x = p.x + 165; boss.y = p.y - 25; boss.facing = -1
+    boss.titleTimer = 0
+    boss.scytheAngle = 0.4; boss.scytheTargetAngle = 0.4; boss.prevScytheAngle = 0.4
+    boss.wingSpan = 0.20; boss.wingTargetSpan = 0.20; boss.wingFlap = 0
+    boss.floatBob = 0; boss.jawDrop = 0; boss.jawTarget = 0; boss.tilt = 0; boss.tiltTarget = 0
+    for i, l in ipairs(boss.lanterns or {}) do
+      local ang = ((i - 1) / math.max(1, #boss.lanterns)) * (math.pi * 2)
+      l.orbitAngle = ang; l.angle = ang; l.dist = 110; l.sway = 0
+      l.x = boss.x + math.cos(ang) * 110
+      l.y = boss.y + math.sin(ang) * 110 * 0.48
+      l.isTargetable = true; l.active = true; l.orbitalHitCd = 99
+    end
+    boss.orbitalHitCd = 99
+    boss.deathToll = { chimesLeft = 1, nextChimeTimer = 40, rings = { { x = boss.x, y = boss.y, r = 165, maxR = 680, safeOffset = 0.6 } } }
+    boss.soulWells = { { x = p.x - 90, y = p.y + 65, radius = 44, fuse = 25, maxFuse = 44, detonated = false } }
+    bossHazards.addBossProjectile(world, { type = "SOUL_SCYTHE", x = p.x - 60, y = p.y - 90, vx = 3.5, vy = 2.0, radius = 20, damage = 55, life = 90, maxLife = 140, angle = 0.8 })
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss4_sovereign" then
+    deps.startNewMatch("MAGE", { theme = "ABYSS", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    local b4Mod = require("src.entities.bosses.abyssSovereign")
+    p.evolvedStaff = true; p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 4, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 4
+    boss.x = 0; boss.y = 0; boss.arenaCenterX = 0; boss.arenaCenterY = 0
+    boss.arenaRadius = 520; boss.targetArenaRadius = 520; boss.phase = 2; boss.hasTriggeredPhase2 = true; boss.isEnraged = true
+    boss.enrageBarkSent = true
+    boss.hp = floor(boss.maxHp * 0.54)
+    world.arenaBounds = { type = "circle", cx = 0, cy = 0, radius = 520 }
+    abyssArena.setState(0, 0, 520, 2)
+    p.x = 185; p.y = 110; p.vx = 0; p.vy = 0
+    boss.actionState = "CASTING"; boss.currentSkill = "VOID_CRUCIFIX"; boss.stateTimer = 110; boss.castMax = 145
+    boss.beamAngle = 0; boss.beamDir = 1; boss.crucifixAngle = 0; boss.inversionFlashTimer = 0
+    boss.isTargetable = true; boss.titleTimer = 0; boss.eyeAperture = 1.0; boss.idleBlend = 0.0; boss.tentacleExtension = 1.0
+    -- HTML5 init.js starts with anchors = []; clear spawned anchors in parity snapshot
+    if boss.anchors then
+      for i = #world.enemies, 1, -1 do
+        if world.enemies[i].isBossSubTarget then table.remove(world.enemies, i) end
+      end
+      boss.anchors = {}
+    end
+    boss.activeAnchorsCount = 0; boss.damageMitigation = 0
+    b4Mod.beginArenaPattern(boss, p, "ECLIPSE_SECTORS")
+    boss.currentSkill = "VOID_CRUCIFIX"
+    boss.healingZones = { { x = -140, y = 140, radius = 73, life = 320, maxLife = 420, pulseTimer = 24, tickAcc = 0, playerInside = false } }
+    if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss4_death" then
+    deps.startNewMatch("KNIGHT", { theme = "ABYSS", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.evolvedHammer = true; p.x = 120; p.y = 85; p.vx = 0; p.vy = 0
+    local boss = spawner.spawnBoss(world, p, 4, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 4
+    boss.x = 0; boss.y = 0; boss.arenaCenterX = 0; boss.arenaCenterY = 0
+    boss.arenaRadius = 560; boss.targetArenaRadius = 560
+    boss.phase = 3; boss.hp = 0; boss.actionState = "DEATH_COLLAPSE"
+    boss.isEnraged = true; boss.enrageBarkSent = true
+    boss.defeatMaxTimer = 540; boss.defeatTimer = 210; boss.defeatProgress = 1 - 210 / 540
+    boss.victoryBlastDone = true; boss.damageMitigation = 0; boss.titleTimer = 0
+    if boss.anchors then
+      for i = #world.enemies, 1, -1 do
+        if world.enemies[i].isBossSubTarget then table.remove(world.enemies, i) end
+      end
+      boss.anchors = {}
+    end
+    boss.activeAnchorsCount = 0; boss.healingZones = {}; boss.arenaPattern = nil
+    world.bossShockwaves = {}
+    if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+    world.arenaBounds = { type = "circle", cx = 0, cy = 0, radius = 560 }
+    abyssArena.setState(0, 0, 560, 3)
+    p.iFrames = 999999
+    return true
+
+  -- Modals & Death Scenarios
+  elseif scene == "v1_modal_levelup_desktop" or scene == "v1_modal_levelup_mobile" then
+    local isMob = (scene == "v1_modal_levelup_mobile")
+    deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 5; p.rerolls = 2; p.auraLvl = 2
+    for i = 1, 24 do
+      local ang = (i / 24) * TAU
+      spawner.spawnEnemy(world, worldMod, "ZOMBIE", p.x + cos(ang) * 200, p.y + sin(ang) * 200)
+    end
+    world.grid:rebuild(world.enemies)
+    world.pendingLevelUps = 2
+    world.isLevelUpOpen = true
+    local upg = worldMod.UPGRADES
+    local ids = isMob and { "crit", "hammer_impact", "dmg" } or { "dmg", "armor", "frost_passive" }
+    local picked = {}
+    for _, wantId in ipairs(ids) do
+      for _, c in ipairs(upg.upgrades or {}) do
+        if c.id == wantId then picked[#picked + 1] = c; break end
+      end
+    end
+    world.levelUpChoices = picked
+    if levelUpModal and levelUpModal.setDeterministicTime then
+      levelUpModal.setDeterministicTime(2.0)
+    end
+    return true
+
+  elseif scene == "v1_modal_chest" then
+    deps.startNewMatch("ROGUE", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    playerMod.applyUpgradeEffect("sword_extra", p)
+    playerMod.applyUpgradeEffect("sword_extra", p)
+    playerMod.applyUpgradeEffect("sword_extra", p)
+    playerMod.applyUpgradeEffect("wings", p)
+    p.evolvedSword = false
+    chestModal.open(world, p, playerMod, "BOSS", nil, cam, progression, nil, worldMod, {
+      skipStats = true,
+      deterministicRewards = {
+        {
+          id = "evolved_sword",
+          iconKey = "evolved_sword",
+          title = "Lâmina Dimensional",
+          badge = "Evolução Suprema",
+          subLabel = "PODER MÁXIMO • TRANSCENDÊNCIA",
+          desc = "Fusão: Lâminas Espirituais + Asas do Vento! Dispara espadas espaciais gigantes com perfuração quádrupla.",
+          isLegendary = true,
+          isEvolution = true,
+        },
+        {
+          id = "orbitals",
+          iconKey = "orbitals",
+          title = "Bíblias Protetoras",
+          badge = "Bíblias",
+          deltaLines = { "Bíblias: 1 → 2" },
+          desc = "Bíblias giram ao seu redor, causando dano e empurrando inimigos.",
+          isLegendary = false,
+          hasLiveDelta = true,
+        },
+        {
+          id = "armor",
+          iconKey = "armor",
+          title = "Armadura Rúnica",
+          badge = "Passiva",
+          deltaLines = { "Vida máxima: 65 → 95", "Vida atual: 65 → 95" },
+          desc = "Aumenta sua vida máxima e sua vida atual.",
+          isLegendary = false,
+          hasLiveDelta = true,
+        },
+      }
+    })
+    chestModal.setDeterministicTime(world, 1.4, 3, false, true)
+    return true
+
+  elseif scene == "v1_dropped_chests_all_tiers" then
+    deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    world.enemies = {}
+    world.props = {}
+    world.gems = {}
+    world.drops = {}
+    pickups.spawnChest(world, p.x - 95, p.y - 50, false, "MINI_BOSS", { isResting = true })
+    pickups.spawnChest(world, p.x,      p.y - 50, true,  "BOSS", { isResting = true })
+    pickups.spawnChest(world, p.x + 95, p.y - 50, true,  "LEGENDARY_ALTAR", { isResting = true })
+    world.seconds = 120; world.hordeSeconds = 120; world.waveLevel = 3; world.kills = 80
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_modal_chest_miniboss" then
+    deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    chestModal.open(world, p, playerMod, "MINI_BOSS", nil, cam, progression, nil, worldMod, {
+      skipStats = true,
+      deterministicRewards = {
+        {
+          id = "dmg",
+          iconKey = "dmg",
+          title = "Lâmina Afiada",
+          badge = "Passiva",
+          deltaLines = { "Dano base: 18 → 23" },
+          desc = "Aumenta o dano de todas as suas armas e projéteis.",
+          isLegendary = false,
+          hasLiveDelta = true,
+        },
+        {
+          id = "wings",
+          iconKey = "wings",
+          title = "Asas do Vento",
+          badge = "Passiva",
+          deltaLines = { "Velocidade: 100% → 112%" },
+          desc = "Aumenta sua velocidade de movimento na arena.",
+          isLegendary = false,
+          hasLiveDelta = true,
+        },
+      }
+    })
+    chestModal.setDeterministicTime(world, 1.6, 2, true, false)
+    return true
+
+  elseif scene == "v1_modal_chest_altar" then
+    deps.startNewMatch("MAGE", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    chestModal.open(world, p, playerMod, "LEGENDARY_ALTAR", nil, cam, progression, nil, worldMod, {
+      skipStats = true,
+      deterministicRewards = {
+        {
+          id = "evolved_staff",
+          iconKey = "evolved_staff",
+          title = "Cajado Astral",
+          badge = "Evolução Suprema",
+          subLabel = "PODER MÁXIMO • TRANSCENDÊNCIA",
+          desc = "Fusão lendária que invoca rajadas arcanas guiadas em cadeia.",
+          isLegendary = true,
+          isEvolution = true,
+        },
+        {
+          id = "crit",
+          iconKey = "crit",
+          title = "Olho Carmesim",
+          badge = "Passiva",
+          deltaLines = { "Chance crítica: 10% → 18%" },
+          desc = "Aumenta a chance de golpes críticos devastadores.",
+          isLegendary = false,
+          hasLiveDelta = true,
+        },
+        {
+          id = "blood_tribute",
+          iconKey = "blood_tribute",
+          title = "Tributo do Sangue Ancestral",
+          badge = "Dádiva de Sangue",
+          deltaLines = { "Vida Total & +40 Ouro" },
+          desc = "O altar consagra sua vitória: restaura sua vida ao máximo e concede almas persistentes.",
+          isLegendary = true,
+          hasLiveDelta = true,
+        },
+      }
+    })
+    chestModal.setDeterministicTime(world, 1.6, 3, true, false)
+    return true
+
+  elseif scene == "v1_modal_chest_mobile" then
+    deps.startNewMatch("ROGUE", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    chestModal.open(world, p, playerMod, "BOSS", nil, cam, progression, nil, worldMod, {
+      skipStats = true,
+      deterministicRewards = {
+        {
+          id = "evolved_sword",
+          iconKey = "evolved_sword",
+          title = "Lâmina Dimensional",
+          badge = "Evolução Suprema",
+          subLabel = "PODER MÁXIMO • TRANSCENDÊNCIA",
+          desc = "Fusão: Lâminas Espirituais + Asas do Vento! Dispara espadas espaciais gigantes com perfuração quádrupla.",
+          isLegendary = true,
+          isEvolution = true,
+        },
+        {
+          id = "orbitals",
+          iconKey = "orbitals",
+          title = "Bíblias Protetoras",
+          badge = "Bíblias",
+          deltaLines = { "Bíblias: 1 → 2" },
+          desc = "Bíblias giram ao seu redor, causando dano e empurrando inimigos.",
+          isLegendary = false,
+          hasLiveDelta = true,
+        },
+        {
+          id = "armor",
+          iconKey = "armor",
+          title = "Armadura Rúnica",
+          badge = "Passiva",
+          deltaLines = { "Vida máxima: 65 → 95", "Vida atual: 65 → 95" },
+          desc = "Aumenta sua vida máxima e sua vida atual.",
+          isLegendary = false,
+          hasLiveDelta = true,
+        },
+      }
+    })
+    chestModal.setDeterministicTime(world, 1.6, 3, true, false)
+    return true
+
+  elseif scene == "v1_modal_pause_desktop" then
+    deps.startNewMatch("KNIGHT", { theme = "DESERT", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 9; p.auraLvl = 4; p.orbitals = 2
+    playerMod.applyUpgradeEffect("hammer_crush", p)
+    playerMod.applyUpgradeEffect("hammer_crush", p)
+    playerMod.applyUpgradeEffect("dmg", p)
+    playerMod.applyUpgradeEffect("armor", p)
+    playerMod.applyUpgradeEffect("wings", p)
+    playerMod.applyUpgradeEffect("crit", p)
+    world.seconds = 214; world.waveLevel = 7; world.kills = 482
+    pauseModal.open(world, nil)
+    if pauseModal.setDeterministicTime then pauseModal.setDeterministicTime(2.0) end
+    return true
+
+  elseif scene == "v1_modal_pause_mobile" then
+    deps.startNewMatch("ROGUE", { theme = "DESERT", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 7; world.seconds = 145; world.waveLevel = 5; world.kills = 260
+    pauseModal.open(world, nil)
+    pauseModal.setTab("settings")
+    if pauseModal.setDeterministicTime then pauseModal.setDeterministicTime(2.0) end
+    return true
+
+  elseif scene == "v1_hero_death_cinematic" then
+    deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 8
+    for i = 1, 18 do
+      local a = (i / 18) * TAU
+      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "BAT" or "ZOMBIE", cos(a) * 145, sin(a) * 145)
+    end
+    world.grid:rebuild(world.enemies)
+    deathAnimation.start(world, p, cam, nil)
+    for _ = 1, 84 do
+      deathAnimation.update(world, p, cam, 1.0, nil)
+    end
+    return true
+
+  elseif scene == "v1_modal_gameover" then
+    progression.resetInMemory()
+    deps.startNewMatch("MAGE", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 11; world.seconds = 285; world.waveLevel = 8; world.kills = 717; world.goldEarned = 236
+    playerMod.applyUpgradeEffect("dmg", p)
+    p.hp = 0
+    world.killerInfo = { id = "BOSS_1", name = "Lorde Vampírico", category = "BOSS", attackSource = "FOICE CARMESIM", damage = 68, pctHp = 92, color = "#8e44ad" }
+    world.isGameOver = true
+    deps.finalizeRunEnd(false)
+    if gameOverModal then
+      if gameOverModal.setVerdictIndex then gameOverModal.setVerdictIndex(66) end
+      if gameOverModal.setDeterministicTime then gameOverModal.setDeterministicTime(3.30) end
+    end
+    return true
+
+  elseif scene == "v1_modal_gameover_zombie" then
+    progression.resetInMemory()
+    deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 4; world.seconds = 53; world.waveLevel = 2; world.kills = 106; world.goldEarned = 42
+    p.hp = 0
+    world.killerInfo = { id = "ZOMBIE", name = "Zumbi Operário", category = "HORDE", variant = 0, attackSource = "MELEE", damage = 20, pctHp = 10, color = "#2ecc71" }
+    world.isGameOver = true
+    world.runResult = { isNewRecord = false, newlyUnlocked = {}, score = 120 }
+    if gameOverModal then
+      if gameOverModal.setVerdictIndex then gameOverModal.setVerdictIndex(12) end
+      if gameOverModal.setDeterministicTime then gameOverModal.setDeterministicTime(3.55) end
+    end
+    return true
+
+  elseif scene == "v1_modal_victory" then
+    deps.startNewMatch("KNIGHT", { theme = "ABYSS", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 24; world.seconds = 560; world.waveLevel = 10; world.kills = 2140; world.goldEarned = 920
+    p.evolvedHammer = true; p.evolvedAura = true; p.auraLvl = 5; p.hasArmorPassive = true; p.critChance = 0.25
+    playerMod.applyUpgradeEffect("armor", p)
+    playerMod.applyUpgradeEffect("crit", p)
+    world.bossesDefeatedThisRun = { [1] = true, [2] = true, [3] = true, [4] = true }
+    world.victoryOverlay = true
+    world.isVictory = true
+    deps.finalizeRunEnd(true)
+    world.victoryInputLockTimer = 0
+    if victoryModal then
+      if victoryModal.setDeterministicTime then victoryModal.setDeterministicTime(2.5) end
+      if victoryModal.setHonorsOpen then victoryModal.setHonorsOpen(false) end
+    end
+    return true
+  end
+
+  return false
+end
+
+function qa.stepParityScript(scene, frame, deps)
+  if not qa.isParityScenario(scene) then return false end
+  local input = deps.input
+  local p = deps.playerMod.player
+  local world = deps.getWorld()
+
+  if scene == "v1_gameplay_horde_desktop"
+    or scene == "v1_gameplay_desert_miniboss"
+    or scene == "v1_gameplay_highlands_pickups"
+    or scene == "v1_gameplay_blood_altar" then
+    input.x = math.cos(frame * 0.04) * 0.55
+    input.y = math.sin(frame * 0.04) * 0.55
+    if p then p.iFrames = 999999; p.hp = p.maxHp end
+    if frame == 32 and world then
+      deps.playerMod.triggerSkill(nil, deps.cam, input, nil, world.bullets, world.enemies)
+    end
+  elseif scene == "v1_gameplay_mobile" then
+    if p then p.iFrames = 999999; p.hp = p.maxHp end
+    if frame == 32 and world then
+      deps.playerMod.triggerSkill(nil, deps.cam, input, nil, world.bullets, world.enemies)
+    end
+  elseif scene == "v1_boss1_intro" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    -- Keep boss in SPAWN_INTRO cinematic matching capture_original.mjs
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      world.waveAnnouncement = nil
+      if world.currentBoss and p then
+        local b = world.currentBoss
+        b.actionState = "SPAWN_INTRO"
+        b.introTimer = 110
+        b.x = p.x + 150; b.y = p.y - 45; b.facing = -1
+        b.titleTimer = 140
+        b.titleMaxTimer = 180
+      end
+    end
+  elseif scene == "v1_boss2_monolith" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      p.orbitalAngle = 0
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.actionState = "PROPAGATING_SURGE"; b.actionTimer = 32; b.surgeMaxTimer = 41; b.maxActionTimer = 41
+        b.x = (p and p.x or 0) + 160; b.y = (p and p.y or 0) - 20; b.facing = -1
+        b.hp = math.floor(b.maxHp * 0.48)
+        b.enrageBarkSent = true
+        for i, o in ipairs(b.orbitals or {}) do
+          o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
+          local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.9
+          o.angle = ang; o.orbitAngle = ang; o.dist = 114
+          o.x = b.x + math.cos(ang) * 114
+          o.y = b.y + math.sin(ang) * 114
+        end
+        if b.thermalVents and b.thermalVents[1] then
+          b.thermalVents[1].life = 500; b.thermalVents[1].active = true
+        end
+      end
+      for _, tel in ipairs(world.bossTelegraphs or {}) do
+        if tel.type == "FALLING_ROCK" then tel.timer = 16
+        elseif tel.type == "FISSURE_NODE" then tel.timer = 22 end
+      end
+    end
+  elseif scene == "v1_boss3_reaper" then
+    -- Freeze pose/effects to match HTML5 capture_original.mjs (isPaused=true snapshot) while running live FPS
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b and p then
+        b.x = p.x + 165; b.y = p.y - 25; b.facing = -1
+        b.actionState = "DEATH_TOLL_ACTIVE"; b.titleTimer = 0
+        b.hasEnraged = true; b.isEnraged = true; b.isPhase3 = true; b.hasDualScythes = true
+        b.enrageBarkSent = true; b.phase3BarkSent = true
+        b.scytheAngle = 0.4; b.scytheTargetAngle = 0.4; b.prevScytheAngle = 0.4; b.crankAngle = 0
+        b.wingSpan = 0.20; b.wingTargetSpan = 0.20; b.wingFlap = 0
+        b.floatBob = 0; b.jawDrop = 0; b.jawTarget = 0; b.tilt = 0; b.tiltTarget = 0
+        b.ghostTrail = {}; b.orbitalHitCd = 99
+        for i, l in ipairs(b.lanterns or {}) do
+          local ang = ((i - 1) / math.max(1, #b.lanterns)) * (math.pi * 2)
+          l.orbitAngle = ang; l.angle = ang; l.dist = 110; l.sway = 0; l.orbitalHitCd = 99
+          l.x = b.x + math.cos(ang) * 110
+          l.y = b.y + math.sin(ang) * 110 * 0.48
+        end
+        b.deathToll = { chimesLeft = 1, nextChimeTimer = 40, rings = { { x = b.x, y = b.y, r = 165, maxR = 680, safeOffset = 0.6 } } }
+        b.soulWells = { { x = p.x - 90, y = p.y + 65, radius = 44, fuse = 25, maxFuse = 44, detonated = false } }
+      end
+      if world.bossProjectiles and world.bossProjectiles[1] and p then
+        local bp = world.bossProjectiles[1]
+        bp.x = p.x - 60; bp.y = p.y - 90; bp.vx = 0; bp.vy = 0; bp.angle = 0.8; bp.life = 90
+      end
+    end
+  elseif scene == "v1_boss1_combat" then
+    input.x = math.cos(frame * 0.04) * 0.45
+    input.y = math.sin(frame * 0.04) * 0.45
+    if p then p.iFrames = 999999; p.hp = p.maxHp end
+  elseif scene == "v1_boss4_sovereign" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = 185; p.y = 110; p.vx = 0; p.vy = 0; p.orbitalAngle = 0
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.x = 0; b.y = 0; b.phase = 2; b.hp = math.floor(b.maxHp * 0.54)
+        b.actionState = "CASTING"; b.currentSkill = "VOID_CRUCIFIX"
+        b.beamAngle = 0; b.beamDir = 1; b.stateTimer = 110; b.castMax = 145
+        b.inversionFlashTimer = 0; b.titleTimer = 0; b.enrageBarkSent = true
+        b.eyeAperture = 1.0; b.idleBlend = 0.0; b.tentacleExtension = 1.0
+        b.pupilX = 0; b.pupilY = 0; b.nictitatingProgress = 0
+        b.anchors = {}; b.activeAnchorsCount = 0; b.damageMitigation = 0
+        if b.arenaPattern then b.arenaPattern.elapsed = 0; b.arenaPattern.active = false end
+        if b.healingZones and b.healingZones[1] then
+          b.healingZones[1].life = 320; b.healingZones[1].maxLife = 420
+        end
+      end
+    end
+  elseif scene == "v1_boss4_death" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = 120; p.y = 85; p.vx = 0; p.vy = 0
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.x = 0; b.y = 0; b.phase = 3; b.hp = 0; b.actionState = "DEATH_COLLAPSE"
+        b.defeatMaxTimer = 540; b.defeatTimer = 210; b.defeatProgress = 1 - 210 / 540
+        b.victoryBlastDone = true; b.damageMitigation = 0
+        b.titleTimer = 0; b.anchors = {}; b.activeAnchorsCount = 0; b.healingZones = {}; b.arenaPattern = nil
+        world.bossShockwaves = {}
+      end
+    end
+  end
+  return true
+end
+
+return qa

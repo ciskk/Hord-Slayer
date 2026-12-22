@@ -1,0 +1,271 @@
+-- Player & Enemy Projectiles system with SpatialGrid collision checks
+local graphicsQuality = require("src.core.graphicsQuality")
+local kaelUlt = require("src.render.kaelUlt")
+local arenaObstacles = require("src.world.arenaObstacles")
+
+local M = {}
+
+local sqrt = math.sqrt
+local max = math.max
+local min = math.min
+
+local lastObstacleSfxTime = 0
+
+local function handleObstacleImpact(world, player, combat, audioMod, hx, hy, mat, nx, ny)
+  if combat then
+    if combat.addObstacleImpactParticles then
+      combat.addObstacleImpactParticles(world, hx, hy, mat, nx, ny)
+    elseif combat.addHitParticles then
+      combat.addHitParticles(world, hx, hy, (mat == "wood") and "#6d5839" or ((mat == "iron") and "#ffd166" or "#b7b2a3"), 4)
+    end
+  end
+  if audioMod and audioMod.play and player and love and love.timer then
+    local now = love.timer.getTime()
+    if (now - lastObstacleSfxTime) >= 0.07 then
+      local dx, dy = hx - (player.x or 0), hy - (player.y or 0)
+      if dx * dx + dy * dy <= 520 * 520 then
+        lastObstacleSfxTime = now
+        audioMod.play((mat == "iron") and "blade_hit" or "hit", 0.24)
+      end
+    end
+  end
+end
+
+local function pushTrailPoint(b, maxLen)
+  if maxLen <= 0 then
+    if b.trail then
+      for k = #b.trail, 1, -1 do b.trail[k] = nil end
+    end
+    return
+  end
+  if not b.trail then b.trail = {} end
+  while #b.trail > maxLen do table.remove(b.trail) end
+  local pt
+  if #b.trail >= maxLen then
+    pt = table.remove(b.trail)
+  else
+    pt = {}
+  end
+  pt.x = b.x
+  pt.y = b.y
+  table.insert(b.trail, 1, pt)
+end
+
+function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
+  if not world or not player then return end
+  local grid = world.grid
+  local enemies = world.enemies
+
+  local theme = world.arenaTheme
+  local checkObs = arenaObstacles.isThemeEnabled(theme)
+
+  -- 1. Player bullets (STAFF, SWORD, POTION, HAMMER_SLAM visual)
+  local bullets = world.bullets
+  for i = #bullets, 1, -1 do
+    local b = bullets[i]
+    b.life = (b.life or 0) - dt60
+
+    if b.type == "STAFF" then
+      local maxTrail = graphicsQuality.isPerformance() and 4 or (b.isEvolved and 12 or 9)
+      b.trailAcc = (b.trailAcc or 0) + dt60
+      if b.trailAcc >= 1.0 then
+        b.trailAcc = b.trailAcc - 1.0
+        pushTrailPoint(b, maxTrail)
+      end
+      local prevX, prevY = b.x, b.y
+      b.x = b.x + (b.vx or 0) * dt60
+      b.y = b.y + (b.vy or 0) * dt60
+
+      local br = b.radius or 9
+      if checkObs then
+        local hitObs, hx, hy, mat, nx, ny = arenaObstacles.testBulletHit(theme, b.x, b.y, prevX, prevY, br * 0.65)
+        if hitObs then
+          handleObstacleImpact(world, player, combat, audioMod, hx, hy, mat, nx, ny)
+          b.life = 0
+        end
+      end
+      if b.life > 0 then
+      local buf, n = grid:getNeighborIndices(b.x, b.y, br + 32)
+      for k = 1, n do
+        local e = enemies[buf[k]]
+        if e and not e.dead and e.hp > 0 and (not b.hitIds or not b.hitIds[e]) and e.isTargetable ~= false then
+          local dx = e.x - b.x
+          local dy = e.y - b.y
+          local rSum = br + (e.radius or 12)
+          if dx * dx + dy * dy <= rSum * rSum then
+            if b.hitIds then b.hitIds[e] = true end
+            local dmg = b.damage or (player.damage * 1.25)
+            local isCrit = false
+            if (player.kaelCritBuffTimer or 0) > 0 or (player.invisTimer or 0) > 0 or math.random() < (player.critChance or 0.1) then
+              isCrit = true
+              dmg = dmg * (player.critMult or 1.5)
+            else
+              dmg = dmg * (player.nonCritDamageMult or 1.0)
+            end
+            local d = max(1, sqrt((b.vx or 1)^2 + (b.vy or 0)^2))
+            combat.applyFireBurn(e, 180, (player.damage or 45) * (b.isEvolved and 0.50 or 0.35), isCrit)
+            combat.applyEnemyDamage(world, player, e, dmg, b.knockback or 4.5, (b.vx or 0) / d, (b.vy or 0) / d, isCrit, audioMod, "STAFF", onDeathFn)
+            if audioMod and audioMod.play then audioMod.play("fire_hit") end
+            b.pierce = (b.pierce or 1) - 1
+            if b.pierce <= 0 then
+              b.life = 0
+              break
+            end
+          end
+        end
+      end
+      end
+
+    elseif b.type == "SWORD" then
+      b.trailAcc = (b.trailAcc or 0) + dt60
+      if b.trailAcc >= 1.0 then
+        b.trailAcc = b.trailAcc - 1.0
+        pushTrailPoint(b, 5)
+      end
+      local prevX, prevY = b.x, b.y
+      b.x = b.x + (b.vx or 0) * dt60
+      b.y = b.y + (b.vy or 0) * dt60
+      local br = b.radius or 7
+      if checkObs then
+        local hitObs, hx, hy, mat, nx, ny = arenaObstacles.testBulletHit(theme, b.x, b.y, prevX, prevY, br * 0.65)
+        if hitObs then
+          handleObstacleImpact(world, player, combat, audioMod, hx, hy, mat, nx, ny)
+          b.life = 0
+        end
+      end
+      if b.life > 0 then
+      local buf, n = grid:getNeighborIndices(b.x, b.y, br + 32)
+      for k = 1, n do
+        local e = enemies[buf[k]]
+        if e and not e.dead and e.hp > 0 and (not b.hitIds or not b.hitIds[e]) and e.isTargetable ~= false then
+          local dx = e.x - b.x
+          local dy = e.y - b.y
+          local rSum = br + (e.radius or 12)
+          if dx * dx + dy * dy <= rSum * rSum then
+            if b.hitIds then b.hitIds[e] = true end
+            local dmg = b.damage or (player.damage * 1.1)
+            local isCrit = false
+            if (player.kaelCritBuffTimer or 0) > 0 or (player.invisTimer or 0) > 0 or math.random() < (player.critChance or 0.1) then
+              isCrit = true
+              dmg = dmg * (player.critMult or 1.5)
+            else
+              dmg = dmg * (player.nonCritDamageMult or 1.0)
+            end
+            local d = max(1, sqrt((b.vx or 1)^2 + (b.vy or 0)^2))
+            combat.applyEnemyDamage(world, player, e, dmg, b.knockback or 4.5, (b.vx or 0) / d, (b.vy or 0) / d, isCrit, audioMod, "SWORD", onDeathFn)
+            if b.isSpectral or (player.invisTimer or 0) > 0 then
+              kaelUlt.addKaelHitFissure(e.x, e.y, b.angle or 0)
+              combat.addHitParticles(world, b.x, b.y, "#f3e8ff", 3)
+              combat.addHitParticles(world, b.x, b.y, "#38bdf8", 3)
+            end
+            if audioMod and audioMod.play then audioMod.play("blade_hit") end
+            b.pierce = (b.pierce or 1) - 1
+            if b.pierce <= 0 then
+              b.life = 0
+              break
+            end
+          end
+        end
+      end
+      end
+
+    elseif b.type == "POTION" then
+      b.trailAcc = (b.trailAcc or 0) + dt60
+      if b.trailAcc >= 1.0 then
+        b.trailAcc = b.trailAcc - 1.0
+        pushTrailPoint(b, 5)
+      end
+      b.x = b.x + (b.vx or 0) * dt60
+      b.y = b.y + (b.vy or 0) * dt60
+      b.vy = (b.vy or 0) + (b.gravity or 0.24) * dt60
+      b.angle = (b.angle or 0) + 0.18 * dt60
+      if b.life <= 0 then
+        local sx = b.targetX or b.x
+        local sy = b.targetY or b.y
+        local pr = b.puddleRadius or 52
+        local pdur = b.puddleDuration or 280
+        local dmg = b.damage or (player.damage * 0.65)
+        -- Initial shatter AoE
+        local buf, n = grid:getNeighborIndices(sx, sy, pr + 25)
+        for k = 1, n do
+          local e = enemies[buf[k]]
+          if e and not e.dead and e.hp > 0 and e.isTargetable ~= false then
+            local dx = e.x - sx
+            local dy = e.y - sy
+            if dx * dx + dy * dy <= (pr + (e.radius or 12))^2 then
+              e.acidStacks = min(5, (e.acidStacks or 0) + 1)
+              e.acidStackTimer = 200
+              e.acidBurnTimer = max(e.acidBurnTimer or 0, 180)
+              e.acidBurnDps = max(e.acidBurnDps or 0, dmg * 0.6)
+              combat.applySlow(e, player, 75)
+              local potMult = (e.baseType == "LITOCISTO") and 4.0 or 1.0
+              combat.applyEnemyDamage(world, player, e, dmg * potMult, 1.5, 0, 0, nil, audioMod, "POTION", onDeathFn)
+            end
+          end
+        end
+        if world.acidPuddles then
+          world.acidPuddles[#world.acidPuddles + 1] = {
+            x = sx,
+            y = sy,
+            radius = pr,
+            life = pdur,
+            maxLife = pdur,
+            damage = dmg * 0.40,
+            tickTimer = 0,
+            isFire = false,
+            isAlchemist = true,
+            isEvolved = b.isEvolved,
+          }
+        end
+        combat.addHitParticles(world, sx, sy, b.isEvolved and "#d6a2e8" or "#9b59b6", 7)
+        if audioMod and audioMod.play then audioMod.play("potion_shatter") end
+      end
+    end
+
+    if b.life <= 0 then
+      table.remove(bullets, i)
+    end
+  end
+
+  -- 2. Enemy / Miniboss / Boss bullets -> routed through combat.applyPlayerDamage!
+  local ebList = world.enemyBullets
+  local pr = player.radius or 14
+  for i = #ebList, 1, -1 do
+    local eb = ebList[i]
+    local prevX, prevY = eb.x, eb.y
+    eb.x = eb.x + (eb.vx or 0) * dt60
+    eb.y = eb.y + (eb.vy or 0) * dt60
+    eb.life = (eb.life or 120) - dt60
+
+    if checkObs and eb.life > 0 then
+      local hitObs, hx, hy, mat, nx, ny = arenaObstacles.testBulletHit(theme, eb.x, eb.y, prevX, prevY, (eb.radius or 5) * 0.7)
+      if hitObs then
+        handleObstacleImpact(world, player, combat, audioMod, hx, hy, mat, nx, ny)
+        eb.life = 0
+      end
+    end
+
+    if eb.life > 0 then
+      local dx = player.x - eb.x
+      local dy = player.y - eb.y
+      local hitR = pr + (eb.radius or 5)
+      if dx * dx + dy * dy <= hitR * hitR then
+        combat.applyPlayerDamage(world, player, eb.dmg or 10, {
+          source = eb.kind or "ENEMY_BULLET",
+          attacker = eb.owner or eb.parentEntity or eb,
+          iFrames = 24,
+          knockback = eb.knockback or 3.5,
+          audioMod = audioMod,
+          cam = cam
+        })
+        eb.life = 0
+      end
+    end
+
+    if eb.life <= 0 then
+      table.remove(ebList, i)
+    end
+  end
+end
+
+return M

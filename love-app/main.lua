@@ -1,0 +1,8010 @@
+-- Hord Slayer LÖVE2D — Phase 2: Full Horde Combat, 7 Weapons + Synergies, 25 Mobs, 16 Minibosses & 60s Boss Transition.
+local json = require("src.core.json")
+local mathCore = require("src.core.math")
+local i18n = require("src.core.i18n")
+local audio = require("src.core.audio")
+local qa = require("src.core.qa")
+local cam = require("src.core.camera")
+local input = require("src.core.input")
+local graphicsQuality = require("src.core.graphicsQuality")
+local vg = require("src.render.vg")
+local postfx = require("src.render.postfx")
+
+local environment = require("src.render.environment")
+local naturalTerrain = require("src.render.environment.naturalTerrain")
+local abyssArena = require("src.render.environment.abyssArena")
+
+local groundCracks = require("src.render.groundCracks")
+local ignisUlt = require("src.render.ignisUlt")
+local kaelUlt = require("src.render.kaelUlt")
+local rolandUlt = require("src.render.rolandUlt")
+local kragdorUlt = require("src.render.kragdorUlt")
+local kragdorAxes = require("src.render.kragdorAxes")
+local heroIndex = require("src.render.heroes.index")
+local playerRenderer = require("src.render.playerRenderer")
+local staffRenderer = require("src.render.projectiles.staffRenderer")
+local joystickRenderer = require("src.render.joystickRenderer")
+local playerMod = require("src.entities.player")
+
+-- Phase 2 Gameplay Systems & Renderers
+local worldMod = require("src.state.world")
+local physics = require("src.systems.physics")
+local combat = require("src.systems.combat")
+local weapons = require("src.systems.weapons")
+local fieldEffects = require("src.systems.fieldEffects")
+local persistentAreas = require("src.systems.persistentAreas")
+local projectiles = require("src.systems.projectiles")
+local pickups = require("src.systems.pickups")
+local waves = require("src.systems.waves")
+local spawner = require("src.entities.spawner")
+local minibossAI = require("src.entities.minibossAI")
+local enemyLifecycle = require("src.systems.enemyLifecycle")
+local hordeRenderer = require("src.render.hordeRenderer")
+local enemyDecorators = require("src.render.enemyDecorators")
+local enemyDeaths = require("src.render.enemyDeaths")
+local hazardsRenderer = require("src.render.hazardsRenderer")
+local pickupsRenderer = require("src.render.pickupsRenderer")
+
+-- Phase 3 Bosses, Hazards, Cinematics, Barks & Blood Altar World Event
+local bossRegistry = require("src.entities.bosses.bossRegistry")
+local bossHazards = require("src.systems.bossHazards")
+local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
+local barks = require("src.systems.barks")
+local worldEvents = require("src.systems.worldEvents")
+local bloodAltarRenderer = require("src.render.worldEvents.bloodAltarRenderer")
+
+-- Phase 4 UI, Meta-Progression, Save System & Modals
+local progression = require("src.systems.progression")
+local theme = require("src.ui.theme")
+local icons = require("src.ui.icons")
+local vectorIcons = require("src.ui.vectorIcons")
+local widgets = require("src.ui.widgets")
+local charSelectScreen = require("src.ui.screens.charSelectScreen")
+local talentsScreen = require("src.ui.screens.talentsScreen")
+local bestiaryScreen = require("src.ui.screens.bestiaryScreen")
+local achievementsScreen = require("src.ui.screens.achievementsScreen")
+local hud = require("src.ui.hud")
+local ultButtonRenderer = require("src.render.ultButtonRenderer")
+local deathAnimation = require("src.render.deathAnimation")
+local upgradePresentation = require("src.ui.upgradePresentation")
+local levelUpModal = require("src.ui.modals.levelUpModal")
+local chestModal = require("src.ui.modals.chestModal")
+local pauseModal = require("src.ui.modals.pauseModal")
+local gameOverModal = require("src.ui.modals.gameOverModal")
+local victoryModal = require("src.ui.modals.victoryModal")
+local devConsoleModal = require("src.ui.modals.devConsoleModal")
+local devTools = require("src.systems.devTools")
+
+local math_sin = math.sin
+local math_cos = math.cos
+local math_min = math.min
+local math_max = math.max
+local math_floor = math.floor
+local math_pi = math.pi
+local math_random = math.random
+local TAU = math_pi * 2
+
+local BIOME_ORDER = {
+  "CEMETERY", "VAMPIRE", "DESERT", "MONOLITH",
+  "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS"
+}
+
+local MINIBOSS_KEYS = {
+  "ZOMBIE_ALPHA", "PHALANX_LEADER", "SEISMIC_SMASHER", "RUST_COLOSSUS",
+  "BLOOD_GARGOYLE", "SPECTRAL_STALKER", "QUANTUM_SLICER", "ARTILLERY_MECH",
+  "FIRE_INCINERATOR", "SIEGE_CAPTAIN", "BROOD_MATRIARCH", "MOBILE_HIVE",
+  "HIGH_OCCULTIST", "RUNIC_WARDEN", "VOID_PRECURSOR", "CHAOS_HERALD"
+}
+
+local fonts = {}
+local whitePixel = nil
+local soilShader = nil
+
+local world = nil
+local tFrame = 0
+local fpsSmoothed = 60
+local currentBiomeIdx = 1
+local spawnMiniIdx = 0
+local spawnBossCycleIdx = 0
+local mobileAltarHolding = false
+local altarTouchId = nil
+local qaBossesSheetList = nil
+local uiScreen = "CHAR_SELECT" -- "CHAR_SELECT" | "TALENTS" | "BESTIARY" | "ACHIEVEMENTS" | "PLAYING"
+
+local qaFrame = 0
+local qaScene = nil
+local unitChecks = {}
+local sheetLabels = {}
+local sheetCanvas = nil
+local live15HeroMs = nil
+
+local function activeAudio()
+  return qa.isActive() and nil or audio
+end
+
+local function onEnemyKilled(w, p, e, audioMod)
+  if not e or e.deathProcessed then return end
+  e.deathProcessed = true
+  enemyLifecycle.onEnemyDeath(w, p, e, audioMod, worldMod, cam)
+end
+
+local function loadFonts()
+  local pCinzel = "assets/fonts/Cinzel-Bold.ttf"
+  local pDecoBold = "assets/fonts/CinzelDecorative-Bold.ttf"
+  local pDecoBlack = "assets/fonts/CinzelDecorative-Black.ttf"
+  local pOutfit = "assets/fonts/Outfit-Medium.ttf"
+
+  fonts.cinzel11 = love.graphics.newFont(pCinzel, 11)
+  fonts.cinzel12 = love.graphics.newFont(pCinzel, 12)
+  fonts.cinzel14 = love.graphics.newFont(pCinzel, 14)
+  fonts.cinzel16 = love.graphics.newFont(pCinzel, 16)
+  fonts.deco16 = love.graphics.newFont(pDecoBold, 16)
+  fonts.deco20 = love.graphics.newFont(pDecoBlack, 20)
+  fonts.deco26 = love.graphics.newFont(pDecoBlack, 26)
+  fonts.outfit10 = love.graphics.newFont(pOutfit, 10)
+  fonts.outfit11 = love.graphics.newFont(pOutfit, 11)
+  fonts.outfit12 = love.graphics.newFont(pOutfit, 12)
+  fonts.outfit13 = love.graphics.newFont(pOutfit, 13)
+end
+
+local function parseRequestedRes(args)
+  if type(args) ~= "table" then return nil, nil end
+  for _, v in ipairs(args) do
+    if type(v) == "string" then
+      local rw, rh = v:match("^%-%-res=(%d+)x(%d+)$")
+      if rw and rh then
+        return tonumber(rw), tonumber(rh)
+      end
+    end
+  end
+  return nil, nil
+end
+
+local function syncEnvironmentTheme(theme, instant)
+  if theme == "ABYSS" then
+    local boss = world and world.currentBoss
+    local rad = (boss and boss.arenaRadius) or (world and world.arenaBounds and world.arenaBounds.radius) or 620
+    local cx = (boss and boss.arenaCenterX) or (world and world.arenaBounds and world.arenaBounds.cx) or 0
+    local cy = (boss and boss.arenaCenterY) or (world and world.arenaBounds and world.arenaBounds.cy) or 0
+    local ph = (boss and boss.phase) or 1
+    abyssArena.setState(cx, cy, rad, ph)
+  end
+  if instant then
+    environment.setThemeImmediate(theme)
+    environment.warmup(theme, cam)
+  elseif environment.getTheme() ~= theme then
+    environment.transitionTo(theme, 85, cam, tFrame)
+  end
+  local obsMod = require("src.world.arenaObstacles")
+  if obsMod.isThemeEnabled(theme) and playerMod and playerMod.player then
+    local p = playerMod.player
+    local cx, cy, hit = obsMod.findClearPosition(theme, p.x, p.y, p.radius or 14)
+    if hit or cx ~= p.x or cy ~= p.y then
+      p.x, p.y = cx, cy
+    end
+  end
+end
+
+local function startNewMatch(heroKey, opts)
+  opts = opts or {}
+  currentBiomeIdx = 1
+  local themeName = opts.theme or "CEMETERY"
+  world = worldMod.new({ arenaTheme = themeName, sandboxMode = opts.sandboxMode })
+  local pOpts = opts.playerOpts
+  if not pOpts and not opts.noMeta then
+    pOpts = { meta = progression.getMetaBonuses() }
+  end
+  playerMod.reset(heroKey or "KNIGHT", pOpts)
+  world.worldProps = {}
+  environment.clearBloodSplats()
+  groundCracks.clearGroundCraters()
+  syncEnvironmentTheme(themeName, true)
+  cam.followTarget(playerMod.player.x, playerMod.player.y)
+  audio.resetGemStreak()
+  audio.setFilterMode("normal")
+  deathAnimation.reset(world, cam)
+  levelUpModal.reset()
+  gameOverModal.reset(world)
+  victoryModal.reset()
+  if world then world.bossRewardContext = nil end
+  devConsoleModal.close(world)
+  uiScreen = "PLAYING"
+
+  if opts.playIntro then
+    cam.startMatchIntro(playerMod.player)
+    if not qa.isActive() then audio.play("warp") end
+  else
+    cam.endMatchIntro()
+  end
+  if qa.isActive() and world then
+    waves.clearWaveBanner(world)
+  elseif world then
+    world.waveAnnouncement = nil
+    world.lastAnnouncedWaveIndex = 0
+  end
+
+  if not opts.noInitialWave then
+    local em = spawner.DEFAULT_EMERGE_FRAMES
+    for i = 1, 10 do
+      local ang = (i / 10) * TAU + math_random() * 0.25
+      local sx, sy = spawner.getOffscreenSpawnPoint(playerMod.player, cam, ang, 78, 145)
+      spawner.spawnEnemy(world, worldMod, "ZOMBIE",
+        sx, sy, { emergeTimer = em, emergeDuration = em })
+    end
+    world.grid:rebuild(world.enemies)
+  end
+end
+
+local function cycleBiome()
+  currentBiomeIdx = (currentBiomeIdx % #BIOME_ORDER) + 1
+  local nextTheme = BIOME_ORDER[currentBiomeIdx]
+  if world then
+    world.arenaTheme = nextTheme
+    if nextTheme == "ABYSS" then
+      world.arenaBounds = { type = "circle", cx = playerMod.player.x, cy = playerMod.player.y, radius = 620 }
+    else
+      world.arenaBounds = nil
+    end
+  end
+  syncEnvironmentTheme(nextTheme, false)
+end
+
+local function runDevConsoleUnitTest()
+  local ok, err = pcall(function()
+    devTools.reset()
+    local dw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+    playerMod.reset("KNIGHT")
+    local dp = playerMod.player
+    dp.hp, dp.maxHp = 200, 200
+    local dCam = { x = -640, y = -360, viewW = 1280, viewH = 720, zoom = 1.0, baseZoom = 1.0, camViewW = 1280, camViewH = 720 }
+
+    -- God Mode blocks all damage
+    assert(devTools.toggleGodMode(dp, nil) == true, "God mode should toggle on")
+    dp.iFrames = 0
+    local dmgDealt = combat.applyPlayerDamage(dw, dp, 999, { ignoreIFrames = true, ignoreOsp = true })
+    assert(dmgDealt == 0 and dp.hp == dp.maxHp, "God mode must block damage completely")
+    assert(devTools.toggleGodMode(dp, nil) == false, "God mode should toggle off")
+
+    -- Zero Cooldown sync
+    assert(devTools.toggleZeroCooldown(playerMod, nil) == true and playerMod.isZeroCd() == true, "Zero CD should sync on")
+    assert(devTools.toggleZeroCooldown(playerMod, nil) == false and playerMod.isZeroCd() == false, "Zero CD should sync off")
+
+    -- 1-Hit Boss Phase Math across Bosses 1..4, Miniboss, Sub-target & Cinematic protection
+    assert(devTools.toggleOneHitBossPhase(nil) == true, "One-hit boss phase should toggle on")
+    local db1 = spawner.spawnBoss(dw, dp, 1, nil, dCam, combat)
+    db1.actionState, db1.hasEnraged, db1.isEnraged, db1.phase, db1.hp = "CHASE", false, false, 1, db1.maxHp
+    local d1 = devTools.getBossPhaseDefeatDamage(db1, 10)
+    assert(db1.hp - d1 == math.max(1, math.floor(db1.maxHp * 0.43)), "Boss 1 P1 1-hit target mismatch")
+    db1.actionState = "SPAWN_INTRO"
+    assert(devTools.getBossPhaseDefeatDamage(db1, 10) == 10, "SPAWN_INTRO must be protected from 1-hit")
+    db1.actionState, db1.hasEnraged, db1.isEnraged, db1.phase = "CHASE", true, true, 2
+    assert(devTools.getBossPhaseDefeatDamage(db1, 10) == db1.hp, "Boss 1 P2 1-hit must be lethal")
+
+    local db2 = spawner.spawnBoss(dw, dp, 2, nil, dCam, combat)
+    db2.actionState, db2.hasTransitionedP2, db2.isPhase3, db2.phase, db2.hp = "CHASE", false, false, 1, db2.maxHp
+    assert(db2.hp - devTools.getBossPhaseDefeatDamage(db2, 10) == math.max(1, math.floor(db2.maxHp * 0.58)), "Boss 2 P1 mismatch")
+    db2.hasTransitionedP2, db2.isEnraged, db2.phase = true, true, 2
+    assert(db2.hp - devTools.getBossPhaseDefeatDamage(db2, 10) == math.max(1, math.floor(db2.maxHp * 0.23)), "Boss 2 P2 mismatch")
+    db2.isPhase3, db2.phase = true, 3
+    assert(devTools.getBossPhaseDefeatDamage(db2, 10) == db2.hp, "Boss 2 P3 must be lethal")
+
+    local db3 = spawner.spawnBoss(dw, dp, 3, nil, dCam, combat)
+    db3.actionState, db3.hasEnraged, db3.isPhase3, db3.phase, db3.hp = "CHASE", false, false, 1, db3.maxHp
+    assert(db3.hp - devTools.getBossPhaseDefeatDamage(db3, 10) == math.max(1, math.floor(db3.maxHp * 0.43)), "Boss 3 P1 mismatch")
+    db3.hasEnraged, db3.phase = true, 2
+    assert(db3.hp - devTools.getBossPhaseDefeatDamage(db3, 10) == math.max(1, math.floor(db3.maxHp * 0.18)), "Boss 3 P2 mismatch")
+    db3.isPhase3, db3.phase = true, 3
+    assert(devTools.getBossPhaseDefeatDamage(db3, 10) == db3.hp, "Boss 3 P3 must be lethal")
+
+    local db4 = spawner.spawnBoss(dw, dp, 4, nil, dCam, combat)
+    db4.actionState, db4.hasTriggeredPhase2, db4.hasTriggeredPhase3, db4.phase, db4.hp = "CHASE", false, false, 1, db4.maxHp
+    assert(db4.hp - devTools.getBossPhaseDefeatDamage(db4, 10) == math.max(1, math.floor(db4.maxHp * 0.68)), "Boss 4 P1 mismatch")
+    db4.hasTriggeredPhase2, db4.phase, db4.damageMitigation = true, 2, 0.65
+    assert(db4.hp - devTools.getBossPhaseDefeatDamage(db4, 10) == math.max(1, math.floor(db4.maxHp * 0.28)), "Boss 4 P2 mismatch")
+    db4.hasTriggeredPhase3, db4.phase, db4.isTargetable = true, 3, true
+    assert(devTools.getBossPhaseDefeatDamage(db4, 10) == db4.hp, "Boss 4 P3 must be lethal")
+    local preB4 = db4.hp
+    combat.applyEnemyDamage(dw, dp, db4, 10, 0, 1, 0, false, nil, "SWORD")
+    assert(db4.hp <= 0, "combat.applyEnemyDamage must bypass mitigation for 1-hit phase defeat, got hp=" .. tostring(db4.hp) .. " from " .. tostring(preB4))
+
+    local dmb = spawner.spawnEnemy(dw, worldMod, "ZOMBIE_ALPHA", 100, 0)
+    assert(devTools.getBossPhaseDefeatDamage(dmb, 5) == dmb.hp, "Miniboss 1-hit must be lethal")
+    assert(devTools.getBossPhaseDefeatDamage({ hp = 300, isBossSubTarget = true }, 5) == 300, "Sub-target 1-hit must be lethal")
+
+    -- Levels (Auto & Manual), Reset, Max Weapons, Forge Synergy, Defenses, Rerolls
+    devTools.applyLevels(dw, playerMod, 5, "auto", nil)
+    assert(dp.level >= 6, "Auto +5 levels must advance hero level")
+    local preMan = dp.level
+    devTools.applyLevels(dw, playerMod, 3, "manual", nil)
+    assert(dp.level == preMan + 3 and (dw.pendingLevelUps or 0) == 3 and dw.isLevelUpOpen == true, "Manual +3 must queue Tarot choices")
+    devTools.resetHeroToLevel1(dw, playerMod, nil)
+    assert(dp.level == 1 and (dw.pendingLevelUps or 0) == 0 and not dw.isLevelUpOpen, "Reset hero must return to Lv. 1")
+    assert(devTools.maximizeActiveWeapons(playerMod, nil) >= 1, "Maximize weapons should update active weapons")
+    assert(devTools.forgeAvailableSynergy(playerMod, nil) ~= nil, "Forge synergy should evolve starter weapon")
+    local oldMax = dp.maxHp
+    local oldArmor = dp.armor or 0
+    devTools.boostHeroDefenses(dp, nil)
+    assert(dp.maxHp == oldMax + 250 and (dp.armor or 0) == oldArmor + 8, "Boost defenses mismatch")
+    local oldRerolls = dp.rerolls or 0
+    devTools.grantExtraRerolls(dp, 10, nil)
+    assert((dp.rerolls or 0) == oldRerolls + 10, "Grant rerolls mismatch")
+
+    -- Super Magnet, Purge Horde, Wave Warp
+    dw.gems = { { x = 300, y = 0, value = 1 }, { x = -300, y = 0, value = 6 } }
+    dw.drops = { { x = 200, y = 0, kind = "GOLD" } }
+    assert(devTools.triggerSuperMagnet(dw, nil) == 3 and dw.gems[1].forcedPull == true and dw.drops[1].magnetized == true, "Super magnet failed")
+    dw.enemies = { spawner.spawnEnemy(dw, worldMod, "ZOMBIE", 50, 0), spawner.spawnEnemy(dw, worldMod, "BAT", 60, 0) }
+    local dBoss = spawner.spawnBoss(dw, dp, 1, nil, dCam, combat)
+    assert(devTools.purgeAllNormalEnemies(dw, spawner, nil) == 2 and #dw.enemies == 1 and dw.enemies[1] == dBoss, "Purge horde must preserve boss")
+    local wDef = devTools.warpToWave(dw, waves, spawner, 5, nil, nil)
+    assert(wDef and dw.waveLevel == 5 and dw.hordeSeconds == wDef.startTime and not dw.bossMode, "Wave warp to 5 failed")
+
+    -- Progression reset helpers (in-memory only in QA)
+    progression.devUnlockAll(nil)
+    progression.devResetBestiary()
+    assert(progression.getDiscoveredBestiaryCount() == 0, "devResetBestiary must clear all creatures")
+    progression.devUnlockAllBestiary()
+    assert(progression.getDiscoveredBestiaryCount() >= 40, "devUnlockAllBestiary must catalog roster")
+    progression.devResetAchievements()
+    assert(progression.getUnlockedHeroCount() == 1, "devResetAchievements must lock unlockable heroes")
+    progression.devUnlockAll(nil)
+
+    -- Telemetry & Benchmark completion
+    devTools.startBenchmark(0.05, "UNIT_BENCH", nil)
+    for _ = 1, 6 do devTools.recordFrame(0.016) end
+    local tStats = devTools.getTelemetryStats(dw)
+    assert(tStats.samples >= 6 and tStats.fps > 10 and not tStats.benchActive and tStats.lastBenchmark ~= nil, "Telemetry/benchmark failed")
+
+    -- Smoke render all 5 tabs + Toast on desktop (1280x720) & mobile (390x844)
+    local prevCanvas = love.graphics.getCanvas()
+    local dcD = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+    local dcM = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+    devConsoleModal.open(dw)
+    devTools.showToast("Teste Toast", "Todos os sistemas ok")
+    for _, tabId in ipairs({ "encounters", "levels", "cheats", "waves", "perf" }) do
+      devConsoleModal.setTab(tabId)
+      love.graphics.setCanvas({ dcD, stencil = true })
+      love.graphics.clear(0, 0, 0, 1)
+      widgets.beginFrame(-999, -999, 0.016)
+      devConsoleModal.draw(1280, 720, dw, playerMod, worldMod)
+      devConsoleModal.drawToast(1280, 720)
+      widgets.endFrame()
+      love.graphics.setCanvas({ dcM, stencil = true })
+      love.graphics.clear(0, 0, 0, 1)
+      widgets.beginFrame(-999, -999, 0.016)
+      devConsoleModal.draw(390, 844, dw, playerMod, worldMod)
+      devConsoleModal.drawToast(390, 844)
+      widgets.endFrame()
+    end
+    devConsoleModal.close(dw)
+    if prevCanvas then love.graphics.setCanvas({ prevCanvas, stencil = true }) else love.graphics.setCanvas() end
+    dcD:release()
+    dcM:release()
+
+    devTools.reset()
+    playerMod.setZeroCd(false)
+    playerMod.reset("KNIGHT")
+  end)
+  if not ok then print("[UNIT DEV CONSOLE ERR]", tostring(err)) end
+  devTools.reset()
+  playerMod.setZeroCd(false)
+  return ok
+end
+
+local function runArenaObstaclesAndHordeAiUnitTest()
+  local ok, err = pcall(function()
+    local obs = require("src.world.arenaObstacles")
+    local cf = require("src.systems.crowdFlanking")
+    local eb = require("src.systems.enemyBehaviors")
+    local b1Mod = require("src.entities.bosses.vampireLord")
+    local hr = require("src.render.hazardsRenderer")
+    local b1R = require("src.render.bosses.vampireLordRenderer")
+
+    -- 1. Boss 1 bat-swarm TELEPORT origin/target/seed + organic MIST_DASH_LANE render + vg stack balance
+    local tw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local tp = { x = 220, y = -80, radius = 14, hp = 200, maxHp = 200, pushVx = 0, pushVy = 0, bossIFrames = 0, iFrames = 0 }
+    local tb = spawner.spawnBoss(tw, tp, 1, nil, cam, combat)
+    tb.x, tb.y = -180, 60
+    tb.actionState = "WINDUP"
+    tb.currentSkill = "TELEPORT"
+    tb.actionTimer = 1
+    tb.isTargetable = true
+    b1Mod.update(tw, tp, tb, 1.0, combat, bossHazards, nil, cam)
+    assert(tb.actionState == "TELEPORTING" and tb.teleportOriginX == -180 and tb.teleportOriginY == 60
+      and tb.teleportTargetX == 220 and tb.teleportTargetY == -80 and tb.teleportSeed ~= nil,
+      "Boss 1 TELEPORT did not populate origin/target/seed")
+    local foundTel = nil
+    for i = 1, #tw.bossTelegraphs do
+      if tw.bossTelegraphs[i].type == "VAMPIRE_TELEPORT" then foundTel = tw.bossTelegraphs[i] end
+    end
+    assert(foundTel and foundTel.originX == -180 and foundTel.seed == tb.teleportSeed,
+      "VAMPIRE_TELEPORT telegraph missing origin/seed")
+    local off = love.graphics.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+    local prevC = love.graphics.getCanvas()
+    local drawOk, drawErr = pcall(function()
+      love.graphics.setCanvas({ off, stencil = true })
+      vg.reset()
+      vg.push()
+      vg.setAlpha(0.8)
+      for _, frac in ipairs({ 0.1, 0.5, 0.85 }) do
+        foundTel.timer = (1 - frac) * 50
+        tb.teleportResolveTimer = foundTel.timer
+        b1R.draw(tb, 45, tw)
+        hr.drawGroundHazards(tw, 45, { x = -256, y = -128, camViewW = 512, camViewH = 256 })
+        hr.drawProjectiles(tw, 45, tp)
+      end
+      -- Also test MIST_DASH_LANE organic mist ribbon + darting bats
+      tw.bossTelegraphs = {
+        { type = "MIST_DASH_LANE", x = -120, y = 0, angle = 0.2, length = 280, width = 68, timer = 16, maxTimer = 32, boss = tb, followBoss = true }
+      }
+      hr.drawGroundHazards(tw, 45, { x = -256, y = -128, camViewW = 512, camViewH = 256 })
+      assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha unbalanced after Boss 1 bat-teleport / dash-mist render")
+      vg.pop()
+    end)
+    vg.reset()
+    love.graphics.setCanvas(prevC)
+    off:release()
+    if not drawOk then error(drawErr) end
+
+    -- 2. Theme gating: ONLY 4 horde arenas have obstacles; ALL 4 boss arenas & nil are disabled
+    for _, ht in ipairs({ "CEMETERY", "DESERT", "HIGHLANDS", "SANCTUARY" }) do
+      assert(obs.isThemeEnabled(ht) == true, "Expected obstacles enabled for horde arena " .. ht)
+    end
+    for _, bt in ipairs({ "VAMPIRE", "MONOLITH", "REAPER", "ABYSS" }) do
+      assert(obs.isThemeEnabled(bt) == false, "Expected obstacles disabled for boss arena " .. bt)
+    end
+    assert(obs.isThemeEnabled(nil) == false, "Expected obstacles disabled for nil theme")
+
+    -- 3. Spawn clearing (0,0) + real obstacle collision + Kael phasing + projectile cover + dual-hitbox checks
+    local _, _, hitOrigin = obs.resolveCircle("CEMETERY", 0, 0, 14)
+    assert(hitOrigin == false, "Origin (0,0) in CEMETERY must stay clear")
+    local sampleObs = nil
+    for cy = -3, 3 do
+      for cx = -3, 3 do
+        local list = obs.getChunkObstacles("CEMETERY", cx, cy)
+        if #list > 0 then sampleObs = list[1]; break end
+      end
+      if sampleObs then break end
+    end
+    assert(sampleObs ~= nil, "Expected deterministic solid obstacles in CEMETERY chunks")
+    local ox = sampleObs.foot.shape == "circle" and sampleObs.foot.x or ((sampleObs.foot.minX + sampleObs.foot.maxX) * 0.5)
+    local oy = sampleObs.foot.shape == "circle" and sampleObs.foot.y or ((sampleObs.foot.minY + sampleObs.foot.maxY) * 0.5)
+
+    local rx, ry, rHit = obs.resolveCircle("CEMETERY", ox, oy, 14)
+    assert(rHit == true and (rx ~= ox or ry ~= oy), "Expected obstacle resolveCircle to push player out")
+
+    -- Zero scenery x landmark overlap check across all 4 horde arenas
+    for _, ht in ipairs({ "CEMETERY", "DESERT", "HIGHLANDS", "SANCTUARY" }) do
+      for cy = -2, 2 do
+        for cx = -2, 2 do
+          local list = obs.getChunkObstacles(ht, cx, cy)
+          for i = 1, #list do
+            local s = list[i]
+            if s.id and s.id:sub(1, 3) == "sc:" then
+              assert(not obs.isInsideLandmarkExclusion(ht, s.x, s.y),
+                "Scenery prop overlaps landmark exclusion in " .. ht .. ": " .. s.id)
+            end
+          end
+        end
+      end
+    end
+
+    -- DESERT arch ground-only foot check + walkable central doorway
+    local archL = nil
+    for cy = -3, 3 do
+      for cx = -3, 3 do
+        local list = obs.getChunkObstacles("DESERT", cx, cy)
+        for i = 1, #list do
+          if list[i].kind == "arch_left" then archL = list[i]; break end
+        end
+        if archL then break end
+      end
+      if archL then break end
+    end
+    assert(archL ~= nil, "Expected DESERT arch_left pillar")
+    local _, _, hitPillarBase = obs.resolveCircle("DESERT", archL.x - 43, archL.y + 10, 14)
+    local _, _, hitPillarAir = obs.resolveCircle("DESERT", archL.x - 43, archL.y - 45, 10)
+    local _, _, hitDoorway = obs.resolveCircle("DESERT", archL.x, archL.y + 10, 14)
+    assert(hitPillarBase == true, "DESERT arch pillar base must block movement")
+    assert(hitPillarAir == false, "DESERT arch must NOT have an invisible air-wall 45px above base")
+    assert(hitDoorway == false, "DESERT arch central doorway must be walkable")
+
+    -- Analytical swept segment test: fast 34px bullet crossing thin CEMETERY iron_fence (no tunneling!)
+    local fence = nil
+    for cy = -3, 3 do
+      for cx = -3, 3 do
+        local list = obs.getChunkObstacles("CEMETERY", cx, cy)
+        for i = 1, #list do
+          if list[i].kind == "iron_fence" then fence = list[i]; break end
+        end
+        if fence then break end
+      end
+      if fence then break end
+    end
+    assert(fence ~= nil, "Expected CEMETERY iron_fence")
+    local fx = (fence.body.minX + fence.body.maxX) * 0.5
+    local fyTop = fence.body.minY + 8
+    local sHit, _, _, sMat, sNx, sNy = obs.testBulletHit("CEMETERY", fx, fyTop - 16, fx, fyTop + 14, 3)
+    assert(sHit == true and sMat == "iron" and (math.abs(sNx) + math.abs(sNy) > 0.5),
+      "Swept analytical testBulletHit must catch fast bullet crossing thin iron_fence")
+
+    -- Capsule shape check on DESERT/HIGHLANDS rock
+    local foundCap = false
+    for cy = -3, 3 do
+      for cx = -3, 3 do
+        local list = obs.getChunkObstacles("HIGHLANDS", cx, cy)
+        for i = 1, #list do
+          if list[i].kind == "rock" and list[i].foot.shape == "capsule" then foundCap = true; break end
+        end
+        if foundCap then break end
+      end
+      if foundCap then break end
+    end
+    assert(foundCap == true, "Expected horizontal capsule rock collider in HIGHLANDS")
+
+    -- HiDPI 2x structureRenderer smoke & W+5 hitbox toggle check
+    local structR = require("src.render.environment.structureRenderer")
+    local sOff = love.graphics.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+    local sPrev = love.graphics.getCanvas()
+    local sOk, sErr = pcall(function()
+      love.graphics.setCanvas({ sOff, stencil = true })
+      local sCam = { x = archL.x - 128, y = archL.y - 128, camViewW = 256, camViewH = 256 }
+      structR.drawGroundShadows("DESERT", sCam, 1.0)
+      structR.drawStructure(archL, "DESERT", 1.0)
+      structR.drawDebugHitboxes("DESERT", sCam)
+    end)
+    love.graphics.setCanvas(sPrev)
+    sOff:release()
+    if not sOk then error(sErr) end
+    local hbState = devTools.toggleObstacleHitboxes()
+    assert(hbState == true and devTools.state.showObstacleHitboxes == true, "toggleObstacleHitboxes failed ON")
+    hbState = devTools.toggleObstacleHitboxes()
+    assert(hbState == false and devTools.state.showObstacleHitboxes == false, "toggleObstacleHitboxes failed OFF")
+    devTools.clearToast()
+
+    -- Kael phasing ignores solid obstacles
+    playerMod.reset("ROGUE")
+    local kp = playerMod.player
+    kp.x, kp.y = ox, oy
+    kp.invisTimer = 60
+    playerMod.update(1.0, 10, { x = 0, y = 0 }, cam, nil, {}, {}, nil, {}, "CEMETERY")
+    assert(math.abs(kp.x - ox) < 0.01 and math.abs(kp.y - oy) < 0.01, "Kael Phantom Veil should phase through obstacles")
+
+    -- Projectiles: STAFF & enemy bullet shatter on obstacle; POTION passes over
+    local pw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    pw.bullets = {
+      { type = "STAFF", x = ox, y = oy, vx = 0, vy = 0, radius = 8, life = 30, pierce = 2 },
+      { type = "SWORD", x = ox, y = oy, vx = 0, vy = 0, radius = 7, life = 30, pierce = 2 },
+      { type = "POTION", x = ox, y = oy, vx = 0, vy = 0, radius = 8, life = 30, maxLife = 30, gravity = 0 },
+    }
+    pw.enemyBullets = {
+      { x = ox, y = oy, vx = 0, vy = 0, radius = 6, dmg = 10, life = 60, kind = "TECH" },
+    }
+    local safeP = { x = ox + 500, y = oy + 500, radius = 14, hp = 200, maxHp = 200, damage = 20 }
+    pw.grid:rebuild(pw.enemies)
+    projectiles.update(pw, safeP, 1.0, combat, nil, nil, cam)
+    assert(#pw.bullets == 1 and pw.bullets[1].type == "POTION",
+      "Expected STAFF and SWORD blocked by obstacle while POTION passes over")
+    assert(#pw.enemyBullets == 0, "Expected enemy bullet blocked by obstacle")
+
+    -- 4. HTML5 Horde AI: speed variance, biometrics, Shielded/Tank firm vanguard, crowdFlanking, BAT dive, obstacle steering
+    local aw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    local speeds = {}
+    for i = 1, 20 do
+      local z = spawner.spawnEnemy(aw, worldMod, "ZOMBIE", -200, i * 20)
+      speeds[z.speed] = true
+      assert(z.canFlank == true and z.phaseOffset ~= nil and z.wobbleFreq ~= nil and z.wobbleAmp ~= nil, "ZOMBIE missing biometrics")
+    end
+    local uniq = 0
+    for _ in pairs(speeds) do uniq = uniq + 1 end
+    assert(uniq >= 3, "Expected organic speed variance across spawned ZOMBIEs")
+
+    local sh = spawner.spawnEnemy(aw, worldMod, "SHIELDED", 0, 0)
+    local go = spawner.spawnEnemy(aw, worldMod, "GOLEM", 40, 0)
+    assert(sh.canFlank == false and sh.isFirmVanguard == true and go.canFlank == false and go.isFirmVanguard == true,
+      "SHIELDED and GOLEM must march firmly (canFlank=false)")
+
+    -- 3 zombies blocking a rear zombie trigger flankDir ~= 0; rear SHIELDED stays flankDir == 0
+    local fw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local targetP = { x = 300, y = 0, radius = 14, hp = 200, maxHp = 200 }
+    local rearZ = spawner.spawnEnemy(fw, worldMod, "ZOMBIE", 0, 0, { noSpeedVariance = true })
+    spawner.spawnEnemy(fw, worldMod, "ZOMBIE", 36, -6, { noSpeedVariance = true })
+    spawner.spawnEnemy(fw, worldMod, "ZOMBIE", 48, 4, { noSpeedVariance = true })
+    spawner.spawnEnemy(fw, worldMod, "ZOMBIE", 60, -2, { noSpeedVariance = true })
+    local rearSh = spawner.spawnEnemy(fw, worldMod, "SHIELDED", 0, 0, { noSpeedVariance = true })
+    fw.grid:rebuild(fw.enemies)
+    cf.evaluateCrowdFlanking(rearZ, 0, 300, 0, fw, true)
+    cf.evaluateCrowdFlanking(rearSh, 0, 300, 0, fw, true)
+    assert(rearZ.flankDir ~= 0 and (rearZ.flankTimer or 0) > 0, "Rear ZOMBIE should flank around 3 blocking allies")
+    assert((rearSh.flankDir or 0) == 0, "Rear SHIELDED must NOT flank (firm vanguard)")
+
+    -- BAT dive speed boost inside diveThreshold
+    local bw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local batFar = spawner.spawnEnemy(bw, worldMod, "BAT", 0, 0, { noSpeedVariance = true })
+    batFar.diveThreshold = 135; batFar.emergeTimer = 0; batFar.phaseOffset = 0; batFar.wobbleAmp = 0.0
+    local batNear = spawner.spawnEnemy(bw, worldMod, "BAT", 220, 0, { noSpeedVariance = true })
+    batNear.diveThreshold = 135; batNear.emergeTimer = 0; batNear.phaseOffset = 0; batNear.wobbleAmp = 0.0
+    eb.updateCommon(bw, worldMod, targetP, batFar, 1.0, combat, spawner, nil, cam)
+    eb.updateCommon(bw, worldMod, targetP, batNear, 1.0, combat, spawner, nil, cam)
+    assert((batNear.x - 220) > (batFar.x - 0) * 1.25, "BAT inside diveThreshold should dive ~1.35x faster")
+
+    -- Obstacle steering avoidance triggers non-zero offset when facing a solid CEMETERY obstacle
+    local obsZ = { x = ox - 42, y = oy, radius = 14, baseType = "ZOMBIE", flankBias = 1, obsSteerDir = 0, obsSteerTimer = 0, obsSteerOffset = 0 }
+    local steeredAng = cf.applyObstacleAvoidance(obsZ, 0, { arenaTheme = "CEMETERY" }, 1.0)
+    assert(math.abs(steeredAng) > 0.05, "Expected ground zombie approaching obstacle to steer around it")
+  end)
+  if not ok then print("[UNIT OBSTACLES/HORDE/BAT_TELEPORT ERR]", tostring(err)) end
+  return ok
+end
+
+local function runGameOverPreviewUnitTest()
+  local lg = love.graphics
+  local prevC = lg.getCanvas()
+  local cv = nil
+  local mc = nil
+  local ok, err = pcall(function()
+    local vgMod = require("src.render.vg")
+    local hr = require("src.render.hordeRenderer")
+    local gom = require("src.ui.modals.gameOverModal")
+
+    local allCommon = {
+      "ZOMBIE", "BAT", "SHIELDED", "GOLEM", "EXPLODER",
+      "NECRO", "SHOOTER", "STALKER", "SPLITTER", "SPLITTER_MINI",
+      "TRAIL_CRAWLER", "CRYPT_WEAVER", "CHAIN_FLAYER", "BASALT_GARGOYLE", "TOLL_BELLRINGER",
+      "PLAGUE_APOTHECARY", "RUNE_SCRIBE", "FORGE_PYREGUARD", "MAIDEN_THORNS", "MIRROR_BANSHEE",
+      "DULLAHAN_VANGUARD", "SNIPER_CULTIST", "VOID_SCAVENGER", "GRAVE_GORGON", "CURSED_CHEST",
+    }
+    local allMb = {
+      "ZOMBIE_ALPHA", "PHALANX_LEADER", "SEISMIC_SMASHER", "RUST_COLOSSUS",
+      "BLOOD_GARGOYLE", "SPECTRAL_STALKER", "QUANTUM_SLICER", "ARTILLERY_MECH",
+      "FIRE_INCINERATOR", "SIEGE_CAPTAIN", "BROOD_MATRIARCH", "MOBILE_HIVE",
+      "HIGH_OCCULTIST", "RUNIC_WARDEN", "VOID_PRECURSOR", "CHAOS_HERALD",
+    }
+    local times = { 0.1, 0.5, 0.95, 1.35 }
+    cv = lg.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+    lg.setCanvas({ cv, stencil = true })
+    vgMod.reset()
+    vgMod.setAlpha(0.75)
+    lg.setScissor(8, 8, 240, 240)
+
+    local function checkState(label)
+      local sx, sy, sw, sh = lg.getScissor()
+      assert(sx == 8 and sy == 8 and sw == 240 and sh == 240, "scissor leaked after " .. label)
+      assert(math.abs(vgMod.getAlpha() - 0.75) < 1e-4, "vg alpha leaked after " .. label)
+    end
+
+    for _, cid in ipairs(allCommon) do
+      for _, tm in ipairs(times) do
+        local drew = hr.drawAttackingPreviewCreature(cid, { category = "HORDE", color = "#2ecc71", variant = 0 }, 128, 128, 104, tm, 1.0)
+        assert(drew == true, "Expected common preview true for " .. cid)
+        checkState(cid)
+      end
+    end
+    for v = 0, 3 do
+      assert(hr.drawAttackingPreviewCreature("ZOMBIE", { category = "HORDE", variant = v, isElite = (v == 3) }, 128, 128, 104, 0.95, 0.5) == true)
+      checkState("ZOMBIE_v" .. v)
+    end
+    for gv = 1, 5 do
+      assert(hr.drawAttackingPreviewCreature("VAMPIRE_GARGOYLE", { category = "HORDE", gargoyleVariant = gv }, 128, 128, 104, 0.85, gv % 2 == 0 and 0.5 or 1.0) == true)
+      checkState("VAMPIRE_GARGOYLE_" .. gv)
+    end
+    for _, mid in ipairs(allMb) do
+      for _, tm in ipairs(times) do
+        local drew = hr.drawAttackingPreviewCreature(mid, { category = "MINIBOSS", color = "#e67e22" }, 128, 128, 104, tm, tm == 0.5 and 0.5 or 1.0)
+        assert(drew == true, "Expected miniboss preview true for " .. mid)
+        checkState(mid)
+      end
+    end
+    for bId = 1, 4 do
+      local bid = "BOSS_" .. bId
+      for _, tm in ipairs(times) do
+        local drew = hr.drawAttackingPreviewCreature(bid, { category = "BOSS", color = "#8e44ad" }, 128, 128, 104, tm, tm == 0.5 and 0.5 or 1.0)
+        assert(drew == true, "Expected boss preview true for " .. bid)
+        checkState(bid)
+      end
+    end
+    assert(hr.drawAttackingPreviewCreature("HAZARD", { category = "HAZARD" }, 128, 128, 104, 0.5, 1.0) == false, "HAZARD must fall back to static glyph")
+    assert(hr.drawAttackingPreviewCreature("UNKNOWN", { category = "UNKNOWN" }, 128, 128, 104, 0.5, 1.0) == false, "UNKNOWN must fall back to static glyph")
+    lg.setScissor()
+
+    -- Verify owner unwrapping & variant preservation in combat.applyPlayerDamage
+    local kw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local kp = { x = 0, y = 0, hp = 10, maxHp = 200, iFrames = 0, bossIFrames = 0, armor = 0 }
+    local shooterOwner = { baseType = "SHOOTER", name = "Shooter", color = "#4c8bbc", variant = 2, x = 20, y = 0 }
+    combat.applyPlayerDamage(kw, kp, 50, { source = "TECH", attacker = { owner = shooterOwner, x = 10, y = 0 }, ignoreIFrames = true, ignoreOsp = true, instantDeath = true })
+    assert(kw.killerInfo and kw.killerInfo.id == "SHOOTER" and kw.killerInfo.variant == 2, "Expected SHOOTER owner unwrap with variant=2")
+
+    local kw2 = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local kp2 = { x = 0, y = 0, hp = 10, maxHp = 200, iFrames = 0, bossIFrames = 0, armor = 0 }
+    local b2Owner = { isBoss = true, bossId = 2, name = "Monólito Abissal", color = "#e67e22", x = 30, y = 0 }
+    combat.applyPlayerDamage(kw2, kp2, 50, { source = "BASALT_LANCE", attacker = { owner = b2Owner, isBoss = true, bossId = 2, x = 10, y = 0 }, ignoreIFrames = true, ignoreOsp = true, instantDeath = true })
+    assert(kw2.killerInfo and kw2.killerInfo.id == "BOSS_2", "Expected BOSS_2 owner unwrap")
+
+    local kw3 = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local kp3 = { x = 0, y = 0, hp = 10, maxHp = 200, iFrames = 0, bossIFrames = 0, armor = 0 }
+    local gOwner = { baseType = "VAMPIRE_GARGOYLE", name = "Gárgula Vampírica", gargoyleVariant = 4, color = "#ff4757", x = 25, y = 0 }
+    combat.applyPlayerDamage(kw3, kp3, 50, { source = "BLOOD_DAGGER", attacker = { owner = gOwner, x = 10, y = 0 }, ignoreIFrames = true, ignoreOsp = true, instantDeath = true })
+    assert(kw3.killerInfo and kw3.killerInfo.id == "VAMPIRE_GARGOYLE" and kw3.killerInfo.gargoyleVariant == 4, "Expected VAMPIRE_GARGOYLE owner unwrap with skin 4")
+
+    -- Smoke-draw gameOverModal across desktop & mobile (including worst-case BOSS_3 399-char tactic + honors!)
+    local testKillers = {
+      { id = "ZOMBIE", category = "HORDE", variant = 0, attackSource = "MELEE", damage = 20, pctHp = 10, color = "#2ecc71" },
+      { id = "VAMPIRE_GARGOYLE", category = "HORDE", gargoyleVariant = 3, attackSource = "BLOOD_DAGGER", damage = 28, pctHp = 18, color = "#ff4757" },
+      { id = "BLOOD_GARGOYLE", category = "MINIBOSS", attackSource = "BLOOD_VOLLEY", damage = 44, pctHp = 35, color = "#ff1744" },
+      { id = "BOSS_1", category = "BOSS", attackSource = "FOICE CARMESIM", damage = 68, pctHp = 92, color = "#8e44ad" },
+      { id = "BOSS_3", category = "BOSS", attackSource = "FOICE BUMERANGUE", damage = 80, pctHp = 100, color = "#00cec9" },
+    }
+    local fakeAch = { { id = "ACH_FIRST_BLOOD" }, { id = "ACH_SLAYER_100" } }
+    gom.setDeterministicTime(3.6)
+    gom.setVerdictIndex(66)
+    for _, res in ipairs({ { 1280, 720 }, { 390, 844 } }) do
+      mc = lg.newCanvas(res[1], res[2], { msaa = 0, dpiscale = 1 })
+      lg.setCanvas({ mc, stencil = true })
+      for _, ki in ipairs(testKillers) do
+        local mw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+        mw.isGameOver = true
+        mw.killerInfo = ki
+        mw.seconds = 285; mw.waveLevel = 8; mw.kills = 717
+        mw.runResult = (ki.id == "BOSS_3" or ki.id == "BOSS_1") and { isNewRecord = true, score = 4800, newlyUnlocked = fakeAch } or { isNewRecord = false, newlyUnlocked = {} }
+        local mp = { level = 11, weapons = {}, passives = {} }
+        gom.draw(mw, mp, playerMod, res[1], res[2], nil)
+      end
+      mc:release(); mc = nil
+    end
+  end)
+  lg.setScissor()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  if mc then mc:release() end
+  if cv then cv:release() end
+  if not ok then print("[UNIT GAMEOVER_PREVIEW ERR]", tostring(err)) end
+  return ok
+end
+
+local function runBoss1ReworkUnitTest()
+  local ok, err = pcall(function()
+    local b1Mod = require("src.entities.bosses.vampireLord")
+    local vgMod = require("src.render.vg")
+    local gargRender = require("src.render.bosses.vampireGargoyleRenderer")
+    local enemyBeh = require("src.systems.enemyBehaviors")
+    local enemyDec = require("src.render.enemyDecorators")
+
+    local w = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    playerMod.reset("KNIGHT")
+    local p = playerMod.player
+    p.x, p.y, p.hp, p.maxHp, p.iFrames, p.bossIFrames, p.pushVx, p.pushVy = 200, 0, 500, 500, 0, 0, 0, 0
+    local cam0 = { x = -640, y = -360, viewW = 1280, viewH = 720, zoom = 1.0, baseZoom = 1.0, camViewW = 1280, camViewH = 720 }
+
+    -- 1. Compact animated-head barks balance check (desktop 1280x720 + mobile 390x844)
+    local prevC = love.graphics.getCanvas()
+    local bc = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+    love.graphics.setCanvas({ bc, stencil = true })
+    vgMod.reset()
+    vgMod.setAlpha(0.85)
+    for _, bId in ipairs({ 1, 2, 3, 4 }) do
+      barks.trigger(w, bId, bId == 1 and "ENRAGE" or "SPAWN", nil)
+      barks.draw(w, fonts, 1280, false, 720)
+      local tx, ty = vgMod.transformPoint(10, 20)
+      assert(math.abs(vgMod.getAlpha() - 0.85) < 1e-4 and math.abs(tx - 10) < 1e-4 and math.abs(ty - 20) < 1e-4, "vg unbalanced on bark Boss " .. tostring(bId))
+      barks.draw(w, fonts, 390, true, 844)
+    end
+    barks.trigger(w, "BLOOD_GARGOYLE", "MINIBOSS", nil)
+    barks.draw(w, fonts, 1280, false, 720)
+    barks.clear(w)
+
+    -- 2. Boss 1 50% HP VAMPIRE_GARGOYLE summon loop (300f for 1..3, tripled to 900f from 3rd birth, cycling 5 skins, cap 5)
+    local b1 = spawner.spawnBoss(w, p, 1, nil, cam0, combat)
+    b1.x, b1.y, b1.actionState, b1.introTimer, b1.isTargetable = 0, 0, "CHASE", 0, true
+    b1.hasEnraged, b1.isEnraged = true, true
+    b1.hp = math.floor(b1.maxHp * 0.49)
+    b1.skillCooldown = 9999
+    -- First gargoyle spawns after 60f
+    for _ = 1, 60 do b1Mod.update(w, p, b1, 1.0, combat, bossHazards, nil, cam0) end
+    local function countGarg()
+      local c, seen = 0, {}
+      for _, e in ipairs(w.enemies) do
+        if e.baseType == "VAMPIRE_GARGOYLE" and not e.dead then
+          c = c + 1; seen[e.gargoyleVariant] = true
+        end
+      end
+      return c, seen
+    end
+    local g1 = countGarg()
+    assert(g1 == 1, "Expected 1st gargoyle after 60f below 50% HP, got " .. tostring(g1))
+    -- 2nd and 3rd gargoyles spawn every 300f (5s)
+    for _ = 1, 300 do b1Mod.update(w, p, b1, 1.0, combat, bossHazards, nil, cam0) end
+    assert(select(1, countGarg()) == 2, "Expected 2nd gargoyle after +300f")
+    for _ = 1, 300 do b1Mod.update(w, p, b1, 1.0, combat, bossHazards, nil, cam0) end
+    assert(select(1, countGarg()) == 3, "Expected 3rd gargoyle after +300f")
+    -- From 3rd gargoyle's birth onward, cooldown MUST be tripled to 900f (15s)
+    for _ = 1, 300 do b1Mod.update(w, p, b1, 1.0, combat, bossHazards, nil, cam0) end
+    assert(select(1, countGarg()) == 3, "Cooldown after 3rd gargoyle must be tripled (still 3 at +300f)")
+    for _ = 1, 599 do b1Mod.update(w, p, b1, 1.0, combat, bossHazards, nil, cam0) end
+    assert(select(1, countGarg()) == 3, "Cooldown after 3rd gargoyle must still hold at +899f")
+    b1Mod.update(w, p, b1, 1.0, combat, bossHazards, nil, cam0)
+    assert(select(1, countGarg()) == 4, "Expected 4th gargoyle exactly at +900f after 3rd")
+    for _ = 1, 900 do b1Mod.update(w, p, b1, 1.0, combat, bossHazards, nil, cam0) end
+    local g5, seenSkins = countGarg()
+    assert(g5 == 5, "Expected 5 gargoyles (capped), got " .. tostring(g5))
+    for sk = 1, 5 do
+      assert(seenSkins[sk] == true, "Missing VAMPIRE_GARGOYLE skin variant " .. tostring(sk))
+    end
+    -- Extra 900f must NOT exceed cap 5
+    for _ = 1, 900 do b1Mod.update(w, p, b1, 1.0, combat, bossHazards, nil, cam0) end
+    assert(select(1, countGarg()) == 5, "VAMPIRE_GARGOYLE count exceeded cap 5")
+
+    -- 3. Gargoyle AI + zero melee cone + all 5 skins + crumbling stone death smoke render
+    local gw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local gp = { x = 0, y = 0, hp = 500, maxHp = 500, radius = 14, iFrames = 0, bossIFrames = 0, pushVx = 0, pushVy = 0 }
+    local garg = spawner.spawnEnemy(gw, worldMod, "VAMPIRE_GARGOYLE", 180, 0, { variant = 3 })
+    assert(garg.maxHp == 115, "VAMPIRE_GARGOYLE HP must be halved to 115, got " .. tostring(garg.maxHp))
+    assert(enemyDec.drawEnemyAttackTelegraph(garg, gp, 1, 1) == false, "VAMPIRE_GARGOYLE must not draw melee cone")
+    garg.gargoyleState, garg.gargoyleTimer, garg.swoopWindupMax, garg.swoopAngle = "SWOOP_WINDUP", 1, 38, math.pi
+    enemyBeh.updateCommon(gw, worldMod, gp, garg, 1.0, combat, spawner, nil, cam0)
+    assert(garg.gargoyleState == "SWOOP_DASH", "Gargoyle must enter SWOOP_DASH")
+    garg.gargoyleState, garg.gargoyleTimer, garg.shardAngle = "SHARD_WINDUP", 1, math.pi
+    enemyBeh.updateCommon(gw, worldMod, gp, garg, 1.0, combat, spawner, nil, cam0)
+    assert(#gw.enemyBullets == 1, "Gargoyle SHARD_WINDUP must fire 1 aimed shard, got " .. tostring(#gw.enemyBullets))
+
+    -- Global flock attacks-per-second limiter check
+    local rlw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    rlw.gargoyleGlobalAttackCd = 0
+    local gA = spawner.spawnEnemy(rlw, worldMod, "VAMPIRE_GARGOYLE", 190, 0, { variant = 1 })
+    local gB = spawner.spawnEnemy(rlw, worldMod, "VAMPIRE_GARGOYLE", -190, 0, { variant = 2 })
+    gA.gargoyleState, gA.gargoyleCd, gA.emergeTimer = "ORBIT", 0, 0
+    gB.gargoyleState, gB.gargoyleCd, gB.emergeTimer = "ORBIT", 0, 0
+    enemyBeh.updateCommon(rlw, worldMod, gp, gA, 1.0, combat, spawner, nil, cam0)
+    enemyBeh.updateCommon(rlw, worldMod, gp, gB, 1.0, combat, spawner, nil, cam0)
+    assert(gA.gargoyleState ~= "ORBIT", "First ready gargoyle should initiate an attack")
+    assert((rlw.gargoyleGlobalAttackCd or 0) >= 150, "Global gargoyle cooldown must be >= 150f after attack")
+    assert(gB.gargoyleState == "ORBIT", "Second gargoyle must be blocked by global rate limiter")
+    for _ = 1, 60 do
+      enemyLifecycle.updateAll(rlw, worldMod, gp, 1.0, combat, nil, cam0)
+    end
+    assert((rlw.gargoyleGlobalAttackCd or 0) > 0 and gB.gargoyleState == "ORBIT",
+      "Global gargoyle flock cap must block a second attack within 1s")
+    love.graphics.clear(0, 0, 0, 1)
+    for sk = 1, 5 do
+      garg.gargoyleVariant = sk
+      garg.gargoyleState = (sk == 2) and "SWOOP_WINDUP" or ((sk == 4) and "SHARD_WINDUP" or "ORBIT")
+      garg.x, garg.y = 120 + sk * 100, 300
+      gargRender.draw(garg, 12, 1.0)
+    end
+    local deGarg = enemyDeaths.addDyingEnemy(gw, garg, 0.3)
+    assert(deGarg and deGarg.baseType == "VAMPIRE_GARGOYLE" and deGarg.gargoyleVariant == garg.gargoyleVariant and deGarg.deathJumpZ >= 18,
+      "Dying VAMPIRE_GARGOYLE must preserve variant and aerial elevation")
+    vgMod.reset()
+    vgMod.setAlpha(0.75)
+    gargRender.drawDying(deGarg, 0.45, 1.0)
+    hordeRenderer.draw(gw, gp, cam0, 12)
+    local dtx, dty = vgMod.transformPoint(10, 20)
+    assert(math.abs(vgMod.getAlpha() - 0.75) < 1e-4 and math.abs(dtx - 10) < 1e-4 and math.abs(dty - 20) < 1e-4,
+      "vg stack unbalanced after VAMPIRE_GARGOYLE drawDying")
+    if prevC then love.graphics.setCanvas({ prevC, stencil = true }) else love.graphics.setCanvas() end
+    bc:release()
+
+    -- 4. Boss 1 CRIMSON_CAGE + TELEPORT->CLEAVE combo + 3x knockback & new knockback channels
+    local kw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local kp = { x = 80, y = 0, hp = 1000, maxHp = 1000, radius = 14, iFrames = 0, bossIFrames = 0, pushVx = 0, pushVy = 0, knockbackReceived = 1.0 }
+    local kb1 = spawner.spawnBoss(kw, kp, 1, nil, cam0, combat)
+    kb1.x, kb1.y, kb1.hasEnraged, kb1.isEnraged, kb1.hp = 0, 0, true, true, kb1.maxHp
+    -- REPULSION: 3x shockwave (54) & 3x melee (108) with NO position teleport
+    kw.bossShockwaves = {}
+    kb1.actionState, kb1.currentSkill, kb1.actionTimer = "WINDUP", "REPULSION", 1
+    b1Mod.update(kw, kp, kb1, 1.0, combat, bossHazards, nil, cam0)
+    assert(kw.bossShockwaves[1] and kw.bossShockwaves[1].knockback == 54, "REPULSION shockwave knockback must be 54 (3x)")
+    assert(kp.x == 80 and kp.pushVx > 50, "REPULSION melee must apply smooth pushVx without instant teleport")
+
+    -- PINCER_SHOT bullets carry knockback 10.5 (3x) and push player via projectiles.update
+    kw.enemyBullets = {}
+    kb1.actionState, kb1.currentSkill, kb1.actionTimer, kb1.aimAngle, kb1.isEnraged = "WINDUP", "PINCER_SHOT", 1, 0, false
+    b1Mod.update(kw, kp, kb1, 1.0, combat, bossHazards, nil, cam0)
+    assert(kw.enemyBullets[1] and kw.enemyBullets[1].knockback == 10.5, "Boss 1 bullets must carry 10.5 knockback (3x)")
+    kp.x, kp.y, kp.iFrames, kp.bossIFrames, kp.pushVx, kp.pushVy = kw.enemyBullets[1].x, kw.enemyBullets[1].y, 0, 0, 0, 0
+    projectiles.update(kw, kp, 1.0, combat, nil, nil, cam0)
+    assert(math.sqrt(kp.pushVx^2 + kp.pushVy^2) > 5, "Boss 1 bullet hit must apply 3x knockback velocity")
+
+    -- CRIMSON_CAGE creates ring + chains into MIST_DASH
+    kb1.crimsonCage, kb1.actionState, kb1.currentSkill, kb1.actionTimer = nil, "WINDUP", "CRIMSON_CAGE", 1
+    b1Mod.update(kw, kp, kb1, 1.0, combat, bossHazards, nil, cam0)
+    assert(kb1.crimsonCage ~= nil and kb1.currentSkill == "MIST_DASH" and kb1.actionState == "WINDUP", "CRIMSON_CAGE must create cage and chain MIST_DASH")
+
+    -- VAMPIRE_TELEPORT applies knockback & chains into CLEAVE
+    kw.bossTelegraphs = {}
+    kp.x, kp.y, kp.iFrames, kp.bossIFrames, kp.pushVx, kp.pushVy = 12, 0, 0, 0, 0, 0
+    bossHazards.addTelegraph(kw, { type = "VAMPIRE_TELEPORT", x = 0, y = 0, radius = 72, timer = 1, maxTimer = 50, damage = 40, boss = kb1 })
+    bossHazards.update(kw, kp, 1.0, combat, nil, cam0)
+    assert(kp.pushVx > 10 and kb1.currentSkill == "CLEAVE" and kb1.actionState == "WINDUP", "VAMPIRE_TELEPORT must apply knockback and chain CLEAVE")
+
+    -- BLOOD_BURST_GEYSER applies knockback
+    kw.bossTelegraphs = {}
+    kp.x, kp.y, kp.iFrames, kp.bossIFrames, kp.pushVx, kp.pushVy = 10, 0, 0, 0, 0, 0
+    bossHazards.addTelegraph(kw, { type = "BLOOD_BURST_GEYSER", x = 0, y = 0, radius = 42, timer = 1, maxTimer = 45, damage = 25, boss = kb1 })
+    bossHazards.update(kw, kp, 1.0, combat, nil, cam0)
+    assert(kp.pushVx > 8, "BLOOD_BURST_GEYSER must apply knockback")
+
+    -- ENRAGE_TRANSITION & SPAWN_INTRO roar shockwaves carry knockback
+    kw.bossShockwaves = {}
+    kb1.actionState, kb1.hasEnraged, kb1.cinematicCompletedPhase, kb1.hp = "CHASE", false, 2, math.floor(kb1.maxHp * 0.40)
+    b1Mod.update(kw, kp, kb1, 1.0, combat, bossHazards, nil, cam0)
+    assert(kw.bossShockwaves[1] and kw.bossShockwaves[1].knockback == 36, "ENRAGE_TRANSITION shockwave must carry knockback 36")
+
+    kw.bossShockwaves = {}
+    local kbIntro = spawner.spawnBoss(kw, kp, 1, nil, cam0, combat)
+    kbIntro.introTimer = 50
+    kbIntro.sfxAct1, kbIntro.sfxAct2, kbIntro.sfxAct3, kbIntro.hasRoared = true, true, true, false
+    b1Mod.update(kw, kp, kbIntro, 1.0, combat, bossHazards, nil, cam0)
+    assert(kw.bossShockwaves[1] and kw.bossShockwaves[1].knockback == 24, "SPAWN_INTRO roar shockwave must carry knockback 24")
+
+    playerMod.reset("KNIGHT")
+  end)
+  if not ok then print("[UNIT BOSS1 REWORK ERR]", tostring(err)) end
+  return ok
+end
+
+local function runUnitAssertions()
+  local chars = playerMod.getCharacters()
+  local heroCount = 0
+  for _, k in ipairs(playerMod.HERO_KEYS) do
+    if chars[k] then heroCount = heroCount + 1 end
+  end
+
+  local natArenas = naturalTerrain.getAllArenas()
+  local natCount = 0
+  for _ in pairs(natArenas) do natCount = natCount + 1 end
+
+  -- 1. Valéria ULT fix check
+  local testW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+  playerMod.reset("ALCHEMIST")
+  playerMod.triggerSkill(nil, cam, input, nil, testW.bullets)
+  local flagBeforeUpdate = playerMod.player.alchemistSkillDisoriented
+  playerMod.update(1.0, 1, input, cam, nil, testW.bullets, testW.acidPuddles, nil, testW.pulseRings)
+  local flagAfterUpdate = playerMod.player.alchemistSkillDisoriented
+  local ringSpawned = (#testW.pulseRings == 1 and testW.pulseRings[1].radius == 120)
+
+  -- 2. Flat Armor applied across ALL damage channels (MELEE, ENEMY_BULLET, ENEMY_PUDDLE, VOID_VORTEX)
+  playerMod.reset("MAGE", { armor = 5 }) -- non-Knight, maxHp=100
+  local p = playerMod.player
+  local channels = { "MELEE", "ENEMY_BULLET", "ENEMY_PUDDLE", "VOID_VORTEX" }
+  local armorAllOk = true
+  for _, ch in ipairs(channels) do
+    p.hp = 100
+    p.iFrames = 0
+    p.bossIFrames = 0
+    local dealt = combat.applyPlayerDamage(testW, p, 20, { source = ch })
+    if dealt ~= 15 or p.hp ~= 85 then
+      armorAllOk = false
+    end
+  end
+
+  -- 3. Phoenix Revive triggers BEFORE triggerDeath/isGameOver
+  local reviveW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+  playerMod.reset("ROGUE", { phoenixRevives = 1, armor = 0 })
+  p = playerMod.player
+  p.hp = 10
+  p.iFrames = 0
+  local _, revived = combat.applyPlayerDamage(reviveW, p, 50, { source = "MELEE" })
+  local phoenixOk = (revived == true)
+    and (reviveW.isGameOver == false)
+    and (p.phoenixRevives == 0)
+    and (p.hp == math_floor(p.maxHp * 0.35 + 0.5))
+    and (p.iFrames >= 90)
+
+  -- 4. CHAOS_HERALD initEntity sets cycleIndex = 0 and cycles cleanly without nil/NaN
+  local mbW = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+  playerMod.reset("KNIGHT")
+  local herald = spawner.spawnEnemy(mbW, worldMod, "CHAOS_HERALD", 140, 0)
+  local heraldInitOk = (herald ~= nil and herald.cycleIndex == 0)
+  if heraldInitOk then
+    herald.skillCd = 1
+    for step = 1, 140 do
+      minibossAI.update(mbW, playerMod.player, herald, 1.0, combat, spawner, nil, cam)
+    end
+  end
+  local heraldCycleOk = heraldInitOk and (type(herald.cycleIndex) == "number") and (herald.cycleIndex >= 1)
+
+  -- 5. 120-enemy stress test crossing 59.0s -> 62.0s Boss 1 transition (SpatialGrid integrity)
+  local stressW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+  playerMod.reset("BARBARIAN")
+  local sp = playerMod.player
+  playerMod.applyUpgradeEffect("dmg", sp)
+  playerMod.applyUpgradeEffect("axe_extra", sp)
+  playerMod.applyUpgradeEffect("axe_extra", sp)
+  playerMod.triggerSkill(nil, cam, input, nil, stressW.bullets)
+  stressW.seconds = 59.0
+  stressW.hordeSeconds = 59.0
+  stressW.nextEncircleTime = 999
+  for k = 1, #stressW.miniBossSchedule do stressW.miniBossSchedule[k].spawned = true end
+  for m = 1, 120 do
+    local a = (m / 120) * TAU
+    spawner.spawnEnemy(stressW, worldMod, m % 4 == 0 and "BAT" or "ZOMBIE", math_cos(a) * 180, math_sin(a) * 180)
+  end
+  stressW.grid:rebuild(stressW.enemies)
+
+  local stressErr = nil
+  local okRun, errMsg = pcall(function()
+    for _ = 1, 180 do -- 3.0 seconds @ 60Hz -> 59.0s to 62.0s
+      waves.update(stressW, worldMod, spawner, sp, 1.0, nil, cam)
+      stressW.grid:rebuild(stressW.enemies)
+      playerMod.update(1.0, 1, input, cam, nil, stressW.bullets, stressW.acidPuddles, stressW.arenaBounds, stressW.pulseRings)
+      weapons.fireWeapons(stressW, sp, playerMod, 1.0, nil, cam, combat, onEnemyKilled, input)
+      weapons.updateSpinningAxes(stressW, sp, 1.0, nil, combat, onEnemyKilled)
+      weapons.updateAuraAndOrbitals(stressW, sp, 1.0, nil, combat, onEnemyKilled)
+      weapons.updateUltCombatEffects(stressW, sp, 1.0, nil, combat, onEnemyKilled)
+      fieldEffects.update(stressW, sp, 1.0, combat, onEnemyKilled, nil)
+      physics.update(stressW, sp, 1.0, combat)
+      projectiles.update(stressW, sp, 1.0, combat, onEnemyKilled, nil, cam)
+      persistentAreas.update(stressW, sp, 1.0, combat, onEnemyKilled, nil, cam)
+      enemyLifecycle.updateAll(stressW, worldMod, sp, 1.0, combat, nil, cam)
+      pickups.update(stressW, sp, playerMod, 1.0, nil, worldMod, { autoPick = true })
+    end
+  end)
+  if not okRun then stressErr = tostring(errMsg) end
+  local boss60sOk = okRun
+    and (stressW.bossMode == true)
+    and (stressW.arenaTheme == "VAMPIRE")
+    and (stressW.currentBoss ~= nil)
+    and (stressW.currentBoss.bossId == 1)
+    and (stressW.currentBoss.maxHp == 28000)
+    and (stressW.activeBark ~= nil)
+    and (stressW.grid.totalItems == #stressW.enemies)
+
+  -- 6. Phase 3 Unit Check: All 4 Bosses Instantiate + Sub-targets
+  local bossInstOk = true
+  local expHp = { 28000, 98000, 140000, 309400 }
+  for bId = 1, 4 do
+    local bw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    playerMod.reset("KNIGHT")
+    local boss = spawner.spawnBoss(bw, playerMod.player, bId, nil, cam, combat)
+    if not boss or boss.maxHp ~= expHp[bId] then bossInstOk = false end
+    if bId == 2 and #(boss.orbitals or {}) ~= 3 then bossInstOk = false end
+    if bId == 3 and #(boss.lanterns or {}) ~= 3 then bossInstOk = false end
+    if bId == 4 and (#(boss.anchors or {}) ~= 3 or (bw.arenaBounds and bw.arenaBounds.radius) ~= 620) then bossInstOk = false end
+  end
+
+  -- 7. Phase 3 Unit Check: Boss 2 Litocisto Collapse -> 4900 backlash + 150f RECOVERY vulnerable
+  local b2W = worldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
+  playerMod.reset("KNIGHT")
+  local b2 = spawner.spawnBoss(b2W, playerMod.player, 2, nil, cam, combat)
+  b2.actionState = "CHASE"; b2.isTargetable = true
+  for _, o in ipairs(b2.orbitals or {}) do o.hp = 0; o.dead = true; o.isTargetable = true end
+  bossRegistry.updateBoss(b2W, playerMod.player, b2, 1.0, combat, bossHazards, nil, cam)
+  local b2CollapseOk = (b2.hp == 98000 - 4900 * 3)
+    and (b2.actionState == "RECOVERY")
+    and (b2.isVulnerable == true)
+    and (#(b2.thermalVents or {}) == 3)
+
+  -- 8. Phase 3 Unit Check: Boss 4 Anchor 65% Mitigation + Stability Break
+  local b4W = worldMod.new({ arenaTheme = "ABYSS", sandboxMode = true })
+  playerMod.reset("MAGE")
+  local b4 = spawner.spawnBoss(b4W, playerMod.player, 4, nil, cam, combat)
+  b4.actionState = "HOVER_CHASE"; b4.isTargetable = true
+  for _, an in ipairs(b4.anchors or {}) do an.isTargetable = true end
+  local dealtMitigated = combat.applyEnemyDamage(b4W, playerMod.player, b4, 1000, 0, 1, 0, false, nil, "STAFF")
+  b4.anchors[1].hp = 0; b4.anchors[1].dead = true
+  bossRegistry.updateBoss(b4W, playerMod.player, b4, 1.0, combat, bossHazards, nil, cam)
+  local b4AnchorOk = (dealtMitigated == 350)
+    and (b4.actionState == "RECOVERY_STAGGER")
+    and (b4.isVulnerable == true)
+    and (b4.hp <= b4.maxHp - 15470)
+
+  -- 9. Phase 3 Unit Check: Blood Altar 1s channel -> 10s survive -> LEGENDARY_ALTAR chest + Destiny Pact Rules
+  local baW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+  playerMod.reset("ROGUE")
+  playerMod.player.level = 4
+  local altar = worldEvents.spawnBloodAltar(baW, playerMod.player, 20, nil)
+  for _ = 1, 65 do worldEvents.update(baW, playerMod.player, 1.0, combat, nil, cam, true) end
+  local altarActivated = (altar.state == "ACTIVE")
+  for _ = 1, 610 do worldEvents.update(baW, playerMod.player, 1.0, combat, nil, cam, false) end
+  local altarCompleted = (altar.state == "COMPLETED") and (#baW.chests == 1) and (baW.chests[1].tier == "LEGENDARY_ALTAR")
+  local lvDestiny = playerMod.generateUpgradeChoices(playerMod.player, 3, { allowDestiny = true, forceDestiny = true })
+  local hasDestinyInLv = false
+  for _, c in ipairs(lvDestiny) do if c.isDestinyCard then hasDestinyInLv = true end end
+  local chChoices = playerMod.generateUpgradeChoices(playerMod.player, 3, { allowDestiny = false, forceDestiny = true })
+  local zeroDestinyInChest = true
+  for _, c in ipairs(chChoices) do if c.isDestinyCard then zeroDestinyInChest = false end end
+  local bloodAltarOk = altarActivated and altarCompleted and hasDestinyInLv and zeroDestinyInChest
+
+  -- 10. Phase 4 Unit Check: Progression Talents, Cost/Unlock Rules, 100% Refund & Meta Application
+  progression.init({ inMemoryOnly = true })
+  progression.addGold(1500, 1)
+  local critLockedBefore = progression.isTalentUnlocked("crit")
+  local buyDmgOk = progression.buyTalent("damage", nil)
+  local critUnlockedAfter = progression.isTalentUnlocked("crit")
+  local buyCritOk = progression.buyTalent("crit", nil)
+  local goldAfterBuys = progression.getGold() -- 1500 - 65 - 110 = 1325
+  local metaBonuses = progression.getMetaBonuses()
+  playerMod.reset("KNIGHT", { meta = metaBonuses })
+  local metaAppliedOk = (playerMod.player.damageMetaMult == 1.05) and (math.abs(playerMod.player.critChance - 0.17) < 1e-4)
+  local refundAmt = progression.resetMetaTree(nil)
+  local progTalentsOk = (not critLockedBefore) and buyDmgOk and critUnlockedAfter and buyCritOk
+    and (goldAfterBuys == 1325) and metaAppliedOk and (refundAmt == 175)
+    and (progression.getGold() == 1500) and (progression.getTalentLevel("damage") == 0)
+
+  -- 11. Phase 4 Unit Check: Achievements, Hero Unlock, Bestiary Discovery/Lore & Victory Grade
+  progression.resetInMemory()
+  local mageLockedInit = progression.isHeroUnlocked("MAGE")
+  local achList = progression.recordRunProgress({ bossDefeated = 1 }, nil)
+  local mageUnlockedAfter = progression.isHeroUnlocked("MAGE")
+  local goldAfterBoss1 = progression.getGold() -- hero_ignis(200) + boss_vampire(250) = 450
+  for _ = 1, 10 do progression.recordCreatureKill("ZOMBIE") end
+  progression.recordCreatureKill("BOSS_1")
+  local zombLore = progression.isCreatureLoreUnlocked("ZOMBIE")
+  local b1Lore = progression.isCreatureLoreUnlocked("BOSS_1")
+  local rankFast = progression.evaluateVictory({ kills = 1800, seconds = 520, evolvedCount = 3 })
+  local rankSlow = progression.evaluateVictory({ kills = 150, seconds = 1250, evolvedCount = 0 })
+  local progAchOk = (not mageLockedInit) and mageUnlockedAfter and (#achList == 2)
+    and (goldAfterBoss1 == 450) and zombLore and b1Lore
+    and (rankFast.grade == "S+") and (rankSlow.grade == "A")
+
+  -- 12. Phase 4 Unit Check: All 4 i18n Languages + Audio Mute & Lowpass Filters
+  local i18nAudioOk = true
+  for _, lCode in ipairs({ "pt-BR", "en", "es", "fr" }) do
+    i18n.setLanguage(lCode)
+    local uStr = i18n.t("upgrades.sword_extra.description")
+    local tStr = i18n.t("talents.damage.name")
+    if uStr == "upgrades.sword_extra.description" or tStr == "talents.damage.name" then
+      i18nAudioOk = false
+    end
+  end
+  i18n.setLanguage("pt-BR")
+  audio.setMuted(true)
+  local mutedState = audio.isMuted()
+  audio.setMuted(false)
+  audio.setFilterMode("stasis")
+  local fStasis = (audio.getFilterMode() == "stasis")
+  audio.setFilterMode("death")
+  local fDeath = (audio.getFilterMode() == "death")
+  audio.setFilterMode("normal")
+  i18nAudioOk = i18nAudioOk and mutedState and (not audio.isMuted()) and fStasis and fDeath
+  progression.resetInMemory()
+
+  -- 13. Phase 5 Unit Check: 1:1 Gameplay Parity (BOSS_QUEUE, Polynomial XP, OSP 90->80, Acid 6%, Kragdor Roar, Kael Boss Safety)
+  local qOk = (waves.BOSS_QUEUE[1].time == 60)
+    and (waves.BOSS_QUEUE[2].time == 140)
+    and (waves.BOSS_QUEUE[3].time == 220)
+    and (waves.BOSS_QUEUE[4].time == 340)
+  local xpOk = (playerMod.getNextLevelXp(1) == 20) and (playerMod.getNextLevelXp(5) == 60)
+  local ospW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+  playerMod.reset("MAGE", { armor = 0 })
+  local mp = playerMod.player
+  mp.hp = mp.maxHp; mp.iFrames = 0; mp.bossIFrames = 0
+  combat.applyPlayerDamage(ospW, mp, 500, { source = "MELEE" })
+  local expectedSurviveHp = mp.maxHp - math_floor(mp.maxHp * 0.80)
+  local ospOk = (mp.hp == expectedSurviveHp) and (mp.hp > 0) and (not ospW.isGameOver)
+
+  local acidE = { x = 80, y = 0, hp = 500, maxHp = 500, radius = 14, acidStacks = 5, dead = false }
+  local acidDealt = combat.applyEnemyDamage(ospW, mp, acidE, 100, 0, 1, 0, false, nil, "STAFF")
+  local acidOk = (acidDealt == 130)
+
+  local roarW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+  playerMod.reset("BARBARIAN")
+  local rMob = spawner.spawnEnemy(roarW, worldMod, "ZOMBIE", 65, 0)
+  local rHpBefore = rMob.hp
+  roarW.enemyBullets[#roarW.enemyBullets + 1] = { x = 80, y = 0, vx = -1, vy = 0, radius = 5, dmg = 8, life = 60 }
+  roarW.grid:rebuild(roarW.enemies)
+  playerMod.triggerSkill(nil, cam, input, nil, roarW.bullets)
+  weapons.updateUltCombatEffects(roarW, playerMod.player, 1.0, nil, combat, onEnemyKilled)
+  local roarOk = (rMob.hp < rHpBefore) and ((rMob.vulnerableTimer or 0) > 0) and (#roarW.enemyBullets == 0)
+
+  local kaelW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+  playerMod.reset("ROGUE")
+  local kp = playerMod.player
+  kp.x, kp.y = 0, 0
+  kp.invisTimer = 90
+  local kBoss = spawner.spawnBoss(kaelW, kp, 1, nil, cam, combat)
+  kBoss.x, kBoss.y = 10, 0
+  kaelW.grid:rebuild(kaelW.enemies)
+  physics.update(kaelW, kp, 1.0, combat)
+  local kaelBossSafe = ((kBoss.stunTimer or 0) == 0)
+
+  local parityOk = qOk and xpOk and ospOk and acidOk and roarOk and kaelBossSafe
+
+  -- 14. Phase 5 Unit Check: Live Upgrade Presentation (non-mutating preview, penalty tagging)
+  playerMod.reset("KNIGHT")
+  local pRealDmg, pRealHp = playerMod.player.damage, playerMod.player.maxHp
+  local prDmg = upgradePresentation.getUpgradePresentation("dmg", playerMod.player)
+  local prHam = upgradePresentation.getUpgradePresentation("hammer_crush", playerMod.player)
+  local prBers = upgradePresentation.getUpgradePresentation("destiny_berserker", playerMod.player)
+  local prHaste = upgradePresentation.getUpgradePresentation("haste", playerMod.player)
+  local hasPenaltyTag = false
+  for _, ef in ipairs(prBers.effects or {}) do
+    if ef.kind == "penalty" then hasPenaltyTag = true end
+  end
+  local presOk = (#(prDmg.effects or {}) > 0) and (#(prHam.effects or {}) > 0)
+    and (#(prHaste.effects or {}) > 0) and hasPenaltyTag
+    and (playerMod.player.damage == pRealDmg) and (playerMod.player.maxHp == pRealHp)
+
+  -- 15. Phase 5 Unit Check: 3-Phase Death Sequence & Graphics Quality Toggles
+  local dqW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+  playerMod.reset("KNIGHT")
+  deathAnimation.start(dqW, playerMod.player, cam, nil)
+  for _ = 1, 175 do
+    if not deathAnimation.isActive(dqW) then break end
+    deathAnimation.update(dqW, playerMod.player, cam, 1.0, nil)
+  end
+  cam.resetZoom(); cam.cinematic.letterboxProgress = 0; cam.cinematic.isCinematic = false
+  graphicsQuality.set("performance")
+  local perfModeOk = (graphicsQuality.getMaxParticles() < 100) and (graphicsQuality.isGodRaysEnabled() == false)
+  graphicsQuality.set("native")
+  local deathQualOk = (dqW.isGameOver == true) and perfModeOk and (graphicsQuality.isGodRaysEnabled() == true)
+
+  -- 16. Phase V2 Unit Check: vg.lua table color unpacking, caps/joins/dash/shadow/blend + 5 postfx shaders
+  vg.reset()
+  vg.setFillColor({ 0.2, 0.4, 0.6, 0.5 })
+  local fr, fg, fb, fa = vg.getFillColor()
+  vg.setStrokeColor({ 0.8, 0.3, 0.1, 0.4 }, 0.5)
+  local sr, sg, sb, sa = vg.getStrokeColor()
+  local tblColorsOk = (type(fr) == "number") and (math.abs(fr - 0.2) < 1e-4) and (math.abs(fa - 0.5) < 1e-4)
+    and (type(sr) == "number") and (math.abs(sr - 0.8) < 1e-4) and (math.abs(sa - 0.2) < 1e-4)
+  vg.push()
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+  vg.setLineDash({ 6, 4 })
+  vg.setLineDashOffset(2)
+  vg.setShadow(6, "#ffd166", 0, 0)
+  vg.setBlendMode("lighter")
+  vg.setBlendMode("multiply")
+  vg.pop()
+  vg.reset()
+  local vgPostfxOk = tblColorsOk and postfx.isReady()
+
+  -- 17. Phase V3 Unit Check: 12 static TTF fonts, tracking/shadows & vectorIcons atlas
+  local requiredFonts = {
+    "assets/fonts/Cinzel-SemiBold.ttf",
+    "assets/fonts/Cinzel-Bold.ttf",
+    "assets/fonts/Cinzel-ExtraBold.ttf",
+    "assets/fonts/Outfit-Regular.ttf",
+    "assets/fonts/Outfit-Medium.ttf",
+    "assets/fonts/Outfit-SemiBold.ttf",
+    "assets/fonts/Outfit-Bold.ttf",
+    "assets/fonts/Outfit-ExtraBold.ttf",
+    "assets/fonts/PlusJakartaSans-Italic.ttf",
+    "assets/fonts/PlusJakartaSans-SemiBoldItalic.ttf",
+    "assets/fonts/JetBrainsMono-Medium.ttf",
+    "assets/fonts/JetBrainsMono-Bold.ttf",
+  }
+  local fontFilesOk = true
+  for _, fp in ipairs(requiredFonts) do
+    local info = love.filesystem.getInfo(fp)
+    if not info or (info.size or 0) < 15000 then
+      fontFilesOk = false
+    end
+  end
+  local fChecksOk = (theme.font("cinzel", 14, 600) ~= nil)
+    and (theme.font("cinzel", 14, 700) ~= nil)
+    and (theme.font("cinzel", 14, 800) ~= nil)
+    and (theme.font("deco", 22, 700) ~= nil)
+    and (theme.font("deco", 22, 900) ~= nil)
+    and (theme.font("outfit", 12, 400) ~= nil)
+    and (theme.font("outfit", 12, 800) ~= nil)
+    and (theme.font("italic", 11, 400) ~= nil)
+    and (theme.font("italic", 11, 600) ~= nil)
+    and (theme.font("mono", 11, 500) ~= nil)
+    and (theme.font("mono", 11, 700) ~= nil)
+  local df18 = theme.font("deco", 18)
+  local trackOk = (theme.measureTrackedText("ALTAR DOS CONDENADOS", df18, 2) > df18:getWidth("ALTAR DOS CONDENADOS"))
+    and (theme.measureTrackedText("BÊNÇÃOS — ASTROLÁBIO", theme.font("cinzel", 12), 1.5) > 0)
+  local vecCountsOk = (#vectorIcons.HERO_EMBLEM_KEYS == 5)
+    and (#vectorIcons.SKILL_AOE_KEYS == 5)
+    and (#vectorIcons.TALENT_RUNE_KEYS == 14)
+    and (#vectorIcons.NAV_ICON_KEYS >= 16)
+  local vecSanityOk = pcall(function()
+    vectorIcons.drawHeroEmblem("KNIGHT", 12, 12, 24)
+    vectorIcons.drawSkillAoePattern("MAGE", 12, 12, 24)
+    vectorIcons.drawTalentRune("phoenix", 12, 12, 24)
+    vectorIcons.drawNavIcon("winged_crown", 12, 12, 24)
+    vectorIcons.drawNavIcon("death_skull", 12, 12, 24)
+    vectorIcons.drawNotificationPip(12, 12, "bestiary", 0.5, 1)
+  end)
+  vg.reset()
+  local v3TypographyOk = fontFilesOk and fChecksOk and trackOk and vecCountsOk and vecSanityOk
+
+  -- 18. Phase V4 Unit Check: Gothic design system (gradient.glsl, rounded/octagon/chamfer panels, eyebrows, shimmer, Catalyst CTA)
+  local gradOk = (vg.getShader() ~= nil)
+  local dsSanityOk = pcall(function()
+    theme.drawRoundedPanel(10, 10, 180, 90, 14, { 0.06, 0.08, 0.14, 0.94 }, { 0, 0.96, 0.83, 0.5 }, 1.2, {
+      gradient = "obsidian", shadow = true, glow = { color = { 0, 0.96, 0.83 }, alpha = 0.2 }, insetHighlight = 0.16,
+    })
+    theme.drawOctagonPanel(200, 10, 180, 90, 9, { 0.08, 0.10, 0.18, 0.94 }, { 1, 0.82, 0.4, 0.8 }, 1.5, {
+      gradient = "tarot", shadow = true, glassSheen = 0.08, insetHighlight = 0.18, topGlow = { 1, 0.82, 0.4, 0.9 },
+    })
+    theme.drawChamferedPanel(390, 10, 140, 40, 6, { 0.06, 0.08, 0.14, 0.9 }, { 1, 0.82, 0.4, 0.8 }, 1.2, {
+      gradient = "vertical", shadow = true, insetHighlight = 0.14,
+    })
+    theme.drawEyebrow("SINTONIA ANCESTRAL", 10, 110, 260, theme.C.cyan, 0.5, { align = "center" })
+    widgets.drawCatalystButton("v4_u_un", 10, 140, 260, 46, "DESPERTAR", { 0.945, 0.769, 0.059 }, nil, { locked = false, hotkey = "ESPAÇO" })
+    widgets.drawCatalystButton("v4_u_lk", 10, 200, 260, 46, "BLOQUEADO", { 0.945, 0.769, 0.059 }, nil, { locked = true })
+  end)
+  vg.reset()
+  local v4DesignOk = gradOk and dsSanityOk
+
+  -- 19. Phase V5 Unit Check: 8 Biomes, soil.glsl dunes, Abyss barrier ripples, circular bloodSplats & Performance mist
+  local v5EnvOk = pcall(function()
+    environment.clearBloodSplats()
+    environment.setThemeImmediate("CEMETERY")
+    for i = 1, 150 do
+      environment.addBloodSplat(i * 4, (i % 5) * 8, nil, nil)
+    end
+    assert(environment.getBloodSplatCount() == 110, "bloodSplats cap should stay at 110")
+
+    environment.clearBloodSplats()
+    environment.addBloodSplat(10, 10, nil, { isFinalBoss = true, arenaCenterX = 0, arenaCenterY = 0 })
+    assert(environment.getBloodSplatCount() == 0, "final boss blocks bloodSplats")
+
+    environment.addBloodSplat(10, 10, nil, nil)
+    assert(environment.getBloodSplatCount() == 1)
+    environment.setThemeImmediate("ABYSS")
+    assert(environment.getBloodSplatCount() == 0, "entering ABYSS clears bloodSplats")
+
+    local dummyW = { gems = { { x = 10, y = 10, value = 5 } }, worldProps = { { x = 20, y = 20 } }, drops = { { x = 30, y = 30 } }, acidPuddles = { { x = 0, y = 0 } }, dyingEnemies = { { x = 0, y = 0 } }, chests = {} }
+    environment.setThemeImmediate("CEMETERY")
+    environment.addBloodSplat(5, 5, nil, nil)
+    pickups.purgeWorldForFinalBoss(dummyW, { x = 0, y = 0 }, 0, 0, 620)
+    assert(environment.getBloodSplatCount() == 0 and #dummyW.dyingEnemies == 0, "purgeWorldForFinalBoss clears combat visuals")
+
+    local testCam = { x = -320, y = -180, camViewW = 640, camViewH = 360, viewW = 640, viewH = 360, baseZoom = 1 }
+    local prevQ = graphicsQuality.get()
+    graphicsQuality.set("performance")
+    environment.setThemeImmediate("DESERT")
+    environment.render(testCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+    graphicsQuality.set(prevQ)
+
+    environment.setThemeImmediate("ABYSS")
+    local mockB4P2 = { bossId = 4, isFinalBoss = true, arenaCenterX = 0, arenaCenterY = 0, arenaRadius = 520, phase = 2, barrierContact = 1.0 }
+    abyssArena.render({ x = -600, y = -400, camViewW = 1200, camViewH = 800 }, 45, { x = 495, y = 0, radius = 14 }, mockB4P2)
+    local mockB4P3 = { bossId = 4, isFinalBoss = true, arenaCenterX = 0, arenaCenterY = 0, arenaRadius = 380, phase = 3, barrierContact = 0.9 }
+    abyssArena.render({ x = -600, y = -400, camViewW = 1200, camViewH = 800 }, 48, { x = 355, y = 0, radius = 14 }, mockB4P3)
+
+    environment.clearBloodSplats()
+    environment.setThemeImmediate("CEMETERY")
+  end)
+  vg.reset()
+
+  -- 20. Phase V6 Unit Check: All 5 heroes (IDLE/ATTACK/ULT/isDying), Ignis explicit stencil vg.fill, playerRenderer equipment & Z-order
+  local v6HeroesOk, v6Err = pcall(function()
+    vg.reset()
+    vg.setAlpha(0.75)
+    local heroKeysV6 = { "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }
+    local scalesV6 = { 1.0, 2.8 }
+    for _, hk in ipairs(heroKeysV6) do
+      for _, sc in ipairs(scalesV6) do
+        heroIndex.renderHeroModel(hk, { x = 100, y = 100, scale = sc, facing = 1, tFrame = 30, radius = 14, showDorsalAxe = true })
+        local atk = { x = 100, y = 100, scale = sc, facing = 1, tFrame = 30, radius = 14 }
+        if hk == "KNIGHT" then atk.isHammerAttacking = true; atk.hammerProgress = 0.45
+        elseif hk == "MAGE" then atk.staffCastTimer = 10; atk.isCasting = true
+        elseif hk == "ROGUE" then atk.isSwordAttacking = true
+        elseif hk == "BARBARIAN" then atk.showDorsalAxe = false; atk.isAxeOrbiting = true
+        elseif hk == "ALCHEMIST" then atk.potionThrowTimer = 10; atk.isThrowing = true end
+        heroIndex.renderHeroModel(hk, atk)
+
+        local ult = { x = 100, y = 100, scale = sc, facing = 1, tFrame = 30, radius = 14 }
+        if hk == "KNIGHT" then ult.dashDuration = 14; ult.dashVx = 16; ult.dashVy = 0; ult.isDashing = true
+        elseif hk == "MAGE" then ult.ignisDashDuration = 12; ult.ignisDashVx = 15.5; ult.ignisDashVy = 0; ult.isDashing = true
+        elseif hk == "ROGUE" then ult.invisTimer = 120; ult.isPhasing = true
+        elseif hk == "BARBARIAN" then ult.berserkTimer = 220; ult.isBerserk = true
+        elseif hk == "ALCHEMIST" then ult.alchemistSkillTimer = 200; ult.isAlchemistSkill = true end
+        heroIndex.renderHeroModel(hk, ult)
+
+        heroIndex.renderHeroModel(hk, {
+          x = 100, y = 100, scale = sc, facing = 1, tFrame = 30, radius = 14,
+          isDying = true, fallProgress = 1.0, evaporateProgress = 0.6, soulColor = "#e74c3c"
+        })
+      end
+    end
+    local tx1, ty1 = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after 5-hero matrix")
+
+    local ignisSrc = love.filesystem.read("src/render/heroes/ignis.lua")
+    assert(ignisSrc and ignisSrc:find("clipFn%(%)%s*vg%.fill%(%)", 1) ~= nil, "ignis.lua drawVolcanicCloth explicitly fills stencil mask")
+    assert(ignisSrc:find("width > 8", 1, true) == nil, "ignis.lua no longer skips weave/ash on skirt panels")
+
+    local mockEqP = {
+      x = 120, y = 120, facing = 1, radius = 14, auraLvl = 2, orbitals = 2, orbitalAngle = 0.5,
+      axeCount = 2, axeAngle = 0.7, axeRadius = 56, berserkTimer = 210, roarOriginX = 120, roarOriginY = 120,
+      iFrames = 10, walkCycle = 0.4, isMoving = true
+    }
+    playerRenderer.drawPlayerEquipment(mockEqP, "BARBARIAN", 30, false, false, false)
+    playerRenderer.drawPlayerCharacter(mockEqP, "BARBARIAN", 30, {}, false, false, false, 0, 0)
+    local tx2, ty2 = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx2 - 10) < 1e-4 and math.abs(ty2 - 20) < 1e-4, "vg stack balanced after playerRenderer")
+
+    local mainSrc = love.filesystem.read("main.lua")
+    local fnStart = mainSrc and mainSrc:find("local function drawWorldScene%(%)%s+cam%.applyWorldTransform%(%)", 1)
+    assert(fnStart ~= nil, "drawWorldScene found in main.lua")
+    local fnSub = mainSrc:sub(fnStart, fnStart + 4000)
+    local eqPos = fnSub:find("playerRenderer.drawPlayerEquipment", 1, true)
+    local hordePos = fnSub:find("hordeRenderer.draw", 1, true)
+    assert(eqPos and hordePos and eqPos < hordePos, "drawPlayerEquipment renders strictly before hordeRenderer.draw")
+  end)
+  vg.reset()
+  if not v6HeroesOk then print("[UNIT V6 ERR]", tostring(v6Err)) end
+
+  -- 21. Phase V7 Unit Check: POTION/SWORD/STAFF trails, isAlchemist violet puddles, isIgnisStep & 2.5D magma fires, zero HAMMER_SLAM air arc, groundCracks round caps
+  local v7WeaponsOk, v7Err = pcall(function()
+    local testW = {
+      enemies = {}, dyingEnemies = {}, bullets = {}, enemyBullets = {},
+      acidPuddles = {}, persistentAreas = {}, telegraphZones = {}, shockwaves = {},
+      voidVortices = {}, particles = {}, damageTexts = {},
+      grid = { getNeighborIndices = function() return {}, 0 end }
+    }
+    local testP = {
+      x = 0, y = 0, facing = 1, radius = 14, damage = 40, critChance = 0, critMult = 1.5,
+      nonCritDamageMult = 1.0, invisTimer = 0, characterKey = "ALCHEMIST", healingMultiplier = 1.0
+    }
+    -- POTION flight trail & shatter -> isAlchemist + purple particles
+    local potB = {
+      type = "POTION", x = 10, y = 10, vx = 4, vy = -2, gravity = 0.24,
+      targetX = 50, targetY = 10, radius = 8, damage = 20,
+      puddleRadius = 42, puddleDuration = 220, isEvolved = true,
+      life = 2.0, maxLife = 20, angle = 0, trail = {}, trailAcc = 0
+    }
+    testW.bullets[1] = potB
+    projectiles.update(testW, testP, 1.0, combat, nil, nil, nil)
+    assert(potB.trail and #potB.trail == 1, "POTION records trail in flight")
+    projectiles.update(testW, testP, 1.0, combat, nil, nil, nil)
+    assert(#testW.acidPuddles == 1 and testW.acidPuddles[1].isAlchemist == true, "POTION shatter spawns isAlchemist puddle")
+    assert(#testW.particles > 0 and testW.particles[1].color == "#d6a2e8", "POTION shatter uses violet particles")
+
+    -- SWORD flight trail
+    local swB = {
+      type = "SWORD", x = 0, y = 0, vx = 8, vy = 0, angle = 0,
+      radius = 6, damage = 20, pierce = 2, hitIds = {}, isEvolved = false, isSpectral = true,
+      life = 20, maxLife = 20, trail = {}, trailAcc = 0
+    }
+    testW.bullets[1] = swB
+    projectiles.update(testW, testP, 1.0, combat, nil, nil, nil)
+    assert(swB.trail and #swB.trail == 1, "SWORD records trail in flight")
+
+    -- Draw all puddle & bullet modes in native and performance modes
+    vg.reset()
+    vg.setAlpha(0.8)
+    testW.acidPuddles = {
+      { x = -80, y = 0, radius = 42, life = 180, maxLife = 220, isAlchemist = true, isEvolved = false },
+      { x = 0, y = 0, radius = 48, life = 180, maxLife = 220, isAlchemist = true, isEvolved = true },
+      { x = 80, y = 0, radius = 38, life = 180, maxLife = 220, isFire = true, isIgnisStep = true },
+      { x = 160, y = 0, radius = 40, life = 180, maxLife = 220, isFire = true, isIgnisStep = false },
+      { x = 240, y = 0, radius = 32, life = 140, maxLife = 180, isEnemy = true, color = "#ff5252" },
+    }
+    testW.bullets = {
+      { type = "POTION", x = 10, y = -20, radius = 8, angle = 0.4, isEvolved = true, trail = { { x = 2, y = -16 }, { x = -6, y = -10 } } },
+      { type = "SWORD", x = 60, y = -20, radius = 7, angle = 0.2, isEvolved = true, isSpectral = true, trail = { { x = 50, y = -22 }, { x = 40, y = -24 } } },
+      { type = "STAFF", x = 110, y = -20, radius = 10, angle = 0, isEvolved = true, trail = { { x = 98, y = -20 }, { x = 86, y = -20 } } },
+      { type = "HAMMER_SLAM", x = 150, y = 0, angle = 0, radius = 76, life = 10, maxLife = 22 },
+    }
+    local qCamV7 = { x = -320, y = -180, camViewW = 640, camViewH = 360 }
+    local prevQ = graphicsQuality.get()
+    for _, qMode in ipairs({ "native", "performance" }) do
+      graphicsQuality.set(qMode)
+      hazardsRenderer.drawGroundHazards(testW, 45, qCamV7)
+      hazardsRenderer.drawProjectiles(testW, 45, testP)
+    end
+    graphicsQuality.set(prevQ)
+    vg.reset()
+
+    local hazSrc = love.filesystem.read("src/render/hazardsRenderer.lua")
+    assert(hazSrc and hazSrc:find("lg.arc(\"line\", \"open\", b.x, b.y", 1, true) == nil, "HAMMER_SLAM no longer draws gold air arc")
+    assert(hazSrc:find("drawIgnisResidualFire", 1, true) ~= nil, "hazardsRenderer draws isIgnisStep residual fire")
+
+    local gcSrc = love.filesystem.read("src/render/groundCracks.lua")
+    assert(gcSrc and gcSrc:find("vg.setLineCap(\"round\")", 1, true) ~= nil, "groundCracks sets round lineCap")
+  end)
+  vg.reset()
+  if not v7WeaponsOk then print("[UNIT V7 ERR]", tostring(v7Err)) end
+
+  -- 22. Phase V8 Unit Check: 5 Hero ULTs in combat (Kragdor 220px/roarMarkTimer/affliction/recoil, Kael hitFissure on hit + 46 smoke, Valeria particles + Necrotic Effervescence, Z-order)
+  local v8UltsOk, v8Err = pcall(function()
+    kaelUlt.clearKaelPhaseEffects()
+    local uGrid = {
+      getNeighborIndices = function(self, x, y, r)
+        local buf = {}
+        for idx, e in ipairs(self._enemies or {}) do
+          local dx, dy = e.x - x, e.y - y
+          if dx * dx + dy * dy <= (r + 20) ^ 2 then buf[#buf + 1] = idx end
+        end
+        return buf, #buf
+      end
+    }
+    local eNear = { x = 205, y = 0, hp = 500, maxHp = 500, radius = 14, baseType = "ZOMBIE", facing = 1 }
+    local eFar = { x = 235, y = 0, hp = 500, maxHp = 500, radius = 14, baseType = "ZOMBIE", facing = 1 }
+    local eKael = { x = 35, y = 0, hp = 500, maxHp = 500, radius = 14, baseType = "ZOMBIE", facing = 1 }
+    local eBoss = { x = 50, y = 40, hp = 2000, maxHp = 2000, radius = 26, isMiniBoss = true, baseType = "ZOMBIE_ALPHA", facing = 1 }
+    local uW = {
+      enemies = { eNear, eFar, eKael, eBoss },
+      dyingEnemies = {},
+      bullets = {},
+      enemyBullets = {},
+      acidPuddles = {},
+      persistentAreas = {},
+      telegraphZones = {},
+      shockwaves = {},
+      voidVortices = {},
+      pulseRings = {},
+      particles = {},
+      damageTexts = {},
+      grid = uGrid,
+    }
+    uGrid._enemies = uW.enemies
+
+    -- 1. Kragdor Roar 220px, 24 red particles, roarMarkTimer=180, decay & hordeRenderer drawAffliction
+    local uP = {
+      x = 0, y = 0, facing = 1, radius = 14, damage = 40, critChance = 0, critMult = 1.5,
+      nonCritDamageMult = 1.0, invisTimer = 0, characterKey = "BARBARIAN", healingMultiplier = 1.0,
+      kragdorRoarPending = true, roarOriginX = 0, roarOriginY = 0, berserkTimer = kragdorUlt.CFG.duration
+    }
+    weapons.updateUltCombatEffects(uW, uP, 1.0, nil, combat, nil)
+    assert(eNear.roarMarkTimer == 180 and eNear.isVulnerable == true and (eNear.stunTimer or 0) >= 90, "Kragdor 220px hits mob at 205px with roarMark/stun/vuln")
+    assert((eFar.roarMarkTimer or 0) == 0, "Kragdor misses mob outside 220px")
+    local redPCount = 0
+    for _, pt in ipairs(uW.particles) do
+      if pt.color == "#e74c3c" then redPCount = redPCount + 1 end
+    end
+    assert(redPCount >= 24, "Kragdor emits >= 24 activation particles")
+    fieldEffects.update(uW, uP, 1.0, combat, nil, nil)
+    assert(eNear.roarMarkTimer == 179, "fieldEffects decays roarMarkTimer")
+    hordeRenderer.draw(uW, uP, { x = -320, y = -180, camViewW = 640, camViewH = 360 }, 30)
+
+    -- 2. Kael smoke (46 particles) + hitFissure on SWORD impact
+    uW.particles = {}
+    uP.characterKey = "ROGUE"
+    uP.kaelConfusePending = true
+    uP.invisTimer = 120
+    weapons.updateUltCombatEffects(uW, uP, 1.0, nil, combat, nil)
+    local darkP, purpP, cyanP = 0, 0, 0
+    for _, pt in ipairs(uW.particles) do
+      if pt.color == "#171324" then darkP = darkP + 1
+      elseif pt.color == "#7c3aed" then purpP = purpP + 1
+      elseif pt.color == "#38bdf8" then cyanP = cyanP + 1 end
+    end
+    assert(darkP == 16 and purpP == 18 and cyanP == 12, "Kael emits 46 activation smoke/astral particles")
+    uW.particles = {}
+    uW.bullets = {
+      { type = "SWORD", x = 35, y = 0, vx = 8, vy = 0, angle = 0, radius = 8, damage = 30, pierce = 2, hitIds = {}, isSpectral = true, life = 20, maxLife = 20, trail = {} }
+    }
+    projectiles.update(uW, uP, 1.0, combat, nil, nil, nil)
+    local hitCyan, hitLilac = 0, 0
+    for _, pt in ipairs(uW.particles) do
+      if pt.color == "#38bdf8" then hitCyan = hitCyan + 1
+      elseif pt.color == "#f3e8ff" then hitLilac = hitLilac + 1 end
+    end
+    assert(hitCyan == 3 and hitLilac == 3, "Spectral SWORD impact spawns fissure sparks")
+
+    -- 3. Valeria activation particles + Total Corrosion + Necrotic Effervescence
+    uW.particles = {}
+    uP.characterKey = "ALCHEMIST"
+    uP.alchemistSkillParticlesPending = true
+    uP.alchemistSkillTimer = 280
+    uP.alchemistBuffTimer = 280
+    uP.evolvedPotion = true
+    uW.pulseRings = { { x = 0, y = 0, radius = 120, life = 32, maxLife = 32, color = "#a55eea" } }
+    weapons.updateUltCombatEffects(uW, uP, 1.0, nil, combat, nil)
+    assert(eBoss.acidStacks == 5 and eBoss.isVulnerable == true and (eBoss.vulnerableTimer or 0) >= 180, "Valeria applies 5 acidStacks & vuln to bosses")
+    local secCountBefore = #uW.acidPuddles
+    uW.particles = {}
+    enemyLifecycle.onEnemyDeath(uW, uP, { x = 60, y = 60, radius = 14, baseType = "ZOMBIE", acidStacks = 2 }, nil, worldMod)
+    assert(#uW.acidPuddles == secCountBefore + 1 and uW.acidPuddles[#uW.acidPuddles].isAlchemist == true and uW.acidPuddles[#uW.acidPuddles].radius == 24, "Necrotic Effervescence spawns secondary purple puddle r=24")
+
+    -- 4. Z-order regression: drawGroundHazards before drawIgnisStepGround & drawKaelPhaseGround
+    local mainSrc = love.filesystem.read("main.lua")
+    local fnStart = mainSrc and mainSrc:find("local function drawWorldScene%(%)%s+cam%.applyWorldTransform%(%)", 1)
+    assert(fnStart ~= nil, "drawWorldScene found in main.lua")
+    local fnSub = mainSrc:sub(fnStart, fnStart + 4000)
+    local hazPos = fnSub:find("hazardsRenderer.drawGroundHazards", 1, true)
+    local igPos = fnSub:find("groundCracks.drawIgnisStepGround", 1, true)
+    local kaPos = fnSub:find("kaelUlt.drawKaelPhaseGround", 1, true)
+    assert(hazPos and igPos and kaPos and hazPos < igPos and hazPos < kaPos, "drawGroundHazards renders strictly before IgnisStepGround and KaelPhaseGround")
+    kaelUlt.clearKaelPhaseEffects()
+    environment.clearBloodSplats()
+  end)
+  vg.reset()
+  if not v8UltsOk then print("[UNIT V8 ERR]", tostring(v8Err)) end
+
+  -- 23. Phase V9 Unit Check: Death Choreography, Spotlight, Nova Sparks, Fades & GameOver Persistence
+  local v9DeathOk, v9Err = pcall(function()
+    local dW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = false })
+    playerMod.reset("BARBARIAN")
+    local dP = playerMod.player
+    dP.x, dP.y, dP.facing = 120, -40, -1
+    dW.bullets = { { type = "SWORD", x = 100, y = 0, radius = 6, life = 20, maxLife = 40 } }
+    dW.enemies = { { x = 220, y = 20, hp = 80, maxHp = 80, radius = 14, baseType = "ZOMBIE" } }
+    cam.resetZoom(); cam.cinematic.letterboxProgress = 0; cam.cinematic.isCinematic = false
+
+    deathAnimation.start(dW, dP, cam, nil)
+    assert(deathAnimation.isActive(dW) == true, "deathAnimation.start activates sequence")
+    assert(cam.cinematic.isCinematic == true, "start activates cam.cinematic.isCinematic")
+    assert(dW.deathSeq.droppedWeapon ~= nil, "droppedWeapon initialized")
+    assert(dW.deathSeq.droppedWeapon.x == dP.x - 8 and dW.deathSeq.droppedWeapon.y == dP.y + 6, "droppedWeapon offset matches JS")
+    assert(math.abs(dW.deathSeq.droppedWeapon.angle - (-0.72)) < 1e-4, "droppedWeapon angle matches JS")
+    assert(deathAnimation.skip(dW, cam) == false, "skip blocked at t <= 15")
+    assert(dW.deathSeq.targetZoom > dW.deathSeq.startZoom * 2.3, "death zoom must match HTML5 2.38x")
+    assert(love.filesystem.getInfo("assets/images/death_skull.png") ~= nil, "Missing baked death_skull.png asset")
+
+    for _ = 1, 45 do
+      deathAnimation.update(dW, dP, cam, 1.0, nil)
+    end
+    assert(deathAnimation.getProjectileFadeAlpha(dW) == 0, "projectileFadeAlpha reaches 0 by t=45")
+    assert(#dW.bullets == 0, "combat bullets cleared at t=45")
+    local midMobAlpha = deathAnimation.getMobFadeAlpha(dW)
+    assert(midMobAlpha > 0 and midMobAlpha < 1.0, "non-boss mobFadeAlpha fades between 0 and 1")
+
+    for _ = 1, 39 do
+      deathAnimation.update(dW, dP, cam, 1.0, nil)
+    end
+    -- t = 84 (EVAPORATE)
+    local soulSample = nil
+    for _, pt in ipairs(dW.deathSeq.particles) do
+      if pt.kind == "soul" then soulSample = pt; break end
+    end
+    assert(soulSample ~= nil and dW.deathSeq.evaporateProgress > 0, "soul particles spawned in EVAPORATE")
+    local vyBefore = soulSample.vy
+    deathAnimation.update(dW, dP, cam, 1.0, nil)
+    assert(soulSample.vy < vyBefore, "soul particles accelerate upward (vy -= 0.02 * dt60)")
+
+    for _ = 1, 52 do
+      deathAnimation.update(dW, dP, cam, 1.0, nil)
+    end
+    -- t = 137 (TRANSITION)
+    assert(dW.deathSeq.hasTriggeredNova == true and dW.deathSeq.transitionFlash > 0, "nova flash triggers at t>=135")
+    local novaSparks = 0
+    for _, pt in ipairs(dW.deathSeq.particles) do
+      if pt.kind == "nova_spark" and math.abs((pt.drag or 0) - 0.93) < 1e-4 then novaSparks = novaSparks + 1 end
+    end
+    assert(novaSparks >= 28, "28 nova_spark particles with drag 0.93 spawned")
+    assert(#dW.deathSeq.shockwaves >= 2, "dual nova shockwaves spawned")
+
+    for _ = 1, 35 do
+      if not deathAnimation.isActive(dW) then break end
+      deathAnimation.update(dW, dP, cam, 1.0, nil)
+    end
+    assert(dW.isGameOver == true and deathAnimation.isActive(dW) == false, "completes into Game Over")
+    assert(cam.zoom > cam.baseZoom and cam.cinematic.letterboxProgress > 0.8, "camera zoom & letterbox persist behind Game Over")
+    assert(dW.deathSeq.droppedWeapon ~= nil, "droppedWeapon persists behind Game Over")
+    assert(deathAnimation.getMobFadeAlpha(dW) == 0 and deathAnimation.getProjectileFadeAlpha(dW) == 0, "Game Over hides mobs & projectiles")
+
+    -- Boss battle preserves mobFadeAlpha == 1.0 & test skip at t > 15
+    local bossDW = worldMod.new({ arenaTheme = "ABYSS", sandboxMode = false })
+    bossDW.bossMode = true
+    playerMod.reset("ROGUE")
+    deathAnimation.start(bossDW, playerMod.player, cam, nil)
+    for _ = 1, 20 do
+      deathAnimation.update(bossDW, playerMod.player, cam, 1.0, nil)
+    end
+    assert(deathAnimation.getMobFadeAlpha(bossDW) == 1.0, "boss battle preserves mobFadeAlpha = 1.0")
+    assert(deathAnimation.skip(bossDW, cam) == true and bossDW.isGameOver == true, "skip allowed when t > 15")
+    assert(deathAnimation.getMobFadeAlpha(bossDW) == 1.0, "boss visible behind Game Over in boss battle")
+
+  deathAnimation.reset(dW, cam)
+    deathAnimation.reset(bossDW, cam)
+  end)
+  vg.reset()
+  if not v9DeathOk then print("[UNIT V9 ERR]", tostring(v9Err)) end
+
+  -- 24. Phase V10 Unit Check: CRAWLER_TYPES, Expanded Atlases, HitFlash Shader, Live Layers & 22 Enemy Bullets
+  local v10HordeOk, v10Err = pcall(function()
+    local hW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    for _, ct in ipairs({ "STALKER", "SPLITTER", "SPLITTER_MINI", "TRAIL_CRAWLER", "CRYPT_WEAVER", "BROOD_MATRIARCH" }) do
+      local ce = spawner.spawnEnemy(hW, worldMod, ct, 0, 0)
+      assert(ce and ce.isCrawler == true, ct .. " must be crawler")
+    end
+    local mh = spawner.spawnEnemy(hW, worldMod, "MOBILE_HIVE", 0, 0)
+    assert(mh and mh.isCrawler == false, "MOBILE_HIVE must not be crawler")
+
+    local mobMeta, mbMeta = hordeRenderer.getMeta()
+    for _, mk in ipairs({
+      "ZOMBIE:v0:STRIKE:0", "BAT:STRIKE:0", "SHIELDED:STRIKE:0",
+      "CURSED_CHEST:SLEEP:0", "CURSED_CHEST:CHASE:0",
+      "SHOOTER:BODY:0", "NECRO:BODY:0", "STALKER:DASH:0"
+    }) do
+      assert(mobMeta and mobMeta.frames and mobMeta.frames[mk] ~= nil, "Missing mob frame: " .. mk)
+    end
+    for _, bk in ipairs({
+      "CHAOS_HERALD:RECOVERY:0", "CHAOS_HERALD:ENRAGED:0", "CHAOS_HERALD:ENRAGED_STRIKE:0",
+      "BLOOD_GARGOYLE:STONE:0", "BLOOD_GARGOYLE:AIRBORNE:0",
+      "CHAOS_HERALD:SPIRAL:0", "CHAOS_HERALD:SPIRAL_ENRAGED:0",
+      "ARTILLERY_MECH:SIEGE:0", "FIRE_INCINERATOR:FLAME:0", "RUST_COLOSSUS:BOULDER:0"
+    }) do
+      assert(mbMeta and mbMeta.frames and mbMeta.frames[bk] ~= nil, "Missing miniboss frame: " .. bk)
+    end
+
+    local hfSrc = love.filesystem.read("src/render/shaders/hitflash.glsl") or ""
+    assert(hfSrc:find("12.0 / 255.0", 1, true) ~= nil, "hitflash.glsl preserves #0c101a ink")
+    assert(hfSrc:find("200.0 / 255.0", 1, true) ~= nil, "hitflash.glsl shades to #c8e5ff")
+    assert(hfSrc:find("raw.a * color.a", 1, true) ~= nil, "hitflash.glsl preserves alpha modulation")
+
+    local sh = spawner.spawnEnemy(hW, worldMod, "SHIELDED", 100, 0)
+    sh.facing = 1
+    sh.shieldHp = 40
+    sh.shieldBlockFlash = 0
+    playerMod.reset("MAGE")
+    combat.applyEnemyDamage(hW, playerMod.player, sh, 20, 0, -1, 0, false, nil, "STAFF", nil)
+    assert((sh.shieldBlockFlash or 0) > 0, "frontal shield block sets shieldBlockFlash > 0")
+
+    -- Render-path smoke test for all 22 bullet types + SOUL_SCYTHE
+    local bTypes = {
+      "REAPER_SOUL_ORB", "ASTRAL_SCYTHE_SHARD", "TECH", "FIRE_SHRAPNEL", "BASALT_LANCE",
+      "CHAOS", "ABYSSAL_BOLT", "COSMIC_BOLT", "VAMPIRE_BAT", "BLOOD_ORB", "BLOOD_CLAW",
+      "BLOOD_DAGGER", "SHADOW_ORB", "ACID_SPIT", "SNIPER_ARROW", "CHAIN_HOOK",
+      "WEB_COCOON", "THORN_SPIKE", "CHITIN_SPIKE", "SWARM_HORNET", "BLOOD", "BOULDER", "DEFAULT"
+    }
+    hW.enemyBullets = {}
+    for bi, bt in ipairs(bTypes) do
+      hW.enemyBullets[#hW.enemyBullets + 1] = {
+        x = bi * 20, y = 0, vx = 2, vy = 0, radius = 6, life = 60, maxLife = 120,
+        bulletType = bt, kind = bt, parentX = bi * 20 - 24, parentY = 8,
+      }
+    end
+    hW.bossProjectiles = {
+      { type = "SOUL_SCYTHE", x = 0, y = 0, radius = 20, angle = 0.4, isReturning = false },
+      { type = "SOUL_SCYTHE", x = 60, y = 0, radius = 20, angle = 1.2, isReturning = true },
+    }
+    assert(type(hazardsRenderer.drawAbyssalBolt) == "function", "drawAbyssalBolt exported")
+    hazardsRenderer.drawProjectiles(hW, 45, playerMod.player)
+  end)
+  vg.reset()
+  if not v10HordeOk then print("[UNIT V10 ERR]", tostring(v10Err)) end
+
+  -- 25. Phase V11 Unit Check: Decorators, 24x24 Status Icons, ThreatGlyph, 41 Death Profiles & Special Deaths
+  local v11DecOk, v11Err = pcall(function()
+    local profCount = 0
+    for _ in pairs(enemyDeaths.PROFILES) do profCount = profCount + 1 end
+    assert(profCount == 42, "Expected 42 enemy death profiles, got " .. tostring(profCount))
+    assert(enemyDeaths.PROFILES.VAMPIRE_GARGOYLE and enemyDeaths.PROFILES.VAMPIRE_GARGOYLE.kind == "crumble" and enemyDeaths.PROFILES.VAMPIRE_GARGOYLE.material == "stone", "VAMPIRE_GARGOYLE profile")
+    assert(enemyDeaths.PROFILES.ZOMBIE.duration == 52 and enemyDeaths.PROFILES.ZOMBIE.kind == "fall", "ZOMBIE profile")
+    assert(enemyDeaths.PROFILES.GOLEM.duration == 72 and enemyDeaths.PROFILES.GOLEM.kind == "crumble", "GOLEM profile")
+    assert(enemyDeaths.PROFILES.EXPLODER.duration == 48 and enemyDeaths.PROFILES.EXPLODER.kind == "burst", "EXPLODER profile")
+    assert(enemyDeaths.PROFILES.CHAOS_HERALD.duration == 120 and enemyDeaths.PROFILES.CHAOS_HERALD.kind == "dissolve", "CHAOS_HERALD profile")
+
+    local p0 = enemyDeaths.getProgress({ timer = 100, maxTimer = 100, explodedNaturally = false })
+    local pMid = enemyDeaths.getProgress({ timer = 50, maxTimer = 100, explodedNaturally = false })
+    local pExp = enemyDeaths.getProgress({ timer = 100, maxTimer = 100, explodedNaturally = true })
+    assert(p0 == 0 and pMid > 0.35 and pMid < 0.75 and math.abs(pExp - 0.35) < 0.001, "3-phase progress curve")
+
+    assert(enemyDecorators.utf8Upper("Gárgula Sísmica Centurião") == "GÁRGULA SÍSMICA CENTURIÃO", "UTF-8 upper PT-BR")
+    local pIc, fIc, sIc = enemyDecorators.getStatusIconCanvases()
+    assert(pIc and fIc and sIc and pIc:getWidth() == 24 and fIc:getWidth() == 24 and sIc:getWidth() == 24, "24x24 status icon canvases")
+    assert(#enemyDecorators.STATUS_COMBOS[0] == 0 and #enemyDecorators.STATUS_COMBOS[7] == 3, "STATUS_COMBOS bitmask")
+
+    -- Corpse cap & miniboss protection
+    local dW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    dW.enemies = {}
+    dW.dyingEnemies = {}
+    dW.enemyBullets = {}
+    dW.acidPuddles = {}
+    dW.bossShockwaves = {}
+    dW.gems = {}
+    playerMod.reset("KNIGHT")
+    local uP = playerMod.player
+    uP.x, uP.y, uP.invisTimer = 0, 0, 0
+    for i = 1, 24 do
+      enemyDeaths.addDyingEnemy(dW, { x = i * 5, y = 0, radius = 24, baseType = "CHAOS_HERALD", isMiniBoss = true }, 0.5)
+    end
+    assert(#dW.dyingEnemies == 24, "corpse cap at 24")
+    local rejected = enemyDeaths.addDyingEnemy(dW, { x = 0, y = 0, radius = 14, baseType = "ZOMBIE" }, 0)
+    assert(rejected == nil and #dW.dyingEnemies == 24, "common mob cannot evict dying miniboss")
+    enemyDeaths.updateDyingEnemies(dW, 1.0)
+    assert(dW.dyingEnemies[1].x > 5 and dW.dyingEnemies[1].timer < 120, "corpse physics advances")
+
+    -- Special deaths: TOXIC, FROST, EXPLODER (combustion & natural), SPLITTER, VOID_SCAVENGER, TRAIL_CRAWLER, MIRROR_BANSHEE
+    dW.dyingEnemies = {}
+    enemyLifecycle.onEnemyDeath(dW, uP, { x = 0, y = 0, radius = 16, baseType = "ZOMBIE", isElite = true, eliteMod = "TOXIC" }, nil, worldMod)
+    assert(#dW.acidPuddles >= 1 and dW.acidPuddles[#dW.acidPuddles].isCaustic == true, "TOXIC elite spawns caustic puddle")
+    enemyLifecycle.onEnemyDeath(dW, uP, { x = 0, y = 0, radius = 16, baseType = "ZOMBIE", isElite = true, eliteMod = "FROST" }, nil, worldMod)
+    assert(#dW.bossShockwaves >= 1 and dW.bossShockwaves[#dW.bossShockwaves].color == "#74b9ff", "FROST elite spawns ice shockwave")
+
+    local expAlly = spawner.spawnEnemy(dW, worldMod, "ZOMBIE", 30, 0)
+    local allyHp0 = expAlly.hp
+    enemyLifecycle.onEnemyDeath(dW, uP, { x = 0, y = 0, radius = 13, baseType = "EXPLODER", behavior = "kamikaze", explodedNaturally = false }, nil, worldMod)
+    assert(expAlly.hp == allyHp0 - 45, "EXPLODER combustion damages nearby ally")
+    local bCount0 = #dW.enemyBullets
+    enemyLifecycle.onEnemyDeath(dW, uP, { x = 0, y = 0, radius = 13, baseType = "EXPLODER", behavior = "kamikaze", explodedNaturally = true, dmg = 30 }, nil, worldMod)
+    assert(#dW.enemyBullets == bCount0 + 4, "EXPLODER natural blast emits 4 FIRE_SHRAPNEL")
+
+    local spCount0 = #dW.enemies
+    local bCount1 = #dW.enemyBullets
+    enemyLifecycle.onEnemyDeath(dW, uP, { x = 50, y = 0, radius = 15, baseType = "SPLITTER", behavior = "splitter", dmg = 20 }, nil, worldMod)
+    assert(#dW.enemies == spCount0 + 2 and #dW.enemyBullets == bCount1 + 4, "SPLITTER spawns 2 leaping minis + 4 ACID_SPIT")
+
+    local gCount0 = #dW.gems
+    local gold0 = dW.goldEarned or 0
+    enemyLifecycle.onEnemyDeath(dW, uP, { x = 0, y = 0, radius = 12, baseType = "VOID_SCAVENGER", xp = 3, eatenGemsCount = 4 }, nil, worldMod)
+    assert(#dW.gems == gCount0 + 1 and dW.gems[#dW.gems].isSuper == true and (dW.goldEarned or 0) > gold0, "VOID_SCAVENGER drops super gem + bonus gold")
+
+    dW.acidPuddles = { { x = 100, y = 100, radius = 24, life = 40, maxLife = 160, isCaustic = true, isFire = false, isEnemy = true } }
+    enemyLifecycle.onEnemyDeath(dW, uP, { x = 106, y = 100, radius = 13, baseType = "TRAIL_CRAWLER" }, nil, worldMod)
+    assert(#dW.acidPuddles == 1 and dW.acidPuddles[1].radius == 28 and dW.acidPuddles[1].life == 160, "TRAIL_CRAWLER merges nearby caustic puddle")
+
+    local decoy = spawner.spawnEnemy(dW, worldMod, "MIRROR_BANSHEE", 20, 20, { isDecoy = true })
+    enemyLifecycle.onEnemyDeath(dW, uP, { x = 0, y = 0, radius = 14, baseType = "MIRROR_BANSHEE", isDecoy = false }, nil, worldMod)
+    assert(decoy.dead == true and decoy.hp == 0, "MIRROR_BANSHEE real death shatters decoys")
+
+    -- Render smoke-test with all decorator types & dying collapse modes
+    dW.enemies = {
+      { x = 0, y = 0, hp = 500, maxHp = 800, radius = 24, baseType = "BLOOD_GARGOYLE", name = "Gárgula de Sangue", isMiniBoss = true, actionState = "WINDUP", castProgress = 0.65, facing = 1 },
+      { x = 60, y = 0, hp = 80, maxHp = 80, radius = 14, baseType = "ZOMBIE", isElite = true, eliteMod = "FROST", combatState = "WINDUP", attackWindupFrames = 20, attackTimer = 2, stunTimer = 10, isVulnerable = true, vulnerableTimer = 60, acidBurnTimer = 60, fireBurnTimer = 60, freezeTimer = 60, facing = 1 },
+    }
+    hordeRenderer.draw(dW, uP, { x = -320, y = -180, camViewW = 640, camViewH = 360 }, 45)
+  end)
+  vg.reset()
+  if not v11DecOk then print("[UNIT V11 ERR]", tostring(v11Err)) end
+
+  -- 26. Phase V12 Unit Check: 4-Tier Gems, Drops/CLOCK Freeze, Bouncing Chests, Props, Parabolic DamageTexts, Blood Altar & Radar
+  local v12Ok, v12Err = pcall(function()
+    -- 4-tier gem config (restores gold 6-49 XP tier)
+    local c1 = pickups.getGemConfig(1)
+    local c2 = pickups.getGemConfig(4)
+    local c3 = pickups.getGemConfig(15)
+    local c4 = pickups.getGemConfig(60)
+    assert(c1.color == "#00d2d3" and c1.tier == 1 and not c1.isSuper, "gem tier 1 cyan")
+    assert(c2.color == "#2ecc71" and c2.tier == 2 and not c2.isSuper, "gem tier 2 green")
+    assert(c3.color == "#f1c40f" and c3.tier == 3 and not c3.isSuper, "gem tier 3 gold")
+    assert(c4.color == "#e056fd" and c4.tier == 4 and c4.isSuper, "gem tier 4 super purple")
+
+    local pW = worldMod.new({ arenaTheme = "HIGHLANDS", sandboxMode = true })
+    pW.enemies = {}
+    pW.gems = {}
+    pW.drops = {}
+    pW.chests = {}
+    pW.worldProps = {}
+    pW.particles = {}
+    pW.damageTexts = {}
+    pW.bullets = {}
+    playerMod.reset("KNIGHT")
+    local uP = playerMod.player
+    uP.x, uP.y = 0, 0
+    uP.hp = 50; uP.maxHp = 200; uP.dashDuration = 0; uP.ignisDashDuration = 0
+
+    -- Gem merge upgrades tier
+    pickups.spawnGem(pW, 0, 0, 2)
+    pickups.spawnGem(pW, 10, 0, 6)
+    assert(#pW.gems == 1 and pW.gems[1].value == 8 and pW.gems[1].color == "#f1c40f", "gem merge promotes to gold tier")
+
+    -- CLOCK drop triggers global freeze = 240; HEART heals; drop expiration removes <= 0
+    pickups.spawnDrop(pW, 0, 0, "CLOCK", 1)
+    pickups.spawnDrop(pW, 0, 0, "HEART", 1)
+    local expDrop = pickups.spawnDrop(pW, 500, 500, "MAGNET", 1)
+    expDrop.life = 1
+    pickups.update(pW, uP, playerMod, 1.5, nil, worldMod, {})
+    assert((pW.freezeTimer or 0) == 240, "CLOCK sets world.freezeTimer = 240")
+    assert(uP.hp > 50, "HEART heals player")
+    assert(#pW.drops == 0, "expired drop removed")
+
+    -- Chest ballistic bounce physics -> rests cleanly
+    local ch = pickups.spawnChest(pW, 400, 0, true, "BOSS")
+    assert(ch.vz < 0 and ch.isResting == false, "chest spawns airborne")
+    for _ = 1, 140 do
+      pickups.update(pW, uP, playerMod, 1.0, nil, worldMod, {})
+    end
+    assert(ch.isResting == true and ch.z == 0, "chest bounces and settles resting")
+
+    -- Destructible scenery props intentionally removed
+    pickups.spawnInitialProps(pW, 0, 0)
+    assert(#pW.worldProps == 0, "spawnInitialProps should spawn 0 props")
+    assert(pickups.spawnProp(pW, uP) == nil and #pW.worldProps == 0, "spawnProp should be disabled")
+    pW.worldProps = { { x = 200, y = 0, radius = 14, hp = 18, maxHp = 18, hitFlash = 0, hitCd = 0 } }
+    pickups.update(pW, uP, playerMod, 1.0, nil, worldMod, {})
+    assert(#pW.worldProps == 0, "pickups.update clears any stale props")
+
+    -- Parabolic damage text gravity + numeric crit '!'
+    pW.damageTexts = {}
+    combat.addDamageText(pW, 0, 0, 125.4, nil, true)
+    assert(pW.damageTexts[1].text == "125!" and pW.damageTexts[1].vy == -4.2, "numeric crit formats with '!' and vy=-4.2")
+    fieldEffects.update(pW, uP, 1.0, combat, nil, nil)
+    assert(math.abs(pW.damageTexts[1].vy - (-4.2 + 0.16)) < 0.001, "damage text applies gravity +0.16")
+
+    -- Render smoke-test: props, drops, chests, gems, altar SPAWNED/ACTIVE, chest arrows, radar
+    local altar = worldEvents.spawnBloodAltar(pW, uP, 40, nil)
+    altar.state = "SPAWNED"; altar.channelProgress = 0.5
+    local qCam = { x = -320, y = -180, camViewW = 640, camViewH = 360, zoom = 1 }
+    bloodAltarRenderer.draw(pW, uP, 45, fonts)
+    altar.state = "ACTIVE"; altar.timer = 2.4; uP.x = 260
+    bloodAltarRenderer.draw(pW, uP, 45, fonts)
+    pickupsRenderer.drawPropsDropsChests(pW, 45, qCam)
+    pickupsRenderer.drawGems(pW, 45, qCam)
+    pickupsRenderer.drawPlayerChestArrows(pW, uP, 45)
+    pickupsRenderer.drawOverlayFX(pW, fonts.outfit11)
+    pickupsRenderer.drawScreenRadar(pW, uP, qCam, 640, 360, 45)
+
+    -- Z-order check: drawPropsDropsChests before drawGroundHazards before drawGems
+    local mainSrc = love.filesystem.read("main.lua")
+    local fnStart = mainSrc and mainSrc:find("local function drawWorldScene%(%)%s+cam%.applyWorldTransform%(%)", 1)
+    assert(fnStart ~= nil, "drawWorldScene found")
+    local fnSub = mainSrc:sub(fnStart, fnStart + 4000)
+    local pdcPos = fnSub:find("pickupsRenderer.drawPropsDropsChests", 1, true)
+    local hazPos = fnSub:find("hazardsRenderer.drawGroundHazards", 1, true)
+    local gemPos = fnSub:find("pickupsRenderer.drawGems", 1, true)
+    assert(pdcPos and hazPos and gemPos and pdcPos < hazPos and hazPos < gemPos, "Z-order: props/drops/chests < hazards < gems")
+  end)
+  vg.reset()
+  if not v12Ok then print("[UNIT V12 ERR]", tostring(v12Err)) end
+
+  -- 27. Phase V13 Unit Check: Boss 1 Vampire Lord 1:1 renderer, all states, facing/frameCount sweep, vg stack balance & FSM fields
+  local v13Ok, v13Err = pcall(function()
+    local vl = bossRegistry.getBossModule(1)
+    assert(vl and type(vl.init) == "function" and type(vl.update) == "function" and type(vl.draw) == "function", "vampireLord module valid")
+
+    local b = { x = 0, y = 0, radius = 38, hp = 28000, maxHp = 28000, dmg = 81, facing = 1 }
+    vl.init(b, nil)
+    assert(b.titleMaxTimer == 180 and b.hasTriggeredTitle == false and b.cleaveProgress == 0 and b.afterImages == b.afterimages, "FSM fields initialized")
+
+    -- Verify FSM updates cleaveProgress during WINDUP/CLEAVE, isWingPrepping on REPULSION, and afterImages.facing on MIST_DASH
+    local mockW = { frameCount = 12, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, particles = {}, damageTexts = {} }
+    local mockP = { x = 120, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
+    local mockCombat = { addHitParticles = function() end }
+    b.actionState = "WINDUP"; b.currentSkill = "CLEAVE"; b.actionTimer = 34; b.aimAngle = 0
+    vl.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.cleaveProgress > 0.45 and b.cleaveProgress < 0.60, "WINDUP CLEAVE updates cleaveProgress")
+
+    b.actionTimer = 0.5
+    vl.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.isCleaving == true and b.cleaveProgress == 1, "CLEAVE execution starts cleaveProgress=1")
+    vl.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.cleaveProgress < 1 and b.cleaveProgress > 0.9, "isCleaving decays cleaveProgress")
+
+    b.actionState = "MIST_DASH"; b.mistState = "DASHING"; b.mistAngle = 0; b.actionTimer = 10; b.afterimageAcc = 2; b.facing = -1
+    vl.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#b.afterImages >= 1 and b.afterImages[#b.afterImages].facing == -1, "MIST_DASH records afterImage facing")
+
+    -- Sweep all states, both facings, frameCount 0..120 step 7, and world=nil
+    vg.reset()
+    vg.setAlpha(0.75)
+    local states = {
+      { actionState = "SPAWN_INTRO", introTimer = 270 },
+      { actionState = "SPAWN_INTRO", introTimer = 190 },
+      { actionState = "SPAWN_INTRO", introTimer = 110 },
+      { actionState = "SPAWN_INTRO", introTimer = 35 },
+      { actionState = "CHASE" },
+      { actionState = "WINDUP", currentSkill = "CLEAVE", cleaveProgress = 0.78 },
+      { actionState = "WINDUP", currentSkill = "PINCER_SHOT", isWingPrepping = true },
+      { actionState = "WINDUP", currentSkill = "REPULSION", isWingPrepping = true },
+      { actionState = "WINDUP", currentSkill = "SPIRAL_BARRAGE" },
+      { actionState = "CHANNELING_SPIRAL" },
+      { actionState = "RECOVERY", isVulnerable = true },
+      { actionState = "MIST_BRAKE", actionTimer = 12 },
+      { actionState = "MIST_DASH", mistState = "DASHING", afterImages = { { x = -30, y = 4, facing = 1, life = 10, maxLife = 14 } } },
+      { actionState = "TELEPORTING", teleportResolveTimer = 26 },
+      { actionState = "CHASE", isEnraged = true, hasEnraged = true },
+      { actionState = "CHASE", isEnraged = true, phaseCinematic = { morphProgress = 0.5 } },
+    }
+    for _, sc in ipairs(states) do
+      for _, fDir in ipairs({ 1, -1 }) do
+        for fc = 0, 120, 30 do
+          local d = {
+            bossId = 1, x = 0, y = 0, radius = 38, introDuration = 300,
+            facing = fDir, floatBob = math.sin(fc * 0.08) * 4,
+            afterimages = {}, afterImages = sc.afterImages or {},
+          }
+          for k, v in pairs(sc) do d[k] = v end
+          vl.draw(d, fc, nil)
+        end
+      end
+    end
+    local tx1, ty1 = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after Boss 1 matrix")
+  end)
+  vg.reset()
+  if not v13Ok then print("[UNIT V13 ERR]", tostring(v13Err)) end
+
+  -- 28. Phase V14 Unit Check: Boss 2 Abyssal Monolith 1:1 renderer, FSM sync, all states, vg stack balance & world=nil
+  local v14Ok, v14Err = pcall(function()
+    local am = bossRegistry.getBossModule(2)
+    assert(am and type(am.init) == "function" and type(am.update) == "function" and type(am.draw) == "function", "abyssalMonolith module valid")
+
+    local b = { x = 0, y = 0, radius = 48, hp = 98000, maxHp = 98000, dmg = 135, facing = 1 }
+    am.init(b, nil)
+    assert(b.titleMaxTimer == 180 and b.gauntlets and b.gauntlets.left and b.gauntlets.right, "gauntlets and titleMaxTimer initialized")
+    assert(#(b.floatingPlates or {}) == 4 and b.slamRadius == 185 and b.slamArc and #(b.orbitals or {}) == 3, "plates, slam, orbitals initialized with world=nil")
+
+    -- Verify FSM updates: WINDUP_SLAM lift/grip, WINDUP_WHIRL open grip, WINDUP_SALVO BASALT_LANCE, CROSS_FISSURE 21 nodes, CHARGING carries orbitals
+    local mockW = { frameCount = 12, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, particles = {}, damageTexts = {} }
+    local mockP = { x = 160, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
+    local mockCombat = { addHitParticles = function() end, addDamageText = function() end }
+
+    b.actionState = "WINDUP_SLAM"; b.currentSkill = "TECTONIC_SLAM"; b.actionTimer = 45; b.aimAngle = 0
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.gauntlets.left.lift > 0 and b.gauntlets.left.grip > 0.15, "WINDUP_SLAM raises lift and closes grip")
+
+    b.actionState = "WINDUP_WHIRL"; b.currentSkill = "PLATE_WHIRL"; b.actionTimer = 45
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.gauntlets.left.grip < 0.35, "WINDUP_WHIRL opens grip")
+
+    b.actionState = "WINDUP_SALVO"; b.currentSkill = "MOLTEN_SALVO"; b.actionTimer = 0.5
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#b.delayedActions >= 6, "WINDUP_SALVO schedules shots")
+    for _, d in ipairs(b.delayedActions) do d.timer = 0 end
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#mockW.enemyBullets >= 1 and mockW.enemyBullets[1].bulletType == "BASALT_LANCE", "MOLTEN_SALVO spawns BASALT_LANCE")
+
+    b.actionState = "WINDUP_CROSS_FISSURE"; b.currentSkill = "TECTONIC_CROSS_SURGE"; b.actionTimer = 0.5
+    b.crossTargetX = 120; b.crossTargetY = 0; b.aimAngle = 0
+    mockW.bossTelegraphs = {}
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#mockW.bossTelegraphs == 21, "TECTONIC_CROSS_SURGE spawns 21 FISSURE_NODE telegraphs (got " .. tostring(#mockW.bossTelegraphs) .. ")")
+
+    b.orbitals = { { active = true, hp = 4800, maxHp = 4800, angle = 0, orbitAngle = 0, dist = 114, radius = 17, x = 114, y = 0 } }
+    local startOrbX = b.orbitals[1].x
+    b.actionState = "CHARGING"; b.charge = { startX = 0, startY = 0, endX = 200, endY = 0, elapsed = 0, duration = 20, angle = 0, hit = false }
+    am.update(mockW, mockP, b, 5.0, mockCombat, bossHazards, nil, nil)
+    assert(b.x > 0 and b.orbitals[1].x > startOrbX, "CHARGING advances boss and carries active orbitals")
+
+    -- Draw matrix sweep across all states, both facings, frameCount sweep, and minimal Bestiary dummy
+    local sampleOrbs = {
+      { active = true, hp = 4800, maxHp = 4800, angle = 0.3, dist = 114, radius = 17, hitFlash = 0 },
+      { active = true, hp = 2400, maxHp = 4800, angle = 2.4, dist = 114, radius = 17, hitFlash = 4 },
+    }
+    local sampleVents = { { x = -90, y = 50, radius = 32, active = true, pulsePhase = 0 } }
+    local sampleCharge = { startX = -100, startY = 0, endX = 220, endY = 0, elapsed = 10, duration = 30, angle = 0 }
+    local states = {
+      { actionState = "SPAWN_INTRO", introTimer = 265 },
+      { actionState = "SPAWN_INTRO", introTimer = 185 },
+      { actionState = "SPAWN_INTRO", introTimer = 100, orbitals = sampleOrbs },
+      { actionState = "SPAWN_INTRO", introTimer = 20, orbitals = sampleOrbs },
+      { actionState = "CHASE", orbitals = sampleOrbs, thermalVents = sampleVents },
+      { actionState = "CHASE", phase = 2, isEnraged = true, hasTransitionedP2 = true, orbitals = sampleOrbs },
+      { actionState = "CHASE", phase = 3, isEnraged = true, isPhase3 = true, orbitals = sampleOrbs },
+      { actionState = "WINDUP_SLAM", actionTimer = 42, maxActionTimer = 60, aimAngle = 0.2, aimLocked = false },
+      { actionState = "WINDUP_SLAM", actionTimer = 18, maxActionTimer = 60, aimAngle = 0.2, aimLocked = true },
+      { actionState = "WINDUP_EPICENTER", actionTimer = 24, maxActionTimer = 60 },
+      { actionState = "PROPAGATING_SURGE", actionTimer = 22, maxActionTimer = 41, isEnraged = true, phase = 2 },
+      { actionState = "WINDUP_WHIRL", actionTimer = 24, maxActionTimer = 60 },
+      { actionState = "WINDUP_SALVO", actionTimer = 20, maxActionTimer = 60, aimAngle = 0 },
+      { actionState = "WINDUP_CROSS_FISSURE", actionTimer = 24, maxActionTimer = 60, crossTargetX = 60, crossTargetY = 20, aimAngle = 0 },
+      { actionState = "WINDUP_CHARGE", actionTimer = 30, maxActionTimer = 60, charge = sampleCharge, aimAngle = 0 },
+      { actionState = "CHARGING", actionTimer = 10, maxActionTimer = 60, charge = sampleCharge, aimAngle = 0 },
+      { actionState = "CHANNELING_SIPHON", actionTimer = 30, maxActionTimer = 60 },
+      { actionState = "RECOVERY", isVulnerable = true },
+      { actionState = "OVERHEAT_TRANSITION", isEnraged = true, phase = 2 },
+      { actionState = "CHASE", isEnraged = true, phase = 2, phaseCinematic = { phase = 2, morphProgress = 0.5 } },
+    }
+
+    vg.reset()
+    vg.setAlpha(0.75)
+    for _, sc in ipairs(states) do
+      for _, fDir in ipairs({ 1, -1 }) do
+        for fc = 0, 60, 30 do
+          local d = {
+            bossId = 2, x = 0, y = 0, radius = 48, introDuration = 300,
+            facing = fDir, floatBob = math.sin(fc * 0.05) * 5,
+            orbitals = sc.orbitals or {}, thermalVents = sc.thermalVents or {},
+          }
+          for k, v in pairs(sc) do d[k] = v end
+          am.draw(d, fc, nil)
+        end
+      end
+    end
+    -- Minimal Bestiary dummy (no floatingPlates, no gauntlets, world=nil)
+    am.draw({ bossId = 2, x = 0, y = 0, radius = 44, facing = -1, actionState = "IDLE" }, 30, nil)
+    local tx1, ty1 = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after Boss 2 matrix")
+  end)
+  vg.reset()
+  if not v14Ok then print("[UNIT V14 ERR]", tostring(v14Err)) end
+
+  -- 29. Phase V15 Unit Check: Boss 3 (Thanatos, Supreme Reaper 1:1 renderer, ranged, sub-mechanics & VG balance)
+  local v15Ok, v15Err = pcall(function()
+    local sr = require("src.entities.bosses.supremeReaper")
+    local dummy = { id = 993, bossId = 3, x = 0, y = 0, radius = 44, hp = 140000, maxHp = 140000, dmg = 246, facing = 1 }
+    sr.init(dummy, nil)
+    assert(dummy.maxHp == 140000 and #(dummy.lanterns or {}) == 3, "Boss 3 init with world==nil")
+    assert(dummy.wingSpan == 0.20 and dummy.scytheAngle == 0.4 and dummy.titleMaxTimer == 180, "Boss 3 procedural defaults")
+    assert(dummy.crankAngle == 0 and dummy.scalesTilt == 0 and dummy.jawDrop == 0, "Boss 3 animation fields")
+
+    -- Verify ranged attacks transition WINDUP_RANGED -> RANGED_ATTACK & populate rangedAttack
+    for _, sk in ipairs({ "SOUL_LANCES", "GRAVE_CROSS", "WAILING_RING" }) do
+      dummy.isVulnerable = false; dummy.actionState = "CHASE"
+      sr.beginReaperRanged(dummy, { x = 320, y = 40, radius = 14, hp = 100 }, sk)
+      assert(dummy.actionState == "WINDUP_RANGED" and dummy.rangedAttack and dummy.rangedAttack.skill == sk, sk .. " windup")
+      sr.updateReaperRanged(nil, dummy, dummy.rangedAttack.warning + 2, { x = 320, y = 40, radius = 14, hp = 100 }, nil, nil, nil, nil)
+      assert(dummy.actionState == "RANGED_ATTACK", sk .. " fires")
+      sr.cancelReaperRanged(dummy)
+      assert(dummy.rangedAttack == nil, sk .. " cancel")
+    end
+
+    local mkL = function(cnt, dist)
+      local out = {}
+      for i = 1, cnt do
+        local a = ((i - 1) / cnt) * (math.pi * 2)
+        out[i] = { angle = a, dist = dist or 110, sway = 0, flickerPhase = i, active = true, hp = 4000, maxHp = 4000, radius = 16, hitFlash = 0 }
+      end
+      return out
+    end
+    local rLances = { skill = "SOUL_LANCES", x = 0, y = 0, color = "#a9ede1", warning = 64, duration = 174, elapsed = -20,
+      lines = { { x = 0, y = 0, angle = 0, length = 400, width = 16 } },
+      bolts = { { angle = 0, delay = 0, speed = 9, start = 38, radius = 8, range = 400, hit = false } } }
+    local rCross = { skill = "GRAVE_CROSS", x = 0, y = 0, color = "#e3afef", warning = 78, duration = 48, elapsed = -15,
+      lines = { { x = -120, y = -120, angle = math.pi * 0.25, length = 340, width = 34, delay = 0 },
+                { x = 120, y = -120, angle = math.pi * 0.75, length = 340, width = 34, delay = 22 } }, bolts = {} }
+    local rChoir = { skill = "WAILING_RING", x = 0, y = 0, color = "#ffb579", warning = 72, duration = 250, elapsed = 10, gap = 0.2,
+      lines = {}, bolts = { { angle = 1.2, delay = 0, speed = 4.33, start = 70, radius = 11, range = 400, hit = false } } }
+    local states = {
+      { actionState = "SPAWN_INTRO", introTimer = 330, lanterns = mkL(3) },
+      { actionState = "SPAWN_INTRO", introTimer = 216, lanterns = mkL(3), introScytheEmbedded = true },
+      { actionState = "SPAWN_INTRO", introTimer = 115, lanterns = mkL(3) },
+      { actionState = "SPAWN_INTRO", introTimer = 36, lanterns = mkL(3) },
+      { actionState = "CHASE", wingSpan = 1.15, lanterns = mkL(3) },
+      { actionState = "RECOVERY", isVulnerable = true, collapseProgress = 0.8 },
+      { actionState = "CHASE", isEnraged = true, wingSpan = 1.25, jawDrop = 0.6, lanterns = mkL(4) },
+      { actionState = "CHASE", isEnraged = true, isPhase3 = true, hasDualScythes = true, wingSpan = 1.35, lanterns = mkL(4) },
+      { actionState = "BLINK_AIM", blinkTarget = { x = 140, y = 30, cleaveAngle = 2.8 } },
+      { actionState = "VORTEX_HARVEST", actionTimer = 40 },
+      { actionState = "WINDUP", currentSkill = "SOUL_SCYTHES", aimAngle = 0.2, isPhase3 = true },
+      { actionState = "BOOMERANG_ACTIVE", isUnarmed = true, unarmedDartTimer = 3, boomerangScythe = { active = true, x = 120, y = 0, angle = 0.8, radius = 34, state = "OUT" } },
+      { actionState = "BOOMERANG_ACTIVE", isUnarmed = true, boomerangScythe = { active = true, x = 120, y = 0, angle = 1.5, radius = 34, state = "GRINDING" } },
+      { actionState = "BOOMERANG_ACTIVE", isUnarmed = true, boomerangScythe = { active = true, x = 120, y = 0, angle = 2.4, radius = 34, state = "RETURNING" } },
+      { actionState = "WINDUP_RANGED", rangedAttack = rLances },
+      { actionState = "WINDUP_RANGED", rangedAttack = rCross },
+      { actionState = "RANGED_ATTACK", rangedAttack = rChoir },
+      { actionState = "DEATH_TOLL_ACTIVE", deathToll = { active = true, x = 0, y = -70, rings = { { radius = 160, maxRadius = 680, baseGapAngle = 0.4, gapCount = 3, gapHalfWidth = 0.585 } } } },
+      { actionState = "CHASE", veilCleaves = { { x = 0, y = 0, angle = 0.5, length = 300, width = 80, timer = 25, maxTimer = 68, exploded = false, isEnraged = true }, { x = 0, y = 0, angle = 2.0, length = 300, width = 80, fadeTimer = 14, exploded = true } } },
+      { actionState = "PURGATORY_CHAINS_ACTIVE", purgatoryChains = { active = true, shatteredLinkIndex = 1, anchors = { { id = 0, x = -90, y = -60, active = true, hp = 2400, maxHp = 3000, radius = 22 }, { id = 1, x = 90, y = -60, active = true, hp = 3000, maxHp = 3000, radius = 22 }, { id = 2, x = 90, y = 60, active = true, hp = 1000, maxHp = 3000, radius = 22 }, { id = 3, x = -90, y = 60, active = false, hp = 0, maxHp = 3000, radius = 22 } } }, sinnerShadow = { active = true, shadowX = 40, shadowY = 40, trail = { { x = 10, y = 10, life = 40, maxLife = 70 } } } },
+      { actionState = "WALL_OF_RESTLESS_ACTIVE", wallOfRestless = { active = true, x = 0, y = 0, dirAngle = 0.3, length = 420, thickness = 52, safeGates = { { centerOffset = -80, width = 70 }, { centerOffset = 90, width = 70 } } } },
+      { actionState = "CHASE", triadClones = { { x = -90, y = 30, slashAngle = -0.2, slashed = false, alpha = 0.85 }, { x = 90, y = 30, slashAngle = 2.9, slashed = true, alpha = 0.5 } } },
+      { actionState = "CHASE", tetherActive = true, tetherTension = 0.72, tetherMaxDist = 310, tetherTargetX = 180, tetherTargetY = 40 },
+      { actionState = "CHASE", soulWells = { { x = -40, y = 20, radius = 44, timer = 18, maxTimer = 44, detonated = false }, { x = 40, y = 20, radius = 44, fuse = 25, maxFuse = 44, detonated = false }, { x = 0, y = 50, radius = 44, detonated = true, miasmaTimer = 95 } }, soulShards = { { x = 20, y = -30, radius = 12, bobOffset = 0.4 } } },
+      { actionState = "CHASE", isEnraged = true, phaseCinematic = { phase = 3, morphProgress = 0.5 } },
+    }
+
+    vg.reset()
+    vg.setAlpha(0.75)
+    for _, sc in ipairs(states) do
+      for _, fDir in ipairs({ 1, -1 }) do
+        local d = { bossId = 3, x = 0, y = 0, radius = 44, introDuration = 360, facing = fDir, floatBob = 0, scytheAngle = 0.4, wingSpan = 1.0 }
+        for k, v in pairs(sc) do d[k] = v end
+        sr.draw(d, 45, nil)
+      end
+    end
+    -- Minimal Bestiary dummy
+    sr.draw({ bossId = 3, x = 0, y = 0, radius = 44, facing = -1, actionState = "IDLE" }, 30, nil)
+    local tx1, ty1 = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after Boss 3 matrix")
+  end)
+  vg.reset()
+  if not v15Ok then print("[UNIT V15 ERR]", tostring(v15Err)) end
+
+  -- 30. Phase V16 Unit Check: Boss 4 Soberano do Abismo 1:1 (all acts, phases, arena patterns, skills & vg stack integrity)
+  local v16Ok, v16Err = pcall(function()
+    local b4m = require("src.entities.bosses.abyssSovereign")
+    local dummyBase = { bossId = 4, x = 0, y = 0, arenaCenterX = 0, arenaCenterY = 0, arenaRadius = 520, targetArenaRadius = 520, radius = 52, hp = 309400, maxHp = 309400, phase = 1, eyeAperture = 1.0, idleBlend = 0.0, tentacleExtension = 1.0, defeatMaxTimer = 540, introDuration = 560 }
+    local function mkB4(overrides)
+      local d = {}
+      for k, v in pairs(dummyBase) do d[k] = v end
+      for k, v in pairs(overrides or {}) do d[k] = v end
+      return d
+    end
+    local function mkAnc()
+      return {
+        { x = -120, y = -80, radius = 32, active = true, hp = 1800, maxHp = 2200, hitFlash = 0 },
+        { x =  120, y = -80, radius = 32, active = true, hp = 800, maxHp = 2200, hitFlash = 0 },
+        { x =    0, y =  110, radius = 32, active = true, hp = 2200, maxHp = 2200, hitFlash = 2 },
+      }
+    end
+    -- Validate beginArenaPattern / updateArenaPattern across all 4 arena skills
+    local pDummy = { x = 185, y = 110, radius = 14 }
+    for _, sk in ipairs({ "ECLIPSE_SECTORS", "PARALLAX_CORRIDOR", "HORIZON_PULSE", "MEMORY_CONSTELLATION" }) do
+      local bd = mkB4({ actionState = "WINDUP", currentSkill = sk })
+      local pat = b4m.beginArenaPattern(bd, pDummy, sk)
+      assert(pat and pat.skill == sk and pat.radius > 0, "Invalid arena pattern for " .. sk)
+      b4m.updateArenaPattern(bd, 1.0, pDummy, function() end, function() end)
+      b4m.draw(bd, 45, nil)
+      b4m.cancelArenaPattern(bd)
+    end
+    -- Exercise every visual state with world == nil
+    local cases = {
+      { actionState = "SPAWN_INTRO", introTimer = 504 },
+      { actionState = "SPAWN_INTRO", introTimer = 358 },
+      { actionState = "SPAWN_INTRO", introTimer = 212 },
+      { actionState = "SPAWN_INTRO", introTimer = 56 },
+      { actionState = "IDLE", eyeAperture = 0, idleBlend = 1.0 },
+      { actionState = "HOVER_CHASE", phase = 1, anchors = mkAnc() },
+      { actionState = "HOVER_CHASE", phase = 2, hp = 167000, healingZones = { { x = -140, y = 120, radius = 73, life = 320, maxLife = 420, playerInside = true } } },
+      { actionState = "HOVER_CHASE", phase = 3, hp = 45000, isSingularityChargingPulse = true, singularityChargeRatio = 0.82, singularityOrbs = { { curX = 90, curY = -40 }, { curX = -90, curY = 40 } } },
+      { actionState = "WINDUP", currentSkill = "VOID_CRUCIFIX", beamAngle = 0, windupTimer = 10, windupMax = 50 },
+      { actionState = "CASTING", currentSkill = "VOID_CRUCIFIX", beamAngle = 0.25, inversionFlashTimer = 12, staggerGauge = 45 },
+      { actionState = "WINDUP", currentSkill = "DIMENSIONAL_CLEAVE", phase = 3, cleaveAngle = 0.4, cleaveLocked = true, windupTimer = 8, windupMax = 40 },
+      { actionState = "WINDUP", currentSkill = "SINGULARITY_IMPLOSION", implosionX = 90, implosionY = 40, implosionMaxRadius = 175, implosionLocked = true, implosionReleased = true, implosionSnapRing = 95, windupTimer = 20, windupMax = 101 },
+      { actionState = "WINDUP", currentSkill = "COSMIC_SUPERNOVA", supernovaDangerRadius = 220, windupTimer = 20, windupMax = 58, supernovaOrbs = { { baseAngle = 0, dist = 160 }, { baseAngle = 1.05, dist = 160 }, { baseAngle = 2.09, dist = 160 }, { baseAngle = 3.14, dist = 160 }, { baseAngle = 4.19, dist = 160 }, { baseAngle = 5.24, dist = 160 } } },
+      { actionState = "WINDUP", currentSkill = "RELATIVISTIC_SALVO", salvoSpiralAngle = 0.5, windupTimer = 18, windupMax = 46 },
+      { actionState = "CASTING", currentSkill = "RELATIVISTIC_SALVO", salvoSpiralAngle = 0.5 },
+      { actionState = "WINDUP", currentSkill = "ABYSSAL_RIFTS", windupTimer = 18, windupMax = 44 },
+      { actionState = "WINDUP", currentSkill = "ASTRAL_BARRAGE", windupTimer = 16, windupMax = 38 },
+      { actionState = "WARP_AIM", warpTargetX = 120, warpTargetY = 60, warpTelegraphRadius = 150, warpLanded = true, warpImpactTimer = 10, windupTimer = 5, windupMax = 42 },
+      { actionState = "WINDUP", currentSkill = "THRESHOLD_BEAMS", aimAngle = 0.3, phase = 3, windupTimer = 18, windupMax = 44, thresholdBeams = { { x = 80, y = 40, vx = 5, vy = 2, radius = 11, bounces = 2, trail = { { x = 40, y = 24 }, { x = 60, y = 32 }, { x = 80, y = 40 } }, color = "#00cec9", glowColor = "#81ecec" } } },
+      { actionState = "HOVER_CHASE", harvestState = { color = "#e84393", tiles = { { x = -120, y = -120, cx = -70, cy = -70, size = 100, state = "IDLE" }, { x = -20, y = -120, cx = 30, cy = -70, size = 100, state = "WARNING", stateTimer = 25, maxTimer = 60 }, { x = -120, y = -20, cx = -70, cy = 30, size = 100, state = "ACTIVE", stateTimer = 10, maxTimer = 20 }, { x = -20, y = -20, cx = 30, cy = 30, size = 100, state = "MIASMA", stateTimer = 40, maxTimer = 65 } } } },
+      { actionState = "WINDUP", currentSkill = "ABYSSAL_CYCLONE", cycloneAngle = 0.2, tentacleRetractProg = 0.6, tentacleExtension = 0.4, windupTimer = 15, windupMax = 38 },
+      { actionState = "CYCLONE_CHARGE", cycloneSpinAngle = 1.4, tentacleRetractProg = 1.0, tentacleExtension = 0.0, cycloneAfterimages = { { x = -40, y = 0, spin = 0.8, alpha = 0.5 }, { x = -20, y = 0, spin = 1.1, alpha = 0.6 } } },
+      { actionState = "WINDUP", currentSkill = "FOUR_COIL_SPIRAL", spiralBaseAngle = 0.2, windupTimer = 15, windupMax = 44, spiralBlades = { { x = 90, y = 20, vx = 3, vy = 4, radius = 5.5 } } },
+      { actionState = "PHASE_TRANSITION", phase = 2, transitionWindup = 20, phaseCinematic = { phase = 2, morphProgress = 0.5 } },
+      { actionState = "RECOVERY_STAGGER", isStaggered = true, nictitatingProgress = 0.5 },
+      { actionState = "HOVER_CHASE", activeAttacks = { { type = "DIMENSIONAL_SLASH", angles = { 0, -0.28, 0.28 }, length = 600, width = 70, sideWidth = 46, timer = 18, maxTimer = 28 }, { type = "VOID_IMPLOSION_CORE", x = 80, y = 20, radius = 140, timer = 14, maxTimer = 24 }, { type = "SUPERNOVA_FLASH", x = 0, y = 0, maxR = 220, timer = 16, maxTimer = 28 }, { type = "FALLING_ASTRAL_METEOR", startX = 120, startY = -260, targetX = 80, targetY = 40, timer = 9, maxTimer = 18 } } },
+      { actionState = "DEATH_COLLAPSE", defeatTimer = 475, defeatMaxTimer = 540 },
+      { actionState = "DEATH_COLLAPSE", defeatTimer = 324, defeatMaxTimer = 540 },
+      { actionState = "DEATH_COLLAPSE", defeatTimer = 210, defeatMaxTimer = 540 },
+      { actionState = "DEATH_COLLAPSE", defeatTimer = 43,  defeatMaxTimer = 540 },
+    }
+    vg.reset()
+    vg.setAlpha(0.75)
+    for _, sc in ipairs(cases) do
+      b4m.draw(mkB4(sc), 45, nil)
+    end
+    -- Minimal Bestiary dummy
+    b4m.draw({ bossId = 4, x = 0, y = 0, radius = 40, actionState = "IDLE" }, 30, nil)
+    local tx1, ty1 = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after Boss 4 matrix")
+  end)
+  vg.reset()
+  if not v16Ok then print("[UNIT V16 ERR]", tostring(v16Err)) end
+
+  -- 31. Phase V17 Unit Check: 4 Boss Banners, Phase Cinematic Spotlight, Wave Announcement, Barks & Match Intro
+  local v17Ok, v17Err = pcall(function()
+    local bossBanners = require("src.render.bosses.bossBanners")
+    local b4m = require("src.entities.bosses.abyssSovereign")
+    vg.reset()
+    vg.setAlpha(0.75)
+
+    -- 1. All 4 Boss Intro Banners at desktop (1280x720) and mobile (390x844)
+    for _, dims in ipairs({ { 1280, 720 }, { 390, 844 } }) do
+      local vw, vh = dims[1], dims[2]
+      for bid = 1, 4 do
+        bossRegistry.drawBossTitleBanner({ bossId = bid, titleTimer = 120, titleMaxTimer = 180 }, fonts, vw, vh, 45)
+      end
+      bossRegistry.drawBossTitleBanner({ bossId = 4, actionState = "SPAWN_INTRO", introTimer = 168, introDuration = 560, titleTimer = 100, titleMaxTimer = 210 }, fonts, vw, vh, 45)
+    end
+
+    -- 2. Boss Phase Cinematic sync & draw across bosses 1..4
+    for _, spec in ipairs({ { 1, 0.40 }, { 2, 0.55 }, { 3, 0.40 }, { 4, 0.68 } }) do
+      local pcW = worldMod.new({ arenaTheme = "ABYSS", sandboxMode = true })
+      local pD = { x = 0, y = 0, hp = 200, maxHp = 200, iFrames = 0, bossIFrames = 0 }
+      local bd = { bossId = spec[1], x = 0, y = 0, radius = 44, hp = math.floor(1000 * spec[2]), maxHp = 1000, actionState = "CHASE" }
+      pcW.currentBoss = bd
+      local active = bossPhaseCinematic.update(pcW, pD, cam, 1.0, nil, combat, bossHazards)
+      assert(active == true and pcW.phaseCinematic ~= nil and bd.phaseCinematic == pcW.phaseCinematic, "phaseCinematic failed to start for boss " .. spec[1])
+      for _ = 1, 75 do bossPhaseCinematic.update(pcW, pD, cam, 1.0, nil, combat, bossHazards) end
+      assert(bd.transformationProgress and bd.transformationProgress > 0.1, "transformationProgress did not advance for boss " .. spec[1])
+      bossPhaseCinematic.draw(pcW, cam, fonts, 1280, 720)
+      for _ = 1, 120 do bossPhaseCinematic.update(pcW, pD, cam, 1.0, nil, combat, bossHazards) end
+      assert(pcW.phaseCinematic == nil and bd.phaseCinematic == nil and (bd.cinematicCompletedPhase or 1) >= 2, "phaseCinematic failed to finalize for boss " .. spec[1])
+    end
+    cam.endMatchIntro()
+
+    -- 3. Wave Announcement trigger & draw
+    local wvW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+    wvW.hordeSeconds = 25.1; wvW.lastAnnouncedWaveIndex = 1; wvW.waveLevel = 1
+    waves.update(wvW, worldMod, spawner, { x = 0, y = 0, hp = 200, maxHp = 200 }, 1.0, nil, cam)
+    assert(wvW.waveAnnouncement and wvW.waveAnnouncement.index == 2 and wvW.waveAnnouncement.timer > 0, "Wave announcement trigger failed")
+    bossBanners.drawWaveAnnouncement(wvW, 1280, 720)
+    bossBanners.drawWaveAnnouncement(wvW, 390, 844)
+    waves.clearWaveBanner(wvW)
+    assert(wvW.waveAnnouncement == nil, "clearWaveBanner failed")
+
+    -- 4. Barks (SPAWN, ENRAGE, DEFEAT, MINIBOSS) desktop & mobile
+    local bkW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    for _, ev in ipairs({ { 1, "SPAWN" }, { 1, "ENRAGE" }, { 3, "DEFEAT" }, { "CHAOS_HERALD", "MINIBOSS" } }) do
+      barks.trigger(bkW, ev[1], ev[2], nil)
+      barks.update(bkW, 0.5)
+      barks.draw(bkW, fonts, 1280, false)
+      barks.draw(bkW, fonts, 390, true)
+    end
+    barks.clear(bkW)
+
+    -- 5. Match Intro HUD alpha curve & draw
+    cam.startMatchIntro({ x = 0, y = 0 })
+    assert(cam.getMatchIntroHudAlpha() == 0, "HUD alpha should be 0 at start of matchIntro")
+    cam.matchIntro.timer = cam.matchIntro.holdDuration + (cam.matchIntro.duration - cam.matchIntro.holdDuration) * 0.85
+    assert(cam.getMatchIntroHudAlpha() > 0.4, "HUD alpha should fade in after 65% zoom")
+    cam.drawMatchIntroOverlay(fonts, i18n, playerMod.getCharacter("KNIGHT"), "KNIGHT", "CEMETERY", 45)
+    cam.endMatchIntro()
+    assert(cam.getMatchIntroHudAlpha() == 1.0, "HUD alpha should be 1 after matchIntro ends")
+
+    local tx1, ty1 = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after V17 matrix")
+  end)
+  vg.reset()
+  cam.endMatchIntro()
+  if not v17Ok then print("[UNIT V17 ERR]", tostring(v17Err)) end
+
+  -- 32) Phase V18: Combat HUD (Desktop / Portrait / Landscape Short), Altar HUD & 5-Hero ULT Buttons
+  local v18Ok, v18Err = pcall(function()
+    local ultR = require("src.render.ultButtonRenderer")
+    local heroes = { "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }
+    for _, hk in ipairs(heroes) do
+      ultR.setHero(hk)
+      ultR.triggerBurst(hk)
+      local pDemo = { characterKey = hk, skillCd = 0, skillMaxCd = 420 }
+      ultR.update(0.016, pDemo)
+      ultR.draw(120, 120, 36, pDemo, "desktop", 1.2, 0.3, 0.2)
+      ultR.draw(120, 120, 38, { characterKey = hk, skillCd = 180, skillMaxCd = 420 }, "portrait", 1.2, 0, 0)
+      ultR.draw(120, 120, 31, nil, "landscape_short", 1.2, 0, 0, { heroKey = hk, progress = 0.5, isReady = false, cdSec = 3.5 })
+    end
+
+    assert(hud.getLayoutMode(1280, 720) == "desktop", "Expected desktop mode")
+    assert(hud.getLayoutMode(390, 844) == "portrait", "Expected portrait mode")
+    assert(hud.getLayoutMode(844, 390) == "landscape_short", "Expected landscape_short mode")
+
+    local wDemo = {
+      kills = 42, goldEarned = 150, seconds = 95, waveLevel = 3, arenaTheme = "CEMETERY",
+      hpGhost = 180, bossHpGhost = 800, bossesDefeated = 0,
+      activeBloodAltar = { x = 0, y = 0, state = "SPAWNED", interactRadius = 65, channelProgress = 0.5, timer = 6.4, maxTimer = 10.0, outOfCircleGrace = 1.5 },
+    }
+    local pDemo = { characterKey = "KNIGHT", x = 10, y = 0, hp = 120, maxHp = 200, xp = 12, nextXp = 20, level = 4, skillCd = 0, skillMaxCd = 420 }
+    -- Altar touch button MUST be hidden on Desktop and active on Portrait / Landscape Short
+    assert(hud.isPointInAltarButton(1230, 360, 1280, 720, wDemo, pDemo) == false, "Desktop altar button must be hidden")
+    assert(hud.isPointInAltarButton(390 - 12 - 37, 422, 390, 844, wDemo, pDemo) == true, "Portrait altar button hit expected")
+    assert(hud.isPointInAltarButton(844 - 14 - 34, 195, 844, 390, wDemo, pDemo) == true, "Landscape altar button hit expected")
+
+    for _, modeCfg in ipairs({ { 1280, 720 }, { 390, 844 }, { 844, 390 } }) do
+      local vw, vh = modeCfg[1], modeCfg[2]
+      for _, altSt in ipairs({ "SPAWNED", "ACTIVE", "COMPLETED", "FAILED" }) do
+        wDemo.activeBloodAltar.state = altSt
+        wDemo.activeBloodAltar.isWarning = (altSt == "ACTIVE")
+        hud.draw(wDemo, pDemo, vw, vh, { waveName = "ONDA 3", arenaName = "CEMETÉRIO", nextBossRemaining = 25 })
+      end
+      wDemo.bossMode = true
+      for bid = 1, 4 do
+        wDemo.currentBoss = { bossId = bid, title = "BOSS " .. bid, hp = 450, maxHp = 1000, isEnraged = (bid % 2 == 0) }
+        hud.draw(wDemo, pDemo, vw, vh, {})
+      end
+      wDemo.bossMode = false; wDemo.currentBoss = nil
+    end
+  end)
+  if not v18Ok then print("[UNIT V18 ERR]", tostring(v18Err)) end
+
+  -- 33. Phase V19: Altar 3D Stage, Arcane Rosette, 500ms Kinetic Transition & Poses
+  local v19Ok, v19Err = pcall(function()
+    local stageMod = require("src.render.altar.desktopHeroStage")
+    local transMod = require("src.render.altar.heroTransition")
+    local prevMod = require("src.render.altar.characterPreview")
+
+    for _, hk in ipairs({ "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }) do
+      assert(stageMod.CONSTELLATIONS[hk] and #stageMod.CONSTELLATIONS[hk].nodes >= 7 and #stageMod.CONSTELLATIONS[hk].edges >= 6)
+    end
+
+    local deskScale = prevMod.computeHeroScale(480, 560, true)
+    assert(deskScale >= 5.5, "Expected desktop hero scale >= 5.5, got " .. tostring(deskScale))
+
+    -- Transition 4 acts + impact trigger + fast-switching + completion
+    transMod.startTransition("KNIGHT", "MAGE", { noAudio = true })
+    assert(transMod.isTransitionActive() and transMod.getPhase() == "dissolution")
+    transMod.update(0.16)
+    assert(transMod.getPhase() == "vacuum" and transMod.getMistDisplacement() < 0)
+    transMod.update(0.12)
+    assert(transMod.getPhase() == "descend" and transMod.getMistDisplacement() > 0 and transMod.getRuneOverloadProgress() > 0)
+    transMod.update(0.10)
+    assert(transMod.getPhase() == "materialization")
+    -- Fast-switching during active transition
+    transMod.startTransition("MAGE", "ROGUE", { noAudio = true })
+    assert(transMod.getToHeroKey() == "ROGUE" and transMod.isTransitionActive())
+    transMod.update(0.40)
+    assert(not transMod.isTransitionActive())
+
+    -- Deterministic scrubber
+    transMod.setDeterministicElapsed(70, "KNIGHT", "MAGE"); assert(transMod.getPhase() == "dissolution")
+    transMod.setDeterministicElapsed(180, "KNIGHT", "MAGE"); assert(transMod.getPhase() == "vacuum")
+    transMod.setDeterministicElapsed(280, "KNIGHT", "MAGE"); assert(transMod.getPhase() == "descend")
+    transMod.setDeterministicElapsed(420, "KNIGHT", "MAGE"); assert(transMod.getPhase() == "materialization")
+    transMod.cancel()
+
+    -- Parallax lerp + all 5 heroes x 3 poses + full charSelectScreen desktop & mobile draw
+    local off = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+    local prevC = love.graphics.getCanvas()
+    love.graphics.setCanvas({ off, stencil = true })
+    prevMod.setParallax(1.0, -0.5)
+    prevMod.update(0.05)
+    local px, py = prevMod.getParallax()
+    assert(px > 0 and py < 0, "Expected parallax lerp toward target")
+
+    for _, hk in ipairs({ "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }) do
+      for _, pose in ipairs({ "idle", "combat", "skill" }) do
+        prevMod.draw(0, 0, 320, 360, {
+          heroKeyOverride = hk, poseOverride = pose, isMobile = false,
+          attackFrameOverride = 26, skillAgeOverride = 26, disableParallax = true, disableShake = true
+        })
+      end
+    end
+    assert(love.filesystem.getInfo("src/render/shaders/grayscale.glsl") ~= nil, "Missing grayscale.glsl shader")
+    assert(prevMod.drawGothicCrimsonPadlock == nil and prevMod.getLockedPadlockBounds == nil, "Padlock helpers must be removed")
+    prevMod.draw(0, 0, 480, 560, { heroKeyOverride = "ROGUE", poseOverride = "idle", isMobile = false, locked = true, disableParallax = true, disableShake = true })
+    prevMod.draw(0, 0, 390, 520, { heroKeyOverride = "BARBARIAN", poseOverride = "idle", isMobile = true, locked = true, disableParallax = true, disableShake = true })
+    prevMod.draw(0, 0, 480, 560, { heroKeyOverride = "MAGE", poseOverride = "skill", isMobile = false, locked = true, skillAgeOverride = 16, disableParallax = true, disableShake = true })
+    prevMod.draw(0, 0, 480, 560, { heroKeyOverride = "MAGE", poseOverride = "skill", isMobile = false, locked = true, skillAgeOverride = 28, disableParallax = true, disableShake = true })
+    local mockLockedFn = function(hk) return hk ~= "KNIGHT" end
+    transMod.setDeterministicElapsed(60, "MAGE", "KNIGHT")
+    prevMod.draw(0, 0, 480, 560, { isMobile = false, isHeroLocked = mockLockedFn, disableParallax = true, disableShake = true })
+    transMod.setDeterministicElapsed(400, "KNIGHT", "MAGE")
+    prevMod.draw(0, 0, 480, 560, { isMobile = false, isHeroLocked = mockLockedFn, disableParallax = true, disableShake = true })
+    transMod.cancel()
+
+    progression.resetInMemory()
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setLangDropdownOpen(false)
+    charSelectScreen.setSelectedHeroKey("ROGUE", { silent = true, noAudio = true })
+    widgets.beginFrame(0, 0)
+    charSelectScreen.draw(1280, 720)
+    widgets.endFrame()
+    local cs = stageMod.getCacheStats()
+    assert(cs.backdrop > 0 and cs.rosette > 0 and cs.dais > 0, "Expected cached stage layers")
+
+    charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
+    charSelectScreen.draw(1280, 720)
+    charSelectScreen.setSelectedHeroKey("MAGE", { silent = true, noAudio = true })
+    charSelectScreen.setMobileSheetState("half")
+    charSelectScreen.draw(390, 844)
+    love.graphics.setCanvas(prevC)
+    off:release()
+    prevMod.reset("KNIGHT")
+  end)
+  if not v19Ok then print("[UNIT V19 ERR]", tostring(v19Err)) end
+
+  -- 34. Phase V20: Altar UI Desktop, Dossier, Mobile Portrait & Locked Hero Modal
+  local v20Ok, v20Err = pcall(function()
+    local csw = require("src.ui.screens.charSelectWidgets")
+    assert(csw.formatCooldown(420) == "7s" and csw.formatCooldown(390) == "6.5s" and csw.formatCooldown(294) == "4.9s")
+
+    progression.resetInMemory()
+    progression.recordRunProgress({ bossDefeated = 1 }, nil)
+    progression.setGold(1250)
+    assert(progression.getGold() == 1250, "Expected setGold(1250)")
+
+    local offD = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+    local offM = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+    local prevC = love.graphics.getCanvas()
+    local okDraw, errDraw = pcall(function()
+      love.graphics.setCanvas({ offD, stencil = true })
+      for _, hk in ipairs({ "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }) do
+        charSelectScreen.setSelectedHeroKey(hk, { silent = true, noAudio = true })
+        charSelectScreen.draw(1280, 720)
+      end
+      charSelectScreen.setLangDropdownOpen(true)
+      charSelectScreen.draw(1280, 720)
+      charSelectScreen.setLangDropdownOpen(false)
+      for _, lk in ipairs({ "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }) do
+        charSelectScreen.openLockedHeroModal(lk)
+        charSelectScreen.draw(1280, 720)
+      end
+      charSelectScreen.keypressed("escape")
+      assert(not charSelectScreen.isLockedModalOpen(), "Escape should close locked modal")
+
+      love.graphics.setCanvas({ offM, stencil = true })
+      charSelectScreen.setSelectedHeroKey("MAGE", { silent = true, noAudio = true })
+      charSelectScreen.setMobileSheetState("peek")
+      charSelectScreen.draw(390, 844)
+      charSelectScreen.setMobileSheetState("half")
+      for _, tb in ipairs({ "arsenal", "stats", "bio" }) do
+        charSelectScreen.setMobileTab(tb)
+        charSelectScreen.draw(390, 844)
+      end
+    end)
+    love.graphics.setCanvas(prevC)
+    vg.reset()
+    offD:release()
+    offM:release()
+    if not okDraw then error(errDraw) end
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setLangDropdownOpen(false)
+    charSelectScreen.setMobileSheetState("peek")
+    charSelectScreen.setMobileTab("arsenal")
+    charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+  end)
+  if not v20Ok then print("[UNIT V20 ERR]", tostring(v20Err)) end
+
+  -- 35. Phase V21: Astrolabe (Talents) 1:1 Desktop, Blessings Codex, Mobile & Compendium Drawer
+  local v21Ok, v21Err = pcall(function()
+    local aw = require("src.ui.screens.astrolabeWidgets")
+    assert(type(aw.drawBackdrop) == "function" and type(aw.drawNebula) == "function", "astrolabeWidgets exports missing")
+
+    progression.resetInMemory()
+    progression.setGold(3200)
+    progression.buyTalent("damage", nil); progression.buyTalent("damage", nil)
+    progression.buyTalent("crit", nil)
+    progression.buyTalent("hp", nil); progression.buyTalent("armor", nil); progression.buyTalent("regen", nil)
+    progression.buyTalent("magnet", nil); progression.buyTalent("gold", nil)
+    progression.setGold(3200)
+    assert(progression.getTalentLevel("damage") == 2 and progression.getGold() == 3200)
+
+    local closedCount = 0
+    talentsScreen.setOnClose(function() closedCount = closedCount + 1 end)
+
+    local offD = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+    local offM = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+    local prevC = love.graphics.getCanvas()
+    local okDraw, errDraw = pcall(function()
+      love.graphics.setCanvas({ offD, stencil = true })
+      talentsScreen.open("phoenix")
+      talentsScreen.setDeterministicTime(1.2)
+      talentsScreen.draw(1280, 720, nil)
+      -- Locked keystone (transmute) & branch filter + focusNode/recenter
+      talentsScreen.setBranch("destino", true)
+      talentsScreen.selectNode("transmute", false)
+      talentsScreen.draw(1280, 720, nil)
+      local pz = talentsScreen.getPanZoom()
+      assert(pz.targetScale >= 1.15, "focusNode should zoom to >= 1.15")
+      talentsScreen.recenter(true)
+      assert(talentsScreen.getPanZoom().scale == 1.0, "recenter should restore scale 1.0")
+      -- Invested node & maxed node check
+      talentsScreen.setBranch("all", false)
+      talentsScreen.selectNode("damage", false)
+      talentsScreen.draw(1280, 720, nil)
+      -- Blessings Codex active + empty state
+      talentsScreen.setForgeTab("blessings")
+      talentsScreen.draw(1280, 720, nil)
+      local refunded = progression.resetMetaTree(nil)
+      assert(refunded > 0, "resetMetaTree should refund spent souls")
+      talentsScreen.draw(1280, 720, nil)
+
+      -- Re-seed for mobile checks
+      progression.setGold(3200)
+      progression.buyTalent("damage", nil); progression.buyTalent("hp", nil)
+      progression.setGold(3200)
+      love.graphics.setCanvas({ offM, stencil = true })
+      talentsScreen.open("phoenix")
+      talentsScreen.draw(390, 844, nil)
+      talentsScreen.setMobileBlessingsOpen(true)
+      assert(talentsScreen.isMobileBlessingsOpen() == true)
+      talentsScreen.draw(390, 844, nil)
+      -- Escape closes mobile drawer first, then triggers onClose
+      talentsScreen.keypressed("escape")
+      assert(talentsScreen.isMobileBlessingsOpen() == false and closedCount == 0, "Escape should close drawer first")
+      talentsScreen.keypressed("escape")
+      assert(closedCount == 1, "Second Escape should invoke onClose")
+    end)
+    love.graphics.setCanvas(prevC)
+    vg.reset()
+    offD:release()
+    offM:release()
+    talentsScreen.setOnClose(function() uiScreen = "CHAR_SELECT" end)
+    talentsScreen.setDeterministicTime(nil)
+    if not okDraw then error(errDraw) end
+  end)
+  if not v21Ok then print("[UNIT V21 ERR]", tostring(v21Err)) end
+
+  -- 36. Phase V22: Bestiary, Achievements & Journey Sanctuary 1:1
+  local v22Ok, v22Err = pcall(function()
+    local cw = require("src.ui.screens.codexWidgets")
+    local pal = bestiaryScreen.getCategoryPalette()
+    assert(math.abs(pal.BOSS[1] - 192/255) < 0.01 and math.abs(pal.MINIBOSS[1] - 1.0) < 0.01 and math.abs(pal.HORDE[2] - 204/255) < 0.01, "Bestiary palette mismatch")
+    local tcH = achievementsScreen.getTierColor("heroic")
+    local tcL = achievementsScreen.getTierColor("legendary")
+    local tcP = achievementsScreen.getTierColor("primordial")
+    assert(tcH[1] ~= tcP[1] and tcP[2] > 0.9 and tcL[1] > 0.9, "Achievement tier colors mismatch")
+
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.devSeedMockBestRun()
+    progression.setGold(5400)
+
+    local closedB, closedA = 0, 0
+    bestiaryScreen.setOnClose(function() closedB = closedB + 1 end)
+    achievementsScreen.setOnClose(function() closedA = closedA + 1 end)
+
+    local offD = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+    local offM = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+    local prevC = love.graphics.getCanvas()
+    local okDraw, errDraw = pcall(function()
+      love.graphics.setCanvas({ offD, stencil = true })
+      -- Verify preview sprite lookups (ZOMBIE, CURSED_CHEST awake, SHOOTER, NECRO, BLOOD_GARGOYLE)
+      assert(hordeRenderer.drawPreviewCreature("ZOMBIE", false, 100, 100, 24, 12, false) == true, "ZOMBIE preview missing")
+      assert(hordeRenderer.drawPreviewCreature("CURSED_CHEST", false, 160, 100, 24, 12, false) == true, "CURSED_CHEST preview missing")
+      assert(hordeRenderer.drawPreviewCreature("SHOOTER", false, 220, 100, 24, 12, false) == true, "SHOOTER preview missing")
+      assert(hordeRenderer.drawPreviewCreature("NECRO", false, 280, 100, 24, 12, false) == true, "NECRO preview missing")
+      assert(hordeRenderer.drawPreviewCreature("BLOOD_GARGOYLE", true, 340, 100, 28, 12, false) == true, "BLOOD_GARGOYLE preview missing")
+
+      bestiaryScreen.setDeterministicTime(1.2)
+      bestiaryScreen.setCategory("ALL")
+      for _, bid in ipairs({ "BOSS_1", "BOSS_2", "BOSS_3", "BOSS_4", "CURSED_CHEST" }) do
+        bestiaryScreen.open(bid)
+        bestiaryScreen.draw(1280, 720)
+      end
+      progression.resetInMemory()
+      bestiaryScreen.open("BOSS_4")
+      bestiaryScreen.draw(1280, 720)
+      bestiaryScreen.keypressed("escape")
+      assert(closedB == 1, "Bestiary Escape should close")
+
+      -- Achievements & Journey (with and without bestRun)
+      achievementsScreen.setDeterministicTime(1.2)
+      achievementsScreen.open("JOURNEY")
+      achievementsScreen.draw(1280, 720) -- empty state
+      progression.devUnlockAll(nil)
+      progression.devSeedMockBestRun()
+      progression.setGold(5400)
+      achievementsScreen.open("JOURNEY")
+      achievementsScreen.draw(1280, 720)
+      achievementsScreen.open("ALL")
+      achievementsScreen.selectAchievement("hero_ignis")
+      achievementsScreen.draw(1280, 720)
+      achievementsScreen.open("hero")
+      achievementsScreen.draw(1280, 720)
+      achievementsScreen.keypressed("escape")
+      assert(closedA == 1, "Achievements Escape should close")
+
+      love.graphics.setCanvas({ offM, stencil = true })
+      bestiaryScreen.open("BOSS_1")
+      bestiaryScreen.draw(390, 844)
+      achievementsScreen.open("ALL")
+      achievementsScreen.draw(390, 844)
+      achievementsScreen.open("JOURNEY")
+      achievementsScreen.draw(390, 844)
+      assert(type(cw.drawBestiaryPedestal) == "function" and type(cw.drawTarotPedestal) == "function")
+    end)
+    love.graphics.setCanvas(prevC)
+    vg.reset()
+    offD:release()
+    offM:release()
+    bestiaryScreen.setOnClose(function() uiScreen = "CHAR_SELECT" end)
+    achievementsScreen.setOnClose(function() uiScreen = "CHAR_SELECT" end)
+    bestiaryScreen.setDeterministicTime(nil)
+    achievementsScreen.setDeterministicTime(nil)
+    if not okDraw then error(errDraw) end
+  end)
+  if not v22Ok then print("[UNIT V22 ERR]", tostring(v22Err)) end
+
+  -- #37 phase_v23_match_modals: Level-Up rarity/synergy decoupling, Chest elastic lid, Pause scroll/dropdown, Game Over 81 verdicts, Victory sunburst/honors
+  local v23Ok, v23Err = pcall(function()
+    local mw = require("src.ui.modals.modalWidgets")
+    local gq = require("src.core.graphicsQuality")
+    local prog = require("src.systems.progression")
+    local pMod = require("src.entities.player")
+    local wMod = require("src.state.world")
+    local lum = require("src.ui.modals.levelUpModal")
+    local cm = require("src.ui.modals.chestModal")
+    local pm = require("src.ui.modals.pauseModal")
+    local gom = require("src.ui.modals.gameOverModal")
+    local vm = require("src.ui.modals.victoryModal")
+    local vgMod = require("src.render.vg")
+    local rw, rh, sf, dpr = gq.getRenderDimensions(1280, 720)
+    assert(rw >= 1 and rh >= 1 and sf > 0 and dpr >= 1, "Invalid render dimensions")
+    local rankS = prog.evaluateVictory({ kills = 2140, seconds = 560, evolvedCount = 2 })
+    assert(rankS.titleKey == "match.rank.Splus", "Expected match.rank.Splus, got " .. tostring(rankS.titleKey))
+    assert(gom.VERDICT_COUNT == 81, "Expected 81 death verdicts")
+
+    -- Verify rarity style decoupling: synergy ingredient does NOT override common border
+    pMod.reset("KNIGHT")
+    local testP = pMod.player
+    testP.auraLvl = 2
+    testP.level = 5
+    testP.rerolls = 2
+    local stCommon = lum.resolveRarityStyle({ id = "armor", category = "PASSIVE", rarity = "card-common" }, testP, pMod)
+    local stRare = lum.resolveRarityStyle({ id = "frost_passive", category = "PASSIVE", rarity = "card-rare" }, testP, pMod)
+    local stLeg = lum.resolveRarityStyle({ id = "axe_extra", category = "WEAPON", rarity = "card-legendary" }, testP, pMod)
+    local stCur = lum.resolveRarityStyle({ id = "destiny_berserker", isDestinyCard = true }, testP, pMod)
+    assert(stCommon.rarity == "card-common" and stCommon.isSynergy == true, "armor w/ aura>=1 must keep card-common rarity + isSynergy pill")
+    assert(stRare.rarity == "card-rare" and stLeg.rarity == "card-legendary" and stCur.rarity == "card-cursed", "Rarity mismatch")
+
+    -- Verify pause dropdown Escape handling & victory honors toggle
+    pm.setLanguageDropdownOpen(true)
+    assert(pm.isLanguageDropdownOpen() == true, "Dropdown should be open")
+    assert(pm.handleEscape() == true and pm.isLanguageDropdownOpen() == false, "Escape should close dropdown first")
+    vm.setHonorsOpen(true)
+    assert(vm.isHonorsOpen() == true, "Victory honors toggle failed")
+    vm.setHonorsOpen(false)
+
+    -- Offscreen draw smoke for all 5 modals (Desktop + Mobile) verifying stencil safety
+    local offD = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+    local offM = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+    local prevC = love.graphics.getCanvas()
+    local mockW = {
+      isLevelUpOpen = true, pendingLevelUps = 2,
+      bossRewardContext = { bossName = "Lorde Vampírico" },
+      levelUpChoices = {
+        { id = "dmg", category = "PASSIVE", rarity = "card-common" },
+        { id = "armor", category = "PASSIVE", rarity = "card-common" },
+        { id = "frost_passive", category = "PASSIVE", rarity = "card-rare" },
+      },
+      isPaused = true, seconds = 214, waveLevel = 7, kills = 482, goldEarned = 240,
+      isGameOver = true, killerInfo = { id = "BOSS_1", name = "Lorde Vampírico", category = "BOSS", attackSource = "FOICE CARMESIM", damage = 68, pctHp = 92 },
+      isVictory = true, victoryOverlay = true, bossesDefeatedThisRun = { [1]=true, [2]=true, [3]=true, [4]=true },
+      runResult = { victoryBonus = 1500, runGold = 920, achievementGold = 450, totalGoldAwarded = 2870, victoryRank = rankS, isNewRecord = true, score = 25000, newlyUnlocked = { { id = "wave_5", rewardGold = 150 } } },
+    }
+    local okDraw, errDraw = pcall(function()
+      love.graphics.setCanvas({ offD, stencil = true })
+      lum.setDeterministicTime(2.0)
+      lum.draw(mockW, testP, pMod, 1280, 720, function() end, function() end, function() end)
+      cm.open(mockW, testP, pMod, "BOSS", nil, nil, prog, nil, wMod, { skipStats = true })
+      cm.setDeterministicTime(mockW, 0.2, 0, false)
+      cm.draw(mockW, 1280, 720, nil, nil)
+      cm.setDeterministicTime(mockW, 0.6, 1, false)
+      cm.draw(mockW, 1280, 720, nil, nil)
+      cm.fastForwardOrClaim(mockW, nil, nil)
+      assert(mockW.chestModal.allRevealed == true)
+      cm.draw(mockW, 1280, 720, nil, nil)
+      cm.fastForwardOrClaim(mockW, nil, nil)
+      assert(mockW.chestModal.closing == true)
+      cm.update(mockW, 0.25, nil, nil)
+      assert(mockW.chestModal == nil and mockW.postScreenSlowMoTimer == 18)
+      for _, cTier in ipairs({ "MINI_BOSS", "BOSS", "LEGENDARY_ALTAR" }) do
+        cm.open(mockW, testP, pMod, cTier, nil, nil, prog, nil, wMod, { skipStats = true })
+        cm.setDeterministicTime(mockW, 1.4, #mockW.chestModal.rewards, true)
+        cm.draw(mockW, 1280, 720, nil, nil)
+        cm.draw(mockW, 390, 844, nil, nil)
+        mockW.chestModal = nil
+      end
+      -- Verify all 3 dropped chest tiers render simultaneously with clean vg path state
+      local prMod = require("src.render.pickupsRenderer")
+      local chestWorld = {
+        chests = {
+          { x = 200, y = 200, z = 0, radius = 15, tier = "MINI_BOSS", isResting = true },
+          { x = 300, y = 200, z = 0, radius = 18, tier = "BOSS", isResting = true },
+          { x = 400, y = 200, z = 0, radius = 18, tier = "LEGENDARY_ALTAR", isResting = true },
+        },
+        drops = {}, gems = {}, worldProps = {},
+      }
+      prMod.drawPropsDropsChests(chestWorld, 30, nil)
+      pm.setTab("battle"); pm.setDeterministicTime(2.0)
+      pm.draw(mockW, testP, pMod, 1280, 720, function() end, function() end)
+      gom.setVerdictIndex(66); gom.setDeterministicTime(3.0)
+      gom.draw(mockW, testP, pMod, 1280, 720, function() end)
+      vm.setDeterministicTime(2.5)
+      vm.draw(mockW, testP, pMod, 1280, 720, function() end, function() end, function() end)
+
+      love.graphics.setCanvas({ offM, stencil = true })
+      lum.draw(mockW, testP, pMod, 390, 844, function() end, function() end, function() end)
+      pm.setTab("settings")
+      pm.draw(mockW, testP, pMod, 390, 844, function() end, function() end)
+      assert(type(mw.drawModalBackdrop) == "function" and type(mw.drawVictorySigil) == "function")
+    end)
+    if prevC then love.graphics.setCanvas({ prevC, stencil = true }) else love.graphics.setCanvas() end
+    vgMod.reset()
+    offD:release()
+    offM:release()
+    if not okDraw then error(errDraw) end
+  end)
+  if not v23Ok then print("[UNIT V23 ERR]", tostring(v23Err)) end
+
+  -- #38 phase_v24_final_certification: Parity manifest 32/32, cached HUD medallions & ULT chassis, batched horde shadows, direct spatialGrid buckets
+  local v24Ok, v24Err = pcall(function()
+    local qaMod = require("src.core.qa")
+    local jsonMod = require("src.core.json")
+    local hudMod = require("src.ui.hud")
+    local ubr = require("src.render.ultButtonRenderer")
+    local hr = require("src.render.hordeRenderer")
+    local phys = require("src.systems.physics")
+    local sg = require("src.core.spatialGrid")
+    local vgMod = require("src.render.vg")
+
+    -- 1. Verify PARITY_SCENARIOS matches parity_manifest.json (32/32)
+    assert(#qaMod.PARITY_SCENARIOS == 32, "Expected 32 PARITY_SCENARIOS, got " .. tostring(#qaMod.PARITY_SCENARIOS))
+    local manifestRaw = love.filesystem.read("tools/parity_manifest.json")
+    if manifestRaw and #manifestRaw > 0 then
+      local manifest = jsonMod.decode(manifestRaw)
+      assert(type(manifest) == "table" and #manifest == 32, "Expected 32 entries in parity_manifest.json, got " .. tostring(manifest and #manifest))
+      local scenSet = {}
+      for i = 1, #qaMod.PARITY_SCENARIOS do scenSet[qaMod.PARITY_SCENARIOS[i]] = true end
+      for i = 1, #manifest do
+        local id = manifest[i].id
+        assert(id and scenSet[id], "Manifest id missing from PARITY_SCENARIOS: " .. tostring(id))
+      end
+    elseif not love.filesystem.isFused() then
+      error("Failed to read tools/parity_manifest.json")
+    end
+
+    -- 2. Offscreen smoke for cached HUD bronze medallions & ULT chassis across all 5 heroes
+    local off = love.graphics.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+    local prevC = love.graphics.getCanvas()
+    local prevSx, prevSy, prevSw, prevSh = love.graphics.getScissor()
+    local okDraw, errDraw = pcall(function()
+      love.graphics.setScissor()
+      love.graphics.setCanvas({ off, stencil = true })
+      love.graphics.clear(0, 0, 0, 0)
+      hudMod.clearMedallionCache()
+      hudMod.drawBronzeMedallion(40, 40, 16, "heart", { t = 1.0 })
+      hudMod.drawBronzeMedallion(90, 40, 16, "xp_star", { t = 1.0 })
+      hudMod.drawBronzeMedallion(140, 40, 16, "pause", { t = 1.0 })
+      hudMod.drawBronzeMedallion(190, 40, 16, "boss", { t = 1.0, enraged = true })
+      -- Second pass hits offscreen medallion cache
+      hudMod.drawBronzeMedallion(40, 90, 16, "heart", { t = 1.5 })
+      hudMod.drawBronzeMedallion(90, 90, 16, "xp_star", { t = 1.5 })
+
+      ubr.clearChassisCache()
+      local heroes = { "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }
+      for i = 1, #heroes do
+        local hk = heroes[i]
+        ubr.draw(50 + (i - 1) * 90, 170, 32, { characterKey = hk, skillCd = 0, skillMaxCd = 420 }, "desktop", 1.0, 0, 0, { heroKey = hk, isReady = true, progress = 1.0 })
+        ubr.draw(50 + (i - 1) * 90, 220, 24, { characterKey = hk, skillCd = 210, skillMaxCd = 420 }, "desktop", 1.0, 0, 0, { heroKey = hk, isReady = false, progress = 0.5 })
+      end
+    end)
+    if prevC then love.graphics.setCanvas({ prevC, stencil = true }) else love.graphics.setCanvas() end
+    if prevSx then love.graphics.setScissor(prevSx, prevSy, prevSw, prevSh) else love.graphics.setScissor() end
+    vgMod.reset()
+    off:release()
+    if not okDraw then error(errDraw) end
+
+    -- 3. Horde renderer init + physics direct SpatialGrid bucket separation
+    hr.init()
+    local grid = sg.new()
+    local e1 = { x = 100, y = 100, radius = 16, hp = 100, maxHp = 100, baseType = "ZOMBIE" }
+    local e2 = { x = 104, y = 100, radius = 16, hp = 100, maxHp = 100, baseType = "ZOMBIE" }
+    local testW = {
+      enemies = { e1, e2 },
+      grid = grid,
+      arenaRadius = 1500,
+    }
+    grid:rebuild(testW.enemies)
+    local testP = { x = 200, y = 200, radius = 16, hp = 100, maxHp = 100 }
+    phys.update(testW, testP, 1.0, nil)
+    local dx = e2.x - e1.x
+    assert(dx > 4.0, "Expected direct bucket separation to push overlapping enemies apart, dx=" .. tostring(dx))
+  end)
+  if not v24Ok then print("[UNIT V24 ERR]", tostring(v24Err)) end
+
+  -- #39 Roland targeting (no attack without valid in-range target) & ULT aiming priority / corridor scoring
+  local rolandUltAimOk, rolandUltAimErr = pcall(function()
+    local mockCam = {
+      camViewW = 400,
+      camViewH = 400,
+      zoom = 1.25,
+      worldToScreen = function(wx, wy) return 640 + wx * 1.25, 360 + wy * 1.25 end,
+      screenToWorld = function(sx, sy) return (sx - 640) / 1.25, (sy - 360) / 1.25 end,
+    }
+    local zeroInput = { x = 0, y = 0 }
+
+    -- 1. Roland with 0 enemies does not fire
+    local rw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    playerMod.reset("KNIGHT")
+    local rp = playerMod.player
+    rp.weapons[1].timer = rp.weapons[1].cooldown
+    rw.grid:rebuild(rw.enemies)
+    weapons.fireWeapons(rw, rp, playerMod, 1.0, nil, mockCam, combat, nil, zeroInput)
+    assert(#rw.bullets == 0 and rp.weapons[1].timer == rp.weapons[1].cooldown, "Roland fired with 0 enemies")
+
+    -- 2. Roland with enemies only outside HAMMER range (90px) does not fire
+    rw.enemies = {
+      { x = 220, y = 0, hp = 200, maxHp = 200, radius = 14, isTargetable = true, baseType = "ZOMBIE" },
+    }
+    rw.grid:rebuild(rw.enemies)
+    rp.weapons[1].timer = rp.weapons[1].cooldown
+    weapons.fireWeapons(rw, rp, playerMod, 1.0, nil, mockCam, combat, nil, zeroInput)
+    assert(#rw.bullets == 0 and rp.weapons[1].timer == rp.weapons[1].cooldown, "Roland fired at out-of-range enemy")
+
+    -- 3. Roland with only untargetable targets inside range does not fire
+    rw.enemies = {
+      { x = 50, y = 0, hp = 200, maxHp = 200, radius = 14, isTargetable = true, emergeTimer = 10, baseType = "ZOMBIE" },
+      { x = 55, y = 0, hp = 5000, maxHp = 5000, radius = 38, isBoss = true, actionState = "SPAWN_INTRO", isTargetable = true },
+      { x = 60, y = 0, hp = 5000, maxHp = 5000, radius = 38, isBoss = true, mistState = "DASHING", isTargetable = true },
+      { x = 45, y = 0, hp = 1000, maxHp = 1000, radius = 17, isBossSubTarget = true, active = false, isTargetable = true },
+    }
+    rw.grid:rebuild(rw.enemies)
+    rp.weapons[1].timer = rp.weapons[1].cooldown
+    weapons.fireWeapons(rw, rp, playerMod, 1.0, nil, mockCam, combat, nil, zeroInput)
+    assert(#rw.bullets == 0, "Roland fired at untargetable enemies")
+
+    -- 4. Ranged weapon (STAFF, range 340) skips off-screen normal enemy (camViewW=400 -> maxOffX=180)
+    local sw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    playerMod.reset("MAGE")
+    local sp2 = playerMod.player
+    sw.enemies = {
+      { x = 250, y = 0, hp = 200, maxHp = 200, radius = 14, isTargetable = true, baseType = "ZOMBIE" },
+    }
+    sw.grid:rebuild(sw.enemies)
+    sp2.weapons[1].timer = sp2.weapons[1].cooldown
+    weapons.fireWeapons(sw, sp2, playerMod, 1.0, nil, mockCam, combat, nil, zeroInput)
+    assert(#sw.bullets == 0, "STAFF fired at off-screen normal enemy")
+
+    -- 5. Roland fires at valid zombie in range and prioritizes active boss sub-target over closer zombie
+    playerMod.reset("KNIGHT")
+    rp = playerMod.player
+    rw.bullets = {}
+    local targetZ = { x = 65, y = 0, hp = 200, maxHp = 200, radius = 14, isTargetable = true, baseType = "ZOMBIE" }
+    rw.enemies = { targetZ }
+    rw.grid:rebuild(rw.enemies)
+    rp.weapons[1].timer = rp.weapons[1].cooldown
+    weapons.fireWeapons(rw, rp, playerMod, 1.0, nil, mockCam, combat, nil, zeroInput)
+    assert(#rw.bullets == 1 and rw.bullets[1].type == "HAMMER_SLAM" and rp.weapons[1].timer == 0 and targetZ.hp < 200,
+      "Roland failed to fire at valid in-range zombie")
+
+    playerMod.reset("KNIGHT")
+    rp = playerMod.player
+    rw.bullets = {}
+    local closeZ = { x = 50, y = 0, hp = 200, maxHp = 200, radius = 14, isTargetable = true, baseType = "ZOMBIE" }
+    local subT = { x = -75, y = 0, hp = 1000, maxHp = 1000, radius = 17, isBossSubTarget = true, active = true, isTargetable = true }
+    rw.enemies = { closeZ, subT }
+    rw.grid:rebuild(rw.enemies)
+    rp.weapons[1].timer = rp.weapons[1].cooldown
+    weapons.fireWeapons(rw, rp, playerMod, 1.0, nil, mockCam, combat, nil, zeroInput)
+    assert(#rw.bullets == 1 and rp.facing == -1, "Roland failed to prioritize active boss sub-target")
+
+    -- ULT test enemies: 8 zombies in cluster at (-160, -160), 1 closer stray at (80, 0), 1 SPAWN_INTRO boss at (200, 0)
+    local ultEnemies = {
+      { x = 80, y = 0, hp = 100, maxHp = 100, radius = 14, isTargetable = true },
+      { x = 200, y = 0, hp = 5000, maxHp = 5000, radius = 40, isBoss = true, actionState = "SPAWN_INTRO", isTargetable = true },
+    }
+    for ci = 1, 8 do
+      ultEnemies[#ultEnemies + 1] = {
+        x = -160 + (ci - 4) * 6,
+        y = -160 + (ci % 3) * 6,
+        hp = 100, maxHp = 100, radius = 14, isTargetable = true
+      }
+    end
+    local clusterAng = math.atan2(-160, -160)
+
+    -- 6. Priority 1: Right-click cursor (> 20px screen distance) overrides movement & cluster
+    playerMod.reset("KNIGHT")
+    rp = playerMod.player
+    local moveDown = { x = 0, y = 1 }
+    local curAng = playerMod.getAimDirection({ cursorX = 640, cursorY = 200 }, mockCam, moveDown, ultEnemies)
+    assert(math.abs(curAng - (-math.pi * 0.5)) < 0.05, "Cursor aim should override movement & cluster")
+
+    -- 7. Priority 1 deadzone: Right-click within 20px screen distance falls through to movement
+    local dzAng = playerMod.getAimDirection({ cursorX = 650, cursorY = 365 }, mockCam, moveDown, ultEnemies)
+    assert(math.abs(dzAng - (math.pi * 0.5)) < 0.05, "Cursor inside 20px deadzone should fall through to movement")
+
+    -- 8. Priority 2: Active movement overrides densest enemy cluster when ignoreCursor = true
+    local mvAng = playerMod.getAimDirection({ cursorX = 640, cursorY = 200, ignoreCursor = true }, mockCam, { x = 0, y = 1 }, ultEnemies)
+    assert(math.abs(mvAng - (math.pi * 0.5)) < 0.05, "Movement should override cluster when ignoreCursor=true")
+
+    -- 9. Priority 3: Stationary auto-aim targets densest corridor (both Roland and Ignis), ignoring SPAWN_INTRO boss
+    playerMod.reset("KNIGHT")
+    rp = playerMod.player
+    rp.facing = 1
+    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, {}, ultEnemies), "Roland ULT failed")
+    local rDashAng = math.atan2(rp.dashVy, rp.dashVx)
+    local rDiff = math.abs(rDashAng - clusterAng)
+    if rDiff > math.pi then rDiff = TAU - rDiff end
+    assert(rDiff < 0.35 and rp.facing == -1, "Roland stationary ULT missed densest corridor, ang=" .. tostring(rDashAng))
+
+    playerMod.reset("MAGE")
+    sp2 = playerMod.player
+    sp2.facing = 1
+    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, {}, ultEnemies), "Ignis ULT failed")
+    local iDashAng = math.atan2(sp2.ignisDashVy, sp2.ignisDashVx)
+    local iDiff = math.abs(iDashAng - clusterAng)
+    if iDiff > math.pi then iDiff = TAU - iDiff end
+    assert(iDiff < 0.35 and sp2.facing == -1, "Ignis stationary ULT missed densest corridor, ang=" .. tostring(iDashAng))
+
+    -- 10. Priority 4: Stationary with no targetable enemies falls back to player.facing
+    playerMod.reset("KNIGHT")
+    rp = playerMod.player
+    rp.facing = -1
+    local fbAng = playerMod.getAimDirection({ ignoreCursor = true }, mockCam, zeroInput, {
+      { x = 150, y = 0, hp = 5000, maxHp = 5000, radius = 40, isBoss = true, actionState = "SPAWN_INTRO", isTargetable = true },
+    })
+    assert(math.abs(fbAng - math.pi) < 0.01, "Stationary ULT with no valid targets should fall back to facing")
+
+    -- 11. Boss-focus dynamic targeting: Sir Roland always focuses active Boss (ignoring denser hordes & >850px), while Ignis still targets densest horde
+    local bossUltEnemies = {
+      { x = 320, y = 40, hp = 20000, maxHp = 20000, radius = 40, isBoss = true, actionState = "CHASE", isTargetable = true },
+    }
+    for ci = 1, 12 do
+      bossUltEnemies[#bossUltEnemies + 1] = {
+        x = -140 + (ci - 6) * 5,
+        y = -140 + (ci % 3) * 5,
+        hp = 100, maxHp = 100, radius = 14, isTargetable = true,
+      }
+    end
+    local expectedBossAng = math.atan2(40, 320)
+    local hordeAng = math.atan2(-140, -140)
+
+    playerMod.reset("KNIGHT")
+    rp = playerMod.player
+    rp.facing = -1
+    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, {}, bossUltEnemies), "Roland boss ULT failed")
+    local rbAng = math.atan2(rp.dashVy, rp.dashVx)
+    local rbDiff = math.abs(rbAng - expectedBossAng)
+    if rbDiff > math.pi then rbDiff = TAU - rbDiff end
+    assert(rbDiff < 0.05 and rp.facing == 1, "Roland ULT must focus active Boss instead of horde, ang=" .. tostring(rbAng))
+
+    local farBossEnemies = {
+      { x = 1100, y = 0, hp = 20000, maxHp = 20000, radius = 40, isBoss = true, actionState = "CHASE", isTargetable = true },
+    }
+    for ci = 1, 12 do
+      farBossEnemies[#farBossEnemies + 1] = { x = -120 + (ci % 4) * 5, y = (ci % 3) * 4, hp = 100, maxHp = 100, radius = 14, isTargetable = true }
+    end
+    playerMod.reset("KNIGHT")
+    rp = playerMod.player
+    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, {}, farBossEnemies), "Roland far boss ULT failed")
+    local rfbAng = math.atan2(rp.dashVy, rp.dashVx)
+    assert(math.abs(rfbAng) < 0.05, "Roland ULT must focus active Boss even beyond 850px, ang=" .. tostring(rfbAng))
+
+    local dashBossEnemies = {
+      { x = 320, y = 40, hp = 20000, maxHp = 20000, radius = 40, isBoss = true, actionState = "MIST_DASH", mistState = "DASHING", isTargetable = false },
+    }
+    for ci = 1, 12 do
+      dashBossEnemies[#dashBossEnemies + 1] = { x = -140 + (ci - 6) * 5, y = -140 + (ci % 3) * 5, hp = 100, maxHp = 100, radius = 14, isTargetable = true }
+    end
+    playerMod.reset("KNIGHT")
+    rp = playerMod.player
+    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, {}, dashBossEnemies), "Roland untargetable boss ULT failed")
+    local rdbAng = math.atan2(rp.dashVy, rp.dashVx)
+    local rdbDiff = math.abs(rdbAng - hordeAng)
+    if rdbDiff > math.pi then rdbDiff = TAU - rdbDiff end
+    assert(rdbDiff < 0.35, "Roland ULT must fall back to horde when Boss is untargetable/dashing, ang=" .. tostring(rdbAng))
+
+    playerMod.reset("MAGE")
+    sp2 = playerMod.player
+    sp2.facing = 1
+    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, {}, bossUltEnemies), "Ignis boss-battle ULT failed")
+    local ibAng = math.atan2(sp2.ignisDashVy, sp2.ignisDashVx)
+    local ibDiff = math.abs(ibAng - hordeAng)
+    if ibDiff > math.pi then ibDiff = TAU - ibDiff end
+    assert(ibDiff < 0.35, "Ignis ULT should still target densest horde cluster, ang=" .. tostring(ibAng))
+
+    groundCracks.clearGroundCraters()
+    ignisUlt.clearIgnisStepEffects()
+  end)
+  if not rolandUltAimOk then print("[UNIT ROLAND/ULT ERR]", tostring(rolandUltAimErr)) end
+
+  -- #40 Biome-themed destructible props, resolution scaling pipeline & hover SFX removal
+  local uiPropsResOk, uiPropsResErr = pcall(function()
+    local prevCanvas = love.graphics.getCanvas()
+    local off = love.graphics.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+    love.graphics.setCanvas({ off, stencil = true })
+    love.graphics.clear(0, 0, 0, 1)
+
+    local themes = { "CEMETERY", "DESERT", "HIGHLANDS", "VAMPIRE", "MONOLITH", "REAPER", "SANCTUARY", "ABYSS" }
+    for ti = 1, #themes do
+      local mockW = {
+        arenaTheme = themes[ti],
+        worldProps = {},
+        drops = {},
+        chests = {},
+      }
+      pickupsRenderer.drawPropsDropsChests(mockW, 10, nil)
+    end
+    love.graphics.setCanvas(prevCanvas)
+
+    -- Resolution scaling math (desktop DPR=1.0)
+    graphicsQuality.set("performance")
+    local prw, prh = graphicsQuality.getRenderDimensions(1280, 720, 1.0)
+    assert(prw == 1024 and prh == 576, "Expected 1024x576 for performance, got " .. tostring(prw) .. "x" .. tostring(prh))
+    local capPerf = postfx.beginWorldCapture(1280, 720, false)
+    local capPerfW, _ = postfx.getCapturePixelDimensions()
+    assert(capPerf == true and capPerfW < 1280, "Expected performance capture < 1280")
+    postfx.endWorldCaptureAndDraw(1280, 720, nil)
+    local capPerfPause = postfx.beginWorldCapture(1280, 720, true)
+    assert(capPerfPause == true, "Expected performance pause capture")
+    postfx.endWorldCaptureAndDraw(1280, 720, "pause")
+
+    graphicsQuality.set("native")
+    local nrw, nrh = graphicsQuality.getRenderDimensions(1280, 720, 1.0)
+    assert(nrw == 1280 and nrh == 720, "Expected 1280x720 for native, got " .. tostring(nrw) .. "x" .. tostring(nrh))
+    local capNative = postfx.beginWorldCapture(1280, 720, false)
+    assert(capNative == false, "Expected native live capture to skip offscreen scaling")
+
+    graphicsQuality.set("high")
+    local hrw, hrh = graphicsQuality.getRenderDimensions(1280, 720, 1.0)
+    assert(hrw == 1600 and hrh == 900, "Expected 1600x900 for high, got " .. tostring(hrw) .. "x" .. tostring(hrh))
+    local capHigh = postfx.beginWorldCapture(1280, 720, false)
+    local capHighW, _ = postfx.getCapturePixelDimensions()
+    assert(capHigh == true and capHighW > 1280, "Expected high capture > 1280")
+    postfx.endWorldCaptureAndDraw(1280, 720, nil)
+    local capHighPause = postfx.beginWorldCapture(1280, 720, true)
+    assert(capHighPause == true, "Expected high pause capture")
+    postfx.endWorldCaptureAndDraw(1280, 720, "pause")
+
+    -- Restore graphics quality & postfx
+    graphicsQuality.set("native")
+    postfx.onLowMemory()
+    love.graphics.setCanvas(prevCanvas)
+    off:release()
+
+    -- Hover SFX removal check
+    local hoverSfxCount = 0
+    local mockAudio = {
+      play = function(name)
+        if name == "card_hover" then hoverSfxCount = hoverSfxCount + 1 end
+      end
+    }
+    widgets.setAudio(mockAudio)
+    widgets.beginFrame(50, 50)
+    widgets.registerRect("unit_hover_btn", 20, 20, 100, 40, function() end)
+    widgets.endFrame()
+    widgets.setAudio(qa.isActive() and nil or audio)
+    assert(hoverSfxCount == 0, "Expected 0 card_hover SFX on button hover, got " .. tostring(hoverSfxCount))
+  end)
+  if not uiPropsResOk then print("[UNIT UI/PROPS/RES ERR]", tostring(uiPropsResErr)) end
+
+  -- #43 Removed props, off-screen spawn + 700ms emergence, boss attack center tracking, Boss 1 touch & PINCER_SHOT
+  local gameplayFixesOk, gameplayFixesErr = pcall(function()
+    local prevCanvas = love.graphics.getCanvas()
+    -- 1. Props completely removed across spawnInitialProps, spawnProp, and waves.update
+    local gw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+    playerMod.reset("KNIGHT")
+    local gp = playerMod.player
+    gp.x, gp.y = 0, 0
+    pickups.spawnInitialProps(gw, gp.x, gp.y)
+    assert(#gw.worldProps == 0, "Expected 0 initial props")
+    for _ = 1, 15 do assert(pickups.spawnProp(gw, gp) == nil, "spawnProp must return nil") end
+    local fullCam = { x = -768, y = -432, viewW = 1920, viewH = 1080, zoom = 1.25, baseZoom = 1.25, camViewW = 1536, camViewH = 864 }
+    for _ = 1, 120 do
+      waves.update(gw, worldMod, spawner, gp, 1.0, nil, fullCam)
+    end
+    assert(#gw.worldProps == 0, "waves.update must spawn 0 props")
+    assert(#gw.enemies > 0, "waves.update should spawn enemies")
+    for i = 1, #gw.enemies do
+      local e = gw.enemies[i]
+      assert(math.abs(e.x) > 768 + 30 or math.abs(e.y) > 432 + 30, "Wave mob spawned on-screen: " .. tostring(e.x) .. "," .. tostring(e.y))
+      assert(e.emergeTimer == 42 and e.emergeDuration == 42, "Wave mob missing 42-frame emergence")
+    end
+
+    -- 2. Off-screen spawns even under zoomed-in matchIntro camera + squads + encirclement ring
+    local introCam = { x = -349, y = -196.5, viewW = 1920, viewH = 1080, zoom = 2.75, baseZoom = 1.25, camViewW = 698, camViewH = 393 }
+    local sw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+    for i = 1, 20 do
+      local sx, sy = spawner.getOffscreenSpawnPoint(gp, introCam, (i / 20) * TAU, 72, 140)
+      assert(math.abs(sx) > 768 + 30 or math.abs(sy) > 432 + 30, "Intro spawn inside unzoomed viewport")
+    end
+    spawner.spawnSquad(sw, worldMod, gp, "PHALANX", 470, fullCam)
+    spawner.spawnEncirclementRing(sw, worldMod, gp, 16, 460, fullCam)
+    assert(#sw.enemies >= 16, "Expected squad + encirclement mobs")
+    for i = 1, #sw.enemies do
+      local e = sw.enemies[i]
+      assert(math.abs(e.x) > 768 + 30 or math.abs(e.y) > 432 + 30, "Squad/ring mob inside viewport: " .. tostring(e.x) .. "," .. tostring(e.y))
+      assert(e.emergeTimer == 42 and e.emergeDuration == 42, "Squad/ring mob missing 42-frame emergence")
+    end
+
+    -- 3. 700ms emergence ticking (common + miniboss) & offscreen smoke render
+    local emZ = spawner.spawnEnemy(sw, worldMod, "ZOMBIE", 0, 0, { emergeTimer = 42, emergeDuration = 42 })
+    local emMB = spawner.spawnEnemy(sw, worldMod, "ZOMBIE_ALPHA", 60, 0, { emergeTimer = 42, emergeDuration = 42 })
+    local enemyBehaviorsMod = require("src.systems.enemyBehaviors")
+    local minibossAIMod = require("src.entities.minibossAI")
+    for _ = 1, 21 do
+      enemyBehaviorsMod.updateCommon(sw, worldMod, gp, emZ, 1.0, combat, spawner, nil, fullCam)
+      minibossAIMod.update(sw, gp, emMB, 1.0, combat, spawner, nil, fullCam)
+    end
+    assert(emZ.emergeTimer == 21 and emMB.emergeTimer == 21, "Emergence halfway check failed")
+    local off = love.graphics.newCanvas(320, 240, { msaa = 0, dpiscale = 1 })
+    local rOk, rErr = pcall(function()
+      love.graphics.setCanvas({ off, stencil = true })
+      love.graphics.clear(0, 0, 0, 1)
+      local qCam = { x = -160, y = -120, camViewW = 320, camViewH = 240 }
+      for _, tVal in ipairs({ 40, 21, 3 }) do
+        emZ.emergeTimer = tVal
+        emMB.emergeTimer = tVal
+        hordeRenderer.draw({ enemies = { emZ, emMB }, dyingEnemies = {} }, gp, qCam, 10)
+      end
+    end)
+    love.graphics.setCanvas(prevCanvas)
+    off:release()
+    assert(rOk, "Emergence smoke render failed: " .. tostring(rErr))
+    emZ.emergeTimer = 21; emMB.emergeTimer = 21
+    for _ = 1, 21 do
+      enemyBehaviorsMod.updateCommon(sw, worldMod, gp, emZ, 1.0, combat, spawner, nil, fullCam)
+      minibossAIMod.update(sw, gp, emMB, 1.0, combat, spawner, nil, fullCam)
+    end
+    assert(emZ.emergeTimer == 0 and emMB.emergeTimer == 0, "Emergence did not finish at 42 frames")
+
+    -- 4. Boss attack center tracking across all 4 bosses + cleave hit at moved position
+    local bw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local b1 = spawner.spawnBoss(bw, gp, 1, nil, fullCam, combat)
+    b1.x, b1.y, b1.actionState, b1.introTimer = 0, 0, "CHASE", 0
+    local tCleave = bossHazards.addTelegraph(bw, { type = "SCYTHE_CLEAVE", x = b1.x, y = b1.y, angle = 0, radius = 135, arcHalf = math.pi * 0.38, timer = 2, maxTimer = 20, damage = 40, boss = b1 })
+    local tLane = bossHazards.addTelegraph(bw, { type = "MIST_DASH_LANE", x = b1.x, y = b1.y, angle = 0, length = 260, width = 64, timer = 10, maxTimer = 20, boss = b1 })
+    local tRep = bossHazards.addTelegraph(bw, { type = "REPULSION", x = b1.x, y = b1.y, radius = 155, timer = 10, maxTimer = 20, damage = 0, boss = b1 })
+    b1.x, b1.y = 160, -110
+    bossHazards.update(bw, gp, 1.0, combat, nil, fullCam)
+    assert(tCleave.x == 160 and tCleave.y == -110, "Boss 1 SCYTHE_CLEAVE did not follow boss")
+    assert(tLane.x == 160 and tLane.y == -110, "Boss 1 MIST_DASH_LANE did not follow boss")
+    assert(tRep.x == 160 and tRep.y == -110, "Boss 1 REPULSION did not follow boss")
+    -- Cleave misses old origin
+    gp.x, gp.y, gp.hp, gp.bossIFrames, gp.iFrames = 50, 0, gp.maxHp, 0, 0
+    bossHazards.update(bw, gp, 1.0, combat, nil, fullCam)
+    assert(gp.hp == gp.maxHp, "Moved SCYTHE_CLEAVE should miss player at old boss origin")
+    -- Cleave hits player in front of new moved center
+    bossHazards.addTelegraph(bw, { type = "SCYTHE_CLEAVE", x = 0, y = 0, angle = 0, radius = 135, arcHalf = math.pi * 0.38, timer = 1, maxTimer = 20, damage = 40, boss = b1 })
+    gp.x, gp.y, gp.hp, gp.bossIFrames, gp.iFrames = 210, -110, gp.maxHp, 0, 0
+    bossHazards.update(bw, gp, 1.0, combat, nil, fullCam)
+    assert(gp.hp < gp.maxHp, "Moved SCYTHE_CLEAVE should hit player in front of new boss center")
+
+    -- Boss 2 WINDUP_CHARGE shifts with boss
+    local b2Mod = require("src.entities.bosses.abyssalMonolith")
+    local b2 = spawner.spawnBoss(bw, gp, 2, nil, fullCam, combat)
+    b2.x, b2.y, b2.actionState, b2.actionTimer = 0, 0, "WINDUP_CHARGE", 30
+    b2.charge = { startX = 0, startY = 0, sx = 0, sy = 0, endX = 300, endY = 0, ex = 300, ey = 0, angle = 0, duration = 30, elapsed = 0 }
+    b2.x, b2.y = 160, -110
+    b2Mod.update(bw, gp, b2, 1.0, combat, bossHazards, nil, fullCam)
+    assert(b2.charge.startX == 160 and b2.charge.startY == -110 and b2.charge.endX == 460 and b2.charge.endY == -110, "Boss 2 WINDUP_CHARGE did not follow boss")
+
+    -- Boss 3 SCYTHE_CLEAVE + SOUL_LANCES + WAILING_RING follow during windup
+    local b3Mod = require("src.entities.bosses.supremeReaper")
+    local b3 = spawner.spawnBoss(bw, gp, 3, nil, fullCam, combat)
+    b3.x, b3.y, b3.introTimer = 0, 0, 0
+    local t3 = bossHazards.addTelegraph(bw, { type = "SCYTHE_CLEAVE", x = 0, y = 0, angle = 0, radius = 180, timer = 10, maxTimer = 20, damage = 40, boss = b3 })
+    b3Mod.beginReaperRanged(b3, { x = 300, y = 0 }, "SOUL_LANCES")
+    b3.x, b3.y = 160, -110
+    bossHazards.update(bw, gp, 1.0, combat, nil, fullCam)
+    b3Mod.updateReaperRanged(bw, b3, 1.0, gp, combat, bossHazards, nil, fullCam)
+    assert(t3.x == 160 and t3.y == -110, "Boss 3 SCYTHE_CLEAVE did not follow boss")
+    assert(b3.rangedAttack.x == 160 and b3.rangedAttack.y == -110 and b3.rangedAttack.lines[1].x == 160, "Boss 3 SOUL_LANCES did not follow boss")
+    b3.x, b3.y = 0, 0
+    b3Mod.beginReaperRanged(b3, { x = 300, y = 0 }, "WAILING_RING")
+    b3.x, b3.y = 160, -110
+    b3Mod.updateReaperRanged(bw, b3, 1.0, gp, combat, bossHazards, nil, fullCam)
+    assert(b3.rangedAttack.x == 160 and b3.rangedAttack.y == -110, "Boss 3 WAILING_RING did not follow boss")
+
+    -- Boss 4 DIMENSIONAL_CLEAVE follows boss
+    local b4 = spawner.spawnBoss(bw, gp, 4, nil, fullCam, combat)
+    b4.x, b4.y = 0, 0
+    local t4 = bossHazards.addTelegraph(bw, { type = "DIMENSIONAL_CLEAVE", x = 0, y = 0, angle = 0, length = 1500, width = 108, timer = 10, maxTimer = 14, damage = 40, boss = b4 })
+    b4.x, b4.y = 160, -110
+    bossHazards.update(bw, gp, 1.0, combat, nil, fullCam)
+    assert(t4.x == 160 and t4.y == -110, "Boss 4 DIMENSIONAL_CLEAVE did not follow boss")
+
+    -- 5. Boss 1 zero passive contact damage + Kael phasing cannot displace boss
+    local cw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local cb1 = spawner.spawnBoss(cw, gp, 1, nil, fullCam, combat)
+    cb1.x, cb1.y, cb1.actionState, cb1.introTimer = 0, 0, "CHASE", 0
+    cw.enemies = { cb1 }
+    cw.grid:rebuild(cw.enemies)
+    gp.x, gp.y, gp.hp, gp.bossIFrames, gp.iFrames, gp.invisTimer = 8, 0, gp.maxHp, 0, 0, 0
+    physics.update(cw, gp, 1.0, combat)
+    assert(gp.hp == gp.maxHp, "Touching Boss 1 without active attack must deal 0 damage")
+    local distAfter = math.sqrt((gp.x - cb1.x)^2 + (gp.y - cb1.y)^2)
+    assert(distAfter >= (gp.radius or 14) + (cb1.radius or 38) - 0.2, "Player should be pushed outside Boss 1 radius")
+    gp.x, gp.y, gp.invisTimer = 8, 0, 60
+    physics.update(cw, gp, 1.0, combat)
+    assert(cb1.x == 0 and cb1.y == 0, "Kael phasing must not push Boss 1")
+    gp.invisTimer = 0
+
+    -- 6. Boss 1 PINCER_SHOT covers the middle corridor (no empty gap)
+    local b1Mod = require("src.entities.bosses.vampireLord")
+    local pw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local pb1 = spawner.spawnBoss(pw, gp, 1, nil, fullCam, combat)
+    pb1.x, pb1.y, pb1.isEnraged = 0, 0, false
+    pb1.actionState, pb1.currentSkill, pb1.actionTimer, pb1.aimAngle = "WINDUP", "PINCER_SHOT", 1, 0
+    gp.x, gp.y = 260, 0
+    b1Mod.update(pw, gp, pb1, 1.0, combat, bossHazards, nil, fullCam)
+    assert(#pw.enemyBullets == 12, "Expected 12 PINCER_SHOT bullets, got " .. tostring(#pw.enemyBullets))
+    local centerCrossings = 0
+    for i = 1, #pw.enemyBullets do
+      local bl = pw.enemyBullets[i]
+      if bl.y < 0 then
+        assert(bl.vy > 0, "Upper flank PINCER_SHOT bullet must converge downward")
+      else
+        assert(bl.vy < 0, "Lower flank PINCER_SHOT bullet must converge upward")
+      end
+      local tCross = -bl.y / bl.vy
+      local xCross = bl.x + bl.vx * tCross
+      if tCross > 0 and xCross >= 90 and xCross <= 460 then
+        centerCrossings = centerCrossings + 1
+      end
+    end
+    assert(centerCrossings >= 6, "Expected PINCER_SHOT bullets crossing middle corridor, got " .. tostring(centerCrossings))
+
+    -- 7. Unified smooth knockback on Bosses 1–3 & Miniboss (CHASE & WINDUP), Boss 4 immune, zero snap-back
+    local kw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local kp = { x = -100, y = 0, hp = 500, maxHp = 500, radius = 14, knockbackDealt = 1.0, critChance = 0, nonCritDamageMult = 1.0 }
+    local kb1 = spawner.spawnBoss(kw, kp, 1, nil, fullCam, combat)
+    kb1.x, kb1.y, kb1.actionState, kb1.introTimer, kb1.isTargetable = 0, 0, "CHASE", 0, true
+    local kb2 = spawner.spawnBoss(kw, kp, 2, nil, fullCam, combat)
+    kb2.x, kb2.y, kb2.actionState, kb2.introTimer, kb2.isTargetable = 0, 0, "WINDUP_SLAM", 0, true
+    local kb3 = spawner.spawnBoss(kw, kp, 3, nil, fullCam, combat)
+    kb3.x, kb3.y, kb3.actionState, kb3.introTimer, kb3.isTargetable = 0, 0, "WINDUP_RANGED", 0, true
+    local kb4 = spawner.spawnBoss(kw, kp, 4, nil, fullCam, combat)
+    kb4.x, kb4.y, kb4.actionState, kb4.introTimer, kb4.isTargetable = 0, 0, "CHASE", 0, true
+    local kmb = spawner.spawnEnemy(kw, worldMod, "SEISMIC_SMASHER", 0, 0, { emergeTimer = 0 })
+    kmb.actionState, kmb.stateTimer, kmb.windupDuration = "WINDUP", 30, 30
+    kw.enemies = { kb1, kb2, kb3, kb4, kmb }
+    for _, target in ipairs(kw.enemies) do
+      combat.applyEnemyDamage(kw, kp, target, 10, 14.0, 1, 0, false, nil, "HAMMER")
+    end
+    -- Boss 1 CHASE telegraph follows live knockback
+    local kTel1 = bossHazards.addTelegraph(kw, { type = "SCYTHE_CLEAVE", x = 0, y = 0, angle = 0, radius = 135, arcHalf = math.pi * 0.38, timer = 10, maxTimer = 20, damage = 40, boss = kb1 })
+    local kTelRep = bossHazards.addTelegraph(kw, { type = "REPULSION", x = 0, y = 0, radius = 155, timer = 10, maxTimer = 20, damage = 0, boss = kb1 })
+    local kTelLane = bossHazards.addTelegraph(kw, { type = "MIST_DASH_LANE", x = 0, y = 0, angle = 0, length = 260, width = 64, timer = 10, maxTimer = 20, boss = kb1 })
+    -- Boss 1 WINDUP check too
+    kb1.actionState, kb1.currentSkill, kb1.actionTimer = "WINDUP", "CLEAVE", 10
+    -- Boss 2 WINDUP_CHARGE shifts with knockback and does not snap back during CHARGING
+    kb2.actionState, kb2.actionTimer = "WINDUP_CHARGE", 30
+    kb2.charge = { startX = 0, startY = 0, sx = 0, sy = 0, endX = 300, endY = 0, ex = 300, ey = 0, angle = 0, duration = 30, elapsed = 0 }
+    -- Boss 3 DEATH_TOLL rings & bell follow live knockback
+    kb3.actionState = "DEATH_TOLL_ACTIVE"
+    kb3.deathToll = { active = true, x = 0, y = -70, chimesLeft = 0, rings = { { x = 0, y = 0, r = 40, radius = 40, maxR = 680, maxRadius = 680, baseGapAngle = 0 } } }
+    -- Miniboss telegraph follows live knockback
+    local kZoneMb = { x = 0, y = 0, radius = 90, timer = 0, duration = 30, dmg = 10, owner = kmb, followOwner = true }
+    kw.telegraphZones = { kZoneMb }
+
+    enemyLifecycle.integrateAllKnockback(kw, 1.0)
+    bossHazards.syncFollowingTelegraphs(kw)
+    persistentAreas.syncFollowingZones(kw)
+
+    assert(kb1.x > 2.5, "Boss 1 must take smooth knockback during WINDUP, got x=" .. tostring(kb1.x))
+    assert(kb2.x > 1.2, "Boss 2 must take smooth knockback during WINDUP_CHARGE, got x=" .. tostring(kb2.x))
+    assert(kb3.x > 1.2, "Boss 3 must take smooth knockback during DEATH_TOLL_ACTIVE, got x=" .. tostring(kb3.x))
+    assert(kmb.x > 2.5, "Miniboss must take smooth knockback during WINDUP, got x=" .. tostring(kmb.x))
+    assert(kb4.x == 0 and kb4.y == 0, "Boss 4 (final boss) must stay immovable under knockback")
+    assert(math.abs(kTel1.x - kb1.x) < 0.001 and math.abs(kTelRep.x - kb1.x) < 0.001 and math.abs(kTelLane.x - kb1.x) < 0.001, "Boss 1 telegraphs must track live knockback position")
+    assert(math.abs(kb2.charge.startX - kb2.x) < 0.001 and math.abs(kb2.charge.endX - (300 + kb2.x)) < 0.001, "Boss 2 charge line must shift by knockback delta")
+    assert(math.abs(kb3.deathToll.x - kb3.x) < 0.001 and math.abs(kb3.deathToll.rings[1].x - kb3.x) < 0.001, "Boss 3 DEATH_TOLL bell & rings must track live knockback position")
+    assert(math.abs(kZoneMb.x - kmb.x) < 0.001, "Miniboss followOwner telegraph must track live knockback position")
+
+    -- Verify Boss 2 does not snap back during CHARGING when knocked sideways
+    kb2.x, kb2.y, kb2.pushVx, kb2.pushVy = 0, 0, 0, 0
+    kb2.actionState, kb2.charge = "CHARGING", { startX = 0, startY = 0, sx = 0, sy = 0, endX = 300, endY = 0, ex = 300, ey = 0, angle = 0, duration = 30, elapsed = 0 }
+    combat.applyEnemyDamage(kw, kp, kb2, 10, 14.0, 0, 1, false, nil, "HAMMER")
+    enemyLifecycle.integrateAllKnockback(kw, 1.0)
+    local pushedY = kb2.y
+    assert(pushedY > 1.2, "Boss 2 must accept sideways knockback during CHARGING")
+    b2Mod.update(kw, kp, kb2, 1.0, combat, bossHazards, nil, fullCam)
+    assert(math.abs(kb2.y - pushedY) < 0.001, "Boss 2 CHARGING must NOT snap back to old trajectory Y=0")
+
+    -- Verify Boss 1 CLEAVE & Boss 2 TECTONIC_SLAM apply smooth velocity (no single-frame +22/+20 teleport)
+    kb1.x, kb1.y, kb1.pushVx, kb1.pushVy = 0, 0, 0, 0
+    kb1.actionState, kb1.currentSkill, kb1.actionTimer, kb1.aimAngle = "WINDUP", "CLEAVE", 1, 0
+    b1Mod.update(kw, kp, kb1, 1.0, combat, bossHazards, nil, fullCam)
+    assert(kb1.x == 0 and (kb1.pushVx or 0) > 3.5, "Boss 1 CLEAVE must apply smooth lunge velocity instead of instant teleport")
+
+    kb2.x, kb2.y, kb2.pushVx, kb2.pushVy = 0, 0, 0, 0
+    kb2.actionState, kb2.currentSkill, kb2.actionTimer, kb2.aimAngle = "WINDUP_SLAM", "TECTONIC_SLAM", 1, 0
+    b2Mod.update(kw, kp, kb2, 1.0, combat, bossHazards, nil, fullCam)
+    assert(kb2.x == 0 and (kb2.pushVx or 0) > 3.0, "Boss 2 TECTONIC_SLAM must apply smooth lunge velocity instead of instant teleport")
+
+    -- Verify Boss 3 SOUL_LANCES stamps live launch origin per wave
+    kb3.x, kb3.y, kb3.pushVx, kb3.pushVy = 0, 0, 0, 0
+    b3Mod.beginReaperRanged(kb3, { x = 300, y = 0 }, "SOUL_LANCES")
+    kb3.rangedAttack.elapsed = -1
+    kb3.x, kb3.y = 85, -40
+    b3Mod.updateReaperRanged(kw, kb3, 2.0, kp, combat, bossHazards, nil, fullCam)
+    assert(kb3.rangedAttack.bolts[1].ox == 85 and kb3.rangedAttack.bolts[1].oy == -40, "Boss 3 SOUL_LANCES wave 1 must stamp live origin")
+    kb3.x, kb3.y = 140, -10
+    kb3.rangedAttack.elapsed = 21
+    b3Mod.updateReaperRanged(kw, kb3, 2.0, kp, combat, bossHazards, nil, fullCam)
+    assert(kb3.rangedAttack.bolts[2].ox == 140 and kb3.rangedAttack.bolts[2].oy == -10, "Boss 3 SOUL_LANCES wave 2 must stamp updated live origin")
+    assert(kb3.rangedAttack.bolts[1].ox == 85, "Boss 3 SOUL_LANCES in-flight wave 1 must preserve its launch origin")
+  end)
+  if not gameplayFixesOk then print("[UNIT GAMEPLAY FIXES ERR]", tostring(gameplayFixesErr)) end
+
+  -- 44. Rework: Waves 1–10 progressive % + retirements + STALKER arena filter + Worm FSM + Option A barks + Cone filters + Gold/XP visuals
+  local reworkOk, reworkErr = pcall(function()
+    local enemyBehaviorsMod = require("src.systems.enemyBehaviors")
+    local enemyDecoratorsMod = require("src.render.enemyDecorators")
+    local pickupsRendererMod = require("src.render.pickupsRenderer")
+    local function poolSet(t, themeId, wObj)
+      local p = waves.getUnlockedPool(t, themeId, wObj)
+      local s = {}
+      for i = 1, #p do s[p[i].type] = true end
+      return s
+    end
+
+    -- A. Wave 1 progressive % unlock
+    local w1a = poolSet(2, "CEMETERY")
+    assert(w1a.ZOMBIE and not w1a.BAT and not w1a.TRAIL_CRAWLER, "Wave 1 0% must only unlock ZOMBIE")
+    local w1b = poolSet(12, "CEMETERY")
+    assert(w1b.ZOMBIE and w1b.BAT and not w1b.TRAIL_CRAWLER, "Wave 1 48% must unlock ZOMBIE + BAT")
+    local w1c = poolSet(20, "CEMETERY")
+    assert(w1c.ZOMBIE and w1c.BAT and w1c.TRAIL_CRAWLER, "Wave 1 80% must add TRAIL_CRAWLER")
+
+    -- B. Wave 2 exclusions + STALKER arena filter (CEMETERY & DESERT ONLY, NOT HIGHLANDS)
+    local w2Early = poolSet(26, "CEMETERY")
+    assert(not w2Early.SHIELDED and not w2Early.VOID_SCAVENGER and not w2Early.STALKER, "Wave 2 early must exclude SHIELDED/VOID_SCAVENGER/STALKER")
+    local w2Cem = poolSet(42, "CEMETERY")
+    local w2Des = poolSet(42, "DESERT")
+    assert(w2Cem.STALKER and w2Des.STALKER, "STALKER must unlock at >=40% Wave 2 in CEMETERY and DESERT")
+    assert(not w2Cem.SHIELDED and not w2Cem.VOID_SCAVENGER, "Wave 2 late must exclude SHIELDED/VOID_SCAVENGER")
+    for _, badTheme in ipairs({ "HIGHLANDS", "VAMPIRE", "MONOLITH", "REAPER", "SANCTUARY", "ABYSS" }) do
+      assert(not waves.isStalkerAllowedInArena(badTheme), "STALKER must be forbidden in " .. badTheme)
+      assert(not poolSet(42, badTheme).STALKER, "STALKER leaked into pool for " .. badTheme)
+    end
+
+    -- C. Mob retirements & Wave 9 max clutter <= 4 & Miniboss schedule (no BLOOD_GARGOYLE in Wave 2)
+    local w4 = poolSet(100, "CEMETERY")
+    assert(not w4.ZOMBIE and not w4.BAT and not w4.STALKER and w4.SHIELDED, "Wave 4 must retire ZOMBIE/BAT/STALKER")
+    local w9Pool = waves.getUnlockedPool(318, "CEMETERY")
+    assert(#w9Pool <= 4, "Wave 9 pool should stay uncluttered (<=4), got " .. tostring(#w9Pool))
+    local mbWorld = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+    for _, mb in ipairs(mbWorld.miniBossSchedule or {}) do
+      if mb.type == "BLOOD_GARGOYLE" then
+        assert(mb.time >= 55, "BLOOD_GARGOYLE must NOT be in Wave 2 (<55s), got " .. tostring(mb.time))
+      end
+      if mb.type == "ZOMBIE_ALPHA" then
+        assert(mb.time == 46, "ZOMBIE_ALPHA expected at 46s, got " .. tostring(mb.time))
+      end
+    end
+
+    -- D. Squad filtering on Wave 1 in HIGHLANDS
+    local sqW = worldMod.new({ arenaTheme = "HIGHLANDS", sandboxMode = false })
+    sqW.hordeSeconds = 2
+    local sqP = { x = 0, y = 0, radius = 14 }
+    local sqCam = { x = -640, y = -360, viewW = 1280, viewH = 720, zoom = 1.0, baseZoom = 1.0, camViewW = 1280, camViewH = 720 }
+    spawner.spawnSquad(sqW, worldMod, sqP, "HORDE_RUSH", 470, sqCam)
+    for _, e in ipairs(sqW.enemies) do
+      assert(e.baseType == "ZOMBIE", "Wave 1 HIGHLANDS squad leaked " .. tostring(e.baseType))
+    end
+
+    -- E. Worm (STALKER) 7-state subterranean ambush FSM & invincibility
+    local wmW = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    local wmP = { x = 0, y = 0, hp = 500, maxHp = 500, radius = 14, critChance = 0, nonCritDamageMult = 1.0, knockbackDealt = 1.0 }
+    local worm = spawner.spawnEnemy(wmW, worldMod, "STALKER", 320, 0)
+    assert(worm.stalkerState == "BURROW_SPAWN" and worm.isTargetable == false, "STALKER must spawn underground & untargetable")
+    for _ = 1, 24 do enemyBehaviorsMod.updateCommon(wmW, worldMod, wmP, worm, 1.0, combat, spawner, nil, sqCam) end
+    assert(worm.stalkerState == "TUNNEL_TELEGRAPH" and worm.isTargetable == false, "STALKER must enter TUNNEL_TELEGRAPH")
+    for _ = 1, 27 do enemyBehaviorsMod.updateCommon(wmW, worldMod, wmP, worm, 1.0, combat, spawner, nil, sqCam) end
+    assert(worm.stalkerState == "TUNNEL_CHASE" and worm.isTargetable == false, "STALKER must enter TUNNEL_CHASE")
+    -- Confirm burrow speed is faster far away than near player
+    local farX, farY = worm.x, worm.y
+    enemyBehaviorsMod.updateCommon(wmW, worldMod, wmP, worm, 1.0, combat, spawner, nil, sqCam)
+    local farStep = math.sqrt((worm.x - farX)^2 + (worm.y - farY)^2)
+    worm.x, worm.y = 100, 0
+    local nearX, nearY = worm.x, worm.y
+    enemyBehaviorsMod.updateCommon(wmW, worldMod, wmP, worm, 1.0, combat, spawner, nil, sqCam)
+    local nearStep = math.sqrt((worm.x - nearX)^2 + (worm.y - nearY)^2)
+    assert(farStep > nearStep + 0.5, "STALKER burrow must slow down near player: far=" .. tostring(farStep) .. " near=" .. tostring(nearStep))
+    -- Walk until EMERGE_WINDUP
+    local guard = 0
+    while worm.stalkerState == "TUNNEL_CHASE" and guard < 120 do
+      enemyBehaviorsMod.updateCommon(wmW, worldMod, wmP, worm, 1.0, combat, spawner, nil, sqCam)
+      guard = guard + 1
+    end
+    assert(worm.stalkerState == "EMERGE_WINDUP" and worm.stalkerTimer == 36 and worm.isTargetable == false, "STALKER must enter 36f/600ms EMERGE_WINDUP")
+    assert(#(worm.burrowTrail or {}) >= 1, "STALKER must leave burrowTrail nodes")
+    for _ = 1, 36 do enemyBehaviorsMod.updateCommon(wmW, worldMod, wmP, worm, 1.0, combat, spawner, nil, sqCam) end
+    assert(worm.stalkerState == "LUNGE" and worm.isTargetable == false, "STALKER must enter invincible LUNGE")
+    local hpBeforeLunge = worm.hp
+    local lStartX, lStartY = worm.x, worm.y
+    combat.applyEnemyDamage(wmW, wmP, worm, 50, 5, 1, 0, false, nil, "SWORD")
+    assert(worm.hp == hpBeforeLunge, "STALKER must be invincible during LUNGE")
+    for _ = 1, 14 do enemyBehaviorsMod.updateCommon(wmW, worldMod, wmP, worm, 1.0, combat, spawner, nil, sqCam) end
+    local lungeDist = math.sqrt((worm.x - lStartX)^2 + (worm.y - lStartY)^2)
+    assert(lungeDist >= 85 and lungeDist <= 125, "STALKER LUNGE distance must be short (~104px), got " .. tostring(lungeDist))
+    assert(worm.stalkerState == "EXPOSED" and worm.isTargetable == true and worm.stalkerTimer == 180, "STALKER must be tangible & exposed for 180f (3s)")
+    combat.applyEnemyDamage(wmW, wmP, worm, 50, 5, 1, 0, false, nil, "SWORD")
+    assert(worm.hp < hpBeforeLunge, "STALKER must take damage during EXPOSED")
+    for _ = 1, 180 do enemyBehaviorsMod.updateCommon(wmW, worldMod, wmP, worm, 1.0, combat, spawner, nil, sqCam) end
+    assert(worm.stalkerState == "BURROW_DOWN" and worm.isTargetable == false, "STALKER must burrow back down after 3s")
+    for _ = 1, 24 do enemyBehaviorsMod.updateCommon(wmW, worldMod, wmP, worm, 1.0, combat, spawner, nil, sqCam) end
+    assert(worm.stalkerState == "TUNNEL_CHASE" and worm.isTargetable == false, "STALKER must loop back to TUNNEL_CHASE")
+
+    -- F. Ranged/distant attack cone filtering
+    local coneW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    local shooter = spawner.spawnEnemy(coneW, worldMod, "SHOOTER", 200, 0)
+    shooter.rangedCd = 0
+    enemyBehaviorsMod.updateCommon(coneW, worldMod, wmP, shooter, 1.0, combat, spawner, nil, sqCam)
+    assert(shooter.combatState ~= "WINDUP", "SHOOTER must never stick in WINDUP")
+    assert(enemyDecoratorsMod.drawEnemyAttackTelegraph(shooter, wmP, 1, 1) == false, "SHOOTER must not draw cone")
+    local necro = spawner.spawnEnemy(coneW, worldMod, "NECRO", 40, 0)
+    necro.combatState = "WINDUP"
+    assert(enemyDecoratorsMod.drawEnemyAttackTelegraph(necro, wmP, 1, 1) == false, "NECRO must not draw cone")
+    local sniper = spawner.spawnEnemy(coneW, worldMod, "SNIPER_CULTIST", 40, 0)
+    sniper.combatState = "WINDUP"
+    assert(enemyDecoratorsMod.drawEnemyAttackTelegraph(sniper, wmP, 1, 1) == false, "SNIPER_CULTIST must not draw cone")
+    assert(enemyDecoratorsMod.drawEnemyAttackTelegraph(worm, wmP, 1, 1) == false, "STALKER must not draw cone")
+    local artMb = spawner.spawnEnemy(coneW, worldMod, "ARTILLERY_MECH", 120, 0)
+    artMb.actionState = "WINDUP"
+    assert(enemyDecoratorsMod.drawEnemyAttackTelegraph(artMb, wmP, 1, 1) == false, "ARTILLERY_MECH must not draw cone")
+    local occMb = spawner.spawnEnemy(coneW, worldMod, "HIGH_OCCULTIST", 120, 0)
+    occMb.actionState = "WINDUP"
+    assert(enemyDecoratorsMod.drawEnemyAttackTelegraph(occMb, wmP, 1, 1) == false, "HIGH_OCCULTIST must not draw cone")
+    local farZ = spawner.spawnEnemy(coneW, worldMod, "ZOMBIE", 400, 0)
+    farZ.combatState, farZ.stateTimer, farZ.windupDuration = "WINDUP", 10, 26
+    assert(enemyDecoratorsMod.drawEnemyAttackTelegraph(farZ, wmP, 1, 1) == false, "Distant ZOMBIE must not draw cone")
+    local nearZ = spawner.spawnEnemy(coneW, worldMod, "ZOMBIE", 35, 0)
+    nearZ.combatState, nearZ.stateTimer, nearZ.windupDuration = "WINDUP", 10, 26
+    local coneCanvas = love.graphics.newCanvas(200, 200, { msaa = 0, dpiscale = 1 })
+    love.graphics.setCanvas({ coneCanvas, stencil = true })
+    love.graphics.clear(0, 0, 0, 1)
+    assert(enemyDecoratorsMod.drawEnemyAttackTelegraph(nearZ, wmP, 1, 1) == true, "Close melee ZOMBIE must draw cone")
+    -- Also smoke-render Golden XP Gem, Super Gem, Gold Coin, and Option A Barks (Bosses 1-4 + Miniboss)
+    local pWorld = {
+      drops = { { x = 80, y = 80, kind = "GOLD", life = 600 } },
+      gems = {
+        { x = 110, y = 80, tier = 3, color = "#f1c40f", isSuper = false, radius = 6.5 },
+        { x = 140, y = 80, tier = 4, color = "#e056fd", isSuper = true, radius = 10.5 },
+      },
+      chests = {},
+    }
+    pickupsRendererMod.drawGroundItems(pWorld, 12, { x = 0, y = 0, camViewW = 200, camViewH = 200 })
+    love.graphics.setCanvas()
+    coneCanvas:release()
+
+    -- G. Option A Boss Barks stack balance (desktop & mobile)
+    local bCanvas = love.graphics.newCanvas(1280, 300, { msaa = 0, dpiscale = 1 })
+    love.graphics.setCanvas({ bCanvas, stencil = true })
+    for _, bId in ipairs({ 1, 2, 3, 4 }) do
+      barks.trigger(coneW, bId, bId == 1 and "ENRAGE" or "SPAWN", nil)
+      local a0 = vg.getAlpha()
+      local tx0, ty0 = vg.transformPoint(10, 20)
+      barks.draw(coneW, fonts, 1280, false)
+      local tx1, ty1 = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - a0) < 0.001 and math.abs(tx1 - tx0) < 0.01 and math.abs(ty1 - ty0) < 0.01, "vg stack unbalanced on Boss " .. tostring(bId))
+      barks.draw(coneW, fonts, 390, true)
+    end
+    barks.trigger(coneW, "BLOOD_GARGOYLE", "MINIBOSS", nil)
+    barks.draw(coneW, fonts, 1280, false)
+    love.graphics.setCanvas()
+    bCanvas:release()
+  end)
+  if not reworkOk then print("[UNIT REWORK ERR]", tostring(reworkErr)) end
+
+  progression.resetInMemory()
+  playerMod.reset("KNIGHT")
+
+  unitChecks = {
+    heroes_loaded = heroCount,
+    natural_arenas = natCount,
+    total_arenas = natCount + 1,
+    valeria_flag_before = flagBeforeUpdate,
+    valeria_flag_after = flagAfterUpdate,
+    valeria_pulse_120px = ringSpawned,
+    armor_applied_all_channels = armorAllOk,
+    phoenix_revives_before_death = phoenixOk,
+    chaos_herald_cycle_valid = heraldCycleOk,
+    boss60s_transition_safe = boss60sOk,
+    boss60s_error = stressErr,
+    boss_1_to_4_instantiated = bossInstOk,
+    boss2_litocisto_collapse = b2CollapseOk,
+    boss4_anchor_mitigation_and_break = b4AnchorOk,
+    blood_altar_ritual_and_destiny = bloodAltarOk,
+    progression_talents_and_refund = progTalentsOk,
+    progression_achievements_and_unlocks = progAchOk,
+    i18n_4_languages_and_audio_filters = i18nAudioOk,
+    phase5_gameplay_parity = parityOk,
+    phase5_upgrade_presentation = presOk,
+    phase5_death_and_quality = deathQualOk,
+    phase_v2_vg_and_postfx = vgPostfxOk,
+    phase_v3_typography_and_icons = v3TypographyOk,
+    phase_v4_design_system = v4DesignOk,
+    phase_v5_environment_abyss = v5EnvOk,
+    phase_v6_heroes_and_zorder = v6HeroesOk,
+    phase_v7_weapons_and_puddles = v7WeaponsOk,
+    phase_v8_hero_ults = v8UltsOk,
+    phase_v9_death_cinematic = v9DeathOk,
+    phase_v10_horde_and_bullets = v10HordeOk,
+    phase_v11_decorators_and_deaths = v11DecOk,
+    phase_v12_pickups_altar_radar = v12Ok,
+    phase_v13_boss1_vampire_lord = v13Ok,
+    phase_v14_boss2_abyssal_monolith = v14Ok,
+    phase_v15_boss3_supreme_reaper = v15Ok,
+    phase_v16_boss4_abyss_sovereign = v16Ok,
+    phase_v17_banners_cinematics_waves_barks = v17Ok,
+    phase_v18_hud_ult_buttons = v18Ok,
+    phase_v19_altar_stage_transition_poses = v19Ok,
+    phase_v20_altar_ui_dossier_mobile_locked = v20Ok,
+    phase_v21_astrolabe_talents = v21Ok,
+    phase_v22_bestiary_achievements_journey = v22Ok,
+    phase_v23_match_modals = v23Ok,
+    phase_v24_final_certification = v24Ok,
+    roland_targeting_and_ult_aim = rolandUltAimOk,
+    ui_props_and_resolution_fixes = uiPropsResOk,
+    gameplay_props_spawn_boss_fixes = gameplayFixesOk,
+    rework_hordes_worm_bark_cones_orbs = reworkOk,
+  }
+end
+
+local function finalizeRunEnd(isVictory)
+  if not world or world.runEndRecorded then return end
+  world.runEndRecorded = true
+  local p = playerMod.player
+  local eq = playerMod.getPauseEquipment(p)
+  local evoCount = 0
+  for _, wItem in ipairs(eq.weapons or {}) do
+    if wItem.evolved then evoCount = evoCount + 1 end
+  end
+  local audioMod = activeAudio()
+  world.runResult = progression.recordRunEnd({
+    heroKey = p.characterKey or "KNIGHT",
+    kills = world.kills or 0,
+    seconds = world.seconds or 0,
+    level = p.level or 1,
+    wave = isVictory and 10 or (world.waveLevel or 1),
+    goldEarned = world.goldEarned or 0,
+    goldMultiplier = p.goldMultiplier or 1.0,
+    weapons = eq.weapons,
+    passives = eq.passives,
+    evolvedCount = evoCount,
+    bossesDefeated = world.bossesDefeatedThisRun or {},
+    isVictory = isVictory,
+  }, audioMod)
+  if isVictory then
+    world.victoryInputLockTimer = 1.0
+    if audioMod and audioMod.play then audioMod.play("victory", 1.0, { noJitter = true }) end
+  else
+    if audioMod and audioMod.setFilterMode then audioMod.setFilterMode("death") end
+    if not qa.isActive() and gameOverModal.onOpen then
+      gameOverModal.onOpen()
+    end
+  end
+end
+
+local function stepWorldSimulation(dt60, qaAutoPick)
+  if not world then return end
+  local p = playerMod.player
+  local audioMod = activeAudio()
+
+  if deathAnimation.isActive(world) then
+    deathAnimation.update(world, p, cam, dt60, audioMod)
+    if world.isGameOver then finalizeRunEnd(false) end
+    return
+  end
+  if world.isGameOver then
+    finalizeRunEnd(false)
+    return
+  end
+  if world.victoryOverlay or world.isVictory then
+    finalizeRunEnd(true)
+    if (world.victoryInputLockTimer or 0) > 0 then
+      world.victoryInputLockTimer = math_max(0, world.victoryInputLockTimer - dt60 / 60)
+    end
+    return
+  end
+  if world.chestModal then
+    chestModal.update(world, dt60 / 60, audioMod, cam)
+    return
+  end
+  if world.isPaused or devConsoleModal.isOpen() then return end
+  if world.isLevelUpOpen and not qaAutoPick then return end
+
+  barks.update(world, dt60 / 60)
+
+  -- Phase 3 Slow-Mo Metamorphosis Gate
+  if bossPhaseCinematic.update(world, p, cam, dt60, audioMod, combat, bossHazards) then
+    tFrame = tFrame - dt60 + dt60 * 0.15
+    fieldEffects.update(world, p, dt60 * 0.15, combat, onEnemyKilled, audioMod)
+    return
+  end
+
+  if (world.postScreenSlowMoTimer or 0) > 0 then
+    world.postScreenSlowMoTimer = math_max(0, world.postScreenSlowMoTimer - dt60)
+    dt60 = dt60 * 0.15
+  end
+
+  if (world.freezeTimer or 0) > 0 then
+    world.freezeTimer = math_max(0, world.freezeTimer - dt60)
+  end
+
+  world.frameCount = (world.frameCount or 0) + dt60
+
+  local prevWave = world.waveLevel or 1
+  waves.update(world, worldMod, spawner, p, dt60, audioMod, cam)
+  if (world.waveLevel or 1) > prevWave then
+    progression.recordRunProgress({ wave = world.waveLevel }, audioMod)
+  end
+  if environment.getTheme() ~= world.arenaTheme then
+    syncEnvironmentTheme(world.arenaTheme, qa.isActive())
+  end
+
+  local isChannelHeld = (not qa.isActive()) and (love.keyboard.isDown("f") or mobileAltarHolding or (altarTouchId ~= nil))
+  worldEvents.update(world, p, dt60, combat, audioMod, cam, isChannelHeld)
+
+  world.grid:rebuild(world.enemies)
+  playerMod.update(dt60, tFrame, input, cam, audioMod, world.bullets, world.acidPuddles, world.arenaBounds, world.pulseRings, world.arenaTheme)
+  require("src.render.environment.structureRenderer").updateFades(dt60, world.arenaTheme, cam, p)
+
+  -- Open deferred level-up once ULT uninterruptible dash ends
+  if not qaAutoPick and (world.pendingLevelUps or 0) > 0 and not world.isLevelUpOpen and not playerMod.isInUninterruptibleState(p) then
+    world.isLevelUpOpen = true
+    world.levelUpChoices = playerMod.generateUpgradeChoices(p, 3)
+  end
+
+  weapons.fireWeapons(world, p, playerMod, dt60, audioMod, cam, combat, onEnemyKilled, input)
+  weapons.updateSpinningAxes(world, p, dt60, audioMod, combat, onEnemyKilled)
+  weapons.updateAuraAndOrbitals(world, p, dt60, audioMod, combat, onEnemyKilled)
+  weapons.updateUltCombatEffects(world, p, dt60, audioMod, combat, onEnemyKilled)
+
+  fieldEffects.update(world, p, dt60, combat, onEnemyKilled, audioMod)
+  physics.update(world, p, dt60, combat)
+  projectiles.update(world, p, dt60, combat, onEnemyKilled, audioMod, cam)
+  enemyLifecycle.integrateAllKnockback(world, dt60)
+  bossHazards.update(world, p, dt60, combat, audioMod, cam)
+  persistentAreas.update(world, p, dt60, combat, onEnemyKilled, audioMod, cam)
+  enemyLifecycle.updateAll(world, worldMod, p, dt60, combat, audioMod, cam)
+  bossHazards.syncFollowingTelegraphs(world)
+  persistentAreas.syncFollowingZones(world)
+  pickups.update(world, p, playerMod, dt60, audioMod, worldMod, {
+    autoPick = qaAutoPick,
+    onBossChestCollected = waves.onBossChestCollected,
+    onOpenChestModal = (not qaAutoPick) and function(tier)
+      chestModal.open(world, p, playerMod, tier, audioMod, cam, progression, waves.onBossChestCollected, worldMod)
+    end or nil,
+  })
+end
+
+local function buildQaDeps()
+  return {
+    progression = progression,
+    charSelectScreen = charSelectScreen,
+    talentsScreen = talentsScreen,
+    bestiaryScreen = bestiaryScreen,
+    achievementsScreen = achievementsScreen,
+    playerMod = playerMod,
+    worldMod = worldMod,
+    spawner = spawner,
+    pickups = pickups,
+    worldEvents = worldEvents,
+    bossHazards = bossHazards,
+    barks = barks,
+    abyssArena = abyssArena,
+    cam = cam,
+    input = input,
+    pauseModal = pauseModal,
+    chestModal = chestModal,
+    levelUpModal = levelUpModal,
+    gameOverModal = gameOverModal,
+    victoryModal = victoryModal,
+    deathAnimation = deathAnimation,
+    combat = combat,
+    startNewMatch = startNewMatch,
+    finalizeRunEnd = finalizeRunEnd,
+    getWorld = function() return world end,
+    setUiScreen = function(s) uiScreen = s end,
+  }
+end
+
+local function setupQaScene(scene)
+  qaScene = scene
+  qaFrame = 0
+  cam.endMatchIntro()
+
+  if qa.isParityScenario(scene) then
+    qa.setupParityScene(scene, buildQaDeps())
+    return
+  end
+
+  -- Phase 1 Compatibility Scenes
+  if scene == "phase1_arena_desktop" then
+    startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true })
+    playerMod.player.auraLvl = 2
+    playerMod.player.orbitals = 2
+    return
+  elseif scene == "phase1_arena_mobile" then
+    startNewMatch("MAGE", { theme = "DESERT", sandboxMode = true, noInitialWave = true })
+    playerMod.player.x, playerMod.player.y = -30, 40
+    cam.followTarget(-30, 40)
+    input.stick.active = true
+    input.stick.mode = "floating"
+    input.stick.startX, input.stick.startY = 82, 710
+    input.stick.curX, input.stick.curY = 122, 682
+    input.stick.normMag = 0.85
+    input.x, input.y = 0.78, -0.58
+    return
+  elseif scene == "phase1_abyss" then
+    startNewMatch("KNIGHT", { theme = "ABYSS", sandboxMode = true, noInitialWave = true })
+    playerMod.player.auraLvl = 2
+    playerMod.player.x, playerMod.player.y = 140, 85
+    world.arenaBounds = { type = "circle", cx = 0, cy = 0, radius = 560 }
+    abyssArena.setState(0, 0, 560, 2)
+    cam.followTarget(40, 20)
+    return
+  elseif scene == "phase1_biomes_grid" then
+    for i = 1, 7 do naturalTerrain.getSingleChunk(BIOME_ORDER[i], 0, 0) end
+    abyssArena.setState(0, 0, 560, 2)
+    return
+  elseif scene == "phase1_heroes_sheet" or scene == "phase1_walk_strip" then
+    return
+  end
+
+  -- Phase 2 QA Scenes
+  if scene == "phase2_mobs_atlas_sheet" then
+    hordeRenderer.init()
+    return
+  elseif scene == "phase2_horde_combat_desktop" then
+    startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = false, noInitialWave = true })
+    local p = playerMod.player
+    p.auraLvl = 2
+    p.orbitals = 2
+    playerMod.applyUpgradeEffect("hammer_crush", p)
+    playerMod.applyUpgradeEffect("dmg", p)
+    local types = { "ZOMBIE", "BAT", "SHIELDED", "GOLEM", "SHOOTER", "NECRO", "STALKER", "TRAIL_CRAWLER", "CRYPT_WEAVER" }
+    for i = 1, 80 do
+      local ang = (i / 80) * TAU + (i % 5) * 0.14
+      local dist = 95 + (i % 7) * 42
+      local e = spawner.spawnEnemy(world, worldMod, types[(i % #types) + 1], p.x + math_cos(ang) * dist, p.y + math_sin(ang) * dist, { isElite = (i % 14 == 0) })
+      if i % 9 == 0 then e.hitFlash = 6 end
+      if i % 6 == 0 then pickups.spawnGem(world, e.x + 12, e.y - 8, i % 15 == 0 and 15 or 4) end
+    end
+    pickups.spawnChest(world, p.x + 150, p.y - 95, true)
+    world.grid:rebuild(world.enemies)
+    world.seconds = 34
+    world.hordeSeconds = 34
+    world.waveLevel = 2
+    world.kills = 48
+    world.goldEarned = 95
+
+  elseif scene == "phase2_miniboss_battle" then
+    startNewMatch("MAGE", { theme = "DESERT", sandboxMode = false, noInitialWave = true })
+    local p = playerMod.player
+    p.hpRegen = 2
+    playerMod.applyUpgradeEffect("staff_projectiles", p)
+    playerMod.applyUpgradeEffect("staff_projectiles", p)
+    playerMod.applyUpgradeEffect("dmg", p)
+    local h1 = spawner.spawnEnemy(world, worldMod, "CHAOS_HERALD", p.x + 175, p.y - 65)
+    local h2 = spawner.spawnEnemy(world, worldMod, "SEISMIC_SMASHER", p.x - 185, p.y - 45)
+    local h3 = spawner.spawnEnemy(world, worldMod, "VOID_PRECURSOR", p.x + 25, p.y + 165)
+    h1.skillCd = 4
+    h2.skillCd = 6
+    h3.skillCd = 8
+    for i = 1, 35 do
+      local ang = (i / 35) * TAU
+      spawner.spawnEnemy(world, worldMod, i % 2 == 0 and "BASALT_GARGOYLE" or "RUNE_SCRIBE", p.x + math_cos(ang) * 235, p.y + math_sin(ang) * 190)
+    end
+    world.grid:rebuild(world.enemies)
+    world.seconds = 142
+    world.hordeSeconds = 82
+    world.nextBossIdx = 5
+    world.waveLevel = 5
+    world.kills = 214
+
+  elseif scene == "phase2_weapons_synergies" then
+    startNewMatch("ROGUE", { theme = "HIGHLANDS", sandboxMode = false, noInitialWave = true })
+    local p = playerMod.player
+    p.weapons[#p.weapons + 1] = { type = "STAFF", cooldown = 28, timer = 14, damageMult = 1.4, count = 4 }
+    p.weapons[#p.weapons + 1] = { type = "POTION", cooldown = 45, timer = 10, damageMult = 1.2, count = 3, potencyCount = 3 }
+    p.weapons[#p.weapons + 1] = { type = "HAMMER", cooldown = 38, timer = 18, damageMult = 1.5, count = 3, impactCount = 2 }
+    p.axeCount = 3
+    p.auraLvl = 5
+    p.orbitals = 3
+    playerMod.setEvolved(true)
+    local pool = { "DULLAHAN_VANGUARD", "MAIDEN_THORNS", "MIRROR_BANSHEE", "CHAIN_FLAYER", "FORGE_PYREGUARD", "GRAVE_GORGON", "ZOMBIE" }
+    for i = 1, 60 do
+      local ang = (i / 60) * TAU
+      local dist = 105 + (i % 5) * 44
+      local e = spawner.spawnEnemy(world, worldMod, pool[(i % #pool) + 1], p.x + math_cos(ang) * dist, p.y + math_sin(ang) * dist)
+      if i % 8 == 0 then e.acidBurnTimer = 140; e.hitFlash = 5 end
+    end
+    pickups.spawnChest(world, p.x - 140, p.y - 75, true)
+    pickups.spawnChest(world, p.x + 170, p.y + 85, false)
+    world.grid:rebuild(world.enemies)
+    world.seconds = 230
+    world.hordeSeconds = 170
+    world.nextBossIdx = 5
+    world.waveLevel = 7
+    world.kills = 412
+
+  elseif scene == "phase2_horde_mobile" then
+    startNewMatch("ALCHEMIST", { theme = "SANCTUARY", sandboxMode = false, noInitialWave = true })
+    local p = playerMod.player
+    playerMod.applyUpgradeEffect("potion_volley", p)
+    playerMod.applyUpgradeEffect("potion_potency", p)
+    p.orbitals = 2
+    for i = 1, 45 do
+      local ang = (i / 45) * TAU
+      local dist = 110 + (i % 4) * 45
+      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "PLAGUE_APOTHECARY" or "TOLL_BELLRINGER", p.x + math_cos(ang) * dist, p.y + math_sin(ang) * dist)
+    end
+    pickups.spawnChest(world, p.x + 85, p.y - 120, true)
+    world.grid:rebuild(world.enemies)
+    input.stick.active = true
+    input.stick.mode = "floating"
+    input.stick.startX, input.stick.startY = 82, 710
+    input.stick.curX, input.stick.curY = 122, 682
+    input.stick.normMag = 0.85
+    input.x, input.y = 0.72, -0.68
+    world.seconds = 195
+    world.hordeSeconds = 135
+    world.nextBossIdx = 5
+    world.waveLevel = 6
+    world.kills = 310
+
+  elseif scene == "phase2_boss60s_stress" then
+    startNewMatch("BARBARIAN", { theme = "CEMETERY", sandboxMode = false, noInitialWave = true })
+    local p = playerMod.player
+    playerMod.applyUpgradeEffect("axe_extra", p)
+    playerMod.applyUpgradeEffect("axe_extra", p)
+    playerMod.applyUpgradeEffect("dmg", p)
+    p.auraLvl = 3
+    p.orbitals = 2
+    p.weapons[#p.weapons + 1] = { type = "SWORD", cooldown = 20, timer = 10, damageMult = 1.4, count = 4 }
+    world.seconds = 58.6
+    world.hordeSeconds = 58.6
+    world.nextEncircleTime = 999
+    for k = 1, #world.miniBossSchedule do world.miniBossSchedule[k].spawned = true end
+    for i = 1, 120 do
+      local ang = (i / 120) * TAU
+      local dist = 125 + (i % 6) * 38
+      spawner.spawnEnemy(world, worldMod, i % 5 == 0 and "STALKER" or "ZOMBIE", p.x + math_cos(ang) * dist, p.y + math_sin(ang) * dist)
+    end
+    world.grid:rebuild(world.enemies)
+
+  -- Phase 3 QA Scenarios
+  elseif scene == "phase3_bosses_sheet" then
+    world = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    qaBossesSheetList = {}
+    for bId = 1, 4 do
+      local cfg = bossRegistry.getConfig(bId)
+      local b = {
+        id = 8800 + bId, bossId = bId, isBoss = true,
+        x = 0, y = 0, radius = cfg.radius, hp = cfg.hp * 0.4, maxHp = cfg.hp,
+        speed = cfg.speed, dmg = cfg.damage, facing = 1, color = cfg.color,
+      }
+      bossRegistry.initBoss(b, world)
+      b.actionState = (bId == 4) and "HOVER_CHASE" or "CHASE"
+      b.isTargetable = true
+      if bId == 1 then b.isEnraged = true; b.hasEnraged = true end
+      if bId == 2 then b.hasTransitionedP2 = true; b.phase = 2; b.isEnraged = true end
+      if bId == 3 then b.hasEnraged = true; b.isEnraged = true; b.isPhase3 = true; b.hasDualScythes = true end
+      if bId == 4 then b.hasTriggeredPhase2 = true; b.phase = 2; b.isEnraged = true; b.arenaCenterX = 0; b.arenaCenterY = 0; b.anchors = {} end
+      qaBossesSheetList[bId] = b
+    end
+
+  elseif scene == "phase3_boss1_vampire" then
+    startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true })
+    local p = playerMod.player
+    p.auraLvl = 3; p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 1, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 1
+    boss.actionState = "CHASE"; boss.isTargetable = true
+    boss.isEnraged = true; boss.hasEnraged = true; boss.hp = math.floor(boss.maxHp * 0.36)
+    boss.x = p.x + 150; boss.y = p.y - 35; boss.facing = -1
+    boss.titleTimer = 0
+    bossHazards.addTelegraph(world, { type = "SCYTHE_CLEAVE", x = boss.x, y = boss.y, angle = math.pi * 0.9, radius = 155, arcHalf = math.pi * 0.38, timer = 40, maxTimer = 60, damage = 45, color = "#ff4757" })
+    bossHazards.addTelegraph(world, { type = "MIST_DASH_LANE", x = boss.x, y = boss.y + 45, angle = math.pi, length = 280, width = 68, timer = 22, maxTimer = 40 })
+    barks.trigger(world, 1, "ENRAGE", nil)
+    world.grid:rebuild(world.enemies)
+
+  elseif scene == "phase3_boss2_monolith" then
+    startNewMatch("ALCHEMIST", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local p = playerMod.player
+    p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "PROPAGATING_SURGE"; boss.actionTimer = 32; boss.surgeMaxTimer = 49
+    boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.phase = 2; boss.isEnraged = true
+    boss.hp = math.floor(boss.maxHp * 0.48)
+    boss.x = p.x + 160; boss.y = p.y - 20; boss.facing = -1
+    boss.titleTimer = 0
+    for _, o in ipairs(boss.orbitals or {}) do o.isTargetable = true end
+    boss.thermalVents[1] = { x = p.x - 120, y = p.y + 70, radius = 32, life = 500, maxLife = 660 }
+    bossHazards.addTelegraph(world, { type = "FALLING_ROCK", x = p.x - 95, y = p.y - 80, radius = 44, timer = 16, maxTimer = 52, damage = 65 })
+    bossHazards.addTelegraph(world, { type = "FISSURE_NODE", x = p.x - 45, y = p.y + 100, originX = boss.x, originY = boss.y, radius = 30, timer = 22, maxTimer = 52, damage = 57 })
+    world.grid:rebuild(world.enemies)
+
+  elseif scene == "phase3_boss3_reaper" then
+    startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
+    local p = playerMod.player
+    p.evolvedSword = true; p.orbitals = 3
+    local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 3
+    boss.actionState = "DEATH_TOLL_ACTIVE"; boss.isTargetable = true
+    boss.hasEnraged = true; boss.isEnraged = true; boss.isPhase3 = true; boss.hasDualScythes = true
+    boss.hp = math.floor(boss.maxHp * 0.16)
+    boss.x = p.x + 165; boss.y = p.y - 25; boss.facing = -1
+    boss.titleTimer = 0
+    for _, l in ipairs(boss.lanterns or {}) do l.isTargetable = true end
+    boss.deathToll = { chimesLeft = 1, nextChimeTimer = 40, rings = { { x = boss.x, y = boss.y, r = 165, maxR = 680, safeOffset = 0.6 } } }
+    boss.soulWells[1] = { x = p.x - 90, y = p.y + 65, radius = 44, fuse = 25, maxFuse = 44, detonated = false }
+    bossHazards.addBossProjectile(world, { type = "SOUL_SCYTHE", x = p.x - 60, y = p.y - 90, vx = 3.5, vy = 2.0, radius = 20, damage = 55, life = 90, maxLife = 140, angle = 0.8 })
+    world.grid:rebuild(world.enemies)
+
+  elseif scene == "phase3_boss4_sovereign" then
+    startNewMatch("MAGE", { theme = "ABYSS", sandboxMode = true, noInitialWave = true })
+    local p = playerMod.player
+    p.evolvedStaff = true; p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 4, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 4
+    boss.x = 0; boss.y = 0; boss.arenaCenterX = 0; boss.arenaCenterY = 0
+    boss.arenaRadius = 520; boss.targetArenaRadius = 520; boss.phase = 2; boss.hasTriggeredPhase2 = true; boss.isEnraged = true
+    boss.hp = math.floor(boss.maxHp * 0.54)
+    world.arenaBounds = { type = "circle", cx = 0, cy = 0, radius = 520 }
+    abyssArena.setState(0, 0, 520, 2)
+    p.x = 185; p.y = 110
+    boss.actionState = "CASTING"; boss.currentSkill = "VOID_CRUCIFIX"; boss.stateTimer = 110; boss.castMax = 145
+    boss.crucifixAngle = 0.35; boss.isTargetable = true; boss.titleTimer = 0
+    for _, an in ipairs(boss.anchors or {}) do an.isTargetable = true end
+    boss.arenaPattern = { kind = "ECLIPSE_SECTORS", step = 1, maxSteps = 2, timer = 35, maxTimer = 50, phase = "WARN", rot = 0.2 }
+    boss.healingZones[1] = { x = -140, y = 140, radius = 73, life = 320, maxLife = 420, tickAcc = 0 }
+    world.grid:rebuild(world.enemies)
+
+  elseif scene == "phase3_blood_altar_desktop" then
+    startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = false, noInitialWave = true })
+    local p = playerMod.player
+    p.auraLvl = 2
+    local altar = worldEvents.spawnBloodAltar(world, p, 95, nil)
+    altar.state = "ACTIVE"; altar.timer = 6.4; altar.maxTimer = 10.0; altar.outOfCircleGrace = 1.5
+    for i = 1, 55 do
+      local ang = (i / 55) * TAU
+      local d = 155 + (i % 5) * 42
+      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "SHIELDED" or "ZOMBIE", altar.x + math.cos(ang) * d, altar.y + math.sin(ang) * d)
+    end
+    world.grid:rebuild(world.enemies)
+    world.seconds = 104; world.hordeSeconds = 104; world.waveLevel = 4; world.nextBossIdx = 5
+
+  elseif scene == "phase3_boss_mobile" then
+    startNewMatch("KNIGHT", { theme = "ABYSS", sandboxMode = true, noInitialWave = true })
+    local p = playerMod.player
+    p.auraLvl = 2; p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 4, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 4
+    boss.x = 0; boss.y = -40; boss.arenaCenterX = 0; boss.arenaCenterY = 0
+    boss.arenaRadius = 520; boss.targetArenaRadius = 520; boss.phase = 2; boss.hasTriggeredPhase2 = true; boss.isEnraged = true
+    boss.hp = math.floor(boss.maxHp * 0.52)
+    world.arenaBounds = { type = "circle", cx = 0, cy = 0, radius = 520 }
+    abyssArena.setState(0, 0, 520, 2)
+    p.x = 0; p.y = 140
+    boss.actionState = "HOVER_CHASE"; boss.isTargetable = true; boss.titleTimer = 0
+    for _, an in ipairs(boss.anchors or {}) do an.isTargetable = true end
+    barks.trigger(world, 4, "ENRAGE", nil)
+    input.stick.active = true; input.stick.mode = "floating"
+    input.stick.startX, input.stick.startY = 82, 710; input.stick.curX, input.stick.curY = 122, 682
+    input.stick.normMag = 0.85; input.x, input.y = 0.72, -0.68
+    world.grid:rebuild(world.enemies)
+
+  -- Phase 4 UI & Modal QA Scenes
+  elseif scene == "phase4_char_select_desktop" then
+  progression.resetInMemory()
+    progression.addGold(1250, 1)
+    progression.recordRunProgress({ bossDefeated = 1 }, nil) -- unlocks MAGE (Ignis)
+    for i = 1, 5 do progression.recordCreatureKill("ZOMBIE") end
+    charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+    uiScreen = "CHAR_SELECT"
+
+  elseif scene == "phase4_char_select_mobile" then
+  progression.resetInMemory()
+    progression.addGold(2400, 1)
+    progression.recordRunProgress({ bossDefeated = 1 }, nil)
+    charSelectScreen.setSelectedHeroKey("MAGE", { silent = true, noAudio = true })
+    charSelectScreen.setMobileSheetState("half")
+    uiScreen = "CHAR_SELECT"
+
+  elseif scene == "v1_altar_locked_hero_qa" then
+    progression.resetInMemory()
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("ROGUE", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
+    charSelectScreen.setDeterministicStageTime(1.2, 0)
+    uiScreen = "CHAR_SELECT"
+
+  elseif scene == "phase4_talents_desktop" then
+  progression.resetInMemory()
+    progression.addGold(3200, 1)
+    progression.buyTalent("damage", nil); progression.buyTalent("damage", nil); progression.buyTalent("crit", nil)
+    progression.buyTalent("hp", nil); progression.buyTalent("armor", nil); progression.buyTalent("regen", nil)
+    progression.buyTalent("magnet", nil); progression.buyTalent("gold", nil)
+    talentsScreen.open("phoenix")
+    uiScreen = "TALENTS"
+
+  elseif scene == "phase4_bestiary_desktop" then
+  progression.resetInMemory()
+    for _ = 1, 14 do progression.recordCreatureKill("ZOMBIE") end
+    for _ = 1, 5 do progression.recordCreatureKill("STALKER") end
+    progression.recordCreatureKill("BLOOD_GARGOYLE")
+    progression.recordCreatureKill("BOSS_1")
+    progression.recordCreatureKill("BOSS_2")
+    bestiaryScreen.open("BOSS_1")
+    bestiaryScreen.setCategory("ALL")
+    uiScreen = "BESTIARY"
+
+  elseif scene == "phase4_achievements_desktop" then
+  progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    achievementsScreen.open("ALL")
+    uiScreen = "ACHIEVEMENTS"
+
+  elseif scene == "phase4_journey_desktop" then
+  progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.devSeedMockBestRun()
+    achievementsScreen.open("JOURNEY")
+    uiScreen = "ACHIEVEMENTS"
+
+  elseif scene == "phase4_levelup_destiny_desktop" or scene == "phase4_levelup_mobile" then
+    startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local p = playerMod.player
+    p.level = 5; p.rerolls = 2; p.auraLvl = 2
+    for i = 1, 24 do
+      local ang = (i / 24) * TAU
+      spawner.spawnEnemy(world, worldMod, "ZOMBIE", p.x + math_cos(ang) * 200, p.y + math_sin(ang) * 200)
+    end
+    world.grid:rebuild(world.enemies)
+    world.pendingLevelUps = 2
+    world.isLevelUpOpen = true
+    local upg = worldMod.UPGRADES
+    local c1, c2, c3
+    for _, c in ipairs(upg.upgrades or {}) do
+      if c.id == "hammer_crush" then c1 = c end
+      if c.id == "armor" then c2 = c end -- synergy ingredient for Knight Hammer!
+    end
+    c3 = (upg.destinyCards or {})[1] -- destiny_berserker
+    world.levelUpChoices = { c1, c2, c3 }
+
+  elseif scene == "phase4_chest_modal_desktop" then
+    startNewMatch("ROGUE", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local p = playerMod.player
+    playerMod.applyUpgradeEffect("sword_extra", p)
+    playerMod.applyUpgradeEffect("sword_extra", p)
+    playerMod.applyUpgradeEffect("sword_extra", p)
+    playerMod.applyUpgradeEffect("wings", p)
+    p.evolvedSword = false -- keeps evolved_sword ready to showcase Legendary Evolution card in chest
+    chestModal.open(world, p, playerMod, "BOSS", nil, cam, progression, nil, worldMod)
+    chestModal.fastForwardOrClaim(world, nil, cam) -- reveals all cards immediately for clean screenshot
+
+  elseif scene == "phase4_pause_desktop" then
+    startNewMatch("KNIGHT", { theme = "DESERT", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local p = playerMod.player
+    p.level = 9; p.auraLvl = 4; p.orbitals = 2
+    playerMod.applyUpgradeEffect("hammer_crush", p)
+    playerMod.applyUpgradeEffect("hammer_crush", p)
+    playerMod.applyUpgradeEffect("armor", p) -- Hammer READY!
+    playerMod.applyUpgradeEffect("dmg", p)
+    playerMod.applyUpgradeEffect("wings", p)
+    playerMod.applyUpgradeEffect("destiny_berserker", p)
+    world.seconds = 214; world.waveLevel = 4; world.kills = 482
+    pauseModal.open(world, nil)
+
+  elseif scene == "phase4_gameover_desktop" then
+    startNewMatch("MAGE", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local p = playerMod.player
+    p.level = 11; world.seconds = 285; world.waveLevel = 5; world.kills = 731; world.goldEarned = 240
+    playerMod.applyUpgradeEffect("staff_projectiles", p)
+    playerMod.applyUpgradeEffect("dmg", p)
+    p.hp = 0
+    world.killerInfo = { id = "BOSS_1", name = "Lorde Vampírico", category = "BOSS", attackSource = "FOICE CARMESIM", damage = 68, pctHp = 92 }
+    world.isGameOver = true
+    finalizeRunEnd(false)
+
+  elseif scene == "phase4_victory_desktop" then
+    startNewMatch("KNIGHT", { theme = "ABYSS", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local p = playerMod.player
+    p.level = 24; world.seconds = 560; world.waveLevel = 10; world.kills = 2140; world.goldEarned = 920
+    p.evolvedHammer = true; p.evolvedAura = true; p.auraLvl = 5; p.hasArmorPassive = true
+    world.bossesDefeatedThisRun = { [1] = true, [2] = true, [3] = true, [4] = true }
+    world.victoryOverlay = true
+    world.isVictory = true
+    finalizeRunEnd(true)
+    world.victoryInputLockTimer = 0
+
+  -- Phase 5 QA Scenarios
+  elseif scene == "phase5_levelup_live_stats" then
+    startNewMatch("KNIGHT", { theme = "HIGHLANDS", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local p = playerMod.player
+    p.level = 6; p.rerolls = 2
+    playerMod.applyUpgradeEffect("hammer_crush", p)
+    playerMod.applyUpgradeEffect("armor", p)
+    world.seconds = 142; world.waveLevel = 4; world.kills = 210
+    world.isLevelUpOpen = true; world.pendingLevelUps = 2
+    local upg = json.decode(assert(love.filesystem.read("assets/data/upgrades.json")))
+    local c1, c2, c3
+    for _, c in ipairs(upg.upgrades or {}) do
+      if c.id == "hammer_crush" then c1 = c
+      elseif c.id == "dmg" then c2 = c end
+    end
+    c3 = (upg.destinyCards or {})[1] -- destiny_berserker
+    world.levelUpChoices = { c1, c2, c3 }
+
+  elseif scene == "phase5_death_cinematic" then
+    startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local p = playerMod.player
+    p.level = 8
+    for i = 1, 18 do
+      local a = (i / 18) * TAU
+      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "BAT" or "ZOMBIE", math_cos(a) * 145, math_sin(a) * 145)
+    end
+    world.grid:rebuild(world.enemies)
+    deathAnimation.start(world, p, cam, nil)
+    for _ = 1, 84 do
+      deathAnimation.update(world, p, cam, 1.0, nil)
+    end
+
+  elseif scene == "phase5_ult_medallions_sheet" then
+    return
+
+  elseif scene == "phase5_sovereign_collapse" then
+    startNewMatch("KNIGHT", { theme = "ABYSS", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local p = playerMod.player
+    p.evolvedHammer = true; p.x = 120; p.y = 85
+    local boss = spawner.spawnBoss(world, p, 4, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 4
+    boss.x = 0; boss.y = 0; boss.arenaCenterX = 0; boss.arenaCenterY = 0
+    boss.arenaRadius = 560; boss.targetArenaRadius = 560
+    boss.phase = 3; boss.hp = 0; boss.actionState = "DEATH_COLLAPSE"
+    boss.defeatMaxTimer = 540; boss.defeatTimer = 210
+    boss.titleTimer = 0
+    world.arenaBounds = { type = "circle", cx = 0, cy = 0, radius = 560 }
+    abyssArena.setState(0, 0, 560, 3)
+
+  elseif scene == "phase5_pause_settings_mobile" then
+    startNewMatch("ROGUE", { theme = "DESERT", sandboxMode = false, noInitialWave = true, noMeta = true })
+    pauseModal.open(world, nil)
+    pauseModal.setTab("settings")
+
+  elseif scene == "v1_boss1_gargoyles_qa" then
+    startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true, playIntro = false })
+    world.bossMode = true
+    world.isWavePaused = true
+    world.arenaTheme = "VAMPIRE"
+    syncEnvironmentTheme("VAMPIRE", true)
+    local p = playerMod.player
+    p.x, p.y = -40, 20
+    local b1 = spawner.spawnBoss(world, p, 1, nil, cam, combat)
+    b1.x, b1.y, b1.facing = 60, -25, -1
+    b1.actionState, b1.introTimer, b1.isTargetable = "CHASE", 0, true
+    b1.hasEnraged, b1.isEnraged = true, true
+    b1.hp = math.floor(b1.maxHp * 0.46)
+    b1.gargoyleSummonUnlocked = true
+    b1.animLean = 0.14
+    b1.armSpread = 0.4
+    b1.slashArcs = { { x = b1.x - 10, y = b1.y, angle = math.pi * 0.92, radius = 128, arcHalf = math.pi * 0.42, life = 20, maxLife = 24 } }
+    b1.crimsonCage = { x = p.x, y = p.y, radius = 165, minRadius = 128, life = 70, maxLife = 92, gapAngle = -0.35, gapHalf = 0.64, rotSpeed = 0, batCount = 14, hitCd = 0 }
+    local offsets = { { -230, -90 }, { 230, -95 }, { -210, 95 }, { 225, 85 }, { 60, -165 } }
+    for sk = 1, 5 do
+      local g = spawner.spawnEnemy(world, worldMod, "VAMPIRE_GARGOYLE", offsets[sk][1], offsets[sk][2], { variant = sk })
+      g.facing = (offsets[sk][1] > p.x) and -1 or 1
+      g.gargoyleState = (sk == 2) and "SWOOP_WINDUP" or ((sk == 4) and "SHARD_WINDUP" or "ORBIT")
+      g.gargoyleTimer = 18
+      g.swoopAngle = math.atan2(p.y - g.y, p.x - g.x)
+      g.swoopWindupMax = 34
+      g.shardWindupMax = 28
+    end
+    -- Queue 2 dying gargoyles mid-crumble at capture frame 45 for visual verification
+    local dg1 = enemyDeaths.addDyingEnemy(world, { x = -110, y = 130, radius = 18, baseType = "VAMPIRE_GARGOYLE", gargoyleVariant = 2, elevZ = 18, facing = 1, seed = 42 }, 0.3)
+    if dg1 then dg1.timer = 68 + 26; dg1.maxTimer = 68 end
+    local dg2 = enemyDeaths.addDyingEnemy(world, { x = 115, y = 125, radius = 18, baseType = "VAMPIRE_GARGOYLE", gargoyleVariant = 4, elevZ = 18, facing = -1, seed = 99 }, 2.7)
+    if dg2 then dg2.timer = 68 + 4; dg2.maxTimer = 68 end
+    world.grid:rebuild(world.enemies)
+    barks.trigger(world, 1, "ENRAGE", nil)
+
+  elseif scene == "v1_boss1_bat_teleport_qa" then
+    startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true, playIntro = false })
+    world.bossMode = true
+    world.isWavePaused = true
+    world.arenaTheme = "VAMPIRE"
+    syncEnvironmentTheme("VAMPIRE", true)
+    local p = playerMod.player
+    p.x, p.y = 140, -10
+    local b1 = spawner.spawnBoss(world, p, 1, nil, cam, combat)
+    b1.x, b1.y, b1.facing = -180, 40, 1
+    b1.actionState = "TELEPORTING"
+    b1.mistState = "DASHING"
+    b1.isTeleporting = true
+    b1.isTargetable = false
+    b1.teleportOriginX, b1.teleportOriginY = -180, 40
+    b1.teleportTargetX, b1.teleportTargetY = 140, -10
+    b1.teleportMaxTimer = 95
+    b1.teleportResolveTimer = 70
+    b1.teleportSeed = 1337
+    world.bossTelegraphs = {
+      { type = "VAMPIRE_TELEPORT", x = 190, y = -35, originX = -210, originY = 40, seed = 1337, radius = 72, timer = 70, maxTimer = 95, damage = 56, boss = b1, color = "#140610" },
+      { type = "MIST_DASH_LANE", x = -230, y = 135, angle = -0.08, length = 360, width = 72, timer = 64, maxTimer = 85, boss = nil, followBoss = false },
+    }
+    world.grid:rebuild(world.enemies)
+
+  elseif scene == "v1_horde_obstacles_qa" or scene == "v1_horde_obstacles_hitboxes_qa" then
+    startNewMatch("MAGE", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, playIntro = false })
+    devTools.state.showObstacleHitboxes = (scene == "v1_horde_obstacles_hitboxes_qa")
+    local obs = require("src.world.arenaObstacles")
+    local lmFence = nil
+    for cy = -3, 3 do
+      for cx = -3, 3 do
+        local list = obs.getChunkObstacles("CEMETERY", cx, cy)
+        for i = 1, #list do
+          if list[i].kind == "iron_fence" then lmFence = list[i]; break end
+        end
+        if lmFence then break end
+      end
+      if lmFence then break end
+    end
+    local p = playerMod.player
+    local cx = lmFence and (lmFence.x + 80) or 350
+    local cy = lmFence and (lmFence.y + 80) or 200
+    -- Center hero inside widened Cemetery landmark with structures both behind and in front
+    p.x, p.y = obs.findClearPosition("CEMETERY", cx, cy + 28, p.radius or 14)
+    for i = 1, 10 do
+      local a = (i / 10) * TAU
+      spawner.spawnEnemy(world, worldMod, (i % 3 == 0) and "BAT" or ((i % 4 == 0) and "SHIELDED" or "ZOMBIE"), cx + math_cos(a) * 145, cy + math_sin(a) * 115)
+    end
+    world.bullets = {
+      { type = "STAFF", x = cx - 95, y = cy + 30, vx = 7, vy = -2, radius = 9, life = 30, pierce = 2 },
+    }
+    world.enemyBullets = {
+      { x = cx + 110, y = cy + 40, vx = -5, vy = -1, radius = 6, life = 60, kind = "TECH" },
+    }
+    world.grid:rebuild(world.enemies)
+
+  elseif scene == "v1_desert_obstacles_qa" then
+    startNewMatch("KNIGHT", { theme = "DESERT", sandboxMode = true, noInitialWave = true, playIntro = false })
+    devTools.state.showObstacleHitboxes = false
+    local obs = require("src.world.arenaObstacles")
+    local archL = nil
+    for cy = -3, 3 do
+      for cx = -3, 3 do
+        local list = obs.getChunkObstacles("DESERT", cx, cy)
+        for i = 1, #list do
+          if list[i].kind == "arch_left" then archL = list[i]; break end
+        end
+        if archL then break end
+      end
+      if archL then break end
+    end
+    local p = playerMod.player
+    -- Stand right in the central walkable doorway underneath the desert arch lintel!
+    p.x = archL and archL.x or 350
+    p.y = archL and (archL.y + 4) or 200
+    for i = 1, 8 do
+      local a = (i / 8) * TAU
+      spawner.spawnEnemy(world, worldMod, (i % 3 == 0) and "BAT" or "ZOMBIE", p.x + math_cos(a) * 155, p.y + math_sin(a) * 120)
+    end
+    world.grid:rebuild(world.enemies)
+
+  elseif scene == "v1_highlands_obstacles_qa" then
+    startNewMatch("BARBARIAN", { theme = "HIGHLANDS", sandboxMode = true, noInitialWave = true, playIntro = false })
+    devTools.state.showObstacleHitboxes = false
+    local obs = require("src.world.arenaObstacles")
+    local pine = nil
+    for cy = -3, 3 do
+      for cx = -3, 3 do
+        local list = obs.getChunkObstacles("HIGHLANDS", cx, cy)
+        for i = 1, #list do
+          if list[i].kind == "pine" and list[i].id:sub(1, 3) == "lm:" then pine = list[i]; break end
+        end
+        if pine then break end
+      end
+      if pine then break end
+    end
+    local p = playerMod.player
+    local cx = pine and (pine.x + 95) or 350
+    local cy = pine and (pine.y + 30) or 200
+    p.x, p.y = obs.findClearPosition("HIGHLANDS", cx, cy, p.radius or 14)
+    for i = 1, 8 do
+      local a = (i / 8) * TAU
+      spawner.spawnEnemy(world, worldMod, (i % 3 == 0) and "SHIELDED" or "ZOMBIE", cx + math_cos(a) * 150, cy + math_sin(a) * 115)
+    end
+    world.grid:rebuild(world.enemies)
+
+  elseif scene == "v1_dev_console_qa" or scene == "v1_dev_console_levels_qa" or scene == "v1_dev_console_cheats_qa" or scene == "v1_dev_console_waves_qa" or scene == "v1_dev_console_perf_qa" then
+    startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = false, noInitialWave = true, playIntro = false })
+    devTools.reset()
+    devTools.applyLevels(world, playerMod, 8, "auto", nil)
+    devTools.toggleGodMode(playerMod.player, nil)
+    devTools.toggleZeroCooldown(playerMod, nil)
+    devTools.state.minibossAccordionOpen = true
+    local tabMap = {
+      v1_dev_console_qa        = "encounters",
+      v1_dev_console_levels_qa = "levels",
+      v1_dev_console_cheats_qa = "cheats",
+      v1_dev_console_waves_qa  = "waves",
+      v1_dev_console_perf_qa   = "perf",
+    }
+    local tabLabels = {
+      v1_dev_console_qa        = "Encontros & Bosses",
+      v1_dev_console_levels_qa = "Níveis & Arsenal",
+      v1_dev_console_cheats_qa = "Sandbox & Cheats",
+      v1_dev_console_waves_qa  = "Mundo & Saves",
+      v1_dev_console_perf_qa   = "Telemetria",
+    }
+    devConsoleModal.open(world)
+    devConsoleModal.setTab(tabMap[scene] or "encounters")
+    devTools.showToast("Console W+5 Ativo", "Aba: " .. (tabLabels[scene] or "Encontros & Bosses"))
+
+  elseif scene == "phase5_stress_500mobs" then
+    startNewMatch("BARBARIAN", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true })
+    local p = playerMod.player
+    playerMod.applyUpgradeEffect("axe_extra", p)
+    playerMod.applyUpgradeEffect("axe_extra", p)
+    playerMod.applyUpgradeEffect("dmg", p)
+    p.auraLvl = 4
+    p.orbitals = 3
+    p.weapons[#p.weapons + 1] = { type = "SWORD", cooldown = 20, timer = 10, damageMult = 1.4, count = 4 }
+    local mobPool = { "ZOMBIE", "BAT", "SHIELDED", "STALKER", "GOLEM" }
+    for i = 1, 500 do
+      local ang = (i / 500) * TAU + (i % 7) * 0.08
+      local dist = 115 + (i % 12) * 32
+      spawner.spawnEnemy(world, worldMod, mobPool[(i % #mobPool) + 1], p.x + math_cos(ang) * dist, p.y + math_sin(ang) * dist)
+    end
+    world.grid:rebuild(world.enemies)
+    world.showPerfOverlay = true
+    world.seconds = 145
+    world.waveLevel = 5
+  elseif scene == "phase_v5_environment_qa" or scene == "phase_v7_weapons_qa" then
+    naturalTerrain.getSingleChunk("CEMETERY", 0, 0)
+    naturalTerrain.getSingleChunk("DESERT", 0, 0)
+    return
+  elseif scene == "phase_v8_ults_qa" then
+    naturalTerrain.getSingleChunk("CEMETERY", 0, 0)
+    hordeRenderer.init()
+    ignisUlt.clearIgnisStepEffects()
+    kaelUlt.clearKaelPhaseEffects()
+    groundCracks.clearGroundCraters()
+
+    -- Seed Ignis Step & Roland trails in Q1 coords
+    ignisUlt.beginIgnisStep(-125, 18, 1)
+    ignisUlt.traceIgnisStep(-60, 14, false, 1)
+    ignisUlt.traceIgnisStep(-20, 10, true, 1)
+    ignisUlt.updateIgnisStepEffects(10)
+    groundCracks.addConsecratedTrail(35, 34, 0.1)
+    groundCracks.addConsecratedTrail(63, 36, 0.1)
+    groundCracks.addRolandShockwave(90, 24, 52)
+
+    -- Seed Kael Phase Ground & Air echoes + Hit Fissures in Q2 coords
+    kaelUlt.beginKaelPhase(-95, 18, 1)
+    kaelUlt.traceKaelPhase(-55, 12, false, 1, true)
+    kaelUlt.traceKaelPhase(-25, 6, false, 1, true)
+    kaelUlt.updateKaelPhaseEffects(12)
+    kaelUlt.addKaelHitFissure(68, -14, -0.35)
+    kaelUlt.addKaelHitFissure(88, 18, 0.42)
+    return
+  elseif scene == "phase_v9_death_qa" or scene == "phase_v10_horde_qa" then
+    naturalTerrain.getSingleChunk("VAMPIRE", 0, 0)
+    naturalTerrain.getSingleChunk("CEMETERY", 0, 0)
+    hordeRenderer.init()
+    return
+  end
+end
+
+local function stepQaScript()
+  qaFrame = qaFrame + 1
+  if qa.isParityScenario(qaScene) then
+    qa.stepParityScript(qaScene, qaFrame, buildQaDeps())
+    return
+  end
+  local p = playerMod.player
+  if qaScene == "phase1_arena_desktop" then
+    if qaFrame == 28 then
+      input.x, input.y = 0.85, -0.52
+      playerMod.triggerSandboxAttack(cam, input, nil, world.bullets, nil)
+    elseif qaFrame == 42 then
+      input.x, input.y = 0.88, -0.45
+      playerMod.triggerSkill(nil, cam, input, nil, world.bullets)
+    end
+  elseif qaScene == "phase1_arena_mobile" then
+    if qaFrame == 38 then
+      playerMod.triggerSandboxAttack(cam, { x = 0.45, y = -0.89 }, nil, world.bullets, nil)
+    elseif qaFrame == 42 then
+      playerMod.triggerSkill(nil, cam, { x = 0.78, y = -0.58 }, nil, world.bullets)
+    end
+  elseif qaScene == "phase2_horde_combat_desktop" then
+    input.x = math_cos(qaFrame * 0.04) * 0.6
+    input.y = math_sin(qaFrame * 0.04) * 0.6
+    if qaFrame == 45 then
+      playerMod.triggerSkill(nil, cam, input, nil, world.bullets)
+    end
+  elseif qaScene == "phase2_miniboss_battle" then
+    input.x = math_cos(qaFrame * 0.05) * 0.7
+    input.y = math_sin(qaFrame * 0.05) * 0.7
+    if qaFrame == 35 then
+      playerMod.triggerSkill(nil, cam, input, nil, world.bullets)
+    end
+  elseif qaScene == "phase2_weapons_synergies" then
+    input.x = math_cos(qaFrame * 0.03) * 0.55
+    input.y = math_sin(qaFrame * 0.03) * 0.55
+    if qaFrame == 30 then
+      playerMod.triggerSkill(nil, cam, input, nil, world.bullets)
+    end
+  elseif qaScene == "phase2_horde_mobile" then
+    if qaFrame == 32 then
+      playerMod.triggerSkill(nil, cam, input, nil, world.bullets)
+    end
+  elseif qaScene == "phase2_boss60s_stress" then
+    input.x = math_cos(qaFrame * 0.06) * 0.85
+    input.y = math_sin(qaFrame * 0.06) * 0.85
+    if qaFrame == 15 then
+      playerMod.triggerSkill(nil, cam, input, nil, world.bullets)
+    end
+    -- Advance slightly faster during QA capture frames so the 60.0s boss transition fires around frame 45
+    if not world.bossMode and qaFrame < 65 then
+      waves.update(world, worldMod, spawner, p, 3.0, nil, cam)
+    end
+  elseif qaScene == "phase3_bosses_sheet" then
+    -- Static showcase sheet advances tFrame only
+  elseif qaScene == "phase3_boss1_vampire" or qaScene == "phase3_boss2_monolith"
+    or qaScene == "phase3_boss3_reaper" or qaScene == "phase3_boss4_sovereign"
+    or qaScene == "phase3_blood_altar_desktop" or qaScene == "phase3_boss_mobile" then
+    input.x = math_cos(qaFrame * 0.04) * 0.45
+    input.y = math_sin(qaFrame * 0.04) * 0.45
+  elseif qaScene == "phase5_stress_500mobs" then
+    input.x = math_cos(qaFrame * 0.05) * 0.8
+    input.y = math_sin(qaFrame * 0.05) * 0.8
+    if qaFrame == 20 then
+      playerMod.triggerSkill(nil, cam, input, nil, world.bullets)
+    end
+  elseif qaScene == "phase5_ult_medallions_sheet" or qaScene == "phase5_death_cinematic"
+    or qaScene == "phase5_sovereign_collapse" or qaScene == "phase5_levelup_live_stats"
+    or qaScene == "phase5_pause_settings_mobile" then
+    -- Static / focused capture scenes
+  end
+end
+
+function love.load(args)
+  qa.init(args)
+
+  local reqW, reqH = parseRequestedRes(args)
+  if reqW and reqH then
+    local curW, curH = love.graphics.getDimensions()
+    if curW ~= reqW or curH ~= reqH then
+      love.window.setMode(reqW, reqH, { resizable = true, vsync = 0, minwidth = 360, minheight = 480, stencil = true, msaa = 4 })
+    end
+  end
+
+  local imgData = love.image.newImageData(1, 1)
+  imgData:setPixel(0, 0, 1, 1, 1, 1)
+  whitePixel = love.graphics.newImage(imgData)
+
+  loadFonts()
+  theme.initFonts()
+  icons.init()
+  progression.init({ inMemoryOnly = qa.isActive() })
+  local savedSettings = progression.getSettings()
+  i18n.init(savedSettings.language)
+  audio.init()
+  audio.setVolume(savedSettings.volume or 0.7)
+  audio.setMuted(savedSettings.muted)
+  input.setJoystickMode(savedSettings.joystickMode or "floating")
+  graphicsQuality.set(savedSettings.graphicsQuality or "native")
+  widgets.setAudio(qa.isActive() and nil or audio)
+  vg.init()
+  postfx.init(whitePixel)
+  hordeRenderer.init()
+  soilShader = love.graphics.newShader("src/render/shaders/soil.glsl")
+  environment.init(soilShader, whitePixel)
+  graphicsQuality.setOnChange(function()
+    postfx.onLowMemory()
+    naturalTerrain.clearCache(nil, true)
+    environment.clearStructureCache()
+  end)
+
+  local w, h = love.graphics.getDimensions()
+  cam.updateDimensions(w, h)
+
+  if qa.isActive() then
+    runUnitAssertions()
+    unitChecks.dev_console_w5_full_parity = runDevConsoleUnitTest()
+    unitChecks.boss1_rework_gargoyles_knockback_barks = runBoss1ReworkUnitTest()
+    unitChecks.arena_obstacles_horde_ai_bat_teleport = runArenaObstaclesAndHordeAiUnitTest()
+    unitChecks.gameover_attacking_preview_and_owners = runGameOverPreviewUnitTest()
+    progression.resetInMemory()
+    playerMod.reset("KNIGHT")
+  end
+  if not qa.isActive() then
+    local rs = progression.getSettings()
+    i18n.setLanguage(rs.language or "pt-BR")
+    audio.setVolume(rs.volume or 0.7)
+    audio.setMuted(rs.muted)
+    input.setJoystickMode(rs.joystickMode or "floating")
+    graphicsQuality.set(rs.graphicsQuality or "native")
+  end
+
+  input.setSkillCallback(function(opts)
+    opts = opts or {}
+    if world and uiScreen == "PLAYING" and not world.isPaused and not world.isLevelUpOpen and not world.chestModal and not world.isGameOver and not world.victoryOverlay and not world.isVictory and not deathAnimation.isActive(world) and not devConsoleModal.isOpen() and not cam.matchIntro.active and not cam.cinematic.isCinematic and not world.phaseCinematic then
+      if playerMod.triggerSkill({ cursorX = opts.cursorX, cursorY = opts.cursorY, ignoreCursor = opts.ignoreCursor }, cam, input, activeAudio(), world.bullets, world.enemies) then
+        hud.triggerUltBurst(world, playerMod.player and playerMod.player.characterKey)
+      end
+    end
+  end)
+
+  -- Wire Screen & Dev Console Callbacks
+  charSelectScreen.setCallbacks({
+    onStartRun = function(heroKey)
+      startNewMatch(heroKey, { theme = "CEMETERY", sandboxMode = false, playIntro = true })
+    end,
+    onOpenTalents = function()
+      talentsScreen.open()
+      uiScreen = "TALENTS"
+    end,
+    onOpenBestiary = function()
+      bestiaryScreen.open()
+      uiScreen = "BESTIARY"
+    end,
+    onOpenAchievements = function(tab)
+      achievementsScreen.open(tab or "JOURNEY")
+      uiScreen = "ACHIEVEMENTS"
+    end
+  })
+  talentsScreen.setOnClose(function() uiScreen = "CHAR_SELECT" end)
+  bestiaryScreen.setOnClose(function() uiScreen = "CHAR_SELECT" end)
+  achievementsScreen.setOnClose(function() uiScreen = "CHAR_SELECT" end)
+
+  devConsoleModal.setHandlers({
+    onPauseSync = function(openState)
+      if world and uiScreen == "PLAYING" then
+        world.isPaused = openState
+      end
+    end,
+    launchBoss = function(bid, boostLevels)
+      if uiScreen ~= "PLAYING" then
+        startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false, noInitialWave = true })
+      end
+      if (boostLevels or 0) > 0 then
+        devTools.applyLevels(world, playerMod, boostLevels, devTools.state.levelUpgradeMode, activeAudio())
+      end
+      if world.bossMode and world.currentBoss then
+        spawner.clearHordeAndRebuildGrid(world); world.bossMode = false; world.currentBoss = nil; world.arenaBounds = nil
+      end
+      waves.triggerBossEncounter(world, worldMod, spawner, playerMod.player, activeAudio(), cam, waves.BOSS_QUEUE[bid] or waves.BOSS_QUEUE[1], combat)
+      devTools.showToast("Chefe Invocado", (waves.BOSS_QUEUE[bid] and waves.BOSS_QUEUE[bid].name) or ("Boss " .. tostring(bid)))
+    end,
+    launchMiniboss = function(mbKey, boostLevels)
+      if uiScreen ~= "PLAYING" then
+        startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false })
+      end
+      if (boostLevels or 0) > 0 then
+        devTools.applyLevels(world, playerMod, boostLevels, devTools.state.levelUpgradeMode, activeAudio())
+      end
+      local t = mbKey
+      if not t then
+        spawnMiniIdx = (spawnMiniIdx % #MINIBOSS_KEYS) + 1
+        t = MINIBOSS_KEYS[spawnMiniIdx]
+      end
+      local a = math_random() * TAU
+      spawner.spawnEnemy(world, worldMod, t, playerMod.player.x + math_cos(a) * 260, playerMod.player.y + math_sin(a) * 260, { emergeTimer = spawner.DEFAULT_EMERGE_FRAMES, emergeDuration = spawner.DEFAULT_EMERGE_FRAMES })
+      world.grid:rebuild(world.enemies)
+      devTools.showToast("Miniboss Invocado", tostring(t))
+    end,
+    applyLevels = function(count, mode)
+      if uiScreen ~= "PLAYING" then startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false }) end
+      devTools.applyLevels(world, playerMod, count, mode, activeAudio())
+    end,
+    resetHero = function()
+      devTools.resetHeroToLevel1(world, playerMod, activeAudio())
+    end,
+    maxWeapons = function()
+      devTools.maximizeActiveWeapons(playerMod, activeAudio())
+    end,
+    forgeSynergy = function()
+      devTools.forgeAvailableSynergy(playerMod, activeAudio())
+    end,
+    toggleEvolveAll = function()
+      local nextVal = not playerMod.player.evolvedAll
+      playerMod.setEvolved(nextVal)
+      devTools.showToast(nextVal and "Todas Armas Evoluídas" or "Evoluções Globais Deslig.", nextVal and "Modo máximo ativo" or "Retornado ao normal", not nextVal)
+    end,
+    boostDefenses = function()
+      devTools.boostHeroDefenses(playerMod.player, activeAudio())
+    end,
+    addRerolls = function(n)
+      devTools.grantExtraRerolls(playerMod.player, n or 10, activeAudio())
+    end,
+    openSingleTarot = function()
+      if uiScreen ~= "PLAYING" then startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false }) end
+      devTools.applyLevels(world, playerMod, 1, "manual", activeAudio())
+    end,
+    toggleGodMode = function()
+      devTools.toggleGodMode(playerMod.player, activeAudio())
+    end,
+    toggleZeroCd = function()
+      devTools.toggleZeroCooldown(playerMod, activeAudio())
+    end,
+    toggleOneHitBoss = function()
+      devTools.toggleOneHitBossPhase(activeAudio())
+    end,
+    superMagnet = function()
+      if world then devTools.triggerSuperMagnet(world, activeAudio()) end
+    end,
+    purgeHorde = function()
+      if world then devTools.purgeAllNormalEnemies(world, spawner, activeAudio()) end
+    end,
+    healFull = function()
+      devTools.healPlayerFull(playerMod.player, activeAudio())
+    end,
+    triggerDeath = function()
+      if uiScreen ~= "PLAYING" then startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false }) end
+      playerMod.player.hp = 0
+      deathAnimation.start(world, playerMod.player, cam, activeAudio())
+      devTools.showToast("Morte Dramática", "Cinemática disparada", true)
+    end,
+    triggerVictory = function()
+      if uiScreen ~= "PLAYING" then startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false }) end
+      world.victoryOverlay = true
+      world.isVictory = true
+      finalizeRunEnd(true)
+    end,
+    spawnAltar = function()
+      if uiScreen ~= "PLAYING" then startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false }) end
+      worldEvents.dismissBloodAltar(world, combat)
+      worldEvents.spawnBloodAltar(world, playerMod.player, 110, activeAudio())
+      devTools.showToast("Altar de Sangue Invocado", "Monólito de 10s gerado")
+    end,
+    openChest = function(tier)
+      if uiScreen ~= "PLAYING" then startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false }) end
+      if world then
+        chestModal.open(world, playerMod.player, playerMod, tier, activeAudio(), cam, progression, waves.onBossChestCollected, worldMod)
+      end
+    end,
+    setGameSpeed = function(spd)
+      devTools.setGameSpeed(spd, activeAudio())
+    end,
+    warpWave = function(waveNum)
+      if uiScreen ~= "PLAYING" then startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false, noInitialWave = true }) end
+      devTools.warpToWave(world, waves, spawner, waveNum, activeAudio(), function(th) syncEnvironmentTheme(th, false) end)
+    end,
+    setArenaTheme = function(themeId)
+      if uiScreen ~= "PLAYING" then startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false }) end
+      world.arenaTheme = themeId
+      world.arenaBounds = (themeId == "ABYSS") and { type = "circle", cx = playerMod.player.x, cy = playerMod.player.y, radius = 620 } or nil
+      syncEnvironmentTheme(themeId, false)
+      devTools.showToast("Bioma Alterado", tostring(themeId))
+    end,
+    addGold = function(amount)
+      local n = amount or 1000
+      progression.addGold(n, 1)
+      progression.flush()
+      devTools.showToast(string.format("+%d Almas", n), "Total salvo no cofre")
+      activeAudio().play("chest_rare")
+    end,
+    unlockAllHeroes = function()
+      progression.devUnlockAll(activeAudio())
+      devTools.showToast("Todos os Heróis Liberados", "Conquistas & bestiário completos")
+    end,
+    resetAchievements = function()
+      progression.devResetAchievements()
+      devTools.showToast("Conquistas Resetadas", "Heróis bloqueados como novo jogador", true)
+    end,
+    mockBestRun = function()
+      progression.devSeedMockBestRun()
+      devTools.showToast("Melhor Run Forjada", "Vitória de Sir Roland gravada")
+    end,
+    unlockAllBestiary = function()
+      progression.devUnlockAllBestiary()
+      progression.flush()
+      devTools.showToast("Bestiário Completo", "Todas as 45 criaturas catalogadas")
+    end,
+    resetBestiary = function()
+      progression.devResetBestiary()
+      devTools.showToast("Bestiário Resetado", "Criaturas voltaram às silhuetas", true)
+    end,
+    togglePerfOverlay = function()
+      if world then
+        world.showPerfOverlay = not world.showPerfOverlay
+        devTools.showToast(world.showPerfOverlay and "Overlay F3 ATIVO" or "Overlay F3 OCULTO")
+      end
+    end,
+    toggleObstacleHitboxes = function()
+      return devTools.toggleObstacleHitboxes()
+    end,
+    startBenchmark = function(sec)
+      devTools.startBenchmark(sec or 10, "DEVTOOLS_" .. tostring(sec or 10) .. "S", activeAudio())
+    end,
+    logTelemetry = function()
+      devTools.logTelemetrySummary(world)
+    end,
+    exportTelemetryJson = function()
+      devTools.exportTelemetryJson(world)
+    end,
+    stressHorde80 = function()
+      if uiScreen ~= "PLAYING" then startNewMatch(charSelectScreen.getSelectedHeroKey(), { playIntro = false }) end
+      local em = spawner.DEFAULT_EMERGE_FRAMES
+      for i = 1, 80 do
+        local ang = (i / 80) * TAU + math_random() * 0.2
+        local sx, sy = spawner.getOffscreenSpawnPoint(playerMod.player, cam, ang, 80, 180)
+        spawner.spawnEnemy(world, worldMod, (i % 2 == 0) and "ZOMBIE" or "TRAIL_CRAWLER", sx, sy, { emergeTimer = em, emergeDuration = em })
+      end
+      world.grid:rebuild(world.enemies)
+      devTools.showToast("Estresse +80 Mobs", "40 Zumbis + 40 Rastejantes spawnados", true)
+    end,
+  })
+
+  if qa.isActive() then
+    setupQaScene(qa.getScenario())
+  else
+    uiScreen = "CHAR_SELECT"
+  end
+
+  qa.registerChecks(function(metrics)
+    local ok = (unitChecks.heroes_loaded == 5)
+      and (unitChecks.total_arenas == 8)
+      and (unitChecks.valeria_flag_before == false)
+      and (unitChecks.valeria_flag_after == true)
+      and (unitChecks.valeria_pulse_120px == true)
+      and (unitChecks.armor_applied_all_channels == true)
+      and (unitChecks.phoenix_revives_before_death == true)
+      and (unitChecks.chaos_herald_cycle_valid == true)
+      and (unitChecks.boss60s_transition_safe == true)
+      and (unitChecks.boss_1_to_4_instantiated == true)
+      and (unitChecks.boss2_litocisto_collapse == true)
+      and (unitChecks.boss4_anchor_mitigation_and_break == true)
+      and (unitChecks.blood_altar_ritual_and_destiny == true)
+      and (unitChecks.progression_talents_and_refund == true)
+      and (unitChecks.progression_achievements_and_unlocks == true)
+      and (unitChecks.i18n_4_languages_and_audio_filters == true)
+      and (unitChecks.phase5_gameplay_parity == true)
+      and (unitChecks.phase5_upgrade_presentation == true)
+      and (unitChecks.phase5_death_and_quality == true)
+      and (unitChecks.phase_v2_vg_and_postfx == true)
+      and (unitChecks.phase_v3_typography_and_icons == true)
+      and (unitChecks.phase_v4_design_system == true)
+      and (unitChecks.phase_v5_environment_abyss == true)
+      and (unitChecks.phase_v6_heroes_and_zorder == true)
+      and (unitChecks.phase_v7_weapons_and_puddles == true)
+      and (unitChecks.phase_v8_hero_ults == true)
+      and (unitChecks.phase_v9_death_cinematic == true)
+      and (unitChecks.phase_v10_horde_and_bullets == true)
+      and (unitChecks.phase_v11_decorators_and_deaths == true)
+      and (unitChecks.phase_v12_pickups_altar_radar == true)
+      and (unitChecks.phase_v13_boss1_vampire_lord == true)
+      and (unitChecks.phase_v14_boss2_abyssal_monolith == true)
+      and (unitChecks.phase_v15_boss3_supreme_reaper == true)
+      and (unitChecks.phase_v16_boss4_abyss_sovereign == true)
+      and (unitChecks.phase_v17_banners_cinematics_waves_barks == true)
+      and (unitChecks.phase_v18_hud_ult_buttons == true)
+      and (unitChecks.phase_v19_altar_stage_transition_poses == true)
+      and (unitChecks.phase_v20_altar_ui_dossier_mobile_locked == true)
+      and (unitChecks.phase_v21_astrolabe_talents == true)
+      and (unitChecks.phase_v22_bestiary_achievements_journey == true)
+      and (unitChecks.phase_v23_match_modals == true)
+      and (unitChecks.phase_v24_final_certification == true)
+      and (unitChecks.roland_targeting_and_ult_aim == true)
+      and (unitChecks.ui_props_and_resolution_fixes == true)
+      and (unitChecks.gameplay_props_spawn_boss_fixes == true)
+      and (unitChecks.rework_hordes_worm_bark_cones_orbs == true)
+      and (unitChecks.dev_console_w5_full_parity == true)
+      and (unitChecks.boss1_rework_gargoyles_knockback_barks == true)
+      and (unitChecks.arena_obstacles_horde_ai_bat_teleport == true)
+      and (metrics.fps_avg >= 120)
+
+    if qaScene == "phase2_boss60s_stress" then
+      ok = ok and (world ~= nil) and (world.bossMode == true) and (world.arenaTheme == "VAMPIRE") and (world.currentBoss ~= nil)
+    elseif qaScene == "phase5_stress_500mobs" then
+      ok = ok and (world ~= nil) and (#(world.enemies or {}) >= 100)
+    elseif qaScene == "phase5_pause_settings_mobile" then
+      ok = ok and (world ~= nil) and (world.isPaused == true)
+    end
+
+    local checks = {
+      heroes_loaded = unitChecks.heroes_loaded,
+      total_arenas = unitChecks.total_arenas,
+      valeria_flag_before = unitChecks.valeria_flag_before,
+      valeria_flag_after = unitChecks.valeria_flag_after,
+      valeria_pulse_120px = unitChecks.valeria_pulse_120px,
+      armor_applied_all_channels = unitChecks.armor_applied_all_channels,
+      phoenix_revives_before_death = unitChecks.phoenix_revives_before_death,
+      chaos_herald_cycle_valid = unitChecks.chaos_herald_cycle_valid,
+      boss60s_transition_safe = unitChecks.boss60s_transition_safe,
+      boss60s_error = unitChecks.boss60s_error,
+      boss_1_to_4_instantiated = unitChecks.boss_1_to_4_instantiated,
+      boss2_litocisto_collapse = unitChecks.boss2_litocisto_collapse,
+      boss4_anchor_mitigation_and_break = unitChecks.boss4_anchor_mitigation_and_break,
+      blood_altar_ritual_and_destiny = unitChecks.blood_altar_ritual_and_destiny,
+      progression_talents_and_refund = unitChecks.progression_talents_and_refund,
+      progression_achievements_and_unlocks = unitChecks.progression_achievements_and_unlocks,
+      i18n_4_languages_and_audio_filters = unitChecks.i18n_4_languages_and_audio_filters,
+      phase5_gameplay_parity = unitChecks.phase5_gameplay_parity,
+      phase5_upgrade_presentation = unitChecks.phase5_upgrade_presentation,
+      phase5_death_and_quality = unitChecks.phase5_death_and_quality,
+      phase_v2_vg_and_postfx = unitChecks.phase_v2_vg_and_postfx,
+      phase_v3_typography_and_icons = unitChecks.phase_v3_typography_and_icons,
+      phase_v4_design_system = unitChecks.phase_v4_design_system,
+      phase_v5_environment_abyss = unitChecks.phase_v5_environment_abyss,
+      phase_v6_heroes_and_zorder = unitChecks.phase_v6_heroes_and_zorder,
+      phase_v7_weapons_and_puddles = unitChecks.phase_v7_weapons_and_puddles,
+      phase_v8_hero_ults = unitChecks.phase_v8_hero_ults,
+      phase_v9_death_cinematic = unitChecks.phase_v9_death_cinematic,
+      phase_v10_horde_and_bullets = unitChecks.phase_v10_horde_and_bullets,
+      phase_v11_decorators_and_deaths = unitChecks.phase_v11_decorators_and_deaths,
+      phase_v12_pickups_altar_radar = unitChecks.phase_v12_pickups_altar_radar,
+      phase_v13_boss1_vampire_lord = unitChecks.phase_v13_boss1_vampire_lord,
+      phase_v14_boss2_abyssal_monolith = unitChecks.phase_v14_boss2_abyssal_monolith,
+      phase_v15_boss3_supreme_reaper = unitChecks.phase_v15_boss3_supreme_reaper,
+      phase_v16_boss4_abyss_sovereign = unitChecks.phase_v16_boss4_abyss_sovereign,
+      phase_v17_banners_cinematics_waves_barks = unitChecks.phase_v17_banners_cinematics_waves_barks,
+      phase_v18_hud_ult_buttons = unitChecks.phase_v18_hud_ult_buttons,
+      phase_v19_altar_stage_transition_poses = unitChecks.phase_v19_altar_stage_transition_poses,
+      phase_v20_altar_ui_dossier_mobile_locked = unitChecks.phase_v20_altar_ui_dossier_mobile_locked,
+      phase_v21_astrolabe_talents = unitChecks.phase_v21_astrolabe_talents,
+      phase_v22_bestiary_achievements_journey = unitChecks.phase_v22_bestiary_achievements_journey,
+      phase_v23_match_modals = unitChecks.phase_v23_match_modals,
+      phase_v24_final_certification = unitChecks.phase_v24_final_certification,
+      roland_targeting_and_ult_aim = unitChecks.roland_targeting_and_ult_aim,
+      ui_props_and_resolution_fixes = unitChecks.ui_props_and_resolution_fixes,
+      gameplay_props_spawn_boss_fixes = unitChecks.gameplay_props_spawn_boss_fixes,
+      rework_hordes_worm_bark_cones_orbs = unitChecks.rework_hordes_worm_bark_cones_orbs,
+      dev_console_w5_full_parity = unitChecks.dev_console_w5_full_parity,
+      boss1_rework_gargoyles_knockback_barks = unitChecks.boss1_rework_gargoyles_knockback_barks,
+      arena_obstacles_horde_ai_bat_teleport = unitChecks.arena_obstacles_horde_ai_bat_teleport,
+      scene_boss_mode = world and world.bossMode or false,
+      scene_theme = world and world.arenaTheme or nil,
+      live_15hero_ms = live15HeroMs,
+      fps_avg = metrics.fps_avg
+    }
+    return { passed = ok, checks = checks }
+  end)
+end
+
+function love.update(dt)
+  local clampedDt = math_min(dt, 0.1)
+  local dt60 = math_max(0.01, math_min(2.5, clampedDt * 60))
+  tFrame = tFrame + dt60
+  if dt > 0 then
+    local instFps = 1 / dt
+    fpsSmoothed = fpsSmoothed + (instFps - fpsSmoothed) * math_min(1, dt * 8)
+  end
+
+  audio.update(dt)
+  progression.update(dt)
+  devTools.recordFrame(clampedDt)
+
+  if qa.isActive() then
+    qa.update(dt)
+    stepQaScript()
+    if qaScene == "phase1_heroes_sheet" or qaScene == "phase1_walk_strip"
+      or qaScene == "phase1_biomes_grid" or qaScene == "phase2_mobs_atlas_sheet"
+      or qaScene == "phase3_bosses_sheet" or qaScene == "phase5_ult_medallions_sheet"
+      or qaScene == "phase_v5_environment_qa"
+      or qaScene == "phase_v7_weapons_qa"
+      or qaScene == "phase_v8_ults_qa"
+      or qaScene == "phase_v9_death_qa"
+      or qaScene == "phase_v10_horde_qa"
+      or qaScene == "phase_v11_decorators_qa"
+      or qaScene == "phase_v12_pickups_qa"
+      or qaScene == "phase_v13_boss1_qa"
+      or qaScene == "phase_v14_boss2_qa"
+      or qaScene == "phase_v15_boss3_qa"
+      or qaScene == "phase_v16_boss4_qa"
+      or qaScene == "phase_v17_cinematics_qa"
+      or qaScene == "phase_v18_hud_qa"
+      or qaScene == "phase_v19_altar_stage_qa"
+      or qaScene == "phase_v20_altar_ui_qa"
+      or qaScene == "phase_v21_astrolabe_qa"
+      or qaScene == "phase_v22_codex_qa"
+      or qaScene == "phase_v23_modals_qa" then
+      return
+    end
+  end
+
+  if uiScreen == "CHAR_SELECT" then
+    charSelectScreen.update(dt)
+    return
+  elseif uiScreen == "TALENTS" then
+    talentsScreen.update(dt)
+    return
+  elseif uiScreen == "BESTIARY" then
+    bestiaryScreen.update(dt)
+    return
+  elseif uiScreen == "ACHIEVEMENTS" then
+    achievementsScreen.update(dt)
+    return
+  end
+
+  if world and world.arenaTheme == "ABYSS" then
+    local ab = world.arenaBounds or { cx = 0, cy = 0, radius = 620 }
+    local ph = (world.currentBoss and world.currentBoss.phase) or 2
+    abyssArena.setState(ab.cx, ab.cy, ab.radius, ph)
+  end
+
+  if cam.updateMatchIntro(dt60, playerMod.player, input.x, input.y) then
+    joystickRenderer.update(input.stick, dt60)
+    return
+  end
+
+  local autoPick = qa.isActive()
+    and qaScene ~= "phase4_levelup_destiny_desktop"
+    and qaScene ~= "phase5_levelup_live_stats"
+    and qaScene ~= "phase4_levelup_mobile"
+    and qaScene ~= "phase4_chest_modal_desktop"
+    and qaScene ~= "v1_modal_levelup_desktop"
+    and qaScene ~= "v1_modal_levelup_mobile"
+    and qaScene ~= "v1_modal_chest"
+    and qaScene ~= "v1_modal_pause_desktop"
+    and qaScene ~= "v1_modal_pause_mobile"
+    and qaScene ~= "v1_modal_gameover"
+    and qaScene ~= "v1_modal_victory"
+    and qaScene ~= "v1_hero_death_cinematic"
+    and qaScene ~= "v1_dev_console_qa"
+    and qaScene ~= "v1_dev_console_levels_qa"
+    and qaScene ~= "v1_dev_console_cheats_qa"
+    and qaScene ~= "v1_dev_console_waves_qa"
+    and qaScene ~= "v1_dev_console_perf_qa"
+  local simSpeed = (not qa.isActive()) and (devTools.getGameSpeed() or 1.0) or 1.0
+  local subSteps = (simSpeed > 1.5) and math.ceil(simSpeed) or 1
+  local stepDt60 = (dt60 * simSpeed) / subSteps
+  for _ = 1, subSteps do
+    stepWorldSimulation(stepDt60, autoPick)
+  end
+
+  hud.update(world, playerMod.player, clampedDt, activeAudio())
+  if world and world.isLevelUpOpen then levelUpModal.update(clampedDt) end
+  if world and world.isPaused then pauseModal.update(clampedDt) end
+  if world and world.isGameOver then gameOverModal.update(clampedDt) end
+  if world and (world.victoryOverlay or world.isVictory) then victoryModal.update(clampedDt) end
+
+  cam.decayShake(dt60)
+  if not deathAnimation.isActive(world) and not (world and world.isGameOver) then
+    cam.updateBossChoreography(dt60, world, playerMod.player, qaScene)
+  end
+  joystickRenderer.update(input.stick, dt60)
+end
+
+local function drawWorldScene()
+  cam.applyWorldTransform()
+  environment.render(cam, tFrame, playerMod.player, world and world.currentBoss or nil)
+
+  local vLeft, vTop = cam.x - 120, cam.y - 120
+  local vRight, vBottom = cam.x + cam.camViewW + 120, cam.y + cam.camViewH + 120
+
+  vg.reset()
+  groundCracks.drawGroundCraters(vLeft, vRight, vTop, vBottom)
+
+  local p = playerMod.player
+  local heroKey = playerMod.getSelectedHeroKey()
+  local bullets = world and world.bullets or {}
+  local isDying = deathAnimation.isActive(world)
+  local fallP = isDying and world.deathSeq.fallProgress or ((world and world.isGameOver) and 1.0 or 0)
+  local evapP = isDying and world.deathSeq.evaporateProgress or 0
+
+  if world then
+    bloodAltarRenderer.draw(world, p, tFrame, fonts)
+    pickupsRenderer.drawPropsDropsChests(world, tFrame, cam)
+    hazardsRenderer.drawGroundHazards(world, tFrame, cam)
+  end
+
+  vg.reset()
+  groundCracks.drawIgnisStepGround(vLeft, vRight, vTop, vBottom)
+  kaelUlt.drawKaelPhaseGround(vLeft, vRight, vTop, vBottom)
+
+  if world then
+    pickupsRenderer.drawGems(world, tFrame, cam)
+  end
+
+  vg.reset()
+  playerRenderer.drawPlayerEquipment(p, heroKey, tFrame, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver)
+  vg.reset()
+
+  local didInterleave = false
+  if world then
+    local obsMod = require("src.world.arenaObstacles")
+    if obsMod.isThemeEnabled(world.arenaTheme) then
+      didInterleave = true
+      hordeRenderer.draw(world, p, cam, tFrame, {
+        theme = world.arenaTheme,
+        drawPlayerFn = function()
+          vg.reset()
+          playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver, fallP, evapP)
+          vg.reset()
+        end,
+      })
+    else
+      hordeRenderer.draw(world, p, cam, tFrame)
+    end
+    vg.reset()
+  end
+
+  if not didInterleave then
+    playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver, fallP, evapP)
+  end
+
+  vg.reset()
+  ignisUlt.drawIgnisStepAir(vLeft, vRight, vTop, vBottom)
+  kaelUlt.drawKaelPhaseAir(vLeft, vRight, vTop, vBottom)
+
+  if world then
+    deathAnimation.drawWorld(world)
+    pickupsRenderer.drawPlayerChestArrows(world, p, tFrame)
+    hazardsRenderer.drawProjectiles(world, tFrame, p)
+    if devTools.state.showObstacleHitboxes then
+      require("src.render.environment.structureRenderer").drawDebugHitboxes(world.arenaTheme, cam)
+    end
+    pickupsRenderer.drawOverlayFX(world, fonts.outfit11)
+  end
+
+  cam.popWorldTransform()
+end
+
+local function formatTime(sec)
+  sec = math_max(0, math_floor(sec or 0))
+  local m = math_floor(sec / 60)
+  local s = sec % 60
+  return string.format("%02d:%02d", m, s)
+end
+
+local function pickLevelUpCard(idx)
+  if not world or not world.isLevelUpOpen or not world.levelUpChoices then return end
+  local ch = world.levelUpChoices[idx]
+  if ch then
+    local evos = playerMod.applyUpgradeEffect(ch.id, playerMod.player)
+    if evos and #evos > 0 then
+      worldMod.announce(world, "EVOLVED: " .. evos[1], { 1.0, 0.85, 0.2 }, 3.0)
+      if activeAudio() then activeAudio().play("evolution", 1.0, { noJitter = true }) end
+    else
+      if activeAudio() then activeAudio().play("card_select", 1.0, { noJitter = true }) end
+    end
+    world.pendingLevelUps = math_max(0, (world.pendingLevelUps or 1) - 1)
+    if world.pendingLevelUps > 0 then
+      world.levelUpChoices = playerMod.generateUpgradeChoices(playerMod.player, 3)
+    else
+      world.isLevelUpOpen = false
+      world.levelUpChoices = nil
+      world.bossRewardContext = nil
+      world.postScreenSlowMoTimer = 18
+    end
+  end
+end
+
+local function rerollLevelUpCards()
+  if not world or not world.isLevelUpOpen then return end
+  local p = playerMod.player
+  if (p.rerolls or 0) <= 0 then return end
+  p.rerolls = p.rerolls - 1
+  world.levelUpChoices = playerMod.generateUpgradeChoices(p, 3)
+  if activeAudio() then activeAudio().play("level", 1.0, { noJitter = true }) end
+end
+
+local function autoCompleteLevelUps()
+  if not world or not world.isLevelUpOpen then return end
+  local n = world.pendingLevelUps or 1
+  for _ = 1, n do
+    local choices = playerMod.generateUpgradeChoices(playerMod.player, 3)
+    if choices[1] then
+      playerMod.applyUpgradeEffect(choices[1].id, playerMod.player)
+    end
+  end
+  world.pendingLevelUps = 0
+  world.isLevelUpOpen = false
+  world.levelUpChoices = nil
+  world.bossRewardContext = nil
+  world.postScreenSlowMoTimer = 18
+  if activeAudio() then activeAudio().play("level", 1.0, { noJitter = true }) end
+end
+
+local function returnToMenu()
+  if world then
+    world.isPaused = false
+    world.isGameOver = false
+    world.isVictory = false
+    world.victoryOverlay = nil
+  end
+  devConsoleModal.close(world)
+  deathAnimation.reset(world, cam)
+  audio.setFilterMode("normal")
+  uiScreen = "CHAR_SELECT"
+end
+
+local function drawGameplayHudAndModals(w, h, hudAlpha)
+  local isMobile = (w < 650) or (w > h and h <= 520)
+  local modalOpen = world and (world.isPaused or world.isLevelUpOpen or world.chestModal ~= nil or world.isGameOver or world.isVictory or world.victoryOverlay ~= nil)
+  local themeName = world and world.arenaTheme or environment.getTheme()
+  local arenaName = (themeName == "ABYSS") and i18n.t("match.arena.ABYSS") or ((naturalTerrain.getArenaDef(themeName) and naturalTerrain.getArenaDef(themeName).name) or themeName)
+  local curWave = waves.getCurrentWave and waves.getCurrentWave(world) or nil
+  local waveName = curWave and (curWave.name or ("ONDA " .. tostring(world.waveLevel or 1))) or ("ONDA " .. tostring(world.waveLevel or 1))
+  local nextBossSec = nil
+  if world and not world.bossMode and (world.bossesDefeated or 0) < 4 then
+    local nextBoss = waves.BOSS_QUEUE[world.nextBossIdx or 1]
+    local bTarget = nextBoss and nextBoss.time or ((world.nextBossIdx or 1) * 60)
+    nextBossSec = math_max(0, bTarget - (world.hordeSeconds or 0))
+  end
+
+  if not modalOpen then
+    hud.draw(world, playerMod.player, w, h, {
+      cam = cam,
+      hudAlpha = hudAlpha,
+      waveName = waveName,
+      arenaName = arenaName,
+      nextBossRemaining = nextBossSec,
+      onPauseClick = function()
+        if world and not world.isLevelUpOpen and not world.chestModal and not world.isGameOver and not world.victoryOverlay then
+          pauseModal.open(world, activeAudio())
+        end
+      end,
+      onUltTap = function()
+        if world and not world.isPaused and not world.isLevelUpOpen and not world.chestModal and not world.isGameOver and not world.victoryOverlay and not world.isVictory and not deathAnimation.isActive(world) and not devConsoleModal.isOpen() and not cam.matchIntro.active and not cam.cinematic.isCinematic and not world.phaseCinematic then
+          if playerMod.triggerSkill({ ignoreCursor = true }, cam, input, activeAudio(), world.bullets, world.enemies) then
+            hud.triggerUltBurst(world, playerMod.player and playerMod.player.characterKey)
+          end
+        end
+      end,
+      onAltarHoldUpdate = function(isHeld)
+        mobileAltarHolding = isHeld
+      end
+    })
+  end
+
+  if world then
+    if not modalOpen then
+      pickupsRenderer.drawScreenRadar(world, playerMod.player, cam, w, h, tFrame)
+      bloodAltarRenderer.drawScreenHudAndRadar(world, cam, fonts, w, h, isMobile)
+      if world.currentBoss then
+        bossRegistry.drawBossTitleBanner(world.currentBoss, fonts, w, h, tFrame)
+      end
+      bossRegistry.drawWaveAnnouncement(world, w, h)
+      barks.draw(world, fonts, w, isMobile, h)
+    end
+
+    if world.isPaused and not devConsoleModal.isOpen() then
+      pauseModal.draw(world, playerMod.player, playerMod, w, h, function()
+        pauseModal.close(world, activeAudio())
+      end, returnToMenu)
+    end
+    if world.chestModal then
+      chestModal.draw(world, w, h, activeAudio(), cam)
+    elseif world.isLevelUpOpen then
+      levelUpModal.draw(world, playerMod.player, playerMod, w, h, pickLevelUpCard, rerollLevelUpCards, autoCompleteLevelUps)
+    end
+    if world.victoryOverlay or world.isVictory then
+      victoryModal.draw(world, playerMod.player, playerMod, w, h,
+        function() startNewMatch(playerMod.getSelectedHeroKey(), { playIntro = true }) end,
+        function() returnToMenu(); talentsScreen.open(); uiScreen = "TALENTS" end,
+        returnToMenu)
+    elseif world.isGameOver then
+      gameOverModal.draw(world, playerMod.player, playerMod, w, h, returnToMenu)
+    end
+  end
+end
+
+local function drawQaBossesSheet()
+  local w, h = love.graphics.getDimensions()
+  love.graphics.clear(10 / 255, 11 / 255, 18 / 255, 1)
+  local cols, rows = 2, 2
+  local cw, ch = w / cols, h / rows
+  local titles = {
+    "BOSS 1 — LORDE VAMPÍRICO (P2)",
+    "BOSS 2 — MONÓLITO ABISSAL (P2 + LITOCISTOS)",
+    "BOSS 3 — THANATOS CEIFADOR (P3 + LANTERNAS)",
+    "BOSS 4 — SOBERANO DO ABISMO (P2 + MANDALA)"
+  }
+  for idx = 1, 4 do
+    local b = qaBossesSheetList[idx]
+    local c, r = (idx - 1) % 2, math_floor((idx - 1) / 2)
+    local ox, oy = c * cw, r * ch
+    love.graphics.setScissor(ox + 2, oy + 2, cw - 4, ch - 4)
+    love.graphics.push()
+    love.graphics.translate(ox + cw * 0.5, oy + ch * 0.54)
+    local sc = (idx == 4) and 1.15 or 1.32
+    love.graphics.scale(sc, sc)
+    bossRegistry.drawBoss(b, tFrame, world)
+    love.graphics.pop()
+    love.graphics.setScissor()
+    vg.reset(); vg.setStrokeColor(212 / 255, 175 / 255, 55 / 255, 0.72); vg.setLineWidth(1.5); vg.strokeRect(ox + 2, oy + 2, cw - 4, ch - 4)
+    love.graphics.setFont(fonts.cinzel12); love.graphics.setColor(241 / 255, 196 / 255, 15 / 255, 1)
+    love.graphics.printf(titles[idx], ox + 8, oy + 12, cw - 16, "center")
+  end
+end
+
+-- Phase 1 Sheet Helpers (kept verbatim for Phase 1 QA regression safety)
+local function drawQaHeroesSheet()
+  local w, h = love.graphics.getDimensions()
+  love.graphics.clear(10 / 255, 12 / 255, 16 / 255, 1)
+  local colW, rowH = w / 5, h / 3
+  vg.reset()
+  vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, 0.16)
+  vg.setLineWidth(1)
+  for i = 1, 4 do vg.beginPath(); vg.moveTo(i * colW, 0); vg.lineTo(i * colW, h); vg.stroke() end
+  for j = 1, 2 do vg.beginPath(); vg.moveTo(0, j * rowH); vg.lineTo(w, j * rowH); vg.stroke() end
+  local poses = { "IDLE", "ATTACK", "ULT" }
+  for col = 1, #playerMod.HERO_KEYS do
+    local heroKey = playerMod.HERO_KEYS[col]
+    for row = 1, #poses do
+      local pose = poses[row]
+      local cx = (col - 1) * colW + colW * 0.5
+      local cy = (row - 1) * rowH + rowH * 0.54
+      local st = { x = cx, y = cy, scale = 2.8, facing = 1, tFrame = 30, radius = 14, showDorsalAxe = true }
+      if pose == "ATTACK" then
+        if heroKey == "KNIGHT" then st.isHammerAttacking = true; st.hammerProgress = 0.45
+        elseif heroKey == "MAGE" then st.staffCastTimer = 10; st.isCasting = true
+        elseif heroKey == "ROGUE" then st.isSwordAttacking = true
+        elseif heroKey == "BARBARIAN" then
+          st.showDorsalAxe = false; st.isAxeOrbiting = true
+          kragdorAxes.draw({ x = cx, y = cy, axeCount = 2, axeRadius = 68, axeAngle = 0.7, axeScale = 1.5 }, heroIndex.getCharacter("BARBARIAN").color)
+        elseif heroKey == "ALCHEMIST" then st.potionThrowTimer = 10; st.isThrowing = true end
+      elseif pose == "ULT" then
+        if heroKey == "KNIGHT" then rolandUlt.drawRolandShockwave(cx, cy + 14, 9, 76); st.dashDuration = 14; st.dashVx = 16; st.dashVy = 0; st.isDashing = true
+        elseif heroKey == "MAGE" then ignisUlt.drawIgnisHeatRing(cx, cy + 16, 12, true); ignisUlt.drawIgnisFlame(cx - 28, cy + 10, 12, 32, 0.2, "#f39c12"); st.ignisDashDuration = 12; st.ignisDashVx = 15.5; st.ignisDashVy = 0; st.isDashing = true
+        elseif heroKey == "ROGUE" then st.invisTimer = 120; st.isPhasing = true
+        elseif heroKey == "BARBARIAN" then kragdorUlt.drawRoar(cx, cy, 12, 105); st.berserkTimer = 220; st.isBerserk = true
+        elseif heroKey == "ALCHEMIST" then st.alchemistSkillTimer = 200; st.isAlchemistSkill = true end
+      end
+      heroIndex.renderHeroModel(heroKey, st)
+      love.graphics.setShader()
+      local labelKey = heroKey .. "_" .. pose
+      local txt = sheetLabels[labelKey]
+      if not txt then
+        txt = love.graphics.newText(fonts.cinzel12)
+        txt:setf(heroKey .. " - " .. pose, colW, "center")
+        sheetLabels[labelKey] = txt
+      end
+      love.graphics.setColor(1, 209 / 255, 102 / 255, 1)
+      love.graphics.draw(txt, (col - 1) * colW, (row - 1) * rowH + 14)
+    end
+  end
+end
+
+local function drawQaWalkStrip()
+  local w, h = love.graphics.getDimensions()
+  love.graphics.clear(14 / 255, 11 / 255, 20 / 255, 1)
+  local cycles = { 0.0, 0.5, 1.0, 1.5, 2.0, 2.5 }
+  local rows = { "KNIGHT", "ROGUE" }
+  local colW, rowH = w / 6, h / 2
+  vg.reset()
+  for r = 1, 2 do
+    local heroKey = rows[r]
+    local baseY = (r - 1) * rowH + rowH * 0.54
+    for c = 1, 6 do
+      local wc = cycles[c]
+      heroIndex.renderHeroModel(heroKey, { x = (c - 1) * colW + colW * 0.5, y = baseY, scale = 2.5, facing = 1, isMoving = true, walkCycle = wc, tFrame = wc * 8 })
+      love.graphics.setShader()
+      love.graphics.setFont(fonts.cinzel12)
+      love.graphics.setColor(241 / 255, 196 / 255, 15 / 255, 1)
+      love.graphics.printf(string.format("%s walk=%.1f", heroKey, wc), (c - 1) * colW, (r - 1) * rowH + 18, colW, "center")
+    end
+  end
+end
+
+local function drawQaBiomesGrid()
+  local w, h = love.graphics.getDimensions()
+  love.graphics.clear(8 / 255, 10 / 255, 14 / 255, 1)
+  local cellW, cellH = w / 4, h / 2
+  local quad = naturalTerrain.getChunkQuad()
+  for idx = 1, 8 do
+    local theme = BIOME_ORDER[idx]
+    local c = (idx - 1) % 4
+    local r = math_floor((idx - 1) / 4)
+    local x, y = c * cellW, r * cellH
+    if theme ~= "ABYSS" then
+      local chunk = naturalTerrain.getSingleChunk(theme, 0, 0)
+      love.graphics.setShader(); love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(chunk, quad, x + 2, y + 2, 0, (cellW - 4) / 384, (cellH - 4) / 384)
+    else
+      love.graphics.setScissor(x + 2, y + 2, cellW - 4, cellH - 4)
+      local miniCam = { x = -650, y = -650, camViewW = 1300, camViewH = 1300, viewW = 1300, viewH = 1300 }
+      love.graphics.push(); love.graphics.translate(x + 2, y + 2); love.graphics.scale((cellW - 4) / 1300, (cellH - 4) / 1300); love.graphics.translate(-miniCam.x, -miniCam.y)
+      abyssArena.render(miniCam, 45, nil, nil); love.graphics.pop(); love.graphics.setScissor()
+    end
+    vg.reset(); vg.setStrokeColor(212 / 255, 175 / 255, 55 / 255, 0.7); vg.setLineWidth(1.5); vg.strokeRect(x + 2, y + 2, cellW - 4, cellH - 4)
+  end
+end
+
+function love.draw()
+  local w, h = love.graphics.getDimensions()
+  widgets.beginFrame(love.mouse.getX(), love.mouse.getY(), 0.016)
+
+  if qa.isActive() then
+    if qaScene == "phase1_heroes_sheet" then
+      if not sheetCanvas then
+        sheetCanvas = love.graphics.newCanvas(w, h, { msaa = 0 })
+        sheetCanvas:setFilter("linear", "linear")
+        local prevCanvas = love.graphics.getCanvas()
+        love.graphics.push("all"); love.graphics.origin(); love.graphics.setScissor(); love.graphics.setCanvas({ sheetCanvas, stencil = true }); love.graphics.setBlendMode("alpha", "alphamultiply")
+        local t0 = love.timer.getTime()
+        drawQaHeroesSheet()
+        live15HeroMs = math_floor(((love.timer.getTime() - t0) * 1000) * 100 + 0.5) / 100
+        love.graphics.setCanvas(prevCanvas); love.graphics.pop(); vg.reset()
+      end
+      love.graphics.setShader(); love.graphics.setBlendMode("replace"); love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(sheetCanvas, 0, 0); love.graphics.setBlendMode("alpha", "alphamultiply")
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase1_walk_strip" then
+      drawQaWalkStrip(); widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase1_biomes_grid" then
+      drawQaBiomesGrid(); widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase2_mobs_atlas_sheet" then
+      love.graphics.setFont(fonts.outfit10)
+      hordeRenderer.drawAtlasInspectionSheet(w, h, tFrame)
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase3_bosses_sheet" then
+      drawQaBossesSheet(); widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase5_ult_medallions_sheet" then
+      local cols, rows = 5, 3
+      local cw, ch = w / cols, h / rows
+      love.graphics.clear(0.03, 0.04, 0.07, 1)
+      local stateNames = { "PRONTA (READY)", "RECARGA 45%", "ATIVACAO (BURST)" }
+      for col = 1, 5 do
+        local hk = playerMod.HERO_KEYS[col]
+        for row = 1, 3 do
+          local cx = (col - 0.5) * cw
+          local cy = (row - 0.5) * ch + 6
+          local dummyP = {
+            characterKey = hk,
+            skillMaxCd = 420,
+            skillCd = (row == 2) and 190 or 0,
+          }
+          local flare = (row == 1) and 0.45 or 0
+          local burst = (row == 3) and 0.30 or 0
+          ultButtonRenderer.draw(cx, cy, 42, dummyP, false, tFrame / 60, flare, burst)
+          love.graphics.setFont(fonts.cinzel11)
+          love.graphics.setColor(0.95, 0.85, 0.45, 0.95)
+          love.graphics.printf(hk .. " — " .. stateNames[row], (col - 1) * cw + 6, (row - 1) * ch + 10, cw - 12, "center")
+        end
+      end
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v3_icons_sheet" then
+      local C = theme.C
+      love.graphics.clear(0.035, 0.043, 0.068, 1)
+
+      -- Band 1: Static Typography Weights, PT-BR Accents, Tracking & Shadows
+      theme.drawShadowedText("FASE V3 — TIPOGRAFIA ESTÁTICA & ATLAS GÓTICO", 24, 14, w - 48, theme.font("deco", 22, 900), C.astroGold, "center", { preset = "goldTitle", tracking = 1.6 })
+      theme.drawShadowedText("BÊNÇÃOS  •  VITÓRIA SUPREMA  •  SENTENÇA DAS PROFUNDEZAS", 24, 46, w - 48, theme.font("cinzel", 11, 700), C.cyan, "center", { preset = "eyebrow", tracking = 2.0 })
+
+      local typos = {
+        { lbl = "Deco 900", fam = "deco", sz = 14, wt = 900, sample = "ALTAR CONDENADO", col = C.astroGold },
+        { lbl = "Cinzel 600", fam = "cinzel", sz = 13, wt = 600, sample = "Arquétipos & Runas", col = C.textPrimary },
+        { lbl = "Cinzel 700", fam = "cinzel", sz = 13, wt = 700, sample = "Códice do Bestiário", col = C.textPrimary },
+        { lbl = "Cinzel 800", fam = "cinzel", sz = 13, wt = 800, sample = "DESPERTAR NO VÁCUO", col = C.crimsonBright },
+        { lbl = "Outfit 400", fam = "outfit", sz = 12, wt = 400, sample = "Vida máxima: 200 -> 230", col = C.textSecondary },
+        { lbl = "Outfit 700", fam = "outfit", sz = 12, wt = 700, sample = "+12% Cadência Arcana", col = C.green },
+        { lbl = "Italic 400", fam = "italic", sz = 12, wt = 400, sample = "\"As cinzas jamais esquecem.\"", col = C.astroGold },
+        { lbl = "Mono 700", fam = "mono", sz = 12, wt = 700, sample = "04:45  •  15.900 ALMAS  •  [ESPAÇO]", col = C.cyan },
+      }
+      local colW = (w - 48) / 4
+      for idx, tp in ipairs(typos) do
+        local cIdx = (idx - 1) % 4
+        local rIdx = math_floor((idx - 1) / 4)
+        local tx = 24 + cIdx * colW
+        local ty = 74 + rIdx * 30
+        love.graphics.setFont(theme.font("mono", 9, 500))
+        love.graphics.setColor(0.58, 0.64, 0.72, 0.9)
+        love.graphics.print(tp.lbl, tx, ty + 2)
+        love.graphics.setFont(theme.font(tp.fam, tp.sz, tp.wt))
+        love.graphics.setColor(tp.col[1], tp.col[2], tp.col[3], 1)
+        love.graphics.print(tp.sample, tx + 78, ty)
+      end
+
+      -- Band 2: 5 Hero Emblems + 5 Skill AOE Micro-Diagrams
+      local heroCols = {
+        KNIGHT = C.gold, MAGE = { 1, 0.46, 0.46, 1 }, ROGUE = C.amethystLight, BARBARIAN = C.crimson, ALCHEMIST = C.purple
+      }
+      local b2Y = 148
+      love.graphics.setFont(theme.font("cinzel", 10, 700))
+      love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.9)
+      love.graphics.print("HERO_EMBLEMS_SVG (5) & SKILL_AOE_PATTERNS (5)", 24, b2Y)
+      local cellW2 = (w - 48) / 5
+      for i, hk in ipairs(vectorIcons.HERO_EMBLEM_KEYS) do
+        local cx = 24 + (i - 0.5) * cellW2
+        local hc = heroCols[hk] or C.textPrimary
+        theme.drawRoundedPanel(24 + (i - 1) * cellW2 + 4, b2Y + 18, cellW2 - 8, 86, 8, { 0.06, 0.08, 0.14, 0.9 }, { hc[1], hc[2], hc[3], 0.45 }, 1.2)
+        vectorIcons.drawHeroEmblem(hk, cx - 38, b2Y + 56, 36, hc, 1)
+        vectorIcons.drawSkillAoePattern(hk, cx + 38, b2Y + 56, 40, hc, 1)
+        love.graphics.setFont(theme.font("cinzel", 9.5, 700))
+        love.graphics.setColor(hc[1], hc[2], hc[3], 0.95)
+        love.graphics.printf(hk .. "  •  " .. vectorIcons.SKILL_AOE_META[hk].tag, 24 + (i - 1) * cellW2 + 6, b2Y + 86, cellW2 - 12, "center")
+      end
+
+      -- Band 3: 14 Astrolabe Talent Runes (Guerra / Egide / Destino)
+      local b3Y = 266
+      love.graphics.setFont(theme.font("cinzel", 10, 700))
+      love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.9)
+      love.graphics.print("TALENT_RUNES_SVG (14)", 24, b3Y)
+      local runeBranches = {
+        damage = C.crimson, crit = C.crimson, cooldown = C.crimson, execute = C.crimson,
+        hp = C.green, armor = C.green, speed = C.green, regen = C.green, phoenix = C.green,
+        magnet = C.amethystLight, gold = C.amethystLight, xp = C.amethystLight, reroll = C.amethystLight, transmute = C.astroGold,
+      }
+      local rw3 = (w - 48) / 14
+      for i, rid in ipairs(vectorIcons.TALENT_RUNE_KEYS) do
+        local rx = 24 + (i - 0.5) * rw3
+        local rc = runeBranches[rid] or C.astroGold
+        theme.drawRoundedPanel(rx - 36, b3Y + 18, 72, 74, 8, { 0.05, 0.07, 0.13, 0.9 }, { rc[1], rc[2], rc[3], 0.5 }, 1.1)
+        vectorIcons.drawTalentRune(rid, rx, b3Y + 48, 30, rc, 1)
+        love.graphics.setFont(theme.font("outfit", 9.5, 600))
+        love.graphics.setColor(C.textSecondary[1], C.textSecondary[2], C.textSecondary[3], 0.95)
+        love.graphics.printf(rid, rx - 34, b3Y + 72, 68, "center")
+      end
+
+      -- Band 4: Nav, Pose, Monumental Skulls, Winged Crown, Blood Drop & Notification Pips
+      local b4Y = 374
+      love.graphics.setFont(theme.font("cinzel", 10, 700))
+      love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.9)
+      love.graphics.print("NAVIGACAO, POSES, CRANIOS, COROA ALADA, GOTA BEZIER & PIPS", 24, b4Y)
+      local navShow = {
+        { id = "globe", lbl = "globe", col = C.cyan, sz = 30 },
+        { id = "bestiary_book", lbl = "bestiary", col = C.cyan, sz = 30 },
+        { id = "achievements_star", lbl = "achievements", col = C.amethystLight, sz = 30 },
+        { id = "astrolabe_star", lbl = "astrolabe", col = C.astroGold, sz = 30 },
+        { id = "pose_rotate", lbl = "rotate", col = C.textPrimary, sz = 28 },
+        { id = "pose_idle", lbl = "idle", col = C.textSecondary, sz = 28 },
+        { id = "pose_attack", lbl = "attack", col = C.crimsonBright, sz = 28 },
+        { id = "pose_power", lbl = "power", col = C.astroGold, sz = 28 },
+        { id = "skull", lbl = "skull", col = C.crimsonBright, sz = 32 },
+        { id = "horned_skull", lbl = "horned", col = C.crimsonBright, sz = 38 },
+        { id = "death_skull", lbl = "death_skull", col = C.crimsonBright, sz = 66 },
+        { id = "winged_crown", lbl = "winged_crown", col = C.astroGold, sz = 72 },
+        { id = "blood_drop", lbl = "blood_drop", col = C.crimsonBright, sz = 36 },
+      }
+      local nw = (w - 48) / (#navShow + 3)
+      for i, item in ipairs(navShow) do
+        local nx = 24 + (i - 0.5) * nw
+        vectorIcons.drawNavIcon(item.id, nx, b4Y + 72, item.sz, item.col, 1)
+        love.graphics.setFont(theme.font("outfit", 9, 600))
+        love.graphics.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.95)
+        love.graphics.printf(item.lbl, nx - nw * 0.48, b4Y + 124, nw * 0.96, "center")
+      end
+      local pipKinds = { "bestiary", "achievements", "talents" }
+      for pi, pk in ipairs(pipKinds) do
+        local px = 24 + (#navShow + pi - 0.5) * nw
+        vectorIcons.drawNotificationPip(px, b4Y + 72, pk, tFrame / 60, 1.8)
+        love.graphics.setFont(theme.font("outfit", 9, 600))
+        love.graphics.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.95)
+        love.graphics.printf("pip_" .. pk, px - nw * 0.48, b4Y + 124, nw * 0.96, "center")
+      end
+
+      -- Footer Band: Monumental Titles Preview
+      theme.drawShadowedText("AS SOMBRAS RECOLHERAM CADA PEDAÇO", 24, 560, w * 0.5 - 36, theme.font("deco", 22, 900), { 1, 0.92, 0.92, 1 }, "center", { preset = "crimsonTitle", tracking = 1.2 })
+      theme.drawShadowedText("VITÓRIA SUPREMA", w * 0.5 + 12, 560, w * 0.5 - 36, theme.font("deco", 24, 900), { 1, 0.95, 0.81, 1 }, "center", { preset = "goldTitle", tracking = 1.8 })
+      theme.drawShadowedText("CONSAGRAÇÃO DA ALVORADA  •  RANK S+", w * 0.5 + 12, 602, w * 0.5 - 36, theme.font("cinzel", 11, 700), C.astroGold, "center", { preset = "eyebrow", tracking = 2.0 })
+
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v4_design_sheet" then
+      local C = theme.C
+      local tm = tFrame / 60
+      love.graphics.clear(0.020, 0.025, 0.043, 1)
+
+      theme.drawShadowedText("FASE V4 — DESIGN SYSTEM GÓTICO & CATALISADOR", 24, 12, w - 48, theme.font("deco", 21, 900), C.astroGold, "center", { preset = "goldTitle", tracking = 1.6 })
+      theme.drawEyebrow("GRADIENTES  •  OCTÓGONOS TARÔ  •  SHIMMER  •  IGNIÇÃO ARCANO", 24, 44, w - 48, C.cyan, tm, { align = "center", fontSize = 9.5, tracking = 1.8, lineW = 68 })
+
+      -- Band 1: Panel Geometries + Eyebrows
+      local pW = (w - 48 - 32) / 3
+      local pY, pH = 74, 168
+      theme.drawRoundedPanel(24, pY, pW, pH, 14, C.panel, { 0, 0.96, 0.83, 0.42 }, 1.3, {
+        gradient = "obsidian", shadow = { dy = 8, alpha = 0.65 }, glow = { color = C.cyan, alpha = 0.16 }, insetHighlight = 0.18,
+      })
+      theme.drawEyebrow("SINTONIA ANCESTRAL", 36, pY + 14, pW - 24, C.cyan, tm, { align = "left", lineW = 24 })
+      theme.drawShadowedText("ROUNDED 14PX OBSIDIAN", 36, pY + 42, pW - 24, theme.font("cinzel", 13, 800), C.textPrimary, "left", { preset = "cyanTitle" })
+      theme.drawWrappedText("Gradiente radial 3 paradas (--char-panel-bg), sombra difusa e brilho interno superior (inset).", 36, pY + 72, pW - 24, theme.font("outfit", 11, 400), C.textSecondary, "left", 3)
+
+      local p2X = 24 + pW + 16
+      theme.drawOctagonPanel(p2X, pY, pW, pH, 9, C.panel, C.astroGold, 1.6, {
+        gradient = "tarot", shadow = { dy = 8, alpha = 0.65 }, glow = { color = C.astroGold, alpha = 0.24 }, glassSheen = 0.10, insetHighlight = 0.20, topGlow = C.astroGold,
+      })
+      theme.drawEyebrow("TRANSCENDÊNCIA DE NÍVEL", p2X + 12, pY + 14, pW - 24, C.astroGold, tm, { align = "center", lineW = 32 })
+      theme.drawShadowedText("OCTAGON 4-CANTOS 9PX", p2X + 12, pY + 42, pW - 24, theme.font("cinzel", 13, 800), C.astroGold, "center", { preset = "goldTitle" })
+      theme.drawWrappedText("Chanfro 4-cantos (.upgrade-card-pro), reflexo vítreo superior 45% e acento dourado no topo.", p2X + 12, pY + 72, pW - 24, theme.font("outfit", 11, 400), C.textSecondary, "center", 3)
+
+      local p3X = 24 + (pW + 16) * 2
+      theme.drawChamferedPanel(p3X, pY, pW, pH, 9, C.panel, C.amethystLight, 1.4, {
+        gradient = "obsidian", shadow = { dy = 8, alpha = 0.65 }, glow = { color = C.amethystLight, alpha = 0.20 }, insetHighlight = 0.18,
+      })
+      theme.drawEyebrow("SENTENÇA DAS PROFUNDEZAS", p3X + 12, pY + 14, pW - 24, C.crimsonBright, tm, { align = "center", lineW = 28 })
+      theme.drawShadowedText("CHAMFER 2-CANTOS 9PX", p3X + 12, pY + 42, pW - 24, theme.font("cinzel", 13, 800), C.amethystLight, "center", { preset = "subtle" })
+      theme.drawWrappedText("Geometria 2-cantos (TL+BR) preservada apenas onde o CSS original aplica chanfro em abas e vitória.", p3X + 12, pY + 72, pW - 24, theme.font("outfit", 11, 400), C.textSecondary, "center", 3)
+
+      -- Band 2: Buttons, Pills, Circles & Diagonal Shimmer Sweep
+      local b2Y = 266
+      love.graphics.setFont(theme.font("cinzel", 10, 700))
+      love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.92)
+      love.graphics.print("BOTÕES, PÍLULAS, CÍRCULOS & .BTN-SHIMMER-SWEEP", 24, b2Y)
+
+      local btnSpecs = {
+        { id = "v4_b1", lbl = "PRIMÁRIO OURO", st = "primary_gold", opts = { shape = "rounded", radius = 9, hotkey = "ESPAÇO", shimmer = { phase = 0.16, alpha = 0.55 } } },
+        { id = "v4_b2", lbl = "PRIMÁRIO CIANO", st = "primary_cyan", opts = { shape = "rounded", radius = 9, hotkey = "ESC", shimmer = { phase = 0.22, alpha = 0.50 } } },
+        { id = "v4_b3", lbl = "ROLAR CARTAS", st = "amethyst", opts = { shape = "rounded", radius = 9, icon = "dice", hotkey = "R", shimmer = { phase = 0.18, alpha = 0.42 } } },
+        { id = "v4_b4", lbl = "CARMESIM ABANDONO", st = "crimson", opts = { shape = "rounded", radius = 9 } },
+        { id = "v4_b5", lbl = "RELÍQUIA ASTROLÁBIO", st = "relic", opts = { shape = "rounded", radius = 9, vectorIcon = "astrolabe_star", iconColor = C.astroGold, pip = true, pipKind = "talents" } },
+        { id = "v4_b6", lbl = "ABA ATIVA", st = "tab_active", opts = { shape = "chamfer", cut = 6 } },
+      }
+      local bw2 = (w - 48 - 5 * 10) / 6
+      for i, bs in ipairs(btnSpecs) do
+        local bx = 24 + (i - 1) * (bw2 + 10)
+        widgets.drawButton(bs.id, bx, b2Y + 20, bw2, 42, bs.lbl, bs.st, nil, bs.opts)
+      end
+
+      -- Pill console + circular chevron/pose row
+      widgets.drawButton("v4_c1", 24, b2Y + 76, 38, 38, "", "ghost", nil, { shape = "circle", vectorIcon = "chevron_left", iconSize = 18 })
+      widgets.drawButton("v4_c2", 72, b2Y + 76, 38, 38, "", "tab_active", nil, { shape = "circle", vectorIcon = "pose_attack", iconSize = 17 })
+      widgets.drawButton("v4_p1", 126, b2Y + 78, 120, 34, "GIRAR", "ghost", nil, { shape = "pill", vectorIcon = "pose_rotate", iconSize = 14, fontSize = 10 })
+      widgets.drawButton("v4_p2", 256, b2Y + 78, 130, 34, "ATAQUE", "tab_active", nil, { shape = "pill", vectorIcon = "pose_attack", iconSize = 14, fontSize = 10 })
+      theme.drawRoundedPanel(406, b2Y + 78, 168, 34, 17, { 0.09, 0.07, 0.03, 0.94 }, { 1, 0.82, 0.4, 0.65 }, 1.2, { gradient = "vertical", insetHighlight = 0.22 })
+      vectorIcons.drawNavIcon("souls_star", 424, b2Y + 95, 16, C.astroGold, 1)
+      love.graphics.setFont(theme.font("mono", 12, 700))
+      love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+      love.graphics.print("15.900 ALMAS", 442, b2Y + 87)
+
+      -- Band 3: 6 Variants of Catalytic Ignition Button (.btn-ignition-catalyst)
+      local b3Y = 408
+      love.graphics.setFont(theme.font("cinzel", 10, 700))
+      love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.92)
+      love.graphics.print("CATALISADOR DE IGNIÇÃO (.BTN-IGNITION-CATALYST) — 5 HERÓIS + BLOQUEADO", 24, b3Y)
+
+      local cats = {
+        { id = "v4_cat1", lbl = "SIR ROLAND — DESPERTAR", col = { 0.945, 0.769, 0.059 }, locked = false, phase = 0.14 },
+        { id = "v4_cat2", lbl = "IGNIS — DESPERTAR",      col = { 1.000, 0.463, 0.459 }, locked = false, phase = 0.18 },
+        { id = "v4_cat3", lbl = "KAEL — DESPERTAR",       col = { 0.753, 0.518, 0.988 }, locked = false, phase = 0.22 },
+        { id = "v4_cat4", lbl = "KRAGDOR — DESPERTAR",    col = { 0.906, 0.298, 0.235 }, locked = false, phase = 0.15 },
+        { id = "v4_cat5", lbl = "VALÉRIA — DESPERTAR",    col = { 0.608, 0.349, 0.714 }, locked = false, phase = 0.20 },
+        { id = "v4_cat6", lbl = "ARQUÉTIPO BLOQUEADO",    col = { 0.906, 0.298, 0.235 }, locked = true,  phase = 0.18 },
+      }
+      local cw3 = (w - 48 - 32) / 3
+      for idx, ct in ipairs(cats) do
+        local ci = (idx - 1) % 3
+        local ri = math_floor((idx - 1) / 3)
+        local cx = 24 + ci * (cw3 + 16)
+        local cy = b3Y + 34 + ri * 96
+        widgets.drawCatalystButton(ct.id, cx, cy, cw3, 48, ct.lbl, ct.col, nil, {
+          locked = ct.locked, hotkey = ct.locked and nil or "ESPAÇO", fontSize = 11.5, shimmerPhase = ct.phase,
+        })
+      end
+
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v5_environment_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.015, 0.02, 0.035, 1)
+
+      -- Panel 1 (TL): CEMETERY + persistent bloodSplats + Performance mist
+      do
+        local qCam = { x = -120, y = -110, camViewW = 540, camViewH = 304, viewW = hw, viewH = hh, baseZoom = 1 }
+        love.graphics.push("all")
+        love.graphics.setScissor(2, 2, hw - 4, hh - 4)
+        love.graphics.translate(2, 2)
+        love.graphics.scale((hw - 4) / qCam.camViewW, (hh - 4) / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        local prevQ = graphicsQuality.get()
+        graphicsQuality.set("performance")
+        environment.setThemeImmediate("CEMETERY")
+        environment.clearBloodSplats()
+        for bi = 1, 35 do
+          local ang = bi * 2.39996
+          local rad = 18 + (bi * 4.5)
+          environment.addBloodSplat(140 + math_cos(ang) * rad, 45 + math_sin(ang) * rad * 0.68, nil, nil)
+        end
+        environment.render(qCam, 45, { x = 140, y = 45, radius = 14 }, nil)
+        graphicsQuality.set(prevQ)
+        environment.clearBloodSplats()
+        love.graphics.pop()
+      end
+
+      -- Panel 2 (TR): DESERT + unclamped soil.glsl dunes & sand crests
+      do
+        local qCam = { x = -80, y = -60, camViewW = 540, camViewH = 304, viewW = hw, viewH = hh, baseZoom = 1 }
+        love.graphics.push("all")
+        love.graphics.setScissor(hw + 2, 2, hw - 4, hh - 4)
+        love.graphics.translate(hw + 2, 2)
+        love.graphics.scale((hw - 4) / qCam.camViewW, (hh - 4) / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.setThemeImmediate("DESERT")
+        environment.render(qCam, 45, { x = 180, y = 90, radius = 14 }, nil)
+        love.graphics.pop()
+      end
+
+      -- Panel 3 (BL): ABYSS Phase 2 (R=520, rim barrierContact ripples, warning monolith, cascades, sin(ch*7) plates)
+      do
+        local qCam = { x = -460, y = -280, camViewW = 1080, camViewH = 608, viewW = hw, viewH = hh, baseZoom = 1 }
+        local pRim = { x = 502, y = 0, radius = 14 }
+        local bP2 = { bossId = 4, isFinalBoss = true, arenaCenterX = 0, arenaCenterY = 0, arenaRadius = 520, phase = 2, barrierContact = 0.95 }
+        love.graphics.push("all")
+        love.graphics.setScissor(2, hh + 2, hw - 4, hh - 4)
+        love.graphics.translate(2, hh + 2)
+        love.graphics.scale((hw - 4) / qCam.camViewW, (hh - 4) / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.setThemeImmediate("ABYSS")
+        abyssArena.setState(0, 0, 520, 2)
+        environment.render(qCam, 45, pRim, bP2)
+        love.graphics.pop()
+      end
+
+      -- Panel 4 (BR): ABYSS Phase 3 (R=380, cyan barrier ripples, 12 broken plates, centered singularity gradients)
+      do
+        local qCam = { x = -380, y = -260, camViewW = 920, camViewH = 518, viewW = hw, viewH = hh, baseZoom = 1 }
+        local pRim = { x = 360, y = 0, radius = 14 }
+        local bP3 = { bossId = 4, isFinalBoss = true, arenaCenterX = 0, arenaCenterY = 0, arenaRadius = 380, phase = 3, barrierContact = 0.95 }
+        love.graphics.push("all")
+        love.graphics.setScissor(hw + 2, hh + 2, hw - 4, hh - 4)
+        love.graphics.translate(hw + 2, hh + 2)
+        love.graphics.scale((hw - 4) / qCam.camViewW, (hh - 4) / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.setThemeImmediate("ABYSS")
+        abyssArena.setState(0, 0, 380, 3)
+        environment.render(qCam, 48, pRim, bP3)
+        love.graphics.pop()
+      end
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "CEMETERY + 35 BLOOD SPLATS + PERF MIST" },
+        { x = hw + 10, y = 10, lbl = "DESERT — UNCLAMPED SOIL.GLSL DUNES" },
+        { x = 10, y = hh + 10, lbl = "ABYSS FASE 2 — BARRIER RIPPLES & GRADIENTES" },
+        { x = hw + 10, y = hh + 10, lbl = "ABYSS FASE 3 — R=380 CASCATAS & PLACAS" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.85)
+        vg.fillRect(bg.x, bg.y, 336, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.85)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 336, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v7_weapons_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.015, 0.02, 0.035, 1)
+      environment.setThemeImmediate("CEMETERY")
+
+      local function drawV7Panel(ox, oy, qW, qH, setupFn)
+        local qCam = { x = -160, y = -90, camViewW = 320, camViewH = 180, viewW = hw, viewH = hh, baseZoom = 1 }
+        love.graphics.push("all")
+        love.graphics.setScissor(ox, oy, qW, qH)
+        love.graphics.translate(ox, oy)
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+        setupFn(qCam)
+        love.graphics.pop()
+      end
+
+      -- Q1 (TL): POTION flasks + Valéria purple isAlchemist puddles + generic acid puddle
+      drawV7Panel(2, 2, hw - 4, hh - 4, function(qCam)
+        local mockW = {
+          acidPuddles = {
+            { x = -78, y = 22, radius = 38, life = 190, maxLife = 220, isAlchemist = true, isEvolved = false },
+            { x = 8, y = 18, radius = 44, life = 190, maxLife = 220, isAlchemist = true, isEvolved = true },
+            { x = 96, y = 26, radius = 32, life = 45, maxLife = 220, isAlchemist = true, isEvolved = true },
+            { x = 96, y = -36, radius = 26, life = 180, maxLife = 220, isAlchemist = false, isEvolved = false },
+          },
+          bullets = {
+            { type = "POTION", x = -72, y = -36, radius = 8, angle = 0.55, isEvolved = false, trail = { { x = -84, y = -28 }, { x = -96, y = -18 }, { x = -108, y = -8 } } },
+            { type = "POTION", x = 14, y = -38, radius = 9, angle = -0.35, isEvolved = true, trail = { { x = 0, y = -32 }, { x = -14, y = -22 }, { x = -28, y = -10 } } },
+          }
+        }
+        hazardsRenderer.drawGroundHazards(mockW, 45, qCam)
+        hazardsRenderer.drawProjectiles(mockW, 45, { invisTimer = 0 })
+      end)
+
+      -- Q2 (TR): isIgnisStep residual fires + 2.5D magma fire beds
+      drawV7Panel(hw + 2, 2, hw - 4, hh - 4, function(qCam)
+        local mockW = {
+          acidPuddles = {
+            { x = -78, y = 18, radius = 38, life = 220, maxLife = 280, isFire = true, isIgnisStep = true },
+            { x = -18, y = 14, radius = 36, life = 130, maxLife = 280, isFire = true, isIgnisStep = true },
+            { x = 75, y = 16, radius = 42, life = 200, maxLife = 240, isFire = true, isIgnisStep = false },
+            { x = 12, y = -38, radius = 34, life = 175, maxLife = 240, isFire = true, isIgnisStep = false },
+          },
+          bullets = {}
+        }
+        hazardsRenderer.drawGroundHazards(mockW, 45, qCam)
+      end)
+
+      -- Q3 (BL): SWORD (normal, evolved, spectral) with trails + STAFF (normal, evolved) with flame comet ribbon
+      drawV7Panel(2, hh + 2, hw - 4, hh - 4, function(qCam)
+        local mockW = {
+          acidPuddles = {},
+          bullets = {
+            { type = "SWORD", x = -20, y = -38, radius = 6, angle = 0, isEvolved = false, isSpectral = false,
+              trail = { { x = -34, y = -38 }, { x = -48, y = -38 }, { x = -62, y = -38 }, { x = -76, y = -38 } } },
+            { type = "SWORD", x = -20, y = -4, radius = 8, angle = 0, isEvolved = true, isSpectral = false,
+              trail = { { x = -36, y = -4 }, { x = -52, y = -4 }, { x = -68, y = -4 }, { x = -84, y = -4 } } },
+            { type = "SWORD", x = -20, y = 32, radius = 8, angle = 0, isEvolved = true, isSpectral = true,
+              trail = { { x = -36, y = 32 }, { x = -52, y = 32 }, { x = -68, y = 32 }, { x = -84, y = 32 } } },
+            { type = "STAFF", x = 110, y = -28, radius = 9, angle = 0, isEvolved = false,
+              trail = { { x = 98, y = -28 }, { x = 86, y = -28 }, { x = 74, y = -28 }, { x = 62, y = -28 }, { x = 50, y = -28 }, { x = 38, y = -28 } } },
+            { type = "STAFF", x = 110, y = 26, radius = 12, angle = 0, isEvolved = true,
+              trail = { { x = 96, y = 26 }, { x = 82, y = 26 }, { x = 68, y = 26 }, { x = 54, y = 26 }, { x = 40, y = 26 }, { x = 26, y = 26 }, { x = 12, y = 26 } } },
+          }
+        }
+        hazardsRenderer.drawProjectiles(mockW, 45, { invisTimer = 0 })
+      end)
+
+      -- Q4 (BR): HAMMER_SLAM (zero gold arc) + groundCracks (Normal & Evolved) + Roland consecrated trail
+      drawV7Panel(hw + 2, hh + 2, hw - 4, hh - 4, function(qCam)
+        vg.reset()
+        groundCracks.drawDetailedGroundCracks(groundCracks.generateGroundCracks(0.1, 60, 1, false), 0.35, 1.0, 1.0)
+        vg.push()
+        vg.translate(-95, -5)
+        groundCracks.drawDetailedGroundCracks(groundCracks.generateGroundCracks(0.0, 50, 1, false), 0.35, 1.0, 0.85)
+        vg.pop()
+        vg.push()
+        vg.translate(22, 10)
+        groundCracks.drawDetailedGroundCracks(groundCracks.generateGroundCracks(-0.15, 76, 4, true), 0.35, 1.0, 0.85)
+        vg.pop()
+        local mockW = {
+          acidPuddles = {},
+          bullets = {
+            { type = "HAMMER_SLAM", x = 22, y = 10, angle = -0.15, radius = 96, isEvolved = true, life = 10, maxLife = 22 },
+          }
+        }
+        hazardsRenderer.drawProjectiles(mockW, 45, { invisTimer = 0 })
+      end)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "POTION RETORTA + POCAS ROXAS (VALERIA)" },
+        { x = hw + 10, y = 10, lbl = "IGNIS STEP RESIDUAL + MAGMA 2.5D + 3 CHAMAS" },
+        { x = 10, y = hh + 10, lbl = "SWORD CHEVRONS/TRILHAS + STAFF COMETA" },
+        { x = hw + 10, y = hh + 10, lbl = "HAMMER_SLAM SEM ARCO + GROUND CRACKS" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.85)
+        vg.fillRect(bg.x, bg.y, 336, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.85)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 336, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v8_ults_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.015, 0.02, 0.035, 1)
+      environment.setThemeImmediate("CEMETERY")
+
+      local function drawV8Panel(ox, oy, qW, qH, setupFn)
+        local qCam = { x = -180, y = -100, camViewW = 360, camViewH = 200, viewW = hw, viewH = hh, baseZoom = 1 }
+        love.graphics.push("all")
+        love.graphics.setScissor(ox, oy, qW, qH)
+        love.graphics.translate(ox, oy)
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+        setupFn(qCam)
+        love.graphics.pop()
+      end
+
+      -- Q1 (TL): Ignis Passo Igneo (drawIgnisStepGround ABOVE residual puddles) + Roland Charge Trail & Shockwave
+      drawV8Panel(2, 2, hw - 4, hh - 4, function(qCam)
+        local mockW = {
+          acidPuddles = {
+            { x = -105, y = 26, radius = 34, life = 220, maxLife = 280, isFire = true, isIgnisStep = true },
+            { x = -55, y = 22, radius = 34, life = 220, maxLife = 280, isFire = true, isIgnisStep = true },
+          }
+        }
+        hazardsRenderer.drawGroundHazards(mockW, 45, qCam)
+        vg.reset()
+        groundCracks.drawGroundCraters(-200, 200, -120, 120)
+        groundCracks.drawIgnisStepGround(-200, 200, -120, 120)
+        heroIndex.renderHeroModel("MAGE", { x = -20, y = 10, scale = 1.45, facing = 1, tFrame = 45, ignisDashDuration = 12, ignisDashVx = 15.5, ignisDashVy = 0, isDashing = true })
+        heroIndex.renderHeroModel("KNIGHT", { x = 90, y = 12, scale = 1.45, facing = 1, tFrame = 45, dashDuration = 12, dashVx = 16, dashVy = 0, isDashing = true })
+        ignisUlt.drawIgnisStepAir(-200, 200, -120, 120)
+      end)
+
+      -- Q2 (TR): Kael Shadow Phase (drawKaelPhaseGround above puddle, air echoes, hitFissures on mobs, smoke particles)
+      drawV8Panel(hw + 2, 2, hw - 4, hh - 4, function(qCam)
+        local mockW = {
+          acidPuddles = {
+            { x = -85, y = 26, radius = 30, life = 180, maxLife = 220, isAlchemist = true, isEvolved = false },
+          },
+          enemies = {
+            { x = 68, y = -14, hp = 120, maxHp = 120, radius = 15, baseType = "GOLEM", facing = -1 },
+            { x = 88, y = 18, hp = 90, maxHp = 90, radius = 14, baseType = "SHIELDED", facing = -1 },
+          }
+        }
+        hazardsRenderer.drawGroundHazards(mockW, 45, qCam)
+        vg.reset()
+        kaelUlt.drawKaelPhaseGround(-200, 200, -120, 120)
+        hordeRenderer.draw(mockW, { x = -10, y = 8 }, qCam, 45)
+        vg.reset()
+        heroIndex.renderHeroModel("ROGUE", { x = -10, y = 8, scale = 1.5, facing = 1, tFrame = 45, invisTimer = 120, isPhasing = true })
+        kaelUlt.drawKaelPhaseAir(-200, 200, -120, 120)
+      end)
+
+      -- Q3 (BL): Kragdor Roar 220px + drawAffliction on mobs (shatter, 3 claw marks/flank, ancestral seal, stun ring)
+      drawV8Panel(2, hh + 2, hw - 4, hh - 4, function(qCam)
+        local mockW = {
+          enemies = {
+            { x = -85, y = -18, hp = 120, maxHp = 120, radius = 14, baseType = "ZOMBIE", facing = 1, isVulnerable = true, vulnerableTimer = 165, roarMarkTimer = 165, stunTimer = 80 },
+            { x = 85, y = -14, hp = 240, maxHp = 240, radius = 16, baseType = "GOLEM", facing = -1, isElite = true, isVulnerable = true, vulnerableTimer = 172, roarMarkTimer = 172, stunTimer = 85 },
+            { x = 72, y = 38, hp = 110, maxHp = 110, radius = 14, baseType = "SHIELDED", facing = -1, isVulnerable = true, vulnerableTimer = 155, roarMarkTimer = 155, stunTimer = 70 },
+          }
+        }
+        vg.reset()
+        kragdorUlt.drawRoar(0, 8, 12, 130)
+        hordeRenderer.draw(mockW, { x = 0, y = 8 }, qCam, 45)
+        vg.reset()
+        heroIndex.renderHeroModel("BARBARIAN", { x = 0, y = 8, scale = 1.45, facing = 1, tFrame = 45, berserkTimer = 225, isBerserk = true })
+      end)
+
+      -- Q4 (BR): Valeria Volatile Reagent (5 radial potions + Necrotic Effervescence secondary puddles)
+      drawV8Panel(hw + 2, hh + 2, hw - 4, hh - 4, function(qCam)
+        local mockW = {
+          acidPuddles = {
+            { x = -92, y = 24, radius = 40, life = 190, maxLife = 220, isAlchemist = true, isEvolved = true },
+            { x = 88, y = 26, radius = 24, life = 110, maxLife = 120, isAlchemist = true, isEvolved = true },
+            { x = 55, y = -28, radius = 24, life = 100, maxLife = 120, isAlchemist = true, isEvolved = false },
+          },
+          bullets = {
+            { type = "POTION", x = -54, y = -30, radius = 8, angle = -0.3, isEvolved = true, trail = { { x = -38, y = -18 }, { x = -22, y = -6 } } },
+            { type = "POTION", x = 58, y = -18, radius = 8, angle = 0.4, isEvolved = true, trail = { { x = 40, y = -8 }, { x = 22, y = 0 } } },
+            { type = "POTION", x = -6, y = -48, radius = 8, angle = 0.2, isEvolved = true, trail = { { x = -3, y = -30 }, { x = -1, y = -14 } } },
+          }
+        }
+        hazardsRenderer.drawGroundHazards(mockW, 45, qCam)
+        vg.reset()
+        heroIndex.renderHeroModel("ALCHEMIST", { x = 0, y = 12, scale = 1.5, facing = 1, tFrame = 45, alchemistSkillTimer = 270, isAlchemistSkill = true, evolvedPotion = true })
+        hazardsRenderer.drawProjectiles(mockW, 45, { invisTimer = 0 })
+      end)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "IGNIS PASSO IGNEO (GROUND > POCAS) + ROLAND" },
+        { x = hw + 10, y = 10, lbl = "KAEL MANTO + FISSURAS IMPACTO + ECOS" },
+        { x = 10, y = hh + 10, lbl = "KRAGDOR RUGIDO + DRAWAFFLICTION (GARRAS/SELO)" },
+        { x = hw + 10, y = hh + 10, lbl = "VALERIA REAGENTE + EFERVESCENCIA ROXA R=24" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.85)
+        vg.fillRect(bg.x, bg.y, 354, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.85)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 354, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v9_death_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.015, 0.02, 0.035, 1)
+      environment.setThemeImmediate("VAMPIRE")
+
+      local function drawV9Panel(ox, oy, qW, qH, stepCount, isGameOverPanel)
+        local dW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = false })
+        local p = { x = 0, y = 0, facing = 1, radius = 14, characterKey = "KNIGHT" }
+        dW.enemies = {
+          { x = -92, y = -28, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", facing = 1 },
+          { x = 88, y = -24, hp = 90, maxHp = 90, radius = 14, baseType = "BAT", facing = -1 },
+          { x = 76, y = 42, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", facing = -1 },
+        }
+        dW.bullets = {
+          { type = "SWORD", x = -54, y = 26, radius = 6, angle = 0.2 },
+        }
+        local qCam
+        qCam = {
+          x = -140, y = -80, viewW = qW, viewH = qH, baseZoom = qW / 280, zoom = qW / 280,
+          camViewW = 280, camViewH = 160,
+          cinematic = { isCinematic = false, letterboxProgress = 0 },
+          setZoom = function(z)
+            qCam.zoom = z
+            qCam.camViewW = qCam.viewW / z
+            qCam.camViewH = qCam.viewH / z
+          end,
+          resetZoom = function() qCam.setZoom(qCam.baseZoom) end,
+          triggerShake = function() end,
+          decayShake = function() end,
+        }
+        math.randomseed(42)
+        deathAnimation.start(dW, p, qCam, nil)
+        for _ = 1, stepCount do
+          if not deathAnimation.isActive(dW) then break end
+          deathAnimation.update(dW, p, qCam, 1.0, nil)
+        end
+        if isGameOverPanel then
+          dW.isGameOver = true
+        end
+
+        love.graphics.push("all")
+        love.graphics.setScissor(ox, oy, qW, qH)
+        love.graphics.translate(ox, oy)
+        love.graphics.push()
+        love.graphics.scale(qCam.zoom, qCam.zoom)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, p, nil)
+        hordeRenderer.draw(dW, p, qCam, 45)
+        vg.reset()
+        local isDying = deathAnimation.isActive(dW)
+        local fp = isDying and dW.deathSeq.fallProgress or (dW.isGameOver and 1.0 or 0)
+        local ep = isDying and dW.deathSeq.evaporateProgress or 0
+        heroIndex.renderHeroModel("KNIGHT", {
+          x = p.x, y = p.y, facing = 1, scale = 1,
+          isDying = true, fallProgress = fp, evaporateProgress = ep,
+          soulColor = deathAnimation.HERO_SOUL_PALETTES.KNIGHT.primary,
+          isMoving = false, tFrame = 0,
+        })
+        deathAnimation.drawWorld(dW)
+        hazardsRenderer.drawProjectiles(dW, 45, p)
+        love.graphics.pop()
+
+        -- Panel screen overlay: spotlight + 4-stop nova flash + local letterbox
+        deathAnimation.drawScreenOverlay(dW, qW, qH)
+        local lb = qCam.cinematic.letterboxProgress or 0
+        if lb > 0.005 then
+          local barH = math.floor(qH * 0.11 * lb)
+          love.graphics.setColor(0, 0, 0, 1)
+          love.graphics.rectangle("fill", 0, 0, qW, barH)
+          love.graphics.rectangle("fill", 0, qH - barH, qW, barH)
+          love.graphics.setColor(241 / 255, 196 / 255, 15 / 255, 0.65 * lb)
+          love.graphics.setLineWidth(1.5)
+          love.graphics.line(0, barH, qW, barH)
+          love.graphics.line(0, qH - barH, qW, qH - barH)
+        end
+        love.graphics.pop()
+      end
+
+      -- Q1 (TL): 5 Faithful Fallen Weapons enlarged on dark stone strip
+      love.graphics.push("all")
+      love.graphics.setScissor(2, 2, hw - 4, hh - 4)
+      love.graphics.translate(2, 2)
+      love.graphics.setColor(0.04, 0.04, 0.07, 1)
+      love.graphics.rectangle("fill", 0, 0, hw - 4, hh - 4)
+      local heroesList = { "KNIGHT", "BARBARIAN", "MAGE", "ALCHEMIST", "ROGUE" }
+      for hi, hk in ipairs(heroesList) do
+        local cx = (hi - 0.5) * ((hw - 4) / 5)
+        local cy = (hh - 4) * 0.52
+        love.graphics.setColor(1, 1, 1, 0.08)
+        love.graphics.rectangle("line", cx - 50, cy - 55, 100, 110, 6, 6)
+        deathAnimation.drawFallenWeaponPreview(hk, cx, cy, 0.72, 1.0, 2.6)
+        love.graphics.setFont(theme.font("cinzel", 11, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.printf(hk, cx - 50, cy + 64, 100, "center")
+      end
+      love.graphics.pop()
+
+      -- Q2 (TR): EVAPORATE (t=84)
+      drawV9Panel(hw + 2, 2, hw - 4, hh - 4, 84, false)
+      -- Q3 (BL): TRANSITION Nova Flash + 28 sparks + dual shockwaves (t=136)
+      drawV9Panel(2, hh + 2, hw - 4, hh - 4, 136, false)
+      -- Q4 (BR): Game Over Persistence (t=170, fallen hero, weapon, spotlight & letterbox kept)
+      drawV9Panel(hw + 2, hh + 2, hw - 4, hh - 4, 170, true)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "5 ARMAS CAIDAS FIEIS (ROLAND/KRAGDOR/IGNIS/VALERIA/KAEL)" },
+        { x = hw + 10, y = 10, lbl = "EVAPORATE (GLOW ALMA + PARTICULAS + MOB FADE + SPOTLIGHT)" },
+        { x = 10, y = hh + 10, lbl = "TRANSITION (FLASH NOVA 4-PARADAS + 28 SPARKS + ONDAS 0.65)" },
+        { x = hw + 10, y = hh + 10, lbl = "PERSISTENCIA GAME OVER (ZOOM + LETTERBOX + SPOTLIGHT 0.85)" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.85)
+        vg.fillRect(bg.x, bg.y, 412, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.85)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 412, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v10_horde_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.02, 0.025, 0.04, 1)
+      environment.setThemeImmediate("CEMETERY")
+
+      local function drawV10Panel(ox, oy, qW, qH, bgFn, drawFn)
+        local qCam = { x = -220, y = -124, camViewW = 440, camViewH = 248, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+        love.graphics.push("all")
+        love.graphics.setScissor(ox, oy, qW, qH)
+        love.graphics.translate(ox, oy)
+        if bgFn then
+          bgFn(qW, qH, qCam)
+        else
+          love.graphics.setColor(0.055, 0.06, 0.095, 1)
+          love.graphics.rectangle("fill", 0, 0, qW, qH)
+        end
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        drawFn(qCam)
+        love.graphics.pop()
+        love.graphics.pop()
+      end
+
+      -- Q1 (TL): HitFlash faithful (#0c101a outline + #c8e5ff shade + #ffffff body) + Mimic Sleep/Awake + Banshee Decoy
+      drawV10Panel(2, 2, hw - 4, hh - 4, nil, function(qCam)
+        local qW = {
+          enemies = {
+            -- Row 1: Normal vs HitFlash pairs
+            { x = -175, y = -36, hp = 90, maxHp = 90, radius = 16, baseType = "ZOMBIE", variant = 0, facing = 1, hitFlash = 0 },
+            { x = -125, y = -36, hp = 90, maxHp = 90, radius = 16, baseType = "ZOMBIE", variant = 0, facing = 1, hitFlash = 7 },
+            { x = -60,  y = -36, hp = 90, maxHp = 90, radius = 18, baseType = "SHIELDED", facing = 1, hitFlash = 0, shieldHp = 35 },
+            { x = -8,   y = -36, hp = 90, maxHp = 90, radius = 18, baseType = "SHIELDED", facing = 1, hitFlash = 7, shieldHp = 35 },
+            { x = 62,   y = -36, hp = 90, maxHp = 90, radius = 22, baseType = "GOLEM", facing = 1, hitFlash = 0 },
+            { x = 122,  y = -36, hp = 90, maxHp = 90, radius = 22, baseType = "GOLEM", facing = 1, hitFlash = 7 },
+            { x = 176,  y = -36, hp = 90, maxHp = 90, radius = 10, baseType = "BAT", facing = 1, hitFlash = 7 },
+            -- Row 2: Miniboss HitFlash + CURSED_CHEST sleep/awake + MIRROR_BANSHEE real/decoy
+            { x = -160, y = 44, hp = 400, maxHp = 400, radius = 22, baseType = "BLOOD_GARGOYLE", isMiniBoss = true, facing = 1, hitFlash = 7 },
+            { x = -72,  y = 44, hp = 400, maxHp = 400, radius = 24, baseType = "CHAOS_HERALD", isMiniBoss = true, facing = 1, hitFlash = 7 },
+            { x = 18,   y = 46, hp = 90, maxHp = 90, radius = 18, baseType = "CURSED_CHEST", isAwakeMimic = false, facing = 1 },
+            { x = 76,   y = 46, hp = 90, maxHp = 90, radius = 18, baseType = "CURSED_CHEST", isAwakeMimic = true, facing = 1 },
+            { x = 136,  y = 46, hp = 90, maxHp = 90, radius = 15, baseType = "MIRROR_BANSHEE", isDecoy = false, facing = 1 },
+            { x = 182,  y = 46, hp = 90, maxHp = 90, radius = 15, baseType = "MIRROR_BANSHEE", isDecoy = true, facing = 1 },
+          }
+        }
+        hordeRenderer.draw(qW, { x = 0, y = 0 }, qCam, 45)
+      end)
+
+      -- Q2 (TR): Live Procedural Overlays on Common Mobs
+      drawV10Panel(hw + 2, 2, hw - 4, hh - 4, function(qW, qH, qCam)
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+        love.graphics.pop()
+      end, function(qCam)
+        local qW = {
+          enemies = {
+            { x = -165, y = -48, hp = 90, maxHp = 90, radius = 15, baseType = "SNIPER_CULTIST", facing = 1, sniperCharge = 0.85, sniperAimAngle = 0.15 },
+            { x = -45,  y = -48, hp = 90, maxHp = 90, radius = 17, baseType = "FORGE_PYREGUARD", facing = 1, flameState = "firing", flameAngle = 0.2 },
+            { x = 110,  y = -48, hp = 90, maxHp = 90, radius = 15, baseType = "SHOOTER", facing = 1, shootTimer = 100, aimAngle = 0.08 },
+            { x = -160, y = 44,  hp = 90, maxHp = 90, radius = 16, baseType = "NECRO", facing = 1, shadowBoltTimer = 112, summonTimer = 135, aimAngle = -0.1 },
+            { x = -72,  y = 44,  hp = 90, maxHp = 90, radius = 13, baseType = "STALKER", facing = 1, dashState = "aim", dashTimer = 12, dashWindupMax = 30 },
+            { x = 18,   y = 44,  hp = 35, maxHp = 100, radius = 22, baseType = "GOLEM", facing = 1 },
+            { x = 96,   y = 44,  hp = 90, maxHp = 90, radius = 14, baseType = "EXPLODER", facing = 1, fuseState = "FUSE", fuseTimer = 16 },
+            { x = 166,  y = 44,  hp = 90, maxHp = 90, radius = 17, baseType = "SHIELDED", facing = 1, shieldHp = 30, shieldBlockFlash = 8 },
+          }
+        }
+        hordeRenderer.draw(qW, { x = 96, y = 90 }, qCam, 45)
+      end)
+
+      -- Q3 (BL): Miniboss Special Variants & Live Parts
+      drawV10Panel(2, hh + 2, hw - 4, hh - 4, nil, function(qCam)
+        local qW = {
+          enemies = {
+            { x = -148, y = -28, hp = 260, maxHp = 800, radius = 28, baseType = "CHAOS_HERALD", isMiniBoss = true, enraged = true, actionState = "STRIKE", currentSkill = "CHAOS_SPIRAL", spiralAngle = 0.4, aimAngle = 0.3, facing = 1 },
+            { x = -48,  y = -28, hp = 500, maxHp = 800, radius = 24, baseType = "BLOOD_GARGOYLE", isMiniBoss = true, isStoneForm = true, actionState = "RECOVERY", facing = 1 },
+            { x = 52,   y = -28, hp = 500, maxHp = 800, radius = 24, baseType = "BLOOD_GARGOYLE", isMiniBoss = true, isAirborne = true, elevZ = 22, actionState = "CHASE", facing = -1 },
+            { x = 152,  y = -28, hp = 500, maxHp = 800, radius = 24, baseType = "ARTILLERY_MECH", isMiniBoss = true, isSiegeMode = true, actionState = "WINDUP", currentSkill = "SIEGE_BURST", aimAngle = 0.25, facing = 1 },
+            { x = -132, y = 58,  hp = 500, maxHp = 800, radius = 22, baseType = "FIRE_INCINERATOR", isMiniBoss = true, isFlamethrowing = true, actionState = "STRIKE", aimAngle = 0.0, facing = 1 },
+            { x = -12,  y = 58,  hp = 500, maxHp = 800, radius = 25, baseType = "VOID_PRECURSOR", isMiniBoss = true, actionState = "STRIKE", currentSkill = "EVENT_HORIZON", beamAngle = 0.0, facing = 1 },
+            { x = 122,  y = 58,  hp = 500, maxHp = 800, radius = 28, baseType = "RUST_COLOSSUS", isMiniBoss = true, actionState = "WINDUP", currentSkill = "BOULDER_TOSS", castProgress = 0.85, facing = -1 },
+          }
+        }
+        hordeRenderer.draw(qW, { x = 0, y = 0 }, qCam, 45)
+      end)
+
+      -- Q4 (BR): All 22 Enemy Bullet Archetypes + SOUL_SCYTHE (Outbound & Returning)
+      drawV10Panel(hw + 2, hh + 2, hw - 4, hh - 4, nil, function(qCam)
+        local bTypes = {
+          "REAPER_SOUL_ORB", "ASTRAL_SCYTHE_SHARD", "TECH", "FIRE_SHRAPNEL", "BASALT_LANCE", "CHAOS",
+          "ABYSSAL_BOLT", "COSMIC_BOLT", "VAMPIRE_BAT", "BLOOD_ORB", "BLOOD_CLAW", "BLOOD_DAGGER",
+          "SHADOW_ORB", "ACID_SPIT", "SNIPER_ARROW", "CHAIN_HOOK", "WEB_COCOON", "THORN_SPIKE",
+          "SWARM_HORNET", "BLOOD", "BOULDER", "DEFAULT",
+        }
+        local bullets = {}
+        for idx, bt in ipairs(bTypes) do
+          local col = (idx - 1) % 6
+          local row = math.floor((idx - 1) / 6)
+          local bx = -175 + col * 68
+          local by = -56 + row * 40
+          bullets[#bullets + 1] = {
+            x = bx, y = by, vx = 4, vy = 0, radius = (bt == "BOULDER" and 11 or 6.5),
+            life = (bt == "BOULDER" and 112 or 60), maxLife = 120, bulletType = bt, kind = bt,
+            parentX = bx - 22, parentY = by + 6,
+          }
+        end
+        local bW = {
+          enemyBullets = bullets,
+          bossProjectiles = {
+            { type = "SOUL_SCYTHE", x = 112, y = 66, radius = 20, angle = 0.35, isReturning = false },
+            { type = "SOUL_SCYTHE", x = 172, y = 66, radius = 20, angle = -0.35, isReturning = true },
+          }
+        }
+        hazardsRenderer.drawProjectiles(bW, 45, { invisTimer = 0 })
+      end)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "HITFLASH (#0c101a + #c8e5ff) + MIMIC + DECOY 0.42" },
+        { x = hw + 10, y = 10, lbl = "CAMADAS VIVAS (SNIPER/PYRE/SHOOTER/NECRO/STALKER/GOLEM)" },
+        { x = 10, y = hh + 10, lbl = "MINIBOSSES (CHAOS 6-BRACOS/GARGOYLE/MECH/INCI/VOID/RUST)" },
+        { x = hw + 10, y = hh + 10, lbl = "22 ENEMY BULLETS + ABYSSAL_BOLT + SOUL_SCYTHE (IDA/VOLTA)" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.85)
+        vg.fillRect(bg.x, bg.y, 412, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.85)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 412, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v11_decorators_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.02, 0.025, 0.04, 1)
+      environment.setThemeImmediate("CEMETERY")
+      environment.clearBloodSplats()
+
+      local function drawV11Panel(ox, oy, qW, qH, bgFn, drawFn)
+        local qCam = { x = -220, y = -124, camViewW = 440, camViewH = 248, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+        love.graphics.push("all")
+        love.graphics.setScissor(ox, oy, qW, qH)
+        love.graphics.translate(ox, oy)
+        if bgFn then
+          bgFn(qW, qH, qCam)
+        else
+          love.graphics.setColor(0.06, 0.07, 0.095, 1)
+          love.graphics.rectangle("fill", 0, 0, qW, qH)
+        end
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        drawFn(qCam)
+        love.graphics.pop()
+        love.graphics.pop()
+      end
+
+      -- Q1 (TL): Miniboss threatGlyph + Cinzel names (normal/enraged/stone) + amber/red/gray HP bar + cyan Cast Bar
+      drawV11Panel(2, 2, hw - 4, hh - 4, function(qW, qH, qCam)
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+        love.graphics.pop()
+      end, function(qCam)
+        local qW = {
+          enemies = {
+            { x = -148, y = 20, hp = 640, maxHp = 800, radius = 26, baseType = "SEISMIC_SMASHER", name = "Demolidor Sísmico", isMiniBoss = true, enraged = false, actionState = "CHASE", facing = 1 },
+            { x = 0,    y = 20, hp = 280, maxHp = 800, radius = 28, baseType = "CHAOS_HERALD", name = "Ciclope do Caos", isMiniBoss = true, enraged = true, actionState = "WINDUP", castProgress = 0.55, windupAngle = 0.35, facing = 1 },
+            { x = 148,  y = 20, hp = 480, maxHp = 800, radius = 24, baseType = "BLOOD_GARGOYLE", name = "Gárgula de Sangue", isMiniBoss = true, isStoneForm = true, actionState = "WINDUP", castProgress = 0.45, windupAngle = 0.35, facing = -1 },
+          }
+        }
+        hordeRenderer.draw(qW, { x = 0, y = 0, radius = 14 }, qCam, 45)
+      end)
+
+      -- Q2 (TR): Combat Telegraphs (WINDUP 55% / 90% white border / STRIKE 3.6px / vertical bar), emerge (worm vs zombie), leap & splash, radial charge
+      drawV11Panel(hw + 2, 2, hw - 4, hh - 4, function(qW, qH, qCam)
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+        love.graphics.pop()
+      end, function(qCam)
+        local qW = {
+          enemies = {
+            { x = -150, y = -36, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", combatState = "WINDUP", attackWindupFrames = 20, attackTimer = 9, attackAngle = 0.2, facing = 1 },
+            { x = -35,  y = -36, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", combatState = "WINDUP", attackWindupFrames = 20, attackTimer = 2, attackAngle = 0.15, facing = 1 },
+            { x = 90,   y = -36, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", combatState = "STRIKE", attackAngle = 0.0, facing = 1 },
+            { x = -168, y = 56,  hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", emergeTimer = 20, emergeDuration = 34, facing = 1 },
+            { x = -88,  y = 56,  hp = 90, maxHp = 90, radius = 14, baseType = "SPLITTER", isCrawler = true, emergeTimer = 18, emergeDuration = 34, facing = 1 },
+            { x = -8,   y = 66,  hp = 90, maxHp = 90, radius = 10, baseType = "SPLITTER_MINI", isCrawler = true, leapState = "windup", leapTimer = 7, leapDuration = 12, leapAngle = -0.82, leapSpeed = 4.2, facing = 1 },
+            { x = 86,   y = 56,  hp = 90, maxHp = 90, radius = 10, baseType = "SPLITTER_MINI", isCrawler = true, landingSplashTimer = 10, facing = 1 },
+            { x = 158,  y = 56,  hp = 90, maxHp = 90, radius = 20, baseType = "GOLEM", isCharging = true, chargeWindupTimer = 14, chargeWindupMax = 35, chargeAngle = 0.0, facing = 1 },
+          }
+        }
+        hordeRenderer.draw(qW, { x = 0, y = 0, radius = 14 }, qCam, 45)
+      end)
+
+      -- Q3 (BL): Elite crowns by eliteMod, stun spheres, [ ] vulnerability, Kragdor affliction, 1/2/3 24x24 status icons (NO body tints!), SHIELDED (no blue arc)
+      drawV11Panel(2, hh + 2, hw - 4, hh - 4, nil, function(qCam)
+        local qW = {
+          enemies = {
+            { x = -165, y = -28, hp = 90, maxHp = 90, radius = 16, baseType = "ZOMBIE", isElite = true, eliteMod = "HASTE", facing = 1 },
+            { x = -98,  y = -28, hp = 90, maxHp = 90, radius = 16, baseType = "ZOMBIE", isElite = true, eliteMod = "TOXIC", facing = 1 },
+            { x = -30,  y = -28, hp = 90, maxHp = 90, radius = 16, baseType = "ZOMBIE", isElite = true, eliteMod = "FROST", facing = 1 },
+            { x = 38,   y = -28, hp = 90, maxHp = 90, radius = 16, baseType = "ZOMBIE", isElite = true, facing = 1 },
+            { x = 112,  y = -28, hp = 90, maxHp = 90, radius = 16, baseType = "SHIELDED", shieldHp = 35, facing = 1 },
+            { x = 172,  y = -28, hp = 90, maxHp = 90, radius = 16, baseType = "ZOMBIE", stunTimer = 40, facing = 1 },
+            { x = -150, y = 52,  hp = 90, maxHp = 90, radius = 16, baseType = "ZOMBIE", isVulnerable = true, vulnerableTimer = 90, facing = 1 },
+            { x = -72,  y = 52,  hp = 90, maxHp = 90, radius = 16, baseType = "GOLEM", roarMarkTimer = 140, isVulnerable = true, vulnerableTimer = 140, facing = 1 },
+            { x = 18,   y = 52,  hp = 90, maxHp = 90, radius = 15, baseType = "ZOMBIE", acidBurnTimer = 60, facing = 1 },
+            { x = 92,   y = 52,  hp = 90, maxHp = 90, radius = 15, baseType = "ZOMBIE", fireBurnTimer = 60, freezeTimer = 60, facing = 1 },
+            { x = 168,  y = 52,  hp = 90, maxHp = 90, radius = 15, baseType = "ZOMBIE", isElite = true, eliteMod = "HASTE", acidBurnTimer = 60, fireBurnTimer = 60, freezeTimer = 60, facing = 1 },
+          }
+        }
+        hordeRenderer.draw(qW, { x = 0, y = 0, radius = 14 }, qCam, 45)
+      end)
+
+      -- Q4 (BR): 1:1 Procedural Deaths BELOW live mob (fall / crumble / burst / dissolve + residue materials + dying miniboss threatGlyph)
+      drawV11Panel(hw + 2, hh + 2, hw - 4, hh - 4, nil, function(qCam)
+        local qW = {
+          enemies = {
+            -- Live mob standing over corpses to verify Z-order (corpses strictly underneath!)
+            { x = -140, y = 32, hp = 90, maxHp = 90, radius = 16, baseType = "ZOMBIE", facing = 1 },
+          },
+          dyingEnemies = {
+            -- Row 1: fall (ZOMBIE, BAT), crumble (GOLEM, SHIELDED), burst (EXPLODER)
+            { x = -145, y = -28, radius = 16, baseType = "ZOMBIE", facing = 1, timer = 22, maxTimer = 52, rot = -0.2, hitAngle = 0.2 },
+            { x = -72,  y = -28, radius = 10, baseType = "BAT", facing = 1, timer = 20, maxTimer = 42, rot = 0.3, hitAngle = 0.4 },
+            { x = 8,    y = -28, radius = 22, baseType = "GOLEM", facing = 1, timer = 32, maxTimer = 72, rot = 0, hitAngle = 0.1 },
+            { x = 92,   y = -28, radius = 18, baseType = "SHIELDED", facing = -1, timer = 30, maxTimer = 68, rot = 0.15, hitAngle = -0.2 },
+            { x = 165,  y = -28, radius = 15, baseType = "EXPLODER", facing = 1, timer = 22, maxTimer = 48, rot = 0, hitAngle = 0.0, explodedNaturally = false },
+            -- Row 2: corpse directly below live zombie, dissolve (RUNE_SCRIBE), burst (SPLITTER), dying miniboss (CHAOS_HERALD)
+            { x = -140, y = 42,  radius = 18, baseType = "GOLEM", facing = 1, timer = 36, maxTimer = 72, rot = 0, hitAngle = 0.3 },
+            { x = -48,  y = 48,  radius = 16, baseType = "RUNE_SCRIBE", facing = 1, timer = 26, maxTimer = 66, rot = 0, hitAngle = 0.2 },
+            { x = 42,   y = 48,  radius = 16, baseType = "SPLITTER", isCrawler = true, facing = 1, timer = 22, maxTimer = 54, moveAngle = 0.4, hitAngle = 0.4 },
+            { x = 142,  y = 48,  radius = 28, baseType = "CHAOS_HERALD", isMiniBoss = true, enraged = true, facing = 1, timer = 48, maxTimer = 120, rot = 0.08, hitAngle = 0.1 },
+          }
+        }
+        hordeRenderer.draw(qW, { x = 0, y = 0, radius = 14 }, qCam, 45)
+      end)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "MINIBOSS: THREATGLYPH + CINZEL + BARRA HP/CAST" },
+        { x = hw + 10, y = 10, lbl = "TELEGRAFIAS, EMERGENCIA, SALTO, SPLASH & CARGA" },
+        { x = 10, y = hh + 10, lbl = "ELITES, STUN, [ ], KRAGDOR & 3 ICONES 24x24" },
+        { x = hw + 10, y = hh + 10, lbl = "MORTES 1:1 ABAIXO DOS VIVOS (FALL/CRUMBLE/BURST/DISSOLVE)" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.85)
+        vg.fillRect(bg.x, bg.y, 430, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.85)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 430, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v12_pickups_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.02, 0.025, 0.04, 1)
+      environment.setThemeImmediate("HIGHLANDS")
+      environment.clearBloodSplats()
+
+      local function drawV12Panel(ox, oy, qW, qH, camW, camH, bgFn, drawFn)
+        local qCam = { x = -camW * 0.5, y = -camH * 0.5, camViewW = camW, camViewH = camH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+        love.graphics.push("all")
+        love.graphics.setScissor(ox, oy, qW, qH)
+        love.graphics.translate(ox, oy)
+        if bgFn then
+          bgFn(qW, qH, qCam)
+        else
+          love.graphics.setColor(0.055, 0.065, 0.09, 1)
+          love.graphics.rectangle("fill", 0, 0, qW, qH)
+        end
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        drawFn(qCam)
+        love.graphics.pop()
+        love.graphics.pop()
+      end
+
+      -- Q1 (TL): 4-Tier Gems + 3 Drops (HEART/MAGNET/CLOCK) + Props (normal/hitFlash) + 3x3 Particles + Damage Numbers
+      drawV12Panel(2, 2, hw - 4, hh - 4, 440, 248, function(qW, qH, qCam)
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+        love.graphics.pop()
+      end, function(qCam)
+        local qW = {
+          gems = {
+            { x = -150, y = -30, value = 2, tier = 1, color = "#00d2d3", radius = 3.5, isSuper = false, pulseOffset = 0 },
+            { x = -70,  y = -30, value = 4, tier = 2, color = "#2ecc71", radius = 5.0, isSuper = false, pulseOffset = 0.5 },
+            { x = 20,   y = -30, value = 15, tier = 3, color = "#f1c40f", radius = 6.5, isSuper = false, pulseOffset = 1.0 },
+            { x = 125,  y = -30, value = 80, tier = 4, color = "#e056fd", radius = 10.5, isSuper = true, pulseOffset = 1.4 },
+          },
+          drops = {
+            { x = -135, y = 42, kind = "HEART", life = 900 },
+            { x = -65,  y = 42, kind = "MAGNET", life = 900 },
+            { x = 5,    y = 42, kind = "CLOCK", life = 900 },
+          },
+          worldProps = {},
+          particles = {
+            { x = 155, y = 32, color = "#bdc3c7" }, { x = 165, y = 42, color = "#f1c40f" },
+            { x = 172, y = 26, color = "#e74c3c" }, { x = 160, y = 50, color = "#00d2d3" },
+            { x = 178, y = 48, color = "#bdc3c7" },
+          },
+          damageTexts = {
+            { x = -100, y = 84, text = "112", color = "#ffffff", isCrit = false, life = 26, maxLife = 30 },
+            { x = 0,    y = 82, text = "168!", color = "#f1c40f", isCrit = true, life = 34, maxLife = 38 },
+            { x = 110,  y = 84, text = "CONGELADO!", color = "#3498db", isCrit = true, life = 34, maxLife = 38 },
+          },
+        }
+        pickupsRenderer.drawPropsDropsChests(qW, 45, qCam)
+        pickupsRenderer.drawGems(qW, 45, qCam)
+        pickupsRenderer.drawOverlayFX(qW, fonts.outfit11)
+      end)
+
+      -- Q2 (TR): 2.5D Tiered Chests (BOSS / MINI_BOSS / LEGENDARY_ALTAR / Airborne z=-24) + Orbiting Gradient Arrows
+      drawV12Panel(hw + 2, 2, hw - 4, hh - 4, 440, 248, nil, function(qCam)
+        local pMock = { x = 0, y = 48, radius = 14 }
+        local qW = {
+          chests = {
+            { x = -140, y = -32, tier = "BOSS", radius = 18, isResting = true, z = 0, pulseOffset = 0 },
+            { x = -48,  y = -32, tier = "MINI_BOSS", radius = 15, isResting = true, z = 0, pulseOffset = 0.8 },
+            { x = 48,   y = -32, tier = "LEGENDARY_ALTAR", radius = 18, isResting = true, z = 0, pulseOffset = 1.6 },
+            { x = 142,  y = -24, tier = "BOSS", radius = 18, isResting = false, z = -26, pulseOffset = 0 },
+          }
+        }
+        pickupsRenderer.drawPropsDropsChests(qW, 45, qCam)
+        love.graphics.setColor(0.25, 0.28, 0.36, 0.6)
+        love.graphics.circle("line", pMock.x, pMock.y, 14)
+        pickupsRenderer.drawPlayerChestArrows(qW, pMock, 45)
+      end)
+
+      -- Q3 (BL): Blood Altar SPAWNED (channeling 55% + dynamic i18n prompt card + helix beam + chalice + crystal)
+      drawV12Panel(2, hh + 2, hw - 4, hh - 4, 520, 293, function(qW, qH, qCam)
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+        love.graphics.pop()
+      end, function()
+        local qW = {
+          activeBloodAltar = {
+            x = 0, y = 32, state = "SPAWNED", ritualRadius = 190, interactRadius = 65,
+            channelProgress = 0.55, runesAngle = 0.4, timer = 10.0, maxTimer = 10.0, fadeAlpha = 1.0,
+          }
+        }
+        bloodAltarRenderer.draw(qW, { x = 22, y = 40 }, 45, fonts)
+      end)
+
+      -- Q4 (BR): Blood Altar ACTIVE (climax/warning + clock arc + out-of-bounds tether + inward edge radar badges!)
+      drawV12Panel(hw + 2, hh + 2, hw - 4, hh - 4, 560, 315, nil, function(qCam)
+        local pOut = { x = -225, y = 42, radius = 14 }
+        local qW = {
+          activeBloodAltar = {
+            x = 20, y = 26, state = "ACTIVE", ritualRadius = 190, interactRadius = 65,
+            runesAngle = 0.8, timer = 2.6, maxTimer = 10.0, isWarning = false, fadeAlpha = 1.0,
+          },
+          chests = {
+            { x = 680, y = -90, tier = "BOSS" },
+            { x = -650, y = -160, tier = "MINI_BOSS" },
+          },
+          enemies = {
+            { x = 20, y = 580, isMiniBoss = true, hp = 500, color = "#e74c3c" },
+          }
+        }
+        bloodAltarRenderer.draw(qW, pOut, 45, fonts)
+        love.graphics.setColor(1, 0.85, 0.25, 0.9)
+        love.graphics.circle("fill", pOut.x, pOut.y, 7)
+        love.graphics.push()
+        love.graphics.translate(qCam.x, qCam.y)
+        pickupsRenderer.drawScreenRadar(qW, pOut, qCam, qCam.camViewW, qCam.camViewH, 45)
+        love.graphics.pop()
+      end)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "GEMAS 4 TIERS + DROPS + PROPS + PARTICULAS 3x3 + DANO" },
+        { x = hw + 10, y = 10, lbl = "BAUS 2.5D (6 GOD RAYS / QUIQUE Z) + SETAS DEGRADE" },
+        { x = 10, y = hh + 10, lbl = "ALTAR SPAWNED (HELICE/CALICE/CRISTAL/PROMPT i18n)" },
+        { x = hw + 10, y = hh + 10, lbl = "ALTAR ACTIVE (CLIMAX/TETHER/RADAR SEM CORTE)" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.85)
+        vg.fillRect(bg.x, bg.y, 430, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.85)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 430, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v13_boss1_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.02, 0.015, 0.03, 1)
+      environment.setThemeImmediate("VAMPIRE")
+      environment.clearBloodSplats()
+      local vl = bossRegistry.getBossModule(1)
+
+      local function drawV13Panel(ox, oy, qW, qH, viewW, viewH, drawFn)
+        local qCam = { x = -viewW * 0.5, y = -viewH * 0.5, camViewW = viewW, camViewH = viewH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+        love.graphics.push("all")
+        love.graphics.setScissor(ox, oy, qW, qH)
+        love.graphics.translate(ox, oy)
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+        drawFn(qCam)
+        love.graphics.pop()
+        love.graphics.pop()
+      end
+
+      -- Q1 (TL): 4-Act SPAWN_INTRO progression (Act 1 rift, Act 2 column + 14 bats, Act 3 unfold, Act 4 roar)
+      drawV13Panel(2, 2, hw - 4, hh - 4, 720, 405, function()
+        local acts = {
+          { x = -255, t = 270 },
+          { x = -85,  t = 190 },
+          { x = 85,   t = 110 },
+          { x = 255,  t = 35 },
+        }
+        for _, a in ipairs(acts) do
+          vl.draw({ bossId = 1, x = a.x, y = 24, radius = 38, facing = -1, actionState = "SPAWN_INTRO", introTimer = a.t, introDuration = 300 }, 45, nil)
+        end
+      end)
+
+      -- Q2 (TR): P1 Normal + WINDUP CLEAVE (Blood Scythe) + RECOVERY Vulnerable glyph
+      drawV13Panel(hw + 2, 2, hw - 4, hh - 4, 680, 382, function()
+        vl.draw({ bossId = 1, x = -215, y = 16, radius = 38, facing = 1, actionState = "CHASE", floatBob = 0 }, 45, nil)
+        vl.draw({ bossId = 1, x = 0,    y = 16, radius = 38, facing = -1, actionState = "WINDUP", currentSkill = "CLEAVE", cleaveProgress = 0.78, floatBob = 0 }, 45, nil)
+        vl.draw({ bossId = 1, x = 215,  y = 16, radius = 38, facing = -1, actionState = "RECOVERY", isVulnerable = true, floatBob = 0 }, 45, nil)
+      end)
+
+      -- Q3 (BL): P2 Enraged Hexa-Alar + Phase Morph (arcs) + CHANNELING_SPIRAL + PINCER_SHOT orbs
+      drawV13Panel(2, hh + 2, hw - 4, hh - 4, 760, 428, function()
+        vl.draw({ bossId = 1, x = -265, y = 18, radius = 38, facing = 1, actionState = "CHASE", isEnraged = true, hasEnraged = true, floatBob = 0 }, 45, nil)
+        vl.draw({ bossId = 1, x = -85,  y = 18, radius = 38, facing = 1, actionState = "CHASE", isEnraged = true, phaseCinematic = { morphProgress = 0.55 }, floatBob = 0 }, 45, nil)
+        vl.draw({ bossId = 1, x = 100,  y = 18, radius = 38, facing = -1, actionState = "CHANNELING_SPIRAL", floatBob = 0 }, 45, nil)
+        vl.draw({ bossId = 1, x = 275,  y = 18, radius = 38, facing = -1, actionState = "WINDUP", currentSkill = "PINCER_SHOT", isWingPrepping = true, floatBob = 0 }, 45, nil)
+      end)
+
+      -- Q4 (BR): MIST_DASH (vortex + afterImages) + TELEPORTING (12 bats) + MIST_BRAKE (ring)
+      drawV13Panel(hw + 2, hh + 2, hw - 4, hh - 4, 680, 382, function()
+        vl.draw({
+          bossId = 1, x = -180, y = 16, radius = 38, facing = 1, actionState = "MIST_DASH", mistState = "DASHING",
+          afterImages = {
+            { x = -265, y = 26, facing = 1, life = 5, maxLife = 14 },
+            { x = -238, y = 22, facing = 1, life = 9, maxLife = 14 },
+            { x = -210, y = 19, facing = 1, life = 12, maxLife = 14 },
+          }
+        }, 45, nil)
+        vl.draw({ bossId = 1, x = 25,  y = 16, radius = 38, facing = -1, actionState = "TELEPORTING", teleportResolveTimer = 28 }, 45, nil)
+        vl.draw({ bossId = 1, x = 215, y = 16, radius = 38, facing = -1, actionState = "MIST_BRAKE", actionTimer = 14, floatBob = 0 }, 45, nil)
+      end)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "SPAWN_INTRO 4 ATOS (SELO / FENDA / 14 MORCEGOS / DESDOBRAR)" },
+        { x = hw + 10, y = 10, lbl = "P1 NORMAL + CLEAVE FOICE BEZIER + VULNERABLE GLIFO" },
+        { x = 10, y = hh + 10, lbl = "P2 HEXA-ALAR + MORPH ARCOS + ESPIRAL + PINCER_SHOT" },
+        { x = hw + 10, y = hh + 10, lbl = "MIST_DASH (VORTEX/AFTERIMAGES) + TELEPORT + MIST_BRAKE" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.86)
+        vg.fillRect(bg.x, bg.y, 445, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 445, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v14_boss2_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.02, 0.015, 0.03, 1)
+      environment.setThemeImmediate("MONOLITH")
+      environment.clearBloodSplats()
+      local am = bossRegistry.getBossModule(2)
+
+      local function drawV14Panel(ox, oy, qW, qH, viewW, viewH, drawFn)
+        local qCam = { x = -viewW * 0.5, y = -viewH * 0.5, camViewW = viewW, camViewH = viewH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+        love.graphics.push("all")
+        love.graphics.setScissor(ox, oy, qW, qH)
+        love.graphics.translate(ox, oy)
+        love.graphics.push()
+        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
+        love.graphics.translate(-qCam.x, -qCam.y)
+        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+        drawFn(qCam)
+        love.graphics.pop()
+        love.graphics.pop()
+      end
+
+      local function makeOrbs(cnt, hpFrac, flashIdx)
+        local arr = {}
+        for i = 1, cnt do
+          local a = ((i - 1) / cnt) * TAU + 0.4
+          arr[i] = { active = true, hp = math_floor(4800 * hpFrac), maxHp = 4800, angle = a, dist = 114, radius = 17, hitFlash = (flashIdx == i) and 5 or 0 }
+        end
+        return arr
+      end
+
+      -- Q1 (TL): 4-Act SPAWN_INTRO progression
+      drawV14Panel(2, 2, hw - 4, hh - 4, 860, 484, function()
+        local acts = {
+          { x = -305, t = 265 },
+          { x = -105, t = 185 },
+          { x = 95,   t = 100, orbs = makeOrbs(3, 1.0, nil) },
+          { x = 295,  t = 10,  orbs = makeOrbs(3, 1.0, nil) },
+        }
+        for _, a in ipairs(acts) do
+          am.draw({ bossId = 2, x = a.x, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer = a.t, introDuration = 300, orbitals = a.orbs or {} }, 45, nil)
+        end
+      end)
+
+      -- Q2 (TR): P1 Normal + Litocistos + Thermal Vent | P2 WINDUP_SLAM aimed | RECOVERY | P3 Critical
+      drawV14Panel(hw + 2, 2, hw - 4, hh - 4, 960, 540, function()
+        am.draw({
+          bossId = 2, x = -335, y = 20, radius = 48, facing = 1, actionState = "CHASE", floatBob = 0,
+          orbitals = makeOrbs(3, 0.85, 2),
+          thermalVents = { { x = -335 - 78, y = 20 + 78, radius = 32, active = true, pulsePhase = 0.2 } },
+        }, 45, nil)
+        am.draw({
+          bossId = 2, x = -110, y = 20, radius = 48, facing = -1, actionState = "WINDUP_SLAM",
+          actionTimer = 18, maxActionTimer = 52, aimAngle = math.pi * 0.65, aimLocked = true,
+          phase = 2, isEnraged = true, hasTransitionedP2 = true, floatBob = 0,
+          gauntlets = { left = { x = -64, y = 10, lift = 42, rot = 0.45, grip = 0.95 }, right = { x = 64, y = 10, lift = 42, rot = -0.45, grip = 0.95 } },
+        }, 45, nil)
+        am.draw({
+          bossId = 2, x = 125, y = 20, radius = 48, facing = -1, actionState = "RECOVERY", isVulnerable = true, floatBob = 0,
+          gauntlets = { left = { x = -64, y = 10, lift = -30, rot = -0.6, grip = 0.6 }, right = { x = 64, y = 10, lift = -30, rot = 0.6, grip = 0.6 } },
+        }, 45, nil)
+        am.draw({
+          bossId = 2, x = 340, y = 20, radius = 48, facing = -1, actionState = "CHASE",
+          phase = 3, isEnraged = true, isPhase3 = true, floatBob = 0,
+          orbitals = makeOrbs(4, 0.6, nil),
+        }, 45, nil)
+      end)
+
+      -- Q3 (BL): WINDUP_SALVO + BASALT_LANCE bullets | WINDUP_CROSS_FISSURE (21 nodes) | WINDUP_EPICENTER
+      drawV14Panel(2, hh + 2, hw - 4, hh - 4, 960, 540, function(qCam)
+        am.draw({
+          bossId = 2, x = -315, y = 18, radius = 48, facing = 1, actionState = "WINDUP_SALVO",
+          actionTimer = 18, maxActionTimer = 60, aimAngle = -0.18, floatBob = 0,
+          gauntlets = { left = { x = -64, y = 10, lift = -4, rot = -0.05, grip = 0.45 }, right = { x = 64, y = 10, lift = -4, rot = 0.05, grip = 0.45 } },
+        }, 45, nil)
+        am.draw({
+          bossId = 2, x = 15, y = 18, radius = 48, facing = -1, actionState = "WINDUP_CROSS_FISSURE",
+          actionTimer = 22, maxActionTimer = 52, crossTargetX = 15, crossTargetY = 30, aimAngle = 0,
+          phase = 2, isEnraged = true, floatBob = 0,
+          gauntlets = { left = { x = -64, y = 10, lift = 38, rot = -0.7, grip = 0.85 }, right = { x = 64, y = 10, lift = 38, rot = 0.7, grip = 0.85 } },
+        }, 45, nil)
+        am.draw({
+          bossId = 2, x = 325, y = 18, radius = 48, facing = -1, actionState = "WINDUP_EPICENTER",
+          actionTimer = 22, maxActionTimer = 60, floatBob = 0,
+        }, 45, nil)
+        local demoWorld = {
+          enemyBullets = {
+            { x = -220, y = 2, vx = 6.0, vy = -1.1, angle = -0.18, radius = 7.5, bulletType = "BASALT_LANCE" },
+            { x = -175, y = -8, vx = 6.0, vy = -1.1, angle = -0.18, radius = 7.5, bulletType = "BASALT_LANCE" },
+            { x = -132, y = -16, vx = 6.0, vy = -1.1, angle = -0.18, radius = 7.5, bulletType = "BASALT_LANCE" },
+          },
+          bossTelegraphs = {}, bossShockwaves = {}, bossProjectiles = {}, persistentAreas = {},
+        }
+        hazardsRenderer.drawProjectiles(demoWorld, 45, nil)
+      end)
+
+      -- Q4 (BR): WINDUP_CHARGE (chevrons) | PROPAGATING_SURGE (annulus + 12 spikes) | WINDUP_WHIRL
+      drawV14Panel(hw + 2, hh + 2, hw - 4, hh - 4, 960, 540, function()
+        am.draw({
+          bossId = 2, x = -355, y = 16, radius = 48, facing = 1, actionState = "WINDUP_CHARGE",
+          actionTimer = 25, maxActionTimer = 60, aimAngle = 0, floatBob = 0,
+          charge = { startX = -355, startY = 16, endX = -85, endY = 16, elapsed = 0, duration = 30, angle = 0 },
+          gauntlets = { left = { x = -64, y = 10, lift = 28, rot = 0.65, grip = 1 }, right = { x = 64, y = 10, lift = 28, rot = -0.65, grip = 1 } },
+        }, 45, nil)
+        am.draw({
+          bossId = 2, x = 40, y = 16, radius = 48, facing = -1, actionState = "PROPAGATING_SURGE",
+          actionTimer = 20, maxActionTimer = 41, phase = 2, isEnraged = true, floatBob = 0,
+          orbitals = makeOrbs(4, 0.9, nil),
+        }, 45, nil)
+        am.draw({
+          bossId = 2, x = 355, y = 16, radius = 48, facing = -1, actionState = "WINDUP_WHIRL",
+          actionTimer = 20, maxActionTimer = 60, floatBob = 0,
+          gauntlets = { left = { x = -64, y = 10, lift = 8, rot = 1.1, grip = 0 }, right = { x = 64, y = 10, lift = -8, rot = -1.1, grip = 0 } },
+        }, 45, nil)
+      end)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "SPAWN_INTRO 4 ATOS (CALDEIRA / CLIP / LITOCISTOS / SLAM)" },
+        { x = hw + 10, y = 10, lbl = "P1 LITOCISTOS+VENT | P2 SLAM LOCKED | VULN | P3 FUSÃO" },
+        { x = 10, y = hh + 10, lbl = "WINDUP_SALVO+BASALT_LANCE | CROSS_FISSURE X | EPICENTER" },
+        { x = hw + 10, y = hh + 10, lbl = "TECTONIC_CHARGE >>> | PROPAGATING_SURGE | WINDUP_WHIRL" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.86)
+        vg.fillRect(bg.x, bg.y, 445, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 445, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v15_boss3_qa" then
+      local C = theme.C
+      local sr = require("src.entities.bosses.supremeReaper")
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.03, 0.04, 0.07, 1)
+      local function drawQ(qx, qy, sc, fn)
+        love.graphics.setScissor(qx, qy, hw, hh)
+        vg.reset()
+        love.graphics.setColor(0.05, 0.07, 0.11, 1); love.graphics.rectangle("fill", qx, qy, hw, hh)
+        love.graphics.setColor(0.16, 0.24, 0.30, 0.8); love.graphics.setLineWidth(1.5); love.graphics.rectangle("line", qx + 1, qy + 1, hw - 2, hh - 2)
+        love.graphics.push()
+        love.graphics.translate(qx + hw * 0.5, qy + hh * 0.52)
+        love.graphics.scale(sc, sc)
+        fn()
+        love.graphics.pop()
+      end
+      local function mkL(cnt, dist)
+        local out = {}
+        for i = 1, cnt do
+          local a = ((i - 1) / cnt) * (math.pi * 2) + 0.3
+          out[i] = { angle = a, dist = dist or 105, sway = 0, flickerPhase = i, active = true, hp = 3200, maxHp = 4000, radius = 15, hitFlash = 0 }
+        end
+        return out
+      end
+
+      -- Q1: SPAWN_INTRO 4 Acts (Portal/Seal, Scythe Impact, Unfolding, Discharge)
+      drawQ(0, 0, 0.62, function()
+        sr.draw({ bossId = 3, x = -340, y = 40, radius = 44, introDuration = 360, facing = 1, actionState = "SPAWN_INTRO", introTimer = 332, lanterns = mkL(3, 95) }, 45, nil)
+        sr.draw({ bossId = 3, x = -115, y = 40, radius = 44, introDuration = 360, facing = 1, actionState = "SPAWN_INTRO", introTimer = 216, introScytheEmbedded = true, lanterns = mkL(3, 95) }, 45, nil)
+        sr.draw({ bossId = 3, x = 115, y = 40, radius = 44, introDuration = 360, facing = -1, actionState = "SPAWN_INTRO", introTimer = 115, lanterns = mkL(3, 95) }, 45, nil)
+        sr.draw({ bossId = 3, x = 345, y = 40, radius = 44, introDuration = 360, facing = -1, actionState = "SPAWN_INTRO", introTimer = 46, lanterns = mkL(3, 95) }, 45, nil)
+      end)
+
+      -- Q2: P1 Normal | RECOVERY | P2 Enraged | P3 Dual Scythes + Spirit Lattice
+      drawQ(hw, 0, 0.64, function()
+        sr.draw({ bossId = 3, x = -335, y = 25, radius = 44, facing = 1, actionState = "CHASE", wingSpan = 0.85, scytheAngle = 0.35, scalesTilt = 0.25, lanterns = mkL(3, 95) }, 45, nil)
+        sr.draw({ bossId = 3, x = -115, y = 25, radius = 44, facing = 1, actionState = "RECOVERY", isVulnerable = true, collapseProgress = 0.85, wingSpan = 0.7, scytheAngle = 0.8 }, 45, nil)
+        sr.draw({ bossId = 3, x = 115, y = 25, radius = 44, facing = -1, actionState = "CHASE", isEnraged = true, wingSpan = 0.95, jawDrop = 0.65, scytheAngle = 0.25, lanterns = mkL(4, 95) }, 45, nil)
+        sr.draw({ bossId = 3, x = 340, y = 25, radius = 44, facing = -1, actionState = "CHASE", isEnraged = true, isPhase3 = true, hasDualScythes = true, wingSpan = 0.22, scytheAngle = 0.4, lanterns = mkL(3, 95) }, 45, nil)
+      end)
+
+      -- Q3: 3 Ranged Attacks (SOUL_LANCES | GRAVE_CROSS w/ I & II | WAILING_RING w/ 30° corridor)
+      drawQ(0, hh, 0.56, function()
+        sr.draw({ bossId = 3, x = -345, y = 30, radius = 44, facing = 1, actionState = "WINDUP_RANGED", wingSpan = 0.75, scytheAngle = 0.2,
+          rangedAttack = { skill = "SOUL_LANCES", x = -345, y = 30, color = "#a9ede1", warning = 64, duration = 174, elapsed = -12,
+            lines = { { x = -345, y = 30, angle = -0.25, length = 260, width = 16 }, { x = -345, y = 30, angle = 0.0, length = 260, width = 16 }, { x = -345, y = 30, angle = 0.25, length = 260, width = 16 } },
+            bolts = { { angle = -0.25, delay = 0, speed = 9, start = 46, radius = 8, range = 260 }, { angle = 0.0, delay = 0, speed = 9, start = 46, radius = 8, range = 260 }, { angle = 0.25, delay = 0, speed = 9, start = 46, radius = 8, range = 260 } } } }, 45, nil)
+        sr.draw({ bossId = 3, x = 0, y = 30, radius = 44, facing = 1, actionState = "WINDUP_RANGED", wingSpan = 0.65, scytheAngle = 0.35,
+          rangedAttack = { skill = "GRAVE_CROSS", x = 0, y = 30, color = "#e3afef", warning = 78, duration = 48, elapsed = -18,
+            lines = { { x = -115, y = -85, angle = math.pi * 0.25, length = 325, width = 34, delay = 0 },
+                      { x = 115, y = -85, angle = math.pi * 0.75, length = 325, width = 34, delay = 22 } }, bolts = {} } }, 45, nil)
+        local choirBolts = {}
+        for k = 0, 23 do
+          local off = (k / 24) * math.pi * 2
+          if math.abs(math.atan2(math.sin(off), math.cos(off))) >= math.pi / 12 then
+            choirBolts[#choirBolts + 1] = { angle = -0.35 + off, delay = 0, speed = 4.33, start = 82, radius = 9, range = 260 }
+          end
+        end
+        sr.draw({ bossId = 3, x = 340, y = 30, radius = 44, facing = -1, actionState = "WINDUP_RANGED", wingSpan = 0.6, scytheAngle = 0.35,
+          rangedAttack = { skill = "WAILING_RING", x = 340, y = 30, color = "#ffb579", warning = 72, duration = 250, elapsed = -15, gap = -0.35, lines = {}, bolts = choirBolts } }, 45, nil)
+      end)
+
+      -- Q4: Sub-mechanics (DeathToll + Chains + SinnerShadow + Wall + Boomerang + VeilCleave + Triad)
+      drawQ(hw, hh, 0.56, function()
+        sr.draw({ bossId = 3, x = -270, y = 10, radius = 44, facing = 1, actionState = "DEATH_TOLL_ACTIVE", wingSpan = 0.7, scytheAngle = -0.3,
+          deathToll = { active = true, x = -270, y = -72, rings = { { radius = 128, maxRadius = 260, baseGapAngle = 0.4, gapCount = 3, gapHalfWidth = 0.585 } } },
+          soulWells = { { x = -395, y = 95, radius = 40, timer = 16, maxTimer = 44, detonated = false }, { x = -165, y = 115, radius = 40, detonated = true, miasmaTimer = 100 } },
+          soulShards = { { x = -390, y = -45, radius = 11, bobOffset = 0.3 } },
+          tetherActive = true, tetherTension = 0.65, tetherMaxDist = 175, tetherTargetX = -155, tetherTargetY = 20,
+        }, 45, nil)
+        sr.draw({ bossId = 3, x = 40, y = -10, radius = 44, facing = -1, actionState = "BOOMERANG_ACTIVE", isUnarmed = true, unarmedDartTimer = 3, wingSpan = 0.65,
+          boomerangScythe = { active = true, x = -35, y = -105, angle = 1.2, radius = 32, state = "GRINDING" },
+          purgatoryChains = { active = true, shatteredLinkIndex = 1, anchors = {
+            { id = 0, x = -30, y = -155, active = true, hp = 2400, maxHp = 3000, radius = 20 },
+            { id = 1, x = 140, y = -155, active = true, hp = 3000, maxHp = 3000, radius = 20 },
+            { id = 2, x = 140, y = 125, active = true, hp = 900, maxHp = 3000, radius = 20 },
+            { id = 3, x = -30, y = 125, active = true, hp = 2200, maxHp = 3000, radius = 20 },
+          } },
+          sinnerShadow = { active = true, shadowX = 90, shadowY = 55, trail = { { x = 55, y = 70, life = 50, maxLife = 70 }, { x = 72, y = 62, life = 60, maxLife = 70 } } },
+          veilCleaves = { { x = 40, y = 30, angle = 0.3, length = 210, width = 62, timer = 22, maxTimer = 68, exploded = false, isEnraged = true } },
+        }, 45, nil)
+        sr.draw({ bossId = 3, x = 355, y = 10, radius = 44, facing = -1, actionState = "BLINK_AIM", isEnraged = true, wingSpan = 0.55,
+          blinkTarget = { x = 250, y = -40, cleaveAngle = 1.5 },
+          wallOfRestless = { active = true, x = 365, y = 10, dirAngle = 0, length = 340, thickness = 40, safeGates = { { centerOffset = -80, width = 62 }, { centerOffset = 75, width = 62 } } },
+        }, 45, nil)
+      end)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "SPAWN_INTRO 4 ATOS (PORTAL / FOICE / ASAS / DESCARGA)" },
+        { x = hw + 10, y = 10, lbl = "P1 ASTROLÁBIO | RECOVERY | P2 BRASAS | P3 FOICE DUPLA" },
+        { x = 10, y = hh + 10, lbl = "SOUL_LANCES | GRAVE_CROSS (I/II/EFÍGIE) | WAILING_RING 30°" },
+        { x = hw + 10, y = hh + 10, lbl = "SINO+ANÉIS | TETHER | BUMERANGUE | CORRENTES | MURALHA" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.86)
+        vg.fillRect(bg.x, bg.y, 465, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 465, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v16_boss4_qa" then
+      local C = theme.C
+      local b4 = require("src.entities.bosses.abyssSovereign")
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.03, 0.04, 0.07, 1)
+      local function drawQ(qx, qy, sc, fn)
+        love.graphics.setScissor(qx, qy, hw, hh)
+        vg.reset()
+        love.graphics.setColor(0.04, 0.03, 0.08, 1); love.graphics.rectangle("fill", qx, qy, hw, hh)
+        love.graphics.setColor(0.24, 0.16, 0.36, 0.8); love.graphics.setLineWidth(1.5); love.graphics.rectangle("line", qx + 1, qy + 1, hw - 2, hh - 2)
+        love.graphics.push()
+        love.graphics.translate(qx + hw * 0.5, qy + hh * 0.52)
+        love.graphics.scale(sc, sc)
+        fn()
+        love.graphics.pop()
+      end
+      local function mkB(ov)
+        local d = { bossId = 4, x = 0, y = 0, arenaCenterX = 0, arenaCenterY = 0, arenaRadius = 210, targetArenaRadius = 210, radius = 44, hp = 309400, maxHp = 309400, phase = 1, eyeAperture = 1.0, idleBlend = 0.0, tentacleExtension = 1.0, introDuration = 560, defeatMaxTimer = 540 }
+        for k, v in pairs(ov or {}) do d[k] = v end
+        return d
+      end
+
+      -- Q1 (TL): SPAWN_INTRO 4 Acts (Rift, Cage, Constellations+Gaze, Pillar/Release)
+      drawQ(0, 0, 0.56, function()
+        b4.draw(mkB({ x = -390, y = 10, actionState = "SPAWN_INTRO", introTimer = 560 * (1 - 0.14) }), 45, nil)
+        b4.draw(mkB({ x = -130, y = 10, actionState = "SPAWN_INTRO", introTimer = 560 * (1 - 0.40) }), 45, nil)
+        b4.draw(mkB({ x =  130, y = 10, actionState = "SPAWN_INTRO", introTimer = 560 * (1 - 0.68) }), 45, nil)
+        b4.draw(mkB({ x =  390, y = 10, actionState = "SPAWN_INTRO", introTimer = 560 * (1 - 0.90) }), 45, nil)
+      end)
+
+      -- Q2 (TR): Phases & Anatomy (P1 + Anchors | P2 Fractures + Heal | P3 Wings + Orbs | IDLE Ice-Dome)
+      drawQ(hw, 0, 0.62, function()
+        b4.draw(mkB({ x = -335, y = 10, phase = 1, actionState = "HOVER_CHASE", anchors = {
+          { x = -395, y = -85, radius = 20, active = true, hp = 1800, maxHp = 2200, hitFlash = 0 },
+          { x = -275, y =  95, radius = 20, active = true, hp = 900,  maxHp = 2200, hitFlash = 0 },
+        } }), 45, nil)
+        b4.draw(mkB({ x = -110, y = 10, phase = 2, hp = 86000, actionState = "HOVER_CHASE", healingZones = {
+          { x = -110, y = 135, radius = 48, life = 320, maxLife = 420, pulseTimer = 24, playerInside = false },
+        } }), 45, nil)
+        b4.draw(mkB({ x = 125, y = 10, phase = 3, hp = 62000, actionState = "HOVER_CHASE", singularityOrbs = {
+          { curX = 65, curY = -45 }, { curX = 185, curY = 55 },
+        } }), 45, nil)
+        b4.draw(mkB({ x = 355, y = 10, phase = 1, actionState = "IDLE", eyeAperture = 0, idleBlend = 1.0 }), 45, nil)
+      end)
+
+      -- Q3 (BL): Arena Patterns & Skills (PARALLAX_CORRIDOR + HARVEST + SINGULARITY_IMPLOSION + DIMENSIONAL_SLASH)
+      drawQ(0, hh, 0.56, function()
+        local bP = mkB({ x = -360, y = 0, arenaCenterX = -360, arenaCenterY = 0, arenaRadius = 155, phase = 2,
+          arenaPattern = { skill = "PARALLAX_CORRIDOR", x = -360, y = 0, radius = 155, angle = 0.2, halfWidth = 42, step = 0, steps = 2, elapsed = 10, warning = 20, active = false, activeDuration = 18, visualTime = 45 } })
+        b4.draw(bP, 45, nil)
+        b4.draw(mkB({ x = -40, y = 0, arenaCenterX = -40, arenaCenterY = 0, arenaRadius = 155, phase = 3,
+          harvestState = { color = "#00cec9", tiles = {
+            { x = -125, y = -85, cx = -85, cy = -45, size = 80, state = "WARNING", stateTimer = 22, maxTimer = 60 },
+            { x = -35,  y = -85, cx =   5, cy = -45, size = 80, state = "ACTIVE",  stateTimer = 10, maxTimer = 20 },
+            { x = -125, y =   5, cx = -85, cy =  45, size = 80, state = "MIASMA",  stateTimer = 40, maxTimer = 65 },
+            { x = -35,  y =   5, cx =   5, cy =  45, size = 80, state = "IDLE" },
+          } },
+          activeAttacks = { { type = "DIMENSIONAL_SLASH", angles = { 0.0, -0.28, 0.28 }, length = 260, width = 40, sideWidth = 24, timer = 18, maxTimer = 28 } } }), 45, nil)
+        b4.draw(mkB({ x = 315, y = 0, phase = 3, actionState = "WINDUP", currentSkill = "SINGULARITY_IMPLOSION",
+          implosionX = 315, implosionY = 0, implosionMaxRadius = 115, implosionLocked = true, implosionReleased = true, implosionSnapRing = 68,
+          windupTimer = 20, windupMax = 101 }), 45, nil)
+      end)
+
+      -- Q4 (BR): DEATH_COLLAPSE 4 Acts
+      drawQ(hw, hh, 0.56, function()
+        b4.draw(mkB({ x = -390, y = 10, phase = 3, actionState = "DEATH_COLLAPSE", defeatTimer = 475, defeatMaxTimer = 540 }), 45, nil)
+        b4.draw(mkB({ x = -130, y = 10, phase = 3, actionState = "DEATH_COLLAPSE", defeatTimer = 324, defeatMaxTimer = 540 }), 45, nil)
+        b4.draw(mkB({ x =  130, y = 10, phase = 3, actionState = "DEATH_COLLAPSE", defeatTimer = 210, defeatMaxTimer = 540 }), 45, nil)
+        b4.draw(mkB({ x =  390, y = 10, phase = 3, actionState = "DEATH_COLLAPSE", defeatTimer = 43,  defeatMaxTimer = 540 }), 45, nil)
+      end)
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "SPAWN_INTRO 4 ATOS (FENDA / GAIOLA / 9 CONSTELAÇÕES / PILAR)" },
+        { x = hw + 10, y = 10, lbl = "P1 ÂNCORAS | P2 FRATURAS+CURA | P3 ASAS+ORBES | IDLE GELO" },
+        { x = 10, y = hh + 10, lbl = "PARALLAX_CORRIDOR | HARVEST + SLASH P3 | IMPLOSION ATO 3" },
+        { x = hw + 10, y = hh + 10, lbl = "DEATH_COLLAPSE 4 ATOS (FRATURA / IMPLOSÃO / SUPERNOVA / PÓ)" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.86)
+        vg.fillRect(bg.x, bg.y, 480, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 480, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v17_cinematics_qa" then
+      local C = theme.C
+      local bossBanners = require("src.render.bosses.bossBanners")
+      local b4r = require("src.entities.bosses.abyssSovereign")
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.03, 0.04, 0.07, 1)
+
+      local function drawQBox(qx, qy)
+        love.graphics.setScissor(qx, qy, hw, hh)
+        vg.reset()
+        love.graphics.setColor(0.045, 0.05, 0.09, 1); love.graphics.rectangle("fill", qx, qy, hw, hh)
+        love.graphics.setColor(0.24, 0.19, 0.34, 0.85); love.graphics.setLineWidth(1.5); love.graphics.rectangle("line", qx + 1, qy + 1, hw - 2, hh - 2)
+      end
+
+      -- Q1 (TL): All 4 Boss Intro Banners stacked cleanly
+      drawQBox(0, 0)
+      love.graphics.push()
+      love.graphics.scale(0.50, 0.50)
+      bossBanners.drawBossTitleBanner({ bossId = 1, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 86, static = true })
+      bossBanners.drawBossTitleBanner({ bossId = 2, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 236, static = true })
+      bossBanners.drawBossTitleBanner({ bossId = 3, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 390, static = true })
+      love.graphics.translate(0, 6)
+      bossBanners.drawBossTitleBanner({ bossId = 4, actionState = "SPAWN_INTRO", introTimer = 560 * (1 - 0.78), introDuration = 560, titleTimer = 100, titleMaxTimer = 210 }, w, h, 45)
+      love.graphics.pop()
+
+      -- Q2 (TR): bossPhaseCinematic Radial Spotlight + Counter-Rotating Rings + Boss 4 mid-morph
+      drawQBox(hw, 0)
+      love.graphics.push()
+      love.graphics.translate(hw, 0)
+      love.graphics.scale(0.50, 0.50)
+      local pcBoss = { bossId = 4, x = 0, y = -20, radius = 52, hp = 210000, maxHp = 309400, phase = 1, eyeAperture = 1.0, idleBlend = 0.0, tentacleExtension = 1.0 }
+      local pcDemo = {
+        phaseCinematic = {
+          boss = pcBoss, phase = 2, titleKey = "match.phase.horizon",
+          color = { 232/255, 67/255, 147/255 }, elapsed = 80, duration = 160, morphProgress = 0.55,
+        }
+      }
+      pcBoss.phaseCinematic = pcDemo.phaseCinematic
+      local pcCam = { x = -w * 0.5 / 1.25, y = -(h * 0.5 - 30) / 1.25, zoom = 1.25 }
+      love.graphics.push()
+      love.graphics.translate(w * 0.5, h * 0.5 - 30)
+      love.graphics.scale(1.25, 1.25)
+      b4r.draw(pcBoss, 45, pcDemo)
+      love.graphics.pop()
+      bossPhaseCinematic.draw(pcDemo, pcCam, fonts, w, h)
+      love.graphics.pop()
+
+      -- Q3 (BL): Wave Banner (fleur-de-lis) + Boss & Miniboss Barks
+      drawQBox(0, hh)
+      love.graphics.push()
+      love.graphics.translate(0, hh)
+      love.graphics.scale(0.50, 0.50)
+      bossBanners.drawWaveAnnouncement({ waveAnnouncement = { index = 4, timer = 100, maxTimer = 180 } }, w, h, { overrideY = 120, static = true })
+      barks.drawBarkBox({
+        speaker = "Lorde Vampírico", speakerColor = { 214/255, 48/255, 49/255 },
+        tagKey = "match.bark.enrage", tagColor = { 1, 71/255, 87/255 },
+        quote = "“A NOITE ME PERTENCE! Rastejai sob minhas asas carmesins!”", timer = 2.0, maxTimer = 4.2,
+      }, w, 250, false, { static = true })
+      barks.drawBarkBox({
+        speaker = "Arauto do Caos", speakerColor = { 230/255, 126/255, 34/255 },
+        tagKey = "match.bark.mini", tagColor = { 230/255, 126/255, 34/255 },
+        quote = "“As fendas do caos já cercam vossos passos!”", timer = 2.0, maxTimer = 4.2,
+      }, w, 390, false, { static = true })
+      love.graphics.pop()
+
+      -- Q4 (BR): matchIntro Card + Vignette + Letterbox
+      drawQBox(hw, hh)
+      love.graphics.push()
+      love.graphics.translate(hw, hh)
+      love.graphics.scale(0.50, 0.50)
+      local prevMi = { cam.matchIntro.active, cam.matchIntro.timer, cam.matchIntro.zoomProgress, cam.cinematic.letterboxProgress }
+      cam.matchIntro.active = true; cam.matchIntro.timer = 48; cam.matchIntro.zoomProgress = 0.25; cam.cinematic.letterboxProgress = 1.0
+      cam.drawMatchIntroOverlay(fonts, i18n, playerMod.getCharacter("KNIGHT"), "KNIGHT", "CEMETERY", 45)
+      cam.drawLetterbox()
+      cam.matchIntro.active, cam.matchIntro.timer, cam.matchIntro.zoomProgress, cam.cinematic.letterboxProgress = prevMi[1], prevMi[2], prevMi[3], prevMi[4]
+      love.graphics.pop()
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "4 BANNERS EXCLUSIVOS (FADE-WINGS / BRASÃO ALADO / B4 RULE)" },
+        { x = hw + 10, y = 10, lbl = "CINEMÁTICA DE FASE (SPOTLIGHT RADIAL + ANÉIS RÚNICOS)" },
+        { x = 10, y = hh + 10, lbl = "BANNER DE ONDA (FLORES-DE-LIS) + BARKS (CRÂNIO / ITÁLICO)" },
+        { x = hw + 10, y = hh + 10, lbl = "MATCH INTRO (VINHETA + ITÁLICO + LETTERBOX DOURADO)" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.86)
+        vg.fillRect(bg.x, bg.y, 470, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 470, 24)
+        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v18_hud_qa" then
+      local C = theme.C
+      local ultR = require("src.render.ultButtonRenderer")
+      local hw, hh = w * 0.5, h * 0.5
+      love.graphics.clear(0.03, 0.04, 0.07, 1)
+
+      local function drawQBox(qx, qy)
+        love.graphics.setScissor(qx, qy, hw, hh)
+        vg.reset()
+        love.graphics.setColor(0.045, 0.055, 0.095, 1); love.graphics.rectangle("fill", qx, qy, hw, hh)
+        love.graphics.setColor(0.24, 0.19, 0.34, 0.85); love.graphics.setLineWidth(1.5); love.graphics.rectangle("line", qx + 1, qy + 1, hw - 2, hh - 2)
+      end
+
+      -- Q1 (TL): 5-Hero ULT Buttons (Top: READY w/ exclusive chassis + badge; Bottom: COOLDOWN & BURST)
+      drawQBox(0, 0)
+      local heroes = { "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }
+      local labels = { "ROLAND", "IGNIS", "KAEL", "KRAGDOR", "VALÉRIA" }
+      love.graphics.setFont(theme.font("outfit", 9.5, 700))
+      for i, hk in ipairs(heroes) do
+        local bx = 66 + (i - 1) * 126
+        ultR.draw(bx, 118, 36, nil, "desktop", 2.0, 0, 0, { heroKey = hk, isReady = true, progress = 1.0, frameCount = 120, static = true })
+        love.graphics.setColor(0.86, 0.82, 0.72, 0.92)
+        love.graphics.printf(labels[i] .. " (PRONTO)", bx - 54, 174, 108, "center")
+
+        local isBurst = (i == 1 or i == 5)
+        ultR.draw(bx, 252, 36, nil, "desktop", 2.0, 0, 0, {
+          heroKey = hk,
+          isReady = isBurst,
+          progress = isBurst and 1.0 or (0.25 + i * 0.12),
+          cdSec = isBurst and 0 or (7.2 - i * 0.8),
+          frameCount = 120,
+          static = true,
+          showBurstPreview = isBurst,
+        })
+        love.graphics.setColor(0.75, 0.78, 0.84, 0.85)
+        love.graphics.printf(isBurst and "BURST 18 PART." or "RECARGA", bx - 54, 308, 108, "center")
+      end
+
+      -- Q2 (TR): 12-Point Bronze Medallions + HP (normal/ghost/crit) + XP + 4 Boss HUD Themes
+      drawQBox(hw, 0)
+      local q2x = hw + 22
+      local q2w = hw - 44
+      hud.drawHpBar(q2x, 46, q2w, { hpGhost = 175 }, { hp = 125, maxHp = 200 }, "desktop", { t = 2.0 })
+      hud.drawHpBar(q2x, 90, q2w, { hpGhost = 88 }, { hp = 46, maxHp = 200 }, "desktop", { t = 2.0 })
+      hud.drawXpBar(q2x, 134, q2w, { xpQueuedPulseTimer = 0 }, { xp = 13, nextXp = 20 }, "desktop", { t = 2.0 })
+      hud.drawBossBar(q2x, 178, q2w, { bossHpGhost = 24000 }, { bossId = 1, title = "LORDE VAMPÍRICO", hp = 18000, maxHp = 28000 }, "desktop", { t = 2.0 })
+      hud.drawBossBar(q2x, 222, q2w, { bossHpGhost = 68000 }, { bossId = 2, title = "MONÓLITO ABISSAL", hp = 47000, maxHp = 98000 }, "desktop", { t = 2.0 })
+      hud.drawBossBar(q2x, 266, q2w, { bossHpGhost = 92000 }, { bossId = 3, title = "THANATOS (ENRAGED)", hp = 22400, maxHp = 140000, isEnraged = true }, "desktop", { t = 2.0 })
+      hud.drawBossBar(q2x, 310, q2w, { bossHpGhost = 210000 }, { bossId = 4, title = "SOBERANO DO ABISMO (FLASH)", hp = 167000, maxHp = 309400 }, "desktop", { t = 2.0, forceHitFlash = 0.08 })
+
+      -- Q3 (BL): Blood Altar HUD (4 states) + Mobile 76x76 Touch Button (Idle + Channeling 65%)
+      drawQBox(0, hh)
+      hud.drawBloodAltarHud(nil, 430, hh + 62, "desktop", { altar = { state = "ACTIVE", timer = 6.4, maxTimer = 10.0 }, t = 2.0, static = true })
+      hud.drawBloodAltarHud(nil, 430, hh + 108, "desktop", { altar = { state = "ACTIVE", timer = 4.2, maxTimer = 10.0, isWarning = true, outOfCircleGrace = 1.1 }, t = 2.0, static = true })
+      hud.drawBloodAltarHud(nil, 430, hh + 154, "desktop", { altar = { state = "COMPLETED", timer = 0, maxTimer = 10.0 }, t = 2.0, static = true })
+      hud.drawBloodAltarHud(nil, 430, hh + 200, "desktop", { altar = { state = "FAILED", timer = 0, maxTimer = 10.0 }, t = 2.0, static = true })
+      love.graphics.setFont(theme.font("outfit", 10, 600))
+      love.graphics.setColor(0.76, 0.78, 0.85, 0.85)
+      love.graphics.printf("BOTÃO MOBILE 76x76 (OCULTO NO DESKTOP)", 42, hh + 250, 340, "center")
+      hud.drawMobileAltarTouchButton(525, hh + 135, 38, 0.0, false, 1.0)
+      hud.drawMobileAltarTouchButton(525, hh + 250, 38, 0.65, true, 1.0)
+      love.graphics.setColor(0.75, 0.78, 0.84, 0.85)
+      love.graphics.printf("IDLE", 475, hh + 182, 100, "center")
+      love.graphics.printf("CANALIZANDO 65%", 465, hh + 298, 120, "center")
+
+      -- Q4 (BR): Live Mobile Portrait (390x420) & Landscape Short (844x390) HUDs via cached canvases
+      drawQBox(hw, hh)
+      local prevC = love.graphics.getCanvas()
+      if not _v18PortCanvas then
+        _v18PortCanvas = love.graphics.newCanvas(390, 420)
+        _v18LandCanvas = love.graphics.newCanvas(844, 390)
+        local pPrevW = { kills = 310, goldEarned = 420, seconds = 195, waveLevel = 6, arenaTheme = "SANCTUARY", hpGhost = 160, bossesDefeated = 0 }
+        local pPrevP = { characterKey = "ALCHEMIST", x = 0, y = 0, hp = 140, maxHp = 200, xp = 15, nextXp = 20, level = 8, skillCd = 0, skillMaxCd = 420 }
+        love.graphics.setScissor()
+        love.graphics.setCanvas({ _v18PortCanvas, stencil = true }); love.graphics.clear(0.06, 0.075, 0.11, 1)
+        hud.draw(pPrevW, pPrevP, 390, 420, { forceMode = "portrait", forceSafe = { top=0, bottom=0, left=0, right=0 }, waveName = "ONDA 6: RITO DAS SOMBRAS", arenaName = "SANTUÁRIO", nextBossRemaining = 18 })
+        love.graphics.setCanvas({ _v18LandCanvas, stencil = true }); love.graphics.clear(0.06, 0.075, 0.11, 1)
+        hud.draw(pPrevW, { characterKey = "MAGE", x = 0, y = 0, hp = 180, maxHp = 200, xp = 8, nextXp = 20, level = 8, skillCd = 160, skillMaxCd = 420 }, 844, 390, { forceMode = "landscape_short", forceSafe = { top=0, bottom=0, left=0, right=0 }, waveName = "ONDA 6: RITO DAS SOMBRAS", arenaName = "SANTUÁRIO", nextBossRemaining = 18 })
+        love.graphics.setCanvas(prevC)
+        love.graphics.setScissor(hw, hh, hw, hh)
+      end
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(_v18PortCanvas, hw + 20, hh + 48, 0, 0.64, 0.64)
+      love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.55); love.graphics.rectangle("line", hw + 20, hh + 48, 390 * 0.64, 420 * 0.64)
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(_v18LandCanvas, hw + 286, hh + 100, 0, 0.40, 0.40)
+      love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.55); love.graphics.rectangle("line", hw + 286, hh + 100, 844 * 0.40, 390 * 0.40)
+      love.graphics.setFont(theme.font("outfit", 9.5, 700)); love.graphics.setColor(0.84, 0.80, 0.72, 0.9)
+      love.graphics.printf("MOBILE PORTRAIT (390x844)", hw + 20, hh + 322, 390 * 0.64, "center")
+      love.graphics.printf("LANDSCAPE SHORT (844x390)", hw + 286, hh + 264, 844 * 0.40, "center")
+
+      love.graphics.setScissor()
+      vg.reset()
+      local badges = {
+        { x = 10, y = 10, lbl = "5 BOTÕES ULT EXCLUSIVOS (CHASSIS / NÚCLEO / BURST)" },
+        { x = hw + 10, y = 10, lbl = "MEDALHÕES 12 PONTAS + BARRAS HP / XP / 4 BOSSES" },
+        { x = 10, y = hh + 10, lbl = "ALTAR HUD (4 ESTADOS) + BOTÃO MOBILE 76x76" },
+        { x = hw + 10, y = hh + 10, lbl = "RESPONSIVO: PORTRAIT & LANDSCAPE SHORT" },
+      }
+      for _, bg in ipairs(badges) do
+        vg.setFillColor(0.03, 0.04, 0.08, 0.86)
+        vg.fillRect(bg.x, bg.y, 430, 24)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+        vg.setLineWidth(1.2)
+        vg.strokeRect(bg.x, bg.y, 430, 24)
+        love.graphics.setFont(theme.font("cinzel", 10, 700))
+        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+      end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v19_altar_stage_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      if not _v19SheetCanvas or _v19SheetCanvas:getWidth() ~= w or _v19SheetCanvas:getHeight() ~= h then
+        if _v19SheetCanvas then _v19SheetCanvas:release() end
+        _v19SheetCanvas = love.graphics.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+        local prevMod = require("src.render.altar.characterPreview")
+        local transMod = require("src.render.altar.heroTransition")
+        local heroes = { "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }
+        local labels = { "ROLAND", "IGNIS", "KAEL", "KRAGDOR", "VALÉRIA" }
+        local prevC = love.graphics.getCanvas()
+        love.graphics.setScissor()
+        love.graphics.setCanvas({ _v19SheetCanvas, stencil = true })
+        love.graphics.clear(0.02, 0.03, 0.05, 1)
+
+        local function drawQBox(qx, qy)
+          love.graphics.setScissor(qx, qy, hw, hh)
+          vg.reset()
+          love.graphics.setColor(0.03, 0.04, 0.07, 1); love.graphics.rectangle("fill", qx, qy, hw, hh)
+          love.graphics.setColor(0.24, 0.20, 0.36, 0.85); love.graphics.setLineWidth(1.5); love.graphics.rectangle("line", qx + 1, qy + 1, hw - 2, hh - 2)
+        end
+
+        -- Q1 (TL): 5 Hero Constellations, Arches, Rosettes & 4-Step Pedestals (IDLE)
+        drawQBox(0, 0)
+        local colW = hw / 5
+        prevMod.setDeterministicTime(1.2, 0)
+        for i, hk in ipairs(heroes) do
+          local tx = (i - 1) * colW
+          prevMod.draw(tx, 34, colW, hh - 40, {
+            heroKeyOverride = hk, poseOverride = "idle", isMobile = true,
+            scaleOverride = 2.05, disableParallax = true, disableShake = true
+          })
+          love.graphics.setFont(theme.font("cinzel", 8.5, 700))
+          love.graphics.setColor(1, 1, 1, 0.92)
+          love.graphics.printf(labels[i], tx, hh - 22, colW, "center")
+        end
+
+        -- Q2 (TR): 5 Hero Real ATAQUE Weapon Previews
+        drawQBox(hw, 0)
+        local atkFrames = { 24, 26, 22, 18, 24 }
+        for i, hk in ipairs(heroes) do
+          local tx = hw + (i - 1) * colW
+          prevMod.draw(tx, 34, colW, hh - 40, {
+            heroKeyOverride = hk, poseOverride = "combat", isMobile = true,
+            scaleOverride = 1.9, attackFrameOverride = atkFrames[i], axeAngleOverride = -0.35,
+            disableParallax = true, disableShake = true
+          })
+          love.graphics.setFont(theme.font("cinzel", 8.5, 700))
+          love.graphics.setColor(1, 0.9, 0.72, 0.92)
+          love.graphics.printf(labels[i], tx, hh - 22, colW, "center")
+        end
+
+        -- Q3 (BL): 5 Hero Real PODER Skill Previews
+        drawQBox(0, hh)
+        local sklAges = { 12, 30, 28, 18, 24 }
+        for i, hk in ipairs(heroes) do
+          local tx = (i - 1) * colW
+          prevMod.draw(tx, hh + 34, colW, hh - 40, {
+            heroKeyOverride = hk, poseOverride = "skill", isMobile = true,
+            scaleOverride = 1.85, skillAgeOverride = sklAges[i], axeAngleOverride = 0.55,
+            disableParallax = true, disableShake = true
+          })
+          love.graphics.setFont(theme.font("cinzel", 8.5, 700))
+          love.graphics.setColor(0.85, 0.78, 1, 0.92)
+          love.graphics.printf(labels[i], tx, h - 22, colW, "center")
+        end
+
+        -- Q4 (BR): 4 Acts of 500ms Transition
+        drawQBox(hw, hh)
+        local acts = {
+          { ms = 70,  from = "KNIGHT", to = "MAGE", lbl = "ATO 1: DISSOLUÇÃO (70ms)" },
+          { ms = 180, from = "KNIGHT", to = "MAGE", lbl = "ATO 2: VÁCUO (180ms)" },
+          { ms = 275, from = "KNIGHT", to = "MAGE", lbl = "ATO 3: IMPACTO (275ms)" },
+          { ms = 420, from = "KNIGHT", to = "MAGE", lbl = "ATO 4: APOTEOSE (420ms)" },
+        }
+        local actW = hw / 4
+        for i, act in ipairs(acts) do
+          local tx = hw + (i - 1) * actW
+          transMod.setDeterministicElapsed(act.ms, act.from, act.to)
+          prevMod.draw(tx, hh + 34, actW, hh - 96, {
+            isMobile = true, scaleOverride = 1.9, disableParallax = true, disableShake = true
+          })
+          love.graphics.setColor(0.02, 0.03, 0.06, 0.85)
+          love.graphics.rectangle("fill", tx + 4, h - 77, actW - 8, 16, 4, 4)
+          love.graphics.setFont(theme.font("outfit", 8, 700))
+          love.graphics.setColor(1, 0.88, 0.65, 0.96)
+          love.graphics.printf(act.lbl, tx + 2, h - 74, actW - 4, "center")
+        end
+        transMod.cancel()
+
+        -- Unified Console Pill showcase bar at bottom of Q4
+        local conX, conY, conW, conH = hw + (hw - 360) * 0.5, h - 48, 360, 36
+        local lg = love.graphics
+        lg.setColor(6/255, 10/255, 22/255, 0.92)
+        lg.rectangle("fill", conX, conY, conW, conH, 18, 18)
+        lg.setColor(178/255, 195/255, 215/255, 0.28)
+        lg.setLineWidth(1.2)
+        lg.rectangle("line", conX, conY, conW, conH, 18, 18)
+        lg.setColor(1, 1, 1, 0.14)
+        lg.line(conX + 94, conY + 9, conX + 94, conY + conH - 9)
+        lg.setColor(1, 1, 1, 0.09)
+        lg.rectangle("fill", conX + 102, conY + 5, 82, 26, 13, 13)
+        lg.setColor(1, 1, 1, 0.16)
+        lg.rectangle("line", conX + 102, conY + 5, 82, 26, 13, 13)
+        lg.setFont(theme.font("cinzel", 9.5, 700))
+        lg.setColor(0.82, 0.86, 0.92, 0.95); lg.printf("GIRAR", conX + 10, conY + 12, 82, "center")
+        lg.setColor(1, 1, 1, 1); lg.printf("PASSIVO", conX + 102, conY + 12, 82, "center")
+        lg.setColor(0.45, 0.52, 0.62, 0.9); lg.printf("ATAQUE", conX + 188, conY + 12, 80, "center")
+        lg.setColor(0.45, 0.52, 0.62, 0.9); lg.printf("PODER", conX + 270, conY + 12, 80, "center")
+        lg.setLineWidth(1)
+
+        love.graphics.setScissor()
+        vg.reset()
+        local badges = {
+          { x = 10, y = 8, lbl = "5 CONSTELAÇÕES + ARCOS + ROSETAS + PEDESTAIS" },
+          { x = hw + 10, y = 8, lbl = "5 PRÉVIAS REAIS DE ATAQUE (ARMAS / FX)" },
+          { x = 10, y = hh + 8, lbl = "5 PRÉVIAS REAIS DE PODER (ULTS)" },
+          { x = hw + 10, y = hh + 8, lbl = "TRANSIÇÃO 4 ATOS (500ms) + CONSOLE" },
+        }
+        for _, bg in ipairs(badges) do
+          vg.setFillColor(0.03, 0.04, 0.08, 0.88)
+          vg.fillRect(bg.x, bg.y, 410, 22)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+          vg.setLineWidth(1.2)
+          vg.strokeRect(bg.x, bg.y, 410, 22)
+          love.graphics.setFont(theme.font("cinzel", 9.5, 700))
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.print(bg.lbl, bg.x + 8, bg.y + 4)
+        end
+        vg.reset()
+        love.graphics.setCanvas(prevC)
+        love.graphics.setScissor()
+      end
+      love.graphics.setShader()
+      love.graphics.setBlendMode("alpha", "premultiplied")
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(_v19SheetCanvas, 0, 0)
+      love.graphics.setBlendMode("alpha", "alphamultiply")
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v20_altar_ui_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      if not _v20SheetCanvas or _v20SheetCanvas:getWidth() ~= w or _v20SheetCanvas:getHeight() ~= h then
+        if _v20SheetCanvas then _v20SheetCanvas:release() end
+        _v20SheetCanvas = love.graphics.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+        local prevC = love.graphics.getCanvas()
+        love.graphics.setScissor()
+        progression.resetInMemory()
+        progression.recordRunProgress({ bossDefeated = 1 }, nil)
+        progression.markAllBestiarySeen()
+        progression.markAllAchievementsSeen()
+        progression.setGold(1250)
+
+        local mPeekC = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+        local mHalfC = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+        local deskC  = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local lockC  = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+
+        love.graphics.setCanvas({ deskC, stencil = true })
+        charSelectScreen.closeLockedHeroModal()
+        charSelectScreen.setLangDropdownOpen(false)
+        charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+        charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
+        charSelectScreen.setDeterministicStageTime(1.2, 0)
+        charSelectScreen.draw(1280, 720)
+
+        love.graphics.setCanvas({ lockC, stencil = true })
+        progression.setGold(800)
+        charSelectScreen.openLockedHeroModal("MAGE")
+        charSelectScreen.draw(1280, 720)
+        charSelectScreen.closeLockedHeroModal()
+
+        progression.setGold(2400)
+        love.graphics.setCanvas({ mPeekC, stencil = true })
+        charSelectScreen.setSelectedHeroKey("MAGE", { silent = true, noAudio = true })
+        charSelectScreen.setMobileSheetState("peek")
+        charSelectScreen.draw(390, 844)
+
+        love.graphics.setCanvas({ mHalfC, stencil = true })
+        charSelectScreen.setMobileSheetState("half")
+        charSelectScreen.setMobileTab("arsenal")
+        charSelectScreen.draw(390, 844)
+
+        love.graphics.setCanvas({ _v20SheetCanvas, stencil = true })
+        love.graphics.clear(0.02, 0.03, 0.05, 1)
+        love.graphics.setBlendMode("alpha", "premultiplied")
+
+        -- Q1 (TL): Desktop full crop showing Top Bar + Roster Wing (2/5 Despertos) + Beacon
+        love.graphics.setScissor(0, 0, hw, hh)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(deskC, 0, 28, 0, 0.72, 0.72)
+
+        -- Q2 (TR): Desktop Right Dossier Wing (full-height scaled cleanly)
+        love.graphics.setScissor(hw, 0, hw, hh)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(deskC, hw - 526 * 0.62, 32, 0, 0.62, 0.62)
+
+        -- Q3 (BL): Mobile Portrait Peek vs Half side by side
+        love.graphics.setScissor(0, hh, hw, hh)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(mPeekC, 124, hh + 34, 0, 0.36, 0.36)
+        love.graphics.draw(mHalfC, 344, hh + 34, 0, 0.36, 0.36)
+
+        -- Q4 (BR): Locked Hero Modal (Selo Primordial - Ignis)
+        love.graphics.setScissor(hw, hh, hw, hh)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(lockC, hw - 640 * 0.76 + hw * 0.5, hh - 360 * 0.76 + hh * 0.5 + 14, 0, 0.76, 0.76)
+
+        love.graphics.setBlendMode("alpha", "alphamultiply")
+        love.graphics.setScissor()
+        vg.reset()
+        love.graphics.setColor(0.24, 0.20, 0.36, 0.85); love.graphics.setLineWidth(1.5)
+        love.graphics.rectangle("line", 1, 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", hw + 1, 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", 1, hh + 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", hw + 1, hh + 1, hw - 2, hh - 2)
+        local badges = {
+          { x = 10, y = 8, lbl = "DESKTOP: TOP BAR + ARQUÉTIPOS (2/5) + BEACON" },
+          { x = hw + 10, y = 8, lbl = "DESKTOP: DOSSIÊ + AOE + LASER + REGISTRO + CTA" },
+          { x = 10, y = hh + 8, lbl = "MOBILE PORTRAIT: PEEK (CARROSSEL) & HALF (SLIDES)" },
+          { x = hw + 10, y = hh + 8, lbl = "MODAL BLOQUEADO: SELO PRIMORDIAL (IGNIS 0/1)" },
+        }
+        for _, bg in ipairs(badges) do
+          vg.setFillColor(0.03, 0.04, 0.08, 0.88)
+          vg.fillRect(bg.x, bg.y, 430, 22)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+          vg.setLineWidth(1.2)
+          vg.strokeRect(bg.x, bg.y, 430, 22)
+          love.graphics.setFont(theme.font("cinzel", 9.5, 700))
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.print(bg.lbl, bg.x + 8, bg.y + 4)
+        end
+        vg.reset()
+        love.graphics.setCanvas(prevC)
+        mPeekC:release(); mHalfC:release(); deskC:release(); lockC:release()
+      end
+      love.graphics.setShader()
+      love.graphics.setBlendMode("alpha", "premultiplied")
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(_v20SheetCanvas, 0, 0)
+      love.graphics.setBlendMode("alpha", "alphamultiply")
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v21_astrolabe_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      if not _v21SheetCanvas or _v21SheetCanvas:getWidth() ~= w or _v21SheetCanvas:getHeight() ~= h then
+        if _v21SheetCanvas then _v21SheetCanvas:release() end
+        _v21SheetCanvas = love.graphics.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+        local prevC = love.graphics.getCanvas()
+        love.graphics.setScissor()
+
+        progression.resetInMemory()
+        progression.setGold(3200)
+        progression.buyTalent("damage", nil); progression.buyTalent("damage", nil); progression.buyTalent("crit", nil)
+        progression.buyTalent("hp", nil); progression.buyTalent("armor", nil); progression.buyTalent("regen", nil)
+        progression.buyTalent("magnet", nil); progression.buyTalent("gold", nil)
+        progression.setGold(3200)
+
+        local q1C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local q2C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local q3C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local m1C = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+        local m2C = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+
+        talentsScreen.setDeterministicTime(1.2)
+
+        love.graphics.setCanvas({ q1C, stencil = true })
+        talentsScreen.open("phoenix")
+        talentsScreen.setForgeTab("forge")
+        talentsScreen.draw(1280, 720, nil)
+
+        love.graphics.setCanvas({ q2C, stencil = true })
+        talentsScreen.open("damage")
+        talentsScreen.setForgeTab("blessings")
+        talentsScreen.draw(1280, 720, nil)
+
+        love.graphics.setCanvas({ q3C, stencil = true })
+        talentsScreen.open("transmute")
+        talentsScreen.setBranch("destino", false)
+        talentsScreen.setForgeTab("forge")
+        talentsScreen.draw(1280, 720, nil)
+
+        love.graphics.setCanvas({ m1C, stencil = true })
+        talentsScreen.open("phoenix")
+        talentsScreen.setForgeTab("forge")
+        talentsScreen.draw(390, 844, nil)
+
+        love.graphics.setCanvas({ m2C, stencil = true })
+        talentsScreen.open("phoenix")
+        talentsScreen.setMobileBlessingsOpen(true)
+        talentsScreen.draw(390, 844, nil)
+        talentsScreen.setMobileBlessingsOpen(false)
+
+        love.graphics.setCanvas({ _v21SheetCanvas, stencil = true })
+        love.graphics.clear(0.02, 0.03, 0.05, 1)
+        love.graphics.setBlendMode("alpha", "premultiplied")
+
+        love.graphics.setScissor(0, 0, hw, hh)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(q1C, 0, 0, 0, 0.5, 0.5)
+
+        love.graphics.setScissor(hw, 0, hw, hh)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(q2C, hw, 0, 0, 0.5, 0.5)
+
+        love.graphics.setScissor(0, hh, hw, hh)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(q3C, 0, hh, 0, 0.5, 0.5)
+
+        love.graphics.setScissor(hw, hh, hw, hh)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(m1C, hw + 124, hh + 34, 0, 0.36, 0.36)
+        love.graphics.draw(m2C, hw + 344, hh + 34, 0, 0.36, 0.36)
+
+        love.graphics.setBlendMode("alpha", "alphamultiply")
+        love.graphics.setScissor()
+        vg.reset()
+        love.graphics.setColor(0.24, 0.20, 0.36, 0.85); love.graphics.setLineWidth(1.5)
+        love.graphics.rectangle("line", 1, 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", hw + 1, 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", 1, hh + 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", hw + 1, hh + 1, hw - 2, hh - 2)
+        local badges = {
+          { x = 10, y = 8, lbl = "DESKTOP FORJA: FÊNIX (3.200 ALMAS | 8/77 | 7/14)" },
+          { x = hw + 10, y = 8, lbl = "DESKTOP BÊNÇÃOS: CÓDICE LIMPO (6 CHIPS + LOCALIZAR)" },
+          { x = 10, y = hh + 8, lbl = "FILTRO DESTINO + TRANSMUTAÇÃO BLOQUEADA" },
+          { x = hw + 10, y = hh + 8, lbl = "MOBILE 390x844: ASTROLÁBIO & COMPÊNDIO" },
+        }
+        local bf21 = theme.font("cinzel", 9.0, 700)
+        for _, bg in ipairs(badges) do
+          local bw21 = math.max(280, bf21:getWidth(bg.lbl) + 20)
+          vg.setFillColor(0.03, 0.04, 0.08, 0.90)
+          vg.fillRect(bg.x, bg.y, bw21, 22)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+          vg.setLineWidth(1.2)
+          vg.strokeRect(bg.x, bg.y, bw21, 22)
+          love.graphics.setFont(bf21)
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.print(bg.lbl, bg.x + 10, bg.y + 5)
+        end
+        vg.reset()
+        love.graphics.setCanvas(prevC)
+        q1C:release(); q2C:release(); q3C:release(); m1C:release(); m2C:release()
+      end
+      love.graphics.setShader()
+      love.graphics.setBlendMode("alpha", "premultiplied")
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(_v21SheetCanvas, 0, 0)
+      love.graphics.setBlendMode("alpha", "alphamultiply")
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v22_codex_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      if not _v22SheetCanvas or _v22SheetCanvas:getWidth() ~= w or _v22SheetCanvas:getHeight() ~= h then
+        if _v22SheetCanvas then _v22SheetCanvas:release() end
+        _v22SheetCanvas = love.graphics.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+        local prevC = love.graphics.getCanvas()
+        love.graphics.setScissor()
+
+        local q1C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local q2C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local q3C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local q4C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+
+        progression.resetInMemory()
+        for _ = 1, 14 do progression.recordCreatureKill("ZOMBIE") end
+        for _ = 1, 5 do progression.recordCreatureKill("STALKER") end
+        progression.recordCreatureKill("BLOOD_GARGOYLE")
+        progression.recordCreatureKill("BOSS_1")
+        progression.recordCreatureKill("BOSS_2")
+        progression.markAllBestiarySeen()
+        bestiaryScreen.setDeterministicTime(1.2)
+        bestiaryScreen.setCategory("ALL")
+
+        love.graphics.setCanvas({ q1C, stencil = true })
+        bestiaryScreen.open("BOSS_1")
+        bestiaryScreen.draw(1280, 720)
+
+        love.graphics.setCanvas({ q2C, stencil = true })
+        bestiaryScreen.open("BOSS_4")
+        bestiaryScreen.draw(1280, 720)
+
+        progression.resetInMemory()
+        progression.devUnlockAll(nil)
+        progression.devSeedMockBestRun()
+        progression.setGold(5400)
+        progression.markAllAchievementsSeen()
+        achievementsScreen.setDeterministicTime(1.2)
+
+        love.graphics.setCanvas({ q3C, stencil = true })
+        achievementsScreen.open("ALL")
+        achievementsScreen.selectAchievement("hero_ignis")
+        achievementsScreen.draw(1280, 720)
+
+        love.graphics.setCanvas({ q4C, stencil = true })
+        achievementsScreen.open("JOURNEY")
+        achievementsScreen.draw(1280, 720)
+
+        love.graphics.setCanvas({ _v22SheetCanvas, stencil = true })
+        love.graphics.clear(0.02, 0.03, 0.05, 1)
+        love.graphics.setBlendMode("alpha", "premultiplied")
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(q1C, 0, 0, 0, 0.5, 0.5)
+        love.graphics.draw(q2C, hw, 0, 0, 0.5, 0.5)
+        love.graphics.draw(q3C, 0, hh, 0, 0.5, 0.5)
+        love.graphics.draw(q4C, hw, hh, 0, 0.5, 0.5)
+        love.graphics.setBlendMode("alpha", "alphamultiply")
+        love.graphics.setScissor()
+        vg.reset()
+
+        love.graphics.setColor(0.24, 0.20, 0.36, 0.85); love.graphics.setLineWidth(1.5)
+        love.graphics.rectangle("line", 1, 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", hw + 1, 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", 1, hh + 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", hw + 1, hh + 1, hw - 2, hh - 2)
+        local badges = {
+          { x = 10, y = 8, lbl = "BESTIÁRIO DESCOBERTO: BOSS_1 (2-CAMADAS + 3 CARDS)" },
+          { x = hw + 10, y = 8, lbl = "BESTIÁRIO BLOQUEADO: BOSS_4 (SILHUETA CHIFRUDA)" },
+          { x = 10, y = hh + 8, lbl = "CONQUISTAS 25/25: ESTADO ESMERALDA + TIERS 1:1" },
+          { x = hw + 10, y = hh + 8, lbl = "MAIOR JORNADA: TARÔ 24 MOTES + BÊNÇÃOS + MARCOS" },
+        }
+        local bf22 = theme.font("cinzel", 8.8, 700)
+        for _, bg in ipairs(badges) do
+          local bw22 = math.max(280, bf22:getWidth(bg.lbl) + 20)
+          vg.setFillColor(0.03, 0.04, 0.08, 0.90)
+          vg.fillRect(bg.x, bg.y, bw22, 21)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+          vg.setLineWidth(1.2)
+          vg.strokeRect(bg.x, bg.y, bw22, 21)
+          love.graphics.setFont(bf22)
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.print(bg.lbl, bg.x + 10, bg.y + 4.5)
+        end
+        vg.reset()
+        if prevC then love.graphics.setCanvas({ prevC, stencil = true }) else love.graphics.setCanvas() end
+        q1C:release(); q2C:release(); q3C:release(); q4C:release()
+      end
+      love.graphics.setShader()
+      love.graphics.setBlendMode("alpha", "premultiplied")
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(_v22SheetCanvas, 0, 0)
+      love.graphics.setBlendMode("alpha", "alphamultiply")
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "phase_v23_modals_qa" then
+      local C = theme.C
+      local hw, hh = w * 0.5, h * 0.5
+      local mw = require("src.ui.modals.modalWidgets")
+      local sc = mw._v23SheetCanvas
+      if not sc or sc:getWidth() ~= w or sc:getHeight() ~= h then
+        if sc then sc:release() end
+        sc = love.graphics.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+        mw._v23SheetCanvas = sc
+        local prevC = love.graphics.getCanvas()
+        love.graphics.setScissor()
+        local q1C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local q2C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local q3C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local q4C = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+        local lum = require("src.ui.modals.levelUpModal")
+        local cm = require("src.ui.modals.chestModal")
+        local gom = require("src.ui.modals.gameOverModal")
+        local vm = require("src.ui.modals.victoryModal")
+
+        -- Q1: Level-Up Desktop
+        qa.setupParityScene("v1_modal_levelup_desktop", buildQaDeps())
+        love.graphics.setCanvas({ q1C, stencil = true }); love.graphics.clear(0.03, 0.03, 0.05, 1)
+        lum.draw(world, playerMod.player, playerMod, 1280, 720, function() end, function() end, function() end)
+
+        -- Q2: Chest Desktop
+        qa.setupParityScene("v1_modal_chest", buildQaDeps())
+        love.graphics.setCanvas({ q2C, stencil = true }); love.graphics.clear(0.03, 0.03, 0.05, 1)
+        cm.draw(world, 1280, 720, nil, cam)
+
+        -- Q3: Game Over Desktop
+        qa.setupParityScene("v1_modal_gameover", buildQaDeps())
+        love.graphics.setCanvas({ q3C, stencil = true }); love.graphics.clear(0.03, 0.01, 0.02, 1)
+        gom.draw(world, playerMod.player, playerMod, 1280, 720, function() end)
+
+        -- Q4: Victory Desktop
+        qa.setupParityScene("v1_modal_victory", buildQaDeps())
+        love.graphics.setCanvas({ q4C, stencil = true }); love.graphics.clear(0.03, 0.025, 0.05, 1)
+        vm.draw(world, playerMod.player, playerMod, 1280, 720, function() end, function() end, function() end)
+
+        love.graphics.setCanvas({ sc, stencil = true })
+        love.graphics.clear(0.02, 0.03, 0.05, 1)
+        love.graphics.setBlendMode("alpha", "premultiplied")
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(q1C, 0, 0, 0, 0.5, 0.5)
+        love.graphics.draw(q2C, hw, 0, 0, 0.5, 0.5)
+        love.graphics.draw(q3C, 0, hh, 0, 0.5, 0.5)
+        love.graphics.draw(q4C, hw, hh, 0, 0.5, 0.5)
+        love.graphics.setBlendMode("alpha", "alphamultiply")
+        love.graphics.setScissor()
+        vg.reset()
+
+        love.graphics.setColor(0.24, 0.20, 0.36, 0.85); love.graphics.setLineWidth(1.5)
+        love.graphics.rectangle("line", 1, 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", hw + 1, 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", 1, hh + 1, hw - 2, hh - 2)
+        love.graphics.rectangle("line", hw + 1, hh + 1, hw - 2, hh - 2)
+        local badges = {
+          { x = 10, y = 8, lbl = "LEVEL-UP: RARIDADES 1:1 + PEÇA DE FUSÃO + [R]" },
+          { x = hw + 10, y = 8, lbl = "BAÚ: MONUMENTO NO TOPO + TAMPA 2.5D + EVOLUÇÃO" },
+          { x = 10, y = hh + 8, lbl = "GAME OVER: CRÂNIO 126px + 81 VEREDITOS + DOSSIÊ" },
+          { x = hw + 10, y = hh + 8, lbl = "VITÓRIA: SUNBURST 24 RAIOS + LOUROS + PASSIVAS" },
+        }
+        local bf23 = theme.font("cinzel", 8.8, 700)
+        for _, bg in ipairs(badges) do
+          local bw23 = math.max(280, bf23:getWidth(bg.lbl) + 20)
+          vg.setFillColor(0.03, 0.04, 0.08, 0.90)
+          vg.fillRect(bg.x, bg.y, bw23, 21)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+          vg.setLineWidth(1.2)
+          vg.strokeRect(bg.x, bg.y, bw23, 21)
+          love.graphics.setFont(bf23)
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.print(bg.lbl, bg.x + 10, bg.y + 4.5)
+        end
+        vg.reset()
+        if prevC then love.graphics.setCanvas({ prevC, stencil = true }) else love.graphics.setCanvas() end
+        q1C:release(); q2C:release(); q3C:release(); q4C:release()
+      end
+      love.graphics.setShader()
+      love.graphics.setBlendMode("alpha", "premultiplied")
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(sc, 0, 0)
+      love.graphics.setBlendMode("alpha", "alphamultiply")
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    end
+  end
+
+  if uiScreen == "CHAR_SELECT" then
+    charSelectScreen.draw(w, h)
+  elseif uiScreen == "TALENTS" then
+    talentsScreen.draw(w, h, activeAudio())
+  elseif uiScreen == "BESTIARY" then
+    vg.reset()
+    bestiaryScreen.draw(w, h)
+  elseif uiScreen == "ACHIEVEMENTS" then
+    vg.reset()
+    achievementsScreen.draw(w, h)
+  else
+    local stasisPreset = nil
+    if world then
+      if world.isGameOver then
+        stasisPreset = "gameover"
+      elseif world.chestModal ~= nil then
+        stasisPreset = "chest"
+      elseif world.isLevelUpOpen then
+        stasisPreset = "levelup"
+      elseif world.isPaused and not devConsoleModal.isOpen() then
+        stasisPreset = "pause"
+      end
+    end
+
+    local captured = postfx.beginWorldCapture(w, h, stasisPreset ~= nil)
+    drawWorldScene()
+    if world and (world.isGameOver or world.chestModal ~= nil) then
+      -- Blur frozen arena + HUD together behind Game Over / Chest modal (exact HTML5 parity)
+      if world.isGameOver then
+        deathAnimation.drawScreenOverlay(world, w, h)
+        cam.drawLetterbox()
+      end
+      local themeName = world.arenaTheme or environment.getTheme()
+      local arenaName = (themeName == "ABYSS") and i18n.t("match.arena.ABYSS") or ((naturalTerrain.getArenaDef(themeName) and naturalTerrain.getArenaDef(themeName).name) or themeName)
+      local curWave = waves.getCurrentWave and waves.getCurrentWave(world) or nil
+      local waveName = curWave and (curWave.name or ("ONDA " .. tostring(world.waveLevel or 1))) or ("ONDA " .. tostring(world.waveLevel or 1))
+      local nextBossSec = nil
+      if not world.bossMode and (world.bossesDefeated or 0) < 4 then
+        local nextBoss = waves.BOSS_QUEUE[world.nextBossIdx or 1]
+        local bTarget = nextBoss and nextBoss.time or ((world.nextBossIdx or 1) * 60)
+        nextBossSec = math_max(0, bTarget - (world.hordeSeconds or 0))
+      end
+      hud.draw(world, playerMod.player, w, h, {
+        cam = cam,
+        hudAlpha = 1.0,
+        waveName = waveName,
+        arenaName = arenaName,
+        nextBossRemaining = nextBossSec,
+      })
+    end
+    if captured then
+      postfx.endWorldCaptureAndDraw(w, h, stasisPreset)
+    end
+    local isAnyBossDying = (world and world.currentBoss and (world.currentBoss.actionState == "DEATH_COLLAPSE" or world.currentBoss.isDying))
+    if (not isAnyBossDying) and world and world.enemies then
+      for i = 1, #world.enemies do
+        local en = world.enemies[i]
+        if en and en.isBoss and (en.actionState == "DEATH_COLLAPSE" or en.isDying) then
+          isAnyBossDying = true; break
+        end
+      end
+    end
+    if not deathAnimation.isActive(world) and not (world and (world.isGameOver or world.chestModal))
+      and not cam.matchIntro.active and not isAnyBossDying then
+      joystickRenderer.draw(input.stick, tFrame)
+    end
+    if not (world and world.isGameOver) then
+      deathAnimation.drawScreenOverlay(world, w, h)
+    end
+
+    if world and (world.freezeTimer or 0) > 0 then
+      postfx.drawFreezeOverlay(w, h, math_min(1, world.freezeTimer / 30), tFrame / 60)
+    end
+    postfx.drawVignette(w, h, 1.0)
+    if world and world.isGameOver then
+      postfx.drawBloodFilter(w, h, gameOverModal.getOverlayAlpha(), tFrame / 60)
+    end
+    if world and (world.victoryOverlay or world.isVictory) then
+      postfx.drawVictoryFade(w, h, 1.0)
+    end
+
+    local heroKey = playerMod.getSelectedHeroKey()
+    cam.drawMatchIntroOverlay(fonts, i18n, playerMod.getCharacter(heroKey), heroKey, environment.getTheme(), tFrame)
+    bossPhaseCinematic.draw(world, cam, fonts, w, h)
+    if not (world and world.isGameOver) then
+      cam.drawLetterbox()
+    end
+
+    -- Keep HUD visible during death cinematic (matches orig_v1_hero_death_cinematic_1280x720.png); hide only for Boss 4 collapse
+    local hideHudForDeath = (world and world.currentBoss and world.currentBoss.actionState == "DEATH_COLLAPSE"
+      and (not qa.isActive() or qa.getScenario() ~= "v1_boss4_death"))
+    local hudAlpha = cam.getMatchIntroHudAlpha()
+    if hudAlpha > 0.005 and not hideHudForDeath then
+      drawGameplayHudAndModals(w, h, hudAlpha)
+    end
+  end
+
+  devConsoleModal.draw(w, h, world, playerMod, worldMod)
+  devConsoleModal.drawToast(w, h)
+  widgets.endFrame()
+
+  if qa.isActive() then
+    qa.afterDraw()
+  end
+end
+
+function love.resize(w, h)
+  if w and h and w > 0 and h > 0 then
+    cam.updateDimensions(w, h)
+    postfx.resize(w, h)
+  end
+end
+
+local lastFullscreenToggleAt = -10
+local function toggleFullscreen()
+  if love._os == "Android" or not love.window or not love.window.setFullscreen then return false end
+  lastFullscreenToggleAt = (love.timer and love.timer.getTime and love.timer.getTime()) or 0
+  local isFs = love.window.getFullscreen()
+  local ok = love.window.setFullscreen(not isFs, "desktop")
+  local nw, nh = love.graphics.getDimensions()
+  if nw and nh and nw > 0 and nh > 0 then
+    cam.updateDimensions(nw, nh)
+    postfx.resize(nw, nh)
+  end
+  return ok
+end
+
+local function handleFocusLost()
+  if love.timer and love.timer.getTime and (love.timer.getTime() - lastFullscreenToggleAt) < 0.35 then
+    return
+  end
+  progression.flush()
+  input.reset()
+  altarTouchId = nil
+  mobileAltarHolding = false
+  if uiScreen == "PLAYING" and world and not qa.isActive()
+    and not world.isPaused and not world.isLevelUpOpen and not world.chestModal
+    and not world.isGameOver and not world.victoryOverlay and not devConsoleModal.isOpen() then
+    pauseModal.open(world, activeAudio())
+  end
+end
+
+function love.focus(hasFocus)
+  if not hasFocus then handleFocusLost() end
+end
+
+function love.visible(isVisible)
+  if not isVisible then handleFocusLost() end
+end
+
+function love.lowmemory()
+  naturalTerrain.clearCache()
+  environment.clearStructureCache()
+  postfx.onLowMemory()
+  collectgarbage("collect")
+end
+
+function love.keypressed(key, scancode, isrepeat)
+  if qa.isActive() then return end
+  if not isrepeat and (key == "f11" or ((key == "return" or key == "kpenter") and (love.keyboard.isDown("lalt") or love.keyboard.isDown("ralt")))) then
+    toggleFullscreen()
+    return
+  end
+  if key == "acback" then key = "escape" end
+
+  -- Hidden Dev Console Chord: W + 5 (either key order)
+  if not isrepeat and (
+    ((key == "5" or key == "kp5") and love.keyboard.isDown("w")) or
+    (key == "w" and (love.keyboard.isDown("5") or love.keyboard.isDown("kp5")))
+  ) then
+    devConsoleModal.toggle(world)
+    return
+  end
+  if key == "f3" and world and uiScreen == "PLAYING" then
+    world.showPerfOverlay = not world.showPerfOverlay
+    return
+  end
+  if devConsoleModal.isOpen() then
+    devConsoleModal.keypressed(key, world)
+    return
+  end
+
+  -- Menu Screens
+  if uiScreen == "CHAR_SELECT" then
+    charSelectScreen.keypressed(key)
+    return
+  elseif uiScreen == "TALENTS" then
+    talentsScreen.keypressed(key)
+    return
+  elseif uiScreen == "BESTIARY" then
+    bestiaryScreen.keypressed(key)
+    return
+  elseif uiScreen == "ACHIEVEMENTS" then
+    achievementsScreen.keypressed(key)
+    return
+  end
+
+  -- Playing & Match Modals
+  if cam.matchIntro.active then
+    cam.skipMatchIntro()
+    return
+  end
+
+  if deathAnimation.isActive(world) then
+    if key == "space" or key == "return" or key == "kpenter" or key == "escape" then
+      deathAnimation.skip(world, cam)
+    end
+    return
+  end
+
+  if world and (world.victoryOverlay or world.isVictory) then
+    if (world.victoryInputLockTimer or 0) <= 0 and (key == "space" or key == "return" or key == "kpenter") then
+      startNewMatch(playerMod.getSelectedHeroKey(), { playIntro = true })
+    elseif key == "escape" then
+      returnToMenu()
+    end
+    return
+  end
+
+  if world and world.isGameOver then
+    if key == "space" or key == "return" or key == "kpenter" or key == "escape" then
+      returnToMenu()
+    end
+    return
+  end
+
+  if world and world.chestModal then
+    if isrepeat then return end
+    if key == "space" or key == "return" or key == "kpenter" or key == "e" then
+      chestModal.fastForwardOrClaim(world, activeAudio(), cam)
+    end
+    return
+  end
+
+  if world and world.isLevelUpOpen then
+    if key == "1" or key == "kp1" then pickLevelUpCard(1)
+    elseif key == "2" or key == "kp2" then pickLevelUpCard(2)
+    elseif key == "3" or key == "kp3" then pickLevelUpCard(3)
+    elseif key == "r" then rerollLevelUpCards()
+    end
+    return
+  end
+
+  if world and world.isPaused then
+    if key == "escape" and pauseModal.handleEscape() then
+      return
+    end
+    if key == "escape" or key == "p" or key == "space" then
+      pauseModal.close(world, activeAudio())
+    end
+    return
+  end
+
+  if key == "escape" or key == "p" then
+    if world then pauseModal.open(world, activeAudio()) end
+    return
+  end
+
+  input.keypressed(key)
+end
+
+function love.keyreleased(key) input.keyreleased(key) end
+
+function love.mousemoved(x, y, dx, dy, istouch)
+  if istouch or qa.isActive() then return end
+  if uiScreen == "CHAR_SELECT" then
+    local w, h = love.graphics.getDimensions()
+    charSelectScreen.mousemoved(x, y, w, h)
+  end
+  if widgets.handlePointerMoved(x, y) then return end
+  if uiScreen == "TALENTS" then talentsScreen.mousemoved(x, y) end
+  if uiScreen == "PLAYING" and world and world.isPaused then
+    pauseModal.mousemoved(x, y)
+  end
+  if uiScreen == "PLAYING" and world and not world.isPaused and not world.isLevelUpOpen and not world.chestModal then
+    input.mousemoved(x, y)
+  end
+end
+
+function love.textinput(text)
+  if qa.isActive() then return end
+  if devConsoleModal.isOpen() then
+    devConsoleModal.textinput(text)
+  end
+end
+
+function love.wheelmoved(wx, wy)
+  if qa.isActive() then return end
+  if devConsoleModal.isOpen() then
+    devConsoleModal.wheelmoved(wx, wy)
+    return
+  end
+  if uiScreen == "PLAYING" and world and world.isPaused then
+    local mx, my = love.mouse.getPosition()
+    pauseModal.wheelmoved(mx, my, wx, wy)
+    return
+  end
+  if uiScreen == "TALENTS" then talentsScreen.wheelmoved(wx, wy)
+  elseif uiScreen == "BESTIARY" then bestiaryScreen.wheelmoved(wx, wy)
+  elseif uiScreen == "ACHIEVEMENTS" then achievementsScreen.wheelmoved(wx, wy)
+  end
+end
+
+function love.mousepressed(x, y, btn, istouch)
+  if istouch or qa.isActive() then return end
+  if btn == 1 and widgets.handlePointerPressed(x, y) then return end
+  if devConsoleModal.isOpen() then return end
+  if uiScreen == "CHAR_SELECT" then charSelectScreen.mousepressed(x, y, btn); return end
+  if uiScreen == "TALENTS" then talentsScreen.mousepressed(x, y, btn); return end
+  if uiScreen ~= "PLAYING" then return end
+  if cam.matchIntro.active then cam.skipMatchIntro(); return end
+  if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
+  if world and (world.isPaused or world.isLevelUpOpen or world.chestModal or world.isGameOver or world.victoryOverlay) then return end
+  input.mousepressed(x, y, btn)
+end
+
+function love.mousereleased(x, y, btn, istouch)
+  if istouch then return end
+  mobileAltarHolding = false
+  widgets.handlePointerReleased()
+  if uiScreen == "CHAR_SELECT" then charSelectScreen.mousereleased(x, y, btn) end
+  if uiScreen == "TALENTS" then talentsScreen.mousereleased() end
+  input.mousereleased(x, y, btn)
+end
+
+function love.touchpressed(id, x, y)
+  if qa.isActive() then return end
+  if devConsoleModal.isOpen() then
+    if widgets.handlePointerPressed(x, y, id) then return end
+    devConsoleModal.touchpressed(id, x, y)
+    return
+  end
+  if uiScreen == "CHAR_SELECT" then charSelectScreen.touchpressed(id, x, y)
+  elseif uiScreen == "TALENTS" then talentsScreen.touchpressed(id, x, y)
+  elseif uiScreen == "BESTIARY" then bestiaryScreen.touchpressed(id, x, y)
+  elseif uiScreen == "ACHIEVEMENTS" then achievementsScreen.touchpressed(id, x, y)
+  end
+  if uiScreen == "PLAYING" and world and world.isPaused then
+    pauseModal.touchpressed(id, x, y)
+  end
+  if uiScreen == "PLAYING" and world and not world.isPaused and not world.isLevelUpOpen and not world.chestModal then
+    local w, h = love.graphics.getDimensions()
+    if hud.isPointInAltarButton(x, y, w, h, world, playerMod.player) then
+      altarTouchId = id
+      mobileAltarHolding = true
+    end
+  end
+  if widgets.handlePointerPressed(x, y, id) then return end
+  if devConsoleModal.isOpen() then return end
+  if uiScreen ~= "PLAYING" then return end
+  if cam.matchIntro.active then cam.skipMatchIntro(); return end
+  if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
+  if world and (world.isPaused or world.isLevelUpOpen or world.chestModal or world.isGameOver or world.victoryOverlay) then return end
+  input.touchpressed(id, x, y)
+end
+
+function love.touchmoved(id, x, y)
+  widgets.handlePointerMoved(x, y, id)
+  if devConsoleModal.isOpen() then
+    devConsoleModal.touchmoved(id, x, y)
+    return
+  end
+  if uiScreen == "CHAR_SELECT" then charSelectScreen.touchmoved(id, x, y)
+  elseif uiScreen == "TALENTS" then talentsScreen.touchmoved(id, x, y)
+  elseif uiScreen == "BESTIARY" then bestiaryScreen.touchmoved(id, x, y)
+  elseif uiScreen == "ACHIEVEMENTS" then achievementsScreen.touchmoved(id, x, y)
+  elseif uiScreen == "PLAYING" and world and world.isPaused then pauseModal.touchmoved(id, x, y)
+  elseif uiScreen == "PLAYING" then input.touchmoved(id, x, y)
+  end
+end
+
+function love.touchreleased(id, x, y)
+  if altarTouchId == id then
+    altarTouchId = nil
+    mobileAltarHolding = false
+  end
+  widgets.handlePointerReleased(id)
+  if devConsoleModal.isOpen() then
+    devConsoleModal.touchreleased(id)
+    return
+  end
+  if uiScreen == "CHAR_SELECT" then charSelectScreen.touchreleased(id, x, y)
+  elseif uiScreen == "TALENTS" then talentsScreen.touchreleased(id)
+  elseif uiScreen == "BESTIARY" then bestiaryScreen.touchreleased(id)
+  elseif uiScreen == "ACHIEVEMENTS" then achievementsScreen.touchreleased(id)
+  elseif uiScreen == "PLAYING" and world and world.isPaused then pauseModal.touchreleased(id)
+  end
+  input.touchreleased(id, x, y)
+end
+
+function love.quit()
+  progression.flush()
+end
+
+local QA_CLI = false
+if type(arg) == "table" then
+  for _, v in ipairs(arg) do
+    if type(v) == "string" and v:match("^%-%-qa=") then
+      QA_CLI = true
+      break
+    end
+  end
+end
+
+local defaultErrorHandler = love.errorhandler or love.errhand
+function love.errorhandler(msg)
+  if QA_CLI or (qa and qa.isActive and qa.isActive()) then
+    local trace = debug and debug.traceback and debug.traceback("Error: " .. tostring(msg), 2) or tostring(msg)
+    io.stderr:write("[QA FATAL ERROR]\n" .. trace .. "\n")
+    io.stderr:flush()
+    return function()
+      return 1
+    end
+  end
+  if defaultErrorHandler then
+    return defaultErrorHandler(msg)
+  end
+end
