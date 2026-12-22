@@ -40,7 +40,8 @@ $aapt2Exe = Join-Path $BuildToolsDir "aapt2.exe"
 $downloads = @(
   @{ Name = "rcedit-x64.exe"; Url = "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" },
   @{ Name = "apktool_3.0.3.jar"; Url = "https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar" },
-  @{ Name = "love-11.5-android-embed-norecording.apk"; Url = "https://github.com/love2d/love-android/releases/download/11.5a/love-11.5-android-embed-norecording.apk" }
+  @{ Name = "love-11.5-android-embed-norecording.apk"; Url = "https://github.com/love2d/love-android/releases/download/11.5a/love-11.5-android-embed-norecording.apk" },
+  @{ Name = "openal-soft-1.25.2-bin.zip"; Url = "https://github.com/kcat/openal-soft/releases/download/1.25.2/openal-soft-1.25.2-bin.zip" }
 )
 foreach ($d in $downloads) {
   $dest = Join-Path $toolsDir $d.Name
@@ -49,6 +50,35 @@ foreach ($d in $downloads) {
     Invoke-WebRequest -Uri $d.Url -OutFile $dest -UseBasicParsing
   }
 }
+
+# Extract OpenAL Soft 1.25.2 (Win64) so Windows builds support ALC_SOFT_reopen_device hot-switching
+$openalSoftZip = Join-Path $toolsDir "openal-soft-1.25.2-bin.zip"
+$openalSoftDll = Join-Path $toolsDir "OpenAL32_soft_1.25.2.dll"
+if (-not (Test-Path $openalSoftDll) -or (Get-Item $openalSoftDll).Length -lt 100000) {
+  Write-Host "[TOOLS] Extracting OpenAL Soft 1.25.2 Win64 DLL..."
+  $oalZip = [System.IO.Compression.ZipFile]::OpenRead($openalSoftZip)
+  try {
+    $entry = $oalZip.Entries | Where-Object { $_.FullName.Replace('\', '/') -match '/bin/Win64/soft_oal\.dll$' } | Select-Object -First 1
+    if (-not $entry) { throw "Could not find bin/Win64/soft_oal.dll inside $openalSoftZip" }
+    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $openalSoftDll, $true)
+  } finally {
+    $oalZip.Dispose()
+  }
+}
+if (-not (Test-Path $openalSoftDll) -or (Get-Item $openalSoftDll).Length -lt 100000) {
+  throw "Extracted OpenAL Soft DLL is missing or invalid: $openalSoftDll"
+}
+Write-Host ("[TOOLS] OpenAL Soft ready: {0} ({1:N0} bytes)" -f $openalSoftDll, (Get-Item $openalSoftDll).Length)
+
+# Sync local dev runtime (gitignored) so play.bat / play_mobile.bat use OpenAL Soft 1.25.2 without modifying C:\src\love
+$devRuntimeDir = Join-Path $buildDir "dev-runtime"
+New-Item -ItemType Directory -Force -Path $devRuntimeDir | Out-Null
+foreach ($f in @("love.exe","lovec.exe","love.dll","lua51.dll","mpg123.dll","msvcp120.dll","msvcr120.dll","SDL2.dll","license.txt")) {
+  $srcFile = Join-Path $LoveDir $f
+  if (Test-Path $srcFile) { Copy-Item $srcFile (Join-Path $devRuntimeDir $f) -Force }
+}
+Copy-Item $openalSoftDll (Join-Path $devRuntimeDir "OpenAL32.dll") -Force
+Write-Host "[TOOLS] Dev runtime synced: $devRuntimeDir"
 
 # 2. Generate Windows .ico and Android launcher PNG icons
 Write-Host "[ICONS] Generating multi-res icons..."
@@ -109,9 +139,10 @@ if (-not $SkipWindows) {
     $outStream.Dispose()
   }
 
-  foreach ($f in @("love.dll","lua51.dll","mpg123.dll","msvcp120.dll","msvcr120.dll","OpenAL32.dll","SDL2.dll","license.txt")) {
+  foreach ($f in @("love.dll","lua51.dll","mpg123.dll","msvcp120.dll","msvcr120.dll","SDL2.dll","license.txt")) {
     Copy-Item (Join-Path $LoveDir $f) (Join-Path $winOutDir $f) -Force
   }
+  Copy-Item $openalSoftDll (Join-Path $winOutDir "OpenAL32.dll") -Force
 
   if (Test-Path $winZipPath) { Remove-Item $winZipPath -Force }
   [System.IO.Compression.ZipFile]::CreateFromDirectory($winOutDir, $winZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $true)
