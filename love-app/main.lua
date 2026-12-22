@@ -1096,6 +1096,187 @@ local function runBossBarkRedesignAndTimingUnitTest()
   return ok
 end
 
+local function runDesertCactusHazardUnitTest()
+  local ok, err = pcall(function()
+    local obs = require("src.world.arenaObstacles")
+    local structR = require("src.render.environment.structureRenderer")
+    devTools.reset()
+
+    -- 1. Cacti exist in DESERT & CRIMSON_SALT (all 3 variants) and NEVER in any other theme
+    assert(obs.hasThemeHazards("DESERT") == true and obs.hasThemeHazards("CRIMSON_SALT") == true,
+      "Expected hazards enabled for DESERT and CRIMSON_SALT")
+    local variantsFound = {}
+    local sampleCacti = {}
+    for _, ht in ipairs({ "DESERT", "CRIMSON_SALT" }) do
+      local count = 0
+      for cy = -3, 3 do
+        for cx = -3, 3 do
+          local list = obs.getChunkObstacles(ht, cx, cy)
+          for i = 1, #list do
+            local s = list[i]
+            if s.kind == "cactus" then
+              count = count + 1
+              assert(s.isHazard == true and s.material == "cactus" and s.foot ~= nil and s.body ~= nil,
+                "Cactus missing hazard metadata or dual hitboxes")
+              if ht == "DESERT" then
+                variantsFound[s.variant or 0] = true
+                if not sampleCacti[s.variant or 0] then
+                  sampleCacti[s.variant or 0] = s
+                end
+                if s.id and s.id:sub(1, 3) == "sc:" then
+                  assert(not obs.isInsideLandmarkExclusion("DESERT", s.x, s.y),
+                    "Scenery cactus overlaps landmark exclusion: " .. s.id)
+                end
+              end
+            end
+          end
+        end
+      end
+      assert(count > 0, "Expected cacti in " .. ht)
+    end
+    assert(variantsFound[0] and variantsFound[1] and variantsFound[2],
+      "Expected all 3 cactus variants (0, 1, 2) in DESERT")
+
+    for _, other in ipairs({ "CEMETERY", "HIGHLANDS", "SANCTUARY", "VAMPIRE", "MONOLITH", "REAPER", "ABYSS" }) do
+      assert(obs.hasThemeHazards(other) == false, "Expected no theme hazards in " .. other)
+      for cy = -2, 2 do
+        for cx = -2, 2 do
+          local list = obs.getChunkObstacles(other, cx, cy)
+          for i = 1, #list do
+            assert(list[i].kind ~= "cactus", "Cactus leaked into theme " .. other)
+          end
+        end
+      end
+    end
+
+    -- 2. Spawn clearing (0, 0) has no touching cactus
+    local originHaz = obs.findTouchingHazard("DESERT", 0, 0, 14, 2.5)
+    assert(originHaz == nil, "Origin (0, 0) in DESERT must stay clear of cacti")
+
+    -- 3. HiDPI 2x render smoke test for all 3 variants + ground shadows + debug hitboxes
+    local sOff = love.graphics.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+    local sPrev = love.graphics.getCanvas()
+    local savedUnl = false
+    local sOk, sErr = pcall(function()
+      structR.setBudgetUnlimited(true)
+      savedUnl = true
+      love.graphics.setCanvas({ sOff, stencil = true })
+      for v = 0, 2 do
+        local c = sampleCacti[v]
+        local sCam = { x = c.x - 128, y = c.y - 128, camViewW = 256, camViewH = 256 }
+        structR.drawGroundShadows("DESERT", sCam, 1.0)
+        structR.drawStructure(c, "DESERT", 1.0)
+        structR.drawDebugHitboxes("DESERT", sCam)
+      end
+    end)
+    if savedUnl then structR.setBudgetUnlimited(false) end
+    love.graphics.setCanvas(sPrev)
+    sOff:release()
+    if not sOk then error(sErr) end
+
+    local cac = sampleCacti[0]
+    local cx, cy, cr = cac.foot.x, cac.foot.y, cac.foot.r
+
+    -- 4. Player touch: Roland (KNIGHT) takes damage, iFrames, outward knockback, and next frame 0 dmg
+    local w = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    playerMod.reset("KNIGHT")
+    local rp = playerMod.player
+    rp.x = cx + cr + (rp.radius or 14) + 0.5
+    rp.y = cy
+    rp.hp = rp.maxHp
+    rp.iFrames, rp.bossIFrames, rp.invisTimer = 0, 0, 0
+    rp.pushVx, rp.pushVy = 0, 0
+    w.enemies = {}
+    w.grid:rebuild(w.enemies)
+    local hpBefore = rp.hp
+    physics.update(w, rp, 1.0, combat, nil, nil, cam)
+    assert(rp.hp < hpBefore, "Roland touching desert cactus must take damage")
+    assert((rp.iFrames or 0) > 0, "Roland must gain iFrames after cactus hit")
+    assert((rp.pushVx or 0) > 0 or (rp.pushVy or 0) ~= 0, "Roland must receive outward knockback from cactus")
+    local hpAfterFirst = rp.hp
+    physics.update(w, rp, 1.0, combat, nil, nil, cam)
+    assert(rp.hp == hpAfterFirst, "Roland must take 0 damage on consecutive frame while iFrames > 0")
+
+    -- 5. Kael phasing ignores cactus (0 damage, not pushed out)
+    playerMod.reset("ROGUE")
+    local kp = playerMod.player
+    kp.x, kp.y = cx, cy
+    kp.hp = kp.maxHp
+    kp.iFrames, kp.bossIFrames, kp.invisTimer = 0, 0, 60
+    w.enemies = {}
+    w.grid:rebuild(w.enemies)
+    physics.update(w, kp, 1.0, combat, nil, nil, cam)
+    assert(kp.hp == kp.maxHp, "Kael phasing must take 0 damage from cactus")
+    assert(math.abs(kp.x - cx) < 0.01 and math.abs(kp.y - cy) < 0.01, "Kael phasing must not be blocked by cactus")
+
+    -- 6. Lethal cactus death -> world.killerInfo.id == "HAZARD" & category == "HAZARD"
+    local lw = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    playerMod.reset("KNIGHT")
+    local lp = playerMod.player
+    lp.maxHp = 200
+    lp.hp = 5
+    lp.armor = 0
+    lp.iFrames, lp.bossIFrames, lp.invisTimer = 0, 0, 0
+    lp.x = cx + cr + (lp.radius or 14) + 0.5
+    lp.y = cy
+    lw.enemies = {}
+    lw.grid:rebuild(lw.enemies)
+    physics.update(lw, lp, 1.0, combat, nil, nil, cam)
+    assert(lw.isGameOver == true, "Lethal cactus contact in sandbox should trigger isGameOver")
+    assert(lw.killerInfo and lw.killerInfo.id == "HAZARD" and lw.killerInfo.category == "HAZARD",
+      "Lethal cactus killerInfo must be HAZARD, got " .. tostring(lw.killerInfo and lw.killerInfo.id) .. "/" .. tostring(lw.killerInfo and lw.killerInfo.category))
+
+    -- 7. Mob touch & kill + flying BAT immune + miniboss capped damage
+    local mw = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    local safeP = { x = cx + 400, y = cy + 400, radius = 14, hp = 200, maxHp = 200, iFrames = 0, critChance = 0, nonCritDamageMult = 1.0, knockbackDealt = 1.0 }
+    local z = spawner.spawnEnemy(mw, worldMod, "ZOMBIE", cx + cr + 13 + 0.5, cy, { emergeTimer = 0 })
+    z.maxHp = 200; z.hp = 200; z.pushVx, z.pushVy = 0, 0; z.cactusHitCd = 0
+    local zLow = spawner.spawnEnemy(mw, worldMod, "ZOMBIE", cx - cr - 13 - 0.5, cy, { emergeTimer = 0 })
+    zLow.maxHp = 100; zLow.hp = 10; zLow.cactusHitCd = 0
+    local bat = spawner.spawnEnemy(mw, worldMod, "BAT", cx, cy, { emergeTimer = 0 })
+    bat.maxHp = 80; bat.hp = 80; bat.cactusHitCd = 0
+    local mb = spawner.spawnEnemy(mw, worldMod, "ZOMBIE_ALPHA", cx, cy + cr + (26) + 0.5, { emergeTimer = 0 })
+    mb.maxHp = 2000; mb.hp = 2000; mb.cactusHitCd = 0; mb.isMiniBoss = true; mb.radius = 26
+    mw.enemies = { z, zLow, bat, mb }
+    mw.grid:rebuild(mw.enemies)
+    local deathCalled = false
+    local function mockOnDeath(_, _, e)
+      if e == zLow then deathCalled = true end
+    end
+    physics.update(mw, safeP, 1.0, combat, mockOnDeath, nil, cam)
+    local zDmg = 200 - z.hp
+    assert(zDmg >= 18, "ZOMBIE touching cactus must take >= 18 dmg, got " .. tostring(zDmg))
+    assert((z.cactusHitCd or 0) > 0, "ZOMBIE must receive cactusHitCd after thorn hit")
+    assert(math.abs(z.pushVx or 0) + math.abs(z.pushVy or 0) > 0.1, "ZOMBIE must receive recoil knockback from cactus")
+    assert(zLow.dead == true and deathCalled == true, "Low-HP ZOMBIE must die on cactus and trigger onDeathFn")
+    assert(bat.hp == 80, "Flying BAT must take 0 damage from cactus")
+    local mbDmg = 2000 - mb.hp
+    assert(mbDmg >= 18 and mbDmg <= 75, "Miniboss cactus dmg must be in [18, 75], got " .. tostring(mbDmg))
+    -- Next frame cooldown check
+    local zHpCool = z.hp
+    physics.update(mw, safeP, 1.0, combat, mockOnDeath, nil, cam)
+    assert(z.hp == zHpCool, "ZOMBIE must take 0 damage on next frame while cactusHitCd > 0")
+
+    -- 8. Projectile cover: STAFF blocked with material == "cactus", POTION passes over
+    local bx = (cac.body.minX + cac.body.maxX) * 0.5
+    local by = (cac.body.minY + cac.body.maxY) * 0.5
+    local bHit, _, _, bMat = obs.testBulletHit("DESERT", bx, by, bx, by, 4)
+    assert(bHit == true and bMat == "cactus", "Expected testBulletHit to hit cactus body with material=='cactus'")
+    local pw = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    pw.bullets = {
+      { type = "STAFF", x = bx, y = by, vx = 0, vy = 0, radius = 8, life = 30, pierce = 2 },
+      { type = "POTION", x = bx, y = by, vx = 0, vy = 0, radius = 8, life = 30, maxLife = 30, gravity = 0 },
+    }
+    pw.enemyBullets = {}
+    pw.grid:rebuild(pw.enemies)
+    projectiles.update(pw, safeP, 1.0, combat, nil, nil, cam)
+    assert(#pw.bullets == 1 and pw.bullets[1].type == "POTION",
+      "Expected STAFF blocked by cactus while POTION passes over")
+  end)
+  if not ok then print("[UNIT DESERT_CACTUS ERR]", tostring(err)) end
+  return ok
+end
+
 local function runBoss1ReworkUnitTest()
   local ok, err = pcall(function()
     local b1Mod = require("src.entities.bosses.vampireLord")
@@ -4034,7 +4215,7 @@ local function stepWorldSimulation(dt60, qaAutoPick)
   weapons.updateUltCombatEffects(world, p, dt60, audioMod, combat, onEnemyKilled)
 
   fieldEffects.update(world, p, dt60, combat, onEnemyKilled, audioMod)
-  physics.update(world, p, dt60, combat)
+  physics.update(world, p, dt60, combat, onEnemyKilled, audioMod, cam)
   projectiles.update(world, p, dt60, combat, onEnemyKilled, audioMod, cam)
   enemyLifecycle.integrateAllKnockback(world, dt60)
   bossHazards.update(world, p, dt60, combat, audioMod, cam)
@@ -4899,6 +5080,7 @@ function love.load(args)
     unitChecks.gameover_attacking_preview_and_owners = runGameOverPreviewUnitTest()
     unitChecks.kael_ult_parity = runKaelUltParityUnitTest()
     unitChecks.boss_bark_redesign_and_timing = runBossBarkRedesignAndTimingUnitTest()
+    unitChecks.desert_cactus_hazards = runDesertCactusHazardUnitTest()
     progression.resetInMemory()
     playerMod.reset("KNIGHT")
   end
@@ -5185,6 +5367,7 @@ function love.load(args)
       and (unitChecks.arena_obstacles_horde_ai_bat_teleport == true)
       and (unitChecks.kael_ult_parity == true)
       and (unitChecks.boss_bark_redesign_and_timing == true)
+      and (unitChecks.desert_cactus_hazards == true)
       and (metrics.fps_avg >= 120)
 
     if qaScene == "phase2_boss60s_stress" then
@@ -5248,6 +5431,7 @@ function love.load(args)
       arena_obstacles_horde_ai_bat_teleport = unitChecks.arena_obstacles_horde_ai_bat_teleport,
       kael_ult_parity = unitChecks.kael_ult_parity,
       boss_bark_redesign_and_timing = unitChecks.boss_bark_redesign_and_timing,
+      desert_cactus_hazards = unitChecks.desert_cactus_hazards,
       scene_boss_mode = world and world.bossMode or false,
       scene_theme = world and world.arenaTheme or nil,
       live_15hero_ms = live15HeroMs,

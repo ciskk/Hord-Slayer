@@ -1226,6 +1226,8 @@
   "match.death.abomination": "HORDE ABOMINATION",
   "match.death.apocalypse": "APOCALYPTIC DANGER",
   "match.death.boss": "SUPREME ABYSS BOSS",
+  "match.death.cactus": "Desert Cactus",
+  "match.death.cactusThorns": "Cactus Thorns",
   "match.death.damage": "-{amount} Damage ({percent}% HP)",
   "match.death.devastating": "DEVASTATING THREAT",
   "match.death.dot": "DAMAGE OVER TIME",

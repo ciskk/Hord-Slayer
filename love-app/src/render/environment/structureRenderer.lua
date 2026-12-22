@@ -368,6 +368,263 @@ local function drawRockArt(sz, seed, p)
   end
 end
 
+local function drawSpines(pts, color)
+  local spineCol = color or "#f0e4c0"
+  vg.setStrokeColor(spineCol)
+  vg.setLineWidth(1.15)
+  vg.beginPath()
+  for i = 1, #pts do
+    local sp = pts[i]
+    vg.moveTo(sp[1], sp[2])
+    vg.lineTo(sp[1] + sp[3], sp[2] + sp[4])
+  end
+  vg.stroke()
+  vg.setFillColor("#2a2117")
+  for i = 1, #pts do
+    local sp = pts[i]
+    vg.fillCircle(sp[1], sp[2], 0.9, 6)
+  end
+end
+
+local function drawDesertBloom(cx, cy, r)
+  for i = 0, 4 do
+    local a = -math_pi * 0.5 + (i - 2) * 0.52
+    local px = cx + math_cos(a) * r * 0.72
+    local py = cy + math_sin(a) * r * 0.52
+    ellipse(px, py, r * 0.62, r * 0.42, "#d9534f", a)
+  end
+  vg.setStrokeColor(INK_COLOR)
+  vg.setLineWidth(0.9)
+  vg.strokeCircle(cx, cy - r * 0.1, r * 0.95, 10)
+  vg.setFillColor("#f6c453")
+  vg.fillCircle(cx, cy - r * 0.05, r * 0.42, 8)
+end
+
+local function drawCactusArm(baseX, baseY, dir, reach, armH, w)
+  -- Seamless curved saguaro arm (dir = 1 right, -1 left) with top-left lighting
+  local elbowX = baseX + dir * reach
+  local topY = baseY - armH
+  local outerPts = {
+    { baseX - dir * 1.5, baseY + w * 0.68 },
+    { elbowX - dir * (w * 0.12), baseY + w * 0.62 },
+    { elbowX + dir * (w * 0.72), baseY + w * 0.12 },
+    { elbowX + dir * (w * 0.78), topY + w * 0.45 },
+    { elbowX + dir * (w * 0.56), topY - w * 0.12 },
+    { elbowX + dir * (w * 0.04), topY - w * 0.36 },
+    { elbowX - dir * (w * 0.48), topY - w * 0.10 },
+    { elbowX - dir * (w * 0.66), topY + w * 0.45 },
+    { elbowX - dir * (w * 0.62), baseY - w * 0.46 },
+    { baseX - dir * 1.5, baseY - w * 0.48 },
+  }
+  vg.setFillColor("#4c6e3b")
+  vg.fillPolygon(outerPts)
+  -- Sunlit left/upper rim vs shaded right/bottom facet
+  if dir > 0 then
+    polygon({
+      { elbowX - w * 0.66, topY + w * 0.45 },
+      { elbowX - w * 0.48, topY - w * 0.10 },
+      { elbowX + w * 0.04, topY - w * 0.36 },
+      { elbowX + w * 0.04, baseY + w * 0.08 },
+      { elbowX - w * 0.62, baseY - w * 0.46 },
+    }, "#6d8f4e")
+    polygon({
+      { elbowX + w * 0.12, topY - w * 0.32 },
+      { elbowX + w * 0.56, topY - w * 0.12 },
+      { elbowX + w * 0.78, topY + w * 0.45 },
+      { elbowX + w * 0.72, baseY + w * 0.12 },
+      { elbowX - w * 0.12, baseY + w * 0.62 },
+      { baseX - 1.5, baseY + w * 0.68 },
+      { baseX - 1.5, baseY + w * 0.18 },
+      { elbowX + w * 0.12, baseY + w * 0.14 },
+    }, "#2e4728")
+  else
+    polygon({
+      { elbowX - w * 0.78, topY + w * 0.45 },
+      { elbowX - w * 0.56, topY - w * 0.12 },
+      { elbowX - w * 0.04, topY - w * 0.36 },
+      { elbowX - w * 0.04, baseY + w * 0.10 },
+      { elbowX - w * 0.72, baseY + w * 0.12 },
+    }, "#6d8f4e")
+    polygon({
+      { elbowX + w * 0.10, topY - w * 0.32 },
+      { elbowX + w * 0.48, topY - w * 0.10 },
+      { elbowX + w * 0.66, topY + w * 0.45 },
+      { elbowX + w * 0.62, baseY - w * 0.46 },
+      { baseX + 1.5, baseY - w * 0.48 },
+      { baseX + 1.5, baseY + w * 0.68 },
+      { elbowX + w * 0.12, baseY + w * 0.62 },
+    }, "#2e4728")
+  end
+  -- Crisp dark ink contour (skip inner trunk join edge)
+  vg.setStrokeColor(INK_COLOR)
+  vg.setLineWidth(1.4)
+  vg.beginPath()
+  for i = 1, #outerPts do
+    local pt = outerPts[i]
+    if i == 1 then vg.moveTo(pt[1], pt[2]) else vg.lineTo(pt[1], pt[2]) end
+  end
+  vg.stroke()
+  -- Rib crease + highlight
+  line({ { elbowX, topY - w * 0.18 }, { elbowX, baseY + w * 0.12 } }, "rgba(22,34,21,0.45)", 1.0)
+  line({ { elbowX - w * 0.28, topY + w * 0.10 }, { elbowX - w * 0.28, baseY - w * 0.05 } }, "#8ead68", 0.95)
+  -- Arm spines
+  drawSpines({
+    { elbowX + dir * (w * 0.74), topY + armH * 0.25, dir * 3.8, -0.8 },
+    { elbowX + dir * (w * 0.72), topY + armH * 0.62, dir * 3.9, 0.2 },
+    { elbowX - dir * (w * 0.62), topY + armH * 0.32, -dir * 3.4, -0.6 },
+    { elbowX, topY - w * 0.32, dir * 0.8, -3.9 },
+    { elbowX + dir * (w * 0.44), topY - w * 0.14, dir * 3.2, -2.6 },
+    { elbowX - dir * (w * 0.44), topY - w * 0.14, -dir * 3.0, -2.4 },
+    { (baseX + elbowX) * 0.5, baseY + w * 0.62, dir * 0.4, 3.6 },
+  })
+end
+
+local function drawBarrelGlobe(cx, cy, rx, ry, spineCount, withBloom)
+  local pts = {}
+  local segs = 14
+  for i = 0, segs - 1 do
+    local a = (i / segs) * math_pi * 2
+    pts[i + 1] = { cx + math_cos(a) * rx, cy + math_sin(a) * ry }
+  end
+  vg.setFillColor("#4c6e3b")
+  vg.fillPolygon(pts)
+  -- Sunlit left crescent
+  vg.setFillColor("#6d8f4e")
+  vg.fillEllipse(cx - rx * 0.28, cy - ry * 0.14, rx * 0.52, ry * 0.72, -0.18, 12)
+  -- Shaded right crescent
+  vg.setFillColor("#2e4728")
+  vg.fillEllipse(cx + rx * 0.38, cy + ry * 0.08, rx * 0.42, ry * 0.70, 0.12, 12)
+  -- Ribbed meridian lines
+  line({ { cx - rx * 0.48, cy - ry * 0.74 }, { cx - rx * 0.60, cy }, { cx - rx * 0.38, cy + ry * 0.78 } }, "#8ead68", 0.95)
+  line({ { cx - rx * 0.04, cy - ry * 0.92 }, { cx - rx * 0.08, cy }, { cx - rx * 0.02, cy + ry * 0.90 } }, "rgba(22,34,21,0.45)", 1.0)
+  line({ { cx + rx * 0.42, cy - ry * 0.78 }, { cx + rx * 0.52, cy }, { cx + rx * 0.34, cy + ry * 0.80 } }, "rgba(22,34,21,0.48)", 1.0)
+  -- Crisp dark ink contour
+  vg.setStrokeColor(INK_COLOR)
+  vg.setLineWidth(1.45)
+  vg.beginPath()
+  for i = 1, #pts do
+    if i == 1 then vg.moveTo(pts[i][1], pts[i][2]) else vg.lineTo(pts[i][1], pts[i][2]) end
+  end
+  vg.closePath()
+  vg.stroke()
+  -- Starburst pale spines around perimeter
+  local spts = {}
+  local sc = spineCount or 8
+  for i = 0, sc - 1 do
+    local a = -math_pi * 0.95 + (i / (sc - 1)) * (math_pi * 1.15)
+    local bx = cx + math_cos(a) * rx * 0.96
+    local by = cy + math_sin(a) * ry * 0.94
+    spts[#spts + 1] = { bx, by, math_cos(a) * 3.8, math_sin(a) * 3.8 }
+  end
+  drawSpines(spts)
+  if withBloom then
+    drawDesertBloom(cx, cy - ry * 0.92, math_max(3.6, rx * 0.30))
+  end
+end
+
+local function drawCactusArt(sz, variant, flip, _p)
+  local v = variant or 0
+  local dir = (flip and flip < 0) and -1 or 1
+  -- Sand collar + pebbles anchoring base into desert ground
+  ellipse(0, 3, (v == 2) and (sz * 0.62) or 14, (v == 2) and 6.2 or 4.8, "rgba(117,90,60,0.34)")
+  ellipse(-7, 4, 2.2, 1.2, "#8f6f47")
+  ellipse(6, 5, 1.8, 1.0, "#755a3c")
+  ellipse(2, 6, 1.5, 0.9, "#b08a57")
+
+  if v == 2 then
+    -- Variant 2: Thorny Barrel Cactus Cluster (3 overlapping ribbed globes)
+    local cr = math_max(8.5, sz * 0.34)
+    drawBarrelGlobe(dir * cr * 0.88, -cr * 0.56, cr * 0.68, cr * 0.64, 6, false)
+    drawBarrelGlobe(-dir * cr * 0.82, -cr * 0.64, cr * 0.74, cr * 0.68, 7, false)
+    drawBarrelGlobe(0, -cr * 0.92, cr * 1.02, cr * 0.94, 9, true)
+    return
+  end
+
+  -- Variants 0 & 1: Gothic-ink ribbed Saguaro column
+  local h = sz
+  local hw = math_max(8.5, math_min(10.8, 7.6 + sz * 0.06))
+  local topY = -h
+
+  -- Draw rear/side arms first for seamless union
+  if v == 0 then
+    drawCactusArm(dir * (hw * 0.55), -h * 0.44, dir, hw * 1.85, h * 0.36, hw * 0.62)
+    drawCactusArm(-dir * (hw * 0.55), -h * 0.28, -dir, hw * 1.58, h * 0.27, hw * 0.56)
+  else
+    drawCactusArm(dir * (hw * 0.55), -h * 0.38, dir, hw * 1.72, h * 0.32, hw * 0.60)
+  end
+
+  -- Main column body (slightly tapered rounded crown)
+  local bodyPts = {
+    { -hw * 0.94, 4 },
+    { -hw * 1.04, -h * 0.32 },
+    { -hw * 1.00, topY + hw * 0.90 },
+    { -hw * 0.72, topY + hw * 0.22 },
+    { -hw * 0.24, topY - hw * 0.06 },
+    { hw * 0.24, topY - hw * 0.06 },
+    { hw * 0.72, topY + hw * 0.22 },
+    { hw * 1.00, topY + hw * 0.90 },
+    { hw * 1.04, -h * 0.32 },
+    { hw * 0.94, 4 },
+  }
+  vg.setFillColor("#4c6e3b")
+  vg.fillPolygon(bodyPts)
+  -- Sunlit left highlight plane
+  polygon({
+    { -hw * 0.94, 4 },
+    { -hw * 1.04, -h * 0.32 },
+    { -hw * 1.00, topY + hw * 0.90 },
+    { -hw * 0.72, topY + hw * 0.22 },
+    { -hw * 0.24, topY - hw * 0.06 },
+    { -hw * 0.14, 4 },
+  }, "#6d8f4e")
+  -- Shaded right flank
+  polygon({
+    { hw * 0.18, topY - hw * 0.04 },
+    { hw * 0.72, topY + hw * 0.22 },
+    { hw * 1.00, topY + hw * 0.90 },
+    { hw * 1.04, -h * 0.32 },
+    { hw * 0.94, 4 },
+    { hw * 0.22, 4 },
+  }, "#2e4728")
+  -- Vertical rib highlights & creases
+  line({ { -hw * 0.48, topY + hw * 0.26 }, { -hw * 0.52, 3 } }, "#8ead68", 1.15)
+  line({ { -hw * 0.04, topY + hw * 0.08 }, { -hw * 0.04, 3 } }, "rgba(22,34,21,0.46)", 1.1)
+  line({ { hw * 0.46, topY + hw * 0.26 }, { hw * 0.50, 3 } }, "rgba(22,34,21,0.48)", 1.1)
+  -- Crisp dark ink contour
+  vg.setStrokeColor(INK_COLOR)
+  vg.setLineWidth(1.5)
+  vg.beginPath()
+  for i = 1, #bodyPts do
+    if i == 1 then vg.moveTo(bodyPts[i][1], bodyPts[i][2]) else vg.lineTo(bodyPts[i][1], bodyPts[i][2]) end
+  end
+  vg.closePath()
+  vg.stroke()
+
+  -- Pale golden-cream protruding thorns along outer edges and ribs
+  drawSpines({
+    { -hw * 1.02, -h * 0.16, -4.1, -0.4 },
+    { -hw * 1.04, -h * 0.42, -4.2, -0.8 },
+    { -hw * 1.00, -h * 0.68, -3.9, -1.2 },
+    { -hw * 0.78, topY + hw * 0.32, -3.4, -2.5 },
+    { hw * 1.02, -h * 0.18, 4.1, -0.2 },
+    { hw * 1.04, -h * 0.46, 4.3, -0.8 },
+    { hw * 1.00, -h * 0.72, 3.9, -1.3 },
+    { hw * 0.78, topY + hw * 0.32, 3.4, -2.5 },
+    { -hw * 0.48, -h * 0.30, -2.6, -2.0 },
+    { -hw * 0.46, -h * 0.60, -2.4, -2.2 },
+    { hw * 0.46, -h * 0.36, 2.5, -1.9 },
+    { hw * 0.46, -h * 0.66, 2.4, -2.1 },
+    { 0, topY - 0.5, 0.2, -4.0 },
+  })
+
+  if v == 0 then
+    drawDesertBloom(-dir * 1.5, topY - 0.8, 3.8)
+  else
+    -- Basal cactus pup on the opposite side of the arm
+    drawBarrelGlobe(-dir * (hw * 1.25), -3.5, hw * 0.62, hw * 0.72, 6, false)
+  end
+end
+
 local function makeSpriteKeyAndMetrics(s, theme)
   local k = s.kind
   if k == "oak" then
@@ -405,6 +662,21 @@ local function makeSpriteKeyAndMetrics(s, theme)
   elseif k == "column" then
     local cc = s.colCount or 4
     return theme .. ":col:" .. cc, 64, 128, 32, 108
+  elseif k == "cactus" then
+    local sz = q(s.size or 42, 4)
+    local v = s.variant or 0
+    local flip = ((s.seed or 0.5) >= 0.5) and 1 or -1
+    if v == 2 then
+      local hw = math_floor(sz * 0.98) + 14
+      local top = math_floor(sz * 1.05) + 14
+      local bot = 18
+      return theme .. ":cactus:2:" .. sz .. ":" .. flip, hw * 2, top + bot, hw, top
+    else
+      local hw = math_floor(sz * 0.78) + 16
+      local top = math_floor(sz * 1.24) + 16
+      local bot = 18
+      return theme .. ":cactus:" .. v .. ":" .. sz .. ":" .. flip, hw * 2, top + bot, hw, top
+    end
   elseif k == "rock" then
     local sz = q(s.size or 20, 4)
     local sb = math_floor((s.seed or 0.5) * 2 + 0.5) * 0.5
@@ -443,6 +715,8 @@ local function drawSpriteSpec(s, p)
     drawArchLintelArt(s.broken, p)
   elseif k == "column" then
     drawColumnArt(s.colCount or 4, p)
+  elseif k == "cactus" then
+    drawCactusArt(q(s.size or 42, 4), s.variant or 0, ((s.seed or 0.5) >= 0.5) and 1 or -1, p)
   elseif k == "rock" then
     drawRockArt(q(s.size or 20, 4), math_floor((s.seed or 0.5) * 2 + 0.5) * 0.5, p)
   else
@@ -624,6 +898,12 @@ function M.drawGroundShadows(theme, cam, alphaMul)
       sx, sy, rx, ry = s.x + 42, s.y + 21, 18, 7
     elseif k == "column" then
       sx, sy, rx, ry = s.x + 4, s.y + 14, 28, 9
+    elseif k == "cactus" then
+      if s.variant == 2 then
+        sx, sy, rx, ry = s.x + 4, s.y + 5, (s.size or 28) * 0.72, (s.size or 28) * 0.26
+      else
+        sx, sy, rx, ry = s.x + (s.size or 44) * 0.18, s.y + 5, (s.size or 44) * 0.44, (s.size or 44) * 0.16
+      end
     elseif k == "rock" then
       local sz = s.size or 20
       sx, sy, rx, ry = s.x + sz * 0.14, s.y + 4, sz * 0.92, sz * 0.36
@@ -719,15 +999,29 @@ function M.drawDebugHitboxes(theme, cam)
         lg.rectangle("line", b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY, b.cornerR or 0, b.cornerR or 0)
       end
     end
-    -- Foot hitbox (green filled + line)
+    -- Foot hitbox (green filled + line; crimson-orange + outer trigger ring for hazards)
     if s.foot then
       local f = s.foot
-      lg.setColor(0.18, 0.95, 0.42, 0.22)
+      local isHaz = not not s.isHazard
+      if isHaz then
+        lg.setColor(1.0, 0.30, 0.22, 0.26)
+      else
+        lg.setColor(0.18, 0.95, 0.42, 0.22)
+      end
       if f.shape == "circle" then
         lg.circle("fill", f.x, f.y, f.r)
-        lg.setColor(0.18, 0.95, 0.42, 0.95)
-        lg.setLineWidth(1.6)
-        lg.circle("line", f.x, f.y, f.r)
+        if isHaz then
+          lg.setColor(1.0, 0.30, 0.22, 0.95)
+          lg.setLineWidth(1.6)
+          lg.circle("line", f.x, f.y, f.r)
+          lg.setColor(1.0, 0.75, 0.30, 0.65)
+          lg.setLineWidth(1.1)
+          lg.circle("line", f.x, f.y, f.r + 2.5)
+        else
+          lg.setColor(0.18, 0.95, 0.42, 0.95)
+          lg.setLineWidth(1.6)
+          lg.circle("line", f.x, f.y, f.r)
+        end
       elseif f.shape == "capsule" then
         lg.rectangle("fill", f.x1, f.y1 - f.r, f.x2 - f.x1, f.r * 2)
         lg.circle("fill", f.x1, f.y1, f.r)

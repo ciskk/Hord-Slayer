@@ -354,6 +354,34 @@ local function addBlock(list, id, bx, by, bw, bh)
   })
 end
 
+local function addCactus(list, id, x, y, sz, seed, variant)
+  local v = variant or 0
+  if v == 2 then
+    local footR = 12 + math_max(0, sz - 24) * 0.16
+    addStruct(list, {
+      id = id, kind = "cactus", x = x, y = y, baseY = y + 5,
+      size = sz, seed = seed or 0.5, variant = 2,
+      material = "cactus", tall = false,
+      isHazard = true, hazardKind = "CACTUS",
+      visPadX = sz * 0.95, visPadY = sz * 0.95,
+      foot = makeCircle(x, y + 1, footR),
+      body = makeCircle(x, y - sz * 0.28, footR + 2),
+    })
+  else
+    local footR = 10 + math_max(0, sz - 34) * 0.14
+    addStruct(list, {
+      id = id, kind = "cactus", x = x, y = y, baseY = y + 4,
+      size = sz, seed = seed or 0.5, variant = v,
+      material = "cactus", tall = true,
+      isHazard = true, hazardKind = "CACTUS",
+      visPadX = sz * 0.72, visPadY = sz * 1.20,
+      occludeRect = { minX = x - sz * 0.56, minY = y - sz * 1.08, maxX = x + sz * 0.56, maxY = y + 4 },
+      foot = makeCircle(x, y + 1, footR),
+      body = makeRaabb(x - 10, y - sz * 0.84, x + 10, y + 4, 5),
+    })
+  end
+end
+
 local function buildChunkData(theme, cx, cy)
   local ox, oy = cx * CHUNK, cy * CHUNK
   local seed = THEME_SEEDS[theme] or 11
@@ -392,6 +420,8 @@ local function buildChunkData(theme, cx, cy)
         addRock(allStructs, lp .. ":rubR", lx - 13 + 52, ly - 18 + 25, 16, 0.3)
         addBlock(allStructs, lp .. ":rubB", lx - 13 + 67, ly - 18 + 10, 25, 15)
       end
+      addCactus(allStructs, lp .. ":cacL", lx - 126, ly + 28, 44 + h * 8, h, (h < 0.5) and 0 or 1)
+      addCactus(allStructs, lp .. ":cacR", lx + 152, ly + 42, 28 + h * 5, 1 - h, 2)
     elseif theme == "HIGHLANDS" then
       for i = 0, 3 do
         local rsz = 27 + (i % 2) * 12
@@ -443,6 +473,15 @@ local function buildChunkData(theme, cx, cy)
             end
           elseif h < 0.27 then
             addBlock(allStructs, sid, x, y, 22 + h2 * 13, 15)
+          elseif h < 0.40 then
+            local h3 = terrainHash(gx, gy, seed + 19)
+            if h3 < 0.45 then
+              addCactus(allStructs, sid, x, y, 38 + h2 * 14, h2, 0)
+            elseif h3 < 0.75 then
+              addCactus(allStructs, sid, x, y, 34 + h2 * 12, h2, 1)
+            else
+              addCactus(allStructs, sid, x, y, 24 + h2 * 10, h2, 2)
+            end
           end
         elseif theme == "HIGHLANDS" then
           if h < 0.14 then
@@ -473,6 +512,7 @@ local function buildChunkData(theme, cx, cy)
   local cStructs = {}
   local cObs = {}
   local cBodies = {}
+  local cHazards = {}
   local pad = 16
   for i = 1, #allStructs do
     local s = allStructs[i]
@@ -485,6 +525,9 @@ local function buildChunkData(theme, cx, cy)
       if f.maxX >= ox - pad and f.minX <= ox + CHUNK + pad
         and f.maxY >= oy - pad and f.minY <= oy + CHUNK + pad then
         cObs[#cObs + 1] = s
+        if s.isHazard then
+          cHazards[#cHazards + 1] = s
+        end
       end
     end
     if s.body then
@@ -496,7 +539,7 @@ local function buildChunkData(theme, cx, cy)
     end
   end
 
-  return { structs = cStructs, obs = cObs, bodies = cBodies }
+  return { structs = cStructs, obs = cObs, bodies = cBodies, hazards = cHazards }
 end
 
 local function getChunkData(theme, cx, cy)
@@ -833,16 +876,73 @@ end
 -- ============================================================================
 -- Public Runtime API
 -- ============================================================================
+function M.hasThemeHazards(theme)
+  return M.resolveTheme(theme) == "DESERT"
+end
+
+function M.findTouchingHazard(theme, x, y, radius, margin)
+  if type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then
+    return nil, 0, 0
+  end
+  if not M.hasThemeHazards(theme) then
+    return nil, 0, 0
+  end
+  local effR = (radius or 14) + (margin or 2.5)
+  local minCx = math_floor((x - effR - 2) / CHUNK)
+  local maxCx = math_floor((x + effR + 2) / CHUNK)
+  local minCy = math_floor((y - effR - 2) / CHUNK)
+  local maxCy = math_floor((y + effR + 2) / CHUNK)
+  for cy = minCy, maxCy do
+    for cx = minCx, maxCx do
+      local data = getChunkData(theme, cx, cy)
+      local hazards = data and data.hazards
+      if hazards then
+        for i = 1, #hazards do
+          local s = hazards[i]
+          local f = s.foot
+          if f then
+            if f.shape == "circle" then
+              local dx, dy = x - f.x, y - f.y
+              local minD = effR + f.r
+              local d2 = dx * dx + dy * dy
+              if d2 <= minD * minD then
+                local d = math_sqrt(d2)
+                if d > 1e-4 then
+                  return s, dx / d, dy / d
+                else
+                  return s, 1, 0
+                end
+              end
+            elseif pointHitsShape(f, x, y, effR) then
+              local cxH = (f.minX + f.maxX) * 0.5
+              local cyH = (f.minY + f.maxY) * 0.5
+              local dx, dy = x - cxH, y - cyH
+              local d = math_sqrt(dx * dx + dy * dy)
+              if d > 1e-4 then
+                return s, dx / d, dy / d
+              else
+                return s, 1, 0
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return nil, 0, 0
+end
+
 function M.resolveCircle(theme, x, y, radius, vx, vy)
   if type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then
-    return x or 0, y or 0, false, vx, vy, nil
+    return x or 0, y or 0, false, vx, vy, nil, nil
   end
   if not M.isThemeEnabled(theme) then
-    return x, y, false, vx, vy, nil
+    return x, y, false, vx, vy, nil, nil
   end
   local r = radius or 14
   local collided = false
   local hitMat = nil
+  local hitHazard = nil
   local curX, curY = x, y
   local curVx, curVy = vx, vy
 
@@ -867,6 +967,7 @@ function M.resolveCircle(theme, x, y, radius, vx, vy)
                 collided = true
                 moved = true
                 hitMat = s.material
+                if s.isHazard then hitHazard = s end
                 if curVx and curVy then
                   local dot = curVx * normX + curVy * normY
                   if dot < 0 then
@@ -883,7 +984,7 @@ function M.resolveCircle(theme, x, y, radius, vx, vy)
     if not moved then break end
   end
 
-  return curX, curY, collided, curVx, curVy, hitMat
+  return curX, curY, collided, curVx, curVy, hitMat, hitHazard
 end
 
 function M.testBulletHit(theme, x, y, prevX, prevY, radius)
@@ -933,7 +1034,7 @@ function M.hasLineOfSight(theme, x1, y1, x2, y2)
   return not hit
 end
 
-local function isPointBlocked(theme, x, y, r)
+local function isPointBlocked(theme, x, y, r, ignoreHazards)
   local minCx = math_floor((x - r) / CHUNK)
   local maxCx = math_floor((x + r) / CHUNK)
   local minCy = math_floor((y - r) / CHUNK)
@@ -944,9 +1045,12 @@ local function isPointBlocked(theme, x, y, r)
       if data then
         local obs = data.obs
         for i = 1, #obs do
-          local f = obs[i].foot
-          if f and pointHitsShape(f, x, y, r) then
-            return true
+          local s = obs[i]
+          if not (ignoreHazards and s.isHazard) then
+            local f = s.foot
+            if f and pointHitsShape(f, x, y, r) then
+              return true
+            end
           end
         end
       end
@@ -967,15 +1071,15 @@ function M.getSteeringAvoidance(theme, x, y, dirX, dirY, radius, lookAhead, bias
   local midX = x + dirX * (la * 0.55)
   local midY = y + dirY * (la * 0.55)
 
-  if not isPointBlocked(theme, midX, midY, r) and not isPointBlocked(theme, aheadX, aheadY, r) then
+  if not isPointBlocked(theme, midX, midY, r, true) and not isPointBlocked(theme, aheadX, aheadY, r, true) then
     return 0, 0, false
   end
 
   local whiskerAng = 0.66 -- ~38 deg
   local rightAng = baseAng + whiskerAng
   local leftAng = baseAng - whiskerAng
-  local rightBlocked = isPointBlocked(theme, x + math_cos(rightAng) * la * 0.9, y + math_sin(rightAng) * la * 0.9, r)
-  local leftBlocked = isPointBlocked(theme, x + math_cos(leftAng) * la * 0.9, y + math_sin(leftAng) * la * 0.9, r)
+  local rightBlocked = isPointBlocked(theme, x + math_cos(rightAng) * la * 0.9, y + math_sin(rightAng) * la * 0.9, r, true)
+  local leftBlocked = isPointBlocked(theme, x + math_cos(leftAng) * la * 0.9, y + math_sin(leftAng) * la * 0.9, r, true)
 
   local side
   if leftBlocked and not rightBlocked then

@@ -1226,6 +1226,8 @@
   "match.death.abomination": "ABOMINATION DE LA HORDE",
   "match.death.apocalypse": "DANGER APOCALYPTIQUE",
   "match.death.boss": "BOSS SUPRÊME DE L’ABÎME",
+  "match.death.cactus": "Cactus du Désert",
+  "match.death.cactusThorns": "Épines de Cactus",
   "match.death.damage": "-{amount} Dégâts ({percent}% PV)",
   "match.death.devastating": "MENACE DÉVASTATRICE",
   "match.death.dot": "DÉGÂTS CONTINUS",

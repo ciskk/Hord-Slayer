@@ -1226,6 +1226,8 @@
   "match.death.abomination": "ABOMINAÇÃO DA HORDA",
   "match.death.apocalypse": "PERIGO APOCALÍPTICO",
   "match.death.boss": "CHEFE SUPREMO DO ABISMO",
+  "match.death.cactus": "Cacto do Deserto",
+  "match.death.cactusThorns": "Espinhos de Cacto",
   "match.death.damage": "-{amount} Dano ({percent}% do HP)",
   "match.death.devastating": "AMEAÇA DEVASTADORA",
   "match.death.dot": "DANO CONTÍNUO",

@@ -683,7 +683,7 @@ local function drawScenery(ox, oy, theme, p)
           if h < 0.19 then
             local sz = 14 + h2 * 23
             if sz < 16 then rock(x, y, sz, p, h2) end
-          elseif h >= 0.27 then
+          elseif h >= 0.40 then
             grass(x, y, 11 + h2 * 13, p.vegetation, h2)
           end
         elseif theme == "HIGHLANDS" then

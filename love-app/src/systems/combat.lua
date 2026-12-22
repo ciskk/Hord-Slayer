@@ -55,6 +55,8 @@ function M.addObstacleImpactParticles(world, x, y, material, nx, ny)
     c1, c2 = "#8c6840", "#5e4326"
   elseif material == "iron" then
     c1, c2 = "#ffffff", "#ffd166"
+  elseif material == "cactus" then
+    c1, c2 = "#7cb342", "#f0e4c0"
   else
     c1, c2 = "#cbc7b8", "#7c8279"
   end
@@ -364,7 +366,7 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
   end
 
   -- Astrolabe Execute bonus (< 30% HP)
-  if player and (player.executeBonus or 0) > 0 and e.maxHp and e.maxHp > 0 and (e.hp / e.maxHp) < 0.30 then
+  if player and source ~= "CACTUS" and (player.executeBonus or 0) > 0 and e.maxHp and e.maxHp > 0 and (e.hp / e.maxHp) < 0.30 then
     dmg = dmg * (1 + player.executeBonus)
   end
 
@@ -381,7 +383,7 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
 
   -- Frontal shield mechanic for SHIELDED / DULLAHAN_VANGUARD / PHALANX_LEADER
   local hasShield = (e.shieldHp or 0) > 0 and (e.shieldStaggerTimer or 0) <= 0
-  if not bypassMit and hasShield and source ~= "HAMMER" and source ~= "DOT" then
+  if not bypassMit and hasShield and source ~= "HAMMER" and source ~= "DOT" and source ~= "CACTUS" then
     local ex, ey = dirX or 0, dirY or 0
     -- Incoming hit vector opposite enemy facing means hitting frontal shield
     local ef = e.facing or 1
@@ -403,7 +405,7 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
   e.hitFlash = 7
 
   -- Frost passive card proc (sub-targets & bosses stay free of mob freeze)
-  if player and (player.slowChance or 0) > 0 and source ~= "DOT" and source ~= "THORNS" and not e.isBossSubTarget then
+  if player and (player.slowChance or 0) > 0 and source ~= "DOT" and source ~= "THORNS" and source ~= "CACTUS" and not e.isBossSubTarget then
     if random() < player.slowChance then
       if (player.frostCardCount or 0) >= 3 and random() < 0.25 then
         M.applyFreeze(e, 55)
@@ -447,7 +449,7 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
   end
 
   -- Maiden of Thorns retaliation counter
-  if e.baseType == "MAIDEN_THORNS" and source ~= "DOT" and source ~= "THORNS" and e.hp > 0 then
+  if e.baseType == "MAIDEN_THORNS" and source ~= "DOT" and source ~= "THORNS" and source ~= "CACTUS" and e.hp > 0 then
     e.spikeHits = (e.spikeHits or 0) + 1
     if e.spikeHits >= 5 and (e.spikeBurstTimer or 0) <= 0 then
       e.spikeHits = 0
@@ -466,9 +468,11 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
     end
   end
 
-  M.addDamageText(world, e.x, e.y - (e.radius or 12), dmg, isCrit and "#ffd32a" or "#ffffff", isCrit)
+  local dmgColor = (source == "CACTUS") and "#a3e635" or (isCrit and "#ffd32a" or "#ffffff")
+  M.addDamageText(world, e.x, e.y - (e.radius or 12), dmg, dmgColor, isCrit)
   if source ~= "DOT" then
-    M.addHitParticles(world, e.x, e.y, isCrit and "#ffd32a" or (e.color or "#ff6b6b"), isCrit and 5 or 3)
+    local pColor = (source == "CACTUS") and "#7cb342" or (isCrit and "#ffd32a" or (e.color or "#ff6b6b"))
+    M.addHitParticles(world, e.x, e.y, pColor, isCrit and 5 or 3)
   end
 
   if e.hp <= 0 then

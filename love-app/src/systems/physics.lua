@@ -2,6 +2,7 @@
 -- Faithful to src/systems/physics.js
 
 local arenaObstacles = require("src.world.arenaObstacles")
+local i18n = require("src.core.i18n")
 
 local M = {}
 
@@ -9,6 +10,14 @@ local sqrt = math.sqrt
 local max = math.max
 local min = math.min
 local floor = math.floor
+
+local cactusAttacker = {
+  x = 0,
+  y = 0,
+  sourceName = "Cacto do Deserto",
+  color = "#5f8d4e",
+}
+local lastMobCactusSfxTime = 0
 
 local CELL_SIZE = 75
 local GRID_OFFSET = 16384
@@ -22,7 +31,7 @@ local FLYING_TYPES = {
   MOBILE_HIVE = true,
 }
 
-function M.update(world, player, dt60, combat)
+function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
   if not world or not player then return end
   local enemies = world.enemies
   local grid = world.grid
@@ -166,11 +175,42 @@ function M.update(world, player, dt60, combat)
   -- 3. Physical solid obstacles (active ONLY in horde arenas: CEMETERY, DESERT, HIGHLANDS, SANCTUARY)
   local theme = world.arenaTheme
   if arenaObstacles.isThemeEnabled(theme) then
+    local hasHazards = arenaObstacles.hasThemeHazards(theme)
     if not isPhasing then
       local nx, ny, hit, nvx, nvy = arenaObstacles.resolveCircle(theme, player.x, player.y, pr, player.vx, player.vy)
       if hit then
         player.x, player.y = nx, ny
         if nvx and nvy then player.vx, player.vy = nvx, nvy end
+      end
+      if hasHazards and combat and combat.applyPlayerDamage then
+        local haz, hnx, hny = arenaObstacles.findTouchingHazard(theme, player.x, player.y, pr, 2.5)
+        if haz and haz.foot then
+          local cName = i18n.t("match.death.cactus")
+          if cName == "match.death.cactus" then cName = "Cacto do Deserto" end
+          local cSrc = i18n.t("match.death.cactusThorns")
+          if cSrc == "match.death.cactusThorns" then cSrc = "CACTUS" end
+          cactusAttacker.x = haz.foot.x
+          cactusAttacker.y = haz.foot.y
+          cactusAttacker.sourceName = cName
+          local prevIf = player.iFrames or 0
+          combat.applyPlayerDamage(world, player, 10, {
+            source = cSrc,
+            attacker = cactusAttacker,
+            iFrames = 34,
+            knockback = 4.2,
+            noReflect = true,
+            shake = 4,
+            sfx = "hit",
+            audioMod = audioMod,
+            cam = cam,
+          })
+          if (player.iFrames or 0) > prevIf or world.isGameOver then
+            local cx = haz.foot.x + hnx * haz.foot.r
+            local cy = haz.foot.y + hny * haz.foot.r
+            combat.addHitParticles(world, cx, cy, "#8cb369", 3)
+            combat.addHitParticles(world, cx, cy, "#f0e4c0", 3)
+          end
+        end
       end
     end
     for i = 1, count do
@@ -179,10 +219,39 @@ function M.update(world, player, dt60, combat)
         and not FLYING_TYPES[e.baseType]
         and not (e.baseType == "STALKER" and e.isTargetable == false)
         and e.leapState ~= "jumping" then
+        if hasHazards and (e.cactusHitCd or 0) > 0 then
+          e.cactusHitCd = max(0, e.cactusHitCd - dt60)
+        end
         local dxP, dyP = e.x - player.x, e.y - player.y
         if dxP * dxP + dyP * dyP <= 950 * 950 then
-          local ex, ey, eHit = arenaObstacles.resolveCircle(theme, e.x, e.y, e.radius or 14)
+          local er = e.radius or 14
+          local ex, ey, eHit = arenaObstacles.resolveCircle(theme, e.x, e.y, er)
           if eHit then e.x, e.y = ex, ey end
+          if hasHazards and combat and combat.applyEnemyDamage
+            and (e.cactusHitCd or 0) <= 0
+            and (e.emergeTimer or 0) <= 0
+            and not e.isAirborne
+            and e.currentSkill ~= "POUNCE" then
+            local haz, hnx, hny = arenaObstacles.findTouchingHazard(theme, e.x, e.y, er, 2.5)
+            if haz and haz.foot then
+              e.cactusHitCd = 32
+              local mobDmg = min(e.isMiniBoss and 75 or 55, max(18, floor((e.maxHp or 120) * 0.12 + 0.5)))
+              local side = ((e.flankBias or 1) >= 0) and 1 or -1
+              local rx = hnx - hny * side * 0.35
+              local ry = hny + hnx * side * 0.35
+              local rlen = sqrt(rx * rx + ry * ry)
+              if rlen > 1e-4 then rx, ry = rx / rlen, ry / rlen end
+              combat.applyEnemyDamage(world, player, e, mobDmg, 3.8, rx, ry, false, audioMod, "CACTUS", onDeathFn)
+              combat.addHitParticles(world, haz.foot.x + hnx * haz.foot.r, haz.foot.y + hny * haz.foot.r, "#f0e4c0", 3)
+              if audioMod and audioMod.play and love and love.timer and dxP * dxP + dyP * dyP <= 560 * 560 then
+                local now = love.timer.getTime()
+                if (now - lastMobCactusSfxTime) >= 0.09 then
+                  lastMobCactusSfxTime = now
+                  audioMod.play("hit", 0.24)
+                end
+              end
+            end
+          end
         end
       end
     end
