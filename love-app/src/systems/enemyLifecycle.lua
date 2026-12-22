@@ -263,8 +263,6 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
       pickups.spawnDrop(world, e.x, e.y, "GOLD", 4)
     elseif r < 0.055 then
       pickups.spawnDrop(world, e.x, e.y, "HP", 1)
-    elseif r < 0.058 then
-      pickups.spawnDrop(world, e.x, e.y, "MAGNET", 1)
     end
   end
 

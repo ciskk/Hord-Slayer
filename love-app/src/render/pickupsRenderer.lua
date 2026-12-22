@@ -107,6 +107,59 @@ local function roundRectCustomPath(x, y, w, h, tl, tr, br, bl)
   vg.closePath()
 end
 
+-- Lazy pre-baked 48x48 soft radial glow texture (zero stepped rings, single draw call)
+local _softGlowImg = nil
+local function getSoftGlowImg()
+  if _softGlowImg then return _softGlowImg end
+  if not love.image or not love.graphics then return nil end
+  local sz = 48
+  local id = love.image.newImageData(sz, sz)
+  local c = (sz - 1) * 0.5
+  local invR = 1 / 23
+  id:mapPixel(function(x, y)
+    local dx, dy = x - c, y - c
+    local d = sqrt(dx * dx + dy * dy) * invR
+    if d >= 1 then return 1, 1, 1, 0 end
+    local a = (1 - d)
+    a = a * a * (1 - 0.15 * d)
+    return 1, 1, 1, a
+  end)
+  _softGlowImg = love.graphics.newImage(id)
+  _softGlowImg:setFilter("linear", "linear")
+  id:release()
+  return _softGlowImg
+end
+
+local function drawSoftGlow(x, y, radius, r, g, b, alpha)
+  local img = getSoftGlowImg()
+  if not img then return end
+  local lg = love.graphics
+  local s = radius / 24
+  lg.setColor(r, g, b, alpha)
+  lg.draw(img, x, y, 0, s, s, 24, 24)
+end
+
+local function drawStar4(cx, cy, s, r, g, b, a)
+  local lg = love.graphics
+  local w = s * 0.28
+  lg.setColor(r, g, b, a)
+  lg.polygon("fill", cx, cy - s, cx + w, cy, cx, cy + s, cx - w, cy)
+  lg.polygon("fill", cx - s, cy, cx, cy - w, cx + s, cy, cx, cy + w)
+end
+
+local function drawFlightTrail(x0, y0, x1, y1, r, g, b, outerW)
+  local dx, dy = x1 - x0, y1 - y0
+  if dx * dx + dy * dy < 9 then return end
+  local lg = love.graphics
+  lg.setLineWidth(outerW or 4.0)
+  lg.setColor(r, g, b, 0.36)
+  lg.line(x0, y0, x1, y1)
+  lg.setLineWidth((outerW or 4.0) * 0.42)
+  lg.setColor(1, 1, 1, 0.78)
+  lg.line(x0, y0, x1, y1)
+  lg.setLineWidth(1)
+end
+
 -- Helper to get view bounds from optional cam
 local function getBounds(cam)
   if cam and cam.x and cam.camViewW then
@@ -124,8 +177,9 @@ function M.drawPropsDropsChests(world, frameCount, cam)
   local fc = frameCount or 0
   local vL, vR, vT, vB = getBounds(cam)
 
-  -- 1. Field Drops (pickupsRenderer.js:18-55) with <5s blink
+  -- 1. Field Drops (HEART / GOLD only; MAGNET & CLOCK removed) with <5s blink, bounce, 3D spin & heartbeat
   local drops = world.drops or {}
+  local simpleEffects = graphicsQuality.isPerformance()
   for i = 1, #drops do
     local d = drops[i]
     if not vL or (d.x >= vL and d.x <= vR and d.y >= vT and d.y <= vB) then
@@ -134,51 +188,190 @@ function M.drawPropsDropsChests(world, frameCount, cam)
         local kind = d.kind or d.type or "HEART"
         local dx, dy = d.x, d.y
         if kind == "HEART" or kind == "HP" then
-          lg.setColor(231 / 255, 76 / 255, 60 / 255, 1) -- #e74c3c
-          lg.circle("fill", dx - 3, dy - 2, 4, 14)
-          lg.circle("fill", dx + 3, dy - 2, 4, 14)
-          lg.polygon("fill", dx - 7, dy - 1, dx + 7, dy - 1, dx, dy + 7)
-        elseif kind == "MAGNET" then
-          -- Upward horseshoe arch matching Canvas2D arc(0, 0, 6, Math.PI, 0)
-          lg.setColor(52 / 255, 152 / 255, 219 / 255, 1) -- #3498db
-          lg.setLineWidth(3)
-          lg.arc("line", "open", dx, dy, 6, PI, TAU, 16)
-          lg.setLineWidth(1)
-        elseif kind == "CLOCK" then
-          lg.setColor(0, 210 / 255, 211 / 255, 1) -- #00d2d3
-          lg.circle("fill", dx, dy, 7, 18)
-        elseif kind == "GOLD" then
-          local bob = sin(fc * 0.14 + (d.x or 0) * 0.05) * 1.4
-          local cy = dy + bob
-          -- Ground contact shadow
-          lg.setColor(0, 0, 0, 0.30)
-          lg.ellipse("fill", dx, dy + 6.5, 5.2, 2.0, 14)
-          -- Outer milled dark-gold rim (#9e6104)
-          lg.setColor(158 / 255, 97 / 255, 4 / 255, 1)
-          lg.circle("fill", dx, cy, 6.2, 18)
-          -- Rich metallic gold face (#f1c40f)
-          lg.setColor(241 / 255, 196 / 255, 15 / 255, 1)
-          lg.circle("fill", dx, cy, 5.2, 18)
-          -- Upper-left subtle warm gold sheen half
-          lg.setColor(255 / 255, 224 / 255, 102 / 255, 0.55)
-          lg.arc("fill", "pie", dx, cy, 5.0, PI * 0.85, PI * 1.85, 12)
-          -- Inner recessed bevel ring (#c77c06)
-          lg.setColor(199 / 255, 124 / 255, 6 / 255, 0.95)
-          lg.setLineWidth(0.9)
-          lg.circle("line", dx, cy, 3.8, 16)
-          -- Central embossed royal diamond crest (#ffe985)
-          lg.setColor(1, 233 / 255, 133 / 255, 1)
-          lg.polygon("fill", dx, cy - 2.6, dx + 1.9, cy, dx, cy + 2.6, dx - 1.9, cy)
-          -- Animated diagonal specular sheen band
-          local sheen = (sin(fc * 0.12 + (d.y or 0) * 0.04) + 1) * 0.5
-          if sheen > 0.35 then
-            lg.setColor(1, 1, 1, (sheen - 0.35) * 0.85)
-            lg.setLineWidth(1.2)
-            lg.line(dx - 2.6, cy + 1.9, dx + 2.1, cy - 2.6)
+          local isLarge = (d.value or 1) > 1
+          local phase = d.bobPhase or ((dx or 0) * 0.05)
+          local z = min(0, d.z or 0)
+          local bob = sin(fc * 0.10 + phase) * 1.6
+          local cy = dy + bob + z
+          local cyc = (fc * 0.055 + phase) % TAU
+          local b1 = max(0, sin(cyc))
+          local b2 = max(0, sin(cyc - 0.55))
+          b1 = b1 * b1; b1 = b1 * b1; b1 = b1 * b1
+          b2 = b2 * b2; b2 = b2 * b2; b2 = b2 * b2 * b2
+          local beat = b1 * 0.14 + b2 * 0.09
+          local sc = (isLarge and 1.24 or 1.0) * (1 + beat)
+
+          if d.magnetized and d.pullStage == "PULL" and d.trailX then
+            drawFlightTrail(d.trailX, d.trailY, dx, cy, 1, 71 / 255, 87 / 255, isLarge and 5.2 or 4.0)
           end
-          -- Crisp upper-left glint dot
-          lg.setColor(1, 1, 1, 0.95)
-          lg.circle("fill", dx - 1.8, cy - 2.0, 0.9, 8)
+
+          -- Ground contact shadow scaled by air height
+          local hOff = max(0, -z - bob)
+          local shSc = max(0.45, 1 - hOff * 0.025) * (isLarge and 1.22 or 1.0)
+          lg.setColor(0, 0, 0, 0.34 * shSc)
+          lg.ellipse("fill", dx, dy + 8.0, 6.2 * shSc, 2.2 * shSc, 14)
+
+          -- Soft radial luminescence (single draw call)
+          if not simpleEffects then
+            drawSoftGlow(dx, cy, (isLarge and 22 or 17) * (1 + beat * 0.8), 1.0, 0.18, 0.30, isLarge and 0.36 or 0.28)
+          end
+
+          lg.push()
+          lg.translate(dx, cy)
+          lg.scale(sc, sc)
+
+          -- Gothic sculpted 8-point crystal heart contour (convex fan around (0, -0.2))
+          -- Optional golden outer trim for large hearts (25% HP)
+          if isLarge then
+            lg.setColor(1, 209 / 255, 102 / 255, 0.95)
+            lg.setLineWidth(3.0)
+            lg.polygon("line", 0, -3.1, -3.2, -5.8, -6.4, -3.2, -5.6, 0.9, 0, 6.5, 5.6, 0.9, 6.4, -3.2, 3.2, -5.8)
+          end
+
+          -- Dark gothic ink silhouette
+          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+          lg.setLineWidth(isLarge and 1.5 or 2.2)
+          lg.polygon("line", 0, -3.1, -3.2, -5.8, -6.4, -3.2, -5.6, 0.9, 0, 6.5, 5.6, 0.9, 6.4, -3.2, 3.2, -5.8)
+
+          -- Upper-left lit crimson facet (#ff5c7a)
+          lg.setColor(1.0, 0.36, 0.48, 1)
+          lg.polygon("fill", 0, -0.2, -6.4, -3.2, -3.2, -5.8, 0, -3.1)
+          -- Lower-left ruby facet (#e02447)
+          lg.setColor(0.88, 0.14, 0.28, 1)
+          lg.polygon("fill", 0, -0.2, 0, 6.5, -5.6, 0.9, -6.4, -3.2)
+          -- Upper-right medium ruby facet (#d61f45)
+          lg.setColor(0.84, 0.12, 0.27, 1)
+          lg.polygon("fill", 0, -0.2, 0, -3.1, 3.2, -5.8, 6.4, -3.2)
+          -- Lower-right deep wine shadow facet (#8f1128)
+          lg.setColor(0.56, 0.07, 0.16, 1)
+          lg.polygon("fill", 0, -0.2, 6.4, -3.2, 5.6, 0.9, 0, 6.5)
+
+          -- Inner crisp facet highlight shard + specular glint
+          lg.setColor(1.0, 0.62, 0.70, 0.90)
+          lg.polygon("fill", -0.6, -2.1, -2.8, -3.7, -3.8, -1.7, -1.2, 0.8)
+          lg.setColor(1, 1, 1, 0.96)
+          lg.polygon("fill", -2.9, -4.3, -1.7, -3.6, -2.4, -2.4, -3.6, -3.1)
+
+          -- Crisp center vertical ridge seam
+          lg.setColor(1, 1, 1, 0.22)
+          lg.setLineWidth(0.75)
+          lg.line(0, -3.0, 0, 6.1)
+
+          if isLarge and not simpleEffects then
+            local gPhase = sin(fc * 0.20 + phase)
+            if gPhase > 0.15 then
+              drawStar4(3.4, -3.8, 2.8 * gPhase, 1, 0.95, 0.78, 0.95)
+            end
+          end
+          lg.pop()
+
+          -- Subtle rising vital spark hovering above heart
+          if not simpleEffects then
+            local mp = (fc * 0.025 + phase) % 1
+            local mx = dx + sin(mp * TAU + phase) * 5.0
+            local my = cy - 4 - mp * 9.0
+            local ma = (1 - mp) * 0.85
+            lg.setColor(isLarge and 1 or 1, isLarge and 0.86 or 0.45, isLarge and 0.48 or 0.54, ma)
+            lg.rectangle("fill", mx - 0.8, my - 0.8, 1.6, 1.6)
+          end
+          lg.setLineWidth(1)
+
+        elseif kind == "GOLD" then
+          local isLarge = (d.value or 4) >= 12
+          local sc = isLarge and 1.28 or 1.0
+          local phase = d.bobPhase or ((dx or 0) * 0.05)
+          local spinAng = fc * 0.105 + (d.spinPhase or ((dx or 0) * 0.07))
+          local cosA = cos(spinAng)
+          local sinA = sin(spinAng)
+          local faceSX = max(0.16, abs(cosA))
+          local z = min(0, d.z or 0)
+          local bob = sin(fc * 0.12 + phase) * 1.5
+          local cy = dy + bob + z
+
+          if d.magnetized and d.pullStage == "PULL" and d.trailX then
+            drawFlightTrail(d.trailX, d.trailY, dx, cy, 1, 0.82, 0.25, isLarge and 4.8 or 3.6)
+          end
+
+          -- Dynamic contact shadow tracking both 3D spin width & air height
+          local hOff = max(0, -z - bob)
+          local shSc = max(0.45, 1 - hOff * 0.025)
+          lg.setColor(0, 0, 0, 0.34 * shSc)
+          lg.ellipse("fill", dx, dy + 7.2 * sc, (2.6 + faceSX * 2.9) * sc * shSc, 2.0 * sc * shSc, 14)
+
+          if not simpleEffects then
+            drawSoftGlow(dx, cy, (isLarge and 20 or 14), 1.0, 0.79, 0.18, isLarge and 0.36 or 0.22)
+          end
+
+          local rx = 5.4 * sc * faceSX
+          local ry = 5.4 * sc
+          local edgeOff = (1 - faceSX) * 2.2 * sc * (sinA >= 0 and 1 or -1)
+          local fx = dx + edgeOff * 0.45
+          local bx = dx - edgeOff * 0.55
+
+          -- Outer #0c101a ink silhouette behind extruded rim + face
+          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+          lg.ellipse("fill", bx, cy, rx + 1.05, ry + 1.05, 18)
+          lg.ellipse("fill", fx, cy, rx + 1.05, ry + 1.05, 18)
+
+          -- Extruded milled bronze-gold 3D edge thickness
+          if faceSX < 0.94 then
+            lg.setColor(140 / 255, 82 / 255, 4 / 255, 1)
+            lg.ellipse("fill", bx, cy, rx, ry, 18)
+            -- Connecting top/bottom extruded rim bridge
+            lg.rectangle("fill", min(bx, fx), cy - ry, abs(fx - bx), ry * 2)
+            -- Bright vertical metallic milled edge rib highlight
+            lg.setColor(235 / 255, 172 / 255, 34 / 255, 0.85)
+            lg.setLineWidth(max(0.8, 1.0 * sc))
+            lg.line(bx, cy - ry * 0.72, bx, cy + ry * 0.72)
+          end
+
+          -- Outer dark-gold rim bevel (#b86f04)
+          lg.setColor(184 / 255, 111 / 255, 4 / 255, 1)
+          lg.ellipse("fill", fx, cy, rx, ry, 18)
+
+          -- Rich metallic gold face (#f5c518)
+          local frx, fry = rx * 0.86, ry * 0.86
+          lg.setColor(245 / 255, 197 / 255, 24 / 255, 1)
+          lg.ellipse("fill", fx, cy, frx, fry, 18)
+
+          -- Sunlit upper-left metallic sheen half (#fff099)
+          lg.setColor(1.0, 0.94, 0.60, 0.62)
+          lg.polygon("fill", fx, cy - fry, fx - frx * 0.85, cy - fry * 0.35, fx - frx * 0.45, cy + fry * 0.45, fx + frx * 0.45, cy - fry * 0.55)
+
+          -- Inner recessed bevel ring (#a66304)
+          if faceSX > 0.28 then
+            lg.setColor(166 / 255, 99 / 255, 4 / 255, 0.92)
+            lg.setLineWidth(0.85)
+            lg.ellipse("line", fx, cy, rx * 0.66, ry * 0.66, 16)
+          end
+
+          -- Foreshortened central royal crest diamond (double diamond on Imperial coins)
+          if faceSX > 0.26 then
+            local dw = 2.0 * sc * faceSX
+            local dh = 2.8 * sc
+            lg.setColor(1, 244 / 255, 184 / 255, 1)
+            lg.polygon("fill", fx, cy - dh, fx + dw, cy, fx, cy + dh, fx - dw, cy)
+            if isLarge then
+              lg.setColor(1, 1, 1, 0.95)
+              lg.polygon("fill", fx, cy - dh * 0.52, fx + dw * 0.52, cy, fx, cy + dh * 0.52, fx - dw * 0.52, cy)
+            end
+          end
+
+          -- Traveling specular flash & star glint when facing camera
+          if faceSX > 0.72 and not simpleEffects then
+            local sheen = (sin(fc * 0.14 + phase) + 1) * 0.5
+            if sheen > 0.45 then
+              lg.setColor(1, 1, 1, (sheen - 0.45) * 1.15)
+              lg.setLineWidth(1.1)
+              lg.line(fx - frx * 0.55, cy + fry * 0.38, fx + frx * 0.48, cy - fry * 0.48)
+            end
+            if isLarge and sheen > 0.35 then
+              drawStar4(fx - frx * 0.42, cy - fry * 0.55, 3.0 * sheen, 1, 1, 1, 0.96)
+            else
+              lg.setColor(1, 1, 1, 0.92)
+              lg.circle("fill", fx - frx * 0.35, cy - fry * 0.40, 0.9, 8)
+            end
+          end
           lg.setLineWidth(1)
         end
       end
@@ -328,7 +521,6 @@ function M.drawGems(world, frameCount, cam)
   local simpleEffects = graphicsQuality.isPerformance()
   local vL, vR, vT, vB = getBounds(cam)
 
-  local haloSegs = (gemCount > 60) and 12 or 22
   for i = 1, gemCount do
     local g = gems[i]
     local gx, gy = g.x, g.y
@@ -341,147 +533,215 @@ function M.drawGems(world, frameCount, cam)
         elseif g.tier == 2 then baseColor = "#2ecc71"
         else baseColor = "#00d2d3" end
       end
+      local isGold = (not isSuper) and (g.tier == 3 or baseColor == "#f1c40f")
+      local isGreen = (not isSuper) and (not isGold) and (g.tier == 2 or baseColor == "#2ecc71")
       local br, bg, bb = hexToRgb(baseColor)
-      local baseR = g.radius or (isSuper and 10.5 or (baseColor == "#f1c40f" and 6.5 or (baseColor == "#2ecc71" and 5.0 or 3.5)))
+      local baseR = g.radius or (isSuper and 10.5 or (isGold and 6.5 or (isGreen and 5.0 or 3.5)))
 
       if simpleEffects then
         local rx = baseR * 0.95
         local ry = baseR * 1.35
-        if not isSuper and baseColor == "#f1c40f" then
-          -- Crisp 2-tone faceted golden crystal in performance mode
-          lg.setColor(214 / 255, 137 / 255, 16 / 255, 1) -- #d68910
+        -- Crisp gothic #0c101a outline for readability on any terrain
+        lg.setColor(12 / 255, 16 / 255, 26 / 255, 0.95)
+        lg.setLineWidth(2.0)
+        lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
+        if isGold then
+          lg.setColor(214 / 255, 137 / 255, 16 / 255, 1)
           lg.polygon("fill", gx, gy - ry, gx - rx, gy, gx, gy + ry)
-          lg.setColor(255 / 255, 229 / 255, 102 / 255, 1) -- #ffe566
+          lg.setColor(255 / 255, 229 / 255, 102 / 255, 1)
           lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy + ry)
-          lg.setColor(1, 243 / 255, 176 / 255, 1) -- #fff3b0
-          lg.setLineWidth(1.2)
-          lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
-          lg.setLineWidth(1)
         else
           lg.setColor(br, bg, bb, 1)
           lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
-          if isSuper then
-            lg.setColor(1, 1, 1, 1)
-            lg.setLineWidth(1.3)
-            lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
-          end
+        end
+        if isSuper or isGold then
+          lg.setColor(1, isGold and 0.95 or 1, isGold and 0.69 or 1, 0.95)
+          lg.setLineWidth(1.0)
+          lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
         end
       else
         local pulseOff = g.pulseOffset or (i * 0.7)
-        local isGold = (not isSuper) and (baseColor == "#f1c40f")
-        local pulse = sin(fc * 0.16 + pulseOff) * (isSuper and 2.2 or 1.2)
-        local rad = max(3, baseR + pulse)
-
-        -- 1. Smooth feathered 3-layer soft luminescence (replaces harsh flat circle)
-        local hrGlow, hgGlow, hbGlow = br, bg, bb
-        if isSuper then
-          hrGlow, hgGlow, hbGlow = 224 / 255, 86 / 255, 253 / 255
-        elseif isGold then
-          hrGlow, hgGlow, hbGlow = 241 / 255, 196 / 255, 15 / 255
-        elseif baseColor == "#2ecc71" then
-          hrGlow, hgGlow, hbGlow = 46 / 255, 204 / 255, 113 / 255
-        else
-          hrGlow, hgGlow, hbGlow = 0, 210 / 255, 211 / 255
-        end
-        lg.setColor(hrGlow, hgGlow, hbGlow, isSuper and 0.11 or 0.09)
-        lg.circle("fill", gx, gy, rad * 2.1, haloSegs)
-        lg.setColor(hrGlow, hgGlow, hbGlow, isSuper and 0.18 or 0.15)
-        lg.circle("fill", gx, gy, rad * 1.6, haloSegs)
-        lg.setColor(hrGlow, hgGlow, hbGlow, isSuper and 0.26 or 0.22)
-        lg.circle("fill", gx, gy, rad * 1.2, haloSegs)
-
+        local z = min(0, g.z or 0)
+        local bob = sin(fc * 0.10 + pulseOff) * (isSuper and 1.8 or 1.25)
+        local cy = gy + bob + z
+        local pulse = sin(fc * 0.15 + pulseOff) * (isSuper and 1.4 or 0.7)
+        local rad = max(3.2, baseR + pulse)
         local rx = rad * 0.95
-        local ry = rad * 1.35
+        local ry = rad * 1.32
 
-        if isGold then
-          -- Subtle rotating thin golden energy ring + 2 orbiting sparkles (LOD-safe)
-          local ringR = rad * 1.48
-          lg.setColor(1, 232 / 255, 128 / 255, 0.36)
-          lg.setLineWidth(0.9)
-          lg.circle("line", gx, gy, ringR, 20)
+        local hrGlow, hgGlow, hbGlow = br, bg, bb
+        if isSuper then hrGlow, hgGlow, hbGlow = 224 / 255, 86 / 255, 253 / 255
+        elseif isGold then hrGlow, hgGlow, hbGlow = 241 / 255, 196 / 255, 15 / 255
+        elseif isGreen then hrGlow, hgGlow, hbGlow = 46 / 255, 204 / 255, 113 / 255
+        else hrGlow, hgGlow, hbGlow = 0, 210 / 255, 211 / 255 end
+
+        -- 1. Luminous flight streak when magnetized & accelerating toward player
+        if g.magnetized and g.pullStage == "PULL" and g.trailX then
+          drawFlightTrail(g.trailX, g.trailY, gx, cy, hrGlow, hgGlow, hbGlow, isSuper and 5.6 or (isGold and 4.2 or 3.0))
+        end
+
+        -- 2. Ground contact shadow scaled by levitation & bounce height
+        local hOff = max(0, -z - bob)
+        local shSc = max(0.42, 1 - hOff * 0.03)
+        lg.setColor(0, 0, 0, 0.30 * shSc)
+        lg.ellipse("fill", gx, gy + baseR * 1.18, baseR * 0.85 * shSc, baseR * 0.30 * shSc, 12)
+
+        -- 3. Smooth pre-baked radial luminescence (1 draw call — zero stepped rings!)
+        drawSoftGlow(gx, cy, rad * (isSuper and 2.55 or 2.2), hrGlow, hgGlow, hbGlow, isSuper and 0.42 or (isGold and 0.34 or 0.28))
+
+        if isSuper then
+          -- Tier 4: Super Orbe Violeta — Dual counter-rotating orbital rings + octagonal faceted prism
+          local ringR1 = rad * 1.65
+          local ringR2 = rad * 1.32
+          local ang1 = fc * 0.11 + pulseOff
+          local ang2 = -fc * 0.15 + pulseOff
+          lg.setColor(243 / 255, 164 / 255, 252 / 255, 0.50)
+          lg.setLineWidth(1.0)
+          lg.circle("line", gx, cy, ringR1, 24)
+          lg.setColor(1, 1, 1, 0.42)
+          lg.setLineWidth(0.85)
+          lg.ellipse("line", gx, cy, ringR2, ringR2 * 0.48, 22)
+
+          -- 3 orbiting stars
           if gemCount <= 55 then
-            local orbAng = fc * 0.10 + pulseOff
-            lg.setColor(1, 245 / 255, 192 / 255, 0.92)
-            lg.circle("fill", gx + cos(orbAng) * ringR, gy + sin(orbAng) * ringR, 1.35, 8)
-            lg.circle("fill", gx + cos(orbAng + PI) * ringR, gy + sin(orbAng + PI) * ringR, 1.15, 8)
+            for sIdx = 0, 2 do
+              local sa = ang1 + sIdx * (TAU / 3)
+              drawStar4(gx + cos(sa) * ringR1, cy + sin(sa) * ringR1, 2.2, 1, 1, 1, 0.95)
+            end
+            local sa2 = ang2
+            lg.setColor(0.95, 0.72, 1, 0.95)
+            lg.circle("fill", gx + cos(sa2) * ringR2, cy + sin(sa2) * ringR2 * 0.48, 1.4, 8)
           end
 
-          -- 2. 4-facet royal-cut golden crystal diamond
-          -- Top-left facet (#ffe66d)
-          lg.setColor(1.0, 0.90, 0.43, 1)
-          lg.polygon("fill", gx, gy - ry, gx - rx, gy, gx, gy)
-          -- Top-right facet (#fff8cc)
-          lg.setColor(1.0, 0.97, 0.80, 1)
-          lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy)
-          -- Bottom-left facet (#b86d03)
-          lg.setColor(0.72, 0.43, 0.01, 1)
-          lg.polygon("fill", gx, gy + ry, gx - rx, gy, gx, gy)
-          -- Bottom-right facet (#e69c00)
-          lg.setColor(0.90, 0.61, 0.00, 1)
-          lg.polygon("fill", gx, gy + ry, gx + rx, gy, gx, gy)
+          -- Faceted octagonal prism with #0c101a gothic ink outline
+          local ox1, oy1 = rx * 0.58, ry * 0.72
+          local p0x, p0y = gx, cy - ry
+          local p1x, p1y = gx + ox1, cy - oy1
+          local p2x, p2y = gx + rx, cy
+          local p3x, p3y = gx + ox1, cy + oy1
+          local p4x, p4y = gx, cy + ry
+          local p5x, p5y = gx - ox1, cy + oy1
+          local p6x, p6y = gx - rx, cy
+          local p7x, p7y = gx - ox1, cy - oy1
 
-          -- Crisp internal facet bevel ridges
-          lg.setColor(1, 243 / 255, 176 / 255, 0.65)
-          lg.setLineWidth(0.8)
-          lg.line(gx, gy - ry, gx, gy + ry)
-          lg.setColor(184 / 255, 109 / 255, 3 / 255, 0.55)
-          lg.line(gx - rx, gy, gx + rx, gy)
+          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+          lg.setLineWidth(2.6)
+          lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y, p6x, p6y, p7x, p7y)
 
-          -- Warm gold outer rim (#fff3b0)
-          lg.setColor(1, 243 / 255, 176 / 255, 0.95)
-          lg.setLineWidth(1.3)
-          lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
+          -- 4-quadrant prism shading
+          lg.setColor(0.82, 0.36, 0.98, 1)
+          lg.polygon("fill", gx, cy, p6x, p6y, p7x, p7y, p0x, p0y)
+          lg.setColor(0.98, 0.72, 1.0, 1)
+          lg.polygon("fill", gx, cy, p0x, p0y, p1x, p1y, p2x, p2y)
+          lg.setColor(0.56, 0.14, 0.74, 1)
+          lg.polygon("fill", gx, cy, p4x, p4y, p5x, p5y, p6x, p6y)
+          lg.setColor(0.76, 0.25, 0.92, 1)
+          lg.polygon("fill", gx, cy, p2x, p2y, p3x, p3y, p4x, p4y)
 
-          -- Incandescent white-gold core diamond
-          local crx, cry = rx * 0.36, ry * 0.36
-          lg.setColor(1, 242 / 255, 166 / 255, 0.92)
-          lg.polygon("fill", gx, gy - cry, gx + crx, gy, gx, gy + cry, gx - crx, gy)
-          lg.setColor(1, 1, 1, 1)
-          lg.polygon("fill", gx, gy - cry * 0.58, gx + crx * 0.58, gy, gx, gy + cry * 0.58, gx - crx * 0.58, gy)
-        else
-          -- 2. Two-tone faceted crystal diamond (cyan/green/super)
-          -- Left facet (base color)
-          lg.setColor(br, bg, bb, 1)
-          lg.polygon("fill", gx, gy - ry, gx - rx, gy, gx, gy + ry)
-          -- Right facet (brighter highlight)
-          local hr, hg, hb
-          if isSuper then hr, hg, hb = 243 / 255, 164 / 255, 252 / 255
-          elseif baseColor == "#2ecc71" then hr, hg, hb = 85 / 255, 239 / 255, 196 / 255
-          else hr, hg, hb = 129 / 255, 236 / 255, 236 / 255 end
-          lg.setColor(hr, hg, hb, 1)
-          lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy + ry)
+          -- Inner ridge rim + incandescent star core
+          lg.setColor(1, 0.90, 1, 0.92)
+          lg.setLineWidth(1.1)
+          lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y, p6x, p6y, p7x, p7y)
+          drawStar4(gx, cy, rad * 0.62, 1, 1, 1, 0.98)
 
-          -- Crisp white outer border
-          lg.setColor(1, 1, 1, isSuper and 1.0 or 0.85)
-          lg.setLineWidth(1.3)
-          lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
-
-          -- Incandescent white inner core ellipse
-          lg.setColor(1, 1, 1, 1)
-          lg.ellipse("fill", gx, gy, rx * 0.32, ry * 0.32, 12)
-        end
-
-        -- 3. 4-point star sparkle glint (LOD capped above 35 gems)
-        local allowGlint = gemCount <= 35 or isSuper or isGold or ((i - 1) % 3 == 0)
-        local glintPhase = allowGlint and sin(fc * 0.22 + pulseOff) or -1
-        if glintPhase > 0.3 then
-          local gs = (isSuper and 4.5 or (isGold and 3.8 or 3.0)) * glintPhase
-          local gcx = gx - rx * 0.22
-          local gcy = gy - ry * 0.35
-          lg.setColor(1, 1, 1, 1)
-          lg.polygon("fill", gcx, gcy - gs, gcx + gs * 0.28, gcy, gcx, gcy + gs, gcx - gs * 0.28, gcy)
-          lg.polygon("fill", gcx - gs, gcy, gcx, gcy - gs * 0.28, gcx + gs, gcy, gcx, gcy + gs * 0.28)
-        end
-
-        -- 4. Super gem orbital spark & ring
-        if isSuper then
-          local sparkAng = fc * 0.14 + pulseOff
-          local sparkDist = rad * 1.8
-          lg.setColor(1, 1, 1, 1)
-          lg.circle("fill", gx + cos(sparkAng) * sparkDist, gy + sin(sparkAng) * sparkDist, 1.6, 10)
-          lg.setColor(1, 1, 1, 0.45)
+        elseif isGold then
+          -- Tier 3: Ouro — Royal 4-facet diamond + thin golden ring + 2 orbiting sparkles
+          local ringR = rad * 1.48
+          lg.setColor(1, 232 / 255, 128 / 255, 0.38)
           lg.setLineWidth(0.9)
-          lg.circle("line", gx, gy, sparkDist, 24)
+          lg.circle("line", gx, cy, ringR, 20)
+          if gemCount <= 55 then
+            local orbAng = fc * 0.10 + pulseOff
+            lg.setColor(1, 245 / 255, 192 / 255, 0.95)
+            lg.circle("fill", gx + cos(orbAng) * ringR, cy + sin(orbAng) * ringR, 1.35, 8)
+            lg.circle("fill", gx + cos(orbAng + PI) * ringR, cy + sin(orbAng + PI) * ringR, 1.15, 8)
+          end
+
+          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+          lg.setLineWidth(2.4)
+          lg.polygon("line", gx, cy - ry, gx + rx, cy, gx, cy + ry, gx - rx, cy)
+
+          lg.setColor(1.0, 0.90, 0.43, 1)
+          lg.polygon("fill", gx, cy - ry, gx - rx, cy, gx, cy)
+          lg.setColor(1.0, 0.97, 0.80, 1)
+          lg.polygon("fill", gx, cy - ry, gx + rx, cy, gx, cy)
+          lg.setColor(0.72, 0.43, 0.01, 1)
+          lg.polygon("fill", gx, cy + ry, gx - rx, cy, gx, cy)
+          lg.setColor(0.90, 0.61, 0.00, 1)
+          lg.polygon("fill", gx, cy + ry, gx + rx, cy, gx, cy)
+
+          lg.setColor(1, 243 / 255, 176 / 255, 0.65)
+          lg.setLineWidth(0.75)
+          lg.line(gx, cy - ry, gx, cy + ry)
+          lg.setColor(184 / 255, 109 / 255, 3 / 255, 0.55)
+          lg.line(gx - rx, cy, gx + rx, cy)
+
+          lg.setColor(1, 243 / 255, 176 / 255, 0.95)
+          lg.setLineWidth(1.05)
+          lg.polygon("line", gx, cy - ry, gx + rx, cy, gx, cy + ry, gx - rx, cy)
+
+          local crx, cry = rx * 0.36, ry * 0.36
+          lg.setColor(1, 1, 1, 0.96)
+          lg.polygon("fill", gx, cy - cry * 0.72, gx + crx * 0.72, cy, gx, cy + cry * 0.72, gx - crx * 0.72, cy)
+
+        elseif isGreen then
+          -- Tier 2: Esmeralda — 6-vertex elongated hexagonal crystal with 4 shaded facets
+          local hx = rx * 0.92
+          local hy = ry * 0.44
+          local p0x, p0y = gx, cy - ry
+          local p1x, p1y = gx + hx, cy - hy
+          local p2x, p2y = gx + hx, cy + hy
+          local p3x, p3y = gx, cy + ry
+          local p4x, p4y = gx - hx, cy + hy
+          local p5x, p5y = gx - hx, cy - hy
+
+          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+          lg.setLineWidth(2.3)
+          lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y)
+
+          lg.setColor(0.48, 0.93, 0.62, 1) -- top-left #7bed9f
+          lg.polygon("fill", gx, cy, p5x, p5y, p0x, p0y)
+          lg.setColor(0.72, 1.0, 0.82, 1) -- top-right #b8ffd0
+          lg.polygon("fill", gx, cy, p0x, p0y, p1x, p1y)
+          lg.setColor(0.11, 0.54, 0.31, 1) -- bottom-left #1b8a4e
+          lg.polygon("fill", gx, cy, p3x, p3y, p4x, p4y, p5x, p5y)
+          lg.setColor(0.18, 0.80, 0.44, 1) -- bottom-right #2ecc71
+          lg.polygon("fill", gx, cy, p1x, p1y, p2x, p2y, p3x, p3y)
+
+          lg.setColor(0.85, 1.0, 0.92, 0.85)
+          lg.setLineWidth(0.9)
+          lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y)
+          lg.setColor(1, 1, 1, 0.92)
+          lg.polygon("fill", gx, cy - ry * 0.40, gx + hx * 0.36, cy, gx, cy + ry * 0.40, gx - hx * 0.36, cy)
+
+        else
+          -- Tier 1: Ciano — Crisp 4-facet ether shard with #0c101a gothic ink outline
+          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+          lg.setLineWidth(2.2)
+          lg.polygon("line", gx, cy - ry, gx + rx, cy, gx, cy + ry, gx - rx, cy)
+
+          lg.setColor(0.49, 0.98, 1.0, 1) -- top-left #7ef9ff
+          lg.polygon("fill", gx, cy - ry, gx - rx, cy, gx, cy)
+          lg.setColor(0.78, 1.0, 1.0, 1) -- top-right #c8ffff
+          lg.polygon("fill", gx, cy - ry, gx + rx, cy, gx, cy)
+          lg.setColor(0.0, 0.55, 0.55, 1) -- bottom-left #008b8d
+          lg.polygon("fill", gx, cy + ry, gx - rx, cy, gx, cy)
+          lg.setColor(0.0, 0.77, 0.78, 1) -- bottom-right #00c4c7
+          lg.polygon("fill", gx, cy + ry, gx + rx, cy, gx, cy)
+
+          lg.setColor(0.86, 1.0, 1.0, 0.85)
+          lg.setLineWidth(0.85)
+          lg.polygon("line", gx, cy - ry, gx + rx, cy, gx, cy + ry, gx - rx, cy)
+          lg.setColor(1, 1, 1, 0.96)
+          lg.polygon("fill", gx, cy - ry * 0.36, gx + rx * 0.36, cy, gx, cy + ry * 0.36, gx - rx * 0.36, cy)
+        end
+
+        -- 4. 4-point star sparkle glint (LOD capped above 38 gems)
+        local allowGlint = gemCount <= 38 or isSuper or isGold or ((i - 1) % 3 == 0)
+        local glintPhase = allowGlint and sin(fc * 0.22 + pulseOff) or -1
+        if glintPhase > 0.30 then
+          local gs = (isSuper and 4.6 or (isGold and 3.8 or 2.8)) * glintPhase
+          drawStar4(gx - rx * 0.24, cy - ry * 0.38, gs, 1, 1, 1, 0.98)
         end
       end
     end
@@ -516,13 +776,33 @@ function M.drawOverlayFX(world, fontSmall)
   end
   lg.setLineWidth(1)
 
-  -- 2. Crisp 3x3 square hit particles (renderer.js:1239-1240)
+  -- 2. Crisp particles (default 3x3 square hit sparks + diamond / cross pickup FX)
   local parts = world.particles or {}
   for i = 1, #parts do
     local p = parts[i]
     local cr, cg, cb = hexToRgb(p.color or "#ff6b6b")
-    lg.setColor(cr, cg, cb, fxAlpha)
-    lg.rectangle("fill", p.x, p.y, 3, 3)
+    local shape = p.shape
+    if shape == "cross" then
+      local a = max(0, min(1, (p.life or 1) / max(1, p.maxLife or 24))) * fxAlpha
+      local sz = (p.size or 4.2) * (0.65 + 0.35 * a)
+      local arm = sz * 0.34
+      lg.setColor(12 / 255, 16 / 255, 26 / 255, a * 0.85)
+      lg.rectangle("fill", p.x - sz - 0.6, p.y - arm - 0.6, (sz + 0.6) * 2, (arm + 0.6) * 2)
+      lg.rectangle("fill", p.x - arm - 0.6, p.y - sz - 0.6, (arm + 0.6) * 2, (sz + 0.6) * 2)
+      lg.setColor(cr, cg, cb, a)
+      lg.rectangle("fill", p.x - sz, p.y - arm, sz * 2, arm * 2)
+      lg.rectangle("fill", p.x - arm, p.y - sz, arm * 2, sz * 2)
+    elseif shape == "diamond" then
+      local a = max(0, min(1, (p.life or 1) / max(1, p.maxLife or 18))) * fxAlpha
+      local sz = (p.size or 3.0) * (0.5 + 0.5 * a)
+      lg.setColor(cr, cg, cb, a)
+      lg.polygon("fill", p.x, p.y - sz, p.x + sz * 0.7, p.y, p.x, p.y + sz, p.x - sz * 0.7, p.y)
+      lg.setColor(1, 1, 1, a * 0.75)
+      lg.polygon("fill", p.x, p.y - sz * 0.45, p.x + sz * 0.32, p.y, p.x, p.y + sz * 0.45, p.x - sz * 0.32, p.y)
+    else
+      lg.setColor(cr, cg, cb, fxAlpha)
+      lg.rectangle("fill", p.x, p.y, 3, 3)
+    end
   end
 
   -- 3. Centered parabolic damage numbers (bold 16px crit w/ #d35400 outline / bold 12px normal)

@@ -4,7 +4,7 @@
 local environment = require("src.render.environment")
 local groundCracks = require("src.render.groundCracks")
 local combat = require("src.systems.combat")
-local i18n = require("src.core.i18n")
+local graphicsQuality = require("src.core.graphicsQuality")
 local arenaObstacles = require("src.world.arenaObstacles")
 
 local M = {}
@@ -22,6 +22,98 @@ local TAU = math.pi * 2
 local MAX_GEMS = 160
 local MAX_DROPS = 90
 local MAX_PROPS = 14
+
+local function spawnPickupParticles(world, x, y, color, count, shape, opts)
+  if not world or not world.particles then return end
+  local list = world.particles
+  local maxP = graphicsQuality.getMaxParticles()
+  if #list >= maxP then return end
+  local n = min(count or 3, maxP - #list)
+  opts = opts or {}
+  local spdMin = opts.spdMin or 1.4
+  local spdMax = opts.spdMax or 3.6
+  local lifeMin = opts.lifeMin or 14
+  local lifeSpan = max(0, (opts.lifeMax or 20) - lifeMin)
+  local size = opts.size or 3.0
+  local drag = opts.drag
+  local vyAccel = opts.vyAccel
+  local baseVy = opts.baseVy or 0
+  local spreadX = opts.spreadX or 0
+  local spreadY = opts.spreadY or 0
+  for _ = 1, n do
+    local ang = random() * TAU
+    local spd = spdMin + random() * (spdMax - spdMin)
+    local life = lifeMin + floor(random() * (lifeSpan + 1))
+    list[#list + 1] = {
+      x = x + (spreadX > 0 and (random() - 0.5) * spreadX or 0),
+      y = y + (spreadY > 0 and (random() - 0.5) * spreadY or 0),
+      vx = cos(ang) * spd,
+      vy = sin(ang) * spd + baseVy,
+      life = life,
+      maxLife = life,
+      size = size,
+      shape = shape,
+      drag = drag,
+      vyAccel = vyAccel,
+      color = color or "#ffd166",
+    }
+  end
+end
+
+local function spawnPickupRing(world, x, y, radius, color, life)
+  if not world or not world.pulseRings then return end
+  local rings = world.pulseRings
+  if #rings >= 24 then return end
+  local l = life or 16
+  rings[#rings + 1] = {
+    x = x,
+    y = y,
+    radius = radius or 28,
+    color = color or "#ffd166",
+    life = l,
+    maxLife = l,
+    didDamage = true, -- never trigger Alchemist ULT ring hook
+  }
+end
+
+local function addOrMergeGoldText(world, x, y, gain)
+  if not world or not world.damageTexts then return end
+  local list = world.damageTexts
+  local n = #list
+  local startIdx = max(1, n - 3)
+  for i = n, startIdx, -1 do
+    local t = list[i]
+    if t and t.isGoldGain and (t.life or 0) > 12 then
+      t.goldAmount = (t.goldAmount or 0) + gain
+      t.text = "+" .. tostring(t.goldAmount)
+      t.x = x
+      t.y = y - 10
+      t.vx = 0
+      t.vy = -2.2
+      t.life = 28
+      t.maxLife = 28
+      return
+    end
+  end
+  if n >= graphicsQuality.getMaxDamageTexts() then
+    list[1] = list[n]
+    list[n] = nil
+    n = n - 1
+  end
+  list[n + 1] = {
+    x = x,
+    y = y - 10,
+    vx = 0,
+    vy = -2.2,
+    text = "+" .. tostring(gain),
+    color = "#ffd166",
+    isCrit = false,
+    isGoldGain = true,
+    goldAmount = gain,
+    life = 28,
+    maxLife = 28,
+  }
+end
 
 function M.getGemConfig(xp)
   xp = xp or 1
@@ -80,6 +172,11 @@ function M.spawnGem(world, x, y, value, isSuper, forcedPull)
   local gem = {
     x = x,
     y = y,
+    z = 0,
+    vz = forcedPull and 0 or -(2.1 + random() * 1.4),
+    bVx = forcedPull and 0 or (random() - 0.5) * 1.35,
+    bVy = forcedPull and 0 or (random() - 0.5) * 1.35,
+    isResting = not not forcedPull,
     radius = cfg.radius,
     color = cfg.color,
     value = xp,
@@ -87,6 +184,13 @@ function M.spawnGem(world, x, y, value, isSuper, forcedPull)
     isSuper = not not (isSuper or cfg.isSuper),
     forcedPull = not not forcedPull,
     magnetized = not not forcedPull,
+    pullStage = forcedPull and "PULL" or nil,
+    recoilTimer = 0,
+    recoilDirX = 0,
+    recoilDirY = 0,
+    pullSpeed = forcedPull and 12 or 0,
+    trailX = x,
+    trailY = y,
     pulseOffset = random() * TAU,
     speed = forcedPull and 14 or 0,
   }
@@ -99,17 +203,33 @@ function M.spawnDrop(world, x, y, kind, value)
   if #world.drops >= MAX_DROPS then return nil end
   local normKind = kind or "HEART"
   if normKind == "HP" then normKind = "HEART" end
+  if normKind ~= "HEART" and normKind ~= "GOLD" then
+    return nil
+  end
   local dr = {
     x = x,
     y = y,
+    z = 0,
+    vz = -(2.6 + random() * 1.3),
+    bVx = (random() - 0.5) * 1.5,
+    bVy = (random() - 0.5) * 1.5,
+    isResting = false,
     kind = normKind,
     type = normKind,
     radius = 8,
-    value = value or 1,
+    value = value or (normKind == "GOLD" and 4 or 1),
     life = 1200,
     maxLife = 1200,
     bobPhase = random() * TAU,
+    spinPhase = random() * TAU,
     magnetized = false,
+    pullStage = nil,
+    recoilTimer = 0,
+    recoilDirX = 0,
+    recoilDirY = 0,
+    pullSpeed = 0,
+    trailX = x,
+    trailY = y,
   }
   world.drops[#world.drops + 1] = dr
   return dr
@@ -249,22 +369,81 @@ function M.update(world, player, playerMod, dt60, audioMod, worldMod, opts)
     world.worldProps = {}
   end
 
-  -- 2. Field Drops (HEART / MAGNET / CLOCK / GOLD) with 20s expiration
+  -- 2. Field Drops (HEART / GOLD only; MAGNET & CLOCK removed) with bounce, short magnet & 20s expiration
+  local dropMagnetR = min(96, max(58, magnetR * 0.62))
+  local dropMagnetR2 = dropMagnetR * dropMagnetR
   local drops = world.drops
   for i = #drops, 1, -1 do
     local dr = drops[i]
+    local dk = dr.kind or dr.type
+    if dk == "HP" then dk = "HEART" end
     dr.life = (dr.life ~= nil and dr.life or 1200) - dt60
-    if dr.life <= 0 then
+    if dr.life <= 0 or (dk ~= "HEART" and dk ~= "GOLD") then
       table.remove(drops, i)
     else
       dr.bobPhase = (dr.bobPhase or 0) + 0.08 * dt60
+      -- Parabolic spawn bounce while not resting or magnetized
+      if not dr.isResting and not dr.magnetized and ((dr.vz and dr.vz ~= 0) or (dr.z or 0) < 0) then
+        dr.x = dr.x + (dr.bVx or 0) * dt60
+        dr.y = dr.y + (dr.bVy or 0) * dt60
+        dr.z = (dr.z or 0) + (dr.vz or 0) * dt60
+        dr.vz = (dr.vz or 0) + 0.28 * dt60
+        if dr.z >= 0 then
+          dr.z = 0
+          if abs(dr.vz) > 1.0 then
+            dr.vz = -dr.vz * 0.42
+            dr.bVx = (dr.bVx or 0) * 0.45
+            dr.bVy = (dr.bVy or 0) * 0.45
+          else
+            dr.vz = 0; dr.bVx = 0; dr.bVy = 0; dr.isResting = true
+          end
+        end
+      end
+
       local dx = player.x - dr.x
       local dy = player.y - dr.y
       local sumR = pr + (dr.radius or 8)
       local d2 = dx * dx + dy * dy
-      local dk = dr.kind or dr.type
+
+      -- Short magnetic pull with anticipation recoil + acceleration for Hearts & Coins
+      if d2 <= dropMagnetR2 or dr.magnetized then
+        local d = max(0.001, sqrt(d2))
+        if not dr.magnetized then
+          dr.magnetized = true
+          dr.isResting = true
+          dr.z = 0
+          dr.trailX = dr.x
+          dr.trailY = dr.y
+          dr.pullStage = (d2 <= sumR * sumR) and "PULL" or "RECOIL"
+          dr.recoilTimer = 5
+          dr.recoilDirX = -dx / d
+          dr.recoilDirY = -dy / d
+          dr.pullSpeed = 3.2
+        end
+        if dr.pullStage == "RECOIL" then
+          local kick = 2.0 * max(0, (dr.recoilTimer or 0) / 5) * dt60
+          dr.x = dr.x + (dr.recoilDirX or 0) * kick
+          dr.y = dr.y + (dr.recoilDirY or 0) * kick
+          dr.recoilTimer = (dr.recoilTimer or 0) - dt60
+          if dr.recoilTimer <= 0 then
+            dr.pullStage = "PULL"
+          end
+        else
+          local lag = min(1, 0.34 * dt60)
+          dr.trailX = (dr.trailX or dr.x) + (dr.x - (dr.trailX or dr.x)) * lag
+          dr.trailY = (dr.trailY or dr.y) + (dr.y - (dr.trailY or dr.y)) * lag
+          dr.pullSpeed = min(10.5, (dr.pullSpeed or 3.2) + 0.72 * dt60)
+          local step = min(d, dr.pullSpeed * dt60)
+          dr.x = dr.x + (dx / d) * step
+          dr.y = dr.y + (dy / d) * step
+        end
+        dx = player.x - dr.x
+        dy = player.y - dr.y
+        d2 = dx * dx + dy * dy
+      end
+
       if d2 <= sumR * sumR then
-        if dk == "HEART" or dk == "HP" then
+        if dk == "HEART" then
           local healAmt
           if (dr.value or 1) > 1 then
             healAmt = floor(player.maxHp * 0.25 * (player.healingMultiplier or 1.0) + 0.5)
@@ -273,23 +452,35 @@ function M.update(world, player, playerMod, dt60, audioMod, worldMod, opts)
           end
           player.hp = min(player.maxHp, player.hp + healAmt)
           combat.addDamageText(world, player.x, player.y, "+" .. tostring(healAmt) .. " HP", "#2ecc71", false)
-          if audioMod and audioMod.play then audioMod.play("gem") end
-        elseif dk == "MAGNET" then
-          local gems = world.gems or {}
-          for j = 1, #gems do
-            gems[j].forcedPull = true
-            gems[j].magnetized = true
+          spawnPickupRing(world, player.x, player.y, 42, "#2ecc71", 18)
+          spawnPickupParticles(world, player.x, player.y, "#2ecc71", 3, "cross", {
+            spdMin = 0.8, spdMax = 2.0, baseVy = -1.4, vyAccel = -0.05, drag = 0.94,
+            lifeMin = 22, lifeMax = 28, size = 4.6, spreadX = 16, spreadY = 12,
+          })
+          spawnPickupParticles(world, player.x, player.y, "#55efc4", 2, "cross", {
+            spdMin = 0.6, spdMax = 1.6, baseVy = -1.6, vyAccel = -0.06, drag = 0.94,
+            lifeMin = 20, lifeMax = 26, size = 3.8, spreadX = 14, spreadY = 10,
+          })
+          spawnPickupParticles(world, player.x, player.y, "#ff4757", 3, "diamond", {
+            spdMin = 1.6, spdMax = 3.2, drag = 0.90, lifeMin = 16, lifeMax = 22, size = 3.0,
+          })
+          if audioMod and audioMod.play then
+            if not audioMod.play("heal", 0.88) then audioMod.play("gem") end
           end
-          combat.addDamageText(world, player.x, player.y, i18n.t("match.combat.magnet"), "#00d2d3", true)
-          if audioMod and audioMod.play then audioMod.play("chest") end
-        elseif dk == "CLOCK" then
-          world.freezeTimer = 240
-          combat.addDamageText(world, player.x, player.y, i18n.t("match.combat.freeze"), "#3498db", true)
-          if audioMod and audioMod.play then audioMod.play("freeze") end
         elseif dk == "GOLD" then
           local gain = max(1, floor((dr.value or 5) * (player.goldMultiplier or 1.0) + 0.5))
           world.goldEarned = (world.goldEarned or 0) + gain
-          if audioMod and audioMod.play then audioMod.play("click") end
+          addOrMergeGoldText(world, player.x, player.y, gain)
+          spawnPickupRing(world, player.x, player.y, 24, "#f1c40f", 12)
+          spawnPickupParticles(world, player.x, player.y, "#ffd166", 3, "diamond", {
+            spdMin = 1.8, spdMax = 3.6, drag = 0.90, lifeMin = 14, lifeMax = 20, size = 3.2,
+          })
+          spawnPickupParticles(world, player.x, player.y, "#fff3b0", 2, "diamond", {
+            spdMin = 1.2, spdMax = 2.6, drag = 0.88, lifeMin = 12, lifeMax = 18, size = 2.6,
+          })
+          if audioMod and audioMod.play then
+            audioMod.play("card_select", 0.52, { pitch = 1.35, noJitter = true })
+          end
         end
         table.remove(drops, i)
       end
@@ -370,26 +561,93 @@ function M.update(world, player, playerMod, dt60, audioMod, worldMod, opts)
     end
   end
 
-  -- 4. Compress distant XP gems & pull/collect active gems
+  -- 4. Compress distant XP gems & bounce / anticipation recoil / accelerate / collect active gems
   local gems = world.gems
   compressGems(gems, player)
   local writeIdx = 1
   for i = 1, #gems do
     local g = gems[i]
+    if not g.isResting and not g.magnetized and ((g.vz and g.vz ~= 0) or (g.z or 0) < 0) then
+      g.x = g.x + (g.bVx or 0) * dt60
+      g.y = g.y + (g.bVy or 0) * dt60
+      g.z = (g.z or 0) + (g.vz or 0) * dt60
+      g.vz = (g.vz or 0) + 0.25 * dt60
+      if g.z >= 0 then
+        g.z = 0
+        if abs(g.vz) > 0.95 then
+          g.vz = -g.vz * 0.40
+          g.bVx = (g.bVx or 0) * 0.45
+          g.bVy = (g.bVy or 0) * 0.45
+        else
+          g.vz = 0; g.bVx = 0; g.bVy = 0; g.isResting = true
+        end
+      end
+    end
+
     local dx = player.x - g.x
     local dy = player.y - g.y
     local d2 = dx * dx + dy * dy
     local gr = g.radius or 4.5
-    if d2 <= magnetR2 or g.forcedPull or g.magnetized then
-      local d = max(1, sqrt(d2))
-      local pullSpd = g.forcedPull and 14 or 7.5
-      g.x = g.x + (dx / d) * pullSpd * dt60
-      g.y = g.y + (dy / d) * pullSpd * dt60
-    end
     local collectR = pr + gr
+    if d2 <= magnetR2 or g.forcedPull or g.magnetized then
+      local d = max(0.001, sqrt(d2))
+      if not g.magnetized then
+        g.magnetized = true
+        g.isResting = true
+        g.z = 0
+        g.trailX = g.x
+        g.trailY = g.y
+        g.pullStage = (d2 <= collectR * collectR) and "PULL" or "RECOIL"
+        g.recoilTimer = g.forcedPull and 3 or 6
+        g.recoilDirX = -dx / d
+        g.recoilDirY = -dy / d
+        g.pullSpeed = g.forcedPull and 11 or 3.5
+      end
+      if g.pullStage == "RECOIL" then
+        local denom = g.forcedPull and 3 or 6
+        local kick = 2.2 * max(0, (g.recoilTimer or 0) / denom) * dt60
+        g.x = g.x + (g.recoilDirX or 0) * kick
+        g.y = g.y + (g.recoilDirY or 0) * kick
+        g.recoilTimer = (g.recoilTimer or 0) - dt60
+        if g.recoilTimer <= 0 then
+          g.pullStage = "PULL"
+        end
+      else
+        local lag = min(1, 0.30 * dt60)
+        g.trailX = (g.trailX or g.x) + (g.x - (g.trailX or g.x)) * lag
+        g.trailY = (g.trailY or g.y) + (g.y - (g.trailY or g.y)) * lag
+        local maxSpd = g.forcedPull and 18 or 13.5
+        local accel = g.forcedPull and 0.95 or 0.78
+        g.pullSpeed = min(maxSpd, (g.pullSpeed or 5) + accel * dt60)
+        local step = min(d, g.pullSpeed * dt60)
+        g.x = g.x + (dx / d) * step
+        g.y = g.y + (dy / d) * step
+      end
+      dx = player.x - g.x
+      dy = player.y - g.y
+      d2 = dx * dx + dy * dy
+    end
+
     if d2 <= collectR * collectR then
       playerMod.gainXp(world, g.value, audioMod, opts)
       if audioMod and audioMod.play then audioMod.play("gem") end
+      local isSuper = not not (g.isSuper or g.isSuperOrb or (g.tier == 4))
+      local isGold = (not isSuper) and (g.tier == 3 or g.color == "#f1c40f")
+      local pCount = isSuper and 7 or (isGold and 4 or 2)
+      local pColor = g.color or (isSuper and "#e056fd" or (isGold and "#f1c40f" or "#00d2d3"))
+      spawnPickupParticles(world, player.x, player.y, pColor, pCount, "diamond", {
+        spdMin = isSuper and 2.0 or 1.4,
+        spdMax = isSuper and 4.4 or 3.1,
+        drag = 0.88,
+        lifeMin = isSuper and 18 or 14,
+        lifeMax = isSuper and 22 or 18,
+        size = isSuper and 3.8 or (isGold and 3.1 or 2.6),
+      })
+      if isSuper then
+        spawnPickupRing(world, player.x, player.y, 48, pColor, 18)
+      elseif isGold then
+        spawnPickupRing(world, player.x, player.y, 28, pColor, 12)
+      end
     else
       gems[writeIdx] = g
       writeIdx = writeIdx + 1

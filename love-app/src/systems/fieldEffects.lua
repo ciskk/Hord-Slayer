@@ -93,6 +93,14 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod)
     local i = 1
     while i <= n do
       local p = parts[i]
+      if p.drag then
+        local d = p.drag ^ dt60
+        p.vx = (p.vx or 0) * d
+        p.vy = (p.vy or 0) * d
+      end
+      if p.vyAccel then
+        p.vy = (p.vy or 0) + p.vyAccel * dt60
+      end
       p.x = p.x + (p.vx or 0) * dt60
       p.y = p.y + (p.vy or 0) * dt60
       p.life = p.life - dt60
