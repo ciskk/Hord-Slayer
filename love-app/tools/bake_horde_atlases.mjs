@@ -41,6 +41,9 @@ const BAKER_HTML = `<!DOCTYPE html>
     try {
     const { ENEMY_TYPES, MINI_BOSS_TYPES } = await import('/src/config/enemies.js');
     const { ENEMY_RENDERERS } = await import('/src/render/enemies/index.js');
+    const { CUSTOM_ENEMY_RENDERERS, CUSTOM_MINIBOSS_RENDERERS } = await import('/love-app/tools/skins/index.mjs');
+    const { setSkinCtx, setSkinFrameCount } = await import('/love-app/tools/skins/skinContext.mjs');
+    const ACTIVE_ENEMY_RENDERERS = { ...ENEMY_RENDERERS, ...CUSTOM_ENEMY_RENDERERS };
     const MINIBOSS_RENDERERS = {
       ZOMBIE_ALPHA: await import('/src/render/minibosses/zombieAlphaRenderer.js'),
       PHALANX_LEADER: await import('/src/render/minibosses/phalanxLeaderRenderer.js'),
@@ -59,6 +62,7 @@ const BAKER_HTML = `<!DOCTYPE html>
       VOID_PRECURSOR: await import('/src/render/minibosses/voidPrecursorRenderer.js'),
       CHAOS_HERALD: await import('/src/render/minibosses/chaosHeraldRenderer.js')
     };
+    const ACTIVE_MINIBOSS_RENDERERS = { ...MINIBOSS_RENDERERS, ...CUSTOM_MINIBOSS_RENDERERS };
     const gameStateMod = await import('/src/state/gameState.js');
 
     const { setMainCtx, setFrameCount, gameState } = gameStateMod;
@@ -193,6 +197,8 @@ const BAKER_HTML = `<!DOCTYPE html>
       sctx.scale(testScale, testScale);
       setMainCtx(sctx);
       setFrameCount(fc);
+      setSkinCtx(sctx);
+      setSkinFrameCount(fc);
       drawFn(enemy);
       sctx.restore();
 
@@ -240,7 +246,7 @@ const BAKER_HTML = `<!DOCTYPE html>
 
     for (const typeKey of COMMON_TYPES) {
       const cfg = ENEMY_TYPES[typeKey];
-      const renderer = ENEMY_RENDERERS[typeKey];
+      const renderer = ACTIVE_ENEMY_RENDERERS[typeKey];
       if (!cfg || !renderer || !renderer.draw) {
         throw new Error('Missing config/renderer for mob: ' + typeKey);
       }
@@ -383,7 +389,7 @@ const BAKER_HTML = `<!DOCTYPE html>
     const mbJobs = [];
     for (const typeKey of MINIBOSS_TYPES) {
       const cfg = MINI_BOSS_TYPES[typeKey];
-      const renderer = MINIBOSS_RENDERERS[typeKey];
+      const renderer = ACTIVE_MINIBOSS_RENDERERS[typeKey];
       if (!cfg || !renderer || !renderer.draw) {
         throw new Error('Missing config/renderer for miniboss: ' + typeKey);
       }

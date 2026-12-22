@@ -59,6 +59,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_modal_chest_altar",
   "v1_modal_chest_mobile",
   "v1_gameplay_kael_ult",
+  "v1_skin_showcase",
 }
 
 local PARITY_SET = {}
@@ -956,6 +957,94 @@ function qa.setupParityScene(scene, deps)
     end
     return true
 
+  elseif scene == "v1_skin_showcase" then
+    local targetType = qaCreatureOverride or "ZOMBIE"
+    local isMiniBossTarget = worldMod.ENEMIES and worldMod.ENEMIES.miniBosses and (worldMod.ENEMIES.miniBosses[targetType] ~= nil)
+    deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.iFrames = 999999; p.hp = p.maxHp; p.auraLvl = 0; p.orbitals = 0
+    for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 999999 end
+
+    local px, py = p.x, p.y
+    if isMiniBossTarget then
+      local mbSpecs = {
+        { -138, -78,  1, "CHASE",          false, false },
+        {  138, -78, -1, "CHASE",          false, false },
+        { -155,  14,  1, "WINDUP",         false, false },
+        {  155,  14, -1, "STRIKE",         false, false },
+        {  -95,  96,  1, "RECOVERY",       false, false },
+        {   10, 108,  1, "CHASE",          true,  false },
+        {  118,  96, -1, "STRIKE",         true,  false },
+        {    0, -108, 1, "CHASE",          false, true  },
+      }
+      for _, sp in ipairs(mbSpecs) do
+        local e = spawner.spawnEnemy(world, worldMod, targetType, px + sp[1], py + sp[2])
+        if e then
+          e.facing = sp[3]; e.baseSpeed = 0; e.speed = 0
+          e.actionState = sp[4]; e.enraged = sp[5]
+          e.skillCd = 9999; e.stateTimer = 999
+          if sp[6] then e.hitFlash = 8 end
+          e.showcaseRole = "MB_STATE"
+          e.showcaseAction = sp[4]
+          e.showcaseEnraged = sp[5]
+          e.showcaseFlash = sp[6]
+        end
+      end
+      -- 2 ZOMBIE benchmarks for direct 2x Miniboss scale hierarchy check
+      local z1 = spawner.spawnEnemy(world, worldMod, "ZOMBIE", px - 220, py - 24, { variant = 0 })
+      local z2 = spawner.spawnEnemy(world, worldMod, "ZOMBIE", px + 220, py - 24, { variant = 1 })
+      if z1 then z1.facing = 1; z1.baseSpeed = 0; z1.speed = 0; z1.showcaseRole = "BENCH" end
+      if z2 then z2.facing = -1; z2.baseSpeed = 0; z2.speed = 0; z2.showcaseRole = "BENCH" end
+    else
+      local spawned = {}
+      -- 6 normal specimens in CHASE (facing left & right)
+      local chaseOffsets = {
+        { -115, -55, 1 }, { -65, -80, 1 }, { 70, -78, -1 },
+        { 118, -42, -1 }, { -122, 48, 1 }, { 122, 48, -1 },
+      }
+      for i, off in ipairs(chaseOffsets) do
+        local e = spawner.spawnEnemy(world, worldMod, targetType, px + off[1], py + off[2], { variant = (i - 1) % 4 })
+        if e then
+          e.facing = off[3]; e.baseSpeed = 0; e.speed = 0; e.showcaseRole = "CHASE"
+          spawned[#spawned + 1] = e
+        end
+      end
+      -- 2 special poses: EXPLODER shows FUSE; all others show WINDUP + STRIKE
+      local specialOffsets = { { -58, 72, 1 }, { 62, 72, -1 } }
+      for idx, off in ipairs(specialOffsets) do
+        local e = spawner.spawnEnemy(world, worldMod, targetType, px + off[1], py + off[2])
+        if e then
+          e.facing = off[3]; e.baseSpeed = 0; e.speed = 0
+          if targetType == "EXPLODER" then
+            e.fuseState = "FUSE"; e.fuseTimer = 18; e.showcaseRole = "FUSE"
+          elseif idx == 1 then
+            e.combatState = "WINDUP"; e.showcaseRole = "WINDUP"
+          else
+            e.combatState = "STRIKE"; e.showcaseRole = "STRIKE"
+          end
+          spawned[#spawned + 1] = e
+        end
+      end
+      -- 1 Elite + 1 hitFlash specimen
+      local elite = spawner.spawnEnemy(world, worldMod, targetType, px - 148, py + 4, { isElite = true })
+      if elite then elite.facing = 1; elite.baseSpeed = 0; elite.speed = 0; elite.showcaseRole = "ELITE" end
+      local flashMob = spawner.spawnEnemy(world, worldMod, targetType, px + 150, py + 4)
+      if flashMob then flashMob.facing = -1; flashMob.baseSpeed = 0; flashMob.speed = 0; flashMob.hitFlash = 8; flashMob.showcaseRole = "FLASH" end
+
+      -- 2 ZOMBIE benchmarks off to the sides when showcasing another creature
+      if targetType ~= "ZOMBIE" then
+        local z1 = spawner.spawnEnemy(world, worldMod, "ZOMBIE", px - 188, py - 58, { variant = 0 })
+        local z2 = spawner.spawnEnemy(world, worldMod, "ZOMBIE", px + 188, py - 58, { variant = 1 })
+        if z1 then z1.facing = 1; z1.baseSpeed = 0; z1.speed = 0; z1.showcaseRole = "BENCH" end
+        if z2 then z2.facing = -1; z2.baseSpeed = 0; z2.speed = 0; z2.showcaseRole = "BENCH" end
+      end
+    end
+
+    world.grid:rebuild(world.enemies)
+    world.seconds = 45; world.hordeSeconds = 45; world.waveLevel = 3; world.nextBossIdx = 5; world.kills = 120
+    return true
+
   elseif scene == "v1_modal_victory" then
     deps.startNewMatch("KNIGHT", { theme = "ABYSS", sandboxMode = true, noInitialWave = true, noMeta = true })
     local world = deps.getWorld()
@@ -985,7 +1074,32 @@ function qa.stepParityScript(scene, frame, deps)
   local p = deps.playerMod.player
   local world = deps.getWorld()
 
-  if scene == "v1_gameplay_horde_desktop"
+  if scene == "v1_skin_showcase" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 999999 end
+    end
+    if world and world.enemies then
+      for _, e in ipairs(world.enemies) do
+        e.speed = 0; e.vx = 0; e.vy = 0
+        if e.showcaseRole == "MB_STATE" then
+          e.actionState = e.showcaseAction
+          e.enraged = e.showcaseEnraged
+          e.skillCd = 9999; e.stateTimer = 999
+          if e.showcaseFlash then e.hitFlash = 8 end
+        elseif e.showcaseRole == "FUSE" then
+          e.fuseState = "FUSE"; e.fuseTimer = 18
+        elseif e.showcaseRole == "WINDUP" then
+          e.combatState = "WINDUP"
+        elseif e.showcaseRole == "STRIKE" then
+          e.combatState = "STRIKE"
+        elseif e.showcaseRole == "FLASH" then
+          e.hitFlash = 8
+        end
+      end
+    end
+  elseif scene == "v1_gameplay_horde_desktop"
     or scene == "v1_gameplay_desert_miniboss"
     or scene == "v1_gameplay_highlands_pickups"
     or scene == "v1_gameplay_blood_altar" then

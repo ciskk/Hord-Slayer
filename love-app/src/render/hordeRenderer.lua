@@ -722,37 +722,58 @@ local function drawCommonLiveLayer(e, player, frameCount, mobAlpha)
   elseif t == "EXPLODER" then
     local fuse = e.fuseState == "FUSE"
     local dist = player and sqrt((e.x - player.x) ^ 2 + (e.y - player.y) ^ 2) or 999
-    if fuse or dist < 260 then
+    if (e.hitFlash or 0) <= 0 and (fuse or dist < 260) then
       local urgency = max(0, 1 - dist / 260)
       local progress = fuse and max(0, min(1, 1 - (e.fuseTimer or 0) / 38)) or 0
-      local pulse = sin(frameCount * (fuse and 0.6 or (0.12 + urgency * 0.3))) * (fuse and 0.07 or 0.025)
+      local pulse = sin(frameCount * (fuse and 0.6 or (0.12 + urgency * 0.3))) * (fuse and 0.05 or 0.02)
+      local inflate = fuse and 0.12 or (e.combatState == "WINDUP" and 0.05 or 0)
+      local lean = fuse and -0.08 or (e.combatState == "WINDUP" and 0.10 or 0.14)
       lg.push()
       lg.translate(e.x, e.y)
       lg.scale(facing * R, R)
-      if fuse or progress > 0.66 then
-        if progress > 0.66 then
-          lg.setColor(1, 227 / 255, 160 / 255, mobAlpha)
-        else
-          lg.setColor(1, 183 / 255, 78 / 255, mobAlpha)
-        end
-      else
-        lg.setColor(1, 128 / 255, 25 / 255, 0.55 * urgency * mobAlpha)
-      end
-      lg.ellipse("fill", -0.17, 0.07, 0.51 + pulse, 0.57 + pulse, 18)
-      if fuse then
-        lg.setColor(1, 243 / 255, 212 / 255, mobAlpha)
-      else
-        lg.setColor(1, 211 / 255, 139 / 255, 0.65 * urgency * mobAlpha)
-      end
-      lg.ellipse("fill", -0.28, -0.05, 0.25, 0.32, 14)
+      lg.rotate(lean)
 
-      -- Burning wick spark
-      local wickTop = -0.97 + progress * 0.19
-      lg.setColor(fuse and 1 or 1, fuse and (progress > 0.66 and 0.92 or 0.72) or 0.55, fuse and 0.35 or 0.12, mobAlpha)
-      lg.polygon("fill", -0.42, wickTop - 0.1, -0.28, wickTop - 0.43 - pulse, -0.1, wickTop - 0.11, -0.25, wickTop + 0.03)
-      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-      lg.setLineWidth(0.06)
-      lg.polygon("line", -0.42, wickTop - 0.1, -0.28, wickTop - 0.43 - pulse, -0.1, wickTop - 0.11, -0.25, wickTop + 0.03)
+      -- Translucent inner sulfur pulse (preserves dark ribs, leather strap & ink contour!)
+      local pulseAlpha = (fuse and (0.24 + 0.18 * progress) or (0.14 + 0.16 * urgency)) * mobAlpha
+      if fuse and progress > 0.66 then
+        lg.setColor(1, 244 / 255, 198 / 255, pulseAlpha)
+      elseif fuse then
+        lg.setColor(1, 208 / 255, 92 / 255, pulseAlpha)
+      else
+        lg.setColor(1, 148 / 255, 42 / 255, pulseAlpha)
+      end
+      lg.ellipse("fill", -0.14, 0.06, 0.34 + inflate * 0.45 + pulse, 0.38 + inflate * 0.45 + pulse, 18)
+
+      -- Crisp glowing fissure flickers during FUSE
+      if fuse then
+        local fAlpha = (0.55 + 0.38 * sin(frameCount * 0.72)) * mobAlpha
+        lg.setColor(1, 246 / 255, 206 / 255, fAlpha)
+        lg.setLineWidth(0.036)
+        lg.line(-0.56 - inflate * 0.35, -0.30, -0.72 - inflate * 0.55, -0.43, -0.80 - inflate * 0.62, -0.29)
+        lg.line(0.26 + inflate * 0.45, -0.24, 0.42 + inflate * 0.65, -0.37, 0.46 + inflate * 0.65, -0.21)
+        lg.line(-0.22, -0.44, -0.26, -0.61, -0.13, -0.67)
+      end
+
+      -- Animated burning wick spark flecks aligned with new braided fuse tip
+      local wickX = -0.28 - progress * 0.04
+      local wickY = -1.04 + progress * 0.20
+      local sway = sin(frameCount * 0.45) * (fuse and 0.08 or 0.04)
+      local fSize = fuse and 1.25 or 0.92
+      lg.setColor(1, fuse and 0.90 or 0.70, fuse and 0.42 or 0.16, (0.78 + 0.22 * sin(frameCount * 0.8)) * mobAlpha)
+      lg.polygon("fill",
+        wickX + sway * 0.5, wickY - 0.38 * fSize,
+        wickX - 0.10 * fSize, wickY - 0.12 * fSize,
+        wickX, wickY + 0.02,
+        wickX + 0.10 * fSize, wickY - 0.12 * fSize)
+      if fuse then
+        local sp1 = (frameCount * 0.19) % 1
+        local sp2 = (frameCount * 0.19 + 0.5) % 1
+        lg.setColor(1, 0.94, 0.65, (1 - sp1) * mobAlpha)
+        lg.circle("fill", wickX - 0.12 - sp1 * 0.22, wickY - 0.18 - sp1 * 0.26, 0.045 * (1 - sp1 * 0.4))
+        lg.setColor(1, 0.74, 0.28, (1 - sp2) * mobAlpha)
+        lg.circle("fill", wickX + 0.10 + sp2 * 0.24, wickY - 0.22 - sp2 * 0.22, 0.042 * (1 - sp2 * 0.4))
+      end
+
       lg.pop()
       lg.setLineWidth(1)
     end
@@ -961,14 +982,18 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.setLineWidth(1)
     if (e.shieldBlockFlash or 0) > 0 then e.shieldBlockFlash = max(0, e.shieldBlockFlash - 1) end
 
-  elseif t == "ZOMBIE_ALPHA" and cast and e.currentSkill == "HOWL" then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#318652", "#103c2b", e.enraged and "#ff4757" or "#4cff84")
+  elseif t == "ZOMBIE_ALPHA" and cast and e.currentSkill == "HOWL" and (e.hitFlash or 0) <= 0 then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#3c6348", "#193026", e.enraged and "#ff3b52" or "#5cf29a")
+    local cp = e.castProgress or 0.5
     lg.push()
     lg.translate(e.x, e.y)
     lg.scale(facing * R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.setLineWidth(0.075)
-    lg.arc("line", "open", 0.47, -0.16, 0.43 + 0.1 * (e.castProgress or 0.5), -0.65, 0.65, 14)
+    lg.setColor(ar, ag, ab, 0.92 * mobAlpha)
+    lg.setLineWidth(0.068)
+    lg.arc("line", "open", 0.48, -0.26, 0.34 + 0.14 * cp, -0.62, 0.62, 16)
+    lg.setColor(ar, ag, ab, 0.48 * mobAlpha)
+    lg.setLineWidth(0.044)
+    lg.arc("line", "open", 0.48, -0.26, 0.54 + 0.22 * cp, -0.68, 0.68, 18)
     lg.pop()
     lg.setLineWidth(1)
 

@@ -24,7 +24,7 @@ local function profile(duration, material, color, push, spin, kind)
 end
 
 M.PROFILES = {
-  ZOMBIE            = profile(52,  "dust",  "#78916b", 1.8, 0.025, "fall"),
+  ZOMBIE            = profile(52,  "dust",  "#7a8f6c", 1.8, 0.025, "fall"),
   BAT               = profile(42,  "mist",  "#ff4757", 2.4, 0.05,  "fall"),
   GOLEM             = profile(72,  "stone", "#95a5a6", 0.7, 0.005, "crumble"),
   STALKER           = profile(58,  "dust",  "#d9b783", 1.0, 0.0,   "fall"),
@@ -48,9 +48,9 @@ M.PROFILES = {
   DULLAHAN_VANGUARD = profile(70,  "metal", "#8395a7", 0.9, 0.015, "fall"),
   SNIPER_CULTIST    = profile(58,  "mist",  "#9c88ff", 1.8, 0.025, "fall"),
   VOID_SCAVENGER    = profile(54,  "rune",  "#00d2d3", 1.8, 0.025, "fall"),
-  GRAVE_GORGON      = profile(64,  "dust",  "#747d8c", 1.0, 0.02,  "fall"),
+  GRAVE_GORGON      = profile(64,  "dust",  "#5f6f85", 1.0, 0.02,  "fall"),
   CURSED_CHEST      = profile(72,  "rune",  "#e056fd", 0.6, 0.01,  "crumble"),
-  ZOMBIE_ALPHA      = profile(94,  "dust",  "#27ae60", 0.8, 0.008, "fall"),
+  ZOMBIE_ALPHA      = profile(94,  "dust",  "#497054", 0.8, 0.008, "fall"),
   PHALANX_LEADER    = profile(100, "metal", "#bdc3c7", 0.6, 0.008, "fall"),
   SEISMIC_SMASHER   = profile(108, "stone", "#95a5a6", 0.5, 0.005, "crumble"),
   RUST_COLOSSUS     = profile(114, "metal", "#d35400", 0.4, 0.005, "crumble"),
