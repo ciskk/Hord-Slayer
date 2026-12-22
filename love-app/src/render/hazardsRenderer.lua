@@ -1,0 +1,1593 @@
+-- World Hazards, Puddles, Boss Telegraphs, Boss Shockwaves, Boomerang Boss Projectiles & Typed Enemy Bullets Renderer
+
+local staffRenderer = require("src.render.projectiles.staffRenderer")
+local vg = require("src.render.vg")
+local ignisUlt = require("src.render.ignisUlt")
+local graphicsQuality = require("src.core.graphicsQuality")
+local deathAnimation = require("src.render.deathAnimation")
+
+local M = {}
+
+local cos = math.cos
+local sin = math.sin
+local max = math.max
+local min = math.min
+local floor = math.floor
+local PI = math.pi
+local TAU = PI * 2
+local DASH_FALLING_ROCK = { 4, 4 }
+
+local heatGlowCanvas = nil
+local magmaGradCache = {}
+local magmaStops = vg.compileStops({
+  { 0.0, "#ffffff" },
+  { 0.2, "#fff176" },
+  { 0.5, "#f39c12" },
+  { 0.78, "#d35400" },
+  { 1.0, "rgba(44, 20, 15, 0.85)" }
+})
+
+-- Pre-compiled gradients for SOUL_SCYTHE & 22 enemyBullet archetypes (zero per-frame alloc)
+local REAPER_ORB_CYAN_TRAIL = vg.compileStops({
+  { 0.0, "rgba(0, 206, 201, 0)" },
+  { 0.4, "rgba(0, 206, 201, 0.28)" },
+  { 0.75, "rgba(0, 206, 201, 0.65)" },
+  { 1.0, "rgba(255, 255, 255, 0.9)" },
+})
+local REAPER_ORB_RED_TRAIL = vg.compileStops({
+  { 0.0, "rgba(255, 71, 87, 0)" },
+  { 0.4, "rgba(255, 71, 87, 0.28)" },
+  { 0.75, "rgba(255, 71, 87, 0.65)" },
+  { 1.0, "rgba(255, 255, 255, 0.9)" },
+})
+local REAPER_ORB_CYAN_HALO = vg.compileStops({
+  { 0.0, "rgba(0, 206, 201, 0.85)" },
+  { 0.45, "rgba(0, 206, 201, 0.45)" },
+  { 1.0, "rgba(0, 206, 201, 0)" },
+})
+local REAPER_ORB_RED_HALO = vg.compileStops({
+  { 0.0, "rgba(255, 71, 87, 0.85)" },
+  { 0.45, "rgba(255, 71, 87, 0.45)" },
+  { 1.0, "rgba(255, 71, 87, 0)" },
+})
+local ASTRAL_CYAN_TRAIL = vg.compileStops({
+  { 0.0, "rgba(0, 206, 201, 0)" },
+  { 0.5, "rgba(0, 206, 201, 0.4)" },
+  { 1.0, "rgba(255, 255, 255, 0.9)" },
+})
+local ASTRAL_RED_TRAIL = vg.compileStops({
+  { 0.0, "rgba(255, 71, 87, 0)" },
+  { 0.5, "rgba(255, 71, 87, 0.4)" },
+  { 1.0, "rgba(255, 255, 255, 0.9)" },
+})
+local BASALT_LANCE_TAIL = vg.compileStops({
+  { 0.0, "rgba(230, 126, 34, 0)" },
+  { 0.5, "rgba(231, 76, 60, 0.55)" },
+  { 0.85, "rgba(243, 156, 18, 0.85)" },
+  { 1.0, "#ffffff" },
+})
+local ABYSSAL_BOLT_GRAD = vg.compileStops({
+  { 0.0, "rgba(142, 68, 173, 0)" },
+  { 0.4, "rgba(142, 68, 173, 0.55)" },
+  { 0.8, "rgba(0, 206, 201, 0.85)" },
+  { 1.0, "#ffffff" },
+})
+local VAMPIRE_BAT_TAIL = vg.compileStops({
+  { 0.0, "rgba(40, 2, 8, 0)" },
+  { 0.6, "rgba(142, 68, 173, 0.4)" },
+  { 1.0, "rgba(255, 23, 68, 0.7)" },
+})
+local BLOOD_ORB_HALO = vg.compileStops({
+  { 0.0, "rgba(255, 0, 85, 0.9)" },
+  { 0.4, "rgba(200, 15, 45, 0.6)" },
+  { 0.8, "rgba(80, 5, 20, 0.3)" },
+  { 1.0, "rgba(0, 0, 0, 0)" },
+})
+local BLOOD_CLAW_TRAIL = vg.compileStops({
+  { 0.0, "rgba(255, 23, 68, 0)" },
+  { 0.5, "rgba(180, 10, 35, 0.65)" },
+  { 1.0, "rgba(255, 255, 255, 0.95)" },
+})
+local SNIPER_ARROW_TRAIL = vg.compileStops({
+  { 0.0, "rgba(156, 136, 255, 0)" },
+  { 0.5, "rgba(162, 155, 254, 0.45)" },
+  { 1.0, "rgba(224, 86, 253, 0.9)" },
+})
+local SCYTHE_WHIRL_CYAN = vg.compileStops({
+  { 0.0, "rgba(0, 0, 0, 0)" },
+  { 0.65, "rgba(0, 206, 201, 0.20)" },
+  { 1.0, "rgba(0, 0, 0, 0)" },
+})
+local SCYTHE_WHIRL_RED = vg.compileStops({
+  { 0.0, "rgba(0, 0, 0, 0)" },
+  { 0.65, "rgba(255, 71, 87, 0.24)" },
+  { 1.0, "rgba(0, 0, 0, 0)" },
+})
+local SCYTHE_BLADE_STEEL = vg.compileStops({
+  { 0.0, "#74b9ff" },
+  { 0.4, "#c7ecee" },
+  { 0.8, "#dff9fb" },
+  { 1.0, "#ffffff" },
+})
+
+local function drawAbyssalBoltLocal(angle, radius)
+  local r = radius or 5.5
+  local scale = r / 5.5
+  vg.push()
+  vg.rotate(angle or 0)
+  vg.scale(scale, scale)
+
+  vg.setFillGradient(vg.linearGradientCompiled(-16, 0, 8, 0, ABYSSAL_BOLT_GRAD))
+  vg.beginPath()
+  vg.moveTo(-16, 0)
+  vg.lineTo(4, -3.5)
+  vg.lineTo(10, 0)
+  vg.lineTo(4, 3.5)
+  vg.closePath()
+  vg.fill()
+  vg.setFillGradient(nil)
+
+  vg.setFillColor("#ffffff")
+  vg.fillCircle(4, 0, 2, 10)
+  vg.pop()
+end
+
+function M.drawAbyssalBolt(angle, radius)
+  drawAbyssalBoltLocal(angle, radius)
+end
+
+-- 1:1 port of src/render/entities/hazardsRenderer.js:835-1047 (SOUL_SCYTHE)
+local G_BLACK_MIST_SOFT = vg.compileStops({
+  { 0.0, "rgba(6, 2, 10, 0.40)" },
+  { 0.55, "rgba(14, 3, 16, 0.18)" },
+  { 1.0, "rgba(6, 2, 10, 0)" },
+})
+local G_MIST_DASH_STREAM = vg.compileStops({
+  { 0.0, "rgba(8, 2, 12, 0)" },
+  { 0.25, "rgba(10, 2, 14, 0.34)" },
+  { 0.72, "rgba(95, 8, 28, 0.30)" },
+  { 1.0, "rgba(8, 2, 12, 0)" },
+})
+local G_MIST_DASH_SURGE = vg.compileStops({
+  { 0.0, "rgba(14, 3, 18, 0)" },
+  { 0.65, "rgba(130, 12, 34, 0.42)" },
+  { 1.0, "rgba(255, 23, 68, 0.55)" },
+})
+
+local G_MIST_DASH_TIP = vg.compileStops({
+  { 0.0, "rgba(255, 23, 68, 0.44)" },
+  { 0.45, "rgba(110, 10, 30, 0.26)" },
+  { 1.0, "rgba(10, 2, 12, 0)" },
+})
+local function drawSmallBlackBat(bx, by, scale, flap, headingAng, alpha)
+  if alpha <= 0.01 then return end
+  vg.push()
+  vg.translate(bx, by)
+  vg.rotate(headingAng or 0)
+  vg.scale(scale, scale)
+  vg.mulAlpha(alpha)
+  vg.setFillColor("#09020b")
+  vg.beginPath()
+  vg.moveTo(6.5, 0)
+  vg.lineTo(1.5, -2.5)
+  vg.lineTo(-2.5, -10.5 + flap)
+  vg.lineTo(-5.0, -5.0 + flap * 0.45)
+  vg.lineTo(-4.0, -2.0)
+  vg.lineTo(-6.8, 0)
+  vg.lineTo(-4.0, 2.0)
+  vg.lineTo(-5.0, 5.0 - flap * 0.45)
+  vg.lineTo(-2.5, 10.5 - flap)
+  vg.lineTo(1.5, 2.5)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor("#2d0814")
+  vg.setLineWidth(0.9)
+  vg.beginPath()
+  vg.moveTo(1.5, -2.0); vg.lineTo(-2.5, -9.5 + flap)
+  vg.moveTo(1.5, 2.0); vg.lineTo(-2.5, 9.5 - flap)
+  vg.stroke()
+  vg.setFillColor("#ff1744")
+  vg.fillRect(3.0, -1.6, 1.3, 1.2)
+  vg.fillRect(3.0, 0.5, 1.3, 1.2)
+  vg.pop()
+end
+
+local function hashUnit(n)
+  local s = sin(n * 12.9898 + 78.233) * 43758.5453
+  return s - floor(s)
+end
+
+local function drawSoulScythe(bp, t, projAlpha)
+  local isRet = bp.isReturning == true
+  local r = bp.radius or 20
+  local tealCol = isRet and "#ff4757" or "#00cec9"
+  local rubyCol = isRet and "#ff4757" or "#c0392b"
+
+  vg.push()
+  vg.setAlpha(projAlpha)
+  vg.translate(bp.x, bp.y)
+  vg.rotate(bp.angle or t)
+
+  -- 1. Motion-blur whirl halo
+  vg.setFillGradient(vg.radialGradientCompiled(0, 0, r * 0.3, 0, 0, r * 1.45, isRet and SCYTHE_WHIRL_RED or SCYTHE_WHIRL_CYAN))
+  vg.fillCircle(0, 0, r * 1.45, 28)
+  vg.setFillGradient(nil)
+
+  if isRet then
+    vg.setStrokeColor("rgba(255, 71, 87, 0.6)")
+    vg.setLineWidth(2.4)
+    vg.setLineDash({ 6, 6 })
+    vg.strokeCircle(0, 0, r * 1.35, 28)
+    vg.setLineDash(nil)
+  end
+
+  -- 2. Shaft, teal collars, serrated crank & pommel orb
+  vg.setFillColor("#141a1f")
+  vg.fillRect(-1.5, -r * 0.95, 3, r * 1.75)
+
+  vg.setStrokeColor(tealCol)
+  vg.setLineWidth(0.9)
+  vg.strokeRect(-2.8, -r * 0.45, 5.6, 3)
+  vg.strokeRect(-2.8, r * 0.25, 5.6, 3)
+
+  vg.setStrokeColor(tealCol)
+  vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(0, r * 0.8)
+  vg.lineTo(-r * 0.25, r * 1.0)
+  vg.lineTo(-r * 0.25, r * 1.35)
+  vg.lineTo(-r * 0.45, r * 1.45)
+  vg.stroke()
+
+  vg.setFillColor("#222d36")
+  for s = 0, 2 do
+    local sy = r * (1.05 + s * 0.1)
+    vg.beginPath()
+    vg.moveTo(-r * 0.25, sy)
+    vg.lineTo(-r * 0.08, sy + r * 0.04)
+    vg.lineTo(-r * 0.25, sy + r * 0.08)
+    vg.closePath()
+    vg.fill()
+    vg.stroke()
+  end
+
+  vg.setFillColor(tealCol)
+  vg.fillCircle(-r * 0.45, r * 1.45, 2.5, 10)
+
+  -- Blade & rear counter-claw at 50% scale anchored near socket
+  vg.push()
+  vg.translate(0, -r * 0.95)
+  vg.scale(0.5, 0.5)
+  vg.translate(0, r * 0.95)
+
+  -- 3. Rear counter-claw with ruby inlay
+  vg.setFillColor("#1e2b36")
+  vg.beginPath()
+  vg.moveTo(r * 0.1, -r * 1.0)
+  vg.bezierCurveTo(r * 0.35, -r * 1.1, r * 0.55, -r * 0.88, r * 0.65, -r * 0.35)
+  vg.bezierCurveTo(r * 0.48, -r * 0.55, r * 0.28, -r * 0.75, r * 0.1, -r * 0.86)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(tealCol)
+  vg.setLineWidth(1.8)
+  vg.stroke()
+
+  vg.setFillColor(rubyCol)
+  vg.beginPath()
+  vg.moveTo(r * 0.18, -r * 0.95)
+  vg.lineTo(r * 0.36, -r * 1.0)
+  vg.lineTo(r * 0.52, -r * 0.80)
+  vg.lineTo(r * 0.32, -r * 0.82)
+  vg.closePath()
+  vg.fill()
+
+  vg.setStrokeColor("#ffffff")
+  vg.setLineWidth(1.8)
+  vg.beginPath()
+  vg.moveTo(r * 0.65, -r * 0.35)
+  vg.bezierCurveTo(r * 0.48, -r * 0.55, r * 0.28, -r * 0.75, r * 0.1, -r * 0.86)
+  vg.stroke()
+
+  -- 4A. Crystal stalactites under junction
+  vg.setFillColor(rubyCol)
+  vg.beginPath()
+  vg.moveTo(-r * 0.35, -r * 0.74); vg.lineTo(-r * 0.42, -r * 0.46); vg.lineTo(-r * 0.48, -r * 0.74)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(-r * 0.48, -r * 0.74); vg.lineTo(-r * 0.53, -r * 0.58); vg.lineTo(-r * 0.58, -r * 0.74)
+  vg.closePath(); vg.fill()
+
+  -- 4B. Monumental blade body with domed crest & 3 dorsal spikes
+  vg.setFillColor("#1e2b36")
+  vg.beginPath()
+  vg.moveTo(-r * 0.1, -r * 1.0)
+  vg.quadraticCurveTo(-r * 0.2, -r * 1.16, -r * 0.32, -r * 1.24)
+  vg.quadraticCurveTo(-r * 0.42, -r * 1.20, -r * 0.5, -r * 1.14)
+  vg.quadraticCurveTo(-r * 0.54, -r * 1.25, -r * 0.58, -r * 1.26)
+  vg.lineTo(-r * 0.64, -r * 1.16)
+  vg.lineTo(-r * 0.7, -r * 1.12)
+  vg.quadraticCurveTo(-r * 0.74, -r * 1.22, -r * 0.8, -r * 1.22)
+  vg.lineTo(-r * 0.86, -r * 1.12)
+  vg.lineTo(-r * 0.92, -r * 1.06)
+  vg.quadraticCurveTo(-r * 0.96, -r * 1.14, -r * 1.02, -r * 1.14)
+  vg.lineTo(-r * 1.08, -r * 1.04)
+  vg.lineTo(-r * 1.15, -r * 0.96)
+  vg.bezierCurveTo(-r * 1.45, -r * 0.86, -r * 1.72, -r * 0.55, -r * 1.86, -r * 0.14)
+  vg.bezierCurveTo(-r * 1.96, r * 0.20, -r * 1.94, r * 0.44, -r * 1.86, r * 0.58)
+  vg.bezierCurveTo(-r * 1.82, r * 0.36, -r * 1.74, r * 0.14, -r * 1.64, -r * 0.08)
+  vg.bezierCurveTo(-r * 1.48, -r * 0.38, -r * 1.18, -r * 0.62, -r * 0.6, -r * 0.74)
+  vg.lineTo(-r * 0.25, -r * 0.70)
+  vg.lineTo(-r * 0.16, -r * 0.60)
+  vg.lineTo(-r * 0.1, -r * 0.86)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor("#0e1419")
+  vg.setLineWidth(2.4)
+  vg.stroke()
+
+  -- 4C. Faceted ruby channel
+  vg.setFillColor(rubyCol)
+  vg.beginPath()
+  vg.moveTo(-r * 0.25, -r * 0.95)
+  vg.lineTo(-r * 0.65, -r * 0.95)
+  vg.lineTo(-r * 1.15, -r * 0.78)
+  vg.lineTo(-r * 1.55, -r * 0.40)
+  vg.lineTo(-r * 1.78, r * 0.15)
+  vg.lineTo(-r * 1.70, r * 0.25)
+  vg.lineTo(-r * 1.50, -r * 0.20)
+  vg.lineTo(-r * 1.10, -r * 0.52)
+  vg.lineTo(-r * 0.60, -r * 0.74)
+  vg.closePath()
+  vg.fill()
+
+  vg.setStrokeColor(isRet and "#ff7675" or "#ff4d61")
+  vg.setLineWidth(1.4)
+  vg.beginPath()
+  vg.moveTo(-r * 0.65, -r * 0.95); vg.lineTo(-r * 0.60, -r * 0.74)
+  vg.moveTo(-r * 1.15, -r * 0.78); vg.lineTo(-r * 1.10, -r * 0.52)
+  vg.moveTo(-r * 1.55, -r * 0.40); vg.lineTo(-r * 1.50, -r * 0.20)
+  vg.stroke()
+
+  -- 4D. Beveled steel edge gradient + incandescent white edge + tip glint
+  vg.setStrokeGradient(vg.linearGradientCompiled(-r * 0.6, -r * 0.74, -r * 1.86, r * 0.58, SCYTHE_BLADE_STEEL))
+  vg.setLineWidth(3.6)
+  vg.setLineCap("round")
+  vg.beginPath()
+  vg.moveTo(-r * 1.86, r * 0.58)
+  vg.bezierCurveTo(-r * 1.82, r * 0.36, -r * 1.74, r * 0.14, -r * 1.64, -r * 0.08)
+  vg.bezierCurveTo(-r * 1.48, -r * 0.38, -r * 1.18, -r * 0.62, -r * 0.6, -r * 0.74)
+  vg.stroke()
+  vg.setStrokeGradient(nil)
+
+  vg.setStrokeColor("#ffffff")
+  vg.setLineWidth(1.8)
+  vg.stroke()
+
+  vg.setFillColor("#ffffff")
+  vg.fillRect(-r * 1.86 - 2, r * 0.58 - 2, 4, 4)
+
+  vg.pop()
+  vg.pop()
+end
+
+local function getHeatGlowCanvas()
+  if heatGlowCanvas then return heatGlowCanvas end
+  local size = 128
+  local half = size * 0.5
+  local prevCanvas = love.graphics.getCanvas()
+  local off = love.graphics.newCanvas(size, size, { msaa = 0, dpiscale = 1 })
+  off:setFilter("linear", "linear")
+  love.graphics.push("all")
+  love.graphics.origin()
+  love.graphics.setScissor()
+  love.graphics.setCanvas(off)
+  love.graphics.clear(0, 0, 0, 0)
+  love.graphics.setBlendMode("alpha", "alphamultiply")
+
+  vg.push()
+  vg.setIdentity()
+  local grad = vg.radialGradient(half, half, half * (0.15 / 1.7), half, half, half, {
+    { 0.0, "rgba(255, 170, 0, 0.35)" },
+    { 0.45, "rgba(230, 80, 20, 0.20)" },
+    { 1.0, "rgba(180, 40, 10, 0)" }
+  })
+  vg.setFillGradient(grad)
+  vg.fillCircle(half, half, half)
+  vg.pop()
+
+  love.graphics.setCanvas(prevCanvas)
+  love.graphics.pop()
+  heatGlowCanvas = off
+  return off
+end
+
+local function getMagmaGrad(baseR)
+  local qR = min(84, max(6, floor(baseR + 0.5)))
+  local grad = magmaGradCache[qR]
+  if not grad then
+    grad = vg.radialGradientCompiled(0, 0, qR * 0.1, 0, 0, qR, magmaStops)
+    magmaGradCache[qR] = grad
+  end
+  return grad
+end
+
+local hexCache = {}
+local function hexToRgb(hex)
+  if type(hex) ~= "string" then return 1, 0.3, 0.3 end
+  local cached = hexCache[hex]
+  if cached then return cached[1], cached[2], cached[3] end
+  local h = hex:gsub("#", "")
+  local r, g, b = 1, 0.3, 0.3
+  if #h == 6 then
+    r = tonumber(h:sub(1, 2), 16) / 255
+    g = tonumber(h:sub(3, 4), 16) / 255
+    b = tonumber(h:sub(5, 6), 16) / 255
+  end
+  hexCache[hex] = { r, g, b }
+  return r, g, b
+end
+
+local function parseColorRgb(rgbStr)
+  if type(rgbStr) ~= "string" then return nil end
+  local r, g, b = rgbStr:match("(%d+)%s*,%s*(%d+)%s*,%s*(%d+)")
+  if r and g and b then
+    return tonumber(r) / 255, tonumber(g) / 255, tonumber(b) / 255
+  end
+  return nil
+end
+
+local function drawBossTelegraphs(world, frameCount, alphaMul)
+  local lg = love.graphics
+  local aMul = alphaMul or 1.0
+  local tels = world.bossTelegraphs or {}
+  local t = (frameCount or 0) * 0.08
+  for i = 1, #tels do
+    local tel = tels[i]
+    local tx = tel.x
+    local ty = tel.y
+    if tel.followBoss and tel.boss and not tel.boss.dead then
+      tx = (tel.boss.x or tx) + (tel.offsetX or 0)
+      ty = (tel.boss.y or ty) + (tel.offsetY or 0)
+    end
+    local p = min(1, max(0, 1 - (tel.timer or 0) / max(1, tel.maxTimer or 45)))
+    local tp = tel.type
+
+    if tp == "MIST_DASH_LANE" then
+      local len = tel.length or 320
+      local w = tel.width or 70
+      local hw = w * 0.5
+      local ang = tel.angle or 0
+      local fc = frameCount or 0
+      vg.push()
+      vg.mulAlpha(aMul)
+      vg.translate(tx, ty)
+      vg.rotate(ang)
+
+      -- Tapered feathered translucent black/dark-crimson mist ribbon (NO boxy rectangle border or < arrows)
+      vg.setFillGradient(vg.linearGradientCompiled(-10, 0, len + 24, 0, G_MIST_DASH_STREAM))
+      vg.beginPath()
+      vg.moveTo(-8, -hw * 0.36)
+      vg.bezierCurveTo(len * 0.25, -hw * 0.88, len * 0.68, -hw * 0.72, len + 18, -hw * 0.14)
+      vg.lineTo(len + 28, 0)
+      vg.lineTo(len + 18, hw * 0.14)
+      vg.bezierCurveTo(len * 0.68, hw * 0.72, len * 0.25, hw * 0.88, -8, hw * 0.36)
+      vg.closePath()
+      vg.fill()
+      vg.setFillGradient(nil)
+
+      -- 5 soft drifting dark mist puffs along edges
+      for pf = 1, 5 do
+        local frac = (pf - 0.5) / 5
+        local pxOff = frac * len + sin(fc * 0.08 + pf * 1.9) * 10
+        local pyOff = ((pf % 2 == 0) and 1 or -1) * hw * 0.42 + cos(fc * 0.11 + pf * 1.3) * 6
+        local pr = hw * (0.48 + 0.16 * sin(fc * 0.09 + pf))
+        vg.setFillGradient(vg.radialGradientCompiled(pxOff, pyOff, 2, pxOff, pyOff, pr, G_BLACK_MIST_SOFT))
+        vg.fillCircle(pxOff, pyOff, pr, 16)
+        vg.setFillGradient(nil)
+      end
+
+      -- Advancing dark-crimson mist surge wave sweeping 0 -> len * p
+      local surgeLen = max(14, len * p)
+      vg.setFillGradient(vg.linearGradientCompiled(0, 0, surgeLen, 0, G_MIST_DASH_SURGE))
+      vg.beginPath()
+      vg.moveTo(-4, -hw * 0.22)
+      vg.quadraticCurveTo(surgeLen * 0.55, -hw * 0.46, surgeLen, 0)
+      vg.quadraticCurveTo(surgeLen * 0.55, hw * 0.46, -4, hw * 0.22)
+      vg.closePath()
+      vg.fill()
+      vg.setFillGradient(nil)
+      if p > 0.78 then
+        local hotA = min(1, (p - 0.78) / 0.22) * 0.72
+        vg.push()
+        vg.mulAlpha(hotA)
+        vg.setFillGradient(vg.radialGradientCompiled(surgeLen, 0, 2, surgeLen, 0, 28, G_MIST_DASH_TIP))
+        vg.fillCircle(surgeLen, 0, 28, 16)
+        vg.setFillGradient(nil)
+        vg.pop()
+      end
+
+      -- 10 small black bats darting forward organically inside the mist stream
+      for bi = 1, 10 do
+        local speed = 0.022 + (bi % 4) * 0.0045
+        local u = (fc * speed + bi * 0.137) % 1
+        local bx = u * len
+        local laneFrac = ((bi * 0.6180339) % 1) - 0.5
+        local by = laneFrac * hw * 1.15 + sin(fc * 0.26 + bi * 1.7) * 6.5
+        local flap = sin(fc * 0.70 + bi * 1.9) * 5.2
+        local bScale = 0.58 + (bi % 3) * 0.14
+        local bAlpha = sin(u * PI) * (0.62 + p * 0.34)
+        drawSmallBlackBat(bx, by, bScale, flap, 0, bAlpha)
+      end
+
+      vg.pop()
+
+    elseif tp == "SCYTHE_CLEAVE" then
+      local cr, cg, cb = hexToRgb(tel.color or "#00cec9")
+      local r = tel.radius or 135
+      local ah = tel.arcHalf or (PI * 0.52)
+      local ang = tel.angle or 0
+      lg.setColor(cr, cg, cb, 0.14 * aMul)
+      lg.arc("fill", tx, ty, r, ang - ah, ang + ah)
+      lg.setColor(cr, cg, cb, (0.22 + 0.45 * p) * aMul)
+      lg.arc("fill", tx, ty, r * p, ang - ah, ang + ah)
+      lg.setColor(cr, cg, cb, 0.65 * aMul)
+      lg.setLineWidth(2.2)
+      lg.arc("line", tx, ty, r, ang - ah, ang + ah)
+      if p > 0.82 then lg.setColor(1, 1, 1, 0.95 * aMul) end
+      lg.setLineWidth(p > 0.82 and 4 or 2.8)
+      lg.arc("line", "open", tx, ty, r * p, ang - ah, ang + ah)
+
+    elseif tp == "DIMENSIONAL_CLEAVE" then
+      local halfLen = (tel.length or 1300) * 0.5
+      local w = tel.width or 68
+      lg.push()
+      lg.translate(tx, ty)
+      lg.rotate(tel.angle or 0)
+      lg.setColor(0, 206 / 255, 201 / 255, (0.10 + 0.22 * p) * aMul)
+      lg.rectangle("fill", -halfLen, -w * 0.5, halfLen * 2, w)
+      lg.setColor(232 / 255, 67 / 255, 147 / 255, 0.8 * aMul)
+      lg.setLineWidth(1.6)
+      lg.line(-halfLen, -w * 0.5, halfLen, -w * 0.5)
+      lg.line(-halfLen, w * 0.5, halfLen, w * 0.5)
+      if p > 0.85 then
+        lg.setColor(1, 1, 1, 0.95 * aMul); lg.setLineWidth(4)
+      else
+        lg.setColor(0, 206 / 255, 201 / 255, 0.9 * aMul); lg.setLineWidth(2)
+      end
+      lg.line(-halfLen * p, 0, halfLen * p, 0)
+      lg.pop()
+
+    elseif tp == "ASTRAL_METEOR_SEAL" then
+      local r = tel.radius or 65
+      lg.setColor(30 / 255, 2 / 255, 40 / 255, (0.24 + 0.30 * p) * aMul)
+      lg.circle("fill", tx, ty, r)
+      lg.setColor(232 / 255, 67 / 255, 147 / 255, (0.45 * p + 0.15) * aMul)
+      lg.circle("fill", tx, ty, r * p)
+      lg.setColor(232 / 255, 67 / 255, 147 / 255, 0.9 * aMul)
+      lg.setLineWidth(2.2)
+      lg.circle("line", tx, ty, r)
+      lg.setColor(0, 206 / 255, 201 / 255, (p > 0.85 and 1 or 0.8) * aMul)
+      local rot = t * 1.0
+      local pts = {}
+      for k = 0, 5 do
+        local a = rot + k * (TAU / 6)
+        pts[#pts + 1] = tx + cos(a) * r * 0.5
+        pts[#pts + 1] = ty + sin(a) * r * 0.5
+      end
+      lg.polygon("line", pts)
+
+    elseif tp == "FALLING_ROCK" then
+      local r = tel.radius or 44
+      local rx = r * (0.25 + 0.75 * p)
+      lg.setColor(15 / 255, 10 / 255, 8 / 255, 0.45 * aMul)
+      lg.ellipse("fill", tx, ty, rx, rx * 0.65)
+      vg.push()
+      vg.setIdentity()
+      vg.setStrokeColor(230 / 255, 126 / 255, 34 / 255, 0.4 * aMul)
+      vg.setLineWidth(1.8)
+      vg.setLineDash(DASH_FALLING_ROCK)
+      vg.strokeCircle(tx, ty, r, 36)
+      vg.setLineDash(nil)
+      vg.pop()
+      local warnR = r + 1.5 * r * (1 - p)
+      if p > 0.85 then
+        lg.setColor(1, 1, 1, aMul)
+        lg.setLineWidth(3.5)
+      else
+        lg.setColor(243 / 255, 156 / 255, 18 / 255, (0.35 + p * 0.65) * aMul)
+        lg.setLineWidth(2.2)
+      end
+      lg.circle("line", tx, ty, warnR)
+      if p > 0.65 then
+        local alt = (1 - (p - 0.65) / 0.35) * 110
+        local ry = ty - alt
+        lg.setColor(45 / 255, 52 / 255, 54 / 255, aMul)
+        lg.polygon("fill", tx, ry - 14, tx + 12, ry, tx + 8, ry + 14, tx - 8, ry + 14, tx - 12, ry)
+        lg.setColor(230 / 255, 126 / 255, 34 / 255, aMul)
+        lg.setLineWidth(2.0)
+        lg.polygon("line", tx, ry - 14, tx + 12, ry, tx + 8, ry + 14, tx - 8, ry + 14, tx - 12, ry)
+      end
+
+    elseif tp == "FISSURE_NODE" then
+      local r = tel.radius or 30
+      if tel.originX and tel.originY then
+        lg.setColor(230 / 255, 126 / 255, 34 / 255, (0.25 + 0.45 * p) * aMul)
+        lg.setLineWidth(2.5)
+        lg.line(tel.originX, tel.originY, tx, ty)
+      end
+      lg.setColor(230 / 255, 126 / 255, 34 / 255, (0.15 + 0.35 * p) * aMul)
+      lg.circle("fill", tx, ty, r)
+      lg.setColor(p > 0.85 and 1 or 230 / 255, p > 0.85 and 1 or 126 / 255, p > 0.85 and 1 or 34 / 255, 0.92 * aMul)
+      lg.setLineWidth(p > 0.85 and 3.0 or 2.0)
+      lg.circle("line", tx, ty, r * p)
+      lg.setColor(211 / 255, 84 / 255, 0, 0.9 * aMul)
+      lg.setLineWidth(2.0)
+      lg.line(tx - 8, ty - 4, tx, ty + 4, tx + 8, ty - 2)
+
+    elseif tp == "ABYSSAL_VOID_RIFT" then
+      local r = tel.radius or 52
+      lg.setColor(14 / 255, 2 / 255, 24 / 255, (0.25 + 0.35 * p) * aMul)
+      lg.circle("fill", tx, ty, r)
+      lg.setColor(0, 206 / 255, 201 / 255, (0.40 + 0.45 * p) * aMul)
+      lg.circle("fill", tx, ty, r * p)
+      lg.setColor(0, 206 / 255, 201 / 255, 0.9 * aMul)
+      lg.setLineWidth(2)
+      lg.circle("line", tx, ty, r)
+      for k = 0, 3 do
+        local a = t * 0.75 + k * (PI * 0.5)
+        lg.setColor(232 / 255, 67 / 255, 147 / 255, 0.95 * aMul)
+        lg.circle("line", tx + cos(a) * r * 0.65, ty + sin(a) * r * 0.65, 3)
+      end
+
+    elseif tp == "VAMPIRE_TELEPORT" then
+      -- NO purple circle, NO solid ring, NO yellow triangle, NO seal!
+      -- ONLY a subtle translucent black ground-mist shadow softly drifting at destination.
+      local r = (tel.radius or 72) * (0.45 + 0.65 * p)
+      local mistAlpha = (0.12 + 0.30 * sin(p * PI)) * aMul
+      vg.push()
+      vg.mulAlpha(mistAlpha)
+      vg.setFillGradient(vg.radialGradientCompiled(tx, ty + 10, 4, tx, ty + 10, r, G_BLACK_MIST_SOFT))
+      vg.fillEllipse(tx, ty + 10, r * 1.15, r * 0.58, sin(t * 0.6) * 0.12, 22)
+      vg.setFillGradient(nil)
+      vg.pop()
+
+    else
+      -- REPULSION / BLOOD_BURST_GEYSER / DEFAULT
+      local cr, cg, cb = hexToRgb(tel.color or "#e74c3c")
+      if tp == "REPULSION" then cr, cg, cb = 1, 23 / 255, 68 / 255 end
+      local r = tel.radius or 60
+      lg.setColor(cr, cg, cb, 0.14 * aMul)
+      lg.circle("fill", tx, ty, r)
+      lg.setColor(cr, cg, cb, (0.22 + 0.46 * p) * aMul)
+      lg.circle("fill", tx, ty, r * p)
+      lg.setColor(cr, cg, cb, 0.85 * aMul)
+      lg.setLineWidth(2.4)
+      lg.circle("line", tx, ty, r)
+    end
+  end
+end
+
+local function drawBossShockwaves(world, frameCount, alphaMul)
+  local lg = love.graphics
+  local aMul = alphaMul or 1.0
+  local waves = world.bossShockwaves or {}
+  local t = (frameCount or 0) * 0.06
+  for i = 1, #waves do
+    local sw = waves[i]
+    local alpha = max(0, 1 - (sw.radius or 16) / max(1, sw.maxRadius or 240)) * aMul
+    if alpha > 0.01 then
+      local cr, cg, cb = parseColorRgb(sw.colorRgb)
+      if not cr then cr, cg, cb = hexToRgb(sw.color or "#e67e22") end
+      local r = sw.radius
+      lg.setColor(cr, cg, cb, alpha * 0.28)
+      lg.setLineWidth(min(22, 12 + r * 0.04))
+      lg.circle("line", sw.x, sw.y, r)
+      lg.setColor(cr, cg, cb, alpha * 0.84)
+      lg.setLineWidth(sw.thickness or 4.8)
+      lg.circle("line", sw.x, sw.y, r)
+      lg.setColor(1, 1, 1, alpha * 0.96)
+      lg.setLineWidth(1.8)
+      lg.circle("line", sw.x, sw.y, r)
+      if r > 22 and alpha > 0.16 then
+        local pts = sw.isReaperWave and 10 or 8
+        for k = 0, pts - 1 do
+          local a = t + k * (TAU / pts)
+          local px = sw.x + cos(a) * r
+          local py = sw.y + sin(a) * r
+          lg.setColor(1, 1, 1, alpha * 0.9)
+          lg.circle("fill", px, py, 2.2 * alpha)
+        end
+      end
+    end
+  end
+end
+
+-- Ground-layer hazards (drawn BEFORE entities)
+function M.drawGroundHazards(world, frameCount, cam)
+  if not world then return end
+  local lg = love.graphics
+  local fc = frameCount or 0
+  local t = fc * 0.08
+  local vLeft, vRight, vTop, vBottom
+  if cam and cam.x and cam.camViewW then
+    vLeft = cam.x - 100
+    vRight = cam.x + cam.camViewW + 100
+    vTop = cam.y - 100
+    vBottom = cam.y + cam.camViewH + 100
+  end
+
+  local puddles = world.acidPuddles or {}
+  local puddleCount = #puddles
+  if puddleCount > 0 then
+    local simpleEffects = graphicsQuality.isPerformance()
+    vg.reset()
+    for i = 1, puddleCount do
+      local p = puddles[i]
+      local maxR = (p.radius or 35) * (p.isFire and 1.7 or 1) + 5
+      if not vLeft or not (p.x < vLeft - maxR or p.x > vRight + maxR or p.y < vTop - maxR or p.y > vBottom + maxR) then
+        local maxL = p.maxLife or 220
+        local fadeWindow = maxL * 0.50
+        local fadeProgress = min(1, max(0, (p.life or 0) / fadeWindow))
+
+        if p.isEnemy and not p.isFire and not p.isCaustic then
+          local cr, cg, cb = hexToRgb(p.color or "#ff5252")
+          local er = max(2, (p.radius or 45) * (0.25 + 0.75 * fadeProgress))
+          vg.setFillColor({ cr, cg, cb, 0.30 * fadeProgress })
+          vg.fillCircle(p.x, p.y, er)
+          vg.setStrokeColor({ cr, cg, cb, 0.72 * fadeProgress })
+          vg.setLineWidth(1.8)
+          vg.strokeCircle(p.x, p.y, er * (0.94 + sin(t + i) * 0.04))
+        elseif simpleEffects then
+          local fCol = p.isAlchemist and (p.isEvolved and "#a29bfe" or "#8e44ad") or (p.isFire and "#d35400" or "#2ecc71")
+          local sCol = p.isAlchemist and (p.isEvolved and "#d6a2e8" or "#9b59b6") or (p.isFire and "#f39c12" or "#27ae60")
+          local fillA = (p.isAlchemist and 0.28 or (p.isFire and 0.45 or 0.60)) * fadeProgress
+          local strokeA = max(0.25, fadeProgress)
+          local rr = max(2, p.radius or 24)
+          vg.setFillColor(fCol, fillA)
+          vg.fillCircle(p.x, p.y, rr)
+          vg.setStrokeColor(sCol, strokeA)
+          vg.setLineWidth(1.8)
+          vg.strokeCircle(p.x, p.y, rr)
+        else
+          local shrinkFactor = 0.25 + 0.75 * fadeProgress
+          local pulse = sin(fc * 0.14 + (i - 1)) * 2
+          local r = max(2, ((p.radius or 35) + pulse) * shrinkFactor)
+
+          if p.isFire then
+            if p.isIgnisStep then
+              ignisUlt.drawIgnisResidualFire(p.x, p.y, r, fadeProgress, fc)
+            else
+              local fireShrink = 0.35 + 0.65 * fadeProgress
+              local baseR = max(6, (p.radius or 38) * fireShrink)
+              local fireAlpha = min(1, fadeProgress * 1.15)
+              local seed = (p.x * 12.9898 + p.y * 78.233) % 1000
+
+              -- A. Ambient Heat Glow pre-rendered sprite
+              local glowR = baseR * 1.7
+              local glowScale = (glowR * 2) / 128
+              lg.setShader()
+              lg.setBlendMode("alpha", "premultiplied")
+              lg.setColor(fireAlpha, fireAlpha, fireAlpha, fireAlpha)
+              lg.draw(getHeatGlowCanvas(), p.x - glowR, p.y - glowR, 0, glowScale, glowScale)
+              lg.setBlendMode("alpha", "alphamultiply")
+
+              vg.push()
+              vg.translate(p.x, p.y)
+              vg.setAlpha(fireAlpha)
+
+              -- B. 2.5D organic magma bed (8 vertices)
+              vg.beginPath()
+              for pt = 0, 7 do
+                local angle = (pt / 8) * TAU
+                local radiusVar = baseR * (0.82 + 0.22 * sin(angle * 3 + seed + fc * 0.04))
+                local px = cos(angle) * radiusVar
+                local py = sin(angle) * radiusVar * 0.72
+                if pt == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+              end
+              vg.closePath()
+              vg.setFillGradient(getMagmaGrad(baseR))
+              vg.fill()
+              vg.setFillGradient(nil)
+              vg.setStrokeColor("#e74c3c")
+              vg.setLineWidth(1.6)
+              vg.stroke()
+
+              -- C. Pulsating thermal fissure inside magma bed
+              local fissurePulse = sin(fc * 0.18 + seed) * 0.2 + 0.8
+              vg.setStrokeColor({ 1, 240 / 255, 160 / 255, 0.75 * fissurePulse })
+              vg.setLineWidth(1.4)
+              vg.beginPath()
+              vg.moveTo(-baseR * 0.5, baseR * 0.1)
+              vg.lineTo(0, -baseR * 0.15)
+              vg.lineTo(baseR * 0.45, baseR * 0.12)
+              vg.stroke()
+
+              -- D. Living 3-layer flame tongues
+              local flameCount = puddleCount > 6 and 2 or 4
+              for f = 0, flameCount - 1 do
+                local fSeed = seed + f * 47
+                local fBaseX = ((f - (flameCount - 1) * 0.5) / (flameCount * 0.5)) * (baseR * 0.65)
+                local fBaseY = sin(fSeed) * (baseR * 0.25)
+                local fWave = sin(fc * 0.32 + fSeed * 0.5)
+                local fHeight = (baseR * 0.95 + fWave * (baseR * 0.35)) * fireShrink
+                local fSway = sin(fc * 0.22 + fSeed) * (baseR * 0.22)
+                local fWidth = (baseR * 0.38 + fWave * (baseR * 0.08)) * fireShrink
+                local tipX = fBaseX + fSway
+                local tipY = fBaseY - fHeight
+
+                vg.setFillColor((f % 2 == 0) and "#e74c3c" or "#c0392b")
+                vg.beginPath()
+                vg.moveTo(fBaseX - fWidth, fBaseY)
+                vg.quadraticCurveTo(fBaseX - fWidth * 0.7, fBaseY - fHeight * 0.45, tipX, tipY)
+                vg.quadraticCurveTo(fBaseX + fWidth * 0.7, fBaseY - fHeight * 0.45, fBaseX + fWidth, fBaseY)
+                vg.closePath()
+                vg.fill()
+
+                vg.setFillColor("#f39c12")
+                vg.beginPath()
+                vg.moveTo(fBaseX - fWidth * 0.65, fBaseY)
+                vg.quadraticCurveTo(fBaseX - fWidth * 0.45, fBaseY - fHeight * 0.4, tipX * 0.95 + fBaseX * 0.05, tipY + fHeight * 0.15)
+                vg.quadraticCurveTo(fBaseX + fWidth * 0.45, fBaseY - fHeight * 0.4, fBaseX + fWidth * 0.65, fBaseY)
+                vg.closePath()
+                vg.fill()
+
+                vg.setFillColor("#fff176")
+                vg.beginPath()
+                vg.moveTo(fBaseX - fWidth * 0.35, fBaseY)
+                vg.quadraticCurveTo(fBaseX - fWidth * 0.2, fBaseY - fHeight * 0.35, tipX * 0.9 + fBaseX * 0.1, tipY + fHeight * 0.35)
+                vg.quadraticCurveTo(fBaseX + fWidth * 0.2, fBaseY - fHeight * 0.35, fBaseX + fWidth * 0.35, fBaseY)
+                vg.closePath()
+                vg.fill()
+              end
+
+              -- E. Rising glowing embers
+              local emberCount = puddleCount > 6 and 2 or 5
+              for emb = 0, emberCount - 1 do
+                local embSeed = seed + emb * 83
+                local cycle = ((fc * 0.6 + embSeed * 7) % 36) / 36
+                local embAlpha = (1 - cycle) * (cycle > 0.1 and 1 or cycle * 10)
+                local embDist = cycle * (baseR * 1.55)
+                local embSway = sin(fc * 0.14 + embSeed + cycle * 4) * (baseR * 0.35)
+                local embX = ((embSeed % 17) - 8) * (baseR * 0.08) + embSway
+                local embY = -embDist
+                local embSize = max(0.8, (2.4 - cycle * 1.5) * fireShrink)
+                if emb % 2 == 0 then
+                  vg.setFillColor({ 1, 235 / 255, 120 / 255, embAlpha })
+                else
+                  vg.setFillColor({ 243 / 255, 156 / 255, 18 / 255, embAlpha })
+                end
+                vg.fillCircle(embX, embY, embSize)
+              end
+
+              vg.pop()
+            end
+          else
+            local baseAlpha = p.isAlchemist and 0.28 or 0.60
+            vg.push()
+            vg.setAlpha(baseAlpha * fadeProgress)
+
+            if p.isAlchemist then
+              vg.setFillColor(p.isEvolved and "#a29bfe" or "#8e44ad")
+              vg.setStrokeColor(p.isEvolved and "#d6a2e8" or "#9b59b6")
+            elseif p.isEvolved then
+              vg.setFillColor("#00cec9")
+              vg.setStrokeColor("#81ecec")
+            else
+              vg.setFillColor("#2ecc71")
+              vg.setStrokeColor("#27ae60")
+            end
+
+            vg.beginPath()
+            vg.arc(p.x, p.y, r, 0, TAU, false, 28)
+            vg.closePath()
+            vg.fill()
+            vg.setLineWidth(1.8)
+            vg.stroke()
+
+            -- Effervescent bubbles
+            local bubbleCount = p.isEvolved and 3 or 2
+            vg.setFillColor(p.isAlchemist and (p.isEvolved and "#e056fd" or "#d6a2e8") or (p.isEvolved and "#e0ffff" or "#a8e6cf"))
+            for b = 0, bubbleCount - 1 do
+              local bAng = fc * 0.08 + (b * PI) + (i - 1)
+              local bDist = r * 0.52
+              local bx = p.x + cos(bAng) * bDist
+              local by = p.y + sin(bAng) * bDist
+              local br = max(0.6, (2.0 + sin(fc * 0.2 + b)) * shrinkFactor)
+              vg.fillCircle(bx, by, br, 12)
+            end
+
+            -- Inner caustic violet ring on Valéria's puddles
+            if p.isAlchemist then
+              vg.setStrokeColor(p.isEvolved and "rgba(214, 162, 232, 0.70)" or "rgba(155, 89, 182, 0.70)")
+              vg.setLineWidth(1.2)
+              vg.strokeCircle(p.x, p.y, max(1, r * 0.78), 26)
+            end
+
+            vg.pop()
+          end
+        end
+      end
+    end
+    vg.reset()
+    lg.setShader()
+    lg.setColor(1, 1, 1, 1)
+  end
+
+  local areas = world.persistentAreas or {}
+  for i = 1, #areas do
+    local a = areas[i]
+    local frac = min(1, max(0, (a.life or 1) / max(1, a.maxLife or 180)))
+    local r = a.radius or 52
+    if a.kind == "FROST" then
+      lg.setColor(0.45, 0.82, 1.0, 0.25 * frac); lg.circle("fill", a.x, a.y, r)
+      lg.setColor(0.75, 0.94, 1.0, 0.65 * frac); lg.setLineWidth(2); lg.circle("line", a.x, a.y, r)
+    else
+      lg.setColor(0.58, 0.25, 0.88, 0.28 * frac); lg.circle("fill", a.x, a.y, r)
+      lg.setColor(0.82, 0.50, 1.0, 0.68 * frac); lg.setLineWidth(2); lg.circle("line", a.x, a.y, r)
+    end
+  end
+
+  local projAlpha = deathAnimation.getProjectileFadeAlpha(world)
+  if projAlpha > 0.001 then
+    local zones = world.telegraphZones or {}
+    for i = 1, #zones do
+      local z = zones[i]
+      local zx, zy = z.x, z.y
+      if z.followOwner and z.owner and not z.owner.dead then
+        zx = z.owner.x or zx
+        zy = z.owner.y or zy
+      end
+      local prog = min(1, max(0, (z.timer or 0) / max(1, z.duration or 45)))
+      local cr, cg, cb = hexToRgb(z.color or "#ff4757")
+      local r = z.radius or 55
+      lg.setColor(cr, cg, cb, 0.16 * projAlpha); lg.circle("fill", zx, zy, r)
+      lg.setColor(cr, cg, cb, (0.32 + prog * 0.38) * projAlpha); lg.circle("fill", zx, zy, r * prog)
+      lg.setColor(cr, cg, cb, 0.92 * projAlpha); lg.setLineWidth(2.4); lg.circle("line", zx, zy, r)
+    end
+
+    drawBossTelegraphs(world, frameCount, projAlpha)
+    drawBossShockwaves(world, frameCount, projAlpha)
+
+    local vortices = world.voidVortices or {}
+    for i = 1, #vortices do
+      local v = vortices[i]
+      local frac = min(1, max(0, (v.life or 1) / max(1, v.maxLife or 220))) * projAlpha
+      local pullR = v.pullRadius or 210
+      local coreR = v.coreRadius or 34
+      lg.setColor(0.42, 0.18, 0.72, 0.12 * frac); lg.circle("fill", v.x, v.y, pullR)
+      lg.setColor(0.68, 0.40, 1.0, 0.48 * frac); lg.setLineWidth(2)
+      for ring = 1, 3 do
+        local ang = t * (1.2 + ring * 0.3) + ring * 2.0
+        lg.arc("line", "open", v.x, v.y, coreR + ring * 26, ang, ang + 2.4)
+      end
+      lg.setColor(0.08, 0.02, 0.14, 0.92 * frac); lg.circle("fill", v.x, v.y, coreR)
+      lg.setColor(0.75, 0.50, 1.0, 0.95 * frac); lg.setLineWidth(2.5); lg.circle("line", v.x, v.y, coreR)
+    end
+
+    local waves = world.shockwaves or {}
+    for i = 1, #waves do
+      local w = waves[i]
+      local frac = min(1, max(0, (w.life or 1) / max(1, w.maxLife or 36)))
+      local cr, cg, cb = hexToRgb(w.color or "#ff6348")
+      lg.setColor(cr, cg, cb, 0.85 * frac * projAlpha); lg.setLineWidth(5 * frac + 2)
+      lg.circle("line", w.x, w.y, w.curRadius or w.startRadius or 20)
+    end
+  end
+
+  lg.setColor(1, 1, 1, 1)
+end
+
+-- Air-layer projectiles (drawn AFTER entities)
+function M.drawProjectiles(world, frameCount, playerRef)
+  if not world then return end
+  local projAlpha = deathAnimation.getProjectileFadeAlpha(world)
+  if projAlpha <= 0.001 then return end
+  local lg = love.graphics
+  local fc = frameCount or 0
+  local t = fc * 0.12
+
+  -- Boss 1 VAMPIRE_TELEPORT: Organic translucent black mist + 32 directed small black bats flying origin -> destination
+  local tels = world.bossTelegraphs or {}
+  if #tels > 0 then
+    local drewAny = false
+    for i = 1, #tels do
+      local tel = tels[i]
+      if tel and tel.type == "VAMPIRE_TELEPORT" then
+        if not drewAny then
+          drewAny = true
+          vg.push()
+          vg.mulAlpha(projAlpha)
+        end
+        local maxT = max(1, tel.maxTimer or 50)
+        local p = min(1, max(0, 1 - (tel.timer or 0) / maxT))
+        local ox, oy = tel.originX or tel.x, tel.originY or tel.y
+        local tx, ty = tel.x, tel.y
+        local dx, dy = tx - ox, ty - oy
+        local dist = math.sqrt(dx * dx + dy * dy)
+        local baseAng = (dist > 0.5) and math.atan2(dy, dx) or 0
+        local perpX, perpY = -sin(baseAng), cos(baseAng)
+        local seed = tel.seed or 0
+
+        -- 1. Origin dispersing translucent black mist (p < 0.32)
+        if p < 0.32 then
+          local oa = (1 - p / 0.32) * 0.52
+          for m = 1, 3 do
+            local mr = 38 + p * 68 + m * 14
+            local mx = ox + cos(m * 2.1 + fc * 0.08) * (10 + p * 26)
+            local my = oy + sin(m * 2.1 + fc * 0.08) * (6 + p * 18)
+            vg.push()
+            vg.mulAlpha(oa)
+            vg.setFillGradient(vg.radialGradientCompiled(mx, my, 4, mx, my, mr, G_BLACK_MIST_SOFT))
+            vg.fillCircle(mx, my, mr, 18)
+            vg.setFillGradient(nil)
+            vg.pop()
+          end
+        end
+
+        -- 2. Travelling translucent black mist cloud following the moving bat flock center
+        for m = 1, 7 do
+          local frac = max(0, min(1, p - (m - 1) * 0.055))
+          local easeF = frac * frac * (3 - 2 * frac)
+          local mx = ox + dx * easeF + perpX * sin(fc * 0.14 + m * 1.6 + seed) * (18 + (m % 3) * 8)
+          local my = oy + dy * easeF + perpY * sin(fc * 0.14 + m * 1.6 + seed) * (18 + (m % 3) * 8) - sin(frac * PI) * 14
+          local mr = 28 + (m % 4) * 9 + sin(frac * PI) * 12
+          local ma = sin(max(0.08, min(0.92, p)) * PI) * (0.48 - (m - 1) * 0.032)
+          if ma > 0.02 then
+            vg.push()
+            vg.mulAlpha(ma)
+            vg.setFillGradient(vg.radialGradientCompiled(mx, my, 2, mx, my, mr, G_BLACK_MIST_SOFT))
+            vg.fillCircle(mx, my, mr, 16)
+            vg.setFillGradient(nil)
+            vg.pop()
+          end
+        end
+
+        -- 3. Destination swirling translucent black mist (p > 0.58)
+        if p > 0.58 then
+          local dp = (p - 0.58) / 0.42
+          for m = 1, 3 do
+            local angM = fc * 0.18 + m * (TAU / 3)
+            local mr = 32 + dp * 28 + m * 8
+            local mx = tx + cos(angM) * (18 * (1 - dp))
+            local my = ty + sin(angM) * (12 * (1 - dp))
+            vg.push()
+            vg.mulAlpha(dp * 0.58)
+            vg.setFillGradient(vg.radialGradientCompiled(mx, my, 3, mx, my, mr, G_BLACK_MIST_SOFT))
+            vg.fillCircle(mx, my, mr, 18)
+            vg.setFillGradient(nil)
+            vg.pop()
+          end
+        end
+
+        -- 4. 32 small black bats physically flying from origin -> destination
+        for b = 1, 32 do
+          local sKey = seed + b * 31.7
+          local delay = hashUnit(sKey) * 0.22
+          local dur = 0.58 + hashUnit(sKey + 1.1) * 0.18
+          local u = (p - delay) / dur
+          if u > -0.05 and u < 1.08 then
+            local uc = max(0, min(1, u))
+            local ease = uc * uc * (3 - 2 * uc)
+            local arcAmp = (hashUnit(sKey + 2.3) - 0.5) * 112
+            local bobAmp = 6 + hashUnit(sKey + 3.7) * 16
+            local bobFreq = 6.0 + hashUnit(sKey + 4.9) * 5.0
+            local lat = sin(uc * PI) * arcAmp + sin(uc * bobFreq + b) * bobAmp
+            local bx = ox + dx * ease + perpX * lat
+            local by = oy + dy * ease + perpY * lat - sin(uc * PI) * (16 + (b % 5) * 5)
+
+            local heading = baseAng
+            if uc > 0.85 then
+              -- Tight inward spiral coalescing into destination (tx, ty)
+              local sp = (uc - 0.85) / 0.15
+              local spAng = sp * TAU * 1.15 + b * 0.8
+              local spR = (1 - sp) * 28
+              bx = bx + (tx + cos(spAng) * spR - bx) * sp
+              by = by + (ty + sin(spAng) * spR - by) * sp
+              heading = spAng + PI * 0.5
+            else
+              local dLat = cos(uc * PI) * arcAmp * PI * 0.008
+              heading = baseAng + dLat
+            end
+
+            local bScale = 0.72 + hashUnit(sKey + 6.1) * 0.46
+            local flap = sin(fc * (0.62 + (b % 4) * 0.09) + b * 1.3) * 6.2
+            local bAlpha = 1.0
+            if u < 0.06 then bAlpha = max(0, (u + 0.05) / 0.11)
+            elseif uc > 0.88 then bAlpha = max(0, 1 - (uc - 0.88) / 0.12) end
+            drawSmallBlackBat(bx, by, bScale, flap, heading, bAlpha)
+          end
+        end
+
+        -- 5. Reforming dark Vampire Lord silhouette rising at destination (p > 0.74)
+        if p > 0.74 then
+          local rp = min(1, (p - 0.74) / 0.26)
+          local rScale = 0.35 + rp * 0.65
+          vg.push()
+          vg.translate(tx, ty)
+          vg.scale(rScale, rScale)
+          vg.mulAlpha(rp * 0.82)
+          -- Dark billowing cloak & unfolding shadow wings
+          vg.setFillColor("#070109")
+          vg.beginPath()
+          vg.moveTo(0, -34)
+          vg.quadraticCurveTo(-52 * rp, -48, -68 * rp, -12)
+          vg.quadraticCurveTo(-40 * rp, 18, -22, 42)
+          vg.lineTo(22, 42)
+          vg.quadraticCurveTo(40 * rp, 18, 68 * rp, -12)
+          vg.quadraticCurveTo(52 * rp, -48, 0, -34)
+          vg.closePath()
+          vg.fill()
+          -- Crimson mist rim glow
+          vg.setStrokeColor(1, 23 / 255, 68 / 255, rp * 0.45)
+          vg.setLineWidth(1.6)
+          vg.stroke()
+          -- Awakening crimson eye slits
+          vg.setFillColor(1, 23 / 255, 68 / 255, min(1, rp * 1.4))
+          vg.fillEllipse(-6, -24, 3.6, 1.9, 0.18, 10)
+          vg.fillEllipse(6, -24, 3.6, 1.9, -0.18, 10)
+          vg.pop()
+        end
+      end
+    end
+    if drewAny then
+      vg.pop()
+    end
+  end
+
+  local bullets = world.bullets or {}
+  if #bullets > 0 then
+    vg.reset()
+    vg.push()
+    vg.setAlpha(projAlpha)
+    for i = 1, #bullets do
+      local b = bullets[i]
+      if b.type == "HAMMER_SLAM" then
+        -- Roland's Hammer Slam renders exclusively via black ground fissures in groundCracks.drawGroundCraters
+      elseif b.type == "STAFF" then
+        staffRenderer.drawStaffBullet(b, fc)
+      elseif b.type == "SWORD" then
+        local isSpectral = not not (b.isSpectral or (playerRef and (playerRef.invisTimer or 0) > 0))
+        local trail = b.trail
+        if trail and #trail > 0 then
+          local tLen = #trail
+          for ti = 1, tLen do
+            local pt = trail[ti]
+            local frac = (ti - 1) / tLen
+            local tAlpha = (1 - frac) * (isSpectral and 0.65 or 0.42)
+            if isSpectral then
+              vg.setFillColor({ 186 / 255, 230 / 255, 253 / 255, tAlpha })
+            elseif b.isEvolved then
+              vg.setFillColor({ 241 / 255, 196 / 255, 15 / 255, tAlpha })
+            else
+              vg.setFillColor({ 168 / 255, 85 / 255, 247 / 255, tAlpha })
+            end
+            vg.fillCircle(pt.x, pt.y, max(0.8, (b.radius or 5) * (1 - frac * 0.5)), 12)
+          end
+        end
+
+        vg.push()
+        vg.translate(b.x, b.y)
+        vg.rotate(b.angle or 0)
+
+        -- Spectral / Evolved translucent halo chevron
+        if isSpectral then
+          vg.setFillColor("rgba(192, 132, 252, 0.45)")
+        elseif b.isEvolved then
+          vg.setFillColor("rgba(241, 196, 15, 0.35)")
+        else
+          vg.setFillColor("rgba(168, 85, 247, 0.35)")
+        end
+        vg.beginPath()
+        if b.isEvolved then
+          vg.moveTo(18, 0); vg.lineTo(-10, -7.5); vg.lineTo(-4, 0); vg.lineTo(-10, 7.5)
+        else
+          vg.moveTo(14, 0); vg.lineTo(-8, -5.5); vg.lineTo(-3, 0); vg.lineTo(-8, 5.5)
+        end
+        vg.closePath()
+        vg.fill()
+
+        -- Spiritual Blade body chevron
+        vg.setFillColor(isSpectral and "#c084fc" or (b.isEvolved and "#f1c40f" or "#7c3aed"))
+        vg.beginPath()
+        if b.isEvolved then
+          vg.moveTo(16, 0); vg.lineTo(-9, -6); vg.lineTo(-4, 0); vg.lineTo(-9, 6)
+        else
+          vg.moveTo(12, 0); vg.lineTo(-7, -4.5); vg.lineTo(-3, 0); vg.lineTo(-7, 4.5)
+        end
+        vg.closePath()
+        vg.fill()
+
+        if isSpectral then
+          vg.setStrokeColor("#f3e8ff")
+          vg.setLineWidth(1.2)
+          vg.stroke()
+          vg.setStrokeColor("#38bdf8")
+          vg.setLineWidth(0.6)
+          vg.beginPath()
+          vg.moveTo(b.isEvolved and 18 or 14, 0)
+          vg.lineTo(b.isEvolved and -10 or -8, -2)
+          vg.stroke()
+        end
+
+        -- White incandescent core
+        vg.setFillColor("#ffffff")
+        vg.fillRect(-2, -1, 6, 2)
+        vg.pop()
+      elseif b.type == "POTION" then
+        local r = b.radius or 8
+        local trail = b.trail
+        if trail and #trail > 0 then
+          local tLen = #trail
+          for ti = 1, tLen do
+            local pt = trail[ti]
+            local frac = (ti - 1) / tLen
+            local tAlpha = (1 - frac) * 0.40
+            if b.isEvolved then
+              vg.setFillColor({ 162 / 255, 155 / 255, 254 / 255, tAlpha })
+            else
+              vg.setFillColor({ 155 / 255, 89 / 255, 182 / 255, tAlpha })
+            end
+            vg.fillCircle(pt.x, pt.y, (r * 0.65) * (1 - frac * 0.5), 12)
+          end
+        end
+
+        vg.push()
+        vg.translate(b.x, b.y)
+        vg.rotate(b.angle or 0)
+
+        local acidCol = b.isEvolved and "#a29bfe" or "#9b59b6"
+        vg.setFillColor(b.isEvolved and "rgba(162, 155, 254, 0.32)" or "rgba(155, 89, 182, 0.32)")
+        vg.fillCircle(0, 0, r + 4, 16)
+
+        -- Conical / retort glass exterior
+        vg.setFillColor("rgba(235, 255, 248, 0.82)")
+        vg.beginPath()
+        vg.moveTo(-r * 0.35, -r * 0.95)
+        vg.lineTo(r * 0.35, -r * 0.95)
+        vg.lineTo(r * 0.35, -r * 0.35)
+        vg.quadraticCurveTo(r * 0.95, -r * 0.05, r * 0.95, r * 0.35)
+        vg.arc(0, r * 0.35, r * 0.95, 0, PI, false, 12)
+        vg.quadraticCurveTo(-r * 0.95, -r * 0.05, -r * 0.35, -r * 0.35)
+        vg.closePath()
+        vg.fill()
+        vg.setStrokeColor("rgba(255, 255, 255, 0.85)")
+        vg.setLineWidth(1.2)
+        vg.stroke()
+
+        -- Violet fluorescent reagent inside base bulb
+        vg.setFillColor(acidCol)
+        vg.beginPath()
+        vg.arc(0, r * 0.35, r * 0.78, 0.15, PI - 0.15, false, 12)
+        vg.closePath()
+        vg.fill()
+
+        -- Brass collar & cork stopper
+        vg.setFillColor("#d4a373")
+        vg.fillRect(-r * 0.42, -r * 0.85, r * 0.84, 2)
+        vg.setFillColor("#8b5a2b")
+        vg.fillRect(-r * 0.32, -r * 1.3, r * 0.64, r * 0.5)
+
+        -- Specular glass glint arc
+        vg.setStrokeColor("#ffffff")
+        vg.setLineWidth(1.0)
+        vg.beginPath()
+        vg.arc(0, r * 0.35, r * 0.6, -PI * 0.7, -PI * 0.3, false, 10)
+        vg.stroke()
+
+        vg.pop()
+      end
+    end
+    vg.pop()
+    vg.reset()
+    lg.setShader()
+    lg.setColor(1, 1, 1, 1)
+  end
+
+  -- Boss Boomerang / Homing Projectiles (SOUL_SCYTHE full 213L JS port, MONOLITH_ORB)
+  local bps = world.bossProjectiles or {}
+  if #bps > 0 then
+    vg.reset()
+    for i = 1, #bps do
+      local bp = bps[i]
+      if bp.type == "SOUL_SCYTHE" then
+        drawSoulScythe(bp, t, projAlpha)
+      else
+        lg.setColor(231 / 255, 76 / 255, 60 / 255, 0.95 * projAlpha)
+        lg.setLineWidth(4)
+        lg.arc("line", "open", bp.x, bp.y, bp.radius or 14, t, t + PI)
+      end
+    end
+    vg.reset()
+  end
+
+  -- All 22 typed Enemy / Boss Bullets (1:1 port of src/render/renderer.js:453-1193)
+  local ebList = world.enemyBullets or {}
+  if #ebList > 0 then
+    local activeBoss = world.currentBoss
+    vg.reset()
+    vg.push()
+    vg.setAlpha(projAlpha)
+    for i = 1, #ebList do
+      local eb = ebList[i]
+      local bType = eb.bulletType or eb.kind or "DEFAULT"
+      if bType == "THORN" then bType = "THORN_SPIKE"
+      elseif bType == "ENEMY_BULLET" or bType == "MINIBOSS_BULLET" then bType = "DEFAULT" end
+      if bType == "DEFAULT" then
+        if eb.isBoulder then bType = "BOULDER"
+        elseif ((eb.isBossProjectile and activeBoss and activeBoss.bossId == 3) or eb.isReaperProjectile) then
+          bType = eb.isAstralBlade and "ASTRAL_SCYTHE_SHARD" or "REAPER_SOUL_ORB"
+        end
+      end
+      local ang = eb.angle or math.atan2(eb.vy or 0, eb.vx or 1)
+      local bRad = eb.radius or 5
+
+      vg.push()
+      vg.translate(eb.x, eb.y)
+
+      if bType == "REAPER_SOUL_ORB" then
+        local isRed = (eb.color == "#ff4757" or eb.color == "255, 71, 87")
+          or (activeBoss and activeBoss.bossId == 3 and (activeBoss.isEnraged or activeBoss.isPhase3))
+        local primaryColor = isRed and "#ff4757" or "#00cec9"
+        local secondaryColor = isRed and "#ff6b81" or "#81ecec"
+        local coreColor = isRed and "#1e040c" or "#04161c"
+        local tailStops = isRed and REAPER_ORB_RED_TRAIL or REAPER_ORB_CYAN_TRAIL
+        local haloStops = isRed and REAPER_ORB_RED_HALO or REAPER_ORB_CYAN_HALO
+        local r = eb.radius or 7
+        local tailLen = max(16, r * 2.8)
+        local baseR = r + sin(fc * 0.3 + eb.x * 0.05) * 0.6
+
+        vg.rotate(ang)
+        vg.setFillGradient(vg.linearGradientCompiled(-tailLen, 0, 4, 0, tailStops))
+        vg.beginPath()
+        vg.moveTo(-tailLen, 0); vg.lineTo(-3, -r * 0.75); vg.lineTo(r, 0); vg.lineTo(-3, r * 0.75)
+        vg.closePath(); vg.fill()
+        vg.setFillGradient(nil)
+
+        vg.setFillGradient(vg.radialGradientCompiled(0, 0, 1, 0, 0, baseR * 1.8, haloStops))
+        vg.fillCircle(0, 0, baseR * 1.8, 18)
+        vg.setFillGradient(nil)
+
+        vg.push()
+        vg.rotate(fc * 0.16 + eb.x * 0.02)
+        vg.setStrokeColor(secondaryColor); vg.setLineWidth(1.6)
+        vg.beginPath(); vg.arc(0, 0, baseR * 1.15, -PI * 0.5 - 0.7, -PI * 0.5 + 0.7, false, 10); vg.stroke()
+        vg.beginPath(); vg.arc(0, 0, baseR * 1.15, PI * 0.5 - 0.7, PI * 0.5 + 0.7, false, 10); vg.stroke()
+        vg.pop()
+
+        vg.setFillColor(coreColor); vg.fillCircle(0, 0, baseR * 0.85, 16)
+        vg.setStrokeColor(primaryColor); vg.setLineWidth(1.4); vg.strokeCircle(0, 0, baseR * 0.85, 16)
+        vg.setFillColor("#ffffff"); vg.fillCircle(baseR * 0.2, 0, max(1.4, baseR * 0.28), 8)
+
+      elseif bType == "ASTRAL_SCYTHE_SHARD" then
+        local isRed = (eb.color == "#ff4757" or eb.color == "255, 71, 87")
+          or (activeBoss and (activeBoss.isEnraged or activeBoss.isPhase3))
+        local mainColor = isRed and "#ff4757" or "#00cec9"
+        local lightColor = isRed and "#ff6b81" or "#81ecec"
+        vg.rotate(ang)
+        vg.setFillGradient(vg.linearGradientCompiled(-22, 0, 6, 0, isRed and ASTRAL_RED_TRAIL or ASTRAL_CYAN_TRAIL))
+        vg.beginPath()
+        vg.moveTo(-22, 0); vg.quadraticCurveTo(-6, -8, 8, 0); vg.quadraticCurveTo(-6, 8, -22, 0)
+        vg.fill(); vg.setFillGradient(nil)
+
+        vg.setFillColor(isRed and "#2b0610" or "#072027")
+        vg.setStrokeColor(lightColor); vg.setLineWidth(1.8)
+        vg.beginPath()
+        vg.moveTo(10, 0); vg.quadraticCurveTo(-2, -10, -14, -6)
+        vg.quadraticCurveTo(-4, 0, -14, 6); vg.quadraticCurveTo(-2, 10, 10, 0)
+        vg.closePath(); vg.fill(); vg.stroke()
+
+        vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.2)
+        vg.beginPath(); vg.moveTo(10, 0); vg.quadraticCurveTo(-2, -9, -12, -5); vg.stroke()
+        vg.setFillColor(mainColor); vg.fillCircle(0, 0, 2.8, 10)
+
+      elseif bType == "TECH" then
+        vg.rotate(ang)
+        vg.setFillColor("rgba(255, 71, 87, 0.45)"); vg.fillRect(-12, -2.5, 16, 5)
+        vg.setFillColor("#ff4757"); vg.fillRect(-8, -1.8, 12, 3.6)
+        vg.setFillColor("#ffffff"); vg.fillRect(-2, -1, 7, 2)
+        vg.setFillColor("#ff6b81"); vg.fillRect(4, -1.5, 3, 3)
+
+      elseif bType == "FIRE_SHRAPNEL" then
+        vg.rotate(fc * 0.18 + eb.x)
+        vg.setFillColor("rgba(45, 52, 54, 0.4)"); vg.fillCircle(-8, 0, 3.5, 10)
+        vg.setFillColor("#d35400")
+        vg.beginPath(); vg.moveTo(-5, -4); vg.lineTo(5, -2); vg.lineTo(3, 5); vg.lineTo(-4, 3); vg.closePath(); vg.fill()
+        vg.setFillColor("#f1c40f"); vg.fillCircle(0, 0, 2.5, 8)
+        vg.setFillColor("#ffffff"); vg.fillRect(-1, -1, 2, 2)
+
+      elseif bType == "BASALT_LANCE" then
+        vg.rotate(ang)
+        vg.setFillGradient(vg.linearGradientCompiled(-22, 0, 8, 0, BASALT_LANCE_TAIL))
+        vg.beginPath(); vg.moveTo(-22, 0); vg.lineTo(-4, -4); vg.lineTo(8, 0); vg.lineTo(-4, 4); vg.closePath(); vg.fill()
+        vg.setFillGradient(nil)
+        vg.setFillColor("#1e272e"); vg.setStrokeColor("#e67e22"); vg.setLineWidth(1.4)
+        vg.beginPath(); vg.moveTo(10, 0); vg.lineTo(-2, -5); vg.lineTo(-12, 0); vg.lineTo(-2, 5); vg.closePath(); vg.fill(); vg.stroke()
+        vg.setFillColor("#ff4757")
+        vg.beginPath(); vg.moveTo(7, 0); vg.lineTo(-1, -2.5); vg.lineTo(-8, 0); vg.lineTo(-1, 2.5); vg.closePath(); vg.fill()
+        vg.setFillColor("#ffffff"); vg.fillCircle(6, 0, 1.8, 8)
+
+      elseif bType == "CHAOS" then
+        local cPulse = sin(fc * 0.25) * 1.5
+        vg.setFillColor("rgba(142, 68, 173, 0.55)"); vg.fillCircle(0, 0, bRad + 2.5 + cPulse, 16)
+        vg.setFillColor("#090810"); vg.fillCircle(0, 0, bRad, 14)
+        vg.setStrokeColor("#e74c3c"); vg.setLineWidth(1.6); vg.strokeCircle(0, 0, bRad, 14)
+        local fAng = fc * 0.15
+        vg.setFillColor("#ff7675")
+        vg.fillRect(cos(fAng) * (bRad + 1) - 1.5, sin(fAng) * (bRad + 1) - 1.5, 3, 3)
+
+      elseif bType == "ABYSSAL_BOLT" then
+        drawAbyssalBoltLocal(ang, eb.radius or 5.5)
+
+      elseif bType == "COSMIC_BOLT" then
+        vg.rotate(ang)
+        vg.setFillColor("rgba(232, 67, 147, 0.45)")
+        vg.beginPath(); vg.moveTo(-18, 0); vg.lineTo(2, -4); vg.lineTo(8, 0); vg.lineTo(2, 4); vg.closePath(); vg.fill()
+        vg.setStrokeColor("#81ecec"); vg.setLineWidth(2.2)
+        vg.beginPath(); vg.moveTo(-10, 0); vg.lineTo(8, 0); vg.stroke()
+        vg.setFillColor("#ffffff"); vg.fillCircle(6, 0, 2.5, 8)
+
+      elseif bType == "VAMPIRE_BAT" then
+        vg.rotate(ang)
+        vg.setFillGradient(vg.linearGradientCompiled(-18, 0, 0, 0, VAMPIRE_BAT_TAIL))
+        vg.beginPath(); vg.moveTo(-18, 0); vg.lineTo(-4, -4); vg.lineTo(2, 0); vg.lineTo(-4, 4); vg.closePath(); vg.fill()
+        vg.setFillGradient(nil)
+        local flap = sin(fc * 0.5 + eb.x * 0.1) * 6
+        vg.setFillColor("#120206"); vg.setStrokeColor("#ff1744"); vg.setLineWidth(1.4)
+        vg.beginPath()
+        vg.moveTo(7, 0); vg.lineTo(-2, -9 + flap); vg.lineTo(-5, -2); vg.lineTo(-8, 0)
+        vg.lineTo(-5, 2); vg.lineTo(-2, 9 - flap); vg.closePath(); vg.fill(); vg.stroke()
+        vg.setFillColor("#ffffff")
+        vg.fillRect(3, -2, 1.5, 1.5); vg.fillRect(3, 1, 1.5, 1.5)
+
+      elseif bType == "BLOOD_ORB" then
+        local orbR = bRad + sin(fc * 0.28 + eb.x * 0.05) * 1.8
+        vg.setFillGradient(vg.radialGradientCompiled(0, 0, 2, 0, 0, orbR * 1.8, BLOOD_ORB_HALO))
+        vg.fillCircle(0, 0, orbR * 1.8, 18); vg.setFillGradient(nil)
+        vg.setFillColor("#200207"); vg.fillCircle(0, 0, orbR, 14)
+        vg.setStrokeColor("#ff1744"); vg.setLineWidth(2.0); vg.strokeCircle(0, 0, orbR, 14)
+        vg.setStrokeColor("rgba(255, 107, 129, 0.8)"); vg.setLineWidth(1.2)
+        vg.strokeEllipse(0, 0, orbR * 1.35, orbR * 0.55, fc * 0.15, 18)
+        vg.setFillColor("#ffffff"); vg.fillCircle(-orbR * 0.35, -orbR * 0.35, 2.2, 8)
+
+      elseif bType == "BLOOD_CLAW" or bType == "BLOOD" then
+        vg.rotate(ang)
+        vg.setFillGradient(vg.linearGradientCompiled(-16, 0, 10, 0, BLOOD_CLAW_TRAIL))
+        vg.beginPath(); vg.moveTo(-16, 0); vg.quadraticCurveTo(-4, -8, 8, 0); vg.quadraticCurveTo(-4, 8, -16, 0); vg.fill()
+        vg.setFillGradient(nil)
+        vg.setFillColor("#ff1744"); vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.4)
+        vg.beginPath(); vg.moveTo(10, 0); vg.lineTo(-4, -6); vg.quadraticCurveTo(0, 0, -4, 6); vg.closePath(); vg.fill(); vg.stroke()
+
+      elseif bType == "BLOOD_DAGGER" then
+        vg.rotate(ang)
+        local spin = cos(fc * 0.22)
+        vg.setFillColor("#ff1744"); vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.2)
+        vg.beginPath(); vg.moveTo(12, 0); vg.lineTo(-2, -5 * spin); vg.lineTo(-10, 0); vg.lineTo(-2, 5 * spin); vg.closePath(); vg.fill(); vg.stroke()
+        vg.setFillColor("#f1c40f")
+        vg.fillRect(-3, -3.5, 2, 7); vg.fillRect(-11, -1.5, 3, 3)
+
+      elseif bType == "SHADOW_ORB" then
+        local orbR = (eb.radius or 6.5) + sin(fc * 0.2 + eb.x * 0.05) * 1.5
+        vg.setFillColor("rgba(155, 89, 182, 0.45)"); vg.fillCircle(0, 0, orbR * 1.6, 16)
+        vg.setFillColor("#1e082b"); vg.fillCircle(0, 0, orbR, 14)
+        vg.setStrokeColor("#a29bfe"); vg.setLineWidth(1.8); vg.strokeCircle(0, 0, orbR, 14)
+        vg.setFillColor("#00cec9"); vg.fillEllipse(0, 0, 3, orbR * 0.7, fc * 0.1, 14)
+        vg.setFillColor("#ffffff"); vg.fillRect(-1, -1, 2, 2)
+
+      elseif bType == "ACID_SPIT" then
+        vg.rotate(ang)
+        vg.setFillColor("rgba(255, 71, 87, 0.45)")
+        vg.beginPath(); vg.moveTo(-14, 0); vg.lineTo(-2, -3.5); vg.lineTo(6, 0); vg.lineTo(-2, 3.5); vg.closePath(); vg.fill()
+        vg.setFillColor("#ff4757"); vg.fillEllipse(2, 0, 5.5, 3.2, 0, 14)
+
+      elseif bType == "SNIPER_ARROW" then
+        vg.rotate(ang)
+        vg.setFillGradient(vg.linearGradientCompiled(-26, 0, 8, 0, SNIPER_ARROW_TRAIL))
+        vg.beginPath(); vg.moveTo(-26, 0); vg.lineTo(-4, -2.5); vg.lineTo(8, 0); vg.lineTo(-4, 2.5); vg.closePath(); vg.fill()
+        vg.setFillGradient(nil)
+        vg.setStrokeColor("#dfe4ea"); vg.setLineWidth(2.0)
+        vg.beginPath(); vg.moveTo(-16, 0); vg.lineTo(8, 0); vg.stroke()
+        vg.setFillColor("#a29bfe")
+        vg.beginPath(); vg.moveTo(-16, 0); vg.lineTo(-22, -4); vg.lineTo(-18, 0); vg.lineTo(-22, 4); vg.closePath(); vg.fill()
+        vg.setFillColor("#e056fd"); vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.2)
+        vg.beginPath(); vg.moveTo(8, -4); vg.lineTo(16, 0); vg.lineTo(8, 4); vg.lineTo(6, 0); vg.closePath(); vg.fill(); vg.stroke()
+        vg.setFillColor("#ffffff"); vg.fillRect(8, -1, 3, 2)
+
+      elseif bType == "CHAIN_HOOK" then
+        local px = (eb.parentEntity and eb.parentEntity.x) or eb.parentX
+        local py = (eb.parentEntity and eb.parentEntity.y) or eb.parentY
+        if px and py then
+          local rx, ry = px - eb.x, py - eb.y
+          local chainLen = math.sqrt(rx * rx + ry * ry)
+          if chainLen > 4 then
+            vg.setStrokeColor("#2d3436"); vg.setLineWidth(3.5)
+            vg.beginPath(); vg.moveTo(rx, ry); vg.lineTo(0, 0); vg.stroke()
+            local totalLinks = floor(chainLen / 11)
+            vg.setStrokeColor("#95a5a6"); vg.setLineWidth(2.0)
+            for l = 1, totalLinks - 1 do
+              local frac = l / totalLinks
+              vg.strokeRect(rx * (1 - frac) - 2.5, ry * (1 - frac) - 2.5, 5, 5)
+            end
+          end
+        end
+        vg.rotate(ang)
+        vg.setFillColor("#576574"); vg.fillRect(-8, -2.5, 6, 5)
+        vg.setStrokeColor("#2f3542"); vg.setLineWidth(1.2); vg.strokeRect(-8, -2.5, 6, 5)
+        vg.setFillColor("#dfe4ea"); vg.setStrokeColor("#1e272e"); vg.setLineWidth(1.4)
+        vg.beginPath()
+        vg.moveTo(-2, -3); vg.lineTo(8, -3); vg.quadraticCurveTo(14, -2, 14, 5)
+        vg.quadraticCurveTo(12, 12, 2, 11); vg.lineTo(5, 7); vg.quadraticCurveTo(9, 7, 9, 3); vg.lineTo(-2, 3)
+        vg.closePath(); vg.fill(); vg.stroke()
+        vg.setFillColor("#b33939")
+        vg.beginPath(); vg.moveTo(2, 11); vg.lineTo(8, 14); vg.lineTo(5, 7); vg.closePath(); vg.fill()
+
+      elseif bType == "WEB_COCOON" then
+        local r = eb.radius or 7
+        vg.rotate(fc * 0.22 + eb.x)
+        vg.setStrokeColor("rgba(223, 228, 234, 0.65)"); vg.setLineWidth(1.5)
+        vg.beginPath(); vg.arc(0, 0, r + 3, 0, PI * 1.5, false, 14); vg.stroke()
+        vg.setFillColor("#b2bec3"); vg.fillEllipse(0, 0, r, r * 0.75, 0, 14)
+        vg.setStrokeColor("#636e72"); vg.setLineWidth(1.6); vg.strokeEllipse(0, 0, r, r * 0.75, 0, 14)
+        vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.2)
+        vg.beginPath(); vg.moveTo(-5, -4); vg.lineTo(5, 4); vg.moveTo(-5, 4); vg.lineTo(5, -4); vg.stroke()
+        vg.setFillColor("#16a085"); vg.fillRect(-2, -2, 4, 4)
+
+      elseif bType == "THORN_SPIKE" or bType == "CHITIN_SPIKE" then
+        vg.rotate(ang)
+        vg.setFillColor("rgba(142, 68, 173, 0.45)"); vg.fillRect(-10, -2, 12, 4)
+        vg.setFillColor("#2c3e50"); vg.setStrokeColor("#9b59b6"); vg.setLineWidth(1.2)
+        vg.beginPath(); vg.moveTo(-8, -2.5); vg.lineTo(9, 0); vg.lineTo(-8, 2.5); vg.lineTo(-6, 0); vg.closePath(); vg.fill(); vg.stroke()
+        vg.setFillColor("#e056fd"); vg.fillRect(2, -0.8, 5, 1.6)
+        vg.setFillColor("#ffffff"); vg.fillRect(6, -0.6, 2, 1.2)
+
+      elseif bType == "SWARM_HORNET" or bType == "BAT" then
+        vg.rotate(ang)
+        local flap = sin(fc * 0.75 + eb.x) * 6
+        vg.setFillColor("rgba(178, 190, 195, 0.6)")
+        vg.fillEllipse(-2, -6 + flap * 0.3, 4, math.abs(flap) + 2, -0.4, 12)
+        vg.fillEllipse(-2, 6 - flap * 0.3, 4, math.abs(flap) + 2, 0.4, 12)
+        vg.setFillColor("#16a085"); vg.fillEllipse(0, 0, 6, 3, 0, 12)
+        vg.setStrokeColor("#0e6251"); vg.setLineWidth(1.2); vg.strokeEllipse(0, 0, 6, 3, 0, 12)
+        vg.setFillColor("#f1c40f")
+        vg.beginPath(); vg.moveTo(5, -1.5); vg.lineTo(10, 0); vg.lineTo(5, 1.5); vg.closePath(); vg.fill()
+        vg.setFillColor("#ff4757")
+        vg.fillRect(2, -2, 1.5, 1.5); vg.fillRect(2, 0.5, 1.5, 1.5)
+
+      elseif bType == "BOULDER" then
+        local br = eb.radius or 12
+        local arcProg = eb.maxLife and max(0, min(1, 1 - (eb.life or 0) / max(1, eb.maxLife))) or 0.5
+        local arcH = sin(arcProg * PI) * 36
+        local shadowScale = max(0.4, 1 - arcH / 60)
+        vg.setFillColor("rgba(0, 0, 0, 0.35)")
+        vg.fillEllipse(0, arcH, br * shadowScale * 1.25, br * shadowScale * 0.65, 0, 16)
+        vg.translate(0, -arcH)
+        vg.rotate(fc * 0.14 + eb.x * 0.05)
+        vg.setFillColor("#2d3436"); vg.setStrokeColor("#1e272e"); vg.setLineWidth(2.4)
+        vg.beginPath()
+        vg.moveTo(-br, -br * 0.4); vg.lineTo(-br * 0.4, -br); vg.lineTo(br * 0.6, -br * 0.8)
+        vg.lineTo(br, -br * 0.2); vg.lineTo(br * 0.8, br * 0.7); vg.lineTo(-br * 0.2, br); vg.lineTo(-br * 0.9, br * 0.5)
+        vg.closePath(); vg.fill(); vg.stroke()
+        vg.setStrokeColor("#d35400"); vg.setLineWidth(2.2)
+        vg.beginPath()
+        vg.moveTo(-br * 0.6, -br * 0.2); vg.lineTo(0, 0); vg.lineTo(br * 0.5, br * 0.3)
+        vg.moveTo(0, 0); vg.lineTo(br * 0.2, -br * 0.6); vg.stroke()
+        vg.setStrokeColor("#f1c40f"); vg.setLineWidth(1.2)
+        vg.beginPath(); vg.moveTo(-br * 0.3, -br * 0.1); vg.lineTo(0, 0); vg.lineTo(br * 0.3, br * 0.15); vg.stroke()
+        vg.setFillColor("#f39c12"); vg.fillCircle(0, 0, br * 0.25, 10)
+
+      else
+        -- DEFAULT Ruby Shard
+        vg.setFillColor("#ff7675"); vg.fillCircle(0, 0, bRad, 14)
+        vg.setStrokeColor("#d63031"); vg.setLineWidth(1.5); vg.strokeCircle(0, 0, bRad, 14)
+        vg.setFillColor("#ffffff"); vg.fillCircle(-bRad * 0.35, -bRad * 0.35, max(1, bRad * 0.3), 8)
+      end
+
+      vg.pop()
+    end
+    vg.pop()
+    vg.reset()
+  end
+
+  lg.setColor(1, 1, 1, 1)
+end
+
+return M

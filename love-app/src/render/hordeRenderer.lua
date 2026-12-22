@@ -1,0 +1,2315 @@
+-- GPU SpriteBatch Horde & Miniboss Renderer + Mipmaps + Live Procedural Layers + Decorators
+-- Maximizes FPS by batching normal & hit-flash sprites into 2 mob atlases + 2 miniboss atlases with a single GLSL hitflash pass.
+
+local json = require("src.core.json")
+local vg = require("src.render.vg")
+local bossRegistry = require("src.entities.bosses.bossRegistry")
+local graphicsQuality = require("src.core.graphicsQuality")
+local kragdorUlt = require("src.render.kragdorUlt")
+local deathAnimation = require("src.render.deathAnimation")
+local enemyDecorators = require("src.render.enemyDecorators")
+local enemyDeaths = require("src.render.enemyDeaths")
+local vampireGargoyleRenderer = require("src.render.bosses.vampireGargoyleRenderer")
+local arenaObstacles = require("src.world.arenaObstacles")
+local structureRenderer = require("src.render.environment.structureRenderer")
+local mathCore = require("src.core.math")
+
+local FLYING_SORT_TYPES = {
+  BAT = true,
+  VAMPIRE_GARGOYLE = true,
+  BLOOD_GARGOYLE = true,
+  MIRROR_BANSHEE = true,
+  MOBILE_HIVE = true,
+}
+
+local interleaveScratch = {}
+local inlineLiveScratch = {}
+local function sortDrawItems(a, b)
+  if a.sortY ~= b.sortY then return a.sortY < b.sortY end
+  return a.tie < b.tie
+end
+
+local M = {}
+
+local cos = math.cos
+local sin = math.sin
+local abs = math.abs
+local max = math.max
+local min = math.min
+local floor = math.floor
+local sqrt = math.sqrt
+local atan2 = math.atan2
+local PI = math.pi
+local TAU = PI * 2
+
+local MAX_TELEGRAPH_RENDERS_PER_FRAME = 6
+local getRelativeAimAngle = mathCore.getRelativeAimAngle
+
+local function getEmergeAlpha(e)
+  if (e.emergeTimer or 0) <= 0 then return 1.0 end
+  local prog = max(0, min(1, 1 - (e.emergeTimer / max(1, e.emergeDuration or 42))))
+  local aT = max(0, min(1, (prog - 0.10) / 0.72))
+  return aT * aT * (3 - 2 * aT)
+end
+
+local initialized = false
+local mobImg1, mobImg2, mbImg1, mbImg2
+local mobMeta, mbMeta
+local mobQuads = {}
+local mobQuadIndex = {}
+local mbQuads = {}
+local mbQuadIndex = {}
+local visibleScratch = {}
+local mobBatch1, mobBatch1Flash
+local mobBatch2, mobBatch2Flash
+local mbBatch1, mbBatch1Flash
+local mbBatch2, mbBatch2Flash
+local shadowCanvas, shadowBatch
+local hitFlashShader = nil
+
+local hexCache = {}
+local function hexToRgb(hex)
+  if type(hex) ~= "string" then return 1, 1, 1 end
+  local cached = hexCache[hex]
+  if cached then return cached[1], cached[2], cached[3] end
+  local h = hex:gsub("#", "")
+  local r, g, b = 1, 1, 1
+  if #h == 6 then
+    r = tonumber(h:sub(1, 2), 16) / 255
+    g = tonumber(h:sub(3, 4), 16) / 255
+    b = tonumber(h:sub(5, 6), 16) / 255
+  end
+  hexCache[hex] = { r, g, b }
+  return r, g, b
+end
+
+local INK_R, INK_G, INK_B = 12 / 255, 16 / 255, 26 / 255           -- #0c101a
+local BONE_R, BONE_G, BONE_B = 237 / 255, 241 / 255, 250 / 255     -- #edf1fa
+local FSH_R, FSH_G, FSH_B = 200 / 255, 229 / 255, 1.0              -- #c8e5ff
+
+local function getLivePalette(e, bodyHex, shadeHex, accentHex)
+  if (e.hitFlash or 0) > 0 then
+    return 1, 1, 1, FSH_R, FSH_G, FSH_B, 1, 1, 1, 1, 1, 1
+  end
+  local br, bg, bb = hexToRgb(bodyHex)
+  local sr, sg, sb = hexToRgb(shadeHex)
+  local ar, ag, ab = hexToRgb(accentHex)
+  return br, bg, bb, sr, sg, sb, ar, ag, ab, BONE_R, BONE_G, BONE_B
+end
+
+local function drawDashedLine(x1, y1, x2, y2, dashLen, gapLen)
+  local dx, dy = x2 - x1, y2 - y1
+  local dist = sqrt(dx * dx + dy * dy)
+  if dist <= 0.001 then return end
+  local ux, uy = dx / dist, dy / dist
+  local step = dashLen + gapLen
+  local d = 0
+  local lg = love.graphics
+  while d < dist do
+    local dEnd = min(dist, d + dashLen)
+    lg.line(x1 + ux * d, y1 + uy * d, x1 + ux * dEnd, y1 + uy * dEnd)
+    d = d + step
+  end
+end
+
+function M.init()
+  if initialized then return end
+  local lg = love.graphics
+
+  mobMeta = json.decode(assert(love.filesystem.read("assets/data/mobs_atlas.json")))
+  mbMeta = json.decode(assert(love.filesystem.read("assets/data/minibosses_atlas.json")))
+
+  mobImg1 = lg.newImage("assets/images/mobs_atlas_1.png", { mipmaps = true })
+  mobImg2 = lg.newImage("assets/images/mobs_atlas_2.png", { mipmaps = true })
+  mbImg1 = lg.newImage("assets/images/minibosses_atlas.png", { mipmaps = true })
+  mbImg2 = lg.newImage("assets/images/minibosses_atlas_2.png", { mipmaps = true })
+
+  mobImg1:setFilter("linear", "linear")
+  mobImg2:setFilter("linear", "linear")
+  mbImg1:setFilter("linear", "linear")
+  mbImg2:setFilter("linear", "linear")
+  mobImg1:setMipmapFilter("linear")
+  mobImg2:setMipmapFilter("linear")
+  mbImg1:setMipmapFilter("linear")
+  mbImg2:setMipmapFilter("linear")
+
+  for k, f in pairs(mobMeta.frames) do
+    local img = (f.page == 1) and mobImg1 or mobImg2
+    local entry = {
+      quad = lg.newQuad(f.x, f.y, f.w, f.h, img:getDimensions()),
+      page = f.page,
+      ox = f.ox,
+      oy = f.oy,
+      baseRadius = f.baseRadius,
+      scaleFactor = f.scaleFactor,
+    }
+    mobQuads[k] = entry
+    local t, mid, rest = k:match("^([^:]+):([^:]+):(.+)$")
+    if t then
+      mobQuadIndex[t] = mobQuadIndex[t] or {}
+      if t == "ZOMBIE" then
+        local pose, st = rest:match("^([^:]+):(%d+)$")
+        if pose and st then
+          local vMap = mobQuadIndex[t][mid]
+          if not vMap then
+            vMap = {}
+            mobQuadIndex[t][mid] = vMap
+            local vNum = tonumber(mid:match("^v(%d+)$"))
+            if vNum then mobQuadIndex[t][vNum] = vMap end
+          end
+          vMap[pose] = vMap[pose] or {}
+          vMap[pose][tonumber(st)] = entry
+        end
+      else
+        local st = tonumber(rest)
+        if st ~= nil then
+          mobQuadIndex[t][mid] = mobQuadIndex[t][mid] or {}
+          mobQuadIndex[t][mid][st] = entry
+        end
+      end
+    end
+  end
+
+  for k, f in pairs(mbMeta.frames) do
+    local page = f.page or 1
+    local img = (page == 1) and mbImg1 or mbImg2
+    local entry = {
+      quad = lg.newQuad(f.x, f.y, f.w, f.h, img:getDimensions()),
+      page = page,
+      ox = f.ox,
+      oy = f.oy,
+      baseRadius = f.baseRadius,
+      scaleFactor = f.scaleFactor,
+    }
+    mbQuads[k] = entry
+    local t, pose, st = k:match("^([^:]+):([^:]+):(%d+)$")
+    if t and pose and st then
+      mbQuadIndex[t] = mbQuadIndex[t] or {}
+      mbQuadIndex[t][pose] = mbQuadIndex[t][pose] or {}
+      mbQuadIndex[t][pose][tonumber(st)] = entry
+    end
+  end
+
+  mobBatch1 = lg.newSpriteBatch(mobImg1, 2048, "stream")
+  mobBatch1Flash = lg.newSpriteBatch(mobImg1, 512, "stream")
+  mobBatch2 = lg.newSpriteBatch(mobImg2, 2048, "stream")
+  mobBatch2Flash = lg.newSpriteBatch(mobImg2, 512, "stream")
+  mbBatch1 = lg.newSpriteBatch(mbImg1, 256, "stream")
+  mbBatch1Flash = lg.newSpriteBatch(mbImg1, 128, "stream")
+  mbBatch2 = lg.newSpriteBatch(mbImg2, 256, "stream")
+  mbBatch2Flash = lg.newSpriteBatch(mbImg2, 128, "stream")
+
+  -- Pre-baked crisp white contact shadow ellipse + GPU SpriteBatch (1 draw call for 500 mobs)
+  shadowCanvas = lg.newCanvas(64, 32, { msaa = 0 })
+  shadowCanvas:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+  local prevBlend, prevAlphaMode = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setCanvas({ shadowCanvas, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.ellipse("fill", 32, 16, 30, 14, 24)
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+  lg.setBlendMode(prevBlend, prevAlphaMode)
+  lg.setColor(pr, pg, pb, pa)
+  shadowBatch = lg.newSpriteBatch(shadowCanvas, 1024, "stream")
+
+  local shaderSrc = assert(love.filesystem.read("src/render/shaders/hitflash.glsl"))
+  hitFlashShader = lg.newShader(shaderSrc)
+  hitFlashShader:send("u_flashColor", { 1.0, 1.0, 1.0 })
+
+  enemyDecorators.init()
+  initialized = true
+end
+
+local function resolveMobFrame(e, frameCount, useBodySplit)
+  local t = e.baseType or "ZOMBIE"
+  local info = mobMeta.types[t]
+  if not info then
+    t = "ZOMBIE"
+    info = mobMeta.types.ZOMBIE
+  end
+
+  local pose = "CHASE"
+  local step = 0
+  if t == "CURSED_CHEST" and not e.isAwakeMimic then
+    pose = "SLEEP"
+  elseif t == "EXPLODER" and e.fuseState == "FUSE" then
+    pose = "FUSE"
+  elseif t == "STALKER" and (e.dashState == "dashing" or e.dashState == "dash") then
+    pose = "DASH"
+  elseif t == "MAIDEN_THORNS" and (e.spikeBurstTimer or 0) > 0 then
+    pose = "BURST"
+  elseif t == "MAIDEN_THORNS" and (e.spikeHits or 0) >= 3 then
+    pose = "WARNING"
+  elseif useBodySplit and (t == "SHOOTER" or t == "NECRO") then
+    pose = "BODY"
+    local steps = info.chaseSteps or 6
+    local speedShift = ((e.freezeTimer or 0) > 0) and 0 or 0.16
+    local phase = (e.crawlPhaseOffset or (e.seed or 0) * 0.17) + (frameCount or 0) * speedShift
+    step = floor((phase % TAU) / TAU * steps) % steps
+  elseif e.combatState == "STRIKE" then
+    pose = "STRIKE"
+  elseif e.combatState == "WINDUP" then
+    pose = "WINDUP"
+  else
+    pose = "CHASE"
+    local steps = info.chaseSteps or 6
+    local speedShift = ((e.freezeTimer or 0) > 0) and 0 or 0.16
+    local phase = (e.crawlPhaseOffset or (e.seed or 0) * 0.17) + (frameCount or 0) * speedShift
+    step = floor((phase % TAU) / TAU * steps) % steps
+  end
+
+  if t == "ZOMBIE" then
+    local vIdx = mobQuadIndex.ZOMBIE
+    local vTag = ((e.variant or 0) % 4)
+    local varMap = vIdx and (vIdx[vTag] or vIdx[0] or vIdx.v0)
+    if varMap then
+      local pMap = varMap[pose] or (pose == "STRIKE" and varMap.WINDUP) or varMap.CHASE
+      return (pMap and (pMap[step] or pMap[0])) or mobQuads["ZOMBIE:v0:CHASE:0"]
+    end
+  end
+  local tIdx = mobQuadIndex[t]
+  if tIdx then
+    local pMap = tIdx[pose] or (pose == "STRIKE" and tIdx.WINDUP) or (pose == "BODY" and tIdx.CHASE) or tIdx.CHASE
+    local q = pMap and (pMap[step] or pMap[0])
+    if q then return q end
+  end
+  return mobQuads["ZOMBIE:v0:CHASE:0"]
+end
+
+local function resolveMinibossFrame(e, frameCount)
+  local t = e.baseType or "ZOMBIE_ALPHA"
+  local tIdx = mbQuadIndex[t]
+  local pose = "CHASE"
+  local step = 0
+
+  if t == "BLOOD_GARGOYLE" and e.isStoneForm then
+    pose = "STONE"
+  elseif t == "BLOOD_GARGOYLE" and (e.isAirborne or (e.elevZ or 0) > 0) then
+    pose = "AIRBORNE"
+  elseif t == "ARTILLERY_MECH" and e.isSiegeMode then
+    pose = "SIEGE"
+  elseif t == "FIRE_INCINERATOR" and e.isFlamethrowing then
+    pose = "FLAME"
+  elseif t == "RUST_COLOSSUS" and e.actionState == "WINDUP" and e.currentSkill == "BOULDER_TOSS" then
+    pose = "BOULDER"
+  elseif e.actionState == "RECOVERY" then
+    pose = "RECOVERY"
+  elseif e.actionState == "STRIKE" then
+    pose = (e.enraged and tIdx and tIdx.ENRAGED_STRIKE) and "ENRAGED_STRIKE" or "STRIKE"
+  elseif e.actionState == "WINDUP" then
+    pose = "WINDUP"
+  else
+    if e.enraged and tIdx and tIdx.ENRAGED then
+      pose = "ENRAGED"
+    else
+      pose = "CHASE"
+      step = floor(((frameCount or 0) * 0.09) % 2)
+    end
+  end
+
+  if tIdx then
+    local pMap = tIdx[pose] or tIdx.CHASE
+    local q = pMap and (pMap[step] or pMap[0])
+    if q then return q end
+  end
+  return mbQuads["ZOMBIE_ALPHA:CHASE:0"]
+end
+
+-- Terrain-adapted subterranean FX for STALKER (Verme Sepulcral):
+-- CEMETERY earth palette vs DESERT golden sand palette.
+local function drawStalkerSubterraneanFX(e, world, fc, mobAlpha)
+  local lg = love.graphics
+  local R = e.radius or 13
+  local isDesert = (world and world.arenaTheme == "DESERT")
+
+  -- Palette: { fillR, fillG, fillB }, { rimR, rimG, rimB }, { crackR, crackG, crackB }, { dustR, dustG, dustB }
+  local fR, fG, fB, rR, rG, rB, cR, cG, cB, dR, dG, dB
+  if isDesert then
+    fR, fG, fB = 153 / 255, 113 / 255, 53 / 255   -- #997135
+    rR, rG, rB = 198 / 255, 156 / 255, 88 / 255   -- #c69c58
+    cR, cG, cB = 92 / 255, 64 / 255, 27 / 255     -- #5c401b
+    dR, dG, dB = 237 / 255, 211 / 255, 149 / 255  -- #edd395
+  else
+    fR, fG, fB = 54 / 255, 34 / 255, 20 / 255     -- #362214
+    rR, rG, rB = 89 / 255, 59 / 255, 36 / 255     -- #593b24
+    cR, cG, cB = 28 / 255, 17 / 255, 9 / 255      -- #1c1109
+    dR, dG, dB = 133 / 255, 97 / 255, 66 / 255    -- #856142
+  end
+
+  -- 1. Always render curved displaced dirt/sand burrow trail
+  local trail = e.burrowTrail
+  if trail and #trail > 0 then
+    for i = 1, #trail do
+      local n = trail[i]
+      local a = max(0, min(1, (n.life or 0) / max(1, n.maxLife or 54)))
+      local nr = n.r or R
+      -- Displaced outer mound clump
+      lg.setColor(rR, rG, rB, a * 0.62 * mobAlpha)
+      lg.ellipse("fill", n.x, n.y + 1.5, nr * 1.12, nr * 0.62, 10)
+      -- Inner dug trough
+      lg.setColor(fR, fG, fB, a * 0.72 * mobAlpha)
+      lg.ellipse("fill", n.x, n.y, nr * 0.68, nr * 0.38, 10)
+      -- Center fracture spine connecting consecutive nodes
+      if i > 1 then
+        local prev = trail[i - 1]
+        lg.setColor(cR, cG, cB, a * 0.78 * mobAlpha)
+        lg.setLineWidth(2.0)
+        lg.line(prev.x, prev.y, n.x, n.y)
+      end
+      -- Tiny pebble / sand clod highlight
+      if i % 2 == 0 then
+        local side = (i % 4 == 0) and 1 or -1
+        local px = n.x + sin(n.ang or 0) * nr * 0.8 * side
+        local py = n.y - cos(n.ang or 0) * nr * 0.45 * side
+        lg.setColor(dR, dG, dB, a * 0.75 * mobAlpha)
+        lg.circle("fill", px, py, 1.8, 6)
+      end
+    end
+    lg.setLineWidth(1)
+  end
+
+  local st = e.stalkerState
+  if not st then
+    st = (e.dashState == "aim") and "EMERGE_WINDUP" or "EXPOSED"
+  end
+
+  if st == "BURROW_SPAWN" then
+    return
+
+  elseif st == "TUNNEL_TELEGRAPH" then
+    local maxT = max(1, e.stalkerTelegraphMax or 27)
+    local p = max(0, min(1, 1 - (e.stalkerTimer or 0) / maxT))
+    local ang = e.fissureAngle or e.moveAngle or 0
+    local len = (e.fissureLen or 130) * p
+    local ca, sa = cos(ang), sin(ang)
+    local nx, ny = -sa, ca
+    local segs = 7
+    local prevX, prevY = e.x, e.y
+    for s = 1, segs do
+      local f = s / segs
+      local jitter = sin(fc * 0.9 + s * 2.3) * 4.8 * (1 - f * 0.35)
+      local sx = e.x + ca * (len * f) + nx * jitter
+      local sy = e.y + sa * (len * f) + ny * jitter
+      -- Outer disturbed earth glow line
+      lg.setColor(rR, rG, rB, 0.78 * mobAlpha)
+      lg.setLineWidth(4.5 * (1 - f * 0.3))
+      lg.line(prevX, prevY, sx, sy)
+      -- Crisp dark crack
+      lg.setColor(cR, cG, cB, 0.92 * mobAlpha)
+      lg.setLineWidth(1.9)
+      lg.line(prevX, prevY, sx, sy)
+      prevX, prevY = sx, sy
+    end
+    -- Trembling dust specks at advancing fissure tip
+    for k = 1, 4 do
+      local ka = fc * 0.3 + k * 1.57
+      lg.setColor(dR, dG, dB, 0.85 * mobAlpha)
+      lg.circle("fill", prevX + cos(ka) * (5 + sin(fc + k) * 3), prevY + sin(ka) * 4 - 2, 1.9, 6)
+    end
+    lg.setLineWidth(1)
+
+  elseif st == "TUNNEL_CHASE" then
+    local shakeX = sin(fc * 1.7 + (e.seed or 0)) * 2.6
+    local shakeY = cos(fc * 2.1 + (e.seed or 0)) * 1.8
+    local mx, my = e.x + shakeX, e.y + shakeY
+    -- Subtle pulsing ground tremor ring
+    local ripP = (fc * 0.08 + (e.seed or 0) * 0.1) % 1
+    lg.setColor(dR, dG, dB, (1 - ripP) * 0.42 * mobAlpha)
+    lg.setLineWidth(1.4)
+    lg.ellipse("line", e.x, e.y + 1, R * (1.2 + ripP * 1.35), R * (0.68 + ripP * 0.75), 18)
+
+    -- Raised shaking soil/sand mound
+    lg.setColor(rR, rG, rB, 0.95 * mobAlpha)
+    lg.ellipse("fill", mx, my, R * 1.48, R * 0.92, 14)
+    lg.setColor(fR, fG, fB, 0.95 * mobAlpha)
+    lg.ellipse("fill", mx, my - 1.5, R * 1.05, R * 0.64, 12)
+    -- Dark jagged fissure cracks across the mound
+    lg.setColor(cR, cG, cB, 0.95 * mobAlpha)
+    lg.setLineWidth(1.8)
+    for i = 0, 4 do
+      local a = (e.moveAngle or 0) + (i - 2) * 0.58 + sin(fc * 0.5 + i) * 0.08
+      lg.line(mx, my, mx + cos(a) * R * 1.38, my + sin(a) * R * 0.85)
+    end
+    -- Flying gravel/sand specks above mound
+    for k = 0, 4 do
+      local age = ((fc * 0.11 + k * 0.2) % 1)
+      local ka = k * 1.25 + fc * 0.04
+      local px = mx + cos(ka) * (R * (0.45 + age * 0.95))
+      local py = my + sin(ka) * (R * 0.35) - age * R * 1.25
+      lg.setColor(dR, dG, dB, (1 - age * 0.75) * mobAlpha)
+      lg.circle("fill", px, py, 1.6 + (1 - age) * 1.1, 6)
+    end
+    lg.setLineWidth(1)
+
+  elseif st == "EMERGE_WINDUP" then
+    local wMax = max(1, e.stalkerWindupMax or e.dashWindupMax or 36)
+    local p = (e.dashProgressOverride ~= nil)
+      and min(1, max(0, e.dashProgressOverride))
+      or min(1, max(0, 1 - (e.stalkerTimer or e.dashTimer or 0) / wMax))
+    local ang = e.dashAngle or e.moveAngle or 0
+    local ca, sa = cos(ang), sin(ang)
+
+    -- Short directional ground-tremor aim line (~104px, earthy/amber subtle indicator — NOT red cone!)
+    local lineLen = 104
+    local dashCount = 7
+    for s = 0, dashCount - 1 do
+      local t0 = s / dashCount
+      local t1 = (s + 0.62) / dashCount
+      local fade = (1 - t0 * 0.45) * (0.45 + p * 0.5) * mobAlpha
+      lg.setColor(dR, dG, dB, fade)
+      lg.setLineWidth(3.0 * (1 - t0 * 0.35))
+      lg.line(e.x + ca * (R * 0.8 + lineLen * t0), e.y + sa * (R * 0.8 + lineLen * t0),
+              e.x + ca * (R * 0.8 + lineLen * t1), e.y + sa * (R * 0.8 + lineLen * t1))
+    end
+    -- Small earth chevron tip showing lunge endpoint
+    local tipX = e.x + ca * (R * 0.8 + lineLen)
+    local tipY = e.y + sa * (R * 0.8 + lineLen)
+    lg.setColor(dR, dG, dB, (0.55 + p * 0.45) * mobAlpha)
+    lg.setLineWidth(2.0)
+    lg.line(tipX - cos(ang - 0.55) * 9, tipY - sin(ang - 0.55) * 9, tipX, tipY,
+            tipX - cos(ang + 0.55) * 9, tipY - sin(ang + 0.55) * 9)
+
+    -- Expanding crater hole & soil ring
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(R, R)
+    lg.setColor(rR, rG, rB, mobAlpha)
+    lg.ellipse("fill", 0, 0, 2.0 + p * 0.35, 1.15 + p * 0.2, 22)
+    lg.setColor(dR, dG, dB, 0.90 * mobAlpha)
+    lg.setLineWidth(0.09)
+    lg.ellipse("line", 0, 0, 2.0 + p * 0.35, 1.15 + p * 0.2, 22)
+    lg.setColor(cR, cG, cB, mobAlpha)
+    lg.ellipse("fill", 0, 0, 1.15 + p * 0.65, 0.62 + p * 0.36, 18)
+    for i = 0, 9 do
+      local a = i * TAU / 10
+      local age = (p * 1.8 + i / 10) % 1
+      local px = cos(a) * (0.95 + age * 1.35)
+      local py = sin(a) * 0.55 - age * 1.75
+      local pa = 0.85 * (1 - age * 0.65) * mobAlpha
+      lg.setColor(dR, dG, dB, pa)
+      lg.ellipse("fill", px, py, 0.28 + age * 0.32, 0.22 + age * 0.26, 10)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif st == "LUNGE" then
+    local ang = e.dashAngle or e.moveAngle or 0
+    -- Subtle golden-white invincible dash aura + dusty wake
+    lg.setColor(dR, dG, dB, 0.42 * mobAlpha)
+    lg.ellipse("fill", e.x - cos(ang) * R * 1.0, e.y - sin(ang) * R * 1.0, R * 0.95, R * 0.55, 12)
+    lg.setColor(1, 240 / 255, 190 / 255, 0.55 * mobAlpha)
+    lg.setLineWidth(1.8)
+    lg.circle("line", e.x, e.y, R * 1.28, 18)
+    lg.setLineWidth(1)
+
+  elseif st == "BURROW_DOWN" then
+    local bMax = max(1, e.stalkerBurrowDownMax or 24)
+    local p = max(0, min(1, 1 - (e.stalkerTimer or 0) / bMax))
+    lg.setColor(rR, rG, rB, mobAlpha * (1 - p * 0.2))
+    lg.ellipse("fill", e.x, e.y + 2, R * (1.75 - p * 0.35), R * (0.98 - p * 0.2), 18)
+    lg.setColor(cR, cG, cB, mobAlpha * (1 - p * 0.2))
+    lg.ellipse("fill", e.x, e.y + 2, R * (1.18 - p * 0.35), R * (0.66 - p * 0.2), 16)
+  end
+end
+
+-- Live procedural overlays for common mobs
+local function drawCommonLiveLayer(e, player, frameCount, mobAlpha)
+  local lg = love.graphics
+  local t = e.baseType
+  local R = e.radius or 14
+  local facing = e.facing or 1
+  local br, bg, bb, sr, sg, sb, ar, ag, ab, bnr, bng, bnb = nil
+
+  if t == "SNIPER_CULTIST" then
+    local charge = (e.sniperCharge or 0)
+    if charge <= 0 and e.combatState == "WINDUP" then charge = 0.85 end
+    if charge > 0.35 then
+      local aim = e.sniperAimAngle or e.aimAngle or ((facing < 0) and PI or 0)
+      local tipDist = (1.33 - charge * 0.18 + 0.24) * R
+      local ca, sa = cos(aim), sin(aim)
+      local x1, y1 = e.x + ca * tipDist, e.y + sa * tipDist
+      local x2, y2 = e.x + ca * 320, e.y + sa * 320
+      lg.setColor(217 / 255, 90 / 255, 1, (0.3 + charge * 0.45) * mobAlpha)
+      lg.setLineWidth(1.2)
+      drawDashedLine(x1, y1, x2, y2, 8, 4)
+      lg.setLineWidth(1)
+    end
+
+  elseif t == "FORGE_PYREGUARD" then
+    local aiming = e.flameState == "aim"
+    local firing = e.flameState == "firing"
+    if aiming or firing then
+      local aim = e.flameAngle or e.aimAngle or ((facing < 0) and PI or 0)
+      local length = firing and (1.05 + sin(frameCount * 0.5) * 0.12) or 0.32
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.rotate(aim)
+      lg.setColor(1, 133 / 255, 31 / 255, mobAlpha)
+      lg.polygon("fill", 1.24 * R, -0.12 * R, (1.24 + length) * R, 0, 1.24 * R, 0.12 * R)
+      if firing then
+        lg.setColor(BONE_R, BONE_G, BONE_B, mobAlpha)
+        lg.polygon("fill", 1.24 * R, -0.05 * R, 1.85 * R, 0, 1.24 * R, 0.05 * R)
+      end
+      lg.pop()
+    end
+
+  elseif t == "SHOOTER" then
+    br, bg, bb, sr, sg, sb, ar, ag, ab, bnr, bng, bnb = getLivePalette(e, "#4c8bbc", "#203656", "#ff5944")
+    local burst = (e.burstRemaining or 0) > 0
+    local charging = not burst and (((e.shootTimer or 0) > 85) or e.combatState == "WINDUP")
+    local aim = e.aimAngle or ((facing < 0) and PI or 0)
+    local recoil = burst and (-0.12 - sin(frameCount * 1.25) * 0.05) or 0
+    local muzzle = 24 / R + recoil
+
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.rotate(aim)
+    lg.scale(R, R)
+
+    -- Rotating gun mount
+    lg.setColor(sr, sg, sb, mobAlpha)
+    lg.polygon("fill", -0.4, -0.3, -0.12, -0.49, 0.31, -0.32, 0.4, 0.24, -0.09, 0.43, -0.4, 0.19)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.075)
+    lg.polygon("line", -0.4, -0.3, -0.12, -0.49, 0.31, -0.32, 0.4, 0.24, -0.09, 0.43, -0.4, 0.19)
+    lg.setColor(br, bg, bb, mobAlpha)
+    lg.polygon("fill", -0.3, -0.25, -0.1, -0.37, 0.19, -0.25, 0.26, -0.02, -0.23, 0.03)
+
+    -- Cannon barrel
+    lg.setColor(br, bg, bb, mobAlpha)
+    lg.polygon("fill", 0.13 + recoil, -0.25, muzzle - 0.15, -0.25, muzzle, -0.17, muzzle, 0.25, 0.13 + recoil, 0.25)
+    lg.setColor(sr, sg, sb, mobAlpha)
+    lg.polygon("fill", 0.17 + recoil, 0.04, muzzle, 0.04, muzzle, 0.25, 0.17 + recoil, 0.25)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.09)
+    lg.polygon("line", 0.13 + recoil, -0.25, muzzle - 0.15, -0.25, muzzle, -0.17, muzzle, 0.25, 0.13 + recoil, 0.25)
+
+    -- Muzzle collar
+    lg.setColor(sr, sg, sb, mobAlpha)
+    lg.polygon("fill", muzzle - 0.24, -0.35, muzzle + 0.08, -0.29, muzzle + 0.08, 0.3, muzzle - 0.24, 0.35)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.075)
+    lg.polygon("line", muzzle - 0.24, -0.35, muzzle + 0.08, -0.29, muzzle + 0.08, 0.3, muzzle - 0.24, 0.35)
+
+    if burst or charging then
+      lg.setColor(ar, ag, ab, mobAlpha)
+    else
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    end
+    lg.ellipse("fill", muzzle + 0.08, 0, 0.085, 0.21, 14)
+
+    if charging or burst then
+      lg.setColor(ar, ag, ab, mobAlpha)
+    else
+      lg.setColor(bnr, bng, bnb, mobAlpha)
+    end
+    lg.setLineWidth(0.09)
+    lg.line(0.33 + recoil, -0.27, 0.75 + recoil, -0.27)
+
+    -- 220px red dashed laser while charging
+    if charging then
+      lg.setColor(ar, ag, ab, (0.45 + sin(frameCount * 0.3) * 0.15) * mobAlpha)
+      lg.setLineWidth(1 / R)
+      drawDashedLine(muzzle + 0.13, 0, muzzle + 220 / R, 0, 5 / R, 5 / R)
+    end
+
+    if burst then
+      lg.setColor(ar, ag, ab, mobAlpha)
+      lg.polygon("fill", muzzle + 0.09, -0.13, muzzle + 0.42, -0.28, muzzle + 0.72, 0, muzzle + 0.39, 0.25, muzzle + 0.09, 0.12)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "NECRO" then
+    br, bg, bb, sr, sg, sb, ar, ag, ab, bnr, bng, bnb = getLivePalette(e, "#8239bb", "#29143d", "#32e4c8")
+    local hover = sin(frameCount * 0.08) * 0.06
+    local aimedStaffPose = ((e.shadowBoltTimer or 0) > 85) or (e.combatState == "WINDUP")
+    local summoning = (e.summonTimer or 0) > 125
+    local aim = e.aimAngle or ((facing < 0) and PI or 0)
+    local handY = summoning and -0.65 or 0.2
+
+    -- Raised skeletal hand (mirrored by facing)
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    lg.translate(0, hover)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.24)
+    lg.line(-0.36, -0.23, -0.68, 0.04, -0.87, handY)
+    lg.setColor(br, bg, bb, mobAlpha)
+    lg.setLineWidth(0.15)
+    lg.line(-0.36, -0.23, -0.68, 0.04, -0.87, handY)
+    lg.setColor(bnr, bng, bnb, mobAlpha)
+    lg.polygon("fill", -1.03, handY + 0.04, -1.03, handY - 0.2, -0.89, handY - 0.06, -0.75, handY - 0.22, -0.7, handY + 0.1, -0.9, handY + 0.21)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.075)
+    lg.polygon("line", -1.03, handY + 0.04, -1.03, handY - 0.2, -0.89, handY - 0.06, -0.75, handY - 0.22, -0.7, handY + 0.1, -0.9, handY + 0.21)
+    if summoning then
+      lg.setColor(ar, ag, ab, mobAlpha)
+      lg.polygon("fill", -0.96, handY - 0.29, -0.91, handY - 0.57, -0.73, handY - 0.36, -0.87, handY - 0.19)
+    end
+    lg.pop()
+
+    -- Skull staff + charging shadow bolt orb
+    lg.push()
+    lg.translate(e.x, e.y)
+    if aimedStaffPose then
+      lg.translate(0, -8)
+      lg.rotate(aim)
+      lg.scale(R, R)
+    else
+      lg.scale(facing * R, R)
+      lg.translate(0.72, -0.88 + hover)
+      lg.rotate(-PI * 0.5 + 0.08)
+    end
+    local tip = aimedStaffPose and (16 / R) or 0.28
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.19)
+    lg.line(tip - 1.66, 0, tip, 0)
+    lg.setColor(bnr, bng, bnb, mobAlpha)
+    lg.setLineWidth(0.085)
+    lg.line(tip - 1.66, 0, tip, 0)
+    lg.setColor(bnr, bng, bnb, mobAlpha)
+    lg.polygon("fill", tip - 0.23, -0.23, tip + 0.04, -0.34, tip + 0.28, -0.2, tip + 0.3, 0.12, tip + 0.12, 0.23, tip + 0.07, 0.37, tip - 0.12, 0.37, tip - 0.2, 0.16)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.075)
+    lg.polygon("line", tip - 0.23, -0.23, tip + 0.04, -0.34, tip + 0.28, -0.2, tip + 0.3, 0.12, tip + 0.12, 0.23, tip + 0.07, 0.37, tip - 0.12, 0.37, tip - 0.2, 0.16)
+    if aimedStaffPose then
+      lg.setColor(ar, ag, ab, mobAlpha)
+    else
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    end
+    lg.polygon("fill", tip - 0.13, -0.1, tip + 0.01, -0.07, tip - 0.08, 0.05)
+    lg.polygon("fill", tip + 0.1, -0.07, tip + 0.23, -0.1, tip + 0.2, 0.05)
+    if aimedStaffPose then
+      local charge = max(0, min(1, ((e.shadowBoltTimer or 108) - 85) / 46))
+      local orbR = 0.13 + charge * 0.12
+      lg.setColor(189 / 255, 113 / 255, 1, mobAlpha)
+      lg.ellipse("fill", tip, 0, orbR, orbR, 14)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.045)
+      lg.ellipse("line", tip, 0, orbR, orbR, 14)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "GOLEM" then
+    local damage = max(0, 1 - (e.hp or 1) / max(1, e.maxHp or 1))
+    if damage > 0.45 or e.combatState == "WINDUP" then
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.scale(facing * R, R)
+      lg.setColor(1, 154 / 255, 33 / 255, mobAlpha)
+      lg.setLineWidth(0.045 + damage * 0.025)
+      lg.line(-0.23, -0.34, -0.06, -0.08, -0.19, 0.14, 0.02, 0.36)
+      lg.pop()
+      lg.setLineWidth(1)
+    end
+
+  elseif t == "EXPLODER" then
+    local fuse = e.fuseState == "FUSE"
+    local dist = player and sqrt((e.x - player.x) ^ 2 + (e.y - player.y) ^ 2) or 999
+    if fuse or dist < 260 then
+      local urgency = max(0, 1 - dist / 260)
+      local progress = fuse and max(0, min(1, 1 - (e.fuseTimer or 0) / 38)) or 0
+      local pulse = sin(frameCount * (fuse and 0.6 or (0.12 + urgency * 0.3))) * (fuse and 0.07 or 0.025)
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.scale(facing * R, R)
+      if fuse or progress > 0.66 then
+        if progress > 0.66 then
+          lg.setColor(1, 227 / 255, 160 / 255, mobAlpha)
+        else
+          lg.setColor(1, 183 / 255, 78 / 255, mobAlpha)
+        end
+      else
+        lg.setColor(1, 128 / 255, 25 / 255, 0.55 * urgency * mobAlpha)
+      end
+      lg.ellipse("fill", -0.17, 0.07, 0.51 + pulse, 0.57 + pulse, 18)
+      if fuse then
+        lg.setColor(1, 243 / 255, 212 / 255, mobAlpha)
+      else
+        lg.setColor(1, 211 / 255, 139 / 255, 0.65 * urgency * mobAlpha)
+      end
+      lg.ellipse("fill", -0.28, -0.05, 0.25, 0.32, 14)
+
+      -- Burning wick spark
+      local wickTop = -0.97 + progress * 0.19
+      lg.setColor(fuse and 1 or 1, fuse and (progress > 0.66 and 0.92 or 0.72) or 0.55, fuse and 0.35 or 0.12, mobAlpha)
+      lg.polygon("fill", -0.42, wickTop - 0.1, -0.28, wickTop - 0.43 - pulse, -0.1, wickTop - 0.11, -0.25, wickTop + 0.03)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.06)
+      lg.polygon("line", -0.42, wickTop - 0.1, -0.28, wickTop - 0.43 - pulse, -0.1, wickTop - 0.11, -0.25, wickTop + 0.03)
+      lg.pop()
+      lg.setLineWidth(1)
+    end
+
+  elseif t == "SHIELDED" and (e.shieldBlockFlash or 0) > 0 then
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    lg.setColor(BONE_R, BONE_G, BONE_B, mobAlpha)
+    lg.setLineWidth(0.16)
+    lg.line(0.68, -0.94, 1.07, -0.77, 1.02, 0.63, 0.61, 1.03)
+    lg.pop()
+    lg.setLineWidth(1)
+    e.shieldBlockFlash = max(0, e.shieldBlockFlash - 1)
+  end
+end
+
+-- Live procedural parts for all 16 Minibosses (eye tracking, spiral arms, lasers, jets, flashes)
+local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
+  local lg = love.graphics
+  local t = e.baseType
+  local R = e.radius or 24
+  local facing = e.facing or 1
+  local wind = e.actionState == "WINDUP"
+  local strike = e.actionState == "STRIKE"
+  local cast = wind or strike
+  local aim = e.aimAngle or ((facing < 0) and PI or 0)
+  local localAim = getRelativeAimAngle(aim, facing)
+
+  if t == "CHAOS_HERALD" then
+    local br, bg, bb, sr, sg, sb, ar, ag, ab, bnr, bng, bnb = getLivePalette(
+      e,
+      e.enraged and "#dc303e" or "#b91d32",
+      "#410f26",
+      e.enraged and "#ff8b66" or "#ff4757"
+    )
+    local spiral = cast and (e.currentSkill == "CHAOS_SPIRAL")
+    local slam = cast and (e.currentSkill == "APOCALYPSE_SLAM")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    if spiral then
+      -- Draw full body + 4/6 spinning spiral arms + tracking cyclops eye
+      local wave = sin(frameCount * 0.1) * 0.035
+      for _, side in ipairs({ -1, 1 }) do
+        lg.setColor(sr, sg, sb, mobAlpha)
+        lg.polygon("fill", side * 0.16, 0.36, side * 0.62, 0.35, side * 0.83, 0.8 + wave, side * 0.41, 0.74, side * 0.28, 1.03, side * 0.06, 0.88)
+        lg.polygon("fill", side * 0.31, -0.58, side * 0.49, -1.12, side * 1.1, -1.36, side * 0.83, -0.87, side * 0.53, -0.51)
+        lg.setColor(br, bg, bb, mobAlpha)
+        lg.polygon("fill", side * 0.57, -0.96, side * 1.1, -1.36, side * 0.83, -0.87)
+      end
+      local count = e.enraged and 6 or 4
+      local spin = e.spiralAngle or (frameCount * 0.15)
+      for i = 0, count - 1 do
+        lg.push()
+        lg.rotate(getRelativeAimAngle(spin + i * TAU / count, facing))
+        lg.setColor(sr, sg, sb, mobAlpha)
+        lg.polygon("fill", 0.41, -0.16, 0.83, -0.33, 1.25, -0.1, 1.38, 0.08, 1.06, 0.05, 0.75, -0.1, 0.45, 0.18)
+        lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+        lg.setLineWidth(0.075)
+        lg.polygon("line", 0.41, -0.16, 0.83, -0.33, 1.25, -0.1, 1.38, 0.08, 1.06, 0.05, 0.75, -0.1, 0.45, 0.18)
+        lg.setColor(ar, ag, ab, mobAlpha)
+        lg.polygon("fill", 1.08, -0.12, 1.35, 0, 1.12, 0.12)
+        lg.pop()
+      end
+      lg.setColor(br, bg, bb, mobAlpha)
+      lg.polygon("fill", -0.51, -0.68, 0, -0.9, 0.56, -0.65, 0.73, -0.14, 0.43, 0.48, 0, 0.68, -0.46, 0.48, -0.72, -0.09)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.075)
+      lg.polygon("line", -0.51, -0.68, 0, -0.9, 0.56, -0.65, 0.73, -0.14, 0.43, 0.48, 0, 0.68, -0.46, 0.48, -0.72, -0.09)
+      lg.setColor(sr, sg, sb, mobAlpha)
+      lg.polygon("fill", -0.46, -0.54, -0.08, -0.77, -0.19, 0.17, -0.4, 0.42, -0.6, -0.05)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.polygon("fill", -0.21, 0.3, 0.01, 0.4, 0.29, 0.27, 0.14, 0.53, -0.09, 0.52)
+    end
+    -- Live tracking cyclops eye
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.polygon("fill", -0.35, -0.22, -0.08, -0.5, 0.22, -0.42, 0.47, -0.16, 0.19, 0.1, -0.14, 0.12)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.065)
+    lg.polygon("line", -0.35, -0.22, -0.08, -0.5, 0.22, -0.42, 0.47, -0.16, 0.19, 0.1, -0.14, 0.12)
+    local px = 0.045 + cos(localAim) * 0.075
+    local py = -0.16 + sin(localAim) * 0.075
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.polygon("fill", px, py - 0.23, px + 0.065, py, px, py + 0.23, px - 0.065, py)
+    if slam and wind then
+      lg.setColor(ar, ag, ab, mobAlpha)
+      lg.setLineWidth(0.075)
+      lg.line(-0.91, -0.77, 0, -1.02, 0.92, -0.77)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "ARTILLERY_MECH" then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#345bd2", "#17274e", e.enraged and "#ff4757" or "#00dfe7")
+    if wind or strike then
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.rotate(aim)
+      lg.scale(R, R)
+      if wind and (e.currentSkill == "SIEGE_BURST" or e.currentSkill == "BARRAGE") then
+        lg.setColor(ar, ag, ab, mobAlpha)
+        lg.setLineWidth(0.055)
+        drawDashedLine(1.35, 0, 2.25, 0, 0.2, 0.12)
+      elseif wind and e.currentSkill == "MISSILE_BARRAGE" then
+        lg.setColor(ar, ag, ab, mobAlpha)
+        lg.polygon("fill", -0.45, -0.12, -0.63, -0.42, -0.81, -0.12)
+      elseif strike then
+        local by = (e.lastFiredBarrel == "LOWER") and 0.23 or -0.23
+        lg.setColor(ar, ag, ab, mobAlpha)
+        lg.polygon("fill", 1.15, by - 0.14, 1.56, by, 1.15, by + 0.14)
+      end
+      lg.pop()
+      lg.setLineWidth(1)
+    end
+
+  elseif t == "FIRE_INCINERATOR" then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#d35400", "#552617", e.enraged and "#ff4757" or "#ffd32a")
+    if e.isFlamethrowing or (e.currentSkill == "STEAM_PURGE" and cast) then
+      lg.push()
+      lg.translate(e.x, e.y)
+      if e.currentSkill == "STEAM_PURGE" and cast then
+        local rise = wind and (0.14 + 0.23 * (e.castProgress or 0.5)) or 0.57
+        lg.push()
+        lg.scale(facing * R, R)
+        lg.setColor(ar, ag, ab, mobAlpha)
+        lg.polygon("fill", -0.58, -1.39, -0.7, -1.51 - rise, -0.45, -1.44 - rise, -0.24, -1.58 - rise, -0.28, -1.39)
+        lg.pop()
+      end
+      if e.isFlamethrowing then
+        lg.rotate(aim)
+        lg.scale(R, R)
+        local length = 0.42 + 0.1 * sin(frameCount * 0.42)
+        lg.setColor(ar, ag, ab, mobAlpha)
+        lg.polygon("fill", 1.1, -0.18, 1.32, -0.13, 1.27, -0.26, 1.1 + length, 0, 1.29, 0.22, 1.3, 0.1, 1.1, 0.18)
+      end
+      lg.pop()
+    end
+
+  elseif t == "BLOOD_GARGOYLE" and not e.isStoneForm and cast and e.currentSkill == "BLOOD_VOLLEY" then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#53677c", "#202d42", e.enraged and "#ff5263" or "#ff1744")
+    lg.push()
+    lg.translate(e.x, e.y - (e.elevZ or 0))
+    lg.rotate(aim)
+    lg.scale(R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.ellipse("fill", 0.58, 0, wind and (0.12 + 0.13 * (e.castProgress or 0.5)) or 0.3, 0.15, 12)
+    lg.pop()
+
+  elseif t == "VOID_PRECURSOR" and (cast or e.currentSkill == "VORTEX" or e.currentSkill == "EVENT_HORIZON") then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#8e44ad", "#28133f", e.enraged and "#ff4757" or "#dd70ff")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.rotate(e.beamAngle or aim)
+    lg.scale(R, R)
+    local r = wind and (0.2 + 0.09 * (e.castProgress or 0.5)) or (strike and 0.32 or 0.23)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.ellipse("fill", 0.68, 0, r, r, 14)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.setLineWidth(0.075)
+    lg.ellipse("line", 0.68, 0, r, r, 14)
+    if wind then
+      lg.setLineWidth(0.055)
+      lg.line(1.03, 0, 1.9, 0)
+    elseif strike then
+      lg.polygon("fill", 0.95, -0.15, 1.75, 0, 0.95, 0.15)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "SIEGE_CAPTAIN" and strike then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#b71540", "#4a1427", e.enraged and "#ff4757" or "#ffd32a")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.rotate(aim)
+    lg.scale(R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.polygon("fill", 1.05, -0.21, 1.48, 0, 1.05, 0.21)
+    lg.pop()
+
+  elseif t == "HIGH_OCCULTIST" and cast then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#6c28aa", "#27083f", e.enraged and "#ff4757" or "#e056fd")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.rotate(aim)
+    lg.scale(R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    if wind then
+      lg.setLineWidth(0.075)
+      lg.line(1.28, -0.18, 1.56, 0, 1.28, 0.18)
+    else
+      lg.polygon("fill", 1.25, -0.17, 1.71, 0, 1.25, 0.17)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "PHALANX_LEADER" and ((e.shieldBlockFlash or 0) > 0 or (wind and e.currentSkill ~= "SPEAR_THRUST")) then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#8295ad", "#25344d", e.enraged and "#ff4757" or "#f1c40f")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.setLineWidth(0.14)
+    lg.line(0.87, -0.55, 0.9, 0.56)
+    lg.pop()
+    lg.setLineWidth(1)
+    if (e.shieldBlockFlash or 0) > 0 then e.shieldBlockFlash = max(0, e.shieldBlockFlash - 1) end
+
+  elseif t == "ZOMBIE_ALPHA" and cast and e.currentSkill == "HOWL" then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#318652", "#103c2b", e.enraged and "#ff4757" or "#4cff84")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.setLineWidth(0.075)
+    lg.arc("line", "open", 0.47, -0.16, 0.43 + 0.1 * (e.castProgress or 0.5), -0.65, 0.65, 14)
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "SEISMIC_SMASHER" and strike then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#587dae", "#243b5d", e.enraged and "#ff4757" or "#ffb425")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.setLineWidth(0.11)
+    lg.line(0.24, 0.91, 0.62, 0.96, 1.12, 0.89)
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif (t == "SPECTRAL_STALKER" or t == "QUANTUM_SLICER") and strike then
+    local accent = (t == "QUANTUM_SLICER") and (e.enraged and "#ff4757" or "#ed65ff") or (e.enraged and "#ff4757" or "#00e5d4")
+    local ar, ag, ab = hexToRgb(accent)
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.setLineWidth(0.075)
+    if t == "QUANTUM_SLICER" then
+      lg.line(-0.98, -0.56, 0.16, -0.9, 1.14, -0.33)
+    else
+      lg.line(0.61, -0.73, 1.05, -0.35, 1.17, 0.13)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "BROOD_MATRIARCH" and cast and e.currentSkill == "ACID_SPIT" then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#008e91", "#003c45", e.enraged and "#ff4757" or "#39f0bc")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.rotate(aim)
+    lg.scale(R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.ellipse("fill", 0.87, 0, 0.12 + 0.08 * (e.castProgress or 0.5), 0.13, 12)
+    lg.pop()
+
+  elseif t == "MOBILE_HIVE" and cast then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#16a085", "#06483e", e.enraged and "#ff4757" or "#baff36")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    if e.currentSkill == "SMOG_CLOUD" then
+      lg.polygon("fill", -0.27, 0.7, -0.18, 0.97, 0, 0.87, 0.17, 1.07, 0.29, 0.74)
+    elseif strike then
+      lg.setLineWidth(0.07)
+      lg.line(1.04, -0.19, 1.26, 0, 1.04, 0.19)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "RUNIC_WARDEN" and cast then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#207ec2", "#142f57", e.enraged and "#ff4757" or "#00e5ed")
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    lg.setColor(ar, ag, ab, mobAlpha)
+    lg.setLineWidth(strike and 0.11 or (0.055 + 0.04 * (e.castProgress or 0.5)))
+    if e.currentSkill == "RUNIC_CAGE" then
+      local lift = wind and -0.22 or 0
+      lg.line(-0.91, -0.32 + lift, -0.91, -0.69 + lift, -0.65, -0.85 + lift)
+      lg.line(0.91, -0.32 + lift, 0.91, -0.69 + lift, 0.65, -0.85 + lift)
+    else
+      lg.polygon("line", -0.41, -0.47, 0.41, -0.47, 0.48, 0.22, 0, 0.72, -0.48, 0.22)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+  end
+end
+
+local function resolveDyingFrame(de)
+  local t = de.baseType or "ZOMBIE"
+  if de.isMiniBoss then
+    local tIdx = mbQuadIndex[t]
+    local pose = (t == "BLOOD_GARGOYLE" and de.isStoneForm) and "STONE" or "CHASE"
+    local pMap = tIdx and (tIdx[pose] or tIdx.CHASE)
+    local f = (pMap and pMap[0]) or mbQuads["ZOMBIE_ALPHA:CHASE:0"]
+    return f, f and ((f.page == 1) and mbImg1 or mbImg2) or nil
+  end
+  if t == "CURSED_CHEST" then
+    local f = mobQuads["CURSED_CHEST:CHASE:0"] or mobQuads["CURSED_CHEST:SLEEP:0"]
+    return f, f and ((f.page == 1) and mobImg1 or mobImg2) or nil
+  end
+  if t == "ZOMBIE" then
+    local vIdx = mobQuadIndex.ZOMBIE
+    local vTag = (de.variant or 0) % 4
+    local varMap = vIdx and (vIdx["v" .. vTag] or vIdx.v0)
+    local f = (varMap and varMap.CHASE and varMap.CHASE[0]) or mobQuads["ZOMBIE:v0:CHASE:0"]
+    return f, f and ((f.page == 1) and mobImg1 or mobImg2) or nil
+  end
+  local tIdx = mobQuadIndex[t]
+  local f = (tIdx and tIdx.CHASE and tIdx.CHASE[0]) or mobQuads["ZOMBIE:v0:CHASE:0"]
+  return f, f and ((f.page == 1) and mobImg1 or mobImg2) or nil
+end
+
+function M.draw(world, player, cam, frameCount, interleaveOpts)
+  if not initialized then M.init() end
+  if not world then return end
+  local mobAlpha = deathAnimation.getMobFadeAlpha(world)
+  if mobAlpha <= 0.001 then return end
+  local lg = love.graphics
+  local fc = frameCount or 0
+  local enemies = world.enemies or {}
+
+  local pad = 160
+  local minX = (cam and cam.x or ((player and player.x or 0) - 640)) - pad
+  local maxX = minX + (cam and cam.camViewW or 1280) + pad * 2
+  local minY = (cam and cam.y or ((player and player.y or 0) - 360)) - pad
+  local maxY = minY + (cam and cam.camViewH or 720) + pad * 2
+
+  mobBatch1:clear()
+  mobBatch1Flash:clear()
+  mobBatch2:clear()
+  mobBatch2Flash:clear()
+  mbBatch1:clear()
+  mbBatch1Flash:clear()
+  mbBatch2:clear()
+  mbBatch2Flash:clear()
+
+  local qCfg = graphicsQuality.config()
+  local visibleList = visibleScratch
+  for vi = #visibleList, 1, -1 do visibleList[vi] = nil end
+  local teleState = { count = 0, max = qCfg.maxTelegraphs or MAX_TELEGRAPH_RENDERS_PER_FRAME }
+
+  -- Pass 1A: Gather visible entities & batch grounded contact shadows (1 GPU draw call)
+  local drawShadows = qCfg.enableMobShadows
+  shadowBatch:clear()
+  for i = 1, #enemies do
+    local e = enemies[i]
+    if e and not e.dead and (e.hp > 0 or (e.isFinalBoss and e.actionState == "DEATH_COLLAPSE")) then
+      if e.isBoss then
+        visibleList[#visibleList + 1] = e
+      elseif not e.isBossSubTarget and e.x >= minX and e.x <= maxX and e.y >= minY and e.y <= maxY then
+        visibleList[#visibleList + 1] = e
+        if drawShadows or e.isMiniBoss or e.isElite then
+          local hideStalkerShadow = (e.baseType == "STALKER")
+            and (e.stalkerState == "BURROW_SPAWN" or e.stalkerState == "TUNNEL_TELEGRAPH" or e.stalkerState == "TUNNEL_CHASE" or e.dashState == "aim")
+          if not hideStalkerShadow then
+            local er = e.radius or 14
+            local isFlying = (e.baseType == "BAT" or e.baseType == "NECRO" or e.baseType == "VAMPIRE_GARGOYLE")
+            local shadowBob = (e.baseType == "BAT") and (sin(fc * 0.42) * 1.2) or 0
+            local shadowR = (e.baseType == "ZOMBIE") and (er * 1.38) or er
+            local shadowY = e.y + shadowR * (isFlying and 0.95 or 0.8) + shadowBob
+            local jumpAlt = max(0, (e.jumpZ or 0) + (((e.baseType == "BLOOD_GARGOYLE" or e.baseType == "VAMPIRE_GARGOYLE") and (e.elevZ or 0) > 0) and e.elevZ or 0))
+            local altRatio = min(1, jumpAlt / 28)
+            local shadowScale = max(0.45, 1 - altRatio * 0.38)
+            local shadowRx = max(2.2, (shadowR * (isFlying and 0.7 or 0.85) - shadowBob * 0.5) * shadowScale)
+            local shadowRy = shadowRx * 0.38
+            shadowBatch:add(e.x, shadowY, 0, shadowRx / 30, shadowRy / 14, 32, 16)
+          end
+        end
+      end
+    end
+  end
+  if shadowBatch:getCount() > 0 then
+    lg.setColor(0, 0, 0, 0.32 * mobAlpha)
+    lg.draw(shadowBatch)
+  end
+
+  -- Pass 1B: Render procedural dying enemies BELOW live enemies (renderer.js:1216)
+  local dying = world.dyingEnemies or {}
+  if #dying > 0 then
+    local vLeft = (cam and cam.x) or minX
+    local vTop = (cam and cam.y) or minY
+    local vRight = vLeft + ((cam and cam.camViewW) or 1280)
+    local vBottom = vTop + ((cam and cam.camViewH) or 720)
+    local prevShader = nil
+    for i = 1, #dying do
+      local de = dying[i]
+      if de then
+        local er = de.radius or 14
+        local margin = er * 6 + (de.deathJumpZ or 0) + 32
+        if de.x + margin >= vLeft and de.x - margin <= vRight and de.y + margin >= vTop and de.y - margin <= vBottom then
+          local t = enemyDeaths.getProgress(de)
+          enemyDeaths.drawDeathResidue(de, t, mobAlpha)
+
+          if de.baseType == "VAMPIRE_GARGOYLE" then
+            if prevShader ~= nil then
+              lg.setShader()
+              prevShader = nil
+            end
+            vampireGargoyleRenderer.drawDying(de, t, mobAlpha)
+          else
+            local f, img = resolveDyingFrame(de)
+            if f and img then
+              local bodyFade = max(0, 1 - max(0, (t - 0.75) / 0.25))
+              local jumpFade = max(0, 1 - t / 0.35)
+              local facing = de.facing or 1
+              lg.push()
+              lg.translate(de.x, de.y - (de.deathJumpZ or 0) * jumpFade)
+              lg.scale(facing, 1)
+              if de.rot and de.rot ~= 0 then lg.rotate(de.rot) end
+
+              if de.isMiniBoss then
+                enemyDecorators.drawDyingThreatGlyph(0, 0, er, t, bodyFade * mobAlpha)
+              end
+
+              if de.isCrawler then
+                lg.scale(facing, 1)
+                lg.rotate(de.moveAngle or de.leapAngle or de.dashAngle or de.aimAngle or (facing < 0 and PI or 0))
+              end
+
+              local collapseAlpha, useFlash = enemyDeaths.applyCollapseTransform(de, t)
+              local finalAlpha = bodyFade * collapseAlpha * mobAlpha
+              if finalAlpha > 0.005 then
+                if useFlash and prevShader ~= hitFlashShader then
+                  lg.setShader(hitFlashShader)
+                  hitFlashShader:send("u_flash", 1.0)
+                  prevShader = hitFlashShader
+                elseif not useFlash and prevShader ~= nil then
+                  lg.setShader()
+                  prevShader = nil
+                end
+                lg.setColor(1, 1, 1, finalAlpha)
+                local baseScale = (er / f.baseRadius) / f.scaleFactor
+                lg.draw(img, f.quad, 0, 0, 0, baseScale, baseScale, f.ox, f.oy)
+              end
+              lg.pop()
+            end
+          end
+        end
+      end
+    end
+    if prevShader ~= nil then lg.setShader() end
+  end
+
+  local theme = (interleaveOpts and interleaveOpts.theme) or world.arenaTheme
+  local structs, structCount = nil, 0
+  local useInterleave = (interleaveOpts ~= nil) and arenaObstacles.isThemeEnabled(theme)
+  if useInterleave then
+    structs, structCount = arenaObstacles.getVisibleStructures(theme, cam)
+    if structCount <= 0 then
+      useInterleave = false
+    end
+  end
+
+  local function drawEnemyDecorAndQueueBatch(e)
+    if e.isBoss or e.isBossPlaceholder then return end
+    local er = e.radius or 14
+
+    -- Exact enemyDecorators attack telegraph (cone + 360° ring + STRIKE white slash)
+    enemyDecorators.drawEnemyAttackTelegraph(e, player, fc, mobAlpha, teleState)
+
+    -- Miniboss subtle ground elliptical threatGlyph
+    local emergeAlpha = getEmergeAlpha(e)
+    if e.isMiniBoss and emergeAlpha > 0.05 then
+      enemyDecorators.drawThreatGlyph(e.x, e.y, er, e.enraged, mobAlpha * emergeAlpha)
+    end
+
+    -- Stalker subterranean ambush FX (curved dirt/sand trail, tremor mound, 600ms emerge, invincible lunge)
+    local isStalker = (e.baseType == "STALKER")
+    local stalkerHidden = false
+    local stalkerScaleX, stalkerScaleY, stalkerOffX, stalkerOffY = 1, 1, 0, 0
+    if isStalker then
+      if (e.landingSplashTimer or 0) > 0 or e.leapState == "windup" or (e.emergeTimer or 0) > 0 or (e.isCharging and (e.chargeWindupTimer or 0) > 0) then
+        enemyDecorators.drawCommonEnemyGroundDecorations(e, fc, mobAlpha)
+      end
+      drawStalkerSubterraneanFX(e, world, fc, mobAlpha)
+      local st = e.stalkerState
+      if not st then
+        if e.dashState == "aim" then stalkerHidden = true end
+      elseif st == "BURROW_SPAWN" or st == "TUNNEL_TELEGRAPH" or st == "TUNNEL_CHASE" then
+        stalkerHidden = true
+      elseif st == "EMERGE_WINDUP" then
+        local wMax = max(1, e.stalkerWindupMax or 36)
+        local p = min(1, max(0, 1 - (e.stalkerTimer or 0) / wMax))
+        local sc = 0.35 + 0.72 * p
+        stalkerScaleX, stalkerScaleY = sc, sc
+        stalkerOffX = sin(fc * 1.6) * 2.2
+        stalkerOffY = (1 - p) * 9
+      elseif st == "LUNGE" then
+        stalkerScaleX, stalkerScaleY = 1.24, 0.84
+      elseif st == "BURROW_DOWN" then
+        local sc = max(0.15, min(1, (e.stalkerTimer or 0) / max(1, e.stalkerBurrowDownMax or 24)))
+        stalkerScaleX, stalkerScaleY = sc, sc
+        stalkerOffY = (1 - sc) * 6
+      end
+    end
+
+    if not stalkerHidden then
+      if not isStalker and ((e.emergeTimer or 0) > 0 or (not e.isMiniBoss and ((e.landingSplashTimer or 0) > 0 or e.leapState == "windup" or (e.isCharging and (e.chargeWindupTimer or 0) > 0)))) then
+        enemyDecorators.drawCommonEnemyGroundDecorations(e, fc, mobAlpha)
+      end
+
+      -- Forge Pyreguard 115px flame cone indicator under body
+      if e.baseType == "FORGE_PYREGUARD" and (e.flameState == "aim" or e.flameState == "firing") then
+        local aim = e.flameAngle or e.aimAngle or (((e.facing or 1) < 0) and PI or 0)
+        local aiming = e.flameState == "aim"
+        lg.setColor(1, 133 / 255, 31 / 255, (aiming and 0.18 or 0.55) * mobAlpha)
+        lg.arc("fill", e.x, e.y, 115, aim - 0.52, aim + 0.52, 20)
+        if aiming then
+          lg.setColor(1, 133 / 255, 31 / 255, mobAlpha)
+          lg.setLineWidth(0.065 * er)
+          lg.arc("line", e.x, e.y, 115, aim - 0.52, aim + 0.52, 20)
+          lg.setLineWidth(1)
+        end
+      end
+
+      local skipBatch = (e.baseType == "VAMPIRE_GARGOYLE")
+        or (e.baseType == "CHAOS_HERALD" and e.currentSkill == "CHAOS_SPIRAL"
+          and (e.actionState == "WINDUP" or e.actionState == "STRIKE"))
+
+      if not skipBatch then
+        local isFlash = (e.hitFlash or 0) > 0
+        local facing = e.facing or 1
+        local rot = 0
+        local xOff, yOff, kRot, stretchX, stretchY = enemyDecorators.computeKinematicDeformation(e, kragdorUlt.CFG)
+        rot = kRot
+        if isStalker then
+          xOff = xOff + stalkerOffX
+          yOff = yOff + stalkerOffY
+          stretchX = stretchX * stalkerScaleX
+          stretchY = stretchY * stalkerScaleY
+        end
+        if e.baseType == "BLOOD_GARGOYLE" and (e.elevZ or 0) > 0 then
+          yOff = yOff - e.elevZ
+        end
+        if e.isCrawler then
+          rot = e.moveAngle or e.leapAngle or e.dashAngle or e.aimAngle or (facing < 0 and PI or 0)
+          facing = 1
+        end
+
+        if e.baseType == "SPLITTER_MINI" and (e.jumpZ or 0) > 0 then
+          enemyDecorators.drawSplitterMiniJumpTrail(e, mobAlpha)
+        end
+
+        local entityAlpha = emergeAlpha
+        if e.baseType == "MIRROR_BANSHEE" and e.isDecoy then
+          entityAlpha = entityAlpha * (0.42 / 0.92)
+        elseif e.baseType == "SPECTRAL_STALKER" and e.isStealthed then
+          entityAlpha = entityAlpha * 0.42
+        end
+
+        if entityAlpha > 0.005 then
+          if e.isMiniBoss then
+            local f = resolveMinibossFrame(e, fc)
+            local baseScale = (er / f.baseRadius) / f.scaleFactor
+            local batch
+            if f.page == 1 then
+              batch = isFlash and mbBatch1Flash or mbBatch1
+            else
+              batch = isFlash and mbBatch2Flash or mbBatch2
+            end
+            batch:setColor(1, 1, 1, entityAlpha)
+            batch:add(f.quad, e.x + xOff, e.y + yOff, rot, baseScale * facing * stretchX, baseScale * stretchY, f.ox, f.oy)
+          else
+            local useSplit = (e.baseType == "SHOOTER" or e.baseType == "NECRO")
+            local f = resolveMobFrame(e, fc, useSplit)
+            local baseScale = (er / f.baseRadius) / f.scaleFactor
+            local batch
+            if f.page == 1 then
+              batch = isFlash and mobBatch1Flash or mobBatch1
+            else
+              batch = isFlash and mobBatch2Flash or mobBatch2
+            end
+            batch:setColor(1, 1, 1, entityAlpha)
+            batch:add(f.quad, e.x + xOff, e.y + yOff, rot, baseScale * facing * stretchX, baseScale * stretchY, f.ox, f.oy)
+          end
+        end
+      end
+    end
+  end
+
+  local function drawEnemyLiveAndOverlay(e)
+    if e.isBoss then
+      bossRegistry.drawBoss(e, fc, world)
+      return
+    end
+    local emergeAlpha = getEmergeAlpha(e)
+    if emergeAlpha > 0.05 then
+      local liveAlpha = mobAlpha * emergeAlpha
+      if e.isMiniBoss then
+        drawMinibossLiveLayer(e, fc, liveAlpha)
+      elseif e.baseType == "VAMPIRE_GARGOYLE" then
+        vampireGargoyleRenderer.draw(e, fc, liveAlpha)
+      elseif not (e.baseType == "STALKER" and e.dashState == "aim") then
+        drawCommonLiveLayer(e, player, fc, liveAlpha)
+      end
+      enemyDecorators.drawEnemyStatusOverlays(e, fc, liveAlpha)
+      if e.isMiniBoss and not e.isBossPlaceholder then
+        enemyDecorators.drawMiniBossHpOverlay(e, liveAlpha)
+      end
+    end
+  end
+
+  local function flushQueuedBatches(liveCount)
+    lg.setShader()
+    lg.setColor(1, 1, 1, mobAlpha)
+    if mobBatch1:getCount() > 0 then lg.draw(mobBatch1); mobBatch1:clear() end
+    if mobBatch2:getCount() > 0 then lg.draw(mobBatch2); mobBatch2:clear() end
+    if mbBatch1:getCount() > 0 then lg.draw(mbBatch1); mbBatch1:clear() end
+    if mbBatch2:getCount() > 0 then lg.draw(mbBatch2); mbBatch2:clear() end
+    if mobBatch1Flash:getCount() + mobBatch2Flash:getCount() + mbBatch1Flash:getCount() + mbBatch2Flash:getCount() > 0 then
+      lg.setShader(hitFlashShader)
+      hitFlashShader:send("u_flash", 1.0)
+      lg.setColor(1, 1, 1, mobAlpha)
+      if mobBatch1Flash:getCount() > 0 then lg.draw(mobBatch1Flash); mobBatch1Flash:clear() end
+      if mobBatch2Flash:getCount() > 0 then lg.draw(mobBatch2Flash); mobBatch2Flash:clear() end
+      if mbBatch1Flash:getCount() > 0 then lg.draw(mbBatch1Flash); mbBatch1Flash:clear() end
+      if mbBatch2Flash:getCount() > 0 then lg.draw(mbBatch2Flash); mbBatch2Flash:clear() end
+      lg.setShader()
+    end
+    if liveCount and liveCount > 0 then
+      for li = 1, liveCount do
+        drawEnemyLiveAndOverlay(inlineLiveScratch[li])
+        inlineLiveScratch[li] = nil
+      end
+      lg.setShader()
+    end
+    lg.setColor(1, 1, 1, 1)
+  end
+
+  if useInterleave then
+    -- Pass 1C..4 Interleaved 2.5D Y-Sort: Player + ALL Mobs + Structures sorted by ground baseY
+    -- Flying mobs sort at 1e9 so they always fly cleanly ABOVE trees and tombs!
+    local total = 0
+    for i = 1, structCount do
+      local s = structs[i]
+      total = total + 1
+      local slot = interleaveScratch[total]
+      if not slot then slot = {}; interleaveScratch[total] = slot end
+      slot.kind = 1 -- structure
+      slot.sortY = s.baseY
+      slot.tie = i
+      slot.ref = s
+    end
+    for i = 1, #visibleList do
+      local e = visibleList[i]
+      total = total + 1
+      local slot = interleaveScratch[total]
+      if not slot then slot = {}; interleaveScratch[total] = slot end
+      slot.kind = 2 -- enemy
+      slot.sortY = (FLYING_SORT_TYPES[e.baseType] or (e.leapState == "jumping")) and 1e9 or ((e.y or 0) + (e.radius or 14) * 0.45)
+      slot.tie = 100000 + i
+      slot.ref = e
+    end
+    if player and interleaveOpts.drawPlayerFn then
+      total = total + 1
+      local slot = interleaveScratch[total]
+      if not slot then slot = {}; interleaveScratch[total] = slot end
+      slot.kind = 3 -- player
+      slot.sortY = (player.y or 0) + (player.radius or 14) * 0.55
+      slot.tie = 200000
+      slot.ref = player
+    end
+    for i = total + 1, #interleaveScratch do interleaveScratch[i] = nil end
+    if total > 1 then table.sort(interleaveScratch, sortDrawItems) end
+
+    local liveN = 0
+    for i = 1, total do
+      local item = interleaveScratch[i]
+      if item.kind == 2 then
+        local e = item.ref
+        drawEnemyDecorAndQueueBatch(e)
+        liveN = liveN + 1
+        inlineLiveScratch[liveN] = e
+      elseif item.kind == 1 then
+        if liveN > 0 then
+          flushQueuedBatches(liveN)
+          liveN = 0
+        end
+        structureRenderer.drawStructure(item.ref, theme, 1.0)
+      else
+        if liveN > 0 then
+          flushQueuedBatches(liveN)
+          liveN = 0
+        end
+        interleaveOpts.drawPlayerFn()
+      end
+    end
+    if liveN > 0 then
+      flushQueuedBatches(liveN)
+    end
+    lg.setColor(1, 1, 1, 1)
+    return
+  end
+
+  -- Fast single-flush path (Boss arenas / no visible structures)
+  for i = 1, #visibleList do
+    drawEnemyDecorAndQueueBatch(visibleList[i])
+  end
+
+  -- Pass 2: Draw normal SpriteBatches (NO shader switch between them!)
+  lg.setShader()
+  lg.setColor(1, 1, 1, mobAlpha)
+  lg.draw(mobBatch1)
+  lg.draw(mobBatch2)
+  lg.draw(mbBatch1)
+  lg.draw(mbBatch2)
+
+  -- Pass 3: Single hitflash shader switch for ALL flashing enemies
+  if mobBatch1Flash:getCount() + mobBatch2Flash:getCount() + mbBatch1Flash:getCount() + mbBatch2Flash:getCount() > 0 then
+    lg.setShader(hitFlashShader)
+    hitFlashShader:send("u_flash", 1.0)
+    lg.setColor(1, 1, 1, mobAlpha)
+    lg.draw(mobBatch1Flash)
+    lg.draw(mobBatch2Flash)
+    lg.draw(mbBatch1Flash)
+    lg.draw(mbBatch2Flash)
+    lg.setShader()
+  end
+
+  -- Pass 4: Procedural Bosses + Live Entity Overlays + Status Overlays + Miniboss Suspended HUD
+  for i = 1, #visibleList do
+    drawEnemyLiveAndOverlay(visibleList[i])
+  end
+
+  lg.setColor(1, 1, 1, 1)
+end
+
+-- Inspection sheet rendering all 25 common mobs + all 16 minibosses cleanly side-by-side
+function M.drawAtlasInspectionSheet(screenW, screenH, frameCount)
+  if not initialized then M.init() end
+  local lg = love.graphics
+
+  lg.setColor(0.05, 0.05, 0.08, 1)
+  lg.rectangle("fill", 0, 0, screenW, screenH)
+
+  local commonList = {
+    "ZOMBIE", "BAT", "SHIELDED", "GOLEM", "EXPLODER",
+    "NECRO", "SHOOTER", "STALKER", "SPLITTER", "SPLITTER_MINI",
+    "TRAIL_CRAWLER", "CRYPT_WEAVER", "CHAIN_FLAYER", "BASALT_GARGOYLE", "TOLL_BELLRINGER",
+    "PLAGUE_APOTHECARY", "RUNE_SCRIBE", "FORGE_PYREGUARD", "MAIDEN_THORNS", "MIRROR_BANSHEE",
+    "DULLAHAN_VANGUARD", "SNIPER_CULTIST", "VOID_SCAVENGER", "GRAVE_GORGON", "CURSED_CHEST"
+  }
+  local mbList = {
+    "ZOMBIE_ALPHA", "PHALANX_LEADER", "SEISMIC_SMASHER", "RUST_COLOSSUS",
+    "BLOOD_GARGOYLE", "SPECTRAL_STALKER", "QUANTUM_SLICER", "ARTILLERY_MECH",
+    "FIRE_INCINERATOR", "SIEGE_CAPTAIN", "BROOD_MATRIARCH", "MOBILE_HIVE",
+    "HIGH_OCCULTIST", "RUNIC_WARDEN", "VOID_PRECURSOR", "CHAOS_HERALD"
+  }
+
+  local step = floor(((frameCount or 0) * 0.14) % 4)
+  mobBatch1:clear()
+  mobBatch2:clear()
+  mbBatch1:clear()
+  mbBatch2:clear()
+
+  lg.setColor(0.96, 0.78, 0.25, 1)
+  lg.print("25 COMMON ENEMY ARCHETYPES (GPU SPRITEBATCH + MIPMAPS)", 24, 14)
+  lg.print("16 MINIBOSS ARCHETYPES (2-PAGE GPU SPRITEBATCH + THREAT GLYPH)", 24, floor(screenH * 0.56))
+
+  local cols = 9
+  local cellW = (screenW - 48) / cols
+  local cellH = (screenH * 0.48) / 3
+  for i, tKey in ipairs(commonList) do
+    local col = (i - 1) % cols
+    local row = floor((i - 1) / cols)
+    local cx = 24 + col * cellW + cellW * 0.5
+    local cy = 42 + row * cellH + cellH * 0.46
+
+    lg.setColor(1, 1, 1, 0.08)
+    lg.rectangle("line", 24 + col * cellW + 2, 40 + row * cellH + 2, cellW - 4, cellH - 4, 4, 4)
+
+    local k = (tKey == "ZOMBIE") and ("ZOMBIE:v0:CHASE:" .. tostring(step)) or (tKey .. ":CHASE:" .. tostring(step % 4))
+    local f = mobQuads[k] or mobQuads[tKey .. ":CHASE:0"]
+    if f then
+      local s = min(1.05, 42 / (f.baseRadius * f.scaleFactor))
+      local b = (f.page == 1) and mobBatch1 or mobBatch2
+      b:setColor(1, 1, 1, 1)
+      b:add(f.quad, cx, cy, 0, s, s, f.ox, f.oy)
+    end
+    lg.setColor(0.85, 0.88, 0.94, 0.92)
+    lg.printf(tKey:gsub("_", " "), 24 + col * cellW + 4, 40 + (row + 1) * cellH - 18, cellW - 8, "center")
+  end
+
+  local mbCols = 8
+  local mbCellW = (screenW - 48) / mbCols
+  local mbCellH = (screenH * 0.40) / 2
+  local mbTopY = floor(screenH * 0.60)
+  for i, mbKey in ipairs(mbList) do
+    local col = (i - 1) % mbCols
+    local row = floor((i - 1) / mbCols)
+    local cx = 24 + col * mbCellW + mbCellW * 0.5
+    local cy = mbTopY + row * mbCellH + mbCellH * 0.46
+
+    lg.setColor(0.95, 0.65, 0.18, 0.12)
+    lg.rectangle("line", 24 + col * mbCellW + 2, mbTopY + row * mbCellH + 2, mbCellW - 4, mbCellH - 4, 4, 4)
+    enemyDecorators.drawThreatGlyph(cx, cy, 24, i % 3 == 0, 1.0)
+
+    local f = mbQuads[mbKey .. ":CHASE:" .. tostring(step % 2)] or mbQuads[mbKey .. ":CHASE:0"]
+    if f then
+      local s = min(0.88, 50 / (f.baseRadius * f.scaleFactor))
+      local b = (f.page == 1) and mbBatch1 or mbBatch2
+      b:setColor(1, 1, 1, 1)
+      b:add(f.quad, cx, cy, 0, s, s, f.ox, f.oy)
+    end
+    lg.setColor(1.0, 0.85, 0.55, 0.95)
+    lg.printf(mbKey:gsub("_", " "), 24 + col * mbCellW + 4, mbTopY + (row + 1) * mbCellH - 18, mbCellW - 8, "center")
+  end
+
+  lg.setColor(1, 1, 1, 1)
+  lg.draw(mobBatch1)
+  lg.draw(mobBatch2)
+  lg.draw(mbBatch1)
+  lg.draw(mbBatch2)
+end
+
+-- Draw a single Horde mob or Miniboss frame directly for Bestiary / Game Over Dossier preview
+function M.drawPreviewCreature(id, isMiniBoss, cx, cy, targetRadius, frameCount, silhouetteOnly)
+  if not initialized then M.init() end
+  local lg = love.graphics
+  local key = tostring(id)
+  local step = floor((frameCount or 0) * 0.08) % 2
+  local f, img
+  if isMiniBoss then
+    f = mbQuads[key .. ":CHASE:" .. tostring(step)]
+      or mbQuads[key .. ":CHASE:0"]
+    if not f then
+      local idx = mbQuadIndex and mbQuadIndex[key]
+      if idx and idx.CHASE then f = idx.CHASE[0] end
+      if not f and idx then
+        for _, v in pairs(idx) do
+          if type(v) == "table" and v.quad then f = v; break
+          elseif type(v) == "table" and v[0] and v[0].quad then f = v[0]; break end
+        end
+      end
+    end
+    if f then img = (f.page == 1) and mbImg1 or mbImg2 end
+  else
+    if key == "ZOMBIE" then
+      local vIdx = mobQuadIndex.ZOMBIE
+      local varMap = vIdx and (vIdx.v0 or next(vIdx) and select(2, next(vIdx)))
+      f = (varMap and varMap.CHASE and (varMap.CHASE[step] or varMap.CHASE[0]))
+        or mobQuads["ZOMBIE:v0:CHASE:" .. tostring(step)]
+        or mobQuads["ZOMBIE:v0:CHASE:0"]
+    elseif key == "CURSED_CHEST" then
+      -- Always display awake mimic in Bestiary (isAwakeMimic: true)
+      f = mobQuads["CURSED_CHEST:CHASE:" .. tostring(step)]
+        or mobQuads["CURSED_CHEST:CHASE:0"]
+        or mobQuads["CURSED_CHEST:SLEEP:0"]
+    elseif key == "SHOOTER" or key == "NECRO" then
+      f = mobQuads[key .. ":CHASE:" .. tostring(step)]
+        or mobQuads[key .. ":CHASE:0"]
+        or mobQuads[key .. ":BODY:" .. tostring(step)]
+        or mobQuads[key .. ":BODY:0"]
+    else
+      f = mobQuads[key .. ":CHASE:" .. tostring(step)]
+        or mobQuads[key .. ":CHASE:0"]
+    end
+    if not f then
+      local idx = mobQuadIndex[key]
+      if idx then
+        if idx.CHASE and (idx.CHASE[step] or idx.CHASE[0]) then
+          f = idx.CHASE[step] or idx.CHASE[0]
+        elseif idx.BODY and (idx.BODY[step] or idx.BODY[0]) then
+          f = idx.BODY[step] or idx.BODY[0]
+        else
+          for _, v in pairs(idx) do
+            if type(v) == "table" and v.quad then f = v; break
+            elseif type(v) == "table" and v[0] and v[0].quad then f = v[0]; break
+            elseif type(v) == "table" and v.CHASE and v.CHASE[0] then f = v.CHASE[0]; break end
+          end
+        end
+      end
+    end
+    if f then img = (f.page == 1) and mobImg1 or mobImg2 end
+  end
+  if not f or not img then return false end
+
+  local denom = max(1, (f.baseRadius or 14) * (f.scaleFactor or 1))
+  local s = (targetRadius or 28) / denom
+  if silhouetteOnly then
+    lg.setColor(0.06, 0.07, 0.11, 0.92)
+    lg.draw(img, f.quad, cx, cy, 0, s, s, f.ox, f.oy)
+    lg.setColor(1.0, 0.16, 0.22, 0.95)
+    lg.circle("fill", cx - 5, cy - 4, 2.5)
+    lg.circle("fill", cx + 5, cy - 4, 2.5)
+  else
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(img, f.quad, cx, cy, 0, s, s, f.ox, f.oy)
+  end
+  return true
+end
+
+-- Module-level reusable scratch state for stationary attacking creature previews (zero per-frame GC)
+local _attackMock = {}
+local _bossAttackMocks = {}
+local _bossFadeCanvas = nil
+local _emptyTable = {}
+local _bossGauntletsLeft = { x = -62, y = -8, lift = 0, rot = -0.15, grip = 0.15 }
+local _bossGauntletsRight = { x = 62, y = -8, lift = 0, rot = 0.15, grip = 0.15 }
+local _bossGauntlets = { left = _bossGauntletsLeft, right = _bossGauntletsRight }
+
+local MB_PREVIEW_SKILLS = {
+  CHAOS_HERALD      = "CHAOS_SPIRAL",
+  ARTILLERY_MECH    = "SIEGE_BURST",
+  FIRE_INCINERATOR  = "STEAM_PURGE",
+  BLOOD_GARGOYLE    = "BLOOD_VOLLEY",
+  VOID_PRECURSOR    = "VORTEX",
+  ZOMBIE_ALPHA      = "HOWL",
+  BROOD_MATRIARCH   = "ACID_SPIT",
+  RUNIC_WARDEN      = "RUNIC_CAGE",
+  RUST_COLOSSUS     = "BOULDER_TOSS",
+  PHALANX_LEADER    = "SHIELD_BASH",
+  SEISMIC_SMASHER   = "SLAM",
+  SIEGE_CAPTAIN     = "BARRAGE",
+  HIGH_OCCULTIST    = "CAST",
+  SPECTRAL_STALKER  = "SLASH",
+  QUANTUM_SLICER    = "SLASH",
+  MOBILE_HIVE       = "SMOG_CLOUD",
+}
+
+local RANGED_COMMON_TYPES = {
+  SHOOTER = true,
+  NECRO = true,
+  SNIPER_CULTIST = true,
+  FORGE_PYREGUARD = true,
+  TOLL_BELLRINGER = true,
+  MIRROR_BANSHEE = true,
+  PLAGUE_APOTHECARY = true,
+  RUNE_SCRIBE = true,
+}
+
+local function resetAttackMock(m)
+  for k in pairs(m) do m[k] = nil end
+end
+
+local function getAttackBossMock(bId, colorHex)
+  local cached = _bossAttackMocks[bId]
+  if cached then
+    cached.color = colorHex or cached.color
+    return cached
+  end
+  local boss = {
+    x = 0, y = 0, bossId = bId,
+    name = "BOSS_" .. tostring(bId),
+    radius = bId == 4 and 46 or (bId == 2 and 40 or (bId == 3 and 36 or 34)),
+    facing = 1,
+    color = colorHex or "#ff4757",
+    hitFlash = 0, enraged = false, isEnraged = false, isVulnerable = false,
+    attackTimer = 0, windupTimer = 0, actionState = "IDLE", currentSkill = nil,
+    maxHp = 1000, hp = 1000, isBoss = true, isMiniBoss = false,
+  }
+  pcall(bossRegistry.initBoss, boss, nil)
+  boss.introTimer = 0
+  boss.titleTimer = 0
+  boss.hasTriggeredTitle = true
+  boss.isTargetable = true
+  boss.enraged = false
+  boss.isEnraged = false
+  boss.isVulnerable = false
+  boss.isPhase3 = false
+  boss.phase = 1
+  boss.floatBob = 0
+  boss.portals = {}
+  boss.orbitals = {}
+  boss.lanterns = {}
+  boss.anchors = {}
+  boss.thermalVents = {}
+  boss.healingZones = {}
+  boss.fissureWaves = {}
+  boss.triadClones = {}
+  boss.introBats = {}
+  boss.soulWells = {}
+  boss.slashArcs = {}
+  boss.activeAttacks = {}
+  boss.supernovaOrbs = {}
+  boss.veilCleaves = {}
+  boss.rangedBeams = nil
+  boss.arenaPattern = nil
+  boss.cages = nil
+  boss.mistState = "IDLE"
+  boss.staggerGauge = 0
+  boss.charge = nil
+  boss.phaseCinematic = nil
+  boss.crimsonCage = nil
+  boss.boomerangScythe = nil
+  boss.deathToll = nil
+  boss.wallOfRestless = nil
+  boss.afterImages = nil
+  boss.afterimages = nil
+  boss.ghostTrail = nil
+  boss.eyeTrails = nil
+  boss.cycloneAfterimages = nil
+  boss.arenaCenterX, boss.arenaCenterY, boss.arenaRadius = 0, 0, 400
+  _bossAttackMocks[bId] = boss
+  return boss
+end
+
+local function clearBossMockArenaFields(boss)
+  boss.x, boss.y, boss.facing = 0, 0, 1
+  boss.introTimer = 0
+  boss.titleTimer = 0
+  boss.hasTriggeredTitle = true
+  boss.isTargetable = true
+  boss.isVulnerable = false
+  boss.hitFlash = 0
+  boss.mistState = "IDLE"
+  boss.isTeleporting = false
+  boss.isWingPrepping = false
+  boss.isCleaving = false
+  boss.wingBurstTimer = 0
+  boss.summonFlashTimer = 0
+  boss.staggerGauge = 0
+  boss.charge = nil
+  boss.phaseCinematic = nil
+  boss.crimsonCage = nil
+  boss.boomerangScythe = nil
+  boss.deathToll = nil
+  boss.wallOfRestless = nil
+  boss.rangedBeams = nil
+  boss.arenaPattern = nil
+  boss.cages = nil
+  boss.isUnarmed = false
+  boss.hasDualScythes = false
+  boss.isPhase3 = false
+  boss.isEnraged = false
+  boss.enraged = false
+  boss.collapseProgress = 0
+  boss.transformationProgress = 0
+  if boss.portals and #boss.portals > 0 then boss.portals = {} end
+  if boss.orbitals and #boss.orbitals > 0 then boss.orbitals = {} end
+  if boss.lanterns and #boss.lanterns > 0 then boss.lanterns = {} end
+  if boss.anchors and #boss.anchors > 0 then boss.anchors = {} end
+  if boss.thermalVents and #boss.thermalVents > 0 then boss.thermalVents = {} end
+  if boss.healingZones and #boss.healingZones > 0 then boss.healingZones = {} end
+  if boss.fissureWaves and #boss.fissureWaves > 0 then boss.fissureWaves = {} end
+  if boss.triadClones and #boss.triadClones > 0 then boss.triadClones = {} end
+  if boss.introBats and #boss.introBats > 0 then boss.introBats = {} end
+  if boss.soulWells and #boss.soulWells > 0 then boss.soulWells = {} end
+  if boss.slashArcs and #boss.slashArcs > 0 then boss.slashArcs = {} end
+  if boss.activeAttacks and #boss.activeAttacks > 0 then boss.activeAttacks = {} end
+  if boss.supernovaOrbs and #boss.supernovaOrbs > 0 then boss.supernovaOrbs = {} end
+  if boss.veilCleaves and #boss.veilCleaves > 0 then boss.veilCleaves = {} end
+  boss.afterImages = nil
+  boss.afterimages = nil
+  boss.ghostTrail = nil
+  boss.eyeTrails = nil
+  boss.cycloneAfterimages = nil
+end
+
+local function drawPreviewSlashArc(cx, cy, radius, p, r, g, b, alpha)
+  local lg = love.graphics
+  local sweep = sin(p * PI)
+  if sweep <= 0.02 then return end
+  local startA = -1.25 + p * 0.70
+  local endA = startA + 0.55 + sweep * 1.45
+  local a = (1 - p * 0.55) * alpha
+  lg.setColor(r, g, b, 0.42 * a)
+  lg.setLineWidth(5.5)
+  lg.arc("line", "open", cx, cy, radius, startA, endA, 18)
+  lg.setColor(1, 1, 1, 0.92 * a)
+  lg.setLineWidth(2.2)
+  lg.arc("line", "open", cx, cy, radius + 1.5, startA + 0.12, endA - 0.04, 18)
+  lg.setLineWidth(1)
+end
+
+local function drawPreviewSpellRing(cx, cy, radius, p, r, g, b, alpha)
+  local lg = love.graphics
+  local curR = radius * (0.45 + p * 0.95)
+  local a = (1 - p) * alpha
+  if a <= 0.02 then return end
+  lg.setColor(r, g, b, 0.72 * a)
+  lg.setLineWidth(2.4)
+  lg.circle("line", cx, cy, curR, 20)
+  lg.setColor(1, 1, 1, 0.85 * a)
+  lg.setLineWidth(1.0)
+  lg.circle("line", cx, cy, curR * 0.72, 16)
+  lg.setLineWidth(1)
+end
+
+local function drawPreviewEliteCrown(cx, cy, alpha)
+  local lg = love.graphics
+  lg.setColor(234 / 255, 208 / 255, 125 / 255, alpha)
+  lg.polygon("fill",
+    cx - 6, cy + 3,
+    cx - 7, cy - 3,
+    cx - 2, cy,
+    cx,     cy - 5,
+    cx + 2, cy,
+    cx + 7, cy - 3,
+    cx + 6, cy + 3)
+  lg.setColor(17 / 255, 21 / 255, 27 / 255, alpha)
+  lg.setLineWidth(1.1)
+  lg.polygon("line",
+    cx - 6, cy + 3,
+    cx - 7, cy - 3,
+    cx - 2, cy,
+    cx,     cy - 5,
+    cx + 2, cy,
+    cx + 7, cy - 3,
+    cx + 6, cy + 3)
+  lg.setLineWidth(1)
+end
+
+-- Live stationary attacking creature preview for Game Over Dossier square pedestal.
+-- Covers ALL 4 Bosses, VAMPIRE_GARGOYLE (5 skins), ALL 16 Minibosses, and ALL 25 Common Mobs.
+-- Returns true if a creature was drawn, false for unrecognized/non-creature IDs (e.g. HAZARD).
+function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
+  if not initialized then M.init() end
+  local lg = love.graphics
+  local a = (alpha ~= nil) and alpha or 1.0
+  if a <= 0.005 then return true end
+  local key = tostring(id or "")
+  if key == "" or key == "HAZARD" or key == "UNKNOWN" or key == "PROJECTILE" then
+    return false
+  end
+  local sz = max(24, boxSize or 96)
+  local t = tm or 0
+  local fc = t * 60
+  local o = opts or _emptyTable
+  local cat = o.category
+  local ar, ag, ab = hexToRgb(o.color or "#ff4757")
+
+  -- Check creature category strictly so non-creatures fall back to static glyphs
+  local bossNum = tonumber(key:match("^BOSS_(%d+)$"))
+  local isBoss = (bossNum ~= nil) or (cat == "BOSS")
+  local isGargoyle = (key == "VAMPIRE_GARGOYLE")
+  local isMiniBoss = (not isBoss and not isGargoyle) and (mbQuadIndex[key] ~= nil)
+  local isCommon = (not isBoss and not isGargoyle and not isMiniBoss) and (mobQuadIndex[key] ~= nil)
+  if not isBoss and not isGargoyle and not isMiniBoss and not isCommon then
+    return false
+  end
+
+  local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+  local prevShader = lg.getShader()
+  local prevCanvas = lg.getCanvas()
+  local prevBlend, prevAlphaMode = lg.getBlendMode()
+  local prevLw = lg.getLineWidth()
+  local prevAlphaVg = vg.getAlpha()
+
+  lg.push()
+  lg.setShader()
+  lg.setBlendMode("alpha", "alphamultiply")
+
+  if isBoss then
+    local bId = max(1, min(4, bossNum or 1))
+    local boss = getAttackBossMock(bId, o.color)
+    clearBossMockArenaFields(boss)
+    local cycle = (t % 2.1) / 2.1
+    local bScale, ox, oy
+    local extraRingP, extraRingCol = nil, nil
+
+    if bId == 1 then
+      bScale = sz / 186
+      ox, oy = -2 * bScale, 6 * bScale
+      boss.floatBob = sin(t * 2.8) * 3.0
+      if cycle < 0.24 then
+        boss.actionState = "CHASE"
+        boss.currentSkill = nil
+        boss.animLean = 0
+      elseif cycle < 0.58 then
+        local p = (cycle - 0.24) / 0.34
+        boss.actionState = "WINDUP"
+        boss.currentSkill = "CLEAVE"
+        boss.cleaveProgress = 0.08 + p * 0.25
+        boss.animLean = -0.10 * p
+        boss.isWingPrepping = true
+      elseif cycle < 0.82 then
+        local p = (cycle - 0.58) / 0.24
+        boss.actionState = "STRIKE"
+        boss.currentSkill = "CLEAVE"
+        boss.isCleaving = true
+        boss.cleaveProgress = 0.33 + p * 0.67
+        boss.wingBurstTimer = 10
+        boss.animLean = 0.14 * (1 - p)
+        extraRingP = p
+        extraRingCol = { 1, 23 / 255, 68 / 255 }
+      else
+        local p = (cycle - 0.82) / 0.18
+        boss.actionState = "CHASE"
+        boss.currentSkill = nil
+        boss.isCleaving = false
+        boss.animLean = 0.06 * (1 - p)
+      end
+    elseif bId == 2 then
+      bScale = sz / 184
+      ox, oy = 0, 8 * bScale
+      boss.floatBob = sin(t * 2.6) * 2.5
+      local gy, gRot, gGrip = -8, 0.15, 0.18
+      if cycle < 0.26 then
+        boss.actionState = "CHASE"
+        gy = -8 + sin(t * 3.2) * 3
+      elseif cycle < 0.58 then
+        local p = (cycle - 0.26) / 0.32
+        local ease = p * p
+        boss.actionState = "WINDUP_SLAM"
+        gy = -8 - 36 * ease
+        gRot = 0.15 + 0.27 * ease
+        gGrip = 0.25 + 0.65 * p
+      elseif cycle < 0.80 then
+        local p = (cycle - 0.58) / 0.22
+        local slam = min(1, p * 2.4)
+        boss.actionState = "CHASE"
+        gy = -44 + 60 * slam
+        gRot = 0.42 - 0.52 * slam
+        gGrip = 0.95
+        ox = sin(fc * 2.4) * (1 - p) * 2.2
+        extraRingP = p
+        extraRingCol = { 243 / 255, 156 / 255, 18 / 255 }
+      else
+        local p = (cycle - 0.80) / 0.20
+        boss.actionState = "CHASE"
+        gy = 16 - 24 * p
+        gRot = -0.10 + 0.25 * p
+        gGrip = 0.95 - 0.77 * p
+      end
+      _bossGauntletsLeft.x, _bossGauntletsLeft.y, _bossGauntletsLeft.lift, _bossGauntletsLeft.rot, _bossGauntletsLeft.grip = -62, gy, 0, -gRot, gGrip
+      _bossGauntletsRight.x, _bossGauntletsRight.y, _bossGauntletsRight.lift, _bossGauntletsRight.rot, _bossGauntletsRight.grip = 62, gy, 0, gRot, gGrip
+      boss.gauntlets = _bossGauntlets
+    elseif bId == 3 then
+      bScale = sz / 206
+      ox, oy = 0, 10 * bScale
+      boss.floatBob = sin(t * 2.7) * 3.0
+      if cycle < 0.25 then
+        boss.actionState = "IDLE"
+        boss.scytheAngle = -0.45
+        boss.scytheGlow = 0.35
+        boss.tilt = 0
+        boss.wingFlap = sin(t * 2.6) * 0.08
+      elseif cycle < 0.56 then
+        local p = (cycle - 0.25) / 0.31
+        boss.actionState = "WINDUP"
+        boss.scytheAngle = -0.45 - 0.90 * p
+        boss.scytheGlow = 1.0
+        boss.tilt = -0.10 * p
+        boss.wingFlap = -0.18 * p
+      elseif cycle < 0.78 then
+        local p = (cycle - 0.56) / 0.22
+        local fast = 1 - (1 - p) * (1 - p)
+        boss.actionState = "STRIKE"
+        boss.scytheAngle = -1.35 + 2.50 * fast
+        boss.scytheGlow = 1.0
+        boss.tilt = 0.14 * (1 - p * 0.4)
+        boss.wingFlap = 0.22 * (1 - p)
+        extraRingP = p
+        extraRingCol = { 0, 206 / 255, 201 / 255 }
+      else
+        local p = (cycle - 0.78) / 0.22
+        boss.actionState = "IDLE"
+        boss.scytheAngle = 1.15 - 1.60 * p
+        boss.scytheGlow = 1.0 - 0.65 * p
+        boss.tilt = 0.08 * (1 - p)
+        boss.wingFlap = 0
+      end
+    else
+      bScale = sz / 216
+      ox, oy = 0, 2 * bScale
+      boss.phase = 2
+      boss.idleBlend = 0
+      boss.tentacleExtension = 1.0
+      local pulseS = 1.0
+      if cycle < 0.25 then
+        boss.actionState = "IDLE"
+      elseif cycle < 0.58 then
+        local p = (cycle - 0.25) / 0.33
+        boss.actionState = "WINDUP"
+        pulseS = 1.0 - 0.08 * sin(p * PI * 0.5)
+      elseif cycle < 0.82 then
+        local p = (cycle - 0.58) / 0.24
+        boss.actionState = "CASTING"
+        boss.phase = 3
+        pulseS = 0.92 + 0.15 * sin(p * PI)
+        extraRingP = p
+        extraRingCol = { 0, 245 / 255, 212 / 255 }
+      else
+        boss.actionState = "IDLE"
+      end
+      bScale = bScale * pulseS
+    end
+
+    -- Subtle grounded contact shadow inside square pedestal
+    lg.setColor(0, 0, 0, 0.48 * a)
+    lg.ellipse("fill", cx, cy + sz * 0.34, sz * 0.30, sz * 0.09, 20)
+
+    if a >= 0.98 then
+      lg.push()
+      lg.translate(cx + ox, cy + oy)
+      lg.scale(bScale, bScale)
+      vg.push()
+      pcall(bossRegistry.drawBoss, boss, fc, nil)
+      vg.setFillGradient(nil); vg.setStrokeGradient(nil); vg.setLineDash(nil)
+      vg.pop()
+      lg.pop()
+    else
+      if not _bossFadeCanvas then
+        _bossFadeCanvas = lg.newCanvas(224, 224, { msaa = 0, dpiscale = 1 })
+        _bossFadeCanvas:setFilter("linear", "linear")
+      end
+      local fScale = bScale * (224 / max(1, sz))
+      lg.push("all")
+      lg.setScissor()
+      lg.setCanvas({ _bossFadeCanvas, stencil = true })
+      lg.clear(0, 0, 0, 0)
+      lg.origin()
+      lg.translate(112 + ox * (224 / max(1, sz)), 112 + oy * (224 / max(1, sz)))
+      lg.scale(fScale, fScale)
+      vg.push()
+      pcall(bossRegistry.drawBoss, boss, fc, nil)
+      vg.setFillGradient(nil); vg.setStrokeGradient(nil); vg.setLineDash(nil)
+      vg.pop()
+      lg.pop()
+      if prevCanvas then lg.setCanvas({ prevCanvas, stencil = true }) else lg.setCanvas() end
+      if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+      lg.setShader()
+      lg.setBlendMode("alpha", "premultiplied")
+      lg.setColor(a, a, a, a)
+      local drawS = sz / 224
+      lg.draw(_bossFadeCanvas, cx - sz * 0.5, cy - sz * 0.5, 0, drawS, drawS)
+      lg.setBlendMode("alpha", "alphamultiply")
+    end
+
+    if extraRingP and extraRingCol then
+      if bId == 1 or bId == 3 then
+        drawPreviewSlashArc(cx + sz * 0.04, cy, sz * 0.36, extraRingP, extraRingCol[1], extraRingCol[2], extraRingCol[3], a)
+      else
+        drawPreviewSpellRing(cx, cy + (bId == 2 and sz * 0.24 or 0), sz * 0.34, extraRingP, extraRingCol[1], extraRingCol[2], extraRingCol[3], a)
+      end
+    end
+
+  elseif isGargoyle then
+    resetAttackMock(_attackMock)
+    local cycle = (t % 1.65) / 1.65
+    local lungeX = 0
+    _attackMock.x, _attackMock.y, _attackMock.elevZ = 0, 0, 0
+    _attackMock.emergeTimer = 0
+    _attackMock.facing = 1
+    _attackMock.seed = 1
+    _attackMock.dead = false
+    _attackMock.hitFlash = 0
+    _attackMock.gargoyleVariant = ((tonumber(o.gargoyleVariant) or 1) - 1) % 5 + 1
+
+    if cycle < 0.26 then
+      _attackMock.gargoyleState = "ORBIT"
+    elseif cycle < 0.58 then
+      local p = (cycle - 0.26) / 0.32
+      _attackMock.gargoyleState = "SHARD_WINDUP"
+      _attackMock.shardWindupMax = 28
+      _attackMock.gargoyleTimer = (1 - p) * 28
+      lungeX = -3 * p
+    elseif cycle < 0.82 then
+      local p = (cycle - 0.58) / 0.24
+      _attackMock.gargoyleState = "SWOOP_DASH"
+      _attackMock.swoopAngle = 0
+      lungeX = 6 * sin(p * PI)
+    else
+      _attackMock.gargoyleState = "ORBIT"
+    end
+
+    lg.setColor(0, 0, 0, 0.44 * a)
+    lg.ellipse("fill", cx + lungeX * 0.5, cy + sz * 0.32, sz * 0.24, sz * 0.08, 18)
+
+    local gScale = sz / 74
+    vg.push()
+    vg.setIdentity()
+    vg.translate(cx + lungeX, cy + 3)
+    vg.scale(gScale, gScale)
+    vampireGargoyleRenderer.draw(_attackMock, fc, a)
+    vg.pop()
+
+  elseif isMiniBoss then
+    resetAttackMock(_attackMock)
+    local cycle = (t % 1.65) / 1.65
+    local lungeX, sx, sy = 0, 1, 1
+    local tRad = sz * 0.24
+    local strikeP = nil
+    local skill = MB_PREVIEW_SKILLS[key] or "BARRAGE"
+
+    _attackMock.baseType = key
+    _attackMock.isMiniBoss = true
+    _attackMock.radius = tRad
+    _attackMock.facing = 1
+    _attackMock.aimAngle = 0
+    _attackMock.hitFlash = 0
+    _attackMock.enraged = false
+    _attackMock.elevZ = 0
+    _attackMock.x = cx - sz * 0.03
+    _attackMock.y = cy + sz * 0.04
+
+    if cycle < 0.22 then
+      _attackMock.actionState = "CHASE"
+      _attackMock.currentSkill = nil
+      sy = 1 + sin(t * 5.0) * 0.03
+      sx = 1 - sin(t * 5.0) * 0.02
+    elseif cycle < 0.56 then
+      local p = (cycle - 0.22) / 0.34
+      _attackMock.actionState = "WINDUP"
+      _attackMock.currentSkill = skill
+      _attackMock.castProgress = p
+      if key == "ARTILLERY_MECH" then _attackMock.isSiegeMode = true end
+      if key == "BLOOD_GARGOYLE" then _attackMock.isAirborne = true; _attackMock.elevZ = 5 * p end
+      lungeX = -3 * p
+      sx = 1 - 0.06 * p
+      sy = 1 + 0.06 * p
+    elseif cycle < 0.78 then
+      local p = (cycle - 0.56) / 0.22
+      local arc = sin(p * PI)
+      _attackMock.actionState = "STRIKE"
+      _attackMock.currentSkill = skill
+      _attackMock.castProgress = p
+      if key == "FIRE_INCINERATOR" then _attackMock.isFlamethrowing = true end
+      if key == "ARTILLERY_MECH" then _attackMock.isSiegeMode = true end
+      if key == "BLOOD_GARGOYLE" then _attackMock.isAirborne = true; _attackMock.elevZ = 5 * (1 - p) end
+      lungeX = 6 * arc
+      sx = 1 + 0.14 * arc
+      sy = 1 - 0.09 * arc
+      strikeP = p
+    else
+      _attackMock.actionState = "RECOVERY"
+      _attackMock.currentSkill = skill
+    end
+    _attackMock.x = _attackMock.x + lungeX
+
+    enemyDecorators.drawThreatGlyph(_attackMock.x, _attackMock.y, tRad, false, a * 0.85)
+    lg.setColor(0, 0, 0, 0.44 * a)
+    lg.ellipse("fill", _attackMock.x, _attackMock.y + tRad * 0.82, tRad * 0.78, tRad * 0.26, 18)
+
+    local skipBase = (key == "CHAOS_HERALD" and _attackMock.currentSkill == "CHAOS_SPIRAL"
+      and (_attackMock.actionState == "WINDUP" or _attackMock.actionState == "STRIKE"))
+    if not skipBase then
+      local f = resolveMinibossFrame(_attackMock, fc)
+      local img = (f.page == 1) and mbImg1 or mbImg2
+      if f and img then
+        local baseScale = (tRad / max(1, f.baseRadius)) / max(0.01, f.scaleFactor)
+        lg.setColor(1, 1, 1, a)
+        lg.draw(img, f.quad, _attackMock.x, _attackMock.y - (_attackMock.elevZ or 0), 0, baseScale * sx, baseScale * sy, f.ox, f.oy)
+      end
+    end
+
+    drawMinibossLiveLayer(_attackMock, fc, a)
+    if strikeP then
+      drawPreviewSlashArc(_attackMock.x + tRad * 0.35, _attackMock.y, tRad * 1.25, strikeP, ar, ag, ab, a)
+    end
+
+  else -- isCommon
+    resetAttackMock(_attackMock)
+    local cycle = (t % 1.45) / 1.45
+    local lungeX, sx, sy = 0, 1, 1
+    local tRad = sz * 0.27
+    local strikeP = nil
+    local useSpellRing = RANGED_COMMON_TYPES[key] or (key == "EXPLODER") or (key == "MAIDEN_THORNS")
+
+    _attackMock.baseType = key
+    _attackMock.isMiniBoss = false
+    _attackMock.radius = tRad
+    _attackMock.facing = 1
+    _attackMock.aimAngle = 0
+    _attackMock.hitFlash = 0
+    _attackMock.variant = o.variant or 0
+    _attackMock.seed = 1
+    _attackMock.hp = 100
+    _attackMock.maxHp = 100
+    _attackMock.x = cx - sz * 0.04
+    _attackMock.y = cy + sz * 0.05
+    if key == "CURSED_CHEST" then _attackMock.isAwakeMimic = true end
+
+    if cycle < 0.24 then
+      _attackMock.combatState = "IDLE"
+      sy = 1 + sin(t * 5.2) * 0.03
+      sx = 1 - sin(t * 5.2) * 0.02
+    elseif cycle < 0.56 then
+      local p = (cycle - 0.24) / 0.32
+      _attackMock.combatState = "WINDUP"
+      lungeX = -3 * p
+      sx = 1 - 0.07 * p
+      sy = 1 + 0.07 * p
+      if key == "EXPLODER" then
+        _attackMock.fuseState = "FUSE"; _attackMock.fuseTimer = (1 - p) * 38
+      elseif key == "MAIDEN_THORNS" then
+        _attackMock.spikeHits = 3; _attackMock.spikeBurstTimer = 0
+      elseif key == "SHOOTER" then
+        _attackMock.shootTimer = 90 + p * 30; _attackMock.burstRemaining = 0
+      elseif key == "NECRO" then
+        _attackMock.shadowBoltTimer = 86 + p * 45; _attackMock.summonTimer = 0
+      elseif key == "FORGE_PYREGUARD" then
+        _attackMock.flameState = "aim"; _attackMock.flameAngle = 0
+      elseif key == "SNIPER_CULTIST" then
+        _attackMock.sniperCharge = 0.4 + p * 0.6; _attackMock.sniperAimAngle = 0
+      elseif key == "GOLEM" then
+        _attackMock.hp = 40; _attackMock.maxHp = 100
+      end
+    elseif cycle < 0.78 then
+      local p = (cycle - 0.56) / 0.22
+      local arc = sin(p * PI)
+      _attackMock.combatState = "STRIKE"
+      lungeX = 6.5 * arc
+      sx = 1 + 0.16 * arc
+      sy = 1 - 0.10 * arc
+      strikeP = p
+      if key == "STALKER" then
+        _attackMock.dashState = "dashing"
+      elseif key == "MAIDEN_THORNS" then
+        _attackMock.spikeBurstTimer = 12
+      elseif key == "EXPLODER" then
+        _attackMock.fuseState = "FUSE"; _attackMock.fuseTimer = 4
+      elseif key == "SHOOTER" then
+        _attackMock.burstRemaining = 2
+      elseif key == "FORGE_PYREGUARD" then
+        _attackMock.flameState = "firing"; _attackMock.flameAngle = 0
+      elseif key == "SHIELDED" then
+        _attackMock.shieldBlockFlash = 4
+      elseif key == "GOLEM" then
+        _attackMock.hp = 40; _attackMock.maxHp = 100
+      end
+    else
+      _attackMock.combatState = "IDLE"
+    end
+    _attackMock.x = _attackMock.x + lungeX
+
+    lg.setColor(0, 0, 0, 0.44 * a)
+    lg.ellipse("fill", _attackMock.x, _attackMock.y + tRad * 0.80, tRad * 0.76, tRad * 0.26, 18)
+
+    local useSplit = (key == "SHOOTER" or key == "NECRO")
+    local f = resolveMobFrame(_attackMock, fc, useSplit)
+    local img = (f.page == 1) and mobImg1 or mobImg2
+    if f and img then
+      local baseScale = (tRad / max(1, f.baseRadius)) / max(0.01, f.scaleFactor)
+      lg.setColor(1, 1, 1, a)
+      lg.draw(img, f.quad, _attackMock.x, _attackMock.y, 0, baseScale * sx, baseScale * sy, f.ox, f.oy)
+    end
+
+    drawCommonLiveLayer(_attackMock, nil, fc, a)
+    if strikeP then
+      if useSpellRing then
+        local rR, rG, rB = ar, ag, ab
+        if key == "EXPLODER" then rR, rG, rB = 1, 140 / 255, 36 / 255 end
+        drawPreviewSpellRing(_attackMock.x + (key == "EXPLODER" and 0 or tRad * 0.35), _attackMock.y, tRad * 1.15, strikeP, rR, rG, rB, a)
+      else
+        drawPreviewSlashArc(_attackMock.x + tRad * 0.22, _attackMock.y, tRad * 1.18, strikeP, ar, ag, ab, a)
+      end
+    end
+
+    if o.isElite then
+      drawPreviewEliteCrown(_attackMock.x, _attackMock.y - tRad * 1.18, a)
+    end
+  end
+
+  lg.pop()
+  vg.setAlpha(prevAlphaVg)
+  lg.setLineWidth(prevLw)
+  lg.setShader(prevShader)
+  lg.setBlendMode(prevBlend, prevAlphaMode)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+  lg.setColor(1, 1, 1, 1)
+  return true
+end
+
+function M.getMeta()
+  if not initialized then M.init() end
+  return mobMeta, mbMeta
+end
+
+return M

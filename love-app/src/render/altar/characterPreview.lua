@@ -1,0 +1,1273 @@
+-- Altar dos Condenados 3D Stage Controller & Renderer (1:1 port of src/render/characterPreview.js).
+-- Manages true monumental hero scale, 2.5D micro-parallax, 2-layer anatomical contact shadows,
+-- per-hero shaped atmospheric particles, real ATAQUE weapon previews, real PODER skill previews,
+-- and the 4-act 500ms heroTransition choreography.
+
+local vg = require("src.render.vg")
+local audio = require("src.core.audio")
+local heroIndex = require("src.render.heroes.index")
+local groundCracks = require("src.render.groundCracks")
+local ignisUlt = require("src.render.ignisUlt")
+local kaelUlt = require("src.render.kaelUlt")
+local kragdorAxes = require("src.render.kragdorAxes")
+local kragdorUlt = require("src.render.kragdorUlt")
+local valeriaUlt = require("src.render.valeriaUlt")
+local desktopHeroStage = require("src.render.altar.desktopHeroStage")
+local heroTransition = require("src.render.altar.heroTransition")
+
+local math_cos = math.cos
+local math_sin = math.sin
+local math_abs = math.abs
+local math_floor = math.floor
+local math_ceil = math.ceil
+local math_max = math.max
+local math_min = math.min
+local math_random = math.random
+local math_pi = math.pi
+local TAU = math_pi * 2
+
+local M = {}
+
+local THEME_COLORS = {
+  KNIGHT    = { primary = "#f1c40f", secondary = "#f39c12", glow = "rgba(241, 196, 15, 0.35)", accent = "#ffffff" },
+  MAGE      = { primary = "#ff7675", secondary = "#d35400", glow = "rgba(231, 76, 60, 0.40)", accent = "#f1c40f" },
+  ROGUE     = { primary = "#a855f7", secondary = "#7c3aed", glow = "rgba(168, 85, 247, 0.42)", accent = "#c084fc" },
+  BARBARIAN = { primary = "#e74c3c", secondary = "#c0392b", glow = "rgba(231, 76, 60, 0.45)", accent = "#f39c12" },
+  ALCHEMIST = { primary = "#9b59b6", secondary = "#8e44ad", glow = "rgba(155, 89, 182, 0.40)", accent = "#a29bfe" }
+}
+M.THEME_COLORS = THEME_COLORS
+
+-- Anatomical boot metrics mapped from hero renderers (characterPreview.js:772-778)
+local HERO_FOOT_METRICS = {
+  KNIGHT    = { soleY = 16.0, leftX = -2.8, rightX = 4.0, bootRx = 3.2, bootRy = 0.85 },
+  MAGE      = { soleY = 15.5, leftX = -3.5, rightX = 3.1, bootRx = 2.7, bootRy = 0.78 },
+  ROGUE     = { soleY = 15.2, leftX = -3.1, rightX = 4.0, bootRx = 2.8, bootRy = 0.75 },
+  BARBARIAN = { soleY = 16.5, leftX = -5.0, rightX = 4.5, bootRx = 3.6, bootRy = 0.95 },
+  ALCHEMIST = { soleY = 16.0, leftX = -3.7, rightX = 3.7, bootRx = 2.8, bootRy = 0.80 }
+}
+
+local ATTACK_CYCLE_FRAMES = 74
+local MAX_SURGE_TIMER = 30
+local AXE_SPIN_DIRECTION = -1
+local AXE_BASE_SPIN_SPEED = 0.08
+local AXE_BERSERK_SPIN_SPEED = 0.14
+
+local SHADOW_BODY_STOPS = vg.compileStops({
+  { 0.0, "rgba(2, 4, 10, 0.74)" },
+  { 0.28, "rgba(4, 7, 16, 0.52)" },
+  { 0.58, "rgba(6, 10, 22, 0.24)" },
+  { 0.84, "rgba(8, 12, 26, 0.07)" },
+  { 1.0, "rgba(0, 0, 0, 0)" }
+})
+local SHADOW_BRIDGE_STOPS = vg.compileStops({
+  { 0.0, "rgba(0, 0, 0, 0.58)" },
+  { 0.5, "rgba(0, 0, 0, 0.28)" },
+  { 1.0, "rgba(0, 0, 0, 0)" }
+})
+local SHADOW_CREASE_STOPS = vg.compileStops({
+  { 0.0, "rgba(0, 0, 0, 0.92)" },
+  { 0.55, "rgba(0, 0, 0, 0.82)" },
+  { 0.85, "rgba(0, 0, 0, 0.32)" },
+  { 1.0, "rgba(0, 0, 0, 0)" }
+})
+
+-- Lazy monochrome isolation shader & canvas for locked heroes
+local grayscaleShader = nil
+local lockedHeroCanvas = nil
+
+local function ensureGrayscaleShader()
+  if not grayscaleShader and love and love.graphics and love.graphics.newShader then
+    grayscaleShader = love.graphics.newShader("src/render/shaders/grayscale.glsl")
+  end
+  return grayscaleShader
+end
+
+local function drawInMonochrome(x, y, w, h, drawFn)
+  local cw = math_max(1, math_ceil(w))
+  local ch = math_max(1, math_ceil(h))
+  if not lockedHeroCanvas or lockedHeroCanvas:getWidth() ~= cw or lockedHeroCanvas:getHeight() ~= ch then
+    if lockedHeroCanvas then lockedHeroCanvas:release() end
+    lockedHeroCanvas = love.graphics.newCanvas(cw, ch, { msaa = 0, dpiscale = 1 })
+    lockedHeroCanvas:setFilter("linear", "linear")
+  end
+
+  local prevCanvas = love.graphics.getCanvas()
+  local prevSx, prevSy, prevSw, prevSh = love.graphics.getScissor()
+  local prevShader = love.graphics.getShader()
+
+  love.graphics.push("all")
+  love.graphics.origin()
+  love.graphics.setScissor()
+  love.graphics.setShader()
+  love.graphics.setBlendMode("alpha", "alphamultiply")
+  love.graphics.setCanvas({ lockedHeroCanvas, stencil = true })
+  love.graphics.clear(0, 0, 0, 0)
+  vg.push()
+  vg.setIdentity()
+  vg.setAlpha(1)
+  vg.setFillGradient(nil)
+  vg.setStrokeGradient(nil)
+  vg.setLineDash(nil)
+  drawFn()
+  vg.setFillGradient(nil)
+  vg.setStrokeGradient(nil)
+  vg.setLineDash(nil)
+  vg.pop()
+  love.graphics.setCanvas(prevCanvas and { prevCanvas, stencil = true } or nil)
+  love.graphics.pop()
+
+  if prevSx then
+    love.graphics.setScissor(prevSx, prevSy, prevSw, prevSh)
+  else
+    love.graphics.setScissor()
+  end
+
+  local sh = ensureGrayscaleShader()
+  if sh then
+    sh:send("u_desat", 1.0)
+    sh:send("u_contrast", 1.08)
+    sh:send("u_brightness", 0.92)
+    love.graphics.setShader(sh)
+  else
+    love.graphics.setShader()
+  end
+  love.graphics.setBlendMode("alpha", "premultiplied")
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(lockedHeroCanvas, x, y)
+  love.graphics.setShader(prevShader)
+  love.graphics.setBlendMode("alpha", "alphamultiply")
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
+-- Stage state
+local currentHeroKey = "KNIGHT"
+local currentFacing = 1
+local currentPose = "idle" -- "idle" | "combat" | "skill"
+local previewTime = 0
+local atmosphereTime = 0
+local attackTimer = 0
+local previewAxeAngle = 0
+local previewSkillAge = 0
+local surgeTimer = 0
+local knightCrackData = nil
+local temporaryAttackTimer = 0
+
+-- 2.5D Micro-Parallax
+local targetParallaxX, targetParallaxY = 0, 0
+local currentParallaxX, currentParallaxY = 0, 0
+
+-- Preallocated pools
+local MAX_PARTICLES = 36
+local particles = {}
+for i = 1, MAX_PARTICLES do
+  particles[i] = {
+    x = (((i * 73) % 340) - 170),
+    y = 40 + ((i * 41) % 120),
+    vy = 0.35 + ((i * 17) % 85) * 0.01,
+    vx = (((i * 29) % 100) - 50) * 0.01,
+    size = 1.8 + ((i * 13) % 32) * 0.1,
+    alpha = 0.2 + ((i * 23) % 80) * 0.01,
+    life = (i * 11) % 100,
+    maxLife = 0,
+    seed = (i * 3.7) % 10,
+    color = nil
+  }
+end
+
+local MAX_SHOCKWAVES = 4
+local shockwaves = {}
+for i = 1, MAX_SHOCKWAVES do
+  shockwaves[i] = { active = false, radius = 20, maxRadius = 220, alpha = 0.9, speed = 5.5 }
+end
+
+  -- Exact iconic preview frame defaults for instant pose visual clarity
+local ICONIC_COMBAT_FRAME = {
+  KNIGHT = 24,
+  MAGE = 26,
+  ROGUE = 22,
+  BARBARIAN = 18,
+  ALCHEMIST = 24
+}
+local ICONIC_SKILL_AGE = {
+  KNIGHT = 12,
+  MAGE = 30,
+  ROGUE = 28,
+  BARBARIAN = 18,
+  ALCHEMIST = 24
+}
+
+-- Reusable hero anim state table (zero GC)
+local heroAnimState = {}
+
+local function getAxeSpinSpeed(berserkTimer)
+  return (berserkTimer and berserkTimer > 0) and AXE_BERSERK_SPIN_SPEED or AXE_BASE_SPIN_SPEED
+end
+
+local function getSkillDuration(hk)
+  if hk == "ALCHEMIST" then return valeriaUlt.VALERIA_ULT_VISUAL_DURATION + 36 end
+  if hk == "ROGUE" then return kaelUlt.KAEL_ULT.duration + 36 end
+  if hk == "MAGE" then return 100 end
+  return kragdorUlt.CFG.duration + 36
+end
+
+function M.computeHeroScale(width, height, isDesktop)
+  local isCompact = height < 250 or width < 250
+  local isTall = height >= 310
+  local targetScale = isCompact and 4.8 or (isTall and 6.6 or 5.8)
+
+  local maxSafeScaleH = (height * 0.72) / 44
+  local maxSafeScaleW = isDesktop and ((width * 0.82) / 70) or ((width * 0.92) / 62)
+  local safeScale = math_min(targetScale, math_max(3.4, math_min(maxSafeScaleH, maxSafeScaleW)))
+
+  local heroScale
+  if isDesktop then
+    heroScale = math_min(
+      safeScale * 1.25 * math_max(1, height / 700),
+      (width * 0.96) / 70,
+      (height * 0.60) / 44
+    )
+  else
+    heroScale = math_min(
+      safeScale * 1.15,
+      (width * 0.94) / 52,
+      (height * 0.55) / 44
+    )
+  end
+  return heroScale, isCompact, isTall
+end
+
+function M.computeStageMetrics(width, height, isMobile)
+  local desktop = not isMobile
+  local stageInset = desktop and math_min(32, height * 0.065) or 0
+  local heroHeight = desktop and math_max(80, height - math_min(76, height * 0.20)) or height
+  local heroScale, isCompact, isTall = M.computeHeroScale(width, heroHeight, desktop)
+  local centerX = width * 0.5
+  local centerY
+  if desktop then
+    centerY = stageInset + (isCompact and (heroHeight * 0.52) or (isTall and (heroHeight * 0.46) or (heroHeight * 0.48)))
+  else
+    centerY = math_floor((isCompact and (heroHeight * 0.50) or (isTall and (heroHeight * 0.47) or (heroHeight * 0.48))) + 0.5)
+  end
+  local footY = centerY + math_floor(13.2 * heroScale + 0.5)
+  local rx = math_floor(heroScale * 24.2 + 0.5)
+  local ry = math_floor(rx * 0.275 + 0.5)
+  local rosetteR = math_floor(math_max(60, math_min(width * (desktop and 0.22 or 0.36), height * 0.26, heroScale * 17.0)) + 0.5)
+  local rosetteCY = centerY - math_floor(heroScale * 2.2 + 0.5)
+  return {
+    desktop = desktop,
+    heroScale = heroScale,
+    isCompact = isCompact,
+    isTall = isTall,
+    centerX = centerX,
+    centerY = centerY,
+    footY = footY,
+    rx = rx,
+    ry = ry,
+    rosetteR = rosetteR,
+    rosetteCY = rosetteCY
+  }
+end
+
+local function triggerSurge(heroKey, noAudio)
+  for i = 1, MAX_SHOCKWAVES do
+    local sw = shockwaves[i]
+    if not sw.active then
+      sw.active = true
+      sw.radius = 20
+      sw.maxRadius = 220
+      sw.alpha = 0.9
+      sw.speed = 5.5
+      break
+    end
+  end
+  local cols = THEME_COLORS[heroKey or currentHeroKey] or THEME_COLORS.KNIGHT
+  local spawned = 0
+  for i = MAX_PARTICLES, 1, -1 do
+    local p = particles[i]
+    if p.maxLife == 0 then
+      local a = (spawned / 16) * TAU + math_random() * 0.3
+      local spd = 3.5 + math_random() * 5.0
+      p.x = 0
+      p.y = 70
+      p.vx = math_cos(a) * spd
+      p.vy = -(math_sin(a) * spd * 0.6 - 1.8)
+      p.size = 3.0 + math_random() * 3.5
+      p.alpha = 1.0
+      p.life = 0
+      p.maxLife = 40 + math_random() * 25
+      p.color = (math_random() > 0.4) and cols.primary or cols.secondary
+      spawned = spawned + 1
+      if spawned >= 16 then break end
+    end
+  end
+  surgeTimer = MAX_SURGE_TIMER
+  if not noAudio then
+    audio.play("charge", 0.55)
+  end
+end
+
+function M.init()
+  heroTransition.cancel()
+end
+
+function M.reset(heroKey)
+  currentHeroKey = THEME_COLORS[heroKey] and heroKey or "KNIGHT"
+  currentPose = "idle"
+  currentFacing = 1
+  attackTimer = 0
+  previewAxeAngle = 0
+  previewSkillAge = 0
+  surgeTimer = 0
+  temporaryAttackTimer = 0
+  knightCrackData = nil
+  targetParallaxX, targetParallaxY = 0, 0
+  currentParallaxX, currentParallaxY = 0, 0
+  heroTransition.cancel()
+end
+
+function M.setHero(heroKey, opts)
+  opts = opts or {}
+  if not THEME_COLORS[heroKey] then heroKey = "KNIGHT" end
+  if opts.silent then
+    heroTransition.cancel()
+    currentHeroKey = heroKey
+    attackTimer = 0
+    previewAxeAngle = 0
+    previewSkillAge = 0
+    knightCrackData = nil
+    temporaryAttackTimer = 0
+    return
+  end
+  if currentHeroKey ~= heroKey or (heroTransition.isTransitionActive() and heroTransition.getToHeroKey() ~= heroKey) then
+    attackTimer = 0
+    previewAxeAngle = 0
+    previewSkillAge = 0
+    knightCrackData = nil
+    temporaryAttackTimer = 0
+    local prev = currentHeroKey
+    heroTransition.startTransition(prev, heroKey, {
+      noAudio = opts.noAudio,
+      onSwap = function(newHk)
+        currentHeroKey = newHk
+        triggerSurge(newHk, opts.noAudio)
+      end
+    })
+  end
+end
+
+function M.getHero() return currentHeroKey end
+function M.getPose() return currentPose end
+function M.getFacing() return currentFacing end
+function M.getParallax() return currentParallaxX, currentParallaxY end
+
+function M.setFacing(dir)
+  currentFacing = (dir and dir < 0) and -1 or 1
+end
+
+function M.flipFacing()
+  currentFacing = -currentFacing
+  return currentFacing
+end
+
+function M.triggerAttack(noAudio)
+  attackTimer = 0
+  previewAxeAngle = 0
+  surgeTimer = MAX_SURGE_TIMER
+  if currentPose == "idle" then
+    temporaryAttackTimer = ATTACK_CYCLE_FRAMES
+  end
+  if not noAudio then
+    local sfxMap = {
+      KNIGHT = "hammer_slam", MAGE = "fire_cast", ROGUE = "blade_throw",
+      BARBARIAN = "axe_cleave", ALCHEMIST = "potion_throw"
+    }
+    audio.play(sfxMap[currentHeroKey] or "click", 0.75)
+  end
+end
+
+function M.setPose(mode, opts)
+  opts = opts or {}
+  if mode ~= "idle" and mode ~= "combat" and mode ~= "skill" then return end
+  currentPose = mode
+  temporaryAttackTimer = 0
+  if mode == "combat" then
+    attackTimer = opts.frame or (ICONIC_COMBAT_FRAME[currentHeroKey] or 0)
+    knightCrackData = nil
+    if not opts.noAudio and not opts.silent then
+      M.triggerAttack(false)
+      attackTimer = opts.frame or 0
+    end
+  elseif mode == "skill" then
+    previewSkillAge = opts.frame or (ICONIC_SKILL_AGE[currentHeroKey] or 0)
+    if not opts.noAudio and not opts.silent then
+      if currentHeroKey == "BARBARIAN" then
+        audio.play("barbarian_roar", 0.75)
+      else
+        triggerSurge(currentHeroKey, false)
+      end
+    end
+  else
+    attackTimer = 0
+    if not opts.noAudio and not opts.silent then
+      triggerSurge(currentHeroKey, false)
+    end
+  end
+end
+
+function M.setParallax(nx, ny)
+  targetParallaxX = math_max(-1, math_min(1, nx or 0))
+  targetParallaxY = math_max(-1, math_min(1, ny or 0))
+end
+
+function M.setDeterministicTime(timeSec, poseFrame)
+  atmosphereTime = timeSec or 0
+  previewTime = atmosphereTime * 60
+  currentParallaxX, currentParallaxY = targetParallaxX, targetParallaxY
+  if poseFrame ~= nil then
+    attackTimer = math_max(0, math_min(ATTACK_CYCLE_FRAMES - 1, poseFrame))
+    previewSkillAge = math_max(0, poseFrame) % getSkillDuration(currentHeroKey)
+    local berserk = (currentHeroKey == "BARBARIAN" and currentPose == "skill") and math_max(0, kragdorUlt.CFG.duration - previewSkillAge) or 0
+    previewAxeAngle = AXE_SPIN_DIRECTION * poseFrame * getAxeSpinSpeed(berserk)
+    knightCrackData = nil
+  end
+end
+
+function M.update(dt)
+  if not dt or dt <= 0 then return end
+  local dt60 = math_min(3, dt * 60)
+  atmosphereTime = atmosphereTime + dt
+  previewTime = previewTime + dt60
+
+  -- Smooth 2.5D parallax lerp (0.07 per 60Hz tick)
+  local lerp = 1 - (1 - 0.07) ^ dt60
+  currentParallaxX = currentParallaxX + (targetParallaxX - currentParallaxX) * lerp
+  currentParallaxY = currentParallaxY + (targetParallaxY - currentParallaxY) * lerp
+
+  heroTransition.update(dt)
+  if surgeTimer > 0 then surgeTimer = math_max(0, surgeTimer - dt60) end
+  if temporaryAttackTimer > 0 then temporaryAttackTimer = math_max(0, temporaryAttackTimer - dt60) end
+
+  if currentPose == "skill" then
+    previewSkillAge = (previewSkillAge + dt60) % getSkillDuration(currentHeroKey)
+  end
+
+  local isCombatActive = (currentPose == "combat" or temporaryAttackTimer > 0)
+  if currentHeroKey == "BARBARIAN" and (isCombatActive or currentPose == "skill") then
+    local berserk = (currentPose == "skill") and math_max(0, kragdorUlt.CFG.duration - previewSkillAge) or 0
+    previewAxeAngle = (previewAxeAngle + AXE_SPIN_DIRECTION * getAxeSpinSpeed(berserk) * dt60) % TAU
+  end
+
+  if isCombatActive then
+    attackTimer = (attackTimer + dt60) % ATTACK_CYCLE_FRAMES
+  else
+    attackTimer = 0
+  end
+
+  -- Step shockwaves
+  for i = 1, MAX_SHOCKWAVES do
+    local sw = shockwaves[i]
+    if sw.active then
+      sw.radius = sw.radius + sw.speed * dt60
+      sw.alpha = sw.alpha * (0.94 ^ dt60)
+      if sw.radius >= sw.maxRadius or sw.alpha <= 0.02 then
+        sw.active = false
+      end
+    end
+  end
+
+  -- Step atmospheric particles
+  for i = 1, MAX_PARTICLES do
+    local p = particles[i]
+    p.y = p.y - p.vy * dt60
+    p.x = p.x + (p.vx + math_sin(previewTime * 0.04 + p.seed) * 0.3) * dt60
+    p.alpha = p.alpha - 0.008 * dt60
+    if p.maxLife > 0 then
+      p.life = p.life + dt60
+      if p.life >= p.maxLife then p.alpha = 0 end
+    end
+    if p.alpha <= 0 or p.y < -220 then
+      p.x = (((i * 73 + math_floor(previewTime * 3)) % 280) - 140)
+      p.y = 25 + ((i * 29) % 45)
+      p.alpha = 0.5 + ((i * 19) % 50) * 0.01
+      p.vy = 0.45 + ((i * 13) % 95) * 0.01
+      p.vx = (((i * 31) % 100) - 50) * 0.01
+      p.color = nil
+      p.maxLife = 0
+      p.life = 0
+    end
+  end
+end
+
+-- ============================================================================
+-- Weapon Preview Primitives (1:1 port of characterPreview.js:1617-1841)
+-- ============================================================================
+
+local function drawSpiritDagger(x, y, angle, scale, alpha)
+  vg.push()
+  vg.translate(x, y)
+  vg.rotate(angle)
+  vg.mulAlpha(alpha or 1)
+  vg.scale(scale, scale)
+
+  -- Pommel
+  vg.push()
+  vg.translate(0, -9.5)
+  vg.rotate(math_pi * 0.25)
+  vg.setFillColor("#64748b"); vg.fillRect(-2.2, -2.2, 4.4, 4.4)
+  vg.setFillColor("#a855f7"); vg.fillRect(-1.2, -1.2, 2.4, 2.4)
+  vg.setFillColor("#ffffff"); vg.fillRect(-0.5, -0.5, 1.0, 1.0)
+  vg.pop()
+
+  -- Hilt
+  vg.setFillColor("#0c0f17"); vg.fillRect(-1.2, -7.5, 2.4, 6.0)
+  vg.setStrokeColor("#cbd5e1"); vg.setLineWidth(0.7)
+  vg.beginPath()
+  vg.moveTo(-1.2, -6.5); vg.lineTo(1.2, -5.5)
+  vg.moveTo(-1.2, -4.5); vg.lineTo(1.2, -3.5)
+  vg.stroke()
+
+  -- Crossguard
+  vg.setFillColor("#64748b"); vg.fillRect(-3.4, -1.6, 6.8, 2.0)
+  vg.setFillColor("#cbd5e1"); vg.fillRect(-2.0, -1.2, 4.0, 1.2)
+
+  -- Dual-tone spectral halo
+  vg.setFillColor("rgba(56, 189, 248, 0.25)")
+  vg.beginPath(); vg.moveTo(-4.5, 0); vg.lineTo(4.5, 0); vg.lineTo(0, 24.0); vg.closePath(); vg.fill()
+  vg.setFillColor("rgba(168, 85, 247, 0.35)")
+  vg.beginPath(); vg.moveTo(-3.5, 0); vg.lineTo(3.5, 0); vg.lineTo(0, 22.5); vg.closePath(); vg.fill()
+
+  -- Starsteel blade
+  vg.setFillColor("#475569")
+  vg.beginPath(); vg.moveTo(-2.8, 0); vg.lineTo(2.8, 0); vg.lineTo(0, 21.0); vg.closePath(); vg.fill()
+  vg.setFillColor("#94a3b8")
+  vg.beginPath(); vg.moveTo(0, 0); vg.lineTo(2.8, 0); vg.lineTo(0, 21.0); vg.closePath(); vg.fill()
+  vg.setStrokeColor("#c084fc"); vg.setLineWidth(1.2); vg.stroke()
+
+  -- Pure white edge core
+  vg.setFillColor("#ffffff")
+  vg.beginPath(); vg.moveTo(-0.8, 1.0); vg.lineTo(0.8, 1.0); vg.lineTo(0, 17.5); vg.closePath(); vg.fill()
+
+  vg.pop()
+end
+
+local function drawCausticPotionFlask(x, y, angle, scale)
+  vg.push()
+  vg.translate(x, y)
+  vg.rotate(angle)
+  vg.scale(scale, scale)
+
+  vg.setFillColor("rgba(235, 255, 248, 0.85)")
+  vg.beginPath()
+  vg.moveTo(-3, -8); vg.lineTo(3, -8); vg.lineTo(3, -3)
+  vg.lineTo(8, 6); vg.lineTo(-8, 6); vg.lineTo(-3, -3)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor("rgba(255, 255, 255, 0.95)")
+  vg.setLineWidth(1.2)
+  vg.stroke()
+
+  vg.setFillColor("#9b59b6")
+  vg.beginPath()
+  vg.moveTo(-6, 2); vg.lineTo(6, 2); vg.lineTo(7, 5); vg.lineTo(-7, 5)
+  vg.closePath()
+  vg.fill()
+
+  vg.setFillColor("#8b5a2b")
+  vg.fillRect(-2.5, -11, 5, 3)
+  vg.pop()
+end
+
+local function drawStormStaff(x, y, angle, scale, alpha)
+  vg.push()
+  vg.translate(x, y)
+  vg.rotate(angle)
+  vg.mulAlpha(alpha or 1)
+  vg.scale(scale, scale)
+
+  -- Shaft
+  vg.setFillColor("#1c130d"); vg.fillRect(-2, -22, 4, 44)
+  vg.setStrokeColor("#f1c40f"); vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(-2, -14); vg.lineTo(2, -11)
+  vg.moveTo(-2, -4);  vg.lineTo(2, -1)
+  vg.moveTo(-2, 6);   vg.lineTo(2, 9)
+  vg.stroke()
+
+  -- Ferrule
+  vg.setFillColor("#f1c40f"); vg.fillRect(-2.5, 20, 5, 4)
+
+  -- Golden claw crown (decomposed cleanly into convex base + prongs)
+  vg.setFillColor("#f1c40f")
+  vg.setStrokeColor("#ffeaa7"); vg.setLineWidth(0.8)
+  vg.beginPath()
+  vg.moveTo(-6, -20); vg.lineTo(6, -20); vg.lineTo(5, -24); vg.lineTo(-5, -24)
+  vg.closePath(); vg.fill(); vg.stroke()
+  vg.beginPath(); vg.moveTo(-5, -23); vg.lineTo(-1.2, -23); vg.lineTo(-5, -28); vg.closePath(); vg.fill()
+  vg.beginPath(); vg.moveTo(1.2, -23); vg.lineTo(5, -23); vg.lineTo(5, -28); vg.closePath(); vg.fill()
+  vg.beginPath(); vg.moveTo(-1.5, -23); vg.lineTo(1.5, -23); vg.lineTo(0, -25.5); vg.closePath(); vg.fill()
+
+  -- Energized micro-sun
+  vg.setFillColor("rgba(243, 156, 18, 0.45)"); vg.fillCircle(0, -29, 9, 20)
+  vg.setFillColor("#e74c3c"); vg.fillCircle(0, -29, 5.5, 16)
+  vg.setFillColor("#f1c40f"); vg.fillCircle(0, -29, 3.8, 14)
+  vg.setFillColor("#ffffff"); vg.fillCircle(-0.8, -29.8, 1.6, 10)
+
+  vg.setStrokeColor("#ffeaa7"); vg.setLineWidth(1.0)
+  vg.strokeEllipse(0, -29, 7.5, 2.2, -0.35, 24)
+  vg.pop()
+end
+
+-- 2-layer anatomical contact shadow
+local function drawSimpleHeroShadow(cx, cy, heroKey, facing, heroScale, pose, skillAge, t)
+  local isSkill = (pose == "skill")
+  local isCombat = (pose == "combat")
+  local bobFactor = isCombat and 1.2 or 1.0
+  local breathBob = math_sin(t * 0.06) * 2.8 * bobFactor
+  local bob = isCombat and 0 or (math_sin(t * 0.05) * 0.8)
+
+  local originX = cx
+  if isSkill and heroKey == "MAGE" then
+    originX = cx + facing * (-9 + math_min(1, (skillAge % 100) / 22) * 18) * heroScale
+  end
+  local originY = cy + breathBob
+
+  local m = HERO_FOOT_METRICS[heroKey] or HERO_FOOT_METRICS.KNIGHT
+  local soleY = originY + (m.soleY + bob) * heroScale
+  local footLX = originX + facing * m.leftX * heroScale
+  local footRX = originX + facing * m.rightX * heroScale
+
+  local shadowAlpha = 1.0
+  if isSkill and heroKey == "ROGUE" and skillAge < kaelUlt.KAEL_ULT.duration then
+    shadowAlpha = math_max(0.20, 1 - (skillAge / 18) * 0.8)
+  end
+
+  vg.push()
+  vg.setIdentity()
+  vg.mulAlpha(shadowAlpha)
+
+  -- Layer 1: Ambient penumbra + mid-leg bridge AO
+  local penRx = math_floor(heroScale * 14.5 + 0.5)
+  local penRy = math_floor(heroScale * 4.2 + 0.5)
+  local penCY = soleY - math_floor(heroScale * 0.5 + 0.5)
+  local bodyGrad = vg.radialGradientCompiled(0, 0, 0, 0, 0, 1, SHADOW_BODY_STOPS)
+  vg.push()
+  vg.translate(originX, penCY)
+  vg.scale(penRx, penRy)
+  vg.setFillGradient(bodyGrad)
+  vg.fillCircle(0, 0, 1, 28)
+  vg.setFillGradient(nil)
+  vg.pop()
+
+  local midX = (footLX + footRX) * 0.5
+  local bridgeRx = math_max(math_abs(footRX - footLX) * 0.72, heroScale * 3.8)
+  local bridgeRy = math_floor(heroScale * 1.6 + 0.5)
+  local bridgeGrad = vg.radialGradientCompiled(0, 0, 0, 0, 0, 1, SHADOW_BRIDGE_STOPS)
+  vg.push()
+  vg.translate(midX, soleY - math_floor(heroScale * 0.3 + 0.5))
+  vg.scale(bridgeRx, bridgeRy)
+  vg.setFillGradient(bridgeGrad)
+  vg.fillCircle(0, 0, 1, 20)
+  vg.setFillGradient(nil)
+  vg.pop()
+
+  -- Layer 2: Direct Boot Contact AO
+  local bootRx = math_floor(heroScale * m.bootRx + 0.5)
+  local bootRy = math_max(1.8, math_floor(heroScale * m.bootRy + 0.5))
+  local contactY = soleY - math_max(0.5, heroScale * 0.12)
+  local creaseGrad = vg.radialGradientCompiled(0, 0, 0, 0, 0, 1, SHADOW_CREASE_STOPS)
+
+  for f = 1, 2 do
+    local fx = (f == 1) and footLX or footRX
+    vg.push()
+    vg.translate(fx, contactY)
+    vg.scale(bootRx * 1.15, bootRy * 1.25)
+    vg.setFillGradient(creaseGrad)
+    vg.fillCircle(0, 0, 1, 18)
+    vg.setFillGradient(nil)
+    vg.pop()
+
+    vg.setFillColor(0, 0, 0, 0.92)
+    vg.fillEllipse(fx, contactY, bootRx * 0.88, bootRy * 0.72, 0, 16)
+
+    vg.setStrokeColor(0, 0, 0, 0.94)
+    vg.setLineWidth(math_max(1.0, heroScale * 0.28))
+    vg.beginPath()
+    vg.moveTo(fx - bootRx * 0.65, soleY)
+    vg.lineTo(fx + bootRx * 0.65, soleY)
+    vg.stroke()
+  end
+
+  vg.pop()
+end
+
+local function drawShockwaves(cx, footY, colors)
+  local prim = colors.primary or "#f1c40f"
+  for i = 1, MAX_SHOCKWAVES do
+    local sw = shockwaves[i]
+    if sw.active and sw.alpha > 0.02 then
+      vg.push()
+      vg.setIdentity()
+      vg.translate(cx, footY)
+      vg.scale(1, 0.35)
+      vg.setStrokeColor(prim)
+      vg.setAlpha(sw.alpha)
+      vg.setLineWidth(math_max(0.5, 3.8 * sw.alpha))
+      vg.strokeCircle(0, 0, sw.radius, 36)
+      vg.pop()
+    end
+  end
+end
+
+-- Per-hero shaped atmospheric particles (convex decompositions for vg.fill safety)
+local function drawAtmosphericParticles(x, y, heroKey, colors, ambientLimit, t)
+  vg.push()
+  vg.setIdentity()
+  for i = 1, MAX_PARTICLES do
+    local p = particles[i]
+    if i <= ambientLimit or p.maxLife > 0 then
+      local px, py = x + p.x, y + p.y
+      local a = math_max(0, math_min(1, p.alpha * 0.8))
+      if a > 0.01 then
+        if heroKey == "ALCHEMIST" then
+          local r = p.size * 1.25
+          vg.setFillColor((i % 2 == 0) and colors.secondary or "#b967ff")
+          vg.setAlpha(math_max(0, p.alpha * 0.38))
+          vg.fillCircle(px, py, r, 12)
+          vg.setStrokeColor((i % 2 == 0) and colors.primary or "#d6a2e8")
+          vg.setLineWidth(1.0)
+          vg.setAlpha(math_max(0, p.alpha * 0.85))
+          vg.strokeCircle(px, py, r, 12)
+        elseif heroKey == "MAGE" then
+          vg.push()
+          vg.translate(px, py)
+          vg.rotate(t * 0.05 + p.seed)
+          local fs = p.size * 1.15
+          vg.setFillColor((i % 3 == 0) and "#ff4757" or ((i % 3 == 1) and "#e67e22" or "#f1c40f"))
+          vg.setAlpha(a)
+          vg.beginPath()
+          vg.moveTo(0, -fs * 1.5)
+          vg.quadraticCurveTo(fs * 0.9, -fs * 0.3, fs * 0.6, fs * 0.8)
+          vg.quadraticCurveTo(0, fs * 1.2, -fs * 0.6, fs * 0.8)
+          vg.quadraticCurveTo(-fs * 0.9, -fs * 0.3, 0, -fs * 1.5)
+          vg.closePath()
+          vg.fill()
+          vg.pop()
+        elseif heroKey == "BARBARIAN" then
+          vg.push()
+          vg.translate(px, py)
+          vg.rotate(t * 0.06 + p.seed)
+          vg.setFillColor((i % 3 == 0) and "#ff7675" or ((i % 3 == 1) and "#f39c12" or "#ffffff"))
+          vg.setAlpha(a)
+          vg.fillRect(-p.size * 0.7, -p.size * 0.7, p.size * 1.4, p.size * 1.4)
+          vg.pop()
+        elseif heroKey == "KNIGHT" then
+          -- Convex decomposition: 2 crossed narrow diamonds = crisp 4-point star
+          vg.push()
+          vg.translate(px, py)
+          vg.rotate(t * 0.04 + p.seed)
+          local s = p.size * 1.05
+          vg.setFillColor((i % 3 == 0) and "#ffeaa7" or ((i % 3 == 1) and "#fbc531" or "#ffffff"))
+          vg.setAlpha(a)
+          vg.beginPath()
+          vg.moveTo(0, -s * 1.6); vg.lineTo(s * 0.4, 0); vg.lineTo(0, s * 1.6); vg.lineTo(-s * 0.4, 0)
+          vg.closePath(); vg.fill()
+          vg.beginPath()
+          vg.moveTo(-s * 1.6, 0); vg.lineTo(0, -s * 0.4); vg.lineTo(s * 1.6, 0); vg.lineTo(0, s * 0.4)
+          vg.closePath(); vg.fill()
+          vg.pop()
+        elseif heroKey == "ROGUE" then
+          vg.push()
+          vg.translate(px, py)
+          vg.rotate(t * 0.08 + p.seed)
+          local ls = p.size * 1.2
+          vg.setFillColor((i % 4 == 0) and "#c084fc" or "#7c3aed")
+          vg.setAlpha(a)
+          vg.beginPath()
+          vg.moveTo(0, -ls * 1.8); vg.lineTo(ls * 0.4, 0); vg.lineTo(0, ls * 1.8); vg.lineTo(-ls * 0.4, 0)
+          vg.closePath(); vg.fill()
+          vg.pop()
+        else
+          vg.setFillColor(p.color or colors.primary)
+          vg.setAlpha(a)
+          vg.fillCircle(px, py, p.size, 8)
+        end
+      end
+    end
+  end
+  vg.pop()
+end
+
+-- Real ATAQUE weapon previews (1:1 characterPreview.js:1347-1612)
+local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCache)
+  vg.push()
+  vg.setIdentity()
+  vg.translate(cx, cy)
+  vg.scale(facing, 1)
+
+  if heroKey == "KNIGHT" then
+    local slamFrame = 18
+    local impactProg = math_max(0, math_min(1, (t - slamFrame) / 28))
+    if t < slamFrame then
+      local windupT = t / slamFrame
+      vg.push()
+      vg.translate(20 * scale, 22 * scale)
+      vg.scale(1, 0.45)
+      vg.setStrokeColor(241/255, 196/255, 15/255, windupT * 0.75)
+      vg.setLineWidth(2.2)
+      vg.strokeCircle(0, 0, 26 * (1 - windupT * 0.35), 28)
+      vg.pop()
+    else
+      local cd = crackCache or groundCracks.generateGroundCracks(0.15, 36 * scale, 2, false)
+      local alpha = 1 - impactProg
+      vg.push()
+      vg.translate(20 * scale, 22 * scale)
+      vg.scale(1, 0.55)
+      groundCracks.drawDetailedGroundCracks(cd, impactProg, alpha, 0.65)
+      vg.pop()
+      -- Subtle golden impact pulse around epicenter
+      if alpha > 0.05 then
+        vg.push()
+        vg.translate(20 * scale, 22 * scale)
+        vg.scale(1, 0.45)
+        vg.setStrokeColor(241/255, 196/255, 15/255, alpha * 0.8)
+        vg.setLineWidth(2.2)
+        vg.strokeCircle(0, 0, (12 + impactProg * 36) * (scale * 0.4), 28)
+        vg.pop()
+      end
+    end
+  elseif heroKey == "MAGE" then
+    local castFrame = 16
+    local fireballLife = 32
+    local staffPulse = math_sin(t * 0.18) * 0.05
+    drawStormStaff(14 * scale, -2 * scale, 0.22 + staffPulse, scale * 0.42, 1.0)
+
+    if t < castFrame then
+      local prepT = t / castFrame
+      local orbX, orbY = 22 * scale, -14 * scale
+      local flareR = (4 + prepT * 12) * (scale * 0.4)
+      vg.setFillColor("rgba(243, 156, 18, 0.5)"); vg.fillCircle(orbX, orbY, flareR * 1.8, 18)
+      vg.setFillColor("#f1c40f"); vg.fillCircle(orbX, orbY, flareR, 16)
+      vg.setFillColor("#ffffff"); vg.fillCircle(orbX, orbY, flareR * 0.45, 12)
+    elseif t < castFrame + fireballLife then
+      local flyP = (t - castFrame) / fireballLife
+      local fbX = 20 * scale + flyP * 34 * scale
+      local fbY = -14 * scale + math_sin(flyP * math_pi) * -8 * scale
+      local fbR = 8.5 * scale * 0.45
+
+      for tr = 1, 6 do
+        local trP = tr / 6
+        local trA = (1 - trP) * 0.75
+        local trX = fbX - tr * 7 * (scale * 0.4)
+        local trY = fbY + math_sin(t * 0.4 + tr) * 1.5
+        local trR = fbR * (1 - trP * 0.75)
+
+        if tr % 2 == 0 then
+          vg.setFillColor(231/255, 76/255, 60/255, trA * 0.6)
+        else
+          vg.setFillColor(230/255, 126/255, 34/255, trA * 0.6)
+        end
+        vg.fillCircle(trX, trY, trR * 1.4, 14)
+
+        vg.setFillColor(241/255, 196/255, 15/255, trA)
+        vg.fillCircle(trX, trY, trR * 0.75, 12)
+
+        if tr % 2 == 0 then
+          vg.setFillColor(1, 1, 1, trA * 0.9)
+          vg.fillRect(trX, trY - trP * 3, 1.4, 1.4)
+        end
+      end
+
+      vg.setFillColor("#e74c3c"); vg.fillCircle(fbX, fbY, fbR * 1.5, 18)
+      vg.setFillColor("#f1c40f"); vg.fillCircle(fbX, fbY, fbR, 16)
+      vg.setFillColor("#ffffff"); vg.fillCircle(fbX + 1.5, fbY, fbR * 0.5, 12)
+    elseif t < castFrame + fireballLife + 12 then
+      local expP = (t - (castFrame + fireballLife)) / 12
+      local expX, expY = 20 * scale + 34 * scale, -14 * scale
+      local expR = (12 + expP * 18) * (scale * 0.4)
+      local alpha = 1 - expP
+      vg.setFillColor(1, 235/255, 150/255, alpha * 0.4)
+      vg.fillCircle(expX, expY, expR, 20)
+      vg.setStrokeColor(243/255, 156/255, 18/255, alpha)
+      vg.setLineWidth(2.5)
+      vg.strokeCircle(expX, expY, expR, 24)
+    end
+  elseif heroKey == "ROGUE" then
+    local slashFrame = 14
+    local slashDur = 26
+    if t < slashFrame then
+      local prepT = t / slashFrame
+      drawSpiritDagger(14 * scale + prepT * 6 * scale, -4 * scale, 0.5 + prepT * 0.4, scale * 0.48, 0.8 + prepT * 0.2)
+      drawSpiritDagger(10 * scale + prepT * 4 * scale, 6 * scale, -0.6 - prepT * 0.3, scale * 0.48, 0.8 + prepT * 0.2)
+    elseif t <= slashFrame + slashDur then
+      local sP = (t - slashFrame) / slashDur
+      local alpha = 1 - (sP ^ 1.8)
+      local reachX, reachY = 26 * scale, -2 * scale
+
+      local function diag1()
+        vg.beginPath()
+        vg.moveTo(reachX - 16 * scale, reachY - 26 * scale)
+        vg.lineTo(reachX + 22 * scale, reachY + 20 * scale)
+      end
+      local function diag2()
+        vg.beginPath()
+        vg.moveTo(reachX - 14 * scale, reachY + 22 * scale)
+        vg.lineTo(reachX + 24 * scale, reachY - 24 * scale)
+      end
+
+      vg.setStrokeColor(147/255, 51/255, 234/255, alpha * 0.7); vg.setLineWidth(9 * scale * 0.4); diag1(); vg.stroke()
+      vg.setStrokeColor(1, 1, 1, alpha); vg.setLineWidth(3.5 * scale * 0.4); diag1(); vg.stroke()
+      vg.setStrokeColor(147/255, 51/255, 234/255, alpha * 0.7); vg.setLineWidth(9 * scale * 0.4); diag2(); vg.stroke()
+      vg.setStrokeColor(1, 1, 1, alpha); vg.setLineWidth(3.5 * scale * 0.4); diag2(); vg.stroke()
+
+      local bd = sP * 42 * scale
+      drawSpiritDagger(reachX + bd, reachY - 6 * scale + bd * 0.3, 0.4, scale * 0.45, alpha)
+      drawSpiritDagger(reachX + bd * 0.8, reachY + 8 * scale - bd * 0.2, -0.4, scale * 0.45, alpha)
+    else
+      local recT = (t - (slashFrame + slashDur)) / (ATTACK_CYCLE_FRAMES - (slashFrame + slashDur))
+      local recA = 1 - recT * 0.6
+      drawSpiritDagger(16 * scale, -2 * scale, 0.7, scale * 0.44, recA)
+      drawSpiritDagger(12 * scale, 4 * scale, -0.5, scale * 0.44, recA)
+    end
+  elseif heroKey == "ALCHEMIST" then
+    local throwFrame = 16
+    local landFrame = 38
+    local landX, landY = 40 * scale, 22 * scale
+
+    if t < throwFrame then
+      local prep = t / throwFrame
+      drawCausticPotionFlask(14 * scale, -6 * scale - prep * 4 * scale, prep * 0.4, scale * 0.42)
+    elseif t < landFrame then
+      local flyT = (t - throwFrame) / (landFrame - throwFrame)
+      local fX = 14 * scale + flyT * (landX - 14 * scale)
+      local fY = -10 * scale + flyT * (landY + 10 * scale) - math_sin(flyT * math_pi) * (32 * scale)
+      local rot = flyT * math_pi * 3.5
+
+      vg.setFillColor("rgba(162, 155, 254, 0.5)")
+      vg.fillCircle(fX - 8 * scale * 0.4, fY + 4 * scale * 0.4, 2.5, 10)
+      drawCausticPotionFlask(fX, fY, rot, scale * 0.4)
+    elseif t <= landFrame + 34 then
+      local puddleLife = (t - landFrame) / 34
+      local alpha = 1 - puddleLife
+      local puddleR = (16 + puddleLife * 12) * scale * 0.4
+
+      vg.push()
+      vg.scale(1, 0.38)
+      vg.setFillColor(155/255, 89/255, 182/255, alpha * 0.45)
+      vg.fillEllipse(landX, landY * 2.6, puddleR * 1.5, puddleR, 0, 24)
+      vg.setFillColor(162/255, 155/255, 254/255, alpha * 0.75)
+      vg.fillEllipse(landX, landY * 2.6, puddleR, puddleR * 0.65, 0, 24)
+      vg.pop()
+
+      for b = 0, 3 do
+        local bx = landX + math_sin(t * 0.2 + b * 2) * (puddleR * 0.8)
+        local by = landY - ((t * 0.6 + b * 5) % 18)
+        vg.setFillColor("#d6a2e8"); vg.fillCircle(bx, by, 2.0, 10)
+        vg.setStrokeColor("#ffffff"); vg.setLineWidth(0.8); vg.strokeCircle(bx, by, 2.0, 10)
+      end
+    end
+  end
+
+  vg.pop()
+end
+
+local function populateAndDrawHero(heroKey, x, y, facing, heroScale, pose, atkT, skillAge, t, alpha, scaleX, scaleY, offsetY)
+  local isSkill = (pose == "skill")
+  local isCombat = (pose == "combat")
+  local breathBob = math_sin(t * 0.06) * 2.8 * (isCombat and 1.2 or 1.0)
+  local berserk = (heroKey == "BARBARIAN" and isSkill) and math_max(0, kragdorUlt.CFG.duration - skillAge) or 0
+  local isKnightSwing = (isCombat and heroKey == "KNIGHT")
+  local knightProg = isKnightSwing and math_max(0, math_min(1, atkT / 46)) or -1
+
+  local hx = x
+  if isSkill and heroKey == "MAGE" then
+    hx = x + facing * (-9 + math_min(1, (skillAge % 100) / 22) * 18) * heroScale
+  end
+  local hy = y + breathBob + (offsetY or 0) * heroScale
+
+  heroAnimState.x = 0
+  heroAnimState.y = 0
+  heroAnimState.facing = facing
+  heroAnimState.scale = heroScale
+  heroAnimState.effectHeadroom = math_max(23, y / math_max(0.5, heroScale) - 10)
+  heroAnimState.isMoving = false
+  heroAnimState.walkCycle = 0
+  heroAnimState.tFrame = t
+  heroAnimState.frameCount = t
+  heroAnimState.radius = math_floor(heroScale * 4.2 + 0.5)
+  heroAnimState.showShadow = false
+
+  heroAnimState.isDashing = isSkill and (heroKey == "KNIGHT" or (heroKey == "MAGE" and (skillAge % 100) < 22))
+  heroAnimState.isRetaliating = isSkill and (heroKey == "KNIGHT")
+  heroAnimState.dashDuration = (isSkill and heroKey == "KNIGHT") and 12 or 0
+  heroAnimState.ignisDashDuration = (isSkill and heroKey == "MAGE" and (skillAge % 100) < 22) and 12 or 0
+  heroAnimState.ignisDashVx = facing * 15.5
+  heroAnimState.ignisDashVy = 0
+  heroAnimState.isHammerAttacking = isKnightSwing
+  heroAnimState.hammerProgress = knightProg
+  heroAnimState.isBerserk = (berserk > 0)
+  heroAnimState.berserkTimer = berserk
+  heroAnimState.showDorsalAxe = (heroKey == "BARBARIAN" and pose == "idle")
+  heroAnimState.isPhasing = isSkill and (heroKey == "ROGUE" and skillAge < kaelUlt.KAEL_ULT.duration)
+  heroAnimState.invisTimer = (isSkill and heroKey == "ROGUE") and math_max(0, kaelUlt.KAEL_ULT.duration - skillAge) or 0
+  heroAnimState.isSwordAttacking = (isCombat and heroKey == "ROGUE")
+  heroAnimState.showDorsalBlades = (heroKey == "ROGUE")
+  heroAnimState.isCasting = (isCombat and heroKey == "MAGE")
+  heroAnimState.staffCastTimer = (isSkill and heroKey == "MAGE") and 40 or ((isCombat and heroKey == "MAGE") and 30 or 0)
+  heroAnimState.isThrowing = (isCombat and heroKey == "ALCHEMIST")
+  heroAnimState.isAlchemistSkill = isSkill and (heroKey == "ALCHEMIST" and skillAge < valeriaUlt.VALERIA_ULT_VISUAL_DURATION)
+  heroAnimState.isAlchemistCombat = (isCombat and heroKey == "ALCHEMIST")
+  heroAnimState.alchemistSkillTimer = (isSkill and heroKey == "ALCHEMIST") and math_max(0, valeriaUlt.VALERIA_ULT_VISUAL_DURATION - skillAge) or 0
+  heroAnimState.fluidColor = isSkill and "#a29bfe" or "#9b59b6"
+  heroAnimState.evolvedPotion = isSkill
+
+  vg.push()
+  vg.setIdentity()
+  vg.translate(hx, hy)
+  if scaleX and scaleY and (scaleX ~= 1 or scaleY ~= 1) then
+    vg.scale(scaleX, scaleY)
+  end
+  vg.mulAlpha(alpha or 1)
+  heroIndex.renderHeroModel(heroKey, heroAnimState)
+  vg.pop()
+end
+
+-- Main render call (supports stage bounds (x, y, w, h) & QA overrides!)
+function M.draw(x, y, w, h, opts)
+  if w <= 0 or h <= 0 then return end
+  opts = opts or {}
+  local isMobile = not not opts.isMobile
+  local metrics = M.computeStageMetrics(w, h, isMobile)
+  local heroScale = opts.scaleOverride or metrics.heroScale
+  local centerX = x + metrics.centerX
+  local centerY = y + metrics.centerY
+  local footY = y + metrics.footY
+  local rosetteCY = y + metrics.rosetteCY
+
+  local isForcedTrans = opts.transitionOverride ~= nil
+  local isTrans = (not opts.heroKeyOverride) and heroTransition.isTransitionActive()
+  local transPhase = isForcedTrans and opts.transitionOverride or (isTrans and heroTransition.getPhase() or "none")
+  local activeHero = opts.heroKeyOverride or ((isTrans and (transPhase == "descend" or transPhase == "materialization")) and heroTransition.getToHeroKey() or currentHeroKey)
+  local pose = opts.poseOverride or currentPose
+  local facing = opts.facingOverride or currentFacing
+  local atkT = (opts.attackFrameOverride ~= nil) and opts.attackFrameOverride or attackTimer
+  local skillAge = (opts.skillAgeOverride ~= nil) and opts.skillAgeOverride or previewSkillAge
+  local t = (opts.timeFramesOverride ~= nil) and opts.timeFramesOverride or previewTime
+  local isCombatActive = (pose == "combat") or (not opts.poseOverride and temporaryAttackTimer > 0)
+  local effectivePose = isCombatActive and "combat" or pose
+  local colors = THEME_COLORS[activeHero] or THEME_COLORS.KNIGHT
+
+  -- Parallax offsets (disabled when rendering forced mini-tiles)
+  local px = opts.disableParallax and 0 or currentParallaxX
+  local py = opts.disableParallax and 0 or currentParallaxY
+  local bgOffX, bgOffY = -px * 3.2, -py * 2.0
+  local rosOffX, rosOffY = -px * 6.5, -py * 4.0
+  local fgOffX, fgOffY = px * 1.6, py * 1.0
+
+  local shakeX, shakeY = 0, 0
+  if (isTrans or not opts.heroKeyOverride) and not opts.disableShake then
+    shakeX, shakeY = heroTransition.getShakeOffset()
+  end
+
+  local fgCX = centerX + fgOffX + shakeX
+  local fgCY = centerY + fgOffY + shakeY
+  local fgFootY = footY + fgOffY + shakeY
+
+  local prevSx, prevSy, prevSw, prevSh = love.graphics.getScissor()
+  love.graphics.intersectScissor(math_floor(x), math_floor(y), math_ceil(w), math_ceil(h))
+
+  -- 1. Cosmic Backdrop (constellations, gothic arches, basalt pillars)
+  local flashA = (not opts.heroKeyOverride) and heroTransition.getAtmosphericFlashAlpha() or 0
+  desktopHeroStage.drawDesktopStageBackground(x, y, w, h, colors, atmosphereTime, activeHero, bgOffX, bgOffY, flashA)
+
+  -- 2. Counter-Rotating 3-Layer Arcane Rosette
+  local recoil = (not opts.heroKeyOverride) and heroTransition.getRosetteRecoil() or 0
+  desktopHeroStage.drawArcaneRosette(centerX + rosOffX + shakeX, rosetteCY + rosOffY + shakeY, metrics.rosetteR, colors, atmosphereTime, activeHero, recoil)
+
+  -- 3. Sculpted 4-Step Stone Dais + Breathing Floor Runes & Ley-Lines
+  local surgeProg = (not opts.heroKeyOverride and surgeTimer > 0) and (1 - surgeTimer / MAX_SURGE_TIMER) or 0
+  local runeOverload = (not opts.heroKeyOverride) and heroTransition.getRuneOverloadProgress() or 0
+  desktopHeroStage.drawDesktopDais(x, y, w, h, fgCX, fgFootY, metrics.rx, metrics.ry, colors, activeHero)
+  desktopHeroStage.drawDesktopFloorRunes(fgCX, fgFootY, metrics.rx, metrics.ry, colors, atmosphereTime, activeHero, surgeProg, runeOverload, w, h, y)
+
+  -- 4. Reactive Ground Mist
+  local mistDisp = (not opts.heroKeyOverride) and heroTransition.getMistDisplacement() or 0
+  desktopHeroStage.drawDesktopGroundMist(x, y, w, h, fgFootY, colors, atmosphereTime, mistDisp)
+
+  -- 5. Surge Shockwaves
+  if not opts.heroKeyOverride then
+    drawShockwaves(fgCX, fgFootY, colors)
+  end
+
+  -- 6. Anatomical 2-Layer Contact Shadow
+  local showShadow = (not isTrans) or transPhase == "dissolution" or transPhase == "materialization"
+  if showShadow then
+    local shAlpha = 1
+    if isTrans then
+      local ht = heroTransition.getHeroTransform()
+      shAlpha = (transPhase == "dissolution") and ht.oldAlpha or ht.newAlpha
+    end
+    vg.push()
+    vg.setIdentity()
+    vg.setAlpha(shAlpha)
+    drawSimpleHeroShadow(fgCX, fgCY, activeHero, facing, heroScale, effectivePose, skillAge, t)
+    vg.pop()
+  end
+
+  -- 7. Transition vs Normal Hero Render (full monochrome pass when locked)
+  local function isHeroLocked(hk)
+    if opts.isHeroLocked then return opts.isHeroLocked(hk) end
+    return opts.locked == true
+  end
+
+  if isTrans and not opts.heroKeyOverride then
+    local ht = heroTransition.getHeroTransform()
+    local oldKey = heroTransition.getOldHeroKey()
+    local newKey = heroTransition.getToHeroKey()
+    local phaseLocked = ((transPhase == "dissolution" or transPhase == "vacuum") and isHeroLocked(oldKey))
+      or ((transPhase ~= "dissolution" and transPhase ~= "vacuum") and isHeroLocked(newKey))
+
+    local function drawTransitionLayers(dx, dy, dFootY, dTopY)
+      heroTransition.drawBackLayer(dx, dy, dFootY, heroScale, w, h, dTopY)
+      if ht.showOld then
+        populateAndDrawHero(oldKey, dx, dy, facing, heroScale, "idle", 0, 0, t, ht.oldAlpha, ht.scaleX, ht.scaleY, ht.offsetY)
+      end
+      if ht.showNew then
+        populateAndDrawHero(newKey, dx, dy, facing, heroScale, "idle", 0, 0, t, ht.newAlpha, ht.scaleX, ht.scaleY, ht.offsetY)
+      end
+      heroTransition.drawFrontLayer(dx, dy, dFootY, heroScale, w, h, dTopY)
+    end
+
+    if phaseLocked then
+      drawInMonochrome(x, y, w, h, function()
+        drawTransitionLayers(fgCX - x, fgCY - y, fgFootY - y, 0)
+      end)
+    else
+      drawTransitionLayers(fgCX, fgCY, fgFootY, y)
+    end
+  else
+    -- Combined PODER (Skill) back-layer, Hero model & front-layer weapons so monochrome covers 100% of hero/ult colors
+    local function drawHeroStageLayers(drawX, drawY)
+      -- PODER (Skill) back-layer previews
+      if effectivePose == "skill" then
+        if activeHero == "BARBARIAN" then
+          local roarR = math_min(kragdorUlt.CFG.radius * heroScale, w * 0.46, h * 0.40)
+          vg.push()
+          vg.setIdentity()
+          kragdorUlt.drawRoar(drawX, drawY, skillAge, roarR)
+          vg.pop()
+        elseif activeHero == "MAGE" then
+          local age = skillAge % 100
+          vg.push()
+          vg.setIdentity()
+          vg.translate(drawX, drawY)
+          vg.scale(heroScale, heroScale)
+          local origin = -facing * 9
+          local arrival = facing * 9
+          vg.push(); vg.translate(origin, 12); vg.scale(0.5, 0.5); ignisUlt.drawIgnisHeatRing(0, 0, age, false); vg.pop()
+          ignisUlt.drawIgnisStepBurst(origin, 0, age, false, facing)
+          if age >= 22 then
+            vg.push(); vg.translate(arrival, 12); vg.scale(0.5, 0.5); ignisUlt.drawIgnisHeatRing(0, 0, age - 22, true); vg.pop()
+            vg.push(); vg.translate(arrival, 0); vg.scale(0.65, 0.65); ignisUlt.drawIgnisStepBurst(0, 0, age - 22, true, facing); vg.pop()
+          end
+          if age < 68 then
+            vg.mulAlpha(math_min(1, (68 - age) / 24))
+            for i = 0, 3 do
+              if age < i * 5 then break end
+              ignisUlt.drawIgnisFlame(origin + facing * i * 6, 14, 3, 6 + math_sin(age * 0.2 + i) * 2, math_sin(age * 0.3 + i), "#ffad54")
+            end
+          end
+          vg.pop()
+        elseif activeHero == "ROGUE" then
+          vg.push()
+          vg.setIdentity()
+          kaelUlt.drawKaelPreviewStage(drawX, drawY, heroScale, skillAge, facing)
+          vg.pop()
+        elseif activeHero == "KNIGHT" or (not opts.heroKeyOverride and surgeTimer > 0) then
+          local pulseR = math_floor(heroScale * 11.5 + 0.5) + math_sin(t * 0.2) * 8
+          vg.push()
+          vg.setIdentity()
+          vg.setFillColor(colors.glow)
+          vg.fillCircle(drawX, drawY - 4 + math_sin(t * 0.06) * 2.8, pulseR, 36)
+          vg.setStrokeColor(colors.primary)
+          vg.setLineWidth(3.2)
+          vg.strokeCircle(drawX, drawY - 4 + math_sin(t * 0.06) * 2.8, pulseR, 36)
+          vg.pop()
+        end
+      elseif not opts.heroKeyOverride and surgeTimer > 0 then
+        local pulseR = math_floor(heroScale * 11.5 + 0.5) + math_sin(t * 0.2) * 8
+        vg.push()
+        vg.setIdentity()
+        vg.setFillColor(colors.glow)
+        vg.fillCircle(drawX, drawY - 4 + math_sin(t * 0.06) * 2.8, pulseR, 36)
+        vg.setStrokeColor(colors.primary)
+        vg.setLineWidth(3.2)
+        vg.strokeCircle(drawX, drawY - 4 + math_sin(t * 0.06) * 2.8, pulseR, 36)
+        vg.pop()
+      end
+
+      populateAndDrawHero(activeHero, drawX, drawY, facing, heroScale, effectivePose, atkT, skillAge, t, 1.0, 1, 1, 0)
+
+      -- Weapon / Orbital Axe front-layer previews
+      if activeHero == "BARBARIAN" and effectivePose ~= "idle" then
+        -- CRITICAL: kragdorAxes.draw uses love.graphics.draw for sprites, so pass screen-space coords with identity!
+        local bobFactor = (effectivePose == "combat") and 1.2 or 1.0
+        local breathBob = math_sin(t * 0.06) * 2.8 * bobFactor
+        local orbitCY = drawY + breathBob - math_floor(2 * heroScale + 0.5)
+        local berserk = (effectivePose == "skill") and math_max(0, kragdorUlt.CFG.duration - skillAge) or 0
+        local axeAngle = (opts.axeAngleOverride ~= nil) and opts.axeAngleOverride or previewAxeAngle
+        local charDef = heroIndex.getCharacter("BARBARIAN")
+        local orbitR = math_min(w * 0.36, math_max(28, heroScale * 17.5))
+        local axeScl = math_max(0.45, heroScale * 0.19)
+        vg.push()
+        vg.setIdentity()
+        love.graphics.origin()
+        kragdorAxes.draw({
+          x = drawX,
+          y = orbitCY,
+          axeCount = 1,
+          axeRadius = orbitR,
+          axeScale = axeScl,
+          axeAngle = axeAngle,
+          berserkTimer = berserk
+        }, charDef and charDef.color or nil)
+        vg.pop()
+      elseif effectivePose == "combat" then
+        if activeHero == "KNIGHT" and atkT >= 18 then
+          if not knightCrackData then
+            knightCrackData = groundCracks.generateGroundCracks(0.15, 36 * heroScale, 2, false)
+          end
+        elseif activeHero == "KNIGHT" then
+          knightCrackData = nil
+        end
+        drawHeroWeaponAttack(drawX, drawY, activeHero, facing, heroScale, atkT, (activeHero == "KNIGHT") and knightCrackData or nil)
+      end
+    end
+
+    if isHeroLocked(activeHero) then
+      drawInMonochrome(x, y, w, h, function()
+        drawHeroStageLayers(fgCX - x, fgCY - y)
+      end)
+    else
+      drawHeroStageLayers(fgCX, fgCY)
+    end
+  end
+
+  -- 8. Shaped Elemental Atmospheric Particles
+  drawAtmosphericParticles(fgCX, fgCY + math_floor(10 * heroScale + 0.5), activeHero, colors, metrics.desktop and 10 or 16, t)
+
+  if prevSx then
+    love.graphics.setScissor(prevSx, prevSy, prevSw, prevSh)
+  else
+    love.graphics.setScissor()
+  end
+end
+
+-- Exposes isolated weapon/skill preview helpers for Q2/Q3 QA sheets
+M.drawHeroWeaponAttack = drawHeroWeaponAttack
+M.drawSimpleHeroShadow = drawSimpleHeroShadow
+M.drawSpiritDagger = drawSpiritDagger
+M.drawStormStaff = drawStormStaff
+M.drawCausticPotionFlask = drawCausticPotionFlask
+M.populateAndDrawHero = populateAndDrawHero
+
+return M

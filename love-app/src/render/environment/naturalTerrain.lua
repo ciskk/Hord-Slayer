@@ -1,0 +1,894 @@
+-- Procedural 7-biome natural terrain with GPU soil.glsl + vector scenery chunks (388x388 with 2px gutter).
+local json = require("src.core.json")
+local mathCore = require("src.core.math")
+local vg = require("src.render.vg")
+local graphicsQuality = require("src.core.graphicsQuality")
+local arenaObstacles = require("src.world.arenaObstacles")
+
+local math_floor = math.floor
+local math_sin = math.sin
+local math_cos = math.cos
+local math_abs = math.abs
+local math_min = math.min
+local math_max = math.max
+local math_pi = math.pi
+local TAU = math_pi * 2
+local terrainHash = mathCore.terrainHash
+
+local naturalTerrain = {}
+
+local CHUNK = 384
+local GUTTER = 2
+local CHUNK_PX = CHUNK + GUTTER * 2 -- 388
+local CACHE_LIMIT = 128
+
+local MATERIAL_ID = {
+  grass = 0,
+  scree = 0,
+  sand = 1,
+  basalt = 2,
+  paving = 3,
+  ruins = 3
+}
+
+local arenasData = {}
+local aliases = {}
+local soilShader = nil
+local whitePixel = nil
+local chunkQuad = nil
+
+-- LRU Cache + Canvas Pool (zero VRAM churn/leaks)
+local cacheMap = {}
+local lruList = {} -- array of keys, index 1 = oldest, #lruList = MRU
+local canvasPool = {}
+local prefetchQueue = {}
+local prefetchQueued = {}
+
+local function mod(n, d)
+  return ((n % d) + d) % d
+end
+
+local function noise(x, y, scale, seed)
+  local gx = math_floor(x / scale)
+  local gy = math_floor(y / scale)
+  local u = x / scale - gx
+  local v = y / scale - gy
+  u = u * u * (3 - 2 * u)
+  v = v * v * (3 - 2 * v)
+  local a = terrainHash(gx, gy, seed)
+  local b = terrainHash(gx + 1, gy, seed)
+  local c = terrainHash(gx, gy + 1, seed)
+  local d = terrainHash(gx + 1, gy + 1, seed)
+  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v
+end
+
+local function pathDistance(x, y)
+  return arenaObstacles.pathDistance(x, y)
+end
+
+function naturalTerrain.init(shader, whiteImg)
+  soilShader = shader
+  whitePixel = whiteImg
+  if not chunkQuad then
+    chunkQuad = love.graphics.newQuad(GUTTER, GUTTER, CHUNK, CHUNK, CHUNK_PX, CHUNK_PX)
+  end
+  local raw = assert(love.filesystem.read("assets/data/arenas.json"))
+  local parsed = json.decode(raw)
+  aliases = parsed.aliases or {}
+  arenasData = {}
+  for k, a in pairs(parsed.arenas or {}) do
+    arenasData[k] = {
+      name = a.name,
+      seed = a.seed or 11,
+      material = a.material or "grass",
+      materialId = MATERIAL_ID[a.material] or 0,
+      low = { a.low[1] / 255, a.low[2] / 255, a.low[3] / 255 },
+      high = { a.high[1] / 255, a.high[2] / 255, a.high[3] / 255 },
+      soil = { a.soil[1] / 255, a.soil[2] / 255, a.soil[3] / 255 },
+      stone = a.stone,
+      shade = a.shade,
+      light = a.light,
+      vegetation = a.vegetation,
+      dust = a.dust,
+      mist = a.mist
+    }
+  end
+end
+
+function naturalTerrain.resolveTheme(theme)
+  return aliases[theme] or theme
+end
+
+function naturalTerrain.getArenaDef(theme)
+  return arenasData[naturalTerrain.resolveTheme(theme)]
+end
+
+function naturalTerrain.getAllArenas()
+  return arenasData
+end
+
+-- Vector drawing helpers matching naturalTerrain.js
+local function ellipse(x, y, rx, ry, color, angle)
+  vg.setFillColor(color)
+  vg.fillEllipse(x, y, rx, ry, angle or 0, 16)
+end
+
+local function polygon(points, color)
+  vg.setFillColor(color)
+  vg.fillPolygon(points)
+end
+
+local function line(points, color, width)
+  vg.setStrokeColor(color)
+  vg.setLineWidth(width or 1)
+  vg.polyline(points)
+end
+
+local function shadow(x, y, w, h)
+  vg.setFillColor(22/255, 26/255, 22/255, 0.13)
+  vg.fillEllipse(x + w * 0.16, y + 5, w, h, 0, 14)
+  vg.setFillColor(18/255, 23/255, 20/255, 0.16)
+  vg.fillEllipse(x + 2, y + 2, w * 0.72, h * 0.66, 0, 14)
+end
+
+local function stoneGradient(x, y, size, p)
+  return vg.linearGradient(x - size, y - size, x + size, y + size * 0.4, {
+    { 0.0, p.light },
+    { 0.3, p.stone },
+    { 1.0, p.shade }
+  })
+end
+
+local function rock(x, y, size, p, seed)
+  local skew = (seed - 0.5) * size * 0.3
+  shadow(x, y, size * 0.9, size * 0.36)
+  vg.setFillGradient(stoneGradient(x, y, size, p))
+  vg.fillPolygon({
+    { x - size, y - 2 }, { x - size * 0.67, y - size * 0.66 },
+    { x + skew, y - size }, { x + size * 0.78, y - size * 0.63 },
+    { x + size, y }, { x + size * 0.28, y + size * 0.3 }
+  })
+  polygon({
+    { x + skew, y - size }, { x + size * 0.78, y - size * 0.63 },
+    { x + size, y }, { x + size * 0.28, y + size * 0.3 }, { x + size * 0.17, y - size * 0.36 }
+  }, p.shade)
+  line({
+    { x - size * 0.86, y - size * 0.1 }, { x - size * 0.63, y - size * 0.62 },
+    { x + skew, y - size * 0.94 }, { x + size * 0.5, y - size * 0.73 }
+  }, p.light, 1.2)
+  line({
+    { x - size * 0.22, y - size * 0.67 }, { x - size * 0.09, y - size * 0.28 },
+    { x + size * 0.14, y - size * 0.15 }
+  }, "rgba(30,35,30,0.2)", 1)
+  for i = 0, 13 do
+    local h = terrainHash(i, math_floor(seed * 997), 31)
+    local h2 = terrainHash(i, 8, 51)
+    ellipse(
+      x + (h - 0.5) * size, y - size * (0.14 + h2 * 0.59),
+      0.5 + h * 1.5, 0.4 + h2 * 0.7,
+      (i % 3 ~= 0) and "rgba(219,214,180,0.12)" or "rgba(20,28,25,0.17)"
+    )
+  end
+end
+
+local function grass(x, y, size, color, seed)
+  vg.setStrokeColor(color)
+  vg.setLineWidth(0.9)
+  vg.beginPath()
+  for i = 0, 4 do
+    local dx = (i - 2) * size * 0.18
+    vg.moveTo(x + dx, y)
+    vg.quadraticCurveTo(
+      x + dx * 1.5, y - size * 0.55,
+      x + dx * 2 + seed * 2, y - size * (0.4 + ((i + seed) % 3) * 0.2),
+      5
+    )
+  end
+  vg.stroke()
+end
+
+local function grave(x, y, p, seed)
+  vg.push()
+  vg.translate(x, y)
+  vg.rotate((seed - 0.5) * 0.2)
+  ellipse(0, 13, 16, 27, "rgba(44,40,29,0.17)")
+  shadow(4, 0, 18, 7)
+  vg.setFillColor(p.shade)
+  vg.fillRect(-12, -21, 25, 27)
+  vg.setFillGradient(stoneGradient(0, -12, 22, p))
+  vg.beginPath()
+  vg.arc(-2, -23, 11, math_pi, 0, false, 14)
+  vg.lineTo(9, 2)
+  vg.lineTo(-13, 2)
+  vg.closePath()
+  vg.fill()
+  line({ { -11, -5 }, { -11, -23 }, { -7, -30 } }, p.light, 1.5)
+  vg.setStrokeColor(30/255, 39/255, 35/255, 0.46)
+  vg.setLineWidth(1.5)
+  vg.beginPath()
+  vg.moveTo(-2, -25); vg.lineTo(-2, -13)
+  vg.moveTo(-6, -21); vg.lineTo(2, -21)
+  vg.stroke()
+  line({ { -7, -8 }, { 4, -8 } }, p.shade, 1)
+  line({ { -5, -5 }, { 2, -5 } }, p.shade, 1)
+  ellipse(-8, 3, 9, 2.5, p.vegetation)
+  line({ { 5, -28 }, { 1, -20 }, { 4, -16 } }, "rgba(29,38,30,0.26)", 1)
+  for i = 0, 5 do
+    ellipse(-10 + i * 3, -2 - terrainHash(i, 8, 13) * 8, 1.6, 1, "rgba(118,130,82,0.45)")
+  end
+  vg.pop()
+end
+
+local function block(x, y, w, h, p)
+  shadow(x + w * 0.5, y + h, w * 0.55, 6)
+  vg.setFillColor(p.shade)
+  vg.fillRect(x, y, w, h + 8)
+  vg.setFillGradient(stoneGradient(x + w * 0.5, y, w, p))
+  vg.fillRect(x, y - 3, w - 3, h)
+  line({ { x + 1, y + h - 4 }, { x + 1, y - 3 }, { x + w - 4, y - 3 } }, p.light, 1.2)
+  line({ { x + w * 0.55, y - 2 }, { x + w * 0.49, y + 5 }, { x + w * 0.66, y + 8 } }, p.shade, 1)
+  for i = 0, 4 do
+    local t = terrainHash(math_floor(x) + i, math_floor(y), 23)
+    ellipse(x + 3 + t * (w - 8), y + 2 + (i % 3) * h * 0.2, 1.1, 0.65, "rgba(36,39,32,0.16)")
+  end
+end
+
+local function wall(x, y, length, p, seed)
+  for row = 0, 1 do
+    for col = 0, length - 1 do
+      if not (row == 1 and terrainHash(col, length, seed) < 0.25) then
+        block(x + col * 30 + row * 9, y - row * 12, 29, 13, p)
+      end
+    end
+  end
+end
+
+local function pineBase(x, y, size)
+  shadow(x + size * 0.24, y + 4, size * 0.65, size * 0.22)
+  vg.setFillColor("#5d5341")
+  vg.fillRect(x - 3, y - size * 0.28, 6, size * 0.38)
+end
+
+local function pineCanopy(x, y, size, p)
+  vg.setFillColor("#5d5341")
+  vg.fillRect(x - 3, y - size * 0.55, 6, size * 0.30)
+  for k = 0, 2 do
+    local w = size * (0.58 - k * 0.12)
+    local base = y - k * size * 0.23
+    polygon({
+      { x - w, base }, { x - w * 0.65, base - 6 },
+      { x, base - size * 0.78 }, { x + w * 0.8, base - 6 }, { x + w, base + 2 }
+    }, k == 1 and "#435b49" or "#3c5142")
+    polygon({
+      { x - w, base }, { x, base - size * 0.78 }, { x - w * 0.13, base - 3 }
+    }, k == 2 and "#66775b" or "#596c52")
+    line({ { x - w * 0.67, base - 8 }, { x - w * 0.2, base - size * 0.43 } }, p.vegetation, 1)
+    for branch = 0, 6 do
+      local by = base - branch * size * 0.075
+      local bw = w * (1 - branch * 0.11)
+      line({ { x - bw, by }, { x - bw * 0.25, by - 5 }, { x, by - 8 } }, "rgba(161,171,118,0.16)", 1.2)
+      line({ { x + 1, by - 9 }, { x + bw * 0.86, by + 1 } }, "rgba(20,40,29,0.2)", 1.4)
+    end
+  end
+end
+
+local function oakBase(x, y, size)
+  shadow(x + size * 0.3, y + 8, size * 0.85, size * 0.32)
+  line({ { x - 6, y + 4 }, { x, y - size * 0.42 } }, "#514c37", 9)
+  line({ { x + 1, y - 10 }, { x + size * 0.16, y - size * 0.36 } }, "#665b3d", 5)
+end
+
+local function oakCanopy(x, y, size)
+  line({ { x, y - size * 0.40 }, { x - size * 0.2, y - size } }, "#514c37", 8)
+  line({ { x + size * 0.14, y - size * 0.34 }, { x + size * 0.31, y - size * 0.71 } }, "#665b3d", 5)
+  for i = 0, 22 do
+    local a = i * 2.4
+    local rad = size * (0.12 + terrainHash(i, 7, 62) * 0.5)
+    local px = x + math_cos(a) * rad
+    local py = y - size * 0.86 + math_sin(a) * rad * 0.64
+    local r = size * (0.17 + terrainHash(i, 9, 62) * 0.14)
+    vg.setFillGradient(vg.radialGradient(px - r * 0.3, py - r * 0.4, 1, px, py, r, {
+      { 0, (i % 3 ~= 0) and "#75804b" or "#92945b" },
+      { 1, "#3e5433" }
+    }))
+    vg.fillEllipse(px, py, r, r * 0.77, 0, 14)
+    for j = 0, 5 do
+      ellipse(
+        px + math_cos(j * 2.4) * r * 0.62,
+        py + math_sin(j * 2.4) * r * 0.4,
+        2.4, 1.2, "rgba(177,178,112,0.22)", j
+      )
+    end
+  end
+end
+
+local function shrub(x, y, size, p)
+  shadow(x, y, size, size * 0.4)
+  for i = 0, 6 do
+    local angle = i * 2.4
+    local r = size * (0.3 + (i % 3) * 0.14)
+    local sx = x + math_cos(angle) * r
+    local sy = y - 6 + math_sin(angle) * r * 0.55
+    vg.setFillGradient(vg.radialGradient(sx - 3, sy - 4, 1, sx, sy, size * 0.6, {
+      { 0, p.vegetation },
+      { 1, "#3d5035" }
+    }))
+    vg.fillEllipse(sx, sy, size * 0.55, size * 0.4, 0, 14)
+    ellipse(sx - 2, sy - 3, size * 0.3, size * 0.15, "rgba(186,193,121,0.13)")
+  end
+end
+
+local function archBase(x, y, p, broken)
+  shadow(x, y, 63, 17)
+  for i = 0, 3 do
+    block(x - 55, y - i * 18, 24, 17, p)
+    if not broken or i < 2 then
+      block(x + 31, y - i * 18, 24, 17, p)
+    end
+  end
+  if broken then
+    rock(x + 52, y + 25, 16, p, 0.3)
+    block(x + 67, y + 10, 25, 15, p)
+  end
+end
+
+local function archLintel(x, y, p, broken)
+  local count = broken and 4 or 9
+  for i = 0, count - 1 do
+    local angle = math_pi + i * math_pi / 9
+    local nxt = angle + math_pi / 9 - 0.025
+    polygon({
+      { x + math_cos(angle) * 55, y - 53 + math_sin(angle) * 52 },
+      { x + math_cos(nxt) * 55, y - 53 + math_sin(nxt) * 52 },
+      { x + math_cos(nxt) * 31, y - 53 + math_sin(nxt) * 31 },
+      { x + math_cos(angle) * 31, y - 53 + math_sin(angle) * 31 }
+    }, (i % 2 ~= 0) and p.stone or p.light)
+  end
+end
+
+local function mausoleumRoof(x, y, p)
+  polygon({ { x - 39, y }, { x, y - 37 }, { x + 40, y } }, p.shade)
+  polygon({ { x - 39, y }, { x, y - 37 }, { x, y } }, p.stone)
+  line({ { x - 2, y - 24 }, { x - 2, y - 6 } }, p.light, 2)
+  line({ { x - 7, y - 18 }, { x + 3, y - 18 } }, p.light, 2)
+end
+
+local function ironFence(x, y, length)
+  line({ { x, y - 10 }, { x + length, y - 10 } }, "#343d35", 2)
+  line({ { x, y - 24 }, { x + length, y - 24 } }, "#484f40", 2)
+  for i = 0, length, 13 do
+    line({ { x + i, y }, { x + i, y - 34 } }, "#303a32", 2)
+    polygon({ { x + i - 3, y - 31 }, { x + i, y - 39 }, { x + i + 3, y - 31 } }, "#696f55")
+  end
+end
+
+local function tomb(x, y, p)
+  block(x - 23, y - 10, 48, 51, p)
+  block(x - 26, y - 17, 50, 43, p)
+  line({ { x - 3, y - 11 }, { x - 3, y + 17 } }, p.light, 2)
+  line({ { x - 12, y - 3 }, { x + 6, y - 3 } }, p.light, 2)
+  line({ { x + 12, y - 16 }, { x + 5, y }, { x + 14, y + 12 } }, p.shade, 1.5)
+end
+
+local function landmark(x, y, theme, p, variant)
+  -- ONLY flat ground decorations remain on chunks; all solid 3D structures render via structureRenderer (HiDPI 2x + Y-sort)
+  vg.push()
+  vg.translate(x, y)
+  for i = 0, 31 do
+    local h = terrainHash(i, p.seed, 92)
+    local h2 = terrainHash(i, p.seed, 93)
+    ellipse(
+      (h - 0.5) * 320, (h2 - 0.5) * 170, 12 + h2 * 19, 5 + h * 7,
+      theme == "DESERT" and "rgba(123,88,44,0.045)" or "rgba(28,39,29,0.055)",
+      h * 3
+    )
+  end
+
+  if theme == "CEMETERY" then
+    shrub(139, 15, 21, p)
+  elseif theme == "DESERT" then
+    ellipse(16, 15, 137, 39, "rgba(224,187,124,0.25)", -0.12)
+    for i = 0, 5 do
+      rock(-97 + i * 39, 23 + math_sin(i * 2) * 19, 9 + (i % 3) * 3, p, variant)
+    end
+    ellipse(27, 43, 127, 13, "rgba(201,162,103,0.7)", -0.1)
+    grass(122, 29, 20, p.vegetation, variant)
+  elseif theme == "HIGHLANDS" then
+    rock(35, 4, 13, p, variant)
+    rock(34, -8, 8, p, variant)
+    grass(-55, 57, 18, p.vegetation, variant)
+  else
+    -- Walkable flat stone sanctuary dais steps & floor crack
+    for i = 0, 3 do
+      block(-91 + i * 6, 56 - i * 13, 182 - i * 12, 18, p)
+    end
+    line({ { -27, 30 }, { -12, 22 }, { -5, 9 }, { 12, 2 } }, "#646073", 2)
+    grass(-111, 71, 13, p.vegetation, variant)
+  end
+  vg.pop()
+end
+
+local function drawPaving(ox, oy, p)
+  local ruins = p.material == "ruins"
+  local stepX = ruins and 114 or (p.seed == 71 and 67 or 89)
+  local stepY = ruins and 76 or (p.seed == 71 and 65 or 49)
+  local minRow = math_floor(oy / stepY) - 1
+  local maxRow = math_floor((oy + CHUNK) / stepY) + 1
+  local minCol = math_floor(ox / stepX) - 1
+  local maxCol = math_floor((ox + CHUNK) / stepX) + 1
+
+  for row = minRow, maxRow do
+    for col = minCol, maxCol do
+      local h = terrainHash(col, row, p.seed)
+      local x = col * stepX + mod(row, 2) * stepX * 0.5
+      local y = row * stepY
+      if h >= (ruins and 0.22 or 0.06) and noise(x, y, 200, p.seed + 1) <= 0.68 then
+        local w = stepX - 8 + h * 4
+        local ht = stepY - 8 + h * 3
+        polygon({
+          { x + 3, y }, { x + w, y + 2 }, { x + w - 1, y + ht - 3 },
+          { x + w - 6, y + ht }, { x, y + ht - 2 }, { x + 1, y + 5 }
+        }, h > 0.55 and "rgba(205,206,186,0.09)" or "rgba(29,40,36,0.075)")
+        line({ { x + 2, y + ht - 3 }, { x, y + 4 }, { x + 4, y }, { x + w, y + 1 } }, "rgba(203,207,186,0.13)", 1)
+        line({ { x + w, y + 3 }, { x + w - 1, y + ht - 2 }, { x + 2, y + ht } }, "rgba(25,34,31,0.24)", 1)
+        if h > 0.8 then
+          line({ { x + 29, y }, { x + 38, y + 15 }, { x + 34, y + 26 }, { x + 51, y + ht } }, "rgba(31,38,34,0.25)", 1)
+        end
+        if h < 0.22 then
+          grass(x + w, y + ht, 6, p.vegetation, h)
+        end
+      end
+    end
+  end
+end
+
+local function drawGroundFeatures(ox, oy, theme, p)
+  local minGy = math_floor((oy - 210) / 350)
+  local maxGy = math_floor((oy + CHUNK + 210) / 350)
+  local minGx = math_floor((ox - 210) / 350)
+  local maxGx = math_floor((ox + CHUNK + 210) / 350)
+
+  for gy = minGy, maxGy do
+    for gx = minGx, maxGx do
+      local h = terrainHash(gx, gy, p.seed + 32)
+      local h2 = terrainHash(gx, gy, p.seed + 33)
+      local x = gx * 350 + 80 + h * 180
+      local y = gy * 350 + 80 + h2 * 180
+      if theme == "DESERT" then
+        local spread = 85 + h * 100
+        vg.push()
+        vg.translate(x, y)
+        vg.rotate(-0.18)
+        vg.setFillGradient(vg.linearGradient(0, -18, 0, 38, {
+          { 0.0, "rgba(243,216,158,0)" },
+          { 0.34, "rgba(235,198,131,0.1)" },
+          { 0.39, "rgba(96,65,30,0.08)" },
+          { 1.0, "rgba(117,84,39,0)" }
+        }))
+        vg.beginPath()
+        vg.moveTo(-spread, 12)
+        vg.bezierCurveTo(-spread * 0.5, -17, spread * 0.22, -26, spread, 5, 14)
+        vg.bezierCurveTo(spread * 0.35, 35, -spread * 0.5, 46, -spread, 12, 14)
+        vg.closePath()
+        vg.fill()
+        vg.pop()
+      elseif theme == "MONOLITH" or (theme == "HIGHLANDS" and h > 0.45 and pathDistance(x, y) > 130) then
+        local pts = {}
+        for i = 0, 8 do
+          local a = i / 9 * TAU
+          local rad = 66 + terrainHash(gx + i, gy, 78) * 52
+          pts[i + 1] = { x + math_cos(a) * rad, y + math_sin(a) * rad * 0.55 }
+        end
+        vg.setFillGradient(vg.linearGradient(x - 80, y - 60, x + 60, y + 60, {
+          { 0, theme == "MONOLITH" and "rgba(126,116,99,0.13)" or "rgba(171,180,168,0.15)" },
+          { 1, "rgba(24,31,28,0.12)" }
+        }))
+        vg.fillPolygon(pts)
+        line({ pts[1], pts[2], pts[3], pts[4], pts[5] }, "rgba(25,29,27,0.2)", 1.5)
+        for i = 0, 2 do
+          local st = pts[((i * 3) % #pts) + 1]
+          line({ st, { x + (i - 1) * 21, y + 3 + i * 7 }, { x + 10, y - 18 } }, "rgba(22,28,25,0.26)", 1.1)
+        end
+      elseif theme == "SANCTUARY" and h > 0.52 then
+        vg.push()
+        vg.translate(x, y)
+        vg.scale(1, 0.7)
+        polygon({ { 0, -71 }, { 95, 0 }, { 0, 71 }, { -95, 0 } }, "rgba(173,170,148,0.08)")
+        line({ { -89, 0 }, { 0, -66 }, { 89, 0 }, { 0, 66 }, { -89, 0 } }, "rgba(186,180,155,0.19)", 3)
+        line({ { -65, 0 }, { 0, -47 }, { 65, 0 }, { 0, 47 }, { -65, 0 } }, "rgba(27,34,34,0.23)", 2)
+        line({ { -19, -40 }, { 4, -12 }, { -8, 4 }, { 30, 35 } }, "rgba(29,33,33,0.44)", 2)
+        vg.pop()
+      end
+    end
+  end
+end
+
+local function drawSurfaceDetails(ox, oy, p)
+  local minGy = math_floor(oy / 24) - 1
+  local maxGy = math_floor((oy + CHUNK) / 24) + 1
+  local minGx = math_floor(ox / 24) - 1
+  local maxGx = math_floor((ox + CHUNK) / 24) + 1
+
+  for gy = minGy, maxGy do
+    for gx = minGx, maxGx do
+      local h = terrainHash(gx, gy, p.seed + 5)
+      local h2 = terrainHash(gx, gy, p.seed + 6)
+      local x = gx * 24 + h * 22
+      local y = gy * 24 + h2 * 22
+      local dist = pathDistance(x, y)
+      if p.material == "grass" and dist > 60 then
+        if h >= 0.2 + noise(x, y, 140, p.seed) * 0.28 then
+          grass(x, y, 3 + h * 5, h2 > 0.45 and "rgba(161,170,102,0.28)" or "rgba(31,52,28,0.29)", h)
+          if h > 0.96 then
+            ellipse(x, y - 4, 1.1, 0.8, "#b4b294")
+          end
+        end
+      elseif p.material == "sand" then
+        if h > 0.34 and noise(x, y, 130, p.seed) > 0.37 then
+          vg.setStrokeColor(229/255, 196/255, 138/255, 0.18)
+          vg.setLineWidth(1)
+          vg.beginPath()
+          vg.moveTo(x - 10, y)
+          vg.quadraticCurveTo(x, y - 4, x + 15 + h * 17, y - 2, 6)
+          vg.stroke()
+        end
+        if h < 0.08 then
+          ellipse(x, y, 1 + h2 * 2, 0.8, "rgba(88,67,45,0.3)")
+        end
+      else
+        if h < 0.45 then
+          ellipse(x + 1, y + 1, 1 + h * 4, 1 + h2, "rgba(23,33,29,0.2)")
+          ellipse(x, y, 1 + h * 4, 0.8, "rgba(191,185,158,0.22)")
+        end
+        if p.material == "scree" and h > 0.64 and dist > 68 then
+          grass(x, y, 5 + h2 * 5, p.vegetation, h)
+        end
+        if (p.material == "paving" or p.material == "ruins") and h > 0.87 then
+          ellipse(x, y, 2.5, 1, "rgba(146,118,71,0.48)", h * TAU)
+        end
+      end
+    end
+  end
+end
+
+local function drawScenery(ox, oy, theme, p)
+  -- Boss arenas (VAMPIRE, MONOLITH, REAPER) have ZERO scenery structures or landmarks (clean & open!)
+  if not arenaObstacles.isThemeEnabled(theme) then
+    return
+  end
+
+  local margin = 230
+  local minGy = math_floor((oy - margin) / 133)
+  local maxGy = math_floor((oy + CHUNK + margin) / 133)
+  local minGx = math_floor((ox - margin) / 133)
+  local maxGx = math_floor((ox + CHUNK + margin) / 133)
+
+  for gy = minGy, maxGy do
+    for gx = minGx, maxGx do
+      local h = terrainHash(gx, gy, p.seed + 8)
+      local h2 = terrainHash(gx, gy, p.seed + 9)
+      local x = gx * 133 + h * 105
+      local y = gy * 133 + h2 * 105
+      if pathDistance(x, y) >= 85 and h <= 0.48
+        and not arenaObstacles.isInsideSpawnClearing(x, y, false)
+        and not arenaObstacles.isInsideLandmarkExclusion(theme, x, y) then
+        if theme == "CEMETERY" then
+          if h < 0.14 then shrub(x, y, 13 + h2 * 13, p)
+          elseif h >= 0.32 then rock(x, y, 6 + h2 * 7, p, h2)
+          end
+        elseif theme == "DESERT" then
+          if h < 0.19 then
+            local sz = 14 + h2 * 23
+            if sz < 16 then rock(x, y, sz, p, h2) end
+          elseif h >= 0.27 then
+            grass(x, y, 11 + h2 * 13, p.vegetation, h2)
+          end
+        elseif theme == "HIGHLANDS" then
+          if h >= 0.14 then
+            local sz = 12 + h2 * 29
+            if sz < 16 then rock(x, y, sz, p, h2) end
+          end
+        else
+          if h < 0.1 then shrub(x, y, 13 + h2 * 8, p)
+          elseif h >= 0.26 and h < 0.36 then
+            local sz = 7 + h2 * 10
+            if sz < 14 then rock(x, y, sz, p, h2) end
+          end
+        end
+      end
+    end
+  end
+
+  local lMinGy = math_floor((oy - 340) / 800)
+  local lMaxGy = math_floor((oy + CHUNK + 340) / 800)
+  local lMinGx = math_floor((ox - 340) / 960)
+  local lMaxGx = math_floor((ox + CHUNK + 340) / 960)
+  for gy = lMinGy, lMaxGy do
+    for gx = lMinGx, lMaxGx do
+      local h = terrainHash(gx, gy, p.seed + 10)
+      local x = gx * 960 + 350 + h * 130
+      local y = gy * 800 + 170 + terrainHash(gx, gy, p.seed + 11) * 100
+      if not arenaObstacles.isInsideSpawnClearing(x, y, true) then
+        landmark(x, y, theme, p, h)
+      end
+    end
+  end
+end
+
+local function acquireChunkCanvas()
+  local c = table.remove(canvasPool)
+  if not c then
+    c = love.graphics.newCanvas(CHUNK_PX, CHUNK_PX, { msaa = 0, dpiscale = graphicsQuality.getChunkDpi() })
+    c:setFilter("linear", "linear")
+  end
+  return c
+end
+
+local function releaseChunkCanvas(c)
+  local limit = graphicsQuality.config().cacheLimit or CACHE_LIMIT
+  if #canvasPool < limit + 16 then
+    canvasPool[#canvasPool + 1] = c
+  else
+    c:release()
+  end
+end
+
+local function buildChunk(theme, cx, cy)
+  local p = arenasData[theme] or arenasData.CEMETERY
+  local canvas = acquireChunkCanvas()
+  local ox, oy = cx * CHUNK, cy * CHUNK
+
+  -- Save current LÖVE graphics state (camera transform, active canvas, shader)
+  local prevCanvas = love.graphics.getCanvas()
+  local prevShader = love.graphics.getShader()
+  love.graphics.push("all")
+  love.graphics.origin()
+  love.graphics.setScissor()
+  love.graphics.setCanvas({ canvas, stencil = true })
+  love.graphics.clear(0, 0, 0, 1)
+  love.graphics.setBlendMode("alpha", "alphamultiply")
+
+  -- 1. Soil pass via GPU shader
+  soilShader:send("u_worldOrigin", { ox - GUTTER, oy - GUTTER })
+  soilShader:send("u_chunkSize", CHUNK_PX)
+  soilShader:send("u_low", p.low)
+  soilShader:send("u_high", p.high)
+  soilShader:send("u_soil", p.soil)
+  soilShader:send("u_seed", p.seed)
+  soilShader:send("u_material", p.materialId)
+  love.graphics.setShader(soilShader)
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(whitePixel, 0, 0, 0, CHUNK_PX, CHUNK_PX)
+  love.graphics.setShader()
+
+  -- 2. Vector layers in world coordinates offset into chunk canvas
+  vg.reset()
+  vg.push()
+  vg.translate(GUTTER - ox, GUTTER - oy)
+  if p.material == "paving" or p.material == "ruins" then
+    drawPaving(ox, oy, p)
+  end
+  drawGroundFeatures(ox, oy, theme, p)
+  if not graphicsQuality.isPerformance() then
+    drawSurfaceDetails(ox, oy, p)
+  end
+  drawScenery(ox, oy, theme, p)
+  vg.pop()
+  vg.reset()
+
+  love.graphics.setCanvas(prevCanvas)
+  love.graphics.pop()
+  love.graphics.setShader(prevShader)
+  return canvas
+end
+
+local function touchLru(key)
+  for i = 1, #lruList do
+    if lruList[i] == key then
+      table.remove(lruList, i)
+      break
+    end
+  end
+  lruList[#lruList + 1] = key
+end
+
+local function storeChunk(key, canvas, limit)
+  cacheMap[key] = canvas
+  touchLru(key)
+  while #lruList > limit do
+    local oldKey = table.remove(lruList, 1)
+    local oldCanvas = cacheMap[oldKey]
+    cacheMap[oldKey] = nil
+    if oldCanvas then
+      releaseChunkCanvas(oldCanvas)
+    end
+  end
+end
+
+local function getChunk(theme, cx, cy, limit)
+  local key = theme .. ":" .. cx .. ":" .. cy
+  local canvas = cacheMap[key]
+  if canvas then
+    touchLru(key)
+    return canvas
+  end
+  canvas = buildChunk(theme, cx, cy)
+  storeChunk(key, canvas, limit)
+  return canvas
+end
+
+function naturalTerrain.clearCache(preserveTheme, releasePool)
+  if preserveTheme then
+    for i = #lruList, 1, -1 do
+      local k = lruList[i]
+      if k:sub(1, #preserveTheme + 1) ~= (preserveTheme .. ":") then
+        local c = cacheMap[k]
+        cacheMap[k] = nil
+        table.remove(lruList, i)
+        if c then releaseChunkCanvas(c) end
+      end
+    end
+  else
+    for _, c in pairs(cacheMap) do
+      if releasePool then
+        c:release()
+      else
+        releaseChunkCanvas(c)
+      end
+    end
+    cacheMap = {}
+    lruList = {}
+    if releasePool then
+      for i = 1, #canvasPool do
+        canvasPool[i]:release()
+      end
+      canvasPool = {}
+    end
+  end
+  prefetchQueue = {}
+  prefetchQueued = {}
+end
+
+function naturalTerrain.warmup(targetTheme, cam)
+  local theme = naturalTerrain.resolveTheme(targetTheme or "CEMETERY")
+  if not arenasData[theme] then theme = "CEMETERY" end
+  local zoom = (cam and cam.baseZoom) or 1.25
+  local w = ((cam and cam.viewW) or 1280) / zoom
+  local h = ((cam and cam.viewH) or 720) / zoom
+  local halfW, halfH = w * 0.5, h * 0.5
+  local left = math_floor(-halfW / CHUNK) - 1
+  local top = math_floor(-halfH / CHUNK) - 1
+  local right = math_floor(halfW / CHUNK) + 1
+  local bottom = math_floor(halfH / CHUNK) + 1
+  local limit = math_max(CACHE_LIMIT, (right - left + 1) * (bottom - top + 1) * 2 + 16)
+
+  for y = -1, 0 do
+    for x = -1, 0 do
+      local key = theme .. ":" .. x .. ":" .. y
+      if not cacheMap[key] then
+        storeChunk(key, buildChunk(theme, x, y), limit)
+      end
+    end
+  end
+
+  for y = top, bottom do
+    for x = left, right do
+      local key = theme .. ":" .. x .. ":" .. y
+      if not cacheMap[key] and not prefetchQueued[key] then
+        prefetchQueue[#prefetchQueue + 1] = { theme = theme, cx = x, cy = y, distSq = x * x + y * y }
+        prefetchQueued[key] = true
+      end
+    end
+  end
+end
+
+function naturalTerrain.prefetchTheme(theme, camX, camY, width, height)
+  local resolved = naturalTerrain.resolveTheme(theme)
+  if not arenasData[resolved] then return end
+  local left = math_floor(camX / CHUNK)
+  local top = math_floor(camY / CHUNK)
+  local right = math_floor((camX + width) / CHUNK)
+  local bottom = math_floor((camY + height) / CHUNK)
+  for y = top, bottom do
+    for x = left, right do
+      local key = resolved .. ":" .. x .. ":" .. y
+      if not cacheMap[key] and not prefetchQueued[key] then
+        prefetchQueue[#prefetchQueue + 1] = { theme = resolved, cx = x, cy = y, distSq = 0 }
+        prefetchQueued[key] = true
+      end
+    end
+  end
+end
+
+local function updatePrefetch(theme, cam, width, height, limit)
+  local isIntro = cam.matchIntro and cam.matchIntro.active
+  local baseZoom = cam.baseZoom or 1.25
+  local effW = isIntro and (cam.viewW / baseZoom) or width
+  local effH = isIntro and (cam.viewH / baseZoom) or height
+  local cx0 = isIntro and (cam.x - (effW - width) * 0.5) or cam.x
+  local cy0 = isIntro and (cam.y - (effH - height) * 0.5) or cam.y
+
+  local left = math_floor(cx0 / CHUNK)
+  local top = math_floor(cy0 / CHUNK)
+  local right = math_floor((cx0 + effW) / CHUNK)
+  local bottom = math_floor((cy0 + effH) / CHUNK)
+
+  local curLeft = math_floor(cam.x / CHUNK)
+  local curTop = math_floor(cam.y / CHUNK)
+  local curRight = math_floor((cam.x + width) / CHUNK)
+  local curBottom = math_floor((cam.y + height) / CHUNK)
+
+  local ccx = (left + right) * 0.5
+  local ccy = (top + bottom) * 0.5
+
+  for y = top - 1, bottom + 1 do
+    for x = left - 1, right + 1 do
+      if not (x >= curLeft and x <= curRight and y >= curTop and y <= curBottom) then
+        local key = theme .. ":" .. x .. ":" .. y
+        if not cacheMap[key] and not prefetchQueued[key] then
+          local d2 = (x - ccx) * (x - ccx) + (y - ccy) * (y - ccy)
+          prefetchQueue[#prefetchQueue + 1] = { theme = theme, cx = x, cy = y, distSq = d2 }
+          prefetchQueued[key] = true
+        end
+      end
+    end
+  end
+
+  if #prefetchQueue > 36 then
+    table.sort(prefetchQueue, function(a, b) return a.distSq < b.distSq end)
+    while #prefetchQueue > 24 do
+      local rem = table.remove(prefetchQueue)
+      prefetchQueued[rem.theme .. ":" .. rem.cx .. ":" .. rem.cy] = nil
+    end
+  end
+
+  local budget = (isIntro and cam.matchIntro.timer < cam.matchIntro.holdDuration) and 2 or 1
+  for _ = 1, budget do
+    if #prefetchQueue == 0 then break end
+    local nxt = table.remove(prefetchQueue, 1)
+    local key = nxt.theme .. ":" .. nxt.cx .. ":" .. nxt.cy
+    prefetchQueued[key] = nil
+    if not cacheMap[key] then
+      storeChunk(key, buildChunk(nxt.theme, nxt.cx, nxt.cy), limit)
+    end
+  end
+end
+
+function naturalTerrain.render(theme, cam)
+  theme = naturalTerrain.resolveTheme(theme)
+  if not arenasData[theme] then theme = "CEMETERY" end
+  local camX, camY = cam.x, cam.y
+  local width, height = cam.camViewW, cam.camViewH
+
+  local left = math_floor(camX / CHUNK)
+  local top = math_floor(camY / CHUNK)
+  local right = math_floor((camX + width) / CHUNK)
+  local bottom = math_floor((camY + height) / CHUNK)
+  local limit = math_max(CACHE_LIMIT, (right - left + 1) * (bottom - top + 1) * 2 + 16)
+
+  love.graphics.setColor(1, 1, 1, 1)
+  for y = top, bottom do
+    for x = left, right do
+      local chunkCanvas = getChunk(theme, x, y, limit)
+      love.graphics.draw(chunkCanvas, chunkQuad, x * CHUNK, y * CHUNK)
+    end
+  end
+
+  updatePrefetch(theme, cam, width, height, limit)
+end
+
+-- Canopies & tall structures now render in interleaved 2.5D Y-sort via structureRenderer.lua
+function naturalTerrain.drawForegroundCanopies(_theme, _cam, _player, _opacity)
+end
+
+function naturalTerrain.getChunkQuad()
+  return chunkQuad
+end
+
+-- Build/get a single chunk directly (used for QA biome mosaic)
+function naturalTerrain.getSingleChunk(theme, cx, cy)
+  theme = naturalTerrain.resolveTheme(theme)
+  return getChunk(theme, cx or 0, cy or 0, CACHE_LIMIT)
+end
+
+return naturalTerrain
