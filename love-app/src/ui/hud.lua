@@ -1171,7 +1171,7 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
 
   local waveName = opts.waveName or ("ONDA " .. tostring(world.waveLevel or 1))
   local arenaName = opts.arenaName or tostring(world.arenaTheme or "CEMETERY")
-  local rawWave = world.waitingForBossChest and i18n.t("match.hud.openChest"):upper() or (waveName .. "  •  " .. arenaName)
+  local rawWave = (world.waitingForBossChest and not world.chestModal) and i18n.t("match.hud.openChest"):upper() or (waveName .. "  •  " .. arenaName)
   local gap = (showBossTimer and showWave) and (isPortrait and 8 or 14) or 0
   local maxWaveW = max(80, viewW - (isPortrait and 28 or 80) - bossW - gap - 20)
   local waveStr = showWave and truncateToWidth(rawWave, font, maxWaveW) or ""
