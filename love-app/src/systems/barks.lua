@@ -1,4 +1,4 @@
--- Clean Black Boss Subtitle Box (Inter-Bold #cccccc) with Animated Boss Head Portrait
+-- Clean Boss Subtitle (Inter-Bold #cccccc, no background plate) with Animated Boss Head Portrait
 -- Only appears after boss intro / phase / camera animations finish completely.
 local vg = require("src.render.vg")
 local i18n = require("src.core.i18n")
@@ -435,7 +435,7 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
   vg.pop()
 end
 
--- Draw clean black Inter-Bold subtitle box with animated boss head icon on the left
+-- Draw clean Inter-Bold subtitle (no background plate) with animated boss head icon on the left
 function M.drawBarkBox(bark, viewW, by, isMobile, opts)
   if not bark then return end
   local maxT = max(0.01, bark.maxTimer or 4.2)
@@ -495,11 +495,7 @@ function M.drawBarkBox(bark, viewW, by, isMobile, opts)
   local qy = floor(midY - quoteH * 0.5)
 
   local lg = love.graphics
-  -- 1. Clean solid black subtitle plate (zero borders / gradients)
-  lg.setColor(0, 0, 0, 0.94 * alpha)
-  lg.rectangle("fill", bx, topY, boxW, boxH, 6, 6)
-
-  -- 2. Animated Boss Head portrait on the left
+  -- 1. Animated Boss Head portrait on the left (no background plate)
   vg.push()
   vg.setIdentity()
   vg.setAlpha(alpha)
@@ -508,11 +504,21 @@ function M.drawBarkBox(bark, viewW, by, isMobile, opts)
   vg.setFillGradient(nil)
   vg.pop()
 
-  -- 3. Crisp Inter-Bold subtitle text (#cccccc, native kerning)
+  -- 2. Crisp Inter-Bold subtitle text (#cccccc, native kerning) with subtle shadow/outline
   lg.setFont(quoteFont)
-  lg.setColor(204 / 255, 204 / 255, 204 / 255, alpha)
   for i = 1, #lines do
-    lg.print(lines[i], textX, qy + (i - 1) * lineStep)
+    local ly = qy + (i - 1) * lineStep
+    local line = lines[i]
+    lg.setColor(0, 0, 0, 0.42 * alpha)
+    lg.print(line, textX - 1, ly)
+    lg.print(line, textX + 1, ly)
+    lg.print(line, textX, ly - 1)
+    lg.print(line, textX, ly + 1)
+    lg.setColor(0, 0, 0, 0.82 * alpha)
+    lg.print(line, textX, ly + 2)
+    lg.print(line, textX + 1, ly + 2)
+    lg.setColor(204 / 255, 204 / 255, 204 / 255, alpha)
+    lg.print(line, textX, ly)
   end
 
   lg.setColor(1, 1, 1, 1)
