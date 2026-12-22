@@ -25,6 +25,7 @@ keystore.properties
 # LOVE2D — perfis temporarios de Chrome (scripts em love-app/tools/)
 love-app/.chrome-*-tmp/
 love-app/.tmp_chrome_baker/
+love-app/.tmp_chrome_*/
 
 # LOVE2D — builds, empacotamento local e assinaturas
 love-app/dist/
