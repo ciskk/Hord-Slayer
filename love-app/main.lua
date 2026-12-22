@@ -1002,6 +1002,31 @@ local function runUnitAssertions()
   end
   local heraldCycleOk = heraldInitOk and (type(herald.cycleIndex) == "number") and (herald.cycleIndex >= 1)
 
+  -- 4b. Regression: BROOD_MATRIARCH & MOBILE_HIVE child spawns must pass worldMod and never crash curY nil
+  local summonerSpawnOk = false
+  do
+    local sW = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    playerMod.reset("KNIGHT")
+    local brood = spawner.spawnEnemy(sW, worldMod, "BROOD_MATRIARCH", 150, 0, { emergeTimer = 0 })
+    local hive = spawner.spawnEnemy(sW, worldMod, "MOBILE_HIVE", -150, 0, { emergeTimer = 0 })
+    local hasSplitter, hasCrawler, coordsValid = false, false, true
+    if brood and hive then
+      brood.actionState = "WINDUP"; brood.stateTimer = 1; brood.currentSkill = "RADIAL"
+      hive.actionState = "WINDUP"; hive.stateTimer = 1; hive.currentSkill = "RADIAL"
+      minibossAI.update(sW, playerMod.player, brood, 1.0, combat, spawner, nil, cam, worldMod)
+      minibossAI.update(sW, playerMod.player, hive, 1.0, combat, spawner, nil, cam, worldMod)
+      for _, en in ipairs(sW.enemies) do
+        if type(en.x) ~= "number" or type(en.y) ~= "number" or en.x ~= en.x or en.y ~= en.y then
+          coordsValid = false
+        end
+        if en.type == "SPLITTER_MINI" then hasSplitter = true end
+        if en.type == "TRAIL_CRAWLER" then hasCrawler = true end
+      end
+      summonerSpawnOk = hasSplitter and hasCrawler and coordsValid
+    end
+  end
+  assert(summonerSpawnOk, "BROOD_MATRIARCH/MOBILE_HIVE must summon SPLITTER_MINI/TRAIL_CRAWLER with valid coordinates")
+
   -- 5. 120-enemy stress test crossing 59.0s -> 62.0s Boss 1 transition (SpatialGrid integrity)
   local stressW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
   playerMod.reset("BARBARIAN")

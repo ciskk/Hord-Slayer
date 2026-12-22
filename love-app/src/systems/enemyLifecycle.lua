@@ -340,7 +340,7 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
       elseif e.isBossSubTarget then
         -- Parent boss updates sub-target orbital/anchor positioning and death backlash
       elseif e.isMiniBoss then
-        minibossAI.update(world, player, e, dt60, combat, spawner, audioMod, cam)
+        minibossAI.update(world, player, e, dt60, combat, spawner, audioMod, cam, worldMod)
       else
         enemyBehaviors.updateCommon(world, worldMod, player, e, dt60, combat, spawner, audioMod, cam)
       end

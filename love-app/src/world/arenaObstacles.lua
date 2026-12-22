@@ -771,6 +771,9 @@ end
 -- Public Runtime API
 -- ============================================================================
 function M.resolveCircle(theme, x, y, radius, vx, vy)
+  if type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then
+    return x or 0, y or 0, false, vx, vy, nil
+  end
   if not M.isThemeEnabled(theme) then
     return x, y, false, vx, vy, nil
   end
@@ -925,6 +928,9 @@ function M.getSteeringAvoidance(theme, x, y, dirX, dirY, radius, lookAhead, bias
 end
 
 function M.findClearPosition(theme, x, y, radius)
+  if type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then
+    return x or 0, y or 0
+  end
   if not M.isThemeEnabled(theme) then
     return x, y
   end

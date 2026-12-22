@@ -3,6 +3,7 @@
 
 local crowdFlanking = require("src.systems.crowdFlanking")
 local arenaObstacles = require("src.world.arenaObstacles")
+local worldState = nil
 
 local M = {}
 
@@ -68,7 +69,7 @@ function M.initEntity(e)
   e.armorUsed = false
 end
 
-function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam)
+function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, worldMod)
   if not world or not player or not e or e.dead or e.hp <= 0 or (world.freezeTimer or 0) > 0 then return end
   if e.cycleIndex == nil then M.initEntity(e) end
   if (e.emergeTimer or 0) > 0 then
@@ -192,9 +193,14 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam)
         elseif t == "BROOD_MATRIARCH" or t == "MOBILE_HIVE" then
           if spawnerMod and spawnerMod.spawnEnemy and #world.enemies < 165 then
             local childType = (t == "BROOD_MATRIARCH") and "SPLITTER_MINI" or "TRAIL_CRAWLER"
+            local wMod = worldMod
+            if not wMod then
+              worldState = worldState or require("src.state.world")
+              wMod = worldState
+            end
             for c = 1, 2 do
               local ang = c * PI + random() * 0.8
-              spawnerMod.spawnEnemy(world, childType, e.x + cos(ang) * 30, e.y + sin(ang) * 30)
+              spawnerMod.spawnEnemy(world, wMod, childType, e.x + cos(ang) * 30, e.y + sin(ang) * 30)
             end
           end
           local bKind = (t == "BROOD_MATRIARCH") and "CHITIN_SPIKE" or "SWARM_HORNET"

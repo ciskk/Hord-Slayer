@@ -140,6 +140,17 @@ local VAMPIRE_GARGOYLE_CFG = {
 
 function M.spawnEnemy(world, worldMod, typeKey, x, y, opts)
   if not world then return nil end
+  -- Defensive normalization if any caller omits worldMod (shifted args)
+  if type(worldMod) == "string" then
+    opts = y
+    y = x
+    x = typeKey
+    typeKey = worldMod
+    worldMod = require("src.state.world")
+  end
+  if type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then
+    return nil
+  end
   opts = opts or {}
 
   local enemiesData = (worldMod and worldMod.ENEMIES) or {}
