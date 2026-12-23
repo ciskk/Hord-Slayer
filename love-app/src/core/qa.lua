@@ -1027,6 +1027,10 @@ function qa.setupParityScene(scene, deps)
         local e = spawner.spawnEnemy(world, worldMod, targetType, px + off[1], py + off[2], { variant = (i - 1) % 4 })
         if e then
           e.facing = off[3]; e.baseSpeed = 0; e.speed = 0; e.showcaseRole = "CHASE"
+          if targetType == "CHAIN_FLAYER" then e.specialCd = 9999 end
+          if targetType == "MAIDEN_THORNS" and i == 5 then
+            e.combatState = "WINDUP"; e.showcaseRole = "WINDUP"
+          end
           if targetType == "STALKER" then
             e.stalkerState = "EXPOSED"; e.dashState = "chase"; e.isTargetable = true
             e.moveAngle = math.atan2(py - e.y, px - e.x); e.showcaseMoveAngle = e.moveAngle
@@ -1051,6 +1055,44 @@ function qa.setupParityScene(scene, deps)
             e.stalkerState = "LUNGE"; e.dashState = "dashing"; e.isTargetable = true
             e.combatState = "STRIKE"; e.moveAngle = -2.65; e.dashAngle = -2.65; e.showcaseMoveAngle = -2.65
             e.showcaseRole = "STALKER_DASH"
+          elseif targetType == "MAIDEN_THORNS" and idx == 1 then
+            e.combatState = "CHASE"; e.spikeHits = 4; e.spikeBurstTimer = 0; e.showcaseRole = "MAIDEN_WARNING"
+          elseif targetType == "MAIDEN_THORNS" and idx == 2 then
+            e.combatState = "CHASE"; e.spikeHits = 0; e.spikeBurstTimer = 18; e.showcaseRole = "MAIDEN_BURST"
+            -- 8 radial THORN_SPIKE needles matching the 360° burst 1:1
+            for k = 0, 7 do
+              local ang = k * (math.pi / 4)
+              local dist = 36
+              world.enemyBullets[#world.enemyBullets + 1] = {
+                x = e.x + math.cos(ang) * dist,
+                y = e.y + math.sin(ang) * dist,
+                vx = 0, vy = 0, angle = ang,
+                radius = 5, dmg = 0, life = 999,
+                color = "#a55eea", kind = "THORN_SPIKE", bulletType = "THORN_SPIKE",
+                owner = e, showcaseFreeze = true,
+              }
+            end
+          elseif targetType == "CHAIN_FLAYER" and idx == 1 then
+            e.combatState = "WINDUP"; e.hookWindup = true; e.specialCd = 9999; e.showcaseRole = "WINDUP"
+          elseif targetType == "CHAIN_FLAYER" and idx == 2 then
+            e.combatState = "CHASE"; e.hookWindup = false; e.specialCd = 9999; e.showcaseRole = "THROW"
+            e.facing = -1
+            local pR = e.radius or 16
+            local hx = e.x + e.facing * pR * 0.68
+            local hy = e.y + pR * (-0.02)
+            local tx = hx - 66
+            local ty = hy + 38
+            local ang = math.atan2(ty - hy, tx - hx)
+            local hook = {
+              x = tx, y = ty, vx = 0, vy = 0, angle = ang,
+              radius = 7, dmg = 0, life = 999,
+              color = "#dfe4ea", kind = "CHAIN_HOOK", bulletType = "CHAIN_HOOK",
+              parentEntity = e, owner = e, parentX = hx, parentY = hy,
+              anchorLocalX = 0.68, anchorLocalY = -0.02,
+              showcaseFreeze = true,
+            }
+            e.activeChainHook = hook
+            world.enemyBullets[#world.enemyBullets + 1] = hook
           elseif idx == 1 then
             e.combatState = "WINDUP"; e.showcaseRole = "WINDUP"
           else
@@ -1063,6 +1105,7 @@ function qa.setupParityScene(scene, deps)
       local elite = spawner.spawnEnemy(world, worldMod, targetType, px - 148, py + 4, { isElite = true })
       if elite then
         elite.facing = 1; elite.baseSpeed = 0; elite.speed = 0; elite.showcaseRole = "ELITE"
+        if targetType == "CHAIN_FLAYER" then elite.specialCd = 9999 end
         if targetType == "STALKER" then
           elite.stalkerState = "EXPOSED"; elite.dashState = "chase"; elite.isTargetable = true
           elite.moveAngle = 0; elite.showcaseMoveAngle = 0
@@ -1071,6 +1114,7 @@ function qa.setupParityScene(scene, deps)
       local flashMob = spawner.spawnEnemy(world, worldMod, targetType, px + 150, py + 4)
       if flashMob then
         flashMob.facing = -1; flashMob.baseSpeed = 0; flashMob.speed = 0; flashMob.hitFlash = 8; flashMob.showcaseRole = "FLASH"
+        if targetType == "CHAIN_FLAYER" then flashMob.specialCd = 9999 end
         if targetType == "STALKER" then
           flashMob.stalkerState = "EXPOSED"; flashMob.dashState = "chase"; flashMob.isTargetable = true
           flashMob.moveAngle = math.pi; flashMob.showcaseMoveAngle = math.pi
@@ -1145,8 +1189,18 @@ function qa.stepParityScript(scene, frame, deps)
           e.combatState = "STRIKE"; e.moveAngle = e.showcaseMoveAngle or -2.65; e.dashAngle = e.moveAngle
         elseif e.showcaseRole == "FUSE" then
           e.fuseState = "FUSE"; e.fuseTimer = 18
+        elseif e.showcaseRole == "MAIDEN_WARNING" then
+          e.combatState = "CHASE"; e.spikeHits = 4; e.spikeBurstTimer = 0
+        elseif e.showcaseRole == "MAIDEN_BURST" then
+          e.combatState = "CHASE"; e.spikeHits = 0; e.spikeBurstTimer = 18
         elseif e.showcaseRole == "WINDUP" then
           e.combatState = "WINDUP"
+          if e.baseType == "CHAIN_FLAYER" then e.hookWindup = true; e.specialCd = 9999 end
+        elseif e.showcaseRole == "THROW" then
+          e.combatState = "CHASE"; e.hookWindup = false; e.specialCd = 9999
+          if e.activeChainHook then e.activeChainHook.life = 999 end
+        elseif e.showcaseRole == "CHASE" and e.baseType == "CHAIN_FLAYER" then
+          e.specialCd = 9999
         elseif e.showcaseRole == "STRIKE" then
           e.combatState = "STRIKE"
         elseif e.showcaseRole == "FLASH" then

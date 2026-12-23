@@ -116,6 +116,7 @@ const BAKER_HTML = `<!DOCTYPE html>
       const isSpiral = pose === 'SPIRAL' || pose === 'SPIRAL_ENRAGED';
       const isDash = pose === 'DASH';
       const isFuse = pose === 'FUSE';
+      const isThrow = pose === 'THROW';
       const isWarning = pose === 'WARNING';
       const isBurst = pose === 'BURST';
       const isSleep = pose === 'SLEEP';
@@ -162,6 +163,8 @@ const BAKER_HTML = `<!DOCTYPE html>
         dashState: isDash ? 'dashing' : 'chase',
         fuseState: isFuse ? 'FUSE' : null,
         fuseTimer: isFuse ? 25 : 0,
+        isHookThrown: isThrow,
+        hookThrowTimer: isThrow ? 20 : 0,
         spikeBurstTimer: isBurst ? 18 : 0,
         spikeHits: isWarning ? 3 : 0,
         shieldStaggerTimer: 0,
@@ -272,6 +275,8 @@ const BAKER_HTML = `<!DOCTYPE html>
         mobJobs.push({ typeKey, cfg, renderer, pose: 'BURST', variant: 0, step: 0, totalSteps: 1 });
       } else if (typeKey === 'CURSED_CHEST') {
         mobJobs.push({ typeKey, cfg, renderer, pose: 'SLEEP', variant: 0, step: 0, totalSteps: 1 });
+      } else if (typeKey === 'CHAIN_FLAYER') {
+        mobJobs.push({ typeKey, cfg, renderer, pose: 'THROW', variant: 0, step: 0, totalSteps: 1 });
       } else if (typeKey === 'SHOOTER' || typeKey === 'NECRO') {
         for (let s = 0; s < chaseSteps; s++) {
           mobJobs.push({ typeKey, cfg, renderer, pose: 'BODY', variant: 0, step: s, totalSteps: chaseSteps });

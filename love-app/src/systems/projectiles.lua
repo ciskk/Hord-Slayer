@@ -263,6 +263,9 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
     end
 
     if eb.life <= 0 then
+      if eb.parentEntity and eb.parentEntity.activeChainHook == eb then
+        eb.parentEntity.activeChainHook = nil
+      end
       table.remove(ebList, i)
     end
   end

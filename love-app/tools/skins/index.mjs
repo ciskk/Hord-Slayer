@@ -14,10 +14,16 @@ import * as splitter from './enemies/splitter.mjs';
 import * as splitterMini from './enemies/splitterMini.mjs';
 import * as cryptWeaver from './enemies/cryptWeaver.mjs';
 import * as plagueApothecary from './enemies/plagueApothecary.mjs';
+import * as shielded from './enemies/shielded.mjs';
+import * as chainFlayer from './enemies/chainFlayer.mjs';
+import * as maidenThorns from './enemies/maidenThorns.mjs';
+import * as dullahanVanguard from './enemies/dullahanVanguard.mjs';
 import * as zombieAlpha from './minibosses/zombieAlpha.mjs';
 import * as bloodGargoyle from './minibosses/bloodGargoyle.mjs';
 import * as mobileHive from './minibosses/mobileHive.mjs';
 import * as broodMatriarch from './minibosses/broodMatriarch.mjs';
+import * as phalanxLeader from './minibosses/phalanxLeader.mjs';
+import * as siegeCaptain from './minibosses/siegeCaptain.mjs';
 
 export const CUSTOM_ENEMY_RENDERERS = {
   ZOMBIE: zombie,
@@ -30,6 +36,10 @@ export const CUSTOM_ENEMY_RENDERERS = {
   SPLITTER_MINI: splitterMini,
   CRYPT_WEAVER: cryptWeaver,
   PLAGUE_APOTHECARY: plagueApothecary,
+  SHIELDED: shielded,
+  CHAIN_FLAYER: chainFlayer,
+  MAIDEN_THORNS: maidenThorns,
+  DULLAHAN_VANGUARD: dullahanVanguard,
 };
 
 export const CUSTOM_MINIBOSS_RENDERERS = {
@@ -37,4 +47,6 @@ export const CUSTOM_MINIBOSS_RENDERERS = {
   BLOOD_GARGOYLE: bloodGargoyle,
   MOBILE_HIVE: mobileHive,
   BROOD_MATRIARCH: broodMatriarch,
+  PHALANX_LEADER: phalanxLeader,
+  SIEGE_CAPTAIN: siegeCaptain,
 };

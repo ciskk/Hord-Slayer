@@ -252,6 +252,14 @@ local function resolveMobFrame(e, frameCount, useBodySplit)
     pose = "BURST"
   elseif t == "MAIDEN_THORNS" and (e.spikeHits or 0) >= 3 then
     pose = "WARNING"
+  elseif t == "CHAIN_FLAYER" and ((e.activeChainHook and (e.activeChainHook.life or 0) > 0) or e.showcaseRole == "THROW") then
+    pose = "THROW"
+  elseif t == "CHAIN_FLAYER" and e.hookWindup then
+    pose = "WINDUP"
+  elseif t == "DULLAHAN_VANGUARD" and e.lanceState == "charging" then
+    pose = "STRIKE"
+  elseif t == "DULLAHAN_VANGUARD" and e.lanceState == "aim" then
+    pose = "WINDUP"
   elseif useBodySplit and (t == "SHOOTER" or t == "NECRO") then
     pose = "BODY"
     local steps = info.chaseSteps or 6
@@ -779,14 +787,48 @@ local function drawCommonLiveLayer(e, player, frameCount, mobAlpha)
     end
 
   elseif t == "SHIELDED" and (e.shieldBlockFlash or 0) > 0 then
-    lg.push()
-    lg.translate(e.x, e.y)
-    lg.scale(facing * R, R)
-    lg.setColor(BONE_R, BONE_G, BONE_B, mobAlpha)
-    lg.setLineWidth(0.16)
-    lg.line(0.68, -0.94, 1.07, -0.77, 1.02, 0.63, 0.61, 1.03)
-    lg.pop()
-    lg.setLineWidth(1)
+    if (e.hitFlash or 0) <= 0 then
+      local flashT = min(1, (e.shieldBlockFlash or 0) / 8)
+      local sdx = e.combatState == "STRIKE" and 0.14 or (e.combatState == "WINDUP" and -0.08 or 0)
+      local sdy = e.combatState == "WINDUP" and 0.02 or 0
+      local srot = e.combatState == "STRIKE" and 0.05 or (e.combatState == "WINDUP" and -0.06 or 0)
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.scale(facing * R, R)
+      lg.translate(sdx, sdy)
+      lg.rotate(srot)
+      -- Outer metallic-gold impact flash hugging the Gothic tower shield's front bevel
+      lg.setColor(0.98, 0.85, 0.48, 0.85 * flashT * mobAlpha)
+      lg.setLineWidth(0.14)
+      lg.line(0.56, -1.02, 1.03, -0.75, 0.97, 0.46, 0.54, 1.00)
+      -- Crisp white-gold inner edge sheen
+      lg.setColor(1.0, 0.97, 0.86, 0.95 * flashT * mobAlpha)
+      lg.setLineWidth(0.06)
+      lg.line(0.60, -0.96, 1.00, -0.72, 0.94, 0.43, 0.56, 0.94)
+      lg.pop()
+      lg.setLineWidth(1)
+    end
+    e.shieldBlockFlash = max(0, e.shieldBlockFlash - 1)
+
+  elseif t == "DULLAHAN_VANGUARD" and (e.shieldBlockFlash or 0) > 0 then
+    if (e.hitFlash or 0) <= 0 then
+      local flashT = min(1, (e.shieldBlockFlash or 0) / 8)
+      local bdx = e.lanceState == "charging" and 0.08 or (e.lanceState == "aim" and -0.06 or 0)
+      local bdy = e.lanceState == "aim" and 0.04 or 0
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.scale(facing * R, R)
+      lg.translate(bdx, bdy)
+      -- Crisp cold-steel & crimson deflection spark on the vamplate guard & front cuirass
+      lg.setColor(0.72, 0.85, 0.96, 0.85 * flashT * mobAlpha)
+      lg.setLineWidth(0.11)
+      lg.line(0.16, -0.22, 0.44, -0.06, 0.44, 0.22, 0.16, 0.36)
+      lg.setColor(1.0, 0.42, 0.42, 0.90 * flashT * mobAlpha)
+      lg.setLineWidth(0.05)
+      lg.line(0.20, -0.18, 0.42, -0.04, 0.42, 0.19, 0.20, 0.32)
+      lg.pop()
+      lg.setLineWidth(1)
+    end
     e.shieldBlockFlash = max(0, e.shieldBlockFlash - 1)
   end
 end
@@ -961,15 +1003,22 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.pop()
     lg.setLineWidth(1)
 
-  elseif t == "SIEGE_CAPTAIN" and strike then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#b71540", "#4a1427", e.enraged and "#ff4757" or "#ffd32a")
+  elseif t == "SIEGE_CAPTAIN" and strike and (e.hitFlash or 0) <= 0 then
+    local enraged = not not e.enraged
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#7c122e", "#360717", enraged and "#ff3652" or "#f5b832")
     lg.push()
     lg.translate(e.x, e.y)
-    lg.rotate(aim)
-    lg.scale(R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.polygon("fill", 1.05, -0.21, 1.48, 0, 1.05, 0.21)
+    lg.scale(facing * R, R)
+    lg.translate(0.04, -0.02)
+    lg.rotate(-0.04)
+    -- Crisp Neo-Arcane mortar shock arc & sharp muzzle flare synced to barrel mouth
+    lg.setColor(ar, ag, ab, 0.72 * mobAlpha)
+    lg.setLineWidth(0.055)
+    lg.arc("line", "open", 1.00, 0, 0.42, -0.78, 0.78, 12)
+    lg.setColor(1.0, enraged and 0.84 or 0.96, enraged and 0.88 or 0.78, 0.92 * mobAlpha)
+    lg.polygon("fill", 0.98, -0.14, 1.48, 0, 0.98, 0.14)
     lg.pop()
+    lg.setLineWidth(1)
 
   elseif t == "HIGH_OCCULTIST" and cast then
     local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#6c28aa", "#27083f", e.enraged and "#ff4757" or "#e056fd")
@@ -988,15 +1037,29 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.setLineWidth(1)
 
   elseif t == "PHALANX_LEADER" and ((e.shieldBlockFlash or 0) > 0 or (wind and e.currentSkill ~= "SPEAR_THRUST")) then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#8295ad", "#25344d", e.enraged and "#ff4757" or "#f1c40f")
-    lg.push()
-    lg.translate(e.x, e.y)
-    lg.scale(facing * R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.setLineWidth(0.14)
-    lg.line(0.87, -0.55, 0.9, 0.56)
-    lg.pop()
-    lg.setLineWidth(1)
+    if (e.hitFlash or 0) <= 0 then
+      local enraged = not not e.enraged
+      local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#495b75", "#1d2738", enraged and "#ff334b" or "#f1c40f")
+      local flashT = (e.shieldBlockFlash or 0) > 0 and min(1, e.shieldBlockFlash / 8) or 0.9
+      local sdx = strike and 0.16 or (wind and -0.06 or (e.actionState == "RECOVERY" and 0.10 or 0))
+      local sdy = e.actionState == "RECOVERY" and 0.22 or (wind and -0.02 or 0)
+      local srot = e.actionState == "RECOVERY" and 0.24 or (strike and 0.06 or (wind and -0.05 or 0))
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.scale(facing * R, R)
+      lg.translate(sdx, sdy)
+      lg.rotate(srot)
+      -- Outer metallic rim flash hugging the dark-bronze tower shield bevel
+      lg.setColor(ar, ag, ab, 0.88 * flashT * mobAlpha)
+      lg.setLineWidth(0.11)
+      lg.line(0.84, -0.78, 0.98, -0.60, 0.95, 0.62, 0.54, 0.96)
+      -- Crisp white-hot inner edge
+      lg.setColor(1.0, enraged and 0.84 or 0.96, enraged and 0.88 or 0.80, 0.95 * flashT * mobAlpha)
+      lg.setLineWidth(0.048)
+      lg.line(0.86, -0.72, 0.95, -0.56, 0.92, 0.58, 0.56, 0.90)
+      lg.pop()
+      lg.setLineWidth(1)
+    end
     if (e.shieldBlockFlash or 0) > 0 then e.shieldBlockFlash = max(0, e.shieldBlockFlash - 1) end
 
   elseif t == "ZOMBIE_ALPHA" and cast and e.currentSkill == "HOWL" and (e.hitFlash or 0) <= 0 then
@@ -1388,7 +1451,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
             local isFlying = (e.baseType == "BAT" or e.baseType == "NECRO" or e.baseType == "VAMPIRE_GARGOYLE")
             local shadowBob = (e.baseType == "BAT") and (sin(fc * 0.42) * 1.2) or 0
             local shadowR = (e.baseType == "ZOMBIE") and (er * 1.38) or er
-            local shadowY = e.y + shadowR * (isFlying and 0.95 or 0.8) + shadowBob
+            local shadowY = e.y + shadowR * (isFlying and 0.95 or (e.baseType == "MAIDEN_THORNS" and 1.28 or 0.8)) + shadowBob
             local jumpAlt = max(0, (e.jumpZ or 0) + (((e.baseType == "BLOOD_GARGOYLE" or e.baseType == "VAMPIRE_GARGOYLE") and (e.elevZ or 0) > 0) and e.elevZ or 0))
             local altRatio = min(1, jumpAlt / 28)
             local shadowScale = max(0.45, 1 - altRatio * 0.38)

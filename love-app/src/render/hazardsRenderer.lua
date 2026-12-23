@@ -1493,32 +1493,75 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.setFillColor("#ffffff"); vg.fillRect(8, -1, 3, 2)
 
       elseif bType == "CHAIN_HOOK" then
-        local px = (eb.parentEntity and eb.parentEntity.x) or eb.parentX
-        local py = (eb.parentEntity and eb.parentEntity.y) or eb.parentY
+        -- Unified with love-app/tools/skins/enemies/chainFlayer.mjs:
+        -- Chain emerges directly from the executioner's outstretched shackled hand (0.68, -0.02) in THROW pose!
+        local pe = eb.parentEntity
+        local px, py
+        if pe and not pe.dead and (pe.hp or 1) > 0 then
+          local pR = pe.radius or 16
+          local pF = pe.facing or 1
+          px = pe.x + pF * pR * (eb.anchorLocalX or 0.68)
+          py = pe.y + pR * (eb.anchorLocalY or -0.02)
+          eb.parentX, eb.parentY = px, py
+        else
+          px, py = eb.parentX, eb.parentY
+        end
         if px and py then
           local rx, ry = px - eb.x, py - eb.y
           local chainLen = math.sqrt(rx * rx + ry * ry)
-          if chainLen > 4 then
-            vg.setStrokeColor("#2d3436"); vg.setLineWidth(3.5)
+          if chainLen > 3 then
+            local chainAng = math.atan2(-ry, -rx)
+            -- Subtle dark ink core spine so chain reads cleanly at any speed
+            vg.setStrokeColor("#0c101a"); vg.setLineWidth(3.0)
             vg.beginPath(); vg.moveTo(rx, ry); vg.lineTo(0, 0); vg.stroke()
-            local totalLinks = floor(chainLen / 11)
-            vg.setStrokeColor("#95a5a6"); vg.setLineWidth(2.0)
-            for l = 1, totalLinks - 1 do
+            -- Alternating oval black-iron links scaled 1:1 with chainFlayer.mjs
+            local step = 7.2
+            local totalLinks = max(1, floor(chainLen / step))
+            for l = 0, totalLinks do
               local frac = l / totalLinks
-              vg.strokeRect(rx * (1 - frac) - 2.5, ry * (1 - frac) - 2.5, 5, 5)
+              local lx = rx * (1 - frac)
+              local ly = ry * (1 - frac)
+              local broad = (l % 2 == 0)
+              local lrx = broad and 3.8 or 3.5
+              local lry = broad and 2.1 or 1.05
+              local outerW = broad and 2.6 or 2.3
+              local midW = broad and 1.45 or 1.2
+              vg.setStrokeColor("#0c101a"); vg.setLineWidth(outerW)
+              vg.strokeEllipse(lx, ly, lrx, lry, chainAng, 10)
+              vg.setStrokeColor("#4a5868"); vg.setLineWidth(midW)
+              vg.strokeEllipse(lx, ly, lrx, lry, chainAng, 10)
+              if broad then
+                vg.setStrokeColor("#a6b7c9"); vg.setLineWidth(0.75)
+                vg.strokeEllipse(lx - 0.25, ly - 0.5, lrx * 0.72, lry * 0.52, chainAng, 8)
+              end
             end
           end
         end
+        -- Barbed cold-steel prison hook (scaled 1:1 with drawBarbedHook in chainFlayer.mjs)
         vg.rotate(ang)
-        vg.setFillColor("#576574"); vg.fillRect(-8, -2.5, 6, 5)
-        vg.setStrokeColor("#2f3542"); vg.setLineWidth(1.2); vg.strokeRect(-8, -2.5, 6, 5)
-        vg.setFillColor("#dfe4ea"); vg.setStrokeColor("#1e272e"); vg.setLineWidth(1.4)
+        -- Rear shackle collar
+        vg.setFillColor("#35404e"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
+        vg.fillRect(-2.4, -2.3, 4.4, 4.6)
+        vg.strokeRect(-2.4, -2.3, 4.4, 4.6)
+        vg.setFillColor("#a6b7c9"); vg.fillCircle(-0.2, 0, 0.75, 6)
+        -- Curved forged hook blade
+        vg.setFillColor("#b2c4d4"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
         vg.beginPath()
-        vg.moveTo(-2, -3); vg.lineTo(8, -3); vg.quadraticCurveTo(14, -2, 14, 5)
-        vg.quadraticCurveTo(12, 12, 2, 11); vg.lineTo(5, 7); vg.quadraticCurveTo(9, 7, 9, 3); vg.lineTo(-2, 3)
+        vg.moveTo(1.8, -2.0)
+        vg.lineTo(6.8, -2.2)
+        vg.quadraticCurveTo(11.6, -1.4, 11.8, 3.3)
+        vg.quadraticCurveTo(11.0, 8.2, 4.2, 8.6)
+        vg.lineTo(1.8, 5.6)
+        vg.lineTo(5.2, 5.2)
+        vg.quadraticCurveTo(8.2, 4.9, 8.2, 2.4)
+        vg.quadraticCurveTo(8.0, 0.4, 1.8, 1.1)
         vg.closePath(); vg.fill(); vg.stroke()
-        vg.setFillColor("#b33939")
-        vg.beginPath(); vg.moveTo(2, 11); vg.lineTo(8, 14); vg.lineTo(5, 7); vg.closePath(); vg.fill()
+        -- Top steel bevel highlight
+        vg.setStrokeColor("#edf4fa"); vg.setLineWidth(0.85)
+        vg.beginPath(); vg.moveTo(2.4, -1.2); vg.lineTo(7.0, -1.35); vg.quadraticCurveTo(9.9, -0.7, 10.4, 0.9); vg.stroke()
+        -- Dried blood stain & sharp inner barb spike
+        vg.setFillColor("#8f242e"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.0)
+        vg.beginPath(); vg.moveTo(5.2, 5.2); vg.lineTo(4.2, 8.6); vg.lineTo(0.4, 6.4); vg.closePath(); vg.fill(); vg.stroke()
 
       elseif bType == "WEB_COCOON" then
         local r = eb.radius or 7
@@ -1531,7 +1574,27 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.beginPath(); vg.moveTo(-5, -4); vg.lineTo(5, 4); vg.moveTo(-5, 4); vg.lineTo(5, -4); vg.stroke()
         vg.setFillColor("#16a085"); vg.fillRect(-2, -2, 4, 4)
 
-      elseif bType == "THORN_SPIKE" or bType == "CHITIN_SPIKE" then
+      elseif bType == "THORN_SPIKE" then
+        -- Unified 1:1 with the 8 forged radial needles of maidenThorns.mjs
+        vg.rotate(ang)
+        -- Tapered dark amethyst slipstream
+        vg.setFillColor("rgba(126, 31, 184, 0.42)")
+        vg.beginPath(); vg.moveTo(-12, 0); vg.lineTo(-3, -2.4); vg.lineTo(-1, 0); vg.lineTo(-3, 2.4); vg.closePath(); vg.fill()
+        -- Rear iron collar socket
+        vg.setFillColor("#2b2d3b"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.2)
+        vg.fillRect(-6.8, -2.2, 3.0, 4.4); vg.strokeRect(-6.8, -2.2, 3.0, 4.4)
+        -- Two-facet forged steel needle
+        vg.setFillColor("#d2d9e8"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
+        vg.beginPath(); vg.moveTo(-3.8, -2.5); vg.lineTo(10.5, 0); vg.lineTo(-3.8, 0); vg.closePath(); vg.fill(); vg.stroke()
+        vg.setFillColor("#545b73"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
+        vg.beginPath(); vg.moveTo(-3.8, 0); vg.lineTo(10.5, 0); vg.lineTo(-3.8, 2.5); vg.closePath(); vg.fill(); vg.stroke()
+        -- Contained amethyst fuller & hot tip
+        vg.setFillColor("#e056fd")
+        vg.beginPath(); vg.moveTo(-2.6, -0.75); vg.lineTo(8.0, 0); vg.lineTo(-2.6, 0.75); vg.closePath(); vg.fill()
+        vg.setStrokeColor("#fff0ff"); vg.setLineWidth(0.95)
+        vg.beginPath(); vg.moveTo(4.0, 0); vg.lineTo(9.6, 0); vg.stroke()
+
+      elseif bType == "CHITIN_SPIKE" then
         vg.rotate(ang)
         vg.setFillColor("rgba(142, 68, 173, 0.45)"); vg.fillRect(-10, -2, 12, 4)
         vg.setFillColor("#2c3e50"); vg.setStrokeColor("#9b59b6"); vg.setLineWidth(1.2)

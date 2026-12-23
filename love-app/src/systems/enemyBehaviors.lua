@@ -32,6 +32,7 @@ local function spawnEnemyBullet(world, x, y, ang, spd, dmg, color, radius, kind,
     end
   end
   world.enemyBullets[#world.enemyBullets + 1] = b
+  return b
 end
 
 function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, audioMod, cam)
@@ -84,6 +85,8 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         e.sniperCharge = 0
       elseif e.baseType == "SHOOTER" then
         e.burstRemaining = 0
+      elseif e.baseType == "CHAIN_FLAYER" then
+        e.hookWindup = false
       end
     end
     return
@@ -702,10 +705,37 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
     end
 
   elseif t == "CHAIN_FLAYER" then
-    e.specialCd = (e.specialCd or 110) - dt60
-    if e.specialCd <= 0 and dist <= 280 then
-      e.specialCd = 150
-      spawnEnemyBullet(world, e.x, e.y, atan2(dy, dx), 5.8, e.dmg or 12, "#dfe4ea", 7, "CHAIN_HOOK", { parentEntity = e, owner = e })
+    local hookAlive = e.activeChainHook and (e.activeChainHook.life or 0) > 0
+    if hookAlive then
+      e.hookWindup = false
+      local hdx = e.activeChainHook.x - e.x
+      if abs(hdx) > 4 then e.facing = (hdx >= 0) and 1 or -1 end
+    else
+      e.activeChainHook = nil
+      e.specialCd = (e.specialCd or 110) - dt60
+      if e.specialCd > 0 and e.specialCd <= 20 and dist <= 280 then
+        e.hookWindup = true
+        if abs(dx) > 1 then e.facing = (dx >= 0) and 1 or -1 end
+      else
+        e.hookWindup = false
+      end
+      if e.specialCd <= 0 and dist <= 280 then
+        e.specialCd = 150
+        e.hookWindup = false
+        if abs(dx) > 1 then e.facing = (dx >= 0) and 1 or -1 end
+        local pR = e.radius or 16
+        local hx = e.x + (e.facing or 1) * pR * 0.68
+        local hy = e.y + pR * (-0.02)
+        local b = spawnEnemyBullet(world, hx, hy, atan2(player.y - hy, player.x - hx), 5.8, e.dmg or 12, "#dfe4ea", 7, "CHAIN_HOOK", {
+          parentEntity = e,
+          owner = e,
+          parentX = hx,
+          parentY = hy,
+          anchorLocalX = 0.68,
+          anchorLocalY = -0.02,
+        })
+        e.activeChainHook = b
+      end
     end
 
   elseif t == "CRYPT_WEAVER" then
