@@ -20,6 +20,8 @@ import * as maidenThorns from './enemies/maidenThorns.mjs';
 import * as dullahanVanguard from './enemies/dullahanVanguard.mjs';
 import * as shooter from './enemies/shooter.mjs';
 import * as forgePyreguard from './enemies/forgePyreguard.mjs';
+import * as golem from './enemies/golem.mjs';
+import * as basaltGargoyle from './enemies/basaltGargoyle.mjs';
 import * as zombieAlpha from './minibosses/zombieAlpha.mjs';
 import * as bloodGargoyle from './minibosses/bloodGargoyle.mjs';
 import * as mobileHive from './minibosses/mobileHive.mjs';
@@ -28,6 +30,8 @@ import * as phalanxLeader from './minibosses/phalanxLeader.mjs';
 import * as siegeCaptain from './minibosses/siegeCaptain.mjs';
 import * as artilleryMech from './minibosses/artilleryMech.mjs';
 import * as fireIncinerator from './minibosses/fireIncinerator.mjs';
+import * as seismicSmasher from './minibosses/seismicSmasher.mjs';
+import * as rustColossus from './minibosses/rustColossus.mjs';
 
 export const CUSTOM_ENEMY_RENDERERS = {
   ZOMBIE: zombie,
@@ -46,6 +50,8 @@ export const CUSTOM_ENEMY_RENDERERS = {
   DULLAHAN_VANGUARD: dullahanVanguard,
   SHOOTER: shooter,
   FORGE_PYREGUARD: forgePyreguard,
+  GOLEM: golem,
+  BASALT_GARGOYLE: basaltGargoyle,
 };
 
 export const CUSTOM_MINIBOSS_RENDERERS = {
@@ -57,4 +63,6 @@ export const CUSTOM_MINIBOSS_RENDERERS = {
   SIEGE_CAPTAIN: siegeCaptain,
   ARTILLERY_MECH: artilleryMech,
   FIRE_INCINERATOR: fireIncinerator,
+  SEISMIC_SMASHER: seismicSmasher,
+  RUST_COLOSSUS: rustColossus,
 };

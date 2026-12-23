@@ -266,6 +266,8 @@ local function resolveMobFrame(e, frameCount, useBodySplit)
     local speedShift = ((e.freezeTimer or 0) > 0) and 0 or 0.16
     local phase = (e.crawlPhaseOffset or (e.seed or 0) * 0.17) + (frameCount or 0) * speedShift
     step = floor((phase % TAU) / TAU * steps) % steps
+  elseif t == "BASALT_GARGOYLE" and e.isStoneForm then
+    pose = "STONE"
   elseif e.combatState == "STRIKE" then
     pose = "STRIKE"
   elseif e.combatState == "WINDUP" then
@@ -317,7 +319,7 @@ local function resolveMinibossFrame(e, frameCount, useSplit)
     pose = "STONE"
   elseif t == "BLOOD_GARGOYLE" and (e.isAirborne or (e.elevZ or 0) > 0) then
     pose = "AIRBORNE"
-  elseif t == "RUST_COLOSSUS" and e.actionState == "WINDUP" and e.currentSkill == "BOULDER_TOSS" then
+  elseif t == "RUST_COLOSSUS" and e.actionState == "WINDUP" and (e.currentSkill == "BOULDER_TOSS" or e.currentSkill == "APOCALYPSE_SLAM") then
     pose = "BOULDER"
   elseif e.actionState == "RECOVERY" then
     pose = "RECOVERY"
@@ -836,13 +838,22 @@ local function drawCommonLiveLayer(e, player, frameCount, mobAlpha)
 
   elseif t == "GOLEM" then
     local damage = max(0, 1 - (e.hp or 1) / max(1, e.maxHp or 1))
-    if damage > 0.45 or e.combatState == "WINDUP" then
+    if (e.hitFlash or 0) <= 0 and (damage > 0.45 or e.combatState == "WINDUP" or e.combatState == "STRIKE") then
+      local swayY = (e.combatState == "STRIKE") and 0.08 or ((e.combatState == "WINDUP") and -0.05 or 0)
+      local leanX = (e.combatState == "STRIKE") and 0.14 or ((e.combatState == "WINDUP") and -0.06 or 0)
       lg.push()
       lg.translate(e.x, e.y)
       lg.scale(facing * R, R)
-      lg.setColor(1, 154 / 255, 33 / 255, mobAlpha)
-      lg.setLineWidth(0.045 + damage * 0.025)
-      lg.line(-0.23, -0.34, -0.06, -0.08, -0.19, 0.14, 0.02, 0.36)
+      lg.translate(leanX, swayY)
+      lg.setColor(1, 157 / 255, 38 / 255, mobAlpha)
+      lg.setLineWidth(0.055 + damage * 0.025)
+      lg.line(-0.22, -0.36, -0.04, -0.10, -0.16, 0.12, 0.04, 0.36)
+      lg.setLineWidth(0.036 + damage * 0.015)
+      lg.line(-0.04, -0.10, 0.18, -0.02, 0.28, 0.12)
+      lg.line(-0.16, 0.12, -0.36, 0.18)
+      lg.setColor(1, 244 / 255, 186 / 255, mobAlpha)
+      lg.setLineWidth(0.026 + damage * 0.01)
+      lg.line(-0.22, -0.36, -0.04, -0.10, -0.16, 0.12, 0.04, 0.36)
       lg.pop()
       lg.setLineWidth(1)
     end
@@ -1583,14 +1594,25 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.pop()
     lg.setLineWidth(1)
 
-  elseif t == "SEISMIC_SMASHER" and strike then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#587dae", "#243b5d", e.enraged and "#ff4757" or "#ffb425")
+  elseif t == "SEISMIC_SMASHER" and strike and (e.hitFlash or 0) <= 0 then
+    local enraged = e.enraged == true
+    local mMR, mMG, mMB = enraged and 1.0 or 1.0, enraged and 0.231 or 0.580, enraged and 0.322 or 0.122
+    local mLR, mLG, mLB = enraged and 1.0 or 1.0, enraged and 0.859 or 0.957, enraged and 0.886 or 0.729
+    local p = 0.5 + 0.5 * sin(frameCount * 0.45)
     lg.push()
     lg.translate(e.x, e.y)
     lg.scale(facing * R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.setLineWidth(0.11)
-    lg.line(0.24, 0.91, 0.62, 0.96, 1.12, 0.89)
+    -- Concentric seismic shockwave arcs radiating from hammer impact crater (0.96, 0.94)
+    lg.setColor(mMR, mMG, mMB, (0.78 - 0.18 * p) * mobAlpha)
+    lg.setLineWidth(0.068)
+    lg.arc("line", "open", 0.96, 0.94, 0.46 + 0.22 * p, -PI * 0.92, -PI * 0.08, 16)
+    lg.setColor(mMR, mMG, mMB, (0.42 - 0.12 * p) * mobAlpha)
+    lg.setLineWidth(0.042)
+    lg.arc("line", "open", 0.96, 0.94, 0.76 + 0.26 * p, -PI * 0.88, -PI * 0.12, 18)
+    -- Crisp pulsing hot fissure core along the crater floor
+    lg.setColor(mLR, mLG, mLB, 0.94 * mobAlpha)
+    lg.setLineWidth(0.036)
+    lg.line(0.38, 0.98, 0.66, 0.90, 1.04, 0.98, 1.42, 0.90, 1.68, 0.98)
     lg.pop()
     lg.setLineWidth(1)
 
@@ -1712,7 +1734,8 @@ local function resolveDyingFrame(de)
     return f, f and ((f.page == 1) and mobImg1 or mobImg2) or nil
   end
   local tIdx = mobQuadIndex[t]
-  local f = (tIdx and tIdx.CHASE and tIdx.CHASE[0]) or mobQuads["ZOMBIE:v0:CHASE:0"]
+  local pMap = (t == "BASALT_GARGOYLE" and de.isStoneForm and tIdx and tIdx.STONE) or (tIdx and tIdx.CHASE)
+  local f = (pMap and pMap[0]) or mobQuads["ZOMBIE:v0:CHASE:0"]
   return f, f and ((f.page == 1) and mobImg1 or mobImg2) or nil
 end
 

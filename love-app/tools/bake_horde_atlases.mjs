@@ -267,6 +267,9 @@ const BAKER_HTML = `<!DOCTYPE html>
       }
       if (typeKey === 'GOLEM' || typeKey === 'GRAVE_GORGON' || typeKey === 'DULLAHAN_VANGUARD' || typeKey === 'BAT' || typeKey === 'SHIELDED') {
         mobJobs.push({ typeKey, cfg, renderer, pose: 'STRIKE', variant: 0, step: 0, totalSteps: 1 });
+      } else if (typeKey === 'BASALT_GARGOYLE') {
+        mobJobs.push({ typeKey, cfg, renderer, pose: 'STRIKE', variant: 0, step: 0, totalSteps: 1 });
+        mobJobs.push({ typeKey, cfg, renderer, pose: 'STONE', variant: 0, step: 0, totalSteps: 1 });
       } else if (typeKey === 'EXPLODER') {
         mobJobs.push({ typeKey, cfg, renderer, pose: 'FUSE', variant: 0, step: 0, totalSteps: 1 });
       } else if (typeKey === 'STALKER') {

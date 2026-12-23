@@ -1052,6 +1052,22 @@ function qa.setupParityScene(scene, deps)
               e.isFlamethrowing = true
               e.showcaseFlame = true
             end
+          elseif targetType == "RUST_COLOSSUS" then
+            if sp[4] == "WINDUP" then
+              e.currentSkill = "BOULDER_TOSS"
+              e.showcaseSkill = "BOULDER_TOSS"
+            elseif sp[4] == "STRIKE" and not sp[5] then
+              -- 2 frozen BOULDER projectiles matching the hoisted dark-basalt magma slab 1:1
+              for _, bOff in ipairs({ { -38, -28 }, { 38, -28 } }) do
+                world.enemyBullets[#world.enemyBullets + 1] = {
+                  x = e.x + bOff[1], y = e.y + bOff[2],
+                  vx = 0, vy = 0, radius = 12, dmg = 0,
+                  life = 60, maxLife = 120, color = "#d35400",
+                  kind = "BOULDER", bulletType = "BOULDER", isBoulder = true,
+                  owner = e, showcaseFreeze = true,
+                }
+              end
+            end
           end
         end
       end
@@ -1086,6 +1102,12 @@ function qa.setupParityScene(scene, deps)
           if targetType == "STALKER" then
             e.stalkerState = "EXPOSED"; e.dashState = "chase"; e.isTargetable = true
             e.moveAngle = math.atan2(py - e.y, px - e.x); e.showcaseMoveAngle = e.moveAngle
+          end
+          if targetType == "GOLEM" and (i == 5 or i == 6) then
+            e.hp = math.max(1, math.floor((e.maxHp or 100) * 0.35))
+          end
+          if targetType == "BASALT_GARGOYLE" and i == 5 then
+            e.isStoneForm = true; e.showcaseRole = "BASALT_STONE"
           end
           spawned[#spawned + 1] = e
         end
@@ -1200,6 +1222,9 @@ function qa.setupParityScene(scene, deps)
           flashMob.stalkerState = "EXPOSED"; flashMob.dashState = "chase"; flashMob.isTargetable = true
           flashMob.moveAngle = math.pi; flashMob.showcaseMoveAngle = math.pi
         end
+        if targetType == "GOLEM" then
+          flashMob.hp = math.max(1, math.floor((flashMob.maxHp or 100) * 0.35))
+        end
       end
 
       -- 2 ZOMBIE benchmarks off to the sides when showcasing another creature
@@ -1281,6 +1306,8 @@ function qa.stepParityScript(scene, frame, deps)
               e.castProgress = 0.72
             end
             e.isFlamethrowing = e.showcaseFlame or false
+          elseif e.baseType == "RUST_COLOSSUS" then
+            if e.showcaseSkill then e.currentSkill = e.showcaseSkill end
           end
         elseif e.showcaseRole == "STALKER_WINDUP" then
           e.stalkerState = "EMERGE_WINDUP"; e.dashState = "aim"; e.isTargetable = true
@@ -1327,6 +1354,8 @@ function qa.stepParityScript(scene, frame, deps)
           e.specialCd = 9999
         elseif e.showcaseRole == "STRIKE" then
           e.combatState = "STRIKE"
+        elseif e.showcaseRole == "BASALT_STONE" then
+          e.isStoneForm = true; e.combatState = "CHASE"
         elseif e.showcaseRole == "FLASH" then
           e.hitFlash = 8
           if e.baseType == "STALKER" then
