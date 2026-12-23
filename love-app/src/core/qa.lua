@@ -1027,10 +1027,14 @@ function qa.setupParityScene(scene, deps)
         local e = spawner.spawnEnemy(world, worldMod, targetType, px + off[1], py + off[2], { variant = (i - 1) % 4 })
         if e then
           e.facing = off[3]; e.baseSpeed = 0; e.speed = 0; e.showcaseRole = "CHASE"
+          if targetType == "STALKER" then
+            e.stalkerState = "EXPOSED"; e.dashState = "chase"; e.isTargetable = true
+            e.moveAngle = math.atan2(py - e.y, px - e.x); e.showcaseMoveAngle = e.moveAngle
+          end
           spawned[#spawned + 1] = e
         end
       end
-      -- 2 special poses: EXPLODER shows FUSE; all others show WINDUP + STRIKE
+      -- 2 special poses: EXPLODER shows FUSE; STALKER shows EMERGE_WINDUP + LUNGE/DASH; all others show WINDUP + STRIKE
       local specialOffsets = { { -58, 72, 1 }, { 62, 72, -1 } }
       for idx, off in ipairs(specialOffsets) do
         local e = spawner.spawnEnemy(world, worldMod, targetType, px + off[1], py + off[2])
@@ -1038,6 +1042,15 @@ function qa.setupParityScene(scene, deps)
           e.facing = off[3]; e.baseSpeed = 0; e.speed = 0
           if targetType == "EXPLODER" then
             e.fuseState = "FUSE"; e.fuseTimer = 18; e.showcaseRole = "FUSE"
+          elseif targetType == "STALKER" and idx == 1 then
+            e.stalkerState = "EMERGE_WINDUP"; e.dashState = "aim"; e.isTargetable = true
+            e.dashProgressOverride = 0.82; e.stalkerTimer = 6; e.combatState = "WINDUP"
+            e.moveAngle = -0.35; e.dashAngle = -0.35; e.showcaseMoveAngle = -0.35
+            e.showcaseRole = "STALKER_WINDUP"
+          elseif targetType == "STALKER" and idx == 2 then
+            e.stalkerState = "LUNGE"; e.dashState = "dashing"; e.isTargetable = true
+            e.combatState = "STRIKE"; e.moveAngle = -2.65; e.dashAngle = -2.65; e.showcaseMoveAngle = -2.65
+            e.showcaseRole = "STALKER_DASH"
           elseif idx == 1 then
             e.combatState = "WINDUP"; e.showcaseRole = "WINDUP"
           else
@@ -1048,9 +1061,21 @@ function qa.setupParityScene(scene, deps)
       end
       -- 1 Elite + 1 hitFlash specimen
       local elite = spawner.spawnEnemy(world, worldMod, targetType, px - 148, py + 4, { isElite = true })
-      if elite then elite.facing = 1; elite.baseSpeed = 0; elite.speed = 0; elite.showcaseRole = "ELITE" end
+      if elite then
+        elite.facing = 1; elite.baseSpeed = 0; elite.speed = 0; elite.showcaseRole = "ELITE"
+        if targetType == "STALKER" then
+          elite.stalkerState = "EXPOSED"; elite.dashState = "chase"; elite.isTargetable = true
+          elite.moveAngle = 0; elite.showcaseMoveAngle = 0
+        end
+      end
       local flashMob = spawner.spawnEnemy(world, worldMod, targetType, px + 150, py + 4)
-      if flashMob then flashMob.facing = -1; flashMob.baseSpeed = 0; flashMob.speed = 0; flashMob.hitFlash = 8; flashMob.showcaseRole = "FLASH" end
+      if flashMob then
+        flashMob.facing = -1; flashMob.baseSpeed = 0; flashMob.speed = 0; flashMob.hitFlash = 8; flashMob.showcaseRole = "FLASH"
+        if targetType == "STALKER" then
+          flashMob.stalkerState = "EXPOSED"; flashMob.dashState = "chase"; flashMob.isTargetable = true
+          flashMob.moveAngle = math.pi; flashMob.showcaseMoveAngle = math.pi
+        end
+      end
 
       -- 2 ZOMBIE benchmarks off to the sides when showcasing another creature
       if targetType ~= "ZOMBIE" then
@@ -1111,6 +1136,13 @@ function qa.stepParityScript(scene, frame, deps)
           e.elevZ = e.showcaseAirborne and 22 or 0
           e.skillCd = 9999; e.stateTimer = 999
           if e.showcaseFlash then e.hitFlash = 8 end
+        elseif e.showcaseRole == "STALKER_WINDUP" then
+          e.stalkerState = "EMERGE_WINDUP"; e.dashState = "aim"; e.isTargetable = true
+          e.dashProgressOverride = 0.82; e.stalkerTimer = 6; e.combatState = "WINDUP"
+          e.moveAngle = e.showcaseMoveAngle or -0.35; e.dashAngle = e.moveAngle
+        elseif e.showcaseRole == "STALKER_DASH" then
+          e.stalkerState = "LUNGE"; e.dashState = "dashing"; e.isTargetable = true
+          e.combatState = "STRIKE"; e.moveAngle = e.showcaseMoveAngle or -2.65; e.dashAngle = e.moveAngle
         elseif e.showcaseRole == "FUSE" then
           e.fuseState = "FUSE"; e.fuseTimer = 18
         elseif e.showcaseRole == "WINDUP" then
@@ -1119,6 +1151,13 @@ function qa.stepParityScript(scene, frame, deps)
           e.combatState = "STRIKE"
         elseif e.showcaseRole == "FLASH" then
           e.hitFlash = 8
+          if e.baseType == "STALKER" then
+            e.stalkerState = "EXPOSED"; e.dashState = "chase"; e.isTargetable = true
+            e.moveAngle = e.showcaseMoveAngle or math.pi
+          end
+        elseif e.baseType == "STALKER" and (e.showcaseRole == "CHASE" or e.showcaseRole == "ELITE") then
+          e.stalkerState = "EXPOSED"; e.dashState = "chase"; e.isTargetable = true
+          if e.showcaseMoveAngle then e.moveAngle = e.showcaseMoveAngle end
         end
       end
     end

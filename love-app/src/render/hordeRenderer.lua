@@ -1041,15 +1041,31 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.pop()
     lg.setLineWidth(1)
 
-  elseif t == "BROOD_MATRIARCH" and cast and e.currentSkill == "ACID_SPIT" then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#008e91", "#003c45", e.enraged and "#ff4757" or "#39f0bc")
+  elseif t == "BROOD_MATRIARCH" and cast and e.currentSkill == "ACID_SPIT" and (e.hitFlash or 0) <= 0 then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#008e91", "#003c45", e.enraged and "#ff3658" or "#3de0c4")
     lg.push()
     lg.translate(e.x, e.y)
     lg.rotate(aim)
     lg.scale(R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.ellipse("fill", 0.87, 0, 0.12 + 0.08 * (e.castProgress or 0.5), 0.13, 12)
+    local prog = e.castProgress or 0.5
+    if wind then
+      local orbR = 0.14 + 0.11 * prog
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.ellipse("fill", 1.10, 0, orbR + 0.045, orbR + 0.045, 14)
+      lg.setColor(ar, ag, ab, mobAlpha)
+      lg.ellipse("fill", 1.10, 0, orbR, orbR, 14)
+      lg.setColor(0.92, 1.0, 0.96, mobAlpha)
+      lg.ellipse("fill", 1.07, -0.03, orbR * 0.42, orbR * 0.42, 10)
+    else
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.polygon("fill", 0.96, -0.18, 1.62, 0, 0.96, 0.18, 0.84, 0)
+      lg.setColor(ar, ag, ab, mobAlpha)
+      lg.polygon("fill", 1.00, -0.12, 1.50, 0, 1.00, 0.12, 0.90, 0)
+      lg.setColor(0.92, 1.0, 0.96, mobAlpha)
+      lg.polygon("fill", 1.06, -0.055, 1.32, 0, 1.06, 0.055, 0.98, 0)
+    end
     lg.pop()
+    lg.setLineWidth(1)
 
   elseif t == "MOBILE_HIVE" and cast and (e.hitFlash or 0) <= 0 then
     local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#16a085", "#06483e", e.enraged and "#ff2e50" or "#baff36")

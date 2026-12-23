@@ -8,19 +8,33 @@ import * as zombie from './enemies/zombie.mjs';
 import * as exploder from './enemies/exploder.mjs';
 import * as graveGorgon from './enemies/graveGorgon.mjs';
 import * as bat from './enemies/bat.mjs';
+import * as trailCrawler from './enemies/trailCrawler.mjs';
+import * as stalker from './enemies/stalker.mjs';
+import * as splitter from './enemies/splitter.mjs';
+import * as splitterMini from './enemies/splitterMini.mjs';
+import * as cryptWeaver from './enemies/cryptWeaver.mjs';
+import * as plagueApothecary from './enemies/plagueApothecary.mjs';
 import * as zombieAlpha from './minibosses/zombieAlpha.mjs';
 import * as bloodGargoyle from './minibosses/bloodGargoyle.mjs';
 import * as mobileHive from './minibosses/mobileHive.mjs';
+import * as broodMatriarch from './minibosses/broodMatriarch.mjs';
 
 export const CUSTOM_ENEMY_RENDERERS = {
   ZOMBIE: zombie,
   EXPLODER: exploder,
   GRAVE_GORGON: graveGorgon,
   BAT: bat,
+  TRAIL_CRAWLER: trailCrawler,
+  STALKER: stalker,
+  SPLITTER: splitter,
+  SPLITTER_MINI: splitterMini,
+  CRYPT_WEAVER: cryptWeaver,
+  PLAGUE_APOTHECARY: plagueApothecary,
 };
 
 export const CUSTOM_MINIBOSS_RENDERERS = {
   ZOMBIE_ALPHA: zombieAlpha,
   BLOOD_GARGOYLE: bloodGargoyle,
   MOBILE_HIVE: mobileHive,
+  BROOD_MATRIARCH: broodMatriarch,
 };

@@ -918,11 +918,24 @@ function M.drawSplitterMiniJumpTrail(e, mobAlpha)
   if e.baseType ~= "SPLITTER_MINI" or (e.jumpZ or 0) <= 0 then return end
   local lg = love.graphics
   local er = e.radius or 9
-  local facing = e.facing or 1
+  local ang = e.leapAngle or e.moveAngle or (((e.facing or 1) < 0) and math.pi or 0)
+  local dx, dy = -math.cos(ang), -math.sin(ang)
   local y = e.y - e.jumpZ
-  lg.setColor(0, 206 / 255, 201 / 255, 0.25 * (mobAlpha or 1.0))
-  lg.circle("fill", e.x - er * 0.7 * facing, y, er * 0.75, 14)
-  lg.circle("fill", e.x - er * 1.3 * facing, y, er * 0.55, 12)
+  local aBase = mobAlpha or 1.0
+  local drops = {
+    { 0.75, 0.56, 0.42 },
+    { 1.38, 0.40, 0.30 },
+    { 1.92, 0.25, 0.20 },
+  }
+  for _, d in ipairs(drops) do
+    local px = e.x + dx * er * d[1]
+    local py = y + dy * er * d[1]
+    local r = er * d[2]
+    lg.setColor(12 / 255, 16 / 255, 26 / 255, d[3] * 0.55 * aBase)
+    lg.circle("fill", px, py, r + 1.0, 10)
+    lg.setColor(56 / 255, 235 / 255, 212 / 255, d[3] * aBase)
+    lg.circle("fill", px, py, r, 10)
+  end
 end
 
 -- Exact 1:1 port of enemyDecorators.js:drawEnemyStatusOverlays (world space)
