@@ -99,10 +99,11 @@ const BAKER_HTML = `<!DOCTYPE html>
       };
 
       const MINIBOSS_FREQ_MAP = {
+        ARTILLERY_MECH: Math.PI / 18,
         BLOOD_GARGOYLE: 0.15,
         BROOD_MATRIARCH: 0.16,
         CHAOS_HERALD: 0.10,
-        FIRE_INCINERATOR: 0.42,
+        FIRE_INCINERATOR: Math.PI / 18,
         HIGH_OCCULTIST: 0.09,
         MOBILE_HIVE: 0.14,
         PHALANX_LEADER: 0.10,

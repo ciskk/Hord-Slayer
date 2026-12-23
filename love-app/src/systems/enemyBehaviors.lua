@@ -830,7 +830,12 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
       e.sniperAimAngle = aimAng
       e.sniperCharge = max(0, min(1, 1 - e.rangedCd / 108))
     elseif t == "FORGE_PYREGUARD" then
-      e.flameAngle = aimAng
+      local fAng = e.showcaseAimAngle or aimAng
+      e.flameAngle = fAng
+      e.aimAngle = fAng
+      if abs(cos(fAng)) > 0.08 then
+        e.facing = (cos(fAng) >= 0) and 1 or -1
+      end
       if e.flameState == "firing" then
         e.flameFireTimer = (e.flameFireTimer or 24) - dt60
         e.flameTimer = 0
@@ -843,13 +848,22 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         e.flameTimer = 0
       end
     elseif t == "SHOOTER" then
+      local fireAng = e.showcaseAimAngle or aimAng
+      e.aimAngle = fireAng
+      if abs(cos(fireAng)) > 0.08 then
+        e.facing = (cos(fireAng) >= 0) and 1 or -1
+      end
       e.shootTimer = (e.shootTimer or 0) + dt60
       if (e.burstRemaining or 0) > 0 then
         e.burstCd = (e.burstCd or 0) - dt60
         if e.burstCd <= 0 then
           e.burstCd = 8
           e.burstRemaining = e.burstRemaining - 1
-          spawnEnemyBullet(world, e.x, e.y, aimAng, 2.4, e.dmg or 10, e.color, 5, "TECH", { owner = e, life = 260 })
+          -- Spawn directly at the cannon's muzzle tip along fireAng (+2px past muzzle brake)
+          local muzzleDist = (e.radius or 14) * 1.62 + 8
+          local mx = e.x + cos(fireAng) * muzzleDist
+          local my = e.y + sin(fireAng) * muzzleDist
+          spawnEnemyBullet(world, mx, my, fireAng, 2.4, e.dmg or 10, e.color, 5, "TECH", { owner = e, life = 260 })
         end
       end
     elseif t == "NECRO" then

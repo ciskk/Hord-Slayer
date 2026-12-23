@@ -18,12 +18,16 @@ import * as shielded from './enemies/shielded.mjs';
 import * as chainFlayer from './enemies/chainFlayer.mjs';
 import * as maidenThorns from './enemies/maidenThorns.mjs';
 import * as dullahanVanguard from './enemies/dullahanVanguard.mjs';
+import * as shooter from './enemies/shooter.mjs';
+import * as forgePyreguard from './enemies/forgePyreguard.mjs';
 import * as zombieAlpha from './minibosses/zombieAlpha.mjs';
 import * as bloodGargoyle from './minibosses/bloodGargoyle.mjs';
 import * as mobileHive from './minibosses/mobileHive.mjs';
 import * as broodMatriarch from './minibosses/broodMatriarch.mjs';
 import * as phalanxLeader from './minibosses/phalanxLeader.mjs';
 import * as siegeCaptain from './minibosses/siegeCaptain.mjs';
+import * as artilleryMech from './minibosses/artilleryMech.mjs';
+import * as fireIncinerator from './minibosses/fireIncinerator.mjs';
 
 export const CUSTOM_ENEMY_RENDERERS = {
   ZOMBIE: zombie,
@@ -40,6 +44,8 @@ export const CUSTOM_ENEMY_RENDERERS = {
   CHAIN_FLAYER: chainFlayer,
   MAIDEN_THORNS: maidenThorns,
   DULLAHAN_VANGUARD: dullahanVanguard,
+  SHOOTER: shooter,
+  FORGE_PYREGUARD: forgePyreguard,
 };
 
 export const CUSTOM_MINIBOSS_RENDERERS = {
@@ -49,4 +55,6 @@ export const CUSTOM_MINIBOSS_RENDERERS = {
   BROOD_MATRIARCH: broodMatriarch,
   PHALANX_LEADER: phalanxLeader,
   SIEGE_CAPTAIN: siegeCaptain,
+  ARTILLERY_MECH: artilleryMech,
+  FIRE_INCINERATOR: fireIncinerator,
 };

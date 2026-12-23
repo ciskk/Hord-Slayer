@@ -1009,6 +1009,50 @@ function qa.setupParityScene(scene, deps)
           e.showcaseFlash = sp[6]
           e.showcaseStone = sp[7] or false
           e.showcaseAirborne = sp[8] or false
+          if targetType == "ARTILLERY_MECH" then
+            local a = math.atan2(py - e.y, px - e.x)
+            e.aimAngle = a; e.windupAngle = a; e.showcaseAimAngle = a
+            e.facing = (math.cos(a) >= 0) and 1 or -1
+            local isAttackPose = (sp[4] == "WINDUP" or sp[4] == "STRIKE")
+            e.isSiegeMode = isAttackPose
+            e.showcaseSiege = isAttackPose
+            if isAttackPose then e.currentSkill = "BARRAGE" end
+            e.lastFiredBarrel = sp[5] and "LOWER" or "UPPER"
+            e.showcaseBarrel = e.lastFiredBarrel
+            -- Spawn a frozen 7-bolt TECH fan emerging directly from the twin barrel muzzles on non-enraged STRIKE
+            if sp[4] == "STRIKE" and not sp[5] then
+              local ca, sa = math.cos(a), math.sin(a)
+              local er = e.radius or 25
+              local muzzleFwd = er * 1.48 + 4
+              local activeSide = (e.lastFiredBarrel == "LOWER") and 0.26 or -0.26
+              for i = 1, 7 do
+                local ba = a + (i - 4) * 0.24
+                local sideOff = (i < 4) and (-0.26 * er) or ((i > 4) and (0.26 * er) or (activeSide * er))
+                local sx = e.x + ca * muzzleFwd - sa * sideOff
+                local sy = e.y + sa * muzzleFwd + ca * sideOff
+                world.enemyBullets[#world.enemyBullets + 1] = {
+                  x = sx + math.cos(ba) * 26,
+                  y = sy + math.sin(ba) * 26,
+                  vx = 0, vy = 0, angle = ba,
+                  radius = 6, dmg = 0, life = 999,
+                  color = "#45d9ff", kind = "TECH", bulletType = "TECH",
+                  owner = e, showcaseFreeze = true,
+                }
+              end
+            end
+          elseif targetType == "FIRE_INCINERATOR" then
+            local a = math.atan2(py - e.y, px - e.x)
+            e.aimAngle = a; e.windupAngle = a; e.showcaseAimAngle = a
+            e.facing = (math.cos(a) >= 0) and 1 or -1
+            if sp[4] == "WINDUP" then
+              e.currentSkill = "STEAM_PURGE"
+              e.castProgress = 0.72
+              e.showcaseSkill = "STEAM_PURGE"
+            elseif sp[4] == "STRIKE" then
+              e.isFlamethrowing = true
+              e.showcaseFlame = true
+            end
+          end
         end
       end
       -- 2 ZOMBIE benchmarks for direct 2x Miniboss scale hierarchy check
@@ -1028,6 +1072,14 @@ function qa.setupParityScene(scene, deps)
         if e then
           e.facing = off[3]; e.baseSpeed = 0; e.speed = 0; e.showcaseRole = "CHASE"
           if targetType == "CHAIN_FLAYER" then e.specialCd = 9999 end
+          if targetType == "SHOOTER" then
+            e.rangedCd = 9999; e.shootTimer = 0; e.burstRemaining = 0
+            e.aimAngle = math.atan2(py - e.y, px - e.x); e.showcaseAimAngle = e.aimAngle
+          end
+          if targetType == "FORGE_PYREGUARD" then
+            e.rangedCd = 9999; e.flameState = "chase"; e.flameTimer = 0
+            e.flameAngle = math.atan2(py - e.y, px - e.x); e.aimAngle = e.flameAngle; e.showcaseAimAngle = e.flameAngle
+          end
           if targetType == "MAIDEN_THORNS" and i == 5 then
             e.combatState = "WINDUP"; e.showcaseRole = "WINDUP"
           end
@@ -1055,6 +1107,35 @@ function qa.setupParityScene(scene, deps)
             e.stalkerState = "LUNGE"; e.dashState = "dashing"; e.isTargetable = true
             e.combatState = "STRIKE"; e.moveAngle = -2.65; e.dashAngle = -2.65; e.showcaseMoveAngle = -2.65
             e.showcaseRole = "STALKER_DASH"
+          elseif targetType == "SHOOTER" and idx == 1 then
+            local a = math.atan2(py - e.y, px - e.x)
+            e.combatState = "WINDUP"; e.rangedCd = 9999; e.shootTimer = 100; e.burstRemaining = 0
+            e.aimAngle = a; e.showcaseAimAngle = a; e.showcaseRole = "SHOOTER_CHARGE"
+          elseif targetType == "SHOOTER" and idx == 2 then
+            local a = math.atan2(py - e.y, px - e.x)
+            e.combatState = "STRIKE"; e.rangedCd = 9999; e.shootTimer = 0; e.burstRemaining = 2; e.burstCd = 999
+            e.aimAngle = a; e.showcaseAimAngle = a; e.showcaseRole = "SHOOTER_BURST"
+            -- Place 2 frozen TECH bolts emerging directly from the muzzle tip along aimAngle
+            local muzzleDist = (e.radius or 14) * 1.62 + 8
+            for k = 0, 1 do
+              local d = muzzleDist + 10 + k * 22
+              world.enemyBullets[#world.enemyBullets + 1] = {
+                x = e.x + math.cos(a) * d,
+                y = e.y + math.sin(a) * d,
+                vx = 0, vy = 0, angle = a,
+                radius = 5, dmg = 0, life = 999,
+                color = "#ff5944", kind = "TECH", bulletType = "TECH",
+                owner = e, showcaseFreeze = true,
+              }
+            end
+          elseif targetType == "FORGE_PYREGUARD" and idx == 1 then
+            local a = math.atan2(py - e.y, px - e.x)
+            e.flameState = "aim"; e.flameTimer = 10; e.rangedCd = 9999
+            e.flameAngle = a; e.aimAngle = a; e.showcaseAimAngle = a; e.showcaseRole = "PYRO_AIM"
+          elseif targetType == "FORGE_PYREGUARD" and idx == 2 then
+            local a = math.atan2(py - e.y, px - e.x)
+            e.flameState = "firing"; e.flameFireTimer = 999; e.rangedCd = 9999
+            e.flameAngle = a; e.aimAngle = a; e.showcaseAimAngle = a; e.showcaseRole = "PYRO_FIRE"
           elseif targetType == "MAIDEN_THORNS" and idx == 1 then
             e.combatState = "CHASE"; e.spikeHits = 4; e.spikeBurstTimer = 0; e.showcaseRole = "MAIDEN_WARNING"
           elseif targetType == "MAIDEN_THORNS" and idx == 2 then
@@ -1180,6 +1261,27 @@ function qa.stepParityScript(scene, frame, deps)
           e.elevZ = e.showcaseAirborne and 22 or 0
           e.skillCd = 9999; e.stateTimer = 999
           if e.showcaseFlash then e.hitFlash = 8 end
+          if e.baseType == "ARTILLERY_MECH" then
+            if e.showcaseAimAngle then
+              e.aimAngle = e.showcaseAimAngle
+              e.windupAngle = e.showcaseAimAngle
+              e.facing = (math.cos(e.showcaseAimAngle) >= 0) and 1 or -1
+            end
+            e.isSiegeMode = e.showcaseSiege or false
+            if e.showcaseSiege then e.currentSkill = "BARRAGE" end
+            if e.showcaseBarrel then e.lastFiredBarrel = e.showcaseBarrel end
+          elseif e.baseType == "FIRE_INCINERATOR" then
+            if e.showcaseAimAngle then
+              e.aimAngle = e.showcaseAimAngle
+              e.windupAngle = e.showcaseAimAngle
+              e.facing = (math.cos(e.showcaseAimAngle) >= 0) and 1 or -1
+            end
+            if e.showcaseSkill then
+              e.currentSkill = e.showcaseSkill
+              e.castProgress = 0.72
+            end
+            e.isFlamethrowing = e.showcaseFlame or false
+          end
         elseif e.showcaseRole == "STALKER_WINDUP" then
           e.stalkerState = "EMERGE_WINDUP"; e.dashState = "aim"; e.isTargetable = true
           e.dashProgressOverride = 0.82; e.stalkerTimer = 6; e.combatState = "WINDUP"
@@ -1189,6 +1291,28 @@ function qa.stepParityScript(scene, frame, deps)
           e.combatState = "STRIKE"; e.moveAngle = e.showcaseMoveAngle or -2.65; e.dashAngle = e.moveAngle
         elseif e.showcaseRole == "FUSE" then
           e.fuseState = "FUSE"; e.fuseTimer = 18
+        elseif e.showcaseRole == "SHOOTER_CHARGE" then
+          e.combatState = "WINDUP"; e.rangedCd = 9999; e.shootTimer = 100; e.burstRemaining = 0
+          e.aimAngle = e.showcaseAimAngle or -0.32
+        elseif e.showcaseRole == "SHOOTER_BURST" then
+          e.combatState = "STRIKE"; e.rangedCd = 9999; e.shootTimer = 0; e.burstRemaining = 2; e.burstCd = 999
+          e.aimAngle = e.showcaseAimAngle or -2.82
+        elseif e.showcaseRole == "CHASE" and e.baseType == "SHOOTER" then
+          e.rangedCd = 9999; e.shootTimer = 0; e.burstRemaining = 0
+          if e.showcaseAimAngle then e.aimAngle = e.showcaseAimAngle end
+        elseif (e.showcaseRole == "ELITE" or e.showcaseRole == "FLASH") and e.baseType == "SHOOTER" then
+          e.rangedCd = 9999; e.shootTimer = 0; e.burstRemaining = 0
+        elseif e.showcaseRole == "PYRO_AIM" then
+          e.flameState = "aim"; e.flameTimer = 10; e.rangedCd = 9999
+          if e.showcaseAimAngle then e.flameAngle = e.showcaseAimAngle; e.aimAngle = e.showcaseAimAngle end
+        elseif e.showcaseRole == "PYRO_FIRE" then
+          e.flameState = "firing"; e.flameFireTimer = 999; e.rangedCd = 9999
+          if e.showcaseAimAngle then e.flameAngle = e.showcaseAimAngle; e.aimAngle = e.showcaseAimAngle end
+        elseif e.showcaseRole == "CHASE" and e.baseType == "FORGE_PYREGUARD" then
+          e.flameState = "chase"; e.rangedCd = 9999
+          if e.showcaseAimAngle then e.flameAngle = e.showcaseAimAngle; e.aimAngle = e.showcaseAimAngle end
+        elseif (e.showcaseRole == "ELITE" or e.showcaseRole == "FLASH") and e.baseType == "FORGE_PYREGUARD" then
+          e.flameState = "chase"; e.rangedCd = 9999
         elseif e.showcaseRole == "MAIDEN_WARNING" then
           e.combatState = "CHASE"; e.spikeHits = 4; e.spikeBurstTimer = 0
         elseif e.showcaseRole == "MAIDEN_BURST" then

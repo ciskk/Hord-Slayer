@@ -214,21 +214,42 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
           local fan = (t == "ARTILLERY_MECH") and 7 or 5
           local spread = 0.24
           local bKind = (t == "ARTILLERY_MECH") and "TECH" or ((t == "SIEGE_CAPTAIN") and "FIRE_SHRAPNEL" or "DEFAULT")
-          if t == "ARTILLERY_MECH" then
-            e.lastFiredBarrel = (e.lastFiredBarrel == "UPPER") and "LOWER" or "UPPER"
-          end
           local bSpd = (bKind == "TECH") and 2.8 or 5.6
           local bLife = (bKind == "TECH") and 260 or 140
-          for i = 1, fan do
-            local a = (e.windupAngle or e.aimAngle) + (i - (fan + 1) * 0.5) * spread
-            world.enemyBullets[#world.enemyBullets + 1] = {
-              x = e.x, y = e.y, vx = cos(a) * bSpd, vy = sin(a) * bSpd,
-              radius = 6, dmg = e.dmg or 14, life = bLife, color = e.color or "#74b9ff",
-              kind = bKind, bulletType = bKind, owner = e,
-            }
+          local baseAng = e.windupAngle or e.aimAngle
+          if t == "ARTILLERY_MECH" then
+            e.lastFiredBarrel = (e.lastFiredBarrel == "UPPER") and "LOWER" or "UPPER"
+            e.facing = (cos(baseAng) >= 0) and 1 or -1
+            local ca, sa = cos(baseAng), sin(baseAng)
+            local er = e.radius or 25
+            local muzzleFwd = er * 1.48 + 4
+            local activeSide = (e.lastFiredBarrel == "LOWER") and 0.26 or -0.26
+            for i = 1, fan do
+              local a = baseAng + (i - (fan + 1) * 0.5) * spread
+              local sideOff = (i < 4) and (-0.26 * er) or ((i > 4) and (0.26 * er) or (activeSide * er))
+              local sx = e.x + ca * muzzleFwd - sa * sideOff
+              local sy = e.y + sa * muzzleFwd + ca * sideOff
+              world.enemyBullets[#world.enemyBullets + 1] = {
+                x = sx, y = sy, vx = cos(a) * bSpd, vy = sin(a) * bSpd,
+                radius = 6, dmg = e.dmg or 14, life = bLife, color = e.enraged and "#ff4757" or "#45d9ff",
+                kind = bKind, bulletType = bKind, owner = e,
+              }
+            end
+          else
+            for i = 1, fan do
+              local a = baseAng + (i - (fan + 1) * 0.5) * spread
+              world.enemyBullets[#world.enemyBullets + 1] = {
+                x = e.x, y = e.y, vx = cos(a) * bSpd, vy = sin(a) * bSpd,
+                radius = 6, dmg = e.dmg or 14, life = bLife, color = e.color or "#74b9ff",
+                kind = bKind, bulletType = bKind, owner = e,
+              }
+            end
           end
         elseif t == "FIRE_INCINERATOR" or t == "HIGH_OCCULTIST" or t == "RUNIC_WARDEN" then
-          if t == "FIRE_INCINERATOR" then e.isFlamethrowing = true end
+          if t == "FIRE_INCINERATOR" then
+            e.isFlamethrowing = true
+            e.facing = (cos(e.windupAngle or e.aimAngle) >= 0) and 1 or -1
+          end
           spawnTelegraph(world, e, player.x, player.y, 72, 42, (e.dmg or 15) * 1.1, e.color or "#ff9f43", true)
           local bKind = (t == "FIRE_INCINERATOR") and "FIRE_SHRAPNEL" or ((t == "HIGH_OCCULTIST") and "SHADOW_ORB" or "DEFAULT")
           fireRadial(world, e.x, e.y, 8, 4.4, e.dmg or 14, e.color or "#ff9f43", 6, random() * TAU, bKind, nil, e)

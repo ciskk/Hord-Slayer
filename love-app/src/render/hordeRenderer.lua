@@ -260,7 +260,7 @@ local function resolveMobFrame(e, frameCount, useBodySplit)
     pose = "STRIKE"
   elseif t == "DULLAHAN_VANGUARD" and e.lanceState == "aim" then
     pose = "WINDUP"
-  elseif useBodySplit and (t == "SHOOTER" or t == "NECRO") then
+  elseif useBodySplit and (t == "SHOOTER" or t == "NECRO" or t == "FORGE_PYREGUARD") then
     pose = "BODY"
     local steps = info.chaseSteps or 6
     local speedShift = ((e.freezeTimer or 0) > 0) and 0 or 0.16
@@ -296,20 +296,27 @@ local function resolveMobFrame(e, frameCount, useBodySplit)
   return mobQuads["ZOMBIE:v0:CHASE:0"]
 end
 
-local function resolveMinibossFrame(e, frameCount)
+local function resolveMinibossFrame(e, frameCount, useSplit)
   local t = e.baseType or "ZOMBIE_ALPHA"
   local tIdx = mbQuadIndex[t]
   local pose = "CHASE"
   local step = 0
 
-  if t == "BLOOD_GARGOYLE" and e.isStoneForm then
+  if useSplit and t == "ARTILLERY_MECH" then
+    if e.isSiegeMode or e.actionState == "WINDUP" or e.actionState == "STRIKE" then
+      pose = "BODY_SIEGE"
+      step = 0
+    else
+      pose = "BODY"
+      step = (e.actionState == "RECOVERY") and 0 or floor(((frameCount or 0) * 0.09) % 2)
+    end
+  elseif useSplit and t == "FIRE_INCINERATOR" then
+    pose = "BODY"
+    step = (e.actionState == "RECOVERY" or e.actionState == "WINDUP" or e.actionState == "STRIKE" or e.isFlamethrowing) and 0 or floor(((frameCount or 0) * 0.09) % 2)
+  elseif t == "BLOOD_GARGOYLE" and e.isStoneForm then
     pose = "STONE"
   elseif t == "BLOOD_GARGOYLE" and (e.isAirborne or (e.elevZ or 0) > 0) then
     pose = "AIRBORNE"
-  elseif t == "ARTILLERY_MECH" and e.isSiegeMode then
-    pose = "SIEGE"
-  elseif t == "FIRE_INCINERATOR" and e.isFlamethrowing then
-    pose = "FLAME"
   elseif t == "RUST_COLOSSUS" and e.actionState == "WINDUP" and e.currentSkill == "BOULDER_TOSS" then
     pose = "BOULDER"
   elseif e.actionState == "RECOVERY" then
@@ -318,6 +325,10 @@ local function resolveMinibossFrame(e, frameCount)
     pose = (e.enraged and tIdx and tIdx.ENRAGED_STRIKE) and "ENRAGED_STRIKE" or "STRIKE"
   elseif e.actionState == "WINDUP" then
     pose = "WINDUP"
+  elseif t == "FIRE_INCINERATOR" and e.isFlamethrowing and not e.enraged then
+    pose = "FLAME"
+  elseif t == "ARTILLERY_MECH" and e.isSiegeMode then
+    pose = "SIEGE"
   else
     if e.enraged and tIdx and tIdx.ENRAGED then
       pose = "ENRAGED"
@@ -557,86 +568,195 @@ local function drawCommonLiveLayer(e, player, frameCount, mobAlpha)
     end
 
   elseif t == "FORGE_PYREGUARD" then
-    local aiming = e.flameState == "aim"
+    -- Unified 1:1 with love-app/tools/skins/enemies/forgePyreguard.mjs (pivoted at socket (0.14, 0.0)!)
+    local flash = (e.hitFlash or 0) > 0
+    local aiming = (e.flameState == "aim") or (e.combatState == "WINDUP")
     local firing = e.flameState == "firing"
-    if aiming or firing then
-      local aim = e.flameAngle or e.aimAngle or ((facing < 0) and PI or 0)
-      local length = firing and (1.05 + sin(frameCount * 0.5) * 0.12) or 0.32
-      lg.push()
-      lg.translate(e.x, e.y)
-      lg.rotate(aim)
-      lg.setColor(1, 133 / 255, 31 / 255, mobAlpha)
-      lg.polygon("fill", 1.24 * R, -0.12 * R, (1.24 + length) * R, 0, 1.24 * R, 0.12 * R)
-      if firing then
-        lg.setColor(BONE_R, BONE_G, BONE_B, mobAlpha)
-        lg.polygon("fill", 1.24 * R, -0.05 * R, 1.85 * R, 0, 1.24 * R, 0.05 * R)
-      end
-      lg.pop()
-    end
+    local aim = e.flameAngle or e.aimAngle or ((facing < 0) and PI or 0)
+    local bob = aiming and 0.03 or 0
+    local pulse = 0.5 + 0.5 * sin(frameCount * 0.32)
+    local pivX = e.x + facing * 0.14 * R
+    local pivY = e.y - bob * R
 
-  elseif t == "SHOOTER" then
-    br, bg, bb, sr, sg, sb, ar, ag, ab, bnr, bng, bnb = getLivePalette(e, "#4c8bbc", "#203656", "#ff5944")
-    local burst = (e.burstRemaining or 0) > 0
-    local charging = not burst and (((e.shootTimer or 0) > 85) or e.combatState == "WINDUP")
-    local aim = e.aimAngle or ((facing < 0) and PI or 0)
-    local recoil = burst and (-0.12 - sin(frameCount * 1.25) * 0.05) or 0
-    local muzzle = 24 / R + recoil
+    local stLR, stLG, stLB = flash and 1 or 0.427, flash and 1 or 0.510, flash and 1 or 0.541
+    local stSR, stSG, stSB = flash and 0.9 or 0.090, flash and 0.95 or 0.141, flash and 1 or 0.169
+    local irR, irG, irB = flash and 0.95 or 0.137, flash and 0.97 or 0.173, flash and 1 or 0.200
+    local brR, brG, brB = flash and 1 or 0.620, flash and 1 or 0.435, flash and 1 or 0.173
+    local brLR, brLG, brLB = flash and 1 or 0.878, flash and 1 or 0.706, flash and 1 or 0.392
 
     lg.push()
-    lg.translate(e.x, e.y)
+    lg.translate(pivX, pivY)
     lg.rotate(aim)
     lg.scale(R, R)
 
-    -- Rotating gun mount
-    lg.setColor(sr, sg, sb, mobAlpha)
-    lg.polygon("fill", -0.4, -0.3, -0.12, -0.49, 0.31, -0.32, 0.4, 0.24, -0.09, 0.43, -0.4, 0.19)
+    -- Symmetric barrel + heat shroud vents
+    lg.setColor(stLR, stLG, stLB, mobAlpha)
+    lg.polygon("fill", 0.10, -0.14, 0.92, -0.14, 0.92, 0, 0.10, 0)
+    lg.setColor(stSR, stSG, stSB, mobAlpha)
+    lg.polygon("fill", 0.10, 0, 0.92, 0, 0.92, 0.14, 0.10, 0.14)
     lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.setLineWidth(0.075)
-    lg.polygon("line", -0.4, -0.3, -0.12, -0.49, 0.31, -0.32, 0.4, 0.24, -0.09, 0.43, -0.4, 0.19)
-    lg.setColor(br, bg, bb, mobAlpha)
-    lg.polygon("fill", -0.3, -0.25, -0.1, -0.37, 0.19, -0.25, 0.26, -0.02, -0.23, 0.03)
+    lg.setLineWidth(0.044)
+    lg.polygon("line", 0.10, -0.14, 0.92, -0.14, 0.92, 0.14, 0.10, 0.14)
+    if not flash then
+      for vx = 0.36, 0.72, 0.18 do
+        lg.setColor((aiming or firing) and 1 or 0.07, (aiming or firing) and 0.52 or 0.09, (aiming or firing) and 0.12 or 0.13, mobAlpha)
+        lg.rectangle("fill", vx, -0.055, 0.09, 0.11)
+      end
+    end
 
-    -- Cannon barrel
-    lg.setColor(br, bg, bb, mobAlpha)
-    lg.polygon("fill", 0.13 + recoil, -0.25, muzzle - 0.15, -0.25, muzzle, -0.17, muzzle, 0.25, 0.13 + recoil, 0.25)
-    lg.setColor(sr, sg, sb, mobAlpha)
-    lg.polygon("fill", 0.17 + recoil, 0.04, muzzle, 0.04, muzzle, 0.25, 0.17 + recoil, 0.25)
+    -- Flared forged BRONZE nozzle
+    lg.setColor(brLR, brLG, brLB, mobAlpha)
+    lg.polygon("fill", 0.84, -0.15, 1.14, -0.26, 1.14, 0, 0.84, 0)
+    lg.setColor(brR, brG, brB, mobAlpha)
+    lg.polygon("fill", 0.84, 0, 1.14, 0, 1.16, 0.26, 0.84, 0.15)
     lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.setLineWidth(0.09)
-    lg.polygon("line", 0.13 + recoil, -0.25, muzzle - 0.15, -0.25, muzzle, -0.17, muzzle, 0.25, 0.13 + recoil, 0.25)
+    lg.setLineWidth(0.048)
+    lg.polygon("line", 0.84, -0.15, 1.14, -0.26, 1.16, 0.26, 0.84, 0.15)
 
-    -- Muzzle collar
-    lg.setColor(sr, sg, sb, mobAlpha)
-    lg.polygon("fill", muzzle - 0.24, -0.35, muzzle + 0.08, -0.29, muzzle + 0.08, 0.3, muzzle - 0.24, 0.35)
+    -- Soot-darkened muzzle ring
+    lg.setColor(irR, irG, irB, mobAlpha)
+    lg.polygon("fill", 1.08, -0.26, 1.18, -0.24, 1.18, 0.24, 1.08, 0.26)
     lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.setLineWidth(0.075)
-    lg.polygon("line", muzzle - 0.24, -0.35, muzzle + 0.08, -0.29, muzzle + 0.08, 0.3, muzzle - 0.24, 0.35)
+    lg.setLineWidth(0.04)
+    lg.polygon("line", 1.08, -0.26, 1.18, -0.24, 1.18, 0.24, 1.08, 0.26)
 
-    if burst or charging then
-      lg.setColor(ar, ag, ab, mobAlpha)
-    else
+    -- Central ignition hub at pivot (0, 0)
+    lg.setColor(stLR, stLG, stLB, mobAlpha)
+    lg.circle("fill", 0, 0, 0.18, 14)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.042)
+    lg.circle("line", 0, 0, 0.18, 14)
+    if not flash then
+      lg.setColor(brLR, brLG, brLB, mobAlpha)
+      lg.circle("fill", 0, 0, 0.055, 8)
+    end
+
+    -- Pilot flame / pre-ignition / 3-layer sculpted flamethrower jet straight from nozzle tip!
+    if not flash then
+      if firing then
+        local osc = sin(frameCount * 0.55) * 0.22
+        local jetLen = 2.65 + osc
+        -- Outer crimson-orange plume
+        lg.setColor(0.84, 0.22, 0.06, 0.92 * mobAlpha)
+        lg.polygon("fill", 1.18, -0.14, 1.72, -0.46 - osc * 0.2, 1.18 + jetLen, 0, 1.72, 0.46 + osc * 0.2, 1.18, 0.14)
+        -- Mid amber-gold tongue
+        lg.setColor(1.0, 0.56, 0.12, 0.96 * mobAlpha)
+        lg.polygon("fill", 1.18, -0.10, 1.62, -0.28, 1.18 + jetLen * 0.78, 0, 1.62, 0.28, 1.18, 0.10)
+        -- White-hot inner core
+        lg.setColor(1.0, 0.96, 0.76, mobAlpha)
+        lg.polygon("fill", 1.18, -0.06, 1.18 + jetLen * 0.46, 0, 1.18, 0.06)
+      else
+        local flameLen = aiming and (0.42 + pulse * 0.06) or (0.19 + pulse * 0.05)
+        local flameH = aiming and 0.15 or 0.09
+        lg.setColor(1.0, 0.52, 0.12, mobAlpha)
+        lg.polygon("fill", 1.18, -flameH, 1.18 + flameLen, 0, 1.18, flameH)
+        lg.setColor(1.0, 0.96, 0.80, mobAlpha)
+        lg.polygon("fill", 1.18, -flameH * 0.52, 1.18 + flameLen * 0.62, 0, 1.18, flameH * 0.52)
+      end
+    end
+
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "SHOOTER" then
+    local flash = (e.hitFlash or 0) > 0
+    local burst = (e.burstRemaining or 0) > 0
+    local charging = not burst and (((e.shootTimer or 0) > 85) or e.combatState == "WINDUP")
+    local aim = e.aimAngle or ((facing < 0) and PI or 0)
+    local recoil = burst and (-0.12 - sin(frameCount * 1.25) * 0.05) or (charging and -0.05 or 0)
+    local muzzle = 1.62 + recoil
+    local crouch = charging and 0.04 or 0
+
+    -- Colors synced 1:1 with love-app/tools/skins/enemies/shooter.mjs
+    local stLR, stLG, stLB = flash and 1 or 0.404, flash and 1 or 0.620, flash and 1 or 0.788
+    local stMR, stMG, stMB = flash and 1 or 0.220, flash and 1 or 0.388, flash and 1 or 0.541
+    local stSR, stSG, stSB = flash and 0.9 or 0.094, flash and 0.95 or 0.176, flash and 1 or 0.278
+    local irR, irG, irB = flash and 0.95 or 0.149, flash and 0.97 or 0.176, flash and 1 or 0.227
+    local brR, brG, brB = flash and 1 or 0.588, flash and 1 or 0.443, flash and 1 or 0.188
+    local plR, plG, plB = (charging or burst) and 1.0 or 0.271, (charging or burst) and 0.349 or 0.851, (charging or burst) and 0.267 or 1.0
+    local plHR, plHG, plHB = (charging or burst) and 1.0 or 0.749, (charging or burst) and 0.941 or 0.965, (charging or burst) and 0.722 or 1.0
+    if flash then plR, plG, plB = 1, 1, 1; plHR, plHG, plHB = 1, 1, 1 end
+
+    lg.push()
+    lg.translate(e.x, e.y + crouch * R)
+    lg.rotate(aim)
+    lg.scale(R, R)
+
+    -- Symmetric dual-bevel precision barrel
+    lg.setColor(stLR, stLG, stLB, mobAlpha)
+    lg.polygon("fill", 0.18 + recoil, -0.21, muzzle - 0.16, -0.19, muzzle - 0.16, 0, 0.18 + recoil, 0)
+    lg.setColor(stSR, stSG, stSB, mobAlpha)
+    lg.polygon("fill", 0.18 + recoil, 0, muzzle - 0.16, 0, muzzle - 0.16, 0.19, 0.18 + recoil, 0.21)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.052)
+    lg.polygon("line", 0.18 + recoil, -0.21, muzzle - 0.16, -0.19, muzzle - 0.16, 0.19, 0.18 + recoil, 0.21)
+
+    -- Twin symmetric cooling plasma coils
+    for s = -1, 1, 2 do
+      lg.setColor(plR, plG, plB, mobAlpha)
+      lg.polygon("fill", 0.36 + recoil, s * 0.24, 1.14 + recoil, s * 0.22, 1.14 + recoil, s * 0.13, 0.36 + recoil, s * 0.13)
       lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.032)
+      lg.polygon("line", 0.36 + recoil, s * 0.24, 1.14 + recoil, s * 0.22, 1.14 + recoil, s * 0.13, 0.36 + recoil, s * 0.13)
+      if not flash then
+        lg.line(0.56 + recoil, s * 0.13, 0.56 + recoil, s * 0.23)
+        lg.line(0.78 + recoil, s * 0.13, 0.78 + recoil, s * 0.23)
+        lg.line(0.98 + recoil, s * 0.13, 0.98 + recoil, s * 0.23)
+      end
     end
-    lg.ellipse("fill", muzzle + 0.08, 0, 0.085, 0.21, 14)
 
+    -- Bronze muzzle collar & flanged dark iron muzzle brake
+    lg.setColor(brR, brG, brB, mobAlpha)
+    lg.polygon("fill", muzzle - 0.24, -0.28, muzzle - 0.10, -0.28, muzzle - 0.10, 0.28, muzzle - 0.24, 0.28)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.044)
+    lg.polygon("line", muzzle - 0.24, -0.28, muzzle - 0.10, -0.28, muzzle - 0.10, 0.28, muzzle - 0.24, 0.28)
+
+    lg.setColor(irR, irG, irB, mobAlpha)
+    lg.polygon("fill", muzzle - 0.12, -0.31, muzzle + 0.10, -0.25, muzzle + 0.10, 0.25, muzzle - 0.12, 0.31)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.048)
+    lg.polygon("line", muzzle - 0.12, -0.31, muzzle + 0.10, -0.25, muzzle + 0.10, 0.25, muzzle - 0.12, 0.31)
+
+    -- Bore opening
     if charging or burst then
-      lg.setColor(ar, ag, ab, mobAlpha)
+      lg.setColor(plR, plG, plB, mobAlpha)
     else
-      lg.setColor(bnr, bng, bnb, mobAlpha)
+      lg.setColor(flash and 1 or INK_R, flash and 1 or INK_G, flash and 1 or INK_B, mobAlpha)
     end
-    lg.setLineWidth(0.09)
-    lg.line(0.33 + recoil, -0.27, 0.75 + recoil, -0.27)
+    lg.ellipse("fill", muzzle + 0.10, 0, 0.075, 0.18, 12)
+    if (charging or burst) and not flash then
+      lg.setColor(plHR, plHG, plHB, mobAlpha)
+      lg.ellipse("fill", muzzle + 0.10, 0, 0.04, 0.10, 10)
+    end
+
+    -- Riveted octagonal turret cradle centered at (0, 0)
+    lg.setColor(stMR, stMG, stMB, mobAlpha)
+    lg.polygon("fill", -0.42, -0.20, -0.20, -0.40, 0.22, -0.38, 0.40, -0.18, 0.40, 0.18, 0.22, 0.38, -0.20, 0.40, -0.42, 0.20)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.052)
+    lg.polygon("line", -0.42, -0.20, -0.20, -0.40, 0.22, -0.38, 0.40, -0.18, 0.40, 0.18, 0.22, 0.38, -0.20, 0.40, -0.42, 0.20)
+    lg.setColor(stLR, stLG, stLB, mobAlpha)
+    lg.polygon("fill", -0.28, -0.16, -0.14, -0.28, 0.16, -0.26, 0.26, 0, 0.16, 0.26, -0.14, 0.28, -0.28, 0.16)
+    lg.setColor(brR, brG, brB, mobAlpha)
+    lg.circle("fill", 0, 0, 0.14, 14)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.034)
+    lg.circle("line", 0, 0, 0.14, 14)
 
     -- 220px red dashed laser while charging
-    if charging then
-      lg.setColor(ar, ag, ab, (0.45 + sin(frameCount * 0.3) * 0.15) * mobAlpha)
-      lg.setLineWidth(1 / R)
-      drawDashedLine(muzzle + 0.13, 0, muzzle + 220 / R, 0, 5 / R, 5 / R)
+    if charging and not flash then
+      lg.setColor(1.0, 0.349, 0.267, (0.50 + sin(frameCount * 0.3) * 0.15) * mobAlpha)
+      lg.setLineWidth(1.1 / R)
+      drawDashedLine(muzzle + 0.16, 0, muzzle + 220 / R, 0, 5 / R, 5 / R)
     end
 
-    if burst then
-      lg.setColor(ar, ag, ab, mobAlpha)
-      lg.polygon("fill", muzzle + 0.09, -0.13, muzzle + 0.42, -0.28, muzzle + 0.72, 0, muzzle + 0.39, 0.25, muzzle + 0.09, 0.12)
+    -- Crisp geometric muzzle blast during burst
+    if burst and not flash then
+      lg.setColor(1.0, 0.349, 0.267, mobAlpha)
+      lg.polygon("fill", muzzle + 0.11, -0.18, muzzle + 0.48, -0.32, muzzle + 0.34, -0.10, muzzle + 0.80, 0, muzzle + 0.34, 0.10, muzzle + 0.48, 0.32, muzzle + 0.11, 0.18)
+      lg.setColor(1.0, 0.941, 0.722, mobAlpha)
+      lg.polygon("fill", muzzle + 0.11, -0.10, muzzle + 0.50, 0, muzzle + 0.11, 0.10)
     end
     lg.pop()
     lg.setLineWidth(1)
@@ -910,50 +1030,436 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.setLineWidth(1)
 
   elseif t == "ARTILLERY_MECH" then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#345bd2", "#17274e", e.enraged and "#ff4757" or "#00dfe7")
-    if wind or strike then
+    -- Unified 1:1 with love-app/tools/skins/minibosses/artilleryMech.mjs (360° live turret!)
+    local flash = (e.hitFlash or 0) > 0
+    local recovery = (e.actionState == "RECOVERY")
+    local enraged = e.enraged == true
+    local turretAim = (cast and e.windupAngle) or aim
+    local activeBarrel = e.lastFiredBarrel or "UPPER"
+    local pulse = 0.5 + 0.5 * sin(frameCount * 0.1745)
+    local drumSpin = (frameCount * 0.14) % 1
+
+    local stLR, stLG, stLB = flash and 1 or 0.404, flash and 1 or 0.620, flash and 1 or 0.788
+    local stMR, stMG, stMB = flash and 0.93 or 0.220, flash and 0.96 or 0.388, flash and 1 or 0.541
+    local stSR, stSG, stSB = flash and 0.80 or 0.094, flash and 0.90 or 0.176, flash and 1 or 0.278
+    local irLR, irLG, irLB = flash and 1 or 0.294, flash and 1 or 0.333, flash and 1 or 0.400
+    local irMR, irMG, irMB = flash and 0.92 or 0.149, flash and 0.95 or 0.176, flash and 1 or 0.227
+    local brLR, brLG, brLB = flash and 1 or 0.851, flash and 1 or 0.706, flash and 1 or 0.408
+    local brMR, brMG, brMB = flash and 0.95 or 0.588, flash and 0.97 or 0.443, flash and 1 or 0.188
+    local plLR, plLG, plLB = enraged and 1.0 or 0.839, enraged and 0.839 or 0.980, enraged and 0.871 or 1.0
+    local plMR, plMG, plMB = enraged and 1.0 or 0.271, enraged and 0.278 or 0.851, enraged and 0.341 or 1.0
+    local plSR, plSG, plSB = enraged and 0.561 or 0.055, enraged and 0.039 or 0.490, enraged and 0.125 or 0.659
+
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.rotate(turretAim)
+    lg.scale(R, R)
+
+    -- 1. Rear counterweight bustle & twin cooling vents
+    lg.setColor(irLR, irLG, irLB, mobAlpha)
+    lg.polygon("fill", -0.72, -0.34, -0.52, -0.46, -0.22, -0.46, -0.22, 0, -0.72, 0)
+    lg.setColor(irMR, irMG, irMB, mobAlpha)
+    lg.polygon("fill", -0.72, 0, -0.22, 0, -0.22, 0.46, -0.52, 0.46, -0.72, 0.34)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.044)
+    lg.polygon("line", -0.72, -0.34, -0.52, -0.46, -0.22, -0.46, -0.22, 0.46, -0.52, 0.46, -0.72, 0.34)
+    if not flash then
+      lg.setColor(brMR, brMG, brMB, mobAlpha)
+      lg.rectangle("fill", -0.66, -0.30, 0.08, 0.60)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.028)
+      lg.rectangle("line", -0.66, -0.30, 0.08, 0.60)
+      lg.setLineWidth(0.032)
+      lg.line(-0.50, -0.24, -0.30, -0.24)
+      lg.line(-0.50, -0.08, -0.30, -0.08)
+      lg.line(-0.50, 0.08, -0.30, 0.08)
+      lg.line(-0.50, 0.24, -0.30, 0.24)
+    end
+
+    -- Cooling smoke puffs drifting from rear vents on RECOVERY
+    if recovery and not flash then
+      local drift = sin(frameCount * 0.14) * 0.04
+      lg.setColor(0.32, 0.35, 0.42, 0.92 * mobAlpha)
+      lg.circle("fill", -0.88 - drift, -0.34, 0.13, 12)
+      lg.circle("fill", -1.10 + drift, -0.48, 0.16, 12)
+      lg.circle("fill", -0.86 + drift, 0.34, 0.11, 10)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.034)
+      lg.circle("line", -0.88 - drift, -0.34, 0.13, 12)
+      lg.circle("line", -1.10 + drift, -0.48, 0.16, 12)
+      lg.circle("line", -0.86 + drift, 0.34, 0.11, 10)
+    end
+
+    -- 2. Twin rotary-drum artillery barrels at y = -0.26 (UPPER) and y = +0.26 (LOWER)
+    for bIdx = 1, 2 do
+      local by = (bIdx == 1) and -0.26 or 0.26
+      local barrel = (bIdx == 1) and "UPPER" or "LOWER"
+      local isFired = strike and (activeBarrel == barrel)
+      local recoil = isFired and -0.14 or (wind and -0.04 or 0)
+
+      -- Fluted rotary drum housing
+      lg.setColor(irLR, irLG, irLB, mobAlpha)
+      lg.rectangle("fill", 0.10 + recoil, by - 0.145, 0.54, 0.145)
+      lg.setColor(irMR, irMG, irMB, mobAlpha)
+      lg.rectangle("fill", 0.10 + recoil, by, 0.54, 0.145)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.042)
+      lg.rectangle("line", 0.10 + recoil, by - 0.145, 0.54, 0.29)
+      if not flash then
+        lg.setLineWidth(0.026)
+        for r = 0, 2 do
+          local off = (((r / 3) + drumSpin) % 1) * 2 - 1
+          local ry = by + off * 0.105
+          if off < 0 then
+            lg.setColor(0.471, 0.533, 0.627, mobAlpha)
+          else
+            lg.setColor(0.055, 0.071, 0.102, mobAlpha)
+          end
+          lg.line(0.14 + recoil, ry, 0.60 + recoil, ry)
+        end
+        -- Bronze clamping band
+        lg.setColor(brMR, brMG, brMB, mobAlpha)
+        lg.rectangle("fill", 0.52 + recoil, by - 0.155, 0.12, 0.31)
+        lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+        lg.setLineWidth(0.034)
+        lg.rectangle("line", 0.52 + recoil, by - 0.155, 0.12, 0.31)
+        lg.setColor(brLR, brLG, brLB, mobAlpha)
+        lg.setLineWidth(0.022)
+        lg.line(0.54 + recoil, by - 0.125, 0.62 + recoil, by - 0.125)
+      end
+
+      -- Cobalt-steel barrel jacket + thermal plasma rail
+      lg.setColor(stLR, stLG, stLB, mobAlpha)
+      lg.rectangle("fill", 0.60 + recoil, by - 0.115, 0.64, 0.115)
+      lg.setColor(stSR, stSG, stSB, mobAlpha)
+      lg.rectangle("fill", 0.60 + recoil, by, 0.64, 0.115)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.042)
+      lg.rectangle("line", 0.60 + recoil, by - 0.115, 0.64, 0.23)
+      if not flash then
+        if recovery then
+          lg.setColor(0.165, 0.212, 0.290, mobAlpha)
+        else
+          lg.setColor(plSR, plSG, plSB, mobAlpha)
+        end
+        lg.rectangle("fill", 0.68 + recoil, by - 0.036, 0.46, 0.072)
+        lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+        lg.setLineWidth(0.022)
+        lg.rectangle("line", 0.68 + recoil, by - 0.036, 0.46, 0.072)
+        if recovery then
+          lg.setColor(0.165, 0.212, 0.290, mobAlpha)
+        elseif wind or strike or enraged then
+          lg.setColor(plLR, plLG, plLB, mobAlpha)
+        else
+          lg.setColor(plMR, plMG, plMB, mobAlpha)
+        end
+        lg.setLineWidth((wind or strike) and 0.044 or 0.030)
+        lg.line(0.71 + recoil, by, 1.11 + recoil, by)
+      end
+
+      -- Flanged bronze + dark-iron muzzle brake
+      lg.setColor(brLR, brLG, brLB, mobAlpha)
+      lg.polygon("fill", 1.18 + recoil, by - 0.145, 1.48 + recoil, by - 0.155, 1.48 + recoil, by, 1.18 + recoil, by)
+      lg.setColor(brMR, brMG, brMB, mobAlpha)
+      lg.polygon("fill", 1.18 + recoil, by, 1.48 + recoil, by, 1.48 + recoil, by + 0.155, 1.18 + recoil, by + 0.145)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.042)
+      lg.polygon("line", 1.18 + recoil, by - 0.145, 1.48 + recoil, by - 0.155, 1.48 + recoil, by + 0.155, 1.18 + recoil, by + 0.145)
+      lg.setColor(irMR, irMG, irMB, mobAlpha)
+      lg.polygon("fill", 1.36 + recoil, by - 0.15, 1.48 + recoil, by - 0.155, 1.48 + recoil, by + 0.155, 1.36 + recoil, by + 0.15)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.038)
+      lg.polygon("line", 1.36 + recoil, by - 0.15, 1.48 + recoil, by - 0.155, 1.48 + recoil, by + 0.155, 1.36 + recoil, by + 0.15)
+      if not flash then
+        lg.setLineWidth(0.03)
+        lg.line(1.26 + recoil, by - 0.11, 1.26 + recoil, by + 0.11)
+        if recovery then
+          lg.setColor(0.035, 0.043, 0.063, mobAlpha)
+        else
+          lg.setColor(plMR, plMG, plMB, mobAlpha)
+        end
+        lg.setLineWidth(0.04)
+        lg.line(1.45 + recoil, by - 0.08, 1.45 + recoil, by + 0.08)
+
+        -- Muzzle charge sparks on WINDUP & crisp 2-layer blast on STRIKE
+        if wind then
+          lg.setColor(plMR, plMG, plMB, mobAlpha)
+          lg.polygon("fill", 1.46 + recoil, by - 0.07, 1.68 + recoil, by, 1.46 + recoil, by + 0.07)
+          lg.setColor(plLR, plLG, plLB, mobAlpha)
+          lg.polygon("fill", 1.46 + recoil, by - 0.035, 1.59 + recoil, by, 1.46 + recoil, by + 0.035)
+        elseif isFired then
+          local bx = 1.44 + recoil
+          lg.setColor(plMR, plMG, plMB, mobAlpha)
+          lg.polygon("fill", bx, by - 0.09, bx + 0.28, by - 0.20, bx + 0.20, by - 0.06, bx + 0.62, by, bx + 0.20, by + 0.06, bx + 0.28, by + 0.20, bx, by + 0.09)
+          lg.setColor(1, 1, 1, mobAlpha)
+          lg.polygon("fill", bx, by - 0.05, bx + 0.38, by, bx, by + 0.05)
+        elseif strike then
+          lg.setColor(plMR, plMG, plMB, 0.75 * mobAlpha)
+          lg.polygon("fill", 1.46 + recoil, by - 0.05, 1.64 + recoil, by, 1.46 + recoil, by + 0.05)
+        end
+      end
+    end
+
+    -- 3. Beveled cobalt-steel turret mantlet
+    lg.setColor(stLR, stLG, stLB, mobAlpha)
+    lg.polygon("fill", -0.54, -0.30, -0.34, -0.52, 0.28, -0.52, 0.48, -0.28, 0.48, 0.08, -0.54, 0.08)
+    lg.setColor(stMR, stMG, stMB, mobAlpha)
+    lg.polygon("fill", -0.54, 0.08, 0.48, 0.08, 0.48, 0.28, 0.28, 0.52, -0.34, 0.52, -0.54, 0.30)
+    if not flash then
+      -- Cool lower shadow band
+      lg.setColor(0.039, 0.071, 0.133, 0.40 * mobAlpha)
+      lg.polygon("fill", -0.54, 0.10, 0.48, 0.10, 0.48, 0.28, 0.28, 0.52, -0.34, 0.52, -0.54, 0.30)
+      -- Top-left specular bevel
+      lg.setColor(0.729, 0.871, 0.973, 0.30 * mobAlpha)
+      lg.polygon("fill", -0.52, -0.29, -0.33, -0.50, 0.27, -0.50, 0.32, -0.38, -0.28, -0.38, -0.42, -0.22)
+      -- Riveted bronze cheek plates
+      lg.setColor(brMR, brMG, brMB, mobAlpha)
+      lg.rectangle("fill", 0.14, -0.40, 0.32, 0.14)
+      lg.rectangle("fill", 0.14, 0.26, 0.32, 0.14)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.028)
+      lg.rectangle("line", 0.14, -0.40, 0.32, 0.14)
+      lg.rectangle("line", 0.14, 0.26, 0.32, 0.14)
+      if enraged then
+        lg.setColor(plMR, plMG, plMB, mobAlpha)
+        lg.setLineWidth(0.038)
+        lg.line(-0.44, -0.18, -0.24, -0.30)
+        lg.line(-0.44, 0.18, -0.24, 0.30)
+      end
+    end
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.05)
+    lg.polygon("line", -0.54, -0.30, -0.34, -0.52, 0.28, -0.52, 0.48, -0.28, 0.48, 0.28, 0.28, 0.52, -0.34, 0.52, -0.54, 0.30)
+
+    -- 4. Central armored optical sensor dome at (-0.08, 0)
+    lg.setColor(brLR, brLG, brLB, mobAlpha)
+    lg.circle("fill", -0.08, 0, 0.21, 16)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.042)
+    lg.circle("line", -0.08, 0, 0.21, 16)
+
+    lg.setColor(flash and 0.93 or 0.063, flash and 0.96 or 0.086, flash and 1 or 0.133, mobAlpha)
+    lg.circle("fill", -0.08, 0, 0.14, 14)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.028)
+    lg.circle("line", -0.08, 0, 0.14, 14)
+
+    if not flash then
+      local lensR = recovery and 0.08 or ((wind or strike) and 0.115 or (0.095 + pulse * 0.012))
+      if recovery then
+        lg.setColor(0.231, 0.290, 0.369, mobAlpha)
+      elseif wind or strike then
+        lg.setColor(1, 1, 1, mobAlpha)
+      else
+        lg.setColor(plMR, plMG, plMB, mobAlpha)
+      end
+      lg.circle("fill", -0.08, 0, lensR, 12)
+      if not recovery then
+        if wind or strike then
+          lg.setColor(plLR, plLG, plLB, mobAlpha)
+        else
+          lg.setColor(plMR, plMG, plMB, mobAlpha)
+        end
+        lg.circle("fill", -0.08, 0, lensR * 0.65, 10)
+        lg.setColor(1, 1, 1, mobAlpha)
+        lg.circle("fill", -0.11, -0.03, 0.028, 8)
+      end
+
+      -- 5. Dashed targeting sightline emerging straight along turret centerline on WINDUP
+      if wind then
+        lg.setColor(plMR, plMG, plMB, 0.92 * mobAlpha)
+        lg.setLineWidth(0.055)
+        drawDashedLine(1.50, 0, 2.55, 0, 0.20, 0.12)
+        lg.setColor(plLR, plLG, plLB, 0.95 * mobAlpha)
+        lg.setLineWidth(0.025)
+        drawDashedLine(1.50, 0, 2.55, 0, 0.20, 0.12)
+      end
+    end
+
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "FIRE_INCINERATOR" then
+    -- Unified 1:1 with love-app/tools/skins/minibosses/fireIncinerator.mjs (360° nozzle + chimney/furnace FX!)
+    local flash = (e.hitFlash or 0) > 0
+    local recovery = (e.actionState == "RECOVERY")
+    local enraged = e.enraged == true
+    local firing = (e.isFlamethrowing == true) or strike
+    local nozzleAim = (cast and e.windupAngle) or aim
+    local pulse = 0.5 + 0.5 * sin(frameCount * 0.1745)
+    local recoil = firing and (-0.08 - 0.04 * sin(frameCount * 0.55)) or (wind and -0.04 or 0)
+
+    local irLR, irLG, irLB = flash and 1 or 0.306, flash and 1 or 0.337, flash and 1 or 0.380
+    local irMR, irMG, irMB = flash and 0.92 or 0.153, flash and 0.95 or 0.176, flash and 1 or 0.212
+    local irSR, irSG, irSB = flash and 0.80 or 0.063, flash and 0.90 or 0.078, flash and 1 or 0.102
+    local brLR, brLG, brLB = flash and 1 or 0.878, flash and 1 or 0.706, flash and 1 or 0.392
+    local brMR, brMG, brMB = flash and 0.95 or 0.620, flash and 0.97 or 0.435, flash and 1 or 0.173
+    local fLR, fLG, fLB = enraged and 1.0 or 1.0, enraged and 0.878 or 0.965, enraged and 0.902 or 0.769
+    local fMR, fMG, fMB = enraged and 1.0 or 1.0, enraged and 0.231 or 0.557, enraged and 0.322 or 0.122
+    local fSR, fSG, fSB = enraged and 0.561 or 0.741, enraged and 0.039 or 0.169, enraged and 0.125 or 0.047
+
+    -- Part A: Body-space live furnace core & chimney purge/smoke FX
+    if not flash then
       lg.push()
       lg.translate(e.x, e.y)
-      lg.rotate(aim)
-      lg.scale(R, R)
-      if wind and (e.currentSkill == "SIEGE_BURST" or e.currentSkill == "BARRAGE") then
-        lg.setColor(ar, ag, ab, mobAlpha)
-        lg.setLineWidth(0.055)
-        drawDashedLine(1.35, 0, 2.25, 0, 0.2, 0.12)
-      elseif wind and e.currentSkill == "MISSILE_BARRAGE" then
-        lg.setColor(ar, ag, ab, mobAlpha)
-        lg.polygon("fill", -0.45, -0.12, -0.63, -0.42, -0.81, -0.12)
-      elseif strike then
-        local by = (e.lastFiredBarrel == "LOWER") and 0.23 or -0.23
-        lg.setColor(ar, ag, ab, mobAlpha)
-        lg.polygon("fill", 1.15, by - 0.14, 1.56, by, 1.15, by + 0.14)
+      lg.scale(facing * R, R)
+
+      if enraged then
+        -- Glowing crimson overpressure fissures & furnace grate ember overlay on shared BODY chassis
+        lg.setColor(fMR, fMG, fMB, 0.82 * mobAlpha)
+        lg.setLineWidth(0.046)
+        lg.line(-0.58, -0.36, -0.40, -0.14, -0.48, 0.14, -0.30, 0.34)
+        lg.line(0.36, -0.72, 0.48, -0.48, 0.62, -0.30)
+        lg.line(0.42, 0.18, 0.58, 0.34, 0.52, 0.56)
+        lg.setColor(fLR, fLG, fLB, 0.9 * mobAlpha)
+        lg.setLineWidth(0.018)
+        lg.line(-0.58, -0.36, -0.40, -0.14, -0.48, 0.14, -0.30, 0.34)
+        -- Crimson visor slit & furnace belly glow
+        lg.setColor(fMR, fMG, fMB, 0.85 * mobAlpha)
+        lg.setLineWidth(0.06)
+        lg.line(0.06, -0.71, 0.36, -0.70)
+        lg.setColor(fMR, fMG, fMB, 0.46 * mobAlpha)
+        lg.rectangle("fill", -0.18, -0.22, 0.56, 0.46)
       end
+
+      if recovery then
+        -- Crisp inked cooling smoke puffs drifting from chimney collar
+        local drift = sin(frameCount * 0.14) * 0.04
+        lg.setColor(0.294, 0.322, 0.376, 0.92 * mobAlpha)
+        lg.circle("fill", -0.62 + drift, -1.72, 0.14, 12)
+        lg.circle("fill", -0.84 - drift, -1.86, 0.16, 12)
+        lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+        lg.setLineWidth(0.034)
+        lg.circle("line", -0.62 + drift, -1.72, 0.14, 12)
+        lg.circle("line", -0.84 - drift, -1.86, 0.16, 12)
+      elseif wind or firing or enraged then
+        -- Rising 2-layer chimney purge flame
+        local purgeBoost = (e.currentSkill == "STEAM_PURGE" and wind) and (0.20 + 0.34 * (e.castProgress or 0.5)) or 0
+        local h = (wind and 0.42 or 0.32) + purgeBoost + pulse * 0.09
+        lg.setColor(fSR, fSG, fSB, mobAlpha)
+        lg.polygon("fill", -0.62, -1.56, -0.54, -1.56 - h * 0.72, -0.47, -1.56 - h, -0.38, -1.56 - h * 0.65, -0.32, -1.56)
+        lg.setColor(fMR, fMG, fMB, mobAlpha)
+        lg.polygon("fill", -0.56, -1.56, -0.47, -1.56 - h * 0.85, -0.38, -1.56)
+        lg.setColor(fLR, fLG, fLB, mobAlpha)
+        lg.polygon("fill", -0.52, -1.56, -0.47, -1.56 - h * 0.48, -0.42, -1.56)
+      end
+
       lg.pop()
       lg.setLineWidth(1)
     end
 
-  elseif t == "FIRE_INCINERATOR" then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#d35400", "#552617", e.enraged and "#ff4757" or "#ffd32a")
-    if e.isFlamethrowing or (e.currentSkill == "STEAM_PURGE" and cast) then
-      lg.push()
-      lg.translate(e.x, e.y)
-      if e.currentSkill == "STEAM_PURGE" and cast then
-        local rise = wind and (0.14 + 0.23 * (e.castProgress or 0.5)) or 0.57
-        lg.push()
-        lg.scale(facing * R, R)
-        lg.setColor(ar, ag, ab, mobAlpha)
-        lg.polygon("fill", -0.58, -1.39, -0.7, -1.51 - rise, -0.45, -1.44 - rise, -0.24, -1.58 - rise, -0.28, -1.39)
-        lg.pop()
+    -- Part B: Rotating 360° forged bronze incinerator nozzle pivoted at (facing * 0.22 * R, 0.04 * R)
+    local pivX = e.x + facing * 0.22 * R
+    local pivY = e.y + 0.04 * R
+    lg.push()
+    lg.translate(pivX, pivY)
+    lg.rotate(nozzleAim)
+    lg.scale(R, R)
+
+    -- 1. Ribbed iron barrel jacket + thermal vent slots
+    lg.setColor(irLR, irLG, irLB, mobAlpha)
+    lg.rectangle("fill", 0.10 + recoil, -0.18, 0.74, 0.18)
+    lg.setColor(irMR, irMG, irMB, mobAlpha)
+    lg.rectangle("fill", 0.10 + recoil, 0, 0.74, 0.18)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.046)
+    lg.rectangle("line", 0.10 + recoil, -0.18, 0.74, 0.36)
+    if not flash then
+      for bIdx = 1, 2 do
+        local bx = (bIdx == 1) and 0.22 or 0.62
+        lg.setColor(brLR, brLG, brLB, mobAlpha)
+        lg.rectangle("fill", bx + recoil, -0.20, 0.09, 0.20)
+        lg.setColor(brMR, brMG, brMB, mobAlpha)
+        lg.rectangle("fill", bx + recoil, 0, 0.09, 0.20)
+        lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+        lg.setLineWidth(0.032)
+        lg.rectangle("line", bx + recoil, -0.20, 0.09, 0.40)
       end
-      if e.isFlamethrowing then
-        lg.rotate(aim)
-        lg.scale(R, R)
-        local length = 0.42 + 0.1 * sin(frameCount * 0.42)
-        lg.setColor(ar, ag, ab, mobAlpha)
-        lg.polygon("fill", 1.1, -0.18, 1.32, -0.13, 1.27, -0.26, 1.1 + length, 0, 1.29, 0.22, 1.3, 0.1, 1.1, 0.18)
+      if recovery then
+        lg.setColor(0.110, 0.125, 0.157, mobAlpha)
+      elseif wind or firing or enraged then
+        lg.setColor(fMR, fMG, fMB, mobAlpha)
+      else
+        lg.setColor(0.561, 0.247, 0.094, mobAlpha)
       end
-      lg.pop()
+      lg.rectangle("fill", 0.36 + recoil, -0.065, 0.08, 0.13)
+      lg.rectangle("fill", 0.48 + recoil, -0.065, 0.08, 0.13)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.022)
+      lg.rectangle("line", 0.36 + recoil, -0.065, 0.08, 0.13)
+      lg.rectangle("line", 0.48 + recoil, -0.065, 0.08, 0.13)
     end
+
+    -- 2. Flared forged bronze incinerator cone
+    lg.setColor(brLR, brLG, brLB, mobAlpha)
+    lg.polygon("fill", 0.76 + recoil, -0.19, 1.14 + recoil, -0.31, 1.14 + recoil, 0, 0.76 + recoil, 0)
+    lg.setColor(brMR, brMG, brMB, mobAlpha)
+    lg.polygon("fill", 0.76 + recoil, 0, 1.14 + recoil, 0, 1.14 + recoil, 0.31, 0.76 + recoil, 0.19)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.048)
+    lg.polygon("line", 0.76 + recoil, -0.19, 1.14 + recoil, -0.31, 1.14 + recoil, 0.31, 0.76 + recoil, 0.19)
+
+    -- Soot-darkened muzzle ring
+    lg.setColor(irLR, irLG, irLB, mobAlpha)
+    lg.polygon("fill", 1.06 + recoil, -0.31, 1.16 + recoil, -0.29, 1.16 + recoil, 0, 1.06 + recoil, 0)
+    lg.setColor(irSR, irSG, irSB, mobAlpha)
+    lg.polygon("fill", 1.06 + recoil, 0, 1.16 + recoil, 0, 1.16 + recoil, 0.29, 1.06 + recoil, 0.31)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.042)
+    lg.polygon("line", 1.06 + recoil, -0.31, 1.16 + recoil, -0.29, 1.16 + recoil, 0.29, 1.06 + recoil, 0.31)
+    if not flash then
+      if recovery then
+        lg.setColor(0.035, 0.043, 0.059, mobAlpha)
+      else
+        lg.setColor(fMR, fMG, fMB, mobAlpha)
+      end
+      lg.setLineWidth(0.048)
+      lg.line(1.14 + recoil, -0.20, 1.14 + recoil, 0.20)
+    end
+
+    -- 3. Swivel hub at (0, 0)
+    lg.setColor(irLR, irLG, irLB, mobAlpha)
+    lg.circle("fill", 0, 0, 0.21, 16)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.044)
+    lg.circle("line", 0, 0, 0.21, 16)
+    if not flash then
+      lg.setColor(brLR, brLG, brLB, mobAlpha)
+      lg.circle("fill", 0, 0, 0.095, 12)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.03)
+      lg.circle("line", 0, 0, 0.095, 12)
+    end
+
+    -- 4. Pilot flame / pre-ignition / 3-layer sculpted napalm jet straight from nozzle tip!
+    if not flash and not recovery then
+      local mx = 1.16 + recoil
+      if firing then
+        local osc = sin(frameCount * 0.55) * 0.16
+        local jetLen = 1.35 + osc
+        lg.setColor(fSR, fSG, fSB, 0.94 * mobAlpha)
+        lg.polygon("fill", mx, -0.18, mx + 0.36, -0.44 - osc * 0.25, mx + jetLen, 0, mx + 0.36, 0.44 + osc * 0.25, mx, 0.18)
+        lg.setColor(fMR, fMG, fMB, 0.97 * mobAlpha)
+        lg.polygon("fill", mx, -0.12, mx + 0.28, -0.27, mx + jetLen * 0.78, 0, mx + 0.28, 0.27, mx, 0.12)
+        lg.setColor(fLR, fLG, fLB, mobAlpha)
+        lg.polygon("fill", mx, -0.07, mx + jetLen * 0.46, 0, mx, 0.07)
+      elseif wind then
+        local wLen = 0.46 + pulse * 0.08
+        lg.setColor(fMR, fMG, fMB, mobAlpha)
+        lg.polygon("fill", mx, -0.16, mx + wLen, 0, mx, 0.16)
+        lg.setColor(fLR, fLG, fLB, mobAlpha)
+        lg.polygon("fill", mx, -0.09, mx + wLen * 0.62, 0, mx, 0.09)
+      else
+        local pLen = 0.22 + pulse * 0.05
+        lg.setColor(fMR, fMG, fMB, mobAlpha)
+        lg.polygon("fill", mx, -0.10, mx + pLen, 0, mx, 0.10)
+        lg.setColor(fLR, fLG, fLB, mobAlpha)
+        lg.polygon("fill", mx, -0.05, mx + pLen * 0.62, 0, mx, 0.05)
+      end
+    end
+
+    lg.pop()
+    lg.setLineWidth(1)
 
   elseif t == "BLOOD_GARGOYLE" and not e.isStoneForm and cast and e.currentSkill == "BLOOD_VOLLEY" and (e.hitFlash or 0) <= 0 then
     local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#53677c", "#202d42", e.enraged and "#ff3d60" or "#eb2a4e")
@@ -1264,16 +1770,20 @@ local function drawEnemyDecorAndQueueBatch(e)
       enemyDecorators.drawCommonEnemyGroundDecorations(e, fc, mobAlpha)
     end
 
-    -- Forge Pyreguard 115px flame cone indicator under body
+    -- Forge Pyreguard 115px flame cone indicator anchored to the rotating bronze nozzle pivot
     if e.baseType == "FORGE_PYREGUARD" and (e.flameState == "aim" or e.flameState == "firing") then
       local aim = e.flameAngle or e.aimAngle or (((e.facing or 1) < 0) and PI or 0)
       local aiming = e.flameState == "aim"
-      lg.setColor(1, 133 / 255, 31 / 255, (aiming and 0.18 or 0.55) * mobAlpha)
-      lg.arc("fill", e.x, e.y, 115, aim - 0.52, aim + 0.52, 20)
+      local pivX = e.x + (e.facing or 1) * 0.14 * er
+      local pivY = e.y - (aiming and 0.03 * er or 0)
+      local tipX = pivX + cos(aim) * (1.18 * er)
+      local tipY = pivY + sin(aim) * (1.18 * er)
+      lg.setColor(1, 133 / 255, 31 / 255, (aiming and 0.16 or 0.38) * mobAlpha)
+      lg.arc("fill", tipX, tipY, 115 - 1.18 * er, aim - 0.52, aim + 0.52, 20)
       if aiming then
-        lg.setColor(1, 133 / 255, 31 / 255, mobAlpha)
+        lg.setColor(1, 133 / 255, 31 / 255, 0.85 * mobAlpha)
         lg.setLineWidth(0.065 * er)
-        lg.arc("line", e.x, e.y, 115, aim - 0.52, aim + 0.52, 20)
+        lg.arc("line", tipX, tipY, 115 - 1.18 * er, aim - 0.52, aim + 0.52, 20)
         lg.setLineWidth(1)
       end
     end
@@ -1315,7 +1825,8 @@ local function drawEnemyDecorAndQueueBatch(e)
 
       if entityAlpha > 0.005 then
         if e.isMiniBoss then
-          local f = resolveMinibossFrame(e, fc)
+          local useSplit = (e.baseType == "ARTILLERY_MECH" or e.baseType == "FIRE_INCINERATOR")
+          local f = resolveMinibossFrame(e, fc, useSplit)
           local baseScale = (er / f.baseRadius) / f.scaleFactor
           local batch
           if f.page == 1 then
@@ -1326,7 +1837,7 @@ local function drawEnemyDecorAndQueueBatch(e)
           batch:setColor(1, 1, 1, entityAlpha)
           batch:add(f.quad, e.x + xOff, e.y + yOff, rot, baseScale * facing * stretchX, baseScale * stretchY, f.ox, f.oy)
         else
-          local useSplit = (e.baseType == "SHOOTER" or e.baseType == "NECRO")
+          local useSplit = (e.baseType == "SHOOTER" or e.baseType == "NECRO" or e.baseType == "FORGE_PYREGUARD")
           local f = resolveMobFrame(e, fc, useSplit)
           local baseScale = (er / f.baseRadius) / f.scaleFactor
           local batch
@@ -2352,7 +2863,12 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
       _attackMock.actionState = "WINDUP"
       _attackMock.currentSkill = skill
       _attackMock.castProgress = p
-      if key == "ARTILLERY_MECH" then _attackMock.isSiegeMode = true end
+      if key == "FIRE_INCINERATOR" then _attackMock.windupAngle = 0 end
+      if key == "ARTILLERY_MECH" then
+        _attackMock.isSiegeMode = true
+        _attackMock.windupAngle = 0
+        _attackMock.lastFiredBarrel = (floor(t * 2) % 2 == 0) and "UPPER" or "LOWER"
+      end
       if key == "BLOOD_GARGOYLE" then _attackMock.isAirborne = true; _attackMock.elevZ = 5 * p end
       lungeX = -3 * p
       sx = 1 - 0.06 * p
@@ -2363,8 +2879,13 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
       _attackMock.actionState = "STRIKE"
       _attackMock.currentSkill = skill
       _attackMock.castProgress = p
-      if key == "FIRE_INCINERATOR" then _attackMock.isFlamethrowing = true end
-      if key == "ARTILLERY_MECH" then _attackMock.isSiegeMode = true end
+      if key == "FIRE_INCINERATOR" then _attackMock.isFlamethrowing = true; _attackMock.windupAngle = 0 end
+      if key == "FIRE_INCINERATOR" then _attackMock.windupAngle = 0 end
+      if key == "ARTILLERY_MECH" then
+        _attackMock.isSiegeMode = true
+        _attackMock.windupAngle = 0
+        _attackMock.lastFiredBarrel = (floor(t * 2) % 2 == 0) and "UPPER" or "LOWER"
+      end
       if key == "BLOOD_GARGOYLE" then _attackMock.isAirborne = true; _attackMock.elevZ = 5 * (1 - p) end
       lungeX = 6 * arc
       sx = 1 + 0.14 * arc
@@ -2383,7 +2904,8 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
     local skipBase = (key == "CHAOS_HERALD" and _attackMock.currentSkill == "CHAOS_SPIRAL"
       and (_attackMock.actionState == "WINDUP" or _attackMock.actionState == "STRIKE"))
     if not skipBase then
-      local f = resolveMinibossFrame(_attackMock, fc)
+      local useSplit = (key == "ARTILLERY_MECH" or key == "FIRE_INCINERATOR")
+      local f = resolveMinibossFrame(_attackMock, fc, useSplit)
       local img = (f.page == 1) and mbImg1 or mbImg2
       if f and img then
         local baseScale = (tRad / max(1, f.baseRadius)) / max(0.01, f.scaleFactor)
@@ -2475,7 +2997,7 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
     lg.setColor(0, 0, 0, 0.44 * a)
     lg.ellipse("fill", _attackMock.x, _attackMock.y + tRad * 0.80, tRad * 0.76, tRad * 0.26, 18)
 
-    local useSplit = (key == "SHOOTER" or key == "NECRO")
+    local useSplit = (key == "SHOOTER" or key == "NECRO" or key == "FORGE_PYREGUARD")
     local f = resolveMobFrame(_attackMock, fc, useSplit)
     local img = (f.page == 1) and mobImg1 or mobImg2
     if f and img then

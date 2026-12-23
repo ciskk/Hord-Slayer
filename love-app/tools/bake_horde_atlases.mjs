@@ -110,7 +110,7 @@ const BAKER_HTML = `<!DOCTYPE html>
       const isEnraged = pose === 'ENRAGED' || pose === 'ENRAGED_STRIKE' || pose === 'SPIRAL_ENRAGED';
       const isStone = pose === 'STONE';
       const isAirborne = pose === 'AIRBORNE';
-      const isSiege = pose === 'SIEGE';
+      const isSiege = pose === 'SIEGE' || pose === 'BODY_SIEGE';
       const isFlame = pose === 'FLAME';
       const isBoulder = pose === 'BOULDER';
       const isSpiral = pose === 'SPIRAL' || pose === 'SPIRAL_ENRAGED';
@@ -151,6 +151,7 @@ const BAKER_HTML = `<!DOCTYPE html>
         elevZ: 0,
         isSiegeMode: isSiege,
         isFlamethrowing: isFlame,
+        lastFiredBarrel: (typeKey === 'ARTILLERY_MECH' && (isStrike || pose === 'ENRAGED_STRIKE')) ? 'UPPER' : undefined,
         isAwakeMimic: typeKey === 'CURSED_CHEST' ? !isSleep : false,
         currentSkill: isBoulder ? 'BOULDER_TOSS' : (isSpiral ? 'CHAOS_SPIRAL' : null),
         castProgress: isBoulder ? 0.85 : 0,
@@ -277,7 +278,7 @@ const BAKER_HTML = `<!DOCTYPE html>
         mobJobs.push({ typeKey, cfg, renderer, pose: 'SLEEP', variant: 0, step: 0, totalSteps: 1 });
       } else if (typeKey === 'CHAIN_FLAYER') {
         mobJobs.push({ typeKey, cfg, renderer, pose: 'THROW', variant: 0, step: 0, totalSteps: 1 });
-      } else if (typeKey === 'SHOOTER' || typeKey === 'NECRO') {
+      } else if (typeKey === 'SHOOTER' || typeKey === 'NECRO' || typeKey === 'FORGE_PYREGUARD') {
         for (let s = 0; s < chaseSteps; s++) {
           mobJobs.push({ typeKey, cfg, renderer, pose: 'BODY', variant: 0, step: s, totalSteps: chaseSteps });
         }
@@ -415,8 +416,13 @@ const BAKER_HTML = `<!DOCTYPE html>
         poses.push({ pose: 'SPIRAL_ENRAGED', step: 0, fc: 0 });
       } else if (typeKey === 'ARTILLERY_MECH') {
         poses.push({ pose: 'SIEGE', step: 0, fc: 0 });
+        poses.push({ pose: 'BODY', step: 0, fc: 0 });
+        poses.push({ pose: 'BODY', step: 1, fc: 18 });
+        poses.push({ pose: 'BODY_SIEGE', step: 0, fc: 0 });
       } else if (typeKey === 'FIRE_INCINERATOR') {
         poses.push({ pose: 'FLAME', step: 0, fc: 0 });
+        poses.push({ pose: 'BODY', step: 0, fc: 0 });
+        poses.push({ pose: 'BODY', step: 1, fc: 18 });
       } else if (typeKey === 'RUST_COLOSSUS') {
         poses.push({ pose: 'BOULDER', step: 0, fc: 12 });
       }
@@ -445,7 +451,9 @@ const BAKER_HTML = `<!DOCTYPE html>
 
       const enemy = makeMockEnemy(job.typeKey, job.cfg, job.pose, 0, job.step);
       const prefScale = Math.min(2.6, Math.max(1.2, 58 / (job.cfg.radius || 28)));
-      const res = bakeSlot(job.renderer.draw, enemy, job.fc, MB_CELL, prefScale);
+      const isBodyPose = job.pose === 'BODY' || job.pose === 'BODY_SIEGE';
+      const drawFn = (isBodyPose && job.renderer.drawBody) ? job.renderer.drawBody : job.renderer.draw;
+      const res = bakeSlot(drawFn, enemy, job.fc, MB_CELL, prefScale);
       if (res.empty) {
         throw new Error('Empty baked miniboss cell for ' + job.typeKey + ':' + job.pose + ':' + job.step);
       }
