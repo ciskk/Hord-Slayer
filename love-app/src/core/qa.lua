@@ -968,16 +968,32 @@ function qa.setupParityScene(scene, deps)
 
     local px, py = p.x, p.y
     if isMiniBossTarget then
-      local mbSpecs = {
-        { -138, -78,  1, "CHASE",          false, false },
-        {  138, -78, -1, "CHASE",          false, false },
-        { -155,  14,  1, "WINDUP",         false, false },
-        {  155,  14, -1, "STRIKE",         false, false },
-        {  -95,  96,  1, "RECOVERY",       false, false },
-        {   10, 108,  1, "CHASE",          true,  false },
-        {  118,  96, -1, "STRIKE",         true,  false },
-        {    0, -108, 1, "CHASE",          false, true  },
-      }
+      local mbSpecs
+      if targetType == "BLOOD_GARGOYLE" then
+        mbSpecs = {
+          { -145, -82,  1, "CHASE",    false, false, false, false },
+          {  145, -82, -1, "CHASE",    false, false, false, false },
+          { -162,   6,  1, "WINDUP",   false, false, false, false },
+          {  162,   6, -1, "STRIKE",   false, false, false, false },
+          { -104,  98,  1, "RECOVERY", false, false, false, false },
+          {    0, 108,  1, "CHASE",    true,  false, false, false },
+          {  108,  98, -1, "STRIKE",   true,  false, false, false },
+          {  -68, -110, 1, "CHASE",    false, false, true,  false }, -- STONE statue
+          {   72, -102, 1, "CHASE",    false, false, false, true  }, -- AIRBORNE swoop
+          {    0, -148, 1, "CHASE",    false, true,  false, false }, -- hitFlash
+        }
+      else
+        mbSpecs = {
+          { -138, -78,  1, "CHASE",          false, false },
+          {  138, -78, -1, "CHASE",          false, false },
+          { -155,  14,  1, "WINDUP",         false, false },
+          {  155,  14, -1, "STRIKE",         false, false },
+          {  -95,  96,  1, "RECOVERY",       false, false },
+          {   10, 108,  1, "CHASE",          true,  false },
+          {  118,  96, -1, "STRIKE",         true,  false },
+          {    0, -108, 1, "CHASE",          false, true  },
+        }
+      end
       for _, sp in ipairs(mbSpecs) do
         local e = spawner.spawnEnemy(world, worldMod, targetType, px + sp[1], py + sp[2])
         if e then
@@ -985,10 +1001,14 @@ function qa.setupParityScene(scene, deps)
           e.actionState = sp[4]; e.enraged = sp[5]
           e.skillCd = 9999; e.stateTimer = 999
           if sp[6] then e.hitFlash = 8 end
+          if sp[7] then e.isStoneForm = true end
+          if sp[8] then e.isAirborne = true; e.elevZ = 22 end
           e.showcaseRole = "MB_STATE"
           e.showcaseAction = sp[4]
           e.showcaseEnraged = sp[5]
           e.showcaseFlash = sp[6]
+          e.showcaseStone = sp[7] or false
+          e.showcaseAirborne = sp[8] or false
         end
       end
       -- 2 ZOMBIE benchmarks for direct 2x Miniboss scale hierarchy check
@@ -1086,6 +1106,9 @@ function qa.stepParityScript(scene, frame, deps)
         if e.showcaseRole == "MB_STATE" then
           e.actionState = e.showcaseAction
           e.enraged = e.showcaseEnraged
+          e.isStoneForm = e.showcaseStone or false
+          e.isAirborne = e.showcaseAirborne or false
+          e.elevZ = e.showcaseAirborne and 22 or 0
           e.skillCd = 9999; e.stateTimer = 999
           if e.showcaseFlash then e.hitFlash = 8 end
         elseif e.showcaseRole == "FUSE" then

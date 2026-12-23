@@ -913,15 +913,32 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
       lg.pop()
     end
 
-  elseif t == "BLOOD_GARGOYLE" and not e.isStoneForm and cast and e.currentSkill == "BLOOD_VOLLEY" then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#53677c", "#202d42", e.enraged and "#ff5263" or "#ff1744")
+  elseif t == "BLOOD_GARGOYLE" and not e.isStoneForm and cast and e.currentSkill == "BLOOD_VOLLEY" and (e.hitFlash or 0) <= 0 then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#53677c", "#202d42", e.enraged and "#ff3d60" or "#eb2a4e")
     lg.push()
     lg.translate(e.x, e.y - (e.elevZ or 0))
     lg.rotate(aim)
     lg.scale(R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.ellipse("fill", 0.58, 0, wind and (0.12 + 0.13 * (e.castProgress or 0.5)) or 0.3, 0.15, 12)
+    local prog = e.castProgress or 0.5
+    if wind then
+      local orbR = 0.14 + 0.14 * prog
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.ellipse("fill", 0.62, 0, orbR + 0.045, orbR + 0.045, 14)
+      lg.setColor(ar, ag, ab, mobAlpha)
+      lg.ellipse("fill", 0.62, 0, orbR, orbR, 14)
+      local coreR = orbR * 0.52
+      lg.setColor(1.0, 0.84, 0.86, mobAlpha)
+      lg.polygon("fill", 0.62 - coreR * 0.8, 0, 0.62, -coreR, 0.62 + coreR * 0.8, 0, 0.62, coreR)
+    else
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.polygon("fill", 0.44, -0.17, 1.06, 0, 0.44, 0.17, 0.34, 0)
+      lg.setColor(ar, ag, ab, mobAlpha)
+      lg.polygon("fill", 0.49, -0.115, 0.96, 0, 0.49, 0.115, 0.41, 0)
+      lg.setColor(1.0, 0.84, 0.86, mobAlpha)
+      lg.polygon("fill", 0.54, -0.055, 0.80, 0, 0.54, 0.055, 0.49, 0)
+    end
     lg.pop()
+    lg.setLineWidth(1)
 
   elseif t == "VOID_PRECURSOR" and (cast or e.currentSkill == "VORTEX" or e.currentSkill == "EVENT_HORIZON") then
     local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#8e44ad", "#28133f", e.enraged and "#ff4757" or "#dd70ff")
@@ -1034,17 +1051,38 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.ellipse("fill", 0.87, 0, 0.12 + 0.08 * (e.castProgress or 0.5), 0.13, 12)
     lg.pop()
 
-  elseif t == "MOBILE_HIVE" and cast then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#16a085", "#06483e", e.enraged and "#ff4757" or "#baff36")
+  elseif t == "MOBILE_HIVE" and cast and (e.hitFlash or 0) <= 0 then
+    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#16a085", "#06483e", e.enraged and "#ff2e50" or "#baff36")
     lg.push()
     lg.translate(e.x, e.y)
     lg.scale(facing * R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
     if e.currentSkill == "SMOG_CLOUD" then
-      lg.polygon("fill", -0.27, 0.7, -0.18, 0.97, 0, 0.87, 0.17, 1.07, 0.29, 0.74)
+      local pulse = 0.06 * sin((frameCount or 0) * 0.25)
+      -- 3 organic inked toxic/crimson smog plumes under the lower gland
+      local plumes = {
+        { -0.22, 0.96 + pulse, 0.17 },
+        {  0.04, 1.06 - pulse, 0.21 },
+        {  0.26, 0.94 + pulse, 0.16 },
+      }
+      for _, pl in ipairs(plumes) do
+        lg.setColor(INK_R, INK_G, INK_B, mobAlpha * 0.9)
+        lg.ellipse("fill", pl[1], pl[2], pl[3] + 0.045, pl[3] * 0.85 + 0.04, 10)
+      end
+      for _, pl in ipairs(plumes) do
+        lg.setColor(ar, ag, ab, mobAlpha * 0.85)
+        lg.ellipse("fill", pl[1], pl[2], pl[3], pl[3] * 0.8, 10)
+      end
     elseif strike then
-      lg.setLineWidth(0.07)
-      lg.line(1.04, -0.19, 1.26, 0, 1.04, 0.19)
+      -- Inked double aerodynamic expulsion chevron ahead of the womb aperture
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.11)
+      lg.line(1.06, -0.28, 1.34, 0, 1.06, 0.28)
+      lg.setColor(ar, ag, ab, mobAlpha)
+      lg.setLineWidth(0.058)
+      lg.line(1.06, -0.28, 1.34, 0, 1.06, 0.28)
+      lg.setColor(1.0, 0.96, 0.84, mobAlpha)
+      lg.setLineWidth(0.032)
+      lg.line(1.22, -0.18, 1.42, 0, 1.22, 0.18)
     end
     lg.pop()
     lg.setLineWidth(1)
