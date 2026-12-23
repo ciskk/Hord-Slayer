@@ -1068,6 +1068,34 @@ function qa.setupParityScene(scene, deps)
                 }
               end
             end
+          elseif targetType == "HIGH_OCCULTIST" then
+            if sp[4] == "STRIKE" and not sp[5] then
+              for k = 0, 3 do
+                local ang = k * (math.pi * 0.5) + math.pi * 0.25
+                world.enemyBullets[#world.enemyBullets + 1] = {
+                  x = e.x + math.cos(ang) * 44,
+                  y = e.y + math.sin(ang) * 44,
+                  vx = 0, vy = 0, angle = ang,
+                  radius = 6, dmg = 0, life = 999,
+                  color = "#e056fd", kind = "SHADOW_ORB", bulletType = "SHADOW_ORB",
+                  owner = e, showcaseFreeze = true,
+                }
+              end
+            end
+          elseif targetType == "RUNIC_WARDEN" then
+            if sp[4] == "STRIKE" and not sp[5] then
+              for k = 0, 3 do
+                local ang = k * (math.pi * 0.5) + math.pi * 0.25
+                world.enemyBullets[#world.enemyBullets + 1] = {
+                  x = e.x + math.cos(ang) * 48,
+                  y = e.y + math.sin(ang) * 48,
+                  vx = 0, vy = 0, angle = ang,
+                  radius = 6, dmg = 0, life = 999,
+                  color = "#00e5ed", kind = "DEFAULT", bulletType = "DEFAULT",
+                  owner = e, showcaseFreeze = true,
+                }
+              end
+            end
           end
         end
       end
@@ -1095,6 +1123,10 @@ function qa.setupParityScene(scene, deps)
           if targetType == "FORGE_PYREGUARD" then
             e.rangedCd = 9999; e.flameState = "chase"; e.flameTimer = 0
             e.flameAngle = math.atan2(py - e.y, px - e.x); e.aimAngle = e.flameAngle; e.showcaseAimAngle = e.flameAngle
+          end
+          if targetType == "NECRO" then
+            e.rangedCd = 9999; e.shadowBoltTimer = 0; e.summonTimer = 0
+            e.aimAngle = math.atan2(py - e.y, px - e.x); e.showcaseAimAngle = e.aimAngle
           end
           if targetType == "MAIDEN_THORNS" and i == 5 then
             e.combatState = "WINDUP"; e.showcaseRole = "WINDUP"
@@ -1158,6 +1190,84 @@ function qa.setupParityScene(scene, deps)
             local a = math.atan2(py - e.y, px - e.x)
             e.flameState = "firing"; e.flameFireTimer = 999; e.rangedCd = 9999
             e.flameAngle = a; e.aimAngle = a; e.showcaseAimAngle = a; e.showcaseRole = "PYRO_FIRE"
+          elseif targetType == "NECRO" and idx == 1 then
+            local a = math.atan2(py - e.y, px - e.x)
+            e.combatState = "WINDUP"; e.rangedCd = 9999; e.shadowBoltTimer = 118; e.summonTimer = 0
+            e.aimAngle = a; e.showcaseAimAngle = a; e.showcaseRole = "NECRO_CAST"
+            -- Frozen SHADOW_ORB emerging straight from the aimed horned-skull staff tip (1.44*R)
+            local er = e.radius or 15
+            local pivY = e.y - 0.32 * er
+            local d = 1.44 * er + 18
+            world.enemyBullets[#world.enemyBullets + 1] = {
+              x = e.x + math.cos(a) * d,
+              y = pivY + math.sin(a) * d,
+              vx = 0, vy = 0, angle = a,
+              radius = 6.5, dmg = 0, life = 999,
+              color = "#9b59b6", kind = "SHADOW_ORB", bulletType = "SHADOW_ORB",
+              owner = e, showcaseFreeze = true,
+            }
+          elseif targetType == "NECRO" and idx == 2 then
+            e.combatState = "CHASE"; e.rangedCd = 9999; e.shadowBoltTimer = 0; e.summonTimer = 140
+            e.showcaseRole = "NECRO_SUMMON"
+          elseif targetType == "TOLL_BELLRINGER" and idx == 1 then
+            e.combatState = "WINDUP"; e.rangedCd = 9999; e.rangedCastTimer = 18; e.bellTimer = 96
+            e.showcaseRole = "BELL_TOLL"
+          elseif targetType == "TOLL_BELLRINGER" and idx == 2 then
+            e.combatState = "WINDUP"; e.rangedCd = 9999; e.rangedCastTimer = 18; e.bellTimer = 96
+            e.showcaseRole = "BELL_CAST"
+            local er = e.radius or 15
+            local bx = e.x + (e.facing or -1) * (0.72 * er + 20)
+            local by = e.y + 0.06 * er
+            world.enemyBullets[#world.enemyBullets + 1] = {
+              x = bx, y = by, vx = 0, vy = 0, angle = (e.facing < 0) and math.pi or 0,
+              radius = 5.5, dmg = 0, life = 999,
+              color = "#ffd54f", kind = "SHADOW_ORB", bulletType = "SHADOW_ORB",
+              owner = e, showcaseFreeze = true,
+            }
+          elseif targetType == "RUNE_SCRIBE" and idx == 1 then
+            e.combatState = "WINDUP"; e.rangedCd = 9999; e.rangedCastTimer = 18
+            e.showcaseRole = "SCRIBE_WINDUP"
+          elseif targetType == "RUNE_SCRIBE" and idx == 2 then
+            e.combatState = "WINDUP"; e.rangedCd = 9999; e.rangedCastTimer = 18
+            e.showcaseRole = "SCRIBE_CAST"
+            local er = e.radius or 15
+            local f = e.facing or -1
+            local gx = e.x + f * 0.58 * er
+            local gy = e.y + 0.02 * er
+            local baseAng = (f < 0) and math.pi or 0
+            for s = -1, 1 do
+              local ang = baseAng + s * 0.25
+              world.enemyBullets[#world.enemyBullets + 1] = {
+                x = gx + math.cos(ang) * 22,
+                y = gy + math.sin(ang) * 22,
+                vx = 0, vy = 0, angle = ang,
+                radius = 5.5, dmg = 0, life = 999,
+                color = "#70a1ff", kind = "SHADOW_ORB", bulletType = "SHADOW_ORB",
+                owner = e, showcaseFreeze = true,
+              }
+            end
+          elseif targetType == "SNIPER_CULTIST" and idx == 1 then
+            local a = math.atan2(py - e.y, px - e.x)
+            e.sniperAimAngle = a; e.aimAngle = a; e.showcaseAimAngle = a
+            e.sniperCharge = 0.62; e.rangedCd = 9999
+            e.facing = (math.cos(a) >= 0) and 1 or -1
+            e.showcaseRole = "SNIPER_CHARGE"
+          elseif targetType == "SNIPER_CULTIST" and idx == 2 then
+            local a = math.atan2(py - e.y, px - e.x)
+            e.sniperAimAngle = a; e.aimAngle = a; e.showcaseAimAngle = a
+            e.sniperCharge = 0.92; e.rangedCd = 9999
+            e.facing = (math.cos(a) >= 0) and 1 or -1
+            e.showcaseRole = "SNIPER_LOCK"
+            local er = e.radius or 14
+            local d = 1.40 * er + 26
+            world.enemyBullets[#world.enemyBullets + 1] = {
+              x = e.x + math.cos(a) * d,
+              y = (e.y - 0.10 * er) + math.sin(a) * d,
+              vx = 0, vy = 0, angle = a,
+              radius = 6, dmg = 0, life = 999,
+              color = "#a29bfe", kind = "SNIPER_ARROW", bulletType = "SNIPER_ARROW",
+              owner = e, showcaseFreeze = true,
+            }
           elseif targetType == "MAIDEN_THORNS" and idx == 1 then
             e.combatState = "CHASE"; e.spikeHits = 4; e.spikeBurstTimer = 0; e.showcaseRole = "MAIDEN_WARNING"
           elseif targetType == "MAIDEN_THORNS" and idx == 2 then
@@ -1356,6 +1466,48 @@ function qa.stepParityScript(scene, frame, deps)
           e.combatState = "STRIKE"
         elseif e.showcaseRole == "BASALT_STONE" then
           e.isStoneForm = true; e.combatState = "CHASE"
+        elseif e.showcaseRole == "NECRO_CAST" then
+          e.combatState = "WINDUP"; e.rangedCd = 9999; e.shadowBoltTimer = 118; e.summonTimer = 0
+          if e.showcaseAimAngle then e.aimAngle = e.showcaseAimAngle end
+        elseif e.showcaseRole == "NECRO_SUMMON" then
+          e.combatState = "CHASE"; e.rangedCd = 9999; e.shadowBoltTimer = 0; e.summonTimer = 140
+        elseif e.baseType == "NECRO" and (e.showcaseRole == "CHASE" or e.showcaseRole == "ELITE") then
+          e.rangedCd = 9999; e.shadowBoltTimer = 0; e.summonTimer = 0
+          if e.showcaseAimAngle then e.aimAngle = e.showcaseAimAngle end
+        elseif e.showcaseRole == "FLASH" and e.baseType == "NECRO" then
+          e.hitFlash = 8; e.rangedCd = 9999; e.shadowBoltTimer = 0; e.summonTimer = 0
+        elseif e.showcaseRole == "BELL_TOLL" or e.showcaseRole == "BELL_CAST" then
+          e.combatState = "WINDUP"; e.rangedCd = 9999; e.rangedCastTimer = 18; e.bellTimer = 96
+        elseif e.baseType == "TOLL_BELLRINGER" and (e.showcaseRole == "CHASE" or e.showcaseRole == "ELITE") then
+          e.rangedCd = 9999; e.rangedCastTimer = 0; e.bellTimer = 0
+        elseif e.showcaseRole == "FLASH" and e.baseType == "TOLL_BELLRINGER" then
+          e.hitFlash = 8; e.rangedCd = 9999; e.rangedCastTimer = 0; e.bellTimer = 0
+        elseif e.showcaseRole == "SCRIBE_WINDUP" or e.showcaseRole == "SCRIBE_CAST" then
+          e.combatState = "WINDUP"; e.rangedCd = 9999; e.rangedCastTimer = 18
+        elseif e.baseType == "RUNE_SCRIBE" and (e.showcaseRole == "CHASE" or e.showcaseRole == "ELITE") then
+          e.rangedCd = 9999; e.rangedCastTimer = 0
+        elseif e.showcaseRole == "FLASH" and e.baseType == "RUNE_SCRIBE" then
+          e.hitFlash = 8; e.rangedCd = 9999; e.rangedCastTimer = 0
+        elseif e.showcaseRole == "SNIPER_CHARGE" then
+          e.rangedCd = 9999; e.sniperCharge = 0.62
+          if e.showcaseAimAngle then
+            e.sniperAimAngle = e.showcaseAimAngle; e.aimAngle = e.showcaseAimAngle
+            e.facing = (math.cos(e.showcaseAimAngle) >= 0) and 1 or -1
+          end
+        elseif e.showcaseRole == "SNIPER_LOCK" then
+          e.rangedCd = 9999; e.sniperCharge = 0.92
+          if e.showcaseAimAngle then
+            e.sniperAimAngle = e.showcaseAimAngle; e.aimAngle = e.showcaseAimAngle
+            e.facing = (math.cos(e.showcaseAimAngle) >= 0) and 1 or -1
+          end
+        elseif e.baseType == "SNIPER_CULTIST" and (e.showcaseRole == "CHASE" or e.showcaseRole == "ELITE") then
+          e.rangedCd = 9999; e.sniperCharge = 0
+          local fa = (e.facing < 0) and math.pi or 0
+          e.sniperAimAngle = fa; e.aimAngle = fa
+        elseif e.showcaseRole == "FLASH" and e.baseType == "SNIPER_CULTIST" then
+          e.hitFlash = 8; e.rangedCd = 9999; e.sniperCharge = 0
+          local fa = (e.facing < 0) and math.pi or 0
+          e.sniperAimAngle = fa; e.aimAngle = fa
         elseif e.showcaseRole == "FLASH" then
           e.hitFlash = 8
           if e.baseType == "STALKER" then

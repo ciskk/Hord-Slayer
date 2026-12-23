@@ -827,8 +827,15 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
     local aimAng = atan2(dy, dx)
 
     if t == "SNIPER_CULTIST" and dist <= 460 then
-      e.sniperAimAngle = aimAng
-      e.sniperCharge = max(0, min(1, 1 - e.rangedCd / 108))
+      local sAng = e.showcaseAimAngle or aimAng
+      e.sniperAimAngle = sAng
+      e.aimAngle = sAng
+      if abs(cos(sAng)) > 0.08 then
+        e.facing = (cos(sAng) >= 0) and 1 or -1
+      end
+      if not e.showcaseRole then
+        e.sniperCharge = max(0, min(1, 1 - e.rangedCd / 108))
+      end
     elseif t == "FORGE_PYREGUARD" then
       local fAng = e.showcaseAimAngle or aimAng
       e.flameAngle = fAng
@@ -867,6 +874,8 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         end
       end
     elseif t == "NECRO" then
+      e.aimAngle = aimAng
+      if abs(dx) > 2 then e.facing = (dx >= 0) and 1 or -1 end
       e.shadowBoltTimer = (e.shadowBoltTimer or 0) + dt60
       e.summonTimer = (e.summonTimer or 0) + dt60
     end
@@ -879,11 +888,24 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         e.shootTimer = 0
         e.burstRemaining = 3
         e.burstCd = 0
-      elseif t == "TOLL_BELLRINGER" or t == "MIRROR_BANSHEE" then
+      elseif t == "TOLL_BELLRINGER" then
+        if abs(dx) > 2 then e.facing = (dx >= 0) and 1 or -1 end
+        e.bellTimer = 96
+        local er = e.radius or 15
+        local bx = e.x + (e.facing or 1) * 0.72 * er
+        local by = e.y + 0.06 * er
+        spawnEnemyBullet(world, bx, by, aimAng, 4.4, e.dmg or 10, "#ffd54f", 5.5, "SHADOW_ORB", { owner = e })
+      elseif t == "MIRROR_BANSHEE" then
         spawnEnemyBullet(world, e.x, e.y, aimAng, 4.4, e.dmg or 10, e.color, 5, "SHADOW_ORB", { owner = e })
       elseif t == "SNIPER_CULTIST" then
+        local fireAng = e.sniperAimAngle or aimAng
+        local er = e.radius or 14
+        local pivY = e.y - 0.10 * er
+        local tipDist = 1.40 * er
+        local ax = e.x + cos(fireAng) * tipDist
+        local ay = pivY + sin(fireAng) * tipDist
         e.sniperCharge = 0
-        spawnEnemyBullet(world, e.x, e.y, aimAng, 7.2, (e.dmg or 14) * 1.25, "#a29bfe", 6, "SNIPER_ARROW", { owner = e })
+        spawnEnemyBullet(world, ax, ay, fireAng, 7.2, (e.dmg or 14) * 1.25, "#a29bfe", 6, "SNIPER_ARROW", { owner = e })
       elseif t == "PLAGUE_APOTHECARY" or t == "FORGE_PYREGUARD" then
         if t == "FORGE_PYREGUARD" then
           e.flameState = "firing"
@@ -902,11 +924,20 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
           spawnerMod.spawnEnemy(world, worldMod, "ZOMBIE", e.x + cos(aimAng) * 28, e.y + sin(aimAng) * 28, { emergeTimer = 42, emergeDuration = 42 })
         else
           e.shadowBoltTimer = 0
-          spawnEnemyBullet(world, e.x, e.y, aimAng, 4.0, e.dmg or 10, "#9b59b6", 6.5, "SHADOW_ORB", { owner = e })
+          local er = e.radius or 15
+          local pivY = e.y - 0.32 * er
+          local tipDist = 1.44 * er
+          local mx = e.x + cos(aimAng) * tipDist
+          local my = pivY + sin(aimAng) * tipDist
+          spawnEnemyBullet(world, mx, my, aimAng, 4.0, e.dmg or 10, "#9b59b6", 6.5, "SHADOW_ORB", { owner = e })
         end
       elseif t == "RUNE_SCRIBE" then
+        if abs(dx) > 2 then e.facing = (dx >= 0) and 1 or -1 end
+        local er = e.radius or 15
+        local gx = e.x + (e.facing or 1) * 0.58 * er
+        local gy = e.y + 0.02 * er
         for s = -1, 1 do
-          spawnEnemyBullet(world, e.x, e.y, aimAng + s * 0.25, 3.8, e.dmg or 10, "#70a1ff", 5.5, "SHADOW_ORB", { owner = e })
+          spawnEnemyBullet(world, gx, gy, aimAng + s * 0.25, 3.8, e.dmg or 10, "#70a1ff", 5.5, "SHADOW_ORB", { owner = e })
         end
       end
     end

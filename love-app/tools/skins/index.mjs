@@ -22,6 +22,10 @@ import * as shooter from './enemies/shooter.mjs';
 import * as forgePyreguard from './enemies/forgePyreguard.mjs';
 import * as golem from './enemies/golem.mjs';
 import * as basaltGargoyle from './enemies/basaltGargoyle.mjs';
+import * as necro from './enemies/necro.mjs';
+import * as tollBellringer from './enemies/tollBellringer.mjs';
+import * as runeScribe from './enemies/runeScribe.mjs';
+import * as sniperCultist from './enemies/sniperCultist.mjs';
 import * as zombieAlpha from './minibosses/zombieAlpha.mjs';
 import * as bloodGargoyle from './minibosses/bloodGargoyle.mjs';
 import * as mobileHive from './minibosses/mobileHive.mjs';
@@ -32,6 +36,8 @@ import * as artilleryMech from './minibosses/artilleryMech.mjs';
 import * as fireIncinerator from './minibosses/fireIncinerator.mjs';
 import * as seismicSmasher from './minibosses/seismicSmasher.mjs';
 import * as rustColossus from './minibosses/rustColossus.mjs';
+import * as highOccultist from './minibosses/highOccultist.mjs';
+import * as runicWarden from './minibosses/runicWarden.mjs';
 
 export const CUSTOM_ENEMY_RENDERERS = {
   ZOMBIE: zombie,
@@ -52,6 +58,10 @@ export const CUSTOM_ENEMY_RENDERERS = {
   FORGE_PYREGUARD: forgePyreguard,
   GOLEM: golem,
   BASALT_GARGOYLE: basaltGargoyle,
+  NECRO: necro,
+  TOLL_BELLRINGER: tollBellringer,
+  RUNE_SCRIBE: runeScribe,
+  SNIPER_CULTIST: sniperCultist,
 };
 
 export const CUSTOM_MINIBOSS_RENDERERS = {
@@ -65,4 +75,6 @@ export const CUSTOM_MINIBOSS_RENDERERS = {
   FIRE_INCINERATOR: fireIncinerator,
   SEISMIC_SMASHER: seismicSmasher,
   RUST_COLOSSUS: rustColossus,
+  HIGH_OCCULTIST: highOccultist,
+  RUNIC_WARDEN: runicWarden,
 };

@@ -468,6 +468,26 @@ const server = http.createServer((req, res) => {
     res.end(BAKER_HTML);
     return;
   }
+  const writeFileSafe = (targetPath, data, enc) => {
+    const tmpPath = targetPath + '.tmp';
+    const sab = new Int32Array(new SharedArrayBuffer(4));
+    for (let attempt = 0; attempt < 10; attempt++) {
+      try {
+        if (enc) fs.writeFileSync(tmpPath, data, enc);
+        else fs.writeFileSync(tmpPath, data);
+        fs.renameSync(tmpPath, targetPath);
+        return;
+      } catch (err) {
+        const code = err && err.code;
+        if (attempt < 9 && (code === 'UNKNOWN' || code === 'EBUSY' || code === 'EPERM' || code === 'EACCES')) {
+          Atomics.wait(sab, 0, 0, 80);
+          continue;
+        }
+        try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+        throw err;
+      }
+    }
+  };
   if (u.pathname === '/save_image' && req.method === 'POST') {
     const name = path.basename(u.searchParams.get('name') || '');
     const chunks = [];
@@ -475,7 +495,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
       const b64 = raw.replace(/^data:image\/png;base64,/, '');
-      fs.writeFileSync(path.join(HD_IMG_DIR, name), Buffer.from(b64, 'base64'));
+      writeFileSafe(path.join(HD_IMG_DIR, name), Buffer.from(b64, 'base64'));
       res.writeHead(200);
       res.end('ok');
     });
@@ -487,7 +507,7 @@ const server = http.createServer((req, res) => {
     req.on('data', c => chunks.push(c));
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
-      fs.writeFileSync(path.join(DATA_DIR, name), raw, 'utf8');
+      writeFileSafe(path.join(DATA_DIR, name), raw, 'utf8');
       res.writeHead(200);
       res.end('ok');
     });

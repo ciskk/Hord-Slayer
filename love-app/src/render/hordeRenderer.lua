@@ -260,12 +260,16 @@ local function resolveMobFrame(e, frameCount, useBodySplit)
     pose = "STRIKE"
   elseif t == "DULLAHAN_VANGUARD" and e.lanceState == "aim" then
     pose = "WINDUP"
-  elseif useBodySplit and (t == "SHOOTER" or t == "NECRO" or t == "FORGE_PYREGUARD") then
+  elseif useBodySplit and (t == "SHOOTER" or t == "NECRO" or t == "FORGE_PYREGUARD" or t == "SNIPER_CULTIST") then
     pose = "BODY"
     local steps = info.chaseSteps or 6
     local speedShift = ((e.freezeTimer or 0) > 0) and 0 or 0.16
     local phase = (e.crawlPhaseOffset or (e.seed or 0) * 0.17) + (frameCount or 0) * speedShift
     step = floor((phase % TAU) / TAU * steps) % steps
+  elseif t == "TOLL_BELLRINGER" and ((e.rangedCastTimer or 0) > 0 or (e.bellTimer or 0) > 88) then
+    pose = "WINDUP"
+  elseif t == "RUNE_SCRIBE" and (e.rangedCastTimer or 0) > 0 then
+    pose = "WINDUP"
   elseif t == "BASALT_GARGOYLE" and e.isStoneForm then
     pose = "STONE"
   elseif e.combatState == "STRIKE" then
@@ -555,19 +559,142 @@ local function drawCommonLiveLayer(e, player, frameCount, mobAlpha)
   local br, bg, bb, sr, sg, sb, ar, ag, ab, bnr, bng, bnb = nil
 
   if t == "SNIPER_CULTIST" then
-    local charge = (e.sniperCharge or 0)
-    if charge <= 0 and e.combatState == "WINDUP" then charge = 0.85 end
-    if charge > 0.35 then
-      local aim = e.sniperAimAngle or e.aimAngle or ((facing < 0) and PI or 0)
-      local tipDist = (1.33 - charge * 0.18 + 0.24) * R
-      local ca, sa = cos(aim), sin(aim)
-      local x1, y1 = e.x + ca * tipDist, e.y + sa * tipDist
-      local x2, y2 = e.x + ca * 320, e.y + sa * 320
-      lg.setColor(217 / 255, 90 / 255, 1, (0.3 + charge * 0.45) * mobAlpha)
-      lg.setLineWidth(1.2)
-      drawDashedLine(x1, y1, x2, y2, 8, 4)
-      lg.setLineWidth(1)
+    -- Unified 1:1 with love-app/tools/skins/enemies/sniperCultist.mjs (pivoted at (0, -0.10)!)
+    local flash = (e.hitFlash or 0) > 0
+    local charge = e.sniperCharge or 0
+    if charge <= 0 and e.combatState == "WINDUP" then charge = 0.90 end
+    charge = max(0, min(1, charge))
+    local highCharge = charge > 0.75
+    local braced = charge > 0.35
+    local bob = braced and 0 or (-math.abs(cos(frameCount * 0.16)) * 0.04)
+    local aim = e.sniperAimAngle or e.aimAngle or ((facing < 0) and PI or 0)
+    local pull = 0.42 - charge * 0.44
+    local tip = 1.30 - charge * 0.14
+
+    local shLR, shLG, shLB = flash and 1 or 0.243, flash and 1 or 0.165, flash and 1 or 0.329
+    local shMR, shMG, shMB = flash and 0.94 or 0.133, flash and 0.96 or 0.078, flash and 1 or 0.200
+    local ldMR, ldMG, ldMB = flash and 0.92 or 0.169, flash and 0.95 or 0.118, flash and 1 or 0.161
+    local bbLR, bbLG, bbLB = flash and 1 or 0.925, flash and 1 or 0.902, flash and 1 or 0.835
+    local bbMR, bbMG, bbMB = flash and 0.96 or 0.769, flash and 0.98 or 0.729, flash and 1 or 0.639
+    local bsLR, bsLG, bsLB = flash and 1 or 0.420, flash and 1 or 0.451, flash and 1 or 0.522
+    local bsMR, bsMG, bsMB = flash and 0.92 or 0.204, flash and 0.95 or 0.227, flash and 1 or 0.278
+    local etLR, etLG, etLB = flash and 1 or 1.0, flash and 1 or 0.949, flash and 1 or 1.0
+    local etMR, etMG, etMB = flash and 1 or 0.878, flash and 1 or 0.400, flash and 1 or 1.0
+    local etDR, etDG, etDB = flash and 0.95 or 0.561, flash and 0.97 or 0.141, flash and 1 or 0.800
+
+    lg.push()
+    lg.translate(e.x, e.y + (-0.10 + bob) * R)
+    lg.rotate(aim)
+    lg.scale(R, R)
+
+    -- 1. Bow arm extending straight forward to riser grip (0.76, 0)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.19)
+    lg.line(0.06, -0.02, 0.70, 0)
+    lg.setColor(shMR, shMG, shMB, mobAlpha)
+    lg.setLineWidth(0.11)
+    lg.line(0.06, -0.02, 0.70, 0)
+    if not flash then
+      lg.setColor(shLR, shLG, shLB, mobAlpha)
+      lg.setLineWidth(0.032)
+      lg.line(0.10, -0.04, 0.64, -0.025)
+      lg.setColor(bsMR, bsMG, bsMB, mobAlpha)
+      lg.rectangle("fill", 0.48, -0.068, 0.16, 0.136)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.026)
+      lg.rectangle("line", 0.48, -0.068, 0.16, 0.136)
     end
+    lg.setColor(ldMR, ldMG, ldMB, mobAlpha)
+    lg.polygon("fill", 0.66, -0.075, 0.82, -0.075, 0.83, 0.075, 0.66, 0.075)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.032)
+    lg.polygon("line", 0.66, -0.075, 0.82, -0.075, 0.83, 0.075, 0.66, 0.075)
+
+    -- 2. Dynamic tensioned ether bowstring
+    if flash then
+      lg.setColor(1, 1, 1, mobAlpha)
+    elseif highCharge then
+      lg.setColor(etLR, etLG, etLB, mobAlpha)
+    else
+      lg.setColor(etMR, etMG, etMB, mobAlpha)
+    end
+    lg.setLineWidth(highCharge and 0.056 or 0.042)
+    lg.line(0.48, -0.92, pull, 0, 0.48, 0.92)
+
+    -- 3. Carved pale-bone & obsidian-steel recurve longbow limbs
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.19)
+    lg.line(0.48, -0.92, 0.66, -0.74, 0.72, -0.52, 0.76, -0.22, 0.76, 0, 0.76, 0.22, 0.72, 0.52, 0.66, 0.74, 0.48, 0.92)
+    lg.setColor(bbMR, bbMG, bbMB, mobAlpha)
+    lg.setLineWidth(0.105)
+    lg.line(0.48, -0.92, 0.66, -0.74, 0.72, -0.52, 0.76, -0.22, 0.76, 0, 0.76, 0.22, 0.72, 0.52, 0.66, 0.74, 0.48, 0.92)
+    if not flash then
+      lg.setColor(bbLR, bbLG, bbLB, mobAlpha)
+      lg.setLineWidth(0.040)
+      lg.line(0.48, -0.92, 0.66, -0.74, 0.72, -0.52, 0.76, -0.22, 0.76, 0, 0.76, 0.22, 0.72, 0.52, 0.66, 0.74, 0.48, 0.92)
+      for sIdx = 1, 2 do
+        local s = (sIdx == 1) and -1 or 1
+        lg.setColor(bsMR, bsMG, bsMB, mobAlpha)
+        lg.polygon("fill", 0.44, s * 0.95, 0.54, s * 0.90, 0.58, s * 0.79, 0.49, s * 0.84)
+        lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+        lg.setLineWidth(0.026)
+        lg.polygon("line", 0.44, s * 0.95, 0.54, s * 0.90, 0.58, s * 0.79, 0.49, s * 0.84)
+      end
+      lg.setColor(bsLR, bsLG, bsLB, mobAlpha)
+      lg.rectangle("fill", 0.70, -0.15, 0.12, 0.30)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.032)
+      lg.rectangle("line", 0.70, -0.15, 0.12, 0.30)
+    end
+
+    -- 4. Faceted crystal ether arrow & drawing hand
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.095)
+    lg.line(pull, 0, tip - 0.04, 0)
+    if highCharge or flash then
+      lg.setColor(etLR, etLG, etLB, mobAlpha)
+    else
+      lg.setColor(etMR, etMG, etMB, mobAlpha)
+    end
+    lg.setLineWidth(0.048)
+    lg.line(pull, 0, tip - 0.04, 0)
+    if not flash then
+      lg.setColor(highCharge and etLR or etMR, highCharge and etLG or etMG, highCharge and etLB or etMB, mobAlpha)
+      lg.polygon("fill", pull + 0.02, 0, pull + 0.16, -0.09, pull + 0.22, -0.02)
+      lg.setColor(etDR, etDG, etDB, mobAlpha)
+      lg.polygon("fill", pull + 0.02, 0, pull + 0.16, 0.09, pull + 0.22, 0.02)
+    end
+    lg.setColor(highCharge and etLR or etMR, highCharge and etLG or etMG, highCharge and etLB or etMB, mobAlpha)
+    lg.polygon("fill", tip - 0.14, -0.14, tip + 0.24, 0, tip - 0.14, 0.14, tip - 0.04, 0)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.034)
+    lg.polygon("line", tip - 0.14, -0.14, tip + 0.24, 0, tip - 0.14, 0.14, tip - 0.04, 0)
+    lg.setColor(ldMR, ldMG, ldMB, mobAlpha)
+    lg.polygon("fill", pull - 0.11, -0.06, pull + 0.04, -0.055, pull + 0.04, 0.055, pull - 0.11, 0.06)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.028)
+    lg.polygon("line", pull - 0.11, -0.06, pull + 0.04, -0.055, pull + 0.04, 0.055, pull - 0.11, 0.06)
+
+    -- 5. Aligned laser sight starting dead-center at arrowhead tip (pulses & blinks white > 0.75!)
+    if charge > 0.35 and not flash then
+      local blinkWhite = highCharge and ((floor(frameCount / 3) % 2) == 0)
+      if blinkWhite then
+        lg.setColor(1, 1, 1, (0.72 + charge * 0.25) * mobAlpha)
+        lg.setLineWidth(1.9 / R)
+      else
+        lg.setColor(224 / 255, 102 / 255, 1, (0.35 + charge * 0.48) * mobAlpha)
+        lg.setLineWidth((highCharge and 1.6 or 1.2) / R)
+      end
+      drawDashedLine(tip + 0.24, 0, 320 / R, 0, 8 / R, 4 / R)
+      if highCharge then
+        lg.setColor(etLR, etLG, etLB, mobAlpha)
+        lg.polygon("fill", tip + 0.10, -0.23, tip + 0.135, -0.18, tip + 0.10, -0.13, tip + 0.065, -0.18)
+        lg.polygon("fill", tip + 0.10, 0.13, tip + 0.135, 0.18, tip + 0.10, 0.23, tip + 0.065, 0.18)
+      end
+    end
+
+    lg.pop()
+    lg.setLineWidth(1)
 
   elseif t == "FORGE_PYREGUARD" then
     -- Unified 1:1 with love-app/tools/skins/enemies/forgePyreguard.mjs (pivoted at socket (0.14, 0.0)!)
@@ -764,74 +891,160 @@ local function drawCommonLiveLayer(e, player, frameCount, mobAlpha)
     lg.setLineWidth(1)
 
   elseif t == "NECRO" then
-    br, bg, bb, sr, sg, sb, ar, ag, ab, bnr, bng, bnb = getLivePalette(e, "#8239bb", "#29143d", "#32e4c8")
-    local hover = sin(frameCount * 0.08) * 0.06
+    -- Unified 1:1 with love-app/tools/skins/enemies/necro.mjs (pivoted horned skull staff at (0, -0.32)!)
+    local flash = (e.hitFlash or 0) > 0
+    local hover = sin(frameCount * 0.14) * 0.10
+    local billow = cos(frameCount * 0.14) * 0.11
     local aimedStaffPose = ((e.shadowBoltTimer or 0) > 85) or (e.combatState == "WINDUP")
     local summoning = (e.summonTimer or 0) > 125
     local aim = e.aimAngle or ((facing < 0) and PI or 0)
-    local handY = summoning and -0.65 or 0.2
+    local handY = summoning and -0.62 or (aimedStaffPose and -0.12 or (0.16 + billow * 0.4))
 
-    -- Raised skeletal hand (mirrored by facing)
+    local rpLR, rpLG, rpLB = flash and 1 or 0.510, flash and 1 or 0.255, flash and 1 or 0.690
+    local rpMR, rpMG, rpMB = flash and 0.92 or 0.282, flash and 0.95 or 0.114, flash and 1 or 0.431
+    local gdLR, gdLG, gdLB = flash and 1 or 0.902, flash and 1 or 0.761, flash and 1 or 0.451
+    local gdMR, gdMG, gdMB = flash and 0.94 or 0.620, flash and 0.97 or 0.463, flash and 1 or 0.176
+    local wdMR, wdMG, wdMB = flash and 0.92 or 0.200, flash and 0.95 or 0.137, flash and 1 or 0.118
+    local bnLR, bnLG, bnLB = flash and 1 or 0.890, flash and 1 or 0.875, flash and 1 or 0.816
+    local bnMR, bnMG, bnMB = flash and 0.94 or 0.769, flash and 0.96 or 0.741, flash and 1 or 0.659
+    local cyLR, cyLG, cyLB = 0.847, 1.0, 0.976
+    local cyMR, cyMG, cyMB = 0.220, 0.910, 0.812
+    local cySR, cySG, cySB = 0.059, 0.549, 0.510
+
+    -- 1. Left draped sleeve & articulated skeletal hand (mirrored by facing)
     lg.push()
     lg.translate(e.x, e.y)
     lg.scale(facing * R, R)
     lg.translate(0, hover)
     lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.setLineWidth(0.24)
-    lg.line(-0.36, -0.23, -0.68, 0.04, -0.87, handY)
-    lg.setColor(br, bg, bb, mobAlpha)
-    lg.setLineWidth(0.15)
-    lg.line(-0.36, -0.23, -0.68, 0.04, -0.87, handY)
-    lg.setColor(bnr, bng, bnb, mobAlpha)
-    lg.polygon("fill", -1.03, handY + 0.04, -1.03, handY - 0.2, -0.89, handY - 0.06, -0.75, handY - 0.22, -0.7, handY + 0.1, -0.9, handY + 0.21)
+    lg.setLineWidth(0.25)
+    lg.line(-0.34, -0.24, -0.64, -0.02, -0.82, handY)
+    lg.setColor(rpMR, rpMG, rpMB, mobAlpha)
+    lg.setLineWidth(0.16)
+    lg.line(-0.34, -0.24, -0.64, -0.02, -0.82, handY)
+    if not flash then
+      lg.setColor(rpLR, rpLG, rpLB, mobAlpha)
+      lg.setLineWidth(0.055)
+      lg.line(-0.36, -0.26, -0.64, -0.05, -0.80, handY - 0.02)
+      lg.setColor(gdLR, gdLG, gdLB, mobAlpha)
+      lg.setLineWidth(0.055)
+      lg.line(-0.78, handY + 0.06, -0.88, handY - 0.02)
+    end
+    -- Carpals + 3 fanned bony phalanges + thumb
+    lg.setColor(bnMR, bnMG, bnMB, mobAlpha)
+    lg.polygon("fill", -0.90, handY + 0.08, -0.94, handY - 0.08, -0.74, handY - 0.08, -0.76, handY + 0.08)
     lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.setLineWidth(0.075)
-    lg.polygon("line", -1.03, handY + 0.04, -1.03, handY - 0.2, -0.89, handY - 0.06, -0.75, handY - 0.22, -0.7, handY + 0.1, -0.9, handY + 0.21)
-    if summoning then
-      lg.setColor(ar, ag, ab, mobAlpha)
-      lg.polygon("fill", -0.96, handY - 0.29, -0.91, handY - 0.57, -0.73, handY - 0.36, -0.87, handY - 0.19)
+    lg.setLineWidth(0.036)
+    lg.polygon("line", -0.90, handY + 0.08, -0.94, handY - 0.08, -0.74, handY - 0.08, -0.76, handY + 0.08)
+    for fIdx = 1, 3 do
+      local dx = (fIdx == 1) and -0.14 or ((fIdx == 2) and -0.02 or 0.10)
+      local dy = (fIdx == 1) and -0.22 or ((fIdx == 2) and -0.26 or -0.20)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.072)
+      lg.line(-0.84 + dx * 0.4, handY - 0.06, -0.84 + dx, handY + dy)
+      lg.setColor(bnLR, bnLG, bnLB, mobAlpha)
+      lg.setLineWidth(0.034)
+      lg.line(-0.84 + dx * 0.4, handY - 0.06, -0.84 + dx, handY + dy)
+    end
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.065)
+    lg.line(-0.76, handY - 0.02, -0.66, handY - 0.10)
+    lg.setColor(bnMR, bnMG, bnMB, mobAlpha)
+    lg.setLineWidth(0.03)
+    lg.line(-0.76, handY - 0.02, -0.66, handY - 0.10)
+
+    if summoning and not flash then
+      local sy = handY - 0.42
+      lg.setColor(cySR, cySG, cySB, mobAlpha)
+      lg.polygon("fill", -0.84, sy - 0.22, -0.64, sy, -0.84, sy + 0.22, -1.04, sy)
+      lg.setColor(cyLR, cyLG, cyLB, mobAlpha)
+      lg.setLineWidth(0.032)
+      lg.polygon("line", -0.84, sy - 0.22, -0.64, sy, -0.84, sy + 0.22, -1.04, sy)
+      lg.setColor(cyMR, cyMG, cyMB, mobAlpha)
+      lg.polygon("fill", -0.84, sy - 0.13, -0.72, sy, -0.84, sy + 0.13, -0.96, sy)
+      lg.setColor(1, 1, 1, mobAlpha)
+      lg.polygon("fill", -0.84, sy - 0.06, -0.78, sy, -0.84, sy + 0.06, -0.90, sy)
     end
     lg.pop()
 
-    -- Skull staff + charging shadow bolt orb
+    -- 2. Horned skull relic staff + charging violet orb
     lg.push()
     lg.translate(e.x, e.y)
     if aimedStaffPose then
-      lg.translate(0, -8)
+      lg.translate(0, -0.32 * R)
       lg.rotate(aim)
       lg.scale(R, R)
     else
       lg.scale(facing * R, R)
-      lg.translate(0.72, -0.88 + hover)
-      lg.rotate(-PI * 0.5 + 0.08)
+      lg.translate(0.74, -0.78 + hover)
+      lg.rotate(-PI * 0.5 + 0.08 + billow * 0.12)
     end
-    local tip = aimedStaffPose and (16 / R) or 0.28
+    local tip = aimedStaffPose and 1.16 or 0.28
+
+    -- Twisted dark-wood relic shaft
     lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.setLineWidth(0.19)
-    lg.line(tip - 1.66, 0, tip, 0)
-    lg.setColor(bnr, bng, bnb, mobAlpha)
-    lg.setLineWidth(0.085)
-    lg.line(tip - 1.66, 0, tip, 0)
-    lg.setColor(bnr, bng, bnb, mobAlpha)
-    lg.polygon("fill", tip - 0.23, -0.23, tip + 0.04, -0.34, tip + 0.28, -0.2, tip + 0.3, 0.12, tip + 0.12, 0.23, tip + 0.07, 0.37, tip - 0.12, 0.37, tip - 0.2, 0.16)
-    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.setLineWidth(0.075)
-    lg.polygon("line", tip - 0.23, -0.23, tip + 0.04, -0.34, tip + 0.28, -0.2, tip + 0.3, 0.12, tip + 0.12, 0.23, tip + 0.07, 0.37, tip - 0.12, 0.37, tip - 0.2, 0.16)
-    if aimedStaffPose then
-      lg.setColor(ar, ag, ab, mobAlpha)
-    else
+    lg.setLineWidth(0.175)
+    lg.line(tip - 1.64, 0.02, tip - 0.96, -0.03, tip - 0.46, 0.02, tip - 0.14, 0)
+    lg.setColor(wdMR, wdMG, wdMB, mobAlpha)
+    lg.setLineWidth(0.088)
+    lg.line(tip - 1.64, 0.02, tip - 0.96, -0.03, tip - 0.46, 0.02, tip - 0.14, 0)
+    if not flash then
+      lg.setColor(gdMR, gdMG, gdMB, mobAlpha)
+      lg.rectangle("fill", tip - 0.34, -0.09, 0.08, 0.18)
+      lg.setColor(gdLR, gdLG, gdLB, mobAlpha)
+      lg.rectangle("fill", tip - 0.22, -0.10, 0.08, 0.20)
       lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.026)
+      lg.rectangle("line", tip - 0.34, -0.09, 0.08, 0.18)
+      lg.rectangle("line", tip - 0.22, -0.10, 0.08, 0.20)
     end
-    lg.polygon("fill", tip - 0.13, -0.1, tip + 0.01, -0.07, tip - 0.08, 0.05)
-    lg.polygon("fill", tip + 0.1, -0.07, tip + 0.23, -0.1, tip + 0.2, 0.05)
-    if aimedStaffPose then
-      local charge = max(0, min(1, ((e.shadowBoltTimer or 108) - 85) / 46))
-      local orbR = 0.13 + charge * 0.12
-      lg.setColor(189 / 255, 113 / 255, 1, mobAlpha)
-      lg.ellipse("fill", tip, 0, orbR, orbR, 14)
+
+    -- Twin curved aged-gold ritual crown horns
+    for sIdx = 1, 2 do
+      local s = (sIdx == 1) and -1 or 1
+      lg.setColor(gdLR, gdLG, gdLB, mobAlpha)
+      lg.polygon("fill", tip - 0.10, s * 0.14, tip - 0.30, s * 0.36, tip - 0.04, s * 0.30, tip + 0.04, s * 0.16)
       lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-      lg.setLineWidth(0.045)
-      lg.ellipse("line", tip, 0, orbR, orbR, 14)
+      lg.setLineWidth(0.032)
+      lg.polygon("line", tip - 0.10, s * 0.14, tip - 0.30, s * 0.36, tip - 0.04, s * 0.30, tip + 0.04, s * 0.16)
+    end
+
+    -- Sculpted horned relic skull
+    lg.setColor(bnLR, bnLG, bnLB, mobAlpha)
+    lg.polygon("fill", tip - 0.16, -0.16, tip + 0.06, -0.26, tip + 0.24, -0.16, tip + 0.26, 0, tip + 0.22, 0.16, tip + 0.14, 0.22, tip + 0.12, 0.32, tip - 0.08, 0.32, tip - 0.12, 0.20, tip - 0.20, 0.04)
+    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+    lg.setLineWidth(0.046)
+    lg.polygon("line", tip - 0.16, -0.16, tip + 0.06, -0.26, tip + 0.24, -0.16, tip + 0.26, 0, tip + 0.22, 0.16, tip + 0.14, 0.22, tip + 0.12, 0.32, tip - 0.08, 0.32, tip - 0.12, 0.20, tip - 0.20, 0.04)
+    if not flash then
+      if aimedStaffPose then
+        lg.setColor(cyMR, cyMG, cyMB, mobAlpha)
+      else
+        lg.setColor(0.071, 0.051, 0.090, mobAlpha)
+      end
+      lg.polygon("fill", tip - 0.12, -0.09, tip + 0.01, -0.04, tip - 0.05, 0.06, tip - 0.14, 0.01)
+      lg.polygon("fill", tip + 0.06, -0.04, tip + 0.19, -0.09, tip + 0.21, 0.01, tip + 0.12, 0.06)
+      lg.setColor(0.071, 0.051, 0.090, mobAlpha)
+      lg.polygon("fill", tip + 0.02, 0.07, tip + 0.06, 0.14, tip - 0.01, 0.14)
+      lg.setLineWidth(0.02)
+      lg.line(tip - 0.04, 0.22, tip - 0.04, 0.30)
+      lg.line(tip + 0.02, 0.22, tip + 0.02, 0.30)
+      lg.line(tip + 0.08, 0.22, tip + 0.08, 0.30)
+    end
+
+    if aimedStaffPose and not flash then
+      local charge = max(0, min(1, ((e.shadowBoltTimer or 110) - 85) / 46))
+      local ox = tip + 0.28
+      local orbR = 0.14 + charge * 0.08
+      lg.setColor(0.710, 0.361, 1.0, mobAlpha)
+      lg.circle("fill", ox, 0, orbR, 14)
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.setLineWidth(0.036)
+      lg.circle("line", ox, 0, orbR, 14)
+      lg.setColor(0.949, 0.839, 1.0, mobAlpha)
+      lg.circle("fill", ox, 0, orbR * 0.56, 10)
+      local oyS = sin(frameCount * 0.28) * 0.04
+      lg.setColor(cyLR, cyLG, cyLB, mobAlpha)
+      lg.polygon("fill", ox, -orbR - 0.10 + oyS, ox + 0.05, -orbR - 0.03 + oyS, ox, -orbR + 0.04 + oyS, ox - 0.05, -orbR - 0.03 + oyS)
     end
     lg.pop()
     lg.setLineWidth(1)
@@ -854,6 +1067,50 @@ local function drawCommonLiveLayer(e, player, frameCount, mobAlpha)
       lg.setColor(1, 244 / 255, 186 / 255, mobAlpha)
       lg.setLineWidth(0.026 + damage * 0.01)
       lg.line(-0.22, -0.36, -0.04, -0.10, -0.16, 0.12, 0.04, 0.36)
+      lg.pop()
+      lg.setLineWidth(1)
+    end
+
+  elseif t == "TOLL_BELLRINGER" then
+    local tolling = (e.combatState == "WINDUP") or ((e.rangedCastTimer or 0) > 0) or ((e.bellTimer or 0) > 88)
+    if tolling and (e.hitFlash or 0) <= 0 then
+      local p = (frameCount * 0.14) % 1
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.scale(facing * R, R)
+      lg.setColor(1.0, 213 / 255, 79 / 255, (0.85 - 0.55 * p) * mobAlpha)
+      lg.setLineWidth(0.055)
+      lg.arc("line", "open", 0.76, 0.06, 0.42 + 0.52 * p, -0.88, 0.80, 14)
+      local p2 = (p + 0.5) % 1
+      lg.setColor(1.0, 246 / 255, 196 / 255, (0.78 - 0.55 * p2) * mobAlpha)
+      lg.setLineWidth(0.036)
+      lg.arc("line", "open", 0.76, 0.06, 0.42 + 0.52 * p2, -0.82, 0.72, 14)
+      lg.pop()
+      lg.setLineWidth(1)
+    end
+    if (e.bellTimer or 0) > 0 and not e.showcaseRole then
+      e.bellTimer = max(0, e.bellTimer - 1)
+    end
+
+  elseif t == "RUNE_SCRIBE" then
+    local casting = (e.combatState == "WINDUP") or ((e.rangedCastTimer or 0) > 0)
+    if casting and (e.hitFlash or 0) <= 0 then
+      local p = (frameCount * 0.12) % 1
+      local sx = 0.60
+      local sy = 0.02
+      local r = 0.28 + 0.38 * p
+      local a = (0.85 - 0.55 * p) * mobAlpha
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.scale(facing * R, R)
+      lg.setColor(76 / 255, 232 / 255, 1.0, a)
+      lg.setLineWidth(0.048)
+      lg.polygon("line", sx, sy - r * 1.18, sx + r * 0.86, sy, sx, sy + r * 1.18, sx - r * 0.86, sy)
+      local p2 = (p + 0.5) % 1
+      local r2 = 0.22 + 0.30 * p2
+      lg.setColor(227 / 255, 252 / 255, 1.0, (0.78 - 0.55 * p2) * mobAlpha)
+      lg.setLineWidth(0.032)
+      lg.polygon("line", sx, sy - r2 * 1.18, sx + r2 * 0.86, sy, sx, sy + r2 * 1.18, sx - r2 * 0.86, sy)
       lg.pop()
       lg.setLineWidth(1)
     end
@@ -1537,19 +1794,33 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.pop()
     lg.setLineWidth(1)
 
-  elseif t == "HIGH_OCCULTIST" and cast then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#6c28aa", "#27083f", e.enraged and "#ff4757" or "#e056fd")
+  elseif t == "HIGH_OCCULTIST" and cast and (e.hitFlash or 0) <= 0 then
+    local enraged = not not e.enraged
+    local ar, ag, ab = enraged and 1.0 or 0.878, enraged and 0.278 or 0.337, enraged and 0.341 or 0.992
+    local lr, lgc, lb = enraged and 1.0 or 1.0, enraged and 0.839 or 0.831, enraged and 0.863 or 1.0
+    local p = (frameCount * 0.12) % 1
+    local spin = frameCount * 0.08
+    local hover = wind and -0.06 or (sin(frameCount * 0.09) * 0.055)
     lg.push()
-    lg.translate(e.x, e.y)
-    lg.rotate(aim)
-    lg.scale(R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    if wind then
-      lg.setLineWidth(0.075)
-      lg.line(1.28, -0.18, 1.56, 0, 1.28, 0.18)
-    else
-      lg.polygon("fill", 1.25, -0.17, 1.71, 0, 1.25, 0.17)
-    end
+    lg.translate(e.x, e.y + hover * R)
+    lg.scale(facing * R, R)
+    -- Pulsing geometric gravity diamond & orbit around left singularity hand (-0.90, -0.74)
+    local gx, gy = -0.90, -0.74
+    local gr = (strike and 0.34 or 0.24) + 0.14 * p
+    lg.setColor(ar, ag, ab, (0.86 - 0.50 * p) * mobAlpha)
+    lg.setLineWidth(0.044)
+    lg.push()
+    lg.translate(gx, gy)
+    lg.rotate(spin)
+    lg.polygon("line", 0, -gr, gr, 0, 0, gr, -gr, 0)
+    lg.pop()
+    -- Pulsing prism cross at forward crozier crystal tip (1.26, 0.04)
+    local cx, cy = 1.26, wind and -0.02 or 0.13
+    local cr = (strike and 0.22 or 0.15) + 0.10 * sin(frameCount * 0.24)
+    lg.setColor(lr, lgc, lb, (0.78 + 0.18 * sin(frameCount * 0.28)) * mobAlpha)
+    lg.setLineWidth(0.036)
+    lg.line(cx - cr, cy, cx + cr, cy)
+    lg.line(cx, cy - cr * 1.15, cx, cy + cr * 1.15)
     lg.pop()
     lg.setLineWidth(1)
 
@@ -1694,20 +1965,27 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.pop()
     lg.setLineWidth(1)
 
-  elseif t == "RUNIC_WARDEN" and cast then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#207ec2", "#142f57", e.enraged and "#ff4757" or "#00e5ed")
+  elseif t == "RUNIC_WARDEN" and cast and (e.hitFlash or 0) <= 0 then
+    local enraged = not not e.enraged
+    local ar, ag, ab = enraged and 1.0 or 0.180, enraged and 0.278 or 0.933, enraged and 0.341 or 1.0
+    local lr, lgc, lb = enraged and 1.0 or 0.890, enraged and 0.839 or 1.0, enraged and 0.863 or 1.0
+    local p = (frameCount * 0.10) % 1
+    local breath = cos(frameCount * 0.09) * 0.045
     lg.push()
-    lg.translate(e.x, e.y)
+    lg.translate(e.x, e.y + breath * R)
     lg.scale(facing * R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.setLineWidth(strike and 0.11 or (0.055 + 0.04 * (e.castProgress or 0.5)))
-    if e.currentSkill == "RUNIC_CAGE" then
-      local lift = wind and -0.22 or 0
-      lg.line(-0.91, -0.32 + lift, -0.91, -0.69 + lift, -0.65, -0.85 + lift)
-      lg.line(0.91, -0.32 + lift, 0.91, -0.69 + lift, 0.65, -0.85 + lift)
-    else
-      lg.polygon("line", -0.41, -0.47, 0.41, -0.47, 0.48, 0.22, 0, 0.72, -0.48, 0.22)
-    end
+    -- Pulsing geometric protective shield-dome crest expanding from bastion core
+    local s = (strike and 1.12 or 0.96) + 0.30 * p
+    lg.setColor(ar, ag, ab, (0.84 - 0.54 * p) * mobAlpha)
+    lg.setLineWidth(strike and 0.056 or 0.038)
+    lg.polygon("line", -0.46 * s, -0.50 * s, 0.46 * s, -0.50 * s, 0.54 * s, 0.18 * s, 0, 0.54 * s, -0.54 * s, 0.18 * s)
+    -- Crisp twin shoulder-pillar rune arcs
+    local lift = wind and -0.18 or -0.04
+    local spread = wind and 0.08 or -0.04
+    lg.setColor(lr, lgc, lb, (0.76 + 0.18 * sin(frameCount * 0.24)) * mobAlpha)
+    lg.setLineWidth(0.036)
+    lg.line(-(1.22 + spread), -0.56 + lift, -(1.32 + spread), -0.18 + lift, -(1.24 + spread), 0.26 + lift)
+    lg.line( (1.22 + spread), -0.56 + lift,  (1.32 + spread), -0.18 + lift,  (1.24 + spread), 0.26 + lift)
     lg.pop()
     lg.setLineWidth(1)
   end
@@ -1860,7 +2138,7 @@ local function drawEnemyDecorAndQueueBatch(e)
           batch:setColor(1, 1, 1, entityAlpha)
           batch:add(f.quad, e.x + xOff, e.y + yOff, rot, baseScale * facing * stretchX, baseScale * stretchY, f.ox, f.oy)
         else
-          local useSplit = (e.baseType == "SHOOTER" or e.baseType == "NECRO" or e.baseType == "FORGE_PYREGUARD")
+          local useSplit = (e.baseType == "SHOOTER" or e.baseType == "NECRO" or e.baseType == "FORGE_PYREGUARD" or e.baseType == "SNIPER_CULTIST")
           local f = resolveMobFrame(e, fc, useSplit)
           local baseScale = (er / f.baseRadius) / f.scaleFactor
           local batch
@@ -3020,7 +3298,7 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
     lg.setColor(0, 0, 0, 0.44 * a)
     lg.ellipse("fill", _attackMock.x, _attackMock.y + tRad * 0.80, tRad * 0.76, tRad * 0.26, 18)
 
-    local useSplit = (key == "SHOOTER" or key == "NECRO" or key == "FORGE_PYREGUARD")
+    local useSplit = (key == "SHOOTER" or key == "NECRO" or key == "FORGE_PYREGUARD" or key == "SNIPER_CULTIST")
     local f = resolveMobFrame(_attackMock, fc, useSplit)
     local img = (f.page == 1) and mobImg1 or mobImg2
     if f and img then
