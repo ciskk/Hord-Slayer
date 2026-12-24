@@ -3,6 +3,7 @@
 -- Classifies all 46 creatures (25 horde, VAMPIRE_GARGOYLE per-skin, 16 minibosses, 4 bosses) into 7 blood/fluid groups,
 -- all auto-batched into 1 single GPU draw call.
 local vg = require("src.render.vg")
+local graphicsQuality = require("src.core.graphicsQuality")
 
 local math_min = math.min
 local math_max = math.max
@@ -139,6 +140,8 @@ local renderShader = nil
 local variantQuads = {}
 local tf = love.math.newTransform()
 local tintScratch = { 0, 0, 0 }
+local lightDirScratch = { -0.55, -0.68, 0.48 }
+local lightTintScratch = { 1.0, 1.0, 1.0 }
 
 function M.init(whiteImg)
   if atlasImage then
@@ -151,6 +154,10 @@ function M.init(whiteImg)
   end
 
   renderShader = love.graphics.newShader("src/render/shaders/blood_puddle.glsl")
+  lightDirScratch[1], lightDirScratch[2], lightDirScratch[3] = -0.55, -0.68, 0.48
+  lightTintScratch[1], lightTintScratch[2], lightTintScratch[3] = 1.0, 1.0, 1.0
+  renderShader:send("u_lightDir", lightDirScratch)
+  renderShader:send("u_lightTint", lightTintScratch)
   local bakeShader = love.graphics.newShader("src/render/shaders/blood_atlas_bake.glsl")
 
   local bakeCanvas = love.graphics.newCanvas(ATLAS_W, ATLAS_H, { msaa = 0, dpiscale = 1 })
@@ -373,6 +380,29 @@ function M.render(cam, alphaMul)
   love.graphics.setBlendMode("alpha", "alphamultiply")
   love.graphics.setShader(renderShader)
   renderShader:send("u_useTint", 0)
+  if graphicsQuality.isDynamicLightingEnabled() then
+    local ssMod = package.loaded["src.render.shadowSystem"]
+    local lsMod = package.loaded["src.render.lightingSystem"]
+    if ssMod and ssMod.getActiveShadowParams then
+      local skewX, flatY = ssMod.getActiveShadowParams()
+      lightDirScratch[1] = -skewX
+      lightDirScratch[2] = -(0.52 + flatY * 0.45)
+      lightDirScratch[3] = 0.50
+    else
+      lightDirScratch[1], lightDirScratch[2], lightDirScratch[3] = -0.55, -0.68, 0.48
+    end
+    if lsMod and lsMod.getActiveLightingParams then
+      local _, _, _, sr, sg, sb = lsMod.getActiveLightingParams()
+      lightTintScratch[1], lightTintScratch[2], lightTintScratch[3] = sr, sg, sb
+    else
+      lightTintScratch[1], lightTintScratch[2], lightTintScratch[3] = 1.0, 1.0, 1.0
+    end
+  else
+    lightDirScratch[1], lightDirScratch[2], lightDirScratch[3] = -0.55, -0.68, 0.48
+    lightTintScratch[1], lightTintScratch[2], lightTintScratch[3] = 1.0, 1.0, 1.0
+  end
+  renderShader:send("u_lightDir", lightDirScratch)
+  renderShader:send("u_lightTint", lightTintScratch)
 
   local tintActive = false
   local halfTile = TILE_SIZE * 0.5

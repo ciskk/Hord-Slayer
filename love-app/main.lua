@@ -5204,6 +5204,10 @@ function love.load(args)
   ss.init()
   worldPipeline.setGroundShadowsPass(ss.render)
   worldPipeline.registerLifecycle(ss.resize, ss.onLowMemory)
+  local ls = require("src.render.lightingSystem")
+  ls.init()
+  worldPipeline.setLightingPass(ls.render)
+  worldPipeline.registerLifecycle(ls.resize, ls.onLowMemory)
   hordeRenderer.init()
   soilShader = love.graphics.newShader("src/render/shaders/soil.glsl")
   environment.init(soilShader, whitePixel)
@@ -5233,6 +5237,7 @@ function love.load(args)
     unitChecks.boss_bark_redesign_and_timing = runBossBarkRedesignAndTimingUnitTest()
     unitChecks.desert_cactus_hazards = runDesertCactusHazardUnitTest()
     unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
+    unitChecks.phase5_dynamic_lighting = ls.runUnitTest(worldPipeline, graphicsQuality, postfx)
     progression.resetInMemory()
     playerMod.reset("KNIGHT")
   end
@@ -5526,6 +5531,7 @@ function love.load(args)
       and (unitChecks.boss_bark_redesign_and_timing == true)
       and (unitChecks.desert_cactus_hazards == true)
       and (unitChecks.phase4_silhouette_shadows == true)
+      and (unitChecks.phase5_dynamic_lighting == true)
       and (metrics.fps_avg >= 120)
 
     if qaScene == "phase2_boss60s_stress" then
@@ -5592,6 +5598,7 @@ function love.load(args)
       boss_bark_redesign_and_timing = unitChecks.boss_bark_redesign_and_timing,
       desert_cactus_hazards = unitChecks.desert_cactus_hazards,
       phase4_silhouette_shadows = unitChecks.phase4_silhouette_shadows,
+      phase5_dynamic_lighting = unitChecks.phase5_dynamic_lighting,
       scene_boss_mode = world and world.bossMode or false,
       scene_theme = world and world.arenaTheme or nil,
       live_15hero_ms = live15HeroMs,

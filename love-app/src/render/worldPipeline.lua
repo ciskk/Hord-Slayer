@@ -86,13 +86,18 @@ local function runIsolatedPass(fn, world, player, cam, frameCount)
   local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
   local pr, pg, pb, pa = lg.getColor()
   local prevLw = lg.getLineWidth()
+  local beforeSceneCanvas = (postfx.isCapturingWorld and postfx.isCapturingWorld()) and postfx.getSceneCanvas() or nil
 
   lg.push("all")
   vg.reset()
   local ok, err = pcall(fn, world, player, cam, frameCount, postfx)
   lg.pop()
 
-  lg.setCanvas(prevCanvas and { prevCanvas, stencil = true } or nil)
+  local restoreCanvas = prevCanvas
+  if beforeSceneCanvas and prevCanvas == beforeSceneCanvas and postfx.isCapturingWorld() then
+    restoreCanvas = postfx.getSceneCanvas()
+  end
+  lg.setCanvas(restoreCanvas and { restoreCanvas, stencil = true } or nil)
   lg.setShader(prevShader)
   lg.setBlendMode(prevBlend, prevAlphaMode)
   if prevSx then

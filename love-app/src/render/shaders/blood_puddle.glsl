@@ -8,6 +8,8 @@
 
 extern number u_useTint;
 extern vec3 u_tintColor;
+extern vec3 u_lightDir;
+extern vec3 u_lightTint;
 
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 {
@@ -175,7 +177,9 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     LOVE_HIGHP_OR_MEDIUMP number sn = sin(rotAngle);
     vec2 worldN = vec2(localN.x * cs - localN.y * sn, localN.x * sn + localN.y * cs);
     vec3 N = normalize(vec3(worldN * 1.45, 1.0));
-    vec3 L = normalize(vec3(-0.55, -0.68, 0.48));
+    vec3 rawL = (dot(u_lightDir, u_lightDir) > 0.001) ? u_lightDir : vec3(-0.55, -0.68, 0.48);
+    vec3 L = normalize(rawL);
+    vec3 lTint = (dot(u_lightTint, u_lightTint) > 0.001) ? u_lightTint : vec3(1.0);
     vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
 
     number ndl = clamp(dot(N, L), 0.0, 1.0);
@@ -185,7 +189,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 
     number spec = pow(max(0.0, dot(N, H)), specPow);
     number wetArea = smoothstep(0.12, 0.45, depth);
-    liquidRGB += specCol * spec * wetness * wetArea * specStrength;
+    liquidRGB += specCol * mix(vec3(1.0), lTint, 0.55) * spec * wetness * wetArea * specStrength;
 
     // 4. Composite crisp liquid over soft capillary ground-soak halo
     number soakA = soak * (1.0 - liquidMask * 0.85) * soakBaseA * fadeCurve * (0.70 + 0.30 * dryness);

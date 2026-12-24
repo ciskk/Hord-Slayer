@@ -69,6 +69,15 @@ function postfx.getSceneCanvas()
   return sceneCanvas
 end
 
+function postfx.swapSceneCanvas(newCanvas)
+  if not sceneCanvas or not newCanvas or newCanvas == sceneCanvas then
+    return nil
+  end
+  local old = sceneCanvas
+  sceneCanvas = newCanvas
+  return old
+end
+
 function postfx.getCaptureLogicalDimensions()
   return captureLogicalW, captureLogicalH
 end

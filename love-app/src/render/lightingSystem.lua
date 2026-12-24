@@ -1,0 +1,604 @@
+-- High-Quality Dynamic 2D Lighting & Biome Atmosphere System (Desktop 0.5x / Android 0.35x)
+-- Renders prioritized real world light sources into a half-res additive lightCanvas via 1 GPU SpriteBatch,
+-- then composites ONCE with biome ambient tint & sky gradient via zero-copy sceneCanvas <-> litCanvas swap.
+
+local environment = require("src.render.environment")
+local deathAnimation = require("src.render.deathAnimation")
+
+local M = {}
+
+local max = math.max
+local min = math.min
+local floor = math.floor
+local sin = math.sin
+local cos = math.cos
+local sqrt = math.sqrt
+local TAU = math.pi * 2
+
+local BIOME_PROFILES = {
+  CEMETERY  = { ambient = { 0.58, 0.65, 0.78 }, skyTint = { 0.80, 0.90, 1.00 }, skyDir = { -0.66, -0.75 }, skyGrad = 0.11, litBoost = 1.32, contrast = 1.06, saturation = 1.05 },
+  VAMPIRE   = { ambient = { 0.50, 0.47, 0.64 }, skyTint = { 0.95, 0.68, 0.82 }, skyDir = { -0.72, -0.69 }, skyGrad = 0.13, litBoost = 1.38, contrast = 1.07, saturation = 1.07 },
+  DESERT    = { ambient = { 0.77, 0.66, 0.55 }, skyTint = { 1.00, 0.86, 0.62 }, skyDir = { -0.78, -0.62 }, skyGrad = 0.12, litBoost = 1.24, contrast = 1.05, saturation = 1.06 },
+  MONOLITH  = { ambient = { 0.56, 0.49, 0.46 }, skyTint = { 1.00, 0.68, 0.42 }, skyDir = { -0.60, -0.80 }, skyGrad = 0.12, litBoost = 1.36, contrast = 1.07, saturation = 1.08 },
+  HIGHLANDS = { ambient = { 0.66, 0.71, 0.78 }, skyTint = { 0.88, 0.95, 1.00 }, skyDir = { -0.62, -0.78 }, skyGrad = 0.10, litBoost = 1.26, contrast = 1.05, saturation = 1.04 },
+  REAPER    = { ambient = { 0.49, 0.61, 0.67 }, skyTint = { 0.68, 0.96, 1.00 }, skyDir = { -0.70, -0.71 }, skyGrad = 0.12, litBoost = 1.36, contrast = 1.06, saturation = 1.06 },
+  SANCTUARY = { ambient = { 0.58, 0.56, 0.73 }, skyTint = { 0.90, 0.84, 1.00 }, skyDir = { -0.66, -0.75 }, skyGrad = 0.11, litBoost = 1.32, contrast = 1.06, saturation = 1.06 },
+  ABYSS     = { ambient = { 0.48, 0.45, 0.63 }, skyTint = { 0.66, 0.88, 1.00 }, skyDir = { -0.50, -0.86 }, skyGrad = 0.10, litBoost = 1.42, contrast = 1.08, saturation = 1.09 },
+}
+
+local HERO_LIGHTS = {
+  KNIGHT    = { 1.00, 0.86, 0.56, 232, 0.62 },
+  MAGE      = { 1.00, 0.64, 0.26, 244, 0.66 },
+  ALCHEMIST = { 0.62, 0.92, 0.68, 224, 0.60 },
+  ROGUE     = { 0.76, 0.70, 1.00, 215, 0.58 },
+  BARBARIAN = { 1.00, 0.62, 0.34, 228, 0.62 },
+}
+
+local BOSS_LIGHTS = {
+  [1] = { 0.96, 0.24, 0.36, 290, 0.72 },
+  [2] = { 1.00, 0.52, 0.16, 310, 0.78 },
+  [3] = { 0.26, 0.90, 0.96, 285, 0.72 },
+  [4] = { 0.44, 0.76, 1.00, 320, 0.80 },
+}
+
+local compShader = nil
+local lightTex = nil
+local lightBatch = nil
+local lightCanvas = nil
+local litCanvas = nil
+local lightW, lightH = 0, 0
+local litW, litH = 0, 0
+local ready = false
+local lastLightCount = 0
+
+-- Zero-alloc shader uniform scratch tables
+local ambVec = { 0.58, 0.65, 0.78 }
+local skyTintVec = { 0.80, 0.90, 1.00 }
+local skyDirVec = { -0.66, -0.75 }
+local hexCache = {}
+
+local function getLightScale()
+  return (love and love._os == "Android") and 0.35 or 0.50
+end
+
+local function getLightBudget()
+  return (love and love._os == "Android") and 24 or 48
+end
+
+local function parseHex(hex, dr, dg, db)
+  if type(hex) ~= "string" then return dr, dg, db end
+  local cached = hexCache[hex]
+  if cached then return cached[1], cached[2], cached[3] end
+  local h = hex:gsub("#", "")
+  if #h == 6 then
+    local r = tonumber(h:sub(1, 2), 16)
+    local g = tonumber(h:sub(3, 4), 16)
+    local b = tonumber(h:sub(5, 6), 16)
+    if r and g and b then
+      local t = { r / 255, g / 255, b / 255 }
+      hexCache[hex] = t
+      return t[1], t[2], t[3]
+    end
+  end
+  return dr, dg, db
+end
+
+local function parseColorRgb(str)
+  if type(str) ~= "string" then return nil end
+  local r, g, b = str:match("(%d+)%s*,%s*(%d+)%s*,%s*(%d+)")
+  if r and g and b then
+    return tonumber(r) / 255, tonumber(g) / 255, tonumber(b) / 255
+  end
+  return nil
+end
+
+local function bakeRadialLightTex()
+  local sz = 128
+  local id = love.image.newImageData(sz, sz)
+  local c = (sz - 1) * 0.5
+  local invR = 1 / c
+  id:mapPixel(function(x, y)
+    local dx = (x - c) * invR
+    local dy = (y - c) * invR
+    local d2 = dx * dx + dy * dy
+    if d2 >= 1.0 then return 1, 1, 1, 0 end
+    local edge = 1.0 - d2
+    local falloff = (1.0 / (1.0 + 6.0 * d2)) * edge * edge
+    return 1, 1, 1, falloff
+  end)
+  local img = love.graphics.newImage(id)
+  img:setFilter("linear", "linear")
+  img:setWrap("clamp", "clamp")
+  id:release()
+  return img
+end
+
+local function releaseBuffers()
+  if lightCanvas then lightCanvas:release(); lightCanvas = nil end
+  if litCanvas then litCanvas:release(); litCanvas = nil end
+  lightW, lightH = 0, 0
+  litW, litH = 0, 0
+end
+
+local function ensureLightCanvas(viewW, viewH)
+  local sc = getLightScale()
+  local rw = max(64, floor((viewW or 1280) * sc + 0.5))
+  local rh = max(64, floor((viewH or 720) * sc + 0.5))
+  if lightCanvas and lightW == rw and lightH == rh then
+    return rw, rh
+  end
+  if lightCanvas then lightCanvas:release() end
+  lightCanvas = love.graphics.newCanvas(rw, rh, { msaa = 0, dpiscale = 1 })
+  lightCanvas:setFilter("linear", "linear")
+  lightCanvas:setWrap("clamp", "clamp")
+  lightW, lightH = rw, rh
+  return rw, rh
+end
+
+local function ensureLitCanvas(pw, ph, curScene)
+  pw = max(1, floor(pw))
+  ph = max(1, floor(ph))
+  if litCanvas and litCanvas ~= curScene and litW == pw and litH == ph then
+    return litCanvas
+  end
+  if litCanvas and litCanvas ~= curScene then
+    litCanvas:release()
+  end
+  litCanvas = love.graphics.newCanvas(pw, ph, { msaa = 0, dpiscale = 1 })
+  litCanvas:setFilter("linear", "linear")
+  litCanvas:setWrap("clamp", "clamp")
+  litW, litH = pw, ph
+  return litCanvas
+end
+
+function M.init()
+  compShader = love.graphics.newShader("src/render/shaders/lighting_composite.glsl")
+  lightTex = bakeRadialLightTex()
+  lightBatch = love.graphics.newSpriteBatch(lightTex, 64, "stream")
+  ready = (compShader ~= nil and lightTex ~= nil and lightBatch ~= nil)
+  return ready
+end
+
+function M.isReady()
+  return ready
+end
+
+function M.hasLightCanvas()
+  return lightCanvas ~= nil
+end
+
+function M.getLastLightCount()
+  return lastLightCount
+end
+
+function M.getBiomeProfile(theme)
+  return BIOME_PROFILES[theme] or BIOME_PROFILES.CEMETERY
+end
+
+function M.getActiveLightingParams()
+  local prevTheme, curTheme, prog = environment.getTransitionState()
+  local pA = BIOME_PROFILES[prevTheme] or BIOME_PROFILES.CEMETERY
+  local pB = BIOME_PROFILES[curTheme] or BIOME_PROFILES.CEMETERY
+  local t = (prog ~= nil) and max(0, min(1, prog)) or 1.0
+  t = t * t * (3 - 2 * t)
+  local ar = pA.ambient[1] + (pB.ambient[1] - pA.ambient[1]) * t
+  local ag = pA.ambient[2] + (pB.ambient[2] - pA.ambient[2]) * t
+  local ab = pA.ambient[3] + (pB.ambient[3] - pA.ambient[3]) * t
+  local sr = pA.skyTint[1] + (pB.skyTint[1] - pA.skyTint[1]) * t
+  local sg = pA.skyTint[2] + (pB.skyTint[2] - pA.skyTint[2]) * t
+  local sb = pA.skyTint[3] + (pB.skyTint[3] - pA.skyTint[3]) * t
+  local dx = pA.skyDir[1] + (pB.skyDir[1] - pA.skyDir[1]) * t
+  local dy = pA.skyDir[2] + (pB.skyDir[2] - pA.skyDir[2]) * t
+  local dLen = sqrt(dx * dx + dy * dy)
+  if dLen > 0.001 then
+    dx, dy = dx / dLen, dy / dLen
+  else
+    dx, dy = -0.66, -0.75
+  end
+  local skyGrad = pA.skyGrad + (pB.skyGrad - pA.skyGrad) * t
+  local litBoost = pA.litBoost + (pB.litBoost - pA.litBoost) * t
+  local contrast = pA.contrast + (pB.contrast - pA.contrast) * t
+  local sat = pA.saturation + (pB.saturation - pA.saturation) * t
+  return ar, ag, ab, sr, sg, sb, dx, dy, skyGrad, litBoost, contrast, sat
+end
+
+function M.resize(_w, _h)
+  releaseBuffers()
+end
+
+function M.onLowMemory()
+  releaseBuffers()
+end
+
+local function collectLights(world, player, cam, fc)
+  lightBatch:clear()
+  local budget = getLightBudget()
+  local count = 0
+  local vL = cam.x - 80
+  local vR = cam.x + (cam.camViewW or cam.viewW or 1280) + 80
+  local vT = cam.y - 80
+  local vB = cam.y + (cam.camViewH or cam.viewH or 720) + 80
+
+  local function pushLight(x, y, radius, r, g, b, intensity)
+    if count >= budget or not x or not y or radius <= 4 or intensity <= 0.01 then return end
+    if x + radius < vL or x - radius > vR or y + radius < vT or y - radius > vB then return end
+    local a = min(1.0, max(0.0, intensity))
+    lightBatch:setColor(min(1.0, max(0.0, r)), min(1.0, max(0.0, g)), min(1.0, max(0.0, b)), a)
+    local sc = radius / 64.0
+    lightBatch:add(x, y, 0, sc, sc, 64, 64)
+    count = count + 1
+  end
+
+  -- 1. Active Hero + Aura / Ult / Dash Boosts + Orbital Tomes
+  local isDying = deathAnimation.isActive(world)
+  local evapP = isDying and (world.deathSeq and world.deathSeq.evaporateProgress or 0) or 0
+  local heroVis = max(0, min(1, 1 - evapP))
+  if player and heroVis > 0.02 then
+    local hk = player.characterKey or "KNIGHT"
+    local hl = HERO_LIGHTS[hk] or HERO_LIGHTS.KNIGHT
+    local hr, hg, hb, hRad, hInt = hl[1], hl[2], hl[3], hl[4], hl[5]
+    local pulse = 1.0 + sin(fc * 0.07) * 0.045
+    hRad = hRad * pulse
+    if (player.auraLvl or 0) > 0 or player.evolvedAura then
+      local evo = player.evolvedAura
+      hRad = hRad + (evo and 85 or 35) + min(45, (player.auraLvl or 0) * 10)
+      hInt = hInt + (evo and 0.22 or 0.10) + ((player.auraTickFlash or 0) * 0.25)
+    end
+    if (player.dashDuration or 0) > 0 then
+      hRad = hRad + 48; hInt = hInt + 0.20
+    elseif (player.ignisDashDuration or 0) > 0 then
+      hRad = hRad + 65; hInt = hInt + 0.28; hr, hg, hb = 1.0, 0.56, 0.18
+    elseif (player.berserkTimer or 0) > 0 then
+      hRad = hRad + 40; hInt = hInt + 0.18; hr, hg, hb = 1.0, 0.38, 0.22
+    elseif (player.alchemistSkillTimer or 0) > 0 then
+      hRad = hRad + 46; hInt = hInt + 0.20; hr, hg, hb = 0.72, 0.48, 1.0
+    elseif (player.invisTimer or 0) > 0 then
+      hInt = hInt * 0.72; hr, hg, hb = 0.58, 0.74, 1.0
+    end
+    pushLight(player.x, player.y, hRad, hr, hg, hb, hInt * heroVis)
+
+    local orbCount = player.orbitals or 0
+    if orbCount > 0 then
+      local isEvoOrb = not not player.evolvedOrbitals
+      local orbDist = isEvoOrb and 88 or 72
+      local baseAng = player.orbitalAngle or (fc * 0.04)
+      local orR, orG, orB = isEvoOrb and 1.0 or 0.36, isEvoOrb and 0.84 or 0.74, isEvoOrb and 0.32 or 1.0
+      local drawOrbs = min(orbCount, 3)
+      for k = 0, drawOrbs - 1 do
+        local a = baseAng + k * (TAU / orbCount)
+        pushLight(player.x + cos(a) * orbDist, player.y + sin(a) * orbDist, isEvoOrb and 78 or 60, orR, orG, orB, (isEvoOrb and 0.38 or 0.28) * heroVis)
+      end
+    end
+  end
+
+  -- 2. Active Boss + Abyss Arena Core
+  local boss = world.currentBoss
+  if boss and not boss.dead and (boss.hp or 1) > 0 then
+    local bid = boss.bossId or 1
+    local bl = BOSS_LIGHTS[bid] or BOSS_LIGHTS[1]
+    local br, bg, bb, bRad, bInt = bl[1], bl[2], bl[3], bl[4], bl[5]
+    if bid == 3 and boss.isEnraged then
+      br, bg, bb = 1.0, 0.28, 0.34
+      bInt = bInt + 0.10
+    end
+    local bp = 1.0 + sin(fc * 0.09) * 0.08
+    pushLight(boss.x, boss.y, bRad * bp, br, bg, bb, bInt)
+    if bid == 4 then
+      pushLight(boss.x, boss.y, 175 * bp, 0.92, 0.32, 0.76, 0.36)
+    end
+  end
+
+  local theme = world.arenaTheme or environment.getTheme()
+  if theme == "ABYSS" then
+    local cx = (boss and boss.arenaCenterX) or 0
+    local cy = (boss and boss.arenaCenterY) or 0
+    local corePulse = 1.0 + sin(fc * 0.05) * 0.06
+    pushLight(cx, cy, 420 * corePulse, 0.36, 0.72, 1.0, 0.34)
+    pushLight(cx, cy, 195 * corePulse, 0.78, 0.34, 0.98, 0.28)
+  end
+
+  -- 3. Blood Altar (when active outside boss arenas)
+  local altar = world.activeBloodAltar
+  if altar and not world.bossMode and not boss then
+    local fadeA = (altar.fadeAlpha ~= nil) and altar.fadeAlpha or 1.0
+    if fadeA > 0.02 then
+      local isAct = (altar.state == "ACTIVE")
+      local isWarn = isAct and not not altar.isWarning
+      local hb = sin(fc * (isAct and 0.22 or 0.08)) * 0.08
+      local rad = (altar.ritualRadius or 190) * (isAct and 1.48 or 1.15)
+      pushLight(altar.x, altar.y, rad, 1.0, isWarn and 0.14 or 0.20, isWarn and 0.24 or 0.22, ((isAct and 0.76 or 0.44) + hb) * fadeA)
+      pushLight(altar.x, altar.y - 12, isAct and 115 or 80, 1.0, 0.72, 0.34, (isAct and 0.48 or 0.28) * fadeA)
+    end
+  end
+
+  -- 4. Ground Hazards (Fire, Alchemist, Acid, Frost, Shockwaves) & Player Projectiles
+  local puddles = world.acidPuddles
+  if puddles then
+    local nP = #puddles
+    for i = 1, nP do
+      if count >= budget - 8 then break end
+      local p = puddles[i]
+      if p and p.x and p.y then
+        local maxL = p.maxLife or 220
+        local fade = min(1, max(0, (p.life or 0) / (maxL * 0.45)))
+        if fade > 0.05 then
+          local rad = max(56, (p.radius or 32) * (p.isFire and 2.85 or 2.25))
+          if p.isFire or p.isIgnisStep then
+            local flick = 0.88 + sin(fc * 0.35 + i * 2.1) * 0.12
+            pushLight(p.x, p.y, rad, 1.0, 0.56, 0.16, 0.54 * fade * flick)
+          elseif p.isAlchemist then
+            local cr, cg, cb = p.isEvolved and 0.78 or 0.66, p.isEvolved and 0.48 or 0.30, 1.0
+            pushLight(p.x, p.y, rad, cr, cg, cb, 0.36 * fade)
+          elseif p.isEnemy and not p.isCaustic then
+            local cr, cg, cb = parseHex(p.color, 1.0, 0.26, 0.30)
+            pushLight(p.x, p.y, rad * 0.9, cr, cg, cb, 0.34 * fade)
+          else
+            pushLight(p.x, p.y, rad * 0.95, 0.26, 0.95, 0.46, 0.36 * fade)
+          end
+        end
+      end
+    end
+  end
+
+  local pAreas = world.persistentAreas
+  if pAreas then
+    for i = 1, #pAreas do
+      if count >= budget - 6 then break end
+      local a = pAreas[i]
+      if a and a.x and a.y then
+        local ar = max(72, (a.radius or 48) * 2.0)
+        if a.type == "FROST" then
+          pushLight(a.x, a.y, ar, 0.38, 0.84, 1.0, 0.42)
+        else
+          local cr, cg, cb = parseHex(a.color, 0.62, 0.42, 1.0)
+          pushLight(a.x, a.y, ar, cr, cg, cb, 0.32)
+        end
+      end
+    end
+  end
+
+  local shockwaves = world.bossShockwaves
+  if shockwaves then
+    for i = 1, #shockwaves do
+      if count >= budget - 6 then break end
+      local sw = shockwaves[i]
+      if sw and sw.x and sw.y then
+        local fade = max(0, 1 - (sw.radius or 16) / max(1, sw.maxRadius or 240))
+        if fade > 0.08 then
+          local cr, cg, cb = parseColorRgb(sw.colorRgb)
+          if not cr then cr, cg, cb = parseHex(sw.color, 1.0, 0.54, 0.18) end
+          pushLight(sw.x, sw.y, max(85, (sw.radius or 32) * 1.45), cr, cg, cb, 0.46 * fade)
+        end
+      end
+    end
+  end
+
+  local bullets = world.bullets
+  if bullets then
+    local usedBullets = 0
+    for i = 1, #bullets do
+      if usedBullets >= 8 or count >= budget - 4 then break end
+      local b = bullets[i]
+      if b and b.x and b.y then
+        local bt = b.type
+        if bt == "STAFF" then
+          local evo = b.isEvolved or b.evolved
+          pushLight(b.x, b.y, evo and 82 or 66, evo and 1.0 or 0.46, evo and 0.78 or 0.88, evo and 0.32 or 1.0, 0.38)
+          usedBullets = usedBullets + 1
+        elseif bt == "HAMMER_SLAM" then
+          pushLight(b.x, b.y, 128, 1.0, 0.84, 0.42, 0.54)
+          usedBullets = usedBullets + 1
+        elseif bt == "SWORD" and (b.isEvolved or b.evolved) then
+          pushLight(b.x, b.y, 76, 0.52, 0.92, 1.0, 0.34)
+          usedBullets = usedBullets + 1
+        elseif bt == "POTION" then
+          pushLight(b.x, b.y, 68, 0.68, 0.42, 1.0, 0.32)
+          usedBullets = usedBullets + 1
+        end
+      end
+    end
+  end
+
+  -- 5. Dropped Chests, Enemy/Boss Projectiles & Rare Gems (remaining budget)
+  local chests = world.chests
+  if chests then
+    for i = 1, #chests do
+      if count >= budget then break end
+      local ch = chests[i]
+      if ch and ch.x and ch.y then
+        local tier = ch.tier or (ch.isGoldChest and "BOSS" or "MINI_BOSS")
+        local pulse = 1.0 + sin(fc * 0.08 + (ch.pulseOffset or 0)) * 0.12
+        if tier == "LEGENDARY_ALTAR" then
+          pushLight(ch.x, ch.y + (ch.z or 0), 118 * pulse, 1.0, 0.28, 0.34, 0.52)
+        elseif tier == "MINI_BOSS" then
+          pushLight(ch.x, ch.y + (ch.z or 0), 96 * pulse, 0.30, 0.76, 1.0, 0.40)
+        else
+          pushLight(ch.x, ch.y + (ch.z or 0), 112 * pulse, 1.0, 0.82, 0.26, 0.48)
+        end
+      end
+    end
+  end
+
+  local bProj = world.bossProjectiles
+  if bProj then
+    for i = 1, #bProj do
+      if count >= budget then break end
+      local bp = bProj[i]
+      if bp and bp.x and bp.y then
+        local ret = bp.isReturning == true
+        pushLight(bp.x, bp.y, 92, ret and 1.0 or 0.18, ret and 0.32 or 0.88, ret and 0.38 or 0.90, 0.42)
+      end
+    end
+  end
+
+  local eBullets = world.enemyBullets
+  if eBullets then
+    for i = 1, #eBullets do
+      if count >= budget then break end
+      local eb = eBullets[i]
+      if eb and eb.x and eb.y then
+        local cr, cg, cb = parseHex(eb.color, 1.0, 0.36, 0.48)
+        pushLight(eb.x, eb.y, max(54, (eb.radius or 6) * 8.5), cr, cg, cb, 0.30)
+      end
+    end
+  end
+
+  local gems = world.gems
+  if gems then
+    for i = 1, #gems do
+      if count >= budget then break end
+      local g = gems[i]
+      if g and g.x and g.y then
+        if g.isSuper then
+          pushLight(g.x, g.y + (g.z or 0), 82, 0.88, 0.38, 1.0, 0.38)
+        elseif g.tier == 3 then
+          pushLight(g.x, g.y + (g.z or 0), 58, 1.0, 0.84, 0.28, 0.26)
+        end
+      end
+    end
+  end
+
+  lastLightCount = count
+end
+
+function M.render(world, player, cam, frameCount, postfx)
+  if not ready or not world or not cam or not postfx or not postfx.isCapturingWorld or not postfx.isCapturingWorld() then
+    return
+  end
+  local curScene = postfx.getSceneCanvas()
+  if not curScene then return end
+
+  local lg = love.graphics
+  local fc = frameCount or 0
+  local lw, lh = ensureLightCanvas(cam.viewW, cam.viewH)
+  local pw, ph = postfx.getCapturePixelDimensions()
+  local targetLit = ensureLitCanvas(pw, ph, curScene)
+
+  collectLights(world, player, cam, fc)
+
+  -- Pass 1: Render additive lightmap at half resolution (1 single SpriteBatch draw call)
+  lg.push("all")
+  lg.setShader()
+  lg.setCanvas(lightCanvas)
+  lg.clear(0, 0, 0, 1)
+  lg.origin()
+  lg.scale(lw / max(1, cam.viewW), lh / max(1, cam.viewH))
+  lg.scale(cam.zoom, cam.zoom)
+  local rx, ry = cam.getLatchedRenderOffset()
+  lg.translate(rx, ry)
+  lg.setBlendMode("add", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  if lastLightCount > 0 then
+    lg.draw(lightBatch)
+  end
+  lg.pop()
+
+  -- Pass 2: Composite ambient sky + additive lightmap over sceneCanvas -> targetLit (zero-copy swap)
+  local ar, ag, ab, sr, sg, sb, dx, dy, skyGrad, litBoost, contrast, sat = M.getActiveLightingParams()
+  ambVec[1], ambVec[2], ambVec[3] = ar, ag, ab
+  skyTintVec[1], skyTintVec[2], skyTintVec[3] = sr, sg, sb
+  skyDirVec[1], skyDirVec[2] = dx, dy
+
+  lg.push("all")
+  lg.setCanvas({ targetLit, stencil = true })
+  lg.clear(0, 0, 0, 1)
+  lg.origin()
+  lg.setBlendMode("replace", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.setShader(compShader)
+  compShader:send("u_lightMap", lightCanvas)
+  compShader:send("u_ambientColor", ambVec)
+  compShader:send("u_skyTint", skyTintVec)
+  compShader:send("u_skyDir", skyDirVec)
+  compShader:send("u_skyGrad", skyGrad)
+  compShader:send("u_litBoost", litBoost)
+  compShader:send("u_contrast", contrast)
+  compShader:send("u_saturation", sat)
+  lg.draw(curScene, 0, 0)
+  lg.setShader()
+  lg.pop()
+
+  local prevScene = postfx.swapSceneCanvas(targetLit)
+  if prevScene then
+    litCanvas = prevScene
+  end
+end
+
+-- Self-contained unit smoke test (avoids adding LuaJIT upvalues to main.lua)
+function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
+  local lg = love.graphics
+  local worldMod = require("src.state.world")
+  local playerMod = require("src.entities.player")
+  local spawner = require("src.entities.spawner")
+  local combat = require("src.systems.combat")
+  local vg = require("src.render.vg")
+  local prevC = lg.getCanvas()
+  local testC = nil
+  local ok, err = pcall(function()
+    assert(ready == true, "lightingSystem must be initialized and ready")
+    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
+    for _, t in ipairs(expected) do
+      local prof = BIOME_PROFILES[t]
+      assert(prof and prof.ambient and prof.skyTint and prof.skyDir and prof.litBoost, "Missing lighting profile for biome " .. t)
+    end
+
+    testC = lg.newCanvas(640, 360, { msaa = 0, dpiscale = 1 })
+    local qCam = {
+      x = -320, y = -180, viewW = 640, viewH = 360, camViewW = 640, camViewH = 360, zoom = 1.0, baseZoom = 1.0,
+      getLatchedRenderOffset = function() return 320, 180 end,
+    }
+    graphicsQuality.setVisualQuality("high")
+
+    -- Case 1: CEMETERY + Blood Altar + Fire puddle + Chest
+    local w1 = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    playerMod.reset("KNIGHT")
+    playerMod.player.auraLvl = 2
+    playerMod.player.orbitals = 2
+    w1.activeBloodAltar = { x = 120, y = -20, state = "ACTIVE", ritualRadius = 190, fadeAlpha = 1.0 }
+    w1.acidPuddles = { { x = -60, y = 40, radius = 38, isFire = true, life = 180, maxLife = 220 } }
+    w1.chests = { { x = -110, y = -40, z = 0, tier = "BOSS", isGoldChest = true, pulseOffset = 0 } }
+    environment.setThemeImmediate("CEMETERY")
+
+    lg.setCanvas({ testC, stencil = true })
+    lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for CEMETERY")
+    local beforeSwap = postfx.getSceneCanvas()
+    assert(worldPipeline.runLightingPass(w1, playerMod.player, qCam, 30) == true, "CEMETERY lighting pass must execute")
+    assert(lightCanvas ~= nil and lastLightCount >= 5, "Expected lightCanvas and >=5 lights in CEMETERY, got " .. tostring(lastLightCount))
+    assert(postfx.getSceneCanvas() ~= beforeSwap, "lighting pass must swap sceneCanvas")
+    assert(lg.getCanvas() == postfx.getSceneCanvas(), "worldPipeline must restore swapped sceneCanvas for Stage C")
+    assert(lg.getShader() == nil, "Shader leak after CEMETERY lighting pass")
+    local bm1 = lg.getBlendMode()
+    assert(bm1 == "alpha", "Blend leak after CEMETERY lighting pass: " .. tostring(bm1))
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+    assert(lg.getShader() == nil, "Shader leak after endWorldCaptureAndDraw")
+
+    -- Case 2: ABYSS + Boss 4 (ping-pong swap back)
+    local w2 = worldMod.new({ arenaTheme = "ABYSS", sandboxMode = true })
+    local b4 = spawner.spawnBoss(w2, playerMod.player, 4, nil, qCam, combat)
+    b4.arenaCenterX, b4.arenaCenterY = 0, 0
+    environment.setThemeImmediate("ABYSS")
+
+    lg.setCanvas({ testC, stencil = true })
+    lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for ABYSS")
+    assert(worldPipeline.runLightingPass(w2, playerMod.player, qCam, 60) == true, "ABYSS lighting pass must execute")
+    assert(lastLightCount >= 3, "Expected >=3 lights in ABYSS boss fight, got " .. tostring(lastLightCount))
+    postfx.endWorldCaptureAndDraw(640, 360, "pause")
+    assert(lg.getShader() == nil and math.abs(vg.getAlpha() - 1) < 1e-4, "State leak after ABYSS stasis blur")
+  end)
+  lg.setShader()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  vg.reset()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  if testC then testC:release() end
+  postfx.onLowMemory()
+  M.onLowMemory()
+  graphicsQuality.setVisualQuality("medium")
+  environment.setThemeImmediate("CEMETERY")
+  if not ok then print("[UNIT PHASE5 LIGHTING ERR]", tostring(err)) end
+  return ok
+end
+
+return M
