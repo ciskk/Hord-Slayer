@@ -663,21 +663,6 @@ local function drawSimpleHeroShadow(cx, cy, heroKey, facing, heroScale, pose, sk
   vg.setFillGradient(nil)
   vg.pop()
 
-  -- Weapon tip contact shadow for Knight hammer grounding on pedestal step
-  if heroKey == "KNIGHT" and not isCombat then
-    local tipX = originX + facing * 7.8 * heroScale
-    local tipY = soleY + 1.1 * heroScale
-    local tipGrad = vg.radialGradientCompiled(0, 0, 0, 0, 0, 1, SHADOW_BODY_STOPS)
-    vg.push()
-    vg.translate(tipX, tipY)
-    vg.scale(math_floor(heroScale * 4.4 + 0.5), math_floor(heroScale * 1.25 + 0.5))
-    vg.mulAlpha(0.58)
-    vg.setFillGradient(tipGrad)
-    vg.fillCircle(0, 0, 1, 20)
-    vg.setFillGradient(nil)
-    vg.pop()
-  end
-
   local midX = (footLX + footRX) * 0.5
   local bridgeRx = math_max(math_abs(footRX - footLX) * 0.72, heroScale * 3.8)
   local bridgeRy = math_floor(heroScale * 1.6 + 0.5)
@@ -825,12 +810,12 @@ local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCach
   vg.scale(facing, 1)
 
   if heroKey == "KNIGHT" then
-    local slamFrame = 18
+    local slamFrame = 22
     local impactProg = math_max(0, math_min(1, (t - slamFrame) / 28))
     if t < slamFrame then
       local windupT = t / slamFrame
       vg.push()
-      vg.translate(20 * scale, 22 * scale)
+      vg.translate(26 * scale, 16 * scale)
       vg.scale(1, 0.45)
       vg.setStrokeColor(241/255, 196/255, 15/255, windupT * 0.75)
       vg.setLineWidth(2.2)
@@ -840,14 +825,14 @@ local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCach
       local cd = crackCache or groundCracks.generateGroundCracks(0.15, 36 * scale, 2, false)
       local alpha = 1 - impactProg
       vg.push()
-      vg.translate(20 * scale, 22 * scale)
+      vg.translate(26 * scale, 16 * scale)
       vg.scale(1, 0.55)
       groundCracks.drawDetailedGroundCracks(cd, impactProg, alpha, 0.65)
       vg.pop()
       -- Subtle golden impact pulse around epicenter
       if alpha > 0.05 then
         vg.push()
-        vg.translate(20 * scale, 22 * scale)
+        vg.translate(26 * scale, 16 * scale)
         vg.scale(1, 0.45)
         vg.setStrokeColor(241/255, 196/255, 15/255, alpha * 0.8)
         vg.setLineWidth(2.2)
