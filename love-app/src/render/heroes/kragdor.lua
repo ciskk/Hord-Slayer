@@ -250,6 +250,178 @@ local function drawBarbarianArm(sx, sy, hx, hy, poleX, poleY, isFront, cols, isB
   return ux2, uy2
 end
 
+-- Upper-arm pass (deltoid -> bicep -> elbow) so shoulder armor/fur can cleanly drape OVER the deltoid.
+local function drawBarbarianUpperArm(sx, sy, ex, ey, isFront, cols, isBerserk, tFrame)
+  local skinFill = isFront and cols.skin or cols.skinShadow
+  local skinHi = isFront and cols.skinHigh or cols.skin
+  local skinSh = "#522510"
+  local skinMidSh = "#7d3d1e"
+
+  local ux1, uy1, nx1, ny1, len1 = segLitNormal(sx, sy, ex, ey)
+  local rSh = isFront and 2.55 or 2.35
+  local wBicep = isFront and 2.25 or 2.05
+  local wElbow = isFront and 1.85 or 1.70
+  local outline = 0.40
+
+  -- Outer contour
+  vg.setFillColor(skinSh)
+  vg.fillCircle(sx, sy, rSh + outline, 12)
+  if len1 > 0.25 then
+    fillOrientedSeg(sx, sy, ex, ey, wBicep + outline, wElbow + outline, nx1, ny1)
+  end
+  vg.fillCircle(ex, ey, wElbow + outline, 10)
+
+  -- Muscle fill
+  vg.setFillColor(skinFill)
+  vg.fillCircle(sx, sy, rSh, 12)
+  if len1 > 0.25 then
+    fillOrientedSeg(sx, sy, ex, ey, wBicep, wElbow, nx1, ny1)
+  end
+  vg.fillCircle(ex, ey, wElbow, 10)
+
+  -- Fixed directional light & shadow
+  vg.setFillColor(skinHi)
+  vg.fillEllipse(sx + LIGHT_X * 0.72, sy + LIGHT_Y * 0.72, rSh * 0.56, rSh * 0.36, -0.25, 10)
+  if len1 > 0.25 then
+    vg.setFillColor(skinHi)
+    armSegPts[1][1], armSegPts[1][2] = sx + nx1 * wBicep, sy + ny1 * wBicep
+    armSegPts[2][1], armSegPts[2][2] = ex + nx1 * wElbow, ey + ny1 * wElbow
+    armSegPts[3][1], armSegPts[3][2] = ex + nx1 * (wElbow * 0.14), ey + ny1 * (wElbow * 0.14)
+    armSegPts[4][1], armSegPts[4][2] = sx + nx1 * (wBicep * 0.14), sy + ny1 * (wBicep * 0.14)
+    vg.fillPolygon(armSegPts)
+
+    vg.setFillColor(skinMidSh)
+    armSegPts[1][1], armSegPts[1][2] = sx - nx1 * (wBicep * 0.45), sy - ny1 * (wBicep * 0.45)
+    armSegPts[2][1], armSegPts[2][2] = ex - nx1 * (wElbow * 0.45), ey - ny1 * (wElbow * 0.45)
+    armSegPts[3][1], armSegPts[3][2] = ex - nx1 * wElbow, ey - ny1 * wElbow
+    armSegPts[4][1], armSegPts[4][2] = sx - nx1 * wBicep, sy - ny1 * wBicep
+    vg.fillPolygon(armSegPts)
+  end
+
+  -- Berserk glowing vein / rune mark along bicep
+  if isBerserk and len1 > 0.5 then
+    local pulse = 0.65 + 0.3 * math_sin(tFrame * 0.22)
+    vg.setStrokeColor(1.0, 210 / 255, 145 / 255, pulse)
+    vg.setLineWidth(0.70)
+    vg.setLineCap("round")
+    vg.beginPath()
+    vg.moveTo(sx + ux1 * (len1 * 0.24), sy + uy1 * (len1 * 0.24))
+    vg.lineTo(sx + ux1 * (len1 * 0.56) + nx1 * 0.42, sy + uy1 * (len1 * 0.56) + ny1 * 0.42)
+    vg.lineTo(sx + ux1 * (len1 * 0.84), sy + uy1 * (len1 * 0.84))
+    vg.stroke()
+  end
+end
+
+-- Forearm pass (seamless elbow join + riveted Nordic bracer + optional fist).
+local function drawBarbarianForearm(ex, ey, hx, hy, isFront, cols, isDetailed, deferFist)
+  local skinFill = isFront and cols.skin or cols.skinShadow
+  local skinHi = isFront and cols.skinHigh or cols.skin
+  local skinSh = "#522510"
+
+  local ux2, uy2, nx2, ny2, len2 = segLitNormal(ex, ey, hx, hy)
+  local wElbow = isFront and 1.85 or 1.70
+  local wWrist = isFront and 1.55 or 1.42
+  local outline = 0.40
+
+  -- Start outline slightly past elbow center so no dark seam cuts across the joint
+  if len2 > 0.6 then
+    vg.setFillColor(skinSh)
+    fillOrientedSeg(ex + ux2 * 0.55, ey + uy2 * 0.55, hx, hy, wElbow + outline, wWrist + outline, nx2, ny2)
+  end
+
+  -- Seamless elbow & forearm fill
+  vg.setFillColor(skinFill)
+  vg.fillCircle(ex, ey, wElbow, 10)
+  if len2 > 0.25 then
+    fillOrientedSeg(ex, ey, hx, hy, wElbow, wWrist, nx2, ny2)
+  end
+
+  -- Fixed directional highlight
+  if len2 > 0.25 then
+    vg.setFillColor(skinHi)
+    armSegPts[1][1], armSegPts[1][2] = ex + nx2 * wElbow, ey + ny2 * wElbow
+    armSegPts[2][1], armSegPts[2][2] = hx + nx2 * wWrist, hy + ny2 * wWrist
+    armSegPts[3][1], armSegPts[3][2] = hx + nx2 * (wWrist * 0.2), hy + ny2 * (wWrist * 0.2)
+    armSegPts[4][1], armSegPts[4][2] = ex + nx2 * (wElbow * 0.2), ey + ny2 * (wElbow * 0.2)
+    vg.fillPolygon(armSegPts)
+  end
+
+  -- Nordic riveted leather & iron bracer (26%..82% of forearm)
+  if len2 > 0.8 then
+    local bx0, by0 = ex + ux2 * (len2 * 0.26), ey + uy2 * (len2 * 0.26)
+    local bx1, by1 = ex + ux2 * (len2 * 0.82), ey + uy2 * (len2 * 0.82)
+    vg.setFillColor("#0f0906")
+    fillOrientedSeg(bx0, by0, bx1, by1, 2.28, 2.18, nx2, ny2)
+    vg.setFillColor(cols.leatherDark)
+    fillOrientedSeg(bx0, by0, bx1, by1, 1.98, 1.88, nx2, ny2)
+    vg.setFillColor(cols.leatherLight)
+    armSegPts[1][1], armSegPts[1][2] = bx0 + nx2 * 1.92, by0 + ny2 * 1.92
+    armSegPts[2][1], armSegPts[2][2] = bx1 + nx2 * 1.82, by1 + ny2 * 1.82
+    armSegPts[3][1], armSegPts[3][2] = bx1 + nx2 * 0.45, by1 + ny2 * 0.45
+    armSegPts[4][1], armSegPts[4][2] = bx0 + nx2 * 0.45, by0 + ny2 * 0.45
+    vg.fillPolygon(armSegPts)
+
+    local px0, py0 = ex + ux2 * (len2 * 0.36), ey + uy2 * (len2 * 0.36)
+    local px1, py1 = ex + ux2 * (len2 * 0.72), ey + uy2 * (len2 * 0.72)
+    vg.setFillColor(cols.iron)
+    fillOrientedSeg(px0, py0, px1, py1, 1.12, 1.06, nx2, ny2)
+    vg.setFillColor(cols.axeSteelLight)
+    armSegPts[1][1], armSegPts[1][2] = px0 + nx2 * 1.08, py0 + ny2 * 1.08
+    armSegPts[2][1], armSegPts[2][2] = px1 + nx2 * 1.02, py1 + ny2 * 1.02
+    armSegPts[3][1], armSegPts[3][2] = px1 + nx2 * 0.12, py1 + ny2 * 0.12
+    armSegPts[4][1], armSegPts[4][2] = px0 + nx2 * 0.12, py0 + ny2 * 0.12
+    vg.fillPolygon(armSegPts)
+
+    vg.setFillColor(cols.brass)
+    vg.fillCircle(px0 + (px1 - px0) * 0.22, py0 + (py1 - py0) * 0.22, 0.38, 6)
+    vg.fillCircle(px1 - (px1 - px0) * 0.22, py1 - (py1 - py0) * 0.22, 0.38, 6)
+  end
+
+  if not deferFist then
+    drawBarbarianFist(hx, hy, ux2, uy2, isFront, cols, isDetailed)
+  end
+  return ux2, uy2
+end
+
+-- Right wolf-fur shoulder mantle draping strictly over +X deltoid (starts at x=7.6, clear of beard max x=7.4)
+local function drawRightFurShoulderCap(bob, hideMaterial, furHigh, furLight)
+  vg.setFillGradient(hideMaterial)
+  vg.beginPath()
+  vg.moveTo(7.6, -7.8 + bob)
+  vg.lineTo(9.2, -8.6 + bob)
+  vg.lineTo(12.6, -6.2 + bob)
+  vg.lineTo(13.3, -3.4 + bob)
+  vg.lineTo(11.9, -2.0 + bob)
+  vg.lineTo(10.3, -3.1 + bob)
+  vg.lineTo(8.7, -2.5 + bob)
+  vg.lineTo(7.6, -4.1 + bob)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor("#211612")
+  vg.setLineWidth(0.55)
+  vg.stroke()
+
+  vg.setFillColor(furHigh)
+  vg.beginPath()
+  vg.moveTo(7.8, -7.4 + bob)
+  vg.lineTo(9.2, -8.0 + bob)
+  vg.lineTo(11.8, -6.0 + bob)
+  vg.lineTo(12.2, -3.8 + bob)
+  vg.lineTo(10.6, -4.7 + bob)
+  vg.lineTo(8.8, -4.0 + bob)
+  vg.lineTo(7.8, -5.4 + bob)
+  vg.closePath()
+  vg.fill()
+
+  vg.setStrokeColor(furLight)
+  vg.setLineWidth(0.42)
+  vg.beginPath()
+  vg.moveTo(8.6, -6.4 + bob); vg.lineTo(9.2, -3.8 + bob)
+  vg.moveTo(10.2, -6.2 + bob); vg.lineTo(11.0, -3.4 + bob)
+  vg.moveTo(11.6, -5.6 + bob); vg.lineTo(12.4, -3.3 + bob)
+  vg.stroke()
+end
+
 -- Golden-ivory throw smear arc behind the swinging Skeggöx cutting edge (zero allocations)
 local function drawThrowSmear(rHandX, rHandY, currentAxeAng, progress, isEvolved, isBerserk)
   if progress < 0.48 or progress > 0.66 then return end
@@ -983,14 +1155,9 @@ function M.draw(charDef, state, opts)
   vg.stroke()
   mat.skinGem(0, 6.1 + bob, 1.45, "#69402a", "#f0d394", brassCol)
 
-  -- 7 & 8. Left arm & beast-skull pauldron (swap order during roar so raised left arm stays 100% visible!)
-  if pose.roarLift > 0.15 then
-    drawSkullPauldron(bob, pose.roarLift, leatherDark, boneDark, boneCol, boneLight, isDetailed)
-    drawBarbarianArm(-10.2, -3.2 + bob, pose.lhx, pose.lhy + bob, pose.lpx, pose.lpy + bob, false, armCols, isBerserk, isDetailed, tFrame, false)
-  else
-    drawBarbarianArm(-10.2, -3.2 + bob, pose.lhx, pose.lhy + bob, pose.lpx, pose.lpy + bob, false, armCols, isBerserk, isDetailed, tFrame, false)
-    drawSkullPauldron(bob, pose.roarLift, leatherDark, boneDark, boneCol, boneLight, isDetailed)
-  end
+  -- 7 & 8. Left arm & beast-skull pauldron (skull pauldron always drapes OVER the -X deltoid)
+  drawBarbarianArm(-10.2, -3.2 + bob, pose.lhx, pose.lhy + bob, pose.lpx, pose.lpy + bob, false, armCols, isBerserk, isDetailed, tFrame, false)
+  drawSkullPauldron(bob, pose.roarLift, leatherDark, boneDark, boneCol, boneLight, isDetailed)
 
   -- 9. Organic savage wolf-fur collar hugging trapezius & shoulders
   vg.setFillGradient(hideMaterial)
@@ -1004,8 +1171,8 @@ function M.draw(charDef, state, opts)
   vg.lineTo(3.6, -3.7 + bob)
   vg.lineTo(6.4, -2.2 + bob)
   vg.lineTo(8.8, -4.2 + bob)
-  vg.lineTo(11.6, -3.1 + bob)
-  vg.lineTo(12.2, -5.8 + bob)
+  vg.lineTo(12.0, -3.1 + bob)
+  vg.lineTo(12.6, -5.8 + bob)
   vg.lineTo(9.0, -8.8 + bob)
   vg.quadraticCurveTo(0, -6.4 + bob, -9.2, -8.8 + bob)
   vg.closePath()
@@ -1277,10 +1444,13 @@ function M.draw(charDef, state, opts)
     vg.pop()
   end
 
-  -- 14. Right (front) articulated IK arm + held Skeggöx + throw smear + release wind ring + fist over grip!
+  -- 14. Right (front) articulated IK arm split around wolf-fur shoulder cap + held Skeggöx + smear + wind ring + fist!
   local rHandX = pose.rhx
   local rHandY = pose.rhy + bob
-  local rUx, rUy = drawBarbarianArm(10.2, -3.2 + bob, rHandX, rHandY, pose.rpx, pose.rpy + bob, true, armCols, isBerserk, isDetailed, tFrame, pose.holdAxeInHand)
+  local rEx, rEy = solveElbowToward(10.2, -3.2 + bob, rHandX, rHandY, ARM_L1, ARM_L2, pose.rpx, pose.rpy + bob)
+  drawBarbarianUpperArm(10.2, -3.2 + bob, rEx, rEy, true, armCols, isBerserk, tFrame)
+  drawRightFurShoulderCap(bob, hideMaterial, furHigh, furLight)
+  local rUx, rUy = drawBarbarianForearm(rEx, rEy, rHandX, rHandY, true, armCols, isDetailed, pose.holdAxeInHand)
   if pose.activeThrowP >= 0.48 and pose.activeThrowP <= 0.66 then
     drawThrowSmear(rHandX, rHandY, pose.heldAxeAngle, pose.activeThrowP, isEvolvedAxe, isBerserk)
   end

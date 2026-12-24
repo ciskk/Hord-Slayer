@@ -112,6 +112,9 @@ local player = {
   axeRadiusCount = 0,
   axeHitCount = 0,
   axeBossHealCd = 0,
+  axeDrawTimer = 0,
+  axeDrawMax = 58,
+  axeDrawSfxPlayed = false,
   evolvedAxe = false,
   auraLvl = 0,
   auraTimer = 0,
@@ -701,6 +704,9 @@ function M.reset(heroKey, opts)
   player.axeRadiusCount = 0
   player.axeHitCount = 0
   player.axeBossHealCd = 0
+  player.axeDrawTimer = 0
+  player.axeDrawMax = 58
+  player.axeDrawSfxPlayed = false
 
   player.weapons = {}
   local sw = c.startingWeapon or "HAMMER"
@@ -1273,6 +1279,10 @@ function M.triggerSkill(opts, cam, inputState, audioMod, bullets, enemies)
 
   elseif selectedHeroKey == "BARBARIAN" then
     player.berserkTimer = kragdorUlt.CFG.duration
+    if (player.axeDrawTimer or 0) > 0 then
+      player.axeDrawTimer = 0
+      player.axeDrawSfxPlayed = true
+    end
     player.kragdorRoarPending = true
     player.roarOriginX = player.x
     player.roarOriginY = player.y
@@ -1513,8 +1523,25 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
     player.auraTickFlash = math_max(0, player.auraTickFlash - 0.08 * dt60)
   end
   if player.axeCount > 0 then
-    local spin = (player.axeSpinSpeed or 0.085) * ((player.berserkTimer > 0) and 2.0 or 1.0)
-    player.axeAngle = (player.axeAngle - spin * dt60) % TAU
+    if selectedHeroKey == "BARBARIAN" and (player.axeDrawTimer or 0) > 0 then
+      local drawMax = math_max(1, player.axeDrawMax or 58)
+      player.axeDrawTimer = math_max(0, player.axeDrawTimer - dt60)
+      local drawP = 1 - (player.axeDrawTimer / drawMax)
+      if drawP < 0.60 then
+        player.axeAngle = (player.facing >= 0) and 0 or math_pi
+      else
+        if not player.axeDrawSfxPlayed then
+          player.axeDrawSfxPlayed = true
+          player.axeAngle = (player.facing >= 0) and 0 or math_pi
+          safePlaySfx(audioMod, "axe_cleave")
+        end
+        local spin = (player.axeSpinSpeed or 0.085) * ((player.berserkTimer > 0) and 2.0 or 1.0)
+        player.axeAngle = (player.axeAngle - spin * dt60) % TAU
+      end
+    else
+      local spin = (player.axeSpinSpeed or 0.085) * ((player.berserkTimer > 0) and 2.0 or 1.0)
+      player.axeAngle = (player.axeAngle - spin * dt60) % TAU
+    end
   end
 
   if (player.soulSpeedBuffTimer or 0) > 0 then player.soulSpeedBuffTimer = math_max(0, player.soulSpeedBuffTimer - dt60) end

@@ -68,6 +68,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_altar_kragdor_draw",
   "v1_altar_kragdor_power",
   "v1_altar_kragdor_mobile",
+  "v1_gameplay_kragdor_draw",
 }
 
 local PARITY_SET = {}
@@ -1020,6 +1021,24 @@ function qa.setupParityScene(scene, deps)
     end
     return true
 
+  elseif scene == "v1_gameplay_kragdor_draw" then
+    deps.startNewMatch("BARBARIAN", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true, playAxeDraw = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 1; world.seconds = 1; world.waveLevel = 1; world.kills = 0
+    p.hp = p.maxHp
+    p.facing = 1
+    p.axeDrawMax = 58
+    p.axeDrawTimer = math.floor(58 * (1 - 0.45))
+    p.axeAngle = 0
+    for i = 1, 6 do
+      local a = (i / 6) * TAU + 0.35
+      local dist = 135 + (i % 2) * 45
+      spawner.spawnEnemy(world, worldMod, "ZOMBIE", cos(a) * dist, sin(a) * dist)
+    end
+    world.grid:rebuild(world.enemies)
+    return true
+
   elseif scene == "v1_gameplay_kael_ult" then
     deps.startNewMatch("ROGUE", { theme = "DESERT", sandboxMode = true, noInitialWave = true, noMeta = true })
     local world = deps.getWorld()
@@ -1753,6 +1772,18 @@ function qa.stepParityScript(scene, frame, deps)
     if p then p.iFrames = 999999; p.hp = p.maxHp end
     if frame == 32 and world then
       deps.playerMod.triggerSkill(nil, deps.cam, input, nil, world.bullets, world.enemies)
+    end
+  elseif scene == "v1_gameplay_kragdor_draw" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      p.axeDrawMax = 58
+      p.axeDrawTimer = 58 * (1 - 0.45)
+      p.axeAngle = 0
+    end
+    if deps.cam then
+      deps.cam.setZoom(deps.cam.baseZoom * 1.65)
+      if p then deps.cam.followTarget(p.x, p.y) end
     end
   elseif scene == "v1_gameplay_kael_ult" then
     input.x = math.cos(frame * 0.05) * 0.85

@@ -411,6 +411,18 @@ function M.updateSpinningAxes(world, player, dt60, audioMod, combat, onDeathFn)
 
   local count = player.evolvedAxe and 4 or (player.axeCount or 1)
   local effectiveRadius = player.axeRadius or 56
+  if (player.axeDrawTimer or 0) > 0 then
+    local drawMax = max(1, player.axeDrawMax or 58)
+    local drawP = 1 - (player.axeDrawTimer / drawMax)
+    if drawP < 0.60 then
+      return
+    elseif drawP < 0.86 then
+      local spU = (drawP - 0.60) / (0.86 - 0.60)
+      local spE = 1 - (1 - spU) ^ 3
+      local handR = min(effectiveRadius, 26.5)
+      effectiveRadius = handR + (effectiveRadius - handR) * spE
+    end
+  end
   local hitRadius = player.evolvedAxe and 28 or 22
   local ebList = world.enemyBullets
   local enemies = world.enemies

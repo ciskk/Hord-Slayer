@@ -196,6 +196,11 @@ local function startNewMatch(heroKey, opts)
     pOpts = { meta = progression.getMetaBonuses() }
   end
   playerMod.reset(heroKey or "KNIGHT", pOpts)
+  if (heroKey or "KNIGHT") == "BARBARIAN" and (opts.playIntro or opts.playAxeDraw) then
+    playerMod.player.axeDrawTimer = playerMod.player.axeDrawMax or 58
+    playerMod.player.axeDrawSfxPlayed = false
+    playerMod.player.axeAngle = (playerMod.player.facing >= 0) and 0 or math.pi
+  end
   world.worldProps = {}
   environment.clearBloodSplats()
   groundCracks.clearGroundCraters()
@@ -2092,6 +2097,28 @@ local function runUnitAssertions()
     playerRenderer.drawPlayerCharacter(mockEqP, "BARBARIAN", 30, {}, false, false, false, 0, 0)
     local tx2, ty2 = vg.transformPoint(10, 20)
     assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx2 - 10) < 1e-4 and math.abs(ty2 - 20) < 1e-4, "vg stack balanced after playerRenderer")
+
+    -- Kragdor match-start axe draw: balanced vg stack (pre- & post-release) + no axe damage before p=0.60
+    mockEqP.axeDrawMax = 58
+    mockEqP.axeDrawTimer = 58 * (1 - 0.45)
+    playerRenderer.drawPlayerEquipment(mockEqP, "BARBARIAN", 30, false, false, false)
+    playerRenderer.drawPlayerCharacter(mockEqP, "BARBARIAN", 30, {}, false, false, false, 0, 0)
+    mockEqP.axeDrawTimer = 58 * (1 - 0.72)
+    playerRenderer.drawPlayerEquipment(mockEqP, "BARBARIAN", 30, false, false, false)
+    playerRenderer.drawPlayerCharacter(mockEqP, "BARBARIAN", 30, {}, false, false, false, 0, 0)
+    local tx3, ty3 = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx3 - 10) < 1e-4 and math.abs(ty3 - 20) < 1e-4, "vg stack balanced after kragdor axe draw")
+    local drawDummyE = { x = 155, y = 120, hp = 100, maxHp = 100, radius = 14, dead = false, isTargetable = true, emergeTimer = 0, axeHitCd = 0 }
+    local drawTestW = {
+      enemies = { drawDummyE }, dyingEnemies = {}, bullets = {}, enemyBullets = {},
+      acidPuddles = {}, persistentAreas = {}, telegraphZones = {}, shockwaves = {},
+      voidVortices = {}, particles = {}, damageTexts = {},
+      grid = { getNeighborIndices = function() return { 1 }, 1 end }
+    }
+    mockEqP.damage = 40; mockEqP.critChance = 0; mockEqP.axeDrawTimer = 58 * (1 - 0.45); mockEqP.axeAngle = 0
+    weapons.updateSpinningAxes(drawTestW, mockEqP, 1.0, nil, combat, nil)
+    assert(drawDummyE.hp == 100, "spinning axe must not deal damage before release p=0.60")
+    mockEqP.axeDrawTimer = 0
 
     local mainSrc = love.filesystem.read("main.lua")
     local fnStart = mainSrc and mainSrc:find("local function drawWorldScene%(%)%s+cam%.applyWorldTransform%(%)", 1)

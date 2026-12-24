@@ -297,7 +297,35 @@ function M.drawPlayerOrbitals(player)
   end
 end
 
-function M.drawSpinningAxes(player, cCol)
+local BARBARIAN_DRAW_MAX = 58
+local BARBARIAN_RELEASE_P = 0.60
+local axeDrawStateScratch = {}
+
+function M.drawSpinningAxes(player, cCol, frameCount)
+  if player and (player.axeDrawTimer or 0) > 0 then
+    local drawMax = math_max(1, player.axeDrawMax or BARBARIAN_DRAW_MAX)
+    local drawP = math_max(0, math_min(1, 1 - (player.axeDrawTimer / drawMax)))
+    if drawP < BARBARIAN_RELEASE_P then
+      return
+    elseif drawP < 0.86 then
+      local spU = (drawP - BARBARIAN_RELEASE_P) / (0.86 - BARBARIAN_RELEASE_P)
+      local spE = 1 - (1 - spU) ^ 3
+      local fullR = player.axeRadius or 56
+      local handR = math_min(fullR, 26.5)
+      axeDrawStateScratch.x = player.x
+      axeDrawStateScratch.y = player.y
+      axeDrawStateScratch.axeCount = player.axeCount
+      axeDrawStateScratch.axeRadius = handR + (fullR - handR) * spE
+      axeDrawStateScratch.axeScale = player.axeScale
+      axeDrawStateScratch.axeAngle = player.axeAngle
+      axeDrawStateScratch.berserkTimer = player.berserkTimer
+      axeDrawStateScratch.evolvedAxe = player.evolvedAxe
+      axeDrawStateScratch.directVector = player.directVector
+      axeDrawStateScratch.tFrame = frameCount or 0
+      kragdorAxes.draw(axeDrawStateScratch, cCol)
+      return
+    end
+  end
   kragdorAxes.draw(player, cCol)
 end
 
@@ -314,7 +342,7 @@ function M.drawPlayerEquipment(player, heroKey, frameCount, matchIntroActive, is
   M.drawPlayerAura(player, frameCount)
   M.drawPlayerOrbitals(player)
   local charDef = heroIndex.getCharacter(heroKey)
-  M.drawSpinningAxes(player, charDef and charDef.color or {})
+  M.drawSpinningAxes(player, charDef and charDef.color or {}, frameCount)
 end
 
 local heroStateScratch = {}
@@ -393,8 +421,27 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   hs.x = player.x
   hs.y = player.y
   hs.facing = player.facing or 1
-  hs.showDorsalAxe = false
-  hs.isAxeOrbiting = (not isIntro) and (not deadOrDying) and ((player.axeCount or 0) > 0)
+  if heroKey == "BARBARIAN" then
+    if isIntro then
+      hs.showDorsalAxe = true
+      hs.isAxeOrbiting = false
+      hs.axeThrowProgress = nil
+    elseif (not deadOrDying) and (player.axeDrawTimer or 0) > 0 and (player.axeCount or 0) > 0 then
+      local drawMax = math_max(1, player.axeDrawMax or BARBARIAN_DRAW_MAX)
+      local drawP = math_max(0, math_min(1, 1 - (player.axeDrawTimer / drawMax)))
+      hs.axeThrowProgress = drawP
+      hs.showDorsalAxe = (drawP < 0.22)
+      hs.isAxeOrbiting = (drawP >= BARBARIAN_RELEASE_P)
+    else
+      hs.axeThrowProgress = nil
+      hs.showDorsalAxe = false
+      hs.isAxeOrbiting = (not deadOrDying) and ((player.axeCount or 0) > 0)
+    end
+  else
+    hs.axeThrowProgress = nil
+    hs.showDorsalAxe = false
+    hs.isAxeOrbiting = (not isIntro) and (not deadOrDying) and ((player.axeCount or 0) > 0)
+  end
   hs.axeAngle = player.axeAngle or 0
   hs.showShadow = showShadow
   hs.scale = 1
