@@ -840,23 +840,19 @@ function M.draw(charDef, state, opts)
   vg.closePath()
   vg.fill()
 
-  -- Subtle tapered nape tip
+  -- Subtle tapered nape tip & rim highlight
   vg.setFillColor(hairBase)
   vg.fillPolygon({
     { -5.6 - napeSway * 0.4, -7.2 + bob },
     { -6.1 - napeSway * 0.7, -5.8 + bob },
     { -4.4 - napeSway * 0.25, -6.3 + bob }
   })
-
-  -- Cheek-framing lock
-  vg.setFillColor(hairMid)
+  vg.setStrokeColor(hairHigh)
+  vg.setLineWidth(0.55)
   vg.beginPath()
-  vg.moveTo(-4.1, -12.0 + bob)
-  vg.quadraticCurveTo(-2.9, -8.2 + bob, -4.1, -5.0 + bob)
-  vg.lineTo(-2.3, -5.2 + bob)
-  vg.quadraticCurveTo(-1.3, -8.2 + bob, -2.3, -12.0 + bob)
-  vg.closePath()
-  vg.fill()
+  vg.moveTo(-5.3, -10.8 + bob)
+  vg.lineTo(-5.4 - napeSway * 0.4, -7.2 + bob)
+  vg.stroke()
 
   -- Sculpted convex triangular bangs
   vg.setFillColor(hairBase)
