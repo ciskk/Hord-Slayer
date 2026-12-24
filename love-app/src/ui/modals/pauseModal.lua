@@ -29,10 +29,13 @@ local langDropdownOpen = false
 -- Scroll states (for Pillars 2 & 3 and Mobile lists)
 local scrollArsenal = 0
 local scrollSynergies = 0
+local scrollSettings = 0
 local maxScrollArsenal = 0
 local maxScrollSynergies = 0
+local maxScrollSettings = 0
 local boundsArsenal = nil
 local boundsSynergies = nil
+local boundsSettings = nil
 local touchDrag = { active = false, target = nil, lastY = 0 }
 
 function M.open(world, audioMod)
@@ -43,6 +46,7 @@ function M.open(world, audioMod)
   langDropdownOpen = false
   scrollArsenal = 0
   scrollSynergies = 0
+  scrollSettings = 0
   if audioMod and audioMod.setFilterMode then audioMod.setFilterMode("stasis") end
   if audioMod and audioMod.play then audioMod.play("stasis_enter", 0.9, { noJitter = true }) end
 end
@@ -59,6 +63,7 @@ end
 function M.setTab(tab)
   activeTab = tab or "battle"
   langDropdownOpen = false
+  scrollSettings = 0
 end
 
 function M.getActiveTab()
@@ -86,11 +91,14 @@ function M.handleEscape()
   return false
 end
 
-function M.openHomeSettings()
+function M.openHomeSettings(opts)
   homeSettingsOpen = true
   langDropdownOpen = false
+  scrollSettings = 0
   openTime = 0
-  if audio and audio.play then audio.play("click", 0.75, { noJitter = true }) end
+  if not (opts and opts.noAudio) and audio and audio.play then
+    audio.play("click", 0.75, { noJitter = true })
+  end
 end
 
 function M.closeHomeSettings()
@@ -131,6 +139,9 @@ function M.wheelmoved(x, y, _dx, dy)
   elseif pointInRect(mx, my, boundsSynergies) then
     scrollSynergies = max(0, min(maxScrollSynergies, scrollSynergies + step))
     return true
+  elseif pointInRect(mx, my, boundsSettings) and maxScrollSettings > 2 and not langDropdownOpen then
+    scrollSettings = max(0, min(maxScrollSettings, scrollSettings + step))
+    return true
   end
   return false
 end
@@ -141,6 +152,9 @@ function M.touchpressed(_id, x, y)
     return true
   elseif pointInRect(x, y, boundsSynergies) then
     touchDrag.active = true; touchDrag.target = "synergies"; touchDrag.lastY = y
+    return true
+  elseif pointInRect(x, y, boundsSettings) and maxScrollSettings > 2 and not langDropdownOpen then
+    touchDrag.active = true; touchDrag.target = "settings"; touchDrag.lastY = y
     return true
   end
   return false
@@ -155,6 +169,9 @@ function M.touchmoved(_id, _x, y)
     return true
   elseif touchDrag.target == "synergies" then
     scrollSynergies = max(0, min(maxScrollSynergies, scrollSynergies + dy))
+    return true
+  elseif touchDrag.target == "settings" then
+    scrollSettings = max(0, min(maxScrollSettings, scrollSettings + dy))
     return true
   end
   return false
@@ -480,90 +497,143 @@ local function drawSettingsGrid(bx, by, bw, bh, isMobile, viewW, viewH)
     scale = string.format("%.2f", scaleF):gsub("%.", ","),
   })
 
+  local curVis = graphicsQuality.getVisualQuality()
+  local curRes = graphicsQuality.getResolution()
+  local visTipKey = (curVis == "low") and "match.settings.qualityLowTip"
+    or ((curVis == "high") and "match.settings.qualityHighTip" or "match.settings.qualityMediumTip")
+  local visTipTxt = i18n.t(visTipKey)
+
   if isMobile then
-    local cardH = min(bh, 412)
+    local contentH = 372
+    local cardH = min(bh, contentH + 20)
     lg.setColor(0.035, 0.048, 0.085, 0.92)
     lg.rectangle("fill", bx, by, bw, cardH, 12, 12)
     lg.setColor(0.24, 0.32, 0.44, 0.55)
     lg.setLineWidth(1.0)
     lg.rectangle("line", bx, by, bw, cardH, 12, 12)
 
-    local pad = 12
+    boundsSettings = { x = bx, y = by, w = bw, h = cardH }
+    maxScrollSettings = max(0, contentH - (cardH - 20))
+    scrollSettings = max(0, min(scrollSettings, maxScrollSettings))
+
+    local useScissor = (maxScrollSettings > 2 and not langDropdownOpen)
+    local prevSx, prevSy, prevSw, prevSh
+    if useScissor then
+      prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+      lg.setScissor(bx + 2, by + 6, bw - 4, cardH - 12)
+    end
+
+    local pad = 10
     local innerW = bw - pad * 2
-    local py = by + 12
+    local py = by + 10 - (useScissor and scrollSettings or 0)
 
     -- 1. Volume Card
     lg.setColor(0.045, 0.06, 0.105, 0.94)
-    lg.rectangle("fill", bx + pad, py, innerW, 68, 8, 8)
+    lg.rectangle("fill", bx + pad, py, innerW, 62, 8, 8)
     lg.setColor(0.24, 0.30, 0.42, 0.5)
-    lg.rectangle("line", bx + pad, py, innerW, 68, 8, 8)
-    modalWidgets.drawSpeakerIcon(bx + pad + 16, py + 20, 13, C.cyan, 0.95)
+    lg.rectangle("line", bx + pad, py, innerW, 62, 8, 8)
+    modalWidgets.drawSpeakerIcon(bx + pad + 16, py + 18, 13, C.cyan, 0.95)
     lg.setFont(theme.font("cinzel", 10.5))
     lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
-    lg.print(theme.utf8Upper(i18n.t("match.settings.volume")), bx + pad + 30, py + 13)
+    lg.print(theme.utf8Upper(i18n.t("match.settings.volume")), bx + pad + 30, py + 11)
     lg.setFont(theme.font("outfit", 11))
     lg.setColor(C.cyan[1], C.cyan[2], C.cyan[3], 1)
-    lg.printf(isMuted and "MUDO" or (floor(curVol * 100 + 0.5) .. "%"), bx + pad, py + 13, innerW - 12, "right")
-    widgets.drawSlider("pause_vol_m", bx + pad + 12, py + 36, innerW - 24, 22, curVol, 0, 1, function(v)
+    lg.printf(isMuted and "MUDO" or (floor(curVol * 100 + 0.5) .. "%"), bx + pad, py + 11, innerW - 12, "right")
+    widgets.drawSlider("pause_vol_m", bx + pad + 12, py + 32, innerW - 24, 22, curVol, 0, 1, function(v)
       audio.setVolume(v)
       progression.setSetting("volume", v, true)
     end, C.cyan, function() progression.flush() end)
-    py = py + 76
+    py = py + 68
 
-    -- 2. Resolution Card + live DPR line
+    -- 2. Graphics Quality Card (Baixo / Médio / Alto)
     lg.setColor(0.045, 0.06, 0.105, 0.94)
-    lg.rectangle("fill", bx + pad, py, innerW, 96, 8, 8)
+    lg.rectangle("fill", bx + pad, py, innerW, 88, 8, 8)
     lg.setColor(0.24, 0.30, 0.42, 0.5)
-    lg.rectangle("line", bx + pad, py, innerW, 96, 8, 8)
-    lg.setFont(theme.font("cinzel", 10.5))
-    lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
-    lg.print(theme.utf8Upper(i18n.t("match.settings.resolution")), bx + pad + 14, py + 12)
-    local qOpts = {
-      { id = "native",      lbl = "• " .. theme.utf8Upper(i18n.t("match.settings.native")) },
-      { id = "high",        lbl = "• " .. theme.utf8Upper(i18n.t("match.settings.high")) },
-      { id = "performance", lbl = "• " .. theme.utf8Upper(i18n.t("match.settings.performance")) },
+    lg.rectangle("line", bx + pad, py, innerW, 88, 8, 8)
+    lg.setFont(theme.font("cinzel", 10))
+    lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+    lg.print(theme.utf8Upper(i18n.t("match.settings.quality")), bx + pad + 12, py + 10)
+    local vOpts = {
+      { id = "low",    lbl = theme.utf8Upper(i18n.t("match.settings.qualityLow")) },
+      { id = "medium", lbl = theme.utf8Upper(i18n.t("match.settings.qualityMedium")) },
+      { id = "high",   lbl = theme.utf8Upper(i18n.t("match.settings.qualityHigh")) },
     }
-    local qw = (innerW - 24) / 3
+    local vGap = 4
+    local vw = (innerW - 20 - vGap * 2) / 3
+    for idx, vo in ipairs(vOpts) do
+      local active = (curVis == vo.id)
+      drawCyanTab("pm_v_" .. vo.id, bx + pad + 10 + (idx - 1) * (vw + vGap), py + 30, vw, 32, vo.lbl, active, 9, function()
+        graphicsQuality.setVisualQuality(vo.id)
+        progression.setSetting("visualQuality", vo.id)
+      end)
+    end
+    lg.setFont(theme.font("outfit", 8.5))
+    lg.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.92)
+    lg.printf(visTipTxt, bx + pad + 8, py + 66, innerW - 16, "center")
+    py = py + 94
+
+    -- 3. Resolution Card + live DPR line
+    lg.setColor(0.045, 0.06, 0.105, 0.94)
+    lg.rectangle("fill", bx + pad, py, innerW, 86, 8, 8)
+    lg.setColor(0.24, 0.30, 0.42, 0.5)
+    lg.rectangle("line", bx + pad, py, innerW, 86, 8, 8)
+    lg.setFont(theme.font("cinzel", 10))
+    lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
+    lg.print(theme.utf8Upper(i18n.t("match.settings.resolution")), bx + pad + 12, py + 10)
+    local qOpts = {
+      { id = "performance", lbl = theme.utf8Upper(i18n.t("match.settings.performance")) },
+      { id = "native",      lbl = theme.utf8Upper(i18n.t("match.settings.native")) },
+      { id = "high",        lbl = theme.utf8Upper(i18n.t("match.settings.high")) },
+    }
+    local qGap = 4
+    local qw = (innerW - 20 - qGap * 2) / 3
     for idx, qo in ipairs(qOpts) do
-      local active = (graphicsQuality.get() == qo.id)
-      drawCyanTab("pm_q_" .. qo.id, bx + pad + 12 + (idx - 1) * qw, py + 34, qw, 34, qo.lbl, active, 8.5, function()
-        graphicsQuality.set(qo.id)
+      local active = (curRes == qo.id)
+      drawCyanTab("pm_q_" .. qo.id, bx + pad + 10 + (idx - 1) * (qw + qGap), py + 30, qw, 32, qo.lbl, active, 8, function()
+        graphicsQuality.setResolution(qo.id)
         progression.setSetting("graphicsQuality", qo.id)
       end)
     end
-    lg.setFont(theme.font("outfit", 9.5))
+    lg.setFont(theme.font("outfit", 8.8))
     lg.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.92)
-    lg.printf(renderTxt, bx + pad + 8, py + 74, innerW - 16, "center")
-    py = py + 104
+    lg.printf(renderTxt, bx + pad + 8, py + 66, innerW - 16, "center")
+    py = py + 92
 
-    -- 3. Joystick Card
+    -- 4. Joystick Card
     lg.setColor(0.045, 0.06, 0.105, 0.94)
-    lg.rectangle("fill", bx + pad, py, innerW, 78, 8, 8)
+    lg.rectangle("fill", bx + pad, py, innerW, 70, 8, 8)
     lg.setColor(0.24, 0.30, 0.42, 0.5)
-    lg.rectangle("line", bx + pad, py, innerW, 78, 8, 8)
-    lg.setFont(theme.font("cinzel", 10.5))
+    lg.rectangle("line", bx + pad, py, innerW, 70, 8, 8)
+    lg.setFont(theme.font("cinzel", 10))
     lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
-    lg.print(theme.utf8Upper(i18n.t("match.settings.joystick")), bx + pad + 14, py + 12)
-    lg.setFont(theme.font("cinzel", 9.5))
+    lg.print(theme.utf8Upper(i18n.t("match.settings.joystick")), bx + pad + 12, py + 10)
+    lg.setFont(theme.font("cinzel", 9))
     lg.setColor(C.cyan[1], C.cyan[2], C.cyan[3], 1)
-    lg.printf(theme.utf8Upper(i18n.t("match.settings." .. (joyMode == "dynamic" and "dynamic" or "floating"))), bx + pad, py + 12, innerW - 12, "right")
-    local jw = (innerW - 24) * 0.5
-    drawCyanTab("pm_joy_float", bx + pad + 12, py + 34, jw, 34, "• " .. modalWidgets.upperPt(i18n.t("match.settings.floating")), (joyMode == "floating"), 9.5, function()
+    lg.printf(theme.utf8Upper(i18n.t("match.settings." .. (joyMode == "dynamic" and "dynamic" or "floating"))), bx + pad, py + 10, innerW - 12, "right")
+    local jGap = 6
+    local jw = (innerW - 20 - jGap) * 0.5
+    drawCyanTab("pm_joy_float", bx + pad + 10, py + 30, jw, 32, modalWidgets.upperPt(i18n.t("match.settings.floating")), (joyMode == "floating"), 9.5, function()
       input.setJoystickMode("floating")
       progression.setSetting("joystickMode", "floating")
     end)
-    drawCyanTab("pm_joy_dyn", bx + pad + 12 + jw, py + 34, jw, 34, "• " .. modalWidgets.upperPt(i18n.t("match.settings.dynamic")), (joyMode == "dynamic"), 9.5, function()
+    drawCyanTab("pm_joy_dyn", bx + pad + 10 + jw + jGap, py + 30, jw, 32, modalWidgets.upperPt(i18n.t("match.settings.dynamic")), (joyMode == "dynamic"), 9.5, function()
       input.setJoystickMode("dynamic")
       progression.setSetting("joystickMode", "dynamic")
     end)
-    py = py + 86
+    py = py + 76
 
-    -- 4. Gothic Language Dropdown
-    drawLanguageDropdown(bx + pad, py, innerW, 44, "pm")
+    -- 5. Gothic Language Dropdown (drawn last so floating menu overlays cards cleanly)
+    drawLanguageDropdown(bx + pad, py, innerW, 42, "pm")
+
+    if useScissor then
+      if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+      drawScrollbar(bx + bw - 6, by + 10, cardH - 20, scrollSettings, maxScrollSettings, C.cyan)
+    end
     return
   end
 
   -- Desktop 3-column Settings Grid
+  maxScrollSettings = 0
   local colW = (bw - 28) / 3
   local c1x, c2x, c3x = bx, bx + colW + 14, bx + (colW + 14) * 2
 
@@ -585,35 +655,70 @@ local function drawSettingsGrid(bx, by, bw, bh, isMobile, viewW, viewH)
   end, { fontSize = 10.5 })
   theme.drawWrappedText(i18n.t("match.settings.audioTip"), c1x + 18, by + 178, colW - 36, theme.font("outfit", 11), C.textMuted, "left", 4)
 
-  -- Col 2: Video & Joystick + Live DPR line
+  -- Col 2: Visual Quality + Resolution + Joystick
   theme.drawRoundedPanel(c2x, by, colW, bh, 12, { 0.04, 0.058, 0.105, 0.94 }, { 1, 0.82, 0.4, 0.34 }, 1.2, { gradient = "obsidian", shadow = { dy = 6, alpha = 0.55 }, insetHighlight = 0.14 })
   lg.setFont(theme.font("cinzel", 12))
   lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
   lg.print(theme.utf8Upper(i18n.t("match.pause.video")), c2x + 18, by + 16)
+
+  -- Block 1: Visual Quality (Baixo / Médio / Alto)
+  lg.setFont(theme.font("cinzel", 10))
+  lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
+  lg.print(theme.utf8Upper(i18n.t("match.settings.quality")), c2x + 18, by + 44)
+  local vOpts = {
+    { id = "low",    lbl = theme.utf8Upper(i18n.t("match.settings.qualityLow")) },
+    { id = "medium", lbl = theme.utf8Upper(i18n.t("match.settings.qualityMedium")) },
+    { id = "high",   lbl = theme.utf8Upper(i18n.t("match.settings.qualityHigh")) },
+  }
+  local gap3 = 6
+  local bw3 = (colW - 36 - gap3 * 2) / 3
+  for idx, vo in ipairs(vOpts) do
+    drawCyanTab("pv_" .. vo.id, c2x + 18 + (idx - 1) * (bw3 + gap3), by + 64, bw3, 34, vo.lbl, (curVis == vo.id), 9.5, function()
+      graphicsQuality.setVisualQuality(vo.id)
+      progression.setSetting("visualQuality", vo.id)
+    end)
+  end
+  theme.drawWrappedText(visTipTxt, c2x + 18, by + 104, colW - 36, theme.font("outfit", 10), C.textMuted, "center", 2)
+
+  -- Divider 1
+  lg.setColor(1, 1, 1, 0.08)
+  lg.setLineWidth(1.0)
+  lg.line(c2x + 18, by + 144, c2x + colW - 18, by + 144)
+
+  -- Block 2: Display Resolution
+  lg.setFont(theme.font("cinzel", 10))
+  lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 1)
+  lg.print(theme.utf8Upper(i18n.t("match.settings.resolution")), c2x + 18, by + 154)
   local qOpts = {
+    { id = "performance", lbl = theme.utf8Upper(i18n.t("match.settings.performance")) },
     { id = "native",      lbl = theme.utf8Upper(i18n.t("match.settings.native")) },
     { id = "high",        lbl = theme.utf8Upper(i18n.t("match.settings.high")) },
-    { id = "performance", lbl = theme.utf8Upper(i18n.t("match.settings.performance")) },
   }
   for idx, qo in ipairs(qOpts) do
-    drawCyanTab("pq_" .. qo.id, c2x + 18, by + 50 + (idx - 1) * 40, colW - 36, 34, qo.lbl, (graphicsQuality.get() == qo.id), 10, function()
-      graphicsQuality.set(qo.id)
+    drawCyanTab("pq_" .. qo.id, c2x + 18 + (idx - 1) * (bw3 + gap3), by + 174, bw3, 34, qo.lbl, (curRes == qo.id), 8.5, function()
+      graphicsQuality.setResolution(qo.id)
       progression.setSetting("graphicsQuality", qo.id)
     end)
   end
   lg.setFont(theme.font("outfit", 10))
   lg.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.92)
-  lg.printf(renderTxt, c2x + 18, by + 174, colW - 36, "center")
+  lg.printf(renderTxt, c2x + 18, by + 214, colW - 36, "center")
 
-  lg.setFont(theme.font("cinzel", 11))
+  -- Divider 2
+  lg.setColor(1, 1, 1, 0.08)
+  lg.setLineWidth(1.0)
+  lg.line(c2x + 18, by + 238, c2x + colW - 18, by + 238)
+
+  -- Block 3: Joystick Mode
+  lg.setFont(theme.font("cinzel", 10))
   lg.setColor(C.cyan[1], C.cyan[2], C.cyan[3], 1)
-  lg.print(theme.utf8Upper(i18n.t("match.settings.joystick")), c2x + 18, by + 204)
+  lg.print(theme.utf8Upper(i18n.t("match.settings.joystick")), c2x + 18, by + 248)
   local jw = (colW - 44) * 0.5
-  drawCyanTab("pd_joy_float", c2x + 18, by + 228, jw, 34, modalWidgets.upperPt(i18n.t("match.settings.floating")), (joyMode == "floating"), 10, function()
+  drawCyanTab("pd_joy_float", c2x + 18, by + 268, jw, 34, modalWidgets.upperPt(i18n.t("match.settings.floating")), (joyMode == "floating"), 10, function()
     input.setJoystickMode("floating")
     progression.setSetting("joystickMode", "floating")
   end)
-  drawCyanTab("pd_joy_dyn", c2x + 26 + jw, by + 228, jw, 34, modalWidgets.upperPt(i18n.t("match.settings.dynamic")), (joyMode == "dynamic"), 10, function()
+  drawCyanTab("pd_joy_dyn", c2x + 26 + jw, by + 268, jw, 34, modalWidgets.upperPt(i18n.t("match.settings.dynamic")), (joyMode == "dynamic"), 10, function()
     input.setJoystickMode("dynamic")
     progression.setSetting("joystickMode", "dynamic")
   end)
@@ -655,6 +760,7 @@ function M.draw(world, player, playerMod, viewW, viewH, onResume, onAbandon)
 
   boundsArsenal = nil
   boundsSynergies = nil
+  boundsSettings = nil
 
   -- Offscreen-cached atmospheric backdrop (lets blur_stasis.glsl show through)
   modalWidgets.drawModalBackdrop(viewW, viewH, "pause")
@@ -1028,6 +1134,7 @@ end
 
 function M.drawHomeSettings(viewW, viewH)
   if not homeSettingsOpen then return end
+  boundsSettings = nil
   local lg = love.graphics
   local C = theme.C
   local isMobile = (viewW < 760)

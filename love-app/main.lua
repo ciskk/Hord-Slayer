@@ -1766,10 +1766,29 @@ local function runUnitAssertions()
     deathAnimation.update(dqW, playerMod.player, cam, 1.0, nil)
   end
   cam.resetZoom(); cam.cinematic.letterboxProgress = 0; cam.cinematic.isCinematic = false
-  graphicsQuality.set("performance")
-  local perfModeOk = (graphicsQuality.getMaxParticles() < 100) and (graphicsQuality.isGodRaysEnabled() == false)
-  graphicsQuality.set("native")
-  local deathQualOk = (dqW.isGameOver == true) and perfModeOk and (graphicsQuality.isGodRaysEnabled() == true)
+  graphicsQuality.setResolution("native")
+  graphicsQuality.setVisualQuality("low")
+  local lowModeOk = (graphicsQuality.getMaxParticles() < 100)
+    and (graphicsQuality.isBloodPuddlesEnabled() == false)
+    and (graphicsQuality.getShadowMode() == "none")
+    and (graphicsQuality.isDynamicLightingEnabled() == false)
+    and (graphicsQuality.isStasisBlurEnabled() == false)
+    and (graphicsQuality.getResolution() == "native")
+  graphicsQuality.setVisualQuality("high")
+  local highModeOk = (graphicsQuality.isBloodPuddlesEnabled() == true)
+    and (graphicsQuality.getShadowMode() == "silhouette")
+    and (graphicsQuality.isDynamicLightingEnabled() == true)
+    and (graphicsQuality.isGodRaysEnabled() == true)
+    and (graphicsQuality.isBloomEnabled() == true)
+  graphicsQuality.setResolution("performance")
+  local indepOk = (graphicsQuality.getResolution() == "performance")
+    and (graphicsQuality.getVisualQuality() == "high")
+  graphicsQuality.setResolution("native")
+  graphicsQuality.setVisualQuality("medium")
+  local deathQualOk = (dqW.isGameOver == true) and lowModeOk and highModeOk and indepOk
+    and (graphicsQuality.isBloodPuddlesEnabled() == true)
+    and (graphicsQuality.getShadowMode() == "ellipse")
+    and (graphicsQuality.isGodRaysEnabled() == false)
 
   -- 16. Phase V2 Unit Check: vg.lua table color unpacking, caps/joins/dash/shadow/blend + 5 postfx shaders
   vg.reset()
@@ -5095,6 +5114,7 @@ function love.load(args)
   audio.setMuted(savedSettings.muted)
   input.setJoystickMode(savedSettings.joystickMode or "floating")
   graphicsQuality.set(savedSettings.graphicsQuality or "native")
+  graphicsQuality.setVisualQuality(savedSettings.visualQuality or "medium")
   widgets.setAudio(qa.isActive() and nil or audio)
   vg.init()
   postfx.init(whitePixel)
@@ -5132,6 +5152,7 @@ function love.load(args)
     audio.setMuted(rs.muted)
     input.setJoystickMode(rs.joystickMode or "floating")
     graphicsQuality.set(rs.graphicsQuality or "native")
+    graphicsQuality.setVisualQuality(rs.visualQuality or "medium")
   end
 
   input.setSkillCallback(function(opts)
@@ -5571,6 +5592,7 @@ function love.update(dt)
     and qaScene ~= "v1_modal_levelup_mobile"
     and qaScene ~= "v1_modal_chest"
     and qaScene ~= "v1_modal_pause_desktop"
+    and qaScene ~= "v1_modal_pause_settings_desktop"
     and qaScene ~= "v1_modal_pause_mobile"
     and qaScene ~= "v1_modal_gameover"
     and qaScene ~= "v1_modal_victory"
@@ -8619,7 +8641,10 @@ function love.wheelmoved(wx, wy)
     return
   end
   if uiScreen == "CHAR_SELECT" then
-    if not pauseModal.isHomeSettingsOpen() then
+    if pauseModal.isHomeSettingsOpen() then
+      local mx, my = love.mouse.getPosition()
+      pauseModal.wheelmoved(mx, my, wx, wy)
+    else
       charSelectScreen.wheelmoved(wx, wy)
     end
     return
@@ -8681,6 +8706,8 @@ function love.touchpressed(id, x, y)
   end
   if uiScreen == "PLAYING" and world and world.isPaused then
     pauseModal.touchpressed(id, x, y)
+  elseif uiScreen == "CHAR_SELECT" and pauseModal.isHomeSettingsOpen() then
+    pauseModal.touchpressed(id, x, y)
   end
   if uiScreen == "PLAYING" and world and not world.isPaused and not world.isLevelUpOpen and not world.chestModal then
     local w, h = love.graphics.getDimensions()
@@ -8704,7 +8731,12 @@ function love.touchmoved(id, x, y)
     devConsoleModal.touchmoved(id, x, y)
     return
   end
-  if uiScreen == "CHAR_SELECT" then charSelectScreen.touchmoved(id, x, y)
+  if uiScreen == "CHAR_SELECT" then
+    if pauseModal.isHomeSettingsOpen() then
+      pauseModal.touchmoved(id, x, y)
+    else
+      charSelectScreen.touchmoved(id, x, y)
+    end
   elseif uiScreen == "TALENTS" then talentsScreen.touchmoved(id, x, y)
   elseif uiScreen == "BESTIARY" then bestiaryScreen.touchmoved(id, x, y)
   elseif uiScreen == "ACHIEVEMENTS" then achievementsScreen.touchmoved(id, x, y)
@@ -8723,7 +8755,12 @@ function love.touchreleased(id, x, y)
     devConsoleModal.touchreleased(id)
     return
   end
-  if uiScreen == "CHAR_SELECT" then charSelectScreen.touchreleased(id, x, y)
+  if uiScreen == "CHAR_SELECT" then
+    if pauseModal.isHomeSettingsOpen() then
+      pauseModal.touchreleased(id)
+    else
+      charSelectScreen.touchreleased(id, x, y)
+    end
   elseif uiScreen == "TALENTS" then talentsScreen.touchreleased(id)
   elseif uiScreen == "BESTIARY" then bestiaryScreen.touchreleased(id)
   elseif uiScreen == "ACHIEVEMENTS" then achievementsScreen.touchreleased(id)

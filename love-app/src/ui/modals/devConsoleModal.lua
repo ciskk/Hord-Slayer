@@ -918,7 +918,7 @@ local function drawPerfTab(x, y, w, isMobile, world)
     { lbl = "FPS  (1% LOW)",      val = format("%.1f  (%.1f)", stats.fps, stats.fps1PctLow), col = (stats.fps >= 55) and COL_GREEN or COL_ORANGE },
     { lbl = "p50 / p95 / p99",    val = format("%.1f / %.1f / %.1f ms", stats.p50Ms, stats.p95Ms, stats.p99Ms), col = COL_GOLD },
     { lbl = "MOBS / PROJ / XP",   val = format("%d  /  %d  /  %d", stats.enemies, stats.bullets, stats.gems), col = COL_CYAN },
-    { lbl = "LUA MEM  /  MODO",   val = format("%s KB  •  %s", formatPtInt(stats.luaMemKB), tostring(stats.quality):upper()), col = COL_AMETHYST },
+    { lbl = "LUA MEM  /  MODO",   val = format("%s KB  •  %s/%s", formatPtInt(stats.luaMemKB), tostring(stats.quality):upper(), tostring(stats.resolution or "native"):upper()), col = COL_AMETHYST },
   }
   for i = 1, #kpis do
     local k = kpis[i]

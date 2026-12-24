@@ -11,6 +11,7 @@ local theme = require("src.ui.theme")
 local widgets = require("src.ui.widgets")
 local i18n = require("src.core.i18n")
 local progression = require("src.systems.progression")
+local graphicsQuality = require("src.core.graphicsQuality")
 local ultButtonRenderer = require("src.render.ultButtonRenderer")
 
 local M = {}
@@ -1558,14 +1559,16 @@ local function drawHudInner(world, player, viewW, viewH, opts)
 
   -- Optional F3 Performance Telemetry Overlay
   if world.showPerfOverlay then
-    local tx = viewW - 186
-    local ty = isPortrait and (ctxY + 26) or (viewH - 156)
-    theme.drawChamferedPanel(tx, ty, 174, 50, 5, { 0.03, 0.04, 0.08, 0.85 }, { 0, 0.96, 0.83, 0.35 }, 1)
+    local tx = viewW - 198
+    local ty = isPortrait and (ctxY + 26) or (viewH - 172)
+    theme.drawChamferedPanel(tx, ty, 186, 66, 5, { 0.03, 0.04, 0.08, 0.85 }, { 0, 0.96, 0.83, 0.35 }, 1)
     lg.setFont(theme.font("outfit", 10.5))
     lg.setColor(0, 0.96, 0.83, 0.95)
     lg.print(string.format("%d FPS  •  Mobs: %d", love.timer.getFPS(), #(world.enemies or {})), tx + 10, ty + 8)
     lg.setColor(0.8, 0.85, 0.92, 0.85)
     lg.print(string.format("Pcts: %d  •  Lua: %d KB", #(world.bullets or {}) + #(world.enemyBullets or {}), floor(collectgarbage("count"))), tx + 10, ty + 26)
+    lg.setColor(0.95, 0.82, 0.42, 0.92)
+    lg.print(string.format("Qual: %s  •  Res: %s", tostring(graphicsQuality.getVisualQuality()):upper(), tostring(graphicsQuality.getResolution()):upper()), tx + 10, ty + 44)
   end
 end
 

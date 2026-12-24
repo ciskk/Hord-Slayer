@@ -607,7 +607,8 @@ function M.getTelemetryStats(world)
     bullets = world and ((world.bullets and #world.bullets or 0) + (world.enemyBullets and #world.enemyBullets or 0)) or 0,
     gems = world and world.gems and #world.gems or 0,
     luaMemKB = floor(collectgarbage("count")),
-    quality = graphicsQuality.get and graphicsQuality.get() or "native",
+    quality = graphicsQuality.getVisualQuality and graphicsQuality.getVisualQuality() or "medium",
+    resolution = graphicsQuality.getResolution and graphicsQuality.getResolution() or "native",
     benchActive = bench ~= nil,
     benchRemaining = bench and max(0, bench.duration - bench.elapsed) or 0,
     benchDuration = bench and bench.duration or 0,
@@ -631,9 +632,9 @@ end
 function M.logTelemetrySummary(world)
   local st = M.getTelemetryStats(world)
   print(string.format(
-    "[DEV TELEMETRY] FPS=%.1f (1%%Low=%.1f) avg=%.2fms p50=%.2fms p95=%.2fms p99=%.2fms | Mobs=%d Proj=%d Gems=%d Lua=%dKB Quality=%s",
+    "[DEV TELEMETRY] FPS=%.1f (1%%Low=%.1f) avg=%.2fms p50=%.2fms p95=%.2fms p99=%.2fms | Mobs=%d Proj=%d Gems=%d Lua=%dKB Quality=%s Res=%s",
     st.fps, st.fps1PctLow, st.avgMs, st.p50Ms, st.p95Ms, st.p99Ms,
-    st.enemies, st.bullets, st.gems, st.luaMemKB, tostring(st.quality)
+    st.enemies, st.bullets, st.gems, st.luaMemKB, tostring(st.quality), tostring(st.resolution)
   ))
   M.showToast("Relatório Emitido", "Telemetria gravada no console")
   return st

@@ -65,7 +65,8 @@ local function defaultStore()
       volume = 0.7,
       muted = false,
       joystickMode = "floating",
-      graphicsQuality = "native"
+      graphicsQuality = "native",
+      visualQuality = "medium"
     }
   }
 end
@@ -149,7 +150,14 @@ local function normalizeStore(raw)
     if rs.volume ~= nil then st.volume = max(0, min(1, tonumber(rs.volume) or 0.7)) end
     if rs.muted ~= nil then st.muted = not not rs.muted end
     if rs.joystickMode == "floating" or rs.joystickMode == "dynamic" then st.joystickMode = rs.joystickMode end
-    if rs.graphicsQuality then st.graphicsQuality = rs.graphicsQuality end
+    if rs.graphicsQuality == "performance" or rs.graphicsQuality == "native" or rs.graphicsQuality == "high" then
+      st.graphicsQuality = rs.graphicsQuality
+    end
+    if rs.visualQuality == "low" or rs.visualQuality == "medium" or rs.visualQuality == "high" then
+      st.visualQuality = rs.visualQuality
+    elseif rs.graphicsQuality == "performance" then
+      st.visualQuality = "low"
+    end
   end
   return s
 end

@@ -60,6 +60,9 @@ local EXTRA_QA_SCENARIOS = {
   "v1_modal_chest_mobile",
   "v1_gameplay_kael_ult",
   "v1_skin_showcase",
+  "v1_modal_pause_settings_desktop",
+  "v1_home_settings_desktop",
+  "v1_home_settings_mobile",
 }
 
 local PARITY_SET = {}
@@ -876,6 +879,33 @@ function qa.setupParityScene(scene, deps)
     playerMod.applyUpgradeEffect("crit", p)
     world.seconds = 214; world.waveLevel = 7; world.kills = 482
     pauseModal.open(world, nil)
+    if pauseModal.setDeterministicTime then pauseModal.setDeterministicTime(2.0) end
+    return true
+
+  elseif scene == "v1_modal_pause_settings_desktop" then
+    deps.startNewMatch("KNIGHT", { theme = "DESERT", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 9; p.auraLvl = 4; p.orbitals = 2
+    world.seconds = 214; world.waveLevel = 7; world.kills = 482
+    pauseModal.open(world, nil)
+    pauseModal.setTab("settings")
+    if pauseModal.setDeterministicTime then pauseModal.setDeterministicTime(2.0) end
+    return true
+
+  elseif scene == "v1_home_settings_desktop" or scene == "v1_home_settings_mobile" then
+    progression.resetInMemory()
+    progression.recordRunProgress({ bossDefeated = 1 }, nil)
+    for _ = 1, 5 do progression.recordCreatureKill("ZOMBIE") end
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(1250)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
+    charSelectScreen.setDeterministicStageTime(1.2, 0)
+    deps.setUiScreen("CHAR_SELECT")
+    pauseModal.openHomeSettings({ noAudio = true })
     if pauseModal.setDeterministicTime then pauseModal.setDeterministicTime(2.0) end
     return true
 
