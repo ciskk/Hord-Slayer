@@ -1321,7 +1321,7 @@ function qa.setupParityScene(scene, deps)
             world.enemyBullets[#world.enemyBullets + 1] = {
               x = bx, y = by, vx = 0, vy = 0, angle = (e.facing < 0) and math.pi or 0,
               radius = 5.5, dmg = 0, life = 999,
-              color = "#ffd54f", kind = "SHADOW_ORB", bulletType = "SHADOW_ORB",
+              color = "#ffd54f", kind = "BELL_WAVE", bulletType = "BELL_WAVE",
               owner = e, showcaseFreeze = true,
             }
           elseif targetType == "RUNE_SCRIBE" and idx == 1 then
@@ -1342,7 +1342,7 @@ function qa.setupParityScene(scene, deps)
                 y = gy + math.sin(ang) * 22,
                 vx = 0, vy = 0, angle = ang,
                 radius = 5.5, dmg = 0, life = 999,
-                color = "#70a1ff", kind = "SHADOW_ORB", bulletType = "SHADOW_ORB",
+                color = "#70a1ff", kind = "RUNE_BOLT", bulletType = "RUNE_BOLT",
                 owner = e, showcaseFreeze = true,
               }
             end
@@ -1387,7 +1387,7 @@ function qa.setupParityScene(scene, deps)
               y = e.y - 0.14 * er,
               vx = 0, vy = 0, angle = (f < 0) and math.pi or 0,
               radius = 5, dmg = 0, life = 999,
-              color = "#8be7ff", kind = "SHADOW_ORB", bulletType = "SHADOW_ORB",
+              color = "#8be7ff", kind = "MIRROR_SHARD", bulletType = "MIRROR_SHARD",
               owner = e, showcaseFreeze = true,
             }
           elseif targetType == "VOID_SCAVENGER" and idx == 1 then

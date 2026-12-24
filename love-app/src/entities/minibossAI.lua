@@ -224,6 +224,12 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
             local er = e.radius or 25
             local muzzleFwd = er * 1.48 + 4
             local activeSide = (e.lastFiredBarrel == "LOWER") and 0.26 or -0.26
+            local muzzleColor = e.enraged and "#ff4757" or "#45d9ff"
+            local fx = e.x + ca * muzzleFwd - sa * (activeSide * er)
+            local fy = e.y + sa * muzzleFwd + ca * (activeSide * er)
+            if combat and combat.addHitParticles then
+              combat.addHitParticles(world, fx, fy, muzzleColor, 3)
+            end
             for i = 1, fan do
               local a = baseAng + (i - (fan + 1) * 0.5) * spread
               local sideOff = (i < 4) and (-0.26 * er) or ((i > 4) and (0.26 * er) or (activeSide * er))
@@ -231,7 +237,7 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
               local sy = e.y + sa * muzzleFwd + ca * sideOff
               world.enemyBullets[#world.enemyBullets + 1] = {
                 x = sx, y = sy, vx = cos(a) * bSpd, vy = sin(a) * bSpd,
-                radius = 6, dmg = e.dmg or 14, life = bLife, color = e.enraged and "#ff4757" or "#45d9ff",
+                radius = 6, dmg = e.dmg or 14, life = bLife, color = muzzleColor,
                 kind = bKind, bulletType = bKind, owner = e,
               }
             end

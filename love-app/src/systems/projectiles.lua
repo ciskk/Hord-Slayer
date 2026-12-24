@@ -11,6 +11,25 @@ local min = math.min
 
 local lastObstacleSfxTime = 0
 
+local function spawnEnemyBulletEndVfx(world, eb, combat, isHit)
+  if not combat or not combat.addHitParticles or not eb or eb.showcaseFreeze then return end
+  local kind = eb.bulletType or eb.kind or "DEFAULT"
+  if kind == "TECH" then
+    combat.addHitParticles(world, eb.x, eb.y, eb.color or "#ff5944", isHit and 3 or 2)
+    combat.addHitParticles(world, eb.x, eb.y, "#ffffff", 1)
+  elseif kind == "ACID_SPIT" then
+    combat.addHitParticles(world, eb.x, eb.y, "#2ecc71", isHit and 4 or 3)
+  elseif kind == "FIRE_SHRAPNEL" then
+    combat.addHitParticles(world, eb.x, eb.y, "#f39c12", isHit and 3 or 2)
+  elseif kind == "CHAOS" then
+    combat.addHitParticles(world, eb.x, eb.y, "#e74c3c", isHit and 3 or 2)
+  elseif kind == "CHITIN_SPIKE" or kind == "SHADOW_ORB" or kind == "BELL_WAVE" or kind == "MIRROR_SHARD" or kind == "RUNE_BOLT" then
+    if isHit or (#(world.particles or {}) < (graphicsQuality.getMaxParticles() * 0.75)) then
+      combat.addHitParticles(world, eb.x, eb.y, eb.color or "#a29bfe", 2)
+    end
+  end
+end
+
 local function handleObstacleImpact(world, player, combat, audioMod, hx, hy, mat, nx, ny)
   if combat then
     if combat.addObstacleImpactParticles then
@@ -241,6 +260,8 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
       local hitObs, hx, hy, mat, nx, ny = arenaObstacles.testBulletHit(theme, eb.x, eb.y, prevX, prevY, (eb.radius or 5) * 0.7)
       if hitObs then
         handleObstacleImpact(world, player, combat, audioMod, hx, hy, mat, nx, ny)
+        spawnEnemyBulletEndVfx(world, eb, combat, true)
+        eb._vfxDone = true
         eb.life = 0
       end
     end
@@ -258,11 +279,16 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
           audioMod = audioMod,
           cam = cam
         })
+        spawnEnemyBulletEndVfx(world, eb, combat, true)
+        eb._vfxDone = true
         eb.life = 0
       end
     end
 
     if eb.life <= 0 then
+      if not eb._vfxDone then
+        spawnEnemyBulletEndVfx(world, eb, combat, false)
+      end
       if eb.parentEntity and eb.parentEntity.activeChainHook == eb then
         eb.parentEntity.activeChainHook = nil
       end

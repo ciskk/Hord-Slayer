@@ -172,10 +172,10 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
       }
     end
     if audioMod and audioMod.play then audioMod.play("acid") end
-    combat.addHitParticles(world, e.x, e.y, "#ff4757", 10)
+    combat.addHitParticles(world, e.x, e.y, "#2ecc71", 10)
     for aIdx = 0, 3 do
       local aAng = aIdx * (PI * 0.5) + PI * 0.25
-      spawnDeathBullet(world, e.x, e.y, aAng, 2.625, max(1, floor((e.dmg or 14) * 0.45 + 0.5)), 5, 60, "ACID_SPIT", "#ff4757")
+      spawnDeathBullet(world, e.x, e.y, aAng, 2.625, max(1, floor((e.dmg or 14) * 0.45 + 0.5)), 5, 60, "ACID_SPIT", "#2ecc71")
     end
     if worldMod and #world.enemies < 180 and not (player and (player.invisTimer or 0) > 0) then
       for k = 0, 1 do

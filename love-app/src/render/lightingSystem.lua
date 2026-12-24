@@ -509,8 +509,31 @@ local function collectLights(world, player, cam, fc)
       if count >= budget then break end
       local eb = eBullets[i]
       if eb and eb.x and eb.y then
-        local cr, cg, cb = parseHex(eb.color, 1.0, 0.36, 0.48)
-        pushLight(eb.x, eb.y, max(54, (eb.radius or 6) * 8.5), cr, cg, cb, 0.30)
+        local bKind = eb.bulletType or eb.kind
+        local cr, cg, cb
+        local lRad = max(54, (eb.radius or 6) * 8.5)
+        local lInt = 0.30
+        if bKind == "TECH" then
+          cr, cg, cb = parseHex(eb.color, 1.0, 0.35, 0.27)
+          lRad = max(64, (eb.radius or 6) * 10.0)
+          lInt = 0.38
+        elseif bKind == "ACID_SPIT" then
+          cr, cg, cb = 0.18, 0.90, 0.45
+        elseif bKind == "BELL_WAVE" then
+          cr, cg, cb = 1.0, 0.84, 0.30
+        elseif bKind == "MIRROR_SHARD" then
+          cr, cg, cb = 0.55, 0.91, 1.0
+        elseif bKind == "RUNE_BOLT" then
+          cr, cg, cb = parseHex(eb.color, 0.44, 0.63, 1.0)
+        elseif bKind == "FIRE_SHRAPNEL" then
+          cr, cg, cb = 1.0, 0.54, 0.16
+        elseif bKind == "CHAOS" then
+          cr, cg, cb = 0.95, 0.24, 0.42
+          lInt = 0.36
+        else
+          cr, cg, cb = parseHex(eb.color, 1.0, 0.36, 0.48)
+        end
+        pushLight(eb.x, eb.y, lRad, cr, cg, cb, lInt)
       end
     end
   end

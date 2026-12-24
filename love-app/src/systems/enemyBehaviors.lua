@@ -870,7 +870,9 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
           local muzzleDist = (e.radius or 14) * 1.62 + 8
           local mx = e.x + cos(fireAng) * muzzleDist
           local my = e.y + sin(fireAng) * muzzleDist
-          spawnEnemyBullet(world, mx, my, fireAng, 2.4, e.dmg or 10, e.color, 5, "TECH", { owner = e, life = 260 })
+          spawnEnemyBullet(world, mx, my, fireAng, 2.4, e.dmg or 10, e.color or "#ff5944", 5, "TECH", { owner = e, life = 260 })
+          combat.addHitParticles(world, mx, my, "#ff7f50", 2)
+          combat.addHitParticles(world, mx, my, "#ffffff", 1)
         end
       end
     elseif t == "NECRO" then
@@ -894,13 +896,13 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         local er = e.radius or 15
         local bx = e.x + (e.facing or 1) * 0.72 * er
         local by = e.y + 0.06 * er
-        spawnEnemyBullet(world, bx, by, aimAng, 4.4, e.dmg or 10, "#ffd54f", 5.5, "SHADOW_ORB", { owner = e })
+        spawnEnemyBullet(world, bx, by, aimAng, 4.4, e.dmg or 10, "#ffd54f", 5.5, "BELL_WAVE", { owner = e })
       elseif t == "MIRROR_BANSHEE" then
         if abs(dx) > 2 then e.facing = (dx >= 0) and 1 or -1 end
         local er = e.radius or 13
         local mx = e.x + (e.facing or 1) * 0.78 * er
         local my = e.y - 0.14 * er
-        spawnEnemyBullet(world, mx, my, aimAng, 4.4, e.dmg or 10, "#8be7ff", 5, "SHADOW_ORB", { owner = e })
+        spawnEnemyBullet(world, mx, my, aimAng, 4.4, e.dmg or 10, "#8be7ff", 5, "MIRROR_SHARD", { owner = e })
       elseif t == "SNIPER_CULTIST" then
         local fireAng = e.sniperAimAngle or aimAng
         local er = e.radius or 14
@@ -941,7 +943,7 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         local gx = e.x + (e.facing or 1) * 0.58 * er
         local gy = e.y + 0.02 * er
         for s = -1, 1 do
-          spawnEnemyBullet(world, gx, gy, aimAng + s * 0.25, 3.8, e.dmg or 10, "#70a1ff", 5.5, "SHADOW_ORB", { owner = e })
+          spawnEnemyBullet(world, gx, gy, aimAng + s * 0.25, 3.8, e.dmg or 10, "#70a1ff", 5.5, "RUNE_BOLT", { owner = e })
         end
       end
     end
