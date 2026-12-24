@@ -1,0 +1,299 @@
+-- High-Quality Cinematic Polish Pass (Selective 0.25x Bloom + Volumetric Diagonal God Rays)
+-- OpenGL ES & Desktop safe. Strictly no-op in Low/Medium modes and harmonizes automatically
+-- with death cinematics, boss phase cinematics, match intro, and stasis modals.
+
+local graphicsQuality = require("src.core.graphicsQuality")
+local environment = require("src.render.environment")
+local deathAnimation = require("src.render.deathAnimation")
+
+local M = {}
+
+local max = math.max
+local min = math.min
+local floor = math.floor
+local sqrt = math.sqrt
+
+local BIOME_CINEMATIC = {
+  CEMETERY  = { rayColor = { 0.62, 0.78, 1.00 }, rayDir = { 0.66, 0.75 }, rayStrength = 0.095, bloomStrength = 0.40, threshold = 0.74, knee = 0.22 },
+  VAMPIRE   = { rayColor = { 0.86, 0.44, 0.64 }, rayDir = { 0.72, 0.69 }, rayStrength = 0.080, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
+  DESERT    = { rayColor = { 1.00, 0.80, 0.44 }, rayDir = { 0.78, 0.62 }, rayStrength = 0.125, bloomStrength = 0.36, threshold = 0.76, knee = 0.20 },
+  MONOLITH  = { rayColor = { 1.00, 0.56, 0.26 }, rayDir = { 0.60, 0.80 }, rayStrength = 0.090, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
+  HIGHLANDS = { rayColor = { 0.80, 0.90, 1.00 }, rayDir = { 0.62, 0.78 }, rayStrength = 0.105, bloomStrength = 0.38, threshold = 0.75, knee = 0.20 },
+  REAPER    = { rayColor = { 0.44, 0.92, 0.96 }, rayDir = { 0.70, 0.71 }, rayStrength = 0.085, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
+  SANCTUARY = { rayColor = { 0.84, 0.76, 1.00 }, rayDir = { 0.66, 0.75 }, rayStrength = 0.100, bloomStrength = 0.40, threshold = 0.74, knee = 0.22 },
+  ABYSS     = { rayColor = { 0.48, 0.74, 1.00 }, rayDir = { 0.50, 0.86 }, rayStrength = 0.055, bloomStrength = 0.48, threshold = 0.70, knee = 0.24 },
+}
+
+local extractShader = nil
+local blurShader = nil
+local compShader = nil
+local whiteTex = nil
+local bloomA = nil
+local bloomB = nil
+local bloomW, bloomH = 0, 0
+local ready = false
+
+-- Zero-alloc shader uniform scratch tables
+local dirVec = { 0, 0 }
+local rayColorVec = { 0.62, 0.78, 1.00 }
+local rayDirVec = { 0.66, 0.75 }
+
+local function getBloomScale()
+  return (love and love._os == "Android") and 0.16 or 0.20
+end
+
+local function releaseBuffers()
+  if bloomA then bloomA:release(); bloomA = nil end
+  if bloomB then bloomB:release(); bloomB = nil end
+  bloomW, bloomH = 0, 0
+end
+
+local function ensureBloomBuffers(pw, ph)
+  local sc = getBloomScale()
+  local bw = max(32, floor(max(1, pw) * sc + 0.5))
+  local bh = max(32, floor(max(1, ph) * sc + 0.5))
+  if bloomA and bloomB and bloomW == bw and bloomH == bh then
+    return bw, bh
+  end
+  releaseBuffers()
+  bloomA = love.graphics.newCanvas(bw, bh, { msaa = 0, dpiscale = 1 })
+  bloomA:setFilter("linear", "linear")
+  bloomA:setWrap("clamp", "clamp")
+  bloomB = love.graphics.newCanvas(bw, bh, { msaa = 0, dpiscale = 1 })
+  bloomB:setFilter("linear", "linear")
+  bloomB:setWrap("clamp", "clamp")
+  bloomW, bloomH = bw, bh
+  return bw, bh
+end
+
+function M.init(whitePixel)
+  whiteTex = whitePixel
+  extractShader = love.graphics.newShader("src/render/shaders/bloom_extract.glsl")
+  blurShader = love.graphics.newShader("src/render/shaders/bloom_blur.glsl")
+  compShader = love.graphics.newShader("src/render/shaders/cinematic_composite.glsl")
+  ready = (extractShader ~= nil and blurShader ~= nil and compShader ~= nil and whiteTex ~= nil)
+  return ready
+end
+
+function M.isReady()
+  return ready
+end
+
+function M.hasBloomCanvases()
+  return (bloomA ~= nil) and (bloomB ~= nil)
+end
+
+function M.getBiomeProfile(theme)
+  return BIOME_CINEMATIC[theme] or BIOME_CINEMATIC.CEMETERY
+end
+
+function M.getActiveParams()
+  local prevTheme, curTheme, prog = environment.getTransitionState()
+  local pA = BIOME_CINEMATIC[prevTheme] or BIOME_CINEMATIC.CEMETERY
+  local pB = BIOME_CINEMATIC[curTheme] or BIOME_CINEMATIC.CEMETERY
+  local t = (prog ~= nil) and max(0, min(1, prog)) or 1.0
+  t = t * t * (3 - 2 * t)
+  local rr = pA.rayColor[1] + (pB.rayColor[1] - pA.rayColor[1]) * t
+  local rg = pA.rayColor[2] + (pB.rayColor[2] - pA.rayColor[2]) * t
+  local rb = pA.rayColor[3] + (pB.rayColor[3] - pA.rayColor[3]) * t
+  local dx = pA.rayDir[1] + (pB.rayDir[1] - pA.rayDir[1]) * t
+  local dy = pA.rayDir[2] + (pB.rayDir[2] - pA.rayDir[2]) * t
+  local dLen = sqrt(dx * dx + dy * dy)
+  if dLen > 0.001 then
+    dx, dy = dx / dLen, dy / dLen
+  else
+    dx, dy = 0.66, 0.75
+  end
+  local rayStrength = pA.rayStrength + (pB.rayStrength - pA.rayStrength) * t
+  local bloomStrength = pA.bloomStrength + (pB.bloomStrength - pA.bloomStrength) * t
+  local threshold = pA.threshold + (pB.threshold - pA.threshold) * t
+  local knee = pA.knee + (pB.knee - pA.knee) * t
+  return rr, rg, rb, dx, dy, rayStrength, bloomStrength, threshold, knee
+end
+
+function M.resize(_w, _h)
+  releaseBuffers()
+end
+
+function M.onLowMemory()
+  releaseBuffers()
+end
+
+function M.render(world, _player, cam, frameCount, postfx)
+  if not ready or not world or not postfx or not postfx.isCapturingWorld or not postfx.isCapturingWorld() then
+    return
+  end
+  local curScene = postfx.getSceneCanvas()
+  if not curScene then return end
+
+  local doBloom = graphicsQuality.isBloomEnabled()
+  local doRays = graphicsQuality.isGodRaysEnabled()
+  if not doBloom and not doRays then return end
+
+  local lg = love.graphics
+  local pw, ph = postfx.getCapturePixelDimensions()
+  local rr, rg, rb, dx, dy, rayStrength, bloomStrength, threshold, knee = M.getActiveParams()
+
+  -- Harmonize rays & bloom with cinematics and stasis modals
+  local rayScale = 1.0
+  local bloomScale = 1.0
+  if deathAnimation.isActive(world) or world.isGameOver then
+    rayScale = rayScale * 0.25
+    bloomScale = bloomScale * 0.85
+  end
+  if world.phaseCinematic ~= nil then
+    rayScale = rayScale * 0.35
+    bloomScale = bloomScale * 1.15
+  end
+  if world.isPaused or world.isLevelUpOpen or world.chestModal ~= nil then
+    rayScale = rayScale * 0.45
+    bloomScale = bloomScale * 0.75
+  end
+  if cam and cam.matchIntro and cam.matchIntro.active then
+    rayScale = rayScale * 1.15
+  end
+
+  local bw, bh
+  if doBloom then
+    bw, bh = ensureBloomBuffers(pw, ph)
+
+    lg.push("all")
+    lg.origin()
+    lg.setColor(1, 1, 1, 1)
+    lg.setBlendMode("replace", "alphamultiply")
+
+    -- Pass 1: Selective chroma-weighted extract -> bloomA
+    lg.setCanvas(bloomA)
+    lg.clear(0, 0, 0, 1)
+    lg.setShader(extractShader)
+    extractShader:send("u_threshold", threshold)
+    extractShader:send("u_knee", knee)
+    lg.draw(curScene, 0, 0, 0, bw / max(1, pw), bh / max(1, ph))
+
+    -- Pass 2: Horizontal separable Gaussian blur -> bloomB
+    lg.setCanvas(bloomB)
+    lg.clear(0, 0, 0, 1)
+    lg.setShader(blurShader)
+    dirVec[1], dirVec[2] = 1.35 / bw, 0
+    blurShader:send("u_dir", dirVec)
+    lg.draw(bloomA, 0, 0)
+
+    -- Pass 3: Vertical separable Gaussian blur -> bloomA
+    lg.setCanvas(bloomA)
+    lg.clear(0, 0, 0, 1)
+    dirVec[1], dirVec[2] = 0, 1.35 / bh
+    blurShader:send("u_dir", dirVec)
+    lg.draw(bloomB, 0, 0)
+
+    lg.setShader()
+    lg.pop()
+  end
+
+  -- Final Pass: Add bloom + volumetric diagonal god rays onto sceneCanvas (zero swap)
+  local src = doBloom and bloomA or whiteTex
+  local srcW = doBloom and bw or 1
+  local srcH = doBloom and bh or 1
+  rayColorVec[1], rayColorVec[2], rayColorVec[3] = rr, rg, rb
+  rayDirVec[1], rayDirVec[2] = dx, dy
+
+  lg.push("all")
+  lg.setCanvas(curScene)
+  lg.origin()
+  lg.setBlendMode("add", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.setShader(compShader)
+  compShader:send("u_enableBloom", doBloom and 1.0 or 0.0)
+  compShader:send("u_bloomStrength", bloomStrength * bloomScale)
+  compShader:send("u_enableRays", doRays and 1.0 or 0.0)
+  compShader:send("u_rayColor", rayColorVec)
+  compShader:send("u_rayDir", rayDirVec)
+  compShader:send("u_rayStrength", rayStrength * rayScale)
+  compShader:send("u_time", (frameCount or 0) / 60.0)
+  lg.draw(src, 0, 0, 0, pw / max(1, srcW), ph / max(1, srcH))
+  lg.setShader()
+  lg.pop()
+end
+
+-- Self-contained unit smoke test (avoids adding LuaJIT upvalues to main.lua)
+function M.runUnitTest(worldPipeline, graphicsQualityArg, postfx)
+  local lg = love.graphics
+  local worldMod = require("src.state.world")
+  local playerMod = require("src.entities.player")
+  local ls = require("src.render.lightingSystem")
+  local vg = require("src.render.vg")
+  local prevC = lg.getCanvas()
+  local testC = nil
+  local ok, err = pcall(function()
+    assert(ready == true, "cinematicFx must be initialized and ready")
+    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
+    for _, t in ipairs(expected) do
+      local prof = BIOME_CINEMATIC[t]
+      assert(prof and prof.rayColor and prof.rayDir and prof.rayStrength and prof.bloomStrength and prof.threshold and prof.knee, "Missing cinematic profile for biome " .. t)
+    end
+
+    local qCam = {
+      x = -320, y = -180, viewW = 640, viewH = 360, camViewW = 640, camViewH = 360, zoom = 1.0, baseZoom = 1.0,
+      cinematic = {},
+      setZoom = function() end,
+      getLatchedRenderOffset = function() return 320, 180 end,
+    }
+    local dw = worldMod.new({ arenaTheme = "DESERT", sandboxMode = true })
+    playerMod.reset("MAGE")
+
+    -- Verify strict no-op in Low and Medium without allocating bloom canvases
+    graphicsQualityArg.setVisualQuality("low")
+    M.onLowMemory()
+    assert(worldPipeline.runPostWorldPass(dw, playerMod.player, qCam, 30) == false, "low must skip postWorldPass")
+    assert(not M.hasBloomCanvases(), "low must not allocate bloom canvases")
+
+    graphicsQualityArg.setVisualQuality("medium")
+    assert(worldPipeline.runPostWorldPass(dw, playerMod.player, qCam, 30) == false, "medium must skip postWorldPass")
+    assert(not M.hasBloomCanvases(), "medium must not allocate bloom canvases")
+
+    -- High mode full pipeline verification
+    testC = lg.newCanvas(640, 360, { msaa = 0, dpiscale = 1 })
+    graphicsQualityArg.setVisualQuality("high")
+    environment.setThemeImmediate("DESERT")
+    ls.addImpactFlash(20, -10, 120, 1.0, 0.84, 0.34, 0.50, 10)
+
+    lg.setCanvas({ testC, stencil = true })
+    lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for DESERT")
+    assert(worldPipeline.runLightingPass(dw, playerMod.player, qCam, 30) == true, "DESERT lighting pass must run")
+    assert(worldPipeline.runPostWorldPass(dw, playerMod.player, qCam, 30) == true, "DESERT postWorldPass must run")
+    assert(M.hasBloomCanvases(), "high must allocate bloom canvases")
+    assert(lg.getShader() == nil, "Shader leak after DESERT postWorldPass")
+    local bm1 = lg.getBlendMode()
+    assert(bm1 == "alpha", "Blend leak after DESERT postWorldPass: " .. tostring(bm1))
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+
+    -- Vampire death/pause stasis harmony
+    local vw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    vw.isPaused = true
+    deathAnimation.start(vw, playerMod.player, qCam, nil)
+    environment.setThemeImmediate("VAMPIRE")
+    lg.setCanvas({ testC, stencil = true })
+    lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for VAMPIRE")
+    assert(worldPipeline.runLightingPass(vw, playerMod.player, qCam, 60) == true, "VAMPIRE lighting pass must run")
+    assert(worldPipeline.runPostWorldPass(vw, playerMod.player, qCam, 60) == true, "VAMPIRE postWorldPass must run")
+    postfx.endWorldCaptureAndDraw(640, 360, "pause")
+    assert(lg.getShader() == nil and math.abs(vg.getAlpha() - 1) < 1e-4, "State leak after VAMPIRE stasis blur")
+  end)
+  lg.setShader()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  vg.reset()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  if testC then testC:release() end
+  postfx.onLowMemory()
+  ls.onLowMemory()
+  M.onLowMemory()
+  assert(not M.hasBloomCanvases(), "bloom canvases must be released on lowMemory")
+  graphicsQualityArg.setVisualQuality("medium")
+  environment.setThemeImmediate("CEMETERY")
+  if not ok then print("[UNIT PHASE6 CINEMATIC ERR]", tostring(err)) end
+  return ok
+end
+
+return M

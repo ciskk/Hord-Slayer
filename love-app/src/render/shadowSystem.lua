@@ -157,6 +157,7 @@ local function findActiveShadowBoss(world)
   local st = boss.actionState
   if st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE" or st == "TELEPORTING" then return nil end
   if boss.isTargetable == false then return nil end
+  if boss.bossId == 4 then return nil end
   return boss
 end
 

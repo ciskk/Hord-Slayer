@@ -51,6 +51,15 @@ local litW, litH = 0, 0
 local ready = false
 local lastLightCount = 0
 
+-- Zero-alloc ring-buffer for transient combat impact light flashes
+local MAX_IMPACT_FLASHES = 16
+local impactFlashes = {}
+for i = 1, MAX_IMPACT_FLASHES do
+  impactFlashes[i] = { active = false, x = 0, y = 0, radius = 0, r = 1, g = 1, b = 1, intensity = 0, life = 0, maxLife = 1 }
+end
+local flashCursor = 0
+local lastFlashFrame = nil
+
 -- Zero-alloc shader uniform scratch tables
 local ambVec = { 0.58, 0.65, 0.78 }
 local skyTintVec = { 0.80, 0.90, 1.00 }
@@ -202,12 +211,52 @@ function M.getActiveLightingParams()
   return ar, ag, ab, sr, sg, sb, dx, dy, skyGrad, litBoost, contrast, sat
 end
 
+function M.clearFlashes()
+  for i = 1, MAX_IMPACT_FLASHES do
+    impactFlashes[i].active = false
+    impactFlashes[i].life = 0
+  end
+  flashCursor = 0
+  lastFlashFrame = nil
+end
+
+function M.addImpactFlash(x, y, radius, r, g, b, intensity, durationFrames)
+  if not ready or not x or not y then return end
+  local gq = package.loaded["src.core.graphicsQuality"]
+  if gq and gq.isDynamicLightingEnabled and not gq.isDynamicLightingEnabled() then
+    return
+  end
+  local slot = nil
+  for i = 1, MAX_IMPACT_FLASHES do
+    if not impactFlashes[i].active then
+      slot = impactFlashes[i]
+      break
+    end
+  end
+  if not slot then
+    flashCursor = (flashCursor % MAX_IMPACT_FLASHES) + 1
+    slot = impactFlashes[flashCursor]
+  end
+  local dur = max(1, durationFrames or 10)
+  slot.active = true
+  slot.x = x
+  slot.y = y
+  slot.radius = max(8, radius or 100)
+  slot.r = min(1.0, max(0.0, r or 1.0))
+  slot.g = min(1.0, max(0.0, g or 1.0))
+  slot.b = min(1.0, max(0.0, b or 1.0))
+  slot.intensity = min(1.0, max(0.0, intensity or 0.5))
+  slot.life = dur
+  slot.maxLife = dur
+end
+
 function M.resize(_w, _h)
   releaseBuffers()
 end
 
 function M.onLowMemory()
   releaseBuffers()
+  M.clearFlashes()
 end
 
 local function collectLights(world, player, cam, fc)
@@ -308,6 +357,29 @@ local function collectLights(world, player, cam, fc)
       local rad = (altar.ritualRadius or 190) * (isAct and 1.48 or 1.15)
       pushLight(altar.x, altar.y, rad, 1.0, isWarn and 0.14 or 0.20, isWarn and 0.24 or 0.22, ((isAct and 0.76 or 0.44) + hb) * fadeA)
       pushLight(altar.x, altar.y - 12, isAct and 115 or 80, 1.0, 0.72, 0.34, (isAct and 0.48 or 0.28) * fadeA)
+    end
+  end
+
+  -- 3.5. Transient Combat Impact Light Flashes (up to 6 active slots, quadratic falloff)
+  local df = lastFlashFrame and max(0, min(3, fc - lastFlashFrame)) or 0
+  lastFlashFrame = fc
+  local frozen = not not (world.isPaused or world.isLevelUpOpen or world.chestModal)
+  local emittedFlashes = 0
+  for i = 1, MAX_IMPACT_FLASHES do
+    local f = impactFlashes[i]
+    if f.active then
+      if not frozen and df > 0 then
+        f.life = f.life - df
+      end
+      if f.life <= 0 then
+        f.active = false
+      elseif emittedFlashes < 6 then
+        local t = max(0, min(1, f.life / max(1, f.maxLife)))
+        local effInt = f.intensity * t * t
+        local effRad = f.radius * (0.78 + 0.32 * (1 - t))
+        pushLight(f.x, f.y, effRad, f.r, f.g, f.b, effInt)
+        emittedFlashes = emittedFlashes + 1
+      end
     end
   end
 
@@ -595,6 +667,7 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
   if testC then testC:release() end
   postfx.onLowMemory()
   M.onLowMemory()
+  M.clearFlashes()
   graphicsQuality.setVisualQuality("medium")
   environment.setThemeImmediate("CEMETERY")
   if not ok then print("[UNIT PHASE5 LIGHTING ERR]", tostring(err)) end

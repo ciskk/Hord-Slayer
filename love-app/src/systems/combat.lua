@@ -23,6 +23,14 @@ local sin = math.sin
 local atan2 = math.atan2
 local random = math.random
 
+local function emitCombatLightFlash(x, y, radius, r, g, b, intensity, duration)
+  if not graphicsQuality.isDynamicLightingEnabled() then return end
+  local lsMod = package.loaded["src.render.lightingSystem"]
+  if lsMod and lsMod.addImpactFlash then
+    lsMod.addImpactFlash(x, y, radius, r, g, b, intensity, duration)
+  end
+end
+
 function M.addHitParticles(world, x, y, color, count)
   if not world or not world.particles then return end
   local list = world.particles
@@ -166,6 +174,9 @@ function M.applyPlayerDamage(world, player, rawAmount, opts)
 
   if finalDmg > 0 then
     player.hp = player.hp - finalDmg
+    if player.hp > 0 then
+      emitCombatLightFlash(player.x, player.y, 145, 1.0, 0.22, 0.26, 0.50, 12)
+    end
   end
 
   -- Apply hit iFrames
@@ -473,9 +484,18 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
   if source ~= "DOT" then
     local pColor = (source == "CACTUS") and "#7cb342" or (isCrit and "#ffd32a" or (e.color or "#ff6b6b"))
     M.addHitParticles(world, e.x, e.y, pColor, isCrit and 5 or 3)
+    if isCrit then
+      emitCombatLightFlash(e.x, e.y, 105, 1.0, 0.84, 0.34, 0.45, 9)
+    end
   end
 
   if e.hp <= 0 then
+    if e.isBoss or e.isMiniBoss or e.isElite then
+      local fRad = e.isBoss and 280 or (e.isMiniBoss and 175 or 130)
+      local fInt = e.isBoss and 0.85 or 0.56
+      local fDur = e.isBoss and 24 or 14
+      emitCombatLightFlash(e.x, e.y, fRad, 1.0, e.isBoss and 0.36 or 0.78, e.isBoss and 0.28 or 0.26, fInt, fDur)
+    end
     M.killEnemy(world, player, e, onDeathFn, audioMod)
   end
 

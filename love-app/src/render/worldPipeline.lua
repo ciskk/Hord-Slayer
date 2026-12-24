@@ -10,12 +10,14 @@ local M = {}
 
 local groundShadowsPassFn = nil
 local lightingPassFn = nil
+local postWorldPassFn = nil
 local resizeCallbacks = {}
 local lowMemoryCallbacks = {}
 
 local stats = {
   groundShadowsRan = false,
   lightingRan = false,
+  postWorldRan = false,
 }
 
 function M.setGroundShadowsPass(fn)
@@ -40,6 +42,18 @@ end
 
 function M.hasLightingPass()
   return lightingPassFn ~= nil
+end
+
+function M.setPostWorldPass(fn)
+  postWorldPassFn = fn
+end
+
+function M.getPostWorldPass()
+  return postWorldPassFn
+end
+
+function M.hasPostWorldPass()
+  return postWorldPassFn ~= nil
 end
 
 function M.registerLifecycle(resizeFn, lowMemFn)
@@ -72,6 +86,7 @@ end
 function M.beginWorldFrame()
   stats.groundShadowsRan = false
   stats.lightingRan = false
+  stats.postWorldRan = false
 end
 
 function M.getLastFrameStats()
@@ -129,6 +144,15 @@ function M.runLightingPass(world, player, cam, frameCount)
   end
   runIsolatedPass(lightingPassFn, world, player, cam, frameCount)
   stats.lightingRan = true
+  return true
+end
+
+function M.runPostWorldPass(world, player, cam, frameCount)
+  if not postWorldPassFn or (not graphicsQuality.isBloomEnabled() and not graphicsQuality.isGodRaysEnabled()) then
+    return false
+  end
+  runIsolatedPass(postWorldPassFn, world, player, cam, frameCount)
+  stats.postWorldRan = true
   return true
 end
 

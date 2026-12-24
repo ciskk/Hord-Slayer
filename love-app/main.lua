@@ -5208,6 +5208,10 @@ function love.load(args)
   ls.init()
   worldPipeline.setLightingPass(ls.render)
   worldPipeline.registerLifecycle(ls.resize, ls.onLowMemory)
+  local cfx = require("src.render.cinematicFx")
+  cfx.init(whitePixel)
+  worldPipeline.setPostWorldPass(cfx.render)
+  worldPipeline.registerLifecycle(cfx.resize, cfx.onLowMemory)
   hordeRenderer.init()
   soilShader = love.graphics.newShader("src/render/shaders/soil.glsl")
   environment.init(soilShader, whitePixel)
@@ -5238,6 +5242,7 @@ function love.load(args)
     unitChecks.desert_cactus_hazards = runDesertCactusHazardUnitTest()
     unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
     unitChecks.phase5_dynamic_lighting = ls.runUnitTest(worldPipeline, graphicsQuality, postfx)
+    unitChecks.phase6_cinematic_fx = cfx.runUnitTest(worldPipeline, graphicsQuality, postfx)
     progression.resetInMemory()
     playerMod.reset("KNIGHT")
   end
@@ -5532,6 +5537,7 @@ function love.load(args)
       and (unitChecks.desert_cactus_hazards == true)
       and (unitChecks.phase4_silhouette_shadows == true)
       and (unitChecks.phase5_dynamic_lighting == true)
+      and (unitChecks.phase6_cinematic_fx == true)
       and (metrics.fps_avg >= 120)
 
     if qaScene == "phase2_boss60s_stress" then
@@ -5599,6 +5605,7 @@ function love.load(args)
       desert_cactus_hazards = unitChecks.desert_cactus_hazards,
       phase4_silhouette_shadows = unitChecks.phase4_silhouette_shadows,
       phase5_dynamic_lighting = unitChecks.phase5_dynamic_lighting,
+      phase6_cinematic_fx = unitChecks.phase6_cinematic_fx,
       scene_boss_mode = world and world.bossMode or false,
       scene_theme = world and world.arenaTheme or nil,
       live_15hero_ms = live15HeroMs,
@@ -5827,6 +5834,7 @@ local function drawWorldScene()
   end
 
   cam.popWorldTransform()
+  worldPipeline.runPostWorldPass(world, p, cam, tFrame)
 end
 
 local function formatTime(sec)
