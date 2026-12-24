@@ -187,8 +187,13 @@ if (-not $SkipAndroid) {
 
   # Icons & assets/game.love
   foreach ($density in @("drawable-mdpi","drawable-hdpi","drawable-xhdpi","drawable-xxhdpi","drawable-xxxhdpi")) {
-    Copy-Item (Join-Path $genDir "android\$density\love.png") (Join-Path $decoded "res\$density\love.png") -Force
+    foreach ($iconFile in @("love.png", "love_fg.png", "love_bg.png")) {
+      Copy-Item (Join-Path $genDir "android\$density\$iconFile") (Join-Path $decoded "res\$density\$iconFile") -Force
+    }
   }
+  $adaptiveDir = Join-Path $decoded "res\drawable-anydpi-v26"
+  New-Item -ItemType Directory -Force -Path $adaptiveDir | Out-Null
+  Copy-Item (Join-Path $genDir "android\drawable-anydpi-v26\love.xml") (Join-Path $adaptiveDir "love.xml") -Force
   $assetsDir = Join-Path $decoded "assets"
   New-Item -ItemType Directory -Force -Path $assetsDir | Out-Null
   Copy-Item $lovePath (Join-Path $assetsDir "game.love") -Force

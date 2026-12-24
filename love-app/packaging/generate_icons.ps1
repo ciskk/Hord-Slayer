@@ -1,7 +1,11 @@
 param(
   [string]$SourcePng = (Join-Path $PSScriptRoot "..\assets\images\app_icon.png"),
+  [string]$SmallPng = (Join-Path $PSScriptRoot "icons\app_icon_small.png"),
+  [string]$AdaptiveFgPng = (Join-Path $PSScriptRoot "icons\app_icon_adaptive_fg.png"),
+  [string]$AdaptiveBgPng = (Join-Path $PSScriptRoot "icons\app_icon_adaptive_bg.png"),
   [string]$OutDir = (Join-Path $PSScriptRoot "generated")
 )
+# Icon layers are baked from the Kragdor vector model by tools/icon_baker/bake_icon.ps1.
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -12,7 +16,14 @@ if (-not (Test-Path $SourcePng)) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $OutDir "android") | Out-Null
 
+foreach ($p in @($SmallPng, $AdaptiveFgPng, $AdaptiveBgPng)) {
+  if (-not (Test-Path $p)) { throw "Icon layer not found: $p (run tools/icon_baker/bake_icon.ps1)" }
+}
+
 $src = [System.Drawing.Bitmap]::FromFile((Resolve-Path $SourcePng).Path)
+$small = [System.Drawing.Bitmap]::FromFile((Resolve-Path $SmallPng).Path)
+$adaptiveFg = [System.Drawing.Bitmap]::FromFile((Resolve-Path $AdaptiveFgPng).Path)
+$adaptiveBg = [System.Drawing.Bitmap]::FromFile((Resolve-Path $AdaptiveBgPng).Path)
 
 function Render-ResizedPngBytes([System.Drawing.Bitmap]$source, [int]$size) {
   $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -42,7 +53,8 @@ try {
   $icoSizes = @(16, 32, 48, 64, 128, 256)
   $frames = @()
   foreach ($sz in $icoSizes) {
-    [byte[]]$bytes = Render-ResizedPngBytes $src $sz
+    $layer = if ($sz -le 48) { $small } else { $src }
+    [byte[]]$bytes = Render-ResizedPngBytes $layer $sz
     if ($bytes.Length -lt 100) { throw "Generated PNG too small for size $sz`: $($bytes.Length) bytes" }
     $frames += [PSCustomObject]@{ Size = $sz; Bytes = $bytes }
   }
@@ -89,10 +101,36 @@ try {
     $dir = Join-Path $OutDir ("android\" + $spec.Density)
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $outPng = Join-Path $dir "love.png"
-    [byte[]]$bytes = Render-ResizedPngBytes $src $spec.Size
+    $layer = if ($spec.Size -le 48) { $small } else { $src }
+    [byte[]]$bytes = Render-ResizedPngBytes $layer $spec.Size
     [System.IO.File]::WriteAllBytes($outPng, $bytes)
     Write-Host ("Generated Android icon: {0}/love.png ({1}x{1}, {2:N0} bytes)" -f $spec.Density, $spec.Size, $bytes.Length)
+
+    # Adaptive icon layers (108dp canvas, Android 8+)
+    $adaptiveSize = [int]($spec.Size * 108 / 48)
+    [byte[]]$fgBytes = Render-ResizedPngBytes $adaptiveFg $adaptiveSize
+    [System.IO.File]::WriteAllBytes((Join-Path $dir "love_fg.png"), $fgBytes)
+    [byte[]]$bgBytes = Render-ResizedPngBytes $adaptiveBg $adaptiveSize
+    [System.IO.File]::WriteAllBytes((Join-Path $dir "love_bg.png"), $bgBytes)
+    Write-Host ("Generated Android adaptive layers: {0}/love_fg.png + love_bg.png ({1}x{1})" -f $spec.Density, $adaptiveSize)
   }
+
+  # Adaptive icon descriptor overriding @drawable/love on API 26+
+  $anyDir = Join-Path $OutDir "android\drawable-anydpi-v26"
+  New-Item -ItemType Directory -Force -Path $anyDir | Out-Null
+  $xml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/love_bg" />
+    <foreground android:drawable="@drawable/love_fg" />
+    <monochrome android:drawable="@drawable/love_fg" />
+</adaptive-icon>
+"@
+  [System.IO.File]::WriteAllText((Join-Path $anyDir "love.xml"), $xml, (New-Object System.Text.UTF8Encoding($false)))
+  Write-Host "Generated Android adaptive icon descriptor: drawable-anydpi-v26/love.xml"
 } finally {
   $src.Dispose()
+  $small.Dispose()
+  $adaptiveFg.Dispose()
+  $adaptiveBg.Dispose()
 }
