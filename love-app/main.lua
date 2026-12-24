@@ -5243,6 +5243,7 @@ function love.load(args)
     unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
     unitChecks.phase5_dynamic_lighting = ls.runUnitTest(worldPipeline, graphicsQuality, postfx)
     unitChecks.phase6_cinematic_fx = cfx.runUnitTest(worldPipeline, graphicsQuality, postfx)
+    unitChecks.phase7_quality_modes_matrix = graphicsQuality.runPhase7CertificationTest(worldPipeline, postfx, ss, ls, cfx)
     progression.resetInMemory()
     playerMod.reset("KNIGHT")
   end
@@ -5538,6 +5539,7 @@ function love.load(args)
       and (unitChecks.phase4_silhouette_shadows == true)
       and (unitChecks.phase5_dynamic_lighting == true)
       and (unitChecks.phase6_cinematic_fx == true)
+      and (unitChecks.phase7_quality_modes_matrix == true)
       and (metrics.fps_avg >= 120)
 
     if qaScene == "phase2_boss60s_stress" then
@@ -5606,6 +5608,7 @@ function love.load(args)
       phase4_silhouette_shadows = unitChecks.phase4_silhouette_shadows,
       phase5_dynamic_lighting = unitChecks.phase5_dynamic_lighting,
       phase6_cinematic_fx = unitChecks.phase6_cinematic_fx,
+      phase7_quality_modes_matrix = unitChecks.phase7_quality_modes_matrix,
       scene_boss_mode = world and world.bossMode or false,
       scene_theme = world and world.arenaTheme or nil,
       live_15hero_ms = live15HeroMs,
