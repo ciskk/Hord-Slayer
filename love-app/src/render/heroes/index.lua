@@ -154,6 +154,7 @@ function M.renderHeroModel(heroKey, state, charDefOverride)
   heroOptions.fluidColor = fluidColor
   heroOptions.isCasting = isCasting
   heroOptions.staffCastTimer = staffCastTimer
+  heroOptions.castProgress = state.castProgress
   heroOptions.isPhasing = isPhasing
   heroOptions.isAttacking = isAttacking
   heroOptions.invisTimer = invisTimer

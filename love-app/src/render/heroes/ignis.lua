@@ -1,4 +1,4 @@
--- Ignis (MAGE) procedural GPU vector renderer.
+-- Ignis (MAGE) procedural GPU vector renderer + unified Storm Staff model.
 local vg = require("src.render.vg")
 local mat = require("src.render.heroes.skinMaterials")
 local ignisUlt = require("src.render.ignisUlt")
@@ -7,52 +7,126 @@ local math_sin = math.sin
 local math_cos = math.cos
 local math_atan2 = math.atan2
 local math_abs = math.abs
+local math_sqrt = math.sqrt
+local math_min = math.min
+local math_max = math.max
 local math_pi = math.pi
 local TAU = math_pi * 2
 
 local M = {}
 
+-- Deep obsidian-plum velvet folds (high contrast against crimson & burnished gold)
 local volcanicFoldStops = vg.compileStops({
-  { 0.0, "#0c0b13" },
-  { 0.3, "#513344" },
-  { 0.48, "#8f5b56" },
-  { 0.62, "#251b2c" },
-  { 1.0, "#100d19" }
+  { 0.0, "#090710" },
+  { 0.28, "#1c1425" },
+  { 0.50, "#342038" },
+  { 0.72, "#16101e" },
+  { 1.0, "#0b0812" }
 })
 local stormHaloStops = vg.compileStops({
-  { 0.0, "#fff1b89c" },
-  { 0.4, "#ff922855" },
+  { 0.0, "#fff3c2a6" },
+  { 0.42, "#ff8c2860" },
   { 1.0, "#e54b1600" }
 })
-local stormHaloGrad = vg.radialGradientCompiled(0, -1, 0.5, 0, -1, 8, stormHaloStops)
+local evolvedHaloStops = vg.compileStops({
+  { 0.0, "#fff6d6b8" },
+  { 0.40, "#ff553370" },
+  { 1.0, "#a8181000" }
+})
+local stormHaloGrad = vg.radialGradientCompiled(0, 0, 0.4, 0, 0, 8, stormHaloStops)
+local evolvedHaloGrad = vg.radialGradientCompiled(0, 0, 0.4, 0, 0, 10, evolvedHaloStops)
 local volcanicFoldGrad = vg.linearGradientCompiled(0, 0, 10, 10, volcanicFoldStops)
+
+-- Preallocated scratch buffers (zero per-frame allocations)
+local animOut = {}
+local armSegPts = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
+local STAFF_CORE_Y = -18.2
+
+local function clamp(v, lo, hi)
+  if v < lo then return lo end
+  if v > hi then return hi end
+  return v
+end
+
+local function torsoToWorld(shiftX, shiftY, tilt, lx, ly)
+  local dx = lx
+  local dy = ly - 6
+  local c = math_cos(tilt)
+  local s = math_sin(tilt)
+  return shiftX + dx * c - dy * s, 6 + shiftY + dx * s + dy * c
+end
+
+local function staffLocalToWorld(hx, hy, ang, lx, ly)
+  local c = math_cos(ang)
+  local s = math_sin(ang)
+  return hx + lx * c - ly * s, hy + lx * s + ly * c
+end
+
+-- Analytic 2-bone IK solver returning elbow position (ex, ey).
+local function solveElbow(sx, sy, hx, hy, l1, l2, bendSign)
+  local dx = hx - sx
+  local dy = hy - sy
+  local dSq = dx * dx + dy * dy
+  local maxReach = l1 + l2 - 0.1
+  local minReach = math_abs(l1 - l2) + 0.1
+  local d = math_sqrt(dSq)
+  if d < 1e-4 then
+    return sx + l1 * 0.5, sy + l1 * 0.5
+  end
+  if d > maxReach then d = maxReach end
+  if d < minReach then d = minReach end
+  local ux = dx / math_sqrt(dSq)
+  local uy = dy / math_sqrt(dSq)
+  local a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+  local hSq = l1 * l1 - a * a
+  local h = hSq > 0 and math_sqrt(hSq) or 0
+  return sx + ux * a - uy * h * bendSign, sy + uy * a + ux * h * bendSign
+end
+
+local function drawDiamondSpark(cx, cy, rx, ry, color, alpha)
+  if alpha then
+    vg.push()
+    vg.mulAlpha(alpha)
+  end
+  vg.setFillColor(color)
+  vg.beginPath()
+  vg.moveTo(cx, cy - ry)
+  vg.lineTo(cx + rx, cy)
+  vg.lineTo(cx, cy + ry)
+  vg.lineTo(cx - rx, cy)
+  vg.closePath()
+  vg.fill()
+  if alpha then
+    vg.pop()
+  end
+end
 
 local function drawVolcanicCloth(clipFn, x, y, width, height, wave, detailed)
   if not detailed then
-    -- Fast gameplay path (scale=1): skips expensive MSAA stencil vg.clip & concave triangulations
+    -- Fast gameplay path (scale=1): skips MSAA stencil clip
     volcanicFoldGrad.x0, volcanicFoldGrad.y0 = x, y
     volcanicFoldGrad.x1, volcanicFoldGrad.y1 = x + width, y + height * 0.15
     vg.setFillGradient(volcanicFoldGrad)
-    local insetX = x + width * 0.18
-    local spanW = width * 0.64
+    local insetX = x + width * 0.16
+    local spanW = width * 0.68
     for i = 0, 2 do
-      local fx = insetX + i * (spanW * 0.42)
+      local fx = insetX + i * (spanW * 0.40)
       vg.beginPath()
-      vg.moveTo(fx, y + 1.5)
-      vg.lineTo(fx + wave * 0.55 - 1.2, y + height - 3.5)
-      vg.lineTo(fx + wave * 0.55 + 1.4, y + height - 3.5)
-      vg.lineTo(fx + 1.4, y + 1.5)
+      vg.moveTo(fx, y + 1.2)
+      vg.lineTo(fx + wave * 0.5 - 1.0, y + height - 2.6)
+      vg.lineTo(fx + wave * 0.5 + 1.3, y + height - 2.6)
+      vg.lineTo(fx + 1.2, y + 1.2)
       vg.closePath()
       vg.fill()
     end
     vg.setFillGradient(nil)
-    vg.setStrokeColor("#bd825a")
-    vg.setLineWidth(0.5)
+    vg.setStrokeColor("#d4a25e")
+    vg.setLineWidth(0.45)
     vg.beginPath()
-    for i = 0, 4 do
-      local sx = insetX + i * (spanW * 0.24)
-      vg.moveTo(sx, y + height - 4.5 + (i % 2) * 0.5)
-      vg.lineTo(sx + 0.9, y + height - 4.0 + (i % 2) * 0.5)
+    for i = 0, 3 do
+      local sx = insetX + i * (spanW * 0.30)
+      vg.moveTo(sx, y + height - 3.6)
+      vg.lineTo(sx + 0.85, y + height - 3.2)
     end
     vg.stroke()
     return
@@ -66,85 +140,198 @@ local function drawVolcanicCloth(clipFn, x, y, width, height, wave, detailed)
     volcanicFoldGrad.x0, volcanicFoldGrad.y0 = x, y
     volcanicFoldGrad.x1, volcanicFoldGrad.y1 = x + width, y + height * 0.15
     vg.setFillGradient(volcanicFoldGrad)
-    for i = 0, 3 do
-      local fx = x + i * width / 4
+    for i = 0, 2 do
+      local fx = x + width * (0.14 + i * 0.30)
       vg.beginPath()
       vg.moveTo(fx, y)
-      vg.bezierCurveTo(fx - 1, y + height * 0.4, fx + wave - 3, y + height * 0.7, fx + wave - 2, y + height)
-      vg.lineTo(fx + wave + 2.5, y + height)
-      vg.quadraticCurveTo(fx + 3, y + height * 0.5, fx + 1, y)
+      vg.bezierCurveTo(fx - 0.8, y + height * 0.42, fx + wave - 2.2, y + height * 0.72, fx + wave - 1.4, y + height)
+      vg.lineTo(fx + wave + 2.0, y + height)
+      vg.quadraticCurveTo(fx + 2.4, y + height * 0.48, fx + 1.1, y)
+      vg.closePath()
       vg.fill()
     end
+    vg.setFillGradient(nil)
 
-    -- Scorched hem with broken copper stitches and ash grains
-    vg.setFillColor("#140f18")
+    -- Subtle scorched hem & fine gold stitch accents
+    vg.setFillColor("#0d091488")
+    vg.fillRect(x - 2, y + height - 2.6, width + 4, 3.6)
+    vg.setStrokeColor("#d4a25ecc")
+    vg.setLineWidth(0.36)
     vg.beginPath()
-    vg.moveTo(x - 5, y + height - 2)
-    for i = 0, 10 do
-      vg.lineTo(x + i * width / 10, y + height - 2 - (i % 3) * 0.8)
-    end
-    vg.lineTo(x + width + 5, y + height + 5)
-    vg.lineTo(x - 5, y + height + 5)
-    vg.fill()
-
-    vg.setStrokeColor("#bd825a")
-    vg.setLineWidth(detailed and 0.35 or 0.5)
-    vg.beginPath()
-    for i = 0, 6 do
-      local sx = x + i * width / 7
-      vg.moveTo(sx, y + height - 4 + (i % 2) * 0.6)
-      vg.lineTo(sx + 0.8, y + height - 3.5 + (i % 2) * 0.6)
+    for i = 0, 5 do
+      local sx = x + width * (0.08 + i * 0.16)
+      vg.moveTo(sx, y + height - 2.8)
+      vg.lineTo(sx + 1.0, y + height - 2.4)
     end
     vg.stroke()
-
-    if detailed then
-      vg.setStrokeColor("#daa17b33")
-      vg.setLineWidth(0.22)
-      vg.beginPath()
-      for i = 0, 15 do
-        local ty = y + i * height / 16
-        vg.moveTo(x, ty)
-        vg.lineTo(x + width, ty + 1.5)
-      end
-      vg.stroke()
-      vg.setFillColor("#bc947066")
-      for i = 0, 21 do
-        vg.fillRect(x + ((i * 7.31) % width), y + ((i * 3.17) % height), 0.35, 0.55)
-      end
-    end
   end)
 end
 
-local function drawStormCore(y, t, casting, corona, core)
+local function drawStormCore(cx, cy, t, castCharge, isEvolved, corona, core)
   vg.push()
-  vg.translate(0, y)
-  local pulse = 1 + math_sin(t * 0.13) * 0.08 + math_sin(t * 0.31) * 0.04
+  vg.translate(cx, cy)
+  local charge = clamp(castCharge or 0, 0, 1)
+  local pulse = (1 + charge * 0.24) * (1 + math_sin(t * 0.14) * 0.07 + math_sin(t * 0.31) * 0.03)
   vg.scale(pulse, pulse)
-  local rHalo = casting and 11 or 8
-  stormHaloGrad.r1 = rHalo
-  vg.setFillGradient(stormHaloGrad)
-  vg.fillCircle(0, -1, rHalo)
+
+  local rHalo = (isEvolved and 9.5 or 7.6) + charge * 2.8
+  local halo = isEvolved and evolvedHaloGrad or stormHaloGrad
+  halo.r1 = rHalo
+  vg.setFillGradient(halo)
+  vg.fillCircle(0, 0, rHalo, 18)
   vg.setFillGradient(nil)
-  for i = 0, 2 do
-    local sway = math_sin(t * 0.17 + i * 2.1) * 2 + math_sin(t * 0.29 + i) * 0.7
-    ignisUlt.drawIgnisFlame((i - 1) * 2.2, 2, 2.5, (casting and 11 or 8) + math_sin(t * 0.21 + i) * 2, sway, i == 1 and corona or "#ce4432")
+
+  -- Outer tilted astrolabe ring(s)
+  vg.setStrokeColor(isEvolved and "#ffe28a" or "#f4cb89")
+  vg.setLineWidth(isEvolved and 0.65 or 0.55)
+  vg.strokeEllipse(0, 0, isEvolved and 6.2 or 5.3, 2.0, -0.42 + math_sin(t * 0.045) * 0.28, 22)
+  if isEvolved then
+    vg.setStrokeColor("#ff9966")
+    vg.setLineWidth(0.5)
+    vg.strokeEllipse(0, 0, 5.8, 1.85, 0.55 - math_sin(t * 0.055) * 0.25, 22)
   end
-  ignisUlt.drawIgnisFlame(0, 2, 2.2, 7, math_sin(t * 0.23), "#ffdf8c")
-  ignisUlt.drawIgnisFlame(-0.2, 1, 1, 4.6, math_sin(t * 0.19) * 0.5, core)
-  vg.setStrokeColor("#f4cb89")
-  vg.setLineWidth(0.55)
-  vg.beginPath()
-  vg.ellipse(0, 0, 5.7, 2.3, -0.4 + math_sin(t * 0.035) * 0.25, 0.1, 5.6)
-  vg.stroke()
+
+  -- Layered living flame tongues
   for i = 0, 2 do
-    local p = ((t + i * 17) % 52) / 52
-    vg.push()
-    vg.mulAlpha(math_sin(p * math_pi))
-    vg.setFillColor("#ffe3a3")
-    vg.fillRect(math_sin(t * 0.08 + i * 2.4) * (3 + p * 3), -2 - p * 14, 0.7, 1.3)
-    vg.pop()
+    local sway = math_sin(t * 0.18 + i * 2.1) * 1.4 + math_sin(t * 0.31 + i) * 0.5
+    local fh = (isEvolved and 8.2 or 6.8) + charge * 2.6 + math_sin(t * 0.22 + i) * 1.3
+    ignisUlt.drawIgnisFlame((i - 1) * 1.65, 2.2, 1.9, fh, sway, i == 1 and corona or "#b82924")
   end
+  ignisUlt.drawIgnisFlame(0, 2.1, 1.75, 5.8 + charge * 1.6, math_sin(t * 0.24) * 0.8, "#ffdf8c")
+  ignisUlt.drawIgnisFlame(-0.15, 1.2, 0.95, 3.8 + charge * 0.8, math_sin(t * 0.19) * 0.4, core)
+
+  -- Crisp diamond rising embers (no blocky squares)
+  for i = 0, 2 do
+    local p = ((t + i * 19) % 48) / 48
+    local ex = math_sin(t * 0.09 + i * 2.3) * (2.4 + p * 2.4)
+    local ey = -1.5 - p * (9.5 + charge * 3.0)
+    drawDiamondSpark(ex, ey, 0.48, 0.95, isEvolved and "#ffe79e" or "#ffd98c", math_sin(p * math_pi) * (0.75 + charge * 0.2))
+  end
+
+  -- Ignition sigil crescent ahead of StormCore on active thrust/launch
+  if charge > 0.35 then
+    local sigA = math_min(1, (charge - 0.35) / 0.45)
+    vg.setStrokeColor(1, 232/255, 160/255, sigA * 0.9)
+    vg.setLineWidth(1.05)
+    vg.beginPath()
+    vg.arc(4.2, 0, 4.6 + math_sin(t * 0.28) * 0.5, -math_pi * 0.48, math_pi * 0.48, false, 16)
+    vg.stroke()
+    vg.setStrokeColor(1, 1, 1, sigA * 0.85)
+    vg.setLineWidth(0.55)
+    vg.beginPath()
+    vg.arc(4.2, 0, 3.2, -math_pi * 0.38, math_pi * 0.38, false, 12)
+    vg.stroke()
+  end
+
   vg.pop()
+end
+
+-- Unified Storm Staff renderer (origin (0,0) = hand grip center; tip core at y = -18.2; ferrule tip at y = +13.2).
+function M.drawStaff(cCol, isEvolved, tFrame, castCharge, isDetailed)
+  cCol = cCol or {}
+  tFrame = tFrame or 0
+  castCharge = clamp(castCharge or 0, 0, 1)
+
+  local goldTrim = isEvolved and "#f5b041" or (cCol.staffGold or cCol.trimGold or "#d4a454")
+  local goldLight = isEvolved and "#fff1b8" or (cCol.trimGoldLight or "#f5dfa4")
+  local goldDark = isEvolved and "#8f4210" or "#6e4d23"
+  local shaftDark = isEvolved and "#210c0a" or "#0d0a12"
+  local shaftMid = isEvolved and "#5e1d18" or "#261b2e"
+  local shaftLight = isEvolved and "#b0422a" or "#4c3552"
+  local shaftSpec = isEvolved and "#f0a470" or "#8c6f94"
+  local rubyCol = cCol.amuletRuby or "#ff4757"
+  local coronaCol = isEvolved and "#ff5733" or (cCol.staffCorona or "#f39c12")
+  local orbCore = cCol.orbCore or "#ffffff"
+
+  -- 1. Tapered Obsidian-Ironwood Shaft (upper -11.5..-2.2, lower +2.8..+10.4)
+  vg.setFillGradient(mat.skinGradient(-1.45, -11.5, 2.9, 0, shaftDark, shaftMid, shaftLight))
+  vg.fillPolygon({ { -1.45, -11.5 }, { 1.45, -11.5 }, { 1.15, -2.2 }, { -1.15, -2.2 } })
+  vg.setFillGradient(mat.skinGradient(-1.25, 2.8, 2.5, 0, shaftDark, shaftMid, shaftLight))
+  vg.fillPolygon({ { -1.15, 2.8 }, { 1.15, 2.8 }, { 1.25, 10.4 }, { -1.25, 10.4 } })
+  mat.skinLine({ { -0.42, -11.2 }, { -0.32, -2.5 } }, shaftSpec, 0.42)
+  mat.skinLine({ { -0.32, 3.1 }, { -0.35, 10.0 } }, shaftSpec, 0.4)
+  -- Diagonal arcane gold filigree inlays
+  mat.skinLine({ { -1.25, -9.2 }, { 1.22, -7.8 } }, goldTrim, 0.42)
+  mat.skinLine({ { -1.18, -5.6 }, { 1.15, -4.4 } }, goldTrim, 0.42)
+  mat.skinLine({ { -1.15, 5.2 }, { 1.18, 6.4 } }, goldTrim, 0.42)
+  mat.skinLine({ { -1.18, 7.8 }, { 1.20, 9.0 } }, goldTrim, 0.42)
+
+  -- Evolved glowing ember-gold rune nodes down upper shaft
+  if isEvolved then
+    for _, ry in ipairs({ -9.6, -7.0, -4.6 }) do
+      drawDiamondSpark(0, ry, 0.72, 1.0, "#ffcf70", 0.72 + castCharge * 0.28)
+      drawDiamondSpark(0, ry, 0.32, 0.50, "#ffffff", 0.9)
+    end
+  end
+
+  -- 2. Crimson-Gold Wrapped Grip (y = -2.2..+2.8)
+  vg.setFillGradient(mat.skinGradient(-1.35, -2.2, 2.7, 0, "#3d0b14", "#9b111e", "#d9383a"))
+  vg.fillRect(-1.3, -2.2, 2.6, 5.0)
+  for i = 0, 3 do
+    local wy = -1.6 + i * 1.15
+    mat.skinLine({ { -1.28, wy - 0.15 }, { 1.28, wy + 0.48 } }, goldTrim, 0.42)
+    mat.skinLine({ { -1.22, wy - 0.36 }, { 1.22, wy + 0.22 } }, goldLight, 0.22)
+  end
+
+  -- Beveled Gold Collar Rings
+  local function drawCollar(cy, ch, hw)
+    vg.setFillGradient(mat.skinGradient(-hw, cy, hw * 2, ch, goldDark, goldTrim, goldLight))
+    vg.fillRect(-hw, cy, hw * 2, ch)
+    vg.setFillColor(goldLight)
+    vg.fillRect(-hw + 0.2, cy, hw * 2 - 0.4, 0.28)
+    vg.setFillColor(goldDark)
+    vg.fillRect(-hw, cy + ch - 0.24, hw * 2, 0.24)
+  end
+  drawCollar(-2.9, 0.9, 1.75)
+  drawCollar(2.6, 0.9, 1.75)
+  drawCollar(10.2, 0.9, 1.75)
+
+  -- 3. Sculpted Faceted Bottom Ferrule (y = 10.2..13.2)
+  vg.setFillColor(goldLight)
+  vg.fillPolygon({ { -1.55, 11.1 }, { 0, 11.1 }, { 0, 13.2 } })
+  vg.setFillColor(goldDark)
+  vg.fillPolygon({ { 0, 11.1 }, { 1.55, 11.1 }, { 0, 13.2 } })
+  mat.skinLine({ { -1.55, 11.1 }, { 0, 13.2 }, { 1.55, 11.1 } }, goldTrim, 0.36)
+
+  -- 4. Solar Chalice & Twin Convex Curved Prongs (y = -11.5..-20.2)
+  local chaliceGrad = mat.skinGradient(-4.3, -14.0, 8.6, 2.5, goldDark, goldTrim, goldLight)
+  mat.skinPolygon({ { -4.3, -14.0 }, { 4.3, -14.0 }, { 1.6, -11.5 }, { -1.6, -11.5 } }, chaliceGrad, goldDark, 0.42)
+  vg.setFillColor(goldLight)
+  vg.fillPolygon({ { -4.1, -14.0 }, { 4.1, -14.0 }, { 3.4, -13.3 }, { -3.4, -13.3 } })
+  vg.setFillColor("#240d16")
+  vg.fillPolygon({ { -1.6, -13.2 }, { 1.6, -13.2 }, { 1.0, -11.9 }, { -1.0, -11.9 } })
+  if isDetailed then
+    mat.skinGem(0, -12.6, 1.05, "#8a1829", "#ff8c75", goldLight)
+  else
+    drawDiamondSpark(0, -12.6, 0.72, 0.92, rubyCol, 1.0)
+  end
+
+  -- Center gold/ruby focal tooth
+  mat.skinPolygon({ { -1.2, -14.0 }, { 1.2, -14.0 }, { 0, -16.1 } }, chaliceGrad, goldLight, 0.32)
+
+  -- Twin outer curved solar prongs (decomposed into 2 strictly convex quads per side)
+  for _, side in ipairs({ -1, 1 }) do
+    mat.skinPolygon({
+      { side * 3.1, -13.6 }, { side * 4.4, -13.6 },
+      { side * 6.0, -16.8 }, { side * 4.6, -16.8 }
+    }, chaliceGrad, goldDark, 0.38)
+    mat.skinPolygon({
+      { side * 4.6, -16.8 }, { side * 6.0, -16.8 },
+      { side * 4.4, -20.2 }, { side * 3.6, -19.6 }
+    }, chaliceGrad, goldLight, 0.35)
+    mat.skinLine({ { side * 3.8, -14.2 }, { side * 5.0, -16.8 }, { side * 4.0, -19.4 } }, goldLight, 0.38)
+
+    if isEvolved then
+      -- Flanking solar wing-flanges on evolved staff (convex blades)
+      mat.skinPolygon({
+        { side * 5.3, -15.3 }, { side * 7.7, -16.5 },
+        { side * 6.9, -18.6 }, { side * 5.2, -17.1 }
+      }, mat.skinGradient(side < 0 and -7.7 or 5.2, -18.6, 2.5, 3.3, "#9e3410", "#f39c12", "#fff1b8"), goldLight, 0.35)
+    end
+  end
+
+  -- 5. Living StormCore Flame centered at (0, -18.2)
+  drawStormCore(0, STAFF_CORE_Y, tFrame, castCharge, isEvolved, coronaCol, orbCore)
 end
 
 local function drawPyrosphere(orbX, orbY, tailLen, angle, sparkSeed, tFrame, orbGlow, flameMid, orbCore, radiusOuter, radiusMid, radiusFreq)
@@ -152,39 +339,178 @@ local function drawPyrosphere(orbX, orbY, tailLen, angle, sparkSeed, tFrame, orb
   local tailTipX = orbX + math_cos(angle) * tailLen
   local tailTipY = orbY + math_sin(angle) * tailLen
 
-  -- Crimson outer tail
-  vg.setFillColor("rgba(231, 76, 60, 0.65)")
+  -- Crimson outer flame tail
+  vg.setFillColor("rgba(231, 76, 60, 0.58)")
   vg.beginPath()
-  vg.moveTo(orbX - 2.5, orbY)
-  vg.quadraticCurveTo(orbX + math_cos(angle) * (tailLen * 0.5), orbY + math_sin(angle) * (tailLen * 0.5), tailTipX, tailTipY)
-  vg.quadraticCurveTo(orbX, orbY + 2.5, orbX + 2.5, orbY)
+  vg.moveTo(orbX - 1.9, orbY)
+  vg.quadraticCurveTo(orbX + math_cos(angle) * (tailLen * 0.52), orbY + math_sin(angle) * (tailLen * 0.52), tailTipX, tailTipY)
+  vg.quadraticCurveTo(orbX, orbY + 1.9, orbX + 1.9, orbY)
   vg.closePath()
   vg.fill()
 
-  -- Gold inner tail
-  vg.setFillColor("rgba(241, 196, 15, 0.85)")
+  -- Gold inner flame tail
+  vg.setFillColor("rgba(241, 196, 15, 0.80)")
   vg.beginPath()
-  vg.moveTo(orbX - 1.4, orbY)
-  vg.quadraticCurveTo(orbX + math_cos(angle) * (tailLen * 0.4), orbY + math_sin(angle) * (tailLen * 0.4), tailTipX * 0.7 + orbX * 0.3, tailTipY * 0.7 + orbY * 0.3)
-  vg.quadraticCurveTo(orbX, orbY + 1.4, orbX + 1.4, orbY)
+  vg.moveTo(orbX - 1.0, orbY)
+  vg.quadraticCurveTo(orbX + math_cos(angle) * (tailLen * 0.42), orbY + math_sin(angle) * (tailLen * 0.42), tailTipX * 0.72 + orbX * 0.28, tailTipY * 0.72 + orbY * 0.28)
+  vg.quadraticCurveTo(orbX, orbY + 1.0, orbX + 1.0, orbY)
   vg.closePath()
   vg.fill()
 
-  -- Spark
-  local sparkProg = (((tFrame + sparkSeed) * 0.4) % 6) / 6
-  local sparkX = tailTipX + math_cos(angle) * (sparkProg * 4) + math_sin(tFrame * 0.3 + (sparkSeed > 0 and 1 or 0)) * 1.2
-  local sparkY = tailTipY + math_sin(angle) * (sparkProg * 4) - sparkProg * 3
-  vg.setFillColor("#ffffff")
-  vg.fillRect(sparkX, sparkY, 1.2, 1.2)
+  -- Rising diamond spark
+  local sparkProg = (((tFrame + sparkSeed) * 0.4) % 7) / 7
+  local sparkX = tailTipX + math_cos(angle) * (sparkProg * 3.2) + math_sin(tFrame * 0.3 + sparkSeed) * 1.0
+  local sparkY = tailTipY + math_sin(angle) * (sparkProg * 3.2) - sparkProg * 2.5
+  drawDiamondSpark(sparkX, sparkY, 0.55, 0.85, "#fff4c4", 1 - sparkProg * 0.6)
 
-  -- Core
+  -- Thin tilted rune ring around pyrosphere
+  vg.setStrokeColor("rgba(247, 214, 128, 0.62)")
+  vg.setLineWidth(0.55)
+  vg.strokeEllipse(orbX, orbY, radiusOuter + 1.1, (radiusOuter + 1.1) * 0.36, -0.45 + math_sin(tFrame * 0.06 + sparkSeed) * 0.25, 18)
+
+  -- Sleek plasma core
   vg.setFillColor(orbGlow)
-  vg.fillCircle(orbX, orbY, radiusOuter + math_sin(tFrame * radiusFreq) * 0.8)
+  vg.fillCircle(orbX, orbY, radiusOuter + math_sin(tFrame * radiusFreq) * 0.55, 14)
   vg.setFillColor(flameMid)
-  vg.fillCircle(orbX, orbY, radiusMid)
+  vg.fillCircle(orbX, orbY, radiusMid, 12)
   vg.setFillColor(orbCore)
-  vg.fillCircle(orbX - 0.4, orbY - 0.4, 1.3)
+  vg.fillCircle(orbX - 0.3, orbY - 0.3, 1.05, 10)
   vg.pop()
+end
+
+local function drawArmSegment(x0, y0, x1, y1, w0, w1, fillCol, hiCol, trimCol)
+  local dx = x1 - x0
+  local dy = y1 - y0
+  local len = math_sqrt(dx * dx + dy * dy)
+  if len < 0.25 then return end
+  local nx = -dy / len
+  local ny = dx / len
+
+  armSegPts[1][1], armSegPts[1][2] = x0 + nx * w0, y0 + ny * w0
+  armSegPts[2][1], armSegPts[2][2] = x1 + nx * w1, y1 + ny * w1
+  armSegPts[3][1], armSegPts[3][2] = x1 - nx * w1, y1 - ny * w1
+  armSegPts[4][1], armSegPts[4][2] = x0 - nx * w0, y0 - ny * w0
+  vg.setFillColor(fillCol)
+  vg.fillPolygon(armSegPts)
+
+  if hiCol then
+    armSegPts[1][1], armSegPts[1][2] = x0 + nx * w0, y0 + ny * w0
+    armSegPts[2][1], armSegPts[2][2] = x1 + nx * w1, y1 + ny * w1
+    armSegPts[3][1], armSegPts[3][2] = x1 + nx * (w1 * 0.15), y1 + ny * (w1 * 0.15)
+    armSegPts[4][1], armSegPts[4][2] = x0 + nx * (w0 * 0.15), y0 + ny * (w0 * 0.15)
+    vg.setFillColor(hiCol)
+    vg.fillPolygon(armSegPts)
+  end
+
+  if trimCol then
+    vg.setStrokeColor(trimCol)
+    vg.setLineWidth(0.55)
+    vg.beginPath()
+    vg.moveTo(x0 - nx * w0, y0 - ny * w0)
+    vg.lineTo(x1 - nx * w1, y1 - ny * w1)
+    vg.stroke()
+  end
+end
+
+local function drawIgnisArm(sx, sy, hx, hy, robeDark, robeBase, robeHigh, robeIn, goldTrim, goldLight)
+  local ex, ey = solveElbow(sx, sy, hx, hy, 4.9, 5.1, 1)
+  -- Upper obsidian sleeve
+  drawArmSegment(sx, sy, ex, ey, 1.9, 1.7, robeBase, robeHigh, robeDark)
+  -- Flared forearm sleeve with crimson inner lining edge
+  drawArmSegment(ex, ey, hx, hy, 1.7, 2.0, robeBase, robeHigh, robeIn)
+  -- Elbow seam highlight
+  vg.setFillColor(goldTrim)
+  vg.fillCircle(ex, ey, 0.95, 8)
+  -- Beveled gold cuff right behind wrist
+  local dx = hx - ex
+  local dy = hy - ey
+  local len = math_sqrt(dx * dx + dy * dy)
+  if len > 0.25 then
+    local ux, uy = dx / len, dy / len
+    local cx0, cy0 = hx - ux * 1.4, hy - uy * 1.4
+    drawArmSegment(cx0, cy0, hx - ux * 0.2, hy - uy * 0.2, 2.15, 2.1, goldTrim, goldLight, robeDark)
+  end
+end
+
+local function evalIgnisCast(opts, isCasting, isDashing, isMoving, walkCycle, tFrame, out)
+  out = out or animOut
+  local castP = -1
+  if opts.castProgress ~= nil then
+    castP = clamp(opts.castProgress, 0, 1)
+  elseif isCasting then
+    local norm = clamp((opts.staffCastTimer or 10) / 11, 0, 1)
+    castP = 0.36 + (1 - norm) * 0.64
+  end
+
+  local handX = 8.0
+  local handY = 2.4
+  local staffAngle = 0.07
+  local bodyTilt = 0
+  local bodyShiftX = 0
+  local castCharge = 0
+  local orbPull = 0
+  local muzzleFlash = 0
+  local dashSkew = 0
+
+  if isDashing and castP < 0 then
+    dashSkew = -0.14
+    bodyTilt = 0.12
+    bodyShiftX = 1.0
+    handX = 6.2
+    handY = 2.2
+    staffAngle = -0.52
+    castCharge = 0.45
+  elseif castP >= 0 then
+    if castP < 0.35 then
+      local tC = castP / 0.35
+      local eC = 1 - (1 - tC) ^ 2
+      handX = 8.0 + (6.2 - 8.0) * eC
+      handY = 2.4 + (-2.2 - 2.4) * eC
+      staffAngle = 0.07 + (-0.20 - 0.07) * eC
+      bodyTilt = -0.08 * eC
+      bodyShiftX = -1.3 * eC
+      castCharge = eC * 0.85
+      orbPull = eC * 0.65
+    elseif castP < 0.65 then
+      local tT = (castP - 0.35) / 0.30
+      local eT = 1 - (1 - tT) ^ 2.4
+      handX = 6.2 + (11.8 - 6.2) * eT
+      handY = -2.2 + (-2.8 - (-2.2)) * eT
+      staffAngle = -0.20 + (0.34 - (-0.20)) * eT
+      bodyTilt = -0.08 + (0.10 - (-0.08)) * eT
+      bodyShiftX = -1.3 + (1.8 - (-1.3)) * eT
+      castCharge = 1.0
+      orbPull = 0.65 * (1 - eT * 0.6)
+      muzzleFlash = math_sin(tT * math_pi)
+    else
+      local tR = (castP - 0.65) / 0.35
+      local eR = 0.5 - 0.5 * math_cos(tR * math_pi)
+      local bump = -0.8 * math_sin(tR * math_pi)
+      handX = 11.8 + (8.0 - 11.8) * eR + bump
+      handY = -2.8 + (2.4 - (-2.8)) * eR
+      staffAngle = 0.34 + (0.07 - 0.34) * eR
+      bodyTilt = 0.10 * (1 - eR)
+      bodyShiftX = 1.8 * (1 - eR)
+      castCharge = 1.0 - eR
+      orbPull = 0.26 * (1 - eR)
+    end
+  else
+    handX = 8.0 + (isMoving and math_sin(walkCycle) * 1.1 or 0)
+    handY = 2.4 + (isMoving and math_abs(math_cos(walkCycle)) * 0.6 or math_sin(tFrame * 0.06) * 0.35)
+    staffAngle = 0.07 + (isMoving and math_sin(walkCycle) * 0.07 or math_sin(tFrame * 0.05) * 0.025)
+  end
+
+  out.castP = castP
+  out.handX = handX
+  out.handY = handY
+  out.staffAngle = staffAngle
+  out.bodyTilt = bodyTilt
+  out.bodyShiftX = bodyShiftX
+  out.castCharge = castCharge
+  out.orbPull = orbPull
+  out.muzzleFlash = muzzleFlash
+  out.dashSkew = dashSkew
+  return out
 end
 
 function M.draw(charDef, state, opts)
@@ -201,35 +527,44 @@ function M.draw(charDef, state, opts)
 
   state = state or {}
   local cCol = (charDef and charDef.color) or {}
-  local robeBase = cCol.robe or "#19141e"
-  local robeDark = cCol.robeDark or "#0f0c13"
-  local robeHigh = cCol.robeHighlight or "#2e2436"
+  local robeBase = "#14101c"
+  local robeDark = "#090710"
+  local robeHigh = "#2a1e34"
   local robeIn = cCol.robeInner or "#9b111e"
-  local corsetCol = cCol.corset or "#2c111c"
-  local goldTrim = cCol.trimGold or "#f1c40f"
-  local goldLight = cCol.trimGoldLight or "#ffeaa7"
-  local sashCol = cCol.sash or "#e67e22"
-  local sashGold = cCol.sashGold or "#f39c12"
+  local corsetCol = "#210c17"
+  local goldTrim = "#d6a452"
+  local goldLight = "#fae0a4"
+  local goldDark = "#704d21"
+  local sashCol = "#9e2328"
   local rubyCol = cCol.amuletRuby or "#ff4757"
-  local rubyGlow = cCol.amuletGlow or "rgba(255, 71, 87, 0.6)"
+  local rubyGlow = "rgba(255, 71, 87, 0.42)"
   local skinCol = cCol.skin or "#fbe4d8"
-  local skinShadow = cCol.skinShadow or "#e0b8a4"
-  local hairDark = cCol.hairDark or "#781a0e"
-  local hairMid = cCol.hairMid or "#c0392b"
-  local hairLight = cCol.hairLight or "#e67e22"
-  local hairHighlight = cCol.hairHighlight or "#f39c12"
-  local flameRoot = cCol.flameRoot or "#b33939"
-  local flameMid = cCol.flameMid or "#e67e22"
-  local flameBright = cCol.flameBright or "#f1c40f"
-  local flameTip = cCol.flameTip or "#ffffff"
+  local skinShadow = "#dfaf97"
+  local hairDark = "#68130d"
+  local hairMid = "#b52f24"
+  local hairLight = "#e66f24"
+  local hairHighlight = "#f5b041"
+  local flameRoot = "#8c1616"
+  local flameMid = "#e65c1e"
+  local flameBright = "#f5bc38"
   local orbCore = cCol.orbCore or "#ffffff"
-  local orbGlow = cCol.orbGlow or "rgba(243, 156, 18, 0.65)"
-  local staffWood = state.evolvedStaff and "#581c18" or (cCol.staffWood or "#1c1417")
-  local staffGold = state.evolvedStaff and "#ff7675" or (cCol.staffGold or "#f1c40f")
-  local coronaCol = state.evolvedStaff and "#e74c3c" or (cCol.staffCorona or "#f39c12")
+  local orbGlow = "rgba(243, 156, 18, 0.52)"
+  local isEvolved = not not state.evolvedStaff
   local isDetailed = scale >= 1.5
-  local volcanicSilk = mat.skinGradient(-12, bob, 22, 10, robeDark, "#342337", "#674050")
-  local copperMetal = mat.skinGradient(-6, -5 + bob, 14, 9, "#542936", "#a76240", "#efb978")
+  local obsidianSilk = mat.skinGradient(-12, bob, 22, 12, robeDark, robeBase, robeHigh)
+
+  local anim = evalIgnisCast(opts, isCasting, isDashing, isMoving, walkCycle, tFrame, animOut)
+  local bodyTilt = anim.bodyTilt
+  local bodyShiftX = anim.bodyShiftX
+  local useUpperTransform = (bodyTilt ~= 0 or bodyShiftX ~= 0)
+
+  if isDashing then
+    capeWave = capeWave + 5.5
+  elseif anim.muzzleFlash > 0.05 then
+    capeWave = capeWave + anim.muzzleFlash * 2.8
+  end
+
+  local tipX, tipY = staffLocalToWorld(anim.handX, anim.handY + bob, anim.staffAngle, 0, STAFF_CORE_Y)
 
   -- Heat compression shell during Passo Igneo dash
   if isDashing then
@@ -238,12 +573,13 @@ function M.draw(charDef, state, opts)
     vg.push()
     vg.translate(0, bob)
     vg.rotate(math_atan2(vy, vx))
-    vg.setFillColor("#ff6b2f33")
+    vg.setFillColor("#ff6b2f2e")
     vg.beginPath()
     vg.moveTo(10, -8)
     vg.quadraticCurveTo(-8, -11, -28, 0)
     vg.quadraticCurveTo(-8, 10, 10, 8)
     vg.quadraticCurveTo(17, 0, 10, -8)
+    vg.closePath()
     vg.fill()
     vg.setStrokeColor("#ffd399aa")
     vg.setLineWidth(0.8)
@@ -253,620 +589,454 @@ function M.draw(charDef, state, opts)
     vg.pop()
   end
 
-  -- 0. Posterior solar plasma orb (left pyrosphere)
-  local orb1Y = -12 + bob + math_sin(tFrame * 0.08) * 2.8
-  local orb1X = -13 + math_cos(tFrame * 0.07) * 2.0
-  local o1TailLen = isDashing and 12 or (isMoving and 8 or 5)
-  local o1Angle = isDashing and math_pi or (isMoving and (math_pi * 0.85) or (-math_pi * 0.5 + math_sin(tFrame * 0.15) * 0.35))
-  drawPyrosphere(orb1X, orb1Y, o1TailLen, o1Angle, 0, tFrame, orbGlow, flameMid, orbCore, 4.4, 2.6, 0.2)
+  if anim.dashSkew ~= 0 then
+    vg.push()
+    vg.transform(1, 0, anim.dashSkew, 1, 0, 0)
+  end
 
-  -- 1. Imperial Phoenix mantle (double-layered obsidian & crimson cape)
+  -- 0. Posterior solar plasma orb (pulls toward StormCore during channel)
+  local orb1RestX = -12.5 + math_cos(tFrame * 0.07) * 1.8
+  local orb1RestY = -12.0 + bob + math_sin(tFrame * 0.08) * 2.4
+  local orb1X = orb1RestX + (tipX - 5.0 - orb1RestX) * anim.orbPull
+  local orb1Y = orb1RestY + (tipY - 2.0 - orb1RestY) * anim.orbPull
+  local o1TailLen = isDashing and 11 or (isMoving and 7.5 or 4.5)
+  local o1Angle = isDashing and math_pi or (isMoving and (math_pi * 0.85) or (-math_pi * 0.5 + math_sin(tFrame * 0.15) * 0.30))
+  drawPyrosphere(orb1X, orb1Y, o1TailLen, o1Angle, 0, tFrame, orbGlow, flameMid, orbCore, 3.5, 2.0, 0.2)
+
+  -- 1. Imperial Obsidian & Crimson Phoenix Mantle
+  if useUpperTransform then
+    vg.push()
+    vg.translate(bodyShiftX, 6)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
+  local cw = math_abs(capeWave)
+  -- Inner crimson lining (2 clean convex quads to avoid concave ear-clip gaps)
   vg.setFillColor(robeIn)
-  vg.beginPath()
-  vg.moveTo(-4, -2 + bob)
-  vg.lineTo(-16 - math_abs(capeWave * 1.2), 17 + bob)
-  vg.lineTo(-9 - math_abs(capeWave * 0.7), 12 + bob)
-  vg.lineTo(-13 - math_abs(capeWave * 1.1), 19 + bob)
-  vg.lineTo(-2, 16 + bob)
-  vg.lineTo(2, -2 + bob)
-  vg.closePath()
-  vg.fill()
+  vg.fillPolygon({ { -4.0, -2.5 + bob }, { 2.0, -2.5 + bob }, { -2.2, 15.2 + bob }, { -10.0 - cw * 0.72, 13.0 + bob } })
+  vg.fillPolygon({ { -4.0, -2.5 + bob }, { -10.0 - cw * 0.72, 13.0 + bob }, { -12.2 - cw * 1.0, 17.6 + bob }, { -15.5 - cw * 1.15, 15.2 + bob } })
+
+  -- Outer obsidian mantle (2 clean convex quads + stencil cloth sheen)
+  vg.setFillGradient(obsidianSilk)
+  vg.fillPolygon({ { -3.8, -3.4 + bob }, { 2.6, -3.4 + bob }, { -1.2, 14.2 + bob }, { -8.6 - cw * 0.65, 11.6 + bob } })
+  vg.setFillGradient(obsidianSilk)
+  vg.fillPolygon({ { -3.8, -3.4 + bob }, { -8.6 - cw * 0.65, 11.6 + bob }, { -10.6 - cw * 0.9, 16.0 + bob }, { -13.8 - cw * 1.0, 13.8 + bob } })
 
   local function buildOuterCapePath()
     vg.beginPath()
-    vg.moveTo(-4, -3 + bob)
-    vg.lineTo(-14 - math_abs(capeWave * 1.0), 15 + bob)
-    vg.lineTo(-8 - math_abs(capeWave * 0.6), 11 + bob)
-    vg.lineTo(-11 - math_abs(capeWave * 0.9), 17 + bob)
-    vg.lineTo(-1, 15 + bob)
-    vg.lineTo(3, -3 + bob)
+    vg.moveTo(-3.8, -3.4 + bob)
+    vg.lineTo(-13.8 - cw * 1.0, 13.8 + bob)
+    vg.lineTo(-8.6 - cw * 0.65, 11.6 + bob)
+    vg.lineTo(-10.6 - cw * 0.9, 16.0 + bob)
+    vg.lineTo(-1.2, 14.2 + bob)
+    vg.lineTo(2.6, -3.4 + bob)
     vg.closePath()
   end
+  drawVolcanicCloth(buildOuterCapePath, -14.5 - cw, -3.4 + bob, 17.5 + cw, 19.6, -cw * 0.6, isDetailed)
 
-  vg.setFillGradient(volcanicSilk)
-  buildOuterCapePath()
-  vg.fill()
-
-  drawVolcanicCloth(buildOuterCapePath, -15 - math_abs(capeWave), -3 + bob, 19 + math_abs(capeWave), 21, -math_abs(capeWave), isDetailed)
-
-  vg.setStrokeColor(robeDark)
-  vg.setLineWidth(1.2)
-  vg.beginPath()
-  vg.moveTo(-3, -1 + bob)
-  vg.lineTo(-7 - math_abs(capeWave * 0.7), 13 + bob)
-  vg.stroke()
-
+  -- Clean gold mantle trim
   vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(1.3)
+  vg.setLineWidth(1.05)
+  buildOuterCapePath()
   vg.stroke()
-
   vg.setStrokeColor(goldLight)
-  vg.setLineWidth(0.6)
+  vg.setLineWidth(0.45)
   vg.beginPath()
-  vg.moveTo(-13.5 - math_abs(capeWave * 1.0), 14.5 + bob)
-  vg.lineTo(-8 - math_abs(capeWave * 0.6), 10.5 + bob)
-  vg.lineTo(-10.5 - math_abs(capeWave * 0.9), 16.5 + bob)
+  vg.moveTo(-13.2 - cw * 1.0, 13.4 + bob)
+  vg.lineTo(-8.6 - cw * 0.65, 11.2 + bob)
+  vg.lineTo(-10.2 - cw * 0.9, 15.5 + bob)
   vg.stroke()
-
-  local emberCapY = 16.5 + bob - ((tFrame * 0.25) % 4)
-  vg.setFillColor(rubyCol)
-  vg.fillRect(-11 - math_abs(capeWave * 0.9), 17 + bob, 1.4, 1.4)
-  vg.setFillColor(flameBright)
-  vg.fillRect(-11.5 - math_abs(capeWave * 0.9), emberCapY, 1.0, 1.0)
-
-  for feather = 0, 2 do
-    local fx = -11 + feather * 3.1 - math_abs(capeWave) * (1 - feather * 0.2)
-    local fy = 13 + bob - feather * 0.6
-    mat.skinPolygon({
-      { fx - 1.5, fy - 7 },
-      { fx + 1.6, fy - 6 },
-      { fx + 1, fy },
-      { fx - 0.5, fy + 3 },
-      { fx - 2, fy - 0.5 }
-    }, volcanicSilk, "#986748", 0.4)
-    mat.skinLine({ { fx, fy - 5 }, { fx - 0.4, fy + 1.4 } }, "#c58c60", 0.4)
-    if isDetailed then
-      mat.skinSprig(fx - 0.3, fy + 0.5, 4.5, 0.07, "#a17256", false)
-    end
-  end
-
-  -- 2. Dorsal Storm Staff holster (when not casting)
-  if not isCasting then
-    vg.push()
-    vg.translate(-2, -3 + bob)
-    vg.rotate(-0.52)
-
-    vg.setFillColor(staffWood)
-    vg.fillRect(-1.8, -14, 3.6, 38)
-    vg.setStrokeColor(goldTrim)
-    vg.setLineWidth(1.0)
-    vg.beginPath()
-    vg.moveTo(-1.8, -4)
-    vg.lineTo(1.8, -1)
-    vg.moveTo(-1.8, 6)
-    vg.lineTo(1.8, 9)
-    vg.moveTo(-1.8, 16)
-    vg.lineTo(1.8, 19)
-    vg.stroke()
-
-    vg.setFillColor(staffGold)
-    vg.fillRect(-2.4, 23, 4.8, 3.5)
-    vg.setFillColor(goldLight)
-    vg.fillRect(-1.2, 23.5, 2.4, 1.2)
-
-    vg.setFillColor(staffGold)
-    vg.beginPath()
-    vg.moveTo(-5.5, -13)
-    vg.lineTo(5.5, -13)
-    vg.lineTo(4.5, -19)
-    vg.lineTo(1.0, -15)
-    vg.lineTo(0, -17)
-    vg.lineTo(-1.0, -15)
-    vg.lineTo(-4.5, -19)
-    vg.closePath()
-    vg.fill()
-    vg.setStrokeColor(goldLight)
-    vg.setLineWidth(0.8)
-    vg.stroke()
-
-    drawStormCore(-19.5, tFrame, false, coronaCol, orbCore)
+  drawDiamondSpark(-10.6 - cw * 0.9, 16.6 + bob, 0.72, 1.15, rubyCol, 0.92)
+  if useUpperTransform then
     vg.pop()
   end
 
-  -- 3. Legs & arcane pointed battle boots
-  local legLeftX = -5.5 - legSwing * 0.35
-  local legRightX = 1.2 + legSwing * 0.35
+  -- 2. Rear Left Hand (gesturing with live flame wisp when idle/walking)
+  if not isDashing then
+    local lhx = -6.8 + math_sin(tFrame * 0.06) * 0.45 + bodyShiftX * 0.35
+    local lhy = 4.6 + bob + math_cos(tFrame * 0.07) * 0.35
+    vg.setFillColor(robeBase)
+    vg.fillRect(lhx + 0.5, lhy - 4.2, 2.8, 4.4)
+    vg.setFillColor(goldTrim)
+    vg.fillRect(lhx + 0.3, lhy - 0.8, 3.0, 1.0)
+    vg.setFillColor(skinCol)
+    vg.fillCircle(lhx + 1.4, lhy + 1.0, 1.15, 8)
+    local swayL = math_sin(tFrame * 0.22) * 0.7
+    ignisUlt.drawIgnisFlame(lhx + 1.0, lhy + 0.2, 1.35, 3.1 + math_sin(tFrame * 0.25) * 0.6, swayL, flameMid)
+    ignisUlt.drawIgnisFlame(lhx + 1.0, lhy + 0.1, 0.72, 1.9, swayL * 0.5, flameBright)
+  end
 
-  vg.setFillColor(robeDark)
-  vg.fillRect(legLeftX, 6 + bob, 4.2, 7.5)
-  vg.fillRect(legRightX, 6 + bob, 4.2, 7.5)
+  -- 3. Sculpted Legs & Arcane Pointed Battle Boots
+  local legLeftX = -5.4 - legSwing * 0.35
+  local legRightX = 1.4 + legSwing * 0.35
+  for _, lx in ipairs({ legLeftX, legRightX }) do
+    -- Tapered thigh/shin
+    vg.setFillColor(robeDark)
+    vg.fillPolygon({ { lx + 0.2, 6.2 + bob }, { lx + 4.1, 6.2 + bob }, { lx + 3.6, 11.4 + bob }, { lx + 0.5, 11.4 + bob } })
+    -- Pointed obsidian boot
+    vg.setFillGradient(mat.skinGradient(lx - 0.6, 11 + bob, 6.2, 4.5, "#0b0810", "#1c1524", "#362742"))
+    vg.fillPolygon({
+      { lx + 0.1, 10.6 + bob }, { lx + 3.9, 10.6 + bob },
+      { lx + 4.8, 14.3 + bob }, { lx + 5.1, 15.5 + bob }, { lx - 0.6, 15.5 + bob }
+    })
+    -- Crimson turn-down collar & beveled gold shin band
+    vg.setFillColor(robeIn)
+    vg.fillRect(lx - 0.2, 10.1 + bob, 4.4, 1.0)
+    vg.setFillColor(goldTrim)
+    vg.fillRect(lx - 0.2, 11.0 + bob, 4.4, 1.1)
+    vg.setFillColor(goldLight)
+    vg.fillRect(lx + 0.2, 11.1 + bob, 1.9, 0.45)
+    -- Sharp golden toe cap
+    vg.setFillColor(goldTrim)
+    vg.fillPolygon({ { lx + 3.3, 14.1 + bob }, { lx + 4.8, 14.3 + bob }, { lx + 5.1, 15.5 + bob }, { lx + 3.0, 15.5 + bob } })
+    vg.setFillColor(goldLight)
+    vg.fillRect(lx + 3.6, 14.4 + bob, 0.9, 0.5)
+  end
 
-  vg.setFillColor("#1c1417")
-  vg.fillRect(legLeftX - 0.8, 11 + bob, 5.4, 4.5)
-  vg.fillRect(legRightX - 0.8, 11 + bob, 5.4, 4.5)
+  -- Upper body transform wrapper for casting / dash lean
+  if useUpperTransform then
+    vg.push()
+    vg.translate(bodyShiftX, 6)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
 
-  vg.setFillColor(goldTrim)
-  vg.fillRect(legLeftX - 0.5, 10.5 + bob, 4.8, 1.6)
-  vg.fillRect(legRightX - 0.5, 10.5 + bob, 4.8, 1.6)
-  vg.setFillColor(goldLight)
-  vg.fillRect(legLeftX, 10.8 + bob, 2.0, 0.8)
-  vg.fillRect(legRightX, 10.8 + bob, 2.0, 0.8)
-
-  vg.setFillColor(goldTrim)
-  vg.fillRect(legLeftX + 3.0, 13.8 + bob, 1.8, 1.4)
-  vg.fillRect(legRightX + 3.0, 13.8 + bob, 1.8, 1.4)
-
-  -- 4. Draped obsidian tunic, copper corset & solar silk obi
+  -- 4. Draped Obsidian Tunic, Crimson-Gold Corset, Split Skirt & Solar Obi
   local function buildTunicPath()
     vg.beginPath()
-    vg.moveTo(-7.5, -5 + bob)
-    vg.lineTo(7.5, -5 + bob)
-    vg.lineTo(5.5, 8 + bob)
-    vg.lineTo(-5.5, 8 + bob)
+    vg.moveTo(-7.2, -5.0 + bob)
+    vg.lineTo(7.2, -5.0 + bob)
+    vg.lineTo(5.2, 7.6 + bob)
+    vg.lineTo(-5.2, 7.6 + bob)
     vg.closePath()
   end
-
-  vg.setFillGradient(volcanicSilk)
+  vg.setFillGradient(obsidianSilk)
   buildTunicPath()
   vg.fill()
+  drawVolcanicCloth(buildTunicPath, -7.2, -5.0 + bob, 14.4, 12.6, capeWave * 0.12, isDetailed)
 
-  drawVolcanicCloth(buildTunicPath, -7.5, -5 + bob, 15, 13, capeWave * 0.15, isDetailed)
-
-  vg.setFillColor(robeDark)
-  vg.beginPath()
-  vg.moveTo(-7.5, -5 + bob)
-  vg.lineTo(-5.0, -5 + bob)
-  vg.lineTo(-4.0, 8 + bob)
-  vg.lineTo(-5.5, 8 + bob)
-  vg.closePath()
-  vg.fill()
-
-  vg.setFillColor(robeHigh)
-  vg.fillRect(-2, -4 + bob, 4, 11)
-
-  -- Tailored corset
-  vg.setFillGradient(mat.skinGradient(-5, bob, 10, 0, "#1a1522", corsetCol, "#63414c"))
-  vg.beginPath()
-  vg.moveTo(-5.5, -4 + bob)
-  vg.lineTo(5.5, -4 + bob)
-  vg.lineTo(4.2, 5 + bob)
-  vg.lineTo(-4.2, 5 + bob)
-  vg.closePath()
-  vg.fill()
+  -- Fitted crimson-obsidian corset with crisp gold boning
+  vg.setFillGradient(mat.skinGradient(-5.2, -4.4 + bob, 10.4, 9.2, "#14080f", corsetCol, "#5e1524"))
+  vg.fillPolygon({ { -5.3, -4.4 + bob }, { 5.3, -4.4 + bob }, { 4.1, 5.0 + bob }, { -4.1, 5.0 + bob } })
   vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(0.9)
-  vg.stroke()
-
+  vg.setLineWidth(0.85)
+  vg.polyline({ { -5.3, -4.4 + bob }, { -4.1, 5.0 + bob }, { 4.1, 5.0 + bob }, { 5.3, -4.4 + bob } })
   for _, side in ipairs({ -1, 1 }) do
-    mat.skinPolygon({
-      { side * 2, -3 + bob },
-      { side * 4.6, -3 + bob },
-      { side * 3.6, 3.8 + bob },
-      { side * 2.1, 3.8 + bob }
-    }, copperMetal, "#dfad70", 0.4)
-    mat.skinPolygon({
-      { side * 2.7, -2 + bob },
-      { side * 3.7, -2 + bob },
-      { side * 3, 2.7 + bob }
-    }, "#231e2a")
-    if isDetailed then
-      mat.skinLine({
-        { side * 3, -1.5 + bob },
-        { side * 2.8, 0.4 + bob },
-        { side * 3.2, 1 + bob }
-      }, "#be7d55", 0.3)
-    end
+    mat.skinLine({ { side * 3.8, -4.0 + bob }, { side * 2.7, 4.6 + bob } }, goldTrim, 0.55)
+    mat.skinLine({ { side * 3.5, -4.0 + bob }, { side * 2.4, 4.6 + bob } }, goldLight, 0.25)
+  end
+  mat.skinLine({ { 0, -4.2 + bob }, { 0, 4.6 + bob } }, goldDark, 0.6)
+
+  -- Magma Heart Chest Amulet (4-point gold starburst + faceted ruby)
+  local amuletPulse = math_sin(tFrame * 0.15) * 0.25 + 0.75
+  vg.setFillColor(rubyGlow)
+  vg.fillCircle(0, -1.0 + bob, 3.6 * amuletPulse, 14)
+  drawDiamondSpark(0, -1.0 + bob, 2.5, 2.8, goldTrim, 1.0)
+  drawDiamondSpark(0, -1.0 + bob, 3.0, 0.85, goldLight, 0.9)
+  if isDetailed then
+    mat.skinGem(0, -1.0 + bob, 1.55, "#8a1829", "#ff8e6b", goldLight)
+  else
+    drawDiamondSpark(0, -1.0 + bob, 1.15, 1.35, rubyCol, 1.0)
+    vg.setFillColor("#ffffff")
+    vg.fillRect(-0.35, -1.45 + bob, 0.6, 0.6)
   end
 
-  -- Magma Heart chest amulet
-  local amuletPulse = math_sin(tFrame * 0.15) * 0.3 + 0.7
-  vg.setFillColor(rubyGlow)
-  vg.fillCircle(0, -1.0 + bob, 4.5 * amuletPulse)
-
-  vg.setFillColor(goldTrim)
-  vg.beginPath()
-  vg.moveTo(0, -3.2 + bob)
-  vg.lineTo(2.2, -1.0 + bob)
-  vg.lineTo(0, 1.2 + bob)
-  vg.lineTo(-2.2, -1.0 + bob)
-  vg.closePath()
-  vg.fill()
-
-  vg.setFillColor(rubyCol)
-  vg.beginPath()
-  vg.moveTo(0, -2.5 + bob)
-  vg.lineTo(1.5, -1.0 + bob)
-  vg.lineTo(0, 0.5 + bob)
-  vg.lineTo(-1.5, -1.0 + bob)
-  vg.closePath()
-  vg.fill()
-  vg.setFillColor("#ffffff")
-  vg.fillRect(-0.4, -1.6 + bob, 0.8, 0.8)
-
-  mat.skinGem(0, -1 + bob, 1.65, "#a42b44", "#ffb66d", "#f3ca83")
-
-  -- Split embroidered skirt panels below sash
+  -- Clean Split Skirt Panels (crimson lining + obsidian outer + gold chevron border)
   for _, side in ipairs({ -1, 1 }) do
-    local sway = capeWave * 0.18
+    local sway = capeWave * 0.16
     local function buildPanelPath()
       vg.beginPath()
-      vg.moveTo(side * 2.4, 5 + bob)
-      vg.lineTo(side * 5.6, 5 + bob)
-      vg.lineTo(side * 7 + sway, 12 + bob)
-      vg.lineTo(side * 4.2 + sway, 15 + bob)
-      vg.lineTo(side * 2.7, 10 + bob)
+      vg.moveTo(side * 2.1, 5.2 + bob)
+      vg.lineTo(side * 5.6, 5.2 + bob)
+      vg.lineTo(side * 6.9 + sway, 12.2 + bob)
+      vg.lineTo(side * 4.4 + sway, 14.3 + bob)
+      vg.lineTo(side * 2.5, 10.2 + bob)
       vg.closePath()
     end
-    vg.setFillGradient(volcanicSilk)
+    vg.setFillColor(robeIn)
+    vg.fillPolygon({
+      { side * 2.1, 5.6 + bob }, { side * 5.4, 5.6 + bob },
+      { side * 6.6 + sway, 12.6 + bob }, { side * 4.2 + sway, 14.6 + bob }, { side * 2.4, 10.6 + bob }
+    })
+    vg.setFillGradient(obsidianSilk)
     buildPanelPath()
     vg.fill()
-    vg.setStrokeColor("#b27a51")
-    vg.setLineWidth(0.5)
+    drawVolcanicCloth(buildPanelPath, side < 0 and (-7.4 + sway) or 2.0, 5.2 + bob, 5.6, 9.2, sway, isDetailed)
+    vg.setStrokeColor(goldTrim)
+    vg.setLineWidth(0.58)
+    buildPanelPath()
     vg.stroke()
-
-    drawVolcanicCloth(buildPanelPath, side < 0 and (-8 + sway) or 2, 5 + bob, 6, 10, sway, isDetailed)
-    mat.skinSprig(side * 4.7 + sway, 12 + bob, 5, side * 0.2, "#d6a16a", isDetailed)
+    mat.skinLine({
+      { side * 6.4 + sway, 11.4 + bob },
+      { side * 4.4 + sway, 13.0 + bob },
+      { side * 2.9, 10.1 + bob }
+    }, goldLight, 0.42)
   end
 
-  -- Solar silk obi & ritual ribbon
-  vg.setFillColor(sashCol)
-  vg.fillRect(-6, 4.5 + bob, 12, 3.2)
-
-  vg.beginPath()
-  vg.moveTo(-2.5, 6.5 + bob)
-  vg.lineTo(1.5, 6.5 + bob)
-  vg.lineTo(1.0, 14.5 + bob)
-  vg.lineTo(-0.5, 16.0 + bob)
-  vg.lineTo(-2.0, 14.5 + bob)
-  vg.closePath()
-  vg.fill()
-
-  vg.setFillColor(sashGold)
-  vg.fillRect(-1.4, 8.5 + bob, 1.8, 4.0)
-  vg.fillRect(-2.0, 9.8 + bob, 3.0, 1.2)
-
+  -- Crimson Waist Obi & Sleeker Ceremonial Ribbon (boots remain clearly visible)
+  vg.setFillGradient(mat.skinGradient(-5.8, 4.4 + bob, 11.6, 2.8, "#540f17", sashCol, "#c93836"))
+  vg.fillRect(-5.8, 4.4 + bob, 11.6, 2.8)
   vg.setFillColor(goldTrim)
-  vg.fillRect(-2.6, 4.0 + bob, 5.2, 4.0)
+  vg.fillRect(-5.8, 4.4 + bob, 11.6, 0.45)
+  vg.fillRect(-5.8, 6.8 + bob, 11.6, 0.45)
+
+  -- Sleek tapered ceremonial front ribbon
+  local ribSway = capeWave * 0.14
+  vg.setFillColor(sashCol)
+  vg.fillPolygon({ { -1.25, 6.4 + bob }, { 1.25, 6.4 + bob }, { 0.95 + ribSway, 12.2 + bob }, { -0.95 + ribSway, 12.2 + bob } })
+  vg.setFillColor(sashCol)
+  vg.fillPolygon({ { -0.95 + ribSway, 12.2 + bob }, { 0.95 + ribSway, 12.2 + bob }, { ribSway, 14.0 + bob } })
+  mat.skinLine({ { ribSway * 0.4, 7.6 + bob }, { ribSway * 0.9, 12.6 + bob } }, goldLight, 0.52)
+
+  -- Faceted gold & ruby belt clasp
+  vg.setFillColor(goldTrim)
+  vg.fillRect(-2.1, 4.0 + bob, 4.2, 3.4)
   vg.setFillColor(goldLight)
-  vg.fillRect(-1.2, 4.8 + bob, 2.4, 2.4)
-  vg.setFillColor(rubyCol)
-  vg.fillRect(-0.6, 5.4 + bob, 1.2, 1.2)
+  vg.fillRect(-1.5, 4.2 + bob, 3.0, 0.8)
+  drawDiamondSpark(0, 5.7 + bob, 1.05, 1.2, rubyCol, 1.0)
 
-  -- 5. Living flame hair mantle
-  local flameSway = isMoving and (math_sin(walkCycle) * 3.5) or (math_sin(tFrame * 0.12) * 2.0)
-
+  -- 5. Unified Sculpted Multi-Tier Living Flame Mane (replaces old duplicate flat masses)
+  local flameSway = (isMoving and math_sin(walkCycle) * 3.2 or math_sin(tFrame * 0.12) * 1.9) + (isDashing and 6.5 or 0)
+  local fs = math_abs(flameSway)
+  -- Tier 1: Deep ruby flame locks
   vg.setFillColor(flameRoot)
   vg.beginPath()
-  vg.moveTo(-4, -10 + bob)
-  vg.quadraticCurveTo(-11 - flameSway * 0.7, -6 + bob, -15 - math_abs(flameSway * 1.0), 0 + bob + flameSway)
-  vg.quadraticCurveTo(-13 - flameSway * 0.4, 7 + bob, -17 - math_abs(flameSway * 1.1), 12 + bob + flameSway * 1.2)
-  vg.quadraticCurveTo(-9 - flameSway * 0.3, 5 + bob, -3, -3 + bob)
+  vg.moveTo(-3.6, -12.6 + bob)
+  vg.quadraticCurveTo(-9.8 - flameSway * 0.5, -8.8 + bob, -14.2 - fs * 0.9, -2.6 + bob + flameSway * 0.4)
+  vg.quadraticCurveTo(-12.2 - fs * 0.6, 5.0 + bob, -15.6 - fs * 1.05, 11.4 + bob + flameSway * 0.8)
+  vg.quadraticCurveTo(-8.2 - fs * 0.35, 5.8 + bob, -2.4, -2.6 + bob)
   vg.closePath()
   vg.fill()
 
+  -- Tier 2: Molten orange lock waves (staggered phase)
+  local wave2 = math_sin(tFrame * 0.16 + 1.2) * 1.6 + (isDashing and 4.0 or 0)
   vg.setFillColor(flameMid)
   vg.beginPath()
-  vg.moveTo(-3.5, -9.5 + bob)
-  vg.quadraticCurveTo(-9 - flameSway * 0.6, -5 + bob, -12 - math_abs(flameSway * 0.8), 1 + bob + flameSway * 0.8)
-  vg.quadraticCurveTo(-10 - flameSway * 0.3, 8 + bob, -14 - math_abs(flameSway * 0.9), 10 + bob + flameSway)
-  vg.quadraticCurveTo(-7 - flameSway * 0.2, 4 + bob, -2.5, -4 + bob)
+  vg.moveTo(-3.0, -11.8 + bob)
+  vg.quadraticCurveTo(-8.2 - wave2 * 0.45, -7.8 + bob, -11.8 - fs * 0.72, -1.2 + bob + wave2 * 0.45)
+  vg.quadraticCurveTo(-10.4 - fs * 0.45, 5.2 + bob, -12.8 - fs * 0.85, 9.2 + bob + wave2 * 0.6)
+  vg.quadraticCurveTo(-6.6 - fs * 0.25, 4.2 + bob, -2.2, -3.4 + bob)
   vg.closePath()
   vg.fill()
 
+  -- Tier 3: Bright amber-gold upper lick + side curl
+  local wave3 = math_sin(tFrame * 0.21 + 2.4) * 1.2 + (isDashing and 2.5 or 0)
   vg.setFillColor(flameBright)
   vg.beginPath()
-  vg.moveTo(-3, -9 + bob)
-  vg.quadraticCurveTo(-7 - flameSway * 0.5, -3 + bob, -9 - math_abs(flameSway * 0.6), 3 + bob + flameSway * 0.6)
-  vg.lineTo(-6, 2 + bob)
+  vg.moveTo(-2.6, -10.8 + bob)
+  vg.quadraticCurveTo(-6.6 - wave3 * 0.5, -5.8 + bob, -9.2 - fs * 0.45, 1.4 + bob + wave3 * 0.4)
+  vg.quadraticCurveTo(-6.2 - fs * 0.2, 2.8 + bob, -3.2, -3.0 + bob)
   vg.closePath()
   vg.fill()
 
-  local fSparkY = 9 + bob - ((tFrame * 0.35) % 8)
-  vg.setFillColor(flameTip)
-  vg.fillRect(-15 - math_abs(flameSway * 1.0), 12 + bob + flameSway, 1.8, 1.8)
-  vg.fillRect(-16 - math_abs(flameSway * 0.9), fSparkY, 1.2, 1.2)
+  -- Upper crown crest flame tongue
+  ignisUlt.drawIgnisFlame(-5.8 - fs * 0.25, -8.5 + bob, 2.2, 5.6 + math_sin(tFrame * 0.23) * 1.1, -flameSway * 0.45, flameMid)
+  ignisUlt.drawIgnisFlame(-5.5 - fs * 0.22, -8.8 + bob, 1.1, 3.2, -flameSway * 0.3, flameBright)
 
-  -- 6. Arcane fanned pauldrons
-  vg.setFillColor(robeBase)
-  vg.beginPath()
-  vg.moveTo(-7, -5 + bob)
-  vg.lineTo(-13, -2 + bob)
-  vg.lineTo(-12, -8 + bob)
-  vg.lineTo(-6, -6 + bob)
-  vg.closePath()
-  vg.fill()
-  vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(1.2)
-  vg.stroke()
-  vg.setFillColor(goldLight)
-  vg.fillRect(-11, -7 + bob, 3, 1)
-
-  vg.setFillColor(robeBase)
-  vg.beginPath()
-  vg.moveTo(5.0, -3.5 + bob)
-  vg.lineTo(13.0, -1.0 + bob)
-  vg.lineTo(11.0, -6.5 + bob)
-  vg.lineTo(4.5, -4.5 + bob)
-  vg.closePath()
-  vg.fill()
-  vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(1.0)
-  vg.stroke()
-  vg.setFillColor(goldLight)
-  vg.fillRect(7.5, -6.0 + bob, 3.0, 1.0)
-
-  for _, side in ipairs({ -1, 1 }) do
-    for plate = 0, 2 do
-      local px = side * (6 + plate * 1.5)
-      local py = -4 + bob + plate * 0.7
-      mat.skinPolygon({
-        { px - side * 1.4, py - 2 },
-        { px + side * 1.2, py - 2.4 },
-        { px + side * 2, py + 1.8 },
-        { px, py + 0.8 }
-      }, "#302530", "#c38b59", 0.5)
-      if isDetailed then
-        mat.skinLine({ { px, py - 1.3 }, { px + side * 0.7, py + 0.5 } }, "#f1c594", 0.3)
-      end
-    end
+  -- Delicate diamond hair embers (no chunky white squares)
+  for e = 0, 2 do
+    local ep = ((tFrame * 0.45 + e * 4.5) % 10) / 10
+    local ex = -12.5 - fs * 0.72 - e * 1.4 + math_sin(tFrame * 0.14 + e * 2.2) * 1.4
+    local ey = 9.0 + bob - ep * 12.0 - e * 2.4
+    drawDiamondSpark(ex, ey, 0.52, 0.92, e == 0 and "#fff3c2" or "#ffae42", math_sin(ep * math_pi) * 0.9)
   end
 
-  -- 7. High crimson collar & neck
+  -- 6. Symmetrical Fanned Arcane Pauldrons & High Crimson-Gold Imperial Collar
+  for _, side in ipairs({ -1, 1 }) do
+    -- Inner winged crimson layer
+    vg.setFillColor(robeIn)
+    vg.fillPolygon({
+      { side * 5.2, -4.6 + bob }, { side * 11.4, -7.2 + bob },
+      { side * 12.0, -3.8 + bob }, { side * 5.8, -2.0 + bob }
+    })
+    -- Outer obsidian fanned shell
+    vg.setFillGradient(mat.skinGradient(side < 0 and -12.4 or 4.8, -7.8 + bob, 7.6, 5.2, robeDark, robeBase, robeHigh))
+    vg.fillPolygon({
+      { side * 4.8, -4.8 + bob }, { side * 10.8, -7.8 + bob },
+      { side * 12.4, -4.5 + bob }, { side * 6.0, -2.6 + bob }
+    })
+    vg.setStrokeColor(goldTrim)
+    vg.setLineWidth(0.9)
+    vg.polyline({ { side * 4.8, -4.8 + bob }, { side * 10.8, -7.8 + bob }, { side * 12.4, -4.5 + bob }, { side * 6.0, -2.6 + bob } })
+    mat.skinLine({ { side * 6.2, -5.0 + bob }, { side * 10.5, -6.9 + bob } }, goldLight, 0.42)
+    drawDiamondSpark(side * 8.4, -4.8 + bob, 0.72, 0.95, rubyCol, 1.0)
+  end
+
+  -- High flared crimson-lined imperial collar framing neck
   vg.setFillColor(robeIn)
-  vg.beginPath()
-  vg.moveTo(-4.5, -5.0 + bob)
-  vg.lineTo(-6.5, -11.0 + bob)
-  vg.lineTo(-3.5, -7.5 + bob)
-  vg.lineTo(-2.0, -5.0 + bob)
-  vg.closePath()
-  vg.fill()
+  vg.fillPolygon({ { -4.4, -5.0 + bob }, { -6.6, -11.4 + bob }, { -3.0, -8.2 + bob }, { -1.6, -5.0 + bob } })
   vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(0.9)
-  vg.stroke()
+  vg.setLineWidth(0.85)
+  vg.polyline({ { -4.4, -5.0 + bob }, { -6.6, -11.4 + bob }, { -3.0, -8.2 + bob } })
+  vg.setFillColor(robeBase)
+  vg.fillPolygon({ { 2.2, -5.0 + bob }, { 4.2, -7.8 + bob }, { 5.2, -5.2 + bob } })
+  mat.skinLine({ { 2.4, -5.2 + bob }, { 4.2, -7.6 + bob }, { 5.1, -5.2 + bob } }, goldTrim, 0.65)
 
+  -- Neck
   vg.setFillColor(skinCol)
-  vg.fillRect(-0.8, -6.8 + bob, 3.6, 2.2)
+  vg.fillRect(-0.7, -6.6 + bob, 3.4, 2.1)
   vg.setFillColor(skinShadow)
-  vg.fillRect(-0.8, -5.6 + bob, 3.6, 1.0)
+  vg.fillRect(-0.7, -5.6 + bob, 3.4, 0.85)
 
-  -- 8. Back flowing flame mane under collar
-  vg.setFillColor(flameRoot)
-  vg.beginPath()
-  vg.moveTo(-2.5, -12.0 + bob)
-  vg.quadraticCurveTo(-7.0 - flameSway * 0.5, -10.0 + bob, -11.0 - math_abs(flameSway * 0.8), -3.0 + bob + flameSway * 0.4)
-  vg.quadraticCurveTo(-13.0 - flameSway * 0.4, 4.0 + bob, -15.0 - math_abs(flameSway * 1.0), 9.0 + bob + flameSway)
-  vg.quadraticCurveTo(-8.0 - flameSway * 0.2, 5.0 + bob, -2.5, -2.0 + bob)
-  vg.closePath()
-  vg.fill()
-
-  vg.setFillColor(flameMid)
-  vg.beginPath()
-  vg.moveTo(-2.0, -11.0 + bob)
-  vg.quadraticCurveTo(-5.5 - flameSway * 0.4, -9.0 + bob, -9.0 - math_abs(flameSway * 0.6), -2.0 + bob + flameSway * 0.3)
-  vg.quadraticCurveTo(-10.0 - flameSway * 0.3, 5.0 + bob, -12.5 - math_abs(flameSway * 0.8), 8.0 + bob + flameSway)
-  vg.quadraticCurveTo(-6.5 - flameSway * 0.2, 4.0 + bob, -2.0, -3.0 + bob)
-  vg.closePath()
-  vg.fill()
-
-  -- 9. Head, delicate sorceress face, solar eyes
+  -- 7. Refined Stylized Face, Crimson Hair & Imposing Solar Diadem (Rosto A)
+  -- Clean sculpted head/jaw silhouette (zero stray jaw blotches)
   vg.setFillColor(skinCol)
-  vg.fillCircle(0.6, -9.5 + bob, 5.6)
-
+  vg.fillCircle(0.7, -9.8 + bob, 5.45, 22)
   vg.setFillColor(skinShadow)
   vg.beginPath()
-  vg.arc(0.6, -9.5 + bob, 5.6, math_pi * 0.28, math_pi * 0.72)
+  vg.arc(0.7, -9.8 + bob, 5.45, math_pi * 0.34, math_pi * 0.78, false, 14)
   vg.fill()
 
-  vg.setFillColor("rgba(231, 76, 60, 0.18)")
-  vg.fillEllipse(3.2, -8.6 + bob, 1.5, 0.8, 0)
+  -- Soft warm cheek blush
+  vg.setFillColor("rgba(231, 76, 60, 0.20)")
+  vg.fillEllipse(3.3, -8.6 + bob, 1.35, 0.72, 0, 10)
 
-  -- Ear & ruby earring
+  -- Ear & ruby drop earring
   vg.setFillColor(skinCol)
-  vg.fillEllipse(-2.5, -9.2 + bob, 1.2, 1.5, -0.15)
+  vg.fillEllipse(-2.6, -9.4 + bob, 1.1, 1.4, -0.15, 10)
   vg.setFillColor(skinShadow)
-  vg.fillEllipse(-2.3, -9.2 + bob, 0.6, 0.9, -0.15)
-
+  vg.fillEllipse(-2.45, -9.4 + bob, 0.55, 0.8, -0.15, 8)
   vg.setFillColor(goldTrim)
-  vg.fillRect(-2.8, -7.8 + bob, 1.0, 1.2)
-  vg.setFillColor(rubyCol)
-  vg.beginPath()
-  vg.moveTo(-2.3, -6.6 + bob)
-  vg.lineTo(-1.5, -5.5 + bob)
-  vg.lineTo(-2.3, -4.4 + bob)
-  vg.lineTo(-3.1, -5.5 + bob)
-  vg.closePath()
-  vg.fill()
+  vg.fillRect(-2.85, -8.0 + bob, 0.75, 0.95)
+  drawDiamondSpark(-2.48, -5.8 + bob, 0.82, 1.3, rubyCol, 1.0)
   vg.setFillColor("#ffffff")
-  vg.fillRect(-2.4, -5.8 + bob, 0.6, 0.6)
+  vg.fillRect(-2.65, -6.2 + bob, 0.4, 0.4)
 
-  -- Radiant almond eye
-  vg.setFillColor("#ffffff")
-  vg.fillEllipse(3.6, -9.8 + bob, 2.0, 1.5, -0.05)
-
-  vg.setFillColor("#e67e22")
-  vg.fillCircle(3.9, -9.8 + bob, 1.3)
-  vg.setFillColor("#f1c40f")
-  vg.fillCircle(4.1, -9.8 + bob, 0.75)
-
-  vg.setStrokeColor("#140c0a")
+  -- Expressive fiery almond eye
+  vg.setFillColor("#fffaf2")
+  vg.fillEllipse(3.55, -9.85 + bob, 1.95, 1.42, -0.06, 14)
+  vg.setFillColor("#c94318")
+  vg.fillCircle(3.9, -9.85 + bob, 1.25, 12)
+  vg.setFillColor("#f5b935")
+  vg.fillCircle(4.1, -9.85 + bob, 0.72, 10)
+  vg.setFillColor("#240905")
+  vg.fillCircle(4.2, -9.85 + bob, 0.34, 8)
+  -- Crisp dark upper lash & inner accent
+  vg.setStrokeColor("#140b0c")
   vg.setLineWidth(1.1)
   vg.beginPath()
-  vg.moveTo(1.6, -10.0 + bob)
-  vg.quadraticCurveTo(3.6, -11.5 + bob, 5.8, -9.6 + bob)
+  vg.moveTo(1.55, -10.05 + bob)
+  vg.quadraticCurveTo(3.6, -11.55 + bob, 5.75, -9.75 + bob)
   vg.stroke()
-
   vg.setFillColor("#ffffff")
-  vg.fillRect(4.1, -10.4 + bob, 0.8, 0.8)
-  vg.fillRect(3.2, -9.5 + bob, 0.4, 0.4)
-
+  vg.fillCircle(4.35, -10.35 + bob, 0.42, 8)
+  vg.fillCircle(3.4, -9.55 + bob, 0.22, 6)
+  -- Defined auburn brow
   vg.setStrokeColor(hairDark)
-  vg.setLineWidth(1.2)
+  vg.setLineWidth(1.05)
   vg.beginPath()
-  vg.moveTo(1.8, -12.0 + bob)
-  vg.quadraticCurveTo(3.6, -13.0 + bob, 5.5, -11.2 + bob)
+  vg.moveTo(1.75, -11.95 + bob)
+  vg.quadraticCurveTo(3.7, -12.9 + bob, 5.5, -11.35 + bob)
   vg.stroke()
+  -- Subtle confident lips
+  vg.setFillColor("#c43b3f")
+  vg.fillEllipse(3.9, -7.15 + bob, 1.0, 0.36, 0.05, 8)
+  vg.setFillColor("#ff9a8b")
+  vg.fillRect(3.6, -7.25 + bob, 0.6, 0.2)
 
-  vg.setFillColor("#d63031")
-  vg.fillRect(3.2, -7.0 + bob, 1.8, 0.8)
-  vg.setFillColor("#ff7675")
-  vg.fillRect(3.8, -7.0 + bob, 0.7, 0.4)
-
-  mat.skinPolygon({
-    { 4.6, -9 + bob },
-    { 5, -6.8 + bob },
-    { 3.4, -5.5 + bob },
-    { 2.8, -6 + bob }
-  }, "#f7b77a66")
-
-  -- 10. Voluminous crimson hair & bangs
-  vg.setFillColor(hairDark)
+  -- Sculpted Crimson Crown Hair, Cheek Lock & Sharp Swept Bangs
+  vg.setFillGradient(mat.skinGradient(-5.8, -16.5 + bob, 11.4, 7.2, hairDark, hairMid, hairLight))
   vg.beginPath()
-  vg.arc(0.2, -11.5 + bob, 6.2, math_pi * 0.95, math_pi * 1.95)
+  vg.arc(0.3, -11.6 + bob, 6.0, math_pi * 0.92, math_pi * 1.98, false, 18)
+  vg.closePath()
   vg.fill()
 
+  -- Side cheek-framing lock
   vg.setFillColor(hairMid)
   vg.beginPath()
-  vg.moveTo(-4.2, -11.8 + bob)
-  vg.quadraticCurveTo(-3.0, -8.0 + bob, -4.2, -5.0 + bob)
-  vg.lineTo(-2.2, -5.0 + bob)
-  vg.quadraticCurveTo(-1.2, -8.0 + bob, -2.5, -11.8 + bob)
+  vg.moveTo(-4.0, -12.2 + bob)
+  vg.quadraticCurveTo(-2.8, -8.2 + bob, -4.1, -4.9 + bob)
+  vg.lineTo(-2.4, -5.2 + bob)
+  vg.quadraticCurveTo(-1.4, -8.2 + bob, -2.3, -12.2 + bob)
   vg.closePath()
   vg.fill()
+  mat.skinLine({ { -3.1, -11.8 + bob }, { -2.8, -6.2 + bob } }, hairLight, 0.45)
 
-  vg.beginPath()
-  vg.moveTo(-1.2, -14.8 + bob)
-  vg.quadraticCurveTo(0.0, -13.2 + bob, 0.8, -12.4 + bob)
-  vg.lineTo(1.5, -14.0 + bob)
-  vg.closePath()
-  vg.fill()
-
-  vg.beginPath()
-  vg.moveTo(1.2, -15.0 + bob)
-  vg.quadraticCurveTo(2.2, -13.5 + bob, 2.8, -12.5 + bob)
-  vg.quadraticCurveTo(3.2, -13.6 + bob, 3.8, -14.5 + bob)
-  vg.closePath()
-  vg.fill()
-
-  mat.skinLine({ { 1.6, -14.5 + bob }, { 2.6, -12.8 + bob } }, hairLight, 0.8)
-  vg.setFillColor(hairHighlight)
-  vg.fillRect(2.0, -13.6 + bob, 0.8, 0.8)
-
-  -- 11. Solar Sorceress Diadem
-  vg.setFillColor(goldTrim)
-  vg.beginPath()
-  vg.moveTo(-0.5, -15.0 + bob)
-  vg.lineTo(1.8, -16.8 + bob)
-  vg.lineTo(4.0, -15.2 + bob)
-  vg.lineTo(3.4, -14.4 + bob)
-  vg.lineTo(1.8, -15.8 + bob)
-  vg.lineTo(0.0, -14.4 + bob)
-  vg.closePath()
-  vg.fill()
-  vg.setStrokeColor(goldLight)
-  vg.setLineWidth(0.5)
-  vg.stroke()
-
-  vg.setFillColor(rubyCol)
-  vg.beginPath()
-  vg.moveTo(1.8, -17.2 + bob)
-  vg.lineTo(2.5, -16.2 + bob)
-  vg.lineTo(1.8, -15.2 + bob)
-  vg.lineTo(1.1, -16.2 + bob)
-  vg.closePath()
-  vg.fill()
-  vg.setFillColor("#ffffff")
-  vg.fillRect(1.6, -16.6 + bob, 0.6, 0.6)
-
+  -- Sharp swept bangs (convex triangular locks)
+  vg.setFillColor(hairDark)
+  vg.fillPolygon({ { -1.6, -15.2 + bob }, { 1.6, -14.4 + bob }, { 0.3, -11.9 + bob } })
+  vg.setFillColor(hairMid)
+  vg.fillPolygon({ { 0.4, -15.4 + bob }, { 3.7, -14.5 + bob }, { 2.4, -11.9 + bob } })
+  vg.setFillColor(hairLight)
+  vg.fillPolygon({ { 2.6, -14.8 + bob }, { 5.4, -13.3 + bob }, { 4.3, -11.6 + bob } })
+  mat.skinLine({ { 1.2, -14.9 + bob }, { 2.3, -12.4 + bob } }, hairHighlight, 0.65)
   if isDetailed then
-    mat.skinGem(1, -15.5 + bob, 1.05, "#962a38", "#ffd08a", "#e4ad6b")
     for strand = 0, 2 do
       mat.skinLine({
-        { -4 + strand * 1.4, -16 + bob },
-        { -5 + strand * 1.3, -13.6 + bob },
-        { -4.8 + strand * 1.2, -11.8 + bob }
-      }, "#ed9b6888", 0.3)
+        { -3.8 + strand * 1.5, -16.0 + bob },
+        { -4.6 + strand * 1.3, -13.8 + bob },
+        { -4.3 + strand * 1.2, -12.2 + bob }
+      }, "#f0a06488", 0.3)
     end
   end
 
-  if not state.isDying then
-    vg.push()
-    for i = 0, 6 do
-      local p = ((tFrame + i * 13.7) % 96) / 96
-      vg.push()
-      vg.mulAlpha(math_sin(p * math_pi) * 0.65)
-      vg.setFillColor(i % 3 == 0 and "#ffe7b0" or "#f88b4b")
-      local ex = math_sin(i * 2.4 + tFrame * 0.018) * (17 + (i % 3) * 3)
-      vg.fillRect(ex + math_sin(p * 7 + i) * 2, 17 + bob - p * 49, 0.7 + (i % 2) * 0.3, 1.3)
-      vg.pop()
-    end
-    vg.pop()
-  end
-
-  -- 12. Rear embers
-  local fSparkY2 = 9 + bob - (((tFrame + 10) * 0.35) % 8)
-  vg.setFillColor(flameTip)
-  vg.fillRect(-14 - math_abs(flameSway * 1.0), 10 + bob + flameSway, 1.5, 1.5)
-  vg.fillRect(-15 - math_abs(flameSway * 0.9), fSparkY2, 1.0, 1.0)
-
-  -- 13. Anterior solar plasma orb (right pyrosphere)
-  local orb2Y = -14 + bob + math_sin(tFrame * 0.08 + math_pi) * 2.8
-  local orb2X = 13 + math_cos(tFrame * 0.07 + math_pi) * 2.0
-  local o2TailLen = isDashing and 13 or (isMoving and 8.5 or 5.5)
-  local o2Angle = isDashing and math_pi or (isMoving and (math_pi * 0.82) or (-math_pi * 0.5 + math_sin(tFrame * 0.15 + 2) * 0.35))
-  drawPyrosphere(orb2X, orb2Y, o2TailLen, o2Angle, 12, tFrame, orbGlow, flameMid, orbCore, 4.6, 2.7, 0.22)
-
-  -- 14. Arm, gauntlet & active casting pose vs relaxed rest pose
-  if isCasting then
-    vg.setFillColor(robeBase)
-    vg.fillRect(2, -4 + bob, 8, 4.2)
-    vg.setFillColor(goldTrim)
-    vg.fillRect(8, -4.2 + bob, 2.2, 4.6)
-    vg.setFillColor(skinCol)
-    vg.fillRect(9.5, -3.8 + bob, 3.2, 3.4)
-
-    vg.push()
-    vg.translate(12, -2 + bob)
-    vg.rotate(0.25)
-
-    vg.setFillColor(staffWood)
-    vg.fillRect(-1.6, -18, 3.2, 38)
-    vg.setStrokeColor(goldTrim)
-    vg.setLineWidth(1.0)
-    vg.beginPath()
-    vg.moveTo(-1.6, -10)
-    vg.lineTo(1.6, -7)
-    vg.moveTo(-1.6, 2)
-    vg.lineTo(1.6, 5)
-    vg.stroke()
-
-    vg.setFillColor(staffGold)
-    vg.fillRect(-2.4, -18, 4.8, 5.0)
-
-    local cPulse = math_sin(tFrame * 0.23) * 0.8
-    drawStormCore(-22, tFrame, true, coronaCol, orbCore)
-
-    vg.setStrokeColor("rgba(255, 234, 167, 0.85)")
-    vg.setLineWidth(1.4)
-    vg.beginPath()
-    vg.arc(6, -22, 6.0 + cPulse, -math_pi * 0.5, math_pi * 0.5)
-    vg.stroke()
-
-    vg.pop()
+  -- Imposing Solar Diadem (100% convex decomposition: curved brow band + 3 faceted sun rays + central ruby)
+  local diademGrad = mat.skinGradient(-1.6, -18.8 + bob, 7.0, 4.4, goldDark, goldTrim, goldLight)
+  mat.skinPolygon({
+    { -1.6, -14.1 + bob }, { 4.4, -14.4 + bob },
+    { 3.8, -15.3 + bob }, { -1.0, -15.0 + bob }
+  }, diademGrad, goldDark, 0.35)
+  -- Central tallest solar spire
+  mat.skinPolygon({ { 0.7, -15.1 + bob }, { 2.7, -15.2 + bob }, { 1.85, -19.0 + bob } }, diademGrad, goldLight, 0.32)
+  -- Left flanking ray
+  mat.skinPolygon({ { -0.9, -14.9 + bob }, { 0.65, -15.1 + bob }, { -1.35, -17.6 + bob } }, diademGrad, goldLight, 0.28)
+  -- Right flanking ray
+  mat.skinPolygon({ { 2.75, -15.2 + bob }, { 4.15, -14.9 + bob }, { 5.0, -17.1 + bob } }, diademGrad, goldLight, 0.28)
+  -- Central faceted ruby gem
+  if isDetailed then
+    mat.skinGem(1.75, -15.7 + bob, 1.15, "#8a1829", "#ff8e6b", goldLight)
   else
-    vg.setFillColor(robeBase)
-    vg.fillRect(5, -2 + bob, 4.2, 7.5)
-    vg.setFillColor(goldTrim)
-    vg.fillRect(5, 2 + bob, 4.2, 2.4)
-    vg.setFillColor(goldLight)
-    vg.fillRect(5.5, 2.2 + bob, 2.0, 1.0)
-    vg.setFillColor(skinCol)
-    vg.fillRect(5.5, 4.4 + bob, 3.2, 2.8)
-
-    local fTipY = 7.5 + bob + math_sin(tFrame * 0.2) * 1.0
-    vg.setFillColor(flameBright)
-    vg.fillRect(6.2, fTipY, 1.4, 1.4)
+    drawDiamondSpark(1.75, -15.7 + bob, 0.85, 1.15, rubyCol, 1.0)
     vg.setFillColor("#ffffff")
-    vg.fillRect(6.5, fTipY + 0.2, 0.8, 0.8)
+    vg.fillRect(1.55, -16.1 + bob, 0.45, 0.45)
+  end
+
+  -- Delicate ambient floating diamond embers around silhouette
+  if not state.isDying then
+    for i = 0, 4 do
+      local p = ((tFrame + i * 18.7) % 92) / 92
+      local ex = math_sin(i * 2.4 + tFrame * 0.018) * (15 + (i % 3) * 2.5)
+      local ey = 14 + bob - p * 40
+      drawDiamondSpark(ex + math_sin(p * 6 + i) * 1.6, ey, 0.42, 0.82, i % 2 == 0 and "#ffe7b0" or "#f88b4b", math_sin(p * math_pi) * 0.62)
+    end
+  end
+
+  if useUpperTransform then
+    vg.pop()
+  end
+
+  -- 8. Anterior Solar Pyrosphere (positioned clear of StormCore in idle; pulls in during channel)
+  local orb2RestX = 16.5 + math_cos(tFrame * 0.07 + math_pi) * 1.4
+  local orb2RestY = -9.6 + bob + math_sin(tFrame * 0.08 + math_pi) * 2.0
+  local orb2X = orb2RestX + (tipX - 2.0 - orb2RestX) * anim.orbPull
+  local orb2Y = orb2RestY + (tipY + 1.2 - orb2RestY) * anim.orbPull
+  local o2TailLen = isDashing and 12 or (isMoving and 8.0 or 5.0)
+  local o2Angle = isDashing and math_pi or (isMoving and (math_pi * 0.82) or (-math_pi * 0.5 + math_sin(tFrame * 0.15 + 2) * 0.30))
+  drawPyrosphere(orb2X, orb2Y, o2TailLen, o2Angle, 12, tFrame, orbGlow, flameMid, orbCore, 3.6, 2.1, 0.22)
+
+  -- 9. Articulated Front Arm + Unified Side-Held / Casting Storm Staff + Gripping Hand
+  local fsx, fsy = torsoToWorld(bodyShiftX, 0, bodyTilt, 5.8, -2.5 + bob)
+  drawIgnisArm(fsx, fsy, anim.handX, anim.handY + bob, robeDark, robeBase, robeHigh, robeIn, goldTrim, goldLight)
+
+  vg.push()
+  vg.translate(anim.handX, anim.handY + bob)
+  vg.rotate(anim.staffAngle)
+  M.drawStaff(cCol, isEvolved, tFrame, anim.castCharge, isDetailed)
+  -- Gripping hand wrapped over the crimson-gold grip at (0, 0)
+  vg.setFillColor(skinCol)
+  vg.fillRect(-1.85, -1.25, 3.7, 2.5)
+  vg.setFillColor(skinShadow)
+  vg.fillRect(-1.85, 0.55, 3.7, 0.7)
+  vg.setStrokeColor(robeDark)
+  vg.setLineWidth(0.35)
+  vg.beginPath()
+  vg.moveTo(-0.6, -1.1); vg.lineTo(-0.6, 1.1)
+  vg.moveTo(0.6, -1.1); vg.lineTo(0.6, 1.1)
+  vg.stroke()
+  vg.pop()
+
+  if anim.dashSkew ~= 0 then
+    vg.pop()
   end
 end
 

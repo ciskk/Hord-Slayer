@@ -146,6 +146,7 @@ local currentPose = "idle" -- "idle" | "combat" | "skill"
 local previewTime = 0
 local atmosphereTime = 0
 local attackTimer = 0
+local cometQuadPts = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
 local previewAxeAngle = 0
 local previewSkillAge = 0
 local surgeTimer = 0
@@ -588,37 +589,7 @@ local function drawStormStaff(x, y, angle, scale, alpha)
   vg.rotate(angle)
   vg.mulAlpha(alpha or 1)
   vg.scale(scale, scale)
-
-  -- Shaft
-  vg.setFillColor("#1c130d"); vg.fillRect(-2, -22, 4, 44)
-  vg.setStrokeColor("#f1c40f"); vg.setLineWidth(1.0)
-  vg.beginPath()
-  vg.moveTo(-2, -14); vg.lineTo(2, -11)
-  vg.moveTo(-2, -4);  vg.lineTo(2, -1)
-  vg.moveTo(-2, 6);   vg.lineTo(2, 9)
-  vg.stroke()
-
-  -- Ferrule
-  vg.setFillColor("#f1c40f"); vg.fillRect(-2.5, 20, 5, 4)
-
-  -- Golden claw crown (decomposed cleanly into convex base + prongs)
-  vg.setFillColor("#f1c40f")
-  vg.setStrokeColor("#ffeaa7"); vg.setLineWidth(0.8)
-  vg.beginPath()
-  vg.moveTo(-6, -20); vg.lineTo(6, -20); vg.lineTo(5, -24); vg.lineTo(-5, -24)
-  vg.closePath(); vg.fill(); vg.stroke()
-  vg.beginPath(); vg.moveTo(-5, -23); vg.lineTo(-1.2, -23); vg.lineTo(-5, -28); vg.closePath(); vg.fill()
-  vg.beginPath(); vg.moveTo(1.2, -23); vg.lineTo(5, -23); vg.lineTo(5, -28); vg.closePath(); vg.fill()
-  vg.beginPath(); vg.moveTo(-1.5, -23); vg.lineTo(1.5, -23); vg.lineTo(0, -25.5); vg.closePath(); vg.fill()
-
-  -- Energized micro-sun
-  vg.setFillColor("rgba(243, 156, 18, 0.45)"); vg.fillCircle(0, -29, 9, 20)
-  vg.setFillColor("#e74c3c"); vg.fillCircle(0, -29, 5.5, 16)
-  vg.setFillColor("#f1c40f"); vg.fillCircle(0, -29, 3.8, 14)
-  vg.setFillColor("#ffffff"); vg.fillCircle(-0.8, -29.8, 1.6, 10)
-
-  vg.setStrokeColor("#ffeaa7"); vg.setLineWidth(1.0)
-  vg.strokeEllipse(0, -29, 7.5, 2.2, -0.35, 24)
+  heroIndex.ignis.drawStaff(heroIndex.getCharacter("MAGE").color, false, previewTime, 0, true)
   vg.pop()
 end
 
@@ -843,57 +814,85 @@ local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCach
   elseif heroKey == "MAGE" then
     local castFrame = 16
     local fireballLife = 32
-    local staffPulse = math_sin(t * 0.18) * 0.05
-    drawStormStaff(14 * scale, -2 * scale, 0.22 + staffPulse, scale * 0.42, 1.0)
+    local tipX, tipY = 18.5 * scale, -20.0 * scale
 
     if t < castFrame then
       local prepT = t / castFrame
-      local orbX, orbY = 22 * scale, -14 * scale
-      local flareR = (4 + prepT * 12) * (scale * 0.4)
-      vg.setFillColor("rgba(243, 156, 18, 0.5)"); vg.fillCircle(orbX, orbY, flareR * 1.8, 18)
-      vg.setFillColor("#f1c40f"); vg.fillCircle(orbX, orbY, flareR, 16)
-      vg.setFillColor("#ffffff"); vg.fillCircle(orbX, orbY, flareR * 0.45, 12)
+      local flareR = (3.0 + prepT * 8.5) * (scale * 0.4)
+      vg.setFillColor("rgba(243, 156, 18, 0.34)"); vg.fillCircle(tipX, tipY, flareR * 1.6, 18)
+      vg.setFillColor("#f1c40f"); vg.fillCircle(tipX, tipY, flareR * 0.85, 16)
+      vg.setFillColor("#ffffff"); vg.fillCircle(tipX, tipY, flareR * 0.40, 12)
+      -- Converging golden charge sparks
+      for k = 0, 3 do
+        local a = k * (math_pi * 0.5) + t * 0.25
+        local d = (1 - prepT) * 14 * (scale * 0.45) + 3
+        vg.setFillColor(1, 232/255, 150/255, 0.55 + prepT * 0.4)
+        vg.fillCircle(tipX + math_cos(a) * d, tipY + math_sin(a) * d, math_max(1.2, 1.6 * scale * 0.3), 8)
+      end
     elseif t < castFrame + fireballLife then
       local flyP = (t - castFrame) / fireballLife
-      local fbX = 20 * scale + flyP * 34 * scale
-      local fbY = -14 * scale + math_sin(flyP * math_pi) * -8 * scale
-      local fbR = 8.5 * scale * 0.45
+      local fbX = tipX + flyP * 36 * scale
+      local fbY = tipY + math_sin(flyP * math_pi) * -2.0 * scale + flyP * 2.0 * scale
+      local fbR = 8.5 * scale * 0.42
 
-      for tr = 1, 6 do
-        local trP = tr / 6
-        local trA = (1 - trP) * 0.75
-        local trX = fbX - tr * 7 * (scale * 0.4)
-        local trY = fbY + math_sin(t * 0.4 + tr) * 1.5
-        local trR = fbR * (1 - trP * 0.75)
+      -- Tapered flame comet ribbon (convex quad segments matching staffRenderer.lua)
+      local segs = 8
+      local tailLen = 28 * scale * 0.65
+      local qPts = cometQuadPts
+      for s = 0, segs - 1 do
+        local f0 = s / segs
+        local f1 = (s + 1) / segs
+        local x0 = fbX - f0 * tailLen
+        local x1 = fbX - f1 * tailLen
+        local y0 = fbY + math_sin(t * 0.38 + f0 * 4.2) * (fbR * 0.22 * (1 - f0))
+        local y1 = fbY + math_sin(t * 0.38 + f1 * 4.2) * (fbR * 0.22 * (1 - f1))
+        local w0 = fbR * 1.15 * ((1 - f0) ^ 0.8)
+        local w1 = fbR * 1.15 * ((1 - f1) ^ 0.8)
+        local a0 = (1 - f0) * 0.72
+        qPts[1][1], qPts[1][2] = x0, y0 - w0
+        qPts[2][1], qPts[2][2] = x1, y1 - w1
+        qPts[3][1], qPts[3][2] = x1, y1 + w1
+        qPts[4][1], qPts[4][2] = x0, y0 + w0
+        vg.setFillColor(230/255, 110/255, 30/255, a0)
+        vg.fillPolygon(qPts)
 
-        if tr % 2 == 0 then
-          vg.setFillColor(231/255, 76/255, 60/255, trA * 0.6)
-        else
-          vg.setFillColor(230/255, 126/255, 34/255, trA * 0.6)
-        end
-        vg.fillCircle(trX, trY, trR * 1.4, 14)
+        local gw0, gw1 = w0 * 0.62, w1 * 0.62
+        qPts[1][2], qPts[2][2], qPts[3][2], qPts[4][2] = y0 - gw0, y1 - gw1, y1 + gw1, y0 + gw0
+        vg.setFillColor(245/255, 198/255, 38/255, (1 - f0) * 0.86)
+        vg.fillPolygon(qPts)
 
-        vg.setFillColor(241/255, 196/255, 15/255, trA)
-        vg.fillCircle(trX, trY, trR * 0.75, 12)
-
-        if tr % 2 == 0 then
-          vg.setFillColor(1, 1, 1, trA * 0.9)
-          vg.fillRect(trX, trY - trP * 3, 1.4, 1.4)
+        if s < 4 then
+          local cw0, cw1 = w0 * 0.26, w1 * 0.26
+          qPts[1][2], qPts[2][2], qPts[3][2], qPts[4][2] = y0 - cw0, y1 - cw1, y1 + cw1, y0 + cw0
+          vg.setFillColor(1, 1, 0.92, (1 - f0 * 1.8) * 0.9)
+          vg.fillPolygon(qPts)
         end
       end
 
-      vg.setFillColor("#e74c3c"); vg.fillCircle(fbX, fbY, fbR * 1.5, 18)
-      vg.setFillColor("#f1c40f"); vg.fillCircle(fbX, fbY, fbR, 16)
-      vg.setFillColor("#ffffff"); vg.fillCircle(fbX + 1.5, fbY, fbR * 0.5, 12)
+      -- Teardrop fiery orb + rotating plasma ring
+      vg.setFillColor("rgba(243, 156, 18, 0.45)"); vg.fillCircle(fbX, fbY, fbR * 1.75, 18)
+      vg.setFillColor("#e67e22")
+      vg.beginPath()
+      vg.moveTo(fbX + fbR * 1.45, fbY)
+      vg.quadraticCurveTo(fbX + fbR * 0.2, fbY - fbR * 1.25, fbX - fbR * 1.4, fbY - fbR * 0.42)
+      vg.lineTo(fbX - fbR * 1.8, fbY)
+      vg.lineTo(fbX - fbR * 1.4, fbY + fbR * 0.42)
+      vg.quadraticCurveTo(fbX + fbR * 0.2, fbY + fbR * 1.25, fbX + fbR * 1.45, fbY)
+      vg.closePath()
+      vg.fill()
+      vg.setFillColor("#f1c40f"); vg.fillEllipse(fbX, fbY, fbR * 0.95, fbR * 0.72, 0, 14)
+      vg.setFillColor("#ffffff"); vg.fillEllipse(fbX + fbR * 0.18, fbY, fbR * 0.50, fbR * 0.38, 0, 12)
+      vg.setStrokeColor("rgba(255, 235, 120, 0.88)"); vg.setLineWidth(1.4)
+      vg.strokeEllipse(fbX, fbY, fbR * 1.38, fbR * 0.48, t * 0.24, 18)
     elseif t < castFrame + fireballLife + 12 then
       local expP = (t - (castFrame + fireballLife)) / 12
-      local expX, expY = 20 * scale + 34 * scale, -14 * scale
-      local expR = (12 + expP * 18) * (scale * 0.4)
+      local expX, expY = tipX + 36 * scale, tipY + 2.0 * scale
+      local expR = (10 + expP * 18) * (scale * 0.4)
       local alpha = 1 - expP
-      vg.setFillColor(1, 235/255, 150/255, alpha * 0.4)
+      vg.setFillColor(1, 235/255, 150/255, alpha * 0.38)
       vg.fillCircle(expX, expY, expR, 20)
       vg.setStrokeColor(243/255, 156/255, 18/255, alpha)
-      vg.setLineWidth(2.5)
+      vg.setLineWidth(2.2)
       vg.strokeCircle(expX, expY, expR, 24)
     end
   elseif heroKey == "ROGUE" then
@@ -1016,8 +1015,10 @@ local function populateAndDrawHero(heroKey, x, y, facing, heroScale, pose, atkT,
   heroAnimState.invisTimer = (isSkill and heroKey == "ROGUE") and math_max(0, kaelUlt.KAEL_ULT.duration - skillAge) or 0
   heroAnimState.isSwordAttacking = (isCombat and heroKey == "ROGUE")
   heroAnimState.showDorsalBlades = (heroKey == "ROGUE")
-  heroAnimState.isCasting = (isCombat and heroKey == "MAGE")
-  heroAnimState.staffCastTimer = (isSkill and heroKey == "MAGE") and 40 or ((isCombat and heroKey == "MAGE") and 30 or 0)
+  local isMageCast = (isCombat and heroKey == "MAGE" and atkT < 48)
+  heroAnimState.isCasting = isMageCast
+  heroAnimState.castProgress = isMageCast and (atkT / 48) or nil
+  heroAnimState.staffCastTimer = (isSkill and heroKey == "MAGE") and 0 or (isMageCast and 30 or 0)
   heroAnimState.isThrowing = (isCombat and heroKey == "ALCHEMIST")
   heroAnimState.isAlchemistSkill = isSkill and (heroKey == "ALCHEMIST" and skillAge < valeriaUlt.VALERIA_ULT_VISUAL_DURATION)
   heroAnimState.isAlchemistCombat = (isCombat and heroKey == "ALCHEMIST")
