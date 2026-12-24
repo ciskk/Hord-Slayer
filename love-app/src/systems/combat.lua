@@ -364,11 +364,12 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
   end
 
   -- Apply vulnerability & acid multipliers
-  if (e.vulnerableTimer or 0) > 0 or e.isVulnerable then
-    dmg = dmg * 1.25
+  local vulnMult = ((e.vulnerableTimer or 0) > 0 or e.isVulnerable) and 1.25 or 1.0
+  if e.damageTakenMult and e.damageTakenMult > vulnMult then
+    vulnMult = e.damageTakenMult
   end
-  if e.damageTakenMult and e.damageTakenMult ~= 1.0 then
-    dmg = dmg * e.damageTakenMult
+  if vulnMult ~= 1.0 then
+    dmg = dmg * vulnMult
   end
   if (e.acidStacks or 0) > 0 then
     dmg = dmg * (1 + 0.06 * e.acidStacks)

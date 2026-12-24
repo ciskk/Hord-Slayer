@@ -1610,16 +1610,21 @@ local function runUnitAssertions()
     if bId == 4 and (#(boss.anchors or {}) ~= 3 or (bw.arenaBounds and bw.arenaBounds.radius) ~= 620) then bossInstOk = false end
   end
 
-  -- 7. Phase 3 Unit Check: Boss 2 Litocisto Collapse -> 4900 backlash + 150f RECOVERY vulnerable
+  -- 7. Phase 3 Unit Check: Boss 2 Litocisto Collapse -> 45% mitigation -> 3% (2940) backlash + 115f RECOVERY (+35% dmg taken)
   local b2W = worldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
   playerMod.reset("KNIGHT")
   local b2 = spawner.spawnBoss(b2W, playerMod.player, 2, nil, cam, combat)
   b2.actionState = "CHASE"; b2.isTargetable = true
+  local b2MitBeforeOk = math.abs((b2.damageMitigation or 0) - 0.45) < 1e-4
   for _, o in ipairs(b2.orbitals or {}) do o.hp = 0; o.dead = true; o.isTargetable = true end
   bossRegistry.updateBoss(b2W, playerMod.player, b2, 1.0, combat, bossHazards, nil, cam)
-  local b2CollapseOk = (b2.hp == 98000 - 4900 * 3)
+  local b2CollapseOk = b2MitBeforeOk
+    and (b2.hp == 98000 - 2940 * 3)
     and (b2.actionState == "RECOVERY")
+    and (b2.recoveryTimer == 114)
     and (b2.isVulnerable == true)
+    and (math.abs((b2.damageTakenMult or 0) - 1.35) < 1e-4)
+    and ((b2.damageMitigation or 0) == 0)
     and (#(b2.thermalVents or {}) == 3)
 
   -- 8. Phase 3 Unit Check: Boss 4 Anchor 65% Mitigation + Stability Break
@@ -2772,6 +2777,42 @@ local function runUnitAssertions()
     am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
     assert(b.damageTakenMult == 1.0, "CATACLYSM_CORE clears damageTakenMult on finish")
 
+    -- PILLAR_UPHEAVAL spawns pillars, blocks bullets & SIPHON pull, and CHARGING crash triggers PILLAR_STAGGER + 6 shards
+    b.pillars = {}; b.pendingPillars = { { x = 150, y = 0 } }
+    b.actionState = "WINDUP_PILLARS"; b.currentSkill = "PILLAR_UPHEAVAL"; b.actionTimer = 0.5
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#(b.pillars or {}) == 1, "PILLAR_UPHEAVAL spawns basalt pillar")
+    local pil = b.pillars[1]
+    mockW.enemyBullets = { { x = 150, y = 0, vx = 0, vy = 0, radius = 8, bossId = 2 } }
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#mockW.enemyBullets == 0 and pil.hp < pil.maxHp, "pillar intercepts BASALT_LANCE/Boss 2 bullet and takes damage")
+
+    mockP.x = 280; mockP.y = 0
+    b.actionState = "CHANNELING_SIPHON"; b.currentSkill = "MAGMA_SIPHON"; b.actionTimer = 30
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.siphonBlockedByPillar == pil and mockP.x == 280, "pillar breaks MAGMA_SIPHON pull line")
+
+    mockP.x = 160; mockP.y = 0; mockW.enemyBullets = {}
+    b.x = 100; b.y = 0
+    b.actionState = "CHARGING"; b.charge = { startX = 0, startY = 0, endX = 300, endY = 0, elapsed = 10, duration = 30, angle = 0, hit = true }
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.actionState == "PILLAR_STAGGER" and b.actionTimer == 45 and b.damageTakenMult == 1.25 and #mockW.enemyBullets == 6,
+      "CHARGING into pillar triggers 45f PILLAR_STAGGER (+25% dmg) and 6 radial shards")
+    b.x = 0; b.y = 0; b.actionState = "CHASE"; b.damageTakenMult = 1.0; b.pillars = {}; b.siphonBlockedByPillar = nil
+
+    -- Balanced Thermal Vent pickup: +12 HP, -35% remaining ULT cd, 3s thermalSpeedBuffTimer
+    mockP.hp = 100; mockP.maxHp = 200; mockP.skillCd = 100; mockP.thermalSpeedBuffTimer = 0
+    b.thermalVents = { { x = mockP.x, y = mockP.y, radius = 32, life = 400, active = true, pulsePhase = 0 } }
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(mockP.hp == 112 and mockP.skillCd == 65 and (mockP.thermalSpeedBuffTimer or 0) >= 180,
+      "Thermal Vent grants +12 HP, -35% ULT cd, and 180f speed buff")
+
+    -- P2+ partial regeneration after 1080f without Litocistos -> 2 Litocistos & 30% mitigation
+    b.orbitals = {}; b.noOrbitalsTimer = 1079; b.actionState = "CHASE"; b.hasTransitionedP2 = true
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#(b.orbitals or {}) == 2 and math.abs((b.damageMitigation or 0) - 0.30) < 1e-4,
+      "P2 regenerates 2 Litocistos (30% mitigation) after 1080f")
+
     b.actionState = "WINDUP_CROSS_FISSURE"; b.currentSkill = "TECTONIC_CROSS_SURGE"; b.actionTimer = 0.5
     b.crossTargetX = 120; b.crossTargetY = 0; b.aimAngle = 0
     mockW.bossTelegraphs = {}
@@ -2791,14 +2832,20 @@ local function runUnitAssertions()
     }
     local sampleVents = { { x = -90, y = 50, radius = 32, active = true, pulsePhase = 0 } }
     local sampleCharge = { startX = -100, startY = 0, endX = 220, endY = 0, elapsed = 10, duration = 30, angle = 0 }
+    local samplePillars = {
+      { x = -140, y = 10, radius = 28, hp = 1800, maxHp = 1800, life = 600, riseProg = 1.0, resonateTimer = 20 },
+      { x = 140, y = -20, radius = 28, hp = 900, maxHp = 1800, life = 100, riseProg = 1.0, hitFlash = 4 },
+    }
     local states = {
       { actionState = "SPAWN_INTRO", introTimer = 265 },
       { actionState = "SPAWN_INTRO", introTimer = 185 },
       { actionState = "SPAWN_INTRO", introTimer = 100, orbitals = sampleOrbs },
       { actionState = "SPAWN_INTRO", introTimer = 20, orbitals = sampleOrbs },
-      { actionState = "CHASE", orbitals = sampleOrbs, thermalVents = sampleVents },
+      { actionState = "CHASE", orbitals = sampleOrbs, thermalVents = sampleVents, pillars = samplePillars },
       { actionState = "CHASE", phase = 2, isEnraged = true, hasTransitionedP2 = true, orbitals = sampleOrbs },
       { actionState = "CHASE", phase = 3, isEnraged = true, isPhase3 = true, orbitals = sampleOrbs },
+      { actionState = "WINDUP_PILLARS", actionTimer = 20, maxActionTimer = 42, pendingPillars = { { x = -160, y = 0 }, { x = 160, y = 0 } } },
+      { actionState = "PILLAR_STAGGER", actionTimer = 25, maxActionTimer = 45, damageTakenMult = 1.25 },
       { actionState = "WINDUP_SLAM", actionTimer = 42, maxActionTimer = 60, aimAngle = 0.2, aimLocked = false },
       { actionState = "WINDUP_SLAM", actionTimer = 18, maxActionTimer = 60, aimAngle = 0.2, aimLocked = true },
       { actionState = "WINDUP_SLAM_FOLLOWUP", actionTimer = 14, maxActionTimer = 24, aimAngle = 0.2, aimLocked = true },

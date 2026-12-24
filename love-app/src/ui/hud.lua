@@ -775,9 +775,11 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   local lg = love.graphics
   local titleStr = (boss.title or boss.name or "BOSS"):upper()
   if (boss.damageMitigation or 0) > 0 then
-    titleStr = titleStr .. "  [ESCUDO " .. floor(boss.damageMitigation * 100) .. "%]"
+    titleStr = titleStr .. "  [ESCUDO " .. floor(boss.damageMitigation * 100 + 0.5) .. "%]"
   elseif boss.isVulnerable then
     titleStr = titleStr .. "  [VULNERÁVEL]"
+  elseif (boss.damageTakenMult or 1.0) > 1.05 then
+    titleStr = titleStr .. "  [EXPOSTO +" .. floor((boss.damageTakenMult - 1.0) * 100 + 0.5) .. "%]"
   end
   local nf = theme.font("cinzel", (isPortrait or isCompact) and 10 or 11, 700)
   local ny = y + (topRowH - nf:getHeight()) * 0.5

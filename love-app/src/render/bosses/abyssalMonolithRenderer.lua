@@ -81,6 +81,7 @@ local DASH_CHARGE = { 12, 8 }
 local DASH_TETHER = { 5, 4 }
 local DASH_CLAP_SAFE = { 10, 8 }
 local DASH_CATACLYSM = { 12, 7 }
+local DASH_PILLAR_RES = { 8, 6 }
 
 local SURGE_SPIKES = {}
 for i = 0, 9 do
@@ -365,6 +366,10 @@ local POLY_QUAD        = { 0, 0, 0, 0, 0, 0, 0, 0 }
 local POLY_HEAD_L      = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 local POLY_HEAD_R      = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 local POLY_PAULDRON    = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local POLY_PIL_L       = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local POLY_PIL_R       = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local POLY_PIL_CAP     = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+local LIVE_ORBS_DRAW   = {}
 
 -- ============================================================================
 -- Reusable Annulus Mesh for PROPAGATING_SURGE (zero per-frame alloc)
@@ -596,6 +601,16 @@ local function drawTelegraphsAndZones(e, fc)
     vg.setStrokeColor(1.0, 186 / 255, 92 / 255, 0.35 + 0.15 * sin(fc * 0.22))
     vg.setLineWidth(2.0); vg.setLineDash(DASH_SALVO)
     vg.strokeCircle(0, 0, 155, 44); vg.setLineDash(nil)
+    local bp = e.siphonBlockedByPillar
+    if bp then
+      local bx, by = (bp.x or ex) - ex, (bp.y or ey) - ey
+      local bAng = atan2(by, bx)
+      vg.setStrokeColor(1.0, 214 / 255, 98 / 255, 0.85); vg.setLineWidth(3.0)
+      vg.beginPath(); vg.moveTo(0, 0); vg.lineTo(bx, by); vg.stroke()
+      vg.setStrokeColor("#fff6cc"); vg.setLineWidth(1.3); vg.stroke()
+      vg.setStrokeColor(1.0, 214 / 255, 98 / 255, 0.92); vg.setLineWidth(4.0)
+      vg.beginPath(); vg.arc(bx, by, (bp.radius or 28) + 8, bAng + PI - 0.95, bAng + PI + 0.95, false, 18); vg.stroke()
+    end
   end
 
   if st == "WINDUP_CATACLYSM" then
@@ -843,13 +858,44 @@ local function drawTectonicCharge(e, fc)
   end
 end
 
-local function drawLitocistos(e, bob, _fc, isEnraged, isP3)
+local function drawLitocistos(e, bob, fc, isEnraged, isP3)
   local orbitals = e.orbitals
   if not orbitals or #orbitals == 0 then return end
   local pal, gr = selectPalette(false, isEnraged, isP3)
   local coreY = -12 + bob
   local tetherCol = isP3 and "rgba(255, 72, 48, 0.48)"
     or (isEnraged and "rgba(255, 138, 48, 0.42)" or "rgba(230, 126, 34, 0.36)")
+
+  local nLive = 0
+  for i = 1, #orbitals do
+    local o = orbitals[i]
+    if o and o.active and (o.hp or 0) > 0 then
+      nLive = nLive + 1
+      LIVE_ORBS_DRAW[nLive] = o
+    end
+  end
+  for k = nLive + 1, #LIVE_ORBS_DRAW do LIVE_ORBS_DRAW[k] = nil end
+
+  -- P2+ fiery thermal tethers between adjacent active Litocistos
+  if (isEnraged or isP3) and nLive >= 2 then
+    local pairsCount = (nLive >= 3) and nLive or 1
+    local pulse = 0.8 + 0.2 * sin(fc * 0.22)
+    for idx = 1, pairsCount do
+      local a = LIVE_ORBS_DRAW[idx]
+      local b = LIVE_ORBS_DRAW[(idx % nLive) + 1]
+      local aa, ad = a.angle or a.orbitAngle or 0, a.dist or ORBITAL_DIST_DEFAULT
+      local ba, bd = b.angle or b.orbitAngle or 0, b.dist or ORBITAL_DIST_DEFAULT
+      local ax, ay = cos(aa) * ad, sin(aa) * ad + bob
+      local bx, by = cos(ba) * bd, sin(ba) * bd + bob
+      vg.setStrokeColor(isP3 and 1.0 or 1.0, isP3 and 0.22 or 0.46, isP3 and 0.16 or 0.12, 0.45 * pulse)
+      vg.setLineWidth(5.5)
+      vg.beginPath(); vg.moveTo(ax, ay); vg.lineTo(bx, by); vg.stroke()
+      vg.setStrokeColor("#ffd272"); vg.setLineWidth(2.0); vg.stroke()
+      local sf = (fc * 0.045 + idx * 0.33) % 1
+      vg.setFillColor("#fffbe6")
+      vg.fillCircle(ax + (bx - ax) * sf, ay + (by - ay) * sf, 2.8, 8)
+    end
+  end
 
   for i = 1, #orbitals do
     local o = orbitals[i]
@@ -862,6 +908,15 @@ local function drawLitocistos(e, bob, _fc, isEnraged, isP3)
 
       vg.setStrokeColor(tetherCol); vg.setLineWidth(1.6); vg.setLineDash(DASH_TETHER)
       vg.beginPath(); vg.moveTo(0, coreY); vg.lineTo(ox, oy); vg.stroke(); vg.setLineDash(nil)
+
+      -- Firing charge-up halo
+      local cg = o.chargeGlow or 0
+      if cg > 0.05 then
+        local cR = orad + 6 + cg * 12
+        vg.setStrokeColor(1.0, 214 / 255, 98 / 255, 0.35 + cg * 0.55)
+        vg.setLineWidth(1.8 + cg * 1.4)
+        vg.strokeCircle(ox, oy, cR, 20)
+      end
 
       for t = 1, 3 do
         local ta = ang - t * 0.12
@@ -901,14 +956,6 @@ local function drawLitocistos(e, bob, _fc, isEnraged, isP3)
       end
       vg.pop()
     end
-  end
-
-  if isImpacting and impSkill == "SEISMIC_CLAP" and impProg > 0.08 then
-    local flashR = 34 + (1 - impProg) * 38
-    local fl = SHARED.impactFlashDyn
-    fl.colors[1][4] = 0.88 * impProg; fl.colors[2][4] = 0.58 * impProg; fl.colors[3][4] = 0
-    vg.setFillGradient(setRad(fl, 0, 16 + bob, 2, 0, 16 + bob, flashR))
-    vg.fillCircle(0, 16 + bob, flashR, 24); vg.setFillGradient(nil)
   end
 end
 
@@ -1585,6 +1632,110 @@ local function drawMonolithSpawnIntro(e, fc)
 end
 
 -- ============================================================================
+-- 5.5 Destructible Basalt Pillars & Pending Telegraphs (World-Space)
+-- ============================================================================
+local function drawBasaltPillars(e, fc, isEnraged, isP3)
+  local ex, ey = e.x or 0, e.y or 0
+  local pal, gr = selectPalette(false, isEnraged, isP3)
+
+  -- Pending pillar warning telegraphs during WINDUP_PILLARS
+  if e.actionState == "WINDUP_PILLARS" and e.pendingPillars then
+    local maxT = max(1, e.maxActionTimer or 42)
+    local prog = clamp01(1 - ((e.actionTimer or 0) / maxT))
+    for i = 1, #e.pendingPillars do
+      local pt = e.pendingPillars[i]
+      local px, py = (pt.x or ex) - ex, (pt.y or ey) - ey
+      vg.setFillColor(20 / 255, 10 / 255, 8 / 255, 0.40)
+      vg.fillCircle(px, py, 32, 24)
+      vg.setFillColor(230 / 255, 108 / 255, 28 / 255, 0.16 + prog * 0.28)
+      vg.fillCircle(px, py, max(4, 30 * prog), 24)
+      vg.setStrokeColor(prog > 0.78 and "#fff6cc" or "#f39c12"); vg.setLineWidth(2.2)
+      vg.setLineDash(DASH_PILLAR_RES); vg.strokeCircle(px, py, 32, 24); vg.setLineDash(nil)
+      -- Emerging basalt tip
+      local h = 16 * prog
+      vg.setFillColor(pal.dark); vg.setStrokeColor(pal.ink); vg.setLineWidth(1.8)
+      vg.beginPath(); vg.moveTo(px - 10, py + 4); vg.lineTo(px, py - h); vg.lineTo(px + 10, py + 4); vg.closePath()
+      vg.fill(); vg.stroke()
+    end
+  end
+
+  local pillars = e.pillars
+  if not pillars or #pillars == 0 then return end
+
+  for i = 1, #pillars do
+    local pil = pillars[i]
+    local px, py = (pil.x or ex) - ex, (pil.y or ey) - ey
+    local r = pil.radius or 28
+    local rise = clamp01(pil.riseProg or 1.0)
+    local h = 54 * rise
+    local resT = pil.resonateTimer or 0
+    local hpPct = clamp01((pil.hp or 1800) / max(1, pil.maxHp or 1800))
+    local lifeLeft = pil.life or 720
+    local isFlashing = (pil.hitFlash or 0) > 0
+    local warnBlink = (lifeLeft < 150) and (sin(fc * 0.42) > 0)
+
+    -- Resonance danger ring during EPICENTER_SURGE P2/P3
+    if resT > 0 then
+      local pulse = 0.70 + 0.30 * sin(fc * 0.35 + i)
+      vg.setFillColor(243 / 255, 118 / 255, 24 / 255, 0.14 * pulse)
+      vg.fillCircle(px, py, 115, 36)
+      vg.setStrokeColor(1.0, 212 / 255, 102 / 255, 0.85 * pulse); vg.setLineWidth(2.4)
+      vg.setLineDash(DASH_PILLAR_RES); vg.strokeCircle(px, py, 115, 36); vg.setLineDash(nil)
+    end
+
+    -- Soft contact shadow
+    vg.setFillColor(0, 0, 0, 0.62)
+    vg.fillEllipse(px, py + 12, r * 1.15, r * 0.46, 0, 22)
+
+    -- Durability ring on ground base
+    if hpPct > 0.01 then
+      vg.setStrokeColor(warnBlink and "#ff4757" or ((resT > 0) and "#fff6cc" or "#e67e22"))
+      vg.setLineWidth(2.2)
+      vg.beginPath(); vg.arc(px, py + 6, r + 4, -PI * 0.5, -PI * 0.5 + TAU * hpPct, false, 24); vg.stroke()
+    end
+
+    -- Sculpted 3D hexagonal basalt column
+    if isFlashing then
+      vg.setFillColor("#fff2c6"); vg.setStrokeColor("#ff9f43"); vg.setLineWidth(2.4)
+      vg.beginPath()
+      vg.moveTo(px - r * 0.76, py + 8); vg.lineTo(px - r * 0.68, py - h); vg.lineTo(px, py - h - 10)
+      vg.lineTo(px + r * 0.68, py - h); vg.lineTo(px + r * 0.76, py + 8); vg.lineTo(px, py + 16)
+      vg.closePath(); vg.fill(); vg.stroke()
+    else
+      -- Left sunlit face
+      POLY_PIL_L[1], POLY_PIL_L[2] = px - r * 0.76, py + 6
+      POLY_PIL_L[3], POLY_PIL_L[4] = px - r * 0.66, py - h
+      POLY_PIL_L[5], POLY_PIL_L[6] = px + 2,        py - h + 6
+      POLY_PIL_L[7], POLY_PIL_L[8] = px + 2,        py + 14
+      drawSculptedSlab(POLY_PIL_L, gr.lit, px - r * 0.76, py - h, px + 2, py + 14, pal, 2.4, 1, 3, -1, 2)
+
+      -- Right shaded face
+      POLY_PIL_R[1], POLY_PIL_R[2] = px + 2,        py - h + 6
+      POLY_PIL_R[3], POLY_PIL_R[4] = px + r * 0.68, py - h - 2
+      POLY_PIL_R[5], POLY_PIL_R[6] = px + r * 0.76, py + 6
+      POLY_PIL_R[7], POLY_PIL_R[8] = px + 2,        py + 14
+      drawSculptedSlab(POLY_PIL_R, gr.shade, px + 2, py - h, px + r * 0.76, py + 14, pal, 2.4)
+
+      -- Chiseled top cap
+      POLY_PIL_CAP[1], POLY_PIL_CAP[2] = px - r * 0.66, py - h
+      POLY_PIL_CAP[3], POLY_PIL_CAP[4] = px - r * 0.22, py - h - 10
+      POLY_PIL_CAP[5], POLY_PIL_CAP[6] = px + r * 0.34, py - h - 9
+      POLY_PIL_CAP[7], POLY_PIL_CAP[8] = px + r * 0.68, py - h - 2
+      POLY_PIL_CAP[9], POLY_PIL_CAP[10] = px + 2,       py - h + 6
+      drawSculptedSlab(POLY_PIL_CAP, gr.mid, px - r * 0.66, py - h - 10, px + r * 0.68, py - h + 6, pal, 2.2, 1, 3)
+
+      -- Glowing vertical magma veins (flare strongly when resonating!)
+      local veinW = (resT > 0) and (3.2 + sin(fc * 0.4) * 1.0) or 1.8
+      vg.setStrokeColor((resT > 0) and "#fff6cc" or pal.glow); vg.setLineWidth(veinW)
+      vg.beginPath()
+      vg.moveTo(px - 6, py + 6); vg.lineTo(px - 9, py - h * 0.52); vg.lineTo(px - 3, py - h + 10)
+      vg.moveTo(px + 9, py + 4); vg.lineTo(px + 12, py - h * 0.44); vg.lineTo(px + 7, py - h + 12)
+      vg.stroke()
+    end
+  end
+end
+
+-- ============================================================================
 -- 6. Master Entry Point (Articulated Waist Hierarchy!)
 -- ============================================================================
 function M.draw(e, frameCount, world)
@@ -1646,6 +1797,7 @@ function M.draw(e, frameCount, world)
     drawThermalVents(e, fc)
     drawTelegraphsAndZones(e, fc)
     drawTectonicCharge(e, fc)
+    drawBasaltPillars(e, fc, isEnraged, isP3)
     drawLitocistos(e, bob, fc, isEnraged, isP3)
   end
 
@@ -1700,6 +1852,17 @@ function M.draw(e, frameCount, world)
 
   drawLayeredTorso(bob, fc, isVuln, isEnraged, isP3, pal, gr, splitPx)
   drawObeliskHead(e, bob, fc, isVuln, isEnraged, isP3, isWindup, isChanneling, pal, gr, headTilt)
+  if st == "PILLAR_STAGGER" then
+    vg.setStrokeColor(1.0, 214 / 255, 98 / 255, 0.85); vg.setLineWidth(1.8)
+    vg.setLineDash(DASH_PILLAR_RES)
+    vg.strokeEllipse(0, -96 + bob, 26, 9, 0, 24)
+    vg.setLineDash(nil)
+    for k = 0, 2 do
+      local sa = fc * 0.14 + k * (TAU / 3)
+      vg.setFillColor("#fff6cc")
+      vg.fillCircle(cos(sa) * 26, -96 + bob + sin(sa) * 9, 3.0, 8)
+    end
+  end
   drawLayeredIKArms(e, bob, fc, isVuln, isEnraged, isP3, isWindup, splitPx, shrug, twistX, nil)
 
   vg.pop()

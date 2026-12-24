@@ -366,16 +366,28 @@ local function collectLights(world, player, cam, fc)
     end
     local bp = 1.0 + sin(fc * 0.09) * 0.08
     pushLight(boss.x, boss.y, bRad * bp, br, bg, bb, bInt)
-    if bid == 2 and boss.actionState == "CHANNELING_CATACLYSM" then
-      local nBeams = boss.cataclysmBeams or 2
-      local baseAng = boss.cataclysmAngle or 0
-      local bLen = boss.cataclysmLen or 460
-      for b = 0, nBeams - 1 do
-        local ang = baseAng + b * (TAU / nBeams)
-        local ca, sa = cos(ang), sin(ang)
-        pushLight(boss.x + ca * (bLen * 0.30), boss.y + sa * (bLen * 0.30), 115, 1.0, 0.46, 0.16, 0.42)
-        pushLight(boss.x + ca * (bLen * 0.65), boss.y + sa * (bLen * 0.65), 115, 1.0, 0.46, 0.16, 0.42)
-        pushLight(boss.x + ca * (bLen * 0.95), boss.y + sa * (bLen * 0.95), 115, 1.0, 0.46, 0.16, 0.42)
+    if bid == 2 then
+      local pillars = boss.pillars
+      if pillars then
+        for i = 1, #pillars do
+          local pil = pillars[i]
+          if pil and pil.x and pil.y then
+            local pInt = ((pil.resonateTimer or 0) > 0) and 0.56 or 0.34
+            pushLight(pil.x, pil.y, 86, 1.0, 0.50, 0.16, pInt)
+          end
+        end
+      end
+      if boss.actionState == "CHANNELING_CATACLYSM" then
+        local nBeams = boss.cataclysmBeams or 2
+        local baseAng = boss.cataclysmAngle or 0
+        local bLen = boss.cataclysmLen or 460
+        for b = 0, nBeams - 1 do
+          local ang = baseAng + b * (TAU / nBeams)
+          local ca, sa = cos(ang), sin(ang)
+          pushLight(boss.x + ca * (bLen * 0.30), boss.y + sa * (bLen * 0.30), 115, 1.0, 0.46, 0.16, 0.42)
+          pushLight(boss.x + ca * (bLen * 0.65), boss.y + sa * (bLen * 0.65), 115, 1.0, 0.46, 0.16, 0.42)
+          pushLight(boss.x + ca * (bLen * 0.95), boss.y + sa * (bLen * 0.95), 115, 1.0, 0.46, 0.16, 0.42)
+        end
       end
     end
     if bid == 4 then

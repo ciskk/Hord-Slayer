@@ -34,6 +34,7 @@ M.CONFIG = {
 }
 
 local ORBITAL_DIST = 114
+local LIVE_ORBS = {}
 
 local function spawnOrbitals(e, world, count, hp)
   e.orbitals = {}
@@ -64,12 +65,15 @@ local function spawnOrbitals(e, world, count, hp)
       knockbackMult = 0,
       dead = false,
       xp = 0,
+      fireTimer = 110 + i * 42,
+      chargeGlow = 0,
     }
     e.orbitals[i] = o
     if world and world.enemies then
       world.enemies[#world.enemies + 1] = o
     end
   end
+  e.damageMitigation = min(0.60, count * 0.15)
   if world and world.grid and world.grid.rebuild then
     world.grid:rebuild(world.enemies)
   end
@@ -95,6 +99,8 @@ local function clearCombatLocks(e)
   e.isComboWhirl = false
   e.charge = nil
   e.aimLocked = false
+  e.siphonBlockedByPillar = nil
+  e.pendingPillars = {}
 end
 
 local function selectNextSkill(e, dist, player)
@@ -113,6 +119,7 @@ local function selectNextSkill(e, dist, player)
   end
 
   local isP2Plus = e.hasTransitionedP2 or e.isPhase3
+  local canPillars = (#(e.pillars or {}) < 2) and ((e.pillarCooldown or 0) <= 0)
   local w = {}
   if dist < 135 then
     w.TECTONIC_SLAM = 48; w.PLATE_WHIRL = 34; w.EPICENTER_SURGE = 28
@@ -120,14 +127,17 @@ local function selectNextSkill(e, dist, player)
     w.TECTONIC_SLAM = 46; w.EPICENTER_SURGE = 28
     if isP2Plus then w.SEISMIC_CLAP = 34 else w.VOLCANIC_FISSURE = 24 end
     w.MOLTEN_SALVO = 16; w.TECTONIC_CROSS_SURGE = 14
+    if canPillars then w.PILLAR_UPHEAVAL = 38 end
   elseif dist <= 430 then
     if isP2Plus then w.SEISMIC_CLAP = 44 else w.VOLCANIC_FISSURE = 34 end
     w.MOLTEN_SALVO = 42; w.TECTONIC_CROSS_SURGE = 30
     if dist >= 260 then w.MAGMA_SIPHON = 26 end
+    if canPillars then w.PILLAR_UPHEAVAL = 38 end
   else
     w.MOLTEN_SALVO = 46; w.MAGMA_SIPHON = 42
     if isP2Plus then w.SEISMIC_CLAP = 36 else w.VOLCANIC_FISSURE = 26 end
     w.TECTONIC_CROSS_SURGE = 28
+    if canPillars then w.PILLAR_UPHEAVAL = 30 end
   end
 
   if player and player.isMoving then
@@ -253,15 +263,155 @@ function M.init(e, world)
   e.cataclysmLen = 460
   e.cataclysmMeteorTimer = 0
   e.cataclysmSfxTimer = 0
+  e.pillars = {}
+  e.pendingPillars = {}
+  e.pillarCooldown = 180
+  e.noOrbitalsTimer = 0
+  e.siphonBlockedByPillar = nil
+  e.damageMitigation = 0.45
   spawnOrbitals(e, world, 3, 4800)
 end
 
-local function updateOrbitalsAndVents(world, player, e, dt60, combat, audioMod, cam)
+local function pIdx(e)
+  return e.isPhase3 and 3 or (e.hasTransitionedP2 and 2 or 1)
+end
+
+local function shatterPillar(world, e, pil, idx, combat, _bossHazards, audioMod, cam, isChargeCrash)
+  table.remove(e.pillars, idx)
+  combat.addHitParticles(world, pil.x, pil.y, "#475464", 16)
+  combat.addHitParticles(world, pil.x, pil.y, "#f39c12", isChargeCrash and 20 or 10)
+  groundCracks.addGroundCrater(pil.x, pil.y + 12, 0, isChargeCrash and 68 or 48, 2, e.isPhase3, 0)
+  if isChargeCrash then
+    if world and world.enemyBullets then
+      for k = 0, 5 do
+        local ang = k * (TAU / 6) + 0.25
+        local spd = 3.6
+        world.enemyBullets[#world.enemyBullets + 1] = {
+          x = pil.x + cos(ang) * 24, y = pil.y + sin(ang) * 24,
+          vx = cos(ang) * spd, vy = sin(ang) * spd, angle = ang,
+          radius = 6.5, dmg = 28, damage = 28, life = 220, color = "#e67e22",
+          kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
+          isBoss = true, isBossProjectile = true, bossId = 2, owner = e,
+          fromPillarShard = true,
+        }
+      end
+    end
+    e.charge = nil
+    e.isReCharge = false
+    e.aimLocked = false
+    e.siphonBlockedByPillar = nil
+    e.actionState = "PILLAR_STAGGER"
+    e.actionTimer = 45
+    e.maxActionTimer = 45
+    e.damageTakenMult = 1.25
+    e.bodySquashX = 1.18
+    e.bodySquashY = 0.82
+    e.bodyDropY = 12
+    combat.addDamageText(world, e.x, e.y - (e.radius or 48) - 24, "PILAR QUEBRADO! +25% DANO", "#ffd272", true)
+    if cam and cam.triggerShake then cam.triggerShake(16) end
+    if audioMod and audioMod.play then
+      audioMod.play("shatter"); audioMod.play("hammer_slam"); audioMod.play("retaliation_clang")
+    end
+  else
+    if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
+  end
+end
+
+local function updatePillars(world, player, e, dt60, combat, bossHazards, audioMod, cam)
+  if (e.pillarCooldown or 0) > 0 then
+    e.pillarCooldown = max(0, e.pillarCooldown - dt60)
+  end
+  local pillars = e.pillars
+  if not pillars or #pillars == 0 then return false end
+
+  local pPhasing = player.isPhasing or (player.dashDuration or 0) > 0 or (player.ignisDashDuration or 0) > 0
+  local pr = player.radius or 14
+
+  for i = #pillars, 1, -1 do
+    local pil = pillars[i]
+    pil.life = (pil.life or 0) - dt60
+    pil.riseProg = min(1, (pil.riseProg or 0) + 0.14 * dt60)
+    if (pil.hitFlash or 0) > 0 then pil.hitFlash = max(0, pil.hitFlash - dt60) end
+    if (pil.resonateTimer or 0) > 0 then pil.resonateTimer = max(0, pil.resonateTimer - dt60) end
+
+    local pRad = pil.radius or 28
+    -- Soft player collision pushing outside pillar when not dashing/phasing
+    if not pPhasing then
+      local pdx, pdy = player.x - pil.x, player.y - pil.y
+      local minD = pRad + pr
+      local d2 = pdx * pdx + pdy * pdy
+      if d2 < minD * minD then
+        local d = max(0.1, sqrt(d2))
+        player.x = pil.x + (pdx / d) * minD
+        player.y = pil.y + (pdy / d) * minD
+      end
+    end
+
+    -- Intercept Boss 2 enemyBullets (non-shard)
+    if world and world.enemyBullets then
+      local bullets = world.enemyBullets
+      for bi = #bullets, 1, -1 do
+        local b = bullets[bi]
+        if b and b.bossId == 2 and not b.fromPillarShard then
+          local bdx, bdy = b.x - pil.x, b.y - pil.y
+          local rSum = pRad + (b.radius or 8)
+          if bdx * bdx + bdy * bdy <= rSum * rSum then
+            table.remove(bullets, bi)
+            pil.hitFlash = 6
+            pil.hp = (pil.hp or 1800) - 260
+            combat.addHitParticles(world, b.x, b.y, "#f39c12", 8)
+            if audioMod and audioMod.play then audioMod.play("retaliation_clang") end
+          end
+        end
+      end
+    end
+
+    -- Intercept MONOLITH_ORB homing bossProjectiles
+    if world and world.bossProjectiles then
+      local bps = world.bossProjectiles
+      for bi = #bps, 1, -1 do
+        local bp = bps[bi]
+        if bp and bp.type == "MONOLITH_ORB" then
+          local bdx, bdy = bp.x - pil.x, bp.y - pil.y
+          local rSum = pRad + (bp.radius or 14)
+          if bdx * bdx + bdy * bdy <= rSum * rSum then
+            table.remove(bps, bi)
+            pil.hitFlash = 6
+            pil.hp = (pil.hp or 1800) - 260
+            combat.addHitParticles(world, bp.x, bp.y, "#ffd272", 12)
+            if audioMod and audioMod.play then audioMod.play("retaliation_clang") end
+          end
+        end
+      end
+    end
+
+    -- Boss 2 CHARGING collision counterplay -> shatter into 6 radial shards + PILLAR_STAGGER!
+    if e.actionState == "CHARGING" then
+      local cdx, cdy = e.x - pil.x, e.y - pil.y
+      local hitR = (e.radius or 48) + pRad
+      if cdx * cdx + cdy * cdy <= hitR * hitR then
+        shatterPillar(world, e, pil, i, combat, bossHazards, audioMod, cam, true)
+        return true
+      end
+    end
+
+    if pil.life <= 0 or (pil.hp or 1) <= 0 then
+      shatterPillar(world, e, pil, i, combat, bossHazards, audioMod, cam, false)
+    end
+  end
+  return false
+end
+
+local function updateOrbitalsAndVents(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local activeRemaining = 0
   local orbitals = e.orbitals or {}
   local isVuln = not not e.isVulnerable
   local bob = isVuln and 24 or (e.floatBob or 0)
   local angVel = e.orbitalAngularVelocity or 0.026
+  local st = e.actionState
+  local orbActiveCombat = (st ~= "SPAWN_INTRO" and st ~= "RECOVERY" and st ~= "OVERHEAT_TRANSITION"
+    and st ~= "CHANNELING_CATACLYSM" and st ~= "PILLAR_STAGGER")
+  local nLive = 0
 
   for i = #orbitals, 1, -1 do
     local o = orbitals[i]
@@ -276,10 +426,34 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, audioMod, 
       o.dist = o.dist or ORBITAL_DIST
       o.x = e.x + cos(nextAng) * o.dist
       o.y = e.y + sin(nextAng) * o.dist + bob
+      nLive = nLive + 1
+      LIVE_ORBS[nLive] = o
+
+      -- Periodic MAGMA_ORB shots from live Litocistos
+      if orbActiveCombat and world and world.enemyBullets then
+        o.fireTimer = (o.fireTimer or 150) - dt60
+        o.chargeGlow = (o.fireTimer <= 24) and max(0, min(1, 1 - o.fireTimer / 24)) or 0
+        if o.fireTimer <= 0 then
+          o.fireTimer = (e.isPhase3 and 150 or (e.hasTransitionedP2 and 180 or 210)) + (i * 22)
+          o.chargeGlow = 0
+          local spd = 3.4
+          local oDmg = ({ 24, 28, 32 })[pIdx(e)]
+          local aim = atan2(player.y - o.y, player.x - o.x)
+          world.enemyBullets[#world.enemyBullets + 1] = {
+            x = o.x, y = o.y, vx = cos(aim) * spd, vy = sin(aim) * spd, angle = aim,
+            radius = 6.0, dmg = oDmg, damage = oDmg, life = 240, color = "#f39c12",
+            kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
+            isBoss = true, isBossProjectile = true, bossId = 2, owner = e,
+          }
+          if audioMod and audioMod.play then audioMod.play("fire_cast") end
+        end
+      else
+        o.chargeGlow = 0
+      end
     elseif o.active and (o.dead or o.hp <= 0) then
       o.active = false
-      -- Backlash 5% maxHp (4900) to Monolith + Thermal Vent spawn!
-      local backlash = floor(e.maxHp * 0.05 + 0.5)
+      -- Backlash 3% maxHp (2940) to Monolith + Thermal Vent spawn!
+      local backlash = floor(e.maxHp * 0.03 + 0.5)
       e.hp = max(1, e.hp - backlash)
       e.hitFlash = 6
       combat.addDamageText(world, e.x, e.y - e.radius - 12, tostring(backlash), "#f1c40f", true)
@@ -292,23 +466,69 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, audioMod, 
       }
     end
   end
+  for k = nLive + 1, #LIVE_ORBS do LIVE_ORBS[k] = nil end
+
+  -- Real Litocisto damage mitigation (15% each, capped at 60%)
+  e.damageMitigation = min(0.60, activeRemaining * 0.15)
+
+  -- P2+ Thermal Tether between adjacent active Litocistos
+  if orbActiveCombat and (e.hasTransitionedP2 or e.isPhase3) and nLive >= 2 and bossHazards then
+    local pairsCount = (nLive >= 3) and nLive or 1
+    local tHalfW = 12 + (player.radius or 14) * 0.5
+    local tDmg = e.isPhase3 and 20 or 16
+    for idx = 1, pairsCount do
+      local a = LIVE_ORBS[idx]
+      local b = LIVE_ORBS[(idx % nLive) + 1]
+      local sx, sy = b.x - a.x, b.y - a.y
+      local len2 = sx * sx + sy * sy
+      if len2 > 1 then
+        local t = max(0, min(1, ((player.x - a.x) * sx + (player.y - a.y) * sy) / len2))
+        local cx, cy = a.x + sx * t, a.y + sy * t
+        local dx, dy = player.x - cx, player.y - cy
+        if dx * dx + dy * dy <= tHalfW * tHalfW then
+          bossHazards.applyHazardDamage(world, player, tDmg, {
+            source = "LITOCISTO_TETHER", attacker = e, bossIFrames = 24, audioMod = audioMod, cam = cam
+          }, combat)
+          if audioMod and audioMod.play then audioMod.play("fire_hit") end
+          break
+        end
+      end
+    end
+  end
 
   if activeRemaining == 0 and #orbitals > 0 and e.actionState ~= "RECOVERY" and e.actionState ~= "OVERHEAT_TRANSITION" then
     e.orbitals = {}
+    e.noOrbitalsTimer = 0
     if e.actionState == "SPAWN_INTRO" then
       e.pendingCollapse = true
     else
       clearCombatLocks(e)
       e.actionState = "RECOVERY"
-      e.recoveryTimer = 150
+      e.recoveryTimer = 115
       e.isVulnerable = true
+      e.damageTakenMult = 1.35
+      e.damageMitigation = 0
       if cam and cam.triggerShake then cam.triggerShake(16) end
       if audioMod and audioMod.play then audioMod.play("shatter"); audioMod.play("altar_stone_thud") end
       combat.addDamageText(world, e.x, e.y - e.radius - 28, "COLAPSO SÍSMICO!", "#f1c40f", true)
     end
+  elseif activeRemaining > 0 then
+    e.noOrbitalsTimer = 0
+  elseif (e.hasTransitionedP2 or e.isPhase3) and st ~= "SPAWN_INTRO" and st ~= "RECOVERY" and st ~= "OVERHEAT_TRANSITION" then
+    -- Partial regeneration of 2 Litocistos after 18s (1080f) without orbitals in P2+
+    e.noOrbitalsTimer = (e.noOrbitalsTimer or 0) + dt60
+    if e.noOrbitalsTimer >= 1080 then
+      e.noOrbitalsTimer = 0
+      spawnOrbitals(e, world, 2, 4600)
+      activeRemaining = 2
+      combat.addDamageText(world, e.x, e.y - (e.radius or 48) - 24, "LITOCISTOS REGENERADOS!", "#ffd272", true)
+      combat.addHitParticles(world, e.x, e.y, "#f39c12", 20)
+      if cam and cam.triggerShake then cam.triggerShake(10) end
+      if audioMod and audioMod.play then audioMod.play("forcefield"); audioMod.play("altar_stone_thud") end
+    end
   end
 
-  -- Thermal Vents pickup
+  -- Balanced Thermal Vents pickup (+12 HP, -35% remaining ULT cd, 3s +22% move speed)
   local vents = e.thermalVents
   for i = #vents, 1, -1 do
     local v = vents[i]
@@ -320,10 +540,11 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, audioMod, 
       local dy = player.y - v.y
       if dx * dx + dy * dy < ((v.radius or 32) + (player.radius or 14))^2 then
         v.active = false
-        player.skillCd = 0
-        player.hp = min(player.maxHp, player.hp + 25)
-        player.iFrames = max(player.iFrames or 0, 24)
-        combat.addDamageText(world, player.x, player.y - 24, "+25 HP & ULT PRONTA!", "#2ecc71", true)
+        player.skillCd = floor((player.skillCd or 0) * 0.65)
+        player.hp = min(player.maxHp, player.hp + 12)
+        player.thermalSpeedBuffTimer = max(player.thermalSpeedBuffTimer or 0, 180)
+        player.iFrames = max(player.iFrames or 0, 18)
+        combat.addDamageText(world, player.x, player.y - 24, "+12 HP • -35% ULT • +22% VEL", "#2ecc71", true)
         combat.addHitParticles(world, v.x, v.y, "#f1c40f", 16)
         if audioMod and audioMod.play then audioMod.play("heal") end
         table.remove(vents, i)
@@ -331,10 +552,6 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, audioMod, 
     end
   end
   return activeRemaining
-end
-
-local function pIdx(e)
-  return e.isPhase3 and 3 or (e.hasTransitionedP2 and 2 or 1)
 end
 
 local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam)
@@ -464,6 +681,12 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.actionTimer = ({ 46, 39, 32 })[p]
     e.surgeMaxTimer = e.actionTimer
     e.maxActionTimer = e.actionTimer
+    if (e.hasTransitionedP2 or e.isPhase3) and e.pillars and #e.pillars > 0 then
+      for i = 1, #e.pillars do
+        e.pillars[i].resonateTimer = e.actionTimer
+      end
+      if audioMod and audioMod.play then audioMod.play("retaliation_clang") end
+    end
     return
 
   elseif sk == "PLATE_WHIRL" then
@@ -726,6 +949,40 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     if audioMod and audioMod.play then audioMod.play("fire_cast"); audioMod.play("hammer_slam") end
     if cam and cam.triggerShake then cam.triggerShake(12) end
     return
+
+  elseif sk == "PILLAR_UPHEAVAL" then
+    e.pillars = e.pillars or {}
+    local pending = e.pendingPillars or {}
+    local pDmg = ({ 34, 40, 46 })[p]
+    for i = 1, #pending do
+      local pt = pending[i]
+      e.pillars[#e.pillars + 1] = {
+        x = pt.x, y = pt.y, radius = 28,
+        hp = 1800, maxHp = 1800, life = 720, maxLife = 720,
+        riseProg = 0.15, hitFlash = 0, resonateTimer = 0,
+        seed = i * 1.7 + random(),
+      }
+      groundCracks.addGroundCrater(pt.x, pt.y + 10, 0, 50, 2, e.isPhase3, 0)
+      combat.addHitParticles(world, pt.x, pt.y, "#475464", 12)
+      local pdx, pdy = player.x - pt.x, player.y - pt.y
+      local pd = sqrt(pdx * pdx + pdy * pdy)
+      if pd < 36 then
+        bossHazards.applyHazardDamage(world, player, pDmg, { source = "PILLAR_UPHEAVAL", attacker = e, bossIFrames = 20, audioMod = audioMod, cam = cam }, combat)
+        local d = max(1, pd)
+        player.x = player.x + (pdx / d) * 30
+        player.y = player.y + (pdy / d) * 30
+      end
+    end
+    e.pendingPillars = {}
+    e.pillarCooldown = 540
+    e.impactSkill = "FISSURE_SLAM"
+    e.impactTimer = 18
+    e.impactMaxTimer = 18
+    e.bodySquashX = 1.14
+    e.bodySquashY = 0.86
+    if audioMod and audioMod.play then audioMod.play("tombstone_slam"); audioMod.play("altar_stone_thud") end
+    if cam and cam.triggerShake then cam.triggerShake(11) end
+    recov = 20
   end
 
   e.actionState = "POST_ATTACK_RECOVERY"
@@ -948,6 +1205,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     targetLean = 0.18
     targetTwist = 0
     targetShrug = 9
+  elseif curSt == "PILLAR_STAGGER" then
+    tlx, tly, tll, tlr, tlg, tlh = -84, 38, -12, -0.35, 0.35, 0.15
+    trx, try, trl, trr, trg, trh =  84, 38, -12,  0.35, 0.35, 0.15
+    targetLean = 0.24
+    targetTwist = 0
+    targetShrug = 10
   end
 
   local rigSpeed = isImpact and min(1.0, 0.44 * dt60) or min(1.0, 0.16 * dt60)
@@ -1009,7 +1272,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
   end
 
-  local activeOrbitals = updateOrbitalsAndVents(world, player, e, dt60, combat, audioMod, cam)
+  local activeOrbitals = updateOrbitalsAndVents(world, player, e, dt60, combat, bossHazards, audioMod, cam)
+  if updatePillars(world, player, e, dt60, combat, bossHazards, audioMod, cam) then
+    return
+  end
   local ratio = e.hp / max(1, e.maxHp)
 
   -- Phase 2 (<60%) & Phase 3 (<25%) transitions
@@ -1070,8 +1336,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if e.pendingCollapse or activeOrbitals == 0 then
         e.pendingCollapse = false
         e.actionState = "RECOVERY"
-        e.recoveryTimer = 150
+        e.recoveryTimer = 115
         e.isVulnerable = true
+        e.damageTakenMult = 1.35
+        e.damageMitigation = 0
       else
         e.actionState = "CHASE"
         e.skillCooldown = 25
@@ -1091,9 +1359,21 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.recoveryTimer = e.recoveryTimer - dt60
     if e.recoveryTimer <= 0 then
       e.isVulnerable = false
+      e.damageTakenMult = 1.0
       e.actionState = "CHASE"
       e.skillCooldown = e.isEnraged and 20 or 25
       if audioMod and audioMod.play then audioMod.play("boss") end
+    end
+    return
+
+  elseif st == "PILLAR_STAGGER" then
+    e.damageTakenMult = 1.25
+    e.actionTimer = e.actionTimer - dt60
+    if e.actionTimer <= 0 then
+      e.damageTakenMult = 1.0
+      e.actionState = "CHASE"
+      e.skillCooldown = 18
+      if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
     end
     return
 
@@ -1221,6 +1501,18 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if dist >= 140 and dist <= 245 then
         bossHazards.applyHazardDamage(world, player, dmg, { source = "EPICENTER_S2", attacker = e, bossIFrames = 25, audioMod = audioMod, cam = cam }, combat)
       end
+      if (e.hasTransitionedP2 or e.isPhase3) and e.pillars and #e.pillars > 0 then
+        local pDmg = e.isPhase3 and 42 or 36
+        for i = 1, #e.pillars do
+          local pil = e.pillars[i]
+          pil.resonateTimer = 0
+          bossHazards.addShockwave(world, {
+            x = pil.x, y = pil.y, radius = 24, maxRadius = 115, speed = 4.6,
+            damage = pDmg, knockback = 8, color = "#f39c12", colorRgb = "243, 156, 18",
+          })
+          combat.addHitParticles(world, pil.x, pil.y, "#f39c12", 12)
+        end
+      end
       combat.addHitParticles(world, e.x, e.y, "#f39c12", 18)
       if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
       e.actionState = "POST_ATTACK_RECOVERY"
@@ -1278,7 +1570,29 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif st == "CHANNELING_SIPHON" then
     e.actionTimer = e.actionTimer - dt60
     e.pullTimer = e.actionTimer
-    if dist > 45 and dist < 1500 then
+    local blockedPil = nil
+    local pillars = e.pillars
+    if pillars and #pillars > 0 and dist > 40 then
+      local nx, ny = dx / dist, dy / dist
+      for i = 1, #pillars do
+        local pil = pillars[i]
+        local px, py = pil.x - e.x, pil.y - e.y
+        local proj = px * nx + py * ny
+        if proj > 30 and proj < dist - 10 then
+          local perp = abs(-px * ny + py * nx)
+          if perp <= (pil.radius or 28) + 14 then
+            blockedPil = pil
+            break
+          end
+        end
+      end
+    end
+    e.siphonBlockedByPillar = blockedPil
+    if blockedPil then
+      if (fc % 6) == 0 then
+        combat.addHitParticles(world, blockedPil.x, blockedPil.y, "#ffd272", 2)
+      end
+    elseif dist > 45 and dist < 1500 then
       local p = pIdx(e)
       local nearPull = ({ 1.55, 1.75, 1.95 })[p]
       local farPull = ({ 0.95, 1.10, 1.25 })[p]
@@ -1287,7 +1601,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       player.x = player.x - (dx / dist) * pull * dt60
       player.y = player.y - (dy / dist) * pull * dt60
     end
-    if dist < 95 then
+    if not blockedPil and dist < 95 then
       e.siphonHeatAcc = (e.siphonHeatAcc or 0) + dt60
       if e.siphonHeatAcc >= 15 then
         e.siphonHeatAcc = 0
@@ -1296,6 +1610,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
     end
     if e.actionTimer <= 0 then
+      e.siphonBlockedByPillar = nil
       executeSkill(world, player, e, combat, bossHazards, audioMod, cam)
     end
     return
@@ -1405,6 +1720,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     elseif sk == "MOLTEN_SALVO" then warn = ({ 44, 40, 36 })[p]
     elseif sk == "MAGMA_SIPHON" then warn = ({ 56, 52, 48 })[p]
     elseif sk == "CATACLYSM_CORE" then warn = 52
+    elseif sk == "PILLAR_UPHEAVAL" then warn = ({ 42, 38, 34 })[p]
     end
     e.actionTimer = warn
     e.maxActionTimer = warn
@@ -1420,6 +1736,44 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     elseif sk == "TECTONIC_CROSS_SURGE" then
       e.actionState = "WINDUP_CROSS_FISSURE"
       e.crossTargetX, e.crossTargetY = player.x, player.y
+    elseif sk == "PILLAR_UPHEAVAL" then
+      e.actionState = "WINDUP_PILLARS"
+      e.pendingPillars = {}
+      local existing = e.pillars or {}
+      local maxNew = min(3 - #existing, (e.hasTransitionedP2 or e.isPhase3) and 3 or 2)
+      local baseAng = e.aimAngle
+      for k = 1, maxNew do
+        local off = (maxNew == 3) and ((k == 1) and -0.85 or ((k == 2) and 0.15 or 0.95)) or ((k == 1) and -0.72 or 0.72)
+        local pDist = (k == 2) and 205 or 175
+        local px = e.x + cos(baseAng + off) * pDist
+        local py = e.y + sin(baseAng + off) * pDist
+        -- Avoid spawning on player or overlapping existing pillars
+        local pdx, pdy = px - player.x, py - player.y
+        local pd = sqrt(pdx * pdx + pdy * pdy)
+        if pd < 42 then
+          local angOut = (pd > 0.1) and atan2(pdy, pdx) or (baseAng + off)
+          px = px + cos(angOut) * 55
+          py = py + sin(angOut) * 55
+        end
+        local clear = true
+        for ei = 1, #existing do
+          local exP = existing[ei]
+          if ((px - exP.x)^2 + (py - exP.y)^2) < (100 * 100) then clear = false; break end
+        end
+        for pi = 1, #e.pendingPillars do
+          local ep = e.pendingPillars[pi]
+          if ((px - ep.x)^2 + (py - ep.y)^2) < (100 * 100) then clear = false; break end
+        end
+        if clear then
+          e.pendingPillars[#e.pendingPillars + 1] = { x = px, y = py }
+        end
+      end
+      if #e.pendingPillars == 0 then
+        e.actionState = "CHASE"
+        e.skillCooldown = 10
+      elseif audioMod and audioMod.play then
+        audioMod.play("charge"); audioMod.play("altar_stone_thud")
+      end
     elseif sk == "MAGMA_SIPHON" then
       e.actionState = "CHANNELING_SIPHON"
       e.pullTimer = warn

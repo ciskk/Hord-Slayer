@@ -171,6 +171,7 @@ local player = {
   vx = 0,
   vy = 0,
   berserkTimer = 0,
+  thermalSpeedBuffTimer = 0,
   roarOriginX = 0,
   roarOriginY = 0,
   invisTimer = 0,
@@ -644,6 +645,7 @@ function M.reset(heroKey, opts)
   player.alchemistSkillTimer = 0
   player.alchemistBuffTimer = 0
   player.alchemistPuddleBuffTimer = 0
+  player.thermalSpeedBuffTimer = 0
   player.alchemistSkillDisoriented = false
   player.kaelCritBuffTimer = 0
   player.kaelConfusePending = false
@@ -1545,6 +1547,7 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
   end
 
   if (player.soulSpeedBuffTimer or 0) > 0 then player.soulSpeedBuffTimer = math_max(0, player.soulSpeedBuffTimer - dt60) end
+  if (player.thermalSpeedBuffTimer or 0) > 0 then player.thermalSpeedBuffTimer = math_max(0, player.thermalSpeedBuffTimer - dt60) end
   if (player.judgmentSlowTimer or 0) > 0 then player.judgmentSlowTimer = math_max(0, player.judgmentSlowTimer - dt60) end
 
   local currentSpeed = player.baseSpeed
@@ -1552,6 +1555,7 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
   if player.alchemistBuffTimer > 0 or (player.alchemistPuddleBuffTimer or 0) > 0 then currentSpeed = currentSpeed * 1.15 end
   if player.berserkTimer > 0 then currentSpeed = currentSpeed * 1.20 end
   if (player.soulSpeedBuffTimer or 0) > 0 then currentSpeed = currentSpeed * 1.20 end
+  if (player.thermalSpeedBuffTimer or 0) > 0 then currentSpeed = currentSpeed * 1.22 end
   if (player.judgmentSlowTimer or 0) > 0 then currentSpeed = currentSpeed * 0.75 end
   local isIgnisBeaming = (player.ignisBeamTimer or 0) > 0
   if isIgnisBeaming then

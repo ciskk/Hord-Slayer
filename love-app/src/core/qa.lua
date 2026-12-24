@@ -75,6 +75,8 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_monolith_idle",
   "v1_boss2_monolith_clap",
   "v1_boss2_monolith_cataclysm",
+  "v1_boss2_monolith_pillars",
+  "v1_boss2_monolith_stagger",
 }
 
 local PARITY_SET = {}
@@ -833,6 +835,87 @@ function qa.setupParityScene(scene, deps)
       o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
       o.x = boss.x + math.cos(ang) * 114
       o.y = boss.y + math.sin(ang) * 114
+    end
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_monolith_pillars" then
+    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "PROPAGATING_SURGE"; boss.actionTimer = 140; boss.maxActionTimer = 160; boss.surgeMaxTimer = 160
+    boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.phase = 2
+    boss.enrageBarkSent = true
+    boss.hp = floor(boss.maxHp * 0.46)
+    boss.x = p.x + 150; boss.y = p.y - 12; boss.facing = -1
+    boss.titleTimer = 0
+    boss.chestSplit = 1.0; boss.coreOpen = 0.85
+    boss.eyeLookX = 0.90; boss.eyeLookY = 0.14
+    boss.waistLean = 0.14; boss.bodyLean = 0.14; boss.waistTwistX = 2; boss.shoulderShrug = 4
+    boss.plateAngle = 0.65
+    boss.orbitals = {}
+    for i = 1, 4 do
+      local ang = ((i - 1) / 4) * (math.pi * 2) + 0.45
+      local o = {
+        id = (boss.id or 2000) * 100 + i, baseType = "LITOCISTO", type = "LITOCISTO",
+        isBossSubTarget = true, parentBoss = boss, active = true, isTargetable = true,
+        angle = ang, orbitAngle = ang, dist = 114, radius = 17, hp = 6200, maxHp = 6200,
+        x = boss.x + math.cos(ang) * 114, y = boss.y + math.sin(ang) * 114,
+        color = "#e67e22", hitFlash = 0, dead = false, fireTimer = 260 + i * 35, chargeGlow = (i == 1) and 0.72 or 0,
+      }
+      boss.orbitals[i] = o
+      world.enemies[#world.enemies + 1] = o
+    end
+    boss.damageMitigation = 0.60
+    boss.pillars = {
+      { x = boss.x - 185, y = boss.y - 95, radius = 28, hp = 1800, maxHp = 1800, life = 900, maxLife = 900, riseProg = 1.0, resonateTimer = 140 },
+      { x = boss.x - 110, y = boss.y + 125, radius = 28, hp = 1280, maxHp = 1800, life = 900, maxLife = 900, riseProg = 1.0, resonateTimer = 140 },
+      { x = boss.x + 175, y = boss.y + 45, radius = 28, hp = 1800, maxHp = 1800, life = 900, maxLife = 900, riseProg = 1.0, resonateTimer = 0 },
+    }
+    boss.thermalVents = {
+      { x = p.x - 120, y = p.y + 52, radius = 32, life = 900, maxLife = 900, active = true, pulsePhase = 0 },
+    }
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_monolith_stagger" then
+    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.orbitals = {}; boss.damageMitigation = 0
+    boss.actionState = "PILLAR_STAGGER"; boss.actionTimer = 140; boss.maxActionTimer = 160
+    boss.damageTakenMult = 1.25
+    boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.phase = 2
+    boss.enrageBarkSent = true
+    boss.hp = floor(boss.maxHp * 0.42)
+    boss.x = p.x + 145; boss.y = p.y - 10; boss.facing = -1
+    boss.titleTimer = 0
+    boss.chestSplit = 1.0; boss.coreOpen = 1.0
+    boss.waistLean = 0.24; boss.bodyLean = 0.24; boss.waistTwistX = 0; boss.shoulderShrug = 10; boss.bodyDropY = 12
+    boss.gauntlets.left  = { x = -84, y = 38, lift = -12, rot = -0.35, grip = 0.35, heat = 0.15 }
+    boss.gauntlets.right = { x =  84, y = 38, lift = -12, rot =  0.35, grip = 0.35, heat = 0.15 }
+    local gc = require("src.render.groundCracks")
+    gc.clearGroundCraters()
+    gc.addGroundCrater(boss.x - 52, boss.y + 18, 0, 72, 2, false, 0)
+    for k = 0, 5 do
+      local ang = k * (math.pi * 2 / 6) + 0.25
+      world.enemyBullets[#world.enemyBullets + 1] = {
+        x = boss.x - 52 + math.cos(ang) * 58, y = boss.y + 12 + math.sin(ang) * 58,
+        vx = math.cos(ang) * 0.35, vy = math.sin(ang) * 0.35, angle = ang,
+        radius = 6.5, dmg = 28, damage = 28, life = 300, color = "#e67e22",
+        kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
+        isBoss = true, isBossProjectile = true, bossId = 2, owner = boss, fromPillarShard = true,
+      }
     end
     barks.clear(world)
     world.grid:rebuild(world.enemies)
