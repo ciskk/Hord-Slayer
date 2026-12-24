@@ -123,6 +123,7 @@ local player = {
   orbitalDamageMult = 1.0,
   evolvedOrbitals = false,
   potionThrowTimer = 0,
+  potionThrowMax = 24,
   isThrowingPotion = false,
   evolvedPotion = false,
   evolvedSword = false,
@@ -656,6 +657,7 @@ function M.reset(heroKey, opts)
   player.swordAttackMax = 22
   player.swordComboHand = 0
   player.potionThrowTimer = 0
+  player.potionThrowMax = 24
   player.isThrowingPotion = false
 
   player.evolvedAll = false
@@ -1426,7 +1428,8 @@ function M.triggerSandboxAttack(cam, inputState, audioMod, bullets, cursorOpts)
       trail = {},
       trailAcc = 0,
     }
-    player.potionThrowTimer = 18
+    player.potionThrowTimer = 24
+    player.potionThrowMax = 24
     safePlaySfx(audioMod, "potion_throw")
   end
 end

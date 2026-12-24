@@ -328,6 +328,7 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   local isStaffCasting = false
   local isSwordAttacking = false
   local recentSwordProg = nil
+  local recentPotionProg = nil
   local isThrowingFromBullet = false
 
   if not isIntro and not deadOrDying and bullets then
@@ -349,9 +350,25 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
           local rawB = math_max(0, math_min(1, (bMax - b.life) / 14))
           recentSwordProg = 0.06 + rawB * 0.40
         end
-      elseif b.type == "POTION" and b.life and b.life > 18 then
-        isThrowingFromBullet = true
+      elseif b.type == "POTION" and b.life then
+        if b.life > 18 then
+          isThrowingFromBullet = true
+        end
+        local bMax = b.maxLife or 24
+        if recentPotionProg == nil and b.life > (bMax - 10) then
+          local rawB = math_max(0, math_min(1, (bMax - b.life) / 10))
+          recentPotionProg = 0.36 + rawB * 0.44
+        end
       end
+    end
+  end
+
+  local throwProgress = nil
+  if not isIntro and not deadOrDying then
+    if (player.potionThrowTimer or 0) > 0 then
+      throwProgress = math_max(0, math_min(1, 1 - (player.potionThrowTimer / (player.potionThrowMax or 24))))
+    elseif recentPotionProg ~= nil then
+      throwProgress = recentPotionProg
     end
   end
 
@@ -414,6 +431,7 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   hs.swordProgress = swordProgress
   hs.isSwordAttacking = (swordProgress ~= nil) or isSwordAttacking
   hs.potionThrowTimer = (isIntro or deadOrDying) and 0 or (player.potionThrowTimer or 0)
+  hs.throwProgress = (isIntro or deadOrDying) and nil or throwProgress
   hs.alchemistSkillTimer = (isIntro or deadOrDying) and 0 or (player.alchemistSkillTimer or 0)
   hs.isThrowingPotion = (isIntro or deadOrDying) and false or (((player.potionThrowTimer or 0) > 0) or isThrowingFromBullet)
   hs.isAlchemistSkill = (isIntro or deadOrDying) and false or ((player.alchemistSkillTimer or 0) > 0)

@@ -148,6 +148,7 @@ function M.renderHeroModel(heroKey, state, charDefOverride)
   heroOptions.isBerserk = isBerserk
   heroOptions.berserkTimer = berserkTimer
   heroOptions.isThrowing = isThrowing
+  heroOptions.throwProgress = state.throwProgress
   heroOptions.isAlchemistSkill = isAlchemistSkill
   heroOptions.isAlchemistCombat = isAlchemistCombat
   heroOptions.alchemistSkillTimer = alchemistSkillTimer

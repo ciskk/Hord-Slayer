@@ -340,7 +340,8 @@ local function firePotion(world, player, w, aimAng, target, audioMod)
       trailAcc = 0,
     }
   end
-  player.potionThrowTimer = 16
+  player.potionThrowTimer = 24
+  player.potionThrowMax = 24
   if audioMod and audioMod.play then audioMod.play("potion_throw") end
 end
 

@@ -187,14 +187,14 @@ local ICONIC_COMBAT_FRAME = {
   MAGE = 26,
   ROGUE = 16,
   BARBARIAN = 18,
-  ALCHEMIST = 24
+  ALCHEMIST = 22
 }
 local ICONIC_SKILL_AGE = {
   KNIGHT = 12,
   MAGE = 36,
   ROGUE = 28,
   BARBARIAN = 18,
-  ALCHEMIST = 24
+  ALCHEMIST = 22
 }
 
 -- Reusable hero anim state table (zero GC)
@@ -561,32 +561,12 @@ local function drawPreviewThrownDagger(ox, oy, ang, flyP, alpha, scale, isSpectr
   vg.pop()
 end
 
-local function drawCausticPotionFlask(x, y, angle, scale)
-  vg.push()
-  vg.translate(x, y)
-  vg.rotate(angle)
-  vg.scale(scale, scale)
-
-  vg.setFillColor("rgba(235, 255, 248, 0.85)")
-  vg.beginPath()
-  vg.moveTo(-3, -8); vg.lineTo(3, -8); vg.lineTo(3, -3)
-  vg.lineTo(8, 6); vg.lineTo(-8, 6); vg.lineTo(-3, -3)
-  vg.closePath()
-  vg.fill()
-  vg.setStrokeColor("rgba(255, 255, 255, 0.95)")
-  vg.setLineWidth(1.2)
-  vg.stroke()
-
-  vg.setFillColor("#9b59b6")
-  vg.beginPath()
-  vg.moveTo(-6, 2); vg.lineTo(6, 2); vg.lineTo(7, 5); vg.lineTo(-7, 5)
-  vg.closePath()
-  vg.fill()
-
-  vg.setFillColor("#8b5a2b")
-  vg.fillRect(-2.5, -11, 5, 3)
-  vg.pop()
-end
+local valeriaFlaskPreviewScratch = { isDetailed = true, inFlight = true, isVolatile = false, isEvolved = false }
+local VALERIA_RIBBON_STOPS = vg.compileStops({
+  { 0.0, "rgba(214, 162, 232, 0.80)" },
+  { 0.5, "rgba(155, 89, 182, 0.42)" },
+  { 1.0, "rgba(108, 52, 131, 0)" },
+})
 
 local function drawStormStaff(x, y, angle, scale, alpha)
   vg.push()
@@ -911,22 +891,50 @@ local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCach
   elseif heroKey == "ALCHEMIST" then
     local throwFrame = 16
     local landFrame = 38
+    local startX, startY = 13.0 * scale, -3.2 * scale
     local landX, landY = 40 * scale, 22 * scale
 
     if t < throwFrame then
+      -- Valéria herself holds the unified Erlenmeyer during windup (zero duplicate flask!)
       local prep = t / throwFrame
-      drawCausticPotionFlask(14 * scale, -6 * scale - prep * 4 * scale, prep * 0.4, scale * 0.42)
+      vg.setFillColor(214 / 255, 162 / 255, 232 / 255, 0.55 + prep * 0.35)
+      vg.fillCircle(9.5 * scale + math_sin(t * 0.35) * 1.5 * scale, -6.5 * scale - prep * 1.5 * scale, 1.3 * (scale * 0.45), 8)
+      vg.setFillColor(1, 1, 1, 0.7)
+      vg.fillCircle(7.0 * scale - math_cos(t * 0.3) * 1.4 * scale, -4.5 * scale - prep * 1.2 * scale, 0.9 * (scale * 0.45), 6)
     elseif t < landFrame then
       local flyT = (t - throwFrame) / (landFrame - throwFrame)
-      local fX = 14 * scale + flyT * (landX - 14 * scale)
-      local fY = -10 * scale + flyT * (landY + 10 * scale) - math_sin(flyT * math_pi) * (32 * scale)
-      local rot = flyT * math_pi * 3.5
+      local fX = startX + flyT * (landX - startX)
+      local fY = startY + flyT * (landY - startY) - math_sin(flyT * math_pi) * (32 * scale)
+      local prevT = math_max(0, flyT - 0.16)
+      local pX = startX + prevT * (landX - startX)
+      local pY = startY + prevT * (landY - startY) - math_sin(prevT * math_pi) * (32 * scale)
+      local segAng = math.atan2(pY - fY, pX - fX)
+      local nx, ny = -math_sin(segAng), math_cos(segAng)
+      local hw = 2.6 * scale
 
-      vg.setFillColor("rgba(162, 155, 254, 0.5)")
-      vg.fillCircle(fX - 8 * scale * 0.4, fY + 4 * scale * 0.4, 2.5, 10)
-      drawCausticPotionFlask(fX, fY, rot, scale * 0.4)
+      vg.beginPath()
+      vg.moveTo(fX + nx * hw, fY + ny * hw)
+      vg.lineTo(pX, pY)
+      vg.lineTo(fX - nx * hw, fY - ny * hw)
+      vg.closePath()
+      vg.setFillGradient(vg.linearGradientCompiled(fX, fY, pX, pY, VALERIA_RIBBON_STOPS))
+      vg.fill()
+
+      local rot = flyT * math_pi * 3.2
+      valeriaFlaskPreviewScratch.tFrame = t
+      valeriaFlaskPreviewScratch.isEvolved = false
+      valeriaFlaskPreviewScratch.isVolatile = false
+      valeriaFlaskPreviewScratch.isDetailed = true
+      valeriaFlaskPreviewScratch.inFlight = true
+      vg.push()
+      vg.translate(fX, fY)
+      vg.rotate(rot)
+      vg.scale(scale * 0.80, scale * 0.80)
+      heroIndex.valeria.drawFlask(valeriaFlaskPreviewScratch)
+      vg.pop()
     elseif t <= landFrame + 34 then
-      local puddleLife = (t - landFrame) / 34
+      local ageLand = t - landFrame
+      local puddleLife = ageLand / 34
       local alpha = 1 - puddleLife
       local puddleR = (16 + puddleLife * 12) * scale * 0.4
 
@@ -936,6 +944,12 @@ local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCach
       vg.fillEllipse(landX, landY * 2.6, puddleR * 1.5, puddleR, 0, 24)
       vg.setFillColor(162/255, 155/255, 254/255, alpha * 0.75)
       vg.fillEllipse(landX, landY * 2.6, puddleR, puddleR * 0.65, 0, 24)
+      if ageLand < 6 then
+        local sp = ageLand / 6
+        vg.setStrokeColor(240 / 255, 210 / 255, 1.0, (1 - sp) * 0.85)
+        vg.setLineWidth(2.0)
+        vg.strokeEllipse(landX, landY * 2.6, puddleR * (0.9 + sp * 1.0), puddleR * (0.65 + sp * 0.7), 0, 24)
+      end
       vg.pop()
 
       for b = 0, 3 do
@@ -997,7 +1011,9 @@ local function populateAndDrawHero(heroKey, x, y, facing, heroScale, pose, atkT,
   heroAnimState.isCasting = isMageCast
   heroAnimState.castProgress = isMageCast and (atkT / 48) or nil
   heroAnimState.staffCastTimer = (isSkill and heroKey == "MAGE") and 0 or (isMageCast and 30 or 0)
-  heroAnimState.isThrowing = (isCombat and heroKey == "ALCHEMIST")
+  local isAlcThrow = (isCombat and heroKey == "ALCHEMIST" and atkT < 46)
+  heroAnimState.isThrowing = isAlcThrow
+  heroAnimState.throwProgress = isAlcThrow and (atkT / 46) or nil
   heroAnimState.isAlchemistSkill = isSkill and (heroKey == "ALCHEMIST" and skillAge < valeriaUlt.VALERIA_ULT_VISUAL_DURATION)
   heroAnimState.isAlchemistCombat = (isCombat and heroKey == "ALCHEMIST")
   heroAnimState.alchemistSkillTimer = (isSkill and heroKey == "ALCHEMIST") and math_max(0, valeriaUlt.VALERIA_ULT_VISUAL_DURATION - skillAge) or 0

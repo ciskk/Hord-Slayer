@@ -2,6 +2,7 @@
 
 local staffRenderer = require("src.render.projectiles.staffRenderer")
 local kaelHero = require("src.render.heroes.kael")
+local valeriaHero = require("src.render.heroes.valeria")
 local vg = require("src.render.vg")
 local ignisUlt = require("src.render.ignisUlt")
 local graphicsQuality = require("src.core.graphicsQuality")
@@ -25,6 +26,18 @@ local swordLeftY = {}
 local swordRightX = {}
 local swordRightY = {}
 local swordOptsScratch = {}
+local potionOptsScratch = {}
+
+local POTION_RIBBON_NORMAL = vg.compileStops({
+  { 0.0, "rgba(214, 162, 232, 0.78)" },
+  { 0.48, "rgba(155, 89, 182, 0.42)" },
+  { 1.0, "rgba(108, 52, 131, 0)" },
+})
+local POTION_RIBBON_EVOLVED = vg.compileStops({
+  { 0.0, "rgba(224, 205, 255, 0.84)" },
+  { 0.48, "rgba(162, 155, 254, 0.48)" },
+  { 1.0, "rgba(108, 92, 231, 0)" },
+})
 
 local SWORD_RIBBON_NORMAL = vg.compileStops({
   { 0.0, "rgba(192, 132, 252, 0.85)" },
@@ -1495,65 +1508,92 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.pop()
       elseif b.type == "POTION" then
         local r = b.radius or 8
+        local isEvo = not not b.isEvolved
         local trail = b.trail
         if trail and #trail > 0 then
           local tLen = #trail
-          for ti = 1, tLen do
+          local numPts = min(MAX_SWORD_TRAIL_PTS, tLen + 1)
+          swordTrailX[1] = b.x
+          swordTrailY[1] = b.y
+          for ti = 1, numPts - 1 do
             local pt = trail[ti]
-            local frac = (ti - 1) / tLen
-            local tAlpha = (1 - frac) * 0.40
-            if b.isEvolved then
-              vg.setFillColor({ 162 / 255, 155 / 255, 254 / 255, tAlpha })
+            swordTrailX[ti + 1] = pt.x
+            swordTrailY[ti + 1] = pt.y
+          end
+
+          if numPts >= 2 then
+            if graphicsQuality.isPerformance() then
+              vg.push()
+              vg.setStrokeColor(isEvo and 162 / 255 or 155 / 255, isEvo and 155 / 255 or 89 / 255, isEvo and 254 / 255 or 182 / 255, 0.65)
+              vg.setLineWidth(max(1.5, r * 0.55))
+              vg.setLineCap("round")
+              vg.setLineJoin("round")
+              vg.beginPath()
+              vg.moveTo(swordTrailX[1], swordTrailY[1])
+              for ti = 2, numPts do
+                vg.lineTo(swordTrailX[ti], swordTrailY[ti])
+              end
+              vg.stroke()
+              vg.pop()
             else
-              vg.setFillColor({ 155 / 255, 89 / 255, 182 / 255, tAlpha })
+              local baseW = max(3.0, r * 0.62)
+              local denom = (numPts - 1 > 0) and (numPts - 1) or 1
+              for ti = 0, numPts - 1 do
+                local idx = ti + 1
+                local ptx, pty = swordTrailX[idx], swordTrailY[idx]
+                local progress = ti / denom
+                local currentW = baseW * ((1 - progress) ^ 0.90)
+                local segAng = b.angle or 0
+                if ti < numPts - 1 then
+                  segAng = atan2(swordTrailY[idx + 1] - pty, swordTrailX[idx + 1] - ptx)
+                elseif ti > 0 then
+                  segAng = atan2(pty - swordTrailY[idx - 1], ptx - swordTrailX[idx - 1])
+                end
+                local perpX = -sin(segAng)
+                local perpY = cos(segAng)
+                swordLeftX[idx] = ptx + perpX * currentW
+                swordLeftY[idx] = pty + perpY * currentW
+                swordRightX[idx] = ptx - perpX * currentW
+                swordRightY[idx] = pty - perpY * currentW
+              end
+
+              vg.push()
+              vg.beginPath()
+              vg.moveTo(swordLeftX[1], swordLeftY[1])
+              for ti = 2, numPts do
+                vg.lineTo(swordLeftX[ti], swordLeftY[ti])
+              end
+              for ti = numPts, 1, -1 do
+                vg.lineTo(swordRightX[ti], swordRightY[ti])
+              end
+              vg.closePath()
+              vg.setFillGradient(vg.linearGradientCompiled(b.x, b.y, swordTrailX[numPts], swordTrailY[numPts], isEvo and POTION_RIBBON_EVOLVED or POTION_RIBBON_NORMAL))
+              vg.fill()
+
+              -- Two subtle trailing acid droplets
+              vg.setFillColor(isEvo and 224 / 255 or 214 / 255, isEvo and 205 / 255 or 162 / 255, isEvo and 1.0 or 232 / 255, 0.72)
+              if numPts >= 2 then
+                vg.fillCircle(swordTrailX[2] + 1.5, swordTrailY[2] - 2.0, 1.35, 8)
+              end
+              if numPts >= 3 then
+                vg.fillCircle(swordTrailX[3] - 1.2, swordTrailY[3] + 1.8, 1.0, 8)
+              end
+              vg.pop()
             end
-            vg.fillCircle(pt.x, pt.y, (r * 0.65) * (1 - frac * 0.5), 12)
           end
         end
 
+        potionOptsScratch.tFrame = fc
+        potionOptsScratch.isEvolved = isEvo
+        potionOptsScratch.isVolatile = false
+        potionOptsScratch.isDetailed = not graphicsQuality.isPerformance()
+        potionOptsScratch.inFlight = true
+        local fScale = r / 6.8
         vg.push()
         vg.translate(b.x, b.y)
         vg.rotate(b.angle or 0)
-
-        local acidCol = b.isEvolved and "#a29bfe" or "#9b59b6"
-        vg.setFillColor(b.isEvolved and "rgba(162, 155, 254, 0.32)" or "rgba(155, 89, 182, 0.32)")
-        vg.fillCircle(0, 0, r + 4, 16)
-
-        -- Conical / retort glass exterior
-        vg.setFillColor("rgba(235, 255, 248, 0.82)")
-        vg.beginPath()
-        vg.moveTo(-r * 0.35, -r * 0.95)
-        vg.lineTo(r * 0.35, -r * 0.95)
-        vg.lineTo(r * 0.35, -r * 0.35)
-        vg.quadraticCurveTo(r * 0.95, -r * 0.05, r * 0.95, r * 0.35)
-        vg.arc(0, r * 0.35, r * 0.95, 0, PI, false, 12)
-        vg.quadraticCurveTo(-r * 0.95, -r * 0.05, -r * 0.35, -r * 0.35)
-        vg.closePath()
-        vg.fill()
-        vg.setStrokeColor("rgba(255, 255, 255, 0.85)")
-        vg.setLineWidth(1.2)
-        vg.stroke()
-
-        -- Violet fluorescent reagent inside base bulb
-        vg.setFillColor(acidCol)
-        vg.beginPath()
-        vg.arc(0, r * 0.35, r * 0.78, 0.15, PI - 0.15, false, 12)
-        vg.closePath()
-        vg.fill()
-
-        -- Brass collar & cork stopper
-        vg.setFillColor("#d4a373")
-        vg.fillRect(-r * 0.42, -r * 0.85, r * 0.84, 2)
-        vg.setFillColor("#8b5a2b")
-        vg.fillRect(-r * 0.32, -r * 1.3, r * 0.64, r * 0.5)
-
-        -- Specular glass glint arc
-        vg.setStrokeColor("#ffffff")
-        vg.setLineWidth(1.0)
-        vg.beginPath()
-        vg.arc(0, r * 0.35, r * 0.6, -PI * 0.7, -PI * 0.3, false, 10)
-        vg.stroke()
-
+        vg.scale(fScale, fScale)
+        valeriaHero.drawFlask(potionOptsScratch)
         vg.pop()
       end
     end
