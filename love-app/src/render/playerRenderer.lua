@@ -394,6 +394,8 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   hs.y = player.y
   hs.facing = player.facing or 1
   hs.showDorsalAxe = false
+  hs.isAxeOrbiting = (not isIntro) and (not deadOrDying) and ((player.axeCount or 0) > 0)
+  hs.axeAngle = player.axeAngle or 0
   hs.showShadow = showShadow
   hs.scale = 1
   hs.isDying = deadOrDying

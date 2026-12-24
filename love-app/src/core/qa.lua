@@ -64,6 +64,9 @@ local EXTRA_QA_SCENARIOS = {
   "v1_modal_pause_settings_desktop",
   "v1_home_settings_desktop",
   "v1_home_settings_mobile",
+  "v1_altar_kragdor_attack",
+  "v1_altar_kragdor_power",
+  "v1_altar_kragdor_mobile",
 }
 
 local PARITY_SET = {}
@@ -310,6 +313,46 @@ function qa.setupParityScene(scene, deps)
     charSelectScreen.setSelectedHeroKey("BARBARIAN", { silent = true, noAudio = true })
     charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
     charSelectScreen.setDeterministicStageTime(1.1, 0)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_kragdor_attack" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("BARBARIAN", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("combat", { noAudio = true, silent = true, frame = 24 })
+    charSelectScreen.setDeterministicStageTime(1.1, 24)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_kragdor_power" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("BARBARIAN", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("skill", { noAudio = true, silent = true, frame = 10 })
+    charSelectScreen.setDeterministicStageTime(1.1, 10)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_kragdor_mobile" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("BARBARIAN", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("skill", { noAudio = true, silent = true, frame = 10 })
+    charSelectScreen.setDeterministicStageTime(1.1, 10)
+    charSelectScreen.setMobileSheetState("peek")
     deps.setUiScreen("CHAR_SELECT")
     return true
 

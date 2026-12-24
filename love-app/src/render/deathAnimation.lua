@@ -5,6 +5,7 @@
 
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
+local kragdorAxe = require("src.render.heroes.kragdorAxe")
 
 local M = {
   HERO_SOUL_PALETTES = {
@@ -488,14 +489,10 @@ local function renderFallenWeapon(w)
     vg.setFillColor(evolved and "#ff4757" or "#c0392b")
     vg.fillRect(-2, -16, 4, 5)
   elseif hk == "BARBARIAN" then
-    vg.setFillColor("#3d271d")
-    vg.fillRect(-2, -12, 4, 24)
-    vg.setFillColor(evolved and "#d35400" or "#7f8c8d")
-    vg.beginPath()
-    vg.arc(6, -8, 10, -PI * 0.4, PI * 0.4, false, 14)
-    vg.lineTo(0, -8)
-    vg.closePath()
-    vg.fill()
+    vg.push()
+    vg.translate(0, -6)
+    kragdorAxe.draw(nil, { isEvolved = evolved, isBerserk = false, isDetailed = true })
+    vg.pop()
   elseif hk == "MAGE" then
     vg.setFillColor("#2c1e14")
     vg.fillRect(-1.5, -14, 3, 28)
