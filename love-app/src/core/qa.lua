@@ -69,6 +69,8 @@ local EXTRA_QA_SCENARIOS = {
   "v1_altar_kragdor_power",
   "v1_altar_kragdor_mobile",
   "v1_gameplay_kragdor_draw",
+  "v1_boss2_monolith_slam",
+  "v1_boss2_monolith_p3",
 }
 
 local PARITY_SET = {}
@@ -620,6 +622,9 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.48)
     boss.x = p.x + 160; boss.y = p.y - 20; boss.facing = -1
     boss.titleTimer = 0
+    boss.chestSplit = 1.0; boss.coreOpen = 0.75
+    boss.eyeLookX = 0.94; boss.eyeLookY = 0.22
+    boss.plateAngle = 0.4
     for i, o in ipairs(boss.orbitals or {}) do
       local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.9
       o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
@@ -629,6 +634,85 @@ function qa.setupParityScene(scene, deps)
     boss.thermalVents[1] = { x = p.x - 120, y = p.y + 70, radius = 32, life = 500, maxLife = 660, active = true, pulsePhase = 0 }
     bossHazards.addTelegraph(world, { type = "FALLING_ROCK", x = p.x - 95, y = p.y - 80, radius = 44, timer = 16, maxTimer = 52, damage = 65 })
     bossHazards.addTelegraph(world, { type = "FISSURE_NODE", x = p.x - 45, y = p.y + 100, originX = boss.x, originY = boss.y, radius = 30, timer = 22, maxTimer = 52, damage = 57 })
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_monolith_slam" then
+    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "POST_ATTACK_RECOVERY"; boss.actionTimer = 20
+    boss.isTargetable = true; boss.phase = 1
+    boss.hp = floor(boss.maxHp * 0.85)
+    boss.x = p.x + 150; boss.y = p.y - 10; boss.facing = -1
+    boss.titleTimer = 0
+    boss.chestSplit = 0.0; boss.coreOpen = 0.65
+    boss.eyeLookX = 0.96; boss.eyeLookY = 0.14
+    boss.bodySquashX = 1.15; boss.bodySquashY = 0.85; boss.bodyLean = 0.16
+    boss.impactSkill = "TECTONIC_SLAM"; boss.impactTimer = 14; boss.impactMaxTimer = 18; boss.impactHand = 1
+    boss.plateAngle = 0.25
+    boss.gauntlets.right = { x = 76, y = 18, lift = -34, rot = -0.35, grip = 1.0, heat = 1.0 }
+    boss.gauntlets.left  = { x = -54, y = -2, lift = 14, rot = 0.28, grip = 0.55, heat = 0.45 }
+    local gc = require("src.render.groundCracks")
+    gc.clearGroundCraters()
+    gc.addGroundCrater(boss.x - 78, boss.y + 18, math.pi, 78, 3, false, 0)
+    bossHazards.addTelegraph(world, { type = "FALLING_ROCK", x = p.x - 110, y = p.y - 60, radius = 44, timer = 10, maxTimer = 52, damage = 65 })
+    local ox, oy = boss.x - 40, boss.y + 40
+    for n = 1, 3 do
+      local nx, ny = ox - 56, oy + 26
+      bossHazards.addTelegraph(world, { type = "FISSURE_NODE", x = nx, y = ny, originX = ox, originY = oy, radius = 30, timer = 12 + n * 6, maxTimer = 52, damage = 57, nodeIndex = n })
+      ox, oy = nx, ny
+    end
+    for i, o in ipairs(boss.orbitals or {}) do
+      local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.5
+      o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
+      o.hp = (i == 2) and floor(o.maxHp * 0.40) or o.maxHp
+      o.x = boss.x + math.cos(ang) * 114
+      o.y = boss.y + math.sin(ang) * 114
+    end
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_monolith_p3" then
+    deps.startNewMatch("MAGE", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "WINDUP_SLAM"; boss.actionTimer = 14; boss.maxActionTimer = 45
+    boss.aimAngle = math.pi; boss.aimLocked = true
+    boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.isPhase3 = true; boss.phase = 3
+    boss.enrageBarkSent = true; boss.phase3BarkSent = true
+    boss.hp = floor(boss.maxHp * 0.18)
+    boss.x = p.x + 150; boss.y = p.y - 16; boss.facing = -1
+    boss.titleTimer = 0
+    boss.chestSplit = 1.8; boss.coreOpen = 0.96
+    boss.eyeLookX = 0.96; boss.eyeLookY = 0.12
+    boss.bodyLean = -0.14; boss.bodySquashX = 0.96; boss.bodySquashY = 1.04
+    boss.plateAngle = 0.85
+    boss.impactHand = -1
+    boss.gauntlets.right = { x = 78, y = -6, lift = 58, rot = -0.52, grip = 0.95, heat = 1.0 }
+    boss.gauntlets.left  = { x = -52, y = 8, lift = 12, rot = 0.35, grip = 0.80, heat = 0.72 }
+    boss.meltTrail = {
+      { x = boss.x + 120, y = boss.y + 42, r = 24, life = 34, maxLife = 78 },
+      { x = boss.x + 68,  y = boss.y + 40, r = 24, life = 54, maxLife = 78 },
+      { x = boss.x + 22,  y = boss.y + 42, r = 24, life = 70, maxLife = 78 },
+    }
+    for i, o in ipairs(boss.orbitals or {}) do
+      local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.65
+      o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
+      o.hp = (i == 1) and floor(o.maxHp * 0.18) or ((i == 2) and floor(o.maxHp * 0.42) or floor(o.maxHp * 0.78))
+      o.x = boss.x + math.cos(ang) * 114
+      o.y = boss.y + math.sin(ang) * 114
+    end
     barks.clear(world)
     world.grid:rebuild(world.enemies)
     p.iFrames = 999999
@@ -1830,6 +1914,9 @@ function qa.stepParityScript(scene, frame, deps)
         b.x = (p and p.x or 0) + 160; b.y = (p and p.y or 0) - 20; b.facing = -1
         b.hp = math.floor(b.maxHp * 0.48)
         b.enrageBarkSent = true
+        b.chestSplit = 1.0; b.coreOpen = 0.75
+        b.eyeLookX = 0.94; b.eyeLookY = 0.22
+        b.plateAngle = 0.4
         for i, o in ipairs(b.orbitals or {}) do
           o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
           local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.9
@@ -1844,6 +1931,74 @@ function qa.stepParityScript(scene, frame, deps)
       for _, tel in ipairs(world.bossTelegraphs or {}) do
         if tel.type == "FALLING_ROCK" then tel.timer = 16
         elseif tel.type == "FISSURE_NODE" then tel.timer = 22 end
+      end
+    end
+  elseif scene == "v1_boss2_monolith_slam" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.actionState = "POST_ATTACK_RECOVERY"; b.actionTimer = 20
+        b.x = (p and p.x or 0) + 150; b.y = (p and p.y or 0) - 10; b.facing = -1
+        b.hp = math.floor(b.maxHp * 0.85); b.phase = 1
+        b.chestSplit = 0.0; b.coreOpen = 0.65; b.eyeLookX = 0.96; b.eyeLookY = 0.14
+        b.bodySquashX = 1.15; b.bodySquashY = 0.85; b.bodyLean = 0.16
+        b.impactSkill = "TECTONIC_SLAM"; b.impactTimer = 14; b.impactMaxTimer = 18; b.impactHand = 1
+        b.plateAngle = 0.25
+        b.gauntlets.right = { x = 76, y = 18, lift = -34, rot = -0.35, grip = 1.0, heat = 1.0 }
+        b.gauntlets.left  = { x = -54, y = -2, lift = 14, rot = 0.28, grip = 0.55, heat = 0.45 }
+        for i, o in ipairs(b.orbitals or {}) do
+          o.hp = (i == 2) and math.floor(o.maxHp * 0.40) or o.maxHp
+          o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
+          local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.5
+          o.angle = ang; o.orbitAngle = ang; o.dist = 114
+          o.x = b.x + math.cos(ang) * 114
+          o.y = b.y + math.sin(ang) * 114
+        end
+      end
+      for _, tel in ipairs(world.bossTelegraphs or {}) do
+        if tel.type == "FALLING_ROCK" then tel.timer = 10
+        elseif tel.type == "FISSURE_NODE" then tel.timer = 12 + (tel.nodeIndex or 1) * 6 end
+      end
+    end
+  elseif scene == "v1_boss2_monolith_p3" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.actionState = "WINDUP_SLAM"; b.actionTimer = 14; b.maxActionTimer = 45
+        b.aimAngle = math.pi; b.aimLocked = true
+        b.x = (p and p.x or 0) + 150; b.y = (p and p.y or 0) - 16; b.facing = -1
+        b.hp = math.floor(b.maxHp * 0.18); b.phase = 3
+        b.hasTransitionedP2 = true; b.isEnraged = true; b.isPhase3 = true
+        b.chestSplit = 1.8; b.coreOpen = 0.96; b.eyeLookX = 0.96; b.eyeLookY = 0.12
+        b.bodyLean = -0.14; b.bodySquashX = 0.96; b.bodySquashY = 1.04
+        b.plateAngle = 0.85; b.impactHand = -1
+        b.gauntlets.right = { x = 78, y = -6, lift = 58, rot = -0.52, grip = 0.95, heat = 1.0 }
+        b.gauntlets.left  = { x = -52, y = 8, lift = 12, rot = 0.35, grip = 0.80, heat = 0.72 }
+        if b.meltTrail then
+          for i, tr in ipairs(b.meltTrail) do
+            tr.life = 26 + i * 16; tr.maxLife = 78
+          end
+        end
+        for i, o in ipairs(b.orbitals or {}) do
+          o.hp = (i == 1) and math.floor(o.maxHp * 0.18) or ((i == 2) and math.floor(o.maxHp * 0.42) or math.floor(o.maxHp * 0.78))
+          o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
+          local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.65
+          o.angle = ang; o.orbitAngle = ang; o.dist = 114
+          o.x = b.x + math.cos(ang) * 114
+          o.y = b.y + math.sin(ang) * 114
+        end
       end
     end
   elseif scene == "v1_boss3_reaper" then

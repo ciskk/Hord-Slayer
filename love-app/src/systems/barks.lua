@@ -345,30 +345,59 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
     vg.fill()
 
   elseif bossKey == "BOSS_2" then
-    -- Ignis Lithos: cracked basalt monolith head + breathing magma veins
-    vg.setFillColor(38 / 255, 34 / 255, 42 / 255, 1)
+    -- Ignis Lithos: jagged basalt crater crown, dark ink perimeter, beveled stone brow & vertical furnace eye
+    -- Jagged crater spire silhouette
+    vg.setFillColor(24 / 255, 29 / 255, 36 / 255, 1)
     vg.beginPath()
-    vg.moveTo(-9, -15); vg.lineTo(9, -15); vg.lineTo(14, -6); vg.lineTo(12, 10)
-    vg.lineTo(0, 15); vg.lineTo(-12, 10); vg.lineTo(-14, -6); vg.closePath()
+    vg.moveTo(-13, -6); vg.lineTo(-15, -14); vg.lineTo(-8, -11); vg.lineTo(-5, -18)
+    vg.lineTo(0, -12); vg.lineTo(6, -19); vg.lineTo(10, -11); vg.lineTo(15, -14)
+    vg.lineTo(13, -6); vg.lineTo(12, 9); vg.lineTo(0, 15); vg.lineTo(-12, 9)
+    vg.closePath()
     vg.fill()
-    vg.setStrokeColor(230 / 255, 126 / 255, 34 / 255, 0.8 + pulse * 0.2)
-    vg.setLineWidth(1.3)
+    vg.setStrokeColor(11 / 255, 13 / 255, 18 / 255, 1)
+    vg.setLineWidth(1.9)
     vg.stroke()
 
-    -- Glowing magma cracks
-    vg.setStrokeColor(1, 162 / 255, 42 / 255, 0.72 + speak * 0.28)
-    vg.setLineWidth(1.5)
+    -- Cool lit right-side bevel facet
+    vg.setFillColor(64 / 255, 76 / 255, 89 / 255, 0.72)
     vg.beginPath()
-    vg.moveTo(-8, -12); vg.lineTo(-2, -3); vg.lineTo(7, -10)
-    vg.moveTo(-2, -3); vg.lineTo(0, 10)
-    vg.moveTo(-10, 4); vg.lineTo(-2, 1); vg.lineTo(10, 5)
+    vg.moveTo(0, -12); vg.lineTo(6, -19); vg.lineTo(10, -11); vg.lineTo(13, -6); vg.lineTo(12, 9); vg.lineTo(0, 15)
+    vg.closePath()
+    vg.fill()
+
+    -- Inner volcanic fractures pulsing with speech
+    vg.setStrokeColor(243 / 255, 138 / 255, 32 / 255, 0.70 + speak * 0.30)
+    vg.setLineWidth(1.3)
+    vg.beginPath()
+    vg.moveTo(-9, -8); vg.lineTo(-5, -2); vg.lineTo(-8, 6)
+    vg.moveTo(9, -8); vg.lineTo(5, -1); vg.lineTo(8, 7)
     vg.stroke()
 
-    -- Furnace eyes & jaw slit
-    vg.setFillColor(1, 224 / 255, 110 / 255, 1)
-    vg.fillEllipse(-5.5, -1.5, 3.2, 1.8, 0.22, 10)
-    vg.fillEllipse(5.5, -1.5, 3.2, 1.8, -0.22, 10)
-    vg.fillRect(-5.5, 6.2, 11, 1.4 + speak * 2.4)
+    -- Dark stone eye socket + fiery iris & vertical obsidian slit
+    vg.setFillColor(12 / 255, 10 / 255, 14 / 255, 1)
+    vg.fillEllipse(0, 1, 7.6, 5.2 + speak * 1.4, 0, 14)
+    vg.setFillColor(1, 156 / 255, 42 / 255, 0.90 + pulse * 0.10)
+    vg.fillCircle(0, 1, 4.4 + speak * 0.9, 12)
+    vg.setFillColor(1, 244 / 255, 194 / 255, 1)
+    vg.fillCircle(0, 1, 2.3 + speak * 0.5, 10)
+    vg.setFillColor(18 / 255, 6 / 255, 8 / 255, 1)
+    vg.fillEllipse(0, 1, 1.0, 3.6 + speak * 0.8, 0, 8)
+
+    -- Heavy beveled stone brow / upper eyelid
+    local browDrop = (1 - speak) * 1.4
+    vg.setFillColor(35 / 255, 44 / 255, 54 / 255, 1)
+    vg.beginPath()
+    vg.moveTo(-9.5, -5.5 + browDrop); vg.lineTo(9.5, -5.5 + browDrop)
+    vg.lineTo(7.5, -1.5 + browDrop); vg.lineTo(0, -0.2 + browDrop); vg.lineTo(-7.5, -1.5 + browDrop)
+    vg.closePath()
+    vg.fill()
+    vg.setStrokeColor(11 / 255, 13 / 255, 18 / 255, 1)
+    vg.setLineWidth(1.2)
+    vg.stroke()
+
+    -- Lower molten jaw crack
+    vg.setFillColor(1, 210 / 255, 96 / 255, 0.85 + speak * 0.15)
+    vg.fillRect(-4.6, 8.2, 9.2, 1.3 + speak * 2.0)
 
   elseif bossKey == "BOSS_3" then
     -- Thanatos: hooded spectral cowl + skull with articulating jawbone

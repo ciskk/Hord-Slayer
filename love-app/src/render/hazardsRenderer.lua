@@ -13,6 +13,7 @@ local M = {}
 local cos = math.cos
 local sin = math.sin
 local atan2 = math.atan2
+local abs = math.abs
 local max = math.max
 local min = math.min
 local floor = math.floor
@@ -56,7 +57,23 @@ local SWORD_RIBBON_SPECTRAL = vg.compileStops({
 })
 local PI = math.pi
 local TAU = PI * 2
-local DASH_FALLING_ROCK = { 4, 4 }
+local DASH_FALLING_ROCK = { 5, 5 }
+local METEOR_SMOKE_STOPS = vg.compileStops({
+  { 0.0, "rgba(255, 214, 112, 0.85)" },
+  { 0.35, "rgba(230, 108, 24, 0.55)" },
+  { 0.72, "rgba(42, 24, 18, 0.38)" },
+  { 1.0, "rgba(18, 12, 10, 0)" },
+})
+local FISSURE_BED_STOPS = vg.compileStops({
+  { 0.0, "rgba(18, 8, 6, 0.52)" },
+  { 0.65, "rgba(28, 12, 8, 0.28)" },
+  { 1.0, "rgba(18, 8, 6, 0)" },
+})
+local METEOR_SHADOW_STOPS = vg.compileStops({
+  { 0.0, "rgba(12, 6, 4, 0.52)" },
+  { 0.58, "rgba(22, 10, 6, 0.28)" },
+  { 1.0, "rgba(12, 6, 4, 0)" },
+})
 
 local heatGlowCanvas = nil
 local magmaGradCache = {}
@@ -841,51 +858,172 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
 
     elseif tp == "FALLING_ROCK" then
       local r = tel.radius or 44
-      local rx = r * (0.25 + 0.75 * p)
-      lg.setColor(15 / 255, 10 / 255, 8 / 255, 0.45 * aMul)
-      lg.ellipse("fill", tx, ty, rx, rx * 0.65)
+      local rx = r * (0.28 + 0.72 * p)
       vg.push()
       vg.setIdentity()
-      vg.setStrokeColor(230 / 255, 126 / 255, 34 / 255, 0.4 * aMul)
+      vg.mulAlpha(aMul)
+
+      -- Soft feathered contact shadow growing tightly toward impact radius
+      useRadGrad(tx, ty, 2, tx, ty, max(4, rx * 1.15), METEOR_SHADOW_STOPS)
+      vg.fillEllipse(tx, ty, rx * 1.15, rx * 0.70, 0, 24)
+      vg.setFillGradient(nil)
+      -- Subtle warm glow dusting the target center as meteor descends
+      if p > 0.55 then
+        local hotA = (p - 0.55) / 0.45
+        vg.setFillColor(243 / 255, 130 / 255, 32 / 255, 0.14 + hotA * 0.20)
+        vg.fillEllipse(tx, ty, rx * 0.58, rx * 0.34, 0, 18)
+      end
+
+      -- Outer volcanic fault target ring
+      vg.setStrokeColor(230 / 255, 116 / 255, 28 / 255, 0.48)
       vg.setLineWidth(1.8)
       vg.setLineDash(DASH_FALLING_ROCK)
-      vg.strokeCircle(tx, ty, r, 36)
+      vg.strokeCircle(tx, ty, r, 32)
       vg.setLineDash(nil)
-      vg.pop()
-      local warnR = r + 1.5 * r * (1 - p)
+
+      -- Contracting amber->white climax ring
+      local warnR = r + 1.4 * r * (1 - p)
       if p > 0.85 then
-        lg.setColor(1, 1, 1, aMul)
-        lg.setLineWidth(3.5)
+        vg.setStrokeColor("#fff6cc")
+        vg.setLineWidth(3.4)
       else
-        lg.setColor(243 / 255, 156 / 255, 18 / 255, (0.35 + p * 0.65) * aMul)
-        lg.setLineWidth(2.2)
+        vg.setStrokeColor(243 / 255, 146 / 255, 24 / 255, 0.36 + p * 0.62)
+        vg.setLineWidth(2.2)
       end
-      lg.circle("line", tx, ty, warnR)
-      if p > 0.65 then
-        local alt = (1 - (p - 0.65) / 0.35) * 110
+      vg.strokeCircle(tx, ty, warnR, 32)
+
+      -- Faceted basalt meteor falling with tapered smoke/ember wake
+      if p > 0.55 then
+        local fallT = (p - 0.55) / 0.45
+        local alt = (1 - fallT * fallT) * 145
         local ry = ty - alt
-        lg.setColor(45 / 255, 52 / 255, 54 / 255, aMul)
-        lg.polygon("fill", tx, ry - 14, tx + 12, ry, tx + 8, ry + 14, tx - 8, ry + 14, tx - 12, ry)
-        lg.setColor(230 / 255, 126 / 255, 34 / 255, aMul)
-        lg.setLineWidth(2.0)
-        lg.polygon("line", tx, ry - 14, tx + 12, ry, tx + 8, ry + 14, tx - 8, ry + 14, tx - 12, ry)
+        local mSpin = fallT * 1.4 + (tel.seed or 0) * 0.3
+
+        -- Tapered smoke & fire trail above meteor
+        useLinGrad(tx, ry, tx, ry - 48, METEOR_SMOKE_STOPS)
+        vg.beginPath()
+        vg.moveTo(tx - 12, ry - 4)
+        vg.quadraticCurveTo(tx - 8, ry - 26, tx, ry - 52)
+        vg.quadraticCurveTo(tx + 8, ry - 26, tx + 12, ry - 4)
+        vg.closePath()
+        vg.fill()
+        vg.setFillGradient(nil)
+
+        -- Ember sparks trailing upward
+        vg.setFillColor("#f39c12")
+        vg.fillCircle(tx - 5 + sin(t * 2 + i) * 3, ry - 24, 1.8, 8)
+        vg.setFillColor("#fff4b8")
+        vg.fillCircle(tx + 4 - sin(t * 2.4 + i) * 3, ry - 18, 1.5, 8)
+
+        -- Rotating 2-plane volcanic boulder with dark gothic ink contour
+        vg.push()
+        vg.translate(tx, ry)
+        vg.rotate(mSpin)
+        vg.setFillColor("#1b1f24")
+        vg.beginPath()
+        vg.moveTo(0, -16); vg.lineTo(-14, -5); vg.lineTo(-10, 12); vg.lineTo(1, 16); vg.closePath()
+        vg.fill()
+        vg.setFillColor("#3d4752")
+        vg.beginPath()
+        vg.moveTo(0, -16); vg.lineTo(14, -3); vg.lineTo(10, 11); vg.lineTo(1, 16); vg.closePath()
+        vg.fill()
+        vg.setStrokeColor("#0b0d12")
+        vg.setLineWidth(2.6)
+        vg.beginPath()
+        vg.moveTo(0, -16); vg.lineTo(14, -3); vg.lineTo(10, 11); vg.lineTo(1, 16); vg.lineTo(-10, 12); vg.lineTo(-14, -5); vg.closePath()
+        vg.stroke()
+
+        -- Incandescent magma fissures across boulder face + glowing heart
+        vg.setStrokeColor("#f39c12")
+        vg.setLineWidth(2.2)
+        vg.beginPath()
+        vg.moveTo(-8, -4); vg.lineTo(0, 1); vg.lineTo(8, -2)
+        vg.moveTo(0, 1); vg.lineTo(2, 11)
+        vg.stroke()
+        vg.setStrokeColor("#fff6cc")
+        vg.setLineWidth(1.0)
+        vg.stroke()
+        vg.setFillColor("#fff4b8")
+        vg.fillCircle(0, 1, 2.4, 8)
+        vg.pop()
       end
+      vg.pop()
 
     elseif tp == "FISSURE_NODE" then
       local r = tel.radius or 30
+      local seed = (tel.nodeIndex or 1) * 1.73 + (tx * 0.031) + (ty * 0.017)
+      local baseAng = sin(seed * 2.13) * PI
+      local j1 = sin(seed * 5.71) * 9
+      local j2 = cos(seed * 4.37) * 9
+
+      vg.push()
+      vg.setIdentity()
+      vg.mulAlpha(aMul)
+
+      -- Jagged 3-segment fracture connecting to previous node
       if tel.originX and tel.originY then
-        lg.setColor(230 / 255, 126 / 255, 34 / 255, (0.25 + 0.45 * p) * aMul)
-        lg.setLineWidth(2.5)
-        lg.line(tel.originX, tel.originY, tx, ty)
+        local ox, oy = tel.originX, tel.originY
+        local mx1 = ox + (tx - ox) * 0.34 + j1 * 0.7
+        local my1 = oy + (ty - oy) * 0.34 - j2 * 0.7
+        local mx2 = ox + (tx - ox) * 0.68 - j2 * 0.7
+        local my2 = oy + (ty - oy) * 0.68 + j1 * 0.7
+        vg.setStrokeColor(22 / 255, 8 / 255, 5 / 255, 0.76)
+        vg.setLineWidth(4.8)
+        vg.beginPath()
+        vg.moveTo(ox, oy); vg.lineTo(mx1, my1); vg.lineTo(mx2, my2); vg.lineTo(tx, ty)
+        vg.stroke()
+        vg.setStrokeColor(p > 0.85 and "#fff4c2" or "#e67e22")
+        vg.setLineWidth(1.6 + p * 1.2)
+        vg.stroke()
       end
-      lg.setColor(230 / 255, 126 / 255, 34 / 255, (0.15 + 0.35 * p) * aMul)
-      lg.circle("fill", tx, ty, r)
-      lg.setColor(p > 0.85 and 1 or 230 / 255, p > 0.85 and 1 or 126 / 255, p > 0.85 and 1 or 34 / 255, 0.92 * aMul)
-      lg.setLineWidth(p > 0.85 and 3.0 or 2.0)
-      lg.circle("line", tx, ty, r * p)
-      lg.setColor(211 / 255, 84 / 255, 0, 0.9 * aMul)
-      lg.setLineWidth(2.0)
-      lg.line(tx - 8, ty - 4, tx, ty + 4, tx + 8, ty - 2)
+
+      -- Dark fractured ground bed inside damage radius
+      useRadGrad(tx, ty, 2, tx, ty, r * 1.05, FISSURE_BED_STOPS)
+      vg.fillCircle(tx, ty, r * 1.05, 22)
+      vg.setFillGradient(nil)
+
+      -- Advancing inner heat glow & clean damage perimeter
+      vg.setFillColor(192 / 255, 57 / 255, 18 / 255, 0.14 + p * 0.28)
+      vg.fillCircle(tx, ty, max(2, r * p), 22)
+      vg.setStrokeColor(p > 0.85 and "#fff6cc" or "#e67e22")
+      vg.setLineWidth(p > 0.85 and 3.0 or 1.8)
+      vg.strokeCircle(tx, ty, r, 24)
+
+      -- 4 deterministic branching radial magma cracks heating red -> amber -> white-gold
+      local reach = r * (0.28 + 0.72 * p)
+      local crackHex = (p > 0.85) and "#fff4c2" or ((p > 0.45) and "#f39c12" or "#c0392b")
+      for b = 0, 3 do
+        local a = baseAng + b * (PI * 0.5) + sin(seed + b * 2.4) * 0.28
+        local bend = ((b % 2 == 0) and 1 or -1) * (0.18 + abs(sin(seed + b)) * 0.14)
+        local p1x = tx + cos(a + bend) * (reach * 0.52)
+        local p1y = ty + sin(a + bend) * (reach * 0.52)
+        local p2x = tx + cos(a) * reach
+        local p2y = ty + sin(a) * reach
+        local forkA = a - bend * 1.9
+        local fx = p1x + cos(forkA) * (reach * 0.38)
+        local fy = p1y + sin(forkA) * (reach * 0.38)
+
+        vg.setStrokeColor("#160805")
+        vg.setLineWidth(3.8)
+        vg.beginPath()
+        vg.moveTo(tx, ty); vg.lineTo(p1x, p1y); vg.lineTo(p2x, p2y)
+        vg.moveTo(p1x, p1y); vg.lineTo(fx, fy)
+        vg.stroke()
+
+        vg.setStrokeColor(crackHex)
+        vg.setLineWidth(1.4 + p * 0.9)
+        vg.stroke()
+      end
+
+      -- Incandescent core center spark near detonation
+      if p > 0.30 then
+        local cR = 2.6 + (p - 0.30) * 5.2
+        vg.setFillColor(243 / 255, 130 / 255, 32 / 255, 0.55)
+        vg.fillCircle(tx, ty, cR * 1.45, 12)
+        vg.setFillColor(p > 0.85 and "#ffffff" or "#fff2bd")
+        vg.fillCircle(tx, ty, cR * 0.72, 10)
+      end
+      vg.pop()
 
     elseif tp == "ABYSSAL_VOID_RIFT" then
       local r = tel.radius or 52

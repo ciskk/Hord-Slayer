@@ -3,6 +3,7 @@
 
 local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
 local abyssalMonolithRenderer = require("src.render.bosses.abyssalMonolithRenderer")
+local groundCracks = require("src.render.groundCracks")
 
 local M = {}
 
@@ -188,8 +189,8 @@ function M.init(e, world)
   e.pullTimer = 0
   e.pullMaxTimer = 0
   e.gauntlets = {
-    left = { x = -64, y = 10, lift = 0, rot = 0.15, grip = 0.15 },
-    right = { x = 64, y = 10, lift = 0, rot = -0.15, grip = 0.15 },
+    left  = { x = -66, y = 4, lift = 0, rot = 0.14, grip = 0.18, heat = 0.25 },
+    right = { x = 66,  y = 4, lift = 0, rot = -0.14, grip = 0.18, heat = 0.25 },
   }
   e.floatingPlates = {
     { angleOffset = 0.78, dist = 84, baseDist = 84, size = 26, wobblePhase = 0 },
@@ -197,9 +198,27 @@ function M.init(e, world)
     { angleOffset = 3.92, dist = 84, baseDist = 84, size = 27, wobblePhase = 3.0 },
     { angleOffset = 5.49, dist = 84, baseDist = 84, size = 24, wobblePhase = 4.5 },
   }
-  e.gauntletGrip = 0.15
+  e.gauntletGrip = 0.18
   e.gauntletLift = 0
   e.plateAngle = 0
+  e.plateSpinBoost = 0
+  e.bodyLean = 0
+  e.bodySquashX = 1.0
+  e.bodySquashY = 1.0
+  e.bodyDropY = 0
+  e.bodyDropVel = 0
+  e.prevVulnerable = false
+  e.coreOpen = 0.45
+  e.eyeLookX = 0
+  e.eyeLookY = 0
+  e.chestSplit = 0
+  e.impactTimer = 0
+  e.impactMaxTimer = 18
+  e.impactSkill = nil
+  e.impactAngle = 0
+  e.impactHand = 1
+  e.meltTrail = {}
+  e.meltTrailAcc = 0
   e.siphonHeatAcc = 0
   spawnOrbitals(e, world, 3, 4800)
 end
@@ -298,6 +317,15 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     -- Smooth lunge impulse (~20px glide via integrateEnemyKnockback, no instant teleport snap)
     e.pushVx = (e.pushVx or 0) + cos(aim) * 3.65
     e.pushVy = (e.pushVy or 0) + sin(aim) * 3.65
+    e.impactSkill = "TECTONIC_SLAM"
+    e.impactTimer = 18
+    e.impactMaxTimer = 18
+    e.impactAngle = aim
+    e.impactHand = -(e.impactHand or 1)
+    e.bodySquashX = 1.15
+    e.bodySquashY = 0.85
+    e.bodyLean = 0.18
+    groundCracks.addGroundCrater(e.x + cos(aim) * 76, e.y + sin(aim) * 76, aim, 76, 3, e.isPhase3, 0)
     dx, dy = player.x - e.x, player.y - e.y
     dist = sqrt(dx * dx + dy * dy)
     local dmg = ({ 136, 150, 161 })[p]
@@ -318,6 +346,13 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     recov = ({ 26, 22, 18 })[p]
 
   elseif sk == "EPICENTER_SURGE" then
+    e.impactSkill = "EPICENTER_SURGE"
+    e.impactTimer = 18
+    e.impactMaxTimer = 18
+    e.bodySquashX = 1.18
+    e.bodySquashY = 0.82
+    e.bodyDropY = 14
+    groundCracks.addGroundCrater(e.x, e.y + 38, aim, 92, 4, true, 0)
     local dmg = ({ 178, 189, 205 })[p]
     if dist < 115 then
       bossHazards.applyHazardDamage(world, player, dmg, { source = "EPICENTER_S1", attacker = e, bossIFrames = 20, audioMod = audioMod, cam = cam }, combat)
@@ -331,6 +366,12 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     return
 
   elseif sk == "PLATE_WHIRL" then
+    e.impactSkill = "PLATE_WHIRL"
+    e.impactTimer = 16
+    e.impactMaxTimer = 16
+    e.plateSpinBoost = 0.22
+    e.bodySquashX = 1.10
+    e.bodySquashY = 0.90
     local dmg = ({ 78, 88, 98 })[p]
     if dist <= 110 then
       bossHazards.applyHazardDamage(world, player, dmg, { source = "PLATE_WHIRL", attacker = e, bossIFrames = 22, audioMod = audioMod, cam = cam }, combat)
@@ -342,6 +383,12 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     recov = 20
 
   elseif sk == "VOLCANIC_FISSURE" then
+    e.impactSkill = "FISSURE_SLAM"
+    e.impactTimer = 18
+    e.impactMaxTimer = 18
+    e.bodySquashX = 1.12
+    e.bodySquashY = 0.88
+    groundCracks.addGroundCrater(e.x, e.y + 36, aim, 68, 2, e.isPhase3, 0)
     local lines = ({ 3, 4, 5 })[p]
     local arc = (p == 3) and (0.55 * PI) or (0.40 * PI)
     local baseWarn = ({ 60, 52, 45 })[p]
@@ -364,6 +411,11 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     recov = ({ 28, 24, 20 })[p]
 
   elseif sk == "BASALT_BARRAGE" then
+    e.impactSkill = "BARRAGE_CAST"
+    e.impactTimer = 15
+    e.impactMaxTimer = 15
+    e.bodySquashX = 0.92
+    e.bodySquashY = 1.10
     local cnt = ({ 5, 6, 7 })[p]
     local baseWarn = ({ 60, 52, 45 })[p]
     for m = 0, cnt - 1 do
@@ -383,6 +435,9 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     recov = 22
 
   elseif sk == "MOLTEN_SALVO" then
+    e.impactSkill = "SALVO_FIRE"
+    e.impactTimer = 24
+    e.impactMaxTimer = 24
     local shots = ({ 6, 7, 8 })[p]
     local dmg = ({ 34, 38, 42 })[p]
     local spd = ({ 5.2, 5.8, 6.5 })[p]
@@ -392,6 +447,13 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
       e.delayedActions[#e.delayedActions + 1] = {
         timer = s * 4,
         fn = function()
+          if e.gauntlets then
+            local fg = (side < 0) and e.gauntlets.left or e.gauntlets.right
+            if fg then
+              fg.x = (fg.x or (side * 66)) - side * 9
+              fg.heat = 1.0
+            end
+          end
           local sx, sy = e.x + side * 52, e.y + 6
           local tx = player.x + (player.vx or 0) * 10
           local ty = player.y + (player.vy or 0) * 10
@@ -409,6 +471,12 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     recov = ({ 28, 24, 20 })[p]
 
   elseif sk == "TECTONIC_CROSS_SURGE" then
+    e.impactSkill = "FISSURE_SLAM"
+    e.impactTimer = 18
+    e.impactMaxTimer = 18
+    e.bodySquashX = 1.12
+    e.bodySquashY = 0.88
+    groundCracks.addGroundCrater(e.x, e.y + 36, aim, 68, 2, e.isPhase3, 0)
     local dmg = ({ 45, 50, 55 })[p]
     local baseWarn = ({ 60, 52, 45 })[p]
     local cx, cy = e.crossTargetX or player.x, e.crossTargetY or player.y
@@ -431,6 +499,11 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     recov = ({ 28, 24, 20 })[p]
 
   elseif sk == "MAGMA_SIPHON" then
+    e.impactSkill = "SIPHON_BURST"
+    e.impactTimer = 18
+    e.impactMaxTimer = 18
+    e.bodySquashX = 1.16
+    e.bodySquashY = 0.85
     for w = 0, 2 do
       e.delayedActions[#e.delayedActions + 1] = {
         timer = w * 8,
@@ -465,64 +538,185 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.floatBob = sin(fc * 0.05) * 5
   e.magmaPulse = (sin(fc * (e.isEnraged and 0.18 or 0.09)) + 1) * 0.5
   e.heatIntensity = e.isPhase3 and 1.0 or (e.isEnraged and 0.70 or 0.35)
-  e.plateAngle = (e.plateAngle or 0) + ({ 0.016, 0.024, 0.032 })[pIdx(e)] * dt60
+  local basePlateRate = ({ 0.016, 0.024, 0.032 })[pIdx(e)]
+  local curSt = e.actionState
+  if curSt == "WINDUP_WHIRL" then
+    e.plateSpinBoost = max(e.plateSpinBoost or 0, 0.18)
+  end
+  e.plateAngle = (e.plateAngle or 0) + (basePlateRate + (e.plateSpinBoost or 0)) * dt60
+  e.plateSpinBoost = (e.plateSpinBoost or 0) * (0.88 ^ dt60)
+  if (e.impactTimer or 0) > 0 then e.impactTimer = max(0, e.impactTimer - dt60) end
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
   if (e.chargeCooldown or 0) > 0 then e.chargeCooldown = max(0, e.chargeCooldown - dt60) end
   if (e.repulsionCooldown or 0) > 0 then e.repulsionCooldown = max(0, e.repulsionCooldown - dt60) end
 
-  -- Procedural gauntlets kinematics (fsm.js:70-138)
+  -- Smooth interpolated procedural rig: gauntlets, squash/stretch, lean, chest split, eyelids & gaze
   if not e.gauntlets then
     e.gauntlets = {
-      left = { x = -64, y = 10, lift = 0, rot = 0.15, grip = 0.15 },
-      right = { x = 64, y = 10, lift = 0, rot = -0.15, grip = 0.15 },
+      left  = { x = -66, y = 4, lift = 0, rot = 0.14, grip = 0.18, heat = 0.25 },
+      right = { x = 66,  y = 4, lift = 0, rot = -0.14, grip = 0.18, heat = 0.25 },
     }
   end
   local gl, gr = e.gauntlets.left, e.gauntlets.right
-  local targetGrip = 0.15
-  local curSt = e.actionState
-  if curSt == "WINDUP_CHARGE" or curSt == "CHARGING" then
+  local isVulnNow = not not e.isVulnerable
+  local isWindupNow = (curSt and curSt:sub(1, 7) == "WINDUP_")
+  local isImpact = (e.impactTimer or 0) > 0
+  local impSkill = e.impactSkill
+
+  -- Physical gravity drop + damped double bounce when entering RECOVERY (vulnerable)
+  if isVulnNow and not e.prevVulnerable then
+    e.bodyDropVel = 3.2
+  end
+  if isVulnNow then
+    e.bodyDropVel = (e.bodyDropVel or 0) + 0.55 * dt60
+    e.bodyDropY = (e.bodyDropY or 0) + e.bodyDropVel * dt60
+    if e.bodyDropY >= 26 then
+      e.bodyDropY = 26
+      if abs(e.bodyDropVel) > 0.6 then
+        e.bodyDropVel = -abs(e.bodyDropVel) * 0.36
+      else
+        e.bodyDropVel = 0
+      end
+    end
+  else
+    e.bodyDropVel = 0
+    e.bodyDropY = (e.bodyDropY or 0) + (0 - (e.bodyDropY or 0)) * min(1, 0.14 * dt60)
+  end
+  e.prevVulnerable = isVulnNow
+
+  -- Chest split (phase metamorphosis), core eyelid aperture & gaze tracking toward player
+  local targetChestSplit = e.isPhase3 and 1.8 or (e.hasTransitionedP2 and 1.0 or 0.0)
+  e.chestSplit = (e.chestSplit or 0) + (targetChestSplit - (e.chestSplit or 0)) * min(1, 0.06 * dt60)
+
+  local targetCoreOpen
+  if isVulnNow then targetCoreOpen = 1.0
+  elseif e.isPhase3 then targetCoreOpen = 0.95
+  elseif curSt == "CHANNELING_SIPHON" or isWindupNow then targetCoreOpen = 0.92
+  elseif e.isEnraged then targetCoreOpen = 0.68
+  else targetCoreOpen = 0.42 end
+  e.coreOpen = (e.coreOpen or 0.45) + (targetCoreOpen - (e.coreOpen or 0.45)) * min(1, 0.14 * dt60)
+
+  local lookAng = atan2(player.y - e.y, player.x - e.x)
+  local faceSign = (e.facing == -1) and -1 or 1
+  local targetLookX = cos(lookAng) * faceSign
+  local targetLookY = sin(lookAng)
+  local lookLerp = min(1, 0.16 * dt60)
+  e.eyeLookX = (e.eyeLookX or 0) + (targetLookX - (e.eyeLookX or 0)) * lookLerp
+  e.eyeLookY = (e.eyeLookY or 0) + (targetLookY - (e.eyeLookY or 0)) * lookLerp
+
+  -- Target poses for both gauntlets & torso lean
+  local tlx, tly, tll, tlr, tlg, tlh = -66, 4, sin(fc * 0.07) * 5, 0.14, 0.18, e.isPhase3 and 0.85 or (e.isEnraged and 0.55 or 0.25)
+  local trx, try, trl, trr, trg, trh =  66, 4, -sin(fc * 0.07) * 5, -0.14, 0.18, tlh
+  local targetLean = 0
+
+  if isImpact and (impSkill == "TECTONIC_SLAM") then
+    local rightAtk = (e.impactHand or 1) >= 0
+    if rightAtk then
+      trx, try, trl, trr, trg, trh = 76, 18, -34, -0.35, 1.0, 1.0
+      tlx, tly, tll, tlr, tlg, tlh = -54, -2, 14, 0.28, 0.55, 0.45
+    else
+      tlx, tly, tll, tlr, tlg, tlh = -76, 18, -34, 0.35, 1.0, 1.0
+      trx, try, trl, trr, trg, trh = 54, -2, 14, -0.28, 0.55, 0.45
+    end
+    targetLean = 0.16
+  elseif isImpact and (impSkill == "EPICENTER_SURGE" or impSkill == "FISSURE_SLAM") then
+    tlx, tly, tll, tlr, tlg, tlh = -56, 16, -36, 0.25, 1.0, 1.0
+    trx, try, trl, trr, trg, trh =  56, 16, -36, -0.25, 1.0, 1.0
+    targetLean = 0.12
+  elseif isImpact and impSkill == "CHARGE_STOP" then
+    tlx, tly, tll, tlr, tlg, tlh = -60, 12, -26, 0.40, 1.0, 0.95
+    trx, try, trl, trr, trg, trh =  60, 12, -26, -0.40, 1.0, 0.95
+    targetLean = 0.18
+  elseif curSt == "WINDUP_CHARGE" or curSt == "CHARGING" then
     local cMax = max(1, e.maxActionTimer or 60)
     local tension = (curSt == "CHARGING") and 1 or (1 - (e.actionTimer or 0) / cMax)
-    gl.lift = 12 + tension * 22; gr.lift = gl.lift
-    gl.rot = 0.65; gr.rot = -0.65
-    targetGrip = 1.0
+    tlx, tly, tll, tlr, tlg, tlh = -52, 4, 12 + tension * 20, 0.65, 1.0, 0.95
+    trx, try, trl, trr, trg, trh =  52, 4, 12 + tension * 20, -0.65, 1.0, 0.95
+    targetLean = (curSt == "CHARGING") and 0.14 or -0.09
   elseif curSt == "WINDUP_SLAM" then
-    gl.lift = min(55, (gl.lift or 0) + 3.2 * dt60)
-    gr.lift = min(55, (gr.lift or 0) + 3.2 * dt60)
-    gl.rot = 0.45; gr.rot = -0.45
-    targetGrip = 0.95
+    local atkRight = (-(e.impactHand or 1)) >= 0
+    if atkRight then
+      trx, try, trl, trr, trg, trh = 78, -6, 58, -0.52, 0.95, 0.95
+      tlx, tly, tll, tlr, tlg, tlh = -52, 8, 12, 0.35, 0.80, 0.55
+    else
+      tlx, tly, tll, tlr, tlg, tlh = -78, -6, 58, 0.52, 0.95, 0.95
+      trx, try, trl, trr, trg, trh = 52, 8, 12, -0.35, 0.80, 0.55
+    end
+    targetLean = -0.14
+  elseif curSt == "WINDUP_EPICENTER" then
+    tlx, tly, tll, tlr, tlg, tlh = -48, -4, 62, 0.32, 1.0, 0.95
+    trx, try, trl, trr, trg, trh =  48, -4, 62, -0.32, 1.0, 0.95
+    targetLean = -0.06
+  elseif curSt == "WINDUP_FISSURE" or curSt == "WINDUP_CROSS_FISSURE" then
+    tlx, tly, tll, tlr, tlg, tlh = -76, 0, 42, -0.65, 0.85, 0.92
+    trx, try, trl, trr, trg, trh =  76, 0, 42,  0.65, 0.85, 0.92
+    targetLean = -0.08
+  elseif curSt == "WINDUP_BARRAGE" then
+    tlx, tly, tll, tlr, tlg, tlh = -70, -4, 48, -0.40, 0.05, 0.85
+    trx, try, trl, trr, trg, trh =  70, -4, 48,  0.40, 0.05, 0.85
+    targetLean = -0.10
   elseif curSt == "WINDUP_WHIRL" then
-    gl.lift = sin(fc * 0.25) * 12; gr.lift = -gl.lift
-    gl.rot = (gl.rot or 0) + 0.25; gr.rot = (gr.rot or 0) + 0.25
-    targetGrip = 0.0
-  elseif curSt == "WINDUP_SALVO" then
+    local osc = sin(fc * 0.25) * 14
+    tlx, tly, tll, tlr, tlg, tlh = -82, 4, osc, (gl.rot or 0) + 0.25, 0.0, 0.88
+    trx, try, trl, trr, trg, trh =  82, 4, -osc, (gr.rot or 0) + 0.25, 0.0, 0.88
+    targetLean = sin(fc * 0.25) * 0.05
+  elseif curSt == "WINDUP_SALVO" or (isImpact and impSkill == "SALVO_FIRE") then
     local shudder = sin(fc * 0.45) * 2.5
-    gl.lift = -4 + shudder; gr.lift = -4 - shudder
-    gl.rot = -0.05; gr.rot = 0.05
-    targetGrip = 0.45
-  elseif curSt == "WINDUP_CROSS_FISSURE" then
-    gl.lift = 38; gr.lift = 38
-    gl.rot = -0.70; gr.rot = 0.70
-    targetGrip = 0.85
+    tlx, tly, tll, tlr, tlg, tlh = -68, 2, -2 + shudder, -0.05, 0.45, 0.90
+    trx, try, trl, trr, trg, trh =  68, 2, -2 - shudder,  0.05, 0.45, 0.90
+    targetLean = 0.05
   elseif curSt == "CHANNELING_SIPHON" then
-    gl.lift = -8; gr.lift = -8
-    gl.rot = -0.3; gr.rot = 0.3
-    targetGrip = 0.25
+    tlx, tly, tll, tlr, tlg, tlh = -78, 2, -6, -0.35, 0.25, 0.90
+    trx, try, trl, trr, trg, trh =  78, 2, -6,  0.35, 0.25, 0.90
+    targetLean = -0.05
   elseif curSt == "RECOVERY" then
-    gl.lift = -35; gr.lift = -35
-    gl.rot = -0.6; gr.rot = 0.6
-    targetGrip = 0.60
-  else
-    local sway = sin(fc * 0.08) * 4
-    gl.lift = sway; gr.lift = -sway
-    gl.rot = 0.12; gr.rot = -0.12
-    targetGrip = 0.15
+    tlx, tly, tll, tlr, tlg, tlh = -74, 10, -36, -0.55, 0.50, 0.0
+    trx, try, trl, trr, trg, trh =  74, 10, -36,  0.55, 0.50, 0.0
+    targetLean = 0.08
   end
-  local gripSpeed = min(1.0, 0.18 * dt60)
-  gl.grip = (gl.grip or 0.15) + (targetGrip - (gl.grip or 0.15)) * gripSpeed
-  gr.grip = (gr.grip or 0.15) + (targetGrip - (gr.grip or 0.15)) * gripSpeed
+
+  local rigSpeed = isImpact and min(1.0, 0.44 * dt60) or min(1.0, 0.16 * dt60)
+  gl.x    = (gl.x or -66) + (tlx - (gl.x or -66)) * rigSpeed
+  gl.y    = (gl.y or 4)   + (tly - (gl.y or 4))   * rigSpeed
+  gl.lift = (gl.lift or 0) + (tll - (gl.lift or 0)) * rigSpeed
+  gl.rot  = (curSt == "WINDUP_WHIRL") and tlr or ((gl.rot or 0.14) + (tlr - (gl.rot or 0.14)) * rigSpeed)
+  gl.grip = (gl.grip or 0.18) + (tlg - (gl.grip or 0.18)) * rigSpeed
+  gl.heat = (gl.heat or 0.25) + (tlh - (gl.heat or 0.25)) * rigSpeed
+
+  gr.x    = (gr.x or 66)  + (trx - (gr.x or 66))  * rigSpeed
+  gr.y    = (gr.y or 4)   + (try - (gr.y or 4))   * rigSpeed
+  gr.lift = (gr.lift or 0) + (trl - (gr.lift or 0)) * rigSpeed
+  gr.rot  = (curSt == "WINDUP_WHIRL") and trr or ((gr.rot or -0.14) + (trr - (gr.rot or -0.14)) * rigSpeed)
+  gr.grip = (gr.grip or 0.18) + (trg - (gr.grip or 0.18)) * rigSpeed
+  gr.heat = (gr.heat or 0.25) + (trh - (gr.heat or 0.25)) * rigSpeed
+
   e.gauntletGrip = gl.grip
   e.gauntletLift = gl.lift
+
+  local sqLerp = min(1.0, 0.16 * dt60)
+  e.bodySquashX = (e.bodySquashX or 1.0) + (1.0 - (e.bodySquashX or 1.0)) * sqLerp
+  e.bodySquashY = (e.bodySquashY or 1.0) + (1.0 - (e.bodySquashY or 1.0)) * sqLerp
+  e.bodyLean    = (e.bodyLean or 0)      + (targetLean - (e.bodyLean or 0)) * min(1.0, 0.14 * dt60)
+
+  -- Phase 3 molten ground trail (visual only, capped at 8 entries)
+  local trail = e.meltTrail
+  if trail then
+    for i = #trail, 1, -1 do
+      trail[i].life = (trail[i].life or 0) - dt60
+      if trail[i].life <= 0 then table.remove(trail, i) end
+    end
+  else
+    trail = {}
+    e.meltTrail = trail
+  end
+  if e.isPhase3 and (curSt == "CHASE" or curSt == "CHARGING") then
+    e.meltTrailAcc = (e.meltTrailAcc or 0) + dt60
+    if e.meltTrailAcc >= 14 then
+      e.meltTrailAcc = e.meltTrailAcc - 14
+      if #trail >= 8 then table.remove(trail, 1) end
+      trail[#trail + 1] = { x = e.x, y = e.y + 42, r = 24, life = 78, maxLife = 78 }
+    end
+  end
 
   -- Delayed actions
   for i = #e.delayedActions, 1, -1 do
@@ -685,6 +879,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if t >= 1 then
       e.charge = nil
       e.aimLocked = false
+      e.impactSkill = "CHARGE_STOP"
+      e.impactTimer = 20
+      e.impactMaxTimer = 20
+      e.bodySquashX = 1.14
+      e.bodySquashY = 0.86
+      groundCracks.addGroundCrater(e.x, e.y + 34, e.aimAngle or 0, 80, 3, e.isPhase3, 0)
       e.actionState = "POST_ATTACK_RECOVERY"
       e.actionTimer = 42
       if cam and cam.triggerShake then cam.triggerShake(10) end

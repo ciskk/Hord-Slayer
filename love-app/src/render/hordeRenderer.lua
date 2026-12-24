@@ -2936,6 +2936,21 @@ local function clearBossMockArenaFields(boss)
   boss.enraged = false
   boss.collapseProgress = 0
   boss.transformationProgress = 0
+  boss.bodySquashX = 1.0
+  boss.bodySquashY = 1.0
+  boss.bodyLean = 0
+  boss.bodyDropY = 0
+  boss.bodyDropVel = 0
+  boss.coreOpen = 0.45
+  boss.chestSplit = 0
+  boss.eyeLookX = 0
+  boss.eyeLookY = 0
+  boss.impactTimer = 0
+  boss.impactMaxTimer = 18
+  boss.impactSkill = nil
+  boss.plateAngle = 0
+  boss.plateSpinBoost = 0
+  if boss.meltTrail and #boss.meltTrail > 0 then boss.meltTrail = {} end
   if boss.portals and #boss.portals > 0 then boss.portals = {} end
   if boss.orbitals and #boss.orbitals > 0 then boss.orbitals = {} end
   if boss.lanterns and #boss.lanterns > 0 then boss.lanterns = {} end
@@ -3092,39 +3107,59 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
         boss.animLean = 0.06 * (1 - p)
       end
     elseif bId == 2 then
-      bScale = sz / 184
+      bScale = sz / 196
       ox, oy = 0, 8 * bScale
       boss.floatBob = sin(t * 2.6) * 2.5
-      local gy, gRot, gGrip = -8, 0.15, 0.18
+      boss.plateAngle = t * 1.1
+      boss.chestSplit = 0.55
+      boss.eyeLookX = 0.72
+      boss.eyeLookY = 0.18
+      local gy, gRot, gGrip, gHeat = 4, 0.15, 0.20, 0.45
+      local sqX, sqY, lean, coreOpen, impT = 1.0, 1.0, 0, 0.55, 0
       if cycle < 0.26 then
         boss.actionState = "CHASE"
-        gy = -8 + sin(t * 3.2) * 3
+        gy = 4 + sin(t * 3.2) * 3
       elseif cycle < 0.58 then
         local p = (cycle - 0.26) / 0.32
         local ease = p * p
         boss.actionState = "WINDUP_SLAM"
-        gy = -8 - 36 * ease
-        gRot = 0.15 + 0.27 * ease
-        gGrip = 0.25 + 0.65 * p
+        gy = 4 - 44 * ease
+        gRot = 0.15 + 0.32 * ease
+        gGrip = 0.25 + 0.70 * p
+        gHeat = 0.65 + 0.35 * p
+        lean = -0.13 * ease
+        sqX, sqY = 0.96, 1.04
+        coreOpen = 0.90
       elseif cycle < 0.80 then
         local p = (cycle - 0.58) / 0.22
         local slam = min(1, p * 2.4)
         boss.actionState = "CHASE"
-        gy = -44 + 60 * slam
-        gRot = 0.42 - 0.52 * slam
-        gGrip = 0.95
+        boss.impactSkill = "EPICENTER_SURGE"
+        impT = floor((1 - p) * 18)
+        gy = -40 + 62 * slam
+        gRot = 0.47 - 0.62 * slam
+        gGrip = 0.98
+        gHeat = 1.0
+        lean = 0.15 * (1 - p)
+        sqX = 1.0 + 0.14 * (1 - p)
+        sqY = 1.0 - 0.13 * (1 - p)
+        coreOpen = 0.95
         ox = sin(fc * 2.4) * (1 - p) * 2.2
         extraRingP = p
         extraRingCol = { 243 / 255, 156 / 255, 18 / 255 }
       else
         local p = (cycle - 0.80) / 0.20
         boss.actionState = "CHASE"
-        gy = 16 - 24 * p
-        gRot = -0.10 + 0.25 * p
-        gGrip = 0.95 - 0.77 * p
+        gy = 22 - 18 * p
+        gRot = -0.15 + 0.30 * p
+        gGrip = 0.98 - 0.78 * p
+        gHeat = 0.95 - 0.50 * p
+        coreOpen = 0.78 - 0.23 * p
       end
-      _bossGauntletsLeft.x, _bossGauntletsLeft.y, _bossGauntletsLeft.lift, _bossGauntletsLeft.rot, _bossGauntletsLeft.grip = -62, gy, 0, -gRot, gGrip
-      _bossGauntletsRight.x, _bossGauntletsRight.y, _bossGauntletsRight.lift, _bossGauntletsRight.rot, _bossGauntletsRight.grip = 62, gy, 0, gRot, gGrip
+      boss.bodySquashX, boss.bodySquashY, boss.bodyLean = sqX, sqY, lean
+      boss.coreOpen, boss.impactTimer, boss.impactMaxTimer = coreOpen, impT, 18
+      _bossGauntletsLeft.x, _bossGauntletsLeft.y, _bossGauntletsLeft.lift, _bossGauntletsLeft.rot, _bossGauntletsLeft.grip, _bossGauntletsLeft.heat = -66, gy, 0, -gRot, gGrip, gHeat
+      _bossGauntletsRight.x, _bossGauntletsRight.y, _bossGauntletsRight.lift, _bossGauntletsRight.rot, _bossGauntletsRight.grip, _bossGauntletsRight.heat = 66, gy, 0, gRot, gGrip, gHeat
       boss.gauntlets = _bossGauntlets
     elseif bId == 3 then
       bScale = sz / 206

@@ -345,6 +345,20 @@ local function collectLights(world, player, cam, fc)
     if bid == 3 and boss.isEnraged then
       br, bg, bb = 1.0, 0.28, 0.34
       bInt = bInt + 0.10
+    elseif bid == 2 then
+      if boss.isVulnerable then
+        br, bg, bb = 0.82, 0.56, 0.34
+        bRad = bRad * 0.78
+        bInt = bInt * 0.45
+      elseif boss.isPhase3 then
+        br, bg, bb = 1.0, 0.34, 0.16
+        bRad = bRad * 1.18
+        bInt = bInt * 1.28
+      elseif boss.isEnraged then
+        br, bg, bb = 1.0, 0.44, 0.14
+        bRad = bRad * 1.08
+        bInt = bInt * 1.15
+      end
     end
     local bp = 1.0 + sin(fc * 0.09) * 0.08
     pushLight(boss.x, boss.y, bRad * bp, br, bg, bb, bInt)
