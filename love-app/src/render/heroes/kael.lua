@@ -154,12 +154,32 @@ local function pushHeadTransform(bob, bodyShiftX, bodyTilt, headTilt)
     vg.rotate(bodyTilt)
     vg.translate(0, -6)
   end
-  vg.translate(0.5, -5.2 + bob)
   if headTilt ~= 0 then
+    vg.translate(0, -3.5 + bob)
     vg.rotate(headTilt)
+    vg.translate(0, 3.5 - bob)
   end
-  vg.scale(0.85, 0.87)
-  vg.translate(0, 3.8 - bob)
+end
+
+local function drawFrontPauldron(bob, obsidianMetal, silverPlate, silverHigh, gemPurple, gemPurpleBright)
+  vg.setFillColor(obsidianMetal)
+  vg.beginPath()
+  vg.moveTo(3.5, -3.4 + bob)
+  vg.lineTo(8.2, -2.0 + bob)
+  vg.lineTo(6.8, 1.4 + bob)
+  vg.lineTo(2.8, -0.2 + bob)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(silverPlate)
+  vg.setLineWidth(0.9)
+  vg.stroke()
+  mat.skinLine({ { 3.5, -3.4 + bob }, { 8.2, -2.0 + bob } }, silverHigh, 0.8)
+  vg.setFillColor(gemPurple)
+  vg.fillCircle(5.4, -0.8 + bob, 1.2)
+  vg.setFillColor(gemPurpleBright)
+  vg.fillRect(4.8, -1.2 + bob, 0.8, 0.8)
+  vg.setFillColor("#ffffff")
+  vg.fillRect(5.6, -1.4 + bob, 0.5, 0.5)
 end
 
 -- Unified Astral Dagger model (grip at (0,0), blade tip at +X = +17.5).
@@ -295,14 +315,14 @@ local function evalKaelAttack(opts, state, isAttacking, isMoving, walkCycle, tFr
   local bodyTilt = isMoving and 0.06 or 0
   local headTilt = isMoving and -0.04 or 0
   local drawR, drawL = false, false
-  local rhx = 7.4 + (isMoving and math_sin(walkCycle) * 1.4 or 0)
-  local rhy = 2.6 + (isMoving and math_cos(walkCycle) * 0.5 or 0)
+  local rhx = 5.8 + (isMoving and math_sin(walkCycle) * 1.4 or 0)
+  local rhy = 4.4 + (isMoving and math_cos(walkCycle) * 0.5 or 0)
   local rAng = 0.2
-  local lhx = -7.6 - (isMoving and math_sin(walkCycle) * 1.4 or 0)
-  local lhy = 2.8 - (isMoving and math_cos(walkCycle) * 0.5 or 0)
+  local lhx = -7.2 - (isMoving and math_sin(walkCycle) * 1.4 or 0)
+  local lhy = 4.4 - (isMoving and math_cos(walkCycle) * 0.5 or 0)
   local lAng = 2.6
-  local rsxLocal = -6.0
-  local fsxLocal = 5.2
+  local rsxLocal = -6.6
+  local fsxLocal = 5.0
   local slash1Alpha, slash1Prog = 0, 0
   local slash2Alpha, slash2Prog = 0, 0
   local sheathing = false
@@ -316,39 +336,39 @@ local function evalKaelAttack(opts, state, isAttacking, isMoving, walkCycle, tFr
         bodyShiftX = -1.2 * e
         bodyTilt = -0.10 * e
         headTilt = 0.06 * e
-        rhx = 7.4 + (6.2 - 7.4) * e
-        rhy = 2.6 + (-6.2 - 2.6) * e
+        rhx = 5.8 + (2.6 - 5.8) * e
+        rhy = 4.4 + (-5.2 - 4.4) * e
         rAng = 0.3 + (-1.85 - 0.3) * e
-        lhx = -7.6 + (-8.6 - (-7.6)) * e
-        lhy = 2.8 + (1.4 - 2.8) * e
+        lhx = -7.2 + (-8.2 - (-7.2)) * e
+        lhy = 4.4 + (2.6 - 4.4) * e
         lAng = 2.6
       elseif atkP < 0.34 then
         local u = (atkP - 0.14) / 0.20
         local e = 1 - (1 - u) ^ 2.4
-        bodyShiftX = -1.2 + (2.0 - (-1.2)) * e
-        bodyTilt = -0.10 + (0.12 - (-0.10)) * e
-        headTilt = 0.06 + (-0.07 - 0.06) * e
-        rhx = 6.2 + (12.0 - 6.2) * e + math_sin(u * math_pi) * 1.4
-        rhy = -6.2 + (1.4 - (-6.2)) * e
-        rAng = -1.85 + (0.62 - (-1.85)) * e
+        bodyShiftX = -1.2 + (2.1 - (-1.2)) * e
+        bodyTilt = -0.10 + (0.13 - (-0.10)) * e
+        headTilt = 0.06 + (-0.08 - 0.06) * e
+        rhx = 2.6 + (11.2 - 2.6) * e + math_sin(u * math_pi) * 1.6
+        rhy = -5.2 + (2.6 - (-5.2)) * e
+        rAng = -1.85 + (0.65 - (-1.85)) * e
         slash1Alpha = math_sin(u * math_pi)
         slash1Prog = e
-        lhx = -8.6
-        lhy = 1.4 + (0.4 - 1.4) * e
+        lhx = -8.2
+        lhy = 2.6 + (1.4 - 2.6) * e
         lAng = 2.5 + (1.9 - 2.5) * e
       else
         local u = (atkP - 0.34) / 0.16
         local e = 0.5 - 0.5 * math_cos(u * math_pi)
-        bodyShiftX = 2.0 + (-0.6 - 2.0) * e
-        bodyTilt = 0.12 + (-0.06 - 0.12) * e
-        headTilt = -0.07 + (0.04 - (-0.07)) * e
-        rhx = 12.0 + (6.8 - 12.0) * e
-        rhy = 1.4 + (2.8 - 1.4) * e
-        rAng = 0.62 + (0.42 - 0.62) * e
+        bodyShiftX = 2.1 + (-0.6 - 2.1) * e
+        bodyTilt = 0.13 + (-0.06 - 0.13) * e
+        headTilt = -0.08 + (0.04 - (-0.08)) * e
+        rhx = 11.2 + (6.2 - 11.2) * e
+        rhy = 2.6 + (4.0 - 2.6) * e
+        rAng = 0.65 + (0.45 - 0.65) * e
         slash1Alpha = (1 - u) * 0.45
         slash1Prog = 1.0
-        lhx = -8.6 + (-8.8 - (-8.6)) * e
-        lhy = 0.4 + (1.2 - 0.4) * e
+        lhx = -8.2 + (-8.6 - (-8.2)) * e
+        lhy = 1.4 + (2.2 - 1.4) * e
         lAng = 1.9 + (1.1 - 1.9) * e
       end
     else
@@ -359,13 +379,13 @@ local function evalKaelAttack(opts, state, isAttacking, isMoving, walkCycle, tFr
         bodyShiftX = -0.6 + (-1.1 - (-0.6)) * e
         bodyTilt = -0.06 + (-0.09 - (-0.06)) * e
         headTilt = 0.04 + (0.06 - 0.04) * e
-        rsxLocal = -6.0 + (-3.4 - (-6.0)) * e
-        lhx = -8.8 + (-5.8 - (-8.8)) * e
-        lhy = 1.2 + (3.0 - 1.2) * e
+        rsxLocal = -6.6 + (-3.8 - (-6.6)) * e
+        lhx = -8.6 + (-5.8 - (-8.6)) * e
+        lhy = 2.2 + (4.2 - 2.2) * e
         lAng = 1.1 + (0.85 - 1.1) * e
-        rhx = 6.8 + (5.8 - 6.8) * e
-        rhy = 2.8 + (3.2 - 2.8) * e
-        rAng = 0.42 + (0.32 - 0.42) * e
+        rhx = 6.2 + (5.0 - 6.2) * e
+        rhy = 4.0 + (4.4 - 4.0) * e
+        rAng = 0.45 + (0.35 - 0.45) * e
       elseif atkP < 0.82 then
         drawR, drawL = true, true
         local u = (atkP - 0.62) / 0.20
@@ -373,15 +393,15 @@ local function evalKaelAttack(opts, state, isAttacking, isMoving, walkCycle, tFr
         bodyShiftX = -1.1 + (1.8 - (-1.1)) * e
         bodyTilt = -0.09 + (0.11 - (-0.09)) * e
         headTilt = 0.06 + (-0.07 - 0.06) * e
-        rsxLocal = -3.4 + (3.4 - (-3.4)) * e
-        lhx = -5.8 + (11.2 - (-5.8)) * e
-        lhy = 3.0 + (-4.2 - 3.0) * e
+        rsxLocal = -3.8 + (3.2 - (-3.8)) * e
+        lhx = -5.8 + (10.2 - (-5.8)) * e
+        lhy = 4.2 + (-3.2 - 4.2) * e
         lAng = 0.85 + (-0.55 - 0.85) * e
         slash2Alpha = math_sin(u * math_pi)
         slash2Prog = e
-        rhx = 5.8 + (4.6 - 5.8) * e
-        rhy = 3.2 + (3.0 - 3.2) * e
-        rAng = 0.32 + (0.22 - 0.32) * e
+        rhx = 5.0 + (3.6 - 5.0) * e
+        rhy = 4.4 + (4.2 - 4.4) * e
+        rAng = 0.35 + (0.25 - 0.35) * e
       else
         local u = (atkP - 0.82) / 0.18
         local e = 0.5 - 0.5 * math_cos(u * math_pi)
@@ -390,13 +410,13 @@ local function evalKaelAttack(opts, state, isAttacking, isMoving, walkCycle, tFr
         bodyShiftX = 1.8 * (1 - e)
         bodyTilt = 0.11 * (1 - e)
         headTilt = -0.07 * (1 - e)
-        rsxLocal = 3.4 + (-6.0 - 3.4) * e
-        lhx = 11.2 + (-7.6 - 11.2) * e
-        lhy = -4.2 + (2.8 - (-4.2)) * e
+        rsxLocal = 3.2 + (-6.6 - 3.2) * e
+        lhx = 10.2 + (-7.2 - 10.2) * e
+        lhy = -3.2 + (4.4 - (-3.2)) * e
         lAng = -0.55 + (0.2 - (-0.55)) * e
-        rhx = 4.6 + (7.4 - 4.6) * e
-        rhy = 3.0 + (2.6 - 3.0) * e
-        rAng = 0.22 + (0.15 - 0.22) * e
+        rhx = 3.6 + (5.8 - 3.6) * e
+        rhy = 4.2 + (4.4 - 4.2) * e
+        rAng = 0.25 + (0.15 - 0.25) * e
         slash2Alpha = (1 - u) * 0.45
         slash2Prog = 1.0
       end
@@ -564,67 +584,74 @@ function M.draw(charDef, state, opts)
     vg.pop()
   end
 
-  -- 1. Flowing Spectral Mantle (smooth layered tails anchored high at shoulders)
+  -- 1. Spectral Tattered Cape
   vg.push()
   if useUpperTransform then
     vg.translate(bodyShiftX, 6)
     vg.rotate(bodyTilt)
     vg.translate(0, -6)
   end
-  local cWave = math_abs(capeWave * 0.72)
-  local fragmentStretch = isPhaseActive and (phase.phaseIntensity * 6.0) or 0
-  local fragmentDrift = isPhaseActive and (math_sin(tFrame * 0.18) * 2.5 * phase.phaseIntensity) or 0
+  local cWave = math_abs(capeWave * 0.85)
+  local fragmentStretch = isPhaseActive and (phase.phaseIntensity * 7.5) or 0
+  local fragmentDrift = isPhaseActive and (math_sin(tFrame * 0.18) * 3 * phase.phaseIntensity) or 0
 
-  -- Inner dark shadow lining
   vg.setFillColor(capeInner)
   vg.beginPath()
-  vg.moveTo(-4.4, -4.6 + bob)
-  vg.lineTo(0.8, -4.6 + bob)
-  vg.quadraticCurveTo(-2.6, 5.2 + bob, -5.8 - cWave * 0.4 - fragmentDrift * 0.4, 15.8 + bob + fragmentStretch * 0.75)
-  vg.quadraticCurveTo(-9.6 - cWave * 0.85, 16.4 + bob + fragmentStretch * 0.65, -13.6 - cWave * 1.0 - fragmentDrift, 12.6 + bob + fragmentStretch * 0.5)
-  vg.quadraticCurveTo(-10.2 - cWave * 0.4, 4.0 + bob, -6.2, -3.2 + bob)
+  vg.moveTo(-4.0, -2.5 + bob)
+  vg.lineTo(1.0, -2.5 + bob)
+  vg.lineTo(-2.0, 7.0 + bob)
+  vg.lineTo(-4.5, 13.0 + bob)
+  vg.lineTo(-8.0 - cWave * 0.5 - fragmentDrift * 0.5, 19.0 + bob + fragmentStretch * 0.7)
+  vg.lineTo(-12.0 - cWave * 0.9 - fragmentDrift * 0.8, 18.0 + bob + fragmentStretch * 0.8)
+  vg.lineTo(-15.5 - cWave * 1.2 - fragmentDrift, 13.0 + bob + fragmentStretch * 0.5)
+  vg.lineTo(-7.0, -0.5 + bob)
   vg.closePath()
   vg.fill()
 
-  -- Outer spectral gradient mantle (2 flowing asymmetric tails)
-  local capeGrad = vg.linearGradient(-4, -4.6 + bob, -11, 17.5 + bob + fragmentStretch, {
+  local capeGrad = vg.linearGradient(-4, -3 + bob, -11, 20 + bob + fragmentStretch, {
     { 0.0, capeBase },
-    { 0.36, "#24163f" },
-    { 0.74, "#4a1b78" },
+    { 0.35, "#24163f" },
+    { 0.72, "#4a1b78" },
     { 1.0, isPhaseActive and "#9333ea" or capeEthereal }
   })
   vg.setFillGradient(capeGrad)
   vg.beginPath()
-  vg.moveTo(-3.8, -4.6 + bob)
-  vg.lineTo(0.2, -4.6 + bob)
-  vg.quadraticCurveTo(-2.4, 5.6 + bob, -4.8 - cWave * 0.35 - fragmentDrift * 0.4, 16.4 + bob + fragmentStretch * 0.85)
-  vg.quadraticCurveTo(-7.2 - cWave * 0.5, 12.8 + bob, -8.8 - cWave * 0.65 - fragmentDrift * 0.6, 15.6 + bob + fragmentStretch * 0.65)
-  vg.quadraticCurveTo(-11.4 - cWave * 0.85, 14.0 + bob, -13.4 - cWave * 0.95 - fragmentDrift * 0.8, 11.4 + bob + fragmentStretch * 0.45)
-  vg.quadraticCurveTo(-9.6 - cWave * 0.4, 2.8 + bob, -6.0, -3.4 + bob)
+  vg.moveTo(-3.5, -2.5 + bob)
+  vg.lineTo(0.5, -2.5 + bob)
+  vg.lineTo(-1.5, 6.5 + bob)
+  vg.lineTo(-3.8, 11.5 + bob)
+  vg.lineTo(-5.5 - cWave * 0.35 - fragmentDrift * 0.4, 17.5 + bob + fragmentStretch * 0.7)
+  vg.lineTo(-4.8, 13.5 + bob)
+  vg.lineTo(-8.8 - cWave * 0.6 - fragmentDrift * 0.7, 19.8 + bob + fragmentStretch * 1.0)
+  vg.lineTo(-7.8, 12.8 + bob)
+  vg.lineTo(-12.8 - cWave * 0.85 - fragmentDrift * 0.9, 18.2 + bob + fragmentStretch * 0.85)
+  vg.lineTo(-11.0, 10.0 + bob)
+  vg.lineTo(-15.5 - cWave * 1.15 - fragmentDrift * 1.1, 14.5 + bob + fragmentStretch * 0.6)
+  vg.lineTo(-6.8, -0.5 + bob)
   vg.closePath()
   vg.fill()
 
   vg.setStrokeColor(capeGlow)
-  vg.setLineWidth(isPhaseActive and 1.25 or 0.85)
+  vg.setLineWidth(isPhaseActive and 1.4 or 1.0)
   vg.stroke()
 
   if isPhaseActive and phase.phaseIntensity > 0.2 then
     local fAlpha = phase.phaseIntensity * 0.75
     vg.setFillColor({ 168 / 255, 85 / 255, 247 / 255, fAlpha })
-    vg.fillRect(-9.2 - cWave * 0.65 - fragmentDrift, 17.5 + bob + fragmentStretch * 0.7, 1.6, 2.8)
+    vg.fillRect(-10.5 - cWave * 0.7 - fragmentDrift, 22.0 + bob + fragmentStretch * 0.8, 1.8, 3.2)
     vg.setFillColor({ 56 / 255, 189 / 255, 248 / 255, fAlpha * 0.9 })
-    vg.fillRect(-13.0 - cWave * 0.9 - fragmentDrift * 1.1, 13.5 + bob + fragmentStretch * 0.5, 1.3, 2.3)
+    vg.fillRect(-14.5 - cWave * 1.0 - fragmentDrift * 1.2, 17.0 + bob + fragmentStretch * 0.6, 1.4, 2.6)
   end
 
-  local ashY1 = 15.5 + bob + fragmentStretch * 0.5 - ((tFrame * 0.4) % 9)
-  local ashY2 = 13.0 + bob + fragmentStretch * 0.4 - ((tFrame * 0.35 + 4) % 8)
-  vg.setFillColor(isPhaseActive and vacuumCyanBright or "rgba(216, 180, 254, 0.80)")
-  vg.fillRect(-8.2 - cWave * 0.55, ashY1, 1.1, 1.1)
-  vg.setFillColor(isPhaseActive and vacuumCyan or "rgba(56, 189, 248, 0.70)")
-  vg.fillRect(-11.8 - cWave * 0.8, ashY2, 0.95, 0.95)
+  local ashY1 = 18.0 + bob + fragmentStretch * 0.5 - ((tFrame * 0.4) % 10)
+  local ashY2 = 15.0 + bob + fragmentStretch * 0.4 - ((tFrame * 0.35 + 4) % 9)
+  vg.setFillColor(isPhaseActive and vacuumCyanBright or "rgba(216, 180, 254, 0.85)")
+  vg.fillRect(-9.5 - cWave * 0.6, ashY1, 1.2, 1.2)
+  vg.setFillColor(isPhaseActive and vacuumCyan or "rgba(56, 189, 248, 0.75)")
+  vg.fillRect(-13.5 - cWave * 0.9, ashY2, 1.0, 1.0)
   vg.pop()
 
-  -- 2. Twin Crossed Dorsal Astral Blades ('X' Scabbards raised to match taller torso)
+  -- 2. Twin Crossed Dorsal Astral Blades ('X' Scabbards)
   local showDorsalBlades = true
   if state.showDorsalBlades ~= nil then
     showDorsalBlades = state.showDorsalBlades
@@ -637,8 +664,8 @@ function M.draw(charDef, state, opts)
       vg.translate(0, -6)
     end
     local bladeConfigs = {
-      { ang = -0.65, xOff = -4.8, yOff = -5.4, isFront = false },
-      { ang =  0.55, xOff = -2.8, yOff = -5.4, isFront = true }
+      { ang = -0.65, xOff = -5.0, yOff = -3.5, isFront = false },
+      { ang =  0.55, xOff = -3.0, yOff = -3.5, isFront = true }
     }
     for _, cfg in ipairs(bladeConfigs) do
       if bladesDrawn then
@@ -718,86 +745,77 @@ function M.draw(charDef, state, opts)
     vg.mulAlpha(phase.bodyAlpha)
   end
 
-  -- 3. Longer Tapered Athletic Legs & Pointed Shinobi Tabi Boots (y = 5.4 to 15.2)
-  local lSwing = legSwing * 0.34
-  local legLeftX = -5.0 - lSwing
-  local legRightX = 0.9 + lSwing
+  -- 3. Anatomical legs, crossed shin wraps & Shinobi Tabi boots
+  local lSwing = legSwing * 0.32
+  local legLeftX = -5.8 - lSwing
+  local legRightX = 0.5 + lSwing
 
-  for iLeg = 1, 2 do
-    local lx = (iLeg == 1) and legLeftX or legRightX
-    local isRightLeg = (iLeg == 2)
-    -- Tapered shinobi trousers (4.0px top -> 3.0px ankle)
-    vg.setFillColor(pantsCol)
-    vg.fillPolygon({
-      { lx, 5.4 + bob }, { lx + 4.0, 5.4 + bob },
-      { lx + 3.5, 11.6 + bob }, { lx + 0.5, 11.6 + bob }
-    })
-    -- Subtle inner shadow facet
-    vg.setFillColor(leatherDark)
-    if isRightLeg then
-      vg.fillPolygon({
-        { lx + 2.7, 5.4 + bob }, { lx + 4.0, 5.4 + bob },
-        { lx + 3.5, 11.6 + bob }, { lx + 2.5, 11.6 + bob }
-      })
-    else
-      vg.fillPolygon({
-        { lx, 5.4 + bob }, { lx + 1.3, 5.4 + bob },
-        { lx + 1.5, 11.6 + bob }, { lx + 0.5, 11.6 + bob }
-      })
+  vg.setFillColor(pantsCol)
+  vg.fillRect(legLeftX, 6.5 + bob, 4.4, 5.8)
+  vg.fillRect(legRightX, 6.5 + bob, 4.4, 5.8)
+
+  vg.setFillColor(leatherDark)
+  vg.fillRect(legLeftX, 6.5 + bob, 1.2, 5.8)
+  vg.fillRect(legRightX + 3.2, 6.5 + bob, 1.2, 5.8)
+
+  vg.setFillColor(leatherMid)
+  vg.fillRect(legLeftX + 0.4, 9.8 + bob, 3.8, 2.2)
+  vg.fillRect(legRightX + 0.4, 9.8 + bob, 3.8, 2.2)
+  vg.setFillColor(silverHigh)
+  vg.fillRect(legLeftX + 2.0, 10.4 + bob, 0.8, 0.8)
+  vg.fillRect(legRightX + 2.0, 10.4 + bob, 0.8, 0.8)
+
+  vg.setStrokeColor(leatherStitch)
+  vg.setLineWidth(0.9)
+  vg.beginPath()
+  vg.moveTo(legLeftX + 0.5, 7.2 + bob)
+  vg.lineTo(legLeftX + 3.9, 9.4 + bob)
+  vg.moveTo(legLeftX + 3.9, 7.2 + bob)
+  vg.lineTo(legLeftX + 0.5, 9.4 + bob)
+  vg.moveTo(legRightX + 0.5, 7.2 + bob)
+  vg.lineTo(legRightX + 3.9, 9.4 + bob)
+  vg.moveTo(legRightX + 3.9, 7.2 + bob)
+  vg.lineTo(legRightX + 0.5, 9.4 + bob)
+  vg.stroke()
+
+  -- Left Tabi boot
+  vg.setFillColor(bootsCol)
+  vg.fillRect(legLeftX - 1.2, 12.0 + bob, 5.8, 3.2)
+  vg.setFillColor(silverPlate)
+  vg.fillRect(legLeftX - 1.6, 13.8 + bob, 1.4, 1.4)
+  vg.setFillColor(silverGlint)
+  vg.fillRect(legLeftX - 1.2, 14.0 + bob, 0.6, 0.6)
+  vg.setFillColor(bootsDark)
+  vg.fillRect(legLeftX + 2.6, 14.2 + bob, 0.8, 1.0)
+
+  -- Right Tabi boot
+  vg.setFillColor(bootsCol)
+  vg.fillRect(legRightX - 0.2, 12.0 + bob, 5.6, 3.2)
+  vg.setFillColor(silverPlate)
+  vg.fillRect(legRightX - 0.6, 13.8 + bob, 1.4, 1.4)
+  vg.setFillColor(silverGlint)
+  vg.fillRect(legRightX - 0.2, 14.0 + bob, 0.6, 0.6)
+  vg.setFillColor(bootsDark)
+  vg.fillRect(legRightX + 3.6, 14.2 + bob, 0.8, 1.0)
+
+  -- Rear Left Articulated Arm + Left Astral Dagger (behind torso, active during dual-hand combo)
+  if anim.atkP >= 0 then
+    local lsx, lsy = torsoToWorld(bodyShiftX, 0, bodyTilt, anim.rsxLocal, -2.5 + bob)
+    local lhx, lhy = anim.lhx, anim.lhy + bob
+    local lBend = (lhx > lsx) and 1 or -1
+    drawKaelArm(lsx, lsy, lhx, lhy, 3.8, 3.9, lBend, leatherDark, leatherLight, bootsDark, obsidianMetal, silverHigh, bootsCol)
+    if anim.drawL then
+      daggerOptsScratch.isEvolved = not not state.evolvedSword
+      daggerOptsScratch.isSpectral = isPhaseActive
+      daggerOptsScratch.isDetailed = isDetailed
+      daggerOptsScratch.inFlight = false
+      vg.push()
+      vg.translate(lhx, lhy)
+      vg.rotate(anim.lAng)
+      vg.scale(0.86, 0.86)
+      M.drawDagger(cCol, daggerOptsScratch)
+      vg.pop()
     end
-    -- Chamfered obsidian knee pad
-    vg.setFillColor(obsidianMetal)
-    vg.fillPolygon({
-      { lx + 0.4, 8.4 + bob }, { lx + 3.6, 8.4 + bob },
-      { lx + 3.3, 10.2 + bob }, { lx + 0.7, 10.2 + bob }
-    })
-    vg.setStrokeColor(silverPlate)
-    vg.setLineWidth(0.5)
-    vg.polyline({ { lx + 0.5, 8.5 + bob }, { lx + 3.5, 8.5 + bob } })
-    -- Two subtle diagonal shin wraps
-    vg.setStrokeColor("#5b67a8")
-    vg.setLineWidth(0.65)
-    vg.beginPath()
-    vg.moveTo(lx + 0.5, 10.4 + bob); vg.lineTo(lx + 3.5, 11.1 + bob)
-    vg.moveTo(lx + 0.6, 11.4 + bob); vg.lineTo(lx + 3.4, 10.6 + bob)
-    vg.stroke()
-    -- Pointed Shinobi Tabi boot (y = 11.2 to 15.2 exact!)
-    vg.setFillGradient(mat.skinGradient(lx - 0.5, 11.2 + bob, 5.8, 4.0, "#080a10", "#161b28", "#2c3548"))
-    vg.fillPolygon({
-      { lx + 0.4, 11.2 + bob }, { lx + 3.6, 11.2 + bob },
-      { lx + 4.7, 14.0 + bob }, { lx + 4.8, 15.2 + bob }, { lx - 0.4, 15.2 + bob }
-    })
-    -- Thin cuff collar & beveled silver toe cap
-    vg.setFillColor(leatherMid)
-    vg.fillRect(lx + 0.2, 11.1 + bob, 3.6, 0.8)
-    vg.setFillColor(silverPlate)
-    vg.fillPolygon({
-      { lx + 2.8, 13.7 + bob }, { lx + 4.7, 14.0 + bob },
-      { lx + 4.8, 15.2 + bob }, { lx + 2.6, 15.2 + bob }
-    })
-    vg.setFillColor(silverGlint)
-    vg.fillRect(lx + 3.3, 14.0 + bob, 0.8, 0.45)
-    -- Discreet tabi split toe notch
-    vg.setFillColor(bootsDark)
-    vg.fillRect(lx + 3.9, 14.5 + bob, 0.85, 0.7)
-  end
-
-  -- Rear Left Articulated Arm + Left Astral Dagger (behind torso, raised shoulder y = -3.8)
-  local lsx, lsy = torsoToWorld(bodyShiftX, 0, bodyTilt, anim.rsxLocal, -3.8 + bob)
-  local lhx, lhy = anim.lhx, anim.lhy + bob
-  local lBend = (lhx > lsx) and 1 or -1
-  drawKaelArm(lsx, lsy, lhx, lhy, 3.8, 3.9, lBend, leatherDark, leatherLight, bootsDark, obsidianMetal, silverPlate, bootsCol)
-  if anim.drawL then
-    daggerOptsScratch.isEvolved = not not state.evolvedSword
-    daggerOptsScratch.isSpectral = isPhaseActive
-    daggerOptsScratch.isDetailed = isDetailed
-    daggerOptsScratch.inFlight = false
-    vg.push()
-    vg.translate(lhx, lhy)
-    vg.rotate(anim.lAng)
-    vg.scale(0.86, 0.86)
-    M.drawDagger(cCol, daggerOptsScratch)
-    vg.pop()
   end
 
   -- Upper body transform wrapper for torso, belt, rear pauldron & collar
@@ -808,182 +826,227 @@ function M.draw(charDef, state, opts)
     vg.translate(0, -6)
   end
 
-  -- 4. Sleek V-Taper Tactical Torso & 3 Refined Obsidian Chest Plates (y = -5.2 to 4.6)
-  vg.setFillGradient(mat.skinGradient(-6.6, -5.2 + bob, 13.0, 9.8, leatherDark, leatherMid, "#343e52"))
-  vg.fillPolygon({
-    { -6.6, -5.2 + bob }, { 6.4, -5.2 + bob },
-    { 4.6, 4.6 + bob }, { -4.8, 4.6 + bob }
-  })
-  -- Left shadow side for strong 2.5D volume
-  vg.setFillColor(leatherDark)
-  vg.fillPolygon({
-    { -6.6, -5.2 + bob }, { -2.8, -5.2 + bob },
-    { -2.4, 4.6 + bob }, { -4.8, 4.6 + bob }
-  })
-  mat.skinLine({ { 6.4, -5.2 + bob }, { 4.6, 4.6 + bob } }, leatherEdgeWear, 0.55)
+  -- 4. Athletic V-Taper leather jerkin & 3 beveled obsidian lamellae
+  vg.setFillGradient(mat.skinGradient(-7, bob, 14, 6, leatherDark, leatherMid, "#435060"))
+  vg.beginPath()
+  vg.moveTo(-7.2, -3.5 + bob)
+  vg.lineTo(6.8, -3.5 + bob)
+  vg.lineTo(4.6, 5.8 + bob)
+  vg.lineTo(-5.2, 5.8 + bob)
+  vg.closePath()
+  vg.fill()
 
-  -- 3 clean slim V-chevron plates (convex left+right halves, well spaced)
+  vg.setFillColor(leatherDark)
+  vg.beginPath()
+  vg.moveTo(-7.2, -3.5 + bob)
+  vg.lineTo(-3.2, -3.5 + bob)
+  vg.lineTo(-2.8, 5.8 + bob)
+  vg.lineTo(-5.2, 5.8 + bob)
+  vg.closePath()
+  vg.fill()
+
+  mat.skinLine({ { 6.8, -3.5 + bob }, { 4.6, 5.8 + bob } }, leatherEdgeWear, 0.6)
+
   local chevrons = {
-    { y = -3.4, h = 1.45, wLeft = 4.6, wRight = 4.0, apexX = 0.4, indent = 0.75 },
-    { y = -1.1, h = 1.45, wLeft = 4.1, wRight = 3.6, apexX = 0.4, indent = 0.70 },
-    { y =  1.2, h = 1.45, wLeft = 3.6, wRight = 3.1, apexX = 0.4, indent = 0.65 }
+    { y = -2.2, h = 2.2, wLeft = 5.0, wRight = 4.2, apexX = 0.6, indent = 0.8 },
+    { y =  0.2, h = 2.2, wLeft = 4.6, wRight = 3.8, apexX = 0.5, indent = 0.7 },
+    { y =  2.6, h = 2.2, wLeft = 4.0, wRight = 3.4, apexX = 0.4, indent = 0.6 }
   }
-  local plateGrad
   for _, chv in ipairs(chevrons) do
-    plateGrad = mat.skinGradient(-4.5, chv.y + bob, 9.0, 1.5, "#0e101a", obsidianMetal, "#3a4659")
-    vg.setFillGradient(plateGrad)
-    vg.fillPolygon({
+    vg.setFillGradient(mat.skinGradient(-5, chv.y + bob, 10, 1.5, "#11121e", obsidianMetal, "#536477"))
+    vg.beginPath()
+    vg.moveTo(chv.apexX - chv.wLeft, chv.y + bob)
+    vg.lineTo(chv.apexX, chv.y + chv.indent + bob)
+    vg.lineTo(chv.apexX + chv.wRight, chv.y + bob)
+    vg.lineTo(chv.apexX + chv.wRight, chv.y + chv.h + bob)
+    vg.lineTo(chv.apexX, chv.y + chv.indent + chv.h + bob)
+    vg.lineTo(chv.apexX - chv.wLeft, chv.y + chv.h + bob)
+    vg.closePath()
+    vg.fill()
+
+    vg.setFillColor("rgba(10, 7, 19, 0.45)")
+    vg.beginPath()
+    vg.moveTo(chv.apexX - chv.wLeft, chv.y + bob)
+    vg.lineTo(chv.apexX, chv.y + chv.indent + bob)
+    vg.lineTo(chv.apexX, chv.y + chv.indent + chv.h + bob)
+    vg.lineTo(chv.apexX - chv.wLeft, chv.y + chv.h + bob)
+    vg.closePath()
+    vg.fill()
+
+    mat.skinLine({
       { chv.apexX - chv.wLeft, chv.y + bob },
       { chv.apexX, chv.y + chv.indent + bob },
-      { chv.apexX, chv.y + chv.indent + chv.h + bob },
-      { chv.apexX - chv.wLeft, chv.y + chv.h + bob }
-    })
-    vg.setFillGradient(plateGrad)
-    vg.fillPolygon({
-      { chv.apexX, chv.y + chv.indent + bob },
-      { chv.apexX + chv.wRight, chv.y + bob },
-      { chv.apexX + chv.wRight, chv.y + chv.h + bob },
-      { chv.apexX, chv.y + chv.indent + chv.h + bob }
-    })
-    -- Thin silver bevel on lit top-right edge + tiny central glint
+      { chv.apexX + chv.wRight, chv.y + bob }
+    }, silverPlate, 0.8)
     mat.skinLine({
       { chv.apexX, chv.y + chv.indent + bob },
       { chv.apexX + chv.wRight, chv.y + bob }
-    }, silverPlate, 0.6)
+    }, silverHigh, 0.8)
+
     vg.setFillColor(silverGlint)
-    vg.fillRect(chv.apexX - 0.35, chv.y + chv.indent + bob - 0.3, 0.7, 0.65)
+    vg.fillRect(chv.apexX - 0.4, chv.y + chv.indent + bob - 0.4, 0.8, 0.8)
   end
 
-  -- Clean central violet energy seam + tiny sternum crystal
-  mat.skinLine({ { 0.4, -3.6 + bob }, { 0.4, 3.6 + bob } }, gemPurple, 0.85)
-  vg.setFillColor(vacuumCyan)
-  vg.fillPolygon({
-    { 0.4, -3.85 + bob }, { 1.1, -3.0 + bob },
-    { 0.4, -2.15 + bob }, { -0.3, -3.0 + bob }
-  })
-  vg.setFillColor(gemPurpleBright)
-  vg.fillRect(0.2, -3.2 + bob, 0.4, 0.4)
+  if isDetailed then
+    for _, side in ipairs({ -1, 1 }) do
+      for seam = 0, 4 do
+        mat.skinLine({
+          { side * (6.2 - seam * 0.18), -0.8 + bob + seam * 1.05 },
+          { side * (5.8 - seam * 0.18), -0.6 + bob + seam * 1.05 }
+        }, "#91a0b3", 0.3)
+      end
+    end
+  end
 
-  -- 5. Clean Organized Tactical Belt, Short Tasset, Flask, 2 Diagonal Kunais & Slim Pouch
-  -- Short left tactical tasset tying belt cleanly to thigh
-  vg.setFillColor(leatherDark)
-  vg.fillPolygon({
-    { -5.2, 5.4 + bob }, { -1.6, 5.4 + bob },
-    { -2.0, 8.4 + bob }, { -5.0, 8.0 + bob }
-  })
-  mat.skinLine({ { -5.0, 8.0 + bob }, { -2.0, 8.4 + bob } }, capeEthereal, 0.7)
+  mat.skinLine({ { 0.5, -2.6 + bob }, { 0.5, 4.6 + bob } }, gemPurple, 1.0)
 
-  -- Sleek belt strap (y = 3.8..5.6, width -5.2..+5.0)
+  -- 5. Tactical belt, spectral essence flask, 2 kunais & smoke bomb pouch
   vg.setFillColor(leatherDark)
-  vg.fillRect(-5.2, 3.8 + bob, 10.2, 1.8)
+  vg.fillRect(-7.2, 4.8 + bob, 12.8, 2.6)
+  vg.setFillColor(leatherLight)
+  vg.fillRect(-7.2, 5.2 + bob, 12.8, 0.6)
+
   vg.setFillColor(silverPlate)
-  vg.fillRect(-5.2, 3.8 + bob, 10.2, 0.4)
-
-  -- Compact chamfered central buckle
-  vg.setFillColor(obsidianMetal)
-  vg.fillRect(-1.4, 3.6 + bob, 3.4, 2.2)
-  vg.setStrokeColor(silverHigh)
-  vg.setLineWidth(0.55)
-  vg.strokeRect(-1.4, 3.6 + bob, 3.4, 2.2)
+  vg.fillRect(-2.5, 4.5 + bob, 4.6, 3.2)
+  vg.setFillColor(silverHigh)
+  vg.fillRect(-2.0, 5.0 + bob, 3.6, 2.2)
   vg.setFillColor(leatherDark)
-  vg.fillRect(-0.5, 4.2 + bob, 1.6, 1.0)
+  vg.fillRect(-1.0, 5.5 + bob, 1.8, 1.2)
 
-  -- Compact Spectral Essence Flask at rear hip
+  -- Spectral Essence Flask
   vg.push()
   vg.setFillColor(flaskGlass)
-  drawRoundedRectPath(-5.9, 4.2 + bob, 2.2, 3.6, 0.65)
+  drawRoundedRectPath(-6.6, 5.0 + bob, 2.8, 4.4, 0.8)
   vg.fill()
   vg.setStrokeColor(silverPlate)
-  vg.setLineWidth(0.45)
+  vg.setLineWidth(0.5)
   vg.stroke()
-  local liquidPulse = math_sin(tFrame * 0.15) * 0.3
+
+  local liquidPulse = math_sin(tFrame * 0.15) * 0.4
   vg.setFillColor(flaskLiquid)
-  vg.fillRect(-5.55, 5.3 + bob + liquidPulse, 1.5, 2.15 - liquidPulse)
+  vg.fillRect(-6.2, 6.4 + bob + liquidPulse, 2.0, 2.6 - liquidPulse)
   vg.setFillColor(gemPurpleBright)
-  vg.fillRect(-5.0, 5.8 + bob, 0.45, 0.45)
+  vg.fillRect(-5.4, 7.2 + bob, 0.6, 0.6)
   vg.setFillColor(silverHigh)
-  vg.fillRect(-5.5, 3.9 + bob, 1.4, 0.45)
+  vg.fillRect(-6.2, 4.6 + bob, 2.0, 0.6)
   vg.pop()
 
-  -- Two organized diagonal tactical kunais over left hip/thigh
-  for _, kx in ipairs({ -3.4, -2.0 }) do
-    vg.push()
-    vg.translate(kx, 4.8 + bob)
-    vg.rotate(0.14)
+  -- Two faceted kunais
+  for _, kx in ipairs({ -4.6, -3.2 }) do
     vg.setStrokeColor(kunaiRing)
-    vg.setLineWidth(0.6)
-    vg.strokeCircle(0, 0, 0.52)
+    vg.setLineWidth(0.7)
+    vg.strokeCircle(kx, 5.2 + bob, 0.6)
     vg.setFillColor(kunaiHilt)
-    vg.fillRect(-0.28, 0.5, 0.56, 1.1)
+    vg.fillRect(kx - 0.3, 5.8 + bob, 0.6, 1.2)
     vg.setFillColor(obsidianMetal)
-    vg.fillRect(-0.65, 1.6, 1.3, 0.38)
+    vg.fillRect(kx - 0.7, 7.0 + bob, 1.4, 0.4)
+
     vg.setFillColor(kunaiSteel)
-    vg.fillPolygon({ { -0.65, 1.98 }, { 0.65, 1.98 }, { 0, 4.8 } })
+    vg.beginPath()
+    vg.moveTo(kx - 0.7, 7.4 + bob)
+    vg.lineTo(kx + 0.7, 7.4 + bob)
+    vg.lineTo(kx, 10.4 + bob)
+    vg.closePath()
+    vg.fill()
+
     vg.setFillColor(kunaiSteelLight)
-    vg.fillPolygon({ { 0, 1.98 }, { 0.65, 1.98 }, { 0, 4.8 } })
-    vg.pop()
+    vg.beginPath()
+    vg.moveTo(kx, 7.4 + bob)
+    vg.lineTo(kx + 0.7, 7.4 + bob)
+    vg.lineTo(kx, 10.4 + bob)
+    vg.closePath()
+    vg.fill()
   end
 
-  -- Slim dark tactical pouch on right hip
-  vg.setFillColor(leatherDark)
-  vg.fillRect(2.4, 4.4 + bob, 2.2, 2.4)
+  -- Smoke bomb pouch
   vg.setFillColor(leatherMid)
-  vg.fillPolygon({ { 2.4, 4.4 + bob }, { 4.6, 4.4 + bob }, { 3.5, 5.6 + bob } })
+  vg.fillRect(2.6, 5.0 + bob, 3.4, 3.2)
+  vg.setFillColor(leatherLight)
+  vg.beginPath()
+  vg.moveTo(2.6, 5.0 + bob)
+  vg.lineTo(6.0, 5.0 + bob)
+  vg.lineTo(4.3, 6.8 + bob)
+  vg.closePath()
+  vg.fill()
   vg.setFillColor(silverHigh)
-  vg.fillRect(3.25, 5.1 + bob, 0.5, 0.5)
+  vg.fillRect(4.0, 6.0 + bob, 0.7, 0.7)
 
-  -- 6. Refined Rear Raven Wing Pauldron (raised to y = -5.2)
+  -- 6. Raven Wing Pauldrons & Idle Arms (original b170be3 silhouette when not attacking)
   for feather = 0, 2 do
-    local fx = -6.0 - feather * 1.55
-    local fy = -4.2 + bob + feather * 0.72
+    local fx = -7 - feather * 1.9
+    local fy = -2 + bob + feather * 0.8
     mat.skinPolygon({
-      { fx + 1.0, fy - 1.2 },
-      { fx - 1.6, fy - 0.5 },
-      { fx - 1.2, fy + 2.7 },
-      { fx + 0.6, fy + 0.8 }
-    }, "#273040", "#7c8ba4", 0.45)
-    mat.skinLine({ { fx - 0.1, fy - 0.2 }, { fx - 0.45, fy + 1.9 } }, "#b9c3d0", 0.35)
+      { fx + 1.4, fy - 2 },
+      { fx - 1.8, fy - 1 },
+      { fx - 1.5, fy + 3.7 },
+      { fx + 0.8, fy + 1 }
+    }, "#273040", "#7c8ba4", 0.5)
+    mat.skinLine({ { fx, fy - 0.4 }, { fx - 0.5, fy + 2.6 } }, "#b9c3d0", 0.4)
+  end
+
+  if anim.atkP < 0 then
+    vg.setFillColor(leatherDark)
+    vg.fillRect(-8.4, -1.0 + bob, 2.8, 5.4)
+    vg.setFillColor(obsidianMetal)
+    vg.fillRect(-8.6, 3.4 + bob, 3.0, 2.4)
+    vg.setFillColor(silverHigh)
+    vg.fillRect(-8.6, 3.8 + bob, 0.6, 1.6)
+    vg.setFillColor(bootsCol)
+    vg.fillRect(-8.4, 5.8 + bob, 2.6, 1.2)
   end
 
   vg.setFillColor(obsidianMetal)
-  vg.fillPolygon({
-    { -5.2, -5.4 + bob }, { -8.8, -4.0 + bob },
-    { -7.6, -2.4 + bob }, { -5.2, -3.1 + bob }
-  })
-  vg.setStrokeColor(silverPlate)
-  vg.setLineWidth(0.75)
-  vg.polyline({
-    { -5.2, -5.4 + bob }, { -8.8, -4.0 + bob },
-    { -7.6, -2.4 + bob }, { -5.2, -3.1 + bob }, { -5.2, -5.4 + bob }
-  })
-  vg.setFillColor(gemPurple)
-  vg.fillCircle(-7.0, -3.7 + bob, 0.8)
-
-  -- 7. Compact High Draped Collar (wraps neck without covering V-chest plates)
-  vg.setFillColor(cowlFold)
   vg.beginPath()
-  vg.moveTo(-5.2, -5.6 + bob)
-  vg.quadraticCurveTo(-0.2, -4.2 + bob, 5.0, -5.4 + bob)
-  vg.lineTo(4.2, -3.8 + bob)
-  vg.quadraticCurveTo(0.0, -3.4 + bob, -4.2, -4.0 + bob)
+  vg.moveTo(-6.0, -3.2 + bob)
+  vg.lineTo(-9.8, -1.8 + bob)
+  vg.lineTo(-8.4, 1.0 + bob)
+  vg.lineTo(-5.6, -0.4 + bob)
   vg.closePath()
   vg.fill()
-  vg.setStrokeColor(cowlShadow)
+  vg.setStrokeColor(silverPlate)
   vg.setLineWidth(0.8)
   vg.stroke()
 
-  vg.setStrokeColor(cowlHigh)
-  vg.setLineWidth(0.6)
+  vg.setFillColor(gemPurple)
+  vg.fillCircle(-7.8, -0.8 + bob, 0.9)
+
+  if anim.atkP < 0 then
+    vg.setFillColor(leatherMid)
+    vg.fillRect(3.2, -1.0 + bob, 2.8, 5.4)
+    vg.setFillColor(obsidianMetal)
+    vg.fillRect(3.2, 3.4 + bob, 3.0, 2.4)
+    vg.setFillColor(silverHigh)
+    vg.fillRect(5.4, 3.8 + bob, 0.6, 1.6)
+    vg.setFillColor(bootsCol)
+    vg.fillRect(3.2, 5.8 + bob, 2.6, 1.2)
+    drawFrontPauldron(bob, obsidianMetal, silverPlate, silverHigh, gemPurple, gemPurpleBright)
+  end
+
+  -- 7. High draped collar (exact original b170be3 geometry)
+  vg.setFillColor(cowlFold)
   vg.beginPath()
-  vg.moveTo(-3.6, -4.6 + bob)
-  vg.quadraticCurveTo(0.4, -3.9 + bob, 4.0, -4.4 + bob)
+  vg.moveTo(-6.2, -4.5 + bob)
+  vg.quadraticCurveTo(-0.5, -1.8 + bob, 5.8, -3.8 + bob)
+  vg.lineTo(4.8, -1.2 + bob)
+  vg.quadraticCurveTo(0.2, 1.0 + bob, -4.6, -1.6 + bob)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(cowlShadow)
+  vg.setLineWidth(0.9)
+  vg.stroke()
+
+  vg.setStrokeColor(cowlHigh)
+  vg.setLineWidth(0.7)
+  vg.beginPath()
+  vg.moveTo(-4.0, -2.2 + bob)
+  vg.quadraticCurveTo(0.5, -0.4 + bob, 4.8, -2.0 + bob)
   vg.stroke()
 
   if useUpperTransform then
     vg.pop()
   end
 
-  -- 8. Anatomical 3/4 Predator-Beak Cowl & Shadow Cave (sculpted 0.85x0.87 scale)
+  -- 8. Anatomical 3/4 Predator-Beak Cowl & Shadow Cave (100% original scale)
   pushHeadTransform(bob, bodyShiftX, bodyTilt, headTilt)
   vg.setFillGradient(mat.skinGradient(-8, -16 + bob, 15, 10, cowlShadow, cowlBase, "#50445e"))
   vg.beginPath()
@@ -1185,74 +1248,58 @@ function M.draw(charDef, state, opts)
     vg.pop()
   end
 
-  -- 12. Front Right Articulated Arm -> Front Pauldron -> Forearm/Glove -> Right Astral Dagger
-  vg.push()
-  if isPhaseActive then
-    vg.mulAlpha(phase.bodyAlpha)
-  end
-  local fsx, fsy = torsoToWorld(bodyShiftX, 0, bodyTilt, anim.fsxLocal, -3.8 + bob)
-  local rhx, rhy = anim.rhx, anim.rhy + bob
-  local rex, rey = solveElbow(fsx, fsy, rhx, rhy, 3.8, 3.9, 1)
-  drawKaelUpperArm(fsx, fsy, rex, rey, leatherMid, leatherLight, leatherDark)
-
-  vg.push()
-  if useUpperTransform then
-    vg.translate(bodyShiftX, 6)
-    vg.rotate(bodyTilt)
-    vg.translate(0, -6)
-  end
-  -- Slimmer refined front pauldron (doesn't overshadow the sculpted head)
-  vg.setFillColor(obsidianMetal)
-  vg.fillPolygon({
-    { 3.2, -5.2 + bob }, { 7.6, -3.8 + bob },
-    { 6.4, -1.2 + bob }, { 2.8, -2.6 + bob }
-  })
-  vg.setStrokeColor(silverPlate)
-  vg.setLineWidth(0.8)
-  vg.polyline({
-    { 3.2, -5.2 + bob }, { 7.6, -3.8 + bob },
-    { 6.4, -1.2 + bob }, { 2.8, -2.6 + bob }, { 3.2, -5.2 + bob }
-  })
-  mat.skinLine({ { 3.2, -5.2 + bob }, { 7.6, -3.8 + bob } }, silverHigh, 0.7)
-  vg.setFillColor(gemPurple)
-  vg.fillCircle(5.1, -3.1 + bob, 0.95)
-  vg.setFillColor(gemPurpleBright)
-  vg.fillRect(4.7, -3.45 + bob, 0.6, 0.6)
-  vg.setFillColor("#ffffff")
-  vg.fillRect(5.25, -3.6 + bob, 0.35, 0.35)
-  vg.pop()
-
-  drawKaelForearm(rex, rey, rhx, rhy, leatherMid, obsidianMetal, silverPlate, bootsCol)
-
-  if anim.drawR then
-    daggerOptsScratch.isEvolved = not not state.evolvedSword
-    daggerOptsScratch.isSpectral = isPhaseActive
-    daggerOptsScratch.isDetailed = isDetailed
-    daggerOptsScratch.inFlight = false
+  -- 12. Front Right Articulated Arm -> Front Pauldron -> Forearm/Glove -> Right Astral Dagger (during dual-hand combo)
+  if anim.atkP >= 0 then
     vg.push()
-    vg.translate(rhx, rhy)
-    vg.rotate(anim.rAng)
-    vg.scale(0.86, 0.86)
-    M.drawDagger(cCol, daggerOptsScratch)
+    if isPhaseActive then
+      vg.mulAlpha(phase.bodyAlpha)
+    end
+    local fsx, fsy = torsoToWorld(bodyShiftX, 0, bodyTilt, anim.fsxLocal, -2.5 + bob)
+    local rhx, rhy = anim.rhx, anim.rhy + bob
+    local rex, rey = solveElbow(fsx, fsy, rhx, rhy, 3.8, 3.9, 1)
+    drawKaelUpperArm(fsx, fsy, rex, rey, leatherMid, leatherLight, leatherDark)
+
+    vg.push()
+    if useUpperTransform then
+      vg.translate(bodyShiftX, 6)
+      vg.rotate(bodyTilt)
+      vg.translate(0, -6)
+    end
+    drawFrontPauldron(bob, obsidianMetal, silverPlate, silverHigh, gemPurple, gemPurpleBright)
+    vg.pop()
+
+    drawKaelForearm(rex, rey, rhx, rhy, leatherMid, obsidianMetal, silverHigh, bootsCol)
+
+    if anim.drawR then
+      daggerOptsScratch.isEvolved = not not state.evolvedSword
+      daggerOptsScratch.isSpectral = isPhaseActive
+      daggerOptsScratch.isDetailed = isDetailed
+      daggerOptsScratch.inFlight = false
+      vg.push()
+      vg.translate(rhx, rhy)
+      vg.rotate(anim.rAng)
+      vg.scale(0.86, 0.86)
+      M.drawDagger(cCol, daggerOptsScratch)
+      vg.pop()
+    end
     vg.pop()
   end
-  vg.pop()
 
   -- 13. Tapered Curved Slash Ribbons (Beat 1 downward, Beat 2 upward)
   if anim.slash1Alpha > 0.02 then
     local sweep1 = -1.15 + (0.85 - (-1.15)) * clamp(anim.slash1Prog, 0.15, 1.0)
     if state.evolvedSword and not isPhaseActive then
-      drawTaperedSlashArc(4, -2.0 + bob, 17.5, 11.5, -1.15, sweep1, 241 / 255, 196 / 255, 15 / 255, 1.0, 0.99, 0.85, anim.slash1Alpha)
+      drawTaperedSlashArc(4, -1 + bob, 17.5, 11.5, -1.15, sweep1, 241 / 255, 196 / 255, 15 / 255, 1.0, 0.99, 0.85, anim.slash1Alpha)
     else
-      drawTaperedSlashArc(4, -2.0 + bob, 17.5, 11.5, -1.15, sweep1, 168 / 255, 85 / 255, 247 / 255, 1.0, 0.96, 1.0, anim.slash1Alpha)
+      drawTaperedSlashArc(4, -1 + bob, 17.5, 11.5, -1.15, sweep1, 168 / 255, 85 / 255, 247 / 255, 1.0, 0.96, 1.0, anim.slash1Alpha)
     end
   end
   if anim.slash2Alpha > 0.02 then
     local sweep2 = 0.95 + (-1.05 - 0.95) * clamp(anim.slash2Prog, 0.15, 1.0)
     if state.evolvedSword and not isPhaseActive then
-      drawTaperedSlashArc(5, -2.0 + bob, 17.0, 11.2, 0.95, sweep2, 241 / 255, 196 / 255, 15 / 255, 1.0, 0.99, 0.85, anim.slash2Alpha)
+      drawTaperedSlashArc(5, -1 + bob, 17.0, 11.2, 0.95, sweep2, 241 / 255, 196 / 255, 15 / 255, 1.0, 0.99, 0.85, anim.slash2Alpha)
     else
-      drawTaperedSlashArc(5, -2.0 + bob, 17.0, 11.2, 0.95, sweep2, 56 / 255, 189 / 255, 248 / 255, 0.96, 0.92, 1.0, anim.slash2Alpha)
+      drawTaperedSlashArc(5, -1 + bob, 17.0, 11.2, 0.95, sweep2, 56 / 255, 189 / 255, 248 / 255, 0.96, 0.92, 1.0, anim.slash2Alpha)
     end
   end
 end

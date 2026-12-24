@@ -901,12 +901,12 @@ local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCach
     if t >= 13 and t <= 44 then
       local fly1 = (t - 13) / 31
       local alpha1 = 1 - (fly1 ^ 1.8)
-      drawPreviewThrownDagger(12 * scale, -2.4 * scale, 0.08, fly1, alpha1, scale, false)
+      drawPreviewThrownDagger(12 * scale, -1.5 * scale, 0.08, fly1, alpha1, scale, false)
     end
     if t >= 43 and t <= 72 then
       local fly2 = (t - 43) / 29
       local alpha2 = 1 - (fly2 ^ 1.8)
-      drawPreviewThrownDagger(11 * scale, -4.0 * scale, -0.10, fly2, alpha2, scale, true)
+      drawPreviewThrownDagger(11 * scale, -3.0 * scale, -0.10, fly2, alpha2, scale, true)
     end
   elseif heroKey == "ALCHEMIST" then
     local throwFrame = 16
