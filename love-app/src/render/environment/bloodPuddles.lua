@@ -42,7 +42,9 @@ M.TYPES = TYPES
 -- Complete classification of all 46 creatures: { typeId, shadeMin, shadeMax, preferredArchetype? }
 -- Archetypes: 0 = Coalesced Pool (0..3), 1 = Directional Spray (4..7), 2 = Fractured Cluster (8..11), 3 = Viscous Clot (12..15)
 local ENEMY_BLOOD_MAP = {
-  -- 0. CRIMSON — Sangue Carmesim Vivo / Vampírico
+  -- 0. CRIMSON — Sangue Carmesim Vivo / Humano / Vampírico
+  ZOMBIE           = { TYPES.CRIMSON, 0.20, 0.95, nil },
+  ZOMBIE_ALPHA     = { TYPES.CRIMSON, 0.25, 0.95, 0   },
   BAT              = { TYPES.CRIMSON, 0.05, 0.95, nil },
   SHIELDED         = { TYPES.CRIMSON, 0.05, 0.95, nil },
   CHAIN_FLAYER     = { TYPES.CRIMSON, 0.15, 0.95, nil },
@@ -57,10 +59,8 @@ local ENEMY_BLOOD_MAP = {
   BOSS_1           = { TYPES.CRIMSON, 0.05, 0.95, 0   },
 
   -- 1. PUTRID — Sangue Necrótico / Pútrido
-  ZOMBIE           = { TYPES.PUTRID,  0.05, 0.95, nil },
   STALKER          = { TYPES.PUTRID,  0.20, 0.95, 3   },
   PLAGUE_APOTHECARY= { TYPES.PUTRID,  0.00, 0.65, nil },
-  ZOMBIE_ALPHA     = { TYPES.PUTRID,  0.05, 0.95, 0   },
   MOBILE_HIVE      = { TYPES.PUTRID,  0.05, 0.85, 2   },
 
   -- 2. INSECT — Hemolinfa / Icor Venenoso (sub-tom esmeralda vs ciano-turquesa)

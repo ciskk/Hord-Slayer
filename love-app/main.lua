@@ -1910,8 +1910,8 @@ local function runUnitAssertions()
     -- 16 fluid archetypes & 46-creature classification into 7 blood groups
     assert(environment.getBloodVariantCount() == 16, "blood atlas should have 16 variants")
     local bt = function(k, o) local id = environment.resolveEnemyBloodType(k, o); return id end
-    assert(bt("ZOMBIE") == 1 and bt("STALKER") == 1 and bt("PLAGUE_APOTHECARY") == 1, "PUTRID group mismatch")
-    assert(bt("BAT") == 0 and bt("SHIELDED") == 0 and bt("BOSS_1") == 0, "CRIMSON group mismatch")
+    assert(bt("STALKER") == 1 and bt("PLAGUE_APOTHECARY") == 1 and bt("MOBILE_HIVE") == 1, "PUTRID group mismatch")
+    assert(bt("ZOMBIE") == 0 and bt("ZOMBIE_ALPHA") == 0 and bt("BAT") == 0 and bt("SHIELDED") == 0 and bt("BOSS_1") == 0, "CRIMSON group mismatch")
     assert(bt("TRAIL_CRAWLER") == 2 and bt("CRYPT_WEAVER") == 2 and bt("SPLITTER") == 2, "INSECT group mismatch")
     assert(bt("SHOOTER") == 3 and bt("GOLEM") == 3 and bt("ARTILLERY_MECH") == 3, "OIL group mismatch")
     assert(bt("EXPLODER") == 4 and bt("FORGE_PYREGUARD") == 4 and bt("BOSS_2") == 4, "MAGMA group mismatch")
@@ -6281,8 +6281,8 @@ function love.draw()
         -- across all 4 fluid archetypes (0..3) and aging stages (0.3s fresh -> 8.7s fading)
         local samples = {
           -- Row 1 (y = -20): fresh glossy showcase (0.35s)
-          { x = -30, y = -20, baseType = "BAT",               age = 0.35, arch = 0, rad = 16, ang = 0.3  }, -- CRIMSON pool
-          { x =  60, y = -20, baseType = "ZOMBIE",            age = 0.35, arch = 1, rad = 16, ang = -0.2 }, -- PUTRID spray
+          { x = -30, y = -20, baseType = "ZOMBIE",            age = 0.35, arch = 0, rad = 16, ang = 0.3  }, -- CRIMSON human zombie pool
+          { x =  60, y = -20, baseType = "PLAGUE_APOTHECARY", age = 0.35, arch = 1, rad = 16, ang = -0.2 }, -- PUTRID spray
           { x = 150, y = -20, baseType = "TRAIL_CRAWLER",     age = 0.35, arch = 3, rad = 16, ang = 0.5  }, -- INSECT emerald clot
           { x = 240, y = -20, baseType = "SPLITTER",          age = 0.35, arch = 2, rad = 16, ang = 1.1  }, -- INSECT teal cluster
           { x = 330, y = -20, baseType = "EXPLODER",          age = 0.25, arch = 1, rad = 17, ang = -0.4 }, -- MAGMA fresh molten
@@ -6295,7 +6295,7 @@ function love.draw()
           -- Row 3 (y = 122): aging & fading soak stage (3.8s -> 8.7s) + archetype spread
           { x = -30, y = 122, baseType = "BOSS_2",            age = 5.40, arch = 0, rad = 18, ang = 0.1  }, -- MAGMA cooled volcanic slag
           { x =  60, y = 122, baseType = "CRYPT_WEAVER",      age = 7.70, arch = 1, rad = 16, ang = 2.5  }, -- INSECT emerald fading
-          { x = 150, y = 122, baseType = "ZOMBIE_ALPHA",      age = 8.10, arch = 2, rad = 18, ang = -1.1 }, -- PUTRID fading
+          { x = 150, y = 122, baseType = "MOBILE_HIVE",       age = 8.10, arch = 2, rad = 18, ang = -1.1 }, -- PUTRID fading
           { x = 240, y = 122, baseType = "VOID_PRECURSOR",    age = 8.40, arch = 3, rad = 18, ang = 1.6  }, -- VOID fading
           { x = 330, y = 122, baseType = "SHIELDED",          age = 8.70, arch = 1, rad = 16, ang = -2.2 }, -- CRIMSON fading
         }
