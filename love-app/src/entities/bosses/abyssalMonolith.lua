@@ -36,6 +36,19 @@ M.CONFIG = {
 local ORBITAL_DIST = 114
 local LIVE_ORBS = {}
 
+local function countLiveMagmaSlags(world)
+  local cnt = 0
+  local list = world and world.enemies
+  if not list then return 0 end
+  for i = 1, #list do
+    local m = list[i]
+    if m and not m.dead and (m.hp or 0) > 0 and m.baseType == "MAGMA_SLAG" then
+      cnt = cnt + 1
+    end
+  end
+  return cnt
+end
+
 local function spawnOrbitals(e, world, count, hp)
   e.orbitals = {}
   local isIntro = (e.actionState == "SPAWN_INTRO")
@@ -1310,6 +1323,37 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local dx, dy = player.x - e.x, player.y - e.y
   local dist = max(1, sqrt(dx * dx + dy * dy))
   local st = e.actionState
+
+  -- Exclusive Boss 2 Telluric Slag (MAGMA_SLAG) summoning in P2 & P3 (cap 2 in P2 / 3 in P3)
+  if (e.hasTransitionedP2 or e.isPhase3)
+    and st ~= "SPAWN_INTRO" and st ~= "OVERHEAT_TRANSITION"
+    and st ~= "RECOVERY" and st ~= "PILLAR_STAGGER"
+    and world and world.enemies then
+    if not e.slagSummonUnlocked then
+      e.slagSummonUnlocked = true
+      e.slagSummonTimer = 120
+    end
+    e.slagSummonTimer = (e.slagSummonTimer or 540) - dt60
+    if e.slagSummonTimer <= 0 then
+      local maxSlags = e.isPhase3 and 3 or 2
+      if countLiveMagmaSlags(world) < maxSlags then
+        local spawner = require("src.entities.spawner")
+        e.slagSpawnSeq = (e.slagSpawnSeq or 0) + 1
+        local flankAng = atan2(dy, dx) + ((e.slagSpawnSeq % 2 == 0) and 1.15 or -1.15)
+        local sx, sy = e.x + cos(flankAng) * 115, e.y + sin(flankAng) * 115
+        spawner.spawnEnemy(world, { ENEMIES = {} }, "MAGMA_SLAG", sx, sy, {
+          variant = ((e.slagSpawnSeq - 1) % 3) + 1,
+          emergeTimer = 36,
+          emergeDuration = 36,
+        })
+        if world.grid and world.grid.rebuild then world.grid:rebuild(world.enemies) end
+        combat.addHitParticles(world, sx, sy, "#ff6b35", 14)
+        combat.addHitParticles(world, sx, sy, "#475464", 8)
+        if audioMod and audioMod.play then audioMod.play("fire_cast"); audioMod.play("altar_stone_thud") end
+      end
+      e.slagSummonTimer = e.isPhase3 and 420 or 540
+    end
+  end
 
   if st == "SPAWN_INTRO" then
     e.isTargetable = false

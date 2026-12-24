@@ -138,6 +138,17 @@ local VAMPIRE_GARGOYLE_CFG = {
   behavior = "vampire_gargoyle",
 }
 
+local MAGMA_SLAG_CFG = {
+  name = "Escória Telúrica",
+  radius = 16,
+  speed = 1.95,
+  hp = 360,
+  damage = 24,
+  xp = 0,
+  color = "#e67e22",
+  behavior = "magma_slag",
+}
+
 function M.spawnEnemy(world, worldMod, typeKey, x, y, opts)
   if not world then return nil end
   -- Defensive normalization if any caller omits worldMod (shifted args)
@@ -156,7 +167,9 @@ function M.spawnEnemy(world, worldMod, typeKey, x, y, opts)
   local enemiesData = (worldMod and worldMod.ENEMIES) or {}
   local commonTypes = enemiesData.enemies or {}
   local miniBossTypes = enemiesData.miniBosses or {}
-  local cfg = (typeKey == "VAMPIRE_GARGOYLE") and VAMPIRE_GARGOYLE_CFG or commonTypes[typeKey]
+  local cfg = (typeKey == "VAMPIRE_GARGOYLE") and VAMPIRE_GARGOYLE_CFG
+    or (typeKey == "MAGMA_SLAG") and MAGMA_SLAG_CFG
+    or commonTypes[typeKey]
   local isMiniBoss = false
   if not cfg then
     cfg = miniBossTypes[typeKey]
@@ -243,8 +256,13 @@ function M.spawnEnemy(world, worldMod, typeKey, x, y, opts)
     turnDelayTimer = 0,
     variant = (typeKey == "ZOMBIE") and ((opts.variant ~= nil) and (opts.variant % 4) or random(0, 3)) or 0,
     isCrawler = not not CRAWLER_TYPES[typeKey],
-    noMelee = (typeKey == "VAMPIRE_GARGOYLE") or (not not RANGED_TYPES[typeKey]),
+    noMelee = (typeKey == "VAMPIRE_GARGOYLE") or (typeKey == "MAGMA_SLAG") or (not not RANGED_TYPES[typeKey]),
     isVampireGargoyle = (typeKey == "VAMPIRE_GARGOYLE"),
+    isMagmaSlag = (typeKey == "MAGMA_SLAG"),
+    slagVariant = (typeKey == "MAGMA_SLAG") and (opts.variant or random(1, 3)) or nil,
+    slagState = (typeKey == "MAGMA_SLAG") and "CHASE" or nil,
+    slagFuse = 0,
+    slagFuseMax = 28,
     gargoyleVariant = (typeKey == "VAMPIRE_GARGOYLE") and (opts.variant or random(1, 5)) or nil,
     elevZ = (typeKey == "VAMPIRE_GARGOYLE") and 18 or 0,
     gargoyleState = (typeKey == "VAMPIRE_GARGOYLE") and "ORBIT" or nil,

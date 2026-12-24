@@ -10,6 +10,7 @@ local hordeRenderer = require("src.render.hordeRenderer")
 local playerRenderer = require("src.render.playerRenderer")
 local bossRegistry = require("src.entities.bosses.bossRegistry")
 local vampireGargoyleRenderer = require("src.render.bosses.vampireGargoyleRenderer")
+local magmaSlagRenderer = require("src.render.bosses.magmaSlagRenderer")
 local deathAnimation = require("src.render.deathAnimation")
 local vg = require("src.render.vg")
 
@@ -39,6 +40,7 @@ local shadowW, shadowH = 0, 0
 local heroShadowBuf = nil
 local bossShadowBuf = nil
 local gargoyleShadowBuf = nil
+local slagShadowBuf = nil
 
 local texelVec = { 1 / 640, 1 / 360 }
 local colorVec = { 0.04, 0.07, 0.13 }
@@ -46,6 +48,10 @@ local gargoyleMock = {
   x = 0, y = 0, elevZ = 0, emergeTimer = 0, emergeDuration = 42,
   gargoyleState = "ORBIT", facing = 1, seed = 0, gargoyleVariant = 1,
   hitFlash = 0, dead = false,
+}
+local slagMock = {
+  x = 0, y = 0, radius = 16, facing = 1, seed = 0, slagVariant = 1,
+  slagState = "CHASE", slagFuse = 0, slagFuseMax = 28, hitFlash = 0, dead = false,
 }
 
 local function getScale()
@@ -57,6 +63,7 @@ local function releaseBuffers()
   if heroShadowBuf then heroShadowBuf:release(); heroShadowBuf = nil end
   if bossShadowBuf then bossShadowBuf:release(); bossShadowBuf = nil end
   if gargoyleShadowBuf then gargoyleShadowBuf:release(); gargoyleShadowBuf = nil end
+  if slagShadowBuf then slagShadowBuf:release(); slagShadowBuf = nil end
   shadowW, shadowH = 0, 0
 end
 
@@ -94,6 +101,13 @@ local function ensureGargoyleBuf()
   gargoyleShadowBuf = love.graphics.newCanvas(72, 72, { msaa = 0, dpiscale = 1 })
   gargoyleShadowBuf:setFilter("linear", "linear")
   return gargoyleShadowBuf
+end
+
+local function ensureSlagBuf()
+  if slagShadowBuf then return slagShadowBuf end
+  slagShadowBuf = love.graphics.newCanvas(48, 48, { msaa = 0, dpiscale = 1 })
+  slagShadowBuf:setFilter("linear", "linear")
+  return slagShadowBuf
 end
 
 function M.init()
@@ -201,6 +215,43 @@ local function drawGargoyleSilhouette(e, fc, alpha)
   lg.draw(gBuf, e.x + airH * skewX, e.y + 12 + airH * flatY, 0, airScale, -flatY * airScale, 36, 56, -skewX, 0)
 end
 
+local function drawSlagSilhouette(e, fc, alpha)
+  local lg = love.graphics
+  local sBuf = ensureSlagBuf()
+  slagMock.x = 0
+  slagMock.y = 0
+  slagMock.radius = e.radius or 16
+  slagMock.facing = e.facing or 1
+  slagMock.seed = e.seed or 0
+  slagMock.slagVariant = e.slagVariant or 1
+  slagMock.slagState = "CHASE"
+  slagMock.slagFuse = 0
+  slagMock.hitFlash = 0
+  slagMock.dead = false
+
+  local prevC = lg.getCanvas()
+  local prevShader = lg.getShader()
+  lg.push("all")
+  lg.setShader()
+  lg.setCanvas({ sBuf, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.translate(24, 28)
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.reset()
+  magmaSlagRenderer.draw(slagMock, fc, 1.0)
+  vg.reset()
+  lg.pop()
+  lg.setCanvas(prevC and { prevC, stencil = true } or nil)
+  lg.setShader(prevShader)
+
+  local airH = 4
+  local skewX = gargoyleShadowCtx.skewX
+  local flatY = gargoyleShadowCtx.flatY
+  lg.setColor(1, 1, 1, max(0.45, alpha))
+  lg.draw(sBuf, e.x + airH * skewX, e.y + 12 + airH * flatY, 0, 1.0, -flatY, 24, 40, -skewX, 0)
+end
+
 function M.render(world, player, cam, frameCount, postfx)
   if not ready or not world or not cam then return end
   local lg = love.graphics
@@ -290,7 +341,7 @@ function M.render(world, player, cam, frameCount, postfx)
     gargoyleShadowCtx.flatY = flatY
     silShader:send("u_alphaMin", 0.20)
     silShader:send("u_alphaMax", 0.55)
-    hordeRenderer.drawSilhouetteShadows(world, cam, fc, mobAlpha, skewX, flatY, drawGargoyleSilhouette)
+    hordeRenderer.drawSilhouetteShadows(world, cam, fc, mobAlpha, skewX, flatY, drawGargoyleSilhouette, drawSlagSilhouette)
   end
 
   -- 1C. Active hero silhouette

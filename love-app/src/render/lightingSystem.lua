@@ -395,6 +395,20 @@ local function collectLights(world, player, cam, fc)
     end
   end
 
+  if world.enemies then
+    local slagLights = 0
+    local enemies = world.enemies
+    for i = 1, #enemies do
+      if slagLights >= 4 or count >= budget - 4 then break end
+      local m = enemies[i]
+      if m and not m.dead and m.baseType == "MAGMA_SLAG" and (m.hp or 0) > 0 then
+        local ign = (m.slagState == "IGNITE")
+        pushLight(m.x, m.y, ign and 104 or 74, 1.0, 0.46, 0.14, ign and 0.56 or 0.34)
+        slagLights = slagLights + 1
+      end
+    end
+  end
+
   local theme = world.arenaTheme or environment.getTheme()
   if theme == "ABYSS" then
     local cx = (boss and boss.arenaCenterX) or 0

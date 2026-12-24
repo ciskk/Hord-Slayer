@@ -238,6 +238,16 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
       e.aimAngle = wanderAng
       e.facing = (cos(wanderAng) >= 0) and 1 or -1
       return
+    elseif t == "MAGMA_SLAG" then
+      e.slagState = "CHASE"
+      e.slagFuse = 0
+      local sSpd = wanderSpd * 0.75
+      e.x = e.x + cos(wanderAng) * sSpd * dt60
+      e.y = e.y + sin(wanderAng) * sSpd * dt60
+      e.moveAngle = wanderAng
+      e.aimAngle = wanderAng
+      e.facing = (cos(wanderAng) >= 0) and 1 or -1
+      return
     elseif t == "SPLITTER_MINI" then
       local ls = e.leapState or "none"
       if ls == "jumping" then
@@ -700,6 +710,56 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         e.gargoyleState = "ORBIT"
         e.gargoyleCd = 210 + random(0, 75)
         if random() < 0.5 then e.gargoyleOrbitSign = -(e.gargoyleOrbitSign or 1) end
+      end
+      return
+    end
+
+  elseif t == "MAGMA_SLAG" then
+    local dtStep = dt60 or 1
+    local baseAng = atan2(dy, dx)
+    e.aimAngle = baseAng
+    if abs(dx) > 1.0 then e.facing = (dx >= 0) and 1 or -1 end
+
+    if e.slagState == "IGNITE" then
+      e.x = e.x + nx * moveSpd * 0.32 * dtStep
+      e.y = e.y + ny * moveSpd * 0.32 * dtStep
+      e.slagFuse = (e.slagFuse or 28) - dtStep
+      if random() < 0.35 then
+        combat.addHitParticles(world, e.x, e.y, "#ff9f1a", 1)
+      end
+      if e.slagFuse <= 0 then
+        if dist <= 68 then
+          combat.applyPlayerDamage(world, player, 34, {
+            source = "MAGMA_SLAG_BLAST", attacker = e, iFrames = 24, knockback = 14, audioMod = audioMod, cam = cam
+          })
+        end
+        if world and world.bossShockwaves then
+          world.bossShockwaves[#world.bossShockwaves + 1] = {
+            x = e.x, y = e.y, radius = 12, maxRadius = 70, speed = 5.5,
+            damage = 0, color = "#ff6b35", colorRgb = "255, 107, 53", hitPlayer = true,
+          }
+        end
+        combat.addHitParticles(world, e.x, e.y, "#ff6b35", 16)
+        combat.addHitParticles(world, e.x, e.y, "#ffd272", 8)
+        if cam and cam.triggerShake then cam.triggerShake(6) end
+        if audioMod and audioMod.play then audioMod.play("fire_hit"); audioMod.play("shatter") end
+        e.explodedNaturally = true
+        e.hp = 0
+        e.dead = true
+      end
+      return
+    else
+      local wobble = sin((world.frameCount or 0) * 0.14 + (e.seed or 0)) * 0.18
+      local effAng = crowdFlanking.applyObstacleAvoidance(e, baseAng + wobble, world, dtStep)
+      e.moveAngle = effAng
+      e.x = e.x + cos(effAng) * moveSpd * dtStep
+      e.y = e.y + sin(effAng) * moveSpd * dtStep
+      if dist <= 68 then
+        e.slagState = "IGNITE"
+        e.slagFuseMax = e.slagFuseMax or 28
+        e.slagFuse = e.slagFuseMax
+        combat.addHitParticles(world, e.x, e.y, "#ffd272", 6)
+        if audioMod and audioMod.play then audioMod.play("charge") end
       end
       return
     end

@@ -576,7 +576,7 @@
   "creatures.BOSS_2.role": "Jefe Supremo de la Oleada 6",
   "creatures.BOSS_2.shortName": "Monolito Abisal",
   "creatures.BOSS_2.speedLabel": "Coloso Telúrico",
-  "creatures.BOSS_2.tactics": "Sus ataques sísmicos y erupciones detonan rápidamente (~800 ms). Permanecer pegado al titán es mortal: activa torbellinos inmediatos de placas rocosas y pulsos de calor radiante. Destruye los Litocistos orbitales y aprovecha sus pausas de recuperación sísmica.",
+  "creatures.BOSS_2.tactics": "Destruye los Litocistos (escudo hasta 60%) para activar Colapso Sísmico (+35% daño) y Fisuras Térmicas. Usa Pilares de Basalto de cobertura y atrae la Carga contra ellos (+25% daño). Elimina Escorias Telúricas y gira con el Cataclismo.",
   "creatures.BOSS_2.title": "El Titán Tectónico de Basalto",
   "creatures.BOSS_3.microLore": "La encarnación espectral de la muerte en el plano astral. Empuña la Guadaña del Destino, una reliquia capaz de separar el espíritu de la materia con un solo corte quirúrgico.",
   "creatures.BOSS_3.name": "Thanatos, el Segador Supremo",

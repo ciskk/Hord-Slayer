@@ -576,7 +576,7 @@
   "creatures.BOSS_2.role": "Boss suprême de la Vague 6",
   "creatures.BOSS_2.shortName": "Monolithe abyssal",
   "creatures.BOSS_2.speedLabel": "Colosse tellurique",
-  "creatures.BOSS_2.tactics": "Ses attaques sismiques et éruptions détonent rapidement (~800 ms). Rester collé au titan est mortel : cela déclenche aussitôt des tourbillons de plaques rocheuses et des impulsions de chaleur rayonnante. Détruisez les Lithocystes orbitaux et exploitez ses fenêtres de récupération sismique.",
+  "creatures.BOSS_2.tactics": "Brisez les Lithocystes (bouclier jusqu'à 60%) pour l'Effondrement Sismique (+35% dégâts) et les Failles Thermiques. Utilisez les Piliers de Basalte contre la Charge (+25% dégâts). Éliminez les Scories Telluriques et suivez les rayons.",
   "creatures.BOSS_2.title": "Le Titan tectonique de basalte",
   "creatures.BOSS_3.microLore": "Incarnation spectrale de la mort sur le plan astral. Il manie la Faux du destin, une relique capable de séparer l’esprit de la matière d’une seule entaille chirurgicale.",
   "creatures.BOSS_3.name": "Thanatos, le Faucheur suprême",

@@ -2463,8 +2463,9 @@ local function runUnitAssertions()
   local v11DecOk, v11Err = pcall(function()
     local profCount = 0
     for _ in pairs(enemyDeaths.PROFILES) do profCount = profCount + 1 end
-    assert(profCount == 42, "Expected 42 enemy death profiles, got " .. tostring(profCount))
+    assert(profCount == 43, "Expected 43 enemy death profiles, got " .. tostring(profCount))
     assert(enemyDeaths.PROFILES.VAMPIRE_GARGOYLE and enemyDeaths.PROFILES.VAMPIRE_GARGOYLE.kind == "crumble" and enemyDeaths.PROFILES.VAMPIRE_GARGOYLE.material == "stone", "VAMPIRE_GARGOYLE profile")
+    assert(enemyDeaths.PROFILES.MAGMA_SLAG and enemyDeaths.PROFILES.MAGMA_SLAG.kind == "crumble" and enemyDeaths.PROFILES.MAGMA_SLAG.material == "ember", "MAGMA_SLAG profile")
     assert(enemyDeaths.PROFILES.ZOMBIE.duration == 52 and enemyDeaths.PROFILES.ZOMBIE.kind == "fall", "ZOMBIE profile")
     assert(enemyDeaths.PROFILES.GOLEM.duration == 72 and enemyDeaths.PROFILES.GOLEM.kind == "crumble", "GOLEM profile")
     assert(enemyDeaths.PROFILES.EXPLODER.duration == 48 and enemyDeaths.PROFILES.EXPLODER.kind == "burst", "EXPLODER profile")
@@ -2885,6 +2886,95 @@ local function runUnitAssertions()
     am.draw({ bossId = 2, x = 0, y = 0, radius = 44, facing = -1, actionState = "IDLE" }, 30, nil)
     local tx1, ty1 = vg.transformPoint(10, 20)
     assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after Boss 2 matrix")
+
+    -- Block 4: MAGMA_SLAG (Escória Telúrica) summoning caps (2 in P2 / 3 in P3)
+    local b4WorldMod = require("src.state.world")
+    local b4Spawner = require("src.entities.spawner")
+    local b4Combat = require("src.systems.combat")
+    local b4Behaviors = require("src.systems.enemyBehaviors")
+    local b4Lifecycle = require("src.systems.enemyLifecycle")
+    local b4Json = require("src.core.json")
+    local slW = b4WorldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
+    local slP = { x = 160, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
+    local slB = b4Spawner.spawnBoss(slW, slP, 2, nil, nil, b4Combat)
+    slB.actionState = "CHASE"; slB.isTargetable = true; slB.skillCooldown = 9999
+    slB.hasTransitionedP2 = true; slB.isEnraged = true; slB.phase = 2; slB.hp = math.floor(slB.maxHp * 0.45)
+    local function countSlags(w)
+      local c = 0
+      for _, m in ipairs(w.enemies or {}) do
+        if m and not m.dead and m.baseType == "MAGMA_SLAG" then c = c + 1 end
+      end
+      return c
+    end
+    -- Unlock & trigger 3 summons in P2 -> capped at 2
+    am.update(slW, slP, slB, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(slB.slagSummonUnlocked == true and slB.slagSummonTimer == 119, "MAGMA_SLAG unlocks at 120f in P2")
+    for _ = 1, 3 do
+      slB.slagSummonTimer = 0.5
+      am.update(slW, slP, slB, 1.0, mockCombat, bossHazards, nil, nil)
+    end
+    assert(countSlags(slW) == 2, "P2 MAGMA_SLAG summon capped at 2, got " .. tostring(countSlags(slW)))
+    -- P3 raises cap to 3
+    slB.isPhase3 = true; slB.phase = 3; slB.hp = math.floor(slB.maxHp * 0.20)
+    slB.slagSummonTimer = 0.5
+    am.update(slW, slP, slB, 1.0, mockCombat, bossHazards, nil, nil)
+    slB.slagSummonTimer = 0.5
+    am.update(slW, slP, slB, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(countSlags(slW) == 3, "P3 MAGMA_SLAG summon capped at 3, got " .. tostring(countSlags(slW)))
+
+    -- Block 4: MAGMA_SLAG FSM CHASE -> IGNITE (28f) -> detonate + 150f lava puddle + zero XP gems
+    local smW = b4WorldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
+    local slag = b4Spawner.spawnEnemy(smW, b4WorldMod, "MAGMA_SLAG", 50, 0)
+    assert(slag and slag.baseType == "MAGMA_SLAG" and slag.slagState == "CHASE", "MAGMA_SLAG spawns in CHASE")
+    slP.x = 0; slP.y = 0
+    b4Behaviors.updateCommon(smW, b4WorldMod, slP, slag, 1.0, b4Combat, b4Spawner, nil, nil)
+    assert(slag.slagState == "IGNITE" and slag.slagFuse == 28, "MAGMA_SLAG enters 28f IGNITE within 68px")
+    for _ = 1, 28 do
+      b4Behaviors.updateCommon(smW, b4WorldMod, slP, slag, 1.0, b4Combat, b4Spawner, nil, nil)
+    end
+    assert(slag.dead == true and slag.explodedNaturally == true, "MAGMA_SLAG self-detonates after 28f")
+    local gemsBefore = #(smW.gems or {})
+    local pudsBefore = #(smW.acidPuddles or {})
+    b4Lifecycle.onEnemyDeath(smW, slP, slag, nil, b4WorldMod, nil)
+    assert(#(smW.gems or {}) == gemsBefore, "MAGMA_SLAG drops zero XP gems")
+    local newPud = smW.acidPuddles[#smW.acidPuddles]
+    assert(#(smW.acidPuddles or {}) == pudsBefore + 1 and newPud.isFire == true and newPud.isEnemy == true and newPud.life == 150,
+      "MAGMA_SLAG spawns 150f fire enemy puddle on death/detonation")
+
+    -- Block 4: magmaSlagRenderer draw & drawDying balance vg stack across CHASE/IGNITE & facings
+    local magmaSlagRen = require("src.render.bosses.magmaSlagRenderer")
+    vg.reset(); vg.setAlpha(0.65)
+    for _, stName in ipairs({ "CHASE", "IGNITE" }) do
+      for _, fDir in ipairs({ 1, -1 }) do
+        magmaSlagRen.draw({
+          x = 0, y = 0, radius = 16, facing = fDir, seed = 3, slagVariant = 2,
+          slagState = stName, slagFuse = 12, slagFuseMax = 28, hitFlash = (stName == "IGNITE") and 2 or 0,
+        }, 40, 0.9)
+      end
+    end
+    magmaSlagRen.drawDying({ x = 0, y = 0, radius = 16, facing = -1 }, 0.45, 0.85)
+    local stx, sty = vg.transformPoint(10, 20)
+    assert(math.abs(vg.getAlpha() - 0.65) < 1e-4 and math.abs(stx - 10) < 1e-4 and math.abs(sty - 20) < 1e-4,
+      "vg stack balanced after magmaSlagRenderer")
+
+    -- Block 4: Boss 2 death cleanup removes pillars and live MAGMA_SLAG without extra puddles
+    slB.pillars = { { x = 10, y = 10, radius = 28 } }
+    local pudBeforeKill = #(slW.acidPuddles or {})
+    slB.hp = 0; slB.dead = false
+    b4Lifecycle.updateAll(slW, b4WorldMod, slP, 1.0, b4Combat, nil, nil)
+    assert(#(slB.pillars or {}) == 0 and countSlags(slW) == 0 and #(slW.acidPuddles or {}) == pudBeforeKill,
+      "Boss 2 death cleans up pillars and live MAGMA_SLAG without extra puddles")
+
+    -- Block 4: bestiary.json BOSS_2 synced with abyssalMonolith CONFIG (88 / 1.35)
+    local bestRaw = love.filesystem.read("assets/data/bestiary.json")
+    assert(bestRaw, "bestiary.json readable")
+    local bestList = b4Json.decode(bestRaw)
+    local b2Entry = nil
+    for _, row in ipairs(bestList or {}) do
+      if row.id == "BOSS_2" then b2Entry = row; break end
+    end
+    assert(b2Entry and b2Entry.damage == 88 and math.abs((b2Entry.speedValue or 0) - 1.35) < 1e-4,
+      "bestiary.json BOSS_2 damage==88 & speedValue==1.35")
   end)
   vg.reset()
   if not v14Ok then print("[UNIT V14 ERR]", tostring(v14Err)) end

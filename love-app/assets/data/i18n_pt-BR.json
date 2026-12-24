@@ -576,7 +576,7 @@
   "creatures.BOSS_2.role": "Chefe Supremo da Onda 6",
   "creatures.BOSS_2.shortName": "Monólito Abissal",
   "creatures.BOSS_2.speedLabel": "Colosso Telúrico",
-  "creatures.BOSS_2.tactics": "Seus ataques sísmicos e erupções detonam em cadência ágil (~800ms). Lutar grudado ao titã é mortal: permanecer colado nele desencadeia turbilhões imediatos de placas rochosas e pulsos de calor por radiação. Destrua os Litocistos orbitais e aproveite suas janelas de recuperação sísmica.",
+  "creatures.BOSS_2.tactics": "Quebre os Litocistos (escudo até 60%) para ativar Colapso Sísmico (+35% dano) e Fendas Térmicas. Use Pilares de Basalto como cobertura e atraia a Investida contra eles (+25% dano). Abata Escórias Telúricas e gire nos feixes do Cataclismo.",
   "creatures.BOSS_2.title": "O Titã Tectônico de Basalto",
   "creatures.BOSS_3.microLore": "A personificação espectral da morte no plano astral. Empunha a Foice do Destino, uma relíquia capaz de separar o espírito da matéria com um único corte cirúrgico.",
   "creatures.BOSS_3.name": "Thanatos, o Ceifador Supremo",

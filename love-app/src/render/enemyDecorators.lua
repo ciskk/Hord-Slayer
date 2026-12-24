@@ -433,6 +433,7 @@ local NO_CONE_TYPES = {
   RUNE_SCRIBE = true,
   STALKER = true,
   VAMPIRE_GARGOYLE = true,
+  MAGMA_SLAG = true,
   CURSED_CHEST = true,
   ARTILLERY_MECH = true,
   SIEGE_CAPTAIN = true,

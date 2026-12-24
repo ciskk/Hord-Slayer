@@ -40,8 +40,34 @@ local function spawnDeathBullet(world, x, y, ang, spd, dmg, radius, life, kind, 
   }
 end
 
+local function cleanupBoss2Entities(world, e, combatMod)
+  if not e or e.bossId ~= 2 then return end
+  e.pillars = {}
+  e.pendingPillars = {}
+  e.thermalVents = {}
+  local enemies = world and world.enemies
+  if not enemies then return end
+  for j = 1, #enemies do
+    local m = enemies[j]
+    if m and m ~= e and not m.dead and (m.baseType == "LITOCISTO" or m.baseType == "MAGMA_SLAG") then
+      m.hp = 0
+      m.dead = true
+      m.deathProcessed = true
+      if m.baseType == "MAGMA_SLAG" then
+        enemyDeaths.addDyingEnemy(world, m, 0)
+      end
+      if combatMod and combatMod.addHitParticles then
+        combatMod.addHitParticles(world, m.x, m.y, "#ff6b35", 8)
+      end
+    end
+  end
+end
+
 function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
   if not world or not e then return end
+  if e.isBoss and e.bossId == 2 then
+    cleanupBoss2Entities(world, e, combat)
+  end
 
   world.kills = (world.kills or 0) + 1
   world.comboKills = (world.comboKills or 0) + 1
@@ -163,6 +189,26 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
     end
   end
 
+  -- Exclusive Boss 2 Summon (MAGMA_SLAG / Escória Telúrica): leaves a 2.5s (150f) magma puddle on death or detonation
+  if e.baseType == "MAGMA_SLAG" then
+    if not e.explodedNaturally then
+      combat.addHitParticles(world, e.x, e.y, "#ff6b35", 12)
+      combat.addHitParticles(world, e.x, e.y, "#475464", 8)
+      if audioMod and audioMod.play then audioMod.play("shatter") end
+    end
+    if world.acidPuddles and #world.acidPuddles < 60 then
+      local nat = not not e.explodedNaturally
+      world.acidPuddles[#world.acidPuddles + 1] = {
+        x = e.x, y = e.y,
+        radius = nat and 34 or 30,
+        life = 150, maxLife = 150,
+        isFire = true, isEnemy = true,
+        dmg = nat and 11 or 10,
+        tickTimer = 0,
+      }
+    end
+  end
+
   -- Splitter death: caustic puddle + 4 diagonal ACID_SPIT + 2 leaping SPLITTER_MINI
   if e.behavior == "splitter" or e.baseType == "SPLITTER" then
     if world.acidPuddles and #world.acidPuddles < 60 then
@@ -258,6 +304,8 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
     pickups.spawnGem(world, e.x, e.y, max(12, e.xp or 18))
     pickups.spawnDrop(world, e.x + 14, e.y, "GOLD", 18)
     pickups.spawnChest(world, e.x - 14, e.y, false)
+  elseif e.baseType == "MAGMA_SLAG" then
+    -- Boss summon: no XP/gold/HP farm drops
   else
     pickups.spawnGem(world, e.x, e.y, e.xp or 2)
     local r = random()
@@ -368,72 +416,75 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
   local enemies = world.enemies
   for i = 1, #enemies do
     local e = enemies[i]
-    if e and not e.dead and (e.hp > 0 or (e.isFinalBoss and e.actionState == "DEATH_COLLAPSE")) then
-      if e.isBoss then
-        bossRegistry.updateBoss(world, player, e, dt60, combat, bossHazards, audioMod, cam)
-        if not e.enrageBarkSent and e.isEnraged then
-          e.enrageBarkSent = true
-          barks.trigger(world, e.bossId, "ENRAGE", audioMod, cam)
+    if e then
+      if not e.dead and (e.hp > 0 or (e.isFinalBoss and e.actionState == "DEATH_COLLAPSE")) then
+        if e.isBoss then
+          bossRegistry.updateBoss(world, player, e, dt60, combat, bossHazards, audioMod, cam)
+          if not e.enrageBarkSent and e.isEnraged then
+            e.enrageBarkSent = true
+            barks.trigger(world, e.bossId, "ENRAGE", audioMod, cam)
+          end
+        elseif e.isBossSubTarget then
+          -- Parent boss updates sub-target orbital/anchor positioning and death backlash
+        elseif e.isMiniBoss then
+          minibossAI.update(world, player, e, dt60, combat, spawner, audioMod, cam, worldMod)
+        else
+          enemyBehaviors.updateCommon(world, worldMod, player, e, dt60, combat, spawner, audioMod, cam)
         end
-      elseif e.isBossSubTarget then
-        -- Parent boss updates sub-target orbital/anchor positioning and death backlash
-      elseif e.isMiniBoss then
-        minibossAI.update(world, player, e, dt60, combat, spawner, audioMod, cam, worldMod)
-      else
-        enemyBehaviors.updateCommon(world, worldMod, player, e, dt60, combat, spawner, audioMod, cam)
       end
 
       if not (e.isFinalBoss and (e.actionState == "DEATH_COLLAPSE" or e.hp <= 0)) then
-        if e.dead or e.hp <= 0 then
+        if (e.dead or (e.hp or 0) <= 0) and not e.deathProcessed then
           e.dead = true
-          if not e.deathProcessed then
-            e.deathProcessed = true
-            if e.isBoss then
-              local bid = e.bossId or 1
-              world.goldEarned = (world.goldEarned or 0) + floor(50 * bid * (player.goldMultiplier or 1.0))
-              world.bossesDefeatedThisRun = world.bossesDefeatedThisRun or {}
-              world.bossesDefeatedThisRun[bid] = true
-              progression.recordCreatureKill("BOSS_" .. tostring(bid))
-              progression.recordRunProgress({ bossDefeated = bid }, audioMod)
-              if audioMod and audioMod.play then audioMod.play("death_nova") end
-              local bR = e.radius or 34
-              local bHitAng = atan2(e.y - player.y, e.x - player.x)
-              local activeBoss = world and world.currentBoss or nil
-              bloodOptsScratch.baseType = "BOSS_" .. tostring(bid)
-              bloodOptsScratch.gargoyleVariant = nil
-              bloodOptsScratch.bossId = bid
-              bloodOptsScratch.bloodType = nil
-              bloodOptsScratch.archetype = 0
-              bloodOptsScratch.variant = nil
-              bloodOptsScratch.angle = bHitAng
-              bloodOptsScratch.radius = bR
-              bloodOptsScratch.isElite = false
-              bloodOptsScratch.isMiniBoss = false
-              bloodOptsScratch.isBoss = true
-              bloodOptsScratch.scale = nil
-              bloodOptsScratch.initialAge = 0
-              bloodOptsScratch.jitter = 6
-              local bbx = e.x
-              local bby = e.y + bR * 0.36
-              environment.addBloodSplat(bbx, bby, nil, activeBoss, bloodOptsScratch)
-              bloodOptsScratch.scale = 0.78
-              bloodOptsScratch.archetype = 1
-              bloodOptsScratch.jitter = 10
-              bloodOptsScratch.angle = bHitAng + 0.55
-              environment.addBloodSplat(bbx + cos(bHitAng + 0.55) * (bR * 1.15), bby + sin(bHitAng + 0.55) * (bR * 0.78), nil, activeBoss, bloodOptsScratch)
-              bloodOptsScratch.scale = 0.74
-              bloodOptsScratch.archetype = 2
-              bloodOptsScratch.angle = bHitAng - 0.62
-              environment.addBloodSplat(bbx + cos(bHitAng - 0.62) * (bR * 1.05), bby + sin(bHitAng - 0.62) * (bR * 0.72), nil, activeBoss, bloodOptsScratch)
-              bloodOptsScratch.scale = nil
-              bloodOptsScratch.archetype = nil
-              bloodOptsScratch.bossId = nil
-            elseif not e.isBossSubTarget then
-              M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
-            end
+          e.deathProcessed = true
+          if e.isBoss then
+            local bid = e.bossId or 1
+            world.goldEarned = (world.goldEarned or 0) + floor(50 * bid * (player.goldMultiplier or 1.0))
+            world.bossesDefeatedThisRun = world.bossesDefeatedThisRun or {}
+            world.bossesDefeatedThisRun[bid] = true
+            progression.recordCreatureKill("BOSS_" .. tostring(bid))
+            progression.recordRunProgress({ bossDefeated = bid }, audioMod)
+            if audioMod and audioMod.play then audioMod.play("death_nova") end
+            local bR = e.radius or 34
+            local bHitAng = atan2(e.y - player.y, e.x - player.x)
+            local activeBoss = world and world.currentBoss or nil
+            bloodOptsScratch.baseType = "BOSS_" .. tostring(bid)
+            bloodOptsScratch.gargoyleVariant = nil
+            bloodOptsScratch.bossId = bid
+            bloodOptsScratch.bloodType = nil
+            bloodOptsScratch.archetype = 0
+            bloodOptsScratch.variant = nil
+            bloodOptsScratch.angle = bHitAng
+            bloodOptsScratch.radius = bR
+            bloodOptsScratch.isElite = false
+            bloodOptsScratch.isMiniBoss = false
+            bloodOptsScratch.isBoss = true
+            bloodOptsScratch.scale = nil
+            bloodOptsScratch.initialAge = 0
+            bloodOptsScratch.jitter = 6
+            local bbx = e.x
+            local bby = e.y + bR * 0.36
+            environment.addBloodSplat(bbx, bby, nil, activeBoss, bloodOptsScratch)
+            bloodOptsScratch.scale = 0.78
+            bloodOptsScratch.archetype = 1
+            bloodOptsScratch.jitter = 10
+            bloodOptsScratch.angle = bHitAng + 0.55
+            environment.addBloodSplat(bbx + cos(bHitAng + 0.55) * (bR * 1.15), bby + sin(bHitAng + 0.55) * (bR * 0.78), nil, activeBoss, bloodOptsScratch)
+            bloodOptsScratch.scale = 0.74
+            bloodOptsScratch.archetype = 2
+            bloodOptsScratch.angle = bHitAng - 0.62
+            environment.addBloodSplat(bbx + cos(bHitAng - 0.62) * (bR * 1.05), bby + sin(bHitAng - 0.62) * (bR * 0.72), nil, activeBoss, bloodOptsScratch)
+            bloodOptsScratch.scale = nil
+            bloodOptsScratch.archetype = nil
+            bloodOptsScratch.bossId = nil
+            cleanupBoss2Entities(world, e, combat)
+          elseif not e.isBossSubTarget then
+            M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
           end
+        elseif e.dead or (e.hp or 0) <= 0 then
+          e.dead = true
         end
-      elseif e.isFinalBoss and e.hp <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
+      elseif e.isFinalBoss and not e.dead and (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
         -- Let Boss 4 enter DEATH_COLLAPSE on next tick rather than splicing
         bossRegistry.updateBoss(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end

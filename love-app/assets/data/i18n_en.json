@@ -576,7 +576,7 @@
   "creatures.BOSS_2.role": "Supreme Boss of Wave 6",
   "creatures.BOSS_2.shortName": "Abyssal Monolith",
   "creatures.BOSS_2.speedLabel": "Telluric Colossus",
-  "creatures.BOSS_2.tactics": "Its seismic attacks and eruptions detonate rapidly (~800ms). Staying next to the titan is deadly: it triggers immediate whirlwinds of rock plates and pulses of radiant heat. Destroy the orbiting Lithocysts and exploit its seismic recovery windows.",
+  "creatures.BOSS_2.tactics": "Shatter Lithocysts (up to 60% shield) to trigger Seismic Collapse (+35% dmg) and Thermal Vents. Use Basalt Pillars as cover and bait Tectonic Charge into them (+25% dmg). Destroy Telluric Slags and rotate with the Cataclysm beams.",
   "creatures.BOSS_2.title": "The Tectonic Titan of Basalt",
   "creatures.BOSS_3.microLore": "The spectral embodiment of death on the astral plane. He wields the Scythe of Destiny, a relic that can separate spirit from matter with a single surgical cut.",
   "creatures.BOSS_3.name": "Thanatos, the Supreme Reaper",

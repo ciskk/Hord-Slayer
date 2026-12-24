@@ -77,6 +77,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_monolith_cataclysm",
   "v1_boss2_monolith_pillars",
   "v1_boss2_monolith_stagger",
+  "v1_boss2_monolith_slags",
 }
 
 local PARITY_SET = {}
@@ -916,6 +917,59 @@ function qa.setupParityScene(scene, deps)
         kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
         isBoss = true, isBossProjectile = true, bossId = 2, owner = boss, fromPillarShard = true,
       }
+    end
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_monolith_slags" then
+    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "CHASE"; boss.skillCooldown = 9999
+    boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.phase = 2
+    boss.slagSummonUnlocked = true; boss.slagSummonTimer = 9999
+    boss.enrageBarkSent = true
+    boss.hp = floor(boss.maxHp * 0.35)
+    boss.x = p.x + 165; boss.y = p.y - 16; boss.facing = -1
+    boss.titleTimer = 0
+    boss.chestSplit = 1.0; boss.coreOpen = 0.72
+    boss.eyeLookX = 0.90; boss.eyeLookY = 0.14
+    boss.waistLean = 0.12; boss.bodyLean = 0.12; boss.waistTwistX = 2; boss.shoulderShrug = 3
+    boss.plateAngle = 0.55
+    boss.orbitals = {}
+    for i = 1, 2 do
+      local ang = (i == 1) and -1.85 or 1.35
+      local o = {
+        id = (boss.id or 2000) * 100 + i, baseType = "LITOCISTO", type = "LITOCISTO",
+        isBossSubTarget = true, parentBoss = boss, active = true, isTargetable = true,
+        angle = ang, orbitAngle = ang, dist = 114, radius = 17, hp = 6200, maxHp = 6200,
+        x = boss.x + math.cos(ang) * 114, y = boss.y + math.sin(ang) * 114,
+        color = "#e67e22", hitFlash = 0, dead = false, fireTimer = 9999, chargeGlow = 0,
+      }
+      boss.orbitals[i] = o
+      world.enemies[#world.enemies + 1] = o
+    end
+    boss.damageMitigation = 0.30
+    boss.pillars = {
+      { x = boss.x - 190, y = boss.y - 115, radius = 28, hp = 1800, maxHp = 1800, life = 900, maxLife = 900, riseProg = 1.0, resonateTimer = 0 },
+      { x = boss.x + 150, y = boss.y + 100, radius = 28, hp = 1600, maxHp = 1800, life = 900, maxLife = 900, riseProg = 1.0, resonateTimer = 0 },
+    }
+    world.acidPuddles = {
+      { x = p.x + 48, y = p.y + 92, radius = 34, life = 300, maxLife = 300, isFire = true, isEnemy = true, dmg = 11, tickTimer = 0 },
+    }
+    local s1 = spawner.spawnEnemy(world, worldMod, "MAGMA_SLAG", boss.x - 95, boss.y - 78, { variant = 1, speedMult = 0.04, noSpeedVariance = true })
+    if s1 then s1.emergeTimer = 0; s1.speed = 0.08; s1.baseSpeed = 0.08; s1.slagState = "CHASE"; s1.facing = -1 end
+    local s2 = spawner.spawnEnemy(world, worldMod, "MAGMA_SLAG", boss.x - 60, boss.y + 110, { variant = 2, speedMult = 0.04, noSpeedVariance = true })
+    if s2 then s2.emergeTimer = 0; s2.speed = 0.08; s2.baseSpeed = 0.08; s2.slagState = "CHASE"; s2.facing = -1 end
+    local s3 = spawner.spawnEnemy(world, worldMod, "MAGMA_SLAG", p.x - 96, p.y - 26, { variant = 3, speedMult = 0.04, noSpeedVariance = true })
+    if s3 then
+      s3.emergeTimer = 0; s3.speed = 0.08; s3.baseSpeed = 0.08
+      s3.slagState = "IGNITE"; s3.slagFuseMax = 165; s3.slagFuse = 138; s3.facing = 1
     end
     barks.clear(world)
     world.grid:rebuild(world.enemies)

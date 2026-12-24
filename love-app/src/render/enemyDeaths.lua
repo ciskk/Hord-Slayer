@@ -39,6 +39,7 @@ M.PROFILES = {
   CHAIN_FLAYER      = profile(64,  "metal", "#6b7a8c", 1.8, 0.025, "fall"),
   BASALT_GARGOYLE   = profile(72,  "stone", "#5c6573", 0.7, 0.008, "crumble"),
   VAMPIRE_GARGOYLE  = profile(68,  "stone", "#ff1744", 1.3, 0.018, "crumble"),
+  MAGMA_SLAG        = profile(56,  "ember", "#ff6b35", 1.0, 0.015, "crumble"),
   TOLL_BELLRINGER   = profile(68,  "metal", "#c8962e", 1.8, 0.025, "fall"),
   PLAGUE_APOTHECARY = profile(60,  "slime", "#29c766", 1.8, 0.025, "fall"),
   RUNE_SCRIBE       = profile(66,  "rune",  "#74b9ff", 0.8, 0.0,   "dissolve"),
@@ -76,6 +77,7 @@ local HEAVY_CORPSES = {
   MAIDEN_THORNS = true,
   BASALT_GARGOYLE = true,
   VAMPIRE_GARGOYLE = true,
+  MAGMA_SLAG = true,
   DULLAHAN_VANGUARD = true,
 }
 

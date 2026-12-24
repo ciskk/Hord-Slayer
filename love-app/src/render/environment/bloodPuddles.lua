@@ -85,6 +85,7 @@ local ENEMY_BLOOD_MAP = {
   RUST_COLOSSUS    = { TYPES.MAGMA,   0.15, 0.95, 0   },
   CHAOS_HERALD     = { TYPES.MAGMA,   0.00, 0.85, 0   },
   BOSS_2           = { TYPES.MAGMA,   0.05, 0.95, 0   },
+  MAGMA_SLAG       = { TYPES.MAGMA,   0.08, 0.95, 0   },
 
   -- 5. VOID — Icor do Vazio / Sangue Violeta Abissal
   NECRO            = { TYPES.VOID,    0.05, 0.95, nil },

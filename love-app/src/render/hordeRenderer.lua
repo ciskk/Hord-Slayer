@@ -11,6 +11,7 @@ local deathAnimation = require("src.render.deathAnimation")
 local enemyDecorators = require("src.render.enemyDecorators")
 local enemyDeaths = require("src.render.enemyDeaths")
 local vampireGargoyleRenderer = require("src.render.bosses.vampireGargoyleRenderer")
+local magmaSlagRenderer = require("src.render.bosses.magmaSlagRenderer")
 local arenaObstacles = require("src.world.arenaObstacles")
 local structureRenderer = require("src.render.environment.structureRenderer")
 local mathCore = require("src.core.math")
@@ -2224,7 +2225,7 @@ local function drawEnemyDecorAndQueueBatch(e)
       end
     end
 
-    local skipBatch = (e.baseType == "VAMPIRE_GARGOYLE")
+    local skipBatch = (e.baseType == "VAMPIRE_GARGOYLE" or e.baseType == "MAGMA_SLAG")
 
     if not skipBatch then
       local isFlash = (e.hitFlash or 0) > 0
@@ -2304,6 +2305,8 @@ local function drawEnemyLiveAndOverlay(e)
       drawMinibossLiveLayer(e, fc, liveAlpha)
     elseif e.baseType == "VAMPIRE_GARGOYLE" then
       vampireGargoyleRenderer.draw(e, fc, liveAlpha)
+    elseif e.baseType == "MAGMA_SLAG" then
+      magmaSlagRenderer.draw(e, fc, liveAlpha)
     elseif not (e.baseType == "STALKER" and e.dashState == "aim") then
       drawCommonLiveLayer(e, player, fc, liveAlpha)
     end
@@ -2444,6 +2447,12 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
               prevShader = nil
             end
             vampireGargoyleRenderer.drawDying(de, t, mobAlpha)
+          elseif de.baseType == "MAGMA_SLAG" then
+            if prevShader ~= nil then
+              lg.setShader()
+              prevShader = nil
+            end
+            magmaSlagRenderer.drawDying(de, t, mobAlpha)
           else
             local f, img = resolveDyingFrame(de)
             if f and img then
@@ -3535,7 +3544,7 @@ local function ensureShadowBatches()
 end
 
 -- Batched GPU silhouette shadows for all 25 common mobs & 16 minibosses (caller binds shadow_silhouette.glsl).
-function M.drawSilhouetteShadows(world, cam, frameCount, mobAlpha, skewX, flatY, gargoyleShadowFn)
+function M.drawSilhouetteShadows(world, cam, frameCount, mobAlpha, skewX, flatY, gargoyleShadowFn, slagShadowFn)
   if not initialized then M.init() end
   if not world or (mobAlpha or 1) <= 0.005 then return end
   ensureShadowBatches()
@@ -3568,6 +3577,10 @@ function M.drawSilhouetteShadows(world, cam, frameCount, mobAlpha, skewX, flatY,
             if t == "VAMPIRE_GARGOYLE" then
               if gargoyleShadowFn then
                 gargoyleShadowFn(e, fc, emergeAlpha * mobAlpha)
+              end
+            elseif t == "MAGMA_SLAG" then
+              if slagShadowFn then
+                slagShadowFn(e, fc, emergeAlpha * mobAlpha)
               end
             else
               local er = e.radius or 14
