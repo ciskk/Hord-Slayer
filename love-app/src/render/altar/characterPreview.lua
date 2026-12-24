@@ -153,7 +153,9 @@ local surgeTimer = 0
 local knightCrackData = nil
 local temporaryAttackTimer = 0
 local barbarianThrowTimer = 0
-local BARBARIAN_THROW_FRAMES = 26
+local BARBARIAN_THROW_FRAMES = 58
+local BARBARIAN_RELEASE_P = 0.60
+local barbarianThrowOverrideP = nil
 local barbarianPoseZoom = 1.0
 local barbarianPoseZoomTarget = 1.0
 local snapBarbarianZoom = false
@@ -332,6 +334,7 @@ function M.reset(heroKey)
   surgeTimer = 0
   temporaryAttackTimer = 0
   barbarianThrowTimer = 0
+  barbarianThrowOverrideP = nil
   barbarianPoseZoom = 1.0
   barbarianPoseZoomTarget = 1.0
   snapBarbarianZoom = false
@@ -353,6 +356,7 @@ function M.setHero(heroKey, opts)
     knightCrackData = nil
     temporaryAttackTimer = 0
     barbarianThrowTimer = 0
+    barbarianThrowOverrideP = nil
     barbarianPoseZoom = 1.0
     barbarianPoseZoomTarget = 1.0
     snapBarbarianZoom = false
@@ -365,6 +369,7 @@ function M.setHero(heroKey, opts)
     knightCrackData = nil
     temporaryAttackTimer = 0
     barbarianThrowTimer = 0
+    barbarianThrowOverrideP = nil
     barbarianPoseZoom = 1.0
     barbarianPoseZoomTarget = 1.0
     snapBarbarianZoom = false
@@ -402,6 +407,8 @@ function M.triggerAttack(noAudio)
   end
   if currentHeroKey == "BARBARIAN" then
     barbarianThrowTimer = BARBARIAN_THROW_FRAMES
+    barbarianThrowOverrideP = nil
+    previewAxeAngle = 0
   end
   if not noAudio then
     local sfxMap = {
@@ -422,6 +429,7 @@ function M.setPose(mode, opts)
     knightCrackData = nil
     if currentHeroKey == "BARBARIAN" then
       barbarianThrowTimer = opts.frame and 0 or BARBARIAN_THROW_FRAMES
+      barbarianThrowOverrideP = nil
     end
     if not opts.noAudio and not opts.silent then
       M.triggerAttack(false)
@@ -450,6 +458,13 @@ end
 function M.setParallax(nx, ny)
   targetParallaxX = math_max(-1, math_min(1, nx or 0))
   targetParallaxY = math_max(-1, math_min(1, ny or 0))
+end
+
+function M.setBarbarianThrowProgress(p)
+  barbarianThrowOverrideP = p
+  if p ~= nil and p < BARBARIAN_RELEASE_P then
+    previewAxeAngle = 0
+  end
 end
 
 function M.setDeterministicTime(timeSec, poseFrame)
@@ -491,8 +506,16 @@ function M.update(dt)
 
   local isCombatActive = (currentPose == "combat" or temporaryAttackTimer > 0)
   if currentHeroKey == "BARBARIAN" and (isCombatActive or currentPose == "skill") then
-    local berserk = (currentPose == "skill") and math_max(0, kragdorUlt.CFG.duration - previewSkillAge) or 0
-    previewAxeAngle = (previewAxeAngle + AXE_SPIN_DIRECTION * getAxeSpinSpeed(berserk) * dt60) % TAU
+    local holdForDraw = (currentPose == "combat") and (
+      (barbarianThrowOverrideP ~= nil and barbarianThrowOverrideP < BARBARIAN_RELEASE_P)
+      or (barbarianThrowTimer > 0 and (1 - barbarianThrowTimer / BARBARIAN_THROW_FRAMES) < BARBARIAN_RELEASE_P)
+    )
+    if holdForDraw then
+      previewAxeAngle = 0
+    else
+      local berserk = (currentPose == "skill") and math_max(0, kragdorUlt.CFG.duration - previewSkillAge) or 0
+      previewAxeAngle = (previewAxeAngle + AXE_SPIN_DIRECTION * getAxeSpinSpeed(berserk) * dt60) % TAU
+    end
   end
 
   if isCombatActive then
@@ -1107,10 +1130,22 @@ function M.draw(x, y, w, h, opts)
   local fgCY = centerY + fgOffY + shakeY
   local fgFootY = footY + fgOffY + shakeY
 
+  local activeThrowP = nil
+  if activeHero == "BARBARIAN" and effectivePose == "combat" then
+    if opts.attackFrameOverride ~= nil then
+      activeThrowP = math_min(1, atkT / 42)
+    elseif barbarianThrowOverrideP ~= nil then
+      activeThrowP = barbarianThrowOverrideP
+    elseif barbarianThrowTimer > 0 then
+      activeThrowP = 1 - (barbarianThrowTimer / BARBARIAN_THROW_FRAMES)
+    end
+  end
+
   local availStageH = math_max(120, h - (opts.bottomReserve or 0) - (isMobile and (opts.topReserve or 0) or 0))
   local isOverrideDraw = (opts.heroKeyOverride ~= nil or opts.poseOverride ~= nil)
   local poseZoom = 1.0
-  if activeHero == "BARBARIAN" and effectivePose ~= "idle" then
+  local waitForZoom = (activeHero == "BARBARIAN" and effectivePose == "combat" and activeThrowP ~= nil and activeThrowP < 0.36)
+  if activeHero == "BARBARIAN" and effectivePose ~= "idle" and not waitForZoom then
     local baseScale = heroScale * (opts.cameraScale or 1.0)
     local fitScale = math_min((w * 0.47) / 52.5, (availStageH * 0.46) / 52.5)
     local targetZoom = math_min(1.0, math_max(0.42, fitScale / math_max(0.5, baseScale)))
@@ -1269,14 +1304,7 @@ function M.draw(x, y, w, h, opts)
         vg.pop()
       end
 
-      local barbThrowP = nil
-      if activeHero == "BARBARIAN" and effectivePose == "combat" then
-        if opts.attackFrameOverride ~= nil then
-          barbThrowP = math_min(1, atkT / 42)
-        elseif barbarianThrowTimer > 0 then
-          barbThrowP = 1 - (barbarianThrowTimer / BARBARIAN_THROW_FRAMES)
-        end
-      end
+      local barbThrowP = activeThrowP
       local barbAxeAngle = (opts.axeAngleOverride ~= nil) and opts.axeAngleOverride or previewAxeAngle
 
       populateAndDrawHero(activeHero, drawX, drawY, facing, scaledHero, effectivePose, atkT, skillAge, t, 1.0, 1, 1, 0, barbThrowP, barbAxeAngle)
@@ -1295,15 +1323,22 @@ function M.draw(x, y, w, h, opts)
         vg.setIdentity()
         ignisUlt.drawSolarBeam(bx, by, (facing >= 0) and 0 or math_pi, beamLen, beamHW, openScale, t, false)
         vg.pop()
-      elseif activeHero == "BARBARIAN" and effectivePose ~= "idle" and not (barbThrowP ~= nil and barbThrowP < 0.34) then
-        -- 1:1 gameplay-proportioned Skeggöx in crisp direct-vector mode (also works inside monochrome locked pass!)
+      elseif activeHero == "BARBARIAN" and effectivePose ~= "idle" and not (barbThrowP ~= nil and barbThrowP < BARBARIAN_RELEASE_P) then
+        -- 1:1 gameplay-proportioned Skeggöx in crisp direct-vector mode (spirals smoothly from hand on release!)
         local bobFactor = (effectivePose == "combat") and 1.2 or 1.0
         local breathBob = math_sin(t * 0.06) * 2.8 * bobFactor
         local orbitCY = drawY + breathBob - math_floor(2 * scaledHero + 0.5)
         local berserk = (effectivePose == "skill") and math_max(1, kragdorUlt.CFG.duration - skillAge) or 0
         local charDef = heroIndex.getCharacter("BARBARIAN")
         local axeScl = scaledHero * 0.92
-        local orbitR = math_min(w * 0.48 - axeScl * 13.5, math_max(28, scaledHero * 38.5))
+        local fullOrbitR = math_min(w * 0.48 - axeScl * 13.5, math_max(28, scaledHero * 38.5))
+        local orbitR = fullOrbitR
+        if barbThrowP ~= nil and barbThrowP >= BARBARIAN_RELEASE_P and barbThrowP < 0.86 then
+          local spU = (barbThrowP - BARBARIAN_RELEASE_P) / (0.86 - BARBARIAN_RELEASE_P)
+          local spE = 1 - (1 - spU) ^ 3
+          local handR = math_min(fullOrbitR, scaledHero * 26.5)
+          orbitR = handR + (fullOrbitR - handR) * spE
+        end
         vg.push()
         vg.setIdentity()
         kragdorAxes.draw({

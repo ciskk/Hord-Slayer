@@ -65,6 +65,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_home_settings_desktop",
   "v1_home_settings_mobile",
   "v1_altar_kragdor_attack",
+  "v1_altar_kragdor_draw",
   "v1_altar_kragdor_power",
   "v1_altar_kragdor_mobile",
 }
@@ -325,6 +326,20 @@ function qa.setupParityScene(scene, deps)
     charSelectScreen.closeLockedHeroModal()
     charSelectScreen.setSelectedHeroKey("BARBARIAN", { silent = true, noAudio = true })
     charSelectScreen.setPoseMode("combat", { noAudio = true, silent = true, frame = 24 })
+    charSelectScreen.setDeterministicStageTime(1.1, 24)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_kragdor_draw" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("BARBARIAN", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("combat", { noAudio = true, silent = true, frame = 24 })
+    charSelectScreen.getStagePreview().setBarbarianThrowProgress(0.45)
     charSelectScreen.setDeterministicStageTime(1.1, 24)
     deps.setUiScreen("CHAR_SELECT")
     return true
