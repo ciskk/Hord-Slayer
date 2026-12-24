@@ -5,7 +5,6 @@ local valeriaUlt = require("src.render.valeriaUlt")
 
 local math_sin = math.sin
 local math_cos = math.cos
-local math_atan2 = math.atan2
 local math_abs = math.abs
 local math_sqrt = math.sqrt
 local math_min = math.min
@@ -17,7 +16,6 @@ local M = {}
 
 -- Pre-allocated scratch buffers (zero per-frame allocations)
 local armSegPts = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
-local braidPts = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
 local animOut = {}
 local flaskOptsScratch = {}
 
@@ -377,47 +375,6 @@ local function evalValeriaThrow(opts, state, isThrowing, isOvercharged, isMoving
   return out
 end
 
-local function drawBraidSegment(x0, y0, x1, y1, w0, w1, hairBase, hairMid, hairHigh)
-  local dx, dy = x1 - x0, y1 - y0
-  local len = math_sqrt(dx * dx + dy * dy)
-  if len < 0.25 then return end
-  local nx, ny = -dy / len, dx / len
-  armSegPts[1][1], armSegPts[1][2] = x0 + nx * w0, y0 + ny * w0
-  armSegPts[2][1], armSegPts[2][2] = x1 + nx * w1, y1 + ny * w1
-  armSegPts[3][1], armSegPts[3][2] = x1 - nx * w1, y1 - ny * w1
-  armSegPts[4][1], armSegPts[4][2] = x0 - nx * w0, y0 - ny * w0
-  vg.setFillColor(hairBase)
-  vg.fillPolygon(armSegPts)
-
-  armSegPts[1][1], armSegPts[1][2] = x0 - nx * (w0 * 0.85), y0 - ny * (w0 * 0.85)
-  armSegPts[2][1], armSegPts[2][2] = x1 - nx * (w1 * 0.85), y1 - ny * (w1 * 0.85)
-  armSegPts[3][1], armSegPts[3][2] = x1 + nx * (w1 * 0.1), y1 + ny * (w1 * 0.1)
-  armSegPts[4][1], armSegPts[4][2] = x0 + nx * (w0 * 0.1), y0 + ny * (w0 * 0.1)
-  vg.setFillColor(hairMid)
-  vg.fillPolygon(armSegPts)
-
-  vg.setStrokeColor(hairHigh)
-  vg.setLineWidth(0.45)
-  vg.beginPath()
-  vg.moveTo(x0 - nx * (w0 * 0.35), y0 - ny * (w0 * 0.35))
-  vg.lineTo(x1 - nx * (w1 * 0.35), y1 - ny * (w1 * 0.35))
-  vg.stroke()
-end
-
-local function drawBrassBraidRing(cx, cy, ang, halfW, brassCol, brassBright, brassDark)
-  vg.push()
-  vg.translate(cx, cy)
-  vg.rotate(ang)
-  vg.setFillColor(brassCol)
-  vg.fillRect(-0.85, -halfW, 1.7, halfW * 2)
-  vg.setFillColor(brassBright)
-  vg.fillRect(-0.55, -halfW * 0.78, 0.85, halfW * 0.9)
-  vg.setStrokeColor(brassDark)
-  vg.setLineWidth(0.35)
-  vg.strokeRect(-0.85, -halfW, 1.7, halfW * 2)
-  vg.pop()
-end
-
 function M.draw(charDef, state, opts)
   opts = opts or {}
   state = state or {}
@@ -459,7 +416,7 @@ function M.draw(charDef, state, opts)
   local reagentPurple = cCol.reagentPurple or "#8e44ad"
   local reagentAmber = cCol.reagentAmber or "#f39c12"
 
-  local hairSway = isMoving and (math_sin(walkCycle) * 3.8) or (math_sin(tFrame * 0.08) * 1.4)
+  local napeSway = (isMoving and math_sin(walkCycle) * 0.55 or 0) + math_sin(tFrame * 0.08) * 0.35
   local coatSway = isMoving and (math_sin(walkCycle * 1.1) * 3.0) or (math_sin(tFrame * 0.07) * 1.2)
   local isOvercharged = isAlchemistSkill or (alchemistSkillTimer > 0)
   local pressure = valeriaUlt.getValeriaPressure(alchemistSkillTimer, isAlchemistSkill)
@@ -857,12 +814,45 @@ function M.draw(charDef, state, opts)
   vg.setFillColor("#f2a6ac")
   vg.fillRect(3.5, -7.1 + bob, 0.55, 0.18)
 
-  -- 9. Violet Hair, Sculpted Bangs & Parametric Braid (DRAWN BEFORE GOGGLES!)
+  -- 9. Violet Hair, Sculpted Bangs & Short Cropped Nape (clear of dorsal alembic tank)
   vg.setFillColor(hairBase)
   vg.beginPath()
   vg.arc(0.2, -11.4 + bob, 5.9, math_pi * 0.92, math_pi * 1.98, false, 18)
   vg.closePath()
   vg.fill()
+
+  -- Short back-of-head & nape cut (minimal sway, stays above collar & clear of alembic tank)
+  vg.setFillColor(hairBase)
+  vg.beginPath()
+  vg.moveTo(-5.7, -11.8 + bob)
+  vg.quadraticCurveTo(-6.3 - napeSway * 0.4, -8.8 + bob, -5.8 - napeSway * 0.6, -6.0 + bob)
+  vg.lineTo(-3.6 - napeSway * 0.2, -5.7 + bob)
+  vg.lineTo(-3.2, -11.0 + bob)
+  vg.closePath()
+  vg.fill()
+
+  vg.setFillColor(hairMid)
+  vg.beginPath()
+  vg.moveTo(-5.3, -11.4 + bob)
+  vg.quadraticCurveTo(-5.6 - napeSway * 0.3, -8.8 + bob, -5.1 - napeSway * 0.45, -6.6 + bob)
+  vg.lineTo(-3.7, -6.3 + bob)
+  vg.lineTo(-3.4, -10.8 + bob)
+  vg.closePath()
+  vg.fill()
+
+  -- Subtle tapered nape tip & rim highlight
+  vg.setFillColor(hairBase)
+  vg.fillPolygon({
+    { -5.6 - napeSway * 0.4, -7.2 + bob },
+    { -6.1 - napeSway * 0.7, -5.8 + bob },
+    { -4.4 - napeSway * 0.25, -6.3 + bob }
+  })
+  vg.setStrokeColor(hairHigh)
+  vg.setLineWidth(0.55)
+  vg.beginPath()
+  vg.moveTo(-5.3, -10.8 + bob)
+  vg.lineTo(-5.4 - napeSway * 0.4, -7.2 + bob)
+  vg.stroke()
 
   -- Cheek-framing lock
   vg.setFillColor(hairMid)
@@ -881,31 +871,6 @@ function M.draw(charDef, state, opts)
   vg.fillPolygon({ { 0.4, -15.0 + bob }, { 3.5, -14.2 + bob }, { 2.2, -11.6 + bob } })
   vg.setFillColor(hairHigh)
   vg.fillPolygon({ { 2.5, -14.5 + bob }, { 5.2, -13.0 + bob }, { 4.1, -11.4 + bob } })
-
-  -- Parametric braid anchored directly on hairline with rings locked on vertices (zero floating squares!)
-  braidPts[1][1], braidPts[1][2] = -5.0, -12.0 + bob
-  braidPts[2][1], braidPts[2][2] = -9.6 - hairSway * 0.45, -8.4 + bob + hairSway * 0.28
-  braidPts[3][1], braidPts[3][2] = -13.4 - hairSway * 0.85, -2.0 + bob + hairSway * 0.52
-  braidPts[4][1], braidPts[4][2] = -15.8 - hairSway * 1.15, 4.6 + bob + hairSway * 0.82
-
-  drawBraidSegment(braidPts[1][1], braidPts[1][2], braidPts[2][1], braidPts[2][2], 2.35, 1.95, hairBase, hairMid, hairHigh)
-  drawBraidSegment(braidPts[2][1], braidPts[2][2], braidPts[3][1], braidPts[3][2], 1.95, 1.55, hairBase, hairMid, hairHigh)
-  drawBraidSegment(braidPts[3][1], braidPts[3][2], braidPts[4][1], braidPts[4][2], 1.55, 0.72, hairBase, hairMid, hairHigh)
-
-  -- Hair clasp at nape + perpendicular brass rings locked directly on (bx1,by1), (bx2,by2) + finial at (bx3,by3)
-  drawBrassBraidRing(braidPts[1][1], braidPts[1][2], 0.65, 2.2, brassCol, brassBright, brassDark)
-  local ang1 = math_atan2(braidPts[3][2] - braidPts[1][2], braidPts[3][1] - braidPts[1][1])
-  drawBrassBraidRing(braidPts[2][1], braidPts[2][2], ang1, 1.95, brassCol, brassBright, brassDark)
-  local ang2 = math_atan2(braidPts[4][2] - braidPts[2][2], braidPts[4][1] - braidPts[2][1])
-  drawBrassBraidRing(braidPts[3][1], braidPts[3][2], ang2, 1.55, brassCol, brassBright, brassDark)
-  -- Pointed brass braid finial
-  local tipAng = math_atan2(braidPts[4][2] - braidPts[3][2], braidPts[4][1] - braidPts[3][1])
-  vg.push()
-  vg.translate(braidPts[4][1], braidPts[4][2])
-  vg.rotate(tipAng)
-  vg.setFillColor(brassBright)
-  vg.fillPolygon({ { -0.8, -0.95 }, { 1.6, 0 }, { -0.8, 0.95 } })
-  vg.pop()
 
   -- 10. Iconic Steampunk Alchemist Goggles (DRAWN ON TOP OF HAIR — 100% visible!)
   mat.skinLine({ { -5.3, -12.6 + bob }, { 2.8, -13.6 + bob } }, "#3d271d", 1.55)
