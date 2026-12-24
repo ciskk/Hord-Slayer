@@ -1,5 +1,6 @@
 -- Player Renderer: Auras, cached 128x128 Orbital Tomes, Kragdor Spinning Axes, Roar Ring, and Hero Model wrapper.
 local vg = require("src.render.vg")
+local graphicsQuality = require("src.core.graphicsQuality")
 local heroIndex = require("src.render.heroes.index")
 local kragdorAxes = require("src.render.kragdorAxes")
 local kragdorUlt = require("src.render.kragdorUlt")
@@ -364,6 +365,7 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
   hs.y = player.y
   hs.facing = player.facing or 1
   hs.showDorsalAxe = false
+  hs.showShadow = graphicsQuality.isMobShadowsEnabled()
   hs.scale = 1
   hs.isDying = deadOrDying
   hs.fallProgress = fp

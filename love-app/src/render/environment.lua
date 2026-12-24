@@ -55,6 +55,7 @@ function environment.updateBloodSplats(dt)
 end
 
 function environment.addBloodSplat(x, y, color, activeBoss, opts)
+  if not graphicsQuality.isBloodPuddlesEnabled() then return end
   if currentTheme == "ABYSS" then return end
   if activeBoss and (activeBoss.isFinalBoss or activeBoss.arenaCenterX ~= nil) then
     return
@@ -273,7 +274,7 @@ function environment.render(cam, tFrame, player, activeBoss)
   end
   naturalTerrain.endFrame()
 
-  if bloodPuddles.getCount() > 0 and not (currentTheme == "ABYSS" and transitionProgress >= 1) then
+  if graphicsQuality.isBloodPuddlesEnabled() and bloodPuddles.getCount() > 0 and not (currentTheme == "ABYSS" and transitionProgress >= 1) then
     local alphaMul = (currentTheme == "ABYSS" and transitionProgress < 1) and (1 - t) or 1
     bloodPuddles.render(cam, alphaMul)
   end

@@ -1774,6 +1774,12 @@ local function runUnitAssertions()
     and (graphicsQuality.isDynamicLightingEnabled() == false)
     and (graphicsQuality.isStasisBlurEnabled() == false)
     and (graphicsQuality.getResolution() == "native")
+  environment.clearBloodSplats()
+  environment.addBloodSplat(0, 0, nil, nil, { baseType = "ZOMBIE" })
+  local lowNoBloodOk = (environment.getBloodSplatCount() == 0)
+  postfx.onLowMemory()
+  local lowCapPause = postfx.beginWorldCapture(1280, 720, true)
+  local lowNoBlurOk = (lowCapPause == false) and (postfx.hasBlurCanvas() == false)
   graphicsQuality.setVisualQuality("high")
   local highModeOk = (graphicsQuality.isBloodPuddlesEnabled() == true)
     and (graphicsQuality.getShadowMode() == "silhouette")
@@ -1785,7 +1791,9 @@ local function runUnitAssertions()
     and (graphicsQuality.getVisualQuality() == "high")
   graphicsQuality.setResolution("native")
   graphicsQuality.setVisualQuality("medium")
-  local deathQualOk = (dqW.isGameOver == true) and lowModeOk and highModeOk and indepOk
+  environment.clearBloodSplats()
+  postfx.onLowMemory()
+  local deathQualOk = (dqW.isGameOver == true) and lowModeOk and lowNoBloodOk and lowNoBlurOk and highModeOk and indepOk
     and (graphicsQuality.isBloodPuddlesEnabled() == true)
     and (graphicsQuality.getShadowMode() == "ellipse")
     and (graphicsQuality.isGodRaysEnabled() == false)
@@ -5128,6 +5136,9 @@ function love.load(args)
     postfx.onLowMemory()
     naturalTerrain.clearCache(nil, true)
     environment.clearStructureCache()
+    if not graphicsQuality.isBloodPuddlesEnabled() then
+      environment.clearBloodSplats()
+    end
   end)
 
   local w, h = love.graphics.getDimensions()
@@ -5372,6 +5383,9 @@ function love.load(args)
   })
 
   if qa.isActive() then
+    if qa.getQualityOverride() then
+      graphicsQuality.setVisualQuality(qa.getQualityOverride())
+    end
     setupQaScene(qa.getScenario())
   else
     uiScreen = "CHAR_SELECT"
@@ -8375,6 +8389,9 @@ function love.draw()
     end
     if captured then
       postfx.endWorldCaptureAndDraw(w, h, stasisPreset)
+    end
+    if stasisPreset ~= nil and not graphicsQuality.isStasisBlurEnabled() then
+      postfx.drawStasisDimFallback(w, h, stasisPreset)
     end
     local isAnyBossDying = (world and world.currentBoss and (world.currentBoss.actionState == "DEATH_COLLAPSE" or world.currentBoss.isDying))
     if (not isAnyBossDying) and world and world.enemies then

@@ -773,7 +773,7 @@ local function buildChunk(theme, cx, cy)
     drawPaving(ox, oy, p)
   end
   drawGroundFeatures(ox, oy, theme, p)
-  if not graphicsQuality.isPerformance() then
+  if graphicsQuality.isSurfaceDetailsEnabled() then
     drawSurfaceDetails(ox, oy, p)
   end
   drawScenery(ox, oy, theme, p)
@@ -897,7 +897,8 @@ function naturalTerrain.warmup(targetTheme, cam)
   local top = math_floor(-halfH / CHUNK) - 1
   local right = math_floor(halfW / CHUNK) + 1
   local bottom = math_floor(halfH / CHUNK) + 1
-  local limit = math_max(CACHE_LIMIT, (right - left + 1) * (bottom - top + 1) * 2 + 16)
+  local baseLimit = graphicsQuality.config().cacheLimit or CACHE_LIMIT
+  local limit = math_max(baseLimit, (right - left + 1) * (bottom - top + 1) * 2 + 16)
 
   for y = -1, 0 do
     for x = -1, 0 do
@@ -966,7 +967,8 @@ function naturalTerrain.prewarmNextThemeStep(theme, cam, budget)
   local top = math_floor(camY / CHUNK)
   local right = math_floor((camX + width) / CHUNK)
   local bottom = math_floor((camY + height) / CHUNK)
-  local limit = math_max(CACHE_LIMIT, (right - left + 1) * (bottom - top + 1) * 2 + 24)
+  local baseLimit = graphicsQuality.config().cacheLimit or CACHE_LIMIT
+  local limit = math_max(baseLimit, (right - left + 1) * (bottom - top + 1) * 2 + 24)
   local built = 0
   local maxBuild = budget or 1
   for y = top, bottom do
@@ -1050,7 +1052,8 @@ function naturalTerrain.render(theme, cam, opts)
   local top = math_floor(camY / CHUNK)
   local right = math_floor((camX + width) / CHUNK)
   local bottom = math_floor((camY + height) / CHUNK)
-  local limit = math_max(CACHE_LIMIT, (right - left + 1) * (bottom - top + 1) * 2 + 16)
+  local baseLimit = graphicsQuality.config().cacheLimit or CACHE_LIMIT
+  local limit = math_max(baseLimit, (right - left + 1) * (bottom - top + 1) * 2 + 16)
   local frameBudget = budgetUnlimited and 1e9 or activeFrameBudget
   local ccx = (left + right) * 0.5
   local ccy = (top + bottom) * 0.5
@@ -1107,7 +1110,7 @@ end
 -- Build/get a single chunk directly (used for QA biome mosaic)
 function naturalTerrain.getSingleChunk(theme, cx, cy)
   theme = naturalTerrain.resolveTheme(theme)
-  return getChunk(theme, cx or 0, cy or 0, CACHE_LIMIT)
+  return getChunk(theme, cx or 0, cy or 0, graphicsQuality.config().cacheLimit or CACHE_LIMIT)
 end
 
 return naturalTerrain

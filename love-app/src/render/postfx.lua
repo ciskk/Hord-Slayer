@@ -56,6 +56,10 @@ function postfx.getCapturePixelDimensions()
   return capturePixelW, capturePixelH
 end
 
+function postfx.hasBlurCanvas()
+  return blurCanvas ~= nil
+end
+
 local function releaseCanvases()
   if sceneCanvas then sceneCanvas:release(); sceneCanvas = nil end
   if blurCanvas then blurCanvas:release(); blurCanvas = nil end
@@ -97,16 +101,16 @@ function postfx.onLowMemory()
 end
 
 function postfx.beginWorldCapture(w, h, forceCapture)
-  forceCapture = (forceCapture ~= false)
+  local needBlur = (forceCapture ~= false) and graphicsQuality.isStasisBlurEnabled()
   local rw, rh, targetDpr, nativeDpr = graphicsQuality.getRenderDimensions(w, h)
   local needsScale = math.abs(targetDpr - nativeDpr) > 0.01
-  if not forceCapture and not needsScale then
+  if not needBlur and not needsScale then
     return false
   end
-  if forceCapture and not ready then
+  if needBlur and not ready then
     return false
   end
-  if not ensureCanvases(rw, rh, forceCapture) then
+  if not ensureCanvases(rw, rh, needBlur) then
     return false
   end
   prevCanvas = love.graphics.getCanvas()
@@ -138,7 +142,7 @@ function postfx.endWorldCaptureAndDraw(w, h, presetName)
   love.graphics.setColor(1, 1, 1, 1)
   love.graphics.setBlendMode("replace", "alphamultiply")
 
-  if presetName == nil then
+  if presetName == nil or not graphicsQuality.isStasisBlurEnabled() then
     love.graphics.setShader()
     love.graphics.draw(sceneCanvas, 0, 0, 0, sx, sy)
   else
@@ -187,6 +191,15 @@ function postfx.endWorldCaptureAndDraw(w, h, presetName)
   love.graphics.setBlendMode("alpha", "alphamultiply")
   love.graphics.setColor(1, 1, 1, 1)
   prevCanvas = nil
+end
+
+function postfx.drawStasisDimFallback(w, h, presetName)
+  if presetName == nil or graphicsQuality.isStasisBlurEnabled() then return end
+  love.graphics.setShader()
+  love.graphics.setBlendMode("alpha", "alphamultiply")
+  love.graphics.setColor(4 / 255, 6 / 255, 14 / 255, 0.32)
+  love.graphics.rectangle("fill", 0, 0, w, h)
+  love.graphics.setColor(1, 1, 1, 1)
 end
 
 function postfx.drawVignette(w, h, intensity)

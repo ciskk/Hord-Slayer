@@ -5,6 +5,7 @@
 local arenaObstacles = require("src.world.arenaObstacles")
 local naturalTerrain = require("src.render.environment.naturalTerrain")
 local vg = require("src.render.vg")
+local graphicsQuality = require("src.core.graphicsQuality")
 local mathCore = require("src.core.math")
 
 local M = {}
@@ -752,7 +753,8 @@ local function getSprite(s, theme, allowBake)
   bakesThisFrame = bakesThisFrame + 1
 
   local p = naturalTerrain.getArenaDef(rTheme) or naturalTerrain.getArenaDef("CEMETERY")
-  local canvas = love.graphics.newCanvas(cw, ch, { msaa = 0, dpiscale = SPRITE_DPI })
+  local dpi = graphicsQuality.isLowQuality() and 1 or SPRITE_DPI
+  local canvas = love.graphics.newCanvas(cw, ch, { msaa = 0, dpiscale = dpi })
   canvas:setFilter("linear", "linear")
 
   local prevCanvas = love.graphics.getCanvas()
@@ -777,7 +779,8 @@ local function getSprite(s, theme, allowBake)
 
   lruStamp = lruStamp + 1
   entry = { key = key, canvas = canvas, ox = ox, oy = oy, w = cw, h = ch, lastUsed = lruStamp, released = false }
-  if #spriteEntries >= CACHE_LIMIT then
+  local cacheLim = graphicsQuality.isLowQuality() and 80 or CACHE_LIMIT
+  if #spriteEntries >= cacheLim then
     local evictIdx = 1
     local oldest = spriteEntries[1].lastUsed
     for i = 2, #spriteEntries do
@@ -867,6 +870,7 @@ end
 -- Ground Contact Shadow Pass (drawn BEFORE blood splats / craters / entities)
 -- ============================================================================
 function M.drawGroundShadows(theme, cam, alphaMul)
+  if not graphicsQuality.isStructureShadowsEnabled() then return end
   if not arenaObstacles.isThemeEnabled(theme) then return end
   local structs, count = arenaObstacles.getVisibleStructures(theme, cam)
   if count <= 0 then return end

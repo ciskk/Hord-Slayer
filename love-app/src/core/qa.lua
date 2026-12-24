@@ -6,6 +6,7 @@ local qa = {}
 local scenario = nil
 local outDir = nil
 local qaCreatureOverride = nil
+local qualityOverride = nil
 local targetW = 1280
 local targetH = 720
 local active = false
@@ -85,6 +86,8 @@ local function parseArgs(args)
       if s then scenario = s end
       local c = v:match("^%-%-qa%-creature=(.+)$")
       if c then qaCreatureOverride = c end
+      local q = v:match("^%-%-quality=(.+)$")
+      if q == "low" or q == "medium" or q == "high" then qualityOverride = q end
       local o = v:match("^%-%-out=(.+)$")
       if o then outDir = o end
       local rw, rh = v:match("^%-%-res=(%d+)x(%d+)$")
@@ -116,6 +119,10 @@ end
 
 function qa.getScenario()
   return scenario
+end
+
+function qa.getQualityOverride()
+  return qualityOverride
 end
 
 function qa.registerChecks(fn)
@@ -176,12 +183,15 @@ function qa.afterDraw()
   local dir = (outDir and outDir ~= "") and outDir or "qa_captures"
   ensureDir(dir)
 
-  local baseName = string.format("%s_%dx%d", scenario, targetW, targetH)
+  local baseName = qualityOverride
+    and string.format("%s_%s_%dx%d", scenario, qualityOverride, targetW, targetH)
+    or string.format("%s_%dx%d", scenario, targetW, targetH)
   local pngPath = dir .. "/" .. baseName .. ".png"
   local reportPath = dir .. "/" .. baseName .. "_report.json"
 
   local report = {
     scenario = scenario,
+    visual_quality = qualityOverride,
     width = w,
     height = h,
     passed = passed,

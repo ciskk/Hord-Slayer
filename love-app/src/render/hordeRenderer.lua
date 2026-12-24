@@ -2377,7 +2377,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
   drawCtx.teleState = teleStateScratch
 
   -- Pass 1A: Gather visible entities & batch grounded contact shadows (1 GPU draw call)
-  local drawShadows = qCfg.enableMobShadows
+  local drawShadows = graphicsQuality.isMobShadowsEnabled()
   shadowBatch:clear()
   for i = 1, #enemies do
     local e = enemies[i]
@@ -2386,7 +2386,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
         visibleList[#visibleList + 1] = e
       elseif not e.isBossSubTarget and e.x >= minX and e.x <= maxX and e.y >= minY and e.y <= maxY then
         visibleList[#visibleList + 1] = e
-        if drawShadows or e.isMiniBoss or e.isElite then
+        if drawShadows then
           local hideStalkerShadow = (e.baseType == "STALKER")
             and (e.stalkerState == "BURROW_SPAWN" or e.stalkerState == "TUNNEL_TELEGRAPH" or e.stalkerState == "TUNNEL_CHASE" or e.dashState == "aim")
           if not hideStalkerShadow then

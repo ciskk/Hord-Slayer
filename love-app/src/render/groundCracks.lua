@@ -1,5 +1,6 @@
 -- Tectonic fissures, consecrated ground cracks, and Roland charge ground FX.
 local vg = require("src.render.vg")
+local graphicsQuality = require("src.core.graphicsQuality")
 local rolandUlt = require("src.render.rolandUlt")
 local ignisUlt = require("src.render.ignisUlt")
 local kaelUlt = require("src.render.kaelUlt")
@@ -70,64 +71,66 @@ local function updateRolandChargeEffects(dt60)
 end
 
 local function drawRolandChargeGround(left, right, top, bottom)
-  for _, mark in ipairs(M.consecratedTrail) do
-    if not left or not (mark.x + 40 < left or mark.x - 40 > right or mark.y + 40 < top or mark.y - 40 > bottom) then
-      local age = 46 - mark.life
-      local alpha = math_min(1, mark.life / 22)
-      vg.push()
-      vg.translate(mark.x, mark.y)
-      vg.rotate(mark.angle)
-      vg.mulAlpha(alpha)
-      vg.setLineJoin("round")
-      vg.setLineCap("round")
+  if graphicsQuality.isGroundCracksEnabled() then
+    for _, mark in ipairs(M.consecratedTrail) do
+      if not left or not (mark.x + 40 < left or mark.x - 40 > right or mark.y + 40 < top or mark.y - 40 > bottom) then
+        local age = 46 - mark.life
+        local alpha = math_min(1, mark.life / 22)
+        vg.push()
+        vg.translate(mark.x, mark.y)
+        vg.rotate(mark.angle)
+        vg.mulAlpha(alpha)
+        vg.setLineJoin("round")
+        vg.setLineCap("round")
 
-      local function buildCrack()
-        vg.beginPath()
-        vg.moveTo(-17, 0)
-        vg.lineTo(-9, -3)
-        vg.lineTo(-2, 2)
-        vg.lineTo(7, -2)
-        vg.lineTo(16, 0)
-        vg.moveTo(-9, -3)
-        vg.lineTo(-5, -9)
-        vg.lineTo(-10, -15)
-        vg.moveTo(7, -2)
-        vg.lineTo(5, 7)
-        vg.lineTo(11, 13)
-      end
-
-      vg.setStrokeColor("rgba(39, 27, 13, 0.65)")
-      vg.setLineWidth(5)
-      buildCrack()
-      vg.stroke()
-
-      vg.setStrokeColor("rgba(239, 178, 51, 0.4)")
-      vg.setLineWidth(3)
-      vg.stroke()
-
-      vg.setStrokeColor("#ffdc83")
-      vg.setLineWidth(1.3)
-      vg.stroke()
-
-      vg.setStrokeColor("#fff4d1")
-      vg.setLineWidth(0.5)
-      vg.stroke()
-
-      if age < 20 then
-        vg.setStrokeColor({ 1, 234 / 255, 178 / 255, 1 - age / 20 })
-        vg.setLineWidth(1)
-        vg.beginPath()
-        for i = 0, 3 do
-          local a = i * math_pi / 2 + 0.4
-          local d = 3 + age * 0.65
-          local px = math_cos(a) * d
-          local py = math_sin(a) * d
-          vg.moveTo(px, py)
-          vg.lineTo(px + math_cos(a) * 2, py + math_sin(a) * 2)
+        local function buildCrack()
+          vg.beginPath()
+          vg.moveTo(-17, 0)
+          vg.lineTo(-9, -3)
+          vg.lineTo(-2, 2)
+          vg.lineTo(7, -2)
+          vg.lineTo(16, 0)
+          vg.moveTo(-9, -3)
+          vg.lineTo(-5, -9)
+          vg.lineTo(-10, -15)
+          vg.moveTo(7, -2)
+          vg.lineTo(5, 7)
+          vg.lineTo(11, 13)
         end
+
+        vg.setStrokeColor("rgba(39, 27, 13, 0.65)")
+        vg.setLineWidth(5)
+        buildCrack()
         vg.stroke()
+
+        vg.setStrokeColor("rgba(239, 178, 51, 0.4)")
+        vg.setLineWidth(3)
+        vg.stroke()
+
+        vg.setStrokeColor("#ffdc83")
+        vg.setLineWidth(1.3)
+        vg.stroke()
+
+        vg.setStrokeColor("#fff4d1")
+        vg.setLineWidth(0.5)
+        vg.stroke()
+
+        if age < 20 then
+          vg.setStrokeColor({ 1, 234 / 255, 178 / 255, 1 - age / 20 })
+          vg.setLineWidth(1)
+          vg.beginPath()
+          for i = 0, 3 do
+            local a = i * math_pi / 2 + 0.4
+            local d = 3 + age * 0.65
+            local px = math_cos(a) * d
+            local py = math_sin(a) * d
+            vg.moveTo(px, py)
+            vg.lineTo(px + math_cos(a) * 2, py + math_sin(a) * 2)
+          end
+          vg.stroke()
+        end
+        vg.pop()
       end
-      vg.pop()
     end
   end
 
@@ -417,6 +420,7 @@ end
 
 function M.drawGroundCraters(viewLeft, viewRight, viewTop, viewBottom)
   drawRolandChargeGround(viewLeft, viewRight, viewTop, viewBottom)
+  if not graphicsQuality.isGroundCracksEnabled() then return end
   for i = 1, #M.groundCraters do
     local c = M.groundCraters[i]
     local reachLen = (c.crackData and c.crackData.reachLength) or c.radius or 60

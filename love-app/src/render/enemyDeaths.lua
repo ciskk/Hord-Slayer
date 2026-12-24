@@ -233,6 +233,7 @@ end
 
 -- Exact 1:1 port of src/render/enemies/deathEffects.js:drawDeathResidue
 function M.drawDeathResidue(de, t, mobAlpha)
+  if not graphicsQuality.isDeathResidueEnabled() then return end
   local lg = love.graphics
   local aMul = mobAlpha or 1.0
   local prof = M.getProfile(de)
