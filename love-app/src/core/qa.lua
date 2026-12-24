@@ -6,6 +6,7 @@ local qa = {}
 local scenario = nil
 local outDir = nil
 local qaCreatureOverride = nil
+local qaFacingOverride = nil
 local qualityOverride = nil
 local targetW = 1280
 local targetH = 720
@@ -94,6 +95,8 @@ local function parseArgs(args)
       if s then scenario = s end
       local c = v:match("^%-%-qa%-creature=(.+)$")
       if c then qaCreatureOverride = c end
+      local fa = v:match("^%-%-qa%-facing=(-?1)$")
+      if fa then qaFacingOverride = tonumber(fa) end
       local q = v:match("^%-%-quality=(.+)$")
       if q == "low" or q == "medium" or q == "high" then qualityOverride = q end
       local o = v:match("^%-%-out=(.+)$")
@@ -445,6 +448,7 @@ function qa.setupParityScene(scene, deps)
       bestiaryScreen.open(scene == "v1_bestiary_locked" and "BOSS_4" or "BOSS_1")
     end
     bestiaryScreen.setDeterministicTime(1.2)
+    if qaFacingOverride then bestiaryScreen.setPreviewFacing(qaFacingOverride) end
     deps.setUiScreen("BESTIARY")
     return true
 

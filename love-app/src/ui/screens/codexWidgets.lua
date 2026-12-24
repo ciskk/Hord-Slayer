@@ -610,6 +610,34 @@ M.drawGothicArches = drawGothicArches
 M.GRAD_CHAMBER_NEBULA = GRAD_CHAMBER_NEBULA
 M.GRAD_CHAMBER_SCRIM = GRAD_CHAMBER_SCRIM
 
+local function applyMockBossPose(boss, tm)
+  if boss.bossId == 2 then
+    local sway = sin(tm * 2.2)
+    local breath = sin(tm * 2.8)
+    boss.waistLean = 0.11 + sway * 0.04
+    boss.bodyLean = boss.waistLean
+    boss.waistTwistX = 3.5 + sway * 2.2
+    boss.hipSway = -2.0 - sway * 2.4
+    boss.shoulderShrug = breath * 2.0
+    boss.headTilt = 0.055 + sin(tm * 2.2 - 0.5) * 0.025
+    boss.coreOpen = 0.78
+    boss.eyeLookX = 0.85
+    boss.eyeLookY = 0.12
+    boss.plateAngle = tm * 0.90
+    if boss.gauntlets then
+      local gl, gr = boss.gauntlets.left, boss.gauntlets.right
+      if gl then
+        gl.x = -76; gl.y = 30; gl.lift = -4 + breath * 3.5
+        gl.rot = 0.12 + sway * 0.05; gl.grip = 0.16; gl.heat = 0.28
+      end
+      if gr then
+        gr.x = 84; gr.y = 22; gr.lift = 6 - breath * 3.5
+        gr.rot = -0.18 + sway * 0.05; gr.grip = 0.44; gr.heat = 0.46
+      end
+    end
+  end
+end
+
 -- Reusable Boss preview renderer for Achievements & Codex chambers
 function M.drawBossChamberPreview(bossId, cx, cy, pw, ph, facing, tm)
   local bId = tonumber(bossId) or 1
@@ -625,6 +653,7 @@ function M.drawBossChamberPreview(bossId, cx, cy, pw, ph, facing, tm)
   boss.x, boss.y, boss.facing = 0, 0, facing or 1
   boss.actionState = "IDLE"
   boss.tFrame = tm * 60
+  applyMockBossPose(boss, tm)
   lg.push()
   lg.translate(cx, cy + offsetY * finalScale)
   lg.scale(finalScale, finalScale)
@@ -931,6 +960,7 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
         boss.x, boss.y, boss.facing = 0, 0, facing
         boss.actionState = "IDLE"
         boss.tFrame = tm * 60
+        applyMockBossPose(boss, tm)
         lg.push()
         lg.translate(cx, cy + offsetY * finalScale)
         lg.scale(finalScale, finalScale)
@@ -1056,9 +1086,10 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
       elseif bId == 4 then offsetY, bScale, bobAmp = -44, 0.66, 3.0 end
       local finalScale = bScale * (ph < 140 and 0.82 or 0.96)
       boss.floatBob = sin(tm * 2.7) * bobAmp
-      boss.x, boss.y, boss.facing = 0, 0, 1
+      boss.x, boss.y, boss.facing = 0, 0, (opts and opts.facing) or 1
       boss.actionState = "IDLE"
       boss.tFrame = tm * 60
+      applyMockBossPose(boss, tm)
       lg.push()
       lg.translate(cx, cy + offsetY * finalScale)
       lg.scale(finalScale, finalScale)

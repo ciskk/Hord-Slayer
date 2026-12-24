@@ -748,7 +748,7 @@ local function drawFloatingPlatesPass(e, bob, fc, isVuln, isEnraged, isP3, isWin
   local st = e.actionState
   local addDist = extraDist or 0
   local rate = isP3 and 0.030 or (isEnraged and 0.022 or 0.015)
-  local baseOrbit = e.plateAngle or (fc * rate)
+  local baseOrbit = (e.plateAngle and e.plateAngle ~= 0) and e.plateAngle or (fc * rate)
 
   for i = 1, #plates do
     local p = plates[i]
@@ -1036,35 +1036,36 @@ local function drawObeliskHead(e, bob, fc, isVuln, isEnraged, isP3, isWindup, is
     end
   end
 
-  -- Left sunlit obelisk wedge face
-  POLY_HEAD_L[1], POLY_HEAD_L[2] = 0, -56
+  -- Left sunlit obelisk wedge face (3/4 perspective facing +x)
+  local ridgeX = 3.5
+  POLY_HEAD_L[1], POLY_HEAD_L[2] = 2.0, -56
   POLY_HEAD_L[3], POLY_HEAD_L[4] = -18, -36
   POLY_HEAD_L[5], POLY_HEAD_L[6] = -17, -6
-  POLY_HEAD_L[7], POLY_HEAD_L[8] = -5, 4
-  POLY_HEAD_L[9], POLY_HEAD_L[10] = 0, 4
-  drawSculptedSlab(POLY_HEAD_L, gr.headL, -18, -56, 0, 4, pal, 2.4, 1, 3, -1, 2.2)
+  POLY_HEAD_L[7], POLY_HEAD_L[8] = -4, 4
+  POLY_HEAD_L[9], POLY_HEAD_L[10] = ridgeX, 4
+  drawSculptedSlab(POLY_HEAD_L, gr.headL, -18, -56, ridgeX, 4, pal, 2.4, 1, 3, -1, 2.2)
 
-  -- Right shadowed obelisk wedge face
-  POLY_HEAD_R[1], POLY_HEAD_R[2] = 0, -56
-  POLY_HEAD_R[3], POLY_HEAD_R[4] = 18, -36
-  POLY_HEAD_R[5], POLY_HEAD_R[6] = 17, -6
-  POLY_HEAD_R[7], POLY_HEAD_R[8] = 5, 4
-  POLY_HEAD_R[9], POLY_HEAD_R[10] = 0, 4
-  drawSculptedSlab(POLY_HEAD_R, gr.headR, 0, -56, 18, 4, pal, 2.4, nil, nil, 1, 2.2)
+  -- Right shadowed obelisk wedge face (foreshortened)
+  POLY_HEAD_R[1], POLY_HEAD_R[2] = 2.0, -56
+  POLY_HEAD_R[3], POLY_HEAD_R[4] = 16.5, -35
+  POLY_HEAD_R[5], POLY_HEAD_R[6] = 15.8, -6
+  POLY_HEAD_R[7], POLY_HEAD_R[8] = 7, 4
+  POLY_HEAD_R[9], POLY_HEAD_R[10] = ridgeX, 4
+  drawSculptedSlab(POLY_HEAD_R, gr.headR, 2.0, -56, 16.5, 4, pal, 2.4, nil, nil, 1, 2.2)
 
   -- Sharp upper crown highlight rim
   vg.setStrokeColor(pal.rim); vg.setLineWidth(1.5)
-  vg.beginPath(); vg.moveTo(-16, -36); vg.lineTo(0, -54); vg.stroke()
+  vg.beginPath(); vg.moveTo(-16, -36); vg.lineTo(2.0, -54); vg.stroke()
 
   -- P2/P3 angled cheek heat cracks
   if not isVuln and (isEnraged or isP3) then
     vg.setStrokeColor(pal.glow); vg.setLineWidth(1.4)
     vg.beginPath()
-    vg.moveTo(-14, -20); vg.lineTo(-7, -14)
-    vg.moveTo(14, -20); vg.lineTo(7, -14)
+    vg.moveTo(-14, -20); vg.lineTo(-4, -14)
+    vg.moveTo(14, -20); vg.lineTo(9, -14)
     if isP3 then
-      vg.moveTo(-13, -34); vg.lineTo(-6, -28)
-      vg.moveTo(13, -34); vg.lineTo(6, -28)
+      vg.moveTo(-13, -34); vg.lineTo(-4, -28)
+      vg.moveTo(13, -34); vg.lineTo(9, -28)
     end
     vg.stroke()
   end
@@ -1073,15 +1074,16 @@ local function drawObeliskHead(e, bob, fc, isVuln, isEnraged, isP3, isWindup, is
   if not isVuln then
     local slitPulse = sin(fc * (isP3 and 0.25 or 0.14))
     vg.setStrokeColor(pal.seam); vg.setLineWidth(4.8 + slitPulse * 0.9)
-    vg.beginPath(); vg.moveTo(0, -51); vg.lineTo(0, 2); vg.stroke()
+    vg.beginPath(); vg.moveTo(2.3, -51); vg.lineTo(ridgeX, 2); vg.stroke()
     vg.setStrokeColor(pal.glow); vg.setLineWidth(2.6 + slitPulse * 0.5); vg.stroke()
     vg.setStrokeColor(pal.core); vg.setLineWidth(1.2); vg.stroke()
   else
     vg.setStrokeColor(pal.seam); vg.setLineWidth(2.0)
-    vg.beginPath(); vg.moveTo(0, -50); vg.lineTo(0, 1); vg.stroke()
+    vg.beginPath(); vg.moveTo(2.3, -50); vg.lineTo(ridgeX, 1); vg.stroke()
   end
 
-  -- Cyclopean Furnace Eye centered on obelisk (y = -27 relative to neck -> -57 world)
+  -- Cyclopean Furnace Eye centered on obelisk slit (3/4 shifted toward facing)
+  local eyeX = 3.2
   local eyeY = -27
   local openAmt = clamp01(e.coreOpen or (isVuln and 1.0 or (isP3 and 0.95 or ((isWindup or isChanneling) and 0.92 or 0.72))))
   local eyeR = (isWindup or isChanneling) and 8.8 or (isP3 and 8.5 or 7.6)
@@ -1089,27 +1091,27 @@ local function drawObeliskHead(e, bob, fc, isVuln, isEnraged, isP3, isWindup, is
   local lookY = (e.eyeLookY or 0) * 2.0
 
   -- Excavated dark obsidian ring socket
-  vg.setFillColor(pal.ink); vg.fillCircle(0, eyeY, eyeR + 2.8, 18)
-  vg.setStrokeColor(pal.rim); vg.setLineWidth(1.0); vg.strokeCircle(0, eyeY, eyeR + 1.8, 18)
+  vg.setFillColor(pal.ink); vg.fillCircle(eyeX, eyeY, eyeR + 2.8, 18)
+  vg.setStrokeColor(pal.rim); vg.setLineWidth(1.0); vg.strokeCircle(eyeX, eyeY, eyeR + 1.8, 18)
 
   -- Molten iris glow
-  vg.setFillGradient(setRad(gr.eye, lookX * 0.4, eyeY + lookY * 0.4, 1, 0, eyeY, eyeR))
-  vg.fillCircle(0, eyeY, eyeR, 18); vg.setFillGradient(nil)
+  vg.setFillGradient(setRad(gr.eye, eyeX + lookX * 0.4, eyeY + lookY * 0.4, 1, eyeX, eyeY, eyeR))
+  vg.fillCircle(eyeX, eyeY, eyeR, 18); vg.setFillGradient(nil)
 
   -- Sharp vertical pupil tracking player + crisp glint
   if not isVuln then
     local pH = max(2.5, eyeR * (0.45 + openAmt * 0.35))
-    vg.setFillColor("#140406"); vg.fillEllipse(lookX, eyeY + lookY, 1.5, pH, 0, 10)
-    vg.setFillColor("#fffbe6"); vg.fillCircle(lookX + 1.9, eyeY + lookY - eyeR * 0.32, 1.45, 8)
+    vg.setFillColor("#140406"); vg.fillEllipse(eyeX + lookX, eyeY + lookY, 1.5, pH, 0, 10)
+    vg.setFillColor("#fffbe6"); vg.fillCircle(eyeX + lookX + 1.9, eyeY + lookY - eyeR * 0.32, 1.45, 8)
   end
 
   -- Subtle curved top brow stone ridge (never covers eye)
   local lidDrop = (1.0 - openAmt) * 2.8
   vg.setFillColor(pal.dark)
   vg.beginPath()
-  vg.moveTo(-eyeR - 2, eyeY - eyeR + 1.2 + lidDrop)
-  vg.quadraticCurveTo(0, eyeY - eyeR - 2.6, eyeR + 2, eyeY - eyeR + 1.2 + lidDrop)
-  vg.quadraticCurveTo(0, eyeY - eyeR + 2.4 + lidDrop, -eyeR - 2, eyeY - eyeR + 1.2 + lidDrop)
+  vg.moveTo(eyeX - eyeR - 2, eyeY - eyeR + 1.2 + lidDrop)
+  vg.quadraticCurveTo(eyeX, eyeY - eyeR - 2.6, eyeX + eyeR + 2, eyeY - eyeR + 1.2 + lidDrop)
+  vg.quadraticCurveTo(eyeX, eyeY - eyeR + 2.4 + lidDrop, eyeX - eyeR - 2, eyeY - eyeR + 1.2 + lidDrop)
   vg.closePath(); vg.fill()
   vg.setStrokeColor(pal.ink); vg.setLineWidth(1.2); vg.stroke()
 

@@ -214,6 +214,10 @@ function M.setCategory(cat)
   scrollToSelected = true
 end
 
+function M.setPreviewFacing(f)
+  previewFacing = (f == -1) and -1 or 1
+end
+
 function M.update(dt)
   if deterministicTime == nil then
     clock = clock + dt
@@ -707,7 +711,7 @@ local function drawDesktopLayout(viewW, viewH)
 
         local hy1, hy2 = max(ly, ry), min(ly + lh, ry + rowH)
         local hit = (hy2 > hy1) and widgets.registerRect("best_row_" .. e.id, lx, hy1, cardW, hy2 - hy1, function()
-          if listDragMoved <= 10 then
+          if pointerDragMoved <= 10 then
             if selectedId ~= e.id then
               selectedId = e.id
               resetPreviewTransforms()
@@ -918,16 +922,17 @@ local function drawDesktopLayout(viewW, viewH)
       local zoomX = dx + dw - sc(12) - zoomW
       local flipX = zoomX - sc(6) - flipW
 
+      local fAct = (previewFacing == -1)
       local flipHit = widgets.registerRect("best_flip", flipX, ctlY, flipW, ctlH, function()
         previewFacing = -previewFacing
         audio.play("click", 0.45, { noJitter = true })
       end)
-      lg.setColor(flipHit.hovered and 20/255 or 8/255, flipHit.hovered and 32/255 or 14/255, flipHit.hovered and 52/255 or 26/255, 0.86)
+      lg.setColor(fAct and archCol[1] * 0.25 or (flipHit.hovered and 20/255 or 8/255), fAct and archCol[2] * 0.25 or (flipHit.hovered and 32/255 or 14/255), fAct and archCol[3] * 0.25 or (flipHit.hovered and 52/255 or 26/255), fAct and 0.88 or 0.86)
       theme.drawChamferRect("fill", flipX, ctlY, flipW, ctlH, sc(4))
-      lg.setColor(flipHit.hovered and archCol[1] or 1, flipHit.hovered and archCol[2] or 1, flipHit.hovered and archCol[3] or 1, flipHit.hovered and 0.85 or 0.22)
+      lg.setColor((fAct or flipHit.hovered) and archCol[1] or 1, (fAct or flipHit.hovered) and archCol[2] or 1, (fAct or flipHit.hovered) and archCol[3] or 1, flipHit.hovered and 0.85 or (fAct and 0.78 or 0.22))
       theme.drawChamferRect("line", flipX, ctlY, flipW, ctlH, sc(4))
-      vectorIcons.drawNavIcon("pose_rotate", flipX + sc(12), ctlY + ctlH * 0.5, sc(11), flipHit.hovered and { 1, 1, 1 } or COL_SLATE, 1)
-      lg.setFont(ctlF); lg.setColor(flipHit.hovered and 1 or COL_SLATE[1], flipHit.hovered and 1 or COL_SLATE[2], flipHit.hovered and 1 or COL_SLATE[3], 1)
+      vectorIcons.drawNavIcon("pose_rotate", flipX + sc(12), ctlY + ctlH * 0.5, sc(11), (fAct or flipHit.hovered) and { 1, 1, 1 } or COL_SLATE, 1)
+      lg.setFont(ctlF); lg.setColor((fAct or flipHit.hovered) and 1 or COL_SLATE[1], (fAct or flipHit.hovered) and 1 or COL_SLATE[2], (fAct or flipHit.hovered) and 1 or COL_SLATE[3], 1)
       lg.print(flipLbl, flipX + sc(22), ctlY + (ctlH - ctlF:getHeight()) * 0.5)
 
       local zoomHit = widgets.registerRect("best_zoom", zoomX, ctlY, zoomW, ctlH, function()
@@ -1580,18 +1585,19 @@ local function drawMobileLayout(viewW, viewH)
       local flipX = zoomX - sc(5) - flipW
       local ctlVisible = (ctlY >= dosY and ctlY + ctlH <= dosY + dosH)
 
+      local fAct = (previewFacing == -1)
       local flipHit = ctlVisible and widgets.registerRect("best_flip", flipX, ctlY, flipW, ctlH, function()
         if pointerDragMoved <= 10 then
           previewFacing = -previewFacing
           audio.play("click", 0.45, { noJitter = true })
         end
       end) or { hovered = false }
-      lg.setColor(flipHit.hovered and 20/255 or 8/255, flipHit.hovered and 32/255 or 14/255, flipHit.hovered and 52/255 or 26/255, 0.86)
+      lg.setColor(fAct and archCol[1] * 0.25 or (flipHit.hovered and 20/255 or 8/255), fAct and archCol[2] * 0.25 or (flipHit.hovered and 32/255 or 14/255), fAct and archCol[3] * 0.25 or (flipHit.hovered and 52/255 or 26/255), fAct and 0.88 or 0.86)
       theme.drawChamferRect("fill", flipX, ctlY, flipW, ctlH, sc(4))
-      lg.setColor(flipHit.hovered and archCol[1] or 1, flipHit.hovered and archCol[2] or 1, flipHit.hovered and archCol[3] or 1, flipHit.hovered and 0.85 or 0.24)
+      lg.setColor((fAct or flipHit.hovered) and archCol[1] or 1, (fAct or flipHit.hovered) and archCol[2] or 1, (fAct or flipHit.hovered) and archCol[3] or 1, flipHit.hovered and 0.85 or (fAct and 0.78 or 0.24))
       theme.drawChamferRect("line", flipX, ctlY, flipW, ctlH, sc(4))
-      vectorIcons.drawNavIcon("pose_rotate", flipX + sc(10), ctlY + ctlH * 0.5, sc(9.5), flipHit.hovered and { 1, 1, 1 } or COL_SLATE, 1)
-      lg.setFont(ctlF); lg.setColor(flipHit.hovered and 1 or COL_SLATE[1], flipHit.hovered and 1 or COL_SLATE[2], flipHit.hovered and 1 or COL_SLATE[3], 1)
+      vectorIcons.drawNavIcon("pose_rotate", flipX + sc(10), ctlY + ctlH * 0.5, sc(9.5), (fAct or flipHit.hovered) and { 1, 1, 1 } or COL_SLATE, 1)
+      lg.setFont(ctlF); lg.setColor((fAct or flipHit.hovered) and 1 or COL_SLATE[1], (fAct or flipHit.hovered) and 1 or COL_SLATE[2], (fAct or flipHit.hovered) and 1 or COL_SLATE[3], 1)
       lg.print(flipLbl, flipX + sc(18), ctlY + (ctlH - ctlF:getHeight()) * 0.5)
 
       local zAct = previewZoom > 1.1

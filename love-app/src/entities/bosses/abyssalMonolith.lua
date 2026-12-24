@@ -189,8 +189,8 @@ function M.init(e, world)
   e.pullTimer = 0
   e.pullMaxTimer = 0
   e.gauntlets = {
-    left  = { x = -80, y = 26, lift = 0, rot = 0.08,  grip = 0.18, heat = 0.25 },
-    right = { x = 80,  y = 26, lift = 0, rot = -0.08, grip = 0.18, heat = 0.25 },
+    left  = { x = -76, y = 30, lift = -4, rot = 0.12,  grip = 0.16, heat = 0.25 },
+    right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.44, heat = 0.42 },
   }
   e.floatingPlates = {
     { angleOffset = 0.78, dist = 108, baseDist = 108, size = 19, wobblePhase = 0 },
@@ -202,20 +202,20 @@ function M.init(e, world)
   e.gauntletLift = 0
   e.plateAngle = 0
   e.plateSpinBoost = 0
-  e.bodyLean = 0
-  e.waistLean = 0
-  e.waistTwistX = 0
-  e.hipSway = 0
+  e.bodyLean = 0.11
+  e.waistLean = 0.11
+  e.waistTwistX = 3.2
+  e.hipSway = -2.0
   e.shoulderShrug = 0
-  e.headTilt = 0
+  e.headTilt = 0.055
   e.bodySquashX = 1.0
   e.bodySquashY = 1.0
   e.bodyDropY = 0
   e.bodyDropVel = 0
   e.prevVulnerable = false
-  e.coreOpen = 0.45
-  e.eyeLookX = 0
-  e.eyeLookY = 0
+  e.coreOpen = 0.72
+  e.eyeLookX = 0.82
+  e.eyeLookY = 0.10
   e.chestSplit = 0
   e.impactTimer = 0
   e.impactMaxTimer = 18
@@ -625,12 +625,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   -- Wide-set hand targets (generous negative space beside waist!) + expressive waist/shoulder kinematics
   local baseHeat = e.isPhase3 and 0.90 or (e.isEnraged and 0.60 or 0.28)
   local idleBobL = sin(fc * 0.07) * 4
-  local tlx, tly, tll, tlr, tlg, tlh = -80, 26,  idleBobL,  0.08, 0.18, baseHeat
-  local trx, try, trl, trr, trg, trh =  80, 26, -idleBobL, -0.08, 0.18, baseHeat
+  local tlx, tly, tll, tlr, tlg, tlh = -76, 30, -4 + idleBobL,  0.12, 0.16, baseHeat
+  local trx, try, trl, trr, trg, trh =  84, 22,  6 - idleBobL, -0.18, 0.42, min(1, baseHeat + 0.14)
   local targetLean = 0.11 + sin(fc * 0.06) * 0.035
-  local targetTwist = sin(fc * 0.06) * 2.2
+  local targetTwist = 3.0 + sin(fc * 0.06) * 2.2
   local targetShrug = sin(fc * 0.07) * 2.0
-  local targetHipSway = isVulnNow and 0 or (sin(fc * 0.06) * 2.8)
+  local targetHipSway = isVulnNow and 0 or (-1.8 + sin(fc * 0.06) * 2.4)
 
   if isImpact and (impSkill == "TECTONIC_SLAM") then
     local rightAtk = (e.impactHand or 1) >= 0
