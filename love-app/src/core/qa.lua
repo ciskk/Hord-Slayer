@@ -1096,6 +1096,66 @@ function qa.setupParityScene(scene, deps)
                 }
               end
             end
+          elseif targetType == "SPECTRAL_STALKER" then
+            if sp[4] == "WINDUP" then
+              e.isStealthed = true
+              e.showcaseStealth = true
+            end
+          elseif targetType == "QUANTUM_SLICER" then
+            if sp[4] == "STRIKE" and not sp[5] then
+              for k = 0, 3 do
+                local ang = k * (math.pi * 0.5) + math.pi * 0.25
+                world.enemyBullets[#world.enemyBullets + 1] = {
+                  x = e.x + math.cos(ang) * 46,
+                  y = e.y + math.sin(ang) * 46,
+                  vx = 0, vy = 0, angle = ang,
+                  radius = 7, dmg = 0, life = 999,
+                  color = "#81ecec", kind = "DEFAULT", bulletType = "DEFAULT",
+                  owner = e, showcaseFreeze = true,
+                }
+              end
+            end
+          elseif targetType == "VOID_PRECURSOR" then
+            if sp[4] == "WINDUP" then
+              e.currentSkill = "VORTEX"
+              e.castProgress = 0.72
+              e.showcaseSkill = "VORTEX"
+            elseif sp[4] == "STRIKE" and not sp[5] then
+              e.currentSkill = "VORTEX"
+              e.showcaseSkill = "VORTEX"
+              if world.voidVortices then
+                world.voidVortices[#world.voidVortices + 1] = {
+                  x = e.x + (e.facing or -1) * 60, y = e.y,
+                  pullRadius = 46, coreRadius = 18, life = 999, maxLife = 999,
+                  dmg = 0, pullStrength = 0, owner = e,
+                }
+              end
+            end
+          elseif targetType == "CHAOS_HERALD" then
+            if sp[4] == "WINDUP" then
+              e.currentSkill = "APOCALYPSE_SLAM"
+              e.showcaseSkill = "APOCALYPSE_SLAM"
+            elseif sp[4] == "STRIKE" and not sp[5] then
+              e.currentSkill = "CHAOS_SPIRAL"
+              e.spiralAngle = 0.35
+              e.showcaseSkill = "CHAOS_SPIRAL"
+              local er = e.radius or 30
+              for k = 0, 3 do
+                local ang = 0.35 + k * (math.pi * 0.5)
+                world.enemyBullets[#world.enemyBullets + 1] = {
+                  x = e.x + math.cos(ang) * (er * 1.56 + 10),
+                  y = e.y + math.sin(ang) * (er * 1.56 + 10),
+                  vx = 0, vy = 0, angle = ang,
+                  radius = 7, dmg = 0, life = 999,
+                  color = "#ff4757", kind = "CHAOS", bulletType = "CHAOS",
+                  owner = e, showcaseFreeze = true,
+                }
+              end
+            elseif sp[4] == "STRIKE" and sp[5] then
+              e.currentSkill = "CHAOS_SPIRAL"
+              e.spiralAngle = 0.25
+              e.showcaseSkill = "CHAOS_SPIRAL"
+            end
           end
         end
       end
@@ -1268,6 +1328,36 @@ function qa.setupParityScene(scene, deps)
               color = "#a29bfe", kind = "SNIPER_ARROW", bulletType = "SNIPER_ARROW",
               owner = e, showcaseFreeze = true,
             }
+          elseif targetType == "MIRROR_BANSHEE" and idx == 1 then
+            e.combatState = "WINDUP"; e.rangedCd = 9999; e.rangedCastTimer = 18; e.hasMirrored = true
+            e.showcaseRole = "BANSHEE_WAIL"
+            local decoy = spawner.spawnEnemy(world, worldMod, "MIRROR_BANSHEE", e.x - 42, e.y - 14, { isDecoy = true })
+            if decoy then
+              decoy.baseSpeed = 0; decoy.speed = 0; decoy.facing = e.facing
+              decoy.rangedCd = 9999; decoy.hasMirrored = true
+              decoy.showcaseRole = "BANSHEE_DECOY"
+            end
+          elseif targetType == "MIRROR_BANSHEE" and idx == 2 then
+            e.combatState = "WINDUP"; e.rangedCd = 9999; e.rangedCastTimer = 18; e.hasMirrored = true
+            e.showcaseRole = "BANSHEE_CAST"
+            local er = e.radius or 13
+            local f = e.facing or -1
+            world.enemyBullets[#world.enemyBullets + 1] = {
+              x = e.x + f * (0.78 * er + 20),
+              y = e.y - 0.14 * er,
+              vx = 0, vy = 0, angle = (f < 0) and math.pi or 0,
+              radius = 5, dmg = 0, life = 999,
+              color = "#8be7ff", kind = "SHADOW_ORB", bulletType = "SHADOW_ORB",
+              owner = e, showcaseFreeze = true,
+            }
+          elseif targetType == "VOID_SCAVENGER" and idx == 1 then
+            e.combatState = "WINDUP"; e.showcaseRole = "SCAV_WINDUP"
+          elseif targetType == "VOID_SCAVENGER" and idx == 2 then
+            e.combatState = "CHASE"; e.eatenGemsCount = 5; e.showcaseRole = "SCAV_LOADED"
+          elseif targetType == "CURSED_CHEST" and idx == 1 then
+            e.isAwakeMimic = false; e.combatState = "CHASE"; e.showcaseRole = "MIMIC_SLEEP"
+          elseif targetType == "CURSED_CHEST" and idx == 2 then
+            e.isAwakeMimic = true; e.combatState = "WINDUP"; e.showcaseRole = "MIMIC_WINDUP"
           elseif targetType == "MAIDEN_THORNS" and idx == 1 then
             e.combatState = "CHASE"; e.spikeHits = 4; e.spikeBurstTimer = 0; e.showcaseRole = "MAIDEN_WARNING"
           elseif targetType == "MAIDEN_THORNS" and idx == 2 then
@@ -1418,6 +1508,20 @@ function qa.stepParityScript(scene, frame, deps)
             e.isFlamethrowing = e.showcaseFlame or false
           elseif e.baseType == "RUST_COLOSSUS" then
             if e.showcaseSkill then e.currentSkill = e.showcaseSkill end
+          elseif e.baseType == "SPECTRAL_STALKER" then
+            if e.showcaseStealth then e.isStealthed = true end
+          elseif e.baseType == "VOID_PRECURSOR" then
+            if e.showcaseSkill then
+              e.currentSkill = e.showcaseSkill
+              e.castProgress = 0.72
+            end
+          elseif e.baseType == "CHAOS_HERALD" then
+            if e.showcaseSkill then
+              e.currentSkill = e.showcaseSkill
+              if e.showcaseSkill == "CHAOS_SPIRAL" then
+                e.spiralAngle = e.enraged and 0.25 or 0.35
+              end
+            end
           end
         elseif e.showcaseRole == "STALKER_WINDUP" then
           e.stalkerState = "EMERGE_WINDUP"; e.dashState = "aim"; e.isTargetable = true
@@ -1508,6 +1612,28 @@ function qa.stepParityScript(scene, frame, deps)
           e.hitFlash = 8; e.rangedCd = 9999; e.sniperCharge = 0
           local fa = (e.facing < 0) and math.pi or 0
           e.sniperAimAngle = fa; e.aimAngle = fa
+        elseif e.showcaseRole == "BANSHEE_WAIL" or e.showcaseRole == "BANSHEE_CAST" then
+          e.combatState = "WINDUP"; e.rangedCd = 9999; e.rangedCastTimer = 18; e.hasMirrored = true
+        elseif e.showcaseRole == "BANSHEE_DECOY" then
+          e.isDecoy = true; e.rangedCd = 9999; e.rangedCastTimer = 0; e.hasMirrored = true
+        elseif e.baseType == "MIRROR_BANSHEE" and (e.showcaseRole == "CHASE" or e.showcaseRole == "ELITE") then
+          e.rangedCd = 9999; e.rangedCastTimer = 0; e.hasMirrored = true
+        elseif e.showcaseRole == "FLASH" and e.baseType == "MIRROR_BANSHEE" then
+          e.hitFlash = 8; e.rangedCd = 9999; e.rangedCastTimer = 0; e.hasMirrored = true
+        elseif e.showcaseRole == "SCAV_WINDUP" then
+          e.combatState = "WINDUP"
+        elseif e.showcaseRole == "SCAV_LOADED" then
+          e.combatState = "CHASE"; e.eatenGemsCount = 5
+        elseif e.showcaseRole == "FLASH" and e.baseType == "VOID_SCAVENGER" then
+          e.hitFlash = 8; e.eatenGemsCount = 0
+        elseif e.showcaseRole == "MIMIC_SLEEP" then
+          e.isAwakeMimic = false; e.combatState = "CHASE"
+        elseif e.showcaseRole == "MIMIC_WINDUP" then
+          e.isAwakeMimic = true; e.combatState = "WINDUP"
+        elseif e.baseType == "CURSED_CHEST" and (e.showcaseRole == "CHASE" or e.showcaseRole == "ELITE") then
+          e.isAwakeMimic = true
+        elseif e.showcaseRole == "FLASH" and e.baseType == "CURSED_CHEST" then
+          e.hitFlash = 8; e.isAwakeMimic = true
         elseif e.showcaseRole == "FLASH" then
           e.hitFlash = 8
           if e.baseType == "STALKER" then

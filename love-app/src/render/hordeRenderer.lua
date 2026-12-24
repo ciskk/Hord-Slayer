@@ -270,6 +270,8 @@ local function resolveMobFrame(e, frameCount, useBodySplit)
     pose = "WINDUP"
   elseif t == "RUNE_SCRIBE" and (e.rangedCastTimer or 0) > 0 then
     pose = "WINDUP"
+  elseif t == "MIRROR_BANSHEE" and (e.rangedCastTimer or 0) > 0 then
+    pose = "WINDUP"
   elseif t == "BASALT_GARGOYLE" and e.isStoneForm then
     pose = "STONE"
   elseif e.combatState == "STRIKE" then
@@ -325,6 +327,8 @@ local function resolveMinibossFrame(e, frameCount, useSplit)
     pose = "AIRBORNE"
   elseif t == "RUST_COLOSSUS" and e.actionState == "WINDUP" and (e.currentSkill == "BOULDER_TOSS" or e.currentSkill == "APOCALYPSE_SLAM") then
     pose = "BOULDER"
+  elseif t == "CHAOS_HERALD" and e.currentSkill == "CHAOS_SPIRAL" and (e.actionState == "WINDUP" or e.actionState == "STRIKE") then
+    pose = (e.enraged and tIdx and tIdx.SPIRAL_ENRAGED) and "SPIRAL_ENRAGED" or "SPIRAL"
   elseif e.actionState == "RECOVERY" then
     pose = "RECOVERY"
   elseif e.actionState == "STRIKE" then
@@ -1115,6 +1119,78 @@ local function drawCommonLiveLayer(e, player, frameCount, mobAlpha)
       lg.setLineWidth(1)
     end
 
+  elseif t == "MIRROR_BANSHEE" then
+    local wailing = (e.combatState == "WINDUP") or ((e.rangedCastTimer or 0) > 0)
+    if wailing and (e.hitFlash or 0) <= 0 then
+      local decA = (e.isDecoy and 0.45 or 1.0) * mobAlpha
+      local p = (frameCount * 0.14) % 1
+      local mx, my = 0.84, -0.18
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.scale(facing * R, R)
+      -- Crisp prismatic mirror-wave arc radiating from enchanted hand mirror
+      lg.setColor(123 / 255, 238 / 255, 1.0, (0.85 - 0.52 * p) * decA)
+      lg.setLineWidth(0.048)
+      lg.arc("line", "open", mx, my, 0.34 + 0.44 * p, -0.85, 0.78, 12)
+      -- Pulsing ice-white diamond glint at center of glass
+      local gr = 0.10 + 0.08 * sin(frameCount * 0.30)
+      lg.setColor(235 / 255, 1.0, 1.0, (0.82 + 0.16 * sin(frameCount * 0.28)) * decA)
+      lg.polygon("fill", mx, my - gr * 1.35, mx + gr * 0.85, my, mx, my + gr * 1.35, mx - gr * 0.85, my)
+      lg.pop()
+      lg.setLineWidth(1)
+    end
+
+  elseif t == "VOID_SCAVENGER" then
+    local gems = e.eatenGemsCount or 0
+    local showShimmer = (gems > 0) or (e.combatState == "WINDUP")
+    if showShimmer and (e.hitFlash or 0) <= 0 then
+      local load = min(5, max(1, gems))
+      local p = (frameCount * 0.14) % 1
+      local p2 = (p + 0.5) % 1
+      local sx, sy = -0.62, -0.72
+      local starR = 0.11 + load * 0.02 + 0.06 * sin(frameCount * 0.28)
+      lg.push()
+      lg.translate(e.x, e.y)
+      lg.scale(facing * R, R)
+      -- Crisp pulsing XP-gem diamond glint above dimensional sack mouth
+      lg.setColor(227 / 255, 1.0, 1.0, (0.78 + 0.20 * sin(frameCount * 0.30)) * mobAlpha)
+      lg.polygon("fill", sx, sy - starR * 1.35, sx + starR * 0.85, sy, sx, sy + starR * 1.35, sx - starR * 0.85, sy)
+      -- 2 rising geometric XP-gem motes scaling with eatenGemsCount
+      local m1y = sy - 0.16 - p * (0.48 + load * 0.05)
+      local m2y = sy - 0.12 - p2 * (0.42 + load * 0.05)
+      lg.setColor(43 / 255, 245 / 255, 236 / 255, (0.90 - 0.72 * p) * mobAlpha)
+      lg.polygon("fill", sx - 0.18, m1y - 0.09, sx - 0.12, m1y, sx - 0.18, m1y + 0.09, sx - 0.24, m1y)
+      lg.setColor(255 / 255, 228 / 255, 120 / 255, (0.88 - 0.70 * p2) * mobAlpha)
+      lg.polygon("fill", sx + 0.14, m2y - 0.08, sx + 0.20, m2y, sx + 0.14, m2y + 0.08, sx + 0.08, m2y)
+      lg.pop()
+    end
+
+  elseif t == "CURSED_CHEST" and (e.hitFlash or 0) <= 0 then
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    if not e.isAwakeMimic then
+      -- Subtle suspicious cursed-violet glint along dormant lid seam
+      local pulse = 0.5 + 0.5 * sin(frameCount * 0.14)
+      lg.setColor(212 / 255, 82 / 255, 1.0, (0.28 + 0.45 * pulse) * mobAlpha)
+      lg.setLineWidth(0.036)
+      lg.line(-0.62, -0.04, 0.62, -0.04)
+      local gr = 0.06 + 0.05 * pulse
+      lg.setColor(242 / 255, 194 / 255, 1.0, (0.42 + 0.48 * pulse) * mobAlpha)
+      lg.polygon("fill", 0, -0.06 - gr * 1.2, gr * 0.85, -0.06, 0, -0.06 + gr * 1.2, -gr * 0.85, -0.06)
+    elseif e.combatState == "WINDUP" then
+      -- Pulsing violet-amber jaw-snap glint around open maw
+      local p = (frameCount * 0.16) % 1
+      lg.setColor(212 / 255, 82 / 255, 1.0, (0.85 - 0.55 * p) * mobAlpha)
+      lg.setLineWidth(0.046)
+      lg.arc("line", "open", 0.52, -0.14, 0.40 + 0.42 * p, -0.85, 0.72, 12)
+      local gr = 0.09 + 0.06 * sin(frameCount * 0.34)
+      lg.setColor(1.0, 242 / 255, 166 / 255, (0.82 + 0.16 * sin(frameCount * 0.30)) * mobAlpha)
+      lg.polygon("fill", 0.92, -0.22 - gr, 0.92 + gr * 0.78, -0.22, 0.92, -0.22 + gr, 0.92 - gr * 0.78, -0.22)
+    end
+    lg.pop()
+    lg.setLineWidth(1)
+
   elseif t == "EXPLODER" then
     local fuse = e.fuseState == "FUSE"
     local dist = player and sqrt((e.x - player.x) ^ 2 + (e.y - player.y) ^ 2) or 999
@@ -1234,65 +1310,69 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
   local localAim = getRelativeAimAngle(aim, facing)
 
   if t == "CHAOS_HERALD" then
-    local br, bg, bb, sr, sg, sb, ar, ag, ab, bnr, bng, bnb = getLivePalette(
-      e,
-      e.enraged and "#dc303e" or "#b91d32",
-      "#410f26",
-      e.enraged and "#ff8b66" or "#ff4757"
-    )
+    local flash = (e.hitFlash or 0) > 0
+    local enraged = e.enraged == true
+    local rec = (e.actionState == "RECOVERY")
     local spiral = cast and (e.currentSkill == "CHAOS_SPIRAL")
     local slam = cast and (e.currentSkill == "APOCALYPSE_SLAM")
+    local mgLR, mgLG, mgLB = hexToRgb(enraged and "#ffffff" or "#fff2c2")
+    local mgMR, mgMG, mgMB = hexToRgb(enraged and "#ffae42" or "#ff7b29")
+    local mgDR, mgDG, mgDB = hexToRgb(enraged and "#ff2e3d" or "#b81d18")
+    local obLR, obLG, obLB = hexToRgb("#565363")
+    local obSR, obSG, obSB = hexToRgb("#272530")
+    local brMR, brMG, brMB = hexToRgb("#a86f28")
+
     lg.push()
     lg.translate(e.x, e.y)
     lg.scale(facing * R, R)
     if spiral then
-      -- Draw full body + 4/6 spinning spiral arms + tracking cyclops eye
-      local wave = sin(frameCount * 0.1) * 0.035
-      for _, side in ipairs({ -1, 1 }) do
-        lg.setColor(sr, sg, sb, mobAlpha)
-        lg.polygon("fill", side * 0.16, 0.36, side * 0.62, 0.35, side * 0.83, 0.8 + wave, side * 0.41, 0.74, side * 0.28, 1.03, side * 0.06, 0.88)
-        lg.polygon("fill", side * 0.31, -0.58, side * 0.49, -1.12, side * 1.1, -1.36, side * 0.83, -0.87, side * 0.53, -0.51)
-        lg.setColor(br, bg, bb, mobAlpha)
-        lg.polygon("fill", side * 0.57, -0.96, side * 1.1, -1.36, side * 0.83, -0.87)
-      end
-      local count = e.enraged and 6 or 4
+      -- 4/6 spinning obsidian & magma plasma-claw arms synced to e.spiralAngle
+      local count = enraged and 6 or 4
       local spin = e.spiralAngle or (frameCount * 0.15)
       for i = 0, count - 1 do
         lg.push()
         lg.rotate(getRelativeAimAngle(spin + i * TAU / count, facing))
-        lg.setColor(sr, sg, sb, mobAlpha)
-        lg.polygon("fill", 0.41, -0.16, 0.83, -0.33, 1.25, -0.1, 1.38, 0.08, 1.06, 0.05, 0.75, -0.1, 0.45, 0.18)
-        lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-        lg.setLineWidth(0.075)
-        lg.polygon("line", 0.41, -0.16, 0.83, -0.33, 1.25, -0.1, 1.38, 0.08, 1.06, 0.05, 0.75, -0.1, 0.45, 0.18)
-        lg.setColor(ar, ag, ab, mobAlpha)
-        lg.polygon("fill", 1.08, -0.12, 1.35, 0, 1.12, 0.12)
+        if flash then
+          lg.setColor(1, 1, 1, mobAlpha)
+          lg.polygon("fill", 0.72, -0.14, 1.08, -0.26, 1.48, -0.06, 1.54, 0.08, 1.14, 0.10, 0.74, 0.14)
+        else
+          lg.setColor(obSR, obSG, obSB, mobAlpha)
+          lg.polygon("fill", 0.72, -0.14, 1.04, -0.26, 1.28, -0.12, 1.12, 0.08, 0.74, 0.14)
+          lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+          lg.setLineWidth(0.048)
+          lg.polygon("line", 0.72, -0.14, 1.04, -0.26, 1.28, -0.12, 1.12, 0.08, 0.74, 0.14)
+          lg.setColor(brMR, brMG, brMB, mobAlpha)
+          lg.setLineWidth(0.028)
+          lg.line(0.84, -0.14, 0.85, 0.10)
+          -- Glowing plasma claw tip aligned to spiral projectile launch radius (1.28-1.54R)
+          lg.setColor(mgDR, mgDG, mgDB, mobAlpha)
+          lg.polygon("fill", 1.10, -0.18, 1.54, -0.02, 1.16, 0.18, 1.02, 0.00)
+          lg.setColor(mgMR, mgMG, mgMB, mobAlpha)
+          lg.polygon("fill", 1.14, -0.11, 1.46, -0.01, 1.16, 0.10)
+          lg.setColor(mgLR, mgLG, mgLB, mobAlpha)
+          lg.polygon("fill", 1.20, -0.04, 1.36, -0.01, 1.20, 0.04)
+          lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+          lg.setLineWidth(0.036)
+          lg.polygon("line", 1.10, -0.18, 1.54, -0.02, 1.16, 0.18, 1.02, 0.00)
+        end
         lg.pop()
       end
-      lg.setColor(br, bg, bb, mobAlpha)
-      lg.polygon("fill", -0.51, -0.68, 0, -0.9, 0.56, -0.65, 0.73, -0.14, 0.43, 0.48, 0, 0.68, -0.46, 0.48, -0.72, -0.09)
-      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-      lg.setLineWidth(0.075)
-      lg.polygon("line", -0.51, -0.68, 0, -0.9, 0.56, -0.65, 0.73, -0.14, 0.43, 0.48, 0, 0.68, -0.46, 0.48, -0.72, -0.09)
-      lg.setColor(sr, sg, sb, mobAlpha)
-      lg.polygon("fill", -0.46, -0.54, -0.08, -0.77, -0.19, 0.17, -0.4, 0.42, -0.6, -0.05)
-      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-      lg.polygon("fill", -0.21, 0.3, 0.01, 0.4, 0.29, 0.27, 0.14, 0.53, -0.09, 0.52)
     end
-    -- Live tracking cyclops eye
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.polygon("fill", -0.35, -0.22, -0.08, -0.5, 0.22, -0.42, 0.47, -0.16, 0.19, 0.1, -0.14, 0.12)
-    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.setLineWidth(0.065)
-    lg.polygon("line", -0.35, -0.22, -0.08, -0.5, 0.22, -0.42, 0.47, -0.16, 0.19, 0.1, -0.14, 0.12)
-    local px = 0.045 + cos(localAim) * 0.075
-    local py = -0.16 + sin(localAim) * 0.075
-    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.polygon("fill", px, py - 0.23, px + 0.065, py, px, py + 0.23, px - 0.065, py)
-    if slam and wind then
-      lg.setColor(ar, ag, ab, mobAlpha)
-      lg.setLineWidth(0.075)
-      lg.line(-0.91, -0.77, 0, -1.02, 0.92, -0.77)
+    -- Live 360° tracking vertical pupil ONLY when not flashing and not in RECOVERY
+    if not flash and not rec then
+      local eyeY = wind and -0.22 or (strike and -0.14 or -0.18)
+      local px = cos(localAim) * 0.12
+      local py = eyeY + sin(localAim) * 0.055
+      lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
+      lg.polygon("fill", px, py - 0.17, px + 0.068, py, px, py + 0.17, px - 0.068, py)
+      lg.setColor(mgLR, mgLG, mgLB, 0.92 * mobAlpha)
+      lg.ellipse("fill", px - 0.065, py - 0.075, 0.032, 0.032, 8)
+      if slam and wind then
+        local pulse = 0.65 + 0.30 * sin(frameCount * 0.28)
+        lg.setColor(mgLR, mgLG, mgLB, 0.86 * pulse * mobAlpha)
+        lg.setLineWidth(0.046)
+        lg.line(-0.92, -0.96, -0.45, -1.22, 0, -1.30, 0.45, -1.22, 0.92, -0.96)
+      end
     end
     lg.pop()
     lg.setLineWidth(1)
@@ -1756,23 +1836,38 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.pop()
     lg.setLineWidth(1)
 
-  elseif t == "VOID_PRECURSOR" and (cast or e.currentSkill == "VORTEX" or e.currentSkill == "EVENT_HORIZON") then
-    local _, _, _, _, _, _, ar, ag, ab = getLivePalette(e, "#8e44ad", "#28133f", e.enraged and "#ff4757" or "#dd70ff")
+  elseif t == "VOID_PRECURSOR" and (cast or e.currentSkill == "VORTEX" or e.currentSkill == "EVENT_HORIZON") and (e.hitFlash or 0) <= 0 then
+    local enraged = not not e.enraged
+    local ar, ag, ab = hexToRgb(enraged and "#ff3658" or "#eb6bff")
+    local cr, cg, cb = hexToRgb(enraged and "#ffdbe0" or "#8ee6ff")
+    local pulse = 0.62 + 0.30 * sin(frameCount * 0.24)
+    local sx = strike and 0.96 or (wind and 0.86 or 0.92)
+    local sy = strike and -0.10 or (wind and -0.06 or -0.16)
+    local ringR = (strike and 0.56 or (wind and (0.34 + 0.14 * (e.castProgress or 0.6)) or 0.38)) + 0.05 * sin(frameCount * 0.20)
     lg.push()
     lg.translate(e.x, e.y)
-    lg.rotate(e.beamAngle or aim)
-    lg.scale(R, R)
-    local r = wind and (0.2 + 0.09 * (e.castProgress or 0.5)) or (strike and 0.32 or 0.23)
-    lg.setColor(INK_R, INK_G, INK_B, mobAlpha)
-    lg.ellipse("fill", 0.68, 0, r, r, 14)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.setLineWidth(0.075)
-    lg.ellipse("line", 0.68, 0, r, r, 14)
+    lg.scale(facing * R, R)
+    -- Pulsing gravitational halo ring aligned to the miniature black hole above the open palm
+    lg.setColor(ar, ag, ab, (strike and 0.80 or 0.68) * pulse * mobAlpha)
+    lg.setLineWidth(strike and 0.044 or 0.036)
+    lg.ellipse("line", sx, sy, ringR, ringR, 20)
     if wind then
-      lg.setLineWidth(0.055)
-      lg.line(1.03, 0, 1.9, 0)
+      -- Discrete converging pull ticks signaling imminent Void Vortex
+      lg.setColor(cr, cg, cb, 0.78 * pulse * mobAlpha)
+      lg.setLineWidth(0.030)
+      local d1 = ringR + 0.26
+      local d2 = ringR + 0.06
+      lg.line(sx + d1, sy, sx + d2, sy)
+      lg.line(sx, sy - d1, sx, sy - d2)
+      lg.line(sx, sy + d1, sx, sy + d2)
     elseif strike then
-      lg.polygon("fill", 0.95, -0.15, 1.75, 0, 0.95, 0.15)
+      -- Expanding event-horizon cross flare
+      lg.setColor(cr, cg, cb, 0.74 * pulse * mobAlpha)
+      lg.setLineWidth(0.032)
+      local d = ringR + 0.24
+      lg.line(sx + ringR * 0.72, sy, sx + d, sy)
+      lg.line(sx, sy - ringR * 0.72, sx, sy - d)
+      lg.line(sx, sy + ringR * 0.72, sx, sy + d)
     end
     lg.pop()
     lg.setLineWidth(1)
@@ -1887,19 +1982,57 @@ local function drawMinibossLiveLayer(e, frameCount, mobAlpha)
     lg.pop()
     lg.setLineWidth(1)
 
-  elseif (t == "SPECTRAL_STALKER" or t == "QUANTUM_SLICER") and strike then
-    local accent = (t == "QUANTUM_SLICER") and (e.enraged and "#ff4757" or "#ed65ff") or (e.enraged and "#ff4757" or "#00e5d4")
-    local ar, ag, ab = hexToRgb(accent)
+  elseif t == "SPECTRAL_STALKER" and (strike or (wind and e.isStealthed)) and (e.hitFlash or 0) <= 0 then
+    local acHex = e.enraged and "#ff3658" or "#22f2df"
+    local ar, ag, ab = hexToRgb(acHex)
+    local lr, lgc, lb = hexToRgb(e.enraged and "#ffd6dc" or "#ccfff8")
     lg.push()
     lg.translate(e.x, e.y)
     lg.scale(facing * R, R)
-    lg.setColor(ar, ag, ab, mobAlpha)
-    lg.setLineWidth(0.075)
-    if t == "QUANTUM_SLICER" then
-      lg.line(-0.98, -0.56, 0.16, -0.9, 1.14, -0.33)
-    else
-      lg.line(0.61, -0.73, 1.05, -0.35, 1.17, 0.13)
+    if strike then
+      -- Outer trailing rift-wake arc complementing the baked kukri crescent (no doubled fill!)
+      local pulse = 0.62 + 0.25 * sin(frameCount * 0.28)
+      lg.setColor(ar, ag, ab, (e.enraged and 0.85 or 0.72) * pulse * mobAlpha)
+      lg.setLineWidth(e.enraged and 0.052 or 0.042)
+      lg.line(0.84, -1.04, 1.38, -0.72, 1.66, -0.14, 1.56, 0.44, 1.16, 0.86)
+      lg.setColor(lr, lgc, lb, 0.78 * pulse * mobAlpha)
+      lg.setLineWidth(0.022)
+      lg.line(0.96, -0.96, 1.44, -0.64, 1.68, -0.12, 1.58, 0.38)
+      if e.enraged then
+        lg.setColor(ar, ag, ab, 0.70 * pulse * mobAlpha)
+        lg.setLineWidth(0.034)
+        lg.line(0.56, -1.26, 1.24, -1.02, 1.72, -0.44)
+      end
+    elseif wind and e.isStealthed then
+      -- Discrete geometric rift-distortion chevrons signaling stealth dash windup
+      local pulse = 0.55 + 0.35 * sin(frameCount * 0.24)
+      lg.setColor(ar, ag, ab, 0.72 * pulse * mobAlpha)
+      lg.setLineWidth(0.048)
+      lg.line(-1.02, -0.34, -1.26, 0.0, -1.02, 0.34)
+      lg.line(1.02, -0.34, 1.26, 0.0, 1.02, 0.34)
+      lg.setColor(lr, lgc, lb, 0.62 * pulse * mobAlpha)
+      lg.setLineWidth(0.024)
+      lg.line(-0.84, -0.22, -1.02, 0.0, -0.84, 0.22)
+      lg.line(0.84, -0.22, 1.02, 0.0, 0.84, 0.22)
     end
+    lg.pop()
+    lg.setLineWidth(1)
+
+  elseif t == "QUANTUM_SLICER" and strike and (e.hitFlash or 0) <= 0 then
+    local enraged = not not e.enraged
+    local ar, ag, ab = hexToRgb(enraged and "#ff3b5c" or "#ed65ff")
+    local cr, cg, cb = hexToRgb(enraged and "#ffd8de" or "#81ecec")
+    local pulse = 0.62 + 0.25 * sin(frameCount * 0.30)
+    lg.push()
+    lg.translate(e.x, e.y)
+    lg.scale(facing * R, R)
+    -- Outer echoing dimensional X-cut trail complementing baked crossed arcs
+    lg.setColor(ar, ag, ab, (enraged and 0.85 or 0.72) * pulse * mobAlpha)
+    lg.setLineWidth(enraged and 0.048 or 0.038)
+    lg.line(-1.42, -0.96, 0.0, -0.44, 1.48, 0.44)
+    lg.setColor(cr, cg, cb, (enraged and 0.82 or 0.76) * pulse * mobAlpha)
+    lg.setLineWidth(enraged and 0.042 or 0.034)
+    lg.line(1.42, -0.98, 0.0, -0.44, -1.46, 0.46)
     lg.pop()
     lg.setLineWidth(1)
 
@@ -2090,8 +2223,6 @@ local function drawEnemyDecorAndQueueBatch(e)
     end
 
     local skipBatch = (e.baseType == "VAMPIRE_GARGOYLE")
-      or (e.baseType == "CHAOS_HERALD" and e.currentSkill == "CHAOS_SPIRAL"
-        and (e.actionState == "WINDUP" or e.actionState == "STRIKE"))
 
     if not skipBatch then
       local isFlash = (e.hitFlash or 0) > 0
@@ -3202,8 +3333,7 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
     lg.setColor(0, 0, 0, 0.44 * a)
     lg.ellipse("fill", _attackMock.x, _attackMock.y + tRad * 0.82, tRad * 0.78, tRad * 0.26, 18)
 
-    local skipBase = (key == "CHAOS_HERALD" and _attackMock.currentSkill == "CHAOS_SPIRAL"
-      and (_attackMock.actionState == "WINDUP" or _attackMock.actionState == "STRIKE"))
+    local skipBase = false
     if not skipBase then
       local useSplit = (key == "ARTILLERY_MECH" or key == "FIRE_INCINERATOR")
       local f = resolveMinibossFrame(_attackMock, fc, useSplit)

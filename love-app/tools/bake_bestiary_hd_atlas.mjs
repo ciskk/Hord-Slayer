@@ -107,6 +107,7 @@ const BAKER_HTML = `<!DOCTYPE html>
         HIGH_OCCULTIST: 0.09,
         MOBILE_HIVE: 0.14,
         PHALANX_LEADER: 0.10,
+        QUANTUM_SLICER: 0.12,
         RUST_COLOSSUS: Math.PI / 18,
         SEISMIC_SMASHER: Math.PI / 18,
         SPECTRAL_STALKER: 0.09,

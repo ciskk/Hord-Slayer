@@ -26,6 +26,9 @@ import * as necro from './enemies/necro.mjs';
 import * as tollBellringer from './enemies/tollBellringer.mjs';
 import * as runeScribe from './enemies/runeScribe.mjs';
 import * as sniperCultist from './enemies/sniperCultist.mjs';
+import * as mirrorBanshee from './enemies/mirrorBanshee.mjs';
+import * as voidScavenger from './enemies/voidScavenger.mjs';
+import * as cursedChest from './enemies/cursedChest.mjs';
 import * as zombieAlpha from './minibosses/zombieAlpha.mjs';
 import * as bloodGargoyle from './minibosses/bloodGargoyle.mjs';
 import * as mobileHive from './minibosses/mobileHive.mjs';
@@ -38,6 +41,10 @@ import * as seismicSmasher from './minibosses/seismicSmasher.mjs';
 import * as rustColossus from './minibosses/rustColossus.mjs';
 import * as highOccultist from './minibosses/highOccultist.mjs';
 import * as runicWarden from './minibosses/runicWarden.mjs';
+import * as spectralStalker from './minibosses/spectralStalker.mjs';
+import * as quantumSlicer from './minibosses/quantumSlicer.mjs';
+import * as voidPrecursor from './minibosses/voidPrecursor.mjs';
+import * as chaosHerald from './minibosses/chaosHerald.mjs';
 
 export const CUSTOM_ENEMY_RENDERERS = {
   ZOMBIE: zombie,
@@ -62,6 +69,9 @@ export const CUSTOM_ENEMY_RENDERERS = {
   TOLL_BELLRINGER: tollBellringer,
   RUNE_SCRIBE: runeScribe,
   SNIPER_CULTIST: sniperCultist,
+  MIRROR_BANSHEE: mirrorBanshee,
+  VOID_SCAVENGER: voidScavenger,
+  CURSED_CHEST: cursedChest,
 };
 
 export const CUSTOM_MINIBOSS_RENDERERS = {
@@ -77,4 +87,8 @@ export const CUSTOM_MINIBOSS_RENDERERS = {
   RUST_COLOSSUS: rustColossus,
   HIGH_OCCULTIST: highOccultist,
   RUNIC_WARDEN: runicWarden,
+  SPECTRAL_STALKER: spectralStalker,
+  QUANTUM_SLICER: quantumSlicer,
+  VOID_PRECURSOR: voidPrecursor,
+  CHAOS_HERALD: chaosHerald,
 };

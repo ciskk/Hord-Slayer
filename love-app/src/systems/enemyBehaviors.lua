@@ -577,7 +577,7 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
     end
 
   elseif t == "CURSED_CHEST" then
-    if dist <= 340 or e.hp < e.maxHp then
+    if not e.showcaseRole and (dist <= 340 or e.hp < e.maxHp) then
       e.isAwakeMimic = true
     end
     -- Flee away from player while within 340px!
@@ -896,7 +896,11 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         local by = e.y + 0.06 * er
         spawnEnemyBullet(world, bx, by, aimAng, 4.4, e.dmg or 10, "#ffd54f", 5.5, "SHADOW_ORB", { owner = e })
       elseif t == "MIRROR_BANSHEE" then
-        spawnEnemyBullet(world, e.x, e.y, aimAng, 4.4, e.dmg or 10, e.color, 5, "SHADOW_ORB", { owner = e })
+        if abs(dx) > 2 then e.facing = (dx >= 0) and 1 or -1 end
+        local er = e.radius or 13
+        local mx = e.x + (e.facing or 1) * 0.78 * er
+        local my = e.y - 0.14 * er
+        spawnEnemyBullet(world, mx, my, aimAng, 4.4, e.dmg or 10, "#8be7ff", 5, "SHADOW_ORB", { owner = e })
       elseif t == "SNIPER_CULTIST" then
         local fireAng = e.sniperAimAngle or aimAng
         local er = e.radius or 14
