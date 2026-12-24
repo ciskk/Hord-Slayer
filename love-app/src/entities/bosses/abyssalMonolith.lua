@@ -15,6 +15,7 @@ local abs = math.abs
 local max = math.max
 local min = math.min
 local floor = math.floor
+local ceil = math.ceil
 local random = math.random
 local PI = math.pi
 local TAU = PI * 2
@@ -187,6 +188,330 @@ local function selectNextSkill(e, dist, player)
   return "TECTONIC_SLAM"
 end
 
+local function initSecondaryRig(e)
+  if not e.gauntlets then
+    e.gauntlets = {
+      left  = { x = -76, y = 30, lift = 0,  rot = 0.12,  grip = 0.16, heat = 0.25 },
+      right = { x =  84, y = 22, lift = 10, rot = -0.18, grip = 0.44, heat = 0.42 },
+    }
+  end
+  local gl, gr = e.gauntlets.left, e.gauntlets.right
+  if gl and gl.pose == nil then
+    gl.pose = "DORSAL"
+    gl.spread = 0.68
+    gl.curl = 0.22
+    gl.palmScale = 1.0
+    gl.wristLagX = 0
+    gl.wristLagY = 0
+    gl.prevX = gl.x or -76
+    gl.prevY = gl.y or 30
+  end
+  if gr and gr.pose == nil then
+    gr.pose = "PALM_UP"
+    gr.spread = 0.56
+    gr.curl = 0.34
+    gr.palmScale = -1.0
+    gr.wristLagX = 0
+    gr.wristLagY = 0
+    gr.prevX = gr.x or 84
+    gr.prevY = gr.y or 22
+  end
+  if not e.wings or #e.wings ~= 6 then
+    e.wings = {
+      { side = -1, tier = 1, baseAng = -0.75, ang = -0.75, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 0.0000, zDepth = 1.0, heat = 0.25, shudder = 0 },
+      { side =  1, tier = 1, baseAng =  0.75, ang =  0.75, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 1.0472, zDepth = 1.0, heat = 0.25, shudder = 0 },
+      { side = -1, tier = 2, baseAng = -0.40, ang = -0.40, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 2.0944, zDepth = 1.0, heat = 0.25, shudder = 0 },
+      { side =  1, tier = 2, baseAng =  0.40, ang =  0.40, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 3.1416, zDepth = 1.0, heat = 0.25, shudder = 0 },
+      { side = -1, tier = 3, baseAng =  0.22, ang =  0.22, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 4.1888, zDepth = 1.0, heat = 0.25, shudder = 0 },
+      { side =  1, tier = 3, baseAng = -0.22, ang = -0.22, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 5.2360, zDepth = 1.0, heat = 0.25, shudder = 0 },
+    }
+  end
+  if not e.spine then
+    e.spine = { gap = 0, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0, finialVelY = 0, cavityHeat = 0.30 }
+  end
+  if not e.chains or not e.chains.left or not e.chains.right then
+    e.chains = {
+      left  = { ang1 = 0, vel1 = 0, ang2 = 0, vel2 = 0, slack = 0 },
+      right = { ang1 = 0, vel1 = 0, ang2 = 0, vel2 = 0, slack = 0 },
+    }
+  end
+  if not e.eye then
+    e.eye = { slitOpen = 0.72, lookX = 0.82, lookY = 0.10, flare = 0.0, crackGlow = 0.0 }
+  end
+  if e.rimFlash == nil then e.rimFlash = 0 end
+  if e.rigPrevVx == nil then e.rigPrevVx = 0 end
+  if e.rigPrevLean == nil then e.rigPrevLean = e.waistLean or 0.11 end
+  if e.rigPrevBob == nil then e.rigPrevBob = (e.floatBob or 0) + (e.bodyDropY or 0) end
+  if e.rigLastImpactTimer == nil then e.rigLastImpactTimer = 0 end
+end
+
+local function updateHandPoseMetadata(e, gl, gr, curSt, isImpact, impSkill, dt60, _fc)
+  local lPose, lSpread, lCurl, lPalm = "DORSAL", 0.68, 0.22, 1.0
+  local rPose, rSpread, rCurl, rPalm = "PALM_UP", 0.56, 0.34, -1.0
+
+  if curSt == "RECOVERY" or curSt == "PILLAR_STAGGER" then
+    lPose, lSpread, lCurl, lPalm = "LIMP", 0.36, 0.46, 1.0
+    rPose, rSpread, rCurl, rPalm = "LIMP", 0.36, 0.46, 1.0
+  elseif isImpact and impSkill == "TECTONIC_SLAM" then
+    if (e.impactHand or 1) >= 0 then
+      rPose, rSpread, rCurl, rPalm = "FIST", 0.18, 0.88, 1.0
+      lPose, lSpread, lCurl, lPalm = "DORSAL", 0.60, 0.30, 1.0
+    else
+      lPose, lSpread, lCurl, lPalm = "FIST", 0.18, 0.88, 1.0
+      rPose, rSpread, rCurl, rPalm = "DORSAL", 0.60, 0.30, 1.0
+    end
+  elseif isImpact and (impSkill == "EPICENTER_SURGE" or impSkill == "CHARGE_STOP") then
+    lPose, lSpread, lCurl, lPalm = "FIST", 0.14, 0.92, 1.0
+    rPose, rSpread, rCurl, rPalm = "FIST", 0.14, 0.92, 1.0
+  elseif isImpact and impSkill == "SEISMIC_CLAP" then
+    lPose, lSpread, lCurl, lPalm = "CLAP_FLAT", 0.40, 0.25, -1.0
+    rPose, rSpread, rCurl, rPalm = "CLAP_FLAT", 0.40, 0.25, -1.0
+  elseif isImpact and impSkill == "FISSURE_SLAM" then
+    lPose, lSpread, lCurl, lPalm = "DORSAL", 0.74, 0.55, 1.0
+    rPose, rSpread, rCurl, rPalm = "DORSAL", 0.74, 0.55, 1.0
+  elseif isImpact and (impSkill == "SALVO_FIRE" or impSkill == "PLATE_WHIRL" or impSkill == "SIPHON_BURST") then
+    lPose, lSpread, lCurl, lPalm = "CHANNEL", 0.92, 0.12, -1.0
+    rPose, rSpread, rCurl, rPalm = "CHANNEL", 0.92, 0.12, -1.0
+  elseif curSt == "WINDUP_SLAM" or curSt == "WINDUP_SLAM_FOLLOWUP" then
+    if (-(e.impactHand or 1)) >= 0 then
+      rPose, rSpread, rCurl, rPalm = "FIST", 0.12, 0.92, 1.0
+      lPose, lSpread, lCurl, lPalm = "DORSAL", 0.52, 0.38, 1.0
+    else
+      lPose, lSpread, lCurl, lPalm = "FIST", 0.12, 0.92, 1.0
+      rPose, rSpread, rCurl, rPalm = "DORSAL", 0.52, 0.38, 1.0
+    end
+  elseif curSt == "WINDUP_EPICENTER" or curSt == "WINDUP_CHARGE" or curSt == "CHARGING" then
+    lPose, lSpread, lCurl, lPalm = "FIST", 0.14, 0.92, 1.0
+    rPose, rSpread, rCurl, rPalm = "FIST", 0.14, 0.92, 1.0
+  elseif curSt == "WINDUP_CLAP" then
+    lPose, lSpread, lCurl, lPalm = "CLAP_FLAT", 0.72, 0.10, -1.0
+    rPose, rSpread, rCurl, rPalm = "CLAP_FLAT", 0.72, 0.10, -1.0
+  elseif curSt == "WINDUP_WHIRL" or curSt == "WINDUP_CATACLYSM" or curSt == "CHANNELING_CATACLYSM" or curSt == "WINDUP_SALVO" then
+    lPose, lSpread, lCurl, lPalm = "CHANNEL", 0.92, 0.12, -1.0
+    rPose, rSpread, rCurl, rPalm = "CHANNEL", 0.92, 0.12, -1.0
+  elseif curSt == "WINDUP_FISSURE" or curSt == "WINDUP_CROSS_FISSURE" or curSt == "WINDUP_PILLARS"
+    or curSt == "WINDUP_BARRAGE" or curSt == "CHANNELING_SIPHON" then
+    lPose, lSpread, lCurl, lPalm = "PALM_UP", 0.74, 0.28, -1.0
+    rPose, rSpread, rCurl, rPalm = "PALM_UP", 0.74, 0.28, -1.0
+  elseif curSt == "SKID_TURN" then
+    lPose, lSpread, lCurl, lPalm = "DORSAL", 0.82, 0.22, 1.0
+    rPose, rSpread, rCurl, rPalm = "DORSAL", 0.82, 0.22, 1.0
+  end
+
+  local pLerp = isImpact and min(1.0, 0.38 * dt60) or min(1.0, 0.18 * dt60)
+  local lagDecay = 0.78 ^ max(0.01, dt60)
+
+  gl.pose = lPose
+  gl.spread = (gl.spread or lSpread) + (lSpread - (gl.spread or lSpread)) * pLerp
+  gl.curl = (gl.curl or lCurl) + (lCurl - (gl.curl or lCurl)) * pLerp
+  gl.palmScale = (gl.palmScale or lPalm) + (lPalm - (gl.palmScale or lPalm)) * pLerp
+  local ldx = max(-10, min(10, (gl.x or 0) - (gl.prevX or gl.x or 0)))
+  local ldy = max(-10, min(10, (gl.y or 0) - (gl.prevY or gl.y or 0)))
+  gl.wristLagX = max(-10, min(10, (gl.wristLagX or 0) * lagDecay - ldx * 0.35))
+  gl.wristLagY = max(-10, min(10, (gl.wristLagY or 0) * lagDecay - ldy * 0.35))
+  gl.prevX, gl.prevY = gl.x or 0, gl.y or 0
+
+  gr.pose = rPose
+  gr.spread = (gr.spread or rSpread) + (rSpread - (gr.spread or rSpread)) * pLerp
+  gr.curl = (gr.curl or rCurl) + (rCurl - (gr.curl or rCurl)) * pLerp
+  gr.palmScale = (gr.palmScale or rPalm) + (rPalm - (gr.palmScale or rPalm)) * pLerp
+  local rdx = max(-10, min(10, (gr.x or 0) - (gr.prevX or gr.x or 0)))
+  local rdy = max(-10, min(10, (gr.y or 0) - (gr.prevY or gr.y or 0)))
+  gr.wristLagX = max(-10, min(10, (gr.wristLagX or 0) * lagDecay - rdx * 0.35))
+  gr.wristLagY = max(-10, min(10, (gr.wristLagY or 0) * lagDecay - rdy * 0.35))
+  gr.prevX, gr.prevY = gr.x or 0, gr.y or 0
+end
+
+local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, impSkill, dt60, fc)
+  local wings = e.wings
+  local isP2 = not not (e.hasTransitionedP2 or e.isEnraged)
+  local isP3 = not not e.isPhase3
+  local isCataclysm = (curSt == "WINDUP_CATACLYSM" or curSt == "CHANNELING_CATACLYSM")
+  local phaseFlare = isP3 and 0.34 or (isP2 and 0.16 or 0.0)
+  local phaseHeat = isP3 and 0.95 or (isP2 and 0.65 or 0.28)
+  local wLerp = isImpact and min(1.0, 0.36 * dt60) or min(1.0, 0.16 * dt60)
+  local orbitSpeed = 0
+
+  -- 1. Six geometric wings
+  local baseFlare, baseDist, baseElev, baseSpin, baseHeat, baseShudder =
+    phaseFlare, isP3 and 7 or (isP2 and 3 or 0), 0, 0, phaseHeat, isP3 and 0.22 or 0
+
+  if curSt == "RECOVERY" then
+    baseFlare, baseDist, baseElev, baseHeat, baseShudder = -0.45, -4, 18, 0.0, 0
+  elseif curSt == "PILLAR_STAGGER" then
+    baseFlare, baseDist, baseElev, baseHeat, baseShudder = -0.28, -2, 10, 0.15, 0.95
+  elseif curSt == "OVERHEAT_TRANSITION" then
+    baseFlare, baseDist, baseHeat, baseShudder = 0.60, 14, 1.0, 1.0
+  elseif isCataclysm then
+    baseFlare, baseDist, baseSpin, baseHeat, baseShudder, orbitSpeed = 0.65, 18, 0.45, 1.0, 0.30, 0.032
+  elseif curSt == "WINDUP_WHIRL" or (isImpact and impSkill == "PLATE_WHIRL") then
+    baseFlare, baseDist, baseSpin, baseHeat, orbitSpeed = phaseFlare, 30, 1.0, 0.92, 0.26
+  elseif isImpact and impSkill == "TECTONIC_SLAM" then
+    baseFlare, baseShudder = phaseFlare + 0.28, 0.65
+  elseif isImpact and impSkill == "SEISMIC_CLAP" then
+    baseFlare, baseShudder = -0.22, 0.80
+  elseif (isImpact and impSkill == "EPICENTER_SURGE") or curSt == "PROPAGATING_SURGE" then
+    baseFlare, baseDist, baseShudder = 0.48, 10, 0.45
+  elseif curSt == "WINDUP_EPICENTER" then
+    baseFlare, baseElev = -0.12, -10
+  elseif curSt == "WINDUP_CLAP" then
+    baseFlare, baseDist = 0.55, 12
+  elseif curSt == "WINDUP_SALVO" or (isImpact and impSkill == "SALVO_FIRE") then
+    baseFlare, baseDist, baseHeat, baseShudder = 0.22, 6, 0.95, 0.35
+  elseif curSt == "WINDUP_CHARGE" or curSt == "CHARGING" then
+    baseFlare, baseDist = -0.34, -4
+  elseif curSt == "SKID_TURN" then
+    baseFlare, baseDist, baseShudder = 0.52, 10, 0.85
+  elseif curSt == "CHANNELING_SIPHON" then
+    baseFlare, baseDist, baseHeat = -0.18, -2, 0.90
+  end
+
+  local isGroundCast = (curSt == "WINDUP_FISSURE" or curSt == "WINDUP_CROSS_FISSURE"
+    or curSt == "WINDUP_PILLARS" or curSt == "WINDUP_BARRAGE")
+  local isSlamWindup = (curSt == "WINDUP_SLAM" or curSt == "WINDUP_SLAM_FOLLOWUP")
+  local slamAtkSide = (-(e.impactHand or 1) >= 0) and 1 or -1
+
+  for i = 1, 6 do
+    local w = wings[i]
+    local tFlare, tDist, tElev = baseFlare, baseDist, baseElev
+    local angOff = sin(fc * 0.055 + i * 0.7) * (0.045 - (w.tier - 1) * 0.01)
+    if curSt == "WINDUP_EPICENTER" then
+      angOff = -0.22 * w.side
+    elseif isGroundCast then
+      if w.tier <= 2 then tFlare, tElev = 0.26, -5 else tElev = 4 end
+    elseif isSlamWindup then
+      tFlare = (w.side == slamAtkSide) and -0.18 or 0.14
+    end
+
+    w.flare = w.flare + (tFlare - w.flare) * wLerp
+    w.dist = w.dist + (tDist - w.dist) * wLerp
+    w.elev = w.elev + (tElev - w.elev) * wLerp
+    w.spinMix = w.spinMix + (baseSpin - w.spinMix) * wLerp
+    w.heat = w.heat + (baseHeat - w.heat) * wLerp
+    w.shudder = w.shudder + (baseShudder - w.shudder) * wLerp
+    w.ang = w.ang + ((w.baseAng + angOff) - w.ang) * wLerp
+    if orbitSpeed > 0 then
+      w.orbitAng = (w.orbitAng + orbitSpeed * dt60) % TAU
+    end
+    w.zDepth = (not isCataclysm and w.spinMix > 0.55) and sin(w.orbitAng) or 1.0
+  end
+
+  -- 2. Floating spine & finial vertical spring
+  local sp = e.spine
+  local tGap = isVulnNow and -1.8 or (isCataclysm and 7.2 or (isP3 and 6.0 or (isP2 and 3.4 or 0.0)))
+  if not isVulnNow and isWindupNow then tGap = tGap + 1.4 end
+  local gapLerp = isVulnNow and min(1.0, 0.24 * dt60) or min(1.0, 0.12 * dt60)
+  sp.gap = sp.gap + (tGap - sp.gap) * gapLerp
+  sp.cavityHeat = sp.cavityHeat + (phaseHeat - sp.cavityHeat) * min(1.0, 0.14 * dt60)
+  sp.tier1X = sp.tier1X + (((e.waistTwistX or 0) * 0.34 + sin(fc * 0.06 - 0.5) * 1.1) - sp.tier1X) * min(1.0, 0.16 * dt60)
+  sp.tier2X = sp.tier2X + (((e.hipSway or 0) * 0.50 + sin(fc * 0.06 - 1.1) * 1.4) - sp.tier2X) * min(1.0, 0.15 * dt60)
+  sp.spireX = sp.spireX + (((e.hipSway or 0) * 0.78) - sp.spireX) * min(1.0, 0.14 * dt60)
+
+  local curBob = (e.floatBob or 0) + (e.bodyDropY or 0)
+  local safeDt = max(0.05, dt60)
+  local subTotal = min(4.0, max(0.01, dt60))
+  local steps = max(1, ceil(subTotal))
+  local h = subTotal / steps
+
+  local bobVel = 0
+  local hasPrev = (e.rigPrevX ~= nil)
+  if hasPrev then
+    bobVel = max(-8, min(8, (curBob - (e.rigPrevBob or curBob)) / safeDt))
+  end
+  for _ = 1, steps do
+    local fAcc = -0.14 * sp.finialLagY - 0.24 * sp.finialVelY - bobVel * 0.08
+    sp.finialVelY = max(-3.5, min(3.5, sp.finialVelY + fAcc * h))
+    sp.finialLagY = max(-6.0, min(8.0, sp.finialLagY + sp.finialVelY * h))
+  end
+  if sp.finialLagY ~= sp.finialLagY or sp.finialVelY ~= sp.finialVelY then
+    sp.finialLagY, sp.finialVelY = 0, 0
+  end
+
+  -- 3. Double-pendulum chains with deterministic sub-stepping
+  local ex, ey = e.x or 0, e.y or 0
+  local localVx, localAx, leanDelta = 0, 0, 0
+  if hasPrev then
+    local faceSign = (e.facing == -1) and -1 or 1
+    local rawVx = max(-18, min(18, (ex - e.rigPrevX) / safeDt))
+    localVx = rawVx * faceSign
+    localAx = max(-6, min(6, (rawVx - (e.rigPrevVx or 0)) * faceSign))
+    leanDelta = max(-0.25, min(0.25, (e.waistLean or 0) - (e.rigPrevLean or 0)))
+    e.rigPrevVx = rawVx
+  else
+    e.rigPrevVx = 0
+  end
+
+  local impT = e.impactTimer or 0
+  local isNewImpact = (impT > (e.rigLastImpactTimer or 0))
+  local slackTarget = (isVulnNow and (e.bodyDropY or 0) > 16) and 1.0 or 0.0
+  local slackLerp = min(1.0, 0.14 * dt60)
+
+  for sIdx = 1, 2 do
+    local isLeft = (sIdx == 1)
+    local side = isLeft and -1 or 1
+    local ch = isLeft and e.chains.left or e.chains.right
+    if isNewImpact then
+      if impSkill == "EPICENTER_SURGE" or impSkill == "SEISMIC_CLAP" or impSkill == "SIPHON_BURST" then
+        ch.vel1 = ch.vel1 + side * 0.18
+        ch.vel2 = ch.vel2 + side * 0.20
+      elseif impSkill == "TECTONIC_SLAM" then
+        local dir = ((e.impactHand or 1) >= 0) and 0.16 or -0.16
+        ch.vel1 = ch.vel1 + dir
+        ch.vel2 = ch.vel2 + dir * 1.15
+      elseif impSkill == "CHARGE_STOP" then
+        ch.vel1 = ch.vel1 + 0.26
+        ch.vel2 = ch.vel2 + 0.28
+      end
+    elseif curSt == "SKID_TURN" and (e.actionTimer or 0) >= (e.maxActionTimer or 24) - dt60 then
+      ch.vel1 = ch.vel1 + 0.26
+      ch.vel2 = ch.vel2 + 0.28
+    end
+
+    local drive = -localAx * 0.028 - localVx * 0.0085 - leanDelta * 0.35
+    if curSt == "WINDUP_WHIRL" then
+      drive = drive + side * 0.024
+    elseif curSt == "WINDUP_CLAP" or isCataclysm then
+      drive = drive + side * 0.018
+    end
+
+    for _ = 1, steps do
+      local acc1 = -0.042 * sin(ch.ang1) - 0.14 * ch.vel1 + drive
+      ch.vel1 = max(-0.42, min(0.42, ch.vel1 + acc1 * h))
+      ch.ang1 = max(-1.35, min(1.35, ch.ang1 + ch.vel1 * h))
+      local acc2 = -0.052 * sin(ch.ang2) + 0.068 * (ch.ang1 - ch.ang2) - 0.12 * ch.vel2 + drive * 1.15
+      ch.vel2 = max(-0.45, min(0.45, ch.vel2 + acc2 * h))
+      ch.ang2 = max(-1.45, min(1.45, ch.ang2 + ch.vel2 * h))
+    end
+    if ch.ang1 ~= ch.ang1 or ch.vel1 ~= ch.vel1 or ch.ang2 ~= ch.ang2 or ch.vel2 ~= ch.vel2 then
+      ch.ang1, ch.vel1, ch.ang2, ch.vel2 = 0, 0, 0, 0
+    end
+    ch.slack = ch.slack + (slackTarget - ch.slack) * slackLerp
+  end
+
+  e.rigPrevX, e.rigPrevY = ex, ey
+  e.rigPrevLean = e.waistLean or 0
+  e.rigPrevBob = curBob
+  e.rigLastImpactTimer = impT
+
+  -- 4. Diamond eye & rim flash feedback
+  local eye = e.eye
+  eye.slitOpen = e.coreOpen or 0.72
+  eye.lookX = max(-1, min(1, e.eyeLookX or 0))
+  eye.lookY = max(-1, min(1, e.eyeLookY or 0))
+  local tEyeFlare = (isImpact or curSt == "CHANNELING_CATACLYSM" or curSt == "OVERHEAT_TRANSITION") and 1.0
+    or (isWindupNow and 0.65 or (isVulnNow and 0.0 or 0.15))
+  local tCrackGlow = (not isVulnNow and isP3) and 1.0 or 0.0
+  local eLerp = min(1.0, 0.18 * dt60)
+  eye.flare = eye.flare + (tEyeFlare - eye.flare) * eLerp
+  eye.crackGlow = eye.crackGlow + (tCrackGlow - eye.crackGlow) * eLerp
+
+  if (e.hitFlash or 0) > 0 then
+    e.rimFlash = 1.0
+  else
+    e.rimFlash = max(0, (e.rimFlash or 0) - 0.16 * dt60)
+  end
+end
+
 function M.init(e, world)
   e.bossId = 2
   e.name = M.CONFIG.name
@@ -282,6 +607,7 @@ function M.init(e, world)
   e.noOrbitalsTimer = 0
   e.siphonBlockedByPillar = nil
   e.damageMitigation = 0.45
+  initSecondaryRig(e)
   spawnOrbitals(e, world, 3, 4800)
 end
 
@@ -1027,12 +1353,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   end
 
   -- Smooth interpolated procedural rig: waist articulation, gauntlets, squash/stretch, chest split & gaze
-  if not e.gauntlets then
-    e.gauntlets = {
-      left  = { x = -80, y = 26, lift = 0, rot = 0.08,  grip = 0.18, heat = 0.25 },
-      right = { x = 80,  y = 26, lift = 0, rot = -0.08, grip = 0.18, heat = 0.25 },
-    }
-  end
+  initSecondaryRig(e)
   local gl, gr = e.gauntlets.left, e.gauntlets.right
   local isVulnNow = not not e.isVulnerable
   local isWindupNow = (curSt and curSt:sub(1, 7) == "WINDUP_")
@@ -1254,6 +1575,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.hipSway       = (e.hipSway or 0)       + (targetHipSway - (e.hipSway or 0)) * min(1.0, 0.12 * dt60)
   local targetHeadTilt = isVulnNow and 0.22 or (e.waistLean * 0.55)
   e.headTilt      = (e.headTilt or 0)      + (targetHeadTilt - (e.headTilt or 0)) * min(1.0, 0.11 * dt60)
+
+  updateHandPoseMetadata(e, gl, gr, curSt, isImpact, impSkill, dt60, fc)
+  updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, impSkill, dt60, fc)
 
   -- Phase 3 molten ground trail (visual only, capped at 8 entries)
   local trail = e.meltTrail

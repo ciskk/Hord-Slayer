@@ -2713,6 +2713,8 @@ local function runUnitAssertions()
     am.init(b, nil)
     assert(b.titleMaxTimer == 180 and b.gauntlets and b.gauntlets.left and b.gauntlets.right, "gauntlets and titleMaxTimer initialized")
     assert(#(b.floatingPlates or {}) == 4 and b.slamRadius == 185 and b.slamArc and #(b.orbitals or {}) == 3, "plates, slam, orbitals initialized with world=nil")
+    assert(#(b.wings or {}) == 6 and b.chains and b.chains.left and b.chains.right and b.spine and b.eye, "Fase 1 secondary rig initialized")
+    assert(b.gauntlets.left.pose == "DORSAL" and b.gauntlets.right.pose == "PALM_UP", "Fase 1 default hand poses match reference")
 
     -- Verify FSM updates: WINDUP_SLAM lift/grip, WINDUP_WHIRL open grip, WINDUP_SALVO BASALT_LANCE, CROSS_FISSURE 21 nodes, CHARGING carries orbitals
     local mockW = { frameCount = 12, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, bossProjectiles = {}, acidPuddles = {}, particles = {}, damageTexts = {} }
@@ -2726,6 +2728,7 @@ local function runUnitAssertions()
     b.actionState = "WINDUP_WHIRL"; b.currentSkill = "PLATE_WHIRL"; b.actionTimer = 45
     am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
     assert(b.gauntlets.left.grip < 0.35, "WINDUP_WHIRL opens grip")
+    assert(b.wings[1].spinMix > 0 and b.gauntlets.left.pose == "CHANNEL", "WINDUP_WHIRL spins wings and sets CHANNEL pose")
 
     b.actionState = "WINDUP_SALVO"; b.currentSkill = "MOLTEN_SALVO"; b.actionTimer = 0.5
     mockW.bossTelegraphs = {}
@@ -2825,6 +2828,21 @@ local function runUnitAssertions()
     b.actionState = "CHARGING"; b.charge = { startX = 0, startY = 0, endX = 200, endY = 0, elapsed = 0, duration = 20, angle = 0, hit = false }
     am.update(mockW, mockP, b, 5.0, mockCombat, bossHazards, nil, nil)
     assert(b.x > 0 and b.orbitals[1].x > startOrbX, "CHARGING advances boss and carries active orbitals")
+    assert(b.chains.left.ang1 == b.chains.left.ang1 and math.abs(b.chains.left.ang1) <= 1.4 and math.abs(b.chains.left.ang2) <= 1.5, "CHARGING pendulum chains remain bounded & non-NaN at dt60=5.0")
+    assert(b.wings[1].flare < 0, "CHARGING folds wings back into delta flare")
+
+    -- Fase 1 secondary rig: RECOVERY collapse (10 ticks) & hitFlash -> rimFlash
+    do
+      b.actionState = "RECOVERY"; b.isVulnerable = true; b.recoveryTimer = 115; b.bodyDropY = 0; b.bodyDropVel = 0; b.prevVulnerable = false
+      for _ = 1, 10 do
+        am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+      end
+      assert(b.spine.gap < 0 and b.gauntlets.left.pose == "LIMP" and b.wings[1].flare < -0.1, "RECOVERY collapses spine gap, LIMP hands, and dropped wings")
+      b.hitFlash = 6
+      am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+      assert(b.rimFlash == 1.0, "hitFlash sets rimFlash to 1.0")
+      b.isVulnerable = false; b.hitFlash = 0; b.actionState = "CHASE"; b.bodyDropY = 0; b.bodyDropVel = 0
+    end
 
     -- Draw matrix sweep across all states, both facings, frameCount sweep, and minimal Bestiary dummy
     local sampleOrbs = {
