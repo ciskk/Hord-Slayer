@@ -160,6 +160,7 @@ function M.renderHeroModel(heroKey, state, charDefOverride)
   heroOptions.ignisBeamAngle = state.ignisBeamAngle or 0
   heroOptions.isPhasing = isPhasing
   heroOptions.isAttacking = isAttacking
+  heroOptions.swordProgress = state.swordProgress
   heroOptions.invisTimer = invisTimer
 
   if heroKey == "KNIGHT" then

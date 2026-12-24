@@ -327,6 +327,7 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   local isHammerAttacking = false
   local isStaffCasting = false
   local isSwordAttacking = false
+  local recentSwordProg = nil
   local isThrowingFromBullet = false
 
   if not isIntro and not deadOrDying and bullets then
@@ -339,11 +340,32 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
         end
       elseif b.type == "STAFF" and b.life and b.life > 48 then
         isStaffCasting = true
-      elseif b.type == "SWORD" and b.life and b.life > 45 then
-        isSwordAttacking = true
+      elseif b.type == "SWORD" and b.life then
+        local bMax = b.maxLife or 52
+        if b.life > 45 then
+          isSwordAttacking = true
+        end
+        if recentSwordProg == nil and b.life > (bMax - 14) then
+          local rawB = math_max(0, math_min(1, (bMax - b.life) / 14))
+          recentSwordProg = 0.06 + rawB * 0.40
+        end
       elseif b.type == "POTION" and b.life and b.life > 18 then
         isThrowingFromBullet = true
       end
+    end
+  end
+
+  local swordProgress = nil
+  if not isIntro and not deadOrDying then
+    if (player.swordAttackTimer or 0) > 0 then
+      local rawP = math_max(0, math_min(1, 1 - (player.swordAttackTimer / (player.swordAttackMax or 22))))
+      if ((player.swordComboHand or 0) % 2) == 0 then
+        swordProgress = 0.04 + rawP * 0.44
+      else
+        swordProgress = 0.52 + rawP * 0.44
+      end
+    elseif recentSwordProg ~= nil then
+      swordProgress = recentSwordProg
     end
   end
 
@@ -389,7 +411,8 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   hs.isHammerAttacking = isHammerAttacking
   hs.evolvedHammer = player.evolvedHammer
   hs.isStaffCasting = isStaffCasting
-  hs.isSwordAttacking = isSwordAttacking
+  hs.swordProgress = swordProgress
+  hs.isSwordAttacking = (swordProgress ~= nil) or isSwordAttacking
   hs.potionThrowTimer = (isIntro or deadOrDying) and 0 or (player.potionThrowTimer or 0)
   hs.alchemistSkillTimer = (isIntro or deadOrDying) and 0 or (player.alchemistSkillTimer or 0)
   hs.isThrowingPotion = (isIntro or deadOrDying) and false or (((player.potionThrowTimer or 0) > 0) or isThrowingFromBullet)

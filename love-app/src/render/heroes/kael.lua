@@ -7,10 +7,423 @@ local math_sin = math.sin
 local math_cos = math.cos
 local math_abs = math.abs
 local math_max = math.max
+local math_min = math.min
+local math_sqrt = math.sqrt
 local math_pi = math.pi
 local TAU = math_pi * 2
 
 local M = {}
+
+-- Pre-allocated scratch buffers (zero per-frame allocations)
+local armSegPts = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
+local slashQuad = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
+local animOut = {}
+local daggerOptsScratch = {}
+
+local function clamp(v, lo, hi)
+  if v < lo then return lo end
+  if v > hi then return hi end
+  return v
+end
+
+local function torsoToWorld(shiftX, shiftY, tilt, lx, ly)
+  local dx = lx
+  local dy = ly - 6
+  local c = math_cos(tilt)
+  local s = math_sin(tilt)
+  return shiftX + dx * c - dy * s, 6 + shiftY + dx * s + dy * c
+end
+
+-- Analytic 2-bone IK solver returning elbow position (ex, ey)
+local function solveElbow(sx, sy, hx, hy, l1, l2, bendSign)
+  local dx = hx - sx
+  local dy = hy - sy
+  local dSq = dx * dx + dy * dy
+  local maxReach = l1 + l2 - 0.1
+  local minReach = math_abs(l1 - l2) + 0.1
+  local dRaw = math_sqrt(dSq)
+  if dRaw < 1e-4 then
+    return sx + l1 * 0.5, sy + l1 * 0.5
+  end
+  local d = dRaw
+  if d > maxReach then d = maxReach end
+  if d < minReach then d = minReach end
+  local ux = dx / dRaw
+  local uy = dy / dRaw
+  local a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+  local hSq = l1 * l1 - a * a
+  local h = hSq > 0 and math_sqrt(hSq) or 0
+  return sx + ux * a - uy * h * bendSign, sy + uy * a + ux * h * bendSign
+end
+
+-- Tapered arm segment with top highlight (-normal) and lower shadow/trim (+normal)
+local function drawArmSegment(x0, y0, x1, y1, w0, w1, fillCol, hiCol, trimCol)
+  local dx = x1 - x0
+  local dy = y1 - y0
+  local len = math_sqrt(dx * dx + dy * dy)
+  if len < 0.25 then return end
+  local nx = -dy / len
+  local ny = dx / len
+
+  armSegPts[1][1], armSegPts[1][2] = x0 + nx * w0, y0 + ny * w0
+  armSegPts[2][1], armSegPts[2][2] = x1 + nx * w1, y1 + ny * w1
+  armSegPts[3][1], armSegPts[3][2] = x1 - nx * w1, y1 - ny * w1
+  armSegPts[4][1], armSegPts[4][2] = x0 - nx * w0, y0 - ny * w0
+  vg.setFillColor(fillCol)
+  vg.fillPolygon(armSegPts)
+
+  if hiCol then
+    armSegPts[1][1], armSegPts[1][2] = x0 - nx * w0, y0 - ny * w0
+    armSegPts[2][1], armSegPts[2][2] = x1 - nx * w1, y1 - ny * w1
+    armSegPts[3][1], armSegPts[3][2] = x1 - nx * (w1 * 0.15), y1 - ny * (w1 * 0.15)
+    armSegPts[4][1], armSegPts[4][2] = x0 - nx * (w0 * 0.15), y0 - ny * (w0 * 0.15)
+    vg.setFillColor(hiCol)
+    vg.fillPolygon(armSegPts)
+  end
+
+  if trimCol then
+    vg.setStrokeColor(trimCol)
+    vg.setLineWidth(0.55)
+    vg.beginPath()
+    vg.moveTo(x0 + nx * w0, y0 + ny * w0)
+    vg.lineTo(x1 + nx * w1, y1 + ny * w1)
+    vg.stroke()
+  end
+end
+
+local function drawKaelUpperArm(sx, sy, ex, ey, leatherCol, leatherHi, leatherDark)
+  drawArmSegment(sx, sy, ex, ey, 1.65, 1.45, leatherCol, leatherHi, leatherDark)
+end
+
+local function drawKaelForearm(ex, ey, hx, hy, leatherCol, obsidianMetal, silverHigh, bootsCol)
+  vg.setFillColor(leatherCol)
+  vg.fillCircle(ex, ey, 1.45, 8)
+  drawArmSegment(ex, ey, hx, hy, 1.5, 1.55, obsidianMetal, silverHigh, leatherCol)
+  vg.setFillColor(bootsCol)
+  vg.fillCircle(hx, hy, 1.35, 8)
+end
+
+local function drawKaelArm(sx, sy, hx, hy, l1, l2, bendSign, leatherCol, leatherHi, leatherDark, obsidianMetal, silverHigh, bootsCol)
+  local ex, ey = solveElbow(sx, sy, hx, hy, l1, l2, bendSign)
+  drawKaelUpperArm(sx, sy, ex, ey, leatherCol, leatherHi, leatherDark)
+  drawKaelForearm(ex, ey, hx, hy, leatherCol, obsidianMetal, silverHigh, bootsCol)
+end
+
+-- Tapered crescent slash ribbon built from 8 convex quads (zero allocations)
+local function drawTaperedSlashArc(cx, cy, rOuter, rInner, startAng, endAng, rO, gO, bO, rC, gC, bC, alpha)
+  if alpha <= 0.02 then return end
+  local segs = 8
+  local midR = (rOuter + rInner) * 0.5
+  local maxHalf = (rOuter - rInner) * 0.5
+  local span = endAng - startAng
+
+  for s = 0, segs - 1 do
+    local f0 = s / segs
+    local f1 = (s + 1) / segs
+    local a0 = startAng + span * f0
+    local a1 = startAng + span * f1
+    local t0 = math_sin(f0 * math_pi)
+    local t1 = math_sin(f1 * math_pi)
+    local hw0 = maxHalf * t0
+    local hw1 = maxHalf * t1
+    local c0, s0 = math_cos(a0), math_sin(a0)
+    local c1, s1 = math_cos(a1), math_sin(a1)
+
+    slashQuad[1][1], slashQuad[1][2] = cx + c0 * (midR - hw0), cy + s0 * (midR - hw0)
+    slashQuad[2][1], slashQuad[2][2] = cx + c0 * (midR + hw0), cy + s0 * (midR + hw0)
+    slashQuad[3][1], slashQuad[3][2] = cx + c1 * (midR + hw1), cy + s1 * (midR + hw1)
+    slashQuad[4][1], slashQuad[4][2] = cx + c1 * (midR - hw1), cy + s1 * (midR - hw1)
+    vg.setFillColor(rO, gO, bO, alpha * 0.65)
+    vg.fillPolygon(slashQuad)
+
+    local cw0 = hw0 * 0.35
+    local cw1 = hw1 * 0.35
+    slashQuad[1][1], slashQuad[1][2] = cx + c0 * (midR - cw0), cy + s0 * (midR - cw0)
+    slashQuad[2][1], slashQuad[2][2] = cx + c0 * (midR + cw0), cy + s0 * (midR + cw0)
+    slashQuad[3][1], slashQuad[3][2] = cx + c1 * (midR + cw1), cy + s1 * (midR + cw1)
+    slashQuad[4][1], slashQuad[4][2] = cx + c1 * (midR - cw1), cy + s1 * (midR - cw1)
+    vg.setFillColor(rC, gC, bC, alpha * 0.95)
+    vg.fillPolygon(slashQuad)
+  end
+end
+
+local function pushHeadTransform(bob, bodyShiftX, bodyTilt, headTilt)
+  vg.push()
+  if bodyShiftX ~= 0 or bodyTilt ~= 0 then
+    vg.translate(bodyShiftX, 6)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
+  vg.translate(0.4, -3.8 + bob)
+  if headTilt ~= 0 then
+    vg.rotate(headTilt)
+  end
+  vg.scale(0.77, 0.77)
+  vg.translate(0, 3.8 - bob)
+end
+
+-- Unified Astral Dagger model (grip at (0,0), blade tip at +X = +17.5).
+-- Reused across Kael's hands, Altar combat preview, and in-game SWORD projectiles.
+function M.drawDagger(cCol, opts)
+  opts = opts or {}
+  local isEvolved = not not opts.isEvolved
+  local isSpectral = not not opts.isSpectral
+  local isDetailed = not not opts.isDetailed
+  local inFlight = not not opts.inFlight
+
+  local guardCol = isSpectral and (isEvolved and "#d4a028" or "#94a3b8") or (isEvolved and "#d4a028" or ((cCol and cCol.silverPlate) or "#64748b"))
+  local guardHi = isEvolved and "#fef08a" or ((cCol and cCol.silverHighlight) or "#cbd5e1")
+  local gemCol = isSpectral and "#f3e8ff" or (isEvolved and "#fef08a" or ((cCol and cCol.gemPurple) or "#a855f7"))
+  local edgeCol = isSpectral and "#38bdf8" or (isEvolved and "#f1c40f" or ((cCol and cCol.bladeEdgeGlow) or "#c084fc"))
+  local hiltCol = (cCol and cCol.leatherDark) or "#0c0f17"
+
+  -- Translucent astral halo around blade
+  local haloAlpha = inFlight and (isSpectral and 0.42 or 0.30) or (isSpectral and 0.32 or 0.16)
+  if isSpectral then
+    vg.setFillColor(192 / 255, 132 / 255, 252 / 255, haloAlpha)
+  elseif isEvolved then
+    vg.setFillColor(241 / 255, 196 / 255, 15 / 255, haloAlpha)
+  else
+    vg.setFillColor(168 / 255, 85 / 255, 247 / 255, haloAlpha)
+  end
+  vg.beginPath()
+  vg.moveTo(1.2, -3.5)
+  vg.lineTo(19.0, 0)
+  vg.lineTo(1.2, 3.5)
+  vg.closePath()
+  vg.fill()
+
+  -- Diamond pommel at (-6.8, 0)
+  vg.push()
+  vg.translate(-6.8, 0)
+  vg.rotate(math_pi * 0.25)
+  vg.setFillColor(guardCol)
+  vg.fillRect(-1.7, -1.7, 3.4, 3.4)
+  vg.setFillColor(gemCol)
+  vg.fillRect(-0.95, -0.95, 1.9, 1.9)
+  vg.setFillColor("#ffffff")
+  vg.fillRect(-0.4, -0.4, 0.8, 0.8)
+  vg.pop()
+
+  -- Wrapped leather hilt (-5.6 to -0.6)
+  vg.setFillColor(hiltCol)
+  vg.fillRect(-5.6, -1.1, 5.0, 2.2)
+  vg.setStrokeColor(guardHi)
+  vg.setLineWidth(0.55)
+  vg.beginPath()
+  vg.moveTo(-4.6, -1.05); vg.lineTo(-3.6, 1.05)
+  vg.moveTo(-2.6, -1.05); vg.lineTo(-1.6, 1.05)
+  vg.stroke()
+
+  -- Forward-swept beveled crossguard
+  vg.setFillColor(guardCol)
+  vg.beginPath()
+  vg.moveTo(-0.8, -3.4)
+  vg.lineTo(2.0, -2.5)
+  vg.lineTo(1.4, 0)
+  vg.lineTo(2.0, 2.5)
+  vg.lineTo(-0.8, 3.4)
+  vg.closePath()
+  vg.fill()
+  vg.setFillColor(guardHi)
+  vg.beginPath()
+  vg.moveTo(-0.5, -3.0)
+  vg.lineTo(1.6, -2.2)
+  vg.lineTo(1.1, -0.4)
+  vg.lineTo(-0.5, -0.8)
+  vg.closePath()
+  vg.fill()
+
+  -- Beveled starsteel blade (1.2 to 17.5, convex top & bottom facets)
+  vg.setFillColor(isEvolved and not isSpectral and "#b45309" or "#475569")
+  vg.beginPath()
+  vg.moveTo(1.2, 0)
+  vg.lineTo(1.2, 2.3)
+  vg.lineTo(17.5, 0)
+  vg.closePath()
+  vg.fill()
+
+  vg.setFillColor(isEvolved and not isSpectral and "#fde047" or "#cbd5e1")
+  vg.beginPath()
+  vg.moveTo(1.2, -2.3)
+  vg.lineTo(1.2, 0)
+  vg.lineTo(17.5, 0)
+  vg.closePath()
+  vg.fill()
+
+  -- Luminous astral edge stroke
+  vg.setStrokeColor(edgeCol)
+  vg.setLineWidth(isDetailed and 0.95 or 0.85)
+  vg.beginPath()
+  vg.moveTo(1.2, -2.3)
+  vg.lineTo(17.5, 0)
+  vg.lineTo(1.2, 2.3)
+  vg.stroke()
+
+  if isSpectral then
+    vg.setStrokeColor("#f3e8ff")
+    vg.setLineWidth(0.55)
+    vg.beginPath()
+    vg.moveTo(1.4, -2.0)
+    vg.lineTo(16.8, 0)
+    vg.stroke()
+  end
+
+  -- Incandescent white inner core
+  vg.setFillColor("#ffffff")
+  vg.beginPath()
+  vg.moveTo(2.2, -0.65)
+  vg.lineTo(14.8, 0)
+  vg.lineTo(2.2, 0.65)
+  vg.closePath()
+  vg.fill()
+end
+
+-- Dual-hand alternating combo state evaluator (zero allocations)
+local function evalKaelAttack(opts, state, isAttacking, isMoving, walkCycle, tFrame, out)
+  out = out or animOut
+  local atkP = -1
+  if opts.swordProgress ~= nil and opts.swordProgress >= 0 then
+    atkP = clamp(opts.swordProgress, 0, 1)
+  elseif state and state.swordProgress ~= nil and state.swordProgress >= 0 then
+    atkP = clamp(state.swordProgress, 0, 1)
+  elseif isAttacking then
+    atkP = 0.24
+  end
+
+  local bodyShiftX = 0
+  local bodyTilt = isMoving and 0.06 or 0
+  local headTilt = isMoving and -0.04 or 0
+  local drawR, drawL = false, false
+  local rhx = 5.8 + (isMoving and math_sin(walkCycle) * 1.4 or 0)
+  local rhy = 4.4 + (isMoving and math_cos(walkCycle) * 0.5 or 0)
+  local rAng = 0.2
+  local lhx = -7.2 - (isMoving and math_sin(walkCycle) * 1.4 or 0)
+  local lhy = 4.4 - (isMoving and math_cos(walkCycle) * 0.5 or 0)
+  local lAng = 2.6
+  local rsxLocal = -6.6
+  local fsxLocal = 5.0
+  local slash1Alpha, slash1Prog = 0, 0
+  local slash2Alpha, slash2Prog = 0, 0
+  local sheathing = false
+
+  if atkP >= 0 then
+    if atkP < 0.50 then
+      drawR, drawL = true, true
+      if atkP < 0.14 then
+        local u = atkP / 0.14
+        local e = 1 - (1 - u) ^ 2
+        bodyShiftX = -1.2 * e
+        bodyTilt = -0.10 * e
+        headTilt = 0.06 * e
+        rhx = 5.8 + (2.6 - 5.8) * e
+        rhy = 4.4 + (-5.2 - 4.4) * e
+        rAng = 0.3 + (-1.85 - 0.3) * e
+        lhx = -7.2 + (-8.2 - (-7.2)) * e
+        lhy = 4.4 + (2.6 - 4.4) * e
+        lAng = 2.6
+      elseif atkP < 0.34 then
+        local u = (atkP - 0.14) / 0.20
+        local e = 1 - (1 - u) ^ 2.4
+        bodyShiftX = -1.2 + (2.1 - (-1.2)) * e
+        bodyTilt = -0.10 + (0.13 - (-0.10)) * e
+        headTilt = 0.06 + (-0.08 - 0.06) * e
+        rhx = 2.6 + (11.2 - 2.6) * e + math_sin(u * math_pi) * 1.6
+        rhy = -5.2 + (2.6 - (-5.2)) * e
+        rAng = -1.85 + (0.65 - (-1.85)) * e
+        slash1Alpha = math_sin(u * math_pi)
+        slash1Prog = e
+        lhx = -8.2
+        lhy = 2.6 + (1.4 - 2.6) * e
+        lAng = 2.5 + (1.9 - 2.5) * e
+      else
+        local u = (atkP - 0.34) / 0.16
+        local e = 0.5 - 0.5 * math_cos(u * math_pi)
+        bodyShiftX = 2.1 + (-0.6 - 2.1) * e
+        bodyTilt = 0.13 + (-0.06 - 0.13) * e
+        headTilt = -0.08 + (0.04 - (-0.08)) * e
+        rhx = 11.2 + (6.2 - 11.2) * e
+        rhy = 2.6 + (4.0 - 2.6) * e
+        rAng = 0.65 + (0.45 - 0.65) * e
+        slash1Alpha = (1 - u) * 0.45
+        slash1Prog = 1.0
+        lhx = -8.2 + (-8.6 - (-8.2)) * e
+        lhy = 1.4 + (2.2 - 1.4) * e
+        lAng = 1.9 + (1.1 - 1.9) * e
+      end
+    else
+      if atkP < 0.62 then
+        drawR, drawL = true, true
+        local u = (atkP - 0.50) / 0.12
+        local e = 1 - (1 - u) ^ 2
+        bodyShiftX = -0.6 + (-1.1 - (-0.6)) * e
+        bodyTilt = -0.06 + (-0.09 - (-0.06)) * e
+        headTilt = 0.04 + (0.06 - 0.04) * e
+        rsxLocal = -6.6 + (-3.8 - (-6.6)) * e
+        lhx = -8.6 + (-5.8 - (-8.6)) * e
+        lhy = 2.2 + (4.2 - 2.2) * e
+        lAng = 1.1 + (0.85 - 1.1) * e
+        rhx = 6.2 + (5.0 - 6.2) * e
+        rhy = 4.0 + (4.4 - 4.0) * e
+        rAng = 0.45 + (0.35 - 0.45) * e
+      elseif atkP < 0.82 then
+        drawR, drawL = true, true
+        local u = (atkP - 0.62) / 0.20
+        local e = 1 - (1 - u) ^ 2.4
+        bodyShiftX = -1.1 + (1.8 - (-1.1)) * e
+        bodyTilt = -0.09 + (0.11 - (-0.09)) * e
+        headTilt = 0.06 + (-0.07 - 0.06) * e
+        rsxLocal = -3.8 + (3.2 - (-3.8)) * e
+        lhx = -5.8 + (10.2 - (-5.8)) * e
+        lhy = 4.2 + (-3.2 - 4.2) * e
+        lAng = 0.85 + (-0.55 - 0.85) * e
+        slash2Alpha = math_sin(u * math_pi)
+        slash2Prog = e
+        rhx = 5.0 + (3.6 - 5.0) * e
+        rhy = 4.4 + (4.2 - 4.4) * e
+        rAng = 0.35 + (0.25 - 0.35) * e
+      else
+        local u = (atkP - 0.82) / 0.18
+        local e = 0.5 - 0.5 * math_cos(u * math_pi)
+        sheathing = (u > 0.72)
+        drawR, drawL = not sheathing, not sheathing
+        bodyShiftX = 1.8 * (1 - e)
+        bodyTilt = 0.11 * (1 - e)
+        headTilt = -0.07 * (1 - e)
+        rsxLocal = 3.2 + (-6.6 - 3.2) * e
+        lhx = 10.2 + (-7.2 - 10.2) * e
+        lhy = -3.2 + (4.4 - (-3.2)) * e
+        lAng = -0.55 + (0.2 - (-0.55)) * e
+        rhx = 3.6 + (5.8 - 3.6) * e
+        rhy = 4.2 + (4.4 - 4.2) * e
+        rAng = 0.25 + (0.15 - 0.25) * e
+        slash2Alpha = (1 - u) * 0.45
+        slash2Prog = 1.0
+      end
+    end
+  end
+
+  out.atkP = atkP
+  out.bodyShiftX = bodyShiftX
+  out.bodyTilt = bodyTilt
+  out.headTilt = headTilt
+  out.drawR = drawR
+  out.drawL = drawL
+  out.sheathing = sheathing
+  out.rhx = rhx
+  out.rhy = rhy
+  out.rAng = rAng
+  out.lhx = lhx
+  out.lhy = lhy
+  out.lAng = lAng
+  out.rsxLocal = rsxLocal
+  out.fsxLocal = fsxLocal
+  out.slash1Alpha = slash1Alpha
+  out.slash1Prog = slash1Prog
+  out.slash2Alpha = slash2Alpha
+  out.slash2Prog = slash2Prog
+  return out
+end
 
 local function drawVoidSeal(x, y, size, color)
   mat.skinLine({
@@ -38,7 +451,16 @@ function M.draw(charDef, state, opts)
   local tFrame = opts.tFrame or 0
   local isPhasing = opts.isPhasing or false
   local isAttacking = opts.isAttacking or false
+  local isMoving = opts.isMoving or false
+  local walkCycle = opts.walkCycle or 0
   local invisTimer = opts.invisTimer or 0
+
+  local anim = evalKaelAttack(opts, state, isAttacking, isMoving, walkCycle, tFrame, animOut)
+  local bodyShiftX = anim.bodyShiftX
+  local bodyTilt = anim.bodyTilt
+  local headTilt = anim.headTilt
+  local useUpperTransform = (bodyShiftX ~= 0 or bodyTilt ~= 0)
+  local bladesDrawn = (anim.atkP >= 0 and not anim.sheathing)
 
   local effectiveInvis = (invisTimer > 0 and invisTimer) or (state.invisTimer and state.invisTimer > 0 and state.invisTimer) or (isPhasing and 180 or 0)
   local phase = kaelUlt.getPhaseProgress(effectiveInvis)
@@ -144,6 +566,11 @@ function M.draw(charDef, state, opts)
 
   -- 1. Spectral Tattered Cape
   vg.push()
+  if useUpperTransform then
+    vg.translate(bodyShiftX, 6)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
   local cWave = math_abs(capeWave * 0.85)
   local fragmentStretch = isPhaseActive and (phase.phaseIntensity * 7.5) or 0
   local fragmentDrift = isPhaseActive and (math_sin(tFrame * 0.18) * 3 * phase.phaseIntensity) or 0
@@ -210,12 +637,18 @@ function M.draw(charDef, state, opts)
     showDorsalBlades = state.showDorsalBlades
   end
   if showDorsalBlades then
+    vg.push()
+    if useUpperTransform then
+      vg.translate(bodyShiftX, 6)
+      vg.rotate(bodyTilt)
+      vg.translate(0, -6)
+    end
     local bladeConfigs = {
-      { ang = -0.65, xOff = -5.0, yOff = -3.5, isFront = false },
-      { ang =  0.55, xOff = -3.0, yOff = -3.5, isFront = true }
+      { ang = -0.65, xOff = -5.0, yOff = -3.8, isFront = false },
+      { ang =  0.55, xOff = -3.0, yOff = -3.8, isFront = true }
     }
     for _, cfg in ipairs(bladeConfigs) do
-      if isAttacking and cfg.isFront then
+      if bladesDrawn then
         vg.push()
         vg.translate(cfg.xOff, cfg.yOff + bob)
         vg.rotate(cfg.ang)
@@ -283,6 +716,7 @@ function M.draw(charDef, state, opts)
         vg.pop()
       end
     end
+    vg.pop()
   end
 
   -- Translucent spectral body pass (mask & eyes rendered afterwards at high contrast)
@@ -343,6 +777,32 @@ function M.draw(charDef, state, opts)
   vg.fillRect(legRightX - 0.2, 14.0 + bob, 0.6, 0.6)
   vg.setFillColor(bootsDark)
   vg.fillRect(legRightX + 3.6, 14.2 + bob, 0.8, 1.0)
+
+  -- Rear Left Articulated Arm + Left Astral Dagger (behind torso)
+  local lsx, lsy = torsoToWorld(bodyShiftX, 0, bodyTilt, anim.rsxLocal, -2.5 + bob)
+  local lhx, lhy = anim.lhx, anim.lhy + bob
+  local lBend = (lhx > lsx) and 1 or -1
+  drawKaelArm(lsx, lsy, lhx, lhy, 3.8, 3.9, lBend, leatherDark, leatherLight, bootsDark, obsidianMetal, silverHigh, bootsCol)
+  if anim.drawL then
+    daggerOptsScratch.isEvolved = not not state.evolvedSword
+    daggerOptsScratch.isSpectral = isPhaseActive
+    daggerOptsScratch.isDetailed = isDetailed
+    daggerOptsScratch.inFlight = false
+    vg.push()
+    vg.translate(lhx, lhy)
+    vg.rotate(anim.lAng)
+    vg.scale(0.86, 0.86)
+    M.drawDagger(cCol, daggerOptsScratch)
+    vg.pop()
+  end
+
+  -- Upper body transform wrapper for torso, belt, rear pauldron & collar
+  if useUpperTransform then
+    vg.push()
+    vg.translate(bodyShiftX, 6)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
 
   -- 4. Athletic V-Taper leather jerkin & 3 beveled obsidian lamellae
   vg.setFillGradient(mat.skinGradient(-7, bob, 14, 6, leatherDark, leatherMid, "#435060"))
@@ -489,7 +949,7 @@ function M.draw(charDef, state, opts)
   vg.setFillColor(silverHigh)
   vg.fillRect(4.0, 6.0 + bob, 0.7, 0.7)
 
-  -- 6. Raven Wing Pauldrons & Arms
+  -- 6. Rear Raven Wing Pauldron (front right arm & pauldron drawn after head so attacks stay crisp)
   for feather = 0, 2 do
     local fx = -7 - feather * 1.9
     local fy = -2 + bob + feather * 0.8
@@ -501,15 +961,6 @@ function M.draw(charDef, state, opts)
     }, "#273040", "#7c8ba4", 0.5)
     mat.skinLine({ { fx, fy - 0.4 }, { fx - 0.5, fy + 2.6 } }, "#b9c3d0", 0.4)
   end
-
-  vg.setFillColor(leatherDark)
-  vg.fillRect(-8.4, -1.0 + bob, 2.8, 5.4)
-  vg.setFillColor(obsidianMetal)
-  vg.fillRect(-8.6, 3.4 + bob, 3.0, 2.4)
-  vg.setFillColor(silverHigh)
-  vg.fillRect(-8.6, 3.8 + bob, 0.6, 1.6)
-  vg.setFillColor(bootsCol)
-  vg.fillRect(-8.4, 5.8 + bob, 2.6, 1.2)
 
   vg.setFillColor(obsidianMetal)
   vg.beginPath()
@@ -526,98 +977,13 @@ function M.draw(charDef, state, opts)
   vg.setFillColor(gemPurple)
   vg.fillCircle(-7.8, -0.8 + bob, 0.9)
 
-  -- Right arm: active slash vs idle guard
-  if isAttacking then
-    vg.push()
-    vg.translate(3.8, -0.5 + bob)
-    vg.rotate(0.26)
-
-    vg.setFillColor(leatherMid)
-    vg.fillRect(0, -1.6, 6.0, 3.0)
-    vg.setFillColor(obsidianMetal)
-    vg.fillRect(3.8, -1.8, 3.0, 3.4)
-    vg.setFillColor(silverHigh)
-    vg.fillRect(4.8, -1.6, 1.0, 3.0)
-    vg.setFillColor(bootsCol)
-    vg.fillRect(6.2, -1.4, 2.0, 2.6)
-
-    vg.setFillColor(leatherDark)
-    vg.fillRect(7.8, -0.8, 2.0, 1.6)
-    vg.setFillColor(silverHigh)
-    vg.fillRect(9.4, -2.4, 1.0, 4.8)
-
-    vg.setFillColor(bladeEdgeGlow)
-    vg.beginPath()
-    vg.moveTo(10.4, -2.6)
-    vg.lineTo(20.5, -0.5)
-    vg.lineTo(10.4, 1.8)
-    vg.lineTo(11.2, -0.5)
-    vg.closePath()
-    vg.fill()
-
-    vg.setFillColor(bladeGlint)
-    vg.beginPath()
-    vg.moveTo(11.0, -1.2)
-    vg.lineTo(18.5, -0.5)
-    vg.lineTo(11.0, 0.6)
-    vg.closePath()
-    vg.fill()
-
-    local slashPulse = math_sin(tFrame * 0.4) * 1.5
-    local outerCol = isPhaseActive and "#f3e8ff" or (isPhasing and "rgba(233, 213, 255, 0.9)" or "rgba(168, 85, 247, 0.85)")
-    vg.setStrokeColor(outerCol)
-    vg.setLineWidth(isPhaseActive and 3.4 or 2.6)
-    vg.beginPath()
-    vg.arc(7, 0, 13.5 + slashPulse, -math_pi * 0.38, math_pi * 0.38)
-    vg.stroke()
-
-    vg.setStrokeColor(isPhaseActive and "#38bdf8" or "#ffffff")
-    vg.setLineWidth(isPhaseActive and 1.4 or 1.0)
-    vg.beginPath()
-    vg.arc(7, 0, 13.5 + slashPulse, -math_pi * 0.22, math_pi * 0.22)
-    vg.stroke()
-
-    vg.pop()
-  else
-    vg.setFillColor(leatherMid)
-    vg.fillRect(3.2, -1.0 + bob, 2.8, 5.4)
-    vg.setFillColor(obsidianMetal)
-    vg.fillRect(3.2, 3.4 + bob, 3.0, 2.4)
-    vg.setFillColor(silverHigh)
-    vg.fillRect(5.4, 3.8 + bob, 0.6, 1.6)
-    vg.setFillColor(bootsCol)
-    vg.fillRect(3.2, 5.8 + bob, 2.6, 1.2)
-  end
-
-  -- Front pauldron
-  vg.setFillColor(obsidianMetal)
-  vg.beginPath()
-  vg.moveTo(3.5, -3.4 + bob)
-  vg.lineTo(8.2, -2.0 + bob)
-  vg.lineTo(6.8, 1.4 + bob)
-  vg.lineTo(2.8, -0.2 + bob)
-  vg.closePath()
-  vg.fill()
-  vg.setStrokeColor(silverPlate)
-  vg.setLineWidth(0.9)
-  vg.stroke()
-
-  mat.skinLine({ { 3.5, -3.4 + bob }, { 8.2, -2.0 + bob } }, silverHigh, 0.8)
-
-  vg.setFillColor(gemPurple)
-  vg.fillCircle(5.4, -0.8 + bob, 1.2)
-  vg.setFillColor(gemPurpleBright)
-  vg.fillRect(4.8, -1.2 + bob, 0.8, 0.8)
-  vg.setFillColor("#ffffff")
-  vg.fillRect(5.6, -1.4 + bob, 0.5, 0.5)
-
-  -- 7. High draped collar
+  -- 7. High draped collar (slightly more compact so torso chevrons breathe)
   vg.setFillColor(cowlFold)
   vg.beginPath()
-  vg.moveTo(-6.2, -4.5 + bob)
-  vg.quadraticCurveTo(-0.5, -1.8 + bob, 5.8, -3.8 + bob)
-  vg.lineTo(4.8, -1.2 + bob)
-  vg.quadraticCurveTo(0.2, 1.0 + bob, -4.6, -1.6 + bob)
+  vg.moveTo(-5.6, -4.4 + bob)
+  vg.quadraticCurveTo(-0.4, -2.4 + bob, 5.4, -3.8 + bob)
+  vg.lineTo(4.6, -1.9 + bob)
+  vg.quadraticCurveTo(0.2, -0.5 + bob, -4.4, -2.2 + bob)
   vg.closePath()
   vg.fill()
   vg.setStrokeColor(cowlShadow)
@@ -627,11 +993,16 @@ function M.draw(charDef, state, opts)
   vg.setStrokeColor(cowlHigh)
   vg.setLineWidth(0.7)
   vg.beginPath()
-  vg.moveTo(-4.0, -2.2 + bob)
-  vg.quadraticCurveTo(0.5, -0.4 + bob, 4.8, -2.0 + bob)
+  vg.moveTo(-3.8, -2.8 + bob)
+  vg.quadraticCurveTo(0.4, -1.4 + bob, 4.4, -2.5 + bob)
   vg.stroke()
 
-  -- 8. Anatomical 3/4 Predator-Beak Cowl & Shadow Cave
+  if useUpperTransform then
+    vg.pop()
+  end
+
+  -- 8. Anatomical 3/4 Predator-Beak Cowl & Shadow Cave (scaled 0.77x around neck pivot)
+  pushHeadTransform(bob, bodyShiftX, bodyTilt, headTilt)
   vg.setFillGradient(mat.skinGradient(-8, -16 + bob, 15, 10, cowlShadow, cowlBase, "#50445e"))
   vg.beginPath()
   vg.moveTo(-7.6, -4.2 + bob)
@@ -694,10 +1065,11 @@ function M.draw(charDef, state, opts)
   vg.quadraticCurveTo(4.8, -5.0 + bob, 5.6, -8.5 + bob)
   vg.closePath()
   vg.fill()
-  vg.pop()
+  vg.pop() -- end head cowl transform
+  vg.pop() -- end spectral body alpha pass
 
   -- 9. Obsidian Phantom Half-Mask (high independent opacity during ULT)
-  vg.push()
+  pushHeadTransform(bob, bodyShiftX, bodyTilt, headTilt)
   if isPhaseActive then
     vg.setAlpha(math_max(0.86, 1.0 - phase.phaseIntensity * 0.14))
   end
@@ -733,10 +1105,10 @@ function M.draw(charDef, state, opts)
   vg.setFillColor(maskSilverBright)
   vg.fillRect(4.5, -7.2 + bob, 0.7, 0.7)
   vg.fillRect(3.4, -4.2 + bob, 0.8, 0.8)
-  vg.pop()
+  vg.pop() -- end half-mask head transform
 
   -- 10. Spectral Ember Eyes & Smoke Trail (100% alpha readability)
-  vg.push()
+  pushHeadTransform(bob, bodyShiftX, bodyTilt, headTilt)
   if isPhaseActive then
     vg.setAlpha(1.0)
   end
@@ -817,9 +1189,10 @@ function M.draw(charDef, state, opts)
   vg.fillRect(spkX, spkY, 1.1, 1.1)
   vg.pop()
 
-  -- 11. Cold Vacuum Breath Puff
+  -- 11. Cold Vacuum Breath Puff (head space)
   local breathCycle = (tFrame * 0.075) % 1
   if breathCycle < 0.45 then
+    pushHeadTransform(bob, bodyShiftX, bodyTilt, headTilt)
     local bProg = breathCycle / 0.45
     local bAlpha = (1 - bProg) * (isPhasing and 0.70 or 0.40)
     vg.setFillColor({ 216 / 255, 180 / 255, 254 / 255, bAlpha })
@@ -827,6 +1200,77 @@ function M.draw(charDef, state, opts)
 
     vg.setFillColor({ 186 / 255, 230 / 255, 253 / 255, bAlpha * 0.8 })
     vg.fillCircle(4.6 + bProg * 4.0, -6.2 + bob - bProg * 1.8, 0.5 + bProg * 1.1)
+    vg.pop()
+  end
+
+  -- 12. Front Right Articulated Arm -> Front Pauldron -> Forearm/Glove -> Right Astral Dagger
+  vg.push()
+  if isPhaseActive then
+    vg.mulAlpha(phase.bodyAlpha)
+  end
+  local fsx, fsy = torsoToWorld(bodyShiftX, 0, bodyTilt, anim.fsxLocal, -2.5 + bob)
+  local rhx, rhy = anim.rhx, anim.rhy + bob
+  local rex, rey = solveElbow(fsx, fsy, rhx, rhy, 3.8, 3.9, 1)
+  drawKaelUpperArm(fsx, fsy, rex, rey, leatherMid, leatherLight, leatherDark)
+
+  vg.push()
+  if useUpperTransform then
+    vg.translate(bodyShiftX, 6)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
+  vg.setFillColor(obsidianMetal)
+  vg.beginPath()
+  vg.moveTo(3.5, -3.4 + bob)
+  vg.lineTo(8.2, -2.0 + bob)
+  vg.lineTo(6.8, 1.4 + bob)
+  vg.lineTo(2.8, -0.2 + bob)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(silverPlate)
+  vg.setLineWidth(0.9)
+  vg.stroke()
+  mat.skinLine({ { 3.5, -3.4 + bob }, { 8.2, -2.0 + bob } }, silverHigh, 0.8)
+  vg.setFillColor(gemPurple)
+  vg.fillCircle(5.4, -0.8 + bob, 1.2)
+  vg.setFillColor(gemPurpleBright)
+  vg.fillRect(4.8, -1.2 + bob, 0.8, 0.8)
+  vg.setFillColor("#ffffff")
+  vg.fillRect(5.6, -1.4 + bob, 0.5, 0.5)
+  vg.pop()
+
+  drawKaelForearm(rex, rey, rhx, rhy, leatherMid, obsidianMetal, silverHigh, bootsCol)
+
+  if anim.drawR then
+    daggerOptsScratch.isEvolved = not not state.evolvedSword
+    daggerOptsScratch.isSpectral = isPhaseActive
+    daggerOptsScratch.isDetailed = isDetailed
+    daggerOptsScratch.inFlight = false
+    vg.push()
+    vg.translate(rhx, rhy)
+    vg.rotate(anim.rAng)
+    vg.scale(0.86, 0.86)
+    M.drawDagger(cCol, daggerOptsScratch)
+    vg.pop()
+  end
+  vg.pop()
+
+  -- 13. Tapered Curved Slash Ribbons (Beat 1 downward, Beat 2 upward)
+  if anim.slash1Alpha > 0.02 then
+    local sweep1 = -1.15 + (0.85 - (-1.15)) * clamp(anim.slash1Prog, 0.15, 1.0)
+    if state.evolvedSword and not isPhaseActive then
+      drawTaperedSlashArc(4, -1 + bob, 17.5, 11.5, -1.15, sweep1, 241 / 255, 196 / 255, 15 / 255, 1.0, 0.99, 0.85, anim.slash1Alpha)
+    else
+      drawTaperedSlashArc(4, -1 + bob, 17.5, 11.5, -1.15, sweep1, 168 / 255, 85 / 255, 247 / 255, 1.0, 0.96, 1.0, anim.slash1Alpha)
+    end
+  end
+  if anim.slash2Alpha > 0.02 then
+    local sweep2 = 0.95 + (-1.05 - 0.95) * clamp(anim.slash2Prog, 0.15, 1.0)
+    if state.evolvedSword and not isPhaseActive then
+      drawTaperedSlashArc(5, -1 + bob, 17.0, 11.2, 0.95, sweep2, 241 / 255, 196 / 255, 15 / 255, 1.0, 0.99, 0.85, anim.slash2Alpha)
+    else
+      drawTaperedSlashArc(5, -1 + bob, 17.0, 11.2, 0.95, sweep2, 56 / 255, 189 / 255, 248 / 255, 0.96, 0.92, 1.0, anim.slash2Alpha)
+    end
   end
 end
 

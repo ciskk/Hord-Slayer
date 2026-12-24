@@ -1,6 +1,7 @@
 -- World Hazards, Puddles, Boss Telegraphs, Boss Shockwaves, Boomerang Boss Projectiles & Typed Enemy Bullets Renderer
 
 local staffRenderer = require("src.render.projectiles.staffRenderer")
+local kaelHero = require("src.render.heroes.kael")
 local vg = require("src.render.vg")
 local ignisUlt = require("src.render.ignisUlt")
 local graphicsQuality = require("src.core.graphicsQuality")
@@ -10,9 +11,36 @@ local M = {}
 
 local cos = math.cos
 local sin = math.sin
+local atan2 = math.atan2
 local max = math.max
 local min = math.min
 local floor = math.floor
+
+-- Pre-allocated buffers & compiled gradients for unified Astral Dagger ribbon trails (zero GC)
+local MAX_SWORD_TRAIL_PTS = 24
+local swordTrailX = {}
+local swordTrailY = {}
+local swordLeftX = {}
+local swordLeftY = {}
+local swordRightX = {}
+local swordRightY = {}
+local swordOptsScratch = {}
+
+local SWORD_RIBBON_NORMAL = vg.compileStops({
+  { 0.0, "rgba(192, 132, 252, 0.85)" },
+  { 0.45, "rgba(124, 58, 237, 0.48)" },
+  { 1.0, "rgba(88, 28, 135, 0)" },
+})
+local SWORD_RIBBON_EVOLVED = vg.compileStops({
+  { 0.0, "rgba(254, 240, 138, 0.88)" },
+  { 0.45, "rgba(241, 196, 15, 0.52)" },
+  { 1.0, "rgba(217, 119, 6, 0)" },
+})
+local SWORD_RIBBON_SPECTRAL = vg.compileStops({
+  { 0.0, "rgba(243, 232, 255, 0.92)" },
+  { 0.48, "rgba(56, 189, 248, 0.58)" },
+  { 1.0, "rgba(124, 58, 237, 0)" },
+})
 local PI = math.pi
 local TAU = PI * 2
 local DASH_FALLING_ROCK = { 4, 4 }
@@ -1369,71 +1397,101 @@ function M.drawProjectiles(world, frameCount, playerRef)
         staffRenderer.drawStaffBullet(b, fc)
       elseif b.type == "SWORD" then
         local isSpectral = not not (b.isSpectral or (playerRef and (playerRef.invisTimer or 0) > 0))
+        local isEvolved = not not b.isEvolved
         local trail = b.trail
         if trail and #trail > 0 then
           local tLen = #trail
-          for ti = 1, tLen do
+          local numPts = min(MAX_SWORD_TRAIL_PTS, tLen + 1)
+          swordTrailX[1] = b.x
+          swordTrailY[1] = b.y
+          for ti = 1, numPts - 1 do
             local pt = trail[ti]
-            local frac = (ti - 1) / tLen
-            local tAlpha = (1 - frac) * (isSpectral and 0.65 or 0.42)
-            if isSpectral then
-              vg.setFillColor({ 186 / 255, 230 / 255, 253 / 255, tAlpha })
-            elseif b.isEvolved then
-              vg.setFillColor({ 241 / 255, 196 / 255, 15 / 255, tAlpha })
+            swordTrailX[ti + 1] = pt.x
+            swordTrailY[ti + 1] = pt.y
+          end
+
+          if numPts >= 2 then
+            if graphicsQuality.isPerformance() then
+              vg.push()
+              if isSpectral then
+                vg.setStrokeColor(186 / 255, 230 / 255, 253 / 255, 0.72)
+              elseif isEvolved then
+                vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, 0.72)
+              else
+                vg.setStrokeColor(168 / 255, 85 / 255, 247 / 255, 0.68)
+              end
+              vg.setLineWidth(max(1.5, (b.radius or 5) * 0.55))
+              vg.setLineCap("round")
+              vg.setLineJoin("round")
+              vg.beginPath()
+              vg.moveTo(swordTrailX[1], swordTrailY[1])
+              for ti = 2, numPts do
+                vg.lineTo(swordTrailX[ti], swordTrailY[ti])
+              end
+              vg.stroke()
+              vg.pop()
             else
-              vg.setFillColor({ 168 / 255, 85 / 255, 247 / 255, tAlpha })
+              local baseW = max(2.8, (b.radius or 5) * 0.65)
+              local denom = (numPts - 1 > 0) and (numPts - 1) or 1
+              for ti = 0, numPts - 1 do
+                local idx = ti + 1
+                local ptx, pty = swordTrailX[idx], swordTrailY[idx]
+                local progress = ti / denom
+                local currentW = baseW * ((1 - progress) ^ 0.95)
+                local segAng = b.angle or 0
+                if ti < numPts - 1 then
+                  segAng = atan2(swordTrailY[idx + 1] - pty, swordTrailX[idx + 1] - ptx)
+                elseif ti > 0 then
+                  segAng = atan2(pty - swordTrailY[idx - 1], ptx - swordTrailX[idx - 1])
+                end
+                local perpX = -sin(segAng)
+                local perpY = cos(segAng)
+                swordLeftX[idx] = ptx + perpX * currentW
+                swordLeftY[idx] = pty + perpY * currentW
+                swordRightX[idx] = ptx - perpX * currentW
+                swordRightY[idx] = pty - perpY * currentW
+              end
+
+              vg.push()
+              vg.beginPath()
+              vg.moveTo(swordLeftX[1], swordLeftY[1])
+              for ti = 2, numPts do
+                vg.lineTo(swordLeftX[ti], swordLeftY[ti])
+              end
+              for ti = numPts, 1, -1 do
+                vg.lineTo(swordRightX[ti], swordRightY[ti])
+              end
+              vg.closePath()
+              local ribbonStops = isSpectral and SWORD_RIBBON_SPECTRAL or (isEvolved and SWORD_RIBBON_EVOLVED or SWORD_RIBBON_NORMAL)
+              vg.setFillGradient(vg.linearGradientCompiled(b.x, b.y, swordTrailX[numPts], swordTrailY[numPts], ribbonStops))
+              vg.fill()
+
+              -- Razor white inner streak
+              vg.setStrokeColor(1, 1, 1, 0.92)
+              vg.setLineWidth(max(1.0, (b.radius or 5) * 0.24))
+              vg.setLineCap("round")
+              vg.beginPath()
+              vg.moveTo(swordTrailX[1], swordTrailY[1])
+              local spineCut = min(numPts, 4)
+              for ti = 2, spineCut do
+                vg.lineTo(swordTrailX[ti], swordTrailY[ti])
+              end
+              vg.stroke()
+              vg.pop()
             end
-            vg.fillCircle(pt.x, pt.y, max(0.8, (b.radius or 5) * (1 - frac * 0.5)), 12)
           end
         end
 
+        swordOptsScratch.isEvolved = isEvolved
+        swordOptsScratch.isSpectral = isSpectral
+        swordOptsScratch.isDetailed = not graphicsQuality.isPerformance()
+        swordOptsScratch.inFlight = true
+        local dScale = isEvolved and 1.08 or 0.85
         vg.push()
         vg.translate(b.x, b.y)
         vg.rotate(b.angle or 0)
-
-        -- Spectral / Evolved translucent halo chevron
-        if isSpectral then
-          vg.setFillColor("rgba(192, 132, 252, 0.45)")
-        elseif b.isEvolved then
-          vg.setFillColor("rgba(241, 196, 15, 0.35)")
-        else
-          vg.setFillColor("rgba(168, 85, 247, 0.35)")
-        end
-        vg.beginPath()
-        if b.isEvolved then
-          vg.moveTo(18, 0); vg.lineTo(-10, -7.5); vg.lineTo(-4, 0); vg.lineTo(-10, 7.5)
-        else
-          vg.moveTo(14, 0); vg.lineTo(-8, -5.5); vg.lineTo(-3, 0); vg.lineTo(-8, 5.5)
-        end
-        vg.closePath()
-        vg.fill()
-
-        -- Spiritual Blade body chevron
-        vg.setFillColor(isSpectral and "#c084fc" or (b.isEvolved and "#f1c40f" or "#7c3aed"))
-        vg.beginPath()
-        if b.isEvolved then
-          vg.moveTo(16, 0); vg.lineTo(-9, -6); vg.lineTo(-4, 0); vg.lineTo(-9, 6)
-        else
-          vg.moveTo(12, 0); vg.lineTo(-7, -4.5); vg.lineTo(-3, 0); vg.lineTo(-7, 4.5)
-        end
-        vg.closePath()
-        vg.fill()
-
-        if isSpectral then
-          vg.setStrokeColor("#f3e8ff")
-          vg.setLineWidth(1.2)
-          vg.stroke()
-          vg.setStrokeColor("#38bdf8")
-          vg.setLineWidth(0.6)
-          vg.beginPath()
-          vg.moveTo(b.isEvolved and 18 or 14, 0)
-          vg.lineTo(b.isEvolved and -10 or -8, -2)
-          vg.stroke()
-        end
-
-        -- White incandescent core
-        vg.setFillColor("#ffffff")
-        vg.fillRect(-2, -1, 6, 2)
+        vg.scale(dScale, dScale)
+        kaelHero.drawDagger(nil, swordOptsScratch)
         vg.pop()
       elseif b.type == "POTION" then
         local r = b.radius or 8

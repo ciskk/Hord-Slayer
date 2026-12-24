@@ -185,7 +185,7 @@ end
 local ICONIC_COMBAT_FRAME = {
   KNIGHT = 24,
   MAGE = 26,
-  ROGUE = 22,
+  ROGUE = 16,
   BARBARIAN = 18,
   ALCHEMIST = 24
 }
@@ -508,51 +508,56 @@ end
 -- Weapon Preview Primitives (1:1 port of characterPreview.js:1617-1841)
 -- ============================================================================
 
-local function drawSpiritDagger(x, y, angle, scale, alpha)
-  vg.push()
-  vg.translate(x, y)
-  vg.rotate(angle)
-  vg.mulAlpha(alpha or 1)
-  vg.scale(scale, scale)
+-- Pre-allocated scratch & gradients for unified Kael dagger preview
+local rogueDaggerScratch = { isDetailed = true, inFlight = true }
+local ROGUE_RIBBON_NORMAL = vg.compileStops({
+  { 0.0, "rgba(192, 132, 252, 0.85)" },
+  { 0.5, "rgba(124, 58, 237, 0.45)" },
+  { 1.0, "rgba(88, 28, 135, 0)" },
+})
+local ROGUE_RIBBON_SPECTRAL = vg.compileStops({
+  { 0.0, "rgba(243, 232, 255, 0.92)" },
+  { 0.5, "rgba(56, 189, 248, 0.58)" },
+  { 1.0, "rgba(124, 58, 237, 0)" },
+})
 
-  -- Pommel
-  vg.push()
-  vg.translate(0, -9.5)
-  vg.rotate(math_pi * 0.25)
-  vg.setFillColor("#64748b"); vg.fillRect(-2.2, -2.2, 4.4, 4.4)
-  vg.setFillColor("#a855f7"); vg.fillRect(-1.2, -1.2, 2.4, 2.4)
-  vg.setFillColor("#ffffff"); vg.fillRect(-0.5, -0.5, 1.0, 1.0)
-  vg.pop()
+local function drawPreviewThrownDagger(ox, oy, ang, flyP, alpha, scale, isSpectral)
+  local dist = flyP * 48 * scale
+  local ca, sa = math_cos(ang), math_sin(ang)
+  local dx, dy = ox + ca * dist, oy + sa * dist
+  local tailLen = math_min(dist + 8 * scale, 26 * scale)
+  local tx, ty = dx - ca * tailLen, dy - sa * tailLen
+  local nx, ny = -sa, ca
+  local hw = 2.6 * scale
 
-  -- Hilt
-  vg.setFillColor("#0c0f17"); vg.fillRect(-1.2, -7.5, 2.4, 6.0)
-  vg.setStrokeColor("#cbd5e1"); vg.setLineWidth(0.7)
+  vg.push()
+  vg.mulAlpha(alpha)
   vg.beginPath()
-  vg.moveTo(-1.2, -6.5); vg.lineTo(1.2, -5.5)
-  vg.moveTo(-1.2, -4.5); vg.lineTo(1.2, -3.5)
+  vg.moveTo(dx + nx * hw, dy + ny * hw)
+  vg.lineTo(tx, ty)
+  vg.lineTo(dx - nx * hw, dy - ny * hw)
+  vg.closePath()
+  vg.setFillGradient(vg.linearGradientCompiled(dx, dy, tx, ty, isSpectral and ROGUE_RIBBON_SPECTRAL or ROGUE_RIBBON_NORMAL))
+  vg.fill()
+
+  vg.setStrokeColor(1, 1, 1, 0.9)
+  vg.setLineWidth(math_max(1.0, 0.95 * scale))
+  vg.setLineCap("round")
+  vg.beginPath()
+  vg.moveTo(dx, dy)
+  vg.lineTo(dx - ca * (tailLen * 0.55), dy - sa * (tailLen * 0.55))
   vg.stroke()
 
-  -- Crossguard
-  vg.setFillColor("#64748b"); vg.fillRect(-3.4, -1.6, 6.8, 2.0)
-  vg.setFillColor("#cbd5e1"); vg.fillRect(-2.0, -1.2, 4.0, 1.2)
-
-  -- Dual-tone spectral halo
-  vg.setFillColor("rgba(56, 189, 248, 0.25)")
-  vg.beginPath(); vg.moveTo(-4.5, 0); vg.lineTo(4.5, 0); vg.lineTo(0, 24.0); vg.closePath(); vg.fill()
-  vg.setFillColor("rgba(168, 85, 247, 0.35)")
-  vg.beginPath(); vg.moveTo(-3.5, 0); vg.lineTo(3.5, 0); vg.lineTo(0, 22.5); vg.closePath(); vg.fill()
-
-  -- Starsteel blade
-  vg.setFillColor("#475569")
-  vg.beginPath(); vg.moveTo(-2.8, 0); vg.lineTo(2.8, 0); vg.lineTo(0, 21.0); vg.closePath(); vg.fill()
-  vg.setFillColor("#94a3b8")
-  vg.beginPath(); vg.moveTo(0, 0); vg.lineTo(2.8, 0); vg.lineTo(0, 21.0); vg.closePath(); vg.fill()
-  vg.setStrokeColor("#c084fc"); vg.setLineWidth(1.2); vg.stroke()
-
-  -- Pure white edge core
-  vg.setFillColor("#ffffff")
-  vg.beginPath(); vg.moveTo(-0.8, 1.0); vg.lineTo(0.8, 1.0); vg.lineTo(0, 17.5); vg.closePath(); vg.fill()
-
+  rogueDaggerScratch.isSpectral = isSpectral
+  rogueDaggerScratch.isEvolved = false
+  rogueDaggerScratch.isDetailed = true
+  rogueDaggerScratch.inFlight = true
+  vg.push()
+  vg.translate(dx, dy)
+  vg.rotate(ang)
+  vg.scale(scale * 0.72, scale * 0.72)
+  heroIndex.kael.drawDagger(nil, rogueDaggerScratch)
+  vg.pop()
   vg.pop()
 end
 
@@ -893,41 +898,15 @@ local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCach
       vg.strokeCircle(expX, expY, expR, 24)
     end
   elseif heroKey == "ROGUE" then
-    local slashFrame = 14
-    local slashDur = 26
-    if t < slashFrame then
-      local prepT = t / slashFrame
-      drawSpiritDagger(14 * scale + prepT * 6 * scale, -4 * scale, 0.5 + prepT * 0.4, scale * 0.48, 0.8 + prepT * 0.2)
-      drawSpiritDagger(10 * scale + prepT * 4 * scale, 6 * scale, -0.6 - prepT * 0.3, scale * 0.48, 0.8 + prepT * 0.2)
-    elseif t <= slashFrame + slashDur then
-      local sP = (t - slashFrame) / slashDur
-      local alpha = 1 - (sP ^ 1.8)
-      local reachX, reachY = 26 * scale, -2 * scale
-
-      local function diag1()
-        vg.beginPath()
-        vg.moveTo(reachX - 16 * scale, reachY - 26 * scale)
-        vg.lineTo(reachX + 22 * scale, reachY + 20 * scale)
-      end
-      local function diag2()
-        vg.beginPath()
-        vg.moveTo(reachX - 14 * scale, reachY + 22 * scale)
-        vg.lineTo(reachX + 24 * scale, reachY - 24 * scale)
-      end
-
-      vg.setStrokeColor(147/255, 51/255, 234/255, alpha * 0.7); vg.setLineWidth(9 * scale * 0.4); diag1(); vg.stroke()
-      vg.setStrokeColor(1, 1, 1, alpha); vg.setLineWidth(3.5 * scale * 0.4); diag1(); vg.stroke()
-      vg.setStrokeColor(147/255, 51/255, 234/255, alpha * 0.7); vg.setLineWidth(9 * scale * 0.4); diag2(); vg.stroke()
-      vg.setStrokeColor(1, 1, 1, alpha); vg.setLineWidth(3.5 * scale * 0.4); diag2(); vg.stroke()
-
-      local bd = sP * 42 * scale
-      drawSpiritDagger(reachX + bd, reachY - 6 * scale + bd * 0.3, 0.4, scale * 0.45, alpha)
-      drawSpiritDagger(reachX + bd * 0.8, reachY + 8 * scale - bd * 0.2, -0.4, scale * 0.45, alpha)
-    else
-      local recT = (t - (slashFrame + slashDur)) / (ATTACK_CYCLE_FRAMES - (slashFrame + slashDur))
-      local recA = 1 - recT * 0.6
-      drawSpiritDagger(16 * scale, -2 * scale, 0.7, scale * 0.44, recA)
-      drawSpiritDagger(12 * scale, 4 * scale, -0.5, scale * 0.44, recA)
+    if t >= 13 and t <= 44 then
+      local fly1 = (t - 13) / 31
+      local alpha1 = 1 - (fly1 ^ 1.8)
+      drawPreviewThrownDagger(12 * scale, -1.5 * scale, 0.08, fly1, alpha1, scale, false)
+    end
+    if t >= 43 and t <= 72 then
+      local fly2 = (t - 43) / 29
+      local alpha2 = 1 - (fly2 ^ 1.8)
+      drawPreviewThrownDagger(11 * scale, -3.0 * scale, -0.10, fly2, alpha2, scale, true)
     end
   elseif heroKey == "ALCHEMIST" then
     local throwFrame = 16
@@ -1010,8 +989,10 @@ local function populateAndDrawHero(heroKey, x, y, facing, heroScale, pose, atkT,
   heroAnimState.showDorsalAxe = (heroKey == "BARBARIAN" and pose == "idle")
   heroAnimState.isPhasing = isSkill and (heroKey == "ROGUE" and skillAge < kaelUlt.KAEL_ULT.duration)
   heroAnimState.invisTimer = (isSkill and heroKey == "ROGUE") and math_max(0, kaelUlt.KAEL_ULT.duration - skillAge) or 0
-  heroAnimState.isSwordAttacking = (isCombat and heroKey == "ROGUE")
-  heroAnimState.showDorsalBlades = (heroKey == "ROGUE")
+  local isRogueAttack = (isCombat and heroKey == "ROGUE" and atkT < 62)
+  heroAnimState.isSwordAttacking = isRogueAttack
+  heroAnimState.swordProgress = isRogueAttack and (atkT / 62) or nil
+  heroAnimState.showDorsalBlades = true
   local isMageCast = (isCombat and heroKey == "MAGE" and atkT < 48)
   heroAnimState.isCasting = isMageCast
   heroAnimState.castProgress = isMageCast and (atkT / 48) or nil

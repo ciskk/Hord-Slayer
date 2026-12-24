@@ -6645,7 +6645,7 @@ function love.draw()
       local badges = {
         { x = 10, y = 10, lbl = "POTION RETORTA + POCAS ROXAS (VALERIA)" },
         { x = hw + 10, y = 10, lbl = "IGNIS STEP RESIDUAL + MAGMA 2.5D + 3 CHAMAS" },
-        { x = 10, y = hh + 10, lbl = "SWORD CHEVRONS/TRILHAS + STAFF COMETA" },
+        { x = 10, y = hh + 10, lbl = "ADAGAS ASTRAIS/FITAS + STAFF COMETA" },
         { x = hw + 10, y = hh + 10, lbl = "HAMMER_SLAM SEM ARCO + GROUND CRACKS" },
       }
       for _, bg in ipairs(badges) do

@@ -144,6 +144,9 @@ local player = {
   projectiles = 1,
   destinyPacts = {},
   staffCastTimer = 0,
+  swordAttackTimer = 0,
+  swordAttackMax = 22,
+  swordComboHand = 0,
   alchemistSkillTimer = 0,
   alchemistBuffTimer = 0,
   alchemistPuddleBuffTimer = 0,
@@ -649,6 +652,9 @@ function M.reset(heroKey, opts)
   player.tempShield = 0
   player.tempShieldTimer = 0
   player.staffCastTimer = 0
+  player.swordAttackTimer = 0
+  player.swordAttackMax = 22
+  player.swordComboHand = 0
   player.potionThrowTimer = 0
   player.isThrowingPotion = false
 
@@ -1384,6 +1390,9 @@ function M.triggerSandboxAttack(cam, inputState, audioMod, bullets, cursorOpts)
       trail = {},
       trailAcc = 0,
     }
+    player.swordAttackTimer = 22
+    player.swordAttackMax = 22
+    player.swordComboHand = ((player.swordComboHand or 0) + 1) % 2
     safePlaySfx(audioMod, "blade_throw")
 
   elseif selectedHeroKey == "BARBARIAN" then
@@ -1431,6 +1440,7 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
     player.skillCd = sandboxZeroCd and 0 or math_max(0, player.skillCd - dt60)
   end
   if player.staffCastTimer > 0 then player.staffCastTimer = math_max(0, player.staffCastTimer - dt60) end
+  if (player.swordAttackTimer or 0) > 0 then player.swordAttackTimer = math_max(0, player.swordAttackTimer - dt60) end
   if player.potionThrowTimer > 0 then player.potionThrowTimer = math_max(0, player.potionThrowTimer - dt60) end
   if player.alchemistSkillTimer > 0 then player.alchemistSkillTimer = math_max(0, player.alchemistSkillTimer - dt60) end
 

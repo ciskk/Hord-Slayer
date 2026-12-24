@@ -240,6 +240,9 @@ local function fireSword(world, player, w, aimAng, audioMod)
       trailAcc = 0,
     }
   end
+  player.swordAttackTimer = 22
+  player.swordAttackMax = 22
+  player.swordComboHand = ((player.swordComboHand or 0) + 1) % 2
   if audioMod and audioMod.play then audioMod.play("blade_throw") end
 end
 
