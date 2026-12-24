@@ -6,6 +6,9 @@ local vg = require("src.render.vg")
 local M = {}
 
 local max = math.max
+local min = math.min
+local sin = math.sin
+local cos = math.cos
 
 -- Shared geometry & combat telegraph constants
 M.ORBITAL_DIST_DEFAULT = 114
@@ -30,31 +33,63 @@ M.DASH_CLAP_SAFE = { 10, 8 }
 M.DASH_CATACLYSM = { 12, 7 }
 M.DASH_PILLAR_RES = { 8, 6 }
 
--- Phase palettes (Ignis Lithos colors: dark obsidian/basalt + fiery magma strictly inside cracks/eye!)
+-- Phase palettes (legacy basalt keys preserved until Fases 3-6 + new 4-material reliquary keys!)
 M.PALS = {
   vuln = {
     key = "vuln",
     ink = "#0a0d12", dark = "#171c22", mid = "#2d3640", light = "#485460", rim = "#6e7e8c",
     ao = "rgba(5, 7, 10, 0.52)", seam = "#28323c", glow = "#4f6272", hot = "#9eb2c2", core = "#d8e4ee",
     bounce = "rgba(110, 130, 148, 0.16)",
+    obsInk = "#0a0d12", obsDark = "#14181f", obsMid = "#232a34", obsLit = "#38424f", obsFacet = "#4d5968",
+    cavityDark = "#13171d", cavityWarm = "#252c36",
+    goldShadow = "#463d32", goldDark = "#635746", goldMid = "#877760", goldLit = "#a8987e", goldHi = "#c7ba9f",
+    circuitBase = "#4f463c", circuitGlow = "#665848", circuitHot = "#8a7864", circuitCore = "#b5a694",
+    porcelainLit = "#cbc8c2", porcelainMid = "#afa9a0", porcelainShade = "#7d7870", porcelainInk = "#1d2026", jointDark = "#12151a",
+    clawDark = "#4f2d22", clawMid = "#754434", clawLit = "#945b47", clawHi = "#b8826e",
+    eyeRim = "#2e1d1a", eyeGlow = "#6b3828", eyeHot = "#965842", eyeCore = "#c48d76",
+    gemDark = "#2d2320", gemMid = "#573d32", gemLit = "#7c5a4a", gemCore = "#a68572",
   },
   p1 = {
     key = "p1",
     ink = "#090b0f", dark = "#141920", mid = "#262e38", light = "#475464", rim = "#7d8fa1",
     ao = "rgba(5, 4, 6, 0.62)", seam = "#c04b12", glow = "#f39c12", hot = "#ffd272", core = "#fff7d6",
     bounce = "rgba(243, 140, 32, 0.24)",
+    obsInk = "#0c0912", obsDark = "#15111c", obsMid = "#241d2e", obsLit = "#3c324a", obsFacet = "#4d405e",
+    cavityDark = "#210f0d", cavityWarm = "#4f2519",
+    goldShadow = "#6e5128", goldDark = "#99753c", goldMid = "#cfb067", goldLit = "#ecd18c", goldHi = "#fff0bf",
+    circuitBase = "#c88636", circuitGlow = "#ff8a24", circuitHot = "#ffc766", circuitCore = "#fff3cc",
+    porcelainLit = "#ebe5da", porcelainMid = "#d7cebf", porcelainShade = "#aba090", porcelainInk = "#261e22", jointDark = "#17121b",
+    clawDark = "#a8330c", clawMid = "#e86318", clawLit = "#ff9436", clawHi = "#ffd68a",
+    eyeRim = "#7a2514", eyeGlow = "#f0681e", eyeHot = "#ffba52", eyeCore = "#fff8e6",
+    gemDark = "#782012", gemMid = "#cc4a18", gemLit = "#ff9438", gemCore = "#ffe6a3",
   },
   p2 = {
     key = "p2",
     ink = "#0d080a", dark = "#1a1012", mid = "#331f21", light = "#5e3b38", rim = "#a6756a",
     ao = "rgba(8, 3, 5, 0.66)", seam = "#c0392b", glow = "#ff6b2b", hot = "#ffca6e", core = "#fff2c6",
     bounce = "rgba(255, 102, 36, 0.30)",
+    obsInk = "#100912", obsDark = "#160e18", obsMid = "#281b29", obsLit = "#442f3e", obsFacet = "#5c3f4c",
+    cavityDark = "#3d120a", cavityWarm = "#8c3012",
+    goldShadow = "#7c5522", goldDark = "#b3833a", goldMid = "#e3bc68", goldLit = "#fae098", goldHi = "#fff7d6",
+    circuitBase = "#f09c38", circuitGlow = "#ff681c", circuitHot = "#ffd06b", circuitCore = "#fff8dc",
+    porcelainLit = "#eee6da", porcelainMid = "#d9cdbe", porcelainShade = "#aa9988", porcelainInk = "#2b1c1f", jointDark = "#1c1218",
+    clawDark = "#b82e0a", clawMid = "#f55a14", clawLit = "#ffa83d", clawHi = "#ffe8a3",
+    eyeRim = "#9c2210", eyeGlow = "#ff5b1c", eyeHot = "#ffd166", eyeCore = "#ffffff",
+    gemDark = "#8f1f0e", gemMid = "#e64a16", gemLit = "#ffa83d", gemCore = "#fff2c2",
   },
   p3 = {
     key = "p3",
     ink = "#100507", dark = "#1a070a", mid = "#3a1218", light = "#6e242b", rim = "#cf6a68",
     ao = "rgba(10, 2, 4, 0.70)", seam = "#ff1744", glow = "#ff5e2b", hot = "#ffbf66", core = "#ffffff",
     bounce = "rgba(255, 72, 42, 0.38)",
+    obsInk = "#09050c", obsDark = "#0d0812", obsMid = "#1b1121", obsLit = "#331e2c", obsFacet = "#542a36",
+    cavityDark = "#631012", cavityWarm = "#d9341a",
+    goldShadow = "#8f5f24", goldDark = "#c9943e", goldMid = "#f2cf78", goldLit = "#ffebaa", goldHi = "#ffffff",
+    circuitBase = "#ff7a33", circuitGlow = "#ff3824", circuitHot = "#ffcc66", circuitCore = "#ffffff",
+    porcelainLit = "#f2eae0", porcelainMid = "#dcd0c2", porcelainShade = "#a38f82", porcelainInk = "#2e161a", jointDark = "#1a0c12",
+    clawDark = "#c4200c", clawMid = "#ff4518", clawLit = "#ffb347", clawHi = "#ffffff",
+    eyeRim = "#b8141a", eyeGlow = "#ff3822", eyeHot = "#ffd878", eyeCore = "#ffffff",
+    gemDark = "#9e1018", gemMid = "#f53520", gemLit = "#ffb84d", gemCore = "#ffffff",
   },
 }
 
@@ -169,6 +204,24 @@ M.GRADS = {
   ),
 }
 
+local function attachReliquaryGrads(gr, pal)
+  gr.obsLit = makeLinDesc(vg.compileStops({ { 0.0, pal.obsFacet }, { 0.50, pal.obsLit }, { 1.0, pal.obsMid } }))
+  gr.obsMid = makeLinDesc(vg.compileStops({ { 0.0, pal.obsLit }, { 0.52, pal.obsMid }, { 1.0, pal.obsDark } }))
+  gr.obsShade = makeLinDesc(vg.compileStops({ { 0.0, pal.obsMid }, { 0.55, pal.obsDark }, { 1.0, pal.obsInk } }))
+  gr.cavity3D = makeLinDesc(vg.compileStops({ { 0.0, pal.cavityWarm }, { 0.55, pal.cavityDark }, { 1.0, pal.obsInk } }))
+  gr.goldTrim = makeLinDesc(vg.compileStops({ { 0.0, pal.goldHi }, { 0.50, pal.goldMid }, { 1.0, pal.goldShadow } }))
+  gr.porcelain = makeLinDesc(vg.compileStops({ { 0.0, pal.porcelainLit }, { 0.55, pal.porcelainMid }, { 1.0, pal.porcelainShade } }))
+  gr.porcelainShade = makeLinDesc(vg.compileStops({ { 0.0, pal.porcelainMid }, { 1.0, pal.porcelainShade } }))
+  gr.clawOrange = makeLinDesc(vg.compileStops({ { 0.0, pal.clawHi }, { 0.48, pal.clawLit }, { 1.0, pal.clawDark } }))
+  gr.eyeSlit = makeRadDesc(vg.compileStops({ { 0.0, pal.eyeCore }, { 0.34, pal.eyeHot }, { 0.72, pal.eyeGlow }, { 1.0, pal.eyeRim } }))
+  gr.coreGem = makeRadDesc(vg.compileStops({ { 0.0, pal.gemCore }, { 0.48, pal.gemLit }, { 1.0, pal.gemDark } }))
+end
+
+attachReliquaryGrads(M.GRADS.vuln, M.PALS.vuln)
+attachReliquaryGrads(M.GRADS.p1, M.PALS.p1)
+attachReliquaryGrads(M.GRADS.p2, M.PALS.p2)
+attachReliquaryGrads(M.GRADS.p3, M.PALS.p3)
+
 M.SHARED = {
   shadowPenumbra = makeRadDesc(vg.compileStops({
     { 0.00, "rgba(8, 5, 4, 0.78)" }, { 0.55, "rgba(14, 8, 6, 0.40)" }, { 1.00, "rgba(0, 0, 0, 0)" },
@@ -241,6 +294,17 @@ end
 
 M.tracePoly = tracePoly
 
+local function tracePolyN(pts, n)
+  vg.beginPath()
+  vg.moveTo(pts[1], pts[2])
+  for i = 3, n, 2 do
+    vg.lineTo(pts[i], pts[i + 1])
+  end
+  vg.closePath()
+end
+
+M.tracePolyN = tracePolyN
+
 function M.drawSculptedSlab(pts, gradDesc, gx0, gy0, gx1, gy1, pal, lw, rimIdxA, rimIdxB, aoDx, aoDy)
   if aoDx or aoDy then
     vg.push()
@@ -270,6 +334,291 @@ function M.drawSculptedSlab(pts, gradDesc, gx0, gy0, gx1, gy1, pal, lw, rimIdxA,
   vg.stroke()
 end
 
+-- ============================================================================
+-- Reliquary 4-Material Geometric Primitives (Zero-GC, Fase 2)
+-- ============================================================================
+function M.drawBeveledObsidianSlab(pts, count, gradDesc, gx0, gy0, gx1, gy1, pal, trimW, facetPts, facetCount, rimIdxA, rimIdxB, aoDx, aoDy, rimFlash)
+  local tw = trimW or 1.45
+  if aoDx or aoDy then
+    vg.push()
+    vg.translate(aoDx or 0, aoDy or 2.4)
+    vg.setFillColor(pal.ao)
+    tracePolyN(pts, count)
+    vg.fill()
+    vg.pop()
+  end
+
+  vg.setFillGradient(setLin(gradDesc, gx0, gy0, gx1, gy1))
+  tracePolyN(pts, count)
+  vg.fill()
+  vg.setFillGradient(nil)
+
+  if facetPts and facetCount and facetCount >= 6 then
+    vg.push()
+    vg.mulAlpha(0.24)
+    vg.setFillColor(pal.obsFacet)
+    tracePolyN(facetPts, facetCount)
+    vg.fill()
+    vg.pop()
+  end
+
+  vg.setStrokeColor(pal.obsInk)
+  vg.setLineWidth(tw + 1.0)
+  tracePolyN(pts, count)
+  vg.stroke()
+
+  vg.setStrokeColor((rimFlash and rimFlash > 0.05) and pal.goldHi or pal.goldMid)
+  vg.setLineWidth(tw)
+  tracePolyN(pts, count)
+  vg.stroke()
+
+  if rimIdxA and rimIdxB then
+    vg.setStrokeColor(pal.goldHi)
+    vg.setLineWidth(1.0)
+    vg.beginPath()
+    vg.moveTo(pts[rimIdxA], pts[rimIdxA + 1])
+    vg.lineTo(pts[rimIdxB], pts[rimIdxB + 1])
+    vg.stroke()
+  end
+end
+
+function M.drawGoldPyramidStud(cx, cy, sz, pal, glowAmt)
+  local s = sz or 4.0
+  local ax, ay = cx - s * 0.12, cy - s * 0.12
+  local x0, y0 = cx - s, cy - s
+  local x1, y1 = cx + s, cy + s
+
+  -- Recessed obsidian base
+  vg.setFillColor(pal.obsInk)
+  vg.beginPath()
+  vg.moveTo(x0 - 0.8, y0 - 0.8); vg.lineTo(x1 + 0.8, y0 - 0.8)
+  vg.lineTo(x1 + 0.8, y1 + 0.8); vg.lineTo(x0 - 0.8, y1 + 0.8)
+  vg.closePath(); vg.fill()
+
+  -- Top facet
+  vg.setFillColor(pal.goldHi)
+  vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y0); vg.lineTo(ax, ay); vg.closePath(); vg.fill()
+  -- Left facet
+  vg.setFillColor(pal.goldLit)
+  vg.beginPath(); vg.moveTo(x0, y1); vg.lineTo(x0, y0); vg.lineTo(ax, ay); vg.closePath(); vg.fill()
+  -- Right facet
+  vg.setFillColor(pal.goldDark)
+  vg.beginPath(); vg.moveTo(x1, y0); vg.lineTo(x1, y1); vg.lineTo(ax, ay); vg.closePath(); vg.fill()
+  -- Bottom facet
+  vg.setFillColor(pal.goldShadow)
+  vg.beginPath(); vg.moveTo(x1, y1); vg.lineTo(x0, y1); vg.lineTo(ax, ay); vg.closePath(); vg.fill()
+
+  -- Crisp gold border
+  vg.setStrokeColor(pal.goldMid)
+  vg.setLineWidth(0.7)
+  vg.beginPath()
+  vg.moveTo(x0, y0); vg.lineTo(x1, y0); vg.lineTo(x1, y1); vg.lineTo(x0, y1)
+  vg.closePath(); vg.stroke()
+
+  if glowAmt and glowAmt > 0.25 then
+    vg.setFillColor(pal.circuitCore)
+    vg.fillCircle(ax, ay, max(0.7, s * 0.28 * min(1, glowAmt)), 6)
+  end
+end
+
+function M.drawCircuitPolyline(pts, count, pal, intensity, baseW, isHot)
+  if not pts or not count or count < 4 then return end
+  local inten = clamp01(intensity or 0)
+  local w = baseW or 1.35
+
+  if isHot or inten > 0.55 then
+    vg.push()
+    vg.mulAlpha(0.34 + 0.42 * inten)
+    vg.setStrokeColor(pal.circuitGlow)
+    vg.setLineWidth(w + 1.8)
+    vg.beginPath()
+    vg.moveTo(pts[1], pts[2])
+    for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
+    vg.stroke()
+    vg.pop()
+
+    vg.setStrokeColor(inten > 0.72 and pal.circuitHot or pal.circuitGlow)
+    vg.setLineWidth(w)
+    vg.beginPath()
+    vg.moveTo(pts[1], pts[2])
+    for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
+    vg.stroke()
+
+    if inten > 0.45 then
+      vg.setStrokeColor(pal.circuitCore)
+      vg.setLineWidth(w * 0.48)
+      vg.beginPath()
+      vg.moveTo(pts[1], pts[2])
+      for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
+      vg.stroke()
+    end
+  else
+    vg.setStrokeColor(pal.circuitBase)
+    vg.setLineWidth(baseW or 1.15)
+    vg.beginPath()
+    vg.moveTo(pts[1], pts[2])
+    for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
+    vg.stroke()
+  end
+end
+
+function M.drawFacetedDiamondGem(cx, cy, rx, ry, pal, gr, pulse)
+  local p = pulse or 0
+  -- Outer obsidian frame + gold bezel
+  vg.setFillColor(pal.obsInk)
+  vg.beginPath()
+  vg.moveTo(cx, cy - ry - 1.2); vg.lineTo(cx + rx + 1.2, cy)
+  vg.lineTo(cx, cy + ry + 1.2); vg.lineTo(cx - rx - 1.2, cy)
+  vg.closePath(); vg.fill()
+  vg.setStrokeColor(pal.goldLit)
+  vg.setLineWidth(1.25)
+  vg.stroke()
+
+  -- 4 crystalline facets
+  vg.setFillColor(pal.gemLit)
+  vg.beginPath(); vg.moveTo(cx, cy - ry); vg.lineTo(cx, cy); vg.lineTo(cx - rx, cy); vg.closePath(); vg.fill()
+  vg.setFillColor(pal.gemMid)
+  vg.beginPath(); vg.moveTo(cx, cy - ry); vg.lineTo(cx + rx, cy); vg.lineTo(cx, cy); vg.closePath(); vg.fill()
+  vg.setFillColor(pal.gemMid)
+  vg.beginPath(); vg.moveTo(cx - rx, cy); vg.lineTo(cx, cy); vg.lineTo(cx, cy + ry); vg.closePath(); vg.fill()
+  vg.setFillColor(pal.gemDark)
+  vg.beginPath(); vg.moveTo(cx, cy); vg.lineTo(cx + rx, cy); vg.lineTo(cx, cy + ry); vg.closePath(); vg.fill()
+
+  -- Inner glowing diamond core
+  local irx, iry = rx * 0.54, ry * 0.56
+  vg.setFillGradient(setRad(gr.coreGem, cx, cy - iry * 0.15, 0.5, cx, cy, max(rx, ry) * 0.85))
+  vg.beginPath()
+  vg.moveTo(cx, cy - iry); vg.lineTo(cx + irx, cy); vg.lineTo(cx, cy + iry); vg.lineTo(cx - irx, cy)
+  vg.closePath(); vg.fill()
+  vg.setFillGradient(nil)
+
+  -- Vertical specular core line
+  vg.setStrokeColor(pal.gemCore)
+  vg.setLineWidth(0.95 + p * 0.35)
+  vg.beginPath()
+  vg.moveTo(cx, cy - iry * 0.78); vg.lineTo(cx, cy + iry * 0.78)
+  vg.stroke()
+end
+
+function M.drawDiamondChain(ax, ay, ang1, ang2, linkCount, slack, pal, _gr)
+  local n = linkCount or 7
+  local sl = clamp01(slack or 0)
+  local a1, a2 = ang1 or 0, ang2 or 0
+  local stepLen = 4.6 * (1 - 0.34 * sl)
+  local halfW = 2.2
+  local split = (n * 0.5)
+  local cx, cy = ax, ay
+
+  for i = 1, n do
+    local segAng = (i <= split) and a1 or a2
+    local dx, dy = sin(segAng), cos(segAng)
+    local nx, ny = dy, -dx
+    local mx, my = cx + dx * (stepLen * 0.5), cy + dy * (stepLen * 0.5)
+    local ex, ey = cx + dx * stepLen, cy + dy * stepLen
+
+    -- Diamond link shadow
+    vg.setStrokeColor(pal.goldShadow)
+    vg.setLineWidth(2.1)
+    vg.beginPath()
+    vg.moveTo(cx, cy); vg.lineTo(mx + nx * halfW, my + ny * halfW)
+    vg.lineTo(ex, ey); vg.lineTo(mx - nx * halfW, my - ny * halfW)
+    vg.closePath(); vg.stroke()
+
+    -- Gold link rim
+    vg.setStrokeColor(pal.goldLit)
+    vg.setLineWidth(1.05)
+    vg.beginPath()
+    vg.moveTo(cx, cy); vg.lineTo(mx + nx * halfW, my + ny * halfW)
+    vg.lineTo(ex, ey); vg.lineTo(mx - nx * halfW, my - ny * halfW)
+    vg.closePath(); vg.stroke()
+
+    -- Connector pin
+    vg.setFillColor(pal.goldHi)
+    vg.fillCircle(ex, ey, 0.85, 6)
+
+    cx, cy = ex, ey
+  end
+
+  -- 3D faceted gold bicone plumb weight at chain tip
+  vg.push()
+  vg.translate(cx, cy)
+  vg.rotate(-a2)
+
+  -- Top chamfered cap (left lit, right mid)
+  vg.setFillColor(pal.goldHi)
+  vg.beginPath(); vg.moveTo(0, -1.6); vg.lineTo(-4.8, 2.2); vg.lineTo(0, 3.0); vg.closePath(); vg.fill()
+  vg.setFillColor(pal.goldMid)
+  vg.beginPath(); vg.moveTo(0, -1.6); vg.lineTo(4.8, 2.2); vg.lineTo(0, 3.0); vg.closePath(); vg.fill()
+
+  -- Lower tapered pyramid (left lit, right shadow)
+  vg.setFillColor(pal.goldLit)
+  vg.beginPath(); vg.moveTo(-4.8, 2.2); vg.lineTo(0, 3.0); vg.lineTo(0, 10.2); vg.closePath(); vg.fill()
+  vg.setFillColor(pal.goldShadow)
+  vg.beginPath(); vg.moveTo(4.8, 2.2); vg.lineTo(0, 10.2); vg.lineTo(0, 3.0); vg.closePath(); vg.fill()
+
+  -- Center specular rim ring
+  vg.setStrokeColor(pal.goldHi)
+  vg.setLineWidth(1.05)
+  vg.beginPath(); vg.moveTo(-4.8, 2.2); vg.lineTo(0, 3.0); vg.lineTo(4.8, 2.2); vg.stroke()
+
+  -- Crisp dark ink silhouette
+  vg.setStrokeColor(pal.obsInk)
+  vg.setLineWidth(0.85)
+  vg.beginPath()
+  vg.moveTo(0, -1.6); vg.lineTo(4.8, 2.2); vg.lineTo(0, 10.2); vg.lineTo(-4.8, 2.2)
+  vg.closePath(); vg.stroke()
+
+  vg.pop()
+end
+
+function M.drawPorcelainSegment(pts, count, gr, gx0, gy0, gx1, gy1, pal, lw, rimIdxA, rimIdxB, rimFlash)
+  vg.setFillGradient(setLin(gr.porcelain, gx0, gy0, gx1, gy1))
+  tracePolyN(pts, count)
+  vg.fill()
+  vg.setFillGradient(nil)
+
+  if rimIdxA and rimIdxB then
+    vg.setStrokeColor(pal.porcelainLit)
+    vg.setLineWidth(0.95)
+    vg.beginPath()
+    vg.moveTo(pts[rimIdxA], pts[rimIdxA + 1])
+    vg.lineTo(pts[rimIdxB], pts[rimIdxB + 1])
+    vg.stroke()
+  end
+
+  vg.setStrokeColor((rimFlash and rimFlash > 0.05) and pal.goldHi or pal.porcelainInk)
+  vg.setLineWidth(lw or 1.35)
+  tracePolyN(pts, count)
+  vg.stroke()
+end
+
+function M.drawClawTip(pts, count, gr, gx0, gy0, gx1, gy1, pal, heat)
+  vg.setFillGradient(setLin(gr.clawOrange, gx0, gy0, gx1, gy1))
+  tracePolyN(pts, count)
+  vg.fill()
+  vg.setFillGradient(nil)
+
+  vg.setStrokeColor(pal.porcelainInk)
+  vg.setLineWidth(1.2)
+  tracePolyN(pts, count)
+  vg.stroke()
+
+  -- Upper lacquered specular ridge
+  if count >= 4 then
+    local tx, ty = pts[count - 1], pts[count]
+    vg.setStrokeColor(pal.clawHi)
+    vg.setLineWidth(0.85)
+    vg.beginPath()
+    vg.moveTo(pts[1] + (tx - pts[1]) * 0.25, pts[2] + (ty - pts[2]) * 0.25)
+    vg.lineTo(pts[1] + (tx - pts[1]) * 0.80, pts[2] + (ty - pts[2]) * 0.80)
+    vg.stroke()
+    if heat and heat > 0.72 then
+      vg.setFillColor(pal.clawHi)
+      vg.fillCircle(tx, ty, 1.35, 6)
+    end
+  end
+end
+
 -- Pre-allocated polygon scratch tables (zero per-frame allocations)
 M.POLY = {
   PELVIS_TOP  = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
@@ -283,6 +632,18 @@ M.POLY = {
   PIL_L       = { 0, 0, 0, 0, 0, 0, 0, 0 },
   PIL_R       = { 0, 0, 0, 0, 0, 0, 0, 0 },
   PIL_CAP     = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  -- Reliquary scratch polygons (Fase 2+)
+  WING        = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  CHEST_TOP   = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  CHEST_BOT   = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  TIER        = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  SPIRE       = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  FINIAL      = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  MASK        = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  HAND        = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  SEG         = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  TRI         = { 0, 0, 0, 0, 0, 0 },
+  CIRC        = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 }
 
 return M

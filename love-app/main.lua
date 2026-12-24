@@ -2905,6 +2905,35 @@ local function runUnitAssertions()
     local tx1, ty1 = vg.transformPoint(10, 20)
     assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after Boss 2 matrix")
 
+    -- Fase 2: reliquary 4-material palettes, precompiled grads & 7 geometric primitives
+    do
+      local m2 = require("src.render.bosses.abyssalMonolithMaterials")
+      local gradKeys = { "obsLit", "obsMid", "obsShade", "cavity3D", "goldTrim", "porcelain", "porcelainShade", "clawOrange", "eyeSlit", "coreGem" }
+      local palKeys = { "obsInk", "obsLit", "cavityWarm", "goldMid", "goldHi", "circuitBase", "circuitGlow", "porcelainLit", "clawMid", "eyeGlow", "gemMid" }
+      local qPts = { -16, -12, 16, -12, 12, 14, -12, 14 }
+      local fPts = { -14, -10, 14, -10, 6, 0 }
+      local cPts = { -18, 0, -6, 0, 2, -8, 16, -8 }
+      local tipPts = { -3, 0, 3, 0, 0, 10 }
+      vg.reset()
+      vg.setAlpha(0.75)
+      for _, pk in ipairs({ "vuln", "p1", "p2", "p3" }) do
+        local p = m2.PALS[pk]
+        local g = m2.GRADS[pk]
+        assert(p and g, "Fase 2 palette/grad exists for " .. pk)
+        for _, k in ipairs(palKeys) do assert(p[k] ~= nil, "Fase 2 palette key missing: " .. pk .. "." .. k) end
+        for _, k in ipairs(gradKeys) do assert(g[k] ~= nil, "Fase 2 grad missing: " .. pk .. "." .. k) end
+        m2.drawBeveledObsidianSlab(qPts, 8, g.obsMid, -16, -12, 16, 14, p, 1.45, fPts, 6, 1, 3, 0, 2, pk == "p3" and 0.6 or 0)
+        m2.drawGoldPyramidStud(0, 0, 4.0, p, pk == "p3" and 0.8 or 0)
+        m2.drawCircuitPolyline(cPts, 8, p, pk == "p1" and 0.25 or 0.85, 1.35, pk == "p3")
+        m2.drawFacetedDiamondGem(0, 0, 5, 7, p, g, 0.5)
+        m2.drawDiamondChain(0, 0, 0.12, -0.08, 7, pk == "vuln" and 0.8 or 0, p, g)
+        m2.drawPorcelainSegment(qPts, 8, g, -16, -12, 16, 14, p, 1.35, 1, 3, pk == "p2" and 0.5 or 0)
+        m2.drawClawTip(tipPts, 6, g, -3, 0, 3, 10, p, pk == "p3" and 0.9 or 0.4)
+      end
+      local tx2, ty2 = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx2 - 10) < 1e-4 and math.abs(ty2 - 20) < 1e-4, "vg stack balanced after Fase 2 primitives")
+    end
+
     -- Block 4: MAGMA_SLAG (Escória Telúrica) summoning caps (2 in P2 / 3 in P3)
     local b4WorldMod = require("src.state.world")
     local b4Spawner = require("src.entities.spawner")
