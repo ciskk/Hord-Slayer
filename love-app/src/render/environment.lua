@@ -42,6 +42,14 @@ function environment.getBloodSplatCount()
   return bloodPuddles.getCount()
 end
 
+function environment.getBloodVariantCount()
+  return bloodPuddles.getVariantCount()
+end
+
+function environment.resolveEnemyBloodType(baseType, opts)
+  return bloodPuddles.resolveEnemyBloodType(baseType, opts)
+end
+
 function environment.updateBloodSplats(dt)
   bloodPuddles.update(dt)
 end

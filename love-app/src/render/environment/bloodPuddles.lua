@@ -1,10 +1,13 @@
--- GPU-accelerated organic blood puddle pool & physical 10-second lifecycle renderer.
--- Bakes an 8-variant RGBA8 fluid atlas once via GLSL -> ImageData -> Image (survives Android context loss).
+-- GPU-accelerated multi-material fluid puddle pool & physical 10-second lifecycle renderer.
+-- Bakes a 16-variant (4x4 = 512x512) RGBA8 fluid atlas once via GLSL -> ImageData -> Image (survives Android context loss).
+-- Classifies all 46 creatures (25 horde, VAMPIRE_GARGOYLE per-skin, 16 minibosses, 4 bosses) into 7 blood/fluid groups,
+-- all auto-batched into 1 single GPU draw call.
 local vg = require("src.render.vg")
 
 local math_min = math.min
 local math_max = math.max
 local math_random = math.random
+local math_floor = math.floor
 local math_pi = math.pi
 local TAU = math_pi * 2
 
@@ -19,11 +22,92 @@ local GROW_DURATION = 0.28
 local GROUND_Y_SQUASH = 0.78
 
 local ATLAS_COLS = 4
-local ATLAS_ROWS = 2
+local ATLAS_ROWS = 4
 local TILE_SIZE = 128
 local ATLAS_W = ATLAS_COLS * TILE_SIZE -- 512
-local ATLAS_H = ATLAS_ROWS * TILE_SIZE -- 256
-local VARIANT_COUNT = ATLAS_COLS * ATLAS_ROWS -- 8
+local ATLAS_H = ATLAS_ROWS * TILE_SIZE -- 512
+local VARIANT_COUNT = ATLAS_COLS * ATLAS_ROWS -- 16
+
+local TYPES = {
+  CRIMSON = 0, -- Living / Vampiric arterial-venous blood
+  PUTRID  = 1, -- Necrotic olive-ochre rotting bile / sludge
+  INSECT  = 2, -- Venom-emerald (0.05..0.42) & Parasite cyan-teal (0.58..0.95) hemolymph
+  OIL     = 3, -- Viscous black hydraulic oil / wet concrete sludge
+  MAGMA   = 4, -- Molten sulfur/lava cooling inward into volcanic slag
+  VOID    = 5, -- Abyssal amethyst ichor
+  AETHER  = 6, -- Cold astral cyan-sapphire ectoplasm
+}
+M.TYPES = TYPES
+
+-- Complete classification of all 46 creatures: { typeId, shadeMin, shadeMax, preferredArchetype? }
+-- Archetypes: 0 = Coalesced Pool (0..3), 1 = Directional Spray (4..7), 2 = Fractured Cluster (8..11), 3 = Viscous Clot (12..15)
+local ENEMY_BLOOD_MAP = {
+  -- 0. CRIMSON — Sangue Carmesim Vivo / Vampírico
+  BAT              = { TYPES.CRIMSON, 0.05, 0.95, nil },
+  SHIELDED         = { TYPES.CRIMSON, 0.05, 0.95, nil },
+  CHAIN_FLAYER     = { TYPES.CRIMSON, 0.15, 0.95, nil },
+  TOLL_BELLRINGER  = { TYPES.CRIMSON, 0.05, 0.85, nil },
+  MAIDEN_THORNS    = { TYPES.CRIMSON, 0.15, 0.95, nil },
+  DULLAHAN_VANGUARD= { TYPES.CRIMSON, 0.10, 0.90, nil },
+  GRAVE_GORGON     = { TYPES.CRIMSON, 0.25, 0.98, 3   },
+  CURSED_CHEST     = { TYPES.CRIMSON, 0.10, 0.90, nil },
+  BLOOD_GARGOYLE   = { TYPES.CRIMSON, 0.05, 0.95, nil },
+  PHALANX_LEADER   = { TYPES.CRIMSON, 0.05, 0.90, nil },
+  SIEGE_CAPTAIN    = { TYPES.CRIMSON, 0.05, 0.90, nil },
+  BOSS_1           = { TYPES.CRIMSON, 0.05, 0.95, 0   },
+
+  -- 1. PUTRID — Sangue Necrótico / Pútrido
+  ZOMBIE           = { TYPES.PUTRID,  0.05, 0.95, nil },
+  STALKER          = { TYPES.PUTRID,  0.20, 0.95, 3   },
+  PLAGUE_APOTHECARY= { TYPES.PUTRID,  0.00, 0.65, nil },
+  ZOMBIE_ALPHA     = { TYPES.PUTRID,  0.05, 0.95, 0   },
+  MOBILE_HIVE      = { TYPES.PUTRID,  0.05, 0.85, 2   },
+
+  -- 2. INSECT — Hemolinfa / Icor Venenoso (sub-tom esmeralda vs ciano-turquesa)
+  TRAIL_CRAWLER    = { TYPES.INSECT,  0.05, 0.42, 3   },
+  CRYPT_WEAVER     = { TYPES.INSECT,  0.05, 0.42, nil },
+  SPLITTER         = { TYPES.INSECT,  0.58, 0.95, 2   },
+  SPLITTER_MINI    = { TYPES.INSECT,  0.58, 0.95, 1   },
+  BROOD_MATRIARCH  = { TYPES.INSECT,  0.58, 0.95, 2   },
+
+  -- 3. OIL — Óleo Negro / Fluido Hidráulico & Lama de Concreto
+  SHOOTER          = { TYPES.OIL,     0.05, 0.95, nil },
+  GOLEM            = { TYPES.OIL,     0.20, 0.95, 3   },
+  ARTILLERY_MECH   = { TYPES.OIL,     0.05, 0.95, 0   },
+
+  -- 4. MAGMA — Icor Ígneo / Enxofre Derretido & Escória
+  EXPLODER         = { TYPES.MAGMA,   0.05, 0.95, 1   },
+  FORGE_PYREGUARD  = { TYPES.MAGMA,   0.05, 0.95, nil },
+  BASALT_GARGOYLE  = { TYPES.MAGMA,   0.15, 0.95, 3   },
+  FIRE_INCINERATOR = { TYPES.MAGMA,   0.05, 0.95, 1   },
+  SEISMIC_SMASHER  = { TYPES.MAGMA,   0.10, 0.95, 0   },
+  RUST_COLOSSUS    = { TYPES.MAGMA,   0.15, 0.95, 0   },
+  CHAOS_HERALD     = { TYPES.MAGMA,   0.00, 0.85, 0   },
+  BOSS_2           = { TYPES.MAGMA,   0.05, 0.95, 0   },
+
+  -- 5. VOID — Icor do Vazio / Sangue Violeta Abissal
+  NECRO            = { TYPES.VOID,    0.05, 0.95, nil },
+  SNIPER_CULTIST   = { TYPES.VOID,    0.05, 0.95, nil },
+  MIRROR_BANSHEE   = { TYPES.VOID,    0.00, 0.65, 2   },
+  SPECTRAL_STALKER = { TYPES.VOID,    0.05, 0.95, 1   },
+  HIGH_OCCULTIST   = { TYPES.VOID,    0.05, 0.95, 0   },
+  QUANTUM_SLICER   = { TYPES.VOID,    0.10, 0.95, 1   },
+  VOID_PRECURSOR   = { TYPES.VOID,    0.05, 0.95, 0   },
+  BOSS_4           = { TYPES.VOID,    0.05, 0.95, 0   },
+
+  -- 6. AETHER — Essência Astral / Ectoplasma Ciano
+  RUNE_SCRIBE      = { TYPES.AETHER,  0.05, 0.95, nil },
+  VOID_SCAVENGER   = { TYPES.AETHER,  0.05, 0.95, 2   },
+  RUNIC_WARDEN     = { TYPES.AETHER,  0.05, 0.95, 0   },
+  BOSS_3           = { TYPES.AETHER,  0.05, 0.95, 0   },
+}
+
+local BOSS_KEY_BY_ID = {
+  [1] = "BOSS_1",
+  [2] = "BOSS_2",
+  [3] = "BOSS_3",
+  [4] = "BOSS_4",
+}
 
 local bloodSplats = {}
 for i = 1, MAX_BLOOD_SPLATS do
@@ -33,7 +117,11 @@ for i = 1, MAX_BLOOD_SPLATS do
     rot = 0,
     baseScale = 24,
     variant = 1,
+    bloodType = TYPES.CRIMSON,
     shadeVar = 0.5,
+    flipY = 1,
+    aspectX = 1.0,
+    aspectY = 1.0,
     age = 0,
     maxLife = MAX_BLOOD_LIFE,
     hasCustomColor = false,
@@ -44,7 +132,7 @@ for i = 1, MAX_BLOOD_SPLATS do
   }
 end
 local bloodCount = 0
-local lastVariant = 0
+local recentV1, recentV2, recentV3 = 0, 0, 0
 
 local atlasImage = nil
 local renderShader = nil
@@ -92,7 +180,7 @@ function M.init(whiteImg)
 
   for i = 1, VARIANT_COUNT do
     local col = (i - 1) % ATLAS_COLS
-    local row = math.floor((i - 1) / ATLAS_COLS)
+    local row = math_floor((i - 1) / ATLAS_COLS)
     variantQuads[i] = love.graphics.newQuad(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE, ATLAS_W, ATLAS_H)
   end
 end
@@ -109,6 +197,54 @@ function M.getMaxLife()
   return MAX_BLOOD_LIFE
 end
 
+function M.getVariantCount()
+  return VARIANT_COUNT
+end
+
+-- Resolves (bloodTypeId, shadeMin, shadeMax, preferredArchetype) for any enemy/miniboss/boss.
+function M.resolveEnemyBloodType(baseType, opts)
+  if baseType == "VAMPIRE_GARGOYLE" then
+    if opts and opts.gargoyleVariant == 5 then
+      return TYPES.VOID, 0.15, 0.95, nil
+    end
+    return TYPES.CRIMSON, 0.05, 0.95, nil
+  end
+  local key = baseType
+  if not key and opts and opts.bossId then
+    key = BOSS_KEY_BY_ID[opts.bossId]
+  end
+  local entry = key and ENEMY_BLOOD_MAP[key]
+  if entry then
+    return entry[1], entry[2], entry[3], entry[4]
+  end
+  return TYPES.CRIMSON, 0.05, 0.95, nil
+end
+
+local function pickVariant(preferredArch)
+  local baseStart, span
+  if preferredArch ~= nil and preferredArch >= 0 and preferredArch <= 3 and math_random() < 0.72 then
+    baseStart = preferredArch * 4 + 1
+    span = 4
+  else
+    baseStart = 1
+    span = VARIANT_COUNT
+  end
+  local v = baseStart + math_random(0, span - 1)
+  if v == recentV1 or v == recentV2 or v == recentV3 then
+    for attempt = 1, 3 do
+      local cand = baseStart + ((v - baseStart + attempt) % span)
+      if cand ~= recentV1 and cand ~= recentV2 and cand ~= recentV3 then
+        v = cand
+        break
+      end
+    end
+  end
+  recentV3 = recentV2
+  recentV2 = recentV1
+  recentV1 = v
+  return v
+end
+
 function M.add(x, y, color, opts)
   local b
   if bloodCount < MAX_BLOOD_SPLATS then
@@ -123,22 +259,44 @@ function M.add(x, y, color, opts)
     bloodSplats[MAX_BLOOD_SPLATS] = b
   end
 
-  local v = math_random(1, VARIANT_COUNT)
-  if v == lastVariant then
-    v = (v % VARIANT_COUNT) + 1
-  end
-  lastVariant = v
-
   local hasOpts = opts ~= nil
+  local bloodType, shadeMin, shadeMax, prefArch
+  if hasOpts and opts.bloodType ~= nil then
+    if type(opts.bloodType) == "string" then
+      bloodType = TYPES[opts.bloodType] or TYPES.CRIMSON
+    else
+      bloodType = math_max(0, math_min(6, math_floor(opts.bloodType)))
+    end
+    shadeMin = opts.shadeMin or 0.05
+    shadeMax = opts.shadeMax or 0.95
+    prefArch = opts.archetype
+  elseif hasOpts and (opts.baseType or opts.bossId) then
+    bloodType, shadeMin, shadeMax, prefArch = M.resolveEnemyBloodType(opts.baseType, opts)
+    if opts.archetype ~= nil then
+      prefArch = opts.archetype
+    end
+  else
+    bloodType, shadeMin, shadeMax = TYPES.CRIMSON, 0.05, 0.95
+    prefArch = hasOpts and opts.archetype or nil
+  end
+
+  local v
+  if hasOpts and opts.variant ~= nil then
+    v = math_max(1, math_min(VARIANT_COUNT, math_floor(opts.variant)))
+  else
+    v = pickVariant(prefArch)
+  end
+
+  local sizeJitter = 0.76 + math_random() * 0.50
   local baseScale
   if hasOpts then
     local rad = opts.radius or 14
     if rad <= 10 then
-      baseScale = 16 + math_random() * 6
+      baseScale = 19 * sizeJitter
     elseif rad <= 18 then
-      baseScale = 22 + math_random() * 10
+      baseScale = 27 * sizeJitter
     else
-      baseScale = 28 + math_random() * 10
+      baseScale = 34 * sizeJitter
     end
     if opts.isBoss then
       baseScale = baseScale * 1.55
@@ -151,23 +309,27 @@ function M.add(x, y, color, opts)
       baseScale = baseScale * opts.scale
     end
   else
-    baseScale = 21 + math_random() * 11
+    baseScale = 27 * sizeJitter
   end
 
   local rot
   if hasOpts and opts.angle ~= nil then
-    rot = opts.angle + (math_random() - 0.5) * 0.52
+    rot = opts.angle + (math_random() - 0.5) * 0.65
   else
     rot = math_random() * TAU
   end
 
-  local jitter = hasOpts and (opts.jitter or 5) or 8
+  local jitter = (hasOpts and opts.jitter) or 8
   b.x = (x or 0) + (math_random() - 0.5) * jitter
   b.y = (y or 0) + (math_random() - 0.5) * jitter
   b.rot = rot
   b.baseScale = baseScale
   b.variant = v
-  b.shadeVar = math_random()
+  b.bloodType = bloodType
+  b.shadeVar = shadeMin + math_random() * (shadeMax - shadeMin)
+  b.flipY = (math_random() < 0.5) and 1 or -1
+  b.aspectX = 0.82 + math_random() * 0.40
+  b.aspectY = 0.82 + math_random() * 0.40
   b.age = (hasOpts and opts.initialAge) or 0
   b.maxLife = (hasOpts and opts.maxLife) or MAX_BLOOD_LIFE
 
@@ -202,10 +364,10 @@ end
 
 function M.render(cam, alphaMul)
   if bloodCount == 0 or not atlasImage or not renderShader then return end
-  local left = cam.x - 96
-  local right = cam.x + cam.camViewW + 96
-  local top = cam.y - 96
-  local bottom = cam.y + cam.camViewH + 96
+  local left = cam.x - 110
+  local right = cam.x + cam.camViewW + 110
+  local top = cam.y - 110
+  local bottom = cam.y + cam.camViewH + 110
   local aMul = alphaMul or 1.0
 
   love.graphics.setBlendMode("alpha", "alphamultiply")
@@ -233,13 +395,15 @@ function M.render(cam, alphaMul)
 
       if effFade > 0.001 then
         local rotNorm = ((b.rot % TAU) + TAU) % TAU / TAU
+        local gPacked = (b.bloodType + 0.12 + b.shadeVar * 0.76) / 8.0
+        local bPacked = ((b.flipY < 0) and 0.5 or 0.0) + (rotNorm * 0.48 + 0.01)
         local s = (b.baseScale * growScale) / halfTile
 
         tf:reset()
         tf:translate(b.x, b.y)
         tf:scale(1, GROUND_Y_SQUASH)
         tf:rotate(b.rot)
-        tf:scale(s, s)
+        tf:scale(s * b.aspectX, s * b.aspectY * b.flipY)
         tf:translate(-halfTile, -halfTile)
 
         if b.hasCustomColor then
@@ -252,7 +416,7 @@ function M.render(cam, alphaMul)
           tintActive = false
         end
 
-        love.graphics.setColor(dryness, b.shadeVar, rotNorm, effFade)
+        love.graphics.setColor(dryness, gPacked, bPacked, effFade)
         love.graphics.draw(atlasImage, variantQuads[b.variant], tf)
       end
     end

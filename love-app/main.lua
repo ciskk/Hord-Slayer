@@ -1907,6 +1907,26 @@ local function runUnitAssertions()
     environment.updateBloodSplats(6.0)
     assert(environment.getBloodSplatCount() == 0, "remaining staggered puddle expires at 10s")
 
+    -- 16 fluid archetypes & 46-creature classification into 7 blood groups
+    assert(environment.getBloodVariantCount() == 16, "blood atlas should have 16 variants")
+    local bt = function(k, o) local id = environment.resolveEnemyBloodType(k, o); return id end
+    assert(bt("ZOMBIE") == 1 and bt("STALKER") == 1 and bt("PLAGUE_APOTHECARY") == 1, "PUTRID group mismatch")
+    assert(bt("BAT") == 0 and bt("SHIELDED") == 0 and bt("BOSS_1") == 0, "CRIMSON group mismatch")
+    assert(bt("TRAIL_CRAWLER") == 2 and bt("CRYPT_WEAVER") == 2 and bt("SPLITTER") == 2, "INSECT group mismatch")
+    assert(bt("SHOOTER") == 3 and bt("GOLEM") == 3 and bt("ARTILLERY_MECH") == 3, "OIL group mismatch")
+    assert(bt("EXPLODER") == 4 and bt("FORGE_PYREGUARD") == 4 and bt("BOSS_2") == 4, "MAGMA group mismatch")
+    assert(bt("NECRO") == 5 and bt("MIRROR_BANSHEE") == 5 and bt("VOID_PRECURSOR") == 5, "VOID group mismatch")
+    assert(bt("RUNE_SCRIBE") == 6 and bt("VOID_SCAVENGER") == 6 and bt("BOSS_3") == 6, "AETHER group mismatch")
+    assert(bt("VAMPIRE_GARGOYLE", { gargoyleVariant = 1 }) == 0, "gargoyle skin 1 should be CRIMSON")
+    assert(bt("VAMPIRE_GARGOYLE", { gargoyleVariant = 5 }) == 5, "gargoyle skin 5 should be VOID")
+
+    -- Render mixed-type auto-batched frame across all 7 blood groups
+    environment.clearBloodSplats()
+    for tIdx = 0, 6 do
+      environment.addBloodSplat(tIdx * 35 - 100, 0, nil, nil, { bloodType = tIdx, initialAge = 0.5 })
+    end
+    environment.render({ x = -320, y = -180, camViewW = 640, camViewH = 360, viewW = 640, viewH = 360, baseZoom = 1 }, 45, { x = 0, y = 0, radius = 14 }, nil)
+
     local testCam = { x = -320, y = -180, camViewW = 640, camViewH = 360, viewW = 640, viewH = 360, baseZoom = 1 }
     local prevQ = graphicsQuality.get()
     graphicsQuality.set("performance")
@@ -6257,22 +6277,36 @@ function love.draw()
         graphicsQuality.set("performance")
         environment.setThemeImmediate("CEMETERY")
         environment.clearBloodSplats()
-        -- Showcase fresh glossy (0.4s), coagulating (3-5s), and soaking/fading (7.5-9.2s) organic puddles
-        local qaAges = { 0.35, 0.7, 1.4, 2.8, 4.2, 5.8, 7.6, 8.3, 8.9 }
-        for bi = 1, 22 do
-          local ang = bi * 2.39996
-          local rad = 24 + (bi * 8.2)
-          local px = 145 + math_cos(ang) * rad
-          local py = 45 + math_sin(ang) * rad * 0.60
-          local age = qaAges[((bi - 1) % #qaAges) + 1]
-          local radius = (bi % 7 == 0) and 22 or ((bi % 3 == 0) and 16 or 12)
-          environment.addBloodSplat(px, py, nil, nil, {
-            angle = ang,
-            radius = radius,
-            isMiniBoss = (bi == 7),
-            isElite = (bi % 5 == 0),
-            initialAge = age,
-            jitter = 3,
+        -- Showcase ALL 7 blood groups (CRIMSON, PUTRID, INSECT emerald/teal, OIL, MAGMA fresh->cooled, VOID, AETHER)
+        -- across all 4 fluid archetypes (0..3) and aging stages (0.3s fresh -> 8.7s fading)
+        local samples = {
+          -- Row 1 (y = -20): fresh glossy showcase (0.35s)
+          { x = -30, y = -20, baseType = "BAT",               age = 0.35, arch = 0, rad = 16, ang = 0.3  }, -- CRIMSON pool
+          { x =  60, y = -20, baseType = "ZOMBIE",            age = 0.35, arch = 1, rad = 16, ang = -0.2 }, -- PUTRID spray
+          { x = 150, y = -20, baseType = "TRAIL_CRAWLER",     age = 0.35, arch = 3, rad = 16, ang = 0.5  }, -- INSECT emerald clot
+          { x = 240, y = -20, baseType = "SPLITTER",          age = 0.35, arch = 2, rad = 16, ang = 1.1  }, -- INSECT teal cluster
+          { x = 330, y = -20, baseType = "EXPLODER",          age = 0.25, arch = 1, rad = 17, ang = -0.4 }, -- MAGMA fresh molten
+          -- Row 2 (y = 50): oil, magma cooling, void, aether + coagulating crimson
+          { x = -30, y =  50, baseType = "GOLEM",             age = 0.50, arch = 3, rad = 20, ang = 0.2  }, -- OIL heavy clot
+          { x =  60, y =  50, baseType = "FIRE_INCINERATOR",  age = 2.60, arch = 0, rad = 18, ang = -0.7 }, -- MAGMA cooling inward
+          { x = 150, y =  50, baseType = "NECRO",             age = 0.40, arch = 2, rad = 17, ang = 0.9  }, -- VOID cluster
+          { x = 240, y =  50, baseType = "RUNE_SCRIBE",       age = 0.40, arch = 0, rad = 17, ang = -0.3 }, -- AETHER pool
+          { x = 330, y =  50, baseType = "BLOOD_GARGOYLE",    age = 4.50, arch = 0, rad = 19, ang = 0.6  }, -- CRIMSON dried clot
+          -- Row 3 (y = 122): aging & fading soak stage (3.8s -> 8.7s) + archetype spread
+          { x = -30, y = 122, baseType = "BOSS_2",            age = 5.40, arch = 0, rad = 18, ang = 0.1  }, -- MAGMA cooled volcanic slag
+          { x =  60, y = 122, baseType = "CRYPT_WEAVER",      age = 7.70, arch = 1, rad = 16, ang = 2.5  }, -- INSECT emerald fading
+          { x = 150, y = 122, baseType = "ZOMBIE_ALPHA",      age = 8.10, arch = 2, rad = 18, ang = -1.1 }, -- PUTRID fading
+          { x = 240, y = 122, baseType = "VOID_PRECURSOR",    age = 8.40, arch = 3, rad = 18, ang = 1.6  }, -- VOID fading
+          { x = 330, y = 122, baseType = "SHIELDED",          age = 8.70, arch = 1, rad = 16, ang = -2.2 }, -- CRIMSON fading
+        }
+        for _, sp in ipairs(samples) do
+          environment.addBloodSplat(sp.x, sp.y, nil, nil, {
+            baseType = sp.baseType,
+            angle = sp.ang,
+            radius = sp.rad,
+            archetype = sp.arch,
+            initialAge = sp.age,
+            jitter = 2,
           })
         end
         environment.render(qCam, 45, { x = 140, y = 45, radius = 14 }, nil)
@@ -6329,7 +6363,7 @@ function love.draw()
       love.graphics.setScissor()
       vg.reset()
       local badges = {
-        { x = 10, y = 10, lbl = "CEMETERY + 35 BLOOD SPLATS + PERF MIST" },
+        { x = 10, y = 10, lbl = "CEMETERY — 7 BLOOD TYPES × 16 VARIANTS" },
         { x = hw + 10, y = 10, lbl = "DESERT — UNCLAMPED SOIL.GLSL DUNES" },
         { x = 10, y = hh + 10, lbl = "ABYSS FASE 2 — BARRIER RIPPLES & GRADIENTES" },
         { x = hw + 10, y = hh + 10, lbl = "ABYSS FASE 3 — R=380 CASCATAS & PLACAS" },

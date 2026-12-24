@@ -289,6 +289,12 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
   end
   local R = e.radius or 14
   local activeBoss = world and world.currentBoss or nil
+  bloodOptsScratch.baseType = e.baseType
+  bloodOptsScratch.gargoyleVariant = e.gargoyleVariant
+  bloodOptsScratch.bossId = nil
+  bloodOptsScratch.bloodType = nil
+  bloodOptsScratch.archetype = nil
+  bloodOptsScratch.variant = nil
   bloodOptsScratch.angle = hitAng
   bloodOptsScratch.radius = R
   bloodOptsScratch.isElite = e.isElite
@@ -296,15 +302,27 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
   bloodOptsScratch.isBoss = false
   bloodOptsScratch.scale = nil
   bloodOptsScratch.initialAge = 0
-  bloodOptsScratch.jitter = 5
+  bloodOptsScratch.jitter = 6
   local bx = e.x + cos(hitAng) * (R * 0.28)
   local by = e.y + R * 0.42 + sin(hitAng) * (R * 0.20)
   environment.addBloodSplat(bx, by, nil, activeBoss, bloodOptsScratch)
   if e.isMiniBoss then
-    bloodOptsScratch.scale = 0.72
+    bloodOptsScratch.scale = 0.70
+    bloodOptsScratch.archetype = 1
     bloodOptsScratch.jitter = 8
     environment.addBloodSplat(bx + cos(hitAng) * (R * 0.95), by + sin(hitAng) * (R * 0.65), nil, activeBoss, bloodOptsScratch)
     bloodOptsScratch.scale = nil
+    bloodOptsScratch.archetype = nil
+  elseif (e.isElite or random() < 0.32) and environment.getBloodSplatCount() < 85 then
+    local spreadAng = hitAng + (random() - 0.5) * 0.7
+    local dist = R * (0.9 + random() * 0.7)
+    bloodOptsScratch.angle = spreadAng
+    bloodOptsScratch.scale = 0.44 + random() * 0.22
+    bloodOptsScratch.archetype = (random() < 0.6) and 1 or 2
+    bloodOptsScratch.jitter = 6
+    environment.addBloodSplat(bx + cos(spreadAng) * dist, by + sin(spreadAng) * dist * 0.72, nil, activeBoss, bloodOptsScratch)
+    bloodOptsScratch.scale = nil
+    bloodOptsScratch.archetype = nil
   end
 
   -- Necrotic Effervescence (Valeria passive): corroded enemies leave secondary purple puddle on death
@@ -381,6 +399,12 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
               local bR = e.radius or 34
               local bHitAng = atan2(e.y - player.y, e.x - player.x)
               local activeBoss = world and world.currentBoss or nil
+              bloodOptsScratch.baseType = "BOSS_" .. tostring(bid)
+              bloodOptsScratch.gargoyleVariant = nil
+              bloodOptsScratch.bossId = bid
+              bloodOptsScratch.bloodType = nil
+              bloodOptsScratch.archetype = 0
+              bloodOptsScratch.variant = nil
               bloodOptsScratch.angle = bHitAng
               bloodOptsScratch.radius = bR
               bloodOptsScratch.isElite = false
@@ -392,13 +416,18 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
               local bbx = e.x
               local bby = e.y + bR * 0.36
               environment.addBloodSplat(bbx, bby, nil, activeBoss, bloodOptsScratch)
-              bloodOptsScratch.scale = 0.75
+              bloodOptsScratch.scale = 0.78
+              bloodOptsScratch.archetype = 1
               bloodOptsScratch.jitter = 10
               bloodOptsScratch.angle = bHitAng + 0.55
               environment.addBloodSplat(bbx + cos(bHitAng + 0.55) * (bR * 1.15), bby + sin(bHitAng + 0.55) * (bR * 0.78), nil, activeBoss, bloodOptsScratch)
+              bloodOptsScratch.scale = 0.74
+              bloodOptsScratch.archetype = 2
               bloodOptsScratch.angle = bHitAng - 0.62
               environment.addBloodSplat(bbx + cos(bHitAng - 0.62) * (bR * 1.05), bby + sin(bHitAng - 0.62) * (bR * 0.72), nil, activeBoss, bloodOptsScratch)
               bloodOptsScratch.scale = nil
+              bloodOptsScratch.archetype = nil
+              bloodOptsScratch.bossId = nil
             elseif not e.isBossSubTarget then
               M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
             end
