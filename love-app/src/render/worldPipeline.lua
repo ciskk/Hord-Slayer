@@ -22,12 +22,20 @@ function M.setGroundShadowsPass(fn)
   groundShadowsPassFn = fn
 end
 
+function M.getGroundShadowsPass()
+  return groundShadowsPassFn
+end
+
 function M.hasGroundShadowsPass()
   return groundShadowsPassFn ~= nil
 end
 
 function M.setLightingPass(fn)
   lightingPassFn = fn
+end
+
+function M.getLightingPass()
+  return lightingPassFn
 end
 
 function M.hasLightingPass()

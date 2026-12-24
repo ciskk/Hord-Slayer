@@ -1801,6 +1801,8 @@ local function runUnitAssertions()
 
   -- 15b. Phase 3 Unit Check: Layered World Pipeline, camera shake latch & High-mode sceneCanvas capture
   local wp = require("src.render.worldPipeline")
+  local prevGsp = wp.getGroundShadowsPass()
+  local prevLp = wp.getLightingPass()
   local phase3PipelineOk, phase3Err = pcall(function()
     local prevShake = cam.screenShake
     cam.screenShake = 8
@@ -1858,8 +1860,8 @@ local function runUnitAssertions()
     assert(love.graphics.getShader() == nil and math.abs(vg.getAlpha() - 1) < 1e-4 and bm == "alpha",
       "worldPipeline must isolate OpenGL/vg state after passes")
   end)
-  wp.setGroundShadowsPass(nil)
-  wp.setLightingPass(nil)
+  wp.setGroundShadowsPass(prevGsp)
+  wp.setLightingPass(prevLp)
   love.graphics.setShader()
   love.graphics.setBlendMode("alpha", "alphamultiply")
   love.graphics.setColor(1, 1, 1, 1)
@@ -5198,6 +5200,10 @@ function love.load(args)
   widgets.setAudio(qa.isActive() and nil or audio)
   vg.init()
   postfx.init(whitePixel)
+  local ss = require("src.render.shadowSystem")
+  ss.init()
+  worldPipeline.setGroundShadowsPass(ss.render)
+  worldPipeline.registerLifecycle(ss.resize, ss.onLowMemory)
   hordeRenderer.init()
   soilShader = love.graphics.newShader("src/render/shaders/soil.glsl")
   environment.init(soilShader, whitePixel)
@@ -5226,6 +5232,7 @@ function love.load(args)
     unitChecks.kael_ult_parity = runKaelUltParityUnitTest()
     unitChecks.boss_bark_redesign_and_timing = runBossBarkRedesignAndTimingUnitTest()
     unitChecks.desert_cactus_hazards = runDesertCactusHazardUnitTest()
+    unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
     progression.resetInMemory()
     playerMod.reset("KNIGHT")
   end
@@ -5518,6 +5525,7 @@ function love.load(args)
       and (unitChecks.kael_ult_parity == true)
       and (unitChecks.boss_bark_redesign_and_timing == true)
       and (unitChecks.desert_cactus_hazards == true)
+      and (unitChecks.phase4_silhouette_shadows == true)
       and (metrics.fps_avg >= 120)
 
     if qaScene == "phase2_boss60s_stress" then
@@ -5583,6 +5591,7 @@ function love.load(args)
       kael_ult_parity = unitChecks.kael_ult_parity,
       boss_bark_redesign_and_timing = unitChecks.boss_bark_redesign_and_timing,
       desert_cactus_hazards = unitChecks.desert_cactus_hazards,
+      phase4_silhouette_shadows = unitChecks.phase4_silhouette_shadows,
       scene_boss_mode = world and world.bossMode or false,
       scene_theme = world and world.arenaTheme or nil,
       live_15hero_ms = live15HeroMs,

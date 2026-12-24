@@ -91,6 +91,10 @@ function environment.getTheme()
   return currentTheme
 end
 
+function environment.getTransitionState()
+  return previousTheme, currentTheme, transitionProgress
+end
+
 function environment.setThemeImmediate(theme)
   local resolved = theme == "ABYSS" and "ABYSS" or naturalTerrain.resolveTheme(theme)
   if not palettes[resolved] then resolved = "CEMETERY" end

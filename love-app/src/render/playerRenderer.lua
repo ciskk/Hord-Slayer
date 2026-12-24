@@ -1,6 +1,7 @@
 -- Player Renderer: Auras, cached 128x128 Orbital Tomes, Kragdor Spinning Axes, Roar Ring, and Hero Model wrapper.
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
+local worldPipeline = require("src.render.worldPipeline")
 local heroIndex = require("src.render.heroes.index")
 local kragdorAxes = require("src.render.kragdorAxes")
 local kragdorUlt = require("src.render.kragdorUlt")
@@ -318,20 +319,9 @@ end
 
 local heroStateScratch = {}
 
-function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress)
+local function populateHeroState(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, showShadow)
   local isIntro = not not matchIntroActive
   local deadOrDying = (not not isDying) or (not not isDead)
-
-  local isRoaring = heroKey == "BARBARIAN" and (player.berserkTimer or 0) > (kragdorUlt.CFG.duration - kragdorUlt.CFG.poseDuration)
-  local isHolyCharge = heroKey == "KNIGHT" and (player.dashDuration or 0) > 0
-  local isFireStep = heroKey == "MAGE" and (player.ignisDashDuration or 0) > 0
-  local isInvulnBlink = (not isIntro) and (not deadOrDying) and (not isRoaring) and (not isHolyCharge) and (not isFireStep)
-    and ((player.iFrames or 0) > 0) and (math_floor(player.iFrames / 4) % 2 == 0)
-
-  vg.push()
-  if isInvulnBlink then
-    vg.setAlpha(0.35)
-  end
 
   local hammerProgress = -1
   local isHammerAttacking = false
@@ -365,7 +355,7 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
   hs.y = player.y
   hs.facing = player.facing or 1
   hs.showDorsalAxe = false
-  hs.showShadow = graphicsQuality.isMobShadowsEnabled()
+  hs.showShadow = showShadow
   hs.scale = 1
   hs.isDying = deadOrDying
   hs.fallProgress = fp
@@ -402,6 +392,36 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
   hs.isThrowingPotion = (isIntro or deadOrDying) and false or (((player.potionThrowTimer or 0) > 0) or isThrowingFromBullet)
   hs.isAlchemistSkill = (isIntro or deadOrDying) and false or ((player.alchemistSkillTimer or 0) > 0)
   hs.effectHeadroom = player.effectHeadroom
+  return hs
+end
+
+function M.drawPlayerSilhouetteBody(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress)
+  if not player then return end
+  local hs = populateHeroState(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, false)
+  vg.push()
+  heroIndex.renderHeroModel(heroKey, hs)
+  vg.pop()
+end
+
+function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress)
+  local isIntro = not not matchIntroActive
+  local deadOrDying = (not not isDying) or (not not isDead)
+
+  local isRoaring = heroKey == "BARBARIAN" and (player.berserkTimer or 0) > (kragdorUlt.CFG.duration - kragdorUlt.CFG.poseDuration)
+  local isHolyCharge = heroKey == "KNIGHT" and (player.dashDuration or 0) > 0
+  local isFireStep = heroKey == "MAGE" and (player.ignisDashDuration or 0) > 0
+  local isInvulnBlink = (not isIntro) and (not deadOrDying) and (not isRoaring) and (not isHolyCharge) and (not isFireStep)
+    and ((player.iFrames or 0) > 0) and (math_floor(player.iFrames / 4) % 2 == 0)
+
+  local useSil = (graphicsQuality.getShadowMode() == "silhouette") and worldPipeline.hasGroundShadowsPass()
+  local showShadow = graphicsQuality.isMobShadowsEnabled() and (not useSil)
+
+  vg.push()
+  if isInvulnBlink then
+    vg.setAlpha(0.35)
+  end
+
+  local hs = populateHeroState(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, showShadow)
   heroIndex.renderHeroModel(heroKey, hs)
 
   vg.pop()

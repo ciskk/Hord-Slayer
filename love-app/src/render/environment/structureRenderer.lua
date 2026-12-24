@@ -6,6 +6,7 @@ local arenaObstacles = require("src.world.arenaObstacles")
 local naturalTerrain = require("src.render.environment.naturalTerrain")
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
+local worldPipeline = require("src.render.worldPipeline")
 local mathCore = require("src.core.math")
 
 local M = {}
@@ -869,8 +870,18 @@ end
 -- ============================================================================
 -- Ground Contact Shadow Pass (drawn BEFORE blood splats / craters / entities)
 -- ============================================================================
+function M.getCachedSprite(s, theme)
+  if not s then return nil end
+  return getSprite(s, theme, true)
+end
+
+function M.getFadeAlpha(s)
+  return (s and fadeMap[s.id]) or 1.0
+end
+
 function M.drawGroundShadows(theme, cam, alphaMul)
   if not graphicsQuality.isStructureShadowsEnabled() then return end
+  if graphicsQuality.getShadowMode() == "silhouette" and worldPipeline.hasGroundShadowsPass() then return end
   if not arenaObstacles.isThemeEnabled(theme) then return end
   local structs, count = arenaObstacles.getVisibleStructures(theme, cam)
   if count <= 0 then return end

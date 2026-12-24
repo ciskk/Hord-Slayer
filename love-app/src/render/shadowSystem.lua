@@ -1,0 +1,420 @@
+-- High-Quality Real Silhouette Cast Shadow System (Desktop 0.5x / Android 0.35x)
+-- Renders exact animated silhouettes of structures, all 25 mobs, 16 minibosses, active hero,
+-- vampire gargoyles and active bosses into a single offscreen shadowMapCanvas, then composites
+-- once with a soft 5-tap penumbra & biome-tinted shadow color (zero double-darkening overlap).
+
+local environment = require("src.render.environment")
+local arenaObstacles = require("src.world.arenaObstacles")
+local structureRenderer = require("src.render.environment.structureRenderer")
+local hordeRenderer = require("src.render.hordeRenderer")
+local playerRenderer = require("src.render.playerRenderer")
+local bossRegistry = require("src.entities.bosses.bossRegistry")
+local vampireGargoyleRenderer = require("src.render.bosses.vampireGargoyleRenderer")
+local deathAnimation = require("src.render.deathAnimation")
+local vg = require("src.render.vg")
+
+local M = {}
+
+local max = math.max
+local min = math.min
+local floor = math.floor
+
+local BIOME_PROFILES = {
+  CEMETERY  = { skewX = 0.62, flatY = 0.36, color = { 0.04, 0.07, 0.13 }, alpha = 0.42 },
+  VAMPIRE   = { skewX = 0.72, flatY = 0.34, color = { 0.07, 0.03, 0.10 }, alpha = 0.46 },
+  DESERT    = { skewX = 0.82, flatY = 0.32, color = { 0.16, 0.08, 0.09 }, alpha = 0.44 },
+  MONOLITH  = { skewX = 0.54, flatY = 0.38, color = { 0.08, 0.04, 0.03 }, alpha = 0.45 },
+  HIGHLANDS = { skewX = 0.56, flatY = 0.36, color = { 0.05, 0.08, 0.11 }, alpha = 0.38 },
+  REAPER    = { skewX = 0.68, flatY = 0.35, color = { 0.03, 0.08, 0.10 }, alpha = 0.44 },
+  SANCTUARY = { skewX = 0.64, flatY = 0.36, color = { 0.06, 0.05, 0.13 }, alpha = 0.42 },
+  ABYSS     = { skewX = 0.42, flatY = 0.30, color = { 0.02, 0.01, 0.05 }, alpha = 0.34 },
+}
+
+local silShader = nil
+local compShader = nil
+local ready = false
+
+local shadowMapCanvas = nil
+local shadowW, shadowH = 0, 0
+local heroShadowBuf = nil
+local bossShadowBuf = nil
+local gargoyleShadowBuf = nil
+
+local texelVec = { 1 / 640, 1 / 360 }
+local colorVec = { 0.04, 0.07, 0.13 }
+local gargoyleMock = {
+  x = 0, y = 0, elevZ = 0, emergeTimer = 0, emergeDuration = 42,
+  gargoyleState = "ORBIT", facing = 1, seed = 0, gargoyleVariant = 1,
+  hitFlash = 0, dead = false,
+}
+
+local function getScale()
+  return (love and love._os == "Android") and 0.35 or 0.50
+end
+
+local function releaseBuffers()
+  if shadowMapCanvas then shadowMapCanvas:release(); shadowMapCanvas = nil end
+  if heroShadowBuf then heroShadowBuf:release(); heroShadowBuf = nil end
+  if bossShadowBuf then bossShadowBuf:release(); bossShadowBuf = nil end
+  if gargoyleShadowBuf then gargoyleShadowBuf:release(); gargoyleShadowBuf = nil end
+  shadowW, shadowH = 0, 0
+end
+
+local function ensureShadowMap(viewW, viewH)
+  local sc = getScale()
+  local rw = max(64, floor((viewW or 1280) * sc + 0.5))
+  local rh = max(64, floor((viewH or 720) * sc + 0.5))
+  if shadowMapCanvas and shadowW == rw and shadowH == rh then
+    return rw, rh
+  end
+  if shadowMapCanvas then shadowMapCanvas:release() end
+  shadowMapCanvas = love.graphics.newCanvas(rw, rh, { msaa = 0, dpiscale = 1 })
+  shadowMapCanvas:setFilter("linear", "linear")
+  shadowMapCanvas:setWrap("clamp", "clamp")
+  shadowW, shadowH = rw, rh
+  return rw, rh
+end
+
+local function ensureHeroBuf()
+  if heroShadowBuf then return heroShadowBuf end
+  heroShadowBuf = love.graphics.newCanvas(96, 96, { msaa = 0, dpiscale = 1 })
+  heroShadowBuf:setFilter("linear", "linear")
+  return heroShadowBuf
+end
+
+local function ensureBossBuf()
+  if bossShadowBuf then return bossShadowBuf end
+  bossShadowBuf = love.graphics.newCanvas(288, 288, { msaa = 0, dpiscale = 1 })
+  bossShadowBuf:setFilter("linear", "linear")
+  return bossShadowBuf
+end
+
+local function ensureGargoyleBuf()
+  if gargoyleShadowBuf then return gargoyleShadowBuf end
+  gargoyleShadowBuf = love.graphics.newCanvas(72, 72, { msaa = 0, dpiscale = 1 })
+  gargoyleShadowBuf:setFilter("linear", "linear")
+  return gargoyleShadowBuf
+end
+
+function M.init()
+  silShader = love.graphics.newShader("src/render/shaders/shadow_silhouette.glsl")
+  compShader = love.graphics.newShader("src/render/shaders/shadow_composite.glsl")
+  ready = (silShader ~= nil and compShader ~= nil)
+  return ready
+end
+
+function M.isReady()
+  return ready
+end
+
+function M.hasShadowCanvas()
+  return shadowMapCanvas ~= nil
+end
+
+function M.getBiomeProfile(theme)
+  return BIOME_PROFILES[theme] or BIOME_PROFILES.CEMETERY
+end
+
+function M.getActiveShadowParams()
+  local prevTheme, curTheme, prog = environment.getTransitionState()
+  local pA = BIOME_PROFILES[prevTheme] or BIOME_PROFILES.CEMETERY
+  local pB = BIOME_PROFILES[curTheme] or BIOME_PROFILES.CEMETERY
+  local t = (prog ~= nil) and max(0, min(1, prog)) or 1.0
+  t = t * t * (3 - 2 * t)
+  local skewX = pA.skewX + (pB.skewX - pA.skewX) * t
+  local flatY = pA.flatY + (pB.flatY - pA.flatY) * t
+  local r = pA.color[1] + (pB.color[1] - pA.color[1]) * t
+  local g = pA.color[2] + (pB.color[2] - pA.color[2]) * t
+  local b = pA.color[3] + (pB.color[3] - pA.color[3]) * t
+  local a = pA.alpha + (pB.alpha - pA.alpha) * t
+  return skewX, flatY, r, g, b, a
+end
+
+function M.resize(_w, _h)
+  if shadowMapCanvas then
+    shadowMapCanvas:release()
+    shadowMapCanvas = nil
+    shadowW, shadowH = 0, 0
+  end
+end
+
+function M.onLowMemory()
+  releaseBuffers()
+end
+
+local function findActiveShadowBoss(world)
+  local boss = world and world.currentBoss
+  if not boss and world and world.enemies then
+    local list = world.enemies
+    for i = 1, #list do
+      if list[i] and list[i].isBoss then
+        boss = list[i]
+        break
+      end
+    end
+  end
+  if not boss or boss.dead or (boss.hp or 0) <= 0 then return nil end
+  local st = boss.actionState
+  if st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE" or st == "TELEPORTING" then return nil end
+  if boss.isTargetable == false then return nil end
+  return boss
+end
+
+local gargoyleShadowCtx = { fc = 0, skewX = 0.62, flatY = 0.36 }
+local function drawGargoyleSilhouette(e, fc, alpha)
+  local lg = love.graphics
+  local gBuf = ensureGargoyleBuf()
+  gargoyleMock.x = 0
+  gargoyleMock.y = 0
+  gargoyleMock.elevZ = 0
+  gargoyleMock.emergeTimer = 0
+  gargoyleMock.gargoyleState = "ORBIT"
+  gargoyleMock.facing = e.facing or 1
+  gargoyleMock.seed = e.seed or 0
+  gargoyleMock.gargoyleVariant = e.gargoyleVariant or 1
+  gargoyleMock.hitFlash = 0
+  gargoyleMock.dead = false
+
+  -- Capture clean gargoyle silhouette into dedicated scratch buffer
+  local prevC = lg.getCanvas()
+  local prevShader = lg.getShader()
+  lg.push("all")
+  lg.setShader()
+  lg.setCanvas({ gBuf, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.translate(36, 42)
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.reset()
+  vampireGargoyleRenderer.draw(gargoyleMock, fc, 1.0)
+  vg.reset()
+  lg.pop()
+  lg.setCanvas(prevC and { prevC, stencil = true } or nil)
+  lg.setShader(prevShader)
+
+  local airH = max(0, e.elevZ or 18)
+  local airScale = max(0.58, 1 - airH * 0.008)
+  local skewX = gargoyleShadowCtx.skewX
+  local flatY = gargoyleShadowCtx.flatY
+  lg.setColor(1, 1, 1, max(0.50, alpha * airScale))
+  lg.draw(gBuf, e.x + airH * skewX, e.y + 12 + airH * flatY, 0, airScale, -flatY * airScale, 36, 56, -skewX, 0)
+end
+
+function M.render(world, player, cam, frameCount, postfx)
+  if not ready or not world or not cam then return end
+  local lg = love.graphics
+  local fc = frameCount or 0
+  local skewX, flatY, sr, sg, sb, sa = M.getActiveShadowParams()
+  local mobAlpha = deathAnimation.getMobFadeAlpha(world)
+  local sw, sh = ensureShadowMap(cam.viewW, cam.viewH)
+  local targetCanvas = lg.getCanvas()
+  local theme = world.arenaTheme or environment.getTheme()
+
+  local isDying = deathAnimation.isActive(world)
+  local isDead = not not world.isGameOver
+  local fallP = isDying and world.deathSeq.fallProgress or (isDead and 1.0 or 0)
+  local evapP = isDying and world.deathSeq.evaporateProgress or 0
+  local heroAlpha = max(0, min(1, 1 - evapP))
+  local hasHero = (player ~= nil) and (heroAlpha > 0.02)
+
+  -- Pre-capture procedural hero silhouette
+  if hasHero then
+    local hBuf = ensureHeroBuf()
+    lg.push("all")
+    lg.setShader()
+    lg.setCanvas({ hBuf, stencil = true })
+    lg.clear(0, 0, 0, 0)
+    lg.origin()
+    lg.translate(48 - player.x, 58 - player.y)
+    lg.setBlendMode("alpha", "alphamultiply")
+    vg.reset()
+    playerRenderer.drawPlayerSilhouetteBody(player, player.characterKey or "KNIGHT", fc, world.bullets, false, isDying or isDead, isDead, fallP, evapP)
+    vg.reset()
+    lg.pop()
+  end
+
+  -- Pre-capture active procedural boss silhouette (only when alive & visible in world)
+  local boss = findActiveShadowBoss(world)
+  if boss then
+    local bBuf = ensureBossBuf()
+    lg.push("all")
+    lg.setShader()
+    lg.setCanvas({ bBuf, stencil = true })
+    lg.clear(0, 0, 0, 0)
+    lg.origin()
+    lg.translate(144 - boss.x, 152 - boss.y)
+    lg.setBlendMode("alpha", "alphamultiply")
+    vg.reset()
+    pcall(bossRegistry.drawBoss, boss, fc, nil)
+    vg.reset()
+    lg.pop()
+  end
+
+  -- Pass 1: Draw ALL cast silhouettes into half-res shadowMapCanvas (alpha fuses cleanly without overlap darkening)
+  lg.push("all")
+  lg.setCanvas(shadowMapCanvas)
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.scale(sw / max(1, cam.viewW), sh / max(1, cam.viewH))
+  lg.scale(cam.zoom, cam.zoom)
+  local rx, ry = cam.getLatchedRenderOffset()
+  lg.translate(rx, ry)
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setShader(silShader)
+
+  -- 1A. Solid world structures (cached HiDPI sprites)
+  if arenaObstacles.isThemeEnabled(theme) then
+    local structs, count = arenaObstacles.getVisibleStructures(theme, cam)
+    if count > 0 then
+      silShader:send("u_alphaMin", 0.22)
+      silShader:send("u_alphaMax", 0.55)
+      for i = 1, count do
+        local s = structs[i]
+        local sp = structureRenderer.getCachedSprite(s, theme)
+        if sp then
+          local groundY = (s.kind == "arch_lintel") and (s.y + 20) or (s.baseY or s.y)
+          local oyFoot = sp.oy + (groundY - s.y)
+          local fadeA = max(0.55, structureRenderer.getFadeAlpha(s))
+          lg.setColor(1, 1, 1, fadeA)
+          lg.draw(sp.canvas, s.x, groundY, 0, 1.0, -flatY, sp.ox, oyFoot, -skewX, 0)
+        end
+      end
+    end
+  end
+
+  -- 1B. All 25 common mobs & 16 minibosses (GPU SpriteBatch) + Vampire Gargoyles
+  if mobAlpha > 0.005 then
+    gargoyleShadowCtx.fc = fc
+    gargoyleShadowCtx.skewX = skewX
+    gargoyleShadowCtx.flatY = flatY
+    silShader:send("u_alphaMin", 0.20)
+    silShader:send("u_alphaMax", 0.55)
+    hordeRenderer.drawSilhouetteShadows(world, cam, fc, mobAlpha, skewX, flatY, drawGargoyleSilhouette)
+  end
+
+  -- 1C. Active hero silhouette
+  if hasHero and heroShadowBuf then
+    silShader:send("u_alphaMin", 0.42)
+    silShader:send("u_alphaMax", 0.72)
+    lg.setColor(1, 1, 1, heroAlpha)
+    lg.draw(heroShadowBuf, player.x, player.y + 15, 0, 1.0, -flatY, 48, 73, -skewX, 0)
+  end
+
+  -- 1D. Active boss silhouette
+  if boss and bossShadowBuf and mobAlpha > 0.005 then
+    silShader:send("u_alphaMin", 0.48)
+    silShader:send("u_alphaMax", 0.78)
+    local bId = boss.bossId or 1
+    local bossFootOff = (bId == 2 and 52) or (bId == 3 and 48) or (bId == 4 and 46) or 44
+    local airOff = (bId == 4) and 10 or 6
+    lg.setColor(1, 1, 1, mobAlpha)
+    lg.draw(bossShadowBuf, boss.x + airOff * skewX, boss.y + bossFootOff + airOff * flatY, 0, 1.0, -flatY, 144, 152 + bossFootOff, -skewX, 0)
+  end
+  lg.pop()
+
+  -- Pass 2: Composite shadowMapCanvas ONCE onto targetCanvas with 5-tap soft penumbra & biome color
+  lg.setCanvas(targetCanvas and { targetCanvas, stencil = true } or nil)
+  lg.push("all")
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.setShader(compShader)
+  texelVec[1], texelVec[2] = 1 / sw, 1 / sh
+  compShader:send("u_texelSize", texelVec)
+  colorVec[1], colorVec[2], colorVec[3] = sr, sg, sb
+  compShader:send("u_shadowColor", colorVec)
+  compShader:send("u_shadowAlpha", sa)
+
+  if postfx and postfx.isCapturingWorld and postfx.isCapturingWorld() then
+    local csx, csy = postfx.getCaptureScale()
+    local lw, lh = postfx.getCaptureLogicalDimensions()
+    lg.origin()
+    lg.scale(csx, csy)
+    lg.draw(shadowMapCanvas, 0, 0, 0, lw / sw, lh / sh)
+  else
+    lg.origin()
+    lg.draw(shadowMapCanvas, 0, 0, 0, cam.viewW / sw, cam.viewH / sh)
+  end
+  lg.setShader()
+  lg.pop()
+
+  -- Tight ground Contact AO beneath hero boots so character stays firmly anchored to the ground
+  if hasHero then
+    cam.applyLatchedWorldTransform()
+    local stretch = isDying and (1.0 + fallP * 0.55) or 1.0
+    lg.setColor(sr, sg, sb, 0.28 * heroAlpha)
+    lg.ellipse("fill", player.x, player.y + 15 + (isDying and fallP * 2 or 0), 10 * stretch, 4.2, 18)
+    lg.setColor(1, 1, 1, 1)
+    cam.popWorldTransform()
+  end
+end
+
+-- Self-contained unit smoke test (avoids adding LuaJIT upvalues to main.lua)
+function M.runUnitTest(worldPipeline, graphicsQuality)
+  local lg = love.graphics
+  local worldMod = require("src.state.world")
+  local playerMod = require("src.entities.player")
+  local spawner = require("src.entities.spawner")
+  local combat = require("src.systems.combat")
+  local prevC = lg.getCanvas()
+  local testC = nil
+  local ok, err = pcall(function()
+    assert(ready == true, "shadowSystem must be initialized and ready")
+    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
+    for _, t in ipairs(expected) do
+      local prof = BIOME_PROFILES[t]
+      assert(prof and prof.skewX and prof.flatY and prof.color and prof.alpha, "Missing shadow profile for biome " .. t)
+    end
+    testC = lg.newCanvas(640, 360, { msaa = 0, dpiscale = 1 })
+    local qCam = {
+      x = -320, y = -180, viewW = 640, viewH = 360, camViewW = 640, camViewH = 360, zoom = 1.0, baseZoom = 1.0,
+      getLatchedRenderOffset = function() return 320, 180 end,
+      applyLatchedWorldTransform = function() lg.push(); lg.translate(320, 180) end,
+      popWorldTransform = function() lg.pop() end,
+    }
+    graphicsQuality.setVisualQuality("high")
+
+    local sw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+    playerMod.reset("KNIGHT")
+    sw.enemies = {
+      spawner.spawnEnemy(sw, worldMod, "ZOMBIE", -40, 10),
+      spawner.spawnEnemy(sw, worldMod, "BAT", 60, -25),
+      spawner.spawnEnemy(sw, worldMod, "ZOMBIE_ALPHA", 95, 25),
+    }
+    sw.enemies[1].facing = -1
+    environment.setThemeImmediate("CEMETERY")
+    lg.setCanvas({ testC, stencil = true })
+    lg.clear(0, 0, 0, 1)
+    lg.setShader()
+    lg.setBlendMode("alpha", "alphamultiply")
+    vg.reset()
+    assert(worldPipeline.runGroundShadowsPass(sw, playerMod.player, qCam, 30) == true, "CEMETERY shadow pass must execute")
+    assert(shadowMapCanvas ~= nil, "shadowMapCanvas must be allocated after High shadow pass")
+    local bm1 = lg.getBlendMode()
+    assert(lg.getShader() == nil and bm1 == "alpha" and math.abs(vg.getAlpha() - 1) < 1e-4, "State leak after CEMETERY shadow pass")
+
+    local bw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+    local b1 = spawner.spawnBoss(bw, playerMod.player, 1, nil, qCam, combat)
+    b1.actionState = "CHASE"
+    b1.isTargetable = true
+    local garg = spawner.spawnEnemy(bw, worldMod, "VAMPIRE_GARGOYLE", 80, -30)
+    if garg then garg.elevZ = 18; garg.emergeTimer = 0 end
+    environment.setThemeImmediate("VAMPIRE")
+    lg.setCanvas({ testC, stencil = true })
+    lg.clear(0, 0, 0, 1)
+    assert(worldPipeline.runGroundShadowsPass(bw, playerMod.player, qCam, 45) == true, "VAMPIRE boss shadow pass must execute")
+    assert(lg.getShader() == nil, "Shader leak after VAMPIRE boss shadow pass")
+  end)
+  lg.setShader()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  vg.reset()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  if testC then testC:release() end
+  graphicsQuality.setVisualQuality("medium")
+  M.onLowMemory()
+  environment.setThemeImmediate("CEMETERY")
+  if not ok then print("[UNIT PHASE4 SHADOW ERR]", tostring(err)) end
+  return ok
+end
+
+return M

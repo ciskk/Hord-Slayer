@@ -5,6 +5,7 @@ local json = require("src.core.json")
 local vg = require("src.render.vg")
 local bossRegistry = require("src.entities.bosses.bossRegistry")
 local graphicsQuality = require("src.core.graphicsQuality")
+local worldPipeline = require("src.render.worldPipeline")
 local kragdorUlt = require("src.render.kragdorUlt")
 local deathAnimation = require("src.render.deathAnimation")
 local enemyDecorators = require("src.render.enemyDecorators")
@@ -67,6 +68,7 @@ local mobBatch1, mobBatch1Flash
 local mobBatch2, mobBatch2Flash
 local mbBatch1, mbBatch1Flash
 local mbBatch2, mbBatch2Flash
+local mobShadowB1, mobShadowB2, mbShadowB1, mbShadowB2
 local shadowCanvas, shadowBatch
 local hitFlashShader = nil
 
@@ -2378,6 +2380,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
 
   -- Pass 1A: Gather visible entities & batch grounded contact shadows (1 GPU draw call)
   local drawShadows = graphicsQuality.isMobShadowsEnabled()
+  local useSil = drawShadows and (graphicsQuality.getShadowMode() == "silhouette") and worldPipeline.hasGroundShadowsPass()
   shadowBatch:clear()
   for i = 1, #enemies do
     local e = enemies[i]
@@ -2392,22 +2395,29 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
           if not hideStalkerShadow then
             local er = e.radius or 14
             local isFlying = (e.baseType == "BAT" or e.baseType == "NECRO" or e.baseType == "VAMPIRE_GARGOYLE")
-            local shadowBob = (e.baseType == "BAT") and (sin(fc * 0.42) * 1.2) or 0
-            local shadowR = (e.baseType == "ZOMBIE") and (er * 1.38) or er
-            local shadowY = e.y + shadowR * (isFlying and 0.95 or (e.baseType == "MAIDEN_THORNS" and 1.28 or 0.8)) + shadowBob
             local jumpAlt = max(0, (e.jumpZ or 0) + (((e.baseType == "BLOOD_GARGOYLE" or e.baseType == "VAMPIRE_GARGOYLE") and (e.elevZ or 0) > 0) and e.elevZ or 0))
-            local altRatio = min(1, jumpAlt / 28)
-            local shadowScale = max(0.45, 1 - altRatio * 0.38)
-            local shadowRx = max(2.2, (shadowR * (isFlying and 0.7 or 0.85) - shadowBob * 0.5) * shadowScale)
-            local shadowRy = shadowRx * 0.38
-            shadowBatch:add(e.x, shadowY, 0, shadowRx / 30, shadowRy / 14, 32, 16)
+            local skipAirAo = useSil and (isFlying or (e.elevZ or 0) > 2 or (e.jumpZ or 0) > 2)
+            if not skipAirAo then
+              local shadowBob = (e.baseType == "BAT") and (sin(fc * 0.42) * 1.2) or 0
+              local shadowR = (e.baseType == "ZOMBIE") and (er * 1.38) or er
+              local shadowY = e.y + shadowR * (isFlying and 0.95 or (e.baseType == "MAIDEN_THORNS" and 1.28 or 0.8)) + shadowBob
+              local altRatio = min(1, jumpAlt / 28)
+              local shadowScale = max(0.45, 1 - altRatio * 0.38)
+              local shadowRx = max(2.2, (shadowR * (isFlying and 0.7 or 0.85) - shadowBob * 0.5) * shadowScale)
+              local shadowRy = shadowRx * 0.38
+              if useSil then
+                shadowRx = shadowRx * 0.62
+                shadowRy = shadowRy * 0.56
+              end
+              shadowBatch:add(e.x, shadowY, 0, shadowRx / 30, shadowRy / 14, 32, 16)
+            end
           end
         end
       end
     end
   end
   if shadowBatch:getCount() > 0 then
-    lg.setColor(0, 0, 0, 0.32 * mobAlpha)
+    lg.setColor(0, 0, 0, (useSil and 0.20 or 0.32) * mobAlpha)
     lg.draw(shadowBatch)
   end
 
@@ -3461,6 +3471,135 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
   if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
   lg.setColor(1, 1, 1, 1)
   return true
+end
+
+local function ensureShadowBatches()
+  if mobShadowB1 then return end
+  local lg = love.graphics
+  mobShadowB1 = lg.newSpriteBatch(mobImg1, 2048, "stream")
+  mobShadowB2 = lg.newSpriteBatch(mobImg2, 2048, "stream")
+  mbShadowB1 = lg.newSpriteBatch(mbImg1, 256, "stream")
+  mbShadowB2 = lg.newSpriteBatch(mbImg2, 256, "stream")
+end
+
+-- Batched GPU silhouette shadows for all 25 common mobs & 16 minibosses (caller binds shadow_silhouette.glsl).
+function M.drawSilhouetteShadows(world, cam, frameCount, mobAlpha, skewX, flatY, gargoyleShadowFn)
+  if not initialized then M.init() end
+  if not world or (mobAlpha or 1) <= 0.005 then return end
+  ensureShadowBatches()
+
+  local enemies = world.enemies
+  if not enemies or #enemies == 0 then return end
+
+  local fc = frameCount or 0
+  local pad = 220
+  local minX = (cam and cam.x or -640) - pad
+  local maxX = minX + (cam and cam.camViewW or 1280) + pad * 2
+  local minY = (cam and cam.y or -360) - pad
+  local maxY = minY + (cam and cam.camViewH or 720) + pad * 2
+
+  mobShadowB1:clear()
+  mobShadowB2:clear()
+  mbShadowB1:clear()
+  mbShadowB2:clear()
+
+  for i = 1, #enemies do
+    local e = enemies[i]
+    if e and not e.dead and not e.isBoss and not e.isBossSubTarget and (e.hp or 0) > 0 then
+      if e.x >= minX and e.x <= maxX and e.y >= minY and e.y <= maxY then
+        local t = e.baseType
+        local hideStalker = (t == "STALKER")
+          and (e.stalkerState == "BURROW_SPAWN" or e.stalkerState == "TUNNEL_TELEGRAPH" or e.stalkerState == "TUNNEL_CHASE" or e.dashState == "aim")
+        if not hideStalker then
+          local emergeAlpha = getEmergeAlpha(e)
+          if emergeAlpha > 0.05 then
+            if t == "VAMPIRE_GARGOYLE" then
+              if gargoyleShadowFn then
+                gargoyleShadowFn(e, fc, emergeAlpha * mobAlpha)
+              end
+            else
+              local er = e.radius or 14
+              local facing = e.facing or 1
+              local xOff, yOff, _, stretchX, stretchY = enemyDecorators.computeKinematicDeformation(e, kragdorUlt.CFG)
+              if t == "STALKER" then
+                local st = e.stalkerState
+                if st == "EMERGE_WINDUP" then
+                  local wMax = max(1, e.stalkerWindupMax or 36)
+                  local p = min(1, max(0, 1 - (e.stalkerTimer or 0) / wMax))
+                  local sc = 0.35 + 0.72 * p
+                  stretchX = stretchX * sc
+                  stretchY = stretchY * sc
+                  yOff = yOff + (1 - p) * 9
+                elseif st == "LUNGE" then
+                  stretchX = stretchX * 1.24
+                  stretchY = stretchY * 0.84
+                elseif st == "BURROW_DOWN" then
+                  local sc = max(0.15, min(1, (e.stalkerTimer or 0) / max(1, e.stalkerBurrowDownMax or 24)))
+                  stretchX = stretchX * sc
+                  stretchY = stretchY * sc
+                  yOff = yOff + (1 - sc) * 6
+                end
+              end
+
+              local entityAlpha = emergeAlpha * mobAlpha
+              if t == "MIRROR_BANSHEE" and e.isDecoy then
+                entityAlpha = entityAlpha * (0.42 / 0.92)
+              elseif t == "SPECTRAL_STALKER" and e.isStealthed then
+                entityAlpha = entityAlpha * 0.42
+              end
+
+              if entityAlpha > 0.005 then
+                local f, batch
+                if e.isMiniBoss then
+                  local useSplit = (t == "ARTILLERY_MECH" or t == "FIRE_INCINERATOR")
+                  f = resolveMinibossFrame(e, fc, useSplit)
+                  batch = (f.page == 1) and mbShadowB1 or mbShadowB2
+                else
+                  local useSplit = (t == "SHOOTER" or t == "NECRO" or t == "FORGE_PYREGUARD" or t == "SNIPER_CULTIST")
+                  f = resolveMobFrame(e, fc, useSplit)
+                  batch = (f.page == 1) and mobShadowB1 or mobShadowB2
+                end
+
+                local baseScale = (er / max(1, f.baseRadius)) / max(0.01, f.scaleFactor)
+                if e.isCrawler then
+                  local rot = e.moveAngle or e.leapAngle or e.dashAngle or e.aimAngle or (facing < 0 and PI or 0)
+                  batch:setColor(1, 1, 1, entityAlpha)
+                  batch:add(f.quad, e.x + xOff + 4 * skewX, e.y + yOff + 4 * flatY, rot, baseScale * stretchX, baseScale * stretchY, f.ox, f.oy)
+                else
+                  local shadowR = (t == "ZOMBIE") and (er * 1.38) or er
+                  local footOffWorld = shadowR * (t == "MAIDEN_THORNS" and 1.28 or 0.80)
+                  local airH = max(0, (e.jumpZ or 0) + (e.elevZ or 0))
+                  if t == "BAT" then
+                    airH = airH + 14 + sin(fc * 0.42) * 2.0
+                  elseif t == "NECRO" or t == "MIRROR_BANSHEE" or t == "MOBILE_HIVE" then
+                    airH = airH + 9
+                  end
+                  local airScale = max(0.58, 1 - airH * 0.008)
+                  local effSy = max(0.01, baseScale * stretchY)
+                  local oyFoot = f.oy + footOffWorld / effSy
+                  local sx = baseScale * facing * stretchX * airScale
+                  local sy = -flatY * baseScale * stretchY * airScale
+                  local kx = (-skewX * stretchY) / (facing * max(0.05, stretchX))
+                  local gx = e.x + xOff + airH * skewX
+                  local gy = e.y + yOff + footOffWorld + airH * flatY
+                  local aOut = entityAlpha * (airH > 4 and max(0.55, 1 - airH * 0.008) or 1.0)
+                  batch:setColor(1, 1, 1, aOut)
+                  batch:add(f.quad, gx, gy, 0, sx, sy, f.ox, oyFoot, kx, 0)
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  local lg = love.graphics
+  lg.setColor(1, 1, 1, 1)
+  if mobShadowB1:getCount() > 0 then lg.draw(mobShadowB1) end
+  if mobShadowB2:getCount() > 0 then lg.draw(mobShadowB2) end
+  if mbShadowB1:getCount() > 0 then lg.draw(mbShadowB1) end
+  if mbShadowB2:getCount() > 0 then lg.draw(mbShadowB2) end
 end
 
 function M.getMeta()
