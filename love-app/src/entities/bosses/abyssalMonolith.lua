@@ -189,20 +189,25 @@ function M.init(e, world)
   e.pullTimer = 0
   e.pullMaxTimer = 0
   e.gauntlets = {
-    left  = { x = -66, y = 4, lift = 0, rot = 0.14, grip = 0.18, heat = 0.25 },
-    right = { x = 66,  y = 4, lift = 0, rot = -0.14, grip = 0.18, heat = 0.25 },
+    left  = { x = -80, y = 26, lift = 0, rot = 0.08,  grip = 0.18, heat = 0.25 },
+    right = { x = 80,  y = 26, lift = 0, rot = -0.08, grip = 0.18, heat = 0.25 },
   }
   e.floatingPlates = {
-    { angleOffset = 0.78, dist = 84, baseDist = 84, size = 26, wobblePhase = 0 },
-    { angleOffset = 2.35, dist = 84, baseDist = 84, size = 24, wobblePhase = 1.5 },
-    { angleOffset = 3.92, dist = 84, baseDist = 84, size = 27, wobblePhase = 3.0 },
-    { angleOffset = 5.49, dist = 84, baseDist = 84, size = 24, wobblePhase = 4.5 },
+    { angleOffset = 0.78, dist = 108, baseDist = 108, size = 19, wobblePhase = 0 },
+    { angleOffset = 2.35, dist = 108, baseDist = 108, size = 18, wobblePhase = 1.5 },
+    { angleOffset = 3.92, dist = 108, baseDist = 108, size = 20, wobblePhase = 3.0 },
+    { angleOffset = 5.49, dist = 108, baseDist = 108, size = 18, wobblePhase = 4.5 },
   }
   e.gauntletGrip = 0.18
   e.gauntletLift = 0
   e.plateAngle = 0
   e.plateSpinBoost = 0
   e.bodyLean = 0
+  e.waistLean = 0
+  e.waistTwistX = 0
+  e.hipSway = 0
+  e.shoulderShrug = 0
+  e.headTilt = 0
   e.bodySquashX = 1.0
   e.bodySquashY = 1.0
   e.bodyDropY = 0
@@ -324,7 +329,10 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.impactHand = -(e.impactHand or 1)
     e.bodySquashX = 1.15
     e.bodySquashY = 0.85
-    e.bodyLean = 0.18
+    e.bodyLean = 0.24
+    e.waistLean = 0.24
+    e.waistTwistX = (e.impactHand >= 0) and 8 or -8
+    e.shoulderShrug = 6
     groundCracks.addGroundCrater(e.x + cos(aim) * 76, e.y + sin(aim) * 76, aim, 76, 3, e.isPhase3, 0)
     dx, dy = player.x - e.x, player.y - e.y
     dist = sqrt(dx * dx + dy * dy)
@@ -352,6 +360,9 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.bodySquashX = 1.18
     e.bodySquashY = 0.82
     e.bodyDropY = 14
+    e.waistLean = 0.18
+    e.bodyLean = 0.18
+    e.shoulderShrug = 8
     groundCracks.addGroundCrater(e.x, e.y + 38, aim, 92, 4, true, 0)
     local dmg = ({ 178, 189, 205 })[p]
     if dist < 115 then
@@ -388,6 +399,9 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.impactMaxTimer = 18
     e.bodySquashX = 1.12
     e.bodySquashY = 0.88
+    e.waistLean = 0.18
+    e.bodyLean = 0.18
+    e.shoulderShrug = 8
     groundCracks.addGroundCrater(e.x, e.y + 36, aim, 68, 2, e.isPhase3, 0)
     local lines = ({ 3, 4, 5 })[p]
     local arc = (p == 3) and (0.55 * PI) or (0.40 * PI)
@@ -450,10 +464,11 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
           if e.gauntlets then
             local fg = (side < 0) and e.gauntlets.left or e.gauntlets.right
             if fg then
-              fg.x = (fg.x or (side * 66)) - side * 9
+              fg.x = (fg.x or (side * 86)) - side * 9
               fg.heat = 1.0
             end
           end
+          e.waistTwistX = -side * 5
           local sx, sy = e.x + side * 52, e.y + 6
           local tx = player.x + (player.vx or 0) * 10
           local ty = player.y + (player.vy or 0) * 10
@@ -476,6 +491,9 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.impactMaxTimer = 18
     e.bodySquashX = 1.12
     e.bodySquashY = 0.88
+    e.waistLean = 0.18
+    e.bodyLean = 0.18
+    e.shoulderShrug = 8
     groundCracks.addGroundCrater(e.x, e.y + 36, aim, 68, 2, e.isPhase3, 0)
     local dmg = ({ 45, 50, 55 })[p]
     local baseWarn = ({ 60, 52, 45 })[p]
@@ -550,11 +568,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if (e.chargeCooldown or 0) > 0 then e.chargeCooldown = max(0, e.chargeCooldown - dt60) end
   if (e.repulsionCooldown or 0) > 0 then e.repulsionCooldown = max(0, e.repulsionCooldown - dt60) end
 
-  -- Smooth interpolated procedural rig: gauntlets, squash/stretch, lean, chest split, eyelids & gaze
+  -- Smooth interpolated procedural rig: waist articulation, gauntlets, squash/stretch, chest split & gaze
   if not e.gauntlets then
     e.gauntlets = {
-      left  = { x = -66, y = 4, lift = 0, rot = 0.14, grip = 0.18, heat = 0.25 },
-      right = { x = 66,  y = 4, lift = 0, rot = -0.14, grip = 0.18, heat = 0.25 },
+      left  = { x = -80, y = 26, lift = 0, rot = 0.08,  grip = 0.18, heat = 0.25 },
+      right = { x = 80,  y = 26, lift = 0, rot = -0.08, grip = 0.18, heat = 0.25 },
     }
   end
   local gl, gr = e.gauntlets.left, e.gauntlets.right
@@ -604,89 +622,120 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.eyeLookX = (e.eyeLookX or 0) + (targetLookX - (e.eyeLookX or 0)) * lookLerp
   e.eyeLookY = (e.eyeLookY or 0) + (targetLookY - (e.eyeLookY or 0)) * lookLerp
 
-  -- Target poses for both gauntlets & torso lean
-  local tlx, tly, tll, tlr, tlg, tlh = -66, 4, sin(fc * 0.07) * 5, 0.14, 0.18, e.isPhase3 and 0.85 or (e.isEnraged and 0.55 or 0.25)
-  local trx, try, trl, trr, trg, trh =  66, 4, -sin(fc * 0.07) * 5, -0.14, 0.18, tlh
-  local targetLean = 0
+  -- Wide-set hand targets (generous negative space beside waist!) + expressive waist/shoulder kinematics
+  local baseHeat = e.isPhase3 and 0.90 or (e.isEnraged and 0.60 or 0.28)
+  local idleBobL = sin(fc * 0.07) * 4
+  local tlx, tly, tll, tlr, tlg, tlh = -80, 26,  idleBobL,  0.08, 0.18, baseHeat
+  local trx, try, trl, trr, trg, trh =  80, 26, -idleBobL, -0.08, 0.18, baseHeat
+  local targetLean = 0.11 + sin(fc * 0.06) * 0.035
+  local targetTwist = sin(fc * 0.06) * 2.2
+  local targetShrug = sin(fc * 0.07) * 2.0
+  local targetHipSway = isVulnNow and 0 or (sin(fc * 0.06) * 2.8)
 
   if isImpact and (impSkill == "TECTONIC_SLAM") then
     local rightAtk = (e.impactHand or 1) >= 0
     if rightAtk then
-      trx, try, trl, trr, trg, trh = 76, 18, -34, -0.35, 1.0, 1.0
-      tlx, tly, tll, tlr, tlg, tlh = -54, -2, 14, 0.28, 0.55, 0.45
+      trx, try, trl, trr, trg, trh =  86, 40, -12, -0.28, 1.0, 1.0
+      tlx, tly, tll, tlr, tlg, tlh = -76, 14,  18,  0.22, 0.55, 0.45
+      targetTwist = 8
     else
-      tlx, tly, tll, tlr, tlg, tlh = -76, 18, -34, 0.35, 1.0, 1.0
-      trx, try, trl, trr, trg, trh = 54, -2, 14, -0.28, 0.55, 0.45
+      tlx, tly, tll, tlr, tlg, tlh = -86, 40, -12,  0.28, 1.0, 1.0
+      trx, try, trl, trr, trg, trh =  76, 14,  18, -0.22, 0.55, 0.45
+      targetTwist = -8
     end
-    targetLean = 0.16
+    targetLean = 0.22
+    targetShrug = 5
   elseif isImpact and (impSkill == "EPICENTER_SURGE" or impSkill == "FISSURE_SLAM") then
-    tlx, tly, tll, tlr, tlg, tlh = -56, 16, -36, 0.25, 1.0, 1.0
-    trx, try, trl, trr, trg, trh =  56, 16, -36, -0.25, 1.0, 1.0
-    targetLean = 0.12
+    tlx, tly, tll, tlr, tlg, tlh = -76, 42, -14,  0.22, 1.0, 1.0
+    trx, try, trl, trr, trg, trh =  76, 42, -14, -0.22, 1.0, 1.0
+    targetLean = 0.22
+    targetTwist = 0
+    targetShrug = 7
   elseif isImpact and impSkill == "CHARGE_STOP" then
-    tlx, tly, tll, tlr, tlg, tlh = -60, 12, -26, 0.40, 1.0, 0.95
-    trx, try, trl, trr, trg, trh =  60, 12, -26, -0.40, 1.0, 0.95
-    targetLean = 0.18
+    tlx, tly, tll, tlr, tlg, tlh = -74, 34, -10,  0.34, 1.0, 0.95
+    trx, try, trl, trr, trg, trh =  74, 34, -10, -0.34, 1.0, 0.95
+    targetLean = 0.22
+    targetTwist = 0
+    targetShrug = 6
   elseif curSt == "WINDUP_CHARGE" or curSt == "CHARGING" then
     local cMax = max(1, e.maxActionTimer or 60)
     local tension = (curSt == "CHARGING") and 1 or (1 - (e.actionTimer or 0) / cMax)
-    tlx, tly, tll, tlr, tlg, tlh = -52, 4, 12 + tension * 20, 0.65, 1.0, 0.95
-    trx, try, trl, trr, trg, trh =  52, 4, 12 + tension * 20, -0.65, 1.0, 0.95
-    targetLean = (curSt == "CHARGING") and 0.14 or -0.09
+    tlx, tly, tll, tlr, tlg, tlh = -72, 18, 16 + tension * 16,  0.52, 1.0, 0.95
+    trx, try, trl, trr, trg, trh =  72, 18, 16 + tension * 16, -0.52, 1.0, 0.95
+    targetLean = (curSt == "CHARGING") and 0.22 or -0.15
+    targetTwist = 0
+    targetShrug = (curSt == "CHARGING") and 3 or -6
   elseif curSt == "WINDUP_SLAM" then
     local atkRight = (-(e.impactHand or 1)) >= 0
     if atkRight then
-      trx, try, trl, trr, trg, trh = 78, -6, 58, -0.52, 0.95, 0.95
-      tlx, tly, tll, tlr, tlg, tlh = -52, 8, 12, 0.35, 0.80, 0.55
+      trx, try, trl, trr, trg, trh =  94, -8, 52, -0.42, 0.95, 0.95
+      tlx, tly, tll, tlr, tlg, tlh = -74, 20,  8,  0.28, 0.78, 0.55
+      targetTwist = -8
     else
-      tlx, tly, tll, tlr, tlg, tlh = -78, -6, 58, 0.52, 0.95, 0.95
-      trx, try, trl, trr, trg, trh = 52, 8, 12, -0.35, 0.80, 0.55
+      tlx, tly, tll, tlr, tlg, tlh = -94, -8, 52,  0.42, 0.95, 0.95
+      trx, try, trl, trr, trg, trh =  74, 20,  8, -0.28, 0.78, 0.55
+      targetTwist = 8
     end
-    targetLean = -0.14
+    targetLean = -0.20
+    targetShrug = -8
   elseif curSt == "WINDUP_EPICENTER" then
-    tlx, tly, tll, tlr, tlg, tlh = -48, -4, 62, 0.32, 1.0, 0.95
-    trx, try, trl, trr, trg, trh =  48, -4, 62, -0.32, 1.0, 0.95
-    targetLean = -0.06
+    tlx, tly, tll, tlr, tlg, tlh = -82, -12, 54,  0.28, 1.0, 0.95
+    trx, try, trl, trr, trg, trh =  82, -12, 54, -0.28, 1.0, 0.95
+    targetLean = -0.14
+    targetTwist = 0
+    targetShrug = -10
   elseif curSt == "WINDUP_FISSURE" or curSt == "WINDUP_CROSS_FISSURE" then
-    tlx, tly, tll, tlr, tlg, tlh = -76, 0, 42, -0.65, 0.85, 0.92
-    trx, try, trl, trr, trg, trh =  76, 0, 42,  0.65, 0.85, 0.92
-    targetLean = -0.08
+    tlx, tly, tll, tlr, tlg, tlh = -92, 4, 42, -0.50, 0.85, 0.92
+    trx, try, trl, trr, trg, trh =  92, 4, 42,  0.50, 0.85, 0.92
+    targetLean = -0.12
+    targetTwist = 0
+    targetShrug = -8
   elseif curSt == "WINDUP_BARRAGE" then
-    tlx, tly, tll, tlr, tlg, tlh = -70, -4, 48, -0.40, 0.05, 0.85
-    trx, try, trl, trr, trg, trh =  70, -4, 48,  0.40, 0.05, 0.85
-    targetLean = -0.10
+    tlx, tly, tll, tlr, tlg, tlh = -92, 4, 42, -0.36, 0.05, 0.85
+    trx, try, trl, trr, trg, trh =  92, 4, 42,  0.36, 0.05, 0.85
+    targetLean = -0.12
+    targetTwist = 0
+    targetShrug = -8
   elseif curSt == "WINDUP_WHIRL" then
     local osc = sin(fc * 0.25) * 14
-    tlx, tly, tll, tlr, tlg, tlh = -82, 4, osc, (gl.rot or 0) + 0.25, 0.0, 0.88
-    trx, try, trl, trr, trg, trh =  82, 4, -osc, (gr.rot or 0) + 0.25, 0.0, 0.88
-    targetLean = sin(fc * 0.25) * 0.05
+    tlx, tly, tll, tlr, tlg, tlh = -96, 10,  osc, (gl.rot or 0) + 0.25, 0.0, 0.88
+    trx, try, trl, trr, trg, trh =  96, 10, -osc, (gr.rot or 0) + 0.25, 0.0, 0.88
+    targetLean = sin(fc * 0.25) * 0.08
+    targetTwist = sin(fc * 0.25) * 7
+    targetShrug = -4
   elseif curSt == "WINDUP_SALVO" or (isImpact and impSkill == "SALVO_FIRE") then
     local shudder = sin(fc * 0.45) * 2.5
-    tlx, tly, tll, tlr, tlg, tlh = -68, 2, -2 + shudder, -0.05, 0.45, 0.90
-    trx, try, trl, trr, trg, trh =  68, 2, -2 - shudder,  0.05, 0.45, 0.90
-    targetLean = 0.05
+    tlx, tly, tll, tlr, tlg, tlh = -86, 14, 4 + shudder, -0.05, 0.45, 0.90
+    trx, try, trl, trr, trg, trh =  86, 14, 4 - shudder,  0.05, 0.45, 0.90
+    targetLean = 0.06
+    targetTwist = 0
+    targetShrug = -3
   elseif curSt == "CHANNELING_SIPHON" then
-    tlx, tly, tll, tlr, tlg, tlh = -78, 2, -6, -0.35, 0.25, 0.90
-    trx, try, trl, trr, trg, trh =  78, 2, -6,  0.35, 0.25, 0.90
-    targetLean = -0.05
+    tlx, tly, tll, tlr, tlg, tlh = -94, 12, 0, -0.28, 0.25, 0.90
+    trx, try, trl, trr, trg, trh =  94, 12, 0,  0.28, 0.25, 0.90
+    targetLean = -0.10
+    targetTwist = 0
+    targetShrug = -6
   elseif curSt == "RECOVERY" then
-    tlx, tly, tll, tlr, tlg, tlh = -74, 10, -36, -0.55, 0.50, 0.0
-    trx, try, trl, trr, trg, trh =  74, 10, -36,  0.55, 0.50, 0.0
-    targetLean = 0.08
+    tlx, tly, tll, tlr, tlg, tlh = -86, 40, -16, -0.38, 0.48, 0.0
+    trx, try, trl, trr, trg, trh =  86, 40, -16,  0.38, 0.48, 0.0
+    targetLean = 0.18
+    targetTwist = 0
+    targetShrug = 9
   end
 
   local rigSpeed = isImpact and min(1.0, 0.44 * dt60) or min(1.0, 0.16 * dt60)
-  gl.x    = (gl.x or -66) + (tlx - (gl.x or -66)) * rigSpeed
-  gl.y    = (gl.y or 4)   + (tly - (gl.y or 4))   * rigSpeed
+  gl.x    = (gl.x or -80) + (tlx - (gl.x or -80)) * rigSpeed
+  gl.y    = (gl.y or 26)  + (tly - (gl.y or 26))  * rigSpeed
   gl.lift = (gl.lift or 0) + (tll - (gl.lift or 0)) * rigSpeed
-  gl.rot  = (curSt == "WINDUP_WHIRL") and tlr or ((gl.rot or 0.14) + (tlr - (gl.rot or 0.14)) * rigSpeed)
+  gl.rot  = (curSt == "WINDUP_WHIRL") and tlr or ((gl.rot or 0.08) + (tlr - (gl.rot or 0.08)) * rigSpeed)
   gl.grip = (gl.grip or 0.18) + (tlg - (gl.grip or 0.18)) * rigSpeed
   gl.heat = (gl.heat or 0.25) + (tlh - (gl.heat or 0.25)) * rigSpeed
 
-  gr.x    = (gr.x or 66)  + (trx - (gr.x or 66))  * rigSpeed
-  gr.y    = (gr.y or 4)   + (try - (gr.y or 4))   * rigSpeed
+  gr.x    = (gr.x or 80)  + (trx - (gr.x or 80))  * rigSpeed
+  gr.y    = (gr.y or 26)  + (try - (gr.y or 26))  * rigSpeed
   gr.lift = (gr.lift or 0) + (trl - (gr.lift or 0)) * rigSpeed
-  gr.rot  = (curSt == "WINDUP_WHIRL") and trr or ((gr.rot or -0.14) + (trr - (gr.rot or -0.14)) * rigSpeed)
+  gr.rot  = (curSt == "WINDUP_WHIRL") and trr or ((gr.rot or -0.08) + (trr - (gr.rot or -0.08)) * rigSpeed)
   gr.grip = (gr.grip or 0.18) + (trg - (gr.grip or 0.18)) * rigSpeed
   gr.heat = (gr.heat or 0.25) + (trh - (gr.heat or 0.25)) * rigSpeed
 
@@ -694,9 +743,15 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.gauntletLift = gl.lift
 
   local sqLerp = min(1.0, 0.16 * dt60)
-  e.bodySquashX = (e.bodySquashX or 1.0) + (1.0 - (e.bodySquashX or 1.0)) * sqLerp
-  e.bodySquashY = (e.bodySquashY or 1.0) + (1.0 - (e.bodySquashY or 1.0)) * sqLerp
-  e.bodyLean    = (e.bodyLean or 0)      + (targetLean - (e.bodyLean or 0)) * min(1.0, 0.14 * dt60)
+  e.bodySquashX   = (e.bodySquashX or 1.0) + (1.0 - (e.bodySquashX or 1.0)) * sqLerp
+  e.bodySquashY   = (e.bodySquashY or 1.0) + (1.0 - (e.bodySquashY or 1.0)) * sqLerp
+  e.waistLean     = (e.waistLean or 0)     + (targetLean - (e.waistLean or 0)) * min(1.0, 0.15 * dt60)
+  e.bodyLean      = e.waistLean
+  e.waistTwistX   = (e.waistTwistX or 0)   + (targetTwist - (e.waistTwistX or 0)) * min(1.0, 0.16 * dt60)
+  e.shoulderShrug = (e.shoulderShrug or 0) + (targetShrug - (e.shoulderShrug or 0)) * min(1.0, 0.14 * dt60)
+  e.hipSway       = (e.hipSway or 0)       + (targetHipSway - (e.hipSway or 0)) * min(1.0, 0.12 * dt60)
+  local targetHeadTilt = isVulnNow and 0.22 or (e.waistLean * 0.55)
+  e.headTilt      = (e.headTilt or 0)      + (targetHeadTilt - (e.headTilt or 0)) * min(1.0, 0.11 * dt60)
 
   -- Phase 3 molten ground trail (visual only, capped at 8 entries)
   local trail = e.meltTrail

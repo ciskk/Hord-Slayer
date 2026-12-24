@@ -71,6 +71,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_gameplay_kragdor_draw",
   "v1_boss2_monolith_slam",
   "v1_boss2_monolith_p3",
+  "v1_boss2_monolith_idle",
 }
 
 local PARITY_SET = {}
@@ -624,7 +625,10 @@ function qa.setupParityScene(scene, deps)
     boss.titleTimer = 0
     boss.chestSplit = 1.0; boss.coreOpen = 0.75
     boss.eyeLookX = 0.94; boss.eyeLookY = 0.22
+    boss.waistLean = 0.08; boss.bodyLean = 0.08; boss.waistTwistX = 2; boss.headTilt = 0.04
     boss.plateAngle = 0.4
+    boss.gauntlets.left  = { x = -82, y = 26, lift = 2, rot = 0.08, grip = 0.22, heat = 0.65 }
+    boss.gauntlets.right = { x =  82, y = 26, lift = -2, rot = -0.08, grip = 0.22, heat = 0.65 }
     for i, o in ipairs(boss.orbitals or {}) do
       local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.9
       o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
@@ -653,11 +657,12 @@ function qa.setupParityScene(scene, deps)
     boss.titleTimer = 0
     boss.chestSplit = 0.0; boss.coreOpen = 0.65
     boss.eyeLookX = 0.96; boss.eyeLookY = 0.14
-    boss.bodySquashX = 1.15; boss.bodySquashY = 0.85; boss.bodyLean = 0.16
+    boss.bodySquashX = 1.15; boss.bodySquashY = 0.85; boss.bodyLean = 0.22
+    boss.waistLean = 0.22; boss.waistTwistX = 8; boss.shoulderShrug = 5; boss.headTilt = 0.12
     boss.impactSkill = "TECTONIC_SLAM"; boss.impactTimer = 14; boss.impactMaxTimer = 18; boss.impactHand = 1
     boss.plateAngle = 0.25
-    boss.gauntlets.right = { x = 76, y = 18, lift = -34, rot = -0.35, grip = 1.0, heat = 1.0 }
-    boss.gauntlets.left  = { x = -54, y = -2, lift = 14, rot = 0.28, grip = 0.55, heat = 0.45 }
+    boss.gauntlets.right = { x = 86, y = 40, lift = -12, rot = -0.28, grip = 1.0, heat = 1.0 }
+    boss.gauntlets.left  = { x = -76, y = 14, lift = 18, rot = 0.22, grip = 0.55, heat = 0.45 }
     local gc = require("src.render.groundCracks")
     gc.clearGroundCraters()
     gc.addGroundCrater(boss.x - 78, boss.y + 18, math.pi, 78, 3, false, 0)
@@ -696,11 +701,12 @@ function qa.setupParityScene(scene, deps)
     boss.titleTimer = 0
     boss.chestSplit = 1.8; boss.coreOpen = 0.96
     boss.eyeLookX = 0.96; boss.eyeLookY = 0.12
-    boss.bodyLean = -0.14; boss.bodySquashX = 0.96; boss.bodySquashY = 1.04
+    boss.bodyLean = -0.18; boss.waistLean = -0.18; boss.waistTwistX = -7; boss.shoulderShrug = -8; boss.headTilt = -0.10
+    boss.bodySquashX = 0.96; boss.bodySquashY = 1.04
     boss.plateAngle = 0.85
     boss.impactHand = -1
-    boss.gauntlets.right = { x = 78, y = -6, lift = 58, rot = -0.52, grip = 0.95, heat = 1.0 }
-    boss.gauntlets.left  = { x = -52, y = 8, lift = 12, rot = 0.35, grip = 0.80, heat = 0.72 }
+    boss.gauntlets.right = { x = 94, y = -8, lift = 52, rot = -0.42, grip = 0.95, heat = 1.0 }
+    boss.gauntlets.left  = { x = -74, y = 20, lift = 8, rot = 0.28, grip = 0.78, heat = 0.72 }
     boss.meltTrail = {
       { x = boss.x + 120, y = boss.y + 42, r = 24, life = 34, maxLife = 78 },
       { x = boss.x + 68,  y = boss.y + 40, r = 24, life = 54, maxLife = 78 },
@@ -710,6 +716,35 @@ function qa.setupParityScene(scene, deps)
       local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.65
       o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
       o.hp = (i == 1) and floor(o.maxHp * 0.18) or ((i == 2) and floor(o.maxHp * 0.42) or floor(o.maxHp * 0.78))
+      o.x = boss.x + math.cos(ang) * 114
+      o.y = boss.y + math.sin(ang) * 114
+    end
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_monolith_idle" then
+    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "CHASE"; boss.skillCooldown = 9999; boss.chargeCooldown = 9999
+    boss.isTargetable = true; boss.phase = 1
+    boss.hp = floor(boss.maxHp * 0.92)
+    boss.x = p.x + 150; boss.y = p.y - 12; boss.facing = -1
+    boss.titleTimer = 0
+    boss.chestSplit = 0.0; boss.coreOpen = 0.78
+    boss.eyeLookX = 0.94; boss.eyeLookY = 0.16
+    boss.waistLean = 0.11; boss.bodyLean = 0.11; boss.waistTwistX = 2; boss.shoulderShrug = 0; boss.hipSway = 2.0; boss.headTilt = 0.06
+    boss.plateAngle = 0.35
+    boss.gauntlets.left  = { x = -80, y = 26, lift = 2, rot = 0.08, grip = 0.18, heat = 0.32 }
+    boss.gauntlets.right = { x =  80, y = 26, lift = -2, rot = -0.08, grip = 0.18, heat = 0.32 }
+    for i, o in ipairs(boss.orbitals or {}) do
+      local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.55
+      o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
       o.x = boss.x + math.cos(ang) * 114
       o.y = boss.y + math.sin(ang) * 114
     end
@@ -1916,7 +1951,10 @@ function qa.stepParityScript(scene, frame, deps)
         b.enrageBarkSent = true
         b.chestSplit = 1.0; b.coreOpen = 0.75
         b.eyeLookX = 0.94; b.eyeLookY = 0.22
+        b.waistLean = 0.08; b.bodyLean = 0.08; b.waistTwistX = 2; b.headTilt = 0.04
         b.plateAngle = 0.4
+        b.gauntlets.left  = { x = -82, y = 26, lift = 2, rot = 0.08, grip = 0.22, heat = 0.65 }
+        b.gauntlets.right = { x =  82, y = 26, lift = -2, rot = -0.08, grip = 0.22, heat = 0.65 }
         for i, o in ipairs(b.orbitals or {}) do
           o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
           local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.9
@@ -1947,11 +1985,12 @@ function qa.stepParityScript(scene, frame, deps)
         b.x = (p and p.x or 0) + 150; b.y = (p and p.y or 0) - 10; b.facing = -1
         b.hp = math.floor(b.maxHp * 0.85); b.phase = 1
         b.chestSplit = 0.0; b.coreOpen = 0.65; b.eyeLookX = 0.96; b.eyeLookY = 0.14
-        b.bodySquashX = 1.15; b.bodySquashY = 0.85; b.bodyLean = 0.16
+        b.bodySquashX = 1.15; b.bodySquashY = 0.85; b.bodyLean = 0.22
+        b.waistLean = 0.22; b.waistTwistX = 8; b.shoulderShrug = 5; b.headTilt = 0.12
         b.impactSkill = "TECTONIC_SLAM"; b.impactTimer = 14; b.impactMaxTimer = 18; b.impactHand = 1
         b.plateAngle = 0.25
-        b.gauntlets.right = { x = 76, y = 18, lift = -34, rot = -0.35, grip = 1.0, heat = 1.0 }
-        b.gauntlets.left  = { x = -54, y = -2, lift = 14, rot = 0.28, grip = 0.55, heat = 0.45 }
+        b.gauntlets.right = { x = 86, y = 40, lift = -12, rot = -0.28, grip = 1.0, heat = 1.0 }
+        b.gauntlets.left  = { x = -76, y = 14, lift = 18, rot = 0.22, grip = 0.55, heat = 0.45 }
         for i, o in ipairs(b.orbitals or {}) do
           o.hp = (i == 2) and math.floor(o.maxHp * 0.40) or o.maxHp
           o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
@@ -1982,10 +2021,11 @@ function qa.stepParityScript(scene, frame, deps)
         b.hp = math.floor(b.maxHp * 0.18); b.phase = 3
         b.hasTransitionedP2 = true; b.isEnraged = true; b.isPhase3 = true
         b.chestSplit = 1.8; b.coreOpen = 0.96; b.eyeLookX = 0.96; b.eyeLookY = 0.12
-        b.bodyLean = -0.14; b.bodySquashX = 0.96; b.bodySquashY = 1.04
+        b.bodyLean = -0.18; b.waistLean = -0.18; b.waistTwistX = -7; b.shoulderShrug = -8; b.headTilt = -0.10
+        b.bodySquashX = 0.96; b.bodySquashY = 1.04
         b.plateAngle = 0.85; b.impactHand = -1
-        b.gauntlets.right = { x = 78, y = -6, lift = 58, rot = -0.52, grip = 0.95, heat = 1.0 }
-        b.gauntlets.left  = { x = -52, y = 8, lift = 12, rot = 0.35, grip = 0.80, heat = 0.72 }
+        b.gauntlets.right = { x = 94, y = -8, lift = 52, rot = -0.42, grip = 0.95, heat = 1.0 }
+        b.gauntlets.left  = { x = -74, y = 20, lift = 8, rot = 0.28, grip = 0.78, heat = 0.72 }
         if b.meltTrail then
           for i, tr in ipairs(b.meltTrail) do
             tr.life = 26 + i * 16; tr.maxLife = 78
@@ -1995,6 +2035,33 @@ function qa.stepParityScript(scene, frame, deps)
           o.hp = (i == 1) and math.floor(o.maxHp * 0.18) or ((i == 2) and math.floor(o.maxHp * 0.42) or math.floor(o.maxHp * 0.78))
           o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
           local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.65
+          o.angle = ang; o.orbitAngle = ang; o.dist = 114
+          o.x = b.x + math.cos(ang) * 114
+          o.y = b.y + math.sin(ang) * 114
+        end
+      end
+    end
+  elseif scene == "v1_boss2_monolith_idle" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.actionState = "CHASE"; b.skillCooldown = 9999; b.chargeCooldown = 9999
+        b.x = (p and p.x or 0) + 150; b.y = (p and p.y or 0) - 12; b.facing = -1
+        b.hp = math.floor(b.maxHp * 0.92); b.phase = 1
+        b.chestSplit = 0.0; b.coreOpen = 0.78; b.eyeLookX = 0.94; b.eyeLookY = 0.16
+        b.waistLean = 0.11; b.bodyLean = 0.11; b.waistTwistX = 2; b.shoulderShrug = 0; b.hipSway = 2.0; b.headTilt = 0.06
+        b.plateAngle = 0.35
+        b.gauntlets.left  = { x = -80, y = 26, lift = 2, rot = 0.08, grip = 0.18, heat = 0.32 }
+        b.gauntlets.right = { x =  80, y = 26, lift = -2, rot = -0.08, grip = 0.18, heat = 0.32 }
+        for i, o in ipairs(b.orbitals or {}) do
+          o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
+          local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.55
           o.angle = ang; o.orbitAngle = ang; o.dist = 114
           o.x = b.x + math.cos(ang) * 114
           o.y = b.y + math.sin(ang) * 114

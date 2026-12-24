@@ -2939,6 +2939,11 @@ local function clearBossMockArenaFields(boss)
   boss.bodySquashX = 1.0
   boss.bodySquashY = 1.0
   boss.bodyLean = 0
+  boss.waistLean = 0
+  boss.waistTwistX = 0
+  boss.hipSway = 0
+  boss.shoulderShrug = 0
+  boss.headTilt = 0
   boss.bodyDropY = 0
   boss.bodyDropVel = 0
   boss.coreOpen = 0.45
@@ -3107,59 +3112,71 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
         boss.animLean = 0.06 * (1 - p)
       end
     elseif bId == 2 then
-      bScale = sz / 196
-      ox, oy = 0, 8 * bScale
+      bScale = sz / 232
+      ox, oy = 0, 10 * bScale
       boss.floatBob = sin(t * 2.6) * 2.5
-      boss.plateAngle = t * 1.1
-      boss.chestSplit = 0.55
+      boss.plateAngle = t * 1.05
+      boss.chestSplit = 0.45
       boss.eyeLookX = 0.72
-      boss.eyeLookY = 0.18
-      local gy, gRot, gGrip, gHeat = 4, 0.15, 0.20, 0.45
-      local sqX, sqY, lean, coreOpen, impT = 1.0, 1.0, 0, 0.55, 0
+      boss.eyeLookY = 0.16
+      local gx, gy, gRot, gGrip, gHeat = 80, 26, 0.08, 0.20, 0.45
+      local sqX, sqY, wLean, wTwist, shrug, coreOpen, impT = 1.0, 1.0, 0.10, 0, 0, 0.65, 0
       if cycle < 0.26 then
         boss.actionState = "CHASE"
-        gy = 4 + sin(t * 3.2) * 3
+        gy = 26 + sin(t * 3.2) * 3
+        wLean = 0.10 + sin(t * 2.6) * 0.035
+        wTwist = sin(t * 2.6) * 2.5
+        shrug = sin(t * 2.8) * 1.8
       elseif cycle < 0.58 then
         local p = (cycle - 0.26) / 0.32
         local ease = p * p
         boss.actionState = "WINDUP_SLAM"
-        gy = 4 - 44 * ease
-        gRot = 0.15 + 0.32 * ease
+        gx = 80 + 10 * ease
+        gy = 26 - 68 * ease
+        gRot = 0.08 + 0.32 * ease
         gGrip = 0.25 + 0.70 * p
         gHeat = 0.65 + 0.35 * p
-        lean = -0.13 * ease
+        wLean = -0.18 * ease
+        shrug = -8 * ease
         sqX, sqY = 0.96, 1.04
-        coreOpen = 0.90
+        coreOpen = 0.92
       elseif cycle < 0.80 then
         local p = (cycle - 0.58) / 0.22
         local slam = min(1, p * 2.4)
         boss.actionState = "CHASE"
         boss.impactSkill = "EPICENTER_SURGE"
         impT = floor((1 - p) * 18)
-        gy = -40 + 62 * slam
-        gRot = 0.47 - 0.62 * slam
+        gx = 90 - 12 * slam
+        gy = -42 + 86 * slam
+        gRot = 0.40 - 0.62 * slam
         gGrip = 0.98
         gHeat = 1.0
-        lean = 0.15 * (1 - p)
-        sqX = 1.0 + 0.14 * (1 - p)
-        sqY = 1.0 - 0.13 * (1 - p)
-        coreOpen = 0.95
+        wLean = 0.22 * (1 - p)
+        shrug = 6 * (1 - p)
+        sqX = 1.0 + 0.12 * (1 - p)
+        sqY = 1.0 - 0.11 * (1 - p)
+        coreOpen = 0.96
         ox = sin(fc * 2.4) * (1 - p) * 2.2
         extraRingP = p
         extraRingCol = { 243 / 255, 156 / 255, 18 / 255 }
       else
         local p = (cycle - 0.80) / 0.20
         boss.actionState = "CHASE"
-        gy = 22 - 18 * p
-        gRot = -0.15 + 0.30 * p
+        gx = 78 + 2 * p
+        gy = 44 - 18 * p
+        gRot = -0.22 + 0.30 * p
         gGrip = 0.98 - 0.78 * p
         gHeat = 0.95 - 0.50 * p
-        coreOpen = 0.78 - 0.23 * p
+        wLean = 0.10 * p
+        coreOpen = 0.82 - 0.17 * p
       end
-      boss.bodySquashX, boss.bodySquashY, boss.bodyLean = sqX, sqY, lean
+      boss.bodySquashX, boss.bodySquashY = sqX, sqY
+      boss.bodyLean, boss.waistLean, boss.waistTwistX = wLean, wLean, wTwist
+      boss.hipSway = sin(t * 2.6) * 2.6
+      boss.shoulderShrug, boss.headTilt = shrug, wLean * 0.55
       boss.coreOpen, boss.impactTimer, boss.impactMaxTimer = coreOpen, impT, 18
-      _bossGauntletsLeft.x, _bossGauntletsLeft.y, _bossGauntletsLeft.lift, _bossGauntletsLeft.rot, _bossGauntletsLeft.grip, _bossGauntletsLeft.heat = -66, gy, 0, -gRot, gGrip, gHeat
-      _bossGauntletsRight.x, _bossGauntletsRight.y, _bossGauntletsRight.lift, _bossGauntletsRight.rot, _bossGauntletsRight.grip, _bossGauntletsRight.heat = 66, gy, 0, gRot, gGrip, gHeat
+      _bossGauntletsLeft.x, _bossGauntletsLeft.y, _bossGauntletsLeft.lift, _bossGauntletsLeft.rot, _bossGauntletsLeft.grip, _bossGauntletsLeft.heat = -gx, gy, 0, gRot, gGrip, gHeat
+      _bossGauntletsRight.x, _bossGauntletsRight.y, _bossGauntletsRight.lift, _bossGauntletsRight.rot, _bossGauntletsRight.grip, _bossGauntletsRight.heat = gx, gy, 0, -gRot, gGrip, gHeat
       boss.gauntlets = _bossGauntlets
     elseif bId == 3 then
       bScale = sz / 206
