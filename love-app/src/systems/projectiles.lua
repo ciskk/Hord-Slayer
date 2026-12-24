@@ -10,6 +10,20 @@ local max = math.max
 local min = math.min
 
 local lastObstacleSfxTime = 0
+local MOB_FADE_FRAMES = 18
+local BOSS_MAX_SAFETY_AGE = 1800
+
+local function isBossOrMinibossBullet(eb)
+  if not eb then return false end
+  if eb.isBoss or eb.isBossProjectile or eb.isMiniBoss or eb.isReaperProjectile or eb.bossId then
+    return true
+  end
+  local own = eb.owner or eb.parentEntity
+  if own and (own.isBoss or own.isMiniBoss) then
+    return true
+  end
+  return false
+end
 
 local function spawnEnemyBulletEndVfx(world, eb, combat, isHit)
   if not combat or not combat.addHitParticles or not eb or eb.showcaseFreeze then return end
@@ -263,50 +277,95 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
   -- 2. Enemy / Miniboss / Boss bullets -> routed through combat.applyPlayerDamage!
   local ebList = world.enemyBullets
   local pr = player.radius or 14
+  local hasCamRect = cam and (type(cam.x) == "number") and (type(cam.y) == "number")
+    and (type(cam.camViewW or cam.viewW) == "number") and (type(cam.camViewH or cam.viewH) == "number")
+  local viewW = hasCamRect and (cam.camViewW or cam.viewW) or 1024
+  local viewH = hasCamRect and (cam.camViewH or cam.viewH) or 576
+  local viewL = hasCamRect and cam.x or ((player and player.x or 0) - viewW * 0.5)
+  local viewT = hasCamRect and cam.y or ((player and player.y or 0) - viewH * 0.5)
+  local viewR = viewL + viewW
+  local viewB = viewT + viewH
   for i = #ebList, 1, -1 do
     local eb = ebList[i]
-    local prevX, prevY = eb.x, eb.y
-    eb.x = eb.x + (eb.vx or 0) * dt60
-    eb.y = eb.y + (eb.vy or 0) * dt60
-    eb.life = (eb.life or 120) - dt60
+    if not eb.showcaseFreeze then
+      local keepUntilOffscreen = isBossOrMinibossBullet(eb)
+      if not keepUntilOffscreen and not eb._fadeWindow then
+        eb._fadeWindow = min(MOB_FADE_FRAMES, max(6, (eb.life or 120) * 0.35))
+      end
 
-    if checkObs and eb.life > 0 then
-      local hitObs, hx, hy, mat, nx, ny = arenaObstacles.testBulletHit(theme, eb.x, eb.y, prevX, prevY, (eb.radius or 5) * 0.7)
-      if hitObs then
-        handleObstacleImpact(world, player, combat, audioMod, hx, hy, mat, nx, ny)
-        spawnEnemyBulletEndVfx(world, eb, combat, true)
-        eb._vfxDone = true
-        eb.life = 0
-      end
-    end
+      local prevX, prevY = eb.x, eb.y
+      eb.x = eb.x + (eb.vx or 0) * dt60
+      eb.y = eb.y + (eb.vy or 0) * dt60
+      eb.life = (eb.life or 120) - dt60
+      eb._age = (eb._age or 0) + dt60
 
-    if eb.life > 0 and (player.invisTimer or 0) <= 0 and not player.isPhasing then
-      local dx = player.x - eb.x
-      local dy = player.y - eb.y
-      local hitR = pr + (eb.radius or 5)
-      if dx * dx + dy * dy <= hitR * hitR then
-        combat.applyPlayerDamage(world, player, eb.dmg or 10, {
-          source = eb.kind or "ENEMY_BULLET",
-          attacker = eb.owner or eb.parentEntity or eb,
-          iFrames = 24,
-          knockback = eb.knockback or 3.5,
-          audioMod = audioMod,
-          cam = cam
-        })
-        spawnEnemyBulletEndVfx(world, eb, combat, true)
-        eb._vfxDone = true
-        eb.life = 0
+      if not keepUntilOffscreen then
+        if eb.life < eb._fadeWindow then
+          local t = max(0, min(1, eb.life / max(1, eb._fadeWindow)))
+          eb.fadeAlpha = t * sqrt(t)
+        else
+          eb.fadeAlpha = nil
+        end
+      else
+        eb.fadeAlpha = nil
       end
-    end
 
-    if eb.life <= 0 then
-      if not eb._vfxDone then
-        spawnEnemyBulletEndVfx(world, eb, combat, false)
+      local destroyed = false
+      if checkObs and (keepUntilOffscreen or eb.life > 0) then
+        local hitObs, hx, hy, mat, nx, ny = arenaObstacles.testBulletHit(theme, eb.x, eb.y, prevX, prevY, (eb.radius or 5) * 0.7)
+        if hitObs then
+          handleObstacleImpact(world, player, combat, audioMod, hx, hy, mat, nx, ny)
+          spawnEnemyBulletEndVfx(world, eb, combat, true)
+          eb._vfxDone = true
+          destroyed = true
+        end
       end
-      if eb.parentEntity and eb.parentEntity.activeChainHook == eb then
-        eb.parentEntity.activeChainHook = nil
+
+      if not destroyed and (player.invisTimer or 0) <= 0 and not player.isPhasing
+        and (keepUntilOffscreen or (eb.life > 0 and (eb.fadeAlpha or 1) >= 0.25)) then
+        local dx = player.x - eb.x
+        local dy = player.y - eb.y
+        local hitR = pr + (eb.radius or 5)
+        if dx * dx + dy * dy <= hitR * hitR then
+          combat.applyPlayerDamage(world, player, eb.dmg or 10, {
+            source = eb.kind or "ENEMY_BULLET",
+            attacker = eb.owner or eb.parentEntity or eb,
+            iFrames = 24,
+            knockback = eb.knockback or 3.5,
+            audioMod = audioMod,
+            cam = cam
+          })
+          spawnEnemyBulletEndVfx(world, eb, combat, true)
+          eb._vfxDone = true
+          destroyed = true
+        end
       end
-      table.remove(ebList, i)
+
+      local shouldRemove
+      if destroyed then
+        shouldRemove = true
+      elseif keepUntilOffscreen then
+        local offMargin = max(60, (eb.radius or 6) * 4.5)
+        local onScreen = (eb.x >= viewL - offMargin) and (eb.x <= viewR + offMargin)
+          and (eb.y >= viewT - offMargin) and (eb.y <= viewB + offMargin)
+        if onScreen then
+          eb._seenOnScreen = true
+        end
+        local vx, vy = eb.vx or 0, eb.vy or 0
+        local stalled = (vx * vx + vy * vy) < 0.0025
+        shouldRemove = (not onScreen and (eb._seenOnScreen or eb.life <= 0))
+          or (stalled and eb.life <= 0)
+          or (eb._age >= BOSS_MAX_SAFETY_AGE)
+      else
+        shouldRemove = (eb.life <= 0)
+      end
+
+      if shouldRemove then
+        if eb.parentEntity and eb.parentEntity.activeChainHook == eb then
+          eb.parentEntity.activeChainHook = nil
+        end
+        table.remove(ebList, i)
+      end
     end
   end
 end

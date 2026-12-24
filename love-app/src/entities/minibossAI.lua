@@ -31,7 +31,7 @@ local function fireRadial(world, x, y, count, spd, dmg, color, radius, offsetAng
       radius = radius or 6, dmg = dmg, life = maxLife or 140,
       maxLife = maxLife or 140,
       color = color or "#ff4757", kind = bKind, bulletType = bKind,
-      owner = owner,
+      owner = owner, isMiniBoss = true,
     }
   end
 end
@@ -238,7 +238,7 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
               world.enemyBullets[#world.enemyBullets + 1] = {
                 x = sx, y = sy, vx = cos(a) * bSpd, vy = sin(a) * bSpd,
                 radius = 6, dmg = e.dmg or 14, life = bLife, color = muzzleColor,
-                kind = bKind, bulletType = bKind, owner = e,
+                kind = bKind, bulletType = bKind, owner = e, isMiniBoss = true,
               }
             end
           else
@@ -247,7 +247,7 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
               world.enemyBullets[#world.enemyBullets + 1] = {
                 x = e.x, y = e.y, vx = cos(a) * bSpd, vy = sin(a) * bSpd,
                 radius = 6, dmg = e.dmg or 14, life = bLife, color = e.color or "#74b9ff",
-                kind = bKind, bulletType = bKind, owner = e,
+                kind = bKind, bulletType = bKind, owner = e, isMiniBoss = true,
               }
             end
           end

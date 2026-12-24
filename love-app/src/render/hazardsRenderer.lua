@@ -1551,6 +1551,15 @@ function M.drawProjectiles(world, frameCount, playerRef)
 
       vg.push()
       vg.translate(eb.x, eb.y)
+      local fadeA = eb.fadeAlpha
+      if fadeA ~= nil and fadeA < 0.999 then
+        if fadeA < 0 then fadeA = 0 end
+        vg.mulAlpha(fadeA)
+        if bType ~= "CHAIN_HOOK" then
+          local fScale = 0.78 + 0.22 * fadeA
+          vg.scale(fScale, fScale)
+        end
+      end
 
       if bType == "REAPER_SOUL_ORB" then
         local isRed = (eb.color == "#ff4757" or eb.color == "255, 71, 87")

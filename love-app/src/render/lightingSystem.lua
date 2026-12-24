@@ -512,7 +512,8 @@ local function collectLights(world, player, cam, fc)
     for i = 1, #eBullets do
       if count >= budget then break end
       local eb = eBullets[i]
-      if eb and eb.x and eb.y then
+      local fadeA = eb and eb.fadeAlpha or nil
+      if eb and eb.x and eb.y and (fadeA == nil or fadeA > 0.02) then
         local bKind = eb.bulletType or eb.kind
         local cr, cg, cb
         local lRad = max(54, (eb.radius or 6) * 8.5)
@@ -550,6 +551,10 @@ local function collectLights(world, player, cam, fc)
           lInt = 0.30
         else
           cr, cg, cb = parseHex(eb.color, 1.0, 0.36, 0.48)
+        end
+        if fadeA ~= nil then
+          lInt = lInt * fadeA
+          lRad = lRad * (0.65 + 0.35 * fadeA)
         end
         pushLight(eb.x, eb.y, lRad, cr, cg, cb, lInt)
       end
