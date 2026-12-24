@@ -9,6 +9,7 @@ local input = require("src.core.input")
 local graphicsQuality = require("src.core.graphicsQuality")
 local vg = require("src.render.vg")
 local postfx = require("src.render.postfx")
+local worldPipeline = require("src.render.worldPipeline")
 
 local environment = require("src.render.environment")
 local naturalTerrain = require("src.render.environment.naturalTerrain")
@@ -1797,6 +1798,76 @@ local function runUnitAssertions()
     and (graphicsQuality.isBloodPuddlesEnabled() == true)
     and (graphicsQuality.getShadowMode() == "ellipse")
     and (graphicsQuality.isGodRaysEnabled() == false)
+
+  -- 15b. Phase 3 Unit Check: Layered World Pipeline, camera shake latch & High-mode sceneCanvas capture
+  local wp = require("src.render.worldPipeline")
+  local phase3PipelineOk, phase3Err = pcall(function()
+    local prevShake = cam.screenShake
+    cam.screenShake = 8
+    cam.applyWorldTransform()
+    local lx1, ly1 = cam.getLatchedRenderOffset()
+    local lx2, ly2 = cam.getLatchedRenderOffset()
+    cam.popWorldTransform()
+    cam.screenShake = prevShake
+    cam.resetShake()
+    assert(lx1 == lx2 and ly1 == ly2, "cam latched render offset must stay frozen across calls")
+
+    graphicsQuality.setResolution("native")
+    graphicsQuality.setVisualQuality("high")
+    postfx.onLowMemory()
+    local capH = postfx.beginWorldCapture(1280, 720, false)
+    assert(capH == true and postfx.isCapturingWorld() == true and postfx.getSceneCanvas() ~= nil and postfx.hasBlurCanvas() == false,
+      "High mode must capture world into sceneCanvas without allocating blurCanvas")
+    postfx.endWorldCaptureAndDraw(1280, 720, nil)
+    assert(postfx.isCapturingWorld() == false, "endWorldCaptureAndDraw must clear capturingWorld flag")
+
+    local dirtyShader = postfx.getShaders().victory
+    wp.setGroundShadowsPass(function()
+      love.graphics.setShader(dirtyShader)
+      love.graphics.setBlendMode("add", "alphamultiply")
+      love.graphics.setColor(0.2, 0.3, 0.4, 0.5)
+      vg.setAlpha(0.3)
+    end)
+    wp.setLightingPass(function()
+      love.graphics.setShader(dirtyShader)
+      love.graphics.setBlendMode("multiply", "premultiplied")
+      love.graphics.setColor(0.7, 0.1, 0.2, 0.4)
+      vg.setAlpha(0.4)
+    end)
+
+    for _, mode in ipairs({ "medium", "low" }) do
+      graphicsQuality.setVisualQuality(mode)
+      wp.beginWorldFrame()
+      assert(wp.runGroundShadowsPass(nil, nil, cam, 0) == false, mode .. " must skip silhouette shadow pass")
+      assert(wp.runLightingPass(nil, nil, cam, 0) == false, mode .. " must skip lighting pass")
+      local st = wp.getLastFrameStats()
+      assert(st.groundShadowsRan == false and st.lightingRan == false, mode .. " stats must stay false")
+    end
+
+    graphicsQuality.setVisualQuality("high")
+    love.graphics.setShader()
+    love.graphics.setBlendMode("alpha", "alphamultiply")
+    love.graphics.setColor(1, 1, 1, 1)
+    vg.reset()
+    wp.beginWorldFrame()
+    assert(wp.runGroundShadowsPass(nil, nil, cam, 0) == true, "high must run silhouette shadow pass")
+    assert(wp.runLightingPass(nil, nil, cam, 0) == true, "high must run lighting pass")
+    local stH = wp.getLastFrameStats()
+    assert(stH.groundShadowsRan == true and stH.lightingRan == true, "high stats must mark both passes executed")
+    local bm = love.graphics.getBlendMode()
+    assert(love.graphics.getShader() == nil and math.abs(vg.getAlpha() - 1) < 1e-4 and bm == "alpha",
+      "worldPipeline must isolate OpenGL/vg state after passes")
+  end)
+  wp.setGroundShadowsPass(nil)
+  wp.setLightingPass(nil)
+  love.graphics.setShader()
+  love.graphics.setBlendMode("alpha", "alphamultiply")
+  love.graphics.setColor(1, 1, 1, 1)
+  vg.reset()
+  graphicsQuality.setResolution("native")
+  graphicsQuality.setVisualQuality("medium")
+  postfx.onLowMemory()
+  if not phase3PipelineOk then print("[UNIT PHASE3 ERR]", tostring(phase3Err)) end
 
   -- 16. Phase V2 Unit Check: vg.lua table color unpacking, caps/joins/dash/shadow/blend + 5 postfx shaders
   vg.reset()
@@ -4142,6 +4213,7 @@ local function runUnitAssertions()
     phase5_upgrade_presentation = presOk,
     phase5_death_and_quality = deathQualOk,
     phase_v2_vg_and_postfx = vgPostfxOk,
+    phase3_layered_world_pipeline = phase3PipelineOk,
     phase_v3_typography_and_icons = v3TypographyOk,
     phase_v4_design_system = v4DesignOk,
     phase_v5_environment_abyss = v5EnvOk,
@@ -5134,6 +5206,7 @@ function love.load(args)
   end
   graphicsQuality.setOnChange(function()
     postfx.onLowMemory()
+    worldPipeline.onLowMemory()
     naturalTerrain.clearCache(nil, true)
     environment.clearStructureCache()
     if not graphicsQuality.isBloodPuddlesEnabled() then
@@ -5412,6 +5485,7 @@ function love.load(args)
       and (unitChecks.phase5_upgrade_presentation == true)
       and (unitChecks.phase5_death_and_quality == true)
       and (unitChecks.phase_v2_vg_and_postfx == true)
+      and (unitChecks.phase3_layered_world_pipeline == true)
       and (unitChecks.phase_v3_typography_and_icons == true)
       and (unitChecks.phase_v4_design_system == true)
       and (unitChecks.phase_v5_environment_abyss == true)
@@ -5476,6 +5550,7 @@ function love.load(args)
       phase5_upgrade_presentation = unitChecks.phase5_upgrade_presentation,
       phase5_death_and_quality = unitChecks.phase5_death_and_quality,
       phase_v2_vg_and_postfx = unitChecks.phase_v2_vg_and_postfx,
+      phase3_layered_world_pipeline = unitChecks.phase3_layered_world_pipeline,
       phase_v3_typography_and_icons = unitChecks.phase_v3_typography_and_icons,
       phase_v4_design_system = unitChecks.phase_v4_design_system,
       phase_v5_environment_abyss = unitChecks.phase_v5_environment_abyss,
@@ -5647,6 +5722,9 @@ local interleaveOptsScratch = { theme = nil, drawPlayerFn = drawInterleavedPlaye
 
 local function drawWorldScene()
   cam.applyWorldTransform()
+  worldPipeline.beginWorldFrame()
+
+  -- Stage A: Ground Terrain, Craters & High-Quality Cast Silhouette Shadows
   environment.render(cam, tFrame, playerMod.player, world and world.currentBoss or nil)
   if world and (world.waitingForBossChest or world.chestModal) and not qa.isActive() then
     local regionIdx = ((world.bossesDefeated or 1) % #waves.HORDE_REGIONS) + 1
@@ -5669,6 +5747,9 @@ local function drawWorldScene()
   local fallP = isDying and world.deathSeq.fallProgress or ((world and world.isGameOver) and 1.0 or 0)
   local evapP = isDying and world.deathSeq.evaporateProgress or 0
 
+  worldPipeline.runGroundShadowsPass(world, p, cam, tFrame)
+
+  -- Stage B: Lit World Scene (2.5D Y-Sorted Structures, Horde, Hero & Bosses)
   if world then
     bloodAltarRenderer.draw(world, p, tFrame, fonts)
     pickupsRenderer.drawPropsDropsChests(world, tFrame, cam)
@@ -5711,6 +5792,10 @@ local function drawWorldScene()
     playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver, fallP, evapP)
   end
 
+  -- Stage B -> C Transition: High-Quality Dynamic Lighting & Atmosphere Composite
+  worldPipeline.runLightingPass(world, p, cam, tFrame)
+
+  -- Stage C: Emissive & Combat Readability Layer (un-dimmed above lighting)
   vg.reset()
   ignisUlt.drawIgnisStepAir(vLeft, vRight, vTop, vBottom)
   kaelUlt.drawKaelPhaseAir(vLeft, vRight, vTop, vBottom)
@@ -8450,6 +8535,7 @@ function love.resize(w, h)
   if w and h and w > 0 and h > 0 then
     cam.updateDimensions(w, h)
     postfx.resize(w, h)
+    worldPipeline.resize(w, h)
   end
 end
 
@@ -8463,6 +8549,7 @@ local function toggleFullscreen()
   if nw and nh and nw > 0 and nh > 0 then
     cam.updateDimensions(nw, nh)
     postfx.resize(nw, nh)
+    worldPipeline.resize(nw, nh)
   end
   return ok
 end
@@ -8498,6 +8585,7 @@ function love.lowmemory()
   naturalTerrain.clearCache()
   environment.clearStructureCache()
   postfx.onLowMemory()
+  worldPipeline.onLowMemory()
   collectgarbage("collect")
 end
 

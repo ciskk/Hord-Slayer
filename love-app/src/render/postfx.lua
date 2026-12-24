@@ -17,6 +17,7 @@ local canvasW, canvasH = 0, 0
 local captureLogicalW, captureLogicalH = 0, 0
 local capturePixelW, capturePixelH = 0, 0
 local prevCanvas = nil
+local capturingWorld = false
 local ready = false
 
 local STASIS_PRESETS = {
@@ -60,10 +61,27 @@ function postfx.hasBlurCanvas()
   return blurCanvas ~= nil
 end
 
+function postfx.isCapturingWorld()
+  return capturingWorld
+end
+
+function postfx.getSceneCanvas()
+  return sceneCanvas
+end
+
+function postfx.getCaptureLogicalDimensions()
+  return captureLogicalW, captureLogicalH
+end
+
+function postfx.getCaptureScale()
+  return capturePixelW / math.max(1, captureLogicalW), capturePixelH / math.max(1, captureLogicalH)
+end
+
 local function releaseCanvases()
   if sceneCanvas then sceneCanvas:release(); sceneCanvas = nil end
   if blurCanvas then blurCanvas:release(); blurCanvas = nil end
   canvasW, canvasH = 0, 0
+  capturingWorld = false
 end
 
 local function ensureCanvases(rw, rh, needBlur)
@@ -102,9 +120,10 @@ end
 
 function postfx.beginWorldCapture(w, h, forceCapture)
   local needBlur = (forceCapture ~= false) and graphicsQuality.isStasisBlurEnabled()
+  local needLighting = graphicsQuality.isDynamicLightingEnabled()
   local rw, rh, targetDpr, nativeDpr = graphicsQuality.getRenderDimensions(w, h)
   local needsScale = math.abs(targetDpr - nativeDpr) > 0.01
-  if not needBlur and not needsScale then
+  if not needBlur and not needsScale and not needLighting then
     return false
   end
   if needBlur and not ready then
@@ -116,6 +135,7 @@ function postfx.beginWorldCapture(w, h, forceCapture)
   prevCanvas = love.graphics.getCanvas()
   captureLogicalW, captureLogicalH = w, h
   capturePixelW, capturePixelH = rw, rh
+  capturingWorld = true
   love.graphics.push("all")
   love.graphics.setCanvas({ sceneCanvas, stencil = true })
   love.graphics.clear(0, 0, 0, 1)
@@ -191,6 +211,7 @@ function postfx.endWorldCaptureAndDraw(w, h, presetName)
   love.graphics.setBlendMode("alpha", "alphamultiply")
   love.graphics.setColor(1, 1, 1, 1)
   prevCanvas = nil
+  capturingWorld = false
 end
 
 function postfx.drawStasisDimFallback(w, h, presetName)

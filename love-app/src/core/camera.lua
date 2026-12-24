@@ -17,6 +17,8 @@ local math_sin = math.sin
 local math_abs = math.abs
 local math_random = math.random
 
+local latchedRenderX, latchedRenderY = 0, 0
+
 local cam = {
   x = 0,
   y = 0,
@@ -330,7 +332,18 @@ function cam.applyWorldTransform()
   love.graphics.push()
   love.graphics.scale(cam.zoom, cam.zoom)
   local rx, ry = cam.getRenderOffset()
+  latchedRenderX, latchedRenderY = rx, ry
   love.graphics.translate(rx, ry)
+end
+
+function cam.getLatchedRenderOffset()
+  return latchedRenderX, latchedRenderY
+end
+
+function cam.applyLatchedWorldTransform()
+  love.graphics.push()
+  love.graphics.scale(cam.zoom, cam.zoom)
+  love.graphics.translate(latchedRenderX, latchedRenderY)
 end
 
 function cam.popWorldTransform()
