@@ -394,10 +394,10 @@ local function drawArmSegment(x0, y0, x1, y1, w0, w1, fillCol, hiCol, trimCol)
   vg.fillPolygon(armSegPts)
 
   if hiCol then
-    armSegPts[1][1], armSegPts[1][2] = x0 + nx * w0, y0 + ny * w0
-    armSegPts[2][1], armSegPts[2][2] = x1 + nx * w1, y1 + ny * w1
-    armSegPts[3][1], armSegPts[3][2] = x1 + nx * (w1 * 0.15), y1 + ny * (w1 * 0.15)
-    armSegPts[4][1], armSegPts[4][2] = x0 + nx * (w0 * 0.15), y0 + ny * (w0 * 0.15)
+    armSegPts[1][1], armSegPts[1][2] = x0 - nx * w0, y0 - ny * w0
+    armSegPts[2][1], armSegPts[2][2] = x1 - nx * w1, y1 - ny * w1
+    armSegPts[3][1], armSegPts[3][2] = x1 - nx * (w1 * 0.15), y1 - ny * (w1 * 0.15)
+    armSegPts[4][1], armSegPts[4][2] = x0 - nx * (w0 * 0.15), y0 - ny * (w0 * 0.15)
     vg.setFillColor(hiCol)
     vg.fillPolygon(armSegPts)
   end
@@ -406,29 +406,52 @@ local function drawArmSegment(x0, y0, x1, y1, w0, w1, fillCol, hiCol, trimCol)
     vg.setStrokeColor(trimCol)
     vg.setLineWidth(0.55)
     vg.beginPath()
-    vg.moveTo(x0 - nx * w0, y0 - ny * w0)
-    vg.lineTo(x1 - nx * w1, y1 - ny * w1)
+    vg.moveTo(x0 + nx * w0, y0 + ny * w0)
+    vg.lineTo(x1 + nx * w1, y1 + ny * w1)
     vg.stroke()
   end
 end
 
-local function drawIgnisArm(sx, sy, hx, hy, robeDark, robeBase, robeHigh, robeIn, goldTrim, goldLight)
-  local ex, ey = solveElbow(sx, sy, hx, hy, 4.9, 5.1, 1)
-  -- Upper obsidian sleeve
-  drawArmSegment(sx, sy, ex, ey, 1.9, 1.7, robeBase, robeHigh, robeDark)
-  -- Flared forearm sleeve with crimson inner lining edge
-  drawArmSegment(ex, ey, hx, hy, 1.7, 2.0, robeBase, robeHigh, robeIn)
-  -- Elbow seam highlight
-  vg.setFillColor(goldTrim)
-  vg.fillCircle(ex, ey, 0.95, 8)
-  -- Beveled gold cuff right behind wrist
+local function drawPauldron(side, bob, robeIn, robeDark, robeBase, robeHigh, goldTrim, goldLight, rubyCol)
+  -- Inner winged crimson layer
+  vg.setFillColor(robeIn)
+  vg.fillPolygon({
+    { side * 5.2, -4.6 + bob }, { side * 11.4, -7.2 + bob },
+    { side * 12.0, -3.8 + bob }, { side * 5.8, -2.0 + bob }
+  })
+  -- Outer obsidian fanned shell
+  vg.setFillGradient(mat.skinGradient(side < 0 and -12.4 or 4.8, -7.8 + bob, 7.6, 5.2, robeDark, robeBase, robeHigh))
+  vg.fillPolygon({
+    { side * 4.8, -4.8 + bob }, { side * 10.8, -7.8 + bob },
+    { side * 12.4, -4.5 + bob }, { side * 6.0, -2.6 + bob }
+  })
+  vg.setStrokeColor(goldTrim)
+  vg.setLineWidth(0.9)
+  vg.polyline({ { side * 4.8, -4.8 + bob }, { side * 10.8, -7.8 + bob }, { side * 12.4, -4.5 + bob }, { side * 6.0, -2.6 + bob } })
+  mat.skinLine({ { side * 6.2, -5.0 + bob }, { side * 10.5, -6.9 + bob } }, goldLight, 0.42)
+  drawDiamondSpark(side * 8.4, -4.8 + bob, 0.72, 0.95, rubyCol, 1.0)
+end
+
+local function drawIgnisUpperArm(sx, sy, ex, ey, robeDark, robeBase, robeHigh)
+  drawArmSegment(sx, sy, ex, ey, 1.85, 1.65, robeBase, robeHigh, robeDark)
+end
+
+local function drawIgnisForearm(ex, ey, hx, hy, robeDark, robeBase, robeHigh, robeIn, goldTrim, goldLight)
+  -- Continuous dark cloth fold bridging the elbow joint (no floating gold dot)
+  vg.setFillColor(robeBase)
+  vg.fillCircle(ex, ey, 1.65, 10)
   local dx = hx - ex
   local dy = hy - ey
   local len = math_sqrt(dx * dx + dy * dy)
-  if len > 0.25 then
+  if len > 1.2 then
     local ux, uy = dx / len, dy / len
-    local cx0, cy0 = hx - ux * 1.4, hy - uy * 1.4
-    drawArmSegment(cx0, cy0, hx - ux * 0.2, hy - uy * 0.2, 2.15, 2.1, goldTrim, goldLight, robeDark)
+    local wx, wy = hx - ux * 0.85, hy - uy * 0.85
+    drawArmSegment(ex, ey, wx, wy, 1.65, 1.95, robeBase, robeHigh, robeIn)
+    -- Beveled gold cuff right behind the gripping fingers
+    local cx0, cy0 = hx - ux * 1.85, hy - uy * 1.85
+    drawArmSegment(cx0, cy0, hx - ux * 0.75, hy - uy * 0.75, 2.15, 2.1, goldTrim, goldLight, robeDark)
+  else
+    drawArmSegment(ex, ey, hx, hy, 1.65, 1.95, robeBase, robeHigh, robeIn)
   end
 end
 
@@ -448,9 +471,9 @@ local function evalIgnisCast(opts, state, isCasting, isDashing, isMoving, walkCy
     end
   end
 
-  local handX = 8.0
-  local handY = 2.4
-  local staffAngle = 0.07
+  local handX = 9.4
+  local handY = 2.0
+  local staffAngle = 0.06
   local bodyTilt = 0
   local bodyShiftX = 0
   local castCharge = 0
@@ -469,19 +492,19 @@ local function evalIgnisCast(opts, state, isCasting, isDashing, isMoving, walkCy
     if age < ignisUlt.CFG.ignitionFrames then
       local p = age / ignisUlt.CFG.ignitionFrames
       local e = 1 - (1 - p) ^ 2
-      handX = 8.0 + (6.5 - 8.0) * e
-      handY = 2.4 + (-3.0 - 2.4) * e
-      staffAngle = 0.07 + (-0.22 - 0.07) * e
-      bodyTilt = -0.09 * e
+      handX = 9.4 + (9.0 - 9.4) * e
+      handY = 2.0 + (-2.6 - 2.0) * e
+      staffAngle = 0.06 + (-0.20 - 0.06) * e
+      bodyTilt = -0.07 * e
       bodyShiftX = -0.8 * e
       castCharge = 0.5 + 0.35 * e
       orbPull = 0.85 * e
     else
-      handX = 11.2
-      handY = -3.2 + math_sin(aimLocal) * 2.5
+      handX = 11.4
+      handY = -3.0 + math_sin(aimLocal) * 2.0
       staffAngle = 0.38 + aimLocal * 0.35
       bodyTilt = -0.07 + math_sin(tFrame * 0.65) * 0.015
-      bodyShiftX = -1.2
+      bodyShiftX = -0.8
       castCharge = 1.0
       orbPull = 0.90
       muzzleFlash = 0.85
@@ -490,48 +513,47 @@ local function evalIgnisCast(opts, state, isCasting, isDashing, isMoving, walkCy
     dashSkew = -0.14
     bodyTilt = 0.12
     bodyShiftX = 1.0
-    handX = 6.2
-    handY = 2.2
-    staffAngle = -0.52
+    handX = 9.0
+    handY = 1.6
+    staffAngle = -0.45
     castCharge = 0.45
   elseif castP >= 0 then
     if castP < 0.35 then
       local tC = castP / 0.35
       local eC = 1 - (1 - tC) ^ 2
-      handX = 8.0 + (6.2 - 8.0) * eC
-      handY = 2.4 + (-2.2 - 2.4) * eC
-      staffAngle = 0.07 + (-0.20 - 0.07) * eC
-      bodyTilt = -0.08 * eC
-      bodyShiftX = -1.3 * eC
+      handX = 9.4 + (9.0 - 9.4) * eC
+      handY = 2.0 + (-2.2 - 2.0) * eC
+      staffAngle = 0.06 + (-0.18 - 0.06) * eC
+      bodyTilt = -0.06 * eC
+      bodyShiftX = -0.9 * eC
       castCharge = eC * 0.85
       orbPull = eC * 0.65
     elseif castP < 0.65 then
       local tT = (castP - 0.35) / 0.30
       local eT = 1 - (1 - tT) ^ 2.4
-      handX = 6.2 + (11.8 - 6.2) * eT
-      handY = -2.2 + (-2.8 - (-2.2)) * eT
-      staffAngle = -0.20 + (0.34 - (-0.20)) * eT
-      bodyTilt = -0.08 + (0.10 - (-0.08)) * eT
-      bodyShiftX = -1.3 + (1.8 - (-1.3)) * eT
+      handX = 9.0 + (13.8 - 9.0) * eT
+      handY = -2.2 + (-2.6 - (-2.2)) * eT
+      staffAngle = -0.18 + (0.32 - (-0.18)) * eT
+      bodyTilt = -0.06 + (0.08 - (-0.06)) * eT
+      bodyShiftX = -0.9 + (1.2 - (-0.9)) * eT
       castCharge = 1.0
       orbPull = 0.65 * (1 - eT * 0.6)
       muzzleFlash = math_sin(tT * math_pi)
     else
       local tR = (castP - 0.65) / 0.35
       local eR = 0.5 - 0.5 * math_cos(tR * math_pi)
-      local bump = -0.8 * math_sin(tR * math_pi)
-      handX = 11.8 + (8.0 - 11.8) * eR + bump
-      handY = -2.8 + (2.4 - (-2.8)) * eR
-      staffAngle = 0.34 + (0.07 - 0.34) * eR
-      bodyTilt = 0.10 * (1 - eR)
-      bodyShiftX = 1.8 * (1 - eR)
+      handX = 13.8 + (9.4 - 13.8) * eR
+      handY = -2.6 + (2.0 - (-2.6)) * eR + 0.45 * math_sin(tR * math_pi)
+      staffAngle = 0.32 + (0.06 - 0.32) * eR
+      bodyTilt = 0.08 * (1 - eR)
+      bodyShiftX = 1.2 * (1 - eR)
       castCharge = 1.0 - eR
       orbPull = 0.26 * (1 - eR)
     end
   else
-    handX = 8.0 + (isMoving and math_sin(walkCycle) * 1.1 or 0)
-    handY = 2.4 + (isMoving and math_abs(math_cos(walkCycle)) * 0.6 or math_sin(tFrame * 0.06) * 0.35)
-    staffAngle = 0.07 + (isMoving and math_sin(walkCycle) * 0.07 or math_sin(tFrame * 0.05) * 0.025)
+    handX = 9.4 + (isMoving and math_sin(walkCycle) * 1.0 or 0)
+    handY = 2.0 + (isMoving and math_abs(math_cos(walkCycle)) * 0.55 or math_sin(tFrame * 0.06) * 0.35)
+    staffAngle = 0.06 + (isMoving and math_sin(walkCycle) * 0.06 or math_sin(tFrame * 0.05) * 0.025)
   end
 
   out.castP = castP
@@ -887,26 +909,9 @@ function M.draw(charDef, state, opts)
     drawDiamondSpark(ex, ey, 0.52, 0.92, e == 0 and "#fff3c2" or "#ffae42", math_sin(ep * math_pi) * 0.9)
   end
 
-  -- 6. Symmetrical Fanned Arcane Pauldrons & High Crimson-Gold Imperial Collar
-  for _, side in ipairs({ -1, 1 }) do
-    -- Inner winged crimson layer
-    vg.setFillColor(robeIn)
-    vg.fillPolygon({
-      { side * 5.2, -4.6 + bob }, { side * 11.4, -7.2 + bob },
-      { side * 12.0, -3.8 + bob }, { side * 5.8, -2.0 + bob }
-    })
-    -- Outer obsidian fanned shell
-    vg.setFillGradient(mat.skinGradient(side < 0 and -12.4 or 4.8, -7.8 + bob, 7.6, 5.2, robeDark, robeBase, robeHigh))
-    vg.fillPolygon({
-      { side * 4.8, -4.8 + bob }, { side * 10.8, -7.8 + bob },
-      { side * 12.4, -4.5 + bob }, { side * 6.0, -2.6 + bob }
-    })
-    vg.setStrokeColor(goldTrim)
-    vg.setLineWidth(0.9)
-    vg.polyline({ { side * 4.8, -4.8 + bob }, { side * 10.8, -7.8 + bob }, { side * 12.4, -4.5 + bob }, { side * 6.0, -2.6 + bob } })
-    mat.skinLine({ { side * 6.2, -5.0 + bob }, { side * 10.5, -6.9 + bob } }, goldLight, 0.42)
-    drawDiamondSpark(side * 8.4, -4.8 + bob, 0.72, 0.95, rubyCol, 1.0)
-  end
+  -- 6. Rear Fanned Arcane Pauldron & High Crimson-Gold Imperial Collar
+  -- (Front right pauldron is drawn in Step 9 over the upper arm shoulder joint)
+  drawPauldron(-1, bob, robeIn, robeDark, robeBase, robeHigh, goldTrim, goldLight, rubyCol)
 
   -- High flared crimson-lined imperial collar framing neck
   vg.setFillColor(robeIn)
@@ -1051,7 +1056,25 @@ function M.draw(charDef, state, opts)
     vg.pop()
   end
 
-  -- 8. Anterior Solar Pyrosphere (positioned clear of StormCore in idle; pulls in during channel)
+  -- 8 & 9. Anatomical Front Arm Z-Order: Upper Arm -> Right Pauldron -> Anterior Pyrosphere -> Forearm/Cuff -> Staff + Gripping Hand
+  local fsx, fsy = torsoToWorld(bodyShiftX, 0, bodyTilt, 6.6, -2.8 + bob)
+  local fhx, fhy = anim.handX, anim.handY + bob
+  local ex, ey = solveElbow(fsx, fsy, fhx, fhy, 3.55, 3.65, 1)
+
+  drawIgnisUpperArm(fsx, fsy, ex, ey, robeDark, robeBase, robeHigh)
+
+  if useUpperTransform then
+    vg.push()
+    vg.translate(bodyShiftX, 6)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
+  drawPauldron(1, bob, robeIn, robeDark, robeBase, robeHigh, goldTrim, goldLight, rubyCol)
+  if useUpperTransform then
+    vg.pop()
+  end
+
+  -- Anterior Solar Pyrosphere (positioned clear of StormCore in idle; pulls in during channel)
   local orb2RestX = 16.5 + math_cos(tFrame * 0.07 + math_pi) * 1.4
   local orb2RestY = -9.6 + bob + math_sin(tFrame * 0.08 + math_pi) * 2.0
   local orb2X = orb2RestX + (tipX - 2.0 - orb2RestX) * anim.orbPull
@@ -1060,12 +1083,10 @@ function M.draw(charDef, state, opts)
   local o2Angle = isDashing and math_pi or (isMoving and (math_pi * 0.82) or (-math_pi * 0.5 + math_sin(tFrame * 0.15 + 2) * 0.30))
   drawPyrosphere(orb2X, orb2Y, o2TailLen, o2Angle, 12, tFrame, orbGlow, flameMid, orbCore, 3.6, 2.1, 0.22)
 
-  -- 9. Articulated Front Arm + Unified Side-Held / Casting Storm Staff + Gripping Hand
-  local fsx, fsy = torsoToWorld(bodyShiftX, 0, bodyTilt, 5.8, -2.5 + bob)
-  drawIgnisArm(fsx, fsy, anim.handX, anim.handY + bob, robeDark, robeBase, robeHigh, robeIn, goldTrim, goldLight)
+  drawIgnisForearm(ex, ey, fhx, fhy, robeDark, robeBase, robeHigh, robeIn, goldTrim, goldLight)
 
   vg.push()
-  vg.translate(anim.handX, anim.handY + bob)
+  vg.translate(fhx, fhy)
   vg.rotate(anim.staffAngle)
   M.drawStaff(cCol, isEvolved, tFrame, anim.castCharge, isDetailed)
   -- Gripping hand wrapped over the crimson-gold grip at (0, 0)
@@ -1073,11 +1094,11 @@ function M.draw(charDef, state, opts)
   vg.fillRect(-1.85, -1.25, 3.7, 2.5)
   vg.setFillColor(skinShadow)
   vg.fillRect(-1.85, 0.55, 3.7, 0.7)
-  vg.setStrokeColor(robeDark)
+  vg.setStrokeColor("#9c6d5a")
   vg.setLineWidth(0.35)
   vg.beginPath()
-  vg.moveTo(-0.6, -1.1); vg.lineTo(-0.6, 1.1)
-  vg.moveTo(0.6, -1.1); vg.lineTo(0.6, 1.1)
+  vg.moveTo(-1.55, -0.35); vg.lineTo(1.55, -0.35)
+  vg.moveTo(-1.55, 0.45); vg.lineTo(1.55, 0.45)
   vg.stroke()
   vg.pop()
 
