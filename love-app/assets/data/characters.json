@@ -91,11 +91,11 @@
       "desc": "Canaliza e dispara esferas concentradas de puro plasma ígneo com alta taxa de cadência e impacto."
     },
     "skill": {
-      "name": "Passo Ígneo",
-      "cooldown": "6s",
-      "desc": "Avanço ígneo com imunidade: deixa uma pós-imagem térmica e fendas em combustão, encerrando com uma onda de fogo, fumaça e brasas."
+      "name": "Julgamento Solar",
+      "cooldown": "7.5s",
+      "desc": "Abre asas de fogo de fênix com empurrão 360° e dispara um feixe solar contínuo travado no Chefe ou na maior concentração de monstros, movendo-se 60% mais devagar."
     },
-    "desc": "Passiva: Críticos aplicam queimadura residual.<br><b>Arma Inicial: Cajado da Tormenta</b> (Canaliza e dispara esferas concentradas de poder mágico ígneo).<br><b>Poder: Passo Ígneo</b> (Dash veloz com rastro contínuo de fogo e fantasmas térmicos, atravessando inimigos com imunidade).",
+    "desc": "Passiva: Críticos aplicam queimadura residual.<br><b>Arma Inicial: Cajado da Tormenta</b> (Canaliza e dispara esferas concentradas de poder mágico ígneo).<br><b>Poder: Julgamento Solar</b> (Asas de fogo de fênix com empurrão 360° e feixe solar contínuo travado no Chefe ou horda mais densa, com 60% menos velocidade).",
     "color": {
       "robe": "#19141e",
       "robeDark": "#0f0c13",
@@ -142,7 +142,7 @@
       "magnet": 90,
       "attackCooldown": 28,
       "critChance": 0.28,
-      "skillCooldownMax": 360,
+      "skillCooldownMax": 450,
       "knockbackReceived": 1,
       "knockbackDealt": 2
     }

@@ -155,6 +155,9 @@ function M.renderHeroModel(heroKey, state, charDefOverride)
   heroOptions.isCasting = isCasting
   heroOptions.staffCastTimer = staffCastTimer
   heroOptions.castProgress = state.castProgress
+  heroOptions.ignisBeamTimer = state.ignisBeamTimer or 0
+  heroOptions.ignisBeamMax = state.ignisBeamMax
+  heroOptions.ignisBeamAngle = state.ignisBeamAngle or 0
   heroOptions.isPhasing = isPhasing
   heroOptions.isAttacking = isAttacking
   heroOptions.invisTimer = invisTimer

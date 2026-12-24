@@ -372,6 +372,9 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   hs.ignisDashDuration = (isIntro or deadOrDying) and 0 or (player.ignisDashDuration or 0)
   hs.ignisDashVx = player.ignisDashVx
   hs.ignisDashVy = player.ignisDashVy
+  hs.ignisBeamTimer = (isIntro or deadOrDying) and 0 or (player.ignisBeamTimer or 0)
+  hs.ignisBeamMax = player.ignisBeamMax
+  hs.ignisBeamAngle = player.ignisBeamAngle or 0
   hs.staffCastTimer = (isIntro or deadOrDying) and 0 or (player.staffCastTimer or 0)
   hs.isPhasing = (isIntro or deadOrDying) and false or (not not player.isPhasing)
   hs.evolvedPotion = player.evolvedPotion
@@ -409,7 +412,7 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
 
   local isRoaring = heroKey == "BARBARIAN" and (player.berserkTimer or 0) > (kragdorUlt.CFG.duration - kragdorUlt.CFG.poseDuration)
   local isHolyCharge = heroKey == "KNIGHT" and (player.dashDuration or 0) > 0
-  local isFireStep = heroKey == "MAGE" and (player.ignisDashDuration or 0) > 0
+  local isFireStep = heroKey == "MAGE" and ((player.ignisDashDuration or 0) > 0 or (player.ignisBeamTimer or 0) > 0)
   local isInvulnBlink = (not isIntro) and (not deadOrDying) and (not isRoaring) and (not isHolyCharge) and (not isFireStep)
     and ((player.iFrames or 0) > 0) and (math_floor(player.iFrames / 4) % 2 == 0)
 

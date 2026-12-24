@@ -2064,7 +2064,7 @@ local function runUnitAssertions()
 
         local ult = { x = 100, y = 100, scale = sc, facing = 1, tFrame = 30, radius = 14 }
         if hk == "KNIGHT" then ult.dashDuration = 14; ult.dashVx = 16; ult.dashVy = 0; ult.isDashing = true
-        elseif hk == "MAGE" then ult.ignisDashDuration = 12; ult.ignisDashVx = 15.5; ult.ignisDashVy = 0; ult.isDashing = true
+        elseif hk == "MAGE" then ult.ignisBeamTimer = 108; ult.ignisBeamMax = 144; ult.ignisBeamAngle = 0
         elseif hk == "ROGUE" then ult.invisTimer = 120; ult.isPhasing = true
         elseif hk == "BARBARIAN" then ult.berserkTimer = 220; ult.isBerserk = true
         elseif hk == "ALCHEMIST" then ult.alchemistSkillTimer = 200; ult.isAlchemistSkill = true end
@@ -3630,11 +3630,15 @@ local function runUnitAssertions()
     playerMod.reset("MAGE")
     sp2 = playerMod.player
     sp2.facing = 1
-    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, {}, ultEnemies), "Ignis ULT failed")
-    local iDashAng = math.atan2(sp2.ignisDashVy, sp2.ignisDashVx)
-    local iDiff = math.abs(iDashAng - clusterAng)
+    assert(playerMod.triggerSkill({ cursorX = 999, cursorY = 100 }, mockCam, { x = 1, y = 0 }, nil, {}, ultEnemies), "Ignis ULT failed")
+    local iBeamAng = sp2.ignisBeamAngle
+    local iDiff = math.abs(iBeamAng - clusterAng)
     if iDiff > math.pi then iDiff = TAU - iDiff end
-    assert(iDiff < 0.35 and sp2.facing == -1, "Ignis stationary ULT missed densest corridor, ang=" .. tostring(iDashAng))
+    assert(iDiff < 0.35 and sp2.facing == -1, "Ignis Julgamento Solar must ignore mouse/WASD and lock densest horde, ang=" .. tostring(iBeamAng))
+    assert(sp2.ignisBeamTimer == ignisUlt.CFG.totalDuration and sp2.ignisPhoenixPushPending == true, "Ignis ULT initializes beam & 360 push")
+    playerMod.update(1.0, { x = 1, y = 0 }, nil, nil, nil, nil, nil, nil)
+    assert(math.abs(sp2.speed - sp2.baseSpeed * ignisUlt.CFG.moveSpeedMult) < 0.01, "Ignis speed must be 0.40x during Julgamento Solar")
+    assert(math.abs(sp2.ignisBeamAngle - iBeamAng) < 1e-4 and sp2.facing == -1, "Ignis beam angle and facing stay locked while strafing")
 
     -- 10. Priority 4: Stationary with no targetable enemies falls back to player.facing
     playerMod.reset("KNIGHT")
@@ -3696,12 +3700,21 @@ local function runUnitAssertions()
 
     playerMod.reset("MAGE")
     sp2 = playerMod.player
-    sp2.facing = 1
-    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, {}, bossUltEnemies), "Ignis boss-battle ULT failed")
-    local ibAng = math.atan2(sp2.ignisDashVy, sp2.ignisDashVx)
-    local ibDiff = math.abs(ibAng - hordeAng)
+    sp2.facing = -1
+    assert(playerMod.triggerSkill({ cursorX = 0, cursorY = 0 }, mockCam, { x = -1, y = 0 }, nil, {}, bossUltEnemies), "Ignis boss-battle ULT failed")
+    local ibAng = sp2.ignisBeamAngle
+    local ibDiff = math.abs(ibAng - expectedBossAng)
     if ibDiff > math.pi then ibDiff = TAU - ibDiff end
-    assert(ibDiff < 0.35, "Ignis ULT should still target densest horde cluster, ang=" .. tostring(ibAng))
+    assert(ibDiff < 0.05 and sp2.facing == 1, "Ignis ULT must always focus active Boss ignoring mouse/WASD/horde, ang=" .. tostring(ibAng))
+
+    playerMod.reset("MAGE")
+    sp2 = playerMod.player
+    sp2.facing = 1
+    assert(playerMod.triggerSkill({ ignoreCursor = true }, mockCam, zeroInput, nil, {}, dashBossEnemies), "Ignis untargetable boss ULT failed")
+    local idbAng = sp2.ignisBeamAngle
+    local idbDiff = math.abs(idbAng - hordeAng)
+    if idbDiff > math.pi then idbDiff = TAU - idbDiff end
+    assert(idbDiff < 0.35, "Ignis ULT must fall back to densest horde when Boss is untargetable, ang=" .. tostring(idbAng))
 
     groundCracks.clearGroundCraters()
     ignisUlt.clearIgnisStepEffects()
@@ -5824,6 +5837,9 @@ local function drawWorldScene()
   -- Stage C: Emissive & Combat Readability Layer (un-dimmed above lighting)
   vg.reset()
   ignisUlt.drawIgnisStepAir(vLeft, vRight, vTop, vBottom)
+  if not isDying and not cam.matchIntro.active then
+    ignisUlt.drawActiveSolarBeam(p, tFrame)
+  end
   kaelUlt.drawKaelPhaseAir(vLeft, vRight, vTop, vBottom)
 
   if world then
@@ -6081,12 +6097,17 @@ local function drawQaHeroesSheet()
         elseif heroKey == "ALCHEMIST" then st.potionThrowTimer = 10; st.isThrowing = true end
       elseif pose == "ULT" then
         if heroKey == "KNIGHT" then rolandUlt.drawRolandShockwave(cx, cy + 14, 9, 76); st.dashDuration = 14; st.dashVx = 16; st.dashVy = 0; st.isDashing = true
-        elseif heroKey == "MAGE" then ignisUlt.drawIgnisHeatRing(cx, cy + 16, 12, true); ignisUlt.drawIgnisFlame(cx - 28, cy + 10, 12, 32, 0.2, "#f39c12"); st.ignisDashDuration = 12; st.ignisDashVx = 15.5; st.ignisDashVy = 0; st.isDashing = true
+        elseif heroKey == "MAGE" then ignisUlt.drawIgnisHeatRing(cx, cy + 16, 12, true); st.ignisBeamTimer = 108; st.ignisBeamMax = 144; st.ignisBeamAngle = 0
         elseif heroKey == "ROGUE" then st.invisTimer = 120; st.isPhasing = true
         elseif heroKey == "BARBARIAN" then kragdorUlt.drawRoar(cx, cy, 12, 105); st.berserkTimer = 220; st.isBerserk = true
         elseif heroKey == "ALCHEMIST" then st.alchemistSkillTimer = 200; st.isAlchemistSkill = true end
       end
       heroIndex.renderHeroModel(heroKey, st)
+      if pose == "ULT" and heroKey == "MAGE" then
+        love.graphics.setScissor((col - 1) * colW, (row - 1) * rowH, colW, rowH)
+        ignisUlt.drawSolarBeam(cx + 17.2 * 2.8, cy - 18.8 * 2.8, 0, colW * 0.45, 16, 1.0, 30, false)
+        love.graphics.setScissor()
+      end
       love.graphics.setShader()
       local labelKey = heroKey .. "_" .. pose
       local txt = sheetLabels[labelKey]
@@ -6657,7 +6678,7 @@ function love.draw()
         love.graphics.pop()
       end
 
-      -- Q1 (TL): Ignis Passo Igneo (drawIgnisStepGround ABOVE residual puddles) + Roland Charge Trail & Shockwave
+      -- Q1 (TL): Ignis Julgamento Solar (Phoenix Wings + Solar Beam + ground embers) + Roland Charge Trail & Shockwave
       drawV8Panel(2, 2, hw - 4, hh - 4, function(qCam)
         local mockW = {
           acidPuddles = {
@@ -6669,7 +6690,9 @@ function love.draw()
         vg.reset()
         groundCracks.drawGroundCraters(-200, 200, -120, 120)
         groundCracks.drawIgnisStepGround(-200, 200, -120, 120)
-        heroIndex.renderHeroModel("MAGE", { x = -20, y = 10, scale = 1.45, facing = 1, tFrame = 45, ignisDashDuration = 12, ignisDashVx = 15.5, ignisDashVy = 0, isDashing = true })
+        local ignisMock = { x = -110, y = 10, scale = 1.45, facing = 1, tFrame = 45, ignisBeamTimer = 108, ignisBeamMax = 144, ignisBeamAngle = -0.28 }
+        heroIndex.renderHeroModel("MAGE", ignisMock)
+        ignisUlt.drawActiveSolarBeam(ignisMock, 45)
         heroIndex.renderHeroModel("KNIGHT", { x = 90, y = 12, scale = 1.45, facing = 1, tFrame = 45, dashDuration = 12, dashVx = 16, dashVy = 0, isDashing = true })
         ignisUlt.drawIgnisStepAir(-200, 200, -120, 120)
       end)
@@ -6733,7 +6756,7 @@ function love.draw()
       love.graphics.setScissor()
       vg.reset()
       local badges = {
-        { x = 10, y = 10, lbl = "IGNIS PASSO IGNEO (GROUND > POCAS) + ROLAND" },
+        { x = 10, y = 10, lbl = "IGNIS JULGAMENTO SOLAR (ASAS + FEIXE) + ROLAND" },
         { x = hw + 10, y = 10, lbl = "KAEL MANTO + FISSURAS IMPACTO + ECOS" },
         { x = 10, y = hh + 10, lbl = "KRAGDOR RUGIDO + DRAWAFFLICTION (GARRAS/SELO)" },
         { x = hw + 10, y = hh + 10, lbl = "VALERIA REAGENTE + EFERVESCENCIA ROXA R=24" },

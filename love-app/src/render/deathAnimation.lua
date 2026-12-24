@@ -184,6 +184,7 @@ function M.start(world, player, cam, audioMod, onComplete)
   player.iFrames = 0
   player.dashDuration = 0
   player.ignisDashDuration = 0
+  player.ignisBeamTimer = 0
   player.isPhasing = false
   player.invisTimer = 0
   player.berserkTimer = 0

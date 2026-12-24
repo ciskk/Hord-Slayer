@@ -34,6 +34,8 @@ local HERO_LIGHTS = {
   BARBARIAN = { 1.00, 0.62, 0.34, 228, 0.62 },
 }
 
+local BEAM_LIGHT_FRACS = { 0.20, 0.46, 0.72, 0.96 }
+
 local BOSS_LIGHTS = {
   [1] = { 0.96, 0.24, 0.36, 290, 0.72 },
   [2] = { 1.00, 0.52, 0.16, 310, 0.78 },
@@ -295,6 +297,20 @@ local function collectLights(world, player, cam, fc)
     end
     if (player.dashDuration or 0) > 0 then
       hRad = hRad + 48; hInt = hInt + 0.20
+    elseif (player.ignisBeamTimer or 0) > 0 then
+      hRad = hRad + 78; hInt = hInt + 0.34; hr, hg, hb = 1.0, 0.62, 0.22
+      local maxT = player.ignisBeamMax or 144
+      local age = maxT - player.ignisBeamTimer
+      if age >= 14 and age < (maxT - 10) then
+        local ang = player.ignisBeamAngle or 0
+        local ca, sa = cos(ang), sin(ang)
+        local ox = player.x + ca * 16
+        local oy = player.y - 16 + sa * 12
+        for fi = 1, #BEAM_LIGHT_FRACS do
+          local frac = BEAM_LIGHT_FRACS[fi]
+          pushLight(ox + ca * (540 * frac), oy + sa * (540 * frac), 118, 1.0, 0.68, 0.28, 0.42 * heroVis)
+        end
+      end
     elseif (player.ignisDashDuration or 0) > 0 then
       hRad = hRad + 65; hInt = hInt + 0.28; hr, hg, hb = 1.0, 0.56, 0.18
     elseif (player.berserkTimer or 0) > 0 then

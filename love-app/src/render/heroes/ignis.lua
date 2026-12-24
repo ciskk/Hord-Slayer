@@ -432,14 +432,20 @@ local function drawIgnisArm(sx, sy, hx, hy, robeDark, robeBase, robeHigh, robeIn
   end
 end
 
-local function evalIgnisCast(opts, isCasting, isDashing, isMoving, walkCycle, tFrame, out)
+local function evalIgnisCast(opts, state, isCasting, isDashing, isMoving, walkCycle, tFrame, out)
   out = out or animOut
+  local beamTimer = opts.ignisBeamTimer or (state and state.ignisBeamTimer) or 0
+  local beamMax = opts.ignisBeamMax or (state and state.ignisBeamMax) or ignisUlt.CFG.totalDuration
+  local beamAngle = opts.ignisBeamAngle or (state and state.ignisBeamAngle) or 0
+  local isBeaming = beamTimer > 0
   local castP = -1
-  if opts.castProgress ~= nil then
-    castP = clamp(opts.castProgress, 0, 1)
-  elseif isCasting then
-    local norm = clamp((opts.staffCastTimer or 10) / 11, 0, 1)
-    castP = 0.36 + (1 - norm) * 0.64
+  if not isBeaming then
+    if opts.castProgress ~= nil then
+      castP = clamp(opts.castProgress, 0, 1)
+    elseif isCasting then
+      local norm = clamp((opts.staffCastTimer or 10) / 11, 0, 1)
+      castP = 0.36 + (1 - norm) * 0.64
+    end
   end
 
   local handX = 8.0
@@ -452,7 +458,35 @@ local function evalIgnisCast(opts, isCasting, isDashing, isMoving, walkCycle, tF
   local muzzleFlash = 0
   local dashSkew = 0
 
-  if isDashing and castP < 0 then
+  if isBeaming then
+    local age = beamMax - beamTimer
+    local facing = opts.facing or (state and state.facing) or 1
+    local aimLocal = (facing >= 0) and beamAngle or (math_pi - beamAngle)
+    while aimLocal < -math_pi do aimLocal = aimLocal + TAU end
+    while aimLocal > math_pi do aimLocal = aimLocal - TAU end
+    aimLocal = clamp(aimLocal, -1.05, 1.05)
+
+    if age < ignisUlt.CFG.ignitionFrames then
+      local p = age / ignisUlt.CFG.ignitionFrames
+      local e = 1 - (1 - p) ^ 2
+      handX = 8.0 + (6.5 - 8.0) * e
+      handY = 2.4 + (-3.0 - 2.4) * e
+      staffAngle = 0.07 + (-0.22 - 0.07) * e
+      bodyTilt = -0.09 * e
+      bodyShiftX = -0.8 * e
+      castCharge = 0.5 + 0.35 * e
+      orbPull = 0.85 * e
+    else
+      handX = 11.2
+      handY = -3.2 + math_sin(aimLocal) * 2.5
+      staffAngle = 0.38 + aimLocal * 0.35
+      bodyTilt = -0.07 + math_sin(tFrame * 0.65) * 0.015
+      bodyShiftX = -1.2
+      castCharge = 1.0
+      orbPull = 0.90
+      muzzleFlash = 0.85
+    end
+  elseif isDashing and castP < 0 then
     dashSkew = -0.14
     bodyTilt = 0.12
     bodyShiftX = 1.0
@@ -553,18 +587,30 @@ function M.draw(charDef, state, opts)
   local isDetailed = scale >= 1.5
   local obsidianSilk = mat.skinGradient(-12, bob, 22, 12, robeDark, robeBase, robeHigh)
 
-  local anim = evalIgnisCast(opts, isCasting, isDashing, isMoving, walkCycle, tFrame, animOut)
+  local beamTimer = opts.ignisBeamTimer or state.ignisBeamTimer or 0
+  local beamMax = opts.ignisBeamMax or state.ignisBeamMax or ignisUlt.CFG.totalDuration
+  local isBeaming = beamTimer > 0
+  local beamAge = beamMax - beamTimer
+
+  local anim = evalIgnisCast(opts, state, isCasting, isDashing, isMoving, walkCycle, tFrame, animOut)
   local bodyTilt = anim.bodyTilt
   local bodyShiftX = anim.bodyShiftX
   local useUpperTransform = (bodyTilt ~= 0 or bodyShiftX ~= 0)
 
-  if isDashing then
+  if isBeaming then
+    capeWave = capeWave + 6.5
+  elseif isDashing then
     capeWave = capeWave + 5.5
   elseif anim.muzzleFlash > 0.05 then
     capeWave = capeWave + anim.muzzleFlash * 2.8
   end
 
   local tipX, tipY = staffLocalToWorld(anim.handX, anim.handY + bob, anim.staffAngle, 0, STAFF_CORE_Y)
+
+  -- Phoenix Flame Wings unfurling behind Ignis during Julgamento Solar
+  if isBeaming then
+    ignisUlt.drawPhoenixWings(beamAge, beamMax, bob, tFrame)
+  end
 
   -- Heat compression shell during Passo Igneo dash
   if isDashing then

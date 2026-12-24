@@ -191,7 +191,7 @@ local ICONIC_COMBAT_FRAME = {
 }
 local ICONIC_SKILL_AGE = {
   KNIGHT = 12,
-  MAGE = 30,
+  MAGE = 36,
   ROGUE = 28,
   BARBARIAN = 18,
   ALCHEMIST = 24
@@ -207,7 +207,7 @@ end
 local function getSkillDuration(hk)
   if hk == "ALCHEMIST" then return valeriaUlt.VALERIA_ULT_VISUAL_DURATION + 36 end
   if hk == "ROGUE" then return kaelUlt.KAEL_ULT.duration + 36 end
-  if hk == "MAGE" then return 100 end
+  if hk == "MAGE" then return ignisUlt.CFG.totalDuration + 24 end
   return kragdorUlt.CFG.duration + 36
 end
 
@@ -602,9 +602,6 @@ local function drawSimpleHeroShadow(cx, cy, heroKey, facing, heroScale, pose, sk
   local bob = isCombat and 0 or (math_sin(t * 0.05) * 0.8)
 
   local originX = cx
-  if isSkill and heroKey == "MAGE" then
-    originX = cx + facing * (-9 + math_min(1, (skillAge % 100) / 22) * 18) * heroScale
-  end
   local originY = cy + breathBob
 
   local m = HERO_FOOT_METRICS[heroKey] or HERO_FOOT_METRICS.KNIGHT
@@ -983,9 +980,6 @@ local function populateAndDrawHero(heroKey, x, y, facing, heroScale, pose, atkT,
   local knightProg = isKnightSwing and math_max(0, math_min(1, atkT / 46)) or -1
 
   local hx = x
-  if isSkill and heroKey == "MAGE" then
-    hx = x + facing * (-9 + math_min(1, (skillAge % 100) / 22) * 18) * heroScale
-  end
   local hy = y + breathBob + (offsetY or 0) * heroScale
 
   heroAnimState.x = 0
@@ -1000,12 +994,15 @@ local function populateAndDrawHero(heroKey, x, y, facing, heroScale, pose, atkT,
   heroAnimState.radius = math_floor(heroScale * 4.2 + 0.5)
   heroAnimState.showShadow = false
 
-  heroAnimState.isDashing = isSkill and (heroKey == "KNIGHT" or (heroKey == "MAGE" and (skillAge % 100) < 22))
+  heroAnimState.isDashing = isSkill and (heroKey == "KNIGHT")
   heroAnimState.isRetaliating = isSkill and (heroKey == "KNIGHT")
   heroAnimState.dashDuration = (isSkill and heroKey == "KNIGHT") and 12 or 0
-  heroAnimState.ignisDashDuration = (isSkill and heroKey == "MAGE" and (skillAge % 100) < 22) and 12 or 0
+  heroAnimState.ignisDashDuration = 0
   heroAnimState.ignisDashVx = facing * 15.5
   heroAnimState.ignisDashVy = 0
+  heroAnimState.ignisBeamTimer = (isSkill and heroKey == "MAGE" and skillAge < ignisUlt.CFG.totalDuration) and (ignisUlt.CFG.totalDuration - skillAge) or 0
+  heroAnimState.ignisBeamMax = ignisUlt.CFG.totalDuration
+  heroAnimState.ignisBeamAngle = (facing >= 0) and 0 or math_pi
   heroAnimState.isHammerAttacking = isKnightSwing
   heroAnimState.hammerProgress = knightProg
   heroAnimState.isBerserk = (berserk > 0)
@@ -1173,25 +1170,17 @@ function M.draw(x, y, w, h, opts)
           kragdorUlt.drawRoar(drawX, drawY, skillAge, roarR)
           vg.pop()
         elseif activeHero == "MAGE" then
-          local age = skillAge % 100
+          local age = skillAge
           vg.push()
           vg.setIdentity()
           vg.translate(drawX, drawY)
           vg.scale(scaledHero, scaledHero)
-          local origin = -facing * 9
-          local arrival = facing * 9
-          vg.push(); vg.translate(origin, 12); vg.scale(0.5, 0.5); ignisUlt.drawIgnisHeatRing(0, 0, age, false); vg.pop()
-          ignisUlt.drawIgnisStepBurst(origin, 0, age, false, facing)
-          if age >= 22 then
-            vg.push(); vg.translate(arrival, 12); vg.scale(0.5, 0.5); ignisUlt.drawIgnisHeatRing(0, 0, age - 22, true); vg.pop()
-            vg.push(); vg.translate(arrival, 0); vg.scale(0.65, 0.65); ignisUlt.drawIgnisStepBurst(0, 0, age - 22, true, facing); vg.pop()
-          end
-          if age < 68 then
-            vg.mulAlpha(math_min(1, (68 - age) / 24))
-            for i = 0, 3 do
-              if age < i * 5 then break end
-              ignisUlt.drawIgnisFlame(origin + facing * i * 6, 14, 3, 6 + math_sin(age * 0.2 + i) * 2, math_sin(age * 0.3 + i), "#ffad54")
-            end
+          vg.push(); vg.translate(0, 13); vg.scale(0.62, 0.62); ignisUlt.drawIgnisHeatRing(0, 0, age, true); vg.pop()
+          if age < 54 then
+            vg.mulAlpha(math_min(1, (54 - age) / 18) * 0.65)
+            vg.setStrokeColor("#ff9d4d")
+            vg.setLineWidth(1.0)
+            vg.strokeEllipse(0, 13, 18 + age * 0.35, 6.2 + age * 0.12, 0, 26)
           end
           vg.pop()
         elseif activeHero == "ROGUE" then
@@ -1225,7 +1214,20 @@ function M.draw(x, y, w, h, opts)
       populateAndDrawHero(activeHero, drawX, drawY, facing, scaledHero, effectivePose, atkT, skillAge, t, 1.0, 1, 1, 0)
 
       -- Weapon / Orbital Axe front-layer previews
-      if activeHero == "BARBARIAN" and effectivePose ~= "idle" then
+      if activeHero == "MAGE" and effectivePose == "skill" and skillAge >= ignisUlt.CFG.ignitionFrames and skillAge < ignisUlt.CFG.totalDuration then
+        local fireAge = skillAge - ignisUlt.CFG.ignitionFrames
+        local openScale = (fireAge < 5) and (0.2 + (fireAge / 5) * 0.95)
+          or ((skillAge > ignisUlt.CFG.totalDuration - ignisUlt.CFG.fadeFrames) and math_max(0, (ignisUlt.CFG.totalDuration - skillAge) / ignisUlt.CFG.fadeFrames) or 1.0)
+        local breathBob = math_sin(t * 0.06) * 2.8
+        local bx = drawX + facing * 17.2 * scaledHero
+        local by = drawY + breathBob - 18.8 * scaledHero
+        local beamLen = math_max(w * 0.60, 48 * scaledHero)
+        local beamHW = math_max(10, 6.2 * scaledHero)
+        vg.push()
+        vg.setIdentity()
+        ignisUlt.drawSolarBeam(bx, by, (facing >= 0) and 0 or math_pi, beamLen, beamHW, openScale, t, false)
+        vg.pop()
+      elseif activeHero == "BARBARIAN" and effectivePose ~= "idle" then
         -- CRITICAL: kragdorAxes.draw uses love.graphics.draw for sprites, so pass screen-space coords with identity!
         local bobFactor = (effectivePose == "combat") and 1.2 or 1.0
         local breathBob = math_sin(t * 0.06) * 2.8 * bobFactor

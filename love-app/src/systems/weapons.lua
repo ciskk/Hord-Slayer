@@ -3,6 +3,7 @@
 
 local groundCracks = require("src.render.groundCracks")
 local kragdorUlt = require("src.render.kragdorUlt")
+local ignisUlt = require("src.render.ignisUlt")
 local arenaObstacles = require("src.world.arenaObstacles")
 
 local M = {}
@@ -356,7 +357,7 @@ function M.fireWeapons(world, player, playerMod, dt60, audioMod, cam, combat, on
     end
 
     if w.timer >= cd then
-      if w.type == "AXE" or not hasEnemies then
+      if w.type == "AXE" or not hasEnemies or (w.type == "STAFF" and (player.ignisBeamTimer or 0) > 0) then
         w.timer = cd
       else
         local range = 320
@@ -376,7 +377,7 @@ function M.fireWeapons(world, player, playerMod, dt60, audioMod, cam, combat, on
           w.timer = 0
           local aimAng = atan2(target.y - player.y, target.x - player.x)
 
-          if (w.type == "HAMMER" or w.type == "STAFF") and (player.dashDuration or 0) <= 0 and (player.ignisDashDuration or 0) <= 0 then
+          if (w.type == "HAMMER" or w.type == "STAFF") and (player.dashDuration or 0) <= 0 and (player.ignisBeamTimer or 0) <= 0 then
             player.facing = (target.x >= player.x) and 1 or -1
           end
 
@@ -606,26 +607,116 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
     end
   end
 
-  -- Ignis Flame Dash 85px fiery end detonation
-  if player.ignisDashEndBlastNow then
-    player.ignisDashEndBlastNow = false
-    local blastR = 85
-    local iBuf, iN = world.grid:getNeighborIndices(player.x, player.y, blastR + 28)
+  -- Ignis Julgamento Solar: 360° Phoenix Push on activation
+  if player.ignisPhoenixPushPending then
+    player.ignisPhoenixPushPending = false
+    local pushR = ignisUlt.CFG.pushRadius
+    local iBuf, iN = world.grid:getNeighborIndices(player.x, player.y, pushR + 30)
     for k = 1, iN do
       local e = world.enemies[iBuf[k]]
-      if e and not e.dead and e.hp > 0 and e.isTargetable ~= false then
+      if isValidTarget(e) then
         local dx = e.x - player.x
         local dy = e.y - player.y
-        if dx * dx + dy * dy <= (blastR + (e.radius or 12))^2 then
+        local er = e.radius or 12
+        if dx * dx + dy * dy <= (pushR + er) * (pushR + er) then
           local d = max(1, sqrt(dx * dx + dy * dy))
           combat.applyFireBurn(e, 180, player.damage * 0.50, true)
-          combat.applyEnemyDamage(world, player, e, player.damage * 2.2, 12, dx / d, dy / d, true, audioMod, "ULT", onDeathFn)
+          if not e.isBoss then
+            e.stunTimer = max(e.stunTimer or 0, 18)
+          end
+          combat.applyEnemyDamage(world, player, e, player.damage * 1.2, e.isBoss and 0 or 18, dx / d, dy / d, true, audioMod, "ULT", onDeathFn)
+        end
+      end
+    end
+    local ebList = world.enemyBullets
+    if ebList then
+      local prSq = pushR * pushR
+      for i = #ebList, 1, -1 do
+        local b = ebList[i]
+        if b and not b.isBoss then
+          local dx, dy = b.x - player.x, b.y - player.y
+          if dx * dx + dy * dy <= prSq then
+            combat.addHitParticles(world, b.x, b.y, "#ffad54", 4)
+            table.remove(ebList, i)
+          end
         end
       end
     end
     combat.addHitParticles(world, player.x, player.y, "#ff7f50", 14)
+    combat.addHitParticles(world, player.x, player.y, "#ffd166", 10)
     if world.pulseRings then
-      world.pulseRings[#world.pulseRings + 1] = { x = player.x, y = player.y, radius = blastR, life = 24, maxLife = 24, color = "#ff7f50" }
+      world.pulseRings[#world.pulseRings + 1] = { x = player.x, y = player.y, radius = pushR, life = 22, maxLife = 22, color = "#ff7f50" }
+    end
+  end
+
+  -- Ignis Julgamento Solar: sustained continuous Solar Plasma Beam
+  if (player.ignisBeamTimer or 0) > 0 then
+    local cfg = ignisUlt.CFG
+    local maxT = player.ignisBeamMax or cfg.totalDuration
+    local age = maxT - player.ignisBeamTimer
+    if age >= cfg.ignitionFrames and age < (maxT - cfg.fadeFrames) then
+      if player.ignisBeamFireSfxPending then
+        player.ignisBeamFireSfxPending = false
+        if audioMod and audioMod.play then audioMod.play("boss") end
+      end
+
+      local ang = player.ignisBeamAngle or 0
+      local ca, sa = cos(ang), sin(ang)
+      local bx0 = player.x + ca * 16
+      local by0 = player.y - 16 + sa * 12
+      local bx1 = bx0 + ca * cfg.beamLength
+      local by1 = by0 + sa * cfg.beamLength
+      local halfW = cfg.beamHalfWidth
+
+      -- Continuous enemy bullet vaporization inside beam corridor
+      local ebList = world.enemyBullets
+      if ebList then
+        for i = #ebList, 1, -1 do
+          local b = ebList[i]
+          if b and not b.isBoss then
+            local dSeg = distToSegment(b.x, b.y, bx0, by0, bx1, by1)
+            if dSeg <= halfW + (b.radius or 6) then
+              combat.addHitParticles(world, b.x, b.y, "#ffd166", 3)
+              table.remove(ebList, i)
+            end
+          end
+        end
+      end
+
+      -- Ground scorch embers deposited periodically along the beam
+      player.ignisBeamTrailTimer = (player.ignisBeamTrailTimer or 0) - dt60
+      if player.ignisBeamTrailTimer <= 0 then
+        player.ignisBeamTrailTimer = 18
+        ignisUlt.addBeamScorchMark(bx0 + ca * (cfg.beamLength * 0.22), by0 + sa * (cfg.beamLength * 0.22), ang)
+        ignisUlt.addBeamScorchMark(bx0 + ca * (cfg.beamLength * 0.52), by0 + sa * (cfg.beamLength * 0.52), ang)
+        ignisUlt.addBeamScorchMark(bx0 + ca * (cfg.beamLength * 0.80), by0 + sa * (cfg.beamLength * 0.80), ang)
+      end
+
+      -- Rapid damage & burn ticks
+      player.ignisBeamTickTimer = (player.ignisBeamTickTimer or 0) - dt60
+      if player.ignisBeamTickTimer <= 0 then
+        player.ignisBeamTickTimer = cfg.tickInterval
+        local hitAny = false
+        local critChance = min(1, (player.critChance or 0.28) + 0.25)
+        local enemies = world.enemies
+        for i = 1, #enemies do
+          local e = enemies[i]
+          if isValidTarget(e) then
+            local dSeg = distToSegment(e.x, e.y, bx0, by0, bx1, by1)
+            if dSeg <= halfW + (e.radius or 12) then
+              local burnMult = ((e.fireBurnTimer or 0) > 0) and 1.20 or 1.0
+              local isCrit = (player.kaelCritBuffTimer or 0) > 0 or random() < critChance
+              local dmg = player.damage * 0.72 * burnMult * (isCrit and (player.critMult or 1.5) or (player.nonCritDamageMult or 1.0))
+              combat.applyFireBurn(e, 180, player.damage * 0.55, isCrit)
+              combat.applyEnemyDamage(world, player, e, dmg, e.isBoss and 0 or 5.5, ca, sa, isCrit, audioMod, "ULT", onDeathFn)
+              hitAny = true
+            end
+          end
+        end
+        if hitAny and audioMod and audioMod.play then
+          audioMod.play("fire_hit")
+        end
+      end
     end
   end
 

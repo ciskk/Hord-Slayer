@@ -98,6 +98,11 @@ local player = {
   ignisFireTrailTimer = 0,
   ignisDashVx = 0,
   ignisDashVy = 0,
+  ignisBeamTimer = 0,
+  ignisBeamMax = 144,
+  ignisBeamAngle = 0,
+  ignisBeamTickTimer = 0,
+  ignisBeamTrailTimer = 0,
   axeCount = 0,
   axeSpinSpeed = 0.085,
   axeAngle = 0,
@@ -149,6 +154,8 @@ local player = {
   ignisDashEndBlastPending = false,
   ignisDashEndBlastNow = false,
   ignisDashSeq = 0,
+  ignisPhoenixPushPending = false,
+  ignisBeamFireSfxPending = false,
   tempShield = 0,
   tempShieldTimer = 0,
   isMoving = false,
@@ -433,7 +440,8 @@ end
 
 function M.isInUninterruptibleState(p)
   p = p or player
-  return (p.dashDuration or 0) > 0 or (p.ignisDashDuration or 0) > 0 or (p.invisTimer or 0) > 0
+  local beamOpening = (p.ignisBeamTimer or 0) > (ignisUlt.CFG.totalDuration - ignisUlt.CFG.ignitionFrames)
+  return (p.dashDuration or 0) > 0 or beamOpening or (p.invisTimer or 0) > 0
 end
 
 function M.getPauseEquipment(p)
@@ -616,6 +624,11 @@ function M.reset(heroKey, opts)
   player.ignisFireTrailTimer = 0
   player.ignisDashVx = 0
   player.ignisDashVy = 0
+  player.ignisBeamTimer = 0
+  player.ignisBeamMax = ignisUlt.CFG.totalDuration
+  player.ignisBeamAngle = 0
+  player.ignisBeamTickTimer = 0
+  player.ignisBeamTrailTimer = 0
   player.berserkTimer = 0
   player.roarOriginX = 0
   player.roarOriginY = 0
@@ -631,6 +644,8 @@ function M.reset(heroKey, opts)
   player.ignisDashEndBlastPending = false
   player.ignisDashEndBlastNow = false
   player.ignisDashSeq = 0
+  player.ignisPhoenixPushPending = false
+  player.ignisBeamFireSfxPending = false
   player.tempShield = 0
   player.tempShieldTimer = 0
   player.staffCastTimer = 0
@@ -1000,7 +1015,7 @@ local function isValidUltTarget(e)
   return true
 end
 
-function M.findDensestEnemyDirection(p, enemies, opts)
+function M.findDensestEnemyDirection(p, enemies, opts, corridorLen)
   if not enemies or #enemies == 0 or not p then return nil end
 
   local px, py = p.x, p.y
@@ -1083,7 +1098,7 @@ function M.findDensestEnemyDirection(p, enemies, opts)
     _densestCandidates[candCount] = math_atan2(n.dy, n.dx)
   end
 
-  local dashLen = 380
+  local dashLen = corridorLen or 380
   local bestAngle = nil
   local maxScore = -1
 
@@ -1205,21 +1220,39 @@ function M.triggerSkill(opts, cam, inputState, audioMod, bullets, enemies)
     if cam and cam.triggerShake then cam.triggerShake(9) end
 
   elseif selectedHeroKey == "MAGE" then
-    player.ignisDashDuration = 22
-    player.ignisFireTrailTimer = 0
-    player.ignisDashEndBlastPending = true
-    player.ignisDashSeq = (player.ignisDashSeq or 0) + 1
-    player.iFrames = 30
-    player.bossIFrames = 30
-    local moveAng = M.getAimDirection(opts, cam, inputState, enemies)
-    player.ignisDashVx = math_cos(moveAng) * 15.5
-    player.ignisDashVy = math_sin(moveAng) * 15.5
-    if math_abs(player.ignisDashVx) > 0.1 then
-      player.facing = (player.ignisDashVx >= 0) and 1 or -1
+    -- Zero-mouse aiming: ALWAYS lock onto active Boss, else densest mob corridor (ignoring cursor).
+    local enemyList = enemies or (opts and opts.enemies)
+    local beamAng = nil
+    if enemyList then
+      beamAng = M.findDensestEnemyDirection(player, enemyList, true, ignisUlt.CFG.beamLength)
     end
+    if beamAng == nil and inputState then
+      local ix, iy = inputState.x or 0, inputState.y or 0
+      if ix * ix + iy * iy > 0.0025 then
+        beamAng = math_atan2(iy, ix)
+      end
+    end
+    if beamAng == nil then
+      beamAng = (player.facing == -1) and math_pi or 0
+    end
+
+    player.ignisBeamTimer = ignisUlt.CFG.totalDuration
+    player.ignisBeamMax = ignisUlt.CFG.totalDuration
+    player.ignisBeamAngle = beamAng
+    player.ignisBeamTickTimer = 0
+    player.ignisBeamTrailTimer = 0
+    player.ignisPhoenixPushPending = true
+    player.ignisBeamFireSfxPending = true
+    player.ignisDashDuration = 0
+    player.iFrames = 26
+    player.bossIFrames = 26
+    if math_abs(math_cos(beamAng)) > 0.05 then
+      player.facing = (math_cos(beamAng) >= 0) and 1 or -1
+    end
+    safePlaySfx(audioMod, "charge")
     safePlaySfx(audioMod, "flame_dash")
-    if cam and cam.triggerShake then cam.triggerShake(9) end
-    ignisUlt.beginIgnisStep(player.x, player.y, player.facing)
+    if cam and cam.triggerShake then cam.triggerShake(8) end
+    ignisUlt.triggerPhoenixIgnition(player.x, player.y, player.facing)
 
   elseif selectedHeroKey == "ROGUE" then
     player.invisTimer = kaelUlt.KAEL_ULT.duration
@@ -1480,11 +1513,14 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
   if player.berserkTimer > 0 then currentSpeed = currentSpeed * 1.20 end
   if (player.soulSpeedBuffTimer or 0) > 0 then currentSpeed = currentSpeed * 1.20 end
   if (player.judgmentSlowTimer or 0) > 0 then currentSpeed = currentSpeed * 0.75 end
+  local isIgnisBeaming = (player.ignisBeamTimer or 0) > 0
+  if isIgnisBeaming then
+    currentSpeed = currentSpeed * ignisUlt.CFG.moveSpeedMult
+  end
   player.speed = currentSpeed
 
   local ix = inputState and inputState.x or 0
   local iy = inputState and inputState.y or 0
-  local wasIgnisDashing = player.ignisDashDuration > 0
   local wasKaelPhasing = (player.invisTimer > 0) or player.isPhasing
 
   if player.dashDuration > 0 then
@@ -1540,63 +1576,18 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
       groundCracks.addRolandShockwave(player.x, player.y + 10, 90)
     end
 
-  elseif player.ignisDashDuration > 0 then
-    player.ignisDashDuration = player.ignisDashDuration - dt60
-    local inputLen = math_sqrt(ix * ix + iy * iy)
-    if inputLen > 0.05 then
-      local targetAng = math_atan2(iy, ix)
-      local curAng = math_atan2(player.ignisDashVy or 0, player.ignisDashVx or 1)
-      local diff = targetAng - curAng
-      while diff < -math_pi do diff = diff + TAU end
-      while diff > math_pi do diff = diff - TAU end
-      local maxTurn = 0.52 * dt60
-      local turn = math_max(-maxTurn, math_min(maxTurn, diff))
-      local nextAng = curAng + turn
-      player.ignisDashVx = math_cos(nextAng) * 15.5
-      player.ignisDashVy = math_sin(nextAng) * 15.5
-      if math_abs(player.ignisDashVx) > 0.1 then
-        player.facing = (player.ignisDashVx >= 0) and 1 or -1
-      end
-    end
-
-    player.vx = player.ignisDashVx
-    player.vy = player.ignisDashVy
-    player.x = player.x + player.ignisDashVx * dt60
-    player.y = player.y + player.ignisDashVy * dt60
-    player.iFrames = math_max(player.iFrames, 8)
-
-    player.ignisFireTrailTimer = player.ignisFireTrailTimer - dt60
-    if player.ignisFireTrailTimer <= 0 then
-      player.ignisFireTrailTimer = 2 + (player.ignisFireTrailTimer % 2)
-      if acidPuddles then
-        acidPuddles[#acidPuddles + 1] = {
-          x = player.x,
-          y = player.y,
-          radius = 38,
-          life = 280,
-          maxLife = 280,
-          damage = math_max(12, player.damage * 0.55),
-          tickTimer = 0,
-          isIgnisStep = true,
-          isFire = true
-        }
-      end
-    end
-
-    if player.ignisDashDuration <= 0 then
-      if player.ignisDashEndBlastPending then
-        player.ignisDashEndBlastPending = false
-        player.ignisDashEndBlastNow = true
-      end
-      if cam and cam.triggerShake then cam.triggerShake(11) end
-      safePlaySfx(audioMod, "boss")
-    end
-
   else
+    if isIgnisBeaming then
+      player.ignisBeamTimer = math_max(0, (player.ignisBeamTimer or 0) - dt60)
+      local bCos = math_cos(player.ignisBeamAngle or 0)
+      if math_abs(bCos) > 0.05 then
+        player.facing = (bCos >= 0) and 1 or -1
+      end
+    end
     player.isMoving = (ix * ix + iy * iy) > 0.01
     if player.isMoving then
-      player.walkCycle = player.walkCycle + 0.22 * dt60
-      if math_abs(ix) > 0.05 then
+      player.walkCycle = player.walkCycle + (isIgnisBeaming and 0.14 or 0.22) * dt60
+      if not isIgnisBeaming and math_abs(ix) > 0.05 then
         player.facing = (ix > 0) and 1 or -1
       end
     else
@@ -1651,11 +1642,6 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
           player.dashVx = (player.dashVx or 0) - dDot * normX
           player.dashVy = (player.dashVy or 0) - dDot * normY
         end
-        local iDot = (player.ignisDashVx or 0) * normX + (player.ignisDashVy or 0) * normY
-        if iDot < 0 then
-          player.ignisDashVx = (player.ignisDashVx or 0) - iDot * normX
-          player.ignisDashVy = (player.ignisDashVy or 0) - iDot * normY
-        end
       end
     end
   end
@@ -1688,19 +1674,11 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
         player.dashVx = (player.dashVx or 0) - dashDot * nx
         player.dashVy = (player.dashVy or 0) - dashDot * ny
       end
-      local ignisDot = (player.ignisDashVx or 0) * nx + (player.ignisDashVy or 0) * ny
-      if ignisDot > 0 then
-        player.ignisDashVx = (player.ignisDashVx or 0) - ignisDot * nx
-        player.ignisDashVy = (player.ignisDashVy or 0) - ignisDot * ny
-      end
       arenaBounds.barrierHit = true
       arenaBounds.barrierAngle = math_atan2(pdy, pdx)
     end
   end
 
-  if wasIgnisDashing then
-    ignisUlt.traceIgnisStep(player.x, player.y, player.ignisDashDuration <= 0, player.facing)
-  end
   if wasKaelPhasing then
     kaelUlt.traceKaelPhase(player.x, player.y, player.invisTimer <= 0, player.facing, player.isMoving)
   end

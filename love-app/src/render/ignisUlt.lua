@@ -14,8 +14,22 @@ local TAU = math_pi * 2
 
 local M = {}
 
+M.CFG = {
+  totalDuration = 144,   -- 2.4s at 60Hz
+  ignitionFrames = 14,   -- 0.23s wings unfurl + 360 push + charge
+  fadeFrames = 10,       -- 0.17s beam pinch & ash dissolve
+  beamLength = 540,
+  beamHalfWidth = 30,
+  pushRadius = 115,
+  tickInterval = 9,      -- ~13 ticks across 120 beam frames
+  moveSpeedMult = 0.40,  -- 60% slower during ULT
+  cooldownMax = 450,     -- 7.5s base cooldown
+}
+
 local TRAIL_LIFE = 68
 local SPACING = 16
+local beamQuad = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
+local plumeQuad = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
 
 local crackShapes = {}
 for variant = 0, 7 do
@@ -60,6 +74,20 @@ function M.beginIgnisStep(x, y, facing)
   carry = 0
   tracking = true
   addBurst(x, y, facing or 1, false)
+end
+
+function M.triggerPhoenixIgnition(x, y, facing)
+  addBurst(x, y, facing or 1, true)
+end
+
+function M.addBeamScorchMark(x, y, angle)
+  local mark = trail[trailCursor]
+  trailCursor = (trailCursor % #trail) + 1
+  mark.x = x
+  mark.y = y + 10
+  mark.angle = angle or 0
+  mark.life = 54
+  mark.variant = math_abs(math_floor(x * 0.31 + y * 0.17)) % #crackShapes
 end
 
 function M.traceIgnisStep(x, y, finished, facing)
@@ -326,6 +354,248 @@ function M.drawIgnisStepAir(left, right, top, bottom)
       M.drawIgnisStepBurst(b.x, b.y, b.maxLife - b.life, b.arrival, b.facing)
     end
   end
+end
+
+-- Convex tapered feather plume helper (zero allocations, zero push/pop churn)
+local function drawFlamePlume(ox, oy, ang, len, halfW, r, g, b, a)
+  local ca, sa = math_cos(ang), math_sin(ang)
+  local nx, ny = -sa, ca
+  local mx = ox + ca * (len * 0.48)
+  local my = oy + sa * (len * 0.48)
+  local tx = ox + ca * len
+  local ty = oy + sa * len
+  plumeQuad[1][1], plumeQuad[1][2] = ox + nx * (halfW * 0.45), oy + ny * (halfW * 0.45)
+  plumeQuad[2][1], plumeQuad[2][2] = mx + nx * halfW, my + ny * halfW
+  plumeQuad[3][1], plumeQuad[3][2] = tx, ty
+  plumeQuad[4][1], plumeQuad[4][2] = mx - nx * (halfW * 0.65), my - ny * (halfW * 0.65)
+  vg.setFillColor(r, g, b, a)
+  vg.fillPolygon(plumeQuad)
+end
+
+local WING_ANGLES = { -0.95, -0.56, -0.18, 0.22 }
+local WING_LENGTHS = { 29.0, 26.5, 21.5, 15.0 }
+local WING_WIDTHS = { 4.2, 4.0, 3.4, 2.7 }
+
+-- Layered Phoenix flame wings unfurling behind Ignis during Julgamento Solar (local hero space)
+function M.drawPhoenixWings(age, totalDuration, bob, tFrame)
+  local total = totalDuration or M.CFG.totalDuration
+  if age < 0 or age >= total then return end
+  bob = bob or 0
+  tFrame = tFrame or 0
+
+  local openP
+  local alphaMul = 1.0
+  if age < M.CFG.ignitionFrames then
+    local p = age / M.CFG.ignitionFrames
+    local e = 1 - (1 - p) ^ 3
+    openP = e * 1.10 - (p > 0.72 and ((p - 0.72) / 0.28) * 0.10 or 0)
+    alphaMul = math_min(1, p * 2.2)
+  elseif age > total - M.CFG.fadeFrames then
+    local f = math_max(0, (total - age) / M.CFG.fadeFrames)
+    openP = 0.85 + f * 0.15
+    alphaMul = f
+  else
+    openP = 1.0 + math_sin(tFrame * 0.22) * 0.055
+  end
+
+  local flap = math_sin(tFrame * 0.24) * 0.065
+  vg.push()
+  vg.translate(-1.5, -2.5 + bob)
+  vg.mulAlpha(alphaMul)
+
+  for sideIdx = 1, 2 do
+    local side = (sideIdx == 1) and -1 or 1
+    local sx = (side == -1) and 1.12 or 0.90
+    local ox = side * 2.8
+    local oy = 0
+
+    for pIdx = 1, 4 do
+      local baseAng = WING_ANGLES[pIdx] + flap * (1 + (pIdx - 1) * 0.15)
+      local ang = (side == 1) and baseAng or (math_pi - baseAng)
+      local len = WING_LENGTHS[pIdx] * openP * sx
+      local hw = WING_WIDTHS[pIdx] * (0.6 + openP * 0.4)
+
+      drawFlamePlume(ox, oy, ang, len, hw * 1.15, 143/255, 17/255, 30/255, 0.78)
+      drawFlamePlume(ox, oy, ang, len * 0.86, hw * 0.88, 230/255, 92/255, 30/255, 0.88)
+      drawFlamePlume(ox, oy, ang, len * 0.68, hw * 0.56, 245/255, 188/255, 56/255, 0.94)
+      drawFlamePlume(ox, oy, ang, len * 0.44, hw * 0.25, 1.0, 245/255, 204/255, 0.96)
+    end
+
+    -- Subtle diamond ash sparks drifting off wingtips
+    for e = 0, 2 do
+      local ep = ((tFrame * 0.45 + e * 7 + sideIdx * 5) % 24) / 24
+      local refAng = (side == 1) and WING_ANGLES[e + 1] or (math_pi - WING_ANGLES[e + 1])
+      local dist = (WING_LENGTHS[e + 1] * 0.78 + ep * 9.0) * openP * sx
+      local ex = ox + math_cos(refAng) * dist
+      local ey = oy + math_sin(refAng) * dist - ep * 6.0
+      local sAlpha = math_sin(ep * math_pi) * 0.9
+      if e == 0 then
+        vg.setFillColor(1.0, 243/255, 196/255, sAlpha)
+      else
+        vg.setFillColor(1.0, 174/255, 66/255, sAlpha)
+      end
+      vg.beginPath()
+      vg.moveTo(ex, ey - 1.1); vg.lineTo(ex + 0.65, ey); vg.lineTo(ex, ey + 1.1); vg.lineTo(ex - 0.65, ey)
+      vg.closePath()
+      vg.fill()
+    end
+  end
+  vg.pop()
+end
+
+-- Continuous Solar Plasma Beam (world or preview space, zero per-frame allocations)
+function M.drawSolarBeam(originX, originY, angle, length, halfWidth, openScale, tFrame, isEvolved)
+  if openScale <= 0.02 or length <= 4 then return end
+  tFrame = tFrame or 0
+  local wScale = math_max(0.05, math_min(1.25, openScale))
+  local hw = halfWidth * wScale
+  local segs = 5
+  local segLen = length / segs
+
+  vg.push()
+  vg.translate(originX, originY)
+  vg.rotate(angle)
+
+  -- Muzzle back-bloom
+  vg.setFillColor(isEvolved and "#ff4d2e44" or "#ff7a2240")
+  vg.fillEllipse(2, 0, hw * 1.15, hw * 1.38, 0, 18)
+
+  -- Layer 1: Outer thermal corona (segmented convex quads with sinusoidal shimmer)
+  for s = 0, segs - 1 do
+    local x0 = s * segLen
+    local x1 = x0 + segLen + 1
+    local f0 = s / segs
+    local f1 = (s + 1) / segs
+    local tip0 = (f0 > 0.88) and (1 - (f0 - 0.88) / 0.12 * 0.45) or 1.0
+    local tip1 = (f1 > 0.88) and (1 - (f1 - 0.88) / 0.12 * 0.45) or 1.0
+    local w0 = hw * (1.16 + math_sin(tFrame * 0.55 - s * 1.1) * 0.10) * tip0
+    local w1 = hw * (1.16 + math_sin(tFrame * 0.55 - (s + 1) * 1.1) * 0.10) * tip1
+
+    beamQuad[1][1], beamQuad[1][2] = x0, -w0
+    beamQuad[2][1], beamQuad[2][2] = x1, -w1
+    beamQuad[3][1], beamQuad[3][2] = x1, w1
+    beamQuad[4][1], beamQuad[4][2] = x0, w0
+    vg.setFillColor(isEvolved and 214/255 or 230/255, isEvolved and 48/255 or 92/255, isEvolved and 49/255 or 30/255, 0.36)
+    vg.fillPolygon(beamQuad)
+
+    -- Layer 2: Molten solar plasma mantle
+    local m0 = hw * (0.68 + math_sin(tFrame * 0.65 - s * 1.4) * 0.08) * tip0
+    local m1 = hw * (0.68 + math_sin(tFrame * 0.65 - (s + 1) * 1.4) * 0.08) * tip1
+    beamQuad[1][2], beamQuad[2][2], beamQuad[3][2], beamQuad[4][2] = -m0, -m1, m1, m0
+    vg.setFillColor(isEvolved and 255/255 or 243/255, isEvolved and 122/255 or 156/255, isEvolved and 51/255 or 18/255, 0.82)
+    vg.fillPolygon(beamQuad)
+
+    -- Layer 3: Incandescent white-gold fusion core
+    local c0 = hw * (0.31 + math_sin(tFrame * 0.8 - s * 1.8) * 0.04) * tip0
+    local c1 = hw * (0.31 + math_sin(tFrame * 0.8 - (s + 1) * 1.8) * 0.04) * tip1
+    beamQuad[1][2], beamQuad[2][2], beamQuad[3][2], beamQuad[4][2] = -c0, -c1, c1, c0
+    vg.setFillColor(1, 244/255, 196/255, 0.94)
+    vg.fillPolygon(beamQuad)
+
+    local i0 = hw * 0.14 * tip0
+    local i1 = hw * 0.14 * tip1
+    beamQuad[1][2], beamQuad[2][2], beamQuad[3][2], beamQuad[4][2] = -i0, -i1, i1, i0
+    vg.setFillColor(1, 1, 1, 0.98)
+    vg.fillPolygon(beamQuad)
+  end
+
+  -- Rounded radiant tip flare
+  vg.setFillColor(1, 159/255, 67/255, 0.55)
+  vg.fillEllipse(length, 0, hw * 0.72, hw * 0.62, 0, 14)
+  vg.setFillColor(1, 1, 232/255, 0.9)
+  vg.fillEllipse(length - 2, 0, hw * 0.35, hw * 0.28, 0, 12)
+
+  -- Layer 4: Solar Ignition Seal at muzzle + 5 sliding elliptical shock rings + streaking sparks
+  vg.setFillColor("#fff6d4")
+  vg.fillEllipse(4, 0, hw * 0.52, hw * 0.72, 0, 14)
+  vg.setStrokeColor(1, 235/255, 150/255, 0.92)
+  vg.setLineWidth(math_max(1.2, hw * 0.09))
+  vg.strokeEllipse(2, 0, hw * 0.38, hw * 1.15, 0, 20)
+  vg.setStrokeColor("#ffffff")
+  vg.setLineWidth(math_max(0.8, hw * 0.05))
+  vg.strokeEllipse(2, 0, hw * 0.22, hw * 0.85, 0, 18)
+
+  -- 4 rotating cross-rays at muzzle
+  local rayRot = tFrame * 0.14
+  vg.setStrokeColor(1, 245/255, 200/255, 0.85)
+  vg.setLineWidth(math_max(0.9, hw * 0.06))
+  vg.beginPath()
+  for r = 0, 3 do
+    local ra = rayRot + r * (math_pi * 0.5)
+    local r0 = hw * 0.35
+    local r1 = hw * 1.25
+    vg.moveTo(2 + math_cos(ra) * r0 * 0.35, math_sin(ra) * r0)
+    vg.lineTo(2 + math_cos(ra) * r1 * 0.35, math_sin(ra) * r1)
+  end
+  vg.stroke()
+
+  local ringTravel = math_max(20, length - 30)
+  for k = 0, 4 do
+    local dist = (tFrame * 14 + k * (ringTravel / 5)) % ringTravel
+    local rx = 12 + dist
+    local prog = dist / ringTravel
+    local ringFade = math_sin((1 - prog * 0.7) * math_pi * 0.5) * (1 - prog * 0.45)
+    vg.setStrokeColor(1, 232/255, 148/255, ringFade * 0.85)
+    vg.setLineWidth(math_max(1.0, hw * 0.085 * (1 - prog * 0.3)))
+    vg.strokeEllipse(rx, 0, hw * 0.26, hw * (0.95 + prog * 0.28), 0, 18)
+  end
+
+  -- 6 streaking bright diamond sparks along beam flanks
+  for k = 0, 5 do
+    local sp = ((tFrame * 0.065 + k * 0.17) % 1)
+    local sx = 10 + sp * (length - 18)
+    local side = (k % 2 == 0) and 1 or -1
+    local sy = side * hw * (0.55 + (k % 3) * 0.24) + math_sin(tFrame * 0.3 + k * 2.1) * (hw * 0.14)
+    local sFade = math_sin(sp * math_pi)
+    vg.setFillColor(1, 248/255, 210/255, sFade * 0.92)
+    vg.beginPath()
+    vg.moveTo(sx + hw * 0.28, sy)
+    vg.lineTo(sx, sy + hw * 0.10)
+    vg.lineTo(sx - hw * 0.22, sy)
+    vg.lineTo(sx, sy - hw * 0.10)
+    vg.closePath()
+    vg.fill()
+  end
+
+  vg.pop()
+end
+
+function M.drawActiveSolarBeam(player, tFrame)
+  if not player or (player.ignisBeamTimer or 0) <= 0 then return end
+  local maxT = player.ignisBeamMax or M.CFG.totalDuration
+  local age = maxT - player.ignisBeamTimer
+  local ang = player.ignisBeamAngle or 0
+  local sc = player.scale or 1
+  local ox = player.x + math_cos(ang) * 16 * sc
+  local oy = player.y - 16 * sc + math_sin(ang) * 12 * sc
+
+  if age < M.CFG.ignitionFrames then
+    local p = age / M.CFG.ignitionFrames
+    local r = (10 + p * 18) * (1 - (p > 0.78 and (p - 0.78) / 0.22 * 0.35 or 0))
+    vg.push()
+    vg.translate(ox, oy)
+    vg.setFillColor(1, 130/255, 40/255, 0.35 + p * 0.3)
+    vg.fillCircle(0, 0, r * 1.35, 16)
+    vg.setFillColor(1, 224/255, 110/255, 0.85)
+    vg.fillCircle(0, 0, r * 0.65, 14)
+    vg.setFillColor("#ffffff")
+    vg.fillCircle(0, 0, r * 0.30, 10)
+    vg.setStrokeColor(1, 240/255, 175/255, 0.8)
+    vg.setLineWidth(1.4)
+    vg.strokeCircle(0, 0, r * (1.8 - p * 0.9), 20)
+    vg.pop()
+    return
+  end
+
+  local fireAge = age - M.CFG.ignitionFrames
+  local openScale = 1.0
+  if fireAge < 5 then
+    local fp = fireAge / 5
+    openScale = 0.2 + fp * 0.95
+  elseif age > maxT - M.CFG.fadeFrames then
+    openScale = math_max(0, (maxT - age) / M.CFG.fadeFrames)
+  end
+  M.drawSolarBeam(ox, oy, ang, M.CFG.beamLength, M.CFG.beamHalfWidth, openScale, tFrame, not not player.evolvedStaff)
 end
 
 return M

@@ -271,7 +271,7 @@ M.SKILL_AOE_KEYS = { "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }
 
 M.SKILL_AOE_META = {
   KNIGHT    = { type = "CONE",             tag = "CONE FRONTAL" },
-  MAGE      = { type = "EXPANDING_RING",   tag = "ANEL 360°" },
+  MAGE      = { type = "SOLAR_BEAM",       tag = "FEIXE SOLAR" },
   ROGUE     = { type = "PIERCING_LINE",    tag = "FEIXE LINEAR" },
   BARBARIAN = { type = "RADIAL_SHOCKWAVE", tag = "ONDA RADIAL" },
   ALCHEMIST = { type = "GROUND_ZONE",      tag = "ZONA DE POÇA" },
@@ -332,38 +332,35 @@ function M.drawSkillAoePattern(heroKey, cx, cy, size, color, alpha)
     vg.strokeCircle(16, 24, 2.2, 14)
 
   elseif key == "MAGE" then
-    vg.setLineDash(dash15)
-    vg.setLineWidth(0.6)
-    vg.setStrokeColor(r, g, b, a * 0.25)
-    strokeLine(16, 3, 16, 29)
-    strokeLine(3, 16, 29, 16)
-
-    -- Annulus fill rendered as thick stroke (avoids even-odd hole triangulation issues)
-    vg.setLineDash(nil)
-    vg.setLineWidth(5.5)
-    vg.setStrokeColor(r, g, b, a * 0.22)
-    vg.strokeCircle(16, 16, 8.75, 28)
-
+    -- Compact 360° Phoenix push ring at origin
     vg.setLineDash(dash2)
-    vg.setLineWidth(0.9)
-    vg.setStrokeColor(r, g, b, a * 0.45)
-    vg.strokeCircle(16, 16, 6, 22)
-
+    vg.setLineWidth(0.85)
+    vg.setStrokeColor(r, g, b, a * 0.55)
+    vg.strokeCircle(8, 16, 5.8, 18)
     vg.setLineDash(nil)
-    vg.setLineWidth(1.6)
-    vg.setStrokeColor(r, g, b, a)
-    vg.strokeCircle(16, 16, 11.5, 28)
+    vg.setLineWidth(1.0)
+    vg.setStrokeColor(r, g, b, a * 0.25)
+    vg.strokeCircle(8, 16, 3.8, 14)
 
-    vg.setFillColor(r, g, b, a)
-    drawPoly({ 16, 2.5, 14, 5, 18, 5 }, "fill")
-    drawPoly({ 16, 29.5, 14, 27, 18, 27 }, "fill")
-    drawPoly({ 2.5, 16, 5, 14, 5, 18 }, "fill")
-    drawPoly({ 29.5, 16, 27, 14, 27, 18 }, "fill")
+    -- Wide continuous Solar Plasma Beam radiating right
+    vg.setFillColor(r, g, b, a * 0.26)
+    vg.roundRect("fill", 8, 11.2, 21, 9.6, 2.2)
+    vg.setStrokeColor(r, g, b, a)
+    vg.setLineWidth(1.25)
+    vg.roundRect("line", 8, 11.2, 21, 9.6, 2.2)
+
+    -- Bright core spine & directional chevrons
+    vg.setFillColor(1, 1, 1, a * 0.92)
+    vg.roundRect("fill", 8.5, 14.9, 19.5, 2.2, 1.0)
+    vg.setLineWidth(1.1)
+    vg.setStrokeColor(r, g, b, a * 0.85)
+    drawOpenPoly({ 18, 13.0, 21.5, 16, 18, 19.0 })
+    drawOpenPoly({ 23.5, 13.0, 27, 16, 23.5, 19.0 })
 
     vg.setFillColor(1, 1, 1, a)
-    vg.fillCircle(16, 16, 2.2, 14)
+    vg.fillCircle(8, 16, 2.2, 14)
     vg.setLineWidth(1.0)
-    vg.strokeCircle(16, 16, 2.2, 14)
+    vg.strokeCircle(8, 16, 2.2, 14)
 
   elseif key == "ROGUE" then
     vg.setLineDash(dash15)

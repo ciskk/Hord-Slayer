@@ -112,7 +112,6 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
   local pSpd = player.speed or 3.5
   local isPhasing = not not (player.isPhasing or ((player.invisTimer or 0) > 0))
   local isShieldBash = (player.knightShieldBashTimer or 0) > 0
-  local isIgnisDash = (player.ignisDashDuration or 0) > 0
   local isBerserk = (player.berserkTimer or 0) > 0
 
   local pBuf, pCount = grid:getNeighborIndices(px, py, 95)
@@ -141,11 +140,6 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
             combat.cancelEnemyMeleeAttack(e, 20)
           end
         else
-          if isIgnisDash and e.ignisHitSeq ~= (player.ignisDashSeq or 0) then
-            e.ignisHitSeq = player.ignisDashSeq or 0
-            combat.applyFireBurn(e, 180, (player.damage or 30) * 0.45, true)
-            combat.applyEnemyDamage(world, player, e, (player.damage or 30) * 1.4, 10, -nx, -ny, true, nil, "ULT", nil)
-          end
           if isShieldBash and not e.isBoss then
             e.x = e.x - nx * (overlap + 14 * dt60)
             e.y = e.y - ny * (overlap + 14 * dt60)
