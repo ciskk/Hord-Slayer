@@ -79,6 +79,8 @@ local DASH_SALVO = { 8, 5 }
 local DASH_CROSS = { 12, 6 }
 local DASH_CHARGE = { 12, 8 }
 local DASH_TETHER = { 5, 4 }
+local DASH_CLAP_SAFE = { 10, 8 }
+local DASH_CATACLYSM = { 12, 7 }
 
 local SURGE_SPIKES = {}
 for i = 0, 9 do
@@ -274,6 +276,10 @@ local SHARED = {
   })),
   impactFlashDyn = makeDynRadDesc(vg.compileStops({
     { 0.00, "rgba(255, 246, 204, 0.92)" }, { 0.45, "rgba(243, 156, 18, 0.56)" }, { 1.00, "rgba(180, 60, 12, 0)" },
+  })),
+  cataclysmHalo = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(255, 248, 204, 0.62)" }, { 0.40, "rgba(255, 162, 52, 0.36)" },
+    { 0.78, "rgba(218, 48, 28, 0.14)" },   { 1.00, "rgba(120, 12, 16, 0)" },
   })),
 }
 
@@ -477,11 +483,12 @@ local function drawTelegraphsAndZones(e, fc)
   local st = e.actionState
   local ex, ey = e.x or 0, e.y or 0
 
-  if st == "WINDUP_SLAM" then
-    local maxTimer = e.maxActionTimer or (e.isPhase3 and 45 or (e.isEnraged and 52 or 60))
+  if st == "WINDUP_SLAM" or st == "WINDUP_SLAM_FOLLOWUP" then
+    local isFollow = (st == "WINDUP_SLAM_FOLLOWUP")
+    local maxTimer = e.maxActionTimer or (isFollow and 24 or (e.isPhase3 and 38 or (e.isEnraged and 42 or 46)))
     local progress = clamp01(1 - ((e.actionTimer or 0) / max(1, maxTimer)))
     local aim = e.aimAngle or 0
-    local arcHalf = e.slamArc or (PI * 0.31)
+    local arcHalf = isFollow and (PI * 0.28) or (e.slamArc or (PI * 0.31))
     local r = e.slamRadius or 185
 
     vg.setFillColor(18 / 255, 8 / 255, 6 / 255, 0.36 + progress * 0.14)
@@ -509,6 +516,22 @@ local function drawTelegraphsAndZones(e, fc)
       vg.setStrokeColor(1.0, 206 / 255, 112 / 255, 0.35 + progress * 0.58); vg.setLineWidth(1.5); vg.stroke()
     end
 
+    if isFollow then
+      local ca, sa = cos(aim), sin(aim)
+      vg.setStrokeColor(1.0, 198 / 255, 92 / 255, 0.75); vg.setLineWidth(2.0)
+      vg.setLineDash(DASH_SALVO)
+      vg.beginPath(); vg.moveTo(ca * 76, sa * 76); vg.lineTo(ca * 218, sa * 218); vg.stroke()
+      vg.setLineDash(nil)
+      for n = 1, 3 do
+        local nd = 90 + (n - 1) * 60
+        local nx, ny = ca * nd, sa * nd
+        vg.setFillColor(230 / 255, 96 / 255, 22 / 255, 0.16 + progress * 0.24)
+        vg.fillCircle(nx, ny, 28, 22)
+        vg.setStrokeColor(progress > 0.78 and "#fff6cc" or "#ff8833")
+        vg.setLineWidth(1.8); vg.strokeCircle(nx, ny, 28, 22)
+      end
+    end
+
     if e.aimLocked then
       local exT, eyT = cos(aim) * (r * 0.68), sin(aim) * (r * 0.68)
       vg.setStrokeColor(1.0, 240 / 255, 190 / 255, 0.90); vg.setLineWidth(2.4)
@@ -516,6 +539,140 @@ local function drawTelegraphsAndZones(e, fc)
       vg.setStrokeColor("#ff6b35"); vg.setLineWidth(2.0); vg.strokeCircle(exT, eyT, 14 + sin(fc * 0.35) * 2, 20)
       vg.setFillColor("#fff6cc"); vg.fillCircle(exT, eyT, 4.0, 10)
     end
+  end
+
+  if st == "WINDUP_CLAP" then
+    local maxTimer = e.maxActionTimer or 44
+    local progress = clamp01(1 - ((e.actionTimer or 0) / max(1, maxTimer)))
+    local aim = e.aimAngle or 0
+    local ca, sa = cos(aim), sin(aim)
+    local px, py = -sa, ca
+    -- Central safe corridor dashed amber guide
+    vg.setStrokeColor("rgba(255, 232, 168, 0.52)"); vg.setLineWidth(2.0)
+    vg.setLineDash(DASH_CLAP_SAFE)
+    vg.beginPath(); vg.moveTo(ca * 54, sa * 54); vg.lineTo(ca * 440, sa * 440); vg.stroke()
+    vg.setLineDash(nil)
+    -- Twin parallel volcanic fissure lanes (offset ±78, length 420, width 56)
+    for side = -1, 1, 2 do
+      local offX, offY = px * side * 78, py * side * 78
+      local x0, y0 = offX + ca * 48, offY + sa * 48
+      local x1, y1 = offX + ca * 468, offY + sa * 468
+      vg.setLineCap("round")
+      vg.setStrokeColor(18 / 255, 8 / 255, 6 / 255, 0.42 + progress * 0.16); vg.setLineWidth(56)
+      vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
+      vg.setStrokeColor(218 / 255, 78 / 255, 22 / 255, 0.14 + progress * 0.26); vg.setLineWidth(max(4, 52 * progress))
+      vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
+      vg.setLineCap("butt")
+      vg.setStrokeColor(progress > 0.80 and "#fff6cc" or "#ff7a2b"); vg.setLineWidth(2.2)
+      vg.beginPath()
+      vg.moveTo(x0 + px * 28, y0 + py * 28); vg.lineTo(x1 + px * 28, y1 + py * 28)
+      vg.moveTo(x0 - px * 28, y0 - py * 28); vg.lineTo(x1 - px * 28, y1 - py * 28)
+      vg.stroke()
+      for n = 1, 6 do
+        local nd = 75 + (n - 1) * 68
+        local nx, ny = offX + ca * nd, offY + sa * nd
+        vg.setFillColor(243 / 255, 130 / 255, 28 / 255, 0.18 + progress * 0.30)
+        vg.fillCircle(nx, ny, max(2, 26 * progress), 20)
+        vg.setStrokeColor(progress > 0.80 and "#fff6cc" or "#f39c12"); vg.setLineWidth(1.6)
+        vg.strokeCircle(nx, ny, 26, 20)
+      end
+    end
+  end
+
+  if st == "CHANNELING_SIPHON" then
+    for k = 0, 5 do
+      local frac = (fc * 0.04 + k / 6) % 1
+      local rOut = 210 - frac * 165
+      local rIn = max(40, rOut - 28)
+      local a = (k / 6) * TAU + frac * 0.45
+      local aAlpha = sin(frac * PI) * 0.72
+      vg.setStrokeColor(1.0, 152 / 255, 58 / 255, aAlpha)
+      vg.setLineWidth(2.4)
+      vg.beginPath()
+      vg.moveTo(cos(a) * rOut, sin(a) * rOut)
+      vg.lineTo(cos(a + 0.12) * rIn, sin(a + 0.12) * rIn)
+      vg.stroke()
+    end
+    vg.setStrokeColor(1.0, 186 / 255, 92 / 255, 0.35 + 0.15 * sin(fc * 0.22))
+    vg.setLineWidth(2.0); vg.setLineDash(DASH_SALVO)
+    vg.strokeCircle(0, 0, 155, 44); vg.setLineDash(nil)
+  end
+
+  if st == "WINDUP_CATACLYSM" then
+    local maxTimer = e.maxActionTimer or 52
+    local progress = clamp01(1 - ((e.actionTimer or 0) / max(1, maxTimer)))
+    local nBeams = e.cataclysmBeams or 2
+    local bLen = e.cataclysmLen or 460
+    local baseAng = e.cataclysmAngle or 0
+    local dir = e.cataclysmDir or 1
+    vg.setFillGradient(setRad(SHARED.cataclysmHalo, 0, 0, 8, 0, 0, 74 + progress * 16))
+    vg.fillCircle(0, 0, 74 + progress * 16, 36); vg.setFillGradient(nil)
+    for b = 0, nBeams - 1 do
+      local ang = baseAng + b * (TAU / nBeams)
+      local ca, sa = cos(ang), sin(ang)
+      vg.setStrokeColor(18 / 255, 6 / 255, 6 / 255, 0.62); vg.setLineWidth(38)
+      vg.beginPath(); vg.moveTo(ca * 32, sa * 32); vg.lineTo(ca * bLen, sa * bLen); vg.stroke()
+      vg.setStrokeColor(1.0, 118 / 255, 42 / 255, 0.28 + progress * 0.45); vg.setLineWidth(max(4, 30 * progress))
+      vg.beginPath(); vg.moveTo(ca * 32, sa * 32); vg.lineTo(ca * bLen, sa * bLen); vg.stroke()
+      vg.setStrokeColor(progress > 0.78 and "#fff9dc" or "#ffb347"); vg.setLineWidth(2.2)
+      vg.setLineDash(DASH_CATACLYSM)
+      vg.beginPath(); vg.moveTo(ca * 32, sa * 32); vg.lineTo(ca * bLen, sa * bLen); vg.stroke()
+      vg.setLineDash(nil)
+    end
+    -- Rotation direction indicator arc + arrowhead
+    local arcR = 135
+    local aStart = baseAng + dir * 0.18
+    local aEnd = baseAng + dir * 0.88
+    vg.setStrokeColor(1.0, 224 / 255, 130 / 255, 0.85); vg.setLineWidth(2.8)
+    vg.beginPath(); vg.arc(0, 0, arcR, aStart, aEnd, dir < 0, 18); vg.stroke()
+    local tipX, tipY = cos(aEnd) * arcR, sin(aEnd) * arcR
+    local tx, ty = -sin(aEnd) * dir, cos(aEnd) * dir
+    local nx, ny = cos(aEnd), sin(aEnd)
+    vg.setFillColor("#fff6cc")
+    vg.beginPath()
+    vg.moveTo(tipX + tx * 9, tipY + ty * 9)
+    vg.lineTo(tipX - tx * 5 + nx * 6, tipY - ty * 5 + ny * 6)
+    vg.lineTo(tipX - tx * 5 - nx * 6, tipY - ty * 5 - ny * 6)
+    vg.closePath(); vg.fill()
+  end
+
+  if st == "CHANNELING_CATACLYSM" then
+    local nBeams = e.cataclysmBeams or 2
+    local bLen = e.cataclysmLen or 460
+    local baseAng = e.cataclysmAngle or 0
+    local haloR = 84 + sin(fc * 0.25) * 6
+    vg.setFillGradient(setRad(SHARED.cataclysmHalo, 0, 0, 10, 0, 0, haloR))
+    vg.fillCircle(0, 0, haloR, 40); vg.setFillGradient(nil)
+    vg.setStrokeColor(1.0, 212 / 255, 102 / 255, 0.78); vg.setLineWidth(1.8)
+    vg.setLineDash(DASH_VENT); vg.strokeCircle(0, 0, 68 + sin(fc * 0.22) * 3, 40); vg.setLineDash(nil)
+    local coreW = 5 + sin(fc * 0.45) * 1.4
+    vg.setLineCap("round")
+    for b = 0, nBeams - 1 do
+      local ang = baseAng + b * (TAU / nBeams)
+      local ca, sa = cos(ang), sin(ang)
+      local x0, y0 = ca * 30, sa * 30
+      local x1, y1 = ca * bLen, sa * bLen
+      vg.setStrokeColor(255 / 255, 62 / 255, 24 / 255, 0.30); vg.setLineWidth(44)
+      vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
+      vg.setStrokeColor("#ff4d24"); vg.setLineWidth(24)
+      vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
+      vg.setStrokeColor("#ffb347"); vg.setLineWidth(12)
+      vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
+      vg.setStrokeColor("#fff9dc"); vg.setLineWidth(coreW)
+      vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
+      -- Sliding magma sparks along beam
+      for s = 0, 2 do
+        local sf = (fc * 0.065 + s * 0.33 + b * 0.17) % 1
+        local sd = 42 + sf * (bLen - 52)
+        vg.setFillColor("#fffbe6")
+        vg.fillCircle(ca * sd - sa * sin(fc * 0.5 + s * 2) * 5, sa * sd + ca * sin(fc * 0.5 + s * 2) * 5, 3.2, 8)
+      end
+      -- Eruptive flare at tip
+      vg.setFillGradient(setRad(SHARED.impactFlashDyn, x1, y1, 2, x1, y1, 32 + sin(fc * 0.35 + b) * 4))
+      vg.fillCircle(x1, y1, 32 + sin(fc * 0.35 + b) * 4, 20); vg.setFillGradient(nil)
+      vg.setFillColor("#fffbe6"); vg.fillCircle(x1, y1, 8, 12)
+    end
+    vg.setLineCap("butt")
   end
 
   if st == "WINDUP_EPICENTER" then
@@ -650,8 +807,9 @@ end
 
 local function drawTectonicCharge(e, fc)
   local st, c = e.actionState, e.charge
-  if not c or (st ~= "WINDUP_CHARGE" and st ~= "CHARGING") then return end
-  local winding = (st == "WINDUP_CHARGE")
+  if not c or (st ~= "WINDUP_CHARGE" and st ~= "CHARGING" and st ~= "SKID_TURN") then return end
+  local winding = (st == "WINDUP_CHARGE" or st == "SKID_TURN")
+  local isSkid = (st == "SKID_TURN")
   local sx, sy = c.startX or c.sx or e.x or 0, c.startY or c.sy or e.y or 0
   local ex, ey = c.endX or c.ex or sx, c.endY or c.ey or sy
   local dx, dy = ex - sx, ey - sy
@@ -662,9 +820,9 @@ local function drawTectonicCharge(e, fc)
   vg.push(); vg.translate(sx - (e.x or 0), sy - (e.y or 0)); vg.rotate(ang); vg.setLineCap("round")
   vg.setStrokeColor(winding and "rgba(18, 8, 6, 0.38)" or "rgba(18, 8, 6, 0.24)"); vg.setLineWidth(CHARGE_RADIUS * 2)
   vg.beginPath(); vg.moveTo(0, 0); vg.lineTo(length, 0); vg.stroke()
-  vg.setStrokeColor(winding and "rgba(230, 96, 26, 0.22)" or "rgba(248, 178, 72, 0.16)"); vg.setLineWidth(CHARGE_RADIUS * 1.45)
+  vg.setStrokeColor(isSkid and "rgba(255, 198, 72, 0.28)" or (winding and "rgba(230, 96, 26, 0.22)" or "rgba(248, 178, 72, 0.16)")); vg.setLineWidth(CHARGE_RADIUS * 1.45)
   vg.beginPath(); vg.moveTo(0, 0); vg.lineTo(length, 0); vg.stroke()
-  vg.setStrokeColor(winding and "#f39c12" or "#ffe8a8"); vg.setLineWidth(2.2)
+  vg.setStrokeColor(isSkid and "#ffd272" or (winding and "#f39c12" or "#ffe8a8")); vg.setLineWidth(2.2)
   vg.setLineDash(winding and DASH_CHARGE or nil)
   for side = -1, 1, 2 do
     vg.beginPath(); vg.moveTo(0, side * CHARGE_RADIUS); vg.lineTo(length, side * CHARGE_RADIUS); vg.stroke()
@@ -676,6 +834,13 @@ local function drawTectonicCharge(e, fc)
     x = x + 68
   end
   vg.strokeCircle(length, 0, CHARGE_RADIUS, 32); vg.setLineCap("butt"); vg.pop()
+  if isSkid then
+    for s = -2, 2 do
+      local off = s * 9 + sin(fc * 0.4 + s) * 3
+      vg.setFillColor(1.0, 224 / 255, 128 / 255, 0.85)
+      vg.fillCircle(off, 38 + abs(s) * 2, 2.8, 8)
+    end
+  end
 end
 
 local function drawLitocistos(e, bob, _fc, isEnraged, isP3)
@@ -737,6 +902,14 @@ local function drawLitocistos(e, bob, _fc, isEnraged, isP3)
       vg.pop()
     end
   end
+
+  if isImpacting and impSkill == "SEISMIC_CLAP" and impProg > 0.08 then
+    local flashR = 34 + (1 - impProg) * 38
+    local fl = SHARED.impactFlashDyn
+    fl.colors[1][4] = 0.88 * impProg; fl.colors[2][4] = 0.58 * impProg; fl.colors[3][4] = 0
+    vg.setFillGradient(setRad(fl, 0, 16 + bob, 2, 0, 16 + bob, flashR))
+    vg.fillCircle(0, 16 + bob, flashR, 24); vg.setFillGradient(nil)
+  end
 end
 
 -- ============================================================================
@@ -755,9 +928,12 @@ local function drawFloatingPlatesPass(e, bob, fc, isVuln, isEnraged, isP3, isWin
     local i0 = i - 1
     local px, py, rot, sinDepth = 0, 0, 0, 1.0
 
-    if st == "WINDUP_SLAM" then
+    if st == "WINDUP_SLAM" or st == "WINDUP_SLAM_FOLLOWUP" then
       local spread = (i0 - 1.5) * 34
       px = spread; py = -102 + bob + sin(fc * 0.3) * 3 + abs(spread) * 0.16; rot = spread / 52; sinDepth = -0.35
+    elseif st == "WINDUP_CATACLYSM" or st == "CHANNELING_CATACLYSM" then
+      local fastAng = p.angleOffset + baseOrbit * 1.9 + fc * 0.08; sinDepth = sin(fastAng)
+      px = cos(fastAng) * 128; py = -12 + bob + sinDepth * 32; rot = fastAng + PI * 0.5
     elseif st == "WINDUP_EPICENTER" then
       local pAng = p.angleOffset + baseOrbit * 0.7; sinDepth = sin(pAng)
       px = cos(pAng) * 102; py = 30 + bob + sinDepth * 22; rot = pAng
@@ -1281,6 +1457,14 @@ local function drawLayeredIKArms(e, bob, fc, isVuln, isEnraged, isP3, isWindup, 
       vg.pop()
     end
   end
+
+  if isImpacting and impSkill == "SEISMIC_CLAP" and impProg > 0.08 then
+    local flashR = 34 + (1 - impProg) * 38
+    local fl = SHARED.impactFlashDyn
+    fl.colors[1][4] = 0.88 * impProg; fl.colors[2][4] = 0.58 * impProg; fl.colors[3][4] = 0
+    vg.setFillGradient(setRad(fl, 0, 16 + bob, 2, 0, 16 + bob, flashR))
+    vg.fillCircle(0, 16 + bob, flashR, 24); vg.setFillGradient(nil)
+  end
 end
 
 -- ============================================================================
@@ -1433,8 +1617,8 @@ function M.draw(e, frameCount, world)
   local isVuln = not not e.isVulnerable
   local isEnraged = (not not e.isEnraged) or (targetPhase >= 2 and morph > 0.05)
   local isP3 = (not not e.isPhase3) or (targetPhase == 3 and morph > 0.05)
-  local isWindup = (st:sub(1, 6) == "WINDUP")
-  local isChanneling = (st == "CHANNELING_SIPHON")
+  local isWindup = (st:sub(1, 6) == "WINDUP" or st == "SKID_TURN")
+  local isChanneling = (st == "CHANNELING_SIPHON" or st == "CHANNELING_CATACLYSM")
 
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
   local dropY = (e.bodyDropY ~= nil) and e.bodyDropY or (isVuln and 24 or 0)

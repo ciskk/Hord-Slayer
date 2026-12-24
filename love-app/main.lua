@@ -2709,7 +2709,7 @@ local function runUnitAssertions()
     assert(#(b.floatingPlates or {}) == 4 and b.slamRadius == 185 and b.slamArc and #(b.orbitals or {}) == 3, "plates, slam, orbitals initialized with world=nil")
 
     -- Verify FSM updates: WINDUP_SLAM lift/grip, WINDUP_WHIRL open grip, WINDUP_SALVO BASALT_LANCE, CROSS_FISSURE 21 nodes, CHARGING carries orbitals
-    local mockW = { frameCount = 12, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, particles = {}, damageTexts = {} }
+    local mockW = { frameCount = 12, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, bossProjectiles = {}, acidPuddles = {}, particles = {}, damageTexts = {} }
     local mockP = { x = 160, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
     local mockCombat = { addHitParticles = function() end, addDamageText = function() end }
 
@@ -2722,11 +2722,55 @@ local function runUnitAssertions()
     assert(b.gauntlets.left.grip < 0.35, "WINDUP_WHIRL opens grip")
 
     b.actionState = "WINDUP_SALVO"; b.currentSkill = "MOLTEN_SALVO"; b.actionTimer = 0.5
+    mockW.bossTelegraphs = {}
     am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
     assert(#b.delayedActions >= 6, "WINDUP_SALVO schedules shots")
+    local salvoRocks = 0
+    for _, tel in ipairs(mockW.bossTelegraphs) do
+      if tel.type == "FALLING_ROCK" and tel.spawnLavaPuddle == true then salvoRocks = salvoRocks + 1 end
+    end
+    assert(salvoRocks >= 2, "MOLTEN_SALVO adds predictive FALLING_ROCK lava bombs")
     for _, d in ipairs(b.delayedActions) do d.timer = 0 end
     am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
     assert(#mockW.enemyBullets >= 1 and mockW.enemyBullets[1].bulletType == "BASALT_LANCE", "MOLTEN_SALVO spawns BASALT_LANCE")
+
+    -- P2 TECTONIC_SLAM -> WINDUP_SLAM_FOLLOWUP -> 3 lava fissure nodes
+    b.hasTransitionedP2 = true; b.isEnraged = true; b.phase = 2
+    b.actionState = "WINDUP_SLAM"; b.currentSkill = "TECTONIC_SLAM"; b.actionTimer = 0.5; b.aimAngle = 0
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.actionState == "WINDUP_SLAM_FOLLOWUP" and b.currentSkill == "SLAM_FOLLOWUP", "P2 TECTONIC_SLAM chains to WINDUP_SLAM_FOLLOWUP")
+    mockW.bossTelegraphs = {}
+    b.actionTimer = 0.5
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#mockW.bossTelegraphs == 3 and mockW.bossTelegraphs[1].spawnLavaPuddle == true, "SLAM_FOLLOWUP spawns 3 lava FISSURE_NODEs")
+
+    -- SEISMIC_CLAP -> 12 FISSURE_NODEs (2 lanes) + >=2 MONOLITH_ORBs
+    mockW.bossTelegraphs = {}; mockW.bossProjectiles = {}
+    b.actionState = "WINDUP_CLAP"; b.currentSkill = "SEISMIC_CLAP"; b.actionTimer = 0.5; b.aimAngle = 0
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#mockW.bossTelegraphs == 12, "SEISMIC_CLAP spawns 12 parallel FISSURE_NODEs (got " .. tostring(#mockW.bossTelegraphs) .. ")")
+    assert(#mockW.bossProjectiles >= 2 and mockW.bossProjectiles[1].type == "MONOLITH_ORB", "SEISMIC_CLAP spawns MONOLITH_ORBs")
+
+    -- MAGMA_SIPHON reactive finisher: close -> fast WINDUP_WHIRL; far -> MAGMA_ORB rings
+    b.actionState = "CHANNELING_SIPHON"; b.currentSkill = "MAGMA_SIPHON"; b.actionTimer = 0.5
+    mockP.x = 120; mockP.y = 0
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.actionState == "WINDUP_WHIRL" and b.actionTimer <= 26, "MAGMA_SIPHON close chains fast WINDUP_WHIRL")
+    mockW.enemyBullets = {}; b.delayedActions = {}
+    b.actionState = "CHANNELING_SIPHON"; b.currentSkill = "MAGMA_SIPHON"; b.actionTimer = 0.5
+    mockP.x = 320; mockP.y = 0
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(#mockW.enemyBullets >= 8 and mockW.enemyBullets[1].bulletType == "MAGMA_ORB", "MAGMA_SIPHON far fires MAGMA_ORB ring")
+    mockP.x = 160; mockP.y = 0
+
+    -- CATACLYSM_CORE damageTakenMult 1.20 lifecycle
+    b.isPhase3 = true; b.phase = 3
+    b.actionState = "WINDUP_CATACLYSM"; b.currentSkill = "CATACLYSM_CORE"; b.actionTimer = 0.5
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.actionState == "CHANNELING_CATACLYSM" and b.damageTakenMult == 1.20, "CATACLYSM_CORE exposes core (+20% dmg taken)")
+    b.actionTimer = 0.5
+    am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
+    assert(b.damageTakenMult == 1.0, "CATACLYSM_CORE clears damageTakenMult on finish")
 
     b.actionState = "WINDUP_CROSS_FISSURE"; b.currentSkill = "TECTONIC_CROSS_SURGE"; b.actionTimer = 0.5
     b.crossTargetX = 120; b.crossTargetY = 0; b.aimAngle = 0
@@ -2757,6 +2801,11 @@ local function runUnitAssertions()
       { actionState = "CHASE", phase = 3, isEnraged = true, isPhase3 = true, orbitals = sampleOrbs },
       { actionState = "WINDUP_SLAM", actionTimer = 42, maxActionTimer = 60, aimAngle = 0.2, aimLocked = false },
       { actionState = "WINDUP_SLAM", actionTimer = 18, maxActionTimer = 60, aimAngle = 0.2, aimLocked = true },
+      { actionState = "WINDUP_SLAM_FOLLOWUP", actionTimer = 14, maxActionTimer = 24, aimAngle = 0.2, aimLocked = true },
+      { actionState = "WINDUP_CLAP", actionTimer = 20, maxActionTimer = 44, aimAngle = 0.1, isEnraged = true, phase = 2 },
+      { actionState = "SKID_TURN", actionTimer = 14, maxActionTimer = 24, charge = sampleCharge, aimAngle = 0 },
+      { actionState = "WINDUP_CATACLYSM", actionTimer = 28, maxActionTimer = 52, cataclysmAngle = 0.5, cataclysmBeams = 2, cataclysmDir = 1, isPhase3 = true, phase = 3 },
+      { actionState = "CHANNELING_CATACLYSM", actionTimer = 120, maxActionTimer = 210, cataclysmAngle = 0.8, cataclysmBeams = 3, cataclysmDir = -1, isPhase3 = true, phase = 3 },
       { actionState = "WINDUP_EPICENTER", actionTimer = 24, maxActionTimer = 60 },
       { actionState = "PROPAGATING_SURGE", actionTimer = 22, maxActionTimer = 41, isEnraged = true, phase = 2 },
       { actionState = "WINDUP_WHIRL", actionTimer = 24, maxActionTimer = 60 },

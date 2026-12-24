@@ -27,7 +27,7 @@ M.CONFIG = {
   hp = 98000,
   radius = 48,
   speed = 1.35,
-  damage = 135,
+  damage = 88,
   xp = 1200,
   color = "#c0392b",
   introDuration = 300,
@@ -88,30 +88,46 @@ local function cleanupOrbitals(e, world)
   e.orbitals = {}
 end
 
+local function clearCombatLocks(e)
+  e.damageTakenMult = 1.0
+  e.comboNext = nil
+  e.isReCharge = false
+  e.isComboWhirl = false
+  e.charge = nil
+  e.aimLocked = false
+end
+
 local function selectNextSkill(e, dist, player)
-  if e.comboNext == "TECTONIC_SLAM" and dist <= 220 then
+  if e.comboNext == "SLAM_FOLLOWUP" or e.comboNext == "TECTONIC_SLAM" then
+    local nxt = e.comboNext
     e.comboNext = nil
-    return "TECTONIC_SLAM"
+    return nxt
   end
-  if (e.meleeContactTimer or 0) >= 60 and (e.repulsionCooldown or 0) <= 0 and dist < 140 then
+  if e.isPhase3 and (e.cataclysmCooldown or 0) <= 0 then
+    return "CATACLYSM_CORE"
+  end
+  if (e.meleeContactTimer or 0) >= 55 and (e.repulsionCooldown or 0) <= 0 and dist < 135 then
     e.meleeContactTimer = 0
     e.repulsionCooldown = 120
     return "PLATE_WHIRL"
   end
 
+  local isP2Plus = e.hasTransitionedP2 or e.isPhase3
   local w = {}
-  if dist < 125 then
-    w.PLATE_WHIRL = 50; w.TECTONIC_SLAM = 35; w.EPICENTER_SURGE = 25
-  elseif dist <= 220 then
-    w.TECTONIC_SLAM = 50; w.EPICENTER_SURGE = 28; w.VOLCANIC_FISSURE = 14
-    w.MOLTEN_SALVO = 12; w.TECTONIC_CROSS_SURGE = 10; w.BASALT_BARRAGE = 8
-  elseif dist <= 420 then
-    w.MOLTEN_SALVO = 42; w.TECTONIC_CROSS_SURGE = 38; w.VOLCANIC_FISSURE = 34
-    w.BASALT_BARRAGE = 30
-    if dist >= 280 then w.MAGMA_SIPHON = 28 end
+  if dist < 135 then
+    w.TECTONIC_SLAM = 48; w.PLATE_WHIRL = 34; w.EPICENTER_SURGE = 28
+  elseif dist <= 245 then
+    w.TECTONIC_SLAM = 46; w.EPICENTER_SURGE = 28
+    if isP2Plus then w.SEISMIC_CLAP = 34 else w.VOLCANIC_FISSURE = 24 end
+    w.MOLTEN_SALVO = 16; w.TECTONIC_CROSS_SURGE = 14
+  elseif dist <= 430 then
+    if isP2Plus then w.SEISMIC_CLAP = 44 else w.VOLCANIC_FISSURE = 34 end
+    w.MOLTEN_SALVO = 42; w.TECTONIC_CROSS_SURGE = 30
+    if dist >= 260 then w.MAGMA_SIPHON = 26 end
   else
-    w.MOLTEN_SALVO = 48; w.MAGMA_SIPHON = 42; w.TECTONIC_CROSS_SURGE = 38
-    w.BASALT_BARRAGE = 32; w.VOLCANIC_FISSURE = 26
+    w.MOLTEN_SALVO = 46; w.MAGMA_SIPHON = 42
+    if isP2Plus then w.SEISMIC_CLAP = 36 else w.VOLCANIC_FISSURE = 26 end
+    w.TECTONIC_CROSS_SURGE = 28
   end
 
   if player and player.isMoving then
@@ -120,11 +136,12 @@ local function selectNextSkill(e, dist, player)
     local radVel = (player.vx or 0) * nx + (player.vy or 0) * ny
     local tanVel = abs(-(player.vx or 0) * ny + (player.vy or 0) * nx)
     if pSpd > 0.3 and tanVel > abs(radVel) * 0.75 and w.TECTONIC_CROSS_SURGE then
-      w.TECTONIC_CROSS_SURGE = w.TECTONIC_CROSS_SURGE * 1.5
+      w.TECTONIC_CROSS_SURGE = w.TECTONIC_CROSS_SURGE * 1.45
     end
     if radVel > 0 and dist > 260 then
       if w.MAGMA_SIPHON then w.MAGMA_SIPHON = w.MAGMA_SIPHON * 1.4 end
       if w.MOLTEN_SALVO then w.MOLTEN_SALVO = w.MOLTEN_SALVO * 1.35 end
+      if w.SEISMIC_CLAP then w.SEISMIC_CLAP = w.SEISMIC_CLAP * 1.25 end
       if w.VOLCANIC_FISSURE then w.VOLCANIC_FISSURE = w.VOLCANIC_FISSURE * 1.15 end
     end
   end
@@ -189,8 +206,8 @@ function M.init(e, world)
   e.pullTimer = 0
   e.pullMaxTimer = 0
   e.gauntlets = {
-    left  = { x = -76, y = 30, lift = -4, rot = 0.12,  grip = 0.16, heat = 0.25 },
-    right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.44, heat = 0.42 },
+    left  = { x = -76, y = 30, lift = 0,  rot = 0.12,  grip = 0.16, heat = 0.25 },
+    right = { x =  84, y = 22, lift = 10, rot = -0.18, grip = 0.44, heat = 0.42 },
   }
   e.floatingPlates = {
     { angleOffset = 0.78, dist = 108, baseDist = 108, size = 19, wobblePhase = 0 },
@@ -225,6 +242,17 @@ function M.init(e, world)
   e.meltTrail = {}
   e.meltTrailAcc = 0
   e.siphonHeatAcc = 0
+  e.comboNext = nil
+  e.isReCharge = false
+  e.isComboWhirl = false
+  e.damageTakenMult = 1.0
+  e.cataclysmCooldown = 90
+  e.cataclysmAngle = 0
+  e.cataclysmDir = 1
+  e.cataclysmBeams = 2
+  e.cataclysmLen = 460
+  e.cataclysmMeteorTimer = 0
+  e.cataclysmSfxTimer = 0
   spawnOrbitals(e, world, 3, 4800)
 end
 
@@ -270,13 +298,12 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, audioMod, 
     if e.actionState == "SPAWN_INTRO" then
       e.pendingCollapse = true
     else
+      clearCombatLocks(e)
       e.actionState = "RECOVERY"
       e.recoveryTimer = 150
       e.isVulnerable = true
-      e.charge = nil
-      e.aimLocked = false
       if cam and cam.triggerShake then cam.triggerShake(16) end
-      if audioMod and audioMod.play then audioMod.play("boss") end
+      if audioMod and audioMod.play then audioMod.play("shatter"); audioMod.play("altar_stone_thud") end
       combat.addDamageText(world, e.x, e.y - e.radius - 28, "COLAPSO SÍSMICO!", "#f1c40f", true)
     end
   end
@@ -336,7 +363,7 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     groundCracks.addGroundCrater(e.x + cos(aim) * 76, e.y + sin(aim) * 76, aim, 76, 3, e.isPhase3, 0)
     dx, dy = player.x - e.x, player.y - e.y
     dist = sqrt(dx * dx + dy * dy)
-    local dmg = ({ 136, 150, 161 })[p]
+    local dmg = ({ 58, 68, 78 })[p]
     if dist <= 185 then
       local diff = atan2(dy, dx) - aim
       while diff > PI do diff = diff - TAU end
@@ -349,8 +376,71 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
       end
     end
     combat.addHitParticles(world, e.x + cos(aim) * 75, e.y + sin(aim) * 75, "#e67e22", 18)
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    if audioMod and audioMod.play then audioMod.play("hammer_slam") end
     if cam and cam.triggerShake then cam.triggerShake(12) end
+    -- P2+ combo chain: auto-follow with off-hand punch & lava fissure trail!
+    if (e.hasTransitionedP2 or e.isPhase3) and dist <= 340 then
+      local followAng = atan2(player.y - e.y, player.x - e.x)
+      local followWarn = e.isPhase3 and 20 or 24
+      e.currentSkill = "SLAM_FOLLOWUP"
+      e.lastUsedSkill = "SLAM_FOLLOWUP"
+      e.comboNext = nil
+      e.aimAngle = followAng
+      e.aimLocked = false
+      e.facing = (cos(followAng) >= 0) and 1 or -1
+      e.actionState = "WINDUP_SLAM_FOLLOWUP"
+      e.actionTimer = followWarn
+      e.maxActionTimer = followWarn
+      return
+    end
+    recov = ({ 24, 20, 16 })[p]
+
+  elseif sk == "SLAM_FOLLOWUP" then
+    e.pushVx = (e.pushVx or 0) + cos(aim) * 4.0
+    e.pushVy = (e.pushVy or 0) + sin(aim) * 4.0
+    e.impactSkill = "TECTONIC_SLAM"
+    e.impactTimer = 18
+    e.impactMaxTimer = 18
+    e.impactAngle = aim
+    e.impactHand = -(e.impactHand or 1)
+    e.bodySquashX = 1.16
+    e.bodySquashY = 0.84
+    e.bodyLean = 0.24
+    e.waistLean = 0.24
+    e.waistTwistX = (e.impactHand >= 0) and 9 or -9
+    e.shoulderShrug = 7
+    groundCracks.addGroundCrater(e.x + cos(aim) * 80, e.y + sin(aim) * 80, aim, 80, 3, e.isPhase3, 0)
+    dx, dy = player.x - e.x, player.y - e.y
+    dist = sqrt(dx * dx + dy * dy)
+    local dmg = ({ 50, 56, 64 })[p]
+    if dist <= 185 then
+      local diff = atan2(dy, dx) - aim
+      while diff > PI do diff = diff - TAU end
+      while diff < -PI do diff = diff + TAU end
+      if abs(diff) <= 0.28 * PI then
+        bossHazards.applyHazardDamage(world, player, dmg, { source = "SLAM_FOLLOWUP", attacker = e, bossIFrames = 22, audioMod = audioMod, cam = cam }, combat)
+        local d = max(1, dist)
+        player.x = player.x + (dx / d) * 24
+        player.y = player.y + (dy / d) * 24
+      end
+    end
+    -- Short 3s lava fissure trail extending along follow-up strike
+    local fDmg = ({ 42, 46, 52 })[p]
+    local ox, oy = e.x, e.y
+    for n = 1, 3 do
+      local nd = 90 + (n - 1) * 60
+      local nx, ny = e.x + cos(aim) * nd, e.y + sin(aim) * nd
+      bossHazards.addTelegraph(world, {
+        type = "FISSURE_NODE", x = nx, y = ny, originX = ox, originY = oy,
+        radius = 28, timer = 16 + n * 5, maxTimer = 16 + n * 5,
+        damage = fDmg, nodeIndex = n, color = "#e67e22",
+        spawnLavaPuddle = true, puddleRadius = 24, puddleLife = 180, puddleDmg = 11,
+      })
+      ox, oy = nx, ny
+    end
+    combat.addHitParticles(world, e.x + cos(aim) * 80, e.y + sin(aim) * 80, "#ff6b35", 20)
+    if audioMod and audioMod.play then audioMod.play("tombstone_slam"); audioMod.play("fire_cast") end
+    if cam and cam.triggerShake then cam.triggerShake(13) end
     recov = ({ 26, 22, 18 })[p]
 
   elseif sk == "EPICENTER_SURGE" then
@@ -364,14 +454,14 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.bodyLean = 0.18
     e.shoulderShrug = 8
     groundCracks.addGroundCrater(e.x, e.y + 38, aim, 92, 4, true, 0)
-    local dmg = ({ 178, 189, 205 })[p]
+    local dmg = ({ 68, 78, 88 })[p]
     if dist < 115 then
       bossHazards.applyHazardDamage(world, player, dmg, { source = "EPICENTER_S1", attacker = e, bossIFrames = 20, audioMod = audioMod, cam = cam }, combat)
     end
     combat.addHitParticles(world, e.x, e.y, "#e74c3c", 20)
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    if audioMod and audioMod.play then audioMod.play("tombstone_slam") end
     e.actionState = "PROPAGATING_SURGE"
-    e.actionTimer = ({ 49, 41, 32 })[p]
+    e.actionTimer = ({ 46, 39, 32 })[p]
     e.surgeMaxTimer = e.actionTimer
     e.maxActionTimer = e.actionTimer
     return
@@ -383,15 +473,67 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.plateSpinBoost = 0.22
     e.bodySquashX = 1.10
     e.bodySquashY = 0.90
-    local dmg = ({ 78, 88, 98 })[p]
-    if dist <= 110 then
+    e.isComboWhirl = false
+    local dmg = ({ 48, 56, 64 })[p]
+    if dist <= 115 then
       bossHazards.applyHazardDamage(world, player, dmg, { source = "PLATE_WHIRL", attacker = e, bossIFrames = 22, audioMod = audioMod, cam = cam }, combat)
       local d = max(1, dist)
-      player.x = player.x + (dx / d) * 42
-      player.y = player.y + (dy / d) * 42
+      player.x = player.x + (dx / d) * 48
+      player.y = player.y + (dy / d) * 48
     end
-    if audioMod and audioMod.play then audioMod.play("hit") end
+    if audioMod and audioMod.play then audioMod.play("retaliation_clang"); audioMod.play("shatter") end
     recov = 20
+
+  elseif sk == "SEISMIC_CLAP" then
+    e.impactSkill = "SEISMIC_CLAP"
+    e.impactTimer = 20
+    e.impactMaxTimer = 20
+    e.bodySquashX = 1.18
+    e.bodySquashY = 0.84
+    e.waistLean = 0.22
+    e.bodyLean = 0.22
+    e.shoulderShrug = 7
+    groundCracks.addGroundCrater(e.x, e.y + 34, aim, 78, 3, e.isPhase3, 0)
+    bossHazards.addShockwave(world, { x = e.x, y = e.y + 12, radius = 18, maxRadius = 150, speed = 7.5, damage = 0, color = "#f39c12", colorRgb = "243, 156, 18" })
+    -- Twin parallel fissure lanes framing a central safe corridor
+    local ca, sa = cos(aim), sin(aim)
+    local px, py = -sa, ca
+    local fDmg = ({ 46, 52, 58 })[p]
+    for side = -1, 1, 2 do
+      local offX, offY = px * side * 78, py * side * 78
+      local ox, oy = e.x + offX, e.y + offY
+      for n = 1, 6 do
+        local nd = 75 + (n - 1) * 68
+        local nx, ny = e.x + offX + ca * nd, e.y + offY + sa * nd
+        bossHazards.addTelegraph(world, {
+          type = "FISSURE_NODE", x = nx, y = ny, originX = ox, originY = oy,
+          radius = 28, timer = 20 + n * 4, maxTimer = 20 + n * 4,
+          damage = fDmg, nodeIndex = n, color = "#e67e22",
+          spawnLavaPuddle = (n >= 5), puddleRadius = 24, puddleLife = 150, puddleDmg = 11,
+        })
+        ox, oy = nx, ny
+      end
+    end
+    -- Slow dodgeable homing MONOLITH_ORB wave down flanks/center
+    local orbSpd = (p == 3) and 2.75 or 2.55
+    local orbDmg = ({ 42, 46, 52 })[p]
+    local orbAngles = (p == 3) and { aim - 0.60, aim, aim + 0.60 } or { aim - 0.55, aim + 0.55 }
+    for _, oa in ipairs(orbAngles) do
+      bossHazards.addBossProjectile(world, {
+        type = "MONOLITH_ORB",
+        x = e.x + cos(oa) * 56, y = e.y + sin(oa) * 56,
+        vx = cos(oa) * orbSpd, vy = sin(oa) * orbSpd,
+        speed = orbSpd, turnRate = 0.030,
+        radius = 15, damage = orbDmg, life = 210, maxLife = 210,
+        color = "#f39c12", owner = e,
+      })
+    end
+    combat.addHitParticles(world, e.x + ca * 42, e.y + sa * 42, "#ffd272", 22)
+    if audioMod and audioMod.play then
+      audioMod.play("hammer_slam"); audioMod.play("retaliation_clang"); audioMod.play("fire_cast")
+    end
+    if cam and cam.triggerShake then cam.triggerShake(14) end
+    recov = ({ 26, 24, 20 })[p]
 
   elseif sk == "VOLCANIC_FISSURE" then
     e.impactSkill = "FISSURE_SLAM"
@@ -405,7 +547,8 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     groundCracks.addGroundCrater(e.x, e.y + 36, aim, 68, 2, e.isPhase3, 0)
     local lines = ({ 3, 4, 5 })[p]
     local arc = (p == 3) and (0.55 * PI) or (0.40 * PI)
-    local baseWarn = ({ 60, 52, 45 })[p]
+    local baseWarn = ({ 48, 42, 36 })[p]
+    local fDmg = ({ 46, 52, 58 })[p]
     for l = 1, lines do
       local off = (l - (lines + 1) * 0.5) * (arc / max(1, lines - 1))
       local la = aim + off
@@ -416,13 +559,13 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
         bossHazards.addTelegraph(world, {
           type = "FISSURE_NODE", x = nx, y = ny, originX = ox, originY = oy,
           radius = 30, timer = baseWarn + n * 3, maxTimer = baseWarn + n * 3,
-          damage = 57, nodeIndex = n, color = "#e67e22"
+          damage = fDmg, nodeIndex = n, color = "#e67e22"
         })
         ox, oy = nx, ny
       end
     end
-    if audioMod and audioMod.play then audioMod.play("boss") end
-    recov = ({ 28, 24, 20 })[p]
+    if audioMod and audioMod.play then audioMod.play("tombstone_slam"); audioMod.play("fire_cast") end
+    recov = ({ 26, 22, 18 })[p]
 
   elseif sk == "BASALT_BARRAGE" then
     e.impactSkill = "BARRAGE_CAST"
@@ -430,22 +573,23 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.impactMaxTimer = 15
     e.bodySquashX = 0.92
     e.bodySquashY = 1.10
-    local cnt = ({ 5, 6, 7 })[p]
-    local baseWarn = ({ 60, 52, 45 })[p]
+    local cnt = ({ 4, 5, 6 })[p]
+    local baseWarn = ({ 48, 44, 40 })[p]
     for m = 0, cnt - 1 do
       local tx, ty
       if m == 0 then tx, ty = player.x, player.y
       else
         local a = m * (TAU / cnt) + random() * 0.4
-        local d = 50 + random() * 300
+        local d = 50 + random() * 260
         tx, ty = player.x + cos(a) * d, player.y + sin(a) * d
       end
       bossHazards.addTelegraph(world, {
         type = "FALLING_ROCK", x = tx, y = ty, radius = 44,
-        timer = baseWarn + m * 3, maxTimer = baseWarn + m * 3, damage = 65, color = "#e67e22"
+        timer = baseWarn + m * 4, maxTimer = baseWarn + m * 4, damage = 56, color = "#e67e22",
+        spawnLavaPuddle = true, puddleRadius = 34, puddleLife = 195, puddleDmg = 12,
       })
     end
-    if audioMod and audioMod.play then audioMod.play("shoot") end
+    if audioMod and audioMod.play then audioMod.play("fire_cast") end
     recov = 22
 
   elseif sk == "MOLTEN_SALVO" then
@@ -453,9 +597,9 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.impactTimer = 24
     e.impactMaxTimer = 24
     local shots = ({ 6, 7, 8 })[p]
-    local dmg = ({ 34, 38, 42 })[p]
-    local spd = ({ 5.2, 5.8, 6.5 })[p]
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    local dmg = ({ 34, 40, 46 })[p]
+    local spd = ({ 5.2, 5.8, 6.4 })[p]
+    if audioMod and audioMod.play then audioMod.play("fire_cast") end
     for s = 0, shots - 1 do
       local side = (s % 2 == 0) and -1 or 1
       e.delayedActions[#e.delayedActions + 1] = {
@@ -483,7 +627,23 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
         end
       }
     end
-    recov = ({ 28, 24, 20 })[p]
+    -- Consolidated predictive FALLING_ROCK bombs leaving 3.5s lava puddles
+    local rockCnt = (p == 3) and 3 or 2
+    local rDmg = ({ 52, 60, 68 })[p]
+    local pDmg = ({ 11, 13, 15 })[p]
+    local perpX, perpY = -sin(aim), cos(aim)
+    for m = 0, rockCnt - 1 do
+      local spread = (m - (rockCnt - 1) * 0.5) * 90
+      local tx = player.x + (player.vx or 0) * (18 + m * 15) + perpX * spread
+      local ty = player.y + (player.vy or 0) * (18 + m * 15) + perpY * spread
+      local rWarn = 46 + m * 10
+      bossHazards.addTelegraph(world, {
+        type = "FALLING_ROCK", x = tx, y = ty, radius = 44,
+        timer = rWarn, maxTimer = rWarn, damage = rDmg, color = "#e67e22",
+        spawnLavaPuddle = true, puddleRadius = 36, puddleLife = 210, puddleDmg = pDmg,
+      })
+    end
+    recov = ({ 26, 22, 18 })[p]
 
   elseif sk == "TECTONIC_CROSS_SURGE" then
     e.impactSkill = "FISSURE_SLAM"
@@ -495,8 +655,8 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.bodyLean = 0.18
     e.shoulderShrug = 8
     groundCracks.addGroundCrater(e.x, e.y + 36, aim, 68, 2, e.isPhase3, 0)
-    local dmg = ({ 45, 50, 55 })[p]
-    local baseWarn = ({ 60, 52, 45 })[p]
+    local dmg = ({ 46, 52, 58 })[p]
+    local baseWarn = ({ 48, 42, 36 })[p]
     local cx, cy = e.crossTargetX or player.x, e.crossTargetY or player.y
     local armAngles = { aim + PI * 0.25, aim - PI * 0.25 }
     local centerDone = false
@@ -513,37 +673,59 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
         end
       end
     end
-    if audioMod and audioMod.play then audioMod.play("boss") end
-    recov = ({ 28, 24, 20 })[p]
+    if audioMod and audioMod.play then audioMod.play("altar_stone_thud"); audioMod.play("fire_cast") end
+    recov = ({ 26, 22, 18 })[p]
 
   elseif sk == "MAGMA_SIPHON" then
+    -- Reactive finisher: close range -> fast PLATE_WHIRL; far range -> 2 tight counter-rotating rings
+    if dist < 155 then
+      e.currentSkill = "PLATE_WHIRL"
+      e.lastUsedSkill = "PLATE_WHIRL"
+      e.isComboWhirl = true
+      e.actionState = "WINDUP_WHIRL"
+      e.actionTimer = 24
+      e.maxActionTimer = 24
+      if audioMod and audioMod.play then audioMod.play("retaliation_clang") end
+      return
+    end
     e.impactSkill = "SIPHON_BURST"
     e.impactTimer = 18
     e.impactMaxTimer = 18
     e.bodySquashX = 1.16
     e.bodySquashY = 0.85
-    for w = 0, 2 do
-      e.delayedActions[#e.delayedActions + 1] = {
-        timer = w * 8,
-        fn = function()
-          local spd = 4.5 + w * 0.45
-          local aOff = w * (PI / 8)
-          for k = 0, 7 do
-            local a = aOff + k * (TAU / 8)
-            world.enemyBullets[#world.enemyBullets + 1] = {
-              x = e.x + cos(a) * 65, y = e.y + sin(a) * 65,
-              vx = cos(a) * spd, vy = sin(a) * spd, angle = a,
-              radius = 6.5, dmg = 35, damage = 35, life = 360, color = "#e67e22",
-              kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
-              isBoss = true, isBossProjectile = true, bossId = 2, owner = e,
-            }
-          end
-          if audioMod and audioMod.play then audioMod.play("shoot") end
+    local orbDmg = ({ 34, 38, 44 })[p]
+    for w = 0, 1 do
+      local fireRing = function()
+        local spd = (w == 0) and 4.4 or 5.0
+        local aOff = w * (PI / 8)
+        for k = 0, 7 do
+          local a = aOff + k * (TAU / 8)
+          world.enemyBullets[#world.enemyBullets + 1] = {
+            x = e.x + cos(a) * 65, y = e.y + sin(a) * 65,
+            vx = cos(a) * spd, vy = sin(a) * spd, angle = a,
+            radius = 6.5, dmg = orbDmg, damage = orbDmg, life = 340, color = "#e67e22",
+            kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
+            isBoss = true, isBossProjectile = true, bossId = 2, owner = e,
+          }
         end
-      }
+        if audioMod and audioMod.play then audioMod.play("fire_cast") end
+      end
+      if w == 0 then fireRing()
+      else e.delayedActions[#e.delayedActions + 1] = { timer = 10, fn = fireRing } end
     end
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
     recov = 22
+
+  elseif sk == "CATACLYSM_CORE" then
+    e.actionState = "CHANNELING_CATACLYSM"
+    e.actionTimer = 210
+    e.maxActionTimer = 210
+    e.damageTakenMult = 1.20
+    e.cataclysmMeteorTimer = 36
+    e.cataclysmSfxTimer = 0
+    if audioMod and audioMod.play then audioMod.play("fire_cast"); audioMod.play("hammer_slam") end
+    if cam and cam.triggerShake then cam.triggerShake(12) end
+    return
   end
 
   e.actionState = "POST_ATTACK_RECOVERY"
@@ -567,6 +749,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
   if (e.chargeCooldown or 0) > 0 then e.chargeCooldown = max(0, e.chargeCooldown - dt60) end
   if (e.repulsionCooldown or 0) > 0 then e.repulsionCooldown = max(0, e.repulsionCooldown - dt60) end
+  if e.isPhase3 and (e.cataclysmCooldown or 0) > 0 then
+    e.cataclysmCooldown = max(0, e.cataclysmCooldown - dt60)
+  end
+  if curSt == "WINDUP_CATACLYSM" or curSt == "CHANNELING_CATACLYSM" then
+    e.plateSpinBoost = max(e.plateSpinBoost or 0, 0.06)
+  end
 
   -- Smooth interpolated procedural rig: waist articulation, gauntlets, squash/stretch, chest split & gaze
   if not e.gauntlets then
@@ -603,11 +791,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.prevVulnerable = isVulnNow
 
   -- Chest split (phase metamorphosis), core eyelid aperture & gaze tracking toward player
-  local targetChestSplit = e.isPhase3 and 1.8 or (e.hasTransitionedP2 and 1.0 or 0.0)
+  local isCataclysm = (curSt == "WINDUP_CATACLYSM" or curSt == "CHANNELING_CATACLYSM")
+  local targetChestSplit = isCataclysm and 2.2 or (e.isPhase3 and 1.8 or (e.hasTransitionedP2 and 1.0 or 0.0))
   e.chestSplit = (e.chestSplit or 0) + (targetChestSplit - (e.chestSplit or 0)) * min(1, 0.06 * dt60)
 
   local targetCoreOpen
-  if isVulnNow then targetCoreOpen = 1.0
+  if isVulnNow or isCataclysm then targetCoreOpen = 1.0
   elseif e.isPhase3 then targetCoreOpen = 0.95
   elseif curSt == "CHANNELING_SIPHON" or isWindupNow then targetCoreOpen = 0.92
   elseif e.isEnraged then targetCoreOpen = 0.68
@@ -657,6 +846,18 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     targetLean = 0.22
     targetTwist = 0
     targetShrug = 6
+  elseif isImpact and impSkill == "SEISMIC_CLAP" then
+    tlx, tly, tll, tlr, tlg, tlh = -34, 16, 8,  0.35, 0.85, 1.0
+    trx, try, trl, trr, trg, trh =  34, 16, 8, -0.35, 0.85, 1.0
+    targetLean = 0.22
+    targetTwist = 0
+    targetShrug = 6
+  elseif curSt == "SKID_TURN" then
+    tlx, tly, tll, tlr, tlg, tlh = -88, 24, 10,  0.42, 0.85, 0.90
+    trx, try, trl, trr, trg, trh =  88, 24, 10, -0.42, 0.85, 0.90
+    targetLean = -0.18
+    targetTwist = 8
+    targetShrug = -4
   elseif curSt == "WINDUP_CHARGE" or curSt == "CHARGING" then
     local cMax = max(1, e.maxActionTimer or 60)
     local tension = (curSt == "CHARGING") and 1 or (1 - (e.actionTimer or 0) / cMax)
@@ -665,6 +866,31 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     targetLean = (curSt == "CHARGING") and 0.22 or -0.15
     targetTwist = 0
     targetShrug = (curSt == "CHARGING") and 3 or -6
+  elseif curSt == "WINDUP_SLAM_FOLLOWUP" then
+    local atkRight = (-(e.impactHand or 1)) >= 0
+    if atkRight then
+      trx, try, trl, trr, trg, trh =  96, -4, 48, -0.44, 0.96, 1.0
+      tlx, tly, tll, tlr, tlg, tlh = -76, 22,  6,  0.30, 0.80, 0.65
+      targetTwist = -10
+    else
+      tlx, tly, tll, tlr, tlg, tlh = -96, -4, 48,  0.44, 0.96, 1.0
+      trx, try, trl, trr, trg, trh =  76, 22,  6, -0.30, 0.80, 0.65
+      targetTwist = 10
+    end
+    targetLean = -0.18
+    targetShrug = -7
+  elseif curSt == "WINDUP_CLAP" then
+    tlx, tly, tll, tlr, tlg, tlh = -108, 8, 22, -0.52, 0.08, 0.95
+    trx, try, trl, trr, trg, trh =  108, 8, 22,  0.52, 0.08, 0.95
+    targetLean = -0.14
+    targetTwist = 0
+    targetShrug = -7
+  elseif curSt == "WINDUP_CATACLYSM" or curSt == "CHANNELING_CATACLYSM" then
+    tlx, tly, tll, tlr, tlg, tlh = -104, -8, 36, -0.35, 0.10, 1.0
+    trx, try, trl, trr, trg, trh =  104, -8, 36,  0.35, 0.10, 1.0
+    targetLean = -0.10
+    targetTwist = 0
+    targetShrug = -9
   elseif curSt == "WINDUP_SLAM" then
     local atkRight = (-(e.impactHand or 1)) >= 0
     if atkRight then
@@ -796,21 +1022,21 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.orbitalAngularVelocity = 0.026 * 1.35
       e.actionState = "OVERHEAT_TRANSITION"
       e.actionTimer = 55
-      e.charge = nil
-      e.aimLocked = false
+      clearCombatLocks(e)
       e.isVulnerable = false
       cleanupOrbitals(e, world)
       spawnOrbitals(e, world, 4, 6200)
       if cam and cam.triggerShake then cam.triggerShake(18) end
-      if audioMod and audioMod.play then audioMod.play("boss") end
+      if audioMod and audioMod.play then audioMod.play("barbarian_roar"); audioMod.play("tombstone_slam") end
       combat.addHitParticles(world, e.x, e.y, "#e74c3c", 28)
       return
     elseif ratio < 0.25 and not e.isPhase3 and bossPhaseCinematic.isBossPhaseReady(e, 3) then
       e.isPhase3 = true
       e.phase = 3
       e.speed = 2.05
+      e.cataclysmCooldown = 90
       if cam and cam.triggerShake then cam.triggerShake(15) end
-      if audioMod and audioMod.play then audioMod.play("boss") end
+      if audioMod and audioMod.play then audioMod.play("barbarian_roar") end
       combat.addDamageText(world, e.x, e.y - e.radius - 20, "FUSÃO CRÍTICA!", "#ff1744", true)
     end
   end
@@ -900,8 +1126,20 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.actionState = "CHARGING"
       e.chargeElapsed = 0
       if e.charge then e.charge.elapsed = 0 end
-      if audioMod and audioMod.play then audioMod.play("charge") end
+      if audioMod and audioMod.play then audioMod.play("flame_dash") end
       if cam and cam.triggerShake then cam.triggerShake(7) end
+    end
+    return
+
+  elseif st == "SKID_TURN" then
+    e.actionTimer = e.actionTimer - dt60
+    combat.addHitParticles(world, e.x, e.y + 34, "#ffd272", 2)
+    if e.actionTimer <= 0 then
+      e.actionState = "CHARGING"
+      e.chargeElapsed = 0
+      if e.charge then e.charge.elapsed = 0 end
+      if audioMod and audioMod.play then audioMod.play("flame_dash") end
+      if cam and cam.triggerShake then cam.triggerShake(8) end
     end
     return
 
@@ -928,35 +1166,112 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local hitAlready = ch.hit or ch.hitDone
     if not hitAlready and dist <= 58 + (player.radius or 14) then
       ch.hit = true; ch.hitDone = true
-      local dmg = ({ 82, 96, 110 })[pIdx(e)]
+      local dmg = ({ 64, 74, 84 })[pIdx(e)]
       bossHazards.applyHazardDamage(world, player, dmg, { source = "TECTONIC_CHARGE", attacker = e, bossIFrames = 30, audioMod = audioMod, cam = cam }, combat)
     end
     if t >= 1 then
+      local p = pIdx(e)
+      if (e.hasTransitionedP2 or e.isPhase3) and not e.isReCharge and dist >= 95 and dist <= 460 then
+        local rAng = atan2(player.y - e.y, player.x - e.x)
+        local rDist = min(340, dist + 35)
+        local rSpd = ({ 9.5, 11.2, 13.0 })[p] + 1.2
+        local rEndX, rEndY = e.x + cos(rAng) * rDist, e.y + sin(rAng) * rDist
+        e.isReCharge = true
+        e.aimAngle = rAng
+        e.aimLocked = true
+        e.facing = (cos(rAng) >= 0) and 1 or -1
+        e.charge = {
+          startX = e.x, startY = e.y, endX = rEndX, endY = rEndY,
+          sx = e.x, sy = e.y, ex = rEndX, ey = rEndY,
+          angle = rAng, elapsed = 0, duration = max(18, rDist / rSpd),
+          hit = false, hitDone = false,
+        }
+        e.actionState = "SKID_TURN"
+        e.actionTimer = e.isPhase3 and 20 or 24
+        e.maxActionTimer = e.actionTimer
+        combat.addHitParticles(world, e.x, e.y + 30, "#ffd272", 14)
+        if cam and cam.triggerShake then cam.triggerShake(7) end
+        if audioMod and audioMod.play then audioMod.play("retaliation_clang"); audioMod.play("altar_stone_thud") end
+        return
+      end
       e.charge = nil
       e.aimLocked = false
+      e.isReCharge = false
       e.impactSkill = "CHARGE_STOP"
       e.impactTimer = 20
       e.impactMaxTimer = 20
       e.bodySquashX = 1.14
       e.bodySquashY = 0.86
       groundCracks.addGroundCrater(e.x, e.y + 34, e.aimAngle or 0, 80, 3, e.isPhase3, 0)
+      bossHazards.addShockwave(world, {
+        x = e.x, y = e.y + 18, radius = 20, maxRadius = 175, speed = 6.2,
+        damage = ({ 46, 52, 58 })[p], knockback = 10, color = "#e67e22", colorRgb = "230, 126, 34",
+      })
       e.actionState = "POST_ATTACK_RECOVERY"
-      e.actionTimer = 42
-      if cam and cam.triggerShake then cam.triggerShake(10) end
-      if audioMod and audioMod.play then audioMod.play("boss") end
+      e.actionTimer = ({ 34, 28, 24 })[p]
+      if cam and cam.triggerShake then cam.triggerShake(12) end
+      if audioMod and audioMod.play then audioMod.play("hammer_slam"); audioMod.play("altar_stone_thud") end
     end
     return
 
   elseif st == "PROPAGATING_SURGE" then
     e.actionTimer = e.actionTimer - dt60
     if e.actionTimer <= 0 then
-      local dmg = ({ 140, 157, 167 })[pIdx(e)]
+      local dmg = ({ 64, 74, 84 })[pIdx(e)]
       if dist >= 140 and dist <= 245 then
         bossHazards.applyHazardDamage(world, player, dmg, { source = "EPICENTER_S2", attacker = e, bossIFrames = 25, audioMod = audioMod, cam = cam }, combat)
       end
-      if audioMod and audioMod.play then audioMod.play("boss") end
+      combat.addHitParticles(world, e.x, e.y, "#f39c12", 18)
+      if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
       e.actionState = "POST_ATTACK_RECOVERY"
       e.actionTimer = ({ 24, 20, 16 })[pIdx(e)]
+    end
+    return
+
+  elseif st == "CHANNELING_CATACLYSM" then
+    e.damageTakenMult = 1.20
+    e.actionTimer = e.actionTimer - dt60
+    local nBeams = e.cataclysmBeams or 2
+    local bLen = e.cataclysmLen or 460
+    e.cataclysmAngle = (e.cataclysmAngle or 0) + (e.cataclysmDir or 1) * 0.017 * dt60
+    local baseAng = e.cataclysmAngle
+    local beamHalfW = 18 + (player.radius or 14) * 0.45
+    local bDmg = ({ 54, 62, 72 })[pIdx(e)]
+    for b = 0, nBeams - 1 do
+      local ang = baseAng + b * (TAU / nBeams)
+      local ca, sa = cos(ang), sin(ang)
+      local proj = dx * ca + dy * sa
+      local perp = abs(-dx * sa + dy * ca)
+      if proj >= 36 and proj <= bLen and perp <= beamHalfW then
+        bossHazards.applyHazardDamage(world, player, bDmg, {
+          source = "CATACLYSM_CORE", attacker = e, bossIFrames = 26, audioMod = audioMod, cam = cam
+        }, combat)
+        if audioMod and audioMod.play then audioMod.play("fire_hit") end
+      end
+    end
+    e.cataclysmMeteorTimer = (e.cataclysmMeteorTimer or 48) - dt60
+    if e.cataclysmMeteorTimer <= 0 then
+      e.cataclysmMeteorTimer = 48
+      bossHazards.addTelegraph(world, {
+        type = "FALLING_ROCK",
+        x = player.x + (player.vx or 0) * 18,
+        y = player.y + (player.vy or 0) * 18,
+        radius = 42, timer = 46, maxTimer = 46, damage = 54, color = "#ff5e2b",
+        spawnLavaPuddle = false,
+      })
+    end
+    e.cataclysmSfxTimer = (e.cataclysmSfxTimer or 0) - dt60
+    if e.cataclysmSfxTimer <= 0 then
+      e.cataclysmSfxTimer = 60
+      if audioMod and audioMod.play then audioMod.play("fire_cast") end
+    end
+    if cam and cam.triggerShake then cam.triggerShake(1.8) end
+    if e.actionTimer <= 0 then
+      e.damageTakenMult = 1.0
+      e.cataclysmCooldown = 660
+      if audioMod and audioMod.play then audioMod.play("shatter") end
+      e.actionState = "POST_ATTACK_RECOVERY"
+      e.actionTimer = 38
     end
     return
 
@@ -964,15 +1279,20 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.actionTimer = e.actionTimer - dt60
     e.pullTimer = e.actionTimer
     if dist > 45 and dist < 1500 then
-      local pull = e.isEnraged and 0.95 or 0.80
+      local p = pIdx(e)
+      local nearPull = ({ 1.55, 1.75, 1.95 })[p]
+      local farPull = ({ 0.95, 1.10, 1.25 })[p]
+      local tFar = max(0, min(1, (dist - 240) / 280))
+      local pull = nearPull + (farPull - nearPull) * tFar
       player.x = player.x - (dx / dist) * pull * dt60
       player.y = player.y - (dy / dist) * pull * dt60
     end
-    if dist < 90 then
+    if dist < 95 then
       e.siphonHeatAcc = (e.siphonHeatAcc or 0) + dt60
       if e.siphonHeatAcc >= 15 then
         e.siphonHeatAcc = 0
-        bossHazards.applyHazardDamage(world, player, ({ 15, 18, 22 })[pIdx(e)], { source = "MAGMA_SIPHON", attacker = e, bossIFrames = 12, audioMod = audioMod, cam = cam }, combat)
+        bossHazards.applyHazardDamage(world, player, ({ 12, 15, 18 })[pIdx(e)], { source = "MAGMA_SIPHON", attacker = e, bossIFrames = 12, audioMod = audioMod, cam = cam }, combat)
+        if audioMod and audioMod.play then audioMod.play("fire_hit") end
       end
     end
     if e.actionTimer <= 0 then
@@ -984,7 +1304,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.actionTimer = e.actionTimer - dt60
     local sk = e.currentSkill
     if sk == "TECTONIC_SLAM" and not e.aimLocked then
-      local lockAt = ({ 36, 32, 28 })[pIdx(e)]
+      local lockAt = ({ 24, 21, 18 })[pIdx(e)]
       if e.actionTimer <= lockAt then
         e.aimLocked = true
       else
@@ -992,8 +1312,22 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         local diff = targetAng - (e.aimAngle or targetAng)
         while diff > PI do diff = diff - TAU end
         while diff < -PI do diff = diff + TAU end
-        local maxRate = ({ 0.034, 0.042, 0.052 })[pIdx(e)] * dt60
+        local maxRate = ({ 0.036, 0.044, 0.054 })[pIdx(e)] * dt60
         e.aimAngle = (e.aimAngle or targetAng) + max(-maxRate, min(maxRate, diff))
+      end
+    elseif sk == "SLAM_FOLLOWUP" and not e.aimLocked then
+      if e.actionTimer <= 10 then
+        e.aimLocked = true
+      else
+        e.aimAngle = atan2(dy, dx)
+        e.facing = (cos(e.aimAngle) >= 0) and 1 or -1
+      end
+    elseif sk == "SEISMIC_CLAP" and not e.aimLocked then
+      if e.actionTimer <= 14 then
+        e.aimLocked = true
+      else
+        e.aimAngle = atan2(dy, dx)
+        e.facing = (cos(e.aimAngle) >= 0) and 1 or -1
       end
     elseif sk == "VOLCANIC_FISSURE" and e.actionTimer > 12 then
       e.aimAngle = atan2(dy, dx)
@@ -1012,7 +1346,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   -- CHASE
   e.isTargetable = true
   e.isVulnerable = false
-  if dist < 140 then e.meleeContactTimer = (e.meleeContactTimer or 0) + dt60
+  if dist < 135 then e.meleeContactTimer = (e.meleeContactTimer or 0) + dt60
   else e.meleeContactTimer = max(0, (e.meleeContactTimer or 0) - 1.5 * dt60) end
 
   local curSpd = (e.speed or 1.35) * (((e.slowTimer or 0) > 0) and 0.82 or 1.0)
@@ -1024,11 +1358,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   e.skillCooldown = (e.skillCooldown or 25) - dt60 * (1 + 0.10 * activeOrbitals)
   if e.skillCooldown <= 0 then
-    if dist >= 300 and (e.chargeCooldown or 0) <= 0 then
-      -- TECTONIC_CHARGE priority (charge.js:4-26)
+    if dist >= 300 and (e.chargeCooldown or 0) <= 0 and not (e.isPhase3 and (e.cataclysmCooldown or 0) <= 0) then
+      -- TECTONIC_CHARGE priority
       e.currentSkill = "TECTONIC_CHARGE"
       e.lastUsedSkill = "TECTONIC_CHARGE"
       e.chargeCooldown = 420
+      e.isReCharge = false
       local p = pIdx(e)
       local leadX = (player.vx or 0) * 12
       local leadY = (player.vy or 0) * 12
@@ -1037,7 +1372,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       local cdy = player.y + leadY * leadScale - e.y
       local ang = atan2(cdy, cdx)
       local cDist = min(620, sqrt(cdx * cdx + cdy * cdy))
-      local cSpd = ({ 9, 11, 13 })[p]
+      local cSpd = ({ 9.5, 11.2, 13.0 })[p]
       local endX, endY = e.x + cos(ang) * cDist, e.y + sin(ang) * cDist
       e.aimAngle = ang
       e.aimLocked = true
@@ -1049,7 +1384,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         hit = false, hitDone = false,
       }
       e.actionState = "WINDUP_CHARGE"
-      e.actionTimer = (p == 3) and 48 or 60
+      e.actionTimer = ({ 48, 44, 40 })[p]
       e.maxActionTimer = e.actionTimer
       e.chargeMaxWarn = e.actionTimer
       if audioMod and audioMod.play then audioMod.play("charge") end
@@ -1063,13 +1398,22 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.facing = cos(e.aimAngle) >= 0 and 1 or -1
     e.aimLocked = false
     local p = pIdx(e)
-    local warn = ({ 60, 52, 45 })[p]
+    local warn = ({ 46, 42, 38 })[p]
+    if sk == "EPICENTER_SURGE" then warn = ({ 48, 44, 38 })[p]
+    elseif sk == "PLATE_WHIRL" then warn = ({ 40, 36, 32 })[p]
+    elseif sk == "SEISMIC_CLAP" then warn = ({ 46, 44, 40 })[p]
+    elseif sk == "MOLTEN_SALVO" then warn = ({ 44, 40, 36 })[p]
+    elseif sk == "MAGMA_SIPHON" then warn = ({ 56, 52, 48 })[p]
+    elseif sk == "CATACLYSM_CORE" then warn = 52
+    end
     e.actionTimer = warn
     e.maxActionTimer = warn
     e.windupMax = warn
     if sk == "TECTONIC_SLAM" then e.actionState = "WINDUP_SLAM"
+    elseif sk == "SLAM_FOLLOWUP" then e.actionState = "WINDUP_SLAM_FOLLOWUP"
     elseif sk == "EPICENTER_SURGE" then e.actionState = "WINDUP_EPICENTER"
     elseif sk == "PLATE_WHIRL" then e.actionState = "WINDUP_WHIRL"
+    elseif sk == "SEISMIC_CLAP" then e.actionState = "WINDUP_CLAP"
     elseif sk == "VOLCANIC_FISSURE" then e.actionState = "WINDUP_FISSURE"
     elseif sk == "BASALT_BARRAGE" then e.actionState = "WINDUP_BARRAGE"
     elseif sk == "MOLTEN_SALVO" then e.actionState = "WINDUP_SALVO"
@@ -1081,6 +1425,15 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.pullTimer = warn
       e.pullMaxTimer = warn
       e.siphonHeatAcc = 0
+      if audioMod and audioMod.play then audioMod.play("singularity") end
+    elseif sk == "CATACLYSM_CORE" then
+      e.actionState = "WINDUP_CATACLYSM"
+      e.cataclysmAngle = e.aimAngle + 0.55
+      e.cataclysmBeams = (ratio < 0.12) and 3 or 2
+      e.cataclysmDir = (random() < 0.5) and 1 or -1
+      e.cataclysmLen = 460
+      if audioMod and audioMod.play then audioMod.play("barbarian_roar"); audioMod.play("singularity") end
+      if cam and cam.triggerShake then cam.triggerShake(10) end
     end
   end
 end

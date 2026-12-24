@@ -350,6 +350,10 @@ local function collectLights(world, player, cam, fc)
         br, bg, bb = 0.82, 0.56, 0.34
         bRad = bRad * 0.78
         bInt = bInt * 0.45
+      elseif boss.actionState == "CHANNELING_CATACLYSM" then
+        br, bg, bb = 1.0, 0.42, 0.16
+        bRad = bRad * 1.38
+        bInt = min(1.0, bInt * 1.42)
       elseif boss.isPhase3 then
         br, bg, bb = 1.0, 0.34, 0.16
         bRad = bRad * 1.18
@@ -362,6 +366,18 @@ local function collectLights(world, player, cam, fc)
     end
     local bp = 1.0 + sin(fc * 0.09) * 0.08
     pushLight(boss.x, boss.y, bRad * bp, br, bg, bb, bInt)
+    if bid == 2 and boss.actionState == "CHANNELING_CATACLYSM" then
+      local nBeams = boss.cataclysmBeams or 2
+      local baseAng = boss.cataclysmAngle or 0
+      local bLen = boss.cataclysmLen or 460
+      for b = 0, nBeams - 1 do
+        local ang = baseAng + b * (TAU / nBeams)
+        local ca, sa = cos(ang), sin(ang)
+        pushLight(boss.x + ca * (bLen * 0.30), boss.y + sa * (bLen * 0.30), 115, 1.0, 0.46, 0.16, 0.42)
+        pushLight(boss.x + ca * (bLen * 0.65), boss.y + sa * (bLen * 0.65), 115, 1.0, 0.46, 0.16, 0.42)
+        pushLight(boss.x + ca * (bLen * 0.95), boss.y + sa * (bLen * 0.95), 115, 1.0, 0.46, 0.16, 0.42)
+      end
+    end
     if bid == 4 then
       pushLight(boss.x, boss.y, 175 * bp, 0.92, 0.32, 0.76, 0.36)
     end

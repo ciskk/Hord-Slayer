@@ -74,6 +74,10 @@ function M.addTelegraph(world, opts)
     offsetY = opts.offsetY or 0,
     nodeIndex = opts.nodeIndex or 0,
     seed = opts.seed or 0,
+    spawnLavaPuddle = not not opts.spawnLavaPuddle,
+    puddleRadius = opts.puddleRadius,
+    puddleLife = opts.puddleLife,
+    puddleDmg = opts.puddleDmg,
   }
   list[#list + 1] = t
   return t
@@ -95,6 +99,9 @@ function M.addBossProjectile(world, opts)
     angle = opts.angle or 0,
     color = opts.color or "#00cec9",
     isReturning = false,
+    speed = opts.speed,
+    turnRate = opts.turnRate,
+    owner = opts.owner,
   }
   list[#list + 1] = bp
   return bp
@@ -151,6 +158,22 @@ function M.syncFollowingTelegraphs(world)
         tel.y = (tel.boss.y or tel.y) + (tel.offsetY or 0)
       end
     end
+  end
+end
+
+local function spawnLavaPuddle(world, x, y, radius, life, dmg)
+  if world and world.acidPuddles and #world.acidPuddles < 48 then
+    local l = life or 210
+    world.acidPuddles[#world.acidPuddles + 1] = {
+      x = x, y = y,
+      radius = radius or 34,
+      life = l,
+      maxLife = l,
+      isFire = true,
+      isEnemy = true,
+      dmg = dmg or 12,
+      tickTimer = 0,
+    }
   end
 end
 
@@ -255,12 +278,15 @@ local function triggerTelegraph(world, player, tel, combat, audioMod, cam)
     end
   elseif tp == "FALLING_ROCK" then
     if cam and cam.triggerShake then cam.triggerShake(10) end
-    if audioMod and audioMod.play then audioMod.play("hit") end
+    if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
     combat.addHitParticles(world, tel.x, tel.y, "#e67e22", 14)
     M.addShockwave(world, {
       x = tel.x, y = tel.y, radius = 10, maxRadius = (tel.radius or 44) + 12, speed = 4.2,
       damage = floor((tel.damage or 65) * 0.3 + 0.5), color = "#e67e22"
     })
+    if tel.spawnLavaPuddle then
+      spawnLavaPuddle(world, tel.x, tel.y, tel.puddleRadius or 36, tel.puddleLife or 210, tel.puddleDmg or 12)
+    end
     if dist < (tel.radius or 44) then
       M.applyHazardDamage(world, player, tel.damage, { source = "FALLING_ROCK", bossIFrames = 22, audioMod = audioMod, cam = cam }, combat)
     end
@@ -268,9 +294,12 @@ local function triggerTelegraph(world, player, tel, combat, audioMod, cam)
     if cam and cam.triggerShake then cam.triggerShake(5) end
     local ni = tel.nodeIndex or 0
     if ni == 1 or ni == 4 or ni == 7 or ni == 10 or ni == 13 then
-      if audioMod and audioMod.play then audioMod.play("hit") end
+      if audioMod and audioMod.play then audioMod.play("fire_hit") end
     end
     combat.addHitParticles(world, tel.x, tel.y, "#f39c12", 8)
+    if tel.spawnLavaPuddle then
+      spawnLavaPuddle(world, tel.x, tel.y, tel.puddleRadius or 24, tel.puddleLife or 180, tel.puddleDmg or 11)
+    end
     if dist < (tel.radius or 30) then
       M.applyHazardDamage(world, player, tel.damage, { source = "FISSURE_NODE", bossIFrames = 20, audioMod = audioMod, cam = cam }, combat)
     end
@@ -361,9 +390,16 @@ function M.update(world, player, dt60, combat, audioMod, cam)
     bp.angle = (bp.angle or 0) + 0.3 * dt60
 
     if bp.type == "MONOLITH_ORB" then
-      local ang = atan2(player.y - bp.y, player.x - bp.x)
-      bp.vx = cos(ang) * 4.6
-      bp.vy = sin(ang) * 4.6
+      local spd = bp.speed or 2.65
+      local turnRate = (bp.turnRate or 0.032) * dt60
+      local curAng = atan2(bp.vy or 0, bp.vx or 1)
+      local targetAng = atan2(player.y - bp.y, player.x - bp.x)
+      local diff = targetAng - curAng
+      while diff > PI do diff = diff - TAU end
+      while diff < -PI do diff = diff + TAU end
+      local newAng = curAng + max(-turnRate, min(turnRate, diff))
+      bp.vx = cos(newAng) * spd
+      bp.vy = sin(newAng) * spd
     elseif bp.type == "SOUL_SCYTHE" then
       if bp.life < (bp.maxLife or 140) * 0.5 then
         if not bp.isReturning then
@@ -387,6 +423,11 @@ function M.update(world, player, dt60, combat, audioMod, cam)
       local rSum = (player.radius or 14) + (bp.radius or 20)
       if dx * dx + dy * dy < rSum * rSum then
         M.applyHazardDamage(world, player, bp.damage, { source = bp.type or "BOSS_PROJ", bossIFrames = 18, audioMod = audioMod, cam = cam }, combat)
+        if bp.type == "MONOLITH_ORB" then
+          combat.addHitParticles(world, bp.x, bp.y, "#f39c12", 10)
+          if audioMod and audioMod.play then audioMod.play("fire_hit") end
+          bp.life = 0
+        end
       end
     end
 

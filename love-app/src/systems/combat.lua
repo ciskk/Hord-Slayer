@@ -367,6 +367,9 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
   if (e.vulnerableTimer or 0) > 0 or e.isVulnerable then
     dmg = dmg * 1.25
   end
+  if e.damageTakenMult and e.damageTakenMult ~= 1.0 then
+    dmg = dmg * e.damageTakenMult
+  end
   if (e.acidStacks or 0) > 0 then
     dmg = dmg * (1 + 0.06 * e.acidStacks)
   end

@@ -73,6 +73,8 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_monolith_slam",
   "v1_boss2_monolith_p3",
   "v1_boss2_monolith_idle",
+  "v1_boss2_monolith_clap",
+  "v1_boss2_monolith_cataclysm",
 }
 
 local PARITY_SET = {}
@@ -748,6 +750,86 @@ function qa.setupParityScene(scene, deps)
     boss.gauntlets.right = { x =  80, y = 26, lift = -2, rot = -0.08, grip = 0.18, heat = 0.32 }
     for i, o in ipairs(boss.orbitals or {}) do
       local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.55
+      o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
+      o.x = boss.x + math.cos(ang) * 114
+      o.y = boss.y + math.sin(ang) * 114
+    end
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_monolith_clap" then
+    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "WINDUP_CLAP"; boss.currentSkill = "SEISMIC_CLAP"
+    boss.actionTimer = 18; boss.maxActionTimer = 44
+    boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.phase = 2; boss.isEnraged = true
+    boss.enrageBarkSent = true
+    boss.hp = floor(boss.maxHp * 0.45)
+    boss.x = p.x + 170; boss.y = p.y - 10; boss.facing = -1
+    boss.aimAngle = math.pi; boss.aimLocked = false
+    boss.titleTimer = 0
+    boss.chestSplit = 1.0; boss.coreOpen = 0.92
+    boss.eyeLookX = 0.92; boss.eyeLookY = 0.08
+    boss.waistLean = -0.14; boss.bodyLean = -0.14; boss.waistTwistX = 0; boss.shoulderShrug = -7; boss.headTilt = -0.08
+    boss.plateAngle = 0.65
+    boss.gauntlets.left  = { x = -108, y = 8, lift = 22, rot = -0.52, grip = 0.08, heat = 0.95 }
+    boss.gauntlets.right = { x =  108, y = 8, lift = 22, rot =  0.52, grip = 0.08, heat = 0.95 }
+    bossHazards.addBossProjectile(world, {
+      type = "MONOLITH_ORB", x = boss.x - 105, y = boss.y - 68, vx = -2.4, vy = 0.4,
+      speed = 2.55, turnRate = 0.030, radius = 15, damage = 46, life = 180, maxLife = 210, color = "#f39c12", owner = boss
+    })
+    bossHazards.addBossProjectile(world, {
+      type = "MONOLITH_ORB", x = boss.x - 95, y = boss.y + 72, vx = -2.4, vy = -0.4,
+      speed = 2.55, turnRate = 0.030, radius = 15, damage = 46, life = 180, maxLife = 210, color = "#f39c12", owner = boss
+    })
+    world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 45, y = p.y - 78, radius = 34, life = 170, maxLife = 210, isFire = true, isEnemy = true, dmg = 12, tickTimer = 0 }
+    world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 90, y = p.y + 84, radius = 32, life = 145, maxLife = 210, isFire = true, isEnemy = true, dmg = 12, tickTimer = 0 }
+    for i, o in ipairs(boss.orbitals or {}) do
+      local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.4
+      o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
+      o.x = boss.x + math.cos(ang) * 114
+      o.y = boss.y + math.sin(ang) * 114
+    end
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_monolith_cataclysm" then
+    deps.startNewMatch("MAGE", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "CHANNELING_CATACLYSM"; boss.currentSkill = "CATACLYSM_CORE"
+    boss.actionTimer = 140; boss.maxActionTimer = 210
+    boss.damageTakenMult = 1.20
+    boss.cataclysmAngle = 0.55; boss.cataclysmDir = 1; boss.cataclysmBeams = 2; boss.cataclysmLen = 460
+    boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.isPhase3 = true; boss.phase = 3
+    boss.enrageBarkSent = true; boss.phase3BarkSent = true
+    boss.hp = floor(boss.maxHp * 0.18)
+    boss.x = p.x + 165; boss.y = p.y - 10; boss.facing = -1
+    boss.titleTimer = 0
+    boss.chestSplit = 2.2; boss.coreOpen = 1.0
+    boss.eyeLookX = 0.90; boss.eyeLookY = 0.10
+    boss.waistLean = -0.10; boss.bodyLean = -0.10; boss.waistTwistX = 0; boss.shoulderShrug = -9; boss.headTilt = -0.05
+    boss.plateAngle = 1.1
+    boss.gauntlets.left  = { x = -104, y = -8, lift = 36, rot = -0.35, grip = 0.10, heat = 1.0 }
+    boss.gauntlets.right = { x =  104, y = -8, lift = 36, rot =  0.35, grip = 0.10, heat = 1.0 }
+    boss.meltTrail = {
+      { x = boss.x + 98, y = boss.y + 42, r = 24, life = 38, maxLife = 78 },
+      { x = boss.x + 48, y = boss.y + 42, r = 24, life = 62, maxLife = 78 },
+    }
+    bossHazards.addTelegraph(world, { type = "FALLING_ROCK", x = p.x - 95, y = p.y - 55, radius = 42, timer = 22, maxTimer = 46, damage = 54, color = "#ff5e2b" })
+    for i, o in ipairs(boss.orbitals or {}) do
+      local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.85
       o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
       o.x = boss.x + math.cos(ang) * 114
       o.y = boss.y + math.sin(ang) * 114
