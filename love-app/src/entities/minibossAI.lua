@@ -213,7 +213,7 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
         elseif t == "PHALANX_LEADER" or t == "SIEGE_CAPTAIN" or t == "ARTILLERY_MECH" then
           local fan = (t == "ARTILLERY_MECH") and 7 or 5
           local spread = 0.24
-          local bKind = (t == "ARTILLERY_MECH") and "TECH" or ((t == "SIEGE_CAPTAIN") and "FIRE_SHRAPNEL" or "DEFAULT")
+          local bKind = (t == "ARTILLERY_MECH") and "TECH" or ((t == "SIEGE_CAPTAIN") and "FIRE_SHRAPNEL" or "PHALANX_JAVELIN")
           local bSpd = (bKind == "TECH") and 2.8 or 5.6
           local bLife = (bKind == "TECH") and 260 or 140
           local baseAng = e.windupAngle or e.aimAngle
@@ -257,8 +257,9 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
             e.facing = (cos(e.windupAngle or e.aimAngle) >= 0) and 1 or -1
           end
           spawnTelegraph(world, e, player.x, player.y, 72, 42, (e.dmg or 15) * 1.1, e.color or "#ff9f43", true)
-          local bKind = (t == "FIRE_INCINERATOR") and "FIRE_SHRAPNEL" or ((t == "HIGH_OCCULTIST") and "SHADOW_ORB" or "DEFAULT")
-          fireRadial(world, e.x, e.y, 8, 4.4, e.dmg or 14, e.color or "#ff9f43", 6, random() * TAU, bKind, nil, e)
+          local bKind = (t == "FIRE_INCINERATOR") and "FIRE_SHRAPNEL" or ((t == "HIGH_OCCULTIST") and "SHADOW_ORB" or "RUNE_BOLT")
+          local bCol = (t == "RUNIC_WARDEN") and (e.color or "#00e5ed") or (e.color or "#ff9f43")
+          fireRadial(world, e.x, e.y, 8, 4.4, e.dmg or 14, bCol, 6, random() * TAU, bKind, nil, e)
         elseif t == "BROOD_MATRIARCH" or t == "MOBILE_HIVE" then
           if spawnerMod and spawnerMod.spawnEnemy and #world.enemies < 165 then
             local childType = (t == "BROOD_MATRIARCH") and "SPLITTER_MINI" or "TRAIL_CRAWLER"
@@ -279,7 +280,7 @@ function M.update(world, player, e, dt60, combat, spawnerMod, audioMod, cam, wor
         elseif t == "QUANTUM_SLICER" then
           e.x = player.x + cos(e.aimAngle + PI) * 88
           e.y = player.y + sin(e.aimAngle + PI) * 88
-          fireRadial(world, e.x, e.y, 4, 6.2, e.dmg or 15, "#81ecec", 7, PI * 0.25, "DEFAULT", nil, e)
+          fireRadial(world, e.x, e.y, 4, 6.2, e.dmg or 15, "#81ecec", 7, PI * 0.25, "QUANTUM_SHARD", nil, e)
         else
           fireRadial(world, e.x, e.y, 8, 4.5, e.dmg or 14, e.color or "#ff4757", 6, 0, "DEFAULT", nil, e)
         end

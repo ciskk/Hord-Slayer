@@ -1131,7 +1131,7 @@ function qa.setupParityScene(scene, deps)
                   y = e.y + math.sin(ang) * 48,
                   vx = 0, vy = 0, angle = ang,
                   radius = 6, dmg = 0, life = 999,
-                  color = "#00e5ed", kind = "DEFAULT", bulletType = "DEFAULT",
+                  color = "#00e5ed", kind = "RUNE_BOLT", bulletType = "RUNE_BOLT",
                   owner = e, showcaseFreeze = true,
                 }
               end
@@ -1150,7 +1150,7 @@ function qa.setupParityScene(scene, deps)
                   y = e.y + math.sin(ang) * 46,
                   vx = 0, vy = 0, angle = ang,
                   radius = 7, dmg = 0, life = 999,
-                  color = "#81ecec", kind = "DEFAULT", bulletType = "DEFAULT",
+                  color = "#81ecec", kind = "QUANTUM_SHARD", bulletType = "QUANTUM_SHARD",
                   owner = e, showcaseFreeze = true,
                 }
               end

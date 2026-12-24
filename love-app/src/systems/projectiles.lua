@@ -23,6 +23,20 @@ local function spawnEnemyBulletEndVfx(world, eb, combat, isHit)
     combat.addHitParticles(world, eb.x, eb.y, "#f39c12", isHit and 3 or 2)
   elseif kind == "CHAOS" then
     combat.addHitParticles(world, eb.x, eb.y, "#e74c3c", isHit and 3 or 2)
+  elseif kind == "MAGMA_ORB" then
+    combat.addHitParticles(world, eb.x, eb.y, "#f39c12", isHit and 3 or 2)
+    if isHit then
+      combat.addHitParticles(world, eb.x, eb.y, "#fff176", 1)
+    end
+  elseif kind == "COSMIC_BOLT" then
+    combat.addHitParticles(world, eb.x, eb.y, "#e84393", 2)
+    combat.addHitParticles(world, eb.x, eb.y, "#81ecec", 1)
+  elseif kind == "PHALANX_JAVELIN" then
+    if isHit or (#(world.particles or {}) < (graphicsQuality.getMaxParticles() * 0.75)) then
+      combat.addHitParticles(world, eb.x, eb.y, eb.color or "#74b9ff", 2)
+    end
+  elseif kind == "QUANTUM_SHARD" then
+    combat.addHitParticles(world, eb.x, eb.y, "#81ecec", isHit and 3 or 2)
   elseif kind == "CHITIN_SPIKE" or kind == "SHADOW_ORB" or kind == "BELL_WAVE" or kind == "MIRROR_SHARD" or kind == "RUNE_BOLT" then
     if isHit or (#(world.particles or {}) < (graphicsQuality.getMaxParticles() * 0.75)) then
       combat.addHitParticles(world, eb.x, eb.y, eb.color or "#a29bfe", 2)

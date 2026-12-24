@@ -141,6 +141,35 @@ local MIRROR_TAIL_STOPS = vg.compileStops({
   { 0.52, "rgba(139, 231, 255, 0.45)" },
   { 1.0, "rgba(237, 250, 255, 0.90)" },
 })
+local MAGMA_HALO_STOPS = vg.compileStops({
+  { 0.0, "rgba(255, 224, 130, 0.85)" },
+  { 0.42, "rgba(230, 126, 34, 0.45)" },
+  { 0.82, "rgba(192, 57, 43, 0.14)" },
+  { 1.0, "rgba(192, 57, 43, 0)" },
+})
+local MAGMA_TAIL_STOPS = vg.compileStops({
+  { 0.0, "rgba(192, 57, 43, 0)" },
+  { 0.45, "rgba(211, 84, 0, 0.52)" },
+  { 0.82, "rgba(243, 156, 18, 0.86)" },
+  { 1.0, "rgba(255, 241, 118, 0.95)" },
+})
+local COSMIC_TAIL_STOPS = vg.compileStops({
+  { 0.0, "rgba(142, 68, 173, 0)" },
+  { 0.38, "rgba(232, 67, 147, 0.55)" },
+  { 0.78, "rgba(0, 206, 201, 0.88)" },
+  { 1.0, "rgba(255, 255, 255, 0.98)" },
+})
+local COSMIC_HALO_STOPS = vg.compileStops({
+  { 0.0, "rgba(129, 236, 236, 0.82)" },
+  { 0.42, "rgba(232, 67, 147, 0.45)" },
+  { 1.0, "rgba(142, 68, 173, 0)" },
+})
+local QUANTUM_TAIL_STOPS = vg.compileStops({
+  { 0.0, "rgba(108, 92, 231, 0)" },
+  { 0.48, "rgba(0, 206, 201, 0.45)" },
+  { 0.85, "rgba(129, 236, 236, 0.85)" },
+  { 1.0, "rgba(255, 255, 255, 0.95)" },
+})
 
 local hexCache = {}
 local function hexToRgb(hex)
@@ -248,6 +277,97 @@ local function drawAbyssalBoltLocal(angle, radius)
   vg.setFillColor("#ffffff")
   vg.fillCircle(4, 0, 2, 10)
   vg.pop()
+end
+
+local function strokeCleanCircle(cx, cy, r, segs)
+  if not r or r <= 0.05 then return end
+  local n = segs or 20
+  local step = TAU / n
+  vg.beginPath()
+  for i = 0, n - 1 do
+    local a = i * step
+    local px, py = cx + cos(a) * r, cy + sin(a) * r
+    if i == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+  end
+  vg.closePath()
+  vg.stroke()
+end
+
+local function drawMagmaOrbLocal(r, ang, fc, xSeed, simpleEffects)
+  local pulse = 1.0 + sin(fc * 0.22 + (xSeed or 0) * 0.04) * 0.09
+  -- Tapered magma ember tail aligned to travel direction
+  vg.push()
+  vg.rotate(ang or 0)
+  useLinGrad(-r * 2.7, 0, r * 0.5, 0, MAGMA_TAIL_STOPS)
+  vg.beginPath()
+  vg.moveTo(-r * 2.7, 0)
+  vg.quadraticCurveTo(-r * 1.15, -r * 0.92, r * 0.5, -r * 0.42)
+  vg.lineTo(r * 0.5, r * 0.42)
+  vg.quadraticCurveTo(-r * 1.15, r * 0.92, -r * 2.7, 0)
+  vg.closePath()
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.pop()
+  -- Soft solar-orange radial corona (skipped in Low mode)
+  if not simpleEffects then
+    useRadGrad(0, 0, r * 0.15, 0, 0, r * 2.05 * pulse, MAGMA_HALO_STOPS)
+    vg.fillCircle(0, 0, r * 2.05 * pulse, 20)
+    vg.setFillGradient(nil)
+  end
+  -- Obsidian-basalt body with seamless gothic ink outline and subtle molten rim
+  vg.setFillColor("#24140f")
+  vg.fillCircle(0, 0, r * 0.94, 20)
+  vg.setStrokeColor("#0c101a")
+  vg.setLineWidth(max(1.8, min(3.0, r * 0.26)))
+  strokeCleanCircle(0, 0, r * 0.94, 22)
+  vg.setStrokeColor("#e67e22")
+  vg.setLineWidth(max(1.0, min(1.7, r * 0.14)))
+  strokeCleanCircle(0, 0, r * 0.85, 22)
+  -- Irregular branching volcanic fissures connecting smoothly to the molten rim
+  vg.push()
+  vg.rotate(fc * 0.08 + (xSeed or 0) * 0.03)
+  vg.setLineJoin("round")
+  vg.setLineCap("butt")
+  vg.setStrokeColor("#f39c12")
+  vg.setLineWidth(max(1.0, min(1.75, r * 0.13)))
+  vg.beginPath()
+  vg.moveTo(-r * 0.04, 0); vg.lineTo(-r * 0.28, -r * 0.36); vg.lineTo(-r * 0.12, -r * 0.84)
+  vg.moveTo(-r * 0.28, -r * 0.36); vg.lineTo(-r * 0.72, -r * 0.44)
+  vg.moveTo(r * 0.06, 0.02); vg.lineTo(r * 0.44, -r * 0.14); vg.lineTo(r * 0.82, -r * 0.18)
+  vg.moveTo(r * 0.04, r * 0.05); vg.lineTo(r * 0.24, r * 0.48); vg.lineTo(r * 0.32, r * 0.78)
+  vg.moveTo(-r * 0.06, r * 0.08); vg.lineTo(-r * 0.46, r * 0.34); vg.lineTo(-r * 0.70, r * 0.48)
+  vg.stroke()
+  vg.setStrokeColor("#fff176")
+  vg.setLineWidth(max(0.55, min(0.95, r * 0.07)))
+  vg.beginPath()
+  vg.moveTo(-r * 0.04, 0); vg.lineTo(-r * 0.28, -r * 0.36); vg.lineTo(-r * 0.14, -r * 0.78)
+  vg.moveTo(r * 0.06, 0.02); vg.lineTo(r * 0.44, -r * 0.14); vg.lineTo(r * 0.76, -r * 0.17)
+  vg.moveTo(r * 0.04, r * 0.05); vg.lineTo(r * 0.24, r * 0.48); vg.lineTo(r * 0.30, r * 0.72)
+  vg.moveTo(-r * 0.06, r * 0.08); vg.lineTo(-r * 0.46, r * 0.34); vg.lineTo(-r * 0.64, r * 0.44)
+  vg.stroke()
+  vg.pop()
+  -- Molten heart core
+  vg.setFillColor("#fff6cc")
+  vg.fillCircle(0, 0, max(1.4, r * 0.24), 10)
+  -- Orbiting ember sparks (skipped in Low mode)
+  if not simpleEffects then
+    local ea = fc * 0.12 + (xSeed or 0) * 0.05
+    local ed = r * 1.32
+    local es = max(1.8, min(3.8, r * 0.28))
+    for k = 0, 1 do
+      local ka = ea + k * PI
+      local kx = cos(ka) * ed
+      local ky = sin(ka) * ed
+      vg.setFillColor(k == 0 and "#ffbe76" or "#ff793f")
+      vg.beginPath()
+      vg.moveTo(kx, ky - es)
+      vg.lineTo(kx + es * 0.72, ky)
+      vg.lineTo(kx, ky + es)
+      vg.lineTo(kx - es * 0.72, ky)
+      vg.closePath()
+      vg.fill()
+    end
+  end
 end
 
 function M.drawAbyssalBolt(angle, radius)
@@ -1385,6 +1505,8 @@ function M.drawProjectiles(world, frameCount, playerRef)
     lg.setColor(1, 1, 1, 1)
   end
 
+  local simpleEffects = graphicsQuality.isPerformance()
+
   -- Boss Boomerang / Homing Projectiles (SOUL_SCYTHE full 213L JS port, MONOLITH_ORB)
   local bps = world.bossProjectiles or {}
   if #bps > 0 then
@@ -1394,19 +1516,22 @@ function M.drawProjectiles(world, frameCount, playerRef)
       if bp.type == "SOUL_SCYTHE" then
         drawSoulScythe(bp, t, projAlpha)
       else
-        lg.setColor(231 / 255, 76 / 255, 60 / 255, 0.95 * projAlpha)
-        lg.setLineWidth(4)
-        lg.arc("line", "open", bp.x, bp.y, bp.radius or 14, t, t + PI)
+        local r = bp.radius or 14
+        local ang = bp.angle or math.atan2(bp.vy or 0, bp.vx or 1)
+        vg.push()
+        vg.setAlpha(projAlpha)
+        vg.translate(bp.x, bp.y)
+        drawMagmaOrbLocal(r, ang, fc, bp.x or 0, simpleEffects)
+        vg.pop()
       end
     end
     vg.reset()
   end
 
-  -- All typed Enemy / Boss Bullets (Stage 1-2 refactored with zero-alloc eb.color palettes)
+  -- All typed Enemy / Boss Bullets (Stage 1-3 refactored with zero-alloc eb.color palettes)
   local ebList = world.enemyBullets or {}
   if #ebList > 0 then
     local activeBoss = world.currentBoss
-    local simpleEffects = graphicsQuality.isPerformance()
     vg.reset()
     vg.push()
     vg.setAlpha(projAlpha)
@@ -1644,12 +1769,54 @@ function M.drawProjectiles(world, frameCount, playerRef)
         drawAbyssalBoltLocal(ang, eb.radius or 5.5)
 
       elseif bType == "COSMIC_BOLT" then
+        local sc = max(0.85, (eb.radius or 6) / 6.0)
         vg.rotate(ang)
-        vg.setFillColor("rgba(232, 67, 147, 0.45)")
-        vg.beginPath(); vg.moveTo(-18, 0); vg.lineTo(2, -4); vg.lineTo(8, 0); vg.lineTo(2, 4); vg.closePath(); vg.fill()
-        vg.setStrokeColor("#81ecec"); vg.setLineWidth(2.2)
-        vg.beginPath(); vg.moveTo(-10, 0); vg.lineTo(8, 0); vg.stroke()
-        vg.setFillColor("#ffffff"); vg.fillCircle(6, 0, 2.5, 8)
+        vg.scale(sc, sc)
+        vg.setLineJoin("bevel")
+        if not simpleEffects then
+          useRadGrad(3, 0, 1, 3, 0, 13.5, COSMIC_HALO_STOPS)
+          vg.fillCircle(3, 0, 13.5, 16)
+          vg.setFillGradient(nil)
+        end
+        -- Double-feathered astral comet tail (magenta -> cyan -> white)
+        useLinGrad(-22, 0, 9, 0, COSMIC_TAIL_STOPS)
+        vg.beginPath()
+        vg.moveTo(-22, 0)
+        vg.quadraticCurveTo(-8, -5.6, 5, -2.4)
+        vg.lineTo(9.5, 0)
+        vg.lineTo(5, 2.4)
+        vg.quadraticCurveTo(-8, 5.6, -22, 0)
+        vg.closePath()
+        vg.fill()
+        vg.setFillGradient(nil)
+        -- Secondary outer wing feathers
+        vg.setFillColor("rgba(232, 67, 147, 0.42)")
+        vg.beginPath()
+        vg.moveTo(-15, 0); vg.lineTo(-4, -5.2); vg.lineTo(2, -1.8); vg.lineTo(-15, 0)
+        vg.moveTo(-15, 0); vg.lineTo(-4, 5.2); vg.lineTo(2, 1.8); vg.lineTo(-15, 0)
+        vg.closePath(); vg.fill()
+        -- Sculpted void prism / 4-point star warhead
+        vg.setFillColor("#14041d"); vg.setStrokeColor("#e84393"); vg.setLineWidth(1.1)
+        vg.beginPath()
+        vg.moveTo(11.0, 0); vg.lineTo(2.4, -3.2); vg.lineTo(-1.0, -5.8); vg.lineTo(-3.2, -1.8)
+        vg.lineTo(-5.8, 0); vg.lineTo(-3.2, 1.8); vg.lineTo(-1.0, 5.8); vg.lineTo(2.4, 3.2)
+        vg.closePath(); vg.fill(); vg.stroke()
+        -- Tapered cyan energy needle spine
+        vg.setFillColor("#81ecec")
+        vg.beginPath()
+        vg.moveTo(-11.0, 0); vg.lineTo(2.2, -1.35); vg.lineTo(10.2, 0); vg.lineTo(2.2, 1.35)
+        vg.closePath(); vg.fill()
+        -- Incandescent 4-point star core
+        vg.setFillColor("#ffffff")
+        vg.beginPath()
+        vg.moveTo(7.8, 0); vg.lineTo(3.8, -1.15); vg.lineTo(2.8, -3.8); vg.lineTo(1.8, -1.15)
+        vg.lineTo(-1.0, 0); vg.lineTo(1.8, 1.15); vg.lineTo(2.8, 3.8); vg.lineTo(3.8, 1.15)
+        vg.closePath(); vg.fill()
+        if not simpleEffects then
+          local moteBob = sin(fc * 0.28 + (eb.x or 0) * 0.09) * 1.4
+          vg.setFillColor("#81ecec"); vg.fillCircle(-12.5, -2.6 + moteBob * 0.6, 1.25, 6)
+          vg.setFillColor("#fd79a8"); vg.fillCircle(-16.5, 2.2 - moteBob * 0.5, 1.05, 6)
+        end
 
       elseif bType == "VAMPIRE_BAT" then
         vg.rotate(ang)
@@ -2015,11 +2182,98 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.beginPath(); vg.moveTo(-br * 0.3, -br * 0.1); vg.lineTo(0, 0); vg.lineTo(br * 0.3, br * 0.15); vg.stroke()
         vg.setFillColor("#f39c12"); vg.fillCircle(0, 0, br * 0.25, 10)
 
+      elseif bType == "MAGMA_ORB" then
+        drawMagmaOrbLocal(max(5.5, bRad), ang, fc, eb.x or 0, simpleEffects)
+
+      elseif bType == "PHALANX_JAVELIN" then
+        local pal = getColorPalette(eb.color, "#74b9ff")
+        vg.rotate(ang)
+        vg.setLineJoin("bevel")
+        -- Metallic slipstream tail
+        useLinGrad(-18, 0, 4, 0, pal.tail)
+        vg.beginPath()
+        vg.moveTo(-18, 0); vg.lineTo(-4, -2.6); vg.lineTo(4, 0); vg.lineTo(-4, 2.6)
+        vg.closePath(); vg.fill()
+        vg.setFillGradient(nil)
+        -- Rear dark steel stabilizer fins
+        vg.setFillColor("#1f2a38"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.1)
+        vg.beginPath()
+        vg.moveTo(-4.0, -1.6); vg.lineTo(-9.5, -4.6); vg.lineTo(-7.2, -1.0)
+        vg.lineTo(-9.8, 0); vg.lineTo(-7.2, 1.0); vg.lineTo(-9.5, 4.6); vg.lineTo(-4.0, 1.6)
+        vg.closePath(); vg.fill(); vg.stroke()
+        -- Steel collar with energized band
+        vg.setFillColor("#1f2a38"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.1)
+        vg.fillRect(-4.6, -2.3, 3.8, 4.6)
+        vg.strokeRect(-4.6, -2.3, 3.8, 4.6)
+        vg.setFillColor(pal.r, pal.g, pal.b, 1.0)
+        vg.fillRect(-3.5, -1.6, 1.6, 3.2)
+        -- Forged two-facet broadhead spear tip
+        vg.setFillColor("#d9ecff"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.1)
+        vg.beginPath(); vg.moveTo(-0.8, -3.5); vg.lineTo(12.2, 0); vg.lineTo(-0.8, 0); vg.closePath(); vg.fill(); vg.stroke()
+        vg.setFillColor("#4a627d"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.1)
+        vg.beginPath(); vg.moveTo(-0.8, 0); vg.lineTo(12.2, 0); vg.lineTo(-0.8, 3.5); vg.closePath(); vg.fill(); vg.stroke()
+        -- Energized central fuller & tapered razor edge glint
+        vg.setFillColor(pal.r, pal.g, pal.b, 0.95)
+        vg.beginPath(); vg.moveTo(0.2, -0.95); vg.lineTo(8.8, 0); vg.lineTo(0.2, 0.95); vg.closePath(); vg.fill()
+        vg.setFillColor("#ffffff")
+        vg.beginPath(); vg.moveTo(2.2, -0.52); vg.lineTo(11.6, 0); vg.lineTo(2.2, 0.52); vg.lineTo(3.6, 0); vg.closePath(); vg.fill()
+
+      elseif bType == "QUANTUM_SHARD" then
+        local pal = getColorPalette(eb.color, "#81ecec")
+        vg.rotate(ang)
+        vg.setLineJoin("bevel")
+        -- Electric cyan-violet refraction wake
+        useLinGrad(-22, 0, 8, 0, QUANTUM_TAIL_STOPS)
+        vg.beginPath()
+        vg.moveTo(-22, 0); vg.lineTo(-4, -3.8); vg.lineTo(8, 0); vg.lineTo(-4, 3.8)
+        vg.closePath(); vg.fill()
+        vg.setFillGradient(nil)
+        -- Sleek filled trailing phase ghost chevron (skipped in Low mode)
+        if not simpleEffects then
+          vg.setFillColor("rgba(162, 155, 254, 0.75)")
+          vg.beginPath()
+          vg.moveTo(-12.2, -4.4); vg.lineTo(-5.0, 0); vg.lineTo(-12.2, 4.4)
+          vg.lineTo(-13.2, 3.3); vg.lineTo(-7.8, 0); vg.lineTo(-13.2, -3.3)
+          vg.closePath(); vg.fill()
+        end
+        -- Twin-facet elongated quantum blade prism
+        vg.setFillColor("#c7f9ff"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.1)
+        vg.beginPath()
+        vg.moveTo(12.4, 0); vg.lineTo(1.2, -4.8); vg.lineTo(-6.8, -1.6); vg.lineTo(-2.8, 0)
+        vg.closePath(); vg.fill(); vg.stroke()
+        vg.setFillColor("#127487"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.1)
+        vg.beginPath()
+        vg.moveTo(12.4, 0); vg.lineTo(-2.8, 0); vg.lineTo(-6.8, 1.6); vg.lineTo(1.2, 4.8)
+        vg.closePath(); vg.fill(); vg.stroke()
+        -- Internal dimensional rift & tapered white leading edge
+        vg.setFillColor(pal.lr, pal.lg, pal.lb, 0.92)
+        vg.beginPath(); vg.moveTo(-3.6, 0); vg.lineTo(2.4, -1.1); vg.lineTo(9.8, 0); vg.lineTo(2.4, 1.1); vg.closePath(); vg.fill()
+        vg.setFillColor("#ffffff")
+        vg.beginPath(); vg.moveTo(1.4, -0.55); vg.lineTo(11.8, 0); vg.lineTo(1.4, 0.55); vg.lineTo(3.2, 0); vg.closePath(); vg.fill()
+
       else
-        -- DEFAULT Ruby Shard
-        vg.setFillColor("#ff7675"); vg.fillCircle(0, 0, bRad, 14)
-        vg.setStrokeColor("#d63031"); vg.setLineWidth(1.5); vg.strokeCircle(0, 0, bRad, 14)
-        vg.setFillColor("#ffffff"); vg.fillCircle(-bRad * 0.35, -bRad * 0.35, max(1, bRad * 0.3), 8)
+        -- DEFAULT dynamic-palette orb fallback
+        local pal = getColorPalette(eb.color, "#ff7675")
+        local r = max(4.5, bRad)
+        vg.push()
+        vg.rotate(ang)
+        useLinGrad(-r * 2.2, 0, r * 0.4, 0, pal.tail)
+        vg.beginPath()
+        vg.moveTo(-r * 2.2, 0); vg.lineTo(-r * 0.2, -r * 0.68); vg.lineTo(r * 0.4, 0); vg.lineTo(-r * 0.2, r * 0.68)
+        vg.closePath(); vg.fill()
+        vg.setFillGradient(nil)
+        vg.pop()
+        if not simpleEffects then
+          useRadGrad(0, 0, 1, 0, 0, r * 1.75, pal.halo)
+          vg.fillCircle(0, 0, r * 1.75, 16)
+          vg.setFillGradient(nil)
+        end
+        vg.setFillColor(pal.r, pal.g, pal.b, 1.0); vg.fillCircle(0, 0, r, 16)
+        vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.6); strokeCleanCircle(0, 0, r, 18)
+        vg.setStrokeColor(pal.lr, pal.lg, pal.lb, 0.85); vg.setLineWidth(1.05)
+        strokeCleanCircle(0, 0, r * 0.72, 16)
+        vg.setFillColor("#ffffff")
+        vg.fillCircle(-r * 0.30, -r * 0.30, max(1.1, r * 0.28), 8)
       end
 
       vg.pop()

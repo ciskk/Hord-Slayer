@@ -3,11 +3,64 @@
 -- and all attack/telegraph/zone/barrier renderers from render.js.
 
 local vg = require("src.render.vg")
+local graphicsQuality = require("src.core.graphicsQuality")
 local i18n = require("src.core.i18n")
 local theme = require("src.ui.theme")
 local hazardsRenderer = require("src.render.hazardsRenderer")
 
 local M = {}
+
+local SINGULARITY_HALO_STOPS = vg.compileStops({
+  { 0.0, "rgba(0, 206, 201, 0.85)" },
+  { 0.45, "rgba(232, 67, 147, 0.48)" },
+  { 0.82, "rgba(142, 68, 173, 0.16)" },
+  { 1.0, "rgba(142, 68, 173, 0)" },
+})
+local scratchSingRadGrad = {
+  type = 2, x0 = 0, y0 = 0, x1 = 0, y1 = 0, r0 = 0, r1 = 1,
+  stopCount = 0, stops = nil, colors = nil, stopsId = 0,
+}
+local function useSingRadGrad(x0, y0, r0, x1, y1, r1, compiled)
+  scratchSingRadGrad.x0, scratchSingRadGrad.y0 = x0, y0
+  scratchSingRadGrad.r0 = math.max(0, r0 or 0)
+  scratchSingRadGrad.x1, scratchSingRadGrad.y1 = x1, y1
+  scratchSingRadGrad.r1 = math.max(0.001, r1 or 0.001)
+  scratchSingRadGrad.stopCount = compiled.stopCount
+  scratchSingRadGrad.stops = compiled.stops
+  scratchSingRadGrad.colors = compiled.colors
+  scratchSingRadGrad.stopsId = compiled.stopsId
+  vg.setFillGradient(scratchSingRadGrad)
+end
+
+local function strokeCleanCircle(cx, cy, r, segs)
+  if not r or r <= 0.05 then return end
+  local n = segs or 20
+  local step = (math.pi * 2) / n
+  vg.beginPath()
+  for i = 0, n - 1 do
+    local a = i * step
+    local px, py = cx + math.cos(a) * r, cy + math.sin(a) * r
+    if i == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+  end
+  vg.closePath()
+  vg.stroke()
+end
+
+local function strokeCleanEllipse(cx, cy, rx, ry, rot, segs)
+  if not rx or not ry or rx <= 0.05 or ry <= 0.05 then return end
+  local n = segs or 24
+  local step = (math.pi * 2) / n
+  local cr, sr = math.cos(rot or 0), math.sin(rot or 0)
+  vg.beginPath()
+  for i = 0, n - 1 do
+    local a = i * step
+    local lx, ly = math.cos(a) * rx, math.sin(a) * ry
+    local px, py = cx + lx * cr - ly * sr, cy + lx * sr + ly * cr
+    if i == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+  end
+  vg.closePath()
+  vg.stroke()
+end
 
 local math_sin = math.sin
 local math_cos = math.cos
@@ -1726,14 +1779,52 @@ end
 
 function M.drawSingularityOrbs(e, frameCount)
   if (e.phase or 1) ~= 3 or not e.singularityOrbs or #e.singularityOrbs == 0 then return end
+  local simpleEffects = graphicsQuality.isPerformance()
+  local fc = frameCount or 0
   for i = 1, #e.singularityOrbs do
     local orb = e.singularityOrbs[i]
     if orb.curX ~= nil and orb.curY ~= nil then
-      vg.setFillColor(1, 1, 1, 1)
-      vg.fillCircle(orb.curX, orb.curY, 4.5, 12)
-      vg.setStrokeColor(0, 206/255, 201/255, 1)
-      vg.setLineWidth(2)
-      vg.strokeCircle(orb.curX, orb.curY, 7.5, 14)
+      local pulse = 1.0 + math_sin(fc * 0.18 + i * 1.7) * 0.08
+      local spinA = fc * 0.09 + i * 1.15
+      vg.push()
+      vg.translate(orb.curX, orb.curY)
+      if not simpleEffects then
+        useSingRadGrad(0, 0, 2.5, 0, 0, 18.5 * pulse, SINGULARITY_HALO_STOPS)
+        vg.fillCircle(0, 0, 18.5 * pulse, 18)
+        vg.setFillGradient(nil)
+      end
+      -- Tilted spinning accretion disk ellipses (seamless magenta outer + cyan inner)
+      vg.setLineJoin("bevel")
+      vg.setStrokeColor(232 / 255, 67 / 255, 147 / 255, 0.90)
+      vg.setLineWidth(1.5)
+      strokeCleanEllipse(0, 0, 13.5 * pulse, 5.0 * pulse, spinA, 24)
+      vg.setStrokeColor(0, 206 / 255, 201 / 255, 0.92)
+      vg.setLineWidth(1.1)
+      strokeCleanEllipse(0, 0, 10.6 * pulse, 3.8 * pulse, spinA + 0.55, 22)
+      -- Counter-rotating photon arcs (skipped in Low mode)
+      if not simpleEffects then
+        vg.push()
+        vg.rotate(-fc * 0.14 - i * 0.9)
+        vg.setLineCap("round")
+        vg.setStrokeColor("#81ecec"); vg.setLineWidth(1.15)
+        vg.beginPath(); vg.arc(0, 0, 8.4 * pulse, -0.65, 0.85, false, 12); vg.stroke()
+        vg.setStrokeColor("#fd79a8"); vg.setLineWidth(1.0)
+        vg.beginPath(); vg.arc(0, 0, 8.4 * pulse, PI - 0.65, PI + 0.85, false, 12); vg.stroke()
+        vg.pop()
+      end
+      -- Event horizon core + seamless luminous cyan photon ring + specular arc
+      vg.setFillColor("#05020a")
+      vg.fillCircle(0, 0, 5.4, 20)
+      vg.setStrokeColor("#00cec9")
+      vg.setLineWidth(1.75)
+      strokeCleanCircle(0, 0, 5.4, 22)
+      vg.setLineCap("round")
+      vg.setStrokeColor("#ffffff")
+      vg.setLineWidth(0.95)
+      vg.beginPath()
+      vg.arc(0, 0, 5.3, -PI * 0.75, -PI * 0.15, false, 12)
+      vg.stroke()
+      vg.pop()
     end
   end
 end

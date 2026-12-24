@@ -443,6 +443,7 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
               x = e.x + cos(a) * 65, y = e.y + sin(a) * 65,
               vx = cos(a) * spd, vy = sin(a) * spd, angle = a,
               radius = 6.5, dmg = 35, damage = 35, life = 360, color = "#e67e22",
+              kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
               isBoss = true, isBossProjectile = true, bossId = 2, owner = e,
             }
           end

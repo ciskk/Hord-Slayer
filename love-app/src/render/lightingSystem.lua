@@ -497,8 +497,12 @@ local function collectLights(world, player, cam, fc)
       if count >= budget then break end
       local bp = bProj[i]
       if bp and bp.x and bp.y then
-        local ret = bp.isReturning == true
-        pushLight(bp.x, bp.y, 92, ret and 1.0 or 0.18, ret and 0.32 or 0.88, ret and 0.38 or 0.90, 0.42)
+        if bp.type == "SOUL_SCYTHE" then
+          local ret = bp.isReturning == true
+          pushLight(bp.x, bp.y, 92, ret and 1.0 or 0.18, ret and 0.32 or 0.88, ret and 0.38 or 0.90, 0.42)
+        else
+          pushLight(bp.x, bp.y, 96, 1.0, 0.50, 0.14, 0.45)
+        end
       end
     end
   end
@@ -530,6 +534,20 @@ local function collectLights(world, player, cam, fc)
         elseif bKind == "CHAOS" then
           cr, cg, cb = 0.95, 0.24, 0.42
           lInt = 0.36
+        elseif bKind == "MAGMA_ORB" then
+          cr, cg, cb = 1.0, 0.50, 0.14
+          lRad = max(64, (eb.radius or 6.5) * 10.0)
+          lInt = 0.40
+        elseif bKind == "COSMIC_BOLT" then
+          cr, cg, cb = 0.92, 0.30, 0.72
+          lRad = max(62, (eb.radius or 6) * 9.5)
+          lInt = 0.38
+        elseif bKind == "QUANTUM_SHARD" then
+          cr, cg, cb = 0.48, 0.94, 1.0
+          lInt = 0.34
+        elseif bKind == "PHALANX_JAVELIN" then
+          cr, cg, cb = parseHex(eb.color, 0.46, 0.72, 1.0)
+          lInt = 0.30
         else
           cr, cg, cb = parseHex(eb.color, 1.0, 0.36, 0.48)
         end
