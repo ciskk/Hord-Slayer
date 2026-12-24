@@ -26,6 +26,8 @@ local random = math.random
 local PI = math.pi
 local TAU = PI * 2
 
+local bloodOptsScratch = {}
+
 local function spawnDeathBullet(world, x, y, ang, spd, dmg, radius, life, kind, color)
   if not world or not world.enemyBullets then return end
   if #world.enemyBullets >= 180 then return end
@@ -285,7 +287,25 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
   if audioMod and audioMod.play then
     audioMod.play(e.isMiniBoss and "death_nova" or "kill")
   end
-  environment.addBloodSplat(e.x, e.y, nil, world and world.currentBoss or nil)
+  local R = e.radius or 14
+  local activeBoss = world and world.currentBoss or nil
+  bloodOptsScratch.angle = hitAng
+  bloodOptsScratch.radius = R
+  bloodOptsScratch.isElite = e.isElite
+  bloodOptsScratch.isMiniBoss = e.isMiniBoss
+  bloodOptsScratch.isBoss = false
+  bloodOptsScratch.scale = nil
+  bloodOptsScratch.initialAge = 0
+  bloodOptsScratch.jitter = 5
+  local bx = e.x + cos(hitAng) * (R * 0.28)
+  local by = e.y + R * 0.42 + sin(hitAng) * (R * 0.20)
+  environment.addBloodSplat(bx, by, nil, activeBoss, bloodOptsScratch)
+  if e.isMiniBoss then
+    bloodOptsScratch.scale = 0.72
+    bloodOptsScratch.jitter = 8
+    environment.addBloodSplat(bx + cos(hitAng) * (R * 0.95), by + sin(hitAng) * (R * 0.65), nil, activeBoss, bloodOptsScratch)
+    bloodOptsScratch.scale = nil
+  end
 
   -- Necrotic Effervescence (Valeria passive): corroded enemies leave secondary purple puddle on death
   if player and player.characterKey == "ALCHEMIST" and ((e.acidStacks and e.acidStacks > 0) or e.inAcidPuddle or (e.inAcidPuddleTimer or 0) > 0) then
@@ -358,7 +378,27 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
               progression.recordCreatureKill("BOSS_" .. tostring(bid))
               progression.recordRunProgress({ bossDefeated = bid }, audioMod)
               if audioMod and audioMod.play then audioMod.play("death_nova") end
-              environment.addBloodSplat(e.x, e.y, nil, world and world.currentBoss or nil)
+              local bR = e.radius or 34
+              local bHitAng = atan2(e.y - player.y, e.x - player.x)
+              local activeBoss = world and world.currentBoss or nil
+              bloodOptsScratch.angle = bHitAng
+              bloodOptsScratch.radius = bR
+              bloodOptsScratch.isElite = false
+              bloodOptsScratch.isMiniBoss = false
+              bloodOptsScratch.isBoss = true
+              bloodOptsScratch.scale = nil
+              bloodOptsScratch.initialAge = 0
+              bloodOptsScratch.jitter = 6
+              local bbx = e.x
+              local bby = e.y + bR * 0.36
+              environment.addBloodSplat(bbx, bby, nil, activeBoss, bloodOptsScratch)
+              bloodOptsScratch.scale = 0.75
+              bloodOptsScratch.jitter = 10
+              bloodOptsScratch.angle = bHitAng + 0.55
+              environment.addBloodSplat(bbx + cos(bHitAng + 0.55) * (bR * 1.15), bby + sin(bHitAng + 0.55) * (bR * 0.78), nil, activeBoss, bloodOptsScratch)
+              bloodOptsScratch.angle = bHitAng - 0.62
+              environment.addBloodSplat(bbx + cos(bHitAng - 0.62) * (bR * 1.05), bby + sin(bHitAng - 0.62) * (bR * 0.72), nil, activeBoss, bloodOptsScratch)
+              bloodOptsScratch.scale = nil
             elseif not e.isBossSubTarget then
               M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
             end

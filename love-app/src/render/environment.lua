@@ -2,6 +2,7 @@
 local naturalTerrain = require("src.render.environment.naturalTerrain")
 local abyssArena = require("src.render.environment.abyssArena")
 local structureRenderer = require("src.render.environment.structureRenderer")
+local bloodPuddles = require("src.render.environment.bloodPuddles")
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
 
@@ -33,52 +34,31 @@ for i = 1, 24 do
   }
 end
 
-local MAX_BLOOD_SPLATS = 110
-local bloodSplats = {}
-for i = 1, MAX_BLOOD_SPLATS do
-  bloodSplats[i] = { x = 0, y = 0, r = 8, cr = 100 / 255, cg = 18 / 255, cb = 18 / 255, ca = 0.45 }
-end
-local bloodCount = 0
-local bloodHead = 1
-
 function environment.clearBloodSplats()
-  bloodCount = 0
-  bloodHead = 1
+  bloodPuddles.clear()
 end
 
 function environment.getBloodSplatCount()
-  return bloodCount
+  return bloodPuddles.getCount()
 end
 
-function environment.addBloodSplat(x, y, color, activeBoss)
+function environment.updateBloodSplats(dt)
+  bloodPuddles.update(dt)
+end
+
+function environment.addBloodSplat(x, y, color, activeBoss, opts)
   if currentTheme == "ABYSS" then return end
   if activeBoss and (activeBoss.isFinalBoss or activeBoss.arenaCenterX ~= nil) then
     return
   end
-  local idx
-  if bloodCount < MAX_BLOOD_SPLATS then
-    bloodCount = bloodCount + 1
-    idx = ((bloodHead + bloodCount - 2) % MAX_BLOOD_SPLATS) + 1
-  else
-    idx = bloodHead
-    bloodHead = (bloodHead % MAX_BLOOD_SPLATS) + 1
-  end
-  local b = bloodSplats[idx]
-  b.x = (x or 0) + (math_random() - 0.5) * 8
-  b.y = (y or 0) + (math_random() - 0.5) * 8
-  b.r = math_random() * 7 + 5
-  if color then
-    local cr, cg, cb, ca = vg.hex(color)
-    b.cr, b.cg, b.cb, b.ca = cr, cg, cb, ca
-  else
-    b.cr, b.cg, b.cb, b.ca = 100 / 255, 18 / 255, 18 / 255, 0.45
-  end
+  bloodPuddles.add(x, y, color, opts)
 end
 
 local palettes = {}
 
 function environment.init(soilShader, whiteImg)
   naturalTerrain.init(soilShader, whiteImg)
+  bloodPuddles.init(whiteImg)
   palettes = {}
   for key, a in pairs(naturalTerrain.getAllArenas()) do
     palettes[key] = {
@@ -285,21 +265,9 @@ function environment.render(cam, tFrame, player, activeBoss)
   end
   naturalTerrain.endFrame()
 
-  if bloodCount > 0 and not (currentTheme == "ABYSS" and transitionProgress >= 1) then
-    local left = cam.x - 32
-    local right = cam.x + cam.camViewW + 32
-    local top = cam.y - 32
-    local bottom = cam.y + cam.camViewH + 32
+  if bloodPuddles.getCount() > 0 and not (currentTheme == "ABYSS" and transitionProgress >= 1) then
     local alphaMul = (currentTheme == "ABYSS" and transitionProgress < 1) and (1 - t) or 1
-    love.graphics.setShader()
-    love.graphics.setBlendMode("alpha", "alphamultiply")
-    for i = 0, bloodCount - 1 do
-      local b = bloodSplats[((bloodHead - 1 + i) % MAX_BLOOD_SPLATS) + 1]
-      if b.x >= left and b.x <= right and b.y >= top and b.y <= bottom then
-        love.graphics.setColor(b.cr, b.cg, b.cb, b.ca * alphaMul)
-        love.graphics.circle("fill", b.x, b.y, b.r, 18)
-      end
-    end
+    bloodPuddles.render(cam, alphaMul)
   end
 
   if transitionProgress < 1 then

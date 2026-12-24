@@ -710,8 +710,8 @@ function M.integrateEnemyKnockback(e, dt60)
   return dx, dy
 end
 
-function M.addBloodSplat(world, x, y, color)
-  environment.addBloodSplat(x, y, color, world and world.currentBoss or nil)
+function M.addBloodSplat(world, x, y, color, opts)
+  environment.addBloodSplat(x, y, color, world and world.currentBoss or nil, opts)
 end
 
 function M.clearCombatVisuals(world)

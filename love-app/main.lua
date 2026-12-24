@@ -1887,6 +1887,26 @@ local function runUnitAssertions()
     pickups.purgeWorldForFinalBoss(dummyW, { x = 0, y = 0 }, 0, 0, 620)
     assert(environment.getBloodSplatCount() == 0 and #dummyW.dyingEnemies == 0, "purgeWorldForFinalBoss clears combat visuals")
 
+    -- 10-second physical expiration & staggered lifetime checks
+    environment.clearBloodSplats()
+    environment.addBloodSplat(0, 0, nil, nil)
+    environment.addBloodSplat(20, 10, nil, nil)
+    environment.updateBloodSplats(5.0)
+    assert(environment.getBloodSplatCount() == 2, "blood puddles remain at 5.0s")
+    environment.updateBloodSplats(4.9)
+    assert(environment.getBloodSplatCount() == 2, "blood puddles still fading at 9.9s")
+    environment.updateBloodSplats(0.2)
+    assert(environment.getBloodSplatCount() == 0, "blood puddles disappear after 10.0s")
+
+    environment.clearBloodSplats()
+    environment.addBloodSplat(0, 0, nil, nil)
+    environment.updateBloodSplats(6.0)
+    environment.addBloodSplat(30, 0, nil, nil)
+    environment.updateBloodSplats(4.1)
+    assert(environment.getBloodSplatCount() == 1, "only expired puddle removed on staggered ages")
+    environment.updateBloodSplats(6.0)
+    assert(environment.getBloodSplatCount() == 0, "remaining staggered puddle expires at 10s")
+
     local testCam = { x = -320, y = -180, camViewW = 640, camViewH = 360, viewW = 640, viewH = 360, baseZoom = 1 }
     local prevQ = graphicsQuality.get()
     graphicsQuality.set("performance")
@@ -4221,6 +4241,7 @@ local function stepWorldSimulation(dt60, qaAutoPick)
   bossHazards.update(world, p, dt60, combat, audioMod, cam)
   persistentAreas.update(world, p, dt60, combat, onEnemyKilled, audioMod, cam)
   enemyLifecycle.updateAll(world, worldMod, p, dt60, combat, audioMod, cam)
+  environment.updateBloodSplats(dt60 / 60)
   barks.update(world, dt60 / 60, cam, audioMod)
   bossHazards.syncFollowingTelegraphs(world)
   persistentAreas.syncFollowingZones(world)
@@ -6236,10 +6257,23 @@ function love.draw()
         graphicsQuality.set("performance")
         environment.setThemeImmediate("CEMETERY")
         environment.clearBloodSplats()
-        for bi = 1, 35 do
+        -- Showcase fresh glossy (0.4s), coagulating (3-5s), and soaking/fading (7.5-9.2s) organic puddles
+        local qaAges = { 0.35, 0.7, 1.4, 2.8, 4.2, 5.8, 7.6, 8.3, 8.9 }
+        for bi = 1, 22 do
           local ang = bi * 2.39996
-          local rad = 18 + (bi * 4.5)
-          environment.addBloodSplat(140 + math_cos(ang) * rad, 45 + math_sin(ang) * rad * 0.68, nil, nil)
+          local rad = 24 + (bi * 8.2)
+          local px = 145 + math_cos(ang) * rad
+          local py = 45 + math_sin(ang) * rad * 0.60
+          local age = qaAges[((bi - 1) % #qaAges) + 1]
+          local radius = (bi % 7 == 0) and 22 or ((bi % 3 == 0) and 16 or 12)
+          environment.addBloodSplat(px, py, nil, nil, {
+            angle = ang,
+            radius = radius,
+            isMiniBoss = (bi == 7),
+            isElite = (bi % 5 == 0),
+            initialAge = age,
+            jitter = 3,
+          })
         end
         environment.render(qCam, 45, { x = 140, y = 45, radius = 14 }, nil)
         graphicsQuality.set(prevQ)
