@@ -851,24 +851,13 @@ function M.draw(charDef, state, opts)
     end
   end
 
-  -- Belt, Diagonal Baldric, Buckle & Oath Parchment
+  -- Belt, Buckle & Oath Parchment
   vg.setFillGradient(mat.skinGradient(-7, 4.5 + bob, 0, 3.2, leatherLight, leather, leatherDark))
   vg.fillRect(-7, 4.5 + bob, 14, 3.2)
-  vg.setStrokeColor(leather); vg.setLineWidth(2.4)
-  vg.polyline({ { -6, -4 + bob }, { 5, 5 + bob } })
-  mat.skinLine({ { -5.9, -4.5 + bob }, { 5.3, 4.6 + bob } }, leatherLight, 0.45)
   if isDetailed then
     mat.skinLine({ { -6.3, 5 + bob }, { -3.3, 5 + bob } }, leatherLight, 0.3)
     mat.skinLine({ { 3.3, 5 + bob }, { 6.3, 5 + bob } }, leatherLight, 0.3)
-    for i = 0, 3 do
-      local x = -4.8 + i * 2.4
-      local y = -3 + i * 1.96 + bob
-      mat.skinLine({ { x, y }, { x + 0.3, y - 0.35 } }, "#d3b57b", 0.25)
-    end
   end
-  vg.setFillColor(steelLight)
-  vg.fillRect(-3, -1.8 + bob, 1.2, 1.2)
-  vg.fillRect(1, 1.6 + bob, 1.2, 1.2)
 
   vg.setFillGradient(polishedGold); vg.fillRect(-2.8, 4.0 + bob, 5.6, 4.2)
   vg.setFillColor(leatherDark); vg.fillRect(-1.5, 4.8 + bob, 3.0, 2.4)
