@@ -350,8 +350,10 @@ local function resolveHandPose(g, e, isLeft, isVuln, grip)
   elseif st == "WINDUP_FISSURE" or st == "WINDUP_CROSS_FISSURE" or st == "WINDUP_PILLARS"
     or st == "WINDUP_BARRAGE" or st == "CHANNELING_SIPHON" then
     return "PALM_UP", 0.74, 0.28
+  elseif st == "PROPAGATING_SURGE" then
+    return "CLAW_RAKE", 0.80, 0.46
   elseif st == "SKID_TURN" then
-    return "DORSAL", 0.82, 0.22
+    if isLeft then return "CLAW_RAKE", 0.84, 0.56 else return "FIST", 0.16, 0.90 end
   elseif grip > 0.78 then
     return "FIST", 0.16, 0.88
   end
@@ -937,7 +939,7 @@ function M.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWin
     end
   end
 
-  -- 5. Central shockwave flash between live hands on SEISMIC_CLAP (front/single pass only)
+  -- 5. Central shockwave flash & crisp expanding ring between live hands on SEISMIC_CLAP (front/single pass only)
   if passMode ~= "behind" and isImpacting and impSkill == "SEISMIC_CLAP" and impProg > 0.08 then
     local mx, my = (lcx + rcx) * 0.5, (lcy + rcy) * 0.5
     local flashR = 34 + (1 - impProg) * 38
@@ -948,6 +950,13 @@ function M.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWin
     vg.setFillGradient(setRad(fl, mx, my, 2, mx, my, flashR))
     vg.fillCircle(mx, my, flashR, 24)
     vg.setFillGradient(nil)
+    local ringR = 14 + (1 - impProg) * 56
+    vg.push()
+    vg.mulAlpha(impProg * 0.92)
+    vg.setStrokeColor(pal.circuitCore)
+    vg.setLineWidth(1.6 + impProg * 2.2)
+    vg.strokeCircle(mx, my, ringR, 28)
+    vg.pop()
   end
 end
 

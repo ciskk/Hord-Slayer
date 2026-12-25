@@ -289,8 +289,8 @@ qa.BOSS2_SCENE_RIGS = {
     chestSplit = 1.0, coreOpen = 0.75, eyeLookX = 0.94, eyeLookY = 0.22,
     waistLean = 0.16, bodyLean = 0.16, waistTwistX = 0, shoulderShrug = 5, hipSway = 0, headTilt = 0.09,
     bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 0, plateAngle = 0.4, rimFlash = 0,
-    left  = { x = -86, y = 38, lift = -6, rot = -0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX =  1.5, wristLagY = -2.0 },
-    right = { x =  86, y = 38, lift = -6, rot =  0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX = -1.5, wristLagY = -2.0 },
+    left  = { x = -112, y = 36, lift = -10, rot = -0.42, grip = 0.72, heat = 0.95, pose = "CLAW_RAKE", spread = 0.86, curl = 0.40, palmScale = 1.0, scale = 1.10, wristLagX =  1.5, wristLagY = -2.0 },
+    right = { x =  112, y = 36, lift = -10, rot =  0.42, grip = 0.72, heat = 0.95, pose = "CLAW_RAKE", spread = 0.86, curl = 0.40, palmScale = 1.0, scale = 1.10, wristLagX = -1.5, wristLagY = -2.0 },
     wings = { flareL = 0.48, flareR = 0.48, dist = 10, elev = 0, spinMix = 0, heat = 0.65, shudder = 0.45 },
     spine = { gap = 3.4, tier1X = 0, tier2X = -1.0, spireX = -1.2, finialLagY = 0.8, cavityHeat = 0.65 },
     chains = { left = { ang1 = -0.14, ang2 = -0.18, slack = 0 }, right = { ang1 = 0.14, ang2 = 0.18, slack = 0 } },
@@ -300,8 +300,8 @@ qa.BOSS2_SCENE_RIGS = {
     chestSplit = 0.0, coreOpen = 0.65, eyeLookX = 0.96, eyeLookY = 0.14,
     waistLean = 0.22, bodyLean = 0.22, waistTwistX = 8, shoulderShrug = 5, hipSway = 0, headTilt = 0.12,
     bodySquashX = 1.15, bodySquashY = 0.85, bodyDropY = 0, plateAngle = 0.25, rimFlash = 0.25, impactTimer = 14,
-    left  = { x = -82, y = 18, lift =  14, rot =  0.20, grip = 0.55, heat = 0.48, pose = "DORSAL", spread = 0.60, curl = 0.30, palmScale = 1.0, wristLagX =  1.2, wristLagY =  2.0 },
-    right = { x =  86, y = 40, lift = -12, rot = -0.24, grip = 1.0,  heat = 1.0,  pose = "FIST",   spread = 0.18, curl = 0.88, palmScale = 1.0, wristLagX = -1.5, wristLagY = -4.2 },
+    left  = { x = -86, y = 16, lift =  16, rot = -0.22, grip = 0.55, heat = 0.48, pose = "DORSAL", spread = 0.60, curl = 0.30, palmScale = 1.0, worldOffX =  22, worldOffY =   0, scale = 0.94, wristLagX =  1.2, wristLagY =  2.0 },
+    right = { x =  10, y = 38, lift = -14, rot =  0.00, grip = 1.0,  heat = 1.0,  pose = "FIST",   spread = 0.16, curl = 0.92, palmScale = 1.0, worldOffX = -86, worldOffY = -36, rotWorld = math.pi, rotWorldMix = 1.0, scale = 1.12, wristLagX = -1.5, wristLagY = -4.2 },
     wings = { flareL = 0.28, flareR = 0.28, dist = 0, elev = 0, spinMix = 0, heat = 0.45, shudder = 0.65 },
     spine = { gap = 0.0, tier1X = 2.6, tier2X = 1.0, spireX = 0.8, finialLagY = -2.2, cavityHeat = 0.35 },
     chains = { left = { ang1 = 0.22, ang2 = 0.28, slack = 0 }, right = { ang1 = 0.26, ang2 = 0.34, slack = 0 } },
@@ -311,8 +311,8 @@ qa.BOSS2_SCENE_RIGS = {
     chestSplit = 1.8, coreOpen = 0.96, eyeLookX = 0.96, eyeLookY = 0.12,
     waistLean = -0.20, bodyLean = -0.20, waistTwistX = -8, shoulderShrug = -8, hipSway = 0, headTilt = -0.11,
     bodySquashX = 0.96, bodySquashY = 1.04, bodyDropY = 0, plateAngle = 0.85, rimFlash = 0,
-    left  = { x = -78, y = 22, lift = 10, rot =  0.24, grip = 0.72, heat = 0.72, pose = "DORSAL", spread = 0.52, curl = 0.38, palmScale = 1.0, wristLagX =  1.2, wristLagY = 1.0 },
-    right = { x = 104, y =  6, lift = 32, rot = -0.32, grip = 0.95, heat = 1.0,  pose = "FIST",   spread = 0.12, curl = 0.92, palmScale = 1.0, wristLagX = -1.8, wristLagY = 3.5 },
+    left  = { x = -76, y = 26, lift =  2, rot =  0.22, grip = 0.68, heat = 0.55, pose = "DORSAL", spread = 0.56, curl = 0.36, palmScale = 1.0, worldOffX = -18, worldOffY =   0, scale = 0.96, wristLagX =  1.2, wristLagY = 1.0 },
+    right = { x =   0, y =  2, lift = 28, rot =  0.00, grip = 0.96, heat = 1.0,  pose = "FIST",   spread = 0.12, curl = 0.94, palmScale = 1.0, worldOffX = -86, worldOffY = -42, rotWorld = math.pi, rotWorldMix = 0.92, scale = 1.18, zDepth = 1.0, wristLagX = -1.8, wristLagY = 3.5 },
     wings = { flareL = 0.14, flareR = -0.18, dist = 7, elev = 0, spinMix = 0, heat = 0.95, shudder = 0.25 },
     spine = { gap = 7.4, tier1X = -2.6, tier2X = -1.2, spireX = -0.8, finialLagY = 1.2, cavityHeat = 0.95 },
     chains = { left = { ang1 = -0.16, ang2 = -0.22, slack = 0 }, right = { ang1 = -0.12, ang2 = -0.18, slack = 0 } },
@@ -333,8 +333,8 @@ qa.BOSS2_SCENE_RIGS = {
     chestSplit = 1.0, coreOpen = 0.92, eyeLookX = 0.92, eyeLookY = 0.08,
     waistLean = -0.14, bodyLean = -0.14, waistTwistX = 0, shoulderShrug = -7, hipSway = 0, headTilt = -0.08,
     bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 0, plateAngle = 0.65, rimFlash = 0,
-    left  = { x = -112, y = 10, lift = 20, rot = -0.52, grip = 0.08, heat = 0.95, pose = "CLAP_FLAT", spread = 0.72, curl = 0.10, palmScale = -1.0, wristLagX =  2.8, wristLagY = 1.2 },
-    right = { x =  112, y = 10, lift = 20, rot =  0.52, grip = 0.08, heat = 0.95, pose = "CLAP_FLAT", spread = 0.72, curl = 0.10, palmScale = -1.0, wristLagX = -2.8, wristLagY = 1.2 },
+    left  = { x = -132, y = 11, lift = 24, rot = -0.44, grip = 0.08, heat = 0.95, pose = "CLAP_FLAT", spread = 0.78, curl = 0.08, palmScale = -1.0, worldOffX = -20, worldOffY = 0, scale = 1.14, wristLagX =  2.8, wristLagY = 1.2 },
+    right = { x =  132, y = 11, lift = 24, rot =  0.44, grip = 0.08, heat = 0.95, pose = "CLAP_FLAT", spread = 0.78, curl = 0.08, palmScale = -1.0, worldOffX = -20, worldOffY = 0, scale = 1.14, wristLagX = -2.8, wristLagY = 1.2 },
     wings = { flareL = 0.55, flareR = 0.55, dist = 12, elev = 0, spinMix = 0, heat = 0.65, shudder = 0.15 },
     spine = { gap = 4.8, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.5, cavityHeat = 0.65 },
     chains = { left = { ang1 = -0.22, ang2 = -0.28, slack = 0 }, right = { ang1 = 0.22, ang2 = 0.28, slack = 0 } },
@@ -355,8 +355,8 @@ qa.BOSS2_SCENE_RIGS = {
     chestSplit = 1.0, coreOpen = 0.85, eyeLookX = 0.90, eyeLookY = 0.14,
     waistLean = 0.16, bodyLean = 0.16, waistTwistX = 0, shoulderShrug = 5, hipSway = 0, headTilt = 0.08,
     bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 0, plateAngle = 0.65, rimFlash = 0,
-    left  = { x = -86, y = 38, lift = -6, rot = -0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX =  1.5, wristLagY = -2.0 },
-    right = { x =  86, y = 38, lift = -6, rot =  0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX = -1.5, wristLagY = -2.0 },
+    left  = { x = -114, y = 36, lift = -10, rot = -0.42, grip = 0.72, heat = 0.95, pose = "CLAW_RAKE", spread = 0.86, curl = 0.40, palmScale = 1.0, scale = 1.10, wristLagX =  1.5, wristLagY = -2.0 },
+    right = { x =  114, y = 36, lift = -10, rot =  0.42, grip = 0.72, heat = 0.95, pose = "CLAW_RAKE", spread = 0.86, curl = 0.40, palmScale = 1.0, scale = 1.10, wristLagX = -1.5, wristLagY = -2.0 },
     wings = { flareL = 0.48, flareR = 0.48, dist = 10, elev = 0, spinMix = 0, heat = 0.65, shudder = 0.45 },
     spine = { gap = 3.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.5, cavityHeat = 0.65 },
     chains = { left = { ang1 = -0.16, ang2 = -0.20, slack = 0 }, right = { ang1 = 0.16, ang2 = 0.20, slack = 0 } },
@@ -895,6 +895,7 @@ function qa.setupParityScene(scene, deps)
     boss.x = p.x + 150; boss.y = p.y - 10; boss.facing = -1
     boss.titleTimer = 0
     boss.impactSkill = "TECTONIC_SLAM"; boss.impactTimer = 14; boss.impactMaxTimer = 18; boss.impactHand = 1
+    boss.aimAngle = math.pi; boss.impactAngle = math.pi
     qa.applyBoss2RigState(boss, scene)
     local gc = require("src.render.groundCracks")
     gc.clearGroundCraters()

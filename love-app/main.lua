@@ -3048,7 +3048,7 @@ local function runUnitAssertions()
         elseif st == "OVERHEAT_TRANSITION" then
           assert(c5.gauntlets.left.pose == "CHANNEL" and c5.gauntlets.right.pose == "CHANNEL" and c5.wings[1].flare > 0.1 and c5.spine.gap > 2.0, "Fase 5 OVERHEAT_TRANSITION choreography")
         elseif st == "PROPAGATING_SURGE" then
-          assert(c5.gauntlets.left.pose == "DORSAL" and c5.gauntlets.right.pose == "DORSAL", "Fase 5 PROPAGATING_SURGE hands")
+          assert(c5.gauntlets.left.pose == "CLAW_RAKE" and c5.gauntlets.right.pose == "CLAW_RAKE", "Fase 5 PROPAGATING_SURGE hands")
         elseif st == "WINDUP_PILLARS" then
           assert(c5.gauntlets.left.pose == "PALM_UP" and c5.gauntlets.right.pose == "PALM_UP" and c5.gauntlets.left.lift > 0, "Fase 5 WINDUP_PILLARS rising PALM_UP")
         elseif st == "WINDUP_WHIRL" then
@@ -3384,7 +3384,7 @@ local function runUnitAssertions()
       assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(ptx - 10) < 1e-4 and math.abs(pty - 20) < 1e-4, "vg stack unbalanced after partial mocks with world=nil")
 
       -- 4. All 9 QA scenes rig validation, Wing 2 clearance, 3-tick stability & world=nil draw balance
-      local validPoses = { DORSAL = true, PALM_UP = true, FIST = true, CLAP_FLAT = true, CHANNEL = true, LIMP = true }
+      local validPoses = { DORSAL = true, PALM_UP = true, FIST = true, CLAP_FLAT = true, CHANNEL = true, LIMP = true, CLAW_RAKE = true, POINT_CAST = true }
       local qaScenes9 = {
         "v1_boss2_monolith",
         "v1_boss2_monolith_slam",
