@@ -324,8 +324,7 @@ local function drawRadialCracksBatch(idxFrom, idxTo, tear, heat)
 
   -- 3. Batched contained ember glow tapering along proximal segments
   if heat > 0.06 then
-    vg.push()
-    vg.mulAlpha(clamp01(heat * 0.88))
+    local midAlpha = clamp01(heat * 0.88)
     for s = 1, 2 do
       local anyG = false
       vg.beginPath()
@@ -347,12 +346,11 @@ local function drawRadialCracksBatch(idxFrom, idxTo, tear, heat)
       end
       if anyG then
         local taper = 1.0 - (s - 1) * 0.24
-        vg.setStrokeColor(FISSURE_PAL.magmaMid)
+        vg.setStrokeColor(FISSURE_PAL.magmaMid, midAlpha)
         vg.setLineWidth(max(0.75, 1.08 * taper))
         vg.stroke()
       end
     end
-    vg.pop()
 
     if heat > 0.45 then
       local anyH = false
@@ -373,12 +371,9 @@ local function drawRadialCracksBatch(idxFrom, idxTo, tear, heat)
         end
       end
       if anyH then
-        vg.push()
-        vg.mulAlpha(clamp01(heat * 0.90))
-        vg.setStrokeColor(FISSURE_PAL.magmaHot)
+        vg.setStrokeColor(FISSURE_PAL.magmaHot, clamp01(heat * 0.90))
         vg.setLineWidth(0.60)
         vg.stroke()
-        vg.pop()
       end
     end
   end
@@ -402,12 +397,9 @@ local function drawHandImpactCracks(ax, ay, cracks, amt, heat)
   vg.setLineWidth(1.9)
   vg.stroke()
   if heat > 0.12 then
-    vg.push()
-    vg.mulAlpha(clamp01(heat * 0.78 * amt))
-    vg.setStrokeColor(FISSURE_PAL.magmaMid)
+    vg.setStrokeColor(FISSURE_PAL.magmaMid, clamp01(heat * 0.78 * amt))
     vg.setLineWidth(0.95)
     vg.stroke()
-    vg.pop()
   end
 
   if amt > 0.5 then
@@ -562,24 +554,19 @@ local function drawClosedTearCrack(tear, heat, fc)
 
     if heat > 0.05 then
       traceTearArm(midX, midY, tear, isLeft, 0.72)
-      vg.push()
-      vg.mulAlpha(clamp01(heat * 0.90 * pulse))
-      vg.setStrokeColor(FISSURE_PAL.magmaMid)
+      local glowA = clamp01(heat * 0.90 * pulse)
+      vg.setStrokeColor(FISSURE_PAL.magmaMid, glowA)
       vg.setLineWidth(1.9)
       vg.stroke()
-      vg.setStrokeColor(FISSURE_PAL.magmaHot)
+      vg.setStrokeColor(FISSURE_PAL.magmaHot, glowA)
       vg.setLineWidth(1.1)
       vg.stroke()
-      vg.pop()
 
       if heat > 0.35 then
         traceTearArm(midX, midY, tear, isLeft, 0.36)
-        vg.push()
-        vg.mulAlpha(clamp01((heat - 0.25) * 1.1 * pulse))
-        vg.setStrokeColor(FISSURE_PAL.magmaCore)
+        vg.setStrokeColor(FISSURE_PAL.magmaCore, clamp01((heat - 0.25) * 1.1 * pulse))
         vg.setLineWidth(0.75)
         vg.stroke()
-        vg.pop()
       end
     end
   end
@@ -622,14 +609,11 @@ local function drawRisingDebrisAndSteam(open, debris, heat, fc)
     elseif heat > 0.15 then
       -- Pinpoint angular ember spark drifting out of the crack
       local r = max(0.8, d.sz * 0.42 * inv)
-      vg.push()
-      vg.mulAlpha(clamp01(inv * 0.95 * debris * heat))
-      vg.setFillColor((p < 0.35) and FISSURE_PAL.magmaCore or FISSURE_PAL.magmaHot)
+      vg.setFillColor((p < 0.35) and FISSURE_PAL.magmaCore or FISSURE_PAL.magmaHot, clamp01(inv * 0.95 * debris * heat))
       vg.beginPath()
       vg.moveTo(px, py - r * 1.6); vg.lineTo(px + r, py)
       vg.lineTo(px, py + r * 1.6); vg.lineTo(px - r, py)
       vg.closePath(); vg.fill()
-      vg.pop()
     end
   end
 end
@@ -812,15 +796,12 @@ function M.drawFissureFrontLip(opts, fc)
 
     -- Subtle warm inner bounce light strictly along central lip edge
     if heat > 0.08 then
-      vg.push()
-      vg.mulAlpha(clamp01(heat * 0.78))
-      vg.setStrokeColor(heat > 0.55 and FISSURE_PAL.magmaHot or FISSURE_PAL.magmaMid)
+      vg.setStrokeColor(heat > 0.55 and FISSURE_PAL.magmaHot or FISSURE_PAL.magmaMid, clamp01(heat * 0.78))
       vg.setLineWidth(1.1)
       vg.beginPath()
       vg.moveTo(FRONT_X[2], FRONT_Y[2] - 0.9)
       for i = 3, 7 do vg.lineTo(FRONT_X[i], FRONT_Y[i] - 0.9) end
       vg.stroke()
-      vg.pop()
     end
   end
 
@@ -928,7 +909,14 @@ local function drawMonolithBody(ctx)
   end
 
   if ctx.showWings then
-    parts.drawWingsAndChainsPass(bob, fc, false, false, false, false, pal, gr, INTRO_WINGS, INTRO_CHAINS, wl, 0, rf, "behind")
+    local hasBehindWing = false
+    for i = 1, 6 do
+      local zd = INTRO_WINGS[i].zDepth
+      if zd ~= nil and zd < 0 then hasBehindWing = true; break end
+    end
+    if hasBehindWing then
+      parts.drawWingsAndChainsPass(bob, fc, false, false, false, false, pal, gr, INTRO_WINGS, INTRO_CHAINS, wl, 0, rf, "behind")
+    end
   end
 
   local drawSpine = (not ctx.useBodyClip) or (ctx.riseY < 95)
@@ -990,17 +978,17 @@ local function drawTensionFilaments(lx, ly, rx, ry, ctx, strength, fc, pal)
     vg.moveTo(hx, hy)
     vg.quadraticCurveTo(mx, my, cx, cy)
 
-    vg.push(); vg.mulAlpha(0.36 * s)
-    vg.setStrokeColor(pal.goldShadow); vg.setLineWidth(2.2); vg.stroke()
-    vg.pop()
+    vg.setStrokeColor(pal.goldShadow, 0.36 * s)
+    vg.setLineWidth(2.2)
+    vg.stroke()
 
-    vg.push(); vg.mulAlpha(0.80 * s)
-    vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.1); vg.stroke()
-    vg.pop()
+    vg.setStrokeColor(pal.goldLit, 0.80 * s)
+    vg.setLineWidth(1.1)
+    vg.stroke()
 
-    vg.push(); vg.mulAlpha(0.58 * s)
-    vg.setStrokeColor(pal.circuitCore); vg.setLineWidth(0.55); vg.stroke()
-    vg.pop()
+    vg.setStrokeColor(pal.circuitCore, 0.58 * s)
+    vg.setLineWidth(0.55)
+    vg.stroke()
 
     -- Two tiny diamond sparks ascending along the taut gold filament
     for k = 0, 1 do
@@ -1008,15 +996,14 @@ local function drawTensionFilaments(lx, ly, rx, ry, ctx, strength, fc, pal)
       local inv = 1.0 - u
       local sx = inv * inv * hx + 2 * inv * u * mx + u * u * cx
       local sy = inv * inv * hy + 2 * inv * u * my + u * u * cy
-      local r = 1.5 * sin(u * PI)
+      local su = sin(u * PI)
+      local r = 1.5 * su
       if r > 0.35 then
-        vg.push(); vg.mulAlpha(0.88 * s * sin(u * PI))
-        vg.setFillColor(pal.circuitCore)
+        vg.setFillColor(pal.circuitCore, 0.88 * s * su)
         vg.beginPath()
         vg.moveTo(sx, sy - r * 1.4); vg.lineTo(sx + r, sy)
         vg.lineTo(sx, sy + r * 1.4); vg.lineTo(sx - r, sy)
         vg.closePath(); vg.fill()
-        vg.pop()
       end
     end
   end
@@ -1040,24 +1027,26 @@ local function drawEyeIgnitionGlint(ctx, glintAmt, pal)
 
   local hw = 20 * g
   local hh = 13 * g
-  vg.push()
-  vg.mulAlpha(0.94 * g)
-  vg.setFillColor(pal.eyeHot)
+  local ga = 0.94 * g
+  vg.setFillColor(pal.eyeHot, ga)
   vg.beginPath()
-  vg.moveTo(ex, ey - hh); vg.lineTo(ex + hw * 0.09, ey - hh * 0.11)
-  vg.lineTo(ex + hw, ey); vg.lineTo(ex + hw * 0.09, ey + hh * 0.11)
-  vg.lineTo(ex, ey + hh); vg.lineTo(ex - hw * 0.09, ey + hh * 0.11)
-  vg.lineTo(ex - hw, ey); vg.lineTo(ex - hw * 0.09, ey - hh * 0.11)
-  vg.closePath(); vg.fill()
+  vg.moveTo(ex, ey - hh); vg.lineTo(ex + hw * 0.10, ey)
+  vg.lineTo(ex, ey + hh); vg.lineTo(ex - hw * 0.10, ey)
+  vg.closePath()
+  vg.moveTo(ex - hw, ey); vg.lineTo(ex, ey - hh * 0.12)
+  vg.lineTo(ex + hw, ey); vg.lineTo(ex, ey + hh * 0.12)
+  vg.closePath()
+  vg.fill()
 
-  vg.setFillColor(pal.eyeCore)
+  vg.setFillColor(pal.eyeCore, ga)
   vg.beginPath()
-  vg.moveTo(ex, ey - hh * 0.68); vg.lineTo(ex + hw * 0.05, ey - hh * 0.07)
-  vg.lineTo(ex + hw * 0.72, ey); vg.lineTo(ex + hw * 0.05, ey + hh * 0.07)
-  vg.lineTo(ex, ey + hh * 0.68); vg.lineTo(ex - hw * 0.05, ey + hh * 0.07)
-  vg.lineTo(ex - hw * 0.72, ey); vg.lineTo(ex - hw * 0.05, ey - hh * 0.07)
-  vg.closePath(); vg.fill()
-  vg.pop()
+  vg.moveTo(ex, ey - hh * 0.68); vg.lineTo(ex + hw * 0.055, ey)
+  vg.lineTo(ex, ey + hh * 0.68); vg.lineTo(ex - hw * 0.055, ey)
+  vg.closePath()
+  vg.moveTo(ex - hw * 0.72, ey); vg.lineTo(ex, ey - hh * 0.075)
+  vg.lineTo(ex + hw * 0.72, ey); vg.lineTo(ex, ey + hh * 0.075)
+  vg.closePath()
+  vg.fill()
 end
 
 -- Tight isometric shock crackle where each porcelain hand slams into the basalt lip
@@ -1099,25 +1088,22 @@ local function drawRoarSeismicWave(waveU, pal)
   vg.translate(0, M.FISSURE_Y)
   vg.scale(1, 0.42)
 
-  vg.push(); vg.mulAlpha(0.75 * a)
-  vg.setStrokeColor(pal.circuitGlow); vg.setLineWidth(max(1.0, 4.4 * a))
+  vg.setStrokeColor(pal.circuitGlow, 0.75 * a)
+  vg.setLineWidth(max(1.0, 4.4 * a))
   vg.strokeCircle(0, 0, r1, 48)
-  vg.pop()
 
-  vg.push(); vg.mulAlpha(0.92 * a)
-  vg.setStrokeColor(pal.goldHi); vg.setLineWidth(max(0.8, 1.8 * a))
+  vg.setStrokeColor(pal.goldHi, 0.92 * a)
+  vg.setLineWidth(max(0.8, 1.8 * a))
   vg.strokeCircle(0, 0, r1, 48)
-  vg.pop()
 
   if r2 > 22 then
-    vg.push(); vg.mulAlpha(0.52 * a)
-    vg.setStrokeColor(pal.goldMid); vg.setLineWidth(max(0.7, 1.6 * a))
+    vg.setStrokeColor(pal.goldMid, 0.52 * a)
+    vg.setLineWidth(max(0.7, 1.6 * a))
     vg.strokeCircle(0, 0, r2, 40)
-    vg.pop()
   end
 
-  vg.push(); vg.mulAlpha(0.68 * a)
-  vg.setStrokeColor(pal.goldHi); vg.setLineWidth(max(0.8, 1.5 * a))
+  vg.setStrokeColor(pal.goldHi, 0.68 * a)
+  vg.setLineWidth(max(0.8, 1.5 * a))
   vg.beginPath()
   for k = 0, 7 do
     local ang = (k / 8) * TAU + 0.19
@@ -1127,7 +1113,6 @@ local function drawRoarSeismicWave(waveU, pal)
     vg.lineTo(cos(ang) * rr1, sin(ang) * rr1)
   end
   vg.stroke()
-  vg.pop()
 
   vg.pop()
 end
@@ -1167,9 +1152,7 @@ local function drawIntroLitocistos(e, progress, bob, fc, pal, gr)
         end
 
         if tetherAlpha > 0.02 then
-          vg.push()
-          vg.mulAlpha(0.42 * tetherAlpha)
-          vg.setStrokeColor(pal.goldMid)
+          vg.setStrokeColor(pal.goldMid, 0.42 * tetherAlpha)
           vg.setLineWidth(1.6)
           vg.setLineDash(DASH_TETHER)
           vg.beginPath()
@@ -1177,7 +1160,6 @@ local function drawIntroLitocistos(e, progress, bob, fc, pal, gr)
           vg.lineTo(ox, oy)
           vg.stroke()
           vg.setLineDash(nil)
-          vg.pop()
         end
 
         local sc = 0.45 + 0.55 * clamp01(orbU / 0.35)
@@ -1554,11 +1536,87 @@ local function evalAct5(p, fc, ctx, fo, gl, grh)
   return lxA, lyA, rxA, ryA, shadowAlpha, 0, 0, fissureAlpha
 end
 
+-- Pre-allocated query scratch table (zero per-frame alloc)
+local QUERY_OPTS = { open = 0, leftBias = 0, rightBias = 0 }
+
+-- World-space coordinates of the planted hand anchor on the fissure lip (zero-GC)
+function M.getIntroHandWorldPos(e, isLeft)
+  if not e then return 0, M.FISSURE_Y end
+  local introMax = max(1, e.introDuration or 360)
+  local p = clamp01(1.0 - ((e.introTimer or 0) / introMax))
+  local qo = QUERY_OPTS
+  if p < 0.18 then
+    qo.open = 0.10 * smoothstep(seg(p, 0.11, 0.18))
+    qo.leftBias = 0
+    qo.rightBias = 0
+  elseif p < 0.36 then
+    local t2 = seg(p, 0.18, 0.36)
+    qo.open = lerp(0.10, 0.34, smoothstep(t2))
+    qo.leftBias = 0.44 * sin(min(1.0, t2 * 1.15) * PI * 0.5)
+    qo.rightBias = 0
+  elseif p < 0.50 then
+    local t3 = seg(p, 0.36, 0.50)
+    qo.open = lerp(0.34, 0.72, smoothstep(t3))
+    qo.leftBias = lerp(0.44, 0.28, t3)
+    qo.rightBias = 0.38 * smoothstep(seg(p, 0.36, 0.45))
+  elseif p < 0.74 then
+    local t4 = seg(p, 0.50, 0.74)
+    qo.open = lerp(0.72, 1.00, smoothstep(seg(p, 0.50, 0.62)))
+    qo.leftBias = lerp(0.28, 0.08, t4)
+    qo.rightBias = lerp(0.38, 0.08, t4)
+  else
+    qo.open = 1.0
+    qo.leftBias = 0
+    qo.rightBias = 0
+  end
+  local hx, hy = M.getHandAnchorPos(isLeft, qo)
+  local faceSign = (e.facing == -1) and -1 or 1
+  return (e.x or 0) + hx * faceSign, (e.y or 0) + hy
+end
+
+-- Dynamic camera framing during the 5-act tectonic SPAWN_INTRO (zero-GC)
+function M.getIntroFraming(boss, baseZoom, viewW, viewH)
+  local bz = baseZoom or 1.0
+  local vw = viewW or 1280
+  local vh = viewH or 720
+  local introMax = max(1, (boss and boss.introDuration) or 360)
+  local p = clamp01(1.0 - (((boss and boss.introTimer) or 0) / introMax))
+
+  local zoomMult
+  if p < 0.18 then
+    zoomMult = lerp(1.18, 1.22, smoothstep(seg(p, 0.00, 0.18)))
+  elseif p < 0.48 then
+    zoomMult = lerp(1.22, 1.26, smoothstep(seg(p, 0.18, 0.48)))
+  elseif p < 0.76 then
+    zoomMult = lerp(1.26, 0.98, smoothstep(seg(p, 0.48, 0.76)))
+  elseif p < 0.91 then
+    zoomMult = lerp(0.98, 0.94, smoothstep(seg(p, 0.76, 0.91)))
+  else
+    zoomMult = lerp(0.94, 1.00, smoothstep(seg(p, 0.91, 1.00)))
+  end
+
+  local focusOffY
+  if p < 0.18 then
+    focusOffY = 40
+  elseif p < 0.48 then
+    focusOffY = lerp(40, 34, smoothstep(seg(p, 0.18, 0.48)))
+  elseif p < 0.76 then
+    focusOffY = lerp(34, 0, smoothstep(seg(p, 0.48, 0.76)))
+  else
+    focusOffY = 0
+  end
+
+  local fitW = max(0.4, (vw - 32) / 310)
+  local fitH = max(0.4, (vh - 48) / 290)
+  local targetZoom = max(0.4, min(bz * zoomMult, fitW, fitH))
+  return targetZoom, (boss and boss.x) or 0, ((boss and boss.y) or 0) + focusOffY
+end
+
 -- Master 5-act tectonic emergence entry point (replaces legacy drawMonolithSpawnIntro)
 function M.draw(e, fc)
   if not e then return end
   local fCount = fc or 0
-  local introMax = max(1, e.introDuration or 300)
+  local introMax = max(1, e.introDuration or 360)
   local p = clamp01(1.0 - ((e.introTimer or 0) / introMax))
   local pal, gr = PALS.p1, GRADS.p1
   local faceSign = (e.facing == -1) and -1 or 1

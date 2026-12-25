@@ -2868,10 +2868,10 @@ local function runUnitAssertions()
       { x = 140, y = -20, radius = 28, hp = 900, maxHp = 1800, life = 100, riseProg = 1.0, hitFlash = 4 },
     }
     local states = {
-      { actionState = "SPAWN_INTRO", introTimer = 265 },
-      { actionState = "SPAWN_INTRO", introTimer = 185 },
-      { actionState = "SPAWN_INTRO", introTimer = 100, orbitals = sampleOrbs },
-      { actionState = "SPAWN_INTRO", introTimer = 20, orbitals = sampleOrbs },
+      { actionState = "SPAWN_INTRO", introTimer = 318 },
+      { actionState = "SPAWN_INTRO", introTimer = 222 },
+      { actionState = "SPAWN_INTRO", introTimer = 120, orbitals = sampleOrbs },
+      { actionState = "SPAWN_INTRO", introTimer = 24, orbitals = sampleOrbs },
       { actionState = "CHASE", orbitals = sampleOrbs, thermalVents = sampleVents, pillars = samplePillars },
       { actionState = "CHASE", phase = 2, isEnraged = true, hasTransitionedP2 = true, orbitals = sampleOrbs },
       { actionState = "CHASE", phase = 3, isEnraged = true, isPhase3 = true, orbitals = sampleOrbs },
@@ -2905,7 +2905,7 @@ local function runUnitAssertions()
       for _, fDir in ipairs({ 1, -1 }) do
         for fc = 0, 60, 30 do
           local d = {
-            bossId = 2, x = 0, y = 0, radius = 48, introDuration = 300,
+            bossId = 2, x = 0, y = 0, radius = 48, introDuration = 360,
             facing = fDir, floatBob = math.sin(fc * 0.05) * 5,
             orbitals = sc.orbitals or {}, thermalVents = sc.thermalVents or {},
           }
@@ -3155,15 +3155,15 @@ local function runUnitAssertions()
       }
       for _, fDir in ipairs({ 1, -1 }) do
         for _, pr in ipairs(introProgs) do
-          local it = 300 * (1 - pr)
+          local it = 360 * (1 - pr)
           am.draw({
             bossId = 2, x = 0, y = 0, radius = 48, facing = fDir,
-            actionState = "SPAWN_INTRO", introTimer = it, introDuration = 300,
+            actionState = "SPAWN_INTRO", introTimer = it, introDuration = 360,
             orbitals = (pr >= 0.74) and testOrbs or {},
           }, 45, nil)
           am.draw({
             bossId = 2, x = 0, y = 0, radius = 48, facing = fDir,
-            actionState = "SPAWN_INTRO", introTimer = it, introDuration = 300,
+            actionState = "SPAWN_INTRO", introTimer = it, introDuration = 360,
           }, 45, nil)
         end
       end
@@ -3181,6 +3181,102 @@ local function runUnitAssertions()
 
       local tx5, ty5 = vg.transformPoint(10, 20)
       assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx5 - 10) < 1e-4 and math.abs(ty5 - 20) < 1e-4, "vg stack balanced after Fase 5 choreography sweep")
+    end
+
+    -- Intro Fase 4: 360f FSM beats, audio/particles/shockwave/crater, camera framing, dynamic lighting & zero-pop CHASE handoff
+    do
+      local i4 = require("src.render.bosses.abyssalMonolithIntro")
+      local ls4 = require("src.render.lightingSystem")
+      assert(am.CONFIG.introDuration == 360, "Boss 2 introDuration must be 360")
+
+      groundCracks.clearGroundCraters()
+      local playedSfx = {}
+      local maxShake = 0
+      local mockAudio = { play = function(k) playedSfx[k] = (playedSfx[k] or 0) + 1; return true end }
+      local mockCam = { triggerShake = function(v) if v and v > maxShake then maxShake = v end end }
+      local w4 = { frameCount = 0, enemies = {}, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, bossProjectiles = {}, acidPuddles = {}, particles = {}, damageTexts = {} }
+      local p4 = { x = 220, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
+      local b4 = { x = 100, y = -20, radius = 48, hp = 98000, maxHp = 98000, dmg = 88, facing = -1 }
+      am.init(b4, w4)
+      assert(b4.introDuration == 360 and b4.introTimer == 360, "Boss 2 init must set introDuration/introTimer to 360")
+      assert(b4.introBeatTear == false and b4.introBeatTitle == false and b4.introBeatRoar == false and b4.introBeatCrater == false, "Boss 2 intro beat flags must reset in init")
+
+      local titleSeenAtP = nil
+      local roarSeenAtP = nil
+      local craterSeenAtP = nil
+      for f = 1, 360 do
+        w4.frameCount = f
+        am.update(w4, p4, b4, 1.0, mockCombat, bossHazards, mockAudio, mockCam)
+        local curP = 1 - (b4.introTimer / 360)
+        if b4.introBeatTitle and titleSeenAtP == nil then titleSeenAtP = curP end
+        if b4.introBeatRoar and roarSeenAtP == nil then roarSeenAtP = curP end
+        if b4.introBeatCrater and craterSeenAtP == nil then craterSeenAtP = curP end
+      end
+
+      assert(b4.introBeatTear and b4.introBeatHandL and b4.introBeatEye and b4.introBeatHandR, "Acts 1-3 beats must fire")
+      assert(b4.introBeatHoist1 and b4.introBeatCircuit and b4.introBeatTitle and b4.introBeatBreakout, "Act 4 beats must fire")
+      assert(b4.introBeatWings and b4.introBeatRoar and b4.introBeatCrater, "Act 5 beats must fire")
+      assert(titleSeenAtP ~= nil and titleSeenAtP >= 0.659 and titleSeenAtP <= 0.67, "Title banner must trigger at p=0.66, got " .. tostring(titleSeenAtP))
+      assert(roarSeenAtP ~= nil and roarSeenAtP >= 0.874 and roarSeenAtP <= 0.885, "Roar must trigger at p=0.875, got " .. tostring(roarSeenAtP))
+      assert(craterSeenAtP ~= nil and craterSeenAtP >= 0.939 and craterSeenAtP <= 0.95, "Crater must trigger at p=0.94, got " .. tostring(craterSeenAtP))
+      assert(maxShake >= 24, "Roar screen shake must reach >= 24, got " .. tostring(maxShake))
+      assert(playedSfx.altar_stone_thud and playedSfx.tombstone_slam and playedSfx.retaliation_clang and playedSfx.hammer_slam and playedSfx.forcefield and playedSfx.barbarian_roar and playedSfx.boss and playedSfx.crit, "Expected intro SFX keys missing")
+      assert(#w4.bossShockwaves >= 1 and w4.bossShockwaves[1].damage == 0 and math.abs(w4.bossShockwaves[1].y - (b4.y + i4.FISSURE_Y)) < 1e-3, "Roar shockwave must be cosmetic at fissure Y")
+      assert(#groundCracks.groundCraters >= 1 and groundCracks.groundCraters[#groundCracks.groundCraters].damage == 0, "Final intro crater must be cosmetic (damage=0)")
+
+      -- Zero-pop CHASE transition check
+      assert(b4.actionState == "CHASE" and b4.isTargetable == true, "Boss 2 must transition to targetable CHASE after 360f")
+      assert(#b4.orbitals == 3, "Boss 2 must have 3 orbitals after intro")
+      for _, orb in ipairs(b4.orbitals) do
+        assert(orb.isTargetable == true, "All Litocistos must become targetable after intro")
+      end
+      local gl4, gr4 = b4.gauntlets.left, b4.gauntlets.right
+      assert(gl4.x == -76 and gl4.y == 30 and gl4.lift == -4 and gl4.pose == "DORSAL" and gl4.grounded == false and gl4.wristLagX == 0 and gl4.wristLagY == 0, "Left gauntlet zero-pop mismatch")
+      assert(gr4.x == 84 and gr4.y == 22 and gr4.lift == 6 and gr4.pose == "PALM_UP" and gr4.grounded == false and gr4.wristLagX == 0 and gr4.wristLagY == 0, "Right gauntlet zero-pop mismatch")
+      assert(math.abs(b4.waistLean - 0.11) < 1e-4 and math.abs(b4.waistTwistX - 3.0) < 1e-4 and math.abs(b4.hipSway - (-1.8)) < 1e-4 and math.abs(b4.headTilt - 0.05) < 1e-4, "Body zero-pop mismatch")
+      assert(b4.spine.gap == 0 and b4.wings[1].flare == 0 and b4.chains.left.ang1 == 0 and b4.eye.slitOpen == 0.72 and b4.eye.lookX == 0.82 and b4.eye.lookY == 0.10 and b4.eye.flare == 0.15, "Secondary rig zero-pop mismatch")
+      groundCracks.clearGroundCraters()
+
+      -- Hand world anchor mirroring check (facing = 1 and -1)
+      local dPos = { x = 50, y = -10, facing = 1, introTimer = 360 * (1 - 0.30), introDuration = 360 }
+      local dNeg = { x = 50, y = -10, facing = -1, introTimer = 360 * (1 - 0.30), introDuration = 360 }
+      local lxp, lyp = i4.getIntroHandWorldPos(dPos, true)
+      local rxp, ryp = i4.getIntroHandWorldPos(dPos, false)
+      local lxn, lyn = i4.getIntroHandWorldPos(dNeg, true)
+      assert(lxp < 50 and rxp > 50 and lxn > 50 and math.abs((lxp - 50) + (lxn - 50)) < 1e-3 and math.abs(lyp - lyn) < 1e-3 and lyp > -10 and ryp > -10, "getIntroHandWorldPos facing symmetry mismatch")
+
+      -- Camera framing check (Desktop 1280x720 & Mobile 390x844)
+      local fBoss = { x = 100, y = 20, introDuration = 360, introTimer = 360 }
+      fBoss.introTimer = 360 * (1 - 0.10)
+      local dz1, _, dy1 = i4.getIntroFraming(fBoss, 1.25, 1280, 720)
+      assert(dz1 > 1.25 and dy1 > 55, "Desktop Act 1 framing should zoom in on fissure")
+      fBoss.introTimer = 360 * (1 - 0.35)
+      local mz1, _, my1 = i4.getIntroFraming(fBoss, 0.796, 390, 844)
+      assert(mz1 > 0.796 and my1 > 50, "Mobile Act 2 framing should zoom in on fissure")
+      fBoss.introTimer = 360 * (1 - 0.85)
+      local dz5, _, dy5 = i4.getIntroFraming(fBoss, 1.25, 1280, 720)
+      assert(dz5 < 1.25 and math.abs(dy5 - 20) < 1e-3, "Desktop Act 5a framing should pull back and center boss")
+      fBoss.introTimer = 0
+      local dzEnd, dxEnd, dyEnd = i4.getIntroFraming(fBoss, 1.25, 1280, 720)
+      local mzEnd = i4.getIntroFraming(fBoss, 0.796, 390, 844)
+      assert(math.abs(dzEnd - 1.25) < 1e-4 and math.abs(dxEnd - 100) < 1e-4 and math.abs(dyEnd - 20) < 1e-4 and math.abs(mzEnd - 0.796) < 1e-4, "Framing must converge to baseZoom at p=1.0")
+
+      -- Dynamic lighting envelope check across 5 acts
+      local lBoss = { x = 10, y = 20, introDuration = 360, introTimer = 360 }
+      local _, lyA1, radA1, _, _, _, intA1, _, _, _, _, _, _, auxA1 = ls4.getBoss2IntroLightParams(lBoss)
+      assert(lyA1 == 76 and radA1 < 120 and intA1 < 0.25 and auxA1 == 0, "Act 1 lighting should be tight on fissure")
+      lBoss.introTimer = 360 * (1 - 0.45)
+      local _, _, _, _, _, _, _, _, _, _, _, _, _, auxA3 = ls4.getBoss2IntroLightParams(lBoss)
+      assert(auxA3 > 0.25, "Act 3 eye ignition must emit aux glint light")
+      lBoss.introTimer = 360 * (1 - 0.65)
+      local _, lyA4, radA4, _, _, _, _, _, _, _, _, _, _, auxA4 = ls4.getBoss2IntroLightParams(lBoss)
+      assert(lyA4 < 60 and radA4 > 250 and auxA4 > 0.2, "Act 4 lighting must rise with boss while warming fissure")
+      lBoss.introTimer = 360 * (1 - 0.90)
+      local _, _, radA5b, _, _, _, intA5b = ls4.getBoss2IntroLightParams(lBoss)
+      assert(radA5b > 350 and intA5b > 0.85, "Act 5b roar lighting must peak")
+      lBoss.introTimer = 0
+      local lxEnd, lyEnd, radEnd, rEnd, gEnd, bEnd, intEnd, _, _, _, _, _, _, auxEnd = ls4.getBoss2IntroLightParams(lBoss)
+      assert(lxEnd == 10 and lyEnd == 20 and math.abs(radEnd - 255) < 1e-4 and math.abs(intEnd - 0.44) < 1e-4 and math.abs(rEnd - 1.0) < 1e-4 and math.abs(gEnd - 0.80) < 1e-4 and math.abs(bEnd - 0.56) < 1e-4 and auxEnd == 0, "Lighting must converge exactly to BOSS_LIGHTS[2] at p=1.0")
     end
 
     -- Fase 6: Ecosystem integration (barks portrait, obsidian-gold Litocistos/Pillars, codex preview & animated miniature)
@@ -8387,10 +8483,10 @@ function love.draw()
             fullCam = { x = -w * 0.5, y = -h * 0.5, camViewW = w, camViewH = h, viewW = w, viewH = h, baseZoom = 1, zoom = 1 },
             dummyPlayer = { x = 0, y = 0, radius = 14 },
             q1Acts = {
-              { bossId = 2, x = -395, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer = 264, introDuration = 300, orbitals = {} },
-              { bossId = 2, x = -145, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer = 165, introDuration = 300, orbitals = {} },
-              { bossId = 2, x =  125, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer =  84, introDuration = 300, orbitals = {} },
-              { bossId = 2, x =  390, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer =  33, introDuration = 300, orbitals = makeOrbs(3, 1.0, nil) },
+              { bossId = 2, x = -395, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer = 317, introDuration = 360, orbitals = {} },
+              { bossId = 2, x = -145, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer = 198, introDuration = 360, orbitals = {} },
+              { bossId = 2, x =  125, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer = 101, introDuration = 360, orbitals = {} },
+              { bossId = 2, x =  390, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer =  40, introDuration = 360, orbitals = makeOrbs(3, 1.0, nil) },
             },
             q2Bosses = {
               {
@@ -8651,14 +8747,14 @@ function love.draw()
         end
 
         local panels = {
-          { col = 0, row = 0, p = 0.12, t = 264, f =  1, orbs = false, lbl = "ATO 1 — RASGO TECTÔNICO (p=0.12)" },
-          { col = 1, row = 0, p = 0.32, t = 204, f =  1, orbs = false, lbl = "ATO 2 — MÃO ESQ. + CAPUZ (p=0.32)" },
-          { col = 2, row = 0, p = 0.45, t = 165, f =  1, orbs = false, lbl = "ATO 3 — 2ª MÃO + OLHO (p=0.45)" },
-          { col = 3, row = 0, p = 0.60, t = 120, f = -1, orbs = false, lbl = "ATO 4A — IÇAMENTO (p=0.60 f:-1)" },
-          { col = 0, row = 1, p = 0.72, t =  84, f =  1, orbs = false, lbl = "ATO 4B — EXPOSIÇÃO TOTAL (p=0.72)" },
-          { col = 1, row = 1, p = 0.82, t =  54, f =  1, orbs = true,  lbl = "ATO 5A — ASAS + LITOCISTOS (p=0.82)" },
-          { col = 2, row = 1, p = 0.89, t =  33, f = -1, orbs = true,  lbl = "ATO 5B — RUGIDO + ONDA (p=0.89 f:-1)" },
-          { col = 3, row = 1, p = 0.99, t =   3, f =  1, orbs = true,  lbl = "ATO 5C — CONVERGÊNCIA CHASE (p=0.99)" },
+          { col = 0, row = 0, p = 0.12, t = 316.8, f =  1, orbs = false, lbl = "ATO 1 — RASGO TECTÔNICO (p=0.12)" },
+          { col = 1, row = 0, p = 0.32, t = 244.8, f =  1, orbs = false, lbl = "ATO 2 — MÃO ESQ. + CAPUZ (p=0.32)" },
+          { col = 2, row = 0, p = 0.45, t = 198.0, f =  1, orbs = false, lbl = "ATO 3 — 2ª MÃO + OLHO (p=0.45)" },
+          { col = 3, row = 0, p = 0.60, t = 144.0, f = -1, orbs = false, lbl = "ATO 4A — IÇAMENTO (p=0.60 f:-1)" },
+          { col = 0, row = 1, p = 0.72, t = 100.8, f =  1, orbs = false, lbl = "ATO 4B — EXPOSIÇÃO TOTAL (p=0.72)" },
+          { col = 1, row = 1, p = 0.82, t =  64.8, f =  1, orbs = true,  lbl = "ATO 5A — ASAS + LITOCISTOS (p=0.82)" },
+          { col = 2, row = 1, p = 0.89, t =  39.6, f = -1, orbs = true,  lbl = "ATO 5B — RUGIDO + ONDA (p=0.89 f:-1)" },
+          { col = 3, row = 1, p = 0.99, t =   3.6, f =  1, orbs = true,  lbl = "ATO 5C — CONVERGÊNCIA CHASE (p=0.99)" },
         }
 
         for _, pn in ipairs(panels) do
@@ -8678,7 +8774,7 @@ function love.draw()
           environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
           am.draw({
             bossId = 2, x = 0, y = 14, radius = 48, facing = pn.f,
-            actionState = "SPAWN_INTRO", introTimer = pn.t, introDuration = 300,
+            actionState = "SPAWN_INTRO", introTimer = pn.t, introDuration = 360,
             orbitals = pn.orbs and makeIntroOrbs() or {},
           }, 45, nil)
           vg.reset()

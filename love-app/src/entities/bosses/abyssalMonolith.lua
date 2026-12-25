@@ -4,7 +4,15 @@
 local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
 local abyssalMonolithRenderer = require("src.render.bosses.abyssalMonolithRenderer")
 local abyssalMonolithHands = require("src.render.bosses.abyssalMonolithHands")
+local abyssalMonolithIntro = require("src.render.bosses.abyssalMonolithIntro")
 local groundCracks = require("src.render.groundCracks")
+
+local function emitIntroLightFlash(x, y, radius, r, g, b, intensity, duration)
+  local lsMod = package.loaded["src.render.lightingSystem"]
+  if lsMod and lsMod.addImpactFlash then
+    lsMod.addImpactFlash(x, y, radius, r, g, b, intensity, duration)
+  end
+end
 
 local M = {}
 
@@ -38,7 +46,7 @@ M.CONFIG = {
   damage = 88,
   xp = 1200,
   color = "#c0392b",
-  introDuration = 300,
+  introDuration = 360,
 }
 
 local ORBITAL_DIST = 114
@@ -787,6 +795,18 @@ function M.init(e, world)
   e.hasStartedIntro = false
   e.hasEmergedSfx = false
   e.hasRoared = false
+  e.introBeatTear = false
+  e.introBeatHandL = false
+  e.introBeatEye = false
+  e.introBeatHandR = false
+  e.introBeatHoist1 = false
+  e.introBeatCircuit = false
+  e.introBeatTitle = false
+  e.introBeatBreakout = false
+  e.introBeatWings = false
+  e.introBeatRoar = false
+  e.introBeatCrater = false
+  e.introParticleAcc = 0
   e.thermalVents = {}
   e.delayedActions = {}
   e.knockbackMult = 0.10
@@ -1705,6 +1725,86 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
   e.actionTimer = recov
 end
 
+local function syncIntroEndPoseToChase(e, fc)
+  initSecondaryRig(e)
+  e.floatBob = sin((fc or 0) * 0.05) * 5
+  e.bodyDropY = 0
+  e.bodyDropVel = 0
+  e.bodySquashX = 1.0
+  e.bodySquashY = 1.0
+  e.waistLean = 0.11
+  e.bodyLean = 0.11
+  e.waistTwistX = 3.0
+  e.hipSway = -1.8
+  e.shoulderShrug = 0
+  e.headTilt = 0.05
+  e.rimFlash = 0
+  e.chestSplit = 0
+  e.coreOpen = 0.72
+  e.eyeLookX = 0.82
+  e.eyeLookY = 0.10
+
+  local eye = e.eye
+  eye.slitOpen = 0.72
+  eye.lookX = 0.82
+  eye.lookY = 0.10
+  eye.flare = 0.15
+  eye.crackGlow = 0.0
+  eye.lit = 1.0
+
+  local sp = e.spine
+  sp.gap = 0
+  sp.tier1X = 0
+  sp.tier2X = 0
+  sp.spireX = 0
+  sp.finialLagY = 0
+  sp.finialVelY = 0
+  sp.cavityHeat = 0.35
+
+  local wings = e.wings
+  for i = 1, 6 do
+    local w = wings[i]
+    w.flare = 0
+    w.dist = 0
+    w.elev = 0
+    w.spinMix = 0
+    w.zDepth = 1.0
+    w.heat = 0.28
+    w.shudder = 0
+    w.ang = w.baseAng
+    w.alpha = 1.0
+    w.hidden = false
+  end
+
+  local cl, cr = e.chains.left, e.chains.right
+  cl.ang1, cl.vel1, cl.ang2, cl.vel2, cl.slack, cl.alpha, cl.hidden = 0, 0, 0, 0, 0, 1.0, false
+  cr.ang1, cr.vel1, cr.ang2, cr.vel2, cr.slack, cr.alpha, cr.hidden = 0, 0, 0, 0, 0, 1.0, false
+
+  local gl, gr = e.gauntlets.left, e.gauntlets.right
+  gl.x, gl.y, gl.lift, gl.rot, gl.grip, gl.heat = -76, 30, -4, 0.12, 0.16, 0.28
+  gl.pose, gl.spread, gl.curl, gl.palmScale, gl.scale = "DORSAL", 0.68, 0.22, 1.0, 1.0
+  gl.worldOffX, gl.worldOffY, gl.rotWorld, gl.rotWorldMix, gl.zDepth = 0, 0, nil, 0, 1.0
+  gl.trailIntensity, gl.trailCount, gl.trailAcc = 0, 0, 0
+  gl.wristLagX, gl.wristLagY, gl.prevX, gl.prevY = 0, 0, -76, 30
+  gl.grounded, gl.alpha, gl.hidden = false, 1.0, false
+
+  gr.x, gr.y, gr.lift, gr.rot, gr.grip, gr.heat = 84, 22, 6, -0.18, 0.42, 0.42
+  gr.pose, gr.spread, gr.curl, gr.palmScale, gr.scale = "PALM_UP", 0.56, 0.34, -1.0, 1.0
+  gr.worldOffX, gr.worldOffY, gr.rotWorld, gr.rotWorldMix, gr.zDepth = 0, 0, nil, 0, 1.0
+  gr.trailIntensity, gr.trailCount, gr.trailAcc = 0, 0, 0
+  gr.wristLagX, gr.wristLagY, gr.prevX, gr.prevY = 0, 0, 84, 22
+  gr.grounded, gr.alpha, gr.hidden = false, 1.0, false
+
+  e.gauntletGrip = 0.16
+  e.gauntletLift = -4
+  e.rigPrevX = e.x
+  e.rigPrevY = e.y
+  e.rigPrevVx = 0
+  e.rigPrevLean = 0.11
+  e.rigPrevBob = e.floatBob
+  e.rigLastImpactTimer = 0
+end
+
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if not e or e.dead or e.hp <= 0 then return end
   local fc = world.frameCount or 0
@@ -2506,24 +2606,178 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   if st == "SPAWN_INTRO" then
     e.isTargetable = false
-    e.introTimer = max(0, e.introTimer - dt60)
-    local p = 1 - (e.introTimer / e.introDuration)
-    if p < 0.25 then
-      if not e.sfx1 then e.sfx1 = true; e.hasStartedIntro = true; if audioMod and audioMod.play then audioMod.play("charge") end end
-    elseif p < 0.55 then
-      if not e.sfx2 then e.sfx2 = true; e.hasEmergedSfx = true; if audioMod and audioMod.play then audioMod.play("warp") end end
-    elseif p < 0.80 then
-      if p >= 0.58 and not e.sfx3 then e.sfx3 = true; e.hasTriggeredTitle = true; e.titleTimer = e.titleMaxTimer or 180; if audioMod and audioMod.play then audioMod.play("forcefield") end end
-    else
-      if p >= 0.93 and not e.hasRoared then
-        e.hasRoared = true
-        if audioMod and audioMod.play then audioMod.play("boss") end
-        if cam and cam.triggerShake then cam.triggerShake(24) end
-        bossHazards.addShockwave(world, { x = e.x, y = e.y + 28, radius = 20, maxRadius = 360, speed = 9.5, damage = 0, color = "#e67e22", colorRgb = "230, 126, 34" })
-        combat.addHitParticles(world, e.x, e.y, "#f39c12", 26)
+    e.introTimer = max(0, (e.introTimer or 0) - dt60)
+    local introMax = max(1, e.introDuration or M.CONFIG.introDuration)
+    local p = clamp01(1 - (e.introTimer / introMax))
+    local ex, ey = e.x or 0, e.y or 0
+    local fissureY = ey + abyssalMonolithIntro.FISSURE_Y
+    local hasAudio = (audioMod ~= nil and audioMod.play ~= nil)
+    local hasParticles = (combat ~= nil and combat.addHitParticles ~= nil)
+
+    -- Ato 1 (0.00 -> 0.18): Rasgo tectônico inicial do centro para fora
+    if not e.introBeatTear then
+      e.introBeatTear = true
+      e.hasStartedIntro = true
+      if hasAudio then
+        audioMod.play("altar_stone_thud", 0.90)
+        audioMod.play("shatter", 0.72, { pitch = 0.78 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(4.5) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, fissureY, "#475464", 8)
+        combat.addHitParticles(world, ex, fissureY, "#f39c12", 5)
       end
     end
+    if p < 0.18 then
+      if cam and cam.triggerShake then cam.triggerShake(1.6 + 2.6 * (p / 0.18)) end
+      e.introParticleAcc = (e.introParticleAcc or 0) + dt60
+      if e.introParticleAcc >= 7 then
+        e.introParticleAcc = e.introParticleAcc - 7
+        if hasParticles then
+          local sx = ex + (random() - 0.5) * (36 + 140 * (p / 0.18))
+          combat.addHitParticles(world, sx, fissureY, "#475464", 2)
+          combat.addHitParticles(world, sx, fissureY, "#ff8a2a", 1)
+        end
+      end
+    end
+
+    -- Ato 2 (0.275): Mão esquerda crava na borda da fenda
+    if p >= 0.275 and not e.introBeatHandL then
+      e.introBeatHandL = true
+      e.hasEmergedSfx = true
+      local lx, ly = abyssalMonolithIntro.getIntroHandWorldPos(e, true)
+      if hasAudio then
+        audioMod.play("tombstone_slam", 0.95)
+        audioMod.play("altar_stone_thud", 0.85, { pitch = 0.88 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(11) end
+      if hasParticles then
+        combat.addHitParticles(world, lx, ly + 6, "#475464", 12)
+        combat.addHitParticles(world, lx, ly + 6, "#f39c12", 8)
+      end
+      emitIntroLightFlash(lx, ly + 4, 125, 1.0, 0.62, 0.22, 0.62, 16)
+    end
+
+    -- Ato 3 (0.415 / 0.435): Ignição do olho diamante + mão direita crava no basalto
+    if p >= 0.415 and not e.introBeatEye then
+      e.introBeatEye = true
+      if hasAudio then
+        audioMod.play("retaliation_clang", 0.85, { pitch = 1.18 })
+        audioMod.play("fire_cast", 0.78, { pitch = 1.12 })
+      end
+      emitIntroLightFlash(ex, ey + 48, 155, 1.0, 0.86, 0.42, 0.74, 18)
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey + 48, "#ffd272", 6)
+      end
+    end
+    if p >= 0.435 and not e.introBeatHandR then
+      e.introBeatHandR = true
+      local rx, ry = abyssalMonolithIntro.getIntroHandWorldPos(e, false)
+      if hasAudio then
+        audioMod.play("tombstone_slam", 1.0, { pitch = 0.92 })
+        audioMod.play("shatter", 0.78, { pitch = 0.82 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(13) end
+      if hasParticles then
+        combat.addHitParticles(world, rx, ry + 6, "#475464", 14)
+        combat.addHitParticles(world, rx, ry + 6, "#ff8a2a", 9)
+      end
+      emitIntroLightFlash(rx, ry + 4, 135, 1.0, 0.60, 0.20, 0.68, 18)
+    end
+
+    -- Ato 4 (0.50 -> 0.74): Içamento pesado, circuitos, banner (0.66) e rompimento total (0.70)
+    if p >= 0.50 and not e.introBeatHoist1 then
+      e.introBeatHoist1 = true
+      if hasAudio then
+        audioMod.play("hammer_slam", 0.90, { pitch = 0.78 })
+        audioMod.play("altar_stone_thud", 0.95, { pitch = 0.82 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(8) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, fissureY, "#475464", 10)
+        combat.addHitParticles(world, ex, fissureY, "#ff8a2a", 8)
+      end
+    end
+    if p >= 0.63 and not e.introBeatCircuit then
+      e.introBeatCircuit = true
+      if hasAudio then
+        audioMod.play("hammer_slam", 0.85, { pitch = 0.88 })
+        audioMod.play("fire_cast", 0.75, { pitch = 0.96 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(9.5) end
+      emitIntroLightFlash(ex, ey + 24, 170, 1.0, 0.68, 0.24, 0.56, 16)
+      if hasParticles then
+        combat.addHitParticles(world, ex, fissureY, "#ffd272", 8)
+      end
+    end
+    if p >= 0.66 and not e.introBeatTitle then
+      e.introBeatTitle = true
+      e.hasTriggeredTitle = true
+      e.titleTimer = e.titleMaxTimer or 180
+    end
+    if p >= 0.70 and not e.introBeatBreakout then
+      e.introBeatBreakout = true
+      if hasAudio then
+        audioMod.play("shatter", 0.85, { pitch = 0.84 })
+        audioMod.play("altar_stone_thud", 0.95, { pitch = 0.90 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(11) end
+      emitIntroLightFlash(ex, ey + 10, 210, 1.0, 0.74, 0.30, 0.66, 20)
+      if hasParticles then
+        combat.addHitParticles(world, ex, fissureY, "#475464", 12)
+        combat.addHitParticles(world, ex, fissureY, "#f39c12", 12)
+      end
+    end
+    if p >= 0.50 and p < 0.70 then
+      if cam and cam.triggerShake then cam.triggerShake(2.2 + 3.8 * ((p - 0.50) / 0.20)) end
+      e.introParticleAcc = (e.introParticleAcc or 0) + dt60
+      if e.introParticleAcc >= 6 then
+        e.introParticleAcc = e.introParticleAcc - 6
+        if hasParticles then
+          local sx = ex + (random() - 0.5) * 120
+          combat.addHitParticles(world, sx, fissureY, "#475464", 2)
+          combat.addHitParticles(world, sx, fissureY, "#f39c12", 2)
+        end
+      end
+    end
+
+    -- Ato 5 (0.74 -> 1.00): Abertura das 6 asas/Litocistos, rugido sísmico e cicatriz final
+    if p >= 0.74 and not e.introBeatWings then
+      e.introBeatWings = true
+      if hasAudio then
+        audioMod.play("forcefield")
+        audioMod.play("fire_cast", 0.85)
+      end
+      if cam and cam.triggerShake then cam.triggerShake(7) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey + 10, "#ffd272", 14)
+      end
+      emitIntroLightFlash(ex, ey, 200, 1.0, 0.78, 0.34, 0.58, 18)
+    end
+    if p >= 0.875 and not e.introBeatRoar then
+      e.introBeatRoar = true
+      e.hasRoared = true
+      if hasAudio then
+        audioMod.play("barbarian_roar")
+        audioMod.play("boss")
+      end
+      if cam and cam.triggerShake then cam.triggerShake(24) end
+      emitIntroLightFlash(ex, ey, 340, 1.0, 0.72, 0.28, 0.92, 28)
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, { x = ex, y = fissureY, radius = 24, maxRadius = 360, speed = 9.5, damage = 0, color = "#e67e22", colorRgb = "230, 126, 34" })
+      end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey, "#f39c12", 24)
+        combat.addHitParticles(world, ex, fissureY, "#475464", 12)
+      end
+    end
+    if p >= 0.94 and not e.introBeatCrater then
+      e.introBeatCrater = true
+      groundCracks.addGroundCrater(ex, fissureY, 0, 86, 3, false, 0)
+    end
+
     if e.introTimer <= 0 then
+      syncIntroEndPoseToChase(e, fc)
       for i = 1, #e.orbitals do e.orbitals[i].isTargetable = true end
       e.isTargetable = true
       if e.pendingCollapse or activeOrbitals == 0 then
@@ -2537,7 +2791,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.actionState = "CHASE"
         e.skillCooldown = 25
       end
-      if audioMod and audioMod.play then audioMod.play("crit") end
+      if hasAudio then audioMod.play("crit") end
     end
     return
 

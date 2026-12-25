@@ -14,6 +14,28 @@ local sin = math.sin
 local cos = math.cos
 local sqrt = math.sqrt
 local TAU = math.pi * 2
+local PI = math.pi
+
+local function clamp01(v)
+  if v < 0 then return 0 end
+  if v > 1 then return 1 end
+  return v
+end
+
+local function smoothstep(t)
+  if t <= 0 then return 0 end
+  if t >= 1 then return 1 end
+  return t * t * (3 - 2 * t)
+end
+
+local function lerp(a, b, t)
+  return a + (b - a) * t
+end
+
+local function seg(p, a, b)
+  if b <= a then return (p >= b) and 1 or 0 end
+  return clamp01((p - a) / (b - a))
+end
 
 local BIOME_PROFILES = {
   CEMETERY  = { ambient = { 0.58, 0.65, 0.78 }, skyTint = { 0.80, 0.90, 1.00 }, skyDir = { -0.66, -0.75 }, skyGrad = 0.11, litBoost = 1.32, contrast = 1.06, saturation = 1.05 },
@@ -186,6 +208,93 @@ function M.getBiomeProfile(theme)
   return BIOME_PROFILES[theme] or BIOME_PROFILES.CEMETERY
 end
 
+-- Zero-GC dynamic light envelope synchronized to Boss 2's 5-act tectonic SPAWN_INTRO
+function M.getBoss2IntroLightParams(boss)
+  local bl = BOSS_LIGHTS[2]
+  local bx = (boss and boss.x) or 0
+  local by = (boss and boss.y) or 0
+  local introMax = max(1, (boss and boss.introDuration) or 360)
+  local p = clamp01(1 - (((boss and boss.introTimer) or 0) / introMax))
+
+  local ly, rad, r, g, b, intensity
+  local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
+
+  if p < 0.18 then
+    local u = seg(p, 0.00, 0.18)
+    ly = by + 56
+    rad = lerp(95, 165, u)
+    r, g, b = 1.00, lerp(0.44, 0.50, u), lerp(0.14, 0.16, u)
+    intensity = lerp(0.18, 0.40, u)
+  elseif p < 0.36 then
+    local u = seg(p, 0.18, 0.36)
+    ly = by + 54
+    rad = lerp(165, 205, u)
+    r, g, b = 1.00, lerp(0.50, 0.56, u), lerp(0.16, 0.20, u)
+    intensity = lerp(0.40, 0.52, u)
+  elseif p < 0.50 then
+    local u = seg(p, 0.36, 0.50)
+    ly = by + lerp(54, 46, u)
+    rad = lerp(205, 235, u)
+    r, g, b = 1.00, lerp(0.56, 0.64, u), lerp(0.20, 0.26, u)
+    intensity = lerp(0.52, 0.62, u)
+    if p >= 0.41 and p <= 0.49 then
+      local eyeSpike = sin(seg(p, 0.41, 0.49) * PI)
+      rad = rad + 45 * eyeSpike
+      intensity = min(1.0, intensity + 0.22 * eyeSpike)
+      g = min(1.0, g + 0.16 * eyeSpike)
+      b = min(1.0, b + 0.16 * eyeSpike)
+      auxX, auxY = bx, by + 46
+      auxRad = 110 * (0.6 + 0.4 * eyeSpike)
+      auxR, auxG, auxB = 1.00, 0.90, 0.52
+      auxInt = 0.50 * eyeSpike
+    end
+  elseif p < 0.74 then
+    local u = seg(p, 0.50, 0.74)
+    ly = by + lerp(46, 12, smoothstep(u))
+    local brk = (p >= 0.70) and sin(seg(p, 0.70, 0.74) * PI) or 0
+    rad = lerp(235, 300, u) + 26 * brk
+    r, g, b = 1.00, lerp(0.64, 0.72, u), lerp(0.26, 0.34, u)
+    intensity = lerp(0.62, 0.74, u) + 0.08 * brk
+    auxX, auxY = bx, by + 56
+    auxRad = 145
+    auxR, auxG, auxB = 1.00, 0.46, 0.14
+    auxInt = 0.34
+  elseif p < 0.87 then
+    local u = seg(p, 0.74, 0.87)
+    ly = by + lerp(12, 0, smoothstep(u))
+    rad = lerp(300, 315, u)
+    r, g, b = 1.00, lerp(0.72, 0.76, u), lerp(0.34, 0.40, u)
+    intensity = lerp(0.74, 0.70, u)
+    auxX, auxY = bx, by + 56
+    auxRad = 140
+    auxR, auxG, auxB = 1.00, 0.46, 0.14
+    auxInt = lerp(0.34, 0.26, u)
+  elseif p < 0.93 then
+    local u = seg(p, 0.87, 0.93)
+    local rEnv = sin(u * PI)
+    ly = by
+    rad = lerp(315, 290, u) + 75 * rEnv
+    r, g, b = 1.00, 0.76 + 0.10 * rEnv, 0.40 + 0.12 * rEnv
+    intensity = min(1.0, lerp(0.70, 0.58, u) + 0.30 * rEnv)
+    auxX, auxY = bx, by + 56
+    auxRad = lerp(140, 110, u)
+    auxR, auxG, auxB = 1.00, 0.46, 0.14
+    auxInt = lerp(0.26, 0.06, u)
+  else
+    local ez = smoothstep(seg(p, 0.93, 1.00))
+    ly = by
+    rad = lerp(290, bl[4], ez)
+    r, g, b = bl[1], lerp(0.76, bl[2], ez), lerp(0.40, bl[3], ez)
+    intensity = lerp(0.58, bl[5], ez)
+    auxX, auxY = bx, by + 56
+    auxRad = 110
+    auxR, auxG, auxB = 1.00, 0.46, 0.14
+    auxInt = lerp(0.06, 0.0, ez)
+  end
+
+  return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
+end
+
 function M.getActiveLightingParams()
   local prevTheme, curTheme, prog = environment.getTransitionState()
   local pA = BIOME_PROFILES[prevTheme] or BIOME_PROFILES.CEMETERY
@@ -342,11 +451,15 @@ local function collectLights(world, player, cam, fc)
     local bid = boss.bossId or 1
     local bl = BOSS_LIGHTS[bid] or BOSS_LIGHTS[1]
     local br, bg, bb, bRad, bInt = bl[1], bl[2], bl[3], bl[4], bl[5]
+    local bLightX, bLightY = boss.x, boss.y
+    local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
     if bid == 3 and boss.isEnraged then
       br, bg, bb = 1.0, 0.28, 0.34
       bInt = bInt + 0.10
     elseif bid == 2 then
-      if boss.isVulnerable then
+      if boss.actionState == "SPAWN_INTRO" then
+        bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss2IntroLightParams(boss)
+      elseif boss.isVulnerable then
         br, bg, bb = 0.76, 0.82, 0.90
         bRad = bRad * 0.78
         bInt = bInt * 0.64
@@ -365,7 +478,10 @@ local function collectLights(world, player, cam, fc)
       end
     end
     local bp = 1.0 + sin(fc * 0.09) * 0.08
-    pushLight(boss.x, boss.y, bRad * bp, br, bg, bb, bInt)
+    pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
+    if auxInt > 0.01 then
+      pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt)
+    end
     if bid == 2 then
       local pillars = boss.pillars
       if pillars then
