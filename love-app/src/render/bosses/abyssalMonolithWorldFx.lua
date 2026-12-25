@@ -3,6 +3,7 @@
 
 local vg = require("src.render.vg")
 local mats = require("src.render.bosses.abyssalMonolithMaterials")
+local hands = require("src.render.bosses.abyssalMonolithHands")
 
 local M = {}
 
@@ -288,6 +289,7 @@ function M.drawTelegraphsAndZones(e, fc)
   end
 
   if st == "CHANNELING_SIPHON" then
+    local bob = (e.isVulnerable and 0 or (e.floatBob or 0)) + (e.bodyDropY or 0)
     for k = 0, 5 do
       local frac = (fc * 0.04 + k / 6) % 1
       local rOut = 210 - frac * 165
@@ -300,6 +302,25 @@ function M.drawTelegraphsAndZones(e, fc)
       vg.moveTo(cos(a) * rOut, sin(a) * rOut)
       vg.lineTo(cos(a + 0.12) * rIn, sin(a + 0.12) * rIn)
       vg.stroke()
+    end
+    -- 4 incandescent siphon streams converging straight into the live porcelain palms (2 per hand)
+    for sIdx = 1, 2 do
+      local isLeft = (sIdx == 1)
+      local hx, hy = hands.getHandWorldPos(e, isLeft, bob)
+      local pxH, pyH = hx - ex, hy - ey
+      local baseA = atan2(pyH, pxH)
+      for stIdx = 0, 1 do
+        local frac = (fc * 0.055 + stIdx * 0.5 + sIdx * 0.25) % 1
+        local offA = baseA + ((stIdx == 0) and -0.28 or 0.28)
+        local dist = 128 * (1 - frac) + 12
+        local sx = pxH + cos(offA) * dist
+        local sy = pyH + sin(offA) * dist
+        local tx = pxH + cos(offA) * max(6, dist - 26)
+        local ty = pyH + sin(offA) * max(6, dist - 26)
+        vg.setStrokeColor(1.0, 206 / 255, 112 / 255, sin(frac * PI) * 0.85)
+        vg.setLineWidth(2.0)
+        vg.beginPath(); vg.moveTo(sx, sy); vg.lineTo(tx, ty); vg.stroke()
+      end
     end
     vg.setStrokeColor(1.0, 186 / 255, 92 / 255, 0.35 + 0.15 * sin(fc * 0.22))
     vg.setLineWidth(2.0); vg.setLineDash(DASH_SALVO)
@@ -323,18 +344,26 @@ function M.drawTelegraphsAndZones(e, fc)
     local bLen = e.cataclysmLen or 460
     local baseAng = e.cataclysmAngle or 0
     local dir = e.cataclysmDir or 1
+    local bob = (e.isVulnerable and 0 or (e.floatBob or 0)) + (e.bodyDropY or 0)
     vg.setFillGradient(setRad(SHARED.cataclysmHalo, 0, 0, 8, 0, 0, 74 + progress * 16))
     vg.fillCircle(0, 0, 74 + progress * 16, 36); vg.setFillGradient(nil)
     for b = 0, nBeams - 1 do
       local ang = baseAng + b * (TAU / nBeams)
       local ca, sa = cos(ang), sin(ang)
+      local ox, oy = ca * 32, sa * 32
+      if b <= 1 then
+        local hx, hy = hands.getHandWorldPos(e, b == 1, bob)
+        ox, oy = (hx - ex) + ca * 14, (hy - ey) + sa * 14
+        vg.setFillColor(progress > 0.78 and "#fff9dc" or "#ff8c2b")
+        vg.fillCircle(ox, oy, 5.5 + progress * 3.5, 14)
+      end
       vg.setStrokeColor(18 / 255, 6 / 255, 6 / 255, 0.62); vg.setLineWidth(38)
-      vg.beginPath(); vg.moveTo(ca * 32, sa * 32); vg.lineTo(ca * bLen, sa * bLen); vg.stroke()
+      vg.beginPath(); vg.moveTo(ox, oy); vg.lineTo(ca * bLen, sa * bLen); vg.stroke()
       vg.setStrokeColor(1.0, 118 / 255, 42 / 255, 0.28 + progress * 0.45); vg.setLineWidth(max(4, 30 * progress))
-      vg.beginPath(); vg.moveTo(ca * 32, sa * 32); vg.lineTo(ca * bLen, sa * bLen); vg.stroke()
+      vg.beginPath(); vg.moveTo(ox, oy); vg.lineTo(ca * bLen, sa * bLen); vg.stroke()
       vg.setStrokeColor(progress > 0.78 and "#fff9dc" or "#ffb347"); vg.setLineWidth(2.2)
       vg.setLineDash(DASH_CATACLYSM)
-      vg.beginPath(); vg.moveTo(ca * 32, sa * 32); vg.lineTo(ca * bLen, sa * bLen); vg.stroke()
+      vg.beginPath(); vg.moveTo(ox, oy); vg.lineTo(ca * bLen, sa * bLen); vg.stroke()
       vg.setLineDash(nil)
     end
     -- Rotation direction indicator arc + arrowhead
@@ -358,6 +387,7 @@ function M.drawTelegraphsAndZones(e, fc)
     local nBeams = e.cataclysmBeams or 2
     local bLen = e.cataclysmLen or 460
     local baseAng = e.cataclysmAngle or 0
+    local bob = (e.isVulnerable and 0 or (e.floatBob or 0)) + (e.bodyDropY or 0)
     local haloR = 84 + sin(fc * 0.25) * 6
     vg.setFillGradient(setRad(SHARED.cataclysmHalo, 0, 0, 10, 0, 0, haloR))
     vg.fillCircle(0, 0, haloR, 40); vg.setFillGradient(nil)
@@ -369,6 +399,16 @@ function M.drawTelegraphsAndZones(e, fc)
       local ang = baseAng + b * (TAU / nBeams)
       local ca, sa = cos(ang), sin(ang)
       local x0, y0 = ca * 30, sa * 30
+      local isHandBeam = (b <= 1)
+      if isHandBeam then
+        local hx, hy = hands.getHandWorldPos(e, b == 1, bob)
+        local pxH, pyH = hx - ex, hy - ey
+        x0, y0 = pxH + ca * 14, pyH + sa * 14
+        -- Thin luminous conduit from chest core to channeling palm
+        vg.setStrokeColor(1.0, 138 / 255, 42 / 255, 0.48); vg.setLineWidth(6.5)
+        vg.beginPath(); vg.moveTo(0, -22); vg.lineTo(pxH, pyH); vg.stroke()
+        vg.setStrokeColor("#fff6cc"); vg.setLineWidth(2.0); vg.stroke()
+      end
       local x1, y1 = ca * bLen, sa * bLen
       vg.setStrokeColor(255 / 255, 62 / 255, 24 / 255, 0.30); vg.setLineWidth(44)
       vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
@@ -378,12 +418,21 @@ function M.drawTelegraphsAndZones(e, fc)
       vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
       vg.setStrokeColor("#fff9dc"); vg.setLineWidth(coreW)
       vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
+      if isHandBeam then
+        -- Palm-tip focal burst where beam shoots out of the porcelain hand
+        local pR = 18 + sin(fc * 0.4 + b) * 3
+        vg.setFillGradient(setRad(SHARED.impactFlashDyn, x0, y0, 2, x0, y0, pR))
+        vg.fillCircle(x0, y0, pR, 16); vg.setFillGradient(nil)
+        vg.setFillColor("#fffbe6"); vg.fillCircle(x0, y0, 5.5, 10)
+      end
       -- Sliding magma sparks along beam
       for s = 0, 2 do
         local sf = (fc * 0.065 + s * 0.33 + b * 0.17) % 1
         local sd = 42 + sf * (bLen - 52)
-        vg.setFillColor("#fffbe6")
-        vg.fillCircle(ca * sd - sa * sin(fc * 0.5 + s * 2) * 5, sa * sd + ca * sin(fc * 0.5 + s * 2) * 5, 3.2, 8)
+        if not isHandBeam or sd >= 96 then
+          vg.setFillColor("#fffbe6")
+          vg.fillCircle(ca * sd - sa * sin(fc * 0.5 + s * 2) * 5, sa * sd + ca * sin(fc * 0.5 + s * 2) * 5, 3.2, 8)
+        end
       end
       -- Eruptive flare at tip
       vg.setFillGradient(setRad(SHARED.impactFlashDyn, x1, y1, 2, x1, y1, 32 + sin(fc * 0.35 + b) * 4))
@@ -476,8 +525,11 @@ function M.drawTelegraphsAndZones(e, fc)
     local progress = clamp01(1 - ((e.actionTimer or 0) / max(1, maxTimer)))
     local aim = e.aimAngle or 0
     local beamLength = 650
-    for sIdx = -1, 1, 2 do
-      local sx, sy = sIdx * 86, 14
+    local bob = (e.isVulnerable and 0 or (e.floatBob or 0)) + (e.bodyDropY or 0)
+    for sIdx = 1, 2 do
+      local isLeft = (sIdx == 1)
+      local hx, hy = hands.getHandWorldPos(e, isLeft, bob)
+      local sx, sy = (hx - ex) + cos(aim) * 18, (hy - ey) + sin(aim) * 18
       local exB, eyB = sx + cos(aim) * beamLength * progress, sy + sin(aim) * beamLength * progress
       vg.setStrokeColor(14 / 255, 8 / 255, 6 / 255, 0.55); vg.setLineWidth(4.0)
       vg.beginPath(); vg.moveTo(sx, sy); vg.lineTo(exB, eyB); vg.stroke()

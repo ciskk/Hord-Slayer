@@ -2740,7 +2740,7 @@ local function runUnitAssertions()
     b.actionState = "WINDUP_WHIRL"; b.currentSkill = "PLATE_WHIRL"; b.actionTimer = 45
     am.update(mockW, mockP, b, 1.0, mockCombat, bossHazards, nil, nil)
     assert(b.gauntlets.left.grip < 0.35, "WINDUP_WHIRL opens grip")
-    assert(b.wings[1].spinMix > 0 and b.gauntlets.left.pose == "CHANNEL", "WINDUP_WHIRL spins wings and sets CHANNEL pose")
+    assert(b.wings[1].spinMix > 0 and b.gauntlets.left.pose == "CLAW_RAKE", "WINDUP_WHIRL spins wings and sets CLAW_RAKE pose")
 
     b.actionState = "WINDUP_SALVO"; b.currentSkill = "MOLTEN_SALVO"; b.actionTimer = 0.5
     mockW.bossTelegraphs = {}
@@ -3050,7 +3050,7 @@ local function runUnitAssertions()
         elseif st == "PROPAGATING_SURGE" then
           assert(c5.gauntlets.left.pose == "CLAW_RAKE" and c5.gauntlets.right.pose == "CLAW_RAKE", "Fase 5 PROPAGATING_SURGE hands")
         elseif st == "WINDUP_PILLARS" then
-          assert(c5.gauntlets.left.pose == "PALM_UP" and c5.gauntlets.right.pose == "PALM_UP" and c5.gauntlets.left.lift > 0, "Fase 5 WINDUP_PILLARS rising PALM_UP")
+          assert(c5.gauntlets.left.pose == "PALM_UP" and c5.gauntlets.right.pose == "PALM_UP" and c5.gauntlets.left.y >= 34, "Fase 5 WINDUP_PILLARS crouching PALM_UP")
         elseif st == "WINDUP_WHIRL" then
           assert(math.abs(c5.gauntlets.left.rot) < 1.5 and math.abs(c5.gauntlets.right.rot) < 1.5, "Fase 5 WINDUP_WHIRL bounded rotation")
         elseif st == "WINDUP_SLAM" or st == "WINDUP_CATACLYSM" or st == "WINDUP_FISSURE" then

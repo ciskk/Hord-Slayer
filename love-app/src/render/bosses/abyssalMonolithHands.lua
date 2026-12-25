@@ -331,9 +331,11 @@ local function resolveHandPose(g, e, isLeft, isVuln, grip)
     return "FIST", 0.14, 0.92
   elseif isImp and impSk == "SEISMIC_CLAP" then
     return "CLAP_FLAT", 0.40, 0.25
-  elseif isImp and impSk == "FISSURE_SLAM" then
-    return "DORSAL", 0.74, 0.55
-  elseif isImp and (impSk == "SALVO_FIRE" or impSk == "PLATE_WHIRL" or impSk == "SIPHON_BURST") then
+  elseif isImp and (impSk == "FISSURE_SLAM" or impSk == "CROSS_SLASH" or impSk == "PILLAR_PULL") then
+    return "CLAW_RAKE", 0.86, 0.44
+  elseif isImp and impSk == "SALVO_FIRE" then
+    return "POINT_CAST", 0.48, 0.16
+  elseif isImp and (impSk == "PLATE_WHIRL" or impSk == "SIPHON_BURST") then
     return "CHANNEL", 0.92, 0.12
   elseif st == "WINDUP_SLAM" or st == "WINDUP_SLAM_FOLLOWUP" then
     local atkRight = ((-(e.impactHand or 1)) >= 0)
@@ -345,10 +347,11 @@ local function resolveHandPose(g, e, isLeft, isVuln, grip)
     return "FIST", 0.14, 0.92
   elseif st == "WINDUP_CLAP" then
     return "CLAP_FLAT", 0.72, 0.10
-  elseif st == "WINDUP_WHIRL" or st == "WINDUP_CATACLYSM" or st == "CHANNELING_CATACLYSM" or st == "WINDUP_SALVO" then
-    return "CHANNEL", 0.92, 0.12
-  elseif st == "WINDUP_FISSURE" or st == "WINDUP_CROSS_FISSURE" or st == "WINDUP_PILLARS"
-    or st == "WINDUP_BARRAGE" or st == "CHANNELING_SIPHON" then
+  elseif st == "WINDUP_SALVO" or st == "WINDUP_CATACLYSM" or st == "CHANNELING_CATACLYSM" then
+    return "POINT_CAST", 0.60, 0.14
+  elseif st == "WINDUP_FISSURE" or st == "WINDUP_CROSS_FISSURE" or st == "WINDUP_WHIRL" or st == "CHANNELING_SIPHON" then
+    return "CLAW_RAKE", 0.78, 0.44
+  elseif st == "WINDUP_PILLARS" or st == "WINDUP_BARRAGE" then
     return "PALM_UP", 0.74, 0.28
   elseif st == "PROPAGATING_SURGE" then
     return "CLAW_RAKE", 0.80, 0.46
@@ -854,6 +857,7 @@ function M.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWin
         -- 1. Impact burst flash anchored directly to the striking porcelain hand
         local strikeThis = isImpacting and (
           (impSkill == "EPICENTER_SURGE") or (impSkill == "FISSURE_SLAM") or (impSkill == "CHARGE_STOP")
+          or (impSkill == "CROSS_SLASH") or (impSkill == "PILLAR_PULL")
           or (impSkill == "TECTONIC_SLAM" and ((e.impactHand or 1) >= 0) ~= isLeft)
         )
         if strikeThis and impProg > 0.08 then

@@ -270,6 +270,9 @@ local function initSecondaryRig(e)
     e.eye = { slitOpen = 0.72, lookX = 0.82, lookY = 0.10, flare = 0.0, crackGlow = 0.0 }
   end
   if e.rimFlash == nil then e.rimFlash = 0 end
+  if e.salvoRecoilL == nil then e.salvoRecoilL = 0 end
+  if e.salvoRecoilR == nil then e.salvoRecoilR = 0 end
+  if e.whirlHandAng == nil then e.whirlHandAng = 0 end
   if e.rigPrevVx == nil then e.rigPrevVx = 0 end
   if e.rigPrevLean == nil then e.rigPrevLean = e.waistLean or 0.11 end
   if e.rigPrevBob == nil then e.rigPrevBob = (e.floatBob or 0) + (e.bodyDropY or 0) end
@@ -319,11 +322,26 @@ local function updateHandPoseMetadata(e, gl, gr, curSt, isImpact, impSkill, dt60
     lPose, lSpread, lCurl, lPalm = "CLAP_FLAT", 0.34, 0.22, -1.0
     rPose, rSpread, rCurl, rPalm = "CLAP_FLAT", 0.34, 0.22, -1.0
   elseif isImpact and impSkill == "FISSURE_SLAM" then
-    lPose, lSpread, lCurl, lPalm = "DORSAL", 0.74, 0.55, 1.0
-    rPose, rSpread, rCurl, rPalm = "DORSAL", 0.74, 0.55, 1.0
-  elseif isImpact and (impSkill == "SALVO_FIRE" or impSkill == "PLATE_WHIRL" or impSkill == "SIPHON_BURST") then
-    lPose, lSpread, lCurl, lPalm = "CHANNEL", 0.92, 0.12, -1.0
-    rPose, rSpread, rCurl, rPalm = "CHANNEL", 0.92, 0.12, -1.0
+    lPose, lSpread, lCurl, lPalm = "CLAW_RAKE", 0.88, 0.44, 1.0
+    rPose, rSpread, rCurl, rPalm = "CLAW_RAKE", 0.88, 0.44, 1.0
+  elseif isImpact and impSkill == "CROSS_SLASH" then
+    lPose, lSpread, lCurl, lPalm = "CLAW_RAKE", 0.94, 0.34, 1.0
+    rPose, rSpread, rCurl, rPalm = "CLAW_RAKE", 0.94, 0.34, 1.0
+  elseif isImpact and impSkill == "PILLAR_PULL" then
+    lPose, lSpread, lCurl, lPalm = "CLAW_RAKE", 0.54, 0.76, -1.0
+    rPose, rSpread, rCurl, rPalm = "CLAW_RAKE", 0.54, 0.76, -1.0
+  elseif isImpact and impSkill == "SALVO_FIRE" then
+    local impEl = 1 - clamp01((e.impactTimer or 0) / max(1, e.impactMaxTimer or 18))
+    if impEl < 0.72 then
+      lPose, lSpread, lCurl, lPalm = "POINT_CAST", 0.48, 0.16, -1.0
+      rPose, rSpread, rCurl, rPalm = "POINT_CAST", 0.48, 0.16, -1.0
+    else
+      lPose, lSpread, lCurl, lPalm = "PALM_UP", 0.86, 0.18, -1.0
+      rPose, rSpread, rCurl, rPalm = "PALM_UP", 0.86, 0.18, -1.0
+    end
+  elseif isImpact and (impSkill == "PLATE_WHIRL" or impSkill == "SIPHON_BURST") then
+    lPose, lSpread, lCurl, lPalm = "CHANNEL", 0.94, 0.10, -1.0
+    rPose, rSpread, rCurl, rPalm = "CHANNEL", 0.94, 0.10, -1.0
   elseif isImpact and impSkill == "BARRAGE_CAST" then
     lPose, lSpread, lCurl, lPalm = "PALM_UP", 0.86, 0.18, -1.0
     rPose, rSpread, rCurl, rPalm = "PALM_UP", 0.86, 0.18, -1.0
@@ -350,11 +368,25 @@ local function updateHandPoseMetadata(e, gl, gr, curSt, isImpact, impSkill, dt60
   elseif curSt == "WINDUP_CLAP" then
     lPose, lSpread, lCurl, lPalm = "CLAP_FLAT", 0.78, 0.08, -1.0
     rPose, rSpread, rCurl, rPalm = "CLAP_FLAT", 0.78, 0.08, -1.0
-  elseif curSt == "WINDUP_WHIRL" or curSt == "WINDUP_CATACLYSM" or curSt == "CHANNELING_CATACLYSM" or curSt == "WINDUP_SALVO" then
-    lPose, lSpread, lCurl, lPalm = "CHANNEL", 0.92, 0.12, -1.0
-    rPose, rSpread, rCurl, rPalm = "CHANNEL", 0.92, 0.12, -1.0
-  elseif curSt == "WINDUP_FISSURE" or curSt == "WINDUP_CROSS_FISSURE" or curSt == "WINDUP_PILLARS"
-    or curSt == "WINDUP_BARRAGE" or curSt == "CHANNELING_SIPHON" then
+  elseif curSt == "WINDUP_WHIRL" then
+    lPose, lSpread, lCurl, lPalm = "CLAW_RAKE", 0.86, 0.38, 1.0
+    rPose, rSpread, rCurl, rPalm = "CLAW_RAKE", 0.86, 0.38, 1.0
+  elseif curSt == "WINDUP_CATACLYSM" or curSt == "CHANNELING_CATACLYSM" or curSt == "WINDUP_SALVO" then
+    local spS = (curSt == "WINDUP_SALVO") and 0.48 or 0.64
+    lPose, lSpread, lCurl, lPalm = "POINT_CAST", spS, 0.14, -1.0
+    rPose, rSpread, rCurl, rPalm = "POINT_CAST", spS, 0.14, -1.0
+  elseif curSt == "WINDUP_FISSURE" or curSt == "WINDUP_CROSS_FISSURE" then
+    lPose, lSpread, lCurl, lPalm = "CLAW_RAKE", 0.76, 0.46, 1.0
+    rPose, rSpread, rCurl, rPalm = "CLAW_RAKE", 0.76, 0.46, 1.0
+  elseif curSt == "WINDUP_PILLARS" then
+    local wp = clamp01(1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 42))
+    lPose, lSpread, lCurl, lPalm = "PALM_UP", 0.72 + 0.16 * wp, 0.24 + 0.36 * wp, -1.0
+    rPose, rSpread, rCurl, rPalm = "PALM_UP", 0.72 + 0.16 * wp, 0.24 + 0.36 * wp, -1.0
+  elseif curSt == "CHANNELING_SIPHON" then
+    local pullWave = (1 - cos((fc or 0) * 0.15)) * 0.5
+    lPose, lSpread, lCurl, lPalm = "CLAW_RAKE", 0.92 - 0.56 * pullWave, 0.14 + 0.72 * pullWave, -1.0
+    rPose, rSpread, rCurl, rPalm = "CLAW_RAKE", 0.92 - 0.56 * pullWave, 0.14 + 0.72 * pullWave, -1.0
+  elseif curSt == "WINDUP_BARRAGE" then
     lPose, lSpread, lCurl, lPalm = "PALM_UP", 0.74, 0.28, -1.0
     rPose, rSpread, rCurl, rPalm = "PALM_UP", 0.74, 0.28, -1.0
   elseif curSt == "SKID_TURN" then
@@ -722,6 +754,9 @@ function M.init(e, world)
   e.impactSkill = nil
   e.impactAngle = 0
   e.impactHand = 1
+  e.salvoRecoilL = 0
+  e.salvoRecoilR = 0
+  e.whirlHandAng = 0
   e.meltTrail = {}
   e.meltTrailAcc = 0
   e.siphonHeatAcc = 0
@@ -1179,8 +1214,12 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
 
   elseif sk == "PLATE_WHIRL" then
     e.impactSkill = "PLATE_WHIRL"
-    e.impactTimer = 16
-    e.impactMaxTimer = 16
+    e.impactTimer = 18
+    e.impactMaxTimer = 18
+    if e.gauntlets then
+      seedHandTrail(e.gauntlets.left, e, true)
+      seedHandTrail(e.gauntlets.right, e, false)
+    end
     e.plateSpinBoost = 0.22
     e.bodySquashX = 1.10
     e.bodySquashY = 0.90
@@ -1253,8 +1292,13 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
 
   elseif sk == "VOLCANIC_FISSURE" then
     e.impactSkill = "FISSURE_SLAM"
-    e.impactTimer = 18
-    e.impactMaxTimer = 18
+    e.impactTimer = 20
+    e.impactMaxTimer = 20
+    e.impactAngle = aim
+    if e.gauntlets then
+      seedHandTrail(e.gauntlets.left, e, true)
+      seedHandTrail(e.gauntlets.right, e, false)
+    end
     e.bodySquashX = 1.12
     e.bodySquashY = 0.88
     e.waistLean = 0.18
@@ -1309,30 +1353,36 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     recov = 22
 
   elseif sk == "MOLTEN_SALVO" then
-    e.impactSkill = "SALVO_FIRE"
-    e.impactTimer = 24
-    e.impactMaxTimer = 24
     local shots = ({ 6, 7, 8 })[p]
+    e.impactSkill = "SALVO_FIRE"
+    e.impactTimer = shots * 4 + 14
+    e.impactMaxTimer = shots * 4 + 14
+    e.impactAngle = aim
     local dmg = ({ 34, 40, 46 })[p]
     local spd = ({ 5.2, 5.8, 6.4 })[p]
     if audioMod and audioMod.play then audioMod.play("fire_cast") end
     for s = 0, shots - 1 do
-      local side = (s % 2 == 0) and -1 or 1
+      local isLeft = (s % 2 == 0)
+      local side = isLeft and -1 or 1
       e.delayedActions[#e.delayedActions + 1] = {
         timer = s * 4,
         fn = function()
+          if isLeft then e.salvoRecoilL = 22 else e.salvoRecoilR = 22 end
           if e.gauntlets then
-            local fg = (side < 0) and e.gauntlets.left or e.gauntlets.right
+            local fg = isLeft and e.gauntlets.left or e.gauntlets.right
             if fg then
-              fg.x = (fg.x or (side * 86)) - side * 9
               fg.heat = 1.0
+              seedHandTrail(fg, e, isLeft)
             end
           end
           e.waistTwistX = -side * 5
-          local sx, sy = e.x + side * 52, e.y + 6
+          local bob = (e.isVulnerable and 0 or (e.floatBob or 0)) + (e.bodyDropY or 0)
+          local hx, hy = abyssalMonolithHands.getHandWorldPos(e, isLeft, bob)
           local tx = player.x + (player.vx or 0) * 10
           local ty = player.y + (player.vy or 0) * 10
-          local a = atan2(ty - sy, tx - sx) + (random() - 0.5) * 0.16
+          local a = atan2(ty - hy, tx - hx) + (random() - 0.5) * 0.16
+          local sx, sy = hx + cos(a) * 20, hy + sin(a) * 20
+          combat.addHitParticles(world, sx, sy, "#ffd272", 4)
           world.enemyBullets[#world.enemyBullets + 1] = {
             x = sx, y = sy, vx = cos(a) * spd, vy = sin(a) * spd, angle = a,
             radius = 7.5, dmg = dmg, damage = dmg, life = 280, color = "#e74c3c",
@@ -1362,9 +1412,14 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     recov = ({ 26, 22, 18 })[p]
 
   elseif sk == "TECTONIC_CROSS_SURGE" then
-    e.impactSkill = "FISSURE_SLAM"
-    e.impactTimer = 18
-    e.impactMaxTimer = 18
+    e.impactSkill = "CROSS_SLASH"
+    e.impactTimer = 20
+    e.impactMaxTimer = 20
+    e.impactAngle = aim
+    if e.gauntlets then
+      seedHandTrail(e.gauntlets.left, e, true)
+      seedHandTrail(e.gauntlets.right, e, false)
+    end
     e.bodySquashX = 1.12
     e.bodySquashY = 0.88
     e.waistLean = 0.18
@@ -1389,7 +1444,9 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
         end
       end
     end
-    if audioMod and audioMod.play then audioMod.play("altar_stone_thud"); audioMod.play("fire_cast") end
+    if audioMod and audioMod.play then
+      audioMod.play("parry_slice"); audioMod.play("altar_stone_thud"); audioMod.play("fire_cast")
+    end
     recov = ({ 26, 22, 18 })[p]
 
   elseif sk == "MAGMA_SIPHON" then
@@ -1405,8 +1462,12 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
       return
     end
     e.impactSkill = "SIPHON_BURST"
-    e.impactTimer = 18
-    e.impactMaxTimer = 18
+    e.impactTimer = 20
+    e.impactMaxTimer = 20
+    if e.gauntlets then
+      seedHandTrail(e.gauntlets.left, e, true)
+      seedHandTrail(e.gauntlets.right, e, false)
+    end
     e.bodySquashX = 1.16
     e.bodySquashY = 0.85
     local orbDmg = ({ 34, 38, 44 })[p]
@@ -1468,9 +1529,13 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     end
     e.pendingPillars = {}
     e.pillarCooldown = 540
-    e.impactSkill = "FISSURE_SLAM"
-    e.impactTimer = 18
-    e.impactMaxTimer = 18
+    e.impactSkill = "PILLAR_PULL"
+    e.impactTimer = 22
+    e.impactMaxTimer = 22
+    if e.gauntlets then
+      seedHandTrail(e.gauntlets.left, e, true)
+      seedHandTrail(e.gauntlets.right, e, false)
+    end
     e.bodySquashX = 1.14
     e.bodySquashY = 0.86
     if audioMod and audioMod.play then audioMod.play("tombstone_slam"); audioMod.play("altar_stone_thud") end
@@ -1508,6 +1573,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   -- Smooth interpolated procedural rig: waist articulation, gauntlets, squash/stretch, chest split & gaze
   initSecondaryRig(e)
+  local rDec = 0.76 ^ max(0.01, dt60)
+  e.salvoRecoilL = (e.salvoRecoilL or 0) * rDec
+  e.salvoRecoilR = (e.salvoRecoilR or 0) * rDec
   local gl, gr = e.gauntlets.left, e.gauntlets.right
   local isVulnNow = not not e.isVulnerable
   local isWindupNow = (curSt and curSt:sub(1, 7) == "WINDUP_")
@@ -1628,11 +1696,50 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     targetTwist = 0
     targetShrug = 8
   elseif isImpact and impSkill == "FISSURE_SLAM" then
-    tlx, tly, tll, tlr, tlg, tlh = -84, 40, -10,  0.24, 0.92, 1.0
-    trx, try, trl, trr, trg, trh =  84, 40, -10, -0.24, 0.92, 1.0
-    targetLean = 0.20
+    local aim = e.impactAngle or e.aimAngle or 0
+    local ca, sa = cos(aim), sin(aim)
+    local pa, pb = -sa, ca
+    local fan = sin(min(1, impEl / 0.55) * PI * 0.5)
+    local fwd = 56 - 16 * impEl
+    local fanDist = 28 + 76 * fan
+    local scF = 1.14 - 0.10 * impEl
+    local trF = (impEl < 0.60) and 0.85 or 0.15
+    tlx, tly, tll, tlr, tlg, tlh = 0, 38, -12, 0, 0.86, 1.0
+    trx, try, trl, trr, trg, trh = 0, 38, -12, 0, 0.86, 1.0
+    tlWx, tlWy = ca * fwd - pa * fanDist, sa * fwd - pb * fanDist - 24
+    trWx, trWy = ca * fwd + pa * fanDist, sa * fwd + pb * fanDist - 24
+    tlRotW, tlRotWMix = aim - 0.45 * fan, 0.90
+    trRotW, trRotWMix = aim + 0.45 * fan, 0.90
+    tlScale, trScale = scF, scF
+    tlTrail, trTrail = trF, trF
+    targetLean = 0.22
     targetTwist = 0
     targetShrug = 7
+  elseif isImpact and impSkill == "CROSS_SLASH" then
+    local aim = e.impactAngle or e.aimAngle or 0
+    local ca, sa = cos(aim), sin(aim)
+    local slash = sin(min(1, impEl / 0.45) * PI * 0.5)
+    local fwd = 34 * (1 - 0.3 * impEl)
+    local scX = 1.18 - 0.12 * impEl
+    local trX = (impEl < 0.65) and 0.95 or 0.18
+    tlx, tly, tll, tlr, tlg, tlh =  32 - 168 * slash,  6 + 34 * slash, 24 - 32 * slash, -0.82 + 1.15 * slash, 0.85, 1.0
+    trx, try, trl, trr, trg, trh = -32 + 168 * slash, 18 - 18 * slash, 12 + 24 * slash,  0.82 - 1.15 * slash, 0.85, 1.0
+    tlWx, tlWy, tlScale, tlTrail = ca * fwd, sa * fwd, scX, trX
+    trWx, trWy, trScale, trTrail = ca * fwd, sa * fwd, scX, trX
+    targetLean = 0.18
+    targetTwist = 0
+    targetShrug = -4
+  elseif isImpact and impSkill == "PILLAR_PULL" then
+    local pull = sin(min(1, impEl / 0.42) * PI * 0.5)
+    local scP = 1.18 - 0.08 * impEl
+    local trP = (impEl < 0.65) and 0.92 or 0.15
+    tlx, tly, tll, tlr, tlg, tlh = -(100 - 16 * pull), 44 - 38 * pull, -10 + 62 * pull, -0.36 + 0.68 * pull, 0.88, 1.0
+    trx, try, trl, trr, trg, trh =  (100 - 16 * pull), 44 - 38 * pull, -10 + 62 * pull,  0.36 - 0.68 * pull, 0.88, 1.0
+    tlScale, trScale = scP, scP
+    tlTrail, trTrail = trP, trP
+    targetLean = -0.22 * pull
+    targetTwist = 0
+    targetShrug = -11 * pull
   elseif isImpact and impSkill == "CHARGE_STOP" then
     local aim = e.aimAngle or 0
     local ca, sa = cos(aim), sin(aim)
@@ -1669,17 +1776,31 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     targetTwist = 0
     targetShrug = 7
   elseif isImpact and impSkill == "PLATE_WHIRL" then
-    tlx, tly, tll, tlr, tlg, tlh = -104, 16, 12,  0.28, 0.05, 0.98
-    trx, try, trl, trr, trg, trh =  104, 16, 12, -0.28, 0.05, 0.98
+    e.whirlHandAng = ((e.whirlHandAng or 0) - 0.18 * (1 - impEl) * dt60) % TAU
+    local angL = e.whirlHandAng
+    local angR = angL + PI
+    local rX = 128 + 16 * sin(impEl * PI)
+    local rY = 44
+    local sL, sR = sin(angL), sin(angR)
+    local trW = (impEl < 0.65) and 0.90 or 0.18
+    tlx, tly, tll, tlr, tlg, tlh = cos(angL) * rX, 14 + sL * rY, 6, 0.22 * sL, 0.05, 1.0
+    trx, try, trl, trr, trg, trh = cos(angR) * rX, 14 + sR * rY, 6, 0.22 * sR, 0.05, 1.0
+    tlRotW, tlRotWMix, tlZ, tlScale, tlTrail = angL, 0.90, sL, 1.08 + 0.14 * sL, trW
+    trRotW, trRotWMix, trZ, trScale, trTrail = angR, 0.90, sR, 1.08 + 0.14 * sR, trW
     targetLean = -0.10
     targetTwist = 0
     targetShrug = -5
   elseif isImpact and impSkill == "SIPHON_BURST" then
-    tlx, tly, tll, tlr, tlg, tlh = -106, 12, 16,  0.25, 0.05, 1.0
-    trx, try, trl, trr, trg, trh =  106, 12, 16, -0.25, 0.05, 1.0
-    targetLean = 0.14
+    local push = sin(min(1, impEl / 0.40) * PI * 0.5)
+    local scB = 1.20 - 0.14 * impEl
+    local trB = (impEl < 0.60) and 0.88 or 0.15
+    tlx, tly, tll, tlr, tlg, tlh = -(46 + 90 * push), 14, 16,  0.26, 0.05, 1.0
+    trx, try, trl, trr, trg, trh =  (46 + 90 * push), 14, 16, -0.26, 0.05, 1.0
+    tlScale, trScale = scB, scB
+    tlTrail, trTrail = trB, trB
+    targetLean = 0.16
     targetTwist = 0
-    targetShrug = -6
+    targetShrug = -7
   elseif isImpact and impSkill == "BARRAGE_CAST" then
     tlx, tly, tll, tlr, tlg, tlh = -96, 10, 26, -0.24, 0.15, 0.95
     trx, try, trl, trr, trg, trh =  96, 10, 26,  0.24, 0.15, 0.95
@@ -1793,9 +1914,19 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     targetTwist = 0
     targetShrug = -8 * u
   elseif curSt == "WINDUP_CATACLYSM" or curSt == "CHANNELING_CATACLYSM" then
-    local cOsc = sin(fc * 0.14) * 4
-    tlx, tly, tll, tlr, tlg, tlh = -108, 10, 18 + cOsc,  0.22, 0.10, 1.0
-    trx, try, trl, trr, trg, trh =  108, 10, 18 + cOsc, -0.22, 0.10, 1.0
+    local isChan = (curSt == "CHANNELING_CATACLYSM")
+    local u = isChan and 1.0 or sin(clamp01(1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 52)) * PI * 0.5)
+    local baseAng = e.cataclysmAngle or 0
+    local angR = baseAng
+    local angL = baseAng + ((e.cataclysmBeams == 3) and (TAU / 3) or PI)
+    local beamR = 88 + (isChan and (sin(fc * 0.25) * 4) or (8 * u))
+    local scCat = isChan and (1.14 + sin(fc * 0.28) * 0.04) or (1.0 + 0.14 * u)
+    local mixCat = isChan and 1.0 or (0.30 + 0.70 * u)
+    local trCat = isChan and 0.48 or 0
+    tlx, tly, tll, tlr, tlg, tlh = 0, 6, 6, 0, 0.10, 1.0
+    trx, try, trl, trr, trg, trh = 0, 6, 6, 0, 0.10, 1.0
+    tlWx, tlWy, tlRotW, tlRotWMix, tlScale, tlZ, tlTrail = cos(angL) * beamR, sin(angL) * beamR, angL, mixCat, scCat, 1.0, trCat
+    trWx, trWy, trRotW, trRotWMix, trScale, trZ, trTrail = cos(angR) * beamR, sin(angR) * beamR, angR, mixCat, scCat, 1.0, trCat
     targetLean = -0.10
     targetTwist = 0
     targetShrug = -9
@@ -1847,24 +1978,42 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     targetTwist = 0
     targetShrug = -12 * u
   elseif curSt == "WINDUP_FISSURE" then
-    tlx, tly, tll, tlr, tlg, tlh = -94, 16, 18, -0.20, 0.55, 0.92
-    trx, try, trl, trr, trg, trh =  94, 16, 18,  0.20, 0.55, 0.92
-    targetLean = -0.12
+    local wp = clamp01(1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 44))
+    local u = sin(wp * PI * 0.5)
+    local trem = (wp > 0.80) and (((wp - 0.80) / 0.20) * 2.2) or 0
+    local jx, jy = sin(fc * 2.0) * trem, cos(fc * 2.4) * trem
+    local aim = e.aimAngle or 0
+    local ca, sa = cos(aim), sin(aim)
+    tlx, tly, tll, tlr, tlg, tlh = -(68 - 32 * u) + jx, 24 + 12 * u + jy, 14 - 16 * u, 0, 0.78, 0.94
+    trx, try, trl, trr, trg, trh =  (68 - 32 * u) - jx, 24 + 12 * u + jy, 14 - 16 * u, 0, 0.78, 0.94
+    tlWx, tlWy, tlRotW, tlRotWMix, tlScale = ca * (48 * u), sa * (48 * u) - 10 * u, aim, 0.75 * u, 1.0 + 0.14 * u
+    trWx, trWy, trRotW, trRotWMix, trScale = ca * (48 * u), sa * (48 * u) - 10 * u, aim, 0.75 * u, 1.0 + 0.14 * u
+    targetLean = 0.14 * u
     targetTwist = 0
-    targetShrug = -8
+    targetShrug = 4 * u
   elseif curSt == "WINDUP_CROSS_FISSURE" then
-    tlx, tly, tll, tlr, tlg, tlh = -98, 14, 20, -0.24, 0.65, 0.92
-    trx, try, trl, trr, trg, trh =  98, 14, 20,  0.24, 0.65, 0.92
-    targetLean = -0.12
+    local wp = clamp01(1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 44))
+    local u = sin(wp * PI * 0.5)
+    local aim = e.aimAngle or 0
+    local ca, sa = cos(aim), sin(aim)
+    tlx, tly, tll, tlr, tlg, tlh = -72 + 104 * u, 24 - 18 * u, 6 + 18 * u, -0.82 * u, 0.72, 0.95
+    trx, try, trl, trr, trg, trh =  72 - 104 * u, 24 -  6 * u, 6 +  6 * u,  0.82 * u, 0.72, 0.95
+    tlWx, tlWy, tlScale = ca * (22 * u), sa * (22 * u), 1.06 + 0.12 * u
+    trWx, trWy, trScale = ca * (22 * u), sa * (22 * u), 1.06 + 0.12 * u
+    targetLean = -0.14 * u
     targetTwist = 0
-    targetShrug = -8
+    targetShrug = -8 * u
   elseif curSt == "WINDUP_PILLARS" then
-    local prog = max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 42)))
-    tlx, tly, tll, tlr, tlg, tlh = -92, 26 - prog * 10, 4 + prog * 20, -0.18, 0.45, 0.90
-    trx, try, trl, trr, trg, trh =  92, 26 - prog * 10, 4 + prog * 20,  0.18, 0.45, 0.90
-    targetLean = -0.14
+    local wp = clamp01(1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 42))
+    local u = sin(wp * PI * 0.5)
+    local trem = (wp > 0.78) and (((wp - 0.78) / 0.22) * 2.2) or 0
+    local jx, jy = sin(fc * 2.1) * trem, cos(fc * 2.5) * trem
+    tlx, tly, tll, tlr, tlg, tlh = -(78 + 22 * u) + jx, 30 + 18 * u + jy, 2 - 14 * u, -0.28 * u, 0.35 + 0.40 * u, 0.92
+    trx, try, trl, trr, trg, trh =  (78 + 22 * u) - jx, 30 + 18 * u + jy, 2 - 14 * u,  0.28 * u, 0.35 + 0.40 * u, 0.92
+    tlScale, trScale = 1.04 + 0.08 * u, 1.04 + 0.08 * u
+    targetLean = 0.18 * u
     targetTwist = 0
-    targetShrug = -8
+    targetShrug = 6 * u
   elseif curSt == "WINDUP_BARRAGE" then
     tlx, tly, tll, tlr, tlg, tlh = -96, 12, 22, -0.26, 0.08, 0.88
     trx, try, trl, trr, trg, trh =  96, 12, 22,  0.26, 0.08, 0.88
@@ -1872,25 +2021,69 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     targetTwist = 0
     targetShrug = -8
   elseif curSt == "WINDUP_WHIRL" then
-    local osc = sin(fc * 0.24)
-    local hOff = cos(fc * 0.24) * 8
-    tlx, tly, tll, tlr, tlg, tlh = -98 - hOff, 14, 10 + osc * 14, -0.24 + osc * 0.28, 0.0, 0.90
-    trx, try, trl, trr, trg, trh =  98 + hOff, 14, 10 - osc * 14,  0.24 - osc * 0.28, 0.0, 0.90
-    targetLean = osc * 0.08
-    targetTwist = osc * 7
+    local wp = clamp01(1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 40))
+    local u = sin(wp * PI * 0.5)
+    e.whirlHandAng = ((e.whirlHandAng or 0) - 0.24 * dt60) % TAU
+    local angL = e.whirlHandAng
+    local angR = angL + PI
+    local rX = 96 + 22 * u
+    local rY = 34 + 10 * u
+    local sL, sR = sin(angL), sin(angR)
+    tlx, tly, tll, tlr, tlg, tlh = cos(angL) * rX, 14 + sL * rY, 6, 0.22 * sL, 0.14, 0.94
+    trx, try, trl, trr, trg, trh = cos(angR) * rX, 14 + sR * rY, 6, 0.22 * sR, 0.14, 0.94
+    tlRotW, tlRotWMix, tlZ, tlScale, tlTrail = angL + PI * 0.5, 0.85 * u, sL, 1.0 + 0.14 * sL, 0.65 * u
+    trRotW, trRotWMix, trZ, trScale, trTrail = angR + PI * 0.5, 0.85 * u, sR, 1.0 + 0.14 * sR, 0.65 * u
+    targetLean = sL * 0.08
+    targetTwist = cos(angL) * 7
     targetShrug = -4
   elseif curSt == "WINDUP_SALVO" or (isImpact and impSkill == "SALVO_FIRE") then
-    local shudder = sin(fc * 0.45) * 2.5
-    tlx, tly, tll, tlr, tlg, tlh = -90, 16, 6 + shudder, -0.18, 0.35, 0.95
-    trx, try, trl, trr, trg, trh =  90, 16, 6 - shudder,  0.18, 0.35, 0.95
-    targetLean = 0.06
-    targetTwist = 0
-    targetShrug = -3
+    local aim = (isImpact and impSkill == "SALVO_FIRE") and (e.impactAngle or e.aimAngle or 0) or (e.aimAngle or 0)
+    if isImpact and impSkill == "SALVO_FIRE" and impEl >= 0.72 then
+      local up = (impEl - 0.72) / 0.28
+      tlx, tly, tll, tlr, tlg, tlh = -96, 16 - 14 * up, 12 + 30 * up, -0.26, 0.18, 1.0
+      trx, try, trl, trr, trg, trh =  96, 16 - 14 * up, 12 + 30 * up,  0.26, 0.18, 1.0
+      tlScale, trScale = 1.08 + 0.08 * up, 1.08 + 0.08 * up
+      targetLean = -0.16
+      targetTwist = 0
+      targetShrug = -9
+    else
+      local ca, sa = cos(aim), sin(aim)
+      local pa, pb = -sa, ca
+      local shudder = sin(fc * 0.45) * 1.8
+      local recL = e.salvoRecoilL or 0
+      local recR = e.salvoRecoilR or 0
+      local fwdL = 42 - recL
+      local fwdR = 42 - recR
+      tlx, tly, tll, tlr, tlg, tlh = 0, 14, 8 + shudder, 0, 0.35, 0.96
+      trx, try, trl, trr, trg, trh = 0, 14, 8 - shudder, 0, 0.35, 0.96
+      tlWx, tlWy = ca * fwdL - pa * 66, sa * fwdL - pb * 66
+      trWx, trWy = ca * fwdR + pa * 66, sa * fwdR + pb * 66
+      tlRotW, trRotW = aim, aim
+      tlRotWMix, trRotWMix = 1.0, 1.0
+      tlScale = 1.06 + (recL / 22) * 0.12
+      trScale = 1.06 + (recR / 22) * 0.12
+      tlTrail = (recL > 4) and 0.75 or 0
+      trTrail = (recR > 4) and 0.75 or 0
+      targetLean = 0.08
+      targetTwist = 0
+      targetShrug = -3
+    end
   elseif curSt == "CHANNELING_SIPHON" then
-    local pullOsc = sin(fc * 0.22) * 8
-    tlx, tly, tll, tlr, tlg, tlh = -(94 - pullOsc), 14, 4, -0.14, 0.25, 0.92
-    trx, try, trl, trr, trg, trh =  (94 - pullOsc), 14, 4,  0.14, 0.25, 0.92
-    targetLean = -0.10
+    local ca, sa = cos(lookAng), sin(lookAng)
+    local pa, pb = -sa, ca
+    local pullWave = (1 - cos(fc * 0.15)) * 0.5
+    local fwd = 112 - 58 * pullWave
+    local flank = 64 - 22 * pullWave
+    tlx, tly, tll, tlr, tlg, tlh = 0, 16, 8, 0, 0.20 + 0.70 * pullWave, 0.95
+    trx, try, trl, trr, trg, trh = 0, 16, 8, 0, 0.20 + 0.70 * pullWave, 0.95
+    tlWx, tlWy = ca * fwd - pa * flank, sa * fwd - pb * flank
+    trWx, trWy = ca * fwd + pa * flank, sa * fwd + pb * flank
+    tlRotW, trRotW = lookAng, lookAng
+    tlRotWMix, trRotWMix = 0.95, 0.95
+    tlScale = 1.06 + 0.08 * (1 - pullWave)
+    trScale = tlScale
+    tlTrail, trTrail = 0.52 * pullWave, 0.52 * pullWave
+    targetLean = -0.14 * pullWave
     targetTwist = 0
     targetShrug = -6
   elseif curSt == "RECOVERY" then
@@ -1910,6 +2103,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local rigSpeed
   if isImpact then
     rigSpeed = (impEl < 0.28) and min(1.0, 0.72 * dt60) or min(1.0, 0.42 * dt60)
+  elseif curSt == "CHANNELING_CATACLYSM" or curSt == "WINDUP_WHIRL" or curSt == "WINDUP_SALVO" then
+    rigSpeed = min(1.0, 0.55 * dt60)
   elseif curSt == "CHARGING" then
     rigSpeed = min(1.0, 0.34 * dt60)
   else
