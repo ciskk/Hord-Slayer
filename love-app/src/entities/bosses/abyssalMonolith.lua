@@ -272,6 +272,15 @@ local function updateHandPoseMetadata(e, gl, gr, curSt, isImpact, impSkill, dt60
   elseif isImpact and (impSkill == "SALVO_FIRE" or impSkill == "PLATE_WHIRL" or impSkill == "SIPHON_BURST") then
     lPose, lSpread, lCurl, lPalm = "CHANNEL", 0.92, 0.12, -1.0
     rPose, rSpread, rCurl, rPalm = "CHANNEL", 0.92, 0.12, -1.0
+  elseif isImpact and impSkill == "BARRAGE_CAST" then
+    lPose, lSpread, lCurl, lPalm = "PALM_UP", 0.86, 0.18, -1.0
+    rPose, rSpread, rCurl, rPalm = "PALM_UP", 0.86, 0.18, -1.0
+  elseif curSt == "OVERHEAT_TRANSITION" then
+    lPose, lSpread, lCurl, lPalm = "CHANNEL", 0.96, 0.10, -1.0
+    rPose, rSpread, rCurl, rPalm = "CHANNEL", 0.96, 0.10, -1.0
+  elseif curSt == "PROPAGATING_SURGE" then
+    lPose, lSpread, lCurl, lPalm = "DORSAL", 0.78, 0.42, 1.0
+    rPose, rSpread, rCurl, rPalm = "DORSAL", 0.78, 0.42, 1.0
   elseif curSt == "WINDUP_SLAM" or curSt == "WINDUP_SLAM_FOLLOWUP" then
     if (-(e.impactHand or 1)) >= 0 then
       rPose, rSpread, rCurl, rPalm = "FIST", 0.12, 0.92, 1.0
@@ -358,6 +367,10 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
     baseFlare, baseDist = 0.55, 12
   elseif curSt == "WINDUP_SALVO" or (isImpact and impSkill == "SALVO_FIRE") then
     baseFlare, baseDist, baseHeat, baseShudder = 0.22, 6, 0.95, 0.35
+  elseif isImpact and impSkill == "SIPHON_BURST" then
+    baseFlare, baseDist, baseHeat, baseShudder = 0.52, 12, 1.0, 0.75
+  elseif isImpact and impSkill == "BARRAGE_CAST" then
+    baseFlare, baseElev, baseHeat, baseShudder = 0.36, -8, 0.95, 0.45
   elseif curSt == "WINDUP_CHARGE" or curSt == "CHARGING" then
     baseFlare, baseDist = -0.34, -4
   elseif curSt == "SKID_TURN" then
@@ -398,8 +411,9 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
 
   -- 2. Floating spine & finial vertical spring
   local sp = e.spine
-  local tGap = isVulnNow and -1.8 or (isCataclysm and 7.2 or (isP3 and 6.0 or (isP2 and 3.4 or 0.0)))
-  if not isVulnNow and isWindupNow then tGap = tGap + 1.4 end
+  local tGap = isVulnNow and -1.8 or (curSt == "OVERHEAT_TRANSITION" and 6.8 or (isCataclysm and 7.2 or (isP3 and 6.0 or (isP2 and 3.4 or 0.0))))
+  if not isVulnNow and curSt == "WINDUP_PILLARS" then tGap = tGap + 2.2
+  elseif not isVulnNow and isWindupNow then tGap = tGap + 1.4 end
   local gapLerp = isVulnNow and min(1.0, 0.24 * dt60) or min(1.0, 0.12 * dt60)
   sp.gap = sp.gap + (tGap - sp.gap) * gapLerp
   sp.cavityHeat = sp.cavityHeat + (phaseHeat - sp.cavityHeat) * min(1.0, 0.14 * dt60)
@@ -461,7 +475,13 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
       elseif impSkill == "CHARGE_STOP" then
         ch.vel1 = ch.vel1 + 0.26
         ch.vel2 = ch.vel2 + 0.28
+      elseif impSkill == "BARRAGE_CAST" then
+        ch.vel1 = ch.vel1 + side * 0.14
+        ch.vel2 = ch.vel2 + side * 0.16
       end
+    elseif curSt == "PILLAR_STAGGER" and (e.actionTimer or 0) >= (e.maxActionTimer or 45) - dt60 then
+      ch.vel1 = ch.vel1 + side * 0.24
+      ch.vel2 = ch.vel2 + side * 0.28
     elseif curSt == "SKID_TURN" and (e.actionTimer or 0) >= (e.maxActionTimer or 24) - dt60 then
       ch.vel1 = ch.vel1 + 0.26
       ch.vel2 = ch.vel2 + 0.28
@@ -496,8 +516,14 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
   -- 4. Diamond eye & rim flash feedback
   local eye = e.eye
   eye.slitOpen = e.coreOpen or 0.72
-  eye.lookX = max(-1, min(1, e.eyeLookX or 0))
-  eye.lookY = max(-1, min(1, e.eyeLookY or 0))
+  local rawLookX = e.eyeLookX or 0
+  local rawLookY = e.eyeLookY or 0
+  if curSt == "PILLAR_STAGGER" then
+    rawLookX = rawLookX + sin(fc * 0.42) * 0.35
+    rawLookY = rawLookY + cos(fc * 0.51) * 0.25
+  end
+  eye.lookX = max(-1, min(1, rawLookX))
+  eye.lookY = max(-1, min(1, rawLookY))
   local tEyeFlare = (isImpact or curSt == "CHANNELING_CATACLYSM" or curSt == "OVERHEAT_TRANSITION") and 1.0
     or (isWindupNow and 0.65 or (isVulnNow and 0.0 or 0.15))
   local tCrackGlow = (not isVulnNow and isP3) and 1.0 or 0.0
@@ -1415,121 +1441,175 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if isImpact and (impSkill == "TECTONIC_SLAM") then
     local rightAtk = (e.impactHand or 1) >= 0
     if rightAtk then
-      trx, try, trl, trr, trg, trh =  86, 40, -12, -0.28, 1.0, 1.0
-      tlx, tly, tll, tlr, tlg, tlh = -76, 14,  18,  0.22, 0.55, 0.45
+      trx, try, trl, trr, trg, trh =  86, 40, -12, -0.24, 1.0, 1.0
+      tlx, tly, tll, tlr, tlg, tlh = -82, 18,  14,  0.20, 0.55, 0.48
       targetTwist = 8
     else
-      tlx, tly, tll, tlr, tlg, tlh = -86, 40, -12,  0.28, 1.0, 1.0
-      trx, try, trl, trr, trg, trh =  76, 14,  18, -0.22, 0.55, 0.45
+      tlx, tly, tll, tlr, tlg, tlh = -86, 40, -12,  0.24, 1.0, 1.0
+      trx, try, trl, trr, trg, trh =  82, 18,  14, -0.20, 0.55, 0.48
       targetTwist = -8
     end
     targetLean = 0.22
     targetShrug = 5
-  elseif isImpact and (impSkill == "EPICENTER_SURGE" or impSkill == "FISSURE_SLAM") then
-    tlx, tly, tll, tlr, tlg, tlh = -76, 42, -14,  0.22, 1.0, 1.0
-    trx, try, trl, trr, trg, trh =  76, 42, -14, -0.22, 1.0, 1.0
+  elseif isImpact and impSkill == "EPICENTER_SURGE" then
+    tlx, tly, tll, tlr, tlg, tlh = -80, 42, -14,  0.16, 1.0, 1.0
+    trx, try, trl, trr, trg, trh =  80, 42, -14, -0.16, 1.0, 1.0
     targetLean = 0.22
     targetTwist = 0
     targetShrug = 7
+  elseif isImpact and impSkill == "FISSURE_SLAM" then
+    tlx, tly, tll, tlr, tlg, tlh = -84, 40, -10,  0.24, 0.92, 1.0
+    trx, try, trl, trr, trg, trh =  84, 40, -10, -0.24, 0.92, 1.0
+    targetLean = 0.20
+    targetTwist = 0
+    targetShrug = 7
   elseif isImpact and impSkill == "CHARGE_STOP" then
-    tlx, tly, tll, tlr, tlg, tlh = -74, 34, -10,  0.34, 1.0, 0.95
-    trx, try, trl, trr, trg, trh =  74, 34, -10, -0.34, 1.0, 0.95
+    tlx, tly, tll, tlr, tlg, tlh = -80, 36, -10,  0.30, 1.0, 0.95
+    trx, try, trl, trr, trg, trh =  80, 36, -10, -0.30, 1.0, 0.95
     targetLean = 0.22
     targetTwist = 0
     targetShrug = 6
   elseif isImpact and impSkill == "SEISMIC_CLAP" then
-    tlx, tly, tll, tlr, tlg, tlh = -34, 16, 8,  0.35, 0.85, 1.0
-    trx, try, trl, trr, trg, trh =  34, 16, 8, -0.35, 0.85, 1.0
+    tlx, tly, tll, tlr, tlg, tlh = -36, 14, 8,  0.35, 0.85, 1.0
+    trx, try, trl, trr, trg, trh =  36, 14, 8, -0.35, 0.85, 1.0
     targetLean = 0.22
     targetTwist = 0
     targetShrug = 6
+  elseif isImpact and impSkill == "PLATE_WHIRL" then
+    tlx, tly, tll, tlr, tlg, tlh = -104, 16, 12,  0.28, 0.05, 0.98
+    trx, try, trl, trr, trg, trh =  104, 16, 12, -0.28, 0.05, 0.98
+    targetLean = -0.10
+    targetTwist = 0
+    targetShrug = -5
+  elseif isImpact and impSkill == "SIPHON_BURST" then
+    tlx, tly, tll, tlr, tlg, tlh = -106, 12, 16,  0.25, 0.05, 1.0
+    trx, try, trl, trr, trg, trh =  106, 12, 16, -0.25, 0.05, 1.0
+    targetLean = 0.14
+    targetTwist = 0
+    targetShrug = -6
+  elseif isImpact and impSkill == "BARRAGE_CAST" then
+    tlx, tly, tll, tlr, tlg, tlh = -96, 10, 26, -0.24, 0.15, 0.95
+    trx, try, trl, trr, trg, trh =  96, 10, 26,  0.24, 0.15, 0.95
+    targetLean = -0.16
+    targetTwist = 0
+    targetShrug = -9
+  elseif curSt == "OVERHEAT_TRANSITION" then
+    local oOsc = sin(fc * 0.28) * 4
+    tlx, tly, tll, tlr, tlg, tlh = -108, 12, 18 + oOsc,  0.28, 0.06, 1.0
+    trx, try, trl, trr, trg, trh =  108, 12, 18 + oOsc, -0.28, 0.06, 1.0
+    targetLean = -0.14
+    targetTwist = 0
+    targetShrug = -9
+  elseif curSt == "PROPAGATING_SURGE" then
+    local pOsc = sin(fc * 0.30) * 2
+    tlx, tly, tll, tlr, tlg, tlh = -86, 38, -6 + pOsc, -0.22, 0.65, 0.92
+    trx, try, trl, trr, trg, trh =  86, 38, -6 + pOsc,  0.22, 0.65, 0.92
+    targetLean = 0.16
+    targetTwist = 0
+    targetShrug = 5
   elseif curSt == "SKID_TURN" then
-    tlx, tly, tll, tlr, tlg, tlh = -88, 24, 10,  0.42, 0.85, 0.90
-    trx, try, trl, trr, trg, trh =  88, 24, 10, -0.42, 0.85, 0.90
+    tlx, tly, tll, tlr, tlg, tlh = -94, 24, 10,  0.32, 0.78, 0.90
+    trx, try, trl, trr, trg, trh =  94, 24, 10, -0.32, 0.78, 0.90
     targetLean = -0.18
     targetTwist = 8
     targetShrug = -4
   elseif curSt == "WINDUP_CHARGE" or curSt == "CHARGING" then
     local cMax = max(1, e.maxActionTimer or 60)
     local tension = (curSt == "CHARGING") and 1 or (1 - (e.actionTimer or 0) / cMax)
-    tlx, tly, tll, tlr, tlg, tlh = -72, 18, 16 + tension * 16,  0.52, 1.0, 0.95
-    trx, try, trl, trr, trg, trh =  72, 18, 16 + tension * 16, -0.52, 1.0, 0.95
+    tlx, tly, tll, tlr, tlg, tlh = -80, 20, 10 + tension * 14,  0.52, 1.0, 0.95
+    trx, try, trl, trr, trg, trh =  80, 20, 10 + tension * 14, -0.52, 1.0, 0.95
     targetLean = (curSt == "CHARGING") and 0.22 or -0.15
     targetTwist = 0
     targetShrug = (curSt == "CHARGING") and 3 or -6
   elseif curSt == "WINDUP_SLAM_FOLLOWUP" then
     local atkRight = (-(e.impactHand or 1)) >= 0
     if atkRight then
-      trx, try, trl, trr, trg, trh =  96, -4, 48, -0.44, 0.96, 1.0
-      tlx, tly, tll, tlr, tlg, tlh = -76, 22,  6,  0.30, 0.80, 0.65
+      trx, try, trl, trr, trg, trh =  106, 8, 30, -0.36, 0.96, 1.0
+      tlx, tly, tll, tlr, tlg, tlh =  -80, 24,  8,  0.28, 0.78, 0.65
       targetTwist = -10
     else
-      tlx, tly, tll, tlr, tlg, tlh = -96, -4, 48,  0.44, 0.96, 1.0
-      trx, try, trl, trr, trg, trh =  76, 22,  6, -0.30, 0.80, 0.65
+      tlx, tly, tll, tlr, tlg, tlh = -106, 8, 30,  0.36, 0.96, 1.0
+      trx, try, trl, trr, trg, trh =   80, 24,  8, -0.28, 0.78, 0.65
       targetTwist = 10
     end
     targetLean = -0.18
     targetShrug = -7
   elseif curSt == "WINDUP_CLAP" then
-    tlx, tly, tll, tlr, tlg, tlh = -108, 8, 22, -0.52, 0.08, 0.95
-    trx, try, trl, trr, trg, trh =  108, 8, 22,  0.52, 0.08, 0.95
+    tlx, tly, tll, tlr, tlg, tlh = -112, 10, 20, -0.52, 0.08, 0.95
+    trx, try, trl, trr, trg, trh =  112, 10, 20,  0.52, 0.08, 0.95
     targetLean = -0.14
     targetTwist = 0
     targetShrug = -7
   elseif curSt == "WINDUP_CATACLYSM" or curSt == "CHANNELING_CATACLYSM" then
-    tlx, tly, tll, tlr, tlg, tlh = -104, -8, 36, -0.35, 0.10, 1.0
-    trx, try, trl, trr, trg, trh =  104, -8, 36,  0.35, 0.10, 1.0
+    local cOsc = sin(fc * 0.14) * 4
+    tlx, tly, tll, tlr, tlg, tlh = -108, 10, 18 + cOsc,  0.22, 0.10, 1.0
+    trx, try, trl, trr, trg, trh =  108, 10, 18 + cOsc, -0.22, 0.10, 1.0
     targetLean = -0.10
     targetTwist = 0
     targetShrug = -9
   elseif curSt == "WINDUP_SLAM" then
     local atkRight = (-(e.impactHand or 1)) >= 0
     if atkRight then
-      trx, try, trl, trr, trg, trh =  94, -8, 52, -0.42, 0.95, 0.95
-      tlx, tly, tll, tlr, tlg, tlh = -74, 20,  8,  0.28, 0.78, 0.55
+      trx, try, trl, trr, trg, trh =  104, 6, 32, -0.32, 0.95, 0.95
+      tlx, tly, tll, tlr, tlg, tlh =  -78, 22, 10,  0.24, 0.72, 0.55
       targetTwist = -8
     else
-      tlx, tly, tll, tlr, tlg, tlh = -94, -8, 52,  0.42, 0.95, 0.95
-      trx, try, trl, trr, trg, trh =  74, 20,  8, -0.28, 0.78, 0.55
+      tlx, tly, tll, tlr, tlg, tlh = -104, 6, 32,  0.32, 0.95, 0.95
+      trx, try, trl, trr, trg, trh =   78, 22, 10, -0.24, 0.72, 0.55
       targetTwist = 8
     end
     targetLean = -0.20
     targetShrug = -8
   elseif curSt == "WINDUP_EPICENTER" then
-    tlx, tly, tll, tlr, tlg, tlh = -82, -12, 54,  0.28, 1.0, 0.95
-    trx, try, trl, trr, trg, trh =  82, -12, 54, -0.28, 1.0, 0.95
+    tlx, tly, tll, tlr, tlg, tlh = -104, 4, 30,  0.24, 1.0, 0.95
+    trx, try, trl, trr, trg, trh =  104, 4, 30, -0.24, 1.0, 0.95
     targetLean = -0.14
     targetTwist = 0
     targetShrug = -10
-  elseif curSt == "WINDUP_FISSURE" or curSt == "WINDUP_CROSS_FISSURE" then
-    tlx, tly, tll, tlr, tlg, tlh = -92, 4, 42, -0.50, 0.85, 0.92
-    trx, try, trl, trr, trg, trh =  92, 4, 42,  0.50, 0.85, 0.92
+  elseif curSt == "WINDUP_FISSURE" then
+    tlx, tly, tll, tlr, tlg, tlh = -94, 16, 18, -0.20, 0.55, 0.92
+    trx, try, trl, trr, trg, trh =  94, 16, 18,  0.20, 0.55, 0.92
     targetLean = -0.12
     targetTwist = 0
     targetShrug = -8
+  elseif curSt == "WINDUP_CROSS_FISSURE" then
+    tlx, tly, tll, tlr, tlg, tlh = -98, 14, 20, -0.24, 0.65, 0.92
+    trx, try, trl, trr, trg, trh =  98, 14, 20,  0.24, 0.65, 0.92
+    targetLean = -0.12
+    targetTwist = 0
+    targetShrug = -8
+  elseif curSt == "WINDUP_PILLARS" then
+    local prog = max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 42)))
+    tlx, tly, tll, tlr, tlg, tlh = -92, 26 - prog * 10, 4 + prog * 20, -0.18, 0.45, 0.90
+    trx, try, trl, trr, trg, trh =  92, 26 - prog * 10, 4 + prog * 20,  0.18, 0.45, 0.90
+    targetLean = -0.14
+    targetTwist = 0
+    targetShrug = -8
   elseif curSt == "WINDUP_BARRAGE" then
-    tlx, tly, tll, tlr, tlg, tlh = -92, 4, 42, -0.36, 0.05, 0.85
-    trx, try, trl, trr, trg, trh =  92, 4, 42,  0.36, 0.05, 0.85
+    tlx, tly, tll, tlr, tlg, tlh = -96, 12, 22, -0.26, 0.08, 0.88
+    trx, try, trl, trr, trg, trh =  96, 12, 22,  0.26, 0.08, 0.88
     targetLean = -0.12
     targetTwist = 0
     targetShrug = -8
   elseif curSt == "WINDUP_WHIRL" then
-    local osc = sin(fc * 0.25) * 14
-    tlx, tly, tll, tlr, tlg, tlh = -96, 10,  osc, (gl.rot or 0) + 0.25, 0.0, 0.88
-    trx, try, trl, trr, trg, trh =  96, 10, -osc, (gr.rot or 0) + 0.25, 0.0, 0.88
-    targetLean = sin(fc * 0.25) * 0.08
-    targetTwist = sin(fc * 0.25) * 7
+    local osc = sin(fc * 0.24)
+    local hOff = cos(fc * 0.24) * 8
+    tlx, tly, tll, tlr, tlg, tlh = -98 - hOff, 14, 10 + osc * 14, -0.24 + osc * 0.28, 0.0, 0.90
+    trx, try, trl, trr, trg, trh =  98 + hOff, 14, 10 - osc * 14,  0.24 - osc * 0.28, 0.0, 0.90
+    targetLean = osc * 0.08
+    targetTwist = osc * 7
     targetShrug = -4
   elseif curSt == "WINDUP_SALVO" or (isImpact and impSkill == "SALVO_FIRE") then
     local shudder = sin(fc * 0.45) * 2.5
-    tlx, tly, tll, tlr, tlg, tlh = -86, 14, 4 + shudder, -0.05, 0.45, 0.90
-    trx, try, trl, trr, trg, trh =  86, 14, 4 - shudder,  0.05, 0.45, 0.90
+    tlx, tly, tll, tlr, tlg, tlh = -90, 16, 6 + shudder, -0.18, 0.35, 0.95
+    trx, try, trl, trr, trg, trh =  90, 16, 6 - shudder,  0.18, 0.35, 0.95
     targetLean = 0.06
     targetTwist = 0
     targetShrug = -3
   elseif curSt == "CHANNELING_SIPHON" then
-    tlx, tly, tll, tlr, tlg, tlh = -94, 12, 0, -0.28, 0.25, 0.90
-    trx, try, trl, trr, trg, trh =  94, 12, 0,  0.28, 0.25, 0.90
+    local pullOsc = sin(fc * 0.22) * 8
+    tlx, tly, tll, tlr, tlg, tlh = -(94 - pullOsc), 14, 4, -0.14, 0.25, 0.92
+    trx, try, trl, trr, trg, trh =  (94 - pullOsc), 14, 4,  0.14, 0.25, 0.92
     targetLean = -0.10
     targetTwist = 0
     targetShrug = -6
@@ -1551,14 +1631,14 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   gl.x    = (gl.x or -80) + (tlx - (gl.x or -80)) * rigSpeed
   gl.y    = (gl.y or 26)  + (tly - (gl.y or 26))  * rigSpeed
   gl.lift = (gl.lift or 0) + (tll - (gl.lift or 0)) * rigSpeed
-  gl.rot  = (curSt == "WINDUP_WHIRL") and tlr or ((gl.rot or 0.08) + (tlr - (gl.rot or 0.08)) * rigSpeed)
+  gl.rot  = (gl.rot or 0.08) + (tlr - (gl.rot or 0.08)) * rigSpeed
   gl.grip = (gl.grip or 0.18) + (tlg - (gl.grip or 0.18)) * rigSpeed
   gl.heat = (gl.heat or 0.25) + (tlh - (gl.heat or 0.25)) * rigSpeed
 
   gr.x    = (gr.x or 80)  + (trx - (gr.x or 80))  * rigSpeed
   gr.y    = (gr.y or 26)  + (try - (gr.y or 26))  * rigSpeed
   gr.lift = (gr.lift or 0) + (trl - (gr.lift or 0)) * rigSpeed
-  gr.rot  = (curSt == "WINDUP_WHIRL") and trr or ((gr.rot or -0.08) + (trr - (gr.rot or -0.08)) * rigSpeed)
+  gr.rot  = (gr.rot or -0.08) + (trr - (gr.rot or -0.08)) * rigSpeed
   gr.grip = (gr.grip or 0.18) + (trg - (gr.grip or 0.18)) * rigSpeed
   gr.heat = (gr.heat or 0.25) + (trh - (gr.heat or 0.25)) * rigSpeed
 

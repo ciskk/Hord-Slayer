@@ -2986,6 +2986,100 @@ local function runUnitAssertions()
       assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx4 - 10) < 1e-4 and math.abs(ty4 - 20) < 1e-4, "vg stack balanced after Fase 4 floating hands")
     end
 
+    -- Fase 5: 23 FSM states, 9 impacts, negative-space calibration, SPAWN_INTRO Act 3-4 & morphProgress
+    do
+      local c5 = { x = 0, y = 0, radius = 48, hp = 98000, maxHp = 98000, dmg = 135, facing = 1 }
+      am.init(c5, nil)
+      c5.hp = 90000
+      local cw5 = { frameCount = 30, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, bossProjectiles = {}, acidPuddles = {}, particles = {}, damageTexts = {} }
+      local cp5 = { x = 220, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
+      local allFsm = {
+        "SPAWN_INTRO", "CHASE", "POST_ATTACK_RECOVERY", "OVERHEAT_TRANSITION", "RECOVERY", "PILLAR_STAGGER",
+        "WINDUP_SLAM", "WINDUP_SLAM_FOLLOWUP", "WINDUP_EPICENTER", "PROPAGATING_SURGE", "WINDUP_WHIRL",
+        "WINDUP_CLAP", "WINDUP_FISSURE", "WINDUP_CROSS_FISSURE", "WINDUP_BARRAGE", "WINDUP_SALVO",
+        "WINDUP_CHARGE", "CHARGING", "SKID_TURN", "CHANNELING_SIPHON", "WINDUP_PILLARS",
+        "WINDUP_CATACLYSM", "CHANNELING_CATACLYSM",
+      }
+      local allImpacts = {
+        "TECTONIC_SLAM", "EPICENTER_SURGE", "FISSURE_SLAM", "CHARGE_STOP",
+        "SEISMIC_CLAP", "SALVO_FIRE", "PLATE_WHIRL", "SIPHON_BURST", "BARRAGE_CAST",
+      }
+      local function runTicks(st, impSk, ticks)
+        c5.actionState = st
+        c5.isVulnerable = (st == "RECOVERY")
+        c5.actionTimer = (st == "SPAWN_INTRO") and 120 or 30
+        c5.maxActionTimer = 42
+        c5.introTimer = 120
+        c5.recoveryTimer = 80
+        c5.skillCooldown = 9999
+        c5.impactSkill = impSk
+        c5.impactTimer = impSk and 14 or 0
+        c5.impactMaxTimer = 18
+        c5.charge = (st == "WINDUP_CHARGE" or st == "CHARGING" or st == "SKID_TURN") and { startX = 0, startY = 0, endX = 200, endY = 0, elapsed = 5, duration = 30, angle = 0, hit = true } or nil
+        c5.pendingPillars = (st == "WINDUP_PILLARS") and { { x = 160, y = 0 } } or {}
+        c5.cataclysmCooldown = 9999
+        c5.cataclysmTimer = 100
+        c5.rigLastImpactTimer = 0
+        for t = 1, ticks do
+          cw5.frameCount = cw5.frameCount + 1
+          am.update(cw5, cp5, c5, 1.0, mockCombat, bossHazards, nil, nil)
+          assert(c5.chains.left.ang1 == c5.chains.left.ang1 and c5.spine.gap == c5.spine.gap, "Fase 5 NaN guard in " .. st .. "/" .. tostring(impSk))
+        end
+      end
+
+      vg.reset(); vg.setAlpha(0.75)
+      for _, st in ipairs(allFsm) do
+        runTicks(st, nil, 18)
+        am.draw(c5, cw5.frameCount, nil)
+        if st == "CHASE" then
+          assert(math.abs(c5.gauntlets.left.x) >= 72 and math.abs(c5.gauntlets.right.x) >= 78, "Fase 5 CHASE negative space")
+        elseif st == "OVERHEAT_TRANSITION" then
+          assert(c5.gauntlets.left.pose == "CHANNEL" and c5.gauntlets.right.pose == "CHANNEL" and c5.wings[1].flare > 0.1 and c5.spine.gap > 2.0, "Fase 5 OVERHEAT_TRANSITION choreography")
+        elseif st == "PROPAGATING_SURGE" then
+          assert(c5.gauntlets.left.pose == "DORSAL" and c5.gauntlets.right.pose == "DORSAL", "Fase 5 PROPAGATING_SURGE hands")
+        elseif st == "WINDUP_PILLARS" then
+          assert(c5.gauntlets.left.pose == "PALM_UP" and c5.gauntlets.right.pose == "PALM_UP" and c5.gauntlets.left.lift > 0, "Fase 5 WINDUP_PILLARS rising PALM_UP")
+        elseif st == "WINDUP_WHIRL" then
+          assert(math.abs(c5.gauntlets.left.rot) < 1.5 and math.abs(c5.gauntlets.right.rot) < 1.5, "Fase 5 WINDUP_WHIRL bounded rotation")
+        elseif st == "WINDUP_SLAM" or st == "WINDUP_CATACLYSM" or st == "WINDUP_FISSURE" then
+          assert((c5.gauntlets.left.y - c5.gauntlets.left.lift) >= -36 and (c5.gauntlets.right.y - c5.gauntlets.right.lift) >= -36, "Fase 5 Wing 2 clearance in " .. st)
+        end
+      end
+
+      for _, imp in ipairs(allImpacts) do
+        runTicks("POST_ATTACK_RECOVERY", imp, 2)
+        am.draw(c5, cw5.frameCount, nil)
+        if imp == "BARRAGE_CAST" then
+          assert(c5.gauntlets.left.pose == "PALM_UP" and c5.gauntlets.right.pose == "PALM_UP", "Fase 5 BARRAGE_CAST PALM_UP")
+        elseif imp == "PLATE_WHIRL" or imp == "SIPHON_BURST" then
+          assert(c5.gauntlets.left.pose == "CHANNEL" and c5.gauntlets.right.pose == "CHANNEL", "Fase 5 " .. imp .. " CHANNEL")
+        end
+      end
+
+      -- SPAWN_INTRO Acts 3-4 (hand materialization, windup, slam, hold w/ flashes, settle)
+      for _, it in ipairs({ 110, 70, 50, 32, 18, 5 }) do
+        am.draw({
+          bossId = 2, x = 0, y = 0, radius = 48, facing = 1,
+          actionState = "SPAWN_INTRO", introTimer = it, introDuration = 300,
+          orbitals = { { active = true, hp = 4800, maxHp = 4800, angle = 0.5, dist = 114, radius = 17 } },
+        }, 45, nil)
+      end
+
+      -- bossPhaseCinematic morphProgress sweep for P2 and P3
+      for _, ph in ipairs({ 2, 3 }) do
+        for _, mp in ipairs({ 0.0, 0.25, 0.5, 0.75, 1.0 }) do
+          am.draw({
+            bossId = 2, x = 0, y = 0, radius = 48, facing = -1, actionState = "CHASE",
+            phase = ph - 1, isEnraged = (ph == 3), hasTransitionedP2 = (ph == 3),
+            phaseCinematic = { phase = ph, morphProgress = mp },
+          }, 45, nil)
+        end
+      end
+
+      local tx5, ty5 = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx5 - 10) < 1e-4 and math.abs(ty5 - 20) < 1e-4, "vg stack balanced after Fase 5 choreography sweep")
+    end
+
     -- Block 4: MAGMA_SLAG (Escória Telúrica) summoning caps (2 in P2 / 3 in P3)
     local b4WorldMod = require("src.state.world")
     local b4Spawner = require("src.entities.spawner")
