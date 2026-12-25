@@ -11,6 +11,7 @@ local deathAnimation = require("src.render.deathAnimation")
 local mats = require("src.render.bosses.abyssalMonolithMaterials")
 local worldFx = require("src.render.bosses.abyssalMonolithWorldFx")
 local hands = require("src.render.bosses.abyssalMonolithHands")
+local intro = require("src.render.bosses.abyssalMonolithIntro")
 
 local M = {}
 
@@ -662,6 +663,18 @@ local function drawWingsAndChainsPass(bob, fc, isVuln, isP2, isP3, isCataclysm, 
     drawDiamondChain(WING_TIPS_X[6], WING_TIPS_Y[6], (cr.ang1 or 0) - waistLean, (cr.ang2 or 0) - waistLean, 7, cr.slack or 0, pal, gr)
   end
 end
+
+M.BODY_PARTS = {
+  drawLowerSpineAndObelisk = drawLowerSpineAndObelisk,
+  drawHexChestTorso = drawHexChestTorso,
+  drawReliquaryHead = drawReliquaryHead,
+  drawWingsAndChainsPass = drawWingsAndChainsPass,
+  DEFAULT_SPINE = DEFAULT_SPINE,
+  DEFAULT_CHAINS = DEFAULT_CHAINS,
+  DEFAULT_EYE = DEFAULT_EYE,
+  DEFAULT_WINGS = DEFAULT_WINGS,
+}
+intro.bindParts(M.BODY_PARTS)
 
 -- ============================================================================
 -- 5. 4-Act Spawn Intro Cinematic (Reliquary Ascent + Wing Fanning)

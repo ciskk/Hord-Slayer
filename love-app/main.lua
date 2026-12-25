@@ -3030,6 +3030,50 @@ local function runUnitAssertions()
       assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx4 - 10) < 1e-4 and math.abs(ty4 - 20) < 1e-4, "vg stack balanced after Fase 4 floating hands")
     end
 
+    -- Intro Fase 2: tectonic fissure layers, serrated vg.clip occlusion & body parts binding
+    do
+      local r2 = require("src.render.bosses.abyssalMonolithRenderer")
+      local i2 = require("src.render.bosses.abyssalMonolithIntro")
+      local m2i = require("src.render.bosses.abyssalMonolithMaterials")
+      local parts = i2.getParts()
+      assert(parts and type(parts.drawLowerSpineAndObelisk) == "function"
+        and type(parts.drawHexChestTorso) == "function"
+        and type(parts.drawReliquaryHead) == "function"
+        and type(parts.drawWingsAndChainsPass) == "function",
+        "Intro Fase 2 BODY_PARTS binding missing")
+      assert(r2.BODY_PARTS == parts, "Intro Fase 2 BODY_PARTS identity mismatch")
+      local fStates = {
+        { tear = 0.4, open = 0.0, heat = 0.4 },
+        { tear = 1.0, open = 0.25, leftBias = 0.3, heat = 0.8, handCrackL = 0.9 },
+        { tear = 1.0, open = 1.0, heat = 1.0, handCrackL = 1.0, handCrackR = 1.0, debris = 0.9 },
+        { tear = 1.0, open = 0.45, heat = 0.05 },
+      }
+      vg.reset()
+      vg.setAlpha(0.75)
+      for _, fDir in ipairs({ 1, -1 }) do
+        for _, fs in ipairs(fStates) do
+          vg.push()
+          vg.scale(fDir, 1)
+          i2.drawFissureBack(fs, 45)
+          i2.clipAboveFissure(fs, function()
+            vg.push()
+            vg.translate(0, 42)
+            parts.drawLowerSpineAndObelisk(0, 45, false, false, false, m2i.PALS.p1, m2i.GRADS.p1, parts.DEFAULT_SPINE, 0, 0, 0)
+            parts.drawHexChestTorso(0, 45, false, false, false, m2i.PALS.p1, m2i.GRADS.p1, 0, 0)
+            parts.drawReliquaryHead({ radius = 48 }, 0, 45, false, false, false, false, false, m2i.PALS.p1, m2i.GRADS.p1, 0, parts.DEFAULT_EYE, 0)
+            vg.pop()
+          end)
+          i2.drawFissureFrontLip(fs, 45)
+          local lx, ly = i2.getHandAnchorPos(true, fs)
+          local rx, ry = i2.getHandAnchorPos(false, fs)
+          assert(lx < 0 and rx > 0 and ly >= i2.FISSURE_Y - 6 and ry >= i2.FISSURE_Y - 6, "Intro Fase 2 hand anchor bounds")
+          vg.pop()
+        end
+      end
+      local txi, tyi = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(txi - 10) < 1e-4 and math.abs(tyi - 20) < 1e-4, "vg stack balanced after Intro Fase 2 fissure sweep")
+    end
+
     -- Fase 5: 23 FSM states, 9 impacts, negative-space calibration, SPAWN_INTRO Act 3-4 & morphProgress
     do
       local c5 = { x = 0, y = 0, radius = 48, hp = 98000, maxHp = 98000, dmg = 135, facing = 1 }
@@ -8522,8 +8566,11 @@ function love.draw()
         local C = theme.C
         local h2 = require("src.render.bosses.abyssalMonolithHands")
         local m2 = require("src.render.bosses.abyssalMonolithMaterials")
-        local wfx2 = require("src.render.bosses.abyssalMonolithWorldFx")
-        local hw, hh = w * 0.5, h * 0.5
+        local i2 = require("src.render.bosses.abyssalMonolithIntro")
+        local parts = i2.getParts()
+        local hw = w * 0.5
+        local topH = 340
+        local botH = h - topH
         love.graphics.clear(0.02, 0.015, 0.03, 1)
         environment.setThemeImmediate("MONOLITH")
         environment.clearBloodSplats()
@@ -8543,136 +8590,99 @@ function love.draw()
           love.graphics.pop()
         end
 
-        local function drawHandPair(cx, cy, sc, facing, gSet, label)
-          local dummy = { bossId = 2, facing = facing, actionState = "SPAWN_INTRO" }
+        -- Top strip: 4 stages of the multi-layered tectonic fissure over real MONOLITH basalt
+        drawIntroPanel(2, 2, w - 4, topH - 4, function()
+          local stages = {
+            { cx = -472, sc = 0.84, lbl = "1. FRATURA INICIAL\n(tear 0.55 | open 0.00)",
+              opts = { tear = 0.55, open = 0.00, heat = 0.72, debris = 0.25 } },
+            { cx = -158, sc = 0.84, lbl = "2. LADO ESQ. RASGANDO\n(open 0.28 | leftBias 0.42)",
+              opts = { tear = 1.00, open = 0.28, leftBias = 0.42, heat = 0.85, handCrackL = 0.85, debris = 0.55 } },
+            { cx =  158, sc = 0.84, lbl = "3. ABERTURA MÁXIMA\n(open 1.00 | heat 1.00)",
+              opts = { tear = 1.00, open = 1.00, heat = 1.00, handCrackL = 1.0, handCrackR = 1.0, debris = 0.95 } },
+            { cx =  472, sc = 0.84, lbl = "4. CICATRIZ ESFRIADA\n(open 0.42 | heat 0.08)",
+              opts = { tear = 1.00, open = 0.42, heat = 0.08, handCrackL = 0.35, handCrackR = 0.35, debris = 0.0 } },
+          }
+          for _, st in ipairs(stages) do
+            vg.push()
+            vg.translate(st.cx, -24)
+            vg.scale(st.sc, st.sc)
+            i2.drawFissureBack(st.opts, 45)
+            i2.drawFissureFrontLip(st.opts, 45)
+            vg.pop()
+            love.graphics.setFont(theme.font("outfit", 10, 600))
+            love.graphics.setColor(0.90, 0.92, 0.96, 0.94)
+            love.graphics.printf(st.lbl, st.cx - 125, 114, 250, "center")
+          end
+        end)
+
+        -- Bottom-Left: 3D stencil occlusion proof (facing = +1, head + shoulders peeking, left hand planted)
+        drawIntroPanel(2, topH + 2, hw - 4, botH - 4, function()
+          local opts = { tear = 1.0, open = 0.62, leftBias = 0.35, heat = 0.90, handCrackL = 1.0, debris = 0.78 }
+          local lx, ly = i2.getHandAnchorPos(true, opts)
+          local gSet = {
+            left  = { x = lx, y = ly, lift = 0, rot = 0.12, grip = 0.90, heat = 0.92, pose = "GROUND_GRIP", spread = 0.68, curl = 0.88, scale = 1.06, grounded = true, alpha = 1.0 },
+            right = { x = 62, y = ly, lift = 0, rot = -0.10, grip = 0.90, heat = 0.92, pose = "GROUND_GRIP", spread = 0.68, curl = 0.88, scale = 1.06, grounded = true, hidden = true },
+          }
+          local dummy = { bossId = 2, facing = 1, radius = 48, actionState = "SPAWN_INTRO" }
           vg.push()
-          vg.translate(cx, cy)
-          vg.scale(sc * facing, sc)
-          vg.setStrokeColor(1, 1, 1, 0.16)
-          vg.setLineWidth(1.0)
-          vg.beginPath(); vg.moveTo(0, -18); vg.lineTo(0, 74); vg.stroke()
+          vg.translate(0, 12)
+          vg.scale(1.42, 1.42)
+          i2.drawFissureBack(opts, 45)
+          i2.clipAboveFissure(opts, function()
+            vg.push()
+            vg.translate(0, 118)
+            parts.drawLowerSpineAndObelisk(0, 45, false, false, false, m2.PALS.p1, m2.GRADS.p1, parts.DEFAULT_SPINE, 0, 0, 0)
+            parts.drawHexChestTorso(0, 45, false, false, false, m2.PALS.p1, m2.GRADS.p1, 0, 0)
+            parts.drawReliquaryHead(dummy, 0, 45, true, false, false, false, false, m2.PALS.p1, m2.GRADS.p1, -0.05, parts.DEFAULT_EYE, 0)
+            vg.pop()
+          end)
+          i2.drawFissureFrontLip(opts, 45)
           h2.drawHandGroundShadows(dummy, 0, false, false, false, gSet)
           h2.drawFloatingPorcelainHands(dummy, 0, 45, false, false, false, false, 0, gSet)
           vg.pop()
-          love.graphics.setFont(theme.font("outfit", 10.5, 600))
-          love.graphics.setColor(0.88, 0.90, 0.94, 0.92)
-          love.graphics.printf(label, cx - 110, cy + 88, 220, "center")
-        end
-
-        -- Top-Left: GROUND_GRIP load & facing comparison (low load, high load, mirrored)
-        drawIntroPanel(2, 2, hw - 4, hh - 4, function()
-          local lowG = {
-            left  = { x = -34, y = 18, lift = 0, rot =  0.08, grip = 0.45, heat = 0.42, pose = "GROUND_GRIP", spread = 0.72, curl = 0.45, scale = 1.05, grounded = true },
-            right = { x =  34, y = 18, lift = 0, rot = -0.08, grip = 0.45, heat = 0.42, pose = "GROUND_GRIP", spread = 0.72, curl = 0.45, scale = 1.05, grounded = true },
-          }
-          local hiG = {
-            left  = { x = -34, y = 18, lift = 0, rot =  0.10, grip = 0.94, heat = 0.95, pose = "GROUND_GRIP", spread = 0.66, curl = 0.92, scale = 1.05, grounded = true },
-            right = { x =  34, y = 18, lift = 0, rot = -0.10, grip = 0.94, heat = 0.95, pose = "GROUND_GRIP", spread = 0.66, curl = 0.92, scale = 1.05, grounded = true },
-          }
-          local mirG = {
-            left  = { x = -34, y = 18, lift = 0, rot =  0.10, grip = 0.86, heat = 0.78, pose = "GROUND_GRIP", spread = 0.68, curl = 0.78, scale = 1.05, grounded = true },
-            right = { x =  34, y = 18, lift = 0, rot = -0.10, grip = 0.86, heat = 0.78, pose = "GROUND_GRIP", spread = 0.68, curl = 0.78, scale = 1.05, grounded = true },
-          }
-          drawHandPair(-212, -22, 1.28, 1, lowG, "BAIXA CARGA (curl 0.45 | f:+1)")
-          drawHandPair(   0, -22, 1.28, 1, hiG,  "ALTA CARGA (curl 0.92 | f:+1)")
-          drawHandPair( 212, -22, 1.28, -1, mirG, "PRESET ESPELHADO (f:-1)")
         end)
 
-        -- Top-Right: Individual visibility (hidden + partial alpha)
-        drawIntroPanel(hw + 2, 2, hw - 4, hh - 4, function()
-          local soloG = {
-            left  = { x = -44, y = 18, lift = 0, rot =  0.10, grip = 0.88, heat = 0.86, pose = "GROUND_GRIP", spread = 0.68, curl = 0.82, scale = 1.05, grounded = true, alpha = 1.0 },
-            right = { x =  44, y = 18, lift = 0, rot = -0.10, grip = 0.88, heat = 0.86, pose = "GROUND_GRIP", spread = 0.68, curl = 0.82, scale = 1.05, grounded = true, hidden = true },
+        -- Bottom-Right: 3D stencil occlusion proof (facing = -1, torso + waist rising, both hands planted)
+        drawIntroPanel(hw + 2, topH + 2, hw - 4, botH - 4, function()
+          local opts = { tear = 1.0, open = 0.95, heat = 0.96, handCrackL = 1.0, handCrackR = 1.0, debris = 0.90 }
+          local lx, ly = i2.getHandAnchorPos(true, opts)
+          local rx, ry = i2.getHandAnchorPos(false, opts)
+          local gSet = {
+            left  = { x = lx, y = ly, lift = 0, rot =  0.10, grip = 0.92, heat = 0.95, pose = "GROUND_GRIP", spread = 0.68, curl = 0.90, scale = 1.06, grounded = true, alpha = 1.0 },
+            right = { x = rx, y = ry, lift = 0, rot = -0.10, grip = 0.92, heat = 0.95, pose = "GROUND_GRIP", spread = 0.68, curl = 0.90, scale = 1.06, grounded = true, alpha = 1.0 },
           }
-          local fadeG = {
-            left  = { x = -44, y = 18, lift = 0, rot =  0.10, grip = 0.88, heat = 0.86, pose = "GROUND_GRIP", spread = 0.68, curl = 0.82, scale = 1.05, grounded = true, alpha = 1.0 },
-            right = { x =  44, y = 18, lift = 0, rot = -0.10, grip = 0.88, heat = 0.86, pose = "GROUND_GRIP", spread = 0.68, curl = 0.82, scale = 1.05, grounded = true, alpha = 0.45 },
-          }
-          drawHandPair(-150, -22, 1.45, 1, soloG, "LEFT: alpha=1.0 | RIGHT: hidden=true")
-          drawHandPair( 150, -22, 1.45, 1, fadeG, "LEFT: alpha=1.0 | RIGHT: alpha=0.45")
-        end)
-
-        -- Bottom: drawSingleLitocistoBody variants + 4 fissure gradients & FISSURE_PAL swatches
-        drawIntroPanel(2, hh + 2, w - 4, hh - 4, function()
-          local orbsDemo = {
-            { x = -450, hp = 1.00, cg = 0.00, hf = 0, pal = m2.PALS.p1, gr = m2.GRADS.p1, p3 = false, ring = false, lbl = "INTRO P1\n(sem anel)" },
-            { x = -270, hp = 1.00, cg = 0.00, hf = 0, pal = m2.PALS.p1, gr = m2.GRADS.p1, p3 = false, ring = true,  lbl = "P1 NORMAL\n(com anel)" },
-            { x =  -90, hp = 0.35, cg = 0.00, hf = 0, pal = m2.PALS.p1, gr = m2.GRADS.p1, p3 = false, ring = true,  lbl = "P1 DANIFICADO\n(hp 35%)" },
-            { x =   90, hp = 0.70, cg = 0.85, hf = 0, pal = m2.PALS.p2, gr = m2.GRADS.p2, p3 = false, ring = true,  lbl = "P2 CARREGANDO\n(hp 70%)" },
-            { x =  270, hp = 0.25, cg = 1.00, hf = 0, pal = m2.PALS.p3, gr = m2.GRADS.p3, p3 = true,  ring = true,  lbl = "P3 CRÍTICO\n(hp 25%)" },
-            { x =  450, hp = 1.00, cg = 0.00, hf = 4, pal = m2.PALS.p1, gr = m2.GRADS.p1, p3 = false, ring = true,  lbl = "HIT FLASH" },
-          }
-          for _, ob in ipairs(orbsDemo) do
-            wfx2.drawSingleLitocistoBody(ob.x, -68, 22, ob.hp, ob.cg, ob.hf, ob.pal, ob.gr, ob.p3, ob.ring)
-            love.graphics.setFont(theme.font("outfit", 10, 600))
-            love.graphics.setColor(0.88, 0.90, 0.94, 0.92)
-            love.graphics.printf(ob.lbl, ob.x - 72, -32, 144, "center")
-          end
-
-          -- 4 precompiled fissure gradient swatches
-          local swW, swH, swY = 232, 56, 36
-          local swatches = {
-            { x = -504, g = m2.SHARED.fissureAbyss,     lbl = "fissureAbyss" },
-            { x = -236, g = m2.SHARED.fissureMagmaVeins, lbl = "fissureMagmaVeins" },
-            { x =   32, g = m2.SHARED.fissureBasaltLip,  lbl = "fissureBasaltLip" },
-          }
-          for _, sw in ipairs(swatches) do
-            m2.setLin(sw.g, sw.x, swY, sw.x + swW, swY)
-            vg.setFillGradient(sw.g)
-            vg.fillRect(sw.x, swY, swW, swH)
-            vg.setFillGradient(nil)
-            vg.setStrokeColor(m2.FISSURE_PAL.crustLit)
-            vg.setLineWidth(1.2)
-            vg.strokeRect(sw.x, swY, swW, swH)
-            love.graphics.setFont(theme.font("outfit", 10.5, 600))
-            love.graphics.setColor(0.92, 0.93, 0.96, 0.95)
-            love.graphics.printf(sw.lbl, sw.x, swY + swH + 6, swW, "center")
-          end
-
-          -- Dynamic radial ember glow swatch
-          local emX, emCx, emCy = 300, 300 + swW * 0.5, swY + swH * 0.5
-          local em = m2.SHARED.fissureEmberGlow
-          em.colors[1][4], em.colors[2][4], em.colors[3][4], em.colors[4][4] = 0.78, 0.46, 0.16, 0
-          vg.setFillColor(m2.FISSURE_PAL.abyssDeep)
-          vg.fillRect(emX, swY, swW, swH)
-          vg.setFillGradient(m2.setRad(em, emCx, emCy, 2, emCx, emCy, 72))
-          vg.fillRect(emX, swY, swW, swH)
-          vg.setFillGradient(nil)
-          vg.setStrokeColor(m2.FISSURE_PAL.crustLit)
-          vg.setLineWidth(1.2)
-          vg.strokeRect(emX, swY, swW, swH)
-          love.graphics.setFont(theme.font("outfit", 10.5, 600))
-          love.graphics.setColor(0.92, 0.93, 0.96, 0.95)
-          love.graphics.printf("fissureEmberGlow", emX, swY + swH + 6, swW, "center")
-
-          -- FISSURE_PAL chip bar
-          local palKeys = { "abyssDeep", "abyssMid", "crustDark", "crustShade", "crustMid", "crustLit", "magmaDeep", "magmaMid", "magmaHot", "magmaCore" }
-          for idx, pk in ipairs(palKeys) do
-            local cx = -504 + (idx - 1) * 104
-            vg.setFillColor(m2.FISSURE_PAL[pk])
-            vg.fillRect(cx, 122, 92, 16)
-            vg.setStrokeColor(0.05, 0.05, 0.07, 0.85)
-            vg.setLineWidth(1.0)
-            vg.strokeRect(cx, 122, 92, 16)
-            love.graphics.setFont(theme.font("outfit", 9, 600))
-            love.graphics.setColor(0.85, 0.87, 0.92, 0.88)
-            love.graphics.printf(pk, cx, 141, 92, "center")
-          end
+          local dummy = { bossId = 2, facing = -1, radius = 48, actionState = "SPAWN_INTRO" }
+          vg.push()
+          vg.translate(0, 20)
+          vg.scale(-1.32, 1.32)
+          i2.drawFissureBack(opts, 45)
+          i2.clipAboveFissure(opts, function()
+            vg.push()
+            vg.translate(0, 50)
+            parts.drawLowerSpineAndObelisk(0, 45, false, false, false, m2.PALS.p1, m2.GRADS.p1, parts.DEFAULT_SPINE, 0, 0, 0)
+            parts.drawHexChestTorso(0, 45, false, false, false, m2.PALS.p1, m2.GRADS.p1, 0, 0)
+            parts.drawReliquaryHead(dummy, 0, 45, false, false, false, false, false, m2.PALS.p1, m2.GRADS.p1, 0.04, parts.DEFAULT_EYE, 0)
+            vg.pop()
+          end)
+          i2.drawFissureFrontLip(opts, 45)
+          h2.drawHandGroundShadows(dummy, 0, false, false, false, gSet)
+          h2.drawFloatingPorcelainHands(dummy, 0, 45, false, false, false, false, 0, gSet)
+          vg.pop()
         end)
 
         love.graphics.setScissor()
         vg.reset()
         local badges = {
-          { x = 10, y = 10, lbl = "FASE 1: POSE GROUND_GRIP (CARGA + ESPELHAMENTO)" },
-          { x = hw + 10, y = 10, lbl = "VISIBILIDADE INDIVIDUAL (hidden / alpha)" },
-          { x = 10, y = hh + 10, lbl = "drawSingleLitocistoBody + GRADIENTES/PALETA DE FISSURA" },
+          { x = 10, y = 10, w = 500, lbl = "FASE 2: FISSURA TECTÔNICA MULTI-CAMADA (4 ESTÁGIOS)" },
+          { x = 10, y = topH + 10, w = 470, lbl = "OCLUSÃO STENCIL 3D (f:+1) — CABEÇA + MÃO ESQ." },
+          { x = hw + 10, y = topH + 10, w = 470, lbl = "OCLUSÃO STENCIL 3D (f:-1) — TORSO + 2 MÃOS" },
         }
         for _, bg in ipairs(badges) do
           vg.setFillColor(0.03, 0.04, 0.08, 0.86)
-          vg.fillRect(bg.x, bg.y, 445, 24)
+          vg.fillRect(bg.x, bg.y, bg.w, 24)
           vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
           vg.setLineWidth(1.2)
-          vg.strokeRect(bg.x, bg.y, 445, 24)
+          vg.strokeRect(bg.x, bg.y, bg.w, 24)
           love.graphics.setFont(theme.font("cinzel", 10.5, 700))
           love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
           love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
