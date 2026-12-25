@@ -612,27 +612,76 @@ M.GRAD_CHAMBER_SCRIM = GRAD_CHAMBER_SCRIM
 
 local function applyMockBossPose(boss, tm)
   if boss.bossId == 2 then
-    local sway = sin(tm * 2.2)
-    local breath = sin(tm * 2.8)
-    boss.waistLean = 0.11 + sway * 0.04
+    local sway = sin(tm * 2.0)
+    local breath = sin(tm * 2.6)
+    local breathVel = cos(tm * 2.6)
+    boss.waistLean = 0.04 + sway * 0.025
     boss.bodyLean = boss.waistLean
-    boss.waistTwistX = 3.5 + sway * 2.2
-    boss.hipSway = -2.0 - sway * 2.4
-    boss.shoulderShrug = breath * 2.0
-    boss.headTilt = 0.055 + sin(tm * 2.2 - 0.5) * 0.025
-    boss.coreOpen = 0.78
-    boss.eyeLookX = 0.85
-    boss.eyeLookY = 0.12
+    boss.waistTwistX = 1.6 + sway * 1.4
+    boss.hipSway = -1.0 - sway * 1.4
+    boss.shoulderShrug = breath * 1.4
+    boss.headTilt = 0.025 + sin(tm * 2.0 - 0.5) * 0.018
+    boss.coreOpen = 0.58 + breath * 0.06
+    boss.eyeLookX = 0.32
+    boss.eyeLookY = 0.08
+    boss.rimFlash = 0
     boss.plateAngle = tm * 0.90
+
+    if boss.wings then
+      for i = 1, 6 do
+        local w = boss.wings[i]
+        if w then
+          local tier = ((i - 1) % 3) + 1
+          w.flare = sin(tm * 1.9 + tier * 0.65) * 0.045
+          w.heat = 0.30 + breath * 0.05
+          w.zDepth = 1.0
+        end
+      end
+    end
+
+    if boss.spine then
+      boss.spine.tier1X = sway * 0.8
+      boss.spine.tier2X = sway * 1.3
+      boss.spine.spireX = sway * 1.8
+      boss.spine.finialLagY = sin(tm * 2.6 - 0.8) * 1.6
+      boss.spine.gap = 0.35 + breath * 0.35
+    end
+
+    if boss.chains then
+      local cl, cr = boss.chains.left, boss.chains.right
+      if cl then
+        cl.ang1 = sin(tm * 2.1) * 0.075
+        cl.ang2 = sin(tm * 2.1 - 0.55) * 0.11
+        cl.slack = 0
+      end
+      if cr then
+        cr.ang1 = -sin(tm * 2.1 + 0.3) * 0.075
+        cr.ang2 = -sin(tm * 2.1 - 0.25) * 0.11
+        cr.slack = 0
+      end
+    end
+
+    if boss.eye then
+      boss.eye.slitOpen = 0.78 + breath * 0.04
+      boss.eye.lookX = 0.32
+      boss.eye.lookY = 0.08
+      boss.eye.flare = 0.18 + sin(tm * 3.1) * 0.07
+      boss.eye.crackGlow = 0
+    end
+
     if boss.gauntlets then
       local gl, gr = boss.gauntlets.left, boss.gauntlets.right
       if gl then
-        gl.x = -76; gl.y = 30; gl.lift = -4 + breath * 3.5
-        gl.rot = 0.12 + sway * 0.05; gl.grip = 0.16; gl.heat = 0.28
+        gl.x = -78; gl.y = 30; gl.lift = -4 + breath * 3.2
+        gl.rot = 0.10 + sway * 0.045; gl.grip = 0.18; gl.heat = 0.28
+        gl.pose = "DORSAL"; gl.spread = 0.68; gl.curl = 0.20; gl.palmScale = 1.0
+        gl.wristLagX = -cos(tm * 2.0) * 0.6; gl.wristLagY = -breathVel * 1.5
       end
       if gr then
-        gr.x = 84; gr.y = 22; gr.lift = 6 - breath * 3.5
-        gr.rot = -0.18 + sway * 0.05; gr.grip = 0.44; gr.heat = 0.46
+        gr.x = 84; gr.y = 22; gr.lift = 10 - breath * 3.2
+        gr.rot = -0.14 + sway * 0.045; gr.grip = 0.36; gr.heat = 0.36
+        gr.pose = "PALM_UP"; gr.spread = 0.56; gr.curl = 0.34; gr.palmScale = -1.0
+        gr.wristLagX = cos(tm * 2.0) * 0.6; gr.wristLagY = breathVel * 1.5
       end
     end
   end

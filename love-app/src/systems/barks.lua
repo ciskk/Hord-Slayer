@@ -345,43 +345,92 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
     vg.fill()
 
   elseif bossKey == "BOSS_2" then
-    -- Ignis Lithos: pointed basalt obelisk head, 2-plane lighting, glowing vertical slit & cyclopean eye
-    -- Left sunlit wedge plane
-    vg.setFillColor(72 / 255, 86 / 255, 102 / 255, 1)
+    -- Ignis Lithos: reliquary obsidian-plum obelisk hood + gold bevel trim + asymmetric ivory mask + diamond slit eye
+    local hoodLit = isEnrage and "#331e2c" or "#3c324a"
+    local hoodDark = isEnrage and "#0d0812" or "#15111c"
+    local hoodFacet = isEnrage and "#542a36" or "#4d405e"
+    local goldTrim = isEnrage and "#f2cf78" or "#cfb067"
+    local filCol = isEnrage and (pulse > 0.5 and "#ffd06b" or "#ff5e2b") or goldTrim
+
+    -- Left sunlit obsidian-plum hood plane
+    vg.setFillColor(hoodLit)
     vg.beginPath()
-    vg.moveTo(0, -19); vg.lineTo(-10, -10); vg.lineTo(-10, 8); vg.lineTo(-3, 15); vg.lineTo(0, 15)
+    vg.moveTo(0, -19.5); vg.lineTo(-9.0, -11.5); vg.lineTo(-12.2, 8.8)
+    vg.lineTo(-5.6, 13.8); vg.lineTo(0, 17.5)
     vg.closePath(); vg.fill()
-    -- Right shaded wedge plane
-    vg.setFillColor(28 / 255, 35 / 255, 44 / 255, 1)
+    -- Right shaded obsidian-plum hood plane
+    vg.setFillColor(hoodDark)
     vg.beginPath()
-    vg.moveTo(0, -19); vg.lineTo(10, -10); vg.lineTo(10, 8); vg.lineTo(3, 15); vg.lineTo(0, 15)
+    vg.moveTo(0, -19.5); vg.lineTo(9.0, -11.5); vg.lineTo(12.2, 8.8)
+    vg.lineTo(5.6, 13.8); vg.lineTo(0, 17.5)
     vg.closePath(); vg.fill()
-    -- Outer dark ink silhouette + sunlit left bevel
-    vg.setStrokeColor(10 / 255, 12 / 255, 16 / 255, 1)
-    vg.setLineWidth(1.9)
+    -- Upper-left crown specular facet
+    vg.setFillColor(hoodFacet)
     vg.beginPath()
-    vg.moveTo(0, -19); vg.lineTo(10, -10); vg.lineTo(10, 8); vg.lineTo(3, 15); vg.lineTo(-3, 15); vg.lineTo(-10, 8); vg.lineTo(-10, -10)
+    vg.moveTo(0, -19.5); vg.lineTo(-9.0, -11.5); vg.lineTo(0, -11.0)
+    vg.closePath(); vg.fill()
+
+    -- Outer dark ink silhouette + aged-gold bevel outline
+    vg.beginPath()
+    vg.moveTo(0, -19.5); vg.lineTo(9.0, -11.5); vg.lineTo(12.2, 8.8); vg.lineTo(5.6, 13.8)
+    vg.lineTo(0, 17.5); vg.lineTo(-5.6, 13.8); vg.lineTo(-12.2, 8.8); vg.lineTo(-9.0, -11.5)
+    vg.closePath()
+    vg.setStrokeColor("#0c0912"); vg.setLineWidth(2.0); vg.stroke()
+    vg.setStrokeColor(goldTrim); vg.setLineWidth(1.25); vg.stroke()
+
+    -- Vertical center crown ridge + collar filigree chevrons
+    vg.setStrokeColor(goldTrim); vg.setLineWidth(1.0)
+    vg.beginPath(); vg.moveTo(0, -19.5); vg.lineTo(0, -11.0); vg.stroke()
+    vg.setStrokeColor(filCol); vg.setLineWidth(isEnrage and 1.15 or 0.95)
+    vg.beginPath()
+    vg.moveTo(-11.0, 5.2); vg.lineTo(-7.2, 8.6); vg.lineTo(-5.4, 13.2)
+    vg.moveTo(11.0, 5.2);  vg.lineTo(7.2, 8.6);  vg.lineTo(5.4, 13.2)
+    vg.stroke()
+
+    -- Asymmetric ivory porcelain mask (right top slopes higher than left)
+    vg.setFillColor("#ebe5da")
+    vg.beginPath()
+    vg.moveTo(-6.8, -5.8); vg.lineTo(4.4, -10.8); vg.lineTo(7.8, 0.2)
+    vg.lineTo(4.4, 10.6); vg.lineTo(0, 12.6); vg.lineTo(-4.4, 10.6); vg.lineTo(-7.8, 1.4)
+    vg.closePath(); vg.fill()
+    -- Right planar shadow bevel on porcelain mask
+    vg.setFillColor("#aba090")
+    vg.beginPath()
+    vg.moveTo(4.4, -10.8); vg.lineTo(7.8, 0.2); vg.lineTo(4.4, 10.6)
+    vg.lineTo(0, 12.6); vg.lineTo(1.8, 9.2); vg.lineTo(4.2, 0.2); vg.lineTo(2.8, -7.8)
+    vg.closePath(); vg.fill()
+    -- Mask crisp ink contour
+    vg.setStrokeColor("#261e22"); vg.setLineWidth(1.05)
+    vg.beginPath()
+    vg.moveTo(-6.8, -5.8); vg.lineTo(4.4, -10.8); vg.lineTo(7.8, 0.2)
+    vg.lineTo(4.4, 10.6); vg.lineTo(0, 12.6); vg.lineTo(-4.4, 10.6); vg.lineTo(-7.8, 1.4)
     vg.closePath(); vg.stroke()
-    vg.setStrokeColor(138 / 255, 156 / 255, 174 / 255, 0.78)
-    vg.setLineWidth(1.1)
-    vg.beginPath(); vg.moveTo(-9, -9); vg.lineTo(0, -18); vg.stroke()
 
-    -- Glowing vertical magma slit pulsing with speech
-    vg.setStrokeColor(214 / 255, 84 / 255, 18 / 255, 0.85)
-    vg.setLineWidth(2.8 + speak * 1.1)
-    vg.beginPath(); vg.moveTo(0, -16); vg.lineTo(0, 13); vg.stroke()
-    vg.setStrokeColor(1, 206 / 255, 92 / 255, 0.90 + speak * 0.10)
-    vg.setLineWidth(1.3 + speak * 0.5); vg.stroke()
+    -- Fine vertical cheek grooves (glow amber/crimson when enraged)
+    if isEnrage then
+      vg.setStrokeColor("#ff5e2b"); vg.setLineWidth(1.35 + speak * 0.4)
+      vg.beginPath()
+      vg.moveTo(-3.4, 4.0); vg.lineTo(-4.2, 9.8)
+      vg.moveTo(3.4, 4.0);  vg.lineTo(4.2, 9.8)
+      vg.stroke()
+      vg.setStrokeColor("#ffba52"); vg.setLineWidth(0.65); vg.stroke()
+    else
+      vg.setStrokeColor("#aba090"); vg.setLineWidth(0.95)
+      vg.beginPath()
+      vg.moveTo(-3.4, 4.0); vg.lineTo(-4.2, 9.8)
+      vg.moveTo(3.4, 4.0);  vg.lineTo(4.2, 9.8)
+      vg.stroke()
+    end
 
-    -- Cyclopean furnace eye centered on obelisk
-    vg.setFillColor(10 / 255, 12 / 255, 16 / 255, 1)
-    vg.fillCircle(0, -3, 5.2 + speak * 0.8, 14)
-    vg.setFillColor(1, 156 / 255, 42 / 255, 0.92 + pulse * 0.08)
-    vg.fillCircle(0, -3, 3.6 + speak * 0.7, 12)
-    vg.setFillColor(1, 246 / 255, 204 / 255, 1)
-    vg.fillCircle(0, -3, 1.9 + speak * 0.4, 10)
-    vg.setFillColor(20 / 255, 6 / 255, 8 / 255, 1)
-    vg.fillEllipse(0, -3, 0.9, 2.8 + speak * 0.5, 0, 8)
+    -- Vertical diamond slit eye pulsing cleanly with speech
+    vg.setFillColor(isEnrage and "#b8141a" or "#7a2514")
+    drawDiamond(0, 0.2, 2.6 + speak * 0.45, 6.2 + speak * 0.65); vg.fill()
+    vg.setFillColor(isEnrage and "#ff3822" or "#f0681e")
+    drawDiamond(0, 0.2, 1.85 + speak * 0.35, 4.9 + speak * 0.50); vg.fill()
+    vg.setFillColor(isEnrage and "#ffd878" or "#ffba52")
+    drawDiamond(0, 0.2, 1.05 + pulse * 0.20 + speak * 0.20, 3.2 + speak * 0.38); vg.fill()
+    vg.setFillColor(isEnrage and "#ffffff" or "#fff8e6")
+    drawDiamond(0, 0.2, 0.48 + speak * 0.14, 2.1 + speak * 0.35); vg.fill()
 
   elseif bossKey == "BOSS_3" then
     -- Thanatos: hooded spectral cowl + skull with articulating jawbone

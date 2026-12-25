@@ -3080,6 +3080,69 @@ local function runUnitAssertions()
       assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx5 - 10) < 1e-4 and math.abs(ty5 - 20) < 1e-4, "vg stack balanced after Fase 5 choreography sweep")
     end
 
+    -- Fase 6: Ecosystem integration (barks portrait, obsidian-gold Litocistos/Pillars, codex preview & animated miniature)
+    do
+      local wfx6 = require("src.render.bosses.abyssalMonolithWorldFx")
+      local cw6 = require("src.ui.screens.codexWidgets")
+      local hr6 = require("src.render.hordeRenderer")
+      local bk6 = require("src.systems.barks")
+      local prevC6 = love.graphics.getCanvas()
+      local testC6 = love.graphics.newCanvas(640, 360, { msaa = 0, dpiscale = 1 })
+      local ok6, err6 = pcall(function()
+        love.graphics.setCanvas({ testC6, stencil = true })
+        love.graphics.clear(0, 0, 0, 1)
+        vg.reset(); vg.setAlpha(0.75)
+
+        -- 1. BOSS_2 bark portrait (SPAWN & ENRAGE)
+        bk6.drawBarkBox({
+          bossKey = "BOSS_2", speaker = "Ignis Lithos", eventType = "SPAWN",
+          speakerColor = { 230 / 255, 126 / 255, 34 / 255 },
+          quote = "As placas despertam.", timer = 2.0, maxTimer = 4.0,
+        }, 640, 80, false, { static = true })
+        bk6.drawBarkBox({
+          bossKey = "BOSS_2", speaker = "Ignis Lithos", eventType = "ENRAGE",
+          speakerColor = { 230 / 255, 126 / 255, 34 / 255 },
+          quote = "A TERRA REIVINDICA!", timer = 2.0, maxTimer = 4.0,
+        }, 640, 180, false, { static = true })
+
+        -- 2. Obsidian-gold Litocistos (P1/P2/P3 + hitFlash + damage < 0.4) & Basalt Pillars
+        local orbs6 = {
+          { active = true, hp = 4800, maxHp = 4800, angle = 0.3, dist = 114, radius = 17, chargeGlow = 0.7 },
+          { active = true, hp = 1600, maxHp = 4800, angle = 2.4, dist = 114, radius = 17 },
+          { active = true, hp = 3200, maxHp = 4800, angle = 4.5, dist = 114, radius = 17, hitFlash = 4 },
+        }
+        love.graphics.push(); love.graphics.translate(200, 180)
+        wfx6.drawLitocistos({ x = 0, y = 0, orbitals = orbs6 }, 0, 45, false, false)
+        wfx6.drawLitocistos({ x = 0, y = 0, orbitals = orbs6 }, 0, 45, true, false)
+        wfx6.drawLitocistos({ x = 0, y = 0, orbitals = orbs6 }, 0, 45, true, true)
+        wfx6.drawBasaltPillars({
+          x = 0, y = 0, actionState = "WINDUP_PILLARS", actionTimer = 18, maxActionTimer = 42,
+          pendingPillars = { { x = -80, y = 40 } },
+          pillars = {
+            { x = -40, y = 10, radius = 28, riseProg = 0.45, hp = 1800, maxHp = 1800, life = 600 },
+            { x = 40,  y = 10, radius = 28, riseProg = 1.0,  hp = 900,  maxHp = 1800, life = 120, resonateTimer = 18 },
+            { x = 110, y = 10, radius = 28, riseProg = 1.0,  hp = 1800, maxHp = 1800, life = 500, hitFlash = 3 },
+          },
+        }, 45, true, true)
+        wfx6.drawThermalVents({ x = 0, y = 0, thermalVents = { { x = 0, y = 60, radius = 32, active = true, pulsePhase = 0.2 } } }, 45)
+        love.graphics.pop()
+
+        -- 3. Codex chamber preview (facing 1 & -1) & animated Boss 2 miniature (4 cycle phases)
+        cw6.drawBossChamberPreview(2, 160, 180, 320, 220, 1, 1.2)
+        cw6.drawBossChamberPreview(2, 480, 180, 320, 220, -1, 1.2)
+        for _, tm6 in ipairs({ 0.2, 0.9, 1.4, 1.9 }) do
+          assert(hr6.drawAttackingPreviewCreature("BOSS_2", { category = "BOSS", color = "#e67e22" }, 120, 120, 160, tm6, 1.0) == true, "drawAttackingPreviewCreature BOSS_2 must return true")
+        end
+
+        local tx6, ty6 = vg.transformPoint(10, 20)
+        assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx6 - 10) < 1e-4 and math.abs(ty6 - 20) < 1e-4, "vg stack balanced after Fase 6 checks")
+      end)
+      vg.reset(); vg.setAlpha(0.75)
+      if prevC6 then love.graphics.setCanvas({ prevC6, stencil = true }) else love.graphics.setCanvas() end
+      testC6:release()
+      assert(ok6, "Fase 6 smoke checks failed: " .. tostring(err6))
+    end
+
     -- Block 4: MAGMA_SLAG (Escória Telúrica) summoning caps (2 in P2 / 3 in P3)
     local b4WorldMod = require("src.state.world")
     local b4Spawner = require("src.entities.spawner")

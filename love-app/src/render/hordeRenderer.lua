@@ -2814,8 +2814,14 @@ local _attackMock = {}
 local _bossAttackMocks = {}
 local _bossFadeCanvas = nil
 local _emptyTable = {}
-local _bossGauntletsLeft = { x = -62, y = -8, lift = 0, rot = -0.15, grip = 0.15 }
-local _bossGauntletsRight = { x = 62, y = -8, lift = 0, rot = 0.15, grip = 0.15 }
+local _bossGauntletsLeft = {
+  x = -78, y = 30, lift = -4, rot = 0.10, grip = 0.18, heat = 0.28,
+  pose = "DORSAL", spread = 0.68, curl = 0.20, palmScale = 1.0, wristLagX = 0, wristLagY = 0,
+}
+local _bossGauntletsRight = {
+  x = 84, y = 22, lift = 10, rot = -0.14, grip = 0.36, heat = 0.36,
+  pose = "PALM_UP", spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0,
+}
 local _bossGauntlets = { left = _bossGauntletsLeft, right = _bossGauntletsRight }
 
 local MB_PREVIEW_SKILLS = {
@@ -2964,6 +2970,10 @@ local function clearBossMockArenaFields(boss)
   boss.impactSkill = nil
   boss.plateAngle = 0
   boss.plateSpinBoost = 0
+  boss.rimFlash = 0
+  boss.pillars = nil
+  boss.pendingPillars = nil
+  boss.cataclysmBeams = 0
   if boss.meltTrail and #boss.meltTrail > 0 then boss.meltTrail = {} end
   if boss.portals and #boss.portals > 0 then boss.portals = {} end
   if boss.orbitals and #boss.orbitals > 0 then boss.orbitals = {} end
@@ -3121,71 +3131,140 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
         boss.animLean = 0.06 * (1 - p)
       end
     elseif bId == 2 then
-      bScale = sz / 232
-      ox, oy = 0, 10 * bScale
+      bScale = sz / 248
+      ox, oy = 0, 12 * bScale
       boss.floatBob = sin(t * 2.6) * 2.5
       boss.plateAngle = t * 1.05
-      boss.chestSplit = 0.45
-      boss.eyeLookX = 0.72
-      boss.eyeLookY = 0.16
-      local gx, gy, gRot, gGrip, gHeat = 80, 26, 0.08, 0.20, 0.45
-      local sqX, sqY, wLean, wTwist, shrug, coreOpen, impT = 1.0, 1.0, 0.10, 0, 0, 0.65, 0
+      boss.chestSplit = 0.32
+      boss.eyeLookX = 0.36
+      boss.eyeLookY = 0.10
+      local sway = sin(t * 2.2)
+      local breath = sin(t * 2.6)
+      local glx, gly, gll, glrot, glgrip, glheat = -78, 30, -4 + breath * 2.8, 0.10 + sway * 0.04, 0.18, 0.30
+      local grx, gry, grl, grrot, grgrip, grheat =  84, 22, 10 - breath * 2.8, -0.14 + sway * 0.04, 0.36, 0.38
+      local glPose, grPose = "DORSAL", "PALM_UP"
+      local glSpr, grSpr, glCurl, grCurl = 0.68, 0.56, 0.20, 0.34
+      local glLagX, glLagY, grLagX, grLagY = 0, -cos(t * 2.6) * 1.2, 0, cos(t * 2.6) * 1.2
+      local sqX, sqY, wLean, wTwist, shrug, coreOpen, impT = 1.0, 1.0, 0.05, sway * 1.4, breath * 1.2, 0.58, 0
+      local wFlare, wHeat, spGap, finLag, cAng1, cAng2, eyeOpen, eyeFlare, rimFl = sin(t * 1.9) * 0.045, 0.30, 0.35 + breath * 0.3, sin(t * 2.6 - 0.8) * 1.4, sin(t * 2.1) * 0.08, sin(t * 2.1 - 0.5) * 0.12, 0.78, 0.18, 0
+
       if cycle < 0.26 then
         boss.actionState = "CHASE"
-        gy = 26 + sin(t * 3.2) * 3
-        wLean = 0.10 + sin(t * 2.6) * 0.035
-        wTwist = sin(t * 2.6) * 2.5
-        shrug = sin(t * 2.8) * 1.8
       elseif cycle < 0.58 then
         local p = (cycle - 0.26) / 0.32
         local ease = p * p
-        boss.actionState = "WINDUP_SLAM"
-        gx = 80 + 10 * ease
-        gy = 26 - 68 * ease
-        gRot = 0.08 + 0.32 * ease
-        gGrip = 0.25 + 0.70 * p
-        gHeat = 0.65 + 0.35 * p
-        wLean = -0.18 * ease
-        shrug = -8 * ease
+        boss.actionState = "WINDUP_EPICENTER"
+        glx, gly, gll = -78 - 22 * ease, 30 - 22 * ease, -4 + 30 * ease
+        grx, gry, grl =  84 + 16 * ease, 22 - 14 * ease, 10 + 16 * ease
+        glrot, grrot = 0.10 + 0.34 * ease, -0.14 - 0.30 * ease
+        glPose, grPose = "FIST", "FIST"
+        glgrip, grgrip = 0.25 + 0.72 * p, 0.35 + 0.62 * p
+        glSpr, grSpr, glCurl, grCurl = 0.18, 0.18, 0.85 * p, 0.85 * p
+        glheat, grheat = 0.52 + 0.44 * p, 0.55 + 0.42 * p
+        glLagY, grLagY = 2.0 * ease, 2.0 * ease
+        wLean = -0.10 * ease
+        shrug = -4.0 * ease
         sqX, sqY = 0.96, 1.04
-        coreOpen = 0.92
+        coreOpen = 0.86
+        wFlare, wHeat = 0.46 * ease, 0.72
+        spGap = 4.2 * ease
+        finLag = -2.2 * ease
+        cAng1, cAng2 = -0.22 * ease, -0.32 * ease
+        eyeOpen, eyeFlare, rimFl = 0.95, 0.75 * ease, 0.35 * ease
       elseif cycle < 0.80 then
         local p = (cycle - 0.58) / 0.22
-        local slam = min(1, p * 2.4)
+        local slam = min(1, p * 2.5)
+        local dec = 1 - p
         boss.actionState = "CHASE"
         boss.impactSkill = "EPICENTER_SURGE"
-        impT = floor((1 - p) * 18)
-        gx = 90 - 12 * slam
-        gy = -42 + 86 * slam
-        gRot = 0.40 - 0.62 * slam
-        gGrip = 0.98
-        gHeat = 1.0
-        wLean = 0.22 * (1 - p)
-        shrug = 6 * (1 - p)
-        sqX = 1.0 + 0.12 * (1 - p)
-        sqY = 1.0 - 0.11 * (1 - p)
-        coreOpen = 0.96
-        ox = sin(fc * 2.4) * (1 - p) * 2.2
+        impT = floor(dec * 18)
+        glx, gly, gll = -100 + 16 * slam, 8 + 34 * slam, 26 - 38 * slam
+        grx, gry, grl =  100 - 16 * slam, 8 + 34 * slam, 26 - 38 * slam
+        glrot, grrot = 0.44 - 0.64 * slam, -0.44 + 0.64 * slam
+        glPose, grPose = "FIST", "FIST"
+        glgrip, grgrip = 0.98, 0.98
+        glSpr, grSpr, glCurl, grCurl = 0.16, 0.16, 0.92, 0.92
+        glheat, grheat = 1.0, 1.0
+        glLagY, grLagY = -3.2 * dec, -3.2 * dec
+        wLean = 0.14 * dec
+        shrug = 4.5 * dec
+        sqX, sqY = 1.0 + 0.10 * dec, 1.0 - 0.09 * dec
+        coreOpen = 0.95
+        wFlare, wHeat = 0.46 - 0.52 * slam, 0.95 * dec + 0.35
+        spGap = 4.2 * dec
+        finLag = 3.0 * dec
+        cAng1, cAng2 = 0.34 * dec, 0.48 * dec
+        eyeOpen, eyeFlare, rimFl = 1.0, dec, dec * 0.75
+        ox = sin(fc * 2.4) * dec * 2.2
         extraRingP = p
         extraRingCol = { 243 / 255, 156 / 255, 18 / 255 }
       else
         local p = (cycle - 0.80) / 0.20
+        local inv = 1 - p
         boss.actionState = "CHASE"
-        gx = 78 + 2 * p
-        gy = 44 - 18 * p
-        gRot = -0.22 + 0.30 * p
-        gGrip = 0.98 - 0.78 * p
-        gHeat = 0.95 - 0.50 * p
-        wLean = 0.10 * p
-        coreOpen = 0.82 - 0.17 * p
+        glx, gly, gll = -84 + 6 * p, 42 - 12 * p, -12 + 8 * p
+        grx, gry, grl =  84,         42 - 20 * p, -12 + 22 * p
+        glrot, grrot = -0.20 + 0.30 * p, 0.20 - 0.34 * p
+        glgrip, grgrip = 0.98 - 0.80 * p, 0.98 - 0.62 * p
+        glheat, grheat = 0.95 - 0.65 * p, 0.95 - 0.57 * p
+        glPose = (p > 0.35) and "DORSAL" or "FIST"
+        grPose = (p > 0.35) and "PALM_UP" or "FIST"
+        glSpr, grSpr = 0.16 + 0.52 * p, 0.16 + 0.40 * p
+        glCurl, grCurl = 0.92 - 0.72 * p, 0.92 - 0.58 * p
+        wLean = 0.05 * p
+        coreOpen = 0.74 - 0.16 * p
+        wFlare = -0.06 * inv
+        spGap = 0.35 * p
+        cAng1, cAng2 = 0.08 * sin(t * 2.1) * p, 0.12 * sin(t * 2.1 - 0.5) * p
+        eyeOpen, eyeFlare = 0.86 - 0.08 * p, 0.22 * inv
       end
+
       boss.bodySquashX, boss.bodySquashY = sqX, sqY
       boss.bodyLean, boss.waistLean, boss.waistTwistX = wLean, wLean, wTwist
-      boss.hipSway = sin(t * 2.6) * 2.6
-      boss.shoulderShrug, boss.headTilt = shrug, wLean * 0.55
+      boss.hipSway = sway * 1.4
+      boss.shoulderShrug, boss.headTilt = shrug, wLean * 0.45
       boss.coreOpen, boss.impactTimer, boss.impactMaxTimer = coreOpen, impT, 18
-      _bossGauntletsLeft.x, _bossGauntletsLeft.y, _bossGauntletsLeft.lift, _bossGauntletsLeft.rot, _bossGauntletsLeft.grip, _bossGauntletsLeft.heat = -gx, gy, 0, gRot, gGrip, gHeat
-      _bossGauntletsRight.x, _bossGauntletsRight.y, _bossGauntletsRight.lift, _bossGauntletsRight.rot, _bossGauntletsRight.grip, _bossGauntletsRight.heat = gx, gy, 0, -gRot, gGrip, gHeat
+      boss.rimFlash = rimFl
+
+      if boss.wings then
+        for i = 1, 6 do
+          local w = boss.wings[i]
+          if w then
+            local tier = ((i - 1) % 3) + 1
+            w.flare = wFlare * (0.8 + tier * 0.15)
+            w.heat = wHeat
+            w.zDepth = 1.0
+          end
+        end
+      end
+      if boss.spine then
+        boss.spine.tier1X = sway * 0.8
+        boss.spine.tier2X = sway * 1.2
+        boss.spine.spireX = sway * 1.6
+        boss.spine.finialLagY = finLag
+        boss.spine.gap = spGap
+      end
+      if boss.chains then
+        local cl, cr = boss.chains.left, boss.chains.right
+        if cl then cl.ang1 = -cAng1; cl.ang2 = -cAng2; cl.slack = 0 end
+        if cr then cr.ang1 =  cAng1; cr.ang2 =  cAng2; cr.slack = 0 end
+      end
+      if boss.eye then
+        boss.eye.slitOpen = eyeOpen
+        boss.eye.lookX = 0.36
+        boss.eye.lookY = 0.10
+        boss.eye.flare = eyeFlare
+        boss.eye.crackGlow = (cycle >= 0.58 and cycle < 0.80) and (1 - (cycle - 0.58) / 0.22) * 0.5 or 0
+      end
+
+      _bossGauntletsLeft.x, _bossGauntletsLeft.y, _bossGauntletsLeft.lift = glx, gly, gll
+      _bossGauntletsLeft.rot, _bossGauntletsLeft.grip, _bossGauntletsLeft.heat = glrot, glgrip, glheat
+      _bossGauntletsLeft.pose, _bossGauntletsLeft.spread, _bossGauntletsLeft.curl = glPose, glSpr, glCurl
+      _bossGauntletsLeft.palmScale, _bossGauntletsLeft.wristLagX, _bossGauntletsLeft.wristLagY = 1.0, glLagX, glLagY
+      _bossGauntletsRight.x, _bossGauntletsRight.y, _bossGauntletsRight.lift = grx, gry, grl
+      _bossGauntletsRight.rot, _bossGauntletsRight.grip, _bossGauntletsRight.heat = grrot, grgrip, grheat
+      _bossGauntletsRight.pose, _bossGauntletsRight.spread, _bossGauntletsRight.curl = grPose, grSpr, grCurl
+      _bossGauntletsRight.palmScale, _bossGauntletsRight.wristLagX, _bossGauntletsRight.wristLagY = -1.0, grLagX, grLagY
       boss.gauntlets = _bossGauntlets
     elseif bId == 3 then
       bScale = sz / 206

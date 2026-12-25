@@ -38,7 +38,7 @@ local BEAM_LIGHT_FRACS = { 0.20, 0.46, 0.72, 0.96 }
 
 local BOSS_LIGHTS = {
   [1] = { 0.96, 0.24, 0.36, 290, 0.72 },
-  [2] = { 1.00, 0.52, 0.16, 310, 0.78 },
+  [2] = { 1.00, 0.68, 0.34, 295, 0.62 },
   [3] = { 0.26, 0.90, 0.96, 285, 0.72 },
   [4] = { 0.44, 0.76, 1.00, 320, 0.80 },
 }
@@ -347,21 +347,21 @@ local function collectLights(world, player, cam, fc)
       bInt = bInt + 0.10
     elseif bid == 2 then
       if boss.isVulnerable then
-        br, bg, bb = 0.82, 0.56, 0.34
-        bRad = bRad * 0.78
-        bInt = bInt * 0.45
+        br, bg, bb = 0.74, 0.72, 0.74
+        bRad = bRad * 0.76
+        bInt = bInt * 0.40
       elseif boss.actionState == "CHANNELING_CATACLYSM" then
-        br, bg, bb = 1.0, 0.42, 0.16
-        bRad = bRad * 1.38
-        bInt = min(1.0, bInt * 1.42)
+        br, bg, bb = 1.00, 0.46, 0.18
+        bRad = bRad * 1.40
+        bInt = min(1.0, bInt * 1.50)
       elseif boss.isPhase3 then
-        br, bg, bb = 1.0, 0.34, 0.16
-        bRad = bRad * 1.18
-        bInt = bInt * 1.28
+        br, bg, bb = 1.00, 0.34, 0.16
+        bRad = bRad * 1.20
+        bInt = bInt * 1.36
       elseif boss.isEnraged then
-        br, bg, bb = 1.0, 0.44, 0.14
-        bRad = bRad * 1.08
-        bInt = bInt * 1.15
+        br, bg, bb = 1.00, 0.52, 0.18
+        bRad = bRad * 1.10
+        bInt = bInt * 1.20
       end
     end
     local bp = 1.0 + sin(fc * 0.09) * 0.08
@@ -372,8 +372,11 @@ local function collectLights(world, player, cam, fc)
         for i = 1, #pillars do
           local pil = pillars[i]
           if pil and pil.x and pil.y then
-            local pInt = ((pil.resonateTimer or 0) > 0) and 0.56 or 0.34
-            pushLight(pil.x, pil.y, 86, 1.0, 0.50, 0.16, pInt)
+            if (pil.resonateTimer or 0) > 0 then
+              pushLight(pil.x, pil.y, 86, 1.00, 0.50, 0.18, 0.58)
+            else
+              pushLight(pil.x, pil.y, 86, 1.00, 0.64, 0.28, 0.30)
+            end
           end
         end
       end
