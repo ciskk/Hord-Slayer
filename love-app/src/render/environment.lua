@@ -121,6 +121,12 @@ function environment.transitionTo(newTheme, duration, cam, tFrame)
   end
 end
 
+function environment.advanceTransition(dt60)
+  if transitionProgress < 1 and (dt60 or 0) > 0 then
+    transitionProgress = math_min(1, transitionProgress + dt60 / math_max(1, transitionDuration))
+  end
+end
+
 function environment.reset(cam, tFrame)
   previousTheme = "CEMETERY"
   currentTheme = "CEMETERY"

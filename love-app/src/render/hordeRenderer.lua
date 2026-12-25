@@ -2295,7 +2295,8 @@ local function drawEnemyLiveAndOverlay(e)
   local fc = drawCtx.fc
   local mobAlpha = drawCtx.mobAlpha
   if e.isBoss then
-    bossRegistry.drawBoss(e, fc, world)
+    local bossFc = (e.actionState == "SPAWN_INTRO" and e.introAnimFrame) or fc
+    bossRegistry.drawBoss(e, bossFc, world)
     return
   end
   local emergeAlpha = getEmergeAlpha(e)

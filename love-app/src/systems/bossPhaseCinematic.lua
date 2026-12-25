@@ -9,7 +9,13 @@ local sin = math.sin
 local min = math.min
 local max = math.max
 local floor = math.floor
+local abs = math.abs
+local sqrt = math.sqrt
 local PI = math.pi
+local TAU = PI * 2
+
+M.SLOW_MO_SCALE = 0.15
+local spawnIntroDeps = nil
 
 local D_12_8 = { 12, 8 }
 local D_6_6 = { 6, 6 }
@@ -49,6 +55,218 @@ local SEQUENCES = {
 function M.isBossPhaseReady(boss, phase)
   if not boss then return true end
   return (boss.cinematicCompletedPhase or 1) >= phase
+end
+
+function M.setSpawnIntroDeps(deps)
+  spawnIntroDeps = deps
+end
+
+function M.isBossSpawnIntroActive(world)
+  local boss = world and world.currentBoss
+  return boss ~= nil and not boss.dead and boss.actionState == "SPAWN_INTRO"
+end
+
+local function updatePlayerSlowMoStasis(world, player, dt60, slowDt60, tFrameNow)
+  if not player then return end
+  player.iFrames = max(player.iFrames or 0, 60)
+  player.bossIFrames = max(player.bossIFrames or 0, 60)
+  if tFrameNow ~= nil then
+    player.tFrame = tFrameNow
+  end
+
+  local damp = 0.85 ^ dt60
+  local vx = (player.vx or 0) * damp
+  local vy = (player.vy or 0) * damp
+  local pushVx = (player.pushVx or 0) * damp
+  local pushVy = (player.pushVy or 0) * damp
+  if abs(vx) < 0.05 then vx = 0 end
+  if abs(vy) < 0.05 then vy = 0 end
+  if abs(pushVx) < 0.05 then pushVx = 0 end
+  if abs(pushVy) < 0.05 then pushVy = 0 end
+  player.vx, player.vy = vx, vy
+  player.pushVx, player.pushVy = pushVx, pushVy
+
+  if vx == 0 and vy == 0 then
+    player.isMoving = false
+    player.walkCycle = 0
+  else
+    player.x = (player.x or 0) + vx * slowDt60
+    player.y = (player.y or 0) + vy * slowDt60
+    player.walkCycle = (player.walkCycle or 0) + 0.22 * slowDt60
+  end
+
+  local ab = world and world.arenaBounds
+  if ab and ab.type == "circle" then
+    local acx = ab.cx or 0
+    local acy = ab.cy or 0
+    local maxR = (ab.radius or 620) - (player.radius or 14) - 2
+    local pdx = (player.x or 0) - acx
+    local pdy = (player.y or 0) - acy
+    local pDist = sqrt(pdx * pdx + pdy * pdy)
+    if pDist > maxR and pDist > 1e-4 then
+      player.x = acx + (pdx / pDist) * maxR
+      player.y = acy + (pdy / pDist) * maxR
+    end
+  end
+
+  if (player.orbitals or 0) > 0 then
+    local oSpd = player.evolvedOrbitals and 0.13 or 0.068
+    player.orbitalAngle = ((player.orbitalAngle or 0) + oSpd * slowDt60) % TAU
+  end
+  if (player.axeCount or 0) > 0 and (player.axeDrawTimer or 0) <= 0 then
+    local spin = (player.axeSpinSpeed or 0.085) * (((player.berserkTimer or 0) > 0) and 2.0 or 1.0)
+    player.axeAngle = ((player.axeAngle or 0) - spin * slowDt60) % TAU
+  end
+end
+
+function M.updateSpawnIntro(world, player, cam, dt60, audioMod, tFrameNow, depsOverride)
+  if not M.isBossSpawnIntroActive(world) then return false end
+  local boss = world.currentBoss
+  local deps = depsOverride or spawnIntroDeps or {}
+  local slowDt60 = dt60 * M.SLOW_MO_SCALE
+
+  boss.introAnimFrame = (boss.introAnimFrame or tFrameNow or 0) + dt60
+  world.frameCount = (world.frameCount or 0) + slowDt60
+
+  updatePlayerSlowMoStasis(world, player, dt60, slowDt60, tFrameNow)
+
+  if world.waveAnnouncement then
+    world.waveAnnouncement.timer = (world.waveAnnouncement.timer or 0) - dt60
+    if world.waveAnnouncement.timer <= 0 then
+      world.waveAnnouncement = nil
+    end
+  end
+
+  if deps.environment and deps.environment.advanceTransition then
+    deps.environment.advanceTransition(dt60 * (1.0 - M.SLOW_MO_SCALE))
+  end
+
+  if deps.bossRegistry and deps.bossRegistry.updateBoss then
+    deps.bossRegistry.updateBoss(world, player, boss, dt60, deps.combat, deps.bossHazards, audioMod, cam)
+  end
+
+  if deps.bossHazards then
+    if deps.bossHazards.update then
+      deps.bossHazards.update(world, player, dt60, deps.combat, audioMod, cam)
+    end
+    if deps.bossHazards.syncFollowingTelegraphs then
+      deps.bossHazards.syncFollowingTelegraphs(world)
+    end
+  end
+
+  if deps.fieldEffects and deps.fieldEffects.update then
+    deps.fieldEffects.update(world, player, slowDt60, deps.combat, deps.onEnemyKilled, audioMod)
+  end
+  if deps.projectiles and deps.projectiles.update then
+    deps.projectiles.update(world, player, slowDt60, deps.combat, deps.onEnemyKilled, nil, cam)
+  end
+  local rings = world.pulseRings
+  if rings then
+    for i = #rings, 1, -1 do
+      rings[i].life = (rings[i].life or 0) - slowDt60
+      if rings[i].life <= 0 then
+        table.remove(rings, i)
+      end
+    end
+  end
+  if deps.environment and deps.environment.updateBloodSplats then
+    deps.environment.updateBloodSplats(slowDt60 / 60)
+  end
+  if deps.groundCracks and deps.groundCracks.updateGroundCraters then
+    deps.groundCracks.updateGroundCraters(slowDt60)
+  end
+  if deps.barks and deps.barks.update then
+    deps.barks.update(world, dt60 / 60, cam, audioMod)
+  end
+
+  return true
+end
+
+function M.runSpawnIntroSlowMoUnitTest(worldMod, playerMod, spawner, cam, environment)
+  local ok, err = pcall(function()
+    local mockCam = {
+      x = -640, y = -360, viewW = 1280, viewH = 720, zoom = 1.0, baseZoom = 1.0,
+      camViewW = 1280, camViewH = 720,
+      cinematic = { isCinematic = false, returningToPlayer = false, letterboxProgress = 0 },
+      triggerShake = function() end,
+    }
+    for bossId = 1, 4 do
+      local w = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
+      playerMod.reset("KNIGHT")
+      local p = playerMod.player
+      p.vx = 4.2
+      p.vy = -2.5
+      p.pushVx = 10
+      p.pushVy = 0
+      p.isMoving = true
+      p.walkCycle = 1.2
+      p.orbitals = 2
+      p.axeCount = 2
+      p.axeDrawTimer = 0
+      p.orbitalAngle = 0
+      p.axeAngle = 0
+      local startOrb = p.orbitalAngle
+      local startAxe = p.axeAngle
+      w.particles = { { x = 0, y = 0, vx = 10, vy = 0, life = 100, maxLife = 100 } }
+      w.pulseRings = { { x = 0, y = 0, radius = 40, life = 32, maxLife = 32 } }
+      w.bullets = { { type = "HAMMER_SLAM", x = 0, y = 0, radius = 76, life = 22, maxLife = 22 } }
+      local startSec = w.seconds or 0
+      local startX, startY = p.x, p.y
+
+      local b = spawner.spawnBoss(w, p, bossId, nil, mockCam, spawnIntroDeps and spawnIntroDeps.combat)
+      assert(M.isBossSpawnIntroActive(w) == true, "Boss " .. bossId .. " must start in SPAWN_INTRO")
+      local startIntro = b.introTimer
+      local startAnim = 100
+
+      for f = 1, 60 do
+        assert(M.updateSpawnIntro(w, p, mockCam, 1.0, nil, startAnim + f - 1) == true, "updateSpawnIntro must return true for boss " .. bossId)
+      end
+
+      local dx, dy = p.x - startX, p.y - startY
+      local disp = sqrt(dx * dx + dy * dy)
+      assert(disp < 10, "Boss " .. bossId .. " player displacement too large during SPAWN_INTRO: " .. tostring(disp))
+      assert(p.vx == 0 and p.vy == 0 and p.pushVx == 0 and p.pushVy == 0, "Boss " .. bossId .. " player velocities did not damp to 0")
+      assert(p.isMoving == false and p.walkCycle == 0, "Boss " .. bossId .. " player did not halt walk state")
+      assert((p.iFrames or 0) >= 60 and (p.bossIFrames or 0) >= 60, "Boss " .. bossId .. " player not protected during SPAWN_INTRO")
+      assert(abs((w.frameCount or 0) - 60 * M.SLOW_MO_SCALE) < 1e-3, "Boss " .. bossId .. " world.frameCount not slowed to 0.15x")
+      assert(abs((startIntro - b.introTimer) - 60) < 1e-3, "Boss " .. bossId .. " introTimer did not advance at 1.0x")
+      assert(abs((b.introAnimFrame or 0) - (startAnim + 60)) < 1e-3, "Boss " .. bossId .. " introAnimFrame did not advance at 1.0x")
+      assert(w.particles[1] and abs(w.particles[1].life - 91) < 1e-3, "Boss " .. bossId .. " particle life did not decay at 0.15x")
+      assert(w.pulseRings[1] and abs(w.pulseRings[1].life - 23) < 1e-3, "Boss " .. bossId .. " pulseRing life did not decay at 0.15x")
+      assert(w.bullets[1] and abs(w.bullets[1].life - 13) < 1e-3, "Boss " .. bossId .. " HAMMER_SLAM life did not decay at 0.15x")
+      assert(p.orbitalAngle ~= startOrb and p.axeAngle ~= startAxe, "Boss " .. bossId .. " orbitals/axes did not slowly rotate")
+      local expectedOrb = (startOrb + 0.068 * 60 * M.SLOW_MO_SCALE) % TAU
+      local expectedAxe = (startAxe - 0.085 * 60 * M.SLOW_MO_SCALE) % TAU
+      assert(abs(p.orbitalAngle - expectedOrb) < 1e-3, "Boss " .. bossId .. " orbitalAngle rate mismatch")
+      assert(abs(p.axeAngle - expectedAxe) < 1e-3, "Boss " .. bossId .. " axeAngle rate mismatch")
+      assert((w.seconds or 0) == startSec, "Boss " .. bossId .. " match seconds advanced during SPAWN_INTRO")
+
+      local guard = 0
+      while b.actionState == "SPAWN_INTRO" and guard < 700 do
+        guard = guard + 1
+        M.updateSpawnIntro(w, p, mockCam, 1.0, nil, startAnim + 60 + guard)
+      end
+      assert(b.actionState ~= "SPAWN_INTRO", "Boss " .. bossId .. " remained stuck in SPAWN_INTRO")
+      local expectedState = (bossId == 4) and "IDLE" or "CHASE"
+      assert(b.actionState == expectedState, "Boss " .. bossId .. " expected state " .. expectedState .. ", got " .. tostring(b.actionState))
+      assert(b.isTargetable == true, "Boss " .. bossId .. " not targetable after SPAWN_INTRO")
+      assert(M.isBossSpawnIntroActive(w) == false, "Boss " .. bossId .. " spawn intro predicate stayed true")
+    end
+
+    -- Verify environment crossfade finishes in 85 frames when combining 0.15x tFrame + 0.85x advanceTransition
+    environment.setThemeImmediate("CEMETERY")
+    environment.transitionTo("VAMPIRE", 85, mockCam, 0)
+    for _ = 1, 85 do
+      environment.advanceTransition(1.0 - M.SLOW_MO_SCALE)
+      environment.advanceTransition(M.SLOW_MO_SCALE)
+    end
+    local _, curTheme, prog = environment.getTransitionState()
+    assert(curTheme == "VAMPIRE" and abs(prog - 1.0) < 1e-4, "Biome crossfade did not complete in 85 frames: " .. tostring(prog))
+  end)
+  playerMod.reset("KNIGHT")
+  environment.setThemeImmediate("CEMETERY")
+  if not ok then print("[UNIT BOSS_SPAWN_INTRO_SLOWMO ERR]", tostring(err)) end
+  return ok
 end
 
 function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)

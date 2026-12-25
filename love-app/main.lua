@@ -129,6 +129,18 @@ local function onEnemyKilled(w, p, e, audioMod)
   enemyLifecycle.onEnemyDeath(w, p, e, audioMod, worldMod, cam)
 end
 
+bossPhaseCinematic.setSpawnIntroDeps({
+  bossRegistry = bossRegistry,
+  combat = combat,
+  bossHazards = bossHazards,
+  fieldEffects = fieldEffects,
+  projectiles = projectiles,
+  environment = environment,
+  groundCracks = groundCracks,
+  barks = barks,
+  onEnemyKilled = onEnemyKilled,
+})
+
 local function loadFonts()
   local pCinzel = "assets/fonts/Cinzel-Bold.ttf"
   local pDecoBold = "assets/fonts/CinzelDecorative-Bold.ttf"
@@ -4979,9 +4991,16 @@ local function stepWorldSimulation(dt60, qaAutoPick)
   -- Phase 3 Slow-Mo Metamorphosis Gate
   if bossPhaseCinematic.update(world, p, cam, dt60, audioMod, combat, bossHazards) then
     barks.update(world, dt60 / 60, cam, audioMod)
-    tFrame = tFrame - dt60 + dt60 * 0.15
-    fieldEffects.update(world, p, dt60 * 0.15, combat, onEnemyKilled, audioMod)
-    return
+    fieldEffects.update(world, p, dt60 * bossPhaseCinematic.SLOW_MO_SCALE, combat, onEnemyKilled, audioMod)
+    return "slowmo"
+  end
+
+  if bossPhaseCinematic.isBossSpawnIntroActive(world) then
+    if environment.getTheme() ~= world.arenaTheme then
+      syncEnvironmentTheme(world.arenaTheme, qa.isActive())
+    end
+    bossPhaseCinematic.updateSpawnIntro(world, p, cam, dt60, audioMod, tFrame)
+    return "slowmo"
   end
 
   if (world.postScreenSlowMoTimer or 0) > 0 then
@@ -4993,8 +5012,6 @@ local function stepWorldSimulation(dt60, qaAutoPick)
     world.freezeTimer = math_max(0, world.freezeTimer - dt60)
   end
 
-  world.frameCount = (world.frameCount or 0) + dt60
-
   local prevWave = world.waveLevel or 1
   waves.update(world, worldMod, spawner, p, dt60, audioMod, cam)
   if (world.waveLevel or 1) > prevWave then
@@ -5003,6 +5020,13 @@ local function stepWorldSimulation(dt60, qaAutoPick)
   if environment.getTheme() ~= world.arenaTheme then
     syncEnvironmentTheme(world.arenaTheme, qa.isActive())
   end
+
+  if bossPhaseCinematic.isBossSpawnIntroActive(world) then
+    bossPhaseCinematic.updateSpawnIntro(world, p, cam, dt60, audioMod, tFrame)
+    return "slowmo"
+  end
+
+  world.frameCount = (world.frameCount or 0) + dt60
 
   local isChannelHeld = (not qa.isActive()) and (love.keyboard.isDown("f") or mobileAltarHolding or (altarTouchId ~= nil))
   worldEvents.update(world, p, dt60, combat, audioMod, cam, isChannelHeld)
@@ -5908,6 +5932,7 @@ function love.load(args)
     unitChecks.kael_ult_parity = runKaelUltParityUnitTest()
     unitChecks.boss_bark_redesign_and_timing = runBossBarkRedesignAndTimingUnitTest()
     unitChecks.desert_cactus_hazards = runDesertCactusHazardUnitTest()
+    unitChecks.boss_spawn_intro_slowmo = require("src.systems.bossPhaseCinematic").runSpawnIntroSlowMoUnitTest(worldMod, playerMod, spawner, cam, environment)
     unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
     unitChecks.phase5_dynamic_lighting = ls.runUnitTest(worldPipeline, graphicsQuality, postfx)
     unitChecks.phase6_cinematic_fx = cfx.runUnitTest(worldPipeline, graphicsQuality, postfx)
@@ -5927,7 +5952,7 @@ function love.load(args)
 
   input.setSkillCallback(function(opts)
     opts = opts or {}
-    if world and uiScreen == "PLAYING" and not world.isPaused and not world.isLevelUpOpen and not world.chestModal and not world.isGameOver and not world.victoryOverlay and not world.isVictory and not deathAnimation.isActive(world) and not devConsoleModal.isOpen() and not cam.matchIntro.active and not cam.cinematic.isCinematic and not world.phaseCinematic then
+    if world and uiScreen == "PLAYING" and not world.isPaused and not world.isLevelUpOpen and not world.chestModal and not world.isGameOver and not world.victoryOverlay and not world.isVictory and not deathAnimation.isActive(world) and not devConsoleModal.isOpen() and not cam.matchIntro.active and not cam.cinematic.isCinematic and not world.phaseCinematic and not (world.currentBoss and not world.currentBoss.dead and world.currentBoss.actionState == "SPAWN_INTRO") then
       if playerMod.triggerSkill({ cursorX = opts.cursorX, cursorY = opts.cursorY, ignoreCursor = opts.ignoreCursor }, cam, input, activeAudio(), world.bullets, world.enemies) then
         hud.triggerUltBurst(world, playerMod.player and playerMod.player.characterKey)
       end
@@ -6204,6 +6229,7 @@ function love.load(args)
       and (unitChecks.kael_ult_parity == true)
       and (unitChecks.boss_bark_redesign_and_timing == true)
       and (unitChecks.desert_cactus_hazards == true)
+      and (unitChecks.boss_spawn_intro_slowmo == true)
       and (unitChecks.phase4_silhouette_shadows == true)
       and (unitChecks.phase5_dynamic_lighting == true)
       and (unitChecks.phase6_cinematic_fx == true)
@@ -6273,6 +6299,7 @@ function love.load(args)
       kael_ult_parity = unitChecks.kael_ult_parity,
       boss_bark_redesign_and_timing = unitChecks.boss_bark_redesign_and_timing,
       desert_cactus_hazards = unitChecks.desert_cactus_hazards,
+      boss_spawn_intro_slowmo = unitChecks.boss_spawn_intro_slowmo,
       phase4_silhouette_shadows = unitChecks.phase4_silhouette_shadows,
       phase5_dynamic_lighting = unitChecks.phase5_dynamic_lighting,
       phase6_cinematic_fx = unitChecks.phase6_cinematic_fx,
@@ -6388,8 +6415,17 @@ function love.update(dt)
   local simSpeed = (not qa.isActive()) and (devTools.getGameSpeed() or 1.0) or 1.0
   local subSteps = (simSpeed > 1.5) and math.ceil(simSpeed) or 1
   local stepDt60 = (dt60 * simSpeed) / subSteps
+  local simSlowMo = false
   for _ = 1, subSteps do
-    stepWorldSimulation(stepDt60, autoPick)
+    if stepWorldSimulation(stepDt60, autoPick) == "slowmo" then
+      simSlowMo = true
+    end
+  end
+  if simSlowMo then
+    tFrame = tFrame - dt60 + dt60 * bossPhaseCinematic.SLOW_MO_SCALE
+    if playerMod.player then
+      playerMod.player.tFrame = tFrame
+    end
   end
 
   hud.update(world, playerMod.player, clampedDt, activeAudio())
@@ -6651,7 +6687,7 @@ local function drawGameplayHudAndModals(w, h, hudAlpha)
         end
       end,
       onUltTap = function()
-        if world and not world.isPaused and not world.isLevelUpOpen and not world.chestModal and not world.isGameOver and not world.victoryOverlay and not world.isVictory and not deathAnimation.isActive(world) and not devConsoleModal.isOpen() and not cam.matchIntro.active and not cam.cinematic.isCinematic and not world.phaseCinematic then
+        if world and not world.isPaused and not world.isLevelUpOpen and not world.chestModal and not world.isGameOver and not world.victoryOverlay and not world.isVictory and not deathAnimation.isActive(world) and not devConsoleModal.isOpen() and not cam.matchIntro.active and not cam.cinematic.isCinematic and not world.phaseCinematic and not bossPhaseCinematic.isBossSpawnIntroActive(world) then
           if playerMod.triggerSkill({ ignoreCursor = true }, cam, input, activeAudio(), world.bullets, world.enemies) then
             hud.triggerUltBurst(world, playerMod.player and playerMod.player.characterKey)
           end
@@ -6668,7 +6704,8 @@ local function drawGameplayHudAndModals(w, h, hudAlpha)
       pickupsRenderer.drawScreenRadar(world, playerMod.player, cam, w, h, tFrame)
       bloodAltarRenderer.drawScreenHudAndRadar(world, cam, fonts, w, h, isMobile)
       if world.currentBoss then
-        bossRegistry.drawBossTitleBanner(world.currentBoss, fonts, w, h, tFrame)
+        local bannerFc = (world.currentBoss.actionState == "SPAWN_INTRO" and world.currentBoss.introAnimFrame) or tFrame
+        bossRegistry.drawBossTitleBanner(world.currentBoss, fonts, w, h, bannerFc)
       end
       bossRegistry.drawWaveAnnouncement(world, w, h)
       barks.draw(world, fonts, w, isMobile, h, cam)
