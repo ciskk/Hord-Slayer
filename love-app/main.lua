@@ -3042,6 +3042,8 @@ local function runUnitAssertions()
         and type(parts.drawWingsAndChainsPass) == "function",
         "Intro Fase 2 BODY_PARTS binding missing")
       assert(r2.BODY_PARTS == parts, "Intro Fase 2 BODY_PARTS identity mismatch")
+      assert(type(i2.draw) == "function", "Intro Fase 3 draw missing")
+      assert(m2i.SHARED.introCalderaDyn == nil, "introCalderaDyn should be removed")
       local fStates = {
         { tear = 0.4, open = 0.0, heat = 0.4 },
         { tear = 1.0, open = 0.25, leftBias = 0.3, heat = 0.8, handCrackL = 0.9 },
@@ -3144,13 +3146,26 @@ local function runUnitAssertions()
         end
       end
 
-      -- SPAWN_INTRO Acts 3-4 (hand materialization, windup, slam, hold w/ flashes, settle)
-      for _, it in ipairs({ 110, 70, 50, 32, 18, 5 }) do
-        am.draw({
-          bossId = 2, x = 0, y = 0, radius = 48, facing = 1,
-          actionState = "SPAWN_INTRO", introTimer = it, introDuration = 300,
-          orbitals = { { active = true, hp = 4800, maxHp = 4800, angle = 0.5, dist = 114, radius = 17 } },
-        }, 45, nil)
+      -- SPAWN_INTRO 5-act full sweep (18 progress points x 2 facings, with and without orbitals)
+      local introProgs = { 0.00, 0.09, 0.18, 0.22, 0.28, 0.34, 0.40, 0.44, 0.49, 0.56, 0.64, 0.69, 0.73, 0.79, 0.85, 0.90, 0.96, 1.00 }
+      local testOrbs = {
+        { active = true, hp = 4800, maxHp = 4800, angle = 0.4, dist = 114, radius = 17 },
+        { active = true, hp = 4800, maxHp = 4800, angle = 2.5, dist = 114, radius = 17 },
+        { active = true, hp = 4800, maxHp = 4800, angle = 4.6, dist = 114, radius = 17 },
+      }
+      for _, fDir in ipairs({ 1, -1 }) do
+        for _, pr in ipairs(introProgs) do
+          local it = 300 * (1 - pr)
+          am.draw({
+            bossId = 2, x = 0, y = 0, radius = 48, facing = fDir,
+            actionState = "SPAWN_INTRO", introTimer = it, introDuration = 300,
+            orbitals = (pr >= 0.74) and testOrbs or {},
+          }, 45, nil)
+          am.draw({
+            bossId = 2, x = 0, y = 0, radius = 48, facing = fDir,
+            actionState = "SPAWN_INTRO", introTimer = it, introDuration = 300,
+          }, 45, nil)
+        end
       end
 
       -- bossPhaseCinematic morphProgress sweep for P2 and P3
@@ -8328,364 +8343,363 @@ function love.draw()
       vg.reset()
       widgets.endFrame(); qa.afterDraw(); return
     elseif qaScene == "phase_v14_boss2_qa" then
-      local C = theme.C
-      local hw, hh = w * 0.5, h * 0.5
-      love.graphics.clear(0.02, 0.015, 0.03, 1)
-      environment.setThemeImmediate("MONOLITH")
-      environment.clearBloodSplats()
-      local am = bossRegistry.getBossModule(2)
+      do
+        local C = theme.C
+        local hw, hh = w * 0.5, h * 0.5
+        local am = bossRegistry.getBossModule(2)
+        local cache = qa._v14Boss2Cache
+        if not cache then
+          environment.setThemeImmediate("MONOLITH")
+          environment.clearBloodSplats()
 
-      local function drawV14Panel(ox, oy, qW, qH, viewW, viewH, drawFn)
-        local qCam = { x = -viewW * 0.5, y = -viewH * 0.5, camViewW = viewW, camViewH = viewH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
-        love.graphics.push("all")
-        love.graphics.setScissor(ox, oy, qW, qH)
-        love.graphics.translate(ox, oy)
-        love.graphics.push()
-        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
-        love.graphics.translate(-qCam.x, -qCam.y)
-        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
-        drawFn(qCam)
-        love.graphics.pop()
-        love.graphics.pop()
-      end
+          local function makeOrbs(cnt, hpFrac, flashIdx)
+            local arr = {}
+            for i = 1, cnt do
+              local a = ((i - 1) / cnt) * TAU + 0.4
+              arr[i] = { active = true, hp = math_floor(4800 * hpFrac), maxHp = 4800, angle = a, dist = 114, radius = 17, hitFlash = (flashIdx == i) and 5 or 0 }
+            end
+            return arr
+          end
 
-      local function makeOrbs(cnt, hpFrac, flashIdx)
-        local arr = {}
-        for i = 1, cnt do
-          local a = ((i - 1) / cnt) * TAU + 0.4
-          arr[i] = { active = true, hp = math_floor(4800 * hpFrac), maxHp = 4800, angle = a, dist = 114, radius = 17, hitFlash = (flashIdx == i) and 5 or 0 }
-        end
-        return arr
-      end
+          local function makeWings(flareL, flareR, dist, elev, spinMix, heat, orbitOff)
+            local arr = {}
+            local baseOff = orbitOff or 0
+            for i = 1, 6 do
+              local isLeft = (i % 2 == 1)
+              local oAng = (i - 1) * (TAU / 6) + baseOff
+              arr[i] = {
+                side = isLeft and -1 or 1,
+                tier = math.ceil(i / 2),
+                flare = isLeft and flareL or flareR,
+                dist = dist,
+                elev = elev,
+                spinMix = spinMix,
+                orbitAng = oAng,
+                zDepth = (spinMix > 0.55) and math.sin(oAng) or 1.0,
+                heat = heat,
+                shudder = 0,
+              }
+            end
+            return arr
+          end
 
-      local function makeWings(flareL, flareR, dist, elev, spinMix, heat, orbitOff)
-        local arr = {}
-        local baseOff = orbitOff or 0
-        for i = 1, 6 do
-          local isLeft = (i % 2 == 1)
-          local oAng = (i - 1) * (TAU / 6) + baseOff
-          arr[i] = {
-            side = isLeft and -1 or 1,
-            tier = math.ceil(i / 2),
-            flare = isLeft and flareL or flareR,
-            dist = dist,
-            elev = elev,
-            spinMix = spinMix,
-            orbitAng = oAng,
-            zDepth = (spinMix > 0.55) and math.sin(oAng) or 1.0,
-            heat = heat,
-            shudder = 0,
+          cache = {
+            fullCam = { x = -w * 0.5, y = -h * 0.5, camViewW = w, camViewH = h, viewW = w, viewH = h, baseZoom = 1, zoom = 1 },
+            dummyPlayer = { x = 0, y = 0, radius = 14 },
+            q1Acts = {
+              { bossId = 2, x = -395, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer = 264, introDuration = 300, orbitals = {} },
+              { bossId = 2, x = -145, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer = 165, introDuration = 300, orbitals = {} },
+              { bossId = 2, x =  125, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer =  84, introDuration = 300, orbitals = {} },
+              { bossId = 2, x =  390, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer =  33, introDuration = 300, orbitals = makeOrbs(3, 1.0, nil) },
+            },
+            q2Bosses = {
+              {
+                bossId = 2, x = -380, y = 20, radius = 48, facing = 1, actionState = "CHASE", floatBob = 0,
+                waistLean = 0.11, bodyLean = 0.11, waistTwistX = 3.0,
+                gauntlets = {
+                  left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.28, pose = "DORSAL",  spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
+                  right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.42, heat = 0.42, pose = "PALM_UP", spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+                },
+                eye = { slitOpen = 0.72, lookX = 0.8, lookY = 0.1, flare = 0.15, crackGlow = 0 },
+                orbitals = makeOrbs(3, 0.85, 2),
+                thermalVents = { { x = -380 - 78, y = 20 + 78, radius = 32, active = true, pulsePhase = 0.2 } },
+              },
+              {
+                bossId = 2, x = -125, y = 20, radius = 48, facing = -1, actionState = "WINDUP_SLAM",
+                actionTimer = 18, maxActionTimer = 52, aimAngle = math.pi * 0.65, aimLocked = true,
+                phase = 2, isEnraged = true, hasTransitionedP2 = true, floatBob = 0,
+                impactHand = -1, waistLean = -0.20, bodyLean = -0.20, waistTwistX = -8, shoulderShrug = -8, chestSplit = 1.0,
+                gauntlets = {
+                  left  = { x = -78, y = 22, lift = 10, rot =  0.24, grip = 0.72, heat = 0.55, pose = "DORSAL", spread = 0.52, curl = 0.38, palmScale = 1.0, wristLagX =  1.0, wristLagY = 1.0 },
+                  right = { x = 104, y =  6, lift = 32, rot = -0.32, grip = 0.95, heat = 0.95, pose = "FIST",   spread = 0.12, curl = 0.92, palmScale = 1.0, wristLagX = -1.5, wristLagY = 3.2 },
+                },
+                wings = makeWings(0.14, -0.18, 3, 0, 0, 0.65),
+                spine = { gap = 4.8, tier1X = -2.4, tier2X = -1.0, spireX = -0.8, finialLagY = 0.8, cavityHeat = 0.65 },
+                eye = { slitOpen = 0.92, lookX = 0.85, lookY = 0.15, flare = 0.65, crackGlow = 0 },
+              },
+              {
+                bossId = 2, x = 135, y = 20, radius = 48, facing = -1, actionState = "RECOVERY", isVulnerable = true, floatBob = 0,
+                waistLean = 0.18, bodyLean = 0.18, shoulderShrug = 9, bodyDropY = 20, headTilt = 0.22,
+                gauntlets = {
+                  left  = { x = -86, y = 40, lift = -16, rot = -0.38, grip = 0.48, heat = 0.0, pose = "LIMP", spread = 0.36, curl = 0.46, palmScale = 1.0, wristLagX = 0, wristLagY = -2.0 },
+                  right = { x =  86, y = 40, lift = -16, rot =  0.38, grip = 0.48, heat = 0.0, pose = "LIMP", spread = 0.36, curl = 0.46, palmScale = 1.0, wristLagX = 0, wristLagY = -2.0 },
+                },
+                wings = makeWings(-0.45, -0.45, -4, 18, 0, 0.0),
+                spine = { gap = -1.8, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 2.0, cavityHeat = 0 },
+                chains = { left = { ang1 = -0.06, ang2 = -0.08, slack = 1.0 }, right = { ang1 = 0.06, ang2 = 0.08, slack = 1.0 } },
+                eye = { slitOpen = 0.45, lookX = 0, lookY = 0.3, flare = 0, crackGlow = 0 },
+              },
+              {
+                bossId = 2, x = 385, y = 20, radius = 48, facing = -1, actionState = "CHASE",
+                phase = 3, isEnraged = true, isPhase3 = true, floatBob = 0,
+                waistLean = 0.11, bodyLean = 0.11, waistTwistX = 3.0, chestSplit = 1.8,
+                gauntlets = {
+                  left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.90, pose = "DORSAL",  spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
+                  right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.42, heat = 1.0,  pose = "PALM_UP", spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+                },
+                wings = makeWings(0.34, 0.34, 7, 0, 0, 0.95),
+                spine = { gap = 6.0, tier1X = 1.0, tier2X = -0.9, spireX = -1.4, finialLagY = 0, cavityHeat = 0.95 },
+                eye = { slitOpen = 0.95, lookX = 0.85, lookY = 0.10, flare = 0.35, crackGlow = 1.0 },
+                orbitals = makeOrbs(4, 0.6, nil),
+              },
+            },
+            q3Bosses = {
+              {
+                bossId = 2, x = -315, y = 18, radius = 48, facing = 1, actionState = "WINDUP_SALVO",
+                actionTimer = 18, maxActionTimer = 60, aimAngle = -0.18, floatBob = 0,
+                waistLean = 0.06, bodyLean = 0.06, shoulderShrug = -3,
+                gauntlets = {
+                  left  = { x = -90, y = 16, lift = 6, rot = -0.18, grip = 0.35, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX =  1.5, wristLagY = 0 },
+                  right = { x =  90, y = 16, lift = 6, rot =  0.18, grip = 0.35, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = -1.5, wristLagY = 0 },
+                },
+                wings = makeWings(0.22, 0.22, 6, 0, 0, 0.95),
+                spine = { gap = 1.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0, cavityHeat = 0.55 },
+                eye = { slitOpen = 0.92, lookX = 0.90, lookY = -0.18, flare = 0.65, crackGlow = 0 },
+              },
+              {
+                bossId = 2, x = 15, y = 18, radius = 48, facing = -1, actionState = "WINDUP_CROSS_FISSURE",
+                actionTimer = 22, maxActionTimer = 52, crossTargetX = 15, crossTargetY = 30, aimAngle = 0,
+                phase = 2, isEnraged = true, floatBob = 0,
+                waistLean = -0.12, bodyLean = -0.12, shoulderShrug = -8, chestSplit = 1.0,
+                gauntlets = {
+                  left  = { x = -98, y = 14, lift = 20, rot = -0.24, grip = 0.65, heat = 0.92, pose = "PALM_UP", spread = 0.74, curl = 0.28, palmScale = -1.0, wristLagX =  1.8, wristLagY = 2.0 },
+                  right = { x =  98, y = 14, lift = 20, rot =  0.24, grip = 0.65, heat = 0.92, pose = "PALM_UP", spread = 0.74, curl = 0.28, palmScale = -1.0, wristLagX = -1.8, wristLagY = 2.0 },
+                },
+                wings = makeWings(0.26, 0.26, 3, -4, 0, 0.65),
+                spine = { gap = 4.8, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.5, cavityHeat = 0.65 },
+                eye = { slitOpen = 0.92, lookX = 0.80, lookY = 0.10, flare = 0.65, crackGlow = 0 },
+              },
+              {
+                bossId = 2, x = 325, y = 18, radius = 48, facing = -1, actionState = "WINDUP_EPICENTER",
+                actionTimer = 22, maxActionTimer = 60, floatBob = 0,
+                waistLean = -0.14, bodyLean = -0.14, shoulderShrug = -10,
+                gauntlets = {
+                  left  = { x = -104, y = 4, lift = 30, rot =  0.24, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX =  1.8, wristLagY = 3.2 },
+                  right = { x =  104, y = 4, lift = 30, rot = -0.24, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX = -1.8, wristLagY = 3.2 },
+                },
+                wings = makeWings(-0.12, -0.12, 0, -10, 0, 0.65),
+                spine = { gap = 1.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = -1.0, cavityHeat = 0.50 },
+                eye = { slitOpen = 0.92, lookX = 0, lookY = 0.20, flare = 0.65, crackGlow = 0 },
+              },
+            },
+            q3DemoWorld = {
+              enemyBullets = {
+                { x = -220, y = 2, vx = 6.0, vy = -1.1, angle = -0.18, radius = 7.5, bulletType = "BASALT_LANCE" },
+                { x = -175, y = -8, vx = 6.0, vy = -1.1, angle = -0.18, radius = 7.5, bulletType = "BASALT_LANCE" },
+                { x = -132, y = -16, vx = 6.0, vy = -1.1, angle = -0.18, radius = 7.5, bulletType = "BASALT_LANCE" },
+              },
+              bossTelegraphs = {}, bossShockwaves = {}, bossProjectiles = {}, persistentAreas = {},
+            },
+            q4Bosses = {
+              {
+                bossId = 2, x = -355, y = 16, radius = 48, facing = 1, actionState = "WINDUP_CHARGE",
+                actionTimer = 25, maxActionTimer = 60, aimAngle = 0, floatBob = 0,
+                waistLean = -0.15, bodyLean = -0.15, shoulderShrug = -6,
+                charge = { startX = -355, startY = 16, endX = -85, endY = 16, elapsed = 0, duration = 30, angle = 0 },
+                gauntlets = {
+                  left  = { x = -80, y = 20, lift = 18, rot =  0.52, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX = -2.2, wristLagY = 1.5 },
+                  right = { x =  80, y = 20, lift = 18, rot = -0.52, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX = -2.2, wristLagY = 1.5 },
+                },
+                wings = makeWings(-0.34, -0.34, -4, 0, 0, 0.55),
+                spine = { gap = 1.4, tier1X = -1.5, tier2X = -1.5, spireX = -1.5, finialLagY = 0, cavityHeat = 0.55 },
+                chains = { left = { ang1 = -0.24, ang2 = -0.32, slack = 0 }, right = { ang1 = -0.24, ang2 = -0.32, slack = 0 } },
+                eye = { slitOpen = 0.92, lookX = 0.95, lookY = 0, flare = 0.65, crackGlow = 0 },
+              },
+              {
+                bossId = 2, x = 40, y = 16, radius = 48, facing = -1, actionState = "PROPAGATING_SURGE",
+                actionTimer = 20, maxActionTimer = 41, phase = 2, isEnraged = true, floatBob = 0,
+                waistLean = 0.16, bodyLean = 0.16, shoulderShrug = 5, chestSplit = 1.0,
+                gauntlets = {
+                  left  = { x = -86, y = 38, lift = -6, rot = -0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX =  1.5, wristLagY = -2.0 },
+                  right = { x =  86, y = 38, lift = -6, rot =  0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX = -1.5, wristLagY = -2.0 },
+                },
+                wings = makeWings(0.48, 0.48, 10, 0, 0, 0.65),
+                spine = { gap = 3.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.8, cavityHeat = 0.65 },
+                chains = { left = { ang1 = -0.14, ang2 = -0.18, slack = 0 }, right = { ang1 = 0.14, ang2 = 0.18, slack = 0 } },
+                eye = { slitOpen = 0.75, lookX = 0.75, lookY = 0.15, flare = 0.50, crackGlow = 0 },
+                orbitals = makeOrbs(4, 0.9, nil),
+              },
+              {
+                bossId = 2, x = 355, y = 16, radius = 48, facing = -1, actionState = "WINDUP_WHIRL",
+                actionTimer = 20, maxActionTimer = 60, floatBob = 0,
+                waistLean = 0.06, bodyLean = 0.06, waistTwistX = 5, shoulderShrug = -4,
+                gauntlets = {
+                  left  = { x = -98, y = 14, lift = 18, rot = -0.10, grip = 0.0, heat = 0.90, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX =  2.0, wristLagY = -1.5 },
+                  right = { x =  98, y = 14, lift =  2, rot =  0.10, grip = 0.0, heat = 0.90, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = -2.0, wristLagY =  1.5 },
+                },
+                wings = makeWings(0.0, 0.0, 24, 0, 0.72, 0.92, 0.45),
+                spine = { gap = 1.4, tier1X = 1.8, tier2X = 1.0, spireX = 0, finialLagY = 0, cavityHeat = 0.60 },
+                chains = { left = { ang1 = -0.28, ang2 = -0.38, slack = 0 }, right = { ang1 = 0.28, ang2 = 0.38, slack = 0 } },
+                eye = { slitOpen = 0.92, lookX = 0.40, lookY = 0.10, flare = 0.65, crackGlow = 0 },
+              },
+            },
+            badges = {
+              { x = 10, y = 10, lbl = "SPAWN_INTRO 5 ATOS (RASGO / 2 MÃOS / IÇAMENTO / RUGIDO)" },
+              { x = hw + 10, y = 10, lbl = "P1 LITOCISTOS+VENT | P2 SLAM LOCKED | VULN | P3 FUSÃO" },
+              { x = 10, y = hh + 10, lbl = "WINDUP_SALVO+BASALT_LANCE | CROSS_FISSURE X | EPICENTER" },
+              { x = hw + 10, y = hh + 10, lbl = "TECTONIC_CHARGE >>> | PROPAGATING_SURGE | WINDUP_WHIRL" },
+            },
           }
+          qa._v14Boss2Cache = cache
         end
-        return arr
-      end
 
-      -- Q1 (TL): 4-Act SPAWN_INTRO progression
-      drawV14Panel(2, 2, hw - 4, hh - 4, 860, 484, function()
-        local acts = {
-          { x = -305, t = 265 },
-          { x = -105, t = 185 },
-          { x = 95,   t = 100, orbs = makeOrbs(3, 1.0, nil) },
-          { x = 295,  t = 10,  orbs = makeOrbs(3, 1.0, nil) },
-        }
-        for _, a in ipairs(acts) do
-          am.draw({ bossId = 2, x = a.x, y = 26, radius = 48, facing = -1, actionState = "SPAWN_INTRO", introTimer = a.t, introDuration = 300, orbitals = a.orbs or {} }, 45, nil)
+        -- Cache static MONOLITH background once into an offscreen canvas (all 14 bosses still draw live)
+        if (not cache.bgCanvas) or cache.bgW ~= w or cache.bgH ~= h then
+          if cache.bgCanvas then cache.bgCanvas:release() end
+          cache.bgCanvas = love.graphics.newCanvas(w, h)
+          cache.bgW, cache.bgH = w, h
+          local prevCanvas = love.graphics.getCanvas()
+          love.graphics.setCanvas(cache.bgCanvas)
+          love.graphics.clear(0.02, 0.015, 0.03, 1)
+          love.graphics.push()
+          love.graphics.translate(hw, hh)
+          environment.render(cache.fullCam, 45, cache.dummyPlayer, nil)
+          love.graphics.pop()
+          love.graphics.setCanvas(prevCanvas)
         end
-      end)
 
-      -- Q2 (TR): P1 Normal + Litocistos + Thermal Vent | P2 WINDUP_SLAM aimed | RECOVERY | P3 Critical
-      drawV14Panel(hw + 2, 2, hw - 4, hh - 4, 1040, 585, function()
-        am.draw({
-          bossId = 2, x = -380, y = 20, radius = 48, facing = 1, actionState = "CHASE", floatBob = 0,
-          waistLean = 0.11, bodyLean = 0.11, waistTwistX = 3.0,
-          gauntlets = {
-            left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.28, pose = "DORSAL",  spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
-            right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.42, heat = 0.42, pose = "PALM_UP", spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
-          },
-          eye = { slitOpen = 0.72, lookX = 0.8, lookY = 0.1, flare = 0.15, crackGlow = 0 },
-          orbitals = makeOrbs(3, 0.85, 2),
-          thermalVents = { { x = -380 - 78, y = 20 + 78, radius = 32, active = true, pulsePhase = 0.2 } },
-        }, 45, nil)
-        am.draw({
-          bossId = 2, x = -125, y = 20, radius = 48, facing = -1, actionState = "WINDUP_SLAM",
-          actionTimer = 18, maxActionTimer = 52, aimAngle = math.pi * 0.65, aimLocked = true,
-          phase = 2, isEnraged = true, hasTransitionedP2 = true, floatBob = 0,
-          impactHand = -1, waistLean = -0.20, bodyLean = -0.20, waistTwistX = -8, shoulderShrug = -8, chestSplit = 1.0,
-          gauntlets = {
-            left  = { x = -78, y = 22, lift = 10, rot =  0.24, grip = 0.72, heat = 0.55, pose = "DORSAL", spread = 0.52, curl = 0.38, palmScale = 1.0, wristLagX =  1.0, wristLagY = 1.0 },
-            right = { x = 104, y =  6, lift = 32, rot = -0.32, grip = 0.95, heat = 0.95, pose = "FIST",   spread = 0.12, curl = 0.92, palmScale = 1.0, wristLagX = -1.5, wristLagY = 3.2 },
-          },
-          wings = makeWings(0.14, -0.18, 3, 0, 0, 0.65),
-          spine = { gap = 4.8, tier1X = -2.4, tier2X = -1.0, spireX = -0.8, finialLagY = 0.8, cavityHeat = 0.65 },
-          eye = { slitOpen = 0.92, lookX = 0.85, lookY = 0.15, flare = 0.65, crackGlow = 0 },
-        }, 45, nil)
-        am.draw({
-          bossId = 2, x = 135, y = 20, radius = 48, facing = -1, actionState = "RECOVERY", isVulnerable = true, floatBob = 0,
-          waistLean = 0.18, bodyLean = 0.18, shoulderShrug = 9, bodyDropY = 20, headTilt = 0.22,
-          gauntlets = {
-            left  = { x = -86, y = 40, lift = -16, rot = -0.38, grip = 0.48, heat = 0.0, pose = "LIMP", spread = 0.36, curl = 0.46, palmScale = 1.0, wristLagX = 0, wristLagY = -2.0 },
-            right = { x =  86, y = 40, lift = -16, rot =  0.38, grip = 0.48, heat = 0.0, pose = "LIMP", spread = 0.36, curl = 0.46, palmScale = 1.0, wristLagX = 0, wristLagY = -2.0 },
-          },
-          wings = makeWings(-0.45, -0.45, -4, 18, 0, 0.0),
-          spine = { gap = -1.8, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 2.0, cavityHeat = 0 },
-          chains = { left = { ang1 = -0.06, ang2 = -0.08, slack = 1.0 }, right = { ang1 = 0.06, ang2 = 0.08, slack = 1.0 } },
-          eye = { slitOpen = 0.45, lookX = 0, lookY = 0.3, flare = 0, crackGlow = 0 },
-        }, 45, nil)
-        am.draw({
-          bossId = 2, x = 385, y = 20, radius = 48, facing = -1, actionState = "CHASE",
-          phase = 3, isEnraged = true, isPhase3 = true, floatBob = 0,
-          waistLean = 0.11, bodyLean = 0.11, waistTwistX = 3.0, chestSplit = 1.8,
-          gauntlets = {
-            left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.90, pose = "DORSAL",  spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
-            right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.42, heat = 1.0,  pose = "PALM_UP", spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
-          },
-          wings = makeWings(0.34, 0.34, 7, 0, 0, 0.95),
-          spine = { gap = 6.0, tier1X = 1.0, tier2X = -0.9, spireX = -1.4, finialLagY = 0, cavityHeat = 0.95 },
-          eye = { slitOpen = 0.95, lookX = 0.85, lookY = 0.10, flare = 0.35, crackGlow = 1.0 },
-          orbitals = makeOrbs(4, 0.6, nil),
-        }, 45, nil)
-      end)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(cache.bgCanvas, 0, 0)
 
-      -- Q3 (BL): WINDUP_SALVO + BASALT_LANCE bullets | WINDUP_CROSS_FISSURE (21 nodes) | WINDUP_EPICENTER
-      drawV14Panel(2, hh + 2, hw - 4, hh - 4, 960, 540, function(qCam)
-        am.draw({
-          bossId = 2, x = -315, y = 18, radius = 48, facing = 1, actionState = "WINDUP_SALVO",
-          actionTimer = 18, maxActionTimer = 60, aimAngle = -0.18, floatBob = 0,
-          waistLean = 0.06, bodyLean = 0.06, shoulderShrug = -3,
-          gauntlets = {
-            left  = { x = -90, y = 16, lift = 6, rot = -0.18, grip = 0.35, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX =  1.5, wristLagY = 0 },
-            right = { x =  90, y = 16, lift = 6, rot =  0.18, grip = 0.35, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = -1.5, wristLagY = 0 },
-          },
-          wings = makeWings(0.22, 0.22, 6, 0, 0, 0.95),
-          spine = { gap = 1.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0, cavityHeat = 0.55 },
-          eye = { slitOpen = 0.92, lookX = 0.90, lookY = -0.18, flare = 0.65, crackGlow = 0 },
-        }, 45, nil)
-        am.draw({
-          bossId = 2, x = 15, y = 18, radius = 48, facing = -1, actionState = "WINDUP_CROSS_FISSURE",
-          actionTimer = 22, maxActionTimer = 52, crossTargetX = 15, crossTargetY = 30, aimAngle = 0,
-          phase = 2, isEnraged = true, floatBob = 0,
-          waistLean = -0.12, bodyLean = -0.12, shoulderShrug = -8, chestSplit = 1.0,
-          gauntlets = {
-            left  = { x = -98, y = 14, lift = 20, rot = -0.24, grip = 0.65, heat = 0.92, pose = "PALM_UP", spread = 0.74, curl = 0.28, palmScale = -1.0, wristLagX =  1.8, wristLagY = 2.0 },
-            right = { x =  98, y = 14, lift = 20, rot =  0.24, grip = 0.65, heat = 0.92, pose = "PALM_UP", spread = 0.74, curl = 0.28, palmScale = -1.0, wristLagX = -1.8, wristLagY = 2.0 },
-          },
-          wings = makeWings(0.26, 0.26, 3, -4, 0, 0.65),
-          spine = { gap = 4.8, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.5, cavityHeat = 0.65 },
-          eye = { slitOpen = 0.92, lookX = 0.80, lookY = 0.10, flare = 0.65, crackGlow = 0 },
-        }, 45, nil)
-        am.draw({
-          bossId = 2, x = 325, y = 18, radius = 48, facing = -1, actionState = "WINDUP_EPICENTER",
-          actionTimer = 22, maxActionTimer = 60, floatBob = 0,
-          waistLean = -0.14, bodyLean = -0.14, shoulderShrug = -10,
-          gauntlets = {
-            left  = { x = -104, y = 4, lift = 30, rot =  0.24, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX =  1.8, wristLagY = 3.2 },
-            right = { x =  104, y = 4, lift = 30, rot = -0.24, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX = -1.8, wristLagY = 3.2 },
-          },
-          wings = makeWings(-0.12, -0.12, 0, -10, 0, 0.65),
-          spine = { gap = 1.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = -1.0, cavityHeat = 0.50 },
-          eye = { slitOpen = 0.92, lookX = 0, lookY = 0.20, flare = 0.65, crackGlow = 0 },
-        }, 45, nil)
-        local demoWorld = {
-          enemyBullets = {
-            { x = -220, y = 2, vx = 6.0, vy = -1.1, angle = -0.18, radius = 7.5, bulletType = "BASALT_LANCE" },
-            { x = -175, y = -8, vx = 6.0, vy = -1.1, angle = -0.18, radius = 7.5, bulletType = "BASALT_LANCE" },
-            { x = -132, y = -16, vx = 6.0, vy = -1.1, angle = -0.18, radius = 7.5, bulletType = "BASALT_LANCE" },
-          },
-          bossTelegraphs = {}, bossShockwaves = {}, bossProjectiles = {}, persistentAreas = {},
-        }
-        hazardsRenderer.drawProjectiles(demoWorld, 45, nil)
-      end)
+        local qW, qH = hw - 4, hh - 4
 
-      -- Q4 (BR): WINDUP_CHARGE (chevrons) | PROPAGATING_SURGE (annulus + 12 spikes) | WINDUP_WHIRL
-      drawV14Panel(hw + 2, hh + 2, hw - 4, hh - 4, 1000, 562, function()
-        am.draw({
-          bossId = 2, x = -355, y = 16, radius = 48, facing = 1, actionState = "WINDUP_CHARGE",
-          actionTimer = 25, maxActionTimer = 60, aimAngle = 0, floatBob = 0,
-          waistLean = -0.15, bodyLean = -0.15, shoulderShrug = -6,
-          charge = { startX = -355, startY = 16, endX = -85, endY = 16, elapsed = 0, duration = 30, angle = 0 },
-          gauntlets = {
-            left  = { x = -80, y = 20, lift = 18, rot =  0.52, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX = -2.2, wristLagY = 1.5 },
-            right = { x =  80, y = 20, lift = 18, rot = -0.52, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX = -2.2, wristLagY = 1.5 },
-          },
-          wings = makeWings(-0.34, -0.34, -4, 0, 0, 0.55),
-          spine = { gap = 1.4, tier1X = -1.5, tier2X = -1.5, spireX = -1.5, finialLagY = 0, cavityHeat = 0.55 },
-          chains = { left = { ang1 = -0.24, ang2 = -0.32, slack = 0 }, right = { ang1 = -0.24, ang2 = -0.32, slack = 0 } },
-          eye = { slitOpen = 0.92, lookX = 0.95, lookY = 0, flare = 0.65, crackGlow = 0 },
-        }, 45, nil)
-        am.draw({
-          bossId = 2, x = 40, y = 16, radius = 48, facing = -1, actionState = "PROPAGATING_SURGE",
-          actionTimer = 20, maxActionTimer = 41, phase = 2, isEnraged = true, floatBob = 0,
-          waistLean = 0.16, bodyLean = 0.16, shoulderShrug = 5, chestSplit = 1.0,
-          gauntlets = {
-            left  = { x = -86, y = 38, lift = -6, rot = -0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX =  1.5, wristLagY = -2.0 },
-            right = { x =  86, y = 38, lift = -6, rot =  0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX = -1.5, wristLagY = -2.0 },
-          },
-          wings = makeWings(0.48, 0.48, 10, 0, 0, 0.65),
-          spine = { gap = 3.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.8, cavityHeat = 0.65 },
-          chains = { left = { ang1 = -0.14, ang2 = -0.18, slack = 0 }, right = { ang1 = 0.14, ang2 = 0.18, slack = 0 } },
-          eye = { slitOpen = 0.75, lookX = 0.75, lookY = 0.15, flare = 0.50, crackGlow = 0 },
-          orbitals = makeOrbs(4, 0.9, nil),
-        }, 45, nil)
-        am.draw({
-          bossId = 2, x = 355, y = 16, radius = 48, facing = -1, actionState = "WINDUP_WHIRL",
-          actionTimer = 20, maxActionTimer = 60, floatBob = 0,
-          waistLean = 0.06, bodyLean = 0.06, waistTwistX = 5, shoulderShrug = -4,
-          gauntlets = {
-            left  = { x = -98, y = 14, lift = 18, rot = -0.10, grip = 0.0, heat = 0.90, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX =  2.0, wristLagY = -1.5 },
-            right = { x =  98, y = 14, lift =  2, rot =  0.10, grip = 0.0, heat = 0.90, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = -2.0, wristLagY =  1.5 },
-          },
-          wings = makeWings(0.0, 0.0, 24, 0, 0.72, 0.92, 0.45),
-          spine = { gap = 1.4, tier1X = 1.8, tier2X = 1.0, spireX = 0, finialLagY = 0, cavityHeat = 0.60 },
-          chains = { left = { ang1 = -0.28, ang2 = -0.38, slack = 0 }, right = { ang1 = 0.28, ang2 = 0.38, slack = 0 } },
-          eye = { slitOpen = 0.92, lookX = 0.40, lookY = 0.10, flare = 0.65, crackGlow = 0 },
-        }, 45, nil)
-      end)
+        -- Q1 (TL): 5-Act Tectonic SPAWN_INTRO progression (Act 1 tear -> Act 3 grip -> Act 4B heave -> Act 5B roar)
+        love.graphics.setScissor(2, 2, qW, qH)
+        love.graphics.push()
+        love.graphics.translate(2, 2)
+        love.graphics.scale(qW / 1100, qH / 618)
+        love.graphics.translate(550, 309)
+        for i = 1, 4 do am.draw(cache.q1Acts[i], 45, nil) end
+        vg.reset()
+        love.graphics.pop()
 
-      love.graphics.setScissor()
-      vg.reset()
-      local badges = {
-        { x = 10, y = 10, lbl = "SPAWN_INTRO 4 ATOS (CALDEIRA / CLIP / LITOCISTOS / SLAM)" },
-        { x = hw + 10, y = 10, lbl = "P1 LITOCISTOS+VENT | P2 SLAM LOCKED | VULN | P3 FUSÃO" },
-        { x = 10, y = hh + 10, lbl = "WINDUP_SALVO+BASALT_LANCE | CROSS_FISSURE X | EPICENTER" },
-        { x = hw + 10, y = hh + 10, lbl = "TECTONIC_CHARGE >>> | PROPAGATING_SURGE | WINDUP_WHIRL" },
-      }
-      for _, bg in ipairs(badges) do
-        vg.setFillColor(0.03, 0.04, 0.08, 0.86)
-        vg.fillRect(bg.x, bg.y, 445, 24)
-        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
-        vg.setLineWidth(1.2)
-        vg.strokeRect(bg.x, bg.y, 445, 24)
-        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
-        love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
-        love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+        -- Q2 (TR): P1 Normal + Litocistos + Thermal Vent | P2 WINDUP_SLAM aimed | RECOVERY | P3 Critical
+        love.graphics.setScissor(hw + 2, 2, qW, qH)
+        love.graphics.push()
+        love.graphics.translate(hw + 2, 2)
+        love.graphics.scale(qW / 1040, qH / 585)
+        love.graphics.translate(520, 292.5)
+        for i = 1, 4 do am.draw(cache.q2Bosses[i], 45, nil) end
+        vg.reset()
+        love.graphics.pop()
+
+        -- Q3 (BL): WINDUP_SALVO + BASALT_LANCE bullets | WINDUP_CROSS_FISSURE (21 nodes) | WINDUP_EPICENTER
+        love.graphics.setScissor(2, hh + 2, qW, qH)
+        love.graphics.push()
+        love.graphics.translate(2, hh + 2)
+        love.graphics.scale(qW / 960, qH / 540)
+        love.graphics.translate(480, 270)
+        for i = 1, 3 do am.draw(cache.q3Bosses[i], 45, nil) end
+        hazardsRenderer.drawProjectiles(cache.q3DemoWorld, 45, nil)
+        vg.reset()
+        love.graphics.pop()
+
+        -- Q4 (BR): WINDUP_CHARGE (chevrons) | PROPAGATING_SURGE (annulus + 12 spikes) | WINDUP_WHIRL
+        love.graphics.setScissor(hw + 2, hh + 2, qW, qH)
+        love.graphics.push()
+        love.graphics.translate(hw + 2, hh + 2)
+        love.graphics.scale(qW / 1000, qH / 562)
+        love.graphics.translate(500, 281)
+        for i = 1, 3 do am.draw(cache.q4Bosses[i], 45, nil) end
+        vg.reset()
+        love.graphics.pop()
+
+        love.graphics.setScissor()
+        vg.reset()
+        -- Crisp 4px dark quadrant dividers & outer border
+        love.graphics.setColor(0.02, 0.015, 0.03, 1)
+        love.graphics.rectangle("fill", hw - 2, 0, 4, h)
+        love.graphics.rectangle("fill", 0, hh - 2, w, 4)
+        love.graphics.rectangle("fill", 0, 0, w, 2)
+        love.graphics.rectangle("fill", 0, h - 2, w, 2)
+        love.graphics.rectangle("fill", 0, 0, 2, h)
+        love.graphics.rectangle("fill", w - 2, 0, 2, h)
+        love.graphics.setColor(1, 1, 1, 1)
+
+        local badgeFont = theme.font("cinzel", 10.5, 700)
+        for i = 1, 4 do
+          local bg = cache.badges[i]
+          vg.setFillColor(0.03, 0.04, 0.08, 0.86)
+          vg.fillRect(bg.x, bg.y, 445, 24)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+          vg.setLineWidth(1.2)
+          vg.strokeRect(bg.x, bg.y, 445, 24)
+          love.graphics.setFont(badgeFont)
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+        end
+        vg.reset()
       end
-      vg.reset()
       widgets.endFrame(); qa.afterDraw(); return
     elseif qaScene == "boss2_intro_qa" then
       do
         local C = theme.C
-        local h2 = require("src.render.bosses.abyssalMonolithHands")
-        local m2 = require("src.render.bosses.abyssalMonolithMaterials")
-        local i2 = require("src.render.bosses.abyssalMonolithIntro")
-        local parts = i2.getParts()
-        local hw = w * 0.5
-        local topH = 340
-        local botH = h - topH
+        local am = bossRegistry.getBossModule(2)
+        local cols, rows = 4, 2
+        local cellW, cellH = w / cols, h / rows
         love.graphics.clear(0.02, 0.015, 0.03, 1)
         environment.setThemeImmediate("MONOLITH")
         environment.clearBloodSplats()
 
-        local function drawIntroPanel(ox, oy, qW, qH, drawFn)
-          local qCam = { x = -qW * 0.5, y = -qH * 0.5, camViewW = qW, camViewH = qH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+        local function makeIntroOrbs()
+          local arr = {}
+          for i = 1, 3 do
+            local a = ((i - 1) / 3) * TAU + 0.4
+            arr[i] = { active = true, hp = 4800, maxHp = 4800, angle = a, dist = 114, radius = 17 }
+          end
+          return arr
+        end
+
+        local panels = {
+          { col = 0, row = 0, p = 0.12, t = 264, f =  1, orbs = false, lbl = "ATO 1 — RASGO TECTÔNICO (p=0.12)" },
+          { col = 1, row = 0, p = 0.32, t = 204, f =  1, orbs = false, lbl = "ATO 2 — MÃO ESQ. + CAPUZ (p=0.32)" },
+          { col = 2, row = 0, p = 0.45, t = 165, f =  1, orbs = false, lbl = "ATO 3 — 2ª MÃO + OLHO (p=0.45)" },
+          { col = 3, row = 0, p = 0.60, t = 120, f = -1, orbs = false, lbl = "ATO 4A — IÇAMENTO (p=0.60 f:-1)" },
+          { col = 0, row = 1, p = 0.72, t =  84, f =  1, orbs = false, lbl = "ATO 4B — EXPOSIÇÃO TOTAL (p=0.72)" },
+          { col = 1, row = 1, p = 0.82, t =  54, f =  1, orbs = true,  lbl = "ATO 5A — ASAS + LITOCISTOS (p=0.82)" },
+          { col = 2, row = 1, p = 0.89, t =  33, f = -1, orbs = true,  lbl = "ATO 5B — RUGIDO + ONDA (p=0.89 f:-1)" },
+          { col = 3, row = 1, p = 0.99, t =   3, f =  1, orbs = true,  lbl = "ATO 5C — CONVERGÊNCIA CHASE (p=0.99)" },
+        }
+
+        for _, pn in ipairs(panels) do
+          local ox = pn.col * cellW + 2
+          local oy = pn.row * cellH + 2
+          local qW = cellW - 4
+          local qH = cellH - 4
+          local viewW = qW / 0.82
+          local viewH = qH / 0.82
+          local qCam = { x = -viewW * 0.5, y = -viewH * 0.5, camViewW = viewW, camViewH = viewH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
           love.graphics.push("all")
           love.graphics.setScissor(ox, oy, qW, qH)
           love.graphics.translate(ox, oy)
           love.graphics.push()
-          love.graphics.translate(qW * 0.5, qH * 0.5)
+          love.graphics.scale(qW / viewW, qH / viewH)
+          love.graphics.translate(-qCam.x, -qCam.y)
           environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
-          vg.reset()
-          drawFn(qW, qH)
+          am.draw({
+            bossId = 2, x = 0, y = 14, radius = 48, facing = pn.f,
+            actionState = "SPAWN_INTRO", introTimer = pn.t, introDuration = 300,
+            orbitals = pn.orbs and makeIntroOrbs() or {},
+          }, 45, nil)
           vg.reset()
           love.graphics.pop()
           love.graphics.pop()
         end
 
-        -- Top strip: 4 stages of the multi-layered tectonic fissure over real MONOLITH basalt
-        drawIntroPanel(2, 2, w - 4, topH - 4, function()
-          local stages = {
-            { cx = -472, sc = 0.84, lbl = "1. FRATURA INICIAL\n(tear 0.55 | open 0.00)",
-              opts = { tear = 0.55, open = 0.00, heat = 0.72, debris = 0.25 } },
-            { cx = -158, sc = 0.84, lbl = "2. LADO ESQ. RASGANDO\n(open 0.28 | leftBias 0.42)",
-              opts = { tear = 1.00, open = 0.28, leftBias = 0.42, heat = 0.85, handCrackL = 0.85, debris = 0.55 } },
-            { cx =  158, sc = 0.84, lbl = "3. ABERTURA MÁXIMA\n(open 1.00 | heat 1.00)",
-              opts = { tear = 1.00, open = 1.00, heat = 1.00, handCrackL = 1.0, handCrackR = 1.0, debris = 0.95 } },
-            { cx =  472, sc = 0.84, lbl = "4. CICATRIZ ESFRIADA\n(open 0.42 | heat 0.08)",
-              opts = { tear = 1.00, open = 0.42, heat = 0.08, handCrackL = 0.35, handCrackR = 0.35, debris = 0.0 } },
-          }
-          for _, st in ipairs(stages) do
-            vg.push()
-            vg.translate(st.cx, -24)
-            vg.scale(st.sc, st.sc)
-            i2.drawFissureBack(st.opts, 45)
-            i2.drawFissureFrontLip(st.opts, 45)
-            vg.pop()
-            love.graphics.setFont(theme.font("outfit", 10, 600))
-            love.graphics.setColor(0.90, 0.92, 0.96, 0.94)
-            love.graphics.printf(st.lbl, st.cx - 125, 114, 250, "center")
-          end
-        end)
-
-        -- Bottom-Left: 3D stencil occlusion proof (facing = +1, head + shoulders peeking, left hand planted)
-        drawIntroPanel(2, topH + 2, hw - 4, botH - 4, function()
-          local opts = { tear = 1.0, open = 0.62, leftBias = 0.35, heat = 0.90, handCrackL = 1.0, debris = 0.78 }
-          local lx, ly = i2.getHandAnchorPos(true, opts)
-          local gSet = {
-            left  = { x = lx, y = ly, lift = 0, rot = 0.12, grip = 0.90, heat = 0.92, pose = "GROUND_GRIP", spread = 0.68, curl = 0.88, scale = 1.06, grounded = true, alpha = 1.0 },
-            right = { x = 62, y = ly, lift = 0, rot = -0.10, grip = 0.90, heat = 0.92, pose = "GROUND_GRIP", spread = 0.68, curl = 0.88, scale = 1.06, grounded = true, hidden = true },
-          }
-          local dummy = { bossId = 2, facing = 1, radius = 48, actionState = "SPAWN_INTRO" }
-          vg.push()
-          vg.translate(0, 12)
-          vg.scale(1.42, 1.42)
-          i2.drawFissureBack(opts, 45)
-          i2.clipAboveFissure(opts, function()
-            vg.push()
-            vg.translate(0, 118)
-            parts.drawLowerSpineAndObelisk(0, 45, false, false, false, m2.PALS.p1, m2.GRADS.p1, parts.DEFAULT_SPINE, 0, 0, 0)
-            parts.drawHexChestTorso(0, 45, false, false, false, m2.PALS.p1, m2.GRADS.p1, 0, 0)
-            parts.drawReliquaryHead(dummy, 0, 45, true, false, false, false, false, m2.PALS.p1, m2.GRADS.p1, -0.05, parts.DEFAULT_EYE, 0)
-            vg.pop()
-          end)
-          i2.drawFissureFrontLip(opts, 45)
-          h2.drawHandGroundShadows(dummy, 0, false, false, false, gSet)
-          h2.drawFloatingPorcelainHands(dummy, 0, 45, false, false, false, false, 0, gSet)
-          vg.pop()
-        end)
-
-        -- Bottom-Right: 3D stencil occlusion proof (facing = -1, torso + waist rising, both hands planted)
-        drawIntroPanel(hw + 2, topH + 2, hw - 4, botH - 4, function()
-          local opts = { tear = 1.0, open = 0.95, heat = 0.96, handCrackL = 1.0, handCrackR = 1.0, debris = 0.90 }
-          local lx, ly = i2.getHandAnchorPos(true, opts)
-          local rx, ry = i2.getHandAnchorPos(false, opts)
-          local gSet = {
-            left  = { x = lx, y = ly, lift = 0, rot =  0.10, grip = 0.92, heat = 0.95, pose = "GROUND_GRIP", spread = 0.68, curl = 0.90, scale = 1.06, grounded = true, alpha = 1.0 },
-            right = { x = rx, y = ry, lift = 0, rot = -0.10, grip = 0.92, heat = 0.95, pose = "GROUND_GRIP", spread = 0.68, curl = 0.90, scale = 1.06, grounded = true, alpha = 1.0 },
-          }
-          local dummy = { bossId = 2, facing = -1, radius = 48, actionState = "SPAWN_INTRO" }
-          vg.push()
-          vg.translate(0, 20)
-          vg.scale(-1.32, 1.32)
-          i2.drawFissureBack(opts, 45)
-          i2.clipAboveFissure(opts, function()
-            vg.push()
-            vg.translate(0, 50)
-            parts.drawLowerSpineAndObelisk(0, 45, false, false, false, m2.PALS.p1, m2.GRADS.p1, parts.DEFAULT_SPINE, 0, 0, 0)
-            parts.drawHexChestTorso(0, 45, false, false, false, m2.PALS.p1, m2.GRADS.p1, 0, 0)
-            parts.drawReliquaryHead(dummy, 0, 45, false, false, false, false, false, m2.PALS.p1, m2.GRADS.p1, 0.04, parts.DEFAULT_EYE, 0)
-            vg.pop()
-          end)
-          i2.drawFissureFrontLip(opts, 45)
-          h2.drawHandGroundShadows(dummy, 0, false, false, false, gSet)
-          h2.drawFloatingPorcelainHands(dummy, 0, 45, false, false, false, false, 0, gSet)
-          vg.pop()
-        end)
-
         love.graphics.setScissor()
         vg.reset()
-        local badges = {
-          { x = 10, y = 10, w = 500, lbl = "FASE 2: FISSURA TECTÔNICA MULTI-CAMADA (4 ESTÁGIOS)" },
-          { x = 10, y = topH + 10, w = 470, lbl = "OCLUSÃO STENCIL 3D (f:+1) — CABEÇA + MÃO ESQ." },
-          { x = hw + 10, y = topH + 10, w = 470, lbl = "OCLUSÃO STENCIL 3D (f:-1) — TORSO + 2 MÃOS" },
-        }
-        for _, bg in ipairs(badges) do
-          vg.setFillColor(0.03, 0.04, 0.08, 0.86)
-          vg.fillRect(bg.x, bg.y, bg.w, 24)
+        for _, pn in ipairs(panels) do
+          local bx = pn.col * cellW + 8
+          local by = pn.row * cellH + 8
+          local bw = cellW - 16
+          vg.setFillColor(0.03, 0.04, 0.08, 0.88)
+          vg.fillRect(bx, by, bw, 22)
           vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
-          vg.setLineWidth(1.2)
-          vg.strokeRect(bg.x, bg.y, bg.w, 24)
-          love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+          vg.setLineWidth(1.1)
+          vg.strokeRect(bx, by, bw, 22)
+          love.graphics.setFont(theme.font("cinzel", 9.5, 700))
           love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
-          love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+          love.graphics.printf(pn.lbl, bx + 4, by + 5, bw - 8, "center")
         end
         vg.reset()
       end

@@ -3,7 +3,7 @@
 -- 45°/90° incandescent circuits, asymmetric ivory porcelain mask w/ diamond slit eye,
 -- 2 floating waist blocks w/ 3D bronze-mahogany tops, tapered obelisk w/ diamond gem & detached finial,
 -- 6 floating geometric wings, 2 double-pendulum diamond chains w/ 3D bicone plumb weights,
--- disconnected floating articulated porcelain hands w/ 6 poses, 4-act SPAWN_INTRO hand slam,
+-- disconnected floating articulated porcelain hands w/ 9 poses, 5-act tectonic SPAWN_INTRO (via Intro module),
 -- and full-rig bossPhaseCinematic metamorphosis.
 
 local vg = require("src.render.vg")
@@ -24,7 +24,6 @@ local PI = math.pi
 local TAU = PI * 2
 
 local ORBITAL_DIST_DEFAULT = mats.ORBITAL_DIST_DEFAULT
-local CALDERA_Y = mats.CALDERA_Y
 local WAIST_PIVOT_Y = -12
 local DASH_PILLAR_RES = mats.DASH_PILLAR_RES
 local PALS = mats.PALS
@@ -38,6 +37,7 @@ local tracePolyN = mats.tracePolyN
 local drawBeveledObsidianSlab = mats.drawBeveledObsidianSlab
 local drawGoldPyramidStud = mats.drawGoldPyramidStud
 local drawCircuitPolyline = mats.drawCircuitPolyline
+local strokeCircuitPath = mats.strokeCircuitPath
 local drawFacetedDiamondGem = mats.drawFacetedDiamondGem
 local drawDiamondChain = mats.drawDiamondChain
 local drawPorcelainSegment = mats.drawPorcelainSegment
@@ -84,26 +84,7 @@ local DEFAULT_CHAINS = {
 }
 local DEFAULT_EYE = { slitOpen = 0.72, lookX = 0.0, lookY = 0.0, flare = 0.12, crackGlow = 0.0 }
 
--- Pre-allocated intro & phase-cinematic rig scratch tables (zero per-frame alloc)
-local INTRO_WINGS = {
-  { side = -1, tier = 1, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 0.0000, zDepth = 1.0, heat = 0.3, shudder = 0 },
-  { side =  1, tier = 1, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 1.0472, zDepth = 1.0, heat = 0.3, shudder = 0 },
-  { side = -1, tier = 2, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 2.0944, zDepth = 1.0, heat = 0.3, shudder = 0 },
-  { side =  1, tier = 2, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 3.1416, zDepth = 1.0, heat = 0.3, shudder = 0 },
-  { side = -1, tier = 3, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 4.1888, zDepth = 1.0, heat = 0.3, shudder = 0 },
-  { side =  1, tier = 3, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 5.2360, zDepth = 1.0, heat = 0.3, shudder = 0 },
-}
-local INTRO_SPINE = { gap = 0, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0, cavityHeat = 0.35 }
-local INTRO_CHAINS = {
-  left  = { ang1 = 0, vel1 = 0, ang2 = 0, vel2 = 0, slack = 0 },
-  right = { ang1 = 0, vel1 = 0, ang2 = 0, vel2 = 0, slack = 0 },
-}
-local INTRO_EYE = { slitOpen = 0.72, lookX = 0.0, lookY = 0.0, flare = 0.12, crackGlow = 0.0 }
-local INTRO_GAUNTLETS = {
-  left  = { x = -86, y = 20, lift = 4, rot =  0.18, grip = 0.25, heat = 0.6, pose = "CHANNEL", spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
-  right = { x =  86, y = 20, lift = 4, rot = -0.18, grip = 0.25, heat = 0.6, pose = "CHANNEL", spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
-}
-
+-- Pre-allocated phase-cinematic rig scratch tables (zero per-frame alloc)
 local MORPH_WINGS = {
   { side = -1, tier = 1, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 0.0000, zDepth = 1.0, heat = 0.6, shudder = 0 },
   { side =  1, tier = 1, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 1.0472, zDepth = 1.0, heat = 0.6, shudder = 0 },
@@ -126,6 +107,81 @@ local MORPH_GAUNTLETS = {
 -- Reusable tip/chain anchor scratch (zero per-frame alloc)
 local WING_TIPS_X = { 0, 0, 0, 0, 0, 0 }
 local WING_TIPS_Y = { 0, 0, 0, 0, 0, 0 }
+local STUD_X = { 0,0,0,0,0,0,0,0,0,0,0,0 }
+local STUD_Y = { 0,0,0,0,0,0,0,0,0,0,0,0 }
+local STUD_S = { 0,0,0,0,0,0,0,0,0,0,0,0 }
+local STUD_G = { 0,0,0,0,0,0,0,0,0,0,0,0 }
+local studCount = 0
+
+local function flushWingStuds(pal)
+  if studCount == 0 then return end
+  local anyGlow = false
+
+  -- Pass 1: recessed obsidian bases
+  vg.setFillColor(pal.obsInk)
+  vg.beginPath()
+  for i = 1, studCount do
+    local cx, cy, s = STUD_X[i], STUD_Y[i], STUD_S[i]
+    local r = s + 0.8
+    vg.moveTo(cx - r, cy - r); vg.lineTo(cx + r, cy - r)
+    vg.lineTo(cx + r, cy + r); vg.lineTo(cx - r, cy + r)
+    vg.closePath()
+    if STUD_G[i] > 0.25 then anyGlow = true end
+  end
+  vg.fill()
+
+  -- Pass 2: lit gold stud bodies
+  vg.setFillColor(pal.goldLit)
+  vg.beginPath()
+  for i = 1, studCount do
+    local cx, cy, s = STUD_X[i], STUD_Y[i], STUD_S[i]
+    vg.moveTo(cx - s, cy - s); vg.lineTo(cx + s, cy - s)
+    vg.lineTo(cx + s, cy + s); vg.lineTo(cx - s, cy + s)
+    vg.closePath()
+  end
+  vg.fill()
+
+  -- Pass 3: lower-right shadow triangles
+  vg.setFillColor(pal.goldShadow)
+  vg.beginPath()
+  for i = 1, studCount do
+    local cx, cy, s = STUD_X[i], STUD_Y[i], STUD_S[i]
+    vg.moveTo(cx + s, cy - s); vg.lineTo(cx + s, cy + s); vg.lineTo(cx - s, cy + s)
+    vg.closePath()
+  end
+  vg.fill()
+
+  -- Pass 4: top pyramid apex highlight triangles
+  vg.setFillColor(pal.goldHi)
+  vg.beginPath()
+  for i = 1, studCount do
+    local cx, cy, s = STUD_X[i], STUD_Y[i], STUD_S[i]
+    local ax, ay = cx - s * 0.12, cy - s * 0.12
+    vg.moveTo(cx - s, cy - s); vg.lineTo(cx + s, cy - s); vg.lineTo(ax, ay)
+    vg.closePath()
+  end
+  vg.fill()
+
+  -- Pass 5: optional hot diamond core specks (P2/P3)
+  if anyGlow then
+    vg.setFillColor(pal.circuitCore)
+    vg.beginPath()
+    for i = 1, studCount do
+      local g = STUD_G[i]
+      if g > 0.25 then
+        local cx, cy, s = STUD_X[i], STUD_Y[i], STUD_S[i]
+        local ax, ay = cx - s * 0.12, cy - s * 0.12
+        local r = max(0.7, s * 0.28 * min(1, g))
+        vg.moveTo(ax, ay - r); vg.lineTo(ax + r, ay)
+        vg.lineTo(ax, ay + r); vg.lineTo(ax - r, ay)
+        vg.closePath()
+      end
+    end
+    vg.fill()
+  end
+
+  studCount = 0
+end
 
 -- ============================================================================
 -- 1. Lower Floating Spine (2 Blocks w/ 3D Tops), Tapered Obelisk & Finial
@@ -189,7 +245,7 @@ local function drawLowerSpineAndObelisk(bob, fc, isVuln, isP2, isP3, pal, gr, sp
   POLY_TRI[1], POLY_TRI[2] = finX,       finY + 2.8
   POLY_TRI[3], POLY_TRI[4] = finX + 8.2, finY
   POLY_TRI[5], POLY_TRI[6] = finX,       finY + 14.2
-  drawBeveledObsidianSlab(POLY_FINIAL, 8, pal.obsMid, finX - 8, finY, finX + 8, finY + 14, pal, 1.15, nil, nil, 1, 7, nil, nil, rimFlash)
+  drawBeveledObsidianSlab(POLY_FINIAL, 8, pal.obsMid, finX - 8, finY, finX + 8, finY + 14, pal, 1.15, nil, nil, 1, 7, nil, nil, rimFlash, true)
   vg.setFillColor(pal.obsDark)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
@@ -214,7 +270,7 @@ local function drawLowerSpineAndObelisk(bob, fc, isVuln, isP2, isP3, pal, gr, sp
   POLY_CHEST[7], POLY_CHEST[8]   = obX + 8.2,  obBot - 2.5
   POLY_CHEST[9], POLY_CHEST[10]  = obX,        obBot
   POLY_CHEST[11], POLY_CHEST[12] = obX - 8.2,  obBot - 2.5
-  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsMid, obX - 20, obTop + 2, obX + 20, obBot, pal, 1.25, nil, nil, 1, 11, nil, nil, rimFlash)
+  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsMid, obX - 20, obTop + 2, obX + 20, obBot, pal, 1.25, nil, nil, 1, 11, nil, nil, rimFlash, true)
 
   -- Right shadowed vertical obelisk facet
   POLY_QUAD[1], POLY_QUAD[2] = obX,        obTop + 7.2
@@ -233,17 +289,17 @@ local function drawLowerSpineAndObelisk(bob, fc, isVuln, isP2, isP3, pal, gr, sp
   tracePolyN(POLY_CHEST, 12)
   vg.stroke()
 
-  -- Symmetric 45°/90° incandescent circuits flanking the obelisk gem
+  -- Symmetric 45°/90° incandescent circuits flanking the obelisk gem (batched into 1 path)
+  vg.beginPath()
   for sIdx = 1, 2 do
     local s = (sIdx == 1) and -1 or 1
-    POLY_SEG[1], POLY_SEG[2] = obX + s * 15.5, obTop + 5.5
-    POLY_SEG[3], POLY_SEG[4] = obX + s * 9.2,  obTop + 11.8
-    POLY_SEG[5], POLY_SEG[6] = obX + s * 7.0,  obTop + 31.5
-    drawCircuitPolyline(POLY_SEG, 6, pal, glowInt, 1.35, not isVuln)
-    POLY_SEG[1], POLY_SEG[2] = obX + s * 13.0, obTop + 14.5
-    POLY_SEG[3], POLY_SEG[4] = obX + s * 10.8, obTop + 24.5
-    drawCircuitPolyline(POLY_SEG, 4, pal, glowInt * 0.82, 1.05, not isVuln)
+    vg.moveTo(obX + s * 15.5, obTop + 5.5)
+    vg.lineTo(obX + s * 9.2,  obTop + 11.8)
+    vg.lineTo(obX + s * 7.0,  obTop + 31.5)
+    vg.moveTo(obX + s * 13.0, obTop + 14.5)
+    vg.lineTo(obX + s * 10.8, obTop + 24.5)
   end
+  strokeCircuitPath(pal, glowInt, 1.25, not isVuln)
 
   -- Iconic faceted central diamond gem
   drawFacetedDiamondGem(obX, obTop + 10.2, 4.5, 7.2, pal, gr, pulse)
@@ -258,18 +314,19 @@ local function drawLowerSpineAndObelisk(bob, fc, isVuln, isP2, isP3, pal, gr, sp
   POLY_CHEST[7], POLY_CHEST[8]   = t2X + 19.0, t2Y + 8.0
   POLY_CHEST[9], POLY_CHEST[10]  = t2X,        t2Y + 12.6
   POLY_CHEST[11], POLY_CHEST[12] = t2X - 19.0, t2Y + 8.0
-  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsMid, t2X - 19, t2Y + 1, t2X + 19, t2Y + 13, pal, 1.2, nil, nil, 1, 11, nil, nil, rimFlash)
-  -- Glowing central vertical notch + angled side circuits
+  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsMid, t2X - 19, t2Y + 1, t2X + 19, t2Y + 13, pal, 1.2, nil, nil, 1, 11, nil, nil, rimFlash, true)
+  -- Glowing central vertical notch + angled side circuits (batched pair)
   POLY_SEG[1], POLY_SEG[2] = t2X, t2Y + 5.2
   POLY_SEG[3], POLY_SEG[4] = t2X, t2Y + 11.6
   drawCircuitPolyline(POLY_SEG, 4, pal, glowInt, 1.35, not isVuln)
+  vg.beginPath()
   for sIdx = 1, 2 do
     local s = (sIdx == 1) and -1 or 1
-    POLY_SEG[1], POLY_SEG[2] = t2X + s * 14.5, t2Y + 7.2
-    POLY_SEG[3], POLY_SEG[4] = t2X + s * 9.5,  t2Y + 5.0
-    POLY_SEG[5], POLY_SEG[6] = t2X + s * 5.2,  t2Y + 9.2
-    drawCircuitPolyline(POLY_SEG, 6, pal, glowInt * 0.85, 1.1, not isVuln)
+    vg.moveTo(t2X + s * 14.5, t2Y + 7.2)
+    vg.lineTo(t2X + s * 9.5,  t2Y + 5.0)
+    vg.lineTo(t2X + s * 5.2,  t2Y + 9.2)
   end
+  strokeCircuitPath(pal, glowInt * 0.85, 1.1, not isVuln)
 
   -- 4. Floating Waist Block 1 (upper trapezoid prism)
   local t1X = sp.tier1X or 0
@@ -281,7 +338,7 @@ local function drawLowerSpineAndObelisk(bob, fc, isVuln, isP2, isP3, pal, gr, sp
   POLY_CHEST[7], POLY_CHEST[8]   = t1X + 18.5, t1Y + 10.0
   POLY_CHEST[9], POLY_CHEST[10]  = t1X,        t1Y + 13.5
   POLY_CHEST[11], POLY_CHEST[12] = t1X - 18.5, t1Y + 10.0
-  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsLit, t1X - 22, t1Y + 1, t1X + 22, t1Y + 14, pal, 1.2, nil, nil, 1, 11, nil, nil, rimFlash)
+  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsLit, t1X - 22, t1Y + 1, t1X + 22, t1Y + 14, pal, 1.2, nil, nil, 1, 11, nil, nil, rimFlash, true)
   -- Continuous V/U glowing band echoing reference waist block
   POLY_CIRC10[1], POLY_CIRC10[2] = t1X - 16.5, t1Y + 4.2
   POLY_CIRC10[3], POLY_CIRC10[4] = t1X - 13.0, t1Y + 7.8
@@ -318,13 +375,16 @@ local function drawHexChestTorso(bob, fc, isVuln, isP2, isP3, pal, gr, splitPx, 
   POLY_CHEST[7], POLY_CHEST[8]   =  21.0 + sx * 0.6, -23.5 + y0
   POLY_CHEST[9], POLY_CHEST[10]  = 0,          -19.5 + y0
   POLY_CHEST[11], POLY_CHEST[12] = -21.0 - sx * 0.6, -23.5 + y0
-  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsDark, -29, -32 + y0, 29, -19 + y0, pal, 1.2, nil, nil, 1, 11, 0, 2.5, rimFlash)
+  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsDark, -29, -32 + y0, 29, -19 + y0, pal, 1.2, nil, nil, 1, 11, 0, 2.5, rimFlash, true)
 
-  -- Subtle lower bounce glow only in P2/P3 (no artificial halo in P1)
+  -- Subtle lower bounce glow only in P2/P3 (flat concentric ellipses avoid 5 shader binds/frame)
   if not isVuln and (isP2 or isP3) then
-    vg.setFillGradient(setRad(gr.bounce, 0, -25 + y0, 2, 0, -25 + y0, 28 + sx))
-    vg.fillEllipse(0, -25 + y0, 28 + sx, 11, 0, 16)
-    vg.setFillGradient(nil)
+    vg.push(); vg.mulAlpha(0.55)
+    vg.setFillColor(pal.bounce)
+    vg.fillEllipse(0, -25 + y0, 26 + sx, 10, 0, 14)
+    vg.mulAlpha(1.45)
+    vg.fillEllipse(0, -25 + y0, 15 + sx * 0.5, 6, 0, 12)
+    vg.pop()
   end
 
   -- 2. Upper lit hexagonal chest plate (7 verts inside 16-float buffer)
@@ -366,19 +426,23 @@ local function drawHexChestTorso(bob, fc, isVuln, isP2, isP3, pal, gr, splitPx, 
   POLY_CIRC10[9], POLY_CIRC10[10] =  26.0 + sx, -34.2 + y0
   drawCircuitPolyline(POLY_CIRC10, 10, pal, glowInt + pulse * 0.12, 1.5, not isVuln)
 
-  -- Symmetrical upper shoulder branches + lower rib bars
+  -- Symmetrical upper shoulder branches + lower rib bars (batched pairs)
+  vg.beginPath()
   for sIdx = 1, 2 do
     local s = (sIdx == 1) and -1 or 1
-    POLY_SEG[1], POLY_SEG[2] = s * 6.0,         -45.8 + y0
-    POLY_SEG[3], POLY_SEG[4] = s * 6.0,         -41.0 + y0
-    POLY_SEG[5], POLY_SEG[6] = s * 15.5,        -36.5 + y0
-    POLY_SEG[7], POLY_SEG[8] = s * (24.5 + sx), -37.0 + y0
-    drawCircuitPolyline(POLY_SEG, 8, pal, isVuln and 0 or (isP3 and 0.95 or (isP2 and 0.72 or 0.42)), 1.05, isP2 or isP3)
-
-    POLY_SEG[1], POLY_SEG[2] = s * 19.2, -25.2 + y0
-    POLY_SEG[3], POLY_SEG[4] = s * 8.5,  -22.2 + y0
-    drawCircuitPolyline(POLY_SEG, 4, pal, glowInt * 0.85, 1.15, not isVuln)
+    vg.moveTo(s * 6.0,         -45.8 + y0)
+    vg.lineTo(s * 6.0,         -41.0 + y0)
+    vg.lineTo(s * 15.5,        -36.5 + y0)
+    vg.lineTo(s * (24.5 + sx), -37.0 + y0)
   end
+  strokeCircuitPath(pal, isVuln and 0 or (isP3 and 0.95 or (isP2 and 0.72 or 0.42)), 1.05, isP2 or isP3)
+  vg.beginPath()
+  for sIdx = 1, 2 do
+    local s = (sIdx == 1) and -1 or 1
+    vg.moveTo(s * 19.2, -25.2 + y0)
+    vg.lineTo(s * 8.5,  -22.2 + y0)
+  end
+  strokeCircuitPath(pal, glowInt * 0.85, 1.15, not isVuln)
   -- Central lower gold ridge
   vg.setStrokeColor(pal.goldDark); vg.setLineWidth(1.0)
   vg.beginPath(); vg.moveTo(0, -24.2 + y0); vg.lineTo(0, -19.8 + y0); vg.stroke()
@@ -404,18 +468,18 @@ local function drawReliquaryHead(_e, bob, fc, isVuln, isP2, isP3, isWindup, isCh
     end
   end
 
-  -- 1. Two-plane obsidian obelisk hood (solid faceted planes sharpen crease & save 26 shader binds/frame)
+  -- 1. Two-plane obsidian obelisk hood (strictly convex pentagons skip triangulation)
   POLY_TIER[1], POLY_TIER[2]   = 0.0,   -50.0
   POLY_TIER[3], POLY_TIER[4]   = -10.5, -39.0
   POLY_TIER[5], POLY_TIER[6]   = -17.5,  -8.5
-  POLY_TIER[7], POLY_TIER[8]   =  -7.5,  -3.0
+  POLY_TIER[7], POLY_TIER[8]   =  -7.5,  -2.0
   POLY_TIER[9], POLY_TIER[10]  = 0.0,     2.0
   drawBeveledObsidianSlab(POLY_TIER, 10, pal.obsLit, -18, -50, 0, 2, pal, 1.3, nil, nil, 3, 1, -0.8, 2.0, rimFlash)
 
   POLY_TIER[1], POLY_TIER[2]   = 0.0,   -50.0
   POLY_TIER[3], POLY_TIER[4]   =  10.5, -39.0
   POLY_TIER[5], POLY_TIER[6]   =  17.5,  -8.5
-  POLY_TIER[7], POLY_TIER[8]   =   7.5,  -3.0
+  POLY_TIER[7], POLY_TIER[8]   =   7.5,  -2.0
   POLY_TIER[9], POLY_TIER[10]  = 0.0,     2.0
   drawBeveledObsidianSlab(POLY_TIER, 10, pal.obsDark, 0, -50, 18, 2, pal, 1.3, nil, nil, nil, nil, 0.8, 2.0, rimFlash)
 
@@ -423,14 +487,15 @@ local function drawReliquaryHead(_e, bob, fc, isVuln, isP2, isP3, isWindup, isCh
   vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.25)
   vg.beginPath(); vg.moveTo(0, -49.5); vg.lineTo(0, -33.0); vg.stroke()
   vg.beginPath(); vg.moveTo(0, -4.5);  vg.lineTo(0,   1.8); vg.stroke()
+  vg.beginPath()
   for sIdx = 1, 2 do
     local s = (sIdx == 1) and -1 or 1
-    POLY_SEG[1], POLY_SEG[2] = s * 14.5, -9.2
-    POLY_SEG[3], POLY_SEG[4] = s * 10.5, -12.2
-    POLY_SEG[5], POLY_SEG[6] = s *  8.5, -6.4
-    POLY_SEG[7], POLY_SEG[8] = s *  2.5, -2.4
-    drawCircuitPolyline(POLY_SEG, 8, pal, isVuln and 0 or (isP3 and 0.90 or (isP2 and 0.65 or 0.35)), 1.0, isP3)
+    vg.moveTo(s * 14.5, -9.2)
+    vg.lineTo(s * 10.5, -12.2)
+    vg.lineTo(s *  8.5, -6.4)
+    vg.lineTo(s *  2.5, -2.4)
   end
+  strokeCircuitPath(pal, isVuln and 0 or (isP3 and 0.90 or (isP2 and 0.65 or 0.35)), 1.0, isP3)
 
   -- 2. Iconic Asymmetric Ivory Porcelain Mask (top diagonal slopes higher on right!)
   POLY_MASK[1], POLY_MASK[2]   =   6.6, -37.0
@@ -479,25 +544,32 @@ local function drawReliquaryHead(_e, bob, fc, isVuln, isP2, isP3, isWindup, isCh
   vg.closePath(); vg.fill()
   vg.setStrokeColor(pal.porcelainInk); vg.setLineWidth(1.0); vg.stroke()
 
-  -- Mid glowing amber iris diamond (solid high-contrast fill avoids tiny 2.75px radial shader bind)
-  local irx = 2.75 * (0.85 + 0.15 * openAmt)
-  local iry = 8.2
-  vg.setFillColor((fl > 0.45) and pal.eyeHot or pal.eyeGlow)
-  vg.beginPath()
-  vg.moveTo(eyeX, eyeY - iry); vg.lineTo(eyeX + irx, eyeY)
-  vg.lineTo(eyeX, eyeY + iry); vg.lineTo(eyeX - irx, eyeY)
-  vg.closePath(); vg.fill()
-
-  -- Sharp vertical cream-white core (analytically clamped inside diamond slit)
-  if not isVuln then
-    local crx = min(2.1, 1.15 + fl * 0.42)
-    local cry = min(7.2, 5.0 + fl * 1.1)
-    local cx, cy = eyeX + lx * 0.85, eyeY + ly * 0.85
-    vg.setFillColor(pal.eyeCore)
+  -- Mid glowing amber iris diamond + sharp cream-white core (eye.lit controls progressive ignition)
+  local eyeLit = (eye.lit ~= nil) and clamp01(eye.lit) or 1.0
+  if eyeLit > 0.02 then
+    local litScale = 0.45 + 0.55 * eyeLit
+    local fadeEye = (eyeLit < 0.999)
+    if fadeEye then vg.push(); vg.mulAlpha(eyeLit) end
+    local irx = 2.75 * (0.85 + 0.15 * openAmt) * litScale
+    local iry = 8.2 * litScale
+    vg.setFillColor((fl > 0.45) and pal.eyeHot or pal.eyeGlow)
     vg.beginPath()
-    vg.moveTo(cx, cy - cry); vg.lineTo(cx + crx, cy)
-    vg.lineTo(cx, cy + cry); vg.lineTo(cx - crx, cy)
+    vg.moveTo(eyeX, eyeY - iry); vg.lineTo(eyeX + irx, eyeY)
+    vg.lineTo(eyeX, eyeY + iry); vg.lineTo(eyeX - irx, eyeY)
     vg.closePath(); vg.fill()
+
+    -- Sharp vertical cream-white core (analytically clamped inside diamond slit)
+    if not isVuln then
+      local crx = min(2.1, (1.15 + fl * 0.42) * litScale)
+      local cry = min(7.2, (5.0 + fl * 1.1) * litScale)
+      local cx, cy = eyeX + lx * 0.85, eyeY + ly * 0.85
+      vg.setFillColor(pal.eyeCore)
+      vg.beginPath()
+      vg.moveTo(cx, cy - cry); vg.lineTo(cx + crx, cy)
+      vg.lineTo(cx, cy + cry); vg.lineTo(cx - crx, cy)
+      vg.closePath(); vg.fill()
+    end
+    if fadeEye then vg.pop() end
   end
 
   vg.pop()
@@ -506,7 +578,7 @@ end
 -- ============================================================================
 -- 4. Six Geometric Floating Wings (12 Gold Pyramid Studs) + Double-Pendulum Chains
 -- ============================================================================
-local function drawSingleWing(wx, wy, rotWorld, sideScaleY, tier, def, pal, gr, fc, idx, isVuln, isP2, isP3, wHeat, rimFlash)
+local function drawSingleWing(wx, wy, rotWorld, sideScaleY, tier, def, pal, gr, fc, idx, isVuln, isP2, isP3, wHeat, rimFlash, batchStuds)
   -- Local blade geometry extends along +X from root (architectural trapezoidal silhouette)
   if tier == 1 then
     POLY_WING[1], POLY_WING[2]  = 2,  -8.5
@@ -542,28 +614,20 @@ local function drawSingleWing(wx, wy, rotWorld, sideScaleY, tier, def, pal, gr, 
   drawBeveledObsidianSlab(POLY_WING, 10, (tier == 3) and pal.obsDark or pal.obsMid,
     0, -10.5, def.len, 9.8, pal, 1.2, POLY_TRI, 6, 3, 5, nil, nil, rimFlash)
 
-  -- Geometric 45°/90° internal filigree rails linking the 2 studs
+  -- Geometric 45°/90° internal filigree rails linking the 2 studs (batched pair per wing)
+  vg.beginPath()
   if tier == 1 then
-    POLY_SEG[1], POLY_SEG[2] = 14, -1.5; POLY_SEG[3], POLY_SEG[4] = 24, -4.5
-    POLY_SEG[5], POLY_SEG[6] = 44, -4.5; POLY_SEG[7], POLY_SEG[8] = 56, -0.2
-    drawCircuitPolyline(POLY_SEG, 8, pal, circInt, 1.05, isHot)
-    POLY_SEG[1], POLY_SEG[2] = 15,  2.2; POLY_SEG[3], POLY_SEG[4] = 28,  4.8
-    POLY_SEG[5], POLY_SEG[6] = 46,  4.5; POLY_SEG[7], POLY_SEG[8] = 57,  1.2
-    drawCircuitPolyline(POLY_SEG, 8, pal, circInt * 0.85, 0.95, isHot)
+    vg.moveTo(14, -1.5); vg.lineTo(24, -4.5); vg.lineTo(44, -4.5); vg.lineTo(56, -0.2)
+    vg.moveTo(15,  2.2); vg.lineTo(28,  4.8); vg.lineTo(46,  4.5); vg.lineTo(57,  1.2)
+    strokeCircuitPath(pal, circInt, 1.0, isHot)
   elseif tier == 2 then
-    POLY_SEG[1], POLY_SEG[2] = 13, -1.0; POLY_SEG[3], POLY_SEG[4] = 22, -3.8
-    POLY_SEG[5], POLY_SEG[6] = 38, -3.5; POLY_SEG[7], POLY_SEG[8] = 46, -0.2
-    drawCircuitPolyline(POLY_SEG, 8, pal, circInt, 1.0, isHot)
-    POLY_SEG[1], POLY_SEG[2] = 14,  2.2; POLY_SEG[3], POLY_SEG[4] = 28,  4.2
-    POLY_SEG[5], POLY_SEG[6] = 43,  1.5
-    drawCircuitPolyline(POLY_SEG, 6, pal, circInt * 0.82, 0.95, isHot)
+    vg.moveTo(13, -1.0); vg.lineTo(22, -3.8); vg.lineTo(38, -3.5); vg.lineTo(46, -0.2)
+    vg.moveTo(14,  2.2); vg.lineTo(28,  4.2); vg.lineTo(43,  1.5)
+    strokeCircuitPath(pal, circInt, 0.98, isHot)
   else
-    POLY_SEG[1], POLY_SEG[2] = 11, -1.8; POLY_SEG[3], POLY_SEG[4] = 17, -4.2
-    POLY_SEG[5], POLY_SEG[6] = 28, -0.4
-    drawCircuitPolyline(POLY_SEG, 6, pal, circInt, 1.0, isHot)
-    POLY_SEG[1], POLY_SEG[2] = 11,  2.0; POLY_SEG[3], POLY_SEG[4] = 18,  4.0
-    POLY_SEG[5], POLY_SEG[6] = 27,  0.8
-    drawCircuitPolyline(POLY_SEG, 6, pal, circInt * 0.82, 0.95, isHot)
+    vg.moveTo(11, -1.8); vg.lineTo(17, -4.2); vg.lineTo(28, -0.4)
+    vg.moveTo(11,  2.0); vg.lineTo(18,  4.0); vg.lineTo(27,  0.8)
+    strokeCircuitPath(pal, circInt, 0.98, isHot)
   end
 
   vg.pop()
@@ -575,8 +639,16 @@ local function drawSingleWing(wx, wy, rotWorld, sideScaleY, tier, def, pal, gr, 
   local s1y = wy + def.s1x * sr + (def.s1y * sideScaleY) * cr
   local s2x = wx + def.s2x * cr - (def.s2y * sideScaleY) * sr
   local s2y = wy + def.s2x * sr + (def.s2y * sideScaleY) * cr
-  drawGoldPyramidStud(s1x, s1y, def.s1z, pal, glowAmt)
-  drawGoldPyramidStud(s2x, s2y, def.s2z, pal, glowAmt)
+  if batchStuds and studCount <= 10 then
+    local i1 = studCount + 1
+    local i2 = studCount + 2
+    STUD_X[i1], STUD_Y[i1], STUD_S[i1], STUD_G[i1] = s1x, s1y, def.s1z, glowAmt
+    STUD_X[i2], STUD_Y[i2], STUD_S[i2], STUD_G[i2] = s2x, s2y, def.s2z, glowAmt
+    studCount = i2
+  else
+    drawGoldPyramidStud(s1x, s1y, def.s1z, pal, glowAmt)
+    drawGoldPyramidStud(s2x, s2y, def.s2z, pal, glowAmt)
+  end
 
   -- Store exact transformed blade tip (used for P3 arcs and W3 chain anchors)
   WING_TIPS_X[idx] = wx + def.tipX * cr - (def.tipY * sideScaleY) * sr
@@ -585,6 +657,7 @@ end
 
 local function drawWingsAndChainsPass(bob, fc, isVuln, isP2, isP3, isCataclysm, pal, gr, wings, chains, waistLean, shrug, rimFlash, passMode)
   local wList = (wings and #wings == 6) and wings or DEFAULT_WINGS
+  studCount = 0
 
   for i = 1, 6 do
     local w = wList[i]
@@ -631,15 +704,24 @@ local function drawWingsAndChainsPass(bob, fc, isVuln, isP2, isP3, isCataclysm, 
       if spin > 0.5 then scaleY = 1 end
     end
 
-    local shouldDraw = (passMode == "behind" and isBehind) or (passMode == "front" and not isBehind)
+    local wAlpha = (w.alpha ~= nil) and clamp01(w.alpha) or 1.0
+    local shouldDraw = (not w.hidden) and (wAlpha > 0.01)
+      and ((passMode == "behind" and isBehind) or (passMode == "front" and not isBehind))
     if shouldDraw then
-      drawSingleWing(shX, shY, rotWorld, scaleY, tier, def, pal, gr, fc, i, isVuln, isP2, isP3, w.heat or 0.28, rimFlash)
+      local fadeWing = (wAlpha < 0.999)
+      if fadeWing then vg.push(); vg.mulAlpha(wAlpha) end
+      drawSingleWing(shX, shY, rotWorld, scaleY, tier, def, pal, gr, fc, i, isVuln, isP2, isP3, w.heat or 0.28, rimFlash, not fadeWing)
+      if fadeWing then vg.pop() end
     else
       -- Keep W3 tips accurate even if ever placed behind
       local cr, sr = cos(rotWorld), sin(rotWorld)
       WING_TIPS_X[i] = shX + def.tipX * cr - (def.tipY * scaleY) * sr
       WING_TIPS_Y[i] = shY + def.tipX * sr + (def.tipY * scaleY) * cr
     end
+  end
+
+  if studCount > 0 then
+    flushWingStuds(pal)
   end
 
   if passMode == "front" then
@@ -659,8 +741,20 @@ local function drawWingsAndChainsPass(bob, fc, isVuln, isP2, isP3, isCataclysm, 
     -- Exact-anchored gold diamond chains hanging from W3L (#5) & W3R (#6) tips!
     local chSet = (chains and chains.left and chains.right) and chains or DEFAULT_CHAINS
     local cl, cr = chSet.left, chSet.right
-    drawDiamondChain(WING_TIPS_X[5], WING_TIPS_Y[5], (cl.ang1 or 0) - waistLean, (cl.ang2 or 0) - waistLean, 7, cl.slack or 0, pal, gr)
-    drawDiamondChain(WING_TIPS_X[6], WING_TIPS_Y[6], (cr.ang1 or 0) - waistLean, (cr.ang2 or 0) - waistLean, 7, cr.slack or 0, pal, gr)
+    local clAlpha = (cl.alpha ~= nil) and clamp01(cl.alpha) or 1.0
+    if (not cl.hidden) and clAlpha > 0.01 then
+      local fadeL = (clAlpha < 0.999)
+      if fadeL then vg.push(); vg.mulAlpha(clAlpha) end
+      drawDiamondChain(WING_TIPS_X[5], WING_TIPS_Y[5], (cl.ang1 or 0) - waistLean, (cl.ang2 or 0) - waistLean, 7, cl.slack or 0, pal, gr)
+      if fadeL then vg.pop() end
+    end
+    local crAlpha = (cr.alpha ~= nil) and clamp01(cr.alpha) or 1.0
+    if (not cr.hidden) and crAlpha > 0.01 then
+      local fadeR = (crAlpha < 0.999)
+      if fadeR then vg.push(); vg.mulAlpha(crAlpha) end
+      drawDiamondChain(WING_TIPS_X[6], WING_TIPS_Y[6], (cr.ang1 or 0) - waistLean, (cr.ang2 or 0) - waistLean, 7, cr.slack or 0, pal, gr)
+      if fadeR then vg.pop() end
+    end
   end
 end
 
@@ -677,220 +771,7 @@ M.BODY_PARTS = {
 intro.bindParts(M.BODY_PARTS)
 
 -- ============================================================================
--- 5. 4-Act Spawn Intro Cinematic (Reliquary Ascent + Wing Fanning)
--- ============================================================================
-local function setIntroWings(flare, dist, elev, heat)
-  for i = 1, 6 do
-    local w = INTRO_WINGS[i]
-    w.flare, w.dist, w.elev, w.spinMix, w.zDepth, w.heat, w.shudder = flare, dist, elev, 0, 1.0, heat, 0
-  end
-end
-
-local function drawMonolithSpawnIntro(e, fc)
-  local introMax = e.introDuration or 300
-  local progress = clamp01(1 - ((e.introTimer or 0) / max(1, introMax)))
-  local R = e.radius or 48
-  local pal, gr = PALS.p1, GRADS.p1
-
-  if progress < 0.85 then
-    local heatAlpha = (progress < 0.55) and 1.0 or max(0, 1.0 - (progress - 0.55) / 0.30)
-    local calderaR = R * 2.2 * ((progress < 0.25) and (0.6 + (progress / 0.25) * 0.4) or 1.0)
-    vg.push(); vg.translate(0, CALDERA_Y); vg.scale(1, 0.44)
-    local cal = SHARED.introCalderaDyn
-    cal.colors[1][4] = 0.90 * heatAlpha; cal.colors[2][4] = 0.85 * heatAlpha
-    cal.colors[3][4] = 0.65 * heatAlpha; cal.colors[4][4] = 0.45 * heatAlpha + 0.35; cal.colors[5][4] = 0
-    vg.setFillGradient(setRad(cal, 0, 0, 8, 0, 0, calderaR)); vg.fillCircle(0, 0, calderaR, 40); vg.setFillGradient(nil)
-    vg.setStrokeColor(pal.goldLit); vg.setLineWidth(2.0)
-    for c = 0, 7 do
-      local ca = (c * TAU) / 8
-      vg.beginPath(); vg.moveTo(cos(ca) * calderaR * 0.45, sin(ca) * calderaR * 0.45)
-      vg.lineTo(cos(ca) * calderaR * 0.94, sin(ca) * calderaR * 0.94); vg.stroke()
-    end
-    vg.pop()
-  end
-
-  if progress < 0.25 then
-    local act1Prog = progress / 0.25
-    for s = 0, 7 do
-      local sProg = (fc * 0.025 + s / 8) % 1
-      vg.setFillColor(35 / 255, 20 / 255, 14 / 255, max(0, (1 - sProg) * 0.5 * act1Prog))
-      vg.fillCircle(sin(s * 1.8 + fc * 0.04) * (20 + s * 5), CALDERA_Y - sProg * 130, 8 + sProg * 26, 16)
-    end
-    return
-  end
-
-  if progress < 0.55 then
-    local act2Prog = (progress - 0.25) / 0.30
-    local riseY = (1 - sin(act2Prog * PI * 0.5)) * 165
-    setIntroWings(-0.38, -6, 10, 0.25)
-    vg.clip(function()
-      vg.fillRect(-300, -380, 600, 380 + CALDERA_Y)
-      vg.fillEllipse(0, CALDERA_Y, R * 1.95, (R * 1.95) * 0.42, 0, 32)
-    end, function()
-      vg.push(); vg.translate(0, riseY)
-      drawLowerSpineAndObelisk(0, fc, act2Prog < 0.35, false, false, pal, gr, DEFAULT_SPINE, 0, 0, 0)
-      drawHexChestTorso(0, fc, act2Prog < 0.35, false, false, pal, gr, 0, 0)
-      drawReliquaryHead(e, 0, fc, act2Prog < 0.45, false, false, false, false, pal, gr, 0, DEFAULT_EYE, 0)
-      drawWingsAndChainsPass(0, fc, act2Prog < 0.35, false, false, false, pal, gr, INTRO_WINGS, DEFAULT_CHAINS, 0, 0, 0, "front")
-      vg.pop()
-    end)
-    vg.push(); vg.translate(0, CALDERA_Y); vg.scale(1, 0.44)
-    vg.setStrokeColor(1, 234 / 255, 167 / 255, 0.75 * (1 - act2Prog * 0.4)); vg.setLineWidth(4.0)
-    vg.beginPath(); vg.arc(0, 0, R * 1.7, 0.15, PI - 0.15, false, 32); vg.stroke(); vg.pop()
-    return
-  end
-
-  if progress < 0.80 then
-    local act3Prog = (progress - 0.55) / 0.25
-    local bob = sin(fc * 0.08) * 3.5
-    local fanEase = sin(act3Prog * PI * 0.5)
-    setIntroWings(-0.38 * (1 - fanEase), -6 * (1 - fanEase), 10 * (1 - fanEase), 0.35 + fanEase * 0.35)
-    worldFx.drawShadow(e, bob, false, false, false)
-    local orbitals = e.orbitals
-    if orbitals then
-      for k = 1, #orbitals do
-        local o = orbitals[k]
-        if o and o.active then
-          local orbEase = clamp01(act3Prog * 1.25 - (k - 1) * 0.08)
-          local curDist = (o.dist or ORBITAL_DIST_DEFAULT) * orbEase
-          local curAngle = (o.angle or o.orbitAngle or 0) - (1 - orbEase) * PI * 1.2
-          local ox, oy = cos(curAngle) * curDist, sin(curAngle) * curDist * 0.45 + bob - sin(orbEase * PI) * 65
-          vg.push(); vg.mulAlpha(1 - orbEase * 0.4)
-          vg.setStrokeGradient(setLin(SHARED.ejectTrail, 0, CALDERA_Y, ox, oy)); vg.setLineWidth(3.5)
-          vg.beginPath(); vg.moveTo(0, CALDERA_Y); vg.quadraticCurveTo(ox * 0.5, oy - 25, ox, oy); vg.stroke()
-          vg.setStrokeGradient(nil); vg.pop()
-          vg.setFillColor("#141920"); vg.fillCircle(ox, oy, o.radius or 17, 18)
-          vg.setStrokeColor(pal.goldMid); vg.setLineWidth(2.0); vg.strokeCircle(ox, oy, o.radius or 17, 18)
-          vg.setFillColor("#f39c12"); vg.fillCircle(ox, oy, (o.radius or 17) * 0.48, 14)
-        end
-      end
-    end
-    drawLowerSpineAndObelisk(bob, fc, false, false, false, pal, gr, DEFAULT_SPINE, 0, 0, 0)
-    drawHexChestTorso(bob, fc, false, false, false, pal, gr, 0, 0)
-    drawReliquaryHead(e, bob, fc, false, false, false, false, true, pal, gr, 0, DEFAULT_EYE, 0)
-    drawWingsAndChainsPass(bob, fc, false, false, false, false, pal, gr, INTRO_WINGS, DEFAULT_CHAINS, 0, 0, 0, "front")
-    -- Smoothly materialize floating porcelain hands in final 35% of Act 3
-    if act3Prog > 0.65 then
-      local handAlpha = clamp01((act3Prog - 0.65) / 0.35)
-      local gl, grh = INTRO_GAUNTLETS.left, INTRO_GAUNTLETS.right
-      gl.x, gl.y, gl.lift, gl.rot, gl.grip, gl.heat = -86, 20, 4,  0.18, 0.22, 0.55 + handAlpha * 0.15
-      grh.x, grh.y, grh.lift, grh.rot, grh.grip, grh.heat = 86, 20, 4, -0.18, 0.22, 0.55 + handAlpha * 0.15
-      gl.pose, gl.spread, gl.curl, gl.palmScale, gl.wristLagX, gl.wristLagY = "CHANNEL", 0.82, 0.18, -1.0, 2.5 * (1 - handAlpha), 0
-      grh.pose, grh.spread, grh.curl, grh.palmScale, grh.wristLagX, grh.wristLagY = "CHANNEL", 0.82, 0.18, -1.0, -2.5 * (1 - handAlpha), 0
-      vg.push()
-      vg.mulAlpha(handAlpha)
-      hands.drawFloatingPorcelainHands(e, bob, fc, false, false, false, false, handAlpha * 0.35, INTRO_GAUNTLETS)
-      vg.pop()
-    end
-    return
-  end
-
-  -- Act 4 (0.80 .. 1.00): Raise porcelain fists -> rapid slam synced to roar (p = 0.93) -> hold w/ flash -> settle to reference pose
-  local act4Prog = (progress - 0.80) / 0.20
-  local bob = sin(fc * 0.08) * 3
-  local gl, grh = INTRO_GAUNTLETS.left, INTRO_GAUNTLETS.right
-  local flareAmt, spineGap, chainAng, sqX, sqY, flashAlpha, eyeFlare = 0, 0, 0, 1.0, 1.0, 0, 0.2
-
-  if act4Prog < 0.55 then
-    local u = sin((act4Prog / 0.55) * PI * 0.5)
-    flareAmt = u * 0.48
-    spineGap = u * 4.2
-    chainAng = u * 0.12
-    eyeFlare = 0.35 + u * 0.65
-    gl.x, gl.y, gl.lift, gl.rot, gl.grip, gl.heat = -(86 + 18 * u), 20 - 16 * u, 4 + 26 * u,  (0.18 + 0.14 * u), 0.95, 0.85
-    grh.x, grh.y, grh.lift, grh.rot, grh.grip, grh.heat = (86 + 18 * u), 20 - 16 * u, 4 + 26 * u, -(0.18 + 0.14 * u), 0.95, 0.85
-    gl.pose, gl.spread, gl.curl, gl.palmScale, gl.wristLagX, gl.wristLagY = "FIST", 0.16, 0.90, 1.0, 0, 3.5 * (1 - u)
-    grh.pose, grh.spread, grh.curl, grh.palmScale, grh.wristLagX, grh.wristLagY = "FIST", 0.16, 0.90, 1.0, 0, 3.5 * (1 - u)
-  elseif act4Prog < 0.68 then
-    local s = (act4Prog - 0.55) / 0.13
-    local s2 = s * s
-    flareAmt = 0.48 - s2 * 0.62
-    spineGap = 4.2 * (1 - s2 * 0.7)
-    chainAng = 0.38 * s2
-    sqX, sqY = 1.0 + 0.14 * s2, 1.0 - 0.14 * s2
-    eyeFlare = 1.0
-    gl.x, gl.y, gl.lift, gl.rot, gl.grip, gl.heat = -(104 - 22 * s2), 4 + 38 * s2, 30 - 44 * s2,  (0.32 - 0.14 * s2), 1.0, 1.0
-    grh.x, grh.y, grh.lift, grh.rot, grh.grip, grh.heat = (104 - 22 * s2), 4 + 38 * s2, 30 - 44 * s2, -(0.32 - 0.14 * s2), 1.0, 1.0
-    gl.pose, gl.spread, gl.curl, gl.palmScale, gl.wristLagX, gl.wristLagY = "FIST", 0.14, 0.92, 1.0, 0, -5.0 * s
-    grh.pose, grh.spread, grh.curl, grh.palmScale, grh.wristLagX, grh.wristLagY = "FIST", 0.14, 0.92, 1.0, 0, -5.0 * s
-    flashAlpha = s2 * 0.65
-  elseif act4Prog < 0.86 then
-    local h = (act4Prog - 0.68) / 0.18
-    flareAmt = -0.14 * (1 - h * 0.4)
-    spineGap = 1.2 * (1 - h)
-    chainAng = 0.38 * (1 - h * 0.65)
-    sqX, sqY = 1.0 + 0.14 * (1 - h), 1.0 - 0.14 * (1 - h)
-    eyeFlare = 1.0 - h * 0.35
-    gl.x, gl.y, gl.lift, gl.rot, gl.grip, gl.heat = -82, 42, -14,  0.18, 1.0, 1.0
-    grh.x, grh.y, grh.lift, grh.rot, grh.grip, grh.heat = 82, 42, -14, -0.18, 1.0, 1.0
-    gl.pose, gl.spread, gl.curl, gl.palmScale, gl.wristLagX, gl.wristLagY = "FIST", 0.14, 0.92, 1.0, 0, -1.5 * (1 - h)
-    grh.pose, grh.spread, grh.curl, grh.palmScale, grh.wristLagX, grh.wristLagY = "FIST", 0.14, 0.92, 1.0, 0, -1.5 * (1 - h)
-    flashAlpha = 0.88 * (1 - h * 0.72)
-  else
-    local st = (act4Prog - 0.86) / 0.14
-    local ease = st * st * (3 - 2 * st)
-    flareAmt = -0.08 * (1 - ease)
-    spineGap = 0
-    chainAng = 0.13 * (1 - ease)
-    eyeFlare = 0.65 * (1 - ease) + 0.15 * ease
-    gl.x, gl.y, gl.lift, gl.rot, gl.grip, gl.heat = -82 + 6 * ease, 42 - 12 * ease, -14 + 10 * ease,  0.18 - 0.06 * ease, 1.0 - 0.84 * ease, 1.0 - 0.70 * ease
-    grh.x, grh.y, grh.lift, grh.rot, grh.grip, grh.heat = 82 + 2 * ease, 42 - 20 * ease, -14 + 24 * ease, -0.18, 1.0 - 0.58 * ease, 1.0 - 0.58 * ease
-    gl.pose, gl.spread, gl.curl, gl.palmScale, gl.wristLagX, gl.wristLagY = (ease > 0.35) and "DORSAL" or "FIST", 0.14 + 0.54 * ease, 0.92 - 0.70 * ease, 1.0, 0, 0
-    grh.pose, grh.spread, grh.curl, grh.palmScale, grh.wristLagX, grh.wristLagY = (ease > 0.35) and "PALM_UP" or "FIST", 0.14 + 0.42 * ease, 0.92 - 0.58 * ease, -1.0, 0, 0
-    flashAlpha = 0.24 * (1 - ease)
-  end
-
-  setIntroWings(flareAmt, max(0, flareAmt) * 12, 0, 0.72 + eyeFlare * 0.28)
-  INTRO_SPINE.gap = spineGap
-  INTRO_CHAINS.left.ang1, INTRO_CHAINS.left.ang2 = -chainAng, -chainAng * 1.15
-  INTRO_CHAINS.right.ang1, INTRO_CHAINS.right.ang2 = chainAng, chainAng * 1.15
-  INTRO_EYE.slitOpen = 0.72 + 0.28 * eyeFlare
-  INTRO_EYE.flare = eyeFlare
-
-  worldFx.drawShadow(e, bob, false, false, false)
-  hands.drawHandGroundShadows(e, bob, false, false, false, INTRO_GAUNTLETS)
-  worldFx.drawLitocistos(e, bob, fc, false, false)
-
-  vg.push()
-  if sqX ~= 1.0 or sqY ~= 1.0 then
-    vg.translate(0, 42); vg.scale(sqX, sqY); vg.translate(0, -42)
-  end
-  drawLowerSpineAndObelisk(bob, fc, false, false, false, pal, gr, INTRO_SPINE, 0, 0, 0)
-  drawHexChestTorso(bob, fc, false, false, false, pal, gr, 0, 0)
-  drawReliquaryHead(e, bob, fc, false, false, false, act4Prog < 0.65, false, pal, gr, 0, INTRO_EYE, 0)
-  drawWingsAndChainsPass(bob, fc, false, false, false, false, pal, gr, INTRO_WINGS, INTRO_CHAINS, 0, 0, 0, "front")
-  vg.pop()
-
-  if act4Prog >= 0.70 then
-    local sp = (act4Prog - 0.70) / 0.30
-    vg.push(); vg.translate(0, CALDERA_Y); vg.scale(1, 0.42)
-    vg.setStrokeColor(1, 234 / 255, 167 / 255, max(0, 1 - sp) * 0.95); vg.setLineWidth(max(1, 7 * (1 - sp * 0.5)))
-    vg.strokeCircle(0, 0, sp * 350, 48); vg.pop()
-  end
-
-  if flashAlpha > 0.05 then
-    local fR = 26 + (1 - flashAlpha) * 24
-    local fyL = gl.y + 12 + bob - gl.lift
-    local fyR = grh.y + 12 + bob - grh.lift
-    vg.push()
-    vg.mulAlpha(flashAlpha * 0.42)
-    vg.setFillColor(pal.circuitGlow)
-    vg.fillEllipse(gl.x, fyL, fR, fR * 0.50, 0, 16)
-    vg.fillEllipse(grh.x, fyR, fR, fR * 0.50, 0, 16)
-    vg.pop()
-    vg.push()
-    vg.mulAlpha(flashAlpha * 0.78)
-    vg.setFillColor(pal.circuitCore)
-    vg.fillEllipse(gl.x, fyL, fR * 0.56, fR * 0.28, 0, 14)
-    vg.fillEllipse(grh.x, fyR, fR * 0.56, fR * 0.28, 0, 14)
-    vg.pop()
-  end
-
-  hands.drawFloatingPorcelainHands(e, bob, fc, false, false, false, act4Prog < 0.65, flashAlpha * 0.5, INTRO_GAUNTLETS)
-end
-
--- ============================================================================
--- 7. Master Entry Point
+-- 5. Master Entry Point (SPAWN_INTRO delegated to abyssalMonolithIntro.lua)
 -- ============================================================================
 function M.draw(e, frameCount, world)
   if not e then return end
@@ -908,8 +789,7 @@ function M.draw(e, frameCount, world)
   vg.translate(e.x or 0, e.y or 0)
 
   if st == "SPAWN_INTRO" then
-    vg.scale(e.facing or 1, 1)
-    drawMonolithSpawnIntro(e, fc)
+    intro.draw(e, fc)
     vg.pop()
     love.graphics.setColor(1, 1, 1, 1)
     return
@@ -1050,7 +930,16 @@ function M.draw(e, frameCount, world)
   end
 
   -- 1. Rear spinning wings (active in WINDUP_WHIRL) & behind-torso porcelain hands
-  drawWingsAndChainsPass(bob, fc, isVuln, isEnraged, isP3, isCataclysm, pal, gr, rigWings, rigChains, waistLean, shrug, rimFlash, "behind")
+  if rigWings and #rigWings == 6 then
+    local hasBehindWing = false
+    for i = 1, 6 do
+      local zd = rigWings[i].zDepth
+      if zd ~= nil and zd < 0 then hasBehindWing = true; break end
+    end
+    if hasBehindWing then
+      drawWingsAndChainsPass(bob, fc, isVuln, isEnraged, isP3, isCataclysm, pal, gr, rigWings, rigChains, waistLean, shrug, rimFlash, "behind")
+    end
+  end
   hands.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWindup, rimFlash, overrideGauntlets, "behind", world ~= nil)
 
   -- 2. Lower body: floating spine blocks + tapered obelisk + diamond gem + detached finial

@@ -22,13 +22,11 @@ local setRad = mats.setRad
 local selectPalette = mats.selectPalette
 local tracePolyN = mats.tracePolyN
 local drawPorcelainSegment = mats.drawPorcelainSegment
-local drawClawTip = mats.drawClawTip
 
 -- Pre-allocated scratch buffers (zero per-frame alloc)
 local POLY_HAND = mats.POLY.HAND   -- 12 floats (6 verts, palms)
 local POLY_SEG  = mats.POLY.SEG    -- 8 floats (4 verts, cuffs & thumb saddle)
 local POLY_QUAD = mats.POLY.QUAD   -- 8 floats (4 verts, bevels & openings)
-local POLY_CLAW = mats.POLY.WING   -- 10 floats (5 verts, safe: wings finished before hands)
 local POLY_TRI  = mats.POLY.TRI    -- 6 floats (3 verts, bevels & recesses)
 
 -- Pre-allocated fingertip cache (local pose coords for subtle micro-sparks)
@@ -49,6 +47,8 @@ for i = 1, 80 do P1_Q[i] = 0; P2_Q[i] = 0 end
 local p1Count = 0
 local p2Count = 0
 
+local CLAW_Q = {}
+for i = 1, 50 do CLAW_Q[i] = 0 end
 local CX = { 0,0,0,0,0 }
 local CY = { 0,0,0,0,0 }
 local CA = { 0,0,0,0,0 }
@@ -194,30 +194,6 @@ local function flushPhalanxBuf(buf, count, fillColor, inkColor)
   vg.stroke()
 end
 
--- Strictly convex 5-vert plump teardrop lacquered orange claw tip.
--- Vertex order guarantees V1->V5 runs along the upper specular ridge and V5 is the exact tip
--- for mats.drawClawTip().
-local function drawArticulatedClaw(x0, y0, ang, len, w0, curveDir, gr, pal, heat, slotIdx)
-  local ux, uy = cos(ang), sin(ang)
-  local nx, ny = -uy, ux
-  local cw = w0 * 1.08
-
-  local v5x = x0 + ux * len + nx * (curveDir * len * 0.12)
-  local v5y = y0 + uy * len + ny * (curveDir * len * 0.12)
-
-  POLY_CLAW[1], POLY_CLAW[2]   = x0 + ux * (len * 0.44) - nx * (cw * 0.96), y0 + uy * (len * 0.44) - ny * (cw * 0.96) -- V1 midUpper
-  POLY_CLAW[3], POLY_CLAW[4]   = x0 - nx * cw, y0 - ny * cw                                                            -- V2 baseUpper
-  POLY_CLAW[5], POLY_CLAW[6]   = x0 + nx * cw, y0 + ny * cw                                                            -- V3 baseLower
-  POLY_CLAW[7], POLY_CLAW[8]   = x0 + ux * (len * 0.62) + nx * (cw * 0.84), y0 + uy * (len * 0.62) + ny * (cw * 0.84) -- V4 midLower
-  POLY_CLAW[9], POLY_CLAW[10]  = v5x, v5y                                                                               -- V5 tip
-
-  drawClawTip(POLY_CLAW, 10, gr, x0 - nx * cw, y0 - ny * cw, v5x, v5y, pal, heat)
-  if slotIdx then
-    TIP_X[slotIdx] = v5x
-    TIP_Y[slotIdx] = v5y
-  end
-end
-
 local function queueClaw(x0, y0, ang, len, w0, curveDir, slotIdx)
   local idx = cCount + 1
   if idx > 5 then return end
@@ -225,10 +201,79 @@ local function queueClaw(x0, y0, ang, len, w0, curveDir, slotIdx)
   CX[idx], CY[idx], CA[idx], CL[idx], CW[idx], CD[idx], CS[idx] = x0, y0, ang, len, w0, curveDir, slotIdx
 end
 
-local function flushClaws(gr, pal, heat)
+-- Batched 5-vert plump teardrop lacquered orange claw tips (3 grouped passes, zero-GC)
+local function flushClaws(_gr, pal, heat)
+  if cCount == 0 then return end
+
+  -- Build all claw pentagons into CLAW_Q and cache exact tips for fingertip sparks
   for i = 1, cCount do
-    drawArticulatedClaw(CX[i], CY[i], CA[i], CL[i], CW[i], CD[i], gr, pal, heat, CS[i])
+    local x0, y0, ang, len, w0, curveDir = CX[i], CY[i], CA[i], CL[i], CW[i], CD[i]
+    local ux, uy = cos(ang), sin(ang)
+    local nx, ny = -uy, ux
+    local cw = w0 * 1.08
+    local v5x = x0 + ux * len + nx * (curveDir * len * 0.12)
+    local v5y = y0 + uy * len + ny * (curveDir * len * 0.12)
+    local b = (i - 1) * 10
+    CLAW_Q[b + 1], CLAW_Q[b + 2]   = x0 + ux * (len * 0.44) - nx * (cw * 0.96), y0 + uy * (len * 0.44) - ny * (cw * 0.96)
+    CLAW_Q[b + 3], CLAW_Q[b + 4]   = x0 - nx * cw, y0 - ny * cw
+    CLAW_Q[b + 5], CLAW_Q[b + 6]   = x0 + nx * cw, y0 + ny * cw
+    CLAW_Q[b + 7], CLAW_Q[b + 8]   = x0 + ux * (len * 0.62) + nx * (cw * 0.84), y0 + uy * (len * 0.62) + ny * (cw * 0.84)
+    CLAW_Q[b + 9], CLAW_Q[b + 10]  = v5x, v5y
+    local slotIdx = CS[i]
+    if slotIdx then
+      TIP_X[slotIdx] = v5x
+      TIP_Y[slotIdx] = v5y
+    end
   end
+
+  -- Pass 1: filled lacquered claws + crisp ink border (reused path)
+  vg.beginPath()
+  for i = 0, cCount - 1 do
+    local b = i * 10
+    vg.moveTo(CLAW_Q[b + 1], CLAW_Q[b + 2])
+    vg.lineTo(CLAW_Q[b + 3], CLAW_Q[b + 4])
+    vg.lineTo(CLAW_Q[b + 5], CLAW_Q[b + 6])
+    vg.lineTo(CLAW_Q[b + 7], CLAW_Q[b + 8])
+    vg.lineTo(CLAW_Q[b + 9], CLAW_Q[b + 10])
+    vg.closePath()
+  end
+  vg.setFillColor((heat and heat > 0.72) and pal.clawLit or pal.clawMid)
+  vg.fill()
+  vg.setStrokeColor(pal.porcelainInk)
+  vg.setLineWidth(1.15)
+  vg.stroke()
+
+  -- Pass 2: upper lacquered specular ridges
+  vg.beginPath()
+  for i = 0, cCount - 1 do
+    local b = i * 10
+    local v1x, v1y = CLAW_Q[b + 1], CLAW_Q[b + 2]
+    local tx, ty = CLAW_Q[b + 9], CLAW_Q[b + 10]
+    local dx, dy = tx - v1x, ty - v1y
+    vg.moveTo(v1x + dx * 0.25, v1y + dy * 0.25)
+    vg.lineTo(v1x + dx * 0.80, v1y + dy * 0.80)
+  end
+  vg.setStrokeColor(pal.clawHi)
+  vg.setLineWidth(0.9)
+  vg.stroke()
+
+  -- Pass 3: hot tip pentagons (only when heat > 0.72)
+  if heat and heat > 0.72 then
+    vg.setFillColor(pal.clawHi)
+    vg.beginPath()
+    for i = 0, cCount - 1 do
+      local b = i * 10
+      local tx, ty = CLAW_Q[b + 9], CLAW_Q[b + 10]
+      vg.moveTo(tx + COS5[1] * 1.35, ty + SIN5[1] * 1.35)
+      vg.lineTo(tx + COS5[2] * 1.35, ty + SIN5[2] * 1.35)
+      vg.lineTo(tx + COS5[3] * 1.35, ty + SIN5[3] * 1.35)
+      vg.lineTo(tx + COS5[4] * 1.35, ty + SIN5[4] * 1.35)
+      vg.lineTo(tx + COS5[5] * 1.35, ty + SIN5[5] * 1.35)
+      vg.closePath()
+    end
+    vg.fill()
+  end
+
   cCount = 0
 end
 
@@ -922,6 +967,12 @@ end
 function M.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWindup, rimFlash, overrideGauntlets, passMode, allowEffects)
   if allowEffects == nil then allowEffects = true end
   local gauntlets = overrideGauntlets or (e and e.gauntlets) or M.DEFAULT_GAUNTLETS
+  if passMode == "behind" then
+    local gl0, gr0 = gauntlets.left, gauntlets.right
+    local lb = gl0 and (not gl0.hidden) and (gl0.zDepth ~= nil) and (gl0.zDepth < 0)
+    local rb = gr0 and (not gr0.hidden) and (gr0.zDepth ~= nil) and (gr0.zDepth < 0)
+    if not lb and not rb then return end
+  end
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
   local rf = rimFlash or 0
   local isImpacting = (overrideGauntlets == nil) and (e ~= nil) and ((e.impactTimer or 0) > 0)

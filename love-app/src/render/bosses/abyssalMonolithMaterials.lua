@@ -267,11 +267,6 @@ M.SHARED = {
   ejectTrail = makeLinDesc(vg.compileStops({
     { 0.00, "rgba(230, 126, 34, 0)" }, { 1.00, "rgba(248, 196, 83, 0.88)" },
   })),
-  introCalderaDyn = makeDynRadDesc(vg.compileStops({
-    { 0.00, "rgba(255, 245, 200, 0.90)" }, { 0.25, "rgba(243, 156, 18, 0.85)" },
-    { 0.65, "rgba(211, 84, 0, 0.65)" },   { 0.92, "rgba(39, 12, 6, 0.80)" },
-    { 1.00, "rgba(10, 4, 2, 0)" },
-  })),
   epicenterDyn = makeDynRadDesc(vg.compileStops({
     { 0.00, "rgba(255, 92, 36, 0.36)" }, { 0.55, "rgba(140, 32, 16, 0.26)" },
     { 0.88, "rgba(28, 10, 8, 0.18)" },  { 1.00, "rgba(0, 0, 0, 0)" },
@@ -366,35 +361,51 @@ end
 -- ============================================================================
 -- Reliquary 4-Material Geometric Primitives (Zero-GC, Fase 2)
 -- ============================================================================
-function M.drawBeveledObsidianSlab(pts, count, gradDesc, gx0, gy0, gx1, gy1, pal, trimW, facetPts, facetCount, rimIdxA, rimIdxB, aoDx, aoDy, rimFlash)
+-- Decomposes V-notched polygons (4-vert finial or 6-vert waist/chest/obelisk plates)
+-- into 2 strictly convex halves so vg.lua skips pcall(love.math.triangulate) entirely.
+local function traceSplitVPoly(pts, count)
+  vg.beginPath()
+  if count == 8 then
+    vg.moveTo(pts[1], pts[2]); vg.lineTo(pts[3], pts[4]); vg.lineTo(pts[7], pts[8]); vg.closePath()
+    vg.moveTo(pts[3], pts[4]); vg.lineTo(pts[5], pts[6]); vg.lineTo(pts[7], pts[8]); vg.closePath()
+  elseif count == 12 then
+    vg.moveTo(pts[1], pts[2]); vg.lineTo(pts[3], pts[4]); vg.lineTo(pts[9], pts[10]); vg.lineTo(pts[11], pts[12]); vg.closePath()
+    vg.moveTo(pts[3], pts[4]); vg.lineTo(pts[5], pts[6]); vg.lineTo(pts[7], pts[8]); vg.lineTo(pts[9], pts[10]); vg.closePath()
+  else
+    vg.moveTo(pts[1], pts[2])
+    for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
+    vg.closePath()
+  end
+end
+
+function M.drawBeveledObsidianSlab(pts, count, gradDesc, gx0, gy0, gx1, gy1, pal, trimW, facetPts, facetCount, rimIdxA, rimIdxB, aoDx, aoDy, rimFlash, splitV)
   local tw = trimW or 1.45
   if aoDx or aoDy then
     vg.push()
     vg.translate(aoDx or 0, aoDy or 2.4)
     vg.setFillColor(pal.ao)
-    tracePolyN(pts, count)
+    if splitV then traceSplitVPoly(pts, count) else tracePolyN(pts, count) end
     vg.fill()
     vg.pop()
   end
 
   if type(gradDesc) == "string" then
     vg.setFillColor(gradDesc)
-    tracePolyN(pts, count)
+    if splitV then traceSplitVPoly(pts, count) else tracePolyN(pts, count) end
     vg.fill()
   else
     vg.setFillGradient(setLin(gradDesc, gx0, gy0, gx1, gy1))
-    tracePolyN(pts, count)
+    if splitV then traceSplitVPoly(pts, count) else tracePolyN(pts, count) end
     vg.fill()
     vg.setFillGradient(nil)
   end
 
   if facetPts and facetCount and facetCount >= 6 then
-    vg.push()
-    vg.mulAlpha(0.28)
-    vg.setFillColor(pal.obsFacet)
+    vg.setFillColor(pal.obsFacet, 0.28)
     tracePolyN(facetPts, facetCount)
     vg.fill()
-    vg.pop()
+    tracePolyN(pts, count)
+  elseif splitV then
     tracePolyN(pts, count)
   end
 
@@ -444,22 +455,14 @@ function M.drawGoldPyramidStud(cx, cy, sz, pal, glowAmt)
   end
 end
 
-function M.drawCircuitPolyline(pts, count, pal, intensity, baseW, isHot)
-  if not pts or not count or count < 4 then return end
+function M.strokeCircuitPath(pal, intensity, baseW, isHot)
   local inten = clamp01(intensity or 0)
   local w = baseW or 1.35
 
-  vg.beginPath()
-  vg.moveTo(pts[1], pts[2])
-  for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
-
   if isHot or inten > 0.55 then
-    vg.push()
-    vg.mulAlpha(0.34 + 0.42 * inten)
-    vg.setStrokeColor(pal.circuitGlow)
+    vg.setStrokeColor(pal.circuitGlow, 0.34 + 0.42 * inten)
     vg.setLineWidth(w + 1.8)
     vg.stroke()
-    vg.pop()
 
     vg.setStrokeColor(inten > 0.72 and pal.circuitHot or pal.circuitGlow)
     vg.setLineWidth(w)
@@ -475,6 +478,14 @@ function M.drawCircuitPolyline(pts, count, pal, intensity, baseW, isHot)
     vg.setLineWidth(baseW or 1.15)
     vg.stroke()
   end
+end
+
+function M.drawCircuitPolyline(pts, count, pal, intensity, baseW, isHot)
+  if not pts or not count or count < 4 then return end
+  vg.beginPath()
+  vg.moveTo(pts[1], pts[2])
+  for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
+  M.strokeCircuitPath(pal, intensity, baseW, isHot)
 end
 
 function M.drawFacetedDiamondGem(cx, cy, rx, ry, pal, gr, pulse)
@@ -583,7 +594,7 @@ end
 
 function M.drawPorcelainSegment(pts, count, gr, gx0, gy0, gx1, gy1, pal, lw, rimIdxA, rimIdxB, rimFlash)
   local dx, dy = gx1 - gx0, gy1 - gy0
-  if (dx * dx + dy * dy) < 1100 then
+  if (dx * dx + dy * dy) < 1800 then
     vg.setFillColor(pal.porcelainLit)
     tracePolyN(pts, count)
     vg.fill()
