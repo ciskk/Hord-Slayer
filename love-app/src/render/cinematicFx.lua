@@ -17,7 +17,7 @@ local BIOME_CINEMATIC = {
   CEMETERY  = { rayColor = { 0.62, 0.78, 1.00 }, rayDir = { 0.66, 0.75 }, rayStrength = 0.095, bloomStrength = 0.40, threshold = 0.74, knee = 0.22 },
   VAMPIRE   = { rayColor = { 0.86, 0.44, 0.64 }, rayDir = { 0.72, 0.69 }, rayStrength = 0.080, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
   DESERT    = { rayColor = { 1.00, 0.80, 0.44 }, rayDir = { 0.78, 0.62 }, rayStrength = 0.125, bloomStrength = 0.36, threshold = 0.76, knee = 0.20 },
-  MONOLITH  = { rayColor = { 1.00, 0.56, 0.26 }, rayDir = { 0.60, 0.80 }, rayStrength = 0.090, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
+  MONOLITH  = { rayColor = { 0.80, 0.86, 0.96 }, rayDir = { 0.60, 0.80 }, rayStrength = 0.075, bloomStrength = 0.42, threshold = 0.74, knee = 0.22 },
   HIGHLANDS = { rayColor = { 0.80, 0.90, 1.00 }, rayDir = { 0.62, 0.78 }, rayStrength = 0.105, bloomStrength = 0.38, threshold = 0.75, knee = 0.20 },
   REAPER    = { rayColor = { 0.44, 0.92, 0.96 }, rayDir = { 0.70, 0.71 }, rayStrength = 0.085, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
   SANCTUARY = { rayColor = { 0.84, 0.76, 1.00 }, rayDir = { 0.66, 0.75 }, rayStrength = 0.100, bloomStrength = 0.40, threshold = 0.74, knee = 0.22 },

@@ -24,7 +24,7 @@ local BIOME_PROFILES = {
   CEMETERY  = { skewX = 0.62, flatY = 0.36, color = { 0.04, 0.07, 0.13 }, alpha = 0.42 },
   VAMPIRE   = { skewX = 0.72, flatY = 0.34, color = { 0.07, 0.03, 0.10 }, alpha = 0.46 },
   DESERT    = { skewX = 0.82, flatY = 0.32, color = { 0.16, 0.08, 0.09 }, alpha = 0.44 },
-  MONOLITH  = { skewX = 0.54, flatY = 0.38, color = { 0.08, 0.04, 0.03 }, alpha = 0.45 },
+  MONOLITH  = { skewX = 0.54, flatY = 0.38, color = { 0.05, 0.06, 0.11 }, alpha = 0.46 },
   HIGHLANDS = { skewX = 0.56, flatY = 0.36, color = { 0.05, 0.08, 0.11 }, alpha = 0.38 },
   REAPER    = { skewX = 0.68, flatY = 0.35, color = { 0.03, 0.08, 0.10 }, alpha = 0.44 },
   SANCTUARY = { skewX = 0.64, flatY = 0.36, color = { 0.06, 0.05, 0.13 }, alpha = 0.42 },

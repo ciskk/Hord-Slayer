@@ -57,8 +57,8 @@ local DESERT_DUNE_STOPS = vg.compileStops({
   { 1.0, "rgba(117,84,39,0)" },
 })
 local MONOLITH_OUTCROP_STOPS = vg.compileStops({
-  { 0, "rgba(126,116,99,0.13)" },
-  { 1, "rgba(24,31,28,0.12)" },
+  { 0, "rgba(196,206,218,0.11)" },
+  { 1, "rgba(36,44,58,0.08)" },
 })
 local HIGHLANDS_OUTCROP_STOPS = vg.compileStops({
   { 0, "rgba(171,180,168,0.15)" },
@@ -524,6 +524,89 @@ local function drawPaving(ox, oy, p)
   end
 end
 
+local function drawBasaltHexFloor(ox, oy, p)
+  local R = 54
+  local RY = 46
+  local stepX = R * 1.7320508
+  local stepY = RY * 1.5
+  local rx = R - 2.6
+  local ry = RY - 2.2
+  local hx = rx * 0.8660254
+  local hy = ry * 0.5
+  local minRow = math_floor((oy - RY) / stepY) - 1
+  local maxRow = math_floor((oy + CHUNK + RY) / stepY) + 1
+  local minCol = math_floor((ox - R) / stepX) - 1
+  local maxCol = math_floor((ox + CHUNK + R) / stepX) + 1
+
+  for row = minRow, maxRow do
+    local xShift = mod(row, 2) * (stepX * 0.5)
+    local cy = row * stepY
+    for col = minCol, maxCol do
+      local cx = col * stepX + xShift
+      local h = terrainHash(col, row, p.seed)
+      if h >= 0.14 and noise(cx, cy, 240, p.seed + 1) <= 0.66 then
+        local v1x, v1y = cx, cy - ry
+        local v2x, v2y = cx + hx, cy - hy
+        local v3x, v3y = cx + hx, cy + hy
+        local v4x, v4y = cx, cy + ry
+        local v5x, v5y = cx - hx, cy + hy
+        local v6x, v6y = cx - hx, cy - hy
+
+        if h > 0.62 then
+          vg.setFillColor(214 / 255, 222 / 255, 232 / 255, 0.09)
+        elseif h > 0.32 then
+          vg.setFillColor(170 / 255, 180 / 255, 194 / 255, 0.04)
+        else
+          vg.setFillColor(34 / 255, 40 / 255, 52 / 255, 0.095)
+        end
+        vg.beginPath()
+        vg.moveTo(v1x, v1y)
+        vg.lineTo(v2x, v2y)
+        vg.lineTo(v3x, v3y)
+        vg.lineTo(v4x, v4y)
+        vg.lineTo(v5x, v5y)
+        vg.lineTo(v6x, v6y)
+        vg.closePath()
+        vg.fill()
+
+        -- Top-left key-light bevel
+        vg.setStrokeColor(220 / 255, 228 / 255, 238 / 255, 0.17)
+        vg.setLineWidth(1.1)
+        vg.beginPath()
+        vg.moveTo(v5x, v5y)
+        vg.lineTo(v6x, v6y)
+        vg.lineTo(v1x, v1y)
+        vg.lineTo(v2x, v2y)
+        vg.stroke()
+
+        -- Bottom-right joint shadow bevel
+        vg.setStrokeColor(26 / 255, 32 / 255, 42 / 255, 0.28)
+        vg.setLineWidth(1.35)
+        vg.beginPath()
+        vg.moveTo(v2x, v2y)
+        vg.lineTo(v3x, v3y)
+        vg.lineTo(v4x, v4y)
+        vg.lineTo(v5x, v5y)
+        vg.stroke()
+
+        -- Occasional clean mineral fracture (~15% of tiles)
+        if h > 0.85 then
+          local h2 = terrainHash(col, row, p.seed + 7)
+          local fx = cx + (h2 - 0.5) * hx * 0.65
+          local fy = cy + (h - 0.92) * ry * 2.0
+          vg.setStrokeColor(28 / 255, 34 / 255, 46 / 255, 0.24)
+          vg.setLineWidth(1.0)
+          vg.beginPath()
+          vg.moveTo(cx + (h2 > 0.5 and -hx * 0.45 or hx * 0.45), cy - hy * 0.72)
+          vg.lineTo(fx, fy)
+          vg.lineTo(cx + (h2 > 0.5 and hx * 0.28 or -hx * 0.28), cy + hy * 0.78)
+          vg.stroke()
+        end
+      end
+    end
+  end
+end
+
 local function drawGroundFeatures(ox, oy, theme, p)
   local minGy = math_floor((oy - 210) / 350)
   local maxGy = math_floor((oy + CHUNK + 210) / 350)
@@ -550,15 +633,24 @@ local function drawGroundFeatures(ox, oy, theme, p)
         vg.fill()
         vg.setFillGradient(nil)
         vg.pop()
-      elseif theme == "MONOLITH" or (theme == "HIGHLANDS" and h > 0.45 and pathDistance(x, y) > 130) then
+      elseif theme == "MONOLITH" then
+        if h > 0.42 then
+          vg.push()
+          vg.translate(x, y)
+          vg.rotate((h2 - 0.5) * 0.5)
+          vg.setFillGradient(setReusableLinearGrad(-90, -45, 90, 45, MONOLITH_OUTCROP_STOPS))
+          vg.fillEllipse(0, 0, 88 + h * 58, 42 + h2 * 26, 0, 20)
+          vg.setFillGradient(nil)
+          vg.pop()
+        end
+      elseif theme == "HIGHLANDS" and h > 0.45 and pathDistance(x, y) > 130 then
         local pts = {}
         for i = 0, 8 do
           local a = i / 9 * TAU
           local rad = 66 + terrainHash(gx + i, gy, 78) * 52
           pts[i + 1] = { x + math_cos(a) * rad, y + math_sin(a) * rad * 0.55 }
         end
-        vg.setFillGradient(setReusableLinearGrad(x - 80, y - 60, x + 60, y + 60,
-          theme == "MONOLITH" and MONOLITH_OUTCROP_STOPS or HIGHLANDS_OUTCROP_STOPS))
+        vg.setFillGradient(setReusableLinearGrad(x - 80, y - 60, x + 60, y + 60, HIGHLANDS_OUTCROP_STOPS))
         vg.fillPolygon(pts)
         vg.setFillGradient(nil)
         line({ pts[1], pts[2], pts[3], pts[4], pts[5] }, "rgba(25,29,27,0.2)", 1.5)
@@ -639,7 +731,12 @@ local function drawSurfaceDetails(ox, oy, p)
           end
         end
       else
-        if h < 0.45 then
+        if p.material == "basalt" then
+          if h < 0.32 then
+            ellipse(x + 1, y + 1, 1 + h * 4, 1 + h2, "rgba(24,30,40,0.20)")
+            ellipse(x, y, 1 + h * 4, 0.8, "rgba(202,210,222,0.20)")
+          end
+        elseif h < 0.45 then
           ellipse(x + 1, y + 1, 1 + h * 4, 1 + h2, "rgba(23,33,29,0.2)")
           ellipse(x, y, 1 + h * 4, 0.8, "rgba(191,185,158,0.22)")
         end
@@ -771,6 +868,8 @@ local function buildChunk(theme, cx, cy)
   vg.translate(GUTTER - ox, GUTTER - oy)
   if p.material == "paving" or p.material == "ruins" then
     drawPaving(ox, oy, p)
+  elseif p.material == "basalt" then
+    drawBasaltHexFloor(ox, oy, p)
   end
   drawGroundFeatures(ox, oy, theme, p)
   if graphicsQuality.isSurfaceDetailsEnabled() then

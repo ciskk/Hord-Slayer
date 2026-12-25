@@ -107,30 +107,30 @@
       "seed": 47,
       "material": "basalt",
       "low": [
-        60,
-        57,
-        53
+        106,
+        112,
+        120
       ],
       "high": [
-        90,
-        84,
-        73
+        138,
+        143,
+        150
       ],
       "soil": [
-        101,
-        88,
-        72
+        90,
+        96,
+        105
       ],
-      "stone": "#66625b",
-      "shade": "#373937",
-      "light": "#999181",
-      "vegetation": "#797156",
+      "stone": "#8b929c",
+      "shade": "#4e5560",
+      "light": "#bcc3cc",
+      "vegetation": "#727b86",
       "dust": [
-        197,
-        148,
-        94
+        206,
+        214,
+        224
       ],
-      "mist": "rgba(146,125,99,0.025)"
+      "mist": "rgba(176,188,204,0.025)"
     },
     "HIGHLANDS": {
       "name": "Passo das Montanhas Cinzentas",

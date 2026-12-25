@@ -19,7 +19,7 @@ local BIOME_PROFILES = {
   CEMETERY  = { ambient = { 0.58, 0.65, 0.78 }, skyTint = { 0.80, 0.90, 1.00 }, skyDir = { -0.66, -0.75 }, skyGrad = 0.11, litBoost = 1.32, contrast = 1.06, saturation = 1.05 },
   VAMPIRE   = { ambient = { 0.50, 0.47, 0.64 }, skyTint = { 0.95, 0.68, 0.82 }, skyDir = { -0.72, -0.69 }, skyGrad = 0.13, litBoost = 1.38, contrast = 1.07, saturation = 1.07 },
   DESERT    = { ambient = { 0.77, 0.66, 0.55 }, skyTint = { 1.00, 0.86, 0.62 }, skyDir = { -0.78, -0.62 }, skyGrad = 0.12, litBoost = 1.24, contrast = 1.05, saturation = 1.06 },
-  MONOLITH  = { ambient = { 0.56, 0.49, 0.46 }, skyTint = { 1.00, 0.68, 0.42 }, skyDir = { -0.60, -0.80 }, skyGrad = 0.12, litBoost = 1.36, contrast = 1.07, saturation = 1.08 },
+  MONOLITH  = { ambient = { 0.72, 0.76, 0.84 }, skyTint = { 0.84, 0.90, 1.00 }, skyDir = { -0.60, -0.80 }, skyGrad = 0.10, litBoost = 1.24, contrast = 1.05, saturation = 1.06 },
   HIGHLANDS = { ambient = { 0.66, 0.71, 0.78 }, skyTint = { 0.88, 0.95, 1.00 }, skyDir = { -0.62, -0.78 }, skyGrad = 0.10, litBoost = 1.26, contrast = 1.05, saturation = 1.04 },
   REAPER    = { ambient = { 0.49, 0.61, 0.67 }, skyTint = { 0.68, 0.96, 1.00 }, skyDir = { -0.70, -0.71 }, skyGrad = 0.12, litBoost = 1.36, contrast = 1.06, saturation = 1.06 },
   SANCTUARY = { ambient = { 0.58, 0.56, 0.73 }, skyTint = { 0.90, 0.84, 1.00 }, skyDir = { -0.66, -0.75 }, skyGrad = 0.11, litBoost = 1.32, contrast = 1.06, saturation = 1.06 },
@@ -38,7 +38,7 @@ local BEAM_LIGHT_FRACS = { 0.20, 0.46, 0.72, 0.96 }
 
 local BOSS_LIGHTS = {
   [1] = { 0.96, 0.24, 0.36, 290, 0.72 },
-  [2] = { 1.00, 0.68, 0.34, 295, 0.62 },
+  [2] = { 1.00, 0.80, 0.56, 255, 0.44 },
   [3] = { 0.26, 0.90, 0.96, 285, 0.72 },
   [4] = { 0.44, 0.76, 1.00, 320, 0.80 },
 }
@@ -347,21 +347,21 @@ local function collectLights(world, player, cam, fc)
       bInt = bInt + 0.10
     elseif bid == 2 then
       if boss.isVulnerable then
-        br, bg, bb = 0.74, 0.72, 0.74
-        bRad = bRad * 0.76
-        bInt = bInt * 0.40
+        br, bg, bb = 0.76, 0.82, 0.90
+        bRad = bRad * 0.78
+        bInt = bInt * 0.64
       elseif boss.actionState == "CHANNELING_CATACLYSM" then
-        br, bg, bb = 1.00, 0.46, 0.18
-        bRad = bRad * 1.40
-        bInt = min(1.0, bInt * 1.50)
+        br, bg, bb = 1.00, 0.52, 0.24
+        bRad = bRad * 1.30
+        bInt = min(1.0, bInt * 1.64)
       elseif boss.isPhase3 then
-        br, bg, bb = 1.00, 0.34, 0.16
+        br, bg, bb = 1.00, 0.48, 0.28
         bRad = bRad * 1.20
-        bInt = bInt * 1.36
+        bInt = bInt * 1.45
       elseif boss.isEnraged then
-        br, bg, bb = 1.00, 0.52, 0.18
+        br, bg, bb = 1.00, 0.66, 0.36
         bRad = bRad * 1.10
-        bInt = bInt * 1.20
+        bInt = bInt * 1.23
       end
     end
     local bp = 1.0 + sin(fc * 0.09) * 0.08
