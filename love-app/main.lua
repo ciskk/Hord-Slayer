@@ -2934,6 +2934,58 @@ local function runUnitAssertions()
       assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx2 - 10) < 1e-4 and math.abs(ty2 - 20) < 1e-4, "vg stack balanced after Fase 2 primitives")
     end
 
+    -- Fase 4: floating articulated porcelain hands (6 poses x 4 states x 2 facings, 5 impact skills & fallback)
+    do
+      local h2 = require("src.render.bosses.abyssalMonolithHands")
+      assert(type(h2.drawFloatingPorcelainHands) == "function", "Fase 4 drawFloatingPorcelainHands missing")
+      assert(h2.DEFAULT_GAUNTLETS and h2.DEFAULT_GAUNTLETS.left and h2.DEFAULT_GAUNTLETS.right, "Fase 4 DEFAULT_GAUNTLETS missing")
+      local poses = { "DORSAL", "PALM_UP", "FIST", "CLAP_FLAT", "CHANNEL", "LIMP" }
+      local impSkills = { "TECTONIC_SLAM", "SEISMIC_CLAP", "EPICENTER_SURGE", "FISSURE_SLAM", "CHARGE_STOP" }
+      local pStates = {
+        { vuln = true,  enr = false, p3 = false, wu = false },
+        { vuln = false, enr = false, p3 = false, wu = false },
+        { vuln = false, enr = true,  p3 = false, wu = true  },
+        { vuln = false, enr = true,  p3 = true,  wu = true  },
+      }
+      vg.reset()
+      vg.setAlpha(0.75)
+      for _, pose in ipairs(poses) do
+        for _, ps in ipairs(pStates) do
+          for _, fDir in ipairs({ 1, -1 }) do
+            local dummy = {
+              bossId = 2, facing = fDir, actionState = ps.wu and "WINDUP_SLAM" or "CHASE",
+              gauntlets = {
+                left  = { x = -76, y = 30, lift = -4, rot =  0.14, grip = 0.25, heat = ps.p3 and 0.95 or 0.30, pose = pose, spread = 0.65, curl = 0.35, wristLagX =  4.0, wristLagY = -2.5 },
+                right = { x =  84, y = 22, lift = 10, rot = -0.18, grip = 0.45, heat = ps.p3 and 0.95 or 0.35, pose = pose, spread = 0.58, curl = 0.40, wristLagX = -3.5, wristLagY =  2.0 },
+              },
+            }
+            vg.push(); vg.scale(fDir, 1)
+            h2.drawFloatingPorcelainHands(dummy, 0, 45, ps.vuln, ps.enr, ps.p3, ps.wu, ps.p3 and 0.6 or 0, nil)
+            vg.pop()
+          end
+        end
+      end
+      for _, sk in ipairs(impSkills) do
+        local impDummy = {
+          bossId = 2, actionState = "POST_ATTACK_RECOVERY",
+          impactSkill = sk, impactTimer = 14, impactMaxTimer = 18, impactHand = 1,
+          gauntlets = {
+            left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.85, heat = 0.95, pose = (sk == "SEISMIC_CLAP") and "CLAP_FLAT" or "FIST", spread = 0.3, curl = 0.8, wristLagX = 0, wristLagY = 0 },
+            right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.85, heat = 0.95, pose = (sk == "SEISMIC_CLAP") and "CLAP_FLAT" or "FIST", spread = 0.3, curl = 0.8, wristLagX = 0, wristLagY = 0 },
+          },
+        }
+        h2.drawFloatingPorcelainHands(impDummy, 0, 45, false, true, false, false, 0.2, nil)
+      end
+      -- Missing-metadata fallback checks (gauntlets = nil & partial gauntlets without .pose)
+      h2.drawFloatingPorcelainHands({ bossId = 2, actionState = "CHASE" }, 0, 30, false, false, false, false, 0, nil)
+      h2.drawFloatingPorcelainHands({
+        bossId = 2, actionState = "WINDUP_CLAP",
+        gauntlets = { left = { x = -108, y = 8, lift = 22, rot = -0.52, grip = 0.08, heat = 0.95 }, right = { x = 108, y = 8, lift = 22, rot = 0.52, grip = 0.08, heat = 0.95 } },
+      }, 0, 30, false, true, false, true, 0, nil)
+      local tx4, ty4 = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx4 - 10) < 1e-4 and math.abs(ty4 - 20) < 1e-4, "vg stack balanced after Fase 4 floating hands")
+    end
+
     -- Block 4: MAGMA_SLAG (Escória Telúrica) summoning caps (2 in P2 / 3 in P3)
     local b4WorldMod = require("src.state.world")
     local b4Spawner = require("src.entities.spawner")

@@ -348,28 +348,33 @@ function M.drawBeveledObsidianSlab(pts, count, gradDesc, gx0, gy0, gx1, gy1, pal
     vg.pop()
   end
 
-  vg.setFillGradient(setLin(gradDesc, gx0, gy0, gx1, gy1))
-  tracePolyN(pts, count)
-  vg.fill()
-  vg.setFillGradient(nil)
+  if type(gradDesc) == "string" then
+    vg.setFillColor(gradDesc)
+    tracePolyN(pts, count)
+    vg.fill()
+  else
+    vg.setFillGradient(setLin(gradDesc, gx0, gy0, gx1, gy1))
+    tracePolyN(pts, count)
+    vg.fill()
+    vg.setFillGradient(nil)
+  end
 
   if facetPts and facetCount and facetCount >= 6 then
     vg.push()
-    vg.mulAlpha(0.24)
+    vg.mulAlpha(0.28)
     vg.setFillColor(pal.obsFacet)
     tracePolyN(facetPts, facetCount)
     vg.fill()
     vg.pop()
+    tracePolyN(pts, count)
   end
 
   vg.setStrokeColor(pal.obsInk)
   vg.setLineWidth(tw + 1.0)
-  tracePolyN(pts, count)
   vg.stroke()
 
   vg.setStrokeColor((rimFlash and rimFlash > 0.05) and pal.goldHi or pal.goldMid)
   vg.setLineWidth(tw)
-  tracePolyN(pts, count)
   vg.stroke()
 
   if rimIdxA and rimIdxB then
@@ -388,36 +393,25 @@ function M.drawGoldPyramidStud(cx, cy, sz, pal, glowAmt)
   local x0, y0 = cx - s, cy - s
   local x1, y1 = cx + s, cy + s
 
-  -- Recessed obsidian base
+  -- Recessed obsidian base (fast fillRect path)
   vg.setFillColor(pal.obsInk)
-  vg.beginPath()
-  vg.moveTo(x0 - 0.8, y0 - 0.8); vg.lineTo(x1 + 0.8, y0 - 0.8)
-  vg.lineTo(x1 + 0.8, y1 + 0.8); vg.lineTo(x0 - 0.8, y1 + 0.8)
-  vg.closePath(); vg.fill()
+  vg.fillRect(x0 - 0.8, y0 - 0.8, (s + 0.8) * 2, (s + 0.8) * 2)
 
-  -- Top facet
+  -- Lit gold stud body
+  vg.setFillColor(pal.goldLit)
+  vg.fillRect(x0, y0, s * 2, s * 2)
+
+  -- Lower-right shadow half
+  vg.setFillColor(pal.goldShadow)
+  vg.beginPath(); vg.moveTo(x1, y0); vg.lineTo(x1, y1); vg.lineTo(x0, y1); vg.closePath(); vg.fill()
+
+  -- Top pyramid apex highlight facet
   vg.setFillColor(pal.goldHi)
   vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y0); vg.lineTo(ax, ay); vg.closePath(); vg.fill()
-  -- Left facet
-  vg.setFillColor(pal.goldLit)
-  vg.beginPath(); vg.moveTo(x0, y1); vg.lineTo(x0, y0); vg.lineTo(ax, ay); vg.closePath(); vg.fill()
-  -- Right facet
-  vg.setFillColor(pal.goldDark)
-  vg.beginPath(); vg.moveTo(x1, y0); vg.lineTo(x1, y1); vg.lineTo(ax, ay); vg.closePath(); vg.fill()
-  -- Bottom facet
-  vg.setFillColor(pal.goldShadow)
-  vg.beginPath(); vg.moveTo(x1, y1); vg.lineTo(x0, y1); vg.lineTo(ax, ay); vg.closePath(); vg.fill()
-
-  -- Crisp gold border
-  vg.setStrokeColor(pal.goldMid)
-  vg.setLineWidth(0.7)
-  vg.beginPath()
-  vg.moveTo(x0, y0); vg.lineTo(x1, y0); vg.lineTo(x1, y1); vg.lineTo(x0, y1)
-  vg.closePath(); vg.stroke()
 
   if glowAmt and glowAmt > 0.25 then
     vg.setFillColor(pal.circuitCore)
-    vg.fillCircle(ax, ay, max(0.7, s * 0.28 * min(1, glowAmt)), 6)
+    vg.fillCircle(ax, ay, max(0.7, s * 0.28 * min(1, glowAmt)), 5)
   end
 end
 
@@ -426,38 +420,30 @@ function M.drawCircuitPolyline(pts, count, pal, intensity, baseW, isHot)
   local inten = clamp01(intensity or 0)
   local w = baseW or 1.35
 
+  vg.beginPath()
+  vg.moveTo(pts[1], pts[2])
+  for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
+
   if isHot or inten > 0.55 then
     vg.push()
     vg.mulAlpha(0.34 + 0.42 * inten)
     vg.setStrokeColor(pal.circuitGlow)
     vg.setLineWidth(w + 1.8)
-    vg.beginPath()
-    vg.moveTo(pts[1], pts[2])
-    for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
     vg.stroke()
     vg.pop()
 
     vg.setStrokeColor(inten > 0.72 and pal.circuitHot or pal.circuitGlow)
     vg.setLineWidth(w)
-    vg.beginPath()
-    vg.moveTo(pts[1], pts[2])
-    for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
     vg.stroke()
 
     if inten > 0.45 then
       vg.setStrokeColor(pal.circuitCore)
       vg.setLineWidth(w * 0.48)
-      vg.beginPath()
-      vg.moveTo(pts[1], pts[2])
-      for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
       vg.stroke()
     end
   else
     vg.setStrokeColor(pal.circuitBase)
     vg.setLineWidth(baseW or 1.15)
-    vg.beginPath()
-    vg.moveTo(pts[1], pts[2])
-    for i = 3, count, 2 do vg.lineTo(pts[i], pts[i + 1]) end
     vg.stroke()
   end
 end
@@ -484,13 +470,12 @@ function M.drawFacetedDiamondGem(cx, cy, rx, ry, pal, gr, pulse)
   vg.setFillColor(pal.gemDark)
   vg.beginPath(); vg.moveTo(cx, cy); vg.lineTo(cx + rx, cy); vg.lineTo(cx, cy + ry); vg.closePath(); vg.fill()
 
-  -- Inner glowing diamond core
+  -- Inner glowing diamond core (crisp solid gem fill — avoids tiny radial shader switch)
   local irx, iry = rx * 0.54, ry * 0.56
-  vg.setFillGradient(setRad(gr.coreGem, cx, cy - iry * 0.15, 0.5, cx, cy, max(rx, ry) * 0.85))
+  vg.setFillColor(pal.gemLit)
   vg.beginPath()
   vg.moveTo(cx, cy - iry); vg.lineTo(cx + irx, cy); vg.lineTo(cx, cy + iry); vg.lineTo(cx - irx, cy)
   vg.closePath(); vg.fill()
-  vg.setFillGradient(nil)
 
   -- Vertical specular core line
   vg.setStrokeColor(pal.gemCore)
@@ -509,6 +494,8 @@ function M.drawDiamondChain(ax, ay, ang1, ang2, linkCount, slack, pal, _gr)
   local split = (n * 0.5)
   local cx, cy = ax, ay
 
+  -- Batch all diamond links into a single path with shadow-under-gold double stroke
+  vg.beginPath()
   for i = 1, n do
     local segAng = (i <= split) and a1 or a2
     local dx, dy = sin(segAng), cos(segAng)
@@ -516,28 +503,22 @@ function M.drawDiamondChain(ax, ay, ang1, ang2, linkCount, slack, pal, _gr)
     local mx, my = cx + dx * (stepLen * 0.5), cy + dy * (stepLen * 0.5)
     local ex, ey = cx + dx * stepLen, cy + dy * stepLen
 
-    -- Diamond link shadow
-    vg.setStrokeColor(pal.goldShadow)
-    vg.setLineWidth(2.1)
-    vg.beginPath()
-    vg.moveTo(cx, cy); vg.lineTo(mx + nx * halfW, my + ny * halfW)
-    vg.lineTo(ex, ey); vg.lineTo(mx - nx * halfW, my - ny * halfW)
-    vg.closePath(); vg.stroke()
-
-    -- Gold link rim
-    vg.setStrokeColor(pal.goldLit)
-    vg.setLineWidth(1.05)
-    vg.beginPath()
-    vg.moveTo(cx, cy); vg.lineTo(mx + nx * halfW, my + ny * halfW)
-    vg.lineTo(ex, ey); vg.lineTo(mx - nx * halfW, my - ny * halfW)
-    vg.closePath(); vg.stroke()
-
-    -- Connector pin
-    vg.setFillColor(pal.goldHi)
-    vg.fillCircle(ex, ey, 0.85, 6)
+    vg.moveTo(cx, cy)
+    vg.lineTo(mx + nx * halfW, my + ny * halfW)
+    vg.lineTo(ex, ey)
+    vg.lineTo(mx - nx * halfW, my - ny * halfW)
+    vg.closePath()
 
     cx, cy = ex, ey
   end
+
+  vg.setStrokeColor(pal.goldShadow)
+  vg.setLineWidth(2.1)
+  vg.stroke()
+
+  vg.setStrokeColor(pal.goldLit)
+  vg.setLineWidth(1.05)
+  vg.stroke()
 
   -- 3D faceted gold bicone plumb weight at chain tip
   vg.push()
@@ -572,10 +553,17 @@ function M.drawDiamondChain(ax, ay, ang1, ang2, linkCount, slack, pal, _gr)
 end
 
 function M.drawPorcelainSegment(pts, count, gr, gx0, gy0, gx1, gy1, pal, lw, rimIdxA, rimIdxB, rimFlash)
-  vg.setFillGradient(setLin(gr.porcelain, gx0, gy0, gx1, gy1))
-  tracePolyN(pts, count)
-  vg.fill()
-  vg.setFillGradient(nil)
+  local dx, dy = gx1 - gx0, gy1 - gy0
+  if (dx * dx + dy * dy) < 1100 then
+    vg.setFillColor(pal.porcelainLit)
+    tracePolyN(pts, count)
+    vg.fill()
+  else
+    vg.setFillGradient(setLin(gr.porcelain, gx0, gy0, gx1, gy1))
+    tracePolyN(pts, count)
+    vg.fill()
+    vg.setFillGradient(nil)
+  end
 
   if rimIdxA and rimIdxB then
     vg.setStrokeColor(pal.porcelainLit)
@@ -584,37 +572,44 @@ function M.drawPorcelainSegment(pts, count, gr, gx0, gy0, gx1, gy1, pal, lw, rim
     vg.moveTo(pts[rimIdxA], pts[rimIdxA + 1])
     vg.lineTo(pts[rimIdxB], pts[rimIdxB + 1])
     vg.stroke()
+    tracePolyN(pts, count)
   end
 
   vg.setStrokeColor((rimFlash and rimFlash > 0.05) and pal.goldHi or pal.porcelainInk)
   vg.setLineWidth(lw or 1.35)
-  tracePolyN(pts, count)
   vg.stroke()
 end
 
 function M.drawClawTip(pts, count, gr, gx0, gy0, gx1, gy1, pal, heat)
-  vg.setFillGradient(setLin(gr.clawOrange, gx0, gy0, gx1, gy1))
-  tracePolyN(pts, count)
-  vg.fill()
-  vg.setFillGradient(nil)
+  local dx, dy = gx1 - gx0, gy1 - gy0
+  if (dx * dx + dy * dy) < 225 then
+    vg.setFillColor((heat and heat > 0.72) and pal.clawLit or pal.clawMid)
+    tracePolyN(pts, count)
+    vg.fill()
+  else
+    vg.setFillGradient(setLin(gr.clawOrange, gx0, gy0, gx1, gy1))
+    tracePolyN(pts, count)
+    vg.fill()
+    vg.setFillGradient(nil)
+  end
 
+  -- Reuse traced path for crisp ink border
   vg.setStrokeColor(pal.porcelainInk)
-  vg.setLineWidth(1.2)
-  tracePolyN(pts, count)
+  vg.setLineWidth(1.15)
   vg.stroke()
 
   -- Upper lacquered specular ridge
   if count >= 4 then
     local tx, ty = pts[count - 1], pts[count]
     vg.setStrokeColor(pal.clawHi)
-    vg.setLineWidth(0.85)
+    vg.setLineWidth(0.9)
     vg.beginPath()
     vg.moveTo(pts[1] + (tx - pts[1]) * 0.25, pts[2] + (ty - pts[2]) * 0.25)
     vg.lineTo(pts[1] + (tx - pts[1]) * 0.80, pts[2] + (ty - pts[2]) * 0.80)
     vg.stroke()
     if heat and heat > 0.72 then
       vg.setFillColor(pal.clawHi)
-      vg.fillCircle(tx, ty, 1.35, 6)
+      vg.fillCircle(tx, ty, 1.35, 5)
     end
   end
 end

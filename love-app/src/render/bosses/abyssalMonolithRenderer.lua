@@ -1,14 +1,15 @@
--- Boss 2: Ignis Lithos, o Monólito Abissal — Reliquary Seraphic Renderer (Fase 3)
+-- Boss 2: Ignis Lithos, o Monólito Abissal — Reliquary Seraphic Renderer (Fase 4)
 -- Faithful 4-material geometry: obsidian-plum faceted slabs, aged gold bevel trim & pyramid studs,
 -- 45°/90° incandescent circuits, asymmetric ivory porcelain mask w/ diamond slit eye,
 -- 2 floating waist blocks w/ 3D bronze-mahogany tops, tapered obelisk w/ diamond gem & detached finial,
--- 6 floating geometric wings & 2 double-pendulum diamond chains w/ 3D bicone plumb weights.
--- (Floating porcelain hands replace legacy IK arms in Fase 4.)
+-- 6 floating geometric wings, 2 double-pendulum diamond chains w/ 3D bicone plumb weights,
+-- and disconnected floating articulated porcelain hands w/ 6 poses & lacquered orange claw tips.
 
 local vg = require("src.render.vg")
 local deathAnimation = require("src.render.deathAnimation")
 local mats = require("src.render.bosses.abyssalMonolithMaterials")
 local worldFx = require("src.render.bosses.abyssalMonolithWorldFx")
+local hands = require("src.render.bosses.abyssalMonolithHands")
 
 local M = {}
 
@@ -104,15 +105,21 @@ local function drawCavityTop(xOff, yTop, halfW, backW, lipDrop, backRise, pal, g
   POLY_TIER[5], POLY_TIER[6] = xOff + backW, yTop - backRise
   POLY_TIER[7], POLY_TIER[8] = xOff + halfW, yTop + 2.2
   POLY_TIER[9], POLY_TIER[10] = xOff, yTop + lipDrop
-  vg.setFillGradient(setLin(gr.cavity3D, xOff, yTop - backRise, xOff, yTop + lipDrop))
+  vg.setFillColor(pal.cavityWarm)
   tracePolyN(POLY_TIER, 10)
   vg.fill()
-  vg.setFillGradient(nil)
   vg.setStrokeColor(pal.goldDark)
   vg.setLineWidth(1.0)
   vg.beginPath()
   vg.moveTo(xOff - backW, yTop - backRise)
   vg.lineTo(xOff + backW, yTop - backRise)
+  vg.stroke()
+  vg.setStrokeColor(pal.cavityDark)
+  vg.setLineWidth(0.9)
+  vg.beginPath()
+  vg.moveTo(xOff - halfW, yTop + 2.2)
+  vg.lineTo(xOff, yTop + lipDrop)
+  vg.lineTo(xOff + halfW, yTop + 2.2)
   vg.stroke()
   vg.setStrokeColor(pal.obsInk)
   vg.setLineWidth(1.1)
@@ -151,11 +158,10 @@ local function drawLowerSpineAndObelisk(bob, fc, isVuln, isP2, isP3, pal, gr, sp
   POLY_TRI[1], POLY_TRI[2] = finX,       finY + 2.8
   POLY_TRI[3], POLY_TRI[4] = finX + 8.2, finY
   POLY_TRI[5], POLY_TRI[6] = finX,       finY + 14.2
-  drawBeveledObsidianSlab(POLY_FINIAL, 8, gr.obsMid, finX - 8, finY, finX + 8, finY + 14, pal, 1.15, nil, nil, 1, 7, 0, 2.0, rimFlash)
-  vg.setFillGradient(setLin(gr.obsShade, finX, finY, finX + 8, finY + 14))
+  drawBeveledObsidianSlab(POLY_FINIAL, 8, pal.obsMid, finX - 8, finY, finX + 8, finY + 14, pal, 1.15, nil, nil, 1, 7, 0, 2.0, rimFlash)
+  vg.setFillColor(pal.obsDark)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
-  vg.setFillGradient(nil)
   vg.setStrokeColor(pal.goldMid)
   vg.setLineWidth(0.9)
   vg.beginPath(); vg.moveTo(finX, finY + 2.8); vg.lineTo(finX, finY + 13.5); vg.stroke()
@@ -184,10 +190,9 @@ local function drawLowerSpineAndObelisk(bob, fc, isVuln, isP2, isP3, pal, gr, sp
   POLY_QUAD[3], POLY_QUAD[4] = obX + 19.6, obTop + 3.4
   POLY_QUAD[5], POLY_QUAD[6] = obX + 7.6,  obBot - 3.0
   POLY_QUAD[7], POLY_QUAD[8] = obX,        obBot - 0.8
-  vg.setFillGradient(setLin(gr.obsShade, obX, obTop + 4, obX + 19, obBot))
+  vg.setFillColor(pal.obsDark)
   tracePolyN(POLY_QUAD, 8)
   vg.fill()
-  vg.setFillGradient(nil)
   vg.setStrokeColor(pal.goldDark)
   vg.setLineWidth(0.9)
   vg.beginPath(); vg.moveTo(obX, obTop + 7.2); vg.lineTo(obX, obBot - 1.0); vg.stroke()
@@ -222,7 +227,7 @@ local function drawLowerSpineAndObelisk(bob, fc, isVuln, isP2, isP3, pal, gr, sp
   POLY_CHEST[7], POLY_CHEST[8]   = t2X + 19.0, t2Y + 8.0
   POLY_CHEST[9], POLY_CHEST[10]  = t2X,        t2Y + 12.6
   POLY_CHEST[11], POLY_CHEST[12] = t2X - 19.0, t2Y + 8.0
-  drawBeveledObsidianSlab(POLY_CHEST, 12, gr.obsMid, t2X - 19, t2Y + 1, t2X + 19, t2Y + 13, pal, 1.2, nil, nil, 1, 11, 0, 2.2, rimFlash)
+  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsMid, t2X - 19, t2Y + 1, t2X + 19, t2Y + 13, pal, 1.2, nil, nil, 1, 11, 0, 2.2, rimFlash)
   -- Glowing central vertical notch + angled side circuits
   POLY_SEG[1], POLY_SEG[2] = t2X, t2Y + 5.2
   POLY_SEG[3], POLY_SEG[4] = t2X, t2Y + 11.6
@@ -245,7 +250,7 @@ local function drawLowerSpineAndObelisk(bob, fc, isVuln, isP2, isP3, pal, gr, sp
   POLY_CHEST[7], POLY_CHEST[8]   = t1X + 18.5, t1Y + 10.0
   POLY_CHEST[9], POLY_CHEST[10]  = t1X,        t1Y + 13.5
   POLY_CHEST[11], POLY_CHEST[12] = t1X - 18.5, t1Y + 10.0
-  drawBeveledObsidianSlab(POLY_CHEST, 12, gr.obsLit, t1X - 22, t1Y + 1, t1X + 22, t1Y + 14, pal, 1.2, nil, nil, 1, 11, 0, 2.2, rimFlash)
+  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsLit, t1X - 22, t1Y + 1, t1X + 22, t1Y + 14, pal, 1.2, nil, nil, 1, 11, 0, 2.2, rimFlash)
   -- Continuous V/U glowing band echoing reference waist block
   POLY_CIRC10[1], POLY_CIRC10[2] = t1X - 16.5, t1Y + 4.2
   POLY_CIRC10[3], POLY_CIRC10[4] = t1X - 13.0, t1Y + 7.8
@@ -282,7 +287,7 @@ local function drawHexChestTorso(bob, fc, isVuln, isP2, isP3, pal, gr, splitPx, 
   POLY_CHEST[7], POLY_CHEST[8]   =  21.0 + sx * 0.6, -23.5 + y0
   POLY_CHEST[9], POLY_CHEST[10]  = 0,          -19.5 + y0
   POLY_CHEST[11], POLY_CHEST[12] = -21.0 - sx * 0.6, -23.5 + y0
-  drawBeveledObsidianSlab(POLY_CHEST, 12, gr.obsShade, -29, -32 + y0, 29, -19 + y0, pal, 1.2, nil, nil, 1, 11, 0, 2.5, rimFlash)
+  drawBeveledObsidianSlab(POLY_CHEST, 12, pal.obsDark, -29, -32 + y0, 29, -19 + y0, pal, 1.2, nil, nil, 1, 11, 0, 2.5, rimFlash)
 
   -- Subtle lower bounce glow only in P2/P3 (no artificial halo in P1)
   if not isVuln and (isP2 or isP3) then
@@ -319,7 +324,7 @@ local function drawHexChestTorso(bob, fc, isVuln, isP2, isP3, pal, gr, splitPx, 
   POLY_QUAD[3], POLY_QUAD[4] =  12.5, -50.2 + y0
   POLY_QUAD[5], POLY_QUAD[6] =  10.2, -42.5 + y0
   POLY_QUAD[7], POLY_QUAD[8] = -10.2, -42.5 + y0
-  drawBeveledObsidianSlab(POLY_QUAD, 8, gr.obsMid, -13, -50 + y0, 13, -42 + y0, pal, 1.15, nil, nil, 1, 3, 0, 1.5, rimFlash)
+  drawBeveledObsidianSlab(POLY_QUAD, 8, pal.obsMid, -13, -50 + y0, 13, -42 + y0, pal, 1.15, nil, nil, 1, 3, 0, 1.5, rimFlash)
 
   -- 4. Chest 45°/90° incandescent circuits (done AFTER POLY_CHEST7 draw!)
   -- Central V-Chevron
@@ -504,7 +509,7 @@ local function drawSingleWing(wx, wy, rotWorld, sideScaleY, tier, def, pal, gr, 
   vg.rotate(rotWorld)
   if sideScaleY < 0 then vg.scale(1, -1) end
 
-  drawBeveledObsidianSlab(POLY_WING, 10, (tier == 3) and gr.obsShade or gr.obsMid,
+  drawBeveledObsidianSlab(POLY_WING, 10, (tier == 3) and pal.obsDark or pal.obsMid,
     0, -10.5, def.len, 9.8, pal, 1.2, POLY_TRI, 6, 3, 5, 0, 2.2, rimFlash)
 
   -- Geometric 45°/90° internal filigree rails linking the 2 studs
@@ -630,37 +635,7 @@ local function drawWingsAndChainsPass(bob, fc, isVuln, isP2, isP3, isCataclysm, 
 end
 
 -- ============================================================================
--- 5. Temporary Impact Flash Helper (Fase 4 adds porcelain hand strikes)
--- ============================================================================
-local function drawImpactBurst(e, bob)
-  local impT = e.impactTimer or 0
-  if impT <= 0 then return end
-  local impProg = clamp01(impT / max(1, e.impactMaxTimer or 18))
-  if impProg <= 0.08 then return end
-  local sk = e.impactSkill
-  local fl = SHARED.impactFlashDyn
-  if sk == "SEISMIC_CLAP" then
-    local flashR = 34 + (1 - impProg) * 38
-    fl.colors[1][4] = 0.88 * impProg; fl.colors[2][4] = 0.58 * impProg; fl.colors[3][4] = 0
-    vg.setFillGradient(setRad(fl, 0, -4 + bob, 2, 0, -4 + bob, flashR))
-    vg.fillCircle(0, -4 + bob, flashR, 24); vg.setFillGradient(nil)
-  elseif sk == "TECTONIC_SLAM" then
-    local side = ((e.impactHand or 1) >= 0) and 1 or -1
-    local fx, fy = side * 66, 38 + bob
-    local flashR = 28 + (1 - impProg) * 34
-    fl.colors[1][4] = 0.80 * impProg; fl.colors[2][4] = 0.52 * impProg; fl.colors[3][4] = 0
-    vg.setFillGradient(setRad(fl, fx, fy, 2, fx, fy, flashR))
-    vg.fillEllipse(fx, fy, flashR, flashR * 0.52, 0, 20); vg.setFillGradient(nil)
-  elseif sk == "EPICENTER_SURGE" or sk == "FISSURE_SLAM" or sk == "CHARGE_STOP" then
-    local flashR = 30 + (1 - impProg) * 36
-    fl.colors[1][4] = 0.78 * impProg; fl.colors[2][4] = 0.48 * impProg; fl.colors[3][4] = 0
-    vg.setFillGradient(setRad(fl, 0, 48 + bob, 2, 0, 48 + bob, flashR))
-    vg.fillEllipse(0, 48 + bob, flashR * 1.4, flashR * 0.50, 0, 22); vg.setFillGradient(nil)
-  end
-end
-
--- ============================================================================
--- 6. 4-Act Spawn Intro Cinematic (Reliquary Ascent + Wing Fanning)
+-- 5. 4-Act Spawn Intro Cinematic (Reliquary Ascent + Wing Fanning)
 -- ============================================================================
 local function setIntroWings(flare, dist, elev, heat)
   for i = 1, 6 do
@@ -913,8 +888,8 @@ function M.draw(e, frameCount, world)
 
   vg.pop()
 
-  -- 5. Ground impact burst flash (floating porcelain hands join in Fase 4)
-  drawImpactBurst(e, bob)
+  -- 5. Floating articulated porcelain hands & live hand-anchored impact flashes (Fase 4)
+  hands.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWindup, rimFlash, nil)
 
   vg.pop()
   vg.pop()
