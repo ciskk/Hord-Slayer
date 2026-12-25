@@ -33,6 +33,22 @@ M.DASH_CLAP_SAFE = { 10, 8 }
 M.DASH_CATACLYSM = { 12, 7 }
 M.DASH_PILLAR_RES = { 8, 6 }
 
+-- Tectonic fissure palette (aligned with MONOLITH basalt arena in arenas.json)
+M.FISSURE_PAL = {
+  abyssDeep  = "#08050a",
+  abyssMid   = "#180b10",
+  crustLit   = "#8c949f",
+  crustMid   = "#5d6570",
+  crustShade = "#343a44",
+  crustDark  = "#1b1f26",
+  crustInk   = "#0c0e13",
+  crackOuter = "#141118",
+  magmaDeep  = "#9c2d10",
+  magmaMid   = "#e86418",
+  magmaHot   = "#ffb84d",
+  magmaCore  = "#fff3cc",
+}
+
 -- Phase palettes (legacy basalt keys preserved until Fases 3-6 + new 4-material reliquary keys!)
 M.PALS = {
   vuln = {
@@ -272,6 +288,19 @@ M.SHARED = {
   cataclysmHalo = makeRadDesc(vg.compileStops({
     { 0.00, "rgba(255, 248, 204, 0.62)" }, { 0.40, "rgba(255, 162, 52, 0.36)" },
     { 0.78, "rgba(218, 48, 28, 0.14)" },   { 1.00, "rgba(120, 12, 16, 0)" },
+  })),
+  fissureAbyss = makeLinDesc(vg.compileStops({
+    { 0.00, "#07040a" }, { 0.55, "#19090d" }, { 0.85, "#6b1f0d" }, { 1.00, "#240a08" },
+  })),
+  fissureMagmaVeins = makeLinDesc(vg.compileStops({
+    { 0.00, "#2a0c0a" }, { 0.45, "#c84814" }, { 0.78, "#ff9a36" }, { 1.00, "#fff0bf" },
+  })),
+  fissureBasaltLip = makeLinDesc(vg.compileStops({
+    { 0.00, "#7e8692" }, { 0.42, "#4e5560" }, { 1.00, "#262b33" },
+  })),
+  fissureEmberGlow = makeDynRadDesc(vg.compileStops({
+    { 0.00, "rgba(255, 228, 148, 0.78)" }, { 0.35, "rgba(243, 118, 28, 0.46)" },
+    { 0.75, "rgba(128, 28, 12, 0.16)" },   { 1.00, "rgba(18, 6, 4, 0)" },
   })),
 }
 
@@ -637,8 +666,11 @@ M.POLY = {
   MASK        = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   HAND        = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   SEG         = { 0, 0, 0, 0, 0, 0, 0, 0 },
-  TRI         = { 0, 0, 0, 0, 0, 0 },
-  CIRC        = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  TRI          = { 0, 0, 0, 0, 0, 0 },
+  CIRC         = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  FISSURE_POLY = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  ROCK_SLAB    = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 }
 
 return M

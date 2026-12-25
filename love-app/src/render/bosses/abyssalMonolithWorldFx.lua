@@ -745,6 +745,61 @@ function M.drawTectonicCharge(e, fc)
   end
 end
 
+-- Reusable single Litocisto hexagonal reliquary body (used in world loop and intro emergence)
+function M.drawSingleLitocistoBody(ox, oy, orad, hpPct, chargeGlow, hitFlash, pal, gr, isP3, showHpRing)
+  local r = orad or 17
+  local hp = clamp01(hpPct == nil and 1.0 or hpPct)
+  local cg = chargeGlow or 0
+  vg.push()
+  vg.translate(ox, oy)
+  if (hitFlash or 0) > 0 then
+    vg.setFillColor("#fff8dc"); vg.fillCircle(0, 0, r + 2, 16)
+  else
+    POLY_ORB_HEX[1],  POLY_ORB_HEX[2]  = 0,         -r - 1
+    POLY_ORB_HEX[3],  POLY_ORB_HEX[4]  = r * 0.88,  -r * 0.42
+    POLY_ORB_HEX[5],  POLY_ORB_HEX[6]  = r * 0.96,  r * 0.46
+    POLY_ORB_HEX[7],  POLY_ORB_HEX[8]  = 0,         r + 1
+    POLY_ORB_HEX[9],  POLY_ORB_HEX[10] = -r * 0.92, r * 0.50
+    POLY_ORB_HEX[11], POLY_ORB_HEX[12] = -r * 0.84, -r * 0.48
+    POLY_ORB_FACET[1], POLY_ORB_FACET[2] = -r * 0.84, -r * 0.48
+    POLY_ORB_FACET[3], POLY_ORB_FACET[4] = 0,         -r - 1
+    POLY_ORB_FACET[5], POLY_ORB_FACET[6] = 0,         0
+    POLY_ORB_FACET[7], POLY_ORB_FACET[8] = -r * 0.92, r * 0.50
+    drawBeveledObsidianSlab(POLY_ORB_HEX, 12, pal.obsDark, 0, 0, 0, 0, pal, 1.35, POLY_ORB_FACET, 8, 11, 1, nil, nil, cg)
+
+    -- Reliquary gold crown/base ticks
+    vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.5)
+    vg.beginPath()
+    vg.moveTo(0, -r - 1.2); vg.lineTo(0, -r * 0.66)
+    vg.moveTo(0, r * 0.66); vg.lineTo(0, r + 1.2)
+    vg.stroke()
+
+    -- Faceted crystalline diamond core (zero gradShader bind)
+    drawFacetedDiamondGem(0, 0, r * 0.44, r * 0.58, pal, gr, cg + (isP3 and 0.4 or 0))
+
+    -- Progressive geometric damage fractures (45/90 deg)
+    if hp < 0.72 then
+      vg.setStrokeColor(pal.circuitCore); vg.setLineWidth(1.15)
+      vg.beginPath()
+      vg.moveTo(0, 0); vg.lineTo(r * 0.36, -r * 0.36); vg.lineTo(r * 0.68, -r * 0.36)
+      if hp < 0.42 then
+        vg.moveTo(0, 0); vg.lineTo(-r * 0.42, r * 0.42); vg.lineTo(-r * 0.72, r * 0.42)
+        vg.moveTo(-r * 0.14, -r * 0.14); vg.lineTo(-r * 0.14, -r * 0.70)
+      end
+      vg.stroke()
+    end
+
+    if showHpRing ~= false then
+      vg.setStrokeColor("rgba(12, 10, 14, 0.72)"); vg.setLineWidth(3.0); vg.strokeCircle(0, 0, r + 4.5, 24)
+      if hp > 0.005 then
+        vg.setStrokeColor((hp > 0.50) and "#f1c40f" or ((hp > 0.25) and "#ff9f43" or "#ff4757"))
+        vg.setLineWidth(2.0); vg.beginPath(); vg.arc(0, 0, r + 4.5, -PI * 0.5, -PI * 0.5 + TAU * hp, false, 28); vg.stroke()
+      end
+    end
+  end
+  vg.pop()
+end
+
 function M.drawLitocistos(e, bob, fc, isEnraged, isP3)
   local orbitals = e.orbitals
   if not orbitals or #orbitals == 0 then return end
@@ -813,51 +868,7 @@ function M.drawLitocistos(e, bob, fc, isEnraged, isP3)
         vg.fillCircle(cos(ta) * dist, sin(ta) * dist + bob, max(1, orad * (0.95 - t * 0.25)), 12)
       end
 
-      vg.push(); vg.translate(ox, oy)
-      if (o.hitFlash or 0) > 0 then
-        vg.setFillColor("#fff8dc"); vg.fillCircle(0, 0, orad + 2, 16)
-      else
-        POLY_ORB_HEX[1],  POLY_ORB_HEX[2]  = 0,            -orad - 1
-        POLY_ORB_HEX[3],  POLY_ORB_HEX[4]  = orad * 0.88,  -orad * 0.42
-        POLY_ORB_HEX[5],  POLY_ORB_HEX[6]  = orad * 0.96,  orad * 0.46
-        POLY_ORB_HEX[7],  POLY_ORB_HEX[8]  = 0,            orad + 1
-        POLY_ORB_HEX[9],  POLY_ORB_HEX[10] = -orad * 0.92, orad * 0.50
-        POLY_ORB_HEX[11], POLY_ORB_HEX[12] = -orad * 0.84, -orad * 0.48
-        POLY_ORB_FACET[1], POLY_ORB_FACET[2] = -orad * 0.84, -orad * 0.48
-        POLY_ORB_FACET[3], POLY_ORB_FACET[4] = 0,            -orad - 1
-        POLY_ORB_FACET[5], POLY_ORB_FACET[6] = 0,            0
-        POLY_ORB_FACET[7], POLY_ORB_FACET[8] = -orad * 0.92, orad * 0.50
-        drawBeveledObsidianSlab(POLY_ORB_HEX, 12, pal.obsDark, 0, 0, 0, 0, pal, 1.35, POLY_ORB_FACET, 8, 11, 1, nil, nil, cg)
-
-        -- Reliquary gold crown/base ticks
-        vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.5)
-        vg.beginPath()
-        vg.moveTo(0, -orad - 1.2); vg.lineTo(0, -orad * 0.66)
-        vg.moveTo(0, orad * 0.66); vg.lineTo(0, orad + 1.2)
-        vg.stroke()
-
-        -- Faceted crystalline diamond core (zero gradShader bind)
-        drawFacetedDiamondGem(0, 0, orad * 0.44, orad * 0.58, pal, gr, cg + (isP3 and 0.4 or 0))
-
-        -- Progressive geometric damage fractures (45/90 deg)
-        if hpPct < 0.72 then
-          vg.setStrokeColor(pal.circuitCore); vg.setLineWidth(1.15)
-          vg.beginPath()
-          vg.moveTo(0, 0); vg.lineTo(orad * 0.36, -orad * 0.36); vg.lineTo(orad * 0.68, -orad * 0.36)
-          if hpPct < 0.42 then
-            vg.moveTo(0, 0); vg.lineTo(-orad * 0.42, orad * 0.42); vg.lineTo(-orad * 0.72, orad * 0.42)
-            vg.moveTo(-orad * 0.14, -orad * 0.14); vg.lineTo(-orad * 0.14, -orad * 0.70)
-          end
-          vg.stroke()
-        end
-
-        vg.setStrokeColor("rgba(12, 10, 14, 0.72)"); vg.setLineWidth(3.0); vg.strokeCircle(0, 0, orad + 4.5, 24)
-        if hpPct > 0.005 then
-          vg.setStrokeColor((hpPct > 0.50) and "#f1c40f" or ((hpPct > 0.25) and "#ff9f43" or "#ff4757"))
-          vg.setLineWidth(2.0); vg.beginPath(); vg.arc(0, 0, orad + 4.5, -PI * 0.5, -PI * 0.5 + TAU * hpPct, false, 28); vg.stroke()
-        end
-      end
-      vg.pop()
+      M.drawSingleLitocistoBody(ox, oy, orad, hpPct, cg, o.hitFlash or 0, pal, gr, isP3, true)
     end
   end
 end

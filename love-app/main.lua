@@ -2948,12 +2948,19 @@ local function runUnitAssertions()
       assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx2 - 10) < 1e-4 and math.abs(ty2 - 20) < 1e-4, "vg stack balanced after Fase 2 primitives")
     end
 
-    -- Fase 4: floating articulated porcelain hands (6 poses x 4 states x 2 facings, 5 impact skills & fallback)
+    -- Fase 4: floating articulated porcelain hands (9 poses x 4 states x 2 facings, GROUND_GRIP, visibility, Litocisto helper & fissure mats)
     do
       local h2 = require("src.render.bosses.abyssalMonolithHands")
+      local m2f = require("src.render.bosses.abyssalMonolithMaterials")
+      local wfx2 = require("src.render.bosses.abyssalMonolithWorldFx")
       assert(type(h2.drawFloatingPorcelainHands) == "function", "Fase 4 drawFloatingPorcelainHands missing")
       assert(h2.DEFAULT_GAUNTLETS and h2.DEFAULT_GAUNTLETS.left and h2.DEFAULT_GAUNTLETS.right, "Fase 4 DEFAULT_GAUNTLETS missing")
-      local poses = { "DORSAL", "PALM_UP", "FIST", "CLAP_FLAT", "CHANNEL", "LIMP" }
+      assert(h2.GAUNTLETS_GROUND_GRIP and h2.GAUNTLETS_GROUND_GRIP.left and h2.GAUNTLETS_GROUND_GRIP.right, "Fase 1 GAUNTLETS_GROUND_GRIP missing")
+      assert(type(wfx2.drawSingleLitocistoBody) == "function", "Fase 1 drawSingleLitocistoBody missing")
+      assert(m2f.FISSURE_PAL and m2f.FISSURE_PAL.abyssDeep and m2f.FISSURE_PAL.magmaCore and m2f.FISSURE_PAL.crustLit, "Fase 1 FISSURE_PAL missing")
+      assert(m2f.SHARED.fissureAbyss and m2f.SHARED.fissureMagmaVeins and m2f.SHARED.fissureBasaltLip and m2f.SHARED.fissureEmberGlow, "Fase 1 fissure gradients missing")
+      assert(m2f.POLY.FISSURE_POLY and #m2f.POLY.FISSURE_POLY == 32 and m2f.POLY.ROCK_SLAB and #m2f.POLY.ROCK_SLAB == 10, "Fase 1 fissure scratch polys missing")
+      local poses = { "DORSAL", "PALM_UP", "FIST", "CLAP_FLAT", "CHANNEL", "LIMP", "CLAW_RAKE", "POINT_CAST", "GROUND_GRIP" }
       local impSkills = { "TECTONIC_SLAM", "SEISMIC_CLAP", "EPICENTER_SURGE", "FISSURE_SLAM", "CHARGE_STOP" }
       local pStates = {
         { vuln = true,  enr = false, p3 = false, wu = false },
@@ -2979,6 +2986,29 @@ local function runUnitAssertions()
           end
         end
       end
+      -- Ground-grip preset, grounded shadow & individual visibility (hidden / partial alpha)
+      for _, fDir in ipairs({ 1, -1 }) do
+        local gDummy = { bossId = 2, facing = fDir, actionState = "SPAWN_INTRO" }
+        vg.push(); vg.scale(fDir, 1)
+        h2.drawHandGroundShadows(gDummy, 0, false, false, false, h2.GAUNTLETS_GROUND_GRIP)
+        h2.drawFloatingPorcelainHands(gDummy, 0, 45, false, false, false, false, 0, h2.GAUNTLETS_GROUND_GRIP)
+        vg.pop()
+      end
+      local visGauntlets = {
+        left  = { x = -64, y = 52, lift = 0, rot =  0.10, grip = 0.86, heat = 0.80, pose = "GROUND_GRIP", spread = 0.68, curl = 0.78, scale = 1.05, grounded = true, alpha = 1.0 },
+        right = { x =  64, y = 52, lift = 0, rot = -0.10, grip = 0.86, heat = 0.80, pose = "GROUND_GRIP", spread = 0.68, curl = 0.78, scale = 1.05, grounded = true, hidden = true },
+      }
+      h2.drawHandGroundShadows({ bossId = 2, facing = 1 }, 0, false, false, false, visGauntlets)
+      h2.drawFloatingPorcelainHands({ bossId = 2, facing = 1 }, 0, 45, false, false, false, false, 0, visGauntlets)
+      visGauntlets.right.hidden = false
+      visGauntlets.right.alpha = 0.45
+      h2.drawHandGroundShadows({ bossId = 2, facing = 1 }, 0, false, false, false, visGauntlets)
+      h2.drawFloatingPorcelainHands({ bossId = 2, facing = 1 }, 0, 45, false, false, false, false, 0, visGauntlets)
+      -- Reusable single Litocisto body helper (showHpRing = false & true)
+      wfx2.drawSingleLitocistoBody(0, 0, 17, 1.0, 0, 0, m2f.PALS.p1, m2f.GRADS.p1, false, false)
+      wfx2.drawSingleLitocistoBody(40, 0, 17, 0.35, 0.8, 0, m2f.PALS.p2, m2f.GRADS.p2, false, true)
+      wfx2.drawSingleLitocistoBody(80, 0, 17, 0.25, 1.0, 0, m2f.PALS.p3, m2f.GRADS.p3, true, true)
+      wfx2.drawSingleLitocistoBody(120, 0, 17, 1.0, 0, 4, m2f.PALS.p1, m2f.GRADS.p1, false, true)
       for _, sk in ipairs(impSkills) do
         local impDummy = {
           bossId = 2, actionState = "POST_ATTACK_RECOVERY",
@@ -6518,6 +6548,7 @@ function love.update(dt)
       or qaScene == "phase_v12_pickups_qa"
       or qaScene == "phase_v13_boss1_qa"
       or qaScene == "phase_v14_boss2_qa"
+      or qaScene == "boss2_intro_qa"
       or qaScene == "phase_v15_boss3_qa"
       or qaScene == "phase_v16_boss4_qa"
       or qaScene == "phase_v17_cinematics_qa"
@@ -8485,6 +8516,169 @@ function love.draw()
         love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
       end
       vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "boss2_intro_qa" then
+      do
+        local C = theme.C
+        local h2 = require("src.render.bosses.abyssalMonolithHands")
+        local m2 = require("src.render.bosses.abyssalMonolithMaterials")
+        local wfx2 = require("src.render.bosses.abyssalMonolithWorldFx")
+        local hw, hh = w * 0.5, h * 0.5
+        love.graphics.clear(0.02, 0.015, 0.03, 1)
+        environment.setThemeImmediate("MONOLITH")
+        environment.clearBloodSplats()
+
+        local function drawIntroPanel(ox, oy, qW, qH, drawFn)
+          local qCam = { x = -qW * 0.5, y = -qH * 0.5, camViewW = qW, camViewH = qH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+          love.graphics.push("all")
+          love.graphics.setScissor(ox, oy, qW, qH)
+          love.graphics.translate(ox, oy)
+          love.graphics.push()
+          love.graphics.translate(qW * 0.5, qH * 0.5)
+          environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+          vg.reset()
+          drawFn(qW, qH)
+          vg.reset()
+          love.graphics.pop()
+          love.graphics.pop()
+        end
+
+        local function drawHandPair(cx, cy, sc, facing, gSet, label)
+          local dummy = { bossId = 2, facing = facing, actionState = "SPAWN_INTRO" }
+          vg.push()
+          vg.translate(cx, cy)
+          vg.scale(sc * facing, sc)
+          vg.setStrokeColor(1, 1, 1, 0.16)
+          vg.setLineWidth(1.0)
+          vg.beginPath(); vg.moveTo(0, -18); vg.lineTo(0, 74); vg.stroke()
+          h2.drawHandGroundShadows(dummy, 0, false, false, false, gSet)
+          h2.drawFloatingPorcelainHands(dummy, 0, 45, false, false, false, false, 0, gSet)
+          vg.pop()
+          love.graphics.setFont(theme.font("outfit", 10.5, 600))
+          love.graphics.setColor(0.88, 0.90, 0.94, 0.92)
+          love.graphics.printf(label, cx - 110, cy + 88, 220, "center")
+        end
+
+        -- Top-Left: GROUND_GRIP load & facing comparison (low load, high load, mirrored)
+        drawIntroPanel(2, 2, hw - 4, hh - 4, function()
+          local lowG = {
+            left  = { x = -34, y = 18, lift = 0, rot =  0.08, grip = 0.45, heat = 0.42, pose = "GROUND_GRIP", spread = 0.72, curl = 0.45, scale = 1.05, grounded = true },
+            right = { x =  34, y = 18, lift = 0, rot = -0.08, grip = 0.45, heat = 0.42, pose = "GROUND_GRIP", spread = 0.72, curl = 0.45, scale = 1.05, grounded = true },
+          }
+          local hiG = {
+            left  = { x = -34, y = 18, lift = 0, rot =  0.10, grip = 0.94, heat = 0.95, pose = "GROUND_GRIP", spread = 0.66, curl = 0.92, scale = 1.05, grounded = true },
+            right = { x =  34, y = 18, lift = 0, rot = -0.10, grip = 0.94, heat = 0.95, pose = "GROUND_GRIP", spread = 0.66, curl = 0.92, scale = 1.05, grounded = true },
+          }
+          local mirG = {
+            left  = { x = -34, y = 18, lift = 0, rot =  0.10, grip = 0.86, heat = 0.78, pose = "GROUND_GRIP", spread = 0.68, curl = 0.78, scale = 1.05, grounded = true },
+            right = { x =  34, y = 18, lift = 0, rot = -0.10, grip = 0.86, heat = 0.78, pose = "GROUND_GRIP", spread = 0.68, curl = 0.78, scale = 1.05, grounded = true },
+          }
+          drawHandPair(-212, -22, 1.28, 1, lowG, "BAIXA CARGA (curl 0.45 | f:+1)")
+          drawHandPair(   0, -22, 1.28, 1, hiG,  "ALTA CARGA (curl 0.92 | f:+1)")
+          drawHandPair( 212, -22, 1.28, -1, mirG, "PRESET ESPELHADO (f:-1)")
+        end)
+
+        -- Top-Right: Individual visibility (hidden + partial alpha)
+        drawIntroPanel(hw + 2, 2, hw - 4, hh - 4, function()
+          local soloG = {
+            left  = { x = -44, y = 18, lift = 0, rot =  0.10, grip = 0.88, heat = 0.86, pose = "GROUND_GRIP", spread = 0.68, curl = 0.82, scale = 1.05, grounded = true, alpha = 1.0 },
+            right = { x =  44, y = 18, lift = 0, rot = -0.10, grip = 0.88, heat = 0.86, pose = "GROUND_GRIP", spread = 0.68, curl = 0.82, scale = 1.05, grounded = true, hidden = true },
+          }
+          local fadeG = {
+            left  = { x = -44, y = 18, lift = 0, rot =  0.10, grip = 0.88, heat = 0.86, pose = "GROUND_GRIP", spread = 0.68, curl = 0.82, scale = 1.05, grounded = true, alpha = 1.0 },
+            right = { x =  44, y = 18, lift = 0, rot = -0.10, grip = 0.88, heat = 0.86, pose = "GROUND_GRIP", spread = 0.68, curl = 0.82, scale = 1.05, grounded = true, alpha = 0.45 },
+          }
+          drawHandPair(-150, -22, 1.45, 1, soloG, "LEFT: alpha=1.0 | RIGHT: hidden=true")
+          drawHandPair( 150, -22, 1.45, 1, fadeG, "LEFT: alpha=1.0 | RIGHT: alpha=0.45")
+        end)
+
+        -- Bottom: drawSingleLitocistoBody variants + 4 fissure gradients & FISSURE_PAL swatches
+        drawIntroPanel(2, hh + 2, w - 4, hh - 4, function()
+          local orbsDemo = {
+            { x = -450, hp = 1.00, cg = 0.00, hf = 0, pal = m2.PALS.p1, gr = m2.GRADS.p1, p3 = false, ring = false, lbl = "INTRO P1\n(sem anel)" },
+            { x = -270, hp = 1.00, cg = 0.00, hf = 0, pal = m2.PALS.p1, gr = m2.GRADS.p1, p3 = false, ring = true,  lbl = "P1 NORMAL\n(com anel)" },
+            { x =  -90, hp = 0.35, cg = 0.00, hf = 0, pal = m2.PALS.p1, gr = m2.GRADS.p1, p3 = false, ring = true,  lbl = "P1 DANIFICADO\n(hp 35%)" },
+            { x =   90, hp = 0.70, cg = 0.85, hf = 0, pal = m2.PALS.p2, gr = m2.GRADS.p2, p3 = false, ring = true,  lbl = "P2 CARREGANDO\n(hp 70%)" },
+            { x =  270, hp = 0.25, cg = 1.00, hf = 0, pal = m2.PALS.p3, gr = m2.GRADS.p3, p3 = true,  ring = true,  lbl = "P3 CRÍTICO\n(hp 25%)" },
+            { x =  450, hp = 1.00, cg = 0.00, hf = 4, pal = m2.PALS.p1, gr = m2.GRADS.p1, p3 = false, ring = true,  lbl = "HIT FLASH" },
+          }
+          for _, ob in ipairs(orbsDemo) do
+            wfx2.drawSingleLitocistoBody(ob.x, -68, 22, ob.hp, ob.cg, ob.hf, ob.pal, ob.gr, ob.p3, ob.ring)
+            love.graphics.setFont(theme.font("outfit", 10, 600))
+            love.graphics.setColor(0.88, 0.90, 0.94, 0.92)
+            love.graphics.printf(ob.lbl, ob.x - 72, -32, 144, "center")
+          end
+
+          -- 4 precompiled fissure gradient swatches
+          local swW, swH, swY = 232, 56, 36
+          local swatches = {
+            { x = -504, g = m2.SHARED.fissureAbyss,     lbl = "fissureAbyss" },
+            { x = -236, g = m2.SHARED.fissureMagmaVeins, lbl = "fissureMagmaVeins" },
+            { x =   32, g = m2.SHARED.fissureBasaltLip,  lbl = "fissureBasaltLip" },
+          }
+          for _, sw in ipairs(swatches) do
+            m2.setLin(sw.g, sw.x, swY, sw.x + swW, swY)
+            vg.setFillGradient(sw.g)
+            vg.fillRect(sw.x, swY, swW, swH)
+            vg.setFillGradient(nil)
+            vg.setStrokeColor(m2.FISSURE_PAL.crustLit)
+            vg.setLineWidth(1.2)
+            vg.strokeRect(sw.x, swY, swW, swH)
+            love.graphics.setFont(theme.font("outfit", 10.5, 600))
+            love.graphics.setColor(0.92, 0.93, 0.96, 0.95)
+            love.graphics.printf(sw.lbl, sw.x, swY + swH + 6, swW, "center")
+          end
+
+          -- Dynamic radial ember glow swatch
+          local emX, emCx, emCy = 300, 300 + swW * 0.5, swY + swH * 0.5
+          local em = m2.SHARED.fissureEmberGlow
+          em.colors[1][4], em.colors[2][4], em.colors[3][4], em.colors[4][4] = 0.78, 0.46, 0.16, 0
+          vg.setFillColor(m2.FISSURE_PAL.abyssDeep)
+          vg.fillRect(emX, swY, swW, swH)
+          vg.setFillGradient(m2.setRad(em, emCx, emCy, 2, emCx, emCy, 72))
+          vg.fillRect(emX, swY, swW, swH)
+          vg.setFillGradient(nil)
+          vg.setStrokeColor(m2.FISSURE_PAL.crustLit)
+          vg.setLineWidth(1.2)
+          vg.strokeRect(emX, swY, swW, swH)
+          love.graphics.setFont(theme.font("outfit", 10.5, 600))
+          love.graphics.setColor(0.92, 0.93, 0.96, 0.95)
+          love.graphics.printf("fissureEmberGlow", emX, swY + swH + 6, swW, "center")
+
+          -- FISSURE_PAL chip bar
+          local palKeys = { "abyssDeep", "abyssMid", "crustDark", "crustShade", "crustMid", "crustLit", "magmaDeep", "magmaMid", "magmaHot", "magmaCore" }
+          for idx, pk in ipairs(palKeys) do
+            local cx = -504 + (idx - 1) * 104
+            vg.setFillColor(m2.FISSURE_PAL[pk])
+            vg.fillRect(cx, 122, 92, 16)
+            vg.setStrokeColor(0.05, 0.05, 0.07, 0.85)
+            vg.setLineWidth(1.0)
+            vg.strokeRect(cx, 122, 92, 16)
+            love.graphics.setFont(theme.font("outfit", 9, 600))
+            love.graphics.setColor(0.85, 0.87, 0.92, 0.88)
+            love.graphics.printf(pk, cx, 141, 92, "center")
+          end
+        end)
+
+        love.graphics.setScissor()
+        vg.reset()
+        local badges = {
+          { x = 10, y = 10, lbl = "FASE 1: POSE GROUND_GRIP (CARGA + ESPELHAMENTO)" },
+          { x = hw + 10, y = 10, lbl = "VISIBILIDADE INDIVIDUAL (hidden / alpha)" },
+          { x = 10, y = hh + 10, lbl = "drawSingleLitocistoBody + GRADIENTES/PALETA DE FISSURA" },
+        }
+        for _, bg in ipairs(badges) do
+          vg.setFillColor(0.03, 0.04, 0.08, 0.86)
+          vg.fillRect(bg.x, bg.y, 445, 24)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+          vg.setLineWidth(1.2)
+          vg.strokeRect(bg.x, bg.y, 445, 24)
+          love.graphics.setFont(theme.font("cinzel", 10.5, 700))
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+        end
+        vg.reset()
+      end
       widgets.endFrame(); qa.afterDraw(); return
     elseif qaScene == "phase_v15_boss3_qa" then
       local C = theme.C
