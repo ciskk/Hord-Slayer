@@ -1600,10 +1600,12 @@ function M.getIntroFraming(boss, baseZoom, viewW, viewH)
     focusOffY = 40
   elseif p < 0.48 then
     focusOffY = lerp(40, 34, smoothstep(seg(p, 0.18, 0.48)))
-  elseif p < 0.76 then
-    focusOffY = lerp(34, 0, smoothstep(seg(p, 0.48, 0.76)))
+  elseif p < 0.74 then
+    focusOffY = lerp(34, -22, smoothstep(seg(p, 0.48, 0.74)))
+  elseif p < 0.91 then
+    focusOffY = -22
   else
-    focusOffY = 0
+    focusOffY = lerp(-22, 0, smoothstep(seg(p, 0.91, 1.00)))
   end
 
   local fitW = max(0.4, (vw - 32) / 310)

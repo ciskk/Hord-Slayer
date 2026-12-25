@@ -195,6 +195,9 @@ local function drawCavityTop(xOff, yTop, halfW, backW, lipDrop, backRise, pal, g
   vg.setFillColor(pal.cavityWarm)
   tracePolyN(POLY_TIER, 10)
   vg.fill()
+  vg.setStrokeColor(pal.obsInk)
+  vg.setLineWidth(1.1)
+  vg.stroke()
   vg.setStrokeColor(pal.goldDark)
   vg.setLineWidth(1.0)
   vg.beginPath()
@@ -207,10 +210,6 @@ local function drawCavityTop(xOff, yTop, halfW, backW, lipDrop, backRise, pal, g
   vg.moveTo(xOff - halfW, yTop + 2.2)
   vg.lineTo(xOff, yTop + lipDrop)
   vg.lineTo(xOff + halfW, yTop + 2.2)
-  vg.stroke()
-  vg.setStrokeColor(pal.obsInk)
-  vg.setLineWidth(1.1)
-  tracePolyN(POLY_TIER, 10)
   vg.stroke()
 end
 
@@ -379,12 +378,10 @@ local function drawHexChestTorso(bob, fc, isVuln, isP2, isP3, pal, gr, splitPx, 
 
   -- Subtle lower bounce glow only in P2/P3 (flat concentric ellipses avoid 5 shader binds/frame)
   if not isVuln and (isP2 or isP3) then
-    vg.push(); vg.mulAlpha(0.55)
-    vg.setFillColor(pal.bounce)
+    vg.setFillColor(pal.bounce, 0.55)
     vg.fillEllipse(0, -25 + y0, 26 + sx, 10, 0, 14)
-    vg.mulAlpha(1.45)
+    vg.setFillColor(pal.bounce, 0.7975)
     vg.fillEllipse(0, -25 + y0, 15 + sx * 0.5, 6, 0, 12)
-    vg.pop()
   end
 
   -- 2. Upper lit hexagonal chest plate (7 verts inside 16-float buffer)
@@ -405,10 +402,8 @@ local function drawHexChestTorso(bob, fc, isVuln, isP2, isP3, pal, gr, splitPx, 
   POLY_QUAD[3], POLY_QUAD[4] = 30.8 + sx, -36.8 + y0
   POLY_QUAD[5], POLY_QUAD[6] = 28.0 + sx, -32.2 + y0
   POLY_QUAD[7], POLY_QUAD[8] = 0, -24.5 + y0
-  vg.push(); vg.mulAlpha(0.32)
-  vg.setFillColor(pal.obsInk)
+  vg.setFillColor(pal.obsInk, 0.32)
   tracePolyN(POLY_QUAD, 8); vg.fill()
-  vg.pop()
 
   -- 3. Clavicular neck collar anchoring the obelisk hood
   POLY_QUAD[1], POLY_QUAD[2] = -12.5, -50.2 + y0
@@ -461,10 +456,8 @@ local function drawReliquaryHead(_e, bob, fc, isVuln, isP2, isP3, isWindup, isCh
     local nS = isP3 and 4 or 2
     for s = 0, nS - 1 do
       local spf = (fc * 0.042 + s / nS) % 1
-      vg.setFillColor(isP3 and pal.circuitCore or pal.circuitHot)
-      vg.push(); vg.mulAlpha(max(0, (1 - spf) * 0.65))
+      vg.setFillColor(isP3 and pal.circuitCore or pal.circuitHot, max(0, (1 - spf) * 0.65))
       vg.fillCircle(sin(fc * 0.14 + s * 1.9) * 8, -51 - spf * 26, max(0.7, 1.9 * (1 - spf)), 6)
-      vg.pop()
     end
   end
 
@@ -511,10 +504,8 @@ local function drawReliquaryHead(_e, bob, fc, isVuln, isP2, isP3, isWindup, isCh
   POLY_QUAD[3], POLY_QUAD[4] = 6.6, -37.0
   POLY_QUAD[5], POLY_QUAD[6] = 10.2, -21.5
   POLY_QUAD[7], POLY_QUAD[8] = 5.8, -8.5
-  vg.push(); vg.mulAlpha(0.28)
-  vg.setFillColor(pal.porcelainShade)
+  vg.setFillColor(pal.porcelainShade, 0.28)
   tracePolyN(POLY_QUAD, 8); vg.fill()
-  vg.pop()
   -- Re-stroke clean sepia rim
   vg.setStrokeColor((rimFlash > 0.05) and pal.goldHi or pal.porcelainInk)
   vg.setLineWidth(1.3)

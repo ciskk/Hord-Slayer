@@ -78,6 +78,10 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_monolith_pillars",
   "v1_boss2_monolith_stagger",
   "v1_boss2_monolith_slags",
+  "v1_boss2_intro_hands",
+  "v1_boss2_intro_hoist",
+  "v1_boss2_intro_roar",
+  "v1_boss2_intro_scar",
 }
 
 local PARITY_SET = {}
@@ -482,6 +486,13 @@ function qa.applyBoss2RigState(b, sceneKey)
   return true
 end
 
+local BOSS2_INTRO_SCENES = {
+  v1_boss2_intro_hands = { progress = 0.45,  titleTimer = 0,   addShockwave = false, addCrater = false },
+  v1_boss2_intro_hoist = { progress = 0.72,  titleTimer = 135, addShockwave = false, addCrater = false },
+  v1_boss2_intro_roar  = { progress = 0.895, titleTimer = 95,  addShockwave = true,  addCrater = false },
+  v1_boss2_intro_scar  = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addCrater = true  },
+}
+
 function qa.setupParityScene(scene, deps)
   if not qa.isParityScenario(scene) then return false end
 
@@ -849,6 +860,74 @@ function qa.setupParityScene(scene, deps)
     bossHazards.addTelegraph(world, { type = "SCYTHE_CLEAVE", x = boss.x, y = boss.y, angle = math.pi * 0.9, radius = 155, arcHalf = math.pi * 0.38, timer = 40, maxTimer = 60, damage = 45, color = "#ff4757" })
     bossHazards.addTelegraph(world, { type = "MIST_DASH_LANE", x = boss.x, y = boss.y + 45, angle = math.pi, length = 280, width = 68, timer = 22, maxTimer = 40 })
     barks.trigger(world, 1, "ENRAGE", nil)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif BOSS2_INTRO_SCENES[scene] then
+    local cfg = BOSS2_INTRO_SCENES[scene]
+    local introMod = require("src.render.bosses.abyssalMonolithIntro")
+    local gc = require("src.render.groundCracks")
+    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.vx = 0; p.vy = 0; p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.x = p.x + 170; boss.y = p.y - 20; boss.facing = -1
+    boss.actionState = "SPAWN_INTRO"
+    boss.introDuration = 360
+    boss.introTimer = 360 * (1 - cfg.progress)
+    boss.introAnimFrame = 45
+    boss.isTargetable = false
+    boss.hasStartedIntro = true
+    boss.hasEmergedSfx = cfg.progress >= 0.275
+    boss.hasTriggeredTitle = cfg.titleTimer > 0
+    boss.hasRoared = cfg.progress >= 0.875
+    boss.introBeatTear = true
+    boss.introBeatHandL = true
+    boss.introBeatEye = true
+    boss.introBeatHandR = true
+    boss.introBeatHoist1 = true
+    boss.introBeatCircuit = true
+    boss.introBeatTitle = true
+    boss.introBeatBreakout = true
+    boss.introBeatWings = true
+    boss.introBeatRoar = true
+    boss.introBeatCrater = true
+    boss.titleTimer = cfg.titleTimer
+    boss.titleMaxTimer = 180
+    for i, o in ipairs(boss.orbitals or {}) do
+      local ang = ((i - 1) / math.max(1, #boss.orbitals)) * TAU + 0.45
+      o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = false
+      o.x = boss.x + cos(ang) * 114
+      o.y = boss.y + sin(ang) * 114
+    end
+    gc.clearGroundCraters()
+    if cfg.addCrater then
+      local cr = gc.addGroundCrater(boss.x, boss.y + introMod.FISSURE_Y, math.pi * 0.5, 86, 3, false, 0)
+      if cr then cr.life = cr.maxLife * 0.85 end
+    end
+    if cfg.addShockwave then
+      bossHazards.addShockwave(world, {
+        x = boss.x, y = boss.y + introMod.FISSURE_Y,
+        radius = 95, maxRadius = 360, speed = 0, damage = 0,
+        aspectY = 0.42, thickness = 3.2,
+        color = "#e67e22", colorRgb = "230, 126, 34",
+      })
+    end
+    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 1.0
+    cam.cinematic.bossZoom = fZoom
+    cam.cinematic.panX = fX
+    cam.cinematic.panY = fY
+    cam.setZoom(fZoom)
+    cam.followTarget(fX, fY)
+    barks.clear(world)
+    world.waveAnnouncement = nil
+    world.lastAnnouncedWaveIndex = world.waveLevel or 1
     world.grid:rebuild(world.enemies)
     p.iFrames = 999999
     return true
@@ -2363,6 +2442,61 @@ function qa.stepParityScript(scene, frame, deps)
         b.x = p.x + 150; b.y = p.y - 45; b.facing = -1
         b.titleTimer = 140
         b.titleMaxTimer = 180
+      end
+    end
+  elseif BOSS2_INTRO_SCENES[scene] then
+    local cfg = BOSS2_INTRO_SCENES[scene]
+    local introMod = require("src.render.bosses.abyssalMonolithIntro")
+    local gc = require("src.render.groundCracks")
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      world.waveAnnouncement = nil
+      local b = world.currentBoss
+      if b and p then
+        b.actionState = "SPAWN_INTRO"
+        b.introDuration = 360
+        b.introTimer = 360 * (1 - cfg.progress)
+        b.introAnimFrame = 45
+        b.isTargetable = false
+        b.x = p.x + 170; b.y = p.y - 20; b.facing = -1
+        b.titleTimer = cfg.titleTimer
+        b.titleMaxTimer = 180
+        b.hasStartedIntro = true
+        b.hasEmergedSfx = cfg.progress >= 0.275
+        b.hasTriggeredTitle = cfg.titleTimer > 0
+        b.hasRoared = cfg.progress >= 0.875
+        b.introBeatTear = true
+        b.introBeatHandL = true
+        b.introBeatEye = true
+        b.introBeatHandR = true
+        b.introBeatHoist1 = true
+        b.introBeatCircuit = true
+        b.introBeatTitle = true
+        b.introBeatBreakout = true
+        b.introBeatWings = true
+        b.introBeatRoar = true
+        b.introBeatCrater = true
+        for i, o in ipairs(b.orbitals or {}) do
+          local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.45
+          o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = false
+          o.x = b.x + math.cos(ang) * 114
+          o.y = b.y + math.sin(ang) * 114
+        end
+        if cfg.addShockwave and world.bossShockwaves then
+          for _, sw in ipairs(world.bossShockwaves) do
+            sw.x = b.x; sw.y = b.y + introMod.FISSURE_Y; sw.radius = 95; sw.speed = 0
+          end
+        end
+        if cfg.addCrater and gc.groundCraters then
+          for _, cr in ipairs(gc.groundCraters) do
+            cr.life = cr.maxLife * 0.85
+          end
+        end
       end
     end
   elseif scene == "v1_boss2_monolith" then

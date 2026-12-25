@@ -3221,7 +3221,7 @@ local function runUnitAssertions()
       assert(craterSeenAtP ~= nil and craterSeenAtP >= 0.939 and craterSeenAtP <= 0.95, "Crater must trigger at p=0.94, got " .. tostring(craterSeenAtP))
       assert(maxShake >= 24, "Roar screen shake must reach >= 24, got " .. tostring(maxShake))
       assert(playedSfx.altar_stone_thud and playedSfx.tombstone_slam and playedSfx.retaliation_clang and playedSfx.hammer_slam and playedSfx.forcefield and playedSfx.barbarian_roar and playedSfx.boss and playedSfx.crit, "Expected intro SFX keys missing")
-      assert(#w4.bossShockwaves >= 1 and w4.bossShockwaves[1].damage == 0 and math.abs(w4.bossShockwaves[1].y - (b4.y + i4.FISSURE_Y)) < 1e-3, "Roar shockwave must be cosmetic at fissure Y")
+      assert(#w4.bossShockwaves >= 1 and w4.bossShockwaves[1].damage == 0 and w4.bossShockwaves[1].aspectY == 0.42 and math.abs(w4.bossShockwaves[1].y - (b4.y + i4.FISSURE_Y)) < 1e-3, "Roar shockwave must be cosmetic isometric at fissure Y")
       assert(#groundCracks.groundCraters >= 1 and groundCracks.groundCraters[#groundCracks.groundCraters].damage == 0, "Final intro crater must be cosmetic (damage=0)")
 
       -- Zero-pop CHASE transition check
@@ -3255,7 +3255,7 @@ local function runUnitAssertions()
       assert(mz1 > 0.796 and my1 > 50, "Mobile Act 2 framing should zoom in on fissure")
       fBoss.introTimer = 360 * (1 - 0.85)
       local dz5, _, dy5 = i4.getIntroFraming(fBoss, 1.25, 1280, 720)
-      assert(dz5 < 1.25 and math.abs(dy5 - 20) < 1e-3, "Desktop Act 5a framing should pull back and center boss")
+      assert(dz5 < 1.25 and dy5 < 20 and dy5 >= -5, "Desktop Act 5a framing should pull back and leave banner clearance")
       fBoss.introTimer = 0
       local dzEnd, dxEnd, dyEnd = i4.getIntroFraming(fBoss, 1.25, 1280, 720)
       local mzEnd = i4.getIntroFraming(fBoss, 0.796, 390, 844)
@@ -3277,6 +3277,11 @@ local function runUnitAssertions()
       lBoss.introTimer = 0
       local lxEnd, lyEnd, radEnd, rEnd, gEnd, bEnd, intEnd, _, _, _, _, _, _, auxEnd = ls4.getBoss2IntroLightParams(lBoss)
       assert(lxEnd == 10 and lyEnd == 20 and math.abs(radEnd - 255) < 1e-4 and math.abs(intEnd - 0.44) < 1e-4 and math.abs(rEnd - 1.0) < 1e-4 and math.abs(gEnd - 0.80) < 1e-4 and math.abs(bEnd - 0.56) < 1e-4 and auxEnd == 0, "Lighting must converge exactly to BOSS_LIGHTS[2] at p=1.0")
+
+      local qa4 = require("src.core.qa")
+      for _, scName in ipairs({ "v1_boss2_intro_hands", "v1_boss2_intro_hoist", "v1_boss2_intro_roar", "v1_boss2_intro_scar" }) do
+        assert(qa4.isParityScenario(scName) == true, "Missing Boss 2 intro QA scenario: " .. scName)
+      end
     end
 
     -- Fase 6: Ecosystem integration (barks portrait, obsidian-gold Litocistos/Pillars, codex preview & animated miniature)

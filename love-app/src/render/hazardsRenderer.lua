@@ -1080,21 +1080,40 @@ local function drawBossShockwaves(world, frameCount, alphaMul)
       local cr, cg, cb = parseColorRgb(sw.colorRgb)
       if not cr then cr, cg, cb = hexToRgb(sw.color or "#e67e22") end
       local r = sw.radius
-      lg.setColor(cr, cg, cb, alpha * 0.28)
-      lg.setLineWidth(min(22, 12 + r * 0.04))
-      lg.circle("line", sw.x, sw.y, r)
-      lg.setColor(cr, cg, cb, alpha * 0.84)
-      lg.setLineWidth(sw.thickness or 4.8)
-      lg.circle("line", sw.x, sw.y, r)
-      lg.setColor(1, 1, 1, alpha * 0.96)
-      lg.setLineWidth(1.8)
-      lg.circle("line", sw.x, sw.y, r)
+      local aspY = sw.aspectY
+      local useIso = (aspY ~= nil and aspY > 0 and aspY ~= 1)
+      if useIso then
+        lg.push()
+        lg.translate(sw.x, sw.y)
+        lg.scale(1, aspY)
+        lg.setColor(cr, cg, cb, alpha * 0.28)
+        lg.setLineWidth(min(22, 12 + r * 0.04))
+        lg.circle("line", 0, 0, r)
+        lg.setColor(cr, cg, cb, alpha * 0.84)
+        lg.setLineWidth(sw.thickness or 4.8)
+        lg.circle("line", 0, 0, r)
+        lg.setColor(1, 1, 1, alpha * 0.96)
+        lg.setLineWidth(1.8)
+        lg.circle("line", 0, 0, r)
+        lg.pop()
+      else
+        lg.setColor(cr, cg, cb, alpha * 0.28)
+        lg.setLineWidth(min(22, 12 + r * 0.04))
+        lg.circle("line", sw.x, sw.y, r)
+        lg.setColor(cr, cg, cb, alpha * 0.84)
+        lg.setLineWidth(sw.thickness or 4.8)
+        lg.circle("line", sw.x, sw.y, r)
+        lg.setColor(1, 1, 1, alpha * 0.96)
+        lg.setLineWidth(1.8)
+        lg.circle("line", sw.x, sw.y, r)
+      end
       if r > 22 and alpha > 0.16 then
         local pts = sw.isReaperWave and 10 or 8
+        local yScale = useIso and aspY or 1
         for k = 0, pts - 1 do
           local a = t + k * (TAU / pts)
           local px = sw.x + cos(a) * r
-          local py = sw.y + sin(a) * r
+          local py = sw.y + sin(a) * r * yScale
           lg.setColor(1, 1, 1, alpha * 0.9)
           lg.circle("fill", px, py, 2.2 * alpha)
         end

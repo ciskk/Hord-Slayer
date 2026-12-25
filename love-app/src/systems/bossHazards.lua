@@ -32,6 +32,7 @@ function M.addShockwave(world, opts)
     isReaperWave = not not opts.isReaperWave,
     isSpectral = not not opts.isSpectral,
     thickness = opts.thickness,
+    aspectY = opts.aspectY,
     hitPlayer = false,
   }
   list[#list + 1] = sw

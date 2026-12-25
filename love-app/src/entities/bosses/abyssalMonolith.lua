@@ -2764,7 +2764,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if cam and cam.triggerShake then cam.triggerShake(24) end
       emitIntroLightFlash(ex, ey, 340, 1.0, 0.72, 0.28, 0.92, 28)
       if bossHazards and bossHazards.addShockwave then
-        bossHazards.addShockwave(world, { x = ex, y = fissureY, radius = 24, maxRadius = 360, speed = 9.5, damage = 0, color = "#e67e22", colorRgb = "230, 126, 34" })
+        bossHazards.addShockwave(world, { x = ex, y = fissureY, radius = 24, maxRadius = 360, speed = 9.5, damage = 0, aspectY = 0.42, thickness = 3.2, color = "#e67e22", colorRgb = "230, 126, 34" })
       end
       if hasParticles then
         combat.addHitParticles(world, ex, ey, "#f39c12", 24)
@@ -2773,7 +2773,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
     if p >= 0.94 and not e.introBeatCrater then
       e.introBeatCrater = true
-      groundCracks.addGroundCrater(ex, fissureY, 0, 86, 3, false, 0)
+      groundCracks.addGroundCrater(ex, fissureY, PI * 0.5, 86, 3, false, 0)
     end
 
     if e.introTimer <= 0 then

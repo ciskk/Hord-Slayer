@@ -378,15 +378,35 @@ local function traceSplitVPoly(pts, count)
   end
 end
 
+local function tracePolyOffset(pts, n, ox, oy)
+  vg.beginPath()
+  vg.moveTo(pts[1] + ox, pts[2] + oy)
+  for i = 3, n, 2 do
+    vg.lineTo(pts[i] + ox, pts[i + 1] + oy)
+  end
+  vg.closePath()
+end
+
+local function traceSplitVPolyOffset(pts, count, ox, oy)
+  vg.beginPath()
+  if count == 8 then
+    vg.moveTo(pts[1] + ox, pts[2] + oy); vg.lineTo(pts[3] + ox, pts[4] + oy); vg.lineTo(pts[7] + ox, pts[8] + oy); vg.closePath()
+    vg.moveTo(pts[3] + ox, pts[4] + oy); vg.lineTo(pts[5] + ox, pts[6] + oy); vg.lineTo(pts[7] + ox, pts[8] + oy); vg.closePath()
+  elseif count == 12 then
+    vg.moveTo(pts[1] + ox, pts[2] + oy); vg.lineTo(pts[3] + ox, pts[4] + oy); vg.lineTo(pts[9] + ox, pts[10] + oy); vg.lineTo(pts[11] + ox, pts[12] + oy); vg.closePath()
+    vg.moveTo(pts[3] + ox, pts[4] + oy); vg.lineTo(pts[5] + ox, pts[6] + oy); vg.lineTo(pts[7] + ox, pts[8] + oy); vg.lineTo(pts[9] + ox, pts[10] + oy); vg.closePath()
+  else
+    tracePolyOffset(pts, count, ox, oy)
+  end
+end
+
 function M.drawBeveledObsidianSlab(pts, count, gradDesc, gx0, gy0, gx1, gy1, pal, trimW, facetPts, facetCount, rimIdxA, rimIdxB, aoDx, aoDy, rimFlash, splitV)
   local tw = trimW or 1.45
   if aoDx or aoDy then
-    vg.push()
-    vg.translate(aoDx or 0, aoDy or 2.4)
+    local ox, oy = aoDx or 0, aoDy or 2.4
     vg.setFillColor(pal.ao)
-    if splitV then traceSplitVPoly(pts, count) else tracePolyN(pts, count) end
+    if splitV then traceSplitVPolyOffset(pts, count, ox, oy) else tracePolyOffset(pts, count, ox, oy) end
     vg.fill()
-    vg.pop()
   end
 
   if type(gradDesc) == "string" then
@@ -500,13 +520,14 @@ function M.drawFacetedDiamondGem(cx, cy, rx, ry, pal, gr, pulse)
   vg.setLineWidth(1.25)
   vg.stroke()
 
-  -- 4 crystalline facets
+  -- 4 crystalline facets (top-right & bottom-left gemMid batched in 1 call)
   vg.setFillColor(pal.gemLit)
   vg.beginPath(); vg.moveTo(cx, cy - ry); vg.lineTo(cx, cy); vg.lineTo(cx - rx, cy); vg.closePath(); vg.fill()
   vg.setFillColor(pal.gemMid)
-  vg.beginPath(); vg.moveTo(cx, cy - ry); vg.lineTo(cx + rx, cy); vg.lineTo(cx, cy); vg.closePath(); vg.fill()
-  vg.setFillColor(pal.gemMid)
-  vg.beginPath(); vg.moveTo(cx - rx, cy); vg.lineTo(cx, cy); vg.lineTo(cx, cy + ry); vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(cx, cy - ry); vg.lineTo(cx + rx, cy); vg.lineTo(cx, cy); vg.closePath()
+  vg.moveTo(cx - rx, cy); vg.lineTo(cx, cy); vg.lineTo(cx, cy + ry); vg.closePath()
+  vg.fill()
   vg.setFillColor(pal.gemDark)
   vg.beginPath(); vg.moveTo(cx, cy); vg.lineTo(cx + rx, cy); vg.lineTo(cx, cy + ry); vg.closePath(); vg.fill()
 
@@ -605,6 +626,11 @@ function M.drawPorcelainSegment(pts, count, gr, gx0, gy0, gx1, gy1, pal, lw, rim
     vg.setFillGradient(nil)
   end
 
+  -- Reuse active path for crisp ink border before optional inner highlight stroke
+  vg.setStrokeColor((rimFlash and rimFlash > 0.05) and pal.goldHi or pal.porcelainInk)
+  vg.setLineWidth(lw or 1.35)
+  vg.stroke()
+
   if rimIdxA and rimIdxB then
     vg.setStrokeColor(pal.porcelainLit)
     vg.setLineWidth(0.95)
@@ -612,12 +638,7 @@ function M.drawPorcelainSegment(pts, count, gr, gx0, gy0, gx1, gy1, pal, lw, rim
     vg.moveTo(pts[rimIdxA], pts[rimIdxA + 1])
     vg.lineTo(pts[rimIdxB], pts[rimIdxB + 1])
     vg.stroke()
-    tracePolyN(pts, count)
   end
-
-  vg.setStrokeColor((rimFlash and rimFlash > 0.05) and pal.goldHi or pal.porcelainInk)
-  vg.setLineWidth(lw or 1.35)
-  vg.stroke()
 end
 
 function M.drawClawTip(pts, count, gr, gx0, gy0, gx1, gy1, pal, heat)
