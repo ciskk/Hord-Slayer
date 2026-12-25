@@ -216,6 +216,30 @@ local function initSecondaryRig(e)
     gr.prevX = gr.x or 84
     gr.prevY = gr.y or 22
   end
+  for sIdx = 1, 2 do
+    local g = (sIdx == 1) and gl or gr
+    if g and g.scale == nil then
+      g.worldOffX = 0
+      g.worldOffY = 0
+      g.rotWorld = nil
+      g.rotWorldMix = 0
+      g.scale = 1.0
+      g.zDepth = 1.0
+      g.trailIntensity = 0
+    end
+    if g and g.trail == nil then
+      g.trail = {
+        { x = 0, y = 0, rot = 0, scale = 1, valid = false },
+        { x = 0, y = 0, rot = 0, scale = 1, valid = false },
+        { x = 0, y = 0, rot = 0, scale = 1, valid = false },
+        { x = 0, y = 0, rot = 0, scale = 1, valid = false },
+        { x = 0, y = 0, rot = 0, scale = 1, valid = false },
+      }
+      g.trailHead = 0
+      g.trailCount = 0
+      g.trailAcc = 0
+    end
+  end
   if not e.wings or #e.wings ~= 6 then
     e.wings = {
       { side = -1, tier = 1, baseAng = -0.75, ang = -0.75, dist = 0, flare = 0, elev = 0, spinMix = 0, orbitAng = 0.0000, zDepth = 1.0, heat = 0.25, shudder = 0 },
@@ -245,9 +269,19 @@ local function initSecondaryRig(e)
   if e.rigLastImpactTimer == nil then e.rigLastImpactTimer = 0 end
 end
 
-local function updateHandPoseMetadata(e, gl, gr, curSt, isImpact, impSkill, dt60, _fc)
+local function updateHandPoseMetadata(e, gl, gr, curSt, isImpact, impSkill, dt60, fc)
   local lPose, lSpread, lCurl, lPalm = "DORSAL", 0.68, 0.22, 1.0
   local rPose, rSpread, rCurl, rPalm = "PALM_UP", 0.56, 0.34, -1.0
+
+  if curSt == "CHASE" and not isImpact then
+    local fCount = fc or 0
+    local pulseL = sin(fCount * 0.055) * 0.06
+    local pulseR = sin(fCount * 0.055 + 1.4) * 0.06
+    lSpread = lSpread + pulseL
+    lCurl = max(0, min(1, lCurl - pulseL * 0.8))
+    rSpread = rSpread + pulseR
+    rCurl = max(0, min(1, rCurl - pulseR * 0.8))
+  end
 
   if curSt == "RECOVERY" or curSt == "PILLAR_STAGGER" then
     lPose, lSpread, lCurl, lPalm = "LIMP", 0.36, 0.46, 1.0
@@ -535,6 +569,35 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
     e.rimFlash = 1.0
   else
     e.rimFlash = max(0, (e.rimFlash or 0) - 0.16 * dt60)
+  end
+end
+
+local function updateHandTrail(g, e, isLeft, dt60)
+  local t = g.trail
+  if not t then return end
+  local ti = g.trailIntensity or 0
+  if ti <= 0.02 then
+    g.trailCount = 0
+    g.trailAcc = 0
+    return
+  end
+  if ti > 0.04 or (g.trailCount or 0) > 0 then
+    g.trailAcc = (g.trailAcc or 0) + dt60
+    if g.trailAcc >= 1.5 then
+      g.trailAcc = g.trailAcc - 1.5
+      if g.trailAcc > 1.5 then g.trailAcc = 0 end
+      local head = ((g.trailHead or 0) % 5) + 1
+      local slot = t[head]
+      local faceSign = (e.facing == -1) and -1 or 1
+      local bob = (e.isVulnerable and 0 or (e.floatBob or 0)) + (e.bodyDropY or 0)
+      slot.x = (g.x or (isLeft and -76 or 84)) + (g.worldOffX or 0) * faceSign
+      slot.y = (g.y or (isLeft and 30 or 22)) + bob - (g.lift or 0) + (g.worldOffY or 0)
+      slot.rot = g.rot or 0
+      slot.scale = g.scale or 1.0
+      slot.valid = true
+      g.trailHead = head
+      g.trailCount = min(5, (g.trailCount or 0) + 1)
+    end
   end
 end
 
@@ -1430,9 +1493,18 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   -- Wide-set hand targets (generous negative space beside waist!) + expressive waist/shoulder kinematics
   local baseHeat = e.isPhase3 and 0.90 or (e.isEnraged and 0.60 or 0.28)
-  local idleBobL = sin(fc * 0.07) * 4
+  local idleBobL = sin(fc * 0.07) * 4.5
+  local idleBobR = sin(fc * 0.07 + 1.15) * 4.5
   local tlx, tly, tll, tlr, tlg, tlh = -76, 30, -4 + idleBobL,  0.12, 0.16, baseHeat
-  local trx, try, trl, trr, trg, trh =  84, 22,  6 - idleBobL, -0.18, 0.42, min(1, baseHeat + 0.14)
+  local trx, try, trl, trr, trg, trh =  84, 22,  6 - idleBobR, -0.18, 0.42, min(1, baseHeat + 0.14)
+  local tlWx, tlWy, tlRotW, tlRotWMix, tlScale, tlZ, tlTrail = 0, 0, nil, 0, 1.0, 1.0, 0
+  local trWx, trWy, trRotW, trRotWMix, trScale, trZ, trTrail = 0, 0, nil, 0, 1.0, 1.0, 0
+  if curSt == "CHASE" and not isVulnNow and not isImpact then
+    trx = 84 + 4 * sin(fc * 0.05)
+    try = 22 + targetLookY * 8
+    tlScale = 1.0 + sin(fc * 0.07) * 0.025
+    trScale = 1.0 + sin(fc * 0.07 + 1.15) * 0.03
+  end
   local targetLean = 0.11 + sin(fc * 0.06) * 0.035
   local targetTwist = 3.0 + sin(fc * 0.06) * 2.2
   local targetShrug = sin(fc * 0.07) * 2.0
@@ -1442,10 +1514,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local rightAtk = (e.impactHand or 1) >= 0
     if rightAtk then
       trx, try, trl, trr, trg, trh =  86, 40, -12, -0.24, 1.0, 1.0
+      trTrail = 0.65
       tlx, tly, tll, tlr, tlg, tlh = -82, 18,  14,  0.20, 0.55, 0.48
       targetTwist = 8
     else
       tlx, tly, tll, tlr, tlg, tlh = -86, 40, -12,  0.24, 1.0, 1.0
+      tlTrail = 0.65
       trx, try, trl, trr, trg, trh =  82, 18,  14, -0.20, 0.55, 0.48
       targetTwist = -8
     end
@@ -1454,6 +1528,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif isImpact and impSkill == "EPICENTER_SURGE" then
     tlx, tly, tll, tlr, tlg, tlh = -80, 42, -14,  0.16, 1.0, 1.0
     trx, try, trl, trr, trg, trh =  80, 42, -14, -0.16, 1.0, 1.0
+    tlTrail, trTrail = 0.65, 0.65
     targetLean = 0.22
     targetTwist = 0
     targetShrug = 7
@@ -1466,12 +1541,14 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif isImpact and impSkill == "CHARGE_STOP" then
     tlx, tly, tll, tlr, tlg, tlh = -80, 36, -10,  0.30, 1.0, 0.95
     trx, try, trl, trr, trg, trh =  80, 36, -10, -0.30, 1.0, 0.95
+    tlTrail, trTrail = 0.65, 0.65
     targetLean = 0.22
     targetTwist = 0
     targetShrug = 6
   elseif isImpact and impSkill == "SEISMIC_CLAP" then
     tlx, tly, tll, tlr, tlg, tlh = -36, 14, 8,  0.35, 0.85, 1.0
     trx, try, trl, trr, trg, trh =  36, 14, 8, -0.35, 0.85, 1.0
+    tlTrail, trTrail = 0.65, 0.65
     targetLean = 0.22
     targetTwist = 0
     targetShrug = 6
@@ -1525,10 +1602,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local atkRight = (-(e.impactHand or 1)) >= 0
     if atkRight then
       trx, try, trl, trr, trg, trh =  106, 8, 30, -0.36, 0.96, 1.0
+      trScale = 1.12
       tlx, tly, tll, tlr, tlg, tlh =  -80, 24,  8,  0.28, 0.78, 0.65
       targetTwist = -10
     else
       tlx, tly, tll, tlr, tlg, tlh = -106, 8, 30,  0.36, 0.96, 1.0
+      tlScale = 1.12
       trx, try, trl, trr, trg, trh =   80, 24,  8, -0.28, 0.78, 0.65
       targetTwist = 10
     end
@@ -1537,6 +1616,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif curSt == "WINDUP_CLAP" then
     tlx, tly, tll, tlr, tlg, tlh = -112, 10, 20, -0.52, 0.08, 0.95
     trx, try, trl, trr, trg, trh =  112, 10, 20,  0.52, 0.08, 0.95
+    tlScale, trScale = 1.09, 1.09
     targetLean = -0.14
     targetTwist = 0
     targetShrug = -7
@@ -1551,10 +1631,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local atkRight = (-(e.impactHand or 1)) >= 0
     if atkRight then
       trx, try, trl, trr, trg, trh =  104, 6, 32, -0.32, 0.95, 0.95
+      trScale = 1.10
       tlx, tly, tll, tlr, tlg, tlh =  -78, 22, 10,  0.24, 0.72, 0.55
       targetTwist = -8
     else
       tlx, tly, tll, tlr, tlg, tlh = -104, 6, 32,  0.32, 0.95, 0.95
+      tlScale = 1.10
       trx, try, trl, trr, trg, trh =   78, 22, 10, -0.24, 0.72, 0.55
       targetTwist = 8
     end
@@ -1563,6 +1645,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif curSt == "WINDUP_EPICENTER" then
     tlx, tly, tll, tlr, tlg, tlh = -104, 4, 30,  0.24, 1.0, 0.95
     trx, try, trl, trr, trg, trh =  104, 4, 30, -0.24, 1.0, 0.95
+    tlScale, trScale = 1.11, 1.11
     targetLean = -0.14
     targetTwist = 0
     targetShrug = -10
@@ -1628,19 +1711,38 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   end
 
   local rigSpeed = isImpact and min(1.0, 0.44 * dt60) or min(1.0, 0.16 * dt60)
-  gl.x    = (gl.x or -80) + (tlx - (gl.x or -80)) * rigSpeed
-  gl.y    = (gl.y or 26)  + (tly - (gl.y or 26))  * rigSpeed
-  gl.lift = (gl.lift or 0) + (tll - (gl.lift or 0)) * rigSpeed
-  gl.rot  = (gl.rot or 0.08) + (tlr - (gl.rot or 0.08)) * rigSpeed
-  gl.grip = (gl.grip or 0.18) + (tlg - (gl.grip or 0.18)) * rigSpeed
-  gl.heat = (gl.heat or 0.25) + (tlh - (gl.heat or 0.25)) * rigSpeed
+  gl.x              = (gl.x or -80) + (tlx - (gl.x or -80)) * rigSpeed
+  gl.y              = (gl.y or 26)  + (tly - (gl.y or 26))  * rigSpeed
+  gl.lift           = (gl.lift or 0) + (tll - (gl.lift or 0)) * rigSpeed
+  gl.rot            = (gl.rot or 0.08) + (tlr - (gl.rot or 0.08)) * rigSpeed
+  gl.grip           = (gl.grip or 0.18) + (tlg - (gl.grip or 0.18)) * rigSpeed
+  gl.heat           = (gl.heat or 0.25) + (tlh - (gl.heat or 0.25)) * rigSpeed
+  gl.worldOffX      = (gl.worldOffX or 0) + (tlWx - (gl.worldOffX or 0)) * rigSpeed
+  gl.worldOffY      = (gl.worldOffY or 0) + (tlWy - (gl.worldOffY or 0)) * rigSpeed
+  if tlRotW ~= nil then gl.rotWorld = tlRotW end
+  gl.rotWorldMix    = (gl.rotWorldMix or 0) + (tlRotWMix - (gl.rotWorldMix or 0)) * rigSpeed
+  if gl.rotWorldMix <= 0.002 and tlRotW == nil then gl.rotWorld = nil end
+  gl.scale          = (gl.scale or 1.0) + (tlScale - (gl.scale or 1.0)) * rigSpeed
+  gl.zDepth         = tlZ
+  gl.trailIntensity = (gl.trailIntensity or 0) + (tlTrail - (gl.trailIntensity or 0)) * rigSpeed
 
-  gr.x    = (gr.x or 80)  + (trx - (gr.x or 80))  * rigSpeed
-  gr.y    = (gr.y or 26)  + (try - (gr.y or 26))  * rigSpeed
-  gr.lift = (gr.lift or 0) + (trl - (gr.lift or 0)) * rigSpeed
-  gr.rot  = (gr.rot or -0.08) + (trr - (gr.rot or -0.08)) * rigSpeed
-  gr.grip = (gr.grip or 0.18) + (trg - (gr.grip or 0.18)) * rigSpeed
-  gr.heat = (gr.heat or 0.25) + (trh - (gr.heat or 0.25)) * rigSpeed
+  gr.x              = (gr.x or 80)  + (trx - (gr.x or 80))  * rigSpeed
+  gr.y              = (gr.y or 26)  + (try - (gr.y or 26))  * rigSpeed
+  gr.lift           = (gr.lift or 0) + (trl - (gr.lift or 0)) * rigSpeed
+  gr.rot            = (gr.rot or -0.08) + (trr - (gr.rot or -0.08)) * rigSpeed
+  gr.grip           = (gr.grip or 0.18) + (trg - (gr.grip or 0.18)) * rigSpeed
+  gr.heat           = (gr.heat or 0.25) + (trh - (gr.heat or 0.25)) * rigSpeed
+  gr.worldOffX      = (gr.worldOffX or 0) + (trWx - (gr.worldOffX or 0)) * rigSpeed
+  gr.worldOffY      = (gr.worldOffY or 0) + (trWy - (gr.worldOffY or 0)) * rigSpeed
+  if trRotW ~= nil then gr.rotWorld = trRotW end
+  gr.rotWorldMix    = (gr.rotWorldMix or 0) + (trRotWMix - (gr.rotWorldMix or 0)) * rigSpeed
+  if gr.rotWorldMix <= 0.002 and trRotW == nil then gr.rotWorld = nil end
+  gr.scale          = (gr.scale or 1.0) + (trScale - (gr.scale or 1.0)) * rigSpeed
+  gr.zDepth         = trZ
+  gr.trailIntensity = (gr.trailIntensity or 0) + (trTrail - (gr.trailIntensity or 0)) * rigSpeed
+
+  updateHandTrail(gl, e, true, dt60)
+  updateHandTrail(gr, e, false, dt60)
 
   e.gauntletGrip = gl.grip
   e.gauntletLift = gl.lift

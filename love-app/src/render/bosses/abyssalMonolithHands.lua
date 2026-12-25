@@ -10,8 +10,11 @@ local M = {}
 
 local sin = math.sin
 local cos = math.cos
+local sqrt = math.sqrt
 local max = math.max
 local min = math.min
+local PI = math.pi
+local TAU = PI * 2
 
 local SHARED = mats.SHARED
 local clamp01 = mats.clamp01
@@ -57,25 +60,65 @@ local cCount = 0
 
 -- Default fallbacks (pose = nil so static callers infer pose from actionState)
 M.DEFAULT_GAUNTLETS = {
-  left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.28, pose = nil, spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
-  right = { x =  84, y = 22, lift = 10, rot = -0.18, grip = 0.42, heat = 0.36, pose = nil, spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+  left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.28, pose = nil, spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
+  right = { x =  84, y = 22, lift = 10, rot = -0.18, grip = 0.42, heat = 0.36, pose = nil, spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
 }
 
 -- Updated zero-GC intro presets (ready for Fase 5 SPAWN_INTRO hand choreography)
 M.GAUNTLETS_RISE = {
-  left  = { x = -80, y = 22, lift = 6,  rot = -0.22, grip = 0.28, heat = 0.65, pose = "CHANNEL",   spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
-  right = { x =  80, y = 22, lift = 6,  rot =  0.22, grip = 0.28, heat = 0.65, pose = "CHANNEL",   spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+  left  = { x = -80, y = 22, lift = 6,  rot = -0.22, grip = 0.28, heat = 0.65, pose = "CHANNEL",   spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
+  right = { x =  80, y = 22, lift = 6,  rot =  0.22, grip = 0.28, heat = 0.65, pose = "CHANNEL",   spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
 }
 
 M.GAUNTLETS_READY = {
-  left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.18, heat = 0.45, pose = "DORSAL",    spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
-  right = { x =  84, y = 22, lift = 10, rot = -0.18, grip = 0.38, heat = 0.55, pose = "PALM_UP",   spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+  left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.18, heat = 0.45, pose = "DORSAL",    spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
+  right = { x =  84, y = 22, lift = 10, rot = -0.18, grip = 0.38, heat = 0.55, pose = "PALM_UP",   spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
 }
 
 M.GAUNTLETS_SLAM = {
-  left  = { x = -78, y = 32, lift = -8, rot =  0.22, grip = 0.94, heat = 0.95, pose = "FIST",      spread = 0.14, curl = 0.92, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
-  right = { x =  78, y = 32, lift = -8, rot = -0.22, grip = 0.94, heat = 0.95, pose = "FIST",      spread = 0.14, curl = 0.92, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
+  left  = { x = -78, y = 32, lift = -8, rot =  0.22, grip = 0.94, heat = 0.95, pose = "FIST",      spread = 0.14, curl = 0.92, palmScale =  1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
+  right = { x =  78, y = 32, lift = -8, rot = -0.22, grip = 0.94, heat = 0.95, pose = "FIST",      spread = 0.14, curl = 0.92, palmScale =  1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
 }
+
+-- Shared zero-GC hand position & directional orientation helpers (used by Fases 2-5)
+function M.getHandLocalPos(e, g, isLeft, bob)
+  local faceSign = (e and e.facing == -1) and -1 or 1
+  local baseX = (g and g.x) or (isLeft and -76 or 84)
+  local baseY = (g and g.y) or (isLeft and 30 or 22)
+  local lift = (g and g.lift) or 0
+  local gx = baseX + ((g and g.worldOffX) or 0) * faceSign
+  local gy = baseY + (bob or 0) - lift + ((g and g.worldOffY) or 0)
+  return gx, gy
+end
+
+function M.getHandWorldPos(e, isLeft, bob)
+  local gauntlets = e and e.gauntlets
+  local g = nil
+  if gauntlets then
+    if isLeft then g = gauntlets.left else g = gauntlets.right end
+  end
+  local faceSign = (e and e.facing == -1) and -1 or 1
+  local gx, gy = M.getHandLocalPos(e, g, isLeft, bob)
+  return (e and e.x or 0) + gx * faceSign, (e and e.y or 0) + gy
+end
+
+local function computeFinalHandRot(pose, handRot, rotWorld, rotWorldMix, isLeft, faceSign)
+  if rotWorld == nil or (rotWorldMix or 0) <= 0.001 then
+    return handRot, 1.0
+  end
+  local mirroredAng = (faceSign == 1) and rotWorld or (PI - rotWorld)
+  local targetLocalRot
+  if pose == "FIST" or pose == "LIMP" then
+    targetLocalRot = mirroredAng - PI * 0.5
+  elseif pose == "CLAP_FLAT" then
+    targetLocalRot = mirroredAng + PI * 0.5
+  else
+    targetLocalRot = isLeft and (mirroredAng - PI) or mirroredAng
+  end
+  local mix = clamp01(rotWorldMix)
+  local diff = ((targetLocalRot - handRot + PI) % TAU) - PI
+  return handRot + diff * mix, (1.0 - mix)
+end
 
 -- ============================================================================
 -- 1. Core Batched Geometric Helpers (Zero-GC, high FPS across 14-boss matrix)
@@ -580,11 +623,193 @@ local function drawLimpPose(spread, curl, lagX, lagY, gr, pal, heat, isVuln, rim
   flushFingerBatch(gr, pal, heat, rimFlash)
 end
 
+-- Pose 7: CLAW_RAKE (wide tense forward-leaning palm, 4 curled talons in ~72° arc, sharper claws)
+local function drawClawRakePose(spread, curl, lagX, lagY, gr, pal, heat, isVuln, rimFlash)
+  local spF = spread - 0.72
+  local cF = curl - 0.45
+
+  -- Detached chamfered wrist cuff slightly angled behind carpal base
+  drawDetachedWristCuff(-15.6, -1.0, 0.04, 6.4, 7.2, lagX, lagY, gr, pal, heat, isVuln, rimFlash)
+
+  -- Wide tense angular palm leaning forward along +X
+  POLY_HAND[1], POLY_HAND[2]   = -11.0, -5.8
+  POLY_HAND[3], POLY_HAND[4]   =   2.4, -9.2
+  POLY_HAND[5], POLY_HAND[6]   =  10.2, -5.2
+  POLY_HAND[7], POLY_HAND[8]   =  10.6,  4.8
+  POLY_HAND[9], POLY_HAND[10]  =   1.8,  9.0
+  POLY_HAND[11], POLY_HAND[12] = -10.8,  5.6
+  drawPorcelainSegment(POLY_HAND, 12, gr, -11, -9, 11, 9, pal, 1.35, 1, 3, rimFlash)
+
+  -- Lower shade bevel facet for curved claw tension
+  POLY_TRI[1], POLY_TRI[2] = -10.8, 5.6
+  POLY_TRI[3], POLY_TRI[4] =   1.8, 9.0
+  POLY_TRI[5], POLY_TRI[6] =  10.6, 4.8
+  vg.push(); vg.mulAlpha(0.26)
+  vg.setFillColor(pal.porcelainShade)
+  tracePolyN(POLY_TRI, 6); vg.fill()
+  vg.pop()
+
+  -- Two crisp dorsal tension creases converging toward knuckles
+  vg.setStrokeColor(pal.porcelainShade)
+  vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(-7.8, -1.8); vg.lineTo(8.8, -3.6)
+  vg.moveTo(-6.6,  2.4); vg.lineTo(9.0,  2.0)
+  vg.stroke()
+
+  -- Sculpted lateral thumb ridge
+  POLY_SEG[1], POLY_SEG[2] = -8.4,  2.8
+  POLY_SEG[3], POLY_SEG[4] = -1.2,  4.4
+  POLY_SEG[5], POLY_SEG[6] = -0.4, 10.6
+  POLY_SEG[7], POLY_SEG[8] = -7.6,  9.0
+  drawPorcelainSegment(POLY_SEG, 8, gr, -9, 3, 0, 11, pal, 1.2, nil, nil, rimFlash)
+
+  -- 4 fierce arched fingers (~72° fan) + sharper lacquered claws (~20% longer) + tense thumb
+  queueArticulatedFinger(7.2, -6.2, -0.64 - spF * 0.24, 8.2, 2.12, 0.36 + cF * 0.34, 6.2, 0.42 + cF * 0.30, 7.6,  1, true,  5)
+  queueArticulatedFinger(9.6, -2.6, -0.24 - spF * 0.12, 9.8, 2.34, 0.34 + cF * 0.36, 7.6, 0.40 + cF * 0.32, 8.6,  1, true,  4)
+  queueArticulatedFinger(10.4, 1.2,  0.14 + spF * 0.06, 10.8, 2.48, 0.32 + cF * 0.38, 8.4, 0.40 + cF * 0.34, 9.0,  1, true,  3)
+  queueArticulatedFinger(8.8,  5.0,  0.54 + spF * 0.22, 9.4, 2.32, 0.38 + cF * 0.36, 7.2, 0.44 + cF * 0.32, 8.4,  1, true,  2)
+  queueArticulatedFinger(-2.6, 9.8,  1.06 + spF * 0.18, 8.0, 2.60, 0.28 + cF * 0.28, 0.0, 0.0,              8.0, -1, false, 1)
+  flushFingerBatch(gr, pal, heat, rimFlash)
+end
+
+-- Pose 8: POINT_CAST (arrow/conduit palm aligned straight along +X with active central diamond glyph)
+local function drawPointCastPose(spread, curl, lagX, lagY, gr, pal, heat, isVuln, rimFlash)
+  local spF = spread - 0.52
+  local cF = curl - 0.20
+
+  -- Detached chamfered wrist cuff directly aligned behind conduit axis
+  drawDetachedWristCuff(-16.6, 0, 0.0, 6.0, 7.4, lagX, lagY, gr, pal, heat, isVuln, rimFlash)
+
+  -- Elongated arrow/conduit faceted palm plate aiming along +X
+  POLY_HAND[1], POLY_HAND[2]   = -10.6, -4.6
+  POLY_HAND[3], POLY_HAND[4]   =  -1.2, -7.8
+  POLY_HAND[5], POLY_HAND[6]   =   9.6, -4.8
+  POLY_HAND[7], POLY_HAND[8]   =  11.8,  0.0
+  POLY_HAND[9], POLY_HAND[10]  =   9.6,  4.8
+  POLY_HAND[11], POLY_HAND[12] =  -1.2,  7.8
+  drawPorcelainSegment(POLY_HAND, 12, gr, -11, -8, 12, 8, pal, 1.3, 1, 3, rimFlash)
+
+  -- Central recessed diamond firing glyph (active when not vuln & heat > 0.42, crisp — zero blurry halo)
+  vg.setFillColor(pal.jointDark)
+  vg.beginPath()
+  vg.moveTo(0.2, -4.0); vg.lineTo(4.6, 0.0); vg.lineTo(0.2, 4.0); vg.lineTo(-4.2, 0.0)
+  vg.closePath(); vg.fill()
+  if not isVuln and heat > 0.42 then
+    vg.setStrokeColor(pal.clawLit)
+    vg.setLineWidth(1.1)
+    vg.stroke()
+    vg.setFillColor(heat > 0.78 and pal.circuitCore or pal.clawHi)
+    vg.beginPath()
+    vg.moveTo(0.2, -2.2); vg.lineTo(2.6, 0.0); vg.lineTo(0.2, 2.2); vg.lineTo(-2.2, 0.0)
+    vg.closePath(); vg.fill()
+  else
+    vg.setStrokeColor(pal.porcelainShade)
+    vg.setLineWidth(0.9)
+    vg.stroke()
+  end
+
+  -- Index & middle aligned nearly parallel along +X; ring & pinky splayed back as stabilizers; thumb tucked
+  queueArticulatedFinger(9.6, -3.2, -0.08 - spF * 0.08, 10.6, 2.32, 0.04 + cF * 0.14, 8.2, 0.04 + cF * 0.12, 7.6, -1, true,  2)
+  queueArticulatedFinger(10.6, 0.6,  0.04 + spF * 0.04, 11.4, 2.40, -0.02 + cF * 0.12, 8.8, -0.02 + cF * 0.10, 8.0,  1, true,  3)
+  queueArticulatedFinger(7.8,  4.6,  0.48 + spF * 0.22, 8.4,  2.14, 0.14 + cF * 0.24, 6.4, 0.16 + cF * 0.20, 6.4,  1, true,  4)
+  queueArticulatedFinger(3.2,  6.8,  0.84 + spF * 0.26, 6.8,  1.96, 0.18 + cF * 0.24, 5.2, 0.18 + cF * 0.22, 5.6,  1, true,  5)
+  queueArticulatedFinger(-2.2, -7.2, -0.82 - spF * 0.12, 6.6, 2.38, 0.24 + cF * 0.16, 0.0, 0.0,              6.0,  1, false, 1)
+  flushFingerBatch(gr, pal, heat, rimFlash)
+end
+
 -- ============================================================================
--- 4. Master Floating Porcelain Hands Renderer
+-- 4. Ground Contact Shadows, Motion Trails & Master Porcelain Hands Renderer
 -- ============================================================================
 
-function M.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWindup, rimFlash, overrideGauntlets)
+function M.drawHandGroundShadows(e, bob, isVuln, _isEnraged, _isP3, overrideGauntlets)
+  local gauntlets = overrideGauntlets or (e and e.gauntlets) or M.DEFAULT_GAUNTLETS
+  local groundBaseY = 66 + (isVuln and 8 or 0)
+  for sIdx = 1, 2 do
+    local isLeft = (sIdx == 1)
+    local g
+    if isLeft then g = gauntlets.left else g = gauntlets.right end
+    if g then
+      local gx, gy = M.getHandLocalPos(e, g, isLeft, bob)
+      local handScale = (g.scale ~= nil) and g.scale or 1.0
+      local shadowY = groundBaseY + (g.worldOffY or 0)
+      local hAbove = max(0, shadowY - gy)
+      local hNorm = clamp01(hAbove / 120)
+      local rx = max(6, (23 * handScale) * (1.0 - 0.36 * hNorm))
+      local ry = rx * 0.36
+      local alpha = 0.56 * (1.0 - 0.55 * hNorm)
+      vg.setFillColor(0.03, 0.02, 0.02, alpha * 0.65)
+      vg.fillEllipse(gx, shadowY, rx * 1.25, ry * 1.22, 0, 16)
+      vg.setFillColor(0, 0, 0, alpha)
+      vg.fillEllipse(gx, shadowY, rx * 0.72, ry * 0.72, 0, 14)
+    end
+  end
+end
+
+local function drawHandTrail(g, pal, isVuln)
+  if isVuln then return end
+  local ti = g.trailIntensity or 0
+  if ti <= 0.04 then return end
+  local trail = g.trail
+  local count = g.trailCount or 0
+  if not trail or count < 2 then return end
+  local head = g.trailHead or 0
+  if head < 1 or head > 5 then return end
+
+  -- 3 thin smear ribbons (center + ±9px flanks perpendicular to travel direction)
+  local prevX, prevY = nil, nil
+  for i = 0, count - 1 do
+    local idx = ((head - count + i) % 5) + 1
+    local pt = trail[idx]
+    if pt and pt.valid then
+      if prevX ~= nil then
+        local dx, dy = pt.x - prevX, pt.y - prevY
+        local len = sqrt(dx * dx + dy * dy)
+        if len >= 0.8 then
+          local nx, ny = -dy / len, dx / len
+          local frac = i / max(1, count - 1)
+          local aLine = (0.08 + 0.34 * frac) * ti
+          vg.push()
+          vg.mulAlpha(aLine)
+          vg.setStrokeColor(frac > 0.55 and pal.circuitHot or pal.clawLit)
+          vg.setLineWidth(1.4 + frac * 1.2)
+          vg.beginPath()
+          vg.moveTo(prevX, prevY); vg.lineTo(pt.x, pt.y)
+          vg.moveTo(prevX + nx * 9, prevY + ny * 9); vg.lineTo(pt.x + nx * 9, pt.y + ny * 9)
+          vg.moveTo(prevX - nx * 9, prevY - ny * 9); vg.lineTo(pt.x - nx * 9, pt.y - ny * 9)
+          vg.stroke()
+          vg.pop()
+        end
+      end
+      prevX, prevY = pt.x, pt.y
+    end
+  end
+
+  -- 2-3 compact translucent diamond afterimages at recent trail samples
+  local startIdx = max(0, count - 3)
+  for i = startIdx, count - 2 do
+    local idx = ((head - count + i) % 5) + 1
+    local pt = trail[idx]
+    if pt and pt.valid then
+      local frac = (i - startIdx + 1) / max(1, count - startIdx)
+      local s = (pt.scale or 1.0) * (0.72 + 0.22 * frac)
+      local aSil = (0.12 + 0.12 * frac) * ti
+      vg.push()
+      vg.translate(pt.x, pt.y)
+      vg.rotate(pt.rot or 0)
+      vg.scale(s, s)
+      vg.mulAlpha(aSil)
+      vg.setFillColor(frac > 0.5 and pal.porcelainLit or pal.clawMid)
+      vg.beginPath()
+      vg.moveTo(-11, 0); vg.lineTo(0, -8); vg.lineTo(13, 0); vg.lineTo(0, 8)
+      vg.closePath(); vg.fill()
+      vg.pop()
+    end
+  end
+end
+
+function M.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWindup, rimFlash, overrideGauntlets, passMode, allowEffects)
+  if allowEffects == nil then allowEffects = true end
   local gauntlets = overrideGauntlets or (e and e.gauntlets) or M.DEFAULT_GAUNTLETS
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
   local rf = rimFlash or 0
@@ -592,108 +817,128 @@ function M.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWin
   local impSkill = e and e.impactSkill
   local impProg = isImpacting and clamp01((e.impactTimer or 0) / max(1, (e and e.impactMaxTimer) or 18)) or 0
   local fCount = fc or 0
+  local faceSign = (e and e.facing == -1) and -1 or 1
 
   local gl = gauntlets.left
   local grh = gauntlets.right
-  local lcx = (gl and gl.x) or -76
-  local lcy = ((gl and gl.y) or 30) + bob - ((gl and gl.lift) or 0)
-  local rcx = (grh and grh.x) or 84
-  local rcy = ((grh and grh.y) or 22) + bob - ((grh and grh.lift) or 0)
+  local lcx, lcy = M.getHandLocalPos(e, gl, true, bob)
+  local rcx, rcy = M.getHandLocalPos(e, grh, false, bob)
 
   for sIdx = 1, 2 do
     local isLeft = (sIdx == 1)
-    local g = isLeft and gl or grh
+    local g
+    if isLeft then g = gl else g = grh end
     if g then
-      local sign = isLeft and -1 or 1
-      local gx = isLeft and lcx or rcx
-      local gy = isLeft and lcy or rcy
-      local handRot = g.rot or 0
-      local grip = clamp01((g.grip ~= nil) and g.grip or (isWindup and 0.9 or 0.18))
-      local heat = clamp01((g.heat ~= nil) and g.heat or (isVuln and 0 or (isP3 and 0.9 or (isEnraged and 0.6 or 0.28))))
-      local pose, spread, curl = resolveHandPose(g, e, isLeft, isVuln, grip)
+      local zD = (g.zDepth ~= nil) and g.zDepth or 1.0
+      local isBehind = (zD < 0)
+      local shouldDraw = (passMode == nil)
+        or (passMode == "behind" and isBehind)
+        or (passMode == "front" and not isBehind)
+      if shouldDraw then
+        local sign = isLeft and -1 or 1
+        local gx = isLeft and lcx or rcx
+        local gy = isLeft and lcy or rcy
+        local handRot = g.rot or 0
+        local handScale = (g.scale ~= nil) and g.scale or 1.0
+        local grip = clamp01((g.grip ~= nil) and g.grip or (isWindup and 0.9 or 0.18))
+        local heat = clamp01((g.heat ~= nil) and g.heat or (isVuln and 0 or (isP3 and 0.9 or (isEnraged and 0.6 or 0.28))))
+        local pose, spread, curl = resolveHandPose(g, e, isLeft, isVuln, grip)
 
-      -- 1. Impact burst flash anchored directly to the striking porcelain hand
-      local strikeThis = isImpacting and (
-        (impSkill == "EPICENTER_SURGE") or (impSkill == "FISSURE_SLAM") or (impSkill == "CHARGE_STOP")
-        or (impSkill == "TECTONIC_SLAM" and ((e.impactHand or 1) >= 0) ~= isLeft)
-      )
-      if strikeThis and impProg > 0.08 then
-        local flashR = 28 + (1 - impProg) * 34
-        local fl = SHARED.impactFlashDyn
-        fl.colors[1][4] = 0.80 * impProg
-        fl.colors[2][4] = 0.52 * impProg
-        fl.colors[3][4] = 0
-        vg.setFillGradient(setRad(fl, gx, gy + 12, 2, gx, gy + 12, flashR))
-        vg.fillEllipse(gx, gy + 12, flashR, flashR * 0.52, 0, 20)
-        vg.setFillGradient(nil)
-      end
-
-      -- 2. Pose internal orientation (canonical: +X outward, -X medial)
-      local pRot = 0
-      if pose == "DORSAL" then pRot = 0.74
-      elseif pose == "PALM_UP" then pRot = -0.14
-      elseif pose == "CHANNEL" then pRot = -0.25
-      end
-
-      -- 3. Convert world-body wrist inertia lag into the pose's exact local frame (clamped ±5.5 px)
-      local rawLagX = max(-5.5, min(5.5, g.wristLagX or 0))
-      local rawLagY = max(-5.5, min(5.5, g.wristLagY or 0))
-      local ch, sh = cos(handRot), sin(handRot)
-      local cp, sp = cos(pRot), sin(pRot)
-      local lx1 = (rawLagX * ch + rawLagY * sh) * sign
-      local ly1 = -rawLagX * sh + rawLagY * ch
-      local locLagX =  lx1 * cp + ly1 * sp
-      local locLagY = -lx1 * sp + ly1 * cp
-
-      vg.push()
-      vg.translate(gx, gy)
-      vg.rotate(handRot)
-      if isLeft then vg.scale(-1, 1) end
-      if pRot ~= 0 then vg.rotate(pRot) end
-
-      if pose == "DORSAL" then
-        drawDorsalPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
-      elseif pose == "PALM_UP" then
-        drawPalmUpPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
-      elseif pose == "FIST" then
-        drawFistPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
-      elseif pose == "CLAP_FLAT" then
-        drawClapFlatPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
-      elseif pose == "CHANNEL" then
-        drawChannelPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
-      else
-        drawLimpPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
-      end
-
-      -- 4. Subtle fingertip micro-sparks ONLY during windup, impact, P3, or high heat
-      --    (strictly ZERO sparks and ZERO halos in clean P1 / P2 idle!)
-      if (not isVuln) and (isWindup or isImpacting or isP3 or heat > 0.78) then
-        local ux1 = -sin(handRot) * sign
-        local uy1 = -cos(handRot)
-        local upX =  ux1 * cp + uy1 * sp
-        local upY = -ux1 * sp + uy1 * cp
-        local nSparks = (isWindup or isImpacting) and 2 or 1
-        for k = 0, nSparks - 1 do
-          local phase = (fCount * 0.048 + k * 0.53 + sIdx * 0.29) % 1
-          local slot = ((sIdx * 2 + k + (isP3 and 1 or 0)) % 5) + 1
-          local drift = phase * 11.0
-          local sx = TIP_X[slot] + upX * drift + sin(fCount * 0.16 + k * 2.1 + sIdx) * 1.6
-          local sy = TIP_Y[slot] + upY * drift
-          local r = max(0.85, 1.45 * (1 - phase * 0.55))
-          vg.push()
-          vg.mulAlpha(max(0, (1 - phase) * 0.85))
-          vg.setFillColor(phase < 0.35 and pal.clawHi or pal.clawLit)
-          vg.fillCircle(sx, sy, r, 6)
-          vg.pop()
+        -- 0. Motion smear / afterimage trail during fast strikes (only in real world render)
+        if allowEffects then
+          drawHandTrail(g, pal, isVuln)
         end
-      end
 
-      vg.pop()
+        -- 1. Impact burst flash anchored directly to the striking porcelain hand
+        local strikeThis = isImpacting and (
+          (impSkill == "EPICENTER_SURGE") or (impSkill == "FISSURE_SLAM") or (impSkill == "CHARGE_STOP")
+          or (impSkill == "TECTONIC_SLAM" and ((e.impactHand or 1) >= 0) ~= isLeft)
+        )
+        if strikeThis and impProg > 0.08 then
+          local flashR = 28 + (1 - impProg) * 34
+          local fl = SHARED.impactFlashDyn
+          fl.colors[1][4] = 0.80 * impProg
+          fl.colors[2][4] = 0.52 * impProg
+          fl.colors[3][4] = 0
+          vg.setFillGradient(setRad(fl, gx, gy + 12, 2, gx, gy + 12, flashR))
+          vg.fillEllipse(gx, gy + 12, flashR, flashR * 0.52, 0, 20)
+          vg.setFillGradient(nil)
+        end
+
+        -- 2. Pose internal orientation (canonical: +X outward, -X medial) + optional world aim lock
+        local pRot = 0
+        if pose == "DORSAL" then pRot = 0.74
+        elseif pose == "PALM_UP" then pRot = -0.14
+        elseif pose == "CHANNEL" then pRot = -0.25
+        end
+        local finalRot, pRotWeight = computeFinalHandRot(pose, handRot, g.rotWorld, g.rotWorldMix, isLeft, faceSign)
+        pRot = pRot * pRotWeight
+
+        -- 3. Convert world-body wrist inertia lag into the pose's exact local frame (clamped ±5.5 px)
+        local rawLagX = max(-5.5, min(5.5, g.wristLagX or 0))
+        local rawLagY = max(-5.5, min(5.5, g.wristLagY or 0))
+        local ch, sh = cos(finalRot), sin(finalRot)
+        local cp, sp = cos(pRot), sin(pRot)
+        local lx1 = (rawLagX * ch + rawLagY * sh) * sign
+        local ly1 = -rawLagX * sh + rawLagY * ch
+        local locLagX =  lx1 * cp + ly1 * sp
+        local locLagY = -lx1 * sp + ly1 * cp
+
+        vg.push()
+        vg.translate(gx, gy)
+        if handScale ~= 1.0 then vg.scale(handScale, handScale) end
+        vg.rotate(finalRot)
+        if isLeft then vg.scale(-1, 1) end
+        if pRot ~= 0 then vg.rotate(pRot) end
+
+        if pose == "DORSAL" then
+          drawDorsalPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
+        elseif pose == "PALM_UP" then
+          drawPalmUpPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
+        elseif pose == "FIST" then
+          drawFistPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
+        elseif pose == "CLAP_FLAT" then
+          drawClapFlatPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
+        elseif pose == "CHANNEL" then
+          drawChannelPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
+        elseif pose == "CLAW_RAKE" then
+          drawClawRakePose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
+        elseif pose == "POINT_CAST" then
+          drawPointCastPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
+        else
+          drawLimpPose(spread, curl, locLagX, locLagY, gr, pal, heat, isVuln, rf)
+        end
+
+        -- 4. Subtle fingertip micro-sparks ONLY during windup, impact, P3, or high heat
+        --    (strictly ZERO sparks and ZERO halos in clean P1 / P2 idle!)
+        if (not isVuln) and (isWindup or isImpacting or isP3 or heat > 0.78) then
+          local ux1 = -sin(finalRot) * sign
+          local uy1 = -cos(finalRot)
+          local upX =  ux1 * cp + uy1 * sp
+          local upY = -ux1 * sp + uy1 * cp
+          local nSparks = (isWindup or isImpacting) and 2 or 1
+          for k = 0, nSparks - 1 do
+            local phase = (fCount * 0.048 + k * 0.53 + sIdx * 0.29) % 1
+            local slot = ((sIdx * 2 + k + (isP3 and 1 or 0)) % 5) + 1
+            local drift = phase * 11.0
+            local sx = TIP_X[slot] + upX * drift + sin(fCount * 0.16 + k * 2.1 + sIdx) * 1.6
+            local sy = TIP_Y[slot] + upY * drift
+            local r = max(0.85, 1.45 * (1 - phase * 0.55))
+            vg.push()
+            vg.mulAlpha(max(0, (1 - phase) * 0.85))
+            vg.setFillColor(phase < 0.35 and pal.clawHi or pal.clawLit)
+            vg.fillCircle(sx, sy, r, 6)
+            vg.pop()
+          end
+        end
+
+        vg.pop()
+      end
     end
   end
 
-  -- 5. Central shockwave flash between live hands on SEISMIC_CLAP
-  if isImpacting and impSkill == "SEISMIC_CLAP" and impProg > 0.08 then
+  -- 5. Central shockwave flash between live hands on SEISMIC_CLAP (front/single pass only)
+  if passMode ~= "behind" and isImpacting and impSkill == "SEISMIC_CLAP" and impProg > 0.08 then
     local mx, my = (lcx + rcx) * 0.5, (lcy + rcy) * 0.5
     local flashR = 34 + (1 - impProg) * 38
     local fl = SHARED.impactFlashDyn

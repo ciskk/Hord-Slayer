@@ -262,6 +262,18 @@ local function copyHandState(dst, src)
   dst.wristLagY = src.wristLagY
   dst.prevX = src.x
   dst.prevY = src.y
+  dst.worldOffX = src.worldOffX or 0
+  dst.worldOffY = src.worldOffY or 0
+  dst.rotWorld = src.rotWorld
+  dst.rotWorldMix = src.rotWorldMix or 0
+  dst.scale = src.scale or 1.0
+  dst.zDepth = src.zDepth or 1.0
+  dst.trailIntensity = src.trailIntensity or 0
+  if dst.trail then
+    dst.trailCount = 0
+    dst.trailHead = 0
+    dst.trailAcc = 0
+  end
 end
 
 local function copyChainState(dst, src)

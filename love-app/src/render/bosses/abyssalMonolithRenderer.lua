@@ -99,8 +99,8 @@ local INTRO_CHAINS = {
 }
 local INTRO_EYE = { slitOpen = 0.72, lookX = 0.0, lookY = 0.0, flare = 0.12, crackGlow = 0.0 }
 local INTRO_GAUNTLETS = {
-  left  = { x = -86, y = 20, lift = 4, rot =  0.18, grip = 0.25, heat = 0.6, pose = "CHANNEL", spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
-  right = { x =  86, y = 20, lift = 4, rot = -0.18, grip = 0.25, heat = 0.6, pose = "CHANNEL", spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+  left  = { x = -86, y = 20, lift = 4, rot =  0.18, grip = 0.25, heat = 0.6, pose = "CHANNEL", spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
+  right = { x =  86, y = 20, lift = 4, rot = -0.18, grip = 0.25, heat = 0.6, pose = "CHANNEL", spread = 0.80, curl = 0.18, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
 }
 
 local MORPH_WINGS = {
@@ -118,8 +118,8 @@ local MORPH_CHAINS = {
 }
 local MORPH_EYE = { slitOpen = 0.85, lookX = 0.0, lookY = 0.0, flare = 0.6, crackGlow = 0.0 }
 local MORPH_GAUNTLETS = {
-  left  = { x = -104, y = 14, lift = 12, rot =  0.24, grip = 0.08, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
-  right = { x =  104, y = 14, lift = 12, rot = -0.24, grip = 0.08, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+  left  = { x = -104, y = 14, lift = 12, rot =  0.24, grip = 0.08, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
+  right = { x =  104, y = 14, lift = 12, rot = -0.24, grip = 0.08, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = 0, wristLagY = 0, worldOffX = 0, worldOffY = 0, rotWorld = nil, rotWorldMix = 0, scale = 1.0, zDepth = 1.0, trailIntensity = 0 },
 }
 
 -- Reusable tip/chain anchor scratch (zero per-frame alloc)
@@ -835,6 +835,7 @@ local function drawMonolithSpawnIntro(e, fc)
   INTRO_EYE.flare = eyeFlare
 
   worldFx.drawShadow(e, bob, false, false, false)
+  hands.drawHandGroundShadows(e, bob, false, false, false, INTRO_GAUNTLETS)
   worldFx.drawLitocistos(e, bob, fc, false, false)
 
   vg.push()
@@ -1008,6 +1009,7 @@ function M.draw(e, frameCount, world)
   end
   if world ~= nil then
     worldFx.drawShadow(e, bob, isVuln, isEnraged, isP3)
+    hands.drawHandGroundShadows(e, bob, isVuln, isEnraged, isP3, overrideGauntlets)
   end
 
   local sqX, sqY = e.bodySquashX or 1.0, e.bodySquashY or 1.0
@@ -1034,8 +1036,9 @@ function M.draw(e, frameCount, world)
     vg.fillCircle(0, -18 + bob, mR, 36); vg.setFillGradient(nil); vg.pop()
   end
 
-  -- 1. Rear spinning wings (active in WINDUP_WHIRL)
+  -- 1. Rear spinning wings (active in WINDUP_WHIRL) & behind-torso porcelain hands
   drawWingsAndChainsPass(bob, fc, isVuln, isEnraged, isP3, isCataclysm, pal, gr, rigWings, rigChains, waistLean, shrug, rimFlash, "behind")
+  hands.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWindup, rimFlash, overrideGauntlets, "behind", world ~= nil)
 
   -- 2. Lower body: floating spine blocks + tapered obelisk + diamond gem + detached finial
   drawLowerSpineAndObelisk(bob, fc, isVuln, isEnraged, isP3, pal, gr, sp, hipSway, waistLean, rimFlash)
@@ -1066,8 +1069,8 @@ function M.draw(e, frameCount, world)
 
   vg.pop()
 
-  -- 5. Floating articulated porcelain hands & live hand-anchored impact flashes (Fase 4–5)
-  hands.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWindup, rimFlash, overrideGauntlets)
+  -- 5. Floating articulated porcelain hands & live hand-anchored impact flashes (front pass)
+  hands.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWindup, rimFlash, overrideGauntlets, "front", world ~= nil)
 
   vg.pop()
   vg.pop()
