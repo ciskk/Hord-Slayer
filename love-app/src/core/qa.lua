@@ -247,6 +247,229 @@ function qa.afterDraw()
   end)
 end
 
+local function copyHandState(dst, src)
+  dst.x = src.x
+  dst.y = src.y
+  dst.lift = src.lift
+  dst.rot = src.rot
+  dst.grip = src.grip
+  dst.heat = src.heat
+  dst.pose = src.pose
+  dst.spread = src.spread
+  dst.curl = src.curl
+  dst.palmScale = src.palmScale
+  dst.wristLagX = src.wristLagX
+  dst.wristLagY = src.wristLagY
+  dst.prevX = src.x
+  dst.prevY = src.y
+end
+
+local function copyChainState(dst, src)
+  dst.ang1 = src.ang1
+  dst.vel1 = 0
+  dst.ang2 = src.ang2
+  dst.vel2 = 0
+  dst.slack = src.slack
+end
+
+qa.BOSS2_SCENE_RIGS = {
+  v1_boss2_monolith = {
+    chestSplit = 1.0, coreOpen = 0.75, eyeLookX = 0.94, eyeLookY = 0.22,
+    waistLean = 0.16, bodyLean = 0.16, waistTwistX = 0, shoulderShrug = 5, hipSway = 0, headTilt = 0.09,
+    bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 0, plateAngle = 0.4, rimFlash = 0,
+    left  = { x = -86, y = 38, lift = -6, rot = -0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX =  1.5, wristLagY = -2.0 },
+    right = { x =  86, y = 38, lift = -6, rot =  0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX = -1.5, wristLagY = -2.0 },
+    wings = { flareL = 0.48, flareR = 0.48, dist = 10, elev = 0, spinMix = 0, heat = 0.65, shudder = 0.45 },
+    spine = { gap = 3.4, tier1X = 0, tier2X = -1.0, spireX = -1.2, finialLagY = 0.8, cavityHeat = 0.65 },
+    chains = { left = { ang1 = -0.14, ang2 = -0.18, slack = 0 }, right = { ang1 = 0.14, ang2 = 0.18, slack = 0 } },
+    eye = { slitOpen = 0.75, lookX = 0.94, lookY = 0.22, flare = 0.45, crackGlow = 0.0 },
+  },
+  v1_boss2_monolith_slam = {
+    chestSplit = 0.0, coreOpen = 0.65, eyeLookX = 0.96, eyeLookY = 0.14,
+    waistLean = 0.22, bodyLean = 0.22, waistTwistX = 8, shoulderShrug = 5, hipSway = 0, headTilt = 0.12,
+    bodySquashX = 1.15, bodySquashY = 0.85, bodyDropY = 0, plateAngle = 0.25, rimFlash = 0.25, impactTimer = 14,
+    left  = { x = -82, y = 18, lift =  14, rot =  0.20, grip = 0.55, heat = 0.48, pose = "DORSAL", spread = 0.60, curl = 0.30, palmScale = 1.0, wristLagX =  1.2, wristLagY =  2.0 },
+    right = { x =  86, y = 40, lift = -12, rot = -0.24, grip = 1.0,  heat = 1.0,  pose = "FIST",   spread = 0.18, curl = 0.88, palmScale = 1.0, wristLagX = -1.5, wristLagY = -4.2 },
+    wings = { flareL = 0.28, flareR = 0.28, dist = 0, elev = 0, spinMix = 0, heat = 0.45, shudder = 0.65 },
+    spine = { gap = 0.0, tier1X = 2.6, tier2X = 1.0, spireX = 0.8, finialLagY = -2.2, cavityHeat = 0.35 },
+    chains = { left = { ang1 = 0.22, ang2 = 0.28, slack = 0 }, right = { ang1 = 0.26, ang2 = 0.34, slack = 0 } },
+    eye = { slitOpen = 0.65, lookX = 0.96, lookY = 0.14, flare = 1.0, crackGlow = 0.0 },
+  },
+  v1_boss2_monolith_p3 = {
+    chestSplit = 1.8, coreOpen = 0.96, eyeLookX = 0.96, eyeLookY = 0.12,
+    waistLean = -0.20, bodyLean = -0.20, waistTwistX = -8, shoulderShrug = -8, hipSway = 0, headTilt = -0.11,
+    bodySquashX = 0.96, bodySquashY = 1.04, bodyDropY = 0, plateAngle = 0.85, rimFlash = 0,
+    left  = { x = -78, y = 22, lift = 10, rot =  0.24, grip = 0.72, heat = 0.72, pose = "DORSAL", spread = 0.52, curl = 0.38, palmScale = 1.0, wristLagX =  1.2, wristLagY = 1.0 },
+    right = { x = 104, y =  6, lift = 32, rot = -0.32, grip = 0.95, heat = 1.0,  pose = "FIST",   spread = 0.12, curl = 0.92, palmScale = 1.0, wristLagX = -1.8, wristLagY = 3.5 },
+    wings = { flareL = 0.14, flareR = -0.18, dist = 7, elev = 0, spinMix = 0, heat = 0.95, shudder = 0.25 },
+    spine = { gap = 7.4, tier1X = -2.6, tier2X = -1.2, spireX = -0.8, finialLagY = 1.2, cavityHeat = 0.95 },
+    chains = { left = { ang1 = -0.16, ang2 = -0.22, slack = 0 }, right = { ang1 = -0.12, ang2 = -0.18, slack = 0 } },
+    eye = { slitOpen = 0.96, lookX = 0.96, lookY = 0.12, flare = 0.75, crackGlow = 1.0 },
+  },
+  v1_boss2_monolith_idle = {
+    chestSplit = 0.0, coreOpen = 0.72, eyeLookX = 0.94, eyeLookY = 0.16,
+    waistLean = 0.11, bodyLean = 0.11, waistTwistX = 3.0, shoulderShrug = 0, hipSway = -1.8, headTilt = 0.06,
+    bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 0, plateAngle = 0.35, rimFlash = 0,
+    left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.28, pose = "DORSAL",  spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
+    right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.42, heat = 0.42, pose = "PALM_UP", spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+    wings = { flareL = 0.0, flareR = 0.0, dist = 0, elev = 0, spinMix = 0, heat = 0.28, shudder = 0 },
+    spine = { gap = 0.0, tier1X = 1.0, tier2X = -0.9, spireX = -1.4, finialLagY = 0, cavityHeat = 0.30 },
+    chains = { left = { ang1 = 0.04, ang2 = 0.06, slack = 0 }, right = { ang1 = 0.04, ang2 = 0.06, slack = 0 } },
+    eye = { slitOpen = 0.72, lookX = 0.94, lookY = 0.16, flare = 0.15, crackGlow = 0.0 },
+  },
+  v1_boss2_monolith_clap = {
+    chestSplit = 1.0, coreOpen = 0.92, eyeLookX = 0.92, eyeLookY = 0.08,
+    waistLean = -0.14, bodyLean = -0.14, waistTwistX = 0, shoulderShrug = -7, hipSway = 0, headTilt = -0.08,
+    bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 0, plateAngle = 0.65, rimFlash = 0,
+    left  = { x = -112, y = 10, lift = 20, rot = -0.52, grip = 0.08, heat = 0.95, pose = "CLAP_FLAT", spread = 0.72, curl = 0.10, palmScale = -1.0, wristLagX =  2.8, wristLagY = 1.2 },
+    right = { x =  112, y = 10, lift = 20, rot =  0.52, grip = 0.08, heat = 0.95, pose = "CLAP_FLAT", spread = 0.72, curl = 0.10, palmScale = -1.0, wristLagX = -2.8, wristLagY = 1.2 },
+    wings = { flareL = 0.55, flareR = 0.55, dist = 12, elev = 0, spinMix = 0, heat = 0.65, shudder = 0.15 },
+    spine = { gap = 4.8, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.5, cavityHeat = 0.65 },
+    chains = { left = { ang1 = -0.22, ang2 = -0.28, slack = 0 }, right = { ang1 = 0.22, ang2 = 0.28, slack = 0 } },
+    eye = { slitOpen = 0.92, lookX = 0.92, lookY = 0.08, flare = 0.65, crackGlow = 0.0 },
+  },
+  v1_boss2_monolith_cataclysm = {
+    chestSplit = 2.2, coreOpen = 1.0, eyeLookX = 0.90, eyeLookY = 0.10,
+    waistLean = -0.10, bodyLean = -0.10, waistTwistX = 0, shoulderShrug = -9, hipSway = 0, headTilt = -0.05,
+    bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 0, plateAngle = 1.1, rimFlash = 0.18,
+    left  = { x = -108, y = 10, lift = 18, rot =  0.22, grip = 0.10, heat = 1.0, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX =  2.2, wristLagY = 1.5 },
+    right = { x =  108, y = 10, lift = 18, rot = -0.22, grip = 0.10, heat = 1.0, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = -2.2, wristLagY = 1.5 },
+    wings = { flareL = 0.65, flareR = 0.65, dist = 18, elev = 0, spinMix = 0.45, heat = 1.0, shudder = 0.30 },
+    spine = { gap = 7.2, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = -1.0, cavityHeat = 0.95 },
+    chains = { left = { ang1 = -0.26, ang2 = -0.34, slack = 0 }, right = { ang1 = 0.26, ang2 = 0.34, slack = 0 } },
+    eye = { slitOpen = 1.0, lookX = 0.90, lookY = 0.10, flare = 1.0, crackGlow = 1.0 },
+  },
+  v1_boss2_monolith_pillars = {
+    chestSplit = 1.0, coreOpen = 0.85, eyeLookX = 0.90, eyeLookY = 0.14,
+    waistLean = 0.16, bodyLean = 0.16, waistTwistX = 0, shoulderShrug = 5, hipSway = 0, headTilt = 0.08,
+    bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 0, plateAngle = 0.65, rimFlash = 0,
+    left  = { x = -86, y = 38, lift = -6, rot = -0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX =  1.5, wristLagY = -2.0 },
+    right = { x =  86, y = 38, lift = -6, rot =  0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX = -1.5, wristLagY = -2.0 },
+    wings = { flareL = 0.48, flareR = 0.48, dist = 10, elev = 0, spinMix = 0, heat = 0.65, shudder = 0.45 },
+    spine = { gap = 3.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.5, cavityHeat = 0.65 },
+    chains = { left = { ang1 = -0.16, ang2 = -0.20, slack = 0 }, right = { ang1 = 0.16, ang2 = 0.20, slack = 0 } },
+    eye = { slitOpen = 0.85, lookX = 0.90, lookY = 0.14, flare = 0.55, crackGlow = 0.0 },
+  },
+  v1_boss2_monolith_stagger = {
+    chestSplit = 1.0, coreOpen = 1.0, eyeLookX = 0.65, eyeLookY = 0.25,
+    waistLean = 0.24, bodyLean = 0.24, waistTwistX = 0, shoulderShrug = 10, hipSway = 0, headTilt = 0.14,
+    bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 12, plateAngle = 0.4, rimFlash = 0,
+    left  = { x = -84, y = 38, lift = -12, rot = -0.35, grip = 0.35, heat = 0.15, pose = "LIMP", spread = 0.36, curl = 0.46, palmScale = 1.0, wristLagX = 0, wristLagY = -2.2 },
+    right = { x =  84, y = 38, lift = -12, rot =  0.35, grip = 0.35, heat = 0.15, pose = "LIMP", spread = 0.36, curl = 0.46, palmScale = 1.0, wristLagX = 0, wristLagY = -2.2 },
+    wings = { flareL = -0.28, flareR = -0.28, dist = -2, elev = 10, spinMix = 0, heat = 0.15, shudder = 0.95 },
+    spine = { gap = 1.6, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 2.0, cavityHeat = 0.35 },
+    chains = { left = { ang1 = -0.32, ang2 = -0.42, slack = 0.35 }, right = { ang1 = 0.32, ang2 = 0.42, slack = 0.35 } },
+    eye = { slitOpen = 1.0, lookX = 0.65, lookY = 0.25, flare = 0.20, crackGlow = 0.0 },
+  },
+  v1_boss2_monolith_slags = {
+    chestSplit = 1.0, coreOpen = 0.72, eyeLookX = 0.90, eyeLookY = 0.14,
+    waistLean = 0.11, bodyLean = 0.11, waistTwistX = 3.0, shoulderShrug = 0, hipSway = -1.8, headTilt = 0.06,
+    bodySquashX = 1.0, bodySquashY = 1.0, bodyDropY = 0, plateAngle = 0.55, rimFlash = 0,
+    left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.60, pose = "DORSAL",  spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
+    right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.42, heat = 0.74, pose = "PALM_UP", spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+    wings = { flareL = 0.16, flareR = 0.16, dist = 3, elev = 0, spinMix = 0, heat = 0.65, shudder = 0 },
+    spine = { gap = 3.4, tier1X = 1.0, tier2X = -0.9, spireX = -1.4, finialLagY = 0, cavityHeat = 0.65 },
+    chains = { left = { ang1 = 0.06, ang2 = 0.08, slack = 0 }, right = { ang1 = 0.06, ang2 = 0.08, slack = 0 } },
+    eye = { slitOpen = 0.72, lookX = 0.90, lookY = 0.14, flare = 0.20, crackGlow = 0.0 },
+  },
+}
+
+function qa.applyBoss2RigState(b, sceneKey)
+  local cfg = qa.BOSS2_SCENE_RIGS[sceneKey]
+  if not b or not cfg then return false end
+
+  b.chestSplit = cfg.chestSplit
+  b.coreOpen = cfg.coreOpen
+  b.eyeLookX = cfg.eyeLookX
+  b.eyeLookY = cfg.eyeLookY
+  b.waistLean = cfg.waistLean
+  b.bodyLean = cfg.bodyLean
+  b.waistTwistX = cfg.waistTwistX
+  b.shoulderShrug = cfg.shoulderShrug
+  b.hipSway = cfg.hipSway
+  b.headTilt = cfg.headTilt
+  b.bodySquashX = cfg.bodySquashX
+  b.bodySquashY = cfg.bodySquashY
+  b.bodyDropY = cfg.bodyDropY
+  b.plateAngle = cfg.plateAngle
+  b.rimFlash = cfg.rimFlash
+  if cfg.impactTimer ~= nil then
+    b.rigLastImpactTimer = cfg.impactTimer
+  end
+
+  if not b.gauntlets then
+    b.gauntlets = { left = {}, right = {} }
+  else
+    if not b.gauntlets.left then b.gauntlets.left = {} end
+    if not b.gauntlets.right then b.gauntlets.right = {} end
+  end
+  copyHandState(b.gauntlets.left, cfg.left)
+  copyHandState(b.gauntlets.right, cfg.right)
+
+  local wCfg = cfg.wings
+  if wCfg then
+    if not b.wings or #b.wings ~= 6 then
+      b.wings = {
+        { side = -1, tier = 1, baseAng = -0.75, ang = -0.75, orbitAng = 0.0000 },
+        { side =  1, tier = 1, baseAng =  0.75, ang =  0.75, orbitAng = 1.0472 },
+        { side = -1, tier = 2, baseAng = -0.40, ang = -0.40, orbitAng = 2.0944 },
+        { side =  1, tier = 2, baseAng =  0.40, ang =  0.40, orbitAng = 3.1416 },
+        { side = -1, tier = 3, baseAng =  0.22, ang =  0.22, orbitAng = 4.1888 },
+        { side =  1, tier = 3, baseAng = -0.22, ang = -0.22, orbitAng = 5.2360 },
+      }
+    end
+    for i = 1, 6 do
+      local w = b.wings[i]
+      local isLeft = (w.side == -1) or (w.side == nil and (i % 2 == 1))
+      w.flare = isLeft and wCfg.flareL or wCfg.flareR
+      w.dist = wCfg.dist
+      w.elev = wCfg.elev
+      w.spinMix = wCfg.spinMix
+      w.heat = wCfg.heat
+      w.shudder = wCfg.shudder
+      w.zDepth = 1.0
+    end
+  end
+
+  local sCfg = cfg.spine
+  if sCfg then
+    if not b.spine then b.spine = {} end
+    local sp = b.spine
+    sp.gap = sCfg.gap
+    sp.tier1X = sCfg.tier1X
+    sp.tier2X = sCfg.tier2X
+    sp.spireX = sCfg.spireX
+    sp.finialLagY = sCfg.finialLagY
+    sp.finialVelY = 0
+    sp.cavityHeat = sCfg.cavityHeat
+  end
+
+  local cCfg = cfg.chains
+  if cCfg then
+    if not b.chains then
+      b.chains = { left = {}, right = {} }
+    else
+      if not b.chains.left then b.chains.left = {} end
+      if not b.chains.right then b.chains.right = {} end
+    end
+    copyChainState(b.chains.left, cCfg.left)
+    copyChainState(b.chains.right, cCfg.right)
+  end
+
+  local eCfg = cfg.eye
+  if eCfg then
+    if not b.eye then b.eye = {} end
+    local ey = b.eye
+    ey.slitOpen = eCfg.slitOpen
+    ey.lookX = eCfg.lookX
+    ey.lookY = eCfg.lookY
+    ey.flare = eCfg.flare
+    ey.crackGlow = eCfg.crackGlow
+  end
+
+  return true
+end
+
 function qa.setupParityScene(scene, deps)
   if not qa.isParityScenario(scene) then return false end
 
@@ -632,12 +855,7 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.48)
     boss.x = p.x + 160; boss.y = p.y - 20; boss.facing = -1
     boss.titleTimer = 0
-    boss.chestSplit = 1.0; boss.coreOpen = 0.75
-    boss.eyeLookX = 0.94; boss.eyeLookY = 0.22
-    boss.waistLean = 0.08; boss.bodyLean = 0.08; boss.waistTwistX = 2; boss.headTilt = 0.04
-    boss.plateAngle = 0.4
-    boss.gauntlets.left  = { x = -82, y = 26, lift = 2, rot = 0.08, grip = 0.22, heat = 0.65 }
-    boss.gauntlets.right = { x =  82, y = 26, lift = -2, rot = -0.08, grip = 0.22, heat = 0.65 }
+    qa.applyBoss2RigState(boss, scene)
     for i, o in ipairs(boss.orbitals or {}) do
       local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.9
       o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
@@ -664,14 +882,8 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.85)
     boss.x = p.x + 150; boss.y = p.y - 10; boss.facing = -1
     boss.titleTimer = 0
-    boss.chestSplit = 0.0; boss.coreOpen = 0.65
-    boss.eyeLookX = 0.96; boss.eyeLookY = 0.14
-    boss.bodySquashX = 1.15; boss.bodySquashY = 0.85; boss.bodyLean = 0.22
-    boss.waistLean = 0.22; boss.waistTwistX = 8; boss.shoulderShrug = 5; boss.headTilt = 0.12
     boss.impactSkill = "TECTONIC_SLAM"; boss.impactTimer = 14; boss.impactMaxTimer = 18; boss.impactHand = 1
-    boss.plateAngle = 0.25
-    boss.gauntlets.right = { x = 86, y = 40, lift = -12, rot = -0.28, grip = 1.0, heat = 1.0 }
-    boss.gauntlets.left  = { x = -76, y = 14, lift = 18, rot = 0.22, grip = 0.55, heat = 0.45 }
+    qa.applyBoss2RigState(boss, scene)
     local gc = require("src.render.groundCracks")
     gc.clearGroundCraters()
     gc.addGroundCrater(boss.x - 78, boss.y + 18, math.pi, 78, 3, false, 0)
@@ -701,21 +913,15 @@ function qa.setupParityScene(scene, deps)
     p.facing = 1
     local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 2
-    boss.actionState = "WINDUP_SLAM"; boss.actionTimer = 14; boss.maxActionTimer = 45
+    boss.actionState = "WINDUP_SLAM"; boss.currentSkill = "TECTONIC_SLAM"; boss.actionTimer = 14; boss.maxActionTimer = 45
     boss.aimAngle = math.pi; boss.aimLocked = true
     boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.isPhase3 = true; boss.phase = 3
     boss.enrageBarkSent = true; boss.phase3BarkSent = true
     boss.hp = floor(boss.maxHp * 0.18)
     boss.x = p.x + 150; boss.y = p.y - 16; boss.facing = -1
     boss.titleTimer = 0
-    boss.chestSplit = 1.8; boss.coreOpen = 0.96
-    boss.eyeLookX = 0.96; boss.eyeLookY = 0.12
-    boss.bodyLean = -0.18; boss.waistLean = -0.18; boss.waistTwistX = -7; boss.shoulderShrug = -8; boss.headTilt = -0.10
-    boss.bodySquashX = 0.96; boss.bodySquashY = 1.04
-    boss.plateAngle = 0.85
     boss.impactHand = -1
-    boss.gauntlets.right = { x = 94, y = -8, lift = 52, rot = -0.42, grip = 0.95, heat = 1.0 }
-    boss.gauntlets.left  = { x = -74, y = 20, lift = 8, rot = 0.28, grip = 0.78, heat = 0.72 }
+    qa.applyBoss2RigState(boss, scene)
     boss.meltTrail = {
       { x = boss.x + 120, y = boss.y + 42, r = 24, life = 34, maxLife = 78 },
       { x = boss.x + 68,  y = boss.y + 40, r = 24, life = 54, maxLife = 78 },
@@ -745,12 +951,7 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.92)
     boss.x = p.x + 150; boss.y = p.y - 12; boss.facing = -1
     boss.titleTimer = 0
-    boss.chestSplit = 0.0; boss.coreOpen = 0.78
-    boss.eyeLookX = 0.94; boss.eyeLookY = 0.16
-    boss.waistLean = 0.11; boss.bodyLean = 0.11; boss.waistTwistX = 2; boss.shoulderShrug = 0; boss.hipSway = 2.0; boss.headTilt = 0.06
-    boss.plateAngle = 0.35
-    boss.gauntlets.left  = { x = -80, y = 26, lift = 2, rot = 0.08, grip = 0.18, heat = 0.32 }
-    boss.gauntlets.right = { x =  80, y = 26, lift = -2, rot = -0.08, grip = 0.18, heat = 0.32 }
+    qa.applyBoss2RigState(boss, scene)
     for i, o in ipairs(boss.orbitals or {}) do
       local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.55
       o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
@@ -777,20 +978,17 @@ function qa.setupParityScene(scene, deps)
     boss.x = p.x + 170; boss.y = p.y - 10; boss.facing = -1
     boss.aimAngle = math.pi; boss.aimLocked = false
     boss.titleTimer = 0
-    boss.chestSplit = 1.0; boss.coreOpen = 0.92
-    boss.eyeLookX = 0.92; boss.eyeLookY = 0.08
-    boss.waistLean = -0.14; boss.bodyLean = -0.14; boss.waistTwistX = 0; boss.shoulderShrug = -7; boss.headTilt = -0.08
-    boss.plateAngle = 0.65
-    boss.gauntlets.left  = { x = -108, y = 8, lift = 22, rot = -0.52, grip = 0.08, heat = 0.95 }
-    boss.gauntlets.right = { x =  108, y = 8, lift = 22, rot =  0.52, grip = 0.08, heat = 0.95 }
-    bossHazards.addBossProjectile(world, {
+    qa.applyBoss2RigState(boss, scene)
+    local orb1 = bossHazards.addBossProjectile(world, {
       type = "MONOLITH_ORB", x = boss.x - 105, y = boss.y - 68, vx = -2.4, vy = 0.4,
       speed = 2.55, turnRate = 0.030, radius = 15, damage = 46, life = 180, maxLife = 210, color = "#f39c12", owner = boss
     })
-    bossHazards.addBossProjectile(world, {
+    if orb1 then orb1._qaX = orb1.x; orb1._qaY = orb1.y end
+    local orb2 = bossHazards.addBossProjectile(world, {
       type = "MONOLITH_ORB", x = boss.x - 95, y = boss.y + 72, vx = -2.4, vy = -0.4,
       speed = 2.55, turnRate = 0.030, radius = 15, damage = 46, life = 180, maxLife = 210, color = "#f39c12", owner = boss
     })
+    if orb2 then orb2._qaX = orb2.x; orb2._qaY = orb2.y end
     world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 45, y = p.y - 78, radius = 34, life = 170, maxLife = 210, isFire = true, isEnemy = true, dmg = 12, tickTimer = 0 }
     world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 90, y = p.y + 84, radius = 32, life = 145, maxLife = 210, isFire = true, isEnemy = true, dmg = 12, tickTimer = 0 }
     for i, o in ipairs(boss.orbitals or {}) do
@@ -814,18 +1012,14 @@ function qa.setupParityScene(scene, deps)
     boss.actionState = "CHANNELING_CATACLYSM"; boss.currentSkill = "CATACLYSM_CORE"
     boss.actionTimer = 140; boss.maxActionTimer = 210
     boss.damageTakenMult = 1.20
-    boss.cataclysmAngle = 0.55; boss.cataclysmDir = 1; boss.cataclysmBeams = 2; boss.cataclysmLen = 460
+    boss.cataclysmAngle = 1.05; boss.cataclysmDir = 1; boss.cataclysmBeams = 2; boss.cataclysmLen = 460
+    boss.cataclysmMeteorTimer = 999; boss.cataclysmSfxTimer = 999
     boss.isTargetable = true; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.isPhase3 = true; boss.phase = 3
     boss.enrageBarkSent = true; boss.phase3BarkSent = true
     boss.hp = floor(boss.maxHp * 0.18)
     boss.x = p.x + 165; boss.y = p.y - 10; boss.facing = -1
     boss.titleTimer = 0
-    boss.chestSplit = 2.2; boss.coreOpen = 1.0
-    boss.eyeLookX = 0.90; boss.eyeLookY = 0.10
-    boss.waistLean = -0.10; boss.bodyLean = -0.10; boss.waistTwistX = 0; boss.shoulderShrug = -9; boss.headTilt = -0.05
-    boss.plateAngle = 1.1
-    boss.gauntlets.left  = { x = -104, y = -8, lift = 36, rot = -0.35, grip = 0.10, heat = 1.0 }
-    boss.gauntlets.right = { x =  104, y = -8, lift = 36, rot =  0.35, grip = 0.10, heat = 1.0 }
+    qa.applyBoss2RigState(boss, scene)
     boss.meltTrail = {
       { x = boss.x + 98, y = boss.y + 42, r = 24, life = 38, maxLife = 78 },
       { x = boss.x + 48, y = boss.y + 42, r = 24, life = 62, maxLife = 78 },
@@ -855,13 +1049,13 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.46)
     boss.x = p.x + 150; boss.y = p.y - 12; boss.facing = -1
     boss.titleTimer = 0
-    boss.chestSplit = 1.0; boss.coreOpen = 0.85
-    boss.eyeLookX = 0.90; boss.eyeLookY = 0.14
-    boss.waistLean = 0.14; boss.bodyLean = 0.14; boss.waistTwistX = 2; boss.shoulderShrug = 4
-    boss.plateAngle = 0.65
+    qa.applyBoss2RigState(boss, scene)
+    for _, old in ipairs(boss.orbitals or {}) do
+      if old then old.dead = true; old.active = false end
+    end
     boss.orbitals = {}
     for i = 1, 4 do
-      local ang = ((i - 1) / 4) * (math.pi * 2) + 0.45
+      local ang = ((i - 1) / 4) * (math.pi * 2) + 0.785
       local o = {
         id = (boss.id or 2000) * 100 + i, baseType = "LITOCISTO", type = "LITOCISTO",
         isBossSubTarget = true, parentBoss = boss, active = true, isTargetable = true,
@@ -893,6 +1087,9 @@ function qa.setupParityScene(scene, deps)
     p.facing = 1
     local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 2
+    for _, old in ipairs(boss.orbitals or {}) do
+      if old then old.dead = true; old.active = false end
+    end
     boss.orbitals = {}; boss.damageMitigation = 0
     boss.actionState = "PILLAR_STAGGER"; boss.actionTimer = 140; boss.maxActionTimer = 160
     boss.damageTakenMult = 1.25
@@ -901,17 +1098,15 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.42)
     boss.x = p.x + 145; boss.y = p.y - 10; boss.facing = -1
     boss.titleTimer = 0
-    boss.chestSplit = 1.0; boss.coreOpen = 1.0
-    boss.waistLean = 0.24; boss.bodyLean = 0.24; boss.waistTwistX = 0; boss.shoulderShrug = 10; boss.bodyDropY = 12
-    boss.gauntlets.left  = { x = -84, y = 38, lift = -12, rot = -0.35, grip = 0.35, heat = 0.15 }
-    boss.gauntlets.right = { x =  84, y = 38, lift = -12, rot =  0.35, grip = 0.35, heat = 0.15 }
+    qa.applyBoss2RigState(boss, scene)
     local gc = require("src.render.groundCracks")
     gc.clearGroundCraters()
     gc.addGroundCrater(boss.x - 52, boss.y + 18, 0, 72, 2, false, 0)
     for k = 0, 5 do
       local ang = k * (math.pi * 2 / 6) + 0.25
+      local sx, sy = boss.x - 52 + math.cos(ang) * 58, boss.y + 12 + math.sin(ang) * 58
       world.enemyBullets[#world.enemyBullets + 1] = {
-        x = boss.x - 52 + math.cos(ang) * 58, y = boss.y + 12 + math.sin(ang) * 58,
+        x = sx, y = sy, _qaX = sx, _qaY = sy,
         vx = math.cos(ang) * 0.35, vy = math.sin(ang) * 0.35, angle = ang,
         radius = 6.5, dmg = 28, damage = 28, life = 300, color = "#e67e22",
         kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
@@ -937,10 +1132,10 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.35)
     boss.x = p.x + 165; boss.y = p.y - 16; boss.facing = -1
     boss.titleTimer = 0
-    boss.chestSplit = 1.0; boss.coreOpen = 0.72
-    boss.eyeLookX = 0.90; boss.eyeLookY = 0.14
-    boss.waistLean = 0.12; boss.bodyLean = 0.12; boss.waistTwistX = 2; boss.shoulderShrug = 3
-    boss.plateAngle = 0.55
+    qa.applyBoss2RigState(boss, scene)
+    for _, old in ipairs(boss.orbitals or {}) do
+      if old then old.dead = true; old.active = false end
+    end
     boss.orbitals = {}
     for i = 1, 2 do
       local ang = (i == 1) and -1.85 or 1.35
@@ -963,13 +1158,13 @@ function qa.setupParityScene(scene, deps)
       { x = p.x + 48, y = p.y + 92, radius = 34, life = 300, maxLife = 300, isFire = true, isEnemy = true, dmg = 11, tickTimer = 0 },
     }
     local s1 = spawner.spawnEnemy(world, worldMod, "MAGMA_SLAG", boss.x - 95, boss.y - 78, { variant = 1, speedMult = 0.04, noSpeedVariance = true })
-    if s1 then s1.emergeTimer = 0; s1.speed = 0.08; s1.baseSpeed = 0.08; s1.slagState = "CHASE"; s1.facing = -1 end
+    if s1 then s1.emergeTimer = 0; s1.speed = 0.08; s1.baseSpeed = 0.08; s1.slagState = "CHASE"; s1.facing = -1; s1._qaX = s1.x; s1._qaY = s1.y end
     local s2 = spawner.spawnEnemy(world, worldMod, "MAGMA_SLAG", boss.x - 60, boss.y + 110, { variant = 2, speedMult = 0.04, noSpeedVariance = true })
-    if s2 then s2.emergeTimer = 0; s2.speed = 0.08; s2.baseSpeed = 0.08; s2.slagState = "CHASE"; s2.facing = -1 end
+    if s2 then s2.emergeTimer = 0; s2.speed = 0.08; s2.baseSpeed = 0.08; s2.slagState = "CHASE"; s2.facing = -1; s2._qaX = s2.x; s2._qaY = s2.y end
     local s3 = spawner.spawnEnemy(world, worldMod, "MAGMA_SLAG", p.x - 96, p.y - 26, { variant = 3, speedMult = 0.04, noSpeedVariance = true })
     if s3 then
       s3.emergeTimer = 0; s3.speed = 0.08; s3.baseSpeed = 0.08
-      s3.slagState = "IGNITE"; s3.slagFuseMax = 165; s3.slagFuse = 138; s3.facing = 1
+      s3.slagState = "IGNITE"; s3.slagFuseMax = 165; s3.slagFuse = 138; s3.facing = 1; s3._qaX = s3.x; s3._qaY = s3.y
     end
     barks.clear(world)
     world.grid:rebuild(world.enemies)
@@ -2172,12 +2367,7 @@ function qa.stepParityScript(scene, frame, deps)
         b.x = (p and p.x or 0) + 160; b.y = (p and p.y or 0) - 20; b.facing = -1
         b.hp = math.floor(b.maxHp * 0.48)
         b.enrageBarkSent = true
-        b.chestSplit = 1.0; b.coreOpen = 0.75
-        b.eyeLookX = 0.94; b.eyeLookY = 0.22
-        b.waistLean = 0.08; b.bodyLean = 0.08; b.waistTwistX = 2; b.headTilt = 0.04
-        b.plateAngle = 0.4
-        b.gauntlets.left  = { x = -82, y = 26, lift = 2, rot = 0.08, grip = 0.22, heat = 0.65 }
-        b.gauntlets.right = { x =  82, y = 26, lift = -2, rot = -0.08, grip = 0.22, heat = 0.65 }
+        qa.applyBoss2RigState(b, scene)
         for i, o in ipairs(b.orbitals or {}) do
           o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
           local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.9
@@ -2207,13 +2397,8 @@ function qa.stepParityScript(scene, frame, deps)
         b.actionState = "POST_ATTACK_RECOVERY"; b.actionTimer = 20
         b.x = (p and p.x or 0) + 150; b.y = (p and p.y or 0) - 10; b.facing = -1
         b.hp = math.floor(b.maxHp * 0.85); b.phase = 1
-        b.chestSplit = 0.0; b.coreOpen = 0.65; b.eyeLookX = 0.96; b.eyeLookY = 0.14
-        b.bodySquashX = 1.15; b.bodySquashY = 0.85; b.bodyLean = 0.22
-        b.waistLean = 0.22; b.waistTwistX = 8; b.shoulderShrug = 5; b.headTilt = 0.12
         b.impactSkill = "TECTONIC_SLAM"; b.impactTimer = 14; b.impactMaxTimer = 18; b.impactHand = 1
-        b.plateAngle = 0.25
-        b.gauntlets.right = { x = 86, y = 40, lift = -12, rot = -0.28, grip = 1.0, heat = 1.0 }
-        b.gauntlets.left  = { x = -76, y = 14, lift = 18, rot = 0.22, grip = 0.55, heat = 0.45 }
+        qa.applyBoss2RigState(b, scene)
         for i, o in ipairs(b.orbitals or {}) do
           o.hp = (i == 2) and math.floor(o.maxHp * 0.40) or o.maxHp
           o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
@@ -2238,17 +2423,13 @@ function qa.stepParityScript(scene, frame, deps)
       if deps.barks and deps.barks.clear then deps.barks.clear(world) end
       local b = world.currentBoss
       if b then
-        b.actionState = "WINDUP_SLAM"; b.actionTimer = 14; b.maxActionTimer = 45
+        b.actionState = "WINDUP_SLAM"; b.currentSkill = "TECTONIC_SLAM"; b.actionTimer = 14; b.maxActionTimer = 45
         b.aimAngle = math.pi; b.aimLocked = true
         b.x = (p and p.x or 0) + 150; b.y = (p and p.y or 0) - 16; b.facing = -1
         b.hp = math.floor(b.maxHp * 0.18); b.phase = 3
         b.hasTransitionedP2 = true; b.isEnraged = true; b.isPhase3 = true
-        b.chestSplit = 1.8; b.coreOpen = 0.96; b.eyeLookX = 0.96; b.eyeLookY = 0.12
-        b.bodyLean = -0.18; b.waistLean = -0.18; b.waistTwistX = -7; b.shoulderShrug = -8; b.headTilt = -0.10
-        b.bodySquashX = 0.96; b.bodySquashY = 1.04
-        b.plateAngle = 0.85; b.impactHand = -1
-        b.gauntlets.right = { x = 94, y = -8, lift = 52, rot = -0.42, grip = 0.95, heat = 1.0 }
-        b.gauntlets.left  = { x = -74, y = 20, lift = 8, rot = 0.28, grip = 0.78, heat = 0.72 }
+        b.impactHand = -1
+        qa.applyBoss2RigState(b, scene)
         if b.meltTrail then
           for i, tr in ipairs(b.meltTrail) do
             tr.life = 26 + i * 16; tr.maxLife = 78
@@ -2277,17 +2458,184 @@ function qa.stepParityScript(scene, frame, deps)
         b.actionState = "CHASE"; b.skillCooldown = 9999; b.chargeCooldown = 9999
         b.x = (p and p.x or 0) + 150; b.y = (p and p.y or 0) - 12; b.facing = -1
         b.hp = math.floor(b.maxHp * 0.92); b.phase = 1
-        b.chestSplit = 0.0; b.coreOpen = 0.78; b.eyeLookX = 0.94; b.eyeLookY = 0.16
-        b.waistLean = 0.11; b.bodyLean = 0.11; b.waistTwistX = 2; b.shoulderShrug = 0; b.hipSway = 2.0; b.headTilt = 0.06
-        b.plateAngle = 0.35
-        b.gauntlets.left  = { x = -80, y = 26, lift = 2, rot = 0.08, grip = 0.18, heat = 0.32 }
-        b.gauntlets.right = { x =  80, y = 26, lift = -2, rot = -0.08, grip = 0.18, heat = 0.32 }
+        qa.applyBoss2RigState(b, scene)
         for i, o in ipairs(b.orbitals or {}) do
           o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
           local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.55
           o.angle = ang; o.orbitAngle = ang; o.dist = 114
           o.x = b.x + math.cos(ang) * 114
           o.y = b.y + math.sin(ang) * 114
+        end
+      end
+    end
+  elseif scene == "v1_boss2_monolith_clap" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.actionState = "WINDUP_CLAP"; b.currentSkill = "SEISMIC_CLAP"
+        b.actionTimer = 18; b.maxActionTimer = 44
+        b.x = (p and p.x or 0) + 170; b.y = (p and p.y or 0) - 10; b.facing = -1
+        b.aimAngle = math.pi; b.aimLocked = false
+        b.hp = math.floor(b.maxHp * 0.45); b.phase = 2
+        b.hasTransitionedP2 = true; b.isEnraged = true; b.enrageBarkSent = true
+        qa.applyBoss2RigState(b, scene)
+        for i, o in ipairs(b.orbitals or {}) do
+          o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
+          local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.4
+          o.angle = ang; o.orbitAngle = ang; o.dist = 114
+          o.x = b.x + math.cos(ang) * 114
+          o.y = b.y + math.sin(ang) * 114
+        end
+      end
+      for _, bp in ipairs(world.bossProjectiles or {}) do
+        if bp.type == "MONOLITH_ORB" then
+          if bp._qaX then bp.x = bp._qaX end
+          if bp._qaY then bp.y = bp._qaY end
+          bp.vx = 0; bp.vy = 0; bp.life = 180
+        end
+      end
+      for _, pud in ipairs(world.acidPuddles or {}) do
+        pud.life = 160
+      end
+    end
+  elseif scene == "v1_boss2_monolith_cataclysm" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.actionState = "CHANNELING_CATACLYSM"; b.currentSkill = "CATACLYSM_CORE"
+        b.actionTimer = 140; b.maxActionTimer = 210
+        b.damageTakenMult = 1.20
+        b.cataclysmAngle = 1.05; b.cataclysmDir = 1; b.cataclysmBeams = 2; b.cataclysmLen = 460
+        b.cataclysmMeteorTimer = 999; b.cataclysmSfxTimer = 999
+        b.x = (p and p.x or 0) + 165; b.y = (p and p.y or 0) - 10; b.facing = -1
+        b.hp = math.floor(b.maxHp * 0.18); b.phase = 3
+        b.hasTransitionedP2 = true; b.isEnraged = true; b.isPhase3 = true
+        b.enrageBarkSent = true; b.phase3BarkSent = true
+        qa.applyBoss2RigState(b, scene)
+        if b.meltTrail then
+          for i, tr in ipairs(b.meltTrail) do
+            tr.life = 38 + (i - 1) * 24; tr.maxLife = 78
+          end
+        end
+        for i, o in ipairs(b.orbitals or {}) do
+          o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
+          local ang = ((i - 1) / math.max(1, #b.orbitals)) * (math.pi * 2) + 0.85
+          o.angle = ang; o.orbitAngle = ang; o.dist = 114
+          o.x = b.x + math.cos(ang) * 114
+          o.y = b.y + math.sin(ang) * 114
+        end
+      end
+      for _, tel in ipairs(world.bossTelegraphs or {}) do
+        if tel.type == "FALLING_ROCK" then tel.timer = 22 end
+      end
+    end
+  elseif scene == "v1_boss2_monolith_pillars" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.actionState = "PROPAGATING_SURGE"; b.actionTimer = 140; b.maxActionTimer = 160; b.surgeMaxTimer = 160
+        b.x = (p and p.x or 0) + 150; b.y = (p and p.y or 0) - 12; b.facing = -1
+        b.hp = math.floor(b.maxHp * 0.46); b.phase = 2
+        b.hasTransitionedP2 = true; b.isEnraged = true; b.enrageBarkSent = true
+        b.damageMitigation = 0.60
+        qa.applyBoss2RigState(b, scene)
+        for i, o in ipairs(b.orbitals or {}) do
+          o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99
+          o.fireTimer = 260 + i * 35; o.chargeGlow = (i == 1) and 0.72 or 0
+          local ang = ((i - 1) / 4) * (math.pi * 2) + 0.785
+          o.angle = ang; o.orbitAngle = ang; o.dist = 114
+          o.x = b.x + math.cos(ang) * 114
+          o.y = b.y + math.sin(ang) * 114
+        end
+        for i, pil in ipairs(b.pillars or {}) do
+          pil.life = 900; pil.riseProg = 1.0; pil.resonateTimer = (i <= 2) and 140 or 0
+        end
+        if b.thermalVents and b.thermalVents[1] then
+          b.thermalVents[1].life = 900; b.thermalVents[1].active = true
+        end
+      end
+    end
+  elseif scene == "v1_boss2_monolith_stagger" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.actionState = "PILLAR_STAGGER"; b.actionTimer = 140; b.maxActionTimer = 160
+        b.damageTakenMult = 1.25; b.damageMitigation = 0
+        b.x = (p and p.x or 0) + 145; b.y = (p and p.y or 0) - 10; b.facing = -1
+        b.hp = math.floor(b.maxHp * 0.42); b.phase = 2
+        b.hasTransitionedP2 = true; b.isEnraged = true; b.enrageBarkSent = true
+        qa.applyBoss2RigState(b, scene)
+      end
+      for _, eb in ipairs(world.enemyBullets or {}) do
+        if eb.fromPillarShard then
+          if eb._qaX then eb.x = eb._qaX end
+          if eb._qaY then eb.y = eb._qaY end
+          eb.vx = 0; eb.vy = 0; eb.life = 300
+        end
+      end
+    end
+  elseif scene == "v1_boss2_monolith_slags" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        b.actionState = "CHASE"; b.skillCooldown = 9999; b.slagSummonTimer = 9999
+        b.x = (p and p.x or 0) + 165; b.y = (p and p.y or 0) - 16; b.facing = -1
+        b.hp = math.floor(b.maxHp * 0.35); b.phase = 2
+        b.hasTransitionedP2 = true; b.isEnraged = true; b.enrageBarkSent = true
+        b.damageMitigation = 0.30
+        qa.applyBoss2RigState(b, scene)
+        for i, o in ipairs(b.orbitals or {}) do
+          o.hp = o.maxHp; o.dead = false; o.active = true; o.hitFlash = 0; o.orbitalHitCd = 99; o.fireTimer = 9999; o.chargeGlow = 0
+          local ang = (i == 1) and -1.85 or 1.35
+          o.angle = ang; o.orbitAngle = ang; o.dist = 114
+          o.x = b.x + math.cos(ang) * 114
+          o.y = b.y + math.sin(ang) * 114
+        end
+        for _, pil in ipairs(b.pillars or {}) do
+          pil.life = 900; pil.riseProg = 1.0; pil.resonateTimer = 0
+        end
+      end
+      for _, pud in ipairs(world.acidPuddles or {}) do
+        pud.life = 300
+      end
+      for _, m in ipairs(world.enemies or {}) do
+        if m.baseType == "MAGMA_SLAG" then
+          if m._qaX then m.x = m._qaX end
+          if m._qaY then m.y = m._qaY end
+          m.hp = m.maxHp; m.dead = false; m.emergeTimer = 0
+          if m.slagState == "IGNITE" then
+            m.slagFuse = 138; m.slagFuseMax = 165
+          end
         end
       end
     end

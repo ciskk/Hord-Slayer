@@ -3231,6 +3231,192 @@ local function runUnitAssertions()
     end
     assert(b2Entry and b2Entry.damage == 88 and math.abs((b2Entry.speedValue or 0) - 1.35) < 1e-4,
       "bestiary.json BOSS_2 damage==88 & speedValue==1.35")
+
+    -- Fase 7: End-to-end skin regression suite (legacy contracts, facing symmetry, NaN guards, 9 QA scenes)
+    do
+      local qa7 = require("src.core.qa")
+      local bk7 = require("src.systems.barks")
+      local function isFinite(v)
+        return type(v) == "number" and v == v and math.abs(v) < 1e6
+      end
+      local function assertRigFinite(ent, ctx)
+        for i = 1, 6 do
+          local w = ent.wings and ent.wings[i]
+          assert(w, ctx .. " missing wing " .. i)
+          for _, k in ipairs({ "ang", "dist", "flare", "elev", "spinMix", "orbitAng", "zDepth", "heat", "shudder" }) do
+            assert(isFinite(w[k]), ctx .. " non-finite wings[" .. i .. "]." .. k)
+          end
+        end
+        for _, k in ipairs({ "gap", "tier1X", "tier2X", "spireX", "finialLagY", "finialVelY", "cavityHeat" }) do
+          assert(isFinite(ent.spine[k]), ctx .. " non-finite spine." .. k)
+        end
+        for _, side in ipairs({ "left", "right" }) do
+          local ch = ent.chains[side]
+          for _, k in ipairs({ "ang1", "vel1", "ang2", "vel2", "slack" }) do
+            assert(isFinite(ch[k]), ctx .. " non-finite chains." .. side .. "." .. k)
+          end
+          local g = ent.gauntlets[side]
+          for _, k in ipairs({ "x", "y", "lift", "rot", "grip", "heat", "spread", "curl", "palmScale", "wristLagX", "wristLagY" }) do
+            assert(isFinite(g[k]), ctx .. " non-finite gauntlets." .. side .. "." .. k)
+          end
+        end
+        for _, k in ipairs({ "slitOpen", "lookX", "lookY", "flare", "crackGlow" }) do
+          assert(isFinite(ent.eye[k]), ctx .. " non-finite eye." .. k)
+        end
+        assert(isFinite(ent.rimFlash), ctx .. " non-finite rimFlash")
+      end
+
+      -- 1. Legacy contracts (floatingPlates, gauntlets keys, BOSS_QUOTES.BOSS_2.color for inferBossKey)
+      local b7 = { x = 0, y = 0, radius = 48, hp = 98000, maxHp = 98000, dmg = 88, facing = 1 }
+      am.init(b7, nil)
+      assert(#(b7.floatingPlates or {}) == 4, "legacy floatingPlates must keep 4 entries")
+      for i = 1, 4 do
+        local fp = b7.floatingPlates[i]
+        assert(isFinite(fp.angleOffset) and isFinite(fp.dist) and isFinite(fp.baseDist) and isFinite(fp.size) and isFinite(fp.wobblePhase),
+          "legacy floatingPlates[" .. i .. "] fields missing")
+      end
+      for _, side in ipairs({ "left", "right" }) do
+        local g = b7.gauntlets[side]
+        assert(isFinite(g.x) and isFinite(g.y) and isFinite(g.lift) and isFinite(g.rot) and isFinite(g.grip) and isFinite(g.heat),
+          "legacy gauntlets." .. side .. " keys missing")
+        assert(type(g.pose) == "string" and isFinite(g.spread) and isFinite(g.curl) and isFinite(g.palmScale) and isFinite(g.wristLagX) and isFinite(g.wristLagY),
+          "new gauntlets." .. side .. " pose keys missing")
+      end
+      local bw7 = {}
+      bk7.trigger(bw7, 2, "SPAWN", nil)
+      local ab7 = bw7.activeBark
+      assert(ab7 and ab7.bossKey == "BOSS_2" and ab7.speakerColor, "barks.trigger BOSS_2 failed")
+      local sc7 = ab7.speakerColor
+      assert(sc7[1] > 0.80 and sc7[2] >= 0.40 and sc7[2] <= 0.60 and sc7[3] < 0.30, "BOSS_QUOTES.BOSS_2.color contract violated for inferBossKey")
+      local prevC7 = love.graphics.getCanvas()
+      local testC7 = love.graphics.newCanvas(640, 120, { msaa = 0, dpiscale = 1 })
+      local okB7, errB7 = pcall(function()
+        love.graphics.setCanvas({ testC7, stencil = true })
+        love.graphics.clear(0, 0, 0, 1)
+        vg.reset(); vg.setAlpha(0.75)
+        bk7.drawBarkBox({
+          bossKey = nil, speaker = "Ignis Lithos", eventType = "SPAWN",
+          speakerColor = sc7, quote = "Fallback inferBossKey.", timer = 2.0, maxTimer = 4.0,
+        }, 640, 60, false, { static = true })
+        local bx, by = vg.transformPoint(10, 20)
+        assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(bx - 10) < 1e-4 and math.abs(by - 20) < 1e-4, "vg stack unbalanced on inferBossKey bark")
+      end)
+      vg.reset(); vg.setAlpha(0.75)
+      if prevC7 then love.graphics.setCanvas({ prevC7, stencil = true }) else love.graphics.setCanvas() end
+      testC7:release()
+      assert(okB7, "Fase 7 inferBossKey bark failed: " .. tostring(errB7))
+
+      -- 2. Facing symmetry (facing=1 vs facing=-1 under mirrored physics)
+      local bPos = { x = 0, y = 0, radius = 48, hp = 98000, maxHp = 98000, dmg = 88, facing = 1 }
+      local bNeg = { x = 0, y = 0, radius = 48, hp = 98000, maxHp = 98000, dmg = 88, facing = -1 }
+      am.init(bPos, nil); am.init(bNeg, nil)
+      bPos.actionState = "CHASE"; bPos.skillCooldown = 9999; bPos.isTargetable = true
+      bNeg.actionState = "CHASE"; bNeg.skillCooldown = 9999; bNeg.isTargetable = true
+      local pPos = { x = 220, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
+      local pNeg = { x = -220, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
+      local wSym = { frameCount = 10, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, bossProjectiles = {}, acidPuddles = {}, particles = {}, damageTexts = {} }
+      for t = 1, 15 do
+        wSym.frameCount = 10 + t
+        am.update(wSym, pPos, bPos, 1.0, mockCombat, bossHazards, nil, nil)
+        am.update(wSym, pNeg, bNeg, 1.0, mockCombat, bossHazards, nil, nil)
+      end
+      bPos.actionState = "CHARGING"; bPos.charge = { startX = 0, startY = 0, endX = 200, endY = 0, elapsed = 0, duration = 20, angle = 0, hit = true }
+      bNeg.actionState = "CHARGING"; bNeg.charge = { startX = 0, startY = 0, endX = -200, endY = 0, elapsed = 0, duration = 20, angle = math.pi, hit = true }
+      for t = 1, 10 do
+        wSym.frameCount = 25 + t
+        am.update(wSym, pPos, bPos, 1.0, mockCombat, bossHazards, nil, nil)
+        am.update(wSym, pNeg, bNeg, 1.0, mockCombat, bossHazards, nil, nil)
+      end
+      assert(math.abs(bPos.chains.left.ang1 - bNeg.chains.left.ang1) < 1e-3 and math.abs(bPos.chains.left.ang2 - bNeg.chains.left.ang2) < 1e-3,
+        "chains.left symmetry broken between facing=1 and facing=-1")
+      assert(math.abs(bPos.chains.right.ang1 - bNeg.chains.right.ang1) < 1e-3 and math.abs(bPos.chains.right.ang2 - bNeg.chains.right.ang2) < 1e-3,
+        "chains.right symmetry broken between facing=1 and facing=-1")
+      assert(math.abs(bPos.eye.lookX - bNeg.eye.lookX) < 1e-3, "eye.lookX symmetry broken between facing=1 and facing=-1")
+      vg.reset(); vg.setAlpha(0.75)
+      am.draw(bPos, 45, nil)
+      am.draw(bNeg, 45, nil)
+      local stx1, sty1 = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(stx1 - 10) < 1e-4 and math.abs(sty1 - 20) < 1e-4, "vg stack unbalanced after symmetry draw")
+
+      -- 3. Extreme dt, teleport, maxActionTimer=0, rapid facing flips, RECOVERY/PILLAR_STAGGER precedence over isImpact, partial mocks
+      local bExt = { x = 0, y = 0, radius = 48, hp = 98000, maxHp = 98000, dmg = 88, facing = 1 }
+      am.init(bExt, nil)
+      bExt.actionState = "CHASE"; bExt.skillCooldown = 9999; bExt.maxActionTimer = 0
+      am.update(wSym, pPos, bExt, 10.0, mockCombat, bossHazards, nil, nil)
+      assertRigFinite(bExt, "dt60=10")
+      am.update(wSym, pPos, bExt, 0.001, mockCombat, bossHazards, nil, nil)
+      assertRigFinite(bExt, "dt60=0.001")
+      bExt.x = 50000; bExt.facing = -1
+      am.update(wSym, pPos, bExt, 1.0, mockCombat, bossHazards, nil, nil)
+      assertRigFinite(bExt, "teleport50k")
+      bExt.x = 0; bExt.facing = 1
+      am.update(wSym, pPos, bExt, 1.0, mockCombat, bossHazards, nil, nil)
+      assertRigFinite(bExt, "flipback")
+      for _, pState in ipairs({ "RECOVERY", "PILLAR_STAGGER" }) do
+        bExt.actionState = pState
+        bExt.isVulnerable = (pState == "RECOVERY")
+        bExt.recoveryTimer = 80
+        bExt.actionTimer = 40
+        bExt.impactSkill = "TECTONIC_SLAM"
+        bExt.impactTimer = 14
+        bExt.impactMaxTimer = 18
+        am.update(wSym, pPos, bExt, 1.0, mockCombat, bossHazards, nil, nil)
+        assert(bExt.gauntlets.left.pose == "LIMP" and bExt.gauntlets.right.pose == "LIMP",
+          pState .. " must take precedence over isImpact (expected LIMP)")
+        assertRigFinite(bExt, pState .. "_impact")
+      end
+      vg.reset(); vg.setAlpha(0.75)
+      am.draw({ bossId = 2, x = 0, y = 0, radius = 48, facing = 1, actionState = "CHASE" }, 45, nil)
+      am.draw({ bossId = 2, x = 0, y = 0, radius = 48, facing = -1, actionState = "CHASE", gauntlets = { left = { x = -80, y = 26 } } }, 45, nil)
+      local ptx, pty = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(ptx - 10) < 1e-4 and math.abs(pty - 20) < 1e-4, "vg stack unbalanced after partial mocks with world=nil")
+
+      -- 4. All 9 QA scenes rig validation, Wing 2 clearance, 3-tick stability & world=nil draw balance
+      local validPoses = { DORSAL = true, PALM_UP = true, FIST = true, CLAP_FLAT = true, CHANNEL = true, LIMP = true }
+      local qaScenes9 = {
+        "v1_boss2_monolith",
+        "v1_boss2_monolith_slam",
+        "v1_boss2_monolith_p3",
+        "v1_boss2_monolith_idle",
+        "v1_boss2_monolith_clap",
+        "v1_boss2_monolith_cataclysm",
+        "v1_boss2_monolith_pillars",
+        "v1_boss2_monolith_stagger",
+        "v1_boss2_monolith_slags",
+      }
+      vg.reset(); vg.setAlpha(0.75)
+      for _, scName in ipairs(qaScenes9) do
+        assert(qa7.isParityScenario(scName) == true and qa7.BOSS2_SCENE_RIGS[scName] ~= nil,
+          "QA scene rig missing for " .. scName)
+        local bs = { x = 0, y = 0, radius = 48, hp = 98000, maxHp = 98000, dmg = 88, facing = -1 }
+        am.init(bs, nil)
+        bs.actionState = "CHASE"; bs.skillCooldown = 9999; bs.slagSummonTimer = 9999
+        if scName == "v1_boss2_monolith_stagger" then bs.actionState = "PILLAR_STAGGER"; bs.actionTimer = 140; bs.maxActionTimer = 160
+        elseif scName == "v1_boss2_monolith_cataclysm" then bs.actionState = "CHANNELING_CATACLYSM"; bs.actionTimer = 140; bs.maxActionTimer = 210; bs.cataclysmMeteorTimer = 999; bs.cataclysmSfxTimer = 999; bs.isPhase3 = true; bs.phase = 3
+        elseif scName == "v1_boss2_monolith_clap" then bs.actionState = "WINDUP_CLAP"; bs.currentSkill = "SEISMIC_CLAP"; bs.actionTimer = 18; bs.maxActionTimer = 44; bs.hasTransitionedP2 = true; bs.isEnraged = true; bs.phase = 2
+        elseif scName == "v1_boss2_monolith_p3" then bs.actionState = "WINDUP_SLAM"; bs.currentSkill = "TECTONIC_SLAM"; bs.actionTimer = 14; bs.maxActionTimer = 45; bs.isPhase3 = true; bs.hasTransitionedP2 = true; bs.isEnraged = true; bs.phase = 3
+        elseif scName == "v1_boss2_monolith_slam" then bs.actionState = "POST_ATTACK_RECOVERY"; bs.actionTimer = 20; bs.impactSkill = "TECTONIC_SLAM"; bs.impactTimer = 14; bs.impactMaxTimer = 18; bs.impactHand = 1
+        elseif scName == "v1_boss2_monolith" or scName == "v1_boss2_monolith_pillars" then bs.actionState = "PROPAGATING_SURGE"; bs.actionTimer = 140; bs.maxActionTimer = 160; bs.hasTransitionedP2 = true; bs.isEnraged = true; bs.phase = 2
+        elseif scName == "v1_boss2_monolith_slags" then bs.hasTransitionedP2 = true; bs.isEnraged = true; bs.phase = 2 end
+        assert(qa7.applyBoss2RigState(bs, scName) == true, "applyBoss2RigState failed for " .. scName)
+        for _, side in ipairs({ "left", "right" }) do
+          local g = bs.gauntlets[side]
+          assert(validPoses[g.pose] == true, scName .. " invalid pose on " .. side .. ": " .. tostring(g.pose))
+          assert((g.y - g.lift) >= -36, scName .. " Wing 2 clearance violated on " .. side .. ": y-lift=" .. tostring(g.y - g.lift))
+        end
+        for t = 1, 3 do
+          wSym.frameCount = 40 + t
+          am.update(wSym, pNeg, bs, 1.0, mockCombat, bossHazards, nil, nil)
+          assertRigFinite(bs, scName .. "_tick" .. t)
+        end
+        for _, fDir in ipairs({ 1, -1 }) do
+          bs.facing = fDir
+          am.draw(bs, 45, nil)
+        end
+      end
+      local qtx, qty = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(qtx - 10) < 1e-4 and math.abs(qty - 20) < 1e-4, "vg stack unbalanced after 9 QA scene rigs")
+    end
   end)
   vg.reset()
   if not v14Ok then print("[UNIT V14 ERR]", tostring(v14Err)) end
@@ -7894,6 +8080,28 @@ function love.draw()
         return arr
       end
 
+      local function makeWings(flareL, flareR, dist, elev, spinMix, heat, orbitOff)
+        local arr = {}
+        local baseOff = orbitOff or 0
+        for i = 1, 6 do
+          local isLeft = (i % 2 == 1)
+          local oAng = (i - 1) * (TAU / 6) + baseOff
+          arr[i] = {
+            side = isLeft and -1 or 1,
+            tier = math.ceil(i / 2),
+            flare = isLeft and flareL or flareR,
+            dist = dist,
+            elev = elev,
+            spinMix = spinMix,
+            orbitAng = oAng,
+            zDepth = (spinMix > 0.55) and math.sin(oAng) or 1.0,
+            heat = heat,
+            shudder = 0,
+          }
+        end
+        return arr
+      end
+
       -- Q1 (TL): 4-Act SPAWN_INTRO progression
       drawV14Panel(2, 2, hw - 4, hh - 4, 860, 484, function()
         local acts = {
@@ -7908,25 +8116,54 @@ function love.draw()
       end)
 
       -- Q2 (TR): P1 Normal + Litocistos + Thermal Vent | P2 WINDUP_SLAM aimed | RECOVERY | P3 Critical
-      drawV14Panel(hw + 2, 2, hw - 4, hh - 4, 960, 540, function()
+      drawV14Panel(hw + 2, 2, hw - 4, hh - 4, 1040, 585, function()
         am.draw({
-          bossId = 2, x = -335, y = 20, radius = 48, facing = 1, actionState = "CHASE", floatBob = 0,
+          bossId = 2, x = -380, y = 20, radius = 48, facing = 1, actionState = "CHASE", floatBob = 0,
+          waistLean = 0.11, bodyLean = 0.11, waistTwistX = 3.0,
+          gauntlets = {
+            left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.28, pose = "DORSAL",  spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
+            right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.42, heat = 0.42, pose = "PALM_UP", spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+          },
+          eye = { slitOpen = 0.72, lookX = 0.8, lookY = 0.1, flare = 0.15, crackGlow = 0 },
           orbitals = makeOrbs(3, 0.85, 2),
-          thermalVents = { { x = -335 - 78, y = 20 + 78, radius = 32, active = true, pulsePhase = 0.2 } },
+          thermalVents = { { x = -380 - 78, y = 20 + 78, radius = 32, active = true, pulsePhase = 0.2 } },
         }, 45, nil)
         am.draw({
-          bossId = 2, x = -110, y = 20, radius = 48, facing = -1, actionState = "WINDUP_SLAM",
+          bossId = 2, x = -125, y = 20, radius = 48, facing = -1, actionState = "WINDUP_SLAM",
           actionTimer = 18, maxActionTimer = 52, aimAngle = math.pi * 0.65, aimLocked = true,
           phase = 2, isEnraged = true, hasTransitionedP2 = true, floatBob = 0,
-          gauntlets = { left = { x = -64, y = 10, lift = 42, rot = 0.45, grip = 0.95 }, right = { x = 64, y = 10, lift = 42, rot = -0.45, grip = 0.95 } },
+          impactHand = -1, waistLean = -0.20, bodyLean = -0.20, waistTwistX = -8, shoulderShrug = -8, chestSplit = 1.0,
+          gauntlets = {
+            left  = { x = -78, y = 22, lift = 10, rot =  0.24, grip = 0.72, heat = 0.55, pose = "DORSAL", spread = 0.52, curl = 0.38, palmScale = 1.0, wristLagX =  1.0, wristLagY = 1.0 },
+            right = { x = 104, y =  6, lift = 32, rot = -0.32, grip = 0.95, heat = 0.95, pose = "FIST",   spread = 0.12, curl = 0.92, palmScale = 1.0, wristLagX = -1.5, wristLagY = 3.2 },
+          },
+          wings = makeWings(0.14, -0.18, 3, 0, 0, 0.65),
+          spine = { gap = 4.8, tier1X = -2.4, tier2X = -1.0, spireX = -0.8, finialLagY = 0.8, cavityHeat = 0.65 },
+          eye = { slitOpen = 0.92, lookX = 0.85, lookY = 0.15, flare = 0.65, crackGlow = 0 },
         }, 45, nil)
         am.draw({
-          bossId = 2, x = 125, y = 20, radius = 48, facing = -1, actionState = "RECOVERY", isVulnerable = true, floatBob = 0,
-          gauntlets = { left = { x = -64, y = 10, lift = -30, rot = -0.6, grip = 0.6 }, right = { x = 64, y = 10, lift = -30, rot = 0.6, grip = 0.6 } },
+          bossId = 2, x = 135, y = 20, radius = 48, facing = -1, actionState = "RECOVERY", isVulnerable = true, floatBob = 0,
+          waistLean = 0.18, bodyLean = 0.18, shoulderShrug = 9, bodyDropY = 20, headTilt = 0.22,
+          gauntlets = {
+            left  = { x = -86, y = 40, lift = -16, rot = -0.38, grip = 0.48, heat = 0.0, pose = "LIMP", spread = 0.36, curl = 0.46, palmScale = 1.0, wristLagX = 0, wristLagY = -2.0 },
+            right = { x =  86, y = 40, lift = -16, rot =  0.38, grip = 0.48, heat = 0.0, pose = "LIMP", spread = 0.36, curl = 0.46, palmScale = 1.0, wristLagX = 0, wristLagY = -2.0 },
+          },
+          wings = makeWings(-0.45, -0.45, -4, 18, 0, 0.0),
+          spine = { gap = -1.8, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 2.0, cavityHeat = 0 },
+          chains = { left = { ang1 = -0.06, ang2 = -0.08, slack = 1.0 }, right = { ang1 = 0.06, ang2 = 0.08, slack = 1.0 } },
+          eye = { slitOpen = 0.45, lookX = 0, lookY = 0.3, flare = 0, crackGlow = 0 },
         }, 45, nil)
         am.draw({
-          bossId = 2, x = 340, y = 20, radius = 48, facing = -1, actionState = "CHASE",
+          bossId = 2, x = 385, y = 20, radius = 48, facing = -1, actionState = "CHASE",
           phase = 3, isEnraged = true, isPhase3 = true, floatBob = 0,
+          waistLean = 0.11, bodyLean = 0.11, waistTwistX = 3.0, chestSplit = 1.8,
+          gauntlets = {
+            left  = { x = -76, y = 30, lift = -4, rot =  0.12, grip = 0.16, heat = 0.90, pose = "DORSAL",  spread = 0.68, curl = 0.22, palmScale =  1.0, wristLagX = 0, wristLagY = 0 },
+            right = { x =  84, y = 22, lift =  6, rot = -0.18, grip = 0.42, heat = 1.0,  pose = "PALM_UP", spread = 0.56, curl = 0.34, palmScale = -1.0, wristLagX = 0, wristLagY = 0 },
+          },
+          wings = makeWings(0.34, 0.34, 7, 0, 0, 0.95),
+          spine = { gap = 6.0, tier1X = 1.0, tier2X = -0.9, spireX = -1.4, finialLagY = 0, cavityHeat = 0.95 },
+          eye = { slitOpen = 0.95, lookX = 0.85, lookY = 0.10, flare = 0.35, crackGlow = 1.0 },
           orbitals = makeOrbs(4, 0.6, nil),
         }, 45, nil)
       end)
@@ -7936,17 +8173,39 @@ function love.draw()
         am.draw({
           bossId = 2, x = -315, y = 18, radius = 48, facing = 1, actionState = "WINDUP_SALVO",
           actionTimer = 18, maxActionTimer = 60, aimAngle = -0.18, floatBob = 0,
-          gauntlets = { left = { x = -64, y = 10, lift = -4, rot = -0.05, grip = 0.45 }, right = { x = 64, y = 10, lift = -4, rot = 0.05, grip = 0.45 } },
+          waistLean = 0.06, bodyLean = 0.06, shoulderShrug = -3,
+          gauntlets = {
+            left  = { x = -90, y = 16, lift = 6, rot = -0.18, grip = 0.35, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX =  1.5, wristLagY = 0 },
+            right = { x =  90, y = 16, lift = 6, rot =  0.18, grip = 0.35, heat = 0.95, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = -1.5, wristLagY = 0 },
+          },
+          wings = makeWings(0.22, 0.22, 6, 0, 0, 0.95),
+          spine = { gap = 1.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0, cavityHeat = 0.55 },
+          eye = { slitOpen = 0.92, lookX = 0.90, lookY = -0.18, flare = 0.65, crackGlow = 0 },
         }, 45, nil)
         am.draw({
           bossId = 2, x = 15, y = 18, radius = 48, facing = -1, actionState = "WINDUP_CROSS_FISSURE",
           actionTimer = 22, maxActionTimer = 52, crossTargetX = 15, crossTargetY = 30, aimAngle = 0,
           phase = 2, isEnraged = true, floatBob = 0,
-          gauntlets = { left = { x = -64, y = 10, lift = 38, rot = -0.7, grip = 0.85 }, right = { x = 64, y = 10, lift = 38, rot = 0.7, grip = 0.85 } },
+          waistLean = -0.12, bodyLean = -0.12, shoulderShrug = -8, chestSplit = 1.0,
+          gauntlets = {
+            left  = { x = -98, y = 14, lift = 20, rot = -0.24, grip = 0.65, heat = 0.92, pose = "PALM_UP", spread = 0.74, curl = 0.28, palmScale = -1.0, wristLagX =  1.8, wristLagY = 2.0 },
+            right = { x =  98, y = 14, lift = 20, rot =  0.24, grip = 0.65, heat = 0.92, pose = "PALM_UP", spread = 0.74, curl = 0.28, palmScale = -1.0, wristLagX = -1.8, wristLagY = 2.0 },
+          },
+          wings = makeWings(0.26, 0.26, 3, -4, 0, 0.65),
+          spine = { gap = 4.8, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.5, cavityHeat = 0.65 },
+          eye = { slitOpen = 0.92, lookX = 0.80, lookY = 0.10, flare = 0.65, crackGlow = 0 },
         }, 45, nil)
         am.draw({
           bossId = 2, x = 325, y = 18, radius = 48, facing = -1, actionState = "WINDUP_EPICENTER",
           actionTimer = 22, maxActionTimer = 60, floatBob = 0,
+          waistLean = -0.14, bodyLean = -0.14, shoulderShrug = -10,
+          gauntlets = {
+            left  = { x = -104, y = 4, lift = 30, rot =  0.24, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX =  1.8, wristLagY = 3.2 },
+            right = { x =  104, y = 4, lift = 30, rot = -0.24, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX = -1.8, wristLagY = 3.2 },
+          },
+          wings = makeWings(-0.12, -0.12, 0, -10, 0, 0.65),
+          spine = { gap = 1.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = -1.0, cavityHeat = 0.50 },
+          eye = { slitOpen = 0.92, lookX = 0, lookY = 0.20, flare = 0.65, crackGlow = 0 },
         }, 45, nil)
         local demoWorld = {
           enemyBullets = {
@@ -7960,22 +8219,47 @@ function love.draw()
       end)
 
       -- Q4 (BR): WINDUP_CHARGE (chevrons) | PROPAGATING_SURGE (annulus + 12 spikes) | WINDUP_WHIRL
-      drawV14Panel(hw + 2, hh + 2, hw - 4, hh - 4, 960, 540, function()
+      drawV14Panel(hw + 2, hh + 2, hw - 4, hh - 4, 1000, 562, function()
         am.draw({
           bossId = 2, x = -355, y = 16, radius = 48, facing = 1, actionState = "WINDUP_CHARGE",
           actionTimer = 25, maxActionTimer = 60, aimAngle = 0, floatBob = 0,
+          waistLean = -0.15, bodyLean = -0.15, shoulderShrug = -6,
           charge = { startX = -355, startY = 16, endX = -85, endY = 16, elapsed = 0, duration = 30, angle = 0 },
-          gauntlets = { left = { x = -64, y = 10, lift = 28, rot = 0.65, grip = 1 }, right = { x = 64, y = 10, lift = 28, rot = -0.65, grip = 1 } },
+          gauntlets = {
+            left  = { x = -80, y = 20, lift = 18, rot =  0.52, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX = -2.2, wristLagY = 1.5 },
+            right = { x =  80, y = 20, lift = 18, rot = -0.52, grip = 1.0, heat = 0.95, pose = "FIST", spread = 0.14, curl = 0.92, palmScale = 1.0, wristLagX = -2.2, wristLagY = 1.5 },
+          },
+          wings = makeWings(-0.34, -0.34, -4, 0, 0, 0.55),
+          spine = { gap = 1.4, tier1X = -1.5, tier2X = -1.5, spireX = -1.5, finialLagY = 0, cavityHeat = 0.55 },
+          chains = { left = { ang1 = -0.24, ang2 = -0.32, slack = 0 }, right = { ang1 = -0.24, ang2 = -0.32, slack = 0 } },
+          eye = { slitOpen = 0.92, lookX = 0.95, lookY = 0, flare = 0.65, crackGlow = 0 },
         }, 45, nil)
         am.draw({
           bossId = 2, x = 40, y = 16, radius = 48, facing = -1, actionState = "PROPAGATING_SURGE",
           actionTimer = 20, maxActionTimer = 41, phase = 2, isEnraged = true, floatBob = 0,
+          waistLean = 0.16, bodyLean = 0.16, shoulderShrug = 5, chestSplit = 1.0,
+          gauntlets = {
+            left  = { x = -86, y = 38, lift = -6, rot = -0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX =  1.5, wristLagY = -2.0 },
+            right = { x =  86, y = 38, lift = -6, rot =  0.22, grip = 0.65, heat = 0.92, pose = "DORSAL", spread = 0.78, curl = 0.42, palmScale = 1.0, wristLagX = -1.5, wristLagY = -2.0 },
+          },
+          wings = makeWings(0.48, 0.48, 10, 0, 0, 0.65),
+          spine = { gap = 3.4, tier1X = 0, tier2X = 0, spireX = 0, finialLagY = 0.8, cavityHeat = 0.65 },
+          chains = { left = { ang1 = -0.14, ang2 = -0.18, slack = 0 }, right = { ang1 = 0.14, ang2 = 0.18, slack = 0 } },
+          eye = { slitOpen = 0.75, lookX = 0.75, lookY = 0.15, flare = 0.50, crackGlow = 0 },
           orbitals = makeOrbs(4, 0.9, nil),
         }, 45, nil)
         am.draw({
           bossId = 2, x = 355, y = 16, radius = 48, facing = -1, actionState = "WINDUP_WHIRL",
           actionTimer = 20, maxActionTimer = 60, floatBob = 0,
-          gauntlets = { left = { x = -64, y = 10, lift = 8, rot = 1.1, grip = 0 }, right = { x = 64, y = 10, lift = -8, rot = -1.1, grip = 0 } },
+          waistLean = 0.06, bodyLean = 0.06, waistTwistX = 5, shoulderShrug = -4,
+          gauntlets = {
+            left  = { x = -98, y = 14, lift = 18, rot = -0.10, grip = 0.0, heat = 0.90, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX =  2.0, wristLagY = -1.5 },
+            right = { x =  98, y = 14, lift =  2, rot =  0.10, grip = 0.0, heat = 0.90, pose = "CHANNEL", spread = 0.92, curl = 0.12, palmScale = -1.0, wristLagX = -2.0, wristLagY =  1.5 },
+          },
+          wings = makeWings(0.0, 0.0, 24, 0, 0.72, 0.92, 0.45),
+          spine = { gap = 1.4, tier1X = 1.8, tier2X = 1.0, spireX = 0, finialLagY = 0, cavityHeat = 0.60 },
+          chains = { left = { ang1 = -0.28, ang2 = -0.38, slack = 0 }, right = { ang1 = 0.28, ang2 = 0.38, slack = 0 } },
+          eye = { slitOpen = 0.92, lookX = 0.40, lookY = 0.10, flare = 0.65, crackGlow = 0 },
         }, 45, nil)
       end)
 
