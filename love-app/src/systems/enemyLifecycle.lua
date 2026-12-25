@@ -45,6 +45,11 @@ local function cleanupBoss2Entities(world, e, combatMod)
   e.pillars = {}
   e.pendingPillars = {}
   e.thermalVents = {}
+  e.sweepIsCombo = false
+  e.sweepHitDone = false
+  e.sweepProgress = 0
+  e.sweepFurrowIdx = 0
+  e.sweepSlashFade = 0
   local enemies = world and world.enemies
   if not enemies then return end
   for j = 1, #enemies do

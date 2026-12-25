@@ -42,7 +42,20 @@ M.CONFIG = {
 }
 
 local ORBITAL_DIST = 114
+local SWEEP_ARC_HALF = PI * (75 / 180)       -- 150° total (±75°)
+local SWEEP_WINDUP_OFFSET = PI * (85 / 180)  -- armado a ±85° no windup
+local SWEEP_HAND_RADIUS = 185                -- raio físico da varredura da mão
+local SWEEP_HIT_RADIUS = 215                 -- alcance/raio do telégrafo e dano
+local SWEEP_FURROW_RADII = { 132, 172, 210 }
+local SWEEP_FURROW_FRACS = { 0.22, 0.58, 0.92 }
+local SWEEP_FURROW_PREV_FRACS = { 0.0, 0.22, 0.58 }
 local LIVE_ORBS = {}
+
+local function wrapAngleDiff(a)
+  while a > PI do a = a - TAU end
+  while a < -PI do a = a + TAU end
+  return a
+end
 
 local function countLiveMagmaSlags(world)
   local cnt = 0
@@ -122,6 +135,11 @@ local function clearCombatLocks(e)
   e.aimLocked = false
   e.siphonBlockedByPillar = nil
   e.pendingPillars = {}
+  e.sweepIsCombo = false
+  e.sweepHitDone = false
+  e.sweepProgress = 0
+  e.sweepFurrowIdx = 0
+  e.sweepSlashFade = 0
 end
 
 local function selectNextSkill(e, dist, player)
@@ -143,13 +161,14 @@ local function selectNextSkill(e, dist, player)
   local canPillars = (#(e.pillars or {}) < 2) and ((e.pillarCooldown or 0) <= 0)
   local w = {}
   if dist < 135 then
-    w.TECTONIC_SLAM = 48; w.PLATE_WHIRL = 34; w.EPICENTER_SURGE = 28
+    w.TECTONIC_SLAM = 42; w.PORCELAIN_SWEEP = 36; w.PLATE_WHIRL = 32; w.EPICENTER_SURGE = 26
   elseif dist <= 245 then
-    w.TECTONIC_SLAM = 46; w.EPICENTER_SURGE = 28
+    w.TECTONIC_SLAM = 42; w.PORCELAIN_SWEEP = 40; w.EPICENTER_SURGE = 26
     if isP2Plus then w.SEISMIC_CLAP = 34 else w.VOLCANIC_FISSURE = 24 end
     w.MOLTEN_SALVO = 16; w.TECTONIC_CROSS_SURGE = 14
     if canPillars then w.PILLAR_UPHEAVAL = 38 end
   elseif dist <= 430 then
+    if dist <= 265 then w.PORCELAIN_SWEEP = 34 end
     if isP2Plus then w.SEISMIC_CLAP = 44 else w.VOLCANIC_FISSURE = 34 end
     w.MOLTEN_SALVO = 42; w.TECTONIC_CROSS_SURGE = 30
     if dist >= 260 then w.MAGMA_SIPHON = 26 end
@@ -166,8 +185,9 @@ local function selectNextSkill(e, dist, player)
     local nx, ny = (player.x - e.x) / max(1, dist), (player.y - e.y) / max(1, dist)
     local radVel = (player.vx or 0) * nx + (player.vy or 0) * ny
     local tanVel = abs(-(player.vx or 0) * ny + (player.vy or 0) * nx)
-    if pSpd > 0.3 and tanVel > abs(radVel) * 0.75 and w.TECTONIC_CROSS_SURGE then
-      w.TECTONIC_CROSS_SURGE = w.TECTONIC_CROSS_SURGE * 1.45
+    if pSpd > 0.3 and tanVel > abs(radVel) * 0.75 then
+      if w.TECTONIC_CROSS_SURGE then w.TECTONIC_CROSS_SURGE = w.TECTONIC_CROSS_SURGE * 1.45 end
+      if w.PORCELAIN_SWEEP then w.PORCELAIN_SWEEP = w.PORCELAIN_SWEEP * 1.25 end
     end
     if radVel > 0 and dist > 260 then
       if w.MAGMA_SIPHON then w.MAGMA_SIPHON = w.MAGMA_SIPHON * 1.4 end
@@ -180,8 +200,15 @@ local function selectNextSkill(e, dist, player)
   if e.lastUsedSkill and w[e.lastUsedSkill] then
     w[e.lastUsedSkill] = w[e.lastUsedSkill] * 0.18
   end
-  if e.lastUsedSkill == "TECTONIC_SLAM" then
+  if e.lastUsedSkill == "TECTONIC_SLAM" or e.lastUsedSkill == "SLAM_FOLLOWUP" then
     w.VOLCANIC_FISSURE = nil
+    if e.lastUsedSkill == "SLAM_FOLLOWUP" and w.TECTONIC_SLAM then
+      w.TECTONIC_SLAM = w.TECTONIC_SLAM * 0.18
+    end
+    if w.PORCELAIN_SWEEP then w.PORCELAIN_SWEEP = w.PORCELAIN_SWEEP * 0.45 end
+  elseif e.lastUsedSkill == "PORCELAIN_SWEEP" then
+    w.VOLCANIC_FISSURE = nil
+    if w.TECTONIC_SLAM then w.TECTONIC_SLAM = w.TECTONIC_SLAM * 0.45 end
   end
 
   local total = 0
@@ -273,6 +300,20 @@ local function initSecondaryRig(e)
   if e.salvoRecoilL == nil then e.salvoRecoilL = 0 end
   if e.salvoRecoilR == nil then e.salvoRecoilR = 0 end
   if e.whirlHandAng == nil then e.whirlHandAng = 0 end
+  if e.sweepHand == nil then e.sweepHand = 1 end
+  if e.sweepDir == nil then e.sweepDir = 1 end
+  if e.sweepStartAng == nil then e.sweepStartAng = 0 end
+  if e.sweepEndAng == nil then e.sweepEndAng = 0 end
+  if e.sweepCurAng == nil then e.sweepCurAng = 0 end
+  if e.sweepPrevAng == nil then e.sweepPrevAng = 0 end
+  if e.sweepProgress == nil then e.sweepProgress = 0 end
+  if e.sweepHitDone == nil then e.sweepHitDone = false end
+  if e.sweepIsCombo == nil then e.sweepIsCombo = false end
+  if e.sweepFurrowIdx == nil then e.sweepFurrowIdx = 0 end
+  if e.sweepSlashFade == nil then e.sweepSlashFade = 0 end
+  if e.sweepSlashStartAng == nil then e.sweepSlashStartAng = 0 end
+  if e.sweepSlashEndAng == nil then e.sweepSlashEndAng = 0 end
+  if e.sweepSlashDir == nil then e.sweepSlashDir = 1 end
   if e.rigPrevVx == nil then e.rigPrevVx = 0 end
   if e.rigPrevLean == nil then e.rigPrevLean = e.waistLean or 0.11 end
   if e.rigPrevBob == nil then e.rigPrevBob = (e.floatBob or 0) + (e.bodyDropY or 0) end
@@ -296,6 +337,30 @@ local function updateHandPoseMetadata(e, gl, gr, curSt, isImpact, impSkill, dt60
   if curSt == "RECOVERY" or curSt == "PILLAR_STAGGER" then
     lPose, lSpread, lCurl, lPalm = "LIMP", 0.36, 0.46, 1.0
     rPose, rSpread, rCurl, rPalm = "LIMP", 0.36, 0.46, 1.0
+  elseif curSt == "SWEEPING_CLAW" then
+    if (e.sweepHand or 1) >= 0 then
+      rPose, rSpread, rCurl, rPalm = "CLAW_RAKE", 0.96, 0.34, 1.0
+      lPose, lSpread, lCurl, lPalm = "DORSAL", 0.56, 0.34, 1.0
+    else
+      lPose, lSpread, lCurl, lPalm = "CLAW_RAKE", 0.96, 0.34, 1.0
+      rPose, rSpread, rCurl, rPalm = "DORSAL", 0.56, 0.34, 1.0
+    end
+  elseif isImpact and impSkill == "PORCELAIN_SWEEP" then
+    if (e.sweepHand or 1) >= 0 then
+      rPose, rSpread, rCurl, rPalm = "CLAW_RAKE", 0.82, 0.42, 1.0
+      lPose, lSpread, lCurl, lPalm = "DORSAL", 0.60, 0.30, 1.0
+    else
+      lPose, lSpread, lCurl, lPalm = "CLAW_RAKE", 0.82, 0.42, 1.0
+      rPose, rSpread, rCurl, rPalm = "DORSAL", 0.60, 0.30, 1.0
+    end
+  elseif curSt == "WINDUP_SWEEP" then
+    if (e.sweepHand or 1) >= 0 then
+      rPose, rSpread, rCurl, rPalm = "CLAW_RAKE", 0.88, 0.56, 1.0
+      lPose, lSpread, lCurl, lPalm = "DORSAL", 0.54, 0.36, 1.0
+    else
+      lPose, lSpread, lCurl, lPalm = "CLAW_RAKE", 0.88, 0.56, 1.0
+      rPose, rSpread, rCurl, rPalm = "DORSAL", 0.54, 0.36, 1.0
+    end
   elseif isImpact and impSkill == "TECTONIC_SLAM" then
     if (e.impactHand or 1) >= 0 then
       rPose, rSpread, rCurl, rPalm = "FIST", 0.18, 0.88, 1.0
@@ -442,6 +507,10 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
     baseFlare, baseDist, baseSpin, baseHeat, baseShudder, orbitSpeed = 0.65, 18, 0.45, 1.0, 0.30, 0.032
   elseif curSt == "WINDUP_WHIRL" or (isImpact and impSkill == "PLATE_WHIRL") then
     baseFlare, baseDist, baseSpin, baseHeat, orbitSpeed = phaseFlare, 30, 1.0, 0.92, 0.26
+  elseif curSt == "SWEEPING_CLAW" then
+    baseFlare, baseDist, baseHeat, baseShudder = phaseFlare + 0.38, 8, 0.96, 0.62
+  elseif isImpact and impSkill == "PORCELAIN_SWEEP" then
+    baseFlare, baseShudder = phaseFlare + 0.24, 0.40
   elseif isImpact and impSkill == "TECTONIC_SLAM" then
     baseFlare, baseShudder = phaseFlare + 0.28, 0.65
   elseif isImpact and impSkill == "SEISMIC_CLAP" then
@@ -481,6 +550,9 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
       if w.tier <= 2 then tFlare, tElev = 0.26, -5 else tElev = 4 end
     elseif isSlamWindup then
       tFlare = (w.side == slamAtkSide) and -0.18 or 0.14
+    elseif curSt == "WINDUP_SWEEP" then
+      local sweepAtkSide = ((e.sweepHand or 1) >= 0) and 1 or -1
+      tFlare = (w.side == sweepAtkSide) and -0.22 or 0.26
     end
 
     w.flare = w.flare + (tFlare - w.flare) * wLerp
@@ -559,6 +631,10 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
         local dir = ((e.impactHand or 1) >= 0) and 0.16 or -0.16
         ch.vel1 = ch.vel1 + dir
         ch.vel2 = ch.vel2 + dir * 1.15
+      elseif impSkill == "PORCELAIN_SWEEP" then
+        local sDir = (e.sweepDir or 1) * ((e.facing == -1) and -1 or 1)
+        ch.vel1 = ch.vel1 + sDir * 0.12
+        ch.vel2 = ch.vel2 + sDir * 0.15
       elseif impSkill == "CHARGE_STOP" then
         ch.vel1 = ch.vel1 + 0.26
         ch.vel2 = ch.vel2 + 0.28
@@ -572,6 +648,10 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
     elseif curSt == "SKID_TURN" and (e.actionTimer or 0) >= (e.maxActionTimer or 24) - dt60 then
       ch.vel1 = ch.vel1 + 0.26
       ch.vel2 = ch.vel2 + 0.28
+    elseif curSt == "SWEEPING_CLAW" and (e.actionTimer or 0) >= (e.maxActionTimer or 14) - dt60 then
+      local sDir = (e.sweepDir or 1) * ((e.facing == -1) and -1 or 1)
+      ch.vel1 = ch.vel1 + sDir * 0.22
+      ch.vel2 = ch.vel2 + sDir * 0.26
     end
 
     local drive = -localAx * 0.028 - localVx * 0.0085 - leanDelta * 0.35
@@ -611,7 +691,7 @@ local function updateSecondaryRig(e, curSt, isVulnNow, isWindupNow, isImpact, im
   end
   eye.lookX = max(-1, min(1, rawLookX))
   eye.lookY = max(-1, min(1, rawLookY))
-  local tEyeFlare = (isImpact or curSt == "CHANNELING_CATACLYSM" or curSt == "OVERHEAT_TRANSITION") and 1.0
+  local tEyeFlare = (isImpact or curSt == "SWEEPING_CLAW" or curSt == "CHANNELING_CATACLYSM" or curSt == "OVERHEAT_TRANSITION") and 1.0
     or (isWindupNow and 0.65 or (isVulnNow and 0.0 or 0.15))
   local tCrackGlow = (not isVulnNow and isP3) and 1.0 or 0.0
   local eLerp = min(1.0, 0.18 * dt60)
@@ -757,6 +837,20 @@ function M.init(e, world)
   e.salvoRecoilL = 0
   e.salvoRecoilR = 0
   e.whirlHandAng = 0
+  e.sweepHand = 1
+  e.sweepDir = 1
+  e.sweepStartAng = 0
+  e.sweepEndAng = 0
+  e.sweepCurAng = 0
+  e.sweepPrevAng = 0
+  e.sweepProgress = 0
+  e.sweepHitDone = false
+  e.sweepIsCombo = false
+  e.sweepFurrowIdx = 0
+  e.sweepSlashFade = 0
+  e.sweepSlashStartAng = 0
+  e.sweepSlashEndAng = 0
+  e.sweepSlashDir = 1
   e.meltTrail = {}
   e.meltTrailAcc = 0
   e.siphonHeatAcc = 0
@@ -805,10 +899,7 @@ local function shatterPillar(world, e, pil, idx, combat, _bossHazards, audioMod,
         }
       end
     end
-    e.charge = nil
-    e.isReCharge = false
-    e.aimLocked = false
-    e.siphonBlockedByPillar = nil
+    clearCombatLocks(e)
     e.actionState = "PILLAR_STAGGER"
     e.actionTimer = 45
     e.maxActionTimer = 45
@@ -1061,6 +1152,40 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, bossHazard
     end
   end
   return activeRemaining
+end
+
+local function spawnSweepFurrowStep(world, e, step, bossHazards, combat)
+  local p = pIdx(e)
+  local dir = (e.sweepDir == -1) and -1 or 1
+  local startA = e.sweepStartAng or 0
+  local endA = e.sweepEndAng or startA
+  local spanA = endA - startA
+  local prevFrac = SWEEP_FURROW_PREV_FRACS[step] or 0
+  local curFrac = SWEEP_FURROW_FRACS[step] or 1
+  local prevAng = startA + spanA * prevFrac
+  local curAng = startA + spanA * curFrac
+  local fDmg = ({ 32, 38, 44 })[p]
+  local pDmg = ({ 10, 12, 14 })[p]
+  local ex, ey = e.x or 0, e.y or 0
+
+  for tIdx = 1, 3 do
+    local rad = SWEEP_FURROW_RADII[tIdx]
+    local nx, ny = ex + cos(curAng) * rad, ey + sin(curAng) * rad
+    local ox, oy = ex + cos(prevAng) * rad, ey + sin(prevAng) * rad
+    bossHazards.addTelegraph(world, {
+      type = "FISSURE_NODE", x = nx, y = ny, originX = ox, originY = oy,
+      radius = 24, timer = 20 + step * 5 + tIdx * 2, maxTimer = 20 + step * 5 + tIdx * 2,
+      damage = fDmg, nodeIndex = (step - 1) * 3 + tIdx, color = "#e67e22",
+      spawnLavaPuddle = (step == 2), puddleRadius = 22, puddleLife = 150, puddleDmg = pDmg,
+    })
+  end
+
+  if step == 2 or step == 3 then
+    local midRad = SWEEP_FURROW_RADII[2]
+    local cx, cy = ex + cos(curAng) * midRad, ey + sin(curAng) * midRad
+    groundCracks.addGroundCrater(cx, cy + 8, curAng + dir * PI * 0.5, 56, 2, e.isPhase3, 0)
+    combat.addHitParticles(world, cx, cy, "#ff6b35", 8)
+  end
 end
 
 local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam)
@@ -1541,6 +1666,39 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     if audioMod and audioMod.play then audioMod.play("tombstone_slam"); audioMod.play("altar_stone_thud") end
     if cam and cam.triggerShake then cam.triggerShake(11) end
     recov = 20
+
+  elseif sk == "PORCELAIN_SWEEP" then
+    local dir = (e.sweepDir == -1) and -1 or 1
+    e.sweepStartAng = aim - dir * SWEEP_ARC_HALF
+    e.sweepEndAng = aim + dir * SWEEP_ARC_HALF
+    e.sweepCurAng = e.sweepStartAng
+    e.sweepPrevAng = e.sweepStartAng
+    e.sweepProgress = 0
+    e.sweepHitDone = false
+    e.sweepFurrowIdx = 0
+    e.sweepSlashStartAng = e.sweepStartAng
+    e.sweepSlashEndAng = e.sweepStartAng
+    e.sweepSlashDir = dir
+    e.sweepSlashFade = 1.0
+    e.pushVx = (e.pushVx or 0) + cos(aim) * 2.4
+    e.pushVy = (e.pushVy or 0) + sin(aim) * 2.4
+    e.bodySquashX = 1.12
+    e.bodySquashY = 0.88
+    if e.gauntlets then
+      local atkIsLeft = ((e.sweepHand or 1) < 0)
+      local atkG
+      if atkIsLeft then atkG = e.gauntlets.left else atkG = e.gauntlets.right end
+      if atkG then
+        atkG.heat = 1.0
+        seedHandTrail(atkG, e, atkIsLeft)
+      end
+    end
+    e.actionState = "SWEEPING_CLAW"
+    e.actionTimer = 14
+    e.maxActionTimer = 14
+    if audioMod and audioMod.play then audioMod.play("axe_cleave"); audioMod.play("fire_cast") end
+    if cam and cam.triggerShake then cam.triggerShake(e.sweepIsCombo and 10 or 9) end
+    return
   end
 
   e.actionState = "POST_ATTACK_RECOVERY"
@@ -1581,6 +1739,13 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local isWindupNow = (curSt and curSt:sub(1, 7) == "WINDUP_")
   local isImpact = (e.impactTimer or 0) > 0
   local impSkill = e.impactSkill
+  if curSt == "SWEEPING_CLAW" then
+    e.sweepSlashFade = 1.0
+  elseif isVulnNow or curSt == "PILLAR_STAGGER" or curSt == "OVERHEAT_TRANSITION" then
+    e.sweepSlashFade = 0
+  else
+    e.sweepSlashFade = max(0, (e.sweepSlashFade or 0) - 0.08 * dt60)
+  end
 
   -- Physical gravity drop + damped double bounce when entering RECOVERY (vulnerable)
   if isVulnNow and not e.prevVulnerable then
@@ -1646,7 +1811,56 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local impFrac = isImpact and clamp01((e.impactTimer or 0) / max(1, e.impactMaxTimer or 18)) or 0
   local impEl = 1 - impFrac
 
-  if isImpact and (impSkill == "TECTONIC_SLAM") then
+  if curSt == "SWEEPING_CLAW" then
+    local rightAtk = ((e.sweepHand or 1) >= 0)
+    local atkSide = rightAtk and 1 or -1
+    local dir = (e.sweepDir == -1) and -1 or 1
+    local aim = e.aimAngle or 0
+    local ca, sa = cos(aim), sin(aim)
+    local curAng = e.sweepCurAng or aim
+    local prog = clamp01(e.sweepProgress or 0)
+    local wx, wy = cos(curAng) * SWEEP_HAND_RADIUS, sin(curAng) * SWEEP_HAND_RADIUS - 28
+    if rightAtk then
+      trx, try, trl, trr, trg, trh = 0, 28, -6, 0, 0.78, 1.0
+      trWx, trWy, trRotW, trRotWMix, trScale, trZ, trTrail = wx, wy, curAng + dir * 0.48, 1.0, 1.25, 1.0, 1.0
+      tlx, tly, tll, tlr, tlg, tlh = -atkSide * 86, 20, 12, -atkSide * 0.26, 0.56, 0.48
+      tlWx, tlWy, tlScale, tlZ = -ca * 24, -sa * 18, 0.94, 1.0
+    else
+      tlx, tly, tll, tlr, tlg, tlh = 0, 28, -6, 0, 0.78, 1.0
+      tlWx, tlWy, tlRotW, tlRotWMix, tlScale, tlZ, tlTrail = wx, wy, curAng + dir * 0.48, 1.0, 1.25, 1.0, 1.0
+      trx, try, trl, trr, trg, trh = -atkSide * 86, 20, 12, -atkSide * 0.26, 0.56, 0.48
+      trWx, trWy, trScale, trZ = -ca * 24, -sa * 18, 0.94, 1.0
+    end
+    targetLean = 0.22
+    targetTwist = dir * faceSign * 14 * (2 * prog - 1)
+    targetShrug = 5
+  elseif isImpact and impSkill == "PORCELAIN_SWEEP" then
+    local rightAtk = ((e.sweepHand or 1) >= 0)
+    local atkSide = rightAtk and 1 or -1
+    local dir = (e.sweepDir == -1) and -1 or 1
+    local endAng = e.sweepEndAng or e.impactAngle or e.aimAngle or 0
+    local aim = e.aimAngle or endAng
+    local ca, sa = cos(aim), sin(aim)
+    local r = SWEEP_HAND_RADIUS - 42 * impEl
+    local wx, wy = cos(endAng) * r, sin(endAng) * r - 24
+    local liftS = -4 + 10 * impEl
+    local scS = 1.25 - 0.18 * impEl
+    local trS = 0.45 * (1 - impEl)
+    if rightAtk then
+      trx, try, trl, trr, trg, trh = 0, 24, liftS, 0, 0.68, 0.85
+      trWx, trWy, trRotW, trRotWMix, trScale, trZ, trTrail = wx, wy, endAng + dir * 0.48 * (1 - 0.5 * impEl), 1.0 - 0.45 * impEl, scS, 1.0, trS
+      tlx, tly, tll, tlr, tlg, tlh = -atkSide * 80, 24, 6, -atkSide * 0.22, 0.48, 0.42
+      tlWx, tlWy, tlScale, tlZ = -ca * 14 * (1 - impEl), -sa * 10 * (1 - impEl), 0.96, 1.0
+    else
+      tlx, tly, tll, tlr, tlg, tlh = 0, 24, liftS, 0, 0.68, 0.85
+      tlWx, tlWy, tlRotW, tlRotWMix, tlScale, tlZ, tlTrail = wx, wy, endAng + dir * 0.48 * (1 - 0.5 * impEl), 1.0 - 0.45 * impEl, scS, 1.0, trS
+      trx, try, trl, trr, trg, trh = -atkSide * 80, 24, 6, -atkSide * 0.22, 0.48, 0.42
+      trWx, trWy, trScale, trZ = -ca * 14 * (1 - impEl), -sa * 10 * (1 - impEl), 0.96, 1.0
+    end
+    targetLean = 0.16 * (1 - 0.4 * impEl)
+    targetTwist = dir * faceSign * 10 * (1 - impEl)
+    targetShrug = 3
+  elseif isImpact and (impSkill == "TECTONIC_SLAM") then
     local rightAtk = (e.impactHand or 1) >= 0
     local atkSide = rightAtk and 1 or -1
     local aim = e.impactAngle or e.aimAngle or 0
@@ -1930,6 +2144,34 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     targetLean = -0.10
     targetTwist = 0
     targetShrug = -9
+  elseif curSt == "WINDUP_SWEEP" then
+    local wp = clamp01(1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 42))
+    local u = sin(wp * PI * 0.5)
+    local trem = (wp > 0.72) and (((wp - 0.72) / 0.28) * 2.4) or 0
+    local jx, jy = sin(fc * 2.0) * trem, cos(fc * 2.4) * trem
+    local aim = e.aimAngle or 0
+    local ca, sa = cos(aim), sin(aim)
+    local rightAtk = ((e.sweepHand or 1) >= 0)
+    local atkSide = rightAtk and 1 or -1
+    local dir = (e.sweepDir == -1) and -1 or 1
+    local armAng = aim - dir * (SWEEP_WINDUP_OFFSET * (0.68 + 0.32 * u))
+    local armR = 112 + 66 * u
+    local armWx = cos(armAng) * armR + jx
+    local armWy = sin(armAng) * armR - 14 + jy
+    if rightAtk then
+      trx, try, trl, trr, trg, trh = 0, 14, 18, 0, 0.76, 0.85 + 0.15 * u
+      trWx, trWy, trRotW, trRotWMix, trScale, trZ = armWx, armWy, armAng + dir * 0.24, 0.45 + 0.55 * u, 1.0 + 0.25 * u, 1.0
+      tlx, tly, tll, tlr, tlg, tlh = -atkSide * 80, 24, 6, -atkSide * 0.24, 0.58, 0.50
+      tlWx, tlWy, tlScale, tlZ = -ca * 18, -sa * 14, 0.95, 1.0
+    else
+      tlx, tly, tll, tlr, tlg, tlh = 0, 14, 18, 0, 0.76, 0.85 + 0.15 * u
+      tlWx, tlWy, tlRotW, tlRotWMix, tlScale, tlZ = armWx, armWy, armAng + dir * 0.24, 0.45 + 0.55 * u, 1.0 + 0.25 * u, 1.0
+      trx, try, trl, trr, trg, trh = -atkSide * 80, 24, 6, -atkSide * 0.24, 0.58, 0.50
+      trWx, trWy, trScale, trZ = -ca * 18, -sa * 14, 0.95, 1.0
+    end
+    targetLean = -0.18 * u
+    targetTwist = -dir * faceSign * 12 * u
+    targetShrug = -7 * u
   elseif curSt == "WINDUP_SLAM" then
     local wp = clamp01(1 - (e.actionTimer or 0) / max(1, e.maxActionTimer or 44))
     local u = sin(wp * PI * 0.5)
@@ -2101,7 +2343,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   end
 
   local rigSpeed
-  if isImpact then
+  if curSt == "SWEEPING_CLAW" then
+    rigSpeed = min(1.0, 0.92 * dt60)
+  elseif isImpact then
     rigSpeed = (impEl < 0.28) and min(1.0, 0.72 * dt60) or min(1.0, 0.42 * dt60)
   elseif curSt == "CHANNELING_CATACLYSM" or curSt == "WINDUP_WHIRL" or curSt == "WINDUP_SALVO" then
     rigSpeed = min(1.0, 0.55 * dt60)
@@ -2332,7 +2576,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.actionState = "CHASE"
       e.aimLocked = false
       local p = pIdx(e)
-      e.skillCooldown = (e.lastUsedSkill == "TECTONIC_SLAM") and ({ 28, 24, 20 })[p] or ({ 22, 18, 14 })[p]
+      e.skillCooldown = (e.lastUsedSkill == "TECTONIC_SLAM" or e.lastUsedSkill == "PORCELAIN_SWEEP") and ({ 28, 24, 20 })[p] or ({ 22, 18, 14 })[p]
     end
     return
 
@@ -2445,6 +2689,94 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.actionTimer = ({ 34, 28, 24 })[p]
       if cam and cam.triggerShake then cam.triggerShake(12) end
       if audioMod and audioMod.play then audioMod.play("hammer_slam"); audioMod.play("altar_stone_thud") end
+    end
+    return
+
+  elseif st == "SWEEPING_CLAW" then
+    e.actionTimer = e.actionTimer - dt60
+    local p = pIdx(e)
+    local dir = (e.sweepDir == -1) and -1 or 1
+    local aim = e.aimAngle or 0
+    local startA = e.sweepStartAng or (aim - dir * SWEEP_ARC_HALF)
+    local endA = e.sweepEndAng or (aim + dir * SWEEP_ARC_HALF)
+    local rawP = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 14)))
+    local ease = rawP * (1.45 - 0.45 * rawP)
+    local prevAng = e.sweepCurAng or startA
+    local curAng = startA + (endA - startA) * ease
+    e.sweepPrevAng = prevAng
+    e.sweepCurAng = curAng
+    e.sweepProgress = ease
+    e.sweepSlashStartAng = startA
+    e.sweepSlashEndAng = curAng
+    e.sweepSlashDir = dir
+    e.sweepSlashFade = 1.0
+
+    local atkIsLeft = ((e.sweepHand or 1) < 0)
+    local bobH = (e.isVulnerable and 0 or (e.floatBob or 0)) + (e.bodyDropY or 0)
+    local hx, hy = abyssalMonolithHands.getHandWorldPos(e, atkIsLeft, bobH)
+    combat.addHitParticles(world, hx, hy, "#ff6b35", 2)
+
+    if not e.sweepHitDone and dist <= SWEEP_HIT_RADIUS then
+      local relP = wrapAngleDiff(atan2(dy, dx) - aim) * dir
+      local relPrev = (prevAng - aim) * dir
+      local relCur = (curAng - aim) * dir
+      if relP >= -SWEEP_ARC_HALF - 0.12 and relP <= SWEEP_ARC_HALF + 0.12
+        and relP >= relPrev - 0.24 and relP <= relCur + 0.16 then
+        e.sweepHitDone = true
+        local dmg = e.sweepIsCombo and ({ 42, 48, 56 })[p] or ({ 52, 60, 68 })[p]
+        bossHazards.applyHazardDamage(world, player, dmg, {
+          source = "PORCELAIN_SWEEP", attacker = e, bossIFrames = 24, audioMod = audioMod, cam = cam
+        }, combat)
+        local d = max(1, dist)
+        local tx, ty = -sin(curAng) * dir, cos(curAng) * dir
+        player.x = player.x + (dx / d) * 18 + tx * 14
+        player.y = player.y + (dy / d) * 18 + ty * 14
+        combat.addHitParticles(world, player.x, player.y, "#ffd272", 14)
+        if audioMod and audioMod.play then audioMod.play("blade_hit") end
+      end
+    end
+
+    while (e.sweepFurrowIdx or 0) < 3 and ease >= SWEEP_FURROW_FRACS[(e.sweepFurrowIdx or 0) + 1] do
+      e.sweepFurrowIdx = (e.sweepFurrowIdx or 0) + 1
+      spawnSweepFurrowStep(world, e, e.sweepFurrowIdx, bossHazards, combat)
+    end
+
+    if e.actionTimer <= 0 then
+      while (e.sweepFurrowIdx or 0) < 3 do
+        e.sweepFurrowIdx = (e.sweepFurrowIdx or 0) + 1
+        spawnSweepFurrowStep(world, e, e.sweepFurrowIdx, bossHazards, combat)
+      end
+      if (e.hasTransitionedP2 or e.isPhase3) and not e.sweepIsCombo and dist <= 295 then
+        local cAim = atan2(dy, dx)
+        local cHand = -(e.sweepHand or 1)
+        local cDir = -(e.sweepDir or 1)
+        e.sweepIsCombo = true
+        e.sweepHand = cHand
+        e.sweepDir = cDir
+        e.aimAngle = cAim
+        e.aimLocked = false
+        e.facing = (cos(cAim) >= 0) and 1 or -1
+        e.sweepStartAng = cAim - cDir * SWEEP_ARC_HALF
+        e.sweepEndAng = cAim + cDir * SWEEP_ARC_HALF
+        e.sweepCurAng = e.sweepStartAng
+        e.sweepPrevAng = e.sweepStartAng
+        e.sweepProgress = 0
+        e.sweepHitDone = false
+        e.sweepFurrowIdx = 0
+        e.actionState = "WINDUP_SWEEP"
+        e.actionTimer = 22
+        e.maxActionTimer = 22
+        e.windupMax = 22
+        if audioMod and audioMod.play then audioMod.play("parry_slice") end
+        return
+      end
+      e.sweepIsCombo = false
+      e.impactSkill = "PORCELAIN_SWEEP"
+      e.impactTimer = 12
+      e.impactMaxTimer = 12
+      e.impactAngle = endA
+      e.actionState = "POST_ATTACK_RECOVERY"
+      e.actionTimer = ({ 26, 22, 18 })[p]
     end
     return
 
@@ -2584,6 +2916,20 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         local maxRate = ({ 0.036, 0.044, 0.054 })[pIdx(e)] * dt60
         e.aimAngle = (e.aimAngle or targetAng) + max(-maxRate, min(maxRate, diff))
       end
+    elseif sk == "PORCELAIN_SWEEP" and not e.aimLocked then
+      local lockAt = e.sweepIsCombo and 10 or 14
+      if e.actionTimer <= lockAt then
+        e.aimLocked = true
+      else
+        local targetAng = atan2(dy, dx)
+        local diff = wrapAngleDiff(targetAng - (e.aimAngle or targetAng))
+        local maxRate = (e.sweepIsCombo and 0.085 or ({ 0.042, 0.050, 0.058 })[pIdx(e)]) * dt60
+        e.aimAngle = (e.aimAngle or targetAng) + max(-maxRate, min(maxRate, diff))
+        e.facing = (cos(e.aimAngle) >= 0) and 1 or -1
+        local dir = (e.sweepDir == -1) and -1 or 1
+        e.sweepStartAng = e.aimAngle - dir * SWEEP_ARC_HALF
+        e.sweepEndAng = e.aimAngle + dir * SWEEP_ARC_HALF
+      end
     elseif sk == "SLAM_FOLLOWUP" and not e.aimLocked then
       if e.actionTimer <= 10 then
         e.aimLocked = true
@@ -2668,7 +3014,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.aimLocked = false
     local p = pIdx(e)
     local warn = ({ 46, 42, 38 })[p]
-    if sk == "EPICENTER_SURGE" then warn = ({ 48, 44, 38 })[p]
+    if sk == "PORCELAIN_SWEEP" then warn = ({ 42, 38, 34 })[p]
+    elseif sk == "EPICENTER_SURGE" then warn = ({ 48, 44, 38 })[p]
     elseif sk == "PLATE_WHIRL" then warn = ({ 40, 36, 32 })[p]
     elseif sk == "SEISMIC_CLAP" then warn = ({ 46, 44, 40 })[p]
     elseif sk == "MOLTEN_SALVO" then warn = ({ 44, 40, 36 })[p]
@@ -2680,6 +3027,21 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.maxActionTimer = warn
     e.windupMax = warn
     if sk == "TECTONIC_SLAM" then e.actionState = "WINDUP_SLAM"
+    elseif sk == "PORCELAIN_SWEEP" then
+      local sHand = -(e.sweepHand or -1)
+      local sDir = (sHand >= 0) and 1 or -1
+      e.sweepHand = sHand
+      e.sweepDir = sDir
+      e.sweepIsCombo = false
+      e.sweepHitDone = false
+      e.sweepFurrowIdx = 0
+      e.sweepProgress = 0
+      e.sweepStartAng = e.aimAngle - sDir * SWEEP_ARC_HALF
+      e.sweepEndAng = e.aimAngle + sDir * SWEEP_ARC_HALF
+      e.sweepCurAng = e.sweepStartAng
+      e.sweepPrevAng = e.sweepStartAng
+      e.actionState = "WINDUP_SWEEP"
+      if audioMod and audioMod.play then audioMod.play("charge") end
     elseif sk == "SLAM_FOLLOWUP" then e.actionState = "WINDUP_SLAM_FOLLOWUP"
     elseif sk == "EPICENTER_SURGE" then e.actionState = "WINDUP_EPICENTER"
     elseif sk == "PLATE_WHIRL" then e.actionState = "WINDUP_WHIRL"

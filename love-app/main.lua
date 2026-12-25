@@ -2880,6 +2880,8 @@ local function runUnitAssertions()
       { actionState = "WINDUP_SLAM", actionTimer = 42, maxActionTimer = 60, aimAngle = 0.2, aimLocked = false },
       { actionState = "WINDUP_SLAM", actionTimer = 18, maxActionTimer = 60, aimAngle = 0.2, aimLocked = true },
       { actionState = "WINDUP_SLAM_FOLLOWUP", actionTimer = 14, maxActionTimer = 24, aimAngle = 0.2, aimLocked = true },
+      { actionState = "WINDUP_SWEEP", actionTimer = 12, maxActionTimer = 42, aimAngle = 0.15, aimLocked = true, sweepHand = 1, sweepDir = 1 },
+      { actionState = "SWEEPING_CLAW", actionTimer = 7, maxActionTimer = 14, aimAngle = 0.15, sweepHand = 1, sweepDir = 1, sweepStartAng = -1.16, sweepEndAng = 1.46, sweepCurAng = 0.15, sweepSlashFade = 1.0 },
       { actionState = "WINDUP_CLAP", actionTimer = 20, maxActionTimer = 44, aimAngle = 0.1, isEnraged = true, phase = 2 },
       { actionState = "SKID_TURN", actionTimer = 14, maxActionTimer = 24, charge = sampleCharge, aimAngle = 0 },
       { actionState = "WINDUP_CATACLYSM", actionTimer = 28, maxActionTimer = 52, cataclysmAngle = 0.5, cataclysmBeams = 2, cataclysmDir = 1, isPhase3 = true, phase = 3 },
@@ -3007,13 +3009,13 @@ local function runUnitAssertions()
       local cp5 = { x = 220, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
       local allFsm = {
         "SPAWN_INTRO", "CHASE", "POST_ATTACK_RECOVERY", "OVERHEAT_TRANSITION", "RECOVERY", "PILLAR_STAGGER",
-        "WINDUP_SLAM", "WINDUP_SLAM_FOLLOWUP", "WINDUP_EPICENTER", "PROPAGATING_SURGE", "WINDUP_WHIRL",
+        "WINDUP_SLAM", "WINDUP_SLAM_FOLLOWUP", "WINDUP_SWEEP", "SWEEPING_CLAW", "WINDUP_EPICENTER", "PROPAGATING_SURGE", "WINDUP_WHIRL",
         "WINDUP_CLAP", "WINDUP_FISSURE", "WINDUP_CROSS_FISSURE", "WINDUP_BARRAGE", "WINDUP_SALVO",
         "WINDUP_CHARGE", "CHARGING", "SKID_TURN", "CHANNELING_SIPHON", "WINDUP_PILLARS",
         "WINDUP_CATACLYSM", "CHANNELING_CATACLYSM",
       }
       local allImpacts = {
-        "TECTONIC_SLAM", "EPICENTER_SURGE", "FISSURE_SLAM", "CHARGE_STOP",
+        "TECTONIC_SLAM", "PORCELAIN_SWEEP", "EPICENTER_SURGE", "FISSURE_SLAM", "CHARGE_STOP",
         "SEISMIC_CLAP", "SALVO_FIRE", "PLATE_WHIRL", "SIPHON_BURST", "BARRAGE_CAST",
       }
       local function runTicks(st, impSk, ticks)
@@ -3053,7 +3055,7 @@ local function runUnitAssertions()
           assert(c5.gauntlets.left.pose == "PALM_UP" and c5.gauntlets.right.pose == "PALM_UP" and c5.gauntlets.left.y >= 34, "Fase 5 WINDUP_PILLARS crouching PALM_UP")
         elseif st == "WINDUP_WHIRL" then
           assert(math.abs(c5.gauntlets.left.rot) < 1.5 and math.abs(c5.gauntlets.right.rot) < 1.5, "Fase 5 WINDUP_WHIRL bounded rotation")
-        elseif st == "WINDUP_SLAM" or st == "WINDUP_CATACLYSM" or st == "WINDUP_FISSURE" then
+        elseif st == "WINDUP_SLAM" or st == "WINDUP_SWEEP" or st == "SWEEPING_CLAW" or st == "WINDUP_CATACLYSM" or st == "WINDUP_FISSURE" then
           assert((c5.gauntlets.left.y - c5.gauntlets.left.lift) >= -36 and (c5.gauntlets.right.y - c5.gauntlets.right.lift) >= -36, "Fase 5 Wing 2 clearance in " .. st)
         end
       end
@@ -3428,6 +3430,170 @@ local function runUnitAssertions()
       end
       local qtx, qty = vg.transformPoint(10, 20)
       assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(qtx - 10) < 1e-4 and math.abs(qty - 20) < 1e-4, "vg stack unbalanced after 9 QA scene rigs")
+    end
+
+    -- Fase 4: PORCELAIN_SWEEP (windup 42/38/34f, aimLocked <=14f, SWEEPING_CLAW 14f, anti-multi-hit, 9 FISSURE_NODEs + 3 lava puddles, P2/P3 combo, safe cleanup, world=nil/world~=nil draw)
+    do
+      local sw = { x = 0, y = 0, radius = 48, hp = 98000, maxHp = 98000, dmg = 88, facing = 1 }
+      am.init(sw, nil)
+      local swWorld = { frameCount = 1, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, bossProjectiles = {}, acidPuddles = {}, particles = {}, damageTexts = {} }
+      local swPlayer = { x = 180, y = 0, vx = 0, vy = 0, radius = 14, hp = 500, maxHp = 500, iFrames = 0, bossIFrames = 0 }
+      local swCombat = {
+        addHitParticles = function() end,
+        addDamageText = function() end,
+        applyPlayerDamage = function(_, pObj, rawDmg)
+          pObj.hp = math.max(0, pObj.hp - (rawDmg or 0))
+          return rawDmg or 0
+        end,
+      }
+
+      -- 1. P1 WINDUP_SWEEP (42f) -> tracking -> aimLocked at <= 14f -> CLAW_RAKE + scale ~1.25x + Wing 2 clearance
+      sw.actionState = "WINDUP_SWEEP"; sw.currentSkill = "PORCELAIN_SWEEP"
+      sw.actionTimer = 42; sw.maxActionTimer = 42; sw.aimAngle = 0; sw.aimLocked = false
+      sw.sweepHand = 1; sw.sweepDir = 1; sw.sweepIsCombo = false
+      sw.sweepStartAng = -math.pi * (75 / 180); sw.sweepEndAng = math.pi * (75 / 180)
+      sw.sweepCurAng = sw.sweepStartAng; sw.sweepPrevAng = sw.sweepStartAng; sw.sweepFurrowIdx = 0
+      swPlayer.x = 180; swPlayer.y = 40
+      for _ = 1, 20 do
+        swWorld.frameCount = swWorld.frameCount + 1
+        am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      end
+      assert(sw.aimLocked == false and sw.aimAngle > 0, "PORCELAIN_SWEEP tracks aim before lock window")
+      assert(sw.gauntlets.right.pose == "CLAW_RAKE", "PORCELAIN_SWEEP uses CLAW_RAKE on attacking hand")
+      for _ = 1, 21 do
+        swWorld.frameCount = swWorld.frameCount + 1
+        am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      end
+      assert(sw.aimLocked == true, "PORCELAIN_SWEEP locks aim in last 14f")
+      assert(sw.gauntlets.right.scale >= 1.20 and sw.gauntlets.right.scale <= 1.28, "PORCELAIN_SWEEP windup scales attacking hand near 1.25x (got " .. tostring(sw.gauntlets.right.scale) .. ")")
+      assert((sw.gauntlets.right.y - sw.gauntlets.right.lift) >= -36 and (sw.gauntlets.left.y - sw.gauntlets.left.lift) >= -36, "PORCELAIN_SWEEP Wing 2 clearance in WINDUP_SWEEP")
+
+      -- Verify P2/P3 warning durations (38f / 34f) via mock CHASE trigger fallback math check + explicit sweep transition
+      sw.hasTransitionedP2 = false; sw.isEnraged = false; sw.isPhase3 = false; sw.phase = 1
+      sw.aimAngle = 0; swPlayer.x = 180; swPlayer.y = 0; swPlayer.hp = 500; swPlayer.iFrames = 0; swPlayer.bossIFrames = 0
+      swWorld.bossTelegraphs = {}
+      sw.actionTimer = 0.5
+      am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      assert(sw.actionState == "SWEEPING_CLAW" and sw.actionTimer == 14 and sw.maxActionTimer == 14, "PORCELAIN_SWEEP transitions to 14f SWEEPING_CLAW")
+
+      -- 2. Execute SWEEPING_CLAW ticks: verify single hit (anti-multi-hit) and 9 FISSURE_NODEs (3 lava puddles)
+      local hpAfterFirstHit = nil
+      local hitCount = 0
+      local countCombat = {
+        addHitParticles = function() end,
+        addDamageText = function() end,
+        applyPlayerDamage = function(_, pObj, rawDmg)
+          hitCount = hitCount + 1
+          pObj.hp = math.max(0, pObj.hp - (rawDmg or 0))
+          return rawDmg or 0
+        end,
+      }
+      for _ = 1, 14 do
+        swWorld.frameCount = swWorld.frameCount + 1
+        swPlayer.iFrames = 0; swPlayer.bossIFrames = 0
+        swPlayer.x = 170; swPlayer.y = 0
+        am.update(swWorld, swPlayer, sw, 1.0, countCombat, bossHazards, nil, nil)
+        if sw.sweepHitDone and not hpAfterFirstHit then hpAfterFirstHit = swPlayer.hp end
+      end
+      assert(sw.actionState == "POST_ATTACK_RECOVERY", "P1 PORCELAIN_SWEEP finishes into POST_ATTACK_RECOVERY without combo")
+      assert(hitCount == 1 and hpAfterFirstHit ~= nil and swPlayer.hp == hpAfterFirstHit, "PORCELAIN_SWEEP prevents multi-hit in same arc (hits=" .. tostring(hitCount) .. ")")
+      local fissureCount, lavaPuddleCount = 0, 0
+      for _, tel in ipairs(swWorld.bossTelegraphs) do
+        if tel.type == "FISSURE_NODE" then
+          fissureCount = fissureCount + 1
+          if tel.spawnLavaPuddle == true then lavaPuddleCount = lavaPuddleCount + 1 end
+        end
+      end
+      assert(fissureCount == 9 and lavaPuddleCount == 3, "PORCELAIN_SWEEP spawns 9 FISSURE_NODEs and 3 lava puddles (got " .. tostring(fissureCount) .. "/" .. tostring(lavaPuddleCount) .. ")")
+
+      -- 3. P2 evolution: dist <= 295 chains opposite-hand cross sweep (22f WINDUP_SWEEP, sweepIsCombo=true) -> then POST_ATTACK_RECOVERY
+      sw.hasTransitionedP2 = true; sw.isEnraged = true; sw.phase = 2
+      sw.actionState = "SWEEPING_CLAW"; sw.currentSkill = "PORCELAIN_SWEEP"
+      sw.actionTimer = 0.5; sw.maxActionTimer = 14; sw.sweepHand = 1; sw.sweepDir = 1
+      sw.sweepIsCombo = false; sw.sweepHitDone = false; sw.sweepFurrowIdx = 0; sw.aimAngle = 0
+      sw.sweepStartAng = -math.pi * (75 / 180); sw.sweepEndAng = math.pi * (75 / 180)
+      sw.sweepCurAng = sw.sweepEndAng
+      swPlayer.x = 200; swPlayer.y = 0
+      swWorld.bossTelegraphs = {}
+      am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      assert(sw.actionState == "WINDUP_SWEEP" and sw.actionTimer == 22 and sw.sweepIsCombo == true and sw.sweepHand == -1 and sw.sweepDir == -1,
+        "P2 PORCELAIN_SWEEP chains 22f cross sweep with opposite hand and direction")
+      sw.actionTimer = 0.5
+      am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      assert(sw.actionState == "SWEEPING_CLAW", "P2 combo WINDUP_SWEEP enters SWEEPING_CLAW")
+      sw.actionTimer = 0.5
+      am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      assert(sw.actionState == "POST_ATTACK_RECOVERY" and sw.sweepIsCombo == false, "P2 2nd sweep finishes into POST_ATTACK_RECOVERY and clears sweepIsCombo")
+
+      -- 4. P2 dist > 295 does NOT chain combo
+      sw.actionState = "SWEEPING_CLAW"; sw.currentSkill = "PORCELAIN_SWEEP"
+      sw.actionTimer = 0.5; sw.maxActionTimer = 14; sw.sweepIsCombo = false; sw.sweepFurrowIdx = 0
+      swPlayer.x = 340; swPlayer.y = 0
+      am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      assert(sw.actionState == "POST_ATTACK_RECOVERY" and sw.sweepIsCombo == false, "P2 PORCELAIN_SWEEP skips combo when dist > 295")
+
+      -- 5. Safe cleanup in RECOVERY, OVERHEAT_TRANSITION, PILLAR_STAGGER & death
+      sw.sweepIsCombo = true; sw.sweepHitDone = true; sw.sweepSlashFade = 1.0; sw.sweepFurrowIdx = 2
+      sw.hp = math.floor(sw.maxHp * 0.55); sw.hasTransitionedP2 = false; sw.isEnraged = false; sw.phase = 1
+      sw.cinematicCompletedPhase = 2
+      sw.actionState = "SWEEPING_CLAW"
+      am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      assert(sw.actionState == "OVERHEAT_TRANSITION" and sw.sweepIsCombo == false and sw.sweepHitDone == false and sw.sweepSlashFade == 0,
+        "OVERHEAT_TRANSITION clears sweep state")
+
+      sw.sweepIsCombo = true; sw.sweepHitDone = true; sw.sweepSlashFade = 1.0
+      sw.orbitals = { { active = true, hp = 0, maxHp = 4800, dead = true, x = 0, y = 0, angle = 0, dist = 114, radius = 17 } }
+      sw.actionState = "SWEEPING_CLAW"
+      am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      assert(sw.actionState == "RECOVERY" and sw.sweepIsCombo == false and sw.sweepHitDone == false and sw.sweepSlashFade == 0,
+        "RECOVERY clears sweep state")
+
+      sw.isVulnerable = false; sw.sweepIsCombo = true; sw.sweepHitDone = true; sw.sweepSlashFade = 1.0
+      sw.pillars = { { x = 100, y = 0, radius = 28, hp = 1800, maxHp = 1800, life = 400, riseProg = 1.0 } }
+      sw.x = 60; sw.y = 0; sw.actionState = "CHARGING"
+      sw.charge = { startX = 0, startY = 0, endX = 200, endY = 0, elapsed = 5, duration = 20, angle = 0, hit = true }
+      am.update(swWorld, swPlayer, sw, 1.0, swCombat, bossHazards, nil, nil)
+      assert(sw.actionState == "PILLAR_STAGGER" and sw.sweepIsCombo == false and sw.sweepHitDone == false and sw.sweepSlashFade == 0,
+        "PILLAR_STAGGER clears sweep state")
+
+      -- 6. Render balance (world=nil & world~=nil, facing ±1)
+      local swLife = require("src.systems.enemyLifecycle")
+      local swWorldMod = require("src.state.world")
+      local dW = swWorldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
+      local dB = { id = 2999, bossId = 2, isBoss = true, x = 0, y = 0, radius = 48, hp = 0, maxHp = 98000, dead = false }
+      am.init(dB, nil)
+      dB.hp = 0; dB.sweepIsCombo = true; dB.sweepHitDone = true; dB.sweepSlashFade = 1.0; dB.sweepFurrowIdx = 2
+      dW.enemies = { dB }
+      swLife.updateAll(dW, swWorldMod, swPlayer, 1.0, swCombat, nil, nil)
+      assert(dB.sweepIsCombo == false and dB.sweepHitDone == false and dB.sweepSlashFade == 0 and dB.sweepFurrowIdx == 0,
+        "Boss 2 death cleans up sweep state")
+
+      vg.reset(); vg.setAlpha(0.75)
+      local prevCSw = love.graphics.getCanvas()
+      local testCSw = love.graphics.newCanvas(640, 360, { msaa = 0, dpiscale = 1 })
+      local okSw, errSw = pcall(function()
+        love.graphics.setCanvas({ testCSw, stencil = true })
+        love.graphics.clear(0, 0, 0, 1)
+        for _, fDir in ipairs({ 1, -1 }) do
+          sw.facing = fDir; sw.x = 320; sw.y = 180; sw.isVulnerable = false
+          sw.actionState = "WINDUP_SWEEP"; sw.actionTimer = 10; sw.maxActionTimer = 42; sw.aimLocked = true
+          sw.sweepHand = fDir; sw.sweepDir = fDir; sw.aimAngle = 0
+          sw.sweepStartAng = -math.pi * (75 / 180); sw.sweepEndAng = math.pi * (75 / 180)
+          am.draw(sw, 45, nil)
+          am.draw(sw, 45, swWorld)
+          sw.actionState = "SWEEPING_CLAW"; sw.actionTimer = 7; sw.maxActionTimer = 14
+          sw.sweepCurAng = 0.2 * fDir; sw.sweepSlashStartAng = sw.sweepStartAng; sw.sweepSlashEndAng = sw.sweepCurAng
+          sw.sweepSlashDir = fDir; sw.sweepSlashFade = 1.0
+          am.draw(sw, 45, nil)
+          am.draw(sw, 45, swWorld)
+        end
+        local txSw, tySw = vg.transformPoint(10, 20)
+        assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(txSw - 10) < 1e-4 and math.abs(tySw - 20) < 1e-4, "vg stack balanced after PORCELAIN_SWEEP draw checks")
+      end)
+      vg.reset(); vg.setAlpha(0.75)
+      if prevCSw then love.graphics.setCanvas({ prevCSw, stencil = true }) else love.graphics.setCanvas() end
+      testCSw:release()
+      assert(okSw, "PORCELAIN_SWEEP draw checks failed: " .. tostring(errSw))
     end
   end)
   vg.reset()

@@ -22,6 +22,12 @@ local CROSS_NODES_PER_ARM = mats.CROSS_NODES_PER_ARM
 local CROSS_NODE_SPACING = mats.CROSS_NODE_SPACING
 local CROSS_NODE_RADIUS = mats.CROSS_NODE_RADIUS
 local CHARGE_RADIUS = mats.CHARGE_RADIUS
+local SWEEP_ARC_HALF = PI * (75 / 180)
+local SWEEP_RADIUS = 215
+local SWEEP_INNER_R = 54
+local SWEEP_HAND_RADIUS = 185
+local SWEEP_TRACK_RADII = { 132, 172, 210 }
+local SWEEP_CLAW_OFFSETS = { -22, -11, 0, 11, 22 }
 local DASH_VENT = mats.DASH_VENT
 local DASH_SAFE = mats.DASH_SAFE
 local DASH_WHIRL = mats.DASH_WHIRL
@@ -105,6 +111,47 @@ local function drawAnnulus(cx, cy, rInner, rOuter, r, g, b, a)
   love.graphics.setColor(r, g, b, a * vg.getAlpha())
   love.graphics.draw(annulusMesh)
   if prevShader then love.graphics.setShader(prevShader) end
+end
+
+local ARC_BAND_SEGS = 32
+local arcBandMesh = nil
+local arcBandVerts = {}
+for i = 1, (ARC_BAND_SEGS + 1) * 2 do
+  arcBandVerts[i] = { 0, 0 }
+end
+
+local function drawArcBand(cx, cy, rInner, rOuter, a0, a1, r, g, b, a)
+  if a0 > a1 then a0, a1 = a1, a0 end
+  local span = a1 - a0
+  if span < 0.008 or a <= 0.002 then return end
+  if not arcBandMesh then
+    arcBandMesh = love.graphics.newMesh((ARC_BAND_SEGS + 1) * 2, "strip", "stream")
+  end
+  for i = 0, ARC_BAND_SEGS do
+    local ang = a0 + span * (i / ARC_BAND_SEGS)
+    local ca, sa = cos(ang), sin(ang)
+    local ox, oy = vg.transformPoint(cx + ca * rOuter, cy + sa * rOuter)
+    local ix, iy = vg.transformPoint(cx + ca * rInner, cy + sa * rInner)
+    local v1, v2 = arcBandVerts[i * 2 + 1], arcBandVerts[i * 2 + 2]
+    v1[1], v1[2] = ox, oy
+    v2[1], v2[2] = ix, iy
+  end
+  arcBandMesh:setVertices(arcBandVerts)
+  local prevShader = love.graphics.getShader()
+  love.graphics.setShader()
+  love.graphics.setBlendMode("alpha")
+  love.graphics.setColor(r, g, b, a * vg.getAlpha())
+  love.graphics.draw(arcBandMesh)
+  if prevShader then love.graphics.setShader(prevShader) end
+end
+
+local function strokeSafeArc(cx, cy, r, a0, a1, segs)
+  local lo, hi = a0, a1
+  if lo > hi then lo, hi = hi, lo end
+  if (hi - lo) < 0.01 then return end
+  vg.beginPath()
+  vg.arc(cx, cy, r, lo, hi, false, segs or 24)
+  vg.stroke()
 end
 
 -- ============================================================================
@@ -191,6 +238,91 @@ end
 function M.drawTelegraphsAndZones(e, fc)
   local st = e.actionState
   local ex, ey = e.x or 0, e.y or 0
+
+  if st == "WINDUP_SWEEP" then
+    local maxTimer = e.maxActionTimer or (e.sweepIsCombo and 22 or (e.isPhase3 and 34 or (e.isEnraged and 38 or 42)))
+    local progress = clamp01(1 - ((e.actionTimer or 0) / max(1, maxTimer)))
+    local aim = e.aimAngle or 0
+    local dir = (e.sweepDir == -1) and -1 or 1
+    local aStart = e.sweepStartAng or (aim - dir * SWEEP_ARC_HALF)
+    local aEnd = e.sweepEndAng or (aim + dir * SWEEP_ARC_HALF)
+    local aMin, aMax = min(aStart, aEnd), max(aStart, aEnd)
+    local aFill = aStart + (aEnd - aStart) * progress
+    local isCombo = not not e.sweepIsCombo
+    local locked = not not e.aimLocked
+    local pulse = (sin(fc * 0.42) + 1) * 0.5
+
+    -- 1. Volcanic dark base arc band (150 deg, r = 54..215)
+    drawArcBand(0, 0, SWEEP_INNER_R, SWEEP_RADIUS, aMin, aMax, 18 / 255, 8 / 255, 6 / 255, 0.36 + progress * 0.14)
+    -- 2. Directional fill sweep growing from aStart -> aEnd
+    if isCombo then
+      drawArcBand(0, 0, SWEEP_INNER_R, SWEEP_RADIUS, aStart, aFill, 245 / 255, 92 / 255, 22 / 255, 0.18 + progress * 0.28)
+    else
+      drawArcBand(0, 0, SWEEP_INNER_R, SWEEP_RADIUS, aStart, aFill, 214 / 255, 72 / 255, 22 / 255, 0.13 + progress * 0.24)
+    end
+
+    -- 3. Three parallel curved claw grooves (r = 132, 172, 210)
+    for tIdx = 1, 3 do
+      local rad = SWEEP_TRACK_RADII[tIdx]
+      vg.setStrokeColor(16 / 255, 8 / 255, 6 / 255, 0.72)
+      vg.setLineWidth(5.2)
+      strokeSafeArc(0, 0, rad, aMin, aMax, 30)
+
+      vg.setStrokeColor(locked and (pulse > 0.5 and "#fff6cc" or "#ff7a2b") or (isCombo and "#ffaa44" or "#f38c26"))
+      vg.setLineWidth(2.0 + progress * 1.4)
+      strokeSafeArc(0, 0, rad, aStart, aFill, 28)
+
+      vg.setStrokeColor(1.0, 206 / 255, 112 / 255, 0.45)
+      vg.setLineWidth(1.5)
+      vg.setLineDash(DASH_SALVO)
+      strokeSafeArc(0, 0, rad, aFill, aEnd, 24)
+      vg.setLineDash(nil)
+    end
+
+    -- 4. Directional chevron on center track pointing along sweep dir
+    local arrowAng = aStart + (aEnd - aStart) * max(0.22, min(0.86, progress))
+    local ax, ay = cos(arrowAng) * SWEEP_TRACK_RADII[2], sin(arrowAng) * SWEEP_TRACK_RADII[2]
+    local tx, ty = -sin(arrowAng) * dir, cos(arrowAng) * dir
+    local nx, ny = cos(arrowAng), sin(arrowAng)
+    vg.setFillColor(locked and "#fff6cc" or "#ffd272")
+    vg.beginPath()
+    vg.moveTo(ax + tx * 11, ay + ty * 11)
+    vg.lineTo(ax - tx * 6 + nx * 7, ay - ty * 6 + ny * 7)
+    vg.lineTo(ax - tx * 6 - nx * 7, ay - ty * 6 - ny * 7)
+    vg.closePath(); vg.fill()
+
+    -- 5. Outer/inner rims & radial borders
+    vg.setStrokeColor(locked and (pulse > 0.5 and "#fff6cc" or "#ff6b35") or (progress > 0.80 and "#fff6cc" or "#d9751c"))
+    vg.setLineWidth(locked and 3.4 or 2.4)
+    strokeSafeArc(0, 0, SWEEP_RADIUS, aMin, aMax, 34)
+    vg.setStrokeColor(214 / 255, 120 / 255, 42 / 255, 0.55)
+    vg.setLineWidth(1.6)
+    strokeSafeArc(0, 0, SWEEP_INNER_R, aMin, aMax, 20)
+    vg.setStrokeColor(11 / 255, 13 / 255, 18 / 255, 0.68)
+    vg.setLineWidth(2.8)
+    vg.beginPath()
+    vg.moveTo(cos(aMin) * SWEEP_INNER_R, sin(aMin) * SWEEP_INNER_R)
+    vg.lineTo(cos(aMin) * SWEEP_RADIUS, sin(aMin) * SWEEP_RADIUS)
+    vg.moveTo(cos(aMax) * SWEEP_INNER_R, sin(aMax) * SWEEP_INNER_R)
+    vg.lineTo(cos(aMax) * SWEEP_RADIUS, sin(aMax) * SWEEP_RADIUS)
+    vg.stroke()
+
+    if locked then
+      local sx, sy = cos(aStart) * SWEEP_HAND_RADIUS, sin(aStart) * SWEEP_HAND_RADIUS
+      vg.setStrokeColor("#ff6b35"); vg.setLineWidth(2.2)
+      vg.strokeCircle(sx, sy, 13 + sin(fc * 0.35) * 2.5, 20)
+      vg.setFillColor("#fff6cc"); vg.fillCircle(sx, sy, 4.5, 10)
+    end
+  end
+
+  if st == "SWEEPING_CLAW" then
+    local aim = e.aimAngle or 0
+    local dir = (e.sweepDir == -1) and -1 or 1
+    local aStart = e.sweepStartAng or (aim - dir * SWEEP_ARC_HALF)
+    local aCur = e.sweepCurAng or aStart
+    drawArcBand(0, 0, 118, SWEEP_RADIUS, aStart, aCur, 34 / 255, 12 / 255, 8 / 255, 0.24)
+    drawArcBand(0, 0, 118, SWEEP_RADIUS, aStart, aCur, 230 / 255, 84 / 255, 20 / 255, 0.14)
+  end
 
   if st == "WINDUP_SLAM" or st == "WINDUP_SLAM_FOLLOWUP" then
     local isFollow = (st == "WINDUP_SLAM_FOLLOWUP")
@@ -856,6 +988,72 @@ function M.drawBasaltPillars(e, fc, isEnraged, isP3)
       end
     end
   end
+end
+
+function M.drawSweepSlashOverlay(e, fc)
+  local st = e.actionState
+  local fade = (st == "SWEEPING_CLAW") and 1.0 or (e.sweepSlashFade or 0)
+  if fade <= 0.02 then return end
+
+  local dir = (e.sweepSlashDir == -1) and -1 or 1
+  local aStart = e.sweepSlashStartAng or e.sweepStartAng or 0
+  local aEnd
+  if st == "SWEEPING_CLAW" then
+    aEnd = e.sweepCurAng or e.sweepSlashEndAng or aStart
+  else
+    aEnd = e.sweepSlashEndAng or e.sweepEndAng or aStart
+  end
+  local span = (aEnd - aStart) * dir
+  if span < 0.02 then return end
+
+  local tailSpan = min(span, 1.85)
+  local aTail = aEnd - dir * tailSpan
+  local aMid = aEnd - dir * min(span, tailSpan * 0.58)
+  local aEdge = aEnd - dir * min(span, tailSpan * 0.28)
+
+  vg.push()
+  vg.mulAlpha(fade)
+
+  -- Two-tone translucent fiery ribbon behind the sweeping hand (r = 158..212)
+  drawArcBand(0, 0, 158, 212, aTail, aEnd, 235 / 255, 76 / 255, 22 / 255, 0.20)
+  drawArcBand(0, 0, 168, 208, aMid, aEnd, 255 / 255, 198 / 255, 84 / 255, 0.26)
+
+  -- Five individual flaming claw arcs aligned around SWEEP_HAND_RADIUS (163..207 px)
+  vg.setLineCap("round")
+  for k = 1, 5 do
+    local rad = SWEEP_HAND_RADIUS + SWEEP_CLAW_OFFSETS[k]
+    local isEdge = (k == 1 or k == 5)
+    local wOuter = isEdge and 3.8 or 4.8
+    local wMid = isEdge and 2.1 or 2.6
+    local wCore = isEdge and 1.0 or 1.25
+
+    vg.setStrokeColor(255 / 255, 90 / 255, 31 / 255, 0.62)
+    vg.setLineWidth(wOuter)
+    strokeSafeArc(0, 0, rad, aTail, aEnd, 24)
+
+    vg.setStrokeColor(255 / 255, 210 / 255, 114 / 255, 0.84)
+    vg.setLineWidth(wMid)
+    strokeSafeArc(0, 0, rad, aMid, aEnd, 18)
+
+    vg.setStrokeColor(255 / 255, 249 / 255, 220 / 255, 0.94)
+    vg.setLineWidth(wCore)
+    strokeSafeArc(0, 0, rad, aEdge, aEnd, 12)
+  end
+  vg.setLineCap("butt")
+
+  -- Bright tip sparks riding the leading edge of the 5 claws during active sweep
+  if st == "SWEEPING_CLAW" then
+    local ca, sa = cos(aEnd), sin(aEnd)
+    for k = 1, 5 do
+      local rad = SWEEP_HAND_RADIUS + SWEEP_CLAW_OFFSETS[k]
+      local sx, sy = ca * rad, sa * rad
+      local sR = (k == 3) and 4.4 or (3.0 + ((fc + k) % 2) * 0.6)
+      vg.setFillColor("#fff9dc")
+      vg.fillCircle(sx, sy, sR, 10)
+    end
+  end
+
+  vg.pop()
 end
 
 return M

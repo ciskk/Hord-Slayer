@@ -1073,6 +1073,9 @@ function M.draw(e, frameCount, world)
   hands.drawFloatingPorcelainHands(e, bob, fc, isVuln, isEnraged, isP3, isWindup, rimFlash, overrideGauntlets, "front", world ~= nil)
 
   vg.pop()
+  if world ~= nil then
+    worldFx.drawSweepSlashOverlay(e, fc)
+  end
   vg.pop()
   love.graphics.setColor(1, 1, 1, 1)
 end

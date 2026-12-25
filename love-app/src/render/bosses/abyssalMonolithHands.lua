@@ -331,12 +331,30 @@ local function resolveHandPose(g, e, isLeft, isVuln, grip)
     return "FIST", 0.14, 0.92
   elseif isImp and impSk == "SEISMIC_CLAP" then
     return "CLAP_FLAT", 0.40, 0.25
+  elseif isImp and impSk == "PORCELAIN_SWEEP" then
+    local atkRight = ((e.sweepHand or 1) >= 0)
+    if (atkRight and not isLeft) or (not atkRight and isLeft) then
+      return "CLAW_RAKE", 0.82, 0.42
+    end
+    return "DORSAL", 0.60, 0.30
   elseif isImp and (impSk == "FISSURE_SLAM" or impSk == "CROSS_SLASH" or impSk == "PILLAR_PULL") then
     return "CLAW_RAKE", 0.86, 0.44
   elseif isImp and impSk == "SALVO_FIRE" then
     return "POINT_CAST", 0.48, 0.16
   elseif isImp and (impSk == "PLATE_WHIRL" or impSk == "SIPHON_BURST") then
     return "CHANNEL", 0.92, 0.12
+  elseif st == "SWEEPING_CLAW" then
+    local atkRight = ((e.sweepHand or 1) >= 0)
+    if (atkRight and not isLeft) or (not atkRight and isLeft) then
+      return "CLAW_RAKE", 0.96, 0.34
+    end
+    return "DORSAL", 0.56, 0.34
+  elseif st == "WINDUP_SWEEP" then
+    local atkRight = ((e.sweepHand or 1) >= 0)
+    if (atkRight and not isLeft) or (not atkRight and isLeft) then
+      return "CLAW_RAKE", 0.88, 0.56
+    end
+    return "DORSAL", 0.54, 0.36
   elseif st == "WINDUP_SLAM" or st == "WINDUP_SLAM_FOLLOWUP" then
     local atkRight = ((-(e.impactHand or 1)) >= 0)
     if (atkRight and not isLeft) or (not atkRight and isLeft) then
