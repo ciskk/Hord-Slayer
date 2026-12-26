@@ -1046,8 +1046,8 @@ local function runBossBarkRedesignAndTimingUnitTest()
       cinematic = { isCinematic = false, returningToPlayer = false, letterboxProgress = 0 }
     }
 
-    -- 1. All 4 bosses: SPAWN bark must wait for SPAWN_INTRO + titleTimer + camera cinematic to fully finish
-    for bossId = 1, 4 do
+    -- 1. All 5 bosses: SPAWN bark must wait for SPAWN_INTRO + titleTimer + camera cinematic to fully finish
+    for bossId = 1, 5 do
       local w = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
       local p = { x = 0, y = 0, hp = 200, maxHp = 200, radius = 14, iFrames = 0, bossIFrames = 0 }
       mockCam.cinematic.isCinematic = false
@@ -1085,7 +1085,7 @@ local function runBossBarkRedesignAndTimingUnitTest()
     end
 
     -- 2. Phase 2 / Phase 3 transitions: no premature 50% enrage bark; hide active bark & queue ENRAGE during cinematics
-    for bossId = 1, 4 do
+    for bossId = 1, 5 do
       local w = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
       local p = { x = 0, y = 0, hp = 200, maxHp = 200, radius = 14, iFrames = 0, bossIFrames = 0 }
       mockCam.cinematic.isCinematic = false
@@ -1111,7 +1111,7 @@ local function runBossBarkRedesignAndTimingUnitTest()
       assert(w.activeBark == nil and w.pendingBark ~= nil and w.pendingBark.eventType == "ENRAGE",
         "Boss " .. bossId .. " did not hide old bark / queue ENRAGE during phaseCinematic")
 
-      local transState = (bossId == 2) and "OVERHEAT_TRANSITION" or ((bossId == 4) and "PHASE_TRANSITION" or "ENRAGE_TRANSITION")
+      local transState = (bossId == 2) and "OVERHEAT_TRANSITION" or ((bossId == 4 or bossId == 5) and "PHASE_TRANSITION" or "ENRAGE_TRANSITION")
       w.phaseCinematic = nil
       b.actionState = transState
       barks.update(w, 0.016, mockCam, nil)
@@ -1138,7 +1138,7 @@ local function runBossBarkRedesignAndTimingUnitTest()
     vg.reset()
     vg.push()
     vg.setAlpha(0.75)
-    for _, ev in ipairs({ { 1, "SPAWN" }, { 2, "ENRAGE" }, { 3, "DEFEAT" }, { 4, "SPAWN" }, { "CHAOS_HERALD", "MINIBOSS" } }) do
+    for _, ev in ipairs({ { 1, "SPAWN" }, { 2, "ENRAGE" }, { 3, "DEFEAT" }, { 4, "SPAWN" }, { 5, "SPAWN" }, { 5, "ENRAGE" }, { "CHAOS_HERALD", "MINIBOSS" } }) do
       barks.trigger(wDraw, ev[1], ev[2], nil, mockCam)
       barks.update(wDraw, 0.5, mockCam, nil)
       barks.draw(wDraw, fonts, 1280, false, 720, mockCam)
@@ -2085,7 +2085,7 @@ local function runUnitAssertions()
     -- 16 fluid archetypes & 46-creature classification into 7 blood groups
     assert(environment.getBloodVariantCount() == 16, "blood atlas should have 16 variants")
     local bt = function(k, o) local id = environment.resolveEnemyBloodType(k, o); return id end
-    assert(bt("STALKER") == 1 and bt("PLAGUE_APOTHECARY") == 1 and bt("MOBILE_HIVE") == 1, "PUTRID group mismatch")
+    assert(bt("STALKER") == 1 and bt("PLAGUE_APOTHECARY") == 1 and bt("MOBILE_HIVE") == 1 and bt("BOSS_5") == 1 and bt(nil, { bossId = 5 }) == 1, "PUTRID group mismatch")
     assert(bt("ZOMBIE") == 0 and bt("ZOMBIE_ALPHA") == 0 and bt("BAT") == 0 and bt("SHIELDED") == 0 and bt("BOSS_1") == 0, "CRIMSON group mismatch")
     assert(bt("TRAIL_CRAWLER") == 2 and bt("CRYPT_WEAVER") == 2 and bt("SPLITTER") == 2, "INSECT group mismatch")
     assert(bt("SHOOTER") == 3 and bt("GOLEM") == 3 and bt("ARTILLERY_MECH") == 3, "OIL group mismatch")
@@ -4271,20 +4271,20 @@ local function runUnitAssertions()
     vg.reset()
     vg.setAlpha(0.75)
 
-    -- 1. All 4 Boss Intro Banners at desktop (1280x720) and mobile (390x844)
+    -- 1. All 5 Boss Intro Banners at desktop (1280x720) and mobile (390x844)
     for _, dims in ipairs({ { 1280, 720 }, { 390, 844 } }) do
       local vw, vh = dims[1], dims[2]
-      for bid = 1, 4 do
+      for bid = 1, 5 do
         bossRegistry.drawBossTitleBanner({ bossId = bid, titleTimer = 120, titleMaxTimer = 180 }, fonts, vw, vh, 45)
       end
       bossRegistry.drawBossTitleBanner({ bossId = 4, actionState = "SPAWN_INTRO", introTimer = 168, introDuration = 560, titleTimer = 100, titleMaxTimer = 210 }, fonts, vw, vh, 45)
     end
 
-    -- 2. Boss Phase Cinematic sync & draw across bosses 1..4
-    for _, spec in ipairs({ { 1, 0.40 }, { 2, 0.55 }, { 3, 0.40 }, { 4, 0.68 } }) do
+    -- 2. Boss Phase Cinematic sync & draw across bosses 1..5
+    for _, spec in ipairs({ { 1, 0.40 }, { 2, 0.55 }, { 3, 0.40 }, { 4, 0.68 }, { 5, 0.45 } }) do
       local pcW = worldMod.new({ arenaTheme = "ABYSS", sandboxMode = true })
       local pD = { x = 0, y = 0, hp = 200, maxHp = 200, iFrames = 0, bossIFrames = 0 }
-      local bd = { bossId = spec[1], x = 0, y = 0, radius = 44, hp = math.floor(1000 * spec[2]), maxHp = 1000, actionState = "CHASE" }
+      local bd = { bossId = spec[1], x = 0, y = 0, radius = 44, hp = math.floor(1000 * spec[2]), maxHp = 1000, actionState = "CHASE", isSubmerged = false }
       pcW.currentBoss = bd
       local active = bossPhaseCinematic.update(pcW, pD, cam, 1.0, nil, combat, bossHazards)
       assert(active == true and pcW.phaseCinematic ~= nil and bd.phaseCinematic == pcW.phaseCinematic, "phaseCinematic failed to start for boss " .. spec[1])
@@ -4308,7 +4308,7 @@ local function runUnitAssertions()
 
     -- 4. Barks (SPAWN, ENRAGE, DEFEAT, MINIBOSS) desktop & mobile
     local bkW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
-    for _, ev in ipairs({ { 1, "SPAWN" }, { 1, "ENRAGE" }, { 3, "DEFEAT" }, { "CHAOS_HERALD", "MINIBOSS" } }) do
+    for _, ev in ipairs({ { 1, "SPAWN" }, { 1, "ENRAGE" }, { 3, "DEFEAT" }, { 5, "SPAWN" }, { 5, "ENRAGE" }, { "CHAOS_HERALD", "MINIBOSS" } }) do
       barks.trigger(bkW, ev[1], ev[2], nil)
       barks.update(bkW, 0.5)
       barks.draw(bkW, fonts, 1280, false)

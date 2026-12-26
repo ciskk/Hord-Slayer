@@ -35,7 +35,11 @@
     "fire_ready": 400,
     "void_ready": 400,
     "blood_ready": 400,
-    "alchemic_ready": 400
+    "alchemic_ready": 400,
+    "worm_burrow_rumble": 180,
+    "worm_breach_roar": 200,
+    "worm_bite_snap": 120,
+    "worm_quicksand_pull": 250
   },
   "sfxKeys": [
     "shoot",
@@ -101,6 +105,10 @@
     "altar_dissolve_barbarian",
     "altar_materialize_barbarian",
     "altar_dissolve_alchemist",
-    "altar_materialize_alchemist"
+    "altar_materialize_alchemist",
+    "worm_burrow_rumble",
+    "worm_breach_roar",
+    "worm_bite_snap",
+    "worm_quicksand_pull"
   ]
 }

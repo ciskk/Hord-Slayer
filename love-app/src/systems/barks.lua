@@ -22,7 +22,7 @@ local BOSS_QUOTES = {
     quotes = {
       "“A noite tem sede... e vosso sangue saciará meu trono.”",
       "“A NOITE ME PERTENCE! Rastejai sob minhas asas carmesins!”",
-      "“O Monólito... já sente vosso cheiro... a terra vos devorará...”",
+      "“As dunas já tremem... Apófis vos devorará vivos sob as areias...”",
     }
   },
   BOSS_2 = {
@@ -50,6 +50,15 @@ local BOSS_QUOTES = {
       "“Estrelas nascem para morrer. O vácuo é a única verdade eterna.”",
       "“TORNAI-VOS PÓ NO HORIZONTE DE EVENTOS!”",
       "“O Vácuo... jamais poderá... ser extinto...”",
+    }
+  },
+  BOSS_5 = {
+    name = "Apófis, o Devorador das Dunas",
+    color = { 212 / 255, 166 / 255, 86 / 255 },
+    quotes = {
+      "“O deserto respira sob vossos pés... e a fome das dunas despertou.”",
+      "“A CARAPAÇA SE ROMPE! A SERPENTE DO CAOS VOS CONSUMIRÁ!”",
+      "“As areias se calam... mas sob as cinzas, o Monólito desperta sua forja...”",
     }
   },
 }
@@ -143,7 +152,12 @@ local function activateBark(world, keyOrBossId, eventType, audioMod)
     maxTimer = 4.2,
   }
   if audioMod and audioMod.play and ev.sfx then
-    audioMod.play(ev.sfx)
+    local sfxKey = ev.sfx
+    if bossKey == "BOSS_5" then
+      if eventType == "SPAWN" then sfxKey = "worm_breach_roar"
+      elseif eventType == "ENRAGE" then sfxKey = "worm_bite_snap" end
+    end
+    audioMod.play(sfxKey)
   end
 end
 
@@ -208,6 +222,7 @@ local function inferBossKey(bark)
     if sc[1] > 0.80 and sc[2] >= 0.40 and sc[2] <= 0.60 and sc[3] < 0.30 then return "BOSS_2" end
     if sc[1] < 0.15 and sc[2] > 0.70 and sc[3] > 0.70 then return "BOSS_3" end
     if sc[3] > 0.85 and sc[1] > 0.50 then return "BOSS_4" end
+    if sc[1] > 0.75 and sc[2] > 0.58 and sc[3] > 0.25 and sc[3] < 0.45 then return "BOSS_5" end
   end
   return "MINIBOSS"
 end
@@ -483,6 +498,189 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
     vg.setFillColor(245 / 255, 240 / 255, 1, 1)
     drawDiamond(0, 0, 1.8 + pulse * 0.8, irisH)
     vg.fill()
+
+  elseif bossKey == "BOSS_5" then
+    if not isEnrage then
+      -- Fase 1: Leviatã Couraçado (blind sandstone dome + embedded spear pennant + 4 radial jaw plates)
+      local flutter = sin(animT * 6.5) * 1.6
+      -- Rear armored collar segment
+      vg.setFillColor("#6e5331")
+      vg.beginPath()
+      vg.moveTo(-13.5, 4); vg.quadraticCurveTo(-15.5, -9, -4, -13)
+      vg.lineTo(9, -11.5); vg.quadraticCurveTo(14.5, -3, 13.5, 7)
+      vg.lineTo(0, 13.5); vg.closePath(); vg.fill()
+      vg.setStrokeColor("#1a120a"); vg.setLineWidth(1.4); vg.stroke()
+
+      -- Embedded broken spear shaft & fluttering crimson pennant on right shoulder
+      vg.setStrokeColor("#593a22"); vg.setLineWidth(1.6)
+      vg.beginPath(); vg.moveTo(6.5, -8.5); vg.lineTo(13.5, -18.5); vg.stroke()
+      vg.setFillColor("#9e222b")
+      vg.beginPath()
+      vg.moveTo(12.2, -16.8); vg.quadraticCurveTo(17.5, -15.5 + flutter * 0.5, 19.8, -11.5 + flutter)
+      vg.lineTo(14.5, -11.8 + flutter * 0.4); vg.closePath(); vg.fill()
+      vg.setStrokeColor("#1a120a"); vg.setLineWidth(0.9); vg.stroke()
+
+      -- Blind sandstone-bone dome (lit left, shaded right, no eyes)
+      vg.setFillColor("#d8c298")
+      vg.beginPath()
+      vg.moveTo(0, -14.5); vg.quadraticCurveTo(-12.5, -12.5, -14.0, 0.5)
+      vg.quadraticCurveTo(-12.0, 11.5, 0, 13.5); vg.closePath(); vg.fill()
+      vg.setFillColor("#8c6d43")
+      vg.beginPath()
+      vg.moveTo(0, -14.5); vg.quadraticCurveTo(12.5, -12.5, 14.0, 0.5)
+      vg.quadraticCurveTo(12.0, 11.5, 0, 13.5); vg.closePath(); vg.fill()
+      vg.beginPath()
+      vg.moveTo(0, -14.5); vg.quadraticCurveTo(12.5, -12.5, 14.0, 0.5)
+      vg.quadraticCurveTo(12.0, 11.5, 0, 13.5)
+      vg.quadraticCurveTo(-12.0, 11.5, -14.0, 0.5)
+      vg.quadraticCurveTo(-12.5, -12.5, 0, -14.5); vg.closePath()
+      vg.setStrokeColor("#1a120a"); vg.setLineWidth(1.6); vg.stroke()
+
+      -- Overlapping chisel-carved dorsal armor seams
+      vg.setStrokeColor("#594123"); vg.setLineWidth(1.0)
+      vg.beginPath()
+      vg.moveTo(-10.5, -7.8); vg.quadraticCurveTo(0, -11.2, 10.5, -7.8)
+      vg.moveTo(-12.0, -3.0); vg.quadraticCurveTo(0, -6.2, 12.0, -3.0)
+      vg.moveTo(0, -14.2); vg.lineTo(0, -6.0)
+      vg.stroke()
+
+      -- Abyssal mouth cavity
+      local mR = 4.2 + speak * 2.2
+      vg.setFillColor("#260c0f")
+      vg.fillCircle(0, 2.2, mR + 1.8, 16)
+      vg.setStrokeColor("#54181e"); vg.setLineWidth(1.3); vg.strokeCircle(0, 2.2, mR + 0.5, 14)
+
+      -- Inner fangs around cavity
+      vg.setFillColor("#f4ead4")
+      for k = 0, 5 do
+        local ang = (k / 6) * TAU + 0.25
+        local bx1 = cos(ang - 0.16) * (mR + 1.4)
+        local by1 = 2.2 + sin(ang - 0.16) * (mR + 1.4)
+        local bx2 = cos(ang + 0.16) * (mR + 1.4)
+        local by2 = 2.2 + sin(ang + 0.16) * (mR + 1.4)
+        local tx = cos(ang) * (mR - 1.8)
+        local ty = 2.2 + sin(ang) * (mR - 1.8)
+        vg.beginPath(); vg.moveTo(bx1, by1); vg.lineTo(tx, ty); vg.lineTo(bx2, by2); vg.closePath(); vg.fill()
+      end
+
+      -- 4 radial articulating jaw plates
+      local openOff = 1.6 + speak * 3.8
+      for k = 0, 3 do
+        local ang = k * (PI * 0.5) - PI * 0.5
+        local dx, dy = cos(ang), sin(ang)
+        local px, py = -dy, dx
+        local baseD = 3.8 + openOff * 0.72
+        local tipD = 11.4 + openOff * 0.92
+        vg.beginPath()
+        vg.moveTo(dx * baseD + px * 3.4, 2.2 + dy * baseD + py * 3.4)
+        vg.quadraticCurveTo(dx * ((baseD + tipD) * 0.55) + px * 2.5, 2.2 + dy * ((baseD + tipD) * 0.55) + py * 2.5, dx * tipD, 2.2 + dy * tipD)
+        vg.quadraticCurveTo(dx * ((baseD + tipD) * 0.55) - px * 2.5, 2.2 + dy * ((baseD + tipD) * 0.55) - py * 2.5, dx * baseD - px * 3.4, 2.2 + dy * baseD - py * 3.4)
+        vg.closePath()
+        vg.setFillColor((k == 0 or k == 3) and "#efe2c4" or "#c8ad7f"); vg.fill()
+        vg.setStrokeColor("#1a120a"); vg.setLineWidth(1.25); vg.stroke()
+      end
+    else
+      -- Fase 2: Apófis, a Serpente do Caos (flared bony cobra hood + 6 acid-gold eyes + 4 hooked jaws + chelicerae)
+      local flare = 1.0 + speak * 0.08 + pulse * 0.04
+      -- Flared abyssal-chitin cobra hood
+      vg.setFillColor("#1f1419")
+      vg.beginPath()
+      vg.moveTo(0, -15.5)
+      vg.quadraticCurveTo(-18.5 * flare, -11.5, -17.5 * flare, 4.5)
+      vg.quadraticCurveTo(-12.5, 13.5, 0, 14.5)
+      vg.quadraticCurveTo(12.5, 13.5, 17.5 * flare, 4.5)
+      vg.quadraticCurveTo(18.5 * flare, -11.5, 0, -15.5)
+      vg.closePath(); vg.fill()
+      vg.setStrokeColor("#0b0608"); vg.setLineWidth(1.6); vg.stroke()
+
+      -- Pale bone hood ribs + pulsing acid-gold bile veins
+      vg.setStrokeColor("#dfd0af"); vg.setLineWidth(1.3)
+      vg.beginPath()
+      vg.moveTo(-4.5, -10.5); vg.quadraticCurveTo(-14.5 * flare, -5.5, -13.5 * flare, 5.2)
+      vg.moveTo(4.5, -10.5);  vg.quadraticCurveTo(14.5 * flare, -5.5, 13.5 * flare, 5.2)
+      vg.moveTo(-5.8, -5.0);  vg.quadraticCurveTo(-12.8 * flare, 0.5, -10.0, 9.8)
+      vg.moveTo(5.8, -5.0);   vg.quadraticCurveTo(12.8 * flare, 0.5, 10.0, 9.8)
+      vg.stroke()
+
+      vg.setStrokeColor(200/255, 245/255, 96/255, 0.55 + pulse * 0.40); vg.setLineWidth(0.9)
+      vg.beginPath()
+      vg.moveTo(-6.2, -8.5); vg.quadraticCurveTo(-12.2 * flare, -2.5, -11.8 * flare, 6.2)
+      vg.moveTo(6.2, -8.5);  vg.quadraticCurveTo(12.2 * flare, -2.5, 11.8 * flare, 6.2)
+      vg.stroke()
+
+      -- Curved temporal horns
+      for _, side in ipairs({ -1, 1 }) do
+        vg.beginPath()
+        vg.moveTo(side * 5.2, -11.0)
+        vg.quadraticCurveTo(side * 12.2, -17.5, side * 14.2, -13.0)
+        vg.quadraticCurveTo(side * 9.8, -12.2, side * 6.8, -8.0)
+        vg.closePath()
+        vg.setFillColor("#dfd0af"); vg.fill()
+        vg.setStrokeColor("#130a0e"); vg.setLineWidth(1.0); vg.stroke()
+      end
+
+      -- Narrow viper skull (lit left, dark right)
+      vg.setFillColor("#2c1b22")
+      vg.beginPath()
+      vg.moveTo(0, -14.2); vg.lineTo(-7.8, -6.5); vg.lineTo(-6.8, 3.8); vg.lineTo(0, 7.6); vg.closePath(); vg.fill()
+      vg.setFillColor("#130a0e")
+      vg.beginPath()
+      vg.moveTo(0, -14.2); vg.lineTo(7.8, -6.5); vg.lineTo(6.8, 3.8); vg.lineTo(0, 7.6); vg.closePath(); vg.fill()
+      vg.beginPath()
+      vg.moveTo(0, -14.2); vg.lineTo(7.8, -6.5); vg.lineTo(6.8, 3.8); vg.lineTo(0, 7.6)
+      vg.lineTo(-6.8, 3.8); vg.lineTo(-7.8, -6.5); vg.closePath()
+      vg.setStrokeColor("#dfd0af"); vg.setLineWidth(0.95); vg.stroke()
+
+      -- Dorsal bone ridge
+      vg.setStrokeColor(200/255, 245/255, 96/255, 0.72 + pulse * 0.25); vg.setLineWidth(1.1)
+      vg.beginPath(); vg.moveTo(0, -13.6); vg.lineTo(0, -3.5); vg.stroke()
+
+      -- 6 acid-gold viper eyes (3 slanted V pairs)
+      local eyes = {
+        { -2.7, -2.8, 1.85 }, { 2.7, -2.8, 1.85 },
+        { -5.0, -5.2, 1.45 }, { 5.0, -5.2, 1.45 },
+        { -6.5, -7.8, 1.15 }, { 6.5, -7.8, 1.15 },
+      }
+      for i = 1, 6 do
+        local ex, ey, er = eyes[i][1], eyes[i][2], eyes[i][3]
+        vg.setFillColor(200/255, 245/255, 96/255, 0.85 + pulse * 0.15)
+        vg.fillCircle(ex, ey, er, 10)
+        vg.setFillColor("#fffde0")
+        vg.fillCircle(ex - er * 0.25, ey - er * 0.25, er * 0.42, 8)
+      end
+
+      -- Abyssal throat & 2 dripping bile chelicerae
+      local jOpen = 1.6 + speak * 3.8
+      vg.setFillColor("#1a090e")
+      vg.fillCircle(0, 6.2 + jOpen * 0.25, 4.4 + jOpen * 0.35, 14)
+
+      for _, side in ipairs({ -1, 1 }) do
+        local tipY = 8.4 + jOpen * 0.55
+        vg.setFillColor("#dfd0af")
+        vg.beginPath()
+        vg.moveTo(side * 1.4, 4.2); vg.lineTo(side * 3.2, 4.8); vg.lineTo(side * 2.0, tipY); vg.closePath(); vg.fill()
+        vg.setFillColor(200/255, 245/255, 96/255, 0.95)
+        vg.fillCircle(side * 2.0, tipY + 0.8 + (pulse * 0.9), 1.05, 8)
+
+        -- Outer upper hooked jaw
+        vg.beginPath()
+        vg.moveTo(side * 4.2, 3.2)
+        vg.quadraticCurveTo(side * (9.5 + jOpen * 0.8), 6.2, side * (8.2 + jOpen * 0.65), 11.8 + jOpen * 0.35)
+        vg.quadraticCurveTo(side * (5.6 + jOpen * 0.45), 9.0, side * 3.4, 5.4)
+        vg.closePath()
+        vg.setFillColor("#f0e4c8"); vg.fill()
+        vg.setStrokeColor("#0b0608"); vg.setLineWidth(1.1); vg.stroke()
+
+        -- Outer lower hooked jaw
+        vg.beginPath()
+        vg.moveTo(side * 2.6, 6.6 + jOpen * 0.4)
+        vg.quadraticCurveTo(side * (5.8 + jOpen * 0.4), 10.6 + jOpen * 0.6, side * (4.0 + jOpen * 0.25), 13.8 + jOpen * 0.55)
+        vg.quadraticCurveTo(side * 2.2, 11.2 + jOpen * 0.45, side * 1.6, 7.6 + jOpen * 0.4)
+        vg.closePath()
+        vg.setFillColor("#c9b896"); vg.fill()
+        vg.setStrokeColor("#0b0608"); vg.setLineWidth(1.0); vg.stroke()
+      end
+    end
 
   else
     -- Miniboss: forged skull with glowing amber eyes

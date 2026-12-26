@@ -552,7 +552,7 @@ local function spawnBroodJuveniles(world, player, e, combat, audioMod)
   end
   if spawned > 0 then
     if world.grid and world.enemies then world.grid:rebuild(world.enemies) end
-    if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.72, { pitch = 1.18 }) end
+    if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.74, { pitch = 1.20 }) end
   end
   return spawned
 end
@@ -746,7 +746,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     e.isTargetable = false
     e.isSubmerged = false
     clearCrestTrail(e)
-    if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.80, { pitch = 0.78 }) end
+    if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.86, { pitch = 0.90 }) end
 
   elseif sk == "DUNE_LEAP" then
     e.actionState = "LEAP_WINDUP"
@@ -780,7 +780,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
       isPhase2 = isP2,
       morph = e.morphProgress or 0,
     })
-    if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.72, { pitch = 0.90 }) end
+    if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.74, { pitch = 1.06 }) end
 
   elseif sk == "SERPENT_COIL_DASH" then
     e.actionState = "COIL_DASH_WINDUP"
@@ -831,7 +831,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
       progress = 0, breakProgress = 0,
       isPhase2 = isP2, windup = true,
     }
-    if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.82, { pitch = 0.70 }) end
+    if audioMod and audioMod.play then audioMod.play("worm_quicksand_pull", 0.86, { pitch = 0.94 }) end
 
   elseif sk == "BROOD_SPAWN" then
     e.actionState = "BROOD_SPAWN"
@@ -842,7 +842,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     e.isTargetable = true
     e.isSubmerged = false
     e.jawOpen = 0.82
-    if audioMod and audioMod.play then audioMod.play("barbarian_roar", 0.76, { pitch = 0.92 }) end
+    if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.76, { pitch = 1.10 }) end
 
   elseif sk == "DESERT_CATACLYSM" then
     e.actionState = "CATACLYSM_WINDUP"
@@ -872,8 +872,8 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     e.jawOpen = 0.92
     clearCrestTrail(e)
     if audioMod and audioMod.play then
-      audioMod.play("barbarian_roar", 0.92, { pitch = 0.68 })
-      audioMod.play("boss", 0.86, { pitch = 0.80 })
+      audioMod.play("worm_breach_roar", 0.96, { pitch = 0.76 })
+      audioMod.play("worm_burrow_rumble", 0.84, { pitch = 0.72 })
     end
 
   else -- ACID_BILE_BARRAGE
@@ -998,7 +998,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if wasSub then M.seedBodyBehindHead(e, 18) end
     if audioMod and audioMod.play then
       audioMod.play("shatter", 0.96, { pitch = 0.72 })
-      audioMod.play("boss", 0.88, { pitch = 0.76 })
+      audioMod.play("worm_breach_roar", 0.88, { pitch = 0.70 })
     end
     if cam and cam.triggerShake then cam.triggerShake(18) end
     if combat and combat.addHitParticles then
@@ -1089,7 +1089,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
     if act == 1 and not e.introBeat1 then
       e.introBeat1 = true
-      if hasAudio then audioMod.play("altar_stone_thud", 0.85, { pitch = 0.72 }) end
+      if hasAudio then audioMod.play("worm_burrow_rumble", 0.88, { pitch = 0.85 }) end
       if cam and cam.triggerShake then cam.triggerShake(4.5) end
     end
     if act == 2 and not e.introBeat2 then
@@ -1097,7 +1097,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.isSubmerged = false
       if hasAudio then
         audioMod.play("shatter", 0.86, { pitch = 0.80 })
-        audioMod.play("boss", 0.80, { pitch = 0.90 })
+        audioMod.play("worm_breach_roar", 0.86, { pitch = 0.94 })
       end
       if cam and cam.triggerShake then cam.triggerShake(13) end
       if hasParticles then
@@ -1114,8 +1114,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if p >= 0.64 and not e.introBeat3 then
       e.introBeat3 = true
       if hasAudio then
-        audioMod.play("barbarian_roar", 0.88, { pitch = 0.74 })
-        audioMod.play("boss", 0.72, { pitch = 0.84 })
+        audioMod.play("worm_breach_roar", 0.96, { pitch = 0.82 })
       end
       if cam and cam.triggerShake then cam.triggerShake(17) end
       if bossHazards and bossHazards.addShockwave then
@@ -1128,7 +1127,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
     if act == 4 and not e.introBeat4 then
       e.introBeat4 = true
-      if hasAudio then audioMod.play("altar_stone_thud", 0.68, { pitch = 0.95 }) end
+      if hasAudio then audioMod.play("worm_burrow_rumble", 0.68, { pitch = 1.05 }) end
     end
 
     if e.introTimer <= 0 then
@@ -1188,7 +1187,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     clearDelayedActions(e)
     if audioMod and audioMod.play then
       audioMod.play("shatter", 0.96, { pitch = 0.78 })
-      audioMod.play("boss", 0.85, { pitch = 1.05 })
+      audioMod.play("worm_breach_roar", 0.95, { pitch = 0.92 })
     end
     if cam and cam.triggerShake then cam.triggerShake(18) end
     if combat and combat.addHitParticles then
@@ -1250,7 +1249,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.craterA.targetOpen = 0
       clearCrestTrail(e)
       pushCrestTrail(e, dt60)
-      if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.65, { pitch = 0.68 }) end
+      if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.72, { pitch = 0.78 }) end
     end
 
   elseif st == "BURROW_CHASE" then
@@ -1284,7 +1283,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         isPhase2 = isP2,
         morph = e.morphProgress or 0,
       })
-      if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.72, { pitch = 0.75 }) end
+      if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.78, { pitch = 1.02 }) end
     end
 
   elseif st == "BREACH_WINDUP" then
@@ -1334,7 +1333,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       clearCrestTrail(e)
       applyTowerPose(e, e.x, e.y, e.facing, 0.15, 0, fc)
       if audioMod and audioMod.play then
-        audioMod.play("boss", 0.90, { pitch = 0.88 })
+        audioMod.play("worm_breach_roar", 0.92, { pitch = 0.94 })
         audioMod.play("shatter", 0.72, { pitch = 0.82 })
       end
       if cam and cam.triggerShake then cam.triggerShake(13) end
@@ -1436,7 +1435,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.isTargetable = false
       e.isSubmerged = false
       e.jawOpen = 0.0
-      if audioMod and audioMod.play then audioMod.play("boss", 0.78, { pitch = 1.12 }) end
+      if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.72, { pitch = 1.15 }) end
     end
 
   elseif st == "DUNE_LEAP" then
@@ -1479,8 +1478,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       removeSandTelegraphs(world, e, "SAND_LEAP_LAND")
       local lx, ly = e.leapLandX, e.leapLandY
       if audioMod and audioMod.play then
-        audioMod.play("altar_stone_thud", 0.96, { pitch = 0.74 })
-        audioMod.play("boss", 0.82, { pitch = 0.92 })
+        audioMod.play("altar_stone_thud", 0.94, { pitch = 0.74 })
+        audioMod.play("worm_bite_snap", 0.86, { pitch = 0.86 })
       end
       if cam and cam.triggerShake then cam.triggerShake(16) end
       if bossHazards and bossHazards.addShockwave then
@@ -1537,7 +1536,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.maxActionTimer = e.actionTimer
       e.coilDashHit = false
       e.jawOpen = 0.80
-      if audioMod and audioMod.play then audioMod.play("boss", 0.72, { pitch = 1.18 }) end
+      if audioMod and audioMod.play then audioMod.play("worm_bite_snap", 0.78, { pitch = 1.08 }) end
     end
 
   elseif st == "SERPENT_COIL_DASH" then
@@ -1617,6 +1616,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.actionTimer = isP2 and 30 or 38
       e.maxActionTimer = e.actionTimer
       e.coilDashHit = false
+      if audioMod and audioMod.play then audioMod.play("worm_bite_snap", 0.78, { pitch = 1.08 }) end
     end
 
   elseif st == "BILE_WINDUP" then
@@ -1693,7 +1693,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.quicksandMaw.timer = 189
         e.quicksandMaw.maxTimer = 189
       end
-      if audioMod and audioMod.play then audioMod.play("boss", 0.78, { pitch = 0.76 }) end
+      if audioMod and audioMod.play then audioMod.play("worm_quicksand_pull", 0.90, { pitch = 1.02 }) end
     end
 
   elseif st == "QUICKSAND_MAW" then
@@ -1760,8 +1760,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.quicksandMaw = nil
       e.jawOpen = 0.06
       if audioMod and audioMod.play then
-        audioMod.play("boss", 0.92, { pitch = 0.84 })
-        audioMod.play("altar_stone_thud", 0.88, { pitch = 0.72 })
+        audioMod.play("worm_bite_snap", 0.96, { pitch = 0.84 })
+        audioMod.play("altar_stone_thud", 0.82, { pitch = 0.72 })
       end
       if cam and cam.triggerShake then cam.triggerShake(15) end
       if bossHazards and bossHazards.addShockwave then
@@ -1882,8 +1882,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       clearCrestTrail(e)
       applyTowerPose(e, e.x, e.y, e.facing, 0.25, 0, fc)
       if audioMod and audioMod.play then
-        audioMod.play("boss", 0.92, { pitch = 0.94 })
-        audioMod.play("shatter", 0.78, { pitch = 0.86 })
+        audioMod.play("worm_breach_roar", 0.92, { pitch = 1.02 })
+        audioMod.play("shatter", 0.76, { pitch = 0.86 })
       end
       if cam and cam.triggerShake then cam.triggerShake(14) end
       if combat and combat.addHitParticles then
@@ -1970,7 +1970,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           type = "SAND_LEAP_LAND", x = cx, y = cy + 10, radius = 112,
           timer = 46, maxTimer = 46, damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
         })
-        if audioMod and audioMod.play then audioMod.play("boss", 0.85, { pitch = 1.12 }) end
+        if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.80, { pitch = 1.14 }) end
       end
     end
 
@@ -2004,8 +2004,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       removeSandTelegraphs(world, e, "SAND_LEAP_LAND")
       local lx, ly = e.leapLandX, e.leapLandY
       if audioMod and audioMod.play then
-        audioMod.play("altar_stone_thud", 0.98, { pitch = 0.70 })
-        audioMod.play("boss", 0.88, { pitch = 0.86 })
+        audioMod.play("altar_stone_thud", 0.96, { pitch = 0.70 })
+        audioMod.play("worm_bite_snap", 0.90, { pitch = 0.80 })
       end
       if cam and cam.triggerShake then cam.triggerShake(18) end
       if bossHazards and bossHazards.addShockwave then
@@ -2285,9 +2285,33 @@ function M.runUnitTest()
   for i = 1, #w.acidPuddles do if w.acidPuddles[i].isApophisBile then hasBilePuddle = true end end
   assert(hasBilePuddle, "BILE_LOB must create isApophisBile puddle")
 
-  -- Phase 2 Transition (<50% HP)
-  resetCluster(); b.hp = floor(b.maxHp * 0.42); b.hasTransitionedP2 = false; b.phase = 1; b.morphProgress = 0
-  stepFrames(90)
+  -- Phase 2 Transition (<50% HP) gated through bossPhaseCinematic (Ecdise Profana)
+  assert(bossPhaseCinematic.hasSequence and bossPhaseCinematic.hasSequence(5) == true, "bossPhaseCinematic.hasSequence(5) must be true")
+  mockCam.cinematic = { isCinematic = false, returningToPlayer = false, letterboxProgress = 0 }
+  mockCam.setZoom = function(z) mockCam.zoom = z end
+  mockCam.resetZoom = function() mockCam.zoom = mockCam.baseZoom or 1.0 end
+
+  resetCluster(); b.hp = floor(b.maxHp * 0.42); b.hasTransitionedP2 = false; b.phase = 1; b.morphProgress = 0; b.cinematicCompletedPhase = 1
+  w.currentBoss = b; w.bossMode = true; w.phaseCinematic = nil; b.phaseCinematic = nil
+  -- Must NOT trigger phaseCinematic while submerged
+  b.isSubmerged = true
+  assert(bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards) == false and w.phaseCinematic == nil,
+    "phaseCinematic must not start while Apophis is submerged")
+  -- Must wait in P1 while surfaced until cinematicCompletedPhase >= 2
+  b.isSubmerged = false
+  stepFrames(5)
+  assert(b.phase == 1 and b.hasTransitionedP2 == false, "Apophis P2 must wait for bossPhaseCinematic completion")
+  -- Run full Ecdise Profana slow-mo cinematic (~165f)
+  assert(bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards) == true and w.phaseCinematic ~= nil,
+    "bossPhaseCinematic must start for surfaced Apophis <50% HP")
+  local sawMidMorph = false
+  for _ = 1, 180 do
+    local pcAct = bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards)
+    if (b.transformationProgress or 0) > 0.2 and (b.transformationProgress or 0) < 0.9 then sawMidMorph = true end
+    if not pcAct then break end
+  end
+  assert(sawMidMorph and b.cinematicCompletedPhase == 2 and w.phaseCinematic == nil, "Ecdise Profana cinematic must advance morph and finalize")
+  stepFrames(50)
   assert(b.phase == 2 and b.hasTransitionedP2 == true and b.isEnraged == true and b.morphProgress >= 0.99, "P2 Ecdise transition failed")
 
   -- Attack 1 P2: chain breach miss (player dodges after sand lock) -> STAGGERED_EXPOSED
@@ -2485,6 +2509,57 @@ function M.runUnitTest()
   assert(w.bossesDefeatedThisRun[5] == true, "bossesDefeatedThisRun[5] must be recorded")
   waves.update(w, mockWorldMod, spawner, p, 1.0, nil, mockCam)
   assert(w.bossMode == false and w.waitingForBossChest == true and #w.chests >= 1, "waves.update must spawn Boss chest after Apophis death")
+
+  -- 13. Phase 5: Audio (75 WAVs), bloodPuddles, bossBanners, hud.drawBossBar ([SUBMERSO]/[EXPOSTO +35%]), barks & 4-lang i18n
+  local audioMod = require("src.core.audio")
+  local bloodPuddles = require("src.render.environment.bloodPuddles")
+  local bossBanners = require("src.render.bosses.bossBanners")
+  local hudMod = require("src.ui.hud")
+  local barksMod = require("src.systems.barks")
+  local i18nMod = require("src.core.i18n")
+  local vgMod = require("src.render.vg")
+  local jsonMod = require("src.core.json")
+
+  assert(audioMod.getLoadedCount() >= 75, "audio must preload >= 75 WAVs (got " .. tostring(audioMod.getLoadedCount()) .. ")")
+  local cdRaw = love.filesystem.read("assets/data/sfx_cooldowns.json")
+  local cdData = jsonMod.decode(cdRaw)
+  for _, sk in ipairs({ "worm_burrow_rumble", "worm_breach_roar", "worm_bite_snap", "worm_quicksand_pull" }) do
+    assert(cdData.cooldowns[sk] ~= nil, "Missing cooldown for " .. sk)
+    audioMod.play(sk, 0.0, { noJitter = true })
+  end
+
+  assert(bloodPuddles.resolveEnemyBloodType("BOSS_5") == bloodPuddles.TYPES.PUTRID, "BOSS_5 blood type must be PUTRID")
+  assert(bloodPuddles.resolveEnemyBloodType(nil, { bossId = 5 }) == bloodPuddles.TYPES.PUTRID, "bossId=5 blood type must be PUTRID")
+
+  vgMod.reset(); vgMod.push(); vgMod.setAlpha(0.80)
+  for _, dims in ipairs({ { 1280, 720, "desktop" }, { 390, 844, "portrait" } }) do
+    local vw, vh, mode = dims[1], dims[2], dims[3]
+    bossBanners.drawBossTitleBanner({ bossId = 5, titleTimer = 120, titleMaxTimer = 180 }, vw, vh, 45)
+    local hudW = { bossMode = true, bossHpGhost = 62000 }
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 48000, maxHp = 62000, isSubmerged = false }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 48000, maxHp = 62000, isSubmerged = true, actionState = "BURROW_CHASE" }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 24000, maxHp = 62000, isEnraged = true, isExposed = true, damageTakenMult = 1.35 }, mode, { t = 1 })
+    local bw = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+    mockCam.cinematic.isCinematic = false; mockCam.cinematic.returningToPlayer = false; mockCam.cinematic.letterboxProgress = 0
+    for _, ev in ipairs({ "SPAWN", "ENRAGE", "DEFEAT" }) do
+      barksMod.trigger(bw, 5, ev, nil, mockCam)
+      barksMod.update(bw, 0.5, mockCam, nil)
+      barksMod.draw(bw, nil, vw, mode == "portrait", vh, mockCam)
+    end
+  end
+  local txp, typ = vgMod.transformPoint(10, 20)
+  assert(abs(vgMod.getAlpha() - 0.80) < 1e-4 and abs(txp - 10) < 1e-4 and abs(typ - 20) < 1e-4, "vg unbalanced after Phase 5 UI draw tests")
+  vgMod.pop(); vgMod.reset()
+
+  local prevLang = i18nMod.getLanguage and i18nMod.getLanguage() or "pt-BR"
+  for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
+    i18nMod.setLanguage(lang)
+    for _, k in ipairs({ "match.canvas.sandworm", "match.canvas.sandwormSub", "match.phase.ecdysis", "creatures.BOSS_5.name", "creatures.BOSS_5.quotes.0", "creatures.BOSS_5.quotes.1", "creatures.BOSS_5.quotes.2", "creatures.BOSS_1.quotes.2" }) do
+      local v = i18nMod.t(k)
+      assert(v and v ~= k and #v > 0, "Missing i18n key " .. k .. " in " .. lang)
+    end
+  end
+  i18nMod.setLanguage(prevLang)
 
   playerMod.reset("KNIGHT")
   return true

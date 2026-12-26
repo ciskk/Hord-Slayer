@@ -1,6 +1,6 @@
 -- GPU-accelerated multi-material fluid puddle pool & physical 10-second lifecycle renderer.
 -- Bakes a 16-variant (4x4 = 512x512) RGBA8 fluid atlas once via GLSL -> ImageData -> Image (survives Android context loss).
--- Classifies all 46 creatures (25 horde, VAMPIRE_GARGOYLE per-skin, 16 minibosses, 4 bosses) into 7 blood/fluid groups,
+-- Classifies all 47 creatures (25 horde, VAMPIRE_GARGOYLE per-skin, 16 minibosses, 5 bosses) into 7 blood/fluid groups,
 -- all auto-batched into 1 single GPU draw call.
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
@@ -40,7 +40,7 @@ local TYPES = {
 }
 M.TYPES = TYPES
 
--- Complete classification of all 46 creatures: { typeId, shadeMin, shadeMax, preferredArchetype? }
+-- Complete classification of all 47 creatures: { typeId, shadeMin, shadeMax, preferredArchetype? }
 -- Archetypes: 0 = Coalesced Pool (0..3), 1 = Directional Spray (4..7), 2 = Fractured Cluster (8..11), 3 = Viscous Clot (12..15)
 local ENEMY_BLOOD_MAP = {
   -- 0. CRIMSON — Sangue Carmesim Vivo / Humano / Vampírico
@@ -63,6 +63,7 @@ local ENEMY_BLOOD_MAP = {
   STALKER          = { TYPES.PUTRID,  0.20, 0.95, 3   },
   PLAGUE_APOTHECARY= { TYPES.PUTRID,  0.00, 0.65, nil },
   MOBILE_HIVE      = { TYPES.PUTRID,  0.05, 0.85, 2   },
+  BOSS_5           = { TYPES.PUTRID,  0.15, 0.90, 0   },
 
   -- 2. INSECT — Hemolinfa / Icor Venenoso (sub-tom esmeralda vs ciano-turquesa)
   TRAIL_CRAWLER    = { TYPES.INSECT,  0.05, 0.42, 3   },
@@ -109,6 +110,7 @@ local BOSS_KEY_BY_ID = {
   [2] = "BOSS_2",
   [3] = "BOSS_3",
   [4] = "BOSS_4",
+  [5] = "BOSS_5",
 }
 
 local bloodSplats = {}

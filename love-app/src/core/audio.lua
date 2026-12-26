@@ -1,4 +1,4 @@
--- Preloaded static SFX voice pool (71 WAVs) + throttling + OpenAL lowpass filter modes.
+-- Preloaded static SFX voice pool (75 WAVs) + throttling + OpenAL lowpass filter modes.
 local json = require("src.core.json")
 
 local audio = {}

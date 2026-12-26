@@ -43,6 +43,7 @@ local BOSS_BORDER_HEX = {
   [2] = { 230/255, 126/255,  34/255 }, -- Magma
   [3] = {   0/255, 206/255, 201/255 }, -- Cyan
   [4] = { 224/255,  86/255, 253/255 }, -- Void
+  [5] = { 212/255, 166/255,  86/255 }, -- Sandworm Ochre-Gold
 }
 
 -- 12-point sunburst bronze medallion vertices (normalized radius=1, matches index.html:96)
@@ -67,8 +68,12 @@ local COL_HP_LBL      = { 241/255, 238/255, 235/255, 0.96 }
 local COL_XP_LBL      = { 241/255, 238/255, 235/255, 0.95 }
 local COL_LBL_MUTED   = { 185/255, 180/255, 168/255, 0.95 }
 local COL_WAVE_TXT    = { 234/255, 220/255, 189/255, 0.98 }
-local COL_BOSS_NAME   = { 236/255, 213/255, 178/255, 1 }
-local COL_BOSS_ENRAGED= { 1, 149/255, 138/255, 1 }
+local COL_BOSS_NAME         = { 236/255, 213/255, 178/255, 1 }
+local COL_BOSS_ENRAGED      = { 1, 149/255, 138/255, 1 }
+local COL_BOSS_TAG_SUBMERGED= { 232/255, 197/255, 136/255, 1 }
+local COL_BOSS_TAG_EXPOSED  = { 200/255, 245/255,  96/255, 1 }
+local COL_BOSS_TAG_SHIELD   = { 158/255, 214/255, 240/255, 1 }
+local COL_BOSS_TAG_VULN     = { 255/255, 209/255, 102/255, 1 }
 local COL_LVL_VAL     = { 164/255, 225/255, 232/255 }
 local COL_KILLS_VAL   = { 242/255, 217/255, 214/255 }
 local COL_GOLD_VAL    = { 234/255, 210/255, 155/255 }
@@ -160,6 +165,9 @@ local G_BOSS_FILL = {
   })),
   [4] = vg.linearGradientCompiled(0, 0, 0, 14, vg.compileStops({
     { 0.00, "#f368e0" }, { 0.30, "#8e44ad" }, { 0.70, "#48146e" }, { 1.00, "#1e0533" },
+  })),
+  [5] = vg.linearGradientCompiled(0, 0, 0, 14, vg.compileStops({
+    { 0.00, "#f5dc99" }, { 0.30, "#d4a656" }, { 0.70, "#8c5f24" }, { 1.00, "#3b2209" },
   })),
 }
 local G_BOSS_ENRAGED = vg.linearGradientCompiled(0, 0, 0, 14, vg.compileStops({
@@ -774,20 +782,6 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
 
   -- Top header row: Name + optional status | Raw HP + %
   local lg = love.graphics
-  local titleStr = (boss.title or boss.name or "BOSS"):upper()
-  if (boss.damageMitigation or 0) > 0 then
-    titleStr = titleStr .. "  [ESCUDO " .. floor(boss.damageMitigation * 100 + 0.5) .. "%]"
-  elseif boss.isVulnerable then
-    titleStr = titleStr .. "  [VULNERÁVEL]"
-  elseif (boss.damageTakenMult or 1.0) > 1.05 then
-    titleStr = titleStr .. "  [EXPOSTO +" .. floor((boss.damageTakenMult - 1.0) * 100 + 0.5) .. "%]"
-  end
-  local nf = theme.font("cinzel", (isPortrait or isCompact) and 10 or 11, 700)
-  local ny = y + (topRowH - nf:getHeight()) * 0.5
-  local nameCol = enraged and COL_BOSS_ENRAGED or COL_BOSS_NAME
-  theme.drawTrackedText(titleStr, bx, ny + 1, nil, nf, COL_SHADOW_92, "left", 0.6)
-  theme.drawTrackedText(titleStr, bx, ny, nil, nf, nameCol, "left", 0.6)
-
   local pctTxt = tostring(floor(hpPct * 100 + 0.5)) .. "%"
   local pf = theme.font("outfit", 12, 700)
   local pctW = pf:getWidth(pctTxt)
@@ -798,15 +792,62 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   lg.setColor(242/255, 206/255, 193/255, 1)
   lg.printf(pctTxt, bx, py, bw, "right")
 
+  local rawW = 0
   if not isPortrait and not isCompact then
     local rawTxt = i18n.formatNumber(floor(hp + 0.5)) .. " / " .. i18n.formatNumber(floor(maxHp + 0.5)) .. " HP"
     local rf = theme.font("outfit", 10, 700)
+    rawW = rf:getWidth(rawTxt)
     local ry = y + (topRowH - rf:getHeight()) * 0.5 + 0.5
     lg.setFont(rf)
     lg.setColor(0, 0, 0, 0.92)
     lg.printf(rawTxt, bx, ry + 1, bw - pctW - 8, "right")
     lg.setColor(186/255, 183/255, 181/255, 1)
     lg.printf(rawTxt, bx, ry, bw - pctW - 8, "right")
+  end
+
+  local st = boss.actionState or ""
+  local isSub = (boss.isSubmerged == true)
+    or st == "SUBTERRANEAN" or st == "BURROW_DIVE" or st == "BURROW_CHASE"
+    or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP"
+  local tagStr = ""
+  local tagCol = nil
+  if isSub then
+    tagStr = "  [SUBMERSO]"
+    tagCol = COL_BOSS_TAG_SUBMERGED
+  elseif (boss.damageMitigation or 0) > 0 then
+    tagStr = "  [ESCUDO " .. floor(boss.damageMitigation * 100 + 0.5) .. "%]"
+    tagCol = COL_BOSS_TAG_SHIELD
+  elseif boss.isVulnerable then
+    tagStr = "  [VULNERÁVEL]"
+    tagCol = COL_BOSS_TAG_VULN
+  elseif boss.isExposed or (boss.damageTakenMult or 1.0) > 1.05 then
+    local expPct = floor((max(1.05, boss.damageTakenMult or 1.35) - 1.0) * 100 + 0.5)
+    if boss.isExposed and expPct < 5 then expPct = 35 end
+    tagStr = "  [EXPOSTO +" .. expPct .. "%]"
+    tagCol = COL_BOSS_TAG_EXPOSED
+  end
+
+  local availTitleW = max(36, bw - pctW - ((not isPortrait and not isCompact) and (rawW + 24) or 28))
+  local baseTitle = theme.utf8Upper(boss.title or boss.name or "BOSS")
+  local nfSize = (isPortrait or isCompact) and 10 or 11
+  local nf = theme.font("cinzel", nfSize, 700)
+  if theme.measureTrackedText(baseTitle .. tagStr, nf, 0.6) > availTitleW then
+    if boss.bannerTitle and boss.bannerTitle ~= "" then
+      baseTitle = theme.utf8Upper(boss.bannerTitle)
+    end
+    while nfSize > 8.5 and theme.measureTrackedText(baseTitle .. tagStr, nf, 0.6) > availTitleW do
+      nfSize = nfSize - 0.5
+      nf = theme.font("cinzel", nfSize, 700)
+    end
+  end
+  local ny = y + (topRowH - nf:getHeight()) * 0.5
+  local nameCol = enraged and COL_BOSS_ENRAGED or COL_BOSS_NAME
+  theme.drawTrackedText(baseTitle, bx, ny + 1, nil, nf, COL_SHADOW_92, "left", 0.6)
+  theme.drawTrackedText(baseTitle, bx, ny, nil, nf, nameCol, "left", 0.6)
+  if tagStr ~= "" then
+    local tagX = bx + theme.measureTrackedText(baseTitle, nf, 0.6)
+    theme.drawTrackedText(tagStr, tagX, ny + 1, nil, nf, COL_SHADOW_92, "left", 0.6)
+    theme.drawTrackedText(tagStr, tagX, ny, nil, nf, tagCol or nameCol, "left", 0.6)
   end
 
   -- Bottom boss HP bar bezel

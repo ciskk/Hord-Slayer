@@ -49,8 +49,15 @@ local SEQUENCES = {
   [4] = {
     { phase = 2, hpRatio = 0.70, strict = false, flag = "hasTriggeredPhase2", titleKey = "match.phase.horizon",     color = { 232/255, 67/255, 147/255 },  hex = "#e84393", duration = 160 },
     { phase = 3, hpRatio = 0.30, strict = false, flag = "hasTriggeredPhase3", titleKey = "match.phase.singularity", color = { 0/255, 206/255, 201/255 },   hex = "#00cec9", duration = 180 }
+  },
+  [5] = {
+    { phase = 2, hpRatio = 0.50, strict = true,  flag = "hasTransitionedP2",  titleKey = "match.phase.ecdysis",     color = { 200/255, 245/255, 96/255 },  hex = "#c8f560", duration = 165 }
   }
 }
+
+function M.hasSequence(bossId)
+  return SEQUENCES[bossId] ~= nil
+end
 
 function M.isBossPhaseReady(boss, phase)
   if not boss then return true end
@@ -190,7 +197,7 @@ function M.runSpawnIntroSlowMoUnitTest(worldMod, playerMod, spawner, cam, enviro
       cinematic = { isCinematic = false, returningToPlayer = false, letterboxProgress = 0 },
       triggerShake = function() end,
     }
-    for bossId = 1, 4 do
+    for bossId = 1, 5 do
       local w = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
       playerMod.reset("KNIGHT")
       local p = playerMod.player
@@ -279,6 +286,18 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     if boss.hp <= 0 or st == "DEATH_COLLAPSE" or st == "SPAWN_INTRO" or st:find("TRANSITION") then
       return false
     end
+    if boss.bossId == 5 then
+      if boss.isSubmerged == true
+        or st == "DUNE_LEAP"
+        or st == "BURROW_DIVE"
+        or st == "BURROW_CHASE"
+        or st == "BREACH_WINDUP"
+        or st == "CATACLYSM_WINDUP"
+        or st == "CATACLYSM_BREACH_WINDUP"
+        or st == "CATACLYSM_LEAP" then
+        return false
+      end
+    end
     local seqList = SEQUENCES[boss.bossId]
     if not seqList then return false end
     local ratio = boss.hp / max(1, boss.maxHp)
@@ -288,6 +307,14 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
       if completed < s.phase and not boss[s.flag] then
         local hit = s.strict and (ratio < s.hpRatio) or (ratio <= s.hpRatio)
         if hit then
+          if boss.bossId == 5 then
+            boss.quicksandMaw = nil
+            boss.desertCataclysm = nil
+            boss.isCataclysmActive = false
+            boss.damageMitigation = 0
+            boss.isExposed = false
+            boss.damageTakenMult = 1.0
+          end
           world.phaseCinematic = {
             boss = boss,
             phase = s.phase,
@@ -343,7 +370,9 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
   if p >= 0.75 and not pc.climaxTriggered then
     pc.climaxTriggered = true
     if cam and cam.triggerShake then cam.triggerShake(14) end
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    if audioMod and audioMod.play then
+      audioMod.play((boss.bossId == 5) and "worm_breach_roar" or "boss")
+    end
     if bossHazards and bossHazards.addShockwave then
       bossHazards.addShockwave(world, {
         x = boss.x, y = boss.y,
@@ -353,6 +382,9 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     end
     if combat and combat.addHitParticles then
       combat.addHitParticles(world, boss.x, boss.y, pc.hex, 26)
+      if boss.bossId == 5 then
+        combat.addHitParticles(world, boss.x, boss.y, "#efe2c4", 14)
+      end
     end
   end
 

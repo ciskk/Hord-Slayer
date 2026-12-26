@@ -94,6 +94,10 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss5_apophis_quicksand",
   "v1_boss5_apophis_cataclysm",
   "v1_boss5_apophis_death",
+  "v1_boss5_apophis_banner",
+  "v1_boss5_apophis_cinematic",
+  "v1_boss5_apophis_submerged",
+  "v1_boss5_apophis_exposed",
 }
 
 local PARITY_SET = {}
@@ -1057,6 +1061,119 @@ function qa.setupParityScene(scene, deps)
     barks.clear(world)
     world.grid:rebuild(world.enemies)
     world.seconds = 212; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 295
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss5_apophis_banner" then
+    deps.startNewMatch("KNIGHT", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    local introMod = require("src.render.bosses.apophisIntro")
+    p.x, p.y = -110, 88; p.vx = 0; p.vy = 0; p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.x, boss.y, boss.facing = 58, 32, -1
+    boss.actionState = "SPAWN_INTRO"
+    boss.introDuration = 360
+    boss.introTimer = 360 * (1 - 0.66)
+    boss.introAnimFrame = 45
+    boss.isTargetable = false; boss.isSubmerged = false
+    boss.hasTriggeredTitle = true; boss.titleTimer = 105; boss.titleMaxTimer = 180
+    boss.introBeat1 = true; boss.introBeat2 = true; boss.introBeatTitle = true; boss.introBeat3 = true
+    bossHazards.addShockwave(world, {
+      x = boss.x, y = boss.y + introMod.CRATER_Y, radius = 92, maxRadius = 290, speed = 0,
+      damage = 0, color = "#e8c588", aspectY = 0.42, thickness = 4.0,
+    })
+    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 1.0
+    cam.cinematic.bossZoom = fZoom; cam.cinematic.panX = fX; cam.cinematic.panY = fY
+    cam.setZoom(fZoom); cam.followTarget(fX, fY)
+    barks.clear(world)
+    world.waveAnnouncement = nil
+    world.lastAnnouncedWaveIndex = world.waveLevel or 1
+    world.grid:rebuild(world.enemies)
+    world.seconds = 140; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 200
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss5_apophis_cinematic" then
+    deps.startNewMatch("MAGE", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    local apophisMod = require("src.entities.bosses.apophis")
+    p.x, p.y = -115, 76; p.vx = 0; p.vy = 0; p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.x, boss.y, boss.facing = 36, 16, -1
+    boss.actionState = "CHASE"; boss.phase = 1; boss.hp = floor(boss.maxHp * 0.46)
+    boss.isTargetable = true; boss.isSubmerged = false; boss.titleTimer = 0; boss.jawOpen = 0.85
+    boss.morphProgress = 0.55; boss.transformationProgress = 0.55
+    boss.craterA.open = 0; boss.craterA.targetOpen = 0; boss.craterB.open = 0; boss.craterB.targetOpen = 0
+    apophisMod.seedBodyBehindHead(boss, 34)
+    local pc = {
+      boss = boss, phase = 2, titleKey = "match.phase.ecdysis",
+      color = { 200/255, 245/255, 96/255 }, hex = "#c8f560",
+      duration = 165, elapsed = 82, morphProgress = 0.55,
+      climaxTriggered = false, startedAudio = true, cameraInitialized = true,
+    }
+    world.phaseCinematic = pc; boss.phaseCinematic = pc
+    cam.cinematic.isCinematic = true; cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 1.0
+    local z = cam.baseZoom * 1.18
+    cam.cinematic.bossZoom = z; cam.cinematic.panX = boss.x; cam.cinematic.panY = boss.y + 8
+    cam.setZoom(z); cam.followTarget(boss.x, boss.y + 8)
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    world.seconds = 168; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 238
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss5_apophis_submerged" then
+    deps.startNewMatch("KNIGHT", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x, p.y = -76, 36; p.vx = 0; p.vy = 0; p.facing = 1; p.auraLvl = 2; p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "BURROW_CHASE"; boss.actionTimer = 36; boss.maxActionTimer = 48
+    boss.isSubmerged = true; boss.isTargetable = false; boss.isEnraged = false; boss.phase = 1
+    boss.hp = floor(boss.maxHp * 0.78); boss.titleTimer = 0
+    boss.x, boss.y, boss.facing = 68, 22, -1
+    boss.crestTrailCount = 0
+    boss.crestTrail = {}
+    for k = 1, 14 do
+      boss.crestTrail[k] = { x = boss.x + (14 - k) * 14, y = boss.y + math.sin(k * 0.55) * 10, angle = math.pi, age = (14 - k) * 2.4, life = 1.0 - (14 - k) * 0.05 }
+    end
+    boss.crestTrailCount = 14
+    cam.cinematic.isCinematic = false; cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 0
+    cam.resetZoom(); cam.followTarget(p.x + 28, p.y + 8)
+    barks.trigger(world, 5, "SPAWN", nil, cam)
+    world.grid:rebuild(world.enemies)
+    world.seconds = 152; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 218
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss5_apophis_exposed" then
+    deps.startNewMatch("MAGE", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    local apophisMod = require("src.entities.bosses.apophis")
+    p.x, p.y = -88, 38; p.vx = 0; p.vy = 0; p.facing = 1; p.auraLvl = 2; p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    boss.phase = 2; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.morphProgress = 1.0
+    boss.hp = floor(boss.maxHp * 0.38); boss.titleTimer = 0
+    boss.actionState = "STAGGERED_EXPOSED"; boss.actionTimer = 140; boss.maxActionTimer = 210
+    boss.isTargetable = true; boss.isSubmerged = false; boss.isExposed = true; boss.damageTakenMult = 1.35
+    boss.x, boss.y, boss.facing = 58, 22, -1; boss.angle = math.pi; boss.jawOpen = 0.28
+    boss.craterA.open = 0; boss.craterA.targetOpen = 0; boss.craterB.open = 0; boss.craterB.targetOpen = 0
+    apophisMod.seedBodyBehindHead(boss, 14)
+    cam.cinematic.isCinematic = false; cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 0
+    cam.resetZoom(); cam.followTarget(p.x + 28, p.y + 8)
+    barks.trigger(world, 5, "ENRAGE", nil, cam)
+    world.grid:rebuild(world.enemies)
+    world.seconds = 186; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 264
     p.iFrames = 999999
     return true
 
@@ -3274,6 +3391,78 @@ function qa.stepParityScript(scene, frame, deps)
       if world.bossShockwaves and world.bossShockwaves[1] then
         world.bossShockwaves[1].radius = 92
       end
+    end
+  elseif scene == "v1_boss5_apophis_banner" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = -110; p.y = 88; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      world.waveAnnouncement = nil
+      local b = world.currentBoss
+      if b then
+        b.x = 58; b.y = 32; b.facing = -1
+        b.actionState = "SPAWN_INTRO"; b.introDuration = 360; b.introTimer = 360 * (1 - 0.66)
+        b.introAnimFrame = 45; b.isTargetable = false; b.isSubmerged = false
+        b.hasTriggeredTitle = true; b.titleTimer = 105; b.titleMaxTimer = 180
+      end
+    end
+  elseif scene == "v1_boss5_apophis_cinematic" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = -115; p.y = 76; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        local apophisMod = require("src.entities.bosses.apophis")
+        b.x = 36; b.y = 16; b.facing = -1; b.actionState = "CHASE"; b.phase = 1
+        b.hp = math.floor(b.maxHp * 0.46); b.isTargetable = true; b.isSubmerged = false
+        b.titleTimer = 0; b.jawOpen = 0.85; b.morphProgress = 0.55; b.transformationProgress = 0.55
+        apophisMod.seedBodyBehindHead(b, 34)
+        if world.phaseCinematic then
+          world.phaseCinematic.elapsed = 82; world.phaseCinematic.morphProgress = 0.55
+          b.phaseCinematic = world.phaseCinematic
+        end
+      end
+    end
+  elseif scene == "v1_boss5_apophis_submerged" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = -76; p.y = 36; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      local b = world.currentBoss
+      if b then
+        b.actionState = "BURROW_CHASE"; b.actionTimer = 36; b.maxActionTimer = 48
+        b.isSubmerged = true; b.isTargetable = false; b.isEnraged = false; b.phase = 1
+        b.hp = math.floor(b.maxHp * 0.78); b.titleTimer = 0; b.x = 68; b.y = 22; b.facing = -1
+      end
+      if world.activeBark then world.activeBark.timer = 2.6 end
+    end
+  elseif scene == "v1_boss5_apophis_exposed" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = -88; p.y = 38; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      local b = world.currentBoss
+      if b then
+        local apophisMod = require("src.entities.bosses.apophis")
+        b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+        b.hp = math.floor(b.maxHp * 0.38); b.titleTimer = 0
+        b.actionState = "STAGGERED_EXPOSED"; b.actionTimer = 140; b.maxActionTimer = 210
+        b.isTargetable = true; b.isSubmerged = false; b.isExposed = true; b.damageTakenMult = 1.35
+        b.x = 58; b.y = 22; b.facing = -1; b.angle = math.pi; b.jawOpen = 0.28
+        apophisMod.seedBodyBehindHead(b, 14)
+      end
+      if world.activeBark then world.activeBark.timer = 2.6 end
     end
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0

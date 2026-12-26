@@ -183,6 +183,33 @@ local G_BOSS_THEMES = {
     subKey = "match.canvas.reaperSub",
     height = 100,
   },
+  [5] = {
+    bg = vg.linearGradientCompiled(0, 0, 100, 0, vg.compileStops({
+      { 0.00, { 13/255, 9/255, 5/255, 0 } },
+      { 0.12, { 27/255, 18/255, 9/255, 0.24 } },
+      { 0.28, { 46/255, 30/255, 15/255, 0.90 } },
+      { 0.50, { 66/255, 43/255, 20/255, 0.98 } },
+      { 0.72, { 46/255, 30/255, 15/255, 0.90 } },
+      { 0.88, { 27/255, 18/255, 9/255, 0.24 } },
+      { 1.00, { 13/255, 9/255, 5/255, 0 } },
+    })),
+    border = vg.linearGradientCompiled(0, 0, 100, 0, vg.compileStops({
+      { 0.00, { 212/255, 166/255, 86/255, 0 } },
+      { 0.18, { 212/255, 166/255, 86/255, 0.65 } },
+      { 0.35, { 232/255, 197/255, 136/255, 0.95 } },
+      { 0.50, { 250/255, 232/255, 174/255, 1.0 } },
+      { 0.65, { 232/255, 197/255, 136/255, 0.95 } },
+      { 0.82, { 212/255, 166/255, 86/255, 0.65 } },
+      { 1.00, { 212/255, 166/255, 86/255, 0 } },
+    })),
+    inner = G_INNER_GOLD_12,
+    rivet = { 232/255, 197/255, 136/255 },
+    shadow = { 212/255, 166/255, 86/255, 0.52 },
+    subCol = { 232/255, 197/255, 136/255 },
+    titleKey = "match.canvas.sandworm",
+    subKey = "match.canvas.sandwormSub",
+    height = 98,
+  },
 }
 
 local G_B4_GLOW = vg.radialGradientCompiled(0, 0, 0, 0, 0, 1, vg.compileStops({
@@ -341,7 +368,7 @@ function M.drawBossTitleBanner(boss, viewW, viewH, frameCount, opts)
   local endX = centerX + totalW * 0.5
 
   local calcY = math_floor(viewH * 0.5 - bannerH - (isVertical and 45 or (isCompactH and 20 or 75)) + 0.5)
-  if bid == 1 or bid == 2 then
+  if bid == 1 or bid == 2 or bid == 5 then
     calcY = hudBottom + (isVertical and 22 or (isCompactH and 8 or 12))
   end
   local by = (opts and opts.overrideY) or math_max(hudBottom + 8, calcY)
@@ -425,6 +452,41 @@ function M.drawBossTitleBanner(boss, viewW, viewH, frameCount, opts)
     vg.fillCircle(centerX, by - 1, 4.0, 14)
     vg.setFillColor(1, 1, 1, 1)
     vg.fillCircle(centerX, by - 1, 1.8, 10)
+  elseif bid == 5 then
+    -- Exclusive Gothic-Ink 4-mandible sandstone crest + acid-gold core
+    for _, side in ipairs({ -1, 1 }) do
+      -- Upper curved mandible pincer
+      vg.beginPath()
+      vg.moveTo(centerX + side * 8, by - 3)
+      vg.quadraticCurveTo(centerX + side * 20, by - 9, centerX + side * 25, by - 1, 6)
+      vg.quadraticCurveTo(centerX + side * 16, by - 2, centerX + side * 9, by + 2, 6)
+      vg.closePath()
+      vg.setFillColor(239/255, 226/255, 196/255, 1); vg.fill()
+      vg.setStrokeColor(26/255, 18/255, 10/255, 1); vg.setLineWidth(1.3); vg.stroke()
+      -- Inner bevel shade on upper mandible
+      vg.beginPath()
+      vg.moveTo(centerX + side * 10, by + 1)
+      vg.quadraticCurveTo(centerX + side * 18, by - 2, centerX + side * 24, by - 1, 5)
+      vg.quadraticCurveTo(centerX + side * 16, by - 3, centerX + side * 9, by - 1, 5)
+      vg.closePath()
+      vg.setFillColor(191/255, 160/255, 106/255, 0.85); vg.fill()
+
+      -- Lower curved mandible pincer
+      vg.beginPath()
+      vg.moveTo(centerX + side * 7, by + 2)
+      vg.quadraticCurveTo(centerX + side * 14, by + 8, centerX + side * 17, by + 4, 5)
+      vg.quadraticCurveTo(centerX + side * 12, by + 3, centerX + side * 7, by + 0, 5)
+      vg.closePath()
+      vg.setFillColor(239/255, 226/255, 196/255, 1); vg.fill()
+      vg.setStrokeColor(26/255, 18/255, 10/255, 1); vg.setLineWidth(1.2); vg.stroke()
+    end
+    vg.setFillColor(38/255, 25/255, 13/255, 1)
+    drawDiamond(centerX, by, 11, 9); vg.fill()
+    vg.setStrokeColor(232/255, 197/255, 136/255, 1); vg.setLineWidth(1.6); vg.stroke()
+    vg.setFillColor(200/255, 245/255, 96/255, 1)
+    vg.fillCircle(centerX, by, 3.8, 14)
+    vg.setFillColor(1, 248/255, 204/255, 0.95)
+    vg.fillCircle(centerX - 0.9, by - 0.9, 1.5, 10)
   end
 
   vg.pop()
@@ -486,7 +548,12 @@ function M.drawBossTitleBanner(boss, viewW, viewH, frameCount, opts)
     lg.printf(titleText, centerX - contentW * 0.5, titleY, contentW, "center")
 
     local subFont = theme.font("cinzel", isVertical and 10 or 13, 700)
-    theme.drawTrackedText(i18n.t(th.subKey), centerX - contentW * 0.5, tyBase + (isVertical and 45 or 71) - subFont:getHeight() * 0.5, contentW, subFont, { th.subCol[1], th.subCol[2], th.subCol[3], alpha }, "center", isVertical and 3 or 6)
+    local subText = i18n.t(th.subKey)
+    local subTrack = isVertical and 3 or 6
+    while subTrack > 0.8 and theme.measureTrackedText(subText, subFont, subTrack) > contentW - 24 do
+      subTrack = subTrack - 0.5
+    end
+    theme.drawTrackedText(subText, centerX - contentW * 0.5, tyBase + (isVertical and 45 or 71) - subFont:getHeight() * 0.5, contentW, subFont, { th.subCol[1], th.subCol[2], th.subCol[3], alpha }, "center", subTrack)
   end
   lg.setColor(1, 1, 1, 1)
 end
