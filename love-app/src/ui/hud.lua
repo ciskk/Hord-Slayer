@@ -13,6 +13,7 @@ local i18n = require("src.core.i18n")
 local progression = require("src.systems.progression")
 local graphicsQuality = require("src.core.graphicsQuality")
 local ultButtonRenderer = require("src.render.ultButtonRenderer")
+local waves = require("src.systems.waves")
 
 local M = {}
 
@@ -745,7 +746,7 @@ end
 
 function M.drawBossBar(x, y, w, world, boss, mode, opts)
   opts = opts or EMPTY_OPTS
-  local bid = max(1, min(4, boss.bossId or 1))
+  local bid = max(1, boss.bossId or 1)
   local isCompact = (mode == "landscape_short")
   local isPortrait = (mode == "portrait")
   local medR = isCompact and 14 or 17
@@ -1228,7 +1229,7 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
   local isPortrait = (mode == "portrait")
   local isCompact = (mode == "landscape_short")
   local nextBossRem = opts.nextBossRemaining
-  local showBossTimer = (nextBossRem ~= nil) and ((world.bossesDefeated or 0) < 4)
+  local showBossTimer = (nextBossRem ~= nil) and ((world.bossesDefeated or 0) < (opts.totalBosses or waves.getTotalBossCount()))
   local showWave = not altarActive
 
   if not showBossTimer and not showWave then return end

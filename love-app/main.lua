@@ -1573,8 +1573,8 @@ local function runUnitAssertions()
   playerMod.applyUpgradeEffect("axe_extra", sp)
   playerMod.applyUpgradeEffect("axe_extra", sp)
   playerMod.triggerSkill(nil, cam, input, nil, stressW.bullets)
-  stressW.seconds = 59.0
-  stressW.hordeSeconds = 59.0
+  stressW.seconds = 64.0
+  stressW.hordeSeconds = 64.0
   stressW.nextEncircleTime = 999
   for k = 1, #stressW.miniBossSchedule do stressW.miniBossSchedule[k].spawned = true end
   for m = 1, 120 do
@@ -1728,10 +1728,16 @@ local function runUnitAssertions()
   progression.resetInMemory()
 
   -- 13. Phase 5 Unit Check: 1:1 Gameplay Parity (BOSS_QUEUE, Polynomial XP, OSP 90->80, Acid 6%, Kragdor Roar, Kael Boss Safety)
-  local qOk = (waves.BOSS_QUEUE[1].time == 60)
-    and (waves.BOSS_QUEUE[2].time == 140)
-    and (waves.BOSS_QUEUE[3].time == 220)
-    and (waves.BOSS_QUEUE[4].time == 340)
+  local qOk = (waves.BOSS_QUEUE[1].time == 65)
+    and (waves.BOSS_QUEUE[2].time == 220)
+    and (waves.BOSS_QUEUE[3].time == 300)
+    and (waves.BOSS_QUEUE[4].time == 385)
+    and (waves.getTotalBossCount() == #waves.BOSS_QUEUE)
+    and (waves.getBossEntryById(1) ~= nil and waves.getBossEntryById(1).id == 1)
+    and (waves.getBossEntryById(4) ~= nil and waves.getBossEntryById(4).id == 4)
+    and (waves.isFinalBossEntry(4) == true)
+    and (waves.isFinalBossEntry(5) == false)
+    and (waves.isFinalBossEntry(1) == false)
   local xpOk = (playerMod.getNextLevelXp(1) == 20) and (playerMod.getNextLevelXp(5) == 60)
   local ospW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
   playerMod.reset("MAGE", { armor = 0 })
@@ -4248,7 +4254,7 @@ local function runUnitAssertions()
 
     -- 3. Wave Announcement trigger & draw
     local wvW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
-    wvW.hordeSeconds = 25.1; wvW.lastAnnouncedWaveIndex = 1; wvW.waveLevel = 1
+    wvW.hordeSeconds = 30.1; wvW.lastAnnouncedWaveIndex = 1; wvW.waveLevel = 1
     waves.update(wvW, worldMod, spawner, { x = 0, y = 0, hp = 200, maxHp = 200 }, 1.0, nil, cam)
     assert(wvW.waveAnnouncement and wvW.waveAnnouncement.index == 2 and wvW.waveAnnouncement.timer > 0, "Wave announcement trigger failed")
     bossBanners.drawWaveAnnouncement(wvW, 1280, 720)
@@ -5347,40 +5353,49 @@ local function runUnitAssertions()
       return s
     end
 
-    -- A. Wave 1 progressive % unlock
+    -- A. Wave 1 progressive % unlock (0–30s)
     local w1a = poolSet(2, "CEMETERY")
     assert(w1a.ZOMBIE and not w1a.BAT and not w1a.TRAIL_CRAWLER, "Wave 1 0% must only unlock ZOMBIE")
-    local w1b = poolSet(12, "CEMETERY")
-    assert(w1b.ZOMBIE and w1b.BAT and not w1b.TRAIL_CRAWLER, "Wave 1 48% must unlock ZOMBIE + BAT")
-    local w1c = poolSet(20, "CEMETERY")
+    local w1b = poolSet(14, "CEMETERY")
+    assert(w1b.ZOMBIE and w1b.BAT and not w1b.TRAIL_CRAWLER, "Wave 1 47% must unlock ZOMBIE + BAT")
+    local w1c = poolSet(24, "CEMETERY")
     assert(w1c.ZOMBIE and w1c.BAT and w1c.TRAIL_CRAWLER, "Wave 1 80% must add TRAIL_CRAWLER")
 
-    -- B. Wave 2 exclusions + STALKER arena filter (CEMETERY & DESERT ONLY, NOT HIGHLANDS)
-    local w2Early = poolSet(26, "CEMETERY")
+    -- B. Wave 2 exclusions (30–65s) + STALKER arena filter (CEMETERY & DESERT ONLY, NOT HIGHLANDS/ASHLANDS)
+    local w2Early = poolSet(32, "CEMETERY")
     assert(not w2Early.SHIELDED and not w2Early.VOID_SCAVENGER and not w2Early.STALKER, "Wave 2 early must exclude SHIELDED/VOID_SCAVENGER/STALKER")
-    local w2Cem = poolSet(42, "CEMETERY")
-    local w2Des = poolSet(42, "DESERT")
+    local w2Cem = poolSet(48, "CEMETERY")
+    local w2Des = poolSet(48, "DESERT")
     assert(w2Cem.STALKER and w2Des.STALKER, "STALKER must unlock at >=40% Wave 2 in CEMETERY and DESERT")
     assert(not w2Cem.SHIELDED and not w2Cem.VOID_SCAVENGER, "Wave 2 late must exclude SHIELDED/VOID_SCAVENGER")
-    for _, badTheme in ipairs({ "HIGHLANDS", "VAMPIRE", "MONOLITH", "REAPER", "SANCTUARY", "ABYSS" }) do
+    for _, badTheme in ipairs({ "HIGHLANDS", "ASHLANDS", "VAMPIRE", "MONOLITH", "REAPER", "SANCTUARY", "ABYSS" }) do
       assert(not waves.isStalkerAllowedInArena(badTheme), "STALKER must be forbidden in " .. badTheme)
-      assert(not poolSet(42, badTheme).STALKER, "STALKER leaked into pool for " .. badTheme)
+      assert(not poolSet(48, badTheme).STALKER, "STALKER leaked into pool for " .. badTheme)
     end
 
-    -- C. Mob retirements & Wave 9 max clutter <= 4 & Miniboss schedule (no BLOOD_GARGOYLE in Wave 2)
-    local w4 = poolSet(100, "CEMETERY")
-    assert(not w4.ZOMBIE and not w4.BAT and not w4.STALKER and w4.SHIELDED, "Wave 4 must retire ZOMBIE/BAT/STALKER")
-    local w9Pool = waves.getUnlockedPool(318, "CEMETERY")
+    -- C. Mob retirements & Wave 9 max clutter <= 4 & Miniboss schedule (no BLOOD_GARGOYLE in Wave 2, all 16 unique)
+    local w4 = poolSet(115, "DESERT")
+    assert(not w4.ZOMBIE and not w4.BAT and w4.SPLITTER and w4.STALKER, "Wave 4 DESERT must keep SPLITTER/STALKER and retire ZOMBIE/BAT")
+    local w5 = poolSet(148, "CEMETERY")
+    assert(not w5.ZOMBIE and not w5.BAT and not w5.STALKER and w5.SHIELDED and w5.EXPLODER, "Wave 5 must retire ZOMBIE/BAT/STALKER and spawn SHIELDED/EXPLODER")
+    local w9Pool = waves.getUnlockedPool(328, "CEMETERY")
     assert(#w9Pool <= 4, "Wave 9 pool should stay uncluttered (<=4), got " .. tostring(#w9Pool))
     local mbWorld = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+    local uniqueMBs = {}
+    local uniqueMBCount = 0
     for _, mb in ipairs(mbWorld.miniBossSchedule or {}) do
+      if not uniqueMBs[mb.type] then
+        uniqueMBs[mb.type] = true
+        uniqueMBCount = uniqueMBCount + 1
+      end
       if mb.type == "BLOOD_GARGOYLE" then
-        assert(mb.time >= 55, "BLOOD_GARGOYLE must NOT be in Wave 2 (<55s), got " .. tostring(mb.time))
+        assert(mb.time >= 65, "BLOOD_GARGOYLE must NOT be in Wave 2 (<65s), got " .. tostring(mb.time))
       end
       if mb.type == "ZOMBIE_ALPHA" then
-        assert(mb.time == 46, "ZOMBIE_ALPHA expected at 46s, got " .. tostring(mb.time))
+        assert(mb.time == 48, "ZOMBIE_ALPHA expected at 48s, got " .. tostring(mb.time))
       end
     end
+    assert(uniqueMBCount == 16, "Expected all 16 unique minibosses in schedule, got " .. tostring(uniqueMBCount))
 
     -- D. Squad filtering on Wave 1 in HIGHLANDS
     local sqW = worldMod.new({ arenaTheme = "HIGHLANDS", sandboxMode = false })
@@ -5879,8 +5894,8 @@ local function setupQaScene(scene)
     p.auraLvl = 3
     p.orbitals = 2
     p.weapons[#p.weapons + 1] = { type = "SWORD", cooldown = 20, timer = 10, damageMult = 1.4, count = 4 }
-    world.seconds = 58.6
-    world.hordeSeconds = 58.6
+    world.seconds = 63.6
+    world.hordeSeconds = 63.6
     world.nextEncircleTime = 999
     for k = 1, #world.miniBossSchedule do world.miniBossSchedule[k].spawned = true end
     for i = 1, 120 do
@@ -6630,8 +6645,9 @@ function love.load(args)
       if world.bossMode and world.currentBoss then
         spawner.clearHordeAndRebuildGrid(world); world.bossMode = false; world.currentBoss = nil; world.arenaBounds = nil
       end
-      waves.triggerBossEncounter(world, worldMod, spawner, playerMod.player, activeAudio(), cam, waves.BOSS_QUEUE[bid] or waves.BOSS_QUEUE[1], combat)
-      devTools.showToast("Chefe Invocado", (waves.BOSS_QUEUE[bid] and waves.BOSS_QUEUE[bid].name) or ("Boss " .. tostring(bid)))
+      local bEntry = waves.getBossEntryById(bid) or waves.BOSS_QUEUE[1]
+      waves.triggerBossEncounter(world, worldMod, spawner, playerMod.player, activeAudio(), cam, bEntry, combat)
+      devTools.showToast("Chefe Invocado", (bEntry and bEntry.name) or ("Boss " .. tostring(bid)))
     end,
     launchMiniboss = function(mbKey, boostLevels)
       if uiScreen ~= "PLAYING" then
@@ -7297,7 +7313,8 @@ local function drawGameplayHudAndModals(w, h, hudAlpha)
   local curWave = waves.getCurrentWave and waves.getCurrentWave(world) or nil
   local waveName = curWave and (curWave.name or ("ONDA " .. tostring(world.waveLevel or 1))) or ("ONDA " .. tostring(world.waveLevel or 1))
   local nextBossSec = nil
-  if world and not world.bossMode and (world.bossesDefeated or 0) < 4 then
+  local totalBosses = waves.getTotalBossCount()
+  if world and not world.bossMode and (world.bossesDefeated or 0) < totalBosses then
     local nextBoss = waves.BOSS_QUEUE[world.nextBossIdx or 1]
     local bTarget = nextBoss and nextBoss.time or ((world.nextBossIdx or 1) * 60)
     nextBossSec = math_max(0, bTarget - (world.hordeSeconds or 0))
@@ -7310,6 +7327,7 @@ local function drawGameplayHudAndModals(w, h, hudAlpha)
       waveName = waveName,
       arenaName = arenaName,
       nextBossRemaining = nextBossSec,
+      totalBosses = totalBosses,
       onPauseClick = function()
         if world and not world.isLevelUpOpen and not world.chestModal and not world.isGameOver and not world.victoryOverlay then
           pauseModal.open(world, activeAudio())
@@ -10120,7 +10138,8 @@ function love.draw()
       local curWave = waves.getCurrentWave and waves.getCurrentWave(world) or nil
       local waveName = curWave and (curWave.name or ("ONDA " .. tostring(world.waveLevel or 1))) or ("ONDA " .. tostring(world.waveLevel or 1))
       local nextBossSec = nil
-      if not world.bossMode and (world.bossesDefeated or 0) < 4 then
+      local totalBosses = waves.getTotalBossCount()
+      if not world.bossMode and (world.bossesDefeated or 0) < totalBosses then
         local nextBoss = waves.BOSS_QUEUE[world.nextBossIdx or 1]
         local bTarget = nextBoss and nextBoss.time or ((world.nextBossIdx or 1) * 60)
         nextBossSec = math_max(0, bTarget - (world.hordeSeconds or 0))
@@ -10131,6 +10150,7 @@ function love.draw()
         waveName = waveName,
         arenaName = arenaName,
         nextBossRemaining = nextBossSec,
+        totalBosses = totalBosses,
       })
     end
     if captured then

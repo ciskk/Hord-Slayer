@@ -3092,7 +3092,7 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
   lg.setBlendMode("alpha", "alphamultiply")
 
   if isBoss then
-    local bId = max(1, min(4, bossNum or 1))
+    local bId = max(1, bossNum or 1)
     local boss = getAttackBossMock(bId, o.color)
     clearBossMockArenaFields(boss)
     local cycle = (t % 2.1) / 2.1

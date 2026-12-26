@@ -16,14 +16,38 @@ local floor = math.floor
 local TAU = math.pi * 2
 
 M.BOSS_QUEUE = {
-  { id = 1, time = 60,  theme = "VAMPIRE",  name = "Lord Vladmir (Boss 1)" },
-  { id = 2, time = 140, theme = "MONOLITH", name = "Monolith Sentinel (Boss 2)" },
-  { id = 3, time = 220, theme = "REAPER",   name = "Soul Reaper (Boss 3)" },
-  { id = 4, time = 340, theme = "ABYSS",    name = "Abyss Sovereign (Boss 4)" },
+  { id = 1, time = 65,  theme = "VAMPIRE",  name = "Lord Vladmir (Boss 1)" },
+  -- Slot #2 reservado para Fase 4: { id = 5, time = 140, theme = "SANDWORM", name = "Apófis, o Devorador das Dunas (Boss 2)" }
+  { id = 2, time = 220, theme = "MONOLITH", name = "Monolith Sentinel (Boss 2)" },
+  { id = 3, time = 300, theme = "REAPER",   name = "Soul Reaper (Boss 3)" },
+  { id = 4, time = 385, theme = "ABYSS",    name = "Abyss Sovereign (Boss 4)", isFinalBoss = true },
 }
 
+function M.getTotalBossCount()
+  return #M.BOSS_QUEUE
+end
+
+function M.getBossEntryById(bossId)
+  for i = 1, #M.BOSS_QUEUE do
+    local entry = M.BOSS_QUEUE[i]
+    if entry and entry.id == bossId then
+      return entry
+    end
+  end
+  return nil
+end
+
+function M.isFinalBossEntry(bossOrId)
+  if type(bossOrId) == "table" and bossOrId.isFinalBoss ~= nil then
+    return not not bossOrId.isFinalBoss
+  end
+  local id = (type(bossOrId) == "table") and bossOrId.bossId or bossOrId
+  local entry = M.getBossEntryById(id)
+  return (entry and entry.isFinalBoss == true) or (id == 4)
+end
+
 M.HORDE_REGIONS = { "CEMETERY", "DESERT", "HIGHLANDS", "SANCTUARY" }
-M.WAVE_THRESHOLDS = { 25, 55, 90, 130, 170, 210, 250, 290, 330 }
+M.WAVE_THRESHOLDS = { 30, 65, 102, 140, 180, 220, 260, 300, 340 }
 
 -- STALKER (Verme Sepulcral) may ONLY spawn in earthen/sandy arenas (CEMETERY, DESERT).
 -- Explicitly forbidden in HIGHLANDS (montanhas) and stone/basalt/ruins/sanctuary/abyss arenas.
@@ -53,11 +77,11 @@ function M.isEnemyAllowedInArena(enemyType, themeId)
   return true
 end
 
--- Reorganized 10-wave progression with percentage-of-wave staggered introductions & early-mob retirement
+-- Reorganized 10-wave progression (5 acts x 2 waves) with percentage-of-wave staggered introductions & early-mob retirement
 -- (Wave 2 strictly excludes SHIELDED, VOID_SCAVENGER, and BLOOD_GARGOYLE)
 M.WAVE_DEFS = {
   [1] = {
-    index = 1, startTime = 0, duration = 25, name = "Reconhecimento",
+    index = 1, startTime = 0, duration = 30, name = "Reconhecimento",
     spawnInterval = 56, maxEnemies = 22, eliteChance = 0,
     entries = {
       { type = "ZOMBIE", minPct = 0.0, weight = 10 },
@@ -69,7 +93,7 @@ M.WAVE_DEFS = {
     },
   },
   [2] = {
-    index = 2, startTime = 25, duration = 30, name = "Revoada Carmesim",
+    index = 2, startTime = 30, duration = 35, name = "Revoada Carmesim",
     spawnInterval = 46, maxEnemies = 36, eliteChance = 0.05,
     entries = {
       { type = "ZOMBIE", minPct = 0.0, weight = 7 },
@@ -83,11 +107,11 @@ M.WAVE_DEFS = {
     },
   },
   [3] = {
-    index = 3, startTime = 55, duration = 35, name = "Batalhão Blindado",
+    index = 3, startTime = 65, duration = 37, name = "Emboscada das Dunas",
     spawnInterval = 39, maxEnemies = 52, eliteChance = 0.09,
     entries = {
-      { type = "ZOMBIE", minPct = 0.0, weight = 5 },
-      { type = "STALKER", minPct = 0.0, weight = 1.2, maxActive = 2 },
+      { type = "ZOMBIE", minPct = 0.0, weight = 4 },
+      { type = "STALKER", minPct = 0.0, weight = 2.0, maxActive = 3 },
       { type = "SHIELDED", minPct = 0.25, weight = 7 },
       { type = "EXPLODER", minPct = 0.60, weight = 6 },
     },
@@ -97,26 +121,12 @@ M.WAVE_DEFS = {
     },
   },
   [4] = {
-    index = 4, startTime = 90, duration = 40, name = "Fogo Cruzado Industrial",
+    index = 4, startTime = 102, duration = 38, name = "Praga das Areias",
     spawnInterval = 35, maxEnemies = 66, eliteChance = 0.12,
-    entries = {
-      { type = "SHIELDED", minPct = 0.0, weight = 6 },
-      { type = "EXPLODER", minPct = 0.0, weight = 6 },
-      { type = "SHOOTER", minPct = 0.30, weight = 7 },
-      { type = "FORGE_PYREGUARD", minPct = 0.65, weight = 5 },
-    },
-    squads = {
-      { id = "PHALANX", minPct = 0.0 },
-      { id = "SIEGE_BATTERY", minPct = 0.30 },
-      { id = "DISRUPTION", minPct = 0.50 },
-    },
-  },
-  [5] = {
-    index = 5, startTime = 130, duration = 40, name = "Praga Rastejante",
-    spawnInterval = 31, maxEnemies = 78, eliteChance = 0.15,
     entries = {
       { type = "SPLITTER", minPct = 0.0, weight = 7 },
       { type = "TRAIL_CRAWLER", minPct = 0.0, weight = 6 },
+      { type = "STALKER", minPct = 0.0, weight = 1.8, maxActive = 3 },
       { type = "CRYPT_WEAVER", minPct = 0.35, weight = 6 },
       { type = "PLAGUE_APOTHECARY", minPct = 0.65, weight = 5 },
     },
@@ -125,9 +135,38 @@ M.WAVE_DEFS = {
       { id = "DISRUPTION", minPct = 0.35 },
     },
   },
+  [5] = {
+    index = 5, startTime = 140, duration = 40, name = "Forja Calcinada",
+    spawnInterval = 31, maxEnemies = 78, eliteChance = 0.15,
+    entries = {
+      { type = "SHIELDED", minPct = 0.0, weight = 6 },
+      { type = "EXPLODER", minPct = 0.0, weight = 6 },
+      { type = "SHOOTER", minPct = 0.30, weight = 7 },
+      { type = "FORGE_PYREGUARD", minPct = 0.65, weight = 6 },
+    },
+    squads = {
+      { id = "PHALANX", minPct = 0.0 },
+      { id = "SIEGE_BATTERY", minPct = 0.30 },
+      { id = "DISRUPTION", minPct = 0.55 },
+    },
+  },
   [6] = {
-    index = 6, startTime = 170, duration = 40, name = "Rito das Sombras",
+    index = 6, startTime = 180, duration = 40, name = "Cerco de Basalto",
     spawnInterval = 28, maxEnemies = 90, eliteChance = 0.18,
+    entries = {
+      { type = "GOLEM", minPct = 0.0, weight = 6 },
+      { type = "BASALT_GARGOYLE", minPct = 0.0, weight = 7 },
+      { type = "FORGE_PYREGUARD", minPct = 0.35, weight = 6 },
+      { type = "CHAIN_FLAYER", minPct = 0.65, weight = 5 },
+    },
+    squads = {
+      { id = "SIEGE_BATTERY", minPct = 0.0 },
+      { id = "EXECUTION_SQUAD", minPct = 0.35 },
+    },
+  },
+  [7] = {
+    index = 7, startTime = 220, duration = 40, name = "Rito das Sombras",
+    spawnInterval = 25, maxEnemies = 100, eliteChance = 0.22,
     entries = {
       { type = "NECRO", minPct = 0.0, weight = 6 },
       { type = "CHAIN_FLAYER", minPct = 0.0, weight = 7 },
@@ -139,41 +178,27 @@ M.WAVE_DEFS = {
       { id = "DEATH_PROCESSION", minPct = 0.35 },
     },
   },
-  [7] = {
-    index = 7, startTime = 210, duration = 40, name = "Cerco de Gigantes",
-    spawnInterval = 25, maxEnemies = 100, eliteChance = 0.22,
-    entries = {
-      { type = "GOLEM", minPct = 0.0, weight = 6 },
-      { type = "BASALT_GARGOYLE", minPct = 0.0, weight = 7 },
-      { type = "GRAVE_GORGON", minPct = 0.35, weight = 6 },
-      { type = "FORGE_PYREGUARD", minPct = 0.65, weight = 5 },
-    },
-    squads = {
-      { id = "SIEGE_BATTERY", minPct = 0.0 },
-      { id = "DEATH_PROCESSION", minPct = 0.35 },
-    },
-  },
   [8] = {
-    index = 8, startTime = 250, duration = 40, name = "Enxame Aberrante",
+    index = 8, startTime = 260, duration = 40, name = "Cortejo Espectral",
     spawnInterval = 22, maxEnemies = 110, eliteChance = 0.25,
     entries = {
-      { type = "MIRROR_BANSHEE", minPct = 0.0, weight = 6 },
-      { type = "VOID_SCAVENGER", minPct = 0.0, weight = 7 },
-      { type = "SNIPER_CULTIST", minPct = 0.35, weight = 6 },
-      { type = "MAIDEN_THORNS", minPct = 0.65, weight = 5 },
+      { type = "GRAVE_GORGON", minPct = 0.0, weight = 6 },
+      { type = "MIRROR_BANSHEE", minPct = 0.0, weight = 7 },
+      { type = "MAIDEN_THORNS", minPct = 0.35, weight = 6 },
+      { type = "TOLL_BELLRINGER", minPct = 0.65, weight = 5 },
     },
     squads = {
+      { id = "DEATH_PROCESSION", minPct = 0.0 },
       { id = "SNIPER_PINCER", minPct = 0.35 },
-      { id = "EXECUTION_SQUAD", minPct = 0.65 },
     },
   },
   [9] = {
-    index = 9, startTime = 290, duration = 40, name = "Tempestade do Vazio",
+    index = 9, startTime = 300, duration = 40, name = "Tempestade do Vazio",
     spawnInterval = 20, maxEnemies = 122, eliteChance = 0.30,
     entries = {
-      { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 7 },
-      { type = "MAIDEN_THORNS", minPct = 0.0, weight = 6 },
-      { type = "SNIPER_CULTIST", minPct = 0.35, weight = 6 },
+      { type = "VOID_SCAVENGER", minPct = 0.0, weight = 6 },
+      { type = "SNIPER_CULTIST", minPct = 0.0, weight = 6 },
+      { type = "DULLAHAN_VANGUARD", minPct = 0.35, weight = 7 },
       { type = "CURSED_CHEST", minPct = 0.65, weight = 3, maxActive = 2 },
     },
     squads = {
@@ -183,7 +208,7 @@ M.WAVE_DEFS = {
     },
   },
   [10] = {
-    index = 10, startTime = 330, duration = 60, name = "O Julgamento Final",
+    index = 10, startTime = 340, duration = 60, name = "O Julgamento Final",
     spawnInterval = 17, maxEnemies = 138, eliteChance = 0.38,
     entries = {
       { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 7 },
@@ -315,7 +340,7 @@ function M.onBossDefeated(world, worldMod, spawner, boss, audioMod)
   world.nextBossIdx = (world.nextBossIdx or 1) + 1
   barks.trigger(world, bossId, "DEFEAT", audioMod)
 
-  if bossId < 4 then
+  if not M.isFinalBossEntry(boss or bossId) then
     world.isWavePaused = true
     world.waitingForBossChest = true
     pickups.spawnChest(world, bx, by, true, "BOSS")

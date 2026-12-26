@@ -22,33 +22,29 @@ end
 M.world = nil
 
 local DEFAULT_MINIBOSS_SCHEDULE = {
-  -- Wave 2 (25–55s) — NO BLOOD_GARGOYLE in Wave 2
-  { time = 46,  type = "ZOMBIE_ALPHA" },
-  -- Wave 3 (55–90s)
-  { time = 65,  type = "PHALANX_LEADER" },
-  { time = 79,  type = "BLOOD_GARGOYLE" },
-  -- Wave 4 (90–130s)
-  { time = 102, type = "ARTILLERY_MECH" },
-  { time = 118, type = "FIRE_INCINERATOR" },
-  -- Wave 5 (130–170s)
-  { time = 142, type = "BROOD_MATRIARCH" },
-  { time = 158, type = "MOBILE_HIVE" },
-  -- Wave 6 (170–210s)
-  { time = 182, type = "HIGH_OCCULTIST" },
-  { time = 198, type = "RUNIC_WARDEN" },
-  -- Wave 7 (210–250s)
-  { time = 222, type = "SEISMIC_SMASHER" },
-  { time = 238, type = "RUST_COLOSSUS" },
-  -- Wave 8 (250–290s)
-  { time = 262, type = "SPECTRAL_STALKER" },
-  { time = 278, type = "SIEGE_CAPTAIN" },
-  -- Wave 9 (290–330s)
-  { time = 302, type = "QUANTUM_SLICER" },
-  { time = 320, type = "VOID_PRECURSOR" },
-  -- Wave 10 (330s+)
-  { time = 360, type = "CHAOS_HERALD" },
-  { time = 390, type = "VOID_PRECURSOR" },
-  { time = 420, type = "CHAOS_HERALD" },
+  -- Ato I / Onda 2 (30–65s) — NO BLOOD_GARGOYLE in Wave 2
+  { time = 48,  type = "ZOMBIE_ALPHA" },
+  -- Ato II / Onda 3–4 (65–140s — Deserto)
+  { time = 78,  type = "PHALANX_LEADER" },
+  { time = 94,  type = "BLOOD_GARGOYLE" },
+  { time = 114, type = "BROOD_MATRIARCH" },
+  { time = 130, type = "MOBILE_HIVE" },
+  -- Ato III / Onda 5–6 (140–220s — Desfiladeiro das Cinzas)
+  { time = 154, type = "ARTILLERY_MECH" },
+  { time = 170, type = "FIRE_INCINERATOR" },
+  { time = 192, type = "SEISMIC_SMASHER" },
+  { time = 208, type = "RUST_COLOSSUS" },
+  -- Ato IV / Onda 7–8 (220–300s — Montanhas Cinzentas)
+  { time = 234, type = "HIGH_OCCULTIST" },
+  { time = 250, type = "RUNIC_WARDEN" },
+  { time = 272, type = "SPECTRAL_STALKER" },
+  { time = 288, type = "SIEGE_CAPTAIN" },
+  -- Ato V / Onda 9–10 (300–385s+ — Santuário)
+  { time = 314, type = "QUANTUM_SLICER" },
+  { time = 332, type = "VOID_PRECURSOR" },
+  { time = 358, type = "CHAOS_HERALD" },
+  { time = 376, type = "VOID_PRECURSOR" },
+  { time = 410, type = "CHAOS_HERALD" },
 }
 
 local function copyMiniBossSchedule(src)

@@ -405,31 +405,33 @@ local function drawEncountersTab(x, y, w, isMobile, world, worldMod)
   )
   curY = curY + barH + 12
 
-  -- 1. Chefes Supremos (1..4)
-  curY = drawSectionHeader(x, curY, w, "CHEFES SUPREMOS (1 A 4)", "Encontros completos com mecânicas de fase")
+  -- 1. Chefes Supremos (dinâmico via waves.BOSS_QUEUE)
+  local queue = waves.BOSS_QUEUE or {}
+  curY = drawSectionHeader(x, curY, w, format("CHEFES SUPREMOS (1 A %d)", #queue), "Encontros completos com mecânicas de fase")
   local cols = isMobile and 1 or 2
   local gap = 10
   local cw = (w - gap * (cols - 1)) / cols
   local ch = 78
 
-  for bid = 1, 4 do
+  for i = 1, #queue do
+    local bid = queue[i].id
     local cfg = bossRegistry.getConfig(bid)
-    local ci = (bid - 1) % cols
-    local ri = floor((bid - 1) / cols)
+    local ci = (i - 1) % cols
+    local ri = floor((i - 1) / cols)
     local bx = x + ci * (cw + gap)
     local by = curY + ri * (ch + gap)
     local br, bg, bb = hexToRgb(cfg.color)
     local bCol = { br, bg, bb }
 
     theme.drawChamferedPanel(bx, by, cw, ch, 8, COL_CARD, { br, bg, bb, 0.72 }, 1.3)
-    -- Boss ID badge
+    -- Boss encounter order badge
     lg.setColor(br, bg, bb, 0.22)
     lg.rectangle("fill", bx + 10, by + 10, 30, 28, 5, 5)
     lg.setColor(br, bg, bb, 0.9)
     lg.rectangle("line", bx + 10, by + 10, 30, 28, 5, 5)
     local idF = theme.font("cinzel", 12, 700)
     lg.setFont(idF)
-    lg.printf("#" .. tostring(bid), bx + 10, by + 10 + (28 - idF:getHeight()) * 0.5, 30, "center")
+    lg.printf("#" .. tostring(i), bx + 10, by + 10 + (28 - idF:getHeight()) * 0.5, 30, "center")
 
     local nmF = theme.font("cinzel", 11.5, 700)
     lg.setFont(nmF)
@@ -454,7 +456,7 @@ local function drawEncountersTab(x, y, w, isMobile, world, worldMod)
       if handlers.launchBoss then handlers.launchBoss(bid, boostN) end
     end, { fontSize = 9.5, borderColor = COL_GOLD, textColor = COL_GOLD, noLift = true })
   end
-  curY = curY + ceil(4 / cols) * (ch + gap) + 6
+  curY = curY + ceil(#queue / cols) * (ch + gap) + 6
 
   -- 2. Minibosses de Elite Accordion (16 Arquétipos)
   local accH = 34
@@ -819,8 +821,8 @@ local function drawWavesTab(x, y, w, isMobile, world)
 
   -- 2. Salto de Ondas (1..10)
   local WAVE_SHORT_NAMES = {
-    "Reconhecimento", "Revoada", "Blindados", "Fogo Cruzado", "Praga",
-    "Rito Sombrio", "Gigantes", "Aberrações", "Tempestade", "Julgamento",
+    "Reconhecimento", "Revoada", "Dunas", "Praga Areias", "Forja Cinzas",
+    "Cerco Basalto", "Rito Sombrio", "Cortejo", "Tempestade", "Julgamento",
   }
   curY = drawSectionHeader(x, curY, w, "SALTO DE ONDAS (WAVE WARP)", "Teletransporte o cronômetro para qualquer horda")
   local wCols = isMobile and 2 or 5
