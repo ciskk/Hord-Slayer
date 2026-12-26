@@ -5552,6 +5552,53 @@ local function runUnitAssertions()
   end)
   if not reworkOk then print("[UNIT REWORK ERR]", tostring(reworkErr)) end
 
+  -- Boss 5 (Apófis) Phase 3A visual renderer & stencil check
+  local apophisVisOk, apophisVisErr = pcall(function()
+    local aMats = require("src.render.bosses.apophisMaterials")
+    local aRen = require("src.render.bosses.apophisRenderer")
+    assert(aMats and aMats.SEG_COUNT == 16 and #aMats.SEG_RADII == 16, "apophisMaterials 16 segments valid")
+    local aCanvas = love.graphics.newCanvas(640, 360, { msaa = 0, dpiscale = 1 })
+    love.graphics.setCanvas({ aCanvas, stencil = true })
+    love.graphics.clear(0, 0, 0, 1)
+    vg.reset()
+    vg.push()
+    vg.translate(320, 180)
+    vg.setAlpha(0.75)
+    local tx0, ty0 = vg.transformPoint(10, 20)
+    local a0 = vg.getAlpha()
+
+    -- Pose & fallback nil-segments sweep
+    local poses = { "coil_s", "breach_upright", "dune_leap", "subterranean_crest", "stagger_coil" }
+    local segBuf = aMats.SCRATCH.segs
+    for _, pk in ipairs(poses) do
+      aRen.buildPoseChain(segBuf, pk, { x = 0, y = 0, facing = 1, phase = 0.25 })
+      local e = {
+        bossId = 5, x = 0, y = 0, facing = 1, segments = segBuf,
+        actionState = (pk == "subterranean_crest") and "SUBTERRANEAN" or ((pk == "stagger_coil") and "STAGGERED_EXPOSED" or "CHASE"),
+        morphProgress = 0.5, jawOpen = 0.5,
+        craterA = (pk == "breach_upright") and { x = 0, y = 56, rx = 68, ry = 28, open = 1.0 }
+          or ((pk == "dune_leap") and { x = -178, y = 68, rx = 64, ry = 26, open = 1.0 } or nil),
+        craterB = (pk == "dune_leap") and { x = 178, y = 68, rx = 64, ry = 26, open = 1.0 } or nil,
+      }
+      aRen.draw(e, 45, nil)
+    end
+
+    -- Morph & jaw sweep + death_collapse + fallback segments=nil
+    for _, mp in ipairs({ 0.0, 0.25, 0.5, 0.75, 1.0 }) do
+      aRen.draw({ bossId = 5, x = 0, y = 0, facing = -1, morphProgress = mp, jawOpen = mp, poseKind = "coil_s" }, 45, nil)
+    end
+    aRen.draw({ bossId = 5, x = 0, y = 0, actionState = "DEATH_COLLAPSE", deathProgress = 0.45, morphProgress = 1.0 }, 45, nil)
+
+    local tx1, ty1 = vg.transformPoint(10, 20)
+    local a1 = vg.getAlpha()
+    vg.pop()
+    love.graphics.setCanvas()
+    aCanvas:release()
+    assert(math.abs(a1 - a0) < 1e-4 and math.abs(tx1 - tx0) < 1e-2 and math.abs(ty1 - ty0) < 1e-2, "vg stack balanced after Apophis draw")
+  end)
+  vg.reset()
+  if not apophisVisOk then print("[UNIT APOPHIS 3A ERR]", tostring(apophisVisErr)) end
+
   progression.resetInMemory()
   playerMod.reset("KNIGHT")
 
@@ -5605,6 +5652,7 @@ local function runUnitAssertions()
     ui_props_and_resolution_fixes = uiPropsResOk,
     gameplay_props_spawn_boss_fixes = gameplayFixesOk,
     rework_hordes_worm_bark_cones_orbs = reworkOk,
+    boss5_apophis_renderer = apophisVisOk,
   }
 end
 
@@ -6918,6 +6966,7 @@ function love.load(args)
       and (unitChecks.phase5_dynamic_lighting == true)
       and (unitChecks.phase6_cinematic_fx == true)
       and (unitChecks.phase7_quality_modes_matrix == true)
+      and (unitChecks.boss5_apophis_renderer == true)
       and (metrics.fps_avg >= 120)
 
     if qaScene == "phase2_boss60s_stress" then
@@ -6988,6 +7037,7 @@ function love.load(args)
       phase5_dynamic_lighting = unitChecks.phase5_dynamic_lighting,
       phase6_cinematic_fx = unitChecks.phase6_cinematic_fx,
       phase7_quality_modes_matrix = unitChecks.phase7_quality_modes_matrix,
+      boss5_apophis_renderer = unitChecks.boss5_apophis_renderer,
       scene_boss_mode = world and world.bossMode or false,
       scene_theme = world and world.arenaTheme or nil,
       live_15hero_ms = live15HeroMs,
@@ -7038,6 +7088,7 @@ function love.update(dt)
       or qaScene == "phase_v14_boss2_qa"
       or qaScene == "boss1_intro_qa"
       or qaScene == "boss2_intro_qa"
+      or qaScene == "boss5_apophis_qa"
       or qaScene == "phase_v15_boss3_qa"
       or qaScene == "phase_v16_boss4_qa"
       or qaScene == "phase_v17_cinematics_qa"
@@ -9196,6 +9247,164 @@ function love.draw()
           love.graphics.setFont(theme.font("cinzel", 9.5, 700))
           love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
           love.graphics.printf(pn.lbl, bx + 4, by + 5, bw - 8, "center")
+        end
+        vg.reset()
+      end
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "boss5_apophis_qa" then
+      do
+        local C = theme.C
+        local aRen = require("src.render.bosses.apophisRenderer")
+        local isPortrait = (h > w)
+        local cols = isPortrait and 1 or 2
+        local rows = isPortrait and 4 or 2
+        local cellW, cellH = w / cols, h / rows
+        local cache = qa._apophis3aCache
+        if not cache then
+          environment.setThemeImmediate("SANDWORM")
+          environment.clearBloodSplats()
+          local function cloneSegs(poseKind, opts)
+            local tmp = aRen.buildPoseChain(nil, poseKind, opts)
+            local out = {}
+            for i = 1, #tmp do
+              local s = tmp[i]
+              out[i] = {
+                x = s.x, y = s.y, z = s.z, angle = s.angle,
+                radius = s.radius, spacing = s.spacing, submerged = s.submerged,
+              }
+            end
+            return out
+          end
+          local trailPts = {}
+          for i = 1, 8 do
+            local u = (i - 1) / 7
+            trailPts[i] = {
+              x = -232 + u * 94,
+              y = 84 - math.sin(u * 2.2) * 10,
+              r = 20 + u * 13,
+            }
+          end
+          cache = {
+            dummyPlayer = { x = 0, y = 0, radius = 14 },
+            fullCam = { x = -w * 0.5, y = -h * 0.5, camViewW = w, camViewH = h, viewW = w, viewH = h, baseZoom = 1, zoom = 1 },
+            segsP1 = cloneSegs("coil_s", { x = 28, y = -6, facing = 1, phase = 0.2 }),
+            segsEc = cloneSegs("breach_upright", { x = 0, y = 12, facing = 1, phase = 0.0 }),
+            segsP2 = cloneSegs("coil_s", { x = 14, y = 12, facing = 1, phase = 0.2 }),
+            segsLeap = cloneSegs("dune_leap", { x = 0, y = 8, spanHalf = 164, zMax = 140 }),
+            crestTrail = trailPts,
+            panels = {
+              { col = 0, row = 0, lbl = isPortrait and "F1: LEVIATÃ COURAÇADO + CRISTA ~70px" or "FASE 1 — LEVIATÃ COURAÇADO (MANDÍBULAS EM ESTRELA + LANÇAS + CRISTA ~70px)" },
+              { col = isPortrait and 0 or 1, row = isPortrait and 1 or 0, lbl = isPortrait and "ECDISE 50% + CRATERA STENCIL" or "ECDISE (50%) — QUEBRA DA CARAPAÇA + 1 CRATERA STENCIL (vg.clip)" },
+              { col = 0, row = isPortrait and 2 or 1, lbl = isPortrait and "F2: SERPENTE DO CAOS (CAPELO/6 OLHOS)" or "FASE 2 — APÓFIS, SERPENTE DO CAOS (CAPELO 1.85×, 6 OLHOS, PATAS, FERRÃO)" },
+              { col = isPortrait and 0 or 1, row = isPortrait and 3 or 1, lbl = isPortrait and "SALTO DUNE_LEAP z=140 + 2 CRATERAS" or "SALTO EM ARCO (DUNE_LEAP z=140px) — CONE-BROCA + 2 CRATERAS STENCIL" },
+            },
+          }
+          qa._apophis3aCache = cache
+        end
+
+        if (not cache.bgCanvas) or cache.bgW ~= w or cache.bgH ~= h then
+          if cache.bgCanvas then cache.bgCanvas:release() end
+          cache.bgCanvas = love.graphics.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+          cache.bgW, cache.bgH = w, h
+          cache.fullCam.x, cache.fullCam.y = -w * 0.5, -h * 0.5
+          cache.fullCam.camViewW, cache.fullCam.camViewH = w, h
+          cache.fullCam.viewW, cache.fullCam.viewH = w, h
+          local prevC = love.graphics.getCanvas()
+          love.graphics.setCanvas({ cache.bgCanvas, stencil = true })
+          love.graphics.clear(0.06, 0.04, 0.02, 1)
+          love.graphics.push()
+          love.graphics.translate(w * 0.5, h * 0.5)
+          environment.render(cache.fullCam, 45, cache.dummyPlayer, nil)
+          love.graphics.pop()
+          love.graphics.setCanvas(prevC and { prevC, stencil = true } or nil)
+        end
+
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(cache.bgCanvas, 0, 0)
+
+        local qW, qH = cellW - 4, cellH - 4
+        local refW = isPortrait and 500 or 540
+        local refH = isPortrait and 286 or 304
+        local baseSc = math.min(qW / refW, qH / refH)
+
+        for idx = 1, 4 do
+          local pn = cache.panels[idx]
+          local ox = pn.col * cellW + 2
+          local oy = pn.row * cellH + 2
+          love.graphics.setScissor(ox, oy, qW, qH)
+          love.graphics.push()
+          local panelSc = baseSc * ((idx == 4) and 0.87 or ((idx == 2) and 0.90 or (isPortrait and 0.90 or 0.96)))
+          local yCenter = oy + qH * ((idx == 4) and 0.56 or ((idx == 2) and 0.56 or 0.55))
+          love.graphics.translate(ox + qW * 0.5, yCenter)
+          love.graphics.scale(panelSc, panelSc)
+          vg.reset()
+
+          if idx == 1 then
+            -- Seismic burrow crest (~70px) cleanly separated in lower-left + Phase 1 S-coil + Roland scale reference
+            aRen.draw({
+              bossId = 5, x = -130, y = 80, angle = -0.14,
+              actionState = "SUBTERRANEAN", morphProgress = 0.0,
+              crestTrail = cache.crestTrail, crestTrailCount = #cache.crestTrail,
+              drawShadows = false,
+            }, 45, nil)
+            aRen.draw({
+              bossId = 5, x = 28, y = -6, facing = 1,
+              segments = cache.segsP1, morphProgress = 0.0, jawOpen = 0.90,
+            }, 45, nil)
+            heroIndex.renderHeroModel("KNIGHT", { x = 212, y = 40, scale = 1.0, facing = -1, tFrame = 45, radius = 14 })
+          elseif idx == 2 then
+            aRen.draw({
+              bossId = 5, x = 0, y = 12, facing = 1,
+              segments = cache.segsEc, morphProgress = 0.50, jawOpen = 0.78,
+              craterA = { x = 0, y = 80, rx = 76, ry = 30, open = 1.0 },
+            }, 45, nil)
+          elseif idx == 3 then
+            aRen.draw({
+              bossId = 5, x = 14, y = 12, facing = 1,
+              segments = cache.segsP2, morphProgress = 1.0, jawOpen = 0.62,
+            }, 45, nil)
+            heroIndex.renderHeroModel("KNIGHT", { x = 204, y = 46, scale = 1.0, facing = -1, tFrame = 45, radius = 14 })
+          else
+            aRen.draw({
+              bossId = 5, x = 0, y = 8, facing = 1,
+              segments = cache.segsLeap, morphProgress = 0.0, jawOpen = 0.0,
+              craterA = { x = -164, y = 76, rx = 68, ry = 28, open = 1.0 },
+              craterB = { x =  164, y = 76, rx = 68, ry = 28, open = 1.0 },
+            }, 45, nil)
+          end
+
+          vg.reset()
+          love.graphics.pop()
+        end
+
+        love.graphics.setScissor()
+        vg.reset()
+        love.graphics.setColor(0.06, 0.035, 0.02, 1)
+        if isPortrait then
+          for r = 1, 3 do love.graphics.rectangle("fill", 0, r * cellH - 2, w, 4) end
+        else
+          love.graphics.rectangle("fill", cellW - 2, 0, 4, h)
+          love.graphics.rectangle("fill", 0, cellH - 2, w, 4)
+        end
+        love.graphics.rectangle("fill", 0, 0, w, 2)
+        love.graphics.rectangle("fill", 0, h - 2, w, 2)
+        love.graphics.rectangle("fill", 0, 0, 2, h)
+        love.graphics.rectangle("fill", w - 2, 0, 2, h)
+
+        local badgeFont = theme.font("cinzel", isPortrait and 8.5 or 9.6, 700)
+        for idx = 1, 4 do
+          local pn = cache.panels[idx]
+          local bx = pn.col * cellW + 8
+          local by = pn.row * cellH + 8
+          local bw = math.min(cellW - 16, badgeFont:getWidth(pn.lbl) + 18)
+          vg.setFillColor(0.04, 0.03, 0.025, 0.88)
+          vg.fillRect(bx, by, bw, 22)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.90)
+          vg.setLineWidth(1.2)
+          vg.strokeRect(bx, by, bw, 22)
+          love.graphics.setFont(badgeFont)
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.print(pn.lbl, bx + 9, by + 5)
         end
         vg.reset()
       end
