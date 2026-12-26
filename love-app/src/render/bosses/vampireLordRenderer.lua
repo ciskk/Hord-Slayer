@@ -3,6 +3,7 @@
 
 local vg = require("src.render.vg")
 local deathAnimation = require("src.render.deathAnimation")
+local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
 
 local M = {}
 
@@ -43,26 +44,6 @@ local function setRad(g, x0, y0, r0, x1, y1, r1)
   g.x0, g.y0, g.r0, g.x1, g.y1, g.r1 = x0, y0, max(0, r0), x1, y1, max(0.001, r1)
   return g
 end
-
-local G_SEAL_GLOW = makeRadDesc(vg.compileStops({
-  { 0.0, "rgba(255, 23, 68, 0.45)" },
-  { 0.5, "rgba(142, 68, 173, 0.25)" },
-  { 1.0, "rgba(0, 0, 0, 0)" },
-}))
-
-local G_RIFT = makeLinDesc(vg.compileStops({
-  { 0.0, "rgba(255, 23, 68, 0)" },
-  { 0.5, "rgba(255, 23, 68, 0.95)" },
-  { 1.0, "rgba(255, 23, 68, 0)" },
-}))
-
-local G_ACT2_COL = makeLinDesc(vg.compileStops({
-  { 0.0, "rgba(10, 1, 3, 0)" },
-  { 0.2, "rgba(28, 2, 8, 0.85)" },
-  { 0.5, "rgba(74, 5, 18, 0.95)" },
-  { 0.8, "rgba(28, 2, 8, 0.85)" },
-  { 1.0, "rgba(10, 1, 3, 0)" },
-}))
 
 local G_CROWN_SPIKE_NORMAL = makeLinDesc(vg.compileStops({
   { 0.0, "#141416" },
@@ -152,8 +133,6 @@ local G_GROUND_MIST_ENR = makeRadDesc(vg.compileStops({
   { 1.0, "rgba(0, 0, 0, 0)" },
 }))
 
-local DASH_SEAL = { 8, 6 }
-
 local CROWN_SPIKES = {
   { x = -11, w = 3.5, h = 8,  slant = -2 },
   { x = -6,  w = 4.0, h = 14, slant = -1 },
@@ -193,35 +172,66 @@ local function drawArticulatedBat(bx, by, halfSpan, flap, tilt, alpha, bodyCol, 
   local tipY = -hs * 0.14 + fl
   local m1X = hs * 0.62
   local m1Y = hs * 0.24 + fl * 0.42
-  local m2X = hs * 0.28
-  local m2Y = hs * 0.16 + fl * 0.16
+  local m2X = hs * 0.24
+  local m2Y = hs * 0.16 + fl * 0.14
   local headTop = -hs * 0.30
-  local tailY = hs * 0.34
+  local tailY = hs * 0.32
+  local bodyW = hs * 0.18
 
   vg.push()
   vg.translate(bx, by)
   if tilt and tilt ~= 0 then vg.rotate(tilt) end
   if a < 0.999 then vg.mulAlpha(a) end
 
+  -- Strictly convex multi-part gothic bat (zero concave triangulation / pcall overhead)
   vg.setFillColor(bodyCol or "#0a0104")
   vg.beginPath()
-  -- Head & pointed ears
-  vg.moveTo(0, -hs * 0.14)
-  vg.lineTo(-hs * 0.14, headTop)
-  vg.lineTo(-hs * 0.18, -hs * 0.08)
-  -- Left articulated wing (2-segment leading edge + 2 scalloped trailing cuts)
+  -- Central torso diamond
+  vg.moveTo(0, -hs * 0.20)
+  vg.lineTo(bodyW, 0)
+  vg.lineTo(0, tailY)
+  vg.lineTo(-bodyW, 0)
+  vg.closePath()
+  -- Left wing inner panel (convex quad)
+  vg.moveTo(-bodyW * 0.6, -hs * 0.08)
   vg.lineTo(-elX, elY)
+  vg.lineTo(-m2X, m2Y)
+  vg.lineTo(-bodyW * 0.5, hs * 0.20)
+  vg.closePath()
+  -- Left wing outer panel (convex triangle)
+  vg.moveTo(-elX, elY)
   vg.lineTo(-tipX, tipY)
-  vg.quadraticCurveTo(-hs * 0.78, hs * 0.08 + fl * 0.58, -m1X, m1Y)
-  vg.quadraticCurveTo(-hs * 0.44, hs * 0.08 + fl * 0.28, -m2X, m2Y)
-  vg.quadraticCurveTo(-hs * 0.16, hs * 0.26, 0, tailY)
-  -- Right articulated wing (mirrored)
-  vg.quadraticCurveTo(hs * 0.16, hs * 0.26, m2X, m2Y)
-  vg.quadraticCurveTo(hs * 0.44, hs * 0.08 + fl * 0.28, m1X, m1Y)
-  vg.quadraticCurveTo(hs * 0.78, hs * 0.08 + fl * 0.58, tipX, tipY)
+  vg.lineTo(-m1X, m1Y)
+  vg.closePath()
+  -- Left wing inner scallop bridge (convex triangle)
+  vg.moveTo(-elX, elY)
+  vg.lineTo(-m1X, m1Y)
+  vg.lineTo(-m2X, m2Y)
+  vg.closePath()
+  -- Right wing inner panel (convex quad)
+  vg.moveTo(bodyW * 0.6, -hs * 0.08)
   vg.lineTo(elX, elY)
-  vg.lineTo(hs * 0.18, -hs * 0.08)
+  vg.lineTo(m2X, m2Y)
+  vg.lineTo(bodyW * 0.5, hs * 0.20)
+  vg.closePath()
+  -- Right wing outer panel (convex triangle)
+  vg.moveTo(elX, elY)
+  vg.lineTo(tipX, tipY)
+  vg.lineTo(m1X, m1Y)
+  vg.closePath()
+  -- Right wing inner scallop bridge (convex triangle)
+  vg.moveTo(elX, elY)
+  vg.lineTo(m1X, m1Y)
+  vg.lineTo(m2X, m2Y)
+  vg.closePath()
+  -- Pointed ears (convex triangles)
+  vg.moveTo(-bodyW * 0.35, -hs * 0.14)
+  vg.lineTo(-hs * 0.14, headTop)
+  vg.lineTo(-bodyW * 0.9, -hs * 0.04)
+  vg.closePath()
+  vg.moveTo(bodyW * 0.35, -hs * 0.14)
   vg.lineTo(hs * 0.14, headTop)
+  vg.lineTo(bodyW * 0.9, -hs * 0.04)
   vg.closePath()
   vg.fill()
 
@@ -229,8 +239,8 @@ local function drawArticulatedBat(bx, by, halfSpan, flap, tilt, alpha, bodyCol, 
     vg.setStrokeColor(rimCol)
     vg.setLineWidth(max(0.65, hs * 0.075))
     vg.beginPath()
-    vg.moveTo(-tipX, tipY); vg.lineTo(-elX, elY); vg.lineTo(-hs * 0.18, -hs * 0.08)
-    vg.moveTo(tipX, tipY); vg.lineTo(elX, elY); vg.lineTo(hs * 0.18, -hs * 0.08)
+    vg.moveTo(-tipX, tipY); vg.lineTo(-elX, elY); vg.lineTo(-bodyW, -hs * 0.08)
+    vg.moveTo(tipX, tipY); vg.lineTo(elX, elY); vg.lineTo(bodyW, -hs * 0.08)
     vg.stroke()
   end
 
@@ -265,80 +275,6 @@ local function drawGroundMistAndShadow(R, bob, fc, isEnraged, opts)
   if faded then
     vg.pop()
   end
-end
-
--- ============================================================================
--- 1. Summoning Circle & 4-Act Spawn Intro
--- ============================================================================
-local function drawSummoningCircle(e, progress, fc)
-  local R = (e.radius or 38) * 2.4
-  local sealScale = min(1.0, progress * 2.2)
-  local curR = R * sealScale
-  if curR < 1 then return end
-  local rot = fc * 0.02
-
-  vg.push()
-  vg.translate(0, 36)
-  vg.scale(1, 0.46)
-
-  -- Radial seal glow
-  vg.setFillGradient(setRad(G_SEAL_GLOW, 0, 0, min(10, curR * 0.2), 0, 0, curR * 1.3))
-  vg.fillCircle(0, 0, curR * 1.3, 40)
-  vg.setFillGradient(nil)
-
-  -- Outer crimson ring
-  vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.4 + progress * 0.55)
-  vg.setLineWidth(3.2)
-  vg.strokeCircle(0, 0, curR, 40)
-
-  -- Counter-rotating dashed inner ring
-  vg.setStrokeColor("rgba(255, 107, 129, 0.75)")
-  vg.setLineWidth(1.8)
-  vg.setLineDash(DASH_SEAL)
-  vg.setLineDashOffset(rot * 18)
-  vg.strokeCircle(0, 0, curR * 0.82, 36)
-  vg.setLineDash(nil)
-  vg.setLineDashOffset(0)
-
-  -- Rotating 5-point pentagram & 8 orbiting rune squares
-  vg.push()
-  vg.rotate(rot)
-  vg.setStrokeColor("rgba(255, 23, 68, 0.85)")
-  vg.setLineWidth(2.4)
-  vg.beginPath()
-  local starR = curR * 0.78
-  for i = 0, 4 do
-    local a1 = (i * 2 * TAU) / 5 - PI * 0.5
-    local a2 = ((i + 1) * 2 * TAU) / 5 - PI * 0.5
-    if i == 0 then vg.moveTo(cos(a1) * starR, sin(a1) * starR) end
-    vg.lineTo(cos(a2) * starR, sin(a2) * starR)
-  end
-  vg.stroke()
-
-  for g = 0, 7 do
-    local ga = (g * TAU) / 8 - rot * 1.5
-    local gx = cos(ga) * curR * 0.92
-    local gy = sin(ga) * curR * 0.92
-    vg.setFillColor("#ff1744")
-    vg.fillRect(gx - 2.5, gy - 2.5, 5, 5)
-    vg.setStrokeColor("#ffffff")
-    vg.setLineWidth(1.0)
-    vg.strokeRect(gx - 2.5, gy - 2.5, 5, 5)
-  end
-  vg.pop()
-
-  -- 8 radial blood channels
-  vg.setStrokeColor("rgba(255, 71, 87, 0.65)")
-  vg.setLineWidth(1.6)
-  for c = 0, 7 do
-    local cAng = (c * TAU) / 8 + rot * 0.4
-    vg.beginPath()
-    vg.moveTo(0, 0)
-    vg.lineTo(cos(cAng) * curR, sin(cAng) * curR)
-    vg.stroke()
-  end
-
-  vg.pop()
 end
 
 -- ============================================================================
@@ -1408,115 +1344,8 @@ local function drawBloodScythe(e, bob, _fc, opts)
 end
 
 -- ============================================================================
--- 3. Special States (Intro, Teleport, Mist Dash, Vulnerability Glyph)
+-- 3. Special States (Teleport, Mist Dash, Vulnerability Glyph)
 -- ============================================================================
-local function drawVampireSpawnIntro(e, fc)
-  local introMax = max(1, e.introDuration or 300)
-  local progress = min(1.0, max(0, 1 - ((e.introTimer or 0) / introMax)))
-
-  drawSummoningCircle(e, progress, fc)
-
-  -- Act 1: Crimson Rift (0.00 <= progress < 0.24)
-  if progress < 0.24 then
-    local act1Prog = progress / 0.24
-    local riftH = 80 * act1Prog
-    local riftW = 8 + sin(fc * 0.3) * 4
-
-    vg.push()
-    vg.setStrokeGradient(setLin(G_RIFT, 0, -riftH, 0, riftH))
-    vg.setLineWidth(riftW)
-    vg.beginPath()
-    vg.moveTo(0, -riftH + 20)
-    vg.lineTo(0, riftH + 20)
-    vg.stroke()
-    vg.setStrokeGradient(nil)
-
-    vg.setStrokeColor("#ffffff")
-    vg.setLineWidth(2.0)
-    vg.beginPath()
-    vg.moveTo(0, -riftH * 0.7 + 20)
-    vg.lineTo(0, riftH * 0.7 + 20)
-    vg.stroke()
-    vg.pop()
-    return
-  end
-
-  -- Act 2: Darkness Vortex, 14 Spiral Bats & Spectral Eyes (0.24 <= progress < 0.50)
-  if progress < 0.50 then
-    local act2Prog = (progress - 0.24) / 0.26
-    local colHeight = 150 * act2Prog
-    local colWidth = 45 + sin(fc * 0.2) * 8
-
-    vg.push()
-    vg.setFillGradient(setLin(G_ACT2_COL, -colWidth, 0, colWidth, 0))
-    vg.fillRect(-colWidth, -colHeight + 30, colWidth * 2, colHeight)
-    vg.setFillGradient(nil)
-
-    vg.setStrokeColor("rgba(255, 23, 68, 0.7)")
-    vg.setLineWidth(2.0)
-    vg.strokeRect(-colWidth, -colHeight + 30, colWidth * 2, colHeight)
-
-    -- 14 ascending spiral bats
-    vg.setFillColor("#0a0104")
-    for b = 0, 13 do
-      local bProg = (fc * 0.04 + b / 14) % 1
-      local bY = 30 - bProg * (colHeight + 30)
-      local bAngle = bProg * PI * 6 + b
-      local bX = sin(bAngle) * (colWidth * 0.85)
-      local flap = sin(fc * 0.6 + b) * 5
-      drawBatShape(bX, bY, 6, -4, 3, flap)
-    end
-
-    -- Forming silhouette & blazing eyes
-    vg.mulAlpha(act2Prog * 0.8)
-    vg.setFillColor("#060002")
-    vg.fillEllipse(0, 0, 24, 42, 0, 24)
-
-    if act2Prog > 0.35 then
-      local eyeFlare = sin(fc * 0.3) * 3
-      vg.setFillColor("#ff0037")
-      vg.fillEllipse(-6, -14, 4 + eyeFlare * 0.5, 2.5, 0.2, 12)
-      vg.fillEllipse(6, -14, 4 + eyeFlare * 0.5, 2.5, -0.2, 12)
-
-      vg.setStrokeColor("rgba(255, 23, 68, 0.85)")
-      vg.setLineWidth(2.5)
-      vg.beginPath()
-      vg.moveTo(-6, -14); vg.lineTo(-28 - eyeFlare * 2, -18)
-      vg.moveTo(6, -14);  vg.lineTo(28 + eyeFlare * 2, -18)
-      vg.stroke()
-
-      vg.setFillColor("#ffffff")
-      vg.fillRect(-7, -15, 2, 2)
-      vg.fillRect(5, -15, 2, 2)
-    end
-    vg.pop()
-    return
-  end
-
-  -- Act 3 (0.50..0.76): Wing Unfold & Mist / Act 4 (0.76..1.00): Predatory Roar
-  local wingProg = (progress - 0.50) / 0.50
-  local wingSpan = 0.3 + min(1.0, wingProg * 1.6) * 1.15
-  local flap = sin(fc * 0.2) * 12 * (1 - wingProg * 0.3)
-  local bob = sin(fc * 0.1) * 3
-
-  vg.push()
-  if progress < 0.76 then
-    local mistAlpha = max(0, 1 - (progress - 0.5) / 0.26)
-    vg.setFillColor(20 / 255, 2 / 255, 8 / 255, mistAlpha * 0.55)
-    vg.fillEllipse(0, 0, 50, 70, 0, 24)
-  end
-
-  drawSingleWing(-1, flap, wingSpan, false, false, fc)
-  drawSingleWing(1, flap, wingSpan, false, false, fc)
-
-  drawFluidCape(bob, fc, false, false)
-  drawGothicArmor(bob, fc, false, false)
-  drawAristocraticJabot(bob, fc, false, false)
-  drawHeadAndFace(bob, fc, false, false)
-  drawClawsAndArms(bob, fc, false, false, progress >= 0.76, false)
-  vg.pop()
-end
-
 local function drawTeleportDeparture(e, fc)
   local maxT = max(1, e.teleportMaxTimer or 50)
   local progress = max(0, min(1, 1 - ((e.teleportResolveTimer or 0) / maxT)))
@@ -1676,8 +1505,7 @@ function M.draw(e, frameCount, world)
 
   -- Special world-space states (before facing scale for afterImages)
   if st == "SPAWN_INTRO" then
-    vg.scale(e.facing or 1, 1)
-    drawVampireSpawnIntro(e, fc)
+    vampireLordIntro.draw(e, fc)
     vg.pop()
     love.graphics.setColor(1, 1, 1, 1)
     return
@@ -1954,7 +1782,6 @@ function M.getParts()
   return M.PARTS
 end
 
-local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
 vampireLordIntro.bindParts(M.PARTS)
 
 return M

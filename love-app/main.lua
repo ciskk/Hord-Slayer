@@ -2795,6 +2795,40 @@ local function runUnitAssertions()
       local px1, py1 = vg.transformPoint(10, 20)
       assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(px1 - 10) < 1e-4 and math.abs(py1 - 20) < 1e-4, "vg stack balanced after Boss 1 Fase 1 stage sweep")
     end
+
+    -- Fase 2: 5-act crimson ritual SPAWN_INTRO sweep & responsive getIntroFraming
+    do
+      local b1I = require("src.render.bosses.vampireLordIntro")
+      local samplePs = { 0.00, 0.12, 0.22, 0.30, 0.43, 0.51, 0.62, 0.73, 0.82, 0.88, 0.96, 1.00 }
+      vg.reset()
+      vg.setAlpha(0.75)
+      for _, fDir in ipairs({ 1, -1 }) do
+        for _, pVal in ipairs(samplePs) do
+          vl.draw({
+            bossId = 1, x = 0, y = 0, radius = 38, facing = fDir,
+            actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * (1 - pVal),
+          }, 45, nil)
+        end
+      end
+      local px2, py2 = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(px2 - 10) < 1e-4 and math.abs(py2 - 20) < 1e-4, "vg stack balanced after Boss 1 Fase 2 5-act sweep")
+
+      local fBoss = { x = 100, y = 20, introDuration = 360, introTimer = 360 }
+      local z1, fx1, fy1 = b1I.getIntroFraming(fBoss, 1.25, 1280, 720)
+      assert(z1 > 1.25 and fx1 == 100 and fy1 > 40, "Boss 1 Act 1 framing must zoom in on floor mirror")
+      fBoss.introTimer = 360 * (1 - 0.73)
+      local z4, _, fy4 = b1I.getIntroFraming(fBoss, 1.25, 1280, 720)
+      assert(z4 < 1.25 and fy4 < 20, "Boss 1 Act 4 framing must pull back for wings/scythe")
+      fBoss.introTimer = 360 * (1 - 0.88)
+      local z5b, _, fy5b = b1I.getIntroFraming(fBoss, 1.25, 1280, 720)
+      assert(z5b < 1.25 and fy5b < 20, "Boss 1 Act 5b framing must widen for roar wave")
+      fBoss.introTimer = 0
+      local zEnd, fxEnd, fyEnd = b1I.getIntroFraming(fBoss, 1.25, 1280, 720)
+      assert(math.abs(zEnd - 1.25) < 1e-4 and fxEnd == 100 and fyEnd == 20, "Boss 1 framing must converge cleanly to baseZoom/boss pos at p=1.0")
+      fBoss.introTimer = 360 * (1 - 0.30)
+      local zMob = b1I.getIntroFraming(fBoss, 0.795, 390, 844)
+      assert(zMob >= 0.4 and zMob <= ((390 - 32) / 310) + 1e-4, "Boss 1 mobile framing must stay clamped inside viewport")
+    end
   end)
   vg.reset()
   if not v13Ok then print("[UNIT V13 ERR]", tostring(v13Err)) end
@@ -8465,16 +8499,16 @@ function love.draw()
         love.graphics.pop()
       end
 
-      -- Q1 (TL): 4-Act SPAWN_INTRO progression (Act 1 rift, Act 2 column + 14 bats, Act 3 unfold, Act 4 roar)
-      drawV13Panel(2, 2, hw - 4, hh - 4, 720, 405, function()
+      -- Q1 (TL): 5-Act SPAWN_INTRO progression (p = 0.14, 0.34, 0.73, 0.88)
+      drawV13Panel(2, 2, hw - 4, hh - 4, 840, 472, function()
         local acts = {
-          { x = -255, t = 270 },
-          { x = -85,  t = 190 },
-          { x = 85,   t = 110 },
-          { x = 255,  t = 35 },
+          { x = -305, t = 360 * (1 - 0.14), f =  1 },
+          { x = -110, t = 360 * (1 - 0.34), f =  1 },
+          { x = 95,   t = 360 * (1 - 0.73), f =  1 },
+          { x = 305,  t = 360 * (1 - 0.88), f = -1 },
         }
         for _, a in ipairs(acts) do
-          vl.draw({ bossId = 1, x = a.x, y = 24, radius = 38, facing = -1, actionState = "SPAWN_INTRO", introTimer = a.t, introDuration = 300 }, 45, nil)
+          vl.draw({ bossId = 1, x = a.x, y = 24, radius = 38, facing = a.f, actionState = "SPAWN_INTRO", introTimer = a.t, introDuration = 360 }, 45, nil)
         end
       end)
 
@@ -8510,7 +8544,7 @@ function love.draw()
       love.graphics.setScissor()
       vg.reset()
       local badges = {
-        { x = 10, y = 10, lbl = "SPAWN_INTRO 4 ATOS (SELO / FENDA / 14 MORCEGOS / DESDOBRAR)" },
+        { x = 10, y = 10, lbl = "SPAWN_INTRO 5 ATOS (VEIAS / CASULO / FOICE / RUGIDO)" },
         { x = hw + 10, y = 10, lbl = "P1 NORMAL + CLEAVE FOICE BEZIER + VULNERABLE GLIFO" },
         { x = 10, y = hh + 10, lbl = "P2 HEXA-ALAR + MORPH ARCOS + ESPIRAL + PINCER_SHOT" },
         { x = hw + 10, y = hh + 10, lbl = "MIST_DASH (VORTEX/AFTERIMAGES) + TELEPORT + MIST_BRAKE" },
@@ -8819,134 +8853,63 @@ function love.draw()
     elseif qaScene == "boss1_intro_qa" then
       do
         local C = theme.C
-        local b1I = require("src.render.bosses.vampireLordIntro")
-        local parts = b1I.getParts()
-        local hw = w * 0.5
-        local topH = 340
-        local botH = h - topH
+        local vl = bossRegistry.getBossModule(1)
+        local cols, rows = 4, 2
+        local cellW, cellH = w / cols, h / rows
         love.graphics.clear(0.02, 0.015, 0.03, 1)
         environment.setThemeImmediate("VAMPIRE")
         environment.clearBloodSplats()
 
-        local function drawB1Panel(ox, oy, qW, qH, drawFn)
-          local qCam = { x = -qW * 0.5, y = -qH * 0.5, camViewW = qW, camViewH = qH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+        local panels = {
+          { col = 0, row = 0, p = 0.12, t = 360 * (1 - 0.12), f =  1, lbl = "ATO 1 — VEIAS & ESPELHO (p=0.12)" },
+          { col = 1, row = 0, p = 0.30, t = 360 * (1 - 0.30), f =  1, lbl = "ATO 2 — ENXAME & CASULO (p=0.30)" },
+          { col = 2, row = 0, p = 0.43, t = 360 * (1 - 0.43), f =  1, lbl = "ATO 3A — OLHOS ACENDEM (p=0.43)" },
+          { col = 3, row = 0, p = 0.51, t = 360 * (1 - 0.51), f = -1, lbl = "ATO 3B — CORAÇÃO LUB-DUB (p=0.51 f:-1)" },
+          { col = 0, row = 1, p = 0.65, t = 360 * (1 - 0.65), f =  1, lbl = "ATO 4A — ASAS ABREM (p=0.65)" },
+          { col = 1, row = 1, p = 0.73, t = 360 * (1 - 0.73), f =  1, lbl = "ATO 4B — FOICE DE SANGUE (p=0.73)" },
+          { col = 2, row = 1, p = 0.88, t = 360 * (1 - 0.88), f = -1, lbl = "ATO 5B — RUGIDO & ONDA (p=0.88 f:-1)" },
+          { col = 3, row = 1, p = 0.99, t = 360 * (1 - 0.99), f =  1, lbl = "ATO 5C — CONVERGÊNCIA CHASE (p=0.99)" },
+        }
+
+        for _, pn in ipairs(panels) do
+          local ox = pn.col * cellW + 2
+          local oy = pn.row * cellH + 2
+          local qW = cellW - 4
+          local qH = cellH - 4
+          local viewW = qW / 0.82
+          local viewH = qH / 0.82
+          local qCam = { x = -viewW * 0.5, y = -viewH * 0.5, camViewW = viewW, camViewH = viewH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
           love.graphics.push("all")
           love.graphics.setScissor(ox, oy, qW, qH)
           love.graphics.translate(ox, oy)
           love.graphics.push()
+          love.graphics.scale(qW / viewW, qH / viewH)
           love.graphics.translate(-qCam.x, -qCam.y)
           environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
-          drawFn()
+          vl.draw({
+            bossId = 1, x = 0, y = 20, radius = 38, facing = pn.f,
+            actionState = "SPAWN_INTRO", introTimer = pn.t, introDuration = 360,
+          }, 45, nil)
           vg.reset()
           love.graphics.pop()
           love.graphics.pop()
         end
 
-        -- Top strip: 4 stages of Blood Mirror + Arterial Veins + Gothic Rose Window over VAMPIRE flagstones
-        drawB1Panel(2, 2, w - 4, topH - 4, function()
-          local stages = {
-            { cx = -472, sc = 0.88, lbl = "1. VEIAS INICIAIS\n(spread 0.55 | open 0.08)",
-              opts = { veinSpread = 0.55, mirrorOpen = 0.08, sealEtch = 0.00, heat = 0.45, ripple = 0.00, droplets = 0.22 } },
-            { cx = -158, sc = 0.88, lbl = "2. ESPELHO & ROSETA\n(open 0.72 | etch 0.70)",
-              opts = { veinSpread = 0.88, mirrorOpen = 0.72, sealEtch = 0.70, heat = 0.68, ripple = 0.35, droplets = 0.45 } },
-            { cx =  158, sc = 0.88, lbl = "3. RITUAL PLENO\n(open 1.00 | heat 1.00)",
-              opts = { veinSpread = 1.00, mirrorOpen = 1.00, sealEtch = 1.00, heat = 1.00, ripple = 0.90, droplets = 0.95 } },
-            { cx =  472, sc = 0.88, lbl = "4. DRENAGEM FINAL\n(open 0.62 | heat 0.10)",
-              opts = { veinSpread = 1.00, mirrorOpen = 0.62, sealEtch = 0.45, heat = 0.10, ripple = 0.20, droplets = 0.00, alpha = 0.62 } },
-          }
-          for _, s in ipairs(stages) do
-            vg.push()
-            vg.translate(s.cx, -12)
-            vg.scale(s.sc, s.sc)
-            b1I.drawMirrorBack(s.opts, 45)
-            b1I.drawMirrorFrontRim(s.opts, 45)
-            vg.pop()
-            love.graphics.setFont(theme.font("outfit", 10.5, 600))
-            love.graphics.setColor(0.92, 0.90, 0.94, 0.94)
-            love.graphics.printf(s.lbl, s.cx - 125, 108, 250, "center")
-          end
-        end)
-
-        -- Bottom-Left: Stencil vg.clip occlusion & cocoon emergence (facing = 1 & -1)
-        drawB1Panel(2, topH + 2, hw - 4, botH - 4, function()
-          local st = { veinSpread = 1.00, mirrorOpen = 1.00, sealEtch = 1.00, heat = 0.86, ripple = 0.82, droplets = 0.65 }
-          local demos = {
-            { cx = -168, f =  1, riseY = 82, dim = true,  eyeLit = 0.0, heart = 0.00, lbl = "STENCIL: COROA & COLARINHO\n(riseY 82 | facing +1)" },
-            { cx =  168, f = -1, riseY = 34, dim = false, eyeLit = 1.0, heart = 0.90, lbl = "STENCIL: CASULO EMERGINDO\n(riseY 34 | facing -1)" },
-          }
-          for _, d in ipairs(demos) do
-            vg.push()
-            vg.translate(d.cx, 18)
-            vg.scale(d.f * 0.84, 0.84)
-            b1I.drawMirrorBack(st, 45)
-            b1I.clipAboveMirror(st, function()
-              vg.push()
-              vg.translate(0, d.riseY)
-              parts.drawFluidCape(0, 45, false, false, { capeOpen = 0.08, dim = d.dim, hideOrbitBats = true })
-              parts.drawGothicArmor(0, 45, false, false, { dim = d.dim, heartGlow = d.heart, trimGlow = d.heart * 0.5 })
-              parts.drawAristocraticJabot(0, 45, false, false, { dim = d.dim })
-              parts.drawCocoonFrontWrap(0, 45, 0.08, d.dim)
-              parts.drawHeadAndFace(0, 45, false, false, { dim = d.dim, headTilt = d.dim and 0.10 or -0.04, eyeLit = d.eyeLit, eyeFlare = d.eyeLit * 0.6 })
-              vg.pop()
-            end)
-            b1I.drawMirrorFrontRim(st, 45)
-            vg.pop()
-            love.graphics.setFont(theme.font("outfit", 10.5, 600))
-            love.graphics.setColor(0.92, 0.90, 0.94, 0.94)
-            love.graphics.printf(d.lbl, d.cx - 135, 134, 270, "center")
-          end
-        end)
-
-        -- Bottom-Right: 18-bat articulated 2.5D swarm (orbiting behind/front & radial scatter)
-        drawB1Panel(hw + 2, topH + 2, hw - 4, botH - 4, function()
-          local demos = {
-            { cx = -168, lbl = "ENXAME 2.5D: ÓRBITA (18)\n(behind/front zDepth)",
-              opts = { veinSpread = 1.00, mirrorOpen = 1.00, sealEtch = 1.00, heat = 0.90, ripple = 0.72, droplets = 0.55,
-                       swarmAlpha = 1.00, swarmRadius = 86, swarmCenterY = 10, swarmHeight = 46, swarmSpin = 1.4, swarmRadialOut = 0.0, swarmEyeGlow = 0.2 } },
-            { cx =  168, lbl = "ENXAME 2.5D: DISPERSÃO (18)\n(radialOut 0.68 | eyes 1.0)",
-              opts = { veinSpread = 1.00, mirrorOpen = 0.88, sealEtch = 0.92, heat = 1.00, ripple = 0.95, droplets = 0.85,
-                       swarmAlpha = 1.00, swarmRadius = 90, swarmCenterY = 8, swarmHeight = 48, swarmSpin = 2.6, swarmRadialOut = 0.68, swarmEyeGlow = 1.0 } },
-          }
-          for _, d in ipairs(demos) do
-            vg.push()
-            vg.translate(d.cx, 18)
-            vg.scale(0.84, 0.84)
-            b1I.drawMirrorBack(d.opts, 45)
-            b1I.drawSwarmPass(d.opts, 45, "behind")
-            b1I.clipAboveMirror(d.opts, function()
-              vg.push()
-              vg.translate(0, 32)
-              parts.drawFluidCape(0, 45, false, false, { capeOpen = 0.05, dim = false, hideOrbitBats = true })
-              parts.drawCocoonFrontWrap(0, 45, 0.05, false)
-              parts.drawHeadAndFace(0, 45, false, false, { dim = false, headTilt = -0.05, eyeLit = 1.0, eyeFlare = 0.85 })
-              vg.pop()
-            end)
-            b1I.drawMirrorFrontRim(d.opts, 45)
-            b1I.drawSwarmPass(d.opts, 45, "front")
-            vg.pop()
-            love.graphics.setFont(theme.font("outfit", 10.5, 600))
-            love.graphics.setColor(0.92, 0.90, 0.94, 0.94)
-            love.graphics.printf(d.lbl, d.cx - 135, 134, 270, "center")
-          end
-        end)
-
         love.graphics.setScissor()
         vg.reset()
-        local badges = {
-          { x = 10,     y = 10,       w = 485, lbl = "ESPELHO DE SANGUE — VEIAS ARTERIAIS, ROSETA GÓTICA & DRENAGEM" },
-          { x = 10,     y = topH + 8, w = 365, lbl = "RECORTE STENCIL (vg.clip) & CASULO DRACULIANO" },
-          { x = hw + 8, y = topH + 8, w = 385, lbl = "ENXAME 2.5D — 18 MORCEGOS ARTICULADOS" },
-        }
-        local badgeFont = theme.font("cinzel", 10, 700)
-        for _, bg in ipairs(badges) do
+        local badgeFont = theme.font("cinzel", 9.0, 700)
+        for _, pn in ipairs(panels) do
+          local bx = pn.col * cellW + 8
+          local by = pn.row * cellH + 8
+          local bw = cellW - 16
           vg.setFillColor(0.03, 0.04, 0.08, 0.88)
-          vg.fillRect(bg.x, bg.y, bg.w, 22)
+          vg.fillRect(bx, by, bw, 22)
           vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
           vg.setLineWidth(1.1)
-          vg.strokeRect(bg.x, bg.y, bg.w, 22)
+          vg.strokeRect(bx, by, bw, 22)
           love.graphics.setFont(badgeFont)
           love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
-          love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
+          love.graphics.printf(pn.lbl, bx + 4, by + 5, bw - 8, "center")
         end
         vg.reset()
       end

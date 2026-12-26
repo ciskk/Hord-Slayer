@@ -390,19 +390,19 @@ local function drawGothicRosette(rx, sealEtch, heat, fc)
   -- 1. Outer wrought-iron bezel & fine antique gold hairline ring
   vg.setStrokeColor(PAL.ironDark)
   vg.setLineWidth(2.4)
-  vg.strokeCircle(0, 0, rx * 1.03, 44)
+  vg.strokeCircle(0, 0, rx * 1.03, 32)
 
   vg.setStrokeColor(gr, gg, gb, goldA)
   vg.setLineWidth(1.45)
-  vg.strokeCircle(0, 0, rx * 0.99, 44)
+  vg.strokeCircle(0, 0, rx * 0.99, 32)
 
   -- 2. Inner concentric architectural rings
   local innerR = rx * 0.72
   local hubR = rx * 0.28
   vg.setStrokeColor(gr, gg, gb, goldA * 0.78)
   vg.setLineWidth(1.15)
-  vg.strokeCircle(0, 0, innerR, 36)
-  vg.strokeCircle(0, 0, hubR, 24)
+  vg.strokeCircle(0, 0, innerR, 28)
+  vg.strokeCircle(0, 0, hubR, 20)
 
   -- 3. 16 counter-rotating thin architectural radial ticks (zero white debug squares)
   vg.push()
@@ -437,9 +437,9 @@ local function drawGothicRosette(rx, sealEtch, heat, fc)
     local c1x, c1y = cos(a - halfW) * rMid, sin(a - halfW) * rMid
     local c2x, c2y = cos(a + halfW) * rMid, sin(a + halfW) * rMid
     vg.moveTo(bx, by)
-    vg.quadraticCurveTo(c1x, c1y, tx, ty, 5)
+    vg.quadraticCurveTo(c1x, c1y, tx, ty, 3)
     vg.moveTo(bx, by)
-    vg.quadraticCurveTo(c2x, c2y, tx, ty, 5)
+    vg.quadraticCurveTo(c2x, c2y, tx, ty, 3)
   end
   vg.stroke()
 
@@ -581,7 +581,7 @@ function M.drawMirrorBack(opts, fc)
 
     -- Contained dark arterial blood pool gradient (strictly clipped to rx)
     vg.setFillGradient(setRad(G_MIRROR_POOL, 0, -rx * 0.10, rx * 0.06, 0, 0, rx))
-    vg.fillCircle(0, 0, rx, 44)
+    vg.fillCircle(0, 0, rx, 32)
     vg.setFillGradient(nil)
 
     -- 3 subtle liquid specular crescent glints shifting slowly inside the mirror
@@ -723,9 +723,9 @@ function M.drawSwarmPass(opts, fc, layer)
 
       local bx, by, tilt
       if radialOut > 0.005 then
-        local scDist = (baseR * 0.85 + 150 * b.scatterSpeed) * radialOut
+        local scDist = (baseR * 0.95 + 190 * b.scatterSpeed) * radialOut
         local sx = cos(b.scatterAng) * scDist
-        local sy = centerY + sin(b.scatterAng) * scDist * 0.62 - radialOut * 22
+        local sy = centerY + sin(b.scatterAng) * scDist * 0.62 - radialOut * 28
         bx = lerp(ox, sx, radialOut)
         by = lerp(oy, sy, radialOut)
         local orbTilt = sin(orbitAng) * -0.26 + b.tiltBias
@@ -746,6 +746,703 @@ function M.drawSwarmPass(opts, fc, layer)
       end
     end
   end
+end
+
+-- ============================================================================
+-- 5-Act Ritual SPAWN_INTRO Choreography ("O Ritual do Trono Carmesim", Zero-GC)
+-- ============================================================================
+
+local function smoothstep(t)
+  if t <= 0 then return 0 end
+  if t >= 1 then return 1 end
+  return t * t * (3 - 2 * t)
+end
+
+local function seg(p, a, b)
+  if b <= a then return (p >= b) and 1 or 0 end
+  return clamp01((p - a) / (b - a))
+end
+
+-- Pre-allocated reusable option & context tables (zero per-frame allocations)
+local STAGE_OPTS = {
+  veinSpread = 0, mirrorOpen = 0, sealEtch = 0, heat = 0, ripple = 0, droplets = 0, alpha = 1,
+  swarmAlpha = 0, swarmRadius = 84, swarmCenterY = M.MIRROR_Y - 26, swarmHeight = 46,
+  swarmSpin = 0, swarmRadialOut = 0, swarmEyeGlow = 0,
+}
+local CAPE_OPTS   = { dim = false, capeOpen = 1.0, hideOrbitBats = true }
+local WING_OPTS   = { dim = false, veinGlow = 0.0 }
+local ARMOR_OPTS  = { dim = false, heartGlow = 0.0, heartPulse = 0.0, trimGlow = 0.0 }
+local JABOT_OPTS  = { dim = false }
+local HEAD_OPTS   = { dim = false, headTilt = 0.0, eyeLit = 0.0, eyeFlare = 0.0, fangDrop = 0.0, rubyFlare = 0.0 }
+local ARMS_OPTS   = { dim = false, spread = 0.0, liftY = 0.0, rightLiftY = 0.0, rightReachX = 0.0, clawGlow = 0.0 }
+local SCYTHE_OPTS = { progress = 0.0, alpha = 0.0, rotOffset = 0.0, scaleMult = 1.0 }
+local SHADOW_OPTS = { alpha = 0.0 }
+
+local CLIP_CTX = {
+  e = nil, fc = 0,
+  showBody = false, useBodyClip = true,
+  showWings = false, showArms = false, showScythe = false,
+  cocoonDim = true,
+  riseY = 0, bob = 0, lean = 0, sqX = 1.0, sqY = 1.0,
+  wingSpan = 0.22, wingFlap = 0,
+  eyeGlint = 0, heartWave = 0, scytheFilament = 0, roarWaveU = 0,
+}
+
+local function drawVampireBody(ctx)
+  local parts = BODY_PARTS
+  if not parts then return end
+  local bob = ctx.bob
+  local fc = ctx.fc
+
+  vg.push()
+  vg.translate(0, ctx.riseY)
+  if ctx.sqX ~= 1.0 or ctx.sqY ~= 1.0 then
+    vg.translate(0, 42)
+    vg.scale(ctx.sqX, ctx.sqY)
+    vg.translate(0, -42)
+  end
+  if ctx.lean ~= 0 then
+    vg.translate(0, 12)
+    vg.rotate(ctx.lean)
+    vg.translate(0, -12)
+  end
+
+  if ctx.showWings then
+    parts.drawSingleWing(-1, ctx.wingFlap, ctx.wingSpan, false, false, fc, WING_OPTS)
+    parts.drawSingleWing(1, ctx.wingFlap, ctx.wingSpan, false, false, fc, WING_OPTS)
+  end
+
+  parts.drawFluidCape(bob, fc, false, false, CAPE_OPTS)
+  parts.drawGothicArmor(bob, fc, false, false, ARMOR_OPTS)
+  parts.drawAristocraticJabot(bob, fc, false, false, JABOT_OPTS)
+  if CAPE_OPTS.capeOpen < 0.98 then
+    parts.drawCocoonFrontWrap(bob, fc, CAPE_OPTS.capeOpen, ctx.cocoonDim)
+  end
+  parts.drawHeadAndFace(bob, fc, false, false, HEAD_OPTS)
+  if ctx.showArms then
+    parts.drawClawsAndArms(bob, fc, false, false, false, false, nil, ARMS_OPTS)
+  end
+  if ctx.showScythe and SCYTHE_OPTS.alpha > 0.01 then
+    parts.drawBloodScythe(ctx.e, bob, fc, SCYTHE_OPTS)
+  end
+
+  vg.pop()
+end
+
+-- Static closure passed to M.clipAboveMirror (zero per-frame closure alloc)
+local function drawClippedVampireBody()
+  drawVampireBody(CLIP_CTX)
+end
+
+-- Crisp 4-point geometric crimson-white star glints synced to headTilt & torso transforms
+local function drawEyeIgnitionGlints(ctx, glintAmt)
+  local g = clamp01(glintAmt)
+  if g <= 0.02 then return end
+  local headY = -32 + ctx.bob
+  local ht = HEAD_OPTS.headTilt or 0
+  local hw = 13.5 * g
+  local hh = 8.5 * g
+  local ga = 0.95 * g
+
+  vg.push()
+  vg.translate(0, ctx.riseY)
+  if ctx.sqX ~= 1.0 or ctx.sqY ~= 1.0 then
+    vg.translate(0, 42)
+    vg.scale(ctx.sqX, ctx.sqY)
+    vg.translate(0, -42)
+  end
+  if ctx.lean ~= 0 then
+    vg.translate(0, 12)
+    vg.rotate(ctx.lean)
+    vg.translate(0, -12)
+  end
+  if ht ~= 0 then
+    vg.translate(0, headY + 14)
+    vg.rotate(ht)
+    vg.translate(0, -(headY + 14))
+  end
+
+  for side = -1, 1, 2 do
+    local ex = side * 6
+    local ey = headY - 1
+    vg.setFillColor(1, 23 / 255, 68 / 255, ga)
+    vg.beginPath()
+    vg.moveTo(ex, ey - hh); vg.lineTo(ex + hw * 0.12, ey)
+    vg.lineTo(ex, ey + hh); vg.lineTo(ex - hw * 0.12, ey)
+    vg.closePath()
+    vg.moveTo(ex - hw, ey); vg.lineTo(ex, ey - hh * 0.14)
+    vg.lineTo(ex + hw, ey); vg.lineTo(ex, ey + hh * 0.14)
+    vg.closePath()
+    vg.fill()
+
+    vg.setFillColor(1, 1, 1, ga)
+    vg.beginPath()
+    vg.moveTo(ex, ey - hh * 0.65); vg.lineTo(ex + hw * 0.06, ey)
+    vg.lineTo(ex, ey + hh * 0.65); vg.lineTo(ex - hw * 0.06, ey)
+    vg.closePath()
+    vg.moveTo(ex - hw * 0.72, ey); vg.lineTo(ex, ey - hh * 0.08)
+    vg.lineTo(ex + hw * 0.72, ey); vg.lineTo(ex, ey + hh * 0.08)
+    vg.closePath()
+    vg.fill()
+  end
+
+  vg.pop()
+end
+
+-- Sharp double ring emanating from Heart Reliquary during Act 3 Lub-Dub beat
+local function drawHeartPulseRing(ctx, waveU)
+  local u = clamp01(waveU)
+  if u <= 0.01 or u >= 0.99 then return end
+  local a = 1.0 - u * 0.65
+  local r1 = 14 + u * 44
+  local r2 = 8 + u * 28
+  local cx = 0
+  local cy = -8 + ctx.bob + ctx.riseY
+
+  vg.setStrokeColor(PAL.veinHot, 0.95 * a)
+  vg.setLineWidth(max(1.0, 2.8 * a))
+  vg.strokeCircle(cx, cy, r1, 24)
+
+  vg.setStrokeColor(PAL.goldLit, 0.88 * a)
+  vg.setLineWidth(max(0.8, 1.6 * a))
+  vg.strokeCircle(cx, cy, r2, 20)
+end
+
+-- Two arterial blood filaments pulling up from the Blood Mirror into the condensing Blood Scythe (Act 4b)
+local function drawScytheBloodFilaments(ctx, amt, fc)
+  local s = clamp01(amt)
+  if s <= 0.02 then return end
+  local tx = 44
+  local ty = 4 + ctx.bob + ctx.riseY
+  local fCount = fc or 0
+
+  for k = 0, 1 do
+    local x0 = (k == 0) and 22 or 38
+    local y0 = M.MIRROR_Y + ((k == 0) and -4 or 2)
+    local mx = (k == 0) and (x0 + 18) or (x0 + 24)
+    local my = (y0 + ty) * 0.5 - ((k == 0) and 6 or -4)
+
+    vg.beginPath()
+    vg.moveTo(x0, y0)
+    vg.quadraticCurveTo(mx, my, tx, ty)
+    vg.setStrokeColor(PAL.veinOuter, 0.55 * s)
+    vg.setLineWidth(3.0)
+    vg.stroke()
+    vg.setStrokeColor(PAL.veinHot, 0.90 * s)
+    vg.setLineWidth(1.45)
+    vg.stroke()
+    vg.setStrokeColor(PAL.goldHot, 0.72 * s)
+    vg.setLineWidth(0.65)
+    vg.stroke()
+
+    local u = (fCount * 0.045 + k * 0.5) % 1.0
+    local inv = 1.0 - u
+    local sx = inv * inv * x0 + 2 * inv * u * mx + u * u * tx
+    local sy = inv * inv * y0 + 2 * inv * u * my + u * u * ty
+    local r = 2.6 * sin(u * PI)
+    if r > 0.4 then
+      vg.setFillColor(PAL.mirrorFlash, 0.92 * s)
+      vg.beginPath()
+      vg.moveTo(sx, sy - r * 1.4); vg.lineTo(sx + r, sy)
+      vg.lineTo(sx, sy + r * 1.4); vg.lineTo(sx - r, sy)
+      vg.closePath()
+      vg.fill()
+    end
+  end
+end
+
+-- Crisp isometric crimson-gold ground shockwave on Act 5b roar (zero blurred filled circle)
+local function drawRoarCrimsonWave(waveU)
+  local u = clamp01(waveU)
+  if u <= 0.005 or u >= 0.995 then return end
+  local ez = 1.0 - (1.0 - u) * (1.0 - u)
+  local a = 1.0 - u
+  local r1 = 30 + ez * 230
+  local r2 = 18 + ez * 167
+
+  vg.push()
+  vg.translate(0, M.MIRROR_Y)
+  vg.scale(1, M.MIRROR_ASPECT_Y)
+
+  vg.setStrokeColor(PAL.veinHot, 0.84 * a)
+  vg.setLineWidth(max(1.0, 4.6 * a))
+  vg.strokeCircle(0, 0, r1, 48)
+
+  vg.setStrokeColor(PAL.goldLit, 0.90 * a)
+  vg.setLineWidth(max(0.8, 1.8 * a))
+  vg.strokeCircle(0, 0, r1 * 0.985, 48)
+
+  if r2 > 20 then
+    vg.setStrokeColor(PAL.mirrorSpec, 0.62 * a)
+    vg.setLineWidth(max(0.7, 1.7 * a))
+    vg.strokeCircle(0, 0, r2, 40)
+  end
+
+  vg.setStrokeColor(PAL.goldLit, 0.72 * a)
+  vg.setLineWidth(max(0.8, 1.6 * a))
+  vg.beginPath()
+  for k = 0, 7 do
+    local ang = (k / 8) * TAU + 0.24
+    local rr0 = max(14, r1 - 16)
+    local rr1 = r1 + 10 + (k % 2) * 8
+    vg.moveTo(cos(ang) * rr0, sin(ang) * rr0)
+    vg.lineTo(cos(ang) * rr1, sin(ang) * rr1)
+  end
+  vg.stroke()
+
+  vg.pop()
+end
+
+local function evalActs1to3(p, fc, ctx, so)
+  if p < 0.18 then
+    -- Act 1 (0.00 -> 0.18): Bleeding arterial veins, mirror pool opens, rose window starts etching
+    local t1 = seg(p, 0.00, 0.18)
+    so.veinSpread = smoothstep(t1)
+    so.mirrorOpen = 0.56 * smoothstep(seg(p, 0.05, 0.18))
+    so.sealEtch = 0.42 * smoothstep(seg(p, 0.08, 0.18))
+    so.heat = lerp(0.18, 0.58, t1)
+    so.ripple = 0.28 * smoothstep(seg(p, 0.05, 0.18))
+    so.droplets = lerp(0.08, 0.40, t1)
+    if p >= 0.12 then
+      local s1 = smoothstep(seg(p, 0.12, 0.18))
+      so.swarmAlpha = 0.35 * s1
+      so.swarmRadius = lerp(240, 195, s1)
+      so.swarmCenterY = M.MIRROR_Y - 6
+    else
+      so.swarmAlpha = 0
+    end
+    so.swarmSpin = fc * 0.055
+    ctx.showBody = false
+    return
+  end
+
+  if p < 0.38 then
+    -- Act 2 (0.18 -> 0.38): Swarm converges, draped cocoon rises cleanly through stencil mask
+    local t2 = seg(p, 0.18, 0.38)
+    so.veinSpread = 1.0
+    so.mirrorOpen = lerp(0.56, 1.00, smoothstep(seg(p, 0.18, 0.32)))
+    so.sealEtch = lerp(0.42, 0.92, smoothstep(t2))
+    so.heat = lerp(0.58, 0.78, t2)
+    so.ripple = lerp(0.28, 0.82, smoothstep(t2))
+    so.droplets = lerp(0.40, 0.72, t2)
+    so.swarmAlpha = lerp(0.35, 0.95, smoothstep(t2))
+    so.swarmRadius = lerp(195, 76, smoothstep(t2))
+    so.swarmCenterY = lerp(M.MIRROR_Y - 6, M.MIRROR_Y - 26, smoothstep(t2))
+    so.swarmSpin = fc * 0.068
+
+    if p >= 0.22 then
+      local u = smoothstep(seg(p, 0.22, 0.38))
+      ctx.showBody = true
+      ctx.useBodyClip = true
+      ctx.riseY = lerp(136, 46, u)
+      ctx.cocoonDim = true
+      CAPE_OPTS.dim = true; CAPE_OPTS.capeOpen = 0.04; CAPE_OPTS.hideOrbitBats = true
+      ARMOR_OPTS.dim = true; ARMOR_OPTS.heartGlow = 0.0; ARMOR_OPTS.heartPulse = 0.0; ARMOR_OPTS.trimGlow = 0.0
+      JABOT_OPTS.dim = true
+      HEAD_OPTS.dim = true; HEAD_OPTS.headTilt = lerp(0.14, 0.10, u); HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0
+    else
+      ctx.showBody = false
+    end
+    return
+  end
+
+  -- Act 3 (0.38 -> 0.56): Head rises, eyes ignite with 4-point glints, Heart Reliquary Lub-Dub
+  local t3 = seg(p, 0.38, 0.56)
+  so.veinSpread = 1.0
+  so.mirrorOpen = 1.00
+  so.sealEtch = lerp(0.92, 1.00, smoothstep(seg(p, 0.38, 0.46)))
+  so.heat = lerp(0.78, 0.94, t3)
+  so.ripple = lerp(0.82, 0.86, t3)
+  so.droplets = lerp(0.72, 0.80, t3)
+  so.swarmAlpha = 0.95
+  so.swarmRadius = lerp(76, 86, smoothstep(seg(p, 0.46, 0.56)))
+  so.swarmCenterY = M.MIRROR_Y - 26
+  so.swarmSpin = fc * 0.068
+
+  ctx.showBody = true
+  ctx.useBodyClip = true
+  ctx.riseY = lerp(46, 12, smoothstep(t3))
+  CAPE_OPTS.capeOpen = lerp(0.04, 0.16, smoothstep(seg(p, 0.46, 0.56)))
+  CAPE_OPTS.hideOrbitBats = true
+  ctx.cocoonDim = (p < 0.50)
+  CAPE_OPTS.dim = (p < 0.50)
+  ARMOR_OPTS.dim = (p < 0.48)
+  JABOT_OPTS.dim = (p < 0.48)
+  HEAD_OPTS.dim = (p < 0.415)
+
+  -- Eye ignition & crown flare (0.405 -> 0.455)
+  local eyeU = smoothstep(seg(p, 0.405, 0.455))
+  HEAD_OPTS.headTilt = lerp(0.10, -0.04, eyeU)
+  HEAD_OPTS.eyeLit = eyeU
+  HEAD_OPTS.eyeFlare = lerp(0.0, 0.25, eyeU) + sin(eyeU * PI) * 0.80
+  HEAD_OPTS.rubyFlare = lerp(0.0, 0.22, eyeU) + sin(eyeU * PI) * 0.72
+  HEAD_OPTS.fangDrop = 0.0
+  so.swarmEyeGlow = eyeU
+  if p >= 0.41 and p <= 0.485 then
+    ctx.eyeGlint = sin(seg(p, 0.41, 0.485) * PI)
+  end
+
+  -- Heart Reliquary double Lub-Dub beat (0.465 -> 0.55)
+  local hU = seg(p, 0.465, 0.55)
+  local hEnv = smoothstep(hU)
+  local beat1 = sin(clamp01(hU / 0.45) * PI)
+  local beat2 = (hU >= 0.45) and sin(clamp01((hU - 0.45) / 0.55) * PI) or 0
+  ARMOR_OPTS.heartGlow = hEnv
+  ARMOR_OPTS.heartPulse = (beat1 * 2.6 + beat2 * 1.9) * (1.0 - max(0, (p - 0.54) / 0.02))
+  ARMOR_OPTS.trimGlow = lerp(0.0, 0.85, hEnv) + beat1 * 0.35
+  if p >= 0.47 and p <= 0.55 then
+    ctx.heartWave = seg(p, 0.47, 0.55)
+  end
+
+  -- Show tucked wings/arms subtly right at p=0.56 boundary for zero-pop into Act 4a
+  if p >= 0.545 then
+    local wIn = smoothstep(seg(p, 0.545, 0.56))
+    ctx.showWings = true
+    ctx.wingSpan = 0.22 * wIn
+    ctx.wingFlap = 12
+    WING_OPTS.dim = false
+    WING_OPTS.veinGlow = 0.25 * wIn
+    ctx.showArms = true
+    ARMS_OPTS.dim = false
+    ARMS_OPTS.spread = -0.35
+    ARMS_OPTS.liftY = 8
+    ARMS_OPTS.rightLiftY = 0
+    ARMS_OPTS.rightReachX = 0
+    ARMS_OPTS.clawGlow = 0
+  end
+end
+
+local function evalAct4(p, fc, ctx, so)
+  so.veinSpread = 1.0
+  so.mirrorOpen = 1.00
+  so.sealEtch = 1.00
+  so.heat = lerp(0.94, 0.98, seg(p, 0.56, 0.78))
+  so.ripple = lerp(0.86, 0.92, seg(p, 0.56, 0.78))
+  so.droplets = lerp(0.80, 0.92, seg(p, 0.56, 0.78))
+  so.swarmAlpha = 0.95
+  so.swarmCenterY = M.MIRROR_Y - 26
+  so.swarmEyeGlow = 1.0
+  so.swarmSpin = fc * 0.068
+
+  ctx.showBody = true
+  ctx.showWings = true
+  ctx.showArms = true
+  ctx.cocoonDim = false
+  CAPE_OPTS.dim = false; CAPE_OPTS.hideOrbitBats = true
+  ARMOR_OPTS.dim = false; ARMOR_OPTS.heartGlow = 1.0; ARMOR_OPTS.heartPulse = 0.0
+  JABOT_OPTS.dim = false
+  WING_OPTS.dim = false
+  HEAD_OPTS.dim = false; HEAD_OPTS.headTilt = -0.04; HEAD_OPTS.eyeLit = 1.0; HEAD_OPTS.eyeFlare = 0.25; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.22
+  ARMS_OPTS.dim = false
+
+  if p < 0.68 then
+    -- Act 4a (0.56 -> 0.68): Unclip body, whip cocoon cape wide open, wings burst with overshoot
+    local u4a = seg(p, 0.56, 0.68)
+    ctx.useBodyClip = (p < 0.60)
+    ctx.riseY = lerp(12, -5, smoothstep(u4a))
+    CAPE_OPTS.capeOpen = lerp(0.16, 1.00, smoothstep(seg(p, 0.565, 0.645)))
+    ARMOR_OPTS.trimGlow = lerp(0.85, 0.65, u4a)
+    so.swarmRadius = lerp(86, 134, smoothstep(u4a))
+    SHADOW_OPTS.alpha = lerp(0.0, 0.25, smoothstep(seg(p, 0.60, 0.68)))
+
+    if p < 0.60 then
+      local aU = smoothstep(seg(p, 0.56, 0.60))
+      ctx.wingSpan = lerp(0.22, 0.36, aU)
+      ctx.wingFlap = lerp(12, 18, aU)
+      WING_OPTS.veinGlow = lerp(0.25, 0.40, aU)
+      ARMS_OPTS.spread = lerp(-0.35, -0.42, aU)
+      ARMS_OPTS.liftY = lerp(8, 10, aU)
+    else
+      local bU = seg(p, 0.60, 0.68)
+      local ez = smoothstep(bU)
+      ctx.wingSpan = lerp(0.36, 1.48, ez) + sin(bU * PI) * 0.14
+      ctx.wingFlap = lerp(18, -6, ez)
+      WING_OPTS.veinGlow = lerp(0.40, 0.92, ez)
+      ARMS_OPTS.spread = lerp(-0.42, 0.55, ez)
+      ARMS_OPTS.liftY = lerp(10, -4, ez)
+    end
+    return
+  end
+
+  -- Act 4b (0.68 -> 0.78): Condense crystalline Blood Scythe with arterial mirror filaments
+  local u4b = seg(p, 0.68, 0.78)
+  local scEnv = sin(u4b * PI)
+  ctx.useBodyClip = false
+  ctx.riseY = -5
+  ctx.lean = lerp(0.0, -0.06, smoothstep(u4b))
+  CAPE_OPTS.capeOpen = 1.00
+  ARMOR_OPTS.trimGlow = lerp(0.65, 0.55, u4b)
+  so.swarmRadius = 134
+  SHADOW_OPTS.alpha = lerp(0.25, 0.45, smoothstep(u4b))
+
+  ctx.wingSpan = 1.48
+  ctx.wingFlap = -6
+  WING_OPTS.veinGlow = 0.92
+
+  ARMS_OPTS.spread = lerp(0.55, 0.42, smoothstep(u4b))
+  ARMS_OPTS.liftY = -4
+  ARMS_OPTS.rightLiftY = -14 * scEnv
+  ARMS_OPTS.rightReachX = 10 * scEnv
+  ARMS_OPTS.clawGlow = 0.95 * scEnv
+
+  ctx.showScythe = true
+  local scAlpha = 1.0
+  if p < 0.715 then
+    scAlpha = smoothstep(seg(p, 0.68, 0.715))
+  elseif p > 0.75 then
+    scAlpha = 1.0 - smoothstep(seg(p, 0.75, 0.78))
+  end
+  SCYTHE_OPTS.alpha = scAlpha
+  SCYTHE_OPTS.progress = lerp(0.18, 0.88, smoothstep(u4b))
+  SCYTHE_OPTS.rotOffset = lerp(-0.35, 0.15, smoothstep(u4b))
+  SCYTHE_OPTS.scaleMult = lerp(0.86, 1.06, scEnv)
+  ctx.scytheFilament = scEnv
+end
+
+local function evalAct5(p, fc, ctx, so)
+  ctx.showBody = true
+  ctx.useBodyClip = false
+  ctx.showWings = true
+  ctx.showArms = true
+  ctx.cocoonDim = false
+  CAPE_OPTS.dim = false; CAPE_OPTS.capeOpen = 1.0
+  ARMOR_OPTS.dim = false; ARMOR_OPTS.heartGlow = 1.0
+  JABOT_OPTS.dim = false
+  WING_OPTS.dim = false
+  HEAD_OPTS.dim = false; HEAD_OPTS.eyeLit = 1.0
+  ARMS_OPTS.dim = false
+  so.veinSpread = 1.0
+  so.sealEtch = 1.0
+  so.swarmCenterY = M.MIRROR_Y - 26
+  so.swarmEyeGlow = 1.0
+  so.swarmSpin = fc * 0.068
+
+  if p < 0.85 then
+    -- Act 5a (0.78 -> 0.85): Coiled anticipation before the predatory roar
+    local u = smoothstep(seg(p, 0.78, 0.85))
+    so.mirrorOpen = 1.0
+    so.heat = lerp(0.98, 0.96, u)
+    so.ripple = lerp(0.92, 0.85, u)
+    so.droplets = lerp(0.92, 0.88, u)
+    so.swarmAlpha = lerp(0.95, 1.00, u)
+    so.swarmRadius = lerp(134, 108, u)
+    so.swarmRadialOut = 0.0
+
+    ctx.wingSpan = lerp(1.48, 1.16, u)
+    ctx.wingFlap = lerp(-6, 16, u)
+    WING_OPTS.veinGlow = lerp(0.92, 0.85, u)
+    ARMS_OPTS.spread = lerp(0.42, -0.32, u)
+    ARMS_OPTS.liftY = lerp(-4, 4, u)
+    ctx.lean = lerp(-0.06, -0.18, u)
+    ctx.sqX = lerp(1.0, 0.95, u)
+    ctx.sqY = lerp(1.0, 1.05, u)
+    ctx.riseY = lerp(-5, -8, u)
+    HEAD_OPTS.headTilt = lerp(-0.04, 0.06, u)
+    HEAD_OPTS.eyeFlare = lerp(0.25, 0.45, u)
+    HEAD_OPTS.rubyFlare = lerp(0.22, 0.85, u)
+    ARMOR_OPTS.heartPulse = lerp(0.0, 2.4, u)
+    ARMOR_OPTS.trimGlow = lerp(0.55, 0.80, u)
+    CAPE_OPTS.hideOrbitBats = true
+    SHADOW_OPTS.alpha = lerp(0.45, 0.62, u)
+    return
+  end
+
+  if p < 0.93 then
+    -- Act 5b (0.85 -> 0.93): Predatory roar, isometric crimson wave & radial 18-bat burst
+    local u = seg(p, 0.85, 0.93)
+    local ez = smoothstep(u)
+    local rEnv = sin(u * PI)
+    so.mirrorOpen = lerp(1.00, 0.72, ez)
+    so.heat = lerp(0.96, 0.28, ez)
+    so.ripple = lerp(0.85, 0.45, ez)
+    so.droplets = lerp(0.88, 0.22, ez)
+    so.swarmAlpha = 1.00
+    so.swarmRadius = 108
+    so.swarmRadialOut = ez
+
+    ctx.wingSpan = lerp(1.16, 1.44, ez) + 0.22 * rEnv
+    ctx.wingFlap = lerp(16, -12, ez)
+    WING_OPTS.veinGlow = lerp(0.85, 0.95, ez)
+    ARMS_OPTS.spread = lerp(-0.32, 0.88, ez) + 0.12 * rEnv
+    ARMS_OPTS.liftY = lerp(4, 0, ez)
+    ARMS_OPTS.clawGlow = 0.65 * rEnv
+    ctx.lean = lerp(-0.18, 0.08, ez)
+    ctx.sqX = 1.0 + 0.07 * rEnv
+    ctx.sqY = 1.0 - 0.06 * rEnv
+    ctx.riseY = lerp(-8, -4, ez)
+    HEAD_OPTS.headTilt = -0.10 * rEnv + lerp(0.06, 0.0, ez) * (1 - rEnv)
+    HEAD_OPTS.eyeFlare = lerp(0.45, 0.55, ez) + 0.45 * rEnv
+    HEAD_OPTS.fangDrop = 2.5 * rEnv
+    HEAD_OPTS.rubyFlare = lerp(0.85, 0.35, ez)
+    ARMOR_OPTS.heartPulse = lerp(2.4, 0.6, ez)
+    ARMOR_OPTS.trimGlow = lerp(0.80, 0.45, ez)
+    ctx.eyeGlint = 0.92 * rEnv
+    ctx.roarWaveU = u
+    CAPE_OPTS.hideOrbitBats = true
+    SHADOW_OPTS.alpha = lerp(0.62, 0.88, ez)
+    return
+  end
+
+  -- Act 5c (0.93 -> 1.00): Mirror drains & exact zero-pop convergence into CHASE pose
+  local u = seg(p, 0.93, 1.00)
+  local ez = smoothstep(u)
+  so.alpha = 1.0 - smoothstep(seg(p, 0.935, 1.00))
+  so.mirrorOpen = lerp(0.72, 0.40, ez)
+  so.heat = lerp(0.28, 0.04, ez)
+  so.ripple = lerp(0.45, 0.0, ez)
+  so.droplets = lerp(0.22, 0.0, ez)
+  so.swarmAlpha = 1.0 - ez
+  so.swarmRadius = 108
+  so.swarmRadialOut = 1.0
+
+  ctx.riseY = lerp(-4, 0, ez)
+  ctx.bob = sin(fc * 0.08) * 4 * ez
+  ctx.lean = lerp(0.08, 0.11, ez)
+  ctx.sqX = 1.0
+  ctx.sqY = 1.0
+  ctx.wingSpan = lerp(1.44, 1.00, ez)
+  ctx.wingFlap = lerp(-12, sin(fc * 0.16) * 14, ez)
+  WING_OPTS.veinGlow = lerp(0.95, 0.0, ez)
+  ARMS_OPTS.spread = lerp(0.88, 0.15, ez)
+  ARMS_OPTS.liftY = lerp(0.0, 0.15 * -8, ez)
+  ARMS_OPTS.clawGlow = 0.0
+  HEAD_OPTS.headTilt = 0.0
+  HEAD_OPTS.eyeFlare = lerp(0.55, 0.0, ez)
+  HEAD_OPTS.fangDrop = 0.0
+  HEAD_OPTS.rubyFlare = lerp(0.35, 0.0, ez)
+  ARMOR_OPTS.heartPulse = lerp(0.6, 0.0, ez)
+  ARMOR_OPTS.trimGlow = lerp(0.45, 0.0, ez)
+  CAPE_OPTS.hideOrbitBats = (ez < 0.70)
+  SHADOW_OPTS.alpha = lerp(0.88, 1.00, ez)
+end
+
+-- Dynamic responsive camera framing for the 5-act crimson ritual SPAWN_INTRO (zero-GC)
+function M.getIntroFraming(boss, baseZoom, viewW, viewH)
+  local bz = baseZoom or 1.0
+  local vw = viewW or 1280
+  local vh = viewH or 720
+  local introMax = max(1, (boss and boss.introDuration) or 360)
+  local p = clamp01(1.0 - (((boss and boss.introTimer) or 0) / introMax))
+
+  local zoomMult
+  if p < 0.18 then
+    zoomMult = lerp(1.16, 1.24, smoothstep(seg(p, 0.00, 0.18)))
+  elseif p < 0.38 then
+    zoomMult = lerp(1.24, 1.28, smoothstep(seg(p, 0.18, 0.38)))
+  elseif p < 0.56 then
+    zoomMult = lerp(1.28, 1.08, smoothstep(seg(p, 0.38, 0.56)))
+  elseif p < 0.78 then
+    zoomMult = lerp(1.08, 0.96, smoothstep(seg(p, 0.56, 0.78)))
+  elseif p < 0.93 then
+    zoomMult = lerp(0.96, 0.92, smoothstep(seg(p, 0.78, 0.93)))
+  else
+    zoomMult = lerp(0.92, 1.00, smoothstep(seg(p, 0.93, 1.00)))
+  end
+
+  local focusOffY
+  if p < 0.18 then
+    focusOffY = 32
+  elseif p < 0.38 then
+    focusOffY = lerp(32, 18, smoothstep(seg(p, 0.18, 0.38)))
+  elseif p < 0.56 then
+    focusOffY = lerp(18, -10, smoothstep(seg(p, 0.38, 0.56)))
+  elseif p < 0.78 then
+    focusOffY = lerp(-10, -16, smoothstep(seg(p, 0.56, 0.78)))
+  elseif p < 0.93 then
+    focusOffY = -16
+  else
+    focusOffY = lerp(-16, 0, smoothstep(seg(p, 0.93, 1.00)))
+  end
+
+  local fitW = max(0.4, (vw - 32) / 310)
+  local fitH = max(0.4, (vh - 48) / 290)
+  local targetZoom = max(0.4, min(bz * zoomMult, fitW, fitH))
+  return targetZoom, (boss and boss.x) or 0, ((boss and boss.y) or 0) + focusOffY
+end
+
+-- Master 5-act crimson ritual entrance renderer
+function M.draw(e, fc)
+  if not e or not BODY_PARTS then return end
+  local fCount = fc or 0
+  local introMax = max(1, e.introDuration or 360)
+  local p = clamp01(1.0 - ((e.introTimer or 0) / introMax))
+  local faceSign = (e.facing == -1) and -1 or 1
+  local ctx = CLIP_CTX
+  local so = STAGE_OPTS
+
+  -- Reset reusable scratch tables
+  so.veinSpread = 0; so.mirrorOpen = 0; so.sealEtch = 0; so.heat = 0; so.ripple = 0; so.droplets = 0; so.alpha = 1
+  so.swarmAlpha = 0; so.swarmRadius = 84; so.swarmCenterY = M.MIRROR_Y - 26; so.swarmHeight = 46
+  so.swarmSpin = fCount * 0.055; so.swarmRadialOut = 0; so.swarmEyeGlow = 0
+  CAPE_OPTS.dim = false; CAPE_OPTS.capeOpen = 1.0; CAPE_OPTS.hideOrbitBats = true
+  WING_OPTS.dim = false; WING_OPTS.veinGlow = 0.0
+  ARMOR_OPTS.dim = false; ARMOR_OPTS.heartGlow = 0.0; ARMOR_OPTS.heartPulse = 0.0; ARMOR_OPTS.trimGlow = 0.0
+  JABOT_OPTS.dim = false
+  HEAD_OPTS.dim = false; HEAD_OPTS.headTilt = 0.0; HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0
+  ARMS_OPTS.dim = false; ARMS_OPTS.spread = 0.0; ARMS_OPTS.liftY = 0.0; ARMS_OPTS.rightLiftY = 0.0; ARMS_OPTS.rightReachX = 0.0; ARMS_OPTS.clawGlow = 0.0
+  SCYTHE_OPTS.progress = 0.0; SCYTHE_OPTS.alpha = 0.0; SCYTHE_OPTS.rotOffset = 0.0; SCYTHE_OPTS.scaleMult = 1.0
+  SHADOW_OPTS.alpha = 0.0
+
+  ctx.e = e; ctx.fc = fCount
+  ctx.showBody = false; ctx.useBodyClip = true
+  ctx.showWings = false; ctx.showArms = false; ctx.showScythe = false
+  ctx.cocoonDim = true
+  ctx.riseY = 0; ctx.bob = 0; ctx.lean = 0; ctx.sqX = 1.0; ctx.sqY = 1.0
+  ctx.wingSpan = 0.22; ctx.wingFlap = 0
+  ctx.eyeGlint = 0; ctx.heartWave = 0; ctx.scytheFilament = 0; ctx.roarWaveU = 0
+
+  if p < 0.56 then
+    evalActs1to3(p, fCount, ctx, so)
+  elseif p < 0.78 then
+    evalAct4(p, fCount, ctx, so)
+  else
+    evalAct5(p, fCount, ctx, so)
+  end
+
+  vg.push()
+  vg.scale(faceSign, 1)
+
+  if so.alpha > 0.005 then
+    M.drawMirrorBack(so, fCount)
+  end
+
+  if SHADOW_OPTS.alpha > 0.005 then
+    BODY_PARTS.drawGroundMistAndShadow(e.radius or 38, ctx.bob, fCount, false, SHADOW_OPTS)
+  end
+
+  M.drawSwarmPass(so, fCount, "behind")
+
+  if ctx.showBody and ctx.useBodyClip then
+    M.clipAboveMirror(so, drawClippedVampireBody)
+  end
+
+  if so.alpha > 0.005 then
+    M.drawMirrorFrontRim(so, fCount)
+  end
+
+  if ctx.roarWaveU > 0.005 then
+    drawRoarCrimsonWave(ctx.roarWaveU)
+  end
+
+  if ctx.showBody and not ctx.useBodyClip then
+    drawVampireBody(ctx)
+  end
+
+  if ctx.scytheFilament > 0.02 then
+    drawScytheBloodFilaments(ctx, ctx.scytheFilament, fCount)
+  end
+
+  if ctx.heartWave > 0.01 then
+    drawHeartPulseRing(ctx, ctx.heartWave)
+  end
+
+  if ctx.eyeGlint > 0.02 then
+    drawEyeIgnitionGlints(ctx, ctx.eyeGlint)
+  end
+
+  M.drawSwarmPass(so, fCount, "front")
+
+  vg.pop()
 end
 
 return M
