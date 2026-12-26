@@ -1,5 +1,5 @@
 -- Persistent Meta-Progression, Save/Load (save_v1.json), Astrolabe Talents,
--- Bestiary (45 entries), Achievements (25 entries), Hero Records & Victory Evaluation.
+-- Bestiary (46 entries), Achievements (26 entries), Hero Records & Victory Evaluation.
 
 local json = require("src.core.json")
 
@@ -429,7 +429,7 @@ function M.getMetaBonuses()
   }
 end
 
--- Bestiary (45 creatures)
+-- Bestiary (46 creatures)
 function M.getBestiaryEntries()
   return bestiaryData
 end
@@ -549,6 +549,8 @@ function M.getAchievementProgress(ach)
 
   if id == "hero_ignis" or id == "boss_vampire" then
     cur = hasValue(bosses, 1) and 1 or 0
+  elseif id == "boss_sandworm" then
+    cur = hasValue(bosses, 5) and 1 or 0
   elseif id == "hero_kael" or id == "boss_monolith" then
     cur = hasValue(bosses, 2) and 1 or 0
   elseif id == "boss_reaper" then
@@ -556,7 +558,11 @@ function M.getAchievementProgress(ach)
   elseif id == "abyss_conqueror" then
     cur = hasValue(bosses, 4) and 1 or 0
   elseif id == "all_bosses_slain" then
-    cur = #bosses
+    local cnt = 0
+    for bid = 1, 5 do
+      if hasValue(bosses, bid) then cnt = cnt + 1 end
+    end
+    cur = cnt
   elseif id == "hero_kragdor" or id == "first_blood" or id == "kills_10k" or id == "kills_25k" then
     cur = ls.totalKills or 0
   elseif id == "hero_valeria" or id == "first_evolution" or id == "evolutions_10" then
@@ -847,7 +853,7 @@ function M.devUnlockAll(audioMod)
   ls.runsPlayed = max(ls.runsPlayed, 12)
   ls.maxEvolvedWeaponsInRun = max(ls.maxEvolvedWeaponsInRun, 5)
   ls.highestScore = max(ls.highestScore, 184250)
-  for i = 1, 4 do addUnique(ls.bossesDefeated, i) end
+  for i = 1, 5 do addUnique(ls.bossesDefeated, i) end
   M.devUnlockAllBestiary()
   local unlocked = M.evaluateAchievements(audioMod)
   M.flush()
@@ -880,7 +886,7 @@ function M.devSeedMockBestRun()
       { id = "armor", value = 90, unit = "health", signed = true },
       { id = "wings", value = 4.1, unit = "speed", signed = true }
     },
-    bossesDefeatedCount = 4,
+    bossesDefeatedCount = 5,
     isVictory = true,
     score = 184250
   }

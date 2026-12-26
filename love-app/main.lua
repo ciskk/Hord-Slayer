@@ -794,7 +794,7 @@ local function runGameOverPreviewUnitTest()
         checkState(mid)
       end
     end
-    for bId = 1, 4 do
+    for bId = 1, 5 do
       local bid = "BOSS_" .. bId
       for _, tm in ipairs(times) do
         local drew = hr.drawAttackingPreviewCreature(bid, { category = "BOSS", color = "#8e44ad" }, 128, 128, 104, tm, tm == 0.5 and 0.5 or 1.0)
@@ -1653,10 +1653,10 @@ local function runUnitAssertions()
     and (stressW.pendingBark ~= nil and stressW.pendingBark.eventType == "SPAWN")
     and (stressW.grid.totalItems == #stressW.enemies)
 
-  -- 6. Phase 3 Unit Check: All 4 Bosses Instantiate + Sub-targets
+  -- 6. Phase 3 Unit Check: All 5 Bosses Instantiate + Sub-targets
   local bossInstOk = true
-  local expHp = { 28000, 98000, 140000, 309400 }
-  for bId = 1, 4 do
+  local expHp = { 28000, 108000, 165000, 340000, 62000 }
+  for bId = 1, 5 do
     local bw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
     playerMod.reset("KNIGHT")
     local boss = spawner.spawnBoss(bw, playerMod.player, bId, nil, cam, combat)
@@ -1664,9 +1664,10 @@ local function runUnitAssertions()
     if bId == 2 and #(boss.orbitals or {}) ~= 3 then bossInstOk = false end
     if bId == 3 and #(boss.lanterns or {}) ~= 3 then bossInstOk = false end
     if bId == 4 and (#(boss.anchors or {}) ~= 3 or (bw.arenaBounds and bw.arenaBounds.radius) ~= 620) then bossInstOk = false end
+    if bId == 5 and #(boss.bodyHitNodes or {}) ~= 4 then bossInstOk = false end
   end
 
-  -- 7. Phase 3 Unit Check: Boss 2 Litocisto Collapse -> 45% mitigation -> 3% (2940) backlash + 115f RECOVERY (+35% dmg taken)
+  -- 7. Phase 3 Unit Check: Boss 2 Litocisto Collapse -> 45% mitigation -> 3% (3240) backlash + 115f RECOVERY (+35% dmg taken)
   local b2W = worldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
   playerMod.reset("KNIGHT")
   local b2 = spawner.spawnBoss(b2W, playerMod.player, 2, nil, cam, combat)
@@ -1675,7 +1676,7 @@ local function runUnitAssertions()
   for _, o in ipairs(b2.orbitals or {}) do o.hp = 0; o.dead = true; o.isTargetable = true end
   bossRegistry.updateBoss(b2W, playerMod.player, b2, 1.0, combat, bossHazards, nil, cam)
   local b2CollapseOk = b2MitBeforeOk
-    and (b2.hp == 98000 - 2940 * 3)
+    and (b2.hp == 108000 - 3240 * 3)
     and (b2.actionState == "RECOVERY")
     and (b2.recoveryTimer == 114)
     and (b2.isVulnerable == true)
@@ -1695,7 +1696,7 @@ local function runUnitAssertions()
   local b4AnchorOk = (dealtMitigated == 350)
     and (b4.actionState == "RECOVERY_STAGGER")
     and (b4.isVulnerable == true)
-    and (b4.hp <= b4.maxHp - 15470)
+    and (b4.hp <= b4.maxHp - 17000)
 
   -- 9. Phase 3 Unit Check: Blood Altar 1s channel -> 10s survive -> LEGENDARY_ALTAR chest + Destiny Pact Rules
   local baW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
@@ -4620,7 +4621,7 @@ local function runUnitAssertions()
 
       bestiaryScreen.setDeterministicTime(1.2)
       bestiaryScreen.setCategory("ALL")
-      for _, bid in ipairs({ "BOSS_1", "BOSS_2", "BOSS_3", "BOSS_4", "CURSED_CHEST" }) do
+      for _, bid in ipairs({ "BOSS_1", "BOSS_5", "BOSS_2", "BOSS_3", "BOSS_4", "CURSED_CHEST" }) do
         bestiaryScreen.open(bid)
         bestiaryScreen.draw(1280, 720)
       end
@@ -4642,6 +4643,10 @@ local function runUnitAssertions()
       achievementsScreen.open("ALL")
       achievementsScreen.selectAchievement("hero_ignis")
       achievementsScreen.draw(1280, 720)
+      achievementsScreen.selectAchievement("boss_sandworm")
+      achievementsScreen.draw(1280, 720)
+      achievementsScreen.selectAchievement("all_bosses_slain")
+      achievementsScreen.draw(1280, 720)
       achievementsScreen.open("hero")
       achievementsScreen.draw(1280, 720)
       achievementsScreen.keypressed("escape")
@@ -4650,7 +4655,12 @@ local function runUnitAssertions()
       love.graphics.setCanvas({ offM, stencil = true })
       bestiaryScreen.open("BOSS_1")
       bestiaryScreen.draw(390, 844)
+      bestiaryScreen.open("BOSS_5")
+      bestiaryScreen.draw(390, 844)
       achievementsScreen.open("ALL")
+      achievementsScreen.selectAchievement("boss_sandworm")
+      achievementsScreen.draw(390, 844)
+      achievementsScreen.selectAchievement("all_bosses_slain")
       achievementsScreen.draw(390, 844)
       achievementsScreen.open("JOURNEY")
       achievementsScreen.draw(390, 844)

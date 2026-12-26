@@ -98,6 +98,9 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss5_apophis_cinematic",
   "v1_boss5_apophis_submerged",
   "v1_boss5_apophis_exposed",
+  "v1_bestiary_apophis",
+  "v1_achievements_apophis",
+  "v1_achievements_all_bosses",
 }
 
 local PARITY_SET = {}
@@ -738,6 +741,7 @@ function qa.setupParityScene(scene, deps)
     for _ = 1, 5 do progression.recordCreatureKill("STALKER") end
     progression.recordCreatureKill("BLOOD_GARGOYLE")
     progression.recordCreatureKill("BOSS_1")
+    progression.recordCreatureKill("BOSS_5")
     progression.recordCreatureKill("BOSS_2")
     progression.markAllBestiarySeen()
     bestiaryScreen.setCategory("ALL")
@@ -2616,7 +2620,7 @@ function qa.setupParityScene(scene, deps)
     p.evolvedHammer = true; p.evolvedAura = true; p.auraLvl = 5; p.hasArmorPassive = true; p.critChance = 0.25
     playerMod.applyUpgradeEffect("armor", p)
     playerMod.applyUpgradeEffect("crit", p)
-    world.bossesDefeatedThisRun = { [1] = true, [2] = true, [3] = true, [4] = true }
+    world.bossesDefeatedThisRun = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true }
     world.victoryOverlay = true
     world.isVictory = true
     deps.finalizeRunEnd(true)
@@ -2625,6 +2629,30 @@ function qa.setupParityScene(scene, deps)
       if victoryModal.setDeterministicTime then victoryModal.setDeterministicTime(2.5) end
       if victoryModal.setHonorsOpen then victoryModal.setHonorsOpen(false) end
     end
+    return true
+
+  elseif scene == "v1_bestiary_apophis" then
+    progression.resetInMemory()
+    progression.recordCreatureKill("BOSS_1")
+    progression.recordCreatureKill("BOSS_5")
+    progression.recordCreatureKill("BOSS_2")
+    progression.markAllBestiarySeen()
+    bestiaryScreen.setCategory("BOSS")
+    bestiaryScreen.open("BOSS_5")
+    bestiaryScreen.setDeterministicTime(1.2)
+    deps.setUiScreen("BESTIARY")
+    return true
+
+  elseif scene == "v1_achievements_apophis" or scene == "v1_achievements_all_bosses" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.devSeedMockBestRun()
+    progression.setGold(5400)
+    progression.markAllAchievementsSeen()
+    achievementsScreen.open("boss")
+    achievementsScreen.selectAchievement(scene == "v1_achievements_apophis" and "boss_sandworm" or "all_bosses_slain")
+    achievementsScreen.setDeterministicTime(1.2)
+    deps.setUiScreen("ACHIEVEMENTS")
     return true
   end
 

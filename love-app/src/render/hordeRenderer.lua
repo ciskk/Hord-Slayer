@@ -14,6 +14,7 @@ local vampireGargoyleRenderer = require("src.render.bosses.vampireGargoyleRender
 local magmaSlagRenderer = require("src.render.bosses.magmaSlagRenderer")
 local arenaObstacles = require("src.world.arenaObstacles")
 local structureRenderer = require("src.render.environment.structureRenderer")
+local apophisRenderer = require("src.render.bosses.apophisRenderer")
 local mathCore = require("src.core.math")
 
 local FLYING_SORT_TYPES = {
@@ -2868,7 +2869,7 @@ local function getAttackBossMock(bId, colorHex)
   local boss = {
     x = 0, y = 0, bossId = bId,
     name = "BOSS_" .. tostring(bId),
-    radius = bId == 4 and 46 or (bId == 2 and 40 or (bId == 3 and 36 or 34)),
+    radius = bId == 4 and 46 or (bId == 2 and 40 or (bId == 5 and 44 or (bId == 3 and 36 or 34))),
     facing = 1,
     color = colorHex or "#ff4757",
     hitFlash = 0, enraged = false, isEnraged = false, isVulnerable = false,
@@ -2917,6 +2918,17 @@ local function getAttackBossMock(bId, colorHex)
   boss.eyeTrails = nil
   boss.cycloneAfterimages = nil
   boss.arenaCenterX, boss.arenaCenterY, boss.arenaRadius = 0, 0, 400
+  if bId == 5 then
+    boss.isSubmerged = false
+    boss.morphProgress = 0
+    boss.jawOpen = 0.55
+    boss.quicksandMaw = nil
+    boss.desertCataclysm = nil
+    boss.isCataclysmActive = false
+    boss.bodyHitNodes = {}
+    if boss.craterA then boss.craterA.open = 0; boss.craterA.targetOpen = 0 end
+    if boss.craterB then boss.craterB.open = 0; boss.craterB.targetOpen = 0 end
+  end
   _bossAttackMocks[bId] = boss
   return boss
 end
@@ -2995,6 +3007,16 @@ local function clearBossMockArenaFields(boss)
   boss.ghostTrail = nil
   boss.eyeTrails = nil
   boss.cycloneAfterimages = nil
+  if boss.bossId == 5 then
+    boss.isSubmerged = false
+    boss.morphProgress = 0
+    boss.jawOpen = 0.50
+    boss.quicksandMaw = nil
+    boss.desertCataclysm = nil
+    boss.isCataclysmActive = false
+    if boss.craterA then boss.craterA.open = 0; boss.craterA.targetOpen = 0 end
+    if boss.craterB then boss.craterB.open = 0; boss.craterB.targetOpen = 0 end
+  end
 end
 
 local function drawPreviewSlashArc(cx, cy, radius, p, r, g, b, alpha)
@@ -3052,7 +3074,7 @@ local function drawPreviewEliteCrown(cx, cy, alpha)
 end
 
 -- Live stationary attacking creature preview for Game Over Dossier square pedestal.
--- Covers ALL 4 Bosses, VAMPIRE_GARGOYLE (5 skins), ALL 16 Minibosses, and ALL 25 Common Mobs.
+-- Covers ALL 5 Bosses, VAMPIRE_GARGOYLE (5 skins), ALL 16 Minibosses, and ALL 25 Common Mobs.
 -- Returns true if a creature was drawn, false for unrecognized/non-creature IDs (e.g. HAZARD).
 function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
   if not initialized then M.init() end
@@ -3302,7 +3324,7 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
         boss.tilt = 0.08 * (1 - p)
         boss.wingFlap = 0
       end
-    else
+    elseif bId == 4 then
       bScale = sz / 216
       ox, oy = 0, 2 * bScale
       boss.phase = 2
@@ -3326,6 +3348,38 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
         boss.actionState = "IDLE"
       end
       bScale = bScale * pulseS
+    elseif bId == 5 then
+      bScale = sz / 285
+      ox, oy = 0, 8 * bScale
+      boss.phase = 1
+      boss.morphProgress = 0
+      boss.isSubmerged = false
+      local coilOff = 0
+      if cycle < 0.25 then
+        boss.actionState = "CHASE"
+        boss.jawOpen = 0.42
+      elseif cycle < 0.58 then
+        local p = (cycle - 0.25) / 0.33
+        boss.actionState = "WINDUP"
+        boss.jawOpen = 0.12
+        coilOff = -10 * p
+      elseif cycle < 0.82 then
+        local p = (cycle - 0.58) / 0.24
+        boss.actionState = "STRIKE"
+        boss.jawOpen = 0.96
+        coilOff = 14 * sin(p * PI)
+        extraRingP = p
+        extraRingCol = { 212 / 255, 166 / 255, 86 / 255 }
+      else
+        local p = (cycle - 0.82) / 0.18
+        boss.actionState = "CHASE"
+        boss.jawOpen = 0.96 - 0.54 * p
+      end
+      if boss.segments then
+        apophisRenderer.buildPoseChain(boss.segments, "coil_s", {
+          x = 12 + coilOff, y = 0, facing = 1, phase = t * 2.2, scale = 1.0,
+        })
+      end
     end
 
     -- Subtle grounded contact shadow inside square pedestal

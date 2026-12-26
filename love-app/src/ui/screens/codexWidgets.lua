@@ -13,6 +13,7 @@ local csw = require("src.ui.screens.charSelectWidgets")
 local aw = require("src.ui.screens.astrolabeWidgets")
 local hordeRenderer = require("src.render.hordeRenderer")
 local bossRegistry = require("src.entities.bosses.bossRegistry")
+local apophisRenderer = require("src.render.bosses.apophisRenderer")
 local heroIndex = require("src.render.heroes.index")
 
 local sin = math.sin
@@ -439,6 +440,15 @@ function M.drawIcon(kind, cx, cy, size, col, alpha)
   elseif kind == "star5" then
     drawStar5Poly(12, 12, 9.5, 4.2, false, c, 1)
     lg.circle("fill", 12, 12, 2.6, 12)
+  elseif kind == "sand_fangs" then
+    lg.setLineWidth(2.1)
+    lg.arc("line", "open", 11.2, 12, 7.6, PI * 0.62, PI * 1.38, 12)
+    lg.arc("line", "open", 12.8, 12, 7.6, -PI * 0.38, PI * 0.38, 12)
+    lg.polygon("fill", 5.8, 6.2, 9.6, 8.8, 7.2, 10.6)
+    lg.polygon("fill", 18.2, 6.2, 14.4, 8.8, 16.8, 10.6)
+    lg.polygon("fill", 5.8, 17.8, 9.6, 15.2, 7.2, 13.4)
+    lg.polygon("fill", 18.2, 17.8, 14.4, 15.2, 16.8, 13.4)
+    lg.polygon("fill", 12, 8.2, 14.8, 12, 12, 15.8, 9.2, 12)
   else
     -- Graceful diamond fallback
     lg.polygon("fill", 12, 4, 20, 12, 12, 20, 4, 12)
@@ -510,7 +520,7 @@ local function getMockBoss(entry)
   local boss = {
     x = 0, y = 0, bossId = bId,
     name = entry.id,
-    radius = bId == 4 and 46 or (bId == 2 and 40 or (bId == 3 and 36 or 34)),
+    radius = bId == 4 and 46 or (bId == 2 and 40 or (bId == 5 and 44 or (bId == 3 and 36 or 34))),
     facing = 1,
     color = entry.color or "#ff4757",
     hitFlash = 0, enraged = false, isEnraged = false, isVulnerable = false,
@@ -539,6 +549,17 @@ local function getMockBoss(entry)
   boss.introBats = {}
   boss.soulWells = {}
   boss.arenaCenterX, boss.arenaCenterY, boss.arenaRadius = 0, 0, 400
+  if bId == 5 then
+    boss.isSubmerged = false
+    boss.morphProgress = 0
+    boss.jawOpen = 0.60
+    boss.quicksandMaw = nil
+    boss.desertCataclysm = nil
+    boss.isCataclysmActive = false
+    boss.bodyHitNodes = {}
+    if boss.craterA then boss.craterA.open = 0; boss.craterA.targetOpen = 0 end
+    if boss.craterB then boss.craterB.open = 0; boss.craterB.targetOpen = 0 end
+  end
   _bossMocks[bId] = boss
   return boss
 end
@@ -684,6 +705,19 @@ local function applyMockBossPose(boss, tm)
         gr.wristLagX = cos(tm * 2.0) * 0.6; gr.wristLagY = breathVel * 1.5
       end
     end
+  elseif boss.bossId == 5 then
+    boss.isSubmerged = false
+    boss.actionState = "CHASE"
+    boss.phase = 1
+    boss.morphProgress = 0
+    boss.jawOpen = 0.45 + 0.38 * (sin(tm * 2.4) * 0.5 + 0.5)
+    if boss.craterA then boss.craterA.open = 0; boss.craterA.targetOpen = 0 end
+    if boss.craterB then boss.craterB.open = 0; boss.craterB.targetOpen = 0 end
+    if boss.segments then
+      apophisRenderer.buildPoseChain(boss.segments, "coil_s", {
+        x = 12 * (boss.facing or 1), y = 0, facing = boss.facing or 1, phase = tm * 1.45, scale = 1.0,
+      })
+    end
   end
 end
 
@@ -695,8 +729,8 @@ function M.drawBossChamberPreview(bossId, cx, cy, pw, ph, facing, tm)
     bossId = bId,
     color = theme.BOSS_COLORS[bId] or "#c084fc",
   })
-  local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or 0.84
-  local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or -42
+  local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or (bId == 5 and 0.62) or 0.84
+  local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or (bId == 5 and -42) or -42
   local finalScale = baseScale * max(0.72, min(1.55, min(ph / 210, pw / 340)))
   boss.floatBob = sin(tm * 2.7) * 3.2
   boss.x, boss.y, boss.facing = 0, 0, facing or 1
@@ -1000,8 +1034,8 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
       elseif entry.category == "BOSS" then
         local boss = getMockBoss(entry)
         local bId = boss.bossId
-        local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or 0.84
-        local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or -42
+        local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or (bId == 5 and (isCompactStage and 0.52 or 0.62)) or 0.84
+        local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or (bId == 5 and (isCompactStage and -30 or -44)) or -42
         local finalScale = isCompactStage
           and (baseScale * max(0.72, min(1.18, min(ph / 225, pw / 340))) * zoom)
           or (baseScale * max(1.0, min(1.75, ph / 215)) * zoom)
@@ -1132,7 +1166,8 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
       local offsetY, bScale, bobAmp = -40, 0.82, 3.5
       if bId == 2 then offsetY, bScale, bobAmp = -50, 0.66, 2.5
       elseif bId == 3 then offsetY, bScale, bobAmp = -46, 0.70, 3.5
-      elseif bId == 4 then offsetY, bScale, bobAmp = -44, 0.66, 3.0 end
+      elseif bId == 4 then offsetY, bScale, bobAmp = -44, 0.66, 3.0
+      elseif bId == 5 then offsetY, bScale, bobAmp = -36, 0.54, 2.0 end
       local finalScale = bScale * (ph < 140 and 0.82 or 0.96)
       boss.floatBob = sin(tm * 2.7) * bobAmp
       boss.x, boss.y, boss.facing = 0, 0, (opts and opts.facing) or 1

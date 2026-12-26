@@ -40,7 +40,7 @@ M.CONFIG = {
   name = "Monólito Abissal",
   title = "MONÓLITO ABISSAL",
   subtitle = "IGNIS LITHOS, O TITÃ DE BASALTO",
-  hp = 98000,
+  hp = 108000,
   radius = 48,
   speed = 1.35,
   damage = 88,
@@ -1072,7 +1072,7 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, bossHazard
       end
     elseif o.active and (o.dead or o.hp <= 0) then
       o.active = false
-      -- Backlash 3% maxHp (2940) to Monolith + Thermal Vent spawn!
+      -- Backlash 3% maxHp (3240) to Monolith + Thermal Vent spawn!
       local backlash = floor(e.maxHp * 0.03 + 0.5)
       e.hp = max(1, e.hp - backlash)
       e.hitFlash = 6

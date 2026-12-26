@@ -9,6 +9,7 @@ local widgets = require("src.ui.widgets")
 local modalWidgets = require("src.ui.modals.modalWidgets")
 local i18n = require("src.core.i18n")
 local progression = require("src.systems.progression")
+local waves = require("src.systems.waves")
 
 local M = {}
 
@@ -194,17 +195,18 @@ function M.draw(world, player, playerMod, viewW, viewH, onPlayAgain, onSpendTale
   lg.rectangle("fill", boxX, curY, boxW, mH, 8, 8)
   lg.setColor(0.32, 0.30, 0.40, 0.42 * cAlpha)
   lg.rectangle("line", boxX, curY, boxW, mH, 8, 8)
+  local totalBosses = waves.getTotalBossCount()
   local bossesDef = 0
-  for i = 1, 4 do
+  for i = 1, totalBosses do
     if world.bossesDefeatedThisRun and world.bossesDefeatedThisRun[i] then bossesDef = bossesDef + 1 end
   end
-  if bossesDef == 0 and world.isVictory then bossesDef = 4 end
+  if bossesDef == 0 and world.isVictory then bossesDef = totalBosses end
   local metrics = {
     { lbl = i18n.t("match.results.survival"), val = theme.formatClock(world.seconds or 0), col = C.textPrimary },
     { lbl = i18n.t("match.results.horde"),    val = i18n.t("contentUI.wave", { value1 = world.waveLevel or 10 }), col = C.astroGold, star = true },
     { lbl = i18n.t("match.results.kills"),    val = i18n.formatNumber(world.kills or 0), col = C.crimsonBright },
     { lbl = i18n.t("match.results.power"),    val = i18n.t("match.pause.level", { number = player.level or 1 }), col = C.textPrimary },
-    { lbl = i18n.t("match.results.bosses"),   val = (bossesDef >= 4) and i18n.t("match.results.purged") or (tostring(bossesDef) .. " / 4"), col = C.astroGold },
+    { lbl = i18n.t("match.results.bosses"),   val = (bossesDef >= totalBosses) and i18n.t("match.results.purged") or (tostring(bossesDef) .. " / " .. tostring(totalBosses)), col = C.astroGold },
   }
   local mw = boxW / #metrics
   for idx, m in ipairs(metrics) do

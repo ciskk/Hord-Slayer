@@ -128,6 +128,16 @@
       "isDynamic": false
     },
     {
+      "id": "boss_sandworm",
+      "category": "boss",
+      "tierId": "heroic",
+      "heroKey": null,
+      "icon": "sand_fangs",
+      "rewardGold": 325,
+      "target": 1,
+      "isDynamic": false
+    },
+    {
       "id": "boss_monolith",
       "category": "boss",
       "tierId": "heroic",
@@ -164,7 +174,7 @@
       "heroKey": null,
       "icon": "trophy",
       "rewardGold": 1000,
-      "target": 4,
+      "target": 5,
       "isDynamic": false
     },
     {

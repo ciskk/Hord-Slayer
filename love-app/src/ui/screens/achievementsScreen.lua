@@ -41,6 +41,7 @@ local HERO_SHORT_NAME = {
 
 local BOSS_ACH_MAP = {
   boss_vampire = 1,
+  boss_sandworm = 5,
   boss_monolith = 2,
   boss_reaper = 3,
   abyss_conqueror = 4,
@@ -298,10 +299,15 @@ end
 
 local function tabLabel(id)
   if id == "JOURNEY" then return i18n.t("contentUI.greatestJourney")
-  elseif id == "ALL" then return i18n.t("contentUI.allAchievements", { value1 = 25 })
+  elseif id == "ALL" then return i18n.t("contentUI.allAchievements", { value1 = #progression.getAchievements() })
   elseif id == "hero" then return i18n.t("contentUI.heroes", { value1 = 5 })
   elseif id == "combat" then return i18n.t("contentUI.combatCount", { value1 = 6 })
-  elseif id == "boss" then return i18n.t("contentUI.bosses", { value1 = 6 })
+  elseif id == "boss" then
+    local bossAchN = 0
+    for _, a in ipairs(progression.getAchievements()) do
+      if a.category == "boss" then bossAchN = bossAchN + 1 end
+    end
+    return i18n.t("contentUI.bosses", { value1 = bossAchN })
   elseif id == "arsenal" then return i18n.t("contentUI.arsenalCount", { value1 = 4 })
   elseif id == "mastery" then return i18n.t("contentUI.codexCount", { value1 = 4 })
   end
@@ -349,7 +355,7 @@ local function formatAchievementRequirement(ach, prog)
   local target = prog.target or ach.target or 1
   if id == "survive_10m" or id == "survive_15m" then
     return theme.formatClock(target)
-  elseif id == "hero_ignis" or id == "boss_vampire" or id == "hero_kael" or id == "boss_monolith" or id == "boss_reaper" or id == "abyss_conqueror" then
+  elseif id == "hero_ignis" or id == "boss_vampire" or id == "boss_sandworm" or id == "hero_kael" or id == "boss_monolith" or id == "boss_reaper" or id == "abyss_conqueror" then
     return tostring(target) .. " " .. trFallback("contentUI.unitBoss", "Chefe")
   elseif id == "all_bosses_slain" then
     return tostring(target) .. " " .. trFallback("contentUI.unitBosses", "Chefes")
@@ -669,15 +675,17 @@ local function drawAchievementChamberVisual(selAch, prog, px, py, pw, ph, S, tm,
     elseif selAch.id == "all_bosses_slain" then
       local ls = progression.getLifetimeStats()
       local defeated = ls.bossesDefeated or {}
-      local rowY = py + ph * 0.42
-      local stepX = min(sc(88), pw * 0.16)
-      local boxSz = sc(48)
-      for bId = 1, 4 do
+      local rowY = py + ph * (isCompact and 0.30 or 0.42)
+      local bossOrder = { 1, 5, 2, 3, 4 }
+      local stepX = min(sc(isCompact and 62 or 74), pw * (isCompact and 0.17 or 0.145))
+      local boxSz = sc(isCompact and 38 or 44)
+      for idx = 1, #bossOrder do
+        local bId = bossOrder[idx]
         local isDef = false
         for i = 1, #defeated do
           if defeated[i] == bId then isDef = true; break end
         end
-        local bx = cx + (bId - 2.5) * stepX
+        local bx = cx + (idx - 3) * stepX
         local br, bg, bb = theme.hexToRgb(theme.BOSS_COLORS[bId] or "#c084fc", 1)
         lg.setColor(8/255, 12/255, 22/255, 0.90)
         theme.drawChamferRect("fill", bx - boxSz * 0.5, rowY - boxSz * 0.5, boxSz, boxSz, sc(8))
@@ -689,10 +697,10 @@ local function drawAchievementChamberVisual(selAch, prog, px, py, pw, ph, S, tm,
           lg.setLineWidth(1.0)
         end
         theme.drawChamferRect("line", bx - boxSz * 0.5, rowY - boxSz * 0.5, boxSz, boxSz, sc(8))
-        cw.drawIcon("boss_crown", bx, rowY, sc(24), isDef and { br, bg, bb } or COL_DIM, isDef and 1 or 0.38)
+        cw.drawIcon("boss_crown", bx, rowY, sc(isCompact and 19 or 22), isDef and { br, bg, bb } or COL_DIM, isDef and 1 or 0.38)
       end
-      local trY = cy - sc(4)
-      cw.drawIcon("trophy", cx, trY - sc(10), sc(30), prog.unlocked and COL_GOLD or COL_MUTED, 1)
+      local trY = isCompact and (cy - sc(2)) or (cy - sc(14))
+      cw.drawIcon("trophy", cx, trY, sc(isCompact and 26 or 30), prog.unlocked and COL_GOLD or COL_MUTED, 1)
 
     elseif arsenalIcons then
       local nIcons = #arsenalIcons

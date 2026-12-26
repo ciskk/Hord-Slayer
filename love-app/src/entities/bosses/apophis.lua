@@ -2561,6 +2561,88 @@ function M.runUnitTest()
   end
   i18nMod.setLanguage(prevLang)
 
+  -- 14. Phase 6: Meta-progression, Bestiary (46, BOSS_5 order), Achievements (26, save compat), HP balance & i18n
+  local progMod = require("src.systems.progression")
+  local enemiesJson = jsonMod.decode(love.filesystem.read("assets/data/enemies.json"))
+  assert(enemiesJson.bosses["2"].hp == 108000 and enemiesJson.bosses["3"].hp == 165000 and enemiesJson.bosses["4"].hp == 340000 and enemiesJson.bosses["5"].hp == 62000,
+    "enemies.json boss HP balance mismatch")
+
+  local bestList = progMod.getBestiaryEntries()
+  assert(#bestList == 46, "bestiary.json must have 46 entries (got " .. tostring(#bestList) .. ")")
+  local idxB1, idxB5, idxB2 = 0, 0, 0
+  for i, ent in ipairs(bestList) do
+    if ent.id == "BOSS_1" then idxB1 = i
+    elseif ent.id == "BOSS_5" then idxB5 = i
+    elseif ent.id == "BOSS_2" then idxB2 = i end
+  end
+  assert(idxB1 > 0 and idxB5 == idxB1 + 1 and idxB2 == idxB5 + 1, "BOSS_5 must sit directly between BOSS_1 and BOSS_2 in bestiary.json")
+
+  local achList = progMod.getAchievements()
+  assert(#achList == 26, "achievements.json must have 26 entries (got " .. tostring(#achList) .. ")")
+  local achAllBosses, achSandworm = nil, nil
+  for _, a in ipairs(achList) do
+    if a.id == "all_bosses_slain" then achAllBosses = a
+    elseif a.id == "boss_sandworm" then achSandworm = a end
+  end
+  assert(achSandworm ~= nil and achSandworm.rewardGold == 325 and achSandworm.icon == "sand_fangs", "boss_sandworm definition mismatch")
+  assert(achAllBosses ~= nil and achAllBosses.target == 5, "all_bosses_slain target must be 5")
+
+  progMod.resetInMemory()
+  progMod.recordRunProgress({ bossDefeated = 5 }, nil)
+  assert(progMod.isAchievementUnlocked("boss_sandworm") == true, "bossDefeated=5 must unlock boss_sandworm")
+  assert(progMod.getGold() == 325, "boss_sandworm must award 325 gold (got " .. tostring(progMod.getGold()) .. ")")
+  assert(progMod.isHeroUnlocked("ROGUE") == false, "bossDefeated=5 must NOT unlock Kael (stays on Boss 2)")
+
+  progMod.resetInMemory()
+  for _, bid in ipairs({ 1, 2, 3, 4 }) do progMod.recordRunProgress({ bossDefeated = bid }, nil) end
+  local p45 = progMod.getAchievementProgress(achAllBosses)
+  assert(p45.current == 4 and p45.target == 5 and p45.unlocked == false, "4/5 bosses must keep all_bosses_slain locked")
+  assert(progMod.isHeroUnlocked("ROGUE") == true, "bossDefeated=2 must unlock Kael")
+  progMod.recordRunProgress({ bossDefeated = 5 }, nil)
+  local p55 = progMod.getAchievementProgress(achAllBosses)
+  assert(p55.current == 5 and p55.target == 5 and p55.unlocked == true, "5/5 bosses must unlock all_bosses_slain")
+
+  -- Legacy save compatibility: existing unlocked all_bosses_slain with only {1,2,3,4} stays unlocked
+  local prevWrite = love.filesystem.write
+  local oldRead = love.filesystem.read
+  local oldInfo = love.filesystem.getInfo
+  local legacySave = jsonMod.encode({
+    version = 1, gold = 500, talents = {},
+    achievements = { "boss_vampire", "boss_monolith", "boss_reaper", "abyss_conqueror", "all_bosses_slain" },
+    lifetimeStats = { bossesDefeated = { 1, 2, 3, 4 } },
+  })
+  -- Test via normalizeStore path by temporarily reading legacy JSON only when inMemoryOnly=false
+  local okLeg, errLeg = pcall(function()
+    love.filesystem.getInfo = function(path) if path == "save_v1.json" then return { type = "file" } end return oldInfo(path) end
+    love.filesystem.read = function(path) if path == "save_v1.json" then return legacySave end return oldRead(path) end
+    love.filesystem.write = function() return true end
+    progMod.init({ inMemoryOnly = false })
+  end)
+  love.filesystem.getInfo = oldInfo
+  love.filesystem.read = oldRead
+  love.filesystem.write = prevWrite
+  assert(okLeg, "Legacy save init failed: " .. tostring(errLeg))
+  local legacyProg = progMod.getAchievementProgress(achAllBosses)
+  assert(progMod.isAchievementUnlocked("all_bosses_slain") == true and legacyProg.unlocked == true and legacyProg.ratio == 1,
+    "Legacy save with all_bosses_slain must remain unlocked")
+  progMod.init({ inMemoryOnly = true })
+
+  for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
+    i18nMod.setLanguage(lang)
+    for _, k in ipairs({
+      "bestiary.BOSS_5.name", "creatures.BOSS_1.role", "creatures.BOSS_5.title", "creatures.BOSS_5.role",
+      "creatures.BOSS_5.speedLabel", "creatures.BOSS_5.microLore", "creatures.BOSS_5.tactics",
+      "achievements.boss_sandworm.title", "achievements.boss_sandworm.description", "achievements.boss_sandworm.lore",
+      "achievements.boss_sandworm.tactics", "achievements.boss_sandworm.progress1", "achievements.boss_sandworm.progress2",
+      "achievements.boss_monolith.description", "achievements.hero_kael.description", "achievements.boss_reaper.description",
+      "achievements.all_bosses_slain.description", "achievements.all_bosses_slain.lore", "achievements.all_bosses_slain.progress1", "achievements.all_bosses_slain.tactics",
+    }) do
+      local v = i18nMod.t(k)
+      assert(v and v ~= k and #v > 0, "Missing Phase 6 i18n key " .. k .. " in " .. lang)
+    end
+  end
+  i18nMod.setLanguage(prevLang)
+
   playerMod.reset("KNIGHT")
   return true
 end

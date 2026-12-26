@@ -420,11 +420,21 @@
     "bossId": 1
   },
   {
+    "id": "BOSS_5",
+    "category": "BOSS",
+    "threat": 5,
+    "color": "#d4a656",
+    "hp": 62000,
+    "damage": 68,
+    "speedValue": 1.65,
+    "bossId": 5
+  },
+  {
     "id": "BOSS_2",
     "category": "BOSS",
     "threat": 5,
     "color": "#c0392b",
-    "hp": 98000,
+    "hp": 108000,
     "damage": 88,
     "speedValue": 1.35,
     "bossId": 2
@@ -434,7 +444,7 @@
     "category": "BOSS",
     "threat": 5,
     "color": "#00cec9",
-    "hp": 140000,
+    "hp": 165000,
     "damage": 246,
     "speedValue": 2.1,
     "bossId": 3
@@ -444,7 +454,7 @@
     "category": "BOSS",
     "threat": 5,
     "color": "#8e44ad",
-    "hp": 309400,
+    "hp": 340000,
     "damage": 365,
     "speedValue": 1.25,
     "bossId": 4

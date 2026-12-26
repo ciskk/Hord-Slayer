@@ -37,7 +37,7 @@ local CAT_COLORS = {
 local CATEGORY_STAT_MAX = {
   HORDE    = { hp = 850,    dmg = 56,  spd = 3.25 },
   MINIBOSS = { hp = 3080,   dmg = 62,  spd = 3.25 },
-  BOSS     = { hp = 309400, dmg = 365, spd = 3.25 },
+  BOSS     = { hp = 340000, dmg = 365, spd = 3.25 },
 }
 
 local COL_CYAN   = { 0/255,   245/255, 212/255 }

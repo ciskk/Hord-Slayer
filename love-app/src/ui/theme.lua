@@ -54,6 +54,7 @@ M.BOSS_COLORS = {
   [2] = "#e67e22",
   [3] = "#00cec9",
   [4] = "#e056fd",
+  [5] = "#d4a656",
 }
 
 local hexCache = {}
