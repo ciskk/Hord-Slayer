@@ -38,15 +38,17 @@ M.COLLAR_BRISTLE_MULT = {
 }
 
 -- Embedded ancient spears/harpoons stuck in Phase 1 armor plates.
--- Convention for current drawEmbeddedLance: base Y = r * def.offY * def.side,
--- shaft extends from (0, +6) to (0, -def.len) before rotation by def.tilt.
+-- Convention: base at (def.offX or 0, r * def.offY * def.side);
+-- shaft extends from (0, +4.5) to (0, -def.len) before rotation by def.tilt.
 --   side =  1, offY < 0 => dorsal (-Y) side;   side = -1, offY < 0 => ventral (+Y) side.
 --   tilt < 0 rotates shaft backward/up-left;   tilt > 0 rotates shaft forward (or down-right when > PI/2).
+--   bannerSide = +1 / -1 picks which side of the shaft the forked banner streams toward clear space.
+M.LANCE_SEG_ORDER = { 11, 6, 5, 3 }
 M.LANCE_DEFS = {
-  [3]  = { side =  1, tilt = -1.18, len = 46, offY = -0.34, hasBanner = true,  bannerLen = 20, hasCollar = false, woundAng = -0.35, bannerFork = true },
-  [5]  = { side =  1, tilt = -0.34, len = 52, offY = -0.22, hasBanner = true,  bannerLen = 28, hasCollar = true,  woundAng =  0.22, bannerFork = true },
-  [6]  = { side = -1, tilt =  2.30, len = 42, offY = -0.34, hasBanner = true,  bannerLen = 21, hasCollar = false, woundAng =  0.48, bannerFork = true },
-  [11] = { side = -1, tilt = -0.96, len = 36, offY = -0.26, hasBanner = true,  bannerLen = 19, hasCollar = true,  woundAng = -0.18, bannerFork = true },
+  [3]  = { side =  1, tilt = -0.94, len = 38, offX =  14, offY = -0.24, hasBanner = true, bannerLen = 19, bannerSide =  1, hasCollar = false, woundAng = -0.35, bannerFork = true },
+  [5]  = { side =  1, tilt = -0.16, len = 46, offX =  -9, offY = -0.02, hasBanner = true, bannerLen = 28, bannerSide = -1, hasCollar = true,  woundAng =  0.22, bannerFork = true },
+  [6]  = { side = -1, tilt =  2.92, len = 44, offX =   2, offY = -0.50, hasBanner = true, bannerLen = 22, bannerSide =  1, hasCollar = false, woundAng =  0.48, bannerFork = true },
+  [11] = { side = -1, tilt = -0.94, len = 42, offX =   4, offY = -0.30, hasBanner = true, bannerLen = 20, bannerSide =  1, hasCollar = true,  woundAng = -0.18, bannerFork = true },
 }
 
 -- Deterministic micro-cracks & edge chips per body segment (segs 2..15) for Phase 2 wear
@@ -67,13 +69,13 @@ M.SEG_CRACKS = {
   [15] = { { x0 =  0.28, y0 = -0.40, mx =  0.14, my = -0.26, x1 =  0.02, y1 = -0.14 } },
 }
 
--- Asymmetric jagged ivory bone-crown thorns for Phase 1 tail (Phase 4)
+-- Asymmetric jagged ivory bone-crown thorns for Phase 1 tail (outer -> mid -> primary central spur)
 M.P1_TAIL_THORNS = {
-  { baseX =  4, baseY =  0.0, len = 36, w = 8.4, ang =  0.00, primary = true  },
-  { baseX =  2, baseY = -6.0, len = 23, w = 6.0, ang = -0.42, primary = false },
-  { baseX =  2, baseY =  5.6, len = 20, w = 5.4, ang =  0.48, primary = false },
-  { baseX = -2, baseY = -7.8, len = 15, w = 4.6, ang = -0.82, primary = false },
-  { baseX = -2, baseY =  7.4, len = 13, w = 4.2, ang =  0.88, primary = false },
+  { baseX = 2.0, baseY = -5.8, len = 16, w =  5.4, ang = -0.78, bend = -1.2, primary = false },
+  { baseX = 2.0, baseY =  5.6, len = 15, w =  5.0, ang =  0.76, bend =  1.1, primary = false },
+  { baseX = 5.5, baseY = -4.2, len = 23, w =  6.8, ang = -0.34, bend = -1.6, primary = false },
+  { baseX = 5.5, baseY =  4.0, len = 20, w =  6.2, ang =  0.40, bend =  1.4, primary = false },
+  { baseX = 4.5, baseY = -0.4, len = 37, w = 10.6, ang = -0.05, bend = -1.8, primary = true  },
 }
 
 -- Four fleshy clawed mandibular lobes for blind Phase 2 head (Phase 6)

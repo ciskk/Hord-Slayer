@@ -591,6 +591,10 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
     end
   end
 
+  if m < 0.94 then
+    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY)
+  end
+
   apophisSegments.drawEcdiseShards(segs, m, fc)
 end
 
