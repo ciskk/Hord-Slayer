@@ -1,6 +1,7 @@
 -- Boss 5: Apófis, o Devorador das Dunas — Shared Constants, Palettes, Pre-compiled Gradients & Scratch Buffers
--- Zero-GC module mirroring abyssalMonolithMaterials.lua for Phase 1 (Leviatã Couraçado), Ecdise (50%),
--- Phase 2 (Apófis, a Serpente do Caos), sand craters (stencil) and seismic burrow crest (~70px).
+-- Zero-GC module supporting Phase 1 (Ocre-Dourado / Umber / Carmesim), Ecdise (50%),
+-- Phase 2 (Obsidiana-Violeta / Ouro Antigo / Esmeralda Neon / Carne-Ameixa), sand craters (stencil)
+-- and seismic burrow crest (~70px).
 
 local vg = require("src.render.vg")
 
@@ -13,27 +14,74 @@ local min = math.min
 -- 1. Anatomy & Geometry Constants (16-segment colossal sand leviathan)
 -- ============================================================================
 M.SEG_COUNT = 16
+-- Cylindrical 3/4 taper recalibrated from Phase 1 / Phase 2 reference art (head -> rear)
 M.SEG_RADII = {
-  35, 36, 38, 37, 36, 34, 32, 30,
-  28, 26, 23, 20, 17, 15, 12, 9
+  37, 39, 41, 40, 39, 37, 35, 32,
+  29, 26, 23, 20, 17, 14, 11, 8.5
 }
 M.SEG_SPACINGS = {
-  22, 22, 22, 21, 21, 20, 20, 19,
-  18, 18, 17, 16, 15, 14, 13
+  21, 22, 22, 21, 21, 20, 19, 18,
+  17, 17, 16, 15, 14, 13, 12
 }
--- Cobra hood expansion on segments 2..5 (~1.85x peak width in Phase 2)
+-- Legacy Phase 2 cobra hood expansion on segments 2..5 (kept until Phase 5/8 cleanup)
 M.HOOD_WIDTH_MULT = {
   [2] = 1.62,
   [3] = 2.02,
   [4] = 1.88,
   [5] = 1.42,
 }
+-- Obsidian cervical collar bristle multiplier prepared for Phase 6
+M.COLLAR_BRISTLE_MULT = {
+  [2] = 1.06,
+  [3] = 1.10,
+  [4] = 1.05,
+}
 
--- Embedded ancient spears/harpoons stuck in Phase 1 armor plates
+-- Embedded ancient spears/harpoons stuck in Phase 1 armor plates.
+-- Convention for current drawEmbeddedLance: base Y = r * def.offY * def.side,
+-- shaft extends from (0, +6) to (0, -def.len) before rotation by def.tilt.
+--   side =  1, offY < 0 => dorsal (-Y) side;   side = -1, offY < 0 => ventral (+Y) side.
+--   tilt < 0 rotates shaft backward/up-left;   tilt > 0 rotates shaft forward (or down-right when > PI/2).
 M.LANCE_DEFS = {
-  [4]  = { side = -1, tilt = -0.62, len = 46, offY = -0.40, hasBanner = true,  bannerLen = 23 },
-  [7]  = { side =  1, tilt =  0.48, len = 38, offY = -0.42, hasBanner = false, bannerLen = 0 },
-  [10] = { side = -1, tilt = -0.78, len = 34, offY = -0.35, hasBanner = true,  bannerLen = 17 },
+  [3]  = { side =  1, tilt = -1.18, len = 46, offY = -0.34, hasBanner = true,  bannerLen = 20, hasCollar = false, woundAng = -0.35, bannerFork = true },
+  [5]  = { side =  1, tilt = -0.34, len = 52, offY = -0.22, hasBanner = true,  bannerLen = 28, hasCollar = true,  woundAng =  0.22, bannerFork = true },
+  [6]  = { side = -1, tilt =  2.30, len = 42, offY = -0.34, hasBanner = true,  bannerLen = 21, hasCollar = false, woundAng =  0.48, bannerFork = true },
+  [11] = { side = -1, tilt = -0.96, len = 36, offY = -0.26, hasBanner = true,  bannerLen = 19, hasCollar = true,  woundAng = -0.18, bannerFork = true },
+}
+
+-- Deterministic micro-cracks & edge chips per body segment (segs 2..15) for Phase 2 wear
+M.SEG_CRACKS = {
+  [2]  = { { x0 = -0.38, y0 = -0.78, mx = -0.20, my = -0.52, x1 = -0.06, y1 = -0.34 }, { x0 = 0.42, y0 = -0.20, mx = 0.26, my = -0.08, x1 = 0.14, y1 =  0.04 } },
+  [3]  = { { x0 = -0.52, y0 = -0.30, mx = -0.28, my = -0.24, x1 = -0.12, y1 = -0.12 }, { x0 = 0.30, y0 = -0.82, mx = 0.22, my = -0.60, x1 = 0.34, y1 = -0.44 } },
+  [4]  = { { x0 = -0.18, y0 = -0.86, mx = -0.10, my = -0.62, x1 = -0.24, y1 = -0.44 }, { x0 = 0.48, y0 =  0.26, mx = 0.28, my =  0.34, x1 = 0.12, y1 =  0.48 } },
+  [5]  = { { x0 = -0.46, y0 = -0.58, mx = -0.26, my = -0.46, x1 = -0.10, y1 = -0.52 }, { x0 = 0.36, y0 = -0.34, mx = 0.20, my = -0.18, x1 = 0.28, y1 = -0.02 } },
+  [6]  = { { x0 = -0.32, y0 =  0.22, mx = -0.14, my =  0.36, x1 = -0.04, y1 =  0.54 }, { x0 = 0.50, y0 = -0.68, mx = 0.34, my = -0.48, x1 = 0.18, y1 = -0.38 } },
+  [7]  = { { x0 = -0.56, y0 = -0.42, mx = -0.30, my = -0.30, x1 = -0.16, y1 = -0.18 }, { x0 = 0.22, y0 = -0.78, mx = 0.14, my = -0.58, x1 = 0.02, y1 = -0.42 } },
+  [8]  = { { x0 = -0.24, y0 = -0.82, mx = -0.08, my = -0.60, x1 = -0.18, y1 = -0.40 }, { x0 = 0.44, y0 = -0.16, mx = 0.24, my = -0.04, x1 = 0.08, y1 =  0.08 } },
+  [9]  = { { x0 = -0.48, y0 = -0.26, mx = -0.26, my = -0.18, x1 = -0.08, y1 = -0.30 }, { x0 = 0.34, y0 =  0.20, mx = 0.18, my =  0.34, x1 = 0.04, y1 =  0.46 } },
+  [10] = { { x0 = -0.36, y0 = -0.74, mx = -0.18, my = -0.54, x1 = -0.02, y1 = -0.40 }, { x0 = 0.46, y0 = -0.54, mx = 0.28, my = -0.38, x1 = 0.16, y1 = -0.22 } },
+  [11] = { { x0 = -0.50, y0 =  0.18, mx = -0.28, my =  0.28, x1 = -0.12, y1 =  0.42 }, { x0 = 0.26, y0 = -0.72, mx = 0.16, my = -0.52, x1 = 0.26, y1 = -0.34 } },
+  [12] = { { x0 = -0.30, y0 = -0.68, mx = -0.14, my = -0.48, x1 = -0.02, y1 = -0.34 } },
+  [13] = { { x0 =  0.32, y0 = -0.52, mx =  0.16, my = -0.36, x1 =  0.04, y1 = -0.22 } },
+  [14] = { { x0 = -0.34, y0 = -0.46, mx = -0.16, my = -0.32, x1 = -0.02, y1 = -0.18 } },
+  [15] = { { x0 =  0.28, y0 = -0.40, mx =  0.14, my = -0.26, x1 =  0.02, y1 = -0.14 } },
+}
+
+-- Asymmetric jagged ivory bone-crown thorns for Phase 1 tail (Phase 4)
+M.P1_TAIL_THORNS = {
+  { baseX =  4, baseY =  0.0, len = 36, w = 8.4, ang =  0.00, primary = true  },
+  { baseX =  2, baseY = -6.0, len = 23, w = 6.0, ang = -0.42, primary = false },
+  { baseX =  2, baseY =  5.6, len = 20, w = 5.4, ang =  0.48, primary = false },
+  { baseX = -2, baseY = -7.8, len = 15, w = 4.6, ang = -0.82, primary = false },
+  { baseX = -2, baseY =  7.4, len = 13, w = 4.2, ang =  0.88, primary = false },
+}
+
+-- Four fleshy clawed mandibular lobes for blind Phase 2 head (Phase 6)
+M.P2_MANDIBLE_LOBES = {
+  { side = -1, rear = true,  baseX =  2, baseY = -20, len = 38, w = 13.5, baseAng = -0.52, flareAng = -0.24, clawLen = 22, spurX = 0.44 },
+  { side =  1, rear = true,  baseX =  2, baseY =  20, len = 38, w = 13.5, baseAng =  0.52, flareAng =  0.24, clawLen = 22, spurX = 0.44 },
+  { side = -1, rear = false, baseX = 16, baseY = -16, len = 30, w = 10.5, baseAng = -0.28, flareAng = -0.18, clawLen = 18, spurX = 0.50 },
+  { side =  1, rear = false, baseX = 16, baseY =  16, len = 30, w = 10.5, baseAng =  0.28, flareAng =  0.18, clawLen = 18, spurX = 0.50 },
 }
 
 -- Deterministic Ecdysis carapace shatter splinters (flung OUTWARD into air around body)
@@ -85,89 +133,135 @@ M.CRATER_LIP_JITTER = {
 -- 2. Palettes (High Contrast vs SANDWORM ochre sand low=[132,92,52] high=[178,134,78])
 -- ============================================================================
 M.PALS = {
-  -- Phase 1: Leviatã Couraçado (weathered sandstone-bone & deep gothic ink)
+  -- Phase 1: Leviatã Couraçado (warm ochre-gold armor, deep umber belly, crimson maw & tattered banners)
   p1 = {
-    ink         = "#140b07",
-    seam        = "#2c190f",
-    fleshDark   = "#27140d",
-    fleshMid    = "#3f2317",
-    fleshRim    = "#573222",
-    lit         = "#f0e3c6",
-    mid         = "#c9b086",
-    shade       = "#82643d",
-    dark        = "#4c331e",
-    ridge       = "#faf1da",
-    toothLit    = "#f4ebd3",
-    toothMid    = "#cab48d",
-    toothShade  = "#7d6442",
-    throatDeep  = "#100606",
-    throatMid   = "#36120c",
-    throatLip   = "#66281a",
-    woodShaft   = "#3c2b22",
-    ironDark    = "#4e5259",
-    ironLit     = "#989fa8",
-    bronze      = "#9c7840",
-    bronzeHi    = "#d8b46c",
-    banner      = "#8f2c22",
-    bannerShade = "#501611",
-    acid        = "#c8f560",
-    acidCore    = "#f7ffcf",
+    ink          = "#1c0f08",
+    seam         = "#3b2110",
+    crack        = "#2d180c",
+    fleshDark    = "#2f180b",
+    fleshMid     = "#4d2c15",
+    fleshRim     = "#6d4323",
+    bellyDark    = "#2f180b",
+    bellyMid     = "#4d2c15",
+    bellyLit     = "#6d4323",
+    lit          = "#e8c482",
+    mid          = "#c5914b",
+    shade        = "#9a6a35",
+    dark         = "#4d2c15",
+    ridge        = "#f7e0ad",
+    trimLit      = "#f4cb66",
+    trimMid      = "#e5a93c",
+    trimShade    = "#b57b24",
+    studCore     = "#fff4c6",
+    studGold     = "#e2ad42",
+    studRim      = "#3b2110",
+    collarLit    = "#efd29c",
+    collarMid    = "#cfa061",
+    collarShade  = "#9c6c39",
+    collarSpec   = "#fbf0d4",
+    neckDark     = "#4e2f18",
+    neckMid      = "#754c2a",
+    neckNotch    = "#d9b47c",
+    neckSpike    = "#61381b",
+    neckSpikeLit = "#8f5930",
+    oralLipLit   = "#e8c78b",
+    oralLipMid   = "#c99858",
+    oralLipShade = "#8c5c2d",
+    throatDeep   = "#170909",
+    throatMid    = "#381214",
+    throatFold   = "#7a3134",
+    throatLip    = "#a84f53",
+    toothLit     = "#f6efd9",
+    toothMid     = "#cbb794",
+    toothShade   = "#826d52",
+    spineLit     = "#f2ebd4",
+    spineMid     = "#cbb997",
+    spineShade   = "#857254",
+    woodShaft    = "#4a2f1d",
+    woodLit      = "#6e4930",
+    ironDark     = "#5d6673",
+    ironLit      = "#9aa5b1",
+    bronze       = "#9c7438",
+    bronzeHi     = "#dbb668",
+    banner       = "#961e26",
+    bannerLit    = "#ba2b34",
+    bannerShade  = "#611119",
+    acid         = "#44f05c",
+    acidCore     = "#c8ffcb",
   },
-  -- Phase 2: Apófis, a Serpente do Caos (abyssal chitin, bone hood, acid-gold bile)
+  -- Phase 2: Apófis, a Serpente do Caos (obsidian-violet carapace, antique gold trim, neon emerald core, plum lobes)
   p2 = {
-    ink         = "#090407",
-    seam        = "#14080e",
-    bodyBase    = "#1f1419",
-    bodyLit     = "#3a2530",
-    bodyRidge   = "#5c3b4c",
-    bodyShade   = "#11080c",
-    boneLit     = "#e6dcc2",
-    boneMid     = "#a49276",
-    boneShade   = "#50403f",
-    memDark     = "#240f1a",
-    memMid      = "#461c2a",
-    memLit      = "#612536",
-    acidDark    = "#436910",
-    acidMid     = "#8ec92c",
-    acidBright  = "#c8f560",
-    acidCore    = "#f7ffcf",
-    throatDeep  = "#080406",
-    throatBile  = "#2d4510",
-    eyeSocket   = "#090504",
+    ink           = "#0d0712",
+    seam          = "#170d20",
+    bodyBase      = "#2d1e38",
+    bodyLit       = "#422d52",
+    bodyRidge     = "#5a3f6e",
+    bodyShade     = "#1e1326",
+    bellyLit      = "#281a33",
+    bellyMid      = "#1a1122",
+    bellyDark     = "#110a17",
+    trimLit       = "#f2bc41",
+    trimMid       = "#d99b29",
+    trimShade     = "#9e6612",
+    studCorner    = "#fff0b8",
+    boneLit       = "#efe7d1",
+    boneMid       = "#c4b496",
+    boneShade     = "#7d6f5c",
+    lobeLit       = "#663646",
+    lobeMid       = "#4a2433",
+    lobeShade     = "#2d121d",
+    lobeVein      = "#87485c",
+    memDark       = "#2d121d",
+    memMid        = "#4a2433",
+    memLit        = "#663646",
+    acidDark      = "#18a836",
+    acidMid       = "#34d94c",
+    acidBright    = "#44f05c",
+    acidCore      = "#c8ffcb",
+    emeraldDark   = "#12852a",
+    emeraldMid    = "#2cd646",
+    emeraldBright = "#44f05c",
+    emeraldCore   = "#c8ffcb",
+    throatDeep    = "#140608",
+    throatMid     = "#3d1118",
+    throatFold    = "#6e222c",
+    throatLip     = "#8f323b",
+    throatBile    = "#1b4a24",
+    eyeSocket     = "#0d0712",
   },
   -- Exposed / Staggered vulnerability tint (amber-gold cracks)
   stagger = {
-    ink         = "#0f0907",
-    crack       = "#ffcf66",
-    crackCore   = "#fff8d6",
-    star        = "#ffd66b",
+    ink       = "#0f0907",
+    crack     = "#ffcf66",
+    crackCore = "#fff8d6",
+    star      = "#ffd66b",
   },
   -- Arena-matched SANDWORM crater & seismic crest colors
   sand = {
-    pitDeep     = "#0a0503",
-    pitMid      = "#251309",
-    pitWall     = "#3f2312",
-    lipLit      = "#e8c588",
-    lipMid      = "#bd8d4f",
-    lipShade    = "#6e4724",
-    lipDark     = "#3d2311",
-    crack       = "#241208",
-    dustLit     = "#f0d5a0",
-    shadowRgb   = { 40 / 255, 19 / 255, 12 / 255, 0.46 },
-    crestAcid   = "#9ed936",
+    pitDeep   = "#0a0503",
+    pitMid    = "#251309",
+    pitWall   = "#3f2312",
+    lipLit    = "#e8c588",
+    lipMid    = "#bd8d4f",
+    lipShade  = "#6e4724",
+    lipDark   = "#3d2311",
+    crack     = "#241208",
+    dustLit   = "#f0d5a0",
+    shadowRgb = { 40 / 255, 19 / 255, 12 / 255, 0.46 },
+    crestAcid = "#44f05c",
   },
 }
 
 -- Numeric RGBA arrays for zero-GC lerp between Phase 1 and Phase 2
 M.COLS = {
-  p1Flesh     = { 0x36 / 255, 0x1e / 255, 0x13 / 255, 1 },
-  p2Flesh     = { 0x1a / 255, 0x0f / 255, 0x15 / 255, 1 },
-  p1Lit       = { 0xf0 / 255, 0xe3 / 255, 0xc6 / 255, 1 },
-  p2Lit       = { 0x3a / 255, 0x25 / 255, 0x30 / 255, 1 },
-  p1Mid       = { 0xc9 / 255, 0xb0 / 255, 0x86 / 255, 1 },
-  p2Mid       = { 0x1f / 255, 0x14 / 255, 0x19 / 255, 1 },
-  p1Shade     = { 0x82 / 255, 0x64 / 255, 0x3d / 255, 1 },
-  p2Shade     = { 0x11 / 255, 0x08 / 255, 0x0c / 255, 1 },
+  p1Flesh = { 0x4d / 255, 0x2c / 255, 0x15 / 255, 1 },
+  p2Flesh = { 0x1a / 255, 0x11 / 255, 0x22 / 255, 1 },
+  p1Lit   = { 0xe8 / 255, 0xc4 / 255, 0x82 / 255, 1 },
+  p2Lit   = { 0x42 / 255, 0x2d / 255, 0x52 / 255, 1 },
+  p1Mid   = { 0xc5 / 255, 0x91 / 255, 0x4b / 255, 1 },
+  p2Mid   = { 0x2d / 255, 0x1e / 255, 0x38 / 255, 1 },
+  p1Shade = { 0x9a / 255, 0x6a / 255, 0x35 / 255, 1 },
+  p2Shade = { 0x1e / 255, 0x13 / 255, 0x26 / 255, 1 },
 }
 
 -- ============================================================================
@@ -204,24 +298,33 @@ M.makeRadDesc = makeRadDesc
 M.setLin = setLin
 M.setRad = setRad
 
+local emeraldCoreStops = vg.compileStops({
+  { 0.00, "#c8ffcb" },
+  { 0.34, "#44f05c" },
+  { 0.72, "#18a836" },
+  { 1.00, "rgba(18, 133, 42, 0)" },
+})
+
 M.GRADS = {
   p1Throat = makeRadDesc(vg.compileStops({
-    { 0.00, "#090303" },
-    { 0.56, "#280d0a" },
-    { 0.86, "#5a2117" },
-    { 1.00, "#763622" },
+    { 0.00, "#120607" },
+    { 0.48, "#381214" },
+    { 0.80, "#7a3134" },
+    { 1.00, "#a84f53" },
   })),
   p2Throat = makeRadDesc(vg.compileStops({
-    { 0.00, "#060305" },
-    { 0.62, "#151f0a" },
-    { 0.88, "#3e6612" },
-    { 1.00, "#74ad1e" },
+    { 0.00, "#100507" },
+    { 0.50, "#3d1118" },
+    { 0.82, "#6e222c" },
+    { 1.00, "#8f323b" },
   })),
-  acidCore = makeRadDesc(vg.compileStops({
-    { 0.00, "#f7ffcf" },
-    { 0.34, "#c8f560" },
-    { 0.72, "#74b01e" },
-    { 1.00, "rgba(67, 105, 16, 0)" },
+  acidCore = makeRadDesc(emeraldCoreStops),
+  emeraldCore = makeRadDesc(emeraldCoreStops),
+  p1Collar = makeLinDesc(vg.compileStops({
+    { 0.00, "#fbf0d4" },
+    { 0.36, "#e8c482" },
+    { 0.76, "#b58042" },
+    { 1.00, "#4e2f18" },
   })),
   craterPit = makeRadDesc(vg.compileStops({
     { 0.00, "#060302" },
@@ -281,6 +384,18 @@ local function tracePolyN(pts, n)
   vg.closePath()
 end
 
+function M.getAltPersp(s)
+  local z = (s and s.z) or 0
+  return (z > 0) and (1.0 + z * 0.0018) or 1.0
+end
+
+function M.getSegDeath(dp, i)
+  if dp <= 0.38 then return 0 end
+  local cP = clamp01((dp - 0.38) / 0.43)
+  local segStart = ((i - 1) / M.SEG_COUNT) * 0.78
+  return clamp01((cP - segStart) / 0.22)
+end
+
 M.clamp01 = clamp01
 M.lerp = lerp
 M.smoothstep = smoothstep
@@ -318,37 +433,49 @@ function M.drawBeveledPlate(pts, count, fillCol, shadePts, shadeCount, shadeCol,
   vg.stroke()
 end
 
-function M.drawAcidVeinStroke(w, intensity, isBright)
+local function drawVeinStroke(w, intensity, isBright, darkCol, midCol, brightCol, coreCol)
   local inten = clamp01(intensity or 1.0)
   if inten <= 0.02 then return end
-  vg.setStrokeColor(M.PALS.p2.acidDark, 0.72 * inten)
+  vg.setStrokeColor(darkCol, 0.72 * inten)
   vg.setLineWidth(w + 1.8)
   vg.stroke()
 
-  vg.setStrokeColor(isBright and M.PALS.p2.acidBright or M.PALS.p2.acidMid, 0.94 * inten)
+  vg.setStrokeColor(isBright and brightCol or midCol, 0.94 * inten)
   vg.setLineWidth(w)
   vg.stroke()
 
   if inten > 0.35 then
-    vg.setStrokeColor(M.PALS.p2.acidCore, 0.88 * inten)
+    vg.setStrokeColor(coreCol, 0.88 * inten)
     vg.setLineWidth(max(0.7, w * 0.42))
     vg.stroke()
   end
+end
+
+function M.drawAcidVeinStroke(w, intensity, isBright)
+  local p2 = M.PALS.p2
+  drawVeinStroke(w, intensity, isBright, p2.acidDark, p2.acidMid, p2.acidBright, p2.acidCore)
+end
+
+function M.drawEmeraldVeinStroke(w, intensity, isBright)
+  local p2 = M.PALS.p2
+  drawVeinStroke(w, intensity, isBright, p2.emeraldDark, p2.emeraldMid, p2.emeraldBright, p2.emeraldCore)
 end
 
 -- ============================================================================
 -- 5. Pre-allocated Scratch Buffers (Zero per-frame allocations)
 -- ============================================================================
 M.POLY = {
-  QUAD   = { 0, 0, 0, 0, 0, 0, 0, 0 },
-  QUAD2  = { 0, 0, 0, 0, 0, 0, 0, 0 },
-  PENT   = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
-  HEX    = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
-  TRI    = { 0, 0, 0, 0, 0, 0 },
-  SHARD  = { 0, 0, 0, 0, 0, 0, 0, 0 },
-  LIP_X  = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
-  LIP_Y  = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
-  TMP_C  = { 0, 0, 0, 1 },
+  QUAD  = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  QUAD2 = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  PENT  = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  HEX   = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  TRI   = { 0, 0, 0, 0, 0, 0 },
+  SHARD = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  PTS16 = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  PTS20 = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  LIP_X = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  LIP_Y = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  TMP_C = { 0, 0, 0, 1 },
 }
 
 local function makeSegTable(n)
@@ -371,17 +498,19 @@ local function makeSegTable(n)
 end
 
 M.SCRATCH = {
-  segs     = makeSegTable(M.SEG_COUNT),
-  sortIdx  = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 },
-  hoodLX   = { 0, 0, 0, 0, 0, 0 },
-  hoodLY   = { 0, 0, 0, 0, 0, 0 },
-  hoodRX   = { 0, 0, 0, 0, 0, 0 },
-  hoodRY   = { 0, 0, 0, 0, 0, 0 },
-  hoodBLX  = { 0, 0, 0, 0, 0, 0 },
-  hoodBLY  = { 0, 0, 0, 0, 0, 0 },
-  hoodBRX  = { 0, 0, 0, 0, 0, 0 },
-  hoodBRY  = { 0, 0, 0, 0, 0, 0 },
-  craters  = {
+  segs    = makeSegTable(M.SEG_COUNT),
+  sortIdx = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 },
+  hoodLX  = { 0, 0, 0, 0, 0, 0 },
+  hoodLY  = { 0, 0, 0, 0, 0, 0 },
+  hoodRX  = { 0, 0, 0, 0, 0, 0 },
+  hoodRY  = { 0, 0, 0, 0, 0, 0 },
+  hoodBLX = { 0, 0, 0, 0, 0, 0 },
+  hoodBLY = { 0, 0, 0, 0, 0, 0 },
+  hoodBRX = { 0, 0, 0, 0, 0, 0 },
+  hoodBRY = { 0, 0, 0, 0, 0, 0 },
+  spineCX = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  spineCY = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  craters = {
     { x = 0, y = 0, rx = 64, ry = 28, pocketBot = 160, lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0} },
     { x = 0, y = 0, rx = 64, ry = 28, pocketBot = 160, lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0} },
   },
