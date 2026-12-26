@@ -218,7 +218,7 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
   elseif qaScene == "phase3_boss4_sovereign" or qaScene == "phase3_boss_mobile" then
     cam.followTarget(0, 60)
     return
-  elseif qaScene == "v1_boss4_death" or qaScene == "v1_boss1_intro" then
+  elseif qaScene == "v1_boss4_death" then
     cam.cinematic.isCinematic = false
     cam.cinematic.returningToPlayer = false
     cam.cinematic.letterboxProgress = 0

@@ -82,6 +82,11 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_intro_hoist",
   "v1_boss2_intro_roar",
   "v1_boss2_intro_scar",
+  "v1_boss1_intro_seal",
+  "v1_boss1_intro_emerge",
+  "v1_boss1_intro_wings",
+  "v1_boss1_intro_roar",
+  "v1_boss1_intro_end",
 }
 
 local PARITY_SET = {}
@@ -486,6 +491,47 @@ function qa.applyBoss2RigState(b, sceneKey)
   return true
 end
 
+local BOSS1_INTRO_SCENES = {
+  v1_boss1_intro        = { progress = 0.73,  titleTimer = 97,  addShockwave = false, addBloodPools = false },
+  v1_boss1_intro_seal   = { progress = 0.15,  titleTimer = 0,   addShockwave = false, addBloodPools = false },
+  v1_boss1_intro_emerge = { progress = 0.445, titleTimer = 0,   addShockwave = false, addBloodPools = false },
+  v1_boss1_intro_wings  = { progress = 0.65,  titleTimer = 126, addShockwave = false, addBloodPools = false },
+  v1_boss1_intro_roar   = { progress = 0.888, titleTimer = 42,  addShockwave = true,  addBloodPools = false },
+  v1_boss1_intro_end    = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addBloodPools = true  },
+}
+
+local BOSS1_INTRO_BLOOD_POOLS = {
+  { dx = 0, dy = 0, scale = 1.05, arch = 0, angle = 0, jitter = 4 },
+  { dx = math.cos(-2.55) * 54, dy = math.sin(-2.55) * 54 * 0.44, scale = 0.66, arch = 1, angle = -2.55, jitter = 6 },
+  { dx = math.cos(-0.58) * 62, dy = math.sin(-0.58) * 62 * 0.44, scale = 0.74, arch = 0, angle = -0.58, jitter = 6 },
+  { dx = math.cos( 0.62) * 58, dy = math.sin( 0.62) * 58 * 0.44, scale = 0.70, arch = 1, angle =  0.62, jitter = 6 },
+  { dx = math.cos( 2.48) * 66, dy = math.sin( 2.48) * 66 * 0.44, scale = 0.78, arch = 0, angle =  2.48, jitter = 6 },
+}
+
+local function applyBoss1IntroQaState(b, cfg, p)
+  b.x = p.x + 180; b.y = p.y - 20; b.facing = -1
+  b.actionState = "SPAWN_INTRO"
+  b.introDuration = 360
+  b.introTimer = 360 * (1 - cfg.progress)
+  b.introAnimFrame = 45
+  b.isTargetable = false
+  b.titleTimer = cfg.titleTimer
+  b.titleMaxTimer = 180
+  b.hasTriggeredTitle = cfg.titleTimer > 0
+  b.hasRoared = cfg.progress >= 0.85
+  b.introParticleAcc = 0
+  b.introBeatBell = true
+  b.introBeatSwarm = true
+  b.introBeatCocoon = true
+  b.introBeatEyes = true
+  b.introBeatHeart = true
+  b.introBeatTitle = true
+  b.introBeatWings = true
+  b.introBeatScythe = true
+  b.introBeatRoar = true
+  b.introBeatBloodPools = true
+end
+
 local BOSS2_INTRO_SCENES = {
   v1_boss2_intro_hands = { progress = 0.45,  titleTimer = 0,   addShockwave = false, addCrater = false },
   v1_boss2_intro_hoist = { progress = 0.72,  titleTimer = 135, addShockwave = false, addCrater = false },
@@ -825,20 +871,51 @@ function qa.setupParityScene(scene, deps)
     return true
 
   -- Boss Scenarios
-  elseif scene == "v1_boss1_intro" then
+  elseif BOSS1_INTRO_SCENES[scene] then
+    local cfg = BOSS1_INTRO_SCENES[scene]
+    local introMod = require("src.render.bosses.vampireLordIntro")
+    local envMod = require("src.render.environment")
     deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true })
     local world = deps.getWorld()
     local p = playerMod.player
-    p.vx = 0; p.vy = 0
+    p.vx = 0; p.vy = 0; p.facing = 1
     local boss = spawner.spawnBoss(world, p, 1, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 1
-    boss.x = p.x + 150; boss.y = p.y - 45; boss.facing = -1
-    boss.actionState = "SPAWN_INTRO"
-    boss.introTimer = 110
-    boss.sfxAct1 = true; boss.sfxAct2 = true; boss.sfxAct3 = true
-    boss.hasTriggeredTitle = true
-    boss.titleTimer = 140
-    boss.titleMaxTimer = 180
+    applyBoss1IntroQaState(boss, cfg, p)
+    envMod.clearBloodSplats()
+    if cfg.addBloodPools then
+      for i = 1, #BOSS1_INTRO_BLOOD_POOLS do
+        local pool = BOSS1_INTRO_BLOOD_POOLS[i]
+        envMod.addBloodSplat(boss.x + pool.dx, boss.y + introMod.MIRROR_Y + pool.dy, nil, boss, {
+          bloodType = "CRIMSON",
+          baseType = "BOSS_1",
+          bossId = 1,
+          isBoss = true,
+          radius = 26,
+          scale = pool.scale,
+          archetype = pool.arch,
+          angle = pool.angle,
+          jitter = pool.jitter,
+        })
+      end
+    end
+    if cfg.addShockwave then
+      bossHazards.addShockwave(world, {
+        x = boss.x, y = boss.y + introMod.MIRROR_Y,
+        radius = 115, maxRadius = 310, speed = 0, damage = 0, knockback = 0,
+        aspectY = introMod.MIRROR_ASPECT_Y, thickness = 3.8,
+        color = "#ff1744", colorRgb = "255, 23, 68",
+      })
+    end
+    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 1.0
+    cam.cinematic.bossZoom = fZoom
+    cam.cinematic.panX = fX
+    cam.cinematic.panY = fY
+    cam.setZoom(fZoom)
+    cam.followTarget(fX, fY)
     barks.clear(world)
     world.waveAnnouncement = nil
     world.lastAnnouncedWaveIndex = world.waveLevel or 1
@@ -2425,23 +2502,25 @@ function qa.stepParityScript(scene, frame, deps)
     if frame == 32 and world then
       deps.playerMod.triggerSkill(nil, deps.cam, input, nil, world.bullets, world.enemies)
     end
-  elseif scene == "v1_boss1_intro" then
+  elseif BOSS1_INTRO_SCENES[scene] then
+    local cfg = BOSS1_INTRO_SCENES[scene]
+    local introMod = require("src.render.bosses.vampireLordIntro")
     input.x = 0; input.y = 0
     if p then
-      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
       for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
     end
-    -- Keep boss in SPAWN_INTRO cinematic matching capture_original.mjs
     if world then
       if deps.barks and deps.barks.clear then deps.barks.clear(world) end
       world.waveAnnouncement = nil
-      if world.currentBoss and p then
-        local b = world.currentBoss
-        b.actionState = "SPAWN_INTRO"
-        b.introTimer = 110
-        b.x = p.x + 150; b.y = p.y - 45; b.facing = -1
-        b.titleTimer = 140
-        b.titleMaxTimer = 180
+      local b = world.currentBoss
+      if b and p then
+        applyBoss1IntroQaState(b, cfg, p)
+        if cfg.addShockwave and world.bossShockwaves then
+          for _, sw in ipairs(world.bossShockwaves) do
+            sw.x = b.x; sw.y = b.y + introMod.MIRROR_Y; sw.radius = 115; sw.speed = 0
+          end
+        end
       end
     end
   elseif BOSS2_INTRO_SCENES[scene] then

@@ -2968,6 +2968,14 @@ local function runUnitAssertions()
         local lxE, lyE, radE, rE, gE, bE, intE, _, _, _, _, _, _, auxE = ls1.getBoss1IntroLightParams(lBoss)
         assert(lxE == 10 and lyE == 20 and math.abs(radE - 290) < 1e-4 and math.abs(rE - 0.96) < 1e-4 and math.abs(gE - 0.24) < 1e-4 and math.abs(bE - 0.36) < 1e-4 and math.abs(intE - 0.72) < 1e-4 and auxE == 0,
           "Boss 1 intro light must converge exactly to BOSS_LIGHTS[1] at p=1.0")
+
+        local qa1 = require("src.core.qa")
+        for _, scName in ipairs({
+          "v1_boss1_intro", "v1_boss1_intro_seal", "v1_boss1_intro_emerge",
+          "v1_boss1_intro_wings", "v1_boss1_intro_roar", "v1_boss1_intro_end",
+        }) do
+          assert(qa1.isParityScenario(scName) == true, "Missing Boss 1 intro QA scenario: " .. scName)
+        end
       end)
 
       environment.clearBloodSplats()
