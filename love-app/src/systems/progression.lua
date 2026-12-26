@@ -680,7 +680,7 @@ function M.evaluateVictory(summary)
   local base = 50
   local kpm = kills / max(1, secs / 60)
   local combat = min(1, kpm / 100) * 20
-  local agility = (secs <= 600) and 20 or max(0, 20 * (1 - (secs - 600) / 600))
+  local agility = (secs <= 720) and 20 or max(0, 20 * (1 - (secs - 720) / 600))
   local evo = min(2, evolved) * 5
   local score = floor(base + combat + agility + evo + 0.5)
   local grade, stars, color, titleKey

@@ -75,12 +75,12 @@ function M.draw(world, player, playerMod, viewW, viewH, onPlayAgain, onSpendTale
   local cx = viewW * 0.5
 
   local hAlpha, hDy = modalWidgets.cascade(openTime, 0.0, 0.42, 12)
-  local curY = (isMobile and 14 or 22) + hDy
+  local curY = (isMobile and 12 or 22) + hDy
 
   -- 1) Rotating 24-ray Sunburst + Winged Crown Sigil
-  local crownSz = isMobile and 56 or 72
+  local crownSz = isMobile and 48 or 72
   modalWidgets.drawVictorySigil(cx, curY + crownSz * 0.5, crownSz, isMobile, clock, hAlpha)
-  curY = curY + crownSz + (isMobile and 8 or 12)
+  curY = curY + crownSz + (isMobile and 6 or 12)
 
   -- Eyebrow + Title + Subtitle
   theme.drawEyebrow(i18n.t("match.results.dawn"):upper(), boxX, curY, boxW, C.astroGold, clock, {
@@ -99,16 +99,19 @@ function M.draw(world, player, playerMod, viewW, viewH, onPlayAgain, onSpendTale
   -- 2) Unified Chamfered Hero Panel: Performance Grade (Left) | Spoils Ledger (Right)
   local cAlpha, cDy = modalWidgets.cascade(openTime, 0.14, 0.42, 14)
   local pY = curY + cDy
-  local heroH = isMobile and 212 or 178
+  local heroH = isMobile and 256 or 178
   modalWidgets.drawOctagonPanel(boxX, pY, boxW, heroH, 10, { 0.06, 0.065, 0.115, 0.95 * cAlpha }, { 0.72, 0.62, 0.42, 0.48 * cAlpha }, 1.2, 0.05 * cAlpha)
 
   local leftW = isMobile and boxW or floor(boxW * 0.30)
   local rx = isMobile and boxX or (boxX + leftW)
   local rightW = isMobile and boxW or (boxW - leftW)
-  local ry = isMobile and (pY + 96) or pY
+  local ry = isMobile and (pY + 108) or pY
   local rr, rg, rb = theme.hexToRgb(rank.color or "#ffe2a0", 1)
 
-  if not isMobile then
+  if isMobile then
+    lg.setColor(1.0, 0.82, 0.38, 0.18 * cAlpha)
+    lg.line(boxX + 18, ry, boxX + boxW - 18, ry)
+  else
     -- Vertical divider between Rank & Spoils
     lg.setColor(1.0, 0.82, 0.38, 0.18 * cAlpha)
     lg.line(rx, pY + 18, rx, pY + heroH - 18)
@@ -143,15 +146,22 @@ function M.draw(world, player, playerMod, viewW, viewH, onPlayAgain, onSpendTale
   lg.printf(tostring(rank.score or 100) .. " " .. i18n.t("match.results.points"), boxX + 6, starY + 26, leftW - 12, "center")
 
   -- Right: Spoils Ledger
+  local spHdrY = isMobile and (ry + 10) or (ry + 16)
+  local spPillY = isMobile and (ry + 7) or (ry + 12)
+  local spLineY = isMobile and (ry + 30) or (ry + 36)
+  local spRowStartY = isMobile and (ry + 38) or (ry + 45)
+  local spRowStep = isMobile and 18 or 20
+  local divY = isMobile and (ry + 96) or (ry + 110)
+
   lg.setFont(theme.font("cinzel", 9.5))
   lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], cAlpha)
-  lg.print(i18n.t("match.results.spoils"):upper(), rx + 22, ry + 16)
+  lg.print(i18n.t("match.results.spoils"):upper(), rx + 22, spHdrY)
   local pillW = theme.font("cinzel", 7.5):getWidth(i18n.t("match.results.thisRun"):upper()) + 16
-  modalWidgets.drawPill(rx + rightW - pillW - 22, ry + 12, i18n.t("match.results.thisRun"):upper(), theme.font("cinzel", 7.5),
+  modalWidgets.drawPill(rx + rightW - pillW - 22, spPillY, i18n.t("match.results.thisRun"):upper(), theme.font("cinzel", 7.5),
     { 0.04, 0.14, 0.16, 0.90 }, { C.cyan[1], C.cyan[2], C.cyan[3], 0.45 }, C.cyan, 8, 3.5, cAlpha)
 
   lg.setColor(1, 1, 1, 0.08 * cAlpha)
-  lg.line(rx + 22, ry + 36, rx + rightW - 22, ry + 36)
+  lg.line(rx + 22, spLineY, rx + rightW - 22, spLineY)
 
   local rows = {
     { lbl = i18n.t("match.results.collected"), val = "+" .. i18n.formatNumber(res.runGold or 0), col = C.textSecondary, vcol = C.textPrimary },
@@ -160,7 +170,7 @@ function M.draw(world, player, playerMod, viewW, viewH, onPlayAgain, onSpendTale
   }
   local fRow = theme.font("outfit", 11)
   for idx, r in ipairs(rows) do
-    local yRow = ry + 45 + (idx - 1) * 20
+    local yRow = spRowStartY + (idx - 1) * spRowStep
     lg.setFont(fRow)
     lg.setColor(r.col[1], r.col[2], r.col[3], 0.95 * cAlpha)
     lg.print(r.lbl, rx + 22, yRow)
@@ -168,29 +178,28 @@ function M.draw(world, player, playerMod, viewW, viewH, onPlayAgain, onSpendTale
     lg.printf(r.val, rx + 22, yRow, rightW - 44, "right")
   end
 
-  local divY = ry + 110
   lg.setColor(1.0, 0.82, 0.38, 0.25 * cAlpha)
   lg.line(rx + 22, divY, rx + rightW - 22, divY)
 
   lg.setFont(theme.font("cinzel", 9.5))
   lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 0.92 * cAlpha)
-  lg.print(i18n.t("match.results.earned"):upper(), rx + 22, divY + 14)
+  lg.print(i18n.t("match.results.earned"):upper(), rx + 22, divY + (isMobile and 11 or 14))
 
   local earnedTxt = i18n.t("match.results.soulsEarned", { number = i18n.formatNumber(res.totalGoldAwarded or 0) })
   lg.setFont(theme.font("deco", isMobile and 17 or 21))
   lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], cAlpha)
-  lg.printf(earnedTxt, rx + 22, divY + 8, rightW - 44, "right")
+  lg.printf(earnedTxt, rx + 22, divY + (isMobile and 5 or 8), rightW - 44, "right")
 
   lg.setFont(theme.font("outfit", 9.5))
   lg.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.92 * cAlpha)
-  lg.print(i18n.t("match.results.balance"), rx + 22, divY + 38)
+  lg.print(i18n.t("match.results.balance"), rx + 22, divY + (isMobile and 32 or 38))
   lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], 0.92 * cAlpha)
-  lg.printf(i18n.formatNumber(progression.getGold() or 0), rx + 22, divY + 38, rightW - 44, "right")
+  lg.printf(i18n.formatNumber(progression.getGold() or 0), rx + 22, divY + (isMobile and 32 or 38), rightW - 44, "right")
 
-  curY = curY + heroH + 14
+  curY = curY + heroH + (isMobile and 10 or 14)
 
-  -- 3) Clean 5-Metric Strip with Vertical Dividers
-  local mH = 54
+  -- 3) Clean 5-Metric Strip (5 cols Desktop; 3+2 rows Mobile)
+  local mH = isMobile and 92 or 54
   lg.setColor(0.045, 0.048, 0.088, 0.92 * cAlpha)
   lg.rectangle("fill", boxX, curY, boxW, mH, 8, 8)
   lg.setColor(0.32, 0.30, 0.40, 0.42 * cAlpha)
@@ -208,32 +217,82 @@ function M.draw(world, player, playerMod, viewW, viewH, onPlayAgain, onSpendTale
     { lbl = i18n.t("match.results.power"),    val = i18n.t("match.pause.level", { number = player.level or 1 }), col = C.textPrimary },
     { lbl = i18n.t("match.results.bosses"),   val = (bossesDef >= totalBosses) and i18n.t("match.results.purged") or (tostring(bossesDef) .. " / " .. tostring(totalBosses)), col = C.astroGold },
   }
-  local mw = boxW / #metrics
-  for idx, m in ipairs(metrics) do
-    local mx = boxX + (idx - 1) * mw
-    if idx > 1 then
-      lg.setColor(1, 1, 1, 0.08 * cAlpha)
-      lg.line(mx, curY + 12, mx, curY + mH - 12)
+  if isMobile then
+    local rowH = 46
+    lg.setColor(1, 1, 1, 0.08 * cAlpha)
+    lg.line(boxX + 12, curY + rowH, boxX + boxW - 12, curY + rowH)
+    local mwTop = boxW / 3
+    for idx = 1, 3 do
+      local m = metrics[idx]
+      local mx = boxX + (idx - 1) * mwTop
+      if idx > 1 then
+        lg.setColor(1, 1, 1, 0.08 * cAlpha)
+        lg.line(mx, curY + 10, mx, curY + rowH - 10)
+      end
+      lg.setFont(theme.font("cinzel", 7.8))
+      lg.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.92 * cAlpha)
+      lg.printf(m.lbl:upper(), mx + 4, curY + 8, mwTop - 8, "center")
+      local vf = theme.font("outfit", 14)
+      lg.setFont(vf)
+      lg.setColor(m.col[1], m.col[2], m.col[3], cAlpha)
+      lg.printf(m.val, mx + 4, curY + 21, mwTop - 8, "center")
+      if m.star then
+        local tw = vf:getWidth(m.val)
+        modalWidgets.drawStar5(mx + mwTop * 0.5 + tw * 0.5 + 8, curY + 29, 4.4, true, C.astroGold, cAlpha)
+      end
     end
-    lg.setFont(theme.font("cinzel", 7.8))
-    lg.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.92 * cAlpha)
-    lg.printf(m.lbl:upper(), mx + 4, curY + 11, mw - 8, "center")
-    lg.setFont(theme.font("outfit", m.val:len() > 9 and 11.5 or 14.5))
-    lg.setColor(m.col[1], m.col[2], m.col[3], cAlpha)
-    lg.printf(m.val, mx + 4, curY + 26, mw - 8, "center")
-    if m.star then
-      local tw = theme.font("outfit", 14.5):getWidth(m.val)
-      modalWidgets.drawStar5(mx + mw * 0.5 + tw * 0.5 + 9, curY + 34, 4.8, true, C.astroGold, cAlpha)
+    local mwBot = boxW / 2
+    local row2Y = curY + rowH
+    for idx = 4, 5 do
+      local m = metrics[idx]
+      local colIdx = idx - 4
+      local mx = boxX + colIdx * mwBot
+      if colIdx > 0 then
+        lg.setColor(1, 1, 1, 0.08 * cAlpha)
+        lg.line(mx, row2Y + 10, mx, row2Y + rowH - 10)
+      end
+      lg.setFont(theme.font("cinzel", 7.8))
+      lg.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.92 * cAlpha)
+      lg.printf(m.lbl:upper(), mx + 4, row2Y + 8, mwBot - 8, "center")
+      local vf = theme.font("outfit", m.val:len() > 9 and 12.5 or 14)
+      lg.setFont(vf)
+      lg.setColor(m.col[1], m.col[2], m.col[3], cAlpha)
+      lg.printf(m.val, mx + 4, row2Y + 22, mwBot - 8, "center")
+    end
+  else
+    local mw = boxW / #metrics
+    for idx, m in ipairs(metrics) do
+      local mx = boxX + (idx - 1) * mw
+      if idx > 1 then
+        lg.setColor(1, 1, 1, 0.08 * cAlpha)
+        lg.line(mx, curY + 12, mx, curY + mH - 12)
+      end
+      lg.setFont(theme.font("cinzel", 7.8))
+      lg.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], 0.92 * cAlpha)
+      lg.printf(m.lbl:upper(), mx + 4, curY + 11, mw - 8, "center")
+      lg.setFont(theme.font("outfit", m.val:len() > 9 and 11.5 or 14.5))
+      lg.setColor(m.col[1], m.col[2], m.col[3], cAlpha)
+      lg.printf(m.val, mx + 4, curY + 26, mw - 8, "center")
+      if m.star then
+        local tw = theme.font("outfit", 14.5):getWidth(m.val)
+        modalWidgets.drawStar5(mx + mw * 0.5 + tw * 0.5 + 9, curY + 34, 4.8, true, C.astroGold, cAlpha)
+      end
     end
   end
-  curY = curY + mH + 14
+  curY = curY + mH + (isMobile and 10 or 14)
 
   -- 4) Consecrated Arsenal (with evolved weapon names + PASSIVES strip!)
   local evoCount = 0
   for _, wItem in ipairs(eq.weapons) do
     if wItem.evolved then evoCount = evoCount + 1 end
   end
-  local arsH = 98 + (#eq.passives > 0 and 24 or 0)
+  local visW = isMobile and min(2, #eq.weapons) or min(max(2, #eq.weapons), #eq.weapons)
+  local arsH
+  if isMobile then
+    arsH = 38 + (visW > 0 and (visW * 44 + (visW - 1) * 6) or 0) + (#eq.passives > 0 and 28 or 10)
+  else
+    arsH = 98 + (#eq.passives > 0 and 24 or 0)
+  end
   lg.setColor(0.045, 0.048, 0.088, 0.92 * cAlpha)
   lg.rectangle("fill", boxX, curY, boxW, arsH, 9, 9)
   lg.setColor(0.32, 0.30, 0.40, 0.45 * cAlpha)
@@ -256,49 +315,52 @@ function M.draw(world, player, playerMod, viewW, viewH, onPlayAgain, onSpendTale
       { 0.14, 0.11, 0.22, 0.92 }, { C.amethystLight[1], C.amethystLight[2], C.amethystLight[3], 0.42 }, C.textPrimary, 9, 3.5, cAlpha)
   end
 
-  -- Weapon Cards (evolved-aware names!)
+  -- Weapon Cards (evolved-aware names; 1-column stack on Mobile, row on Desktop)
   local wTop = curY + 38
-  if #eq.weapons > 0 then
-    local cols = min(#eq.weapons, isMobile and 2 or max(2, #eq.weapons))
-    local ww = (boxW - 32 - (cols - 1) * 10) / cols
-    for idx = 1, min(cols, #eq.weapons) do
+  if visW > 0 then
+    local cols = isMobile and 1 or max(2, #eq.weapons)
+    local cardH = isMobile and 44 or 48
+    local ww = isMobile and (boxW - 32) or ((boxW - 32 - (min(cols, #eq.weapons) - 1) * 10) / min(cols, #eq.weapons))
+    for idx = 1, visW do
       local wItem = eq.weapons[idx]
-      local wx = boxX + 16 + (idx - 1) * (ww + 10)
+      local wx = isMobile and (boxX + 16) or (boxX + 16 + (idx - 1) * (ww + 10))
+      local wy = isMobile and (wTop + (idx - 1) * (cardH + 6)) or wTop
       local bc = wItem.evolved and C.astroGold or C.cyan
       local icKey = wItem.evolved and ("evolved_" .. tostring(wItem.type):lower()) or tostring(wItem.type):lower()
+      local icBoxOff = isMobile and 8 or 10
       lg.setColor(0.055, 0.058, 0.10, 0.96 * cAlpha)
-      lg.rectangle("fill", wx, wTop, ww, 48, 7, 7)
+      lg.rectangle("fill", wx, wy, ww, cardH, 7, 7)
       lg.setColor(bc[1], bc[2], bc[3], wItem.evolved and 0.65 or 0.40)
-      lg.rectangle("line", wx, wTop, ww, 48, 7, 7)
+      lg.rectangle("line", wx, wy, ww, cardH, 7, 7)
       lg.setColor(0.03, 0.04, 0.07, 0.92 * cAlpha)
-      lg.rectangle("fill", wx + 10, wTop + 10, 28, 28, 6, 6)
+      lg.rectangle("fill", wx + 10, wy + icBoxOff, 28, 28, 6, 6)
       lg.setColor(bc[1], bc[2], bc[3], 0.45 * cAlpha)
-      lg.rectangle("line", wx + 10, wTop + 10, 28, 28, 6, 6)
-      icons.drawCard(icKey, wx + 24, wTop + 24, 22, 1, 1, 1, cAlpha)
+      lg.rectangle("line", wx + 10, wy + icBoxOff, 28, 28, 6, 6)
+      icons.drawCard(icKey, wx + 24, wy + icBoxOff + 14, 22, 1, 1, 1, cAlpha)
 
       local wName = wItem.evolved
         and i18n.t("evolutions.evolved_" .. tostring(wItem.type):lower() .. ".name")
         or modalWidgets.resolveWeaponDisplayName(wItem, i18n.t("items." .. theme.itemKey(wItem.type) .. ".name"))
       lg.setFont(theme.font("cinzel", 10.5))
       lg.setColor(C.textPrimary[1], C.textPrimary[2], C.textPrimary[3], cAlpha)
-      lg.print(wName, wx + 46, wTop + 9)
+      lg.print(wName, wx + 46, wy + (isMobile and 7 or 9))
       lg.setFont(theme.font("outfit", 9))
       if wItem.evolved then
         lg.setColor(C.textMuted[1], C.textMuted[2], C.textMuted[3], cAlpha)
-        lg.print("Nv. MAX", wx + 46, wTop + 25)
-        modalWidgets.drawStar5(wx + 94, wTop + 30, 3.8, true, C.astroGold, cAlpha)
+        lg.print("Nv. MAX", wx + 46, wy + (isMobile and 23 or 25))
+        modalWidgets.drawStar5(wx + 94, wy + (isMobile and 28 or 30), 3.8, true, C.astroGold, cAlpha)
         lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], cAlpha)
-        lg.print(i18n.t("match.results.evolved"):upper(), wx + 102, wTop + 25)
+        lg.print(i18n.t("match.results.evolved"):upper(), wx + 102, wy + (isMobile and 23 or 25))
       else
         lg.setColor(C.textSecondary[1], C.textSecondary[2], C.textSecondary[3], cAlpha)
-        lg.print("Nv. " .. tostring(wItem.level or 1), wx + 46, wTop + 25)
+        lg.print("Nv. " .. tostring(wItem.level or 1), wx + 46, wy + (isMobile and 23 or 25))
       end
     end
   end
 
   -- Restored Passives Strip
   if #eq.passives > 0 then
-    local py = wTop + 56
+    local py = isMobile and (wTop + (visW > 0 and (visW * 44 + (visW - 1) * 6) or 0) + 6) or (wTop + 56)
     local px = boxX + 16
     local fPas = theme.font("outfit", 9)
     for _, ps in ipairs(eq.passives) do

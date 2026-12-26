@@ -4732,7 +4732,7 @@ local function runUnitAssertions()
       },
       isPaused = true, seconds = 214, waveLevel = 7, kills = 482, goldEarned = 240,
       isGameOver = true, killerInfo = { id = "BOSS_1", name = "Lorde Vampírico", category = "BOSS", attackSource = "FOICE CARMESIM", damage = 68, pctHp = 92 },
-      isVictory = true, victoryOverlay = true, bossesDefeatedThisRun = { [1]=true, [2]=true, [3]=true, [4]=true },
+      isVictory = true, victoryOverlay = true, bossesDefeatedThisRun = { [1]=true, [2]=true, [3]=true, [4]=true, [5]=true },
       runResult = { victoryBonus = 1500, runGold = 920, achievementGold = 450, totalGoldAwarded = 2870, victoryRank = rankS, isNewRecord = true, score = 25000, newlyUnlocked = { { id = "wave_5", rewardGold = 150 } } },
     }
     local okDraw, errDraw = pcall(function()
@@ -6279,7 +6279,7 @@ local function setupQaScene(scene)
     local p = playerMod.player
     p.level = 24; world.seconds = 560; world.waveLevel = 10; world.kills = 2140; world.goldEarned = 920
     p.evolvedHammer = true; p.evolvedAura = true; p.auraLvl = 5; p.hasArmorPassive = true
-    world.bossesDefeatedThisRun = { [1] = true, [2] = true, [3] = true, [4] = true }
+    world.bossesDefeatedThisRun = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true }
     world.victoryOverlay = true
     world.isVictory = true
     finalizeRunEnd(true)
@@ -6903,7 +6903,7 @@ function love.load(args)
     unlockAllBestiary = function()
       progression.devUnlockAllBestiary()
       progression.flush()
-      devTools.showToast("Bestiário Completo", "Todas as 45 criaturas catalogadas")
+      devTools.showToast("Bestiário Completo", string.format("Todas as %d criaturas catalogadas", #(progression.getBestiaryEntries() or {})))
     end,
     resetBestiary = function()
       progression.devResetBestiary()
@@ -7185,6 +7185,7 @@ function love.update(dt)
     and qaScene ~= "v1_modal_pause_settings_desktop"
     and qaScene ~= "v1_modal_pause_mobile"
     and qaScene ~= "v1_modal_gameover"
+    and qaScene ~= "v1_modal_gameover_apophis"
     and qaScene ~= "v1_modal_victory"
     and qaScene ~= "v1_hero_death_cinematic"
     and qaScene ~= "v1_dev_console_qa"

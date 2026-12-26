@@ -549,8 +549,10 @@ function M.warpToWave(world, waves, spawner, waveNum, audioMod, syncEnvFn)
 
   local t = world.arenaTheme
   if t == "VAMPIRE" or t == "SANDWORM" or t == "MONOLITH" or t == "REAPER" or t == "ABYSS" then
-    world.arenaTheme = "CEMETERY"
-    if syncEnvFn then syncEnvFn("CEMETERY") end
+    local regions = waves.HORDE_REGIONS or { "CEMETERY" }
+    local targetTheme = regions[min(#regions, max(1, math.ceil(idx / 2)))] or "CEMETERY"
+    world.arenaTheme = targetTheme
+    if syncEnvFn then syncEnvFn(targetTheme) end
   end
 
   M.showToast(string.format("Salto Temporal: Onda %d", idx), def.name or "")

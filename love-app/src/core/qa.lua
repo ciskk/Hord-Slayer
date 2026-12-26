@@ -56,6 +56,7 @@ qa.PARITY_SCENARIOS = {
 
 local EXTRA_QA_SCENARIOS = {
   "v1_modal_gameover_zombie",
+  "v1_modal_gameover_apophis",
   "v1_dropped_chests_all_tiers",
   "v1_modal_chest_miniboss",
   "v1_modal_chest_altar",
@@ -2072,6 +2073,24 @@ function qa.setupParityScene(scene, deps)
     deps.finalizeRunEnd(false)
     if gameOverModal then
       if gameOverModal.setVerdictIndex then gameOverModal.setVerdictIndex(66) end
+      if gameOverModal.setDeterministicTime then gameOverModal.setDeterministicTime(3.30) end
+    end
+    return true
+
+  elseif scene == "v1_modal_gameover_apophis" then
+    progression.resetInMemory()
+    deps.startNewMatch("KNIGHT", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 13; world.seconds = 248; world.waveLevel = 4; world.kills = 584; world.goldEarned = 310
+    playerMod.applyUpgradeEffect("hammer_crush", p)
+    playerMod.applyUpgradeEffect("armor", p)
+    p.hp = 0
+    world.killerInfo = { id = "BOSS_5", name = "Apófis, o Devorador das Dunas", category = "BOSS", attackSource = "AREIA MOVEDIÇA", damage = 68, pctHp = 88, color = "#d4a656" }
+    world.isGameOver = true
+    deps.finalizeRunEnd(false)
+    if gameOverModal then
+      if gameOverModal.setVerdictIndex then gameOverModal.setVerdictIndex(42) end
       if gameOverModal.setDeterministicTime then gameOverModal.setDeterministicTime(3.30) end
     end
     return true

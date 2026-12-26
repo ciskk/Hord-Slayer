@@ -39,12 +39,12 @@ local DEFAULT_MINIBOSS_SCHEDULE = {
   { time = 250, type = "RUNIC_WARDEN" },
   { time = 272, type = "SPECTRAL_STALKER" },
   { time = 288, type = "SIEGE_CAPTAIN" },
-  -- Ato V / Onda 9–10 (300–385s+ — Santuário)
+  -- Ato V / Onda 9–10 (300–385s — Santuário)
   { time = 314, type = "QUANTUM_SLICER" },
-  { time = 332, type = "VOID_PRECURSOR" },
-  { time = 358, type = "CHAOS_HERALD" },
-  { time = 376, type = "VOID_PRECURSOR" },
-  { time = 410, type = "CHAOS_HERALD" },
+  { time = 330, type = "VOID_PRECURSOR" },
+  { time = 348, type = "CHAOS_HERALD" },
+  { time = 362, type = "VOID_PRECURSOR" },
+  { time = 375, type = "CHAOS_HERALD" },
 }
 
 local function copyMiniBossSchedule(src)
@@ -101,7 +101,7 @@ function M.new(opts)
     waitingForBossChest = false,
     arenaBounds = nil,
     currentBoss = nil,
-    bossIndex = 0,      -- 0..4 (matching BOSS_QUEUE 1..4)
+    bossIndex = 0,      -- 0..5 (matching BOSS_QUEUE 1,5,2,3,4)
     nextBossIdx = 1,
     bossesDefeated = 0,
     bossTransitionTimer = 0,

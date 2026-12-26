@@ -208,7 +208,7 @@ M.WAVE_DEFS = {
     },
   },
   [10] = {
-    index = 10, startTime = 340, duration = 60, name = "O Julgamento Final",
+    index = 10, startTime = 340, duration = 45, name = "O Julgamento Final",
     spawnInterval = 17, maxEnemies = 138, eliteChance = 0.38,
     entries = {
       { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 7 },

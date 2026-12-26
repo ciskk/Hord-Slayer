@@ -421,8 +421,14 @@ function M.draw(world, player, playerMod, viewW, viewH, onRebirth)
   local metaRowH = metaTwoLine and (isMobile and 32 or 35) or (isMobile and 17 or 19)
 
   local badgeH = 20
-  local kNameH = isMobile and 22 or 27
-  local kSubH = (killerSub and killerSub ~= "") and (isMobile and 16 or 18) or 0
+  local _, kNameLines = fKName:getWrap(killerTitle, idColW)
+  local kNameLineH = floor(fKName:getHeight() * 1.06 + 0.5)
+  local kNameH = max(isMobile and 22 or 27, max(1, #kNameLines) * kNameLineH)
+  local kSubH = 0
+  if killerSub and killerSub ~= "" then
+    local _, kSubLines = fSub:getWrap(killerSub, idColW)
+    kSubH = max(isMobile and 16 or 18, max(1, #kSubLines) * floor(fSub:getHeight() * 1.08 + 0.5))
+  end
   local idBlockH = badgeH + 6 + 14 + kNameH + kSubH + 3 + metaRowH
   local band1H = max(pedSz, idBlockH)
 

@@ -895,7 +895,7 @@ local function drawWavesTab(x, y, w, isMobile, world)
     { id = "uh", title = "Desbloquear Todos os Heróis",    desc = "Libera os 5 heróis e conquistas.",       btn = "Liberar",  col = COL_GREEN,    danger = false, fn = function() if handlers.unlockAllHeroes then handlers.unlockAllHeroes() end end },
     { id = "rh", title = "Resetar Bloqueios & Conquistas", desc = "Retorna ao estado de jogador novo.",     btn = "Resetar",  col = COL_RED,      danger = true,  fn = function() if handlers.resetAchievements then handlers.resetAchievements() end end },
     { id = "mb", title = "Forjar Melhor Run (Vitória)",    desc = "Grava vitória de Sir Roland no Tarô.",   btn = "Forjar",   col = COL_GOLD,     danger = false, fn = function() if handlers.mockBestRun then handlers.mockBestRun() end end },
-    { id = "ub", title = "Desbloquear Bestiário (45)",     desc = "Cataloga todas as criaturas e lores.",    btn = "Catalogar", col = COL_CYAN,    danger = false, fn = function() if handlers.unlockAllBestiary then handlers.unlockAllBestiary() end end },
+    { id = "ub", title = format("Desbloquear Bestiário (%d)", #(progression.getBestiaryEntries and progression.getBestiaryEntries() or {})), desc = "Cataloga todas as criaturas e lores.", btn = "Catalogar", col = COL_CYAN,    danger = false, fn = function() if handlers.unlockAllBestiary then handlers.unlockAllBestiary() end end },
     { id = "rb", title = "Resetar Bestiário das Trevas",   desc = "Oculta criaturas em silhuetas.",          btn = "Ocultar",  col = COL_AMETHYST, danger = true,  fn = function() if handlers.resetBestiary then handlers.resetBestiary() end end },
   }
   for i = 1, #metaCards do
@@ -988,12 +988,13 @@ local function drawPerfTab(x, y, w, isMobile, world)
 
   -- Stress scenarios
   curY = drawSectionHeader(x, curY, w, "CENÁRIOS DE ESTRESSE PADRONIZADOS", "Testes rápidos de carga e estabilidade")
-  local sCols = isMobile and 1 or 3
+  local sCols = isMobile and 1 or 2
   local sGap = 8
   local sw = (w - sGap * (sCols - 1)) / sCols
   local stressBtns = {
     { id = "h80", lbl = "+80 Zumbis & Rastejantes", col = COL_ORANGE,   fn = function() if handlers.stressHorde80 then handlers.stressHorde80() end end },
     { id = "smg", lbl = "Super Ímã (Massivo)",      col = COL_CYAN,     fn = function() if handlers.superMagnet then handlers.superMagnet() end end },
+    { id = "b5",  lbl = "Boss Apófis (16 Segs)",    col = COL_GOLD,     fn = function() M.close(world); if handlers.launchBoss then handlers.launchBoss(5, devTools.state.selectedLevel) end end },
     { id = "b4",  lbl = "Boss Soberano do Abismo",  col = COL_AMETHYST, fn = function() M.close(world); if handlers.launchBoss then handlers.launchBoss(4, devTools.state.selectedLevel) end end },
   }
   for i = 1, #stressBtns do

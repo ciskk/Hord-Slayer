@@ -2279,7 +2279,7 @@ function M.runUnitTest()
   -- Attack 4: ACID_BILE_BARRAGE (P1 = 5 globs -> bile puddles)
   resetCluster(); p.x, p.y = 220, 0; w.bossProjectiles = {}; w.acidPuddles = {}
   startAttack(w, p, b, "ACID_BILE_BARRAGE", bossHazards, nil)
-  stepFrames(120)
+  stepFrames(100)
   assert(b.bileFired == 5, "ACID_BILE_BARRAGE P1 must fire 5 globs (got " .. tostring(b.bileFired) .. ")")
   local hasBilePuddle = false
   for i = 1, #w.acidPuddles do if w.acidPuddles[i].isApophisBile then hasBilePuddle = true end end
@@ -2339,7 +2339,7 @@ function M.runUnitTest()
   -- Attack 4 P2: 8 bile globs
   b.actionState = "CHASE"; p.x, p.y = 220, 0; w.bossProjectiles = {}
   startAttack(w, p, b, "ACID_BILE_BARRAGE", bossHazards, nil)
-  stepFrames(140)
+  stepFrames(96)
   assert(b.bileFired == 8, "ACID_BILE_BARRAGE P2 must fire 8 globs (got " .. tostring(b.bileFired) .. ")")
 
   -- 5. Phase 4B: QUICKSAND_MAW (pull + dash/stealth immunity + 8% break -> 150f stagger + un-broken r=95 bite)
@@ -2642,6 +2642,119 @@ function M.runUnitTest()
     end
   end
   i18nMod.setLanguage(prevLang)
+
+  -- 15. Phase 7: Deterministic 5-Act Full Campaign Run, Balance, Warp & Game Over BOSS_5 Audit
+  assert(waves.WAVE_DEFS[10].startTime == 340 and waves.WAVE_DEFS[10].duration == 45, "Wave 10 must end at 385s")
+  local runW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+  playerMod.reset("KNIGHT")
+  local rp = playerMod.player
+  rp.x, rp.y = 0, 0; rp.iFrames = 999999; rp.bossIFrames = 999999
+  local seenWaves = {}
+  local expBossOrder = { 1, 5, 2, 3, 4 }
+  local expBossThemes = { "VAMPIRE", "SANDWORM", "MONOLITH", "REAPER", "ABYSS" }
+  local expBossHps = { 28000, 62000, 108000, 165000, 340000 }
+  local expBossTimes = { 65, 140, 220, 300, 385 }
+  local expPostRegions = { "DESERT", "ASHLANDS", "HIGHLANDS", "SANCTUARY" }
+  local encounterIdx = 0
+  for step = 1, 450 do
+    waves.update(runW, worldMod, spawner, rp, 60, nil, mockCam)
+    seenWaves[runW.waveLevel or 1] = true
+    if runW.bossMode then
+      encounterIdx = encounterIdx + 1
+      local cb = runW.currentBoss
+      assert(encounterIdx <= 5 and cb ~= nil, "Unexpected boss encounter #" .. tostring(encounterIdx))
+      assert(cb.bossId == expBossOrder[encounterIdx], "Encounter #" .. encounterIdx .. " expected bossId " .. expBossOrder[encounterIdx] .. ", got " .. tostring(cb.bossId))
+      assert(runW.arenaTheme == expBossThemes[encounterIdx], "Encounter #" .. encounterIdx .. " expected theme " .. expBossThemes[encounterIdx] .. ", got " .. tostring(runW.arenaTheme))
+      assert(cb.maxHp == expBossHps[encounterIdx], "Encounter #" .. encounterIdx .. " expected maxHp " .. expBossHps[encounterIdx] .. ", got " .. tostring(cb.maxHp))
+      assert(runW.hordeSeconds >= expBossTimes[encounterIdx], "Encounter #" .. encounterIdx .. " triggered early at " .. tostring(runW.hordeSeconds))
+      cb.hp = 0; cb.dead = true; cb.actionState = "DEAD"
+      waves.update(runW, worldMod, spawner, rp, 1.0, nil, mockCam)
+      if encounterIdx < 5 then
+        assert(not waves.isFinalBossEntry(cb), "Boss " .. tostring(cb.bossId) .. " must not be final")
+        assert(runW.bossMode == false and runW.waitingForBossChest == true and #runW.chests >= 1,
+          "Encounter #" .. encounterIdx .. " must pause for boss chest")
+        waves.onBossChestCollected(runW, worldMod)
+        assert(runW.arenaTheme == expPostRegions[encounterIdx],
+          "Post-boss #" .. encounterIdx .. " expected region " .. expPostRegions[encounterIdx] .. ", got " .. tostring(runW.arenaTheme))
+      else
+        assert(waves.isFinalBossEntry(cb) == true, "Encounter #5 (Boss 4) must be final")
+        assert(runW.bossesDefeated == 5 and runW.waitingForBossChest == false, "Final boss must conclude with 5 defeated and no chest wait")
+        break
+      end
+    else
+      -- Keep horde entity list empty between simulated seconds so all 450s execute instantaneously
+      runW.enemies = {}
+      runW.grid:rebuild(runW.enemies)
+    end
+  end
+  assert(encounterIdx == 5 and runW.bossesDefeated == 5, "Full campaign must complete all 5 boss encounters")
+  for wIdx = 1, 10 do
+    assert(seenWaves[wIdx] == true, "Campaign simulation missed wave " .. tostring(wIdx))
+  end
+  assert(#runW.miniBossSchedule == 18, "Expected 18 scheduled minibosses, got " .. tostring(#runW.miniBossSchedule))
+  for i = 1, #runW.miniBossSchedule do
+    assert(runW.miniBossSchedule[i].spawned == true,
+      "Miniboss #" .. i .. " (" .. tostring(runW.miniBossSchedule[i].type) .. " @" .. tostring(runW.miniBossSchedule[i].time) .. "s) was unreachable before 385s")
+  end
+
+  -- 5-Act Victory Rank calibration (720s agility window)
+  local r5Fast = progMod.evaluateVictory({ kills = 2100, seconds = 700, evolvedCount = 2 })
+  local r5Mid = progMod.evaluateVictory({ kills = 1200, seconds = 900, evolvedCount = 1 })
+  local r5Slow = progMod.evaluateVictory({ kills = 150, seconds = 1250, evolvedCount = 0 })
+  assert(r5Fast.grade == "S+", "5-act 700s 2100k run must achieve S+ (got " .. tostring(r5Fast.grade) .. ")")
+  assert(r5Mid.score >= 70, "5-act 900s 1200k run must score >= 70 (got " .. tostring(r5Mid.score) .. ")")
+  assert(r5Slow.grade == "A", "5-act 1250s slow run must remain grade A (got " .. tostring(r5Slow.grade) .. ")")
+
+  -- devTools.warpToWave biome sync
+  local wWarp = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+  devTools.warpToWave(wWarp, waves, spawner, 5, nil, nil)
+  assert(wWarp.arenaTheme == "ASHLANDS", "warpToWave(5) from boss arena must switch to ASHLANDS (got " .. tostring(wWarp.arenaTheme) .. ")")
+
+  -- Offscreen Game Over BOSS_5 Dossier render check (1280x720 and 390x844)
+  local gomMod = require("src.ui.modals.gameOverModal")
+  local hrMod = require("src.render.hordeRenderer")
+  local widgetsMod = require("src.ui.widgets")
+  local goPrevCanvas = love.graphics.getCanvas()
+  local goOffD = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+  local goOffM = love.graphics.newCanvas(390, 844, { msaa = 0, dpiscale = 1 })
+  local okGo, errGo = pcall(function()
+    local goW = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+    goW.isGameOver = true
+    goW.seconds = 248; goW.waveLevel = 4; goW.kills = 584; goW.goldEarned = 310
+    goW.killerInfo = { id = "BOSS_5", name = "Apófis, o Devorador das Dunas", category = "BOSS", attackSource = "QUICKSAND_MAW", damage = 68, pctHp = 88, color = "#d4a656" }
+    goW.runResult = { isNewRecord = false, newlyUnlocked = {}, score = 12400 }
+    playerMod.reset("KNIGHT")
+    local gp = playerMod.player
+    gp.level = 13; gp.hp = 0
+    playerMod.applyUpgradeEffect("hammer_crush", gp)
+    playerMod.applyUpgradeEffect("armor", gp)
+    gomMod.setVerdictIndex(42)
+    gomMod.setDeterministicTime(3.30)
+
+    vgMod.reset(); vgMod.push(); vgMod.setAlpha(0.75)
+    love.graphics.setCanvas({ goOffD, stencil = true })
+    love.graphics.clear(0, 0, 0, 1)
+    assert(hrMod.drawAttackingPreviewCreature("BOSS_5", { category = "BOSS", color = "#d4a656" }, 64, 64, 96, 1.5, 1.0) == true,
+      "hordeRenderer.drawAttackingPreviewCreature must render BOSS_5")
+    widgetsMod.beginFrame(-999, -999, 0.016)
+    gomMod.draw(goW, gp, playerMod, 1280, 720, function() end)
+    widgetsMod.endFrame()
+
+    love.graphics.setCanvas({ goOffM, stencil = true })
+    love.graphics.clear(0, 0, 0, 1)
+    widgetsMod.beginFrame(-999, -999, 0.016)
+    gomMod.draw(goW, gp, playerMod, 390, 844, function() end)
+    widgetsMod.endFrame()
+
+    local gtx, gty = vgMod.transformPoint(10, 20)
+    assert(abs(vgMod.getAlpha() - 0.75) < 1e-4 and abs(gtx - 10) < 1e-4 and abs(gty - 20) < 1e-4,
+      "vg unbalanced after Game Over BOSS_5 render")
+    vgMod.pop(); vgMod.reset()
+  end)
+  if goPrevCanvas then love.graphics.setCanvas({ goPrevCanvas, stencil = true }) else love.graphics.setCanvas() end
+  goOffD:release()
+  goOffM:release()
+  assert(okGo, "Game Over BOSS_5 offscreen render failed: " .. tostring(errGo))
 
   playerMod.reset("KNIGHT")
   return true
