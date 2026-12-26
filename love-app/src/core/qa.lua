@@ -500,16 +500,8 @@ local BOSS1_INTRO_SCENES = {
   v1_boss1_intro_end    = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addBloodPools = true  },
 }
 
-local BOSS1_INTRO_BLOOD_POOLS = {
-  { dx = 0, dy = 0, scale = 1.05, arch = 0, angle = 0, jitter = 4 },
-  { dx = math.cos(-2.55) * 54, dy = math.sin(-2.55) * 54 * 0.44, scale = 0.66, arch = 1, angle = -2.55, jitter = 6 },
-  { dx = math.cos(-0.58) * 62, dy = math.sin(-0.58) * 62 * 0.44, scale = 0.74, arch = 0, angle = -0.58, jitter = 6 },
-  { dx = math.cos( 0.62) * 58, dy = math.sin( 0.62) * 58 * 0.44, scale = 0.70, arch = 1, angle =  0.62, jitter = 6 },
-  { dx = math.cos( 2.48) * 66, dy = math.sin( 2.48) * 66 * 0.44, scale = 0.78, arch = 0, angle =  2.48, jitter = 6 },
-}
-
 local function applyBoss1IntroQaState(b, cfg, p)
-  b.x = p.x + 180; b.y = p.y - 20; b.facing = -1
+  b.x = p.x + 165; b.y = p.y - 20; b.facing = -1
   b.actionState = "SPAWN_INTRO"
   b.introDuration = 360
   b.introTimer = 360 * (1 - cfg.progress)
@@ -884,8 +876,9 @@ function qa.setupParityScene(scene, deps)
     applyBoss1IntroQaState(boss, cfg, p)
     envMod.clearBloodSplats()
     if cfg.addBloodPools then
-      for i = 1, #BOSS1_INTRO_BLOOD_POOLS do
-        local pool = BOSS1_INTRO_BLOOD_POOLS[i]
+      local pools = require("src.entities.bosses.vampireLord").INTRO_BLOOD_POOLS
+      for i = 1, #pools do
+        local pool = pools[i]
         envMod.addBloodSplat(boss.x + pool.dx, boss.y + introMod.MIRROR_Y + pool.dy, nil, boss, {
           bloodType = "CRIMSON",
           baseType = "BOSS_1",

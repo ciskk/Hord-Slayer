@@ -58,7 +58,8 @@ local PAL = {
   goldHot        = "#ffe699",
   batBack        = "#060002",
   batFront       = "#1d040c",
-  batFrontRim    = "rgba(255, 71, 87, 0.42)",
+  batFrontRim    = "rgba(255, 78, 96, 0.58)",
+  batScatterRim  = "rgba(255, 96, 114, 0.78)",
   batEye         = "#ff1744",
 }
 
@@ -723,14 +724,15 @@ function M.drawSwarmPass(opts, fc, layer)
 
       local bx, by, tilt
       if radialOut > 0.005 then
-        local scDist = (baseR * 0.95 + 190 * b.scatterSpeed) * radialOut
+        local scDist = orbR + (95 + 155 * b.scatterSpeed) * radialOut
         local sx = cos(b.scatterAng) * scDist
-        local sy = centerY + sin(b.scatterAng) * scDist * 0.62 - radialOut * 28
-        bx = lerp(ox, sx, radialOut)
-        by = lerp(oy, sy, radialOut)
+        local sy = centerY + sin(b.scatterAng) * scDist * 0.58 - radialOut * 24
+        local mix = min(1.0, radialOut * 1.15)
+        bx = lerp(ox, sx, mix)
+        by = lerp(oy, sy, mix)
         local orbTilt = sin(orbitAng) * -0.26 + b.tiltBias
         local scTilt = cos(b.scatterAng) * 0.42
-        tilt = lerp(orbTilt, scTilt, radialOut)
+        tilt = lerp(orbTilt, scTilt, mix)
       else
         bx = ox
         by = oy
@@ -739,10 +741,11 @@ function M.drawSwarmPass(opts, fc, layer)
 
       local persp = 0.78 + 0.34 * ((zDepth + 1) * 0.5)
       local flap = sin(fCount * b.flapFreq + b.flapPhase) * (b.size * 0.55)
-      local fadeOut = (radialOut > 0.72) and (1.0 - (radialOut - 0.72) / 0.28) or 1.0
+      local fadeOut = (radialOut > 0.76) and (1.0 - (radialOut - 0.76) / 0.24) or 1.0
       local batAlpha = swarmAlpha * (isBehind and 0.82 or 1.0) * fadeOut
       if batAlpha > 0.01 then
-        drawBat(bx, by, b.size * persp, flap, tilt, batAlpha, bodyCol, eyeCol, rimCol)
+        local activeRim = (radialOut > 0.05) and PAL.batScatterRim or rimCol
+        drawBat(bx, by, b.size * persp, flap, tilt, batAlpha, bodyCol, eyeCol, activeRim)
       end
     end
   end

@@ -47,13 +47,13 @@ M.CONFIG = {
   introDuration = 360,
 }
 
--- Zero-GC arterial blood pools laid around the drained Blood Mirror at p >= 0.91
-local INTRO_BLOOD_POOLS = {
-  { dx = 0, dy = 0, scale = 1.05, arch = 0, angle = 0, jitter = 4 },
-  { dx = math.cos(-2.55) * 54, dy = math.sin(-2.55) * 54 * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.66, arch = 1, angle = -2.55, jitter = 6 },
-  { dx = math.cos(-0.58) * 62, dy = math.sin(-0.58) * 62 * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.74, arch = 0, angle = -0.58, jitter = 6 },
-  { dx = math.cos( 0.62) * 58, dy = math.sin( 0.62) * 58 * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.70, arch = 1, angle =  0.62, jitter = 6 },
-  { dx = math.cos( 2.48) * 66, dy = math.sin( 2.48) * 66 * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.78, arch = 0, angle =  2.48, jitter = 6 },
+-- Zero-GC arterial blood pools laid around the drained Blood Mirror at p >= 0.91 (single source shared with qa.lua)
+M.INTRO_BLOOD_POOLS = {
+  { dx = -10, dy = 26, scale = 1.15, arch = 0, angle = 0.15, jitter = 4 },
+  { dx = math.cos( 2.68) * 92,  dy = math.sin( 2.68) * 92  * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.85, arch = 1, angle =  2.68, jitter = 6 },
+  { dx = math.cos( 0.56) * 96,  dy = math.sin( 0.56) * 96  * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.92, arch = 0, angle =  0.56, jitter = 6 },
+  { dx = math.cos(-0.34) * 104, dy = math.sin(-0.34) * 104 * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.78, arch = 1, angle = -0.34, jitter = 6 },
+  { dx = math.cos( 1.24) * 86,  dy = math.sin( 1.24) * 86  * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.84, arch = 0, angle =  1.24, jitter = 6 },
 }
 
 local INTRO_BLOOD_OPTS = {
@@ -799,8 +799,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if p >= 0.91 and not e.introBeatBloodPools then
       e.introBeatBloodPools = true
       if environment and environment.addBloodSplat then
-        for i = 1, #INTRO_BLOOD_POOLS do
-          local pool = INTRO_BLOOD_POOLS[i]
+        for i = 1, #M.INTRO_BLOOD_POOLS do
+          local pool = M.INTRO_BLOOD_POOLS[i]
           INTRO_BLOOD_OPTS.scale = pool.scale
           INTRO_BLOOD_OPTS.archetype = pool.arch
           INTRO_BLOOD_OPTS.angle = pool.angle
