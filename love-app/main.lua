@@ -2712,6 +2712,46 @@ local function runUnitAssertions()
     end
     local tx1, ty1 = vg.transformPoint(10, 20)
     assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after Boss 1 matrix")
+
+    -- Fase 0: Reusable parameterized Boss 1 anatomical parts & vg stack balance
+    do
+      local b1R = require("src.render.bosses.vampireLordRenderer")
+      local parts = b1R.getParts()
+      local expectedParts = {
+        "drawGroundMistAndShadow", "drawSingleWing", "drawSecondaryWings",
+        "drawFluidCape", "drawCocoonFrontWrap", "drawGothicArmor",
+        "drawAristocraticJabot", "drawImperialCrown", "drawHeadAndFace",
+        "drawClawsAndArms", "drawBloodScythe", "drawArticulatedBat", "drawBatShape",
+      }
+      assert(type(parts) == "table", "vampireLordRenderer.getParts() must return a table")
+      for _, name in ipairs(expectedParts) do
+        assert(type(parts[name]) == "function", "Missing Boss 1 part: " .. name)
+      end
+
+      vg.reset()
+      vg.setAlpha(0.75)
+      for _, fDir in ipairs({ 1, -1 }) do
+        vg.push()
+        vg.scale(fDir, 1)
+        parts.drawGroundMistAndShadow(38, 0, 45, false, { alpha = 0.5 })
+        parts.drawSingleWing(-1, 6, 1.2, false, false, 45, { dim = true, veinGlow = 0.7 })
+        parts.drawSingleWing(1, 6, 1.2, false, false, 45, { dim = false, veinGlow = 0.9 })
+        parts.drawFluidCape(0, 45, false, false, { capeOpen = 0.0, dim = true, hideOrbitBats = true })
+        parts.drawFluidCape(0, 45, false, false, { capeOpen = 0.5, dim = false, hideOrbitBats = true })
+        parts.drawCocoonFrontWrap(0, 45, 0.0, true)
+        parts.drawCocoonFrontWrap(0, 45, 0.65, false)
+        parts.drawGothicArmor(0, 45, false, false, { dim = true, heartGlow = 0.85, heartPulse = 2.0, trimGlow = 0.6 })
+        parts.drawAristocraticJabot(0, 45, false, false, { dim = true })
+        parts.drawHeadAndFace(0, 45, false, false, { dim = true, headTilt = 0.10, eyeLit = 0.0, eyeFlare = 0.0 })
+        parts.drawHeadAndFace(0, 45, false, false, { dim = false, headTilt = -0.05, eyeLit = 1.0, eyeFlare = 0.85, fangDrop = 2.0, rubyFlare = 0.6 })
+        parts.drawClawsAndArms(0, 45, false, false, false, false, nil, { spread = 0.9, liftY = -10, clawGlow = 0.7, rightLiftY = -6, rightReachX = 8 })
+        parts.drawBloodScythe(nil, 0, 45, { progress = 0.65, alpha = 0.75, rotOffset = -0.25, scaleMult = 0.95 })
+        parts.drawArticulatedBat(0, 0, 11, 4, 0.2, 0.9, "#0a0104", "#ff1744")
+        vg.pop()
+      end
+      local px0, py0 = vg.transformPoint(10, 20)
+      assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(px0 - 10) < 1e-4 and math.abs(py0 - 20) < 1e-4, "vg stack balanced after Boss 1 Fase 0 parts")
+    end
   end)
   vg.reset()
   if not v13Ok then print("[UNIT V13 ERR]", tostring(v13Err)) end
