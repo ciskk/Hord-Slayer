@@ -1466,9 +1466,12 @@ local function runBoss1ReworkUnitTest()
     kw.bossShockwaves = {}
     local kbIntro = spawner.spawnBoss(kw, kp, 1, nil, cam0, combat)
     kbIntro.introTimer = 50
-    kbIntro.sfxAct1, kbIntro.sfxAct2, kbIntro.sfxAct3, kbIntro.hasRoared = true, true, true, false
+    kbIntro.introBeatBell, kbIntro.introBeatSwarm, kbIntro.introBeatCocoon = true, true, true
+    kbIntro.introBeatEyes, kbIntro.introBeatHeart, kbIntro.introBeatTitle = true, true, true
+    kbIntro.introBeatWings, kbIntro.introBeatScythe = true, true
+    kbIntro.introBeatRoar, kbIntro.hasRoared = false, false
     b1Mod.update(kw, kp, kbIntro, 1.0, combat, bossHazards, nil, cam0)
-    assert(kw.bossShockwaves[1] and kw.bossShockwaves[1].knockback == 24, "SPAWN_INTRO roar shockwave must carry knockback 24")
+    assert(kw.bossShockwaves[1] and kw.bossShockwaves[1].knockback == 24 and math.abs((kw.bossShockwaves[1].aspectY or 0) - 0.44) < 1e-4, "SPAWN_INTRO roar shockwave must carry knockback 24 and aspectY 0.44")
 
     playerMod.reset("KNIGHT")
   end)
@@ -2701,7 +2704,7 @@ local function runUnitAssertions()
       for _, fDir in ipairs({ 1, -1 }) do
         for fc = 0, 120, 30 do
           local d = {
-            bossId = 1, x = 0, y = 0, radius = 38, introDuration = 300,
+            bossId = 1, x = 0, y = 0, radius = 38, introDuration = 360,
             facing = fDir, floatBob = math.sin(fc * 0.08) * 4,
             afterimages = {}, afterImages = sc.afterImages or {},
           }
@@ -2828,6 +2831,149 @@ local function runUnitAssertions()
       fBoss.introTimer = 360 * (1 - 0.30)
       local zMob = b1I.getIntroFraming(fBoss, 0.795, 390, 844)
       assert(zMob >= 0.4 and zMob <= ((390 - 32) / 310) + 1e-4, "Boss 1 mobile framing must stay clamped inside viewport")
+    end
+
+    -- Fase 3: 360f FSM beats, layered SFX, isometric shockwave, 5 arterial blood pools, camera hook, dynamic light & zero-pop CHASE
+    do
+      local b1I = require("src.render.bosses.vampireLordIntro")
+      local ls1 = require("src.render.lightingSystem")
+      assert(vl.CONFIG.introDuration == 360, "Boss 1 introDuration must be 360")
+
+      local prevQual = graphicsQuality.getVisualQuality()
+      local prevTheme = environment.getTheme()
+      graphicsQuality.setVisualQuality("high")
+      environment.setThemeImmediate("VAMPIRE")
+      environment.clearBloodSplats()
+
+      local ok3, err3 = pcall(function()
+        local playedSfx = {}
+        local maxShake = 0
+        local mockAudio = { play = function(k) playedSfx[k] = (playedSfx[k] or 0) + 1; return true end }
+        local mockCam = { triggerShake = function(v) if v and v > maxShake then maxShake = v end end }
+        local w3 = { frameCount = 0, enemies = {}, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, particles = {}, damageTexts = {} }
+        local p3 = { x = 220, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
+        local b3 = { x = 100, y = -20, radius = 38, hp = 28000, maxHp = 28000, dmg = 49, facing = -1 }
+        vl.init(b3, w3)
+        assert(b3.introDuration == 360 and b3.introTimer == 360 and b3.introParticleAcc == 0, "Boss 1 init must set 360f intro & introParticleAcc=0")
+        for _, flag in ipairs({
+          "hasRoared", "introBeatBell", "introBeatSwarm", "introBeatCocoon",
+          "introBeatEyes", "introBeatHeart", "introBeatTitle",
+          "introBeatWings", "introBeatScythe", "introBeatRoar", "introBeatBloodPools",
+        }) do
+          assert(b3[flag] == false, "Boss 1 init flag must start false: " .. flag)
+        end
+
+        local beatP = {}
+        local beatOrder = {
+          { "bell", "introBeatBell" }, { "swarm", "introBeatSwarm" }, { "cocoon", "introBeatCocoon" },
+          { "eyes", "introBeatEyes" }, { "heart", "introBeatHeart" }, { "title", "introBeatTitle" },
+          { "wings", "introBeatWings" }, { "scythe", "introBeatScythe" }, { "roar", "introBeatRoar" },
+          { "pools", "introBeatBloodPools" },
+        }
+        for f = 1, 360 do
+          w3.frameCount = f
+          vl.update(w3, p3, b3, 1.0, mockCombat, bossHazards, mockAudio, mockCam)
+          local curP = 1 - (b3.introTimer / 360)
+          for _, entry in ipairs(beatOrder) do
+            if b3[entry[2]] and beatP[entry[1]] == nil then
+              beatP[entry[1]] = curP
+            end
+          end
+        end
+
+        for i = 1, #beatOrder do
+          local key = beatOrder[i][1]
+          assert(beatP[key] ~= nil, "Missing Boss 1 intro beat: " .. key)
+          if i > 1 then
+            local prevKey = beatOrder[i - 1][1]
+            assert(beatP[prevKey] < beatP[key], "Boss 1 beats out of order: " .. prevKey .. " vs " .. key)
+          end
+        end
+        assert(beatP.title >= 0.499 and beatP.title <= 0.506, "Boss 1 title beat must fire at p=0.50, got " .. tostring(beatP.title))
+        assert(b3.titleTimer == 0, "Boss 1 180f title banner must end exactly on frame 360, got " .. tostring(b3.titleTimer))
+        assert(beatP.wings >= 0.599 and beatP.wings <= 0.606, "Boss 1 wings beat must fire at p=0.60, got " .. tostring(beatP.wings))
+        assert(beatP.scythe >= 0.689 and beatP.scythe <= 0.696, "Boss 1 scythe beat must fire at p=0.69, got " .. tostring(beatP.scythe))
+        assert(beatP.roar >= 0.849 and beatP.roar <= 0.856, "Boss 1 roar beat must fire at p=0.85, got " .. tostring(beatP.roar))
+        assert(beatP.pools >= 0.909 and beatP.pools <= 0.916, "Boss 1 blood pools beat must fire at p=0.91, got " .. tostring(beatP.pools))
+
+        for _, sfxKey in ipairs({
+          "bell_toll", "death_heartbeat", "smoke_bomb", "warp", "retaliation_clang",
+          "blood_ready", "forcefield", "parry_slice", "boss", "shatter", "crit",
+        }) do
+          assert((playedSfx[sfxKey] or 0) >= 1, "Missing Boss 1 intro SFX: " .. sfxKey)
+        end
+        assert(maxShake >= 20, "Boss 1 roar shake must reach >= 20, got " .. tostring(maxShake))
+        assert(#w3.bossShockwaves >= 1, "Boss 1 roar shockwave missing")
+        local sw1 = w3.bossShockwaves[1]
+        assert(sw1.damage == 0 and sw1.knockback == 24 and math.abs((sw1.aspectY or 0) - 0.44) < 1e-4 and math.abs(sw1.y - (b3.y + b1I.MIRROR_Y)) < 1e-3,
+          "Boss 1 roar shockwave must be isometric (aspectY=0.44) at mirrorY with damage=0 and knockback=24")
+        assert(environment.getBloodSplatCount() == 5, "Boss 1 Beat 10 must emit exactly 5 arterial blood pools, got " .. tostring(environment.getBloodSplatCount()))
+
+        -- Zero-pop CHASE convergence
+        assert(b3.actionState == "CHASE" and b3.isTargetable == true and b3.isVulnerable == false, "Boss 1 must transition to targetable CHASE after 360f")
+        assert(math.abs(b3.animLean - 0.11) < 1e-4 and math.abs(b3.armSpread - 0.15) < 1e-4, "Boss 1 animLean/armSpread zero-pop mismatch")
+        assert(math.abs(b3.floatBob - math.sin(360 * 0.08) * 4) < 1e-4, "Boss 1 floatBob zero-pop mismatch")
+        assert(b3.isWingPrepping == false and b3.isCleaving == false and b3.cleaveProgress == 0, "Boss 1 combat flags must be cleared on CHASE handoff")
+
+        -- Camera updateBossChoreography hook check for bossId == 1 SPAWN_INTRO (restoring cam state cleanly)
+        local snapCam = {
+          x = cam.x, y = cam.y, zoom = cam.zoom, baseZoom = cam.baseZoom,
+          viewW = cam.viewW, viewH = cam.viewH, camViewW = cam.camViewW, camViewH = cam.camViewH,
+          screenShake = cam.screenShake,
+          isCinematic = cam.cinematic.isCinematic, returningToPlayer = cam.cinematic.returningToPlayer,
+          letterboxProgress = cam.cinematic.letterboxProgress,
+          panX = cam.cinematic.panX, panY = cam.cinematic.panY, bossZoom = cam.cinematic.bossZoom,
+          returnOffsetX = cam.cinematic.returnOffsetX, returnOffsetY = cam.cinematic.returnOffsetY,
+          returnStartZoom = cam.cinematic.returnStartZoom, returnTimer = cam.cinematic.returnTimer,
+        }
+        local okCam, errCam = pcall(function()
+          cam.updateDimensions(1280, 720)
+          cam.cinematic.isCinematic = false; cam.cinematic.returningToPlayer = false
+          local cBoss = { bossId = 1, x = 0, y = 0, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 }
+          local cWorld = { currentBoss = cBoss }
+          local cPlayer = { x = -120, y = 0 }
+          for _ = 1, 20 do cam.updateBossChoreography(1.0, cWorld, cPlayer, nil) end
+          assert(cam.cinematic.isCinematic == true and cam.zoom > cam.baseZoom, "Camera must zoom in during Boss 1 Act 1")
+          cBoss.introTimer = 360 * (1 - 0.88)
+          for _ = 1, 40 do cam.updateBossChoreography(1.0, cWorld, cPlayer, nil) end
+          assert(cam.zoom < cam.baseZoom, "Camera must zoom out during Boss 1 Act 5b roar")
+        end)
+        cam.x, cam.y, cam.zoom, cam.baseZoom = snapCam.x, snapCam.y, snapCam.zoom, snapCam.baseZoom
+        cam.viewW, cam.viewH, cam.camViewW, cam.camViewH = snapCam.viewW, snapCam.viewH, snapCam.camViewW, snapCam.camViewH
+        cam.screenShake = snapCam.screenShake
+        cam.cinematic.isCinematic, cam.cinematic.returningToPlayer = snapCam.isCinematic, snapCam.returningToPlayer
+        cam.cinematic.letterboxProgress = snapCam.letterboxProgress
+        cam.cinematic.panX, cam.cinematic.panY, cam.cinematic.bossZoom = snapCam.panX, snapCam.panY, snapCam.bossZoom
+        cam.cinematic.returnOffsetX, cam.cinematic.returnOffsetY = snapCam.returnOffsetX, snapCam.returnOffsetY
+        cam.cinematic.returnStartZoom, cam.cinematic.returnTimer = snapCam.returnStartZoom, snapCam.returnTimer
+        if not okCam then error(errCam) end
+
+        -- Dynamic lighting 7-subphase check & exact convergence to BOSS_LIGHTS[1]
+        local lBoss = { x = 10, y = 20, introDuration = 360, introTimer = 360 }
+        local _, ly1, rad1, _, _, _, int1, _, _, _, _, _, _, aux1 = ls1.getBoss1IntroLightParams(lBoss)
+        assert(ly1 == 62 and rad1 < 120 and int1 < 0.25 and aux1 == 0, "Boss 1 Act 1 light must stay tight on mirror (by+42)")
+        lBoss.introTimer = 360 * (1 - 0.445)
+        local _, _, _, _, _, _, _, _, _, _, _, _, _, auxEye = ls1.getBoss1IntroLightParams(lBoss)
+        assert(auxEye > 0.35, "Boss 1 Act 3 eye ignition must emit aux flare > 0.35, got " .. tostring(auxEye))
+        lBoss.introTimer = 360 * (1 - 0.50)
+        local _, lyH, radH, _, _, _, _, _, _, _, _, _, _, auxH = ls1.getBoss1IntroLightParams(lBoss)
+        assert(lyH < 48 and radH > 230 and auxH >= 0.28, "Boss 1 Act 3 heart Lub-Dub must brighten chest")
+        lBoss.introTimer = 360 * (1 - 0.64)
+        local _, _, radW, _, _, _, intW = ls1.getBoss1IntroLightParams(lBoss)
+        assert(radW > 290 and intW > 0.78, "Boss 1 Act 4 wing burst light must swell")
+        lBoss.introTimer = 360 * (1 - 0.89)
+        local _, _, radR, _, _, _, intR = ls1.getBoss1IntroLightParams(lBoss)
+        assert(radR > 360 and intR > 0.90, "Boss 1 Act 5b roar light must peak")
+        lBoss.introTimer = 0
+        local lxE, lyE, radE, rE, gE, bE, intE, _, _, _, _, _, _, auxE = ls1.getBoss1IntroLightParams(lBoss)
+        assert(lxE == 10 and lyE == 20 and math.abs(radE - 290) < 1e-4 and math.abs(rE - 0.96) < 1e-4 and math.abs(gE - 0.24) < 1e-4 and math.abs(bE - 0.36) < 1e-4 and math.abs(intE - 0.72) < 1e-4 and auxE == 0,
+          "Boss 1 intro light must converge exactly to BOSS_LIGHTS[1] at p=1.0")
+      end)
+
+      environment.clearBloodSplats()
+      environment.setThemeImmediate(prevTheme)
+      graphicsQuality.setVisualQuality(prevQual)
+      if not ok3 then error(err3) end
     end
   end)
   vg.reset()

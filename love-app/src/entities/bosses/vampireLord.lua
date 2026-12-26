@@ -3,6 +3,21 @@
 
 local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
 local vampireLordRenderer = require("src.render.bosses.vampireLordRenderer")
+local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
+local environment = require("src.render.environment")
+
+local function clamp01(v)
+  if v < 0 then return 0 end
+  if v > 1 then return 1 end
+  return v
+end
+
+local function emitIntroLightFlash(x, y, radius, r, g, b, intensity, duration)
+  local lsMod = package.loaded["src.render.lightingSystem"]
+  if lsMod and lsMod.addImpactFlash then
+    lsMod.addImpactFlash(x, y, radius, r, g, b, intensity, duration)
+  end
+end
 
 local M = {}
 
@@ -29,7 +44,28 @@ M.CONFIG = {
   damage = 49,
   xp = 450,
   color = "#8e44ad",
-  introDuration = 300,
+  introDuration = 360,
+}
+
+-- Zero-GC arterial blood pools laid around the drained Blood Mirror at p >= 0.91
+local INTRO_BLOOD_POOLS = {
+  { dx = 0, dy = 0, scale = 1.05, arch = 0, angle = 0, jitter = 4 },
+  { dx = math.cos(-2.55) * 54, dy = math.sin(-2.55) * 54 * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.66, arch = 1, angle = -2.55, jitter = 6 },
+  { dx = math.cos(-0.58) * 62, dy = math.sin(-0.58) * 62 * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.74, arch = 0, angle = -0.58, jitter = 6 },
+  { dx = math.cos( 0.62) * 58, dy = math.sin( 0.62) * 58 * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.70, arch = 1, angle =  0.62, jitter = 6 },
+  { dx = math.cos( 2.48) * 66, dy = math.sin( 2.48) * 66 * vampireLordIntro.MIRROR_ASPECT_Y, scale = 0.78, arch = 0, angle =  2.48, jitter = 6 },
+}
+
+local INTRO_BLOOD_OPTS = {
+  bloodType = "CRIMSON",
+  baseType = "BOSS_1",
+  bossId = 1,
+  isBoss = true,
+  radius = 26,
+  scale = 1.0,
+  archetype = 0,
+  angle = 0,
+  jitter = 4,
 }
 
 local function hexRgb(hex)
@@ -125,7 +161,18 @@ function M.init(e, _world)
   e.afterimages = {}
   e.afterImages = e.afterimages
   e.afterimageAcc = 0
-  e.introFxAcc = 0
+  e.introParticleAcc = 0
+  e.hasRoared = false
+  e.introBeatBell = false
+  e.introBeatSwarm = false
+  e.introBeatCocoon = false
+  e.introBeatEyes = false
+  e.introBeatHeart = false
+  e.introBeatTitle = false
+  e.introBeatWings = false
+  e.introBeatScythe = false
+  e.introBeatRoar = false
+  e.introBeatBloodPools = false
   e.fxAcc = 0
   e.knockbackMult = 0.20
   e.floatBob = 0
@@ -356,6 +403,21 @@ local function executePreparedSkill(world, player, e, combat, bossHazards, audio
   end
 end
 
+local function syncIntroEndPoseToChase(e, fc)
+  e.floatBob = sin((fc or 0) * 0.08) * 4
+  e.animLean = 0.11
+  e.armSpread = 0.15
+  e.isWingPrepping = false
+  e.isCleaving = false
+  e.cleaveProgress = 0
+  e.cleaveSlashTimer = 0
+  e.wingBurstTimer = 0
+  e.summonFlashTimer = 0
+  e.mistState = "IDLE"
+  e.isTeleporting = false
+  e.currentSkill = nil
+end
+
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if not e or e.dead or e.hp <= 0 then return end
   e.floatBob = sin((world.frameCount or 0) * 0.08) * 4
@@ -529,43 +591,233 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local st = e.actionState
   if st == "SPAWN_INTRO" then
     e.isTargetable = false
-    local prevT = e.introTimer
-    e.introTimer = max(0, e.introTimer - dt60)
-    local p = 1 - (e.introTimer / e.introDuration)
-    if p < 0.24 then
+    e.introTimer = max(0, (e.introTimer or 0) - dt60)
+    local introMax = max(1, e.introDuration or M.CONFIG.introDuration)
+    local p = clamp01(1 - (e.introTimer / introMax))
+    local ex, ey = e.x or 0, e.y or 0
+    local mirrorY = ey + vampireLordIntro.MIRROR_Y
+    local hasAudio = (audioMod ~= nil and audioMod.play ~= nil)
+    local hasParticles = (combat ~= nil and combat.addHitParticles ~= nil)
+
+    if p < 0.18 then
       e.introAct = 1
-      if not e.sfxAct1 then e.sfxAct1 = true; if audioMod and audioMod.play then audioMod.play("charge") end end
-    elseif p < 0.50 then
+    elseif p < 0.38 then
       e.introAct = 2
-      if not e.sfxAct2 then e.sfxAct2 = true; if audioMod and audioMod.play then audioMod.play("warp") end end
-    elseif p < 0.76 then
+    elseif p < 0.56 then
       e.introAct = 3
-      if not e.sfxAct3 then
-        e.sfxAct3 = true
-        e.hasTriggeredTitle = true
-        e.titleTimer = e.titleMaxTimer or 180
-        if audioMod and audioMod.play then audioMod.play("forcefield") end
-      end
-    else
+    elseif p < 0.78 then
       e.introAct = 4
-      if not e.hasRoared then
-        e.hasRoared = true
-        if audioMod and audioMod.play then audioMod.play("boss") end
-        if cam and cam.triggerShake then cam.triggerShake(16) end
-        bossHazards.addShockwave(world, {
-          x = e.x, y = e.y, radius = 20, maxRadius = 280, speed = 8.5, damage = 0, knockback = 24,
-          color = "#ff1744", colorRgb = "255, 23, 68"
-        })
-        combat.addHitParticles(world, e.x, e.y, "#ff1744", 24)
+    else
+      e.introAct = 5
+    end
+
+    -- Beat 1 (0.00): Sino fúnebre & abertura das veias arteriais no espelho
+    if not e.introBeatBell then
+      e.introBeatBell = true
+      if hasAudio then
+        audioMod.play("bell_toll", 0.92, { pitch = 0.86 })
+        audioMod.play("death_heartbeat", 0.72, { pitch = 0.84 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(3.5) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, mirrorY, "#4a0413", 6)
+        combat.addHitParticles(world, ex, mirrorY, "#a80d29", 4)
+      end
+      emitIntroLightFlash(ex, mirrorY, 115, 0.78, 0.06, 0.18, 0.44, 16)
+    end
+
+    -- Continuous Act 1 vein tremor & mist droplets
+    if p < 0.18 then
+      if cam and cam.triggerShake then cam.triggerShake(1.0 + 1.8 * (p / 0.18)) end
+      e.introParticleAcc = (e.introParticleAcc or 0) + dt60
+      if e.introParticleAcc >= 8 then
+        e.introParticleAcc = e.introParticleAcc - 8
+        if hasParticles then
+          local sx = ex + (random() - 0.5) * 2 * (24 + 72 * (p / 0.18))
+          combat.addHitParticles(world, sx, mirrorY, "#4a0413", 1)
+          combat.addHitParticles(world, sx, mirrorY, "#a80d29", 1)
+        end
       end
     end
+
+    -- Beat 2 (0.12): Enxame de 18 morcegos emerge das sombras distantes
+    if p >= 0.12 and not e.introBeatSwarm then
+      e.introBeatSwarm = true
+      if hasAudio then
+        audioMod.play("smoke_bomb", 0.72, { pitch = 1.18 })
+        audioMod.play("warp", 0.58, { pitch = 1.24 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(2.8) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, mirrorY - 12, "#1a030a", 8)
+        combat.addHitParticles(world, ex, mirrorY - 12, "#7a0a20", 4)
+      end
+    end
+
+    -- Beat 3 (0.22): Casulo draculiano irrompe pelo menisco do espelho
+    if p >= 0.22 and not e.introBeatCocoon then
+      e.introBeatCocoon = true
+      if hasAudio then
+        audioMod.play("warp", 0.86, { pitch = 0.86 })
+        audioMod.play("blood_ready", 0.68, { pitch = 0.88 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(4.8) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, mirrorY, "#7a0a20", 8)
+        combat.addHitParticles(world, ex, mirrorY, "#ff1744", 5)
+      end
+      emitIntroLightFlash(ex, mirrorY - 8, 145, 0.92, 0.12, 0.26, 0.52, 16)
+    end
+
+    -- Continuous mirror rim crimson droplets during cocoon rise (0.22 -> 0.60)
+    if p >= 0.22 and p < 0.60 then
+      e.introParticleAcc = (e.introParticleAcc or 0) + dt60
+      if e.introParticleAcc >= 7 then
+        e.introParticleAcc = e.introParticleAcc - 7
+        if hasParticles then
+          local sx = ex + (random() - 0.5) * 112
+          combat.addHitParticles(world, sx, mirrorY, "#a80d29", 1)
+          combat.addHitParticles(world, sx, mirrorY, "#ff1744", 1)
+        end
+      end
+    end
+
+    -- Beat 4 (0.405): Ignição ocular carmesim com brilhos 4 pontas
+    if p >= 0.405 and not e.introBeatEyes then
+      e.introBeatEyes = true
+      if hasAudio then
+        audioMod.play("retaliation_clang", 0.84, { pitch = 1.26 })
+        audioMod.play("crit", 0.64, { pitch = 1.32 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(5.5) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey - 10, "#ff1744", 7)
+        combat.addHitParticles(world, ex, ey - 10, "#f1c40f", 4)
+      end
+      emitIntroLightFlash(ex, ey - 10, 165, 1.00, 0.18, 0.34, 0.72, 18)
+    end
+
+    -- Beat 5 (0.465): Relicário do Coração Lub-Dub
+    if p >= 0.465 and not e.introBeatHeart then
+      e.introBeatHeart = true
+      if hasAudio then
+        audioMod.play("death_heartbeat", 0.95, { pitch = 0.96 })
+        audioMod.play("blood_ready", 0.82, { pitch = 1.04 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(7.5) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey - 2, "#ff1744", 10)
+        combat.addHitParticles(world, ex, ey - 2, "#f1c40f", 5)
+      end
+      emitIntroLightFlash(ex, ey - 2, 195, 1.00, 0.14, 0.28, 0.76, 18)
+    end
+
+    -- Beat 6 (0.50): Banner aristocrático sincronizado exatamente com o frame 360 (180f)
+    if p >= 0.50 and not e.introBeatTitle then
+      e.introBeatTitle = true
+      e.hasTriggeredTitle = true
+      e.titleTimer = e.titleMaxTimer or 180
+      if hasAudio then
+        audioMod.play("bell_toll", 0.65, { pitch = 1.04 })
+      end
+    end
+
+    -- Beat 7 (0.60): Saída do stencil, abertura da capa e explosão das asas
+    if p >= 0.60 and not e.introBeatWings then
+      e.introBeatWings = true
+      if hasAudio then
+        audioMod.play("forcefield", 0.92, { pitch = 0.92 })
+        audioMod.play("smoke_bomb", 0.84, { pitch = 0.84 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(10.5) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey - 6, "#ff1744", 12)
+        combat.addHitParticles(world, ex, ey - 6, "#1a030a", 8)
+        combat.addHitParticles(world, ex, ey - 6, "#f1c40f", 4)
+      end
+      emitIntroLightFlash(ex, ey - 6, 235, 1.00, 0.16, 0.30, 0.74, 20)
+    end
+
+    -- Continuous scythe condensation sparks (0.68 -> 0.78)
+    if p >= 0.68 and p < 0.78 then
+      e.introParticleAcc = (e.introParticleAcc or 0) + dt60
+      if e.introParticleAcc >= 6 then
+        e.introParticleAcc = e.introParticleAcc - 6
+        if hasParticles then
+          local sxSide = (e.facing == -1) and -34 or 34
+          local frac = random()
+          local sx = ex + sxSide * (0.65 + 0.35 * frac)
+          local sy = mirrorY + (ey - mirrorY) * frac
+          combat.addHitParticles(world, sx, sy, "#ff1744", 1)
+          combat.addHitParticles(world, sx, sy, "#f1c40f", 1)
+        end
+      end
+    end
+
+    -- Beat 8 (0.69): Condensação cristalina da Foice de Sangue
+    if p >= 0.69 and not e.introBeatScythe then
+      e.introBeatScythe = true
+      local sxScythe = ex + ((e.facing == -1) and -44 or 44)
+      if hasAudio then
+        audioMod.play("parry_slice", 0.90, { pitch = 0.90 })
+        audioMod.play("shatter", 0.72, { pitch = 1.16 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(6.5) end
+      if hasParticles then
+        combat.addHitParticles(world, sxScythe, ey, "#ff1744", 10)
+        combat.addHitParticles(world, sxScythe, ey, "#ffd6de", 5)
+      end
+      emitIntroLightFlash(sxScythe, ey, 165, 1.00, 0.24, 0.40, 0.66, 16)
+    end
+
+    -- Beat 9 (0.85): Rugido predatório, onda isométrica e dispersão dos 18 morcegos
+    if p >= 0.85 and not e.introBeatRoar then
+      e.introBeatRoar = true
+      e.hasRoared = true
+      if hasAudio then
+        audioMod.play("boss", 1.00, { pitch = 0.96 })
+        audioMod.play("shatter", 0.86, { pitch = 0.78 })
+        audioMod.play("forcefield", 0.78, { pitch = 0.78 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(20) end
+      emitIntroLightFlash(ex, ey, 330, 1.00, 0.18, 0.34, 0.92, 26)
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = ex, y = mirrorY, radius = 24, maxRadius = 310, speed = 8.8, damage = 0, knockback = 24,
+          color = "#ff1744", colorRgb = "255, 23, 68",
+          aspectY = vampireLordIntro.MIRROR_ASPECT_Y, thickness = 3.8,
+        })
+      end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey, "#ff1744", 22)
+        combat.addHitParticles(world, ex, mirrorY, "#f1c40f", 8)
+        combat.addHitParticles(world, ex, mirrorY, "#4a0413", 10)
+      end
+    end
+
+    -- Beat 10 (0.91): 5 poças arteriais deixadas pela drenagem do espelho
+    if p >= 0.91 and not e.introBeatBloodPools then
+      e.introBeatBloodPools = true
+      if environment and environment.addBloodSplat then
+        for i = 1, #INTRO_BLOOD_POOLS do
+          local pool = INTRO_BLOOD_POOLS[i]
+          INTRO_BLOOD_OPTS.scale = pool.scale
+          INTRO_BLOOD_OPTS.archetype = pool.arch
+          INTRO_BLOOD_OPTS.angle = pool.angle
+          INTRO_BLOOD_OPTS.jitter = pool.jitter
+          environment.addBloodSplat(ex + pool.dx, mirrorY + pool.dy, nil, e, INTRO_BLOOD_OPTS)
+        end
+      end
+    end
+
     if e.introTimer <= 0 then
+      syncIntroEndPoseToChase(e, world and world.frameCount or 0)
       e.actionState = "CHASE"
       e.isTargetable = true
       e.isVulnerable = false
       e.skillCooldown = 40
-      if audioMod and audioMod.play then audioMod.play("crit") end
-      if cam and cam.triggerShake then cam.triggerShake(8) end
+      if hasAudio then audioMod.play("crit", 0.85, { pitch = 1.08 }) end
+      if cam and cam.triggerShake then cam.triggerShake(6) end
     end
     return
 

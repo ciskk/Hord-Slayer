@@ -208,6 +208,137 @@ function M.getBiomeProfile(theme)
   return BIOME_PROFILES[theme] or BIOME_PROFILES.CEMETERY
 end
 
+-- Zero-GC dynamic light envelope synchronized to Boss 1's 5-act crimson ritual SPAWN_INTRO
+function M.getBoss1IntroLightParams(boss)
+  local bl = BOSS_LIGHTS[1]
+  local bx = (boss and boss.x) or 0
+  local by = (boss and boss.y) or 0
+  local introMax = max(1, (boss and boss.introDuration) or 360)
+  local p = clamp01(1 - (((boss and boss.introTimer) or 0) / introMax))
+
+  local ly, rad, r, g, b, intensity
+  local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
+
+  if p < 0.18 then
+    -- 1. Veias & Espelho de Sangue
+    local u = seg(p, 0.00, 0.18)
+    ly = by + 42
+    rad = lerp(95, 165, u)
+    r = lerp(0.76, 0.88, u)
+    g = lerp(0.06, 0.10, u)
+    b = lerp(0.16, 0.22, u)
+    intensity = lerp(0.18, 0.42, u)
+  elseif p < 0.38 then
+    -- 2. Enxame & Casulo
+    local u = seg(p, 0.18, 0.38)
+    ly = by + lerp(42, 28, smoothstep(u))
+    rad = lerp(165, 215, u)
+    r = lerp(0.88, 0.94, u)
+    g = lerp(0.10, 0.14, u)
+    b = lerp(0.22, 0.28, u)
+    intensity = lerp(0.42, 0.56, u)
+    auxX, auxY = bx, by + 42
+    auxRad = lerp(95, 130, u)
+    auxR, auxG, auxB = 0.86, 0.08, 0.20
+    auxInt = lerp(0.0, 0.28, smoothstep(u))
+  elseif p < 0.56 then
+    -- 3. Ignição Ocular + Relicário do Coração Lub-Dub
+    local u = seg(p, 0.38, 0.56)
+    ly = by + lerp(28, 6, smoothstep(u))
+    rad = lerp(215, 255, u)
+    r = lerp(0.94, 0.98, u)
+    g = lerp(0.14, 0.18, u)
+    b = lerp(0.28, 0.32, u)
+    intensity = lerp(0.56, 0.68, u)
+    auxX, auxY = bx, by + 42
+    auxRad = 135
+    auxR, auxG, auxB = 0.88, 0.09, 0.22
+    auxInt = 0.28
+    if p >= 0.405 and p <= 0.485 then
+      local eyeSpike = sin(seg(p, 0.405, 0.485) * PI)
+      rad = rad + 42 * eyeSpike
+      intensity = min(1.0, intensity + 0.20 * eyeSpike)
+      g = min(1.0, g + 0.10 * eyeSpike)
+      b = min(1.0, b + 0.12 * eyeSpike)
+      auxX, auxY = bx, by - 14
+      auxRad = 115 * (0.6 + 0.4 * eyeSpike)
+      auxR, auxG, auxB = 1.00, 0.26, 0.42
+      auxInt = max(0.28, 0.56 * eyeSpike)
+    end
+    if p >= 0.465 and p <= 0.55 then
+      local hU = seg(p, 0.465, 0.55)
+      local lub = sin(clamp01(hU / 0.45) * PI)
+      local dub = (hU >= 0.45) and sin(clamp01((hU - 0.45) / 0.55) * PI) or 0
+      local hb = lub * 0.85 + dub * 0.60
+      rad = rad + 34 * hb
+      intensity = min(1.0, intensity + 0.18 * hb)
+      if p > 0.485 then
+        auxX, auxY = bx, by - 2
+        auxRad = 128
+        auxR, auxG, auxB = 1.00, 0.38, 0.24
+        auxInt = max(0.28, 0.48 * hb)
+      end
+    end
+  elseif p < 0.78 then
+    -- 4. Expansão das Asas & Condensação da Foice
+    local u = seg(p, 0.56, 0.78)
+    ly = by + lerp(6, -4, smoothstep(u))
+    local wBurst = (p >= 0.60 and p <= 0.68) and sin(seg(p, 0.60, 0.68) * PI) or 0
+    local scBurst = (p >= 0.68) and sin(seg(p, 0.68, 0.78) * PI) or 0
+    rad = lerp(255, 310, u) + 32 * wBurst + 22 * scBurst
+    r = lerp(0.98, 1.00, u)
+    g = min(1.0, lerp(0.18, 0.22, u) + 0.08 * scBurst)
+    b = min(1.0, lerp(0.32, 0.36, u) + 0.08 * scBurst)
+    intensity = min(1.0, lerp(0.68, 0.78, u) + 0.10 * wBurst + 0.08 * scBurst)
+    auxX, auxY = bx, by + 42
+    auxRad = 150
+    auxR, auxG, auxB = 0.90, 0.10, 0.22
+    auxInt = lerp(0.28, 0.34, u)
+  elseif p < 0.85 then
+    -- 5. Antecipação (contração pré-rugido)
+    local u = seg(p, 0.78, 0.85)
+    ly = by + lerp(-4, -2, smoothstep(u))
+    rad = lerp(310, 290, u)
+    r = 1.00
+    g = lerp(0.22, 0.18, u)
+    b = lerp(0.36, 0.30, u)
+    intensity = lerp(0.78, 0.74, u)
+    auxX, auxY = bx, by + 42
+    auxRad = lerp(150, 135, u)
+    auxR, auxG, auxB = 0.90, 0.10, 0.22
+    auxInt = lerp(0.34, 0.26, u)
+  elseif p < 0.93 then
+    -- 6. Clímax do Rugido Predatório
+    local u = seg(p, 0.85, 0.93)
+    local rEnv = sin(u * PI)
+    ly = by + lerp(-2, 0, smoothstep(u))
+    rad = lerp(290, 305, u) + 85 * rEnv
+    r = lerp(1.00, 0.98, u)
+    g = min(1.0, lerp(0.18, 0.22, u) + 0.14 * rEnv)
+    b = min(1.0, lerp(0.30, 0.34, u) + 0.14 * rEnv)
+    intensity = min(1.0, lerp(0.74, 0.78, u) + 0.26 * rEnv)
+    auxX, auxY = bx, by + 42
+    auxRad = lerp(135, 110, u)
+    auxR, auxG, auxB = 0.92, 0.12, 0.24
+    auxInt = lerp(0.26, 0.08, u)
+  else
+    -- 7. Drenagem & Convergência Exata para BOSS_LIGHTS[1]
+    local ez = smoothstep(seg(p, 0.93, 1.00))
+    ly = by
+    rad = lerp(305, bl[4], ez)
+    r = lerp(0.98, bl[1], ez)
+    g = lerp(0.22, bl[2], ez)
+    b = lerp(0.34, bl[3], ez)
+    intensity = lerp(0.78, bl[5], ez)
+    auxX, auxY = bx, by + 42
+    auxRad = 110
+    auxR, auxG, auxB = 0.92, 0.12, 0.24
+    auxInt = lerp(0.08, 0.0, ez)
+  end
+
+  return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
+end
+
 -- Zero-GC dynamic light envelope synchronized to Boss 2's 5-act tectonic SPAWN_INTRO
 function M.getBoss2IntroLightParams(boss)
   local bl = BOSS_LIGHTS[2]
@@ -453,7 +584,9 @@ local function collectLights(world, player, cam, fc)
     local br, bg, bb, bRad, bInt = bl[1], bl[2], bl[3], bl[4], bl[5]
     local bLightX, bLightY = boss.x, boss.y
     local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
-    if bid == 3 and boss.isEnraged then
+    if bid == 1 and boss.actionState == "SPAWN_INTRO" then
+      bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss1IntroLightParams(boss)
+    elseif bid == 3 and boss.isEnraged then
       br, bg, bb = 1.0, 0.28, 0.34
       bInt = bInt + 0.10
     elseif bid == 2 then

@@ -535,6 +535,9 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     pickups.purgeWorldForFinalBoss(world, player, boss.arenaCenterX, boss.arenaCenterY, boss.arenaRadius)
     if audioMod and audioMod.play then audioMod.play("warp") end
     if cam and cam.triggerShake then cam.triggerShake(6) end
+  elseif bossId == 1 then
+    -- Calibrated to Beat 1 (introBeatBell); avoids competing with bell_toll SFX
+    if cam and cam.triggerShake then cam.triggerShake(3.5) end
   elseif bossId == 2 then
     if audioMod and audioMod.play then audioMod.play("boss") end
     if cam and cam.triggerShake then cam.triggerShake(16) end
