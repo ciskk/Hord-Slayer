@@ -2129,7 +2129,7 @@ function qa.setupParityScene(scene, deps)
     deps.finalizeRunEnd(false)
     if gameOverModal then
       if gameOverModal.setVerdictIndex then gameOverModal.setVerdictIndex(42) end
-      if gameOverModal.setDeterministicTime then gameOverModal.setDeterministicTime(3.30) end
+      if gameOverModal.setDeterministicTime then gameOverModal.setDeterministicTime(3.48) end
     end
     return true
 

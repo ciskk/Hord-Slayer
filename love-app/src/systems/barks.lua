@@ -501,184 +501,221 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
 
   elseif bossKey == "BOSS_5" then
     if not isEnrage then
-      -- Fase 1: Leviatã Couraçado (blind sandstone dome + embedded spear pennant + 4 radial jaw plates)
-      local flutter = sin(animT * 6.5) * 1.6
-      -- Rear armored collar segment
-      vg.setFillColor("#6e5331")
-      vg.beginPath()
-      vg.moveTo(-13.5, 4); vg.quadraticCurveTo(-15.5, -9, -4, -13)
-      vg.lineTo(9, -11.5); vg.quadraticCurveTo(14.5, -3, 13.5, 7)
-      vg.lineTo(0, 13.5); vg.closePath(); vg.fill()
-      vg.setStrokeColor("#1a120a"); vg.setLineWidth(1.4); vg.stroke()
+      -- Fase 1: Leviatã Couraçado (bronze neck band, 2 dark spikes, embedded forked spear, cream collar, circular crimson maw & 4 curved ivory tusks)
+      local flutter = sin(animT * 6.5) * 1.5
+      -- Dark curved cervical spikes tucked behind neck band
+      for _, side in ipairs({ -1, 1 }) do
+        vg.setFillColor("#61381b")
+        vg.beginPath()
+        vg.moveTo(side * 9.5, -8.5)
+        vg.lineTo(side * 15.8, -14.8)
+        vg.lineTo(side * 13.0, -3.5)
+        vg.closePath(); vg.fill()
+        vg.setStrokeColor("#1c0f08"); vg.setLineWidth(1.1); vg.stroke()
+      end
 
-      -- Embedded broken spear shaft & fluttering crimson pennant on right shoulder
-      vg.setStrokeColor("#593a22"); vg.setLineWidth(1.6)
-      vg.beginPath(); vg.moveTo(6.5, -8.5); vg.lineTo(13.5, -18.5); vg.stroke()
-      vg.setFillColor("#9e222b")
+      -- Rear bronze-umber cervical band
+      vg.setFillColor("#754c2a")
       vg.beginPath()
-      vg.moveTo(12.2, -16.8); vg.quadraticCurveTo(17.5, -15.5 + flutter * 0.5, 19.8, -11.5 + flutter)
-      vg.lineTo(14.5, -11.8 + flutter * 0.4); vg.closePath(); vg.fill()
-      vg.setStrokeColor("#1a120a"); vg.setLineWidth(0.9); vg.stroke()
+      vg.moveTo(-13.8, 3.0); vg.lineTo(-11.5, -9.8); vg.lineTo(0, -13.6)
+      vg.lineTo(11.5, -9.8); vg.lineTo(13.8, 3.0); vg.lineTo(9.8, 12.2)
+      vg.lineTo(0, 14.0); vg.lineTo(-9.8, 12.2); vg.closePath(); vg.fill()
+      vg.setFillColor("#4e2f18")
+      vg.beginPath()
+      vg.moveTo(0, -13.6); vg.lineTo(11.5, -9.8); vg.lineTo(13.8, 3.0)
+      vg.lineTo(9.8, 12.2); vg.lineTo(0, 14.0); vg.closePath(); vg.fill()
+      vg.setStrokeColor("#1c0f08"); vg.setLineWidth(1.4); vg.stroke()
 
-      -- Blind sandstone-bone dome (lit left, shaded right, no eyes)
-      vg.setFillColor("#d8c298")
+      -- Embedded wooden spear shaft & forked crimson pennant on right shoulder
+      vg.setStrokeColor("#4a2f1d"); vg.setLineWidth(1.8)
+      vg.beginPath(); vg.moveTo(7.0, -8.2); vg.lineTo(14.0, -17.8); vg.stroke()
+      vg.setFillColor("#ba2b34")
       vg.beginPath()
-      vg.moveTo(0, -14.5); vg.quadraticCurveTo(-12.5, -12.5, -14.0, 0.5)
-      vg.quadraticCurveTo(-12.0, 11.5, 0, 13.5); vg.closePath(); vg.fill()
-      vg.setFillColor("#8c6d43")
+      vg.moveTo(12.2, -15.8); vg.lineTo(20.0, -14.0 + flutter)
+      vg.lineTo(16.6, -12.0 + flutter * 0.6); vg.lineTo(13.2, -12.8); vg.closePath(); vg.fill()
+      vg.setFillColor("#961e26")
       vg.beginPath()
-      vg.moveTo(0, -14.5); vg.quadraticCurveTo(12.5, -12.5, 14.0, 0.5)
-      vg.quadraticCurveTo(12.0, 11.5, 0, 13.5); vg.closePath(); vg.fill()
+      vg.moveTo(13.2, -12.8); vg.lineTo(16.6, -12.0 + flutter * 0.6)
+      vg.lineTo(18.6, -9.8 + flutter * 0.8); vg.lineTo(12.6, -10.4); vg.closePath(); vg.fill()
+      vg.setStrokeColor("#1c0f08"); vg.setLineWidth(0.95)
       vg.beginPath()
-      vg.moveTo(0, -14.5); vg.quadraticCurveTo(12.5, -12.5, 14.0, 0.5)
-      vg.quadraticCurveTo(12.0, 11.5, 0, 13.5)
-      vg.quadraticCurveTo(-12.0, 11.5, -14.0, 0.5)
-      vg.quadraticCurveTo(-12.5, -12.5, 0, -14.5); vg.closePath()
-      vg.setStrokeColor("#1a120a"); vg.setLineWidth(1.6); vg.stroke()
+      vg.moveTo(12.2, -15.8); vg.lineTo(20.0, -14.0 + flutter)
+      vg.lineTo(16.6, -12.0 + flutter * 0.6); vg.lineTo(18.6, -9.8 + flutter * 0.8)
+      vg.lineTo(12.6, -10.4); vg.closePath(); vg.stroke()
 
-      -- Overlapping chisel-carved dorsal armor seams
-      vg.setStrokeColor("#594123"); vg.setLineWidth(1.0)
+      -- Thick cream-ochre anterior collar (lit left, shade right)
+      vg.setFillColor("#efd29c")
+      vg.fillCircle(0, 0.8, 12.6, 18)
+      vg.setFillColor("#cfa061")
       vg.beginPath()
-      vg.moveTo(-10.5, -7.8); vg.quadraticCurveTo(0, -11.2, 10.5, -7.8)
-      vg.moveTo(-12.0, -3.0); vg.quadraticCurveTo(0, -6.2, 12.0, -3.0)
-      vg.moveTo(0, -14.2); vg.lineTo(0, -6.0)
-      vg.stroke()
+      vg.moveTo(0, -11.8); vg.lineTo(9.0, -8.4); vg.lineTo(12.6, 0.8)
+      vg.lineTo(9.0, 9.8); vg.lineTo(0, 13.4); vg.closePath(); vg.fill()
+      vg.setFillColor("#9c6c39", 0.72)
+      vg.fillEllipse(0, 9.4, 9.2, 3.6, 0, 12)
+      vg.setStrokeColor("#1c0f08"); vg.setLineWidth(1.6)
+      vg.strokeCircle(0, 0.8, 12.6, 18)
 
-      -- Abyssal mouth cavity
-      local mR = 4.2 + speak * 2.2
-      vg.setFillColor("#260c0f")
-      vg.fillCircle(0, 2.2, mR + 1.8, 16)
-      vg.setStrokeColor("#54181e"); vg.setLineWidth(1.3); vg.strokeCircle(0, 2.2, mR + 0.5, 14)
+      -- Circular crimson maw with concentric fold & 6 inward ivory teeth
+      local mR = 6.2 + speak * 1.9
+      vg.setFillColor("#7a3134")
+      vg.fillCircle(0, 1.4, mR + 1.8, 16)
+      vg.setFillColor("#170909")
+      vg.fillCircle(0, 1.4, mR + 0.2, 16)
+      vg.setStrokeColor("#a84f53", 0.75); vg.setLineWidth(1.0); vg.strokeCircle(0, 1.4, mR - 0.8, 14)
+      vg.setStrokeColor("#1c0f08"); vg.setLineWidth(1.3); vg.strokeCircle(0, 1.4, mR + 1.6, 16)
 
-      -- Inner fangs around cavity
-      vg.setFillColor("#f4ead4")
+      vg.setFillColor("#f6efd9")
       for k = 0, 5 do
-        local ang = (k / 6) * TAU + 0.25
-        local bx1 = cos(ang - 0.16) * (mR + 1.4)
-        local by1 = 2.2 + sin(ang - 0.16) * (mR + 1.4)
-        local bx2 = cos(ang + 0.16) * (mR + 1.4)
-        local by2 = 2.2 + sin(ang + 0.16) * (mR + 1.4)
-        local tx = cos(ang) * (mR - 1.8)
-        local ty = 2.2 + sin(ang) * (mR - 1.8)
+        local ang = (k / 6) * TAU + 0.26
+        local bx1 = cos(ang - 0.18) * (mR + 0.4)
+        local by1 = 1.4 + sin(ang - 0.18) * (mR + 0.4)
+        local bx2 = cos(ang + 0.18) * (mR + 0.4)
+        local by2 = 1.4 + sin(ang + 0.18) * (mR + 0.4)
+        local tx = cos(ang) * (mR - 2.6)
+        local ty = 1.4 + sin(ang) * (mR - 2.6)
         vg.beginPath(); vg.moveTo(bx1, by1); vg.lineTo(tx, ty); vg.lineTo(bx2, by2); vg.closePath(); vg.fill()
       end
 
-      -- 4 radial articulating jaw plates
-      local openOff = 1.6 + speak * 3.8
-      for k = 0, 3 do
-        local ang = k * (PI * 0.5) - PI * 0.5
-        local dx, dy = cos(ang), sin(ang)
-        local px, py = -dy, dx
-        local baseD = 3.8 + openOff * 0.72
-        local tipD = 11.4 + openOff * 0.92
+      -- Four colossal curved ivory tusks (diagonal framing, NO star plates, NO eyes)
+      local sp = speak * 1.8
+      for _, tk in ipairs({
+        { -1, -1, 1.0 }, { 1, -1, 1.0 },
+        { -1,  1, 0.88 }, { 1,  1, 0.88 },
+      }) do
+        local sx, sy, sc = tk[1], tk[2], tk[3]
+        local bx = sx * (5.6 + sp * 0.4)
+        local by = 1.4 + sy * (5.4 + sp * 0.4)
+        local tx = sx * (2.6 - sp * 0.2) * sc + sx * 1.2
+        local ty = 1.4 + sy * (1.4 - sp * 0.3)
+        vg.setFillColor("#f6efd9")
         vg.beginPath()
-        vg.moveTo(dx * baseD + px * 3.4, 2.2 + dy * baseD + py * 3.4)
-        vg.quadraticCurveTo(dx * ((baseD + tipD) * 0.55) + px * 2.5, 2.2 + dy * ((baseD + tipD) * 0.55) + py * 2.5, dx * tipD, 2.2 + dy * tipD)
-        vg.quadraticCurveTo(dx * ((baseD + tipD) * 0.55) - px * 2.5, 2.2 + dy * ((baseD + tipD) * 0.55) - py * 2.5, dx * baseD - px * 3.4, 2.2 + dy * baseD - py * 3.4)
-        vg.closePath()
-        vg.setFillColor((k == 0 or k == 3) and "#efe2c4" or "#c8ad7f"); vg.fill()
-        vg.setStrokeColor("#1a120a"); vg.setLineWidth(1.25); vg.stroke()
+        vg.moveTo(bx - sy * 1.6, by + sx * 1.6)
+        vg.lineTo(bx + sy * 1.8, by - sx * 1.8)
+        vg.lineTo(tx, ty)
+        vg.closePath(); vg.fill()
+        vg.setFillColor("#cbb794", 0.72)
+        vg.beginPath()
+        vg.moveTo(bx, by)
+        vg.lineTo(bx + sy * 1.8, by - sx * 1.8)
+        vg.lineTo(tx, ty)
+        vg.closePath(); vg.fill()
+        vg.setStrokeColor("#1c0f08"); vg.setLineWidth(1.15)
+        vg.beginPath()
+        vg.moveTo(bx - sy * 1.6, by + sx * 1.6)
+        vg.lineTo(bx + sy * 1.8, by - sx * 1.8)
+        vg.lineTo(tx, ty)
+        vg.closePath(); vg.stroke()
       end
     else
-      -- Fase 2: Apófis, a Serpente do Caos (flared bony cobra hood + 6 acid-gold eyes + 4 hooked jaws + chelicerae)
-      local flare = 1.0 + speak * 0.08 + pulse * 0.04
-      -- Flared abyssal-chitin cobra hood
-      vg.setFillColor("#1f1419")
+      -- Fase 2: Devorador Cego Primordial (obsidian chevron collar + emerald crystal + 4 clawed plum mandibular lobes + circular crimson maw; ZERO hood, ZERO eyes)
+      local flare = speak * 1.4 + pulse * 0.7
+      -- 1. Four fleshy plum-purple mandibular lobes with curved ivory claws
+      for _, lb in ipairs({
+        { -1, -1, 0.92 }, { 1, -1, 0.92 },
+        { -1,  1, 1.05 }, { 1,  1, 1.05 },
+      }) do
+        local sx, sy, sc = lb[1], lb[2], lb[3]
+        local r0x, r0y = sx * 7.8, 1.2 + sy * 6.8
+        local m1x, m1y = sx * (13.4 + flare * 0.9) * sc, 1.2 + sy * (11.2 + flare * 0.7) * sc
+        local cTx, cTy = sx * (16.4 + flare * 1.1) * sc, 1.2 + sy * (7.2 + flare * 0.4) * sc
+        vg.setFillColor("#663646")
+        vg.beginPath()
+        vg.moveTo(r0x - sy * 2.2, r0y + sx * 2.2)
+        vg.lineTo(m1x, m1y - sy * 2.0)
+        vg.lineTo(m1x, m1y + sy * 2.2)
+        vg.lineTo(r0x + sy * 2.2, r0y - sx * 2.2)
+        vg.closePath(); vg.fill()
+        vg.setFillColor("#4a2433", 0.78)
+        vg.beginPath()
+        vg.moveTo(r0x, r0y); vg.lineTo(m1x, m1y)
+        vg.lineTo(m1x, m1y + sy * 2.2); vg.lineTo(r0x + sy * 2.2, r0y - sx * 2.2)
+        vg.closePath(); vg.fill()
+        vg.setStrokeColor("#0d0712"); vg.setLineWidth(1.2)
+        vg.beginPath()
+        vg.moveTo(r0x - sy * 2.2, r0y + sx * 2.2)
+        vg.lineTo(m1x, m1y - sy * 2.0)
+        vg.lineTo(m1x, m1y + sy * 2.2)
+        vg.lineTo(r0x + sy * 2.2, r0y - sx * 2.2)
+        vg.closePath(); vg.stroke()
+
+        -- Curved ivory claw at lobe tip
+        vg.setFillColor("#efe7d1")
+        vg.beginPath()
+        vg.moveTo(m1x, m1y - sy * 1.8)
+        vg.lineTo(m1x, m1y + sy * 1.9)
+        vg.lineTo(cTx, cTy)
+        vg.closePath(); vg.fill()
+        vg.setStrokeColor("#0d0712"); vg.setLineWidth(1.0); vg.stroke()
+      end
+
+      -- 2. Obsidian-violet chevron dorsal collar plate with gold filigree
+      vg.setFillColor("#2d1e38")
+      vg.fillCircle(0, 0.8, 12.8, 18)
+      vg.setFillColor("#422d52")
       vg.beginPath()
-      vg.moveTo(0, -15.5)
-      vg.quadraticCurveTo(-18.5 * flare, -11.5, -17.5 * flare, 4.5)
-      vg.quadraticCurveTo(-12.5, 13.5, 0, 14.5)
-      vg.quadraticCurveTo(12.5, 13.5, 17.5 * flare, 4.5)
-      vg.quadraticCurveTo(18.5 * flare, -11.5, 0, -15.5)
+      vg.moveTo(-12.4, -2.0); vg.lineTo(-9.0, -9.2); vg.lineTo(0, -13.2)
+      vg.lineTo(9.0, -9.2); vg.lineTo(12.4, -2.0); vg.lineTo(0, -5.8)
       vg.closePath(); vg.fill()
-      vg.setStrokeColor("#0b0608"); vg.setLineWidth(1.6); vg.stroke()
-
-      -- Pale bone hood ribs + pulsing acid-gold bile veins
-      vg.setStrokeColor("#dfd0af"); vg.setLineWidth(1.3)
+      vg.setStrokeColor("#f2bc41", 0.94); vg.setLineWidth(1.4)
       vg.beginPath()
-      vg.moveTo(-4.5, -10.5); vg.quadraticCurveTo(-14.5 * flare, -5.5, -13.5 * flare, 5.2)
-      vg.moveTo(4.5, -10.5);  vg.quadraticCurveTo(14.5 * flare, -5.5, 13.5 * flare, 5.2)
-      vg.moveTo(-5.8, -5.0);  vg.quadraticCurveTo(-12.8 * flare, 0.5, -10.0, 9.8)
-      vg.moveTo(5.8, -5.0);   vg.quadraticCurveTo(12.8 * flare, 0.5, 10.0, 9.8)
+      vg.moveTo(-11.4, -2.4); vg.lineTo(0, -6.2); vg.lineTo(11.4, -2.4)
       vg.stroke()
+      vg.setStrokeColor("#0d0712"); vg.setLineWidth(1.6)
+      vg.strokeCircle(0, 0.8, 12.8, 18)
 
-      vg.setStrokeColor(200/255, 245/255, 96/255, 0.55 + pulse * 0.40); vg.setLineWidth(0.9)
-      vg.beginPath()
-      vg.moveTo(-6.2, -8.5); vg.quadraticCurveTo(-12.2 * flare, -2.5, -11.8 * flare, 6.2)
-      vg.moveTo(6.2, -8.5);  vg.quadraticCurveTo(12.2 * flare, -2.5, 11.8 * flare, 6.2)
-      vg.stroke()
+      -- 3. Single dorsal neon emerald diamond crystal (NO eyes!)
+      vg.setFillColor("#0d0712")
+      drawDiamond(0, -9.4, 3.8, 4.6); vg.fill()
+      vg.setFillColor("#44f05c", 0.88 + pulse * 0.12)
+      drawDiamond(0, -9.4, 2.8, 3.5); vg.fill()
+      vg.setFillColor("#c8ffcb")
+      drawDiamond(0, -9.4, 1.4, 1.8); vg.fill()
 
-      -- Curved temporal horns
-      for _, side in ipairs({ -1, 1 }) do
-        vg.beginPath()
-        vg.moveTo(side * 5.2, -11.0)
-        vg.quadraticCurveTo(side * 12.2, -17.5, side * 14.2, -13.0)
-        vg.quadraticCurveTo(side * 9.8, -12.2, side * 6.8, -8.0)
-        vg.closePath()
-        vg.setFillColor("#dfd0af"); vg.fill()
-        vg.setStrokeColor("#130a0e"); vg.setLineWidth(1.0); vg.stroke()
+      -- 4. Circular crimson maw with 6 inward ivory teeth
+      local mR = 6.2 + speak * 1.9
+      vg.setFillColor("#6e222c")
+      vg.fillCircle(0, 1.8, mR + 1.8, 16)
+      vg.setFillColor("#140608")
+      vg.fillCircle(0, 1.8, mR + 0.2, 16)
+      vg.setStrokeColor("#8f323b", 0.78); vg.setLineWidth(1.0); vg.strokeCircle(0, 1.8, mR - 0.8, 14)
+      vg.setStrokeColor("#0d0712"); vg.setLineWidth(1.3); vg.strokeCircle(0, 1.8, mR + 1.6, 16)
+
+      vg.setFillColor("#efe7d1")
+      for k = 0, 5 do
+        local ang = (k / 6) * TAU + 0.26
+        local bx1 = cos(ang - 0.18) * (mR + 0.4)
+        local by1 = 1.8 + sin(ang - 0.18) * (mR + 0.4)
+        local bx2 = cos(ang + 0.18) * (mR + 0.4)
+        local by2 = 1.8 + sin(ang + 0.18) * (mR + 0.4)
+        local tx = cos(ang) * (mR - 2.6)
+        local ty = 1.8 + sin(ang) * (mR - 2.6)
+        vg.beginPath(); vg.moveTo(bx1, by1); vg.lineTo(tx, ty); vg.lineTo(bx2, by2); vg.closePath(); vg.fill()
       end
 
-      -- Narrow viper skull (lit left, dark right)
-      vg.setFillColor("#2c1b22")
-      vg.beginPath()
-      vg.moveTo(0, -14.2); vg.lineTo(-7.8, -6.5); vg.lineTo(-6.8, 3.8); vg.lineTo(0, 7.6); vg.closePath(); vg.fill()
-      vg.setFillColor("#130a0e")
-      vg.beginPath()
-      vg.moveTo(0, -14.2); vg.lineTo(7.8, -6.5); vg.lineTo(6.8, 3.8); vg.lineTo(0, 7.6); vg.closePath(); vg.fill()
-      vg.beginPath()
-      vg.moveTo(0, -14.2); vg.lineTo(7.8, -6.5); vg.lineTo(6.8, 3.8); vg.lineTo(0, 7.6)
-      vg.lineTo(-6.8, 3.8); vg.lineTo(-7.8, -6.5); vg.closePath()
-      vg.setStrokeColor("#dfd0af"); vg.setLineWidth(0.95); vg.stroke()
-
-      -- Dorsal bone ridge
-      vg.setStrokeColor(200/255, 245/255, 96/255, 0.72 + pulse * 0.25); vg.setLineWidth(1.1)
-      vg.beginPath(); vg.moveTo(0, -13.6); vg.lineTo(0, -3.5); vg.stroke()
-
-      -- 6 acid-gold viper eyes (3 slanted V pairs)
-      local eyes = {
-        { -2.7, -2.8, 1.85 }, { 2.7, -2.8, 1.85 },
-        { -5.0, -5.2, 1.45 }, { 5.0, -5.2, 1.45 },
-        { -6.5, -7.8, 1.15 }, { 6.5, -7.8, 1.15 },
-      }
-      for i = 1, 6 do
-        local ex, ey, er = eyes[i][1], eyes[i][2], eyes[i][3]
-        vg.setFillColor(200/255, 245/255, 96/255, 0.85 + pulse * 0.15)
-        vg.fillCircle(ex, ey, er, 10)
-        vg.setFillColor("#fffde0")
-        vg.fillCircle(ex - er * 0.25, ey - er * 0.25, er * 0.42, 8)
-      end
-
-      -- Abyssal throat & 2 dripping bile chelicerae
-      local jOpen = 1.6 + speak * 3.8
-      vg.setFillColor("#1a090e")
-      vg.fillCircle(0, 6.2 + jOpen * 0.25, 4.4 + jOpen * 0.35, 14)
-
-      for _, side in ipairs({ -1, 1 }) do
-        local tipY = 8.4 + jOpen * 0.55
-        vg.setFillColor("#dfd0af")
+      -- 5. Four curved ivory primary tusks + neon emerald venom droplets on lower pair
+      local sp = speak * 1.6
+      for _, tk in ipairs({
+        { -1, -1, false }, { 1, -1, false },
+        { -1,  1, true  }, { 1,  1, true  },
+      }) do
+        local sx, sy, hasDrop = tk[1], tk[2], tk[3]
+        local bx = sx * (5.4 + sp * 0.4)
+        local by = 1.8 + sy * (5.2 + sp * 0.4)
+        local tx = sx * (2.5 - sp * 0.2) + sx * 1.0
+        local ty = 1.8 + sy * (1.3 - sp * 0.2)
+        vg.setFillColor("#efe7d1")
         vg.beginPath()
-        vg.moveTo(side * 1.4, 4.2); vg.lineTo(side * 3.2, 4.8); vg.lineTo(side * 2.0, tipY); vg.closePath(); vg.fill()
-        vg.setFillColor(200/255, 245/255, 96/255, 0.95)
-        vg.fillCircle(side * 2.0, tipY + 0.8 + (pulse * 0.9), 1.05, 8)
-
-        -- Outer upper hooked jaw
-        vg.beginPath()
-        vg.moveTo(side * 4.2, 3.2)
-        vg.quadraticCurveTo(side * (9.5 + jOpen * 0.8), 6.2, side * (8.2 + jOpen * 0.65), 11.8 + jOpen * 0.35)
-        vg.quadraticCurveTo(side * (5.6 + jOpen * 0.45), 9.0, side * 3.4, 5.4)
-        vg.closePath()
-        vg.setFillColor("#f0e4c8"); vg.fill()
-        vg.setStrokeColor("#0b0608"); vg.setLineWidth(1.1); vg.stroke()
-
-        -- Outer lower hooked jaw
-        vg.beginPath()
-        vg.moveTo(side * 2.6, 6.6 + jOpen * 0.4)
-        vg.quadraticCurveTo(side * (5.8 + jOpen * 0.4), 10.6 + jOpen * 0.6, side * (4.0 + jOpen * 0.25), 13.8 + jOpen * 0.55)
-        vg.quadraticCurveTo(side * 2.2, 11.2 + jOpen * 0.45, side * 1.6, 7.6 + jOpen * 0.4)
-        vg.closePath()
-        vg.setFillColor("#c9b896"); vg.fill()
-        vg.setStrokeColor("#0b0608"); vg.setLineWidth(1.0); vg.stroke()
+        vg.moveTo(bx - sy * 1.5, by + sx * 1.5)
+        vg.lineTo(bx + sy * 1.7, by - sx * 1.7)
+        vg.lineTo(tx, ty)
+        vg.closePath(); vg.fill()
+        vg.setStrokeColor("#0d0712"); vg.setLineWidth(1.1); vg.stroke()
+        if hasDrop then
+          vg.setFillColor("#44f05c", 0.94)
+          vg.fillCircle(tx, ty + 1.0 + pulse * 0.5, 1.05, 6)
+          vg.setFillColor("#c8ffcb")
+          vg.fillCircle(tx, ty + 0.8 + pulse * 0.5, 0.45, 5)
+        end
       end
     end
 

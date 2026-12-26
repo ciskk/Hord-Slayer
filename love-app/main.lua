@@ -9337,9 +9337,9 @@ function love.draw()
             segsLeap = cloneSegs("dune_leap", { x = 0, y = 8, spanHalf = 164, zMax = 140 }),
             crestTrail = trailPts,
             panels = {
-              { col = 0, row = 0, lbl = isPortrait and "F1: LEVIATÃ COURAÇADO + CRISTA ~70px" or "FASE 1 — LEVIATÃ COURAÇADO (MANDÍBULAS EM ESTRELA + LANÇAS + CRISTA ~70px)" },
+              { col = 0, row = 0, lbl = isPortrait and "F1: LEVIATÃ COURAÇADO + CRISTA ~70px" or "FASE 1 — LEVIATÃ COURAÇADO (BOCARRA CIRCULAR + 4 LANÇAS + CRISTA ~70px)" },
               { col = isPortrait and 0 or 1, row = isPortrait and 1 or 0, lbl = isPortrait and "ECDISE 50% + CRATERA STENCIL" or "ECDISE (50%) — QUEBRA DA CARAPAÇA + 1 CRATERA STENCIL (vg.clip)" },
-              { col = 0, row = isPortrait and 2 or 1, lbl = isPortrait and "F2: SERPENTE DO CAOS (CAPELO/6 OLHOS)" or "FASE 2 — APÓFIS, SERPENTE DO CAOS (CAPELO 1.85×, 6 OLHOS, PATAS, FERRÃO)" },
+              { col = 0, row = isPortrait and 2 or 1, lbl = isPortrait and "F2: SERPENTE DO CAOS (OBSIDIANA/PINÇA)" or "FASE 2 — APÓFIS, SERPENTE DO CAOS (OBSIDIANA, CRISTAIS ESMERALDA, MANDÍBULAS, PINÇA)" },
               { col = isPortrait and 0 or 1, row = isPortrait and 3 or 1, lbl = isPortrait and "SALTO DUNE_LEAP z=140 + 2 CRATERAS" or "SALTO EM ARCO (DUNE_LEAP z=140px) — CONE-BROCA + 2 CRATERAS STENCIL" },
             },
           }
@@ -9474,7 +9474,7 @@ function love.draw()
               { col = isPortrait and 0 or 2, row = isPortrait and 1 or 0, p = 0.33, f =  1, lbl = isPortrait and "A2A BROCA (0.33)" or "ATO 2A — IRRUPÇÃO BROCA (p=0.33)" },
               { col = isPortrait and 1 or 3, row = isPortrait and 1 or 0, p = 0.49, f = -1, lbl = isPortrait and "A2B TORRE (0.49 f:-1)" or "ATO 2B — TORRE LEVIATÃ (p=0.49 f:-1)" },
               { col = 0, row = isPortrait and 2 or 1, p = 0.61, f =  1, lbl = isPortrait and "A3A RECUO (0.61)" or "ATO 3A — RECUO PRÉ-RUGIDO (p=0.61)" },
-              { col = 1, row = isPortrait and 2 or 1, p = 0.73, f = -1, lbl = isPortrait and "A3B RUGIDO (0.73 f:-1)" or "ATO 3B — RUGIDO ESTRELA (p=0.73 f:-1)" },
+              { col = 1, row = isPortrait and 2 or 1, p = 0.73, f = -1, lbl = isPortrait and "A3B RUGIDO (0.73 f:-1)" or "ATO 3B — RUGIDO CIRCULAR (p=0.73 f:-1)" },
               { col = isPortrait and 0 or 2, row = isPortrait and 3 or 1, p = 0.90, f =  1, lbl = isPortrait and "A4A ENROLAR (0.90)" or "ATO 4A — ENROLAR COMBATE (p=0.90)" },
               { col = isPortrait and 1 or 3, row = isPortrait and 3 or 1, p = 0.99, f =  1, lbl = isPortrait and "A4B CHASE (0.99)" or "ATO 4B — CONVERGÊNCIA CHASE (p=0.99)" },
             },

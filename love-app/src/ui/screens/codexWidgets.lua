@@ -711,11 +711,12 @@ local function applyMockBossPose(boss, tm)
     boss.phase = 1
     boss.morphProgress = 0
     boss.jawOpen = 0.45 + 0.38 * (sin(tm * 2.4) * 0.5 + 0.5)
+    boss.sensoryPulse = 0.25 + 0.35 * (sin(tm * 2.4) * 0.5 + 0.5)
     if boss.craterA then boss.craterA.open = 0; boss.craterA.targetOpen = 0 end
     if boss.craterB then boss.craterB.open = 0; boss.craterB.targetOpen = 0 end
     if boss.segments then
       apophisRenderer.buildPoseChain(boss.segments, "coil_s", {
-        x = 12 * (boss.facing or 1), y = 0, facing = boss.facing or 1, phase = tm * 1.45, scale = 1.0,
+        x = -4 * (boss.facing or 1), y = 0, facing = boss.facing or 1, phase = tm * 1.45, scale = 1.0,
       })
     end
   end
@@ -729,8 +730,8 @@ function M.drawBossChamberPreview(bossId, cx, cy, pw, ph, facing, tm)
     bossId = bId,
     color = theme.BOSS_COLORS[bId] or "#c084fc",
   })
-  local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or (bId == 5 and 0.62) or 0.84
-  local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or (bId == 5 and -42) or -42
+  local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or (bId == 5 and 0.58) or 0.84
+  local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or (bId == 5 and -34) or -42
   local finalScale = baseScale * max(0.72, min(1.55, min(ph / 210, pw / 340)))
   boss.floatBob = sin(tm * 2.7) * 3.2
   boss.x, boss.y, boss.facing = 0, 0, facing or 1
@@ -1034,8 +1035,8 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
       elseif entry.category == "BOSS" then
         local boss = getMockBoss(entry)
         local bId = boss.bossId
-        local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or (bId == 5 and (isCompactStage and 0.52 or 0.62)) or 0.84
-        local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or (bId == 5 and (isCompactStage and -30 or -44)) or -42
+        local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.72) or (bId == 4 and 0.68) or (bId == 5 and (isCompactStage and 0.54 or 0.62)) or 0.84
+        local offsetY = (bId == 2 and -52) or (bId == 3 and -48) or (bId == 4 and -46) or (bId == 5 and (isCompactStage and -26 or -36)) or -42
         local finalScale = isCompactStage
           and (baseScale * max(0.72, min(1.18, min(ph / 225, pw / 340))) * zoom)
           or (baseScale * max(1.0, min(1.75, ph / 215)) * zoom)

@@ -3354,8 +3354,8 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
       end
       bScale = bScale * pulseS
     elseif bId == 5 then
-      bScale = sz / 285
-      ox, oy = 0, 8 * bScale
+      bScale = sz / 380
+      ox, oy = 0, 12 * bScale
       boss.phase = 1
       boss.morphProgress = 0
       boss.isSubmerged = false
@@ -3363,26 +3363,30 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
       if cycle < 0.25 then
         boss.actionState = "CHASE"
         boss.jawOpen = 0.42
+        boss.sensoryPulse = 0.25
       elseif cycle < 0.58 then
         local p = (cycle - 0.25) / 0.33
         boss.actionState = "WINDUP"
-        boss.jawOpen = 0.12
+        boss.jawOpen = 0.0
+        boss.sensoryPulse = 0.55 + 0.45 * p
         coilOff = -10 * p
       elseif cycle < 0.82 then
         local p = (cycle - 0.58) / 0.24
         boss.actionState = "STRIKE"
         boss.jawOpen = 0.96
-        coilOff = 14 * sin(p * PI)
+        boss.sensoryPulse = 1.0
+        coilOff = 12 * sin(p * PI)
         extraRingP = p
-        extraRingCol = { 212 / 255, 166 / 255, 86 / 255 }
+        extraRingCol = { 232 / 255, 197 / 255, 136 / 255 }
       else
         local p = (cycle - 0.82) / 0.18
         boss.actionState = "CHASE"
         boss.jawOpen = 0.96 - 0.54 * p
+        boss.sensoryPulse = 0.8 * (1 - p)
       end
       if boss.segments then
         apophisRenderer.buildPoseChain(boss.segments, "coil_s", {
-          x = 12 + coilOff, y = 0, facing = 1, phase = t * 2.2, scale = 1.0,
+          x = -10 + coilOff, y = 0, facing = 1, phase = t * 2.2, scale = 1.0,
         })
       end
     end
