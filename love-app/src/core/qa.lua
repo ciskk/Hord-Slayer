@@ -1098,9 +1098,9 @@ function qa.setupParityScene(scene, deps)
     end
     for i = 1, 8 do
       local s = boss.segments and boss.segments[i]
-      if s then combat.addHitParticles(world, s.x, s.y, (i % 2 == 0) and "#c8f560" or "#efe2c4", 3) end
+      if s then combat.addHitParticles(world, s.x, s.y, (i % 2 == 0) and "#44f05c" or "#ddb474", 3) end
     end
-    bossHazards.addShockwave(world, { x = 18, y = 44, radius = 92, maxRadius = 290, speed = 0.01, damage = 0, color = "#c8f560", colorRgb = "200, 245, 96", aspectY = 0.58 })
+    bossHazards.addShockwave(world, { x = 18, y = 44, radius = 92, maxRadius = 290, speed = 0.01, damage = 0, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58 })
     barks.clear(world)
     world.grid:rebuild(world.enemies)
     world.seconds = 212; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 295
@@ -1157,7 +1157,7 @@ function qa.setupParityScene(scene, deps)
     apophisMod.seedBodyBehindHead(boss, 34)
     local pc = {
       boss = boss, phase = 2, titleKey = "match.phase.ecdysis",
-      color = { 200/255, 245/255, 96/255 }, hex = "#c8f560",
+      color = { 68/255, 240/255, 92/255 }, hex = "#44f05c",
       duration = 165, elapsed = 82, morphProgress = 0.55,
       climaxTriggered = false, startedAudio = true, cameraInitialized = true,
     }

@@ -532,22 +532,26 @@ end
 -- ============================================================================
 -- 4. Dynamic Ground Shadows (Separated cleanly by segment height z!)
 -- ============================================================================
-function M.drawGroundShadows(segs, morph, showSubmerged)
+function M.drawGroundShadows(segs, morph, showSubmerged, deathProg)
   local shR, shG, shB, shA = PSAND.shadowRgb[1], PSAND.shadowRgb[2], PSAND.shadowRgb[3], PSAND.shadowRgb[4]
   local m = clamp01(morph or 0)
+  local dp = clamp01(deathProg or 0)
   for i = 1, SEG_COUNT do
-    local s = segs[i]
-    local z = s.z or 0
-    if showSubmerged or (not s.submerged and z >= -8) then
-      local elev = max(0, z)
-      local heightFade = max(0.28, 1.0 - elev / 220)
-      local sc = max(0.62, 1.0 - elev / 340)
-      local r = (s.radius or 24) * sc
-      if m > 0.2 and i >= 2 and i <= 5 then
-        r = r * lerp(1.0, HOOD_MULT[i] or 1.0, m * 0.60)
+    local segDeath = getSegDeath(dp, i)
+    if segDeath < 0.95 then
+      local s = segs[i]
+      local z = s.z or 0
+      if showSubmerged or (not s.submerged and z >= -8) then
+        local elev = max(0, z)
+        local heightFade = max(0.28, 1.0 - elev / 220) * (1.0 - segDeath)
+        local sc = max(0.62, 1.0 - elev / 340)
+        local r = (s.radius or 24) * sc
+        if m > 0.2 and i >= 2 and i <= 5 then
+          r = r * lerp(1.0, HOOD_MULT[i] or 1.0, m * 0.60)
+        end
+        vg.setFillColor(shR, shG, shB, shA * heightFade)
+        vg.fillEllipse(s.x + elev * 0.56 + 6, s.y + elev * 0.24 + (s.radius or 24) * 0.28, r * 1.24, r * 0.56, (s.angle or 0) * 0.12, 14)
       end
-      vg.setFillColor(shR, shG, shB, shA * heightFade)
-      vg.fillEllipse(s.x + elev * 0.56 + 6, s.y + elev * 0.24 + (s.radius or 24) * 0.28, r * 1.24, r * 0.56, (s.angle or 0) * 0.12, 14)
     end
   end
 end
@@ -584,7 +588,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
         if fade < 0.999 then vg.pop() end
       end
     end
-    apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, fc, hitFlash, isExposed, dp, flipY, o, detail)
+    apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dp, flipY, o, detail)
   end
 
   if m < 0.94 then
@@ -610,7 +614,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
     apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY)
   end
 
-  apophisSegments.drawEcdiseShards(segs, m, fc)
+  apophisSegments.drawEcdiseShards(segs, m, fc, dp)
 end
 
 local function allowInlineShadow(e, world)
@@ -799,7 +803,7 @@ function M.draw(e, frameCount, world)
   end
 
   if allowInlineShadow(e, world) then
-    M.drawGroundShadows(segs, m, false)
+    M.drawGroundShadows(segs, m, false, deathProg)
   end
 
   if craterA and (craterA.open or 1) > 0.02 then

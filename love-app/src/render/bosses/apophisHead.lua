@@ -233,7 +233,7 @@ end
 function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse)
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   if p1A <= 0.02 then return end
-  local split = (m <= 0.05) and 0.0 or smoothstep((m - 0.05) / 0.85)
+  local split = (m <= 0.22) and 0.0 or smoothstep((m - 0.22) / 0.56)
   local op = clamp01(jawOpen or 0.0)
   local sepX = -split * 6
 
@@ -284,14 +284,21 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse)
       vg.setFillColor(P1.ink, 0.36)
       tracePolyN(POLY_QUAD, 8); vg.fill()
 
-      -- Three pale vertical sensory notches (pulse amber-gold with sensoryPulse on windups)
+      -- Three pale vertical sensory notches (pulse amber-gold on windups, neon emerald during Ecdise)
       local sp = clamp01(sensoryPulse or 0)
+      local ecGlow = (m > 0.02 and m < 0.78) and ((m < 0.30) and smoothstep((m - 0.02) / 0.28) or clamp01(1.0 - (m - 0.30) / 0.48)) or 0
       for nIdx = 1, 3 do
         local ny = P1_NECK_NOTCHES[nIdx] * r
         local nx = -14.5
         vg.setFillColor(P1.neckNotch, 0.88)
         vg.fillRect(nx - 2.6, ny - 1.7, 5.2, 3.4)
-        if sp > 0.02 then
+        if ecGlow > 0.02 then
+          local eBeat = ecGlow * (0.72 + 0.28 * sin(fc * 0.30 + nIdx * 1.15))
+          vg.setFillColor(P2.emeraldBright, 0.65 + 0.35 * eBeat)
+          vg.fillCircle(nx, ny, 2.4 + 1.8 * eBeat, 8)
+          vg.setFillColor(P2.emeraldCore, 0.85 + 0.15 * eBeat)
+          vg.fillCircle(nx, ny, 1.2 + 0.8 * eBeat, 6)
+        elseif sp > 0.02 then
           local beat = sp * (0.65 + 0.35 * sin(fc * 0.34 + nIdx * 1.15))
           vg.setFillColor("#f0a848", 0.58 + 0.42 * beat)
           vg.fillCircle(nx, ny, 2.2 + 1.4 * beat, 8)
@@ -465,12 +472,14 @@ end
 -- 2. Phase 2 Blind Head: 4 Fleshy Mandibular Lobes, Chevron Collar & Circular Maw
 --    (100% convex zero-GC sub-polygons; drill-cone rig at jawOpen = 0)
 -- ============================================================================
-local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail)
+local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail, emerge)
   local sgn = lb.side
+  local em = emerge or 1.0
+  local emScale = lerp(0.56, 1.0, em)
   local bx = lerp(lb.closeX, lb.openX, op)
   local by = lerp(lb.closeY, lb.openY, op) + sgn * (flare * 4.5)
   local rot = lerp(lb.closeAng, lb.openAng, op) + lb.flareAng * flare
-  local ln = lb.armLen
+  local ln = lb.armLen * emScale
   local hw = lb.w * 0.5
 
   vg.push()
@@ -534,7 +543,7 @@ local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail)
   -- Curved ivory claw bent inward at the joint (2 strictly convex parts: base quad + tip triangle)
   vg.translate(ln - 2.0, 0)
   vg.rotate((lb.clawBend or (-sgn * 0.54)) * lerp(0.52, 1.0, op))
-  local cl = lb.clawLen
+  local cl = lb.clawLen * emScale
   local cw = hw * 0.68
   local hook = -sgn * cl * 0.34
   local mX = cl * 0.48
@@ -743,7 +752,10 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse)
   if m <= 0.12 then return end
   local f2A = smoothstep((m - 0.12) / 0.78)
   local op = clamp01(jawOpen or 0.60)
-  local flare = clamp01(((hoodFlare or 1.0) - 1.0) * 2.2)
+  local emerge = (m >= 0.75) and 1.0 or smoothstep((m - 0.25) / 0.50)
+  local settlePulse = (m > 0.75 and m < 0.995) and sin(((m - 0.75) / 0.245) * PI) or 0
+  local flare = clamp01(((hoodFlare or 1.0) - 1.0) * 2.2 + sin(emerge * PI) * 0.42)
+  local collarPulse = max(sensoryPulse or 0, settlePulse * 0.85 + sin(emerge * PI) * 0.65)
   local detail = not graphicsQuality.isPerformance()
 
   vg.push()
@@ -752,11 +764,11 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse)
   vg.setLineCap("butt")
 
   -- 1. Front/far fleshy mandibular lobe pair (behind collar & maw)
-  drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[1], op, flare, hitFlash, detail)
-  drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[2], op, flare, hitFlash, detail)
+  drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[1], op, flare, hitFlash, detail, emerge)
+  drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[2], op, flare, hitFlash, detail, emerge)
 
   -- 2. Three overlapping obsidian chevron dorsal collar plates
-  drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash)
+  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash)
 
   -- 3. Closed drill-cone snout bridge (DUNE_LEAP / BURROW_DIVE)
   local mawX = lerp(18, 29, op)
@@ -841,8 +853,8 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse)
   end
 
   -- 7. Rear/near fleshy mandibular lobe pair (overlapping collar/maw rim)
-  drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[3], op, flare, hitFlash, detail)
-  drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[4], op, flare, hitFlash, detail)
+  drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[3], op, flare, hitFlash, detail, emerge)
+  drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[4], op, flare, hitFlash, detail, emerge)
 
   vg.pop()
 end

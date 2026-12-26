@@ -51,7 +51,7 @@ local SEQUENCES = {
     { phase = 3, hpRatio = 0.30, strict = false, flag = "hasTriggeredPhase3", titleKey = "match.phase.singularity", color = { 0/255, 206/255, 201/255 },   hex = "#00cec9", duration = 180 }
   },
   [5] = {
-    { phase = 2, hpRatio = 0.50, strict = true,  flag = "hasTransitionedP2",  titleKey = "match.phase.ecdysis",     color = { 200/255, 245/255, 96/255 },  hex = "#c8f560", duration = 165 }
+    { phase = 2, hpRatio = 0.50, strict = true,  flag = "hasTransitionedP2",  titleKey = "match.phase.ecdysis",     color = { 68/255, 240/255, 92/255 },   hex = "#44f05c", duration = 165 }
   }
 }
 
@@ -383,7 +383,8 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     if combat and combat.addHitParticles then
       combat.addHitParticles(world, boss.x, boss.y, pc.hex, 26)
       if boss.bossId == 5 then
-        combat.addHitParticles(world, boss.x, boss.y, "#efe2c4", 14)
+        combat.addHitParticles(world, boss.x, boss.y, "#ddb474", 16)
+        combat.addHitParticles(world, boss.x, boss.y, "#c8ffcb", 10)
       end
     end
   end
