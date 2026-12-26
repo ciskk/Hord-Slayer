@@ -582,18 +582,33 @@ end
 -- ============================================================================
 -- 5. Continuous Muscular/Chitin Connector Sleeve (Eliminates ALL gaps!)
 -- ============================================================================
+local function getAltPersp(s)
+  local z = (s and s.z) or 0
+  return (z > 0) and (1.0 + z * 0.0018) or 1.0
+end
+
+local function getSegDeath(dp, i)
+  if dp <= 0.38 then return 0 end
+  local cP = clamp01((dp - 0.38) / 0.43)
+  local segStart = ((i - 1) / SEG_COUNT) * 0.78
+  return clamp01((cP - segStart) / 0.22)
+end
+
+local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
+local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
+
 local function drawContinuousBodyCore(segs, m, hitFlash, deathProg)
   local dp = clamp01(deathProg or 0)
   local ink = hitFlash and "#ffffff" or ((m > 0.5) and P2.ink or P1.ink)
   local col = lerpColor(TMP_C, COLS.p1Flesh, COLS.p2Flesh, m)
 
   for i = SEG_COUNT, 2, -1 do
-    local segDeath = (dp > 0) and clamp01((dp * 1.45) - (i - 1) / SEG_COUNT * 0.48) or 0
+    local segDeath = getSegDeath(dp, i)
     if segDeath < 0.90 then
       local a = segs[i]
       local b = segs[i - 1]
-      local ra = a.radius * lerp(0.86, 0.72, m)
-      local rb = b.radius * lerp(0.86, 0.72, m)
+      local ra = a.radius * lerp(0.86, 0.72, m) * getAltPersp(a)
+      local rb = b.radius * lerp(0.86, 0.72, m) * getAltPersp(b)
       local dx, dy = b.sx - a.sx, b.sy - a.sy
       local dlen = sqrt(dx * dx + dy * dy)
       if dlen > 0.5 then
@@ -634,7 +649,8 @@ end
 local function drawChitinLegPair(s, i, m, fc, hitFlash)
   if m <= 0.08 or i < 3 or i > 11 then return end
   local ext = smoothstep((m - 0.08) / 0.82)
-  local r = s.radius
+  local persp = getAltPersp(s)
+  local r = s.radius * persp
   local cycle = sin(fc * 0.16 + i * 0.92) * 0.24
   local ink = hitFlash and "#ffffff" or P2.ink
   local thighCol = hitFlash and "#ffffff" or P2.bodyLit
@@ -648,18 +664,18 @@ local function drawChitinLegPair(s, i, m, fc, hitFlash)
     local ca, sa = cos(legAng), sin(legAng)
     local pnx, pny = -sa, ca
 
-    local l1 = (17 + r * 0.38) * ext
+    local l1 = (17 * persp + r * 0.38) * ext
     local kneeX = baseX + ca * l1
-    local kneeY = baseY + sa * l1 - 5 * ext
+    local kneeY = baseY + sa * l1 - 5 * ext * persp
 
     local footAng = legAng + side * (0.76 - cycle * 0.35)
     local fca, fsa = cos(footAng), sin(footAng)
-    local l2 = (20 + r * 0.42) * ext
+    local l2 = (20 * persp + r * 0.42) * ext
     local tipX = kneeX + fca * l2
-    local tipY = kneeY + fsa * l2 + 8 * ext
+    local tipY = kneeY + fsa * l2 + 8 * ext * persp
 
     -- Femur (thick muscular chitin base tapering to knee)
-    local w1 = 5.4 * ext
+    local w1 = 5.4 * ext * persp
     POLY_QUAD[1], POLY_QUAD[2] = baseX + pnx * w1, baseY + pny * w1
     POLY_QUAD[3], POLY_QUAD[4] = baseX - pnx * w1, baseY - pny * w1
     POLY_QUAD[5], POLY_QUAD[6] = kneeX - pnx * (w1 * 0.56), kneeY - pny * (w1 * 0.56)
@@ -669,7 +685,7 @@ local function drawChitinLegPair(s, i, m, fc, hitFlash)
 
     -- Tibia-claw tapered curved scythe leg
     local fnx, fny = -fsa, fca
-    local w2 = 3.5 * ext
+    local w2 = 3.5 * ext * persp
     POLY_TRI[1], POLY_TRI[2] = kneeX + fnx * w2, kneeY + fny * w2
     POLY_TRI[3], POLY_TRI[4] = kneeX - fnx * w2, kneeY - fny * w2
     POLY_TRI[5], POLY_TRI[6] = tipX, tipY
@@ -688,17 +704,19 @@ end
 -- ============================================================================
 -- 7. Phase 2 Flared Naja Cobra Hood (segs 2..5, ~1.85x width, occult eye-spots)
 -- ============================================================================
-local function computeHoodAnchors(segs, m)
+local function computeHoodAnchors(segs, m, hoodFlare)
   local ext = smoothstep((m - 0.05) / 0.85)
+  local flare = hoodFlare or 1.0
   for i = 1, 6 do
     local s = segs[i]
+    local persp = getAltPersp(s)
     local baseMult = HOOD_MULT[i] or 1.0
-    local spread = lerp(s.radius * 0.80, s.radius * baseMult, ext)
-    local backShift = (i >= 2 and i <= 5) and (-10 * ext) or 0
-    HOOD_BLX[i] = s.sx + s.nx * (s.radius * 0.45)
-    HOOD_BLY[i] = s.sy + s.ny * (s.radius * 0.45)
-    HOOD_BRX[i] = s.sx - s.nx * (s.radius * 0.45)
-    HOOD_BRY[i] = s.sy - s.ny * (s.radius * 0.45)
+    local spread = lerp(s.radius * 0.80, s.radius * baseMult * ((i >= 2 and i <= 5) and flare or 1.0), ext) * persp
+    local backShift = (i >= 2 and i <= 5) and (-10 * ext * persp * (0.85 + 0.15 * flare)) or 0
+    HOOD_BLX[i] = s.sx + s.nx * (s.radius * 0.45 * persp)
+    HOOD_BLY[i] = s.sy + s.ny * (s.radius * 0.45 * persp)
+    HOOD_BRX[i] = s.sx - s.nx * (s.radius * 0.45 * persp)
+    HOOD_BRY[i] = s.sy - s.ny * (s.radius * 0.45 * persp)
     HOOD_LX[i] = s.sx + s.nx * spread + s.tx * backShift
     HOOD_LY[i] = s.sy + s.ny * spread + s.ty * backShift
     HOOD_RX[i] = s.sx - s.nx * spread + s.tx * backShift
@@ -706,11 +724,11 @@ local function computeHoodAnchors(segs, m)
   end
 end
 
-local function drawCobraHood(segs, m, fc, hitFlash)
+local function drawCobraHood(segs, m, fc, hitFlash, hoodFlare)
   if m <= 0.05 then return end
   local ext = smoothstep((m - 0.05) / 0.85)
   local pulse = 0.72 + 0.28 * sin(fc * 0.14)
-  computeHoodAnchors(segs, m)
+  computeHoodAnchors(segs, m, hoodFlare)
 
   vg.push()
   vg.mulAlpha(min(1, ext * 1.15))
@@ -757,29 +775,31 @@ local function drawCobraHood(segs, m, fc, hitFlash)
 
     -- Bold sweeping cobra hood eye-spot ring at seg 3 flank
     if not hitFlash and ext > 0.35 then
+      local p3 = getAltPersp(segs[3])
       local ex = lerp(bx[3], ox[3], 0.58)
       local ey = lerp(by[3], oy[3], 0.58)
       vg.setFillColor(P2.ink)
-      vg.fillEllipse(ex, ey, 8.5 * ext, 5.5 * ext, segs[3].angle, 10)
+      vg.fillEllipse(ex, ey, 8.5 * ext * p3, 5.5 * ext * p3, segs[3].angle, 10)
       vg.setStrokeColor(P2.acidBright, ext * pulse); vg.setLineWidth(1.6)
-      vg.strokeEllipse(ex, ey, 6.0 * ext, 3.6 * ext, segs[3].angle, 10)
+      vg.strokeEllipse(ex, ey, 6.0 * ext * p3, 3.6 * ext * p3, segs[3].angle, 10)
       vg.setFillColor(P2.acidCore)
-      vg.fillCircle(ex, ey, 1.8 * ext, 6)
+      vg.fillCircle(ex, ey, 1.8 * ext * p3, 6)
     end
 
     -- Sweeping curved bone ribs fanning across hood
     for i = 2, 5 do
+      local pi = getAltPersp(segs[i])
       local rx0, ry0 = bx[i], by[i]
       local rx1, ry1 = ox[i], oy[i]
       local rdx, rdy = rx1 - rx0, ry1 - ry0
       local rlen = sqrt(rdx * rdx + rdy * rdy)
       if rlen > 2 then
         local px, py = -rdy / rlen, rdx / rlen
-        local mx = (rx0 + rx1) * 0.5 + px * (2.6 * side * ext)
-        local my = (ry0 + ry1) * 0.5 + py * (2.6 * side * ext)
-        local tipX = rx1 + (rdx / rlen) * (11 * ext)
-        local tipY = ry1 + (rdy / rlen) * (11 * ext)
-        local bw = 4.6 * ext
+        local mx = (rx0 + rx1) * 0.5 + px * (2.6 * side * ext * pi)
+        local my = (ry0 + ry1) * 0.5 + py * (2.6 * side * ext * pi)
+        local tipX = rx1 + (rdx / rlen) * (11 * ext * pi)
+        local tipY = ry1 + (rdy / rlen) * (11 * ext * pi)
+        local bw = 4.6 * ext * pi
 
         POLY_QUAD[1], POLY_QUAD[2] = rx0 + px * bw, ry0 + py * bw
         POLY_QUAD[3], POLY_QUAD[4] = rx0 - px * bw, ry0 - py * bw
@@ -852,7 +872,8 @@ local function drawBodySegment(s, i, m, fc, hitFlash, isExposed, flipY)
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(s.angle)
-  if (flipY or 1) < 0 then vg.scale(1, -1) end
+  local persp = getAltPersp(s)
+  vg.scale(persp, ((flipY or 1) < 0) and -persp or persp)
 
   -- 1. Phase 2 sculpted chitinous scale-plate + acid-gold vertebra + sickle dorsal spine
   if m > 0.08 then
@@ -1035,7 +1056,7 @@ end
 -- ============================================================================
 -- 9. Head: P1 Blind 4-Plate Drill/Star Maw <-> P2 Fierce Viper Skull + 6 Eyes
 -- ============================================================================
-local function drawPhase1Head(r, jawOpen, m, fc, hitFlash)
+local function drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse)
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   if p1A <= 0.02 then return end
   local split = (m <= 0.05) and 0.0 or smoothstep((m - 0.05) / 0.85)
@@ -1111,6 +1132,27 @@ local function drawPhase1Head(r, jawOpen, m, fc, hitFlash)
       vg.moveTo(-16, 0); vg.lineTo(6, 0)
       vg.moveTo(-14,  r * 0.44); vg.lineTo(4,  r * 0.34)
       vg.stroke()
+
+      -- Four symmetrical seismic sensory pores (pulse amber-ochre during windups/target lock)
+      local sp = clamp01(sensoryPulse or 0)
+      for pIdx = 1, 4 do
+        local px = (pIdx <= 2) and 6 or -12
+        local py = (pIdx <= 2) and ((pIdx == 1) and -r * 0.56 or r * 0.56) or ((pIdx == 3) and -r * 0.72 or r * 0.72)
+        local pr = (pIdx <= 2) and 2.7 or 2.4
+        vg.setFillColor(P1.ink)
+        vg.fillCircle(px, py, pr + 0.8, 8)
+        vg.setStrokeColor(P1.seam, 0.75); vg.setLineWidth(1.0)
+        vg.strokeCircle(px, py, pr + 0.6, 8)
+        if sp > 0.02 then
+          local beat = sp * (0.65 + 0.35 * sin(fc * 0.34 + pIdx * 1.15))
+          vg.setFillColor("#f0a848", 0.55 + 0.45 * beat)
+          vg.fillCircle(px, py, pr * (0.42 + 0.40 * beat), 8)
+          vg.setFillColor("#ffe299", 0.75 + 0.25 * beat)
+          vg.fillCircle(px, py, pr * (0.20 + 0.20 * beat), 6)
+          vg.setStrokeColor("#f0c068", 0.52 * beat); vg.setLineWidth(1.0)
+          vg.strokeCircle(px, py, pr + 1.4 + beat * 1.6, 10)
+        end
+      end
     end
   end
 
@@ -1169,24 +1211,51 @@ local function drawPhase1Head(r, jawOpen, m, fc, hitFlash)
   vg.pop()
 end
 
-local function drawPhase2Head(r, jawOpen, m, fc, hitFlash)
+local function drawPhase2Head(r, jawOpen, m, fc, hitFlash, eyeLookX, eyeLookY)
   if m <= 0.12 then return end
   local f2A = smoothstep((m - 0.12) / 0.78)
-  local op = max(0.40, clamp01(jawOpen or 0.58))
+  local op = max(0.24, clamp01(jawOpen or 0.58))
   local pulse = 0.76 + 0.24 * sin(fc * 0.20)
+  local throatX = 24 + op * 18
+  local mawRx = 15 + op * 12
+  local mawRy = 10 + op * 11
 
   vg.push()
   vg.mulAlpha(f2A)
 
-  -- 1. Dark cavernous serpent maw nestled cleanly behind fangs (subtle toxic bile inside — NO balloon!)
+  -- 1. Dark cavernous serpent maw nestled cleanly behind fangs + 3 spiral tooth rings
   if hitFlash then
     vg.setFillColor("#ffffff")
   else
-    vg.setFillGradient(setRad(GRADS.p2Throat, 16, 0, 2, 16, 0, 24 + op * 10))
+    vg.setFillGradient(setRad(GRADS.p2Throat, throatX, 0, 2, throatX, 0, mawRx + 4))
   end
-  vg.fillEllipse(16, 0, 20 + op * 8, 13 + op * 9, 0, 14)
+  vg.fillEllipse(throatX, 0, mawRx, mawRy, 0, 16)
   if not hitFlash then vg.setFillGradient(nil) end
   vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(2.0); vg.stroke()
+
+  if not hitFlash and (jawOpen or 0.58) > 0.42 then
+    for ring = 1, 3 do
+      local cnt = (ring == 1) and 9 or ((ring == 2) and 7 or 5)
+      local radScale = (ring == 1) and 0.84 or ((ring == 2) and 0.56 or 0.30)
+      local tCol = (ring == 1) and P2.boneLit or ((ring == 2) and P2.boneMid or P2.acidBright)
+      local tw = (ring == 1) and 2.6 or ((ring == 2) and 2.1 or 1.6)
+      local twist = ring * 0.52 + fc * 0.025
+      for t = 1, cnt do
+        local a = (t / cnt) * TAU + twist
+        local bx = throatX + cos(a) * mawRx * radScale
+        local by = sin(a) * mawRy * radScale
+        local ia = a + 0.24
+        local ix = throatX + cos(ia) * mawRx * (radScale * 0.58)
+        local iy = sin(ia) * mawRy * (radScale * 0.58)
+        local px, py = -sin(a) * tw, cos(a) * tw
+        POLY_TRI[1], POLY_TRI[2] = bx + px, by + py
+        POLY_TRI[3], POLY_TRI[4] = bx - px, by - py
+        POLY_TRI[5], POLY_TRI[6] = ix, iy
+        vg.setFillColor(tCol); tracePolyN(POLY_TRI, 6); vg.fill()
+        vg.setStrokeColor(P2.ink); vg.setLineWidth(1.0); vg.stroke()
+      end
+    end
+  end
 
   -- 2. Two lower venomous chelicerae curving tightly inward with tiny dripping venom bead
   for side = -1, 1, 2 do
@@ -1297,8 +1366,10 @@ local function drawPhase2Head(r, jawOpen, m, fc, hitFlash)
   vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(2.4)
   tracePolyN(POLY_HEX, 12); vg.stroke()
 
-  -- 6. SIX Fierce Angled Acid-Gold Eye Slits arranged along the tapered brow edges!
+  -- 6. SIX Fierce Angled Acid-Gold Eye Slits tracking hero direction!
   if not hitFlash then
+    local lkX = eyeLookX or 0.35
+    local lkY = eyeLookY or 0.0
     local eyePairs = {
       { x =  16, y =  11.0, rx = 5.4, ry = 2.4, ang =  0.40 }, -- anterior predatory pair
       { x =   0, y =  18.5, rx = 7.2, ry = 3.0, ang =  0.22 }, -- large main brow pair
@@ -1307,17 +1378,21 @@ local function drawPhase2Head(r, jawOpen, m, fc, hitFlash)
     for side = -1, 1, 2 do
       for pIdx = 1, 3 do
         local ep = eyePairs[pIdx]
+        local eAng = ep.ang * side
+        local eca, esa = cos(eAng), sin(eAng)
+        local elx = lkX * eca + lkY * esa
+        local ely = -lkX * esa + lkY * eca
         vg.push()
         vg.translate(ep.x, ep.y * side)
-        vg.rotate(ep.ang * side)
+        vg.rotate(eAng)
         vg.setFillColor(P2.eyeSocket)
         vg.fillEllipse(0, 0, ep.rx + 2.2, ep.ry + 1.8, 0, 10)
         vg.setFillColor(P2.acidBright, 0.96)
         vg.fillEllipse(0, 0, ep.rx, ep.ry, 0, 10)
         vg.setFillColor(P2.acidCore)
-        vg.fillEllipse(0.6, -0.3 * side, ep.rx * 0.56, ep.ry * 0.48, 0, 8)
+        vg.fillEllipse(elx * ep.rx * 0.24, ely * ep.ry * 0.22, ep.rx * 0.56, ep.ry * 0.48, 0, 8)
         vg.setFillColor(P2.ink)
-        vg.fillEllipse(1.0, 0, 1.0, ep.ry * 0.92, 0, 6)
+        vg.fillEllipse(elx * ep.rx * 0.50, ely * ep.ry * 0.34, 1.15, ep.ry * 0.90, 0, 6)
         vg.pop()
       end
     end
@@ -1326,14 +1401,16 @@ local function drawPhase2Head(r, jawOpen, m, fc, hitFlash)
   vg.pop()
 end
 
-local function drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY)
+local function drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, opts)
+  local o = opts or DEFAULT_BODY_OPTS
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(s.angle)
-  if (flipY or 1) < 0 then vg.scale(1, -1) end
+  local persp = getAltPersp(s)
+  vg.scale(persp, ((flipY or 1) < 0) and -persp or persp)
 
-  if m > 0.12 then drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash) end
-  if m < 0.94 then drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash) end
+  if m > 0.12 then drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, o.eyeLookX, o.eyeLookY) end
+  if m < 0.94 then drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, o.sensoryPulse) end
 
   if isExposed and not hitFlash then
     vg.setStrokeColor(PSTAG.star, 0.85); vg.setLineWidth(1.5)
@@ -1356,7 +1433,8 @@ local function drawTail(s, m, fc, hitFlash, flipY)
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(atan2(-s.ty, -s.tx))
-  if (-(flipY or 1)) < 0 then vg.scale(1, -1) end
+  local persp = getAltPersp(s)
+  vg.scale(persp, (-(flipY or 1) < 0) and -persp or persp)
 
   if m > 0.08 then
     local ext = smoothstep((m - 0.08) / 0.84)
@@ -1463,7 +1541,8 @@ end
 -- ============================================================================
 -- 12. Complete Worm Body Pass (Tail -> Head overlap + Continuous Core Sleeve)
 -- ============================================================================
-local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign)
+local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts)
+  local o = opts or DEFAULT_BODY_OPTS
   local dp = clamp01(deathProg or 0)
   local showP2 = (m > 0.05)
   local flipY = ((faceSign or 1) < 0) and -1 or 1
@@ -1475,24 +1554,23 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
   if showP2 then
     for i = SEG_COUNT, 3, -1 do
       if i <= 11 then
-        local segDeath = clamp01((dp * 1.45) - (i - 1) / SEG_COUNT * 0.48)
-        if segDeath < 0.92 then drawChitinLegPair(segs[i], i, m, fc, hitFlash) end
+        if getSegDeath(dp, i) < 0.92 then drawChitinLegPair(segs[i], i, m, fc, hitFlash) end
       end
     end
-    if dp < 0.68 then drawCobraHood(segs, m, fc, hitFlash) end
+    if getSegDeath(dp, 3) < 0.85 then drawCobraHood(segs, m, fc, hitFlash, o.hoodFlare) end
   end
 
   -- 3. Tail (16) -> Body scutes (15..2) -> Head (1) for crisp natural imbricated overlap!
   for i = SEG_COUNT, 1, -1 do
     local s = segs[i]
-    local segDeath = (dp > 0) and clamp01((dp * 1.45) - (i - 1) / SEG_COUNT * 0.48) or 0
+    local segDeath = getSegDeath(dp, i)
     if segDeath < 0.95 then
       local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
       if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
       if i == SEG_COUNT then
         drawTail(s, m, fc, hitFlash, flipY)
       elseif i == 1 then
-        drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY)
+        drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, o)
       else
         drawBodySegment(s, i, m, fc, hitFlash, isExposed, flipY)
       end
@@ -1704,7 +1782,15 @@ function M.draw(e, frameCount, world)
   end
 
   local function renderWorm()
-    drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign)
+    DRAW_BODY_OPTS.sensoryPulse = e.sensoryPulse or 0
+    local hFlare = e.hoodFlare or 1.0
+    if e.phaseCinematic ~= nil then
+      hFlare = max(hFlare, 1.0 + 0.22 * sin(clamp01(m) * PI))
+    end
+    DRAW_BODY_OPTS.hoodFlare = hFlare
+    DRAW_BODY_OPTS.eyeLookX = (e.eyeLookX ~= nil) and e.eyeLookX or 0.35
+    DRAW_BODY_OPTS.eyeLookY = (e.eyeLookY ~= nil) and e.eyeLookY or 0.0
+    drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, DRAW_BODY_OPTS)
   end
 
   if cCount == 2 then

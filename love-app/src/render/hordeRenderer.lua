@@ -364,8 +364,9 @@ end
 -- CEMETERY earth palette vs DESERT golden sand palette.
 local function drawStalkerSubterraneanFX(e, world, fc, mobAlpha)
   local lg = love.graphics
-  local R = e.radius or 13
-  local isDesert = (world and world.arenaTheme == "DESERT")
+  local scMul = e.scale or 1.0
+  local R = (e.radius or 13) * scMul
+  local isDesert = (world and (world.arenaTheme == "DESERT" or world.arenaTheme == "SANDWORM"))
 
   -- Palette: { fillR, fillG, fillB }, { rimR, rimG, rimB }, { crackR, crackG, crackB }, { dustR, dustG, dustB }
   local fR, fG, fB, rR, rG, rB, cR, cG, cB, dR, dG, dB
@@ -387,7 +388,7 @@ local function drawStalkerSubterraneanFX(e, world, fc, mobAlpha)
     for i = 1, #trail do
       local n = trail[i]
       local a = max(0, min(1, (n.life or 0) / max(1, n.maxLife or 54)))
-      local nr = n.r or R
+      local nr = (n.r or (e.radius or 13)) * scMul
       -- Displaced outer mound clump
       lg.setColor(rR, rG, rB, a * 0.62 * mobAlpha)
       lg.ellipse("fill", n.x, n.y + 1.5, nr * 1.12, nr * 0.62, 10)
@@ -496,7 +497,7 @@ local function drawStalkerSubterraneanFX(e, world, fc, mobAlpha)
     local ca, sa = cos(ang), sin(ang)
 
     -- Short directional ground-tremor aim line (~104px, earthy/amber subtle indicator — NOT red cone!)
-    local lineLen = 104
+    local lineLen = 104 * scMul
     local dashCount = 7
     for s = 0, dashCount - 1 do
       local t0 = s / dashCount
@@ -2201,6 +2202,10 @@ local function drawEnemyDecorAndQueueBatch(e)
       stalkerScaleX, stalkerScaleY = sc, sc
       stalkerOffY = (1 - sc) * 6
     end
+    local scMul = e.scale or 1.0
+    stalkerScaleX = stalkerScaleX * scMul
+    stalkerScaleY = stalkerScaleY * scMul
+    stalkerOffY = stalkerOffY * scMul
   end
 
   if not stalkerHidden then
@@ -2398,7 +2403,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
           local hideStalkerShadow = (e.baseType == "STALKER")
             and (e.stalkerState == "BURROW_SPAWN" or e.stalkerState == "TUNNEL_TELEGRAPH" or e.stalkerState == "TUNNEL_CHASE" or e.dashState == "aim")
           if not hideStalkerShadow then
-            local er = e.radius or 14
+            local er = (e.radius or 14) * ((e.baseType == "STALKER") and (e.scale or 1.0) or 1.0)
             local isFlying = (e.baseType == "BAT" or e.baseType == "NECRO" or e.baseType == "VAMPIRE_GARGOYLE")
             local jumpAlt = max(0, (e.jumpZ or 0) + (((e.baseType == "BLOOD_GARGOYLE" or e.baseType == "VAMPIRE_GARGOYLE") and (e.elevZ or 0) > 0) and e.elevZ or 0))
             local skipAirAo = useSil and (isFlying or (e.elevZ or 0) > 2 or (e.jumpZ or 0) > 2)
@@ -3722,13 +3727,14 @@ function M.drawSilhouetteShadows(world, cam, frameCount, mobAlpha, skewX, flatY,
               local xOff, yOff, _, stretchX, stretchY = enemyDecorators.computeKinematicDeformation(e, kragdorUlt.CFG)
               if t == "STALKER" then
                 local st = e.stalkerState
+                local scMul = e.scale or 1.0
                 if st == "EMERGE_WINDUP" then
                   local wMax = max(1, e.stalkerWindupMax or 36)
                   local p = min(1, max(0, 1 - (e.stalkerTimer or 0) / wMax))
                   local sc = 0.35 + 0.72 * p
                   stretchX = stretchX * sc
                   stretchY = stretchY * sc
-                  yOff = yOff + (1 - p) * 9
+                  yOff = yOff + (1 - p) * 9 * scMul
                 elseif st == "LUNGE" then
                   stretchX = stretchX * 1.24
                   stretchY = stretchY * 0.84
@@ -3736,8 +3742,10 @@ function M.drawSilhouetteShadows(world, cam, frameCount, mobAlpha, skewX, flatY,
                   local sc = max(0.15, min(1, (e.stalkerTimer or 0) / max(1, e.stalkerBurrowDownMax or 24)))
                   stretchX = stretchX * sc
                   stretchY = stretchY * sc
-                  yOff = yOff + (1 - sc) * 6
+                  yOff = yOff + (1 - sc) * 6 * scMul
                 end
+                stretchX = stretchX * scMul
+                stretchY = stretchY * scMul
               end
 
               local entityAlpha = emergeAlpha * mobAlpha

@@ -75,6 +75,7 @@ local CRATER_SLOT = {
   x = 0, y = 0, rx = 78, ry = 31, pocketBot = 200,
   lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0},
 }
+local INTRO_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
 
 -- 10 deterministic sandstone boulders blasted upward in Act 2
 local BREACH_BOULDERS = {
@@ -418,8 +419,9 @@ function M.draw(e, fc)
   end
 
   -- 3. Worm body clipped cleanly beneath the crater front lip (zero bleed!)
+  INTRO_BODY_OPTS.sensoryPulse = (act == 3) and ((p >= 0.64) and 0.95 or 0.65) or ((act == 2) and 0.45 or 0.15)
   local function renderIntroWorm()
-    BODY_PARTS.drawWormBody(INTRO_SEGS, 0.0, jawOpen, fCount, false, false, 0.0, faceSign)
+    BODY_PARTS.drawWormBody(INTRO_SEGS, 0.0, jawOpen, fCount, false, false, 0.0, faceSign, INTRO_BODY_OPTS)
   end
 
   if useClip and craterOpen > 0.02 then

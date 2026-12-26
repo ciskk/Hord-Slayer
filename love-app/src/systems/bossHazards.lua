@@ -60,6 +60,8 @@ function M.addTelegraph(world, opts)
     y = opts.y or 0,
     originX = opts.originX or opts.x or 0,
     originY = opts.originY or opts.y or 0,
+    startX = opts.startX,
+    startY = opts.startY,
     radius = opts.radius or 60,
     length = opts.length or 320,
     width = opts.width or 68,
@@ -106,6 +108,7 @@ function M.addBossProjectile(world, opts)
     isReturning = false,
     speed = opts.speed,
     turnRate = opts.turnRate,
+    spinSpeed = opts.spinSpeed,
     owner = opts.owner,
     startX = opts.startX or opts.x or 0,
     startY = opts.startY or opts.y or 0,
@@ -404,7 +407,13 @@ function M.update(world, player, dt60, combat, audioMod, cam)
   for i = #bps, 1, -1 do
     local bp = bps[i]
     bp.life = bp.life - dt60
-    bp.angle = (bp.angle or 0) + 0.3 * dt60
+    if bp.type == "BILE_SHARD" then
+      bp.angle = atan2(bp.vy or 0, bp.vx or 1)
+    elseif bp.type == "SANDSTONE_SHARD" then
+      bp.angle = (bp.angle or 0) + (bp.spinSpeed or 0.14) * dt60
+    else
+      bp.angle = (bp.angle or 0) + 0.3 * dt60
+    end
 
     if bp.type == "BILE_LOB" then
       local u = min(1, max(0, 1 - bp.life / max(1, bp.maxLife or 40)))
@@ -465,15 +474,21 @@ function M.update(world, player, dt60, combat, audioMod, cam)
       bp.x = bp.x + (bp.vx or 0) * dt60
       bp.y = bp.y + (bp.vy or 0) * dt60
 
-      if (player.bossIFrames or 0) <= 0 then
+      if (player.bossIFrames or 0) <= 0 and (player.invisTimer or 0) <= 0 and not player.isPhasing then
         local dx = player.x - bp.x
         local dy = player.y - bp.y
         local rSum = (player.radius or 14) + (bp.radius or 20)
         if dx * dx + dy * dy < rSum * rSum then
-          M.applyHazardDamage(world, player, bp.damage, { source = bp.type or "BOSS_PROJ", bossIFrames = 18, audioMod = audioMod, cam = cam }, combat)
+          local dealt = M.applyHazardDamage(world, player, bp.damage, { source = bp.type or "BOSS_PROJ", attacker = bp.owner, bossIFrames = 18, audioMod = audioMod, cam = cam }, combat)
           if bp.type == "MONOLITH_ORB" then
             combat.addHitParticles(world, bp.x, bp.y, "#f39c12", 10)
             if audioMod and audioMod.play then audioMod.play("fire_hit") end
+            bp.life = 0
+          elseif (bp.type == "SANDSTONE_SHARD" or bp.type == "BILE_SHARD") and (dealt > 0 or (player.iFrames or 0) <= 0) then
+            local pCol = (bp.type == "BILE_SHARD") and "#c8f560" or "#d4a656"
+            local sfx = (bp.type == "BILE_SHARD") and "acid" or "altar_stone_thud"
+            combat.addHitParticles(world, bp.x, bp.y, pCol, 6)
+            if audioMod and audioMod.play then audioMod.play(sfx, 0.60, { pitch = 1.12 }) end
             bp.life = 0
           end
         end

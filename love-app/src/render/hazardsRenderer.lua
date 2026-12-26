@@ -12,6 +12,7 @@ local M = {}
 
 local cos = math.cos
 local sin = math.sin
+local sqrt = math.sqrt
 local atan2 = math.atan2
 local abs = math.abs
 local max = math.max
@@ -84,6 +85,13 @@ local SAND_COIL_LANE_STOPS = vg.compileStops({
   { 0.16, "rgba(110, 71, 36, 0.34)" },
   { 0.78, "rgba(189, 141, 79, 0.30)" },
   { 1.0, "rgba(232, 197, 136, 0)" },
+})
+local SAND_LEAP_CORRIDOR_STOPS = vg.compileStops({
+  { 0.0, "rgba(110, 71, 36, 0.04)" },
+  { 0.14, "rgba(110, 71, 36, 0.30)" },
+  { 0.72, "rgba(189, 141, 79, 0.34)" },
+  { 0.92, "rgba(232, 197, 136, 0.24)" },
+  { 1.0, "rgba(232, 197, 136, 0.0)" },
 })
 local APOPHIS_BILE_HALO_STOPS = vg.compileStops({
   { 0.0, "rgba(247, 255, 207, 0.78)" },
@@ -1169,6 +1177,62 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         vg.setStrokeColor(hotCol, 0.82)
         vg.setLineWidth(p > 0.85 and 3.0 or 1.8)
         strokeCleanEllipse(cx, cy, cRx, cRy, 24)
+
+        -- Four converging triangular fang marks pointing inward when sand boil locks
+        local fangAlpha = 0.28 + 0.72 * lockP
+        local baseDist = r * (1.05 - lockP * 0.20)
+        local tipDist = r * (0.62 - lockP * 0.30)
+        local spread = 0.14 + 0.04 * lockP
+        local bevelCol = isP2 and "#d9f58a" or "#efe2c4"
+        for k = 0, 3 do
+          local a = (k * 0.5 + 0.25) * PI
+          local aL, aR = a - spread, a + spread
+          local b1x, b1y = cx + cos(aL) * baseDist, cy + sin(aL) * baseDist * 0.72
+          local b2x, b2y = cx + cos(aR) * baseDist, cy + sin(aR) * baseDist * 0.72
+          local ftx, fty = cx + cos(a) * tipDist, cy + sin(a) * tipDist * 0.72
+
+          -- Layer 1: cast sand shadow
+          vg.setFillColor("#140b07", 0.44 * fangAlpha)
+          vg.beginPath()
+          vg.moveTo(b1x, b1y + 3)
+          vg.lineTo(ftx, fty + 3)
+          vg.lineTo(b2x, b2y + 3)
+          vg.closePath()
+          vg.fill()
+
+          -- Layer 2: dark gothic-ink fang silhouette
+          vg.setFillColor("#1d0f08", 0.86 * fangAlpha)
+          vg.setStrokeColor("#140b07", 0.94 * fangAlpha)
+          vg.setLineWidth(1.8)
+          vg.beginPath()
+          vg.moveTo(b1x, b1y)
+          vg.lineTo(ftx, fty)
+          vg.lineTo(b2x, b2y)
+          vg.closePath()
+          vg.fill()
+          vg.stroke()
+
+          -- Layer 3: narrow ivory/acid bevel & sharp tip highlight
+          local m1x, m1y = b1x + (b2x - b1x) * 0.28, b1y + (b2y - b1y) * 0.28
+          local m2x, m2y = b1x + (b2x - b1x) * 0.62, b1y + (b2y - b1y) * 0.62
+          vg.setFillColor(bevelCol, 0.74 * fangAlpha)
+          vg.beginPath()
+          vg.moveTo(m1x, m1y)
+          vg.lineTo(ftx, fty)
+          vg.lineTo(m2x, m2y)
+          vg.closePath()
+          vg.fill()
+
+          local h1x, h1y = ftx + (m1x - ftx) * 0.36, fty + (m1y - fty) * 0.36
+          local h2x, h2y = ftx + (m2x - ftx) * 0.36, fty + (m2y - fty) * 0.36
+          vg.setFillColor(hotCol, 0.88 * fangAlpha)
+          vg.beginPath()
+          vg.moveTo(h1x, h1y)
+          vg.lineTo(ftx, fty)
+          vg.lineTo(h2x, h2y)
+          vg.closePath()
+          vg.fill()
+        end
       end
 
       -- 5. Eight boiling sand grains/clods popping upward
@@ -1193,6 +1257,96 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       vg.push()
       vg.setIdentity()
       vg.mulAlpha(aMul)
+
+      -- SANDWORM_LEAP_CORRIDOR (width = 68px) linking jump origin to landing zone
+      if tel.startX ~= nil and tel.startY ~= nil then
+        local sx, sy = tel.startX, tel.startY
+        local dxC, dyC = tx - sx, ty - sy
+        local cLen = sqrt(dxC * dxC + dyC * dyC)
+        if cLen > 36 then
+          local cAng = atan2(dyC, dxC)
+          local hw = 34
+          local ribLen = max(24, cLen - r * 0.42)
+          local segsC = 8
+          vg.push()
+          vg.translate(sx, sy)
+          vg.rotate(cAng)
+
+          -- Trembling sand ribbon polygon (closed, wavy edges)
+          useLinGrad(0, 0, ribLen, 0, SAND_LEAP_CORRIDOR_STOPS)
+          vg.beginPath()
+          for si = 0, segsC do
+            local px = (si / segsC) * ribLen
+            local py = -hw + sin(fc * 0.22 + si * 1.3) * 2.2
+            if si == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+          end
+          for si = segsC, 0, -1 do
+            local px = (si / segsC) * ribLen
+            local py = hw + sin(fc * 0.22 + si * 1.3 + 2.1) * 2.2
+            vg.lineTo(px, py)
+          end
+          vg.closePath()
+          vg.fill()
+          vg.setFillGradient(nil)
+
+          -- Outer dark seismic rails
+          vg.setStrokeColor("#241208", 0.50)
+          vg.setLineWidth(1.8)
+          vg.beginPath()
+          for si = 0, segsC do
+            local px = (si / segsC) * ribLen
+            local py = -hw + sin(fc * 0.22 + si * 1.3) * 2.2
+            if si == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+          end
+          for si = 0, segsC do
+            local px = (si / segsC) * ribLen
+            local py = hw + sin(fc * 0.22 + si * 1.3 + 2.1) * 2.2
+            if si == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+          end
+          vg.stroke()
+
+          -- Inner dashed sand/acid guide rails
+          vg.setStrokeColor(isP2 and "#c8f560" or "#e8c588", 0.36 + 0.30 * p)
+          vg.setLineWidth(1.2)
+          vg.setLineDash(DASH_SAND_RING)
+          vg.beginPath()
+          vg.moveTo(6, -(hw - 3)); vg.lineTo(ribLen - 4, -(hw - 3))
+          vg.moveTo(6, (hw - 3));  vg.lineTo(ribLen - 4, (hw - 3))
+          vg.stroke()
+          vg.setLineDash(nil)
+
+          -- Sliding dune directional chevrons along corridor axis
+          local chevCnt = max(2, min(5, floor(ribLen / 68)))
+          local chevCol = isP2 and "#c8f560" or "#f0d5a0"
+          for ci = 1, chevCnt do
+            local u = ((fc * 0.020 + (ci - 1) / chevCnt) % 1)
+            local fade = sin(u * PI)
+            local cxC = u * ribLen
+            vg.setStrokeColor("#1c0f08", 0.52 * fade)
+            vg.setLineWidth(3.0)
+            vg.beginPath()
+            vg.moveTo(cxC - 10, -13); vg.lineTo(cxC + 7, 0); vg.lineTo(cxC - 10, 13)
+            vg.stroke()
+            vg.setStrokeColor(chevCol, (0.48 + 0.38 * p) * fade)
+            vg.setLineWidth(1.6)
+            vg.beginPath()
+            vg.moveTo(cxC - 10, -13); vg.lineTo(cxC + 7, 0); vg.lineTo(cxC - 10, 13)
+            vg.stroke()
+          end
+
+          -- Six trembling edge sand grains
+          for g = 1, 6 do
+            local u = (g - 0.5) / 6
+            local side = (g % 2 == 0) and 1 or -1
+            local gx = u * ribLen + sin(fc * 0.35 + g * 1.9) * 2.0
+            local gy = side * (hw - 4 + cos(fc * 0.28 + g * 2.3) * 3.0)
+            vg.setFillColor((g % 2 == 0) and "#f0d5a0" or "#82643d", 0.72)
+            vg.fillCircle(gx, gy, (g % 2 == 0) and 2.2 or 1.6, 6)
+          end
+
+          vg.pop()
+        end
+      end
 
       -- Growing dark shadow of plunging leviathan
       local shScale = 0.28 + 0.72 * p
@@ -1919,6 +2073,14 @@ function M.drawGroundHazards(world, frameCount, cam)
           local shS = max(0.45, 1.0 - (bp.arcZ or 0) / 180)
           vg.setFillColor(0.08, 0.04, 0.02, 0.38 * shS)
           vg.fillEllipse(bp.x, bp.y + 4, 12 * shS, 7 * shS, 0, 12)
+        elseif bp and bp.type == "SANDSTONE_SHARD" then
+          local sr = bp.radius or 8.5
+          vg.setFillColor(0.08, 0.04, 0.02, 0.34)
+          vg.fillEllipse(bp.x, bp.y + 6, sr * 0.95, sr * 0.46, 0, 10)
+        elseif bp and bp.type == "BILE_SHARD" then
+          local br = bp.radius or 7.5
+          vg.setFillColor(0.08, 0.04, 0.02, 0.30)
+          vg.fillEllipse(bp.x, bp.y + 6, br * 1.05, br * 0.42, 0, 10)
         end
       end
       vg.pop()
@@ -2372,6 +2534,88 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.fillEllipse(gr * 0.28, 0, gr * 0.72, gr * 0.28, 0, 10)
         vg.setFillColor("#f7ffcf")
         vg.fillEllipse(gr * 0.56, -gr * 0.12, gr * 0.36, gr * 0.10, -0.18, 8)
+        vg.pop()
+      elseif bp.type == "SANDSTONE_SHARD" then
+        local sr = bp.radius or 8.5
+        local sang = bp.angle or 0
+        vg.push()
+        vg.setAlpha(projAlpha)
+        vg.translate(bp.x, bp.y)
+        vg.rotate(sang)
+        -- Faceted 5-vertex sandstone splinter with Gothic-Ink outline
+        vg.setFillColor("#a87842")
+        vg.setStrokeColor("#140b07")
+        vg.setLineWidth(1.8)
+        vg.beginPath()
+        vg.moveTo(sr * 1.42, 0)
+        vg.lineTo(sr * 0.34, -sr * 0.78)
+        vg.lineTo(-sr * 0.96, -sr * 0.46)
+        vg.lineTo(-sr * 1.12, sr * 0.36)
+        vg.lineTo(sr * 0.18, sr * 0.72)
+        vg.closePath()
+        vg.fill()
+        vg.stroke()
+        -- Upper lit bevel
+        vg.setFillColor("#ebd09b", 0.90)
+        vg.beginPath()
+        vg.moveTo(sr * 1.36, -sr * 0.02)
+        vg.lineTo(sr * 0.34, -sr * 0.74)
+        vg.lineTo(-sr * 0.88, -sr * 0.42)
+        vg.lineTo(sr * 0.06, -sr * 0.10)
+        vg.closePath()
+        vg.fill()
+        -- Lower shaded facet
+        vg.setFillColor("#5a391b", 0.74)
+        vg.beginPath()
+        vg.moveTo(sr * 1.24, sr * 0.06)
+        vg.lineTo(sr * 0.18, sr * 0.68)
+        vg.lineTo(-sr * 1.04, sr * 0.34)
+        vg.lineTo(-sr * 0.08, sr * 0.08)
+        vg.closePath()
+        vg.fill()
+        -- Central fracture crease
+        vg.setStrokeColor("#241208", 0.85)
+        vg.setLineWidth(1.0)
+        vg.beginPath()
+        vg.moveTo(-sr * 0.55, -sr * 0.12)
+        vg.lineTo(sr * 0.12, sr * 0.04)
+        vg.lineTo(sr * 0.62, -sr * 0.16)
+        vg.stroke()
+        vg.pop()
+      elseif bp.type == "BILE_SHARD" then
+        local br = bp.radius or 7.5
+        local bang = bp.angle or atan2(bp.vy or 0, bp.vx or 1)
+        vg.push()
+        vg.setAlpha(projAlpha)
+        vg.translate(bp.x, bp.y)
+        vg.rotate(bang)
+        -- Thin tapered bile wake + single droplet (no plastic radial halo)
+        vg.setFillColor("#6ca81d", 0.38)
+        vg.beginPath()
+        vg.moveTo(-br * 0.55, -br * 0.28)
+        vg.lineTo(-br * 2.35, 0)
+        vg.lineTo(-br * 0.55, br * 0.28)
+        vg.closePath()
+        vg.fill()
+        vg.setFillColor("#8ec92c", 0.84)
+        vg.fillCircle(-br * 1.65, 0, br * 0.19, 6)
+        -- Elongated venom dart/drop silhouette
+        vg.setFillColor("#4d8212")
+        vg.setStrokeColor("#111c05")
+        vg.setLineWidth(1.6)
+        vg.beginPath()
+        vg.moveTo(br * 1.55, 0)
+        vg.quadraticCurveTo(br * 0.62, -br * 0.62, -br * 0.38, -br * 0.42)
+        vg.quadraticCurveTo(-br * 1.12, 0, -br * 0.38, br * 0.42)
+        vg.quadraticCurveTo(br * 0.62, br * 0.62, br * 1.55, 0)
+        vg.closePath()
+        vg.fill()
+        vg.stroke()
+        -- Acid-gold core & crisp wet glint
+        vg.setFillColor("#c8f560", 0.96)
+        vg.fillEllipse(br * 0.20, 0, br * 0.82, br * 0.34, 0, 10)
+        vg.setFillColor("#f7ffcf", 0.94)
+        vg.fillEllipse(br * 0.48, -br * 0.10, br * 0.42, br * 0.13, -0.16, 8)
         vg.pop()
       else
         local r = bp.radius or 14

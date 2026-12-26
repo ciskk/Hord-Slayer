@@ -886,6 +886,7 @@ function qa.setupParityScene(scene, deps)
     boss.isTargetable = true; boss.isSubmerged = false; boss.phase = 1; boss.morphProgress = 0.0; boss.jawOpen = 0.90
     boss.hp = floor(boss.maxHp * 0.78)
     boss.x, boss.y, boss.facing = 68, 14, -1
+    boss.sensoryPulse = 0.88
     boss.titleTimer = 0
     boss.craterA.open = 0; boss.craterA.targetOpen = 0
     boss.craterB.open = 0; boss.craterB.targetOpen = 0
@@ -931,14 +932,15 @@ function qa.setupParityScene(scene, deps)
     boss.phase = 2; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.morphProgress = 1.0
     boss.hp = floor(boss.maxHp * 0.42)
     boss.actionState = "DUNE_LEAP"; boss.actionTimer = 10; boss.maxActionTimer = 46
-    boss.isTargetable = false; boss.isSubmerged = false; boss.jawOpen = 0.0; boss.titleTimer = 0
+    boss.isTargetable = true; boss.isSubmerged = false; boss.jawOpen = 0.0; boss.titleTimer = 0
     boss.leapStartX, boss.leapStartY = -162, 162
     boss.leapLandX, boss.leapLandY = 162, 162
     boss.craterA = { x = -162, y = 180, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 }
     boss.craterB = { x =  162, y = 180, rx = 70, ry = 29, open = 1.0, targetOpen = 1.0 }
     apophisMod.applyLeapArcPose(boss, boss.leapStartX, boss.leapStartY, boss.leapLandX, boss.leapLandY, 0.86, 112)
     bossHazards.addTelegraph(world, {
-      type = "SAND_LEAP_LAND", x = boss.leapLandX, y = boss.leapLandY + 10, radius = 104,
+      type = "SAND_LEAP_LAND", startX = boss.leapStartX, startY = boss.leapStartY + 10,
+      x = boss.leapLandX, y = boss.leapLandY + 10, radius = 104,
       timer = 10, maxTimer = 74, damage = 0, boss = boss, followBoss = false, isPhase2 = true, morph = 1.0,
     })
     bossHazards.addShockwave(world, { x = boss.leapLandX, y = boss.leapLandY + 14, radius = 78, maxRadius = 270, speed = 0.01, damage = 0, color = "#e8c588", aspectY = 0.58 })
@@ -981,15 +983,36 @@ function qa.setupParityScene(scene, deps)
       progress = 0.56, breakProgress = 0.64,
       isPhase2 = false, windup = false,
     }
-    -- Two juvenile STALKER brood spawns exposed around the funnel
+    -- Two juvenile STALKER brood spawns (scale 0.85): 1 EXPOSED + 1 EMERGE_WINDUP w/ golden sand trail
     for k, pos in ipairs({ { -118, -56 }, { 88, 122 } }) do
       local br = spawner.spawnEnemy(world, worldMod, "STALKER", pos[1], pos[2], { hpMult = 0.45 })
       if br then
-        br.isApophisBrood = true; br.xp = 0; br.ownerBoss = boss
-        br.stalkerState = "EXPOSED"; br.stalkerTimer = 150; br.dashState = "chase"; br.isTargetable = true
+        br.isApophisBrood = true; br.scale = 0.85; br.xp = 0; br.ownerBoss = boss
         br.facing = (pos[1] < 0) and 1 or -1
+        if k == 1 then
+          br.stalkerState = "EXPOSED"; br.stalkerTimer = 150; br.dashState = "chase"; br.isTargetable = true
+        else
+          br.stalkerState = "EMERGE_WINDUP"; br.stalkerTimer = 14; br.stalkerWindupMax = 36
+          br.dashState = "aim"; br.dashAngle = -2.4; br.isTargetable = false
+          br.burrowTrail = {
+            { x = 150, y = 166, r = 12, ang = -2.4, life = 34, maxLife = 54 },
+            { x = 132, y = 153, r = 13, ang = -2.4, life = 40, maxLife = 54 },
+            { x = 114, y = 140, r = 13, ang = -2.4, life = 46, maxLife = 54 },
+            { x = 98,  y = 129, r = 14, ang = -2.4, life = 52, maxLife = 54 },
+          }
+        end
       end
     end
+    -- Spiral SANDSTONE_SHARD + BILE_SHARD radiating around the quicksand maw
+    world.bossProjectiles = {
+      { type = "SANDSTONE_SHARD", x = 118, y = -26, vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 0.4,  spinSpeed = 0.14, color = "#d4a656", owner = boss },
+      { type = "SANDSTONE_SHARD", x = 14,  y = -88, vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 1.6,  spinSpeed = 0.14, color = "#d4a656", owner = boss },
+      { type = "SANDSTONE_SHARD", x = -48, y = 112, vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 2.8,  spinSpeed = 0.14, color = "#d4a656", owner = boss },
+      { type = "SANDSTONE_SHARD", x = 156, y = 78,  vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 4.1,  spinSpeed = 0.14, color = "#d4a656", owner = boss },
+      { type = "BILE_SHARD",      x = -34, y = -18, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 140, angle = -2.6, color = "#c8f560", isPhase2 = true, owner = boss },
+      { type = "BILE_SHARD",      x = 126, y = 24,  vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 140, angle = 0.0,  color = "#c8f560", isPhase2 = true, owner = boss },
+      { type = "BILE_SHARD",      x = 32,  y = 116, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 140, angle = 1.7,  color = "#c8f560", isPhase2 = true, owner = boss },
+    }
     barks.clear(world)
     world.grid:rebuild(world.enemies)
     world.seconds = 160; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 230
@@ -1011,20 +1034,35 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.38)
     boss.x, boss.y, boss.facing = 68, 92, -1
     boss.actionState = "CATACLYSM_BREACH_STRIKE"; boss.actionTimer = 14; boss.maxActionTimer = 26
-    boss.isTargetable = true; boss.isSubmerged = false; boss.jawOpen = 0.94; boss.titleTimer = 0
+    boss.isTargetable = true; boss.isSubmerged = false; boss.jawOpen = 0.94; boss.hoodFlare = 1.22; boss.titleTimer = 0
     boss.isCataclysmActive = true
     boss.desertCataclysm = {
-      active = true, cx = 0, cy = 84, radius = 320,
+      active = true, cx = 0, cy = 84, radius = 400,
       alpha = 1.0, stormPhase = 0.8, tickTimer = 0, isPhase2 = true,
     }
     boss.craterA = { x = boss.x, y = boss.y + 42, rx = 76, ry = 30, open = 1.0, targetOpen = 1.0 }
     boss.craterB = { x = boss.x, y = boss.y + 42, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0 }
     apophisRenderer.buildPoseChain(boss.segments, "breach_upright", { x = boss.x, y = boss.y - 26, facing = -1, phase = 0.25 })
+    do
+      local hs = boss.segments and boss.segments[1]
+      local dxE = p.x - ((hs and hs.sx) or boss.x)
+      local dyE = p.y - ((hs and hs.sy) or boss.y)
+      local dE = math.max(1, math.sqrt(dxE * dxE + dyE * dyE))
+      local angE = (hs and hs.angle) or math.pi
+      local caE, saE = math.cos(angE), math.sin(angE)
+      boss.eyeLookX = math.max(-1, math.min(1, (dxE * caE + dyE * saE) / dE))
+      boss.eyeLookY = math.max(-1, math.min(1, -(-dxE * saE + dyE * caE) / dE))
+    end
     bossHazards.addTelegraph(world, {
-      type = "SAND_BOIL_BREACH", x = -72, y = 104, radius = 84,
+      type = "SAND_BOIL_BREACH", x = -72, y = 104, radius = 94,
       timer = 12, maxTimer = 38, lockFraction = 0.52, locked = true,
       damage = 0, boss = boss, followBoss = false, isPhase2 = true, morph = 1.0,
     })
+    world.bossProjectiles = {
+      { type = "BILE_SHARD", x = 14,  y = 48,  vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 135, angle = -2.4, color = "#c8f560", isPhase2 = true, owner = boss },
+      { type = "BILE_SHARD", x = 144, y = 114, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 135, angle = 0.3,  color = "#c8f560", isPhase2 = true, owner = boss },
+      { type = "BILE_SHARD", x = 44,  y = 174, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 135, angle = 1.9,  color = "#c8f560", isPhase2 = true, owner = boss },
+    }
     world.acidPuddles = {
       { x = -8, y = 166, radius = 44, life = 220, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 13, tickTimer = 0, owner = boss },
       { x = 146, y = 54, radius = 46, life = 230, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 13, tickTimer = 0, owner = boss },
@@ -1048,10 +1086,10 @@ function qa.setupParityScene(scene, deps)
     world.bossMode = true; world.bossIndex = 2
     boss.phase = 2; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.morphProgress = 1.0
     boss.hp = 0; boss.actionState = "DEATH_COLLAPSE"; boss.isTargetable = false; boss.isSubmerged = false
-    boss.deathMaxTimer = 105; boss.deathTimer = 58; boss.deathProgress = 0.45; boss.defeatProgress = 0.45
+    boss.deathMaxTimer = 105; boss.deathTimer = 43; boss.deathProgress = 0.59; boss.defeatProgress = 0.59; boss.deathCascadeSeg = 8
     boss.x, boss.y, boss.facing = 36, 36, -1
-    boss.jawOpen = 0.62; boss.titleTimer = 0
-    boss.craterA.open = 0; boss.craterA.targetOpen = 0
+    boss.jawOpen = 0.56; boss.hoodFlare = 1.08; boss.titleTimer = 0
+    boss.craterA = { x = boss.x, y = boss.y + 22, rx = 74, ry = 30, open = 0.85, targetOpen = 0.85 }
     boss.craterB.open = 0; boss.craterB.targetOpen = 0
     apophisMod.seedBodyBehindHead(boss, 14)
     for i = 1, 16 do
@@ -1113,7 +1151,7 @@ function qa.setupParityScene(scene, deps)
     world.bossMode = true; world.bossIndex = 2
     boss.x, boss.y, boss.facing = 36, 16, -1
     boss.actionState = "CHASE"; boss.phase = 1; boss.hp = floor(boss.maxHp * 0.46)
-    boss.isTargetable = true; boss.isSubmerged = false; boss.titleTimer = 0; boss.jawOpen = 0.85
+    boss.isTargetable = true; boss.isSubmerged = false; boss.titleTimer = 0; boss.jawOpen = 0.85; boss.hoodFlare = 1.20
     boss.morphProgress = 0.55; boss.transformationProgress = 0.55
     boss.craterA.open = 0; boss.craterA.targetOpen = 0; boss.craterB.open = 0; boss.craterB.targetOpen = 0
     apophisMod.seedBodyBehindHead(boss, 34)
@@ -3307,7 +3345,7 @@ function qa.stepParityScript(scene, frame, deps)
         local apophisMod = require("src.entities.bosses.apophis")
         b.actionState = "ACID_BILE_BARRAGE"; b.actionTimer = 28; b.maxActionTimer = 38
         b.bileShotCd = 99; b.bileFired = 5
-        b.x = 68; b.y = 14; b.facing = -1; b.jawOpen = 0.90; b.morphProgress = 0.0
+        b.x = 68; b.y = 14; b.facing = -1; b.jawOpen = 0.90; b.morphProgress = 0.0; b.sensoryPulse = 0.88
         b.hp = math.floor(b.maxHp * 0.78); b.titleTimer = 0
         b.craterA.open = 0; b.craterA.targetOpen = 0
         b.craterB.open = 0; b.craterB.targetOpen = 0
@@ -3336,14 +3374,16 @@ function qa.stepParityScript(scene, frame, deps)
         b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
         b.hp = math.floor(b.maxHp * 0.42); b.titleTimer = 0
         b.actionState = "DUNE_LEAP"; b.actionTimer = 10; b.maxActionTimer = 46
-        b.isTargetable = false; b.isSubmerged = false; b.jawOpen = 0.0
+        b.isTargetable = true; b.isSubmerged = false; b.jawOpen = 0.0
         b.leapStartX, b.leapStartY = -162, 162; b.leapLandX, b.leapLandY = 162, 162
         b.craterA.x = -162; b.craterA.y = 180; b.craterA.rx = 68; b.craterA.ry = 28; b.craterA.open = 1.0; b.craterA.targetOpen = 1.0
         b.craterB.x =  162; b.craterB.y = 180; b.craterB.rx = 70; b.craterB.ry = 29; b.craterB.open = 1.0; b.craterB.targetOpen = 1.0
         apophisMod.applyLeapArcPose(b, b.leapStartX, b.leapStartY, b.leapLandX, b.leapLandY, 0.86, 112)
       end
       for _, tel in ipairs(world.bossTelegraphs or {}) do
-        if tel.type == "SAND_LEAP_LAND" then tel.timer = 10 end
+        if tel.type == "SAND_LEAP_LAND" then
+          tel.timer = 10; tel.startX = -162; tel.startY = 172
+        end
       end
       if world.bossShockwaves then
         if world.bossShockwaves[1] then world.bossShockwaves[1].radius = 78 end
@@ -3379,7 +3419,31 @@ function qa.stepParityScript(scene, frame, deps)
       end
       for _, en in ipairs(world.enemies or {}) do
         if en and en.isApophisBrood and not en.dead then
-          en.stalkerState = "EXPOSED"; en.stalkerTimer = 150; en.dashState = "chase"; en.isTargetable = true
+          en.scale = 0.85
+          if en.x < 0 then
+            en.stalkerState = "EXPOSED"; en.stalkerTimer = 150; en.dashState = "chase"; en.isTargetable = true
+          else
+            en.stalkerState = "EMERGE_WINDUP"; en.stalkerTimer = 14; en.stalkerWindupMax = 36
+            en.dashState = "aim"; en.dashAngle = -2.4; en.isTargetable = false
+            en.x = 88; en.y = 122
+            if en.burrowTrail then
+              for ti = 1, #en.burrowTrail do
+                en.burrowTrail[ti].life = 30 + ti * 5
+              end
+            end
+          end
+        end
+      end
+      if world.bossProjectiles then
+        local qsPos = {
+          { 118, -26 }, { 14, -88 }, { -48, 112 }, { 156, 78 },
+          { -34, -18 }, { 126, 24 }, { 32, 116 },
+        }
+        for pi = 1, #qsPos do
+          local bp = world.bossProjectiles[pi]
+          if bp then
+            bp.x = qsPos[pi][1]; bp.y = qsPos[pi][2]; bp.life = 120
+          end
         end
       end
     end
@@ -3398,18 +3462,37 @@ function qa.stepParityScript(scene, frame, deps)
         b.hp = math.floor(b.maxHp * 0.38); b.titleTimer = 0
         b.x = 68; b.y = 92; b.facing = -1
         b.actionState = "CATACLYSM_BREACH_STRIKE"; b.actionTimer = 14; b.maxActionTimer = 26
-        b.isTargetable = true; b.isSubmerged = false; b.jawOpen = 0.94
+        b.isTargetable = true; b.isSubmerged = false; b.jawOpen = 0.94; b.hoodFlare = 1.22
         b.isCataclysmActive = true
         b.desertCataclysm = {
-          active = true, cx = 0, cy = 84, radius = 320,
+          active = true, cx = 0, cy = 84, radius = 400,
           alpha = 1.0, stormPhase = 0.8 + frame * 0.03, tickTimer = 0, isPhase2 = true,
         }
         b.craterA.x = b.x; b.craterA.y = b.y + 42; b.craterA.rx = 76; b.craterA.ry = 30; b.craterA.open = 1.0; b.craterA.targetOpen = 1.0
         b.craterB.open = 0.0; b.craterB.targetOpen = 0.0
         apophisRenderer.buildPoseChain(b.segments, "breach_upright", { x = b.x, y = b.y - 26, facing = -1, phase = 0.25 })
+        do
+          local hs = b.segments and b.segments[1]
+          local dxE = (p and p.x or -82) - ((hs and hs.sx) or b.x)
+          local dyE = (p and p.y or 74) - ((hs and hs.sy) or b.y)
+          local dE = math.max(1, math.sqrt(dxE * dxE + dyE * dyE))
+          local angE = (hs and hs.angle) or math.pi
+          local caE, saE = math.cos(angE), math.sin(angE)
+          b.eyeLookX = math.max(-1, math.min(1, (dxE * caE + dyE * saE) / dE))
+          b.eyeLookY = math.max(-1, math.min(1, -(-dxE * saE + dyE * caE) / dE))
+        end
       end
       for _, tel in ipairs(world.bossTelegraphs or {}) do
-        if tel.type == "SAND_BOIL_BREACH" then tel.timer = 12; tel.locked = true end
+        if tel.type == "SAND_BOIL_BREACH" then tel.timer = 12; tel.locked = true; tel.radius = 94 end
+      end
+      if world.bossProjectiles then
+        local catPos = { { 14, 48, -2.4 }, { 144, 114, 0.3 }, { 44, 174, 1.9 } }
+        for pi = 1, #catPos do
+          local bp = world.bossProjectiles[pi]
+          if bp then
+            bp.x = catPos[pi][1]; bp.y = catPos[pi][2]; bp.angle = catPos[pi][3]; bp.life = 120
+          end
+        end
       end
       for _, pud in ipairs(world.acidPuddles or {}) do pud.life = 230 end
     end
@@ -3426,9 +3509,10 @@ function qa.stepParityScript(scene, frame, deps)
         local apophisMod = require("src.entities.bosses.apophis")
         b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
         b.hp = 0; b.actionState = "DEATH_COLLAPSE"; b.isTargetable = false; b.isSubmerged = false
-        b.deathMaxTimer = 105; b.deathTimer = 58; b.deathProgress = 0.45; b.defeatProgress = 0.45
-        b.x = 36; b.y = 36; b.facing = -1; b.jawOpen = 0.62; b.titleTimer = 0
-        b.craterA.open = 0; b.craterA.targetOpen = 0; b.craterB.open = 0; b.craterB.targetOpen = 0
+        b.deathMaxTimer = 105; b.deathTimer = 43; b.deathProgress = 0.59; b.defeatProgress = 0.59; b.deathCascadeSeg = 8
+        b.x = 36; b.y = 36; b.facing = -1; b.jawOpen = 0.56; b.hoodFlare = 1.08; b.titleTimer = 0
+        b.craterA.x = b.x; b.craterA.y = b.y + 22; b.craterA.rx = 74; b.craterA.ry = 30; b.craterA.open = 0.85; b.craterA.targetOpen = 0.85
+        b.craterB.open = 0; b.craterB.targetOpen = 0
         apophisMod.seedBodyBehindHead(b, 14)
         for i = 1, 16 do
           local s = b.segments and b.segments[i]
@@ -3469,7 +3553,7 @@ function qa.stepParityScript(scene, frame, deps)
         local apophisMod = require("src.entities.bosses.apophis")
         b.x = 36; b.y = 16; b.facing = -1; b.actionState = "CHASE"; b.phase = 1
         b.hp = math.floor(b.maxHp * 0.46); b.isTargetable = true; b.isSubmerged = false
-        b.titleTimer = 0; b.jawOpen = 0.85; b.morphProgress = 0.55; b.transformationProgress = 0.55
+        b.titleTimer = 0; b.jawOpen = 0.85; b.hoodFlare = 1.20; b.morphProgress = 0.55; b.transformationProgress = 0.55
         apophisMod.seedBodyBehindHead(b, 34)
         if world.phaseCinematic then
           world.phaseCinematic.elapsed = 82; world.phaseCinematic.morphProgress = 0.55

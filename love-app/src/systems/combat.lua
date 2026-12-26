@@ -131,7 +131,7 @@ end
 
 function M.applySlow(e, player, duration)
   e = M.getDamageTarget(e)
-  if not e or e.dead or e.isBoss then return end
+  if not e or e.dead or (e.isBoss and e.bossId ~= 5) then return end
   local mult = 1 + (player and player.slowDurationBonus or 0)
   e.slowTimer = max(e.slowTimer or 0, floor((duration or 90) * mult))
 end
