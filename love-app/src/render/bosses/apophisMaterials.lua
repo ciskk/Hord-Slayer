@@ -78,12 +78,12 @@ M.P1_TAIL_THORNS = {
   { baseX = 4.5, baseY = -0.4, len = 37, w = 10.6, ang = -0.05, bend = -1.8, primary = true  },
 }
 
--- Four fleshy clawed mandibular lobes for blind Phase 2 head (Phase 6)
+-- Four fleshy clawed mandibular lobes for blind Phase 2 head (front/far pair drawn behind maw, rear/near pair on top)
 M.P2_MANDIBLE_LOBES = {
-  { side = -1, rear = true,  baseX =  2, baseY = -20, len = 38, w = 13.5, baseAng = -0.52, flareAng = -0.24, clawLen = 22, spurX = 0.44 },
-  { side =  1, rear = true,  baseX =  2, baseY =  20, len = 38, w = 13.5, baseAng =  0.52, flareAng =  0.24, clawLen = 22, spurX = 0.44 },
-  { side = -1, rear = false, baseX = 16, baseY = -16, len = 30, w = 10.5, baseAng = -0.28, flareAng = -0.18, clawLen = 18, spurX = 0.50 },
-  { side =  1, rear = false, baseX = 16, baseY =  16, len = 30, w = 10.5, baseAng =  0.28, flareAng =  0.18, clawLen = 18, spurX = 0.50 },
+  { side = -1, rear = false, openX = 36, openY = -26, closeX = 24, closeY = -17, openAng = -0.62, closeAng = -0.30, flareAng = -0.26, armLen = 22, w = 11.5, clawLen = 20, clawBend =  0.48, spurX = 0.50 },
+  { side =  1, rear = false, openX = 36, openY =  26, closeX = 24, closeY =  17, openAng =  0.62, closeAng =  0.30, flareAng =  0.26, armLen = 22, w = 11.5, clawLen = 20, clawBend = -0.48, spurX = 0.50 },
+  { side = -1, rear = true,  openX =  4, openY = -27, closeX =  4, closeY = -20, openAng = -1.04, closeAng = -0.46, flareAng = -0.32, armLen = 24, w = 14.5, clawLen = 25, clawBend =  0.56, spurX = 0.44 },
+  { side =  1, rear = true,  openX =  4, openY =  27, closeX =  4, closeY =  20, openAng =  1.04, closeAng =  0.46, flareAng =  0.32, armLen = 24, w = 14.5, clawLen = 25, clawBend = -0.56, spurX = 0.44 },
 }
 
 -- Deterministic Ecdysis carapace shatter splinters (flung OUTWARD into air around body)

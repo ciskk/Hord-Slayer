@@ -1040,7 +1040,7 @@ function M.drawBodySegment(s, i, m, fc, hitFlash, isExposed, flipY)
 end
 
 -- ============================================================================
--- 6. Tail: Phase 1 Bone-Crown Thorns <-> Phase 2 Bifid Venom Stinger (Phase 6)
+-- 6. Tail: Phase 1 Bone-Crown Thorns <-> Phase 2 Bifid Ivory Pincer
 -- ============================================================================
 local function drawPhase1TailThorn(th, split, hitFlash, detail)
   local bx, by, rot = th.baseX, th.baseY, th.ang
@@ -1100,7 +1100,6 @@ end
 
 function M.drawTail(s, m, fc, hitFlash, flipY)
   local r = s.radius
-  local pulse = 0.72 + 0.28 * sin(fc * 0.20)
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(atan2(-s.ty, -s.tx))
@@ -1109,37 +1108,105 @@ function M.drawTail(s, m, fc, hitFlash, flipY)
 
   if m > 0.08 then
     local ext = smoothstep((m - 0.08) / 0.84)
+    local sc = 0.55 + 0.45 * ext
+    local pinch = sin(fc * 0.12) * 1.4 * ext
+
     vg.push()
-    vg.mulAlpha(ext)
+    if ext < 0.999 then vg.mulAlpha(ext) end
+    vg.setLineJoin("bevel")
+    vg.setLineCap("butt")
 
+    -- 1. Symmetric bifid pincer arms (obsidian-violet chitin base + curved ivory bone blade, NO green orb)
     for side = -1, 1, 2 do
-      local spread = (11 + 8 * ext) * side
-      local bladeLen = 44 * (0.45 + 0.55 * ext)
-      POLY_QUAD[1], POLY_QUAD[2] = -6, side * 5.0
-      POLY_QUAD[3], POLY_QUAD[4] = bladeLen * 0.54, spread * 1.15
-      POLY_QUAD[5], POLY_QUAD[6] = bladeLen * 0.44, spread * 0.52
-      POLY_QUAD[7], POLY_QUAD[8] = -6, side * 1.2
-      vg.setFillColor(hitFlash and "#ffffff" or P2.bodyLit); tracePolyN(POLY_QUAD, 8); vg.fill()
-      vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(1.85); vg.stroke()
+      local kx, ky   = 20.0 * sc, side * (15.8 * sc - pinch * 0.4)
+      local ikx, iky = 16.5 * sc, side * (10.4 * sc - pinch * 0.4)
 
-      POLY_TRI[1], POLY_TRI[2] = bladeLen * 0.44, spread * 0.52
-      POLY_TRI[3], POLY_TRI[4] = bladeLen * 0.54, spread * 1.15
-      POLY_TRI[5], POLY_TRI[6] = bladeLen, spread * 0.26
-      vg.setFillColor(hitFlash and "#ffffff" or P2.boneLit); tracePolyN(POLY_TRI, 6); vg.fill()
-      vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(1.65); vg.stroke()
+      POLY_QUAD[1], POLY_QUAD[2] = 2.0, side * 2.0
+      POLY_QUAD[3], POLY_QUAD[4] = 3.0, side * 7.4
+      POLY_QUAD[5], POLY_QUAD[6] = kx,  ky
+      POLY_QUAD[7], POLY_QUAD[8] = ikx, iky
+      vg.setFillColor(hitFlash and "#ffffff" or P2.bodyBase)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+      if not hitFlash then
+        vg.setFillColor(P2.bodyLit)
+        POLY_TRI[1], POLY_TRI[2] = 3.0, side * 7.4
+        POLY_TRI[3], POLY_TRI[4] = kx,  ky
+        POLY_TRI[5], POLY_TRI[6] = ikx, iky
+        tracePolyN(POLY_TRI, 6); vg.fill()
+      end
+      vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
+      vg.setLineWidth(1.85)
+      tracePolyN(POLY_QUAD, 8); vg.stroke()
+
+      -- Curved ivory bone blade (base quad + tip triangle, strictly convex)
+      local mxOut, myOut = 31.5 * sc, side * (13.6 * sc - pinch * 0.7)
+      local mxIn,  myIn  = 27.0 * sc, side * (9.8  * sc - pinch * 0.7)
+      local tipX,  tipY  = 40.5 * (0.52 + 0.48 * ext), side * (3.6 * (0.60 + 0.40 * ext) - pinch)
+
+      vg.setFillColor(hitFlash and "#ffffff" or P2.boneLit)
+      POLY_QUAD[1], POLY_QUAD[2] = ikx,   iky
+      POLY_QUAD[3], POLY_QUAD[4] = kx,    ky
+      POLY_QUAD[5], POLY_QUAD[6] = mxOut, myOut
+      POLY_QUAD[7], POLY_QUAD[8] = mxIn,  myIn
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+
+      POLY_TRI[1], POLY_TRI[2] = mxIn,  myIn
+      POLY_TRI[3], POLY_TRI[4] = mxOut, myOut
+      POLY_TRI[5], POLY_TRI[6] = tipX,  tipY
+      tracePolyN(POLY_TRI, 6); vg.fill()
 
       if not hitFlash then
-        vg.setStrokeColor(P2.acidBright, 0.90); vg.setLineWidth(1.25)
-        vg.beginPath(); vg.moveTo(bladeLen * 0.52, spread * 0.84); vg.lineTo(bladeLen - 2, spread * 0.30); vg.stroke()
+        vg.setFillColor(P2.boneMid)
+        POLY_TRI[1], POLY_TRI[2] = ikx,  iky
+        POLY_TRI[3], POLY_TRI[4] = kx,   ky
+        POLY_TRI[5], POLY_TRI[6] = mxIn, myIn
+        tracePolyN(POLY_TRI, 6); vg.fill()
       end
+
+      vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
+      vg.setLineWidth(1.75)
+      vg.beginPath()
+      vg.moveTo(ikx, iky)
+      vg.lineTo(kx, ky)
+      vg.lineTo(mxOut, myOut)
+      vg.lineTo(tipX, tipY)
+      vg.lineTo(mxIn, myIn)
+      vg.closePath()
+      vg.stroke()
     end
 
+    -- 2. Obsidian-violet terminal socket (drawn over pincer roots for seamless join with seg 15)
+    POLY_PENT[1], POLY_PENT[2] = -8.0, -r * 0.92
+    POLY_PENT[3], POLY_PENT[4] =  2.0, -r * 0.90
+    POLY_PENT[5], POLY_PENT[6] = 11.5,  0.0
+    POLY_PENT[7], POLY_PENT[8] =  2.0,  r * 0.90
+    POLY_PENT[9], POLY_PENT[10] = -8.0, r * 0.92
+    vg.setFillColor(hitFlash and "#ffffff" or P2.bodyBase)
+    tracePolyN(POLY_PENT, 10); vg.fill()
     if not hitFlash then
-      vg.setFillColor(P2.acidMid, 0.94)
-      vg.fillEllipse(8, 0, 11 * (0.85 + 0.15 * pulse), 8.2 * (0.85 + 0.15 * pulse), 0, 12)
-      vg.setStrokeColor(P2.ink); vg.setLineWidth(1.55); vg.stroke()
-      vg.setFillColor(P2.acidCore); vg.fillCircle(6.5, -1.8, 3.0 * pulse, 6)
+      vg.setFillColor(P2.bodyLit)
+      POLY_TRI[1], POLY_TRI[2] = -8.0, -r * 0.90
+      POLY_TRI[3], POLY_TRI[4] =  2.0, -r * 0.88
+      POLY_TRI[5], POLY_TRI[6] = 10.5,  0.0
+      tracePolyN(POLY_TRI, 6); vg.fill()
+
+      vg.setFillColor(P2.bellyDark)
+      POLY_TRI[1], POLY_TRI[2] = -8.0,  r * 0.90
+      POLY_TRI[3], POLY_TRI[4] =  2.0,  r * 0.88
+      POLY_TRI[5], POLY_TRI[6] = 10.5,  0.0
+      tracePolyN(POLY_TRI, 6); vg.fill()
+
+      vg.setStrokeColor(P2.trimMid, 0.92)
+      vg.setLineWidth(2.0)
+      vg.beginPath()
+      vg.moveTo(-6.5, -r * 0.76)
+      vg.lineTo(-6.5,  r * 0.18)
+      vg.stroke()
     end
+    vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
+    vg.setLineWidth(2.0)
+    tracePolyN(POLY_PENT, 10); vg.stroke()
+
     vg.pop()
   end
 
