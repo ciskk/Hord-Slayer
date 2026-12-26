@@ -236,6 +236,20 @@ local function drawDiamond(cx, cy, rx, ry)
   vg.closePath()
 end
 
+-- Pre-allocated BOSS_5 portrait tables (zero per-frame allocations)
+local BOSS5_P1_TUSKS = {
+  { -1, -1, 1.0 }, { 1, -1, 1.0 },
+  { -1,  1, 0.88 }, { 1,  1, 0.88 },
+}
+local BOSS5_P2_LOBES = {
+  { -1, -1, 0.92 }, { 1, -1, 0.92 },
+  { -1,  1, 1.05 }, { 1,  1, 1.05 },
+}
+local BOSS5_P2_TUSKS = {
+  { -1, -1, false }, { 1, -1, false },
+  { -1,  1, true  }, { 1,  1, true  },
+}
+
 -- Live animated boss head portraits with speaking jaw/mouth oscillation
 local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
   local bob = sin(animT * 3.8) * 1.8
@@ -504,7 +518,7 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
       -- Fase 1: Leviatã Couraçado (bronze neck band, 2 dark spikes, embedded forked spear, cream collar, circular crimson maw & 4 curved ivory tusks)
       local flutter = sin(animT * 6.5) * 1.5
       -- Dark curved cervical spikes tucked behind neck band
-      for _, side in ipairs({ -1, 1 }) do
+      for side = -1, 1, 2 do
         vg.setFillColor("#61381b")
         vg.beginPath()
         vg.moveTo(side * 9.5, -8.5)
@@ -578,10 +592,8 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
 
       -- Four colossal curved ivory tusks (diagonal framing, NO star plates, NO eyes)
       local sp = speak * 1.8
-      for _, tk in ipairs({
-        { -1, -1, 1.0 }, { 1, -1, 1.0 },
-        { -1,  1, 0.88 }, { 1,  1, 0.88 },
-      }) do
+      for i = 1, 4 do
+        local tk = BOSS5_P1_TUSKS[i]
         local sx, sy, sc = tk[1], tk[2], tk[3]
         local bx = sx * (5.6 + sp * 0.4)
         local by = 1.4 + sy * (5.4 + sp * 0.4)
@@ -609,33 +621,31 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
     else
       -- Fase 2: Devorador Cego Primordial (obsidian chevron collar + emerald crystal + 4 clawed plum mandibular lobes + circular crimson maw; ZERO hood, ZERO eyes)
       local flare = speak * 1.4 + pulse * 0.7
-      -- 1. Four fleshy plum-purple mandibular lobes with curved ivory claws
-      for _, lb in ipairs({
-        { -1, -1, 0.92 }, { 1, -1, 0.92 },
-        { -1,  1, 1.05 }, { 1,  1, 1.05 },
-      }) do
+      -- 1. Four fleshy plum-purple mandibular lobes with curved ivory claws (strictly convex quads)
+      for i = 1, 4 do
+        local lb = BOSS5_P2_LOBES[i]
         local sx, sy, sc = lb[1], lb[2], lb[3]
         local r0x, r0y = sx * 7.8, 1.2 + sy * 6.8
         local m1x, m1y = sx * (13.4 + flare * 0.9) * sc, 1.2 + sy * (11.2 + flare * 0.7) * sc
         local cTx, cTy = sx * (16.4 + flare * 1.1) * sc, 1.2 + sy * (7.2 + flare * 0.4) * sc
         vg.setFillColor("#663646")
         vg.beginPath()
-        vg.moveTo(r0x - sy * 2.2, r0y + sx * 2.2)
+        vg.moveTo(r0x + sx * 2.2, r0y - sy * 2.2)
         vg.lineTo(m1x, m1y - sy * 2.0)
         vg.lineTo(m1x, m1y + sy * 2.2)
-        vg.lineTo(r0x + sy * 2.2, r0y - sx * 2.2)
+        vg.lineTo(r0x - sx * 2.2, r0y + sy * 2.2)
         vg.closePath(); vg.fill()
         vg.setFillColor("#4a2433", 0.78)
         vg.beginPath()
         vg.moveTo(r0x, r0y); vg.lineTo(m1x, m1y)
-        vg.lineTo(m1x, m1y + sy * 2.2); vg.lineTo(r0x + sy * 2.2, r0y - sx * 2.2)
+        vg.lineTo(m1x, m1y + sy * 2.2); vg.lineTo(r0x - sx * 2.2, r0y + sy * 2.2)
         vg.closePath(); vg.fill()
         vg.setStrokeColor("#0d0712"); vg.setLineWidth(1.2)
         vg.beginPath()
-        vg.moveTo(r0x - sy * 2.2, r0y + sx * 2.2)
+        vg.moveTo(r0x + sx * 2.2, r0y - sy * 2.2)
         vg.lineTo(m1x, m1y - sy * 2.0)
         vg.lineTo(m1x, m1y + sy * 2.2)
-        vg.lineTo(r0x + sy * 2.2, r0y - sx * 2.2)
+        vg.lineTo(r0x - sx * 2.2, r0y + sy * 2.2)
         vg.closePath(); vg.stroke()
 
         -- Curved ivory claw at lobe tip
@@ -648,13 +658,15 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
         vg.setStrokeColor("#0d0712"); vg.setLineWidth(1.0); vg.stroke()
       end
 
-      -- 2. Obsidian-violet chevron dorsal collar plate with gold filigree
+      -- 2. Obsidian-violet chevron dorsal collar plate with gold filigree (2 strictly convex quads)
       vg.setFillColor("#2d1e38")
       vg.fillCircle(0, 0.8, 12.8, 18)
       vg.setFillColor("#422d52")
       vg.beginPath()
-      vg.moveTo(-12.4, -2.0); vg.lineTo(-9.0, -9.2); vg.lineTo(0, -13.2)
-      vg.lineTo(9.0, -9.2); vg.lineTo(12.4, -2.0); vg.lineTo(0, -5.8)
+      vg.moveTo(-12.4, -2.0); vg.lineTo(-9.0, -9.2); vg.lineTo(0, -13.2); vg.lineTo(0, -5.8)
+      vg.closePath(); vg.fill()
+      vg.beginPath()
+      vg.moveTo(0, -13.2); vg.lineTo(9.0, -9.2); vg.lineTo(12.4, -2.0); vg.lineTo(0, -5.8)
       vg.closePath(); vg.fill()
       vg.setStrokeColor("#f2bc41", 0.94); vg.setLineWidth(1.4)
       vg.beginPath()
@@ -694,10 +706,8 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
 
       -- 5. Four curved ivory primary tusks + neon emerald venom droplets on lower pair
       local sp = speak * 1.6
-      for _, tk in ipairs({
-        { -1, -1, false }, { 1, -1, false },
-        { -1,  1, true  }, { 1,  1, true  },
-      }) do
+      for i = 1, 4 do
+        local tk = BOSS5_P2_TUSKS[i]
         local sx, sy, hasDrop = tk[1], tk[2], tk[3]
         local bx = sx * (5.4 + sp * 0.4)
         local by = 1.8 + sy * (5.2 + sp * 0.4)
@@ -732,7 +742,7 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
   vg.pop()
 end
 
--- Draw clean Inter-Bold subtitle (no background plate) with animated boss head icon on the left
+M.drawAnimatedBossHead = drawAnimatedBossHead
 function M.drawBarkBox(bark, viewW, by, isMobile, opts)
   if not bark then return end
   local maxT = max(0.01, bark.maxTimer or 4.2)

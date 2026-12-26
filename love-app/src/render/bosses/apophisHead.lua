@@ -154,7 +154,7 @@ local function drawToothRing(ring, cavX, radX, radY, innerScale, fillCol, inkCol
   end
 end
 
-local function drawPhase1Tusk(r, tk, op, split, fc, hitFlash)
+local function drawPhase1Tusk(r, tk, op, split, fc, hitFlash, detail)
   local sgn = tk.sgn
   local openMix = clamp01(op + split * 0.85)
   local baseX = lerp(tk.closeX, tk.openX, openMix) + split * 4
@@ -207,13 +207,15 @@ local function drawPhase1Tusk(r, tk, op, split, fc, hitFlash)
     tracePolyN(POLY_TRI, 6); vg.fill()
 
     -- Crisp sunlit leading tusk bevel
-    vg.setStrokeColor(P1.collarSpec, 0.72)
-    vg.setLineWidth(1.1)
-    vg.beginPath()
-    vg.moveTo(outB_x + 2, outB_y - sgn * 1.4)
-    vg.lineTo(outM_x, outM_y - sgn * 1.0)
-    vg.lineTo(tipX, tipY)
-    vg.stroke()
+    if detail then
+      vg.setStrokeColor(P1.collarSpec, 0.72)
+      vg.setLineWidth(1.1)
+      vg.beginPath()
+      vg.moveTo(outB_x + 2, outB_y - sgn * 1.4)
+      vg.lineTo(outM_x, outM_y - sgn * 1.0)
+      vg.lineTo(tipX, tipY)
+      vg.stroke()
+    end
   end
 
   vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink)
@@ -230,9 +232,14 @@ local function drawPhase1Tusk(r, tk, op, split, fc, hitFlash)
   vg.pop()
 end
 
-function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed)
+function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, detail)
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   if p1A <= 0.02 then return end
+  if detail == nil then detail = not graphicsQuality.isPerformance() end
+  local segLip = detail and 18 or 14
+  local segCav = detail and 16 or 12
+  local segFold = detail and 14 or 10
+  local segCore = detail and 12 or 8
   local split = (m <= 0.22) and 0.0 or smoothstep((m - 0.22) / 0.56)
   local op = clamp01(jawOpen or 0.0)
   local sepX = -split * 6
@@ -393,39 +400,41 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed)
   if lipMix > 0.08 then
     if hitFlash then
       vg.setFillColor("#ffffff")
-      vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
       vg.setLineJoin("round")
       vg.setLineCap("round")
       vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.4)
-      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
       vg.setLineJoin("bevel")
       vg.setLineCap("butt")
     else
       vg.setFillColor(P1.oralLipMid)
-      vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
 
       -- Upper lip sunlit crescent & lower lip shade
       vg.setFillColor(P1.oralLipLit, 0.85)
-      vg.fillEllipse(mawX - 1.5, -rimRy * 0.42, rimRx * 0.72, rimRy * 0.42, 0, 12)
+      vg.fillEllipse(mawX - 1.5, -rimRy * 0.42, rimRx * 0.72, rimRy * 0.42, 0, segCore)
       vg.setFillColor(P1.oralLipShade, 0.85)
-      vg.fillEllipse(mawX - 1.0,  rimRy * 0.44, rimRx * 0.72, rimRy * 0.40, 0, 12)
+      vg.fillEllipse(mawX - 1.0,  rimRy * 0.44, rimRx * 0.72, rimRy * 0.40, 0, segCore)
 
       -- Outer ink contour around oral lip
       vg.setLineJoin("round")
       vg.setLineCap("round")
       vg.setStrokeColor(P1.ink); vg.setLineWidth(2.4)
-      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
 
       -- Subtle radial lip folds
       vg.setLineJoin("bevel")
       vg.setLineCap("butt")
-      vg.setStrokeColor(P1.seam, 0.58)
-      vg.setLineWidth(1.2)
-      vg.beginPath()
-      vg.moveTo(mawX - rimRx * 0.82, -rimRy * 0.36); vg.lineTo(mawX - rimRx * 0.50, -rimRy * 0.24)
-      vg.moveTo(mawX - rimRx * 0.82,  rimRy * 0.36); vg.lineTo(mawX - rimRx * 0.50,  rimRy * 0.24)
-      vg.moveTo(mawX - rimRx * 0.86, 0);             vg.lineTo(mawX - rimRx * 0.56, 0)
-      vg.stroke()
+      if detail then
+        vg.setStrokeColor(P1.seam, 0.58)
+        vg.setLineWidth(1.2)
+        vg.beginPath()
+        vg.moveTo(mawX - rimRx * 0.82, -rimRy * 0.36); vg.lineTo(mawX - rimRx * 0.50, -rimRy * 0.24)
+        vg.moveTo(mawX - rimRx * 0.82,  rimRy * 0.36); vg.lineTo(mawX - rimRx * 0.50,  rimRy * 0.24)
+        vg.moveTo(mawX - rimRx * 0.86, 0);             vg.lineTo(mawX - rimRx * 0.56, 0)
+        vg.stroke()
+      end
     end
   end
 
@@ -438,25 +447,27 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed)
 
     if hitFlash then
       vg.setFillColor("#ffffff")
-      vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, 16)
+      vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, segCav)
     else
       -- Fleshy crimson lip border framing the pit
       vg.setFillColor(P1.throatLip)
-      vg.fillEllipse(cavX, 0, cavRx + 1.8, cavRy + 1.8, 0, 16)
+      vg.fillEllipse(cavX, 0, cavRx + 1.8, cavRy + 1.8, 0, segCav)
 
       vg.setFillGradient(setRad(GRADS.p1Throat, cavX + 2, 0, 2, cavX, 0, max(cavRx, cavRy) + 2))
-      vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, 16)
+      vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, segCav)
       vg.setFillGradient(nil)
 
-      -- Two concentric muscular folds inside throat
+      -- Two concentric muscular folds inside throat (outer always, inner on detail)
       vg.setStrokeColor(P1.throatDeep, 0.55); vg.setLineWidth(2.0)
-      vg.strokeEllipse(cavX, 0, cavRx * 0.82, cavRy * 0.84, 0, 14)
-      vg.setStrokeColor(P1.throatLip, 0.42); vg.setLineWidth(1.2)
-      vg.strokeEllipse(cavX - 0.5, 0, cavRx * 0.64, cavRy * 0.66, 0, 12)
+      vg.strokeEllipse(cavX, 0, cavRx * 0.82, cavRy * 0.84, 0, segFold)
+      if detail then
+        vg.setStrokeColor(P1.throatLip, 0.42); vg.setLineWidth(1.2)
+        vg.strokeEllipse(cavX - 0.5, 0, cavRx * 0.64, cavRy * 0.66, 0, segCore)
+      end
 
       -- Deep abyssal gullet core
       vg.setFillColor(P1.throatDeep)
-      vg.fillEllipse(cavX - 1.0, 0, cavRx * 0.42, cavRy * 0.46, 0, 12)
+      vg.fillEllipse(cavX - 1.0, 0, cavRx * 0.42, cavRy * 0.46, 0, segCore)
 
       -- Two concentric rings of curved bone teeth pointing inward
       if op > 0.14 then
@@ -469,14 +480,14 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed)
     vg.setLineCap("round")
     vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink)
     vg.setLineWidth(2.1)
-    vg.strokeEllipse(cavX, 0, cavRx, cavRy, 0, 16)
+    vg.strokeEllipse(cavX, 0, cavRx, cavRy, 0, segCav)
     vg.setLineJoin("bevel")
     vg.setLineCap("butt")
   end
 
   -- 6. Four colossal curved ivory outer tusks (outer pair behind, colossal saber pair in front)
   for idx = 1, #P1_TUSKS do
-    drawPhase1Tusk(r, P1_TUSKS[idx], op, split, fc, hitFlash)
+    drawPhase1Tusk(r, P1_TUSKS[idx], op, split, fc, hitFlash, detail)
   end
 
   vg.pop()
@@ -605,7 +616,7 @@ local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail, emerge)
   vg.pop()
 end
 
-local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isExposed)
+local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isExposed, detail)
   -- Cylindrical obsidian-plum neck base (strictly convex CW octagon)
   POLY_PTS16[1],  POLY_PTS16[2]  = -26, -r * 0.92
   POLY_PTS16[3],  POLY_PTS16[4]  = -10, -r * 1.04
@@ -675,13 +686,15 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
       vg.setFillColor(P2.bodyLit)
       tracePolyN(POLY_QUAD, 8); vg.fill()
 
-      vg.setStrokeColor(P2.bodyRidge, 0.92)
-      vg.setLineWidth(1.35)
-      vg.beginPath()
-      vg.moveTo(cp.x0 + 1.0,   -r * (cp.ry * 0.86) - br * 0.92)
-      vg.lineTo(cp.xMid,       -r * (cp.ry * 0.82) - br * 0.92)
-      vg.lineTo(cp.xTip + 4.5, -r * 0.32 - br * 0.22)
-      vg.stroke()
+      if detail then
+        vg.setStrokeColor(P2.bodyRidge, 0.92)
+        vg.setLineWidth(1.35)
+        vg.beginPath()
+        vg.moveTo(cp.x0 + 1.0,   -r * (cp.ry * 0.86) - br * 0.92)
+        vg.lineTo(cp.xMid,       -r * (cp.ry * 0.82) - br * 0.92)
+        vg.lineTo(cp.xTip + 4.5, -r * 0.32 - br * 0.22)
+        vg.stroke()
+      end
 
       if isExposed and i == 2 then
         vg.beginPath()
@@ -773,15 +786,19 @@ local function drawPhase2Tusk(r, tk, op, fc, hitFlash)
   vg.pop()
 end
 
-function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, isExposed)
+function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, isExposed, detail)
   if m <= 0.12 then return end
+  if detail == nil then detail = not graphicsQuality.isPerformance() end
+  local segLip = detail and 18 or 14
+  local segCav = detail and 16 or 12
+  local segFold = detail and 14 or 10
+  local segCore = detail and 12 or 8
   local f2A = smoothstep((m - 0.12) / 0.78)
   local op = clamp01(jawOpen or 0.60)
   local emerge = (m >= 0.75) and 1.0 or smoothstep((m - 0.25) / 0.50)
   local settlePulse = (m > 0.75 and m < 0.995) and sin(((m - 0.75) / 0.245) * PI) or 0
   local flare = clamp01(((hoodFlare or 1.0) - 1.0) * 2.2 + sin(emerge * PI) * 0.42)
   local collarPulse = max(sensoryPulse or 0, settlePulse * 0.85 + sin(emerge * PI) * 0.65)
-  local detail = not graphicsQuality.isPerformance()
 
   vg.push()
   if f2A < 0.999 then vg.mulAlpha(f2A) end
@@ -793,7 +810,7 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
   drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[2], op, flare, hitFlash, detail, emerge)
 
   -- 2. Three overlapping obsidian chevron dorsal collar plates
-  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash, isExposed)
+  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash, isExposed, detail)
 
   -- 3. Closed drill-cone snout bridge (DUNE_LEAP / BURROW_DIVE)
   local mawX = lerp(18, 29, op)
@@ -813,25 +830,25 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
   if op > 0.08 then
     if hitFlash then
       vg.setFillColor("#ffffff")
-      vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
       vg.setLineJoin("round")
       vg.setLineCap("round")
       vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.4)
-      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
       vg.setLineJoin("bevel")
       vg.setLineCap("butt")
     else
       vg.setFillColor(P2.bodyBase)
-      vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
       vg.setFillColor(P2.bodyLit, 0.85)
-      vg.fillEllipse(mawX - 1.5, -rimRy * 0.42, rimRx * 0.72, rimRy * 0.42, 0, 12)
+      vg.fillEllipse(mawX - 1.5, -rimRy * 0.42, rimRx * 0.72, rimRy * 0.42, 0, segCore)
       vg.setFillColor(P2.bodyShade, 0.88)
-      vg.fillEllipse(mawX - 1.0,  rimRy * 0.44, rimRx * 0.72, rimRy * 0.40, 0, 12)
+      vg.fillEllipse(mawX - 1.0,  rimRy * 0.44, rimRx * 0.72, rimRy * 0.40, 0, segCore)
 
       vg.setLineJoin("round")
       vg.setLineCap("round")
       vg.setStrokeColor(P2.ink); vg.setLineWidth(2.4)
-      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
       vg.setLineJoin("bevel")
       vg.setLineCap("butt")
     end
@@ -845,22 +862,24 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
 
     if hitFlash then
       vg.setFillColor("#ffffff")
-      vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, 16)
+      vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, segCav)
     else
       vg.setFillColor(P2.throatLip)
-      vg.fillEllipse(cavX, 0, cavRx + 1.8, cavRy + 1.8, 0, 16)
+      vg.fillEllipse(cavX, 0, cavRx + 1.8, cavRy + 1.8, 0, segCav)
 
       vg.setFillGradient(setRad(GRADS.p2Throat, cavX + 2, 0, 2, cavX, 0, max(cavRx, cavRy) + 2))
-      vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, 16)
+      vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, segCav)
       vg.setFillGradient(nil)
 
       vg.setStrokeColor(P2.throatDeep, 0.58); vg.setLineWidth(2.0)
-      vg.strokeEllipse(cavX, 0, cavRx * 0.82, cavRy * 0.84, 0, 14)
-      vg.setStrokeColor(P2.throatLip, 0.45); vg.setLineWidth(1.2)
-      vg.strokeEllipse(cavX - 0.5, 0, cavRx * 0.64, cavRy * 0.66, 0, 12)
+      vg.strokeEllipse(cavX, 0, cavRx * 0.82, cavRy * 0.84, 0, segFold)
+      if detail then
+        vg.setStrokeColor(P2.throatLip, 0.45); vg.setLineWidth(1.2)
+        vg.strokeEllipse(cavX - 0.5, 0, cavRx * 0.64, cavRy * 0.66, 0, segCore)
+      end
 
       vg.setFillColor(P2.throatDeep)
-      vg.fillEllipse(cavX - 1.0, 0, cavRx * 0.42, cavRy * 0.46, 0, 12)
+      vg.fillEllipse(cavX - 1.0, 0, cavRx * 0.42, cavRy * 0.46, 0, segCore)
 
       if op > 0.14 then
         drawToothRing(TOOTH_RING_1, cavX, cavRx * 0.84, cavRy * 0.86, 0.56, P2.boneLit, P2.ink)
@@ -872,7 +891,7 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
     vg.setLineCap("round")
     vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
     vg.setLineWidth(2.1)
-    vg.strokeEllipse(cavX, 0, cavRx, cavRy, 0, 16)
+    vg.strokeEllipse(cavX, 0, cavRx, cavRy, 0, segCav)
     vg.setLineJoin("bevel")
     vg.setLineCap("butt")
   end
@@ -892,16 +911,17 @@ end
 -- ============================================================================
 -- 3. Combined Head Dispatch
 -- ============================================================================
-function M.drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, opts)
+function M.drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, opts, detail)
   local o = opts or DEFAULT_BODY_OPTS
+  if detail == nil then detail = not graphicsQuality.isPerformance() end
   local persp = getAltPersp(s)
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(s.angle)
   vg.scale(persp, ((flipY or 1) < 0) and -persp or persp)
 
-  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, o.hoodFlare, o.sensoryPulse, isExposed) end
-  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, o.sensoryPulse, isExposed) end
+  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, o.hoodFlare, o.sensoryPulse, isExposed, detail) end
+  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, o.sensoryPulse, isExposed, detail) end
 
   vg.pop()
 
@@ -910,10 +930,11 @@ function M.drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, opts)
     local hx = s.sx
     local hy = s.sy - s.radius * 1.24 * persp
     local rx, ry = 24 * persp, 8.0 * persp
+    local haloSegs = detail and 18 or 12
     vg.setStrokeColor(PSTAG.ink, 0.72);  vg.setLineWidth(3.2)
-    vg.strokeEllipse(hx, hy, rx, ry, 0, 18)
+    vg.strokeEllipse(hx, hy, rx, ry, 0, haloSegs)
     vg.setStrokeColor(PSTAG.star, 0.92); vg.setLineWidth(1.6)
-    vg.strokeEllipse(hx, hy, rx, ry, 0, 18)
+    vg.strokeEllipse(hx, hy, rx, ry, 0, haloSegs)
     for k = 0, 2 do
       local sa = fc * 0.16 + k * (TAU / 3)
       local sx = hx + cos(sa) * rx

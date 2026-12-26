@@ -218,29 +218,35 @@ local function prepareCraterSlot(slot, cx, cy, rx, ry, pocketBot)
   return slot
 end
 
-local function makeCraterClipMaskFn(slot)
-  return function()
-    local xL = slot.x - slot.rx
-    local xR = slot.x + slot.rx
-    local botY = slot.pocketBot
-    local topBox = slot.y - 460
-    local padL = slot.x - 1200
-    local padR = slot.x + 1200
-    local padB = botY + 420
-    local lx, ly = slot.lipX, slot.lipY
+local function traceCraterClipMask(slot)
+  local xL = slot.x - slot.rx
+  local xR = slot.x + slot.rx
+  local botY = slot.pocketBot
+  local topBox = slot.y - 460
+  local padL = slot.x - 1200
+  local padR = slot.x + 1200
+  local padB = botY + 420
+  local lx, ly = slot.lipX, slot.lipY
 
-    vg.beginPath()
-    vg.moveTo(padL, topBox); vg.lineTo(xL, topBox); vg.lineTo(xL, padB); vg.lineTo(padL, padB); vg.closePath()
-    vg.moveTo(xR, topBox); vg.lineTo(padR, topBox); vg.lineTo(padR, padB); vg.lineTo(xR, padB); vg.closePath()
-    vg.moveTo(xL, botY); vg.lineTo(xR, botY); vg.lineTo(xR, padB); vg.lineTo(xL, padB); vg.closePath()
-    for k = 1, 9 do
-      vg.moveTo(lx[k], topBox)
-      vg.lineTo(lx[k + 1], topBox)
-      vg.lineTo(lx[k + 1], ly[k + 1])
-      vg.lineTo(lx[k], ly[k])
-      vg.closePath()
-    end
+  vg.beginPath()
+  vg.moveTo(padL, topBox); vg.lineTo(xL, topBox); vg.lineTo(xL, padB); vg.lineTo(padL, padB); vg.closePath()
+  vg.moveTo(xR, topBox); vg.lineTo(padR, topBox); vg.lineTo(padR, padB); vg.lineTo(xR, padB); vg.closePath()
+  vg.moveTo(xL, botY); vg.lineTo(xR, botY); vg.lineTo(xR, padB); vg.lineTo(xL, padB); vg.closePath()
+  for k = 1, 9 do
+    vg.moveTo(lx[k], topBox)
+    vg.lineTo(lx[k + 1], topBox)
+    vg.lineTo(lx[k + 1], ly[k + 1])
+    vg.lineTo(lx[k], ly[k])
+    vg.closePath()
   end
+end
+
+local function clipMaskCrater1()
+  traceCraterClipMask(CRATER_SLOTS[1])
+end
+
+local function clipMaskCrater2()
+  traceCraterClipMask(CRATER_SLOTS[2])
 end
 
 local function drawCraterRockSlab(cx, cy, w, h, rot, isBack)
@@ -269,14 +275,19 @@ end
 function M.drawCraterBack(cx, cy, rx, ry, open, morph, fc)
   local op = clamp01(open or 1.0)
   if op <= 0.02 then return end
+  local detail = not graphicsQuality.isPerformance()
+  local segOuter = detail and 24 or 16
+  local segGlow = detail and 16 or 12
   local exRx = rx * (0.45 + 0.55 * op)
   local exRy = ry * (0.45 + 0.55 * op)
 
   vg.push()
   vg.mulAlpha(min(1, op * 1.15))
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
 
   vg.setFillGradient(setRad(GRADS.craterApron, cx, cy, exRy * 0.55, cx, cy, exRx * 1.72))
-  vg.fillEllipse(cx, cy + 4, exRx * 1.72, exRy * 1.92, 0, 24)
+  vg.fillEllipse(cx, cy + 4, exRx * 1.72, exRy * 1.92, 0, segOuter)
   vg.setFillGradient(nil)
 
   vg.setStrokeColor(PSAND.crack, 0.76)
@@ -318,19 +329,21 @@ function M.drawCraterBack(cx, cy, rx, ry, open, morph, fc)
   end
 
   vg.setFillGradient(setRad(GRADS.craterPit, cx, cy + exRy * 0.14, exRy * 0.10, cx, cy, exRx * 1.02))
-  vg.fillEllipse(cx, cy, exRx * 1.01, exRy * 0.98, 0, 24)
+  vg.fillEllipse(cx, cy, exRx * 1.01, exRy * 0.98, 0, segOuter)
   vg.setFillGradient(nil)
-  vg.setStrokeColor(PSAND.pitWall, 0.55); vg.setLineWidth(1.3)
-  vg.beginPath()
-  vg.ellipse(cx, cy - 3, exRx * 0.88, exRy * 0.76, 0, PI * 1.12, PI * 1.88, false, 14)
-  vg.stroke()
+  if detail then
+    vg.setStrokeColor(PSAND.pitWall, 0.55); vg.setLineWidth(1.3)
+    vg.beginPath()
+    vg.ellipse(cx, cy - 3, exRx * 0.88, exRy * 0.76, 0, PI * 1.12, PI * 1.88, false, 14)
+    vg.stroke()
+  end
 
   local m = clamp01(morph or 0)
   if m > 0.15 then
     vg.push()
     vg.mulAlpha((0.18 + 0.16 * sin(fc * 0.14)) * m)
     vg.setFillGradient(setRad(GRADS.emeraldCore, cx, cy + exRy * 0.2, 2, cx, cy + exRy * 0.2, exRx * 0.65))
-    vg.fillEllipse(cx, cy + exRy * 0.2, exRx * 0.65, exRy * 0.52, 0, 16)
+    vg.fillEllipse(cx, cy + exRy * 0.2, exRx * 0.65, exRy * 0.52, 0, segGlow)
     vg.setFillGradient(nil)
     vg.pop()
   end
@@ -348,15 +361,18 @@ end
 function M.drawCraterFront(cx, cy, rx, ry, open, morph, fc)
   local op = clamp01(open or 1.0)
   if op <= 0.02 then return end
+  local detail = not graphicsQuality.isPerformance()
   local exRx = rx * (0.45 + 0.55 * op)
   local exRy = ry * (0.45 + 0.55 * op)
 
   vg.push()
   vg.mulAlpha(min(1, op * 1.15))
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
 
   vg.setFillColor(PSAND.lipDark, 0.44)
   vg.beginPath()
-  vg.ellipse(cx + 5, cy + 13, exRx * 1.24, exRy * 1.18, 0, 0.08, PI - 0.08, false, 20)
+  vg.ellipse(cx + 5, cy + 13, exRx * 1.24, exRy * 1.18, 0, 0.08, PI - 0.08, false, detail and 20 or 14)
   vg.closePath()
   vg.fill()
 
@@ -385,17 +401,36 @@ function M.drawCraterFront(cx, cy, rx, ry, open, morph, fc)
     POLY_QUAD[7], POLY_QUAD[8] = ox0, oy0
     vg.setFillColor((k <= 5) and PSAND.lipMid or PSAND.lipShade)
     tracePolyN(POLY_QUAD, 8); vg.fill()
-
-    vg.setStrokeColor(PSAND.lipLit, (k <= 6) and 0.94 or 0.56)
-    vg.setLineWidth(2.4)
-    vg.beginPath(); vg.moveTo(lx[k], ly[k] - 0.2); vg.lineTo(lx[k + 1], ly[k + 1] - 0.2); vg.stroke()
-    vg.setStrokeColor(P1.ink, 0.94)
-    vg.setLineWidth(2.0)
-    vg.beginPath(); vg.moveTo(lx[k], ly[k] - 2.0); vg.lineTo(lx[k + 1], ly[k + 1] - 2.0); vg.stroke()
-    vg.setStrokeColor(PSAND.crack, 0.65)
-    vg.setLineWidth(1.3)
-    vg.beginPath(); vg.moveTo(ox0, oy0); vg.lineTo(ox1, oy1); vg.stroke()
   end
+
+  -- Batched polylines along exact 10-node crater front lip (matches stencil mask)
+  vg.setStrokeColor(PSAND.lipLit, 0.94); vg.setLineWidth(2.4)
+  vg.beginPath()
+  vg.moveTo(lx[1], ly[1] - 0.2)
+  for k = 2, 7 do vg.lineTo(lx[k], ly[k] - 0.2) end
+  vg.stroke()
+
+  vg.setStrokeColor(PSAND.lipLit, 0.56); vg.setLineWidth(2.4)
+  vg.beginPath()
+  vg.moveTo(lx[7], ly[7] - 0.2)
+  for k = 8, 10 do vg.lineTo(lx[k], ly[k] - 0.2) end
+  vg.stroke()
+
+  vg.setStrokeColor(P1.ink, 0.94); vg.setLineWidth(2.0)
+  vg.beginPath()
+  vg.moveTo(lx[1], ly[1] - 2.0)
+  for k = 2, 10 do vg.lineTo(lx[k], ly[k] - 2.0) end
+  vg.stroke()
+
+  vg.setStrokeColor(PSAND.crack, 0.65); vg.setLineWidth(1.3)
+  vg.beginPath()
+  for k = 1, 10 do
+    local u = (k - 1) / 9
+    local ox = cx + cos(lerp(PI, 0, u)) * (exRx * 1.18)
+    local oy = ly[k] + (10 + sin(u * PI) * 10) * op
+    if k == 1 then vg.moveTo(ox, oy) else vg.lineTo(ox, oy) end
+  end
+  vg.stroke()
 
   for i = 1, #CRATER_CHUNKS do
     local ck = CRATER_CHUNKS[i]
@@ -405,7 +440,7 @@ function M.drawCraterFront(cx, cy, rx, ry, open, morph, fc)
   end
 
   local m = clamp01(morph or 0)
-  for i = 1, #CREST_DEBRIS do
+  for i = 1, #CREST_DEBRIS, detail and 1 or 2 do
     local d = CREST_DEBRIS[i]
     local age = ((fc * d.rate + d.phase) % 1)
     local px = cx + (d.x / 30) * exRx * 0.92 + d.drift * age
@@ -427,6 +462,7 @@ end
 -- ============================================================================
 function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   local m = clamp01(morph or 0)
+  local detail = not graphicsQuality.isPerformance()
   local sa = sin(angle or 0)
   local nx = -sa
 
@@ -475,10 +511,10 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   local mx, my = cx + shakeX, cy + shakeY
   local rip = (fc * 0.055) % 1
   vg.setStrokeColor(PSAND.dustLit, (1 - rip) * 0.52); vg.setLineWidth(1.9)
-  vg.strokeEllipse(cx, cy + 2, 36 + rip * 26, 19 + rip * 15, (angle or 0) * 0.25, 22)
+  vg.strokeEllipse(cx, cy + 2, 36 + rip * 26, 19 + rip * 15, (angle or 0) * 0.25, detail and 22 or 14)
 
   vg.setFillGradient(setRad(GRADS.crestShadow, cx + 6, cy + 10, 6, cx + 6, cy + 10, 50))
-  vg.fillEllipse(cx + 6, cy + 10, 50, 24, (angle or 0) * 0.15, 20)
+  vg.fillEllipse(cx + 6, cy + 10, 50, 24, (angle or 0) * 0.15, detail and 20 or 14)
   vg.setFillGradient(nil)
 
   vg.push()
@@ -540,7 +576,7 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   end
   vg.pop()
 
-  for i = 1, #CREST_DEBRIS do
+  for i = 1, #CREST_DEBRIS, detail and 1 or 2 do
     local d = CREST_DEBRIS[i]
     local age = ((fc * d.rate + d.phase) % 1)
     if m > 0.25 and i % 3 == 0 then
@@ -580,6 +616,11 @@ end
 -- ============================================================================
 local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
 local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
+local POSE_OPTS = { x = 0, y = 0, facing = 1, phase = 0, scale = 1.0 }
+local DRAW_CTX = {
+  segs = nil, m = 0, jawOpen = 0, fc = 0,
+  hitFlash = false, isExposed = false, deathProg = 0, faceSign = 1,
+}
 
 local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts)
   local o = opts or DEFAULT_BODY_OPTS
@@ -592,7 +633,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
   local tailDeath = getSegDeath(dp, SEG_COUNT)
   if tailDeath < 0.95 then
     if tailDeath > 0 then vg.push(); vg.mulAlpha(1.0 - tailDeath) end
-    apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, flipY)
+    apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, flipY, detail)
     if tailDeath > 0 then vg.pop() end
   end
 
@@ -603,7 +644,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
       if segDeath < 0.95 then
         local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
         if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
-        apophisSegments.drawPhase2BodySegment(segs[i], i, f2A, fc, hitFlash, isExposed, flipY)
+        apophisSegments.drawPhase2BodySegment(segs[i], i, f2A, fc, hitFlash, isExposed, flipY, detail)
         if fade < 0.999 then vg.pop() end
       end
     end
@@ -625,15 +666,27 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
   local headDeath = getSegDeath(dp, 1)
   if headDeath < 0.95 then
     if headDeath > 0 then vg.push(); vg.mulAlpha(1.0 - headDeath) end
-    apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, flipY, o)
+    apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, flipY, o, detail)
     if headDeath > 0 then vg.pop() end
   end
 
   if m < 0.94 then
-    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY)
+    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail)
   end
 
-  apophisSegments.drawEcdiseShards(segs, m, fc, dp, hitFlash)
+  apophisSegments.drawEcdiseShards(segs, m, fc, dp, hitFlash, detail)
+end
+
+local function renderWormCb()
+  drawWormBody(
+    DRAW_CTX.segs, DRAW_CTX.m, DRAW_CTX.jawOpen, DRAW_CTX.fc,
+    DRAW_CTX.hitFlash, DRAW_CTX.isExposed, DRAW_CTX.deathProg,
+    DRAW_CTX.faceSign, DRAW_BODY_OPTS
+  )
+end
+
+local function clipCrater2ThenWormCb()
+  vg.clip(clipMaskCrater2, renderWormCb)
 end
 
 local function allowInlineShadow(e, world)
@@ -657,7 +710,7 @@ M.BODY_PARTS = {
   drawSubterraneanCrest = M.drawSubterraneanCrest,
   drawGroundShadows = M.drawGroundShadows,
   prepareCraterSlot = prepareCraterSlot,
-  makeCraterClipMaskFn = makeCraterClipMaskFn,
+  traceCraterClipMask = traceCraterClipMask,
   drawWormBody = drawWormBody,
   allowInlineShadow = function(e)
     return allowInlineShadow(e, e and e._renderWorld or nil)
@@ -678,9 +731,12 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
   if not boss then return end
   local segs = boss.segments
   if not segs or #segs < SEG_COUNT then
-    segs = M.buildPoseChain(SCRATCH.segs, boss.poseKind or "coil_s", {
-      x = boss.x or 0, y = boss.y or 0, facing = boss.facing or 1, phase = 0,
-    })
+    POSE_OPTS.x = boss.x or 0
+    POSE_OPTS.y = boss.y or 0
+    POSE_OPTS.facing = boss.facing or 1
+    POSE_OPTS.phase = 0
+    POSE_OPTS.scale = 1.0
+    segs = M.buildPoseChain(SCRATCH.segs, boss.poseKind or "coil_s", POSE_OPTS)
   end
   local dp = (boss.actionState == "DEATH_COLLAPSE") and clamp01(boss.deathProgress or 0) or 0
   local sk = skewX or 0.88
@@ -779,12 +835,12 @@ function M.draw(e, frameCount, world)
 
   local segs = e.segments
   if not segs or #segs < SEG_COUNT then
-    segs = M.buildPoseChain(SCRATCH.segs, e.poseKind or "coil_s", {
-      x = e.x or 0,
-      y = e.y or 0,
-      facing = faceSign,
-      phase = fc * 0.05,
-    })
+    POSE_OPTS.x = e.x or 0
+    POSE_OPTS.y = e.y or 0
+    POSE_OPTS.facing = faceSign
+    POSE_OPTS.phase = fc * 0.05
+    POSE_OPTS.scale = 1.0
+    segs = M.buildPoseChain(SCRATCH.segs, e.poseKind or "coil_s", POSE_OPTS)
   else
     recomputeProjectedChain(segs)
     for i = 1, SEG_COUNT do
@@ -836,26 +892,29 @@ function M.draw(e, frameCount, world)
     M.drawCraterBack(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
   end
 
-  local function renderWorm()
-    DRAW_BODY_OPTS.sensoryPulse = e.sensoryPulse or 0
-    local hFlare = e.hoodFlare or 1.0
-    if e.phaseCinematic ~= nil then
-      hFlare = max(hFlare, 1.0 + 0.22 * sin(clamp01(m) * PI))
-    end
-    DRAW_BODY_OPTS.hoodFlare = hFlare
-    DRAW_BODY_OPTS.eyeLookX = (e.eyeLookX ~= nil) and e.eyeLookX or 0.35
-    DRAW_BODY_OPTS.eyeLookY = (e.eyeLookY ~= nil) and e.eyeLookY or 0.0
-    drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, DRAW_BODY_OPTS)
+  DRAW_BODY_OPTS.sensoryPulse = e.sensoryPulse or 0
+  local hFlare = e.hoodFlare or 1.0
+  if e.phaseCinematic ~= nil then
+    hFlare = max(hFlare, 1.0 + 0.22 * sin(clamp01(m) * PI))
   end
+  DRAW_BODY_OPTS.hoodFlare = hFlare
+  DRAW_BODY_OPTS.eyeLookX = (e.eyeLookX ~= nil) and e.eyeLookX or 0.35
+  DRAW_BODY_OPTS.eyeLookY = (e.eyeLookY ~= nil) and e.eyeLookY or 0.0
+  DRAW_CTX.segs = segs
+  DRAW_CTX.m = m
+  DRAW_CTX.jawOpen = jawOpen
+  DRAW_CTX.fc = fc
+  DRAW_CTX.hitFlash = hitFlash
+  DRAW_CTX.isExposed = isExposed
+  DRAW_CTX.deathProg = deathProg
+  DRAW_CTX.faceSign = faceSign
 
   if cCount == 2 then
-    vg.clip(makeCraterClipMaskFn(CRATER_SLOTS[1]), function()
-      vg.clip(makeCraterClipMaskFn(CRATER_SLOTS[2]), renderWorm)
-    end)
+    vg.clip(clipMaskCrater1, clipCrater2ThenWormCb)
   elseif cCount == 1 then
-    vg.clip(makeCraterClipMaskFn(CRATER_SLOTS[1]), renderWorm)
+    vg.clip(clipMaskCrater1, renderWormCb)
   else
-    renderWorm()
+    renderWormCb()
   end
 
   if craterA and (craterA.open or 1) > 0.02 then
@@ -867,6 +926,295 @@ function M.draw(e, frameCount, world)
 
   vg.pop()
   love.graphics.setColor(1, 1, 1, 1)
+end
+
+-- Self-contained 600-frame Zero-GC, Zero-Triangulation & low/medium/high quality test
+function M.runZeroGcUnitTest()
+  local lg = love.graphics
+  local barks = require("src.systems.barks")
+  local prevVis = graphicsQuality.getVisualQuality()
+  local prevC = lg.getCanvas()
+  local prevJit = jit and jit.status and jit.status()
+  local origTri = love.math.triangulate
+  local testC = nil
+  local triCalls = 0
+  local memDelta600 = 0
+  local lowDelta, medDelta, highDelta = 0, 0, 0
+
+  local function clonePose(poseKind, opts)
+    local tmp = M.buildPoseChain(SCRATCH.segs, poseKind, opts)
+    local out = {}
+    for i = 1, #tmp do
+      local s = tmp[i]
+      out[i] = {
+        x = s.x, y = s.y, z = s.z, angle = s.angle,
+        radius = s.radius, spacing = s.spacing, submerged = s.submerged,
+        sx = s.sx, sy = s.sy, tx = s.tx, ty = s.ty, nx = s.nx, ny = s.ny,
+        segDist = s.segDist, depth = s.depth,
+      }
+    end
+    return out
+  end
+
+  local function triHook(...)
+    triCalls = triCalls + 1
+    return origTri(...)
+  end
+
+  local ok, err = pcall(function()
+    testC = lg.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+
+    local segsP1   = clonePose("coil_s",         { x = 256, y = 128, facing = 1, phase = 0.2 })
+    local segsEc   = clonePose("breach_upright", { x = 256, y = 128, facing = 1, phase = 0.0 })
+    local segsLeap = clonePose("dune_leap",      { x = 256, y = 128, facing = 1, spanHalf = 164, zMax = 140 })
+    local segsP2   = clonePose("coil_s",         { x = 256, y = 128, facing = 1, phase = 0.2 })
+    local crestTrail = {}
+    for i = 1, 8 do
+      local u = (i - 1) / 7
+      crestTrail[i] = { x = 100 + u * 96, y = 150 - sin(u * 2.2) * 10, r = 20 + u * 13 }
+    end
+
+    local eP1 = {
+      bossId = 5, x = 256, y = 128, facing = 1, segments = segsP1,
+      morphProgress = 0.0, jawOpen = 0.85, sensoryPulse = 0.0, hoodFlare = 1.0,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+    }
+    local eEc = {
+      bossId = 5, x = 256, y = 128, facing = 1, segments = segsEc,
+      morphProgress = 0.5, jawOpen = 0.78, sensoryPulse = 0.5, hoodFlare = 1.15,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+      craterA = { x = 256, y = 196, rx = 76, ry = 30, open = 1.0 },
+    }
+    local eLeap = {
+      bossId = 5, x = 256, y = 128, facing = 1, segments = segsLeap,
+      morphProgress = 0.0, jawOpen = 0.0, sensoryPulse = 0.0, hoodFlare = 1.0,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+      craterA = { x = 92, y = 196, rx = 68, ry = 28, open = 1.0 },
+      craterB = { x = 420, y = 196, rx = 68, ry = 28, open = 1.0 },
+    }
+    local eP2 = {
+      bossId = 5, x = 256, y = 128, facing = 1, segments = segsP2,
+      morphProgress = 1.0, jawOpen = 0.65, sensoryPulse = 0.4, hoodFlare = 1.18,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+    }
+    local eSub = {
+      bossId = 5, x = 210, y = 152, angle = -0.14,
+      actionState = "SUBTERRANEAN", morphProgress = 0.0,
+      crestTrail = crestTrail, crestTrailCount = 8, drawShadows = false,
+    }
+    local eIntro = {
+      bossId = 5, x = 256, y = 128, facing = 1,
+      actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 180, drawShadows = true,
+    }
+    local eDeath = {
+      bossId = 5, x = 256, y = 128, facing = 1, segments = segsP2,
+      actionState = "DEATH_COLLAPSE", deathProgress = 0.5, morphProgress = 1.0,
+      jawOpen = 0.5, drawShadows = true,
+    }
+    local spCol = { 0.85, 0.66, 0.34 }
+
+    local function drawAllRegimes(f)
+      eP1.facing = ((f % 2) == 0) and 1 or -1
+      eP1.jawOpen = (f % 3 == 0) and 0.0 or 0.85
+      eP1.isExposed = (f % 5 == 0)
+      eP1.hitFlash = (f % 7 == 0) and 5 or 0
+      M.draw(eP1, f, nil)
+
+      eSub.morphProgress = (f % 2 == 0) and 0.0 or 0.85
+      M.draw(eSub, f, nil)
+
+      local ip = ((f - 1) % 20) / 19
+      eIntro.introTimer = 360 * (1.0 - ip)
+      eIntro.facing = (f % 2 == 0) and 1 or -1
+      M.draw(eIntro, f, nil)
+
+      eEc.morphProgress = ((f - 1) % 20) / 19
+      eEc.hoodFlare = 1.0 + 0.22 * sin(eEc.morphProgress * PI)
+      eEc.hitFlash = (f % 7 == 0) and 5 or 0
+      M.draw(eEc, f, nil)
+
+      eLeap.morphProgress = (f % 2 == 0) and 0.0 or 1.0
+      eLeap.hitFlash = (f % 7 == 0) and 5 or 0
+      M.draw(eLeap, f, nil)
+
+      eP2.facing = (f % 2 == 0) and 1 or -1
+      eP2.jawOpen = (f % 3 == 0) and 0.0 or 0.65
+      eP2.isExposed = (f % 5 == 0)
+      eP2.hitFlash = (f % 7 == 0) and 5 or 0
+      M.draw(eP2, f, nil)
+
+      eDeath.deathProgress = ((f - 1) % 10) / 9
+      M.draw(eDeath, f, nil)
+      M.drawShadowMapSilhouettes(eDeath, 0.88, 0.30, 1.0)
+
+      vg.push()
+      barks.drawAnimatedBossHead("BOSS_5", 80, 80, 20, f * 0.05, false, spCol)
+      barks.drawAnimatedBossHead("BOSS_5", 140, 80, 20, f * 0.05, true, spCol)
+      vg.pop()
+    end
+
+    -- Phase A: Warmup across low/medium/high (caches colors, subPaths & LuaJIT traces)
+    local modes = { "low", "medium", "high" }
+    for mIdx = 1, 3 do
+      graphicsQuality.setVisualQuality(modes[mIdx])
+      lg.setCanvas({ testC, stencil = true })
+      lg.clear(0, 0, 0, 1)
+      vg.reset()
+      for f = 1, 20 do
+        drawAllRegimes(f)
+      end
+      vg.reset()
+    end
+
+    -- Phase B: 600 continuous frames in "high" with GC stopped & JIT disabled/flushed
+    -- so collectgarbage("count") measures pure runtime Lua allocations without JIT/side-trace heap noise.
+    graphicsQuality.setVisualQuality("high")
+    lg.setCanvas({ testC, stencil = true })
+    lg.clear(0, 0, 0, 1)
+    vg.reset()
+    vg.push()
+    vg.translate(256, 128)
+    vg.setAlpha(0.85)
+    local sp0, sd0 = vg.getStackDepth()
+    local a0 = vg.getAlpha()
+    local tx0, ty0 = vg.transformPoint(10, 20)
+
+    triCalls = 0
+    love.math.triangulate = triHook
+    if jit and jit.off then
+      jit.off()
+      jit.flush()
+    end
+    collectgarbage("collect")
+    collectgarbage("collect")
+    collectgarbage("stop")
+    local memBefore = collectgarbage("count")
+
+    for f = 1, 600 do
+      if f <= 150 then
+        eP1.facing = (f % 2 == 0) and 1 or -1
+        eP1.jawOpen = ((f % 30) < 10) and 0.0 or 0.85
+        eP1.isExposed = ((f % 15) < 5)
+        eP1.hitFlash = (f % 25 == 0) and 5 or 0
+        M.draw(eP1, f, nil)
+        eSub.morphProgress = 0.0
+        M.draw(eSub, f, nil)
+        eIntro.introTimer = 360 * (1.0 - ((f - 1) / 149))
+        eIntro.facing = (f % 2 == 0) and 1 or -1
+        M.draw(eIntro, f, nil)
+      elseif f <= 300 then
+        local mp = (f - 151) / 149
+        eEc.morphProgress = mp
+        eEc.jawOpen = 0.78
+        eEc.hoodFlare = 1.0 + 0.22 * sin(mp * PI)
+        eEc.hitFlash = (f % 30 == 0) and 5 or 0
+        M.draw(eEc, f, nil)
+      elseif f <= 450 then
+        eLeap.morphProgress = (f % 2 == 0) and 0.0 or 1.0
+        eLeap.jawOpen = 0.0
+        eLeap.hitFlash = (f % 35 == 0) and 5 or 0
+        M.draw(eLeap, f, nil)
+      else
+        local u = (f - 451) / 149
+        eP2.facing = (f % 2 == 0) and 1 or -1
+        eP2.jawOpen = ((f % 30) < 10) and 0.0 or 0.65
+        eP2.hoodFlare = 1.0 + 0.24 * sin(f * 0.1)
+        eP2.sensoryPulse = 0.5 + 0.5 * sin(f * 0.12)
+        eP2.isExposed = ((f % 15) < 5)
+        eP2.hitFlash = (f % 25 == 0) and 5 or 0
+        M.draw(eP2, f, nil)
+        eDeath.deathProgress = u
+        M.draw(eDeath, f, nil)
+        M.drawShadowMapSilhouettes(eDeath, 0.88, 0.30, 1.0)
+        vg.push()
+        barks.drawAnimatedBossHead("BOSS_5", 80, 80, 20, f * 0.05, false, spCol)
+        barks.drawAnimatedBossHead("BOSS_5", 140, 80, 20, f * 0.05, true, spCol)
+        vg.pop()
+      end
+
+      if (f % 60) == 0 or f == 600 then
+        local spNow, sdNow = vg.getStackDepth()
+        local aNow = vg.getAlpha()
+        local txNow, tyNow = vg.transformPoint(10, 20)
+        if spNow ~= sp0 or sdNow ~= sd0 then error("vg stack/stencil depth leak at frame " .. tostring(f)) end
+        if abs(aNow - a0) >= 1e-4 then error("vg alpha leak at frame " .. tostring(f)) end
+        if abs(txNow - tx0) >= 1e-2 or abs(tyNow - ty0) >= 1e-2 then error("vg transform leak at frame " .. tostring(f)) end
+        if lg.getShader() ~= nil then error("shader leak at frame " .. tostring(f)) end
+        local bm = lg.getBlendMode()
+        if bm ~= "alpha" then error("blendMode leak at frame " .. tostring(f) .. ": " .. tostring(bm)) end
+      end
+    end
+
+    memDelta600 = collectgarbage("count") - memBefore
+    collectgarbage("restart")
+    love.math.triangulate = origTri
+    vg.pop()
+
+    assert(triCalls == 0, "Apophis zero-GC 600f triggered love.math.triangulate " .. tostring(triCalls) .. " times")
+    assert(memDelta600 < 0.5, string.format("Apophis zero-GC 600f memory drift too high: %.2f KB", memDelta600))
+
+    -- Phase C: Separate 60-frame verification for low, medium and high (setVisualQuality outside GC stop)
+    for mIdx = 1, 3 do
+      local qm = modes[mIdx]
+      graphicsQuality.setVisualQuality(qm)
+      lg.setCanvas({ testC, stencil = true })
+      lg.clear(0, 0, 0, 1)
+      vg.reset()
+      for f = 1, 2 do
+        drawAllRegimes(f)
+      end
+      local spC0, sdC0 = vg.getStackDepth()
+      triCalls = 0
+      love.math.triangulate = triHook
+      collectgarbage("collect")
+      collectgarbage("collect")
+      collectgarbage("stop")
+      local mb = collectgarbage("count")
+      for f = 1, 60 do
+        drawAllRegimes(f)
+      end
+      local delta = collectgarbage("count") - mb
+      collectgarbage("restart")
+      love.math.triangulate = origTri
+      local spC1, sdC1 = vg.getStackDepth()
+      assert(spC1 == spC0 and sdC1 == sdC0, "vg stack/stencil leak in mode " .. qm)
+      assert(triCalls == 0, "triangulate called in mode " .. qm .. ": " .. tostring(triCalls))
+      assert(delta < 0.5, string.format("mode %s memory drift too high: %.2f KB", qm, delta))
+      if mIdx == 1 then lowDelta = delta elseif mIdx == 2 then medDelta = delta else highDelta = delta end
+      vg.reset()
+    end
+    if prevJit and jit and jit.on then
+      jit.on()
+      -- Re-warm hot LuaJIT traces after jit.flush() so startup QA frames stay >= 120 FPS
+      graphicsQuality.setVisualQuality("high")
+      lg.setCanvas({ testC, stencil = true })
+      lg.clear(0, 0, 0, 1)
+      vg.reset()
+      for f = 1, 12 do
+        drawAllRegimes(f)
+      end
+      vg.reset()
+    end
+  end)
+
+  love.math.triangulate = origTri
+  collectgarbage("restart")
+  if prevJit and jit and jit.on then jit.on() end
+  lg.setShader()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  vg.reset()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  if testC then testC:release() end
+  graphicsQuality.setVisualQuality(prevVis)
+  collectgarbage("collect")
+
+  if not ok then
+    print("[UNIT APOPHIS ZERO-GC ERR]", tostring(err))
+    return false
+  end
+  print(string.format("[UNIT APOPHIS ZERO-GC] 600f delta=%.2fKB tri=%d low=%.2fKB med=%.2fKB high=%.2fKB", memDelta600, triCalls, lowDelta, medDelta, highDelta))
+  return true
 end
 
 return M

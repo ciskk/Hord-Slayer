@@ -271,6 +271,10 @@ function vg.pop()
   setVgBlendMode(stack[sp].blendMode)
 end
 
+function vg.getStackDepth()
+  return sp, stencilDepth
+end
+
 function vg.translate(x, y)
   local st = stack[sp]
   st.tx = st.a * x + st.c * y + st.tx
@@ -1255,15 +1259,14 @@ function vg.stroke()
   end
 end
 
-function vg.clip(clipFn, contentFn)
-  local prevDepth = stencilDepth
-  local nextDepth = prevDepth + 1
-  stencilDepth = nextDepth
+local MAX_CLIP_DEPTH = 8
+local clipState = {}
+local clipMaskRunners = {}
 
-  local st = stack[sp]
-  local mA, mB, mC, mD, mTx, mTy = st.a, st.b, st.c, st.d, st.tx, st.ty
-
-  local function drawMask()
+local function initClipSlot(d)
+  local cs = { a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0, fn = nil }
+  clipState[d] = cs
+  clipMaskRunners[d] = function()
     local prevIn = inStencilPass
     local prevDrew = stencilDrew
     inStencilPass = true
@@ -1271,13 +1274,13 @@ function vg.clip(clipFn, contentFn)
     setVgShader(nil)
     vg.push()
     local curSt = stack[sp]
-    curSt.a, curSt.b, curSt.c, curSt.d, curSt.tx, curSt.ty = mA, mB, mC, mD, mTx, mTy
+    curSt.a, curSt.b, curSt.c, curSt.d, curSt.tx, curSt.ty = cs.a, cs.b, cs.c, cs.d, cs.tx, cs.ty
     curSt.blendMode = "alpha"
     curSt.shadowBlur = 0
     curSt.shadowA = 0
     subCount = 0
     curPts = nil
-    local okMask, errMask = pcall(clipFn)
+    local okMask, errMask = pcall(cs.fn)
     if okMask and (not stencilDrew) and subCount > 0 then
       vg.fill()
     end
@@ -1286,6 +1289,26 @@ function vg.clip(clipFn, contentFn)
     stencilDrew = prevDrew
     if not okMask then error(errMask) end
   end
+  return cs
+end
+
+for d = 1, MAX_CLIP_DEPTH do
+  initClipSlot(d)
+end
+
+function vg.clip(clipFn, contentFn)
+  local prevDepth = stencilDepth
+  local nextDepth = prevDepth + 1
+  stencilDepth = nextDepth
+
+  local cs = clipState[nextDepth]
+  if not cs then
+    cs = initClipSlot(nextDepth)
+  end
+  local st = stack[sp]
+  cs.a, cs.b, cs.c, cs.d, cs.tx, cs.ty = st.a, st.b, st.c, st.d, st.tx, st.ty
+  cs.fn = clipFn
+  local drawMask = clipMaskRunners[nextDepth]
 
   if prevDepth == 0 then
     love.graphics.stencil(drawMask, "replace", 1, false)
@@ -1295,6 +1318,7 @@ function vg.clip(clipFn, contentFn)
     vg.pop()
     love.graphics.setStencilTest()
     stencilDepth = 0
+    cs.fn = nil
     if not ok then error(err) end
   else
     love.graphics.stencil(drawMask, "increment", 1, true)
@@ -1305,6 +1329,7 @@ function vg.clip(clipFn, contentFn)
     love.graphics.stencil(drawMask, "decrement", 1, true)
     love.graphics.setStencilTest("gequal", prevDepth)
     stencilDepth = prevDepth
+    cs.fn = nil
     if not ok then error(err) end
   end
 end

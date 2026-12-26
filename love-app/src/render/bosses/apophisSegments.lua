@@ -43,9 +43,7 @@ local COLS = mats.COLS
 
 local POLY_QUAD  = mats.POLY.QUAD
 local POLY_PENT  = mats.POLY.PENT
-local POLY_HEX   = mats.POLY.HEX
 local POLY_TRI   = mats.POLY.TRI
-local POLY_SHARD = mats.POLY.SHARD
 local POLY_PTS16 = mats.POLY.PTS16
 local TMP_C      = mats.POLY.TMP_C
 
@@ -113,7 +111,7 @@ end
 -- ============================================================================
 -- 2. Phase 2 Obsidian-Violet Carapace, Gold Trim & Ivory Spines (100% Convex)
 -- ============================================================================
-local function drawPhase2DorsalSpine(hw, r, i, hitFlash)
+local function drawPhase2DorsalSpine(hw, r, i, hitFlash, detail)
   local spH
   if i == 2 then
     spH = r * 0.38
@@ -147,11 +145,13 @@ local function drawPhase2DorsalSpine(hw, r, i, hitFlash)
     POLY_TRI[5], POLY_TRI[6] = bx0 * 0.2 + bx1 * 0.8, by1
     tracePolyN(POLY_TRI, 6); vg.fill()
 
-    vg.setFillColor(P2.boneShade, 0.78)
-    POLY_TRI[1], POLY_TRI[2] = tipX, tipY
-    POLY_TRI[3], POLY_TRI[4] = mbX, mbY
-    POLY_TRI[5], POLY_TRI[6] = bx1, by1
-    tracePolyN(POLY_TRI, 6); vg.fill()
+    if detail then
+      vg.setFillColor(P2.boneShade, 0.78)
+      POLY_TRI[1], POLY_TRI[2] = tipX, tipY
+      POLY_TRI[3], POLY_TRI[4] = mbX, mbY
+      POLY_TRI[5], POLY_TRI[6] = bx1, by1
+      tracePolyN(POLY_TRI, 6); vg.fill()
+    end
   end
 
   vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
@@ -223,7 +223,7 @@ local function drawPhase2VentralBelly(hw, r, i, hitFlash, isExposed)
   vg.stroke()
 end
 
-local function drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed)
+local function drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed, detail)
   -- Strictly convex CW octagon with arched dorsal crest & shingled rear edge
   POLY_PTS16[1],  POLY_PTS16[2]  = -hw * 0.90, -r * 0.86
   POLY_PTS16[3],  POLY_PTS16[4]  =  hw * 0.04, -r * 1.02
@@ -257,13 +257,15 @@ local function drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed)
     tracePolyN(POLY_PENT, 10); vg.fill()
 
     -- 3. Crisp violet ridge specular highlight
-    vg.setStrokeColor(P2.bodyRidge, 0.90)
-    vg.setLineWidth(1.45)
-    vg.beginPath()
-    vg.moveTo(-hw * 0.66, -r * 0.80)
-    vg.lineTo( hw * 0.04, -r * 0.92)
-    vg.lineTo( hw * 0.62, -r * 0.78)
-    vg.stroke()
+    if detail then
+      vg.setStrokeColor(P2.bodyRidge, 0.90)
+      vg.setLineWidth(1.45)
+      vg.beginPath()
+      vg.moveTo(-hw * 0.66, -r * 0.80)
+      vg.lineTo( hw * 0.04, -r * 0.92)
+      vg.lineTo( hw * 0.62, -r * 0.78)
+      vg.stroke()
+    end
 
     -- 4. Scalloped antique gold filigree hugging rear & lower shield border
     vg.setLineJoin("bevel")
@@ -294,7 +296,7 @@ local function drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed)
     if i >= 2 and i <= 14 and r >= 13 then
       local sx, sy = hw * 0.34, r * 0.01
       local sz = max(1.7, r * 0.072)
-      if r >= 18 then
+      if detail and r >= 18 then
         local rz = sz * 1.42
         POLY_QUAD[1], POLY_QUAD[2] = sx,      sy - rz
         POLY_QUAD[3], POLY_QUAD[4] = sx + rz, sy
@@ -330,8 +332,6 @@ local function drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed)
   end
 
   -- Final crisp comic-ink outer silhouette (POLY_PTS16 preserved untouched)
-  vg.setLineJoin("round")
-  vg.setLineCap("round")
   tracePolyN(POLY_PTS16, 16)
   vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
   vg.setLineWidth(2.2)
@@ -341,7 +341,7 @@ end
 -- ============================================================================
 -- 4. Phase 1 Cylindrical Armor Helpers (100% Convex Zero-GC Sub-Polygons)
 -- ============================================================================
-local function drawPhase1DorsalSpine(hw, r, i, hitFlash)
+local function drawPhase1DorsalSpine(hw, r, i, hitFlash, detail)
   local spH
   if i == 2 then
     spH = r * 0.30
@@ -376,11 +376,13 @@ local function drawPhase1DorsalSpine(hw, r, i, hitFlash)
     POLY_TRI[5], POLY_TRI[6] = bx0 * 0.15 + bx1 * 0.85, by1
     tracePolyN(POLY_TRI, 6); vg.fill()
 
-    vg.setFillColor(P1.spineShade, 0.80)
-    POLY_TRI[1], POLY_TRI[2] = tipX, tipY
-    POLY_TRI[3], POLY_TRI[4] = mbX, mbY
-    POLY_TRI[5], POLY_TRI[6] = bx1, by1
-    tracePolyN(POLY_TRI, 6); vg.fill()
+    if detail then
+      vg.setFillColor(P1.spineShade, 0.80)
+      POLY_TRI[1], POLY_TRI[2] = tipX, tipY
+      POLY_TRI[3], POLY_TRI[4] = mbX, mbY
+      POLY_TRI[5], POLY_TRI[6] = bx1, by1
+      tracePolyN(POLY_TRI, 6); vg.fill()
+    end
   end
 
   vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink)
@@ -481,17 +483,21 @@ local function drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, deta
     if detail and r >= 22 then
       local cracks = SEG_CRACKS[i]
       if cracks then
-        vg.setStrokeColor(P1.crack, 0.78)
-        vg.setLineWidth(1.05)
+        local hasCrack = false
+        vg.beginPath()
         for cIdx = 1, #cracks do
           local c = cracks[cIdx]
           if c.y0 >= 0.15 then
-            vg.beginPath()
+            hasCrack = true
             vg.moveTo(c.x0 * hw, c.y0 * r)
             vg.lineTo(c.mx * hw, c.my * r)
             vg.lineTo(c.x1 * hw, c.y1 * r)
-            vg.stroke()
           end
+        end
+        if hasCrack then
+          vg.setStrokeColor(P1.crack, 0.78)
+          vg.setLineWidth(1.05)
+          vg.stroke()
         end
       end
     end
@@ -549,13 +555,15 @@ local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, d
     tracePolyN(POLY_PENT, 10); vg.fill()
 
     -- 3. Crisp dorsal ridge specular highlight (2 segments)
-    vg.setStrokeColor(P1.ridge, 0.85)
-    vg.setLineWidth(1.4)
-    vg.beginPath()
-    vg.moveTo(-hw * 0.66, -r * 0.80)
-    vg.lineTo(hw * 0.04, -r * 0.92)
-    vg.lineTo(hw * 0.62, -r * 0.78)
-    vg.stroke()
+    if detail then
+      vg.setStrokeColor(P1.ridge, 0.85)
+      vg.setLineWidth(1.4)
+      vg.beginPath()
+      vg.moveTo(-hw * 0.66, -r * 0.80)
+      vg.lineTo(hw * 0.04, -r * 0.92)
+      vg.lineTo(hw * 0.62, -r * 0.78)
+      vg.stroke()
+    end
 
     -- 4. Scalloped golden trim hugging overlapping rear & lower shield border (4 segments, 2 passes)
     vg.setLineJoin("bevel")
@@ -581,7 +589,7 @@ local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, d
       local stX = max((i >= 13) and 1.8 or 2.6, r * 0.13)
       local stY = max((i >= 13) and 1.8 or 2.4, r * 0.12)
 
-      if r >= 16 then
+      if detail and r >= 16 then
         local rx, ry = stX * 1.28, stY * 1.28
         POLY_QUAD[1], POLY_QUAD[2] = cx, cy - ry
         POLY_QUAD[3], POLY_QUAD[4] = cx + rx, cy
@@ -643,17 +651,21 @@ local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, d
     if detail and r >= 22 then
       local cracks = SEG_CRACKS[i]
       if cracks then
-        vg.setStrokeColor(P1.crack, 0.78)
-        vg.setLineWidth(1.05)
+        local hasCrack = false
+        vg.beginPath()
         for cIdx = 1, #cracks do
           local c = cracks[cIdx]
           if c.y0 < 0.15 then
-            vg.beginPath()
+            hasCrack = true
             vg.moveTo(c.x0 * hw, c.y0 * r)
             vg.lineTo(c.mx * hw, c.my * r)
             vg.lineTo(c.x1 * hw, c.y1 * r)
-            vg.stroke()
           end
+        end
+        if hasCrack then
+          vg.setStrokeColor(P1.crack, 0.78)
+          vg.setLineWidth(1.05)
+          vg.stroke()
         end
       end
     end
@@ -675,8 +687,6 @@ local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, d
   end
 
   -- Final crisp comic-ink outer silhouette (POLY_PTS16 preserved untouched)
-  vg.setLineJoin("round")
-  vg.setLineCap("round")
   tracePolyN(POLY_PTS16, 16)
   vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink)
   vg.setLineWidth(2.2)
@@ -828,14 +838,14 @@ function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject)
   vg.pop()
 end
 
-function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY)
+function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detail)
   if m >= 0.94 then return end
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   local eject = (m <= 0.26) and 0.0 or smoothstep((m - 0.26) / 0.52)
   if eject >= 0.98 or p1A <= 0.02 then return end
 
   local lanceAlpha = p1A * (1.0 - eject * eject)
-  local detail = not graphicsQuality.isPerformance()
+  if detail == nil then detail = not graphicsQuality.isPerformance() end
   local dp = clamp01(deathProg or 0)
   local flipScale = ((flipY or 1) < 0) and -1 or 1
 
@@ -870,7 +880,8 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY)
   vg.pop()
 end
 
-function M.drawPhase2BodySegment(s, i, f2A, fc, hitFlash, isExposed, flipY)
+function M.drawPhase2BodySegment(s, i, f2A, fc, hitFlash, isExposed, flipY, detail)
+  if detail == nil then detail = not graphicsQuality.isPerformance() end
   local r = s.radius
   local hw = max(s.spacing * 0.66, (s.segDist or 18) * 0.72)
   vg.push()
@@ -883,10 +894,10 @@ function M.drawPhase2BodySegment(s, i, f2A, fc, hitFlash, isExposed, flipY)
   vg.setLineCap("butt")
 
   if i >= 2 and i <= 15 then
-    drawPhase2DorsalSpine(hw, r, i, hitFlash)
+    drawPhase2DorsalSpine(hw, r, i, hitFlash, detail)
   end
   drawPhase2VentralBelly(hw, r, i, hitFlash, isExposed)
-  drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed)
+  drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed, detail)
 
   vg.pop()
 end
@@ -917,10 +928,10 @@ function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail
       vg.mulAlpha(1.0 - split / 0.72)
       vg.translate(0, -sepY)
       vg.rotate(-peelAng)
-      drawPhase1DorsalSpine(hw, r, i, hitFlash)
+      drawPhase1DorsalSpine(hw, r, i, hitFlash, detail)
       vg.pop()
     else
-      drawPhase1DorsalSpine(hw, r, i, hitFlash)
+      drawPhase1DorsalSpine(hw, r, i, hitFlash, detail)
     end
   end
 
@@ -1076,15 +1087,6 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
   vg.pop()
 end
 
-function M.drawBodySegment(s, i, m, fc, hitFlash, isExposed, flipY)
-  if m > 0.08 then
-    M.drawPhase2BodySegment(s, i, smoothstep((m - 0.08) / 0.78), fc, hitFlash, isExposed, flipY)
-  end
-  if m < 0.94 then
-    M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, not graphicsQuality.isPerformance())
-  end
-end
-
 -- ============================================================================
 -- 6. Tail: Phase 1 Bone-Crown Thorns <-> Phase 2 Bifid Ivory Pincer
 -- ============================================================================
@@ -1144,7 +1146,8 @@ local function drawPhase1TailThorn(th, split, hitFlash, detail)
   vg.pop()
 end
 
-function M.drawTail(s, m, fc, hitFlash, flipY)
+function M.drawTail(s, m, fc, hitFlash, flipY, detail)
+  if detail == nil then detail = not graphicsQuality.isPerformance() end
   local r = s.radius
   vg.push()
   vg.translate(s.sx, s.sy)
@@ -1262,7 +1265,6 @@ function M.drawTail(s, m, fc, hitFlash, flipY)
     local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.80)
     local split = (m <= 0.22) and 0.0 or smoothstep((m - 0.22) / 0.56)
     local peeling = (split > 0.01)
-    local detail = not graphicsQuality.isPerformance()
 
     vg.push()
     vg.mulAlpha(p1A)
@@ -1344,8 +1346,9 @@ end
 -- ============================================================================
 -- 7. Ecdysis Outward-Flung Curved Ochre Carapace Shards with Gold Trim
 -- ============================================================================
-function M.drawEcdiseShards(segs, morph, fc, deathProg, hitFlash)
+function M.drawEcdiseShards(segs, morph, fc, deathProg, hitFlash, detail)
   if (deathProg or 0) > 0.01 or morph <= 0.20 or morph >= 0.90 then return end
+  if detail == nil then detail = not graphicsQuality.isPerformance() end
   local u = clamp01((morph - 0.20) / 0.70)
   local env = sin(u * PI)
   local burst = smoothstep(u)
@@ -1381,7 +1384,9 @@ function M.drawEcdiseShards(segs, morph, fc, deathProg, hitFlash)
         vg.moveTo(POLY_PENT[3], POLY_PENT[4])
         vg.lineTo(POLY_PENT[5], POLY_PENT[6])
         vg.lineTo(POLY_PENT[7], POLY_PENT[8])
-        vg.setStrokeColor(P1.seam, 0.90); vg.setLineWidth(2.6); vg.stroke()
+        if detail then
+          vg.setStrokeColor(P1.seam, 0.90); vg.setLineWidth(2.6); vg.stroke()
+        end
         vg.setStrokeColor(P1.trimLit); vg.setLineWidth(1.5); vg.stroke()
       end
 
@@ -1396,7 +1401,9 @@ function M.drawEcdiseShards(segs, morph, fc, deathProg, hitFlash)
         vg.lineTo(POLY_PENT[9], POLY_PENT[10])
         vg.lineTo(POLY_PENT[1], POLY_PENT[2])
         vg.setStrokeColor(P2.emeraldBright, env * 0.95); vg.setLineWidth(1.5); vg.stroke()
-        vg.setStrokeColor(P2.emeraldCore, env * 0.85); vg.setLineWidth(0.75); vg.stroke()
+        if detail then
+          vg.setStrokeColor(P2.emeraldCore, env * 0.85); vg.setLineWidth(0.75); vg.stroke()
+        end
       end
       vg.pop()
     end

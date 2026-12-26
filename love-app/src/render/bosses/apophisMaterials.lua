@@ -128,20 +128,14 @@ M.PALS = {
     ink          = "#1c0f08",
     seam         = "#3b2110",
     crack        = "#2d180c",
-    fleshDark    = "#2f180b",
-    fleshMid     = "#4d2c15",
-    fleshRim     = "#6d4323",
     bellyDark    = "#2f180b",
     bellyMid     = "#4d2c15",
     bellyLit     = "#6d4323",
     lit          = "#e8c482",
     mid          = "#c5914b",
     shade        = "#9a6a35",
-    dark         = "#4d2c15",
     ridge        = "#f7e0ad",
     trimLit      = "#f4cb66",
-    trimMid      = "#e5a93c",
-    trimShade    = "#b57b24",
     studCore     = "#fff4c6",
     studGold     = "#e2ad42",
     studRim      = "#3b2110",
@@ -158,7 +152,6 @@ M.PALS = {
     oralLipMid   = "#c99858",
     oralLipShade = "#8c5c2d",
     throatDeep   = "#170909",
-    throatMid    = "#381214",
     throatFold   = "#7a3134",
     throatLip    = "#a84f53",
     toothLit     = "#f6efd9",
@@ -175,9 +168,6 @@ M.PALS = {
     bronzeHi     = "#dbb668",
     banner       = "#961e26",
     bannerLit    = "#ba2b34",
-    bannerShade  = "#611119",
-    acid         = "#44f05c",
-    acidCore     = "#c8ffcb",
   },
   -- Phase 2: Apófis, a Serpente do Caos (obsidian-violet carapace, antique gold trim, neon emerald core, plum lobes)
   p2 = {
@@ -192,7 +182,6 @@ M.PALS = {
     bellyDark     = "#110a17",
     trimLit       = "#f2bc41",
     trimMid       = "#d99b29",
-    trimShade     = "#9e6612",
     studCorner    = "#fff0b8",
     boneLit       = "#efe7d1",
     boneMid       = "#c4b496",
@@ -201,23 +190,13 @@ M.PALS = {
     lobeMid       = "#4a2433",
     lobeShade     = "#2d121d",
     lobeVein      = "#87485c",
-    memDark       = "#2d121d",
-    memMid        = "#4a2433",
-    memLit        = "#663646",
-    acidDark      = "#18a836",
-    acidMid       = "#34d94c",
-    acidBright    = "#44f05c",
-    acidCore      = "#c8ffcb",
     emeraldDark   = "#12852a",
     emeraldMid    = "#2cd646",
     emeraldBright = "#44f05c",
     emeraldCore   = "#c8ffcb",
     throatDeep    = "#140608",
-    throatMid     = "#3d1118",
     throatFold    = "#6e222c",
     throatLip     = "#8f323b",
-    throatBile    = "#1b4a24",
-    eyeSocket     = "#0d0712",
   },
   -- Exposed / Staggered vulnerability tint (amber-gold cracks)
   stagger = {
@@ -246,12 +225,6 @@ M.PALS = {
 M.COLS = {
   p1Flesh = { 0x4d / 255, 0x2c / 255, 0x15 / 255, 1 },
   p2Flesh = { 0x1a / 255, 0x11 / 255, 0x22 / 255, 1 },
-  p1Lit   = { 0xe8 / 255, 0xc4 / 255, 0x82 / 255, 1 },
-  p2Lit   = { 0x42 / 255, 0x2d / 255, 0x52 / 255, 1 },
-  p1Mid   = { 0xc5 / 255, 0x91 / 255, 0x4b / 255, 1 },
-  p2Mid   = { 0x2d / 255, 0x1e / 255, 0x38 / 255, 1 },
-  p1Shade = { 0x9a / 255, 0x6a / 255, 0x35 / 255, 1 },
-  p2Shade = { 0x1e / 255, 0x13 / 255, 0x26 / 255, 1 },
 }
 
 -- ============================================================================
@@ -288,13 +261,6 @@ M.makeRadDesc = makeRadDesc
 M.setLin = setLin
 M.setRad = setRad
 
-local emeraldCoreStops = vg.compileStops({
-  { 0.00, "#c8ffcb" },
-  { 0.34, "#44f05c" },
-  { 0.72, "#18a836" },
-  { 1.00, "rgba(18, 133, 42, 0)" },
-})
-
 M.GRADS = {
   p1Throat = makeRadDesc(vg.compileStops({
     { 0.00, "#120607" },
@@ -308,13 +274,11 @@ M.GRADS = {
     { 0.82, "#6e222c" },
     { 1.00, "#8f323b" },
   })),
-  acidCore = makeRadDesc(emeraldCoreStops),
-  emeraldCore = makeRadDesc(emeraldCoreStops),
-  p1Collar = makeLinDesc(vg.compileStops({
-    { 0.00, "#fbf0d4" },
-    { 0.36, "#e8c482" },
-    { 0.76, "#b58042" },
-    { 1.00, "#4e2f18" },
+  emeraldCore = makeRadDesc(vg.compileStops({
+    { 0.00, "#c8ffcb" },
+    { 0.34, "#44f05c" },
+    { 0.72, "#18a836" },
+    { 1.00, "rgba(18, 133, 42, 0)" },
   })),
   craterPit = makeRadDesc(vg.compileStops({
     { 0.00, "#060302" },
@@ -451,13 +415,9 @@ end
 -- ============================================================================
 M.POLY = {
   QUAD  = { 0, 0, 0, 0, 0, 0, 0, 0 },
-  QUAD2 = { 0, 0, 0, 0, 0, 0, 0, 0 },
   PENT  = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
-  HEX   = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   TRI   = { 0, 0, 0, 0, 0, 0 },
-  SHARD = { 0, 0, 0, 0, 0, 0, 0, 0 },
   PTS16 = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
-  PTS20 = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   LIP_X = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   LIP_Y = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   TMP_C = { 0, 0, 0, 1 },
@@ -484,17 +444,12 @@ end
 
 M.SCRATCH = {
   segs    = makeSegTable(M.SEG_COUNT),
-  sortIdx = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 },
   spineCX = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   spineCY = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   craters = {
     { x = 0, y = 0, rx = 64, ry = 28, pocketBot = 160, lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0} },
     { x = 0, y = 0, rx = 64, ry = 28, pocketBot = 160, lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0} },
   },
-  crestPts = {},
 }
-for i = 1, 12 do
-  M.SCRATCH.crestPts[i] = { x = 0, y = 0, r = 34 }
-end
 
 return M

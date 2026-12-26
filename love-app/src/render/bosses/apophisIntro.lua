@@ -6,6 +6,7 @@
 --   Act 4 (0.84..1.00): Enrolar de Combate & Convergência Exata para CHASE (coil_s, crater closes cleanly)
 
 local vg = require("src.render.vg")
+local graphicsQuality = require("src.core.graphicsQuality")
 local mats = require("src.render.bosses.apophisMaterials")
 
 local M = {}
@@ -76,6 +77,16 @@ local CRATER_SLOT = {
   lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0},
 }
 local INTRO_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
+local COIL_OPTS = { x = 0, y = 0, facing = 1, phase = 0 }
+local INTRO_CTX = { jawOpen = 0, fc = 0, faceSign = 1 }
+
+local function introCraterMaskCb()
+  BODY_PARTS.traceCraterClipMask(CRATER_SLOT)
+end
+
+local function renderIntroWormCb()
+  BODY_PARTS.drawWormBody(INTRO_SEGS, 0.0, INTRO_CTX.jawOpen, INTRO_CTX.fc, false, false, 0.0, INTRO_CTX.faceSign, INTRO_BODY_OPTS)
+end
 
 -- 10 deterministic sandstone boulders blasted upward in Act 2
 local BREACH_BOULDERS = {
@@ -212,13 +223,17 @@ local function buildTowerPose(outSegs, ex, crY, faceSign, riseFrac, recoilAmt, r
 end
 
 -- Draws inward suction funnel + radial sand tension fissures at end of Act 1
-local function drawCollapseFunnel(cx, cy, u, fc)
+local function drawCollapseFunnel(cx, cy, u, fc, detail)
   local eu = smoothstep(u)
   local rx = lerp(86, 48, eu)
   local ry = lerp(36, 20, eu)
 
+  vg.push()
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
+
   vg.setFillColor(PSAND.lipDark, 0.34 + 0.36 * eu)
-  vg.fillEllipse(cx, cy + 2, rx * 1.15, ry * 1.18, 0, 22)
+  vg.fillEllipse(cx, cy + 2, rx * 1.15, ry * 1.18, 0, detail and 22 or 14)
 
   -- Concentric collapsing sand rings spiraling inward
   for rIdx = 0, 2 do
@@ -226,7 +241,7 @@ local function drawCollapseFunnel(cx, cy, u, fc)
     local rr = 1.0 - ph * 0.72
     vg.setStrokeColor(PSAND.lipLit, (1 - ph) * (0.45 + 0.45 * eu))
     vg.setLineWidth(1.8 + eu * 1.0)
-    vg.strokeEllipse(cx, cy, rx * rr * 1.32, ry * rr * 1.32, 0, 20)
+    vg.strokeEllipse(cx, cy, rx * rr * 1.32, ry * rr * 1.32, 0, detail and 20 or 14)
   end
 
   -- Sharp radial fissures radiating from the collapsing epicenter
@@ -245,11 +260,16 @@ local function drawCollapseFunnel(cx, cy, u, fc)
     vg.lineTo(cx + ca * r1, cy + sa * ry * 1.38)
   end
   vg.stroke()
+
+  vg.pop()
 end
 
 -- Draws sandstone boulder shards arcing skyward during Act 2 eruption
 local function drawBreachBoulders(cx, cy, bu)
   if bu <= 0.01 or bu >= 1.0 then return end
+  vg.push()
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
   for i = 1, #BREACH_BOULDERS do
     local b = BREACH_BOULDERS[i]
     local lu = clamp01((bu - b.delay) / max(0.25, 1.0 - b.delay))
@@ -275,12 +295,19 @@ local function drawBreachBoulders(cx, cy, bu)
       vg.pop()
     end
   end
+  vg.pop()
 end
 
 -- Draws 3 organic ochre-gold sonic sand shockwave rings + dust streaks aligned to the open circular maw in Act 3
-local function drawRoarShockwavesAndDust(mx, my, headAng, cx, cy, ru, _faceSign)
+local function drawRoarShockwavesAndDust(mx, my, headAng, cx, cy, ru, _faceSign, detail)
   if ru <= 0.01 or ru >= 1.0 then return end
   local caH, saH = cos(headAng), sin(headAng)
+  local segGround = detail and 28 or 18
+  local segSonic = detail and 24 or 16
+
+  vg.push()
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
 
   -- 3 staggered expanding ground + sonic waves
   for wIdx = 0, 2 do
@@ -292,22 +319,22 @@ local function drawRoarShockwavesAndDust(mx, my, headAng, cx, cy, ru, _faceSign)
       local gRy = gRx * 0.42
       vg.setStrokeColor(PSAND.lipDark, alpha * 0.72)
       vg.setLineWidth(lerp(8.5, 2.2, ease))
-      vg.strokeEllipse(cx, cy, gRx, gRy, 0, 28)
+      vg.strokeEllipse(cx, cy, gRx, gRy, 0, segGround)
 
       vg.setStrokeColor((wIdx == 0) and P1.ridge or PSAND.lipLit, alpha)
       vg.setLineWidth(lerp(4.0, 1.2, ease))
-      vg.strokeEllipse(cx, cy, gRx, gRy, 0, 28)
+      vg.strokeEllipse(cx, cy, gRx, gRy, 0, segGround)
 
       -- Crisp sonic roar ring fanning straight out along headAng from the circular maw
       local sR = lerp(18, 128 + wIdx * 18, ease)
       vg.setStrokeColor((wIdx == 0) and "#fff1c9" or PSAND.dustLit, alpha * 0.85)
       vg.setLineWidth(lerp(3.6, 1.0, ease))
-      vg.strokeEllipse(mx + caH * (24 + ease * 42), my + saH * (24 + ease * 42), sR * 0.44, sR * 0.84, headAng, 24)
+      vg.strokeEllipse(mx + caH * (24 + ease * 42), my + saH * (24 + ease * 42), sR * 0.44, sR * 0.84, headAng, segSonic)
     end
   end
 
   -- Directional sand/wind roar streaks blasting out from the maw along headAng
-  for i = 1, #ROAR_DUST_STREAKS do
+  for i = 1, #ROAR_DUST_STREAKS, detail and 1 or 2 do
     local st = ROAR_DUST_STREAKS[i]
     local su = seg(ru, st.delay, min(1.0, st.delay + 0.62))
     if su > 0.02 and su < 0.98 then
@@ -323,11 +350,14 @@ local function drawRoarShockwavesAndDust(mx, my, headAng, cx, cy, ru, _faceSign)
       vg.stroke()
     end
   end
+
+  vg.pop()
 end
 
 function M.draw(e, fc)
   if not e or not BODY_PARTS then return end
   local fCount = fc or 0
+  local detail = not graphicsQuality.isPerformance()
   local introMax = max(1, e.introDuration or M.INTRO_DURATION)
   local p = clamp01(1.0 - ((e.introTimer or 0) / introMax))
   local ex = e.x or 0
@@ -355,7 +385,7 @@ function M.draw(e, fc)
     BODY_PARTS.drawSubterraneanCrest(headPt.x, headPt.y, headAng, 0.0, fCount, SPIRAL_TRAIL, 12)
 
     if p >= 0.19 then
-      drawCollapseFunnel(ex, crY, seg(p, 0.19, 0.25), fCount)
+      drawCollapseFunnel(ex, crY, seg(p, 0.19, 0.25), fCount, detail)
     end
     return
   end
@@ -391,9 +421,11 @@ function M.draw(e, fc)
     -- Act 4 (0.84..1.00): smooth blend from reared tower straight into combat coil_s
     local blend = smoothstep(seg(p, 0.84, 1.00))
     buildTowerPose(INTRO_SEGS, ex, crY, faceSign, 1.0, 0, 0.78 * (1 - blend), fCount)
-    BODY_PARTS.buildPoseChain(TARGET_COIL_SEGS, "coil_s", {
-      x = ex, y = ey, facing = faceSign, phase = fCount * 0.05,
-    })
+    COIL_OPTS.x = ex
+    COIL_OPTS.y = ey
+    COIL_OPTS.facing = faceSign
+    COIL_OPTS.phase = fCount * 0.05
+    BODY_PARTS.buildPoseChain(TARGET_COIL_SEGS, "coil_s", COIL_OPTS)
     for i = 1, SEG_COUNT do
       local a, b = INTRO_SEGS[i], TARGET_COIL_SEGS[i]
       a.x = lerp(a.x, b.x, blend)
@@ -424,16 +456,16 @@ function M.draw(e, fc)
 
   -- 3. Worm body clipped cleanly beneath the crater front lip (zero bleed!)
   INTRO_BODY_OPTS.sensoryPulse = (act == 3) and ((p >= 0.64) and 0.95 or 0.65) or ((act == 2) and 0.45 or 0.15)
-  local function renderIntroWorm()
-    BODY_PARTS.drawWormBody(INTRO_SEGS, 0.0, jawOpen, fCount, false, false, 0.0, faceSign, INTRO_BODY_OPTS)
-  end
+  INTRO_CTX.jawOpen = jawOpen
+  INTRO_CTX.fc = fCount
+  INTRO_CTX.faceSign = faceSign
 
   if useClip and craterOpen > 0.02 then
     local cOp = clamp01(craterOpen)
     BODY_PARTS.prepareCraterSlot(CRATER_SLOT, ex, crY, 78 * (0.45 + 0.55 * cOp), 31 * (0.45 + 0.55 * cOp), crY + 215)
-    vg.clip(BODY_PARTS.makeCraterClipMaskFn(CRATER_SLOT), renderIntroWorm)
+    vg.clip(introCraterMaskCb, renderIntroWormCb)
   else
-    renderIntroWorm()
+    renderIntroWormCb()
   end
 
   -- 4. Crater front berm & flying sandstone chunks layered OVER clip seam
@@ -449,7 +481,7 @@ function M.draw(e, fc)
   -- 6. Act 3 seismic roar rings + wind-sand streaks blasting from open circular maw
   if act == 3 and p >= 0.64 then
     local head = INTRO_SEGS[1]
-    drawRoarShockwavesAndDust(head.sx, head.sy, head.angle, ex, crY, seg(p, 0.64, 0.84), faceSign)
+    drawRoarShockwavesAndDust(head.sx, head.sy, head.angle, ex, crY, seg(p, 0.64, 0.84), faceSign, detail)
   end
 end
 

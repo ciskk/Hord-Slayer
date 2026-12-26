@@ -5637,6 +5637,7 @@ local function runUnitAssertions()
 
     -- Phase 4A: Full gameplay FSM, bodyHitNodes dedupe, 4 attacks, Ecdise & cleanup
     assert(require("src.entities.bosses.apophis").runUnitTest() == true, "apophis 4A unit test passed")
+    assert(aRen.runZeroGcUnitTest() == true, "apophis 11 zero-GC 600f test passed")
   end)
   vg.reset()
   if not apophisVisOk then print("[UNIT APOPHIS 3A ERR]", tostring(apophisVisErr)) end
