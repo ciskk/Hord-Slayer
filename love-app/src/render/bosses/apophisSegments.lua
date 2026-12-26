@@ -85,7 +85,7 @@ function M.drawContinuousBodyCore(segs, m, hitFlash, deathProg)
         POLY_QUAD[5], POLY_QUAD[6] = b.sx - px * rb, b.sy - py * rb
         POLY_QUAD[7], POLY_QUAD[8] = a.sx - px * ra, a.sy - py * ra
         if hitFlash then
-          vg.setFillColor("#ffffff")
+          vg.setFillColor(1, 1, 1, 1.0 - segDeath)
         else
           vg.setFillColor(col[1], col[2], col[3], 1.0 - segDeath)
         end
@@ -165,7 +165,7 @@ local function drawPhase2DorsalSpine(hw, r, i, hitFlash)
   vg.stroke()
 end
 
-local function drawPhase2VentralBelly(hw, r, hitFlash, isExposed)
+local function drawPhase2VentralBelly(hw, r, i, hitFlash, isExposed)
   -- Strictly convex CW heptagon matching cylindrical belly profile
   POLY_PTS16[1],  POLY_PTS16[2]  = -hw * 0.90, 0
   POLY_PTS16[3],  POLY_PTS16[4]  =  hw * 0.90, 0
@@ -205,13 +205,15 @@ local function drawPhase2VentralBelly(hw, r, hitFlash, isExposed)
     tracePolyN(POLY_QUAD, 8); vg.fill()
 
     if isExposed then
-      vg.setStrokeColor(PSTAG.crack, 0.90)
-      vg.setLineWidth(1.5)
+      local sgn = (i % 2 == 0) and 1 or -1
       vg.beginPath()
-      vg.moveTo(-hw * 0.28, r * 0.24)
-      vg.lineTo(hw * 0.06, r * 0.56)
-      vg.lineTo(-hw * 0.12, r * 0.86)
-      vg.stroke()
+      vg.moveTo(-hw * 0.34 * sgn, r * 0.22)
+      vg.lineTo( hw * 0.10 * sgn, r * 0.56)
+      vg.lineTo(-hw * 0.16 * sgn, r * 0.88)
+      vg.setStrokeColor(PSTAG.crack, 0.95); vg.setLineWidth(1.9); vg.stroke()
+      if r >= 18 then
+        vg.setStrokeColor(PSTAG.crackCore, 0.88); vg.setLineWidth(0.8); vg.stroke()
+      end
     end
   end
 
@@ -310,13 +312,20 @@ local function drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed)
     end
 
     if isExposed then
-      vg.setStrokeColor(PSTAG.crack, 0.92)
-      vg.setLineWidth(1.7)
+      local alt = (i % 2 == 0) and 1 or -1
       vg.beginPath()
-      vg.moveTo(-hw * 0.34, -r * 0.72)
-      vg.lineTo( hw * 0.08, -r * 0.30)
-      vg.lineTo(-hw * 0.14,  r * 0.08)
-      vg.stroke()
+      -- Upper-lateral shoulder crack routed outside the central emerald crystal band
+      vg.moveTo(-hw * 0.56 * alt, -r * 0.80)
+      vg.lineTo(-hw * 0.38 * alt, -r * 0.58)
+      vg.lineTo(-hw * 0.62 * alt, -r * 0.38)
+      -- Lower-anterior edge crack clear of both crystal & corner stud
+      vg.moveTo(hw * 0.54 * alt, -r * 0.16)
+      vg.lineTo(hw * 0.28 * alt,  r * 0.02)
+      vg.lineTo(hw * 0.42 * alt,  r * 0.16)
+      vg.setStrokeColor(PSTAG.crack, 0.95); vg.setLineWidth(2.0); vg.stroke()
+      if r >= 18 then
+        vg.setStrokeColor(PSTAG.crackCore, 0.90); vg.setLineWidth(0.85); vg.stroke()
+      end
     end
   end
 
@@ -488,13 +497,15 @@ local function drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, deta
     end
 
     if isExposed then
-      vg.setStrokeColor(PSTAG.crack, 0.90)
-      vg.setLineWidth(1.5)
+      local sgn = (i % 2 == 0) and 1 or -1
       vg.beginPath()
-      vg.moveTo(-hw * 0.28, r * 0.24)
-      vg.lineTo(hw * 0.06, r * 0.56)
-      vg.lineTo(-hw * 0.12, r * 0.86)
-      vg.stroke()
+      vg.moveTo(-hw * 0.32 * sgn, r * 0.22)
+      vg.lineTo( hw * 0.08 * sgn, r * 0.56)
+      vg.lineTo(-hw * 0.14 * sgn, r * 0.88)
+      vg.setStrokeColor(PSTAG.crack, 0.94); vg.setLineWidth(1.8); vg.stroke()
+      if r >= 20 then
+        vg.setStrokeColor(PSTAG.crackCore, 0.86); vg.setLineWidth(0.8); vg.stroke()
+      end
     end
   end
 
@@ -647,14 +658,19 @@ local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, d
       end
     end
 
-    if isExposed then
-      vg.setStrokeColor(PSTAG.crack, 0.92)
-      vg.setLineWidth(1.7)
+    if isExposed and r >= 13 then
+      local alt = (i % 2 == 0) and 1 or -1
       vg.beginPath()
-      vg.moveTo(-hw * 0.34, -r * 0.72)
-      vg.lineTo(hw * 0.08, -r * 0.30)
-      vg.lineTo(-hw * 0.14, r * 0.08)
-      vg.stroke()
+      vg.moveTo(-hw * 0.52 * alt, -r * 0.78)
+      vg.lineTo(-hw * 0.34 * alt, -r * 0.44)
+      vg.lineTo(-hw * 0.50 * alt, -r * 0.08)
+      vg.moveTo(-hw * 0.34 * alt, -r * 0.44)
+      vg.lineTo(-hw * 0.16 * alt, -r * 0.24)
+      vg.setStrokeColor(PSTAG.ink, 0.90);   vg.setLineWidth(3.0);  vg.stroke()
+      vg.setStrokeColor(PSTAG.crack, 0.96); vg.setLineWidth(1.45); vg.stroke()
+      if r >= 22 then
+        vg.setStrokeColor(PSTAG.crackCore, 0.92); vg.setLineWidth(0.75); vg.stroke()
+      end
     end
   end
 
@@ -869,7 +885,7 @@ function M.drawPhase2BodySegment(s, i, f2A, fc, hitFlash, isExposed, flipY)
   if i >= 2 and i <= 15 then
     drawPhase2DorsalSpine(hw, r, i, hitFlash)
   end
-  drawPhase2VentralBelly(hw, r, hitFlash, isExposed)
+  drawPhase2VentralBelly(hw, r, i, hitFlash, isExposed)
   drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed)
 
   vg.pop()
@@ -1328,7 +1344,7 @@ end
 -- ============================================================================
 -- 7. Ecdysis Outward-Flung Curved Ochre Carapace Shards with Gold Trim
 -- ============================================================================
-function M.drawEcdiseShards(segs, morph, fc, deathProg)
+function M.drawEcdiseShards(segs, morph, fc, deathProg, hitFlash)
   if (deathProg or 0) > 0.01 or morph <= 0.20 or morph >= 0.90 then return end
   local u = clamp01((morph - 0.20) / 0.70)
   local env = sin(u * PI)
@@ -1356,28 +1372,32 @@ function M.drawEcdiseShards(segs, morph, fc, deathProg)
       POLY_PENT[5], POLY_PENT[6] =  ln * 0.34, -wd * 0.74
       POLY_PENT[7], POLY_PENT[8] =  ln * 0.68,  wd * 0.02
       POLY_PENT[9], POLY_PENT[10] = ln * 0.08,  wd * 0.66
-      vg.setFillColor((k % 2 == 0) and P1.mid or P1.lit)
+      vg.setFillColor(hitFlash and "#ffffff" or ((k % 2 == 0) and P1.mid or P1.lit))
       tracePolyN(POLY_PENT, 10); vg.fill()
 
-      -- Golden scalloped trim on outer shard arc
-      vg.beginPath()
-      vg.moveTo(POLY_PENT[3], POLY_PENT[4])
-      vg.lineTo(POLY_PENT[5], POLY_PENT[6])
-      vg.lineTo(POLY_PENT[7], POLY_PENT[8])
-      vg.setStrokeColor(P1.seam, 0.90); vg.setLineWidth(2.6); vg.stroke()
-      vg.setStrokeColor(P1.trimLit); vg.setLineWidth(1.5); vg.stroke()
+      if not hitFlash then
+        -- Golden scalloped trim on outer shard arc
+        vg.beginPath()
+        vg.moveTo(POLY_PENT[3], POLY_PENT[4])
+        vg.lineTo(POLY_PENT[5], POLY_PENT[6])
+        vg.lineTo(POLY_PENT[7], POLY_PENT[8])
+        vg.setStrokeColor(P1.seam, 0.90); vg.setLineWidth(2.6); vg.stroke()
+        vg.setStrokeColor(P1.trimLit); vg.setLineWidth(1.5); vg.stroke()
+      end
 
       -- Crisp ink contour around shard
-      vg.setStrokeColor(P1.ink); vg.setLineWidth(1.4)
+      vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink); vg.setLineWidth(1.4)
       tracePolyN(POLY_PENT, 10); vg.stroke()
 
-      -- Glowing neon emerald fracture edge on inner torn side
-      vg.beginPath()
-      vg.moveTo(POLY_PENT[7], POLY_PENT[8])
-      vg.lineTo(POLY_PENT[9], POLY_PENT[10])
-      vg.lineTo(POLY_PENT[1], POLY_PENT[2])
-      vg.setStrokeColor(P2.emeraldBright, env * 0.95); vg.setLineWidth(1.5); vg.stroke()
-      vg.setStrokeColor(P2.emeraldCore, env * 0.85); vg.setLineWidth(0.75); vg.stroke()
+      if not hitFlash then
+        -- Glowing neon emerald fracture edge on inner torn side
+        vg.beginPath()
+        vg.moveTo(POLY_PENT[7], POLY_PENT[8])
+        vg.lineTo(POLY_PENT[9], POLY_PENT[10])
+        vg.lineTo(POLY_PENT[1], POLY_PENT[2])
+        vg.setStrokeColor(P2.emeraldBright, env * 0.95); vg.setLineWidth(1.5); vg.stroke()
+        vg.setStrokeColor(P2.emeraldCore, env * 0.85); vg.setLineWidth(0.75); vg.stroke()
+      end
       vg.pop()
     end
   end

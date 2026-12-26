@@ -23,19 +23,7 @@ M.SEG_SPACINGS = {
   21, 22, 22, 21, 21, 20, 19, 18,
   17, 17, 16, 15, 14, 13, 12
 }
--- Legacy Phase 2 cobra hood expansion on segments 2..5 (kept until Phase 5/8 cleanup)
-M.HOOD_WIDTH_MULT = {
-  [2] = 1.62,
-  [3] = 2.02,
-  [4] = 1.88,
-  [5] = 1.42,
-}
--- Obsidian cervical collar bristle multiplier prepared for Phase 6
-M.COLLAR_BRISTLE_MULT = {
-  [2] = 1.06,
-  [3] = 1.10,
-  [4] = 1.05,
-}
+-- Obsidian cervical collar spacing reference is kept in apophisHead.lua
 
 -- Embedded ancient spears/harpoons stuck in Phase 1 armor plates.
 -- Convention: base at (def.offX or 0, r * def.offY * def.side);
@@ -502,14 +490,6 @@ end
 M.SCRATCH = {
   segs    = makeSegTable(M.SEG_COUNT),
   sortIdx = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 },
-  hoodLX  = { 0, 0, 0, 0, 0, 0 },
-  hoodLY  = { 0, 0, 0, 0, 0, 0 },
-  hoodRX  = { 0, 0, 0, 0, 0, 0 },
-  hoodRY  = { 0, 0, 0, 0, 0, 0 },
-  hoodBLX = { 0, 0, 0, 0, 0, 0 },
-  hoodBLY = { 0, 0, 0, 0, 0, 0 },
-  hoodBRX = { 0, 0, 0, 0, 0, 0 },
-  hoodBRY = { 0, 0, 0, 0, 0, 0 },
   spineCX = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   spineCY = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   craters = {

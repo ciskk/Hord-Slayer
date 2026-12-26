@@ -2,7 +2,7 @@
 -- Zero-GC module choreographing:
 --   Act 1 (0.00..0.25): Sismo & Espiral das Dunas (~70px seismic crest spiraling inward + collapse funnel)
 --   Act 2 (0.25..0.56): Irrupção Vertical em Cone-Broca & Torre do Leviatã (vg.clip crater + flying boulders)
---   Act 3 (0.56..0.84): Recuo & Rugido em Estrela das Dunas (4 jaws open 0->1 + 3 sand-sonic rings + dust streaks)
+--   Act 3 (0.56..0.84): Recuo & Rugido Circular das Dunas (circular maw opens 0->1 + 3 sand-sonic rings + dust streaks)
 --   Act 4 (0.84..1.00): Enrolar de Combate & Convergência Exata para CHASE (coil_s, crater closes cleanly)
 
 local vg = require("src.render.vg")
@@ -183,17 +183,20 @@ local function buildTowerPose(outSegs, ex, crY, faceSign, riseFrac, recoilAmt, r
   for i = 1, SEG_COUNT do
     local s = outSegs[i]
     local u = (i - 1) / (SEG_COUNT - 1)
-    -- Strong vertical cobra tower for segs 1..10, plunging below front lip for segs 11..16
+    -- Strong vertical cobra tower for segs 1..10, plunging below front lip for segs 11..16;
+    -- subtle cervical forward arch on top segments during Act 3 roar (roarReach > 0)
+    local neckT = max(0, 1.0 - u / 0.30)
+    local neckHook = neckT * neckT
     local zVal
     if u <= 0.66 then
       local v = u / 0.66
-      zVal = lerp(headZMax, 8, v * 0.88 + v * v * 0.12)
+      zVal = lerp(headZMax, 8, v * 0.88 + v * v * 0.12) - neckHook * roarReach * 22
     else
       local v = (u - 0.66) / 0.34
       zVal = lerp(8, -76, v)
     end
     local arcX = sin(u * 3.05 + 0.42) * 32 * (1 - u * 0.42)
-    local leanX = (1 - u) * (18 + roarReach * 28 - recoilAmt * 24)
+    local leanX = (1 - u) * (18 + roarReach * 10 - recoilAmt * 20) + neckHook * roarReach * 42
     local swayX = (1 - u) * sway
     s.x = ex + (arcX + leanX + swayX) * faceSign
     s.y = crY - 12 + u * 22
@@ -274,9 +277,10 @@ local function drawBreachBoulders(cx, cy, bu)
   end
 end
 
--- Draws 3 organic ochre-gold sonic sand shockwave rings + dust streaks radiating from the star maw in Act 3
-local function drawRoarShockwavesAndDust(mx, my, cx, cy, ru, faceSign)
+-- Draws 3 organic ochre-gold sonic sand shockwave rings + dust streaks aligned to the open circular maw in Act 3
+local function drawRoarShockwavesAndDust(mx, my, headAng, cx, cy, ru, _faceSign)
   if ru <= 0.01 or ru >= 1.0 then return end
+  local caH, saH = cos(headAng), sin(headAng)
 
   -- 3 staggered expanding ground + sonic waves
   for wIdx = 0, 2 do
@@ -294,21 +298,21 @@ local function drawRoarShockwavesAndDust(mx, my, cx, cy, ru, faceSign)
       vg.setLineWidth(lerp(4.0, 1.2, ease))
       vg.strokeEllipse(cx, cy, gRx, gRy, 0, 28)
 
-      -- Crisp sonic roar ring fanning from the open 4-point star jaws
+      -- Crisp sonic roar ring fanning straight out along headAng from the circular maw
       local sR = lerp(18, 128 + wIdx * 18, ease)
       vg.setStrokeColor((wIdx == 0) and "#fff1c9" or PSAND.dustLit, alpha * 0.85)
       vg.setLineWidth(lerp(3.6, 1.0, ease))
-      vg.strokeEllipse(mx + faceSign * (14 + ease * 36), my, sR * 0.46, sR * 0.86, 0, 24)
+      vg.strokeEllipse(mx + caH * (24 + ease * 42), my + saH * (24 + ease * 42), sR * 0.44, sR * 0.84, headAng, 24)
     end
   end
 
-  -- Directional sand/wind roar streaks blasting out from the maw
+  -- Directional sand/wind roar streaks blasting out from the maw along headAng
   for i = 1, #ROAR_DUST_STREAKS do
     local st = ROAR_DUST_STREAKS[i]
     local su = seg(ru, st.delay, min(1.0, st.delay + 0.62))
     if su > 0.02 and su < 0.98 then
       local ea = 1 - (1 - su) * (1 - su)
-      local a = (faceSign < 0) and (PI - st.ang) or st.ang
+      local a = headAng + st.ang
       local rStart = st.r0 + ea * 92
       local rEnd = rStart + st.len * (0.45 + 0.55 * (1 - su))
       vg.setStrokeColor(st.lit and PSAND.dustLit or PSAND.lipMid, (1 - su) * 0.86)
@@ -425,7 +429,8 @@ function M.draw(e, fc)
   end
 
   if useClip and craterOpen > 0.02 then
-    BODY_PARTS.prepareCraterSlot(CRATER_SLOT, ex, crY, 78 * (0.45 + 0.55 * min(1.0, craterOpen)), 31 * (0.45 + 0.55 * min(1.0, craterOpen)), crY + 215)
+    local cOp = clamp01(craterOpen)
+    BODY_PARTS.prepareCraterSlot(CRATER_SLOT, ex, crY, 78 * (0.45 + 0.55 * cOp), 31 * (0.45 + 0.55 * cOp), crY + 215)
     vg.clip(BODY_PARTS.makeCraterClipMaskFn(CRATER_SLOT), renderIntroWorm)
   else
     renderIntroWorm()
@@ -441,10 +446,10 @@ function M.draw(e, fc)
     drawBreachBoulders(ex, crY, seg(p, 0.25, 0.55))
   end
 
-  -- 6. Act 3 seismic roar rings + wind-sand streaks blasting from open star jaws
+  -- 6. Act 3 seismic roar rings + wind-sand streaks blasting from open circular maw
   if act == 3 and p >= 0.64 then
     local head = INTRO_SEGS[1]
-    drawRoarShockwavesAndDust(head.sx, head.sy, ex, crY, seg(p, 0.64, 0.84), faceSign)
+    drawRoarShockwavesAndDust(head.sx, head.sy, head.angle, ex, crY, seg(p, 0.64, 0.84), faceSign)
   end
 end
 

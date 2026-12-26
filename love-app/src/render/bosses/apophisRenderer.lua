@@ -26,7 +26,6 @@ local TAU = PI * 2
 local SEG_COUNT = mats.SEG_COUNT
 local SEG_RADII = mats.SEG_RADII
 local SEG_SPACINGS = mats.SEG_SPACINGS
-local HOOD_MULT = mats.HOOD_WIDTH_MULT
 local CRATER_CHUNKS = mats.CRATER_CHUNKS
 local CREST_DEBRIS = mats.CREST_DEBRIS
 local LIP_JITTER = mats.CRATER_LIP_JITTER
@@ -124,8 +123,9 @@ function M.buildPoseChain(outSegs, poseKind, opts)
       s.submerged = (u > 0.80)
     end
   elseif poseKind == "dune_leap" then
-    local xA = cx - ((opts and opts.spanHalf) or 164) * scale
-    local xB = cx + ((opts and opts.spanHalf) or 164) * scale
+    local spanHalf = ((opts and opts.spanHalf) or 164) * scale
+    local xA = cx - spanHalf * facing
+    local xB = cx + spanHalf * facing
     local yGround = cy + 68 * scale
     local zMax = ((opts and opts.zMax) or 140) * scale
     for i = 1, SEG_COUNT do
@@ -143,8 +143,8 @@ function M.buildPoseChain(outSegs, poseKind, opts)
       s.submerged = (zVal < -10 * scale)
     end
   elseif poseKind == "subterranean_crest" then
-    local x0 = cx - 95 * scale
-    local x1 = cx + 65 * scale
+    local x0 = cx - 95 * facing * scale
+    local x1 = cx + 65 * facing * scale
     for i = 1, SEG_COUNT do
       local s = segs[i]
       local u = 1 - (i - 1) / (SEG_COUNT - 1)
@@ -532,9 +532,8 @@ end
 -- ============================================================================
 -- 4. Dynamic Ground Shadows (Separated cleanly by segment height z!)
 -- ============================================================================
-function M.drawGroundShadows(segs, morph, showSubmerged, deathProg)
+function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg)
   local shR, shG, shB, shA = PSAND.shadowRgb[1], PSAND.shadowRgb[2], PSAND.shadowRgb[3], PSAND.shadowRgb[4]
-  local m = clamp01(morph or 0)
   local dp = clamp01(deathProg or 0)
   for i = 1, SEG_COUNT do
     local segDeath = getSegDeath(dp, i)
@@ -546,11 +545,8 @@ function M.drawGroundShadows(segs, morph, showSubmerged, deathProg)
         local heightFade = max(0.28, 1.0 - elev / 220) * (1.0 - segDeath)
         local sc = max(0.62, 1.0 - elev / 340)
         local r = (s.radius or 24) * sc
-        if m > 0.2 and i >= 2 and i <= 5 then
-          r = r * lerp(1.0, HOOD_MULT[i] or 1.0, m * 0.60)
-        end
         vg.setFillColor(shR, shG, shB, shA * heightFade)
-        vg.fillEllipse(s.x + elev * 0.56 + 6, s.y + elev * 0.24 + (s.radius or 24) * 0.28, r * 1.24, r * 0.56, (s.angle or 0) * 0.12, 14)
+        vg.fillEllipse(s.x + elev * 0.56 + 6, s.y + elev * 0.24 + (s.radius or 24) * 0.28, r * 1.20, r * 0.52, (s.angle or 0) * 0.12, 14)
       end
     end
   end
@@ -614,7 +610,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
     apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY)
   end
 
-  apophisSegments.drawEcdiseShards(segs, m, fc, dp)
+  apophisSegments.drawEcdiseShards(segs, m, fc, dp, hitFlash)
 end
 
 local function allowInlineShadow(e, world)
@@ -622,7 +618,8 @@ local function allowInlineShadow(e, world)
   if world ~= nil then
     if not graphicsQuality.isMobShadowsEnabled() then return false end
     if graphicsQuality.getShadowMode() == "silhouette" and worldPipeline.hasGroundShadowsPass() then
-      return false
+      local st = e and e.actionState
+      return st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE" or st == "BURROW_DIVE"
     end
   end
   return true
@@ -662,28 +659,27 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
       x = boss.x or 0, y = boss.y or 0, facing = boss.facing or 1, phase = 0,
     })
   end
-  local m = clamp01(boss.morphProgress or ((boss.phase == 2) and 1.0 or 0.0))
+  local dp = (boss.actionState == "DEATH_COLLAPSE") and clamp01(boss.deathProgress or 0) or 0
   local sk = skewX or 0.88
   local fy = flatY or 0.30
+  local ryMult = max(0.36, fy * 1.45)
   local mAlpha = mobAlpha or 1.0
   local lg = love.graphics
   local anyVisible = false
 
   for i = 1, SEG_COUNT do
+    local segDeath = getSegDeath(dp, i)
     local s = segs[i]
     local z = s.z or 0
-    if (not s.submerged) and z >= -6 then
+    if segDeath < 0.95 and (not s.submerged) and z >= -6 then
       local elev = max(0, z)
       local sc = max(0.56, 1.0 - elev / 280)
       local rx = (s.radius or 24) * sc
-      if m > 0.15 and i >= 2 and i <= 5 then
-        rx = rx * lerp(1.0, HOOD_MULT[i] or 1.0, m * 0.58)
-      end
       SIL_GX[i] = s.x + elev * sk * 0.72
       SIL_GY[i] = s.y + elev * fy * 0.72 + (s.radius or 24) * 0.25
       SIL_RX[i] = rx
-      SIL_RY[i] = rx * max(0.36, fy * 1.45)
-      SIL_A[i]  = max(0.36, 1.0 - elev / 250) * mAlpha
+      SIL_RY[i] = rx * ryMult
+      SIL_A[i]  = max(0.36, 1.0 - elev / 250) * mAlpha * (1.0 - segDeath)
       SIL_VIS[i] = true
       anyVisible = true
     else
@@ -694,19 +690,19 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
 
   for i = SEG_COUNT, 2, -1 do
     if SIL_VIS[i] and SIL_VIS[i - 1] then
-      local x0, y0, r0 = SIL_GX[i], SIL_GY[i], SIL_RX[i]
-      local x1, y1, r1 = SIL_GX[i - 1], SIL_GY[i - 1], SIL_RX[i - 1]
+      local x0, y0, r0, ry0 = SIL_GX[i], SIL_GY[i], SIL_RX[i], SIL_RY[i]
+      local x1, y1, r1, ry1 = SIL_GX[i - 1], SIL_GY[i - 1], SIL_RX[i - 1], SIL_RY[i - 1]
       local dx, dy = x1 - x0, y1 - y0
       local dlen = sqrt(dx * dx + dy * dy)
       if dlen > 0.5 then
         local px, py = -dy / dlen, dx / dlen
         local a0 = SIL_A[i]
         local a1 = SIL_A[i - 1]
-        SIL_QUAD[1], SIL_QUAD[2] = x0 + px * r0, y0 + py * r0 * 0.55
-        SIL_QUAD[3], SIL_QUAD[4] = x1 + px * r1, y1 + py * r1 * 0.55
-        SIL_QUAD[5], SIL_QUAD[6] = x1 - px * r1, y1 - py * r1 * 0.55
-        SIL_QUAD[7], SIL_QUAD[8] = x0 - px * r0, y0 - py * r0 * 0.55
-        lg.setColor(1, 1, 1, (a0 + a1) * 0.5 * 0.72)
+        SIL_QUAD[1], SIL_QUAD[2] = x0 + px * r0, y0 + py * ry0
+        SIL_QUAD[3], SIL_QUAD[4] = x1 + px * r1, y1 + py * ry1
+        SIL_QUAD[5], SIL_QUAD[6] = x1 - px * r1, y1 - py * ry1
+        SIL_QUAD[7], SIL_QUAD[8] = x0 - px * r0, y0 - py * ry0
+        lg.setColor(1, 1, 1, min(a0, a1) * 0.72)
         lg.polygon("fill", SIL_QUAD)
       end
     end
@@ -715,7 +711,7 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
   for i = SEG_COUNT, 1, -1 do
     if SIL_VIS[i] then
       lg.setColor(1, 1, 1, SIL_A[i] * 0.78)
-      lg.ellipse("fill", SIL_GX[i], SIL_GY[i], SIL_RX[i] * 1.12, SIL_RY[i], 14)
+      lg.ellipse("fill", SIL_GX[i], SIL_GY[i], SIL_RX[i] * 1.10, SIL_RY[i], 14)
     end
   end
   lg.setColor(1, 1, 1, 1)
@@ -777,12 +773,16 @@ function M.draw(e, frameCount, world)
   local craterB = e.craterB
   local cCount = 0
   if craterA and (craterA.open or 1) > 0.02 then
+    local opA = clamp01(craterA.open or 1)
+    local scA = 0.45 + 0.55 * opA
     cCount = cCount + 1
-    prepareCraterSlot(CRATER_SLOTS[1], craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.pocketBot)
+    prepareCraterSlot(CRATER_SLOTS[1], craterA.x, craterA.y, (craterA.rx or 66) * scA, (craterA.ry or 28) * scA, craterA.pocketBot)
   end
   if craterB and (craterB.open or 1) > 0.02 then
+    local opB = clamp01(craterB.open or 1)
+    local scB = 0.45 + 0.55 * opB
     cCount = cCount + 1
-    prepareCraterSlot(CRATER_SLOTS[cCount], craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.pocketBot)
+    prepareCraterSlot(CRATER_SLOTS[cCount], craterB.x, craterB.y, (craterB.rx or 66) * scB, (craterB.ry or 28) * scB, craterB.pocketBot)
   end
 
   vg.push()

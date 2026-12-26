@@ -230,7 +230,7 @@ local function drawPhase1Tusk(r, tk, op, split, fc, hitFlash)
   vg.pop()
 end
 
-function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse)
+function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed)
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   if p1A <= 0.02 then return end
   local split = (m <= 0.22) and 0.0 or smoothstep((m - 0.22) / 0.56)
@@ -356,6 +356,15 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse)
       POLY_QUAD[7], POLY_QUAD[8] = -4, -r * 0.56
       vg.setFillColor(P1.collarSpec, 0.82)
       tracePolyN(POLY_QUAD, 8); vg.fill()
+
+      if isExposed then
+        vg.beginPath()
+        vg.moveTo(-6, -r * 0.42); vg.lineTo(5, -r * 0.08); vg.lineTo(14, r * 0.14)
+        vg.moveTo(5, -r * 0.08);  vg.lineTo(2, r * 0.28)
+        vg.setStrokeColor(PSTAG.ink, 0.90);       vg.setLineWidth(3.0);  vg.stroke()
+        vg.setStrokeColor(PSTAG.crack, 0.96);     vg.setLineWidth(1.45); vg.stroke()
+        vg.setStrokeColor(PSTAG.crackCore, 0.90); vg.setLineWidth(0.75); vg.stroke()
+      end
     end
 
     tracePolyN(POLY_PTS16, 16)
@@ -371,21 +380,26 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse)
   local rimRx = lerp(14, 24, lipMix)
   local rimRy = lerp(r * 0.56, r * 1.04, lipMix)
 
-  if not hitFlash and lipMix < 0.25 then
+  if lipMix < 0.25 then
     -- Retracted drill-cone snout bridge behind closed tusks
     POLY_TRI[1], POLY_TRI[2] = 12, -r * 0.56
     POLY_TRI[3], POLY_TRI[4] = 12,  r * 0.56
     POLY_TRI[5], POLY_TRI[6] = 38, 0
-    vg.setFillColor(P1.oralLipShade)
+    vg.setFillColor(hitFlash and "#ffffff" or P1.oralLipShade)
     tracePolyN(POLY_TRI, 6); vg.fill()
-    vg.setStrokeColor(P1.ink); vg.setLineWidth(2.0); vg.stroke()
+    vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink); vg.setLineWidth(2.0); vg.stroke()
   end
 
   if lipMix > 0.08 then
     if hitFlash then
       vg.setFillColor("#ffffff")
       vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, 18)
-      vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.4); vg.stroke()
+      vg.setLineJoin("round")
+      vg.setLineCap("round")
+      vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.4)
+      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.setLineJoin("bevel")
+      vg.setLineCap("butt")
     else
       vg.setFillColor(P1.oralLipMid)
       vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, 18)
@@ -591,7 +605,7 @@ local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail, emerge)
   vg.pop()
 end
 
-local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash)
+local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isExposed)
   -- Cylindrical obsidian-plum neck base (strictly convex CW octagon)
   POLY_PTS16[1],  POLY_PTS16[2]  = -26, -r * 0.92
   POLY_PTS16[3],  POLY_PTS16[4]  = -10, -r * 1.04
@@ -668,6 +682,17 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash)
       vg.lineTo(cp.xMid,       -r * (cp.ry * 0.82) - br * 0.92)
       vg.lineTo(cp.xTip + 4.5, -r * 0.32 - br * 0.22)
       vg.stroke()
+
+      if isExposed and i == 2 then
+        vg.beginPath()
+        vg.moveTo(cp.x0 + 2.0,   -r * 0.68 - br * 0.55)
+        vg.lineTo(cp.xMid + 1.5, -r * 0.24 - br * 0.15)
+        vg.lineTo(cp.xTip + 1.0,  r * 0.06)
+        vg.moveTo(cp.xMid + 1.5, -r * 0.24 - br * 0.15)
+        vg.lineTo(cp.x0 + 3.0,   -r * 0.04)
+        vg.setStrokeColor(PSTAG.crack, 0.95);     vg.setLineWidth(2.0);  vg.stroke()
+        vg.setStrokeColor(PSTAG.crackCore, 0.90); vg.setLineWidth(0.85); vg.stroke()
+      end
     end
 
     tracePolyN(POLY_PENT, 10)
@@ -748,7 +773,7 @@ local function drawPhase2Tusk(r, tk, op, fc, hitFlash)
   vg.pop()
 end
 
-function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse)
+function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, isExposed)
   if m <= 0.12 then return end
   local f2A = smoothstep((m - 0.12) / 0.78)
   local op = clamp01(jawOpen or 0.60)
@@ -768,20 +793,20 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse)
   drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[2], op, flare, hitFlash, detail, emerge)
 
   -- 2. Three overlapping obsidian chevron dorsal collar plates
-  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash)
+  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash, isExposed)
 
   -- 3. Closed drill-cone snout bridge (DUNE_LEAP / BURROW_DIVE)
   local mawX = lerp(18, 29, op)
   local rimRx = lerp(14, 24, op)
   local rimRy = lerp(r * 0.56, r * 1.02, op)
 
-  if not hitFlash and op < 0.25 then
+  if op < 0.25 then
     POLY_TRI[1], POLY_TRI[2] = 12, -r * 0.58
     POLY_TRI[3], POLY_TRI[4] = 12,  r * 0.58
     POLY_TRI[5], POLY_TRI[6] = 42,  0
-    vg.setFillColor(P2.bodyShade)
+    vg.setFillColor(hitFlash and "#ffffff" or P2.bodyShade)
     tracePolyN(POLY_TRI, 6); vg.fill()
-    vg.setStrokeColor(P2.ink); vg.setLineWidth(2.0); vg.stroke()
+    vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(2.0); vg.stroke()
   end
 
   -- 4. Obsidian-violet outer oral ring
@@ -789,7 +814,12 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse)
     if hitFlash then
       vg.setFillColor("#ffffff")
       vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, 18)
-      vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.4); vg.stroke()
+      vg.setLineJoin("round")
+      vg.setLineCap("round")
+      vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.4)
+      vg.strokeEllipse(mawX, 0, rimRx, rimRy, 0, 18)
+      vg.setLineJoin("bevel")
+      vg.setLineCap("butt")
     else
       vg.setFillColor(P2.bodyBase)
       vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, 18)
@@ -864,25 +894,36 @@ end
 -- ============================================================================
 function M.drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, opts)
   local o = opts or DEFAULT_BODY_OPTS
+  local persp = getAltPersp(s)
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(s.angle)
-  local persp = getAltPersp(s)
   vg.scale(persp, ((flipY or 1) < 0) and -persp or persp)
 
-  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, o.hoodFlare, o.sensoryPulse) end
-  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, o.sensoryPulse) end
+  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, o.hoodFlare, o.sensoryPulse, isExposed) end
+  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, o.sensoryPulse, isExposed) end
 
+  vg.pop()
+
+  -- Upright screen-space stagger dizzy halo above head (clean against bright sand & spines)
   if isExposed and not hitFlash then
-    vg.setStrokeColor(PSTAG.star, 0.85); vg.setLineWidth(1.5)
-    vg.strokeEllipse(-6, -s.radius * 1.15, 22, 7.5, 0, 18)
+    local hx = s.sx
+    local hy = s.sy - s.radius * 1.24 * persp
+    local rx, ry = 24 * persp, 8.0 * persp
+    vg.setStrokeColor(PSTAG.ink, 0.72);  vg.setLineWidth(3.2)
+    vg.strokeEllipse(hx, hy, rx, ry, 0, 18)
+    vg.setStrokeColor(PSTAG.star, 0.92); vg.setLineWidth(1.6)
+    vg.strokeEllipse(hx, hy, rx, ry, 0, 18)
     for k = 0, 2 do
       local sa = fc * 0.16 + k * (TAU / 3)
+      local sx = hx + cos(sa) * rx
+      local sy = hy + sin(sa) * ry
+      vg.setFillColor(PSTAG.ink, 0.82)
+      vg.fillCircle(sx, sy, 4.0 * persp, 6)
       vg.setFillColor(PSTAG.crackCore)
-      vg.fillCircle(-6 + cos(sa) * 22, -s.radius * 1.15 + sin(sa) * 7.5, 2.8, 6)
+      vg.fillCircle(sx, sy, 2.7 * persp, 6)
     end
   end
-  vg.pop()
 end
 
 return M

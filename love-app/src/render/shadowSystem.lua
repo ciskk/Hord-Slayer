@@ -485,6 +485,76 @@ function M.runUnitTest(worldPipeline, graphicsQuality)
     assert(lg.getShader() == nil and (lg.getBlendMode()) == "alpha", "State leak after Boss 5 shadow pass")
     w5.currentBoss.actionState = "SUBTERRANEAN"; w5.currentBoss.isSubmerged = true
     assert(M.isBossShadowActive(w5) == false, "Submerged Boss 5 must hide shadow")
+
+    -- Boss 5 Phase 2 cylindrical shadow (facing=-1 dune_leap & coil_s) + head->tail DEATH_COLLAPSE silhouette
+    for _, pk in ipairs({ "dune_leap", "coil_s" }) do
+      w5.currentBoss.isSubmerged = false
+      w5.currentBoss.phase = 2
+      w5.currentBoss.morphProgress = 1.0
+      w5.currentBoss.facing = -1
+      w5.currentBoss.actionState = (pk == "dune_leap") and "DUNE_LEAP" or "CHASE"
+      w5.currentBoss.poseKind = pk
+      w5.currentBoss.segments = nil
+      assert(M.isBossShadowActive(w5) == true, "Boss 5 P2 " .. pk .. " must cast dynamic shadow")
+      lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+      assert(worldPipeline.runGroundShadowsPass(w5, playerMod.player, qCam, 64) == true, "Boss 5 P2 " .. pk .. " shadow pass failed")
+      assert(lg.getShader() == nil and (lg.getBlendMode()) == "alpha", "State leak after Boss 5 P2 " .. pk .. " shadow pass")
+    end
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    lg.setShader(); lg.setBlendMode("alpha", "alphamultiply"); lg.setColor(1, 1, 1, 1)
+    apophisRenderer.drawShadowMapSilhouettes({
+      bossId = 5, x = 0, y = 0, facing = -1, phase = 2, morphProgress = 1.0,
+      actionState = "DEATH_COLLAPSE", deathProgress = 0.60, poseKind = "coil_s",
+    }, 0.88, 0.30, 1.0)
+    assert(lg.getShader() == nil and (lg.getBlendMode()) == "alpha", "State leak after Boss 5 DEATH_COLLAPSE silhouette")
+
+    -- Offscreen hitFlash pixel uniformity check (P1 open/closed, Ecdise, P2 open/closed)
+    local flashC = lg.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+    local flashOk, flashErr = pcall(function()
+      local cases = {
+        { lbl = "p1_open",   m = 0.0, jaw = 0.9, facing =  1 },
+        { lbl = "p1_closed", m = 0.0, jaw = 0.0, facing = -1 },
+        { lbl = "ecdise",    m = 0.5, jaw = 0.7, facing =  1 },
+        { lbl = "p2_open",   m = 1.0, jaw = 0.8, facing =  1 },
+        { lbl = "p2_closed", m = 1.0, jaw = 0.0, facing = -1 },
+      }
+      for _, c in ipairs(cases) do
+        lg.setCanvas({ flashC, stencil = true })
+        lg.clear(0, 0, 0, 0)
+        lg.origin()
+        lg.setShader()
+        lg.setBlendMode("alpha", "alphamultiply")
+        lg.setColor(1, 1, 1, 1)
+        vg.reset()
+        apophisRenderer.draw({
+          bossId = 5, x = 256, y = 128, facing = c.facing,
+          poseKind = "coil_s", morphProgress = c.m, jawOpen = c.jaw,
+          hitFlash = 7, drawShadows = false,
+        }, 45, nil)
+        vg.reset()
+        lg.setCanvas()
+        local img = flashC:newImageData()
+        local drawn, bad = 0, 0
+        local badR, badG, badB, badA, badX, badY = 0, 0, 0, 0, -1, -1
+        for py = 0, 255, 2 do
+          for px = 0, 511, 2 do
+            local r, g, b, a = img:getPixel(px, py)
+            if a > 0.10 then
+              drawn = drawn + 1
+              if math.abs(r - g) >= 0.03 or math.abs(g - b) >= 0.03 or r < a * 0.90 then
+                bad = bad + 1
+                if bad == 1 then badR, badG, badB, badA, badX, badY = r, g, b, a, px, py end
+              end
+            end
+          end
+        end
+        img:release()
+        assert(drawn > 50, "hitFlash case " .. c.lbl .. " drew too few pixels: " .. tostring(drawn))
+        assert(bad == 0, string.format("hitFlash case %s has %d non-white pixels (first @%d,%d rgba=%.3f,%.3f,%.3f,%.3f)", c.lbl, bad, badX, badY, badR, badG, badB, badA))
+      end
+    end)
+    flashC:release()
+    assert(flashOk, tostring(flashErr))
   end)
   lg.setShader()
   lg.setBlendMode("alpha", "alphamultiply")
@@ -495,6 +565,7 @@ function M.runUnitTest(worldPipeline, graphicsQuality)
   graphicsQuality.setVisualQuality("medium")
   M.onLowMemory()
   environment.setThemeImmediate("CEMETERY")
+  collectgarbage("collect")
   if not ok then print("[UNIT PHASE4 SHADOW ERR]", tostring(err)) end
   return ok
 end
