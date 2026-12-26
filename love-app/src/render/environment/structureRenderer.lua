@@ -627,6 +627,175 @@ local function drawCactusArt(sz, variant, flip, _p)
   end
 end
 
+local function drawBasaltPrism(cx, baseY, hw, h, slant, p)
+  local topY = baseY - h
+  local topOff = slant or 0
+  local tx = cx + topOff
+  local capH = hw * 0.42
+  -- Left lit vertical face
+  polygon({
+    { cx - hw, baseY },
+    { cx - hw * 0.22, baseY + hw * 0.22 },
+    { tx - hw * 0.22, topY + capH * 0.55 },
+    { tx - hw, topY - capH * 0.15 },
+  }, p.stone, INK_COLOR, 1.35)
+  -- Right shaded vertical face
+  polygon({
+    { cx - hw * 0.22, baseY + hw * 0.22 },
+    { cx + hw, baseY },
+    { tx + hw, topY - capH * 0.12 },
+    { tx - hw * 0.22, topY + capH * 0.55 },
+  }, p.shade, INK_COLOR, 1.35)
+  -- Beveled hexagonal cap (cracked volcanic top)
+  polygon({
+    { tx - hw, topY - capH * 0.15 },
+    { tx - hw * 0.34, topY - capH * 0.92 },
+    { tx + hw * 0.42, topY - capH * 0.78 },
+    { tx + hw, topY - capH * 0.12 },
+    { tx + hw * 0.22, topY + capH * 0.48 },
+    { tx - hw * 0.22, topY + capH * 0.55 },
+  }, p.light, INK_COLOR, 1.35)
+  -- Subtle lit left ridge & vertical stress crack
+  line({
+    { tx - hw * 0.85, topY - capH * 0.16 },
+    { tx - hw * 0.26, topY - capH * 0.72 },
+    { tx + hw * 0.36, topY - capH * 0.62 },
+  }, "#cfc4ba", 1.0)
+  line({
+    { tx - hw * 0.22, topY + capH * 0.55 },
+    { cx - hw * 0.22, baseY + hw * 0.18 },
+  }, "rgba(22,20,24,0.42)", 1.0)
+end
+
+local function drawBasaltClusterArt(sz, seed, p)
+  local flip = ((seed or 0.5) >= 0.5) and 1 or -1
+  -- Compact ash collar at cluster base
+  ellipse(0, 6, sz * 0.74, sz * 0.22, "rgba(22,18,20,0.34)")
+  ellipse(-sz * 0.36, 7, 3.2, 1.4, "#594f4d")
+  ellipse(sz * 0.38, 7, 2.8, 1.2, "#463d3d")
+  -- 3-4 stepped hexagonal basalt prisms (back tallest -> flanking stepped -> front shard)
+  drawBasaltPrism(-flip * sz * 0.36, 5, sz * 0.23, sz * 0.88, -flip * 2.5, p)
+  drawBasaltPrism(flip * sz * 0.34, 4, sz * 0.24, sz * 0.72, flip * 2.2, p)
+  drawBasaltPrism(flip * sz * 0.02, 6, sz * 0.28, sz * 1.18, flip * 1.0, p)
+  if (seed or 0.5) > 0.38 then
+    drawBasaltPrism(-flip * sz * 0.16, 8, sz * 0.19, sz * 0.52, -flip * 1.8, p)
+  end
+end
+
+local function drawAshBrazierArt(seed, p)
+  -- Ash bed & dark base ring
+  ellipse(0, 7, 21, 7.5, "rgba(20,14,16,0.38)")
+  -- Stepped volcanic stone pedestal
+  polygon({
+    { -17, 10 }, { -14, -4 }, { 14, -4 }, { 17, 10 }, { 0, 13 },
+  }, p.shade, INK_COLOR, 1.4)
+  polygon({
+    { -17, 10 }, { -14, -4 }, { 0, -2 }, { 0, 13 },
+  }, p.stone)
+  -- Iron waist column
+  polygon({
+    { -9, -4 }, { -7, -14 }, { 7, -14 }, { 9, -4 },
+  }, "#342a2e", INK_COLOR, 1.4)
+  line({ { -4, -13 }, { -5, -5 } }, "#63514f", 1.0)
+  -- Octagonal iron fire-bowl
+  polygon({
+    { -15, -18 }, { -18, -26 }, { -11, -33 }, { 11, -33 },
+    { 18, -26 }, { 15, -18 }, { 7, -14 }, { -7, -14 },
+  }, "#2e272b", INK_COLOR, 1.55)
+  polygon({
+    { -15, -18 }, { -18, -26 }, { -11, -33 }, { -1, -33 }, { -2, -14 }, { -7, -14 },
+  }, "#4a3d3c")
+  -- 3 weathered iron rib guards wrapping the bowl
+  for i = -1, 1 do
+    local rx = i * 9.5
+    line({ { rx * 0.65, -14 }, { rx, -27 }, { rx * 0.92, -35 } }, "#191417", 3.0)
+    line({ { rx * 0.65, -14 }, { rx, -27 }, { rx * 0.92, -35 } }, "#63514f", 1.3)
+  end
+  -- Contained bed of glowing coals & low ember tongues (no radial neon halo)
+  vg.setFillColor("#3a0e07")
+  vg.fillEllipse(0, -26, 13.5, 6.2, 0, 14)
+  vg.setFillColor("#7a1c0a")
+  vg.fillEllipse(0, -26, 11.2, 4.8, 0, 14)
+  vg.setFillColor("#d35400")
+  vg.fillEllipse(-1, -26.4, 8.2, 3.4, 0, 12)
+  vg.setFillColor("#f39c12")
+  vg.fillEllipse(-2, -26.8, 4.8, 2.1, -0.1, 10)
+  vg.setFillColor("#ffeaa7")
+  vg.fillCircle(-3, -27.2, 1.6, 8)
+  vg.fillCircle(2.6, -26.2, 1.3, 8)
+  -- Subtle angular flame wisps licking slightly above the coals
+  local fFlip = ((seed or 0.5) >= 0.5) and 1 or -1
+  polygon({
+    { -6, -27 }, { -2 * fFlip, -39 }, { 1, -32 }, { 4 * fFlip, -42 }, { 6, -27 },
+  }, "rgba(211,84,0,0.82)")
+  polygon({
+    { -3.5, -27 }, { -1 * fFlip, -35 }, { 1.5, -30 }, { 2.8 * fFlip, -36 }, { 3.5, -27 },
+  }, "rgba(243,156,18,0.92)")
+  polygon({
+    { -1.8, -27 }, { 0, -32.5 }, { 1.8, -27 },
+  }, "#ffeaa7")
+  -- Top bowl rim stroke to seat flames cleanly inside
+  vg.setStrokeColor(INK_COLOR)
+  vg.setLineWidth(1.5)
+  vg.beginPath()
+  vg.moveTo(-17, -25); vg.lineTo(-10, -20); vg.lineTo(10, -20); vg.lineTo(17, -25)
+  vg.stroke()
+  line({ { -15, -24 }, { -9, -20.5 }, { 2, -20.5 } }, "#7d6864", 1.1)
+end
+
+local function drawCharredTreeArt(sz, seed, _p)
+  local flip = ((seed or 0.5) >= 0.5) and 1 or -1
+  local tw = 8.5 + math_max(0, sz - 42) * 0.08
+  -- Ash mound + clutching charred roots
+  ellipse(0, 4, tw * 1.9, 5.2, "rgba(22,18,20,0.34)")
+  polygon({
+    { -tw * 1.65, 5 }, { -tw * 0.72, -5 }, { tw * 0.72, -5 }, { tw * 1.60, 5 },
+    { tw * 0.85, 8 }, { 0, 5 }, { -tw * 0.90, 8 },
+  }, "#242020", INK_COLOR, 1.45)
+  -- Twisted leafless blackened trunk & jagged splintered branches
+  local trunkPts = {
+    { -tw * 0.92, 4 },
+    { -tw * 0.76, -sz * 0.34 },
+    { -flip * sz * 0.14, -sz * 0.62 },
+    { -flip * sz * 0.42, -sz * 0.94 },
+    { -flip * sz * 0.36, -sz * 0.98 },
+    { -flip * sz * 0.06, -sz * 0.76 },
+    { flip * sz * 0.06, -sz * 1.18 },
+    { flip * sz * 0.13, -sz * 1.12 },
+    { flip * sz * 0.11, -sz * 0.72 },
+    { flip * sz * 0.44, -sz * 0.92 },
+    { flip * sz * 0.48, -sz * 0.84 },
+    { flip * sz * 0.16, -sz * 0.56 },
+    { tw * 0.72, -sz * 0.30 },
+    { tw * 0.90, 4 },
+  }
+  polygon(trunkPts, "#322c2b", INK_COLOR, 1.55)
+  -- Secondary splintered left/right twigs
+  polygon({
+    { -flip * sz * 0.16, -sz * 0.48 },
+    { -flip * sz * 0.46, -sz * 0.58 },
+    { -flip * sz * 0.44, -sz * 0.52 },
+    { -flip * sz * 0.12, -sz * 0.40 },
+  }, "#282322", INK_COLOR, 1.25)
+  polygon({
+    { flip * sz * 0.10, -sz * 0.90 },
+    { flip * sz * 0.30, -sz * 1.06 },
+    { flip * sz * 0.28, -sz * 1.00 },
+    { flip * sz * 0.11, -sz * 0.82 },
+  }, "#282322", INK_COLOR, 1.2)
+  -- Shaded right plane & cool ash bark highlight on left edge
+  polygon({
+    { 1, 4 }, { tw * 0.20, -sz * 0.32 }, { flip * sz * 0.11, -sz * 0.72 },
+    { tw * 0.70, -sz * 0.30 }, { tw * 0.88, 4 },
+  }, "#221e1f")
+  line({ { -tw * 0.56, 2 }, { -tw * 0.46, -sz * 0.32 }, { -flip * sz * 0.10, -sz * 0.60 } }, "#766a65", 1.2)
+  line({ { -flip * sz * 0.06, -sz * 0.76 }, { flip * sz * 0.05, -sz * 1.12 } }, "#5d524e", 1.0)
+  -- Faint dying ember seams inside bark crevices near root base
+  line({ { -2, -2 }, { 1, -sz * 0.16 }, { -1.5, -sz * 0.28 } }, "#c24e1c", 1.3)
+  line({ { -1.8, -4 }, { 0.8, -sz * 0.15 } }, "#f09c3b", 0.7)
+  line({ { tw * 0.34, 1 }, { tw * 0.20, -sz * 0.12 } }, "#9e3b14", 1.0)
+end
+
 local function makeSpriteKeyAndMetrics(s, theme)
   local k = s.kind
   if k == "oak" then
@@ -679,6 +848,21 @@ local function makeSpriteKeyAndMetrics(s, theme)
       local bot = 18
       return theme .. ":cactus:" .. v .. ":" .. sz .. ":" .. flip, hw * 2, top + bot, hw, top
     end
+  elseif k == "basalt_cluster" then
+    local sz = q(s.size or 36, 4)
+    local sb = ((s.seed or 0.5) >= 0.5) and 1 or 0
+    local hw = math_floor(sz * 0.92) + 12
+    local top = math_floor(sz * 1.44) + 14
+    return theme .. ":basalt:" .. sz .. ":" .. sb, hw * 2, top + 18, hw, top
+  elseif k == "ash_brazier" then
+    local sb = ((s.seed or 0.5) >= 0.5) and 1 or 0
+    return theme .. ":brazier:" .. sb, 64, 72, 32, 50
+  elseif k == "charred_tree" then
+    local sz = q(s.size or 52, 4)
+    local sb = ((s.seed or 0.5) >= 0.5) and 1 or 0
+    local hw = math_floor(sz * 0.72) + 14
+    local top = math_floor(sz * 1.32) + 14
+    return theme .. ":ctree:" .. sz .. ":" .. sb, hw * 2, top + 18, hw, top
   elseif k == "rock" then
     local sz = q(s.size or 20, 4)
     local sb = math_floor((s.seed or 0.5) * 2 + 0.5) * 0.5
@@ -719,6 +903,12 @@ local function drawSpriteSpec(s, p)
     drawColumnArt(s.colCount or 4, p)
   elseif k == "cactus" then
     drawCactusArt(q(s.size or 42, 4), s.variant or 0, ((s.seed or 0.5) >= 0.5) and 1 or -1, p)
+  elseif k == "basalt_cluster" then
+    drawBasaltClusterArt(q(s.size or 36, 4), s.seed or 0.5, p)
+  elseif k == "ash_brazier" then
+    drawAshBrazierArt(s.seed or 0.5, p)
+  elseif k == "charred_tree" then
+    drawCharredTreeArt(q(s.size or 52, 4), s.seed or 0.5, p)
   elseif k == "rock" then
     drawRockArt(q(s.size or 20, 4), math_floor((s.seed or 0.5) * 2 + 0.5) * 0.5, p)
   else
@@ -919,6 +1109,14 @@ function M.drawGroundShadows(theme, cam, alphaMul)
       else
         sx, sy, rx, ry = s.x + (s.size or 44) * 0.18, s.y + 5, (s.size or 44) * 0.44, (s.size or 44) * 0.16
       end
+    elseif k == "basalt_cluster" then
+      local sz = s.size or 36
+      sx, sy, rx, ry = s.x + sz * 0.16, s.y + 8, sz * 0.74, sz * 0.24
+    elseif k == "ash_brazier" then
+      sx, sy, rx, ry = s.x + 5, s.y + 11, 21, 7.5
+    elseif k == "charred_tree" then
+      local sz = s.size or 52
+      sx, sy, rx, ry = s.x + sz * 0.18, s.y + 5, sz * 0.52, sz * 0.18
     elseif k == "rock" then
       local sz = s.size or 20
       sx, sy, rx, ry = s.x + sz * 0.14, s.y + 4, sz * 0.92, sz * 0.36

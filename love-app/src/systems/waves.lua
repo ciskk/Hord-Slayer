@@ -46,7 +46,7 @@ function M.isFinalBossEntry(bossOrId)
   return (entry and entry.isFinalBoss == true) or (id == 4)
 end
 
-M.HORDE_REGIONS = { "CEMETERY", "DESERT", "HIGHLANDS", "SANCTUARY" }
+M.HORDE_REGIONS = { "CEMETERY", "DESERT", "ASHLANDS", "HIGHLANDS", "SANCTUARY" }
 M.WAVE_THRESHOLDS = { 30, 65, 102, 140, 180, 220, 260, 300, 340 }
 
 -- STALKER (Verme Sepulcral) may ONLY spawn in earthen/sandy arenas (CEMETERY, DESERT).

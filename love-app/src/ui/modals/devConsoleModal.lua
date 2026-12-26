@@ -72,8 +72,10 @@ local MINIBOSS_CATS = {
 local BIOME_BUTTONS = {
   { id = "CEMETERY",  label = "Cemitério", col = { 104 / 255, 168 / 255, 86 / 255 } },
   { id = "DESERT",    label = "Deserto",   col = { 216 / 255, 174 / 255, 92 / 255 } },
+  { id = "ASHLANDS",  label = "Cinzas",    col = { 208 / 255, 128 / 255, 76 / 255 } },
   { id = "HIGHLANDS", label = "Montanhas", col = { 142 / 255, 158 / 255, 178 / 255 } },
   { id = "SANCTUARY", label = "Santuário", col = { 162 / 255, 155 / 255, 254 / 255 } },
+  { id = "SANDWORM",  label = "Fosso",     col = { 196 / 255, 146 / 255, 82 / 255 } },
 }
 
 local function hexToRgb(hex)
@@ -855,18 +857,22 @@ local function drawWavesTab(x, y, w, isMobile, world)
 
   -- 3. Trocar Bioma / Arena + Economia
   curY = drawSectionHeader(x, curY, w, "BIOMA DA ARENA", "Troque o terreno instantaneamente (testa filtro do Verme)")
+  local bCols = isMobile and 2 or 3
   local bGap = 8
-  local bw = (w - bGap * 3) / 4
+  local bH = 28
+  local bw = (w - bGap * (bCols - 1)) / bCols
   for i = 1, #BIOME_BUTTONS do
     local bm = BIOME_BUTTONS[i]
+    local ci = (i - 1) % bCols
+    local ri = floor((i - 1) / bCols)
     local isCur = (world and world.arenaTheme == bm.id)
-    drawClippedButton("dev_bio_" .. bm.id, x + (i - 1) * (bw + bGap), curY, bw, 28, bm.label,
+    drawClippedButton("dev_bio_" .. bm.id, x + ci * (bw + bGap), curY + ri * (bH + 6), bw, bH, bm.label,
       isCur and "tab_active" or "ghost",
       function() if handlers.setArenaTheme then handlers.setArenaTheme(bm.id) end end,
       { fontSize = 9.5, borderColor = bm.col, noLift = true }
     )
   end
-  curY = curY + 40
+  curY = curY + ceil(#BIOME_BUTTONS / bCols) * (bH + 6) + 8
 
   curY = drawSectionHeader(x, curY, w, "ECONOMIA & COFRE", format("Almas persistentes atuais: %s", formatPtInt(progression.getGold and progression.getGold() or 0)))
   local eGap = 10

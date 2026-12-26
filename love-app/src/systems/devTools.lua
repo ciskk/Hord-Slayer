@@ -541,7 +541,7 @@ function M.warpToWave(world, waves, spawner, waveNum, audioMod, syncEnvFn)
   world.nextBossIdx = nextIdx
 
   local t = world.arenaTheme
-  if t == "VAMPIRE" or t == "MONOLITH" or t == "REAPER" or t == "ABYSS" then
+  if t == "VAMPIRE" or t == "SANDWORM" or t == "MONOLITH" or t == "REAPER" or t == "ABYSS" then
     world.arenaTheme = "CEMETERY"
     if syncEnvFn then syncEnvFn("CEMETERY") end
   end

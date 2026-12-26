@@ -28,7 +28,8 @@ local MATERIAL_ID = {
   sand = 1,
   basalt = 2,
   paving = 3,
-  ruins = 3
+  ruins = 3,
+  ash = 4
 }
 
 local arenasData = {}
@@ -55,6 +56,16 @@ local DESERT_DUNE_STOPS = vg.compileStops({
   { 0.34, "rgba(235,198,131,0.1)" },
   { 0.39, "rgba(96,65,30,0.08)" },
   { 1.0, "rgba(117,84,39,0)" },
+})
+local SANDWORM_DUNE_STOPS = vg.compileStops({
+  { 0.0, "rgba(232,188,118,0)" },
+  { 0.34, "rgba(218,168,96,0.14)" },
+  { 0.42, "rgba(74,44,18,0.13)" },
+  { 1.0, "rgba(92,58,26,0)" },
+})
+local ASHLANDS_OUTCROP_STOPS = vg.compileStops({
+  { 0.0, "rgba(136,124,118,0.16)" },
+  { 1.0, "rgba(22,19,24,0.18)" },
 })
 local MONOLITH_OUTCROP_STOPS = vg.compileStops({
   { 0, "rgba(196,206,218,0.11)" },
@@ -479,6 +490,14 @@ local function landmark(x, y, theme, p, variant)
     rock(35, 4, 13, p, variant)
     rock(34, -8, 8, p, variant)
     grass(-55, 57, 18, p.vegetation, variant)
+  elseif theme == "ASHLANDS" then
+    ellipse(0, 6, 138, 62, "rgba(20,16,18,0.22)", -0.06)
+    ellipse(2, 8, 88, 38, "rgba(148,136,128,0.09)", 0.04)
+    for i = 0, 4 do
+      local ang = i * 1.28 + variant * 1.4
+      local rr = 58 + (i % 3) * 26
+      rock(math_cos(ang) * rr, math_sin(ang) * rr * 0.58 + 10, 6 + (i % 3) * 2.2, p, variant)
+    end
   else
     -- Walkable flat stone sanctuary dais steps & floor crack
     for i = 0, 3 do
@@ -633,6 +652,142 @@ local function drawGroundFeatures(ox, oy, theme, p)
         vg.fill()
         vg.setFillGradient(nil)
         vg.pop()
+      elseif theme == "SANDWORM" then
+        local spread = 104 + h * 116
+        vg.push()
+        vg.translate(x, y)
+        vg.rotate(-0.22)
+        vg.setFillGradient(setReusableLinearGrad(0, -24, 0, 46, SANDWORM_DUNE_STOPS))
+        vg.beginPath()
+        vg.moveTo(-spread, 14)
+        vg.bezierCurveTo(-spread * 0.5, -22, spread * 0.20, -32, spread, 6, 14)
+        vg.bezierCurveTo(spread * 0.38, 42, -spread * 0.52, 54, -spread, 14, 14)
+        vg.closePath()
+        vg.fill()
+        vg.setFillGradient(nil)
+        vg.pop()
+        if h > 0.62 then
+          -- Flat half-buried colossal leviathan ribcage (zero collision, boss arena stays fully open)
+          local ribCount = (h > 0.80) and 5 or 4
+          local halfSpan = (ribCount - 1) * 14
+          local flip = (h2 >= 0.5) and 1 or -1
+          vg.push()
+          vg.translate(x, y)
+          vg.rotate((h2 - 0.5) * 0.65)
+          -- Shallow dark sand hollow cradling the buried spine
+          ellipse(0, 6, halfSpan + 34, 22, "rgba(74,44,18,0.20)")
+          -- Subtle broken fossil spine vertebrae peeking along the axis
+          for v = 0, ribCount - 2 do
+            local vx = -halfSpan + v * 28 + 14
+            ellipse(vx, 8 + math_sin(v * 0.9) * 1.5, 9.5, 5.2, "rgba(82,59,35,0.72)")
+            ellipse(vx - 0.5, 7 + math_sin(v * 0.9) * 1.5, 7.2, 3.6, "#b49f7b")
+          end
+          -- Helper to draw a single tapered curved bone rib polygon
+          local function drawBoneRib(bx, by, len, bendX, baseW, archDir)
+            local mx = bx + bendX * 0.55
+            local my = by - len * 0.58 * archDir
+            local tx = bx + bendX
+            local ty = by - len * archDir
+            local nx = 0.92
+            local ny = 0.25 * archDir
+            -- Sand shadow underneath rib
+            polygon({
+              { bx - baseW * 0.9 + 3, by + 3 },
+              { mx - baseW * 0.55 + 4, my + 4 },
+              { tx + 4, ty + 4 },
+              { mx + baseW * 0.55 + 4, my + 4 },
+              { bx + baseW * 0.9 + 3, by + 3 },
+            }, "rgba(68,38,14,0.24)")
+            -- Dark ink outer bone silhouette (thick base tapering cleanly to bone tip)
+            local pPts = {
+              { bx - baseW * nx, by - baseW * ny * 0.2 },
+              { mx - baseW * 0.58, my - 1.5 * archDir },
+              { tx, ty },
+              { mx + baseW * 0.52, my + 1.5 * archDir },
+              { bx + baseW * nx, by + baseW * ny * 0.2 },
+            }
+            vg.setFillColor("#c9b897")
+            vg.fillPolygon(pPts)
+            -- Shaded underside/right plane of rib
+            polygon({
+              { bx + 0.5, by + baseW * ny * 0.1 },
+              { mx + 0.6, my + 0.6 * archDir },
+              { tx, ty },
+              { mx + baseW * 0.52, my + 1.5 * archDir },
+              { bx + baseW * nx, by + baseW * ny * 0.2 },
+            }, "#9b835c")
+            -- Crisp dark brown outline
+            vg.setStrokeColor("#4c341d")
+            vg.setLineWidth(1.35)
+            vg.beginPath()
+            for pi = 1, #pPts do
+              if pi == 1 then vg.moveTo(pPts[pi][1], pPts[pi][2]) else vg.lineTo(pPts[pi][1], pPts[pi][2]) end
+            end
+            vg.closePath()
+            vg.stroke()
+            -- Sun-bleached upper bone highlight ridge
+            line({
+              { bx - baseW * 0.42, by - 1.0 * archDir },
+              { mx - baseW * 0.22, my - 0.5 * archDir },
+              { tx * 0.72 + bx * 0.28, ty * 0.72 + by * 0.28 },
+            }, "rgba(246,236,210,0.62)", 1.2)
+          end
+          -- Draw parallel sweeping back-ribs (all curving uniformly, zero crossing!)
+          for r = 0, ribCount - 1 do
+            local rx = -halfSpan + r * 28
+            local belly = 1.0 - math_abs((r - (ribCount - 1) * 0.5) / math_max(1, (ribCount - 1) * 0.5))
+            local ribLen = 28 + belly * 24
+            local bend = flip * (10 + belly * 8)
+            drawBoneRib(rx, 6, ribLen, bend, 4.6 + belly * 1.4, 1)
+          end
+          -- Shorter stub ribs peeking from opposite side of the buried sand ridge
+          for r = 0, ribCount - 1 do
+            if (r + math_floor(h * 10)) % 2 == 0 then
+              local rx = -halfSpan + r * 28 + 3
+              local belly = 1.0 - math_abs((r - (ribCount - 1) * 0.5) / math_max(1, (ribCount - 1) * 0.5))
+              local stubLen = 10 + belly * 11
+              drawBoneRib(rx, 11, stubLen, flip * (5 + belly * 4), 4.2 + belly * 1.0, -1)
+            end
+          end
+          -- Half-buried ochre sand drift smoothly overlapping the spine root
+          ellipse(0, 10, halfSpan + 24, 9.0, "rgba(154,108,58,0.52)")
+          vg.pop()
+        elseif h < 0.16 then
+          -- Eroded collapsed burrow ring
+          vg.push()
+          vg.translate(x, y)
+          vg.rotate((h2 - 0.5) * 0.4)
+          ellipse(0, 2, 42 + h2 * 18, 20 + h2 * 8, "rgba(92,58,26,0.24)")
+          ellipse(0, 1, 24 + h2 * 10, 11 + h2 * 5, "rgba(62,38,18,0.26)")
+          vg.setStrokeColor("rgba(207,168,114,0.28)")
+          vg.setLineWidth(1.4)
+          vg.strokeEllipse(0, 0, 39 + h2 * 16, 18 + h2 * 7, 0, 18)
+          vg.pop()
+        end
+      elseif theme == "ASHLANDS" and h > 0.40 and pathDistance(x, y) > 115 then
+        local pts = {}
+        for i = 0, 7 do
+          local a = i / 8 * TAU
+          local rad = 56 + terrainHash(gx + i, gy, 79) * 44
+          pts[i + 1] = { x + math_cos(a) * rad, y + math_sin(a) * rad * 0.56 }
+        end
+        vg.setFillGradient(setReusableLinearGrad(x - 68, y - 48, x + 68, y + 48, ASHLANDS_OUTCROP_STOPS))
+        vg.fillPolygon(pts)
+        vg.setFillGradient(nil)
+        line({ pts[1], pts[2], pts[3], pts[4], pts[5] }, "rgba(18,15,19,0.28)", 1.5)
+        local cMidX, cMidY = x + (h2 - 0.5) * 28, y + (h - 0.65) * 18
+        local crPts = {
+          pts[2],
+          { cMidX, cMidY },
+          { x + (h2 > 0.5 and 18 or -16), y + 10 },
+          pts[6],
+        }
+        line(crPts, "rgba(16,13,17,0.52)", 2.2)
+        if h > 0.78 then
+          -- Very restrained deep ember filament tucked inside dark volcanic crack (zero neon halo)
+          line({ crPts[2], crPts[3] }, "rgba(198,88,30,0.34)", 1.2)
+        end
+        line({ { cMidX, cMidY }, pts[4] }, "rgba(18,15,19,0.38)", 1.2)
       elseif theme == "MONOLITH" then
         if h > 0.42 then
           vg.push()
@@ -736,6 +891,14 @@ local function drawSurfaceDetails(ox, oy, p)
             ellipse(x + 1, y + 1, 1 + h * 4, 1 + h2, "rgba(24,30,40,0.20)")
             ellipse(x, y, 1 + h * 4, 0.8, "rgba(202,210,222,0.20)")
           end
+        elseif p.material == "ash" then
+          if h < 0.38 then
+            ellipse(x + 1, y + 1, 1.2 + h * 3.8, 0.9 + h2 * 1.1, "rgba(18,16,20,0.26)")
+            ellipse(x, y, 1.1 + h * 3.2, 0.7 + h2 * 0.8, "rgba(148,138,132,0.20)")
+          end
+          if h > 0.76 and dist > 70 then
+            grass(x, y, 4 + h2 * 4, "rgba(116,96,80,0.42)", h)
+          end
         elseif h < 0.45 then
           ellipse(x + 1, y + 1, 1 + h * 4, 1 + h2, "rgba(23,33,29,0.2)")
           ellipse(x, y, 1 + h * 4, 0.8, "rgba(191,185,158,0.22)")
@@ -787,6 +950,13 @@ local function drawScenery(ox, oy, theme, p)
           if h >= 0.14 then
             local sz = 12 + h2 * 29
             if sz < 16 then rock(x, y, sz, p, h2) end
+          end
+        elseif theme == "ASHLANDS" then
+          if h >= 0.30 and h < 0.42 then
+            local sz = 14 + h2 * 20
+            if sz < 16 then rock(x, y, sz, p, h2) end
+          elseif h >= 0.42 then
+            grass(x, y, 8 + h2 * 10, p.vegetation, h2)
           end
         else
           if h < 0.1 then shrub(x, y, 13 + h2 * 8, p)

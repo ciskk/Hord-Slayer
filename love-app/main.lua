@@ -86,8 +86,8 @@ local math_random = math.random
 local TAU = math_pi * 2
 
 local BIOME_ORDER = {
-  "CEMETERY", "VAMPIRE", "DESERT", "MONOLITH",
-  "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS"
+  "CEMETERY", "VAMPIRE", "DESERT", "SANDWORM", "ASHLANDS",
+  "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS"
 }
 
 local MINIBOSS_KEYS = {
@@ -681,6 +681,47 @@ local function runArenaObstaclesAndHordeAiUnitTest()
     assert(vs1 == vs2 and vc1 == vc2 and vc1 > 0, "getVisibleStructures should return memoized result")
     assert(obs.getCacheSize() > 0, "arenaObstacles cache should populate after query")
 
+    -- 6b. ASHLANDS & SANDWORM arena obstacle, sprite & terrain certification
+    assert(obs.isThemeEnabled("ASHLANDS") == true, "ASHLANDS must have arena obstacles enabled")
+    assert(obs.isThemeEnabled("SANDWORM") == false, "SANDWORM boss arena must stay completely obstacle-free")
+    local ashKinds = {}
+    for cy = -2, 2 do
+      for cx = -2, 2 do
+        local list = obs.getChunkObstacles("ASHLANDS", cx, cy)
+        for i = 1, #list do
+          local s = list[i]
+          ashKinds[s.kind] = true
+          if s.kind == "basalt_cluster" or s.kind == "ash_brazier" or s.kind == "charred_tree" then
+            assert(s.foot ~= nil and s.body ~= nil, "ASHLANDS struct missing dual hitbox: " .. s.kind)
+          end
+        end
+        assert(#obs.getChunkObstacles("SANDWORM", cx, cy) == 0, "SANDWORM leaked solid obstacles")
+      end
+    end
+    assert(ashKinds.basalt_cluster and ashKinds.ash_brazier and ashKinds.charred_tree,
+      "Expected basalt_cluster, ash_brazier and charred_tree in ASHLANDS chunks -2..2")
+    local ashOrigin = obs.findClearPosition("ASHLANDS", 0, 0, 14)
+    assert(ashOrigin == 0, "ASHLANDS origin (0,0) must remain clear of obstacles")
+    local srMod = require("src.render.environment.structureRenderer")
+    local prevAshC = love.graphics.getCanvas()
+    local ashOff = love.graphics.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+    love.graphics.setCanvas({ ashOff, stencil = true })
+    love.graphics.clear(0, 0, 0, 0)
+    local sampleAsh = {
+      { id = "t:bc", kind = "basalt_cluster", x = 80, y = 140, size = 44, seed = 0.6, baseY = 147, tall = true },
+      { id = "t:brz", kind = "ash_brazier", x = 140, y = 140, seed = 0.7, baseY = 151, tall = false },
+      { id = "t:ct", kind = "charred_tree", x = 200, y = 140, size = 56, seed = 0.3, baseY = 143, tall = true },
+    }
+    for i = 1, #sampleAsh do
+      local sp = srMod.getCachedSprite(sampleAsh[i], "ASHLANDS")
+      assert(sp ~= nil, "Failed to bake ASHLANDS sprite: " .. sampleAsh[i].kind)
+    end
+    srMod.drawGroundShadows("ASHLANDS", cam, 1.0)
+    love.graphics.setCanvas(prevAshC)
+    ashOff:release()
+    assert(naturalTerrain.getSingleChunk("SANDWORM", 0, 0) ~= nil, "Failed to bake SANDWORM chunk")
+    assert(naturalTerrain.getSingleChunk("ASHLANDS", 0, 0) ~= nil, "Failed to bake ASHLANDS chunk")
+
     -- 7. progression deferred combat flush
     progression.setDeferredCombatFlush(true)
     progression.recordCreatureKill("ZOMBIE")
@@ -1155,7 +1196,7 @@ local function runDesertCactusHazardUnitTest()
     assert(variantsFound[0] and variantsFound[1] and variantsFound[2],
       "Expected all 3 cactus variants (0, 1, 2) in DESERT")
 
-    for _, other in ipairs({ "CEMETERY", "HIGHLANDS", "SANCTUARY", "VAMPIRE", "MONOLITH", "REAPER", "ABYSS" }) do
+    for _, other in ipairs({ "CEMETERY", "ASHLANDS", "HIGHLANDS", "SANCTUARY", "VAMPIRE", "SANDWORM", "MONOLITH", "REAPER", "ABYSS" }) do
       assert(obs.hasThemeHazards(other) == false, "Expected no theme hazards in " .. other)
       for cy = -2, 2 do
         for cx = -2, 2 do
@@ -5776,7 +5817,7 @@ local function setupQaScene(scene)
     cam.followTarget(40, 20)
     return
   elseif scene == "phase1_biomes_grid" then
-    for i = 1, 7 do naturalTerrain.getSingleChunk(BIOME_ORDER[i], 0, 0) end
+    for i = 1, 9 do naturalTerrain.getSingleChunk(BIOME_ORDER[i], 0, 0) end
     abyssArena.setState(0, 0, 560, 2)
     return
   elseif scene == "phase1_heroes_sheet" or scene == "phase1_walk_strip" then
@@ -6820,7 +6861,7 @@ function love.load(args)
 
   qa.registerChecks(function(metrics)
     local ok = (unitChecks.heroes_loaded == 5)
-      and (unitChecks.total_arenas == 8)
+      and (unitChecks.total_arenas == 10)
       and (unitChecks.valeria_flag_before == false)
       and (unitChecks.valeria_flag_after == true)
       and (unitChecks.valeria_pulse_120px == true)
@@ -7485,12 +7526,12 @@ end
 local function drawQaBiomesGrid()
   local w, h = love.graphics.getDimensions()
   love.graphics.clear(8 / 255, 10 / 255, 14 / 255, 1)
-  local cellW, cellH = w / 4, h / 2
+  local cellW, cellH = w / 5, h / 2
   local quad = naturalTerrain.getChunkQuad()
-  for idx = 1, 8 do
+  for idx = 1, 10 do
     local theme = BIOME_ORDER[idx]
-    local c = (idx - 1) % 4
-    local r = math_floor((idx - 1) / 4)
+    local c = (idx - 1) % 5
+    local r = math_floor((idx - 1) / 5)
     local x, y = c * cellW, r * cellH
     if theme ~= "ABYSS" then
       local chunk = naturalTerrain.getSingleChunk(theme, 0, 0)

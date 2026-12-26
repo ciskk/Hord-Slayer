@@ -24,6 +24,8 @@ local BIOME_PROFILES = {
   CEMETERY  = { skewX = 0.62, flatY = 0.36, color = { 0.04, 0.07, 0.13 }, alpha = 0.42 },
   VAMPIRE   = { skewX = 0.72, flatY = 0.34, color = { 0.07, 0.03, 0.10 }, alpha = 0.46 },
   DESERT    = { skewX = 0.82, flatY = 0.32, color = { 0.16, 0.08, 0.09 }, alpha = 0.44 },
+  SANDWORM  = { skewX = 0.88, flatY = 0.30, color = { 0.17, 0.08, 0.07 }, alpha = 0.47 },
+  ASHLANDS  = { skewX = 0.66, flatY = 0.35, color = { 0.08, 0.05, 0.07 }, alpha = 0.45 },
   MONOLITH  = { skewX = 0.54, flatY = 0.38, color = { 0.05, 0.06, 0.11 }, alpha = 0.46 },
   HIGHLANDS = { skewX = 0.56, flatY = 0.36, color = { 0.05, 0.08, 0.11 }, alpha = 0.38 },
   REAPER    = { skewX = 0.68, flatY = 0.35, color = { 0.03, 0.08, 0.10 }, alpha = 0.44 },
@@ -411,7 +413,7 @@ function M.runUnitTest(worldPipeline, graphicsQuality)
   local testC = nil
   local ok, err = pcall(function()
     assert(ready == true, "shadowSystem must be initialized and ready")
-    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
+    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "SANDWORM", "ASHLANDS", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
     for _, t in ipairs(expected) do
       local prof = BIOME_PROFILES[t]
       assert(prof and prof.skewX and prof.flatY and prof.color and prof.alpha, "Missing shadow profile for biome " .. t)

@@ -210,26 +210,44 @@ local function renderAtmosphere(theme, opacity, cam, tFrame)
   local pal = palettes[theme] or palettes.CEMETERY
   local abyss = (theme == "ABYSS")
   local desert = (theme == "DESERT")
+  local sandworm = (theme == "SANDWORM")
+  local ashlands = (theme == "ASHLANDS")
   local maxEmbers = q.ambientEmbers or 0
-  local count = abyss and math_min(#ambientEmbers, maxEmbers) or math_min(16, maxEmbers)
+  local count = abyss and math_min(#ambientEmbers, maxEmbers) or (sandworm and math_min(20, maxEmbers) or (ashlands and math_min(22, maxEmbers) or math_min(16, maxEmbers)))
   local camX, camY = cam.x, cam.y
   local camW, camH = math_max(1, cam.camViewW), math_max(1, cam.camViewH)
 
   vg.reset()
   for i = 1, count do
     local s = ambientEmbers[i]
-    local floatY = s.y - tFrame * 0.3 * s.speed
+    local isAshFlake = ashlands and (i % 2 == 0)
+    local isAshEmber = ashlands and (i % 2 == 1)
+    local floatY = isAshFlake and (s.y + tFrame * 0.26 * s.speed)
+      or (isAshEmber and (s.y - tFrame * 0.45 * s.speed) or (s.y - tFrame * 0.3 * s.speed))
     local sway = math_sin(tFrame * 0.03 + s.y) * 8
-    local drift = abyss and sway or (tFrame * (desert and 0.65 or 0.15) * s.speed)
+    local drift = (abyss or ashlands) and sway or (tFrame * (sandworm and 1.15 or (desert and 0.65 or 0.15)) * s.speed)
     local sx = (((s.x + drift) - camX * s.speed) % camW + camW) % camW
     local sy = ((floatY - camY * s.speed) % camH + camH) % camH
     local pulse = math_sin(tFrame * 0.05 + s.x) * 0.35 + 0.65
-    local a = s.alpha * pulse * (abyss and 1 or 0.3) * opacity
-    vg.setFillColor(pal.accentR, pal.accentG, pal.accentB, a)
-    if desert then
-      vg.fillEllipse(camX + sx, camY + sy, s.r * 2.2, s.r * 0.35, -0.18, 10)
+    if isAshFlake then
+      local a = s.alpha * pulse * 0.46 * opacity
+      vg.setFillColor(0.78, 0.75, 0.72, a)
+      vg.fillCircle(camX + sx, camY + sy, s.r * 0.85, 8)
+    elseif isAshEmber then
+      local a = s.alpha * pulse * 0.62 * opacity
+      vg.setFillColor(1.0, 0.56, 0.22, a)
+      vg.fillCircle(camX + sx, camY + sy, s.r * 0.9, 8)
     else
-      vg.fillCircle(camX + sx, camY + sy, s.r * (abyss and 1.5 or 0.7), 10)
+      local baseMult = abyss and 1 or (sandworm and 0.42 or 0.3)
+      local a = s.alpha * pulse * baseMult * opacity
+      vg.setFillColor(pal.accentR, pal.accentG, pal.accentB, a)
+      if sandworm then
+        vg.fillEllipse(camX + sx, camY + sy, s.r * 2.8, s.r * 0.36, -0.22, 10)
+      elseif desert then
+        vg.fillEllipse(camX + sx, camY + sy, s.r * 2.2, s.r * 0.35, -0.18, 10)
+      else
+        vg.fillCircle(camX + sx, camY + sy, s.r * (abyss and 1.5 or 0.7), 10)
+      end
     end
   end
 

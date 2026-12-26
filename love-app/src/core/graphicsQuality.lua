@@ -386,7 +386,7 @@ function M.runPhase7CertificationTest(worldPipeline, postfx, shadowSystem, light
 
     M.setVisualQuality("high")
     environment.addBloodSplat(10, 10, "#ff0000", nil)
-    local allBiomes = { "CEMETERY", "VAMPIRE", "DESERT", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
+    local allBiomes = { "CEMETERY", "VAMPIRE", "DESERT", "SANDWORM", "ASHLANDS", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
     for _, b in ipairs(allBiomes) do
       runFrame("high", b)
     end

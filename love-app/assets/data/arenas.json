@@ -2,6 +2,7 @@
   "regions": [
     "CEMETERY",
     "DESERT",
+    "ASHLANDS",
     "HIGHLANDS",
     "SANCTUARY"
   ],
@@ -101,6 +102,66 @@
         149
       ],
       "mist": "rgba(218,176,109,0.025)"
+    },
+    "SANDWORM": {
+      "name": "Fosso do Leviatã",
+      "seed": 41,
+      "material": "sand",
+      "low": [
+        132,
+        92,
+        52
+      ],
+      "high": [
+        178,
+        134,
+        78
+      ],
+      "soil": [
+        112,
+        74,
+        41
+      ],
+      "stone": "#9c7649",
+      "shade": "#5e4328",
+      "light": "#cfa872",
+      "vegetation": "#7d6b42",
+      "dust": [
+        238,
+        198,
+        132
+      ],
+      "mist": "rgba(186,126,64,0.038)"
+    },
+    "ASHLANDS": {
+      "name": "Desfiladeiro das Cinzas",
+      "seed": 43,
+      "material": "ash",
+      "low": [
+        48,
+        43,
+        46
+      ],
+      "high": [
+        78,
+        69,
+        66
+      ],
+      "soil": [
+        60,
+        49,
+        44
+      ],
+      "stone": "#786f6d",
+      "shade": "#3d383b",
+      "light": "#a89d96",
+      "vegetation": "#695648",
+      "dust": [
+        228,
+        146,
+        86
+      ],
+      "mist": "rgba(130,96,82,0.032)"
     },
     "MONOLITH": {
       "name": "Cratera de Basalto",

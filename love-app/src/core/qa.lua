@@ -87,6 +87,8 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss1_intro_wings",
   "v1_boss1_intro_roar",
   "v1_boss1_intro_end",
+  "v1_arena_ashlands",
+  "v1_arena_sandworm",
 }
 
 local PARITY_SET = {}
@@ -822,6 +824,36 @@ function qa.setupParityScene(scene, deps)
     pickups.spawnChest(world, p.x + 160, p.y - 65, false, "MINI_BOSS", { isResting = true })
     world.grid:rebuild(world.enemies)
     world.seconds = 230; world.hordeSeconds = 170; world.nextBossIdx = 5; world.waveLevel = 7; world.kills = 412
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_arena_ashlands" then
+    deps.startNewMatch("MAGE", { theme = "ASHLANDS", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.auraLvl = 2
+    p.orbitals = 2
+    local pool = { "FORGE_PYREGUARD", "BASALT_GARGOYLE", "GOLEM", "EXPLODER", "CHAIN_FLAYER" }
+    for i = 1, 28 do
+      local ang = (i / 28) * TAU
+      local dist = 130 + (i % 4) * 48
+      spawner.spawnEnemy(world, worldMod, pool[((i - 1) % #pool) + 1], p.x + cos(ang) * dist, p.y + sin(ang) * dist, { isElite = (i % 9 == 0) })
+    end
+    local mb = spawner.spawnEnemy(world, worldMod, "ARTILLERY_MECH", p.x + 195, p.y - 70)
+    if mb then mb.skillCd = 18 end
+    world.grid:rebuild(world.enemies)
+    world.seconds = 160; world.hordeSeconds = 152; world.nextBossIdx = 2; world.waveLevel = 5; world.kills = 248
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_arena_sandworm" then
+    deps.startNewMatch("KNIGHT", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.auraLvl = 2
+    p.orbitals = 2
+    world.grid:rebuild(world.enemies)
+    world.seconds = 140; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 198
     p.iFrames = 999999
     return true
 

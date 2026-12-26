@@ -4,6 +4,7 @@
 
 local environment = require("src.render.environment")
 local deathAnimation = require("src.render.deathAnimation")
+local arenaObstacles = require("src.world.arenaObstacles")
 
 local M = {}
 
@@ -41,6 +42,8 @@ local BIOME_PROFILES = {
   CEMETERY  = { ambient = { 0.58, 0.65, 0.78 }, skyTint = { 0.80, 0.90, 1.00 }, skyDir = { -0.66, -0.75 }, skyGrad = 0.11, litBoost = 1.32, contrast = 1.06, saturation = 1.05 },
   VAMPIRE   = { ambient = { 0.50, 0.47, 0.64 }, skyTint = { 0.95, 0.68, 0.82 }, skyDir = { -0.72, -0.69 }, skyGrad = 0.13, litBoost = 1.38, contrast = 1.07, saturation = 1.07 },
   DESERT    = { ambient = { 0.77, 0.66, 0.55 }, skyTint = { 1.00, 0.86, 0.62 }, skyDir = { -0.78, -0.62 }, skyGrad = 0.12, litBoost = 1.24, contrast = 1.05, saturation = 1.06 },
+  SANDWORM  = { ambient = { 0.72, 0.58, 0.46 }, skyTint = { 1.00, 0.78, 0.50 }, skyDir = { -0.82, -0.57 }, skyGrad = 0.14, litBoost = 1.28, contrast = 1.06, saturation = 1.07 },
+  ASHLANDS  = { ambient = { 0.62, 0.56, 0.56 }, skyTint = { 0.98, 0.78, 0.66 }, skyDir = { -0.68, -0.73 }, skyGrad = 0.12, litBoost = 1.32, contrast = 1.07, saturation = 1.06 },
   MONOLITH  = { ambient = { 0.72, 0.76, 0.84 }, skyTint = { 0.84, 0.90, 1.00 }, skyDir = { -0.60, -0.80 }, skyGrad = 0.10, litBoost = 1.24, contrast = 1.05, saturation = 1.06 },
   HIGHLANDS = { ambient = { 0.66, 0.71, 0.78 }, skyTint = { 0.88, 0.95, 1.00 }, skyDir = { -0.62, -0.78 }, skyGrad = 0.10, litBoost = 1.26, contrast = 1.05, saturation = 1.04 },
   REAPER    = { ambient = { 0.49, 0.61, 0.67 }, skyTint = { 0.68, 0.96, 1.00 }, skyDir = { -0.70, -0.71 }, skyGrad = 0.12, litBoost = 1.36, contrast = 1.06, saturation = 1.06 },
@@ -668,6 +671,18 @@ local function collectLights(world, player, cam, fc)
     local corePulse = 1.0 + sin(fc * 0.05) * 0.06
     pushLight(cx, cy, 420 * corePulse, 0.36, 0.72, 1.0, 0.34)
     pushLight(cx, cy, 195 * corePulse, 0.78, 0.34, 0.98, 0.28)
+  elseif theme == "ASHLANDS" and cam then
+    local structs, sCount = arenaObstacles.getVisibleStructures("ASHLANDS", cam)
+    local brazierLights = 0
+    for i = 1, sCount do
+      if brazierLights >= 6 or count >= budget - 2 then break end
+      local s = structs[i]
+      if s and s.kind == "ash_brazier" then
+        local fp = 0.94 + sin(fc * 0.11 + (s.seed or 0) * 12) * 0.06
+        pushLight(s.x, s.y - 26, 105 * fp, 1.0, 0.44, 0.14, 0.32)
+        brazierLights = brazierLights + 1
+      end
+    end
   end
 
   -- 3. Blood Altar (when active outside boss arenas)
@@ -978,7 +993,7 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
   local testC = nil
   local ok, err = pcall(function()
     assert(ready == true, "lightingSystem must be initialized and ready")
-    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
+    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "SANDWORM", "ASHLANDS", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
     for _, t in ipairs(expected) do
       local prof = BIOME_PROFILES[t]
       assert(prof and prof.ambient and prof.skyTint and prof.skyDir and prof.litBoost, "Missing lighting profile for biome " .. t)

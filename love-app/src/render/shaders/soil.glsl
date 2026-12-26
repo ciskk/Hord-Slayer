@@ -5,7 +5,7 @@ extern vec3 u_low;
 extern vec3 u_high;
 extern vec3 u_soil;
 extern LOVE_HIGHP_OR_MEDIUMP number u_seed;
-extern number u_material; // 0=grass/scree, 1=sand, 2=basalt, 3=paving/ruins
+extern number u_material; // 0=grass/scree, 1=sand, 2=basalt, 3=paving/ruins, 4=ash
 
 LOVE_HIGHP_OR_MEDIUMP number hash21(LOVE_HIGHP_OR_MEDIUMP vec2 p, LOVE_HIGHP_OR_MEDIUMP number seed)
 {
@@ -49,11 +49,17 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     LOVE_HIGHP_OR_MEDIUMP number mixVal = broad * 0.7 + fine * 0.3;
     if (u_material > 0.5 && u_material < 1.5) {
         mixVal += sin(worldPos.y / 69.0 + sin(worldPos.x / 310.0) * 2.0) * 0.19;
+    } else if (u_material > 3.5) {
+        mixVal = clamp(mixVal + (fine - 0.5) * 0.22, 0.0, 1.0);
     }
     vec3 baseCol = u_low + (u_high - u_low) * mixVal;
 
     LOVE_HIGHP_OR_MEDIUMP number trail = 0.0;
-    if (u_material > 2.5) {
+    if (u_material > 3.5) {
+        // ashlands: compacted ash trail + dark cinder hollows
+        LOVE_HIGHP_OR_MEDIUMP number pd = pathDistance(worldPos);
+        trail = clamp((46.0 + fine * 22.0 - pd) / 26.0, 0.0, 1.0) * 0.52 + max(0.0, (0.38 - fine) * 0.85);
+    } else if (u_material > 2.5) {
         // paving / ruins: eroded soil patches instead of roads
         trail = max(0.0, (fine - 0.48) * 1.7);
     } else {

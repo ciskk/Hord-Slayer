@@ -37,6 +37,7 @@ local ALIASES = {
 local HORDE_THEMES = {
   CEMETERY = true,
   DESERT = true,
+  ASHLANDS = true,
   HIGHLANDS = true,
   SANCTUARY = true,
 }
@@ -44,6 +45,7 @@ local HORDE_THEMES = {
 local THEME_SEEDS = {
   CEMETERY = 11,
   DESERT = 37,
+  ASHLANDS = 43,
   HIGHLANDS = 59,
   SANCTUARY = 83,
 }
@@ -382,6 +384,39 @@ local function addCactus(list, id, x, y, sz, seed, variant)
   end
 end
 
+local function addBasaltCluster(list, id, x, y, sz, seed)
+  addStruct(list, {
+    id = id, kind = "basalt_cluster", x = x, y = y, baseY = y + 7, size = sz, seed = seed or 0.5,
+    material = "stone", tall = true,
+    visPadX = sz * 1.05, visPadY = sz * 1.45,
+    occludeRect = { minX = x - sz * 0.85, minY = y - sz * 1.38, maxX = x + sz * 0.85, maxY = y + 6 },
+    foot = makeRaabb(x - sz * 0.58, y - sz * 0.24, x + sz * 0.58, y + 8, 5),
+    body = makeRaabb(x - sz * 0.62, y - sz * 0.92, x + sz * 0.62, y + 8, 5),
+  })
+end
+
+local function addAshBrazier(list, id, x, y, seed)
+  addStruct(list, {
+    id = id, kind = "ash_brazier", x = x, y = y, baseY = y + 11, seed = seed or 0.5,
+    material = "iron", tall = false,
+    visPadX = 32, visPadY = 48,
+    foot = makeCircle(x, y + 2, 16),
+    body = makeRaabb(x - 17, y - 34, x + 17, y + 10, 5),
+  })
+end
+
+local function addCharredTree(list, id, x, y, sz, seed)
+  local footR = 9 + math_max(0, sz - 42) * 0.08
+  addStruct(list, {
+    id = id, kind = "charred_tree", x = x, y = y, baseY = y + 3, size = sz, seed = seed or 0.5,
+    material = "wood", tall = true,
+    visPadX = sz * 0.78, visPadY = sz * 1.42,
+    occludeRect = { minX = x - sz * 0.68, minY = y - sz * 1.34, maxX = x + sz * 0.68, maxY = y + 4 },
+    foot = makeCircle(x, y + 1, footR),
+    body = makeRaabb(x - 9, y - sz * 0.55, x + 9, y + 4, 4),
+  })
+end
+
 local function buildChunkData(theme, cx, cy)
   local ox, oy = cx * CHUNK, cy * CHUNK
   local seed = THEME_SEEDS[theme] or 11
@@ -422,6 +457,13 @@ local function buildChunkData(theme, cx, cy)
       end
       addCactus(allStructs, lp .. ":cacL", lx - 126, ly + 28, 44 + h * 8, h, (h < 0.5) and 0 or 1)
       addCactus(allStructs, lp .. ":cacR", lx + 152, ly + 42, 28 + h * 5, 1 - h, 2)
+    elseif theme == "ASHLANDS" then
+      addBasaltCluster(allStructs, lp .. ":bcL", lx - 96, ly - 12, 40 + h * 10, h)
+      addBasaltCluster(allStructs, lp .. ":bcR", lx + 98, ly - 24, 44 + (1 - h) * 10, 1 - h)
+      addAshBrazier(allStructs, lp .. ":brz", lx + 2, ly + 8, h)
+      addWall(allStructs, lp .. ":wall", lx - 56, ly - 64, 4, 43)
+      addCharredTree(allStructs, lp .. ":ct", lx - 124, ly + 46, 54 + h * 14, h)
+      addRock(allStructs, lp .. ":rk", lx + 126, ly + 42, 18 + h * 6, h)
     elseif theme == "HIGHLANDS" then
       for i = 0, 3 do
         local rsz = 27 + (i % 2) * 12
@@ -481,6 +523,19 @@ local function buildChunkData(theme, cx, cy)
               addCactus(allStructs, sid, x, y, 34 + h2 * 12, h2, 1)
             else
               addCactus(allStructs, sid, x, y, 24 + h2 * 10, h2, 2)
+            end
+          end
+        elseif theme == "ASHLANDS" then
+          if h < 0.14 then
+            addCharredTree(allStructs, sid, x, y, 42 + h2 * 24, h2)
+          elseif h < 0.25 then
+            addBasaltCluster(allStructs, sid, x, y, 26 + h2 * 16, h2)
+          elseif h < 0.30 then
+            addAshBrazier(allStructs, sid, x, y, h2)
+          elseif h < 0.42 then
+            local sz = 14 + h2 * 20
+            if sz >= 16 then
+              addRock(allStructs, sid, x, y, sz, h2)
             end
           end
         elseif theme == "HIGHLANDS" then
