@@ -135,12 +135,13 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
       local buf, n = grid:getNeighborIndices(b.x, b.y, br + 32)
       for k = 1, n do
         local e = enemies[buf[k]]
-        if e and not e.dead and e.hp > 0 and (not b.hitIds or not b.hitIds[e]) and e.isTargetable ~= false then
+        local hitKey = e and (e.id or e) or nil
+        if e and not e.dead and e.hp > 0 and (not b.hitIds or not b.hitIds[hitKey]) and e.isTargetable ~= false then
           local dx = e.x - b.x
           local dy = e.y - b.y
           local rSum = br + (e.radius or 12)
           if dx * dx + dy * dy <= rSum * rSum then
-            if b.hitIds then b.hitIds[e] = true end
+            if b.hitIds then b.hitIds[hitKey] = true end
             local dmg = b.damage or (player.damage * 1.25)
             local isCrit = false
             if (player.kaelCritBuffTimer or 0) > 0 or (player.invisTimer or 0) > 0 or math.random() < (player.critChance or 0.1) then
@@ -184,12 +185,13 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
       local buf, n = grid:getNeighborIndices(b.x, b.y, br + 32)
       for k = 1, n do
         local e = enemies[buf[k]]
-        if e and not e.dead and e.hp > 0 and (not b.hitIds or not b.hitIds[e]) and e.isTargetable ~= false then
+        local hitKey = e and (e.id or e) or nil
+        if e and not e.dead and e.hp > 0 and (not b.hitIds or not b.hitIds[hitKey]) and e.isTargetable ~= false then
           local dx = e.x - b.x
           local dy = e.y - b.y
           local rSum = br + (e.radius or 12)
           if dx * dx + dy * dy <= rSum * rSum then
-            if b.hitIds then b.hitIds[e] = true end
+            if b.hitIds then b.hitIds[hitKey] = true end
             local dmg = b.damage or (player.damage * 1.1)
             local isCrit = false
             if (player.kaelCritBuffTimer or 0) > 0 or (player.invisTimer or 0) > 0 or math.random() < (player.critChance or 0.1) then
@@ -233,20 +235,25 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
         local pdur = b.puddleDuration or 280
         local dmg = b.damage or (player.damage * 0.65)
         -- Initial shatter AoE
+        local stamp = combat.nextAoeHitStamp()
         local buf, n = grid:getNeighborIndices(sx, sy, pr + 25)
         for k = 1, n do
           local e = enemies[buf[k]]
           if e and not e.dead and e.hp > 0 and e.isTargetable ~= false then
-            local dx = e.x - sx
-            local dy = e.y - sy
-            if dx * dx + dy * dy <= (pr + (e.radius or 12))^2 then
-              e.acidStacks = min(5, (e.acidStacks or 0) + 1)
-              e.acidStackTimer = 200
-              e.acidBurnTimer = max(e.acidBurnTimer or 0, 180)
-              e.acidBurnDps = max(e.acidBurnDps or 0, dmg * 0.6)
-              combat.applySlow(e, player, 75)
-              local potMult = (e.baseType == "LITOCISTO") and 4.0 or 1.0
-              combat.applyEnemyDamage(world, player, e, dmg * potMult, 1.5, 0, 0, nil, audioMod, "POTION", onDeathFn)
+            local root = combat.getDamageTarget(e)
+            if root._aoeHitStamp ~= stamp then
+              local dx = e.x - sx
+              local dy = e.y - sy
+              if dx * dx + dy * dy <= (pr + (e.radius or 12))^2 then
+                root._aoeHitStamp = stamp
+                root.acidStacks = min(5, (root.acidStacks or 0) + 1)
+                root.acidStackTimer = 200
+                root.acidBurnTimer = max(root.acidBurnTimer or 0, 180)
+                root.acidBurnDps = max(root.acidBurnDps or 0, dmg * 0.6)
+                combat.applySlow(root, player, 75)
+                local potMult = (root.baseType == "LITOCISTO") and 4.0 or 1.0
+                combat.applyEnemyDamage(world, player, e, dmg * potMult, 1.5, 0, 0, nil, audioMod, "POTION", onDeathFn)
+              end
             end
           end
         end

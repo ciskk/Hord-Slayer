@@ -1635,12 +1635,18 @@ function M.draw(e, frameCount, world)
     return
   end
 
+  if e.phaseCinematic and e.phaseCinematic.morphProgress ~= nil then
+    e.morphProgress = e.phaseCinematic.morphProgress
+  end
   local m = clamp01(e.morphProgress or ((e.phase == 2) and 1.0 or 0.0))
   local jawOpen = (e.jawOpen ~= nil) and e.jawOpen or ((m >= 0.5) and 0.60 or 0.72)
   local hitFlash = (e.hitFlash or 0) > 0
   local isExposed = (not not e.isExposed) or (e.actionState == "STAGGERED_EXPOSED")
   local deathProg = (e.actionState == "DEATH_COLLAPSE") and clamp01(e.deathProgress or 0) or 0
   local faceSign = (e.facing == -1) and -1 or 1
+  local st = e.actionState
+  local isSubmergedView = (e.isSubmerged == true)
+    or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BREACH_WINDUP"
 
   local segs = e.segments
   if not segs or #segs < SEG_COUNT then
@@ -1675,14 +1681,19 @@ function M.draw(e, frameCount, world)
   vg.setLineCap("round")
   vg.setLineJoin("round")
 
-  if allowInlineShadow(e, world) then
-    M.drawGroundShadows(segs, m, false)
-  end
-  if e.actionState == "SUBTERRANEAN" then
+  if isSubmergedView then
+    if craterA and (craterA.open or 0) > 0.02 then
+      M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 0, m, fc)
+      M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 0, m, fc)
+    end
     M.drawSubterraneanCrest(e.x or 0, e.y or 0, e.angle or 0, m, fc, e.crestTrail, e.crestTrailCount)
     vg.pop()
     love.graphics.setColor(1, 1, 1, 1)
     return
+  end
+
+  if allowInlineShadow(e, world) then
+    M.drawGroundShadows(segs, m, false)
   end
 
   if craterA and (craterA.open or 1) > 0.02 then

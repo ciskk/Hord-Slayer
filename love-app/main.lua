@@ -5621,6 +5621,9 @@ local function runUnitAssertions()
     love.graphics.setCanvas()
     aCanvas:release()
     assert(math.abs(a1 - a0) < 1e-4 and math.abs(tx1 - tx0) < 1e-2 and math.abs(ty1 - ty0) < 1e-2, "vg stack balanced after Apophis draw")
+
+    -- Phase 4A: Full gameplay FSM, bodyHitNodes dedupe, 4 attacks, Ecdise & cleanup
+    assert(require("src.entities.bosses.apophis").runUnitTest() == true, "apophis 4A unit test passed")
   end)
   vg.reset()
   if not apophisVisOk then print("[UNIT APOPHIS 3A ERR]", tostring(apophisVisErr)) end

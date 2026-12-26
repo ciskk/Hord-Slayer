@@ -1068,7 +1068,7 @@ function M.findDensestEnemyDirection(p, enemies, opts, corridorLen)
 
   for i = 1, #enemies do
     local e = enemies[i]
-    if isValidUltTarget(e) then
+    if isValidUltTarget(e) and not e.isBossBodyNode then
       local dx = e.x - px
       local dy = e.y - py
       local dSq = dx * dx + dy * dy

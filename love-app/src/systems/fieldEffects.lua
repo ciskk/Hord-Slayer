@@ -12,7 +12,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod)
   local enemies = world.enemies
   for i = 1, #enemies do
     local e = enemies[i]
-    if e and not e.dead and e.hp > 0 then
+    if e and not e.dead and e.hp > 0 and not e.isBossBodyNode then
       if (e.hitFlash or 0) > 0 then e.hitFlash = max(0, e.hitFlash - dt60) end
       if (e.axeHitCd or 0) > 0 then e.axeHitCd = max(0, e.axeHitCd - dt60) end
       if (e.orbitalHitCd or 0) > 0 then e.orbitalHitCd = max(0, e.orbitalHitCd - dt60) end

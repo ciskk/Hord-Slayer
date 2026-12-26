@@ -79,6 +79,10 @@ function M.addTelegraph(world, opts)
     puddleRadius = opts.puddleRadius,
     puddleLife = opts.puddleLife,
     puddleDmg = opts.puddleDmg,
+    lockFraction = opts.lockFraction,
+    locked = not not opts.locked,
+    isPhase2 = not not opts.isPhase2,
+    morph = opts.morph or 0,
   }
   list[#list + 1] = t
   return t
@@ -103,6 +107,17 @@ function M.addBossProjectile(world, opts)
     speed = opts.speed,
     turnRate = opts.turnRate,
     owner = opts.owner,
+    startX = opts.startX or opts.x or 0,
+    startY = opts.startY or opts.y or 0,
+    targetX = opts.targetX or opts.x or 0,
+    targetY = opts.targetY or opts.y or 0,
+    arcHeight = opts.arcHeight or 90,
+    arcZ = 0,
+    impactRadius = opts.impactRadius or 44,
+    puddleRadius = opts.puddleRadius or 44,
+    puddleLife = opts.puddleLife or 240,
+    puddleDmg = opts.puddleDmg or 11,
+    isPhase2 = not not opts.isPhase2,
   }
   list[#list + 1] = bp
   return bp
@@ -184,7 +199,8 @@ local function triggerTelegraph(world, player, tel, combat, audioMod, cam)
     tel.y = (tel.boss.y or tel.y) + (tel.offsetY or 0)
   end
   local tp = tel.type
-  if tp == "MIST_DASH_LANE" or tp == "FUSE_INDICATOR" or tp == "REPULSION" then
+  if tp == "MIST_DASH_LANE" or tp == "FUSE_INDICATOR" or tp == "REPULSION"
+    or tp == "SAND_BOIL_BREACH" or tp == "SAND_LEAP_LAND" or tp == "SAND_COIL_LANE" then
     return
   end
 
@@ -390,44 +406,76 @@ function M.update(world, player, dt60, combat, audioMod, cam)
     bp.life = bp.life - dt60
     bp.angle = (bp.angle or 0) + 0.3 * dt60
 
-    if bp.type == "MONOLITH_ORB" then
-      local spd = bp.speed or 2.65
-      local turnRate = (bp.turnRate or 0.032) * dt60
-      local curAng = atan2(bp.vy or 0, bp.vx or 1)
-      local targetAng = atan2(player.y - bp.y, player.x - bp.x)
-      local diff = targetAng - curAng
-      while diff > PI do diff = diff - TAU end
-      while diff < -PI do diff = diff + TAU end
-      local newAng = curAng + max(-turnRate, min(turnRate, diff))
-      bp.vx = cos(newAng) * spd
-      bp.vy = sin(newAng) * spd
-    elseif bp.type == "SOUL_SCYTHE" then
-      if bp.life < (bp.maxLife or 140) * 0.5 then
-        if not bp.isReturning then
-          bp.isReturning = true
-          bp.damage = floor((bp.damage or 40) * 0.75 + 0.5)
+    if bp.type == "BILE_LOB" then
+      local u = min(1, max(0, 1 - bp.life / max(1, bp.maxLife or 40)))
+      bp.x = bp.startX + (bp.targetX - bp.startX) * u
+      bp.y = bp.startY + (bp.targetY - bp.startY) * u
+      bp.arcZ = sin(u * PI) * (bp.arcHeight or 90)
+      if bp.life <= 0 then
+        local tx, ty = bp.targetX or bp.x, bp.targetY or bp.y
+        local ir = bp.impactRadius or 44
+        local dx, dy = player.x - tx, player.y - ty
+        if dx * dx + dy * dy <= (ir + (player.radius or 14))^2 then
+          M.applyHazardDamage(world, player, bp.damage, {
+            source = "BILE_LOB", attacker = bp.owner, bossIFrames = 20, audioMod = audioMod, cam = cam, shake = 5
+          }, combat)
         end
-        local tx = boss and boss.x or player.x
-        local ty = boss and boss.y or player.y
-        local ang = atan2(ty - bp.y, tx - bp.x)
-        bp.vx = cos(ang) * 4.8
-        bp.vy = sin(ang) * 4.8
+        if world.acidPuddles and #world.acidPuddles < 48 then
+          local pl = bp.puddleLife or 240
+          world.acidPuddles[#world.acidPuddles + 1] = {
+            x = tx, y = ty,
+            radius = bp.puddleRadius or 44,
+            life = pl, maxLife = pl,
+            isEnemy = true, isCaustic = true, isApophisBile = true,
+            color = "#c8f560", dmg = bp.puddleDmg or 11, tickTimer = 0, owner = bp.owner,
+          }
+        end
+        if combat and combat.addHitParticles then
+          combat.addHitParticles(world, tx, ty, "#c8f560", 8)
+          combat.addHitParticles(world, tx, ty, "#74b01e", 5)
+        end
+        if audioMod and audioMod.play then audioMod.play("acid") end
       end
-    end
+    else
+      if bp.type == "MONOLITH_ORB" then
+        local spd = bp.speed or 2.65
+        local turnRate = (bp.turnRate or 0.032) * dt60
+        local curAng = atan2(bp.vy or 0, bp.vx or 1)
+        local targetAng = atan2(player.y - bp.y, player.x - bp.x)
+        local diff = targetAng - curAng
+        while diff > PI do diff = diff - TAU end
+        while diff < -PI do diff = diff + TAU end
+        local newAng = curAng + max(-turnRate, min(turnRate, diff))
+        bp.vx = cos(newAng) * spd
+        bp.vy = sin(newAng) * spd
+      elseif bp.type == "SOUL_SCYTHE" then
+        if bp.life < (bp.maxLife or 140) * 0.5 then
+          if not bp.isReturning then
+            bp.isReturning = true
+            bp.damage = floor((bp.damage or 40) * 0.75 + 0.5)
+          end
+          local tx = boss and boss.x or player.x
+          local ty = boss and boss.y or player.y
+          local ang = atan2(ty - bp.y, tx - bp.x)
+          bp.vx = cos(ang) * 4.8
+          bp.vy = sin(ang) * 4.8
+        end
+      end
 
-    bp.x = bp.x + (bp.vx or 0) * dt60
-    bp.y = bp.y + (bp.vy or 0) * dt60
+      bp.x = bp.x + (bp.vx or 0) * dt60
+      bp.y = bp.y + (bp.vy or 0) * dt60
 
-    if (player.bossIFrames or 0) <= 0 then
-      local dx = player.x - bp.x
-      local dy = player.y - bp.y
-      local rSum = (player.radius or 14) + (bp.radius or 20)
-      if dx * dx + dy * dy < rSum * rSum then
-        M.applyHazardDamage(world, player, bp.damage, { source = bp.type or "BOSS_PROJ", bossIFrames = 18, audioMod = audioMod, cam = cam }, combat)
-        if bp.type == "MONOLITH_ORB" then
-          combat.addHitParticles(world, bp.x, bp.y, "#f39c12", 10)
-          if audioMod and audioMod.play then audioMod.play("fire_hit") end
-          bp.life = 0
+      if (player.bossIFrames or 0) <= 0 then
+        local dx = player.x - bp.x
+        local dy = player.y - bp.y
+        local rSum = (player.radius or 14) + (bp.radius or 20)
+        if dx * dx + dy * dy < rSum * rSum then
+          M.applyHazardDamage(world, player, bp.damage, { source = bp.type or "BOSS_PROJ", bossIFrames = 18, audioMod = audioMod, cam = cam }, combat)
+          if bp.type == "MONOLITH_ORB" then
+            combat.addHitParticles(world, bp.x, bp.y, "#f39c12", 10)
+            if audioMod and audioMod.play then audioMod.play("fire_hit") end
+            bp.life = 0
+          end
         end
       end
     end

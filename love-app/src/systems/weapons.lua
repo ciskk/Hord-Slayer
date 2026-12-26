@@ -102,7 +102,7 @@ local function findNearestEnemyInRange(world, px, py, maxRange, cam, preferLOS)
         local dy = e.y - py
         local dSq = dx * dx + dy * dy
         if dSq <= rangeSq then
-          if e.isBossSubTarget then
+          if e.isBossSubTarget and not e.isBossBodyNode then
             if useLOS and arenaObstacles.hasLineOfSight(theme, px, py, e.x, e.y) then
               if not bestLosSub or dSq < bestLosSubDistSq then
                 bestLosSubDistSq = dSq
@@ -162,26 +162,31 @@ local function fireHammer(world, player, w, aimAng, audioMod, cam, combat, onDea
   -- Instant AoE impact + shield stagger + bullet cancel
   local dmgMult = (w.damageMult or 1.0) * (evolved and 2.8 or 2.0)
   local hitCount = 0
+  local stamp = combat.nextAoeHitStamp()
   local hBuf, hN = world.grid:getNeighborIndices(cx, cy, radius + 35)
   for k = 1, hN do
     local e = world.enemies[hBuf[k]]
     if isValidTarget(e) then
-      local dx = e.x - cx
-      local dy = e.y - cy
-      local dist = sqrt(dx * dx + dy * dy)
-      local er = e.radius or 12
-      if dist <= radius + er then
-        local sweetSpot = (dist <= radius * 0.45) and 1.35 or 1.0
-        local typeMult = (e.baseType == "GOLEM" or e.baseType == "BASALT_GARGOYLE" or e.isBossSubTarget) and 2.0 or 1.0
-        local bossAdr = (e.isBoss and sqrt((player.x - e.x)^2 + (player.y - e.y)^2) <= 130) and 1.25 or 1.0
-        local dmg, isCrit = rollCrit(player, player.damage * dmgMult * sweetSpot * typeMult * bossAdr)
-        local d = max(1, dist)
-        -- Stagger frontal shields
-        if (e.shieldHp or 0) > 0 then
-          e.shieldStaggerTimer = max(e.shieldStaggerTimer or 0, 45)
+      local root = combat.getDamageTarget(e)
+      if root._aoeHitStamp ~= stamp then
+        local dx = e.x - cx
+        local dy = e.y - cy
+        local dist = sqrt(dx * dx + dy * dy)
+        local er = e.radius or 12
+        if dist <= radius + er then
+          root._aoeHitStamp = stamp
+          local sweetSpot = (dist <= radius * 0.45) and 1.35 or 1.0
+          local typeMult = (e.baseType == "GOLEM" or e.baseType == "BASALT_GARGOYLE" or (e.isBossSubTarget and not e.isBossBodyNode)) and 2.0 or 1.0
+          local bossAdr = (root.isBoss and sqrt((player.x - e.x)^2 + (player.y - e.y)^2) <= 130) and 1.25 or 1.0
+          local dmg, isCrit = rollCrit(player, player.damage * dmgMult * sweetSpot * typeMult * bossAdr)
+          local d = max(1, dist)
+          -- Stagger frontal shields
+          if (root.shieldHp or 0) > 0 then
+            root.shieldStaggerTimer = max(root.shieldStaggerTimer or 0, 45)
+          end
+          combat.applyEnemyDamage(world, player, e, dmg, 14.0, dx / d, dy / d, isCrit, audioMod, "HAMMER", onDeathFn)
+          hitCount = hitCount + 1
         end
-        combat.applyEnemyDamage(world, player, e, dmg, 14.0, dx / d, dy / d, isCrit, audioMod, "HAMMER", onDeathFn)
-        hitCount = hitCount + 1
       end
     end
   end
@@ -451,24 +456,25 @@ function M.updateSpinningAxes(world, player, dt60, audioMod, combat, onDeathFn)
     local aBuf, aN = world.grid:getNeighborIndices(player.x, player.y, effectiveRadius + hitRadius + 45)
     for k = 1, aN do
       local e = enemies[aBuf[k]]
-      if e and not e.dead and e.hp > 0 and (e.axeHitCd or 0) <= 0 and e.isTargetable ~= false and (e.emergeTimer or 0) <= 0 then
+      local root = combat.getDamageTarget(e)
+      if e and not e.dead and e.hp > 0 and (root.axeHitCd or 0) <= 0 and e.isTargetable ~= false and (e.emergeTimer or 0) <= 0 then
         local dSeg, t = distToSegment(e.x, e.y, player.x, player.y, ax, ay)
         if dSeg < (e.radius or 14) + hitRadius then
           local outer = (t > 0.65) and 1.0 or 0.5
           local rawDmg = player.damage * (player.axeDamageMult or 1.0) * (player.evolvedAxe and 1.6 or 1.2) * outer
           if (player.berserkTimer or 0) > 0 then rawDmg = rawDmg * 1.35 end
-          if e.isBoss and sqrt((player.x - e.x)^2 + (player.y - e.y)^2) <= 130 then
+          if root.isBoss and sqrt((player.x - e.x)^2 + (player.y - e.y)^2) <= 130 then
             rawDmg = rawDmg * 1.25
           end
           local dmg, isCrit = rollCrit(player, rawDmg)
           local rx, ry = e.x - player.x, e.y - player.y
           local rd = max(1, sqrt(rx * rx + ry * ry))
-          e.axeHitCd = player.evolvedAxe and 10 or 14
+          root.axeHitCd = player.evolvedAxe and 10 or 14
           combat.applyEnemyDamage(world, player, e, dmg, 4.0, rx / rd, ry / rd, isCrit, audioMod, "AXE", onDeathFn)
           if audioMod and audioMod.play then audioMod.play("axe_cleave") end
 
           -- Kragdor Bloodthirst heal
-          if e.isBoss then
+          if root.isBoss then
             if (player.axeBossHealCd or 0) <= 0 then
               player.axeBossHealCd = 36
               player.hp = min(player.maxHp, player.hp + max(1, floor(player.maxHp * 0.005)))
@@ -500,17 +506,22 @@ function M.updateAuraAndOrbitals(world, player, dt60, audioMod, combat, onDeathF
       local auraR = (player.evolvedAura and 150 or 65) + lvl * 18
       local baseDmg = player.damage * (player.evolvedAura and 0.85 or (0.45 * lvl))
       local hitAny = false
+      local stamp = combat.nextAoeHitStamp()
       local auBuf, auN = world.grid:getNeighborIndices(player.x, player.y, auraR + 25)
       for k = 1, auN do
         local e = world.enemies[auBuf[k]]
         if e and not e.dead and e.hp > 0 and e.isTargetable ~= false then
-          local dx = e.x - player.x
-          local dy = e.y - player.y
-          local er = e.radius or 12
-          if dx * dx + dy * dy <= (auraR + er) * (auraR + er) then
-            local dmg, isCrit = rollCrit(player, baseDmg)
-            combat.applyEnemyDamage(world, player, e, dmg, 1.5, 0, 0, isCrit, audioMod, "AURA", onDeathFn)
-            hitAny = true
+          local root = combat.getDamageTarget(e)
+          if root._aoeHitStamp ~= stamp then
+            local dx = e.x - player.x
+            local dy = e.y - player.y
+            local er = e.radius or 12
+            if dx * dx + dy * dy <= (auraR + er) * (auraR + er) then
+              root._aoeHitStamp = stamp
+              local dmg, isCrit = rollCrit(player, baseDmg)
+              combat.applyEnemyDamage(world, player, e, dmg, 1.5, 0, 0, isCrit, audioMod, "AURA", onDeathFn)
+              hitAny = true
+            end
           end
         end
       end
@@ -536,12 +547,13 @@ function M.updateAuraAndOrbitals(world, player, dt60, audioMod, combat, onDeathF
       local oBuf, oN = world.grid:getNeighborIndices(bx, by, bookR + 30)
       for k = 1, oN do
         local e = world.enemies[oBuf[k]]
-        if e and not e.dead and e.hp > 0 and (e.orbitalHitCd or 0) <= 0 and e.isTargetable ~= false then
+        local root = combat.getDamageTarget(e)
+        if e and not e.dead and e.hp > 0 and (root.orbitalHitCd or 0) <= 0 and e.isTargetable ~= false then
           local dx = e.x - bx
           local dy = e.y - by
           local er = e.radius or 12
           if dx * dx + dy * dy <= (bookR + er) * (bookR + er) then
-            e.orbitalHitCd = cd
+            root.orbitalHitCd = cd
             local dmg, isCrit = rollCrit(player, baseDmg)
             local d = max(1, sqrt(dx * dx + dy * dy))
             combat.applyEnemyDamage(world, player, e, dmg, kb, dx / d, dy / d, isCrit, audioMod, "ORBITAL", onDeathFn)
@@ -560,19 +572,24 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
   -- Roland Consecrated Charge dash impact
   if (player.dashDuration or 0) > 0 and (player.rolandImpactCooldown or 0) <= 0 then
     local hit = false
+    local stamp = combat.nextAoeHitStamp()
     local rBuf, rN = world.grid:getNeighborIndices(player.x, player.y, 48)
     for k = 1, rN do
       local e = world.enemies[rBuf[k]]
       if isValidTarget(e) then
-        local dx = e.x - player.x
-        local dy = e.y - player.y
-        if dx * dx + dy * dy <= (42 + (e.radius or 14))^2 then
-          local d = max(1, sqrt(dx * dx + dy * dy))
-          combat.applyEnemyDamage(world, player, e, player.damage * 2.2, 16, dx / d, dy / d, true, audioMod, "ULT", onDeathFn)
-          if not e.isBoss then
-            e.stunTimer = max(e.stunTimer or 0, 35)
+        local root = combat.getDamageTarget(e)
+        if root._aoeHitStamp ~= stamp then
+          local dx = e.x - player.x
+          local dy = e.y - player.y
+          if dx * dx + dy * dy <= (42 + (e.radius or 14))^2 then
+            root._aoeHitStamp = stamp
+            local d = max(1, sqrt(dx * dx + dy * dy))
+            combat.applyEnemyDamage(world, player, e, player.damage * 2.2, 16, dx / d, dy / d, true, audioMod, "ULT", onDeathFn)
+            if not root.isBoss then
+              root.stunTimer = max(root.stunTimer or 0, 35)
+            end
+            hit = true
           end
-          hit = true
         end
       end
     end
@@ -587,21 +604,26 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
     local roarR = kragdorUlt.CFG.radius
     local rx, ry = player.roarOriginX or player.x, player.roarOriginY or player.y
     combat.addHitParticles(world, rx, ry, "#e74c3c", 24)
+    local stamp = combat.nextAoeHitStamp()
     for i = 1, #world.enemies do
       local e = world.enemies[i]
       if e and not e.dead and e.hp > 0 and e.isTargetable ~= false then
-        local dx = e.x - rx
-        local dy = e.y - ry
-        if dx * dx + dy * dy <= roarR * roarR then
-          local d = max(1, sqrt(dx * dx + dy * dy))
-          if not e.isBoss then
-            e.stunTimer = max(e.stunTimer or 0, kragdorUlt.CFG.stunDuration)
-            e.isVulnerable = true
-            e.vulnerableTimer = max(e.vulnerableTimer or 0, kragdorUlt.CFG.vulnerableDuration)
-            e.roarMarkTimer = kragdorUlt.CFG.vulnerableDuration
-            e.hitFlash = max(e.hitFlash or 0, 8)
+        local root = combat.getDamageTarget(e)
+        if root._aoeHitStamp ~= stamp then
+          local dx = e.x - rx
+          local dy = e.y - ry
+          if dx * dx + dy * dy <= roarR * roarR then
+            root._aoeHitStamp = stamp
+            local d = max(1, sqrt(dx * dx + dy * dy))
+            if not root.isBoss then
+              root.stunTimer = max(root.stunTimer or 0, kragdorUlt.CFG.stunDuration)
+              root.isVulnerable = true
+              root.vulnerableTimer = max(root.vulnerableTimer or 0, kragdorUlt.CFG.vulnerableDuration)
+              root.roarMarkTimer = kragdorUlt.CFG.vulnerableDuration
+              root.hitFlash = max(root.hitFlash or 0, 8)
+            end
+            combat.applyEnemyDamage(world, player, e, player.damage * 1.8, 18, dx / d, dy / d, true, audioMod, "ULT", onDeathFn)
           end
-          combat.applyEnemyDamage(world, player, e, player.damage * 1.8, 18, dx / d, dy / d, true, audioMod, "ULT", onDeathFn)
         end
       end
     end
@@ -627,20 +649,25 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
   if player.ignisPhoenixPushPending then
     player.ignisPhoenixPushPending = false
     local pushR = ignisUlt.CFG.pushRadius
+    local stamp = combat.nextAoeHitStamp()
     local iBuf, iN = world.grid:getNeighborIndices(player.x, player.y, pushR + 30)
     for k = 1, iN do
       local e = world.enemies[iBuf[k]]
       if isValidTarget(e) then
-        local dx = e.x - player.x
-        local dy = e.y - player.y
-        local er = e.radius or 12
-        if dx * dx + dy * dy <= (pushR + er) * (pushR + er) then
-          local d = max(1, sqrt(dx * dx + dy * dy))
-          combat.applyFireBurn(e, 180, player.damage * 0.50, true)
-          if not e.isBoss then
-            e.stunTimer = max(e.stunTimer or 0, 18)
+        local root = combat.getDamageTarget(e)
+        if root._aoeHitStamp ~= stamp then
+          local dx = e.x - player.x
+          local dy = e.y - player.y
+          local er = e.radius or 12
+          if dx * dx + dy * dy <= (pushR + er) * (pushR + er) then
+            root._aoeHitStamp = stamp
+            local d = max(1, sqrt(dx * dx + dy * dy))
+            combat.applyFireBurn(root, 180, player.damage * 0.50, true)
+            if not root.isBoss then
+              root.stunTimer = max(root.stunTimer or 0, 18)
+            end
+            combat.applyEnemyDamage(world, player, e, player.damage * 1.2, root.isBoss and 0 or 18, dx / d, dy / d, true, audioMod, "ULT", onDeathFn)
           end
-          combat.applyEnemyDamage(world, player, e, player.damage * 1.2, e.isBoss and 0 or 18, dx / d, dy / d, true, audioMod, "ULT", onDeathFn)
         end
       end
     end
@@ -713,19 +740,24 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
       if player.ignisBeamTickTimer <= 0 then
         player.ignisBeamTickTimer = cfg.tickInterval
         local hitAny = false
+        local stamp = combat.nextAoeHitStamp()
         local critChance = min(1, (player.critChance or 0.28) + 0.25)
         local enemies = world.enemies
         for i = 1, #enemies do
           local e = enemies[i]
           if isValidTarget(e) then
-            local dSeg = distToSegment(e.x, e.y, bx0, by0, bx1, by1)
-            if dSeg <= halfW + (e.radius or 12) then
-              local burnMult = ((e.fireBurnTimer or 0) > 0) and 1.20 or 1.0
-              local isCrit = (player.kaelCritBuffTimer or 0) > 0 or random() < critChance
-              local dmg = player.damage * 0.72 * burnMult * (isCrit and (player.critMult or 1.5) or (player.nonCritDamageMult or 1.0))
-              combat.applyFireBurn(e, 180, player.damage * 0.55, isCrit)
-              combat.applyEnemyDamage(world, player, e, dmg, e.isBoss and 0 or 5.5, ca, sa, isCrit, audioMod, "ULT", onDeathFn)
-              hitAny = true
+            local root = combat.getDamageTarget(e)
+            if root._aoeHitStamp ~= stamp then
+              local dSeg = distToSegment(e.x, e.y, bx0, by0, bx1, by1)
+              if dSeg <= halfW + (e.radius or 12) then
+                root._aoeHitStamp = stamp
+                local burnMult = ((root.fireBurnTimer or 0) > 0) and 1.20 or 1.0
+                local isCrit = (player.kaelCritBuffTimer or 0) > 0 or random() < critChance
+                local dmg = player.damage * 0.72 * burnMult * (isCrit and (player.critMult or 1.5) or (player.nonCritDamageMult or 1.0))
+                combat.applyFireBurn(root, 180, player.damage * 0.55, isCrit)
+                combat.applyEnemyDamage(world, player, e, dmg, root.isBoss and 0 or 5.5, ca, sa, isCrit, audioMod, "ULT", onDeathFn)
+                hitAny = true
+              end
             end
           end
         end
@@ -756,31 +788,36 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
         r.didDamage = true
         combat.addHitParticles(world, r.x, r.y, "#a55eea", 16)
         combat.addHitParticles(world, r.x, r.y, "#55efc4", 12)
+        local stamp = combat.nextAoeHitStamp()
         local alBuf, alN = world.grid:getNeighborIndices(r.x, r.y, (r.radius or 120) + 25)
         for k = 1, alN do
           local e = world.enemies[alBuf[k]]
           if e and not e.dead and e.hp > 0 and e.isTargetable ~= false then
-            local dx = e.x - r.x
-            local dy = e.y - r.y
-            if dx * dx + dy * dy <= (r.radius or 120)^2 then
-              if e.isBoss or e.isMiniBoss then
-                e.acidStacks = 5
-                e.acidStackTimer = 240
-                e.acidBurnTimer = max(e.acidBurnTimer or 0, 240)
-                e.acidBurnDps = max(e.acidBurnDps or 0, player.damage * 0.5)
-                e.isVulnerable = true
-                e.vulnerableTimer = max(e.vulnerableTimer or 0, 180)
-                combat.addHitParticles(world, e.x, e.y, "#a55eea", 8)
-              else
-                e.acidStacks = min(5, (e.acidStacks or 0) + 2)
-                e.acidStackTimer = 220
-                e.acidBurnTimer = max(e.acidBurnTimer or 0, 200)
-                e.acidBurnDps = max(e.acidBurnDps or 0, player.damage * 0.5)
-                e.confusedTimer = max(e.confusedTimer or 0, 110)
-                combat.addHitParticles(world, e.x, e.y, "#9b59b6", 5)
+            local root = combat.getDamageTarget(e)
+            if root._aoeHitStamp ~= stamp then
+              local dx = e.x - r.x
+              local dy = e.y - r.y
+              if dx * dx + dy * dy <= (r.radius or 120)^2 then
+                root._aoeHitStamp = stamp
+                if root.isBoss or root.isMiniBoss then
+                  root.acidStacks = 5
+                  root.acidStackTimer = 240
+                  root.acidBurnTimer = max(root.acidBurnTimer or 0, 240)
+                  root.acidBurnDps = max(root.acidBurnDps or 0, player.damage * 0.5)
+                  root.isVulnerable = true
+                  root.vulnerableTimer = max(root.vulnerableTimer or 0, 180)
+                  combat.addHitParticles(world, e.x, e.y, "#a55eea", 8)
+                else
+                  root.acidStacks = min(5, (root.acidStacks or 0) + 2)
+                  root.acidStackTimer = 220
+                  root.acidBurnTimer = max(root.acidBurnTimer or 0, 200)
+                  root.acidBurnDps = max(root.acidBurnDps or 0, player.damage * 0.5)
+                  root.confusedTimer = max(root.confusedTimer or 0, 110)
+                  combat.addHitParticles(world, e.x, e.y, "#9b59b6", 5)
+                end
+                local d = max(1, sqrt(dx * dx + dy * dy))
+                combat.applyEnemyDamage(world, player, e, player.damage * 1.4, 12, dx / d, dy / d, false, audioMod, "ULT", onDeathFn)
               end
-              local d = max(1, sqrt(dx * dx + dy * dy))
-              combat.applyEnemyDamage(world, player, e, player.damage * 1.4, 12, dx / d, dy / d, false, audioMod, "ULT", onDeathFn)
             end
           end
         end

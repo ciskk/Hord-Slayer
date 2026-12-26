@@ -68,10 +68,27 @@ local function cleanupBoss2Entities(world, e, combatMod)
   end
 end
 
+local function cleanupBoss5Entities(e)
+  if not e or e.bossId ~= 5 or not e.bodyHitNodes then return end
+  for j = 1, #e.bodyHitNodes do
+    local node = e.bodyHitNodes[j]
+    if node then
+      node.active = false
+      node.isTargetable = false
+      node.hp = 0
+      node.dead = true
+      node.deathProcessed = true
+    end
+  end
+  e.bodyHitNodes = {}
+end
+
 function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
   if not world or not e then return end
   if e.isBoss and e.bossId == 2 then
     cleanupBoss2Entities(world, e, combat)
+  elseif e.isBoss and e.bossId == 5 then
+    cleanupBoss5Entities(e)
   end
 
   world.kills = (world.kills or 0) + 1
@@ -129,7 +146,7 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
       local enemies = world.enemies or {}
       for j = 1, #enemies do
         local ally = enemies[j]
-        if ally and ally ~= e and not ally.dead and (ally.hp or 0) > 0 then
+        if ally and ally ~= e and not ally.dead and not ally.isBossBodyNode and (ally.hp or 0) > 0 then
           local adx, ady = ally.x - e.x, ally.y - e.y
           local aDistSq = adx * adx + ady * ady
           if aDistSq <= 65 * 65 then
@@ -167,7 +184,7 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
       local enemies = world.enemies or {}
       for j = 1, #enemies do
         local ally = enemies[j]
-        if ally and ally ~= e and not ally.dead and (ally.hp or 0) > 0 then
+        if ally and ally ~= e and not ally.dead and not ally.isBossBodyNode and (ally.hp or 0) > 0 then
           local adx, ady = ally.x - e.x, ally.y - e.y
           local aDistSq = adx * adx + ady * ady
           if aDistSq <= 80 * 80 then
@@ -483,6 +500,7 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
             bloodOptsScratch.archetype = nil
             bloodOptsScratch.bossId = nil
             cleanupBoss2Entities(world, e, combat)
+            cleanupBoss5Entities(e)
           elseif not e.isBossSubTarget then
             M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
           end

@@ -23,6 +23,20 @@ local sin = math.sin
 local atan2 = math.atan2
 local random = math.random
 
+local aoeHitStampSeq = 0
+
+function M.nextAoeHitStamp()
+  aoeHitStampSeq = aoeHitStampSeq + 1
+  return aoeHitStampSeq
+end
+
+function M.getDamageTarget(e)
+  if e and e.isBossBodyNode and e.parentBoss then
+    return e.parentBoss
+  end
+  return e
+end
+
 local function emitCombatLightFlash(x, y, radius, r, g, b, intensity, duration)
   if not graphicsQuality.isDynamicLightingEnabled() then return end
   local lsMod = package.loaded["src.render.lightingSystem"]
@@ -108,6 +122,7 @@ function M.addDamageText(world, x, y, text, color, isCrit)
 end
 
 function M.applyFireBurn(e, duration, dps, isCrit)
+  e = M.getDamageTarget(e)
   if not e or e.dead then return end
   e.fireBurnTimer = max(e.fireBurnTimer or 0, duration or 180)
   e.fireBurnDps = max(e.fireBurnDps or 0, dps or 10)
@@ -115,12 +130,14 @@ function M.applyFireBurn(e, duration, dps, isCrit)
 end
 
 function M.applySlow(e, player, duration)
+  e = M.getDamageTarget(e)
   if not e or e.dead or e.isBoss then return end
   local mult = 1 + (player and player.slowDurationBonus or 0)
   e.slowTimer = max(e.slowTimer or 0, floor((duration or 90) * mult))
 end
 
 function M.applyFreeze(e, duration)
+  e = M.getDamageTarget(e)
   if not e or e.dead then return end
   if e.isBoss then
     e.slowTimer = max(e.slowTimer or 0, floor((duration or 60) * 0.4))
@@ -248,15 +265,20 @@ function M.applyPlayerDamage(world, player, rawAmount, opts)
 
       -- Blast knockback + 40 dmg to nearby mobs in 240px
       if world.enemies then
+        local stamp = M.nextAoeHitStamp()
         for i = 1, #world.enemies do
           local e = world.enemies[i]
           if e and not e.dead and e.hp > 0 then
-            local dx = e.x - player.x
-            local dy = e.y - player.y
-            local d2 = dx * dx + dy * dy
-            if d2 <= 240 * 240 then
-              local d = max(1, sqrt(d2))
-              M.applyEnemyDamage(world, player, e, 40, 16, dx / d, dy / d, true, opts.audioMod, "PHOENIX_REVIVE")
+            local root = M.getDamageTarget(e)
+            if root._aoeHitStamp ~= stamp then
+              local dx = e.x - player.x
+              local dy = e.y - player.y
+              local d2 = dx * dx + dy * dy
+              if d2 <= 240 * 240 then
+                root._aoeHitStamp = stamp
+                local d = max(1, sqrt(d2))
+                M.applyEnemyDamage(world, player, e, 40, 16, dx / d, dy / d, true, opts.audioMod, "PHOENIX_REVIVE")
+              end
             end
           end
         end
@@ -351,6 +373,12 @@ function M.killEnemy(world, player, e, onDeathFn, audioMod)
 end
 
 function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, audioMod, source, onDeathFn)
+  local hitX = (e and e.x) or 0
+  local hitY = (e and e.y) or 0
+  local hitR = (e and e.radius) or 12
+  if e and e.isBossBodyNode and e.parentBoss then
+    e = e.parentBoss
+  end
   if not world or not e or e.dead or e.hp <= 0 then return 0 end
   if e.isTargetable == false or (e.emergeTimer or 0) > 0 then return 0 end
 
@@ -484,12 +512,12 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
   end
 
   local dmgColor = (source == "CACTUS") and "#a3e635" or (isCrit and "#ffd32a" or "#ffffff")
-  M.addDamageText(world, e.x, e.y - (e.radius or 12), dmg, dmgColor, isCrit)
+  M.addDamageText(world, hitX, hitY - hitR, dmg, dmgColor, isCrit)
   if source ~= "DOT" then
     local pColor = (source == "CACTUS") and "#7cb342" or (isCrit and "#ffd32a" or (e.color or "#ff6b6b"))
-    M.addHitParticles(world, e.x, e.y, pColor, isCrit and 5 or 3)
+    M.addHitParticles(world, hitX, hitY, pColor, isCrit and 5 or 3)
     if isCrit then
-      emitCombatLightFlash(e.x, e.y, 105, 1.0, 0.84, 0.34, 0.45, 9)
+      emitCombatLightFlash(hitX, hitY, 105, 1.0, 0.84, 0.34, 0.45, 9)
     end
   end
 
@@ -498,7 +526,7 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
       local fRad = e.isBoss and 280 or (e.isMiniBoss and 175 or 130)
       local fInt = e.isBoss and 0.85 or 0.56
       local fDur = e.isBoss and 24 or 14
-      emitCombatLightFlash(e.x, e.y, fRad, 1.0, e.isBoss and 0.36 or 0.78, e.isBoss and 0.28 or 0.26, fInt, fDur)
+      emitCombatLightFlash(hitX, hitY, fRad, 1.0, e.isBoss and 0.36 or 0.78, e.isBoss and 0.28 or 0.26, fInt, fDur)
     end
     M.killEnemy(world, player, e, onDeathFn, audioMod)
   end
@@ -633,6 +661,12 @@ function M.integrateEnemyKnockback(e, dt60)
       or e.actionState == "PHASE_TRANSITION"
       or e.actionState == "WARPING"
       or e.actionState == "WARP_STRIKE"
+      or e.isSubmerged
+      or e.actionState == "DUNE_LEAP"
+      or e.actionState == "BURROW_DIVE"
+      or e.actionState == "BURROW_CHASE"
+      or e.actionState == "BREACH_WINDUP"
+      or e.actionState == "SUBTERRANEAN"
     ))
   if intangible then
     e.pushVx, e.pushVy = 0, 0

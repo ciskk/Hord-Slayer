@@ -229,7 +229,7 @@ function M.getBossPhaseDefeatDamage(e, baseDmg)
     return dmg
   end
 
-  if e.isBossSubTarget then
+  if e.isBossSubTarget and not e.isBossBodyNode then
     return max(dmg, e.hp)
   end
 

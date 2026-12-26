@@ -832,6 +832,8 @@ local function collectLights(world, player, cam, fc)
           if p.isFire or p.isIgnisStep then
             local flick = 0.88 + sin(fc * 0.35 + i * 2.1) * 0.12
             pushLight(p.x, p.y, rad, 1.0, 0.56, 0.16, 0.54 * fade * flick)
+          elseif p.isApophisBile then
+            pushLight(p.x, p.y, rad * 0.95, 0.78, 0.96, 0.36, 0.36 * fade)
           elseif p.isAlchemist then
             local cr, cg, cb = p.isEvolved and 0.78 or 0.66, p.isEvolved and 0.48 or 0.30, 1.0
             pushLight(p.x, p.y, rad, cr, cg, cb, 0.36 * fade)

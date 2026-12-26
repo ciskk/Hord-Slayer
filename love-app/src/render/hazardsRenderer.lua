@@ -74,6 +74,24 @@ local METEOR_SHADOW_STOPS = vg.compileStops({
   { 0.58, "rgba(22, 10, 6, 0.28)" },
   { 1.0, "rgba(12, 6, 4, 0)" },
 })
+local SAND_BOIL_BED_STOPS = vg.compileStops({
+  { 0.0, "rgba(29, 15, 6, 0.62)" },
+  { 0.55, "rgba(74, 43, 18, 0.36)" },
+  { 1.0, "rgba(74, 43, 18, 0)" },
+})
+local SAND_COIL_LANE_STOPS = vg.compileStops({
+  { 0.0, "rgba(110, 71, 36, 0)" },
+  { 0.16, "rgba(110, 71, 36, 0.34)" },
+  { 0.78, "rgba(189, 141, 79, 0.30)" },
+  { 1.0, "rgba(232, 197, 136, 0)" },
+})
+local APOPHIS_BILE_HALO_STOPS = vg.compileStops({
+  { 0.0, "rgba(247, 255, 207, 0.78)" },
+  { 0.35, "rgba(200, 245, 96, 0.42)" },
+  { 0.72, "rgba(94, 148, 22, 0.18)" },
+  { 1.0, "rgba(94, 148, 22, 0)" },
+})
+local DASH_SAND_RING = { 7, 5 }
 
 local heatGlowCanvas = nil
 local magmaGradCache = {}
@@ -345,6 +363,20 @@ local function strokeCleanCircle(cx, cy, r, segs)
   for i = 0, n - 1 do
     local a = i * step
     local px, py = cx + cos(a) * r, cy + sin(a) * r
+    if i == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+  end
+  vg.closePath()
+  vg.stroke()
+end
+
+local function strokeCleanEllipse(cx, cy, rx, ry, segs)
+  if not rx or not ry or rx <= 0.05 or ry <= 0.05 then return end
+  local n = segs or 28
+  local step = TAU / n
+  vg.beginPath()
+  for i = 0, n - 1 do
+    local a = i * step
+    local px, py = cx + cos(a) * rx, cy + sin(a) * ry
     if i == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
   end
   vg.closePath()
@@ -1052,6 +1084,202 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       vg.setFillGradient(nil)
       vg.pop()
 
+    elseif tp == "SAND_BOIL_BREACH" then
+      local r = tel.radius or 86
+      local ry = r * 0.72
+      local fc = frameCount or 0
+      local lockFrac = tel.lockFraction or 0.52
+      local isLocked = tel.locked or (p >= lockFrac)
+      local isP2 = tel.isPhase2 or ((tel.morph or 0) > 0.5)
+      local accentCol = isP2 and "#c8f560" or "#f0a848"
+      local jx = isLocked and 0 or sin(fc * 1.7 + i) * 2.2
+      local jy = isLocked and 0 or cos(fc * 2.1 + i) * 1.4
+      local cx, cy = tx + jx, ty + jy
+
+      vg.push()
+      vg.setIdentity()
+      vg.mulAlpha(aMul)
+
+      -- 1. Churning depressed sand bed
+      useRadGrad(cx, cy, 4, cx, cy, r * 1.08, SAND_BOIL_BED_STOPS)
+      vg.fillEllipse(cx, cy, r * 1.08, ry * 1.08, 0, 26)
+      vg.setFillGradient(nil)
+
+      -- 2. Two rippling seismic dust rings inside the mound
+      for wIdx = 0, 1 do
+        local wu = ((fc * 0.048) + wIdx * 0.5 + p * 0.6) % 1
+        vg.setStrokeColor(wIdx == 0 and "#e8c588" or "#bd8d4f", (1 - wu) * (isLocked and 0.68 or 0.52))
+        vg.setLineWidth(isLocked and 2.1 or 1.6)
+        strokeCleanEllipse(cx, cy, max(6, r * (0.28 + 0.72 * wu)), max(4, ry * (0.28 + 0.72 * wu)), 24)
+      end
+
+      -- 3. Eight jagged radial sandstone tension cracks
+      vg.setStrokeColor("#241208", isLocked and 0.88 or 0.64)
+      vg.setLineWidth(isLocked and 2.1 or 1.6)
+      vg.beginPath()
+      for k = 0, 7 do
+        local a = (k / 8) * TAU + 0.18
+        local ca, sa = cos(a), sin(a)
+        local r0 = r * 0.24
+        local r1 = r * (0.78 + (k % 3) * 0.14) * (0.55 + 0.45 * p)
+        local mid = (r0 + r1) * 0.52
+        local bend = ((k % 2 == 0) and 1 or -1) * 0.15
+        vg.moveTo(cx + ca * r0, cy + sa * ry * 0.24)
+        vg.lineTo(cx + cos(a + bend) * mid, cy + sin(a + bend) * (mid * 0.72))
+        vg.lineTo(cx + ca * r1, cy + sa * (r1 * 0.72))
+      end
+      vg.stroke()
+
+      -- 4. Clear visual lock-state ring (tracking dashed ochre -> locked gothic ink + contracting fill)
+      if not isLocked then
+        vg.setStrokeColor("#e8c588", 0.78)
+        vg.setLineWidth(2.0)
+        vg.setLineDash(DASH_SAND_RING)
+        strokeCleanEllipse(cx, cy, r, ry, 30)
+        vg.setLineDash(nil)
+      else
+        local lockP = min(1, max(0, (p - lockFrac) / max(0.05, 1 - lockFrac)))
+        local hotCol = (p > 0.85) and "#fff6cc" or accentCol
+        vg.setFillColor(isP2 and 0.78 or 0.94, isP2 and 0.96 or 0.66, isP2 and 0.38 or 0.28, 0.14 + lockP * 0.26)
+        vg.fillEllipse(cx, cy, max(4, r * lockP), max(3, ry * lockP), 0, 24)
+        vg.setStrokeColor("#140b07", 0.94)
+        vg.setLineWidth(4.4)
+        strokeCleanEllipse(cx, cy, r, ry, 30)
+        vg.setStrokeColor(hotCol, 0.94)
+        vg.setLineWidth(2.2)
+        strokeCleanEllipse(cx, cy, r, ry, 30)
+        local cRx = max(5, r * (1 - lockP * 0.82))
+        local cRy = max(4, ry * (1 - lockP * 0.82))
+        vg.setStrokeColor(hotCol, 0.82)
+        vg.setLineWidth(p > 0.85 and 3.0 or 1.8)
+        strokeCleanEllipse(cx, cy, cRx, cRy, 24)
+      end
+
+      -- 5. Eight boiling sand grains/clods popping upward
+      for g = 1, 8 do
+        local age = ((fc * 0.055 + g * 0.137) % 1)
+        local ang = g * 0.82 + 0.35
+        local gr = r * (0.20 + (g % 3) * 0.22)
+        local gx = cx + cos(ang) * gr
+        local gy = cy + sin(ang) * gr * 0.72 - sin(age * PI) * (14 + (g % 3) * 7) * (0.55 + 0.45 * p)
+        vg.setFillColor((g % 3 == 0 and isP2) and "#c8f560" or ((g % 2 == 0) and "#f0d5a0" or "#82643d"), (1 - age * 0.65) * 0.90)
+        vg.fillCircle(gx, gy, max(1.2, (g % 2 == 0) and 2.6 or 2.0), 6)
+      end
+      vg.pop()
+
+    elseif tp == "SAND_LEAP_LAND" then
+      local r = tel.radius or 104
+      local ry = r * 0.62
+      local isP2 = tel.isPhase2 or ((tel.morph or 0) > 0.5)
+      local accentCol = isP2 and "#c8f560" or "#f0a848"
+      local fc = frameCount or 0
+
+      vg.push()
+      vg.setIdentity()
+      vg.mulAlpha(aMul)
+
+      -- Growing dark shadow of plunging leviathan
+      local shScale = 0.28 + 0.72 * p
+      useRadGrad(tx, ty, 4, tx, ty, max(8, r * shScale * 1.05), METEOR_SHADOW_STOPS)
+      vg.fillEllipse(tx, ty, r * shScale * 1.05, ry * shScale * 1.05, 0, 26)
+      vg.setFillGradient(nil)
+
+      -- Organic sandstone cracks
+      vg.setStrokeColor("#241208", 0.74)
+      vg.setLineWidth(2.0)
+      vg.beginPath()
+      for k = 0, 5 do
+        local a = (k / 6) * TAU + 0.4
+        vg.moveTo(tx + cos(a) * r * 0.35, ty + sin(a) * ry * 0.35)
+        vg.lineTo(tx + cos(a + 0.12) * r * 0.72, ty + sin(a + 0.12) * ry * 0.72)
+        vg.lineTo(tx + cos(a) * r * 1.02, ty + sin(a) * ry * 1.02)
+      end
+      vg.stroke()
+
+      -- Outer crater landing boundary & contracting ring
+      vg.setStrokeColor("#140b07", 0.90)
+      vg.setLineWidth(4.0)
+      strokeCleanEllipse(tx, ty, r, ry, 30)
+      vg.setStrokeColor(p > 0.85 and "#fff6cc" or "#e8c588", 0.92)
+      vg.setLineWidth(2.0)
+      strokeCleanEllipse(tx, ty, r, ry, 30)
+
+      local innerR = max(6, r * (1.28 - p * 0.96))
+      local innerRy = innerR * 0.62
+      vg.setStrokeColor(p > 0.85 and "#fff6cc" or accentCol, 0.48 + p * 0.50)
+      vg.setLineWidth(p > 0.85 and 3.4 or 2.2)
+      strokeCleanEllipse(tx, ty, innerR, innerRy, 26)
+
+      -- Small disturbed dust puffs
+      for k = 1, 6 do
+        local age = ((fc * 0.045 + k * 0.17) % 1)
+        local a = k * (TAU / 6) + 0.2
+        vg.setFillColor("#f0d5a0", (1 - age) * 0.72 * p)
+        vg.fillCircle(tx + cos(a) * r * (0.85 + age * 0.18), ty + sin(a) * ry * (0.85 + age * 0.18) - age * 8, 2.2, 6)
+      end
+      vg.pop()
+
+    elseif tp == "SAND_COIL_LANE" then
+      local len = tel.length or 380
+      local w = tel.width or 78
+      local hw = w * 0.5
+      local ang = tel.angle or 0
+      local fc = frameCount or 0
+      local isP2 = tel.isPhase2 or ((tel.morph or 0) > 0.5)
+
+      vg.push()
+      vg.mulAlpha(aMul)
+      vg.translate(tx, ty)
+      vg.rotate(ang)
+
+      -- Irregular organic disturbed-sand ribbon (no boxy rectangle!)
+      useLinGrad(-12, 0, len + 20, 0, SAND_COIL_LANE_STOPS)
+      vg.beginPath()
+      vg.moveTo(-10, -hw * 0.34)
+      vg.quadraticCurveTo(len * 0.26, -hw * 1.10, len * 0.52, -hw * 0.78)
+      vg.quadraticCurveTo(len * 0.78, -hw * 1.06, len + 16, -hw * 0.24)
+      vg.lineTo(len + 28, 0)
+      vg.lineTo(len + 16, hw * 0.24)
+      vg.quadraticCurveTo(len * 0.78, hw * 1.06, len * 0.52, hw * 0.78)
+      vg.quadraticCurveTo(len * 0.26, hw * 1.10, -10, hw * 0.34)
+      vg.closePath()
+      vg.fill()
+      vg.setFillGradient(nil)
+
+      -- Sinuous central S-trail showing the incoming serpent weave
+      vg.setStrokeColor("#241208", 0.52 + 0.30 * p)
+      vg.setLineWidth(4.0)
+      vg.beginPath()
+      for k = 0, 12 do
+        local u = k / 12
+        local px = u * len
+        local py = sin(u * PI * 2.0) * hw * 0.44
+        if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+      end
+      vg.stroke()
+
+      vg.setStrokeColor(isP2 and "#c8f560" or "#e8c588", 0.65 + 0.30 * p)
+      vg.setLineWidth(2.0)
+      vg.beginPath()
+      local drawEnd = max(1, floor(12 * p + 0.5))
+      for k = 0, drawEnd do
+        local u = k / 12
+        local px = u * len
+        local py = sin(u * PI * 2.0) * hw * 0.44
+        if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+      end
+      vg.stroke()
+
+      -- Sweeping sand grains along the corridor
+      for g = 1, 8 do
+        local u = (fc * 0.036 + g * 0.13) % 1
+        local gx = u * len
+        local gy = sin(u * PI * 2.0 + g) * hw * 0.58
+        vg.setFillColor((g % 3 == 0 and isP2) and "#c8f560" or "#f0d5a0", sin(u * PI) * 0.85)
+        vg.fillCircle(gx, gy, (g % 2 == 0) and 2.5 or 1.8, 6)
+      end
+      vg.pop()
+
     else
       -- REPULSION / BLOOD_BURST_GEYSER / DEFAULT
       local cr, cg, cb = hexToRgb(tel.color or "#e74c3c")
@@ -1149,7 +1377,75 @@ function M.drawGroundHazards(world, frameCount, cam)
         local fadeWindow = maxL * 0.50
         local fadeProgress = min(1, max(0, (p.life or 0) / fadeWindow))
 
-        if p.isEnemy and not p.isFire and not p.isCaustic then
+        if p.isApophisBile then
+          local er = max(4, (p.radius or 44) * (0.35 + 0.65 * fadeProgress))
+          local seed = (p.x * 12.9898 + p.y * 78.233) % 100
+          if simpleEffects then
+            vg.setFillColor("#36590e", 0.62 * fadeProgress)
+            vg.fillEllipse(p.x, p.y, er, er * 0.72, 0, 20)
+            vg.setStrokeColor("#c8f560", 0.84 * fadeProgress)
+            vg.setLineWidth(1.6)
+            strokeCleanEllipse(p.x, p.y, er, er * 0.72, 20)
+          else
+            vg.push()
+            vg.mulAlpha(fadeProgress)
+            -- Soft damp dark sand seepage beneath the bile pool
+            vg.setFillColor(28 / 255, 16 / 255, 8 / 255, 0.34)
+            vg.fillEllipse(p.x + 2, p.y + 3, er * 1.18, er * 0.84, 0, 20)
+
+            -- Smooth 20-vertex organic liquid bile pool with fine dark-olive ink rim
+            vg.beginPath()
+            for pt = 0, 19 do
+              local ang = (pt / 20) * TAU
+              local rv = er * (0.88 + 0.10 * sin(ang * 3 + seed) + 0.05 * cos(ang * 5 - seed * 0.7) + 0.02 * sin(fc * 0.07 + pt))
+              local px = p.x + cos(ang) * rv
+              local py = p.y + sin(ang) * rv * 0.72
+              if pt == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+            end
+            vg.closePath()
+            vg.setFillColor("#36590e", 0.78)
+            vg.fill()
+            vg.setStrokeColor("#162007", 0.90)
+            vg.setLineWidth(1.7)
+            vg.stroke()
+
+            -- Asymmetric inner viscous pools (no symmetric smiling/frowning arc!)
+            vg.setFillColor("#6ca81d", 0.58)
+            vg.fillEllipse(p.x - er * 0.18, p.y - er * 0.10, er * 0.54, er * 0.34, -0.32, 16)
+            vg.fillEllipse(p.x + er * 0.24, p.y + er * 0.12, er * 0.36, er * 0.24, 0.42, 14)
+
+            vg.setFillColor("#c8f560", 0.48)
+            vg.fillEllipse(p.x - er * 0.22, p.y - er * 0.12, er * 0.28, er * 0.16, -0.28, 12)
+
+            -- Four varied bubbling acid blisters
+            for b = 0, 3 do
+              local bPhase = ((fc * 0.042 + b * 0.27 + seed * 0.04) % 1)
+              local bAng = b * 1.62 + 0.45 + seed
+              local bDist = er * (0.18 + ((b * 37) % 10) * 0.045)
+              local bx = p.x + cos(bAng) * bDist
+              local by = p.y + sin(bAng) * bDist * 0.64
+              local br = max(1.4, (1.4 + (b % 3) * 0.55 + sin(bPhase * PI) * 1.15) * (0.55 + 0.45 * fadeProgress))
+              vg.setFillColor(bPhase > 0.72 and "#f7ffcf" or "#c8f560", 0.88 * (1 - bPhase * 0.22))
+              vg.fillCircle(bx, by, br, 8)
+            end
+
+            -- Two tiny satellite splash droplets just outside the main pool rim
+            for d = 0, 1 do
+              local da = seed * 0.7 + d * 2.55 + 0.4
+              local dd = er * (1.16 + d * 0.10)
+              local dx = p.x + cos(da) * dd
+              local dy = p.y + sin(da) * dd * 0.72
+              vg.setFillColor("#36590e", 0.82)
+              vg.fillCircle(dx, dy, 3.2 - d * 0.8, 8)
+              vg.setStrokeColor("#162007", 0.82)
+              vg.setLineWidth(1.0)
+              strokeCleanCircle(dx, dy, 3.2 - d * 0.8, 8)
+              vg.setFillColor("#c8f560", 0.75)
+              vg.fillCircle(dx - 0.5, dy - 0.5, 1.3 - d * 0.3, 6)
+            end
+            vg.pop()
+          end
+        elseif p.isEnemy and not p.isFire and not p.isCaustic then
           local cr, cg, cb = hexToRgb(p.color or "#ff5252")
           local er = max(2, (p.radius or 45) * (0.25 + 0.75 * fadeProgress))
           vg.setFillColor({ cr, cg, cb, 0.30 * fadeProgress })
@@ -1367,6 +1663,39 @@ function M.drawGroundHazards(world, frameCount, cam)
 
     drawBossTelegraphs(world, frameCount, projAlpha)
     drawBossShockwaves(world, frameCount, projAlpha)
+
+    -- Ground landing indicators & shadows for Apófis BILE_LOB parabolic globs
+    local bps = world.bossProjectiles
+    if bps and #bps > 0 then
+      vg.reset()
+      vg.push()
+      vg.setAlpha(projAlpha)
+      for bi = 1, #bps do
+        local bp = bps[bi]
+        if bp and bp.type == "BILE_LOB" then
+          local u = min(1, max(0, 1 - (bp.life or 0) / max(1, bp.maxLife or 40)))
+          local tx, ty = bp.targetX or bp.x, bp.targetY or bp.y
+          local ir = bp.impactRadius or 44
+          local iry = ir * 0.72
+          vg.setFillColor(0.08, 0.04, 0.02, 0.28 + 0.20 * u)
+          vg.fillEllipse(tx, ty, ir * (0.38 + 0.62 * u), iry * (0.38 + 0.62 * u), 0, 18)
+          vg.setStrokeColor("#140b07", 0.86)
+          vg.setLineWidth(3.0)
+          strokeCleanEllipse(tx, ty, ir, iry, 24)
+          vg.setStrokeColor(u > 0.82 and "#f7ffcf" or "#c8f560", 0.82)
+          vg.setLineWidth(1.6)
+          strokeCleanEllipse(tx, ty, ir, iry, 24)
+          local cRx = max(4, ir * (1.0 - u * 0.84))
+          strokeCleanEllipse(tx, ty, cRx, cRx * 0.72, 20)
+          -- Moving airborne glob shadow
+          local shS = max(0.45, 1.0 - (bp.arcZ or 0) / 180)
+          vg.setFillColor(0.08, 0.04, 0.02, 0.38 * shS)
+          vg.fillEllipse(bp.x, bp.y + 4, 12 * shS, 7 * shS, 0, 12)
+        end
+      end
+      vg.pop()
+      vg.reset()
+    end
 
     local vortices = world.voidVortices or {}
     for i = 1, #vortices do
@@ -1770,6 +2099,52 @@ function M.drawProjectiles(world, frameCount, playerRef)
       local bp = bps[i]
       if bp.type == "SOUL_SCYTHE" then
         drawSoulScythe(bp, t, projAlpha)
+      elseif bp.type == "BILE_LOB" then
+        local u = min(1, max(0, 1 - (bp.life or 0) / max(1, bp.maxLife or 40)))
+        local drawX = bp.x or 0
+        local drawY = (bp.y or 0) - (bp.arcZ or 0)
+        local dx = (bp.targetX or drawX) - (bp.startX or drawX)
+        local dy = ((bp.targetY or bp.y or 0) - (bp.startY or bp.y or 0)) - cos(u * PI) * (bp.arcHeight or 90) * PI
+        local globAng = atan2(dy, dx)
+        local gr = max(8, (bp.radius or 12))
+        vg.push()
+        vg.setAlpha(projAlpha)
+        vg.translate(drawX, drawY)
+        vg.rotate(globAng)
+        if not simpleEffects then
+          useRadGrad(0, 0, 2, 0, 0, gr * 1.45, APOPHIS_BILE_HALO_STOPS)
+          vg.fillEllipse(0, 0, gr * 1.55, gr * 0.90, 0, 14)
+          vg.setFillGradient(nil)
+        end
+        -- Tapered translucent acid vapor/droplet tail behind elongated glob
+        vg.setFillColor("#6ca81d", 0.42)
+        vg.beginPath()
+        vg.moveTo(-gr * 0.85, -gr * 0.34)
+        vg.quadraticCurveTo(-gr * 2.15, -gr * 0.16, -gr * 3.10, 0)
+        vg.quadraticCurveTo(-gr * 2.15, gr * 0.16, -gr * 0.85, gr * 0.34)
+        vg.closePath()
+        vg.fill()
+        vg.setFillColor("#8ec92c", 0.85)
+        vg.fillCircle(-gr * 1.75, sin(fc * 0.25 + i) * 2.2, gr * 0.20, 6)
+        vg.fillCircle(-gr * 2.45, -sin(fc * 0.20 + i) * 2.4, gr * 0.13, 6)
+        -- Elongated viscous bile spit silhouette (1.55x length x 0.64x width)
+        vg.setFillColor("#2f4f0c")
+        vg.setStrokeColor("#0f1705")
+        vg.setLineWidth(1.5)
+        vg.beginPath()
+        vg.moveTo(gr * 1.55, 0)
+        vg.quadraticCurveTo(gr * 0.90, -gr * 0.64, -gr * 0.48, -gr * 0.46)
+        vg.quadraticCurveTo(-gr * 1.48, 0, -gr * 0.48, gr * 0.46)
+        vg.quadraticCurveTo(gr * 0.90, gr * 0.64, gr * 1.55, 0)
+        vg.closePath()
+        vg.fill()
+        vg.stroke()
+        -- Bright acid-gold core & crisp wet glint
+        vg.setFillColor("#c8f560", 0.94)
+        vg.fillEllipse(gr * 0.28, 0, gr * 0.72, gr * 0.28, 0, 10)
+        vg.setFillColor("#f7ffcf")
+        vg.fillEllipse(gr * 0.56, -gr * 0.12, gr * 0.36, gr * 0.10, -0.18, 8)
+        vg.pop()
       else
         local r = bp.radius or 14
         local ang = bp.angle or math.atan2(bp.vy or 0, bp.vx or 1)

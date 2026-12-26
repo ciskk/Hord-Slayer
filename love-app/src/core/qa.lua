@@ -89,6 +89,8 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss1_intro_end",
   "v1_arena_ashlands",
   "v1_arena_sandworm",
+  "v1_boss5_apophis",
+  "v1_boss5_apophis_p2",
 }
 
 local PARITY_SET = {}
@@ -854,6 +856,89 @@ function qa.setupParityScene(scene, deps)
     p.orbitals = 2
     world.grid:rebuild(world.enemies)
     world.seconds = 140; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 198
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss5_apophis" then
+    deps.startNewMatch("KNIGHT", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x, p.y = -168, 48
+    p.facing = 1
+    p.auraLvl = 2
+    p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
+    local apophisMod = require("src.entities.bosses.apophis")
+    world.bossMode = true; world.bossIndex = 2
+    boss.actionState = "ACID_BILE_BARRAGE"; boss.actionTimer = 28; boss.maxActionTimer = 38
+    boss.isTargetable = true; boss.isSubmerged = false; boss.phase = 1; boss.morphProgress = 0.0; boss.jawOpen = 0.90
+    boss.hp = floor(boss.maxHp * 0.78)
+    boss.x, boss.y, boss.facing = 78, -28, -1
+    boss.titleTimer = 0
+    boss.craterA.open = 0; boss.craterA.targetOpen = 0
+    boss.craterB.open = 0; boss.craterB.targetOpen = 0
+    apophisMod.seedBodyBehindHead(boss, 76)
+    bossHazards.addTelegraph(world, {
+      type = "SAND_BOIL_BREACH", x = p.x + 12, y = p.y + 8, radius = 84,
+      timer = 13, maxTimer = 46, lockFraction = 0.52, locked = true,
+      damage = 0, boss = boss, followBoss = false, isPhase2 = false, morph = 0,
+    })
+    world.bossProjectiles = {
+      {
+        type = "BILE_LOB", x = -22, y = 26, startX = 48, startY = -56, targetX = -96, targetY = 104,
+        arcHeight = 96, arcZ = 78, radius = 12, impactRadius = 44, puddleRadius = 42, puddleLife = 230, puddleDmg = 10,
+        damage = 28, life = 22, maxLife = 40, owner = boss,
+      },
+      {
+        type = "BILE_LOB", x = -4, y = -28, startX = 48, startY = -56, targetX = -52, targetY = -12,
+        arcHeight = 82, arcZ = 74, radius = 11.5, impactRadius = 42, puddleRadius = 40, puddleLife = 230, puddleDmg = 10,
+        damage = 28, life = 16, maxLife = 40, owner = boss,
+      },
+    }
+    world.acidPuddles = {
+      { x = -112, y = -74, radius = 42, life = 210, maxLife = 230, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 10, tickTimer = 0, owner = boss },
+      { x = 22, y = 118, radius = 44, life = 200, maxLife = 230, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 10, tickTimer = 0, owner = boss },
+    }
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    world.seconds = 148; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 212
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss5_apophis_p2" then
+    deps.startNewMatch("MAGE", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x, p.y = 14, 128
+    p.facing = 1
+    p.auraLvl = 2
+    p.orbitals = 2
+    local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
+    local apophisMod = require("src.entities.bosses.apophis")
+    world.bossMode = true; world.bossIndex = 2
+    boss.phase = 2; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.morphProgress = 1.0
+    boss.hp = floor(boss.maxHp * 0.42)
+    boss.actionState = "DUNE_LEAP"; boss.actionTimer = 10; boss.maxActionTimer = 46
+    boss.isTargetable = false; boss.isSubmerged = false; boss.jawOpen = 0.0; boss.titleTimer = 0
+    boss.leapStartX, boss.leapStartY = -162, 16
+    boss.leapLandX, boss.leapLandY = 162, 16
+    boss.craterA = { x = -162, y = 34, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 }
+    boss.craterB = { x =  162, y = 34, rx = 70, ry = 29, open = 1.0, targetOpen = 1.0 }
+    apophisMod.applyLeapArcPose(boss, boss.leapStartX, boss.leapStartY, boss.leapLandX, boss.leapLandY, 0.86, 140)
+    bossHazards.addTelegraph(world, {
+      type = "SAND_LEAP_LAND", x = boss.leapLandX, y = boss.leapLandY + 10, radius = 104,
+      timer = 10, maxTimer = 74, damage = 0, boss = boss, followBoss = false, isPhase2 = true, morph = 1.0,
+    })
+    bossHazards.addShockwave(world, { x = boss.leapLandX, y = boss.leapLandY + 14, radius = 78, maxRadius = 270, speed = 0.01, damage = 0, color = "#e8c588", aspectY = 0.58 })
+    bossHazards.addShockwave(world, { x = boss.leapLandX, y = boss.leapLandY + 14, radius = 44, maxRadius = 310, speed = 0.01, damage = 0, color = "#c8f560", colorRgb = "200, 245, 96", aspectY = 0.58 })
+    world.acidPuddles = {
+      { x = -72, y = 18, radius = 44, life = 220, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 12, tickTimer = 0, owner = boss },
+      { x = 0,   y = 14, radius = 46, life = 230, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 12, tickTimer = 0, owner = boss },
+      { x = 76,  y = 18, radius = 44, life = 235, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 12, tickTimer = 0, owner = boss },
+    }
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
+    world.seconds = 172; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 244
     p.iFrames = 999999
     return true
 
@@ -2927,6 +3012,63 @@ function qa.stepParityScript(scene, frame, deps)
     input.x = math.cos(frame * 0.04) * 0.45
     input.y = math.sin(frame * 0.04) * 0.45
     if p then p.iFrames = 999999; p.hp = p.maxHp end
+  elseif scene == "v1_boss5_apophis" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = -168; p.y = 48; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        local apophisMod = require("src.entities.bosses.apophis")
+        b.actionState = "ACID_BILE_BARRAGE"; b.actionTimer = 28; b.maxActionTimer = 38
+        b.bileShotCd = 99; b.bileFired = 5
+        b.x = 78; b.y = -28; b.facing = -1; b.jawOpen = 0.90; b.morphProgress = 0.0
+        b.hp = math.floor(b.maxHp * 0.78); b.titleTimer = 0
+        b.craterA.open = 0; b.craterA.targetOpen = 0
+        b.craterB.open = 0; b.craterB.targetOpen = 0
+        apophisMod.seedBodyBehindHead(b, 76)
+      end
+      for _, tel in ipairs(world.bossTelegraphs or {}) do
+        if tel.type == "SAND_BOIL_BREACH" then tel.timer = 13; tel.locked = true end
+      end
+      if world.bossProjectiles then
+        if world.bossProjectiles[1] then world.bossProjectiles[1].life = 22 end
+        if world.bossProjectiles[2] then world.bossProjectiles[2].life = 16 end
+      end
+      for _, pud in ipairs(world.acidPuddles or {}) do pud.life = 210 end
+    end
+  elseif scene == "v1_boss5_apophis_p2" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = 14; p.y = 128; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        local apophisMod = require("src.entities.bosses.apophis")
+        b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+        b.hp = math.floor(b.maxHp * 0.42); b.titleTimer = 0
+        b.actionState = "DUNE_LEAP"; b.actionTimer = 10; b.maxActionTimer = 46
+        b.isTargetable = false; b.isSubmerged = false; b.jawOpen = 0.0
+        b.leapStartX, b.leapStartY = -162, 16; b.leapLandX, b.leapLandY = 162, 16
+        b.craterA.x = -162; b.craterA.y = 34; b.craterA.rx = 68; b.craterA.ry = 28; b.craterA.open = 1.0; b.craterA.targetOpen = 1.0
+        b.craterB.x =  162; b.craterB.y = 34; b.craterB.rx = 70; b.craterB.ry = 29; b.craterB.open = 1.0; b.craterB.targetOpen = 1.0
+        apophisMod.applyLeapArcPose(b, b.leapStartX, b.leapStartY, b.leapLandX, b.leapLandY, 0.86, 140)
+      end
+      for _, tel in ipairs(world.bossTelegraphs or {}) do
+        if tel.type == "SAND_LEAP_LAND" then tel.timer = 10 end
+      end
+      if world.bossShockwaves then
+        if world.bossShockwaves[1] then world.bossShockwaves[1].radius = 78 end
+        if world.bossShockwaves[2] then world.bossShockwaves[2].radius = 44 end
+      end
+      for _, pud in ipairs(world.acidPuddles or {}) do pud.life = 230 end
+    end
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0
     if p then

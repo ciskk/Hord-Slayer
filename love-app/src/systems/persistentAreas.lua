@@ -86,27 +86,32 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
         if p.tickTimer >= tickInterval then
           p.tickTimer = p.tickTimer - tickInterval
           local puddleDmg = p.damage or max(8, player.damage * 0.40)
+          local stamp = combat.nextAoeHitStamp()
           local buf, n = world.grid:getNeighborIndices(p.x, p.y, pr + 28)
           for k = 1, n do
             local e = world.enemies[buf[k]]
             if e and not e.dead and e.hp > 0 and e.isTargetable ~= false then
-              local dx = e.x - p.x
-              local dy = e.y - p.y
-              local er = e.radius or 12
-              if dx * dx + dy * dy <= (pr + er) * (pr + er) then
-                if p.isFire then
-                  combat.applyFireBurn(e, 140, puddleDmg * 0.7, false)
-                else
-                  e.acidStacks = min(5, (e.acidStacks or 0) + 1)
-                  e.acidStackTimer = 180
-                  e.acidBurnTimer = max(e.acidBurnTimer or 0, 160)
-                  e.acidBurnDps = max(e.acidBurnDps or 0, puddleDmg)
-                  e.inAcidPuddle = true
-                  e.inAcidPuddleTimer = 24
-                  combat.applySlow(e, player, 45)
+              local root = combat.getDamageTarget(e)
+              if root._aoeHitStamp ~= stamp then
+                local dx = e.x - p.x
+                local dy = e.y - p.y
+                local er = e.radius or 12
+                if dx * dx + dy * dy <= (pr + er) * (pr + er) then
+                  root._aoeHitStamp = stamp
+                  if p.isFire then
+                    combat.applyFireBurn(root, 140, puddleDmg * 0.7, false)
+                  else
+                    root.acidStacks = min(5, (root.acidStacks or 0) + 1)
+                    root.acidStackTimer = 180
+                    root.acidBurnTimer = max(root.acidBurnTimer or 0, 160)
+                    root.acidBurnDps = max(root.acidBurnDps or 0, puddleDmg)
+                    root.inAcidPuddle = true
+                    root.inAcidPuddleTimer = 24
+                    combat.applySlow(root, player, 45)
+                  end
+                  local potMult = (root.baseType == "LITOCISTO" and not p.isFire) and 4.0 or 1.0
+                  combat.applyEnemyDamage(world, player, e, puddleDmg * 0.55 * potMult, 0, 0, 0, false, audioMod, "DOT", onDeathFn)
                 end
-                local potMult = (e.baseType == "LITOCISTO" and not p.isFire) and 4.0 or 1.0
-                combat.applyEnemyDamage(world, player, e, puddleDmg * 0.55 * potMult, 0, 0, 0, false, audioMod, "DOT", onDeathFn)
               end
             end
           end

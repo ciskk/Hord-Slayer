@@ -1,9 +1,10 @@
--- Unified Boss Dispatcher & Gothic Boss Title Banner Overlay (1..4)
+-- Unified Boss Dispatcher & Gothic Boss Title Banner Overlay (1..5)
 
 local vampireLord = require("src.entities.bosses.vampireLord")
 local abyssalMonolith = require("src.entities.bosses.abyssalMonolith")
 local supremeReaper = require("src.entities.bosses.supremeReaper")
 local abyssSovereign = require("src.entities.bosses.abyssSovereign")
+local apophis = require("src.entities.bosses.apophis")
 local bossBanners = require("src.render.bosses.bossBanners")
 
 local M = {}
@@ -16,6 +17,7 @@ local MODULES = {
   [2] = abyssalMonolith,
   [3] = supremeReaper,
   [4] = abyssSovereign,
+  [5] = apophis,
 }
 
 function M.getBossModule(bossId)

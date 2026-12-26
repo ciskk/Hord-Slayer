@@ -520,7 +520,7 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     orbitalHitCd = 0,
     shieldHp = 0,
     maxShieldHp = 0,
-    knockbackMult = (bossId == 4 and 0) or (bossId == 1 and 0.20) or 0.10,
+    knockbackMult = (cfg.knockbackMult ~= nil) and cfg.knockbackMult or ((bossId == 4 and 0) or (bossId == 1 and 0.20) or 0.10),
     isTargetable = false,
     emergeTimer = 0,
     dead = false,
@@ -541,6 +541,8 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
   elseif bossId == 2 then
     if audioMod and audioMod.play then audioMod.play("boss") end
     if cam and cam.triggerShake then cam.triggerShake(16) end
+  elseif bossId == 5 then
+    if cam and cam.triggerShake then cam.triggerShake(4.5) end
   else
     if cam and cam.triggerShake then cam.triggerShake(4) end
   end
