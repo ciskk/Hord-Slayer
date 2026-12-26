@@ -365,9 +365,14 @@ end
 
 function M.killEnemy(world, player, e, onDeathFn, audioMod)
   if not e or e.dead then return end
-  e.dead = true
   e.hp = 0
-  if onDeathFn then
+  -- Bosses with dedicated DEATH_COLLAPSE cinematics (Boss 4 & Boss 5) stay alive at hp=0
+  -- until their update() completes DEATH_COLLAPSE and sets e.dead = true.
+  if e.isBoss and (e.isFinalBoss or e.bossId == 5) then
+    return
+  end
+  e.dead = true
+  if onDeathFn and not e.isBoss then
     onDeathFn(world, player, e, audioMod)
   end
 end
@@ -666,6 +671,8 @@ function M.integrateEnemyKnockback(e, dt60)
       or e.actionState == "BURROW_DIVE"
       or e.actionState == "BURROW_CHASE"
       or e.actionState == "BREACH_WINDUP"
+      or e.actionState == "CATACLYSM_LEAP"
+      or e.actionState == "CATACLYSM_BREACH_WINDUP"
       or e.actionState == "SUBTERRANEAN"
     ))
   if intangible then

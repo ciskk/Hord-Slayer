@@ -68,27 +68,71 @@ local function cleanupBoss2Entities(world, e, combatMod)
   end
 end
 
-local function cleanupBoss5Entities(e)
-  if not e or e.bossId ~= 5 or not e.bodyHitNodes then return end
-  for j = 1, #e.bodyHitNodes do
-    local node = e.bodyHitNodes[j]
-    if node then
-      node.active = false
-      node.isTargetable = false
-      node.hp = 0
-      node.dead = true
-      node.deathProcessed = true
+local function hasDeathCollapse(e)
+  return e ~= nil and e.isBoss and (e.isFinalBoss or e.bossId == 5)
+end
+
+local function cleanupBoss5Entities(world, e, combatMod)
+  if not e or e.bossId ~= 5 then return end
+  if e.bodyHitNodes then
+    for j = 1, #e.bodyHitNodes do
+      local node = e.bodyHitNodes[j]
+      if node then
+        node.active = false
+        node.isTargetable = false
+        node.hp = 0
+        node.dead = true
+        node.deathProcessed = true
+      end
     end
   end
   e.bodyHitNodes = {}
+  e.quicksandMaw = nil
+  e.desertCataclysm = nil
+  e.isCataclysmActive = false
+  e.delayedActions = {}
+  e.crestTrailCount = 0
+
+  if world and world.bossTelegraphs then
+    for j = #world.bossTelegraphs, 1, -1 do
+      local t = world.bossTelegraphs[j]
+      if t and t.boss == e then
+        table.remove(world.bossTelegraphs, j)
+      end
+    end
+  end
+  if world and world.bossProjectiles then
+    for j = #world.bossProjectiles, 1, -1 do
+      local bp = world.bossProjectiles[j]
+      if bp and bp.owner == e then
+        table.remove(world.bossProjectiles, j)
+      end
+    end
+  end
+  local enemies = world and world.enemies
+  if not enemies then return end
+  for j = 1, #enemies do
+    local m = enemies[j]
+    if m and m ~= e and not m.dead and m.isApophisBrood == true then
+      m.hp = 0
+      m.dead = true
+      m.deathProcessed = true
+      enemyDeaths.addDyingEnemy(world, m, 0)
+      if combatMod and combatMod.addHitParticles then
+        combatMod.addHitParticles(world, m.x, m.y, "#e8c588", 6)
+      end
+    end
+  end
 end
+
+M.cleanupBoss5Entities = cleanupBoss5Entities
 
 function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
   if not world or not e then return end
   if e.isBoss and e.bossId == 2 then
     cleanupBoss2Entities(world, e, combat)
   elseif e.isBoss and e.bossId == 5 then
-    cleanupBoss5Entities(e)
+    cleanupBoss5Entities(world, e, combat)
   end
 
   world.kills = (world.kills or 0) + 1
@@ -326,7 +370,7 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
     pickups.spawnGem(world, e.x, e.y, max(12, e.xp or 18))
     pickups.spawnDrop(world, e.x + 14, e.y, "GOLD", 18)
     pickups.spawnChest(world, e.x - 14, e.y, false)
-  elseif e.baseType == "MAGMA_SLAG" then
+  elseif e.baseType == "MAGMA_SLAG" or e.isApophisBrood then
     -- Boss summon: no XP/gold/HP farm drops
   else
     pickups.spawnGem(world, e.x, e.y, e.xp or 2)
@@ -439,7 +483,7 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
   for i = 1, #enemies do
     local e = enemies[i]
     if e then
-      if not e.dead and (e.hp > 0 or (e.isFinalBoss and e.actionState == "DEATH_COLLAPSE")) then
+      if not e.dead and (e.hp > 0 or (hasDeathCollapse(e) and e.actionState == "DEATH_COLLAPSE")) then
         if e.isBoss then
           bossRegistry.updateBoss(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           if not e.enrageBarkSent and e.isEnraged then
@@ -455,7 +499,7 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
         end
       end
 
-      if not (e.isFinalBoss and (e.actionState == "DEATH_COLLAPSE" or e.hp <= 0)) then
+      if not (hasDeathCollapse(e) and not e.dead and (e.actionState == "DEATH_COLLAPSE" or (e.hp or 0) <= 0)) then
         if (e.dead or (e.hp or 0) <= 0) and not e.deathProcessed then
           e.dead = true
           e.deathProcessed = true
@@ -500,25 +544,25 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
             bloodOptsScratch.archetype = nil
             bloodOptsScratch.bossId = nil
             cleanupBoss2Entities(world, e, combat)
-            cleanupBoss5Entities(e)
+            cleanupBoss5Entities(world, e, combat)
           elseif not e.isBossSubTarget then
             M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
           end
         elseif e.dead or (e.hp or 0) <= 0 then
           e.dead = true
         end
-      elseif e.isFinalBoss and not e.dead and (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
-        -- Let Boss 4 enter DEATH_COLLAPSE on next tick rather than splicing
+      elseif hasDeathCollapse(e) and not e.dead and (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
+        -- Let Boss 4 & Boss 5 enter DEATH_COLLAPSE on next tick rather than splicing
         bossRegistry.updateBoss(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
     end
   end
 
-  -- Compact dead enemies cleanly (preserving Boss 4 during DEATH_COLLAPSE) & immediately sync SpatialGrid
+  -- Compact dead enemies cleanly (preserving Boss 4 & Boss 5 during DEATH_COLLAPSE) & immediately sync SpatialGrid
   local write = 1
   for i = 1, #enemies do
     local e = enemies[i]
-    local keepAlive = e and not e.dead and (e.hp > 0 or (e.isFinalBoss and e.actionState == "DEATH_COLLAPSE"))
+    local keepAlive = e and not e.dead and (e.hp > 0 or (hasDeathCollapse(e) and e.actionState == "DEATH_COLLAPSE"))
     if keepAlive then
       enemies[write] = e
       write = write + 1

@@ -367,7 +367,7 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
 
   elseif t == "STALKER" then
     local dtStep = dt60 or 1
-    local isDesert = (world and world.arenaTheme == "DESERT")
+    local isDesert = (world and (world.arenaTheme == "DESERT" or world.arenaTheme == "SANDWORM"))
     local dustColor = isDesert and "#dfb96e" or "#7c5230"
 
     -- Always tick down subterranean burrow trail nodes across all states

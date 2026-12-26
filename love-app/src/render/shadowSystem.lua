@@ -174,7 +174,7 @@ local function findActiveShadowBoss(world)
   local st = boss.actionState
   if st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE" or st == "TELEPORTING" then return nil end
   if boss.bossId == 5 then
-    if boss.isSubmerged or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BURROW_DIVE" or st == "BREACH_WINDUP" then
+    if boss.isSubmerged or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BURROW_DIVE" or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP" then
       return nil
     end
     return boss

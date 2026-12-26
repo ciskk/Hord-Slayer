@@ -51,7 +51,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
           or a.isBossSubTarget
           or (a.baseType == "STALKER" and a.isTargetable == false)
           or (a.emergeTimer or 0) > 0
-          or (a.isBoss and (a.mistState == "DASHING" or a.actionState == "TELEPORTING" or a.actionState == "SPAWN_INTRO" or a.actionState == "DEATH_COLLAPSE" or a.state == "DASH" or a.state == "DASH_STRIKE" or a.state == "TELEPORT" or a.isSubmerged or a.actionState == "DUNE_LEAP" or a.actionState == "BURROW_DIVE" or a.actionState == "BURROW_CHASE" or a.actionState == "BREACH_WINDUP" or a.actionState == "SUBTERRANEAN"))
+          or (a.isBoss and (a.mistState == "DASHING" or a.actionState == "TELEPORTING" or a.actionState == "SPAWN_INTRO" or a.actionState == "DEATH_COLLAPSE" or a.state == "DASH" or a.state == "DASH_STRIKE" or a.state == "TELEPORT" or a.isSubmerged or a.actionState == "DUNE_LEAP" or a.actionState == "BURROW_DIVE" or a.actionState == "BURROW_CHASE" or a.actionState == "BREACH_WINDUP" or a.actionState == "CATACLYSM_LEAP" or a.actionState == "CATACLYSM_BREACH_WINDUP" or a.actionState == "SUBTERRANEAN"))
         if not skipA then
           local ar = a.radius or 14
           local rQuery = ar + 36
@@ -69,7 +69,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
                   if j > i then
                     local b = enemies[j]
                     if b and not b.dead and b.hp > 0 and b.baseType ~= "BAT" and not b.isBossSubTarget and not (b.baseType == "STALKER" and b.isTargetable == false) and (b.emergeTimer or 0) <= 0
-                      and not (b.isBoss and (b.mistState == "DASHING" or b.actionState == "TELEPORTING" or b.actionState == "SPAWN_INTRO" or b.actionState == "DEATH_COLLAPSE" or b.state == "DASH" or b.state == "DASH_STRIKE" or b.state == "TELEPORT" or b.isSubmerged or b.actionState == "DUNE_LEAP" or b.actionState == "BURROW_DIVE" or b.actionState == "BURROW_CHASE" or b.actionState == "BREACH_WINDUP" or b.actionState == "SUBTERRANEAN")) then
+                      and not (b.isBoss and (b.mistState == "DASHING" or b.actionState == "TELEPORTING" or b.actionState == "SPAWN_INTRO" or b.actionState == "DEATH_COLLAPSE" or b.state == "DASH" or b.state == "DASH_STRIKE" or b.state == "TELEPORT" or b.isSubmerged or b.actionState == "DUNE_LEAP" or b.actionState == "BURROW_DIVE" or b.actionState == "BURROW_CHASE" or b.actionState == "BREACH_WINDUP" or b.actionState == "CATACLYSM_LEAP" or b.actionState == "CATACLYSM_BREACH_WINDUP" or b.actionState == "SUBTERRANEAN")) then
                       local dx = b.x - a.x
                       local dy = b.y - a.y
                       local br = b.radius or 14
@@ -118,7 +118,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
   for k = 1, pCount do
     local e = enemies[pBuf[k]]
     if e and not e.dead and e.hp > 0 and (e.emergeTimer or 0) <= 0 and not e.isBossSubTarget and not (e.baseType == "STALKER" and e.isTargetable == false)
-      and not (e.isBoss and (e.mistState == "DASHING" or e.actionState == "TELEPORTING" or e.actionState == "SPAWN_INTRO" or e.actionState == "DEATH_COLLAPSE" or e.isSubmerged or e.actionState == "DUNE_LEAP" or e.actionState == "BURROW_DIVE" or e.actionState == "BURROW_CHASE" or e.actionState == "BREACH_WINDUP" or e.actionState == "SUBTERRANEAN")) then
+      and not (e.isBoss and (e.mistState == "DASHING" or e.actionState == "TELEPORTING" or e.actionState == "SPAWN_INTRO" or e.actionState == "DEATH_COLLAPSE" or e.isSubmerged or e.actionState == "DUNE_LEAP" or e.actionState == "BURROW_DIVE" or e.actionState == "BURROW_CHASE" or e.actionState == "BREACH_WINDUP" or e.actionState == "CATACLYSM_LEAP" or e.actionState == "CATACLYSM_BREACH_WINDUP" or e.actionState == "SUBTERRANEAN")) then
       local er = e.radius or 14
       local dx = px - e.x
       local dy = py - e.y

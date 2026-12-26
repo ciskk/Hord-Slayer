@@ -17,10 +17,10 @@ local TAU = math.pi * 2
 
 M.BOSS_QUEUE = {
   { id = 1, time = 65,  theme = "VAMPIRE",  name = "Lord Vladmir (Boss 1)" },
-  -- Slot #2 reservado para Fase 4: { id = 5, time = 140, theme = "SANDWORM", name = "Apófis, o Devorador das Dunas (Boss 2)" }
-  { id = 2, time = 220, theme = "MONOLITH", name = "Monolith Sentinel (Boss 2)" },
-  { id = 3, time = 300, theme = "REAPER",   name = "Soul Reaper (Boss 3)" },
-  { id = 4, time = 385, theme = "ABYSS",    name = "Abyss Sovereign (Boss 4)", isFinalBoss = true },
+  { id = 5, time = 140, theme = "SANDWORM", name = "Apófis, o Devorador das Dunas (Boss 2)" },
+  { id = 2, time = 220, theme = "MONOLITH", name = "Monolith Sentinel (Boss 3)" },
+  { id = 3, time = 300, theme = "REAPER",   name = "Soul Reaper (Boss 4)" },
+  { id = 4, time = 385, theme = "ABYSS",    name = "Abyss Sovereign (Boss 5)", isFinalBoss = true },
 }
 
 function M.getTotalBossCount()

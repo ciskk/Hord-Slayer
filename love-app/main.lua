@@ -1768,13 +1768,16 @@ local function runUnitAssertions()
   i18nAudioOk = i18nAudioOk and mutedState and (not audio.isMuted()) and fStasis and fDeath
   progression.resetInMemory()
 
-  -- 13. Phase 5 Unit Check: 1:1 Gameplay Parity (BOSS_QUEUE, Polynomial XP, OSP 90->80, Acid 6%, Kragdor Roar, Kael Boss Safety)
-  local qOk = (waves.BOSS_QUEUE[1].time == 65)
-    and (waves.BOSS_QUEUE[2].time == 220)
-    and (waves.BOSS_QUEUE[3].time == 300)
-    and (waves.BOSS_QUEUE[4].time == 385)
-    and (waves.getTotalBossCount() == #waves.BOSS_QUEUE)
+  -- 13. Phase 5 Unit Check: 1:1 Gameplay Parity (BOSS_QUEUE 5 bosses, Polynomial XP, OSP 90->80, Acid 6%, Kragdor Roar, Kael Boss Safety)
+  local qOk = (#waves.BOSS_QUEUE == 5)
+    and (waves.BOSS_QUEUE[1].id == 1 and waves.BOSS_QUEUE[1].time == 65)
+    and (waves.BOSS_QUEUE[2].id == 5 and waves.BOSS_QUEUE[2].time == 140 and waves.BOSS_QUEUE[2].theme == "SANDWORM")
+    and (waves.BOSS_QUEUE[3].id == 2 and waves.BOSS_QUEUE[3].time == 220)
+    and (waves.BOSS_QUEUE[4].id == 3 and waves.BOSS_QUEUE[4].time == 300)
+    and (waves.BOSS_QUEUE[5].id == 4 and waves.BOSS_QUEUE[5].time == 385)
+    and (waves.getTotalBossCount() == 5)
     and (waves.getBossEntryById(1) ~= nil and waves.getBossEntryById(1).id == 1)
+    and (waves.getBossEntryById(5) ~= nil and waves.getBossEntryById(5).id == 5)
     and (waves.getBossEntryById(4) ~= nil and waves.getBossEntryById(4).id == 4)
     and (waves.isFinalBossEntry(4) == true)
     and (waves.isFinalBossEntry(5) == false)
@@ -10574,9 +10577,9 @@ function love.draw()
       cam.drawLetterbox()
     end
 
-    -- Keep HUD visible during death cinematic (matches orig_v1_hero_death_cinematic_1280x720.png); hide only for Boss 4 collapse
+    -- Keep HUD visible during death cinematic (matches orig_v1_hero_death_cinematic_1280x720.png); hide only for Boss 4/5 collapse except QA
     local hideHudForDeath = (world and world.currentBoss and world.currentBoss.actionState == "DEATH_COLLAPSE"
-      and (not qa.isActive() or qa.getScenario() ~= "v1_boss4_death"))
+      and (not qa.isActive() or (qa.getScenario() ~= "v1_boss4_death" and qa.getScenario() ~= "v1_boss5_apophis_death")))
     local hudAlpha = cam.getMatchIntroHudAlpha()
     if hudAlpha > 0.005 and not hideHudForDeath then
       drawGameplayHudAndModals(w, h, hudAlpha)

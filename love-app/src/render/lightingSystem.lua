@@ -684,7 +684,7 @@ local function collectLights(world, player, cam, fc)
       if auxInt > 0.01 then
         pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt)
       end
-    elseif boss.actionState ~= "SPAWN_INTRO" and not boss.isSubmerged and boss.actionState ~= "SUBTERRANEAN" and boss.actionState ~= "BURROW_CHASE" and boss.actionState ~= "BREACH_WINDUP" and not boss.isExposed and boss.actionState ~= "STAGGERED_EXPOSED" and (boss.morphProgress or 0) <= 0.15 and boss.phase ~= 2 and not boss.isEnraged then
+    elseif boss.actionState ~= "SPAWN_INTRO" and not boss.isSubmerged and boss.actionState ~= "SUBTERRANEAN" and boss.actionState ~= "BURROW_CHASE" and boss.actionState ~= "BREACH_WINDUP" and boss.actionState ~= "CATACLYSM_BREACH_WINDUP" and not boss.isExposed and boss.actionState ~= "STAGGERED_EXPOSED" and (boss.morphProgress or 0) <= 0.15 and boss.phase ~= 2 and not boss.isEnraged then
       pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
     end
     if bid == 2 then
@@ -723,7 +723,7 @@ local function collectLights(world, player, cam, fc)
         bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss5IntroLightParams(boss)
         pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
         if auxInt > 0.01 then pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt) end
-      elseif boss.isSubmerged or bSt == "SUBTERRANEAN" or bSt == "BURROW_CHASE" or bSt == "BREACH_WINDUP" then
+      elseif boss.isSubmerged or bSt == "SUBTERRANEAN" or bSt == "BURROW_CHASE" or bSt == "BREACH_WINDUP" or bSt == "CATACLYSM_BREACH_WINDUP" then
         if m > 0.25 or boss.phase == 2 or boss.isEnraged then
           pushLight(boss.x, boss.y, 175 * bp, 0.72, 0.92, 0.32, 0.38)
         else
@@ -740,6 +740,14 @@ local function collectLights(world, player, cam, fc)
         local segs = boss.segments
         if segs and segs[9] and not segs[9].submerged then
           pushLight(segs[9].x, segs[9].y - (segs[9].z or 0), 150, 0.72, 0.96, 0.34, 0.26 * mt)
+        end
+      end
+      if boss.quicksandMaw and boss.quicksandMaw.active then
+        local qm = boss.quicksandMaw
+        if qm.isPhase2 then
+          pushLight(qm.x, qm.y, 220 * bp, 0.78, 0.96, 0.38, 0.36)
+        else
+          pushLight(qm.x, qm.y, 220 * bp, 0.98, 0.72, 0.30, 0.36)
         end
       end
     end

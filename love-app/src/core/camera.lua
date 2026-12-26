@@ -229,6 +229,20 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     cam.resetZoom()
     cam.followTarget(player and player.x or 0, player and player.y or 0)
     return
+  elseif qaScene == "v1_boss5_apophis_death" then
+    cam.cinematic.isCinematic = false
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 0
+    cam.cinematic.returnTimer = 0
+    cam.cinematic.returnOffsetX = 0
+    cam.cinematic.returnOffsetY = 0
+    local isPortrait = cam.viewH > cam.viewW
+    cam.setZoom(cam.baseZoom * (isPortrait and 0.90 or 1.00))
+    local b = world and world.currentBoss
+    local fx = (player and player.x or 0) * 0.42 + (b and b.x or 0) * 0.58 + (isPortrait and 28 or 48)
+    local fy = (player and player.y or 0) * 0.45 + (b and b.y or 0) * 0.55 - 12
+    cam.followTarget(fx, fy)
+    return
   end
 
   if world and world.phaseCinematic then
@@ -257,10 +271,20 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     local targetZoom = cam.baseZoom
     local focusX, focusY = boss.x, boss.y
     if st == "DEATH_COLLAPSE" then
-      local prog = boss.defeatProgress
+      local prog = boss.defeatProgress or boss.deathProgress
         or (boss.collapseTimer and math_min(1, boss.collapseTimer / math_max(1, boss.collapseMax or 540)))
         or math_min(1, 1 - (boss.defeatTimer or 540) / math_max(1, boss.defeatMaxTimer or 540))
-      targetZoom = cam.baseZoom * (1.40 + 0.35 * math_sin(math_min(1.0, prog * 1.25) * math.pi * 0.5))
+      if boss.bossId == 5 then
+        local segs = boss.segments
+        if segs and segs[1] and segs[8] then
+          focusX = (segs[1].x + segs[8].x) * 0.5
+          focusY = (segs[1].y + segs[8].y) * 0.5
+        end
+        local isPortrait = cam.viewH > cam.viewW
+        targetZoom = cam.baseZoom * ((isPortrait and 1.04 or 1.12) + 0.06 * math_sin(math_min(1.0, prog * 1.2) * math.pi * 0.5))
+      else
+        targetZoom = cam.baseZoom * (1.40 + 0.35 * math_sin(math_min(1.0, prog * 1.25) * math.pi * 0.5))
+      end
     elseif boss.bossId == 1 and st == "SPAWN_INTRO" then
       local fZoom, fX, fY = vampireLordIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
       targetZoom = fZoom

@@ -1646,7 +1646,7 @@ function M.draw(e, frameCount, world)
   local faceSign = (e.facing == -1) and -1 or 1
   local st = e.actionState
   local isSubmergedView = (e.isSubmerged == true)
-    or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BREACH_WINDUP"
+    or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP"
 
   local segs = e.segments
   if not segs or #segs < SEG_COUNT then

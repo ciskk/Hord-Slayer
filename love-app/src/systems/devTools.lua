@@ -280,6 +280,13 @@ function M.getBossPhaseDefeatDamage(e, baseDmg)
       return max(dmg, max(0, e.hp - targetHp))
     end
     return max(dmg, e.hp)
+  elseif bossId == 5 then
+    -- apophis.lua transitions at hp/maxHp < 0.50 (2 epic phases)
+    if not e.hasTransitionedP2 and not e.isEnraged and curPhase == 1 then
+      local targetHp = max(1, floor(maxHp * 0.48))
+      return max(dmg, max(0, e.hp - targetHp))
+    end
+    return max(dmg, e.hp)
   else
     -- abyssSovereign.lua transitions at <= 0.70 and <= 0.30
     if not e.hasTriggeredPhase2 and curPhase == 1 then

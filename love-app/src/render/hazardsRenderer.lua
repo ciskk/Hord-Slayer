@@ -91,7 +91,23 @@ local APOPHIS_BILE_HALO_STOPS = vg.compileStops({
   { 0.72, "rgba(94, 148, 22, 0.18)" },
   { 1.0, "rgba(94, 148, 22, 0)" },
 })
+local QUICKSAND_FUNNEL_STOPS = vg.compileStops({
+  { 0.0, "rgba(12, 6, 3, 0.88)" },
+  { 0.22, "rgba(38, 19, 8, 0.72)" },
+  { 0.56, "rgba(110, 71, 36, 0.44)" },
+  { 0.84, "rgba(189, 141, 79, 0.16)" },
+  { 1.0, "rgba(189, 141, 79, 0)" },
+})
+local CATACLYSM_STORM_STOPS = vg.compileStops({
+  { 0.0, "rgba(232, 197, 136, 0)" },
+  { 0.62, "rgba(130, 86, 40, 0)" },
+  { 0.78, "rgba(168, 122, 66, 0.26)" },
+  { 0.89, "rgba(86, 52, 24, 0.52)" },
+  { 0.96, "rgba(52, 28, 12, 0.34)" },
+  { 1.0, "rgba(36, 18, 8, 0)" },
+})
 local DASH_SAND_RING = { 7, 5 }
+local DASH_QUICKSAND_RING = { 10, 7 }
 
 local heatGlowCanvas = nil
 local magmaGradCache = {}
@@ -1350,6 +1366,207 @@ local function drawBossShockwaves(world, frameCount, alphaMul)
   end
 end
 
+local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
+  if not qm or not qm.active then return end
+  local cx, cy = qm.x or (boss and boss.x or 0), qm.y or (boss and boss.y or 0)
+  local r = qm.radius or 250
+  local ry = r * 0.68
+  local biteR = qm.biteRadius or 95
+  local biteRy = biteR * 0.68
+  local isP2 = qm.isPhase2 or (boss and boss.phase == 2)
+  local prog = min(1, max(0, qm.progress or 0))
+  local bProg = min(1, max(0, qm.breakProgress or 0))
+  local accentHex = isP2 and "#c8f560" or "#f0a848"
+  local spin = fc * (isP2 and 0.048 or 0.036)
+
+  vg.reset()
+  vg.push()
+  vg.setAlpha(projAlpha * (qm.windup and 0.68 or 1.0))
+
+  -- 1. Sunken elliptical sand funnel bed
+  useRadGrad(cx, cy, 8, cx, cy, r * 1.04, QUICKSAND_FUNNEL_STOPS)
+  vg.fillEllipse(cx, cy, r * 1.04, ry * 1.04, 0, 36)
+  vg.setFillGradient(nil)
+
+  -- 2. Outer soft dashed sand rim (no heavy railroad border!)
+  vg.setStrokeColor("#241208", 0.40)
+  vg.setLineWidth(2.6)
+  vg.setLineDash(DASH_QUICKSAND_RING)
+  strokeCleanEllipse(cx, cy, r, ry, 40)
+  vg.setStrokeColor(isP2 and "#c8f560" or "#e8c588", 0.56)
+  vg.setLineWidth(1.4)
+  strokeCleanEllipse(cx, cy, r, ry, 40)
+  vg.setLineDash(nil)
+
+  -- 3. Three contracting inward suction rings (250 -> 28)
+  for ringIdx = 0, 2 do
+    local u = ((fc * 0.022) + ringIdx / 3) % 1
+    local curR = r - (r - 28) * u
+    local curRy = curR * 0.68
+    local ringA = sin(u * PI) * 0.52
+    vg.setStrokeColor("#241208", ringA * 0.48)
+    vg.setLineWidth(2.2)
+    strokeCleanEllipse(cx, cy, curR, curRy, 34)
+    vg.setStrokeColor((ringIdx == 0 and isP2) and "#c8f560" or "#e8c588", ringA)
+    vg.setLineWidth(1.3)
+    strokeCleanEllipse(cx, cy, curR, curRy, 34)
+  end
+
+  -- 4. Five organic logarithmic sand spiral arms converging smoothly into the mouth
+  for arm = 0, 4 do
+    local baseAng = spin + arm * (TAU / 5)
+    vg.beginPath()
+    for step = 0, 14 do
+      local u = step / 14
+      local sr = r * (0.94 - u * 0.80)
+      local sa = baseAng + u * 2.25
+      local sx = cx + cos(sa) * sr
+      local sy = cy + sin(sa) * sr * 0.68
+      if step == 0 then vg.moveTo(sx, sy) else vg.lineTo(sx, sy) end
+    end
+    vg.setStrokeColor("#241208", 0.46)
+    vg.setLineWidth(3.6)
+    vg.stroke()
+    vg.setStrokeColor((arm % 2 == 0 and isP2) and "#c8f560" or "#e8c588", 0.58)
+    vg.setLineWidth(1.7)
+    vg.stroke()
+  end
+
+  -- 5. Central bite danger ring (r = 95) escalating to bright ivory-gold near climax
+  local hotClimax = (prog > 0.78)
+  local biteCol = hotClimax and "#fff6cc" or accentHex
+  local bitePulse = 0.74 + 0.26 * sin(fc * (hotClimax and 0.38 or 0.16))
+  vg.setStrokeColor("#140b07", 0.90)
+  vg.setLineWidth(hotClimax and 5.2 or 4.2)
+  strokeCleanEllipse(cx, cy, biteR, biteRy, 32)
+  vg.setStrokeColor(biteCol, bitePulse * 0.94)
+  vg.setLineWidth(hotClimax and 2.8 or 2.1)
+  strokeCleanEllipse(cx, cy, biteR, biteRy, 32)
+
+  -- 6. Eight sand grains spiraling inward toward mouth
+  for g = 1, 8 do
+    local gu = ((fc * 0.026) + g * 0.125) % 1
+    local gr = r * (0.94 - gu * 0.82)
+    local ga = spin * 1.4 + g * (TAU / 8) + gu * 2.4
+    local gx = cx + cos(ga) * gr
+    local gy = cy + sin(ga) * gr * 0.68
+    vg.setFillColor((g % 3 == 0 and isP2) and "#c8f560" or ((g % 2 == 0) and "#f0d5a0" or "#bd8d4f"), sin(gu * PI) * 0.92)
+    vg.fillCircle(gx, gy, (g % 2 == 0) and 2.7 or 2.0, 6)
+  end
+
+  -- 7. Clean Gothic-Ink stagger break bar (0..8% maxHp damage window) at y + 72
+  local bw, bh = 132, 9
+  local bx, by = cx - bw * 0.5, cy + 72
+  vg.setFillColor("#140b07", 0.92)
+  vg.roundRect("fill", bx - 2, by - 2, bw + 4, bh + 4, 3)
+  vg.setFillColor("#2b180e", 0.95)
+  vg.fillRect(bx, by, bw, bh)
+  if bProg > 0.005 then
+    local fw = max(2, bw * bProg)
+    vg.setFillColor(bProg > 0.78 and "#fff8d6" or "#ffcf66", 0.96)
+    vg.fillRect(bx, by, fw, bh)
+    vg.setFillColor("#ffffff", 0.45)
+    vg.fillRect(bx, by, fw, 2.5)
+  end
+  vg.setStrokeColor("#140b07", 0.95)
+  vg.setLineWidth(1.5)
+  for seg = 1, 3 do
+    local dx = bx + (bw * seg) * 0.25
+    vg.beginPath(); vg.moveTo(dx, by); vg.lineTo(dx, by + bh); vg.stroke()
+  end
+  vg.setStrokeColor(bProg > 0.78 and "#fff8d6" or "#d4a656", 0.90)
+  vg.setLineWidth(1.3)
+  vg.roundRect("line", bx - 1, by - 1, bw + 2, bh + 2, 2.5)
+
+  vg.pop()
+  vg.reset()
+end
+
+local function drawApophisDesertCataclysm(boss, cat, fc, projAlpha)
+  if not cat or not cat.active then return end
+  local cx, cy = cat.cx or 0, cat.cy or 0
+  local r = cat.radius or 400
+  local safeR = max(10, r - 16)
+  local alpha = min(1, max(0, cat.alpha or 1)) * projAlpha
+  if alpha <= 0.01 then return end
+  local phase = cat.stormPhase or (fc * 0.045)
+
+  vg.reset()
+  vg.push()
+  vg.setAlpha(alpha)
+
+  -- 1. Peripheral dust storm annular wall
+  useRadGrad(cx, cy, r * 0.58, cx, cy, r + 62, CATACLYSM_STORM_STOPS)
+  vg.fillEllipse(cx, cy, r + 62, r + 62, 0, 48)
+  vg.setFillGradient(nil)
+
+  -- 2. Sweeping organic sandstorm wind ribbons (layered outer dark dust + ochre/acid streaks)
+  for layer = 0, 1 do
+    local count = (layer == 0) and 10 or 8
+    local spd = (layer == 0) and 0.82 or 1.25
+    for b = 0, count - 1 do
+      local a0 = phase * spd + b * (TAU / count) + layer * 0.42
+      local rOff = r + (layer == 0 and 14 or -2) + (b % 3) * 11
+      local span = (layer == 0) and 0.72 or 0.48
+      vg.beginPath()
+      for step = 0, 8 do
+        local u = step / 8
+        local a = a0 + u * span
+        local rr = rOff + sin(u * PI) * (layer == 0 and 16 or 10) + (u - 0.5) * 8
+        local px = cx + cos(a) * rr
+        local py = cy + sin(a) * rr
+        if step == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+      end
+      if layer == 0 then
+        vg.setStrokeColor("#2c180c", 0.44)
+        vg.setLineWidth(14.0)
+        vg.stroke()
+        vg.setStrokeColor("#8c6135", 0.46)
+        vg.setLineWidth(6.5)
+        vg.stroke()
+      else
+        vg.setStrokeColor("#241208", 0.42)
+        vg.setLineWidth(4.0)
+        vg.stroke()
+        vg.setStrokeColor((b % 2 == 0) and "#e8c588" or "#bd8d4f", 0.70)
+        vg.setLineWidth(2.0)
+        vg.stroke()
+        if b % 2 == 0 then
+          vg.setStrokeColor("#c8f560", 0.48)
+          vg.setLineWidth(1.1)
+          vg.stroke()
+        end
+      end
+    end
+  end
+
+  -- 3. Atmospheric inner safe-zone contour (soft translucent ring — zero railroad dashes!)
+  vg.setStrokeColor("#241208", 0.34)
+  vg.setLineWidth(2.8)
+  strokeCleanEllipse(cx, cy, safeR, safeR, 48)
+  vg.setStrokeColor("#e8c588", 0.52)
+  vg.setLineWidth(1.4)
+  strokeCleanEllipse(cx, cy, safeR, safeR, 48)
+
+  -- 4. Subtle acid-gold tension shimmer at storm wall edge
+  vg.setStrokeColor("#c8f560", 0.34 + 0.14 * sin(fc * 0.12))
+  vg.setLineWidth(1.3)
+  strokeCleanEllipse(cx, cy, r + 18, r + 18, 48)
+
+  -- 5. Fourteen swept storm sand particles
+  for k = 1, 14 do
+    local a = phase * (1.25 + (k % 3) * 0.18) + k * (TAU / 14)
+    local pr = r - 10 + (k % 4) * 14 + sin(fc * 0.08 + k) * 5
+    local px = cx + cos(a) * pr
+    local py = cy + sin(a) * pr
+    vg.setFillColor((k % 4 == 0) and "#c8f560" or ((k % 2 == 0) and "#f0d5a0" or "#bd8d4f"), 0.84)
+    vg.fillCircle(px, py, (k % 3 == 0) and 2.8 or 1.9, 6)
+  end
+
+  vg.pop()
+  vg.reset()
+end
+
 -- Ground-layer hazards (drawn BEFORE entities)
 function M.drawGroundHazards(world, frameCount, cam)
   if not world then return end
@@ -1663,6 +1880,17 @@ function M.drawGroundHazards(world, frameCount, cam)
 
     drawBossTelegraphs(world, frameCount, projAlpha)
     drawBossShockwaves(world, frameCount, projAlpha)
+
+    -- Apófis (Boss 5) ground funnel & peripheral storm ring
+    local ab = world.currentBoss
+    if ab and ab.bossId == 5 and not ab.dead then
+      if ab.desertCataclysm and ab.desertCataclysm.active then
+        drawApophisDesertCataclysm(ab, ab.desertCataclysm, frameCount or 0, projAlpha)
+      end
+      if ab.quicksandMaw and ab.quicksandMaw.active then
+        drawApophisQuicksandMaw(ab, ab.quicksandMaw, frameCount or 0, projAlpha)
+      end
+    end
 
     -- Ground landing indicators & shadows for Apófis BILE_LOB parabolic globs
     local bps = world.bossProjectiles

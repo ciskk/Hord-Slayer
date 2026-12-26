@@ -1,15 +1,19 @@
--- Boss 5: Apófis, o Devorador das Dunas (Phase 4A)
--- Core FSM, 16-segment cohesive physics chain, 4-act SPAWN_INTRO (360f), <50% Ecdise transition,
--- deduplicated bodyHitNodes (segs 4, 7, 10, 13 sharing boss.id), and first 4 attacks:
+-- Boss 5: Apófis, o Devorador das Dunas (Phase 4B)
+-- Complete FSM, 16-segment cohesive physics chain, 4-act SPAWN_INTRO (360f), <50% Ecdise transition,
+-- DEATH_COLLAPSE (105f cascade), Kael Phantom Veil stealth respect, deduplicated bodyHitNodes, and all 7 attacks:
 --   1. AMBUSH_BREACH (burrow dive -> seismic chase -> boiling sand lock -> vertical ambush; P2 chain + stagger)
 --   2. DUNE_LEAP (parabolic leap zMax=140 with dual stencil craters; P2 spills 3 bile puddles + double wave)
 --   3. SERPENT_COIL_DASH (2x S-curve sweeping passes targetable @ 45% mitigation; P2 3x faster passes)
 --   4. ACID_BILE_BARRAGE (reared cobra stance lobbing 5 BILE_LOB -> acidPuddles; P2 8 globs)
+--   5. QUICKSAND_MAW (spiral funnel r=250 pulling player 3.15s; 8% HP breaks posture -> 150f stagger, else r=95 bite)
+--   6. BROOD_SPAWN (invokes 2-3 juvenile STALKER hpMult=0.45 xp=0, cap 3 alive, respects Kael invisibility)
+--   7. DESERT_CATACLYSM (P2 climax: peripheral storm ring r~400 -> 3 rapid breaches + center leap -> 210f stagger)
 
 local mats = require("src.render.bosses.apophisMaterials")
 local renderer = require("src.render.bosses.apophisRenderer")
 local intro = require("src.render.bosses.apophisIntro")
 local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
+local waves = require("src.systems.waves")
 
 local M = {}
 
@@ -457,9 +461,138 @@ local function clearDelayedActions(e)
   end
 end
 
-local function selectNextSkill(e, dist)
+local function isPlayerStealthed(player)
+  return player ~= nil and (waves.isKaelInvisible(player) or (player.invisTimer or 0) > 0 or player.isPhasing == true)
+end
+
+local function getEffectiveTarget(e, player, fc)
+  if not isPlayerStealthed(player) then
+    e.lastSeenPlayerX = player.x
+    e.lastSeenPlayerY = player.y
+    return player.x, player.y, false
+  end
+  local lx = e.lastSeenPlayerX or e.x
+  local ly = e.lastSeenPlayerY or e.y
+  return lx + cos((fc or 0) * 0.045) * 85, ly + sin((fc or 0) * 0.037) * 65, true
+end
+
+local function countActiveBrood(world)
+  local enemies = world and world.enemies
+  if not enemies then return 0 end
+  local cnt = 0
+  for i = 1, #enemies do
+    local m = enemies[i]
+    if m and not m.dead and (m.hp or 0) > 0 and m.isApophisBrood == true then
+      cnt = cnt + 1
+    end
+  end
+  return cnt
+end
+
+function M.cleanupEntities(world, e, combat)
+  if not e then return end
+  M.cleanupBodyHitNodes(e)
+  e.quicksandMaw = nil
+  e.desertCataclysm = nil
+  e.isCataclysmActive = false
+  clearDelayedActions(e)
+  clearCrestTrail(e)
+  removeSandTelegraphs(world, e)
+  if world and world.bossProjectiles then
+    for i = #world.bossProjectiles, 1, -1 do
+      local bp = world.bossProjectiles[i]
+      if bp and bp.owner == e then
+        table.remove(world.bossProjectiles, i)
+      end
+    end
+  end
+  local enemies = world and world.enemies
+  if enemies then
+    for i = 1, #enemies do
+      local m = enemies[i]
+      if m and m ~= e and not m.dead and m.isApophisBrood == true then
+        m.hp = 0
+        m.dead = true
+        m.deathProcessed = true
+        if combat and combat.addHitParticles then
+          combat.addHitParticles(world, m.x, m.y, "#e8c588", 6)
+        end
+      end
+    end
+  end
+end
+
+local function spawnBroodJuveniles(world, player, e, combat, audioMod)
+  if not world or isPlayerStealthed(player) then return 0 end
+  local slots = max(0, 3 - countActiveBrood(world))
+  local desired = (random() < 0.5) and 2 or 3
+  local toSpawn = min(desired, slots)
+  if toSpawn <= 0 or (world.enemies and #world.enemies >= 165) then return 0 end
+
+  local spawnerMod = require("src.entities.spawner")
+  local worldMod = require("src.state.world")
+  worldMod.initData()
+  local spawned = 0
+  local baseAng = random() * TAU
+  for k = 1, toSpawn do
+    local ang = baseAng + (k - 1) * (TAU / toSpawn) + (random() - 0.5) * 0.35
+    local dist = 115 + random() * 50
+    local sx = (e.x or 0) + cos(ang) * dist
+    local sy = (e.y or 0) + sin(ang) * dist
+    local brood = spawnerMod.spawnEnemy(world, worldMod, "STALKER", sx, sy, { hpMult = 0.45 })
+    if brood then
+      brood.isApophisBrood = true
+      brood.xp = 0
+      brood.ownerBoss = e
+      spawned = spawned + 1
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, sx, sy, "#e8c588", 8)
+      end
+    end
+  end
+  if spawned > 0 then
+    if world.grid and world.enemies then world.grid:rebuild(world.enemies) end
+    if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.72, { pitch = 1.18 }) end
+  end
+  return spawned
+end
+
+local function tickDesertCataclysm(world, player, e, dt60, baseDmg, stealthed, combat, bossHazards, audioMod, cam)
+  local cat = e.desertCataclysm
+  if not cat or not cat.active then return end
+  cat.alpha = min(1.0, (cat.alpha or 0) + dt60 / 20)
+  cat.stormPhase = (cat.stormPhase or 0) + dt60 * 0.045
+  cat.tickTimer = (cat.tickTimer or 0) + dt60
+  if stealthed then return end
+  local dx = player.x - cat.cx
+  local dy = player.y - cat.cy
+  local dist = sqrt(dx * dx + dy * dy)
+  local border = (cat.radius or 400) - 16
+  if dist > border and dist > 0.01 then
+    if (player.dashDuration or 0) <= 0 and (player.ignisDashDuration or 0) <= 0 then
+      local inv = 1 / dist
+      player.x = player.x - dx * inv * 1.35 * dt60
+      player.y = player.y - dy * inv * 1.35 * dt60
+    end
+    if cat.tickTimer >= 24 then
+      cat.tickTimer = cat.tickTimer - 24
+      bossHazards.applyHazardDamage(world, player, floor(baseDmg * 0.24 + 0.5), {
+        source = "DESERT_CATACLYSM_STORM", attacker = e, iFrames = 24, bossIFrames = 20,
+        noKnockback = true, audioMod = audioMod, cam = cam, shake = 4
+      }, combat)
+    end
+  end
+end
+
+local function selectNextSkill(e, dist, world, player)
   local w = {}
   local consSub = e.consecutiveSubmerged or 0
+  local isP2 = (e.phase == 2)
+  local stealthed = isPlayerStealthed(player)
+
+  if isP2 and (e.cataclysmCooldown or 0) <= 0 then
+    w.DESERT_CATACLYSM = 54
+  end
 
   -- Calibrated for ~65-75% targetable uptime: allow up to 2 submerged/leap picks (no exact repeat via *0.18)
   if consSub < 2 then
@@ -489,6 +622,14 @@ local function selectNextSkill(e, dist)
   else
     w.ACID_BILE_BARRAGE = 38
     w.SERPENT_COIL_DASH = 30
+  end
+
+  if (e.quicksandCooldown or 0) <= 0 then
+    w.QUICKSAND_MAW = (dist <= 300) and 32 or 24
+  end
+
+  if (e.broodCooldown or 0) <= 0 and not stealthed and countActiveBrood(world) < 3 then
+    w.BROOD_SPAWN = 26
   end
 
   if e.lastUsedSkill and w[e.lastUsedSkill] then
@@ -584,7 +725,9 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
   e.damageMitigation = 0
   e.damageTakenMult = 1.0
   local isP2 = (e.phase == 2)
-  local ang = atan2(player.y - e.y, player.x - e.x)
+  local fc = (world and world.frameCount) or 0
+  local tgtX, tgtY = getEffectiveTarget(e, player, fc)
+  local ang = atan2(tgtY - e.y, tgtX - e.x)
   e.angle = ang
   e.facing = (cos(ang) >= 0) and 1 or -1
 
@@ -609,7 +752,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     e.actionState = "LEAP_WINDUP"
     e.actionTimer = 28
     e.maxActionTimer = 28
-    local dist = sqrt((player.x - e.x)^2 + (player.y - e.y)^2)
+    local dist = sqrt((tgtX - e.x)^2 + (tgtY - e.y)^2)
     local leapDist = max(220, min(360, dist))
     e.leapStartX, e.leapStartY = e.x, e.y
     e.leapLandX = e.x + cos(ang) * leapDist
@@ -666,6 +809,73 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     })
     if audioMod and audioMod.play then audioMod.play("charge", 0.75, { pitch = 0.86 }) end
 
+  elseif sk == "QUICKSAND_MAW" then
+    e.actionState = "QUICKSAND_WINDUP"
+    e.actionTimer = 22
+    e.maxActionTimer = 22
+    e.quicksandCooldown = 420
+    e.quicksandStartHp = e.hp
+    e.quicksandBreakThreshold = max(1, floor((e.maxHp or M.CONFIG.hp) * 0.08 + 0.5))
+    e.quicksandDmgTaken = 0
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0
+    e.jawOpen = 0.72
+    local mx = e.x + cos(ang) * 20
+    local my = e.y + sin(ang) * 14
+    e.quicksandMaw = {
+      active = true,
+      x = mx, y = my,
+      radius = 250, biteRadius = 95,
+      timer = 189, maxTimer = 189,
+      progress = 0, breakProgress = 0,
+      isPhase2 = isP2, windup = true,
+    }
+    if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.82, { pitch = 0.70 }) end
+
+  elseif sk == "BROOD_SPAWN" then
+    e.actionState = "BROOD_SPAWN"
+    e.actionTimer = 44
+    e.maxActionTimer = 44
+    e.broodDidSpawn = false
+    e.broodCooldown = 660
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.jawOpen = 0.82
+    if audioMod and audioMod.play then audioMod.play("barbarian_roar", 0.76, { pitch = 0.92 }) end
+
+  elseif sk == "DESERT_CATACLYSM" then
+    e.actionState = "CATACLYSM_WINDUP"
+    e.actionTimer = 34
+    e.maxActionTimer = 34
+    e.cataclysmCooldown = 900
+    e.cataclysmCenterX = tgtX
+    e.cataclysmCenterY = tgtY
+    e.cataclysmRadius = 400
+    e.cataclysmBreachesLeft = 3
+    e.diveX, e.diveY = e.x, e.y
+    e.isCataclysmActive = true
+    e.desertCataclysm = {
+      active = true,
+      cx = tgtX, cy = tgtY,
+      radius = 400,
+      alpha = 0,
+      stormPhase = 0,
+      tickTimer = 0,
+      isPhase2 = true,
+    }
+    e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.x, e.y + 18, 72, 29
+    e.craterA.targetOpen = 1.0
+    e.craterA.open = max(e.craterA.open or 0, 0.30)
+    e.isTargetable = false
+    e.isSubmerged = false
+    e.jawOpen = 0.92
+    clearCrestTrail(e)
+    if audioMod and audioMod.play then
+      audioMod.play("barbarian_roar", 0.92, { pitch = 0.68 })
+      audioMod.play("boss", 0.86, { pitch = 0.80 })
+    end
+
   else -- ACID_BILE_BARRAGE
     e.actionState = "BILE_WINDUP"
     e.actionTimer = isP2 and 24 or 30
@@ -717,6 +927,19 @@ function M.init(e, world)
   e.facing = face
 
   e.skillCooldown = 40
+  e.quicksandCooldown = 180
+  e.broodCooldown = 240
+  e.cataclysmCooldown = 240
+  e.quicksandMaw = nil
+  e.desertCataclysm = nil
+  e.isCataclysmActive = false
+  e.lastSeenPlayerX = ex
+  e.lastSeenPlayerY = ey
+  e.deathTimer = 0
+  e.deathMaxTimer = 105
+  e.deathProgress = 0
+  e.defeatProgress = 0
+  e.deathCascadeSeg = 0
   e.lastUsedSkill = nil
   e.consecutiveSubmerged = 0
   e.delayedActions = {}
@@ -743,7 +966,7 @@ function M.init(e, world)
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
-  if not e or e.dead or (e.hp or 0) <= 0 then
+  if not e or e.dead then
     M.cleanupBodyHitNodes(e)
     return
   end
@@ -752,6 +975,90 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local baseDmg = e.dmg or M.CONFIG.damage
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
   if (e.hitFlash or 0) > 0 then e.hitFlash = max(0, e.hitFlash - dt60) end
+
+  -- 0. DEATH_COLLAPSE (105f cascade from head to tail before setting dead=true)
+  if (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
+    local wasSub = (e.isSubmerged == true)
+      or e.actionState == "BURROW_CHASE" or e.actionState == "BREACH_WINDUP" or e.actionState == "CATACLYSM_BREACH_WINDUP"
+    e.hp = 0
+    e.actionState = "DEATH_COLLAPSE"
+    e.deathMaxTimer = 105
+    e.deathTimer = 105
+    e.deathProgress = 0
+    e.defeatProgress = 0
+    e.deathCascadeSeg = 0
+    e.isTargetable = false
+    e.isSubmerged = false
+    e.isExposed = false
+    e.damageMitigation = 0
+    e.damageTakenMult = 1.0
+    if e.craterA then e.craterA.open = 0; e.craterA.targetOpen = 0 end
+    if e.craterB then e.craterB.open = 0; e.craterB.targetOpen = 0 end
+    M.cleanupEntities(world, e, combat)
+    if wasSub then M.seedBodyBehindHead(e, 18) end
+    if audioMod and audioMod.play then
+      audioMod.play("shatter", 0.96, { pitch = 0.72 })
+      audioMod.play("boss", 0.88, { pitch = 0.76 })
+    end
+    if cam and cam.triggerShake then cam.triggerShake(18) end
+    if combat and combat.addHitParticles then
+      combat.addHitParticles(world, e.x, e.y, "#efe2c4", 16)
+      combat.addHitParticles(world, e.x, e.y, "#c8f560", 12)
+    end
+    emitLightFlash(e.x, e.y, 260, 0.96, 0.82, 0.42, 0.78, 22)
+    return
+  elseif e.actionState == "DEATH_COLLAPSE" then
+    e.deathTimer = max(0, (e.deathTimer or 105) - dt60)
+    local p = clamp01(1 - (e.deathTimer / max(1, e.deathMaxTimer or 105)))
+    e.deathProgress = p
+    e.defeatProgress = p
+    local segs = e.segments
+    if segs then
+      for i = 1, SEG_COUNT do
+        local s = segs[i]
+        if s then
+          s.z = lerp(s.z or 0, 0, min(1.0, 0.14 * dt60))
+          s.submerged = false
+        end
+      end
+      renderer.BODY_PARTS.recomputeProjectedChain(segs)
+      local targetSeg = min(SEG_COUNT, floor(p * SEG_COUNT) + 1)
+      local prevSeg = e.deathCascadeSeg or 0
+      if targetSeg > prevSeg then
+        for si = prevSeg + 1, targetSeg do
+          local s = segs[si]
+          if s and combat and combat.addHitParticles then
+            combat.addHitParticles(world, s.x, s.y, (e.phase == 2) and "#c8f560" or "#efe2c4", 5)
+            combat.addHitParticles(world, s.x, s.y, "#82643d", 4)
+          end
+          if si % 4 == 1 then
+            if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.65, { pitch = 0.72 + si * 0.02 }) end
+            if cam and cam.triggerShake then cam.triggerShake(5.5) end
+          end
+        end
+        e.deathCascadeSeg = targetSeg
+      end
+    end
+    if e.deathTimer <= 0 then
+      e.deathProgress = 1.0
+      e.defeatProgress = 1.0
+      e.actionState = "DEAD"
+      e.dead = true
+      M.cleanupEntities(world, e, combat)
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = e.x, y = e.y, radius = 24, maxRadius = 290, speed = 8.5,
+          damage = 0, knockback = 0, color = (e.phase == 2) and "#c8f560" or "#e8c588", aspectY = 0.58,
+        })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(14) end
+    end
+    return
+  end
+
+  if (e.quicksandCooldown or 0) > 0 then e.quicksandCooldown = max(0, e.quicksandCooldown - dt60) end
+  if (e.broodCooldown or 0) > 0 then e.broodCooldown = max(0, e.broodCooldown - dt60) end
+  if (e.cataclysmCooldown or 0) > 0 then e.cataclysmCooldown = max(0, e.cataclysmCooldown - dt60) end
 
   -- Tick delayed actions (e.g., Phase 2 double shockwave after DUNE_LEAP)
   local dList = e.delayedActions
@@ -851,6 +1158,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     and st ~= "BURROW_DIVE"
     and st ~= "BURROW_CHASE"
     and st ~= "BREACH_WINDUP"
+    and st ~= "CATACLYSM_WINDUP"
+    and st ~= "CATACLYSM_BREACH_WINDUP"
+    and st ~= "CATACLYSM_LEAP"
     and st ~= "PHASE_TRANSITION"
     and st ~= "DEATH_COLLAPSE"
 
@@ -868,6 +1178,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isExposed = false
     e.damageMitigation = 0
     e.damageTakenMult = 1.0
+    e.quicksandMaw = nil
+    e.desertCataclysm = nil
+    e.isCataclysmActive = false
+    e.cataclysmCooldown = 240
     e.craterA.targetOpen = 0
     e.craterB.targetOpen = 0
     removeSandTelegraphs(world, e)
@@ -892,10 +1206,16 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     return
   end
 
-  local dx = player.x - e.x
-  local dy = player.y - e.y
+  local tgtX, tgtY, stealthed = getEffectiveTarget(e, player, fc)
+  local dx = tgtX - e.x
+  local dy = tgtY - e.y
   local dist = max(1, sqrt(dx * dx + dy * dy))
   local isP2 = (e.phase == 2)
+
+  -- Tick peripheral sandstorm ring whenever Desert Cataclysm is active
+  if e.desertCataclysm and e.desertCataclysm.active then
+    tickDesertCataclysm(world, player, e, dt60, baseDmg, stealthed, combat, bossHazards, audioMod, cam)
+  end
 
   -- Sync crater open/close transitions every tick
   updateCraters(e, dt60)
@@ -949,15 +1269,15 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.actionState = "BREACH_WINDUP"
       e.actionTimer = 46
       e.maxActionTimer = 46
-      e.breachX, e.breachY = player.x, player.y
-      e.breachLocked = false
+      e.breachX, e.breachY = tgtX, tgtY
+      e.breachLocked = stealthed
       e.activeBreachTel = bossHazards.addTelegraph(world, {
         type = "SAND_BOIL_BREACH",
         x = e.breachX, y = e.breachY,
         radius = 86,
         timer = 46, maxTimer = 46,
         lockFraction = 0.52,
-        locked = false,
+        locked = stealthed,
         damage = 0,
         boss = e,
         followBoss = false,
@@ -972,8 +1292,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 46)))
     e.isSubmerged = true
     e.isTargetable = false
-    if p < 0.52 then
-      -- Smooth sand-tracking during first 52% of windup (~24f)
+    if p < 0.52 and not stealthed then
+      -- Smooth sand-tracking during first 52% of windup (~24f), respecting Kael stealth
       local follow = min(1.0, 0.22 * dt60)
       e.breachX = lerp(e.breachX or player.x, player.x, follow)
       e.breachY = lerp(e.breachY or player.y, player.y, follow)
@@ -1002,7 +1322,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.breachDidStrike = false
       e.x = e.breachX
       e.y = e.breachY
-      e.facing = (player.x >= e.x) and 1 or -1
+      e.facing = (tgtX >= e.x) and 1 or -1
       e.isSubmerged = false
       e.isTargetable = true
       e.jawOpen = 0.0
@@ -1262,7 +1582,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.actionState = "COIL_DASH_PIVOT"
         e.actionTimer = isP2 and 12 or 16
         e.maxActionTimer = e.actionTimer
-        local newAng = atan2(player.y - e.y, player.x - e.x)
+        local newAng = atan2(tgtY - e.y, tgtX - e.x)
         e.coilDashAngle = newAng
         e.facing = (cos(newAng) >= 0) and 1 or -1
         bossHazards.addTelegraph(world, {
@@ -1345,6 +1665,386 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       enterStateRecovery(e, 28)
     end
 
+  elseif st == "QUICKSAND_WINDUP" then
+    e.actionTimer = e.actionTimer - dt60
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0
+    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 22)))
+    local ang = atan2(dy, dx)
+    e.angle = ang
+    e.facing = (cos(ang) >= 0) and 1 or -1
+    e.jawOpen = lerp(0.58, 0.95, p)
+    solveCrawlChain(e, dt60, lerp(20, 40, smoothstep(p)), 0.08, 0.12, fc)
+    if e.quicksandMaw then
+      e.quicksandMaw.x = e.x + cos(e.angle) * 20
+      e.quicksandMaw.y = e.y + sin(e.angle) * 14
+      e.quicksandMaw.windup = true
+      e.quicksandMaw.progress = 0
+    end
+    if e.actionTimer <= 0 then
+      e.actionState = "QUICKSAND_MAW"
+      e.actionTimer = 189
+      e.maxActionTimer = 189
+      e.quicksandStartHp = e.hp
+      e.quicksandDmgTaken = 0
+      if e.quicksandMaw then
+        e.quicksandMaw.windup = false
+        e.quicksandMaw.timer = 189
+        e.quicksandMaw.maxTimer = 189
+      end
+      if audioMod and audioMod.play then audioMod.play("boss", 0.78, { pitch = 0.76 }) end
+    end
+
+  elseif st == "QUICKSAND_MAW" then
+    e.actionTimer = e.actionTimer - dt60
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0
+    local maxT = max(1, e.maxActionTimer or 189)
+    local p = clamp01(1 - (e.actionTimer / maxT))
+    local mouthX = e.x + cos(e.angle or 0) * 20
+    local mouthY = e.y + sin(e.angle or 0) * 14
+    local dmgTaken = max(0, (e.quicksandStartHp or e.hp) - (e.hp or 0))
+    local breakNeed = max(1, e.quicksandBreakThreshold or floor((e.maxHp or M.CONFIG.hp) * 0.08 + 0.5))
+    e.quicksandDmgTaken = dmgTaken
+    local breakProg = clamp01(dmgTaken / breakNeed)
+
+    if dmgTaken >= breakNeed then
+      e.quicksandMaw = nil
+      if audioMod and audioMod.play then
+        audioMod.play("shatter", 0.96, { pitch = 0.88 })
+        audioMod.play("crit", 0.90, { pitch = 0.95 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(13) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, mouthX, mouthY, "#ffcf66", 16)
+        combat.addHitParticles(world, mouthX, mouthY, "#e8c588", 12)
+      end
+      if combat and combat.addDamageText then
+        combat.addDamageText(world, e.x, e.y - 42, "QUEBRADO!", "#ffcf66", true)
+      end
+      emitLightFlash(mouthX, mouthY, 220, 1.0, 0.84, 0.42, 0.72, 18)
+      enterStateStaggered(e, 150)
+      syncBodyHitNodes(e)
+      return
+    end
+
+    if e.quicksandMaw then
+      e.quicksandMaw.active = true
+      e.quicksandMaw.windup = false
+      e.quicksandMaw.x = mouthX
+      e.quicksandMaw.y = mouthY
+      e.quicksandMaw.timer = max(0, e.actionTimer)
+      e.quicksandMaw.maxTimer = maxT
+      e.quicksandMaw.progress = p
+      e.quicksandMaw.breakProgress = breakProg
+      e.quicksandMaw.isPhase2 = isP2
+    end
+
+    if not stealthed and (player.dashDuration or 0) <= 0 and (player.ignisDashDuration or 0) <= 0 then
+      local pdx = mouthX - player.x
+      local pdy = mouthY - player.y
+      local pDist = sqrt(pdx * pdx + pdy * pdy)
+      if pDist > 24 and pDist <= 250 then
+        local pullStr = (isP2 and 1.75 or 1.48) * (0.45 + 0.55 * (1 - pDist / 260))
+        player.x = player.x + (pdx / pDist) * pullStr * dt60
+        player.y = player.y + (pdy / pDist) * pullStr * dt60
+      end
+    end
+
+    e.jawOpen = 0.90 + sin(fc * 0.36) * 0.08
+    solveCrawlChain(e, dt60, 38 + sin(fc * 0.24) * 3, 0.08, 0.14, fc)
+
+    if e.actionTimer <= 0 then
+      e.quicksandMaw = nil
+      e.jawOpen = 0.06
+      if audioMod and audioMod.play then
+        audioMod.play("boss", 0.92, { pitch = 0.84 })
+        audioMod.play("altar_stone_thud", 0.88, { pitch = 0.72 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(15) end
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = mouthX, y = mouthY, radius = 16, maxRadius = 135, speed = 7.2,
+          damage = 0, knockback = 24, color = isP2 and "#c8f560" or "#e8c588", aspectY = 0.65,
+        })
+      end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, mouthX, mouthY, "#e8c588", 16)
+      end
+      if not stealthed then
+        local bdx = player.x - mouthX
+        local bdy = player.y - mouthY
+        if bdx * bdx + bdy * bdy <= (95 + (player.radius or 14))^2 then
+          bossHazards.applyBossPatternDamage(world, player, floor(baseDmg * 0.88 + 0.5), e, {
+            source = "QUICKSAND_MAW_BITE", bossIFrames = 26, knockback = 30, audioMod = audioMod, cam = cam, shake = 12
+          }, combat)
+        end
+      end
+      enterStateRecovery(e, 38)
+    end
+
+  elseif st == "BROOD_SPAWN" then
+    e.actionTimer = e.actionTimer - dt60
+    e.isTargetable = true
+    e.isSubmerged = false
+    local maxT = max(1, e.maxActionTimer or 44)
+    local elapsed = maxT - e.actionTimer
+    e.jawOpen = 0.82 + sin(fc * 0.30) * 0.08
+    solveCrawlChain(e, dt60, 46 + sin(fc * 0.18) * 6, 0.18, 0.20, fc)
+    if elapsed >= 20 and not e.broodDidSpawn then
+      e.broodDidSpawn = true
+      if isPlayerStealthed(player) then
+        enterStateRecovery(e, 24)
+        syncBodyHitNodes(e)
+        return
+      end
+      spawnBroodJuveniles(world, player, e, combat, audioMod)
+    end
+    if e.actionTimer <= 0 then
+      enterStateRecovery(e, 34)
+    end
+
+  elseif st == "CATACLYSM_WINDUP" then
+    e.actionTimer = e.actionTimer - dt60
+    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 34)))
+    e.isTargetable = false
+    e.isSubmerged = false
+    e.jawOpen = 0.0
+    applyDivePose(e, e.diveX or e.x, e.diveY or e.y, p)
+    if e.actionTimer <= 0 then
+      local cx = e.cataclysmCenterX or e.x
+      local cy = e.cataclysmCenterY or e.y
+      local rad = (e.cataclysmRadius or 400) - 70
+      local bx, by = tgtX, tgtY
+      local cdx, cdy = bx - cx, by - cy
+      local cd = sqrt(cdx * cdx + cdy * cdy)
+      if cd > rad and cd > 0.01 then bx = cx + cdx / cd * rad; by = cy + cdy / cd * rad end
+      e.breachX, e.breachY = bx, by
+      e.breachLocked = stealthed
+      e.isSubmerged = true
+      e.craterA.targetOpen = 0
+      e.actionState = "CATACLYSM_BREACH_WINDUP"
+      e.actionTimer = 38
+      e.maxActionTimer = 38
+      e.activeBreachTel = bossHazards.addTelegraph(world, {
+        type = "SAND_BOIL_BREACH", x = bx, y = by, radius = 86,
+        timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
+        damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
+      })
+    end
+
+  elseif st == "CATACLYSM_BREACH_WINDUP" then
+    e.actionTimer = e.actionTimer - dt60
+    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 38)))
+    e.isSubmerged = true
+    e.isTargetable = false
+    if p < 0.52 and not stealthed then
+      local cx = e.cataclysmCenterX or 0
+      local cy = e.cataclysmCenterY or 0
+      local rad = (e.cataclysmRadius or 400) - 70
+      local tx, ty = player.x, player.y
+      local cdx, cdy = tx - cx, ty - cy
+      local cd = sqrt(cdx * cdx + cdy * cdy)
+      if cd > rad and cd > 0.01 then tx = cx + cdx / cd * rad; ty = cy + cdy / cd * rad end
+      local follow = min(1.0, 0.24 * dt60)
+      e.breachX = lerp(e.breachX or tx, tx, follow)
+      e.breachY = lerp(e.breachY or ty, ty, follow)
+      e.x, e.y = e.breachX, e.breachY
+      if e.activeBreachTel then
+        e.activeBreachTel.x, e.activeBreachTel.y = e.breachX, e.breachY
+        e.activeBreachTel.locked = false
+      end
+    elseif not e.breachLocked then
+      e.breachLocked = true
+      if e.activeBreachTel then
+        e.activeBreachTel.x, e.activeBreachTel.y = e.breachX, e.breachY
+        e.activeBreachTel.locked = true
+      end
+      if audioMod and audioMod.play then audioMod.play("charge", 0.68, { pitch = 1.15 }) end
+    end
+    if e.actionTimer <= 0 then
+      e.activeBreachTel = nil
+      removeSandTelegraphs(world, e, "SAND_BOIL_BREACH")
+      e.actionState = "CATACLYSM_BREACH_STRIKE"
+      e.actionTimer = 26
+      e.maxActionTimer = 26
+      e.breachDidStrike = false
+      e.x, e.y = e.breachX, e.breachY
+      e.facing = (tgtX >= e.x) and 1 or -1
+      e.isSubmerged = false
+      e.isTargetable = true
+      e.jawOpen = 0.0
+      e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.x, e.y + 28, 76, 30
+      e.craterA.open = 0.40
+      e.craterA.targetOpen = 1.0
+      clearCrestTrail(e)
+      applyTowerPose(e, e.x, e.y, e.facing, 0.25, 0, fc)
+      if audioMod and audioMod.play then
+        audioMod.play("boss", 0.92, { pitch = 0.94 })
+        audioMod.play("shatter", 0.78, { pitch = 0.86 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(14) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, e.x, e.y + 18, "#c8f560", 12)
+        combat.addHitParticles(world, e.x, e.y + 18, "#e8c588", 14)
+      end
+    end
+
+  elseif st == "CATACLYSM_BREACH_STRIKE" then
+    e.actionTimer = e.actionTimer - dt60
+    local maxT = max(1, e.maxActionTimer or 26)
+    local elapsed = maxT - e.actionTimer
+    e.isSubmerged = false
+    e.isTargetable = true
+    if elapsed >= 4 and not e.breachDidStrike then
+      e.breachDidStrike = true
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = e.x, y = e.y + 10, radius = 18, maxRadius = 175, speed = 7.4,
+          damage = floor(baseDmg * 0.24 + 0.5), knockback = 24,
+          color = "#c8f560", colorRgb = "200, 245, 96", aspectY = 0.65,
+        })
+      end
+      if not stealthed then
+        local bdx = player.x - e.x
+        local bdy = player.y - e.y
+        if bdx * bdx + bdy * bdy <= (86 + (player.radius or 14))^2 then
+          bossHazards.applyBossPatternDamage(world, player, floor(baseDmg * 0.68 + 0.5), e, {
+            source = "DESERT_CATACLYSM_BREACH", bossIFrames = 24, knockback = 28, audioMod = audioMod, cam = cam, shake = 11
+          }, combat)
+        end
+      end
+    end
+    local rise = min(1.0, elapsed / 10)
+    e.jawOpen = smoothstep(rise) * 0.94
+    applyTowerPose(e, e.x, e.y, e.facing or 1, rise, rise * 12, fc)
+    if e.actionTimer <= 0 then
+      e.cataclysmBreachesLeft = (e.cataclysmBreachesLeft or 1) - 1
+      local cx = e.cataclysmCenterX or e.x
+      local cy = e.cataclysmCenterY or e.y
+      if e.cataclysmBreachesLeft > 0 then
+        local rad = (e.cataclysmRadius or 400) - 70
+        local bx, by = tgtX, tgtY
+        local cdx, cdy = bx - cx, by - cy
+        local cd = sqrt(cdx * cdx + cdy * cdy)
+        if cd > rad and cd > 0.01 then bx = cx + cdx / cd * rad; by = cy + cdy / cd * rad end
+        e.breachX, e.breachY = bx, by
+        e.breachLocked = stealthed
+        e.isSubmerged = true
+        e.isTargetable = false
+        e.craterA.targetOpen = 0
+        e.actionState = "CATACLYSM_BREACH_WINDUP"
+        e.actionTimer = 38
+        e.maxActionTimer = 38
+        e.activeBreachTel = bossHazards.addTelegraph(world, {
+          type = "SAND_BOIL_BREACH", x = bx, y = by, radius = 86,
+          timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
+          damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
+        })
+      else
+        local sdx, sdy = e.x - cx, e.y - cy
+        local sDist = sqrt(sdx * sdx + sdy * sdy)
+        local sx, sy = e.x, e.y
+        if sDist < 160 then
+          local ang = (sDist > 0.5) and atan2(sdy, sdx) or 0
+          sx = cx + cos(ang) * 185
+          sy = cy + sin(ang) * 185
+        end
+        e.leapStartX, e.leapStartY = sx, sy
+        e.leapLandX, e.leapLandY = cx, cy
+        e.leapLanded = false
+        e.leapPuddleIdx = 0
+        e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = sx, sy + 18, 70, 29
+        e.craterA.open = 1.0; e.craterA.targetOpen = 1.0
+        e.craterB.x, e.craterB.y, e.craterB.rx, e.craterB.ry = cx, cy + 18, 76, 30
+        e.craterB.open = 0.0; e.craterB.targetOpen = 0.0
+        e.actionState = "CATACLYSM_LEAP"
+        e.actionTimer = 46
+        e.maxActionTimer = 46
+        e.isSubmerged = false
+        e.isTargetable = false
+        e.jawOpen = 0.0
+        e.activeLeapTel = bossHazards.addTelegraph(world, {
+          type = "SAND_LEAP_LAND", x = cx, y = cy + 10, radius = 112,
+          timer = 46, maxTimer = 46, damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
+        })
+        if audioMod and audioMod.play then audioMod.play("boss", 0.85, { pitch = 1.12 }) end
+      end
+    end
+
+  elseif st == "CATACLYSM_LEAP" then
+    e.actionTimer = e.actionTimer - dt60
+    local maxT = max(1, e.maxActionTimer or 46)
+    local p = clamp01(1 - (e.actionTimer / maxT))
+    e.isTargetable = false
+    e.isSubmerged = false
+    e.jawOpen = 0.0
+    M.applyLeapArcPose(e, e.leapStartX, e.leapStartY, e.leapLandX, e.leapLandY, lerp(0.06, 1.04, p), 152)
+    if p >= 0.44 and e.craterB.targetOpen < 0.5 then
+      e.craterB.targetOpen = 1.0
+      e.craterB.open = max(e.craterB.open or 0, 0.25)
+    end
+    if p >= 0.65 then e.craterA.targetOpen = 0.0 end
+
+    local thresholds = { 0.28, 0.50, 0.72 }
+    local nxtIdx = (e.leapPuddleIdx or 0) + 1
+    if nxtIdx <= 3 and p >= thresholds[nxtIdx] then
+      e.leapPuddleIdx = nxtIdx
+      spawnBilePuddle(world, e,
+        lerp(e.leapStartX, e.leapLandX, thresholds[nxtIdx]),
+        lerp(e.leapStartY, e.leapLandY, thresholds[nxtIdx]),
+        46, 260, 13)
+    end
+
+    if p >= 0.88 and not e.leapLanded then
+      e.leapLanded = true
+      e.activeLeapTel = nil
+      removeSandTelegraphs(world, e, "SAND_LEAP_LAND")
+      local lx, ly = e.leapLandX, e.leapLandY
+      if audioMod and audioMod.play then
+        audioMod.play("altar_stone_thud", 0.98, { pitch = 0.70 })
+        audioMod.play("boss", 0.88, { pitch = 0.86 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(18) end
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = lx, y = ly, radius = 24, maxRadius = 310, speed = 8.0,
+          damage = floor(baseDmg * 0.36 + 0.5), knockback = 34, color = "#e8c588", aspectY = 0.58,
+        })
+        e.delayedActions[#e.delayedActions + 1] = {
+          timer = 12,
+          fn = function()
+            if (e.hp or 0) <= 0 or e.dead then return end
+            bossHazards.addShockwave(world, {
+              x = lx, y = ly, radius = 22, maxRadius = 350, speed = 8.8,
+              damage = floor(baseDmg * 0.30 + 0.5), knockback = 30, color = "#c8f560", colorRgb = "200, 245, 96", aspectY = 0.58,
+            })
+            if audioMod and audioMod.play then audioMod.play("acid", 0.80, { pitch = 0.88 }) end
+          end
+        }
+      end
+      if not stealthed then
+        local ldx, ldy = player.x - lx, player.y - ly
+        if ldx * ldx + ldy * ldy <= (104 + (player.radius or 14))^2 then
+          bossHazards.applyBossPatternDamage(world, player, floor(baseDmg * 0.84 + 0.5), e, {
+            source = "DESERT_CATACLYSM_LEAP", bossIFrames = 26, knockback = 36, audioMod = audioMod, cam = cam, shake = 15
+          }, combat)
+        end
+      end
+    end
+
+    if e.actionTimer <= 0 then
+      e.x, e.y = e.leapLandX, e.leapLandY
+      e.desertCataclysm = nil
+      e.isCataclysmActive = false
+      e.craterA.targetOpen = 0.0
+      e.craterB.targetOpen = 0.0
+      M.seedBodyBehindHead(e, 14)
+      enterStateStaggered(e, 210)
+    end
+
   elseif st == "STAGGERED_EXPOSED" then
     e.actionTimer = e.actionTimer - dt60
     e.isSubmerged = false
@@ -1394,8 +2094,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     solveCrawlChain(e, dt60, 20, 0.24, 0.16, fc)
 
     e.skillCooldown = (e.skillCooldown or 40) - dt60
-    if e.skillCooldown <= 0 then
-      local sk = selectNextSkill(e, dist)
+    if e.skillCooldown <= 0 and not stealthed then
+      local sk = selectNextSkill(e, dist, world, player)
       startAttack(world, player, e, sk, bossHazards, audioMod)
     end
   end
@@ -1473,14 +2173,20 @@ function M.runUnitTest()
     b.acidStacks = 0; b.acidStackTimer = 0; b.acidBurnTimer = 0; b.fireBurnTimer = 0
     b.damageMitigation = 0; b.damageTakenMult = 1.0; b.isExposed = false
     b.isTargetable = true; b.isSubmerged = false; b.actionState = "CHASE"
+    b.quicksandMaw = nil; b.desertCataclysm = nil; b.isCataclysmActive = false
+    clearDelayedActions(b); clearCrestTrail(b)
+    if b.craterA then b.craterA.open = 0; b.craterA.targetOpen = 0 end
+    if b.craterB then b.craterB.open = 0; b.craterB.targetOpen = 0 end
     b.x, b.y = 0, 0
     for i = 1, SEG_COUNT do b.segments[i].x = 0; b.segments[i].y = 0; b.segments[i].z = 0; b.segments[i].submerged = false end
     syncBodyHitNodes(b)
     w.grid:rebuild(w.enemies)
-    p.x, p.y = 0, 0; p.critChance = 0; p.nonCritDamageMult = 1.0; p.damage = 100
+    p.x, p.y = 0, 0; p.dashDuration = 0; p.ignisDashDuration = 0; p.invisTimer = 0
+    p.critChance = 0; p.nonCritDamageMult = 1.0; p.damage = 100
     p.axeCount = 0; p.orbitals = 0; p.auraLvl = 0; p.evolvedAxe = false; p.evolvedAura = false; p.evolvedOrbitals = false
     p.weapons = {}
     w.bullets = {}; w.acidPuddles = {}; w.damageTexts = {}; w.particles = {}
+    w.bossTelegraphs = {}; w.bossShockwaves = {}; w.bossProjectiles = {}
   end
 
   -- 3A. STAFF (pierce 5)
@@ -1612,8 +2318,128 @@ function M.runUnitTest()
   stepFrames(140)
   assert(b.bileFired == 8, "ACID_BILE_BARRAGE P2 must fire 8 globs (got " .. tostring(b.bileFired) .. ")")
 
-  -- 5. 2400-frame autonomous sim: zero NaNs & healthy targetable uptime (50%..88%)
-  b.actionState = "CHASE"; b.skillCooldown = 10; b.consecutiveSubmerged = 0; p.x, p.y = 240, 0
+  -- 5. Phase 4B: QUICKSAND_MAW (pull + dash/stealth immunity + 8% break -> 150f stagger + un-broken r=95 bite)
+  local devTools = require("src.systems.devTools")
+  local waves = require("src.systems.waves")
+  resetCluster(); b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false
+  p.x, p.y = -180, 0
+  startAttack(w, p, b, "QUICKSAND_MAW", bossHazards, nil)
+  stepFrames(25)
+  assert(b.actionState == "QUICKSAND_MAW" and b.quicksandMaw and b.quicksandMaw.active, "QUICKSAND_MAW must be active")
+  local pxBeforePull = p.x
+  stepFrames(15)
+  assert(p.x > pxBeforePull + 8, "QUICKSAND_MAW must pull visible player inward")
+  -- Immunity while dashing
+  p.x, p.y = -180, 0; p.dashDuration = 20
+  stepFrames(5)
+  assert(p.x == -180, "QUICKSAND_MAW must respect hero dash immunity (px=" .. tostring(p.x) .. " state=" .. tostring(b.actionState) .. " cat=" .. tostring(b.desertCataclysm ~= nil) .. ")")
+  p.dashDuration = 0
+  -- Immunity while Kael invisible
+  p.characterKey = "ROGUE"; p.invisTimer = 90; p.x, p.y = -180, 0
+  stepFrames(5)
+  assert(p.x == -180, "QUICKSAND_MAW must respect Kael invisibility")
+  p.characterKey = "KNIGHT"; p.invisTimer = 0
+  -- Break posture at 8% maxHp (4960) via bodyHitNode -> 150f STAGGERED_EXPOSED
+  combat.applyEnemyDamage(w, p, b.bodyHitNodes[1], 5000, 0, 1, 0, false, nil, "TEST")
+  stepFrames(1)
+  assert(b.actionState == "STAGGERED_EXPOSED" and b.actionTimer == 150 and abs(b.damageTakenMult - 1.35) < 1e-3 and b.quicksandMaw == nil,
+    "QUICKSAND_MAW 8% HP break must trigger 150f STAGGERED_EXPOSED")
+  -- Unbroken QUICKSAND_MAW ends in central r=95 bite
+  resetCluster(); p.x, p.y = -60, 0; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
+  startAttack(w, p, b, "QUICKSAND_MAW", bossHazards, nil)
+  stepFrames(215)
+  assert(b.quicksandMaw == nil and p.hp < p.maxHp, "Unbroken QUICKSAND_MAW must land r=95 bite")
+  p.iFrames = 999999; p.bossIFrames = 999999
+
+  -- 6. Phase 4B: BROOD_SPAWN (cap 3, xp=0, hpMult=0.45, zero drops, Kael stealth suppression)
+  resetCluster(); b.phase = 1; b.morphProgress = 0; b.broodCooldown = 0; p.x, p.y = 220, 0
+  startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
+  stepFrames(46)
+  local broodList = {}
+  for i = 1, #w.enemies do
+    local en = w.enemies[i]
+    if en and en.isApophisBrood and not en.dead then broodList[#broodList + 1] = en end
+  end
+  assert(#broodList >= 2 and #broodList <= 3, "BROOD_SPAWN must summon 2-3 juveniles (got " .. tostring(#broodList) .. ")")
+  assert(broodList[1].baseType == "STALKER" and broodList[1].xp == 0, "Brood must be STALKER with xp=0")
+  -- Repeated spawn respects cap 3
+  b.actionState = "CHASE"; b.broodCooldown = 0
+  startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
+  stepFrames(46)
+  assert(countActiveBrood(w) <= 3, "BROOD_SPAWN must respect max 3 live juveniles")
+  -- Killing brood produces 0 gems/drops
+  w.gems = {}; w.drops = {}
+  enemyLifecycle.onEnemyDeath(w, p, broodList[1], nil, { ENEMIES = { enemies = {}, miniBosses = {} }, SQUADS = {} }, mockCam)
+  broodList[1].dead = true
+  assert(#w.gems == 0 and #w.drops == 0, "Killing Apophis brood must drop 0 gems/gold/HP")
+  -- Clear brood and verify Kael stealth spawns 0 juveniles
+  for i = 1, #w.enemies do if w.enemies[i] and w.enemies[i].isApophisBrood then w.enemies[i].dead = true; w.enemies[i].hp = 0 end end
+  b.actionState = "CHASE"; b.broodCooldown = 0
+  p.characterKey = "ROGUE"; p.invisTimer = 90
+  startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
+  stepFrames(46)
+  assert(countActiveBrood(w) == 0, "BROOD_SPAWN must not summon while Kael is invisible")
+  p.characterKey = "KNIGHT"; p.invisTimer = 0
+
+  -- 7. Phase 4B: Kael stealth prevents BREACH_WINDUP tracking during p < 0.52
+  resetCluster(); p.x, p.y = 180, 0
+  startAttack(w, p, b, "AMBUSH_BREACH", bossHazards, nil)
+  stepFrames(4)
+  b.actionState = "BREACH_WINDUP"; b.actionTimer = 46; b.maxActionTimer = 46
+  b.breachX, b.breachY = 120, 40; b.breachLocked = false
+  p.characterKey = "ROGUE"; p.invisTimer = 90; p.x, p.y = 420, -260
+  stepFrames(12)
+  assert(b.breachX == 120 and b.breachY == 40, "BREACH_WINDUP must not track invisible Kael")
+  p.characterKey = "KNIGHT"; p.invisTimer = 0
+
+  -- 8. Phase 4B: DESERT_CATACLYSM (P2 climax: ring -> 3 breaches -> center leap with shadow -> 210f stagger)
+  resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  b.cataclysmCooldown = 0; p.x, p.y = 160, 0
+  startAttack(w, p, b, "DESERT_CATACLYSM", bossHazards, nil)
+  assert(b.desertCataclysm and b.desertCataclysm.active and b.cataclysmCooldown >= 850, "DESERT_CATACLYSM must start with long cooldown")
+  local sawCatLeapShadow, sawCatStagger = false, false
+  for _ = 1, 360 do
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+    if b.actionState == "CATACLYSM_LEAP" and shadowSystem.isBossShadowActive(w) == true then
+      sawCatLeapShadow = true
+    end
+    if b.actionState == "STAGGERED_EXPOSED" and b.actionTimer >= 209 and abs(b.damageTakenMult - 1.35) < 1e-3 and b.desertCataclysm == nil then
+      sawCatStagger = true; break
+    end
+  end
+  assert(sawCatLeapShadow, "CATACLYSM_LEAP must cast dynamic shadow")
+  assert(sawCatStagger, "DESERT_CATACLYSM must end in 210f STAGGERED_EXPOSED (+35%) and clear ring")
+
+  -- 9. Phase 4B: devTools 1-hit bossId == 5
+  local wasOneHit = devTools.isOneHitBossPhase()
+  if not wasOneHit then devTools.toggleOneHitBossPhase(nil) end
+  b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.hp = b.maxHp; b.actionState = "CHASE"
+  assert(b.hp - devTools.getBossPhaseDefeatDamage(b, 10) == max(1, floor(b.maxHp * 0.48)), "devTools Boss 5 P1 target must be 48% HP")
+  b.actionState = "SPAWN_INTRO"
+  assert(devTools.getBossPhaseDefeatDamage(b, 10) == 10, "devTools must protect Boss 5 SPAWN_INTRO")
+  b.actionState = "PHASE_TRANSITION"
+  assert(devTools.getBossPhaseDefeatDamage(b, 10) == 10, "devTools must protect Boss 5 PHASE_TRANSITION")
+  b.actionState = "DEATH_COLLAPSE"
+  assert(devTools.getBossPhaseDefeatDamage(b, 10) == 10, "devTools must protect Boss 5 DEATH_COLLAPSE")
+  b.actionState = "CHASE"; b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true
+  assert(devTools.getBossPhaseDefeatDamage(b, 10) == b.hp, "devTools Boss 5 P2 must be lethal")
+  if not wasOneHit then devTools.toggleOneHitBossPhase(nil) end
+
+  -- 10. Phase 4B: 5-boss campaign queue sequence (1 -> 5 -> 2 -> 3 -> 4)
+  assert(waves.getTotalBossCount() == 5, "BOSS_QUEUE must have 5 active bosses")
+  local expIds = { 1, 5, 2, 3, 4 }
+  local expTimes = { 65, 140, 220, 300, 385 }
+  for i = 1, 5 do
+    assert(waves.BOSS_QUEUE[i].id == expIds[i] and waves.BOSS_QUEUE[i].time == expTimes[i], "BOSS_QUEUE slot #" .. i .. " mismatch")
+  end
+  assert(waves.BOSS_QUEUE[2].theme == "SANDWORM", "Slot #2 must use SANDWORM theme")
+
+  -- 11. 2400-frame autonomous sim (P2, all 7 skills): zero NaNs & healthy targetable uptime (48%..88%)
+  resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  b.actionState = "CHASE"; b.skillCooldown = 10; b.consecutiveSubmerged = 0
+  b.quicksandCooldown = 60; b.broodCooldown = 90; b.cataclysmCooldown = 120
+  p.x, p.y = 240, 0
   local targetableFrames = 0
   for f = 1, 2400 do
     p.x = cos(f * 0.025) * 260
@@ -1624,18 +2450,41 @@ function M.runUnitTest()
     if b.isTargetable then targetableFrames = targetableFrames + 1 end
   end
   local uptime = targetableFrames / 2400
-  assert(uptime >= 0.50 and uptime <= 0.88, "Targetable uptime out of expected window: " .. tostring(uptime))
+  assert(uptime >= 0.48 and uptime <= 0.88, "Targetable uptime out of expected window: " .. tostring(uptime))
 
-  -- 6. Cleanup bodyHitNodes on boss death via enemyLifecycle.updateAll
+  -- 12. Phase 4B: DEATH_COLLAPSE (105f) + cleanupBoss5Entities + chest spawn via waves.update
   local savedNodes = {}
   for i = 1, #b.bodyHitNodes do savedNodes[i] = b.bodyHitNodes[i] end
-  b.hp = 0
+  b.quicksandMaw = { active = true, x = 0, y = 0, radius = 250 }
+  b.desertCataclysm = { active = true, cx = 0, cy = 0, radius = 400 }
+  bossHazards.addTelegraph(w, { type = "SAND_BOIL_BREACH", x = 0, y = 0, radius = 86, timer = 30, maxTimer = 46, boss = b })
+  local mockBrood = { id = 888888, baseType = "STALKER", type = "STALKER", x = 90, y = 0, hp = 120, maxHp = 120, radius = 14, isApophisBrood = true, dead = false }
+  w.enemies[#w.enemies + 1] = mockBrood
+  w.bossMode = true; w.currentBoss = b; w.chests = {}; w.bossesDefeatedThisRun = {}
+  b.actionState = "CHASE"; b.isTargetable = true; b.isSubmerged = false; b.hp = 50
+  local onKilledCalled = false
+  combat.applyEnemyDamage(w, p, b, 500, 0, 1, 0, false, nil, "TEST", function() onKilledCalled = true end)
+  assert(b.hp == 0 and b.dead == false and not onKilledCalled, "Fatal hit on Apophis must keep dead=false for DEATH_COLLAPSE")
   local mockWorldMod = { ENEMIES = { enemies = {}, miniBosses = {} }, SQUADS = {} }
   enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam)
+  assert(b.actionState == "DEATH_COLLAPSE" and b.isTargetable == false and b.dead == false, "Must enter DEATH_COLLAPSE on next tick")
+  assert(b.quicksandMaw == nil and b.desertCataclysm == nil, "DEATH_COLLAPSE must clear quicksandMaw and desertCataclysm")
+  assert(mockBrood.dead == true, "DEATH_COLLAPSE must kill Apophis brood")
   for i = 1, #savedNodes do
-    assert(savedNodes[i].dead == true and savedNodes[i].isTargetable == false, "bodyHitNode not cleaned up on boss death")
+    assert(savedNodes[i].dead == true and savedNodes[i].isTargetable == false, "bodyHitNode not cleaned up on DEATH_COLLAPSE")
   end
+  for i = 1, #w.bossTelegraphs do assert(w.bossTelegraphs[i].boss ~= b, "Boss 5 telegraphs must be cleared on DEATH_COLLAPSE") end
+  local stillInWorld = false
+  for i = 1, #w.enemies do if w.enemies[i] == b then stillInWorld = true end end
+  assert(stillInWorld, "Apophis must stay in world.enemies during DEATH_COLLAPSE")
+  for _ = 1, 50 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
+  assert(b.dead == false and b.deathProgress > 0.35 and b.deathProgress < 0.75, "Mid-collapse progress expected")
+  for _ = 1, 60 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
+  assert(b.dead == true and b.actionState == "DEAD", "Apophis must finish DEATH_COLLAPSE at 105f")
   assert(#w.enemies == 0, "world.enemies must be empty after Apophis death (got " .. tostring(#w.enemies) .. ")")
+  assert(w.bossesDefeatedThisRun[5] == true, "bossesDefeatedThisRun[5] must be recorded")
+  waves.update(w, mockWorldMod, spawner, p, 1.0, nil, mockCam)
+  assert(w.bossMode == false and w.waitingForBossChest == true and #w.chests >= 1, "waves.update must spawn Boss chest after Apophis death")
 
   playerMod.reset("KNIGHT")
   return true
