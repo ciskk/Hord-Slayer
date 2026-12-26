@@ -66,6 +66,7 @@ local BOSS_LIGHTS = {
   [2] = { 1.00, 0.80, 0.56, 255, 0.44 },
   [3] = { 0.26, 0.90, 0.96, 285, 0.72 },
   [4] = { 0.44, 0.76, 1.00, 320, 0.80 },
+  [5] = { 0.96, 0.76, 0.40, 275, 0.48 },
 }
 
 local compShader = nil
@@ -429,6 +430,70 @@ function M.getBoss2IntroLightParams(boss)
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 end
 
+-- Zero-GC dynamic light envelope synchronized to Boss 5 (Apófis) 4-act sand breach SPAWN_INTRO
+function M.getBoss5IntroLightParams(boss)
+  local bl = BOSS_LIGHTS[5]
+  local bx = (boss and boss.x) or 0
+  local by = (boss and boss.y) or 0
+  local introMax = max(1, (boss and boss.introDuration) or 360)
+  local p = clamp01(1 - (((boss and boss.introTimer) or 0) / introMax))
+
+  local ly, rad, r, g, b, intensity
+  local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
+
+  if p < 0.25 then
+    -- Act 1: subterranean amber tremor converging at crater mouth
+    local u = seg(p, 0.00, 0.25)
+    ly = by + 58
+    rad = lerp(105, 185, u)
+    r, g, b = 0.98, lerp(0.60, 0.70, u), lerp(0.24, 0.32, u)
+    intensity = lerp(0.16, 0.42, u)
+  elseif p < 0.56 then
+    -- Act 2: explosive vertical drill breach rising from crater
+    local u = seg(p, 0.25, 0.56)
+    local burst = (p <= 0.35) and sin(seg(p, 0.25, 0.35) * PI) or 0
+    ly = by + lerp(58, -28, smoothstep(u))
+    rad = lerp(185, 290, u) + 46 * burst
+    r = 1.00
+    g = min(1.0, lerp(0.70, 0.80, u) + 0.12 * burst)
+    b = min(1.0, lerp(0.32, 0.44, u) + 0.10 * burst)
+    intensity = min(0.84, lerp(0.42, 0.62, u) + 0.26 * burst)
+    auxX, auxY = bx, by + 58
+    auxRad = 150
+    auxR, auxG, auxB = 0.92, 0.56, 0.22
+    auxInt = 0.28
+  elseif p < 0.84 then
+    -- Act 3: anticipation recoil -> 4-jaw star roar peak
+    local rPeak = (p >= 0.64 and p <= 0.80) and sin(seg(p, 0.64, 0.80) * PI) or 0
+    local u = seg(p, 0.56, 0.84)
+    ly = by + lerp(-28, -16, smoothstep(u))
+    rad = lerp(290, 300, u) + 75 * rPeak
+    r = lerp(1.00, 0.98, u)
+    g = min(1.0, lerp(0.80, 0.78, u) + 0.10 * rPeak)
+    b = min(1.0, lerp(0.44, 0.42, u) + 0.12 * rPeak)
+    intensity = min(0.86, lerp(0.62, 0.58, u) + 0.28 * rPeak)
+    auxX, auxY = bx, by + 58
+    auxRad = lerp(150, 120, u)
+    auxR, auxG, auxB = 0.94, 0.58, 0.24
+    auxInt = lerp(0.28, 0.14, u)
+  else
+    -- Act 4: smooth convergence straight to BOSS_LIGHTS[5]
+    local ez = smoothstep(seg(p, 0.84, 1.00))
+    ly = by + lerp(-16, 0, ez)
+    rad = lerp(300, bl[4], ez)
+    r = lerp(0.98, bl[1], ez)
+    g = lerp(0.78, bl[2], ez)
+    b = lerp(0.42, bl[3], ez)
+    intensity = lerp(0.58, bl[5], ez)
+    auxX, auxY = bx, by + 58
+    auxRad = 120
+    auxR, auxG, auxB = 0.94, 0.58, 0.24
+    auxInt = lerp(0.14, 0.0, ez)
+  end
+
+  return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
+end
+
 function M.getActiveLightingParams()
   local prevTheme, curTheme, prog = environment.getTransitionState()
   local pA = BIOME_PROFILES[prevTheme] or BIOME_PROFILES.CEMETERY
@@ -614,9 +679,13 @@ local function collectLights(world, player, cam, fc)
       end
     end
     local bp = 1.0 + sin(fc * 0.09) * 0.08
-    pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
-    if auxInt > 0.01 then
-      pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt)
+    if bid ~= 5 then
+      pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
+      if auxInt > 0.01 then
+        pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt)
+      end
+    elseif boss.actionState ~= "SPAWN_INTRO" and not boss.isSubmerged and boss.actionState ~= "SUBTERRANEAN" and boss.actionState ~= "BURROW_CHASE" and boss.actionState ~= "BREACH_WINDUP" and not boss.isExposed and boss.actionState ~= "STAGGERED_EXPOSED" and (boss.morphProgress or 0) <= 0.15 and boss.phase ~= 2 and not boss.isEnraged then
+      pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
     end
     if bid == 2 then
       local pillars = boss.pillars
@@ -647,6 +716,32 @@ local function collectLights(world, player, cam, fc)
     end
     if bid == 4 then
       pushLight(boss.x, boss.y, 175 * bp, 0.92, 0.32, 0.76, 0.36)
+    elseif bid == 5 then
+      local bSt = boss.actionState
+      local m = clamp01(boss.morphProgress or ((boss.phase == 2) and 1.0 or 0.0))
+      if bSt == "SPAWN_INTRO" then
+        bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss5IntroLightParams(boss)
+        pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
+        if auxInt > 0.01 then pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt) end
+      elseif boss.isSubmerged or bSt == "SUBTERRANEAN" or bSt == "BURROW_CHASE" or bSt == "BREACH_WINDUP" then
+        if m > 0.25 or boss.phase == 2 or boss.isEnraged then
+          pushLight(boss.x, boss.y, 175 * bp, 0.72, 0.92, 0.32, 0.38)
+        else
+          pushLight(boss.x, boss.y, 150 * bp, 0.96, 0.68, 0.30, 0.24)
+        end
+      elseif boss.isExposed or bSt == "STAGGERED_EXPOSED" then
+        pushLight(boss.x, boss.y, 260 * bp, 1.00, 0.86, 0.46, 0.56)
+      elseif m > 0.15 or boss.phase == 2 or boss.isEnraged then
+        local mt = clamp01(m > 0.15 and m or 1.0)
+        local r2 = lerp(bl[1], 0.78, mt)
+        local g2 = lerp(bl[2], 0.96, mt)
+        local b2 = lerp(bl[3], 0.38, mt)
+        pushLight(boss.x, boss.y, lerp(bl[4], 310, mt) * bp, r2, g2, b2, lerp(bl[5], 0.64, mt))
+        local segs = boss.segments
+        if segs and segs[9] and not segs[9].submerged then
+          pushLight(segs[9].x, segs[9].y - (segs[9].z or 0), 150, 0.72, 0.96, 0.34, 0.26 * mt)
+        end
+      end
     end
   end
 
@@ -1043,6 +1138,25 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
     assert(lastLightCount >= 3, "Expected >=3 lights in ABYSS boss fight, got " .. tostring(lastLightCount))
     postfx.endWorldCaptureAndDraw(640, 360, "pause")
     assert(lg.getShader() == nil and math.abs(vg.getAlpha() - 1) < 1e-4, "State leak after ABYSS stasis blur")
+
+    -- Case 3: SANDWORM + Boss 5 (Apófis) SPAWN_INTRO convergence, Phase 2 & Submerged
+    local _, _, radE, rE, gE, bE, intE, _, _, _, _, _, _, auxIE = M.getBoss5IntroLightParams({ bossId = 5, x = 0, y = 0, introTimer = 0, introDuration = 360 })
+    local bl5 = BOSS_LIGHTS[5]
+    assert(math.abs(radE - bl5[4]) < 1e-3 and math.abs(rE - bl5[1]) < 1e-3 and math.abs(gE - bl5[2]) < 1e-3 and math.abs(bE - bl5[3]) < 1e-3 and math.abs(intE - bl5[5]) < 1e-3 and auxIE == 0, "Boss 5 intro light must converge to BOSS_LIGHTS[5]")
+    local w5 = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+    w5.currentBoss = { bossId = 5, x = 40, y = 0, hp = 62000, maxHp = 62000, phase = 2, morphProgress = 1.0, actionState = "CHASE" }
+    environment.setThemeImmediate("SANDWORM")
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for SANDWORM")
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 90) == true, "SANDWORM Boss 5 P2 lighting pass must execute")
+    assert(lastLightCount >= 2, "Expected >=2 lights for Boss 5 P2, got " .. tostring(lastLightCount))
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+    w5.currentBoss.actionState = "SUBTERRANEAN"; w5.currentBoss.isSubmerged = true
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for SANDWORM submerged")
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 95) == true, "SANDWORM Boss 5 submerged lighting pass must execute")
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+    assert(lg.getShader() == nil, "Shader leak after SANDWORM lighting pass")
   end)
   lg.setShader()
   lg.setBlendMode("alpha", "alphamultiply")

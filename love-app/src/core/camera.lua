@@ -209,6 +209,7 @@ end
 local abyssSovereignIntroDeath = require("src.render.bosses.abyssSovereignIntroDeath")
 local abyssalMonolithIntro = require("src.render.bosses.abyssalMonolithIntro")
 local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
+local apophisIntro = require("src.render.bosses.apophisIntro")
 
 -- Smooth boss SPAWN_INTRO / DEATH_COLLAPSE camera framing + graceful ease-back to player
 function cam.updateBossChoreography(dt60, world, player, qaScene)
@@ -267,6 +268,11 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
       focusY = fY
     elseif boss.bossId == 2 and st == "SPAWN_INTRO" then
       local fZoom, fX, fY = abyssalMonolithIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+      targetZoom = fZoom
+      focusX = fX
+      focusY = fY
+    elseif boss.bossId == 5 and st == "SPAWN_INTRO" then
+      local fZoom, fX, fY = apophisIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
       targetZoom = fZoom
       focusX = fX
       focusY = fY

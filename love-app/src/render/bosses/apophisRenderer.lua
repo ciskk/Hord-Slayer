@@ -6,7 +6,10 @@
 
 local vg = require("src.render.vg")
 local deathAnimation = require("src.render.deathAnimation")
+local graphicsQuality = require("src.core.graphicsQuality")
+local worldPipeline = require("src.render.worldPipeline")
 local mats = require("src.render.bosses.apophisMaterials")
+local apophisIntro = require("src.render.bosses.apophisIntro")
 
 local M = {}
 
@@ -840,7 +843,7 @@ local function drawEmbeddedLance(r, def, fc, hitFlash)
   vg.pop()
 end
 
-local function drawBodySegment(s, i, m, fc, hitFlash, isExposed)
+local function drawBodySegment(s, i, m, fc, hitFlash, isExposed, flipY)
   local r = s.radius
   -- Scale axial width dynamically to actual distance so overlapping scutes NEVER detach!
   local hw = max(s.spacing * 0.62, (s.segDist or 18) * 0.68)
@@ -849,6 +852,7 @@ local function drawBodySegment(s, i, m, fc, hitFlash, isExposed)
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(s.angle)
+  if (flipY or 1) < 0 then vg.scale(1, -1) end
 
   -- 1. Phase 2 sculpted chitinous scale-plate + acid-gold vertebra + sickle dorsal spine
   if m > 0.08 then
@@ -1322,10 +1326,11 @@ local function drawPhase2Head(r, jawOpen, m, fc, hitFlash)
   vg.pop()
 end
 
-local function drawHead(s, m, jawOpen, fc, hitFlash, isExposed)
+local function drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY)
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(s.angle)
+  if (flipY or 1) < 0 then vg.scale(1, -1) end
 
   if m > 0.12 then drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash) end
   if m < 0.94 then drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash) end
@@ -1345,12 +1350,13 @@ end
 -- ============================================================================
 -- 10. Tail: Phase 1 Blunt Armored Cone <-> Phase 2 Bifid Venom Stinger
 -- ============================================================================
-local function drawTail(s, m, fc, hitFlash)
+local function drawTail(s, m, fc, hitFlash, flipY)
   local r = s.radius
   local pulse = 0.72 + 0.28 * sin(fc * 0.20)
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(atan2(-s.ty, -s.tx))
+  if (-(flipY or 1)) < 0 then vg.scale(1, -1) end
 
   if m > 0.08 then
     local ext = smoothstep((m - 0.08) / 0.84)
@@ -1457,9 +1463,10 @@ end
 -- ============================================================================
 -- 12. Complete Worm Body Pass (Tail -> Head overlap + Continuous Core Sleeve)
 -- ============================================================================
-local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg)
+local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign)
   local dp = clamp01(deathProg or 0)
   local showP2 = (m > 0.05)
+  local flipY = ((faceSign or 1) < 0) and -1 or 1
 
   -- 1. Continuous muscular/chitin sleeve bridging every segment pair
   drawContinuousBodyCore(segs, m, hitFlash, dp)
@@ -1483,11 +1490,11 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
       local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
       if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
       if i == SEG_COUNT then
-        drawTail(s, m, fc, hitFlash)
+        drawTail(s, m, fc, hitFlash, flipY)
       elseif i == 1 then
-        drawHead(s, m, jawOpen, fc, hitFlash, isExposed)
+        drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY)
       else
-        drawBodySegment(s, i, m, fc, hitFlash, isExposed)
+        drawBodySegment(s, i, m, fc, hitFlash, isExposed, flipY)
       end
       if fade < 0.999 then vg.pop() end
     end
@@ -1495,6 +1502,113 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
 
   -- 4. Flying Ecdysis carapace splinters flung outward around the monster
   drawEcdiseShards(segs, m, fc)
+end
+
+-- Helper deciding whether inline ground shadows run (suppressed when High silhouette pass owns shadows)
+local function allowInlineShadow(e, world)
+  if e and e.drawShadows == false then return false end
+  if world ~= nil then
+    if not graphicsQuality.isMobShadowsEnabled() then return false end
+    if graphicsQuality.getShadowMode() == "silhouette" and worldPipeline.hasGroundShadowsPass() then
+      return false
+    end
+  end
+  return true
+end
+
+-- Expose shared parts to apophisIntro.lua (zero cyclic require)
+M.BODY_PARTS = {
+  buildPoseChain = M.buildPoseChain,
+  recomputeProjectedChain = recomputeProjectedChain,
+  drawCraterBack = M.drawCraterBack,
+  drawCraterFront = M.drawCraterFront,
+  drawSubterraneanCrest = M.drawSubterraneanCrest,
+  drawGroundShadows = M.drawGroundShadows,
+  prepareCraterSlot = prepareCraterSlot,
+  makeCraterClipMaskFn = makeCraterClipMaskFn,
+  drawWormBody = drawWormBody,
+  allowInlineShadow = function(e)
+    return allowInlineShadow(e, e and e._renderWorld or nil)
+  end,
+}
+apophisIntro.bindParts(M.BODY_PARTS)
+
+-- Zero-GC continuous dynamic shadow ribbon for shadowSystem.lua (High quality shadowMapCanvas)
+local SIL_GX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local SIL_GY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local SIL_RX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local SIL_RY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local SIL_A  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local SIL_VIS = { false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false }
+local SIL_QUAD = { 0, 0, 0, 0, 0, 0, 0, 0 }
+
+function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
+  if not boss then return end
+  local segs = boss.segments
+  if not segs or #segs < SEG_COUNT then
+    segs = M.buildPoseChain(SCRATCH.segs, boss.poseKind or "coil_s", {
+      x = boss.x or 0, y = boss.y or 0, facing = boss.facing or 1, phase = 0,
+    })
+  end
+  local m = clamp01(boss.morphProgress or ((boss.phase == 2) and 1.0 or 0.0))
+  local sk = skewX or 0.88
+  local fy = flatY or 0.30
+  local mAlpha = mobAlpha or 1.0
+  local lg = love.graphics
+  local anyVisible = false
+
+  for i = 1, SEG_COUNT do
+    local s = segs[i]
+    local z = s.z or 0
+    if (not s.submerged) and z >= -6 then
+      local elev = max(0, z)
+      local sc = max(0.56, 1.0 - elev / 280)
+      local rx = (s.radius or 24) * sc
+      if m > 0.15 and i >= 2 and i <= 5 then
+        rx = rx * lerp(1.0, HOOD_MULT[i] or 1.0, m * 0.58)
+      end
+      SIL_GX[i] = s.x + elev * sk * 0.72
+      SIL_GY[i] = s.y + elev * fy * 0.72 + (s.radius or 24) * 0.25
+      SIL_RX[i] = rx
+      SIL_RY[i] = rx * max(0.36, fy * 1.45)
+      SIL_A[i]  = max(0.36, 1.0 - elev / 250) * mAlpha
+      SIL_VIS[i] = true
+      anyVisible = true
+    else
+      SIL_VIS[i] = false
+    end
+  end
+  if not anyVisible then return end
+
+  -- Continuous connecting quads between visible consecutive segments (zero gaps during leap/coil)
+  for i = SEG_COUNT, 2, -1 do
+    if SIL_VIS[i] and SIL_VIS[i - 1] then
+      local x0, y0, r0 = SIL_GX[i], SIL_GY[i], SIL_RX[i]
+      local x1, y1, r1 = SIL_GX[i - 1], SIL_GY[i - 1], SIL_RX[i - 1]
+      local dx, dy = x1 - x0, y1 - y0
+      local dlen = sqrt(dx * dx + dy * dy)
+      if dlen > 0.5 then
+        local px, py = -dy / dlen, dx / dlen
+        local a0 = SIL_A[i]
+        local a1 = SIL_A[i - 1]
+        SIL_QUAD[1], SIL_QUAD[2] = x0 + px * r0, y0 + py * r0 * 0.55
+        SIL_QUAD[3], SIL_QUAD[4] = x1 + px * r1, y1 + py * r1 * 0.55
+        SIL_QUAD[5], SIL_QUAD[6] = x1 - px * r1, y1 - py * r1 * 0.55
+        SIL_QUAD[7], SIL_QUAD[8] = x0 - px * r0, y0 - py * r0 * 0.55
+        lg.setColor(1, 1, 1, (a0 + a1) * 0.5 * 0.72)
+        lg.polygon("fill", SIL_QUAD)
+      end
+    end
+  end
+
+  -- Soft rounded body segment disks (solid white mask; shadowMapCanvas fuses overlap without darkening)
+  for i = SEG_COUNT, 1, -1 do
+    if SIL_VIS[i] then
+      lg.setColor(1, 1, 1, SIL_A[i] * 0.78)
+      lg.ellipse("fill", SIL_GX[i], SIL_GY[i], SIL_RX[i] * 1.12, SIL_RY[i], 14)
+    end
+  end
+  lg.setColor(1, 1, 1, 1)
 end
 
 -- ============================================================================
@@ -1506,18 +1620,34 @@ function M.draw(e, frameCount, world)
   if mobAlpha <= 0.005 then return end
 
   local fc = frameCount or 0
+  if e.actionState == "SPAWN_INTRO" then
+    vg.push()
+    vg.setIdentity()
+    vg.setAlpha(mobAlpha)
+    vg.setLineCap("round")
+    vg.setLineJoin("round")
+    local prevW = e._renderWorld
+    e._renderWorld = world
+    apophisIntro.draw(e, fc)
+    e._renderWorld = prevW
+    vg.pop()
+    love.graphics.setColor(1, 1, 1, 1)
+    return
+  end
+
   local m = clamp01(e.morphProgress or ((e.phase == 2) and 1.0 or 0.0))
   local jawOpen = (e.jawOpen ~= nil) and e.jawOpen or ((m >= 0.5) and 0.60 or 0.72)
   local hitFlash = (e.hitFlash or 0) > 0
   local isExposed = (not not e.isExposed) or (e.actionState == "STAGGERED_EXPOSED")
   local deathProg = (e.actionState == "DEATH_COLLAPSE") and clamp01(e.deathProgress or 0) or 0
+  local faceSign = (e.facing == -1) and -1 or 1
 
   local segs = e.segments
   if not segs or #segs < SEG_COUNT then
     segs = M.buildPoseChain(SCRATCH.segs, e.poseKind or "coil_s", {
       x = e.x or 0,
       y = e.y or 0,
-      facing = e.facing or 1,
+      facing = faceSign,
       phase = fc * 0.05,
     })
   else
@@ -1545,7 +1675,7 @@ function M.draw(e, frameCount, world)
   vg.setLineCap("round")
   vg.setLineJoin("round")
 
-  if e.drawShadows ~= false then
+  if allowInlineShadow(e, world) then
     M.drawGroundShadows(segs, m, false)
   end
   if e.actionState == "SUBTERRANEAN" then
@@ -1563,7 +1693,7 @@ function M.draw(e, frameCount, world)
   end
 
   local function renderWorm()
-    drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg)
+    drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign)
   end
 
   if cCount == 2 then

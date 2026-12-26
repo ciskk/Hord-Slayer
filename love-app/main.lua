@@ -5589,6 +5589,32 @@ local function runUnitAssertions()
     end
     aRen.draw({ bossId = 5, x = 0, y = 0, actionState = "DEATH_COLLAPSE", deathProgress = 0.45, morphProgress = 1.0 }, 45, nil)
 
+    -- Phase 3B: 4-act SPAWN_INTRO sweep (facing 1 & -1), camera framing, lighting convergence & shadow active rules
+    local aIntro = require("src.render.bosses.apophisIntro")
+    local lsMod = require("src.render.lightingSystem")
+    local ssMod = require("src.render.shadowSystem")
+    for _, pr in ipairs({ 0.0, 0.10, 0.22, 0.33, 0.49, 0.61, 0.73, 0.90, 0.99, 1.0 }) do
+      local actIdx = aIntro.getActInfo(pr)
+      assert(actIdx >= 1 and actIdx <= 4, "valid act index")
+      for _, fSign in ipairs({ 1, -1 }) do
+        aRen.draw({ bossId = 5, x = 0, y = 0, facing = fSign, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * (1 - pr) }, 45, nil)
+      end
+      local zD = aIntro.getIntroFraming({ bossId = 5, x = 0, y = 0, introDuration = 360, introTimer = 360 * (1 - pr) }, 1.25, 1280, 720)
+      local zM = aIntro.getIntroFraming({ bossId = 5, x = 0, y = 0, introDuration = 360, introTimer = 360 * (1 - pr) }, 0.80, 390, 844)
+      assert(zD >= 0.4 and zM >= 0.4, "valid intro camera zoom")
+      local _, _, lRad, lR, lG, lB, lInt = lsMod.getBoss5IntroLightParams({ bossId = 5, x = 0, y = 0, introDuration = 360, introTimer = 360 * (1 - pr) })
+      assert(lRad > 0 and lR >= 0 and lG >= 0 and lB >= 0 and lInt >= 0, "valid intro light params")
+    end
+    local prevPanX, prevPanY, prevZoom = cam.cinematic.panX, cam.cinematic.panY, cam.zoom
+    local prevIsCine, prevRet, prevLb = cam.cinematic.isCinematic, cam.cinematic.returningToPlayer, cam.cinematic.letterboxProgress
+    local mockBossW = { currentBoss = { bossId = 5, x = 120, y = -30, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 180 } }
+    cam.updateBossChoreography(1.0, mockBossW, { x = 0, y = 0 }, nil)
+    assert(cam.cinematic.isCinematic == true and cam.zoom >= 0.4, "camera choreography active for Boss 5 intro")
+    cam.cinematic.isCinematic = prevIsCine; cam.cinematic.returningToPlayer = prevRet; cam.cinematic.letterboxProgress = prevLb
+    cam.cinematic.panX, cam.cinematic.panY = prevPanX, prevPanY; cam.setZoom(prevZoom)
+    assert(ssMod.isBossShadowActive({ currentBoss = { bossId = 5, hp = 62000, actionState = "DUNE_LEAP", isTargetable = false } }) == true, "DUNE_LEAP casts shadow")
+    assert(ssMod.isBossShadowActive({ currentBoss = { bossId = 5, hp = 62000, actionState = "SUBTERRANEAN", isSubmerged = true } }) == false, "submerged hides shadow")
+
     local tx1, ty1 = vg.transformPoint(10, 20)
     local a1 = vg.getAlpha()
     vg.pop()
@@ -7089,6 +7115,7 @@ function love.update(dt)
       or qaScene == "boss1_intro_qa"
       or qaScene == "boss2_intro_qa"
       or qaScene == "boss5_apophis_qa"
+      or qaScene == "boss5_intro_qa"
       or qaScene == "phase_v15_boss3_qa"
       or qaScene == "phase_v16_boss4_qa"
       or qaScene == "phase_v17_cinematics_qa"
@@ -9405,6 +9432,106 @@ function love.draw()
           love.graphics.setFont(badgeFont)
           love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
           love.graphics.print(pn.lbl, bx + 9, by + 5)
+        end
+        vg.reset()
+      end
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "boss5_intro_qa" then
+      do
+        local C = theme.C
+        local aRen = require("src.render.bosses.apophisRenderer")
+        local isPortrait = (h > w)
+        local cols = isPortrait and 2 or 4
+        local rows = isPortrait and 4 or 2
+        local cellW, cellH = w / cols, h / rows
+        local cache = qa._apophis3bIntroCache
+        if not cache then
+          environment.setThemeImmediate("SANDWORM")
+          environment.clearBloodSplats()
+          cache = {
+            dummyPlayer = { x = 0, y = 0, radius = 14 },
+            fullCam = { x = -w * 0.5, y = -h * 0.5, camViewW = w, camViewH = h, viewW = w, viewH = h, baseZoom = 1, zoom = 1 },
+            panels = {
+              { col = 0, row = 0, p = 0.10, f =  1, lbl = isPortrait and "A1A ESPIRAL (0.10)" or "ATO 1A — ESPIRAL SÍSMICA (p=0.10)" },
+              { col = 1, row = 0, p = 0.22, f =  1, lbl = isPortrait and "A1B FUNIL (0.22)" or "ATO 1B — FUNIL DE COLAPSO (p=0.22)" },
+              { col = isPortrait and 0 or 2, row = isPortrait and 1 or 0, p = 0.33, f =  1, lbl = isPortrait and "A2A BROCA (0.33)" or "ATO 2A — IRRUPÇÃO BROCA (p=0.33)" },
+              { col = isPortrait and 1 or 3, row = isPortrait and 1 or 0, p = 0.49, f = -1, lbl = isPortrait and "A2B TORRE (0.49 f:-1)" or "ATO 2B — TORRE LEVIATÃ (p=0.49 f:-1)" },
+              { col = 0, row = isPortrait and 2 or 1, p = 0.61, f =  1, lbl = isPortrait and "A3A RECUO (0.61)" or "ATO 3A — RECUO PRÉ-RUGIDO (p=0.61)" },
+              { col = 1, row = isPortrait and 2 or 1, p = 0.73, f = -1, lbl = isPortrait and "A3B RUGIDO (0.73 f:-1)" or "ATO 3B — RUGIDO ESTRELA (p=0.73 f:-1)" },
+              { col = isPortrait and 0 or 2, row = isPortrait and 3 or 1, p = 0.90, f =  1, lbl = isPortrait and "A4A ENROLAR (0.90)" or "ATO 4A — ENROLAR COMBATE (p=0.90)" },
+              { col = isPortrait and 1 or 3, row = isPortrait and 3 or 1, p = 0.99, f =  1, lbl = isPortrait and "A4B CHASE (0.99)" or "ATO 4B — CONVERGÊNCIA CHASE (p=0.99)" },
+            },
+          }
+          qa._apophis3bIntroCache = cache
+        end
+
+        if (not cache.bgCanvas) or cache.bgW ~= w or cache.bgH ~= h then
+          if cache.bgCanvas then cache.bgCanvas:release() end
+          cache.bgCanvas = love.graphics.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+          cache.bgW, cache.bgH = w, h
+          cache.fullCam.x, cache.fullCam.y = -w * 0.5, -h * 0.5
+          cache.fullCam.camViewW, cache.fullCam.camViewH = w, h
+          cache.fullCam.viewW, cache.fullCam.viewH = w, h
+          local prevC = love.graphics.getCanvas()
+          love.graphics.setCanvas({ cache.bgCanvas, stencil = true })
+          love.graphics.clear(0.06, 0.04, 0.02, 1)
+          love.graphics.push()
+          love.graphics.translate(w * 0.5, h * 0.5)
+          environment.render(cache.fullCam, 45, cache.dummyPlayer, nil)
+          love.graphics.pop()
+          love.graphics.setCanvas(prevC and { prevC, stencil = true } or nil)
+        end
+
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(cache.bgCanvas, 0, 0)
+
+        local qW, qH = cellW - 4, cellH - 4
+        local baseSc = math.min(qW / 380, qH / 345)
+        for i = 1, 8 do
+          local pn = cache.panels[i]
+          local ox = pn.col * cellW + 2
+          local oy = pn.row * cellH + 2
+          love.graphics.setScissor(ox, oy, qW, qH)
+          love.graphics.push()
+          local panelSc = baseSc * ((pn.p >= 0.88) and 0.90 or ((pn.p >= 0.62 and pn.p < 0.84) and 0.90 or 0.96))
+          local yFrac = (pn.p < 0.25) and 0.50 or ((pn.p >= 0.88) and 0.58 or 0.66)
+          love.graphics.translate(ox + qW * 0.5, oy + qH * yFrac)
+          love.graphics.scale(panelSc, panelSc)
+          vg.reset()
+          aRen.draw({
+            bossId = 5, x = 0, y = 0, facing = pn.f,
+            actionState = "SPAWN_INTRO",
+            introDuration = 360,
+            introTimer = 360 * (1.0 - pn.p),
+          }, 45, nil)
+          vg.reset()
+          love.graphics.pop()
+        end
+
+        love.graphics.setScissor()
+        vg.reset()
+        love.graphics.setColor(0.06, 0.035, 0.02, 1)
+        for c = 1, cols - 1 do love.graphics.rectangle("fill", c * cellW - 2, 0, 4, h) end
+        for r = 1, rows - 1 do love.graphics.rectangle("fill", 0, r * cellH - 2, w, 4) end
+        love.graphics.rectangle("fill", 0, 0, w, 2)
+        love.graphics.rectangle("fill", 0, h - 2, w, 2)
+        love.graphics.rectangle("fill", 0, 0, 2, h)
+        love.graphics.rectangle("fill", w - 2, 0, 2, h)
+
+        local badgeFont = theme.font("cinzel", isPortrait and 7.6 or 8.8, 700)
+        for i = 1, 8 do
+          local pn = cache.panels[i]
+          local bx = pn.col * cellW + 6
+          local by = pn.row * cellH + 6
+          local bw = cellW - 12
+          vg.setFillColor(0.04, 0.03, 0.025, 0.88)
+          vg.fillRect(bx, by, bw, 20)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.90)
+          vg.setLineWidth(1.1)
+          vg.strokeRect(bx, by, bw, 20)
+          love.graphics.setFont(badgeFont)
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.printf(pn.lbl, bx + 4, by + 4.5, bw - 8, "center")
         end
         vg.reset()
       end

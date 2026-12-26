@@ -9,6 +9,7 @@ local structureRenderer = require("src.render.environment.structureRenderer")
 local hordeRenderer = require("src.render.hordeRenderer")
 local playerRenderer = require("src.render.playerRenderer")
 local bossRegistry = require("src.entities.bosses.bossRegistry")
+local apophisRenderer = require("src.render.bosses.apophisRenderer")
 local vampireGargoyleRenderer = require("src.render.bosses.vampireGargoyleRenderer")
 local magmaSlagRenderer = require("src.render.bosses.magmaSlagRenderer")
 local deathAnimation = require("src.render.deathAnimation")
@@ -172,9 +173,19 @@ local function findActiveShadowBoss(world)
   if not boss or boss.dead or (boss.hp or 0) <= 0 then return nil end
   local st = boss.actionState
   if st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE" or st == "TELEPORTING" then return nil end
+  if boss.bossId == 5 then
+    if boss.isSubmerged or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BURROW_DIVE" or st == "BREACH_WINDUP" then
+      return nil
+    end
+    return boss
+  end
   if boss.isTargetable == false then return nil end
   if boss.bossId == 4 then return nil end
   return boss
+end
+
+function M.isBossShadowActive(world)
+  return findActiveShadowBoss(world) ~= nil
 end
 
 local gargoyleShadowCtx = { fc = 0, skewX = 0.62, flatY = 0.36 }
@@ -289,7 +300,7 @@ function M.render(world, player, cam, frameCount, postfx)
 
   -- Pre-capture active procedural boss silhouette (only when alive & visible in world)
   local boss = findActiveShadowBoss(world)
-  if boss then
+  if boss and boss.bossId ~= 5 then
     local bBuf = ensureBossBuf()
     lg.push("all")
     lg.setShader()
@@ -355,14 +366,20 @@ function M.render(world, player, cam, frameCount, postfx)
   end
 
   -- 1D. Active boss silhouette
-  if boss and bossShadowBuf and mobAlpha > 0.005 then
-    silShader:send("u_alphaMin", 0.48)
-    silShader:send("u_alphaMax", 0.78)
-    local bId = boss.bossId or 1
-    local bossFootOff = (bId == 2 and 68) or (bId == 3 and 48) or (bId == 4 and 46) or 44
-    local airOff = (bId == 4 or bId == 2) and 10 or 6
-    lg.setColor(1, 1, 1, mobAlpha)
-    lg.draw(bossShadowBuf, boss.x + airOff * skewX, boss.y + bossFootOff + airOff * flatY, 0, 1.0, -flatY, 160, 168 + bossFootOff, -skewX, 0)
+  if boss and mobAlpha > 0.005 then
+    if boss.bossId == 5 then
+      lg.setShader()
+      apophisRenderer.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
+      lg.setShader(silShader)
+    elseif bossShadowBuf then
+      silShader:send("u_alphaMin", 0.48)
+      silShader:send("u_alphaMax", 0.78)
+      local bId = boss.bossId or 1
+      local bossFootOff = (bId == 2 and 68) or (bId == 3 and 48) or (bId == 4 and 46) or 44
+      local airOff = (bId == 4 or bId == 2) and 10 or 6
+      lg.setColor(1, 1, 1, mobAlpha)
+      lg.draw(bossShadowBuf, boss.x + airOff * skewX, boss.y + bossFootOff + airOff * flatY, 0, 1.0, -flatY, 160, 168 + bossFootOff, -skewX, 0)
+    end
   end
   lg.pop()
 
@@ -457,6 +474,17 @@ function M.runUnitTest(worldPipeline, graphicsQuality)
     lg.clear(0, 0, 0, 1)
     assert(worldPipeline.runGroundShadowsPass(bw, playerMod.player, qCam, 45) == true, "VAMPIRE boss shadow pass must execute")
     assert(lg.getShader() == nil, "Shader leak after VAMPIRE boss shadow pass")
+
+    -- Boss 5 (Apófis) in SANDWORM: dynamic airborne shadow on DUNE_LEAP, hidden when submerged
+    local w5 = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+    w5.currentBoss = { bossId = 5, x = 0, y = 0, hp = 62000, maxHp = 62000, actionState = "DUNE_LEAP", isTargetable = false, poseKind = "dune_leap" }
+    assert(M.isBossShadowActive(w5) == true, "Boss 5 DUNE_LEAP must cast dynamic shadow")
+    environment.setThemeImmediate("SANDWORM")
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(worldPipeline.runGroundShadowsPass(w5, playerMod.player, qCam, 60) == true, "SANDWORM Boss 5 shadow pass must execute")
+    assert(lg.getShader() == nil and (lg.getBlendMode()) == "alpha", "State leak after Boss 5 shadow pass")
+    w5.currentBoss.actionState = "SUBTERRANEAN"; w5.currentBoss.isSubmerged = true
+    assert(M.isBossShadowActive(w5) == false, "Submerged Boss 5 must hide shadow")
   end)
   lg.setShader()
   lg.setBlendMode("alpha", "alphamultiply")
