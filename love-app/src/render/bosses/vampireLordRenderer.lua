@@ -182,7 +182,7 @@ local function drawBatShape(bx, by, halfSpan, topY, botY, flap)
   vg.fill()
 end
 
-local function drawArticulatedBat(bx, by, halfSpan, flap, tilt, alpha, bodyCol, eyeCol)
+local function drawArticulatedBat(bx, by, halfSpan, flap, tilt, alpha, bodyCol, eyeCol, rimCol)
   local a = (alpha ~= nil) and alpha or 1.0
   if a <= 0.005 then return end
   local hs = max(2, halfSpan or 8)
@@ -224,6 +224,15 @@ local function drawArticulatedBat(bx, by, halfSpan, flap, tilt, alpha, bodyCol, 
   vg.lineTo(hs * 0.14, headTop)
   vg.closePath()
   vg.fill()
+
+  if rimCol then
+    vg.setStrokeColor(rimCol)
+    vg.setLineWidth(max(0.65, hs * 0.075))
+    vg.beginPath()
+    vg.moveTo(-tipX, tipY); vg.lineTo(-elX, elY); vg.lineTo(-hs * 0.18, -hs * 0.08)
+    vg.moveTo(tipX, tipY); vg.lineTo(elX, elY); vg.lineTo(hs * 0.18, -hs * 0.08)
+    vg.stroke()
+  end
 
   if eyeCol then
     local er = max(0.7, hs * 0.08)
@@ -792,64 +801,119 @@ local function drawCocoonFrontWrap(bob, fc, capeOpen, isDim)
   local closeAmt = 1 - open
   if closeAmt <= 0.01 then return end
 
-  local outerCol = isDim and "#0a0104" or "#0e0206"
-  local innerCol = isDim and "#2b040c" or "#590516"
-  local goldTrim = isDim and "#634c02" or "#f1c40f"
-  local sway = sin(fc * 0.11) * (1.2 + 2.4 * open)
+  local outerUnder = isDim and "#080103" or "#0b0105"
+  local outerOver = isDim and "#0d0206" or "#140308"
+  local innerCol = isDim and "#2b040c" or "#640719"
+  local goldTrim = isDim and "#7a5e14" or "#f1c40f"
+  local sway = sin(fc * 0.11) * (1.0 + 2.2 * open)
 
   vg.push()
-  vg.mulAlpha(min(1, closeAmt * 1.4))
+  vg.mulAlpha(min(1, closeAmt * 1.45))
 
-  local openTopX = -2 + 24 * open
-  local openMidX = -4 + 28 * open
-  local openBotX = -6 + 30 * open
-  local outerWaistX = 32 + 10 * open
-  local outerBotX = 24 + 10 * open
+  -- Tapered aristocratic cloak silhouette: left flap underneath, right flap sweeping cleanly across chest
+  local partTop = 24 * open
+  local partMid = 30 * open
+  local partBot = 30 * open
+  local outerWaistX = 29 + 11 * open
+  local outerBotX = 21 + 12 * open
 
-  for s = -1, 1, 2 do
-    local sSway = sway * s
-    local iTopX = s * openTopX + sSway * 0.25
-    local iMidX = s * openMidX + sSway * 0.55
-    local iBotX = s * openBotX + sSway * 0.85
-    local oTopX = s * 26
-    local oMidX = s * outerWaistX + sSway * 0.4
-    local oBotX = s * outerBotX + sSway * 0.6
+  -- Under-flap (left side, slightly tucked beneath center when closed)
+  local lTop = -partTop + 6 * closeAmt + sway * 0.25
+  local lMid = -partMid + 8 * closeAmt - sway * 0.45
+  local lBot = -partBot + 2 * closeAmt - sway * 0.70
+  local loMid = -outerWaistX - sway * 0.35
+  local loBot = -outerBotX - sway * 0.55
 
-    -- Inner crimson damask fold edge visible inside the parting seam
-    local dShift = s * 4.2
-    vg.setFillColor(innerCol)
-    vg.beginPath()
-    vg.moveTo(oTopX, -24 + bob)
-    vg.lineTo(iTopX - dShift * 0.6, -22 + bob)
-    vg.quadraticCurveTo(iMidX - dShift, 22 + bob, iBotX - dShift, 68 + bob)
-    vg.lineTo(iBotX + s * 2, 68 + bob)
-    vg.quadraticCurveTo(iMidX + s * 2, 22 + bob, iTopX + s * 2, -22 + bob)
-    vg.closePath()
-    vg.fill()
+  vg.setFillColor(innerCol)
+  vg.beginPath()
+  vg.moveTo(-26, -24 + bob)
+  vg.lineTo(lTop + 3.5, -21 + bob)
+  vg.quadraticCurveTo(lMid + 4.5, 22 + bob, lBot + 4.5, 68 + bob)
+  vg.lineTo(lBot - 2, 68 + bob)
+  vg.quadraticCurveTo(lMid - 2, 22 + bob, lTop - 2, -21 + bob)
+  vg.closePath()
+  vg.fill()
 
-    -- Obsidian draped cloak flap wrapping across chest & torso
-    vg.setFillColor(outerCol)
-    vg.beginPath()
-    vg.moveTo(oTopX, -24 + bob)
-    vg.lineTo(iTopX, -22 + bob)
-    vg.quadraticCurveTo(iMidX, 22 + bob, iBotX, 68 + bob)
-    vg.quadraticCurveTo((iBotX + oBotX) * 0.5, 74 + bob, oBotX, 66 + bob)
-    vg.quadraticCurveTo(oMidX, 22 + bob, oTopX, -24 + bob)
-    vg.closePath()
-    vg.fill()
+  vg.setFillColor(outerUnder)
+  vg.beginPath()
+  vg.moveTo(-26, -24 + bob)
+  vg.lineTo(lTop, -21 + bob)
+  vg.quadraticCurveTo(lMid, 22 + bob, lBot, 68 + bob)
+  vg.quadraticCurveTo((lBot + loBot) * 0.5, 74 + bob, loBot, 66 + bob)
+  vg.quadraticCurveTo(loMid, 22 + bob, -26, -24 + bob)
+  vg.closePath()
+  vg.fill()
 
-    -- Imperial gold trim strictly along the opening edge
-    vg.setStrokeColor(goldTrim)
-    vg.setLineWidth(1.6)
+  -- Gold trim on under-flap only visible once parting begins (avoids messy double-gold overlap)
+  if open > 0.18 then
+    vg.setStrokeColor(goldTrim, min(1, (open - 0.18) * 3.0))
+    vg.setLineWidth(1.5)
     vg.setLineJoin("round")
     vg.setLineCap("round")
     vg.beginPath()
-    vg.moveTo(iTopX, -22 + bob)
-    vg.quadraticCurveTo(iMidX, 22 + bob, iBotX, 68 + bob)
+    vg.moveTo(lTop, -21 + bob)
+    vg.quadraticCurveTo(lMid, 22 + bob, lBot, 68 + bob)
     vg.stroke()
     vg.setLineJoin("miter")
     vg.setLineCap("butt")
   end
+
+  -- Dramatic swept top flap (right side draping diagonally over chest with crisp shadow edge)
+  local rTop = partTop - 10 * closeAmt + sway * 0.25
+  local rMid = partMid - 14 * closeAmt + sway * 0.50
+  local rBot = partBot - 4 * closeAmt + sway * 0.78
+  local roMid = outerWaistX + sway * 0.35
+  local roBot = outerBotX + sway * 0.55
+
+  -- Soft fold shadow cast by the overlapping right flap onto the left
+  vg.setStrokeColor(0, 0, 0, 0.58 * closeAmt)
+  vg.setLineWidth(4.5)
+  vg.beginPath()
+  vg.moveTo(rTop - 1.5, -21 + bob)
+  vg.quadraticCurveTo(rMid - 2.0, 22 + bob, rBot - 1.5, 68 + bob)
+  vg.stroke()
+
+  -- Inner crimson damask fold edge
+  vg.setFillColor(innerCol)
+  vg.beginPath()
+  vg.moveTo(26, -24 + bob)
+  vg.lineTo(rTop - 3.6, -21 + bob)
+  vg.quadraticCurveTo(rMid - 4.6, 22 + bob, rBot - 4.0, 68 + bob)
+  vg.lineTo(rBot + 2, 68 + bob)
+  vg.quadraticCurveTo(rMid + 2, 22 + bob, rTop + 2, -21 + bob)
+  vg.closePath()
+  vg.fill()
+
+  -- Obsidian outer swept cloak
+  vg.setFillColor(outerOver)
+  vg.beginPath()
+  vg.moveTo(26, -24 + bob)
+  vg.lineTo(rTop, -21 + bob)
+  vg.quadraticCurveTo(rMid, 22 + bob, rBot, 68 + bob)
+  vg.quadraticCurveTo((rBot + roBot) * 0.5, 74 + bob, roBot, 66 + bob)
+  vg.quadraticCurveTo(roMid, 22 + bob, 26, -24 + bob)
+  vg.closePath()
+  vg.fill()
+
+  -- Subtle diagonal drapery crease lines for 3D silk tension
+  vg.setStrokeColor(isDim and "#1f0810" or "#2d0713")
+  vg.setLineWidth(1.1)
+  vg.beginPath()
+  vg.moveTo(22, -14 + bob); vg.quadraticCurveTo(rMid + 14, 14 + bob, roBot - 5, 58 + bob)
+  vg.moveTo(16, -8 + bob);  vg.quadraticCurveTo(rMid + 6,  20 + bob, rBot + 9,  62 + bob)
+  vg.stroke()
+
+  -- Single imperial gold embroidered seam sweeping down the front
+  vg.setStrokeColor(goldTrim)
+  vg.setLineWidth(1.75)
+  vg.setLineJoin("round")
+  vg.setLineCap("round")
+  vg.beginPath()
+  vg.moveTo(rTop, -21 + bob)
+  vg.quadraticCurveTo(rMid, 22 + bob, rBot, 68 + bob)
+  vg.stroke()
+  vg.setLineJoin("miter")
+  vg.setLineCap("butt")
 
   vg.pop()
 end
@@ -1889,5 +1953,8 @@ M.PARTS = {
 function M.getParts()
   return M.PARTS
 end
+
+local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
+vampireLordIntro.bindParts(M.PARTS)
 
 return M
