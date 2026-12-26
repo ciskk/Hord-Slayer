@@ -436,12 +436,12 @@ function M.update(world, player, dt60, combat, audioMod, cam)
             radius = bp.puddleRadius or 44,
             life = pl, maxLife = pl,
             isEnemy = true, isCaustic = true, isApophisBile = true,
-            color = "#c8f560", dmg = bp.puddleDmg or 11, tickTimer = 0, owner = bp.owner,
+            color = "#44f05c", dmg = bp.puddleDmg or 11, tickTimer = 0, owner = bp.owner,
           }
         end
         if combat and combat.addHitParticles then
-          combat.addHitParticles(world, tx, ty, "#c8f560", 8)
-          combat.addHitParticles(world, tx, ty, "#74b01e", 5)
+          combat.addHitParticles(world, tx, ty, "#44f05c", 8)
+          combat.addHitParticles(world, tx, ty, "#12852a", 5)
         end
         if audioMod and audioMod.play then audioMod.play("acid") end
       end
@@ -485,7 +485,7 @@ function M.update(world, player, dt60, combat, audioMod, cam)
             if audioMod and audioMod.play then audioMod.play("fire_hit") end
             bp.life = 0
           elseif (bp.type == "SANDSTONE_SHARD" or bp.type == "BILE_SHARD") and (dealt > 0 or (player.iFrames or 0) <= 0) then
-            local pCol = (bp.type == "BILE_SHARD") and "#c8f560" or "#d4a656"
+            local pCol = (bp.type == "BILE_SHARD") and "#44f05c" or "#ddb474"
             local sfx = (bp.type == "BILE_SHARD") and "acid" or "altar_stone_thud"
             combat.addHitParticles(world, bp.x, bp.y, pCol, 6)
             if audioMod and audioMod.play then audioMod.play(sfx, 0.60, { pitch = 1.12 }) end

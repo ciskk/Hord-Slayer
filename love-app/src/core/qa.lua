@@ -909,8 +909,8 @@ function qa.setupParityScene(scene, deps)
       },
     }
     world.acidPuddles = {
-      { x = -92, y = -46, radius = 42, life = 210, maxLife = 230, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 10, tickTimer = 0, owner = boss },
-      { x = 22, y = 134, radius = 44, life = 200, maxLife = 230, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 10, tickTimer = 0, owner = boss },
+      { x = -92, y = -46, radius = 42, life = 210, maxLife = 230, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 10, tickTimer = 0, owner = boss },
+      { x = 22, y = 134, radius = 44, life = 200, maxLife = 230, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 10, tickTimer = 0, owner = boss },
     }
     barks.clear(world)
     world.grid:rebuild(world.enemies)
@@ -944,11 +944,11 @@ function qa.setupParityScene(scene, deps)
       timer = 10, maxTimer = 74, damage = 0, boss = boss, followBoss = false, isPhase2 = true, morph = 1.0,
     })
     bossHazards.addShockwave(world, { x = boss.leapLandX, y = boss.leapLandY + 14, radius = 78, maxRadius = 270, speed = 0.01, damage = 0, color = "#e8c588", aspectY = 0.58 })
-    bossHazards.addShockwave(world, { x = boss.leapLandX, y = boss.leapLandY + 14, radius = 44, maxRadius = 310, speed = 0.01, damage = 0, color = "#c8f560", colorRgb = "200, 245, 96", aspectY = 0.58 })
+    bossHazards.addShockwave(world, { x = boss.leapLandX, y = boss.leapLandY + 14, radius = 44, maxRadius = 310, speed = 0.01, damage = 0, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58 })
     world.acidPuddles = {
-      { x = -72, y = 166, radius = 44, life = 220, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 12, tickTimer = 0, owner = boss },
-      { x = 0,   y = 162, radius = 46, life = 230, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 12, tickTimer = 0, owner = boss },
-      { x = 76,  y = 166, radius = 44, life = 235, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 12, tickTimer = 0, owner = boss },
+      { x = -72, y = 166, radius = 44, life = 220, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 12, tickTimer = 0, owner = boss },
+      { x = 0,   y = 162, radius = 46, life = 230, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 12, tickTimer = 0, owner = boss },
+      { x = 76,  y = 166, radius = 44, life = 235, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 12, tickTimer = 0, owner = boss },
     }
     barks.clear(world)
     world.grid:rebuild(world.enemies)
@@ -1005,13 +1005,13 @@ function qa.setupParityScene(scene, deps)
     end
     -- Spiral SANDSTONE_SHARD + BILE_SHARD radiating around the quicksand maw
     world.bossProjectiles = {
-      { type = "SANDSTONE_SHARD", x = 118, y = -26, vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 0.4,  spinSpeed = 0.14, color = "#d4a656", owner = boss },
-      { type = "SANDSTONE_SHARD", x = 14,  y = -88, vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 1.6,  spinSpeed = 0.14, color = "#d4a656", owner = boss },
-      { type = "SANDSTONE_SHARD", x = -48, y = 112, vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 2.8,  spinSpeed = 0.14, color = "#d4a656", owner = boss },
-      { type = "SANDSTONE_SHARD", x = 156, y = 78,  vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 4.1,  spinSpeed = 0.14, color = "#d4a656", owner = boss },
-      { type = "BILE_SHARD",      x = -34, y = -18, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 140, angle = -2.6, color = "#c8f560", isPhase2 = true, owner = boss },
-      { type = "BILE_SHARD",      x = 126, y = 24,  vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 140, angle = 0.0,  color = "#c8f560", isPhase2 = true, owner = boss },
-      { type = "BILE_SHARD",      x = 32,  y = 116, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 140, angle = 1.7,  color = "#c8f560", isPhase2 = true, owner = boss },
+      { type = "SANDSTONE_SHARD", x = 118, y = -26, vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 0.4,  spinSpeed = 0.14, color = "#ddb474", owner = boss },
+      { type = "SANDSTONE_SHARD", x = 14,  y = -88, vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 1.6,  spinSpeed = 0.14, color = "#ddb474", owner = boss },
+      { type = "SANDSTONE_SHARD", x = -48, y = 112, vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 2.8,  spinSpeed = 0.14, color = "#ddb474", owner = boss },
+      { type = "SANDSTONE_SHARD", x = 156, y = 78,  vx = 0, vy = 0, radius = 8.5, damage = 0, life = 120, maxLife = 150, angle = 4.1,  spinSpeed = 0.14, color = "#ddb474", owner = boss },
+      { type = "BILE_SHARD",      x = -34, y = -18, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 140, angle = -2.6, color = "#44f05c", isPhase2 = true, owner = boss },
+      { type = "BILE_SHARD",      x = 126, y = 24,  vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 140, angle = 0.0,  color = "#44f05c", isPhase2 = true, owner = boss },
+      { type = "BILE_SHARD",      x = 32,  y = 116, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 140, angle = 1.7,  color = "#44f05c", isPhase2 = true, owner = boss },
     }
     barks.clear(world)
     world.grid:rebuild(world.enemies)
@@ -1059,13 +1059,13 @@ function qa.setupParityScene(scene, deps)
       damage = 0, boss = boss, followBoss = false, isPhase2 = true, morph = 1.0,
     })
     world.bossProjectiles = {
-      { type = "BILE_SHARD", x = 14,  y = 48,  vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 135, angle = -2.4, color = "#c8f560", isPhase2 = true, owner = boss },
-      { type = "BILE_SHARD", x = 144, y = 114, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 135, angle = 0.3,  color = "#c8f560", isPhase2 = true, owner = boss },
-      { type = "BILE_SHARD", x = 44,  y = 174, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 135, angle = 1.9,  color = "#c8f560", isPhase2 = true, owner = boss },
+      { type = "BILE_SHARD", x = 14,  y = 48,  vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 135, angle = -2.4, color = "#44f05c", isPhase2 = true, owner = boss },
+      { type = "BILE_SHARD", x = 144, y = 114, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 135, angle = 0.3,  color = "#44f05c", isPhase2 = true, owner = boss },
+      { type = "BILE_SHARD", x = 44,  y = 174, vx = 0, vy = 0, radius = 7.5, damage = 0, life = 120, maxLife = 135, angle = 1.9,  color = "#44f05c", isPhase2 = true, owner = boss },
     }
     world.acidPuddles = {
-      { x = -8, y = 166, radius = 44, life = 220, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 13, tickTimer = 0, owner = boss },
-      { x = 146, y = 54, radius = 46, life = 230, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#c8f560", dmg = 13, tickTimer = 0, owner = boss },
+      { x = -8, y = 166, radius = 44, life = 220, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 13, tickTimer = 0, owner = boss },
+      { x = 146, y = 54, radius = 46, life = 230, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 13, tickTimer = 0, owner = boss },
     }
     barks.clear(world)
     world.grid:rebuild(world.enemies)

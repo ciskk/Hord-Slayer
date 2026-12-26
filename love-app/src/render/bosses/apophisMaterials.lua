@@ -441,11 +441,6 @@ local function drawVeinStroke(w, intensity, isBright, darkCol, midCol, brightCol
   end
 end
 
-function M.drawAcidVeinStroke(w, intensity, isBright)
-  local p2 = M.PALS.p2
-  drawVeinStroke(w, intensity, isBright, p2.acidDark, p2.acidMid, p2.acidBright, p2.acidCore)
-end
-
 function M.drawEmeraldVeinStroke(w, intensity, isBright)
   local p2 = M.PALS.p2
   drawVeinStroke(w, intensity, isBright, p2.emeraldDark, p2.emeraldMid, p2.emeraldBright, p2.emeraldCore)

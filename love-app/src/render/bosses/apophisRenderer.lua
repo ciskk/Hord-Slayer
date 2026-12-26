@@ -49,7 +49,7 @@ local setLin = mats.setLin
 local setRad = mats.setRad
 local tracePolyN = mats.tracePolyN
 local drawBeveledPlate = mats.drawBeveledPlate
-local drawAcidVeinStroke = mats.drawAcidVeinStroke
+local drawEmeraldVeinStroke = mats.drawEmeraldVeinStroke
 local getSegDeath = mats.getSegDeath
 
 -- ============================================================================
@@ -329,7 +329,7 @@ function M.drawCraterBack(cx, cy, rx, ry, open, morph, fc)
   if m > 0.15 then
     vg.push()
     vg.mulAlpha((0.18 + 0.16 * sin(fc * 0.14)) * m)
-    vg.setFillGradient(setRad(GRADS.acidCore, cx, cy + exRy * 0.2, 2, cx, cy + exRy * 0.2, exRx * 0.65))
+    vg.setFillGradient(setRad(GRADS.emeraldCore, cx, cy + exRy * 0.2, 2, cx, cy + exRy * 0.2, exRx * 0.65))
     vg.fillEllipse(cx, cy + exRy * 0.2, exRx * 0.65, exRy * 0.52, 0, 16)
     vg.setFillGradient(nil)
     vg.pop()
@@ -412,7 +412,7 @@ function M.drawCraterFront(cx, cy, rx, ry, open, morph, fc)
     local py = cy + exRy * 0.3 - sin(age * PI) * (d.h * 1.12)
     local sz = d.sz * (1.15 - age * 0.55)
     if m > 0.25 and i % 3 == 0 then
-      vg.setFillColor(P2.acidBright, (1 - age) * 0.85)
+      vg.setFillColor(P2.emeraldBright, (1 - age) * 0.85)
     else
       vg.setFillColor(d.dark and PSAND.lipShade or PSAND.dustLit, (1 - age * 0.72) * 0.92)
     end
@@ -461,7 +461,10 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
         vg.setStrokeColor(PSAND.crack, 0.86 * u); vg.setLineWidth(3.8 + u * 1.8)
         vg.beginPath(); vg.moveTo(p0.x, p0.y); vg.lineTo(p1.x, p1.y); vg.stroke()
         if m > 0.2 then
-          vg.setStrokeColor(PSAND.crestAcid, 0.58 * m * u); vg.setLineWidth(1.6); vg.stroke()
+          vg.setStrokeColor(P2.emeraldBright, 0.72 * m * u); vg.setLineWidth(2.0); vg.stroke()
+          if m > 0.45 then
+            vg.setStrokeColor(P2.emeraldCore, 0.65 * m * u); vg.setLineWidth(0.9); vg.stroke()
+          end
         end
       end
     end
@@ -500,22 +503,38 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   vg.moveTo(2, -9); vg.lineTo(13, 10)
   vg.moveTo(-4, -20); vg.lineTo(0, -10)
   vg.stroke()
-  if m > 0.2 then drawAcidVeinStroke(1.5, m * 0.72, true) end
+  if m > 0.2 then drawEmeraldVeinStroke(1.6, m * 0.85, true) end
 
   for k = -1, 1 do
     local px = k * 14
     local py = -12 + abs(k) * 3
     if m < 0.5 then
-      POLY_TRI[1], POLY_TRI[2] = px - 6, py + 2
-      POLY_TRI[3], POLY_TRI[4] = px, py - 9 + abs(k) * 2
-      POLY_TRI[5], POLY_TRI[6] = px + 6, py + 2
-      vg.setFillColor(P1.mid); tracePolyN(POLY_TRI, 6); vg.fill()
+      POLY_TRI[1], POLY_TRI[2] = px - 5.5, py + 2
+      POLY_TRI[3], POLY_TRI[4] = px - 2.0, py - 11 + abs(k) * 2
+      POLY_TRI[5], POLY_TRI[6] = px + 5.0, py + 2
+      vg.setFillColor(P1.spineLit); tracePolyN(POLY_TRI, 6); vg.fill()
+      POLY_TRI[1], POLY_TRI[2] = px - 2.0, py - 11 + abs(k) * 2
+      POLY_TRI[3], POLY_TRI[4] = px + 5.0, py + 2
+      POLY_TRI[5], POLY_TRI[6] = px + 0.5, py + 2
+      vg.setFillColor(P1.spineMid); tracePolyN(POLY_TRI, 6); vg.fill()
+      POLY_TRI[1], POLY_TRI[2] = px - 5.5, py + 2
+      POLY_TRI[3], POLY_TRI[4] = px - 2.0, py - 11 + abs(k) * 2
+      POLY_TRI[5], POLY_TRI[6] = px + 5.0, py + 2
+      tracePolyN(POLY_TRI, 6)
       vg.setStrokeColor(P1.ink); vg.setLineWidth(1.5); vg.stroke()
     else
-      POLY_TRI[1], POLY_TRI[2] = px - 4, py + 2
-      POLY_TRI[3], POLY_TRI[4] = px + 2, py - 12 + abs(k) * 2
-      POLY_TRI[5], POLY_TRI[6] = px + 5, py + 2
+      POLY_TRI[1], POLY_TRI[2] = px - 4.8, py + 2
+      POLY_TRI[3], POLY_TRI[4] = px - 2.5, py - 13 + abs(k) * 2
+      POLY_TRI[5], POLY_TRI[6] = px + 5.0, py + 2
       vg.setFillColor(P2.boneLit); tracePolyN(POLY_TRI, 6); vg.fill()
+      POLY_TRI[1], POLY_TRI[2] = px - 2.5, py - 13 + abs(k) * 2
+      POLY_TRI[3], POLY_TRI[4] = px + 5.0, py + 2
+      POLY_TRI[5], POLY_TRI[6] = px + 0.5, py + 2
+      vg.setFillColor(P2.boneMid); tracePolyN(POLY_TRI, 6); vg.fill()
+      POLY_TRI[1], POLY_TRI[2] = px - 4.8, py + 2
+      POLY_TRI[3], POLY_TRI[4] = px - 2.5, py - 13 + abs(k) * 2
+      POLY_TRI[5], POLY_TRI[6] = px + 5.0, py + 2
+      tracePolyN(POLY_TRI, 6)
       vg.setStrokeColor(P2.ink); vg.setLineWidth(1.4); vg.stroke()
     end
   end
@@ -524,7 +543,11 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   for i = 1, #CREST_DEBRIS do
     local d = CREST_DEBRIS[i]
     local age = ((fc * d.rate + d.phase) % 1)
-    vg.setFillColor(d.dark and PSAND.lipShade or PSAND.dustLit, (1 - age * 0.72) * 0.92)
+    if m > 0.25 and i % 3 == 0 then
+      vg.setFillColor(P2.emeraldBright, (1 - age * 0.65) * 0.90)
+    else
+      vg.setFillColor(d.dark and PSAND.lipShade or PSAND.dustLit, (1 - age * 0.72) * 0.92)
+    end
     vg.fillCircle(mx + d.x + nx * 3 + d.drift * age, my - 6 - sin(age * PI) * d.h, max(1.0, d.sz * (1.1 - age * 0.45)), 6)
   end
 end

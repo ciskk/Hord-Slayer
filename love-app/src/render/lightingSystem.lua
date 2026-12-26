@@ -725,7 +725,7 @@ local function collectLights(world, player, cam, fc)
         if auxInt > 0.01 then pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt) end
       elseif boss.isSubmerged or bSt == "SUBTERRANEAN" or bSt == "BURROW_CHASE" or bSt == "BREACH_WINDUP" or bSt == "CATACLYSM_BREACH_WINDUP" then
         if m > 0.25 or boss.phase == 2 or boss.isEnraged then
-          pushLight(boss.x, boss.y, 175 * bp, 0.72, 0.92, 0.32, 0.38)
+          pushLight(boss.x, boss.y, 175 * bp, 0.24, 0.90, 0.38, 0.38)
         else
           pushLight(boss.x, boss.y, 150 * bp, 0.96, 0.68, 0.30, 0.24)
         end
@@ -733,19 +733,19 @@ local function collectLights(world, player, cam, fc)
         pushLight(boss.x, boss.y, 260 * bp, 1.00, 0.86, 0.46, 0.56)
       elseif m > 0.15 or boss.phase == 2 or boss.isEnraged then
         local mt = clamp01(m > 0.15 and m or 1.0)
-        local r2 = lerp(bl[1], 0.78, mt)
+        local r2 = lerp(bl[1], 0.26, mt)
         local g2 = lerp(bl[2], 0.96, mt)
-        local b2 = lerp(bl[3], 0.38, mt)
+        local b2 = lerp(bl[3], 0.42, mt)
         pushLight(boss.x, boss.y, lerp(bl[4], 310, mt) * bp, r2, g2, b2, lerp(bl[5], 0.64, mt))
         local segs = boss.segments
         if segs and segs[9] and not segs[9].submerged then
-          pushLight(segs[9].x, segs[9].y - (segs[9].z or 0), 150, 0.72, 0.96, 0.34, 0.26 * mt)
+          pushLight(segs[9].x, segs[9].y - (segs[9].z or 0), 150, 0.26, 0.96, 0.42, 0.28 * mt)
         end
       end
       if boss.quicksandMaw and boss.quicksandMaw.active then
         local qm = boss.quicksandMaw
         if qm.isPhase2 then
-          pushLight(qm.x, qm.y, 220 * bp, 0.78, 0.96, 0.38, 0.36)
+          pushLight(qm.x, qm.y, 220 * bp, 0.26, 0.96, 0.42, 0.36)
         else
           pushLight(qm.x, qm.y, 220 * bp, 0.98, 0.72, 0.30, 0.36)
         end
@@ -841,7 +841,7 @@ local function collectLights(world, player, cam, fc)
             local flick = 0.88 + sin(fc * 0.35 + i * 2.1) * 0.12
             pushLight(p.x, p.y, rad, 1.0, 0.56, 0.16, 0.54 * fade * flick)
           elseif p.isApophisBile then
-            pushLight(p.x, p.y, rad * 0.95, 0.78, 0.96, 0.36, 0.36 * fade)
+            pushLight(p.x, p.y, rad * 0.95, 0.26, 0.96, 0.42, 0.38 * fade)
           elseif p.isAlchemist then
             local cr, cg, cb = p.isEvolved and 0.78 or 0.66, p.isEvolved and 0.48 or 0.30, 1.0
             pushLight(p.x, p.y, rad, cr, cg, cb, 0.36 * fade)
@@ -944,6 +944,12 @@ local function collectLights(world, player, cam, fc)
         if bp.type == "SOUL_SCYTHE" then
           local ret = bp.isReturning == true
           pushLight(bp.x, bp.y, 92, ret and 1.0 or 0.18, ret and 0.32 or 0.88, ret and 0.38 or 0.90, 0.42)
+        elseif bp.type == "BILE_LOB" then
+          pushLight(bp.x, bp.y - (bp.arcZ or 0), 86, 0.26, 0.96, 0.42, 0.38)
+        elseif bp.type == "BILE_SHARD" then
+          pushLight(bp.x, bp.y, 72, 0.26, 0.96, 0.42, 0.34)
+        elseif bp.type == "SANDSTONE_SHARD" then
+          pushLight(bp.x, bp.y, 62, 0.92, 0.72, 0.38, 0.22)
         else
           pushLight(bp.x, bp.y, 96, 1.0, 0.50, 0.14, 0.45)
         end

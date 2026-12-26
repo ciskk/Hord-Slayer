@@ -662,7 +662,7 @@ local function spawnSandstoneShard(world, bossHazards, e, x, y, ang, spd, dmg, l
     life = l, maxLife = l,
     angle = ang,
     spinSpeed = 0.14,
-    color = "#d4a656",
+    color = "#ddb474",
     isPhase2 = (e.phase == 2),
     owner = e,
   })
@@ -680,7 +680,7 @@ local function spawnBileShard(world, bossHazards, e, x, y, ang, spd, dmg, life)
     damage = dmg,
     life = l, maxLife = l,
     angle = ang,
-    color = "#c8f560",
+    color = "#44f05c",
     isPhase2 = true,
     owner = e,
   })
@@ -719,7 +719,7 @@ local function spawnBilePuddle(world, e, x, y, radius, life, dmg)
       isEnemy = true,
       isCaustic = true,
       isApophisBile = true,
-      color = "#c8f560",
+      color = "#44f05c",
       dmg = dmg or 12,
       tickTimer = 0,
       owner = e,
@@ -1061,7 +1061,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if cam and cam.triggerShake then cam.triggerShake(18) end
     if combat and combat.addHitParticles then
       combat.addHitParticles(world, e.x, e.y, "#efe2c4", 16)
-      combat.addHitParticles(world, e.x, e.y, "#c8f560", 12)
+      combat.addHitParticles(world, e.x, e.y, "#44f05c", 12)
     end
     emitLightFlash(e.x, e.y, 260, 0.96, 0.82, 0.42, 0.78, 22)
     return
@@ -1119,7 +1119,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
             if s and combat and combat.addHitParticles then
               combat.addHitParticles(world, s.x, s.y, "#efe2c4", 5)
               combat.addHitParticles(world, s.x, s.y, "#82643d", 4)
-              combat.addHitParticles(world, s.x, s.y, (e.phase == 2) and "#c8f560" or "#9ec244", 4)
+              combat.addHitParticles(world, s.x, s.y, (e.phase == 2) and "#44f05c" or "#ddb474", 4)
             end
             if si % 4 == 1 then
               if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.68, { pitch = 0.72 + si * 0.02 }) end
@@ -1161,7 +1161,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, {
           x = e.x, y = e.y, radius = 24, maxRadius = 290, speed = 8.5,
-          damage = 0, knockback = 0, color = (e.phase == 2) and "#c8f560" or "#e8c588", aspectY = 0.58,
+          damage = 0, knockback = 0, color = (e.phase == 2) and "#44f05c" or "#e8c588", aspectY = 0.58,
         })
       end
       if cam and cam.triggerShake then cam.triggerShake(14) end
@@ -1304,16 +1304,16 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
     if cam and cam.triggerShake then cam.triggerShake(18) end
     if combat and combat.addHitParticles then
-      combat.addHitParticles(world, e.x, e.y, "#efe2c4", 18)
-      combat.addHitParticles(world, e.x, e.y, "#c8f560", 14)
+      combat.addHitParticles(world, e.x, e.y, "#ddb474", 18)
+      combat.addHitParticles(world, e.x, e.y, "#44f05c", 14)
     end
     if bossHazards and bossHazards.addShockwave then
       bossHazards.addShockwave(world, {
         x = e.x, y = e.y, radius = 20, maxRadius = 260, speed = 6.2,
-        damage = floor(baseDmg * 0.35 + 0.5), knockback = 36, color = "#c8f560", colorRgb = "200, 245, 96",
+        damage = floor(baseDmg * 0.35 + 0.5), knockback = 36, color = "#44f05c", colorRgb = "68, 240, 92",
       })
     end
-    emitLightFlash(e.x, e.y, 280, 0.78, 0.96, 0.38, 0.82, 24)
+    emitLightFlash(e.x, e.y, 280, 0.26, 0.96, 0.42, 0.82, 24)
     syncBodyHitNodes(e)
     return
   end
@@ -1496,7 +1496,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if cam and cam.triggerShake then cam.triggerShake(13) end
       if combat and combat.addHitParticles then
         combat.addHitParticles(world, e.x, e.y + 18, "#e8c588", 16)
-        if isP2 then combat.addHitParticles(world, e.x, e.y + 18, "#c8f560", 10) end
+        if isP2 then combat.addHitParticles(world, e.x, e.y + 18, "#44f05c", 10) end
       end
     end
 
@@ -1514,7 +1514,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         bossHazards.addShockwave(world, {
           x = e.x, y = e.y + 10, radius = 18, maxRadius = 155, speed = 6.5,
           damage = floor(baseDmg * 0.25 + 0.5), knockback = 24,
-          color = isP2 and "#c8f560" or "#e8c588", aspectY = 0.65,
+          color = isP2 and "#44f05c" or "#e8c588", aspectY = 0.65,
         })
       end
       local bdx = player.x - e.x
@@ -1624,7 +1624,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         local pyP = lerp(e.leapStartY, e.leapLandY, thresholds[nxtIdx])
         spawnBilePuddle(world, e, pxP, pyP, 44, 240, 12)
         if combat and combat.addHitParticles then
-          combat.addHitParticles(world, pxP, pyP, "#c8f560", 8)
+          combat.addHitParticles(world, pxP, pyP, "#44f05c", 8)
         end
       end
     end
@@ -1652,7 +1652,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
               if (e.hp or 0) <= 0 or e.dead then return end
               bossHazards.addShockwave(world, {
                 x = lx, y = ly, radius = 20, maxRadius = 310, speed = 8.2,
-                damage = floor(baseDmg * 0.30 + 0.5), knockback = 28, color = "#c8f560", colorRgb = "200, 245, 96", aspectY = 0.58,
+                damage = floor(baseDmg * 0.30 + 0.5), knockback = 28, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58,
               })
               if audioMod and audioMod.play then audioMod.play("acid", 0.78, { pitch = 0.88 }) end
             end
@@ -1661,7 +1661,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
       if combat and combat.addHitParticles then
         combat.addHitParticles(world, lx, ly, "#e8c588", 18)
-        if isP2 then combat.addHitParticles(world, lx, ly, "#c8f560", 12) end
+        if isP2 then combat.addHitParticles(world, lx, ly, "#44f05c", 12) end
       end
       local ldx, ldy = player.x - lx, player.y - ly
       if ldx * ldx + ldy * ldy <= (96 + (player.radius or 14))^2 then
@@ -2011,7 +2011,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, {
           x = mouthX, y = mouthY, radius = 16, maxRadius = 135, speed = 7.2,
-          damage = 0, knockback = 24, color = isP2 and "#c8f560" or "#e8c588", aspectY = 0.65,
+          damage = 0, knockback = 24, color = isP2 and "#44f05c" or "#e8c588", aspectY = 0.65,
         })
       end
       if combat and combat.addHitParticles then
@@ -2053,7 +2053,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           bossHazards.addShockwave(world, {
             x = swX, y = swY, radius = 18, maxRadius = 155, speed = 6.8,
             damage = floor(baseDmg * 0.30 + 0.5), knockback = 24,
-            color = "#c8f560", colorRgb = "200, 245, 96", aspectY = 0.62,
+            color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.62,
           })
         end
         if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.78, { pitch = 0.80 }) end
@@ -2145,7 +2145,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
       if cam and cam.triggerShake then cam.triggerShake(14) end
       if combat and combat.addHitParticles then
-        combat.addHitParticles(world, e.x, e.y + 18, "#c8f560", 12)
+        combat.addHitParticles(world, e.x, e.y + 18, "#44f05c", 12)
         combat.addHitParticles(world, e.x, e.y + 18, "#e8c588", 14)
       end
     end
@@ -2162,7 +2162,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         bossHazards.addShockwave(world, {
           x = e.x, y = e.y + 10, radius = 18, maxRadius = 175, speed = 7.4,
           damage = floor(baseDmg * 0.24 + 0.5), knockback = 24,
-          color = "#c8f560", colorRgb = "200, 245, 96", aspectY = 0.65,
+          color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.65,
         })
       end
       local aimAng = atan2(tgtY - e.y, tgtX - e.x)
@@ -2283,7 +2283,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
             if (e.hp or 0) <= 0 or e.dead then return end
             bossHazards.addShockwave(world, {
               x = lx, y = ly, radius = 22, maxRadius = 350, speed = 8.8,
-              damage = floor(baseDmg * 0.30 + 0.5), knockback = 30, color = "#c8f560", colorRgb = "200, 245, 96", aspectY = 0.58,
+              damage = floor(baseDmg * 0.30 + 0.5), knockback = 30, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58,
             })
             if audioMod and audioMod.play then audioMod.play("acid", 0.80, { pitch = 0.88 }) end
           end
@@ -2366,7 +2366,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           local s1 = e.segments and e.segments[1]
           local dxM = ((s1 and s1.sx) or e.x) + cos(e.angle or 0) * 18
           local dyM = ((s1 and s1.sy) or e.y) + sin(e.angle or 0) * 18 + 6
-          combat.addHitParticles(world, dxM, dyM, "#c8f560", 1)
+          combat.addHitParticles(world, dxM, dyM, "#44f05c", 1)
         end
       end
     end

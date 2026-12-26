@@ -94,10 +94,10 @@ local SAND_LEAP_CORRIDOR_STOPS = vg.compileStops({
   { 1.0, "rgba(232, 197, 136, 0.0)" },
 })
 local APOPHIS_BILE_HALO_STOPS = vg.compileStops({
-  { 0.0, "rgba(247, 255, 207, 0.78)" },
-  { 0.35, "rgba(200, 245, 96, 0.42)" },
-  { 0.72, "rgba(94, 148, 22, 0.18)" },
-  { 1.0, "rgba(94, 148, 22, 0)" },
+  { 0.0,  "rgba(200, 255, 203, 0.78)" },
+  { 0.35, "rgba(68, 240, 92, 0.44)" },
+  { 0.72, "rgba(18, 133, 42, 0.20)" },
+  { 1.0,  "rgba(18, 133, 42, 0)" },
 })
 local QUICKSAND_FUNNEL_STOPS = vg.compileStops({
   { 0.0, "rgba(12, 6, 3, 0.88)" },
@@ -1115,7 +1115,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       local lockFrac = tel.lockFraction or 0.52
       local isLocked = tel.locked or (p >= lockFrac)
       local isP2 = tel.isPhase2 or ((tel.morph or 0) > 0.5)
-      local accentCol = isP2 and "#c8f560" or "#f0a848"
+      local accentCol = isP2 and "#44f05c" or "#f0a848"
       local jx = isLocked and 0 or sin(fc * 1.7 + i) * 2.2
       local jy = isLocked and 0 or cos(fc * 2.1 + i) * 1.4
       local cx, cy = tx + jx, ty + jy
@@ -1163,8 +1163,8 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         vg.setLineDash(nil)
       else
         local lockP = min(1, max(0, (p - lockFrac) / max(0.05, 1 - lockFrac)))
-        local hotCol = (p > 0.85) and "#fff6cc" or accentCol
-        vg.setFillColor(isP2 and 0.78 or 0.94, isP2 and 0.96 or 0.66, isP2 and 0.38 or 0.28, 0.14 + lockP * 0.26)
+        local hotCol = (p > 0.85) and (isP2 and "#c8ffcb" or "#fff6cc") or accentCol
+        vg.setFillColor(isP2 and 0.26 or 0.94, isP2 and 0.94 or 0.66, isP2 and 0.36 or 0.28, 0.14 + lockP * 0.26)
         vg.fillEllipse(cx, cy, max(4, r * lockP), max(3, ry * lockP), 0, 24)
         vg.setStrokeColor("#140b07", 0.94)
         vg.setLineWidth(4.4)
@@ -1183,7 +1183,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         local baseDist = r * (1.05 - lockP * 0.20)
         local tipDist = r * (0.62 - lockP * 0.30)
         local spread = 0.14 + 0.04 * lockP
-        local bevelCol = isP2 and "#d9f58a" or "#efe2c4"
+        local bevelCol = isP2 and "#8ff79d" or "#efe2c4"
         for k = 0, 3 do
           local a = (k * 0.5 + 0.25) * PI
           local aL, aR = a - spread, a + spread
@@ -1242,7 +1242,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         local gr = r * (0.20 + (g % 3) * 0.22)
         local gx = cx + cos(ang) * gr
         local gy = cy + sin(ang) * gr * 0.72 - sin(age * PI) * (14 + (g % 3) * 7) * (0.55 + 0.45 * p)
-        vg.setFillColor((g % 3 == 0 and isP2) and "#c8f560" or ((g % 2 == 0) and "#f0d5a0" or "#82643d"), (1 - age * 0.65) * 0.90)
+        vg.setFillColor((g % 3 == 0 and isP2) and "#44f05c" or ((g % 2 == 0) and "#f0d5a0" or "#82643d"), (1 - age * 0.65) * 0.90)
         vg.fillCircle(gx, gy, max(1.2, (g % 2 == 0) and 2.6 or 2.0), 6)
       end
       vg.pop()
@@ -1251,7 +1251,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       local r = tel.radius or 104
       local ry = r * 0.62
       local isP2 = tel.isPhase2 or ((tel.morph or 0) > 0.5)
-      local accentCol = isP2 and "#c8f560" or "#f0a848"
+      local accentCol = isP2 and "#44f05c" or "#f0a848"
       local fc = frameCount or 0
 
       vg.push()
@@ -1306,7 +1306,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
           vg.stroke()
 
           -- Inner dashed sand/acid guide rails
-          vg.setStrokeColor(isP2 and "#c8f560" or "#e8c588", 0.36 + 0.30 * p)
+          vg.setStrokeColor(isP2 and "#44f05c" or "#e8c588", 0.36 + 0.30 * p)
           vg.setLineWidth(1.2)
           vg.setLineDash(DASH_SAND_RING)
           vg.beginPath()
@@ -1317,7 +1317,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
 
           -- Sliding dune directional chevrons along corridor axis
           local chevCnt = max(2, min(5, floor(ribLen / 68)))
-          local chevCol = isP2 and "#c8f560" or "#f0d5a0"
+          local chevCol = isP2 and "#44f05c" or "#f0d5a0"
           for ci = 1, chevCnt do
             local u = ((fc * 0.020 + (ci - 1) / chevCnt) % 1)
             local fade = sin(u * PI)
@@ -1376,7 +1376,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
 
       local innerR = max(6, r * (1.28 - p * 0.96))
       local innerRy = innerR * 0.62
-      vg.setStrokeColor(p > 0.85 and "#fff6cc" or accentCol, 0.48 + p * 0.50)
+      vg.setStrokeColor(p > 0.85 and (isP2 and "#c8ffcb" or "#fff6cc") or accentCol, 0.48 + p * 0.50)
       vg.setLineWidth(p > 0.85 and 3.4 or 2.2)
       strokeCleanEllipse(tx, ty, innerR, innerRy, 26)
 
@@ -1428,7 +1428,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       end
       vg.stroke()
 
-      vg.setStrokeColor(isP2 and "#c8f560" or "#e8c588", 0.65 + 0.30 * p)
+      vg.setStrokeColor(isP2 and "#44f05c" or "#e8c588", 0.65 + 0.30 * p)
       vg.setLineWidth(2.0)
       vg.beginPath()
       local drawEnd = max(1, floor(12 * p + 0.5))
@@ -1445,7 +1445,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         local u = (fc * 0.036 + g * 0.13) % 1
         local gx = u * len
         local gy = sin(u * PI * 2.0 + g) * hw * 0.58
-        vg.setFillColor((g % 3 == 0 and isP2) and "#c8f560" or "#f0d5a0", sin(u * PI) * 0.85)
+        vg.setFillColor((g % 3 == 0 and isP2) and "#44f05c" or "#f0d5a0", sin(u * PI) * 0.85)
         vg.fillCircle(gx, gy, (g % 2 == 0) and 2.5 or 1.8, 6)
       end
       vg.pop()
@@ -1530,7 +1530,7 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
   local isP2 = qm.isPhase2 or (boss and boss.phase == 2)
   local prog = min(1, max(0, qm.progress or 0))
   local bProg = min(1, max(0, qm.breakProgress or 0))
-  local accentHex = isP2 and "#c8f560" or "#f0a848"
+  local accentHex = isP2 and "#44f05c" or "#f0a848"
   local spin = fc * (isP2 and 0.048 or 0.036)
 
   vg.reset()
@@ -1547,7 +1547,7 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
   vg.setLineWidth(2.6)
   vg.setLineDash(DASH_QUICKSAND_RING)
   strokeCleanEllipse(cx, cy, r, ry, 40)
-  vg.setStrokeColor(isP2 and "#c8f560" or "#e8c588", 0.56)
+  vg.setStrokeColor(isP2 and "#44f05c" or "#e8c588", 0.56)
   vg.setLineWidth(1.4)
   strokeCleanEllipse(cx, cy, r, ry, 40)
   vg.setLineDash(nil)
@@ -1561,7 +1561,7 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
     vg.setStrokeColor("#241208", ringA * 0.48)
     vg.setLineWidth(2.2)
     strokeCleanEllipse(cx, cy, curR, curRy, 34)
-    vg.setStrokeColor((ringIdx == 0 and isP2) and "#c8f560" or "#e8c588", ringA)
+    vg.setStrokeColor((ringIdx == 0 and isP2) and "#44f05c" or "#e8c588", ringA)
     vg.setLineWidth(1.3)
     strokeCleanEllipse(cx, cy, curR, curRy, 34)
   end
@@ -1581,14 +1581,14 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
     vg.setStrokeColor("#241208", 0.46)
     vg.setLineWidth(3.6)
     vg.stroke()
-    vg.setStrokeColor((arm % 2 == 0 and isP2) and "#c8f560" or "#e8c588", 0.58)
+    vg.setStrokeColor((arm % 2 == 0 and isP2) and "#44f05c" or "#e8c588", 0.58)
     vg.setLineWidth(1.7)
     vg.stroke()
   end
 
-  -- 5. Central bite danger ring (r = 95) escalating to bright ivory-gold near climax
+  -- 5. Central bite danger ring (r = 95) escalating to bright mint/ivory near climax
   local hotClimax = (prog > 0.78)
-  local biteCol = hotClimax and "#fff6cc" or accentHex
+  local biteCol = hotClimax and (isP2 and "#c8ffcb" or "#fff6cc") or accentHex
   local bitePulse = 0.74 + 0.26 * sin(fc * (hotClimax and 0.38 or 0.16))
   vg.setStrokeColor("#140b07", 0.90)
   vg.setLineWidth(hotClimax and 5.2 or 4.2)
@@ -1604,7 +1604,7 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
     local ga = spin * 1.4 + g * (TAU / 8) + gu * 2.4
     local gx = cx + cos(ga) * gr
     local gy = cy + sin(ga) * gr * 0.68
-    vg.setFillColor((g % 3 == 0 and isP2) and "#c8f560" or ((g % 2 == 0) and "#f0d5a0" or "#bd8d4f"), sin(gu * PI) * 0.92)
+    vg.setFillColor((g % 3 == 0 and isP2) and "#44f05c" or ((g % 2 == 0) and "#f0d5a0" or "#bd8d4f"), sin(gu * PI) * 0.92)
     vg.fillCircle(gx, gy, (g % 2 == 0) and 2.7 or 2.0, 6)
   end
 
@@ -1686,7 +1686,7 @@ local function drawApophisDesertCataclysm(boss, cat, fc, projAlpha)
         vg.setLineWidth(2.0)
         vg.stroke()
         if b % 2 == 0 then
-          vg.setStrokeColor("#c8f560", 0.48)
+          vg.setStrokeColor("#44f05c", 0.48)
           vg.setLineWidth(1.1)
           vg.stroke()
         end
@@ -1702,8 +1702,8 @@ local function drawApophisDesertCataclysm(boss, cat, fc, projAlpha)
   vg.setLineWidth(1.4)
   strokeCleanEllipse(cx, cy, safeR, safeR, 48)
 
-  -- 4. Subtle acid-gold tension shimmer at storm wall edge
-  vg.setStrokeColor("#c8f560", 0.34 + 0.14 * sin(fc * 0.12))
+  -- 4. Subtle emerald tension shimmer at storm wall edge
+  vg.setStrokeColor("#44f05c", 0.34 + 0.14 * sin(fc * 0.12))
   vg.setLineWidth(1.3)
   strokeCleanEllipse(cx, cy, r + 18, r + 18, 48)
 
@@ -1713,7 +1713,7 @@ local function drawApophisDesertCataclysm(boss, cat, fc, projAlpha)
     local pr = r - 10 + (k % 4) * 14 + sin(fc * 0.08 + k) * 5
     local px = cx + cos(a) * pr
     local py = cy + sin(a) * pr
-    vg.setFillColor((k % 4 == 0) and "#c8f560" or ((k % 2 == 0) and "#f0d5a0" or "#bd8d4f"), 0.84)
+    vg.setFillColor((k % 4 == 0) and "#44f05c" or ((k % 2 == 0) and "#f0d5a0" or "#bd8d4f"), 0.84)
     vg.fillCircle(px, py, (k % 3 == 0) and 2.8 or 1.9, 6)
   end
 
@@ -1752,19 +1752,19 @@ function M.drawGroundHazards(world, frameCount, cam)
           local er = max(4, (p.radius or 44) * (0.35 + 0.65 * fadeProgress))
           local seed = (p.x * 12.9898 + p.y * 78.233) % 100
           if simpleEffects then
-            vg.setFillColor("#36590e", 0.62 * fadeProgress)
+            vg.setFillColor("#0d4d1c", 0.64 * fadeProgress)
             vg.fillEllipse(p.x, p.y, er, er * 0.72, 0, 20)
-            vg.setStrokeColor("#c8f560", 0.84 * fadeProgress)
+            vg.setStrokeColor("#44f05c", 0.86 * fadeProgress)
             vg.setLineWidth(1.6)
             strokeCleanEllipse(p.x, p.y, er, er * 0.72, 20)
           else
             vg.push()
             vg.mulAlpha(fadeProgress)
-            -- Soft damp dark sand seepage beneath the bile pool
+            -- Soft damp dark sand seepage beneath the emerald bile pool
             vg.setFillColor(28 / 255, 16 / 255, 8 / 255, 0.34)
             vg.fillEllipse(p.x + 2, p.y + 3, er * 1.18, er * 0.84, 0, 20)
 
-            -- Smooth 20-vertex organic liquid bile pool with fine dark-olive ink rim
+            -- Smooth 20-vertex organic liquid bile pool with fine deep-emerald ink rim
             vg.beginPath()
             for pt = 0, 19 do
               local ang = (pt / 20) * TAU
@@ -1774,21 +1774,21 @@ function M.drawGroundHazards(world, frameCount, cam)
               if pt == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
             end
             vg.closePath()
-            vg.setFillColor("#36590e", 0.78)
+            vg.setFillColor("#0d4d1c", 0.82)
             vg.fill()
-            vg.setStrokeColor("#162007", 0.90)
+            vg.setStrokeColor("#06180a", 0.92)
             vg.setLineWidth(1.7)
             vg.stroke()
 
             -- Asymmetric inner viscous pools (no symmetric smiling/frowning arc!)
-            vg.setFillColor("#6ca81d", 0.58)
+            vg.setFillColor("#12852a", 0.68)
             vg.fillEllipse(p.x - er * 0.18, p.y - er * 0.10, er * 0.54, er * 0.34, -0.32, 16)
             vg.fillEllipse(p.x + er * 0.24, p.y + er * 0.12, er * 0.36, er * 0.24, 0.42, 14)
 
-            vg.setFillColor("#c8f560", 0.48)
+            vg.setFillColor("#44f05c", 0.52)
             vg.fillEllipse(p.x - er * 0.22, p.y - er * 0.12, er * 0.28, er * 0.16, -0.28, 12)
 
-            -- Four varied bubbling acid blisters
+            -- Four varied bubbling emerald blisters
             for b = 0, 3 do
               local bPhase = ((fc * 0.042 + b * 0.27 + seed * 0.04) % 1)
               local bAng = b * 1.62 + 0.45 + seed
@@ -1796,7 +1796,7 @@ function M.drawGroundHazards(world, frameCount, cam)
               local bx = p.x + cos(bAng) * bDist
               local by = p.y + sin(bAng) * bDist * 0.64
               local br = max(1.4, (1.4 + (b % 3) * 0.55 + sin(bPhase * PI) * 1.15) * (0.55 + 0.45 * fadeProgress))
-              vg.setFillColor(bPhase > 0.72 and "#f7ffcf" or "#c8f560", 0.88 * (1 - bPhase * 0.22))
+              vg.setFillColor(bPhase > 0.72 and "#c8ffcb" or "#44f05c", 0.88 * (1 - bPhase * 0.22))
               vg.fillCircle(bx, by, br, 8)
             end
 
@@ -1806,12 +1806,12 @@ function M.drawGroundHazards(world, frameCount, cam)
               local dd = er * (1.16 + d * 0.10)
               local dx = p.x + cos(da) * dd
               local dy = p.y + sin(da) * dd * 0.72
-              vg.setFillColor("#36590e", 0.82)
+              vg.setFillColor("#0d4d1c", 0.82)
               vg.fillCircle(dx, dy, 3.2 - d * 0.8, 8)
-              vg.setStrokeColor("#162007", 0.82)
+              vg.setStrokeColor("#06180a", 0.82)
               vg.setLineWidth(1.0)
               strokeCleanCircle(dx, dy, 3.2 - d * 0.8, 8)
-              vg.setFillColor("#c8f560", 0.75)
+              vg.setFillColor("#44f05c", 0.75)
               vg.fillCircle(dx - 0.5, dy - 0.5, 1.3 - d * 0.3, 6)
             end
             vg.pop()
@@ -2064,7 +2064,7 @@ function M.drawGroundHazards(world, frameCount, cam)
           vg.setStrokeColor("#140b07", 0.86)
           vg.setLineWidth(3.0)
           strokeCleanEllipse(tx, ty, ir, iry, 24)
-          vg.setStrokeColor(u > 0.82 and "#f7ffcf" or "#c8f560", 0.82)
+          vg.setStrokeColor(u > 0.82 and "#c8ffcb" or "#44f05c", 0.82)
           vg.setLineWidth(1.6)
           strokeCleanEllipse(tx, ty, ir, iry, 24)
           local cRx = max(4, ir * (1.0 - u * 0.84))
@@ -2506,20 +2506,20 @@ function M.drawProjectiles(world, frameCount, playerRef)
           vg.fillEllipse(0, 0, gr * 1.55, gr * 0.90, 0, 14)
           vg.setFillGradient(nil)
         end
-        -- Tapered translucent acid vapor/droplet tail behind elongated glob
-        vg.setFillColor("#6ca81d", 0.42)
+        -- Tapered translucent emerald vapor/droplet tail behind elongated glob
+        vg.setFillColor("#18a836", 0.44)
         vg.beginPath()
         vg.moveTo(-gr * 0.85, -gr * 0.34)
         vg.quadraticCurveTo(-gr * 2.15, -gr * 0.16, -gr * 3.10, 0)
         vg.quadraticCurveTo(-gr * 2.15, gr * 0.16, -gr * 0.85, gr * 0.34)
         vg.closePath()
         vg.fill()
-        vg.setFillColor("#8ec92c", 0.85)
+        vg.setFillColor("#2cd646", 0.88)
         vg.fillCircle(-gr * 1.75, sin(fc * 0.25 + i) * 2.2, gr * 0.20, 6)
         vg.fillCircle(-gr * 2.45, -sin(fc * 0.20 + i) * 2.4, gr * 0.13, 6)
         -- Elongated viscous bile spit silhouette (1.55x length x 0.64x width)
-        vg.setFillColor("#2f4f0c")
-        vg.setStrokeColor("#0f1705")
+        vg.setFillColor("#0b3d17")
+        vg.setStrokeColor("#06180a")
         vg.setLineWidth(1.5)
         vg.beginPath()
         vg.moveTo(gr * 1.55, 0)
@@ -2529,10 +2529,10 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.closePath()
         vg.fill()
         vg.stroke()
-        -- Bright acid-gold core & crisp wet glint
-        vg.setFillColor("#c8f560", 0.94)
+        -- Bright neon emerald core & crisp mint wet glint
+        vg.setFillColor("#44f05c", 0.95)
         vg.fillEllipse(gr * 0.28, 0, gr * 0.72, gr * 0.28, 0, 10)
-        vg.setFillColor("#f7ffcf")
+        vg.setFillColor("#c8ffcb")
         vg.fillEllipse(gr * 0.56, -gr * 0.12, gr * 0.36, gr * 0.10, -0.18, 8)
         vg.pop()
       elseif bp.type == "SANDSTONE_SHARD" then
@@ -2542,9 +2542,9 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.setAlpha(projAlpha)
         vg.translate(bp.x, bp.y)
         vg.rotate(sang)
-        -- Faceted 5-vertex sandstone splinter with Gothic-Ink outline
-        vg.setFillColor("#a87842")
-        vg.setStrokeColor("#140b07")
+        -- Faceted 5-vertex ochre-gold sandstone splinter matching Phase 1 armor
+        vg.setFillColor("#9a6a35")
+        vg.setStrokeColor("#1c0f08")
         vg.setLineWidth(1.8)
         vg.beginPath()
         vg.moveTo(sr * 1.42, 0)
@@ -2555,8 +2555,8 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.closePath()
         vg.fill()
         vg.stroke()
-        -- Upper lit bevel
-        vg.setFillColor("#ebd09b", 0.90)
+        -- Upper lit ochre-gold bevel
+        vg.setFillColor("#ddb474", 0.94)
         vg.beginPath()
         vg.moveTo(sr * 1.36, -sr * 0.02)
         vg.lineTo(sr * 0.34, -sr * 0.74)
@@ -2564,8 +2564,8 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.lineTo(sr * 0.06, -sr * 0.10)
         vg.closePath()
         vg.fill()
-        -- Lower shaded facet
-        vg.setFillColor("#5a391b", 0.74)
+        -- Lower shaded umber facet
+        vg.setFillColor("#4d2c15", 0.78)
         vg.beginPath()
         vg.moveTo(sr * 1.24, sr * 0.06)
         vg.lineTo(sr * 0.18, sr * 0.68)
@@ -2573,13 +2573,19 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.lineTo(-sr * 0.08, sr * 0.08)
         vg.closePath()
         vg.fill()
-        -- Central fracture crease
-        vg.setStrokeColor("#241208", 0.85)
+        -- Central fracture crease & front specular edge
+        vg.setStrokeColor("#2d180c", 0.88)
         vg.setLineWidth(1.0)
         vg.beginPath()
         vg.moveTo(-sr * 0.55, -sr * 0.12)
         vg.lineTo(sr * 0.12, sr * 0.04)
         vg.lineTo(sr * 0.62, -sr * 0.16)
+        vg.stroke()
+        vg.setStrokeColor("#f7e0ad", 0.75)
+        vg.setLineWidth(1.0)
+        vg.beginPath()
+        vg.moveTo(sr * 1.36, -sr * 0.02)
+        vg.lineTo(sr * 0.34, -sr * 0.74)
         vg.stroke()
         vg.pop()
       elseif bp.type == "BILE_SHARD" then
@@ -2589,19 +2595,19 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.setAlpha(projAlpha)
         vg.translate(bp.x, bp.y)
         vg.rotate(bang)
-        -- Thin tapered bile wake + single droplet (no plastic radial halo)
-        vg.setFillColor("#6ca81d", 0.38)
+        -- Thin tapered emerald wake + single droplet (no plastic radial halo)
+        vg.setFillColor("#18a836", 0.40)
         vg.beginPath()
         vg.moveTo(-br * 0.55, -br * 0.28)
         vg.lineTo(-br * 2.35, 0)
         vg.lineTo(-br * 0.55, br * 0.28)
         vg.closePath()
         vg.fill()
-        vg.setFillColor("#8ec92c", 0.84)
+        vg.setFillColor("#2cd646", 0.86)
         vg.fillCircle(-br * 1.65, 0, br * 0.19, 6)
         -- Elongated venom dart/drop silhouette
-        vg.setFillColor("#4d8212")
-        vg.setStrokeColor("#111c05")
+        vg.setFillColor("#12852a")
+        vg.setStrokeColor("#06180a")
         vg.setLineWidth(1.6)
         vg.beginPath()
         vg.moveTo(br * 1.55, 0)
@@ -2611,10 +2617,10 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.closePath()
         vg.fill()
         vg.stroke()
-        -- Acid-gold core & crisp wet glint
-        vg.setFillColor("#c8f560", 0.96)
+        -- Neon emerald core & crisp mint wet glint
+        vg.setFillColor("#44f05c", 0.96)
         vg.fillEllipse(br * 0.20, 0, br * 0.82, br * 0.34, 0, 10)
-        vg.setFillColor("#f7ffcf", 0.94)
+        vg.setFillColor("#c8ffcb", 0.94)
         vg.fillEllipse(br * 0.48, -br * 0.10, br * 0.42, br * 0.13, -0.16, 8)
         vg.pop()
       else
