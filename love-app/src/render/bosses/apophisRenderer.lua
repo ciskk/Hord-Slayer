@@ -45,6 +45,7 @@ local CRATER_SLOTS = SCRATCH.craters
 
 local clamp01 = mats.clamp01
 local lerp = mats.lerp
+local smoothstep = mats.smoothstep
 local setLin = mats.setLin
 local setRad = mats.setRad
 local tracePolyN = mats.tracePolyN
@@ -560,35 +561,49 @@ local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eye
 local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts)
   local o = opts or DEFAULT_BODY_OPTS
   local dp = clamp01(deathProg or 0)
-  local showP2 = (m > 0.05)
   local flipY = ((faceSign or 1) < 0) and -1 or 1
+  local detail = not graphicsQuality.isPerformance()
 
   apophisSegments.drawContinuousBodyCore(segs, m, hitFlash, dp)
 
-  if showP2 then
-    for i = SEG_COUNT, 3, -1 do
-      if i <= 11 then
-        if getSegDeath(dp, i) < 0.92 then apophisSegments.drawChitinLegPair(segs[i], i, m, fc, hitFlash) end
-      end
-    end
-    if getSegDeath(dp, 3) < 0.85 then apophisSegments.drawCobraHood(segs, m, fc, hitFlash, o.hoodFlare) end
+  local tailDeath = getSegDeath(dp, SEG_COUNT)
+  if tailDeath < 0.95 then
+    if tailDeath > 0 then vg.push(); vg.mulAlpha(1.0 - tailDeath) end
+    apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, flipY)
+    if tailDeath > 0 then vg.pop() end
   end
 
-  for i = SEG_COUNT, 1, -1 do
-    local s = segs[i]
-    local segDeath = getSegDeath(dp, i)
-    if segDeath < 0.95 then
-      local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
-      if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
-      if i == SEG_COUNT then
-        apophisSegments.drawTail(s, m, fc, hitFlash, flipY)
-      elseif i == 1 then
-        apophisHead.drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, o)
-      else
-        apophisSegments.drawBodySegment(s, i, m, fc, hitFlash, isExposed, flipY)
+  if m > 0.08 then
+    local f2A = smoothstep((m - 0.08) / 0.78)
+    for i = SEG_COUNT - 1, 2, -1 do
+      local segDeath = getSegDeath(dp, i)
+      if segDeath < 0.95 then
+        local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
+        if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
+        apophisSegments.drawPhase2BodySegment(segs[i], i, f2A, fc, hitFlash, isExposed, flipY)
+        if fade < 0.999 then vg.pop() end
       end
-      if fade < 0.999 then vg.pop() end
     end
+    apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, fc, hitFlash, isExposed, dp, flipY, o, detail)
+  end
+
+  if m < 0.94 then
+    for i = SEG_COUNT - 1, 2, -1 do
+      local segDeath = getSegDeath(dp, i)
+      if segDeath < 0.95 then
+        local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
+        if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
+        apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, flipY, detail)
+        if fade < 0.999 then vg.pop() end
+      end
+    end
+  end
+
+  local headDeath = getSegDeath(dp, 1)
+  if headDeath < 0.95 then
+    if headDeath > 0 then vg.push(); vg.mulAlpha(1.0 - headDeath) end
+    apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, flipY, o)
+    if headDeath > 0 then vg.pop() end
   end
 
   if m < 0.94 then

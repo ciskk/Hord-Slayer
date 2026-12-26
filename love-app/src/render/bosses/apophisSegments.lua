@@ -16,7 +16,6 @@ local atan2 = math.atan2
 local PI = math.pi
 
 local SEG_COUNT = mats.SEG_COUNT
-local HOOD_MULT = mats.HOOD_WIDTH_MULT
 local LANCE_SEG_ORDER = mats.LANCE_SEG_ORDER
 local LANCE_DEFS = mats.LANCE_DEFS
 local P1_TAIL_THORNS = mats.P1_TAIL_THORNS
@@ -51,17 +50,14 @@ local POLY_PTS16 = mats.POLY.PTS16
 local TMP_C      = mats.POLY.TMP_C
 
 local SCRATCH  = mats.SCRATCH
-local HOOD_LX, HOOD_LY = SCRATCH.hoodLX, SCRATCH.hoodLY
-local HOOD_RX, HOOD_RY = SCRATCH.hoodRX, SCRATCH.hoodRY
-local HOOD_BLX, HOOD_BLY = SCRATCH.hoodBLX, SCRATCH.hoodBLY
-local HOOD_BRX, HOOD_BRY = SCRATCH.hoodBRX, SCRATCH.hoodBRY
+local SPINE_CX, SPINE_CY = SCRATCH.spineCX, SCRATCH.spineCY
 
 local clamp01 = mats.clamp01
 local lerp = mats.lerp
 local smoothstep = mats.smoothstep
 local lerpColor = mats.lerpColor
 local tracePolyN = mats.tracePolyN
-local drawAcidVeinStroke = mats.drawAcidVeinStroke
+local drawEmeraldVeinStroke = mats.drawEmeraldVeinStroke
 local getAltPersp = mats.getAltPersp
 local getSegDeath = mats.getSegDeath
 
@@ -78,8 +74,8 @@ function M.drawContinuousBodyCore(segs, m, hitFlash, deathProg)
     if segDeath < 0.90 then
       local a = segs[i]
       local b = segs[i - 1]
-      local ra = a.radius * lerp(0.84, 0.72, m) * getAltPersp(a)
-      local rb = b.radius * lerp(0.84, 0.72, m) * getAltPersp(b)
+      local ra = a.radius * lerp(0.84, 0.80, m) * getAltPersp(a)
+      local rb = b.radius * lerp(0.84, 0.80, m) * getAltPersp(b)
       local dx, dy = b.sx - a.sx, b.sy - a.sy
       local dlen = sqrt(dx * dx + dy * dy)
       if dlen > 0.5 then
@@ -115,175 +111,222 @@ function M.drawContinuousBodyCore(segs, m, hitFlash, deathProg)
 end
 
 -- ============================================================================
--- 2. LEGACY Phase 2: Chitinous Articulated Legs (segs 3..11) — removido na Fase 5
+-- 2. Phase 2 Obsidian-Violet Carapace, Gold Trim & Ivory Spines (100% Convex)
 -- ============================================================================
-function M.drawChitinLegPair(s, i, m, fc, hitFlash)
-  if m <= 0.08 or i < 3 or i > 11 then return end
-  local ext = smoothstep((m - 0.08) / 0.82)
-  local persp = getAltPersp(s)
-  local r = s.radius * persp
-  local cycle = sin(fc * 0.16 + i * 0.92) * 0.24
-  local ink = hitFlash and "#ffffff" or P2.ink
-  local thighCol = hitFlash and "#ffffff" or P2.bodyLit
-  local shinCol = hitFlash and "#ffffff" or P2.boneMid
-  local clawCol = hitFlash and "#ffffff" or P2.boneLit
+local function drawPhase2DorsalSpine(hw, r, i, hitFlash)
+  local spH
+  if i == 2 then
+    spH = r * 0.38
+  elseif i >= 3 and i <= 5 then
+    spH = r * (0.56 - (i - 3) * 0.03)
+  else
+    spH = r * lerp(0.46, 0.34, (i - 6) / 9)
+  end
+  local bx0, by0 =  hw * 0.40, -r * 0.76
+  local mfX, mfY =  hw * 0.06, -r * 0.90 - spH * 0.48
+  local tipX, tipY = -hw * 0.92, -r * 0.92 - spH
+  local mbX, mbY = -hw * 0.36, -r * 0.86 - spH * 0.36
+  local bx1, by1 = -hw * 0.32, -r * 0.74
 
-  for side = -1, 1, 2 do
-    local baseX = s.sx + s.nx * (r * 0.62 * side)
-    local baseY = s.sy + s.ny * (r * 0.62 * side)
-    local legAng = atan2(s.ny * side, s.nx * side) - side * 0.28 + cycle * side
-    local ca, sa = cos(legAng), sin(legAng)
-    local pnx, pny = -sa, ca
+  vg.setFillColor(hitFlash and "#ffffff" or P2.boneLit)
+  POLY_QUAD[1], POLY_QUAD[2] = bx0, by0
+  POLY_QUAD[3], POLY_QUAD[4] = mfX, mfY
+  POLY_QUAD[5], POLY_QUAD[6] = mbX, mbY
+  POLY_QUAD[7], POLY_QUAD[8] = bx1, by1
+  tracePolyN(POLY_QUAD, 8); vg.fill()
 
-    local l1 = (17 * persp + r * 0.38) * ext
-    local kneeX = baseX + ca * l1
-    local kneeY = baseY + sa * l1 - 5 * ext * persp
+  POLY_TRI[1], POLY_TRI[2] = mfX, mfY
+  POLY_TRI[3], POLY_TRI[4] = tipX, tipY
+  POLY_TRI[5], POLY_TRI[6] = mbX, mbY
+  tracePolyN(POLY_TRI, 6); vg.fill()
 
-    local footAng = legAng + side * (0.76 - cycle * 0.35)
-    local fca, fsa = cos(footAng), sin(footAng)
-    local l2 = (20 * persp + r * 0.42) * ext
-    local tipX = kneeX + fca * l2
-    local tipY = kneeY + fsa * l2 + 8 * ext * persp
+  if not hitFlash then
+    vg.setFillColor(P2.boneMid)
+    POLY_TRI[1], POLY_TRI[2] = tipX, tipY
+    POLY_TRI[3], POLY_TRI[4] = mbX, mbY
+    POLY_TRI[5], POLY_TRI[6] = bx0 * 0.2 + bx1 * 0.8, by1
+    tracePolyN(POLY_TRI, 6); vg.fill()
 
-    -- Femur (thick muscular chitin base tapering to knee)
-    local w1 = 5.4 * ext * persp
-    POLY_QUAD[1], POLY_QUAD[2] = baseX + pnx * w1, baseY + pny * w1
-    POLY_QUAD[3], POLY_QUAD[4] = baseX - pnx * w1, baseY - pny * w1
-    POLY_QUAD[5], POLY_QUAD[6] = kneeX - pnx * (w1 * 0.56), kneeY - pny * (w1 * 0.56)
-    POLY_QUAD[7], POLY_QUAD[8] = kneeX + pnx * (w1 * 0.56), kneeY + pny * (w1 * 0.56)
-    vg.setFillColor(thighCol); tracePolyN(POLY_QUAD, 8); vg.fill()
-    vg.setStrokeColor(ink); vg.setLineWidth(1.65); vg.stroke()
+    vg.setFillColor(P2.boneShade, 0.78)
+    POLY_TRI[1], POLY_TRI[2] = tipX, tipY
+    POLY_TRI[3], POLY_TRI[4] = mbX, mbY
+    POLY_TRI[5], POLY_TRI[6] = bx1, by1
+    tracePolyN(POLY_TRI, 6); vg.fill()
+  end
 
-    -- Tibia-claw tapered curved scythe leg
-    local fnx, fny = -fsa, fca
-    local w2 = 3.5 * ext * persp
-    POLY_TRI[1], POLY_TRI[2] = kneeX + fnx * w2, kneeY + fny * w2
-    POLY_TRI[3], POLY_TRI[4] = kneeX - fnx * w2, kneeY - fny * w2
-    POLY_TRI[5], POLY_TRI[6] = tipX, tipY
-    vg.setFillColor(shinCol); tracePolyN(POLY_TRI, 6); vg.fill()
-    vg.setStrokeColor(ink); vg.setLineWidth(1.55); vg.stroke()
+  vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
+  vg.setLineWidth(1.75)
+  vg.beginPath()
+  vg.moveTo(bx0, by0)
+  vg.lineTo(mfX, mfY)
+  vg.lineTo(tipX, tipY)
+  vg.lineTo(mbX, mbY)
+  vg.lineTo(bx1, by1)
+  vg.stroke()
+end
 
-    if not hitFlash then
-      vg.setStrokeColor(clawCol); vg.setLineWidth(1.25)
-      vg.beginPath(); vg.moveTo((kneeX + tipX) * 0.5, (kneeY + tipY) * 0.5); vg.lineTo(tipX, tipY); vg.stroke()
-      vg.setFillColor(P2.acidMid); vg.fillCircle(kneeX, kneeY, max(1.6, 2.7 * ext), 6)
-      vg.setFillColor(P2.acidCore); vg.fillCircle(kneeX - 0.5, kneeY - 0.5, max(0.8, 1.1 * ext), 5)
+local function drawPhase2VentralBelly(hw, r, hitFlash, isExposed)
+  -- Strictly convex CW heptagon matching cylindrical belly profile
+  POLY_PTS16[1],  POLY_PTS16[2]  = -hw * 0.90, 0
+  POLY_PTS16[3],  POLY_PTS16[4]  =  hw * 0.90, 0
+  POLY_PTS16[5],  POLY_PTS16[6]  =  hw * 0.96, r * 0.50
+  POLY_PTS16[7],  POLY_PTS16[8]  =  hw * 0.72, r * 0.92
+  POLY_PTS16[9],  POLY_PTS16[10] =  0,         r * 1.03
+  POLY_PTS16[11], POLY_PTS16[12] = -hw * 0.68, r * 0.93
+  POLY_PTS16[13], POLY_PTS16[14] = -hw * 0.96, r * 0.50
+
+  vg.setFillColor(hitFlash and "#ffffff" or P2.bellyMid)
+  tracePolyN(POLY_PTS16, 14); vg.fill()
+
+  if not hitFlash then
+    -- Upper lateral lit plum band
+    POLY_QUAD[1], POLY_QUAD[2] = -hw * 0.90, r * 0.06
+    POLY_QUAD[3], POLY_QUAD[4] =  hw * 0.90, r * 0.06
+    POLY_QUAD[5], POLY_QUAD[6] =  hw * 0.92, r * 0.42
+    POLY_QUAD[7], POLY_QUAD[8] = -hw * 0.92, r * 0.42
+    vg.setFillColor(P2.bellyLit)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+
+    -- Deep underside shadow pentagon
+    POLY_PENT[1], POLY_PENT[2] = -hw * 0.88, r * 0.58
+    POLY_PENT[3], POLY_PENT[4] =  hw * 0.88, r * 0.58
+    POLY_PENT[5], POLY_PENT[6] =  hw * 0.72, r * 0.92
+    POLY_PENT[7], POLY_PENT[8] =  0,         r * 1.03
+    POLY_PENT[9], POLY_PENT[10] = -hw * 0.68, r * 0.93
+    vg.setFillColor(P2.bellyDark)
+    tracePolyN(POLY_PENT, 10); vg.fill()
+
+    -- Contact shadow cast by the overhanging dorsal carapace edge
+    POLY_QUAD[1], POLY_QUAD[2] = -hw * 0.86, r * 0.04
+    POLY_QUAD[3], POLY_QUAD[4] =  hw * 0.84, r * 0.04
+    POLY_QUAD[5], POLY_QUAD[6] =  hw * 0.80, r * 0.22
+    POLY_QUAD[7], POLY_QUAD[8] = -hw * 0.84, r * 0.20
+    vg.setFillColor(P2.ink, 0.52)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+
+    if isExposed then
+      vg.setStrokeColor(PSTAG.crack, 0.90)
+      vg.setLineWidth(1.5)
+      vg.beginPath()
+      vg.moveTo(-hw * 0.28, r * 0.24)
+      vg.lineTo(hw * 0.06, r * 0.56)
+      vg.lineTo(-hw * 0.12, r * 0.86)
+      vg.stroke()
     end
   end
+
+  tracePolyN(POLY_PTS16, 14)
+  vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
+  vg.setLineWidth(2.1)
+  vg.stroke()
 end
 
--- ============================================================================
--- 3. LEGACY Phase 2: Flared Naja Cobra Hood (segs 2..5) — removido na Fase 5
--- ============================================================================
-local function computeHoodAnchors(segs, m, hoodFlare)
-  local ext = smoothstep((m - 0.05) / 0.85)
-  local flare = hoodFlare or 1.0
-  for i = 1, 6 do
-    local s = segs[i]
-    local persp = getAltPersp(s)
-    local baseMult = HOOD_MULT[i] or 1.0
-    local spread = lerp(s.radius * 0.80, s.radius * baseMult * ((i >= 2 and i <= 5) and flare or 1.0), ext) * persp
-    local backShift = (i >= 2 and i <= 5) and (-10 * ext * persp * (0.85 + 0.15 * flare)) or 0
-    HOOD_BLX[i] = s.sx + s.nx * (s.radius * 0.45 * persp)
-    HOOD_BLY[i] = s.sy + s.ny * (s.radius * 0.45 * persp)
-    HOOD_BRX[i] = s.sx - s.nx * (s.radius * 0.45 * persp)
-    HOOD_BRY[i] = s.sy - s.ny * (s.radius * 0.45 * persp)
-    HOOD_LX[i] = s.sx + s.nx * spread + s.tx * backShift
-    HOOD_LY[i] = s.sy + s.ny * spread + s.ty * backShift
-    HOOD_RX[i] = s.sx - s.nx * spread + s.tx * backShift
-    HOOD_RY[i] = s.sy - s.ny * spread + s.ty * backShift
-  end
-end
+local function drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed)
+  -- Strictly convex CW octagon with arched dorsal crest & shingled rear edge
+  POLY_PTS16[1],  POLY_PTS16[2]  = -hw * 0.90, -r * 0.86
+  POLY_PTS16[3],  POLY_PTS16[4]  =  hw * 0.04, -r * 1.02
+  POLY_PTS16[5],  POLY_PTS16[6]  =  hw * 0.92, -r * 0.84
+  POLY_PTS16[7],  POLY_PTS16[8]  =  hw * 1.02, -r * 0.34
+  POLY_PTS16[9],  POLY_PTS16[10] =  hw * 0.84,  r * 0.14
+  POLY_PTS16[11], POLY_PTS16[12] =  hw * 0.04,  r * 0.28
+  POLY_PTS16[13], POLY_PTS16[14] = -hw * 0.88,  r * 0.12
+  POLY_PTS16[15], POLY_PTS16[16] = -hw * 1.06, -r * 0.36
 
-function M.drawCobraHood(segs, m, fc, hitFlash, hoodFlare)
-  if m <= 0.05 then return end
-  local ext = smoothstep((m - 0.05) / 0.85)
-  local pulse = 0.72 + 0.28 * sin(fc * 0.14)
-  computeHoodAnchors(segs, m, hoodFlare)
+  vg.setFillColor(hitFlash and "#ffffff" or P2.bodyBase)
+  tracePolyN(POLY_PTS16, 16); vg.fill()
 
-  vg.push()
-  vg.mulAlpha(min(1, ext * 1.15))
+  if not hitFlash then
+    -- 1. Upper sunlit obsidian-violet band (convex pentagon)
+    POLY_PENT[1], POLY_PENT[2] = -hw * 0.88, -r * 0.84
+    POLY_PENT[3], POLY_PENT[4] =  hw * 0.04, -r * 0.99
+    POLY_PENT[5], POLY_PENT[6] =  hw * 0.89, -r * 0.82
+    POLY_PENT[7], POLY_PENT[8] =  hw * 0.96, -r * 0.36
+    POLY_PENT[9], POLY_PENT[10] = -hw * 0.98, -r * 0.38
+    vg.setFillColor(P2.bodyLit)
+    tracePolyN(POLY_PENT, 10); vg.fill()
 
-  for side = -1, 1, 2 do
-    local ox = (side == -1) and HOOD_LX or HOOD_RX
-    local oy = (side == -1) and HOOD_LY or HOOD_RY
-    local bx = (side == -1) and HOOD_BLX or HOOD_BRX
-    local by = (side == -1) and HOOD_BLY or HOOD_BRY
+    -- 2. Lower shade band right above golden filigree (convex pentagon)
+    POLY_PENT[1], POLY_PENT[2] = -hw * 0.94, -r * 0.06
+    POLY_PENT[3], POLY_PENT[4] =  hw * 0.90, -r * 0.06
+    POLY_PENT[5], POLY_PENT[6] =  hw * 0.82,  r * 0.13
+    POLY_PENT[7], POLY_PENT[8] =  hw * 0.04,  r * 0.26
+    POLY_PENT[9], POLY_PENT[10] = -hw * 0.86,  r * 0.11
+    vg.setFillColor(P2.bodyShade)
+    tracePolyN(POLY_PENT, 10); vg.fill()
 
-    for i = 1, 5 do
-      POLY_QUAD[1], POLY_QUAD[2] = bx[i], by[i]
-      POLY_QUAD[3], POLY_QUAD[4] = ox[i], oy[i]
-      POLY_QUAD[5], POLY_QUAD[6] = ox[i + 1], oy[i + 1]
-      POLY_QUAD[7], POLY_QUAD[8] = bx[i + 1], by[i + 1]
-      vg.setFillColor(hitFlash and "#ffffff" or ((side == -1) and P2.memMid or P2.memDark))
+    -- 3. Crisp violet ridge specular highlight
+    vg.setStrokeColor(P2.bodyRidge, 0.90)
+    vg.setLineWidth(1.45)
+    vg.beginPath()
+    vg.moveTo(-hw * 0.66, -r * 0.80)
+    vg.lineTo( hw * 0.04, -r * 0.92)
+    vg.lineTo( hw * 0.62, -r * 0.78)
+    vg.stroke()
+
+    -- 4. Scalloped antique gold filigree hugging rear & lower shield border
+    vg.setLineJoin("bevel")
+    vg.setLineCap("butt")
+    vg.beginPath()
+    vg.moveTo(-hw * 0.82, -r * 0.80)
+    vg.lineTo(-hw * 0.96, -r * 0.36)
+    vg.lineTo(-hw * 0.80,  r * 0.08)
+    vg.lineTo( hw * 0.04,  r * 0.21)
+    vg.lineTo( hw * 0.78,  r * 0.09)
+    vg.setStrokeColor(P2.seam, 0.95)
+    vg.setLineWidth(max(3.6, r * 0.15))
+    vg.stroke()
+
+    vg.setStrokeColor(P2.trimMid)
+    vg.setLineWidth(max(2.4, r * 0.105))
+    vg.stroke()
+
+    vg.beginPath()
+    vg.moveTo(-hw * 0.76, r * 0.06)
+    vg.lineTo( hw * 0.04, r * 0.19)
+    vg.lineTo( hw * 0.74, r * 0.07)
+    vg.setStrokeColor(P2.trimLit)
+    vg.setLineWidth(max(1.3, r * 0.055))
+    vg.stroke()
+
+    -- 5. Pale gold corner stud dot (segs 2..14)
+    if i >= 2 and i <= 14 and r >= 13 then
+      local sx, sy = hw * 0.34, r * 0.01
+      local sz = max(1.7, r * 0.072)
+      if r >= 18 then
+        local rz = sz * 1.42
+        POLY_QUAD[1], POLY_QUAD[2] = sx,      sy - rz
+        POLY_QUAD[3], POLY_QUAD[4] = sx + rz, sy
+        POLY_QUAD[5], POLY_QUAD[6] = sx,      sy + rz
+        POLY_QUAD[7], POLY_QUAD[8] = sx - rz, sy
+        vg.setFillColor(P2.trimMid)
+        tracePolyN(POLY_QUAD, 8); vg.fill()
+      end
+      POLY_QUAD[1], POLY_QUAD[2] = sx,      sy - sz
+      POLY_QUAD[3], POLY_QUAD[4] = sx + sz, sy
+      POLY_QUAD[5], POLY_QUAD[6] = sx,      sy + sz
+      POLY_QUAD[7], POLY_QUAD[8] = sx - sz, sy
+      vg.setFillColor(P2.studCorner)
       tracePolyN(POLY_QUAD, 8); vg.fill()
-
-      if not hitFlash then
-        local mx0, my0 = lerp(bx[i], ox[i], 0.62), lerp(by[i], oy[i], 0.62)
-        local mx1, my1 = lerp(bx[i + 1], ox[i + 1], 0.62), lerp(by[i + 1], oy[i + 1], 0.62)
-        POLY_QUAD[1], POLY_QUAD[2] = mx0, my0
-        POLY_QUAD[3], POLY_QUAD[4] = ox[i], oy[i]
-        POLY_QUAD[5], POLY_QUAD[6] = ox[i + 1], oy[i + 1]
-        POLY_QUAD[7], POLY_QUAD[8] = mx1, my1
-        vg.setFillColor(P2.memDark, 0.72); tracePolyN(POLY_QUAD, 8); vg.fill()
-      end
-
-      vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(2.2)
-      vg.beginPath(); vg.moveTo(ox[i], oy[i]); vg.lineTo(ox[i + 1], oy[i + 1]); vg.stroke()
-
-      if not hitFlash and i >= 2 and i <= 4 then
-        local vx0 = lerp(bx[i], ox[i], 0.50)
-        local vy0 = lerp(by[i], oy[i], 0.50)
-        local vx1 = lerp(bx[i + 1], ox[i + 1], 0.54)
-        local vy1 = lerp(by[i + 1], oy[i + 1], 0.54)
-        vg.beginPath(); vg.moveTo(vx0, vy0); vg.lineTo(vx1, vy1)
-        drawAcidVeinStroke(2.2, ext * pulse * 0.92, i == 3)
-      end
     end
 
-    if not hitFlash and ext > 0.35 then
-      local p3 = getAltPersp(segs[3])
-      local ex = lerp(bx[3], ox[3], 0.58)
-      local ey = lerp(by[3], oy[3], 0.58)
-      vg.setFillColor(P2.ink)
-      vg.fillEllipse(ex, ey, 8.5 * ext * p3, 5.5 * ext * p3, segs[3].angle, 10)
-      vg.setStrokeColor(P2.acidBright, ext * pulse); vg.setLineWidth(1.6)
-      vg.strokeEllipse(ex, ey, 6.0 * ext * p3, 3.6 * ext * p3, segs[3].angle, 10)
-      vg.setFillColor(P2.acidCore)
-      vg.fillCircle(ex, ey, 1.8 * ext * p3, 6)
-    end
-
-    for i = 2, 5 do
-      local pi = getAltPersp(segs[i])
-      local rx0, ry0 = bx[i], by[i]
-      local rx1, ry1 = ox[i], oy[i]
-      local rdx, rdy = rx1 - rx0, ry1 - ry0
-      local rlen = sqrt(rdx * rdx + rdy * rdy)
-      if rlen > 2 then
-        local px, py = -rdy / rlen, rdx / rlen
-        local mx = (rx0 + rx1) * 0.5 + px * (2.6 * side * ext * pi)
-        local my = (ry0 + ry1) * 0.5 + py * (2.6 * side * ext * pi)
-        local tipX = rx1 + (rdx / rlen) * (11 * ext * pi)
-        local tipY = ry1 + (rdy / rlen) * (11 * ext * pi)
-        local bw = 4.6 * ext * pi
-
-        POLY_QUAD[1], POLY_QUAD[2] = rx0 + px * bw, ry0 + py * bw
-        POLY_QUAD[3], POLY_QUAD[4] = rx0 - px * bw, ry0 - py * bw
-        POLY_QUAD[5], POLY_QUAD[6] = mx - px * (bw * 0.68), my - py * (bw * 0.68)
-        POLY_QUAD[7], POLY_QUAD[8] = mx + px * (bw * 0.68), my + py * (bw * 0.68)
-        vg.setFillColor(hitFlash and "#ffffff" or P2.boneMid); tracePolyN(POLY_QUAD, 8); vg.fill()
-        vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(1.65); vg.stroke()
-
-        POLY_TRI[1], POLY_TRI[2] = mx + px * (bw * 0.68), my + py * (bw * 0.68)
-        POLY_TRI[3], POLY_TRI[4] = mx - px * (bw * 0.68), my - py * (bw * 0.68)
-        POLY_TRI[5], POLY_TRI[6] = tipX, tipY
-        vg.setFillColor(hitFlash and "#ffffff" or P2.boneLit); tracePolyN(POLY_TRI, 6); vg.fill()
-        vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(1.55); vg.stroke()
-      end
+    if isExposed then
+      vg.setStrokeColor(PSTAG.crack, 0.92)
+      vg.setLineWidth(1.7)
+      vg.beginPath()
+      vg.moveTo(-hw * 0.34, -r * 0.72)
+      vg.lineTo( hw * 0.08, -r * 0.30)
+      vg.lineTo(-hw * 0.14,  r * 0.08)
+      vg.stroke()
     end
   end
 
-  vg.pop()
+  -- Final crisp comic-ink outer silhouette (POLY_PTS16 preserved untouched)
+  vg.setLineJoin("round")
+  vg.setLineCap("round")
+  tracePolyN(POLY_PTS16, 16)
+  vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
+  vg.setLineWidth(2.2)
+  vg.stroke()
 end
 
 -- ============================================================================
@@ -783,160 +826,217 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY)
   vg.pop()
 end
 
-function M.drawBodySegment(s, i, m, fc, hitFlash, isExposed, flipY)
+function M.drawPhase2BodySegment(s, i, f2A, fc, hitFlash, isExposed, flipY)
   local r = s.radius
   local hw = max(s.spacing * 0.66, (s.segDist or 18) * 0.72)
-  local wave = 0.65 + 0.35 * sin(fc * 0.16 - i * 0.52)
+  vg.push()
+  vg.translate(s.sx, s.sy)
+  vg.rotate(s.angle)
+  local persp = getAltPersp(s)
+  vg.scale(persp, ((flipY or 1) < 0) and -persp or persp)
+  if f2A < 0.999 then vg.mulAlpha(f2A) end
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
+
+  if i >= 2 and i <= 15 then
+    drawPhase2DorsalSpine(hw, r, i, hitFlash)
+  end
+  drawPhase2VentralBelly(hw, r, hitFlash, isExposed)
+  drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed)
+
+  vg.pop()
+end
+
+function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail)
+  local r = s.radius
+  local hw = max(s.spacing * 0.66, (s.segDist or 18) * 0.72)
+  local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
+  local split = (m <= 0.05) and 0.0 or smoothstep((m - 0.05) / 0.85)
+  local peeling = (split > 0.01)
+  local sepY = split * (r * 0.56 + 7)
+  local peelAng = split * 0.38
+  if detail == nil then detail = not graphicsQuality.isPerformance() end
 
   vg.push()
   vg.translate(s.sx, s.sy)
   vg.rotate(s.angle)
   local persp = getAltPersp(s)
   vg.scale(persp, ((flipY or 1) < 0) and -persp or persp)
+  if p1A < 0.999 then vg.mulAlpha(p1A) end
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
 
-  -- 1. Phase 2 sculpted chitinous scale-plate + emerald vertebra + sickle dorsal spine
-  if m > 0.08 then
-    local f2A = smoothstep((m - 0.08) / 0.78)
-    vg.push()
-    vg.mulAlpha(f2A)
-    local bR = r * 0.86
-
-    POLY_HEX[1], POLY_HEX[2] = -hw * 0.96, -bR * 0.78
-    POLY_HEX[3], POLY_HEX[4] = hw * 0.25, -bR * 0.96
-    POLY_HEX[5], POLY_HEX[6] = hw * 0.98, 0
-    POLY_HEX[7], POLY_HEX[8] = hw * 0.25,  bR * 0.96
-    POLY_HEX[9], POLY_HEX[10] = -hw * 0.96, bR * 0.78
-    POLY_HEX[11], POLY_HEX[12] = -hw * 0.58, 0
-    vg.setFillColor(hitFlash and "#ffffff" or P2.bodyBase)
-    tracePolyN(POLY_HEX, 12); vg.fill()
-
-    if not hitFlash then
-      POLY_QUAD[1], POLY_QUAD[2] = -hw * 0.92, -bR * 0.74
-      POLY_QUAD[3], POLY_QUAD[4] = hw * 0.24, -bR * 0.92
-      POLY_QUAD[5], POLY_QUAD[6] = hw * 0.86, 0
-      POLY_QUAD[7], POLY_QUAD[8] = -hw * 0.54, 0
-      vg.setFillColor(P2.bodyLit); tracePolyN(POLY_QUAD, 8); vg.fill()
-      POLY_QUAD[1], POLY_QUAD[2] = -hw * 0.88, bR * 0.32
-      POLY_QUAD[3], POLY_QUAD[4] = hw * 0.62, bR * 0.22
-      POLY_QUAD[5], POLY_QUAD[6] = hw * 0.24, bR * 0.92
-      POLY_QUAD[7], POLY_QUAD[8] = -hw * 0.92, bR * 0.74
-      vg.setFillColor(P2.bodyShade); tracePolyN(POLY_QUAD, 8); vg.fill()
-    end
-
-    vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(2.1)
-    tracePolyN(POLY_HEX, 12); vg.stroke()
-
-    if not hitFlash then
-      vg.setStrokeColor(P2.bodyRidge, 0.88); vg.setLineWidth(1.3)
-      vg.beginPath(); vg.moveTo(-hw * 0.82, -bR * 0.66); vg.lineTo(hw * 0.22, -bR * 0.82); vg.stroke()
-
-      vg.beginPath()
-      vg.moveTo(-hw * 0.12, -bR * 0.56); vg.lineTo(hw * 0.34, -bR * 0.44)
-      vg.moveTo(-hw * 0.12,  bR * 0.56); vg.lineTo(hw * 0.34,  bR * 0.44)
-      drawAcidVeinStroke(1.3, wave * (isExposed and 1.15 or 0.85), isExposed)
-
-      local vLen = max(6.5, hw * 0.56)
-      local vWid = max(2.6, bR * 0.19)
-      POLY_QUAD[1], POLY_QUAD[2] = -vLen, 0
-      POLY_QUAD[3], POLY_QUAD[4] = 0, -vWid
-      POLY_QUAD[5], POLY_QUAD[6] = vLen, 0
-      POLY_QUAD[7], POLY_QUAD[8] = 0, vWid
-      vg.setFillColor(P2.acidBright, 0.82 * wave + 0.18); tracePolyN(POLY_QUAD, 8); vg.fill()
-      vg.setFillColor(P2.acidCore, 0.90 * wave)
-      vg.fillEllipse(0, 0, vLen * 0.52, vWid * 0.46, 0, 8)
-    end
-
-    if i >= 2 and i <= 14 then
-      local spH = (19 + r * 0.56) * smoothstep((m - 0.15) / 0.85)
-      POLY_QUAD[1], POLY_QUAD[2] =  hw * 0.18, -2.5
-      POLY_QUAD[3], POLY_QUAD[4] = -hw * 0.16, -spH * 0.56
-      POLY_QUAD[5], POLY_QUAD[6] = -hw * 1.15, -spH
-      POLY_QUAD[7], POLY_QUAD[8] = -hw * 0.42, -2.5
-      vg.setFillColor(hitFlash and "#ffffff" or P2.boneShade); tracePolyN(POLY_QUAD, 8); vg.fill()
-      if not hitFlash then
-        POLY_TRI[1], POLY_TRI[2] =  hw * 0.16, -2.5
-        POLY_TRI[3], POLY_TRI[4] = -hw * 0.16, -spH * 0.56
-        POLY_TRI[5], POLY_TRI[6] = -hw * 1.15, -spH
-        vg.setFillColor(P2.boneLit); tracePolyN(POLY_TRI, 6); vg.fill()
-        vg.setStrokeColor(P2.acidBright, 0.72 * wave); vg.setLineWidth(1.0)
-        vg.beginPath(); vg.moveTo(-hw * 0.10, -3.5); vg.lineTo(-hw * 0.34, -spH * 0.34); vg.stroke()
-      end
-      vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(1.6)
-      tracePolyN(POLY_QUAD, 8); vg.stroke()
-    end
-
-    vg.pop()
-  end
-
-  -- 2. Phase 1 overlapping cylindrical ochre-gold saddle, scalloped trim, diamond stud & dark umber belly
-  if m < 0.94 then
-    local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
-    local split = (m <= 0.05) and 0.0 or smoothstep((m - 0.05) / 0.85)
-    local peeling = (split > 0.01)
-    local sepY = split * (r * 0.56 + 7)
-    local peelAng = split * 0.38
-    local detail = not graphicsQuality.isPerformance()
-
-    vg.push()
-    vg.mulAlpha(p1A)
-    vg.setLineJoin("bevel")
-    vg.setLineCap("butt")
-
-    -- 2A. Curved dorsal ivory bone spine (drawn BEFORE saddle so base sits tucked under shell)
-    if i >= 2 and i <= 15 and split < 0.72 then
-      if peeling then
-        vg.push()
-        vg.mulAlpha(1.0 - split / 0.72)
-        vg.translate(0, -sepY)
-        vg.rotate(-peelAng)
-        drawPhase1DorsalSpine(hw, r, i, hitFlash)
-        vg.pop()
-      else
-        drawPhase1DorsalSpine(hw, r, i, hitFlash)
-      end
-    end
-
-    -- 2B. Subtle ventral bone spurs on segments 4, 7 & 10
-    local vSpur = P1_VENTRAL_SPURS[i]
-    if vSpur and split < 0.72 then
-      if peeling then
-        vg.push()
-        vg.mulAlpha(1.0 - split / 0.72)
-        vg.translate(0, sepY)
-        vg.rotate(peelAng)
-        drawPhase1VentralSpur(hw, r, vSpur, hitFlash)
-        vg.pop()
-      else
-        drawPhase1VentralSpur(hw, r, vSpur, hitFlash)
-      end
-    end
-
-    -- 2C. Cylindrical deep umber belly block (lower ~45%)
+  -- 2A. Curved dorsal ivory bone spine (drawn BEFORE saddle so base sits tucked under shell)
+  if i >= 2 and i <= 15 and split < 0.72 then
     if peeling then
       vg.push()
-      vg.translate(0, sepY)
-      vg.rotate(peelAng)
-      drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, detail)
-      vg.pop()
-    else
-      drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, detail)
-    end
-
-    -- 2D. Arched ochre-gold dorsal saddle with scalloped trim, diamond stud & wear cracks
-    if peeling then
-      vg.push()
+      vg.mulAlpha(1.0 - split / 0.72)
       vg.translate(0, -sepY)
       vg.rotate(-peelAng)
-      drawPhase1DorsalSaddle(hw, r, i, split, hitFlash, isExposed, detail)
+      drawPhase1DorsalSpine(hw, r, i, hitFlash)
       vg.pop()
     else
-      drawPhase1DorsalSaddle(hw, r, i, split, hitFlash, isExposed, detail)
+      drawPhase1DorsalSpine(hw, r, i, hitFlash)
     end
+  end
 
+  -- 2B. Subtle ventral bone spurs on segments 4, 7 & 10
+  local vSpur = P1_VENTRAL_SPURS[i]
+  if vSpur and split < 0.72 then
+    if peeling then
+      vg.push()
+      vg.mulAlpha(1.0 - split / 0.72)
+      vg.translate(0, sepY)
+      vg.rotate(peelAng)
+      drawPhase1VentralSpur(hw, r, vSpur, hitFlash)
+      vg.pop()
+    else
+      drawPhase1VentralSpur(hw, r, vSpur, hitFlash)
+    end
+  end
+
+  -- 2C. Cylindrical deep umber belly block (lower ~45%)
+  if peeling then
+    vg.push()
+    vg.translate(0, sepY)
+    vg.rotate(peelAng)
+    drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, detail)
     vg.pop()
+  else
+    drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, detail)
+  end
+
+  -- 2D. Arched ochre-gold dorsal saddle with scalloped trim, diamond stud & wear cracks
+  if peeling then
+    vg.push()
+    vg.translate(0, -sepY)
+    vg.rotate(-peelAng)
+    drawPhase1DorsalSaddle(hw, r, i, split, hitFlash, isExposed, detail)
+    vg.pop()
+  else
+    drawPhase1DorsalSaddle(hw, r, i, split, hitFlash, isExposed, detail)
   end
 
   vg.pop()
+end
+
+function M.drawPhase2EmeraldSpinePass(segs, f2A, fc, hitFlash, isExposed, deathProg, flipY, opts, detail)
+  if hitFlash or f2A <= 0.02 then return end
+  if detail == nil then detail = not graphicsQuality.isPerformance() end
+
+  local dp = clamp01(deathProg or 0)
+  local flipScale = ((flipY or 1) < 0) and -1 or 1
+  local flareBoost = clamp01(((opts and opts.hoodFlare) or 1.0) - 1.0) * 1.4
+  local sensBoost = clamp01((opts and opts.sensoryPulse) or 0)
+  local energyAmp = min(1.35, 1.0 + flareBoost * 0.30 + sensBoost * 0.28)
+
+  -- Step A: Precompute continuous dorsal spine center chain (segs 1..15)
+  for i = 2, 15 do
+    local s = segs[i]
+    local persp = getAltPersp(s)
+    local ly = -s.radius * 0.36 * persp * flipScale
+    SPINE_CX[i] = s.sx + s.nx * ly
+    SPINE_CY[i] = s.sy + s.ny * ly
+  end
+  local s1 = segs[1]
+  local p1 = getAltPersp(s1)
+  local ly1 = -s1.radius * 0.34 * p1 * flipScale
+  local lx1 = -14 * p1
+  SPINE_CX[1] = s1.sx + s1.tx * lx1 + s1.nx * ly1
+  SPINE_CY[1] = s1.sy + s1.ty * lx1 + s1.ny * ly1
+
+  vg.push()
+  if f2A < 0.999 then vg.mulAlpha(f2A) end
+
+  -- Step B: Continuous glowing emerald vein channel linking tail -> under head collar (3 draw calls total)
+  vg.setLineJoin("round")
+  vg.setLineCap("round")
+  local liveMax = 0
+  for idx = 15, 2, -1 do
+    if getSegDeath(dp, idx) < 0.85 then
+      liveMax = idx
+      break
+    end
+  end
+  if liveMax >= 2 then
+    vg.beginPath()
+    vg.moveTo(SPINE_CX[liveMax], SPINE_CY[liveMax])
+    for i = liveMax - 1, 1, -1 do
+      vg.lineTo(SPINE_CX[i], SPINE_CY[i])
+    end
+    local spinePulse = clamp01((0.84 + 0.16 * sin(fc * 0.18)) * energyAmp)
+    drawEmeraldVeinStroke(3.2, spinePulse, true)
+  end
+
+  -- Step C: Faceted diamond emerald crystals & subtle lateral micro-veins (zero push/pop per segment)
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
+  for i = 15, 2, -1 do
+    local segDeath = getSegDeath(dp, i)
+    if segDeath < 0.95 then
+      local fade = 1.0 - segDeath
+      local s = segs[i]
+      local persp = getAltPersp(s)
+      local r = s.radius * persp
+      local hw = max(s.spacing * 0.66, (s.segDist or 18) * 0.72) * persp
+      local cx, cy = SPINE_CX[i], SPINE_CY[i]
+      local tx, ty = s.tx, s.ty
+      local nx, ny = s.nx * flipScale, s.ny * flipScale
+
+      local wave = 0.68 + 0.32 * sin(fc * 0.18 + i * 0.52)
+      local inten = clamp01(wave * energyAmp * (isExposed and 1.15 or 1.0))
+      local cL = max(4.2, min(hw * 0.76, r * 0.42))
+      local cW = max(2.6, r * 0.24)
+
+      if detail and r >= 18 then
+        vg.setStrokeColor(P2.emeraldMid, 0.66 * inten * fade)
+        vg.setLineWidth(1.15)
+        vg.beginPath()
+        vg.moveTo(cx - nx * (cW * 0.85), cy - ny * (cW * 0.85))
+        vg.lineTo(cx + tx * (cL * 0.32) - nx * (cW * 1.68), cy + ty * (cL * 0.32) - ny * (cW * 1.68))
+        vg.moveTo(cx + nx * (cW * 0.85), cy + ny * (cW * 0.85))
+        vg.lineTo(cx + tx * (cL * 0.32) + nx * (cW * 1.62), cy + ty * (cL * 0.32) + ny * (cW * 1.62))
+        vg.stroke()
+      end
+
+      -- Obsidian socket diamond
+      local oL, oW = cL * 1.24, cW * 1.28
+      POLY_QUAD[1], POLY_QUAD[2] = cx + tx * oL, cy + ty * oL
+      POLY_QUAD[3], POLY_QUAD[4] = cx + nx * oW, cy + ny * oW
+      POLY_QUAD[5], POLY_QUAD[6] = cx - tx * oL, cy - ty * oL
+      POLY_QUAD[7], POLY_QUAD[8] = cx - nx * oW, cy - ny * oW
+      vg.setFillColor(P2.ink, 0.94 * fade)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+
+      -- Neon emerald crystal diamond
+      POLY_QUAD[1], POLY_QUAD[2] = cx + tx * cL, cy + ty * cL
+      POLY_QUAD[3], POLY_QUAD[4] = cx + nx * cW, cy + ny * cW
+      POLY_QUAD[5], POLY_QUAD[6] = cx - tx * cL, cy - ty * cL
+      POLY_QUAD[7], POLY_QUAD[8] = cx - nx * cW, cy - ny * cW
+      vg.setFillColor(P2.emeraldBright, (0.84 + 0.16 * inten) * fade)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+
+      -- Bright mint core diamond
+      local kL, kW = cL * 0.54, cW * 0.54
+      POLY_QUAD[1], POLY_QUAD[2] = cx + tx * kL, cy + ty * kL
+      POLY_QUAD[3], POLY_QUAD[4] = cx + nx * kW, cy + ny * kW
+      POLY_QUAD[5], POLY_QUAD[6] = cx - tx * kL, cy - ty * kL
+      POLY_QUAD[7], POLY_QUAD[8] = cx - nx * kW, cy - ny * kW
+      vg.setFillColor(P2.emeraldCore, (0.76 + 0.24 * inten) * fade)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+    end
+  end
+
+  vg.pop()
+end
+
+function M.drawBodySegment(s, i, m, fc, hitFlash, isExposed, flipY)
+  if m > 0.08 then
+    M.drawPhase2BodySegment(s, i, smoothstep((m - 0.08) / 0.78), fc, hitFlash, isExposed, flipY)
+  end
+  if m < 0.94 then
+    M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, not graphicsQuality.isPerformance())
+  end
 end
 
 -- ============================================================================
