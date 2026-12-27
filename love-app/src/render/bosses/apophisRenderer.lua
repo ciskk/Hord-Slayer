@@ -1176,6 +1176,34 @@ end
 -- ============================================================================
 -- 6. Master Public Entry Point
 -- ============================================================================
+local AIM_HEAD_STATES = {
+  BILE_WINDUP = true,
+  ACID_BILE_BARRAGE = true,
+  QUICKSAND_WINDUP = true,
+  QUICKSAND_MAW = true,
+  BROOD_SPAWN = true,
+}
+
+local function wrapAngleDiff(a)
+  while a > PI do a = a - TAU end
+  while a < -PI do a = a + TAU end
+  return a
+end
+
+function M.applyHeadAimBlend(segs, st, aimAngle)
+  if not segs or #segs < 2 or not AIM_HEAD_STATES[st] or aimAngle == nil then return end
+  local s1 = segs[1]
+  local s2 = segs[2]
+  if s1 then
+    local a1 = s1.angle or atan2(s1.ty or 0, s1.tx or 1)
+    s1.angle = a1 + wrapAngleDiff(aimAngle - a1) * 0.78
+  end
+  if s2 then
+    local a2 = s2.angle or atan2(s2.ty or 0, s2.tx or 1)
+    s2.angle = a2 + wrapAngleDiff(aimAngle - a2) * 0.32
+  end
+end
+
 function M.draw(e, frameCount, world)
   if not e then return end
   local mobAlpha = world and deathAnimation.getMobFadeAlpha(world) or 1.0
@@ -1225,6 +1253,7 @@ function M.draw(e, frameCount, world)
       segs[i].angle = atan2(segs[i].ty, segs[i].tx)
     end
   end
+  M.applyHeadAimBlend(segs, st, e.angle)
 
   local craterA = e.craterA
   local craterB = e.craterB
@@ -1544,12 +1573,28 @@ function M.runZeroGcUnitTest()
     local chaseSort = M.getSortY({ actionState = "CHASE", y = 128, segments = segsP1 }, mockPlayer)
     assert(chaseSort == chaseSort, "ground crawl sortY must be finite")
 
+    -- Fase 11: head aim blend pulls s1 (78%) & s2 (32%) toward target even when headZ > 0
+    local aimSegs = { { angle = -0.80, tx = 0.70, ty = -0.71 }, { angle = -0.50, tx = 0.88, ty = -0.48 } }
+    M.applyHeadAimBlend(aimSegs, "ACID_BILE_BARRAGE", 2.46)
+    local expA1 = -0.80 + wrapAngleDiff(2.46 - (-0.80)) * 0.78
+    local expA2 = -0.50 + wrapAngleDiff(2.46 - (-0.50)) * 0.32
+    assert(abs(wrapAngleDiff(aimSegs[1].angle - expA1)) < 1e-4
+      and abs(wrapAngleDiff(aimSegs[2].angle - expA2)) < 1e-4,
+      "applyHeadAimBlend must blend s1=78% and s2=32% toward aimAngle")
+    local noAimSegs = { { angle = -0.80, tx = 0.70, ty = -0.71 }, { angle = -0.50, tx = 0.88, ty = -0.48 } }
+    M.applyHeadAimBlend(noAimSegs, "CHASE", 2.46)
+    assert(abs(noAimSegs[1].angle - (-0.80)) < 1e-6, "applyHeadAimBlend must not alter CHASE")
+
     local function drawAllRegimes(f)
       eP1.facing = ((f % 2) == 0) and 1 or -1
       eP1.jawOpen = (f % 3 == 0) and 0.0 or 0.85
       eP1.isExposed = (f % 5 == 0)
       eP1.hitFlash = (f % 7 == 0) and 5 or 0
+      eP1.actionState = "ACID_BILE_BARRAGE"
+      eP1.angle = 2.46
       M.draw(eP1, f, nil)
+      eP1.actionState = nil
+      eP1.angle = nil
 
       eSub.morphProgress = (f % 2 == 0) and 0.0 or 0.85
       M.draw(eSub, f, nil)

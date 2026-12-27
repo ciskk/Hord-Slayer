@@ -112,10 +112,11 @@ function M.addBossProjectile(world, opts)
     owner = opts.owner,
     startX = opts.startX or opts.x or 0,
     startY = opts.startY or opts.y or 0,
+    startZ = opts.startZ or 0,
     targetX = opts.targetX or opts.x or 0,
     targetY = opts.targetY or opts.y or 0,
     arcHeight = opts.arcHeight or 90,
-    arcZ = 0,
+    arcZ = opts.startZ or 0,
     impactRadius = opts.impactRadius or 44,
     puddleRadius = opts.puddleRadius or 44,
     puddleLife = opts.puddleLife or 240,
@@ -419,7 +420,7 @@ function M.update(world, player, dt60, combat, audioMod, cam)
       local u = min(1, max(0, 1 - bp.life / max(1, bp.maxLife or 40)))
       bp.x = bp.startX + (bp.targetX - bp.startX) * u
       bp.y = bp.startY + (bp.targetY - bp.startY) * u
-      bp.arcZ = sin(u * PI) * (bp.arcHeight or 90)
+      bp.arcZ = (bp.startZ or 0) * (1 - u) + sin(u * PI) * (bp.arcHeight or 90)
       if bp.life <= 0 then
         local tx, ty = bp.targetX or bp.x, bp.targetY or bp.y
         local ir = bp.impactRadius or 44

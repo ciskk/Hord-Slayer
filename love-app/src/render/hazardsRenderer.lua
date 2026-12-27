@@ -2494,7 +2494,7 @@ function M.drawProjectiles(world, frameCount, playerRef)
         local drawX = bp.x or 0
         local drawY = (bp.y or 0) - (bp.arcZ or 0)
         local dx = (bp.targetX or drawX) - (bp.startX or drawX)
-        local dy = ((bp.targetY or bp.y or 0) - (bp.startY or bp.y or 0)) - cos(u * PI) * (bp.arcHeight or 90) * PI
+        local dy = ((bp.targetY or bp.y or 0) - (bp.startY or bp.y or 0)) + (bp.startZ or 0) - cos(u * PI) * (bp.arcHeight or 90) * PI
         local globAng = atan2(dy, dx)
         local gr = max(8, (bp.radius or 12))
         vg.push()

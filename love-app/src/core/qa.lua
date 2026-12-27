@@ -900,12 +900,12 @@ function qa.setupParityScene(scene, deps)
     })
     world.bossProjectiles = {
       {
-        type = "BILE_LOB", x = -14, y = 44, startX = 48, startY = -18, targetX = -76, targetY = 114,
+        type = "BILE_LOB", x = -14, y = 44, startX = 42, startY = 22, startZ = 68, targetX = -76, targetY = 114,
         arcHeight = 88, arcZ = 72, radius = 12, impactRadius = 44, puddleRadius = 42, puddleLife = 230, puddleDmg = 10,
         damage = 28, life = 22, maxLife = 40, owner = boss,
       },
       {
-        type = "BILE_LOB", x = -2, y = -8, startX = 48, startY = -18, targetX = -46, targetY = 12,
+        type = "BILE_LOB", x = -2, y = -8, startX = 42, startY = 22, startZ = 68, targetX = -46, targetY = 12,
         arcHeight = 76, arcZ = 66, radius = 11.5, impactRadius = 42, puddleRadius = 40, puddleLife = 230, puddleDmg = 10,
         damage = 28, life = 16, maxLife = 40, owner = boss,
       },

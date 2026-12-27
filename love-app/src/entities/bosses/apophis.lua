@@ -837,13 +837,22 @@ local function spawnBileShard(world, bossHazards, e, x, y, ang, spd, dmg, life)
 end
 
 local function spawnBileGlob(world, bossHazards, e, tx, ty, flightFrames, dmg, isP2)
+  local aimAng = e.angle or 0
+  local startX, startY, startZ = e.x, e.y, 0
   local s1 = e.segments and e.segments[1]
-  local ox = s1 and s1.sx or e.x
-  local oy = s1 and (s1.sy - (s1.z or 0) * 0.15) or e.y
+  if s1 then
+    local projAng = atan2(s1.ty or sin(aimAng), s1.tx or cos(aimAng))
+    local headAng = projAng + wrapAngleDiff(aimAng - projAng) * 0.78
+    local mouthX = (s1.sx or s1.x or e.x) + cos(headAng) * 26
+    local mouthY = (s1.sy or ((s1.y or e.y) - (s1.z or 0))) + sin(headAng) * 26
+    startX = mouthX
+    startY = (s1.y or e.y) + sin(aimAng) * 24
+    startZ = max(0, startY - mouthY)
+  end
   bossHazards.addBossProjectile(world, {
     type = "BILE_LOB",
-    x = ox, y = oy,
-    startX = ox, startY = oy,
+    x = startX, y = startY,
+    startX = startX, startY = startY, startZ = startZ,
     targetX = tx, targetY = ty,
     arcHeight = isP2 and 112 or 94,
     radius = isP2 and 13 or 11.5,
@@ -3200,10 +3209,45 @@ function M.runUnitTest()
     assert(flTower[1] == 1 and flTower[16] == 1, "Tower poses must preserve uniform faceSign")
   end
 
-  -- Attack 4: ACID_BILE_BARRAGE (P1 = 5 globs -> bile puddles)
-  resetCluster(); p.x, p.y = 220, 0; w.bossProjectiles = {}; w.acidPuddles = {}
+  -- Attack 4: ACID_BILE_BARRAGE (P1 = 5 globs -> bile puddles, real mouth origin + ground shadow height)
+  resetCluster(); b.x, b.y, b.facing = 70, -45, -1; p.x, p.y = -110, 100
+  w.bossProjectiles = {}; w.acidPuddles = {}
   startAttack(w, p, b, "ACID_BILE_BARRAGE", bossHazards, nil)
-  stepFrames(100)
+  do
+    local trackedBp, sawMidArc, sawLandZero = nil, false, false
+    for _ = 1, 100 do
+      M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+      if not trackedBp and #w.bossProjectiles >= 1 then
+        trackedBp = w.bossProjectiles[1]
+        local s1 = b.segments and b.segments[1]
+        local aimA = b.angle or 0
+        local projA = atan2(s1.ty or sin(aimA), s1.tx or cos(aimA))
+        local hA = projA + wrapAngleDiff(aimA - projA) * 0.78
+        local expMouthY = (s1.sy or ((s1.y or b.y) - (s1.z or 0))) + sin(hA) * 26
+        assert((trackedBp.startZ or 0) > 40 and (trackedBp.arcZ or 0) >= 40,
+          string.format("BILE_LOB must spawn elevated from mouth (startZ=%.2f arcZ=%.2f)", trackedBp.startZ or -1, trackedBp.arcZ or -1))
+        assert(abs(trackedBp.startY - (b.y + sin(aimA) * 24)) < 4.0,
+          string.format("BILE_LOB startY must stay on ground plane (startY=%.2f exp=%.2f)", trackedBp.startY or 0, b.y + sin(aimA) * 24))
+        assert(abs((trackedBp.startY - trackedBp.startZ) - expMouthY) <= 2.0,
+          string.format("BILE_LOB spawn screen Y must match mouthY (got=%.2f exp=%.2f)", trackedBp.startY - trackedBp.startZ, expMouthY))
+      end
+      bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+      if trackedBp then
+        local u = 1 - (trackedBp.life or 0) / max(1, trackedBp.maxLife or 40)
+        if not sawMidArc and u >= 0.48 and u <= 0.52 then
+          sawMidArc = true
+          local minY, maxY = min(trackedBp.startY, trackedBp.targetY), max(trackedBp.startY, trackedBp.targetY)
+          assert(trackedBp.y >= minY and trackedBp.y <= maxY and trackedBp.arcZ > 80,
+            string.format("BILE_LOB mid-flight invalid (y=%.2f arcZ=%.2f)", trackedBp.y or 0, trackedBp.arcZ or 0))
+        end
+        if (trackedBp.life or 0) <= 0 and (trackedBp.arcZ or 0) < 1.0 then
+          sawLandZero = true
+        end
+      end
+    end
+    assert(trackedBp ~= nil and sawMidArc and sawLandZero,
+      string.format("BILE_LOB trajectory checks incomplete (bp=%s mid=%s land=%s)", tostring(trackedBp ~= nil), tostring(sawMidArc), tostring(sawLandZero)))
+  end
   assert(b.bileFired == 5, "ACID_BILE_BARRAGE P1 must fire 5 globs (got " .. tostring(b.bileFired) .. ")")
   local hasBilePuddle = false
   for i = 1, #w.acidPuddles do if w.acidPuddles[i].isApophisBile then hasBilePuddle = true end end
