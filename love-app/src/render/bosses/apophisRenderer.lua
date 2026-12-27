@@ -914,6 +914,94 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
   lg.setColor(1, 1, 1, 1)
 end
 
+-- Dynamic 2.5D Y-sort key for hordeRenderer interleaving (zero-GC)
+function M.getSortY(e, player)
+  if not e then return 0 end
+  local st = e.actionState
+  if e.isSubmerged == true
+    or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BREACH_WINDUP"
+    or st == "CATACLYSM_BREACH_WINDUP" or st == "CATACLYSM_BURROW_REPOSITION" then
+    return -1e9
+  end
+  local segs = e.segments
+  local py = (player and player.y) or (e.y or 0)
+  if st == "DUNE_LEAP" or st == "CATACLYSM_LEAP" then
+    if segs and #segs >= SEG_COUNT then
+      for i = 3, 13 do
+        local s = segs[i]
+        if s and (s.z or 0) > 28 and (((s.sy or s.y or 0) <= py + 42) or ((s.y or 0) >= py - 24)) then
+          return py + 400
+        end
+      end
+    else
+      return py + 400
+    end
+  end
+  if st == "SPAWN_INTRO" or st == "AMBUSH_BREACH" or st == "CATACLYSM_BREACH_STRIKE"
+    or st == "CATACLYSM_DIVE" or st == "BROOD_SPAWN" then
+    local craterY = (e.craterA and (e.craterA.open or 0) > 0.05 and e.craterA.y) or ((e.y or 0) + 18)
+    return craterY + 7.7
+  end
+  if segs and #segs >= 6 then
+    local sumY = 0
+    for i = 1, 6 do
+      sumY = sumY + ((segs[i] and segs[i].y) or e.y or 0)
+    end
+    return (sumY / 6) + 7.7
+  end
+  return (e.y or 0) + 7.7
+end
+
+-- Subtle readability marker when the hero is occluded behind an airborne Apophis arch (z > 28)
+function M.drawHeroUnderArchMarker(e, player, fc)
+  if not e or not player or e.dead or e.isSubmerged then return false end
+  local st = e.actionState
+  if st ~= "DUNE_LEAP" and st ~= "CATACLYSM_LEAP" then return false end
+  local segs = e.segments
+  if not segs or #segs < SEG_COUNT then return false end
+  local px = player.x or 0
+  local py = player.y or 0
+  local pr = player.radius or 14
+  local occluded = false
+  for i = 1, SEG_COUNT do
+    local s = segs[i]
+    if s and (s.z or 0) > 28 then
+      local r = (s.radius or 28) + pr * 0.65
+      local dx = px - (s.sx or s.x or 0)
+      local dy = py - (s.sy or s.y or 0)
+      if dx * dx + dy * dy <= r * r then
+        occluded = true
+        break
+      end
+    end
+  end
+  if not occluded then return false end
+  local pulse = 0.60 + 0.20 * sin((fc or 0) * 0.14)
+  local mr = pr + 4.5
+  vg.push()
+  vg.setIdentity()
+  vg.setLineJoin("miter")
+  vg.setStrokeColor(0.06, 0.04, 0.02, 0.78)
+  vg.setLineWidth(3.4)
+  vg.strokeCircle(px, py, mr, 20)
+  vg.setStrokeColor(0.96, 0.87, 0.62, pulse)
+  vg.setLineWidth(1.6)
+  vg.strokeCircle(px, py, mr, 20)
+  vg.beginPath()
+  vg.moveTo(px, py - mr - 4.5)
+  vg.lineTo(px + 4.0, py - mr + 0.5)
+  vg.lineTo(px, py - mr + 3.5)
+  vg.lineTo(px - 4.0, py - mr + 0.5)
+  vg.closePath()
+  vg.setFillColor(0.96, 0.87, 0.62, min(1, pulse + 0.18))
+  vg.fill()
+  vg.setStrokeColor(0.06, 0.04, 0.02, 0.82)
+  vg.setLineWidth(1.1)
+  vg.stroke()
+  vg.pop()
+  return true
+end
+
 -- ============================================================================
 -- 6. Master Public Entry Point
 -- ============================================================================
@@ -1261,6 +1349,15 @@ function M.runZeroGcUnitTest()
       jawOpen = 0.5, drawShadows = true,
     }
     local spCol = { 0.85, 0.66, 0.34 }
+    local mockPlayer = { x = segsLeap[6].sx, y = segsLeap[6].sy, radius = 14 }
+    assert(M.getSortY(eSub, mockPlayer) == -1e9, "submerged Apophis must sort at -1e9")
+    assert(M.getSortY({ actionState = "DUNE_LEAP", segments = segsLeap }, mockPlayer) > mockPlayer.y + 7.7,
+      "airborne DUNE_LEAP must sort above player")
+    local towerMock = { actionState = "AMBUSH_BREACH", y = 100, craterA = { open = 1.0, y = 128 } }
+    local towerSort = M.getSortY(towerMock, { x = 0, y = 100 })
+    assert(towerSort > 100 + 7.7 and towerSort < 150 + 7.7, "tower sortY must split at craterA.y")
+    local chaseSort = M.getSortY({ actionState = "CHASE", y = 128, segments = segsP1 }, mockPlayer)
+    assert(chaseSort == chaseSort, "ground crawl sortY must be finite")
 
     local function drawAllRegimes(f)
       eP1.facing = ((f % 2) == 0) and 1 or -1
@@ -1285,6 +1382,9 @@ function M.runZeroGcUnitTest()
       eLeap.morphProgress = (f % 2 == 0) and 0.0 or 1.0
       eLeap.hitFlash = (f % 7 == 0) and 5 or 0
       M.draw(eLeap, f, nil)
+      eLeap.actionState = "DUNE_LEAP"
+      M.drawHeroUnderArchMarker(eLeap, mockPlayer, f)
+      eLeap.actionState = nil
       eLeapLand.morphProgress = (f % 2 == 0) and 0.0 or 1.0
       M.draw(eLeapLand, f, nil)
       if f % 2 == 0 then

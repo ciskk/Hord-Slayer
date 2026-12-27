@@ -3985,7 +3985,9 @@ do
       hazardsRenderer.drawGroundHazards(simW, fc, pcam)
       vg.reset()
 
-      if arenaObstacles.isThemeEnabled(simW.arenaTheme) then
+      local obsOn = arenaObstacles.isThemeEnabled(simW.arenaTheme)
+      local boss5Active = (boss ~= nil and boss.bossId == 5 and not boss.dead)
+      if obsOn or boss5Active then
         local drawPFn = function()
           if showHero then
             vg.reset()
@@ -3993,13 +3995,16 @@ do
             vg.reset()
           end
         end
-        hordeRenderer.draw(simW, p, pcam, fc, { theme = simW.arenaTheme, drawPlayerFn = drawPFn })
+        hordeRenderer.draw(simW, p, pcam, fc, { theme = simW.arenaTheme, drawPlayerFn = drawPFn, playerOnly = not obsOn })
       else
         hordeRenderer.draw(simW, p, pcam, fc)
         if showHero then
           vg.reset()
           playerRenderer.drawPlayerCharacter(p, p.characterKey or "KNIGHT", fc, simW.bullets, false, false, false, 0, 0)
         end
+      end
+      if showHero and boss5Active then
+        require("src.render.bosses.apophisRenderer").drawHeroUnderArchMarker(boss, p, fc)
       end
       vg.reset()
 

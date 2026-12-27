@@ -2506,17 +2506,18 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
 
   local theme = (interleaveOpts and interleaveOpts.theme) or world.arenaTheme
   local structs, structCount = nil, 0
-  local useInterleave = (interleaveOpts ~= nil) and arenaObstacles.isThemeEnabled(theme)
-  if useInterleave then
+  local hasStructures = (interleaveOpts ~= nil) and arenaObstacles.isThemeEnabled(theme)
+  if hasStructures then
     structureRenderer.beginFrame()
     structs, structCount = arenaObstacles.getVisibleStructures(theme, cam)
     if structCount <= 0 then
-      useInterleave = false
+      hasStructures = false
     end
   end
+  local useInterleave = (interleaveOpts ~= nil) and (hasStructures or interleaveOpts.playerOnly == true)
 
   if useInterleave then
-    -- Pass 1C..4 Interleaved 2.5D Y-Sort: Player + ALL Mobs + Structures sorted by ground baseY
+    -- Pass 1C..4 Interleaved 2.5D Y-Sort: Player + ALL Mobs + Structures (optional) sorted by ground baseY
     -- Flying mobs sort at 1e9 so they always fly cleanly ABOVE trees and tombs!
     local total = 0
     for i = 1, structCount do
@@ -2535,7 +2536,13 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
       local slot = interleaveScratch[total]
       if not slot then slot = {}; interleaveScratch[total] = slot end
       slot.kind = 2 -- enemy
-      slot.sortY = (FLYING_SORT_TYPES[e.baseType] or (e.leapState == "jumping")) and 1e9 or ((e.y or 0) + (e.radius or 14) * 0.45)
+      if e.isBoss and e.bossId == 5 then
+        slot.sortY = apophisRenderer.getSortY(e, player)
+      elseif FLYING_SORT_TYPES[e.baseType] or (e.leapState == "jumping") then
+        slot.sortY = 1e9
+      else
+        slot.sortY = (e.y or 0) + (e.radius or 14) * 0.45
+      end
       slot.tie = 100000 + i
       slot.ref = e
     end

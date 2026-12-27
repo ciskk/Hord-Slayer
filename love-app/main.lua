@@ -7233,7 +7233,7 @@ local function drawInterleavedPlayer()
   playerRenderer.drawPlayerCharacter(c.p, c.heroKey, tFrame, c.bullets, cam.matchIntro.active, c.isDying or c.isGameOver, c.isGameOver, c.fallP, c.evapP)
   vg.reset()
 end
-local interleaveOptsScratch = { theme = nil, drawPlayerFn = drawInterleavedPlayer }
+local interleaveOptsScratch = { theme = nil, drawPlayerFn = drawInterleavedPlayer, playerOnly = false }
 
 local function drawWorldScene()
   cam.applyWorldTransform()
@@ -7284,9 +7284,12 @@ local function drawWorldScene()
   vg.reset()
 
   local didInterleave = false
+  local boss5Active = false
   if world then
     local obsMod = require("src.world.arenaObstacles")
-    if obsMod.isThemeEnabled(world.arenaTheme) then
+    local obsOn = obsMod.isThemeEnabled(world.arenaTheme)
+    boss5Active = (world.currentBoss ~= nil and world.currentBoss.bossId == 5 and not world.currentBoss.dead)
+    if obsOn or boss5Active then
       didInterleave = true
       interleavePlayerCtx.p = p
       interleavePlayerCtx.heroKey = heroKey
@@ -7296,6 +7299,7 @@ local function drawWorldScene()
       interleavePlayerCtx.fallP = fallP
       interleavePlayerCtx.evapP = evapP
       interleaveOptsScratch.theme = world.arenaTheme
+      interleaveOptsScratch.playerOnly = not obsOn
       hordeRenderer.draw(world, p, cam, tFrame, interleaveOptsScratch)
     else
       hordeRenderer.draw(world, p, cam, tFrame)
@@ -7305,6 +7309,10 @@ local function drawWorldScene()
 
   if not didInterleave then
     playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver, fallP, evapP)
+  end
+  if boss5Active and p and not isDying and not world.isGameOver then
+    require("src.render.bosses.apophisRenderer").drawHeroUnderArchMarker(world.currentBoss, p, tFrame)
+    vg.reset()
   end
 
   -- Stage B -> C Transition: High-Quality Dynamic Lighting & Atmosphere Composite
