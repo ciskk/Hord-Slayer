@@ -3833,10 +3833,62 @@ function M.runUnitTest()
   local prevLang = i18nMod.getLanguage and i18nMod.getLanguage() or "pt-BR"
   for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
     i18nMod.setLanguage(lang)
-    for _, k in ipairs({ "match.canvas.sandworm", "match.canvas.sandwormSub", "match.phase.ecdysis", "creatures.BOSS_5.name", "creatures.BOSS_5.quotes.0", "creatures.BOSS_5.quotes.1", "creatures.BOSS_5.quotes.2", "creatures.BOSS_1.quotes.2" }) do
+    for _, k in ipairs({ "match.canvas.sandworm", "match.canvas.sandwormSub", "match.phase.ecdysis", "match.boss5.breakPosture", "creatures.BOSS_5.name", "creatures.BOSS_5.quotes.0", "creatures.BOSS_5.quotes.1", "creatures.BOSS_5.quotes.2", "creatures.BOSS_1.quotes.2" }) do
       local v = i18nMod.t(k)
       assert(v and v ~= k and #v > 0, "Missing i18n key " .. k .. " in " .. lang)
     end
+  end
+  do
+    local hazardsRenderer = require("src.render.hazardsRenderer")
+    local lg = love.graphics
+    local prevC = lg.getCanvas()
+    local prevF = lg.getFont()
+    local hzC = lg.newCanvas(512, 512, { msaa = 0, dpiscale = 1 })
+    local hzOk, hzErr = pcall(function()
+      lg.setCanvas({ hzC, stencil = true })
+      lg.clear(0, 0, 0, 1)
+      lg.origin()
+      lg.translate(256, 256)
+      local hzCam = { x = -256, y = -256, camViewW = 512, camViewH = 512 }
+      local hzW = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+      hzW.currentBoss = {
+        bossId = 5, x = 0, y = 0, dead = false, phase = 1,
+        quicksandMaw = {
+          active = true, x = 0, y = 0, radius = 250, biteRadius = 95,
+          timer = 84, maxTimer = 189, progress = 0.56, breakProgress = 0.64,
+          isPhase2 = false, windup = false,
+        },
+      }
+      hzW.bossTelegraphs = {
+        { type = "SAND_COIL_LANE", x = -180, y = -60, angle = 0.1, length = 380, width = 78, timer = 17, maxTimer = 26, isPhase2 = false, morph = 0 },
+        { type = "SAND_COIL_LANE", x = -180, y =  40, angle = 0.0, length = 380, width = 78, timer =  3, maxTimer = 26, isPhase2 = false, morph = 0 },
+        { type = "SAND_COIL_LANE", x = -180, y = 120, angle = -0.1, length = 380, width = 78, timer = 2, maxTimer = 20, isPhase2 = true,  morph = 1 },
+      }
+      hzW.bossProjectiles = {
+        { type = "SANDSTONE_SHARD", x = -60, y = 0, radius = 8.5, angle = 0.4, life = 60, maxLife = 120 },
+        { type = "BILE_SHARD", x = 60, y = 0, radius = 7.5, angle = -0.5, life = 60, maxLife = 120, isPhase2 = true },
+      }
+      for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
+        i18nMod.setLanguage(lang)
+        vgMod.reset()
+        local sp0, sd0 = vgMod.getStackDepth()
+        hazardsRenderer.drawGroundHazards(hzW, 45, hzCam)
+        hazardsRenderer.drawProjectiles(hzW, 45, p)
+        local sp, sd = vgMod.getStackDepth()
+        assert(sp == sp0 and sd == sd0, "vg stack/stencil leak in hazardsRenderer Fase 15 check (" .. lang .. ")")
+        assert(lg.getFont() == prevF, "font leak in hazardsRenderer Fase 15 check (" .. lang .. ")")
+        local cr, cg, cb, ca = lg.getColor()
+        assert(abs(cr - 1) < 1e-4 and abs(cg - 1) < 1e-4 and abs(cb - 1) < 1e-4 and abs(ca - 1) < 1e-4,
+          "color leak in hazardsRenderer Fase 15 check (" .. lang .. ")")
+      end
+    end)
+    vgMod.reset()
+    if prevF then lg.setFont(prevF) end
+    lg.setColor(1, 1, 1, 1)
+    lg.setCanvas(prevC and { prevC, stencil = true } or nil)
+    hzC:release()
+    i18nMod.setLanguage(prevLang)
+    assert(hzOk, tostring(hzErr))
   end
   i18nMod.setLanguage(prevLang)
 

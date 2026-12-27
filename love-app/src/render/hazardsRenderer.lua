@@ -7,6 +7,8 @@ local vg = require("src.render.vg")
 local ignisUlt = require("src.render.ignisUlt")
 local graphicsQuality = require("src.core.graphicsQuality")
 local deathAnimation = require("src.render.deathAnimation")
+local theme = require("src.ui.theme")
+local i18n = require("src.core.i18n")
 
 local M = {}
 
@@ -81,10 +83,11 @@ local SAND_BOIL_BED_STOPS = vg.compileStops({
   { 1.0, "rgba(74, 43, 18, 0)" },
 })
 local SAND_COIL_LANE_STOPS = vg.compileStops({
-  { 0.0, "rgba(110, 71, 36, 0)" },
-  { 0.16, "rgba(110, 71, 36, 0.34)" },
-  { 0.78, "rgba(189, 141, 79, 0.30)" },
-  { 1.0, "rgba(232, 197, 136, 0)" },
+  { 0.0,  "rgba(28, 15, 8, 0.14)" },
+  { 0.10, "rgba(28, 15, 8, 0.50)" },
+  { 0.80, "rgba(28, 15, 8, 0.46)" },
+  { 0.96, "rgba(28, 15, 8, 0.24)" },
+  { 1.0,  "rgba(28, 15, 8, 0)" },
 })
 local SAND_LEAP_CORRIDOR_STOPS = vg.compileStops({
   { 0.0, "rgba(110, 71, 36, 0.04)" },
@@ -1396,55 +1399,158 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       local ang = tel.angle or 0
       local fc = frameCount or 0
       local isP2 = tel.isPhase2 or ((tel.morph or 0) > 0.5)
+      local lockT = (p > 0.75) and ((p - 0.75) / 0.25) or 0
+      local lockPulse = (lockT > 0) and (lockT * (0.62 + 0.38 * sin(fc * 0.70))) or 0
+      local accentCol = isP2 and "#44f05c" or "#f0c46c"
+      local hotCol = isP2 and "#c8ffcb" or "#fff4c6"
+      local rimCol = (lockT > 0.25) and hotCol or accentCol
+      local rimA = min(1, 0.82 + 0.18 * p)
+      local rimW = (lockT > 0) and (2.4 + 0.8 * lockPulse) or 2.3
+      local tipX = len + 24
 
       vg.push()
       vg.mulAlpha(aMul)
       vg.translate(tx, ty)
       vg.rotate(ang)
 
-      -- Irregular organic disturbed-sand ribbon (no boxy rectangle!)
-      useLinGrad(-12, 0, len + 20, 0, SAND_COIL_LANE_STOPS)
+      -- 1. High-contrast shaded ground fissure (12 convex trapezoids + tip triangle, zero triangulation)
+      useLinGrad(-6, 0, tipX, 0, SAND_COIL_LANE_STOPS)
+      local segsN = 12
+      local prevX, prevTop, prevBot = 0, -hw * 0.56, hw * 0.56
+      for k = 1, segsN do
+        local u = k / segsN
+        local px = u * len
+        local cy = sin(u * PI * 2.0) * hw * 0.44
+        local baseW = hw * (0.56 + 0.42 * sin(u * PI))
+        local halfW = (u < 0.88) and baseW or (baseW * (1.0 - ((u - 0.88) / 0.12) * 0.72))
+        local topY = cy - halfW
+        local botY = cy + halfW
+        vg.beginPath()
+        vg.moveTo(prevX, prevTop)
+        vg.lineTo(px, topY)
+        vg.lineTo(px, botY)
+        vg.lineTo(prevX, prevBot)
+        vg.closePath()
+        vg.fill()
+        prevX, prevTop, prevBot = px, topY, botY
+      end
       vg.beginPath()
-      vg.moveTo(-10, -hw * 0.34)
-      vg.quadraticCurveTo(len * 0.26, -hw * 1.10, len * 0.52, -hw * 0.78)
-      vg.quadraticCurveTo(len * 0.78, -hw * 1.06, len + 16, -hw * 0.24)
-      vg.lineTo(len + 28, 0)
-      vg.lineTo(len + 16, hw * 0.24)
-      vg.quadraticCurveTo(len * 0.78, hw * 1.06, len * 0.52, hw * 0.78)
-      vg.quadraticCurveTo(len * 0.26, hw * 1.10, -10, hw * 0.34)
+      vg.moveTo(prevX, prevTop)
+      vg.lineTo(tipX, 0)
+      vg.lineTo(prevX, prevBot)
       vg.closePath()
       vg.fill()
       vg.setFillGradient(nil)
 
-      -- Sinuous central S-trail showing the incoming serpent weave
-      vg.setStrokeColor("#241208", 0.52 + 0.30 * p)
-      vg.setLineWidth(4.0)
+      -- 2. Final 25% lock pulse glowing down the sinuous axis
+      if lockPulse > 0.01 then
+        vg.setLineJoin("round")
+        vg.setLineCap("round")
+        vg.beginPath()
+        for k = 0, segsN do
+          local u = k / segsN
+          local px = u * len
+          local py = sin(u * PI * 2.0) * hw * 0.44
+          if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+        end
+        vg.setStrokeColor(accentCol, 0.22 * lockPulse)
+        vg.setLineWidth(hw * 0.62)
+        vg.stroke()
+        vg.setStrokeColor(hotCol, 0.42 * lockPulse)
+        vg.setLineWidth(4.2)
+        vg.stroke()
+      end
+
+      -- 3. Thick sinuous outer borders (dark ink + high-contrast gold/emerald rim)
+      vg.setLineJoin("round")
+      vg.setLineCap("round")
+      for pass = 1, 2 do
+        local isInk = (pass == 1)
+        vg.setStrokeColor(isInk and "#140b07" or rimCol, isInk and 0.92 or rimA)
+        vg.setLineWidth(isInk and 5.0 or rimW)
+        vg.beginPath()
+        for k = 0, segsN do
+          local u = k / segsN
+          local px = u * len
+          local cy = sin(u * PI * 2.0) * hw * 0.44
+          local baseW = hw * (0.56 + 0.42 * sin(u * PI))
+          local halfW = (u < 0.88) and baseW or (baseW * (1.0 - ((u - 0.88) / 0.12) * 0.72))
+          if k == 0 then vg.moveTo(px, cy - halfW) else vg.lineTo(px, cy - halfW) end
+        end
+        vg.lineTo(tipX, 0)
+        for k = segsN, 0, -1 do
+          local u = k / segsN
+          local px = u * len
+          local cy = sin(u * PI * 2.0) * hw * 0.44
+          local baseW = hw * (0.56 + 0.42 * sin(u * PI))
+          local halfW = (u < 0.88) and baseW or (baseW * (1.0 - ((u - 0.88) / 0.12) * 0.72))
+          vg.lineTo(px, cy + halfW)
+        end
+        vg.stroke()
+      end
+
+      -- 4. Sinuous central guide crack + progress trace
+      vg.setStrokeColor("#140b07", 0.50)
+      vg.setLineWidth(2.6)
       vg.beginPath()
-      for k = 0, 12 do
-        local u = k / 12
+      for k = 0, segsN do
+        local u = k / segsN
         local px = u * len
         local py = sin(u * PI * 2.0) * hw * 0.44
         if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
       end
       vg.stroke()
 
-      vg.setStrokeColor(isP2 and "#44f05c" or "#e8c588", 0.65 + 0.30 * p)
-      vg.setLineWidth(2.0)
+      vg.setStrokeColor(accentCol, 0.48 + 0.34 * p)
+      vg.setLineWidth(1.6)
       vg.beginPath()
-      local drawEnd = max(1, floor(12 * p + 0.5))
+      local drawEnd = max(1, floor(segsN * p + 0.5))
       for k = 0, drawEnd do
-        local u = k / 12
+        local u = k / segsN
         local px = u * len
         local py = sin(u * PI * 2.0) * hw * 0.44
         if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
       end
       vg.stroke()
 
-      -- Sweeping sand grains along the corridor
-      for g = 1, 8 do
-        local u = (fc * 0.036 + g * 0.13) % 1
+      -- 5. Four wide high-speed directional chevrons sweeping along the S-curve
+      vg.setLineJoin("bevel")
+      vg.setLineCap("round")
+      local cSpan = hw * (0.50 + 0.08 * lockPulse)
+      local cCol = (lockT > 0.2) and hotCol or accentCol
+      for cIdx = 0, 3 do
+        local cu = ((fc * 0.048) + cIdx * 0.25) % 1.0
+        local cEnv = sin(cu * PI)
+        if cEnv > 0.05 then
+          local cx = cu * len
+          local cy = sin(cu * PI * 2.0) * hw * 0.44
+          local cAng = atan2((cos(cu * PI * 2.0) * TAU * hw * 0.44) / max(1, len), 1)
+          vg.push()
+          vg.translate(cx, cy)
+          vg.rotate(cAng)
+          vg.setStrokeColor("#140b07", cEnv * (0.85 + 0.15 * p))
+          vg.setLineWidth(5.4)
+          vg.beginPath()
+          vg.moveTo(-9, -cSpan)
+          vg.lineTo(12, 0)
+          vg.lineTo(-9, cSpan)
+          vg.stroke()
+          vg.setStrokeColor(cCol, cEnv * (0.88 + 0.12 * p))
+          vg.setLineWidth(2.8)
+          vg.beginPath()
+          vg.moveTo(-9, -cSpan)
+          vg.lineTo(12, 0)
+          vg.lineTo(-9, cSpan)
+          vg.stroke()
+          vg.pop()
+        end
+      end
+
+      -- 6. Sweeping sand grains along the corridor
+      for g = 1, 6 do
+        local u = (fc * 0.036 + g * 0.17) % 1
         local gx = u * len
-        local gy = sin(u * PI * 2.0 + g) * hw * 0.58
+        local gy = sin(u * PI * 2.0 + g) * hw * 0.54
         vg.setFillColor((g % 3 == 0 and isP2) and "#44f05c" or "#f0d5a0", sin(u * PI) * 0.85)
         vg.fillCircle(gx, gy, (g % 2 == 0) and 2.5 or 1.8, 6)
       end
@@ -1634,6 +1740,35 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
 
   vg.pop()
   vg.reset()
+
+  -- 8. Localized posture break label centered cleanly above the bar (2x supersampled Outfit 9.5px bold)
+  local lg = love.graphics
+  local barAlpha = projAlpha * (qm.windup and 0.68 or 1.0)
+  local lbl = i18n.t("match.boss5.breakPosture")
+  local lblFont = theme.font("outfit", 19, 700)
+  local pWave = (bProg > 0.60) and sin(fc * 0.28) or 0
+  local pulse = (bProg > 0.60) and (0.84 + 0.16 * pWave) or 1.0
+  local sc = 0.5 * (1.0 + 0.04 * pWave)
+  local tw = lblFont:getWidth(lbl) * sc
+  local ltx = cx - tw * 0.5
+  local lty = by - 14 - (lblFont:getHeight() * (sc - 0.5) * 0.5)
+  local prevFont = lg.getFont()
+  lg.setFont(lblFont)
+  lg.setColor(20 / 255, 11 / 255, 7 / 255, 0.92 * barAlpha)
+  lg.print(lbl, ltx - 0.8, lty, 0, sc, sc)
+  lg.print(lbl, ltx + 0.8, lty, 0, sc, sc)
+  lg.print(lbl, ltx, lty - 0.8, 0, sc, sc)
+  lg.print(lbl, ltx, lty + 1.1, 0, sc, sc)
+  if bProg > 0.78 then
+    lg.setColor(1.0, 248 / 255, 214 / 255, barAlpha * pulse)
+  elseif bProg > 0.60 then
+    lg.setColor(1.0, 223 / 255, 128 / 255, barAlpha * pulse)
+  else
+    lg.setColor(245 / 255, 207 / 255, 120 / 255, barAlpha * pulse)
+  end
+  lg.print(lbl, ltx, lty, 0, sc, sc)
+  if prevFont then lg.setFont(prevFont) end
+  lg.setColor(1, 1, 1, 1)
 end
 
 local function drawApophisDesertCataclysm(boss, cat, fc, projAlpha)
@@ -2536,92 +2671,130 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.fillEllipse(gr * 0.56, -gr * 0.12, gr * 0.36, gr * 0.10, -0.18, 8)
         vg.pop()
       elseif bp.type == "SANDSTONE_SHARD" then
-        local sr = bp.radius or 8.5
+        local vsr = (bp.radius or 8.5) * 1.08
         local sang = bp.angle or 0
         vg.push()
         vg.setAlpha(projAlpha)
         vg.translate(bp.x, bp.y)
         vg.rotate(sang)
-        -- Faceted 5-vertex ochre-gold sandstone splinter matching Phase 1 armor
+        -- Faceted 5-vertex ochre-gold sandstone splinter with luminous ivory tip & crisp ink
         vg.setFillColor("#9a6a35")
-        vg.setStrokeColor("#1c0f08")
-        vg.setLineWidth(1.8)
         vg.beginPath()
-        vg.moveTo(sr * 1.42, 0)
-        vg.lineTo(sr * 0.34, -sr * 0.78)
-        vg.lineTo(-sr * 0.96, -sr * 0.46)
-        vg.lineTo(-sr * 1.12, sr * 0.36)
-        vg.lineTo(sr * 0.18, sr * 0.72)
+        vg.moveTo(vsr * 1.44, 0)
+        vg.lineTo(vsr * 0.34, -vsr * 0.78)
+        vg.lineTo(-vsr * 0.96, -vsr * 0.46)
+        vg.lineTo(-vsr * 1.12, vsr * 0.36)
+        vg.lineTo(vsr * 0.18, vsr * 0.72)
         vg.closePath()
         vg.fill()
-        vg.stroke()
         -- Upper lit ochre-gold bevel
-        vg.setFillColor("#ddb474", 0.94)
+        vg.setFillColor("#ddb474", 0.95)
         vg.beginPath()
-        vg.moveTo(sr * 1.36, -sr * 0.02)
-        vg.lineTo(sr * 0.34, -sr * 0.74)
-        vg.lineTo(-sr * 0.88, -sr * 0.42)
-        vg.lineTo(sr * 0.06, -sr * 0.10)
+        vg.moveTo(vsr * 1.38, -vsr * 0.02)
+        vg.lineTo(vsr * 0.34, -vsr * 0.74)
+        vg.lineTo(-vsr * 0.88, -vsr * 0.42)
+        vg.lineTo(vsr * 0.06, -vsr * 0.10)
         vg.closePath()
         vg.fill()
         -- Lower shaded umber facet
-        vg.setFillColor("#4d2c15", 0.78)
+        vg.setFillColor("#4d2c15", 0.82)
         vg.beginPath()
-        vg.moveTo(sr * 1.24, sr * 0.06)
-        vg.lineTo(sr * 0.18, sr * 0.68)
-        vg.lineTo(-sr * 1.04, sr * 0.34)
-        vg.lineTo(-sr * 0.08, sr * 0.08)
+        vg.moveTo(vsr * 1.24, vsr * 0.06)
+        vg.lineTo(vsr * 0.18, vsr * 0.68)
+        vg.lineTo(-vsr * 1.04, vsr * 0.34)
+        vg.lineTo(-vsr * 0.08, vsr * 0.08)
+        vg.closePath()
+        vg.fill()
+        -- Luminous ivory tip facet for instant contrast over ochre sand
+        vg.setFillColor("#fff4c6", 0.96)
+        vg.beginPath()
+        vg.moveTo(vsr * 1.44, 0)
+        vg.lineTo(vsr * 0.66, -vsr * 0.46)
+        vg.lineTo(vsr * 0.56, vsr * 0.18)
         vg.closePath()
         vg.fill()
         -- Central fracture crease & front specular edge
         vg.setStrokeColor("#2d180c", 0.88)
         vg.setLineWidth(1.0)
         vg.beginPath()
-        vg.moveTo(-sr * 0.55, -sr * 0.12)
-        vg.lineTo(sr * 0.12, sr * 0.04)
-        vg.lineTo(sr * 0.62, -sr * 0.16)
+        vg.moveTo(-vsr * 0.55, -vsr * 0.12)
+        vg.lineTo(vsr * 0.12, vsr * 0.04)
+        vg.lineTo(vsr * 0.62, -vsr * 0.16)
         vg.stroke()
-        vg.setStrokeColor("#f7e0ad", 0.75)
-        vg.setLineWidth(1.0)
+        vg.setStrokeColor("#fff4c6", 0.90)
+        vg.setLineWidth(1.45)
         vg.beginPath()
-        vg.moveTo(sr * 1.36, -sr * 0.02)
-        vg.lineTo(sr * 0.34, -sr * 0.74)
+        vg.moveTo(vsr * 1.40, -vsr * 0.02)
+        vg.lineTo(vsr * 0.34, -vsr * 0.74)
+        vg.stroke()
+        -- Reinforced outer ink drawn last
+        vg.setLineJoin("bevel")
+        vg.setStrokeColor("#140b07")
+        vg.setLineWidth(2.1)
+        vg.beginPath()
+        vg.moveTo(vsr * 1.44, 0)
+        vg.lineTo(vsr * 0.34, -vsr * 0.78)
+        vg.lineTo(-vsr * 0.96, -vsr * 0.46)
+        vg.lineTo(-vsr * 1.12, vsr * 0.36)
+        vg.lineTo(vsr * 0.18, vsr * 0.72)
+        vg.closePath()
         vg.stroke()
         vg.pop()
       elseif bp.type == "BILE_SHARD" then
-        local br = bp.radius or 7.5
+        local vbr = (bp.radius or 7.5) * 1.08
         local bang = bp.angle or atan2(bp.vy or 0, bp.vx or 1)
         vg.push()
         vg.setAlpha(projAlpha)
         vg.translate(bp.x, bp.y)
         vg.rotate(bang)
-        -- Thin tapered emerald wake + single droplet (no plastic radial halo)
+        -- Short directional wake + 2 crisp streak lines + trailing droplet
         vg.setFillColor("#18a836", 0.40)
         vg.beginPath()
-        vg.moveTo(-br * 0.55, -br * 0.28)
-        vg.lineTo(-br * 2.35, 0)
-        vg.lineTo(-br * 0.55, br * 0.28)
+        vg.moveTo(-vbr * 0.55, -vbr * 0.28)
+        vg.lineTo(-vbr * 2.35, 0)
+        vg.lineTo(-vbr * 0.55, vbr * 0.28)
         vg.closePath()
         vg.fill()
-        vg.setFillColor("#2cd646", 0.86)
-        vg.fillCircle(-br * 1.65, 0, br * 0.19, 6)
+        vg.setLineCap("round")
+        vg.setStrokeColor("#44f05c", 0.86)
+        vg.setLineWidth(1.65)
+        vg.beginPath()
+        vg.moveTo(-vbr * 0.45, -vbr * 0.34)
+        vg.lineTo(-vbr * 2.55, -vbr * 0.14)
+        vg.stroke()
+        vg.setStrokeColor("#c8ffcb", 0.82)
+        vg.setLineWidth(1.25)
+        vg.beginPath()
+        vg.moveTo(-vbr * 0.65, vbr * 0.30)
+        vg.lineTo(-vbr * 2.15, vbr * 0.12)
+        vg.stroke()
+        vg.setFillColor("#2cd646", 0.88)
+        vg.fillCircle(-vbr * 2.75, 0, vbr * 0.19, 6)
         -- Elongated venom dart/drop silhouette
         vg.setFillColor("#12852a")
-        vg.setStrokeColor("#06180a")
-        vg.setLineWidth(1.6)
         vg.beginPath()
-        vg.moveTo(br * 1.55, 0)
-        vg.quadraticCurveTo(br * 0.62, -br * 0.62, -br * 0.38, -br * 0.42)
-        vg.quadraticCurveTo(-br * 1.12, 0, -br * 0.38, br * 0.42)
-        vg.quadraticCurveTo(br * 0.62, br * 0.62, br * 1.55, 0)
+        vg.moveTo(vbr * 1.55, 0)
+        vg.quadraticCurveTo(vbr * 0.62, -vbr * 0.62, -vbr * 0.38, -vbr * 0.42)
+        vg.quadraticCurveTo(-vbr * 1.12, 0, -vbr * 0.38, vbr * 0.42)
+        vg.quadraticCurveTo(vbr * 0.62, vbr * 0.62, vbr * 1.55, 0)
         vg.closePath()
         vg.fill()
-        vg.stroke()
-        -- Neon emerald core & crisp mint wet glint
+        -- Neon emerald core & enlarged crisp mint luminous tip
         vg.setFillColor("#44f05c", 0.96)
-        vg.fillEllipse(br * 0.20, 0, br * 0.82, br * 0.34, 0, 10)
-        vg.setFillColor("#c8ffcb", 0.94)
-        vg.fillEllipse(br * 0.48, -br * 0.10, br * 0.42, br * 0.13, -0.16, 8)
+        vg.fillEllipse(vbr * 0.20, 0, vbr * 0.82, vbr * 0.34, 0, 10)
+        vg.setFillColor("#c8ffcb", 0.98)
+        vg.fillEllipse(vbr * 0.64, -vbr * 0.05, vbr * 0.50, vbr * 0.16, -0.14, 8)
+        -- Reinforced outer ink drawn last
+        vg.setLineJoin("round")
+        vg.setStrokeColor("#06180a")
+        vg.setLineWidth(2.0)
+        vg.beginPath()
+        vg.moveTo(vbr * 1.55, 0)
+        vg.quadraticCurveTo(vbr * 0.62, -vbr * 0.62, -vbr * 0.38, -vbr * 0.42)
+        vg.quadraticCurveTo(-vbr * 1.12, 0, -vbr * 0.38, vbr * 0.42)
+        vg.quadraticCurveTo(vbr * 0.62, vbr * 0.62, vbr * 1.55, 0)
+        vg.closePath()
+        vg.stroke()
         vg.pop()
       else
         local r = bp.radius or 14
