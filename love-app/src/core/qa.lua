@@ -4320,7 +4320,7 @@ do
           drawCellChrome(7, isPortrait and "7. COIL PIVOT" or "7. COIL_DASH_PIVOT -> PASS 2", l1b, l2b, "tb")
         end
 
-        -- Panel 8: DUNE_LEAP -> RECOVERY f+2 (snap + stencil)
+        -- Panel 8: DUNE_LEAP -> LEAP_EXIT f+6 (continuous uncoil + stencil)
         do
           local ix, iy = cellOrigin(8)
           local simW, p, boss, simCam = createSimContext("KNIGHT")
@@ -4340,13 +4340,13 @@ do
           })
           p.x, p.y = -20, 110
           stepSim(simW, p, boss, simCam, 52)
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 45, 0, 0.52, 316, 153,
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 55, 0, 0.50, 316, 153,
             { subTag = "LEAP p=0.98", showHero = false, drawCrosshairAt = { 135, 30 } })
-          stepSim(simW, p, boss, simCam, 3)
-          local l1b, l2b = formatTelemetry(boss, "f+2", nil)
-          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 45, 0, 0.52, 316, 153,
-            { subTag = "REC f+2", showHero = false, drawCrosshairAt = { 135, 30 } })
-          drawCellChrome(8, isPortrait and "8. LEAP->REC" or "8. DUNE_LEAP -> RECOVERY f+2", l1b, l2b, "tb")
+          stepSim(simW, p, boss, simCam, 7)
+          local l1b, l2b = formatTelemetry(boss, "f+6", nil)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 55, 0, 0.50, 316, 153,
+            { subTag = "EXIT f+6", showHero = false, drawCrosshairAt = { 135, 30 } })
+          drawCellChrome(8, isPortrait and "8. LEAP->EXIT" or "8. DUNE_LEAP -> LEAP_EXIT f+6", l1b, l2b, "tb")
         end
 
       else

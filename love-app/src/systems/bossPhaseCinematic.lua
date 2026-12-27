@@ -289,6 +289,7 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     if boss.bossId == 5 then
       if boss.isSubmerged == true
         or st == "DUNE_LEAP"
+        or st == "LEAP_EXIT"
         or st == "BURROW_DIVE"
         or st == "BURROW_CHASE"
         or st == "BREACH_WINDUP"

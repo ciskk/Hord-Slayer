@@ -648,7 +648,10 @@ local SEG_CLIP_BUCKET = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 local function assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
   local hasB0, hasB1, hasB2 = false, false, false
   local b1Min, b1Max = SEG_COUNT + 1, 0
-  local breachClosingA = (st == "AMBUSH_BREACH" and craterA ~= nil and craterA.targetOpen ~= nil and craterA.targetOpen < 0.05)
+  local b2Min, b2Max = SEG_COUNT + 1, 0
+  local isLeapExit = (st == "LEAP_EXIT")
+  local closingA = isLeapExit
+    or (st == "AMBUSH_BREACH" and craterA ~= nil and craterA.targetOpen ~= nil and craterA.targetOpen < 0.05)
   local sA = hasA and CRATER_SLOTS[1] or nil
   local sB = hasB and CRATER_SLOTS[2] or nil
   for i = 1, SEG_COUNT do
@@ -661,13 +664,13 @@ local function assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
       local dx1 = (s.x - sA.x) / max(1, sA.rx * 1.45)
       local dy1 = (s.y - sA.y) / max(1, sA.ry * 2.40)
       d1 = dx1 * dx1 + dy1 * dy1
-      eligA = (sub or (breachClosingA and z < 0) or (not breachClosingA and z < 18)) and (sub or d1 <= 1.0)
+      eligA = (sub or (closingA and z < 0) or (not closingA and z < 18)) and (sub or d1 <= 1.0)
     end
     if hasB then
       local dx2 = (s.x - sB.x) / max(1, sB.rx * 1.45)
       local dy2 = (s.y - sB.y) / max(1, sB.ry * 2.40)
       d2 = dx2 * dx2 + dy2 * dy2
-      eligB = (sub or z < 18) and (sub or d2 <= 1.0)
+      eligB = (sub or (isLeapExit and z < 0 and s.y <= sB.y + 4) or (not isLeapExit and z < 18)) and (sub or d2 <= 1.0)
     end
     local b = 0
     if eligA and eligB then
@@ -686,9 +689,11 @@ local function assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
       if i > b1Max then b1Max = i end
     else
       hasB2 = true
+      if i < b2Min then b2Min = i end
+      if i > b2Max then b2Max = i end
     end
   end
-  return hasB0, hasB1, hasB2, b1Min, b1Max
+  return hasB0, hasB1, hasB2, b1Min, b1Max, b2Min, b2Max
 end
 
 local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts, bucketFilter)
@@ -990,9 +995,10 @@ function M.draw(e, frameCount, world)
     DRAW_CTX.bucketFilter = nil
     renderWormCb()
   else
-    local hasB0, hasB1, hasB2, b1Min, b1Max = assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
+    local hasB0, hasB1, hasB2, b1Min, b1Max, b2Min, b2Max = assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
     local bucket1IsHead = (st == "BURROW_DIVE" or st == "CATACLYSM_WINDUP" or st == "CATACLYSM_DIVE")
       or (hasB1 and b1Min == 1 and b1Max < SEG_COUNT)
+    local bucket2IsTail = (hasB2 and b2Max == SEG_COUNT and b2Min > 1)
 
     if hasA then
       M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
@@ -1009,22 +1015,34 @@ function M.draw(e, frameCount, world)
       if hasA then
         M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
       end
-      if hasB and not hasB2 then
+      if bucket2IsTail then
+        DRAW_CTX.bucketFilter = 2
+        vg.clip(clipMaskCrater2, renderWormCb)
+        if hasB then
+          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+        end
+      elseif hasB and not hasB2 then
         M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
       end
       if hasB0 then
         DRAW_CTX.bucketFilter = 0
         renderWormCb()
       end
-      if hasB2 then
+      if hasB2 and not bucket2IsTail then
         DRAW_CTX.bucketFilter = 2
         vg.clip(clipMaskCrater2, renderWormCb)
-      end
-      if hasB and hasB2 then
-        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+        if hasB then
+          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+        end
       end
     else
-      if hasB and not hasB2 then
+      if bucket2IsTail then
+        DRAW_CTX.bucketFilter = 2
+        vg.clip(clipMaskCrater2, renderWormCb)
+        if hasB then
+          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+        end
+      elseif hasB and not hasB2 then
         M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
       end
       if hasB0 then
@@ -1038,12 +1056,12 @@ function M.draw(e, frameCount, world)
       if hasA then
         M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
       end
-      if hasB2 then
+      if hasB2 and not bucket2IsTail then
         DRAW_CTX.bucketFilter = 2
         vg.clip(clipMaskCrater2, renderWormCb)
-      end
-      if hasB and hasB2 then
-        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+        if hasB then
+          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+        end
       end
     end
     DRAW_CTX.bucketFilter = nil
@@ -1141,6 +1159,14 @@ function M.runZeroGcUnitTest()
       craterA = { x = 92, y = 196, rx = 68, ry = 28, open = 1.0 },
       craterB = { x = 420, y = 196, rx = 68, ry = 28, open = 1.0 },
     }
+    local segsLeapExit = clonePose("dune_leap", { x = 256, y = 128, facing = 1, spanHalf = 164, zMax = 140 })
+    local eLeapExit = {
+      bossId = 5, x = 256, y = 128, facing = 1, actionState = "LEAP_EXIT", segments = segsLeapExit,
+      morphProgress = 0.0, jawOpen = 0.25, sensoryPulse = 0.0, hoodFlare = 1.0,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+      craterA = { x = 92, y = 196, rx = 68, ry = 28, open = 0.45, targetOpen = 0.0 },
+      craterB = { x = 420, y = 196, rx = 68, ry = 28, open = 0.90, targetOpen = 0.0 },
+    }
     local eRec = {
       bossId = 5, x = 256, y = 128, facing = 1, actionState = "RECOVERY", segments = segsP1,
       morphProgress = 0.0, jawOpen = 0.34, sensoryPulse = 0.0, hoodFlare = 1.0,
@@ -1193,6 +1219,13 @@ function M.runZeroGcUnitTest()
       M.draw(eLeap, f, nil)
       eLeapLand.morphProgress = (f % 2 == 0) and 0.0 or 1.0
       M.draw(eLeapLand, f, nil)
+      if f % 2 == 0 then
+        segsLeapExit[1].x = 420; segsLeapExit[1].y = 196; segsLeapExit[1].z = -5; segsLeapExit[1].submerged = false
+      else
+        segsLeapExit[1].x = 445; segsLeapExit[1].y = 196; segsLeapExit[1].z = 14; segsLeapExit[1].submerged = false
+      end
+      eLeapExit.morphProgress = (f % 2 == 0) and 0.0 or 1.0
+      M.draw(eLeapExit, f, nil)
       M.draw(eRec, f, nil)
 
       eP2.facing = (f % 2 == 0) and 1 or -1

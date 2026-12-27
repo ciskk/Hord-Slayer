@@ -824,6 +824,28 @@ local function enterStateRecovery(e, duration)
   e.prevHeadY = e.y
 end
 
+local function enterStateLeapExit(e, targetState, nextTimer)
+  local dirAng = e.angle or ((e.facing == -1) and PI or 0)
+  e.actionState = "LEAP_EXIT"
+  e.actionTimer = 18
+  e.maxActionTimer = 18
+  e.isSubmerged = false
+  e.isTargetable = true
+  e.isExposed = false
+  e.damageMitigation = 0
+  e.damageTakenMult = 1.0
+  e.leapExitTargetState = targetState or "RECOVERY"
+  e.leapExitNextTimer = nextTimer or 34
+  e.leapExitStartX = e.x
+  e.leapExitStartY = e.y
+  e.leapExitDirX = cos(dirAng)
+  e.leapExitDirY = sin(dirAng)
+  e.prevHeadX = e.x
+  e.prevHeadY = e.y
+  if e.craterA then e.craterA.targetOpen = 0.0 end
+  if e.craterB then e.craterB.targetOpen = 1.0 end
+end
+
 local function startAttack(world, player, e, sk, bossHazards, audioMod)
   e.currentSkill = sk
   e.lastUsedSkill = sk
@@ -1362,6 +1384,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     or bossPhaseCinematic.isBossPhaseReady(e, 2)
   local surfaced = (not e.isSubmerged)
     and st ~= "DUNE_LEAP"
+    and st ~= "LEAP_EXIT"
     and st ~= "BURROW_DIVE"
     and st ~= "BURROW_CHASE"
     and st ~= "BREACH_WINDUP"
@@ -1779,10 +1802,35 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if e.actionTimer <= 0 then
       e.x = e.leapLandX
       e.y = e.leapLandY
-      e.craterA.targetOpen = 0.0
-      e.craterB.targetOpen = 0.0
-      M.seedBodyBehindHead(e, 20)
-      enterStateRecovery(e, 46)
+      enterStateLeapExit(e, "RECOVERY", 34)
+    end
+
+  elseif st == "LEAP_EXIT" then
+    e.actionTimer = e.actionTimer - dt60
+    local maxT = max(1, e.maxActionTimer or 18)
+    local p = clamp01(1 - (e.actionTimer / maxT))
+    local ease = 1 - (1 - p) * (1 - p) * (1 - p)
+    local toStagger = (e.leapExitTargetState == "STAGGERED_EXPOSED")
+    e.isSubmerged = false
+    e.isTargetable = true
+    e.isExposed = false
+    e.damageMitigation = 0
+    e.damageTakenMult = 1.0
+    if e.craterA then e.craterA.targetOpen = 0.0 end
+    if p >= 0.60 and e.craterB then e.craterB.targetOpen = 0.0 end
+    e.x = (e.leapExitStartX or e.x) + (e.leapExitDirX or 1) * (54 * ease)
+    e.y = (e.leapExitStartY or e.y) + (e.leapExitDirY or 0) * (54 * ease)
+    local targetJaw = toStagger and 0.24 or 0.45
+    e.jawOpen = lerp(0.0, targetJaw, smoothstep(p))
+    local headZ = lerp(0, toStagger and 10 or 22, p)
+    solveCrawlChain(e, dt60, headZ, 0.14, 0.16, fc)
+    if e.actionTimer <= 0 then
+      if e.craterB then e.craterB.targetOpen = 0.0 end
+      if toStagger then
+        enterStateStaggered(e, e.leapExitNextTimer or 210)
+      else
+        enterStateRecovery(e, e.leapExitNextTimer or 34)
+      end
     end
 
   elseif st == "COIL_DASH_WINDUP" then
@@ -2410,10 +2458,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.x, e.y = e.leapLandX, e.leapLandY
       e.desertCataclysm = nil
       e.isCataclysmActive = false
-      e.craterA.targetOpen = 0.0
-      e.craterB.targetOpen = 0.0
-      M.seedBodyBehindHead(e, 14)
-      enterStateStaggered(e, 210)
+      enterStateLeapExit(e, "STAGGERED_EXPOSED", 210)
     end
 
   elseif st == "STAGGERED_EXPOSED" then
@@ -2804,6 +2849,86 @@ function M.runUnitTest()
   end
   b.leapCurveSide = 1
 
+  -- 4B. Continuity assertions for DUNE_LEAP -> LEAP_EXIT -> RECOVERY across 5 directions
+  do
+    local leapDirs = {
+      { name = "+X", sx = -150, sy = 0,   lx = 150, ly = 0   },
+      { name = "-X", sx = 150,  sy = 0,   lx = -150, ly = 0  },
+      { name = "+Y", sx = 0,    sy = -120, lx = 8,  ly = 140 },
+      { name = "-Y", sx = 0,    sy = 140, lx = 8,   ly = -120 },
+      { name = "DIAG", sx = -145, sy = -55, lx = 145, ly = 95 },
+    }
+    local prevBoss = w.currentBoss
+    w.currentBoss = b
+    w.phaseCinematic = nil
+    b.phaseCinematic = nil
+    for dIdx = 1, #leapDirs do
+      local d = leapDirs[dIdx]
+      resetCluster()
+      b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false; b.cinematicCompletedPhase = 1
+      b.skillCooldown = 9999
+      b.leapStartX, b.leapStartY = d.sx, d.sy
+      b.leapLandX, b.leapLandY = d.lx, d.ly
+      local ldx = d.lx - d.sx
+      b.leapCurveSide = (abs(ldx) >= 18) and ((ldx >= 0) and 1 or -1) or 1
+      b.leapLanded = false; b.leapPuddleIdx = 0
+      b.craterA = { x = d.sx, y = d.sy + 18, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 }
+      b.craterB = { x = d.lx, y = d.ly + 18, rx = 70, ry = 29, open = 1.0, targetOpen = 1.0 }
+      b.actionState = "DUNE_LEAP"
+      b.actionTimer = 1; b.maxActionTimer = 52
+      b.isTargetable = true; b.isSubmerged = false; b.jawOpen = 0.0
+      M.applyLeapArcPose(b, d.sx, d.sy, d.lx, d.ly, lerp(0.06, 1.04, 51 / 52), 140)
+      local preX, preY = b.segments[1].sx, b.segments[1].sy
+      local sawClosingB = false
+      local cineBlocked = false
+      stepFrames(1)
+      assert(b.actionState == "LEAP_EXIT" and b.actionTimer == 18 and b.isTargetable == true and not b.isSubmerged,
+        "DUNE_LEAP (" .. d.name .. ") must enter LEAP_EXIT (18f targetable surfaced)")
+      assert(b.craterA.targetOpen == 0.0 and b.craterB.targetOpen == 1.0,
+        "LEAP_EXIT (" .. d.name .. ") must close craterA and keep craterB open at entry")
+      local jEntry = sqrt((b.segments[1].sx - preX)^2 + (b.segments[1].sy - preY)^2)
+      assert(jEntry <= 12.0 and not hasNaN(b),
+        string.format("DUNE_LEAP->LEAP_EXIT (%s) head jump %.2f > 12.0", d.name, jEntry))
+      local prevSX, prevSY = b.segments[1].sx, b.segments[1].sy
+      for f = 1, 18 do
+        if dIdx == 1 and f == 9 then
+          local savedHp = b.hp
+          b.hp = floor(b.maxHp * 0.42)
+          local pcRet = bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards)
+          assert(pcRet == false and w.phaseCinematic == nil, "bossPhaseCinematic must not trigger during LEAP_EXIT")
+          stepFrames(1)
+          assert(b.actionState == "LEAP_EXIT", "apophis P2 must not trigger during LEAP_EXIT")
+          b.hp = savedHp
+          cineBlocked = true
+        else
+          stepFrames(1)
+        end
+        local jf = sqrt((b.segments[1].sx - prevSX)^2 + (b.segments[1].sy - prevSY)^2)
+        assert(jf <= 12.0 and not hasNaN(b),
+          string.format("LEAP_EXIT (%s) f=%d head jump %.2f > 12.0", d.name, f, jf))
+        prevSX, prevSY = b.segments[1].sx, b.segments[1].sy
+        if f >= 11 and f < 18 and b.craterB.targetOpen == 0.0 then
+          sawClosingB = true
+        end
+      end
+      assert(sawClosingB == true, "LEAP_EXIT (" .. d.name .. ") must start closing craterB at p >= 0.60")
+      if dIdx == 1 then assert(cineBlocked == true, "LEAP_EXIT P2 gate check must execute") end
+      assert(b.actionState == "RECOVERY" and b.actionTimer == 34,
+        "LEAP_EXIT (" .. d.name .. ") must finish into RECOVERY (34f), got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer))
+      local exitDisp = sqrt((b.x - d.lx)^2 + (b.y - d.ly)^2)
+      assert(abs(exitDisp - 54.0) <= 2.0,
+        string.format("LEAP_EXIT (%s) displacement %.2f != ~54px", d.name, exitDisp))
+      for k = 1, 4 do
+        stepFrames(1)
+        local jk = sqrt((b.segments[1].sx - prevSX)^2 + (b.segments[1].sy - prevSY)^2)
+        assert(jk <= 12.0 and not hasNaN(b),
+          string.format("RECOVERY f+%d (%s) head jump %.2f > 12.0", k, d.name, jk))
+        prevSX, prevSY = b.segments[1].sx, b.segments[1].sy
+      end
+    end
+    w.currentBoss = prevBoss
+  end
+
   -- Attack 3: SERPENT_COIL_DASH (P1 = 2 passes, targetable @ 45% mitigation, 4 SANDSTONE_SHARD flanks/pass)
   resetCluster(); p.x, p.y = 240, 0; w.bossProjectiles = {}
   startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil)
@@ -3079,10 +3204,12 @@ function M.runUnitTest()
   startAttack(w, p, b, "DESERT_CATACLYSM", bossHazards, nil)
   assert(b.desertCataclysm and b.desertCataclysm.active and b.desertCataclysm.radius == 400 and b.cataclysmCooldown >= 850,
     "DESERT_CATACLYSM must start with r=400 and long cooldown")
-  local sawCatLeapShadow, sawCatStagger, catBileSeen, catBileCount = false, false, {}, 0
-  for _ = 1, 360 do
+  local sawCatLeapShadow, sawCatLeapExit, sawCatStagger, catBileSeen, catBileCount = false, false, false, {}, 0
+  local prevCatSt, prevCatSX, prevCatSY = b.actionState, nil, nil
+  for _ = 1, 380 do
     M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
     bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+    assert(not hasNaN(b), "NaN during DESERT_CATACLYSM in state " .. tostring(b.actionState))
     for i = 1, #w.bossProjectiles do
       local bp = w.bossProjectiles[i]
       if bp and bp.type == "BILE_SHARD" and not catBileSeen[bp] then
@@ -3093,13 +3220,28 @@ function M.runUnitTest()
     if b.actionState == "CATACLYSM_LEAP" then
       assert(b.isTargetable == true, "CATACLYSM_LEAP must be targetable in midair")
       if shadowSystem.isBossShadowActive(w) == true then sawCatLeapShadow = true end
+      prevCatSX, prevCatSY = b.segments[1].sx, b.segments[1].sy
+    elseif b.actionState == "LEAP_EXIT" then
+      sawCatLeapExit = true
+      assert(b.desertCataclysm == nil, "DESERT_CATACLYSM ring must clear when entering LEAP_EXIT")
+      if prevCatSX ~= nil then
+        local jCat = sqrt((b.segments[1].sx - prevCatSX)^2 + (b.segments[1].sy - prevCatSY)^2)
+        assert(jCat <= 12.0, string.format("CATACLYSM_LEAP->LEAP_EXIT head jump %.2f > 12.0", jCat))
+      end
+      prevCatSX, prevCatSY = b.segments[1].sx, b.segments[1].sy
     end
     if b.actionState == "STAGGERED_EXPOSED" and b.actionTimer >= 209 and abs(b.damageTakenMult - 1.35) < 1e-3 and b.desertCataclysm == nil then
+      if prevCatSt == "LEAP_EXIT" and prevCatSX ~= nil then
+        local jEnd = sqrt((b.segments[1].sx - prevCatSX)^2 + (b.segments[1].sy - prevCatSY)^2)
+        assert(jEnd <= 12.0, string.format("LEAP_EXIT->STAGGERED_EXPOSED head jump %.2f > 12.0", jEnd))
+      end
       sawCatStagger = true; break
     end
+    prevCatSt = b.actionState
   end
   assert(catBileCount >= 9, "DESERT_CATACLYSM 3 breaches must emit 3x3=9 BILE_SHARD (got " .. tostring(catBileCount) .. ")")
   assert(sawCatLeapShadow, "CATACLYSM_LEAP must cast dynamic shadow")
+  assert(sawCatLeapExit, "CATACLYSM_LEAP must transition through LEAP_EXIT")
   assert(sawCatStagger, "DESERT_CATACLYSM must end in 210f STAGGERED_EXPOSED (+35%) and clear ring")
 
   -- 8B. Phase 8A: Slow 35% effectiveness (0.65x speed) + Freeze immunity + single decrement via fieldEffects
