@@ -1420,11 +1420,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local st = e.actionState
   if st == "SPAWN_INTRO" then
     e.isTargetable = false
-    e.isSubmerged = true
     e.introTimer = max(0, (e.introTimer or 0) - dt60)
     local introMax = max(1, e.introDuration or M.CONFIG.introDuration)
     local p = clamp01(1 - (e.introTimer / introMax))
     local act = intro.getActInfo(p)
+    e.isSubmerged = (act == 1)
     local ex, ey = e.x or 0, e.y or 0
     local crY = ey + intro.CRATER_Y
     local hasAudio = (audioMod ~= nil and audioMod.play ~= nil)
@@ -1437,7 +1437,6 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
     if act == 2 and not e.introBeat2 then
       e.introBeat2 = true
-      e.isSubmerged = false
       if hasAudio then
         audioMod.play("shatter", 0.86, { pitch = 0.80 })
         audioMod.play("worm_breach_roar", 0.86, { pitch = 0.94 })
@@ -2800,10 +2799,23 @@ function M.runUnitTest()
   local introAudioLog = {}
   local introAudioSpy = { play = function(name) introAudioLog[#introAudioLog + 1] = name end }
   local startFrame = w.frameCount or 0
+  local sawAct1Sub, sawAct2Surf, sawAct3Surf, sawAct4Surf = false, false, false, false
   for f = 1, 365 do
     if b.actionState ~= "SPAWN_INTRO" then break end
     bossPhaseCinematic.updateSpawnIntro(w, p, mockCam, 1.0, introAudioSpy, f)
+    if b.actionState == "SPAWN_INTRO" then
+      local ip = clamp01(1 - (b.introTimer / max(1, b.introDuration)))
+      local actIdx = intro.getActInfo(ip)
+      assert(b.isSubmerged == (actIdx == 1),
+        string.format("SPAWN_INTRO act %d must have isSubmerged=%s (got %s, p=%.3f)", actIdx, tostring(actIdx == 1), tostring(b.isSubmerged), ip))
+      if actIdx == 1 then sawAct1Sub = true
+      elseif actIdx == 2 then sawAct2Surf = true
+      elseif actIdx == 3 then sawAct3Surf = true
+      elseif actIdx == 4 then sawAct4Surf = true end
+    end
   end
+  assert(sawAct1Sub and sawAct2Surf and sawAct3Surf and sawAct4Surf,
+    string.format("SPAWN_INTRO must traverse all 4 acts (1=%s 2=%s 3=%s 4=%s)", tostring(sawAct1Sub), tostring(sawAct2Surf), tostring(sawAct3Surf), tostring(sawAct4Surf)))
   assert(b.actionState == "CHASE" and b.isTargetable == true and not b.isSubmerged, "intro must transition cleanly to CHASE")
   assert((w.frameCount or 0) - startFrame < 80, "world frameCount must run at 0.15x slow-mo during intro")
   local sawSnap, sawCrit = false, false
@@ -3818,6 +3830,8 @@ function M.runUnitTest()
     local hudW = { bossMode = true, bossHpGhost = 62000 }
     hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 48000, maxHp = 62000, isSubmerged = false }, mode, { t = 1 })
     hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 48000, maxHp = 62000, isSubmerged = true, actionState = "BURROW_CHASE" }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 62000, maxHp = 62000, isSubmerged = true, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * 0.90 }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 62000, maxHp = 62000, isSubmerged = false, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * 0.34 }, mode, { t = 1 })
     hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 24000, maxHp = 62000, isEnraged = true, isExposed = true, damageTakenMult = 1.35 }, mode, { t = 1 })
     local bw = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
     mockCam.cinematic.isCinematic = false; mockCam.cinematic.returningToPlayer = false; mockCam.cinematic.letterboxProgress = 0

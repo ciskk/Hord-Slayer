@@ -806,9 +806,18 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   end
 
   local st = boss.actionState or ""
-  local isSub = (boss.isSubmerged == true)
-    or st == "SUBTERRANEAN" or st == "BURROW_DIVE" or st == "BURROW_CHASE"
-    or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP" or st == "CATACLYSM_BURROW_REPOSITION"
+  local isSub
+  if st == "SPAWN_INTRO" then
+    isSub = (boss.isSubmerged == true)
+    if isSub and bid == 5 and (boss.introDuration or 0) > 0 and boss.introTimer ~= nil then
+      local ip = 1 - (boss.introTimer / max(1, boss.introDuration))
+      if ip >= 0.25 then isSub = false end
+    end
+  else
+    isSub = (boss.isSubmerged == true)
+      or st == "SUBTERRANEAN" or st == "BURROW_DIVE" or st == "BURROW_CHASE"
+      or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP" or st == "CATACLYSM_BURROW_REPOSITION"
+  end
   local tagStr = ""
   local tagCol = nil
   if isSub then

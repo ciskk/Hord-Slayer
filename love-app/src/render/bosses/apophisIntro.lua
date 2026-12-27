@@ -155,29 +155,36 @@ function M.getIntroFraming(boss, baseZoom, viewW, viewH)
   local bz = baseZoom or 1.0
   local vw = viewW or 1280
   local vh = viewH or 720
+  local isPortrait = (vh > vw)
+  local isCompactH = (not isPortrait) and (vh < 520)
   local introMax = max(1, (boss and boss.introDuration) or M.INTRO_DURATION)
   local p = clamp01(1.0 - (((boss and boss.introTimer) or 0) / introMax))
+
+  local zAct2 = isPortrait and 0.90 or (isCompactH and 0.80 or 0.86)
+  local zAct3 = isPortrait and 0.86 or (isCompactH and 0.76 or 0.82)
+  local fAct2 = isPortrait and -52  or (isCompactH and -84  or -76)
+  local fAct3 = isPortrait and -44  or (isCompactH and -76  or -68)
 
   local zoomMult
   if p < 0.25 then
     zoomMult = lerp(1.10, 1.24, smoothstep(seg(p, 0.00, 0.25)))
   elseif p < 0.56 then
-    zoomMult = lerp(1.24, 0.96, smoothstep(seg(p, 0.25, 0.56)))
+    zoomMult = lerp(1.24, zAct2, smoothstep(seg(p, 0.25, 0.56)))
   elseif p < 0.84 then
-    zoomMult = lerp(0.96, 0.90, smoothstep(seg(p, 0.56, 0.84)))
+    zoomMult = lerp(zAct2, zAct3, smoothstep(seg(p, 0.56, 0.84)))
   else
-    zoomMult = lerp(0.90, 1.00, smoothstep(seg(p, 0.84, 1.00)))
+    zoomMult = lerp(zAct3, 1.00, smoothstep(seg(p, 0.84, 1.00)))
   end
 
   local focusOffY
   if p < 0.25 then
     focusOffY = 38
   elseif p < 0.56 then
-    focusOffY = lerp(38, -34, smoothstep(seg(p, 0.25, 0.56)))
+    focusOffY = lerp(38, fAct2, smoothstep(seg(p, 0.25, 0.56)))
   elseif p < 0.84 then
-    focusOffY = lerp(-34, -24, smoothstep(seg(p, 0.56, 0.84)))
+    focusOffY = lerp(fAct2, fAct3, smoothstep(seg(p, 0.56, 0.84)))
   else
-    focusOffY = lerp(-24, 0, smoothstep(seg(p, 0.84, 1.00)))
+    focusOffY = lerp(fAct3, 0, smoothstep(seg(p, 0.84, 1.00)))
   end
 
   local fitW = max(0.4, (vw - 32) / 360)

@@ -368,7 +368,9 @@ function M.drawBossTitleBanner(boss, viewW, viewH, frameCount, opts)
   local endX = centerX + totalW * 0.5
 
   local calcY = math_floor(viewH * 0.5 - bannerH - (isVertical and 45 or (isCompactH and 20 or 75)) + 0.5)
-  if bid == 1 or bid == 2 or bid == 5 then
+  if bid == 5 then
+    calcY = hudBottom + (isVertical and 20 or (isCompactH and 6 or 10))
+  elseif bid == 1 or bid == 2 then
     calcY = hudBottom + (isVertical and 22 or (isCompactH and 8 or 12))
   end
   local by = (opts and opts.overrideY) or math_max(hudBottom + 8, calcY)
