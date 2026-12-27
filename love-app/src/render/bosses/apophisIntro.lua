@@ -354,6 +354,69 @@ local function drawRoarShockwavesAndDust(mx, my, headAng, cx, cy, ru, _faceSign,
   vg.pop()
 end
 
+function M.copyFinalPose(outSegs, e, fc)
+  if not outSegs or not BODY_PARTS then return false end
+  COIL_OPTS.x = (e and e.x) or 0
+  COIL_OPTS.y = (e and e.y) or 0
+  COIL_OPTS.facing = (e and e.facing == -1) and -1 or 1
+  COIL_OPTS.phase = (fc or (e and e.introAnimFrame) or 0) * 0.05
+  BODY_PARTS.buildPoseChain(outSegs, "coil_s", COIL_OPTS)
+  return true
+end
+
+function M.copyPoseAtProgress(outSegs, e, p, fc)
+  if not outSegs or not BODY_PARTS then return false end
+  local prog = clamp01(p or 1.0)
+  if prog >= 1.0 then
+    return M.copyFinalPose(outSegs, e, fc)
+  end
+  local ex = (e and e.x) or 0
+  local ey = (e and e.y) or 0
+  local faceSign = (e and e.facing == -1) and -1 or 1
+  local fCount = fc or (e and e.introAnimFrame) or 0
+  local crY = ey + M.CRATER_Y
+
+  if prog < 0.25 then
+    COIL_OPTS.x = ex
+    COIL_OPTS.y = crY
+    COIL_OPTS.facing = faceSign
+    COIL_OPTS.phase = fCount * 0.05
+    BODY_PARTS.buildPoseChain(outSegs, "subterranean_crest", COIL_OPTS)
+  elseif prog < 0.56 then
+    buildTowerPose(outSegs, ex, crY, faceSign, seg(prog, 0.25, 0.46), 0, 0, fCount)
+  elseif prog < 0.84 then
+    local recoilAmt, roarReach = 0, 0
+    if prog < 0.64 then
+      recoilAmt = smoothstep(seg(prog, 0.56, 0.64))
+    else
+      local burst = seg(prog, 0.64, 0.74)
+      recoilAmt = 1.0 - smoothstep(burst)
+      roarReach = smoothstep(burst) * (1.0 - 0.22 * seg(prog, 0.76, 0.84))
+    end
+    buildTowerPose(outSegs, ex, crY, faceSign, 1.0, recoilAmt, roarReach, fCount)
+  else
+    local blend = smoothstep(seg(prog, 0.84, 1.00))
+    buildTowerPose(outSegs, ex, crY, faceSign, 1.0, 0, 0.78 * (1 - blend), fCount)
+    COIL_OPTS.x = ex
+    COIL_OPTS.y = ey
+    COIL_OPTS.facing = faceSign
+    COIL_OPTS.phase = fCount * 0.05
+    BODY_PARTS.buildPoseChain(TARGET_COIL_SEGS, "coil_s", COIL_OPTS)
+    for i = 1, SEG_COUNT do
+      local a, b = outSegs[i], TARGET_COIL_SEGS[i]
+      a.x = lerp(a.x, b.x, blend)
+      a.y = lerp(a.y, b.y, blend)
+      a.z = lerp(a.z, b.z, blend)
+      a.submerged = (prog < 0.92) and (a.z < -8) or false
+    end
+    BODY_PARTS.recomputeProjectedChain(outSegs)
+    for i = 1, SEG_COUNT do
+      outSegs[i].angle = atan2(outSegs[i].ty, outSegs[i].tx)
+    end
+  end
+  return true
+end
+
 function M.draw(e, fc)
   if not e or not BODY_PARTS then return end
   local fCount = fc or 0
@@ -420,23 +483,7 @@ function M.draw(e, fc)
   else
     -- Act 4 (0.84..1.00): smooth blend from reared tower straight into combat coil_s
     local blend = smoothstep(seg(p, 0.84, 1.00))
-    buildTowerPose(INTRO_SEGS, ex, crY, faceSign, 1.0, 0, 0.78 * (1 - blend), fCount)
-    COIL_OPTS.x = ex
-    COIL_OPTS.y = ey
-    COIL_OPTS.facing = faceSign
-    COIL_OPTS.phase = fCount * 0.05
-    BODY_PARTS.buildPoseChain(TARGET_COIL_SEGS, "coil_s", COIL_OPTS)
-    for i = 1, SEG_COUNT do
-      local a, b = INTRO_SEGS[i], TARGET_COIL_SEGS[i]
-      a.x = lerp(a.x, b.x, blend)
-      a.y = lerp(a.y, b.y, blend)
-      a.z = lerp(a.z, b.z, blend)
-      a.submerged = (p < 0.92) and (a.z < -8) or false
-    end
-    BODY_PARTS.recomputeProjectedChain(INTRO_SEGS)
-    for i = 1, SEG_COUNT do
-      INTRO_SEGS[i].angle = atan2(INTRO_SEGS[i].ty, INTRO_SEGS[i].tx)
-    end
+    M.copyPoseAtProgress(INTRO_SEGS, e, p, fCount)
     useClip = (p < 0.94 and craterOpen > 0.04)
     shAlpha = lerp(0.72, 1.00, blend)
   end

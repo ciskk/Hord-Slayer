@@ -266,6 +266,56 @@ function M.seedBodyBehindHead(e, headZ)
   e.prevHeadY = s1.y
 end
 
+local function captureBreachDescentBuffers(e, headZ)
+  local segs = e.segments
+  if not segs or #segs < SEG_COUNT then return end
+  if not e._poseSnapX then
+    e._poseSnapX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseSnapY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseSnapZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseTgtX  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseTgtY  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseTgtZ  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  end
+  local snapX, snapY, snapZ = e._poseSnapX, e._poseSnapY, e._poseSnapZ
+  local tgtX, tgtY, tgtZ = e._poseTgtX, e._poseTgtY, e._poseTgtZ
+  local faceSign = (e.facing == -1) and -1 or 1
+  local backDirX = -faceSign
+  local hz = headZ or 20
+
+  for i = 1, SEG_COUNT do
+    local s = segs[i]
+    snapX[i] = s.x
+    snapY[i] = s.y
+    snapZ[i] = s.z or 0
+  end
+
+  tgtX[1] = e.x or 0
+  tgtY[1] = e.y or 0
+  tgtZ[1] = hz
+  local prevX, prevY = tgtX[1], tgtY[1]
+  for i = 2, SEG_COUNT do
+    local u = (i - 1) / (SEG_COUNT - 1)
+    local spacing = SEG_SPACINGS[i - 1] or 18
+    local latSlope = cos(u * PI * 1.85) * 0.62
+    local dx, dy = backDirX, latSlope
+    local dlen = sqrt(dx * dx + dy * dy)
+    dx, dy = dx / dlen, dy / dlen
+    tgtX[i] = prevX + dx * spacing
+    tgtY[i] = prevY + dy * spacing
+    if i <= 6 then
+      local hu = 1 - (i - 1) / 6
+      tgtZ[i] = hz * (hu * hu * 0.85)
+    elseif i >= 14 then
+      tgtZ[i] = (i - 13) * 3.0
+    else
+      tgtZ[i] = 0
+    end
+    prevX, prevY = tgtX[i], tgtY[i]
+  end
+  e._breachSnapCaptured = true
+end
+
 local function solveCrawlChain(e, dt60, headZ, slitherAmp, slitherFreq, timeNow)
   local segs = e.segments
   if not segs or #segs < SEG_COUNT then return end
@@ -756,6 +806,8 @@ local function enterStateStaggered(e, duration)
   e.damageMitigation = 0
   e.damageTakenMult = 1.35
   e.jawOpen = 0.25
+  e.prevHeadX = e.x
+  e.prevHeadY = e.y
 end
 
 local function enterStateRecovery(e, duration)
@@ -768,6 +820,8 @@ local function enterStateRecovery(e, duration)
   e.damageMitigation = 0
   e.damageTakenMult = 1.0
   e.jawOpen = (e.phase == 2) and 0.56 or 0.34
+  e.prevHeadX = e.x
+  e.prevHeadY = e.y
 end
 
 local function startAttack(world, player, e, sk, bossHazards, audioMod)
@@ -1030,6 +1084,13 @@ function M.init(e, world)
 
   e.segments = allocateSegments(ex, ey, face)
   M.seedBodyBehindHead(e, 20)
+  e._poseSnapX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  e._poseSnapY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  e._poseSnapZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  e._poseTgtX  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  e._poseTgtY  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  e._poseTgtZ  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  e._breachSnapCaptured = false
   e.crestTrail = allocateCrestTrail()
   e.crestTrailCount = 0
   e.crestTrailAcc = 0
@@ -1266,7 +1327,19 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
 
     if e.introTimer <= 0 then
-      M.seedBodyBehindHead(e, 20)
+      local introFc = e.introAnimFrame or fc
+      intro.copyFinalPose(e.segments, e, introFc)
+      local s1 = e.segments and e.segments[1]
+      if s1 then
+        e.x = s1.x
+        e.y = s1.y
+        e.prevHeadX = s1.x
+        e.prevHeadY = s1.y
+        e.angle = s1.angle or ((e.facing == -1) and PI or 0)
+      else
+        e.prevHeadX = e.x
+        e.prevHeadY = e.y
+      end
       e.craterA.open, e.craterA.targetOpen = 0, 0
       e.craterB.open, e.craterB.targetOpen = 0, 0
       e.actionState = "CHASE"
@@ -1498,6 +1571,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.actionTimer = 50
       e.maxActionTimer = 50
       e.breachDidStrike = false
+      e._breachSnapCaptured = false
       e.x = e.breachX
       e.y = e.breachY
       e.facing = (tgtX >= e.x) and 1 or -1
@@ -1550,6 +1624,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
     end
 
+    if elapsed >= 30 then
+      e.craterA.targetOpen = 0.0
+    end
+
     if elapsed <= 14 then
       local rise = elapsed / 14
       e.jawOpen = smoothstep(rise)
@@ -1558,21 +1636,19 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.jawOpen = 0.92
       applyTowerPose(e, e.x, e.y, e.facing or 1, 1.0, 12, fc)
     else
-      local blend = smoothstep((elapsed - 32) / 18)
-      e.craterA.targetOpen = 0.0
+      if not e._breachSnapCaptured then
+        captureBreachDescentBuffers(e, 20)
+      end
+      local blend = smoothstep(clamp01((elapsed - 32) / 18))
       e.jawOpen = lerp(0.92, isP2 and 0.62 or 0.45, blend)
-      applyTowerPose(e, e.x, e.y, e.facing or 1, 1.0, 12 * (1 - blend), fc)
-      -- Smooth blend straight into ground crawl chain
+      local snapX, snapY, snapZ = e._poseSnapX, e._poseSnapY, e._poseSnapZ
+      local tgtX, tgtY, tgtZ = e._poseTgtX, e._poseTgtY, e._poseTgtZ
       for i = 1, SEG_COUNT do
         local s = e.segments[i]
-        local u = (i - 1) / (SEG_COUNT - 1)
-        local targetX = e.x + (40 - u * 235) * (e.facing or 1)
-        local targetY = e.y + sin(u * PI * 1.9 + 0.5) * 34
-        local targetZ = (i <= 4) and lerp(22, 4, (i - 1) / 3) or 0
-        s.x = lerp(s.x, targetX, blend * 0.45)
-        s.y = lerp(s.y, targetY, blend * 0.45)
-        s.z = lerp(s.z, targetZ, blend * 0.45)
-        s.submerged = (s.z < -12)
+        s.x = lerp(snapX[i], tgtX[i], blend)
+        s.y = lerp(snapY[i], tgtY[i], blend)
+        s.z = lerp(snapZ[i], tgtZ[i], blend)
+        s.submerged = (blend < 0.99) and (s.z < -12) or false
       end
       renderer.BODY_PARTS.recomputeProjectedChain(e.segments)
       for i = 1, SEG_COUNT do
@@ -1581,6 +1657,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
 
     if e.actionTimer <= 0 then
+      e._breachSnapCaptured = false
+      e.prevHeadX = e.x
+      e.prevHeadY = e.y
+      if e.segments and e.segments[1] then e.angle = e.segments[1].angle end
       e.breachChainsLeft = (e.breachChainsLeft or 1) - 1
       if e.breachChainsLeft > 0 then
         -- Phase 2 chain directly into another dive & breach!
@@ -2479,6 +2559,80 @@ function M.runUnitTest()
   end
   assert(sawSnap == true and sawCrit == false, "SPAWN_INTRO Act 4 end must play worm_bite_snap (not crit)")
   assert(not hasNaN(b), "no NaNs after intro")
+
+  -- 2B. Continuity assertions for SPAWN_INTRO -> CHASE & AMBUSH_BREACH -> RECOVERY (facing 1 & -1)
+  do
+    local tmpSegs = {}
+    for i = 1, SEG_COUNT do
+      tmpSegs[i] = { x = 0, y = 0, z = 0, angle = 0, radius = SEG_RADII[i] or 16, spacing = SEG_SPACINGS[i] or 18, submerged = false, sx = 0, sy = 0, tx = 1, ty = 0, nx = 0, ny = 1, segDist = 18, depth = 0 }
+    end
+    for _, fSign in ipairs({ 1, -1 }) do
+      local wC = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+      playerMod.reset("KNIGHT")
+      local pC = playerMod.player
+      pC.x, pC.y = 220 * fSign, 0; pC.iFrames = 999999; pC.bossIFrames = 999999
+      local bC = spawner.spawnBoss(wC, pC, 5, nil, mockCam, combat)
+      bC.x, bC.y, bC.facing = 0, 0, fSign
+      M.init(bC, wC)
+      bC.introAnimFrame = 45
+      for f = 1, 359 do
+        bC.introAnimFrame = bC.introAnimFrame + 1
+        wC.frameCount = (wC.frameCount or 0) + 0.15
+        M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
+      end
+      assert(bC.actionState == "SPAWN_INTRO", "Expected SPAWN_INTRO at f=359")
+      local p359 = clamp01(1 - (bC.introTimer / max(1, bC.introDuration or M.CONFIG.introDuration)))
+      intro.copyPoseAtProgress(tmpSegs, bC, p359, bC.introAnimFrame)
+      local sx0, sy0 = tmpSegs[1].sx, tmpSegs[1].sy
+      bC.introAnimFrame = bC.introAnimFrame + 1
+      wC.frameCount = (wC.frameCount or 0) + 0.15
+      M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
+      assert(bC.actionState == "CHASE" and bC.craterA.open == 0 and bC.craterB.open == 0, "Expected clean CHASE at f=360")
+      assert(bC.prevHeadX == bC.x and bC.prevHeadY == bC.y, "prevHeadX/Y must match head after SPAWN_INTRO")
+      local j0 = sqrt((bC.segments[1].sx - sx0)^2 + (bC.segments[1].sy - sy0)^2)
+      assert(j0 <= 6.0, string.format("SPAWN_INTRO->CHASE head jump %.2f > 6.0 (facing=%d)", j0, fSign))
+      local prevSX, prevSY = bC.segments[1].sx, bC.segments[1].sy
+      for k = 1, 2 do
+        wC.frameCount = (wC.frameCount or 0) + 1
+        M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
+        local jk = sqrt((bC.segments[1].sx - prevSX)^2 + (bC.segments[1].sy - prevSY)^2)
+        assert(jk <= 8.0 and not hasNaN(bC), string.format("CHASE f+%d head jump %.2f > 8.0 (facing=%d)", k, jk, fSign))
+        prevSX, prevSY = bC.segments[1].sx, bC.segments[1].sy
+      end
+
+      -- AMBUSH_BREACH -> RECOVERY continuity
+      bC.phase = 1; bC.hasTransitionedP2 = false; bC.actionState = "BREACH_WINDUP"
+      bC.actionTimer = 1; bC.maxActionTimer = 46; bC.breachX = 0; bC.breachY = 10
+      bC.breachRadius = 86; bC.breachChainsLeft = 1; bC.breachLocked = true
+      bC.isSubmerged = true; bC.isTargetable = false; bC.skillCooldown = 9999
+      pC.x, pC.y = 220 * fSign, 20
+      wC.frameCount = (wC.frameCount or 0) + 1
+      M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
+      assert(bC.actionState == "AMBUSH_BREACH", "Expected AMBUSH_BREACH start")
+      for f = 1, 49 do
+        wC.frameCount = (wC.frameCount or 0) + 1
+        M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
+        if f == 30 then assert(bC.craterA.targetOpen == 0.0, "craterA must start closing at elapsed=30") end
+      end
+      local preBSX, preBSY = bC.segments[1].sx, bC.segments[1].sy
+      wC.frameCount = (wC.frameCount or 0) + 1
+      M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
+      assert(bC.actionState == "RECOVERY", "Expected RECOVERY after AMBUSH_BREACH f50")
+      local jB0 = sqrt((bC.segments[1].sx - preBSX)^2 + (bC.segments[1].sy - preBSY)^2)
+      assert(jB0 <= 8.0 and abs((bC.segments[1].z or 0) - 20) <= 2.5,
+        string.format("AMBUSH_BREACH->RECOVERY jump %.2f z=%.2f (facing=%d)", jB0, bC.segments[1].z or 0, fSign))
+      prevSX, prevSY = bC.segments[1].sx, bC.segments[1].sy
+      for k = 1, 2 do
+        wC.frameCount = (wC.frameCount or 0) + 1
+        M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
+        local jk = sqrt((bC.segments[1].sx - prevSX)^2 + (bC.segments[1].sy - prevSY)^2)
+        assert(jk <= 8.0 and abs((bC.segments[1].z or 0) - 20) <= 2.5 and not hasNaN(bC),
+          string.format("RECOVERY f+%d jump %.2f z=%.2f (facing=%d)", k, jk, bC.segments[1].z or 0, fSign))
+        prevSX, prevSY = bC.segments[1].sx, bC.segments[1].sy
+      end
+      M.cleanupEntities(wC, bC, combat)
+    end
+  end
 
   -- 3. Strict Damage Deduplication across head + all 4 bodyHitNodes
   local function resetCluster()
