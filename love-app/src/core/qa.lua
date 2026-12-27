@@ -4221,33 +4221,54 @@ do
           drawCellChrome(4, isPortrait and "4. BREACH->REC" or "4. AMBUSH_BREACH -> RECOVERY", l1b, l2b, "tb")
         end
 
-        -- Panel 5: Vertical DUNE_LEAP (startY < landY) Left/Right
+        -- Panel 5: Vertical DUNE_LEAP (+Y down | -Y up) Left/Right
         do
           local ix, iy = cellOrigin(5)
-          local simW, p, boss, simCam = createSimContext("KNIGHT")
-          forceReadyCombatState(boss, 0, -115, 1, 1)
-          boss.actionState = "LEAP_WINDUP"
-          boss.actionTimer = 1
-          boss.maxActionTimer = 28
-          boss.leapStartX, boss.leapStartY = 0, -115
-          boss.leapLandX, boss.leapLandY = 8, 145
-          boss.leapLanded = false
-          boss.leapPuddleIdx = 0
-          boss.craterA = { x = 0, y = -97, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 }
-          boss.craterB = { x = 8, y = 163, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0 }
-          boss.activeLeapTel = bossHazards.addTelegraph(simW, {
+          -- Left: +Y downward leap
+          local simW1, p1, boss1, simCam1 = createSimContext("KNIGHT")
+          forceReadyCombatState(boss1, 0, -115, 1, 1)
+          boss1.actionState = "LEAP_WINDUP"
+          boss1.actionTimer = 1
+          boss1.maxActionTimer = 28
+          boss1.leapStartX, boss1.leapStartY = 0, -115
+          boss1.leapLandX, boss1.leapLandY = 8, 145
+          boss1.leapCurveSide = 1
+          boss1.leapLanded = false
+          boss1.leapPuddleIdx = 0
+          boss1.craterA = { x = 0, y = -97, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 }
+          boss1.craterB = { x = 8, y = 163, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0 }
+          boss1.activeLeapTel = bossHazards.addTelegraph(simW1, {
             type = "SAND_LEAP_LAND", startX = 0, startY = -105, x = 8, y = 155,
-            radius = 104, timer = 53, maxTimer = 80, damage = 0, boss = boss, followBoss = false, isPhase2 = false, morph = 0,
+            radius = 104, timer = 53, maxTimer = 80, damage = 0, boss = boss1, followBoss = false, isPhase2 = false, morph = 0,
           })
-          p.x, p.y = 140, 120
-          stepSim(simW, p, boss, simCam, 27)
-          renderSimIntoCanvas(simW, p, boss, ix, iy, leftW, innerH, 4, -5, 0.54, 157, 308,
-            { subTag = "p=0.50", showHero = false })
-          stepSim(simW, p, boss, simCam, 17)
-          local l1b, l2b = formatTelemetry(boss, "p=0.82", nil)
-          renderSimIntoCanvas(simW, p, boss, ix + leftW + 2, iy, rightW, innerH, 4, -5, 0.54, 157, 308,
-            { subTag = "p=0.82", showHero = false })
-          drawCellChrome(5, isPortrait and "5. LEAP VERT." or "5. DUNE_LEAP VERTICAL (dy>0)", l1b, l2b, "lr")
+          p1.x, p1.y = 140, 120
+          stepSim(simW1, p1, boss1, simCam1, 41)
+          renderSimIntoCanvas(simW1, p1, boss1, ix, iy, leftW, innerH, 28, 12, 0.46, 157, 308,
+            { subTag = "+Y p=0.77", showHero = false })
+
+          -- Right: -Y upward leap
+          local simW2, p2, boss2, simCam2 = createSimContext("KNIGHT")
+          forceReadyCombatState(boss2, 0, 145, -1, 1)
+          boss2.actionState = "LEAP_WINDUP"
+          boss2.actionTimer = 1
+          boss2.maxActionTimer = 28
+          boss2.leapStartX, boss2.leapStartY = 0, 145
+          boss2.leapLandX, boss2.leapLandY = 8, -115
+          boss2.leapCurveSide = -1
+          boss2.leapLanded = false
+          boss2.leapPuddleIdx = 0
+          boss2.craterA = { x = 0, y = 163, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 }
+          boss2.craterB = { x = 8, y = -97, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0 }
+          boss2.activeLeapTel = bossHazards.addTelegraph(simW2, {
+            type = "SAND_LEAP_LAND", startX = 0, startY = 155, x = 8, y = -105,
+            radius = 104, timer = 53, maxTimer = 80, damage = 0, boss = boss2, followBoss = false, isPhase2 = false, morph = 0,
+          })
+          p2.x, p2.y = 140, -100
+          stepSim(simW2, p2, boss2, simCam2, 38)
+          local l1b, l2b = formatTelemetry(boss2, "-Y", nil)
+          renderSimIntoCanvas(simW2, p2, boss2, ix + leftW + 2, iy, rightW, innerH, 28, -10, 0.46, 157, 308,
+            { subTag = "-Y p=0.71", showHero = false })
+          drawCellChrome(5, isPortrait and "5. LEAP +Y|-Y" or "5. DUNE_LEAP VERT (+Y | -Y)", l1b, l2b, "lr")
         end
 
         -- Panel 6: Diagonal P2 DUNE_LEAP + Hero Z-Order
@@ -4268,7 +4289,7 @@ do
             type = "SAND_LEAP_LAND", startX = -145, startY = -45, x = 145, y = 105,
             radius = 104, timer = 47, maxTimer = 74, damage = 0, boss = boss, followBoss = false, isPhase2 = true, morph = 1.0,
           })
-          p.x, p.y = -12, -124
+          p.x, p.y = -6, -130
           stepSim(simW, p, boss, simCam, 26)
           local l1, l2 = formatTelemetry(boss, "p=0.54", "Z")
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, 0, -22, 0.58, 316, 308,

@@ -397,23 +397,42 @@ end
 function M.applyLeapArcPose(e, startX, startY, landX, landY, leapProg, zMax)
   local segs = e.segments
   if not segs or #segs < SEG_COUNT then return end
-  local zPeak = zMax or 140
-  local faceSign = (landX >= startX) and 1 or -1
+  local dx = landX - startX
+  local dy = landY - startY
+  local dist = max(1, sqrt(dx * dx + dy * dy))
+  local vertRatio = abs(dy) / dist
+  local downFrac = clamp01(dy / dist)
+  local effZMax = (zMax or 140) * lerp(1.0, 0.62, downFrac)
+  local faceSign
+  if abs(dx) >= 18 then
+    faceSign = (dx >= 0) and 1 or -1
+  elseif e.leapCurveSide == -1 or e.leapCurveSide == 1 then
+    faceSign = e.leapCurveSide
+  else
+    faceSign = (e.facing == -1) and -1 or 1
+    e.leapCurveSide = faceSign
+  end
   e.facing = faceSign
+  local latX = faceSign * (dy / dist)
+  local latY = -faceSign * (dx / dist)
+  local latAmp = vertRatio * 78
+
   for i = 1, SEG_COUNT do
     local s = segs[i]
     local pathP = leapProg - (i - 1) * LEAP_SEG_STEP
     -- Clamp ground x,y strictly to [0, 1] so submerged tail/head descend vertically inside craters!
     local pClamped = clamp01(pathP)
-    local xVal = lerp(startX, landX, pClamped)
-    local yVal = lerp(startY, landY, pClamped) - sin(pClamped * PI) * 8
+    local sinP = sin(pClamped * PI)
+    local latOff = sinP * (0.35 + 0.65 * sinP) * latAmp
+    local xVal = lerp(startX, landX, pClamped) + latX * latOff
+    local yVal = lerp(startY, landY, pClamped) - sinP * 8 * (1 - vertRatio * 0.5) + latY * latOff
     local zVal
     if pathP < 0 then
       zVal = max(-96, pathP * 190)
     elseif pathP > 1 then
       zVal = max(-96, (1 - pathP) * 190)
     else
-      zVal = (1 - (2 * pathP - 1) * (2 * pathP - 1)) * zPeak
+      zVal = (1 - (2 * pathP - 1) * (2 * pathP - 1)) * effZMax
     end
     s.x = xVal
     s.y = yVal
@@ -428,7 +447,7 @@ function M.applyLeapArcPose(e, startX, startY, landX, landY, leapProg, zMax)
   end
   e.x = segs[1].x
   e.y = segs[1].y
-  e.angle = atan2(landY - startY, landX - startX)
+  e.angle = atan2(dy, dx)
 end
 
 local function updateCraters(e, dt60)
@@ -797,6 +816,8 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     e.leapStartX, e.leapStartY = e.x, e.y
     e.leapLandX = e.x + cos(ang) * leapDist
     e.leapLandY = e.y + sin(ang) * leapDist
+    local ldx = e.leapLandX - e.leapStartX
+    e.leapCurveSide = (abs(ldx) >= 18) and ((ldx >= 0) and 1 or -1) or ((e.facing == -1) and -1 or 1)
     e.leapLanded = false
     e.leapPuddleIdx = 0
     e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.leapStartX, e.leapStartY + 18, 68, 28
@@ -972,6 +993,7 @@ function M.init(e, world)
   e.damageTakenMult = 1.0
   e.angle = (face == -1) and PI or 0
   e.facing = face
+  e.leapCurveSide = face
 
   e.skillCooldown = 40
   e.quicksandCooldown = 180
@@ -2221,6 +2243,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         end
         e.leapStartX, e.leapStartY = sx, sy
         e.leapLandX, e.leapLandY = cx, cy
+        local ldx = cx - sx
+        e.leapCurveSide = (abs(ldx) >= 18) and ((ldx >= 0) and 1 or -1) or ((e.facing == -1) and -1 or 1)
         e.leapLanded = false
         e.leapPuddleIdx = 0
         e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = sx, sy + 18, 70, 29
@@ -2573,6 +2597,58 @@ function M.runUnitTest()
   b.hp = 62000; b.hitFlash = 0
   stepFrames(90)
   assert(not hasNaN(b) and b.leapLanded == true, "DUNE_LEAP P1 landed cleanly")
+
+  -- 4-direction + diagonal adaptive 2.5D leap arc assertions
+  local function leapBounds(boss)
+    local minSX, maxSX, minSY, maxSY, maxZ, maxLatY = 1e9, -1e9, 1e9, -1e9, -1e9, 0
+    for i = 1, SEG_COUNT do
+      local s = boss.segments[i]
+      if s.sx < minSX then minSX = s.sx end
+      if s.sx > maxSX then maxSX = s.sx end
+      if s.sy < minSY then minSY = s.sy end
+      if s.sy > maxSY then maxSY = s.sy end
+      if (s.z or 0) > maxZ then maxZ = s.z or 0 end
+      if abs(s.y) > maxLatY then maxLatY = abs(s.y) end
+    end
+    return minSX, maxSX, minSY, maxSY, maxZ, maxLatY
+  end
+  -- +X horizontal right
+  M.applyLeapArcPose(b, -150, 0, 150, 0, 0.72, 140)
+  do local _, _, _, _, mz, mly = leapBounds(b); assert(not hasNaN(b) and mz >= 135 and mly <= 10 and b.facing == 1, "+X leap arc failed") end
+  -- -X horizontal left
+  M.applyLeapArcPose(b, 150, 0, -150, 0, 0.72, 140)
+  do local _, _, _, _, mz, mly = leapBounds(b); assert(not hasNaN(b) and mz >= 135 and mly <= 10 and b.facing == -1, "-X leap arc failed") end
+  -- +Y vertical downward (adaptive height + lateral C-curve + stable facing)
+  b.leapCurveSide = 1
+  for _, lp in ipairs({ 0.25, 0.55, 0.85 }) do
+    M.applyLeapArcPose(b, 0, -120, 0, 140, lp, 140)
+    assert(b.facing == 1 and not hasNaN(b), "+Y leap facing flipped at lp=" .. tostring(lp))
+  end
+  M.applyLeapArcPose(b, 0, -120, 0, 140, 0.76, 140)
+  do
+    local mnX, mxX, mnY, mxY, mz = leapBounds(b)
+    assert(mz <= 92 and (mxX - mnX) >= 65 and (mxY - mnY) >= 135,
+      string.format("+Y leap arc bounds invalid: mz=%.1f dx=%.1f dy=%.1f", mz, mxX - mnX, mxY - mnY))
+  end
+  -- -Y vertical upward (full height + lateral C-curve + stable facing)
+  b.leapCurveSide = -1
+  for _, lp in ipairs({ 0.25, 0.55, 0.85 }) do
+    M.applyLeapArcPose(b, 0, 140, 0, -120, lp, 140)
+    assert(b.facing == -1 and not hasNaN(b), "-Y leap facing flipped at lp=" .. tostring(lp))
+  end
+  M.applyLeapArcPose(b, 0, 140, 0, -120, 0.72, 140)
+  do
+    local mnX, mxX, _, _, mz = leapBounds(b)
+    assert(mz >= 130 and (mxX - mnX) >= 65,
+      string.format("-Y leap arc bounds invalid: mz=%.1f dx=%.1f", mz, mxX - mnX))
+  end
+  -- Diagonal (+X, +Y)
+  M.applyLeapArcPose(b, -145, -55, 145, 95, 0.75, 140)
+  do
+    local _, _, _, _, mz = leapBounds(b)
+    assert(not hasNaN(b) and mz > 100 and mz < 130, "Diagonal leap arc effZMax invalid: " .. tostring(mz))
+  end
+  b.leapCurveSide = 1
 
   -- Attack 3: SERPENT_COIL_DASH (P1 = 2 passes, targetable @ 45% mitigation, 4 SANDSTONE_SHARD flanks/pass)
   resetCluster(); p.x, p.y = 240, 0; w.bossProjectiles = {}
