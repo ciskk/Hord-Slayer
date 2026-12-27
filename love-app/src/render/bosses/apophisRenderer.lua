@@ -18,6 +18,7 @@ local cos = math.cos
 local abs = math.abs
 local max = math.max
 local min = math.min
+local floor = math.floor
 local sqrt = math.sqrt
 local atan2 = math.atan2
 local PI = math.pi
@@ -458,51 +459,221 @@ function M.drawCraterFront(cx, cy, rx, ry, open, morph, fc)
 end
 
 -- ============================================================================
--- 3. Seismic Subterranean Burrow Crest (~70px wide)
+-- 3. Seismic Subterranean Burrow Crest (~70px wide) & Continuous Trail Ribbon
 -- ============================================================================
+local function tiltFromAngle(ang, maxTilt)
+  return sin(ang or 0) * maxTilt
+end
+M.tiltFromAngle = tiltFromAngle
+
+local TRAIL_CAP = 24
+local TRAIL_BUF = {
+  px = {}, py = {}, r = {}, u = {},
+  lx = {}, ly = {}, rx = {}, ry = {},
+  elx = {}, ely = {}, erx = {}, ery = {},
+}
+for i = 1, TRAIL_CAP do
+  TRAIL_BUF.px[i], TRAIL_BUF.py[i], TRAIL_BUF.r[i], TRAIL_BUF.u[i] = 0, 0, 24, 0
+  TRAIL_BUF.lx[i], TRAIL_BUF.ly[i], TRAIL_BUF.rx[i], TRAIL_BUF.ry[i] = 0, 0, 0, 0
+  TRAIL_BUF.elx[i], TRAIL_BUF.ely[i], TRAIL_BUF.erx[i], TRAIL_BUF.ery[i] = 0, 0, 0, 0
+end
+
+local function fillTrailTri(x1, y1, x2, y2, x3, y3)
+  local area2 = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1)
+  if abs(area2) <= 1e-2 then return end
+  POLY_TRI[1], POLY_TRI[2] = x1, y1
+  POLY_TRI[3], POLY_TRI[4] = x2, y2
+  POLY_TRI[5], POLY_TRI[6] = x3, y3
+  tracePolyN(POLY_TRI, 6)
+  vg.fill()
+end
+
+local function fillTrailQuad(x1, y1, x2, y2, x3, y3, x4, y4)
+  local c1 = (x2 - x1) * (y3 - y2) - (y2 - y1) * (x3 - x2)
+  local c2 = (x3 - x2) * (y4 - y3) - (y3 - y2) * (x4 - x3)
+  local c3 = (x4 - x3) * (y1 - y4) - (y4 - y3) * (x1 - x4)
+  local c4 = (x1 - x4) * (y2 - y1) - (y1 - y4) * (x2 - x1)
+  if (c1 > 1e-2 and c2 > 1e-2 and c3 > 1e-2 and c4 > 1e-2)
+    or (c1 < -1e-2 and c2 < -1e-2 and c3 < -1e-2 and c4 < -1e-2) then
+    POLY_QUAD[1], POLY_QUAD[2] = x1, y1
+    POLY_QUAD[3], POLY_QUAD[4] = x2, y2
+    POLY_QUAD[5], POLY_QUAD[6] = x3, y3
+    POLY_QUAD[7], POLY_QUAD[8] = x4, y4
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+  else
+    fillTrailTri(x1, y1, x2, y2, x3, y3)
+    fillTrailTri(x1, y1, x3, y3, x4, y4)
+  end
+end
+
+local function traceTrailPath(xs, ys, i0, i1)
+  vg.beginPath()
+  vg.moveTo(xs[i0], ys[i0])
+  for i = i0 + 1, i1 do
+    vg.lineTo(xs[i], ys[i])
+  end
+end
+
 function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   local m = clamp01(morph or 0)
   local detail = not graphicsQuality.isPerformance()
-  local sa = sin(angle or 0)
+  local ang = angle or 0
+  local ca, sa = cos(ang), sin(ang)
   local nx = -sa
 
   if trailPts and trailCount and trailCount >= 2 then
-    for i = 2, trailCount do
-      local p0, p1 = trailPts[i - 1], trailPts[i]
-      local u = i / trailCount
-      local halfW = (p1.r or 34) * (0.58 + 0.42 * u)
-      local dx, dy = p1.x - p0.x, p1.y - p0.y
-      local dlen = sqrt(dx * dx + dy * dy)
-      if dlen > 1 then
-        local tnx, tny = -dy / dlen, dx / dlen
-        vg.setFillColor(PSAND.lipDark, 0.38 * u)
-        POLY_QUAD[1], POLY_QUAD[2] = p0.x + tnx * (halfW * 1.14), p0.y + tny * (halfW * 1.14)
-        POLY_QUAD[3], POLY_QUAD[4] = p1.x + tnx * (halfW * 1.14), p1.y + tny * (halfW * 1.14)
-        POLY_QUAD[5], POLY_QUAD[6] = p1.x - tnx * (halfW * 1.14), p1.y - tny * (halfW * 1.14)
-        POLY_QUAD[7], POLY_QUAD[8] = p0.x - tnx * (halfW * 1.14), p0.y - tny * (halfW * 1.14)
-        tracePolyN(POLY_QUAD, 8); vg.fill()
+    local endX = cx - ca * 14
+    local endY = cy - sa * 10
+    local rawCount = min(trailCount, TRAIL_CAP - 1)
+    local lastKept = rawCount
+    for i = rawCount, 1, -1 do
+      local pt = trailPts[i]
+      if pt then
+        local dcx = pt.x - cx
+        local dcy = pt.y - cy
+        if (dcx * dcx + dcy * dcy) < 2116 then -- 46^2
+          local fwd = (pt.x - endX) * ca + (pt.y - endY) * sa
+          if fwd >= -1.5 then
+            lastKept = i - 1
+          else
+            break
+          end
+        else
+          break
+        end
+      else
+        lastKept = i - 1
+      end
+    end
 
-        vg.setStrokeColor(PSAND.lipLit, 0.78 * u); vg.setLineWidth(5.0)
-        vg.beginPath()
-        vg.moveTo(p0.x + tnx * (halfW * 0.76), p0.y + tny * (halfW * 0.76))
-        vg.lineTo(p1.x + tnx * (halfW * 0.76), p1.y + tny * (halfW * 0.76))
-        vg.stroke()
-
-        vg.setStrokeColor(PSAND.lipShade, 0.85 * u); vg.setLineWidth(5.6)
-        vg.beginPath()
-        vg.moveTo(p0.x - tnx * (halfW * 0.76), p0.y - tny * (halfW * 0.76))
-        vg.lineTo(p1.x - tnx * (halfW * 0.76), p1.y - tny * (halfW * 0.76))
-        vg.stroke()
-
-        vg.setStrokeColor(PSAND.crack, 0.86 * u); vg.setLineWidth(3.8 + u * 1.8)
-        vg.beginPath(); vg.moveTo(p0.x, p0.y); vg.lineTo(p1.x, p1.y); vg.stroke()
-        if m > 0.2 then
-          vg.setStrokeColor(P2.emeraldBright, 0.72 * m * u); vg.setLineWidth(2.0); vg.stroke()
-          if m > 0.45 then
-            vg.setStrokeColor(P2.emeraldCore, 0.65 * m * u); vg.setLineWidth(0.9); vg.stroke()
+    local bpx, bpy, br, bu = TRAIL_BUF.px, TRAIL_BUF.py, TRAIL_BUF.r, TRAIL_BUF.u
+    local n = 0
+    for i = 1, lastKept do
+      local pt = trailPts[i]
+      if pt then
+        if n == 0 then
+          n = 1
+          bpx[1], bpy[1], br[1] = pt.x, pt.y, pt.r or 0
+        else
+          local dx = pt.x - bpx[n]
+          local dy = pt.y - bpy[n]
+          if (dx * dx + dy * dy) >= 2.25 then
+            n = n + 1
+            bpx[n], bpy[n], br[n] = pt.x, pt.y, pt.r or 0
           end
         end
       end
+    end
+    if n >= 1 then
+      local ex = endX - bpx[n]
+      local ey = endY - bpy[n]
+      if (ex * ex + ey * ey) > 2.25 then
+        n = n + 1
+        bpx[n], bpy[n], br[n] = endX, endY, 34
+      else
+        bpx[n], bpy[n], br[n] = endX, endY, 34
+      end
+    end
+
+    if n >= 2 then
+      local lx, ly, rx, ry = TRAIL_BUF.lx, TRAIL_BUF.ly, TRAIL_BUF.rx, TRAIL_BUF.ry
+      local elx, ely, erx, ery = TRAIL_BUF.elx, TRAIL_BUF.ely, TRAIL_BUF.erx, TRAIL_BUF.ery
+      local invDen = 1 / (n - 1)
+      local sumL, sumR = 0, 0
+      for i = 1, n do
+        local u = (i - 1) * invDen
+        bu[i] = u
+        local dx, dy
+        if i == 1 then
+          dx, dy = bpx[2] - bpx[1], bpy[2] - bpy[1]
+        elseif i == n then
+          dx = (bpx[n] - bpx[n - 1]) * 0.65 + ca * 12
+          dy = (bpy[n] - bpy[n - 1]) * 0.65 + sa * 12
+        else
+          dx, dy = bpx[i + 1] - bpx[i - 1], bpy[i + 1] - bpy[i - 1]
+        end
+        local dlen = sqrt(dx * dx + dy * dy)
+        local tx, ty
+        if dlen > 1e-4 then
+          tx, ty = dx / dlen, dy / dlen
+        else
+          tx, ty = ca, sa
+        end
+        local tnx, tny = -ty, tx
+        local baseR = (br[i] > 0) and br[i] or lerp(18, 34, u)
+        local halfW = baseR * (0.26 + 0.30 * u)
+        local outW = halfW * 1.10
+        local edgeW = halfW * 0.78
+        lx[i] = bpx[i] + tnx * outW
+        ly[i] = bpy[i] + tny * outW
+        rx[i] = bpx[i] - tnx * outW
+        ry[i] = bpy[i] - tny * outW
+        elx[i] = bpx[i] + tnx * edgeW
+        ely[i] = bpy[i] + tny * edgeW
+        erx[i] = bpx[i] - tnx * edgeW
+        ery[i] = bpy[i] - tny * edgeW
+        sumL = sumL + (elx[i] + ely[i])
+        sumR = sumR + (erx[i] + ery[i])
+      end
+
+      local litIsL = (sumL <= sumR)
+      local litX = litIsL and elx or erx
+      local litY = litIsL and ely or ery
+      local shX  = litIsL and erx or elx
+      local shY  = litIsL and ery or ely
+      local midIdx = max(1, floor(n * 0.45))
+
+      vg.push()
+      vg.setLineJoin("round")
+      vg.setLineCap("round")
+
+      for i = 1, n - 1 do
+        local uMid = (bu[i] + bu[i + 1]) * 0.5
+        vg.setFillColor(PSAND.lipDark, 0.38 * (0.22 + 0.78 * uMid))
+        fillTrailQuad(lx[i], ly[i], lx[i + 1], ly[i + 1], rx[i + 1], ry[i + 1], rx[i], ry[i])
+      end
+
+      -- Continuous side rims (base fade + stronger front segment)
+      vg.setStrokeColor(PSAND.lipShade, 0.46); vg.setLineWidth(4.2)
+      traceTrailPath(shX, shY, 1, n); vg.stroke()
+      if midIdx < n then
+        vg.setStrokeColor(PSAND.lipShade, 0.84); vg.setLineWidth(5.4)
+        traceTrailPath(shX, shY, midIdx, n); vg.stroke()
+      end
+
+      vg.setStrokeColor(PSAND.lipLit, 0.44); vg.setLineWidth(3.8)
+      traceTrailPath(litX, litY, 1, n); vg.stroke()
+      if midIdx < n then
+        vg.setStrokeColor(PSAND.lipLit, 0.80); vg.setLineWidth(4.8)
+        traceTrailPath(litX, litY, midIdx, n); vg.stroke()
+      end
+
+      -- Continuous central seismic crack (+ Phase 2 emerald vein)
+      vg.setStrokeColor(PSAND.crack, 0.48); vg.setLineWidth(3.2)
+      traceTrailPath(bpx, bpy, 1, n); vg.stroke()
+      if midIdx < n then
+        vg.setStrokeColor(PSAND.crack, 0.86); vg.setLineWidth(4.8)
+        traceTrailPath(bpx, bpy, midIdx, n); vg.stroke()
+      end
+      if m > 0.2 then
+        vg.setStrokeColor(P2.emeraldBright, 0.42 * m); vg.setLineWidth(1.5)
+        traceTrailPath(bpx, bpy, 1, n); vg.stroke()
+        if midIdx < n then
+          vg.setStrokeColor(P2.emeraldBright, 0.74 * m); vg.setLineWidth(2.1)
+          traceTrailPath(bpx, bpy, midIdx, n); vg.stroke()
+        end
+        if m > 0.45 then
+          vg.setStrokeColor(P2.emeraldCore, 0.36 * m); vg.setLineWidth(0.8)
+          traceTrailPath(bpx, bpy, 1, n); vg.stroke()
+          if midIdx < n then
+            vg.setStrokeColor(P2.emeraldCore, 0.68 * m); vg.setLineWidth(1.0)
+            traceTrailPath(bpx, bpy, midIdx, n); vg.stroke()
+          end
+        end
+      end
+
+      vg.pop()
     end
   end
 
@@ -511,15 +682,15 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   local mx, my = cx + shakeX, cy + shakeY
   local rip = (fc * 0.055) % 1
   vg.setStrokeColor(PSAND.dustLit, (1 - rip) * 0.52); vg.setLineWidth(1.9)
-  vg.strokeEllipse(cx, cy + 2, 36 + rip * 26, 19 + rip * 15, (angle or 0) * 0.25, detail and 22 or 14)
+  vg.strokeEllipse(cx, cy + 2, 36 + rip * 26, 19 + rip * 15, tiltFromAngle(ang, 0.28), detail and 22 or 14)
 
   vg.setFillGradient(setRad(GRADS.crestShadow, cx + 6, cy + 10, 6, cx + 6, cy + 10, 50))
-  vg.fillEllipse(cx + 6, cy + 10, 50, 24, (angle or 0) * 0.15, detail and 20 or 14)
+  vg.fillEllipse(cx + 6, cy + 10, 50, 24, tiltFromAngle(ang, 0.18), detail and 20 or 14)
   vg.setFillGradient(nil)
 
   vg.push()
   vg.translate(mx, my)
-  vg.rotate((angle or 0) * 0.18)
+  vg.rotate(tiltFromAngle(ang, 0.22))
 
   vg.setFillGradient(setLin(GRADS.crestRidge, 0, -24, 0, 22))
   vg.beginPath()
@@ -605,7 +776,7 @@ function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg)
         local sc = max(0.62, 1.0 - elev / 340)
         local r = (s.radius or 24) * sc
         vg.setFillColor(shR, shG, shB, shA * heightFade)
-        vg.fillEllipse(s.x + elev * 0.56 + 6, s.y + elev * 0.24 + (s.radius or 24) * 0.28, r * 1.20, r * 0.52, (s.angle or 0) * 0.12, 14)
+        vg.fillEllipse(s.x + elev * 0.56 + 6, s.y + elev * 0.24 + (s.radius or 24) * 0.28, r * 1.20, r * 0.52, tiltFromAngle(s.angle, 0.14), 14)
       end
     end
   end
@@ -1277,6 +1448,15 @@ function M.runZeroGcUnitTest()
       local u = (i - 1) / 7
       crestTrail[i] = { x = 100 + u * 96, y = 150 - sin(u * 2.2) * 10, r = 20 + u * 13 }
     end
+    local crestTrail14 = {}
+    for k = 1, 14 do
+      crestTrail14[k] = { x = 160 + (14 - k) * 14, y = 152 + sin(k * 0.55) * 10 }
+    end
+    assert(abs(tiltFromAngle(0, 0.22)) < 1e-6, "tiltFromAngle(0) must be 0")
+    assert(abs(tiltFromAngle(PI, 0.22)) < 1e-6, "tiltFromAngle(PI) must be 0")
+    assert(abs(tiltFromAngle(-PI, 0.22)) < 1e-6, "tiltFromAngle(-PI) must be 0")
+    assert(abs(tiltFromAngle(PI - 0.01, 0.22) - tiltFromAngle(-PI + 0.01, 0.22)) < 0.01,
+      "tiltFromAngle must be continuous across +-PI")
 
     local eP1 = {
       bossId = 5, x = 256, y = 128, facing = 1, segments = segsP1,
@@ -1339,6 +1519,11 @@ function M.runZeroGcUnitTest()
       actionState = "SUBTERRANEAN", morphProgress = 0.0,
       crestTrail = crestTrail, crestTrailCount = 8, drawShadows = false,
     }
+    local eSub14 = {
+      bossId = 5, x = 160, y = 152, angle = 3.09,
+      actionState = "SUBTERRANEAN", morphProgress = 0.0,
+      crestTrail = crestTrail14, crestTrailCount = 14, drawShadows = false,
+    }
     local eIntro = {
       bossId = 5, x = 256, y = 128, facing = 1,
       actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 180, drawShadows = true,
@@ -1368,6 +1553,9 @@ function M.runZeroGcUnitTest()
 
       eSub.morphProgress = (f % 2 == 0) and 0.0 or 0.85
       M.draw(eSub, f, nil)
+      eSub14.angle = (f % 2 == 0) and 3.09 or -3.02
+      eSub14.morphProgress = (f % 2 == 0) and 0.0 or 1.0
+      M.draw(eSub14, f, nil)
 
       local ip = ((f - 1) % 20) / 19
       eIntro.introTimer = 360 * (1.0 - ip)
@@ -1460,6 +1648,9 @@ function M.runZeroGcUnitTest()
         M.draw(eP1, f, nil)
         eSub.morphProgress = 0.0
         M.draw(eSub, f, nil)
+        eSub14.angle = (f % 2 == 0) and 3.09 or -3.02
+        eSub14.morphProgress = (f % 3 == 0) and 1.0 or 0.0
+        M.draw(eSub14, f, nil)
         eIntro.introTimer = 360 * (1.0 - ((f - 1) / 149))
         eIntro.facing = (f % 2 == 0) and 1 or -1
         M.draw(eIntro, f, nil)

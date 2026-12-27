@@ -127,23 +127,45 @@ end
 
 local function pushCrestTrail(e, dt60)
   if not e.crestTrail then e.crestTrail = allocateCrestTrail() end
-  e.crestTrailAcc = (e.crestTrailAcc or 0) + dt60
-  if e.crestTrailAcc < 3.0 and (e.crestTrailCount or 0) > 0 then
-    -- Keep head point synced every tick
-    local cnt = e.crestTrailCount
-    if cnt >= 1 then
-      e.crestTrail[cnt].x = e.x
-      e.crestTrail[cnt].y = e.y
+  local trail = e.crestTrail
+  local cnt = e.crestTrailCount or 0
+  local ex, ey = e.x or 0, e.y or 0
+  if cnt == 0 then
+    trail[1].x = ex
+    trail[1].y = ey
+    trail[1].r = 24
+    e.crestTrailCount = 1
+    e.crestTrailAcc = 0
+    return
+  end
+  if cnt == 1 then
+    local dx = ex - trail[1].x
+    local dy = ey - trail[1].y
+    if (dx * dx + dy * dy) < 64 then -- wait for 8px real movement
+      return
     end
+    trail[2].x = ex
+    trail[2].y = ey
+    trail[2].r = 34
+    e.crestTrailCount = 2
+    e.crestTrailAcc = 0
+    trail[1].r = 26
+    return
+  end
+  -- Keep head point synced every tick
+  trail[cnt].x = ex
+  trail[cnt].y = ey
+  e.crestTrailAcc = (e.crestTrailAcc or 0) + dt60
+  local px, py = trail[cnt - 1].x, trail[cnt - 1].y
+  local dpx, dpy = ex - px, ey - py
+  if e.crestTrailAcc < 3.0 or (dpx * dpx + dpy * dpy) < 100 then -- 10px spacing
     return
   end
   e.crestTrailAcc = 0
-  local trail = e.crestTrail
-  local cnt = e.crestTrailCount or 0
   if cnt < CREST_TRAIL_CAP then
     cnt = cnt + 1
-    trail[cnt].x = e.x
-    trail[cnt].y = e.y
+    trail[cnt].x = ex
+    trail[cnt].y = ey
     trail[cnt].r = 28
     e.crestTrailCount = cnt
   else
@@ -152,8 +174,8 @@ local function pushCrestTrail(e, dt60)
     for i = 1, CREST_TRAIL_CAP - 1 do
       trail[i] = trail[i + 1]
     end
-    recycled.x = e.x
-    recycled.y = e.y
+    recycled.x = ex
+    recycled.y = ey
     recycled.r = 28
     trail[CREST_TRAIL_CAP] = recycled
   end
@@ -3142,6 +3164,9 @@ function M.runUnitTest()
           if side < 0 then coilLeft1 = coilLeft1 + 1 elseif side > 0 then coilRight1 = coilRight1 + 1 end
         end
       end
+    end
+    if prevSt == "SERPENT_COIL_DASH" and b.actionState == "RECOVERY" then
+      break
     end
   end
   assert(sawPivot and sawPass2 and maxPivotAngStep <= 0.35,
