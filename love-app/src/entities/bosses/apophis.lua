@@ -895,7 +895,9 @@ local function enterStateStaggered(e, duration)
   e.isExposed = true
   e.damageMitigation = 0
   e.damageTakenMult = 1.35
-  e.jawOpen = 0.25
+  e.jawOpen = 0.18
+  e.hoodFlare = 0.88
+  e.staggerSteamAcc = 0
   e.prevHeadX = e.x
   e.prevHeadY = e.y
 end
@@ -1215,6 +1217,7 @@ function M.init(e, world)
   e.eyeLookX = 0
   e.eyeLookY = 0
   e.bileDripAcc = 0
+  e.staggerSteamAcc = 0
   e.lastUsedSkill = nil
   e.consecutiveSubmerged = 0
   e.delayedActions = {}
@@ -1601,7 +1604,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif st == "ACID_BILE_BARRAGE" or st == "QUICKSAND_MAW" or st == "LEAP_WINDUP" or st == "COIL_DASH_WINDUP" then
     hfTgt = 1.16
   elseif st == "STAGGERED_EXPOSED" then
-    hfTgt = 0.94
+    hfTgt = 0.88
   end
   e.hoodFlare = lerp(e.hoodFlare or 1.0, hfTgt, min(1.0, 0.18 * dt60))
 
@@ -2660,8 +2663,23 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isExposed = true
     e.damageMitigation = 0
     e.damageTakenMult = 1.35
-    e.jawOpen = 0.24 + sin(fc * 0.24) * 0.08
-    solveCrawlChain(e, dt60, 8 + sin(fc * 0.22) * 2.5, 0.06, 0.10, fc)
+    e.jawOpen = 0.18 + sin(fc * 0.12) * 0.05
+    solveCrawlChain(e, dt60, 6 + sin(fc * 0.14) * 2.0, 0.04, 0.08, fc)
+    e.staggerSteamAcc = (e.staggerSteamAcc or 0) + dt60
+    if e.staggerSteamAcc >= 6 then
+      e.staggerSteamAcc = e.staggerSteamAcc - 6
+      if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles then
+        local segs = e.segments
+        local tickIdx = floor(fc / 6)
+        local segIdx = (tickIdx % 5) + 1
+        local s = segs and segs[segIdx]
+        local px = (s and s.sx) or e.x
+        local py = ((s and s.sy) or e.y) - ((s and s.radius) or 24) * 0.35
+        local slot = tickIdx % 3
+        local col = (slot == 0) and "#ffcf66" or ((slot == 1 and isP2) and "#44f05c" or "#e8c588")
+        combat.addHitParticles(world, px, py, col, 1)
+      end
+    end
     if e.actionTimer <= 0 then
       e.isExposed = false
       e.damageTakenMult = 1.0
@@ -2956,11 +2974,19 @@ function M.runUnitTest()
   weapons.updateAuraAndOrbitals(w, p, 0.1, nil, combat, nil)
   assert(62000 - b.hp == 145, "ORBITAL must hit once (got " .. tostring(62000 - b.hp) .. ")")
 
-  -- 3H. Exposed +35% via bodyHitNode
+  -- 3H. Exposed +35% via bodyHitNode & Fase 16 exhausted posture + steam particles
   resetCluster()
   enterStateStaggered(b, 60)
   combat.applyEnemyDamage(w, p, b.bodyHitNodes[2], 100, 0, 1, 0, false, nil, "TEST")
   assert(62000 - b.hp == 135, "STAGGERED_EXPOSED +35% must work via bodyHitNode (got " .. tostring(62000 - b.hp) .. ")")
+  w.particles = {}
+  for _ = 1, 12 do
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+  end
+  assert(b.jawOpen >= 0.12 and b.jawOpen <= 0.24, "STAGGERED_EXPOSED jawOpen must relax in [0.12,0.24] (got " .. tostring(b.jawOpen) .. ")")
+  assert((b.hoodFlare or 1.0) <= 0.92, "STAGGERED_EXPOSED hoodFlare must stay retracted <= 0.92 (got " .. tostring(b.hoodFlare) .. ")")
+  assert(b.segments[1].z <= 10.5, "STAGGERED_EXPOSED headZ must slump <= 10.5 (got " .. tostring(b.segments[1].z) .. ")")
+  assert(#w.particles >= 1, "STAGGERED_EXPOSED must emit steam/dust particles from cracked armor")
 
   -- 4. Exercise all 4 attacks P1 & P2 + Ecdise <50%
   local function stepFrames(n)

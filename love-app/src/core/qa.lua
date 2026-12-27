@@ -1201,9 +1201,9 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.38); boss.titleTimer = 0
     boss.actionState = "STAGGERED_EXPOSED"; boss.actionTimer = 140; boss.maxActionTimer = 210
     boss.isTargetable = true; boss.isSubmerged = false; boss.isExposed = true; boss.damageTakenMult = 1.35
-    boss.x, boss.y, boss.facing = 58, 22, -1; boss.angle = math.pi; boss.jawOpen = 0.28
+    boss.x, boss.y, boss.facing = 58, 22, -1; boss.angle = math.pi; boss.jawOpen = 0.18; boss.hoodFlare = 0.88
     boss.craterA.open = 0; boss.craterA.targetOpen = 0; boss.craterB.open = 0; boss.craterB.targetOpen = 0
-    apophisMod.seedBodyBehindHead(boss, 14)
+    apophisMod.seedBodyBehindHead(boss, 6)
     cam.cinematic.isCinematic = false; cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 0
     cam.resetZoom(); cam.followTarget(p.x + 28, p.y + 8)
     barks.trigger(world, 5, "ENRAGE", nil, cam)
@@ -3576,8 +3576,8 @@ function qa.stepParityScript(scene, frame, deps)
         b.hp = math.floor(b.maxHp * 0.38); b.titleTimer = 0
         b.actionState = "STAGGERED_EXPOSED"; b.actionTimer = 140; b.maxActionTimer = 210
         b.isTargetable = true; b.isSubmerged = false; b.isExposed = true; b.damageTakenMult = 1.35
-        b.x = 58; b.y = 22; b.facing = -1; b.angle = math.pi; b.jawOpen = 0.28
-        apophisMod.seedBodyBehindHead(b, 14)
+        b.x = 58; b.y = 22; b.facing = -1; b.angle = math.pi; b.jawOpen = 0.18; b.hoodFlare = 0.88
+        apophisMod.seedBodyBehindHead(b, 6)
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end

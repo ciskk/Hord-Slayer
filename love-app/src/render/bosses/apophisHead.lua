@@ -366,11 +366,14 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
 
       if isExposed then
         vg.beginPath()
-        vg.moveTo(-6, -r * 0.42); vg.lineTo(5, -r * 0.08); vg.lineTo(14, r * 0.14)
-        vg.moveTo(5, -r * 0.08);  vg.lineTo(2, r * 0.28)
-        vg.setStrokeColor(PSTAG.ink, 0.90);       vg.setLineWidth(3.0);  vg.stroke()
-        vg.setStrokeColor(PSTAG.crack, 0.96);     vg.setLineWidth(1.45); vg.stroke()
-        vg.setStrokeColor(PSTAG.crackCore, 0.90); vg.setLineWidth(0.75); vg.stroke()
+        -- Upper dorsal bevel fracture
+        vg.moveTo(2, -r * 1.04); vg.lineTo(6, -r * 0.62); vg.lineTo(14, -r * 0.36)
+        vg.moveTo(6, -r * 0.62); vg.lineTo(-4, -r * 0.42)
+        -- Lower anterior bevel fracture
+        vg.moveTo(15, r * 0.56); vg.lineTo(6, r * 0.24); vg.lineTo(-6, r * 0.38)
+        vg.setStrokeColor(PSTAG.ink, 0.92);       vg.setLineWidth(3.0);  vg.stroke()
+        vg.setStrokeColor(PSTAG.crack, 0.98);     vg.setLineWidth(1.6);  vg.stroke()
+        vg.setStrokeColor(PSTAG.crackCore, 0.94); vg.setLineWidth(0.8);  vg.stroke()
       end
     end
 
@@ -696,15 +699,22 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
         vg.stroke()
       end
 
-      if isExposed and i == 2 then
+      if isExposed and (i == 2 or i == 3) then
         vg.beginPath()
-        vg.moveTo(cp.x0 + 2.0,   -r * 0.68 - br * 0.55)
-        vg.lineTo(cp.xMid + 1.5, -r * 0.24 - br * 0.15)
-        vg.lineTo(cp.xTip + 1.0,  r * 0.06)
-        vg.moveTo(cp.xMid + 1.5, -r * 0.24 - br * 0.15)
-        vg.lineTo(cp.x0 + 3.0,   -r * 0.04)
-        vg.setStrokeColor(PSTAG.crack, 0.95);     vg.setLineWidth(2.0);  vg.stroke()
-        vg.setStrokeColor(PSTAG.crackCore, 0.90); vg.setLineWidth(0.85); vg.stroke()
+        if i == 2 then
+          vg.moveTo(cp.x0 + 1.5, -r * (cp.ry * 0.90) - br)
+          vg.lineTo(cp.xMid + 1.5, -r * 0.36 - br * 0.30)
+          vg.lineTo(cp.xTip + 3.5, -r * 0.16)
+          vg.moveTo(cp.xMid + 1.5, -r * 0.36 - br * 0.30)
+          vg.lineTo(cp.x0 + 3.0, r * 0.06)
+        else
+          vg.moveTo(cp.xMid, -r * (cp.ry * 0.84) - br)
+          vg.lineTo(cp.xTip + 2.0, -r * 0.44 - br * 0.25)
+          vg.lineTo(cp.xMid + 3.5, r * 0.08)
+        end
+        vg.setStrokeColor(PSTAG.ink, 0.92);       vg.setLineWidth(3.2);  vg.stroke()
+        vg.setStrokeColor(PSTAG.crack, 0.98);     vg.setLineWidth(1.75); vg.stroke()
+        vg.setStrokeColor(PSTAG.crackCore, 0.94); vg.setLineWidth(0.85); vg.stroke()
       end
     end
 
@@ -924,27 +934,6 @@ function M.drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, opts, detail)
   if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, o.sensoryPulse, isExposed, detail) end
 
   vg.pop()
-
-  -- Upright screen-space stagger dizzy halo above head (clean against bright sand & spines)
-  if isExposed and not hitFlash then
-    local hx = s.sx
-    local hy = s.sy - s.radius * 1.24 * persp
-    local rx, ry = 24 * persp, 8.0 * persp
-    local haloSegs = detail and 18 or 12
-    vg.setStrokeColor(PSTAG.ink, 0.72);  vg.setLineWidth(3.2)
-    vg.strokeEllipse(hx, hy, rx, ry, 0, haloSegs)
-    vg.setStrokeColor(PSTAG.star, 0.92); vg.setLineWidth(1.6)
-    vg.strokeEllipse(hx, hy, rx, ry, 0, haloSegs)
-    for k = 0, 2 do
-      local sa = fc * 0.16 + k * (TAU / 3)
-      local sx = hx + cos(sa) * rx
-      local sy = hy + sin(sa) * ry
-      vg.setFillColor(PSTAG.ink, 0.82)
-      vg.fillCircle(sx, sy, 4.0 * persp, 6)
-      vg.setFillColor(PSTAG.crackCore)
-      vg.fillCircle(sx, sy, 2.7 * persp, 6)
-    end
-  end
 end
 
 return M

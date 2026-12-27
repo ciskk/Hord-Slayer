@@ -33,6 +33,7 @@ local LIP_JITTER = mats.CRATER_LIP_JITTER
 
 local P1 = mats.PALS.p1
 local P2 = mats.PALS.p2
+local PSTAG = mats.PALS.stagger
 local PSAND = mats.PALS.sand
 local GRADS = mats.GRADS
 
@@ -1230,6 +1231,91 @@ function M.drawHeroUnderArchMarker(e, player, fc)
   return true
 end
 
+local function drawExposedGroundFracture(segs, fc)
+  if not segs or #segs < 4 then return end
+  local s1, s2, s3, s4 = segs[1], segs[2], segs[3], segs[4]
+  local gx = (s1.x + s2.x + s3.x + s4.x) * 0.25
+  local gy = (s1.y + s2.y + s3.y + s4.y) * 0.25 + 10
+  local ang = atan2(s1.y - s4.y, s1.x - s4.x)
+  local tilt = tiltFromAngle(ang, 0.22)
+  local rx, ry = 74, 34
+  local breath = 0.5 + 0.5 * sin(fc * 0.09)
+  local pulse = 0.68 + 0.32 * breath
+  local detail = not graphicsQuality.isPerformance()
+  local arcSteps = detail and 7 or 5
+
+  vg.push()
+  vg.translate(gx, gy)
+  vg.rotate(tilt)
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
+
+  -- 1. Fractured elliptical ring in 4 broken arcs (no plastic halo)
+  for pass = 1, 3 do
+    if pass == 1 then
+      vg.setStrokeColor(PSTAG.ink, 0.72); vg.setLineWidth(3.6)
+    elseif pass == 2 then
+      vg.setStrokeColor(PSTAG.crack, 0.74 * pulse); vg.setLineWidth(1.6)
+    else
+      vg.setStrokeColor(PSTAG.crackCore, 0.58 * pulse); vg.setLineWidth(0.75)
+    end
+    vg.beginPath()
+    for arcIdx = 0, 3 do
+      local a0 = arcIdx * (PI * 0.5) + 0.16
+      local a1 = (arcIdx + 1) * (PI * 0.5) - 0.16
+      for stp = 0, arcSteps do
+        local a = a0 + (a1 - a0) * (stp / arcSteps)
+        local px, py = cos(a) * rx, sin(a) * ry
+        if stp == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+      end
+    end
+    vg.stroke()
+  end
+
+  -- 2. Six jagged radial ground cracks extending into the sand
+  for pass = 1, 2 do
+    if pass == 1 then
+      vg.setStrokeColor(PSTAG.ink, 0.72); vg.setLineWidth(2.2)
+    else
+      vg.setStrokeColor(PSTAG.crack, 0.68 * pulse); vg.setLineWidth(1.0)
+    end
+    vg.beginPath()
+    for k = 0, 5 do
+      local a = k * (TAU / 6) + 0.34
+      local rOut = 1.18 + (k % 2) * 0.10
+      local rMid = (0.94 + rOut) * 0.5
+      local jog = ((k % 2 == 0) and 1 or -1) * 0.09
+      vg.moveTo(cos(a) * rx * 0.94, sin(a) * ry * 0.94)
+      vg.lineTo(cos(a + jog) * rx * rMid, sin(a + jog) * ry * rMid)
+      vg.lineTo(cos(a) * rx * rOut, sin(a) * ry * rOut)
+    end
+    vg.stroke()
+  end
+
+  -- 3. Four beveled cardinal inward markers indicating vulnerability (+35%)
+  for pass = 1, 2 do
+    if pass == 1 then
+      vg.setStrokeColor(PSTAG.ink, 0.82); vg.setLineWidth(2.6)
+    else
+      vg.setStrokeColor(PSTAG.crackCore, 0.86 * pulse); vg.setLineWidth(1.3)
+    end
+    vg.beginPath()
+    for k = 0, 3 do
+      local a = k * (PI * 0.5)
+      local ca, sa = cos(a), sin(a)
+      local tx, ty = -sa, ca
+      local ix, iy = ca * rx * 0.84, sa * ry * 0.84
+      local ox, oy = ca * rx * 1.05, sa * ry * 1.05
+      vg.moveTo(ox + tx * 5.0, oy + ty * 3.5)
+      vg.lineTo(ix, iy)
+      vg.lineTo(ox - tx * 5.0, oy - ty * 3.5)
+    end
+    vg.stroke()
+  end
+
+  vg.pop()
+end
+
 -- ============================================================================
 -- 6. Master Public Entry Point
 -- ============================================================================
@@ -1363,6 +1449,10 @@ function M.draw(e, frameCount, world)
 
   if allowInlineShadow(e, world) then
     M.drawGroundShadows(segs, m, false, deathProg)
+  end
+
+  if isExposed and not hitFlash and deathProg <= 0.02 then
+    drawExposedGroundFracture(segs, fc)
   end
 
   DRAW_BODY_OPTS.sensoryPulse = e.sensoryPulse or 0

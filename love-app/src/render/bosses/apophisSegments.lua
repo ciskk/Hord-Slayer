@@ -213,12 +213,15 @@ local function drawPhase2VentralBelly(hw, r, i, hitFlash, isExposed)
     if isExposed then
       local sgn = (i % 2 == 0) and 1 or -1
       vg.beginPath()
-      vg.moveTo(-hw * 0.34 * sgn, r * 0.22)
-      vg.lineTo( hw * 0.10 * sgn, r * 0.56)
-      vg.lineTo(-hw * 0.16 * sgn, r * 0.88)
-      vg.setStrokeColor(PSTAG.crack, 0.95); vg.setLineWidth(1.9); vg.stroke()
-      if r >= 18 then
-        vg.setStrokeColor(PSTAG.crackCore, 0.88); vg.setLineWidth(0.8); vg.stroke()
+      vg.moveTo(-hw * 0.48 * sgn, r * 0.12)
+      vg.lineTo( hw * 0.06 * sgn, r * 0.48)
+      vg.lineTo(-hw * 0.22 * sgn, r * 0.90)
+      vg.moveTo( hw * 0.06 * sgn, r * 0.48)
+      vg.lineTo( hw * 0.42 * sgn, r * 0.68)
+      vg.setStrokeColor(PSTAG.ink, 0.88);   vg.setLineWidth(3.0);  vg.stroke()
+      vg.setStrokeColor(PSTAG.crack, 0.96); vg.setLineWidth(1.85); vg.stroke()
+      if r >= 16 then
+        vg.setStrokeColor(PSTAG.crackCore, 0.92); vg.setLineWidth(0.8); vg.stroke()
       end
     end
   end
@@ -322,17 +325,26 @@ local function drawPhase2DorsalCarapace(hw, r, i, hitFlash, isExposed, detail)
     if isExposed then
       local alt = (i % 2 == 0) and 1 or -1
       vg.beginPath()
-      -- Upper-lateral shoulder crack routed outside the central emerald crystal band
-      vg.moveTo(-hw * 0.56 * alt, -r * 0.80)
-      vg.lineTo(-hw * 0.38 * alt, -r * 0.58)
-      vg.lineTo(-hw * 0.62 * alt, -r * 0.38)
-      -- Lower-anterior edge crack clear of both crystal & corner stud
-      vg.moveTo(hw * 0.54 * alt, -r * 0.16)
-      vg.lineTo(hw * 0.28 * alt,  r * 0.02)
-      vg.lineTo(hw * 0.42 * alt,  r * 0.16)
-      vg.setStrokeColor(PSTAG.crack, 0.95); vg.setLineWidth(2.0); vg.stroke()
-      if r >= 18 then
-        vg.setStrokeColor(PSTAG.crackCore, 0.90); vg.setLineWidth(0.85); vg.stroke()
+      -- Dorsal bevel fracture routed outside the central emerald crystal band
+      vg.moveTo(-hw * 0.68 * alt, -r * 0.86)
+      vg.lineTo(-hw * 0.38 * alt, -r * 0.56)
+      vg.lineTo(-hw * 0.72 * alt, -r * 0.24)
+      vg.moveTo(-hw * 0.38 * alt, -r * 0.56)
+      vg.lineTo(-hw * 0.18 * alt, -r * 0.42)
+      -- Lower anterior filigree bevel fracture
+      vg.moveTo(hw * 0.72 * alt,  r * 0.08)
+      vg.lineTo(hw * 0.38 * alt, -r * 0.12)
+      vg.lineTo(hw * 0.58 * alt, -r * 0.40)
+      vg.setStrokeColor(PSTAG.ink, 0.92);   vg.setLineWidth(3.2);  vg.stroke()
+      vg.setStrokeColor(PSTAG.crack, 0.98); vg.setLineWidth(1.85); vg.stroke()
+      if r >= 15 then
+        vg.setStrokeColor(PSTAG.crackCore, 0.94); vg.setLineWidth(0.85); vg.stroke()
+      end
+      if i <= 6 then
+        vg.beginPath()
+        vg.moveTo(-hw * 0.82, -r * 0.76)
+        vg.lineTo(-hw * 0.94, -r * 0.36)
+        vg.setStrokeColor(PSTAG.crack, 0.62); vg.setLineWidth(1.2); vg.stroke()
       end
     end
   end
@@ -511,12 +523,15 @@ local function drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, deta
     if isExposed then
       local sgn = (i % 2 == 0) and 1 or -1
       vg.beginPath()
-      vg.moveTo(-hw * 0.32 * sgn, r * 0.22)
-      vg.lineTo( hw * 0.08 * sgn, r * 0.56)
-      vg.lineTo(-hw * 0.14 * sgn, r * 0.88)
-      vg.setStrokeColor(PSTAG.crack, 0.94); vg.setLineWidth(1.8); vg.stroke()
-      if r >= 20 then
-        vg.setStrokeColor(PSTAG.crackCore, 0.86); vg.setLineWidth(0.8); vg.stroke()
+      vg.moveTo(-hw * 0.44 * sgn, r * 0.14)
+      vg.lineTo( hw * 0.08 * sgn, r * 0.50)
+      vg.lineTo(-hw * 0.18 * sgn, r * 0.88)
+      vg.moveTo( hw * 0.08 * sgn, r * 0.50)
+      vg.lineTo( hw * 0.40 * sgn, r * 0.66)
+      vg.setStrokeColor(PSTAG.ink, 0.88);   vg.setLineWidth(2.8);  vg.stroke()
+      vg.setStrokeColor(PSTAG.crack, 0.96); vg.setLineWidth(1.75); vg.stroke()
+      if r >= 16 then
+        vg.setStrokeColor(PSTAG.crackCore, 0.92); vg.setLineWidth(0.8); vg.stroke()
       end
     end
   end
@@ -679,15 +694,20 @@ local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, d
     if isExposed and r >= 13 then
       local alt = (i % 2 == 0) and 1 or -1
       vg.beginPath()
-      vg.moveTo(-hw * 0.52 * alt, -r * 0.78)
-      vg.lineTo(-hw * 0.34 * alt, -r * 0.44)
-      vg.lineTo(-hw * 0.50 * alt, -r * 0.08)
-      vg.moveTo(-hw * 0.34 * alt, -r * 0.44)
-      vg.lineTo(-hw * 0.16 * alt, -r * 0.24)
-      vg.setStrokeColor(PSTAG.ink, 0.90);   vg.setLineWidth(3.0);  vg.stroke()
-      vg.setStrokeColor(PSTAG.crack, 0.96); vg.setLineWidth(1.45); vg.stroke()
-      if r >= 22 then
-        vg.setStrokeColor(PSTAG.crackCore, 0.92); vg.setLineWidth(0.75); vg.stroke()
+      vg.moveTo(-hw * 0.68 * alt, -r * 0.86)
+      vg.lineTo(-hw * 0.38 * alt, -r * 0.52)
+      vg.lineTo(-hw * 0.66 * alt, -r * 0.14)
+      vg.moveTo(-hw * 0.38 * alt, -r * 0.52)
+      vg.lineTo(-hw * 0.18 * alt, -r * 0.28)
+      if r >= 20 then
+        vg.moveTo(hw * 0.68 * alt,  r * 0.09)
+        vg.lineTo(hw * 0.36 * alt, -r * 0.14)
+        vg.lineTo(hw * 0.54 * alt, -r * 0.42)
+      end
+      vg.setStrokeColor(PSTAG.ink, 0.92);   vg.setLineWidth(3.2);  vg.stroke()
+      vg.setStrokeColor(PSTAG.crack, 0.98); vg.setLineWidth(1.65); vg.stroke()
+      if r >= 16 then
+        vg.setStrokeColor(PSTAG.crackCore, 0.94); vg.setLineWidth(0.80); vg.stroke()
       end
     end
   end
