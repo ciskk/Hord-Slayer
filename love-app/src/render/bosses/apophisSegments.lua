@@ -844,6 +844,16 @@ function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject)
   vg.pop()
 end
 
+function M.getLanceSubmergeFade(s)
+  if not s then return 0 end
+  local z = s.z or 0
+  if s.submerged and z >= -8 then return 0 end
+  if s.submerged or z < -8 then
+    return clamp01((z + 28) / 20)
+  end
+  return 1.0
+end
+
 function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detail, bucketArr, bucketFilter, flipArr)
   if m >= 0.94 then return end
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
@@ -866,10 +876,12 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detai
     local s = segs[segIdx]
     if s and def and (not bucketArr or bucketFilter == nil or bucketArr[segIdx] == bucketFilter) then
       local segDeath = getSegDeath(dp, segIdx)
-      if segDeath < 0.95 then
+      local subFade = M.getLanceSubmergeFade(s)
+      local effAlpha = (1.0 - segDeath) * subFade
+      if segDeath < 0.95 and effAlpha > 0.02 then
         local flipScale = (flipArr and flipArr[segIdx]) or baseFlip
         vg.push()
-        if segDeath > 0 then vg.mulAlpha(1.0 - segDeath) end
+        if effAlpha < 0.999 then vg.mulAlpha(effAlpha) end
         vg.translate(s.sx, s.sy)
         vg.rotate(s.angle)
         local persp = getAltPersp(s)

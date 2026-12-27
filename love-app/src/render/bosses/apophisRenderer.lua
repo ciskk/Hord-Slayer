@@ -1585,6 +1585,43 @@ function M.runZeroGcUnitTest()
     M.applyHeadAimBlend(noAimSegs, "CHASE", 2.46)
     assert(abs(noAimSegs[1].angle - (-0.80)) < 1e-6, "applyHeadAimBlend must not alter CHASE")
 
+    local segsBurrowDive = clonePose("breach_upright", { x = 256, y = 128, facing = 1, phase = 0.0 })
+    for i = 1, SEG_COUNT do
+      local u = (i - 1) / (SEG_COUNT - 1)
+      local zVal = lerp(12, -60, u)
+      segsBurrowDive[i].z = zVal
+      segsBurrowDive[i].submerged = (zVal < -12)
+    end
+    local eBurrowDive = {
+      bossId = 5, x = 256, y = 128, facing = 1, actionState = "BURROW_DIVE", segments = segsBurrowDive,
+      morphProgress = 0.0, jawOpen = 0.0, sensoryPulse = 0.0, hoodFlare = 1.0,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+      craterA = { x = 256, y = 196, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 },
+    }
+
+    -- Fase 13: asymmetric lance placement & submerged fade-out assertions
+    assert(#mats.LANCE_SEG_ORDER == 4, "LANCE_SEG_ORDER must contain 4 lances")
+    local expectedLanceOrder = { 11, 8, 5, 3 }
+    for li = 1, 4 do
+      local sIdx = mats.LANCE_SEG_ORDER[li]
+      assert(sIdx == expectedLanceOrder[li] and mats.LANCE_DEFS[sIdx] ~= nil,
+        "LANCE_SEG_ORDER/LANCE_DEFS mismatch at index " .. tostring(li))
+    end
+    for aIdx = 1, 4 do
+      for bIdx = aIdx + 1, 4 do
+        local sa, sb = mats.LANCE_SEG_ORDER[aIdx], mats.LANCE_SEG_ORDER[bIdx]
+        if abs(sa - sb) <= 2 then
+          local dAng = abs(wrapAngleDiff(mats.LANCE_DEFS[sa].tilt - mats.LANCE_DEFS[sb].tilt))
+          assert(dAng < 2.6, string.format("Lances %d and %d must not be antiparallel (dAng=%.2f)", sa, sb, dAng))
+        end
+      end
+    end
+    assert(abs(apophisSegments.getLanceSubmergeFade({ z = 0, submerged = false }) - 1.0) < 1e-4, "lance fade at z=0 surfaced")
+    assert(abs(apophisSegments.getLanceSubmergeFade({ z = -18, submerged = true }) - 0.5) < 1e-4, "lance fade at z=-18 submerged")
+    assert(abs(apophisSegments.getLanceSubmergeFade({ z = -28, submerged = true }) - 0.0) < 1e-4, "lance fade at z=-28 submerged")
+    assert(abs(apophisSegments.getLanceSubmergeFade({ z = -60, submerged = true }) - 0.0) < 1e-4, "lance fade at z=-60 submerged")
+    assert(abs(apophisSegments.getLanceSubmergeFade({ z = 0, submerged = true }) - 0.0) < 1e-4, "lance fade at z=0 submerged")
+
     local function drawAllRegimes(f)
       eP1.facing = ((f % 2) == 0) and 1 or -1
       eP1.jawOpen = (f % 3 == 0) and 0.0 or 0.85
@@ -1628,6 +1665,7 @@ function M.runZeroGcUnitTest()
       eLeapExit.morphProgress = (f % 2 == 0) and 0.0 or 1.0
       M.draw(eLeapExit, f, nil)
       M.draw(eCatDive, f, nil)
+      M.draw(eBurrowDive, f, nil)
       M.draw(eCatRepos, f, nil)
       M.draw(eRec, f, nil)
 

@@ -31,12 +31,12 @@ M.SEG_SPACINGS = {
 --   side =  1, offY < 0 => dorsal (-Y) side;   side = -1, offY < 0 => ventral (+Y) side.
 --   tilt < 0 rotates shaft backward/up-left;   tilt > 0 rotates shaft forward (or down-right when > PI/2).
 --   bannerSide = +1 / -1 picks which side of the shaft the forked banner streams toward clear space.
-M.LANCE_SEG_ORDER = { 11, 6, 5, 3 }
+M.LANCE_SEG_ORDER = { 11, 8, 5, 3 }
 M.LANCE_DEFS = {
-  [3]  = { side =  1, tilt = -0.94, len = 38, offX =  14, offY = -0.24, hasBanner = true, bannerLen = 19, bannerSide =  1, hasCollar = false, woundAng = -0.35, bannerFork = true },
-  [5]  = { side =  1, tilt = -0.16, len = 46, offX =  -9, offY = -0.02, hasBanner = true, bannerLen = 28, bannerSide = -1, hasCollar = true,  woundAng =  0.22, bannerFork = true },
-  [6]  = { side = -1, tilt =  2.92, len = 44, offX =   2, offY = -0.50, hasBanner = true, bannerLen = 22, bannerSide =  1, hasCollar = false, woundAng =  0.48, bannerFork = true },
-  [11] = { side = -1, tilt = -0.94, len = 42, offX =   4, offY = -0.30, hasBanner = true, bannerLen = 20, bannerSide =  1, hasCollar = true,  woundAng = -0.18, bannerFork = true },
+  [3]  = { side =  1, tilt = -0.96, len = 36, offX = 10, offY = -0.44, hasBanner = true, bannerLen = 18, bannerSide =  1, hasCollar = false, woundAng = -0.35, bannerFork = true },
+  [5]  = { side =  1, tilt =  0.28, len = 46, offX = -4, offY = -0.26, hasBanner = true, bannerLen = 27, bannerSide = -1, hasCollar = true,  woundAng =  0.22, bannerFork = true },
+  [8]  = { side = -1, tilt = -2.38, len = 41, offX =  2, offY = -0.42, hasBanner = true, bannerLen = 21, bannerSide = -1, hasCollar = false, woundAng =  0.48, bannerFork = true },
+  [11] = { side =  1, tilt = -0.68, len = 37, offX =  2, offY = -0.34, hasBanner = true, bannerLen = 19, bannerSide =  1, hasCollar = true,  woundAng = -0.18, bannerFork = true },
 }
 
 -- Deterministic micro-cracks & edge chips per body segment (segs 2..15) for Phase 2 wear
