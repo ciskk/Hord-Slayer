@@ -295,6 +295,8 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
         or st == "BREACH_WINDUP"
         or st == "CATACLYSM_WINDUP"
         or st == "CATACLYSM_BREACH_WINDUP"
+        or st == "CATACLYSM_DIVE"
+        or st == "CATACLYSM_BURROW_REPOSITION"
         or st == "CATACLYSM_LEAP" then
         return false
       end

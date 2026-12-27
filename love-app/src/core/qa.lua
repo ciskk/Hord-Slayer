@@ -4431,7 +4431,7 @@ do
           drawCellChrome(3, isPortrait and "3. QUICKSAND" or "3. QUICKSAND_MAW LIVE", l1, l2, nil)
         end
 
-        -- Panel 4: CATACLYSM_BREACH_STRIKE -> next state
+        -- Panel 4: CATACLYSM_BREACH_STRIKE -> CATACLYSM_DIVE
         do
           local ix, iy = cellOrigin(4)
           local simW, p, boss, simCam = createSimContext("MAGE")
@@ -4447,16 +4447,16 @@ do
           boss.desertCataclysm = { active = true, cx = 0, cy = 0, radius = 400, alpha = 1.0, stormPhase = 0.8, tickTimer = 0, isPhase2 = true }
           boss.craterA = { x = 45, y = 53, rx = 76, ry = 30, open = 1.0, targetOpen = 1.0 }
           stepSim(simW, p, boss, simCam, 3)
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 0, 0, 0.48, 316, 153,
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 10, 0, 0.48, 316, 153,
             { subTag = "STRIKE f24", showHero = true })
-          stepSim(simW, p, boss, simCam, 3)
-          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 0, 0, 0.48, 316, 153,
-            { subTag = "NEXT +1f", showHero = true })
-          local l1b, l2b = formatTelemetry(boss, "+1f", nil)
-          drawCellChrome(4, isPortrait and "4. CAT. STRIKE" or "4. CATACLYSM_BREACH -> NEXT", l1b, l2b, "tb")
+          stepSim(simW, p, boss, simCam, 10)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 10, 0, 0.48, 316, 153,
+            { subTag = "DIVE f+8", showHero = true })
+          local l1b, l2b = formatTelemetry(boss, "f+8", nil)
+          drawCellChrome(4, isPortrait and "4. CAT. DIVE" or "4. CATACLYSM_BREACH -> DIVE", l1b, l2b, "tb")
         end
 
-        -- Panel 5: CATACLYSM_LEAP midair
+        -- Panel 5: CATACLYSM_BURROW_REPOSITION -> CATACLYSM_LEAP midair
         do
           local ix, iy = cellOrigin(5)
           local simW, p, boss, simCam = createSimContext("MAGE")
@@ -4468,15 +4468,19 @@ do
           boss.breachDidStrike = true
           boss.cataclysmBreachesLeft = 1
           boss.cataclysmCenterX, boss.cataclysmCenterY, boss.cataclysmRadius = 0, 20, 400
+          boss.craterA = { x = 35, y = 18, rx = 76, ry = 30, open = 1.0, targetOpen = 1.0 }
           boss.isCataclysmActive = true
           boss.desertCataclysm = { active = true, cx = 0, cy = 20, radius = 400, alpha = 1.0, stormPhase = 1.2, tickTimer = 0, isPhase2 = true }
-          stepSim(simW, p, boss, simCam, 24)
+          stepSim(simW, p, boss, simCam, 27)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 70, -25, 0.44, 316, 153,
+            { subTag = "REPOS f+12", showHero = true })
+          stepSim(simW, p, boss, simCam, 33)
           local mcx = ((boss.leapStartX or 0) + (boss.leapLandX or 0)) * 0.5
           local mcy = ((boss.leapStartY or 0) + (boss.leapLandY or 0)) * 0.5 - 35
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, mcx, mcy, 0.50, 316, 308,
-            { subTag = "p=0.50 z=152", showHero = true })
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, mcx, mcy, 0.44, 316, 153,
+            { subTag = "LEAP p=0.50", showHero = true })
           local l1, l2 = formatTelemetry(boss, "f23", nil)
-          drawCellChrome(5, isPortrait and "5. CAT. LEAP" or "5. CATACLYSM_LEAP MIDAIR", l1, l2, nil)
+          drawCellChrome(5, isPortrait and "5. CAT. REPOS" or "5. CAT. REPOS -> LEAP", l1, l2, "tb")
         end
 
         -- Panels 6, 7, 8: DEATH_COLLAPSE real f=16, f=52, f=94

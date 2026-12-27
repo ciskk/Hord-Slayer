@@ -673,6 +673,8 @@ function M.integrateEnemyKnockback(e, dt60)
       or e.actionState == "BREACH_WINDUP"
       or e.actionState == "CATACLYSM_LEAP"
       or e.actionState == "CATACLYSM_BREACH_WINDUP"
+      or e.actionState == "CATACLYSM_DIVE"
+      or e.actionState == "CATACLYSM_BURROW_REPOSITION"
       or e.actionState == "SUBTERRANEAN"
     ))
   if intangible then

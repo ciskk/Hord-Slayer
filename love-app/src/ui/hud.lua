@@ -808,7 +808,7 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   local st = boss.actionState or ""
   local isSub = (boss.isSubmerged == true)
     or st == "SUBTERRANEAN" or st == "BURROW_DIVE" or st == "BURROW_CHASE"
-    or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP"
+    or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP" or st == "CATACLYSM_BURROW_REPOSITION"
   local tagStr = ""
   local tagCol = nil
   if isSub then

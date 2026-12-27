@@ -910,7 +910,8 @@ function M.draw(e, frameCount, world)
   local faceSign = (e.facing == -1) and -1 or 1
   local st = e.actionState
   local isSubmergedView = (e.isSubmerged == true)
-    or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP"
+    or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BREACH_WINDUP"
+    or st == "CATACLYSM_BREACH_WINDUP" or st == "CATACLYSM_BURROW_REPOSITION"
 
   local segs = e.segments
   if not segs or #segs < SEG_COUNT then
@@ -952,11 +953,25 @@ function M.draw(e, frameCount, world)
   vg.setLineJoin("round")
 
   if isSubmergedView then
+    local hideCrestInCrater = false
     if craterA and (craterA.open or 0) > 0.02 then
       M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 0, m, fc)
       M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 0, m, fc)
+      if (craterA.open or 0) > 0.15 and (craterA.targetOpen or 0) < 0.05 then
+        local opA = clamp01(craterA.open or 1)
+        local scA = 0.45 + 0.55 * opA
+        local erx = max(1, (craterA.rx or 66) * scA)
+        local ery = max(1, (craterA.ry or 28) * scA)
+        local dxC = ((e.x or 0) - craterA.x) / erx
+        local dyC = ((e.y or 0) - craterA.y) / (ery * 1.45)
+        if (dxC * dxC + dyC * dyC) < 0.72 then
+          hideCrestInCrater = true
+        end
+      end
     end
-    M.drawSubterraneanCrest(e.x or 0, e.y or 0, e.angle or 0, m, fc, e.crestTrail, e.crestTrailCount)
+    if not hideCrestInCrater then
+      M.drawSubterraneanCrest(e.x or 0, e.y or 0, e.angle or 0, m, fc, e.crestTrail, e.crestTrailCount)
+    end
     vg.pop()
     love.graphics.setColor(1, 1, 1, 1)
     return
@@ -996,7 +1011,7 @@ function M.draw(e, frameCount, world)
     renderWormCb()
   else
     local hasB0, hasB1, hasB2, b1Min, b1Max, b2Min, b2Max = assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
-    local bucket1IsHead = (st == "BURROW_DIVE" or st == "CATACLYSM_WINDUP" or st == "CATACLYSM_DIVE")
+    local bucket1IsHead = (st == "BURROW_DIVE" or st == "CATACLYSM_WINDUP")
       or (hasB1 and b1Min == 1 and b1Max < SEG_COUNT)
     local bucket2IsTail = (hasB2 and b2Max == SEG_COUNT and b2Min > 1)
 
@@ -1167,6 +1182,18 @@ function M.runZeroGcUnitTest()
       craterA = { x = 92, y = 196, rx = 68, ry = 28, open = 0.45, targetOpen = 0.0 },
       craterB = { x = 420, y = 196, rx = 68, ry = 28, open = 0.90, targetOpen = 0.0 },
     }
+    local eCatDive = {
+      bossId = 5, x = 256, y = 128, facing = 1, actionState = "CATACLYSM_DIVE", segments = segsEc,
+      morphProgress = 1.0, jawOpen = 0.0, sensoryPulse = 0.0, hoodFlare = 1.15,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+      craterA = { x = 256, y = 196, rx = 76, ry = 30, open = 1.0, targetOpen = 1.0 },
+    }
+    local eCatRepos = {
+      bossId = 5, x = 256, y = 168, angle = -0.22,
+      actionState = "CATACLYSM_BURROW_REPOSITION", isSubmerged = true, morphProgress = 1.0,
+      crestTrail = crestTrail, crestTrailCount = 8, drawShadows = false,
+      craterA = { x = 256, y = 196, rx = 76, ry = 30, open = 0.85, targetOpen = 0.0 },
+    }
     local eRec = {
       bossId = 5, x = 256, y = 128, facing = 1, actionState = "RECOVERY", segments = segsP1,
       morphProgress = 0.0, jawOpen = 0.34, sensoryPulse = 0.0, hoodFlare = 1.0,
@@ -1226,6 +1253,8 @@ function M.runZeroGcUnitTest()
       end
       eLeapExit.morphProgress = (f % 2 == 0) and 0.0 or 1.0
       M.draw(eLeapExit, f, nil)
+      M.draw(eCatDive, f, nil)
+      M.draw(eCatRepos, f, nil)
       M.draw(eRec, f, nil)
 
       eP2.facing = (f % 2 == 0) and 1 or -1

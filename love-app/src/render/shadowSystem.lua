@@ -174,7 +174,8 @@ local function findActiveShadowBoss(world)
   local st = boss.actionState
   if st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE" or st == "TELEPORTING" then return nil end
   if boss.bossId == 5 then
-    if boss.isSubmerged or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BURROW_DIVE" or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP" then
+    if boss.isSubmerged or st == "SUBTERRANEAN" or st == "BURROW_CHASE" or st == "BURROW_DIVE" or st == "BREACH_WINDUP"
+      or st == "CATACLYSM_BREACH_WINDUP" or st == "CATACLYSM_DIVE" or st == "CATACLYSM_BURROW_REPOSITION" then
       return nil
     end
     return boss
@@ -485,6 +486,10 @@ function M.runUnitTest(worldPipeline, graphicsQuality)
     assert(lg.getShader() == nil and (lg.getBlendMode()) == "alpha", "State leak after Boss 5 shadow pass")
     w5.currentBoss.actionState = "SUBTERRANEAN"; w5.currentBoss.isSubmerged = true
     assert(M.isBossShadowActive(w5) == false, "Submerged Boss 5 must hide shadow")
+    w5.currentBoss.actionState = "CATACLYSM_DIVE"; w5.currentBoss.isSubmerged = false
+    assert(M.isBossShadowActive(w5) == false, "Boss 5 CATACLYSM_DIVE must hide shadow")
+    w5.currentBoss.actionState = "CATACLYSM_BURROW_REPOSITION"; w5.currentBoss.isSubmerged = true
+    assert(M.isBossShadowActive(w5) == false, "Boss 5 CATACLYSM_BURROW_REPOSITION must hide shadow")
 
     -- Boss 5 Phase 2 cylindrical shadow (facing=-1 dune_leap & coil_s) + head->tail DEATH_COLLAPSE silhouette
     for _, pk in ipairs({ "dune_leap", "coil_s" }) do

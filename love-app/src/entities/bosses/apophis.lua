@@ -421,6 +421,40 @@ local function applyTowerPose(e, cx, cy, faceSign, riseFrac, headLeanX, timeNow)
   end
 end
 
+local function applyTowerDivePose(e, cx, cy, faceSign, diveProg, headLeanX, timeNow)
+  local segs = e.segments
+  local crY = cy + 28
+  local drop = smoothstep(clamp01(diveProg))
+  local sway = sin((timeNow or 0) * 0.10) * (4.0 * (1.0 - drop))
+  local zDrop = drop * 172
+  local xTighten = 1.0 - drop * 0.45
+  for i = 1, SEG_COUNT do
+    local s = segs[i]
+    local u = (i - 1) / (SEG_COUNT - 1)
+    local baseZ
+    if u <= 0.66 then
+      local v = u / 0.66
+      baseZ = lerp(134, 8, v * 0.88 + v * v * 0.12)
+    else
+      local v = (u - 0.66) / 0.34
+      baseZ = lerp(8, -74, v)
+    end
+    local zVal = max(-96, baseZ - zDrop)
+    local arcX = sin(u * 3.0 + 0.44) * 28 * (1 - u * 0.52)
+    local leanX = (1 - u) * (16 + (headLeanX or 0) + sway)
+    s.x = cx + (arcX + leanX) * faceSign * xTighten
+    s.y = crY - 10 + u * 20
+    s.z = zVal
+    s.radius = SEG_RADII[i] or 16
+    s.spacing = SEG_SPACINGS[i] or 18
+    s.submerged = (zVal < -12)
+  end
+  renderer.BODY_PARTS.recomputeProjectedChain(segs)
+  for i = 1, SEG_COUNT do
+    segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
+end
+
 local function applyDivePose(e, diveX, diveY, diveProg)
   local segs = e.segments
   local p = clamp01(diveProg)
@@ -846,6 +880,33 @@ local function enterStateLeapExit(e, targetState, nextTimer)
   if e.craterB then e.craterB.targetOpen = 1.0 end
 end
 
+local function launchCataclysmLeap(e, world, launchX, launchY, cx, cy, bossHazards, audioMod)
+  local fromReposition = (e.actionState == "CATACLYSM_BURROW_REPOSITION")
+  e.leapStartX, e.leapStartY = launchX, launchY
+  e.leapLandX, e.leapLandY = cx, cy
+  local ldx = cx - launchX
+  e.leapCurveSide = (abs(ldx) >= 18) and ((ldx >= 0) and 1 or -1) or ((e.facing == -1) and -1 or 1)
+  e.leapLanded = false
+  e.leapPuddleIdx = 0
+  e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = launchX, launchY + 18, 70, 29
+  e.craterA.targetOpen = 1.0
+  e.craterA.open = fromReposition and 0.10 or max(0.10, min(1.0, e.craterA.open or 0.10))
+  e.craterB.x, e.craterB.y, e.craterB.rx, e.craterB.ry = cx, cy + 18, 76, 30
+  e.craterB.open = 0.0; e.craterB.targetOpen = 0.0
+  e.actionState = "CATACLYSM_LEAP"
+  e.actionTimer = 46
+  e.maxActionTimer = 46
+  e.isSubmerged = false
+  e.isTargetable = true
+  e.jawOpen = 0.0
+  clearCrestTrail(e)
+  e.activeLeapTel = bossHazards.addTelegraph(world, {
+    type = "SAND_LEAP_LAND", startX = e.leapStartX, startY = e.leapStartY + 10, x = cx, y = cy + 10, radius = 112,
+    timer = 46, maxTimer = 46, damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
+  })
+  if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.80, { pitch = 1.14 }) end
+end
+
 local function startAttack(world, player, e, sk, bossHazards, audioMod)
   e.currentSkill = sk
   e.lastUsedSkill = sk
@@ -1137,7 +1198,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   -- 0. DEATH_COLLAPSE (105f 3-beat choreography: 0-40f convulsion -> 40-85f head-to-tail cascade -> 85-105f silent crater close)
   if (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
     local wasSub = (e.isSubmerged == true)
-      or e.actionState == "BURROW_CHASE" or e.actionState == "BREACH_WINDUP" or e.actionState == "CATACLYSM_BREACH_WINDUP"
+      or e.actionState == "BURROW_CHASE" or e.actionState == "BREACH_WINDUP"
+      or e.actionState == "CATACLYSM_BREACH_WINDUP" or e.actionState == "CATACLYSM_BURROW_REPOSITION"
     e.hp = 0
     e.actionState = "DEATH_COLLAPSE"
     e.deathMaxTimer = 105
@@ -1390,6 +1452,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     and st ~= "BREACH_WINDUP"
     and st ~= "CATACLYSM_WINDUP"
     and st ~= "CATACLYSM_BREACH_WINDUP"
+    and st ~= "CATACLYSM_DIVE"
+    and st ~= "CATACLYSM_BURROW_REPOSITION"
     and st ~= "CATACLYSM_LEAP"
     and st ~= "PHASE_TRANSITION"
     and st ~= "DEATH_COLLAPSE"
@@ -2263,6 +2327,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.breachX = lerp(e.breachX or tx, tx, follow)
       e.breachY = lerp(e.breachY or ty, ty, follow)
       e.x, e.y = e.breachX, e.breachY
+      pushCrestTrail(e, dt60)
       if e.activeBreachTel then
         e.activeBreachTel.x, e.activeBreachTel.y = e.breachX, e.breachY
         e.activeBreachTel.locked = false
@@ -2339,9 +2404,29 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     applyTowerPose(e, e.x, e.y, e.facing or 1, rise, rise * 12, fc)
     if e.actionTimer <= 0 then
       e.cataclysmBreachesLeft = (e.cataclysmBreachesLeft or 1) - 1
+      e.actionState = "CATACLYSM_DIVE"
+      e.actionTimer = 14
+      e.maxActionTimer = 14
+      e.diveX, e.diveY = e.x, e.y
+      e.isTargetable = false
+      e.isSubmerged = false
+      e.jawOpen = 0.0
+      if e.craterA then e.craterA.targetOpen = 1.0 end
+      if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.68, { pitch = 0.85 }) end
+    end
+
+  elseif st == "CATACLYSM_DIVE" then
+    e.actionTimer = e.actionTimer - dt60
+    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 14)))
+    e.isTargetable = false
+    e.isSubmerged = false
+    e.jawOpen = 0.0
+    if e.craterA then e.craterA.targetOpen = 1.0 end
+    applyTowerDivePose(e, e.diveX or e.x, e.diveY or e.y, e.facing or 1, p, 12, fc)
+    if e.actionTimer <= 0 then
       local cx = e.cataclysmCenterX or e.x
       local cy = e.cataclysmCenterY or e.y
-      if e.cataclysmBreachesLeft > 0 then
+      if (e.cataclysmBreachesLeft or 0) > 0 then
         local rad = (e.cataclysmRadius or 400) - 70
         local bx, by = tgtX, tgtY
         local cdx, cdy = bx - cx, by - cy
@@ -2351,7 +2436,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.breachLocked = stealthed
         e.isSubmerged = true
         e.isTargetable = false
-        e.craterA.targetOpen = 0
+        if e.craterA then e.craterA.targetOpen = 0.0 end
+        clearCrestTrail(e)
         e.actionState = "CATACLYSM_BREACH_WINDUP"
         e.actionTimer = 38
         e.maxActionTimer = 38
@@ -2363,34 +2449,45 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       else
         local sdx, sdy = e.x - cx, e.y - cy
         local sDist = sqrt(sdx * sdx + sdy * sdy)
-        local sx, sy = e.x, e.y
-        if sDist < 160 then
+        if sDist >= 165 then
+          launchCataclysmLeap(e, world, e.x, e.y, cx, cy, bossHazards, audioMod)
+        else
           local ang = (sDist > 0.5) and atan2(sdy, sdx) or 0
-          sx = cx + cos(ang) * 185
-          sy = cy + sin(ang) * 185
+          local launchX = cx + cos(ang) * 185
+          local launchY = cy + sin(ang) * 185
+          e.actionState = "CATACLYSM_BURROW_REPOSITION"
+          e.actionTimer = 22
+          e.maxActionTimer = 22
+          e.reproStartX, e.reproStartY = e.x, e.y
+          e.reproTargetX, e.reproTargetY = launchX, launchY
+          e.angle = atan2(launchY - e.y, launchX - e.x)
+          e.facing = (cos(e.angle) >= 0) and 1 or -1
+          e.isSubmerged = true
+          e.isTargetable = false
+          if e.craterA then e.craterA.targetOpen = 0.0 end
+          clearCrestTrail(e)
+          pushCrestTrail(e, dt60)
+          if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.76, { pitch = 0.94 }) end
         end
-        e.leapStartX, e.leapStartY = sx, sy
-        e.leapLandX, e.leapLandY = cx, cy
-        local ldx = cx - sx
-        e.leapCurveSide = (abs(ldx) >= 18) and ((ldx >= 0) and 1 or -1) or ((e.facing == -1) and -1 or 1)
-        e.leapLanded = false
-        e.leapPuddleIdx = 0
-        e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = sx, sy + 18, 70, 29
-        e.craterA.open = 1.0; e.craterA.targetOpen = 1.0
-        e.craterB.x, e.craterB.y, e.craterB.rx, e.craterB.ry = cx, cy + 18, 76, 30
-        e.craterB.open = 0.0; e.craterB.targetOpen = 0.0
-        e.actionState = "CATACLYSM_LEAP"
-        e.actionTimer = 46
-        e.maxActionTimer = 46
-        e.isSubmerged = false
-        e.isTargetable = true
-        e.jawOpen = 0.0
-        e.activeLeapTel = bossHazards.addTelegraph(world, {
-          type = "SAND_LEAP_LAND", startX = e.leapStartX, startY = e.leapStartY + 10, x = cx, y = cy + 10, radius = 112,
-          timer = 46, maxTimer = 46, damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
-        })
-        if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.80, { pitch = 1.14 }) end
       end
+    end
+
+  elseif st == "CATACLYSM_BURROW_REPOSITION" then
+    e.actionTimer = e.actionTimer - dt60
+    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 22)))
+    local sp = smoothstep(p)
+    e.isSubmerged = true
+    e.isTargetable = false
+    local sx, sy = e.reproStartX or e.x, e.reproStartY or e.y
+    local tx, ty = e.reproTargetX or e.x, e.reproTargetY or e.y
+    e.x = lerp(sx, tx, sp)
+    e.y = lerp(sy, ty, sp)
+    e.angle = atan2(ty - sy, tx - sx)
+    e.facing = (cos(e.angle) >= 0) and 1 or -1
+    pushCrestTrail(e, dt60)
+    if e.actionTimer <= 0 then
+      e.x, e.y = tx, ty
+      launchCataclysmLeap(e, world, tx, ty, e.cataclysmCenterX or tx, e.cataclysmCenterY or ty, bossHazards, audioMod)
     end
 
   elseif st == "CATACLYSM_LEAP" then
@@ -2401,6 +2498,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isSubmerged = false
     e.jawOpen = 0.0
     M.applyLeapArcPose(e, e.leapStartX, e.leapStartY, e.leapLandX, e.leapLandY, lerp(0.06, 1.04, p), 152)
+    if p < 0.22 and e.craterA and (e.craterA.targetOpen or 0) >= 0.99 then
+      e.craterA.open = max(e.craterA.open or 0, lerp(0.10, 1.0, p / 0.22))
+    end
     if p >= 0.44 and e.craterB.targetOpen < 0.5 then
       e.craterB.targetOpen = 1.0
       e.craterB.open = max(e.craterB.open or 0, 0.25)
@@ -3205,8 +3305,9 @@ function M.runUnitTest()
   assert(b.desertCataclysm and b.desertCataclysm.active and b.desertCataclysm.radius == 400 and b.cataclysmCooldown >= 850,
     "DESERT_CATACLYSM must start with r=400 and long cooldown")
   local sawCatLeapShadow, sawCatLeapExit, sawCatStagger, catBileSeen, catBileCount = false, false, false, {}, 0
+  local catDiveEntries, catDiveAllSub, sawCatReposition = 0, 0, false
   local prevCatSt, prevCatSX, prevCatSY = b.actionState, nil, nil
-  for _ = 1, 380 do
+  for _ = 1, 440 do
     M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
     bossHazards.update(w, p, 1.0, combat, nil, mockCam)
     assert(not hasNaN(b), "NaN during DESERT_CATACLYSM in state " .. tostring(b.actionState))
@@ -3217,7 +3318,23 @@ function M.runUnitTest()
         catBileCount = catBileCount + 1
       end
     end
-    if b.actionState == "CATACLYSM_LEAP" then
+    if b.actionState == "CATACLYSM_DIVE" then
+      if prevCatSt ~= "CATACLYSM_DIVE" then catDiveEntries = catDiveEntries + 1 end
+      assert(b.isTargetable == false and not b.isSubmerged and b.craterA.targetOpen == 1.0,
+        "CATACLYSM_DIVE must be untargetable surfaced with craterA open")
+      assert(shadowSystem.isBossShadowActive(w) == false, "CATACLYSM_DIVE must hide boss shadow")
+      if b.actionTimer <= 1 then
+        local allSub = true
+        for si = 1, SEG_COUNT do
+          if (b.segments[si].z or 0) > -20 or not b.segments[si].submerged then allSub = false; break end
+        end
+        if allSub then catDiveAllSub = catDiveAllSub + 1 end
+      end
+    elseif b.actionState == "CATACLYSM_BURROW_REPOSITION" then
+      sawCatReposition = true
+      assert(b.isSubmerged == true and b.isTargetable == false and shadowSystem.isBossShadowActive(w) == false,
+        "CATACLYSM_BURROW_REPOSITION must be submerged untargetable with shadow hidden")
+    elseif b.actionState == "CATACLYSM_LEAP" then
       assert(b.isTargetable == true, "CATACLYSM_LEAP must be targetable in midair")
       if shadowSystem.isBossShadowActive(w) == true then sawCatLeapShadow = true end
       prevCatSX, prevCatSY = b.segments[1].sx, b.segments[1].sy
@@ -3239,10 +3356,66 @@ function M.runUnitTest()
     end
     prevCatSt = b.actionState
   end
+  assert(catDiveEntries == 3 and catDiveAllSub == 3,
+    string.format("DESERT_CATACLYSM must execute 3 full CATACLYSM_DIVE (got %d/%d)", catDiveEntries, catDiveAllSub))
   assert(catBileCount >= 9, "DESERT_CATACLYSM 3 breaches must emit 3x3=9 BILE_SHARD (got " .. tostring(catBileCount) .. ")")
   assert(sawCatLeapShadow, "CATACLYSM_LEAP must cast dynamic shadow")
   assert(sawCatLeapExit, "CATACLYSM_LEAP must transition through LEAP_EXIT")
   assert(sawCatStagger, "DESERT_CATACLYSM must end in 210f STAGGERED_EXPOSED (+35%) and clear ring")
+
+  -- 8A. Fase 06 explicit check: sDist < 165 -> CATACLYSM_BURROW_REPOSITION (no 185px pop) vs sDist >= 165 direct launch
+  do
+    local prevBoss = w.currentBoss
+    w.currentBoss = b; w.phaseCinematic = nil; b.phaseCinematic = nil
+    -- Case 1: sDist < 165
+    resetCluster()
+    b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false; b.cinematicCompletedPhase = 1; b.hp = floor(b.maxHp * 0.42)
+    b.x, b.y = 35, -10; b.facing = -1
+    b.actionState = "CATACLYSM_BREACH_STRIKE"; b.actionTimer = 1; b.maxActionTimer = 26
+    b.breachDidStrike = true; b.cataclysmBreachesLeft = 1
+    b.cataclysmCenterX, b.cataclysmCenterY, b.cataclysmRadius = 0, 20, 400
+    b.craterA = { x = 35, y = 18, rx = 76, ry = 30, open = 1.0, targetOpen = 1.0 }
+    b.isCataclysmActive = true
+    b.desertCataclysm = { active = true, cx = 0, cy = 20, radius = 400, alpha = 1.0, stormPhase = 0, tickTimer = 0, isPhase2 = true }
+    stepFrames(1)
+    assert(b.actionState == "CATACLYSM_DIVE" and b.actionTimer == 14, "Must enter 14f CATACLYSM_DIVE after final breach")
+    assert(bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards) == false, "phaseCinematic must stay blocked in CATACLYSM_DIVE")
+    stepFrames(14)
+    assert(b.actionState == "CATACLYSM_BURROW_REPOSITION" and b.actionTimer == 22 and b.isSubmerged == true and b.craterA.targetOpen == 0.0,
+      "sDist < 165 must enter 22f CATACLYSM_BURROW_REPOSITION")
+    assert(bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards) == false, "phaseCinematic must stay blocked in CATACLYSM_BURROW_REPOSITION")
+    local rxPrev, ryPrev = b.x, b.y
+    for rf = 1, 21 do
+      stepFrames(1)
+      local stepD = sqrt((b.x - rxPrev)^2 + (b.y - ryPrev)^2)
+      assert(stepD <= 16.0 and b.actionState == "CATACLYSM_BURROW_REPOSITION",
+        string.format("Reposition f=%d step %.2f > 16.0 or wrong state %s", rf, stepD, tostring(b.actionState)))
+      rxPrev, ryPrev = b.x, b.y
+    end
+    assert((b.crestTrailCount or 0) >= 2, "CATACLYSM_BURROW_REPOSITION must populate crestTrail")
+    stepFrames(1)
+    assert(b.actionState == "CATACLYSM_LEAP", "Must enter CATACLYSM_LEAP after reposition")
+    local launchDist = sqrt((b.leapStartX - 0)^2 + (b.leapStartY - 20)^2)
+    assert(abs(launchDist - 185) <= 2.0, "Repositioned launch dist must be ~185 (got " .. tostring(launchDist) .. ")")
+    assert(b.craterA.open < 0.35, "CATACLYSM_LEAP craterA must open progressively from 0.10 (got " .. tostring(b.craterA.open) .. ")")
+    stepFrames(10)
+    assert(b.craterA.open >= 0.95, "CATACLYSM_LEAP craterA must reach ~1.0 within 10f (got " .. tostring(b.craterA.open) .. ")")
+
+    -- Case 2: sDist >= 165 skips reposition & launches from current breach crater
+    resetCluster()
+    b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    b.x, b.y = 190, 20; b.facing = -1
+    b.actionState = "CATACLYSM_BREACH_STRIKE"; b.actionTimer = 1; b.maxActionTimer = 26
+    b.breachDidStrike = true; b.cataclysmBreachesLeft = 1
+    b.cataclysmCenterX, b.cataclysmCenterY, b.cataclysmRadius = 0, 20, 400
+    b.craterA = { x = 190, y = 48, rx = 76, ry = 30, open = 1.0, targetOpen = 1.0 }
+    b.isCataclysmActive = true
+    b.desertCataclysm = { active = true, cx = 0, cy = 20, radius = 400, alpha = 1.0, stormPhase = 0, tickTimer = 0, isPhase2 = true }
+    stepFrames(15)
+    assert(b.actionState == "CATACLYSM_LEAP" and abs(b.leapStartX - 190) <= 1.0 and abs(b.leapStartY - 20) <= 1.0,
+      "sDist >= 165 must launch CATACLYSM_LEAP directly from dive position (got " .. tostring(b.actionState) .. ")")
+    w.currentBoss = prevBoss
+  end
 
   -- 8B. Phase 8A: Slow 35% effectiveness (0.65x speed) + Freeze immunity + single decrement via fieldEffects
   local fieldEffects = require("src.systems.fieldEffects")
