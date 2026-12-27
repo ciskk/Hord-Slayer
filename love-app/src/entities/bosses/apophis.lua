@@ -800,8 +800,8 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     e.leapLanded = false
     e.leapPuddleIdx = 0
     e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.leapStartX, e.leapStartY + 18, 68, 28
-    e.craterA.targetOpen = 1.0
-    e.craterA.open = max(e.craterA.open or 0, 0.30)
+    e.craterA.targetOpen = 0.0
+    e.craterA.open = 0.0
     e.craterB.x, e.craterB.y, e.craterB.rx, e.craterB.ry = e.leapLandX, e.leapLandY + 18, 70, 29
     e.craterB.targetOpen = 0.0
     e.craterB.open = 0.0
@@ -1587,6 +1587,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local wp = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 28)))
     solveCrawlChain(e, dt60, lerp(16, 48, wp), 0.12, 0.22, fc)
     if e.actionTimer <= 0 then
+      e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.leapStartX, e.leapStartY + 18, 68, 28
+      e.craterA.open = max(e.craterA.open or 0, 0.45)
+      e.craterA.targetOpen = 1.0
       e.actionState = "DUNE_LEAP"
       e.actionTimer = isP2 and 46 or 52
       e.maxActionTimer = e.actionTimer
@@ -2550,8 +2553,12 @@ function M.runUnitTest()
   startAttack(w, p, b, "DUNE_LEAP", bossHazards, nil)
   assert(b.activeLeapTel and b.activeLeapTel.startX == b.leapStartX and b.activeLeapTel.startY == b.leapStartY + 10,
     "DUNE_LEAP telegraph must include aligned startX/startY for SANDWORM_LEAP_CORRIDOR")
-  stepFrames(40)
-  assert(b.actionState == "DUNE_LEAP" and b.isTargetable == true, "DUNE_LEAP must remain targetable in midair")
+  stepFrames(14)
+  assert(b.actionState == "LEAP_WINDUP" and (b.craterA.open or 0) <= 0.02 and renderer.shouldClipCraterForState(b) == false,
+    "LEAP_WINDUP must keep craterA closed and unclipped")
+  stepFrames(26)
+  assert(b.actionState == "DUNE_LEAP" and b.isTargetable == true and b.craterA.targetOpen == 1.0 and (b.craterA.open or 0) >= 0.45
+    and renderer.shouldClipCraterForState(b) == true, "DUNE_LEAP must open craterA at takeoff and remain targetable in midair")
   assert(shadowSystem.isBossShadowActive(w) == true, "DUNE_LEAP shadow must stay active")
   local airNodeTargetable = false
   for i = 1, #b.bodyHitNodes do

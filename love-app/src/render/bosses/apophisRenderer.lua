@@ -620,73 +620,147 @@ local POSE_OPTS = { x = 0, y = 0, facing = 1, phase = 0, scale = 1.0 }
 local DRAW_CTX = {
   segs = nil, m = 0, jawOpen = 0, fc = 0,
   hitFlash = false, isExposed = false, deathProg = 0, faceSign = 1,
+  bucketFilter = nil,
 }
 
-local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts)
+local CRATER_CLIP_STATES = {
+  SPAWN_INTRO = true,
+  BURROW_DIVE = true,
+  AMBUSH_BREACH = true,
+  DUNE_LEAP = true,
+  LEAP_EXIT = true,
+  CATACLYSM_WINDUP = true,
+  CATACLYSM_BREACH_STRIKE = true,
+  CATACLYSM_DIVE = true,
+  CATACLYSM_LEAP = true,
+}
+
+local function shouldClipCraterForState(e)
+  if not e then return false end
+  local st = e.actionState
+  if st == nil then return true end -- preserves static showcase/unit-test mocks with explicit craters
+  return CRATER_CLIP_STATES[st] == true
+end
+M.shouldClipCraterForState = shouldClipCraterForState
+
+local SEG_CLIP_BUCKET = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+
+local function assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
+  local hasB0, hasB1, hasB2 = false, false, false
+  local b1Min, b1Max = SEG_COUNT + 1, 0
+  local breachClosingA = (st == "AMBUSH_BREACH" and craterA ~= nil and craterA.targetOpen ~= nil and craterA.targetOpen < 0.05)
+  local sA = hasA and CRATER_SLOTS[1] or nil
+  local sB = hasB and CRATER_SLOTS[2] or nil
+  for i = 1, SEG_COUNT do
+    local s = segs[i]
+    local z = s.z or 0
+    local sub = (s.submerged == true)
+    local d1, d2 = 1e9, 1e9
+    local eligA, eligB = false, false
+    if hasA then
+      local dx1 = (s.x - sA.x) / max(1, sA.rx * 1.45)
+      local dy1 = (s.y - sA.y) / max(1, sA.ry * 2.40)
+      d1 = dx1 * dx1 + dy1 * dy1
+      eligA = (sub or (breachClosingA and z < 0) or (not breachClosingA and z < 18)) and (sub or d1 <= 1.0)
+    end
+    if hasB then
+      local dx2 = (s.x - sB.x) / max(1, sB.rx * 1.45)
+      local dy2 = (s.y - sB.y) / max(1, sB.ry * 2.40)
+      d2 = dx2 * dx2 + dy2 * dy2
+      eligB = (sub or z < 18) and (sub or d2 <= 1.0)
+    end
+    local b = 0
+    if eligA and eligB then
+      b = (d1 <= d2) and 1 or 2
+    elseif eligA then
+      b = 1
+    elseif eligB then
+      b = 2
+    end
+    SEG_CLIP_BUCKET[i] = b
+    if b == 0 then
+      hasB0 = true
+    elseif b == 1 then
+      hasB1 = true
+      if i < b1Min then b1Min = i end
+      if i > b1Max then b1Max = i end
+    else
+      hasB2 = true
+    end
+  end
+  return hasB0, hasB1, hasB2, b1Min, b1Max
+end
+
+local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts, bucketFilter)
   local o = opts or DEFAULT_BODY_OPTS
   local dp = clamp01(deathProg or 0)
   local flipY = ((faceSign or 1) < 0) and -1 or 1
   local detail = not graphicsQuality.isPerformance()
+  local bArr = (bucketFilter ~= nil) and SEG_CLIP_BUCKET or nil
 
-  apophisSegments.drawContinuousBodyCore(segs, m, hitFlash, dp)
+  apophisSegments.drawContinuousBodyCore(segs, m, hitFlash, dp, bArr, bucketFilter)
 
-  local tailDeath = getSegDeath(dp, SEG_COUNT)
-  if tailDeath < 0.95 then
-    if tailDeath > 0 then vg.push(); vg.mulAlpha(1.0 - tailDeath) end
-    apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, flipY, detail)
-    if tailDeath > 0 then vg.pop() end
+  if bucketFilter == nil or SEG_CLIP_BUCKET[SEG_COUNT] == bucketFilter then
+    local tailDeath = getSegDeath(dp, SEG_COUNT)
+    if tailDeath < 0.95 then
+      if tailDeath > 0 then vg.push(); vg.mulAlpha(1.0 - tailDeath) end
+      apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, flipY, detail)
+      if tailDeath > 0 then vg.pop() end
+    end
   end
 
   if m > 0.08 then
     local f2A = smoothstep((m - 0.08) / 0.78)
     for i = SEG_COUNT - 1, 2, -1 do
-      local segDeath = getSegDeath(dp, i)
-      if segDeath < 0.95 then
-        local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
-        if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
-        apophisSegments.drawPhase2BodySegment(segs[i], i, f2A, fc, hitFlash, isExposed, flipY, detail)
-        if fade < 0.999 then vg.pop() end
+      if bucketFilter == nil or SEG_CLIP_BUCKET[i] == bucketFilter then
+        local segDeath = getSegDeath(dp, i)
+        if segDeath < 0.95 then
+          local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
+          if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
+          apophisSegments.drawPhase2BodySegment(segs[i], i, f2A, fc, hitFlash, isExposed, flipY, detail)
+          if fade < 0.999 then vg.pop() end
+        end
       end
     end
-    apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dp, flipY, o, detail)
+    apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dp, flipY, o, detail, bArr, bucketFilter)
   end
 
   if m < 0.94 then
     for i = SEG_COUNT - 1, 2, -1 do
-      local segDeath = getSegDeath(dp, i)
-      if segDeath < 0.95 then
-        local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
-        if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
-        apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, flipY, detail)
-        if fade < 0.999 then vg.pop() end
+      if bucketFilter == nil or SEG_CLIP_BUCKET[i] == bucketFilter then
+        local segDeath = getSegDeath(dp, i)
+        if segDeath < 0.95 then
+          local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
+          if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
+          apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, flipY, detail)
+          if fade < 0.999 then vg.pop() end
+        end
       end
     end
   end
 
-  local headDeath = getSegDeath(dp, 1)
-  if headDeath < 0.95 then
-    if headDeath > 0 then vg.push(); vg.mulAlpha(1.0 - headDeath) end
-    apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, flipY, o, detail)
-    if headDeath > 0 then vg.pop() end
+  if bucketFilter == nil or SEG_CLIP_BUCKET[1] == bucketFilter then
+    local headDeath = getSegDeath(dp, 1)
+    if headDeath < 0.95 then
+      if headDeath > 0 then vg.push(); vg.mulAlpha(1.0 - headDeath) end
+      apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, flipY, o, detail)
+      if headDeath > 0 then vg.pop() end
+    end
   end
 
   if m < 0.94 then
-    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail)
+    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail, bArr, bucketFilter)
   end
 
-  apophisSegments.drawEcdiseShards(segs, m, fc, dp, hitFlash, detail)
+  apophisSegments.drawEcdiseShards(segs, m, fc, dp, hitFlash, detail, bArr, bucketFilter)
 end
 
 local function renderWormCb()
   drawWormBody(
     DRAW_CTX.segs, DRAW_CTX.m, DRAW_CTX.jawOpen, DRAW_CTX.fc,
     DRAW_CTX.hitFlash, DRAW_CTX.isExposed, DRAW_CTX.deathProg,
-    DRAW_CTX.faceSign, DRAW_BODY_OPTS
+    DRAW_CTX.faceSign, DRAW_BODY_OPTS, DRAW_CTX.bucketFilter
   )
-end
-
-local function clipCrater2ThenWormCb()
-  vg.clip(clipMaskCrater2, renderWormCb)
 end
 
 local function allowInlineShadow(e, world)
@@ -850,18 +924,20 @@ function M.draw(e, frameCount, world)
 
   local craterA = e.craterA
   local craterB = e.craterB
-  local cCount = 0
-  if craterA and (craterA.open or 1) > 0.02 then
-    local opA = clamp01(craterA.open or 1)
-    local scA = 0.45 + 0.55 * opA
-    cCount = cCount + 1
-    prepareCraterSlot(CRATER_SLOTS[1], craterA.x, craterA.y, (craterA.rx or 66) * scA, (craterA.ry or 28) * scA, craterA.pocketBot)
-  end
-  if craterB and (craterB.open or 1) > 0.02 then
-    local opB = clamp01(craterB.open or 1)
-    local scB = 0.45 + 0.55 * opB
-    cCount = cCount + 1
-    prepareCraterSlot(CRATER_SLOTS[cCount], craterB.x, craterB.y, (craterB.rx or 66) * scB, (craterB.ry or 28) * scB, craterB.pocketBot)
+  local hasA = (craterA ~= nil and (craterA.open or 1) > 0.02)
+  local hasB = (craterB ~= nil and (craterB.open or 1) > 0.02)
+  local clipEnabled = shouldClipCraterForState(e) and (hasA or hasB)
+  if clipEnabled then
+    if hasA then
+      local opA = clamp01(craterA.open or 1)
+      local scA = 0.45 + 0.55 * opA
+      prepareCraterSlot(CRATER_SLOTS[1], craterA.x, craterA.y, (craterA.rx or 66) * scA, (craterA.ry or 28) * scA, craterA.pocketBot)
+    end
+    if hasB then
+      local opB = clamp01(craterB.open or 1)
+      local scB = 0.45 + 0.55 * opB
+      prepareCraterSlot(CRATER_SLOTS[2], craterB.x, craterB.y, (craterB.rx or 66) * scB, (craterB.ry or 28) * scB, craterB.pocketBot)
+    end
   end
 
   vg.push()
@@ -885,13 +961,6 @@ function M.draw(e, frameCount, world)
     M.drawGroundShadows(segs, m, false, deathProg)
   end
 
-  if craterA and (craterA.open or 1) > 0.02 then
-    M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
-  end
-  if craterB and (craterB.open or 1) > 0.02 then
-    M.drawCraterBack(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
-  end
-
   DRAW_BODY_OPTS.sensoryPulse = e.sensoryPulse or 0
   local hFlare = e.hoodFlare or 1.0
   if e.phaseCinematic ~= nil then
@@ -909,19 +978,75 @@ function M.draw(e, frameCount, world)
   DRAW_CTX.deathProg = deathProg
   DRAW_CTX.faceSign = faceSign
 
-  if cCount == 2 then
-    vg.clip(clipMaskCrater1, clipCrater2ThenWormCb)
-  elseif cCount == 1 then
-    vg.clip(clipMaskCrater1, renderWormCb)
-  else
+  if not clipEnabled then
+    if hasA then
+      M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
+      M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
+    end
+    if hasB then
+      M.drawCraterBack(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+      M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+    end
+    DRAW_CTX.bucketFilter = nil
     renderWormCb()
-  end
+  else
+    local hasB0, hasB1, hasB2, b1Min, b1Max = assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
+    local bucket1IsHead = (st == "BURROW_DIVE" or st == "CATACLYSM_WINDUP" or st == "CATACLYSM_DIVE")
+      or (hasB1 and b1Min == 1 and b1Max < SEG_COUNT)
 
-  if craterA and (craterA.open or 1) > 0.02 then
-    M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
-  end
-  if craterB and (craterB.open or 1) > 0.02 then
-    M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+    if hasA then
+      M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
+    end
+    if hasB then
+      M.drawCraterBack(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+    end
+
+    if not bucket1IsHead then
+      if hasB1 then
+        DRAW_CTX.bucketFilter = 1
+        vg.clip(clipMaskCrater1, renderWormCb)
+      end
+      if hasA then
+        M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
+      end
+      if hasB and not hasB2 then
+        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+      end
+      if hasB0 then
+        DRAW_CTX.bucketFilter = 0
+        renderWormCb()
+      end
+      if hasB2 then
+        DRAW_CTX.bucketFilter = 2
+        vg.clip(clipMaskCrater2, renderWormCb)
+      end
+      if hasB and hasB2 then
+        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+      end
+    else
+      if hasB and not hasB2 then
+        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+      end
+      if hasB0 then
+        DRAW_CTX.bucketFilter = 0
+        renderWormCb()
+      end
+      if hasB1 then
+        DRAW_CTX.bucketFilter = 1
+        vg.clip(clipMaskCrater1, renderWormCb)
+      end
+      if hasA then
+        M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
+      end
+      if hasB2 then
+        DRAW_CTX.bucketFilter = 2
+        vg.clip(clipMaskCrater2, renderWormCb)
+      end
+      if hasB and hasB2 then
+        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+      end
+    end
+    DRAW_CTX.bucketFilter = nil
   end
 
   vg.pop()
@@ -964,10 +1089,27 @@ function M.runZeroGcUnitTest()
   local ok, err = pcall(function()
     testC = lg.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
 
-    local segsP1   = clonePose("coil_s",         { x = 256, y = 128, facing = 1, phase = 0.2 })
-    local segsEc   = clonePose("breach_upright", { x = 256, y = 128, facing = 1, phase = 0.0 })
-    local segsLeap = clonePose("dune_leap",      { x = 256, y = 128, facing = 1, spanHalf = 164, zMax = 140 })
-    local segsP2   = clonePose("coil_s",         { x = 256, y = 128, facing = 1, phase = 0.2 })
+    assert(shouldClipCraterForState({ actionState = nil }) == true, "nil actionState keeps static clip")
+    for _, stOff in ipairs({
+      "LEAP_WINDUP", "RECOVERY", "CHASE", "DEATH_COLLAPSE", "STAGGERED_EXPOSED",
+      "PHASE_TRANSITION", "ACID_BILE_BARRAGE", "QUICKSAND_MAW", "BROOD_SPAWN", "SERPENT_COIL_DASH",
+    }) do
+      assert(shouldClipCraterForState({ actionState = stOff }) == false, "crater clip must be off in " .. stOff)
+    end
+    for _, stOn in ipairs({
+      "SPAWN_INTRO", "BURROW_DIVE", "AMBUSH_BREACH", "DUNE_LEAP", "LEAP_EXIT",
+      "CATACLYSM_WINDUP", "CATACLYSM_BREACH_STRIKE", "CATACLYSM_DIVE", "CATACLYSM_LEAP",
+    }) do
+      assert(shouldClipCraterForState({ actionState = stOn }) == true, "crater clip must be on in " .. stOn)
+    end
+
+    local segsP1       = clonePose("coil_s",         { x = 256, y = 128, facing = 1, phase = 0.2 })
+    local segsEc       = clonePose("breach_upright", { x = 256, y = 128, facing = 1, phase = 0.0 })
+    local segsLeap     = clonePose("dune_leap",      { x = 256, y = 128, facing = 1, spanHalf = 164, zMax = 140 })
+    local segsLeapLand = clonePose("dune_leap",      { x = 256, y = 128, facing = 1, spanHalf = 164, zMax = 140 })
+    segsLeapLand[1].z = -24; segsLeapLand[1].submerged = true
+    segsLeapLand[2].z = -6;  segsLeapLand[2].submerged = false
+    local segsP2       = clonePose("coil_s",         { x = 256, y = 128, facing = 1, phase = 0.2 })
     local crestTrail = {}
     for i = 1, 8 do
       local u = (i - 1) / 7
@@ -991,6 +1133,19 @@ function M.runZeroGcUnitTest()
       isExposed = false, hitFlash = 0, drawShadows = true,
       craterA = { x = 92, y = 196, rx = 68, ry = 28, open = 1.0 },
       craterB = { x = 420, y = 196, rx = 68, ry = 28, open = 1.0 },
+    }
+    local eLeapLand = {
+      bossId = 5, x = 256, y = 128, facing = 1, actionState = "DUNE_LEAP", segments = segsLeapLand,
+      morphProgress = 1.0, jawOpen = 0.0, sensoryPulse = 0.0, hoodFlare = 1.0,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+      craterA = { x = 92, y = 196, rx = 68, ry = 28, open = 1.0 },
+      craterB = { x = 420, y = 196, rx = 68, ry = 28, open = 1.0 },
+    }
+    local eRec = {
+      bossId = 5, x = 256, y = 128, facing = 1, actionState = "RECOVERY", segments = segsP1,
+      morphProgress = 0.0, jawOpen = 0.34, sensoryPulse = 0.0, hoodFlare = 1.0,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+      craterA = { x = 256, y = 160, rx = 76, ry = 30, open = 0.8 },
     }
     local eP2 = {
       bossId = 5, x = 256, y = 128, facing = 1, segments = segsP2,
@@ -1036,6 +1191,9 @@ function M.runZeroGcUnitTest()
       eLeap.morphProgress = (f % 2 == 0) and 0.0 or 1.0
       eLeap.hitFlash = (f % 7 == 0) and 5 or 0
       M.draw(eLeap, f, nil)
+      eLeapLand.morphProgress = (f % 2 == 0) and 0.0 or 1.0
+      M.draw(eLeapLand, f, nil)
+      M.draw(eRec, f, nil)
 
       eP2.facing = (f % 2 == 0) and 1 or -1
       eP2.jawOpen = (f % 3 == 0) and 0.0 or 0.65

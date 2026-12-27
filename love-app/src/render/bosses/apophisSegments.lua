@@ -62,14 +62,20 @@ local getSegDeath = mats.getSegDeath
 -- ============================================================================
 -- 1. Continuous Muscular/Chitin Connector Sleeve (Eliminates ALL gaps!)
 -- ============================================================================
-function M.drawContinuousBodyCore(segs, m, hitFlash, deathProg)
+function M.drawContinuousBodyCore(segs, m, hitFlash, deathProg, bucketArr, bucketFilter)
   local dp = clamp01(deathProg or 0)
   local ink = hitFlash and "#ffffff" or ((m > 0.5) and P2.ink or P1.ink)
   local col = lerpColor(TMP_C, COLS.p1Flesh, COLS.p2Flesh, m)
 
   for i = SEG_COUNT, 2, -1 do
-    local segDeath = max(getSegDeath(dp, i), getSegDeath(dp, i - 1))
-    if segDeath < 0.90 then
+    local okBucket = true
+    if bucketArr and bucketFilter ~= nil then
+      local ba, bb = bucketArr[i], bucketArr[i - 1]
+      local connBucket = (ba ~= 0) and ba or bb
+      okBucket = (connBucket == bucketFilter)
+    end
+    local segDeath = okBucket and max(getSegDeath(dp, i), getSegDeath(dp, i - 1)) or 1.0
+    if okBucket and segDeath < 0.90 then
       local a = segs[i]
       local b = segs[i - 1]
       local ra = a.radius * lerp(0.84, 0.80, m) * getAltPersp(a)
@@ -838,7 +844,7 @@ function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject)
   vg.pop()
 end
 
-function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detail)
+function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detail, bucketArr, bucketFilter)
   if m >= 0.94 then return end
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   local eject = (m <= 0.26) and 0.0 or smoothstep((m - 0.26) / 0.52)
@@ -858,7 +864,7 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detai
     local segIdx = LANCE_SEG_ORDER[idx]
     local def = LANCE_DEFS[segIdx]
     local s = segs[segIdx]
-    if s and def then
+    if s and def and (not bucketArr or bucketFilter == nil or bucketArr[segIdx] == bucketFilter) then
       local segDeath = getSegDeath(dp, segIdx)
       if segDeath < 0.95 then
         vg.push()
@@ -975,7 +981,7 @@ function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail
   vg.pop()
 end
 
-function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, deathProg, flipY, opts, detail)
+function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, deathProg, flipY, opts, detail, bucketArr, bucketFilter)
   if hitFlash or f2A <= 0.02 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
 
@@ -1004,23 +1010,32 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
   vg.push()
   if f2A < 0.999 then vg.mulAlpha(f2A) end
 
-  -- Step B: Continuous glowing emerald vein channel linking only live segments (head->tail DEATH_COLLAPSE safe)
+  -- Step B: Continuous glowing emerald vein channel linking only live segments (bucket & DEATH_COLLAPSE safe)
   vg.setLineJoin("round")
   vg.setLineCap("round")
-  local liveMin, liveMax = 16, 0
-  for idx = 2, 15 do
-    if getSegDeath(dp, idx) < 0.85 then
-      if idx < liveMin then liveMin = idx end
-      if idx > liveMax then liveMax = idx end
+  local inRun = false
+  local hasRun = false
+  for i = 15, 2, -1 do
+    local okLink = getSegDeath(dp, i) < 0.85 and getSegDeath(dp, i - 1) < 0.85
+    if okLink and bucketArr and bucketFilter ~= nil then
+      local ba, bb = bucketArr[i], bucketArr[i - 1]
+      okLink = (((ba ~= 0) and ba or bb) == bucketFilter)
+    end
+    if okLink then
+      if not hasRun then
+        vg.beginPath()
+        hasRun = true
+      end
+      if not inRun then
+        vg.moveTo(SPINE_CX[i], SPINE_CY[i])
+        inRun = true
+      end
+      vg.lineTo(SPINE_CX[i - 1], SPINE_CY[i - 1])
+    else
+      inRun = false
     end
   end
-  local endIdx = (liveMin == 2 and getSegDeath(dp, 1) < 0.85) and 1 or liveMin
-  if liveMax > endIdx then
-    vg.beginPath()
-    vg.moveTo(SPINE_CX[liveMax], SPINE_CY[liveMax])
-    for i = liveMax - 1, endIdx, -1 do
-      vg.lineTo(SPINE_CX[i], SPINE_CY[i])
-    end
+  if hasRun then
     local spinePulse = clamp01((0.84 + 0.16 * sin(fc * 0.18)) * energyAmp)
     drawEmeraldVeinStroke(3.2 + settlePulse * 1.6, spinePulse, true)
   end
@@ -1029,7 +1044,7 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
   vg.setLineJoin("bevel")
   vg.setLineCap("butt")
   for i = 15, 2, -1 do
-    local segDeath = getSegDeath(dp, i)
+    local segDeath = (not bucketArr or bucketFilter == nil or bucketArr[i] == bucketFilter) and getSegDeath(dp, i) or 1.0
     if segDeath < 0.95 then
       local fade = 1.0 - segDeath
       local s = segs[i]
@@ -1346,7 +1361,7 @@ end
 -- ============================================================================
 -- 7. Ecdysis Outward-Flung Curved Ochre Carapace Shards with Gold Trim
 -- ============================================================================
-function M.drawEcdiseShards(segs, morph, fc, deathProg, hitFlash, detail)
+function M.drawEcdiseShards(segs, morph, fc, deathProg, hitFlash, detail, bucketArr, bucketFilter)
   if (deathProg or 0) > 0.01 or morph <= 0.20 or morph >= 0.90 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
   local u = clamp01((morph - 0.20) / 0.70)
@@ -1359,7 +1374,7 @@ function M.drawEcdiseShards(segs, morph, fc, deathProg, hitFlash, detail)
   for k = 1, #ECDISE_SHARDS do
     local sh = ECDISE_SHARDS[k]
     local s = segs[sh.seg]
-    if s and not s.submerged then
+    if s and not s.submerged and (not bucketArr or bucketFilter == nil or bucketArr[sh.seg] == bucketFilter) then
       local px = s.sx + cos(sh.ang) * (sh.dist * burst + 18)
       local py = s.sy + sin(sh.ang) * (sh.dist * 0.68 * burst) + sh.vy * burst
       local ln = sh.len * (0.8 + 0.3 * (1 - burst))
