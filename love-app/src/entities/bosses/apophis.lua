@@ -61,6 +61,30 @@ local function wrapAngleDiff(a)
   return a
 end
 
+local function updateFacingHysteresis(e, ang, threshold)
+  local thr = threshold or 0.26
+  local ca = cos(ang or 0)
+  if ca > thr then
+    e.facing = 1
+  elseif ca < -thr then
+    e.facing = -1
+  elseif e.facing ~= 1 and e.facing ~= -1 then
+    e.facing = (ca >= 0) and 1 or -1
+  end
+  return e.facing
+end
+
+local function syncSegFlipsToFacing(e)
+  if not e then return end
+  local f = (e.facing == -1) and -1 or 1
+  if not e.segFlip then
+    e.segFlip = { f,f,f,f,f,f,f,f,f,f,f,f,f,f,f,f }
+  else
+    for i = 1, SEG_COUNT do e.segFlip[i] = f end
+  end
+  e.visualFlipY = f
+end
+
 local function emitLightFlash(x, y, radius, r, g, b, intensity, duration)
   local lsMod = package.loaded["src.render.lightingSystem"]
   if lsMod and lsMod.addImpactFlash then
@@ -264,6 +288,7 @@ function M.seedBodyBehindHead(e, headZ)
   end
   e.prevHeadX = s1.x
   e.prevHeadY = s1.y
+  syncSegFlipsToFacing(e)
 end
 
 local function captureBreachDescentBuffers(e, headZ)
@@ -986,6 +1011,10 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     e.actionTimer = isP2 and 20 or 26
     e.maxActionTimer = e.actionTimer
     e.coilPassesLeft = isP2 and 3 or 2
+    e.coilPassIdx = 0
+    e.coilPivotStartAng = ang
+    e.coilPivotDeltaAng = 0
+    e.coilPivotSide = 1
     e.coilDashAngle = ang
     e.coilDashHit = false
     e.isTargetable = true
@@ -1130,6 +1159,8 @@ function M.init(e, world)
   e.damageTakenMult = 1.0
   e.angle = (face == -1) and PI or 0
   e.facing = face
+  e.visualFlipY = face
+  e.segFlip = { face,face,face,face,face,face,face,face,face,face,face,face,face,face,face,face }
   e.leapCurveSide = face
 
   e.skillCooldown = 40
@@ -1596,7 +1627,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local chaseSpd = (e.speed or M.CONFIG.speed) * (isP2 and 3.0 or 2.55) * slowMult
     local ang = atan2(dy, dx)
     e.angle = ang
-    e.facing = (cos(ang) >= 0) and 1 or -1
+    updateFacingHysteresis(e, ang, 0.26)
     e.x = e.x + cos(ang) * chaseSpd * dt60
     e.y = e.y + sin(ang) * chaseSpd * dt60
     pushCrestTrail(e, dt60)
@@ -1927,7 +1958,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local weave = sin(p * TAU) * 0.62
     local moveAng = baseAng + weave
     e.angle = moveAng
-    e.facing = (cos(baseAng) >= 0) and 1 or -1
+    updateFacingHysteresis(e, baseAng, 0.26)
     e.x = e.x + cos(moveAng) * spd * dt60
     e.y = e.y + sin(moveAng) * spd * dt60
     solveCrawlChain(e, dt60, 14, 0.42, 0.38, fc)
@@ -1968,12 +1999,26 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if e.actionTimer <= 0 then
       e.coilPassesLeft = (e.coilPassesLeft or 1) - 1
       if e.coilPassesLeft > 0 then
-        e.actionState = "COIL_DASH_PIVOT"
-        e.actionTimer = isP2 and 12 or 16
-        e.maxActionTimer = e.actionTimer
+        e.coilPassIdx = (e.coilPassIdx or 0) + 1
+        local pivotSide = (e.coilPassIdx % 2 == 0) and 1 or -1
+        local startAng = e.angle or e.coilDashAngle or 0
         local newAng = atan2(tgtY - e.y, tgtX - e.x)
+        local rawDiff = wrapAngleDiff(newAng - startAng)
+        local deltaAng = rawDiff
+        if abs(rawDiff) > PI * 0.52 then
+          if (rawDiff >= 0 and pivotSide > 0) or (rawDiff <= 0 and pivotSide < 0) then
+            deltaAng = rawDiff
+          else
+            deltaAng = rawDiff + pivotSide * TAU
+          end
+        end
+        e.actionState = "COIL_DASH_PIVOT"
+        e.actionTimer = isP2 and 16 or 20
+        e.maxActionTimer = e.actionTimer
+        e.coilPivotSide = pivotSide
+        e.coilPivotStartAng = startAng
+        e.coilPivotDeltaAng = deltaAng
         e.coilDashAngle = newAng
-        e.facing = (cos(newAng) >= 0) and 1 or -1
         bossHazards.addTelegraph(world, {
           type = "SAND_COIL_LANE",
           x = e.x, y = e.y,
@@ -1999,9 +2044,17 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     e.isSubmerged = false
     e.damageMitigation = 0.45
-    solveCrawlChain(e, dt60, 20, 0.25, 0.22, fc)
+    local maxT = max(1, e.maxActionTimer or 20)
+    local p = clamp01(1 - (e.actionTimer / maxT))
+    e.angle = (e.coilPivotStartAng or e.angle or 0) + (e.coilPivotDeltaAng or 0) * smoothstep(p)
+    local pivotSpd = (e.speed or M.CONFIG.speed) * (isP2 and 3.8 or 3.2) * slowMult
+    e.x = e.x + cos(e.angle) * pivotSpd * dt60
+    e.y = e.y + sin(e.angle) * pivotSpd * dt60
+    updateFacingHysteresis(e, e.angle, 0.26)
+    solveCrawlChain(e, dt60, 20, 0.28, 0.24, fc)
     if e.actionTimer <= 0 then
       removeSandTelegraphs(world, e, "SAND_COIL_LANE")
+      e.angle = e.coilDashAngle or e.angle
       e.actionState = "SERPENT_COIL_DASH"
       e.actionTimer = isP2 and 30 or 38
       e.maxActionTimer = e.actionTimer
@@ -2017,7 +2070,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 30)))
     local ang = atan2(dy, dx)
     e.angle = ang
-    e.facing = (cos(ang) >= 0) and 1 or -1
+    updateFacingHysteresis(e, ang, 0.26)
     e.jawOpen = lerp(0.55, 0.96, p)
     solveCrawlChain(e, dt60, lerp(24, 82, smoothstep(p)), 0.14, 0.18, fc)
     if e.actionTimer <= 0 then
@@ -2036,7 +2089,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isSubmerged = false
     local ang = atan2(dy, dx)
     e.angle = ang
-    e.facing = (cos(ang) >= 0) and 1 or -1
+    updateFacingHysteresis(e, ang, 0.26)
     e.jawOpen = 0.88 + sin(fc * 0.45) * 0.08
     solveCrawlChain(e, dt60, 82 + sin(fc * 0.2) * 3, 0.18, 0.18, fc)
 
@@ -2099,7 +2152,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 22)))
     local ang = atan2(dy, dx)
     e.angle = ang
-    e.facing = (cos(ang) >= 0) and 1 or -1
+    updateFacingHysteresis(e, ang, 0.26)
     e.jawOpen = lerp(0.58, 0.95, p)
     solveCrawlChain(e, dt60, lerp(20, 40, smoothstep(p)), 0.08, 0.12, fc)
     if e.quicksandMaw then
@@ -2605,7 +2658,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.x = e.x + cos(e.angle) * chaseSpd * dt60
       e.y = e.y + sin(e.angle) * chaseSpd * dt60
     end
-    e.facing = (cos(targetAng) >= 0) and 1 or -1
+    updateFacingHysteresis(e, targetAng, 0.26)
     e.jawOpen = isP2 and (0.58 + sin(fc * 0.14) * 0.10) or (0.36 + sin(fc * 0.10) * 0.08)
     solveCrawlChain(e, dt60, 20, 0.24, 0.16, fc)
 
@@ -3036,11 +3089,23 @@ function M.runUnitTest()
   assert(b.actionState == "SERPENT_COIL_DASH" and b.isTargetable == true and b.damageMitigation == 0.45, "COIL_DASH targetable @ 45% mitigation")
   local coilPassAng = b.coilDashAngle or 0
   local coilPass1Seen, coilLeft1, coilRight1, coilTotal = {}, 0, 0, 0
-  local sawPass2 = false
-  for _ = 1, 140 do
+  local sawPass2, sawPivot, prevCoilAng, maxPivotAngStep = false, false, b.angle, 0
+  for _ = 1, 160 do
     local prevSt = b.actionState
     stepFrames(1)
-    if prevSt == "COIL_DASH_PIVOT" and b.actionState == "SERPENT_COIL_DASH" then sawPass2 = true end
+    if b.actionState == "COIL_DASH_PIVOT" then
+      if prevSt ~= "COIL_DASH_PIVOT" then
+        sawPivot = true
+        assert(b.actionTimer == 20, "P1 COIL_DASH_PIVOT must run 20f (got " .. tostring(b.actionTimer) .. ")")
+      end
+      local dAng = abs(wrapAngleDiff((b.angle or 0) - (prevCoilAng or 0)))
+      if dAng > maxPivotAngStep then maxPivotAngStep = dAng end
+    elseif prevSt == "COIL_DASH_PIVOT" and b.actionState == "SERPENT_COIL_DASH" then
+      sawPass2 = true
+      local dAng = abs(wrapAngleDiff((b.angle or 0) - (prevCoilAng or 0)))
+      if dAng > maxPivotAngStep then maxPivotAngStep = dAng end
+    end
+    prevCoilAng = b.angle
     for i = 1, #w.bossProjectiles do
       local bp = w.bossProjectiles[i]
       if bp and bp.type == "SANDSTONE_SHARD" and not coilPass1Seen[bp] then
@@ -3054,9 +3119,36 @@ function M.runUnitTest()
       end
     end
   end
+  assert(sawPivot and sawPass2 and maxPivotAngStep <= 0.35,
+    string.format("COIL_DASH_PIVOT must turn smoothly (saw=%s/%s maxStep=%.3f)", tostring(sawPivot), tostring(sawPass2), maxPivotAngStep))
   assert(coilLeft1 == 2 and coilRight1 == 2, "COIL_DASH pass 1 must emit 2 left + 2 right SANDSTONE_SHARD (got L=" .. tostring(coilLeft1) .. " R=" .. tostring(coilRight1) .. ")")
   assert(coilTotal == 8, "COIL_DASH P1 (2 passes) must emit 8 SANDSTONE_SHARD total (got " .. tostring(coilTotal) .. ")")
   assert(b.damageMitigation == 0 and not hasNaN(b), "COIL_DASH P1 cleans mitigation")
+
+  -- Fase 07: facing hysteresis deadzone & per-segment dorsal orientation on U-turn
+  do
+    resetCluster(); b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false
+    b.facing = 1; b.actionState = "CHASE"; b.skillCooldown = 9999
+    p.x, p.y = -30, 200 -- cos(ang) ~ -0.148, strictly inside ±0.26 deadzone
+    stepFrames(2)
+    assert(b.facing == 1, "Facing hysteresis must retain +1 inside ±0.26 deadzone (got " .. tostring(b.facing) .. ")")
+    p.x, p.y = -120, 200 -- cos(ang) ~ -0.514, outside deadzone
+    stepFrames(1)
+    assert(b.facing == -1, "Facing hysteresis must flip to -1 outside -0.26 (got " .. tostring(b.facing) .. ")")
+
+    local uSegs = {}
+    local uFlip = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 }
+    for i = 1, SEG_COUNT do
+      local tx = (i <= 5) and -0.85 or ((i <= 10) and 0.05 or 0.85)
+      uSegs[i] = { tx = tx, ty = 0.5 }
+    end
+    uFlip[7] = -1 -- vertical bend segment should retain its previous flip!
+    local flOut = renderer.computeSegFlips(uSegs, -1, uFlip, "SERPENT_COIL_DASH")
+    assert(flOut[1] == -1 and flOut[5] == -1 and flOut[7] == -1 and flOut[12] == 1 and flOut[16] == 1,
+      "Per-segment dorsal orientation must orient head=-1, vertical=retain(-1), tail=+1")
+    local flTower = renderer.computeSegFlips(uSegs, 1, uFlip, "AMBUSH_BREACH")
+    assert(flTower[1] == 1 and flTower[16] == 1, "Tower poses must preserve uniform faceSign")
+  end
 
   -- Attack 4: ACID_BILE_BARRAGE (P1 = 5 globs -> bile puddles)
   resetCluster(); p.x, p.y = 220, 0; w.bossProjectiles = {}; w.acidPuddles = {}

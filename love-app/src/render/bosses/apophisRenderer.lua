@@ -620,8 +620,47 @@ local POSE_OPTS = { x = 0, y = 0, facing = 1, phase = 0, scale = 1.0 }
 local DRAW_CTX = {
   segs = nil, m = 0, jawOpen = 0, fc = 0,
   hitFlash = false, isExposed = false, deathProg = 0, faceSign = 1,
-  bucketFilter = nil,
+  bucketFilter = nil, segFlips = nil,
 }
+
+local UNIFORM_FLIP_STATES = {
+  SPAWN_INTRO = true,
+  AMBUSH_BREACH = true,
+  CATACLYSM_BREACH_STRIKE = true,
+  CATACLYSM_DIVE = true,
+  BURROW_DIVE = true,
+  CATACLYSM_WINDUP = true,
+  DUNE_LEAP = true,
+  CATACLYSM_LEAP = true,
+}
+
+local SEG_FLIP_SCRATCH = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 }
+
+local function computeSegFlips(segs, faceSign, stateFlipArr, st)
+  if st ~= nil and UNIFORM_FLIP_STATES[st] == true then
+    for i = 1, SEG_COUNT do
+      SEG_FLIP_SCRATCH[i] = faceSign
+      if stateFlipArr then stateFlipArr[i] = faceSign end
+    end
+    return SEG_FLIP_SCRATCH
+  end
+  for i = 1, SEG_COUNT do
+    local tx = segs[i].tx or faceSign
+    local prev = (stateFlipArr and (stateFlipArr[i] == 1 or stateFlipArr[i] == -1)) and stateFlipArr[i] or faceSign
+    local fl
+    if tx > 0.18 then
+      fl = 1
+    elseif tx < -0.18 then
+      fl = -1
+    else
+      fl = prev
+    end
+    SEG_FLIP_SCRATCH[i] = fl
+    if stateFlipArr then stateFlipArr[i] = fl end
+  end
+  return SEG_FLIP_SCRATCH
+end
+M.computeSegFlips = computeSegFlips
 
 local CRATER_CLIP_STATES = {
   SPAWN_INTRO = true,
@@ -696,7 +735,7 @@ local function assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
   return hasB0, hasB1, hasB2, b1Min, b1Max, b2Min, b2Max
 end
 
-local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts, bucketFilter)
+local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts, bucketFilter, segFlips)
   local o = opts or DEFAULT_BODY_OPTS
   local dp = clamp01(deathProg or 0)
   local flipY = ((faceSign or 1) < 0) and -1 or 1
@@ -709,7 +748,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
     local tailDeath = getSegDeath(dp, SEG_COUNT)
     if tailDeath < 0.95 then
       if tailDeath > 0 then vg.push(); vg.mulAlpha(1.0 - tailDeath) end
-      apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, flipY, detail)
+      apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, (segFlips and segFlips[SEG_COUNT]) or flipY, detail)
       if tailDeath > 0 then vg.pop() end
     end
   end
@@ -722,12 +761,12 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
         if segDeath < 0.95 then
           local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
           if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
-          apophisSegments.drawPhase2BodySegment(segs[i], i, f2A, fc, hitFlash, isExposed, flipY, detail)
+          apophisSegments.drawPhase2BodySegment(segs[i], i, f2A, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail)
           if fade < 0.999 then vg.pop() end
         end
       end
     end
-    apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dp, flipY, o, detail, bArr, bucketFilter)
+    apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dp, flipY, o, detail, bArr, bucketFilter, segFlips)
   end
 
   if m < 0.94 then
@@ -737,7 +776,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
         if segDeath < 0.95 then
           local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
           if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
-          apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, flipY, detail)
+          apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail)
           if fade < 0.999 then vg.pop() end
         end
       end
@@ -748,13 +787,13 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
     local headDeath = getSegDeath(dp, 1)
     if headDeath < 0.95 then
       if headDeath > 0 then vg.push(); vg.mulAlpha(1.0 - headDeath) end
-      apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, flipY, o, detail)
+      apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, (segFlips and segFlips[1]) or flipY, o, detail)
       if headDeath > 0 then vg.pop() end
     end
   end
 
   if m < 0.94 then
-    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail, bArr, bucketFilter)
+    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail, bArr, bucketFilter, segFlips)
   end
 
   apophisSegments.drawEcdiseShards(segs, m, fc, dp, hitFlash, detail, bArr, bucketFilter)
@@ -764,7 +803,7 @@ local function renderWormCb()
   drawWormBody(
     DRAW_CTX.segs, DRAW_CTX.m, DRAW_CTX.jawOpen, DRAW_CTX.fc,
     DRAW_CTX.hitFlash, DRAW_CTX.isExposed, DRAW_CTX.deathProg,
-    DRAW_CTX.faceSign, DRAW_BODY_OPTS, DRAW_CTX.bucketFilter
+    DRAW_CTX.faceSign, DRAW_BODY_OPTS, DRAW_CTX.bucketFilter, DRAW_CTX.segFlips
   )
 end
 
@@ -997,6 +1036,7 @@ function M.draw(e, frameCount, world)
   DRAW_CTX.isExposed = isExposed
   DRAW_CTX.deathProg = deathProg
   DRAW_CTX.faceSign = faceSign
+  DRAW_CTX.segFlips = computeSegFlips(segs, faceSign, e.segFlip, st)
 
   if not clipEnabled then
     if hasA then
@@ -1081,6 +1121,7 @@ function M.draw(e, frameCount, world)
     end
     DRAW_CTX.bucketFilter = nil
   end
+  DRAW_CTX.segFlips = nil
 
   vg.pop()
   love.graphics.setColor(1, 1, 1, 1)

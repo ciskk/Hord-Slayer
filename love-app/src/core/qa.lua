@@ -4313,7 +4313,7 @@ do
           stepSim(simW, p, boss, simCam, 45)
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, boss.x, boss.y + 8, 0.52, 316, 153,
             { subTag = "PIVOT f6", showHero = true })
-          stepSim(simW, p, boss, simCam, 18)
+          stepSim(simW, p, boss, simCam, 22)
           local l1b, l2b = formatTelemetry(boss, "p2+8", nil)
           renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.x, boss.y + 8, 0.52, 316, 153,
             { subTag = "PASS2 f+8", showHero = true })

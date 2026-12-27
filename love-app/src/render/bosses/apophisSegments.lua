@@ -844,7 +844,7 @@ function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject)
   vg.pop()
 end
 
-function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detail, bucketArr, bucketFilter)
+function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detail, bucketArr, bucketFilter, flipArr)
   if m >= 0.94 then return end
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   local eject = (m <= 0.26) and 0.0 or smoothstep((m - 0.26) / 0.52)
@@ -853,7 +853,7 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detai
   local lanceAlpha = p1A * (1.0 - eject * eject)
   if detail == nil then detail = not graphicsQuality.isPerformance() end
   local dp = clamp01(deathProg or 0)
-  local flipScale = ((flipY or 1) < 0) and -1 or 1
+  local baseFlip = ((flipY or 1) < 0) and -1 or 1
 
   vg.push()
   vg.mulAlpha(lanceAlpha)
@@ -867,6 +867,7 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detai
     if s and def and (not bucketArr or bucketFilter == nil or bucketArr[segIdx] == bucketFilter) then
       local segDeath = getSegDeath(dp, segIdx)
       if segDeath < 0.95 then
+        local flipScale = (flipArr and flipArr[segIdx]) or baseFlip
         vg.push()
         if segDeath > 0 then vg.mulAlpha(1.0 - segDeath) end
         vg.translate(s.sx, s.sy)
@@ -981,12 +982,12 @@ function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail
   vg.pop()
 end
 
-function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, deathProg, flipY, opts, detail, bucketArr, bucketFilter)
+function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, deathProg, flipY, opts, detail, bucketArr, bucketFilter, flipArr)
   if hitFlash or f2A <= 0.02 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
 
   local dp = clamp01(deathProg or 0)
-  local flipScale = ((flipY or 1) < 0) and -1 or 1
+  local baseFlip = ((flipY or 1) < 0) and -1 or 1
   local flareBoost = clamp01(((opts and opts.hoodFlare) or 1.0) - 1.0) * 1.4
   local sensBoost = clamp01((opts and opts.sensoryPulse) or 0)
   local settlePulse = (m and m > 0.75 and m < 0.995) and sin(((m - 0.75) / 0.245) * PI) or 0
@@ -996,13 +997,15 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
   for i = 2, 15 do
     local s = segs[i]
     local persp = getAltPersp(s)
-    local ly = -s.radius * 0.36 * persp * flipScale
+    local fs = (flipArr and flipArr[i]) or baseFlip
+    local ly = -s.radius * 0.36 * persp * fs
     SPINE_CX[i] = s.sx + s.nx * ly
     SPINE_CY[i] = s.sy + s.ny * ly
   end
   local s1 = segs[1]
   local p1 = getAltPersp(s1)
-  local ly1 = -s1.radius * 0.34 * p1 * flipScale
+  local fs1 = (flipArr and flipArr[1]) or baseFlip
+  local ly1 = -s1.radius * 0.34 * p1 * fs1
   local lx1 = -14 * p1
   SPINE_CX[1] = s1.sx + s1.tx * lx1 + s1.nx * ly1
   SPINE_CY[1] = s1.sy + s1.ty * lx1 + s1.ny * ly1
@@ -1053,7 +1056,8 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
       local hw = max(s.spacing * 0.66, (s.segDist or 18) * 0.72) * persp
       local cx, cy = SPINE_CX[i], SPINE_CY[i]
       local tx, ty = s.tx, s.ty
-      local nx, ny = s.nx * flipScale, s.ny * flipScale
+      local fs = (flipArr and flipArr[i]) or baseFlip
+      local nx, ny = s.nx * fs, s.ny * fs
 
       local wave = 0.68 + 0.32 * sin(fc * 0.18 + i * 0.52)
       local inten = clamp01(wave * energyAmp * (isExposed and 1.15 or 1.0))
