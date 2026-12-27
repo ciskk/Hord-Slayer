@@ -5638,6 +5638,7 @@ local function runUnitAssertions()
     -- Phase 4A: Full gameplay FSM, bodyHitNodes dedupe, 4 attacks, Ecdise & cleanup
     assert(require("src.entities.bosses.apophis").runUnitTest() == true, "apophis 4A unit test passed")
     assert(aRen.runZeroGcUnitTest() == true, "apophis 11 zero-GC 600f test passed")
+    assert(qa.isParityScenario("boss5_live_anim_qa") == true and qa.isParityScenario("boss5_live_states_qa") == true, "boss5 live QA scenarios registered")
   end)
   vg.reset()
   if not apophisVisOk then print("[UNIT APOPHIS 3A ERR]", tostring(apophisVisErr)) end
@@ -7133,6 +7134,8 @@ function love.update(dt)
       or qaScene == "boss2_intro_qa"
       or qaScene == "boss5_apophis_qa"
       or qaScene == "boss5_intro_qa"
+      or qaScene == "boss5_live_anim_qa"
+      or qaScene == "boss5_live_states_qa"
       or qaScene == "phase_v15_boss3_qa"
       or qaScene == "phase_v16_boss4_qa"
       or qaScene == "phase_v17_cinematics_qa"
@@ -9553,6 +9556,9 @@ function love.draw()
         end
         vg.reset()
       end
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "boss5_live_anim_qa" or qaScene == "boss5_live_states_qa" then
+      qa.drawBoss5LiveSheet(qaScene, w, h, buildQaDeps())
       widgets.endFrame(); qa.afterDraw(); return
     elseif qaScene == "phase_v15_boss3_qa" then
       local C = theme.C

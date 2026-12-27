@@ -102,6 +102,8 @@ local EXTRA_QA_SCENARIOS = {
   "v1_bestiary_apophis",
   "v1_achievements_apophis",
   "v1_achievements_all_bosses",
+  "boss5_live_anim_qa",
+  "boss5_live_states_qa",
 }
 
 local PARITY_SET = {}
@@ -1218,6 +1220,10 @@ function qa.setupParityScene(scene, deps)
     world.grid:rebuild(world.enemies)
     world.seconds = 186; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 264
     p.iFrames = 999999
+    return true
+
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" then
+    qa.clearBoss5LiveCache()
     return true
 
   elseif scene == "v1_gameplay_blood_altar" then
@@ -3595,6 +3601,8 @@ function qa.stepParityScript(scene, frame, deps)
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" then
+    return true
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0
     if p then
@@ -3637,6 +3645,875 @@ function qa.stepParityScript(scene, frame, deps)
     end
   end
   return true
+end
+
+-- ============================================================================
+-- Boss 5 (Apófis) Dynamic Multi-Frame QA Harness (0 new top-level locals)
+-- ============================================================================
+do
+  local lg = love.graphics
+  local cos, sin, atan2, floor, min, max = math.cos, math.sin, math.atan2, math.floor, math.min, math.max
+  local PI = math.pi
+
+  function qa.clearBoss5LiveCache()
+    local c = qa._boss5LiveCache
+    if c and c.sheetCanvas then
+      c.sheetCanvas:release()
+      c.sheetCanvas = nil
+    end
+    qa._boss5LiveCache = nil
+  end
+
+  local function makePanelCam(centerX, centerY, pw, ph, zoom)
+    local z = max(0.25, zoom or 0.55)
+    local pcam = {
+      x = centerX - (pw / z) * 0.5,
+      y = centerY - (ph / z) * 0.5,
+      viewW = pw,
+      viewH = ph,
+      zoom = z,
+      baseZoom = z,
+      camViewW = pw / z,
+      camViewH = ph / z,
+      screenShake = 0,
+      cinematic = {
+        isCinematic = false,
+        returningToPlayer = false,
+        letterboxProgress = 0,
+        panX = centerX,
+        panY = centerY,
+        bossZoom = z,
+        returnOffsetX = 0,
+        returnOffsetY = 0,
+        returnStartZoom = z,
+        returnTimer = 0,
+        returnDuration = 28,
+      },
+    }
+    function pcam.setZoom(nz)
+      pcam.zoom = max(0.25, nz or pcam.baseZoom)
+      pcam.camViewW = pcam.viewW / pcam.zoom
+      pcam.camViewH = pcam.viewH / pcam.zoom
+    end
+    function pcam.resetZoom()
+      pcam.setZoom(pcam.baseZoom)
+    end
+    function pcam.followTarget(tx, ty)
+      pcam.x = (tx or 0) - pcam.camViewW * 0.5
+      pcam.y = (ty or 0) - pcam.camViewH * 0.5
+    end
+    function pcam.getLatchedRenderOffset()
+      return -pcam.x, -pcam.y
+    end
+    function pcam.applyLatchedWorldTransform()
+      lg.push()
+      lg.scale(pcam.zoom, pcam.zoom)
+      lg.translate(-pcam.x, -pcam.y)
+    end
+    function pcam.popWorldTransform()
+      lg.pop()
+    end
+    function pcam.triggerShake() end
+    function pcam.decayShake() end
+    return pcam
+  end
+
+  local function formatTelemetry(boss, frameLabel, extraInfo)
+    local st = (boss and boss.actionState) or "?"
+    local sub = (boss and boss.isSubmerged) and 1 or 0
+    local mp = (boss and boss.morphProgress) or 0
+    local fac = (boss and boss.facing) or 1
+    local ang = (boss and boss.angle) or 0
+    local cA = (boss and boss.craterA and boss.craterA.open) or 0
+    local cB = (boss and boss.craterB and boss.craterB.open) or 0
+    local l1 = string.format("%s %s sub=%d m=%.2f", st, tostring(frameLabel or "f0"), sub, mp)
+    local l2 = string.format("fac=%+d a=%+.2f cA=%.2f cB=%.2f", fac, ang, cA, cB)
+    if extraInfo and extraInfo ~= "" then
+      l2 = l2 .. " " .. extraInfo
+    end
+    return l1, l2
+  end
+
+  local function saveCamState(cam)
+    local c = cam.cinematic or {}
+    return {
+      x = cam.x, y = cam.y,
+      viewW = cam.viewW, viewH = cam.viewH,
+      zoom = cam.zoom, baseZoom = cam.baseZoom,
+      camViewW = cam.camViewW, camViewH = cam.camViewH,
+      screenShake = cam.screenShake,
+      cinematic = {
+        isCinematic = c.isCinematic,
+        returningToPlayer = c.returningToPlayer,
+        letterboxProgress = c.letterboxProgress,
+        panX = c.panX, panY = c.panY,
+        bossZoom = c.bossZoom,
+        returnOffsetX = c.returnOffsetX, returnOffsetY = c.returnOffsetY,
+        returnStartZoom = c.returnStartZoom,
+        returnTimer = c.returnTimer, returnDuration = c.returnDuration,
+      },
+    }
+  end
+
+  local function restoreCamState(cam, s)
+    cam.x, cam.y = s.x, s.y
+    cam.viewW, cam.viewH = s.viewW, s.viewH
+    cam.zoom, cam.baseZoom = s.zoom, s.baseZoom
+    cam.camViewW, cam.camViewH = s.camViewW, s.camViewH
+    cam.screenShake = s.screenShake
+    local c = cam.cinematic
+    if c and s.cinematic then
+      for k, v in pairs(s.cinematic) do c[k] = v end
+    end
+  end
+
+  function qa.drawBoss5LiveSheet(scene, w, h, deps)
+    local vg = require("src.render.vg")
+    local theme = require("src.ui.theme")
+    local environment = require("src.render.environment")
+    local shadowSystem = require("src.render.shadowSystem")
+    local graphicsQuality = require("src.core.graphicsQuality")
+    local hordeRenderer = require("src.render.hordeRenderer")
+    local hazardsRenderer = require("src.render.hazardsRenderer")
+    local pickupsRenderer = require("src.render.pickupsRenderer")
+    local playerRenderer = require("src.render.playerRenderer")
+    local arenaObstacles = require("src.world.arenaObstacles")
+    local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
+    local apophis = require("src.entities.bosses.apophis")
+
+    local cache = qa._boss5LiveCache
+    if cache and cache.scene == scene and cache.w == w and cache.h == h and cache.sheetCanvas then
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(cache.sheetCanvas, 0, 0)
+      vg.reset()
+      return
+    end
+
+    qa.clearBoss5LiveCache()
+
+    local worldMod = deps.worldMod
+    local playerMod = deps.playerMod
+    local spawner = deps.spawner
+    local combat = deps.combat
+    local bossHazards = deps.bossHazards
+    local globalCam = deps.cam
+    local C = theme.C
+
+    local isPortrait = (h > w)
+    local cols = isPortrait and 2 or 4
+    local rows = isPortrait and 4 or 2
+    local cellW = floor(w / cols)
+    local cellH = floor(h / rows)
+    local border = 2
+    local headerH = isPortrait and 16 or 20
+    local footerH = isPortrait and 24 or 28
+    local innerW = cellW - border * 2
+    local innerH = cellH - border * 2 - headerH - footerH
+
+    local titleFont = theme.font("cinzel", isPortrait and 6.8 or 8.2, 700)
+    local footFont = theme.font("outfit", isPortrait and 6.4 or 7.6, 700)
+    local subTagFont = theme.font("outfit", isPortrait and 6.4 or 7.4, 700)
+    local overlayFont = theme.font("outfit", 10, 700)
+
+    local prevCanvas = lg.getCanvas()
+    local prevShader = lg.getShader()
+    local prevBlend, prevAlphaMode = lg.getBlendMode()
+    local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+    local prevTheme = environment.getTheme()
+    local prevCamSnap = saveCamState(globalCam)
+
+    local sheetCanvas = lg.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+
+    local function createSimContext(heroKey)
+      math.randomseed(133742)
+      local simW = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+      simW.bossMode = true
+      simW.bossIndex = 2
+      simW.frameCount = 45
+      playerMod.reset(heroKey or "KNIGHT")
+      local p = playerMod.player
+      p.x, p.y = -120, 60
+      p.vx, p.vy = 0, 0
+      p.facing = 1
+      p.iFrames = 999999
+      p.bossIFrames = 999999
+      p.hp = p.maxHp
+      p.orbitals = 0
+      p.auraLvl = 0
+      local simCam = makePanelCam(0, 0, innerW, innerH, 0.55)
+      local boss = spawner.spawnBoss(simW, p, 5, nil, simCam, combat)
+      if simW.enemies then
+        for i = #simW.enemies, 1, -1 do
+          local en = simW.enemies[i]
+          if en and en.isBossBodyNode then
+            table.remove(simW.enemies, i)
+          end
+        end
+      end
+      boss.x, boss.y, boss.facing = 0, 0, 1
+      boss.titleTimer = 0
+      apophis.init(boss, simW)
+      boss.introAnimFrame = 45
+      boss.skillCooldown = 9999
+      return simW, p, boss, simCam
+    end
+
+    local function forceReadyCombatState(boss, x, y, facing, phase)
+      local ph = phase or 1
+      boss.actionState = "CHASE"
+      boss.actionTimer = 0
+      boss.maxActionTimer = 1
+      boss.x = x or 0
+      boss.y = y or 0
+      boss.facing = (facing == -1) and -1 or 1
+      boss.phase = ph
+      boss.hasTransitionedP2 = (ph == 2)
+      boss.isEnraged = (ph == 2)
+      boss.morphProgress = (ph == 2) and 1.0 or 0.0
+      boss.transformationProgress = boss.morphProgress
+      boss.cinematicCompletedPhase = ph
+      boss.isSubmerged = false
+      boss.isTargetable = true
+      boss.isExposed = false
+      boss.damageMitigation = 0
+      boss.damageTakenMult = 1.0
+      boss.skillCooldown = 9999
+      boss.quicksandCooldown = 9999
+      boss.broodCooldown = 9999
+      boss.cataclysmCooldown = 9999
+      boss.titleTimer = 0
+      boss.angle = (boss.facing == -1) and PI or 0
+      boss.jawOpen = (ph == 2) and 0.58 or 0.36
+      boss.craterA.open, boss.craterA.targetOpen = 0, 0
+      boss.craterB.open, boss.craterB.targetOpen = 0, 0
+      boss.quicksandMaw = nil
+      boss.desertCataclysm = nil
+      boss.isCataclysmActive = false
+      apophis.seedBodyBehindHead(boss, 20)
+    end
+
+    local function stepParticles(simW)
+      local parts = simW and simW.particles
+      if not parts then return end
+      for i = #parts, 1, -1 do
+        local pt = parts[i]
+        if pt then
+          pt.x = (pt.x or 0) + (pt.vx or 0)
+          pt.y = (pt.y or 0) + (pt.vy or 0)
+          pt.life = (pt.life or 0) - 1
+          if pt.life <= 0 then
+            table.remove(parts, i)
+          end
+        end
+      end
+    end
+
+    local function stepSim(simW, p, boss, simCam, frames, opts)
+      local useCine = opts and opts.usePhaseCinematic
+      local onTick = opts and opts.onTick
+      for i = 1, frames do
+        if onTick then onTick(i, simW, p, boss) end
+        if boss.actionState == "SPAWN_INTRO" then
+          boss.introAnimFrame = (boss.introAnimFrame or 45) + 1
+          simW.frameCount = (simW.frameCount or 45) + 0.15
+          apophis.update(simW, p, boss, 1.0, combat, bossHazards, nil, simCam)
+          bossHazards.update(simW, p, 1.0, combat, nil, simCam)
+          bossHazards.syncFollowingTelegraphs(simW)
+        elseif useCine then
+          local activeCine = bossPhaseCinematic.update(simW, p, simCam, 1.0, nil, combat, bossHazards)
+          if activeCine then
+            simW.frameCount = (simW.frameCount or 45) + 0.15
+            bossHazards.update(simW, p, 0.15, combat, nil, simCam)
+          else
+            simW.frameCount = (simW.frameCount or 45) + 1
+            apophis.update(simW, p, boss, 1.0, combat, bossHazards, nil, simCam)
+            bossHazards.update(simW, p, 1.0, combat, nil, simCam)
+            bossHazards.syncFollowingTelegraphs(simW)
+          end
+        else
+          simW.frameCount = (simW.frameCount or 45) + 1
+          apophis.update(simW, p, boss, 1.0, combat, bossHazards, nil, simCam)
+          bossHazards.update(simW, p, 1.0, combat, nil, simCam)
+          bossHazards.syncFollowingTelegraphs(simW)
+        end
+        stepParticles(simW)
+        p.iFrames = 999999
+        p.bossIFrames = 999999
+        p.hp = p.maxHp
+      end
+    end
+
+    local function renderSimIntoCanvas(simW, p, boss, dstX, dstY, pw, ph, centerX, centerY, baseZoom, refW, refH, opts)
+      local o = opts or {}
+      local zoomScale = min(pw / refW, ph / refH)
+      local effZoom = max(0.25, baseZoom * zoomScale)
+      local pcam = makePanelCam(centerX, centerY, pw, ph, effZoom)
+      local fc = (boss.actionState == "SPAWN_INTRO" and boss.introAnimFrame) or simW.frameCount or 45
+      local showHero = (o.showHero ~= false)
+
+      local tmp = lg.newCanvas(pw, ph, { msaa = 0, dpiscale = 1 })
+      lg.setScissor()
+      lg.setCanvas({ tmp, stencil = true })
+      lg.origin()
+      lg.clear(0.06, 0.04, 0.02, 1)
+      lg.setShader()
+      lg.setBlendMode("alpha", "alphamultiply")
+      vg.reset()
+
+      -- Pass 1: Arena ground terrain
+      pcam.applyLatchedWorldTransform()
+      environment.render(pcam, fc, p, boss)
+      vg.reset()
+      pcam.popWorldTransform()
+
+      -- Pass 2: Real silhouette cast shadows when active (High quality)
+      if graphicsQuality.getShadowMode() == "silhouette" and shadowSystem.isReady() then
+        local okS = pcall(shadowSystem.render, simW, p, pcam, fc, nil)
+        if not okS then
+          lg.setShader()
+          lg.setBlendMode("alpha", "alphamultiply")
+        end
+        lg.setScissor()
+        lg.setCanvas({ tmp, stencil = true })
+        lg.origin()
+        vg.reset()
+      end
+
+      -- Pass 3: Ground hazards, entities (exact main.lua interleaving rule), projectiles, particles
+      pcam.applyLatchedWorldTransform()
+      vg.reset()
+      hazardsRenderer.drawGroundHazards(simW, fc, pcam)
+      vg.reset()
+
+      if arenaObstacles.isThemeEnabled(simW.arenaTheme) then
+        local drawPFn = function()
+          if showHero then
+            vg.reset()
+            playerRenderer.drawPlayerCharacter(p, p.characterKey or "KNIGHT", fc, simW.bullets, false, false, false, 0, 0)
+            vg.reset()
+          end
+        end
+        hordeRenderer.draw(simW, p, pcam, fc, { theme = simW.arenaTheme, drawPlayerFn = drawPFn })
+      else
+        hordeRenderer.draw(simW, p, pcam, fc)
+        if showHero then
+          vg.reset()
+          playerRenderer.drawPlayerCharacter(p, p.characterKey or "KNIGHT", fc, simW.bullets, false, false, false, 0, 0)
+        end
+      end
+      vg.reset()
+
+      if o.drawCrosshairAt then
+        local cx, cy = o.drawCrosshairAt[1], o.drawCrosshairAt[2]
+        vg.setStrokeColor(1.0, 0.88, 0.35, 0.88)
+        vg.setLineWidth(1.4 / effZoom)
+        vg.beginPath()
+        vg.moveTo(cx - 18, cy); vg.lineTo(cx + 18, cy)
+        vg.moveTo(cx, cy - 18); vg.lineTo(cx, cy + 18)
+        vg.stroke()
+        vg.strokeCircle(cx, cy, 9, 16)
+        vg.reset()
+      end
+
+      hazardsRenderer.drawProjectiles(simW, fc, p)
+      vg.reset()
+      pickupsRenderer.drawOverlayFX(simW, overlayFont)
+      vg.reset()
+      pcam.popWorldTransform()
+
+      -- Pass 4: Phase cinematic overlay when active
+      if simW.phaseCinematic then
+        lg.setCanvas({ tmp, stencil = true })
+        lg.origin()
+        bossPhaseCinematic.draw(simW, pcam, nil, pw, ph)
+        vg.reset()
+      end
+
+      -- Optional sub-view badge inside tmp
+      if o.subTag and o.subTag ~= "" then
+        local tw = subTagFont:getWidth(o.subTag) + 10
+        local th = isPortrait and 13 or 15
+        vg.setFillColor(0.04, 0.03, 0.02, 0.86)
+        vg.fillRect(3, 3, tw, th)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.82)
+        vg.setLineWidth(1)
+        vg.strokeRect(3, 3, tw, th)
+        lg.setFont(subTagFont)
+        lg.setColor(1.0, 0.90, 0.56, 1)
+        lg.print(o.subTag, 8, isPortrait and 4 or 5)
+        vg.reset()
+      end
+
+      -- Blit tmp onto sheetCanvas and immediately release tmp GPU memory
+      lg.setScissor()
+      lg.setCanvas({ sheetCanvas, stencil = true })
+      lg.origin()
+      lg.setShader()
+      lg.setBlendMode("alpha", "alphamultiply")
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(tmp, dstX, dstY)
+      tmp:release()
+    end
+
+    local function drawCellChrome(idx, title, line1, line2, splitMode)
+      local col = (idx - 1) % cols
+      local row = floor((idx - 1) / cols)
+      local cx = col * cellW
+      local cy = row * cellH
+      local ix = cx + border
+      local iy = cy + border + headerH
+
+      lg.setScissor()
+      lg.setCanvas({ sheetCanvas, stencil = true })
+      lg.origin()
+      lg.setShader()
+      lg.setBlendMode("alpha", "alphamultiply")
+      vg.reset()
+
+      -- Divider lines between split sub-views
+      if splitMode == "tb" then
+        local midY = iy + floor(innerH * 0.5)
+        lg.setColor(0.86, 0.68, 0.30, 0.72)
+        lg.rectangle("fill", ix, midY - 1, innerW, 2)
+      elseif splitMode == "lr" then
+        local midX = ix + floor(innerW * 0.5)
+        lg.setColor(0.86, 0.68, 0.30, 0.72)
+        lg.rectangle("fill", midX - 1, iy, 2, innerH)
+      end
+
+      -- Header bar
+      vg.setFillColor(0.05, 0.035, 0.025, 0.96)
+      vg.fillRect(cx + border, cy + border, innerW, headerH)
+      lg.setFont(titleFont)
+      lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+      lg.printf(title, cx + border + 3, cy + border + (isPortrait and 4 or 5), innerW - 6, "center")
+
+      -- Footer telemetry strip (2 crisp lines)
+      local fy = cy + cellH - border - footerH
+      vg.setFillColor(0.04, 0.03, 0.02, 0.96)
+      vg.fillRect(cx + border, fy, innerW, footerH)
+      lg.setFont(footFont)
+      lg.setColor(0.95, 0.91, 0.80, 1)
+      lg.printf(line1 or "", cx + border + 3, fy + (isPortrait and 2 or 3), innerW - 6, "center")
+      lg.setColor(0.58, 0.92, 0.64, 1)
+      lg.printf(line2 or "", cx + border + 3, fy + (isPortrait and 12 or 14.5), innerW - 6, "center")
+
+      -- Cell border frame
+      vg.setStrokeColor(0.46, 0.34, 0.16, 0.92)
+      vg.setLineWidth(1.5)
+      vg.strokeRect(cx + 1, cy + 1, cellW - 2, cellH - 2)
+      vg.reset()
+    end
+
+    local function cellOrigin(idx)
+      local col = (idx - 1) % cols
+      local row = floor((idx - 1) / cols)
+      return col * cellW + border, row * cellH + border + headerH
+    end
+
+    local okBake, errBake = xpcall(function()
+      hordeRenderer.init()
+      environment.setThemeImmediate("SANDWORM")
+      environment.clearBloodSplats()
+
+      lg.setScissor()
+      lg.setCanvas({ sheetCanvas, stencil = true })
+      lg.origin()
+      lg.clear(0.05, 0.032, 0.02, 1)
+
+      local topH = floor(innerH * 0.5) - 1
+      local botH = innerH - topH - 2
+      local leftW = floor(innerW * 0.5) - 1
+      local rightW = innerW - leftW - 2
+
+      if scene == "boss5_live_anim_qa" then
+        -- Panel 1: SPAWN_INTRO f=355 vs CHASE f=362 (Top/Bottom)
+        do
+          local ix, iy = cellOrigin(1)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          p.x, p.y = -110, 95
+          stepSim(simW, p, boss, simCam, 355)
+          local l1a, l2a = formatTelemetry(boss, "f355", nil)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 0, -10, 0.52, 316, 153,
+            { subTag = "INTRO f=355", showHero = false, drawCrosshairAt = { 0, 0 } })
+          stepSim(simW, p, boss, simCam, 7)
+          local l1b, l2b = formatTelemetry(boss, "f362", nil)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 0, -10, 0.52, 316, 153,
+            { subTag = "CHASE f=362", showHero = false, drawCrosshairAt = { 0, 0 } })
+          drawCellChrome(1, isPortrait and "1. INTRO->CHASE" or "1. INTRO f=355 -> CHASE f=362", l1a, l2b, "tb")
+        end
+
+        -- Panel 2: CHASE crossing cos(ang)==0 (flipY snap)
+        do
+          local ix, iy = cellOrigin(2)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 0, 0, 1, 1)
+          p.x, p.y = 210, 95
+          stepSim(simW, p, boss, simCam, 22, {
+            onTick = function(i, _w, pl)
+              local u = i / 22
+              pl.x = 210 + (92 - 210) * u
+              pl.y = 95 + (175 - 95) * u
+            end,
+          })
+          local l1a = string.format("PRE f22 fac=%+d a=%+.2f", boss.facing or 1, boss.angle or 0)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, boss.x, boss.y + 18, 0.56, 316, 153,
+            { subTag = string.format("PRE f22 fac=%+d", boss.facing or 1), showHero = true })
+          stepSim(simW, p, boss, simCam, 4, {
+            onTick = function(i, _w, pl)
+              local u = i / 4
+              pl.x = 92 + (-45 - 92) * u
+              pl.y = 175
+            end,
+          })
+          local _, l2b = formatTelemetry(boss, "f26", nil)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.x, boss.y + 18, 0.56, 316, 153,
+            { subTag = string.format("POST f26 fac=%+d", boss.facing or 1), showHero = true })
+          drawCellChrome(2, isPortrait and "2. CHASE flipY" or "2. CHASE CRUZANDO cos(a)=0", l1a, l2b, "tb")
+        end
+
+        -- Panel 3: BURROW_CHASE crossing ±π (crest branch cut)
+        do
+          local ix, iy = cellOrigin(3)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 95, 0, -1, 1)
+          boss.actionState = "BURROW_DIVE"
+          boss.actionTimer = 1
+          boss.maxActionTimer = 22
+          boss.diveX, boss.diveY = 95, 0
+          boss.isTargetable = false
+          p.x, p.y = -240, 16
+          stepSim(simW, p, boss, simCam, 18)
+          local l1a = string.format("%s f18 a=%+.2f sub=%d", boss.actionState, boss.angle or 0, boss.isSubmerged and 1 or 0)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, boss.x + 24, boss.y, 0.78, 316, 153,
+            { subTag = string.format("f18 a=%+.2f", boss.angle or 0), showHero = false })
+          p.x, p.y = -240, -28
+          stepSim(simW, p, boss, simCam, 3)
+          local _, l2b = formatTelemetry(boss, "f21", nil)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.x + 24, boss.y, 0.78, 316, 153,
+            { subTag = string.format("f21 a=%+.2f", boss.angle or 0), showHero = false })
+          drawCellChrome(3, isPortrait and "3. BURROW ±π" or "3. BURROW_CHASE (±π CRISTA)", l1a, l2b, "tb")
+        end
+
+        -- Panel 4: AMBUSH_BREACH -> RECOVERY f+2 (stencil + blend)
+        do
+          local ix, iy = cellOrigin(4)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 0, 10, 1, 1)
+          boss.actionState = "BREACH_WINDUP"
+          boss.actionTimer = 1
+          boss.maxActionTimer = 46
+          boss.breachX, boss.breachY = 0, 10
+          boss.breachRadius = 86
+          boss.breachChainsLeft = 1
+          boss.breachLocked = true
+          boss.isSubmerged = true
+          boss.isTargetable = false
+          p.x, p.y = 185, 25
+          stepSim(simW, p, boss, simCam, 47)
+          local l1a = string.format("BREACH f46 cA=%.2f", (boss.craterA and boss.craterA.open) or 0)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, -25, -25, 0.48, 316, 153,
+            { subTag = "BREACH f46", showHero = true })
+          stepSim(simW, p, boss, simCam, 6)
+          local l1b, l2b = formatTelemetry(boss, "f+2", nil)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, -25, -25, 0.48, 316, 153,
+            { subTag = "REC f+2", showHero = true })
+          drawCellChrome(4, isPortrait and "4. BREACH->REC" or "4. AMBUSH_BREACH -> RECOVERY", l1b, l2b, "tb")
+        end
+
+        -- Panel 5: Vertical DUNE_LEAP (startY < landY) Left/Right
+        do
+          local ix, iy = cellOrigin(5)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 0, -115, 1, 1)
+          boss.actionState = "LEAP_WINDUP"
+          boss.actionTimer = 1
+          boss.maxActionTimer = 28
+          boss.leapStartX, boss.leapStartY = 0, -115
+          boss.leapLandX, boss.leapLandY = 8, 145
+          boss.leapLanded = false
+          boss.leapPuddleIdx = 0
+          boss.craterA = { x = 0, y = -97, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 }
+          boss.craterB = { x = 8, y = 163, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0 }
+          boss.activeLeapTel = bossHazards.addTelegraph(simW, {
+            type = "SAND_LEAP_LAND", startX = 0, startY = -105, x = 8, y = 155,
+            radius = 104, timer = 53, maxTimer = 80, damage = 0, boss = boss, followBoss = false, isPhase2 = false, morph = 0,
+          })
+          p.x, p.y = 140, 120
+          stepSim(simW, p, boss, simCam, 27)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, leftW, innerH, 4, -5, 0.54, 157, 308,
+            { subTag = "p=0.50", showHero = false })
+          stepSim(simW, p, boss, simCam, 17)
+          local l1b, l2b = formatTelemetry(boss, "p=0.82", nil)
+          renderSimIntoCanvas(simW, p, boss, ix + leftW + 2, iy, rightW, innerH, 4, -5, 0.54, 157, 308,
+            { subTag = "p=0.82", showHero = false })
+          drawCellChrome(5, isPortrait and "5. LEAP VERT." or "5. DUNE_LEAP VERTICAL (dy>0)", l1b, l2b, "lr")
+        end
+
+        -- Panel 6: Diagonal P2 DUNE_LEAP + Hero Z-Order
+        do
+          local ix, iy = cellOrigin(6)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -145, -55, 1, 2)
+          boss.actionState = "LEAP_WINDUP"
+          boss.actionTimer = 1
+          boss.maxActionTimer = 28
+          boss.leapStartX, boss.leapStartY = -145, -55
+          boss.leapLandX, boss.leapLandY = 145, 95
+          boss.leapLanded = false
+          boss.leapPuddleIdx = 0
+          boss.craterA = { x = -145, y = -37, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 }
+          boss.craterB = { x = 145, y = 113, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0 }
+          boss.activeLeapTel = bossHazards.addTelegraph(simW, {
+            type = "SAND_LEAP_LAND", startX = -145, startY = -45, x = 145, y = 105,
+            radius = 104, timer = 47, maxTimer = 74, damage = 0, boss = boss, followBoss = false, isPhase2 = true, morph = 1.0,
+          })
+          p.x, p.y = -12, -124
+          stepSim(simW, p, boss, simCam, 26)
+          local l1, l2 = formatTelemetry(boss, "p=0.54", "Z")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, 0, -22, 0.58, 316, 308,
+            { subTag = "P2 LEAP + HERO", showHero = true })
+          drawCellChrome(6, isPortrait and "6. DIAG P2 Z" or "6. DIAG P2 + HERO Z-ORDER", l1, l2, nil)
+        end
+
+        -- Panel 7: COIL_DASH_PIVOT -> Pass 2 reversal
+        do
+          local ix, iy = cellOrigin(7)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -120, 0, 1, 1)
+          boss.actionState = "COIL_DASH_WINDUP"
+          boss.actionTimer = 1
+          boss.maxActionTimer = 26
+          boss.coilPassesLeft = 2
+          boss.coilDashAngle = 0
+          boss.coilDashHit = false
+          boss.damageMitigation = 0.45
+          p.x, p.y = -65, 22
+          stepSim(simW, p, boss, simCam, 45)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, boss.x, boss.y + 8, 0.52, 316, 153,
+            { subTag = "PIVOT f6", showHero = true })
+          stepSim(simW, p, boss, simCam, 18)
+          local l1b, l2b = formatTelemetry(boss, "p2+8", nil)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.x, boss.y + 8, 0.52, 316, 153,
+            { subTag = "PASS2 f+8", showHero = true })
+          drawCellChrome(7, isPortrait and "7. COIL PIVOT" or "7. COIL_DASH_PIVOT -> PASS 2", l1b, l2b, "tb")
+        end
+
+        -- Panel 8: DUNE_LEAP -> RECOVERY f+2 (snap + stencil)
+        do
+          local ix, iy = cellOrigin(8)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -145, -20, 1, 1)
+          boss.actionState = "LEAP_WINDUP"
+          boss.actionTimer = 1
+          boss.maxActionTimer = 28
+          boss.leapStartX, boss.leapStartY = -145, -20
+          boss.leapLandX, boss.leapLandY = 135, 30
+          boss.leapLanded = false
+          boss.leapPuddleIdx = 0
+          boss.craterA = { x = -145, y = -2, rx = 68, ry = 28, open = 1.0, targetOpen = 1.0 }
+          boss.craterB = { x = 135, y = 48, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0 }
+          boss.activeLeapTel = bossHazards.addTelegraph(simW, {
+            type = "SAND_LEAP_LAND", startX = -145, startY = -10, x = 135, y = 40,
+            radius = 104, timer = 53, maxTimer = 80, damage = 0, boss = boss, followBoss = false, isPhase2 = false, morph = 0,
+          })
+          p.x, p.y = -20, 110
+          stepSim(simW, p, boss, simCam, 52)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 45, 0, 0.52, 316, 153,
+            { subTag = "LEAP p=0.98", showHero = false, drawCrosshairAt = { 135, 30 } })
+          stepSim(simW, p, boss, simCam, 3)
+          local l1b, l2b = formatTelemetry(boss, "f+2", nil)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 45, 0, 0.52, 316, 153,
+            { subTag = "REC f+2", showHero = false, drawCrosshairAt = { 135, 30 } })
+          drawCellChrome(8, isPortrait and "8. LEAP->REC" or "8. DUNE_LEAP -> RECOVERY f+2", l1b, l2b, "tb")
+        end
+
+      else
+        -- boss5_live_states_qa
+        -- Panel 1: bossPhaseCinematic -> PHASE_TRANSITION f+2 (Double Ecdise)
+        do
+          local ix, iy = cellOrigin(1)
+          local simW, p, boss, simCam = createSimContext("MAGE")
+          forceReadyCombatState(boss, 15, 10, -1, 1)
+          boss.hp = floor(boss.maxHp * 0.42)
+          boss.hasTransitionedP2 = false
+          boss.cinematicCompletedPhase = 1
+          p.x, p.y = -145, 45
+          simCam.followTarget(boss.x, boss.y)
+          stepSim(simW, p, boss, simCam, 164, { usePhaseCinematic = true })
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 15, 10, 0.56, 316, 153,
+            { subTag = string.format("CINE f164 m=%.2f", boss.morphProgress or 0), showHero = false })
+          local preM = boss.morphProgress or 0
+          stepSim(simW, p, boss, simCam, 3, { usePhaseCinematic = true })
+          local l1b = string.format("%s +2f m=%.2f->%.2f", boss.actionState or "?", preM, boss.morphProgress or 0)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 15, 10, 0.56, 316, 153,
+            { subTag = string.format("P_TRANS +2f m=%.2f", boss.morphProgress or 0), showHero = false })
+          local _, l2b = formatTelemetry(boss, "+2f", nil)
+          drawCellChrome(1, isPortrait and "1. DUPLA ECDISE" or "1. CINE -> PHASE_TRANSITION", l1b, l2b, "tb")
+        end
+
+        -- Panel 2: ACID_BILE_BARRAGE aiming down-left
+        do
+          local ix, iy = cellOrigin(2)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 70, -45, -1, 1)
+          p.x, p.y = -110, 100
+          boss.actionState = "BILE_WINDUP"
+          boss.actionTimer = 1
+          boss.maxActionTimer = 30
+          boss.bileCount = 5
+          boss.bileFired = 0
+          boss.bileShotCd = 0
+          boss.bileStage = 0
+          boss.jawOpen = 0.90
+          stepSim(simW, p, boss, simCam, 19)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -10, 15, 0.62, 316, 308,
+            { subTag = string.format("GLOBS=%d", boss.bileFired or 0), showHero = true })
+          local l1, l2 = formatTelemetry(boss, "f19", nil)
+          drawCellChrome(2, isPortrait and "2. BILE MIRA" or "2. ACID_BILE_BARRAGE (BAIXO-ESQ)", l1, l2, nil)
+        end
+
+        -- Panel 3: QUICKSAND_MAW live
+        do
+          local ix, iy = cellOrigin(3)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 55, -20, -1, 1)
+          p.x, p.y = -125, 55
+          local ang = atan2(p.y - boss.y, p.x - boss.x)
+          boss.angle = ang
+          boss.facing = -1
+          boss.actionState = "QUICKSAND_WINDUP"
+          boss.actionTimer = 1
+          boss.maxActionTimer = 22
+          boss.quicksandStartHp = boss.hp
+          boss.quicksandBreakThreshold = max(1, floor(boss.maxHp * 0.08 + 0.5))
+          boss.quicksandDmgTaken = 0
+          boss.quicksandBiteAcc = 0
+          boss.quicksandSpiralAcc = 0
+          boss.quicksandSpiralAng = ang
+          boss.quicksandMaw = {
+            active = true,
+            x = boss.x + cos(ang) * 20,
+            y = boss.y + sin(ang) * 14,
+            radius = 250, biteRadius = 95,
+            timer = 189, maxTimer = 189,
+            progress = 0, breakProgress = 0,
+            isPhase2 = false, windup = true,
+          }
+          stepSim(simW, p, boss, simCam, 15)
+          boss.hp = boss.hp - floor(boss.maxHp * 0.045)
+          stepSim(simW, p, boss, simCam, 35)
+          local bp = (boss.quicksandMaw and boss.quicksandMaw.breakProgress) or 0
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -10, 15, 0.54, 316, 308,
+            { subTag = string.format("BRK=%.0f%%", bp * 100), showHero = true })
+          local l1, l2 = formatTelemetry(boss, "f50", nil)
+          drawCellChrome(3, isPortrait and "3. QUICKSAND" or "3. QUICKSAND_MAW LIVE", l1, l2, nil)
+        end
+
+        -- Panel 4: CATACLYSM_BREACH_STRIKE -> next state
+        do
+          local ix, iy = cellOrigin(4)
+          local simW, p, boss, simCam = createSimContext("MAGE")
+          forceReadyCombatState(boss, 45, 25, -1, 2)
+          p.x, p.y = -95, 55
+          boss.actionState = "CATACLYSM_BREACH_STRIKE"
+          boss.actionTimer = 5
+          boss.maxActionTimer = 26
+          boss.breachDidStrike = true
+          boss.cataclysmBreachesLeft = 2
+          boss.cataclysmCenterX, boss.cataclysmCenterY, boss.cataclysmRadius = 0, 0, 400
+          boss.isCataclysmActive = true
+          boss.desertCataclysm = { active = true, cx = 0, cy = 0, radius = 400, alpha = 1.0, stormPhase = 0.8, tickTimer = 0, isPhase2 = true }
+          boss.craterA = { x = 45, y = 53, rx = 76, ry = 30, open = 1.0, targetOpen = 1.0 }
+          stepSim(simW, p, boss, simCam, 3)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 0, 0, 0.48, 316, 153,
+            { subTag = "STRIKE f24", showHero = true })
+          stepSim(simW, p, boss, simCam, 3)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 0, 0, 0.48, 316, 153,
+            { subTag = "NEXT +1f", showHero = true })
+          local l1b, l2b = formatTelemetry(boss, "+1f", nil)
+          drawCellChrome(4, isPortrait and "4. CAT. STRIKE" or "4. CATACLYSM_BREACH -> NEXT", l1b, l2b, "tb")
+        end
+
+        -- Panel 5: CATACLYSM_LEAP midair
+        do
+          local ix, iy = cellOrigin(5)
+          local simW, p, boss, simCam = createSimContext("MAGE")
+          forceReadyCombatState(boss, 35, -10, -1, 2)
+          p.x, p.y = -95, 75
+          boss.actionState = "CATACLYSM_BREACH_STRIKE"
+          boss.actionTimer = 1
+          boss.maxActionTimer = 26
+          boss.breachDidStrike = true
+          boss.cataclysmBreachesLeft = 1
+          boss.cataclysmCenterX, boss.cataclysmCenterY, boss.cataclysmRadius = 0, 20, 400
+          boss.isCataclysmActive = true
+          boss.desertCataclysm = { active = true, cx = 0, cy = 20, radius = 400, alpha = 1.0, stormPhase = 1.2, tickTimer = 0, isPhase2 = true }
+          stepSim(simW, p, boss, simCam, 24)
+          local mcx = ((boss.leapStartX or 0) + (boss.leapLandX or 0)) * 0.5
+          local mcy = ((boss.leapStartY or 0) + (boss.leapLandY or 0)) * 0.5 - 35
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, mcx, mcy, 0.50, 316, 308,
+            { subTag = "p=0.50 z=152", showHero = true })
+          local l1, l2 = formatTelemetry(boss, "f23", nil)
+          drawCellChrome(5, isPortrait and "5. CAT. LEAP" or "5. CATACLYSM_LEAP MIDAIR", l1, l2, nil)
+        end
+
+        -- Panels 6, 7, 8: DEATH_COLLAPSE real f=16, f=52, f=94
+        do
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 30, 15, -1, 2)
+          p.x, p.y = -145, 70
+          boss.hp = 0
+
+          stepSim(simW, p, boss, simCam, 16)
+          local ix6, iy6 = cellOrigin(6)
+          renderSimIntoCanvas(simW, p, boss, ix6, iy6, innerW, innerH, 35, 10, 0.56, 316, 308,
+            { subTag = "BEAT 1 (f=16)", showHero = true })
+          local l1_6, l2_6 = formatTelemetry(boss, "f16", nil)
+          drawCellChrome(6, isPortrait and "6. MORTE f=16" or "6. DEATH_COLLAPSE f=16", l1_6, l2_6, nil)
+
+          stepSim(simW, p, boss, simCam, 36)
+          local ix7, iy7 = cellOrigin(7)
+          renderSimIntoCanvas(simW, p, boss, ix7, iy7, innerW, innerH, 35, 10, 0.56, 316, 308,
+            { subTag = "BEAT 2 (f=52)", showHero = true })
+          local l1_7, l2_7 = formatTelemetry(boss, "f52", nil)
+          drawCellChrome(7, isPortrait and "7. MORTE f=52" or "7. DEATH_COLLAPSE f=52", l1_7, l2_7, nil)
+
+          stepSim(simW, p, boss, simCam, 42)
+          local ix8, iy8 = cellOrigin(8)
+          renderSimIntoCanvas(simW, p, boss, ix8, iy8, innerW, innerH, 35, 10, 0.56, 316, 308,
+            { subTag = "BEAT 3 (f=94)", showHero = true })
+          local l1_8, l2_8 = formatTelemetry(boss, "f94", nil)
+          drawCellChrome(8, isPortrait and "8. MORTE f=94" or "8. DEATH_COLLAPSE f=94", l1_8, l2_8, nil)
+        end
+      end
+    end, debug.traceback)
+
+    -- Always restore global state cleanly even if baking fails
+    environment.setThemeImmediate(prevTheme)
+    if shadowSystem.resize then shadowSystem.resize(w, h) end
+    restoreCamState(globalCam, prevCamSnap)
+    playerMod.reset("KNIGHT")
+    lg.setCanvas(prevCanvas and { prevCanvas, stencil = true } or nil)
+    lg.setShader(prevShader)
+    lg.setBlendMode(prevBlend, prevAlphaMode)
+    if prevSx then
+      lg.setScissor(prevSx, prevSy, prevSw, prevSh)
+    else
+      lg.setScissor()
+    end
+    vg.reset()
+
+    if not okBake then
+      sheetCanvas:release()
+      error("boss5 live QA bake failed: " .. tostring(errBake))
+    end
+
+    qa._boss5LiveCache = { scene = scene, w = w, h = h, sheetCanvas = sheetCanvas }
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(sheetCanvas, 0, 0)
+    vg.reset()
+  end
 end
 
 return qa
