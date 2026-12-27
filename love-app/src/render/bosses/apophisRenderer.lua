@@ -976,23 +976,29 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
     end
   end
 
-  if m > 0.08 then
-    local f2A = smoothstep((m - 0.08) / 0.78)
+  if m > 0.015 then
+    local f2A = smoothstep((m - 0.015) / 0.78)
     for i = SEG_COUNT - 1, 2, -1 do
       if bucketFilter == nil or SEG_CLIP_BUCKET[i] == bucketFilter then
-        local segDeath = getSegDeath(dp, i)
-        if segDeath < 0.95 then
-          local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
-          if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
-          apophisSegments.drawPhase2BodySegment(segs[i], i, f2A, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail)
-          if fade < 0.999 then vg.pop() end
+        local segM = apophisSegments.getEcdiseSegM(m, i)
+        local segF2A = smoothstep((segM - 0.04) / 0.32)
+        if segF2A > 0.015 then
+          local segDeath = getSegDeath(dp, i)
+          if segDeath < 0.95 then
+            local fade = ((segDeath > 0) and (1.0 - segDeath) or 1.0) * segF2A
+            if fade > 0.015 then
+              if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
+              apophisSegments.drawPhase2BodySegment(segs[i], i, 1.0, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail)
+              if fade < 0.999 then vg.pop() end
+            end
+          end
         end
       end
     end
     apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dp, flipY, o, detail, bArr, bucketFilter, segFlips)
   end
 
-  if m < 0.94 then
+  if m < 0.99 then
     for i = SEG_COUNT - 1, 2, -1 do
       if bucketFilter == nil or SEG_CLIP_BUCKET[i] == bucketFilter then
         local segDeath = getSegDeath(dp, i)
@@ -1015,7 +1021,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
     end
   end
 
-  if m < 0.94 then
+  if m < 0.99 then
     apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail, bArr, bucketFilter, segFlips)
   end
 

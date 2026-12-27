@@ -1240,6 +1240,7 @@ function M.init(e, world)
   e._poseTgtY  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
   e._poseTgtZ  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
   e._breachSnapCaptured = false
+  e._ecdiseBaseCaptured = false
   e.crestTrail = allocateCrestTrail()
   e.crestTrailCount = 0
   e.crestTrailAcc = 0
@@ -1248,6 +1249,69 @@ function M.init(e, world)
 
   spawnBodyHitNodes(e, world)
   syncBodyHitNodes(e)
+end
+
+function M.applyEcdiseCinematicPose(e, p, morph, fc)
+  local segs = e and e.segments
+  if not segs or #segs < SEG_COUNT then return end
+  if not e._poseSnapX then
+    e._poseSnapX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseSnapY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseSnapZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  end
+  local baseX, baseY, baseZ = e._poseSnapX, e._poseSnapY, e._poseSnapZ
+  if not e._ecdiseBaseCaptured then
+    for i = 1, SEG_COUNT do
+      local s = segs[i]
+      baseX[i] = s.x or 0
+      baseY[i] = s.y or 0
+      baseZ[i] = s.z or 0
+    end
+    e._ecdiseBaseCaptured = true
+  end
+
+  local pc = clamp01(p or 0)
+  local mp = clamp01(morph or 0)
+  local fNow = fc or 0
+  local faceSign = (e.facing == -1) and -1 or 1
+  local rise = smoothstep(pc / 0.58)
+  local settle = (pc > 0.82) and smoothstep((pc - 0.82) / 0.18) or 0
+  local rearing = rise * (1.0 - 0.54 * settle)
+  local shudderAmp = 3.2 * sin(mp * PI)
+  local blend = min(1.0, 0.25 + rearing * 0.75)
+
+  for i = 1, SEG_COUNT do
+    local s = segs[i]
+    local uAnt = (i <= 9) and (1.0 - (i - 1) / 8) or 0
+    local coilLat = sin(fNow * 0.12 + i * 0.55) * (4.5 * rearing * uAnt)
+    local retractX = -faceSign * (uAnt * 26 * rearing)
+    local shX = sin(fNow * 1.45 + i * 1.15) * shudderAmp * (0.45 + 0.55 * uAnt)
+    local shY = cos(fNow * 1.72 + i * 0.85) * shudderAmp * 0.55 * (0.45 + 0.55 * uAnt)
+    local targetZ = (uAnt ^ 1.35) * (96 * rearing) + ((i >= 14) and ((i - 13) * 3.0) or 0)
+    s.x = baseX[i] + retractX + shX
+    s.y = baseY[i] + coilLat + shY
+    s.z = lerp(baseZ[i], targetZ, blend)
+    s.submerged = false
+  end
+
+  renderer.BODY_PARTS.recomputeProjectedChain(segs)
+  for i = 1, SEG_COUNT do
+    segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
+  local s1 = segs[1]
+  local aimTgt = (faceSign == -1) and (PI - 0.26) or (-0.26)
+  s1.angle = s1.angle + wrapAngleDiff(aimTgt - s1.angle) * (0.55 * rearing)
+
+  e.hoodFlare = 1.0 + 0.24 * max(sin(mp * PI), 0.78 * rearing) + 0.04 * rearing * (0.5 + 0.5 * sin(fNow * 0.55))
+  if pc < 0.75 then
+    e.jawOpen = lerp(0.42, 0.88, smoothstep(pc / 0.75))
+  else
+    e.jawOpen = lerp(0.98, 0.90, smoothstep((pc - 0.75) / 0.25))
+  end
+  e.x = s1.x
+  e.y = s1.y
+  e.prevHeadX = e.x
+  e.prevHeadY = e.y
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
@@ -1626,7 +1690,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.transformationProgress = 1.0
       e.jawOpen = lerp(0.90, 0.62, sp)
       e.hoodFlare = lerp(1.22, 1.0, sp)
-      solveCrawlChain(e, dt60, lerp(36, 20, sp), 0.28, 0.20, fc)
+      solveCrawlChain(e, dt60, lerp(44, 20, sp), 0.28, 0.20, fc)
     else
       e.morphProgress = smoothstep(p)
       e.transformationProgress = e.morphProgress
@@ -3296,16 +3360,44 @@ function M.runUnitTest()
   assert(bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards) == true and w.phaseCinematic ~= nil,
     "bossPhaseCinematic must start for surfaced Apophis <50% HP")
   local sawMidMorph = false
-  for _ = 1, 180 do
-    local pcAct = bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards)
-    if (b.transformationProgress or 0) > 0.2 and (b.transformationProgress or 0) < 0.9
-      and (b.morphProgress or 0) > 0.2 and (b.morphProgress or 0) < 0.9 then
-      sawMidMorph = true
+  local prevHeadX, prevHeadY = b.x, b.y
+  local cineFrame = 0
+  local lg = love.graphics
+  local prevC = lg.getCanvas()
+  local cineC = lg.newCanvas(320, 240, { msaa = 0, dpiscale = 1 })
+  local cineDrawOk, cineDrawErr = pcall(function()
+    for cf = 1, 180 do
+      cineFrame = cf
+      local pcAct = bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards)
+      if (b.transformationProgress or 0) > 0.2 and (b.transformationProgress or 0) < 0.9
+        and (b.morphProgress or 0) > 0.2 and (b.morphProgress or 0) < 0.9 then
+        sawMidMorph = true
+      end
+      if cf == 25 then
+        assert((b.segments[1].z or 0) > 12, "Ecdise cine f=25 must start rearing (z=" .. tostring(b.segments[1].z) .. ")")
+        lg.setCanvas({ cineC, stencil = true }); lg.clear(0, 0, 0, 1)
+        bossPhaseCinematic.draw(w, mockCam, nil, 320, 240)
+      elseif cf == 80 then
+        assert((b.segments[1].z or 0) > 65, "Ecdise cine f=80 must rear >65px (z=" .. tostring(b.segments[1].z) .. ")")
+        assert((b.hoodFlare or 0) >= 1.15, "Ecdise cine f=80 must flare hood >=1.15 (got " .. tostring(b.hoodFlare) .. ")")
+        lg.setCanvas({ cineC, stencil = true }); lg.clear(0, 0, 0, 1)
+        bossPhaseCinematic.draw(w, mockCam, nil, 320, 240)
+      elseif cf == 126 then
+        assert((b.segments[1].z or 0) > 65, "Ecdise cine f=126 must stay reared >65px (z=" .. tostring(b.segments[1].z) .. ")")
+        assert((b.hoodFlare or 0) >= 1.15, "Ecdise cine f=126 must flare hood >=1.15 (got " .. tostring(b.hoodFlare) .. ")")
+        assert((b.jawOpen or 0) >= 0.90, "Ecdise cine f=126 (p>=0.75) must roar with jawOpen>=0.90 (got " .. tostring(b.jawOpen) .. ")")
+        lg.setCanvas({ cineC, stencil = true }); lg.clear(0, 0, 0, 1)
+        bossPhaseCinematic.draw(w, mockCam, nil, 320, 240)
+      end
+      prevHeadX, prevHeadY = b.x, b.y
+      if not pcAct then break end
     end
-    if not pcAct then break end
-  end
+  end)
+  lg.setCanvas(prevC and { prevC, stencil = true } or nil)
+  cineC:release()
+  assert(cineDrawOk, tostring(cineDrawErr))
   assert(sawMidMorph and b.cinematicCompletedPhase == 2 and w.phaseCinematic == nil and b.phaseCinematic == nil,
-    "Ecdise Profana cinematic must advance morph/transformationProgress and finalize")
+    "Ecdise Profana cinematic must advance morph/transformationProgress and finalize (f=" .. tostring(cineFrame) .. ")")
   assert(b.morphProgress == 1.0 and b.transformationProgress == 1.0,
     "Ecdise Profana cinematic must finalize morphProgress and transformationProgress at 1.0")
   assert(#w.bossShockwaves == 1,
@@ -3319,6 +3411,8 @@ function M.runUnitTest()
     M.update(w, p, b, 1.0, combat, bossHazards, p2AudioSpy, mockCam)
     bossHazards.update(w, p, 1.0, combat, nil, mockCam)
     if pf == 1 then
+      local jump = sqrt((b.x - prevHeadX) ^ 2 + (b.y - prevHeadY) ^ 2)
+      assert(jump <= 12, string.format("Ecdise handoff head jump too large: %.2f px", jump))
       assert(b.actionState == "PHASE_TRANSITION" and b.skipMorphAnim == true
         and b.actionTimer == 18 and b.maxActionTimer == 18 and b.cataclysmCooldown == 180,
         string.format("Post-cine P2 transition mismatch (state=%s skip=%s timer=%s max=%s catCd=%s)",

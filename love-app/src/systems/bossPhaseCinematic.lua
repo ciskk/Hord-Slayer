@@ -276,6 +276,25 @@ function M.runSpawnIntroSlowMoUnitTest(worldMod, playerMod, spawner, cam, enviro
   return ok
 end
 
+local function getBossCinematicFocus(boss)
+  if boss and boss.bossId == 5 and boss.segments and #boss.segments >= 12 then
+    local segs = boss.segments
+    local sumX, sumY, cnt = 0, 0, 0
+    for i = 1, 12 do
+      local s = segs[i]
+      if s and not s.submerged then
+        sumX = sumX + (s.sx or s.x or 0)
+        sumY = sumY + (s.sy or s.y or 0)
+        cnt = cnt + 1
+      end
+    end
+    if cnt > 0 then
+      return sumX / cnt, sumY / cnt, true
+    end
+  end
+  return (boss and boss.x) or 0, (boss and boss.y) or 0, false
+end
+
 function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
   if not world or not world.currentBoss then return false end
   local boss = world.currentBoss
@@ -336,6 +355,7 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
           boss.transformationProgress = 0
           if boss.bossId == 5 then
             boss.morphProgress = 0
+            boss._ecdiseBaseCaptured = false
           end
           break
         end
@@ -365,8 +385,14 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
   boss.transformationProgress = morph
   if boss.bossId == 5 then
     boss.morphProgress = morph
+    local apophisMod = package.loaded["src.entities.bosses.apophis"]
+    if apophisMod and apophisMod.applyEcdiseCinematicPose then
+      apophisMod.applyEcdiseCinematicPose(boss, p, morph, (world.frameCount or 0) + floor(pc.elapsed))
+    end
   end
   boss.morphPhase = pc.phase
+
+  local fx, fy, isApophisBody = getBossCinematicFocus(boss)
 
   -- Damping boss drift during transformation
   local damp = 0.85 ^ dt60
@@ -384,16 +410,16 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     end
     if bossHazards and bossHazards.addShockwave then
       bossHazards.addShockwave(world, {
-        x = boss.x, y = boss.y,
+        x = fx, y = fy,
         radius = 18, maxRadius = 320, speed = 4.8,
         damage = 0, color = pc.hex
       })
     end
     if combat and combat.addHitParticles then
-      combat.addHitParticles(world, boss.x, boss.y, pc.hex, 26)
+      combat.addHitParticles(world, fx, fy, pc.hex, 26)
       if boss.bossId == 5 then
-        combat.addHitParticles(world, boss.x, boss.y, "#ddb474", 16)
-        combat.addHitParticles(world, boss.x, boss.y, "#c8ffcb", 10)
+        combat.addHitParticles(world, fx, fy, "#ddb474", 16)
+        combat.addHitParticles(world, fx, fy, "#c8ffcb", 10)
       end
     end
   end
@@ -415,10 +441,11 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     end
     cam.cinematic.isCinematic = true
     cam.cinematic.returningToPlayer = false
-    local targetZoom = (cam.baseZoom or 1.25) * (1 + 0.35 * sin(p * PI))
+    local zoomBoost = isApophisBody and 0.22 or 0.35
+    local targetZoom = (cam.baseZoom or 1.25) * (1 + zoomBoost * sin(p * PI))
     local pan = 1 - (0.94 ^ dt60)
-    cam.cinematic.panX = cam.cinematic.panX + (boss.x - cam.cinematic.panX) * pan
-    cam.cinematic.panY = cam.cinematic.panY + (boss.y - cam.cinematic.panY) * pan
+    cam.cinematic.panX = cam.cinematic.panX + (fx - cam.cinematic.panX) * pan
+    cam.cinematic.panY = cam.cinematic.panY + (fy - cam.cinematic.panY) * pan
     cam.cinematic.bossZoom = targetZoom
     cam.setZoom(targetZoom)
     if cam.followTarget then
@@ -436,6 +463,7 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     boss.transformationProgress = 1.0
     if boss.bossId == 5 then
       boss.morphProgress = 1.0
+      boss._ecdiseBaseCaptured = false
     end
     boss.phaseCinematic = nil
     world.phaseCinematic = nil
@@ -470,8 +498,9 @@ function M.draw(world, cam, _fonts, viewW, viewH)
   local p = min(1, max(0, (pc.elapsed or 0) / max(1, pc.duration or 160)))
   local morph = pc.morphProgress or 0
   local zoom = (cam and cam.zoom) or 1
-  local bx = cam and (((boss.x or 0) - (cam.x or 0)) * zoom) or (viewW * 0.5)
-  local by = cam and (((boss.y or 0) - (cam.y or 0)) * zoom) or (viewH * 0.5)
+  local focusX, focusY, isApophisBody = getBossCinematicFocus(boss)
+  local bx = cam and ((focusX - (cam.x or 0)) * zoom) or (viewW * 0.5)
+  local by = cam and ((focusY - (cam.y or 0)) * zoom) or (viewH * 0.5)
   local col = pc.color or { 232/255, 67/255, 147/255 }
   local sinP = sin(p * PI)
 
@@ -481,7 +510,7 @@ function M.draw(world, cam, _fonts, viewW, viewH)
   -- 1. Radial theater spotlight vignette focused on boss
   local vigA = sinP * 0.42
   local maxR = max(viewW, viewH) * 0.75
-  G_VIG.x0, G_VIG.y0, G_VIG.r0 = bx, by, max(1, 80 * zoom)
+  G_VIG.x0, G_VIG.y0, G_VIG.r0 = bx, by, max(1, (isApophisBody and 135 or 80) * zoom)
   G_VIG.x1, G_VIG.y1, G_VIG.r1 = bx, by, max(2, maxR)
   G_VIG.colors[2][4] = vigA * 0.50
   G_VIG.colors[3][4] = vigA * 0.95
@@ -490,7 +519,8 @@ function M.draw(world, cam, _fonts, viewW, viewH)
   vg.setFillGradient(nil)
 
   -- 2. Slow-motion radial metamorphosis aura
-  local auraR = max(12, (boss.radius or 45) * zoom * (1.1 + morph * 0.9 + sin((pc.elapsed or 0) * 0.08) * 0.15))
+  local baseRad = isApophisBody and 96 or (boss.radius or 45)
+  local auraR = max(12, baseRad * zoom * (1.1 + morph * 0.9 + sin((pc.elapsed or 0) * 0.08) * 0.15))
   G_AURA.x0, G_AURA.y0, G_AURA.r0 = bx, by, 10
   G_AURA.x1, G_AURA.y1, G_AURA.r1 = bx, by, auraR
   local c1, c2 = G_AURA.colors[1], G_AURA.colors[2]

@@ -59,6 +59,14 @@ local drawEmeraldVeinStroke = mats.drawEmeraldVeinStroke
 local getAltPersp = mats.getAltPersp
 local getSegDeath = mats.getSegDeath
 
+local function getEcdiseSegM(m, i)
+  if m <= 0 then return 0 end
+  if m >= 1 then return 1 end
+  local segU = (SEG_COUNT - i) / (SEG_COUNT - 1)
+  return clamp01((m - segU * 0.42) / 0.58)
+end
+M.getEcdiseSegM = getEcdiseSegM
+
 -- ============================================================================
 -- 1. Continuous Muscular/Chitin Connector Sleeve (Eliminates ALL gaps!)
 -- ============================================================================
@@ -455,7 +463,7 @@ local function drawPhase1VentralSpur(hw, r, frac, hitFlash)
   vg.stroke()
 end
 
-local function drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, detail)
+local function drawPhase1VentralBelly(hw, r, i, split, segM, hitFlash, isExposed, detail)
   -- Strictly convex CW heptagon matching cylindrical belly profile
   POLY_PTS16[1],  POLY_PTS16[2]  = -hw * 0.90, 0
   POLY_PTS16[3],  POLY_PTS16[4]  =  hw * 0.90, 0
@@ -532,6 +540,23 @@ local function drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, deta
       vg.setStrokeColor(PSTAG.crack, 0.96); vg.setLineWidth(1.75); vg.stroke()
       if r >= 16 then
         vg.setStrokeColor(PSTAG.crackCore, 0.92); vg.setLineWidth(0.8); vg.stroke()
+      end
+    end
+
+    if segM > 0.06 then
+      local ecV = (segM < 0.34) and smoothstep((segM - 0.06) / 0.28) or clamp01(1.0 - (segM - 0.34) / 0.46)
+      if ecV > 0.02 then
+        local vs = (i % 2 == 0) and 1 or -1
+        vg.beginPath()
+        vg.moveTo(-hw * 0.28 * vs, r * 0.04)
+        vg.lineTo( hw * 0.08 * vs, r * 0.42)
+        vg.lineTo(-hw * 0.10 * vs, r * 0.80)
+        if detail and r >= 18 then
+          vg.moveTo(hw * 0.36 * vs, r * 0.06)
+          vg.lineTo(hw * 0.16 * vs, r * 0.38)
+        end
+        vg.setStrokeColor(P2.emeraldBright, ecV * 0.94); vg.setLineWidth(1.5); vg.stroke()
+        vg.setStrokeColor(P2.emeraldCore, ecV * 0.86);   vg.setLineWidth(0.7); vg.stroke()
       end
     end
   end
@@ -638,7 +663,9 @@ local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, d
       -- Stage 1 Ecdysis: golden diamond stud cracks with neon emerald energy bursting out
       local morph = m or 0
       if morph > 0.02 then
-        local ecGlow = (morph < 0.30) and smoothstep((morph - 0.02) / 0.28) or clamp01(1.0 - (morph - 0.30) / 0.45)
+        local ecGlow = (morph < 0.28) and smoothstep((morph - 0.02) / 0.26) or clamp01(1.0 - (morph - 0.28) / 0.44)
+        local peakBoost = (morph >= 0.06 and morph <= 0.46) and (1.0 + 0.18 * sin(((morph - 0.06) / 0.40) * PI)) or 1.0
+        ecGlow = min(1.0, ecGlow * peakBoost)
         if ecGlow > 0.02 then
           local gx, gy = stX * 0.92, stY * 0.92
           POLY_QUAD[1], POLY_QUAD[2] = cx, cy - gy
@@ -875,18 +902,11 @@ function M.getLanceSubmergeFade(s)
 end
 
 function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detail, bucketArr, bucketFilter, flipArr)
-  if m >= 0.94 then return end
-  local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
-  local eject = (m <= 0.26) and 0.0 or smoothstep((m - 0.26) / 0.52)
-  if eject >= 0.98 or p1A <= 0.02 then return end
-
-  local lanceAlpha = p1A * (1.0 - eject * eject)
+  if m >= 0.99 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
   local dp = clamp01(deathProg or 0)
   local baseFlip = ((flipY or 1) < 0) and -1 or 1
 
-  vg.push()
-  vg.mulAlpha(lanceAlpha)
   vg.setLineJoin("bevel")
   vg.setLineCap("butt")
 
@@ -895,10 +915,14 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detai
     local def = LANCE_DEFS[segIdx]
     local s = segs[segIdx]
     if s and def and (not bucketArr or bucketFilter == nil or bucketArr[segIdx] == bucketFilter) then
+      local segM = getEcdiseSegM(m, segIdx)
+      local p1A = (segM <= 0.30) and 1.0 or clamp01(1.0 - (segM - 0.30) / 0.54)
+      local eject = (segM <= 0.24) and 0.0 or smoothstep((segM - 0.24) / 0.56)
+      local lanceAlpha = p1A * (1.0 - eject * eject)
       local segDeath = getSegDeath(dp, segIdx)
       local subFade = M.getLanceSubmergeFade(s)
-      local effAlpha = (1.0 - segDeath) * subFade
-      if segDeath < 0.95 and effAlpha > 0.02 then
+      local effAlpha = (1.0 - segDeath) * subFade * lanceAlpha
+      if eject < 0.98 and segDeath < 0.95 and effAlpha > 0.02 then
         local flipScale = (flipArr and flipArr[segIdx]) or baseFlip
         vg.push()
         if effAlpha < 0.999 then vg.mulAlpha(effAlpha) end
@@ -915,8 +939,6 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detai
       end
     end
   end
-
-  vg.pop()
 end
 
 function M.drawPhase2BodySegment(s, i, f2A, fc, hitFlash, isExposed, flipY, detail)
@@ -942,13 +964,16 @@ function M.drawPhase2BodySegment(s, i, f2A, fc, hitFlash, isExposed, flipY, deta
 end
 
 function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail)
+  local segM = getEcdiseSegM(m, i)
+  local p1A = (segM <= 0.32) and 1.0 or clamp01(1.0 - (segM - 0.32) / 0.56)
+  if p1A <= 0.015 then return end
   local r = s.radius
   local hw = max(s.spacing * 0.66, (s.segDist or 18) * 0.72)
-  local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
-  local split = (m <= 0.22) and 0.0 or smoothstep((m - 0.22) / 0.56)
+  local split = (segM <= 0.24) and 0.0 or smoothstep((segM - 0.24) / 0.62)
   local peeling = (split > 0.01)
-  local sepY = split * (r * 0.56 + 7)
-  local peelAng = split * 0.38
+  local sepY = split * (r * 0.14)
+  local peelAng = split * 0.16
+  local shrink = 1.0 - split * 0.18
   if detail == nil then detail = not graphicsQuality.isPerformance() end
 
   vg.push()
@@ -961,12 +986,13 @@ function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail
   vg.setLineCap("butt")
 
   -- 2A. Curved dorsal ivory bone spine (drawn BEFORE saddle so base sits tucked under shell)
-  if i >= 2 and i <= 15 and split < 0.72 then
+  if i >= 2 and i <= 15 and split < 0.62 then
     if peeling then
       vg.push()
-      vg.mulAlpha(1.0 - split / 0.72)
+      vg.mulAlpha(1.0 - split / 0.62)
       vg.translate(0, -sepY)
       vg.rotate(-peelAng)
+      vg.scale(shrink, shrink)
       drawPhase1DorsalSpine(hw, r, i, hitFlash, detail)
       vg.pop()
     else
@@ -976,12 +1002,13 @@ function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail
 
   -- 2B. Subtle ventral bone spurs on segments 4, 7 & 10
   local vSpur = P1_VENTRAL_SPURS[i]
-  if vSpur and split < 0.72 then
+  if vSpur and split < 0.62 then
     if peeling then
       vg.push()
-      vg.mulAlpha(1.0 - split / 0.72)
+      vg.mulAlpha(1.0 - split / 0.62)
       vg.translate(0, sepY)
       vg.rotate(peelAng)
+      vg.scale(shrink, shrink)
       drawPhase1VentralSpur(hw, r, vSpur, hitFlash)
       vg.pop()
     else
@@ -989,15 +1016,16 @@ function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail
     end
   end
 
-  -- 2C. Cylindrical deep umber belly block (lower ~45%)
+  -- 2C. Cylindrical deep umber belly block (cracks with emerald veins before shrinking/dissolving)
   if peeling then
     vg.push()
     vg.translate(0, sepY)
     vg.rotate(peelAng)
-    drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, detail)
+    vg.scale(shrink, shrink)
+    drawPhase1VentralBelly(hw, r, i, split, segM, hitFlash, isExposed, detail)
     vg.pop()
   else
-    drawPhase1VentralBelly(hw, r, i, split, hitFlash, isExposed, detail)
+    drawPhase1VentralBelly(hw, r, i, split, segM, hitFlash, isExposed, detail)
   end
 
   -- 2D. Arched ochre-gold dorsal saddle with scalloped trim, diamond stud & wear cracks
@@ -1005,10 +1033,11 @@ function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail
     vg.push()
     vg.translate(0, -sepY)
     vg.rotate(-peelAng)
-    drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, detail)
+    vg.scale(shrink, shrink)
+    drawPhase1DorsalSaddle(hw, r, i, split, segM, hitFlash, isExposed, detail)
     vg.pop()
   else
-    drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, detail)
+    drawPhase1DorsalSaddle(hw, r, i, split, segM, hitFlash, isExposed, detail)
   end
 
   vg.pop()
@@ -1052,6 +1081,11 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
   local hasRun = false
   for i = 15, 2, -1 do
     local okLink = getSegDeath(dp, i) < 0.85 and getSegDeath(dp, i - 1) < 0.85
+    if okLink and m < 0.99 then
+      local sFA = smoothstep((getEcdiseSegM(m, i) - 0.10) / 0.36)
+      local sFB = smoothstep((getEcdiseSegM(m, i - 1) - 0.10) / 0.36)
+      okLink = (sFA > 0.12 and sFB > 0.12)
+    end
     if okLink and bucketArr and bucketFilter ~= nil then
       local ba, bb = bucketArr[i], bucketArr[i - 1]
       okLink = (((ba ~= 0) and ba or bb) == bucketFilter)
@@ -1079,9 +1113,10 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
   vg.setLineJoin("bevel")
   vg.setLineCap("butt")
   for i = 15, 2, -1 do
-    local segDeath = (not bucketArr or bucketFilter == nil or bucketArr[i] == bucketFilter) and getSegDeath(dp, i) or 1.0
+    local segF2 = (m >= 0.99) and 1.0 or smoothstep((getEcdiseSegM(m, i) - 0.10) / 0.36)
+    local segDeath = (segF2 > 0.02 and (not bucketArr or bucketFilter == nil or bucketArr[i] == bucketFilter)) and getSegDeath(dp, i) or 1.0
     if segDeath < 0.95 then
-      local fade = 1.0 - segDeath
+      local fade = (1.0 - segDeath) * segF2
       local s = segs[i]
       local persp = getAltPersp(s)
       local r = s.radius * persp
@@ -1093,8 +1128,9 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
 
       local wave = 0.68 + 0.32 * sin(fc * 0.18 + i * 0.52)
       local inten = clamp01(wave * energyAmp * (isExposed and 1.15 or 1.0))
-      local cL = max(4.2, min(hw * 0.76, r * 0.42))
-      local cW = max(2.6, r * 0.24)
+      local cSc = 0.72 + 0.28 * segF2
+      local cL = max(4.2, min(hw * 0.76, r * 0.42)) * cSc
+      local cW = max(2.6, r * 0.24) * cSc
 
       if detail and r >= 18 then
         vg.setStrokeColor(P2.emeraldMid, 0.66 * inten * fade)
@@ -1206,9 +1242,10 @@ function M.drawTail(s, m, fc, hitFlash, flipY, detail)
   local persp = getAltPersp(s)
   vg.scale(persp, (-(flipY or 1) < 0) and -persp or persp)
 
-  if m > 0.08 then
-    local f2A = smoothstep((m - 0.08) / 0.56)
-    local ext = smoothstep((m - 0.26) / 0.48)
+  local tailM = getEcdiseSegM(m, SEG_COUNT)
+  if tailM > 0.04 then
+    local f2A = smoothstep((tailM - 0.04) / 0.38)
+    local ext = smoothstep((tailM - 0.16) / 0.48)
     local sc = 0.55 + 0.45 * ext
     local emergeOpen = sin(ext * PI) * 5.2
     local pinch = sin(fc * 0.12) * 1.4 * ext - emergeOpen
@@ -1312,9 +1349,9 @@ function M.drawTail(s, m, fc, hitFlash, flipY, detail)
     vg.pop()
   end
 
-  if m < 0.92 then
-    local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.80)
-    local split = (m <= 0.22) and 0.0 or smoothstep((m - 0.22) / 0.56)
+  if tailM < 0.94 then
+    local p1A = (tailM <= 0.28) and 1.0 or clamp01(1.0 - (tailM - 0.28) / 0.56)
+    local split = (tailM <= 0.22) and 0.0 or smoothstep((tailM - 0.22) / 0.58)
     local peeling = (split > 0.01)
 
     vg.push()
@@ -1328,7 +1365,7 @@ function M.drawTail(s, m, fc, hitFlash, flipY, detail)
 
     -- 2. Terminal armored ochre/umber cup with golden front trim
     -- Ventral umber half
-    if peeling then vg.push(); vg.translate(0, split * 10); vg.rotate(split * 0.35) end
+    if peeling then vg.push(); vg.translate(0, split * 5); vg.rotate(split * 0.20) end
     POLY_PENT[1], POLY_PENT[2] = -8.0,  0.0
     POLY_PENT[3], POLY_PENT[4] =  8.0,  0.0
     POLY_PENT[5], POLY_PENT[6] =  6.5,  r * 0.76
@@ -1350,7 +1387,7 @@ function M.drawTail(s, m, fc, hitFlash, flipY, detail)
     if peeling then vg.pop() end
 
     -- Dorsal ochre-gold half
-    if peeling then vg.push(); vg.translate(0, -split * 10); vg.rotate(-split * 0.35) end
+    if peeling then vg.push(); vg.translate(0, -split * 5); vg.rotate(-split * 0.20) end
     POLY_PENT[1], POLY_PENT[2] = -8.0, -r * 0.94
     POLY_PENT[3], POLY_PENT[4] = -1.0, -r * 1.06
     POLY_PENT[5], POLY_PENT[6] =  7.5, -r * 0.76
@@ -1398,65 +1435,77 @@ end
 -- 7. Ecdysis Outward-Flung Curved Ochre Carapace Shards with Gold Trim
 -- ============================================================================
 function M.drawEcdiseShards(segs, morph, fc, deathProg, hitFlash, detail, bucketArr, bucketFilter)
-  if (deathProg or 0) > 0.01 or morph <= 0.20 or morph >= 0.90 then return end
+  if (deathProg or 0) > 0.01 or morph <= 0.08 or morph >= 0.995 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
-  local u = clamp01((morph - 0.20) / 0.70)
-  local env = sin(u * PI)
-  local burst = smoothstep(u)
 
   vg.setLineJoin("bevel")
   vg.setLineCap("butt")
 
   for k = 1, #ECDISE_SHARDS do
     local sh = ECDISE_SHARDS[k]
+    local segM = getEcdiseSegM(morph, sh.seg)
     local s = segs[sh.seg]
-    if s and not s.submerged and (not bucketArr or bucketFilter == nil or bucketArr[sh.seg] == bucketFilter) then
-      local px = s.sx + cos(sh.ang) * (sh.dist * burst + 18)
-      local py = s.sy + sin(sh.ang) * (sh.dist * 0.68 * burst) + sh.vy * burst
-      local ln = sh.len * (0.8 + 0.3 * (1 - burst))
-      local wd = sh.w * (0.8 + 0.25 * (1 - burst))
-      vg.push()
-      vg.translate(px, py)
-      vg.rotate(sh.rot * burst * 2.0 + fc * 0.02 * sh.side)
-      vg.mulAlpha(min(1, env * 1.15))
+    if s and segM > 0.20 and segM < 0.99 and not s.submerged and (not bucketArr or bucketFilter == nil or bucketArr[sh.seg] == bucketFilter) then
+      local u = clamp01((segM - 0.20) / 0.78)
+      local easeOut = 1.0 - (1.0 - u) * (1.0 - u)
+      local px = s.sx + cos(sh.ang) * (sh.dist * easeOut + 10)
+      local py = s.sy + sin(sh.ang) * (sh.dist * 0.58 * easeOut) + (sh.vy or -24) * easeOut + 42.0 * u * u
+      local env = (u < 0.12) and (u / 0.12) or ((u > 0.68) and (1.0 - smoothstep((u - 0.68) / 0.32)) or 1.0)
+      local sc = 0.96 - 0.24 * u
+      local ln = sh.len * sc
+      local wd = sh.w * sc
+      if env > 0.02 then
+        vg.push()
+        vg.translate(px, py)
+        vg.rotate(sh.rot * easeOut * 2.6 + fc * 0.03 * sh.side)
+        vg.mulAlpha(env)
 
-      -- Curved convex ochre carapace shard pentagon
-      POLY_PENT[1], POLY_PENT[2] = -ln * 0.62,  wd * 0.36
-      POLY_PENT[3], POLY_PENT[4] = -ln * 0.24, -wd * 0.68
-      POLY_PENT[5], POLY_PENT[6] =  ln * 0.34, -wd * 0.74
-      POLY_PENT[7], POLY_PENT[8] =  ln * 0.68,  wd * 0.02
-      POLY_PENT[9], POLY_PENT[10] = ln * 0.08,  wd * 0.66
-      vg.setFillColor(hitFlash and "#ffffff" or ((k % 2 == 0) and P1.mid or P1.lit))
-      tracePolyN(POLY_PENT, 10); vg.fill()
+        -- Curved convex ochre carapace shard pentagon
+        POLY_PENT[1], POLY_PENT[2] = -ln * 0.62,  wd * 0.36
+        POLY_PENT[3], POLY_PENT[4] = -ln * 0.24, -wd * 0.68
+        POLY_PENT[5], POLY_PENT[6] =  ln * 0.34, -wd * 0.74
+        POLY_PENT[7], POLY_PENT[8] =  ln * 0.68,  wd * 0.02
+        POLY_PENT[9], POLY_PENT[10] = ln * 0.08,  wd * 0.66
+        vg.setFillColor(hitFlash and "#ffffff" or ((k % 2 == 0) and P1.mid or P1.lit))
+        tracePolyN(POLY_PENT, 10); vg.fill()
 
-      if not hitFlash then
-        -- Golden scalloped trim on outer shard arc
-        vg.beginPath()
-        vg.moveTo(POLY_PENT[3], POLY_PENT[4])
-        vg.lineTo(POLY_PENT[5], POLY_PENT[6])
-        vg.lineTo(POLY_PENT[7], POLY_PENT[8])
-        if detail then
-          vg.setStrokeColor(P1.seam, 0.90); vg.setLineWidth(2.6); vg.stroke()
+        if not hitFlash then
+          -- Lower shaded bevel facet
+          POLY_TRI[1], POLY_TRI[2] = -ln * 0.62, wd * 0.36
+          POLY_TRI[3], POLY_TRI[4] =  ln * 0.68, wd * 0.02
+          POLY_TRI[5], POLY_TRI[6] =  ln * 0.08, wd * 0.66
+          vg.setFillColor(P1.shade, 0.80)
+          tracePolyN(POLY_TRI, 6); vg.fill()
+
+          -- Golden scalloped trim on outer shard arc
+          vg.beginPath()
+          vg.moveTo(POLY_PENT[3], POLY_PENT[4])
+          vg.lineTo(POLY_PENT[5], POLY_PENT[6])
+          vg.lineTo(POLY_PENT[7], POLY_PENT[8])
+          if detail then
+            vg.setStrokeColor(P1.seam, 0.90); vg.setLineWidth(2.6); vg.stroke()
+          end
+          vg.setStrokeColor(P1.trimLit); vg.setLineWidth(1.5); vg.stroke()
         end
-        vg.setStrokeColor(P1.trimLit); vg.setLineWidth(1.5); vg.stroke()
-      end
 
-      -- Crisp ink contour around shard
-      vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink); vg.setLineWidth(1.4)
-      tracePolyN(POLY_PENT, 10); vg.stroke()
+        -- Crisp ink contour around shard
+        vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink); vg.setLineWidth(1.4)
+        tracePolyN(POLY_PENT, 10); vg.stroke()
 
-      if not hitFlash then
-        -- Glowing neon emerald fracture edge on inner torn side
-        vg.beginPath()
-        vg.moveTo(POLY_PENT[7], POLY_PENT[8])
-        vg.lineTo(POLY_PENT[9], POLY_PENT[10])
-        vg.lineTo(POLY_PENT[1], POLY_PENT[2])
-        vg.setStrokeColor(P2.emeraldBright, env * 0.95); vg.setLineWidth(1.5); vg.stroke()
-        if detail then
-          vg.setStrokeColor(P2.emeraldCore, env * 0.85); vg.setLineWidth(0.75); vg.stroke()
+        if not hitFlash then
+          -- Cooling neon emerald fracture edge on inner torn side
+          local cool = 1.0 - u * 0.65
+          vg.beginPath()
+          vg.moveTo(POLY_PENT[7], POLY_PENT[8])
+          vg.lineTo(POLY_PENT[9], POLY_PENT[10])
+          vg.lineTo(POLY_PENT[1], POLY_PENT[2])
+          vg.setStrokeColor(P2.emeraldBright, env * cool * 0.95); vg.setLineWidth(1.5); vg.stroke()
+          if detail then
+            vg.setStrokeColor(P2.emeraldCore, env * cool * 0.85); vg.setLineWidth(0.75); vg.stroke()
+          end
         end
+        vg.pop()
       end
-      vg.pop()
     end
   end
 

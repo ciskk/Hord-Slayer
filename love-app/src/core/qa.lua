@@ -1147,6 +1147,8 @@ function qa.setupParityScene(scene, deps)
     boss.morphProgress = 0.55; boss.transformationProgress = 0.55
     boss.craterA.open = 0; boss.craterA.targetOpen = 0; boss.craterB.open = 0; boss.craterB.targetOpen = 0
     apophisMod.seedBodyBehindHead(boss, 34)
+    boss._ecdiseBaseCaptured = false
+    apophisMod.applyEcdiseCinematicPose(boss, 82 / 165, 0.55, 45)
     local pc = {
       boss = boss, phase = 2, titleKey = "match.phase.ecdysis",
       color = { 68/255, 240/255, 92/255 }, hex = "#44f05c",
@@ -1155,9 +1157,9 @@ function qa.setupParityScene(scene, deps)
     }
     world.phaseCinematic = pc; boss.phaseCinematic = pc
     cam.cinematic.isCinematic = true; cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 1.0
-    local z = cam.baseZoom * 1.18
-    cam.cinematic.bossZoom = z; cam.cinematic.panX = boss.x; cam.cinematic.panY = boss.y + 8
-    cam.setZoom(z); cam.followTarget(boss.x, boss.y + 8)
+    local z = cam.baseZoom * 1.10
+    cam.cinematic.bossZoom = z; cam.cinematic.panX = boss.x + 62; cam.cinematic.panY = boss.y - 12
+    cam.setZoom(z); cam.followTarget(boss.x + 62, boss.y - 12)
     barks.clear(world)
     world.grid:rebuild(world.enemies)
     world.seconds = 168; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 238
@@ -3541,6 +3543,8 @@ function qa.stepParityScript(scene, frame, deps)
         b.hp = math.floor(b.maxHp * 0.46); b.isTargetable = true; b.isSubmerged = false
         b.titleTimer = 0; b.jawOpen = 0.85; b.hoodFlare = 1.20; b.morphProgress = 0.55; b.transformationProgress = 0.55
         apophisMod.seedBodyBehindHead(b, 34)
+        b._ecdiseBaseCaptured = false
+        apophisMod.applyEcdiseCinematicPose(b, 82 / 165, 0.55, 45)
         if world.phaseCinematic then
           world.phaseCinematic.elapsed = 82; world.phaseCinematic.morphProgress = 0.55
           b.phaseCinematic = world.phaseCinematic

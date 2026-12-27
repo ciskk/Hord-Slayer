@@ -74,20 +74,24 @@ M.P2_MANDIBLE_LOBES = {
   { side =  1, rear = true,  openX =  4, openY =  27, closeX =  4, closeY =  20, openAng =  1.04, closeAng =  0.46, flareAng =  0.32, armLen = 24, w = 14.5, clawLen = 25, clawBend = -0.56, spurX = 0.44 },
 }
 
--- Deterministic Ecdysis carapace shatter splinters (flung OUTWARD into air around body)
+-- Deterministic Ecdysis carapace shatter splinters (flung OUTWARD into air along full tail->head wave)
 M.ECDISE_SHARDS = {
-  { seg = 1,  side = -1, ang = -2.45, dist = 78, len = 18, w = 7.0, rot = -2.1, vy = -28 },
-  { seg = 1,  side =  1, ang = -0.55, dist = 84, len = 16, w = 6.5, rot =  2.3, vy = -22 },
-  { seg = 2,  side = -1, ang = -2.90, dist = 92, len = 22, w = 8.0, rot = -2.8, vy = -16 },
-  { seg = 3,  side =  1, ang = -0.25, dist = 96, len = 21, w = 7.5, rot =  2.5, vy = -20 },
-  { seg = 4,  side = -1, ang =  2.85, dist = 82, len = 19, w = 7.0, rot = -1.7, vy = -10 },
-  { seg = 5,  side =  1, ang =  0.42, dist = 86, len = 17, w = 6.2, rot =  2.0, vy = -12 },
-  { seg = 6,  side = -1, ang = -2.18, dist = 74, len = 15, w = 5.8, rot = -2.4, vy = -18 },
-  { seg = 7,  side =  1, ang =  0.18, dist = 76, len = 16, w = 5.5, rot =  1.8, vy = -14 },
-  { seg = 8,  side = -1, ang =  2.62, dist = 68, len = 14, w = 5.2, rot = -1.5, vy =  -8 },
-  { seg = 9,  side =  1, ang = -0.40, dist = 70, len = 15, w = 5.4, rot =  2.2, vy = -10 },
-  { seg = 10, side = -1, ang = -2.75, dist = 62, len = 13, w = 4.8, rot = -2.0, vy =  -6 },
-  { seg = 11, side =  1, ang =  0.58, dist = 58, len = 12, w = 4.5, rot =  1.6, vy =  -8 },
+  { seg = 1,  side = -1, ang = -2.45, dist = 78, len = 18, w = 7.0, rot = -2.1, vy = -30 },
+  { seg = 1,  side =  1, ang = -0.55, dist = 84, len = 16, w = 6.5, rot =  2.3, vy = -26 },
+  { seg = 2,  side = -1, ang = -2.90, dist = 92, len = 22, w = 8.0, rot = -2.8, vy = -24 },
+  { seg = 3,  side =  1, ang = -0.25, dist = 94, len = 21, w = 7.5, rot =  2.5, vy = -28 },
+  { seg = 4,  side = -1, ang =  2.85, dist = 82, len = 19, w = 7.0, rot = -1.7, vy = -22 },
+  { seg = 5,  side =  1, ang =  0.42, dist = 86, len = 17, w = 6.2, rot =  2.0, vy = -26 },
+  { seg = 6,  side = -1, ang = -2.18, dist = 74, len = 15, w = 5.8, rot = -2.4, vy = -32 },
+  { seg = 6,  side =  1, ang = -0.92, dist = 72, len = 15, w = 5.6, rot =  2.1, vy = -30 },
+  { seg = 7,  side =  1, ang =  0.18, dist = 76, len = 16, w = 5.5, rot =  1.8, vy = -24 },
+  { seg = 8,  side = -1, ang =  2.62, dist = 68, len = 14, w = 5.2, rot = -1.5, vy = -20 },
+  { seg = 9,  side =  1, ang = -0.40, dist = 70, len = 15, w = 5.4, rot =  2.2, vy = -26 },
+  { seg = 10, side = -1, ang = -2.75, dist = 62, len = 13, w = 4.8, rot = -2.0, vy = -22 },
+  { seg = 11, side =  1, ang =  0.58, dist = 58, len = 12, w = 4.5, rot =  1.6, vy = -20 },
+  { seg = 12, side =  1, ang = -1.10, dist = 60, len = 13, w = 4.8, rot =  1.9, vy = -28 },
+  { seg = 13, side = -1, ang = -2.35, dist = 56, len = 12, w = 4.6, rot = -2.2, vy = -24 },
+  { seg = 14, side =  1, ang = -0.68, dist = 52, len = 11, w = 4.4, rot =  1.7, vy = -18 },
 }
 
 -- Asymmetric organic sandstone slabs clustered around crater edges (not evenly spaced dice!)
