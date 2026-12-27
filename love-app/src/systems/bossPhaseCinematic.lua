@@ -334,6 +334,9 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
           }
           boss.phaseCinematic = world.phaseCinematic
           boss.transformationProgress = 0
+          if boss.bossId == 5 then
+            boss.morphProgress = 0
+          end
           break
         end
       end
@@ -360,6 +363,9 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
   pc.morphProgress = morph
   boss.phaseCinematic = pc
   boss.transformationProgress = morph
+  if boss.bossId == 5 then
+    boss.morphProgress = morph
+  end
   boss.morphPhase = pc.phase
 
   -- Damping boss drift during transformation
@@ -428,6 +434,9 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
   if pc.elapsed >= pc.duration then
     boss.cinematicCompletedPhase = pc.phase
     boss.transformationProgress = 1.0
+    if boss.bossId == 5 then
+      boss.morphProgress = 1.0
+    end
     boss.phaseCinematic = nil
     world.phaseCinematic = nil
     if cam then

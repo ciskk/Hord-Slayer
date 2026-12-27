@@ -1147,6 +1147,7 @@ function M.init(e, world)
   e.maxActionTimer = 1
   e.phase = 1
   e.morphProgress = 0.0
+  e.skipMorphAnim = false
   e.jawOpen = 0.0
   e.isSubmerged = true
   e.isTargetable = false
@@ -1490,14 +1491,16 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     and st ~= "DEATH_COLLAPSE"
 
   if hpRatio < 0.50 and not e.hasTransitionedP2 and surfaced and readyForP2 then
+    local cineDone = ((e.cinematicCompletedPhase or 1) >= 2)
     e.hasTransitionedP2 = true
     e.isEnraged = true
     e.phase = 2
     e.speed = M.CONFIG.speed * 1.24
     e.actionState = "PHASE_TRANSITION"
-    local dur = ((e.cinematicCompletedPhase or 1) >= 2) and 38 or 72
+    local dur = cineDone and 18 or 72
     e.actionTimer = dur
     e.maxActionTimer = dur
+    e.skipMorphAnim = cineDone
     e.isTargetable = true
     e.isSubmerged = false
     e.isExposed = false
@@ -1506,27 +1509,36 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.quicksandMaw = nil
     e.desertCataclysm = nil
     e.isCataclysmActive = false
-    e.cataclysmCooldown = 240
+    e.cataclysmCooldown = 180
     e.craterA.targetOpen = 0
     e.craterB.targetOpen = 0
     removeSandTelegraphs(world, e)
     clearDelayedActions(e)
-    if audioMod and audioMod.play then
-      audioMod.play("shatter", 0.96, { pitch = 0.78 })
-      audioMod.play("worm_breach_roar", 0.95, { pitch = 0.92 })
+    if cineDone then
+      e.morphProgress = 1.0
+      e.transformationProgress = 1.0
+      e.jawOpen = 0.90
+      e.hoodFlare = 1.22
+    else
+      e.morphProgress = 0.0
+      e.transformationProgress = 0.0
+      if audioMod and audioMod.play then
+        audioMod.play("shatter", 0.96, { pitch = 0.78 })
+        audioMod.play("worm_breach_roar", 0.95, { pitch = 0.92 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(18) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, e.x, e.y, "#ddb474", 18)
+        combat.addHitParticles(world, e.x, e.y, "#44f05c", 14)
+      end
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = e.x, y = e.y, radius = 20, maxRadius = 260, speed = 6.2,
+          damage = floor(baseDmg * 0.35 + 0.5), knockback = 36, color = "#44f05c", colorRgb = "68, 240, 92",
+        })
+      end
+      emitLightFlash(e.x, e.y, 280, 0.26, 0.96, 0.42, 0.82, 24)
     end
-    if cam and cam.triggerShake then cam.triggerShake(18) end
-    if combat and combat.addHitParticles then
-      combat.addHitParticles(world, e.x, e.y, "#ddb474", 18)
-      combat.addHitParticles(world, e.x, e.y, "#44f05c", 14)
-    end
-    if bossHazards and bossHazards.addShockwave then
-      bossHazards.addShockwave(world, {
-        x = e.x, y = e.y, radius = 20, maxRadius = 260, speed = 6.2,
-        damage = floor(baseDmg * 0.35 + 0.5), knockback = 36, color = "#44f05c", colorRgb = "68, 240, 92",
-      })
-    end
-    emitLightFlash(e.x, e.y, 280, 0.26, 0.96, 0.42, 0.82, 24)
     syncBodyHitNodes(e)
     return
   end
@@ -1552,7 +1564,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.sensoryPulse = lerp(e.sensoryPulse or 0, spTgt, min(1.0, 0.22 * dt60))
 
   local hfTgt = 1.0
-  if st == "PHASE_TRANSITION" or st == "BILE_WINDUP" or st == "QUICKSAND_WINDUP"
+  if (st == "PHASE_TRANSITION" and not e.skipMorphAnim) or st == "BILE_WINDUP" or st == "QUICKSAND_WINDUP"
     or st == "CATACLYSM_WINDUP" or st == "CATACLYSM_BREACH_STRIKE"
     or st == "AMBUSH_BREACH" or st == "BROOD_SPAWN" then
     hfTgt = 1.22
@@ -1590,14 +1602,27 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   -- 3. Active FSM States
   if st == "PHASE_TRANSITION" then
     e.actionTimer = e.actionTimer - dt60
-    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 72)))
-    e.morphProgress = smoothstep(p)
-    e.jawOpen = lerp(0.55, 0.92, sin(p * PI))
-    solveCrawlChain(e, dt60, 28 + sin(p * PI) * 26, 0.35, 0.25, fc)
-    if cam and cam.triggerShake then cam.triggerShake(2.4) end
+    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or (e.skipMorphAnim and 18 or 72))))
+    if e.skipMorphAnim then
+      local sp = smoothstep(p)
+      e.morphProgress = 1.0
+      e.transformationProgress = 1.0
+      e.jawOpen = lerp(0.90, 0.62, sp)
+      e.hoodFlare = lerp(1.22, 1.0, sp)
+      solveCrawlChain(e, dt60, lerp(36, 20, sp), 0.28, 0.20, fc)
+    else
+      e.morphProgress = smoothstep(p)
+      e.transformationProgress = e.morphProgress
+      e.jawOpen = lerp(0.55, 0.92, sin(p * PI))
+      solveCrawlChain(e, dt60, 28 + sin(p * PI) * 26, 0.35, 0.25, fc)
+      if cam and cam.triggerShake then cam.triggerShake(2.4) end
+    end
     if e.actionTimer <= 0 then
       e.morphProgress = 1.0
+      e.transformationProgress = 1.0
+      e.skipMorphAnim = false
       e.jawOpen = 0.62
+      e.hoodFlare = 1.0
       e.cinematicCompletedPhase = max(e.cinematicCompletedPhase or 1, 2)
       e.actionState = "CHASE"
       e.skillCooldown = 22
@@ -3176,17 +3201,80 @@ function M.runUnitTest()
   stepFrames(5)
   assert(b.phase == 1 and b.hasTransitionedP2 == false, "Apophis P2 must wait for bossPhaseCinematic completion")
   -- Run full Ecdise Profana slow-mo cinematic (~165f)
+  w.bossShockwaves = {}
   assert(bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards) == true and w.phaseCinematic ~= nil,
     "bossPhaseCinematic must start for surfaced Apophis <50% HP")
   local sawMidMorph = false
   for _ = 1, 180 do
     local pcAct = bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards)
-    if (b.transformationProgress or 0) > 0.2 and (b.transformationProgress or 0) < 0.9 then sawMidMorph = true end
+    if (b.transformationProgress or 0) > 0.2 and (b.transformationProgress or 0) < 0.9
+      and (b.morphProgress or 0) > 0.2 and (b.morphProgress or 0) < 0.9 then
+      sawMidMorph = true
+    end
     if not pcAct then break end
   end
-  assert(sawMidMorph and b.cinematicCompletedPhase == 2 and w.phaseCinematic == nil, "Ecdise Profana cinematic must advance morph and finalize")
-  stepFrames(50)
+  assert(sawMidMorph and b.cinematicCompletedPhase == 2 and w.phaseCinematic == nil and b.phaseCinematic == nil,
+    "Ecdise Profana cinematic must advance morph/transformationProgress and finalize")
+  assert(b.morphProgress == 1.0 and b.transformationProgress == 1.0,
+    "Ecdise Profana cinematic must finalize morphProgress and transformationProgress at 1.0")
+  assert(#w.bossShockwaves == 1,
+    "Ecdise Profana cinematic must emit exactly 1 climax shockwave (got " .. tostring(#w.bossShockwaves) .. ")")
+
+  w.bossShockwaves = {}
+  local p2Sfx = {}
+  local p2AudioSpy = { play = function(name) p2Sfx[#p2Sfx + 1] = name end }
+  local exitedToChaseAt = nil
+  for pf = 1, 50 do
+    M.update(w, p, b, 1.0, combat, bossHazards, p2AudioSpy, mockCam)
+    bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+    if pf == 1 then
+      assert(b.actionState == "PHASE_TRANSITION" and b.skipMorphAnim == true
+        and b.actionTimer == 18 and b.maxActionTimer == 18 and b.cataclysmCooldown == 180,
+        string.format("Post-cine P2 transition mismatch (state=%s skip=%s timer=%s max=%s catCd=%s)",
+          tostring(b.actionState), tostring(b.skipMorphAnim), tostring(b.actionTimer), tostring(b.maxActionTimer), tostring(b.cataclysmCooldown)))
+      assert(#w.bossShockwaves == 0, "Post-cine P2 transition must NOT emit a second shockwave")
+    end
+    assert((b.morphProgress or 0) >= 0.99 and (b.transformationProgress or 0) >= 0.99,
+      string.format("Post-cine morph reverted at frame %d (m=%.3f t=%.3f)", pf, b.morphProgress or -1, b.transformationProgress or -1))
+    if pf <= 19 then
+      assert(#w.bossShockwaves == 0, "Post-cine P2 transition emitted unexpected shockwave at frame " .. pf)
+      for si = 1, #p2Sfx do
+        assert(p2Sfx[si] ~= "shatter", "Post-cine P2 transition must NOT replay shatter SFX at frame " .. pf)
+      end
+    end
+    if exitedToChaseAt == nil and b.actionState == "CHASE" then
+      exitedToChaseAt = pf
+      assert(b.skipMorphAnim == false, "skipMorphAnim must clear on exiting PHASE_TRANSITION")
+    end
+  end
+  assert(exitedToChaseAt == 19,
+    "Post-cine PHASE_TRANSITION must exit to CHASE at frame 19 (got " .. tostring(exitedToChaseAt) .. ")")
   assert(b.phase == 2 and b.hasTransitionedP2 == true and b.isEnraged == true and b.morphProgress >= 0.99, "P2 Ecdise transition failed")
+
+  -- Fallback without cinematic (cineDone == false): full 72f morph 0 -> 1 + shockwave
+  do
+    local origHasSeq = bossPhaseCinematic.hasSequence
+    local okFb, errFb = pcall(function()
+      bossPhaseCinematic.hasSequence = function() return false end
+      resetCluster()
+      b.hp = floor(b.maxHp * 0.42); b.hasTransitionedP2 = false; b.phase = 1
+      b.morphProgress = 0; b.transformationProgress = 0; b.cinematicCompletedPhase = 1
+      b.skipMorphAnim = false; w.bossShockwaves = {}
+      M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+      assert(b.actionState == "PHASE_TRANSITION" and b.skipMorphAnim == false and b.actionTimer == 72,
+        "Fallback P2 transition must start 72f morph without skipMorphAnim")
+      assert(#w.bossShockwaves == 1,
+        "Fallback P2 transition must emit 1 shockwave (got " .. tostring(#w.bossShockwaves) .. ")")
+      stepFrames(36)
+      assert(b.morphProgress > 0.35 and b.morphProgress < 0.65,
+        "Fallback P2 morph mid-progress out of range: " .. tostring(b.morphProgress))
+      stepFrames(37)
+      assert(b.actionState == "CHASE" and b.morphProgress == 1.0 and b.skipMorphAnim == false,
+        "Fallback P2 transition must finish in CHASE at morphProgress=1.0")
+    end)
+    bossPhaseCinematic.hasSequence = origHasSeq
+    assert(okFb, errFb)
+  end
 
   -- Attack 1 P2: deterministic chain count (2 @ >=25% HP, 3 @ <25% HP), r=94px (vs 86px P1), miss -> 150f STAGGERED_EXPOSED
   b.phase = 1; b.hasTransitionedP2 = false; b.actionState = "CHASE"; p.x, p.y = 220, 0; w.bossTelegraphs = {}
