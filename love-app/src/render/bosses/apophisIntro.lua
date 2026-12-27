@@ -76,7 +76,7 @@ local CRATER_SLOT = {
   x = 0, y = 0, rx = 78, ry = 31, pocketBot = 200,
   lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0},
 }
-local INTRO_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
+local INTRO_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0 }
 local COIL_OPTS = { x = 0, y = 0, facing = 1, phase = 0 }
 local INTRO_CTX = { jawOpen = 0, fc = 0, faceSign = 1 }
 

@@ -1212,8 +1212,8 @@ function M.init(e, world)
   e.deathDustAcc = 0
   e.sensoryPulse = 0
   e.hoodFlare = 1.0
-  e.eyeLookX = 0.35
-  e.eyeLookY = 0.0
+  e.eyeLookX = 0
+  e.eyeLookY = 0
   e.bileDripAcc = 0
   e.lastUsedSkill = nil
   e.consecutiveSubmerged = 0
@@ -1580,7 +1580,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local isP2 = (e.phase == 2)
   local slowMult = ((e.slowTimer or 0) > 0) and 0.65 or 1.0
 
-  -- Reactive anatomy signals: P1 seismic pores, P2 inflatable hood & 6-eye hero tracking
+  -- Reactive anatomy signals: P1 seismic pores & P2 inflatable collar/hood
   local spTgt = 0.12
   if st == "LEAP_WINDUP" or st == "COIL_DASH_WINDUP" or st == "COIL_DASH_PIVOT"
     or st == "BILE_WINDUP" or st == "QUICKSAND_WINDUP" or st == "BREACH_WINDUP"
@@ -1604,22 +1604,6 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     hfTgt = 0.94
   end
   e.hoodFlare = lerp(e.hoodFlare or 1.0, hfTgt, min(1.0, 0.18 * dt60))
-
-  local headSeg = e.segments and e.segments[1]
-  local hx = (headSeg and headSeg.sx) or e.x
-  local hy = (headSeg and headSeg.sy) or e.y
-  local hAng = (headSeg and headSeg.angle) or e.angle or 0
-  local wdx, wdy = tgtX - hx, tgtY - hy
-  local wLen = sqrt(wdx * wdx + wdy * wdy)
-  if wLen > 1 then
-    wdx, wdy = wdx / wLen, wdy / wLen
-    local caH, saH = cos(hAng), sin(hAng)
-    local lxH = wdx * caH + wdy * saH
-    local lyH = -wdx * saH + wdy * caH
-    if (e.facing == -1) then lyH = -lyH end
-    e.eyeLookX = max(-1, min(1, lxH))
-    e.eyeLookY = max(-1, min(1, lyH))
-  end
 
   -- Tick peripheral sandstorm ring whenever Desert Cataclysm is active
   if e.desertCataclysm and e.desertCataclysm.active then
@@ -3700,7 +3684,7 @@ function M.runUnitTest()
   assert(abs((slowBeforeFe - b.slowTimer) - 1.0) < 1e-4, "fieldEffects must decrement Apophis slowTimer by 1.0/frame")
   b.slowTimer = 0
 
-  -- 8C. Phase 8C: Reactive anatomy (sensoryPulse, hoodFlare, eyeLook) + discrete F2 CHASE bile drip
+  -- 8C. Phase 8C: Reactive anatomy (sensoryPulse, hoodFlare) + discrete F2 CHASE bile drip
   resetCluster(); b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false; b.sensoryPulse = 0
   startAttack(w, p, b, "LEAP_WINDUP", bossHazards, nil)
   b.actionState = "LEAP_WINDUP"; b.actionTimer = 28; b.maxActionTimer = 28
@@ -3710,9 +3694,10 @@ function M.runUnitTest()
   b.hoodFlare = 1.0; b.actionState = "BILE_WINDUP"; b.actionTimer = 24; b.maxActionTimer = 24; p.x, p.y = 180, 120
   stepFrames(10)
   assert((b.hoodFlare or 1.0) > 1.12, "P2 BILE_WINDUP must flare cobra hood (got " .. tostring(b.hoodFlare) .. ")")
-  assert(b.eyeLookX == b.eyeLookX and b.eyeLookY == b.eyeLookY and abs(b.eyeLookX) <= 1 and abs(b.eyeLookY) <= 1, "eyeLook must be finite in [-1,1]")
+  assert(b.eyeLookX == 0 and b.eyeLookY == 0, "legacy eyeLookX/Y defaults must remain 0 without dead per-frame updates")
   b.actionState = "CHASE"; b.skillCooldown = 9999; b.bileDripAcc = 0; w.particles = {}
   stepFrames(25)
+  assert((b.sensoryPulse or 0) < 0.35, "CHASE must relax sensoryPulse back toward 0.12 (got " .. tostring(b.sensoryPulse) .. ")")
   assert((b.hoodFlare or 1.0) < 1.05, "P2 CHASE must relax hoodFlare back toward 1.0 (got " .. tostring(b.hoodFlare) .. ")")
   assert(#w.particles >= 1, "P2 CHASE must emit discrete bile drip particle")
 

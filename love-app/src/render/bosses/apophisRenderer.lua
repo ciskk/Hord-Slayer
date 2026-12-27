@@ -762,22 +762,73 @@ end
 -- ============================================================================
 -- 4. Dynamic Ground Shadows (Separated cleanly by segment height z!)
 -- ============================================================================
+local G_SH_X   = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local G_SH_Y   = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local G_SH_RX  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local G_SH_RY  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local G_SH_A   = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local G_SH_ANG = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+local G_SH_VIS = { false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false }
+local G_SH_DEG = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+
 function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg)
+  if not segs or #segs < SEG_COUNT then return end
   local shR, shG, shB, shA = PSAND.shadowRgb[1], PSAND.shadowRgb[2], PSAND.shadowRgb[3], PSAND.shadowRgb[4]
   local dp = clamp01(deathProg or 0)
+  local detail = not graphicsQuality.isPerformance()
+  local ellSegs = detail and 14 or 10
+  local anyVisible = false
   for i = 1, SEG_COUNT do
+    G_SH_DEG[i] = 0
     local segDeath = getSegDeath(dp, i)
-    if segDeath < 0.95 then
-      local s = segs[i]
-      local z = s.z or 0
-      if showSubmerged or (not s.submerged and z >= -8) then
-        local elev = max(0, z)
-        local heightFade = max(0.28, 1.0 - elev / 220) * (1.0 - segDeath)
-        local sc = max(0.62, 1.0 - elev / 340)
-        local r = (s.radius or 24) * sc
-        vg.setFillColor(shR, shG, shB, shA * heightFade)
-        vg.fillEllipse(s.x + elev * 0.56 + 6, s.y + elev * 0.24 + (s.radius or 24) * 0.28, r * 1.20, r * 0.52, tiltFromAngle(s.angle, 0.14), 14)
+    local s = segs[i]
+    local z = s.z or 0
+    if segDeath < 0.95 and (showSubmerged or (not s.submerged and z >= -8)) then
+      local elev = max(0, z)
+      local heightFade = max(0.42, 1.0 - elev / 340) * (1.0 - segDeath)
+      local sc = max(0.62, 1.0 - elev / 340)
+      local r = (s.radius or 24) * sc
+      G_SH_X[i] = s.x + elev * 0.50 + 6
+      G_SH_Y[i] = s.y + elev * 0.18 + (s.radius or 24) * 0.26
+      G_SH_RX[i] = r * 1.10
+      G_SH_RY[i] = r * 0.48
+      G_SH_A[i] = heightFade
+      G_SH_ANG[i] = tiltFromAngle(s.angle, 0.14)
+      G_SH_VIS[i] = true
+      anyVisible = true
+    else
+      G_SH_VIS[i] = false
+    end
+  end
+  if not anyVisible then return end
+
+  for i = SEG_COUNT, 2, -1 do
+    if G_SH_VIS[i] and G_SH_VIS[i - 1] then
+      local x0, y0, rx0, ry0 = G_SH_X[i], G_SH_Y[i], G_SH_RX[i], G_SH_RY[i]
+      local x1, y1, rx1, ry1 = G_SH_X[i - 1], G_SH_Y[i - 1], G_SH_RX[i - 1], G_SH_RY[i - 1]
+      local dx, dy = x1 - x0, y1 - y0
+      local dlen = sqrt(dx * dx + dy * dy)
+      if dlen > 0.5 then
+        local px, py = -dy / dlen, dx / dlen
+        vg.setFillColor(shR, shG, shB, shA * min(G_SH_A[i], G_SH_A[i - 1]) * 0.84)
+        fillTrailQuad(
+          x0 + px * rx0, y0 + py * ry0,
+          x1 + px * rx1, y1 + py * ry1,
+          x1 - px * rx1, y1 - py * ry1,
+          x0 - px * rx0, y0 - py * ry0
+        )
+        G_SH_DEG[i] = G_SH_DEG[i] + 1
+        G_SH_DEG[i - 1] = G_SH_DEG[i - 1] + 1
       end
+    end
+  end
+
+  for i = SEG_COUNT, 1, -1 do
+    if G_SH_VIS[i] then
+      local deg = G_SH_DEG[i]
+      local ellMult = (deg == 0) and 0.86 or ((deg == 1) and 0.56 or 0.22)
+      vg.setFillColor(shR, shG, shB, shA * G_SH_A[i] * ellMult)
+      vg.fillEllipse(G_SH_X[i], G_SH_Y[i], G_SH_RX[i], G_SH_RY[i], G_SH_ANG[i], ellSegs)
     end
   end
 end
@@ -785,8 +836,8 @@ end
 -- ============================================================================
 -- 5. Complete Worm Body Pass (Tail -> Head overlap + Continuous Core Sleeve)
 -- ============================================================================
-local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
-local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
+local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0 }
+local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0 }
 local POSE_OPTS = { x = 0, y = 0, facing = 1, phase = 0, scale = 1.0 }
 local DRAW_CTX = {
   segs = nil, m = 0, jawOpen = 0, fc = 0,
@@ -1014,6 +1065,7 @@ local SIL_RX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 local SIL_RY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 local SIL_A  = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 local SIL_VIS = { false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false }
+local SIL_DEG = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 local SIL_QUAD = { 0, 0, 0, 0, 0, 0, 0, 0 }
 
 function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
@@ -1036,18 +1088,19 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
   local anyVisible = false
 
   for i = 1, SEG_COUNT do
+    SIL_DEG[i] = 0
     local segDeath = getSegDeath(dp, i)
     local s = segs[i]
     local z = s.z or 0
     if segDeath < 0.95 and (not s.submerged) and z >= -6 then
       local elev = max(0, z)
-      local sc = max(0.56, 1.0 - elev / 280)
+      local sc = max(0.62, 1.0 - elev / 340)
       local rx = (s.radius or 24) * sc
-      SIL_GX[i] = s.x + elev * sk * 0.72
-      SIL_GY[i] = s.y + elev * fy * 0.72 + (s.radius or 24) * 0.25
+      SIL_GX[i] = s.x + elev * sk * 0.56
+      SIL_GY[i] = s.y + elev * fy * 0.56 + (s.radius or 24) * 0.25
       SIL_RX[i] = rx
       SIL_RY[i] = rx * ryMult
-      SIL_A[i]  = max(0.36, 1.0 - elev / 250) * mAlpha * (1.0 - segDeath)
+      SIL_A[i]  = max(0.46, 1.0 - elev / 340) * mAlpha * (1.0 - segDeath)
       SIL_VIS[i] = true
       anyVisible = true
     else
@@ -1070,15 +1123,19 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
         SIL_QUAD[3], SIL_QUAD[4] = x1 + px * r1, y1 + py * ry1
         SIL_QUAD[5], SIL_QUAD[6] = x1 - px * r1, y1 - py * ry1
         SIL_QUAD[7], SIL_QUAD[8] = x0 - px * r0, y0 - py * ry0
-        lg.setColor(1, 1, 1, min(a0, a1) * 0.72)
+        lg.setColor(1, 1, 1, min(a0, a1) * 0.88)
         lg.polygon("fill", SIL_QUAD)
+        SIL_DEG[i] = SIL_DEG[i] + 1
+        SIL_DEG[i - 1] = SIL_DEG[i - 1] + 1
       end
     end
   end
 
   for i = SEG_COUNT, 1, -1 do
     if SIL_VIS[i] then
-      lg.setColor(1, 1, 1, SIL_A[i] * 0.78)
+      local deg = SIL_DEG[i]
+      local ellMult = (deg == 0) and 0.88 or ((deg == 1) and 0.74 or 0.44)
+      lg.setColor(1, 1, 1, SIL_A[i] * ellMult)
       lg.ellipse("fill", SIL_GX[i], SIL_GY[i], SIL_RX[i] * 1.10, SIL_RY[i], 14)
     end
   end
@@ -1314,8 +1371,6 @@ function M.draw(e, frameCount, world)
     hFlare = max(hFlare, 1.0 + 0.22 * sin(clamp01(m) * PI))
   end
   DRAW_BODY_OPTS.hoodFlare = hFlare
-  DRAW_BODY_OPTS.eyeLookX = (e.eyeLookX ~= nil) and e.eyeLookX or 0.35
-  DRAW_BODY_OPTS.eyeLookY = (e.eyeLookY ~= nil) and e.eyeLookY or 0.0
   DRAW_CTX.segs = segs
   DRAW_CTX.m = m
   DRAW_CTX.jawOpen = jawOpen
@@ -1652,6 +1707,7 @@ function M.runZeroGcUnitTest()
       eLeap.morphProgress = (f % 2 == 0) and 0.0 or 1.0
       eLeap.hitFlash = (f % 7 == 0) and 5 or 0
       M.draw(eLeap, f, nil)
+      M.drawShadowMapSilhouettes(eLeap, 0.88, 0.30, 1.0)
       eLeap.actionState = "DUNE_LEAP"
       M.drawHeroUnderArchMarker(eLeap, mockPlayer, f)
       eLeap.actionState = nil
@@ -1704,6 +1760,18 @@ function M.runZeroGcUnitTest()
     lg.setCanvas({ testC, stencil = true })
     lg.clear(0, 0, 0, 1)
     vg.reset()
+
+    -- Fase 14: smoke check continuous ground shadow ribbon + isolated segment (zero triangulation)
+    triCalls = 0
+    love.math.triangulate = triHook
+    M.drawGroundShadows(segsLeap, 0.0, false, 0.0)
+    local segsIso = clonePose("coil_s", { x = 256, y = 128, facing = 1, phase = 0.0 })
+    for i = 2, SEG_COUNT do segsIso[i].submerged = true; segsIso[i].z = -24 end
+    M.drawGroundShadows(segsIso, 0.0, false, 0.0)
+    M.drawShadowMapSilhouettes(eLeap, 0.88, 0.30, 1.0)
+    love.math.triangulate = origTri
+    assert(triCalls == 0, "drawGroundShadows smoke check triggered triangulate " .. tostring(triCalls) .. " times")
+
     vg.push()
     vg.translate(256, 128)
     vg.setAlpha(0.85)
@@ -1749,6 +1817,7 @@ function M.runZeroGcUnitTest()
         eLeap.jawOpen = 0.0
         eLeap.hitFlash = (f % 35 == 0) and 5 or 0
         M.draw(eLeap, f, nil)
+        M.drawShadowMapSilhouettes(eLeap, 0.88, 0.30, 1.0)
       else
         local u = (f - 451) / 149
         eP2.facing = (f % 2 == 0) and 1 or -1

@@ -34,7 +34,7 @@ local getAltPersp = mats.getAltPersp
 local P2_MANDIBLE_LOBES = mats.P2_MANDIBLE_LOBES
 
 -- Pre-allocated anatomy tables (zero per-frame allocations)
-local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, eyeLookX = 0.35, eyeLookY = 0.0 }
+local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0 }
 
 -- Pre-allocated Phase 1 cervical spikes (drawn behind the dark bronze neck band)
 local P1_NECK_SPIKES = {

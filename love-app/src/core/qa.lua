@@ -1045,16 +1045,6 @@ function qa.setupParityScene(scene, deps)
     boss.craterA = { x = boss.x, y = boss.y + 42, rx = 76, ry = 30, open = 1.0, targetOpen = 1.0 }
     boss.craterB = { x = boss.x, y = boss.y + 42, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0 }
     apophisRenderer.buildPoseChain(boss.segments, "breach_upright", { x = boss.x, y = boss.y - 26, facing = -1, phase = 0.25 })
-    do
-      local hs = boss.segments and boss.segments[1]
-      local dxE = p.x - ((hs and hs.sx) or boss.x)
-      local dyE = p.y - ((hs and hs.sy) or boss.y)
-      local dE = math.max(1, math.sqrt(dxE * dxE + dyE * dyE))
-      local angE = (hs and hs.angle) or math.pi
-      local caE, saE = math.cos(angE), math.sin(angE)
-      boss.eyeLookX = math.max(-1, math.min(1, (dxE * caE + dyE * saE) / dE))
-      boss.eyeLookY = math.max(-1, math.min(1, -(-dxE * saE + dyE * caE) / dE))
-    end
     bossHazards.addTelegraph(world, {
       type = "SAND_BOIL_BREACH", x = -72, y = 104, radius = 94,
       timer = 12, maxTimer = 38, lockFraction = 0.52, locked = true,
@@ -3477,16 +3467,6 @@ function qa.stepParityScript(scene, frame, deps)
         b.craterA.x = b.x; b.craterA.y = b.y + 42; b.craterA.rx = 76; b.craterA.ry = 30; b.craterA.open = 1.0; b.craterA.targetOpen = 1.0
         b.craterB.open = 0.0; b.craterB.targetOpen = 0.0
         apophisRenderer.buildPoseChain(b.segments, "breach_upright", { x = b.x, y = b.y - 26, facing = -1, phase = 0.25 })
-        do
-          local hs = b.segments and b.segments[1]
-          local dxE = (p and p.x or -82) - ((hs and hs.sx) or b.x)
-          local dyE = (p and p.y or 74) - ((hs and hs.sy) or b.y)
-          local dE = math.max(1, math.sqrt(dxE * dxE + dyE * dyE))
-          local angE = (hs and hs.angle) or math.pi
-          local caE, saE = math.cos(angE), math.sin(angE)
-          b.eyeLookX = math.max(-1, math.min(1, (dxE * caE + dyE * saE) / dE))
-          b.eyeLookY = math.max(-1, math.min(1, -(-dxE * saE + dyE * caE) / dE))
-        end
       end
       for _, tel in ipairs(world.bossTelegraphs or {}) do
         if tel.type == "SAND_BOIL_BREACH" then tel.timer = 12; tel.locked = true; tel.radius = 94 end
