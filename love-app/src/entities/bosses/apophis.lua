@@ -645,6 +645,7 @@ function M.cleanupEntities(world, e, combat)
   e.quicksandMaw = nil
   e.desertCataclysm = nil
   e.isCataclysmActive = false
+  e.cataclysmBoltTimer = 0
   clearDelayedActions(e)
   clearCrestTrail(e)
   removeSandTelegraphs(world, e)
@@ -706,6 +707,20 @@ local function spawnBroodJuveniles(world, player, e, combat, audioMod)
     if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.74, { pitch = 1.20 }) end
   end
   return spawned
+end
+
+local function triggerCataclysmBreachBolt(e, bx, by, audioMod, cam)
+  e.cataclysmBoltTimer = 14
+  e.cataclysmBoltMax = 14
+  e.cataclysmBoltX = bx or e.x
+  e.cataclysmBoltY = by or e.y
+  e.cataclysmBoltSeed = (e.cataclysmBoltSeed or 0) + 1
+  emitLightFlash(e.cataclysmBoltX, e.cataclysmBoltY, 260, 0.26, 0.96, 0.42, 0.85, 16)
+  if cam and cam.triggerShake then cam.triggerShake(6.5) end
+  if audioMod and audioMod.play then
+    audioMod.play("charge", 0.72, { pitch = 1.18 })
+    audioMod.play("altar_stone_thud", 0.52, { pitch = 1.32 })
+  end
 end
 
 local function tickDesertCataclysm(world, player, e, dt60, baseDmg, stealthed, combat, bossHazards, audioMod, cam)
@@ -1204,6 +1219,7 @@ function M.init(e, world)
   e.quicksandMaw = nil
   e.desertCataclysm = nil
   e.isCataclysmActive = false
+  e.cataclysmBoltTimer = 0
   e.lastSeenPlayerX = ex
   e.lastSeenPlayerY = ey
   e.deathTimer = 0
@@ -1675,6 +1691,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   -- Tick peripheral sandstorm ring whenever Desert Cataclysm is active
   if e.desertCataclysm and e.desertCataclysm.active then
     tickDesertCataclysm(world, player, e, dt60, baseDmg, stealthed, combat, bossHazards, audioMod, cam)
+  end
+  if (e.cataclysmBoltTimer or 0) > 0 then
+    e.cataclysmBoltTimer = max(0, e.cataclysmBoltTimer - dt60)
   end
 
   -- Sync crater open/close transitions every tick
@@ -2487,6 +2506,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
         damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
       })
+      if stealthed then triggerCataclysmBreachBolt(e, bx, by, audioMod, cam) end
     end
 
   elseif st == "CATACLYSM_BREACH_WINDUP" then
@@ -2517,7 +2537,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.activeBreachTel.x, e.activeBreachTel.y = e.breachX, e.breachY
         e.activeBreachTel.locked = true
       end
-      if audioMod and audioMod.play then audioMod.play("charge", 0.68, { pitch = 1.15 }) end
+      triggerCataclysmBreachBolt(e, e.breachX, e.breachY, audioMod, cam)
     end
     if e.actionTimer <= 0 then
       e.activeBreachTel = nil
@@ -2625,6 +2645,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
           damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
         })
+        if stealthed then triggerCataclysmBreachBolt(e, bx, by, audioMod, cam) end
       else
         local sdx, sdy = e.x - cx, e.y - cy
         local sDist = sqrt(sdx * sdx + sdy * sdy)
@@ -2737,6 +2758,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.x, e.y = e.leapLandX, e.leapLandY
       e.desertCataclysm = nil
       e.isCataclysmActive = false
+      e.cataclysmBoltTimer = 0
       enterStateLeapExit(e, "STAGGERED_EXPOSED", 210)
     end
 
@@ -3691,11 +3713,17 @@ function M.runUnitTest()
     "DESERT_CATACLYSM must start with r=400 and long cooldown")
   local sawCatLeapShadow, sawCatLeapExit, sawCatStagger, catBileSeen, catBileCount = false, false, false, {}, 0
   local catDiveEntries, catDiveAllSub, sawCatReposition = 0, 0, false
+  local lastBoltSeed, catBoltCount = b.cataclysmBoltSeed or 0, 0
   local prevCatSt, prevCatSX, prevCatSY = b.actionState, nil, nil
   for _ = 1, 440 do
     M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
     bossHazards.update(w, p, 1.0, combat, nil, mockCam)
     assert(not hasNaN(b), "NaN during DESERT_CATACLYSM in state " .. tostring(b.actionState))
+    if (b.cataclysmBoltSeed or 0) > lastBoltSeed then
+      assert((b.cataclysmBoltTimer or 0) >= 13, "CATACLYSM breach bolt must spawn with timer >= 13")
+      catBoltCount = catBoltCount + 1
+      lastBoltSeed = b.cataclysmBoltSeed or 0
+    end
     for i = 1, #w.bossProjectiles do
       local bp = w.bossProjectiles[i]
       if bp and bp.type == "BILE_SHARD" and not catBileSeen[bp] then
@@ -3743,6 +3771,8 @@ function M.runUnitTest()
   end
   assert(catDiveEntries == 3 and catDiveAllSub == 3,
     string.format("DESERT_CATACLYSM must execute 3 full CATACLYSM_DIVE (got %d/%d)", catDiveEntries, catDiveAllSub))
+  assert(catBoltCount == 3 and (b.cataclysmBoltTimer or 0) == 0,
+    string.format("DESERT_CATACLYSM must trigger 3 breach bolts and clear timer at end (bolts=%d, timer=%s)", catBoltCount, tostring(b.cataclysmBoltTimer)))
   assert(catBileCount >= 9, "DESERT_CATACLYSM 3 breaches must emit 3x3=9 BILE_SHARD (got " .. tostring(catBileCount) .. ")")
   assert(sawCatLeapShadow, "CATACLYSM_LEAP must cast dynamic shadow")
   assert(sawCatLeapExit, "CATACLYSM_LEAP must transition through LEAP_EXIT")

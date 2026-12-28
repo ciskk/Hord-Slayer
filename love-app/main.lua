@@ -10588,6 +10588,13 @@ function love.draw()
     if world and (world.freezeTimer or 0) > 0 then
       postfx.drawFreezeOverlay(w, h, math_min(1, world.freezeTimer / 30), tFrame / 60)
     end
+    if world and world.currentBoss and not world.currentBoss.dead and world.currentBoss.isCataclysmActive then
+      local cat = world.currentBoss.desertCataclysm
+      local catA = (cat and cat.active) and (cat.alpha or 1) or 0
+      local bT = world.currentBoss.cataclysmBoltTimer or 0
+      local bFrac = (bT > 0) and (bT / math_max(1, world.currentBoss.cataclysmBoltMax or 14)) or 0
+      postfx.drawSandstormOverlay(w, h, catA, bFrac)
+    end
     postfx.drawVignette(w, h, 1.0)
     if world and world.isGameOver then
       postfx.drawBloodFilter(w, h, gameOverModal.getOverlayAlpha(), tFrame / 60)

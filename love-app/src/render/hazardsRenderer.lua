@@ -110,13 +110,34 @@ local QUICKSAND_FUNNEL_STOPS = vg.compileStops({
   { 1.0, "rgba(189, 141, 79, 0)" },
 })
 local CATACLYSM_STORM_STOPS = vg.compileStops({
-  { 0.0, "rgba(232, 197, 136, 0)" },
-  { 0.62, "rgba(130, 86, 40, 0)" },
-  { 0.78, "rgba(168, 122, 66, 0.26)" },
-  { 0.89, "rgba(86, 52, 24, 0.52)" },
-  { 0.96, "rgba(52, 28, 12, 0.34)" },
-  { 1.0, "rgba(36, 18, 8, 0)" },
+  { 0.00, "rgba(140, 97, 53, 0)" },
+  { 0.29, "rgba(140, 97, 53, 0)" },
+  { 0.34, "rgba(140, 97, 53, 0.06)" },
+  { 0.37, "rgba(168, 122, 66, 0.34)" },
+  { 0.43, "rgba(54, 29, 13, 0.64)" },
+  { 0.61, "rgba(34, 18, 8, 0.78)" },
+  { 1.00, "rgba(22, 11, 5, 0.86)" },
 })
+local CATACLYSM_GUST_COS = cos(-0.26)
+local CATACLYSM_GUST_SIN = sin(-0.26)
+local CATACLYSM_GUSTS = {
+  { lane = -0.84, speed = 0.029, phase = 0.04, len = 148, thick = 2.4, emerald = false, alpha = 0.26 },
+  { lane = -0.68, speed = 0.036, phase = 0.51, len = 118, thick = 1.6, emerald = true,  alpha = 0.24 },
+  { lane = -0.54, speed = 0.025, phase = 0.23, len = 172, thick = 2.6, emerald = false, alpha = 0.30 },
+  { lane = -0.40, speed = 0.033, phase = 0.78, len = 132, thick = 1.8, emerald = false, alpha = 0.22 },
+  { lane = -0.26, speed = 0.040, phase = 0.14, len = 112, thick = 1.5, emerald = false, alpha = 0.20 },
+  { lane = -0.12, speed = 0.027, phase = 0.63, len = 164, thick = 2.2, emerald = false, alpha = 0.28 },
+  { lane =  0.02, speed = 0.035, phase = 0.37, len = 128, thick = 1.6, emerald = true,  alpha = 0.22 },
+  { lane =  0.16, speed = 0.026, phase = 0.86, len = 168, thick = 2.5, emerald = false, alpha = 0.32 },
+  { lane =  0.30, speed = 0.038, phase = 0.19, len = 120, thick = 1.7, emerald = false, alpha = 0.24 },
+  { lane =  0.44, speed = 0.031, phase = 0.68, len = 152, thick = 2.3, emerald = false, alpha = 0.28 },
+  { lane =  0.58, speed = 0.042, phase = 0.09, len = 116, thick = 1.5, emerald = true,  alpha = 0.25 },
+  { lane =  0.72, speed = 0.028, phase = 0.46, len = 160, thick = 2.6, emerald = false, alpha = 0.34 },
+  { lane =  0.84, speed = 0.034, phase = 0.91, len = 136, thick = 1.9, emerald = false, alpha = 0.22 },
+  { lane = -0.04, speed = 0.032, phase = 0.56, len = 142, thick = 1.8, emerald = false, alpha = 0.19 },
+}
+local BOLT_X = { 0, 0, 0, 0, 0, 0 }
+local BOLT_Y = { 0, 0, 0, 0, 0, 0 }
 local DASH_SAND_RING = { 7, 5 }
 local DASH_QUICKSAND_RING = { 10, 7 }
 
@@ -1775,81 +1796,234 @@ local function drawApophisDesertCataclysm(boss, cat, fc, projAlpha)
   if not cat or not cat.active then return end
   local cx, cy = cat.cx or 0, cat.cy or 0
   local r = cat.radius or 400
-  local safeR = max(10, r - 16)
+  local safeR = max(10, r - 14)
   local alpha = min(1, max(0, cat.alpha or 1)) * projAlpha
   if alpha <= 0.01 then return end
   local phase = cat.stormPhase or (fc * 0.045)
+  local simpleEffects = graphicsQuality.isPerformance()
+  local ringSegs = simpleEffects and 32 or 48
 
   vg.reset()
   vg.push()
   vg.setAlpha(alpha)
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
 
-  -- 1. Peripheral dust storm annular wall
-  useRadGrad(cx, cy, r * 0.58, cx, cy, r + 62, CATACLYSM_STORM_STOPS)
-  vg.fillEllipse(cx, cy, r + 62, r + 62, 0, 48)
+  -- 1. Dense peripheral storm darkening outside safe radius (r..r+420)
+  useRadGrad(cx, cy, r * 0.40, cx, cy, r + 420, CATACLYSM_STORM_STOPS)
+  vg.fillEllipse(cx, cy, r + 420, r + 420, 0, ringSegs)
   vg.setFillGradient(nil)
 
-  -- 2. Sweeping organic sandstorm wind ribbons (layered outer dark dust + ochre/acid streaks)
-  for layer = 0, 1 do
-    local count = (layer == 0) and 10 or 8
-    local spd = (layer == 0) and 0.82 or 1.25
-    for b = 0, count - 1 do
-      local a0 = phase * spd + b * (TAU / count) + layer * 0.42
-      local rOff = r + (layer == 0 and 14 or -2) + (b % 3) * 11
-      local span = (layer == 0) and 0.72 or 0.48
-      vg.beginPath()
-      for step = 0, 8 do
-        local u = step / 8
-        local a = a0 + u * span
-        local rr = rOff + sin(u * PI) * (layer == 0 and 16 or 10) + (u - 0.5) * 8
-        local px = cx + cos(a) * rr
-        local py = cy + sin(a) * rr
-        if step == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
-      end
-      if layer == 0 then
-        vg.setStrokeColor("#2c180c", 0.44)
-        vg.setLineWidth(14.0)
-        vg.stroke()
-        vg.setStrokeColor("#8c6135", 0.46)
-        vg.setLineWidth(6.5)
-        vg.stroke()
-      else
-        vg.setStrokeColor("#241208", 0.42)
-        vg.setLineWidth(4.0)
-        vg.stroke()
-        vg.setStrokeColor((b % 2 == 0) and "#e8c588" or "#bd8d4f", 0.70)
-        vg.setLineWidth(2.0)
-        vg.stroke()
-        if b % 2 == 0 then
-          vg.setStrokeColor("#44f05c", 0.48)
-          vg.setLineWidth(1.1)
-          vg.stroke()
+  -- 2. Three counter-rotating dust storm wall layers
+  -- Layer 0: Outer dark sand wall (clockwise)
+  local c0 = simpleEffects and 7 or 12
+  for b = 0, c0 - 1 do
+    local a0 = phase * 0.72 + b * (TAU / c0)
+    local rOff = r + 22 + (b % 3) * 18
+    local span = 0.82
+    vg.beginPath()
+    for step = 0, 7 do
+      local u = step / 7
+      local a = a0 + u * span
+      local rr = rOff + sin(u * PI) * 14
+      local px = cx + cos(a) * rr
+      local py = cy + sin(a) * rr
+      if step == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+    end
+    vg.setStrokeColor("#221208", 0.58)
+    vg.setLineWidth(22.0)
+    vg.stroke()
+    vg.setStrokeColor("#3b2010", 0.48)
+    vg.setLineWidth(11.0)
+    vg.stroke()
+  end
+
+  -- Layer 1: Mid ochre swirling ribbons (counter-clockwise)
+  local c1 = simpleEffects and 6 or 11
+  for b = 0, c1 - 1 do
+    local a0 = -phase * 1.18 + b * (TAU / c1) + 0.34
+    local rOff = r + 4 + (b % 3) * 12
+    local span = 0.60
+    vg.beginPath()
+    for step = 0, 6 do
+      local u = step / 6
+      local a = a0 + u * span
+      local rr = rOff + sin(u * PI) * 10 + (u - 0.5) * 6
+      local px = cx + cos(a) * rr
+      local py = cy + sin(a) * rr
+      if step == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+    end
+    vg.setStrokeColor("#221208", 0.42)
+    vg.setLineWidth(6.0)
+    vg.stroke()
+    vg.setStrokeColor((b % 2 == 0) and "#bd8d4f" or "#8c6135", 0.72)
+    vg.setLineWidth(3.6)
+    vg.stroke()
+    if b % 2 == 0 then
+      vg.setStrokeColor("#e8c588", 0.54)
+      vg.setLineWidth(1.6)
+      vg.stroke()
+    end
+  end
+
+  -- Layer 2: Inner fast electric emerald threads (clockwise)
+  local c2 = simpleEffects and 5 or 9
+  for b = 0, c2 - 1 do
+    local a0 = phase * 1.75 + b * (TAU / c2) + 0.18
+    local rOff = r - 2 + (b % 3) * 9
+    local span = 0.44
+    vg.beginPath()
+    for step = 0, 6 do
+      local u = step / 6
+      local a = a0 + u * span
+      local rr = rOff + sin(u * PI) * 8
+      local px = cx + cos(a) * rr
+      local py = cy + sin(a) * rr
+      if step == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+    end
+    vg.setStrokeColor("#0d3d18", 0.42)
+    vg.setLineWidth(3.0)
+    vg.stroke()
+    vg.setStrokeColor("#44f05c", 0.72)
+    vg.setLineWidth(1.6)
+    vg.stroke()
+    if b % 2 == 0 then
+      vg.setStrokeColor("#c8ffcb", 0.58)
+      vg.setLineWidth(0.7)
+      vg.stroke()
+    end
+  end
+
+  -- 3. Crisp readable safe-zone rim (r - 14)
+  vg.setStrokeColor("#1a0d06", 0.56)
+  vg.setLineWidth(3.4)
+  strokeCleanEllipse(cx, cy, safeR, safeR, ringSegs)
+  vg.setStrokeColor("#e8c588", 0.76)
+  vg.setLineWidth(1.6)
+  strokeCleanEllipse(cx, cy, safeR, safeR, ringSegs)
+
+  -- 4. Tangent-stretched sandstorm debris particles
+  local pCount = simpleEffects and 8 or 18
+  for k = 1, pCount do
+    local dir = (k % 2 == 0) and 1 or -1
+    local a = dir * phase * (1.2 + (k % 3) * 0.22) + k * (TAU / pCount)
+    local pr = r - 6 + (k % 4) * 16 + sin(fc * 0.08 + k) * 5
+    local px = cx + cos(a) * pr
+    local py = cy + sin(a) * pr
+    vg.setFillColor((k % 4 == 0) and "#44f05c" or ((k % 2 == 0) and "#f0d5a0" or "#bd8d4f"), 0.84)
+    vg.fillEllipse(px, py, (k % 3 == 0) and 4.6 or 3.6, (k % 3 == 0) and 1.8 or 1.4, a + PI * 0.5, 6)
+  end
+
+  vg.pop()
+  vg.reset()
+end
+
+local function drawApophisCataclysmAirFX(boss, cat, fc, projAlpha)
+  local hasCat = (cat and cat.active)
+  local boltT = boss and (boss.cataclysmBoltTimer or 0) or 0
+  if not hasCat and boltT <= 0 then return end
+  local simpleEffects = graphicsQuality.isPerformance()
+
+  vg.reset()
+  vg.push()
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+
+  -- 1. High-speed diagonal dust curtains sweeping inside the cataclysm storm
+  if hasCat then
+    local stormAlpha = min(1, max(0, cat.alpha or 1)) * projAlpha
+    if stormAlpha > 0.01 then
+      local cx, cy = cat.cx or 0, cat.cy or 0
+      local r = cat.radius or 400
+      local gCos, gSin = CATACLYSM_GUST_COS, CATACLYSM_GUST_SIN
+      local pX, pY = -gSin, gCos
+      local gustCount = simpleEffects and 6 or #CATACLYSM_GUSTS
+      for i = 1, gustCount do
+        local g = CATACLYSM_GUSTS[i]
+        local u = ((fc * g.speed + g.phase) % 1)
+        local fade = sin(u * PI)
+        local a = g.alpha * fade * stormAlpha
+        if a > 0.01 then
+          local along = (u * 2 - 1) * (r * 1.04)
+          local lat = g.lane * r * 0.86
+          local mx = cx + gCos * along + pX * lat
+          local my = cy + gSin * along + pY * lat
+          local hLen = g.len * 0.5
+          local x0, y0 = mx - gCos * hLen, my - gSin * hLen
+          local x1, y1 = mx + gCos * hLen, my + gSin * hLen
+          if g.emerald then
+            vg.setStrokeColor("#44f05c", a)
+          else
+            vg.setStrokeColor((i % 2 == 0) and "#e8c588" or "#bd8d4f", a)
+          end
+          vg.setLineWidth(g.thick)
+          vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
+          if not simpleEffects and (i % 3 == 1) then
+            vg.setStrokeColor(g.emerald and "#c8ffcb" or "#fff4d6", a * 0.55)
+            vg.setLineWidth(0.85)
+            vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
+          end
         end
       end
     end
   end
 
-  -- 3. Atmospheric inner safe-zone contour (soft translucent ring — zero railroad dashes!)
-  vg.setStrokeColor("#241208", 0.34)
-  vg.setLineWidth(2.8)
-  strokeCleanEllipse(cx, cy, safeR, safeR, 48)
-  vg.setStrokeColor("#e8c588", 0.52)
-  vg.setLineWidth(1.4)
-  strokeCleanEllipse(cx, cy, safeR, safeR, 48)
+  -- 2. Fractal emerald lightning bolt announcing locked SAND_BOIL_BREACH
+  if boltT > 0.01 then
+    local bMax = max(1, boss.cataclysmBoltMax or 14)
+    local bLife = min(1, max(0, boltT / bMax))
+    local bAlpha = (bLife ^ 0.65) * projAlpha
+    local tx = boss.cataclysmBoltX or boss.breachX or boss.x or 0
+    local ty = boss.cataclysmBoltY or boss.breachY or boss.y or 0
+    local seed = boss.cataclysmBoltSeed or 1
+    local topX = tx + ((seed % 2 == 0) and 38 or -38)
+    local topY = ty - 390
+    local flick = floor(fc * 0.5)
 
-  -- 4. Subtle emerald tension shimmer at storm wall edge
-  vg.setStrokeColor("#44f05c", 0.34 + 0.14 * sin(fc * 0.12))
-  vg.setLineWidth(1.3)
-  strokeCleanEllipse(cx, cy, r + 18, r + 18, 48)
+    for k = 1, 6 do
+      local u = (k - 1) / 5
+      local jitter = (k == 1 or k == 6) and 0 or (sin(seed * 7.3 + k * 2.4 + flick * 1.9) * (24 * sin(u * PI)))
+      BOLT_X[k] = topX + (tx - topX) * u + jitter
+      BOLT_Y[k] = topY + (ty - topY) * u
+    end
 
-  -- 5. Fourteen swept storm sand particles
-  for k = 1, 14 do
-    local a = phase * (1.25 + (k % 3) * 0.18) + k * (TAU / 14)
-    local pr = r - 10 + (k % 4) * 14 + sin(fc * 0.08 + k) * 5
-    local px = cx + cos(a) * pr
-    local py = cy + sin(a) * pr
-    vg.setFillColor((k % 4 == 0) and "#44f05c" or ((k % 2 == 0) and "#f0d5a0" or "#bd8d4f"), 0.84)
-    vg.fillCircle(px, py, (k % 3 == 0) and 2.8 or 1.9, 6)
+    -- Short secondary fork off node 3 (~58px)
+    local fx0, fy0 = BOLT_X[3], BOLT_Y[3]
+    local fSide = (seed % 2 == 0) and -1 or 1
+    local fx1, fy1 = fx0 + fSide * 26, fy0 + 28
+    local fx2, fy2 = fx0 + fSide * 48, fy0 + 58
+
+    -- Three crisp passes (contained outer green -> neon emerald -> mint core)
+    for pass = 1, 3 do
+      if pass == 1 then
+        vg.setStrokeColor("#18a836", 0.30 * bAlpha)
+        vg.setLineWidth(10.5 * (0.45 + 0.55 * bLife))
+      elseif pass == 2 then
+        vg.setStrokeColor("#44f05c", 0.94 * bAlpha)
+        vg.setLineWidth(4.2 * (0.50 + 0.50 * bLife))
+      else
+        vg.setStrokeColor("#e6ffe8", 0.98 * bAlpha)
+        vg.setLineWidth(1.7)
+      end
+      vg.beginPath()
+      vg.moveTo(BOLT_X[1], BOLT_Y[1])
+      for k = 2, 6 do vg.lineTo(BOLT_X[k], BOLT_Y[k]) end
+      vg.stroke()
+
+      vg.setLineWidth((pass == 1) and 5.2 or ((pass == 2) and 2.3 or 0.95))
+      vg.beginPath()
+      vg.moveTo(fx0, fy0); vg.lineTo(fx1, fy1); vg.lineTo(fx2, fy2)
+      vg.stroke()
+    end
+
+    -- Ground strike ring & contact glow at breach center
+    local impRx = 18 + (1 - bLife) * 62
+    local impRy = impRx * 0.52
+    vg.setStrokeColor("#44f05c", 0.72 * bAlpha)
+    vg.setLineWidth(2.4 * bLife + 0.8)
+    strokeCleanEllipse(tx, ty, impRx, impRy, 24)
+    vg.setFillColor("#c8ffcb", 0.55 * bAlpha)
+    vg.fillEllipse(tx, ty, 26 * bLife + 4, 13 * bLife + 2, 0, 14)
   end
 
   vg.pop()
@@ -2259,6 +2433,11 @@ function M.drawProjectiles(world, frameCount, playerRef)
   local lg = love.graphics
   local fc = frameCount or 0
   local t = fc * 0.12
+
+  local ab = world.currentBoss
+  if ab and ab.bossId == 5 and not ab.dead and ((ab.desertCataclysm and ab.desertCataclysm.active) or (ab.cataclysmBoltTimer or 0) > 0) then
+    drawApophisCataclysmAirFX(ab, ab.desertCataclysm, fc, projAlpha)
+  end
 
   -- Boss 1 VAMPIRE_TELEPORT: Organic translucent black mist + 32 directed small black bats flying origin -> destination
   local tels = world.bossTelegraphs or {}

@@ -1,6 +1,22 @@
 -- Post-Processing Pipeline (Stasis Blur, Permanent Vignette, Blood Heartbeat Filter, Freeze Overlay, Victory Fade)
 local graphicsQuality = require("src.core.graphicsQuality")
+local vg = require("src.render.vg")
 local postfx = {}
+
+local CATACLYSM_VIG_STOPS = vg.compileStops({
+  { 0.00, "rgba(18, 12, 6, 0)" },
+  { 0.48, "rgba(42, 24, 10, 0)" },
+  { 0.74, "rgba(74, 46, 18, 0.42)" },
+  { 0.90, "rgba(38, 48, 22, 0.76)" },
+  { 1.00, "rgba(18, 26, 12, 0.96)" },
+})
+local cataclysmVigGrad = {
+  type = 2, x0 = 0, y0 = 0, r0 = 0, x1 = 0, y1 = 0, r1 = 1.38,
+  stopCount = CATACLYSM_VIG_STOPS.stopCount,
+  stops = CATACLYSM_VIG_STOPS.stops,
+  colors = CATACLYSM_VIG_STOPS.colors,
+  stopsId = CATACLYSM_VIG_STOPS.stopsId,
+}
 
 local shaders = {
   blur = nil,
@@ -229,6 +245,31 @@ function postfx.drawStasisDimFallback(w, h, presetName)
   love.graphics.setBlendMode("alpha", "alphamultiply")
   love.graphics.setColor(4 / 255, 6 / 255, 14 / 255, 0.32)
   love.graphics.rectangle("fill", 0, 0, w, h)
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
+function postfx.drawSandstormOverlay(w, h, stormAlpha, boltFrac)
+  local sa = math.max(0, math.min(1, stormAlpha or 0))
+  local bf = math.max(0, math.min(1, boltFrac or 0))
+  if sa <= 0.005 and bf <= 0.005 then return end
+  vg.reset()
+  vg.push()
+  if sa > 0.005 then
+    vg.push()
+    vg.setAlpha(0.24 * sa)
+    vg.translate(w * 0.5, h * 0.5)
+    vg.scale(math.max(1, w * 0.5), math.max(1, h * 0.5))
+    vg.setFillGradient(cataclysmVigGrad)
+    vg.fillRect(-1, -1, 2, 2)
+    vg.setFillGradient(nil)
+    vg.pop()
+  end
+  if bf > 0.01 then
+    vg.setFillColor(0.38, 0.98, 0.54, (bf * bf) * 0.14)
+    vg.fillRect(0, 0, w, h)
+  end
+  vg.pop()
+  vg.reset()
   love.graphics.setColor(1, 1, 1, 1)
 end
 

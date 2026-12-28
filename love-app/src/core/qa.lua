@@ -1042,6 +1042,8 @@ function qa.setupParityScene(scene, deps)
       active = true, cx = 0, cy = 84, radius = 400,
       alpha = 1.0, stormPhase = 0.8, tickTimer = 0, isPhase2 = true,
     }
+    boss.cataclysmBoltTimer = 11; boss.cataclysmBoltMax = 14
+    boss.cataclysmBoltX = -72; boss.cataclysmBoltY = 104; boss.cataclysmBoltSeed = 3
     boss.craterA = { x = boss.x, y = boss.y + 42, rx = 76, ry = 30, open = 1.0, targetOpen = 1.0 }
     boss.craterB = { x = boss.x, y = boss.y + 42, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0 }
     apophisRenderer.buildPoseChain(boss.segments, "breach_upright", { x = boss.x, y = boss.y - 26, facing = -1, phase = 0.25 })
@@ -3466,6 +3468,8 @@ function qa.stepParityScript(scene, frame, deps)
           active = true, cx = 0, cy = 84, radius = 400,
           alpha = 1.0, stormPhase = 0.8 + frame * 0.03, tickTimer = 0, isPhase2 = true,
         }
+        b.cataclysmBoltTimer = 11; b.cataclysmBoltMax = 14
+        b.cataclysmBoltX = -72; b.cataclysmBoltY = 104; b.cataclysmBoltSeed = 3
         b.craterA.x = b.x; b.craterA.y = b.y + 42; b.craterA.rx = 76; b.craterA.ry = 30; b.craterA.open = 1.0; b.craterA.targetOpen = 1.0
         b.craterB.open = 0.0; b.craterB.targetOpen = 0.0
         apophisRenderer.buildPoseChain(b.segments, "breach_upright", { x = b.x, y = b.y - 26, facing = -1, phase = 0.25 })
@@ -4009,6 +4013,17 @@ do
       pickupsRenderer.drawOverlayFX(simW, overlayFont)
       vg.reset()
       pcam.popWorldTransform()
+
+      if boss and not boss.dead and boss.isCataclysmActive then
+        local pfxMod = package.loaded["src.render.postfx"]
+        if pfxMod and pfxMod.drawSandstormOverlay then
+          local cat = boss.desertCataclysm
+          local catA = (cat and cat.active) and (cat.alpha or 1) or 0
+          local bT = boss.cataclysmBoltTimer or 0
+          local bFrac = (bT > 0) and (bT / max(1, boss.cataclysmBoltMax or 14)) or 0
+          pfxMod.drawSandstormOverlay(pw, ph, catA, bFrac)
+        end
+      end
 
       -- Pass 4: Phase cinematic overlay when active
       if simW.phaseCinematic then

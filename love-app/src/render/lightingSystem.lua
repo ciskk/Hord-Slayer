@@ -830,6 +830,29 @@ local function collectLights(world, player, cam, fc)
           pushLight(qm.x, qm.y, 220 * bp, 0.98, 0.72, 0.30, 0.36)
         end
       end
+      if boss.desertCataclysm and boss.desertCataclysm.active then
+        local cat = boss.desertCataclysm
+        local cr = cat.radius or 400
+        local cAlpha = clamp01(cat.alpha or 1)
+        local cPhase = cat.stormPhase or (fc * 0.045)
+        for ci = 0, 1 do
+          if count >= budget then break end
+          local ca = cPhase * 1.15 + ci * PI
+          local pulse = 0.20 + 0.10 * sin(fc * 0.14 + ci * 2.1)
+          pushLight((cat.cx or 0) + cos(ca) * cr, (cat.cy or 0) + sin(ca) * cr, 230, 0.26, 0.96, 0.42, pulse * cAlpha)
+        end
+      end
+      if (boss.cataclysmBoltTimer or 0) > 0 then
+        local bf = clamp01(boss.cataclysmBoltTimer / max(1, boss.cataclysmBoltMax or 14))
+        local bx = boss.cataclysmBoltX or boss.breachX or boss.x
+        local by = boss.cataclysmBoltY or boss.breachY or boss.y
+        if count < budget then
+          pushLight(bx, by, 280 * (0.75 + 0.25 * bf), 0.26, 0.96, 0.42, 0.72 * bf)
+        end
+        if count < budget then
+          pushLight(bx, by - 140, 190, 0.30, 0.96, 0.46, 0.42 * bf)
+        end
+      end
     end
   end
 
@@ -1287,6 +1310,25 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
     postfx.endWorldCaptureAndDraw(640, 360, nil)
     playerMod.player.orbitals, playerMod.player.auraLvl = prevOrb, prevAura
     w5.currentBoss.segments = nil
+
+    -- Fase 20: Cataclysm breach bolt adds +2 transient emerald lights
+    playerMod.player.orbitals = 0; playerMod.player.auraLvl = 0
+    w5.currentBoss.cataclysmBoltTimer = 0
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for SANDWORM bolt baseline")
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 94) == true, "Bolt baseline lighting pass must execute")
+    local baseBoltLights = lastLightCount
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+    w5.currentBoss.cataclysmBoltTimer = 14; w5.currentBoss.cataclysmBoltMax = 14
+    w5.currentBoss.cataclysmBoltX = 40; w5.currentBoss.cataclysmBoltY = 0
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for SANDWORM bolt active")
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 94) == true, "Bolt active lighting pass must execute")
+    assert(lastLightCount == baseBoltLights + 2,
+      string.format("Expected +%d bolt lights, got %d vs base %d", 2, lastLightCount, baseBoltLights))
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+    w5.currentBoss.cataclysmBoltTimer = 0
+    playerMod.player.orbitals, playerMod.player.auraLvl = prevOrb, prevAura
 
     w5.currentBoss.actionState = "SUBTERRANEAN"; w5.currentBoss.isSubmerged = true
     lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
