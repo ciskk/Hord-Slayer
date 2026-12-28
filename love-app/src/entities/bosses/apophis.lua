@@ -603,6 +603,120 @@ local function applyDivePose(e, diveX, diveY, diveProg)
   end
 end
 
+-- Exposes deterministic parabolic leap progression helper (C1 continuous, hits z<=12 at p~0.84, ends at 1.04)
+function M.evalLeapProg(p)
+  local cp = clamp01(p or 0)
+  if cp <= 0.82 then
+    return cp * 1.17
+  end
+  local t = clamp01((cp - 0.82) / 0.18)
+  local rem = max(0, 1.0 - t)
+  return 0.9594 + 0.0806 * (1.0 - rem ^ 2.6)
+end
+
+-- Preparatory gather + snout dive windup pose before DUNE_LEAP (zero-GC, attached on M)
+function M.applyLeapWindupPose(e, wp, fc)
+  local segs = e and e.segments
+  if not segs or #segs < SEG_COUNT then return end
+  if not e._poseSnapX then
+    e._poseSnapX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseSnapY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseSnapZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  end
+  local snapX, snapY, snapZ = e._poseSnapX, e._poseSnapY, e._poseSnapZ
+  if not e._leapWindupSnapCaptured then
+    for i = 1, SEG_COUNT do
+      local s = segs[i]
+      snapX[i] = s.x or 0
+      snapY[i] = s.y or 0
+      snapZ[i] = s.z or 0
+    end
+    e._leapWindupAnchorX = e.x or 0
+    e._leapWindupAnchorY = e.y or 0
+    e._leapWindupSnapCaptured = true
+  end
+
+  local cp = clamp01(wp or 0)
+  local anchorX = e._leapWindupAnchorX or e.x or 0
+  local anchorY = e._leapWindupAnchorY or e.y or 0
+  local leapAng = e.angle or 0
+  if e.leapLandX ~= nil and e.leapLandY ~= nil then
+    local ldx = e.leapLandX - anchorX
+    local ldy = e.leapLandY - anchorY
+    if ldx * ldx + ldy * ldy > 1.0 then
+      leapAng = atan2(ldy, ldx)
+    end
+  end
+  e.angle = leapAng
+  e.facing = (cos(leapAng) >= 0) and 1 or -1
+
+  local fwdX, fwdY = cos(leapAng), sin(leapAng)
+  local perpX, perpY = -fwdY, fwdX
+  local wSign = (e.leapCurveSide == -1) and -1 or 1
+  local poseBlend = smoothstep(clamp01(cp / 0.25))
+  local gather = smoothstep(clamp01(cp / 0.58))
+  local dip = smoothstep(clamp01((cp - 0.58) / 0.42))
+
+  local fwdOff = lerp(-12 * gather, 2.0, dip)
+  local headX = anchorX + fwdX * fwdOff
+  local headY = anchorY + fwdY * fwdOff
+  local headZ = lerp(lerp(20, 34, gather), 2.5, dip)
+  local tfc = fc or 0
+
+  local s1 = segs[1]
+  local vib1 = (cp >= 0.64) and (sin(tfc * 1.45 + 1.1) * 1.4 * dip) or 0
+  s1.x = lerp(snapX[1], headX + perpX * vib1, poseBlend)
+  s1.y = lerp(snapY[1], headY + perpY * vib1, poseBlend)
+  s1.z = lerp(snapZ[1], headZ, poseBlend)
+  s1.radius = SEG_RADII[1] or 37
+  s1.spacing = SEG_SPACINGS[1] or 21
+  s1.submerged = false
+
+  local spacingMult = lerp(lerp(1.0, 0.84, gather), 0.88, dip)
+  local latAmp = lerp(10, 24, gather) * lerp(1.0, 0.65, dip)
+  local longDist = 0
+  for i = 2, SEG_COUNT do
+    local s = segs[i]
+    local sp = SEG_SPACINGS[i - 1] or 18
+    longDist = longDist + sp * ((i <= 13) and spacingMult or 0.94)
+    local env = (i <= 13) and clamp01((i - 1) / 3) or clamp01((SEG_COUNT - i) / 3)
+    local sWave = sin(((i - 1) / 11) * PI * 1.65)
+    local vib = (cp >= 0.64 and i <= 6) and (sin(tfc * 1.45 + i * 1.1) * 1.4 * dip) or 0
+    local lat = wSign * latAmp * env * sWave + vib
+    local tx = headX - fwdX * longDist + perpX * lat
+    local ty = headY - fwdY * longDist + perpY * lat
+    local tz
+    if i <= 5 then
+      local u = 1 - (i - 1) / 5
+      local uArc = (i - 1) / 5
+      tz = lerp(headZ * (u ^ 1.4), 22 * sin(uArc * PI), dip)
+    elseif i <= 13 then
+      tz = lerp(0, 6.0 * sin(((i - 5) / 8) * PI), gather * (1 - dip * 0.5))
+    else
+      tz = 0
+    end
+    s.x = lerp(snapX[i], tx, poseBlend)
+    s.y = lerp(snapY[i], ty, poseBlend)
+    if i >= 14 and cp >= 0.25 then
+      s.z = 0
+    else
+      s.z = lerp(snapZ[i], tz, poseBlend)
+    end
+    s.radius = SEG_RADII[i] or 16
+    s.spacing = SEG_SPACINGS[i] or 18
+    s.submerged = false
+  end
+
+  renderer.BODY_PARTS.recomputeProjectedChain(segs)
+  for i = 1, SEG_COUNT do
+    segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
+  e.x = segs[1].x
+  e.y = segs[1].y
+  e.prevHeadX = e.x
+  e.prevHeadY = e.y
+end
+
 -- Exposes deterministic parabolic leap chain helper (shared with QA scenes)
 function M.applyLeapArcPose(e, startX, startY, landX, landY, leapProg, zMax)
   local segs = e.segments
@@ -1678,6 +1792,8 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
     e.leapCurveSide = (abs(ldx) >= 18) and ((ldx >= 0) and 1 or -1) or ((e.facing == -1) and -1 or 1)
     e.leapLanded = false
     e.leapPuddleIdx = 0
+    e._leapWindupSnapCaptured = false
+    e._leapWindupTremorBeat = 0
     M.resetCraterState(e.craterA, e.leapStartX, e.leapStartY + 18, 68, 28, 0.0, 0.0, 0.0, 0, 0)
     M.resetCraterState(e.craterB, e.leapLandX, e.leapLandY + 18, 70, 29, 0.0, 0.0, 0.0, 0, 0)
     e.isTargetable = true
@@ -3153,13 +3269,35 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isSubmerged = false
     e.jawOpen = 0.0
     local wp = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 28)))
-    solveCrawlChain(e, dt60, lerp(16, 48, wp), 0.12, 0.22, fc)
+    M.applyLeapWindupPose(e, wp, fc)
+    if e.actionTimer > 0 and e.actionTimer <= 10 then
+      local tremorT = clamp01((10 - e.actionTimer) / 10)
+      if e.craterA then
+        e.craterA.open = 0.0
+        e.craterA.targetOpen = 0.0
+        e.craterA.pitRx = 0.0
+        e.craterA.pitRy = 0.0
+        local tSlump = lerp(14, 38, tremorT) + sin(fc * 1.15) * 2.5 * tremorT
+        e.craterA.slumpRx = max(e.craterA.slumpRx or 0, tSlump)
+        e.craterA.slumpRy = e.craterA.slumpRx * 0.44
+        e.craterA.collapseVel = max(e.craterA.collapseVel or 0, 0.30 + 0.55 * tremorT)
+      end
+      if combat and combat.addHitParticles then
+        local beat = (e.actionTimer <= 4) and 2 or 1
+        if (e._leapWindupTremorBeat or 0) < beat then
+          e._leapWindupTremorBeat = beat
+          combat.addHitParticles(world, e.leapStartX or e.x, (e.leapStartY or e.y) + 14, "#e8c588", 6)
+        end
+      end
+    end
     if e.actionTimer <= 0 then
+      e._leapWindupSnapCaptured = false
       M.resetCraterState(
         e.craterA, e.leapStartX, e.leapStartY + 18, 68, 28,
-        max(e.craterA.open or 0, 0.45), 1.0, 1.0,
-        max(e.craterA.pitRx or 0, 28), max(e.craterA.slumpRx or 0, 44)
+        max(e.craterA.open or 0, 0.50), 1.0, 1.0,
+        max(e.craterA.pitRx or 0, 34), max(e.craterA.slumpRx or 0, 52)
       )
+      M.resetCraterState(e.craterB, e.leapLandX, e.leapLandY + 18, 70, 29, 0.0, 0.0, 0.0, 0, 0)
       e.actionState = "DUNE_LEAP"
       e.actionTimer = isP2 and 46 or 52
       e.maxActionTimer = e.actionTimer
@@ -3176,12 +3314,25 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     e.isSubmerged = false
     e.jawOpen = 0.0
-    local leapProg = lerp(0.0, 1.04, p)
+    local leapProg = M.evalLeapProg(p)
     M.applyLeapArcPose(e, e.leapStartX, e.leapStartY, e.leapLandX, e.leapLandY, leapProg, 140)
 
-    if p >= 0.44 and e.craterB.targetOpen < 0.5 then
+    local headZ = (e.segments and e.segments[1] and e.segments[1].z) or 999
+    if p >= 0.80 and headZ <= 12 and e.craterB and (e.craterB.targetOpen or 0) < 0.5 then
       e.craterB.targetOpen = 1.0
-      e.craterB.open = max(e.craterB.open or 0, 0.20)
+      e.craterB.open = max(e.craterB.open or 0, 0.55)
+      e.craterB.burstEnergy = 1.0
+      e.craterB.pitRx = max(e.craterB.pitRx or 0, 28)
+      e.craterB.pitRy = e.craterB.pitRx * 0.42
+      e.craterB.slumpRx = max(e.craterB.slumpRx or 0, 46)
+      e.craterB.slumpRy = e.craterB.slumpRx * 0.44
+      if cam and cam.triggerShake then cam.triggerShake(8) end
+      if combat and combat.addHitParticles then
+        local bx, by = e.leapLandX or e.x, (e.leapLandY or e.y) + 12
+        combat.addHitParticles(world, bx, by, "#e8c588", 12)
+        combat.addHitParticles(world, bx, by, "#6e4724", 6)
+        if isP2 then combat.addHitParticles(world, bx, by, "#44f05c", 6) end
+      end
     end
     if p >= 0.65 then
       e.craterA.targetOpen = 0.0
@@ -3205,7 +3356,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     -- Single impact trigger at p >= 0.88
     if p >= 0.88 and not e.leapLanded then
       e.leapLanded = true
-      if e.craterB then e.craterB.burstEnergy = 1.0 end
+      if e.craterB then
+        e.craterB.targetOpen = 1.0
+        e.craterB.open = max(e.craterB.open or 0, 0.75)
+        e.craterB.burstEnergy = 1.0
+      end
       e.activeLeapTel = nil
       removeSandTelegraphs(world, e, "SAND_LEAP_LAND")
       local lx, ly = e.leapLandX, e.leapLandY
@@ -4366,13 +4521,26 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     e.isSubmerged = false
     e.jawOpen = 0.0
-    M.applyLeapArcPose(e, e.leapStartX, e.leapStartY, e.leapLandX, e.leapLandY, lerp(0.0, 1.04, p), 152)
+    M.applyLeapArcPose(e, e.leapStartX, e.leapStartY, e.leapLandX, e.leapLandY, M.evalLeapProg(p), 152)
     if p < 0.22 and e.craterA and (e.craterA.targetOpen or 0) >= 0.99 then
       e.craterA.open = max(e.craterA.open or 0, lerp(0.10, 1.0, p / 0.22))
     end
-    if p >= 0.44 and e.craterB.targetOpen < 0.5 then
+    local headZ = (e.segments and e.segments[1] and e.segments[1].z) or 999
+    if p >= 0.80 and headZ <= 12 and e.craterB and (e.craterB.targetOpen or 0) < 0.5 then
       e.craterB.targetOpen = 1.0
-      e.craterB.open = max(e.craterB.open or 0, 0.25)
+      e.craterB.open = max(e.craterB.open or 0, 0.55)
+      e.craterB.burstEnergy = 1.0
+      e.craterB.pitRx = max(e.craterB.pitRx or 0, 28)
+      e.craterB.pitRy = e.craterB.pitRx * 0.42
+      e.craterB.slumpRx = max(e.craterB.slumpRx or 0, 46)
+      e.craterB.slumpRy = e.craterB.slumpRx * 0.44
+      if cam and cam.triggerShake then cam.triggerShake(8) end
+      if combat and combat.addHitParticles then
+        local bx, by = e.leapLandX or e.x, (e.leapLandY or e.y) + 12
+        combat.addHitParticles(world, bx, by, "#e8c588", 12)
+        combat.addHitParticles(world, bx, by, "#6e4724", 6)
+        combat.addHitParticles(world, bx, by, "#44f05c", 6)
+      end
     end
     if p >= 0.65 then e.craterA.targetOpen = 0.0 end
 
@@ -4388,7 +4556,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
     if p >= 0.88 and not e.leapLanded then
       e.leapLanded = true
-      if e.craterB then e.craterB.burstEnergy = 1.0 end
+      if e.craterB then
+        e.craterB.targetOpen = 1.0
+        e.craterB.open = max(e.craterB.open or 0, 0.75)
+        e.craterB.burstEnergy = 1.0
+      end
       e.activeLeapTel = nil
       removeSandTelegraphs(world, e, "SAND_LEAP_LAND")
       local lx, ly = e.leapLandX, e.leapLandY
@@ -4813,13 +4985,22 @@ function M.runUnitTest()
   resetCluster(); p.x, p.y = 280, 0
   startAttack(w, p, b, "DUNE_LEAP", bossHazards, nil)
   assert(b.activeLeapTel and b.activeLeapTel.startX == b.leapStartX and b.activeLeapTel.startY == b.leapStartY + 10,
-    "DUNE_LEAP telegraph must include aligned startX/startY for SANDWORM_LEAP_CORRIDOR")
+    "DUNE_LEAP telegraph must include aligned startX/startY")
   stepFrames(14)
-  assert(b.actionState == "LEAP_WINDUP" and (b.craterA.open or 0) <= 0.02 and renderer.shouldClipCraterForState(b) == false,
+  assert(b.actionState == "LEAP_WINDUP" and (b.craterA.open or 0) <= 0.02 and (b.craterA.pitRx or 0) == 0 and renderer.shouldClipCraterForState(b) == false,
     "LEAP_WINDUP must keep craterA closed and unclipped")
-  stepFrames(26)
+  stepFrames(10) -- f=24, actionTimer=4: snout dive + sand trembling at takeoff
+  assert(b.actionState == "LEAP_WINDUP" and (b.craterA.open or 0) == 0 and (b.craterA.pitRx or 0) == 0
+    and (b.craterA.slumpRx or 0) > 10 and (b.segments[1].z or 99) < 16,
+    string.format("LEAP_WINDUP f=24 must dip snout & tremble sand (open=%.2f pit=%.1f slump=%.1f z=%.1f)",
+      b.craterA.open or 0, b.craterA.pitRx or 0, b.craterA.slumpRx or 0, b.segments[1].z or 99))
+  stepFrames(27) -- 4 remaining windup + 23 leap (~p=0.44 mid-air)
   assert(b.actionState == "DUNE_LEAP" and b.isTargetable == true and b.craterA.targetOpen == 1.0 and (b.craterA.open or 0) >= 0.45
     and renderer.shouldClipCraterForState(b) == true, "DUNE_LEAP must open craterA at takeoff and remain targetable in midair")
+  assert((b.craterB.open or 0) == 0 and (b.craterB.targetOpen or 0) == 0 and (b.craterB.pitRx or 0) == 0 and (b.craterB.slumpRx or 0) == 0,
+    string.format("DUNE_LEAP mid-air p~0.45 must keep craterB 100%% closed (open=%.2f pit=%.1f slump=%.1f)",
+      b.craterB.open or 0, b.craterB.pitRx or 0, b.craterB.slumpRx or 0))
+  local midAirPitA = b.craterA.pitRx or 0
   assert(shadowSystem.isBossShadowActive(w) == true, "DUNE_LEAP shadow must stay active")
   local airNodeTargetable = false
   for i = 1, #b.bodyHitNodes do
@@ -4832,7 +5013,13 @@ function M.runUnitTest()
   projectiles.update(w, p, 1.0, combat, nil, nil, mockCam)
   assert(hpBeforeAir - b.hp == 100, "Airborne DUNE_LEAP STAFF hit must deal deduplicated 100 dmg (got " .. tostring(hpBeforeAir - b.hp) .. ")")
   b.hp = 62000; b.hitFlash = 0
-  stepFrames(90)
+  stepFrames(22) -- 23 + 22 = 45/52 (~p=0.865): head piercing craterB
+  assert((b.segments[1].z or 99) <= 12 and (b.craterB.targetOpen or 0) == 1.0 and (b.craterB.open or 0) > 0.40
+    and (b.craterB.pitRx or 0) > 20 and (b.craterB.burstEnergy or 0) > 0.40,
+    string.format("DUNE_LEAP p~0.86 must pierce & burst craterB (z=%.1f open=%.2f pit=%.1f burst=%.2f)",
+      b.segments[1].z or 99, b.craterB.open or 0, b.craterB.pitRx or 0, b.craterB.burstEnergy or 0))
+  assert((b.craterA.pitRx or 0) <= midAirPitA, "DUNE_LEAP craterA must narrow/close as body exits")
+  stepFrames(70)
   assert(not hasNaN(b) and b.leapLanded == true, "DUNE_LEAP P1 landed cleanly")
 
   -- 4-direction + diagonal adaptive 2.5D leap arc assertions
@@ -5708,6 +5895,12 @@ function M.runUnitTest()
     assert(b.craterA.open < 0.35, "CATACLYSM_LEAP craterA must open progressively from 0.10 (got " .. tostring(b.craterA.open) .. ")")
     stepFrames(10)
     assert(b.craterA.open >= 0.95, "CATACLYSM_LEAP craterA must reach ~1.0 within 10f (got " .. tostring(b.craterA.open) .. ")")
+    stepFrames(11) -- 21/46 (~p=0.456): craterB must still be 100% closed
+    assert(b.actionState == "CATACLYSM_LEAP" and (b.craterB.open or 0) == 0 and (b.craterB.targetOpen or 0) == 0 and (b.craterB.pitRx or 0) == 0,
+      string.format("CATACLYSM_LEAP p~0.45 must keep craterB 100%% closed (open=%.2f pit=%.1f)", b.craterB.open or 0, b.craterB.pitRx or 0))
+    stepFrames(19) -- 40/46 (~p=0.87): head piercing craterB
+    assert(b.actionState == "CATACLYSM_LEAP" and (b.segments[1].z or 99) <= 12 and (b.craterB.targetOpen or 0) == 1.0 and (b.craterB.pitRx or 0) > 20,
+      string.format("CATACLYSM_LEAP p~0.87 must pierce & open craterB (z=%.1f pit=%.1f)", b.segments[1].z or 99, b.craterB.pitRx or 0))
 
     -- Case 2: sDist >= 165 skips reposition & launches from current breach crater
     resetCluster()

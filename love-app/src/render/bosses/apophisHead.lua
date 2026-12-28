@@ -50,10 +50,10 @@ local P1_NECK_NOTCHES = { -0.48, 0.0, 0.44 }
 
 -- Pre-allocated Phase 1 colossal curved ivory outer tusks (back -> front draw order)
 local P1_TUSKS = {
-  { sgn = -1, openX = 24, openY = -0.72, closeX = 20, closeY = -0.36, openAng = -0.18, closeAng =  0.60, len = 25, w = 12.5, major = false },
-  { sgn =  1, openX = 24, openY =  0.72, closeX = 20, closeY =  0.36, openAng =  0.18, closeAng = -0.60, len = 25, w = 12.5, major = false },
-  { sgn = -1, openX = 28, openY = -0.56, closeX = 24, closeY = -0.24, openAng = -0.06, closeAng =  0.22, len = 36, w = 13.5, major = true  },
-  { sgn =  1, openX = 28, openY =  0.56, closeX = 24, closeY =  0.24, openAng =  0.06, closeAng = -0.22, len = 36, w = 13.5, major = true  },
+  { sgn = -1, openX = 24, openY = -0.72, closeX = 18, closeY = -0.46, openAng = -0.18, closeAng =  0.34, len = 25, closeLen = 30, w = 12.5, major = false },
+  { sgn =  1, openX = 24, openY =  0.72, closeX = 18, closeY =  0.46, openAng =  0.18, closeAng = -0.34, len = 25, closeLen = 30, w = 12.5, major = false },
+  { sgn = -1, openX = 28, openY = -0.56, closeX = 22, closeY = -0.26, openAng = -0.06, closeAng =  0.165, len = 36, closeLen = 44, w = 13.5, major = true  },
+  { sgn =  1, openX = 28, openY =  0.56, closeX = 22, closeY =  0.26, openAng =  0.06, closeAng = -0.165, len = 36, closeLen = 44, w = 13.5, major = true  },
 }
 
 -- Precomputed unit-circle tooth directions (zero cos/sin per tooth per frame!)
@@ -166,8 +166,8 @@ local function drawPhase1Tusk(r, tk, op, split, fc, hitFlash, detail)
   vg.translate(baseX, baseY)
   vg.rotate(rotAng)
 
-  local ln = tk.len
-  local w = tk.w
+  local ln = lerp(tk.closeLen or tk.len, tk.len, openMix)
+  local w = lerp(tk.w * 0.86, tk.w, openMix)
   local outB_x, outB_y = -3, sgn * w * 0.52
   local inB_x,  inB_y  = -3, -sgn * w * 0.46
   local outM_x, outM_y = ln * 0.54, sgn * w * 0.30
@@ -412,14 +412,45 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
   local rimRx = lerp(14, 24, lipMix)
   local rimRy = lerp(r * 0.56, r * 1.04, lipMix)
 
-  if lipMix < 0.25 then
-    -- Retracted drill-cone snout bridge behind closed tusks
-    POLY_TRI[1], POLY_TRI[2] = 12, -r * 0.56
-    POLY_TRI[3], POLY_TRI[4] = 12,  r * 0.56
-    POLY_TRI[5], POLY_TRI[6] = 38, 0
-    vg.setFillColor(hitFlash and "#ffffff" or P1.oralLipShade)
-    tracePolyN(POLY_TRI, 6); vg.fill()
+  if lipMix < 0.35 then
+    -- Elongated armored drill-cone snout bridge behind closed tusks (strictly convex CW pentagon)
+    vg.push()
+    if lipMix > 0.08 then vg.mulAlpha(1.0 - (lipMix - 0.08) / 0.27) end
+    POLY_PENT[1], POLY_PENT[2] = 13, -r * 0.62
+    POLY_PENT[3], POLY_PENT[4] = 27, -r * 0.44
+    POLY_PENT[5], POLY_PENT[6] = 46,  0
+    POLY_PENT[7], POLY_PENT[8] = 27,  r * 0.44
+    POLY_PENT[9], POLY_PENT[10] = 13, r * 0.62
+    vg.setFillColor(hitFlash and "#ffffff" or P1.oralLipMid)
+    tracePolyN(POLY_PENT, 10); vg.fill()
+    if not hitFlash then
+      POLY_QUAD[1], POLY_QUAD[2] = 13, -r * 0.62
+      POLY_QUAD[3], POLY_QUAD[4] = 27, -r * 0.44
+      POLY_QUAD[5], POLY_QUAD[6] = 46,  0
+      POLY_QUAD[7], POLY_QUAD[8] = 13, -r * 0.06
+      vg.setFillColor(P1.oralLipLit)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+
+      POLY_QUAD[1], POLY_QUAD[2] = 13,  r * 0.08
+      POLY_QUAD[3], POLY_QUAD[4] = 46,  0
+      POLY_QUAD[5], POLY_QUAD[6] = 27,  r * 0.44
+      POLY_QUAD[7], POLY_QUAD[8] = 13,  r * 0.62
+      vg.setFillColor(P1.oralLipShade)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+
+      if detail then
+        vg.setStrokeColor(P1.collarSpec, 0.78)
+        vg.setLineWidth(1.15)
+        vg.beginPath()
+        vg.moveTo(15, -r * 0.50)
+        vg.lineTo(27, -r * 0.34)
+        vg.lineTo(43, -1.2)
+        vg.stroke()
+      end
+    end
+    tracePolyN(POLY_PENT, 10)
     vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink); vg.setLineWidth(2.0); vg.stroke()
+    vg.pop()
   end
 
   if lipMix > 0.08 then

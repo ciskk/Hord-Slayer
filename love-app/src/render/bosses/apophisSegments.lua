@@ -833,14 +833,17 @@ end
 -- ============================================================================
 -- 5. Embedded Lances (100% Convex Sub-Polygons + Dedicated Pass) & Body Segments
 -- ============================================================================
-function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject)
+function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject, airTuck)
   if detail == nil then
     detail = not graphicsQuality.isPerformance()
   end
+  local tuck = clamp01(airTuck or 0)
+  local effTilt = def.tilt + ((def.side == -1) and (0.58 * tuck) or 0)
+  local effLen = def.len * lerp(1.0, 0.72, tuck)
 
   vg.push()
   vg.translate(def.offX or 0, r * def.offY * def.side)
-  vg.rotate(def.tilt)
+  vg.rotate(effTilt)
 
   -- 1. Entry wound diamond & 3 radial impact cracks on armor plate (hidden once ejected mid-air)
   if not hitFlash and (eject or 0) <= 0.08 then
@@ -873,12 +876,12 @@ function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject)
   -- 2. Tattered forked crimson banner (2 strictly convex quads + 1 continuous outline)
   if def.hasBanner then
     local bDir = def.bannerSide or 1
-    local bLen = def.bannerLen or 20
-    local bTop = -def.len + 4.5
+    local bLen = (def.bannerLen or 20) * lerp(1.0, 0.82, tuck)
+    local bTop = -effLen + 4.5
     local bH = (bLen >= 25) and 11.8 or 10.2
     local midY = bTop + bH * 0.49
     local bBot = bTop + bH
-    local wave = sin(fc * 0.12 + def.len * 0.7) * 2.6
+    local wave = sin(fc * lerp(0.12, 0.24, tuck) + def.len * 0.7) * lerp(2.6, 1.5, tuck)
     local x0 = 1.2 * bDir
     local forkX = bLen * 0.56 * bDir
     local tip1X, tip1Y = bLen * bDir, bTop + 1.0 + wave
@@ -917,8 +920,8 @@ function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject)
   -- 3. Tapered wooden shaft with grain highlight
   POLY_QUAD[1], POLY_QUAD[2] = -2.25,  4.5
   POLY_QUAD[3], POLY_QUAD[4] =  2.25,  4.5
-  POLY_QUAD[5], POLY_QUAD[6] =  1.75, -def.len + 2.0
-  POLY_QUAD[7], POLY_QUAD[8] = -1.75, -def.len + 2.0
+  POLY_QUAD[5], POLY_QUAD[6] =  1.75, -effLen + 2.0
+  POLY_QUAD[7], POLY_QUAD[8] = -1.75, -effLen + 2.0
   vg.setFillColor(hitFlash and "#ffffff" or P1.woodShaft)
   tracePolyN(POLY_QUAD, 8); vg.fill()
 
@@ -927,7 +930,7 @@ function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject)
     vg.setLineWidth(1.15)
     vg.beginPath()
     vg.moveTo(-1.05, 3.6)
-    vg.lineTo(-0.75, -def.len + 2.8)
+    vg.lineTo(-0.75, -effLen + 2.8)
     vg.stroke()
   end
 
@@ -953,18 +956,19 @@ function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject)
   end
 
   -- 5. Faceted kite iron spearhead (strictly convex quad)
-  POLY_QUAD[1], POLY_QUAD[2] =  0.0, -def.len + 2.2
-  POLY_QUAD[3], POLY_QUAD[4] = -4.6, -def.len - 1.4
-  POLY_QUAD[5], POLY_QUAD[6] =  0.0, -def.len - 13.5
-  POLY_QUAD[7], POLY_QUAD[8] =  4.6, -def.len - 1.4
+  POLY_QUAD[1], POLY_QUAD[2] =  0.0, -effLen + 2.2
+  POLY_QUAD[3], POLY_QUAD[4] = -4.6, -effLen - 1.4
+  POLY_QUAD[5], POLY_QUAD[6] =  0.0, -effLen - 13.5
+  POLY_QUAD[7], POLY_QUAD[8] =  4.6, -effLen - 1.4
   vg.setFillColor(hitFlash and "#ffffff" or P1.ironDark)
   tracePolyN(POLY_QUAD, 8); vg.fill()
 
+  -- 6. Iron spearhead highlight facet
   if not hitFlash then
     vg.setFillColor(P1.ironLit)
-    POLY_TRI[1], POLY_TRI[2] =  0.0, -def.len + 2.2
-    POLY_TRI[3], POLY_TRI[4] = -4.6, -def.len - 1.4
-    POLY_TRI[5], POLY_TRI[6] =  0.0, -def.len - 13.5
+    POLY_TRI[1], POLY_TRI[2] =  0.0, -effLen + 2.2
+    POLY_TRI[3], POLY_TRI[4] = -4.6, -effLen - 1.4
+    POLY_TRI[5], POLY_TRI[6] =  0.0, -effLen - 13.5
     tracePolyN(POLY_TRI, 6); vg.fill()
   end
 
@@ -1018,7 +1022,8 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detai
           vg.translate(sin(def.tilt) * eject * 46, -cos(def.tilt) * eject * 46)
           vg.rotate(eject * def.side * 0.85)
         end
-        M.drawEmbeddedLance(s.radius, def, fc, hitFlash, detail, eject)
+        local airTuck = (def.side == -1 and (s.z or 0) > 24) and smoothstep(clamp01(((s.z or 0) - 24) / 56)) or 0
+        M.drawEmbeddedLance(s.radius, def, fc, hitFlash, detail, eject, airTuck)
         vg.pop()
       end
     end

@@ -1435,6 +1435,104 @@ local G_SH_ANG = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 local G_SH_VIS = { false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false }
 local G_SH_DEG = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 
+-- Pre-allocated airborne sand cascade streams falling off elevated leap segments (zero-GC)
+local AIRBORNE_SAND_STREAMS = {
+  { seg =  2, xOff = -0.18, rate = 0.044, phase = 0.06, w = 2.1, gSz = 2.2, drift = -5 },
+  { seg =  3, xOff =  0.22, rate = 0.039, phase = 0.31, w = 2.4, gSz = 2.5, drift =  4 },
+  { seg =  4, xOff = -0.10, rate = 0.048, phase = 0.57, w = 2.6, gSz = 2.6, drift = -3 },
+  { seg =  5, xOff =  0.16, rate = 0.041, phase = 0.82, w = 2.2, gSz = 2.1, drift =  6 },
+  { seg =  6, xOff = -0.24, rate = 0.052, phase = 0.19, w = 2.5, gSz = 2.4, drift = -6 },
+  { seg =  7, xOff =  0.08, rate = 0.045, phase = 0.44, w = 2.3, gSz = 2.3, drift =  2 },
+  { seg =  8, xOff = -0.14, rate = 0.037, phase = 0.71, w = 2.0, gSz = 2.0, drift = -4 },
+  { seg =  9, xOff =  0.20, rate = 0.049, phase = 0.13, w = 1.9, gSz = 1.9, drift =  5 },
+  { seg = 11, xOff = -0.12, rate = 0.042, phase = 0.62, w = 1.7, gSz = 1.8, drift = -3 },
+  { seg = 13, xOff =  0.10, rate = 0.046, phase = 0.90, w = 1.5, gSz = 1.6, drift =  3 },
+}
+
+function M.drawAirborneSandCascade(segs, morph, fc)
+  if not segs or #segs < SEG_COUNT then return end
+  local m = clamp01(morph or 0)
+  local pal = resolveSandColors(m)
+  local detail = not graphicsQuality.isPerformance()
+  local step = detail and 1 or 2
+  local tfc = fc or 0
+
+  vg.setLineCap("round")
+  for i = 1, #AIRBORNE_SAND_STREAMS, step do
+    local st = AIRBORNE_SAND_STREAMS[i]
+    local s = segs[st.seg]
+    if s and (not s.submerged) and (s.z or 0) > 24 then
+      local z = s.z or 0
+      local altFade = clamp01((z - 24) / 36)
+      local r = s.radius or 24
+      local topX = s.sx + st.xOff * r
+      local topY = s.sy + r * 0.42
+      local botY = s.y + r * 0.16
+      local dropH = botY - topY
+      if dropH >= 10 then
+        local u1 = (tfc * st.rate + st.phase) % 1
+        local g1 = u1 * u1
+        local u0 = max(0, u1 - 0.34)
+        local g0 = u0 * u0
+        local gm = (g0 + g1) * 0.5
+        local wind = st.drift * (0.4 + 0.6 * sin(tfc * 0.09 + i * 1.4))
+        local x0 = topX + wind * g0
+        local y0 = topY + dropH * g0
+        local xm = topX + wind * gm + sin(tfc * 0.18 + i) * 1.8
+        local ym = topY + dropH * gm
+        local x1 = topX + wind * g1
+        local y1 = topY + dropH * g1
+        local env1 = sin(u1 * PI) * altFade
+
+        if env1 > 0.04 then
+          vg.setStrokeColor(pal.lipDark, 0.28 * env1)
+          vg.setLineWidth(st.w * 1.55 * (1.0 - u1 * 0.34))
+          vg.beginPath()
+          vg.moveTo(x0 + 1.2, y0)
+          vg.lineTo(xm + 1.2, ym)
+          vg.lineTo(x1 + 1.2, y1)
+          vg.stroke()
+
+          vg.setStrokeColor(pal.lipLit or pal.dust, 0.72 * env1)
+          vg.setLineWidth(st.w * 1.15 * (1.0 - u1 * 0.34))
+          vg.beginPath()
+          vg.moveTo(x0, y0)
+          vg.lineTo(xm, ym)
+          vg.lineTo(x1, y1)
+          vg.stroke()
+
+          vg.setFillColor(pal.dust, 0.84 * env1)
+          vg.fillCircle(x1, y1, st.gSz * (0.85 + 0.30 * altFade), 5)
+        end
+
+        local u2 = (u1 + 0.5) % 1
+        local g2 = u2 * u2
+        local env2 = sin(u2 * PI) * altFade
+        if env2 > 0.05 then
+          local gx2 = topX + wind * g2 + 2.8 * ((i % 2 == 0) and 1 or -1)
+          local gy2 = topY + dropH * g2
+          if m > 0.35 and (i % 3 == 0) then
+            vg.setFillColor(pal.lipShade, 0.74 * env2)
+            vg.fillCircle(gx2, gy2, st.gSz * 0.86, 5)
+            vg.setFillColor(P2.emeraldBright, 0.56 * env2 * m)
+            vg.fillCircle(gx2, gy2, max(1.0, st.gSz * 0.46), 5)
+          else
+            vg.setFillColor(pal.lipMid, 0.74 * env2)
+            vg.fillCircle(gx2, gy2, st.gSz * (0.78 + 0.25 * altFade), 5)
+          end
+        end
+
+        if detail and u1 > 0.74 then
+          local puffU = (u1 - 0.74) / 0.26
+          local puffA = sin(puffU * PI) * 0.46 * altFade
+          vg.setFillColor(pal.dust, puffA)
+          vg.fillEllipse(topX + st.drift, botY, 7 + puffU * 10, 3.2 + puffU * 3.0, 0, 8)
+        end
+      end
+    end
+  end
+end
+
 function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg, coilTension)
   if not segs or #segs < SEG_COUNT then return end
   local dp = clamp01(deathProg or 0)
@@ -1455,11 +1553,12 @@ function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg, coilTension
     if showSubmerged or (not s.submerged and z >= minZ) then
       local elev = max(0, z)
       local sinkFade = (z < 0) and clamp01(1.0 + z / 16) or 1.0
-      local heightFade = max(0.42, 1.0 - elev / 340) * bodyAlpha * sinkFade
-      local sc = max(0.62, 1.0 - elev / 340)
+      local airBoost = (elev > 24) and clamp01((elev - 24) / 90) or 0
+      local heightFade = min(1.0, max(0.54, 1.0 - elev / 420) * (1.0 + 0.18 * airBoost)) * bodyAlpha * sinkFade
+      local sc = max(0.70, 1.0 - elev / 400)
       local r = (s.radius or 24) * sc
-      G_SH_X[i] = s.x + elev * 0.50 + 6
-      G_SH_Y[i] = s.y + elev * 0.18 + (s.radius or 24) * 0.26
+      G_SH_X[i] = s.x + elev * 0.44 + 6
+      G_SH_Y[i] = s.y + elev * 0.16 + (s.radius or 24) * 0.26
       G_SH_RX[i] = r * 1.10 * cRx
       G_SH_RY[i] = r * 0.48 * cRy
       G_SH_A[i] = heightFade
@@ -1773,13 +1872,14 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
     if (not s.submerged) and z >= minZ then
       local elev = max(0, z)
       local sinkFade = (z < 0) and clamp01(1.0 + z / 16) or 1.0
-      local sc = max(0.62, 1.0 - elev / 340)
+      local airBoost = (elev > 24) and clamp01((elev - 24) / 90) or 0
+      local sc = max(0.70, 1.0 - elev / 400)
       local rx = (s.radius or 24) * sc
       SIL_GX[i] = s.x + elev * sk * 0.56
       SIL_GY[i] = s.y + elev * fy * 0.56 + (s.radius or 24) * 0.25
       SIL_RX[i] = rx * cRx
       SIL_RY[i] = rx * ryMult * cRy
-      SIL_A[i]  = min(1.0, max(0.46, 1.0 - elev / 340) * (1.0 + 0.14 * ct)) * mAlpha * bodyAlpha * sinkFade
+      SIL_A[i]  = min(1.0, max(0.54, 1.0 - elev / 420) * (1.0 + 0.14 * ct + 0.16 * airBoost)) * mAlpha * bodyAlpha * sinkFade
       SIL_VIS[i] = true
       anyVisible = true
     else
@@ -2363,6 +2463,8 @@ function M.draw(e, frameCount, world)
   DRAW_CTX.faceSign = faceSign
   DRAW_CTX.segFlips = computeSegFlips(segs, faceSign, e.segFlip, st)
 
+  local showAirCascade = (st == "DUNE_LEAP" or st == "CATACLYSM_LEAP") and not hitFlash and deathProg <= 0.02
+
   if not clipEnabled then
     if hasA then
       M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc, slotA)
@@ -2372,6 +2474,7 @@ function M.draw(e, frameCount, world)
       M.drawCraterBack(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
       M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
     end
+    if showAirCascade then M.drawAirborneSandCascade(segs, m, fc) end
     DRAW_CTX.bucketFilter = nil
     renderWormCb()
   else
@@ -2405,6 +2508,7 @@ function M.draw(e, frameCount, world)
         M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
       end
       if hasB0 then
+        if showAirCascade then M.drawAirborneSandCascade(segs, m, fc) end
         DRAW_CTX.bucketFilter = 0
         renderWormCb()
       end
@@ -2426,6 +2530,7 @@ function M.draw(e, frameCount, world)
         M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
       end
       if hasB0 then
+        if showAirCascade then M.drawAirborneSandCascade(segs, m, fc) end
         DRAW_CTX.bucketFilter = 0
         renderWormCb()
       end
@@ -2860,8 +2965,17 @@ function M.runZeroGcUnitTest()
     end
     eDeath.hitFlash = prevDeathHit
     eDeath.deathProgress = prevDeathProg
+    -- Phase 06: smoke check SAND_LEAP_LAND organic telegraph (F1 p=0.45 & F2 p=0.85, zero triangulation)
+    local hazRen = require("src.render.hazardsRenderer")
+    local leapTelWorld = {
+      bossTelegraphs = {
+        { type = "SAND_LEAP_LAND", startX = 92, startY = 186, x = 420, y = 186, radius = 104, timer = 44, maxTimer = 80, isPhase2 = false, morph = 0.0 },
+        { type = "SAND_LEAP_LAND", startX = 92, startY = 186, x = 320, y = 260, radius = 104, timer = 12, maxTimer = 80, isPhase2 = true,  morph = 1.0 },
+      },
+    }
+    hazRen.drawBossTelegraphsForTest(leapTelWorld, 45, 1.0)
     love.math.triangulate = origTri
-    assert(triCalls == 0, "drawGroundShadows/drawSubterraneanCrest smoke check triggered triangulate " .. tostring(triCalls) .. " times")
+    assert(triCalls == 0, "drawGroundShadows/drawSubterraneanCrest/SAND_LEAP_LAND smoke check triggered triangulate " .. tostring(triCalls) .. " times")
 
     vg.push()
     vg.translate(256, 128)

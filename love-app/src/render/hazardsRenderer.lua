@@ -129,13 +129,38 @@ local SAND_RING_STOPS = vg.compileStops({
   { 0.92, "rgba(28, 52, 32, 0.44)" },
   { 1.00, "rgba(18, 10, 12, 0.08)" },
 })
-local SAND_LEAP_CORRIDOR_STOPS = vg.compileStops({
-  { 0.0, "rgba(110, 71, 36, 0.04)" },
-  { 0.14, "rgba(110, 71, 36, 0.30)" },
-  { 0.72, "rgba(189, 141, 79, 0.34)" },
-  { 0.92, "rgba(232, 197, 136, 0.24)" },
-  { 1.0, "rgba(232, 197, 136, 0.0)" },
-})
+local LEAP_LAND_FX = {
+  veilF1 = vg.compileStops({
+    { 0.0, "rgba(196, 150, 84, 0.18)" },
+    { 0.58, "rgba(154, 108, 56, 0.08)" },
+    { 1.0, "rgba(154, 108, 56, 0)" },
+  }),
+  veilF2 = vg.compileStops({
+    { 0.0, "rgba(64, 48, 54, 0.22)" },
+    { 0.58, "rgba(38, 58, 42, 0.10)" },
+    { 1.0, "rgba(28, 22, 28, 0)" },
+  }),
+  arcs = {
+    { a0 = 0.14, a1 = 1.24, rMul = 0.99, jit =  0.032, phase = 0.0 },
+    { a0 = 1.68, a1 = 2.86, rMul = 1.02, jit = -0.028, phase = 1.7 },
+    { a0 = 3.30, a1 = 4.46, rMul = 0.98, jit =  0.030, phase = 3.1 },
+    { a0 = 4.92, a1 = 5.96, rMul = 1.01, jit = -0.026, phase = 4.8 },
+  },
+  grains = {
+    { a = 0.26, rF = 0.88, rate = 0.046, phase = 0.05, h = 11, sz = 2.1, lit = true  },
+    { a = 0.74, rF = 0.96, rate = 0.039, phase = 0.31, h = 14, sz = 1.8, lit = false },
+    { a = 1.32, rF = 0.82, rate = 0.051, phase = 0.62, h = 10, sz = 2.3, lit = true  },
+    { a = 1.88, rF = 0.94, rate = 0.043, phase = 0.17, h = 13, sz = 1.6, lit = false },
+    { a = 2.41, rF = 0.78, rate = 0.048, phase = 0.48, h = 12, sz = 2.0, lit = true  },
+    { a = 2.95, rF = 0.98, rate = 0.041, phase = 0.79, h =  9, sz = 1.7, lit = false },
+    { a = 3.48, rF = 0.86, rate = 0.053, phase = 0.24, h = 15, sz = 2.2, lit = true  },
+    { a = 4.02, rF = 0.93, rate = 0.037, phase = 0.56, h = 11, sz = 1.9, lit = false },
+    { a = 4.58, rF = 0.74, rate = 0.045, phase = 0.88, h = 13, sz = 2.0, lit = true  },
+    { a = 5.14, rF = 0.95, rate = 0.050, phase = 0.12, h = 10, sz = 1.6, lit = false },
+    { a = 5.64, rF = 0.84, rate = 0.042, phase = 0.41, h = 12, sz = 2.2, lit = true  },
+    { a = 6.08, rF = 0.91, rate = 0.047, phase = 0.73, h = 11, sz = 1.8, lit = false },
+  },
+}
 local APOPHIS_BILE_HALO_STOPS = vg.compileStops({
   { 0.0,  "rgba(200, 255, 203, 0.78)" },
   { 0.35, "rgba(68, 240, 92, 0.44)" },
@@ -1315,142 +1340,116 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       local r = tel.radius or 104
       local ry = r * 0.62
       local isP2 = tel.isPhase2 or ((tel.morph or 0) > 0.5)
-      local accentCol = isP2 and "#44f05c" or "#f0a848"
       local fc = frameCount or 0
+      local lowQ = graphicsQuality.isPerformance()
+      local convP = min(1, max(0, p / 0.88))
 
       vg.push()
       vg.setIdentity()
       vg.mulAlpha(aMul)
 
-      -- SANDWORM_LEAP_CORRIDOR (width = 68px) linking jump origin to landing zone
-      if tel.startX ~= nil and tel.startY ~= nil then
-        local sx, sy = tel.startX, tel.startY
-        local dxC, dyC = tx - sx, ty - sy
-        local cLen = sqrt(dxC * dxC + dyC * dyC)
-        if cLen > 36 then
-          local cAng = atan2(dyC, dxC)
-          local hw = 34
-          local ribLen = max(24, cLen - r * 0.42)
-          local segsC = 8
-          vg.push()
-          vg.translate(sx, sy)
-          vg.rotate(cAng)
+      -- 1. Soft agitated sand veil on solid ground (zero corridor, zero hard border)
+      useRadGrad(tx, ty, 6, tx, ty, r * 1.08, isP2 and LEAP_LAND_FX.veilF2 or LEAP_LAND_FX.veilF1)
+      vg.fillEllipse(tx, ty, r * 1.08, ry * 1.08, 0, lowQ and 16 or 24)
+      vg.setFillGradient(nil)
 
-          -- Trembling sand ribbon polygon (closed, wavy edges)
-          useLinGrad(0, 0, ribLen, 0, SAND_LEAP_CORRIDOR_STOPS)
-          vg.beginPath()
-          for si = 0, segsC do
-            local px = (si / segsC) * ribLen
-            local py = -hw + sin(fc * 0.22 + si * 1.3) * 2.2
-            if si == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
-          end
-          for si = segsC, 0, -1 do
-            local px = (si / segsC) * ribLen
-            local py = hw + sin(fc * 0.22 + si * 1.3 + 2.1) * 2.2
-            vg.lineTo(px, py)
-          end
-          vg.closePath()
-          vg.fill()
-          vg.setFillGradient(nil)
+      -- 2. Growing dark shadow of the plunging leviathan
+      local shScale = 0.24 + 0.80 * p
+      vg.push()
+      vg.mulAlpha(0.42 + 0.56 * p)
+      useRadGrad(tx, ty, 4, tx, ty, max(8, r * shScale * 1.04), METEOR_SHADOW_STOPS)
+      vg.fillEllipse(tx, ty, r * shScale * 1.04, ry * shScale * 1.04, 0, lowQ and 18 or 26)
+      vg.setFillGradient(nil)
+      vg.pop()
 
-          -- Outer dark seismic rails
-          vg.setStrokeColor("#241208", 0.50)
-          vg.setLineWidth(1.8)
-          vg.beginPath()
-          for si = 0, segsC do
-            local px = (si / segsC) * ribLen
-            local py = -hw + sin(fc * 0.22 + si * 1.3) * 2.2
-            if si == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
-          end
-          for si = 0, segsC do
-            local px = (si / segsC) * ribLen
-            local py = hw + sin(fc * 0.22 + si * 1.3 + 2.1) * 2.2
-            if si == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
-          end
+      -- 3. Four discontinuous trembling sand-ripple arcs (replaces bicycle spokes & thick black ring)
+      vg.setLineCap("round")
+      vg.setLineJoin("round")
+      local arcSteps = lowQ and 7 or 10
+      local arcs = LEAP_LAND_FX.arcs
+      local shArcCol = isP2 and "#170e18" or "#2d170a"
+      local litArcCol = isP2 and "#8d7964" or (p > 0.82 and "#fff2c6" or "#e8c482")
+      local ampArc = 1.0 + 2.2 * p
+      for ai = 1, #arcs do
+        local arc = arcs[ai]
+        vg.setStrokeColor(shArcCol, 0.36 + 0.30 * p)
+        vg.setLineWidth(2.6)
+        vg.beginPath()
+        for s = 0, arcSteps do
+          local u = s / arcSteps
+          local a = arc.a0 + (arc.a1 - arc.a0) * u + arc.jit * sin(u * PI * 2.0 + arc.phase)
+          local rr = arc.rMul + sin(fc * 0.52 + s * 1.35 + arc.phase) * (ampArc / max(24, r))
+          local px = tx + cos(a) * r * rr
+          local py = ty + sin(a) * ry * rr + 1.4
+          if s == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+        end
+        vg.stroke()
+
+        vg.setStrokeColor(litArcCol, 0.50 + 0.40 * p)
+        vg.setLineWidth(1.65)
+        vg.beginPath()
+        for s = 0, arcSteps do
+          local u = s / arcSteps
+          local a = arc.a0 + (arc.a1 - arc.a0) * u + arc.jit * sin(u * PI * 2.0 + arc.phase)
+          local rr = arc.rMul + sin(fc * 0.52 + s * 1.35 + arc.phase) * (ampArc / max(24, r))
+          local px = tx + cos(a) * r * rr
+          local py = ty + sin(a) * ry * rr
+          if s == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+        end
+        vg.stroke()
+
+        if isP2 and p > 0.65 then
+          vg.setStrokeColor("#44f05c", (0.28 + 0.38 * ((p - 0.65) / 0.35)))
+          vg.setLineWidth(1.1)
           vg.stroke()
-
-          -- Inner dashed sand/acid guide rails
-          vg.setStrokeColor(isP2 and "#44f05c" or "#e8c588", 0.36 + 0.30 * p)
-          vg.setLineWidth(1.2)
-          vg.setLineDash(DASH_SAND_RING)
-          vg.beginPath()
-          vg.moveTo(6, -(hw - 3)); vg.lineTo(ribLen - 4, -(hw - 3))
-          vg.moveTo(6, (hw - 3));  vg.lineTo(ribLen - 4, (hw - 3))
-          vg.stroke()
-          vg.setLineDash(nil)
-
-          -- Sliding dune directional chevrons along corridor axis
-          local chevCnt = max(2, min(5, floor(ribLen / 68)))
-          local chevCol = isP2 and "#44f05c" or "#f0d5a0"
-          for ci = 1, chevCnt do
-            local u = ((fc * 0.020 + (ci - 1) / chevCnt) % 1)
-            local fade = sin(u * PI)
-            local cxC = u * ribLen
-            vg.setStrokeColor("#1c0f08", 0.52 * fade)
-            vg.setLineWidth(3.0)
-            vg.beginPath()
-            vg.moveTo(cxC - 10, -13); vg.lineTo(cxC + 7, 0); vg.lineTo(cxC - 10, 13)
-            vg.stroke()
-            vg.setStrokeColor(chevCol, (0.48 + 0.38 * p) * fade)
-            vg.setLineWidth(1.6)
-            vg.beginPath()
-            vg.moveTo(cxC - 10, -13); vg.lineTo(cxC + 7, 0); vg.lineTo(cxC - 10, 13)
-            vg.stroke()
-          end
-
-          -- Six trembling edge sand grains
-          for g = 1, 6 do
-            local u = (g - 0.5) / 6
-            local side = (g % 2 == 0) and 1 or -1
-            local gx = u * ribLen + sin(fc * 0.35 + g * 1.9) * 2.0
-            local gy = side * (hw - 4 + cos(fc * 0.28 + g * 2.3) * 3.0)
-            vg.setFillColor((g % 2 == 0) and "#f0d5a0" or "#82643d", 0.72)
-            vg.fillCircle(gx, gy, (g % 2 == 0) and 2.2 or 1.6, 6)
-          end
-
-          vg.pop()
         end
       end
 
-      -- Growing dark shadow of plunging leviathan
-      local shScale = 0.28 + 0.72 * p
-      useRadGrad(tx, ty, 4, tx, ty, max(8, r * shScale * 1.05), METEOR_SHADOW_STOPS)
-      vg.fillEllipse(tx, ty, r * shScale * 1.05, ry * shScale * 1.05, 0, 26)
-      vg.setFillGradient(nil)
-
-      -- Organic sandstone cracks
-      vg.setStrokeColor("#241208", 0.74)
-      vg.setLineWidth(2.0)
-      vg.beginPath()
-      for k = 0, 5 do
-        local a = (k / 6) * TAU + 0.4
-        vg.moveTo(tx + cos(a) * r * 0.35, ty + sin(a) * ry * 0.35)
-        vg.lineTo(tx + cos(a + 0.12) * r * 0.72, ty + sin(a + 0.12) * ry * 0.72)
-        vg.lineTo(tx + cos(a) * r * 1.02, ty + sin(a) * ry * 1.02)
-      end
-      vg.stroke()
-
-      -- Outer crater landing boundary & contracting ring
-      vg.setStrokeColor("#140b07", 0.90)
-      vg.setLineWidth(4.0)
-      strokeCleanEllipse(tx, ty, r, ry, 30)
-      vg.setStrokeColor(p > 0.85 and "#fff6cc" or "#e8c588", 0.92)
-      vg.setLineWidth(2.0)
-      strokeCleanEllipse(tx, ty, r, ry, 30)
-
-      local innerR = max(6, r * (1.28 - p * 0.96))
+      -- 4. Converging dust/light wave closing smoothly toward center as p -> 0.88 (open segmented arcs)
+      local innerR = max(8, r * (1.04 - convP * 0.86))
       local innerRy = innerR * 0.62
-      vg.setStrokeColor(p > 0.85 and (isP2 and "#c8ffcb" or "#fff6cc") or accentCol, 0.48 + p * 0.50)
-      vg.setLineWidth(p > 0.85 and 3.4 or 2.2)
-      strokeCleanEllipse(tx, ty, innerR, innerRy, 26)
+      local rot = convP * 0.35
+      local cSteps = lowQ and 6 or 8
+      local haloCol = isP2 and "#44f05c" or "#f0a848"
+      local coreCol = p > 0.78 and (isP2 and "#a8f5b2" or "#fff4cc") or (isP2 and "#44f05c" or "#f0c878")
+      for q = 0, 3 do
+        local qa0 = rot + q * (PI * 0.5) + 0.14
+        local qa1 = qa0 + 1.26
+        vg.setStrokeColor(haloCol, 0.16 + 0.22 * convP)
+        vg.setLineWidth(4.6 - 1.6 * convP)
+        vg.beginPath()
+        for s = 0, cSteps do
+          local a = qa0 + (qa1 - qa0) * (s / cSteps)
+          local px = tx + cos(a) * innerR
+          local py = ty + sin(a) * innerRy
+          if s == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+        end
+        vg.stroke()
 
-      -- Small disturbed dust puffs
-      for k = 1, 6 do
-        local age = ((fc * 0.045 + k * 0.17) % 1)
-        local a = k * (TAU / 6) + 0.2
-        vg.setFillColor("#f0d5a0", (1 - age) * 0.72 * p)
-        vg.fillCircle(tx + cos(a) * r * (0.85 + age * 0.18), ty + sin(a) * ry * (0.85 + age * 0.18) - age * 8, 2.2, 6)
+        vg.setStrokeColor(coreCol, 0.48 + 0.44 * convP)
+        vg.setLineWidth(p > 0.78 and 2.3 or 1.6)
+        vg.stroke()
       end
+
+      -- 5. Sand grains bouncing vertically in the tremor zone
+      local grains = LEAP_LAND_FX.grains
+      local gStep = lowQ and 2 or 1
+      for gi = 1, #grains, gStep do
+        local g = grains[gi]
+        local hop = abs(sin((fc * g.rate + g.phase) * PI))
+        local gx = tx + cos(g.a) * r * g.rF
+        local gy = ty + sin(g.a) * ry * g.rF - hop * g.h * (0.35 + 0.65 * p)
+        local gCol
+        if isP2 then
+          gCol = (gi % 4 == 0 and "#44f05c") or (g.lit and "#9c8874" or "#4b3834")
+        else
+          gCol = g.lit and "#f0d5a0" or "#8c5c2d"
+        end
+        vg.setFillColor(gCol, (0.38 + 0.52 * p) * (0.55 + 0.45 * hop))
+        vg.fillCircle(gx, gy, g.sz, 5)
+      end
+
+      vg.setFillGradient(nil)
       vg.pop()
 
     elseif tp == "SAND_COIL_LANE" then
@@ -2421,6 +2420,10 @@ local function drawApophisCataclysmAirFX(boss, cat, fc, projAlpha)
 end
 
 -- Ground-layer hazards (drawn BEFORE entities)
+function M.drawBossTelegraphsForTest(world, frameCount, alphaMul)
+  return drawBossTelegraphs(world, frameCount, alphaMul)
+end
+
 function M.drawGroundHazards(world, frameCount, cam)
   if not world then return end
   local lg = love.graphics
