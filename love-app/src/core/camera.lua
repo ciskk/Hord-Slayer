@@ -28,6 +28,7 @@ local cam = {
   zoom = 1.25,
   camViewW = 1280 / 1.25,
   camViewH = 720 / 1.25,
+  combatZoomMult = 1.0,
   screenShake = 0,
   cinematic = {
     isCinematic = false,
@@ -69,6 +70,7 @@ function cam.setZoom(z)
 end
 
 function cam.resetZoom()
+  cam.combatZoomMult = 1.0
   cam.baseZoom = cam.calculateCameraZoom(cam.viewW, cam.viewH)
   cam.setZoom(cam.baseZoom)
 end
@@ -80,7 +82,7 @@ function cam.updateDimensions(w, h)
   cam.viewH = h
   cam.baseZoom = cam.calculateCameraZoom(w, h)
   if not cam.matchIntro.active and not cam.cinematic.isCinematic then
-    cam.setZoom(cam.baseZoom)
+    cam.setZoom(cam.baseZoom * (cam.combatZoomMult or 1.0))
   else
     cam.camViewW = cam.viewW / cam.zoom
     cam.camViewH = cam.viewH / cam.zoom
@@ -236,6 +238,7 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     cam.cinematic.returnTimer = 0
     cam.cinematic.returnOffsetX = 0
     cam.cinematic.returnOffsetY = 0
+    cam.combatZoomMult = 1.0
     local isPortrait = cam.viewH > cam.viewW
     cam.setZoom(cam.baseZoom * (isPortrait and 0.84 or 1.00))
     local b = world and world.currentBoss
@@ -353,9 +356,30 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     if cam.cinematic.letterboxProgress > 0 then
       cam.cinematic.letterboxProgress = math_max(0, cam.cinematic.letterboxProgress - 0.08 * dt60)
     end
+    local targetZoomMult = 1.0
+    if boss ~= nil and boss.bossId == 5 and not boss.dead and (boss.hp or 0) > 0 then
+      local isPortrait = cam.viewH > cam.viewW
+      if (boss.desertCataclysm and boss.desertCataclysm.active)
+        or st == "CATACLYSM_WINDUP" or st == "CATACLYSM_BREACH_WINDUP"
+        or st == "CATACLYSM_BREACH_STRIKE" or st == "CATACLYSM_DIVE"
+        or st == "CATACLYSM_BURROW_REPOSITION" or st == "CATACLYSM_LEAP" then
+        targetZoomMult = isPortrait and 0.78 or 0.84
+      elseif st == "RING_WINDUP" or st == "SERPENT_RING" then
+        targetZoomMult = isPortrait and 0.82 or 0.88
+      end
+    end
+    local curMult = cam.combatZoomMult or 1.0
+    if dt60 and dt60 > 0 then
+      curMult = curMult + (targetZoomMult - curMult) * (1 - 0.94 ^ dt60)
+      if math_abs(curMult - targetZoomMult) < 0.001 then curMult = targetZoomMult end
+    else
+      curMult = targetZoomMult
+    end
+    cam.combatZoomMult = curMult
+    cam.setZoom(cam.baseZoom * curMult)
     cam.cinematic.panX = px
     cam.cinematic.panY = py
-    cam.cinematic.bossZoom = cam.baseZoom
+    cam.cinematic.bossZoom = cam.zoom
     cam.followTarget(px, py)
   end
 end

@@ -1080,6 +1080,8 @@ function qa.setupParityScene(scene, deps)
     barks.clear(world)
     world.grid:rebuild(world.enemies)
     world.seconds = 192; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 276
+    cam.combatZoomMult = (cam.viewH > cam.viewW) and 0.78 or 0.84
+    cam.setZoom(cam.baseZoom * cam.combatZoomMult)
     p.iFrames = 999999
     return true
 

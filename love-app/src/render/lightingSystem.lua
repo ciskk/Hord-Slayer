@@ -853,6 +853,27 @@ local function collectLights(world, player, cam, fc)
           pushLight(bx, by - 140, 190, 0.30, 0.96, 0.46, 0.42 * bf)
         end
       end
+      -- Fase 30: emerald/amber glow on active APOPHIS_EGGs & brief sandstone shatter pulse
+      if boss.activeEggs and #boss.activeEggs > 0 then
+        local eggs = boss.activeEggs
+        local eggPulse = 0.85 + 0.15 * sin(fc * 0.18)
+        for ei = 1, #eggs do
+          if count >= budget - 2 then break end
+          local egg = eggs[ei]
+          if egg and not egg.dead then
+            local ez = egg.z or 0
+            if egg.isPhase2 then
+              pushLight(egg.x, egg.y - ez, 95 * eggPulse, 0.26, 0.96, 0.42, 0.38 * eggPulse)
+            else
+              pushLight(egg.x, egg.y - ez, 72 * eggPulse, 0.98, 0.78, 0.36, 0.22 * eggPulse)
+            end
+          end
+        end
+      end
+      if (boss.outcropBurstTimer or 0) > 0 and count < budget then
+        local obf = clamp01(boss.outcropBurstTimer / max(1, boss.outcropBurstMax or 18))
+        pushLight(boss.outcropBurstX or boss.x, boss.outcropBurstY or boss.y, 220 * (0.72 + 0.28 * obf), 1.0, 0.82, 0.38, 0.68 * obf)
+      end
     end
   end
 
@@ -1328,6 +1349,26 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
       string.format("Expected +%d bolt lights, got %d vs base %d", 2, lastLightCount, baseBoltLights))
     postfx.endWorldCaptureAndDraw(640, 360, nil)
     w5.currentBoss.cataclysmBoltTimer = 0
+    playerMod.player.orbitals, playerMod.player.auraLvl = prevOrb, prevAura
+
+    -- Fase 30: F2 egg emerald glow (+1) & outcrop shatter burst (+1)
+    playerMod.player.orbitals = 0; playerMod.player.auraLvl = 0
+    w5.currentBoss.activeEggs = nil; w5.currentBoss.outcropBurstTimer = 0
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true)
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 94) == true)
+    local baseEggLights = lastLightCount
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+    w5.currentBoss.activeEggs = { { x = 60, y = 20, z = 0, isPhase2 = true, dead = false } }
+    w5.currentBoss.outcropBurstTimer = 18; w5.currentBoss.outcropBurstMax = 18
+    w5.currentBoss.outcropBurstX = -50; w5.currentBoss.outcropBurstY = 10
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true)
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 94) == true)
+    assert(lastLightCount == baseEggLights + 2,
+      string.format("Expected +2 Fase 30 lights (egg+outcrop), got %d vs base %d", lastLightCount, baseEggLights))
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+    w5.currentBoss.activeEggs = nil; w5.currentBoss.outcropBurstTimer = 0
     playerMod.player.orbitals, playerMod.player.auraLvl = prevOrb, prevAura
 
     w5.currentBoss.actionState = "SUBTERRANEAN"; w5.currentBoss.isSubmerged = true

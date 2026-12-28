@@ -747,6 +747,10 @@ local function shatterOutcrop(world, e, oc, combat, bossHazards, audioMod, cam, 
     end
     if cam and cam.triggerShake then cam.triggerShake(16) end
     emitLightFlash(oc.x, oc.y, 260, 1.0, 0.82, 0.36, 0.88, 22)
+    e.outcropBurstX = oc.x
+    e.outcropBurstY = oc.y
+    e.outcropBurstTimer = 18
+    e.outcropBurstMax = 18
     if bossHazards and bossHazards.addShockwave then
       bossHazards.addShockwave(world, {
         x = oc.x, y = oc.y, radius = 18, maxRadius = 210, speed = 8.6,
@@ -1023,7 +1027,11 @@ local function updateBroodEggs(world, e, dt60, combat, audioMod)
         combat.addHitParticles(world, egg.x, egg.y, egg.isPhase2 and "#44f05c" or "#e8c588", 10)
         combat.addHitParticles(world, egg.x, egg.y, "#efe2c4", 7)
       end
-      emitLightFlash(egg.x, egg.y, 130, 1.0, 0.88, 0.52, 0.58, 14)
+      if egg.isPhase2 then
+        emitLightFlash(egg.x, egg.y, 145, 0.28, 0.96, 0.44, 0.66, 14)
+      else
+        emitLightFlash(egg.x, egg.y, 130, 1.0, 0.88, 0.52, 0.58, 14)
+      end
       if audioMod and audioMod.play then audioMod.play("shatter", 0.76, { pitch = 1.32 }) end
     elseif egg.eggState == "FLYING" then
       if (egg.hitFlash or 0) > 0 then egg.hitFlash = max(0, egg.hitFlash - dt60) end
@@ -1060,6 +1068,11 @@ local function updateBroodEggs(world, e, dt60, combat, audioMod)
           audioMod.play("altar_stone_thud", 0.68, { pitch = 0.90 })
           if egg.isPhase2 then audioMod.play("acid", 0.62, { pitch = 0.92 }) end
           audioMod.play("worm_bite_snap", 0.58, { pitch = 1.15 })
+        end
+        if egg.isPhase2 then
+          emitLightFlash(egg.x, egg.y, 140, 0.26, 0.96, 0.42, 0.56, 12)
+        else
+          emitLightFlash(egg.x, egg.y, 120, 0.96, 0.78, 0.40, 0.42, 10)
         end
         if world and (not world.enemies or #world.enemies < 165) then
           if not spawnerMod then
@@ -1436,6 +1449,11 @@ local function enterStateLeapExit(e, targetState, nextTimer)
   e.prevHeadY = e.y
   if e.craterA then e.craterA.targetOpen = 0.0 end
   if e.craterB then e.craterB.targetOpen = 1.0 end
+  if e.phase == 2 then
+    emitLightFlash(e.x, e.y, 180, 0.26, 0.96, 0.42, 0.52, 12)
+  else
+    emitLightFlash(e.x, e.y, 165, 0.96, 0.78, 0.42, 0.44, 12)
+  end
 end
 
 local function launchCataclysmLeap(e, world, launchX, launchY, cx, cy, bossHazards, audioMod)
@@ -1717,7 +1735,9 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
     if audioMod and audioMod.play then
       audioMod.play("worm_burrow_rumble", 0.84, { pitch = 0.86 })
       audioMod.play("charge", 0.72, { pitch = 0.92 })
+      audioMod.play("forcefield", 0.50, { pitch = 0.88 })
     end
+    emitLightFlash(tgtX, tgtY, 195, 0.28, 0.96, 0.44, 0.54, 14)
 
   elseif sk == "DESERT_CATACLYSM" then
     e.actionState = "CATACLYSM_WINDUP"
@@ -2503,6 +2523,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   end
   if (e.cataclysmBoltTimer or 0) > 0 then
     e.cataclysmBoltTimer = max(0, e.cataclysmBoltTimer - dt60)
+  end
+  if (e.outcropBurstTimer or 0) > 0 then
+    e.outcropBurstTimer = max(0, e.outcropBurstTimer - dt60)
   end
 
   -- Sync crater open/close transitions every tick
@@ -3389,6 +3412,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           spawnBileShard(world, bossHazards, e, tx + cos(bAng) * 14, ty + sin(bAng) * 14, bAng, 3.10, bileDmg, 140)
         end
         emitLightFlash(tx, ty, 175, 0.28, 0.96, 0.44, 0.72, 12)
+      else
+        emitLightFlash(tx, ty, 145, 0.98, 0.80, 0.42, 0.48, 10)
       end
 
       if not e.tailWhipHitDone then
@@ -3479,7 +3504,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.ringShardIdx = 0
       e.prevHeadX = e.x
       e.prevHeadY = e.y
-      if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.78, { pitch = 0.94 }) end
+      if audioMod and audioMod.play then
+        audioMod.play("barbarian_roar", 0.72, { pitch = 0.84 })
+        audioMod.play("worm_breach_roar", 0.82, { pitch = 0.84 })
+        audioMod.play("forcefield", 0.44, { pitch = 1.06 })
+      end
+      emitLightFlash(ringCx, ringCy, 220, 0.26, 0.96, 0.42, 0.58, 14)
     end
 
   elseif st == "SERPENT_RING" then
@@ -3570,9 +3600,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.damageMitigation = 0.25
       e.jawOpen = 0.95
       if audioMod and audioMod.play then
-        audioMod.play("worm_bite_snap", 0.90, { pitch = 0.80 })
-        audioMod.play("worm_breach_roar", 0.74, { pitch = 1.05 })
+        audioMod.play("worm_bite_snap", 0.94, { pitch = 0.78 })
+        audioMod.play("worm_breach_roar", 0.78, { pitch = 0.84 })
       end
+      emitLightFlash(e.x, e.y, 210, 0.32, 0.96, 0.44, 0.64, 12)
     end
 
   elseif st == "RING_LUNGE" then
@@ -5899,6 +5930,51 @@ function M.runUnitTest()
     assert(bGlobs == 3 and b.actionState == "RECOVERY" and b.comboChainCount == 0,
       string.format("fast_bile combo must fire 3 globs and recover (globs=%d st=%s cc=%s)", bGlobs, tostring(b.actionState), tostring(b.comboChainCount)))
 
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  end
+
+  -- Fase 30: Dynamic combat zoom convergence/return + layered SERPENT_RING audio
+  do
+    local realCam = require("src.core.camera")
+    local prevBase = realCam.baseZoom
+    local prevW, prevH = realCam.viewW, realCam.viewH
+    realCam.viewW, realCam.viewH = 1280, 720
+    realCam.baseZoom = 1.25
+    realCam.resetZoom()
+    realCam.cinematic.isCinematic = false; realCam.cinematic.returningToPlayer = false
+    realCam.matchIntro.active = false
+    local cw = { currentBoss = b, phaseCinematic = nil }
+    -- Desktop SERPENT_RING -> 0.88
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0; b.dead = false; b.hp = b.maxHp
+    b.actionState = "SERPENT_RING"
+    for _ = 1, 140 do realCam.updateBossChoreography(1.0, cw, p, nil) end
+    assert(abs((realCam.combatZoomMult or 1) - 0.88) < 0.01,
+      "Desktop SERPENT_RING combatZoomMult must converge to 0.88 (got " .. tostring(realCam.combatZoomMult) .. ")")
+    -- Mobile Portrait DESERT_CATACLYSM -> 0.78
+    realCam.viewW, realCam.viewH = 390, 844
+    b.desertCataclysm = { active = true, cx = 0, cy = 0, radius = 400, alpha = 1.0 }
+    for _ = 1, 140 do realCam.updateBossChoreography(1.0, cw, p, nil) end
+    assert(abs((realCam.combatZoomMult or 1) - 0.78) < 0.01,
+      "Portrait DESERT_CATACLYSM combatZoomMult must converge to 0.78 (got " .. tostring(realCam.combatZoomMult) .. ")")
+    -- Clean return to baseZoom after attack ends
+    b.desertCataclysm = nil; b.actionState = "CHASE"
+    for _ = 1, 180 do realCam.updateBossChoreography(1.0, cw, p, nil) end
+    assert(abs((realCam.combatZoomMult or 0) - 1.0) < 0.002 and abs(realCam.zoom - realCam.baseZoom) < 0.005,
+      "Camera must return cleanly to baseZoom (mult=" .. tostring(realCam.combatZoomMult) .. ")")
+    realCam.viewW, realCam.viewH = prevW, prevH
+    realCam.baseZoom = prevBase
+    realCam.resetZoom()
+
+    -- Verify layered SERPENT_RING SFX (forcefield + barbarian_roar + worm_breach_roar + worm_bite_snap)
+    local mixSfx = {}
+    local mixAudio = { play = function(n) mixSfx[n] = true end }
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    b.ringCooldown = 0; b.x, b.y = -185, 0; p.x, p.y = 0, 0
+    startAttack(w, p, b, "SERPENT_RING", bossHazards, mixAudio)
+    b.comboChainCount = 1
+    for _ = 1, 102 do M.update(w, p, b, 1.0, combat, bossHazards, mixAudio, mockCam) end
+    assert(mixSfx.forcefield and mixSfx.barbarian_roar and mixSfx.worm_breach_roar and mixSfx.worm_bite_snap,
+      "SERPENT_RING missing Fase 30 layered SFX")
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 
