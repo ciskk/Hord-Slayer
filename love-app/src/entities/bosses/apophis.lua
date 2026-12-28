@@ -4209,6 +4209,10 @@ function M.runUnitTest()
     b.damageMitigation = 0; b.damageTakenMult = 1.0; b.isExposed = false
     b.isTargetable = true; b.isSubmerged = false; b.actionState = "CHASE"
     b.quicksandMaw = nil; b.desertCataclysm = nil; b.isCataclysmActive = false
+    b.speed = M.CONFIG.speed; b.slowTimer = 0; b.cataclysmBoltTimer = 0; b.outcropBurstTimer = 0
+    b.comboNext = nil; b.comboMode = nil; b.comboChainCount = 0; b.comboBileFan = false; b.quicksandShort = false
+    b.lastSeenPlayerX = 0; b.lastSeenPlayerY = 0
+    clearActiveEggs(w, b, combat); clearOutcrops(w, b, combat)
     clearDelayedActions(b); clearCrestTrail(b)
     if b.craterA then b.craterA.open = 0; b.craterA.targetOpen = 0 end
     if b.craterB then b.craterB.open = 0; b.craterB.targetOpen = 0 end
@@ -5975,6 +5979,83 @@ function M.runUnitTest()
     for _ = 1, 102 do M.update(w, p, b, 1.0, combat, bossHazards, mixAudio, mockCam) end
     assert(mixSfx.forcefield and mixSfx.barbarian_roar and mixSfx.worm_breach_roar and mixSfx.worm_bite_snap,
       "SERPENT_RING missing Fase 30 layered SFX")
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  end
+
+  -- Fase 32: Final certification — 3600f (60s) live F1->Ecdise->F2 simulation rotating all 5 heroes
+  do
+    local heroes = { "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }
+    local prevBoss = w.currentBoss
+    w.currentBoss = b; w.phaseCinematic = nil; b.phaseCinematic = nil
+    resetCluster()
+    clearActiveEggs(w, b, combat); clearOutcrops(w, b, combat)
+    w.bossTelegraphs = {}; w.bossProjectiles = {}; w.acidPuddles = {}
+    b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.cinematicCompletedPhase = 1; b.hp = b.maxHp; b.dead = false
+    b.actionState = "CHASE"; b.skillCooldown = 12; b.consecutiveSubmerged = 0
+    b.quicksandCooldown = 90; b.broodCooldown = 120; b.cataclysmCooldown = 180
+    b.tailWhipCooldown = 60; b.ringCooldown = 90; b.outcropCooldown = 0
+    local targetable3600 = 0
+    local sawCineDone = false
+    local prevX, prevY, prevSt = b.x, b.y, b.actionState
+    for f = 1, 3600 do
+      local heroIdx = floor((f - 1) / 720) + 1
+      local hk = heroes[heroIdx]
+      p.characterKey = hk
+      p.invisTimer = (hk == "ROGUE" and (f % 360 >= 120 and f % 360 <= 150)) and 30 or 0
+      p.x = cos(f * 0.022) * 245
+      p.y = sin(f * 0.022) * 190
+      p.hp = p.maxHp; p.iFrames = 999999; p.bossIFrames = 999999
+      if f == 1100 then b.hp = floor(b.maxHp * 0.44) end
+      if w.phaseCinematic then
+        bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards)
+        if not w.phaseCinematic and (b.cinematicCompletedPhase or 1) >= 2 then
+          sawCineDone = true
+        end
+      else
+        local wasDone = sawCineDone
+        if bossPhaseCinematic.update(w, p, mockCam, 1.0, nil, combat, bossHazards) then
+          -- Cinematic started this frame
+        else
+          M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+          bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+        end
+        if wasDone then
+          assert((b.morphProgress or 0) >= 0.99,
+            string.format("Fase 32: morphProgress regressed to %.3f at frame %d", b.morphProgress or 0, f))
+        end
+      end
+      assert(not hasNaN(b), "Fase 32: NaN at frame " .. tostring(f) .. " hero=" .. hk)
+      assert((b.comboChainCount or 0) <= 1, "Fase 32: comboChainCount > 1 at frame " .. tostring(f))
+      -- Teleport guard outside true subterranean/leap/lunge/windup states
+      local st = b.actionState
+      local isFastState = (st == "BURROW_CHASE" or st == "CATACLYSM_BURROW_REPOSITION"
+        or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP"
+        or st == "DUNE_LEAP" or st == "CATACLYSM_LEAP" or st == "RING_LUNGE"
+        or st == "AMBUSH_BREACH" or st == "CATACLYSM_BREACH_STRIKE"
+        or st == "SERPENT_RING" or prevSt == "BURROW_CHASE" or prevSt == "CATACLYSM_BURROW_REPOSITION"
+        or prevSt == "BREACH_WINDUP" or prevSt == "CATACLYSM_BREACH_WINDUP"
+        or prevSt == "DUNE_LEAP" or prevSt == "CATACLYSM_LEAP" or prevSt == "RING_LUNGE")
+      if not isFastState and not w.phaseCinematic then
+        local stepD = sqrt((b.x - prevX)^2 + (b.y - prevY)^2)
+        assert(stepD <= 16.0,
+          string.format("Fase 32: unexpected step %.2f > 16.0 at f=%d (%s->%s)", stepD, f, tostring(prevSt), tostring(st)))
+      end
+      if b.isTargetable then targetable3600 = targetable3600 + 1 end
+      prevX, prevY, prevSt = b.x, b.y, st
+    end
+    local up3600 = targetable3600 / 3600
+    assert(sawCineDone == true, "Fase 32: 3600f sim must complete Ecdise Profana cinematic")
+    assert(up3600 >= 0.55 and up3600 <= 0.90,
+      string.format("Fase 32: 3600f targetable uptime %.3f out of 0.55..0.90", up3600))
+    -- Verify zero entity leaks after cleanupEntities
+    M.cleanupEntities(w, b, combat)
+    assert(#(b.bodyHitNodes or {}) == 0 and #(b.activeEggs or {}) == 0 and #(b.outcrops or {}) == 0,
+      "Fase 32: cleanupEntities left lingering nodes/eggs/outcrops")
+    w.currentBoss = prevBoss
+    p.characterKey = "KNIGHT"; p.invisTimer = 0
+    spawnBodyHitNodes(b, w)
+    syncBodyHitNodes(b)
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 
