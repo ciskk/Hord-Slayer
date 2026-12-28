@@ -4824,7 +4824,7 @@ do
           local simW, p, boss, simCam = setupF1Leap()
           stepSim(simW, p, boss, simCam, 24)
           local l1, l2 = formatTelemetry(boss, string.format("z=%.0f sA=%.0f", boss.segments[1].z or 0, (boss.craterA and boss.craterA.slumpRx) or 0), "F1")
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, isPortrait and -10 or 0, 8, isPortrait and 0.34 or 0.62, innerW, innerH,
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, isPortrait and -48 or 0, 8, isPortrait and 0.27 or 0.62, innerW, innerH,
             { subTag = "WINDUP f=24 (BICO+TREMOR)", showHero = true })
           drawCellChrome(1, isPortrait and "1. F1 WINDUP" or "1. F1 LEAP_WINDUP f=24 (MERGULHO + AREIA TREMULA)", l1, l2, nil)
         end
