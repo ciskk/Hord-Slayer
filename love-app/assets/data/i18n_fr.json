@@ -610,7 +610,7 @@
   "creatures.BOSS_5.quotes.2": "« Les sables se taisent… mais sous les cendres, le Monolithe embrase sa forge… »",
   "creatures.BOSS_5.role": "Boss suprême de la Vague 4",
   "creatures.BOSS_5.speedLabel": "Enfouissement / Embuscade",
-  "creatures.BOSS_5.tactics": "Quittez le sable bouillonnant dès son verrouillage à 52 % pour éviter l’irruption ; durant les Sables mouvants, infligez 8 % de sa vie maximale pour briser sa posture (+35 % dégâts). En Phase 2, esquivez les bonds gorgés de bile et punissez son épuisement après le Cataclysme du désert.",
+  "creatures.BOSS_5.tactics": "Quittez le sable (52 %), évitez le fouet et brisez les œufs. Attirez la charge contre le grès (+35 % dégâts) et infligez 8 % PV aux Sables mouvants. En P2, fuyez par la brèche de l’Anneau et punissez le Cataclysme.",
   "creatures.BOSS_5.title": "Le Léviathan Aveugle des Sables",
   "creatures.BROOD_MATRIARCH.microLore": "Mère de toute la progéniture parasite de l’arène. Ses cavités abdominales abritent des centaines de larves qui surgissent à mesure qu’elle est blessée.",
   "creatures.BROOD_MATRIARCH.name": "Matriarche parasite",

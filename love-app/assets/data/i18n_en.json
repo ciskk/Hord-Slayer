@@ -610,7 +610,7 @@
   "creatures.BOSS_5.quotes.2": "“The sands fall silent... yet beneath the ashes, the Monolith kindles its forge...”",
   "creatures.BOSS_5.role": "Supreme Boss of Wave 4",
   "creatures.BOSS_5.speedLabel": "Burrow / Ambush",
-  "creatures.BOSS_5.tactics": "Leave the boiling sand circle once it locks at 52% to evade the breach; during Quicksand Maw, deal 8% max health to shatter its posture (+35% damage). In Phase 2, avoid leaps that spill bile and punish its exhaustion after Desert Cataclysm.",
+  "creatures.BOSS_5.tactics": "Leave boiling sand (52%), dodge the tail whip, and break eggs early. Lure the coil dash into sandstone outcrops (+35% dmg) and deal 8% HP in Quicksand Maw. In P2, exit via the Ring's gap and punish Cataclysm.",
   "creatures.BOSS_5.title": "The Blind Sand Leviathan",
   "creatures.BROOD_MATRIARCH.microLore": "The mother of the arena's entire parasite brood. Her abdominal cavities shelter hundreds of larvae that emerge as she is wounded.",
   "creatures.BROOD_MATRIARCH.name": "Parasite Matriarch",

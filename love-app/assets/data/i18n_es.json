@@ -610,7 +610,7 @@
   "creatures.BOSS_5.quotes.2": "“Las arenas callan... pero bajo las cenizas, el Monolito enciende su forja...”",
   "creatures.BOSS_5.role": "Jefe Supremo de la Oleada 4",
   "creatures.BOSS_5.speedLabel": "Excavación / Emboscada",
-  "creatures.BOSS_5.tactics": "Sal del hervor de arena en cuanto se bloquee al 52% para evitar la embestida; durante las Arenas Movedizas, inflige un 8% de su vida máxima para romper su postura (+35% daño). En la Fase 2, esquiva los saltos con bilis y castiga su agotamiento tras el Cataclismo del Desierto.",
+  "creatures.BOSS_5.tactics": "Sal del hervor (52%), esquiva el latigazo y rompe los huevos. Atrae la embestida hacia los afloramientos (+35% daño) e inflige 8% PV en Arenas Movedizas. En F2, huye por la brecha del Cerco y castiga el Cataclismo.",
   "creatures.BOSS_5.title": "El Leviatán Ciego de las Arenas",
   "creatures.BROOD_MATRIARCH.microLore": "La madre de toda la prole de parásitos de la arena. Sus cavidades abdominales albergan cientos de larvas que brotan a medida que recibe heridas.",
   "creatures.BROOD_MATRIARCH.name": "Matriarca Parásita",
