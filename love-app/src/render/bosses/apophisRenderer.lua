@@ -29,6 +29,10 @@ local SEG_COUNT = mats.SEG_COUNT
 local SEG_RADII = mats.SEG_RADII
 local SEG_SPACINGS = mats.SEG_SPACINGS
 local CRATER_CHUNKS = mats.CRATER_CHUNKS
+local CRATER_SLUMP_STREAKS = mats.CRATER_SLUMP_STREAKS
+local CRATER_DUST_PUFFS = mats.CRATER_DUST_PUFFS
+local CRATER_BERM_MOUNDS = mats.CRATER_BERM_MOUNDS
+local CRATER_LIP_THICK = mats.CRATER_LIP_THICK
 local CREST_DEBRIS = mats.CREST_DEBRIS
 local LIP_JITTER = mats.CRATER_LIP_JITTER
 
@@ -37,6 +41,7 @@ local P2 = mats.PALS.p2
 local PSTAG = mats.PALS.stagger
 local PDEATH = mats.PALS.death
 local PSAND = mats.PALS.sand
+local COLS = mats.COLS
 local GRADS = mats.GRADS
 
 local POLY_QUAD = mats.POLY.QUAD
@@ -45,9 +50,11 @@ local POLY_TRI  = mats.POLY.TRI
 
 local SCRATCH = mats.SCRATCH
 local CRATER_SLOTS = SCRATCH.craters
+local SAND_COLS = SCRATCH.sandCols
 
 local clamp01 = mats.clamp01
 local lerp = mats.lerp
+local lerpColor = mats.lerpColor
 local smoothstep = mats.smoothstep
 local setLin = mats.setLin
 local setRad = mats.setRad
@@ -205,287 +212,6 @@ function M.buildPoseChain(outSegs, poseKind, opts)
   return segs
 end
 
--- ============================================================================
--- 2. Organic Sand Craters (Back Pit, Convex Stencil Mask & Front Berm)
--- ============================================================================
-local function prepareCraterSlot(slot, cx, cy, rx, ry, pocketBot)
-  slot.x = cx
-  slot.y = cy
-  slot.rx = rx
-  slot.ry = ry
-  slot.pocketBot = pocketBot or (cy + ry + 185)
-  local lx, ly = slot.lipX, slot.lipY
-  for k = 1, 10 do
-    local u = (k - 1) / 9
-    local ang = lerp(PI, 0, u)
-    lx[k] = cx + cos(ang) * rx
-    ly[k] = cy + sin(ang) * ry + (LIP_JITTER[k] or 0) * ry
-  end
-  return slot
-end
-
-local function traceCraterClipMask(slot)
-  local xL = slot.x - slot.rx
-  local xR = slot.x + slot.rx
-  local botY = slot.pocketBot
-  local topBox = slot.y - 460
-  local padL = slot.x - 1200
-  local padR = slot.x + 1200
-  local padB = botY + 420
-  local lx, ly = slot.lipX, slot.lipY
-
-  vg.beginPath()
-  vg.moveTo(padL, topBox); vg.lineTo(xL, topBox); vg.lineTo(xL, padB); vg.lineTo(padL, padB); vg.closePath()
-  vg.moveTo(xR, topBox); vg.lineTo(padR, topBox); vg.lineTo(padR, padB); vg.lineTo(xR, padB); vg.closePath()
-  vg.moveTo(xL, botY); vg.lineTo(xR, botY); vg.lineTo(xR, padB); vg.lineTo(xL, padB); vg.closePath()
-  for k = 1, 9 do
-    vg.moveTo(lx[k], topBox)
-    vg.lineTo(lx[k + 1], topBox)
-    vg.lineTo(lx[k + 1], ly[k + 1])
-    vg.lineTo(lx[k], ly[k])
-    vg.closePath()
-  end
-end
-
-local function clipMaskCrater1()
-  traceCraterClipMask(CRATER_SLOTS[1])
-end
-
-local function clipMaskCrater2()
-  traceCraterClipMask(CRATER_SLOTS[2])
-end
-
-local function drawCraterRockSlab(cx, cy, w, h, rot, isBack)
-  vg.push()
-  vg.translate(cx, cy)
-  vg.rotate(rot)
-  local hw, hh = w * 0.5, h * 0.5
-  POLY_PENT[1], POLY_PENT[2] = -hw, hh * 0.85
-  POLY_PENT[3], POLY_PENT[4] = -hw * 0.82, -hh * 0.55
-  POLY_PENT[5], POLY_PENT[6] = -hw * 0.08, -hh * 1.10
-  POLY_PENT[7], POLY_PENT[8] = hw * 0.88, -hh * 0.25
-  POLY_PENT[9], POLY_PENT[10] = hw, hh * 0.78
-  POLY_TRI[1], POLY_TRI[2] = -hw * 0.08, -hh * 1.10
-  POLY_TRI[3], POLY_TRI[4] = hw * 0.88, -hh * 0.25
-  POLY_TRI[5], POLY_TRI[6] = hw, hh * 0.78
-  drawBeveledPlate(
-    POLY_PENT, 10,
-    isBack and PSAND.lipShade or PSAND.lipMid,
-    POLY_TRI, 6, PSAND.lipDark, 0.55,
-    P1.ink, 1.5,
-    PSAND.lipLit, 3, 5
-  )
-  vg.pop()
-end
-
-function M.drawCraterBack(cx, cy, rx, ry, open, morph, fc)
-  local op = clamp01(open or 1.0)
-  if op <= 0.02 then return end
-  local detail = not graphicsQuality.isPerformance()
-  local segOuter = detail and 24 or 16
-  local segGlow = detail and 16 or 12
-  local exRx = rx * (0.45 + 0.55 * op)
-  local exRy = ry * (0.45 + 0.55 * op)
-
-  vg.push()
-  vg.mulAlpha(min(1, op * 1.15))
-  vg.setLineJoin("bevel")
-  vg.setLineCap("butt")
-
-  vg.setFillGradient(setRad(GRADS.craterApron, cx, cy, exRy * 0.55, cx, cy, exRx * 1.72))
-  vg.fillEllipse(cx, cy + 4, exRx * 1.72, exRy * 1.92, 0, segOuter)
-  vg.setFillGradient(nil)
-
-  vg.setStrokeColor(PSAND.crack, 0.76)
-  vg.setLineWidth(1.9)
-  vg.beginPath()
-  for i = 0, 7 do
-    local a = (i / 8) * TAU + 0.24
-    local ca, sa = cos(a), sin(a)
-    local r0 = exRx * 0.96
-    local r1 = exRx * (1.30 + (i % 3) * 0.16)
-    local mid = (r0 + r1) * 0.52
-    local j = ((i % 2 == 0) and 1 or -1) * 0.15
-    vg.moveTo(cx + ca * r0, cy + sa * exRy * 0.98)
-    vg.lineTo(cx + cos(a + j) * mid, cy + sin(a + j) * exRy * 1.25)
-    vg.lineTo(cx + ca * r1, cy + sa * exRy * 1.50)
-  end
-  vg.stroke()
-
-  for k = 1, 9 do
-    local u0 = (k - 1) / 9
-    local u1 = k / 9
-    local a0 = lerp(PI, TAU, u0)
-    local a1 = lerp(PI, TAU, u1)
-    local w0 = (9 + sin(u0 * PI) * 8) * op
-    local w1 = (9 + sin(u1 * PI) * 8) * op
-    local ix0, iy0 = cx + cos(a0) * exRx, cy + sin(a0) * exRy
-    local ix1, iy1 = cx + cos(a1) * exRx, cy + sin(a1) * exRy
-    local ox0, oy0 = cx + cos(a0) * (exRx + w0 * 1.2), cy + sin(a0) * (exRy + w0 * 0.7) - 3
-    local ox1, oy1 = cx + cos(a1) * (exRx + w1 * 1.2), cy + sin(a1) * (exRy + w1 * 0.7) - 3
-    POLY_QUAD[1], POLY_QUAD[2] = ix0, iy0
-    POLY_QUAD[3], POLY_QUAD[4] = ox0, oy0
-    POLY_QUAD[5], POLY_QUAD[6] = ox1, oy1
-    POLY_QUAD[7], POLY_QUAD[8] = ix1, iy1
-    vg.setFillColor((k <= 5) and PSAND.lipMid or PSAND.lipShade)
-    tracePolyN(POLY_QUAD, 8); vg.fill()
-    vg.setStrokeColor(PSAND.lipLit, (k <= 6) and 0.85 or 0.45)
-    vg.setLineWidth(1.8)
-    vg.beginPath(); vg.moveTo(ox0, oy0); vg.lineTo(ox1, oy1); vg.stroke()
-  end
-
-  vg.setFillGradient(setRad(GRADS.craterPit, cx, cy + exRy * 0.14, exRy * 0.10, cx, cy, exRx * 1.02))
-  vg.fillEllipse(cx, cy, exRx * 1.01, exRy * 0.98, 0, segOuter)
-  vg.setFillGradient(nil)
-  if detail then
-    vg.setStrokeColor(PSAND.pitWall, 0.55); vg.setLineWidth(1.3)
-    vg.beginPath()
-    vg.ellipse(cx, cy - 3, exRx * 0.88, exRy * 0.76, 0, PI * 1.12, PI * 1.88, false, 14)
-    vg.stroke()
-  end
-
-  local m = clamp01(morph or 0)
-  if m > 0.15 then
-    vg.push()
-    vg.mulAlpha((0.18 + 0.16 * sin(fc * 0.14)) * m)
-    vg.setFillGradient(setRad(GRADS.emeraldCore, cx, cy + exRy * 0.2, 2, cx, cy + exRy * 0.2, exRx * 0.65))
-    vg.fillEllipse(cx, cy + exRy * 0.2, exRx * 0.65, exRy * 0.52, 0, segGlow)
-    vg.setFillGradient(nil)
-    vg.pop()
-  end
-
-  for i = 1, #CRATER_CHUNKS do
-    local ck = CRATER_CHUNKS[i]
-    if ck.back then
-      drawCraterRockSlab(cx + cos(ck.a) * exRx * ck.rm, cy + sin(ck.a) * exRy * ck.rm, ck.w, ck.h, ck.r, true)
-    end
-  end
-
-  vg.pop()
-end
-
-function M.drawCraterFront(cx, cy, rx, ry, open, morph, fc)
-  local op = clamp01(open or 1.0)
-  if op <= 0.02 then return end
-  local detail = not graphicsQuality.isPerformance()
-  local exRx = rx * (0.45 + 0.55 * op)
-  local exRy = ry * (0.45 + 0.55 * op)
-
-  vg.push()
-  vg.mulAlpha(min(1, op * 1.15))
-  vg.setLineJoin("bevel")
-  vg.setLineCap("butt")
-
-  vg.setFillColor(PSAND.lipDark, 0.44)
-  vg.beginPath()
-  vg.ellipse(cx + 5, cy + 13, exRx * 1.24, exRy * 1.18, 0, 0.08, PI - 0.08, false, detail and 20 or 14)
-  vg.closePath()
-  vg.fill()
-
-  local lx, ly = mats.POLY.LIP_X, mats.POLY.LIP_Y
-  for k = 1, 10 do
-    local u = (k - 1) / 9
-    local ang = lerp(PI, 0, u)
-    lx[k] = cx + cos(ang) * exRx
-    ly[k] = cy + sin(ang) * exRy + (LIP_JITTER[k] or 0) * exRy
-  end
-  for k = 1, 9 do
-    local u0 = (k - 1) / 9
-    local u1 = k / 9
-    local a0 = lerp(PI, 0, u0)
-    local a1 = lerp(PI, 0, u1)
-    local thick0 = (10 + sin(u0 * PI) * 10) * op
-    local thick1 = (10 + sin(u1 * PI) * 10) * op
-    local ox0 = cx + cos(a0) * (exRx * 1.18)
-    local oy0 = ly[k] + thick0
-    local ox1 = cx + cos(a1) * (exRx * 1.18)
-    local oy1 = ly[k + 1] + thick1
-
-    POLY_QUAD[1], POLY_QUAD[2] = lx[k], ly[k] - 1.5
-    POLY_QUAD[3], POLY_QUAD[4] = lx[k + 1], ly[k + 1] - 1.5
-    POLY_QUAD[5], POLY_QUAD[6] = ox1, oy1
-    POLY_QUAD[7], POLY_QUAD[8] = ox0, oy0
-    vg.setFillColor((k <= 5) and PSAND.lipMid or PSAND.lipShade)
-    tracePolyN(POLY_QUAD, 8); vg.fill()
-  end
-
-  -- Batched polylines along exact 10-node crater front lip (matches stencil mask)
-  vg.setStrokeColor(PSAND.lipLit, 0.94); vg.setLineWidth(2.4)
-  vg.beginPath()
-  vg.moveTo(lx[1], ly[1] - 0.2)
-  for k = 2, 7 do vg.lineTo(lx[k], ly[k] - 0.2) end
-  vg.stroke()
-
-  vg.setStrokeColor(PSAND.lipLit, 0.56); vg.setLineWidth(2.4)
-  vg.beginPath()
-  vg.moveTo(lx[7], ly[7] - 0.2)
-  for k = 8, 10 do vg.lineTo(lx[k], ly[k] - 0.2) end
-  vg.stroke()
-
-  vg.setStrokeColor(P1.ink, 0.94); vg.setLineWidth(2.0)
-  vg.beginPath()
-  vg.moveTo(lx[1], ly[1] - 2.0)
-  for k = 2, 10 do vg.lineTo(lx[k], ly[k] - 2.0) end
-  vg.stroke()
-
-  vg.setStrokeColor(PSAND.crack, 0.65); vg.setLineWidth(1.3)
-  vg.beginPath()
-  for k = 1, 10 do
-    local u = (k - 1) / 9
-    local ox = cx + cos(lerp(PI, 0, u)) * (exRx * 1.18)
-    local oy = ly[k] + (10 + sin(u * PI) * 10) * op
-    if k == 1 then vg.moveTo(ox, oy) else vg.lineTo(ox, oy) end
-  end
-  vg.stroke()
-
-  for i = 1, #CRATER_CHUNKS do
-    local ck = CRATER_CHUNKS[i]
-    if not ck.back then
-      drawCraterRockSlab(cx + cos(ck.a) * exRx * ck.rm, cy + sin(ck.a) * exRy * ck.rm + 3, ck.w, ck.h, ck.r, false)
-    end
-  end
-
-  local m = clamp01(morph or 0)
-  for i = 1, #CREST_DEBRIS, detail and 1 or 2 do
-    local d = CREST_DEBRIS[i]
-    local age = ((fc * d.rate + d.phase) % 1)
-    local px = cx + (d.x / 30) * exRx * 0.92 + d.drift * age
-    local py = cy + exRy * 0.3 - sin(age * PI) * (d.h * 1.12)
-    local sz = d.sz * (1.15 - age * 0.55)
-    if m > 0.25 and i % 3 == 0 then
-      vg.setFillColor(P2.emeraldBright, (1 - age) * 0.85)
-    else
-      vg.setFillColor(d.dark and PSAND.lipShade or PSAND.dustLit, (1 - age * 0.72) * 0.92)
-    end
-    vg.fillCircle(px, py, max(1.0, sz), 6)
-  end
-
-  vg.pop()
-end
-
--- ============================================================================
--- 3. Seismic Subterranean Burrow Crest (~110px wide), V-Plow & Continuous Trail Ribbon
--- ============================================================================
-local function tiltFromAngle(ang, maxTilt)
-  return sin(ang or 0) * maxTilt
-end
-M.tiltFromAngle = tiltFromAngle
-
-local PROW_CRACK_C1, PROW_CRACK_S1 = cos(0.46), sin(0.46)
-local PROW_CRACK_C2, PROW_CRACK_S2 = cos(-0.50), sin(-0.50)
-
-local TRAIL_CAP = 24
-local TRAIL_BUF = {
-  px = {}, py = {}, r = {}, u = {},
-  lx = {}, ly = {}, rx = {}, ry = {},
-  elx = {}, ely = {}, erx = {}, ery = {},
-}
-for i = 1, TRAIL_CAP do
-  TRAIL_BUF.px[i], TRAIL_BUF.py[i], TRAIL_BUF.r[i], TRAIL_BUF.u[i] = 0, 0, 24, 0
-  TRAIL_BUF.lx[i], TRAIL_BUF.ly[i], TRAIL_BUF.rx[i], TRAIL_BUF.ry[i] = 0, 0, 0, 0
-  TRAIL_BUF.elx[i], TRAIL_BUF.ely[i], TRAIL_BUF.erx[i], TRAIL_BUF.ery[i] = 0, 0, 0, 0
-end
-
 local function fillTrailTri(x1, y1, x2, y2, x3, y3)
   local area2 = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1)
   if abs(area2) <= 1e-2 then return end
@@ -513,6 +239,654 @@ local function fillTrailQuad(x1, y1, x2, y2, x3, y3, x4, y4)
     fillTrailTri(x1, y1, x2, y2, x3, y3)
     fillTrailTri(x1, y1, x3, y3, x4, y4)
   end
+end
+
+-- ============================================================================
+-- 2. Organic Sand Craters (Dynamic Aperture, Back Pit, Stencil Mask & Front Berm)
+-- ============================================================================
+function M.computeCraterTargetAperture(segs, crater, defaultMaxRx)
+  if not segs or #segs < SEG_COUNT or not crater then
+    return 0, 0, 0
+  end
+  local cx = crater.x or 0
+  local cy = crater.y or 0
+  local maxRx = defaultMaxRx or crater.rx or 68
+  local maxHoriz = maxRx * 1.45
+  local maxHorizSq = maxHoriz * maxHoriz
+  local closingOnly = (crater.targetOpen ~= nil and crater.targetOpen <= 0.01)
+  if closingOnly and (crater.open or 0) <= 0.05 then
+    return 0, 0, 0
+  end
+
+  local bestEffR = 0
+  local bestCrossR = 0
+
+  -- Pass 1: exact z = 0 crossing between adjacent segments
+  for i = 1, SEG_COUNT - 1 do
+    local a = segs[i]
+    local b = segs[i + 1]
+    if a and b then
+      local zA = a.z or 0
+      local zB = b.z or 0
+      local crosses
+      if closingOnly then
+        crosses = (zA > 0 and zB < -2) or (zA < -2 and zB > 0)
+      else
+        crosses = (zA > 0 and zB <= 0) or (zA <= 0 and zB > 0)
+      end
+      if crosses then
+        local denom = zA - zB
+        local tCross = (abs(denom) > 1e-6) and clamp01(zA / denom) or 0.5
+        local ix = a.x + (b.x - a.x) * tCross
+        local iy = a.y + (b.y - a.y) * tCross
+        local dx = ix - cx
+        local dy = iy - cy
+        if (dx * dx + dy * dy) <= maxHorizSq then
+          local crossR = lerp(a.radius or SEG_RADII[i] or 16, b.radius or SEG_RADII[i + 1] or 16, tCross)
+          local effR = max(crossR * 1.15, crossR * 1.08 + abs(dx) * 0.92)
+          if effR > bestEffR then
+            bestEffR = effR
+            bestCrossR = crossR
+          end
+        end
+      end
+    end
+  end
+
+  -- Pass 2: fallback nearest segment close to ground plane (|z| < 26)
+  if bestEffR <= 0 and not closingOnly then
+    local bestAbsZ = 1e9
+    local bestNearEff = 0
+    local bestNearR = 0
+    for i = 1, SEG_COUNT do
+      local s = segs[i]
+      if s then
+        local az = abs(s.z or 0)
+        if az < 26 then
+          local dx = s.x - cx
+          local dy = s.y - cy
+          if (dx * dx + dy * dy) <= maxHorizSq and az < bestAbsZ then
+            bestAbsZ = az
+            local surfScale = max(0.55, clamp01(1.0 - max(0, az - 8) / 22))
+            local cR = (s.radius or SEG_RADII[i] or 16) * surfScale
+            bestNearR = cR
+            bestNearEff = max(cR * 1.15, cR * 1.08 + abs(dx) * 0.80)
+          end
+        end
+      end
+    end
+    if bestNearEff > 0 then
+      bestEffR = bestNearEff
+      bestCrossR = bestNearR
+    end
+  end
+
+  if bestEffR <= 0 then
+    return 0, 0, 0
+  end
+  local burstE = clamp01(crater.burstEnergy or 0)
+  local targetPitRx = min(maxRx * 0.86, max(0, bestEffR + burstE * 14))
+  local targetPitRy = targetPitRx * 0.42
+  return targetPitRx, targetPitRy, bestCrossR
+end
+
+local function prepareCraterSlot(slot, cx, cy, rx, ry, pocketBot, slumpRx)
+  slot.x = cx
+  slot.y = cy
+  slot.rx = rx
+  slot.ry = ry
+  slot.slumpRx = slumpRx or rx
+  slot.pocketBot = pocketBot or (cy + ry + 185)
+  local lx, ly = slot.lipX, slot.lipY
+  for k = 1, 10 do
+    local u = (k - 1) / 9
+    local ang = lerp(PI, 0, u)
+    lx[k] = cx + cos(ang) * rx
+    ly[k] = cy + sin(ang) * ry + (LIP_JITTER[k] or 0) * ry
+  end
+  return slot
+end
+
+local function traceCraterClipMask(slot)
+  local xL = slot.x - slot.rx
+  local xR = slot.x + slot.rx
+  local maskRx = max(slot.rx, (slot.slumpRx or slot.rx) * 1.08)
+  local maskL = slot.x - maskRx
+  local maskR = slot.x + maskRx
+  local botY = slot.pocketBot
+  local topBox = slot.y - 460
+  local padL = slot.x - 1200
+  local padR = slot.x + 1200
+  local padB = botY + 420
+  local lx, ly = slot.lipX, slot.lipY
+
+  vg.beginPath()
+  vg.moveTo(padL, topBox); vg.lineTo(maskL, topBox); vg.lineTo(maskL, padB); vg.lineTo(padL, padB); vg.closePath()
+  vg.moveTo(maskR, topBox); vg.lineTo(padR, topBox); vg.lineTo(padR, padB); vg.lineTo(maskR, padB); vg.closePath()
+  if maskRx > slot.rx + 0.5 then
+    vg.moveTo(maskL, topBox); vg.lineTo(xL, topBox); vg.lineTo(xL, slot.y); vg.lineTo(maskL, slot.y); vg.closePath()
+    vg.moveTo(xR, topBox); vg.lineTo(maskR, topBox); vg.lineTo(maskR, slot.y); vg.lineTo(xR, slot.y); vg.closePath()
+  end
+  vg.moveTo(maskL, botY); vg.lineTo(maskR, botY); vg.lineTo(maskR, padB); vg.lineTo(maskL, padB); vg.closePath()
+  for k = 1, 9 do
+    vg.moveTo(lx[k], topBox)
+    vg.lineTo(lx[k + 1], topBox)
+    vg.lineTo(lx[k + 1], ly[k + 1])
+    vg.lineTo(lx[k], ly[k])
+    vg.closePath()
+  end
+end
+
+local function clipMaskCrater1()
+  traceCraterClipMask(CRATER_SLOTS[1])
+end
+
+local function clipMaskCrater2()
+  traceCraterClipMask(CRATER_SLOTS[2])
+end
+
+local function resolveSandColors(m)
+  if m <= 0.01 then
+    SAND_COLS.lipLit   = COLS.p1SandLipLit
+    SAND_COLS.lipMid   = COLS.p1SandLipMid
+    SAND_COLS.lipShade = COLS.p1SandLipShade
+    SAND_COLS.lipDark  = COLS.p1SandLipDark
+    SAND_COLS.pitWall  = COLS.p1SandPitWall
+    SAND_COLS.dust     = COLS.p1SandDust
+    SAND_COLS.crack    = COLS.p1SandCrack
+  elseif m >= 0.99 then
+    SAND_COLS.lipLit   = COLS.p2SandLipLit
+    SAND_COLS.lipMid   = COLS.p2SandLipMid
+    SAND_COLS.lipShade = COLS.p2SandLipShade
+    SAND_COLS.lipDark  = COLS.p2SandLipDark
+    SAND_COLS.pitWall  = COLS.p2SandPitWall
+    SAND_COLS.dust     = COLS.p2SandDust
+    SAND_COLS.crack    = COLS.p2SandCrack
+  else
+    -- Ensure distinct scratch tables before lerping (never mutate COLS!)
+    if SAND_COLS.lipLit == COLS.p1SandLipLit or SAND_COLS.lipLit == COLS.p2SandLipLit then
+      SAND_COLS.lipLit = SAND_COLS._lipLit
+      SAND_COLS.lipMid = SAND_COLS._lipMid
+      SAND_COLS.lipShade = SAND_COLS._lipShade
+      SAND_COLS.lipDark = SAND_COLS._lipDark
+      SAND_COLS.pitWall = SAND_COLS._pitWall
+      SAND_COLS.dust = SAND_COLS._dust
+      SAND_COLS.crack = SAND_COLS._crack
+    end
+    lerpColor(SAND_COLS.lipLit,   COLS.p1SandLipLit,   COLS.p2SandLipLit,   m)
+    lerpColor(SAND_COLS.lipMid,   COLS.p1SandLipMid,   COLS.p2SandLipMid,   m)
+    lerpColor(SAND_COLS.lipShade, COLS.p1SandLipShade, COLS.p2SandLipShade, m)
+    lerpColor(SAND_COLS.lipDark,  COLS.p1SandLipDark,  COLS.p2SandLipDark,  m)
+    lerpColor(SAND_COLS.pitWall,  COLS.p1SandPitWall,  COLS.p2SandPitWall,  m)
+    lerpColor(SAND_COLS.dust,     COLS.p1SandDust,     COLS.p2SandDust,     m)
+    lerpColor(SAND_COLS.crack,    COLS.p1SandCrack,    COLS.p2SandCrack,    m)
+  end
+  return SAND_COLS
+end
+
+-- Pre-save writable scratch backing tables inside SAND_COLS (zero runtime alloc)
+SAND_COLS._lipLit   = SAND_COLS.lipLit
+SAND_COLS._lipMid   = SAND_COLS.lipMid
+SAND_COLS._lipShade = SAND_COLS.lipShade
+SAND_COLS._lipDark  = SAND_COLS.lipDark
+SAND_COLS._pitWall  = SAND_COLS.pitWall
+SAND_COLS._dust     = SAND_COLS.dust
+SAND_COLS._crack    = SAND_COLS.crack
+
+local function fillSandGrad(gradF1, gradF2, m, cx, cy, r0, r1, rx, ry, segs)
+  if m <= 0.05 then
+    vg.setFillGradient(setRad(gradF1, cx, cy, r0, cx, cy, r1))
+    vg.fillEllipse(cx, cy, rx, ry, 0, segs)
+  elseif m >= 0.95 then
+    vg.setFillGradient(setRad(gradF2, cx, cy, r0, cx, cy, r1))
+    vg.fillEllipse(cx, cy, rx, ry, 0, segs)
+  else
+    vg.setFillGradient(setRad(gradF1, cx, cy, r0, cx, cy, r1))
+    vg.fillEllipse(cx, cy, rx, ry, 0, segs)
+    vg.push()
+    vg.mulAlpha(m)
+    vg.setFillGradient(setRad(gradF2, cx, cy, r0, cx, cy, r1))
+    vg.fillEllipse(cx, cy, rx, ry, 0, segs)
+    vg.pop()
+  end
+  vg.setFillGradient(nil)
+end
+
+local function isCraterVisible(c)
+  if not c then return false end
+  return (c.open or 1) > 0.02 or (c.pitRx or 0) > 1.2 or (c.slumpRx or 0) > 2.0
+end
+
+local function isCraterHoleOpen(c)
+  if not c then return false end
+  if c.pitRx ~= nil then
+    return c.pitRx > 1.5
+  end
+  return (c.open or 1) > 0.02
+end
+
+local function syncCraterRenderSlot(slot, crater, segs, allowDynFallback, m)
+  local maxRx = crater.rx or 68
+  local maxRy = crater.ry or 28
+  local op = clamp01(crater.open or 1.0)
+  local pitRx, pitRy, slumpRx, slumpRy, burstE, collapseV
+  if crater.pitRx ~= nil then
+    pitRx = max(0, crater.pitRx)
+    pitRy = max(0, (crater.pitRy ~= nil) and crater.pitRy or (pitRx * 0.42))
+    slumpRx = max(pitRx, crater.slumpRx or 0)
+    slumpRy = max(pitRy, (crater.slumpRy ~= nil) and crater.slumpRy or (slumpRx * 0.44))
+    burstE = clamp01(crater.burstEnergy or 0)
+    collapseV = clamp01(crater.collapseVel or 0)
+  elseif allowDynFallback and segs then
+    local tPitRx = M.computeCraterTargetAperture(segs, crater, maxRx)
+    if tPitRx > 0 then
+      pitRx = tPitRx
+    else
+      pitRx = maxRx * 0.72 * op
+    end
+    pitRy = pitRx * 0.42
+    slumpRx = (pitRx > 0.5) and min(maxRx * 1.55, pitRx * 1.48 + 10) or 0
+    slumpRy = slumpRx * 0.44
+    burstE = 0.22 * op
+    collapseV = 0.14 * op
+  else
+    pitRx = maxRx * (0.45 + 0.55 * op)
+    pitRy = maxRy * (0.45 + 0.55 * op)
+    slumpRx = pitRx * 1.48
+    slumpRy = pitRy * 1.56
+    burstE = 0.22 * op
+    collapseV = 0.14 * op
+  end
+  slot.pitRx = pitRx
+  slot.pitRy = pitRy
+  slot.slumpRx = slumpRx
+  slot.slumpRy = slumpRy
+  slot.burstEnergy = burstE
+  slot.collapseVel = collapseV
+  slot.open = op
+  slot.morph = m or 0
+  prepareCraterSlot(slot, crater.x or 0, crater.y or 0, pitRx, pitRy, crater.pocketBot, slumpRx)
+  return slot
+end
+
+local function drawCraterBermMound(cx, cy, w, h, peakOff, rot, isBack, pal)
+  local hw = w * 0.5
+  vg.push()
+  vg.translate(cx, cy)
+  vg.rotate(rot)
+  POLY_PENT[1], POLY_PENT[2] = -hw, 0
+  POLY_PENT[3], POLY_PENT[4] = -hw * 0.62, -h * 0.72
+  POLY_PENT[5], POLY_PENT[6] =  hw * peakOff, -h
+  POLY_PENT[7], POLY_PENT[8] =  hw * 0.64, -h * 0.70
+  POLY_PENT[9], POLY_PENT[10] = hw, 0
+  vg.setFillColor(isBack and pal.lipShade or pal.lipMid, isBack and 0.88 or 0.94)
+  tracePolyN(POLY_PENT, 10)
+  vg.fill()
+
+  -- Soft shadow right facet (strictly convex triangle — zero dark 360° sticker rim!)
+  POLY_TRI[1], POLY_TRI[2] = hw * peakOff, -h
+  POLY_TRI[3], POLY_TRI[4] = hw * 0.64, -h * 0.70
+  POLY_TRI[5], POLY_TRI[6] = hw, 0
+  vg.setFillColor(pal.lipDark, isBack and 0.42 or 0.36)
+  tracePolyN(POLY_TRI, 6)
+  vg.fill()
+
+  -- Sunlit ridge highlight on left-top slope only
+  vg.setStrokeColor(pal.lipLit, isBack and 0.54 or 0.78)
+  vg.setLineWidth(isBack and 1.2 or 1.6)
+  vg.beginPath()
+  vg.moveTo(-hw * 0.62, -h * 0.72)
+  vg.lineTo(hw * peakOff, -h)
+  vg.stroke()
+  vg.pop()
+end
+
+local function drawCraterRockSlab(cx, cy, w, h, rot, isBack, pal, scale, m)
+  local sc = scale or 1.0
+  local sw, sh = w * sc, h * sc
+  if sw < 2.2 then return end
+  vg.push()
+  vg.translate(cx, cy)
+  vg.rotate(rot)
+  local hw, hh = sw * 0.5, sh * 0.5
+  POLY_PENT[1], POLY_PENT[2] = -hw, hh * 0.85
+  POLY_PENT[3], POLY_PENT[4] = -hw * 0.82, -hh * 0.55
+  POLY_PENT[5], POLY_PENT[6] = -hw * 0.08, -hh * 1.10
+  POLY_PENT[7], POLY_PENT[8] = hw * 0.88, -hh * 0.25
+  POLY_PENT[9], POLY_PENT[10] = hw, hh * 0.78
+  POLY_TRI[1], POLY_TRI[2] = -hw * 0.08, -hh * 1.10
+  POLY_TRI[3], POLY_TRI[4] = hw * 0.88, -hh * 0.25
+  POLY_TRI[5], POLY_TRI[6] = hw, hh * 0.78
+  drawBeveledPlate(
+    POLY_PENT, 10,
+    isBack and pal.lipShade or pal.lipMid,
+    POLY_TRI, 6, pal.lipDark, 0.56,
+    (m >= 0.5) and P2.ink or P1.ink, max(0.8, 1.35 * sc),
+    pal.lipLit, 3, 5
+  )
+  vg.pop()
+end
+
+local function resolveCraterDrawParams(rx, ry, open, craterOpts)
+  local op = clamp01(open or ((craterOpts and craterOpts.open) or 1.0))
+  if craterOpts ~= nil then
+    local pitRx = max(0, craterOpts.pitRx or 0)
+    local pitRy = max(0, (craterOpts.pitRy ~= nil) and craterOpts.pitRy or (pitRx * 0.42))
+    local slumpRx = max(pitRx, craterOpts.slumpRx or 0)
+    local slumpRy = max(pitRy, (craterOpts.slumpRy ~= nil) and craterOpts.slumpRy or (slumpRx * 0.44))
+    local burstE = clamp01(craterOpts.burstEnergy or 0)
+    local collapseV = clamp01(craterOpts.collapseVel or 0)
+    local alphaBase = clamp01(max(pitRx / 12, slumpRx / 24, burstE * 1.2, op * 1.15))
+    return pitRx, pitRy, slumpRx, slumpRy, burstE, collapseV, alphaBase, op
+  end
+  if op <= 0.02 then
+    return 0, 0, 0, 0, 0, 0, 0, op
+  end
+  local sc = 0.45 + 0.55 * op
+  local pitRx = rx * sc
+  local pitRy = ry * sc
+  return pitRx, pitRy, pitRx * 1.48, pitRy * 1.56, 0.22 * op, 0.14 * op, min(1, op * 1.15), op
+end
+
+function M.drawCraterBack(cx, cy, rx, ry, open, morph, fc, craterOpts)
+  local pitRx, pitRy, slumpRx, slumpRy, burstE, collapseV, alphaBase =
+    resolveCraterDrawParams(rx, ry, open, craterOpts)
+  if pitRx <= 1.2 and slumpRx <= 1.8 and burstE <= 0.02 then return end
+
+  local m = clamp01(morph or ((craterOpts and craterOpts.morph) or 0))
+  local pal = resolveSandColors(m)
+  local detail = not graphicsQuality.isPerformance()
+  local segOuter = detail and 24 or 16
+  local segGlow = detail and 16 or 12
+  local slabScale = clamp01(pitRx / 52) * 0.85 + 0.15
+
+  vg.push()
+  vg.mulAlpha(alphaBase)
+  vg.setLineJoin("bevel")
+  vg.setLineCap("round")
+
+  -- Layer 1: Outer sand-slump funnel (fades seamlessly to alpha 0, zero hard border)
+  if slumpRx > 1.8 then
+    fillSandGrad(GRADS.craterSlumpF1, GRADS.craterSlumpF2, m, cx, cy + 2, slumpRy * 0.18, slumpRx * 1.18, slumpRx * 1.18, slumpRy * 1.22, segOuter)
+
+    -- Radial sand-slump streaks sliding inward (stronger during collapseVel > 0.1)
+    local streakAlpha = clamp01(0.28 + collapseV * 0.62 + (pitRx > 4 and 0.14 or 0))
+    local step = detail and 1 or 2
+    vg.setLineWidth(1.5)
+    for i = 1, #CRATER_SLUMP_STREAKS, step do
+      local st = CRATER_SLUMP_STREAKS[i]
+      local slide = (collapseV > 0.05) and ((fc * (0.018 + collapseV * 0.028) + st.phase) % 1) or 0
+      local fOuter = st.r1 - slide * 0.22
+      local fInner = max(0.32, st.r0 - slide * 0.26)
+      local ca, sa = cos(st.a), sin(st.a)
+      local r0x = max(pitRx * 0.90, slumpRx * fInner * 0.56)
+      local r1x = slumpRx * fOuter
+      local mid = (r0x + r1x) * 0.52
+      local aMid = st.a + st.jit
+      vg.setStrokeColor(st.lit and pal.lipLit or pal.crack, streakAlpha * (st.lit and 0.42 or 0.52))
+      vg.beginPath()
+      vg.moveTo(cx + ca * r1x, cy + sa * slumpRy * fOuter)
+      vg.lineTo(cx + cos(aMid) * mid, cy + sin(aMid) * slumpRy * (fInner + fOuter) * 0.52)
+      vg.lineTo(cx + ca * r0x, cy + sa * slumpRy * fInner)
+      vg.stroke()
+    end
+  end
+
+  -- Layer 2: Short broken radial cracks only when pit is wide enough (> 14px)
+  if pitRx > 14 then
+    vg.setStrokeColor(pal.crack, 0.58 * clamp01((pitRx - 14) / 28))
+    vg.setLineWidth(1.5)
+    vg.beginPath()
+    for i = 0, 4 do
+      local a = i * 1.24 + 0.34
+      local ca, sa = cos(a), sin(a)
+      local r0 = pitRx * 1.02
+      local r1 = pitRx * (1.26 + (i % 3) * 0.14)
+      local mid = (r0 + r1) * 0.52
+      local j = ((i % 2 == 0) and 1 or -1) * 0.16
+      vg.moveTo(cx + ca * r0, cy + sa * pitRy * 1.02)
+      vg.lineTo(cx + cos(a + j) * mid, cy + sin(a + j) * pitRy * 1.22)
+      vg.lineTo(cx + ca * r1, cy + sa * pitRy * 1.44)
+    end
+    vg.stroke()
+  end
+
+  -- Layer 3: Rear irregular organic sand mounds (replaces 9 uniform trapezoids)
+  if pitRx > 4 then
+    local mScale = clamp01(pitRx / 46)
+    for i = 1, #CRATER_BERM_MOUNDS do
+      local bm = CRATER_BERM_MOUNDS[i]
+      if bm.back then
+        local mw = pitRx * bm.wf * (0.85 + burstE * 0.25)
+        local mh = max(4.5, (pitRy * bm.hf + 6.5 * mScale) * (0.88 + burstE * 0.36))
+        local bx = cx + cos(bm.a) * pitRx * bm.rm
+        local by = cy + sin(bm.a) * pitRy * bm.rm + 1.5
+        drawCraterBermMound(bx, by, mw, mh, bm.peakOff, cos(bm.a) * -0.18, true, pal)
+      end
+    end
+  end
+
+  -- Layer 4: Conical graded pit interior (sized directly by pitRx/pitRy)
+  if pitRx > 1.5 then
+    fillSandGrad(GRADS.craterPit, GRADS.craterPitP2, m, cx, cy + pitRy * 0.08, pitRy * 0.08, pitRx * 1.02, pitRx * 1.02, pitRy * 1.00, segOuter)
+
+    -- Subtle inner slumped sand wall contour lines (depth cue, no sticker border)
+    if detail and pitRx > 12 then
+      vg.setStrokeColor(pal.pitWall, 0.52); vg.setLineWidth(1.2)
+      vg.beginPath()
+      vg.ellipse(cx, cy - 1.5, pitRx * 0.86, pitRy * 0.74, 0, PI * 1.14, PI * 1.86, false, 12)
+      vg.stroke()
+      vg.setStrokeColor(pal.lipDark, 0.44); vg.setLineWidth(1.1)
+      vg.beginPath()
+      vg.ellipse(cx, cy + 1.0, pitRx * 0.64, pitRy * 0.54, 0, PI * 1.22, PI * 1.78, false, 10)
+      vg.stroke()
+    end
+
+    -- Subtle deep emerald inner abyssal glint in Phase 2
+    if m > 0.15 and pitRx > 10 then
+      vg.push()
+      vg.mulAlpha((0.14 + 0.12 * sin(fc * 0.14)) * m)
+      vg.setFillGradient(setRad(GRADS.emeraldCore, cx, cy + pitRy * 0.18, 2, cx, cy + pitRy * 0.18, pitRx * 0.58))
+      vg.fillEllipse(cx, cy + pitRy * 0.18, pitRx * 0.58, pitRy * 0.46, 0, segGlow)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+  end
+
+  -- Layer 5: Rear rock slabs scaled proportionally to pitRx
+  if pitRx > 10 then
+    for i = 1, #CRATER_CHUNKS do
+      local ck = CRATER_CHUNKS[i]
+      if ck.back then
+        drawCraterRockSlab(cx + cos(ck.a) * pitRx * ck.rm, cy + sin(ck.a) * pitRy * ck.rm, ck.w, ck.h, ck.r, true, pal, slabScale, m)
+      end
+    end
+  end
+
+  vg.pop()
+end
+
+function M.drawCraterFront(cx, cy, rx, ry, open, morph, fc, craterOpts)
+  local pitRx, pitRy, slumpRx, slumpRy, burstE, collapseV, alphaBase =
+    resolveCraterDrawParams(rx, ry, open, craterOpts)
+  if pitRx <= 1.2 and slumpRx <= 1.8 and burstE <= 0.02 then return end
+
+  local m = clamp01(morph or ((craterOpts and craterOpts.morph) or 0))
+  local pal = resolveSandColors(m)
+  local detail = not graphicsQuality.isPerformance()
+  local slabScale = clamp01(pitRx / 52) * 0.85 + 0.15
+  local segDust = detail and 16 or 12
+
+  vg.push()
+  vg.mulAlpha(alphaBase)
+  vg.setLineJoin("bevel")
+  vg.setLineCap("round")
+
+  if pitRx > 1.5 then
+    -- Soft outer berm contact shadow (blends smoothly without harsh edge)
+    vg.setFillColor(pal.lipDark, 0.34)
+    vg.beginPath()
+    vg.ellipse(cx + 3, cy + 7 * slabScale + 2, pitRx * 1.18, pitRy * 1.08, 0, 0.08, PI - 0.08, false, detail and 18 or 12)
+    vg.closePath()
+    vg.fill()
+
+    -- Continuous irregular front lip skirt sealing stencil seam cleanly (convex fillTrailQuad => tri == 0)
+    local lx, ly = mats.POLY.LIP_X, mats.POLY.LIP_Y
+    for k = 1, 10 do
+      local u = (k - 1) / 9
+      local ang = lerp(PI, 0, u)
+      lx[k] = cx + cos(ang) * pitRx
+      ly[k] = cy + sin(ang) * pitRy + (LIP_JITTER[k] or 0) * pitRy
+    end
+    local skirtScale = clamp01(pitRx / 44) * 0.82 + 0.18 + burstE * 0.28
+    for k = 1, 9 do
+      local u0 = (k - 1) / 9
+      local u1 = k / 9
+      local a0 = lerp(PI, 0, u0)
+      local a1 = lerp(PI, 0, u1)
+      local thick0 = (7.5 + sin(u0 * PI) * 8.5) * (CRATER_LIP_THICK[k] or 1.0) * skirtScale
+      local thick1 = (7.5 + sin(u1 * PI) * 8.5) * (CRATER_LIP_THICK[k + 1] or 1.0) * skirtScale
+      local ox0 = cx + cos(a0) * (pitRx * 1.16)
+      local oy0 = ly[k] + thick0
+      local ox1 = cx + cos(a1) * (pitRx * 1.16)
+      local oy1 = ly[k + 1] + thick1
+      vg.setFillColor((k <= 5) and pal.lipMid or pal.lipShade, 0.94)
+      fillTrailQuad(lx[k], ly[k] - 1.4, lx[k + 1], ly[k + 1] - 1.4, ox1, oy1, ox0, oy0)
+    end
+
+    -- Irregular organic front sand mounds (zero uniform rim or closed black sticker outline)
+    if pitRx > 4 then
+      local mScale = clamp01(pitRx / 46)
+      for i = 1, #CRATER_BERM_MOUNDS do
+        local bm = CRATER_BERM_MOUNDS[i]
+        if not bm.back then
+          local mw = pitRx * bm.wf * (0.85 + burstE * 0.25)
+          local mh = max(4.0, (pitRy * bm.hf + 5.5 * mScale) * (0.88 + burstE * 0.34))
+          local bx = cx + cos(bm.a) * pitRx * bm.rm
+          local by = cy + sin(bm.a) * pitRy * bm.rm + mh * 0.52 + 1.5
+          drawCraterBermMound(bx, by, mw, mh, bm.peakOff, cos(bm.a) * 0.14, false, pal)
+        end
+      end
+    end
+
+    -- Broken subtle inner lip highlight + soft inner pit edge (no continuous black "manhole" ring!)
+    vg.setStrokeColor(pal.pitWall, 0.68); vg.setLineWidth(1.5)
+    vg.beginPath()
+    vg.moveTo(lx[1], ly[1] - 1.2)
+    for k = 2, 10 do vg.lineTo(lx[k], ly[k] - 1.2) end
+    vg.stroke()
+
+    vg.setStrokeColor(pal.lipLit, 0.72); vg.setLineWidth(1.9)
+    vg.beginPath()
+    vg.moveTo(lx[2], ly[2] - 0.1)
+    for k = 3, 6 do vg.lineTo(lx[k], ly[k] - 0.1) end
+    vg.stroke()
+
+    if detail then
+      vg.setStrokeColor(pal.lipLit, 0.36); vg.setLineWidth(1.4)
+      vg.beginPath()
+      vg.moveTo(lx[7], ly[7] + 0.3)
+      vg.lineTo(lx[8], ly[8] + 0.3)
+      vg.stroke()
+    end
+
+    -- Front sandstone slabs scaled proportionally to pitRx
+    if pitRx > 10 then
+      for i = 1, #CRATER_CHUNKS do
+        local ck = CRATER_CHUNKS[i]
+        if not ck.back then
+          drawCraterRockSlab(cx + cos(ck.a) * pitRx * ck.rm, cy + sin(ck.a) * pitRy * ck.rm + 2.5, ck.w, ck.h, ck.r, false, pal, slabScale, m)
+        end
+      end
+    end
+  end
+
+  -- Layer 2: Soft radial dust plumes hiding stencil seam on rupture & collapse
+  local plumePower = clamp01(burstE * 0.95 + collapseV * 0.72 + clamp01(pitRx / 64) * 0.22)
+  if plumePower > 0.06 then
+    local baseRx = max(14, max(pitRx, slumpRx * 0.62))
+    local baseRy = max(6, baseRx * 0.44)
+    local puffScale = max(0.45, min(1.35, baseRx / 52 + burstE * 0.35))
+    local puffStep = detail and 1 or 2
+    for i = 1, #CRATER_DUST_PUFFS, puffStep do
+      local pf = CRATER_DUST_PUFFS[i]
+      local age = ((fc * pf.rate + pf.phase) % 1)
+      local env = sin(age * PI)
+      if env > 0.04 then
+        local px = cx + cos(pf.a) * baseRx * pf.rm * (0.94 + age * 0.20)
+        local py = cy + sin(pf.a) * baseRy * pf.rm - (pf.lift + age * 14 * (0.5 + burstE)) * puffScale
+        local prx = pf.rx * puffScale * (0.84 + age * 0.36)
+        local pry = pf.ry * puffScale * (0.80 + age * 0.32)
+        vg.push()
+        vg.mulAlpha(plumePower * env * (pf.front and 0.62 or 0.42))
+        fillSandGrad(GRADS.craterDustPlumeF1, GRADS.craterDustPlumeF2, m, px, py, 2, prx, prx, pry, segDust)
+        vg.pop()
+      end
+    end
+  end
+
+  -- Layer 3: Dynamic sand grains (parabolic spray on burst, inward slide on collapse)
+  local grainActive = (burstE > 0.06 or collapseV > 0.06 or pitRx > 10)
+  if grainActive then
+    local grainStep = detail and 1 or 2
+    if burstE >= collapseV then
+      local sprayScale = max(0.35, min(1.30, (pitRx / 50) * 0.72 + burstE * 0.62))
+      local gAlpha = clamp01(0.35 + burstE * 0.65)
+      for i = 1, #CREST_DEBRIS, grainStep do
+        local d = CREST_DEBRIS[i]
+        local age = ((fc * d.rate + d.phase) % 1)
+        local px = cx + (d.x / 30) * max(12, pitRx * 0.92) + d.drift * age * sprayScale
+        local py = cy + pitRy * 0.25 - sin(age * PI) * (d.h * 0.95 * sprayScale)
+        local sz = d.sz * (1.05 - age * 0.50) * max(0.55, sprayScale)
+        if m > 0.25 and i % 4 == 0 then
+          vg.setFillColor(P2.emeraldBright, (1 - age) * 0.68 * m)
+        else
+          vg.setFillColor(d.dark and pal.lipShade or pal.dust, (1 - age * 0.72) * 0.88 * gAlpha)
+        end
+        vg.fillCircle(px, py, max(0.9, sz), 6)
+      end
+    else
+      local slideAlpha = clamp01(0.34 + collapseV * 0.62)
+      local outerR = max(pitRx + 12, slumpRx * 0.96)
+      local innerR = max(2, pitRx * 0.45)
+      for i = 1, #CREST_DEBRIS, grainStep do
+        local d = CREST_DEBRIS[i]
+        local age = ((fc * d.rate * 0.85 + d.phase) % 1)
+        local ang = ((i - 1) / #CREST_DEBRIS) * TAU + 0.18
+        local rNow = lerp(outerR, innerR, age * age)
+        local px = cx + cos(ang) * rNow
+        local py = cy + sin(ang) * (rNow * 0.44) + age * 2.5
+        local sz = max(0.9, d.sz * 0.72 * (1.0 - age * 0.35))
+        vg.setFillColor(d.dark and pal.lipShade or pal.dust, (1 - age * 0.65) * 0.84 * slideAlpha)
+        vg.fillCircle(px, py, sz, 6)
+      end
+    end
+  end
+
+  vg.pop()
+end
+
+-- ============================================================================
+-- 3. Seismic Subterranean Burrow Crest (~110px wide), V-Plow & Continuous Trail Ribbon
+-- ============================================================================
+local function tiltFromAngle(ang, maxTilt)
+  return sin(ang or 0) * maxTilt
+end
+M.tiltFromAngle = tiltFromAngle
+
+local PROW_CRACK_C1, PROW_CRACK_S1 = cos(0.46), sin(0.46)
+local PROW_CRACK_C2, PROW_CRACK_S2 = cos(-0.50), sin(-0.50)
+
+local TRAIL_CAP = 24
+local TRAIL_BUF = {
+  px = {}, py = {}, r = {}, u = {},
+  lx = {}, ly = {}, rx = {}, ry = {},
+  elx = {}, ely = {}, erx = {}, ery = {},
+}
+for i = 1, TRAIL_CAP do
+  TRAIL_BUF.px[i], TRAIL_BUF.py[i], TRAIL_BUF.r[i], TRAIL_BUF.u[i] = 0, 0, 24, 0
+  TRAIL_BUF.lx[i], TRAIL_BUF.ly[i], TRAIL_BUF.rx[i], TRAIL_BUF.ry[i] = 0, 0, 0, 0
+  TRAIL_BUF.elx[i], TRAIL_BUF.ely[i], TRAIL_BUF.erx[i], TRAIL_BUF.ery[i] = 0, 0, 0, 0
 end
 
 local function traceTrailPath(xs, ys, i0, i1)
@@ -1088,14 +1462,14 @@ local function assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
     local d1, d2 = 1e9, 1e9
     local eligA, eligB = false, false
     if hasA then
-      local dx1 = (s.x - sA.x) / max(1, sA.rx * 1.45)
-      local dy1 = (s.y - sA.y) / max(1, sA.ry * 2.40)
+      local dx1 = (s.x - sA.x) / max(36, sA.rx * 1.45)
+      local dy1 = (s.y - sA.y) / max(44, sA.ry * 2.40)
       d1 = dx1 * dx1 + dy1 * dy1
       eligA = (sub or (closingA and z < 0) or (not closingA and z < 18)) and (sub or d1 <= 1.0)
     end
     if hasB then
-      local dx2 = (s.x - sB.x) / max(1, sB.rx * 1.45)
-      local dy2 = (s.y - sB.y) / max(1, sB.ry * 2.40)
+      local dx2 = (s.x - sB.x) / max(36, sB.rx * 1.45)
+      local dy2 = (s.y - sB.y) / max(44, sB.ry * 2.40)
       d2 = dx2 * dx2 + dy2 * dy2
       eligB = (sub or (isLeapExit and z < 0 and s.y <= sB.y + 4) or (not isLeapExit and z < 18)) and (sub or d2 <= 1.0)
     end
@@ -1213,6 +1587,7 @@ end
 M.BODY_PARTS = {
   buildPoseChain = M.buildPoseChain,
   recomputeProjectedChain = recomputeProjectedChain,
+  computeCraterTargetAperture = M.computeCraterTargetAperture,
   drawCraterBack = M.drawCraterBack,
   drawCraterFront = M.drawCraterFront,
   drawSubterraneanCrest = M.drawSubterraneanCrest,
@@ -1725,21 +2100,13 @@ function M.draw(e, frameCount, world)
 
   local craterA = e.craterA
   local craterB = e.craterB
-  local hasA = (craterA ~= nil and (craterA.open or 1) > 0.02)
-  local hasB = (craterB ~= nil and (craterB.open or 1) > 0.02)
-  local clipEnabled = shouldClipCraterForState(e) and (hasA or hasB)
-  if clipEnabled then
-    if hasA then
-      local opA = clamp01(craterA.open or 1)
-      local scA = 0.45 + 0.55 * opA
-      prepareCraterSlot(CRATER_SLOTS[1], craterA.x, craterA.y, (craterA.rx or 66) * scA, (craterA.ry or 28) * scA, craterA.pocketBot)
-    end
-    if hasB then
-      local opB = clamp01(craterB.open or 1)
-      local scB = 0.45 + 0.55 * opB
-      prepareCraterSlot(CRATER_SLOTS[2], craterB.x, craterB.y, (craterB.rx or 66) * scB, (craterB.ry or 28) * scB, craterB.pocketBot)
-    end
-  end
+  local hasA = isCraterVisible(craterA)
+  local hasB = isCraterVisible(craterB)
+  local slotA = hasA and syncCraterRenderSlot(CRATER_SLOTS[1], craterA, segs, not isSubmergedView, m) or nil
+  local slotB = hasB and syncCraterRenderSlot(CRATER_SLOTS[2], craterB, segs, not isSubmergedView, m) or nil
+  local hasHoleA = hasA and isCraterHoleOpen(craterA)
+  local hasHoleB = hasB and isCraterHoleOpen(craterB)
+  local clipEnabled = shouldClipCraterForState(e) and (hasHoleA or hasHoleB)
 
   vg.push()
   vg.setIdentity()
@@ -1756,14 +2123,12 @@ function M.draw(e, frameCount, world)
 
   if isSubmergedView then
     local hideCrestInCrater = false
-    if craterA and (craterA.open or 0) > 0.02 then
-      M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 0, m, fc)
-      M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 0, m, fc)
-      if (craterA.open or 0) > 0.15 and (craterA.targetOpen or 0) < 0.05 then
-        local opA = clamp01(craterA.open or 1)
-        local scA = 0.45 + 0.55 * opA
-        local erx = max(1, (craterA.rx or 66) * scA)
-        local ery = max(1, (craterA.ry or 28) * scA)
+    if hasA then
+      M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 0, m, fc, slotA)
+      M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 0, m, fc, slotA)
+      if hasHoleA and (craterA.targetOpen or 0) < 0.05 then
+        local erx = max(1, (slotA.pitRx > 1.5) and slotA.pitRx or slotA.slumpRx)
+        local ery = max(1, (slotA.pitRx > 1.5) and slotA.pitRy or slotA.slumpRy)
         local dxC = ((e.x or 0) - craterA.x) / erx
         local dyC = ((e.y or 0) - craterA.y) / (ery * 1.45)
         if (dxC * dxC + dyC * dyC) < 0.72 then
@@ -1810,26 +2175,26 @@ function M.draw(e, frameCount, world)
 
   if not clipEnabled then
     if hasA then
-      M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
-      M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
+      M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc, slotA)
+      M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc, slotA)
     end
     if hasB then
-      M.drawCraterBack(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
-      M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+      M.drawCraterBack(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
+      M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
     end
     DRAW_CTX.bucketFilter = nil
     renderWormCb()
   else
-    local hasB0, hasB1, hasB2, b1Min, b1Max, b2Min, b2Max = assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
+    local hasB0, hasB1, hasB2, b1Min, b1Max, b2Min, b2Max = assignClipBuckets(segs, st, hasHoleA, craterA, hasHoleB, craterB)
     local bucket1IsHead = (st == "BURROW_DIVE" or st == "CATACLYSM_WINDUP")
       or (hasB1 and b1Min == 1 and b1Max < SEG_COUNT)
     local bucket2IsTail = (hasB2 and b2Max == SEG_COUNT and b2Min > 1)
 
     if hasA then
-      M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
+      M.drawCraterBack(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc, slotA)
     end
     if hasB then
-      M.drawCraterBack(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+      M.drawCraterBack(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
     end
 
     if not bucket1IsHead then
@@ -1838,16 +2203,16 @@ function M.draw(e, frameCount, world)
         vg.clip(clipMaskCrater1, renderWormCb)
       end
       if hasA then
-        M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
+        M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc, slotA)
       end
       if bucket2IsTail then
         DRAW_CTX.bucketFilter = 2
         vg.clip(clipMaskCrater2, renderWormCb)
         if hasB then
-          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
         end
       elseif hasB and not hasB2 then
-        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
       end
       if hasB0 then
         DRAW_CTX.bucketFilter = 0
@@ -1857,7 +2222,7 @@ function M.draw(e, frameCount, world)
         DRAW_CTX.bucketFilter = 2
         vg.clip(clipMaskCrater2, renderWormCb)
         if hasB then
-          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
         end
       end
     else
@@ -1865,10 +2230,10 @@ function M.draw(e, frameCount, world)
         DRAW_CTX.bucketFilter = 2
         vg.clip(clipMaskCrater2, renderWormCb)
         if hasB then
-          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
         end
       elseif hasB and not hasB2 then
-        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+        M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
       end
       if hasB0 then
         DRAW_CTX.bucketFilter = 0
@@ -1879,13 +2244,13 @@ function M.draw(e, frameCount, world)
         vg.clip(clipMaskCrater1, renderWormCb)
       end
       if hasA then
-        M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc)
+        M.drawCraterFront(craterA.x, craterA.y, craterA.rx or 66, craterA.ry or 28, craterA.open or 1, m, fc, slotA)
       end
       if hasB2 and not bucket2IsTail then
         DRAW_CTX.bucketFilter = 2
         vg.clip(clipMaskCrater2, renderWormCb)
         if hasB then
-          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc)
+          M.drawCraterFront(craterB.x, craterB.y, craterB.rx or 66, craterB.ry or 28, craterB.open or 1, m, fc, slotB)
         end
       end
     end
@@ -1937,6 +2302,34 @@ function M.runZeroGcUnitTest()
     testC = lg.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
 
     assert(shouldClipCraterForState({ actionState = nil }) == true, "nil actionState keeps static clip")
+
+    -- Phase 01: Dynamic crater cross-section aperture assertions
+    assert(M.BODY_PARTS.computeCraterTargetAperture == M.computeCraterTargetAperture,
+      "computeCraterTargetAperture must be exposed on M.BODY_PARTS")
+    local apSegs = clonePose("coil_s", { x = 0, y = 0, facing = 1, phase = 0 })
+    for i = 1, SEG_COUNT do
+      apSegs[i].x = 500; apSegs[i].y = 500; apSegs[i].z = 40; apSegs[i].radius = SEG_RADII[i]
+    end
+    -- Head (r=39) crossing z=0
+    apSegs[2].x = 0; apSegs[2].y = 0; apSegs[2].z = 12; apSegs[2].radius = 39
+    apSegs[3].x = 0; apSegs[3].y = 0; apSegs[3].z = -12; apSegs[3].radius = 39
+    local headPitRx0, headPitRy0 = M.computeCraterTargetAperture(apSegs, { x = 0, y = 0, rx = 68, open = 1, targetOpen = 1, burstEnergy = 0 }, 68)
+    local headPitRx1 = M.computeCraterTargetAperture(apSegs, { x = 0, y = 0, rx = 68, open = 1, targetOpen = 1, burstEnergy = 1.0 }, 68)
+    assert(headPitRx0 >= 42 and headPitRx0 <= 60, string.format("head pitRx out of range [42..60]: %.2f", headPitRx0))
+    assert(headPitRx1 > headPitRx0 and headPitRx1 <= 60, string.format("head burst pitRx invalid: %.2f (base=%.2f)", headPitRx1, headPitRx0))
+    assert(abs(headPitRy0 - headPitRx0 * 0.42) < 1e-3, "pitRy must equal pitRx * 0.42")
+    -- Pre-tail (r=14) crossing z=0
+    apSegs[2].x = 500; apSegs[2].z = 40
+    apSegs[3].x = 500; apSegs[3].z = 40
+    apSegs[14].x = 0; apSegs[14].y = 0; apSegs[14].z = 10; apSegs[14].radius = 14
+    apSegs[15].x = 0; apSegs[15].y = 0; apSegs[15].z = -10; apSegs[15].radius = 14
+    local tailPitRx = M.computeCraterTargetAperture(apSegs, { x = 0, y = 0, rx = 68, open = 1, targetOpen = 1, burstEnergy = 0 }, 68)
+    assert(tailPitRx >= 15 and tailPitRx <= 24 and tailPitRx < headPitRx0 * 0.50,
+      string.format("tail pitRx invalid: %.2f (head=%.2f)", tailPitRx, headPitRx0))
+    -- closingOnly with surface segments (z=0) must return 0
+    apSegs[14].z = 0; apSegs[15].z = 0
+    local closedPitRx = M.computeCraterTargetAperture(apSegs, { x = 0, y = 0, rx = 68, open = 0.8, targetOpen = 0, burstEnergy = 0 }, 68)
+    assert(closedPitRx == 0, "closing crater must ignore ground-crawling z=0 segments, got " .. tostring(closedPitRx))
     for _, stOff in ipairs({
       "LEAP_WINDUP", "RECOVERY", "CHASE", "DEATH_COLLAPSE", "STAGGERED_EXPOSED",
       "PHASE_TRANSITION", "ACID_BILE_BARRAGE", "QUICKSAND_MAW", "BROOD_SPAWN", "SERPENT_COIL_DASH",
@@ -1998,6 +2391,20 @@ function M.runZeroGcUnitTest()
       craterB = { x = 420, y = 196, rx = 68, ry = 28, open = 1.0 },
     }
     local segsLeapExit = clonePose("dune_leap", { x = 256, y = 128, facing = 1, spanHalf = 164, zMax = 140 })
+    local eLeapDyn = {
+      bossId = 5, x = 256, y = 128, facing = 1, actionState = "DUNE_LEAP", segments = segsLeap,
+      morphProgress = 0.0, jawOpen = 0.0, sensoryPulse = 0.0, hoodFlare = 1.0,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+      craterA = { x = 92, y = 196, rx = 68, ry = 28, open = 0.72, targetOpen = 0.0, pitRx = 18, pitRy = 7.6, slumpRx = 38, slumpRy = 16.7, burstEnergy = 0.0, collapseVel = 0.82 },
+      craterB = { x = 420, y = 196, rx = 70, ry = 29, open = 0.0, targetOpen = 0.0, pitRx = 0, pitRy = 0, slumpRx = 32, slumpRy = 14.1, burstEnergy = 0.0, collapseVel = 0.30 },
+    }
+    local eLeapDynBurst = {
+      bossId = 5, x = 256, y = 128, facing = 1, actionState = "DUNE_LEAP", segments = segsLeapLand,
+      morphProgress = 0.5, jawOpen = 0.0, sensoryPulse = 0.0, hoodFlare = 1.0,
+      isExposed = false, hitFlash = 0, drawShadows = true,
+      craterA = { x = 92, y = 196, rx = 68, ry = 28, open = 0.25, targetOpen = 0.0, pitRx = 0, pitRy = 0, slumpRx = 26, slumpRy = 11.4, burstEnergy = 0.0, collapseVel = 0.22 },
+      craterB = { x = 420, y = 196, rx = 70, ry = 29, open = 1.0, targetOpen = 1.0, pitRx = 52, pitRy = 21.8, slumpRx = 82, slumpRy = 36.1, burstEnergy = 0.92, collapseVel = 0.0 },
+    }
     local eLeapExit = {
       bossId = 5, x = 256, y = 128, facing = 1, actionState = "LEAP_EXIT", segments = segsLeapExit,
       morphProgress = 0.0, jawOpen = 0.25, sensoryPulse = 0.0, hoodFlare = 1.0,
@@ -2152,6 +2559,10 @@ function M.runZeroGcUnitTest()
       eLeap.actionState = nil
       eLeapLand.morphProgress = (f % 2 == 0) and 0.0 or 1.0
       M.draw(eLeapLand, f, nil)
+      eLeapDyn.morphProgress = (f % 3 == 0) and 1.0 or ((f % 3 == 1) and 0.5 or 0.0)
+      M.draw(eLeapDyn, f, nil)
+      eLeapDynBurst.morphProgress = (f % 3 == 0) and 1.0 or ((f % 3 == 1) and 0.5 or 0.0)
+      M.draw(eLeapDynBurst, f, nil)
       if f % 2 == 0 then
         segsLeapExit[1].x = 420; segsLeapExit[1].y = 196; segsLeapExit[1].z = -5; segsLeapExit[1].submerged = false
       else
@@ -2272,6 +2683,10 @@ function M.runZeroGcUnitTest()
         eLeap.jawOpen = 0.0
         eLeap.hitFlash = (f % 35 == 0) and 5 or 0
         M.draw(eLeap, f, nil)
+        eLeapDyn.morphProgress = (f % 3 == 0) and 1.0 or ((f % 3 == 1) and 0.5 or 0.0)
+        M.draw(eLeapDyn, f, nil)
+        eLeapDynBurst.morphProgress = (f % 3 == 0) and 1.0 or ((f % 3 == 1) and 0.5 or 0.0)
+        M.draw(eLeapDynBurst, f, nil)
         M.drawShadowMapSilhouettes(eLeap, 0.88, 0.30, 1.0)
       else
         local u = (f - 451) / 149

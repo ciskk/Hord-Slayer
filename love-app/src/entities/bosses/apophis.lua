@@ -621,7 +621,52 @@ function M.applyLeapArcPose(e, startX, startY, landX, landY, leapProg, zMax)
   e.angle = atan2(dy, dx)
 end
 
+function M.clearCraterDynamic(c)
+  if not c then return end
+  c.pitRx = 0
+  c.pitRy = 0
+  c.slumpRx = 0
+  c.slumpRy = 0
+  c.burstEnergy = 0
+  c.collapseVel = 0
+end
+
+local function makeCraterState(x, y, rx, ry)
+  return {
+    x = x, y = y, rx = rx, ry = ry,
+    open = 0, targetOpen = 0,
+    pitRx = 0, pitRy = 0,
+    slumpRx = 0, slumpRy = 0,
+    burstEnergy = 0, collapseVel = 0,
+  }
+end
+
+function M.resetCraterState(c, x, y, rx, ry, openVal, targetVal, burstVal, initPitRx, initSlumpRx)
+  if not c then return end
+  c.x, c.y, c.rx, c.ry = x, y, rx, ry
+  c.open = openVal
+  c.targetOpen = targetVal
+  c.burstEnergy = burstVal or 0
+  local pRx = initPitRx or 0
+  c.pitRx = pRx
+  c.pitRy = pRx * 0.42
+  local sRx = initSlumpRx or ((pRx > 0) and (pRx * 1.48) or 0)
+  c.slumpRx = sRx
+  c.slumpRy = sRx * 0.44
+  c.collapseVel = 0
+end
+
 local function updateCraters(e, dt60)
+  local isSub = (e.isSubmerged == true)
+  local segs = e.segments
+  local burstDecay = 0.90 ^ dt60
+  local collapseDecay = 0.82 ^ dt60
+  local openRate = min(1.0, 0.28 * dt60)
+  local closeRate = min(1.0, 0.14 * dt60)
+  local collapseLerp = min(1.0, 0.24 * dt60)
+  local slumpOpenRate = min(1.0, 0.22 * dt60)
+  local slumpCloseRate = min(1.0, 0.055 * dt60)
+
   for slot = 1, 2 do
     local c = (slot == 1) and e.craterA or e.craterB
     if c then
@@ -630,6 +675,50 @@ local function updateCraters(e, dt60)
       local cur = c.open or 0
       c.open = cur + (tgt - cur) * min(1.0, spd * dt60)
       if abs(c.open - tgt) < 0.01 then c.open = tgt end
+
+      local be = (c.burstEnergy or 0) * burstDecay
+      if be < 0.005 then be = 0 end
+      c.burstEnergy = be
+
+      local maxRx = c.rx or 68
+      local targetPitRx = 0
+      if not isSub then
+        targetPitRx = renderer.computeCraterTargetAperture(segs, c, maxRx)
+      end
+
+      if c.pitRx == nil then
+        local initP = (c.open > 0.02) and ((targetPitRx > 0) and targetPitRx or (maxRx * 0.55 * c.open)) or 0
+        c.pitRx = initP
+        c.pitRy = initP * 0.42
+        c.slumpRx = initP * 1.48
+        c.slumpRy = c.slumpRx * 0.44
+        c.collapseVel = 0
+      end
+
+      local prevPitRx = c.pitRx
+      if targetPitRx > prevPitRx then
+        c.pitRx = prevPitRx + (targetPitRx - prevPitRx) * openRate
+        c.collapseVel = (c.collapseVel or 0) * collapseDecay
+      else
+        c.pitRx = prevPitRx + (targetPitRx - prevPitRx) * closeRate
+        local tgtCollapse = clamp01((prevPitRx - targetPitRx) / 18)
+        c.collapseVel = (c.collapseVel or 0) + (tgtCollapse - (c.collapseVel or 0)) * collapseLerp
+      end
+      if c.pitRx < 0.6 and targetPitRx <= 0.01 then c.pitRx = 0 end
+      c.pitRy = c.pitRx * 0.42
+
+      local targetSlumpRx = (c.pitRx > 0.5)
+        and min(maxRx * 1.55, max(c.pitRx * 1.48 + be * 14, c.pitRx + 14))
+        or 0
+      local prevSlumpRx = c.slumpRx or 0
+      local sRate = (targetSlumpRx > prevSlumpRx) and slumpOpenRate or slumpCloseRate
+      c.slumpRx = prevSlumpRx + (targetSlumpRx - prevSlumpRx) * sRate
+      if c.slumpRx < 1.8 and targetSlumpRx <= 0.01 then c.slumpRx = 0 end
+      c.slumpRy = c.slumpRx * 0.44
+
+      if c.pitRx == 0 and c.slumpRx > 1.8 then
+        c.collapseVel = max(c.collapseVel or 0, clamp01(c.slumpRx / 48) * 0.35)
+      end
     end
   end
 end
@@ -1464,11 +1553,15 @@ local function launchCataclysmLeap(e, world, launchX, launchY, cx, cy, bossHazar
   e.leapCurveSide = (abs(ldx) >= 18) and ((ldx >= 0) and 1 or -1) or ((e.facing == -1) and -1 or 1)
   e.leapLanded = false
   e.leapPuddleIdx = 0
-  e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = launchX, launchY + 18, 70, 29
-  e.craterA.targetOpen = 1.0
-  e.craterA.open = fromReposition and 0.10 or max(0.10, min(1.0, e.craterA.open or 0.10))
-  e.craterB.x, e.craterB.y, e.craterB.rx, e.craterB.ry = cx, cy + 18, 76, 30
-  e.craterB.open = 0.0; e.craterB.targetOpen = 0.0
+  if fromReposition then
+    M.resetCraterState(e.craterA, launchX, launchY + 18, 70, 29, 0.10, 1.0, 1.0, 14, 26)
+  else
+    e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = launchX, launchY + 18, 70, 29
+    e.craterA.targetOpen = 1.0
+    e.craterA.open = max(0.10, min(1.0, e.craterA.open or 0.10))
+    e.craterA.burstEnergy = max(e.craterA.burstEnergy or 0, 0.90)
+  end
+  M.resetCraterState(e.craterB, cx, cy + 18, 76, 30, 0.0, 0.0, 0.0, 0, 0)
   e.actionState = "CATACLYSM_LEAP"
   e.actionTimer = 46
   e.maxActionTimer = 46
@@ -1513,9 +1606,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
     e.breachRadius = isP2 and 94 or 86
     e.breachHitPlayer = false
     e.breachDidStrike = false
-    e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.x, e.y + 18, 66, 26
-    e.craterA.targetOpen = 1.0
-    e.craterA.open = max(e.craterA.open or 0, 0.25)
+    M.resetCraterState(e.craterA, e.x, e.y + 18, 66, 26, max(e.craterA.open or 0, 0.25), 1.0, 0.72, max(e.craterA.pitRx or 0, 18), max(e.craterA.slumpRx or 0, 32))
     e.jawOpen = 0.0
     e.isTargetable = false
     e.isSubmerged = false
@@ -1535,12 +1626,8 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
     e.leapCurveSide = (abs(ldx) >= 18) and ((ldx >= 0) and 1 or -1) or ((e.facing == -1) and -1 or 1)
     e.leapLanded = false
     e.leapPuddleIdx = 0
-    e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.leapStartX, e.leapStartY + 18, 68, 28
-    e.craterA.targetOpen = 0.0
-    e.craterA.open = 0.0
-    e.craterB.x, e.craterB.y, e.craterB.rx, e.craterB.ry = e.leapLandX, e.leapLandY + 18, 70, 29
-    e.craterB.targetOpen = 0.0
-    e.craterB.open = 0.0
+    M.resetCraterState(e.craterA, e.leapStartX, e.leapStartY + 18, 68, 28, 0.0, 0.0, 0.0, 0, 0)
+    M.resetCraterState(e.craterB, e.leapLandX, e.leapLandY + 18, 70, 29, 0.0, 0.0, 0.0, 0, 0)
     e.isTargetable = true
     e.isSubmerged = false
     e.jawOpen = 0.0
@@ -1759,9 +1846,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
       tickTimer = 0,
       isPhase2 = true,
     }
-    e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.x, e.y + 18, 72, 29
-    e.craterA.targetOpen = 1.0
-    e.craterA.open = max(e.craterA.open or 0, 0.30)
+    M.resetCraterState(e.craterA, e.x, e.y + 18, 72, 29, max(e.craterA.open or 0, 0.30), 1.0, 0.85, max(e.craterA.pitRx or 0, 22), max(e.craterA.slumpRx or 0, 36))
     e.isTargetable = false
     e.isSubmerged = false
     e.jawOpen = 0.92
@@ -1958,8 +2043,8 @@ function M.init(e, world)
   e.crestTrail = allocateCrestTrail()
   e.crestTrailCount = 0
   e.crestTrailAcc = 0
-  e.craterA = { x = ex, y = ey + 58, rx = 68, ry = 28, open = 0, targetOpen = 0 }
-  e.craterB = { x = ex, y = ey + 58, rx = 68, ry = 28, open = 0, targetOpen = 0 }
+  e.craterA = makeCraterState(ex, ey + 58, 68, 28)
+  e.craterB = makeCraterState(ex, ey + 58, 68, 28)
 
   spawnBodyHitNodes(e, world)
   syncBodyHitNodes(e)
@@ -2384,6 +2469,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
       e.craterA.open, e.craterA.targetOpen = 0, 0
       e.craterB.open, e.craterB.targetOpen = 0, 0
+      M.clearCraterDynamic(e.craterA)
+      M.clearCraterDynamic(e.craterB)
       e.actionState = "CHASE"
       e.isSubmerged = false
       e.isTargetable = true
@@ -2528,9 +2615,6 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.outcropBurstTimer = max(0, e.outcropBurstTimer - dt60)
   end
 
-  -- Sync crater open/close transitions every tick
-  updateCraters(e, dt60)
-
   -- 3. Active FSM States
   if st == "PHASE_TRANSITION" then
     e.actionTimer = e.actionTimer - dt60
@@ -2673,11 +2757,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.isSubmerged = false
       e.isTargetable = true
       e.jawOpen = 0.0
-      e.craterA.x = e.x
-      e.craterA.y = e.y + 28
-      e.craterA.rx, e.craterA.ry = 76, 30
-      e.craterA.open = 0.35
-      e.craterA.targetOpen = 1.0
+      M.resetCraterState(e.craterA, e.x, e.y + 28, 76, 30, 0.35, 1.0, 1.0, 26, 46)
       clearCrestTrail(e)
       applyTowerPose(e, e.x, e.y, e.facing, 0.15, 0, fc)
       if audioMod and audioMod.play then
@@ -2768,6 +2848,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.diveX, e.diveY = e.x, e.y
         e.craterA.x, e.craterA.y = e.x, e.y + 18
         e.craterA.targetOpen = 1.0
+        e.craterA.burstEnergy = max(e.craterA.burstEnergy or 0, 0.65)
         e.isTargetable = false
         e.jawOpen = 0.0
       elseif isP2 and not e.breachHitPlayer then
@@ -2787,9 +2868,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local wp = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 28)))
     solveCrawlChain(e, dt60, lerp(16, 48, wp), 0.12, 0.22, fc)
     if e.actionTimer <= 0 then
-      e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.leapStartX, e.leapStartY + 18, 68, 28
-      e.craterA.open = max(e.craterA.open or 0, 0.45)
-      e.craterA.targetOpen = 1.0
+      M.resetCraterState(
+        e.craterA, e.leapStartX, e.leapStartY + 18, 68, 28,
+        max(e.craterA.open or 0, 0.45), 1.0, 1.0,
+        max(e.craterA.pitRx or 0, 28), max(e.craterA.slumpRx or 0, 44)
+      )
       e.actionState = "DUNE_LEAP"
       e.actionTimer = isP2 and 46 or 52
       e.maxActionTimer = e.actionTimer
@@ -2835,6 +2918,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     -- Single impact trigger at p >= 0.88
     if p >= 0.88 and not e.leapLanded then
       e.leapLanded = true
+      if e.craterB then e.craterB.burstEnergy = 1.0 end
       e.activeLeapTel = nil
       removeSandTelegraphs(world, e, "SAND_LEAP_LAND")
       local lx, ly = e.leapLandX, e.leapLandY
@@ -2980,6 +3064,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
             e.y = e.y + (ody / dOut) * 14
             solveCrawlChain(e, dt60, 12, 0.06, 0.12, fc)
             enterStateStaggered(e, 135)
+            updateCraters(e, dt60)
             syncBodyHitNodes(e)
             return
           end
@@ -3243,6 +3328,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
       emitLightFlash(mouthX, mouthY, 260, 1.0, 0.84, 0.38, 0.88, 22)
       enterStateStaggered(e, 150)
+      updateCraters(e, dt60)
       syncBodyHitNodes(e)
       return
     end
@@ -3453,6 +3539,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.broodDidSpawn = true
       if isPlayerStealthed(player) then
         enterStateRecovery(e, 24, 18)
+        updateCraters(e, dt60)
         syncBodyHitNodes(e)
         return
       end
@@ -3718,9 +3805,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.isSubmerged = false
       e.isTargetable = true
       e.jawOpen = 0.0
-      e.craterA.x, e.craterA.y, e.craterA.rx, e.craterA.ry = e.x, e.y + 28, 76, 30
-      e.craterA.open = 0.40
-      e.craterA.targetOpen = 1.0
+      M.resetCraterState(e.craterA, e.x, e.y + 28, 76, 30, 0.40, 1.0, 1.0, 28, 48)
       clearCrestTrail(e)
       applyTowerPose(e, e.x, e.y, e.facing, 0.25, 0, fc)
       if audioMod and audioMod.play then
@@ -3888,6 +3973,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
     if p >= 0.88 and not e.leapLanded then
       e.leapLanded = true
+      if e.craterB then e.craterB.burstEnergy = 1.0 end
       e.activeLeapTel = nil
       removeSandTelegraphs(world, e, "SAND_LEAP_LAND")
       local lx, ly = e.leapLandX, e.leapLandY
@@ -4040,6 +4126,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
   end
 
+  -- Sync crater dynamic apertures against updated segments with zero 1-frame lag
+  updateCraters(e, dt60)
   syncBodyHitNodes(e)
 end
 

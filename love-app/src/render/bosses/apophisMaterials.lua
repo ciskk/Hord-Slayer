@@ -144,6 +144,59 @@ M.CREST_DEBRIS = {
   { x =  30, phase = 0.27, rate = 0.035, h = 20, drift =  15, sz = 2.8, dark = false },
 }
 
+-- Deterministic radial sand-slump streaks (12 asymmetric grain-slide streaks converging into pit)
+M.CRATER_SLUMP_STREAKS = {
+  { a = 0.19, r0 = 0.72, r1 = 1.04, jit =  0.07, w = 1.8, phase = 0.12, lit = true  },
+  { a = 0.58, r0 = 0.68, r1 = 1.08, jit = -0.06, w = 1.4, phase = 0.41, lit = false },
+  { a = 1.04, r0 = 0.70, r1 = 1.02, jit =  0.08, w = 1.6, phase = 0.73, lit = false },
+  { a = 1.49, r0 = 0.66, r1 = 1.10, jit = -0.05, w = 2.0, phase = 0.28, lit = false },
+  { a = 2.06, r0 = 0.71, r1 = 1.06, jit =  0.06, w = 1.5, phase = 0.64, lit = false },
+  { a = 2.61, r0 = 0.69, r1 = 1.09, jit = -0.07, w = 1.7, phase = 0.89, lit = true  },
+  { a = 3.04, r0 = 0.73, r1 = 1.05, jit =  0.05, w = 1.5, phase = 0.19, lit = true  },
+  { a = 3.55, r0 = 0.67, r1 = 1.07, jit = -0.08, w = 1.9, phase = 0.52, lit = true  },
+  { a = 4.08, r0 = 0.70, r1 = 1.12, jit =  0.06, w = 1.6, phase = 0.84, lit = true  },
+  { a = 4.62, r0 = 0.66, r1 = 1.05, jit = -0.06, w = 1.8, phase = 0.36, lit = false },
+  { a = 5.21, r0 = 0.72, r1 = 1.09, jit =  0.07, w = 1.4, phase = 0.68, lit = false },
+  { a = 5.83, r0 = 0.69, r1 = 1.04, jit = -0.05, w = 1.7, phase = 0.05, lit = true  },
+}
+
+-- Deterministic soft radial dust puffs (7 front/flank puffs hiding stencil seam + 3 rear)
+M.CRATER_DUST_PUFFS = {
+  { a = 0.14, rm = 0.94, lift = 5.0, rx = 24, ry = 13, phase = 0.06, rate = 0.032, front = true  },
+  { a = 0.62, rm = 0.86, lift = 7.5, rx = 28, ry = 14, phase = 0.34, rate = 0.028, front = true  },
+  { a = 1.16, rm = 0.78, lift = 6.0, rx = 26, ry = 13, phase = 0.62, rate = 0.036, front = true  },
+  { a = 1.62, rm = 0.80, lift = 8.5, rx = 31, ry = 15, phase = 0.18, rate = 0.030, front = true  },
+  { a = 2.08, rm = 0.84, lift = 6.5, rx = 25, ry = 13, phase = 0.80, rate = 0.034, front = true  },
+  { a = 2.58, rm = 0.90, lift = 7.0, rx = 27, ry = 14, phase = 0.48, rate = 0.029, front = true  },
+  { a = 2.98, rm = 0.96, lift = 5.5, rx = 22, ry = 12, phase = 0.92, rate = 0.038, front = true  },
+  { a = 3.58, rm = 0.94, lift = 9.0, rx = 26, ry = 14, phase = 0.25, rate = 0.026, front = false },
+  { a = 4.66, rm = 0.92, lift = 10.5, rx = 30, ry = 15, phase = 0.56, rate = 0.024, front = false },
+  { a = 5.64, rm = 0.95, lift = 8.0, rx = 25, ry = 13, phase = 0.74, rate = 0.031, front = false },
+}
+
+-- Asymmetric organic sand mounds replacing uniform 9-trapezoid rim (5 back, 7 front)
+M.CRATER_BERM_MOUNDS = {
+  -- Back rim (PI..TAU)
+  { a = 3.42, rm = 1.00, wf = 0.42, hf = 0.36, peakOff = -0.22, back = true  },
+  { a = 3.96, rm = 1.03, wf = 0.50, hf = 0.46, peakOff =  0.14, back = true  },
+  { a = 4.60, rm = 0.99, wf = 0.56, hf = 0.52, peakOff = -0.10, back = true  },
+  { a = 5.26, rm = 1.02, wf = 0.48, hf = 0.44, peakOff =  0.20, back = true  },
+  { a = 5.86, rm = 1.00, wf = 0.38, hf = 0.32, peakOff = -0.16, back = true  },
+  -- Front rim (0..PI)
+  { a = 0.22, rm = 1.02, wf = 0.36, hf = 0.30, peakOff =  0.18, back = false },
+  { a = 0.66, rm = 1.04, wf = 0.46, hf = 0.40, peakOff = -0.14, back = false },
+  { a = 1.12, rm = 1.01, wf = 0.52, hf = 0.46, peakOff =  0.12, back = false },
+  { a = 1.54, rm = 1.03, wf = 0.58, hf = 0.50, peakOff = -0.20, back = false },
+  { a = 1.98, rm = 1.00, wf = 0.50, hf = 0.42, peakOff =  0.22, back = false },
+  { a = 2.46, rm = 1.03, wf = 0.44, hf = 0.38, peakOff = -0.12, back = false },
+  { a = 2.90, rm = 1.01, wf = 0.34, hf = 0.28, peakOff = -0.24, back = false },
+}
+
+-- Irregular front lip skirt thickness multipliers (breaks geometric symmetry)
+M.CRATER_LIP_THICK = {
+  0.55, 0.92, 0.74, 1.15, 0.88, 1.18, 0.82, 1.04, 0.72, 0.50
+}
+
 -- Deterministic serrated front lip offsets (10 nodes X-ordered across crater width)
 M.CRATER_LIP_JITTER = {
   0.00, 0.08, -0.06, 0.10, -0.04, 0.09, -0.05, 0.07, -0.04, 0.00
@@ -244,26 +297,47 @@ M.PALS = {
     sandLit  = "#f0d5a0",
     sandDark = "#6e4724",
   },
-  -- Arena-matched SANDWORM crater & seismic crest colors
+  -- Arena-matched SANDWORM crater & seismic crest colors (with Phase 2 vitrified subpalette)
   sand = {
-    pitDeep   = "#0a0503",
-    pitMid    = "#251309",
-    pitWall   = "#3f2312",
-    lipLit    = "#e8c588",
-    lipMid    = "#bd8d4f",
-    lipShade  = "#6e4724",
-    lipDark   = "#3d2311",
-    crack     = "#241208",
-    dustLit   = "#f0d5a0",
-    shadowRgb = { 40 / 255, 19 / 255, 12 / 255, 0.46 },
-    crestAcid = "#44f05c",
+    pitDeep    = "#0a0503",
+    pitMid     = "#251309",
+    pitWall    = "#3f2312",
+    lipLit     = "#e8c588",
+    lipMid     = "#bd8d4f",
+    lipShade   = "#6e4724",
+    lipDark    = "#3d2311",
+    crack      = "#241208",
+    dustLit    = "#f0d5a0",
+    p2LipLit   = "#8d7964",
+    p2LipMid   = "#5b483d",
+    p2LipShade = "#322325",
+    p2LipDark  = "#191015",
+    p2PitWall  = "#221626",
+    p2Dust     = "#7b6c5e",
+    p2Crack    = "#110914",
+    shadowRgb  = { 40 / 255, 19 / 255, 12 / 255, 0.46 },
+    crestAcid  = "#44f05c",
   },
 }
 
 -- Numeric RGBA arrays for zero-GC lerp between Phase 1 and Phase 2
 M.COLS = {
-  p1Flesh = { 0x4d / 255, 0x2c / 255, 0x15 / 255, 1 },
-  p2Flesh = { 0x1a / 255, 0x11 / 255, 0x22 / 255, 1 },
+  p1Flesh        = { 0x4d / 255, 0x2c / 255, 0x15 / 255, 1 },
+  p2Flesh        = { 0x1a / 255, 0x11 / 255, 0x22 / 255, 1 },
+  p1SandLipLit   = { 0xe8 / 255, 0xc5 / 255, 0x88 / 255, 1 },
+  p1SandLipMid   = { 0xbd / 255, 0x8d / 255, 0x4f / 255, 1 },
+  p1SandLipShade = { 0x6e / 255, 0x47 / 255, 0x24 / 255, 1 },
+  p1SandLipDark  = { 0x3d / 255, 0x23 / 255, 0x11 / 255, 1 },
+  p1SandPitWall  = { 0x3f / 255, 0x23 / 255, 0x12 / 255, 1 },
+  p1SandDust     = { 0xf0 / 255, 0xd5 / 255, 0xa0 / 255, 1 },
+  p1SandCrack    = { 0x24 / 255, 0x12 / 255, 0x08 / 255, 1 },
+  p2SandLipLit   = { 0x8d / 255, 0x79 / 255, 0x64 / 255, 1 },
+  p2SandLipMid   = { 0x5b / 255, 0x48 / 255, 0x3d / 255, 1 },
+  p2SandLipShade = { 0x32 / 255, 0x23 / 255, 0x25 / 255, 1 },
+  p2SandLipDark  = { 0x19 / 255, 0x10 / 255, 0x15 / 255, 1 },
+  p2SandPitWall  = { 0x22 / 255, 0x16 / 255, 0x26 / 255, 1 },
+  p2SandDust     = { 0x7b / 255, 0x6c / 255, 0x5e / 255, 1 },
+  p2SandCrack    = { 0x11 / 255, 0x09 / 255, 0x14 / 255, 1 },
 }
 
 -- ============================================================================
@@ -320,10 +394,42 @@ M.GRADS = {
     { 1.00, "rgba(18, 133, 42, 0)" },
   })),
   craterPit = makeRadDesc(vg.compileStops({
-    { 0.00, "#060302" },
-    { 0.56, "#190c06" },
-    { 0.86, "#3a200f" },
-    { 1.00, "#5e3819" },
+    { 0.00, "#070302" },
+    { 0.42, "#160a05" },
+    { 0.76, "#381e0e" },
+    { 0.94, "#5f391b" },
+    { 1.00, "#7a4c25" },
+  })),
+  craterPitP2 = makeRadDesc(vg.compileStops({
+    { 0.00, "#060306" },
+    { 0.42, "#120a16" },
+    { 0.76, "#261824" },
+    { 0.94, "#3e2b2f" },
+    { 1.00, "#543e3b" },
+  })),
+  craterSlumpF1 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(42, 22, 10, 0.56)" },
+    { 0.42, "rgba(86, 52, 24, 0.36)" },
+    { 0.74, "rgba(136, 92, 46, 0.16)" },
+    { 1.00, "rgba(154, 108, 56, 0)" },
+  })),
+  craterSlumpF2 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(22, 12, 20, 0.62)" },
+    { 0.42, "rgba(48, 33, 36, 0.42)" },
+    { 0.74, "rgba(84, 66, 58, 0.18)" },
+    { 1.00, "rgba(91, 72, 61, 0)" },
+  })),
+  craterDustPlumeF1 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(236, 204, 146, 0.56)" },
+    { 0.46, "rgba(198, 152, 92, 0.30)" },
+    { 0.78, "rgba(162, 114, 62, 0.10)" },
+    { 1.00, "rgba(154, 108, 56, 0)" },
+  })),
+  craterDustPlumeF2 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(134, 116, 102, 0.52)" },
+    { 0.46, "rgba(88, 72, 66, 0.28)" },
+    { 0.78, "rgba(54, 40, 44, 0.10)" },
+    { 1.00, "rgba(40, 28, 34, 0)" },
   })),
   craterApron = makeRadDesc(vg.compileStops({
     { 0.00, "rgba(96, 62, 30, 0.50)" },
@@ -510,8 +616,17 @@ M.SCRATCH = {
   spineCX = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   spineCY = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   craters = {
-    { x = 0, y = 0, rx = 64, ry = 28, pocketBot = 160, lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0} },
-    { x = 0, y = 0, rx = 64, ry = 28, pocketBot = 160, lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0} },
+    { x = 0, y = 0, rx = 64, ry = 28, pocketBot = 160, pitRx = 0, pitRy = 0, slumpRx = 0, slumpRy = 0, burstEnergy = 0, collapseVel = 0, open = 0, morph = 0, lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0} },
+    { x = 0, y = 0, rx = 64, ry = 28, pocketBot = 160, pitRx = 0, pitRy = 0, slumpRx = 0, slumpRy = 0, burstEnergy = 0, collapseVel = 0, open = 0, morph = 0, lipX = {0,0,0,0,0,0,0,0,0,0}, lipY = {0,0,0,0,0,0,0,0,0,0} },
+  },
+  sandCols = {
+    lipLit   = { 0, 0, 0, 1 },
+    lipMid   = { 0, 0, 0, 1 },
+    lipShade = { 0, 0, 0, 1 },
+    lipDark  = { 0, 0, 0, 1 },
+    pitWall  = { 0, 0, 0, 1 },
+    dust     = { 0, 0, 0, 1 },
+    crack    = { 0, 0, 0, 1 },
   },
 }
 
