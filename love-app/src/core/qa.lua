@@ -4188,33 +4188,26 @@ do
           drawCellChrome(1, isPortrait and "1. INTRO->CHASE" or "1. INTRO f=355 -> CHASE f=362", l1a, l2b, "tb")
         end
 
-        -- Panel 2: CHASE crossing cos(ang)==0 (flipY snap)
+        -- Panel 2: Active Orbital CHASE (dist < 64, zero freeze!)
         do
           local ix, iy = cellOrigin(2)
           local simW, p, boss, simCam = createSimContext("KNIGHT")
-          forceReadyCombatState(boss, 0, 0, 1, 1)
-          p.x, p.y = 210, 95
-          stepSim(simW, p, boss, simCam, 22, {
-            onTick = function(i, _w, pl)
-              local u = i / 22
-              pl.x = 210 + (92 - 210) * u
-              pl.y = 95 + (175 - 95) * u
-            end,
-          })
-          local l1a = string.format("PRE f22 fac=%+d a=%+.2f", boss.facing or 1, boss.angle or 0)
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, boss.x, boss.y + 18, 0.56, 316, 153,
-            { subTag = string.format("PRE f22 fac=%+d", boss.facing or 1), showHero = true })
-          stepSim(simW, p, boss, simCam, 4, {
-            onTick = function(i, _w, pl)
-              local u = i / 4
-              pl.x = 92 + (-45 - 92) * u
-              pl.y = 175
-            end,
-          })
-          local _, l2b = formatTelemetry(boss, "f26", nil)
-          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.x, boss.y + 18, 0.56, 316, 153,
-            { subTag = string.format("POST f26 fac=%+d", boss.facing or 1), showHero = true })
-          drawCellChrome(2, isPortrait and "2. CHASE flipY" or "2. CHASE CRUZANDO cos(a)=0", l1a, l2b, "tb")
+          forceReadyCombatState(boss, -52, -16, 1, 1)
+          boss.orbitDir = 1
+          p.x, p.y = 0, 0
+          stepSim(simW, p, boss, simCam, 12)
+          local bx0, by0 = boss.x, boss.y
+          local d0 = math.sqrt(bx0 * bx0 + by0 * by0)
+          local l1a = string.format("d0=%.0f orb=%+d fac=%+d a=%+.2f", d0, boss.orbitDir or 1, boss.facing or 1, boss.angle or 0)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 0, 12, 0.56, 316, 153,
+            { subTag = string.format("ORBIT f12 d=%.0f", d0), showHero = true })
+          stepSim(simW, p, boss, simCam, 36)
+          local d1 = math.sqrt(boss.x * boss.x + boss.y * boss.y)
+          local moved = math.sqrt((boss.x - bx0) * (boss.x - bx0) + (boss.y - by0) * (boss.y - by0))
+          local l2b = string.format("d1=%.0f mov=%.0f fac=%+d a=%+.2f", d1, moved, boss.facing or 1, boss.angle or 0)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 0, 12, 0.56, 316, 153,
+            { subTag = string.format("ORBIT f48 dH=%.0f", moved), showHero = true })
+          drawCellChrome(2, isPortrait and "2. CHASE ORBIT" or "2. CHASE ORBITAL (dist<64)", l1a, l2b, "tb")
         end
 
         -- Panel 3: BURROW_CHASE crossing ±π (crest branch cut)
