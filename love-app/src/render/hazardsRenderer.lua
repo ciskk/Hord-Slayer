@@ -2180,35 +2180,7 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
 
   vg.pop()
   vg.reset()
-
-  -- 8. Localized posture break label centered cleanly above the bar (2x supersampled Outfit 9.5px bold)
-  local lg = love.graphics
-  local barAlpha = projAlpha * (qm.windup and 0.68 or 1.0)
-  local lbl = i18n.t("match.boss5.breakPosture")
-  local lblFont = theme.font("outfit", 19, 700)
-  local pWave = (bProg > 0.60) and sin(fc * 0.28) or 0
-  local pulse = (bProg > 0.60) and (0.84 + 0.16 * pWave) or 1.0
-  local sc = 0.5 * (1.0 + 0.04 * pWave)
-  local tw = lblFont:getWidth(lbl) * sc
-  local ltx = cx - tw * 0.5
-  local lty = by - 14 - (lblFont:getHeight() * (sc - 0.5) * 0.5)
-  local prevFont = lg.getFont()
-  lg.setFont(lblFont)
-  lg.setColor(20 / 255, 11 / 255, 7 / 255, 0.92 * barAlpha)
-  lg.print(lbl, ltx - 0.8, lty, 0, sc, sc)
-  lg.print(lbl, ltx + 0.8, lty, 0, sc, sc)
-  lg.print(lbl, ltx, lty - 0.8, 0, sc, sc)
-  lg.print(lbl, ltx, lty + 1.1, 0, sc, sc)
-  if bProg > 0.78 then
-    lg.setColor(1.0, 248 / 255, 214 / 255, barAlpha * pulse)
-  elseif bProg > 0.60 then
-    lg.setColor(1.0, 223 / 255, 128 / 255, barAlpha * pulse)
-  else
-    lg.setColor(245 / 255, 207 / 255, 120 / 255, barAlpha * pulse)
-  end
-  lg.print(lbl, ltx, lty, 0, sc, sc)
-  if prevFont then lg.setFont(prevFont) end
-  lg.setColor(1, 1, 1, 1)
+  love.graphics.setColor(1, 1, 1, 1)
 end
 
 local function drawApophisDesertCataclysm(boss, cat, fc, projAlpha)

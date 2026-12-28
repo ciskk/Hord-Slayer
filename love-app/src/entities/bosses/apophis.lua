@@ -1626,7 +1626,7 @@ local function enterStateRecovery(e, f1Dur, f2Dur)
   elseif f1Dur ~= nil then
     dur = f1Dur
   else
-    dur = (e.phase == 2) and 20 or 30
+    dur = (e.phase == 2) and 34 or 48
   end
   e.actionState = "RECOVERY"
   e.actionTimer = dur
@@ -1738,7 +1738,7 @@ local function enterStateLeapExit(e, targetState, nextTimer)
   e.damageMitigation = 0
   e.damageTakenMult = 1.0
   e.leapExitTargetState = targetState or "RECOVERY"
-  e.leapExitNextTimer = nextTimer or ((e.phase == 2) and 20 or 28)
+  e.leapExitNextTimer = nextTimer or ((e.phase == 2) and 34 or 48)
   e.leapExitStartX = e.x
   e.leapExitStartY = e.y
   e.leapExitDirX = cos(dirAng)
@@ -2104,7 +2104,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
 end
 M.startAttack = startAttack
 
--- Chained choreography (Fase 29): F1 (~45% chance), F2 (~65% chance), max 2 moves before RECOVERY/STAGGER, stealth aborts
+-- Chained choreography (Fase 29): F1 (~30% chance), F2 (~45% chance), max 2 moves before RECOVERY/STAGGER, stealth aborts
 local function tryTriggerCombo(world, player, e, sourceSkill, bossHazards, audioMod)
   if isPlayerStealthed(player) then
     e.comboNext = nil
@@ -2123,7 +2123,7 @@ local function tryTriggerCombo(world, player, e, sourceSkill, bossHazards, audio
   local nextMode = e.comboMode
   if not nextSk then
     local isP2 = (e.phase == 2)
-    local chance = isP2 and 0.65 or 0.45
+    local chance = isP2 and 0.45 or 0.30
     if random() < chance then
       if not isP2 then
         if sourceSkill == "SERPENT_COIL_DASH" then
@@ -2196,7 +2196,7 @@ function M.init(e, world)
   e.segFlip = { face,face,face,face,face,face,face,face,face,face,face,face,face,face,face,face }
   e.leapCurveSide = face
 
-  e.skillCooldown = 28
+  e.skillCooldown = 40
   e.orbitDir = 1
   e.tailWhipCooldown = 0
   e.ringCooldown = 0
@@ -2902,7 +2902,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.isTargetable = true
       e.isExposed = false
       e.jawOpen = 0.56
-      e.skillCooldown = 22
+      e.skillCooldown = 38
       if hasAudio then audioMod.play("worm_bite_snap", 0.86, { pitch = 0.90 }) end
       if cam and cam.triggerShake then cam.triggerShake(5) end
     end
@@ -3076,7 +3076,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.hoodFlare = 1.0
       e.cinematicCompletedPhase = max(e.cinematicCompletedPhase or 1, 2)
       e.actionState = "CHASE"
-      e.skillCooldown = 14
+      e.skillCooldown = 28
     end
 
   elseif st == "BURROW_DIVE" then
@@ -3303,7 +3303,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         enterStateStaggered(e, 150)
       else
         e.craterA.targetOpen = 0.0
-        enterStateRecovery(e, 32, 22)
+        enterStateRecovery(e, 52, 38)
       end
     end
 
@@ -3444,7 +3444,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if e.actionTimer <= 0 then
       e.x = e.leapLandX
       e.y = e.leapLandY
-      enterStateLeapExit(e, "RECOVERY", isP2 and 20 or 28)
+      enterStateLeapExit(e, "RECOVERY", isP2 and 34 or 48)
     end
 
   elseif st == "LEAP_EXIT" then
@@ -3471,7 +3471,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if toStagger then
         enterStateStaggered(e, e.leapExitNextTimer or 210)
       elseif not (isP2 and tryTriggerCombo(world, player, e, "DUNE_LEAP", bossHazards, audioMod)) then
-        enterStateRecovery(e, e.leapExitNextTimer or ((e.phase == 2) and 20 or 28))
+        enterStateRecovery(e, e.leapExitNextTimer or ((e.phase == 2) and 34 or 48))
       end
     end
 
@@ -3669,7 +3669,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.damageMitigation = 0
         e.coilTension = 0
         if not tryTriggerCombo(world, player, e, "SERPENT_COIL_DASH", bossHazards, audioMod) then
-          enterStateRecovery(e, 28, 18)
+          enterStateRecovery(e, 48, 34)
         end
       end
     end
@@ -3804,7 +3804,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
 
     if e.actionTimer <= 0 then
-      enterStateRecovery(e, 28, 18)
+      enterStateRecovery(e, 46, 32)
     end
 
   elseif st == "QUICKSAND_WINDUP" then
@@ -3920,22 +3920,6 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         local pullStr = (isP2 and 1.75 or 1.48) * (0.45 + 0.55 * (1 - pDist / (mawRad + 10)))
         player.x = player.x + (pdx / pDist) * pullStr * dt60
         player.y = player.y + (pdy / pDist) * pullStr * dt60
-      end
-    end
-
-    -- Periodic central bite (r=56px, 0.85x dmg every 35f while vortex runs)
-    e.quicksandBiteAcc = (e.quicksandBiteAcc or 0) + dt60
-    if e.quicksandBiteAcc >= 35 then
-      e.quicksandBiteAcc = e.quicksandBiteAcc - 35
-      if not stealthed then
-        local cdx = player.x - mouthX
-        local cdy = player.y - mouthY
-        if cdx * cdx + cdy * cdy <= (56 + (player.radius or 14))^2 then
-          bossHazards.applyBossPatternDamage(world, player, floor(baseDmg * 0.85 + 0.5), e, {
-            source = "QUICKSAND_MAW_CHOMP", bossIFrames = 24, knockback = 18, audioMod = audioMod, cam = cam, shake = 8
-          }, combat)
-          if audioMod and audioMod.play then audioMod.play("worm_bite_snap", 0.78, { pitch = 1.06 }) end
-        end
       end
     end
 
@@ -4089,7 +4073,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if e.actionTimer <= 0 then
       e.tailWhipTension = 0
       if not tryTriggerCombo(world, player, e, "TAIL_WHIP", bossHazards, audioMod) then
-        enterStateRecovery(e, 24, 16)
+        enterStateRecovery(e, 40, 28)
       end
     end
 
@@ -4104,7 +4088,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if elapsed >= 20 and not e.broodDidSpawn then
       e.broodDidSpawn = true
       if isPlayerStealthed(player) then
-        enterStateRecovery(e, 24, 18)
+        enterStateRecovery(e, 36, 28)
         updateCraters(e, dt60)
         syncBodyHitNodes(e)
         return
@@ -4126,7 +4110,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
     end
     if e.actionTimer <= 0 then
-      enterStateRecovery(e, 30, 20)
+      enterStateRecovery(e, 48, 34)
     end
 
   elseif st == "RING_WINDUP" then
@@ -4309,7 +4293,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if not e.ringLungeHit and not stealthed and escaped then
         enterStateStaggered(e, 75)
       elseif not tryTriggerCombo(world, player, e, "SERPENT_RING", bossHazards, audioMod) then
-        enterStateRecovery(e, 24, 22)
+        enterStateRecovery(e, 42, 36)
       end
     end
 
@@ -4671,7 +4655,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.damageTakenMult = 1.0
       e.orbitDir = ((e.orbitDir or 1) >= 0) and -1 or 1
       e.actionState = "CHASE"
-      e.skillCooldown = isP2 and 16 or 24
+      e.skillCooldown = isP2 and 26 or 36
     end
 
   elseif st == "RECOVERY" then
@@ -4684,7 +4668,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     solveCrawlChain(e, dt60, 22, 0.16, 0.14, fc)
     if e.actionTimer <= 0 then
       e.actionState = "CHASE"
-      e.skillCooldown = isP2 and (12 + floor(random() * 7)) or (18 + floor(random() * 7))
+      e.skillCooldown = isP2 and (24 + floor(random() * 9)) or (34 + floor(random() * 11))
     end
 
   else -- CHASE
@@ -5174,8 +5158,8 @@ function M.runUnitTest()
       end
       assert(sawClosingB == true, "LEAP_EXIT (" .. d.name .. ") must start closing craterB at p >= 0.60")
       if dIdx == 1 then assert(cineBlocked == true, "LEAP_EXIT P2 gate check must execute") end
-      assert(b.actionState == "RECOVERY" and b.actionTimer == 28,
-        "LEAP_EXIT (" .. d.name .. ") must finish into RECOVERY (28f), got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer))
+      assert(b.actionState == "RECOVERY" and b.actionTimer == 48,
+        "LEAP_EXIT (" .. d.name .. ") must finish into RECOVERY (48f), got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer))
       local exitDisp = sqrt((b.x - d.lx)^2 + (b.y - d.ly)^2)
       assert(abs(exitDisp - 54.0) <= 2.0,
         string.format("LEAP_EXIT (%s) displacement %.2f != ~54px", d.name, exitDisp))
@@ -5804,13 +5788,18 @@ function M.runUnitTest()
   assert(sawBreakWave == true, "QUICKSAND_MAW break must emit visual shockwave (maxRadius=195)")
   assert(b.actionState == "STAGGERED_EXPOSED" and b.actionTimer == 150 and abs(b.damageTakenMult - 1.35) < 1e-3 and b.quicksandMaw == nil,
     "QUICKSAND_MAW 8% HP break must trigger 150f STAGGERED_EXPOSED")
-  -- Periodic central bite (r=56px every 35f) while vortex is still active
+  -- Close proximity during QUICKSAND_MAW must NOT deal damage when player avoids spiral shards
   resetCluster(); b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false
   w.bossProjectiles = {}; p.x, p.y = 30, 0; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
   startAttack(w, p, b, "QUICKSAND_MAW", bossHazards, nil)
   stepFrames(22) -- enter QUICKSAND_MAW
-  stepFrames(40)
-  assert(b.actionState == "QUICKSAND_MAW" and p.hp < p.maxHp, "QUICKSAND_MAW periodic r=56 bite must deal damage during vortex")
+  for _ = 1, 60 do
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    w.bossProjectiles = {}
+    bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+  end
+  assert(b.actionState == "QUICKSAND_MAW" and p.hp == p.maxHp,
+    "QUICKSAND_MAW must not deal proximity damage when player avoids spiral shards")
   p.iFrames = 999999; p.bossIFrames = 999999
   -- F2 QUICKSAND_MAW: radius 280, pulls player at dist=265, dual spiral (SANDSTONE_SHARD + BILE_SHARD)
   resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
@@ -6166,7 +6155,7 @@ function M.runUnitTest()
     if b.isTargetable then targetableFrames = targetableFrames + 1 end
   end
   local uptime = targetableFrames / 2400
-  assert(uptime >= 0.55 and uptime <= 0.88, "P2 targetable uptime out of expected 55%..88% window: " .. tostring(uptime))
+  assert(uptime >= 0.55 and uptime <= 0.92, "P2 targetable uptime out of expected 55%..92% window: " .. tostring(uptime))
 
   resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
   b.hp = b.maxHp; b.cinematicCompletedPhase = 1
@@ -6197,27 +6186,27 @@ function M.runUnitTest()
     enterStateRecovery(b, 32, 22)
     assert(b.actionTimer == 32 and b.orbitDir == -1, "F1 enterStateRecovery(32,22) must set 32f and flip orbitDir")
     stepFrames(32)
-    assert(b.actionState == "CHASE" and b.skillCooldown >= 18 and b.skillCooldown <= 24,
-      "F1 post-RECOVERY skillCooldown out of [18,24]: " .. tostring(b.skillCooldown))
+    assert(b.actionState == "CHASE" and b.skillCooldown >= 34 and b.skillCooldown <= 44,
+      "F1 post-RECOVERY skillCooldown out of [34,44]: " .. tostring(b.skillCooldown))
 
     b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
     enterStateRecovery(b, 32, 22)
     assert(b.actionTimer == 22 and b.orbitDir == 1, "F2 enterStateRecovery(32,22) must set 22f and flip orbitDir")
     stepFrames(22)
-    assert(b.actionState == "CHASE" and b.skillCooldown >= 12 and b.skillCooldown <= 18,
-      "F2 post-RECOVERY skillCooldown out of [12,18]: " .. tostring(b.skillCooldown))
+    assert(b.actionState == "CHASE" and b.skillCooldown >= 24 and b.skillCooldown <= 32,
+      "F2 post-RECOVERY skillCooldown out of [24,32]: " .. tostring(b.skillCooldown))
 
     -- STAGGERED_EXPOSED exit cooldowns & orbitDir flip
     b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
     b.orbitDir = 1; enterStateStaggered(b, 1)
     stepFrames(1)
-    assert(b.actionState == "CHASE" and b.skillCooldown == 24 and b.orbitDir == -1,
-      "F1 STAGGERED_EXPOSED exit must set skillCooldown=24 and flip orbitDir")
+    assert(b.actionState == "CHASE" and b.skillCooldown == 36 and b.orbitDir == -1,
+      "F1 STAGGERED_EXPOSED exit must set skillCooldown=36 and flip orbitDir")
     b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
     enterStateStaggered(b, 1)
     stepFrames(1)
-    assert(b.actionState == "CHASE" and b.skillCooldown == 16 and b.orbitDir == 1,
-      "F2 STAGGERED_EXPOSED exit must set skillCooldown=16 and flip orbitDir")
+    assert(b.actionState == "CHASE" and b.skillCooldown == 26 and b.orbitDir == 1,
+      "F2 STAGGERED_EXPOSED exit must set skillCooldown=26 and flip orbitDir")
 
     -- Active Orbital CHASE at dist < 64 (both orbitDir = +1 and -1)
     for _, oDir in ipairs({ 1, -1 }) do
@@ -6476,8 +6465,8 @@ function M.runUnitTest()
     end
     assert(sawRumble and sawSnapW and sawThudW, "TAIL_WHIP missing required SFX")
     stepFrames(12)
-    assert(b.actionState == "RECOVERY" and b.actionTimer <= 24 and (b.tailWhipTension or 0) == 0,
-      "F1 TAIL_WHIP must end in short RECOVERY (got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer) .. ")")
+    assert(b.actionState == "RECOVERY" and b.actionTimer <= 40 and (b.tailWhipTension or 0) == 0,
+      "F1 TAIL_WHIP must end in RECOVERY <= 40f (got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer) .. ")")
 
     -- Dodge outside arc, dash immunity & Kael stealth immunity
     for _, caseName in ipairs({ "dodge", "dash", "stealth" }) do
@@ -6520,8 +6509,8 @@ function M.runUnitTest()
     assert(sandCnt == 3 and bileCnt == 2,
       string.format("F2 TAIL_WHIP pincer snap must spawn 3 SANDSTONE + 2 BILE shards (got %d/%d)", sandCnt, bileCnt))
     stepFrames(5)
-    assert(b.actionState == "RECOVERY" and b.actionTimer <= 16 and not hasNaN(b),
-      "F2 TAIL_WHIP must end in short 16f RECOVERY (got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer) .. ")")
+    assert(b.actionState == "RECOVERY" and b.actionTimer <= 28 and not hasNaN(b),
+      "F2 TAIL_WHIP must end in RECOVERY <= 28f (got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer) .. ")")
 
     -- Passive SAND_TAIL_SWEEP telegraph must not deal rogue damage on expiry
     p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
@@ -6808,8 +6797,8 @@ function M.runUnitTest()
           "F1 TAIL_WHIP combo must enter fast 1-chain AMBUSH_BREACH")
       end
     end
-    assert(f1CoilHits >= 60 and f1CoilHits <= 120 and f1WhipHits >= 60 and f1WhipHits <= 120,
-      string.format("F1 combo chance ~45%% out of expected range (coil=%d/200 whip=%d/200)", f1CoilHits, f1WhipHits))
+    assert(f1CoilHits >= 35 and f1CoilHits <= 90 and f1WhipHits >= 35 and f1WhipHits <= 90,
+      string.format("F1 combo chance ~30%% out of expected range (coil=%d/200 whip=%d/200)", f1CoilHits, f1WhipHits))
 
     -- F2 Monte Carlo: DUNE_LEAP->AMBUSH_BREACH, SERPENT_RING->QUICKSAND_MAW (cd=0) / DUNE_LEAP (cd>0), TAIL_WHIP->COIL_DASH (1 pass)
     local f2LeapHits, f2RingQHits, f2RingLHits, f2WhipHits = 0, 0, 0, 0
@@ -6843,8 +6832,8 @@ function M.runUnitTest()
           "F2 TAIL_WHIP combo must enter 1-pass fast SERPENT_COIL_DASH")
       end
     end
-    assert(f2LeapHits >= 100 and f2RingQHits >= 100 and f2RingLHits >= 100 and f2WhipHits >= 100,
-      string.format("F2 combo chance ~65%% too low (leap=%d ringQ=%d ringL=%d whip=%d)", f2LeapHits, f2RingQHits, f2RingLHits, f2WhipHits))
+    assert(f2LeapHits >= 62 and f2RingQHits >= 62 and f2RingLHits >= 62 and f2WhipHits >= 62,
+      string.format("F2 combo chance ~45%% too low (leap=%d ringQ=%d ringL=%d whip=%d)", f2LeapHits, f2RingQHits, f2RingLHits, f2WhipHits))
 
     -- Stealth aborts combo & clears comboNext
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
@@ -7018,8 +7007,8 @@ function M.runUnitTest()
     end
     local up3600 = targetable3600 / 3600
     assert(sawCineDone == true, "Fase 32: 3600f sim must complete Ecdise Profana cinematic")
-    assert(up3600 >= 0.55 and up3600 <= 0.90,
-      string.format("Fase 32: 3600f targetable uptime %.3f out of 0.55..0.90", up3600))
+    assert(up3600 >= 0.55 and up3600 <= 0.92,
+      string.format("Fase 32: 3600f targetable uptime %.3f out of 0.55..0.92", up3600))
 
     -- Phase 05: Sir Roland (KNIGHT) Ult Anti-Teleport Stress Suite (384px in 24f @ 16px/f)
     do
@@ -7298,7 +7287,7 @@ function M.runUnitTest()
   local prevLang = i18nMod.getLanguage and i18nMod.getLanguage() or "pt-BR"
   for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
     i18nMod.setLanguage(lang)
-    for _, k in ipairs({ "match.canvas.sandworm", "match.canvas.sandwormSub", "match.phase.ecdysis", "match.boss5.breakPosture", "match.boss5.postureBroken", "match.boss5.outcropStagger", "creatures.BOSS_5.name", "creatures.BOSS_5.quotes.0", "creatures.BOSS_5.quotes.1", "creatures.BOSS_5.quotes.2", "creatures.BOSS_1.quotes.2" }) do
+    for _, k in ipairs({ "match.canvas.sandworm", "match.canvas.sandwormSub", "match.phase.ecdysis", "match.boss5.postureBroken", "match.boss5.outcropStagger", "creatures.BOSS_5.name", "creatures.BOSS_5.quotes.0", "creatures.BOSS_5.quotes.1", "creatures.BOSS_5.quotes.2", "creatures.BOSS_1.quotes.2" }) do
       local v = i18nMod.t(k)
       assert(v and v ~= k and #v > 0, "Missing i18n key " .. k .. " in " .. lang)
     end
