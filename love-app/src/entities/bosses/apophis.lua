@@ -133,7 +133,7 @@ local function pushCrestTrail(e, dt60)
   if cnt == 0 then
     trail[1].x = ex
     trail[1].y = ey
-    trail[1].r = 24
+    trail[1].r = 28
     e.crestTrailCount = 1
     e.crestTrailAcc = 0
     return
@@ -146,10 +146,10 @@ local function pushCrestTrail(e, dt60)
     end
     trail[2].x = ex
     trail[2].y = ey
-    trail[2].r = 34
+    trail[2].r = 46
     e.crestTrailCount = 2
     e.crestTrailAcc = 0
-    trail[1].r = 26
+    trail[1].r = 28
     return
   end
   -- Keep head point synced every tick
@@ -166,7 +166,7 @@ local function pushCrestTrail(e, dt60)
     cnt = cnt + 1
     trail[cnt].x = ex
     trail[cnt].y = ey
-    trail[cnt].r = 28
+    trail[cnt].r = 40
     e.crestTrailCount = cnt
   else
     -- Shift references zero-GC (12 elements)
@@ -176,11 +176,11 @@ local function pushCrestTrail(e, dt60)
     end
     recycled.x = ex
     recycled.y = ey
-    recycled.r = 28
+    recycled.r = 40
     trail[CREST_TRAIL_CAP] = recycled
   end
   for i = 1, e.crestTrailCount do
-    trail[i].r = 18 + (i / max(1, e.crestTrailCount)) * 16
+    trail[i].r = 24 + (i / max(1, e.crestTrailCount)) * 22
   end
 end
 
@@ -1720,6 +1720,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.actionTimer = isP2 and 38 or 48
       e.maxActionTimer = e.actionTimer
       e.isSubmerged = true
+      e.burrowFxAcc = 0
       e.craterA.targetOpen = 0
       clearCrestTrail(e)
       pushCrestTrail(e, dt60)
@@ -1737,6 +1738,25 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.x = e.x + cos(ang) * chaseSpd * dt60
     e.y = e.y + sin(ang) * chaseSpd * dt60
     pushCrestTrail(e, dt60)
+    e.burrowFxAcc = (e.burrowFxAcc or 0) + dt60
+    if e.burrowFxAcc >= 4 then
+      e.burrowFxAcc = e.burrowFxAcc - 4
+      local prox = clamp01(1 - dist / 420)
+      if prox > 0.2 and cam and cam.triggerShake then
+        cam.triggerShake(prox * (isP2 and 2.8 or 2.0))
+      end
+      if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles then
+        local bCa, bSa = cos(ang), sin(ang)
+        local bNx, bNy = -bSa, bCa
+        local j1 = (random() - 0.5) * 32
+        combat.addHitParticles(world, e.x - bCa * 26 + bNx * j1, e.y - bSa * 20 + bNy * j1 * 0.74, "#e8c588", 1)
+        if #world.particles < 160 then
+          local col2 = (isP2 and random() < 0.45) and "#44f05c" or "#82643d"
+          local j2 = (random() - 0.5) * 36
+          combat.addHitParticles(world, e.x - bCa * 34 + bNx * j2, e.y - bSa * 26 + bNy * j2 * 0.74, col2, 1)
+        end
+      end
+    end
     local chasedFor = (e.maxActionTimer or 48) - e.actionTimer
     if (chasedFor >= 22 and dist < 90) or e.actionTimer <= 0 then
       local breachR = isP2 and 94 or 86
@@ -3861,6 +3881,66 @@ function M.runUnitTest()
   end
   local uptime = targetableFrames / 2400
   assert(uptime >= 0.50 and uptime <= 0.94, "Targetable uptime out of expected window: " .. tostring(uptime))
+
+  -- Fase 19: BURROW_CHASE proximity shake & capped dust trail particles
+  do
+    local shakeCalls, lastShake = 0, 0
+    local shakeCam = {
+      x = -640, y = -360, viewW = 1280, viewH = 720, camViewW = 1280, camViewH = 720, zoom = 1.0, baseZoom = 1.0,
+      triggerShake = function(val) shakeCalls = shakeCalls + 1; lastShake = val or 0 end,
+    }
+    resetCluster()
+    b.phase = 1; b.isEnraged = false; b.morphProgress = 0.0
+    b.actionState = "BURROW_CHASE"; b.actionTimer = 48; b.maxActionTimer = 48
+    b.isSubmerged = true; b.isTargetable = false; b.burrowFxAcc = 0
+    b.x, b.y = 0, 0; p.x, p.y = 380, 0
+    for _ = 1, 8 do
+      w.frameCount = (w.frameCount or 0) + 1
+      M.update(w, p, b, 1.0, combat, bossHazards, nil, shakeCam)
+    end
+    assert(shakeCalls == 0, "BURROW_CHASE at dist=380 (prox < 0.2) must not shake camera, got " .. tostring(shakeCalls))
+    assert(#w.particles > 0 and #w.particles <= 4, "BURROW_CHASE must emit capped dust particles, got " .. tostring(#w.particles))
+
+    shakeCalls, lastShake = 0, 0
+    resetCluster()
+    b.phase = 1; b.isEnraged = false; b.morphProgress = 0.0
+    b.actionState = "BURROW_CHASE"; b.actionTimer = 48; b.maxActionTimer = 48
+    b.isSubmerged = true; b.isTargetable = false; b.burrowFxAcc = 0
+    b.x, b.y = 0, 0; p.x, p.y = 140, 0
+    for _ = 1, 4 do
+      w.frameCount = (w.frameCount or 0) + 1
+      M.update(w, p, b, 1.0, combat, bossHazards, nil, shakeCam)
+    end
+    local shakeP1 = lastShake
+    assert(shakeCalls >= 1 and shakeP1 > 1.1 and shakeP1 < 1.6,
+      string.format("BURROW_CHASE F1 shake at dist=140 out of range: calls=%d val=%.2f", shakeCalls, shakeP1))
+
+    shakeCalls, lastShake = 0, 0
+    resetCluster()
+    b.phase = 2; b.isEnraged = true; b.hasTransitionedP2 = true; b.morphProgress = 1.0
+    b.actionState = "BURROW_CHASE"; b.actionTimer = 38; b.maxActionTimer = 38
+    b.isSubmerged = true; b.isTargetable = false; b.burrowFxAcc = 0
+    b.x, b.y = 0, 0; p.x, p.y = 140, 0
+    for _ = 1, 4 do
+      w.frameCount = (w.frameCount or 0) + 1
+      M.update(w, p, b, 1.0, combat, bossHazards, nil, shakeCam)
+    end
+    local shakeP2 = lastShake
+    assert(shakeCalls >= 1 and shakeP2 > shakeP1,
+      string.format("BURROW_CHASE F2 shake (%.2f) must exceed F1 (%.2f)", shakeP2, shakeP1))
+
+    w.particles = {}
+    for pi = 1, 160 do w.particles[pi] = { x = 0, y = 0, vx = 0, vy = 0, life = 10, maxLife = 10, size = 2, color = "#fff" } end
+    b.actionState = "BURROW_CHASE"; b.actionTimer = 38; b.maxActionTimer = 38
+    b.isSubmerged = true; b.isTargetable = false; b.burrowFxAcc = 0
+    b.x, b.y = 0, 0; p.x, p.y = 380, 0
+    for _ = 1, 8 do
+      w.frameCount = (w.frameCount or 0) + 1
+      M.update(w, p, b, 1.0, combat, bossHazards, nil, shakeCam)
+    end
+    assert(#w.particles == 160, "BURROW_CHASE must respect world.particles cap of 160, got " .. tostring(#w.particles))
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  end
 
   -- 12. Phase 4B: DEATH_COLLAPSE (105f) + cleanupBoss5Entities + chest spawn via waves.update
   local savedNodes = {}

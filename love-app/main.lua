@@ -9335,21 +9335,21 @@ function love.draw()
           for i = 1, 8 do
             local u = (i - 1) / 7
             trailPts[i] = {
-              x = -232 + u * 94,
-              y = 84 - math.sin(u * 2.2) * 10,
-              r = 20 + u * 13,
+              x = -252 + u * 104,
+              y = 96 - math.sin(u * 2.2) * 10,
+              r = 24 + u * 22,
             }
           end
           cache = {
             dummyPlayer = { x = 0, y = 0, radius = 14 },
             fullCam = { x = -w * 0.5, y = -h * 0.5, camViewW = w, camViewH = h, viewW = w, viewH = h, baseZoom = 1, zoom = 1 },
-            segsP1 = cloneSegs("coil_s", { x = 28, y = -6, facing = 1, phase = 0.2 }),
+            segsP1 = cloneSegs("coil_s", { x = 34, y = -18, facing = 1, phase = 0.2 }),
             segsEc = cloneSegs("breach_upright", { x = 0, y = 12, facing = 1, phase = 0.0 }),
             segsP2 = cloneSegs("coil_s", { x = 14, y = 12, facing = 1, phase = 0.2 }),
             segsLeap = cloneSegs("dune_leap", { x = 0, y = 8, spanHalf = 164, zMax = 140 }),
             crestTrail = trailPts,
             panels = {
-              { col = 0, row = 0, lbl = isPortrait and "F1: LEVIATÃ COURAÇADO + CRISTA ~70px" or "FASE 1 — LEVIATÃ COURAÇADO (BOCARRA CIRCULAR + 4 LANÇAS + CRISTA ~70px)" },
+              { col = 0, row = 0, lbl = isPortrait and "F1: LEVIATÃ COURAÇADO + CRISTA ~110px" or "FASE 1 — LEVIATÃ COURAÇADO (BOCARRA CIRCULAR + 4 LANÇAS + CRISTA ~110px)" },
               { col = isPortrait and 0 or 1, row = isPortrait and 1 or 0, lbl = isPortrait and "ECDISE 50% + CRATERA STENCIL" or "ECDISE (50%) — QUEBRA DA CARAPAÇA + 1 CRATERA STENCIL (vg.clip)" },
               { col = 0, row = isPortrait and 2 or 1, lbl = isPortrait and "F2: SERPENTE DO CAOS (OBSIDIANA/PINÇA)" or "FASE 2 — APÓFIS, SERPENTE DO CAOS (OBSIDIANA, CRISTAIS ESMERALDA, MANDÍBULAS, PINÇA)" },
               { col = isPortrait and 0 or 1, row = isPortrait and 3 or 1, lbl = isPortrait and "SALTO DUNE_LEAP z=140 + 2 CRATERAS" or "SALTO EM ARCO (DUNE_LEAP z=140px) — CONE-BROCA + 2 CRATERAS STENCIL" },
@@ -9396,15 +9396,15 @@ function love.draw()
           vg.reset()
 
           if idx == 1 then
-            -- Seismic burrow crest (~70px) cleanly separated in lower-left + Phase 1 S-coil + Roland scale reference
+            -- Seismic burrow crest (~110px) cleanly separated in lower-left + Phase 1 S-coil + Roland scale reference
             aRen.draw({
-              bossId = 5, x = -130, y = 80, angle = -0.14,
+              bossId = 5, x = -142, y = 96, angle = -0.14,
               actionState = "SUBTERRANEAN", morphProgress = 0.0,
               crestTrail = cache.crestTrail, crestTrailCount = #cache.crestTrail,
               drawShadows = false,
             }, 45, nil)
             aRen.draw({
-              bossId = 5, x = 28, y = -6, facing = 1,
+              bossId = 5, x = 34, y = -18, facing = 1,
               segments = cache.segsP1, morphProgress = 0.0, jawOpen = 0.90,
             }, 45, nil)
             heroIndex.renderHeroModel("KNIGHT", { x = 212, y = 40, scale = 1.0, facing = -1, tFrame = 45, radius = 14 })

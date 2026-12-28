@@ -460,12 +460,15 @@ function M.drawCraterFront(cx, cy, rx, ry, open, morph, fc)
 end
 
 -- ============================================================================
--- 3. Seismic Subterranean Burrow Crest (~70px wide) & Continuous Trail Ribbon
+-- 3. Seismic Subterranean Burrow Crest (~110px wide), V-Plow & Continuous Trail Ribbon
 -- ============================================================================
 local function tiltFromAngle(ang, maxTilt)
   return sin(ang or 0) * maxTilt
 end
 M.tiltFromAngle = tiltFromAngle
+
+local PROW_CRACK_C1, PROW_CRACK_S1 = cos(0.46), sin(0.46)
+local PROW_CRACK_C2, PROW_CRACK_S2 = cos(-0.50), sin(-0.50)
 
 local TRAIL_CAP = 24
 local TRAIL_BUF = {
@@ -521,11 +524,12 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   local detail = not graphicsQuality.isPerformance()
   local ang = angle or 0
   local ca, sa = cos(ang), sin(ang)
-  local nx = -sa
+  local nx, ny = -sa, ca
+  local ySc = 0.74
 
   if trailPts and trailCount and trailCount >= 2 then
-    local endX = cx - ca * 14
-    local endY = cy - sa * 10
+    local endX = cx - ca * 20
+    local endY = cy - sa * 14
     local rawCount = min(trailCount, TRAIL_CAP - 1)
     local lastKept = rawCount
     for i = rawCount, 1, -1 do
@@ -533,7 +537,7 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
       if pt then
         local dcx = pt.x - cx
         local dcy = pt.y - cy
-        if (dcx * dcx + dcy * dcy) < 2116 then -- 46^2
+        if (dcx * dcx + dcy * dcy) < 3364 then -- 58^2
           local fwd = (pt.x - endX) * ca + (pt.y - endY) * sa
           if fwd >= -1.5 then
             lastKept = i - 1
@@ -571,9 +575,9 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
       local ey = endY - bpy[n]
       if (ex * ex + ey * ey) > 2.25 then
         n = n + 1
-        bpx[n], bpy[n], br[n] = endX, endY, 34
+        bpx[n], bpy[n], br[n] = endX, endY, 46
       else
-        bpx[n], bpy[n], br[n] = endX, endY, 34
+        bpx[n], bpy[n], br[n] = endX, endY, 46
       end
     end
 
@@ -602,8 +606,8 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
           tx, ty = ca, sa
         end
         local tnx, tny = -ty, tx
-        local baseR = (br[i] > 0) and br[i] or lerp(18, 34, u)
-        local halfW = baseR * (0.26 + 0.30 * u)
+        local baseR = (br[i] > 0) and max(br[i], lerp(24, 44, u)) or lerp(24, 46, u)
+        local halfW = baseR * (0.34 + 0.38 * u)
         local outW = halfW * 1.10
         local edgeW = halfW * 0.78
         lx[i] = bpx[i] + tnx * outW
@@ -631,44 +635,44 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
 
       for i = 1, n - 1 do
         local uMid = (bu[i] + bu[i + 1]) * 0.5
-        vg.setFillColor(PSAND.lipDark, 0.38 * (0.22 + 0.78 * uMid))
+        vg.setFillColor(PSAND.lipDark, 0.42 * (0.22 + 0.78 * uMid))
         fillTrailQuad(lx[i], ly[i], lx[i + 1], ly[i + 1], rx[i + 1], ry[i + 1], rx[i], ry[i])
       end
 
       -- Continuous side rims (base fade + stronger front segment)
-      vg.setStrokeColor(PSAND.lipShade, 0.46); vg.setLineWidth(4.2)
+      vg.setStrokeColor(PSAND.lipShade, 0.48); vg.setLineWidth(5.4)
       traceTrailPath(shX, shY, 1, n); vg.stroke()
       if midIdx < n then
-        vg.setStrokeColor(PSAND.lipShade, 0.84); vg.setLineWidth(5.4)
+        vg.setStrokeColor(PSAND.lipShade, 0.86); vg.setLineWidth(7.2)
         traceTrailPath(shX, shY, midIdx, n); vg.stroke()
       end
 
-      vg.setStrokeColor(PSAND.lipLit, 0.44); vg.setLineWidth(3.8)
+      vg.setStrokeColor(PSAND.lipLit, 0.46); vg.setLineWidth(4.8)
       traceTrailPath(litX, litY, 1, n); vg.stroke()
       if midIdx < n then
-        vg.setStrokeColor(PSAND.lipLit, 0.80); vg.setLineWidth(4.8)
+        vg.setStrokeColor(PSAND.lipLit, 0.82); vg.setLineWidth(6.4)
         traceTrailPath(litX, litY, midIdx, n); vg.stroke()
       end
 
       -- Continuous central seismic crack (+ Phase 2 emerald vein)
-      vg.setStrokeColor(PSAND.crack, 0.48); vg.setLineWidth(3.2)
+      vg.setStrokeColor(PSAND.crack, 0.50); vg.setLineWidth(4.0)
       traceTrailPath(bpx, bpy, 1, n); vg.stroke()
       if midIdx < n then
-        vg.setStrokeColor(PSAND.crack, 0.86); vg.setLineWidth(4.8)
+        vg.setStrokeColor(PSAND.crack, 0.88); vg.setLineWidth(5.8)
         traceTrailPath(bpx, bpy, midIdx, n); vg.stroke()
       end
       if m > 0.2 then
-        vg.setStrokeColor(P2.emeraldBright, 0.42 * m); vg.setLineWidth(1.5)
+        vg.setStrokeColor(P2.emeraldBright, 0.44 * m); vg.setLineWidth(1.8)
         traceTrailPath(bpx, bpy, 1, n); vg.stroke()
         if midIdx < n then
-          vg.setStrokeColor(P2.emeraldBright, 0.74 * m); vg.setLineWidth(2.1)
+          vg.setStrokeColor(P2.emeraldBright, 0.78 * m); vg.setLineWidth(2.6)
           traceTrailPath(bpx, bpy, midIdx, n); vg.stroke()
         end
         if m > 0.45 then
-          vg.setStrokeColor(P2.emeraldCore, 0.36 * m); vg.setLineWidth(0.8)
+          vg.setStrokeColor(P2.emeraldCore, 0.38 * m); vg.setLineWidth(0.9)
           traceTrailPath(bpx, bpy, 1, n); vg.stroke()
           if midIdx < n then
-            vg.setStrokeColor(P2.emeraldCore, 0.68 * m); vg.setLineWidth(1.0)
+            vg.setStrokeColor(P2.emeraldCore, 0.72 * m); vg.setLineWidth(1.2)
             traceTrailPath(bpx, bpy, midIdx, n); vg.stroke()
           end
         end
@@ -678,72 +682,226 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
     end
   end
 
-  local shakeX = sin(fc * 1.9) * 2.0
-  local shakeY = cos(fc * 2.3) * 1.2
+  local shakeX = sin(fc * 1.9) * 2.4
+  local shakeY = cos(fc * 2.3) * 1.5
   local mx, my = cx + shakeX, cy + shakeY
   local rip = (fc * 0.055) % 1
-  vg.setStrokeColor(PSAND.dustLit, (1 - rip) * 0.52); vg.setLineWidth(1.9)
-  vg.strokeEllipse(cx, cy + 2, 36 + rip * 26, 19 + rip * 15, tiltFromAngle(ang, 0.28), detail and 22 or 14)
+  local ripAng = tiltFromAngle(ang, 0.28)
+  vg.setStrokeColor(PSAND.dustLit, (1 - rip) * 0.50); vg.setLineWidth(2.0)
+  vg.strokeEllipse(cx, cy + 3, 52 + rip * 36, 25 + rip * 18, ripAng, detail and 24 or 16)
+  if m > 0.25 then
+    vg.setStrokeColor(P2.emeraldBright, (1 - rip) * 0.30 * m); vg.setLineWidth(1.4)
+    vg.strokeEllipse(cx, cy + 3, 46 + rip * 30, 22 + rip * 15, ripAng, detail and 20 or 14)
+  end
 
-  vg.setFillGradient(setRad(GRADS.crestShadow, cx + 6, cy + 10, 6, cx + 6, cy + 10, 50))
-  vg.fillEllipse(cx + 6, cy + 10, 50, 24, tiltFromAngle(ang, 0.18), detail and 20 or 14)
+  vg.setFillGradient(setRad(GRADS.crestShadow, cx + 8, cy + 12, 8, cx + 8, cy + 12, 70))
+  vg.fillEllipse(cx + 8, cy + 12, 70, 32, tiltFromAngle(ang, 0.18), detail and 22 or 16)
   vg.setFillGradient(nil)
+
+  -- 2 short secondary cracks radiating ahead of the prow (continuous across +-PI)
+  local prowX = mx + ca * 48
+  local prowY = my + sa * 48 * ySc
+  for crIdx = 1, 2 do
+    local crC = (crIdx == 1) and PROW_CRACK_C1 or PROW_CRACK_C2
+    local crS = (crIdx == 1) and PROW_CRACK_S1 or PROW_CRACK_S2
+    local crLen = (crIdx == 1) and 32 or 28
+    local cdx = ca * crC - sa * crS
+    local cdy = sa * crC + ca * crS
+    local cpx, cpy = -cdy, cdx
+    local p0x, p0y = prowX, prowY
+    local p1x = prowX + cdx * (crLen * 0.42) + cpx * 3.2
+    local p1y = prowY + (cdy * (crLen * 0.42) + cpy * 3.2) * ySc
+    local p2x = prowX + cdx * (crLen * 0.76) - cpx * 2.6
+    local p2y = prowY + (cdy * (crLen * 0.76) - cpy * 2.6) * ySc
+    local p3x = prowX + cdx * crLen + cpx * 1.4
+    local p3y = prowY + (cdy * crLen + cpy * 1.4) * ySc
+
+    vg.setStrokeColor(PSAND.crack, 0.88); vg.setLineWidth(2.2)
+    vg.beginPath()
+    vg.moveTo(p0x, p0y); vg.lineTo(p1x, p1y); vg.lineTo(p2x, p2y); vg.lineTo(p3x, p3y)
+    vg.stroke()
+
+    vg.setStrokeColor(PSAND.lipLit, 0.58); vg.setLineWidth(1.1)
+    vg.beginPath()
+    vg.moveTo(p0x, p0y - 1.2); vg.lineTo(p1x, p1y - 1.2); vg.lineTo(p2x, p2y - 1.2); vg.lineTo(p3x, p3y - 1.2)
+    vg.stroke()
+
+    if m > 0.25 then
+      vg.setStrokeColor(P2.emeraldBright, 0.68 * m); vg.setLineWidth(1.1)
+      vg.beginPath()
+      vg.moveTo(p0x, p0y); vg.lineTo(p1x, p1y); vg.lineTo(p2x, p2y)
+      vg.stroke()
+    end
+  end
+
+  -- V-shaped dune plow wings flaring outward from the prow along both flanks
+  local sideDot = nx + ny * ySc
+  for side = -1, 1, 2 do
+    local isLit = (side * sideDot) <= 0
+    -- Outer talus slope
+    local ax = mx + ca * 54 + nx * (side * 5)
+    local ay = my + (sa * 54 + ny * (side * 5)) * ySc
+    local bx = mx + ca * 10 + nx * (side * 44)
+    local by = my + (sa * 10 + ny * (side * 44)) * ySc
+    local cxW = mx + ca * (-48) + nx * (side * 52)
+    local cyW = my + (sa * (-48) + ny * (side * 52)) * ySc
+    local dxW = mx + ca * (-40) + nx * (side * 22)
+    local dyW = my + (sa * (-40) + ny * (side * 22)) * ySc
+    vg.setFillColor(isLit and PSAND.lipShade or PSAND.lipDark, isLit and 0.68 or 0.78)
+    fillTrailQuad(ax, ay, bx, by, cxW, cyW, dxW, dyW)
+
+    -- Raised sandy plow ridge (shifted up in screen -Y for 2.5D thickness)
+    local a2x = mx + ca * 51 + nx * (side * 7)
+    local a2y = my + (sa * 51 + ny * (side * 7)) * ySc - 2.5
+    local b2x = mx + ca * 8 + nx * (side * 38)
+    local b2y = my + (sa * 8 + ny * (side * 38)) * ySc - 5.5
+    local c2x = mx + ca * (-44) + nx * (side * 46)
+    local c2y = my + (sa * (-44) + ny * (side * 46)) * ySc - 4.0
+    local d2x = mx + ca * (-38) + nx * (side * 29)
+    local d2y = my + (sa * (-38) + ny * (side * 29)) * ySc - 1.0
+    vg.setFillColor(isLit and PSAND.lipLit or PSAND.lipMid, isLit and 0.90 or 0.82)
+    fillTrailQuad(a2x, a2y, b2x, b2y, c2x, c2y, d2x, d2y)
+
+    -- Fine ink outline strictly along the top plow crest edge
+    vg.setStrokeColor(P1.ink, 0.86); vg.setLineWidth(1.4)
+    vg.beginPath()
+    vg.moveTo(a2x, a2y); vg.lineTo(b2x, b2y); vg.lineTo(c2x, c2y)
+    vg.stroke()
+
+    -- Dust ridge highlight
+    vg.setStrokeColor(PSAND.dustLit, isLit and 0.76 or 0.34); vg.setLineWidth(1.2)
+    vg.beginPath()
+    vg.moveTo(a2x, a2y + 1.4); vg.lineTo(b2x, b2y + 1.4); vg.lineTo(c2x, c2y + 1.4)
+    vg.stroke()
+
+    -- Subtle Phase 2 emerald vein tucked inside the plow groove
+    if m > 0.25 then
+      local e0x = mx + ca * 38 + nx * (side * 14)
+      local e0y = my + (sa * 38 + ny * (side * 14)) * ySc - 1.5
+      local e1x = mx + ca * 2 + nx * (side * 31)
+      local e1y = my + (sa * 2 + ny * (side * 31)) * ySc - 2.0
+      local e2x = mx + ca * (-36) + nx * (side * 35)
+      local e2y = my + (sa * (-36) + ny * (side * 35)) * ySc - 1.2
+      vg.setStrokeColor(P2.emeraldBright, 0.55 * m); vg.setLineWidth(1.2)
+      vg.beginPath()
+      vg.moveTo(e0x, e0y); vg.lineTo(e1x, e1y); vg.lineTo(e2x, e2y)
+      vg.stroke()
+    end
+  end
 
   vg.push()
   vg.translate(mx, my)
   vg.rotate(tiltFromAngle(ang, 0.22))
 
-  vg.setFillGradient(setLin(GRADS.crestRidge, 0, -24, 0, 22))
+  -- Massive strictly-convex central dune mound (~110px wide x 55px tall)
+  vg.setFillGradient(setLin(GRADS.crestRidge, 0, -30, 0, 26))
   vg.beginPath()
-  vg.moveTo(-36, 7); vg.lineTo(-26, -15); vg.lineTo(-4, -23); vg.lineTo(22, -16)
-  vg.lineTo(37, 4); vg.lineTo(27, 19); vg.lineTo(-10, 21); vg.lineTo(-31, 15)
+  vg.moveTo(-55, 7); vg.lineTo(-40, -18); vg.lineTo(-8, -30); vg.lineTo(30, -21)
+  vg.lineTo(55, 5); vg.lineTo(40, 22); vg.lineTo(-14, 25); vg.lineTo(-46, 18)
   vg.closePath(); vg.fill()
   vg.setFillGradient(nil)
-  vg.setStrokeColor(P1.ink, 0.92); vg.setLineWidth(2.1); vg.stroke()
 
-  vg.setStrokeColor(PSAND.lipLit, 0.90); vg.setLineWidth(2.0)
-  vg.beginPath(); vg.moveTo(-29, 0); vg.lineTo(-21, -13); vg.lineTo(-4, -20); vg.lineTo(18, -14); vg.stroke()
+  -- Lower bevel shade before outer ink pass
+  vg.setFillColor(PSAND.lipDark, 0.32)
+  fillTrailQuad(-42, 14, -12, 9, 36, 9, 38, 20)
 
-  vg.setStrokeColor(PSAND.crack, 0.95); vg.setLineWidth(2.3)
   vg.beginPath()
-  vg.moveTo(-23, -4); vg.lineTo(0, -10); vg.lineTo(23, -2)
-  vg.moveTo(0, -10); vg.lineTo(-9, 11)
-  vg.moveTo(2, -9); vg.lineTo(13, 10)
-  vg.moveTo(-4, -20); vg.lineTo(0, -10)
-  vg.stroke()
-  if m > 0.2 then drawEmeraldVeinStroke(1.6, m * 0.85, true) end
+  vg.moveTo(-55, 7); vg.lineTo(-40, -18); vg.lineTo(-8, -30); vg.lineTo(30, -21)
+  vg.lineTo(55, 5); vg.lineTo(40, 22); vg.lineTo(-14, 25); vg.lineTo(-46, 18)
+  vg.closePath()
+  vg.setStrokeColor(P1.ink, 0.94); vg.setLineWidth(2.2); vg.stroke()
 
-  for k = -1, 1 do
-    local px = k * 14
-    local py = -12 + abs(k) * 3
-    if m < 0.5 then
-      POLY_TRI[1], POLY_TRI[2] = px - 5.5, py + 2
-      POLY_TRI[3], POLY_TRI[4] = px - 2.0, py - 11 + abs(k) * 2
-      POLY_TRI[5], POLY_TRI[6] = px + 5.0, py + 2
+  vg.setStrokeColor(PSAND.lipLit, 0.92); vg.setLineWidth(2.4)
+  vg.beginPath(); vg.moveTo(-46, -2); vg.lineTo(-33, -17); vg.lineTo(-8, -26); vg.lineTo(26, -18); vg.stroke()
+
+  vg.setStrokeColor(PSAND.crack, 0.95); vg.setLineWidth(2.6)
+  vg.beginPath()
+  vg.moveTo(-40, -5); vg.lineTo(-12, -13); vg.lineTo(14, -10); vg.lineTo(40, -1)
+  vg.moveTo(-12, -13); vg.lineTo(-22, 13)
+  vg.moveTo(14, -10); vg.lineTo(24, 14)
+  vg.moveTo(-2, -12); vg.lineTo(4, 15)
+  vg.moveTo(-8, -26); vg.lineTo(-12, -13)
+  vg.stroke()
+  if m > 0.2 then drawEmeraldVeinStroke(1.9, m * 0.90, true) end
+
+  -- 3 angular sandstone clods along front base (high/med detail)
+  if detail then
+    for cl = 1, 3 do
+      local bx = (cl == 1) and -31 or ((cl == 2) and 1 or 29)
+      local by = (cl == 1) and 17 or ((cl == 2) and 20 or 16)
+      local cw = (cl == 2) and 8.5 or 7.0
+      local ch = (cl == 2) and 7.5 or 6.5
+      POLY_TRI[1], POLY_TRI[2] = bx - cw, by + 2
+      POLY_TRI[3], POLY_TRI[4] = bx - 1.5, by - ch
+      POLY_TRI[5], POLY_TRI[6] = bx + cw * 0.85, by + 2.5
+      vg.setFillColor(PSAND.lipMid, 0.95); tracePolyN(POLY_TRI, 6); vg.fill()
+      vg.setStrokeColor(P1.ink, 0.88); vg.setLineWidth(1.2); vg.stroke()
+    end
+  end
+
+  -- Pulsing dorsal spine fin cutting through the crest surface
+  if m < 0.5 then
+    for k = -1, 1 do
+      local px = k * 21
+      local pulse = sin(fc * 0.28 - k * 0.95) * 3.4
+      local py = -16 + abs(k) * 4.5 + pulse
+      local spH = (k == 0) and 21 or 16
+      local hw = (k == 0) and 7.2 or 5.6
+      local tipX = px - ca * 4.5 + k * 2.2
+      local tipY = py - spH
+
+      vg.setStrokeColor(PSAND.crack, 0.90); vg.setLineWidth(2.0)
+      vg.beginPath(); vg.moveTo(px - hw - 1.5, py + 2); vg.lineTo(px + hw + 1.5, py + 2); vg.stroke()
+
+      POLY_TRI[1], POLY_TRI[2] = px - hw, py + 2
+      POLY_TRI[3], POLY_TRI[4] = tipX, tipY
+      POLY_TRI[5], POLY_TRI[6] = px + hw, py + 2
       vg.setFillColor(P1.spineLit); tracePolyN(POLY_TRI, 6); vg.fill()
-      POLY_TRI[1], POLY_TRI[2] = px - 2.0, py - 11 + abs(k) * 2
-      POLY_TRI[3], POLY_TRI[4] = px + 5.0, py + 2
-      POLY_TRI[5], POLY_TRI[6] = px + 0.5, py + 2
+      POLY_TRI[1], POLY_TRI[2] = tipX, tipY
+      POLY_TRI[3], POLY_TRI[4] = px + hw, py + 2
+      POLY_TRI[5], POLY_TRI[6] = px + 0.8, py + 2
       vg.setFillColor(P1.spineMid); tracePolyN(POLY_TRI, 6); vg.fill()
-      POLY_TRI[1], POLY_TRI[2] = px - 5.5, py + 2
-      POLY_TRI[3], POLY_TRI[4] = px - 2.0, py - 11 + abs(k) * 2
-      POLY_TRI[5], POLY_TRI[6] = px + 5.0, py + 2
+      POLY_TRI[1], POLY_TRI[2] = px - hw, py + 2
+      POLY_TRI[3], POLY_TRI[4] = tipX, tipY
+      POLY_TRI[5], POLY_TRI[6] = px + hw, py + 2
       tracePolyN(POLY_TRI, 6)
-      vg.setStrokeColor(P1.ink); vg.setLineWidth(1.5); vg.stroke()
-    else
-      POLY_TRI[1], POLY_TRI[2] = px - 4.8, py + 2
-      POLY_TRI[3], POLY_TRI[4] = px - 2.5, py - 13 + abs(k) * 2
-      POLY_TRI[5], POLY_TRI[6] = px + 5.0, py + 2
+      vg.setStrokeColor(P1.ink); vg.setLineWidth(1.6); vg.stroke()
+    end
+  else
+    for idx = 1, 4 do
+      local u = idx - 2.5
+      local px = u * 18
+      local pulse = sin(fc * 0.28 - idx * 0.78) * 3.8
+      local py = -16 + abs(u) * 3.2 + pulse
+      local spH = (abs(u) < 1.0) and 23 or 17
+      local hw = (abs(u) < 1.0) and 6.0 or 4.8
+      local tipX = px - ca * 5.2 + u * 2.0
+      local tipY = py - spH
+
+      vg.setStrokeColor(PSAND.crack, 0.88); vg.setLineWidth(1.8)
+      vg.beginPath(); vg.moveTo(px - hw - 1.2, py + 2); vg.lineTo(px + hw + 1.2, py + 2); vg.stroke()
+
+      POLY_TRI[1], POLY_TRI[2] = px - hw, py + 2
+      POLY_TRI[3], POLY_TRI[4] = tipX, tipY
+      POLY_TRI[5], POLY_TRI[6] = px + hw, py + 2
       vg.setFillColor(P2.boneLit); tracePolyN(POLY_TRI, 6); vg.fill()
-      POLY_TRI[1], POLY_TRI[2] = px - 2.5, py - 13 + abs(k) * 2
-      POLY_TRI[3], POLY_TRI[4] = px + 5.0, py + 2
-      POLY_TRI[5], POLY_TRI[6] = px + 0.5, py + 2
+      POLY_TRI[1], POLY_TRI[2] = tipX, tipY
+      POLY_TRI[3], POLY_TRI[4] = px + hw, py + 2
+      POLY_TRI[5], POLY_TRI[6] = px + 0.6, py + 2
       vg.setFillColor(P2.boneMid); tracePolyN(POLY_TRI, 6); vg.fill()
-      POLY_TRI[1], POLY_TRI[2] = px - 4.8, py + 2
-      POLY_TRI[3], POLY_TRI[4] = px - 2.5, py - 13 + abs(k) * 2
-      POLY_TRI[5], POLY_TRI[6] = px + 5.0, py + 2
+      POLY_TRI[1], POLY_TRI[2] = px - hw, py + 2
+      POLY_TRI[3], POLY_TRI[4] = tipX, tipY
+      POLY_TRI[5], POLY_TRI[6] = px + hw, py + 2
       tracePolyN(POLY_TRI, 6)
-      vg.setStrokeColor(P2.ink); vg.setLineWidth(1.4); vg.stroke()
+      vg.setStrokeColor(P2.ink); vg.setLineWidth(1.5); vg.stroke()
+
+      -- Glowing emerald vertical fissure inside each bone spike
+      local fTipX = lerp(px, tipX, 0.62)
+      local fTipY = lerp(py, tipY, 0.62)
+      vg.setStrokeColor(P2.emeraldBright, 0.95); vg.setLineWidth(1.6)
+      vg.beginPath(); vg.moveTo(px, py + 1.5); vg.lineTo(fTipX, fTipY); vg.stroke()
+      vg.setStrokeColor(P2.emeraldCore, 0.90); vg.setLineWidth(0.7)
+      vg.beginPath(); vg.moveTo(px, py + 1.2); vg.lineTo(fTipX, fTipY); vg.stroke()
     end
   end
   vg.pop()
@@ -756,7 +914,7 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
     else
       vg.setFillColor(d.dark and PSAND.lipShade or PSAND.dustLit, (1 - age * 0.72) * 0.92)
     end
-    vg.fillCircle(mx + d.x + nx * 3 + d.drift * age, my - 6 - sin(age * PI) * d.h, max(1.0, d.sz * (1.1 - age * 0.45)), 6)
+    vg.fillCircle(mx + d.x * 1.55 + nx * 4 + d.drift * age, my - 8 - sin(age * PI) * d.h, max(1.0, d.sz * (1.1 - age * 0.45)), 6)
   end
 end
 
@@ -1865,8 +2023,14 @@ function M.runZeroGcUnitTest()
     for i = 2, SEG_COUNT do segsIso[i].submerged = true; segsIso[i].z = -24 end
     M.drawGroundShadows(segsIso, 0.0, false, 0.0)
     M.drawShadowMapSilhouettes(eLeap, 0.88, 0.30, 1.0)
+    -- Fase 19: smoke check massive 110px seismic crest + V-plow across 6 angles x F1/F2
+    local crestAngles = { 0, 0.7, PI * 0.5, 3.09, -3.02, -PI * 0.5 }
+    for ai = 1, #crestAngles do
+      M.drawSubterraneanCrest(256, 128, crestAngles[ai], 0.0, 45, crestTrail14, 14)
+      M.drawSubterraneanCrest(256, 128, crestAngles[ai], 1.0, 45, crestTrail14, 14)
+    end
     love.math.triangulate = origTri
-    assert(triCalls == 0, "drawGroundShadows smoke check triggered triangulate " .. tostring(triCalls) .. " times")
+    assert(triCalls == 0, "drawGroundShadows/drawSubterraneanCrest smoke check triggered triangulate " .. tostring(triCalls) .. " times")
 
     vg.push()
     vg.translate(256, 128)

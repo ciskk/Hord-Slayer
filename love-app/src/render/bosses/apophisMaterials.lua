@@ -1,7 +1,7 @@
 -- Boss 5: Apófis, o Devorador das Dunas — Shared Constants, Palettes, Pre-compiled Gradients & Scratch Buffers
 -- Zero-GC module supporting Phase 1 (Ocre-Dourado / Umber / Carmesim), Ecdise (50%),
 -- Phase 2 (Obsidiana-Violeta / Ouro Antigo / Esmeralda Neon / Carne-Ameixa), sand craters (stencil)
--- and seismic burrow crest (~70px).
+-- and seismic burrow crest (~110px).
 
 local vg = require("src.render.vg")
 
@@ -108,14 +108,18 @@ M.CRATER_CHUNKS = {
 
 -- Deterministic spray debris for seismic crest & crater eruption
 M.CREST_DEBRIS = {
-  { x = -29, phase = 0.05, rate = 0.032, h = 22, drift = -10, sz = 3.0, dark = false },
-  { x = -18, phase = 0.37, rate = 0.041, h = 30, drift =  -6, sz = 2.4, dark = true  },
-  { x =  -8, phase = 0.68, rate = 0.036, h = 35, drift =  -2, sz = 3.4, dark = false },
-  { x =   2, phase = 0.19, rate = 0.044, h = 32, drift =   4, sz = 2.6, dark = true  },
-  { x =  12, phase = 0.52, rate = 0.033, h = 28, drift =   8, sz = 2.9, dark = false },
-  { x =  22, phase = 0.81, rate = 0.039, h = 24, drift =  12, sz = 2.2, dark = true  },
-  { x =  30, phase = 0.27, rate = 0.035, h = 18, drift =  14, sz = 2.7, dark = false },
-  { x =   0, phase = 0.90, rate = 0.046, h = 38, drift =  -3, sz = 2.0, dark = false },
+  { x = -30, phase = 0.05, rate = 0.032, h = 24, drift = -12, sz = 3.2, dark = false },
+  { x = -24, phase = 0.44, rate = 0.038, h = 28, drift =  -9, sz = 2.6, dark = true  },
+  { x = -18, phase = 0.37, rate = 0.041, h = 32, drift =  -7, sz = 2.5, dark = true  },
+  { x = -12, phase = 0.78, rate = 0.034, h = 36, drift =  -4, sz = 3.1, dark = false },
+  { x =  -6, phase = 0.68, rate = 0.036, h = 38, drift =  -2, sz = 3.5, dark = false },
+  { x =   0, phase = 0.90, rate = 0.046, h = 40, drift =  -1, sz = 2.4, dark = false },
+  { x =   4, phase = 0.19, rate = 0.044, h = 34, drift =   4, sz = 2.7, dark = true  },
+  { x =  10, phase = 0.61, rate = 0.037, h = 35, drift =   6, sz = 3.0, dark = false },
+  { x =  15, phase = 0.52, rate = 0.033, h = 30, drift =   9, sz = 2.9, dark = false },
+  { x =  21, phase = 0.81, rate = 0.039, h = 26, drift =  12, sz = 2.3, dark = true  },
+  { x =  26, phase = 0.14, rate = 0.042, h = 22, drift =  14, sz = 2.6, dark = true  },
+  { x =  30, phase = 0.27, rate = 0.035, h = 20, drift =  15, sz = 2.8, dark = false },
 }
 
 -- Deterministic serrated front lip offsets (10 nodes X-ordered across crater width)
