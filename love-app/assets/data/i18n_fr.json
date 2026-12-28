@@ -1070,6 +1070,7 @@
   "match.bark.warning": "AVERTISSEMENT",
   "match.boss5.breakPosture": "BRISEZ LA POSTURE !",
   "match.boss5.postureBroken": "BRISÉ !",
+  "match.boss5.outcropStagger": "ÉTOURDI !",
   "match.canvas.cataclysm": "C A T A C L Y S M E  I V",
   "match.canvas.darknessPurged": "✦ LE SOUVERAIN DE L’ABÎME EST ANÉANTI ET LES TÉNÈBRES PURGÉES ✦",
   "match.canvas.heal": "SOIN +10%/s ({seconds}s)",

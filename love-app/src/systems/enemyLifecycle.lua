@@ -135,6 +135,13 @@ local function cleanupBoss5Entities(world, e, combatMod)
       e.activeEggs[j] = nil
     end
   end
+  if e.outcrops then
+    for j = #e.outcrops, 1, -1 do
+      local oc = e.outcrops[j]
+      if oc then oc.dead = true end
+      e.outcrops[j] = nil
+    end
+  end
 end
 
 M.cleanupBoss5Entities = cleanupBoss5Entities

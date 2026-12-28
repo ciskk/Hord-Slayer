@@ -283,4 +283,201 @@ function M.drawEggs(boss, fc, mobAlpha)
   end
 end
 
+-- ============================================================================
+-- Sandstone Outcrops (SANDSTONE_OUTCROP) — Interactive Arena Cover & Stagger
+-- ============================================================================
+local RUBBLE_OFFS = {
+  { dx = -24, dy =  6, w = 10, h = 5.5, r = -0.35 },
+  { dx =  22, dy =  8, w = 11, h = 5.8, r =  0.28 },
+  { dx = -12, dy = 15, w =  8, h = 4.6, r =  0.18 },
+  { dx =  10, dy = 14, w =  9, h = 4.8, r = -0.22 },
+}
+
+function M.drawOutcrop(oc, fc, mobAlpha)
+  if not oc or oc.dead then return end
+  local aMul = mobAlpha or 1.0
+  if (oc.life or 900) < 90 then
+    aMul = aMul * clamp01((oc.life or 0) / 90)
+  end
+  if aMul <= 0.01 then return end
+
+  local ox, oy = oc.x or 0, oc.y or 0
+  local r = oc.radius or 28
+  local isP2 = (oc.isPhase2 == true)
+  local hits = oc.hitsTaken or 0
+  local eruptMax = max(1, oc.eruptMaxTimer or 14)
+  local eruptP = clamp01(1 - (oc.eruptTimer or 0) / eruptMax)
+  local rise = (eruptP < 1) and (1 - (1 - eruptP) * (1 - eruptP) * (1 - eruptP)) or 1.0
+  local detail = not graphicsQuality.isPerformance()
+  local h = (r * 2.25) * rise
+  local baseW = r * 0.96
+  local topW = r * 0.62
+  local lean = sin(oc.seed or 0) * 3.5
+
+  vg.push()
+  vg.mulAlpha(aMul)
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
+
+  -- 1. Cast ground shadow angled toward lower-right
+  local shRx = r * (1.28 + 0.16 * rise)
+  local shRy = r * 0.56
+  vg.setFillGradient(setRad(SHADOW_STOPS, ox + 10 * rise, oy + 7, 2, max(8, shRx)))
+  vg.fillEllipse(ox + 10 * rise, oy + 7, shRx, shRy, 0.08, detail and 18 or 12)
+  vg.setFillGradient(nil)
+
+  -- 2. Base rubble slabs encircling pillar foot
+  for i = 1, #RUBBLE_OFFS do
+    local rb = RUBBLE_OFFS[i]
+    vg.push()
+    vg.translate(ox + rb.dx, oy + rb.dy)
+    vg.rotate(rb.r)
+    QUAD[1], QUAD[2] = -rb.w * 0.5, -rb.h * 0.4
+    QUAD[3], QUAD[4] =  rb.w * 0.5, -rb.h * 0.5
+    QUAD[5], QUAD[6] =  rb.w * 0.55, rb.h * 0.5
+    QUAD[7], QUAD[8] = -rb.w * 0.48, rb.h * 0.45
+    vg.setFillColor((i % 2 == 0) and P1.bellyMid or P1.shade)
+    tracePolyN(QUAD, 8); vg.fill()
+    vg.setStrokeColor(P1.ink, 0.92)
+    vg.setLineWidth(1.3)
+    tracePolyN(QUAD, 8); vg.stroke()
+    vg.pop()
+  end
+
+  if h > 2 then
+    -- 3. Faceted sandstone obelisk body (left sunlit, center mid, right umber shade — all convex quads)
+    local bxL, byL = ox - baseW, oy + 4
+    local bxM, byM = ox + lean * 0.35 - baseW * 0.08, oy + 10
+    local bxR, byR = ox + baseW, oy + 4
+    local txL, tyL = ox - topW + lean * 0.65, oy - h + 6
+    local txM, tyM = ox + lean - topW * 0.08, oy - h + 12
+    local txR, tyR = ox + topW + lean * 0.65, oy - h + 6
+    local apexX, apexY = ox + lean, oy - h - 10 * rise
+
+    -- Left sunlit ochre face
+    QUAD[1], QUAD[2] = bxL, byL
+    QUAD[3], QUAD[4] = txL, tyL
+    QUAD[5], QUAD[6] = txM, tyM
+    QUAD[7], QUAD[8] = bxM, byM
+    vg.setFillColor(P1.lit)
+    tracePolyN(QUAD, 8); vg.fill()
+
+    -- Right shaded umber face
+    QUAD[1], QUAD[2] = bxM, byM
+    QUAD[3], QUAD[4] = txM, tyM
+    QUAD[5], QUAD[6] = txR, tyR
+    QUAD[7], QUAD[8] = bxR, byR
+    vg.setFillColor(P1.shade)
+    tracePolyN(QUAD, 8); vg.fill()
+
+    -- Deep side shadow wedge along far right edge
+    if detail then
+      QUAD[1], QUAD[2] = bxM + (bxR - bxM) * 0.42, byM + (byR - byM) * 0.42
+      QUAD[3], QUAD[4] = txM + (txR - txM) * 0.42, tyM + (tyR - tyM) * 0.42
+      QUAD[5], QUAD[6] = txR, tyR
+      QUAD[7], QUAD[8] = bxR, byR
+      vg.setFillColor(P1.bellyMid, 0.72)
+      tracePolyN(QUAD, 8); vg.fill()
+    end
+
+    -- Top chamfered cap (convex quad)
+    QUAD[1], QUAD[2] = txL, tyL
+    QUAD[3], QUAD[4] = apexX, apexY
+    QUAD[5], QUAD[6] = txR, tyR
+    QUAD[7], QUAD[8] = txM, tyM
+    vg.setFillColor(P1.ridge)
+    tracePolyN(QUAD, 8); vg.fill()
+
+    -- Subtle inner strata bands
+    vg.setStrokeColor(P1.bellyDark, 0.42)
+    vg.setLineWidth(1.2)
+    vg.beginPath()
+    vg.moveTo(bxL + (txL - bxL) * 0.36, byL + (tyL - byL) * 0.36)
+    vg.lineTo(bxM + (txM - bxM) * 0.36, byM + (tyM - byM) * 0.36)
+    vg.lineTo(bxR + (txR - bxR) * 0.36, byR + (tyR - byR) * 0.36)
+    if detail then
+      vg.moveTo(bxL + (txL - bxL) * 0.70, byL + (tyL - byL) * 0.70)
+      vg.lineTo(bxM + (txM - bxM) * 0.70, byM + (tyM - byM) * 0.70)
+      vg.lineTo(bxR + (txR - bxR) * 0.70, byR + (tyR - byR) * 0.70)
+    end
+    vg.stroke()
+
+    -- Phase 2 vitrified emerald base veins
+    if isP2 then
+      local pulse = 0.58 + 0.26 * sin(fc * 0.14 + (oc.seed or 0))
+      vg.beginPath()
+      vg.moveTo(bxL + 6, byL - 2)
+      vg.lineTo(bxL + 11, byL - h * 0.28)
+      vg.lineTo(bxM - 4, byM - h * 0.42)
+      vg.moveTo(bxR - 7, byR - 2)
+      vg.lineTo(bxR - 12, byR - h * 0.24)
+      vg.setStrokeColor(P2.ink, 0.65)
+      vg.setLineWidth(2.8)
+      vg.stroke()
+      vg.setStrokeColor(P2.emeraldBright, pulse)
+      vg.setLineWidth(1.35)
+      vg.stroke()
+    end
+
+    -- Reactive fracture cracks after absorbing shard projectiles
+    if hits >= 1 then
+      vg.beginPath()
+      vg.moveTo(txL + 6, tyL + 8)
+      vg.lineTo(bxM - 2, byM - h * 0.48)
+      vg.lineTo(bxR - 8, byR - h * 0.24)
+      vg.moveTo(bxM - 2, byM - h * 0.48)
+      vg.lineTo(bxL + 8, byL - h * 0.20)
+      vg.setStrokeColor(P1.ink, 0.94)
+      vg.setLineWidth(3.4)
+      vg.stroke()
+      vg.setStrokeColor(isP2 and P2.emeraldBright or PSTAG.crack, 0.88)
+      vg.setLineWidth(1.4)
+      vg.stroke()
+    end
+
+    -- Crisp center ridge highlight + outer ink silhouette
+    vg.setStrokeColor(P1.collarSpec, 0.75)
+    vg.setLineWidth(1.3)
+    vg.beginPath()
+    vg.moveTo(txL + 2, tyL)
+    vg.lineTo(apexX, apexY + 1)
+    vg.moveTo(bxM, byM - 2)
+    vg.lineTo(txM, tyM)
+    vg.stroke()
+
+    vg.setStrokeColor(P1.ink, 0.96)
+    vg.setLineWidth(2.2)
+    vg.beginPath()
+    vg.moveTo(bxL, byL)
+    vg.lineTo(txL, tyL)
+    vg.lineTo(apexX, apexY)
+    vg.lineTo(txR, tyR)
+    vg.lineTo(bxR, byR)
+    vg.lineTo(bxM, byM)
+    vg.closePath()
+    vg.stroke()
+
+    vg.setStrokeColor(P1.ink, 0.72)
+    vg.setLineWidth(1.5)
+    vg.beginPath()
+    vg.moveTo(txL, tyL); vg.lineTo(txM, tyM); vg.lineTo(txR, tyR)
+    vg.moveTo(txM, tyM); vg.lineTo(bxM, byM)
+    vg.stroke()
+  end
+
+  vg.pop()
+end
+
+function M.drawOutcrops(boss, fc, mobAlpha)
+  if not boss then return end
+  local list = boss.outcrops
+  if not list or #list == 0 then return end
+  for i = 1, #list do
+    local oc = list[i]
+    if oc and not oc.dead then
+      M.drawOutcrop(oc, fc, mobAlpha)
+    end
+  end
+end
+
 return M

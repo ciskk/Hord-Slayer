@@ -715,6 +715,176 @@ local function clearActiveEggs(world, e, combat)
   end
 end
 
+local function clearOutcrops(world, e, combat)
+  if e and e.outcrops then
+    for i = #e.outcrops, 1, -1 do
+      local oc = e.outcrops[i]
+      if oc and not oc.dead and combat and combat.addHitParticles then
+        combat.addHitParticles(world, oc.x or e.x, oc.y or e.y, "#e8c588", 6)
+        if oc.isPhase2 then combat.addHitParticles(world, oc.x or e.x, oc.y or e.y, "#44f05c", 4) end
+      end
+      if oc then oc.dead = true end
+      e.outcrops[i] = nil
+    end
+  end
+end
+
+local function shatterOutcrop(world, e, oc, combat, bossHazards, audioMod, cam, isDashImpact)
+  if not oc or oc.dead then return end
+  oc.dead = true
+  if combat and combat.addHitParticles then
+    combat.addHitParticles(world, oc.x, oc.y, "#e8c588", isDashImpact and 16 or 7)
+    combat.addHitParticles(world, oc.x, oc.y, "#b88746", isDashImpact and 10 or 5)
+    if oc.isPhase2 then
+      combat.addHitParticles(world, oc.x, oc.y, "#44f05c", isDashImpact and 10 or 4)
+    end
+  end
+  if isDashImpact then
+    if audioMod and audioMod.play then
+      audioMod.play("shatter", 0.96, { pitch = 0.72 })
+      audioMod.play("altar_stone_thud", 0.92, { pitch = 0.68 })
+      audioMod.play("crit", 0.88, { pitch = 0.90 })
+    end
+    if cam and cam.triggerShake then cam.triggerShake(16) end
+    emitLightFlash(oc.x, oc.y, 260, 1.0, 0.82, 0.36, 0.88, 22)
+    if bossHazards and bossHazards.addShockwave then
+      bossHazards.addShockwave(world, {
+        x = oc.x, y = oc.y, radius = 18, maxRadius = 210, speed = 8.6,
+        damage = 0, knockback = 22, color = "#ffcf66", aspectY = 0.62,
+      })
+    end
+    if combat and combat.addDamageText then
+      combat.addDamageText(world, e.x, e.y - 46, i18n.t("match.boss5.outcropStagger"), "#ffcf66", true)
+    end
+  elseif audioMod and audioMod.play then
+    audioMod.play("altar_stone_thud", 0.42, { pitch = 0.92 })
+  end
+end
+
+local function spawnOutcrop(world, player, e, cx, cy, combat, audioMod)
+  if not e then return nil end
+  if not e.outcrops then e.outcrops = {} end
+  local isP2 = (e.phase == 2)
+  local cap = isP2 and 3 or 2
+  if #e.outcrops >= cap or (e.outcropCooldown or 0) > 0 then return nil end
+
+  local baseSide = ((e.facing or 1) >= 0) and 1 or -1
+  local px = (player and player.x) or (cx + baseSide * 260)
+  local py = (player and player.y) or cy
+  local chosenX, chosenY = nil, nil
+  local baseAng = (baseSide > 0) and 0.48 or (PI - 0.48)
+  local offsets = { 0, -0.78, 0.78, -1.55, 1.55, PI }
+  for k = 1, #offsets do
+    local ang = baseAng + offsets[k] + (random() - 0.5) * 0.22
+    local dist = 165 + random() * 65
+    local tx = cx + cos(ang) * dist
+    local ty = cy + sin(ang) * dist
+    local dpx, dpy = tx - px, ty - py
+    local ok = (dpx * dpx + dpy * dpy) >= (78 * 78)
+    if ok then
+      for j = 1, #e.outcrops do
+        local o = e.outcrops[j]
+        if o and not o.dead then
+          local odx, ody = tx - o.x, ty - o.y
+          if (odx * odx + ody * ody) < (92 * 92) then ok = false; break end
+        end
+      end
+    end
+    if ok then
+      chosenX, chosenY = tx, ty
+      break
+    end
+  end
+  if not chosenX then return nil end
+
+  e._nextOutcropId = (e._nextOutcropId or 0) + 1
+  local oc = {
+    id = 930000 + e._nextOutcropId,
+    x = chosenX, y = chosenY,
+    radius = 28,
+    life = 900, maxLife = 900,
+    eruptTimer = 14, eruptMaxTimer = 14,
+    hitsTaken = 0, maxHits = 2,
+    isPhase2 = isP2,
+    seed = (e._nextOutcropId % 7) * 1.31 + random() * 1.8,
+    dead = false,
+  }
+  e.outcrops[#e.outcrops + 1] = oc
+  e.outcropCooldown = 180
+  if combat and combat.addHitParticles then
+    combat.addHitParticles(world, chosenX, chosenY, "#e8c588", 10)
+    combat.addHitParticles(world, chosenX, chosenY, "#82643d", 6)
+    if isP2 then combat.addHitParticles(world, chosenX, chosenY, "#44f05c", 6) end
+  end
+  if audioMod and audioMod.play then
+    audioMod.play("altar_stone_thud", 0.72, { pitch = 0.78 })
+  end
+  return oc
+end
+
+local function updateOutcrops(world, player, e, dt60, combat, bossHazards, audioMod, cam)
+  local list = e and e.outcrops
+  if not list or #list == 0 then return end
+  local bps = world and world.bossProjectiles
+  local pr = (player and player.radius) or 14
+  local canPush = player and (not player.isPhasing) and ((player.dashDuration or 0) <= 0) and ((player.ignisDashDuration or 0) <= 0)
+
+  for i = #list, 1, -1 do
+    local oc = list[i]
+    if not oc or oc.dead then
+      table.remove(list, i)
+    else
+      if (oc.eruptTimer or 0) > 0 then oc.eruptTimer = max(0, oc.eruptTimer - dt60) end
+      oc.life = (oc.life or 900) - dt60
+      if oc.life <= 0 then
+        table.remove(list, i)
+        shatterOutcrop(world, e, oc, combat, bossHazards, audioMod, cam, false)
+      else
+        -- 1. Soft player push collision (bypassed during dash/phasing)
+        if canPush then
+          local dx = (player.x or 0) - oc.x
+          local dy = (player.y or 0) - oc.y
+          local minD = oc.radius + pr
+          local d2 = dx * dx + dy * dy
+          if d2 < minD * minD then
+            local d = sqrt(max(0.0001, d2))
+            player.x = oc.x + (dx / d) * minD
+            player.y = oc.y + (dy / d) * minD
+          end
+        end
+
+        -- 2. Absorb SANDSTONE_SHARD / BILE_SHARD projectiles (cracks after 1, shatters after 2)
+        if bps and #bps > 0 then
+          for j = #bps, 1, -1 do
+            local bp = bps[j]
+            if bp and (bp.type == "SANDSTONE_SHARD" or bp.type == "BILE_SHARD") then
+              local sdx = (bp.x or 0) - oc.x
+              local sdy = (bp.y or 0) - oc.y
+              local rSum = oc.radius + (bp.radius or 8)
+              if sdx * sdx + sdy * sdy <= rSum * rSum then
+                local pCol = (bp.type == "BILE_SHARD") and "#44f05c" or "#ddb474"
+                if combat and combat.addHitParticles then
+                  combat.addHitParticles(world, bp.x, bp.y, pCol, 6)
+                end
+                table.remove(bps, j)
+                oc.hitsTaken = (oc.hitsTaken or 0) + 1
+                if audioMod and audioMod.play then
+                  audioMod.play("altar_stone_thud", 0.50, { pitch = 1.18 })
+                end
+                if oc.hitsTaken >= (oc.maxHits or 2) then
+                  table.remove(list, i)
+                  shatterOutcrop(world, e, oc, combat, bossHazards, audioMod, cam, false)
+                  break
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
 function M.cleanupEntities(world, e, combat)
   if not e then return end
   M.cleanupBodyHitNodes(e)
@@ -727,6 +897,7 @@ function M.cleanupEntities(world, e, combat)
   clearDelayedActions(e)
   clearCrestTrail(e)
   clearActiveEggs(world, e, combat)
+  clearOutcrops(world, e, combat)
   removeSandTelegraphs(world, e)
   if world and world.bossProjectiles then
     for i = #world.bossProjectiles, 1, -1 do
@@ -1598,6 +1769,9 @@ function M.init(e, world)
   e.delayedActions = {}
   e.activeEggs = {}
   e._nextEggId = 0
+  e.outcrops = {}
+  e.outcropCooldown = 0
+  e._nextOutcropId = 0
 
   e.titleTimer = 0
   e.titleMaxTimer = 180
@@ -1956,6 +2130,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if (e.cataclysmCooldown or 0) > 0 then e.cataclysmCooldown = max(0, e.cataclysmCooldown - dt60) end
   if (e.tailWhipCooldown or 0) > 0 then e.tailWhipCooldown = max(0, e.tailWhipCooldown - dt60) end
   if (e.ringCooldown or 0) > 0 then e.ringCooldown = max(0, e.ringCooldown - dt60) end
+  if (e.outcropCooldown or 0) > 0 then e.outcropCooldown = max(0, e.outcropCooldown - dt60) end
 
   -- Tick delayed actions (e.g., Phase 2 double shockwave after DUNE_LEAP)
   local dList = e.delayedActions
@@ -1970,8 +2145,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
   end
 
-  -- Tick active brood eggs (flying arc, player destruction shatter, hatch timer)
+  -- Tick active brood eggs & arena sandstone outcrops
   updateBroodEggs(world, e, dt60, combat, audioMod)
+  updateOutcrops(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   -- 1. SPAWN_INTRO (360f, 4 acts aligned with apophisIntro.lua)
   local st = e.actionState
@@ -2100,6 +2276,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.tailWhipTension = 0
     e.activeTailTel = nil
     clearActiveEggs(world, e, combat)
+    clearOutcrops(world, e, combat)
     e.craterA.targetOpen = 0
     e.craterB.targetOpen = 0
     removeSandTelegraphs(world, e)
@@ -2353,6 +2530,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.breachDidStrike = true
       e._scarSeed = (e._scarSeed or 0) + 1
       groundCracks.addSandScar(e.x, e.y + 24, isP2 and 76 or 70, isP2, e._scarSeed)
+      spawnOutcrop(world, player, e, e.x, e.y + 18, combat, audioMod)
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, {
           x = e.x, y = e.y + 10, radius = 18, maxRadius = 155, speed = 6.5,
@@ -2606,6 +2784,34 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       local shardDmg = floor(baseDmg * 0.32 + 0.5)
       spawnSandstoneShard(world, bossHazards, e, fx - perpX * 22, fy - perpY * 22, baseAng - PI * 0.5, shardSpd, shardDmg, 150)
       spawnSandstoneShard(world, bossHazards, e, fx + perpX * 22, fy + perpY * 22, baseAng + PI * 0.5, shardSpd, shardDmg, 150)
+    end
+
+    -- Proactive arena stagger: crashing head-first into a SANDSTONE_OUTCROP shatters it & staggers Apophis (135f +35%!)
+    if e.outcrops and #e.outcrops > 0 then
+      local s1 = e.segments and e.segments[1]
+      local hx = (s1 and s1.x) or e.x
+      local hy = (s1 and s1.y) or e.y
+      for oi = #e.outcrops, 1, -1 do
+        local oc = e.outcrops[oi]
+        if oc and not oc.dead then
+          local odx, ody = hx - oc.x, hy - oc.y
+          local rSum = 44 + (oc.radius or 28)
+          if odx * odx + ody * ody <= rSum * rSum then
+            table.remove(e.outcrops, oi)
+            shatterOutcrop(world, e, oc, combat, bossHazards, audioMod, cam, true)
+            removeSandTelegraphs(world, e, "SAND_COIL_LANE")
+            e.coilPassesLeft = 0
+            e.damageMitigation = 0
+            local dOut = sqrt(max(0.0001, odx * odx + ody * ody))
+            e.x = e.x + (odx / dOut) * 14
+            e.y = e.y + (ody / dOut) * 14
+            solveCrawlChain(e, dt60, 12, 0.06, 0.12, fc)
+            enterStateStaggered(e, 135)
+            syncBodyHitNodes(e)
+            return
+          end
+        end
+      end
     end
 
     -- Single sweep hit check per pass across segments 1..10
@@ -5021,6 +5227,101 @@ function M.runUnitTest()
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 
+  -- Fase 27: SANDSTONE_OUTCROP (cap 2/3, soft push, shard block/crack/shatter, SERPENT_COIL_DASH proactive stagger 135f, cleanup, zero-tri draw)
+  do
+    local propsRen = require("src.render.bosses.apophisPropsRenderer")
+    local vgMod2 = require("src.render.vg")
+    resetCluster(); clearOutcrops(w, b, combat)
+    b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.outcropCooldown = 0; p.x, p.y = 400, 400
+    assert(spawnOutcrop(w, p, b, 0, 0, combat, nil) ~= nil, "F1 outcrop #1 must spawn")
+    assert(b.outcropCooldown == 180, "outcropCooldown must be set to 180 after spawn")
+    assert(spawnOutcrop(w, p, b, 0, 0, combat, nil) == nil, "outcropCooldown must block immediate second spawn")
+    b.outcropCooldown = 0
+    assert(spawnOutcrop(w, p, b, 0, 0, combat, nil) ~= nil and #b.outcrops == 2, "F1 outcrop #2 must spawn")
+    b.outcropCooldown = 0
+    assert(spawnOutcrop(w, p, b, 0, 0, combat, nil) == nil and #b.outcrops == 2, "F1 must cap outcrops at 2")
+
+    -- F2 allows up to 3 outcrops
+    b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0; b.outcropCooldown = 0
+    assert(spawnOutcrop(w, p, b, 0, 0, combat, nil) ~= nil and #b.outcrops == 3, "F2 must allow 3rd outcrop")
+    b.outcropCooldown = 0
+    assert(spawnOutcrop(w, p, b, 0, 0, combat, nil) == nil and #b.outcrops == 3, "F2 must cap outcrops at 3")
+
+    -- Soft push collision (walk pushed out, dash bypasses)
+    local ocTest = b.outcrops[1]
+    ocTest.eruptTimer = 0
+    p.x, p.y = ocTest.x + 8, ocTest.y; p.dashDuration = 0; p.isPhasing = false
+    updateOutcrops(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(sqrt((p.x - ocTest.x)^2 + (p.y - ocTest.y)^2) >= ocTest.radius + (p.radius or 14) - 0.5,
+      "Outcrop must softly push walking player outward")
+    p.x, p.y = ocTest.x + 8, ocTest.y; p.dashDuration = 12
+    updateOutcrops(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(abs(p.x - (ocTest.x + 8)) < 0.1, "Outcrop must allow dashing player through")
+    p.dashDuration = 0
+
+    -- Shard absorption: 1st cracks, 2nd shatters
+    w.bossProjectiles = {
+      { type = "SANDSTONE_SHARD", x = ocTest.x + 12, y = ocTest.y, vx = 0, vy = 0, radius = 8.5, damage = 10, life = 50, owner = b },
+    }
+    updateOutcrops(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(#w.bossProjectiles == 0 and ocTest.hitsTaken == 1 and not ocTest.dead, "1st shard must crack outcrop")
+    w.bossProjectiles = {
+      { type = "BILE_SHARD", x = ocTest.x + 10, y = ocTest.y, vx = 0, vy = 0, radius = 7.5, damage = 10, life = 50, owner = b },
+    }
+    updateOutcrops(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(#w.bossProjectiles == 0 and ocTest.dead == true and #b.outcrops == 2, "2nd shard must shatter outcrop")
+
+    -- Offscreen zero-tri drawOutcrops check
+    b.outcrops[1].hitsTaken = 1; b.outcrops[1].eruptTimer = 0
+    b.outcrops[2].eruptTimer = 7
+    local lg = love.graphics
+    local prevC = lg.getCanvas()
+    local ocC = lg.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+    local origTri = love.math.triangulate
+    local triCalls = 0
+    love.math.triangulate = function(...) triCalls = triCalls + 1; return origTri(...) end
+    local okOc, errOc = pcall(function()
+      lg.setCanvas({ ocC, stencil = true }); lg.clear(0, 0, 0, 1); lg.origin(); lg.translate(256, 128)
+      vgMod2.reset()
+      local sp0, sd0 = vgMod2.getStackDepth()
+      propsRen.drawOutcrops(b, 45, 1.0)
+      local sp1, sd1 = vgMod2.getStackDepth()
+      assert(sp1 == sp0 and sd1 == sd0, "vg stack leak in drawOutcrops")
+      assert(triCalls == 0, "drawOutcrops triggered love.math.triangulate " .. tostring(triCalls) .. " times")
+    end)
+    love.math.triangulate = origTri
+    vgMod2.reset()
+    lg.setCanvas(prevC and { prevC, stencil = true } or nil)
+    ocC:release()
+    assert(okOc, "drawOutcrops check failed: " .. tostring(errOc))
+
+    -- SERPENT_COIL_DASH crashing into outcrop shatters it & forces STAGGERED_EXPOSED (135f, +35%, mitigation=0)
+    resetCluster(); clearOutcrops(w, b, combat)
+    b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.x, b.y = 0, 0; b.facing = 1; b.angle = 0; M.seedBodyBehindHead(b, 20)
+    b.outcrops = { { id = 939999, x = 58, y = 0, radius = 28, life = 900, maxLife = 900, eruptTimer = 0, eruptMaxTimer = 14, hitsTaken = 0, maxHits = 2, isPhase2 = false, seed = 1.0, dead = false } }
+    b.actionState = "SERPENT_COIL_DASH"; b.actionTimer = 30; b.maxActionTimer = 38
+    b.coilDashAngle = 0; b.coilPassesLeft = 2; b.damageMitigation = 0.45; b.coilDashHit = false; b.coilShardStage = 0
+    w.bossShockwaves = {}; p.x, p.y = 320, 0
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(b.actionState == "STAGGERED_EXPOSED" and b.actionTimer == 135 and b.damageMitigation == 0
+      and abs(b.damageTakenMult - 1.35) < 1e-3 and #b.outcrops == 0,
+      string.format("COIL_DASH outcrop impact mismatch: st=%s t=%s mit=%s mult=%s rem=%d",
+        tostring(b.actionState), tostring(b.actionTimer), tostring(b.damageMitigation), tostring(b.damageTakenMult), #b.outcrops))
+    local sawOcWave = false
+    for i = 1, #w.bossShockwaves do if w.bossShockwaves[i].maxRadius == 210 then sawOcWave = true end end
+    assert(sawOcWave == true, "COIL_DASH outcrop impact must emit shockwave (maxRadius=210)")
+
+    -- cleanupEntities removes all outcrops
+    b.outcrops = { { id = 939998, x = 120, y = 0, radius = 28, life = 900, maxLife = 900, eruptTimer = 0, eruptMaxTimer = 14, hitsTaken = 0, maxHits = 2, isPhase2 = false, seed = 0.5, dead = false } }
+    M.cleanupEntities(w, b, combat)
+    assert(#b.outcrops == 0, "cleanupEntities must clear all active outcrops")
+    spawnBodyHitNodes(b, w)
+    syncBodyHitNodes(b)
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  end
+
   -- 12. Phase 4B: DEATH_COLLAPSE (120f physical collapse + fossil burial) + cleanupBoss5Entities + chest spawn via waves.update
   groundCracks.clearGroundCraters()
   local savedNodes = {}
@@ -5132,7 +5433,7 @@ function M.runUnitTest()
   local prevLang = i18nMod.getLanguage and i18nMod.getLanguage() or "pt-BR"
   for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
     i18nMod.setLanguage(lang)
-    for _, k in ipairs({ "match.canvas.sandworm", "match.canvas.sandwormSub", "match.phase.ecdysis", "match.boss5.breakPosture", "match.boss5.postureBroken", "creatures.BOSS_5.name", "creatures.BOSS_5.quotes.0", "creatures.BOSS_5.quotes.1", "creatures.BOSS_5.quotes.2", "creatures.BOSS_1.quotes.2" }) do
+    for _, k in ipairs({ "match.canvas.sandworm", "match.canvas.sandwormSub", "match.phase.ecdysis", "match.boss5.breakPosture", "match.boss5.postureBroken", "match.boss5.outcropStagger", "creatures.BOSS_5.name", "creatures.BOSS_5.quotes.0", "creatures.BOSS_5.quotes.1", "creatures.BOSS_5.quotes.2", "creatures.BOSS_1.quotes.2" }) do
       local v = i18nMod.t(k)
       assert(v and v ~= k and #v > 0, "Missing i18n key " .. k .. " in " .. lang)
     end

@@ -1747,6 +1747,9 @@ function M.draw(e, frameCount, world)
   vg.setLineCap("round")
   vg.setLineJoin("round")
 
+  if e.outcrops and #e.outcrops > 0 and not hitFlash then
+    apophisPropsRenderer.drawOutcrops(e, fc, mobAlpha)
+  end
   if e.activeEggs and #e.activeEggs > 0 and not hitFlash then
     apophisPropsRenderer.drawEggs(e, fc, mobAlpha)
   end

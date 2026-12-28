@@ -106,6 +106,7 @@ local EXTRA_QA_SCENARIOS = {
   "boss5_live_states_qa",
   "boss5_tail_whip_qa",
   "boss5_eggs_qa",
+  "boss5_outcrops_qa",
 }
 
 local PARITY_SET = {}
@@ -1245,7 +1246,7 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" then
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" then
     qa.clearBoss5LiveCache()
     return true
 
@@ -3620,7 +3621,7 @@ function qa.stepParityScript(scene, frame, deps)
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" then
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" then
     return true
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0
@@ -3819,7 +3820,7 @@ do
     local C = theme.C
 
     local isPortrait = (h > w)
-    local isFourPanel = (scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa")
+    local isFourPanel = (scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa")
     local cols = isFourPanel and 2 or (isPortrait and 2 or 4)
     local rows = isFourPanel and 2 or (isPortrait and 4 or 2)
     local cellW = floor(w / cols)
@@ -4558,6 +4559,74 @@ do
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -10, 14, isPortrait and 0.48 or 0.72, innerW, innerH,
             { subTag = "ECLOSAO -> STALKER", showHero = true })
           drawCellChrome(4, isPortrait and "4. ECLOSAO" or "4. F2 ECLOSAO -> STALKER 0.85x", "BROOD=1 EGG=1", "zero XP / zero drops", nil)
+        end
+
+      elseif scene == "boss5_outcrops_qa" then
+        local function makeQaOutcrop(idNum, x, y, isP2, eruptT, hits)
+          return {
+            id = 935000 + idNum, x = x, y = y, radius = 28,
+            life = 900, maxLife = 900, eruptTimer = eruptT or 0, eruptMaxTimer = 14,
+            hitsTaken = hits or 0, maxHits = 2, isPhase2 = isP2, seed = idNum * 1.4, dead = false,
+          }
+        end
+        -- Panel 1: F1 outcrops erected (1 full, 1 erupting mid-rise)
+        do
+          local ix, iy = cellOrigin(1)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 15, 25, -1, 1)
+          p.x, p.y = -175, 48
+          boss.outcrops = {
+            makeQaOutcrop(1, -110, -35, false, 0, 0),
+            makeQaOutcrop(2, -135, 92, false, 7, 0),
+          }
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -25, 22, isPortrait and 0.46 or 0.68, innerW, innerH,
+            { subTag = "F1 OUTCROPS (CAP 2)", showHero = true })
+          drawCellChrome(1, isPortrait and "1. F1 PILARES" or "1. F1 AFLORAMENTOS DE ARENITO", "OUTCROPS=2 r=28 life=900f", "erupcao 14f + colisao suave", nil)
+        end
+        -- Panel 2: F2 outcrops w/ emerald veins + 1 cracked from shard absorption
+        do
+          local ix, iy = cellOrigin(2)
+          local simW, p, boss, simCam = createSimContext("MAGE")
+          forceReadyCombatState(boss, 45, 20, -1, 2)
+          p.x, p.y = -180, 42
+          boss.outcrops = {
+            makeQaOutcrop(3, -115, -45, true, 0, 1),
+            makeQaOutcrop(4, -148, 86, true, 0, 0),
+            makeQaOutcrop(5, 165, -42, true, 0, 0),
+          }
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, 0, 18, isPortrait and 0.44 or 0.64, innerW, innerH,
+            { subTag = "F2 CAP 3 + RACHADURA", showHero = true })
+          drawCellChrome(2, isPortrait and "2. F2 + VEIOS" or "2. F2 VEIOS ESMERALDA + RACHADURA", "OUTCROPS=3 hits=1/2", "bloqueia shards", nil)
+        end
+        -- Panel 3: SERPENT_COIL_DASH charging toward outcrop with hero baiting behind it
+        do
+          local ix, iy = cellOrigin(3)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -135, 15, 1, 1)
+          p.x, p.y = 148, 20
+          boss.outcrops = { makeQaOutcrop(6, 56, 15, false, 0, 0) }
+          boss.actionState = "SERPENT_COIL_DASH"; boss.actionTimer = 28; boss.maxActionTimer = 38
+          boss.coilDashAngle = 0; boss.coilPassesLeft = 2; boss.damageMitigation = 0.45
+          stepSim(simW, p, boss, simCam, 8)
+          local l1, l2 = formatTelemetry(boss, "f8", "F1")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -10, 15, isPortrait and 0.44 or 0.66, innerW, innerH,
+            { subTag = "COIL DASH -> PILAR", showHero = true })
+          drawCellChrome(3, isPortrait and "3. INVESTIDA" or "3. COIL_DASH RUMANDO AO PILAR", l1, l2, nil)
+        end
+        -- Panel 4: Live FSM impact shattering outcrop -> STAGGERED_EXPOSED 135f (+35%)
+        do
+          local ix, iy = cellOrigin(4)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -10, 15, 1, 1)
+          p.x, p.y = 155, 20
+          boss.outcrops = { makeQaOutcrop(7, 52, 15, false, 0, 0) }
+          boss.actionState = "SERPENT_COIL_DASH"; boss.actionTimer = 26; boss.maxActionTimer = 38
+          boss.coilDashAngle = 0; boss.coilPassesLeft = 2; boss.damageMitigation = 0.45
+          stepSim(simW, p, boss, simCam, 4)
+          local l1, l2 = formatTelemetry(boss, "HIT!", "F1")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, 10, 15, isPortrait and 0.44 or 0.66, innerW, innerH,
+            { subTag = "IMPACTO -> STAGGERED", showHero = true })
+          drawCellChrome(4, isPortrait and "4. ATORDOADO!" or "4. IMPACTO -> STAGGERED 135F (+35%)", l1, l2, nil)
         end
 
       else
