@@ -4434,88 +4434,71 @@ do
         end
 
       elseif scene == "boss5_tail_whip_qa" then
-        -- 4 large panels (2x2 Desktop & Mobile): F1/F2 TAIL_WHIP_WINDUP + TAIL_WHIP apex
-        local function setupTailWhipMock(simW, p, boss, isP2, rad, wDur)
-          local pv = boss.segments[10]
-          local cAng = atan2(p.y - pv.y, p.x - pv.x)
-          local aHalf = PI * 0.44
-          local initA = atan2((boss.segments[16].y or pv.y) - pv.y, (boss.segments[16].x or (pv.x - 40)) - pv.x)
-          local dP = math.abs(((initA - (cAng - aHalf) + PI) % (PI * 2)) - PI)
-          local dN = math.abs(((initA - (cAng + aHalf) + PI) % (PI * 2)) - PI)
-          local sDir = (dP <= dN) and 1 or -1
-          if math.abs(dP - dN) < 1.15 then
-            sDir = (sin(cAng - aHalf) < sin(cAng + aHalf)) and 1 or -1
-          end
-          boss.actionState = "TAIL_WHIP_WINDUP"
-          boss.actionTimer = wDur; boss.maxActionTimer = wDur
-          boss.tailWhipPivotX = pv.x; boss.tailWhipPivotY = pv.y; boss.tailWhipBaseZ = pv.z or 0
-          boss.tailWhipCenterAng = cAng; boss.tailWhipArcHalf = aHalf
-          boss.tailWhipInitAng = initA; boss.tailWhipDir = sDir
-          boss.tailWhipStartAng = cAng - sDir * aHalf
-          boss.tailWhipEndAng = cAng + sDir * aHalf
-          boss.tailWhipRadius = rad; boss.tailWhipDidSnap = false; boss.tailWhipHitDone = false; boss.tailWhipTension = 0.08
-          boss.activeTailTel = bossHazards.addTelegraph(simW, {
-            type = "SAND_TAIL_SWEEP", x = pv.x, y = pv.y,
-            angle = cAng, arcHalf = aHalf, sweepDir = sDir,
-            radius = rad, timer = wDur, maxTimer = wDur, damage = 0, boss = boss,
-            followBoss = false, isPhase2 = isP2, morph = isP2 and 1.0 or 0.0,
-          })
-          return pv
-        end
+        -- 4 large panels (2x2 Desktop & Mobile): real startAttack turn-around TAIL_WHIP (F1 & F2 windup + apex crescent slash)
 
-        -- Panel 1: F1 TAIL_WHIP_WINDUP (tail lifted + 160 deg ochre sweep arc)
+        -- Panel 1: F1 TAIL_WHIP_WINDUP (hero starts in front of head -> Apophis turns back & lifts tail, 144 deg ochre arc)
         do
           local ix, iy = cellOrigin(1)
           local simW, p, boss, simCam = createSimContext("KNIGHT")
           forceReadyCombatState(boss, 70, 0, 1, 1)
-          p.x, p.y = boss.segments[10].x - 115, boss.segments[10].y + 42
-          local pv = setupTailWhipMock(simW, p, boss, false, 165, 24)
-          stepSim(simW, p, boss, simCam, 18)
-          local l1, l2 = formatTelemetry(boss, "f18", "F1")
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, pv.x - 45, pv.y + 8, isPortrait and 0.46 or 0.72, innerW, innerH,
-            { subTag = "F1 WINDUP f18", showHero = true })
-          drawCellChrome(1, isPortrait and "1. F1 WINDUP" or "1. F1 TAIL_WHIP_WINDUP (ARCO 160)", l1, l2, nil)
+          p.x, p.y = boss.segments[1].x + 115, boss.segments[1].y + 22
+          apophis.startAttack(simW, p, boss, "TAIL_WHIP", bossHazards, nil)
+          boss.comboChainCount = 1
+          stepSim(simW, p, boss, simCam, 24)
+          local cx = (boss.tailWhipPivotX or boss.segments[10].x) * 0.55 + (boss.segments[5].x or 0) * 0.45
+          local cy = (boss.tailWhipPivotY or boss.segments[10].y) * 0.55 + (boss.segments[5].y or 0) * 0.45
+          local l1, l2 = formatTelemetry(boss, "f24", "F1")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, cx + 10, cy + 4, isPortrait and 0.44 or 0.68, innerW, innerH,
+            { subTag = "F1 TURN WINDUP f24", showHero = true })
+          drawCellChrome(1, isPortrait and "1. F1 VIRA+WINDUP" or "1. F1 TAIL_WHIP_WINDUP (VIRA DE COSTAS)", l1, l2, nil)
         end
 
-        -- Panel 2: F1 TAIL_WHIP APEX (fast whip sweep + dust burst)
+        -- Panel 2: F1 TAIL_WHIP APEX (tail crosses center + golden crescent slash arc reaching exact hitbox radius)
         do
           local ix, iy = cellOrigin(2)
           local simW, p, boss, simCam = createSimContext("KNIGHT")
           forceReadyCombatState(boss, 70, 0, 1, 1)
-          p.x, p.y = boss.segments[10].x - 115, boss.segments[10].y + 42
-          local pv = setupTailWhipMock(simW, p, boss, false, 165, 24)
-          stepSim(simW, p, boss, simCam, 34)
-          local l1, l2 = formatTelemetry(boss, "f10", "F1")
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, pv.x - 45, pv.y + 8, isPortrait and 0.46 or 0.72, innerW, innerH,
-            { subTag = "F1 APEX f10", showHero = true })
-          drawCellChrome(2, isPortrait and "2. F1 CHICOTE" or "2. F1 TAIL_WHIP APEX", l1, l2, nil)
+          p.x, p.y = boss.segments[1].x + 115, boss.segments[1].y + 22
+          apophis.startAttack(simW, p, boss, "TAIL_WHIP", bossHazards, nil)
+          boss.comboChainCount = 1
+          stepSim(simW, p, boss, simCam, 41)
+          local cx = (boss.tailWhipPivotX or boss.segments[10].x) * 0.55 + (boss.segments[5].x or 0) * 0.45
+          local cy = (boss.tailWhipPivotY or boss.segments[10].y) * 0.55 + (boss.segments[5].y or 0) * 0.45
+          local l1, l2 = formatTelemetry(boss, "f09", "F1")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, cx + 10, cy + 4, isPortrait and 0.44 or 0.68, innerW, innerH,
+            { subTag = "F1 APEX + SLASH", showHero = true })
+          drawCellChrome(2, isPortrait and "2. F1 CHICOTE" or "2. F1 TAIL_WHIP APEX (CRESCENTE)", l1, l2, nil)
         end
 
-        -- Panel 3: F2 TAIL_WHIP_WINDUP (emerald pincer glow + 160 deg emerald arc)
+        -- Panel 3: F2 TAIL_WHIP_WINDUP (emerald pincer glow + synced emerald 144 deg sweep arc)
         do
           local ix, iy = cellOrigin(3)
           local simW, p, boss, simCam = createSimContext("MAGE")
           forceReadyCombatState(boss, 70, 0, 1, 2)
-          p.x, p.y = boss.segments[10].x - 135, boss.segments[10].y + 42
-          local pv = setupTailWhipMock(simW, p, boss, true, 185, 18)
-          stepSim(simW, p, boss, simCam, 15)
-          local l1, l2 = formatTelemetry(boss, "f15", "F2")
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, pv.x - 50, pv.y + 8, isPortrait and 0.44 or 0.68, innerW, innerH,
-            { subTag = "F2 WINDUP f15", showHero = true })
+          p.x, p.y = boss.segments[10].x - 125, boss.segments[10].y + 42
+          apophis.startAttack(simW, p, boss, "TAIL_WHIP", bossHazards, nil)
+          boss.comboChainCount = 1
+          stepSim(simW, p, boss, simCam, 21)
+          local pv = boss.segments[10]
+          local l1, l2 = formatTelemetry(boss, "f21", "F2")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, pv.x - 40, pv.y + 8, isPortrait and 0.44 or 0.68, innerW, innerH,
+            { subTag = "F2 WINDUP f21", showHero = true })
           drawCellChrome(3, isPortrait and "3. F2 WINDUP" or "3. F2 TAIL_WHIP_WINDUP (PINCA)", l1, l2, nil)
         end
 
-        -- Panel 4: F2 TAIL_WHIP APEX (pincer snap + fanned 3 SANDSTONE_SHARD + 2 BILE_SHARD)
+        -- Panel 4: F2 TAIL_WHIP APEX (emerald crescent + fanned 3 SANDSTONE_SHARD + 2 BILE_SHARD from pincer tip)
         do
           local ix, iy = cellOrigin(4)
           local simW, p, boss, simCam = createSimContext("MAGE")
           forceReadyCombatState(boss, 70, 0, 1, 2)
-          p.x, p.y = boss.segments[10].x - 135, boss.segments[10].y + 42
-          local pv = setupTailWhipMock(simW, p, boss, true, 185, 18)
-          stepSim(simW, p, boss, simCam, 33)
-          local l1, l2 = formatTelemetry(boss, "f15", "F2")
+          p.x, p.y = boss.segments[10].x - 125, boss.segments[10].y + 42
+          apophis.startAttack(simW, p, boss, "TAIL_WHIP", bossHazards, nil)
+          boss.comboChainCount = 1
+          stepSim(simW, p, boss, simCam, 37)
+          local pv = boss.segments[10]
+          local l1, l2 = formatTelemetry(boss, "f09", "F2")
           l1 = string.format("PROJS=%d %s", #(simW.bossProjectiles or {}), l1)
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, pv.x - 50, pv.y + 8, isPortrait and 0.44 or 0.68, innerW, innerH,
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, pv.x - 40, pv.y + 8, isPortrait and 0.44 or 0.68, innerW, innerH,
             { subTag = "F2 APEX + 5 SHARDS", showHero = true })
           drawCellChrome(4, isPortrait and "4. F2 PINCA" or "4. F2 TAIL_WHIP APEX (3S+2B)", l1, l2, nil)
         end

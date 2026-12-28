@@ -203,10 +203,12 @@ function M.applyPlayerDamage(world, player, rawAmount, opts)
     player.bossIFrames = max(player.bossIFrames or 0, floor(opts.bossIFrames * mult))
   end
 
-  -- Push knockback if attacker given
-  if opts.attacker and opts.attacker.x and opts.attacker.y and not opts.noKnockback then
-    local dx = player.x - opts.attacker.x
-    local dy = player.y - opts.attacker.y
+  -- Push knockback if attacker or explicit origin given
+  local kbOx = opts.knockbackOriginX or (opts.attacker and opts.attacker.x)
+  local kbOy = opts.knockbackOriginY or (opts.attacker and opts.attacker.y)
+  if kbOx and kbOy and not opts.noKnockback then
+    local dx = player.x - kbOx
+    local dy = player.y - kbOy
     local d = max(1, sqrt(dx * dx + dy * dy))
     local kb = (opts.knockback or 4.5) * (player.knockbackReceived or 1.0)
     player.pushVx = (player.pushVx or 0) + (dx / d) * kb
@@ -225,7 +227,9 @@ function M.applyPlayerDamage(world, player, rawAmount, opts)
   -- Roland (KNIGHT) 50% Reflect Retaliation on melee/close hits (+25% if within 130px)
   if player.characterKey == "KNIGHT" and opts.attacker and not opts.noReflect and opts.attacker.hp and opts.attacker.hp > 0 then
     local atk = opts.attacker
-    local adx, ady = atk.x - player.x, atk.y - player.y
+    local rOx = kbOx or atk.x
+    local rOy = kbOy or atk.y
+    local adx, ady = rOx - player.x, rOy - player.y
     local dist = sqrt(adx * adx + ady * ady)
     local reflect = max(1, (rawAmount or 10) * 0.50)
     local isAdrenaline = dist <= 130

@@ -298,6 +298,7 @@ local function syncBodyHitNodes(e)
       node.hp = e.hp
       node.maxHp = e.maxHp
       node.hitFlash = e.hitFlash or 0
+      node.isElevated = ((s.z or 0) > 26)
       node.isTargetable = bossCanBeHit and (not s.submerged)
     end
   end
@@ -1140,6 +1141,7 @@ function M.cleanupEntities(world, e, combat)
   e.isCataclysmActive = false
   e.cataclysmBoltTimer = 0
   e.tailWhipTension = 0
+  e.tailWhipSweepProg = 0
   e.activeTailTel = nil
   e.activeRingTel = nil
   e.comboNext = nil
@@ -1422,11 +1424,18 @@ local function selectNextSkill(e, dist, world, player)
     w.SERPENT_COIL_DASH = 30
   end
 
-  local headAng = e.angle or 0
-  local toPlayerDot = (dist > 1) and ((cos(headAng) * ((player.x or 0) - (e.x or 0)) + sin(headAng) * ((player.y or 0) - (e.y or 0))) / dist) or 1
+  local piv = e.segments and e.segments[10]
+  local mid = e.segments and e.segments[5]
+  local px, py = player.x or 0, player.y or 0
+  local pivDist = piv and sqrt((px - (piv.x or 0))^2 + (py - (piv.y or 0))^2) or dist
+  local midDist = mid and sqrt((px - (mid.x or 0))^2 + (py - (mid.y or 0))^2) or dist
 
-  if (e.tailWhipCooldown or 0) <= 0 and (dist < 155 or (toPlayerDot < 0.15 and dist < 220)) then
-    w.TAIL_WHIP = 52
+  if (e.tailWhipCooldown or 0) <= 0 then
+    if pivDist <= 185 then
+      w.TAIL_WHIP = 58
+    elseif midDist <= 165 or dist <= 145 then
+      w.TAIL_WHIP = 46
+    end
   end
   if isP2 and (e.ringCooldown or 0) <= 0 and dist <= 310 and not stealthed then
     w.SERPENT_RING = 38
@@ -1601,6 +1610,7 @@ local function enterStateStaggered(e, duration)
   e.jawOpen = 0.18
   e.hoodFlare = 0.88
   e.tailWhipTension = 0
+  e.tailWhipSweepProg = 0
   e.activeTailTel = nil
   e.coilTension = 0
   e.coilLockNotified = false
@@ -1637,6 +1647,7 @@ local function enterStateRecovery(e, f1Dur, f2Dur)
   e.damageMitigation = 0
   e.damageTakenMult = 1.0
   e.tailWhipTension = 0
+  e.tailWhipSweepProg = 0
   e.activeTailTel = nil
   e.coilTension = 0
   e.coilLockNotified = false
@@ -1654,77 +1665,227 @@ local function enterStateRecovery(e, f1Dur, f2Dur)
   e.prevHeadY = e.y
 end
 
+function M.evalTailWhipPivot(cx, cy, awayAng, sweepDir)
+  local curRear = awayAng + PI
+  local px, py = cx, cy
+  for i = 6, 10 do
+    local sp = (SEG_SPACINGS[i - 1] or 18) * 0.88
+    local segAng = curRear - sweepDir * 0.20 * ((i - 5) / 5)
+    px = px + cos(segAng) * sp
+    py = py + sin(segAng) * sp
+  end
+  return px, py
+end
+
+local WINDUP_SPINE_Z = { [5] = 1, [6] = 2, [7] = 6, [8] = 13, [9] = 22, [10] = 32 }
+
 local function applyTailWhipWindupPose(e, p)
   local segs = e.segments
   if not segs or #segs < SEG_COUNT then return end
-  local sp = smoothstep(clamp01(p))
-  local piv = segs[10]
-  local pivX, pivY = e.tailWhipPivotX or piv.x, e.tailWhipPivotY or piv.y
-  piv.x, piv.y = pivX, pivY
-  piv.z = lerp(e.tailWhipBaseZ or 0, 38, sp)
-  piv.submerged = false
+  local cp = clamp01(p or 0)
+  local uTurn = clamp01(cp / 0.95)
+  local turnP = 0.25 * smoothstep(uTurn) + 0.75 * uTurn
+  local cockP = smoothstep(cp)
+  local poseBlend = smoothstep(clamp01(cp / 0.45))
+  local resFade = 1.0 - poseBlend
 
-  local initA = e.tailWhipInitAng or 0
-  local startA = e.tailWhipStartAng or initA
+  local snapX, snapY, snapZ = e._poseSnapX, e._poseSnapY, e._poseSnapZ
+  local mid0 = segs[5]
+  local cx = lerp(e.tailWhipTurnStartCx or mid0.x or 0, e.tailWhipTurnTgtCx or mid0.x or 0, turnP)
+  local cy = lerp(e.tailWhipTurnStartCy or mid0.y or 0, e.tailWhipTurnTgtCy or mid0.y or 0, turnP)
+  local axisStart = e.tailWhipAxisStart or e.angle or 0
+  local axisDelta = e.tailWhipAxisDelta or 0
+  local curAway = axisStart + axisDelta * turnP
+  local curRear = curAway + PI
   local sweepDir = (e.tailWhipDir == -1) and -1 or 1
-  local curBase = initA + wrapAngleDiff(startA - initA) * sp
-  local coilBend = -sweepDir * 0.12 * sin(sp * PI * 0.85)
-  local prevX, prevY = pivX, pivY
+  local braceSign = -sweepDir
+  local arcHalf = e.tailWhipArcHalf or (PI * 0.40)
+  local initRelAng = e.tailWhipInitRelAng or (-sweepDir * arcHalf)
+  local coilComp = lerp(1.0, 0.78, sin(turnP * PI) * min(1.0, abs(axisDelta) / 1.4)) * lerp(1.0, 0.86, turnP)
+  local rearComp = lerp(1.0, 0.88, turnP)
+
+  -- Segment 5: turning torso anchor
+  local s5 = segs[5]
+  s5.x = cx + (snapX and (snapX[5] * resFade) or 0)
+  s5.y = cy + (snapY and (snapY[5] * resFade) or 0)
+  s5.z = lerp(0, WINDUP_SPINE_Z[5], cockP) + (snapZ and (snapZ[5] * resFade) or 0)
+  s5.submerged = false
+
+  -- Segments 4 -> 1: anterior body turns away from player (backs turned to target)
+  local prevTx, prevTy = cx, cy
+  for i = 4, 1, -1 do
+    local s = segs[i]
+    local sp = (SEG_SPACINGS[i] or 20) * coilComp
+    local segAng = curAway + braceSign * (5 - i) * 0.055 * turnP
+    local tx = prevTx + cos(segAng) * sp
+    local ty = prevTy + sin(segAng) * sp
+    local tzTgt
+    if i == 1 then tzTgt = 14 elseif i == 2 then tzTgt = 9 elseif i == 3 then tzTgt = 4 else tzTgt = 1 end
+    s.x = tx + (snapX and (snapX[i] * resFade) or 0)
+    s.y = ty + (snapY and (snapY[i] * resFade) or 0)
+    s.z = lerp(0, tzTgt, cockP) + (snapZ and (snapZ[i] * resFade) or 0)
+    s.submerged = false
+    prevTx, prevTy = tx, ty
+  end
+
+  -- Segments 6 -> 10: continuous arching rear spine (eliminates broken knee at seg 10)
+  prevTx, prevTy = cx, cy
+  for i = 6, 10 do
+    local s = segs[i]
+    local sp = (SEG_SPACINGS[i - 1] or 18) * rearComp
+    local segAng = curRear - sweepDir * 0.20 * ((i - 5) / 5) * cockP
+    local tx = prevTx + cos(segAng) * sp
+    local ty = prevTy + sin(segAng) * sp
+    local tzTgt = WINDUP_SPINE_Z[i] or 12
+    s.x = tx + (snapX and (snapX[i] * resFade) or 0)
+    s.y = ty + (snapY and (snapY[i] * resFade) or 0)
+    s.z = lerp(0, tzTgt, cockP) + (snapZ and (snapZ[i] * resFade) or 0)
+    s.submerged = false
+    prevTx, prevTy = tx, ty
+  end
+
+  -- Segments 11 -> 16: lifted whip tail cocking smoothly toward startAng
+  local relTarget = -sweepDir * arcHalf
+  local curRelAng = initRelAng + wrapAngleDiff(relTarget - initRelAng) * turnP
+  local tailBaseAng = curRear + curRelAng
+  local bendAmp = -sweepDir * 0.14 * sin(cockP * PI)
+  local tailComp = 1.0 - 0.16 * sin(turnP * PI) * min(1.0, abs(axisDelta) / 1.4)
   for i = 11, SEG_COUNT do
     local s = segs[i]
     local u = (i - 10) / (SEG_COUNT - 10)
-    local spacing = SEG_SPACINGS[i - 1] or 16
-    local segAng = curBase + coilBend * u
-    local curX = prevX + cos(segAng) * spacing
-    local curY = prevY + sin(segAng) * spacing
-    s.x, s.y = curX, curY
-    s.z = lerp(e.tailWhipBaseZ or 0, lerp(38, 68, u), sp)
+    local sp = (SEG_SPACINGS[i - 1] or 15) * tailComp
+    local segAng = tailBaseAng + bendAmp * u
+    local tx = prevTx + cos(segAng) * sp
+    local ty = prevTy + sin(segAng) * sp
+    local tzTgt = lerp(32, 64, u)
+    s.x = tx + (snapX and (snapX[i] * resFade) or 0)
+    s.y = ty + (snapY and (snapY[i] * resFade) or 0)
+    s.z = lerp(0, tzTgt, cockP) + (snapZ and (snapZ[i] * resFade) or 0)
     s.submerged = false
-    prevX, prevY = curX, curY
+    prevTx, prevTy = tx, ty
   end
+
   renderer.BODY_PARTS.recomputeProjectedChain(segs)
   for i = 1, SEG_COUNT do
     segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
+  e.x = segs[1].x
+  e.y = segs[1].y
+  e.prevHeadX = e.x
+  e.prevHeadY = e.y
+  e.angle = segs[1].angle
+  updateFacingHysteresis(e, e.angle, 0.26)
+  if cp >= 0.999 then
+    e.tailWhipPivotX = segs[10].x
+    e.tailWhipPivotY = segs[10].y
   end
 end
 
 local function applyTailWhipSweepPose(e, p)
   local segs = e.segments
   if not segs or #segs < SEG_COUNT then return end
-  local cp = clamp01(p)
-  local piv = segs[10]
-  local pivX, pivY = e.tailWhipPivotX or piv.x, e.tailWhipPivotY or piv.y
-  piv.x, piv.y = pivX, pivY
-  local startA = e.tailWhipStartAng or 0
-  local endA = e.tailWhipEndAng or startA
+  local cp = clamp01(p or 0)
+  local sweepDir = (e.tailWhipDir == -1) and -1 or 1
+  local centerAng = e.tailWhipCenterAng or 0
+  local arcHalf = e.tailWhipArcHalf or (PI * 0.40)
+  local startA = e.tailWhipStartAng or (centerAng - sweepDir * arcHalf)
+  local endA = e.tailWhipEndAng or (centerAng + sweepDir * arcHalf)
   local span = endA - startA
-  local slamT = smoothstep(min(1.0, cp / 0.55))
-  local settleT = (cp > 0.65) and smoothstep((cp - 0.65) / 0.35) or 0
-  piv.z = lerp(lerp(38, 16, slamT), 10, settleT)
-  piv.submerged = false
+  local awayAng = e.tailWhipAwayAng or wrapAngleDiff(centerAng + PI)
+  local curRear = awayAng + PI
+  local cx = e.tailWhipTurnTgtCx or segs[5].x
+  local cy = e.tailWhipTurnTgtCy or segs[5].y
 
-  local prevX, prevY = pivX, pivY
+  local isActive = (cp <= 0.76)
+  local whipP = clamp01(cp / 0.76)
+  local rebP = isActive and 0 or smoothstep(clamp01((cp - 0.76) / 0.24))
+  local slamT = smoothstep(min(1.0, whipP / 0.72))
+  local hipTwist = isActive and (sweepDir * 0.22 * sin(whipP * PI)) or 0
+  local rearCurve = lerp(-sweepDir * 0.20, sweepDir * 0.04, isActive and slamT or 1.0)
+  if not isActive then
+    rearCurve = lerp(rearCurve, sweepDir * 0.02, rebP)
+  end
+
+  -- Anchor anterior segments 1..5 facing away from player
+  local s5 = segs[5]
+  s5.x, s5.y, s5.z = cx, cy, lerp(1, 0, slamT)
+  s5.submerged = false
+  local prevTx, prevTy = cx, cy
+  local braceSign = -sweepDir
+  for i = 4, 1, -1 do
+    local s = segs[i]
+    local sp = (SEG_SPACINGS[i] or 20) * lerp(0.86, 1.0, rebP)
+    local segAng = awayAng + braceSign * (5 - i) * 0.055 * (1.0 - rebP * 0.5)
+    local tx = prevTx + cos(segAng) * sp
+    local ty = prevTy + sin(segAng) * sp
+    s.x, s.y = tx, ty
+    local tz
+    if i == 1 then tz = lerp(14, 18, rebP) elseif i == 2 then tz = lerp(9, 10, rebP) elseif i == 3 then tz = lerp(4, 5, rebP) else tz = 1 end
+    s.z = tz
+    s.submerged = false
+    prevTx, prevTy = tx, ty
+  end
+
+  -- Counter-torque through hips 6..10 so the whole back drives the whip
+  prevTx, prevTy = cx, cy
+  local hipShiftAng = curRear + hipTwist
+  for i = 6, 10 do
+    local s = segs[i]
+    local uHip = (i - 5) / 5
+    local sp = (SEG_SPACINGS[i - 1] or 18) * lerp(0.88, 1.0, rebP)
+    local segAng = hipShiftAng + rearCurve * uHip
+    local tx = prevTx + cos(segAng) * sp
+    local ty = prevTy + sin(segAng) * sp
+    local startZ = WINDUP_SPINE_Z[i] or 12
+    local midZ = lerp(0, 12, uHip)
+    local endZ = lerp(0, 4, uHip)
+    s.x, s.y = tx, ty
+    s.z = isActive and lerp(startZ, midZ, slamT) or lerp(midZ, endZ, rebP)
+    s.submerged = false
+    prevTx, prevTy = tx, ty
+  end
+  local pivX, pivY = segs[10].x, segs[10].y
+
+  -- Tail whip chain 11..16 (active whip + smooth follow-through relaxation)
+  local stretch = isActive and (1.0 + 0.08 * sin(whipP * PI)) or lerp(1.0, 1.0, rebP)
+  local relaxAng = centerAng + sweepDir * (arcHalf * 0.22)
+  local tailStartX, tailStartY = pivX, pivY
   for i = 11, SEG_COUNT do
     local s = segs[i]
     local u = (i - 10) / (SEG_COUNT - 10)
-    local spacing = SEG_SPACINGS[i - 1] or 16
-    local segP = clamp01(cp * 1.24 - u * 0.24)
-    local easedP = (segP < 0.5) and (2.0 * segP * segP) or (1.0 - ((-2.0 * segP + 2.0) ^ 2) * 0.5)
-    local segAng = startA + span * easedP
-    local curX = prevX + cos(segAng) * spacing
-    local curY = prevY + sin(segAng) * spacing
+    local sp = (SEG_SPACINGS[i - 1] or 15) * stretch
+    local segAng
+    if isActive then
+      local segP = clamp01(whipP * 1.18 - u * 0.18)
+      local easedP = (segP < 0.5) and (2.0 * segP * segP) or (1.0 - ((-2.0 * segP + 2.0) ^ 2) * 0.5)
+      segAng = startA + span * easedP
+    else
+      segAng = lerp(endA, relaxAng + sweepDir * 0.04 * u, rebP)
+    end
+    local curX = tailStartX + cos(segAng) * sp
+    local curY = tailStartY + sin(segAng) * sp
     s.x, s.y = curX, curY
-    local highZ = lerp(38, 68, u)
-    local apexZ = lerp(18, 26, u)
-    local endZ = lerp(10, 14, u)
-    s.z = lerp(lerp(highZ, apexZ, slamT), endZ, settleT)
+    local highZ = lerp(32, 64, u)
+    local apexZ = lerp(12, 18, u)
+    local endZ = lerp(4, 8, u)
+    s.z = isActive and lerp(highZ, apexZ, slamT) or lerp(apexZ, endZ, rebP)
     s.submerged = false
-    prevX, prevY = curX, curY
+    tailStartX, tailStartY = curX, curY
   end
+
   renderer.BODY_PARTS.recomputeProjectedChain(segs)
   for i = 1, SEG_COUNT do
     segs[i].angle = atan2(segs[i].ty, segs[i].tx)
   end
+  e.x = segs[1].x
+  e.y = segs[1].y
+  e.prevHeadX = e.x
+  e.prevHeadY = e.y
+  e.angle = segs[1].angle
+  updateFacingHysteresis(e, e.angle, 0.26)
+  e.tailWhipPrevTipAng = e.tailWhipTipAng or startA
+  e.tailWhipTipAng = atan2(segs[SEG_COUNT].y - pivY, segs[SEG_COUNT].x - pivX)
+  e.tailWhipSweepProg = cp
 end
 
 local function enterStateLeapExit(e, targetState, nextTimer)
@@ -1803,8 +1964,10 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
   local fc = (world and world.frameCount) or 0
   local tgtX, tgtY = getEffectiveTarget(e, player, fc)
   local ang = atan2(tgtY - e.y, tgtX - e.x)
-  e.angle = ang
-  e.facing = (cos(ang) >= 0) and 1 or -1
+  if sk ~= "TAIL_WHIP" then
+    e.angle = ang
+    e.facing = (cos(ang) >= 0) and 1 or -1
+  end
 
   if sk == "AMBUSH_BREACH" then
     e.actionState = "BURROW_DIVE"
@@ -1948,44 +2111,128 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
 
   elseif sk == "TAIL_WHIP" then
     local segs = e.segments
-    local piv = (segs and segs[10]) or e
-    local tip = (segs and segs[SEG_COUNT]) or e
-    local pivX, pivY = piv.x or e.x, piv.y or e.y
-    local centerAng = atan2(tgtY - pivY, tgtX - pivX)
-    local initAng = atan2((tip.y or pivY) - pivY, (tip.x or (pivX - 40)) - pivX)
-    local arcHalf = PI * 0.44
-    local dPos = abs(wrapAngleDiff(initAng - (centerAng - arcHalf)))
-    local dNeg = abs(wrapAngleDiff(initAng - (centerAng + arcHalf)))
-    local sweepDir = (dPos <= dNeg) and 1 or -1
-    -- Prefer cocking the lifted tail above the body (-Y) when both sides are reasonably close
-    if abs(dPos - dNeg) < 1.15 then
-      local upPos = sin(centerAng - arcHalf) < sin(centerAng + arcHalf)
-      sweepDir = upPos and 1 or -1
+    if not e._poseSnapX then
+      e._poseSnapX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+      e._poseSnapY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+      e._poseSnapZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
     end
+    if not e._poseTgtX then
+      e._poseTgtX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+      e._poseTgtY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+      e._poseTgtZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    end
+    local s1 = (segs and segs[1]) or e
+    local mid = (segs and segs[5]) or e
+    local piv0 = (segs and segs[10]) or e
+    local tip0 = (segs and segs[SEG_COUNT]) or e
+    local turnStartCx, turnStartCy = mid.x or e.x, mid.y or e.y
+    local mdx, mdy = tgtX - turnStartCx, tgtY - turnStartCy
+    local dMid = sqrt(mdx * mdx + mdy * mdy)
+    local toPAng = (dMid > 0.5) and atan2(mdy, mdx) or atan2(tgtY - (piv0.y or e.y), tgtX - (piv0.x or e.x))
+    local shift = 0
+    if dMid < 130 then
+      shift = -min(18, 130 - dMid)
+    elseif dMid > 185 then
+      shift = min(18, dMid - 185)
+    end
+    local turnTgtCx = turnStartCx + cos(toPAng) * shift
+    local turnTgtCy = turnStartCy + sin(toPAng) * shift
+    local centerAng = toPAng
+    local awayAng = wrapAngleDiff(centerAng + PI)
+    local axDx = (s1.x or e.x) - (piv0.x or e.x)
+    local axDy = (s1.y or e.y) - (piv0.y or e.y)
+    local curAxisStart = (axDx * axDx + axDy * axDy > 1.0) and atan2(axDy, axDx) or (e.angle or 0)
+    local axisDelta = wrapAngleDiff(awayAng - curAxisStart)
+    local initAng = atan2((tip0.y or piv0.y or e.y) - (piv0.y or e.y), (tip0.x or (piv0.x or e.x) - 40) - (piv0.x or e.x))
+    local arcHalf = PI * 0.40
+    local function pickTailSweepDir(aDelta, cAng)
+      if abs(aDelta) > 0.45 then
+        return (aDelta >= 0) and 1 or -1
+      end
+      local dPos = abs(wrapAngleDiff(initAng - (cAng - arcHalf)))
+      local dNeg = abs(wrapAngleDiff(initAng - (cAng + arcHalf)))
+      local dir = (dPos <= dNeg) and 1 or -1
+      if abs(dPos - dNeg) < 1.15 then
+        local upPos = sin(cAng - arcHalf) < sin(cAng + arcHalf)
+        dir = upPos and 1 or -1
+      end
+      return dir
+    end
+    local sweepDir = pickTailSweepDir(axisDelta, centerAng)
+    local pivFinalX, pivFinalY = M.evalTailWhipPivot(turnTgtCx, turnTgtCy, awayAng, sweepDir)
+    local cAng2 = atan2(tgtY - pivFinalY, tgtX - pivFinalX)
+    local dC = wrapAngleDiff(cAng2 - toPAng)
+    if dC > 0.35 then dC = 0.35 elseif dC < -0.35 then dC = -0.35 end
+    centerAng = wrapAngleDiff(toPAng + dC)
+    awayAng = wrapAngleDiff(centerAng + PI)
+    axisDelta = wrapAngleDiff(awayAng - curAxisStart)
+    sweepDir = pickTailSweepDir(axisDelta, centerAng)
+    pivFinalX, pivFinalY = M.evalTailWhipPivot(turnTgtCx, turnTgtCy, awayAng, sweepDir)
+
+    local windupDur = isP2 and 28 or 32
     e.actionState = "TAIL_WHIP_WINDUP"
-    e.actionTimer = isP2 and 18 or 24
-    e.maxActionTimer = e.actionTimer
+    e.actionTimer = windupDur
+    e.maxActionTimer = windupDur
     e.tailWhipCooldown = isP2 and 220 or 260
-    e.tailWhipPivotX = pivX
-    e.tailWhipPivotY = pivY
-    e.tailWhipBaseZ = piv.z or 0
+    e.tailWhipTurnStartCx = turnStartCx
+    e.tailWhipTurnStartCy = turnStartCy
+    e.tailWhipTurnTgtCx = turnTgtCx
+    e.tailWhipTurnTgtCy = turnTgtCy
+    e.tailWhipAxisStart = curAxisStart
+    e.tailWhipAxisDelta = axisDelta
+    e.tailWhipAwayAng = awayAng
+    e.tailWhipPivotX = pivFinalX
+    e.tailWhipPivotY = pivFinalY
+    e.tailWhipBaseZ = piv0.z or 0
     e.tailWhipCenterAng = centerAng
     e.tailWhipArcHalf = arcHalf
     e.tailWhipDir = sweepDir
     e.tailWhipInitAng = initAng
+    e.tailWhipInitRelAng = wrapAngleDiff(initAng - wrapAngleDiff(curAxisStart + PI))
     e.tailWhipStartAng = centerAng - sweepDir * arcHalf
     e.tailWhipEndAng = centerAng + sweepDir * arcHalf
-    e.tailWhipRadius = isP2 and 185 or 165
+    e.tailWhipTipAng = e.tailWhipStartAng
+    e.tailWhipPrevTipAng = e.tailWhipStartAng
+    e.tailWhipSweepProg = 0
+    e.tailWhipRadius = isP2 and 168 or 152
     e.tailWhipDidSnap = false
     e.tailWhipHitDone = false
     e.tailWhipTension = 0.08
+    if segs and #segs >= SEG_COUNT then
+      local savedX, savedY, savedAng, savedFac = e.x, e.y, e.angle, e.facing
+      for i = 1, SEG_COUNT do
+        local s = segs[i]
+        e._poseTgtX[i] = s.x or e.x
+        e._poseTgtY[i] = s.y or e.y
+        e._poseTgtZ[i] = s.z or 0
+        e._poseSnapX[i] = 0
+        e._poseSnapY[i] = 0
+        e._poseSnapZ[i] = 0
+      end
+      applyTailWhipWindupPose(e, 0)
+      for i = 1, SEG_COUNT do
+        local s = segs[i]
+        e._poseSnapX[i] = e._poseTgtX[i] - (s.x or 0)
+        e._poseSnapY[i] = e._poseTgtY[i] - (s.y or 0)
+        e._poseSnapZ[i] = e._poseTgtZ[i] - (s.z or 0)
+        s.x = e._poseTgtX[i]
+        s.y = e._poseTgtY[i]
+        s.z = e._poseTgtZ[i]
+      end
+      renderer.BODY_PARTS.recomputeProjectedChain(segs)
+      for i = 1, SEG_COUNT do
+        segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+      end
+      e.x, e.y, e.angle, e.facing = savedX, savedY, savedAng, savedFac
+      e.prevHeadX, e.prevHeadY = savedX, savedY
+    end
     e.isTargetable = true
     e.isSubmerged = false
     e.damageMitigation = 0
     e.jawOpen = isP2 and 0.62 or 0.40
     e.activeTailTel = bossHazards.addTelegraph(world, {
       type = "SAND_TAIL_SWEEP",
-      x = pivX, y = pivY,
+      x = pivFinalX, y = pivFinalY,
       angle = centerAng,
       arcHalf = arcHalf,
       sweepDir = sweepDir,
@@ -3971,7 +4218,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   elseif st == "TAIL_WHIP_WINDUP" then
     e.actionTimer = e.actionTimer - dt60
-    local maxT = max(1, e.maxActionTimer or (isP2 and 18 or 24))
+    local maxT = max(1, e.maxActionTimer or (isP2 and 28 or 32))
     local p = clamp01(1 - (e.actionTimer / maxT))
     e.isTargetable = true
     e.isSubmerged = false
@@ -3979,9 +4226,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.tailWhipTension = smoothstep(p)
     applyTailWhipWindupPose(e, p)
     if e.activeTailTel then
-      local piv = (e.segments and e.segments[10]) or e
-      e.activeTailTel.x = piv.x or e.tailWhipPivotX or e.x
-      e.activeTailTel.y = piv.y or e.tailWhipPivotY or e.y
+      e.activeTailTel.x = e.tailWhipPivotX or e.x
+      e.activeTailTel.y = e.tailWhipPivotY or e.y
     end
     if e.actionTimer <= 0 then
       e.activeTailTel = nil
@@ -3992,9 +4238,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.tailWhipDidSnap = false
       e.tailWhipHitDone = false
       e.tailWhipTension = 1.0
+      e.tailWhipPrevTipAng = e.tailWhipStartAng or 0
+      e.tailWhipTipAng = e.tailWhipStartAng or 0
+      e.tailWhipSweepProg = 0
       if audioMod and audioMod.play then
-        audioMod.play("worm_bite_snap", 0.86, { pitch = 0.78 })
-        audioMod.play("altar_stone_thud", 0.78, { pitch = 0.86 })
+        audioMod.play("charge", 0.45, { pitch = 1.22 })
       end
     end
 
@@ -4008,32 +4256,76 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.tailWhipTension = max(0, 1.0 - p * 1.15)
     applyTailWhipSweepPose(e, p)
 
+    local pivX = (e.segments and e.segments[10] and e.segments[10].x) or e.tailWhipPivotX or e.x
+    local pivY = (e.segments and e.segments[10] and e.segments[10].y) or e.tailWhipPivotY or e.y
+    local centerAng = e.tailWhipCenterAng or 0
+    local arcHalf = e.tailWhipArcHalf or (PI * 0.40)
+    local sweepDir = (e.tailWhipDir == -1) and -1 or 1
+    local startA = e.tailWhipStartAng or (centerAng - sweepDir * arcHalf)
+    local rad = e.tailWhipRadius or (isP2 and 168 or 152)
+
     -- Sweep dust trail along tail tip segments
-    if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles and p >= 0.12 and p <= 0.86 then
+    if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles and p >= 0.08 and p <= 0.80 then
       local tipSeg = e.segments and e.segments[SEG_COUNT]
       if tipSeg then
-        combat.addHitParticles(world, tipSeg.x, tipSeg.y, "#e8c588", 1)
+        combat.addHitParticles(world, tipSeg.sx or tipSeg.x, tipSeg.sy or tipSeg.y, "#e8c588", 1)
         if isP2 and #world.particles < 160 and (floor(p * 20) % 2 == 0) then
-          combat.addHitParticles(world, tipSeg.x, tipSeg.y, "#44f05c", 1)
+          combat.addHitParticles(world, tipSeg.sx or tipSeg.x, tipSeg.sy or tipSeg.y, "#44f05c", 1)
         end
       end
     end
 
-    -- Single apex snap: P2 bifid pincer launches 3 SANDSTONE_SHARD + 2 BILE_SHARD; single arc hit check
-    if p >= 0.42 and not e.tailWhipDidSnap then
-      e.tailWhipDidSnap = true
-      local pivX = e.tailWhipPivotX or e.x
-      local pivY = e.tailWhipPivotY or e.y
-      local centerAng = e.tailWhipCenterAng or 0
-      local arcHalf = e.tailWhipArcHalf or (PI * 0.44)
-      local rad = e.tailWhipRadius or (isP2 and 185 or 165)
-      local tipSeg = (e.segments and e.segments[SEG_COUNT]) or e
-      local tx, ty = tipSeg.x or pivX, tipSeg.y or pivY
+    -- Progressive arc sweep hit check synchronized with moving tail angle (single hit)
+    if not e.tailWhipHitDone and p <= 0.78 and not stealthed then
+      local hdx = (player.x or 0) - pivX
+      local hdy = (player.y or 0) - pivY
+      local distSq = hdx * hdx + hdy * hdy
+      local pr = player.radius or 14
+      local rSum = rad + pr
+      if distSq <= rSum * rSum then
+        local pAng = atan2(hdy, hdx)
+        if abs(wrapAngleDiff(pAng - centerAng)) <= arcHalf then
+          local distP = sqrt(max(1, distSq))
+          local angPad = 0.18 + atan2(pr, max(24, distP))
+          local prevRel = wrapAngleDiff((e.tailWhipPrevTipAng or startA) - startA) * sweepDir
+          local curRel = wrapAngleDiff((e.tailWhipTipAng or startA) - startA) * sweepDir
+          local pRel = wrapAngleDiff(pAng - startA) * sweepDir
+          if pRel >= min(prevRel, curRel) - angPad and pRel <= max(prevRel, curRel) + angPad then
+            e.tailWhipHitDone = true
+            local dealt = bossHazards.applyBossPatternDamage(world, player, floor(baseDmg * 0.55 + 0.5), e, {
+              source = "TAIL_WHIP", bossIFrames = 26, knockback = 36,
+              knockbackOriginX = pivX, knockbackOriginY = pivY,
+              audioMod = audioMod, cam = cam, shake = 10
+            }, combat)
+            if dealt and dealt > 0 then
+              local tangAng = centerAng + sweepDir * (PI * 0.5)
+              local tKb = 8 * (player.knockbackReceived or 1.0)
+              player.pushVx = (player.pushVx or 0) + cos(tangAng) * tKb
+              player.pushVy = (player.pushVy or 0) + sin(tangAng) * tKb
+            end
+          end
+        end
+      end
+    end
 
+    -- Synchronized apex snap (whole tail whip crosses centerAng at p ~ 0.37..0.40): SFX + particles + F2 pincer shards
+    if (p >= 0.37 or (wrapAngleDiff((e.tailWhipTipAng or startA) - startA) * sweepDir >= arcHalf)) and not e.tailWhipDidSnap then
+      e.tailWhipDidSnap = true
+      local tipSeg = (e.segments and e.segments[SEG_COUNT]) or e
+      local sx = tipSeg.sx or tipSeg.x or pivX
+      local sy = tipSeg.sy or tipSeg.y or pivY
+      local projY = (tipSeg.y or pivY) - min(18, (tipSeg.z or 0) * 0.5)
+      local projX = tipSeg.x or pivX
+
+      if audioMod and audioMod.play then
+        audioMod.play("worm_bite_snap", 0.88, { pitch = 0.78 })
+        audioMod.play("altar_stone_thud", 0.80, { pitch = 0.86 })
+        if isP2 then audioMod.play("acid", 0.52, { pitch = 1.15 }) end
+      end
       if cam and cam.triggerShake then cam.triggerShake(isP2 and 9.5 or 7.5) end
       if combat and combat.addHitParticles then
-        combat.addHitParticles(world, tx, ty, "#e8c588", 10)
-        if isP2 then combat.addHitParticles(world, tx, ty, "#44f05c", 8) end
+        combat.addHitParticles(world, sx, sy, "#e8c588", 10)
+        if isP2 then combat.addHitParticles(world, sx, sy, "#44f05c", 8) end
       end
 
       if isP2 then
@@ -4041,37 +4333,21 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         local bileDmg = floor(baseDmg * 0.34 + 0.5)
         for k = -1, 1 do
           local sAng = centerAng + k * 0.36
-          spawnSandstoneShard(world, bossHazards, e, tx + cos(sAng) * 14, ty + sin(sAng) * 14, sAng, 2.85, sandDmg, 145)
+          spawnSandstoneShard(world, bossHazards, e, projX + cos(sAng) * 14, projY + sin(sAng) * 14, sAng, 2.85, sandDmg, 145)
         end
         for k = -1, 1, 2 do
           local bAng = centerAng + k * 0.18
-          spawnBileShard(world, bossHazards, e, tx + cos(bAng) * 14, ty + sin(bAng) * 14, bAng, 3.10, bileDmg, 140)
+          spawnBileShard(world, bossHazards, e, projX + cos(bAng) * 14, projY + sin(bAng) * 14, bAng, 3.10, bileDmg, 140)
         end
-        emitLightFlash(tx, ty, 175, 0.28, 0.96, 0.44, 0.72, 12)
+        emitLightFlash(sx, sy, 175, 0.28, 0.96, 0.44, 0.72, 12)
       else
-        emitLightFlash(tx, ty, 145, 0.98, 0.80, 0.42, 0.48, 10)
-      end
-
-      if not e.tailWhipHitDone then
-        e.tailWhipHitDone = true
-        if not stealthed then
-          local hdx = player.x - pivX
-          local hdy = player.y - pivY
-          local rSum = rad + (player.radius or 14)
-          if hdx * hdx + hdy * hdy <= rSum * rSum then
-            local pAng = atan2(hdy, hdx)
-            if abs(wrapAngleDiff(pAng - centerAng)) <= arcHalf then
-              bossHazards.applyBossPatternDamage(world, player, floor(baseDmg * 0.55 + 0.5), e, {
-                source = "TAIL_WHIP", bossIFrames = 26, knockback = 36, audioMod = audioMod, cam = cam, shake = 10
-              }, combat)
-            end
-          end
-        end
+        emitLightFlash(sx, sy, 145, 0.98, 0.80, 0.42, 0.48, 10)
       end
     end
 
     if e.actionTimer <= 0 then
       e.tailWhipTension = 0
+      e.tailWhipSweepProg = 0
       if not tryTriggerCombo(world, player, e, "TAIL_WHIP", bossHazards, audioMod) then
         enterStateRecovery(e, 40, 28)
       end
@@ -6493,44 +6769,99 @@ function M.runUnitTest()
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 
-  -- Fase 24: TAIL_WHIP (tactical selection, windup/telegraph, arc hit/dodge/dash/stealth, F2 pincer shards, zero-GC/tri telegraph)
+  -- Fase 24: TAIL_WHIP (pivot/mid tactical selection, turn-around back-to-player windup, sweepDir propagation, progressive arc hit/dodge/dash/stealth, F2 pincer shards, zero-GC/tri telegraph)
   do
-    -- Tactical selection: dist < 155 or rear hemisphere (toPlayerDot < 0.15 and dist < 220)
+    local function snapshotSegs(boss)
+      local sx, sy = {}, {}
+      for i = 1, SEG_COUNT do
+        sx[i] = boss.segments[i].x
+        sy[i] = boss.segments[i].y
+      end
+      return sx, sy
+    end
+    local function checkMaxSegStep(boss, prevX, prevY, maxBody, maxTail, label)
+      local maxD, badIdx, badLim = 0, 0, maxBody
+      for i = 1, SEG_COUNT do
+        local s = boss.segments[i]
+        local d = sqrt((s.x - prevX[i])^2 + (s.y - prevY[i])^2)
+        local lim = (i <= 10) and maxBody or maxTail
+        if d > lim and d > maxD then maxD = d; badIdx = i; badLim = lim end
+        prevX[i] = s.x
+        prevY[i] = s.y
+      end
+      assert(badIdx == 0, string.format("TAIL_WHIP %s seg[%d] jumped %.2f > %.2f px/f", label, badIdx, maxD, badLim))
+      return maxD
+    end
+
+    -- Tactical selection: pivDist <= 185 (even when headDist > 240!), midDist <= 165 or headDist <= 145
     resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
     b.hp = b.maxHp; b.tailWhipCooldown = 0; b.quicksandCooldown = 9999; b.broodCooldown = 9999; b.cataclysmCooldown = 9999
-    b.angle = 0; b.x, b.y = 0, 0; b.consecutiveSubmerged = 0
-    local twClose, twRear, twFarCd = 0, 0, 0
-    p.x, p.y = 120, 0 -- dist = 120 < 155
+    b.angle = 0; b.facing = 1; b.x, b.y = 0, 0; b.consecutiveSubmerged = 0; M.seedBodyBehindHead(b, 20)
+    local twClose, twRear, twFarFront, twFarCd = 0, 0, 0, 0
+    p.x, p.y = 120, 0 -- dist = 120 <= 145
     for _ = 1, 100 do if selectNextSkill(b, 120, w, p) == "TAIL_WHIP" then twClose = twClose + 1 end end
-    p.x, p.y = -180, 30 -- rear hemisphere: dot < 0, dist ~ 182 < 220
-    for _ = 1, 100 do if selectNextSkill(b, 182, w, p) == "TAIL_WHIP" then twRear = twRear + 1 end end
-    b.tailWhipCooldown = 120
+    -- Player glued to rear tail: pivDist <= 120 while headDist > 240
+    p.x, p.y = b.segments[16].x - 10, b.segments[16].y + 8
+    local rearHeadDist = sqrt((p.x - b.x)^2 + (p.y - b.y)^2)
+    assert(rearHeadDist > 240, "test setup expects rear player headDist > 240, got " .. tostring(rearHeadDist))
+    for _ = 1, 100 do if selectNextSkill(b, rearHeadDist, w, p) == "TAIL_WHIP" then twRear = twRear + 1 end end
+    -- Player far in front of head: dist > 145, midDist > 165, pivDist > 185
+    p.x, p.y = 220, 0
+    for _ = 1, 100 do if selectNextSkill(b, 220, w, p) == "TAIL_WHIP" then twFarFront = twFarFront + 1 end end
+    b.tailWhipCooldown = 120; p.x, p.y = 120, 0
     for _ = 1, 100 do if selectNextSkill(b, 120, w, p) == "TAIL_WHIP" then twFarCd = twFarCd + 1 end end
-    assert(twClose >= 12 and twRear >= 12 and twFarCd == 0,
-      string.format("TAIL_WHIP selection invalid (close=%d rear=%d onCd=%d)", twClose, twRear, twFarCd))
+    assert(twClose >= 10 and twRear >= 12 and twFarFront == 0 and twFarCd == 0,
+      string.format("TAIL_WHIP selection invalid (close=%d rear=%d farFront=%d onCd=%d)", twClose, twRear, twFarFront, twFarCd))
 
-    -- F1 windup + sweep + hit check inside arc
+    -- Telegraph sweepDir propagation for both +1 and -1 via bossHazards.addTelegraph
+    local seenPos, seenNeg = false, false
+    for _, yOff in ipairs({ -120, 120 }) do
+      resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+      b.facing = 1; b.tailWhipCooldown = 0; M.seedBodyBehindHead(b, 20)
+      local pv0 = b.segments[10]
+      p.x, p.y = pv0.x - 110, pv0.y + yOff
+      w.bossTelegraphs = {}
+      startAttack(w, p, b, "TAIL_WHIP", bossHazards, nil)
+      assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].sweepDir == b.tailWhipDir,
+        string.format("SAND_TAIL_SWEEP sweepDir lost in addTelegraph (tel=%s boss=%s)", tostring(w.bossTelegraphs[1] and w.bossTelegraphs[1].sweepDir), tostring(b.tailWhipDir)))
+      if b.tailWhipDir == 1 then seenPos = true else seenNeg = true end
+    end
+    assert(seenPos and seenNeg, "TAIL_WHIP sweepDir test must exercise both +1 and -1")
+
+    -- F1 front-of-head turn-around: boss turns its back smoothly (max seg step <= 16 px/f across windup + sweep + 6f recovery), hits player, clears telegraph
     local twSfx = {}
     local twAudio = { play = function(n) twSfx[#twSfx + 1] = n end }
     resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
     b.hp = b.maxHp; b.tailWhipCooldown = 0; b.facing = 1; M.seedBodyBehindHead(b, 20)
-    local piv1 = b.segments[10]
-    p.x, p.y = piv1.x - 110, piv1.y + 10; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
+    p.x, p.y = b.segments[1].x + 110, b.segments[1].y; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
     w.bossTelegraphs = {}; w.bossProjectiles = {}
     startAttack(w, p, b, "TAIL_WHIP", bossHazards, twAudio)
     b.comboChainCount = 1 -- isolate single-skill test from random combo roll
-    assert(b.actionState == "TAIL_WHIP_WINDUP" and b.actionTimer == 24 and b.tailWhipCooldown == 260, "F1 TAIL_WHIP windup mismatch")
-    assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].type == "SAND_TAIL_SWEEP" and w.bossTelegraphs[1].radius == 165
-      and abs(w.bossTelegraphs[1].arcHalf - PI * 0.44) < 1e-4, "F1 SAND_TAIL_SWEEP telegraph mismatch")
-    stepFrames(23)
-    assert(b.segments[10].z >= 32 and b.segments[16].z >= 60 and (b.tailWhipTension or 0) >= 0.90,
+    assert(b.actionState == "TAIL_WHIP_WINDUP" and b.actionTimer == 32 and b.tailWhipCooldown == 260, "F1 TAIL_WHIP windup mismatch")
+    assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].type == "SAND_TAIL_SWEEP" and w.bossTelegraphs[1].radius == 152
+      and abs(w.bossTelegraphs[1].arcHalf - PI * 0.40) < 1e-4 and w.bossTelegraphs[1].sweepDir == b.tailWhipDir,
+      "F1 SAND_TAIL_SWEEP telegraph mismatch")
+    local psx, psy = snapshotSegs(b)
+    for f = 1, 31 do
+      M.update(w, p, b, 1.0, combat, bossHazards, twAudio, mockCam)
+      bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+      assert(not hasNaN(b), "NaN during F1 TAIL_WHIP_WINDUP")
+      checkMaxSegStep(b, psx, psy, 16.0, 20.0, "F1_WINDUP_f" .. tostring(f))
+    end
+    assert(b.segments[10].z >= 28 and b.segments[16].z >= 56 and (b.tailWhipTension or 0) >= 0.90,
       string.format("F1 TAIL_WHIP_WINDUP tail elevation/tension invalid (z10=%.1f z16=%.1f tt=%.2f)", b.segments[10].z or 0, b.segments[16].z or 0, b.tailWhipTension or 0))
-    for _ = 1, 10 do
+    M.update(w, p, b, 1.0, combat, bossHazards, twAudio, mockCam)
+    bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+    checkMaxSegStep(b, psx, psy, 16.0, 20.0, "F1_WINDUP_f32")
+    assert(cos(b.angle - b.tailWhipCenterAng) < -0.65,
+      string.format("F1 TAIL_WHIP must turn head away from player (cos=%.3f)", cos(b.angle - b.tailWhipCenterAng)))
+    assert(b.actionState == "TAIL_WHIP" and #w.bossTelegraphs == 0, "F1 TAIL_WHIP must clear telegraph on sweep start")
+    for f = 1, 14 do
       M.update(w, p, b, 1.0, combat, bossHazards, twAudio, mockCam)
       bossHazards.update(w, p, 1.0, combat, nil, mockCam)
       assert(not hasNaN(b), "NaN during F1 TAIL_WHIP")
+      checkMaxSegStep(b, psx, psy, 16.0, 42.0, "F1_SWEEP_f" .. tostring(f))
     end
-    assert(b.actionState == "TAIL_WHIP" and #w.bossTelegraphs == 0, "F1 TAIL_WHIP must clear telegraph on sweep start")
     local expWhipDmg = floor((b.dmg or M.CONFIG.damage) * 0.55 + 0.5)
     local dealtWhipDmg = p.maxHp - p.hp
     assert(dealtWhipDmg > 0 and dealtWhipDmg <= expWhipDmg and (p.bossIFrames or 0) > 0,
@@ -6543,7 +6874,12 @@ function M.runUnitTest()
       elseif sn == "altar_stone_thud" then sawThudW = true end
     end
     assert(sawRumble and sawSnapW and sawThudW, "TAIL_WHIP missing required SFX")
-    stepFrames(12)
+    for f = 1, 12 do
+      M.update(w, p, b, 1.0, combat, bossHazards, twAudio, mockCam)
+      bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+      local maxT = (b.actionState == "RECOVERY") and 16.0 or 42.0
+      checkMaxSegStep(b, psx, psy, 16.0, maxT, "F1_REC_f" .. tostring(f))
+    end
     assert(b.actionState == "RECOVERY" and b.actionTimer <= 40 and (b.tailWhipTension or 0) == 0,
       "F1 TAIL_WHIP must end in RECOVERY <= 40f (got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer) .. ")")
 
@@ -6555,20 +6891,22 @@ function M.runUnitTest()
       p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.dashDuration = 0; p.invisTimer = 0; p.characterKey = "KNIGHT"
       p.x, p.y = pv.x - 110, pv.y
       startAttack(w, p, b, "TAIL_WHIP", bossHazards, nil)
+      b.comboChainCount = 1
       if caseName == "dodge" then
-        p.x, p.y = pv.x + 120, pv.y -- opposite side outside 160° arc
+        p.x = b.tailWhipPivotX + cos(b.tailWhipAwayAng) * 140
+        p.y = b.tailWhipPivotY + sin(b.tailWhipAwayAng) * 140 -- outside 144° arc on head side
       elseif caseName == "dash" then
-        p.dashDuration = 50
+        p.dashDuration = 64
       elseif caseName == "stealth" then
-        p.characterKey = "ROGUE"; p.invisTimer = 60
+        p.characterKey = "ROGUE"; p.invisTimer = 68
       end
-      stepFrames(46)
+      stepFrames(60)
       assert(p.hp == p.maxHp, "F1 TAIL_WHIP must deal 0 dmg in case: " .. caseName .. " (got " .. tostring(p.maxHp - p.hp) .. ")")
       p.dashDuration = 0; p.invisTimer = 0; p.characterKey = "KNIGHT"
     end
     p.iFrames = 999999; p.bossIFrames = 999999
 
-    -- F2 TAIL_WHIP: 18f windup (r=185), 16f sweep, 3 SANDSTONE_SHARD + 2 BILE_SHARD from tip, RECOVERY 16f
+    -- F2 TAIL_WHIP: 24f windup (r=168), 16f sweep, 3 SANDSTONE_SHARD + 2 BILE_SHARD spawned at apex near centerAng, RECOVERY <= 28f
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
     b.hp = floor(b.maxHp * 0.40); b.tailWhipCooldown = 0; b.facing = 1; M.seedBodyBehindHead(b, 20)
     local pv2 = b.segments[10]
@@ -6576,9 +6914,23 @@ function M.runUnitTest()
     w.bossTelegraphs = {}; w.bossProjectiles = {}
     startAttack(w, p, b, "TAIL_WHIP", bossHazards, nil)
     b.comboChainCount = 1 -- isolate single-skill test from random combo roll
-    assert(b.actionState == "TAIL_WHIP_WINDUP" and b.actionTimer == 18 and b.tailWhipCooldown == 220, "F2 TAIL_WHIP windup mismatch")
-    assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].radius == 185, "F2 SAND_TAIL_SWEEP radius must be 185")
-    stepFrames(30)
+    assert(b.actionState == "TAIL_WHIP_WINDUP" and b.actionTimer == 28 and b.tailWhipCooldown == 220, "F2 TAIL_WHIP windup mismatch")
+    assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].radius == 168 and w.bossTelegraphs[1].sweepDir == b.tailWhipDir, "F2 SAND_TAIL_SWEEP radius/sweepDir mismatch")
+    local psx2, psy2 = snapshotSegs(b)
+    local checkedApexAng = false
+    for f = 1, 44 do
+      M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+      bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+      assert(not hasNaN(b), "NaN during F2 TAIL_WHIP")
+      local maxT = (b.actionState == "TAIL_WHIP_WINDUP") and 24.0 or 42.0
+      checkMaxSegStep(b, psx2, psy2, 16.0, maxT, "F2_f" .. tostring(f))
+      if b.tailWhipDidSnap and not checkedApexAng then
+        checkedApexAng = true
+        assert(abs(wrapAngleDiff((b.tailWhipTipAng or 0) - b.tailWhipCenterAng)) <= 0.25,
+          string.format("F2 TAIL_WHIP apex tip not near centerAng (diff=%.3f)", wrapAngleDiff((b.tailWhipTipAng or 0) - b.tailWhipCenterAng)))
+      end
+    end
+    assert(checkedApexAng, "F2 TAIL_WHIP apex never triggered")
     local sandCnt, bileCnt = 0, 0
     for i = 1, #w.bossProjectiles do
       local bp = w.bossProjectiles[i]
@@ -6587,19 +6939,22 @@ function M.runUnitTest()
     end
     assert(sandCnt == 3 and bileCnt == 2,
       string.format("F2 TAIL_WHIP pincer snap must spawn 3 SANDSTONE + 2 BILE shards (got %d/%d)", sandCnt, bileCnt))
-    stepFrames(5)
+    for f = 1, 6 do
+      M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+      checkMaxSegStep(b, psx2, psy2, 16.0, 16.0, "F2_REC_f" .. tostring(f))
+    end
     assert(b.actionState == "RECOVERY" and b.actionTimer <= 28 and not hasNaN(b),
       "F2 TAIL_WHIP must end in RECOVERY <= 28f (got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer) .. ")")
 
     -- Passive SAND_TAIL_SWEEP telegraph must not deal rogue damage on expiry
     p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
     w.bossTelegraphs = {}; w.bossProjectiles = {}
-    bossHazards.addTelegraph(w, { type = "SAND_TAIL_SWEEP", x = p.x, y = p.y, angle = 0, arcHalf = PI * 0.44, radius = 185, timer = 1, maxTimer = 18, damage = 999, boss = b })
+    bossHazards.addTelegraph(w, { type = "SAND_TAIL_SWEEP", x = p.x, y = p.y, angle = 0, arcHalf = PI * 0.40, sweepDir = -1, radius = 168, timer = 1, maxTimer = 24, damage = 999, boss = b })
     bossHazards.update(w, p, 1.0, combat, nil, mockCam)
     assert(p.hp == p.maxHp and #w.bossTelegraphs == 0, "SAND_TAIL_SWEEP must be passive on telegraph expiry")
     p.iFrames = 999999; p.bossIFrames = 999999
 
-    -- Offscreen hazardsRenderer check: zero triangulation & balanced vg stack for SAND_TAIL_SWEEP
+    -- Offscreen hazardsRenderer check: zero triangulation & balanced vg stack for SAND_TAIL_SWEEP via real addTelegraph
     local hazardsRenderer = require("src.render.hazardsRenderer")
     local vgMod2 = require("src.render.vg")
     local lg = love.graphics
@@ -6613,10 +6968,9 @@ function M.runUnitTest()
       lg.clear(0, 0, 0, 1); lg.origin(); lg.translate(256, 256)
       local twCam = { x = -256, y = -256, camViewW = 512, camViewH = 512 }
       local twW = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
-      twW.bossTelegraphs = {
-        { type = "SAND_TAIL_SWEEP", x = -90, y = 0, angle = 2.6, arcHalf = PI * 0.44, sweepDir = 1, radius = 165, timer = 10, maxTimer = 24, isPhase2 = false, morph = 0 },
-        { type = "SAND_TAIL_SWEEP", x = 90, y = 0, angle = -0.5, arcHalf = PI * 0.44, sweepDir = -1, radius = 185, timer = 2, maxTimer = 18, isPhase2 = true, morph = 1 },
-      }
+      bossHazards.addTelegraph(twW, { type = "SAND_TAIL_SWEEP", x = -90, y = 0, angle = 2.6, arcHalf = PI * 0.40, sweepDir = 1, radius = 152, timer = 10, maxTimer = 32, isPhase2 = false, morph = 0 })
+      bossHazards.addTelegraph(twW, { type = "SAND_TAIL_SWEEP", x = 90, y = 0, angle = -0.5, arcHalf = PI * 0.40, sweepDir = -1, radius = 168, timer = 2, maxTimer = 28, isPhase2 = true, morph = 1 })
+      assert(twW.bossTelegraphs[1].sweepDir == 1 and twW.bossTelegraphs[2].sweepDir == -1, "addTelegraph dropped sweepDir")
       vgMod2.reset()
       local sp0, sd0 = vgMod2.getStackDepth()
       hazardsRenderer.drawGroundHazards(twW, 45, twCam)

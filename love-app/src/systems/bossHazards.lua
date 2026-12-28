@@ -85,6 +85,11 @@ function M.addTelegraph(world, opts)
     locked = not not opts.locked,
     isPhase2 = not not opts.isPhase2,
     morph = opts.morph or 0,
+    sweepDir = opts.sweepDir,
+    gapAng = opts.gapAng,
+    gapHalf = opts.gapHalf,
+    windupFrames = opts.windupFrames,
+    ringFrames = opts.ringFrames,
   }
   list[#list + 1] = t
   return t
@@ -145,6 +150,8 @@ function M.applyHazardDamage(world, player, rawDmg, opts, combat)
     bossIFrames = opts.bossIFrames or 20,
     iFrames = opts.iFrames or 20,
     knockback = opts.knockback or 0,
+    knockbackOriginX = opts.knockbackOriginX,
+    knockbackOriginY = opts.knockbackOriginY,
     noKnockback = (opts.knockback or 0) <= 0,
     audioMod = opts.audioMod,
     cam = opts.cam,

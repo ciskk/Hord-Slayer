@@ -148,7 +148,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
         local se = enemies[sBuf[sk]]
         if se and not se.dead and (se.hp or 0) > 0 and (se.emergeTimer or 0) <= 0 then
           local solidBoss = se.isBoss and not isBossIntangible(se)
-          local solidNode = se.isBossBodyNode == true and se.isTargetable ~= false and not isBossIntangible(se.parentBoss)
+          local solidNode = se.isBossBodyNode == true and se.isTargetable ~= false and not se.isElevated and not isBossIntangible(se.parentBoss)
           if solidBoss or solidNode then
             local er = se.radius or 14
             local dx = curX - se.x
@@ -177,7 +177,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
     if e and not e.dead and e.hp > 0 and (e.emergeTimer or 0) <= 0
       and not (e.baseType == "STALKER" and e.isTargetable == false)
       and not (e.isBoss and isBossIntangible(e)) then
-      local isSolidBodyNode = (e.isBossBodyNode == true and e.isTargetable ~= false and not isBossIntangible(e.parentBoss))
+      local isSolidBodyNode = (e.isBossBodyNode == true and e.isTargetable ~= false and not e.isElevated and not isBossIntangible(e.parentBoss))
       if (not e.isBossSubTarget) or isSolidBodyNode then
         local er = e.radius or 14
         local dx = player.x - e.x

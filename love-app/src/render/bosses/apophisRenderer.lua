@@ -1623,6 +1623,8 @@ local UNIFORM_FLIP_STATES = {
   CATACLYSM_WINDUP = true,
   DUNE_LEAP = true,
   CATACLYSM_LEAP = true,
+  TAIL_WHIP_WINDUP = true,
+  TAIL_WHIP = true,
 }
 
 local SEG_FLIP_SCRATCH = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 }
@@ -2263,6 +2265,127 @@ local COIL_ANCHOR_JETS = {
   { seg = 16, side =  0, rx = 28, ry = 14, lift = 4, phase = 0.64, rate = 0.052, grain = 2.4 },
 }
 
+local function drawTailWhipSlashArc(e, segs, m, fc)
+  local p = e.tailWhipSweepProg or 0
+  if e.actionState ~= "TAIL_WHIP" or p <= 0.06 or p >= 0.92 or not segs or #segs < SEG_COUNT then return end
+  local piv = segs[10]
+  local pivX, pivY = piv.sx or piv.x or 0, piv.sy or piv.y or 0
+  local isP2 = (e.phase == 2) or (m >= 0.5)
+  local rad = e.tailWhipRadius or (isP2 and 168 or 152)
+  local sweepDir = (e.tailWhipDir == -1) and -1 or 1
+  local centerAng = e.tailWhipCenterAng or 0
+  local arcHalf = e.tailWhipArcHalf or (PI * 0.40)
+  local startA = e.tailWhipStartAng or (centerAng - sweepDir * arcHalf)
+  local maxSpan = arcHalf * 2.0
+  local relTip = (e.tailWhipTipAng or centerAng) - startA
+  while relTip > PI do relTip = relTip - TAU end
+  while relTip < -PI do relTip = relTip + TAU end
+  local swept = max(0.0, min(maxSpan, relTip * sweepDir))
+  if swept < 0.08 then return end
+
+  local leadAng = startA + sweepDir * swept
+  local trailMax = lerp(0.55, 1.15, clamp01(p / 0.55))
+  local trailLen = min(swept, trailMax)
+  if trailLen < 0.06 then return end
+  local trailStart = leadAng - sweepDir * trailLen
+  local fade
+  if p < 0.16 then
+    fade = clamp01((p - 0.06) / 0.10)
+  elseif p > 0.64 then
+    fade = clamp01((0.92 - p) / 0.28)
+  else
+    fade = 1.0
+  end
+  if fade <= 0.01 then return end
+
+  local detail = not graphicsQuality.isPerformance()
+  local segsN = detail and 10 or 6
+  local spanDir = sweepDir * trailLen
+
+  vg.push()
+  vg.translate(pivX, pivY)
+
+  -- 1. Wide tapered crescent body (strictly convex radial quads, zero triangulation)
+  local veilCol = isP2 and "#14261a" or "#6e461d"
+  local bandCol = isP2 and "#44f05c" or "#f0c46c"
+  local rimCol  = isP2 and "#c8ffcb" or "#fff4c6"
+  local u0 = 0
+  local a0 = trailStart
+  local c0, s0 = cos(a0), sin(a0)
+  local rOut0 = rad * 0.94
+  local rIn0 = rad * 0.94
+  for k = 1, segsN do
+    local u1 = k / segsN
+    local a1 = trailStart + spanDir * u1
+    local c1, s1 = cos(a1), sin(a1)
+    local rOut1 = rad * (0.94 + 0.06 * sin(u1 * PI * 0.5))
+    local rIn1 = rad * lerp(0.94, 0.48, u1 * 0.85 + 0.15 * u1 * u1)
+    local qA = (0.14 + 0.22 * u1) * fade
+
+    vg.setFillColor(veilCol, qA)
+    POLY_QUAD[1], POLY_QUAD[2] = c0 * rIn0, s0 * rIn0
+    POLY_QUAD[3], POLY_QUAD[4] = c0 * rOut0, s0 * rOut0
+    POLY_QUAD[5], POLY_QUAD[6] = c1 * rOut1, s1 * rOut1
+    POLY_QUAD[7], POLY_QUAD[8] = c1 * rIn1, s1 * rIn1
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+
+    local mIn0 = lerp(rOut0, rIn0, isP2 and 0.36 or 0.44)
+    local mIn1 = lerp(rOut1, rIn1, isP2 and 0.36 or 0.44)
+    vg.setFillColor(bandCol, (isP2 and (0.16 + 0.22 * u1) or (0.20 + 0.30 * u1)) * fade)
+    POLY_QUAD[1], POLY_QUAD[2] = c0 * mIn0, s0 * mIn0
+    POLY_QUAD[3], POLY_QUAD[4] = c0 * rOut0, s0 * rOut0
+    POLY_QUAD[5], POLY_QUAD[6] = c1 * rOut1, s1 * rOut1
+    POLY_QUAD[7], POLY_QUAD[8] = c1 * mIn1, s1 * mIn1
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+
+    u0, c0, s0, rOut0, rIn0 = u1, c1, s1, rOut1, rIn1
+  end
+
+  -- 2. Crisp leading cutting rim reaching exact hitbox radius
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+  vg.beginPath()
+  for k = 0, segsN do
+    local uk = k / segsN
+    local ak = trailStart + spanDir * uk
+    local rok = rad * (0.94 + 0.06 * sin(uk * PI * 0.5))
+    local px, py = cos(ak) * rok, sin(ak) * rok
+    if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+  end
+  vg.setStrokeColor(bandCol, 0.86 * fade)
+  vg.setLineWidth(4.2)
+  vg.stroke()
+  vg.setStrokeColor(rimCol, 0.96 * fade)
+  vg.setLineWidth(2.0)
+  vg.stroke()
+
+  -- 3. Internal speed-line arc
+  vg.beginPath()
+  local spStart = detail and 2 or 1
+  for k = spStart, segsN do
+    local uk = (k / segsN) * 0.95
+    local ak = trailStart + spanDir * uk
+    local px, py = cos(ak) * (rad * 0.76), sin(ak) * (rad * 0.76)
+    if k == spStart then vg.moveTo(px, py) else vg.lineTo(px, py) end
+  end
+  vg.setStrokeColor(isP2 and bandCol or rimCol, 0.54 * fade)
+  vg.setLineWidth(1.6)
+  vg.stroke()
+
+  -- 4. Rim sparks (emerald in Phase 2, ochre-ivory dust motes in Phase 1)
+  local sparkCount = detail and 4 or 2
+  for sIdx = 1, sparkCount do
+    local su = (sIdx / (sparkCount + 1)) * 0.85 + 0.12
+    local sa = trailStart + spanDir * su
+    local sr = rad * (0.96 + ((sIdx % 2 == 0) and 0.03 or -0.02))
+    local sCol = (isP2 and sIdx % 2 == 0) and "#44f05c" or rimCol
+    vg.setFillColor(sCol, sin(su * PI) * 0.88 * fade)
+    vg.fillCircle(cos(sa) * sr, sin(sa) * sr, (sIdx % 2 == 0) and 2.8 or 2.0, 6)
+  end
+
+  vg.pop()
+end
+
 local function drawCoilAnchorDust(segs, m, fc, coilTension, aimAng)
   local ct = clamp01(coilTension or 0)
   if ct <= 0.40 or not segs or #segs < SEG_COUNT then return end
@@ -2550,6 +2673,9 @@ function M.draw(e, frameCount, world)
       end
     end
     DRAW_CTX.bucketFilter = nil
+  end
+  if e.actionState == "TAIL_WHIP" and not hitFlash and deathProg <= 0.02 then
+    drawTailWhipSlashArc(e, segs, m, fc)
   end
   if coilT > 0.40 and not hitFlash and deathProg <= 0.02 then
     drawCoilAnchorDust(segs, m, fc, coilT, e.coilDashAngle or e.angle or 0)
@@ -2987,8 +3113,22 @@ function M.runZeroGcUnitTest()
     graphicsQuality.setVisualQuality("low")
     hazRen.drawGroundHazards(bileWorld, 45, nil)
     graphicsQuality.setVisualQuality("high")
+    -- TAIL_WHIP crescent slash VFX smoke check (F1 & F2, zero triangulation & balanced vg stack)
+    local spTw0, sdTw0 = vg.getStackDepth()
+    eP1.actionState = "TAIL_WHIP"; eP1.phase = 1; eP1.tailWhipSweepProg = 0.46
+    eP1.tailWhipRadius = 152; eP1.tailWhipDir = 1; eP1.tailWhipCenterAng = 0
+    eP1.tailWhipArcHalf = PI * 0.40; eP1.tailWhipStartAng = -PI * 0.40; eP1.tailWhipTipAng = 0.05
+    M.draw(eP1, 45, nil)
+    eP1.actionState = "CHASE"; eP1.tailWhipSweepProg = 0
+    eP2.actionState = "TAIL_WHIP"; eP2.phase = 2; eP2.tailWhipSweepProg = 0.46
+    eP2.tailWhipRadius = 168; eP2.tailWhipDir = -1; eP2.tailWhipCenterAng = PI
+    eP2.tailWhipArcHalf = PI * 0.40; eP2.tailWhipStartAng = PI + PI * 0.40; eP2.tailWhipTipAng = PI - 0.05
+    M.draw(eP2, 45, nil)
+    eP2.actionState = "CHASE"; eP2.tailWhipSweepProg = 0
+    local spTw1, sdTw1 = vg.getStackDepth()
+    assert(spTw1 == spTw0 and sdTw1 == sdTw0, "vg stack leak drawing TAIL_WHIP crescent slash")
     love.math.triangulate = origTri
-    assert(triCalls == 0, "drawGroundShadows/drawSubterraneanCrest/SAND_LEAP_LAND/isApophisBile smoke check triggered triangulate " .. tostring(triCalls) .. " times")
+    assert(triCalls == 0, "drawGroundShadows/drawSubterraneanCrest/SAND_LEAP_LAND/isApophisBile/TAIL_WHIP smoke check triggered triangulate " .. tostring(triCalls) .. " times")
 
     vg.push()
     vg.translate(256, 128)
