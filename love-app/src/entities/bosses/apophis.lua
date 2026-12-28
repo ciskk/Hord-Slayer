@@ -895,6 +895,11 @@ function M.cleanupEntities(world, e, combat)
   e.tailWhipTension = 0
   e.activeTailTel = nil
   e.activeRingTel = nil
+  e.comboNext = nil
+  e.comboMode = nil
+  e.comboChainCount = 0
+  e.comboBileFan = false
+  e.quicksandShort = false
   clearDelayedActions(e)
   clearCrestTrail(e)
   clearActiveEggs(world, e, combat)
@@ -1299,6 +1304,11 @@ local function enterStateStaggered(e, duration)
   e.tailWhipTension = 0
   e.activeTailTel = nil
   e.staggerSteamAcc = 0
+  e.comboNext = nil
+  e.comboMode = nil
+  e.comboChainCount = 0
+  e.comboBileFan = false
+  e.quicksandShort = false
   e.prevHeadX = e.x
   e.prevHeadY = e.y
 end
@@ -1323,6 +1333,11 @@ local function enterStateRecovery(e, f1Dur, f2Dur)
   e.damageTakenMult = 1.0
   e.tailWhipTension = 0
   e.activeTailTel = nil
+  e.comboNext = nil
+  e.comboMode = nil
+  e.comboChainCount = 0
+  e.comboBileFan = false
+  e.quicksandShort = false
   e.jawOpen = (e.phase == 2) and 0.56 or 0.34
   e.prevHeadX = e.x
   e.prevHeadY = e.y
@@ -1450,9 +1465,11 @@ local function launchCataclysmLeap(e, world, launchX, launchY, cx, cy, bossHazar
   if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.80, { pitch = 1.14 }) end
 end
 
-local function startAttack(world, player, e, sk, bossHazards, audioMod)
+local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMode)
   e.currentSkill = sk
   e.lastUsedSkill = sk
+  e.comboBileFan = false
+  e.quicksandShort = false
   if sk == "AMBUSH_BREACH" or sk == "DUNE_LEAP" then
     e.consecutiveSubmerged = (e.consecutiveSubmerged or 0) + 1
   else
@@ -1470,11 +1487,11 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
 
   if sk == "AMBUSH_BREACH" then
     e.actionState = "BURROW_DIVE"
-    e.actionTimer = 22
-    e.maxActionTimer = 22
+    e.actionTimer = (comboMode == "fast_breach") and 16 or 22
+    e.maxActionTimer = e.actionTimer
     e.diveX, e.diveY = e.x, e.y
     local hpFrac = (e.hp or 0) / max(1, e.maxHp or M.CONFIG.hp)
-    e.breachChainsLeft = isP2 and ((hpFrac < 0.25) and 3 or 2) or 1
+    e.breachChainsLeft = (comboMode == "fast_breach") and 1 or (isP2 and ((hpFrac < 0.25) and 3 or 2) or 1)
     e.breachRadius = isP2 and 94 or 86
     e.breachHitPlayer = false
     e.breachDidStrike = false
@@ -1526,9 +1543,10 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
 
   elseif sk == "SERPENT_COIL_DASH" then
     e.actionState = "COIL_DASH_WINDUP"
-    e.actionTimer = isP2 and 20 or 26
+    local isFastCoil = (comboMode == "fast_coil")
+    e.actionTimer = isFastCoil and (isP2 and 16 or 20) or (isP2 and 20 or 26)
     e.maxActionTimer = e.actionTimer
-    e.coilPassesLeft = isP2 and 3 or 2
+    e.coilPassesLeft = isFastCoil and 1 or (isP2 and 3 or 2)
     e.coilPassIdx = 0
     e.coilPivotStartAng = ang
     e.coilPivotDeltaAng = 0
@@ -1556,9 +1574,11 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     if audioMod and audioMod.play then audioMod.play("charge", 0.75, { pitch = 0.86 }) end
 
   elseif sk == "QUICKSAND_MAW" then
+    local isShortQ = (comboMode == "short_quicksand")
     e.actionState = "QUICKSAND_WINDUP"
-    e.actionTimer = 22
-    e.maxActionTimer = 22
+    e.actionTimer = isShortQ and 18 or 22
+    e.maxActionTimer = e.actionTimer
+    e.quicksandShort = isShortQ
     e.quicksandCooldown = 420
     e.quicksandStartHp = e.hp
     e.quicksandBreakThreshold = max(1, floor((e.maxHp or M.CONFIG.hp) * 0.08 + 0.5))
@@ -1573,11 +1593,12 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     local mx = e.x + cos(ang) * 20
     local my = e.y + sin(ang) * 14
     local mawRad = isP2 and 280 or 250
+    local qMax = isShortQ and 120 or 189
     e.quicksandMaw = {
       active = true,
       x = mx, y = my,
       radius = mawRad, biteRadius = 95,
-      timer = 189, maxTimer = 189,
+      timer = qMax, maxTimer = qMax,
       progress = 0, breakProgress = 0,
       isPhase2 = isP2, windup = true,
     }
@@ -1731,10 +1752,12 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     end
 
   else -- ACID_BILE_BARRAGE
+    local isFastBile = (comboMode == "fast_bile")
     e.actionState = "BILE_WINDUP"
-    e.actionTimer = isP2 and 24 or 30
+    e.actionTimer = isFastBile and (isP2 and 16 or 18) or (isP2 and 24 or 30)
     e.maxActionTimer = e.actionTimer
-    e.bileCount = isP2 and 8 or 5
+    e.bileCount = isFastBile and 3 or (isP2 and 8 or 5)
+    e.comboBileFan = isFastBile
     e.bileFired = 0
     e.bileShotCd = 0
     e.bileStage = 0
@@ -1746,6 +1769,58 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
   end
 end
 M.startAttack = startAttack
+
+-- Chained choreography (Fase 29): F1 (~45% chance), F2 (~65% chance), max 2 moves before RECOVERY/STAGGER, stealth aborts
+local function tryTriggerCombo(world, player, e, sourceSkill, bossHazards, audioMod)
+  if isPlayerStealthed(player) then
+    e.comboNext = nil
+    e.comboMode = nil
+    e.comboChainCount = 0
+    e.comboBileFan = false
+    e.quicksandShort = false
+    return false
+  end
+  if (e.comboChainCount or 0) >= 1 then
+    e.comboNext = nil
+    e.comboMode = nil
+    return false
+  end
+  local nextSk = e.comboNext
+  local nextMode = e.comboMode
+  if not nextSk then
+    local isP2 = (e.phase == 2)
+    local chance = isP2 and 0.65 or 0.45
+    if random() < chance then
+      if not isP2 then
+        if sourceSkill == "SERPENT_COIL_DASH" then
+          nextSk, nextMode = "ACID_BILE_BARRAGE", "fast_bile"
+        elseif sourceSkill == "TAIL_WHIP" then
+          nextSk, nextMode = "AMBUSH_BREACH", "fast_breach"
+        end
+      else
+        if sourceSkill == "DUNE_LEAP" then
+          nextSk, nextMode = "AMBUSH_BREACH", "fast_breach"
+        elseif sourceSkill == "SERPENT_RING" then
+          if (e.quicksandCooldown or 0) <= 0 then
+            nextSk, nextMode = "QUICKSAND_MAW", "short_quicksand"
+          else
+            nextSk, nextMode = "DUNE_LEAP", nil
+          end
+        elseif sourceSkill == "TAIL_WHIP" then
+          nextSk, nextMode = "SERPENT_COIL_DASH", "fast_coil"
+        end
+      end
+    end
+  end
+  if not nextSk then return false end
+  e.comboNext = nil
+  e.comboMode = nil
+  e.comboChainCount = (e.comboChainCount or 0) + 1
+  e.lastComboPair = tostring(sourceSkill) .. "->" .. tostring(nextSk)
+  if audioMod and audioMod.play then audioMod.play("charge", 0.55, { pitch = 1.18 }) end
+  startAttack(world, player, e, nextSk, bossHazards, audioMod, nextMode)
+  return true
+end
 
 -- ============================================================================
 -- Public Boss Interface (bossRegistry contract)
@@ -1791,6 +1866,12 @@ function M.init(e, world)
   e.orbitDir = 1
   e.tailWhipCooldown = 0
   e.ringCooldown = 0
+  e.comboNext = nil
+  e.comboMode = nil
+  e.comboChainCount = 0
+  e.comboBileFan = false
+  e.quicksandShort = false
+  e.lastComboPair = nil
   e.ringCx = 0; e.ringCy = 0; e.ringR = 175
   e.ringGapAng = 0; e.ringGapHalf = (65 * PI / 180) * 0.5
   e.ringStartAng = 0; e.ringDir = 1
@@ -2338,6 +2419,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.tailWhipTension = 0
     e.activeTailTel = nil
     e.activeRingTel = nil
+    e.comboNext = nil
+    e.comboMode = nil
+    e.comboChainCount = 0
+    e.comboBileFan = false
+    e.quicksandShort = false
     clearActiveEggs(world, e, combat)
     clearOutcrops(world, e, combat)
     e.craterA.targetOpen = 0
@@ -2796,7 +2882,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if e.craterB then e.craterB.targetOpen = 0.0 end
       if toStagger then
         enterStateStaggered(e, e.leapExitNextTimer or 210)
-      else
+      elseif not (isP2 and tryTriggerCombo(world, player, e, "DUNE_LEAP", bossHazards, audioMod)) then
         enterStateRecovery(e, e.leapExitNextTimer or ((e.phase == 2) and 20 or 28))
       end
     end
@@ -2936,7 +3022,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         })
       else
         e.damageMitigation = 0
-        enterStateRecovery(e, 28, 18)
+        if not tryTriggerCombo(world, player, e, "SERPENT_COIL_DASH", bossHazards, audioMod) then
+          enterStateRecovery(e, 28, 18)
+        end
       end
     end
 
@@ -2976,7 +3064,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     solveCrawlChain(e, dt60, lerp(24, 82, smoothstep(p)), 0.14, 0.18, fc)
     if e.actionTimer <= 0 then
       e.actionState = "ACID_BILE_BARRAGE"
-      e.actionTimer = isP2 and 54 or 38
+      e.actionTimer = e.comboBileFan and 24 or (isP2 and 54 or 38)
       e.maxActionTimer = e.actionTimer
       e.bileShotCd = 0
       e.bileFired = 0
@@ -2995,7 +3083,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     solveCrawlChain(e, dt60, 82 + sin(fc * 0.2) * 3, 0.18, 0.18, fc)
 
     e.bileShotCd = (e.bileShotCd or 0) - dt60
-    if isP2 then
+    if isP2 and not e.comboBileFan then
       local stage = e.bileStage or 0
       if stage == 0 and e.bileShotCd <= 0 then
         e.bileStage = 1
@@ -3063,9 +3151,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.quicksandMaw.progress = 0
     end
     if e.actionTimer <= 0 then
+      local qDur = e.quicksandShort and 120 or 189
       e.actionState = "QUICKSAND_MAW"
-      e.actionTimer = 189
-      e.maxActionTimer = 189
+      e.actionTimer = qDur
+      e.maxActionTimer = qDur
       e.quicksandStartHp = e.hp
       e.quicksandDmgTaken = 0
       e.quicksandBiteAcc = 0
@@ -3074,8 +3163,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if e.quicksandMaw then
         e.quicksandMaw.windup = false
         e.quicksandMaw.radius = isP2 and 280 or 250
-        e.quicksandMaw.timer = 189
-        e.quicksandMaw.maxTimer = 189
+        e.quicksandMaw.timer = qDur
+        e.quicksandMaw.maxTimer = qDur
       end
       if audioMod and audioMod.play then audioMod.play("worm_quicksand_pull", 0.90, { pitch = 1.02 }) end
     end
@@ -3322,7 +3411,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
     if e.actionTimer <= 0 then
       e.tailWhipTension = 0
-      enterStateRecovery(e, 24, 16)
+      if not tryTriggerCombo(world, player, e, "TAIL_WHIP", bossHazards, audioMod) then
+        enterStateRecovery(e, 24, 16)
+      end
     end
 
   elseif st == "BROOD_SPAWN" then
@@ -3519,7 +3610,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       local escaped = (escDx * escDx + escDy * escDy) > (ringR * 0.92) ^ 2
       if not e.ringLungeHit and not stealthed and escaped then
         enterStateStaggered(e, 75)
-      else
+      elseif not tryTriggerCombo(world, player, e, "SERPENT_RING", bossHazards, audioMod) then
         enterStateRecovery(e, 24, 22)
       end
     end
@@ -3901,8 +3992,20 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
     e.skillCooldown = (e.skillCooldown or 40) - dt60
     if e.skillCooldown <= 0 and not stealthed then
-      local sk = selectNextSkill(e, dist, world, player)
-      startAttack(world, player, e, sk, bossHazards, audioMod)
+      local sk = nil
+      local cMode = nil
+      if e.comboNext and (e.comboChainCount or 0) < 1 then
+        sk = e.comboNext
+        cMode = e.comboMode
+        e.comboNext = nil
+        e.comboMode = nil
+        e.comboChainCount = (e.comboChainCount or 0) + 1
+      else
+        e.comboNext = nil
+        e.comboMode = nil
+        sk = selectNextSkill(e, dist, world, player)
+      end
+      startAttack(world, player, e, sk, bossHazards, audioMod, cMode)
     end
   end
 
@@ -4329,6 +4432,7 @@ function M.runUnitTest()
   -- Attack 3: SERPENT_COIL_DASH (P1 = 2 passes, targetable @ 45% mitigation, 4 SANDSTONE_SHARD flanks/pass)
   resetCluster(); p.x, p.y = 240, 0; w.bossProjectiles = {}
   startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil)
+  b.comboChainCount = 1 -- isolate single-skill test from random combo roll
   stepFrames(30)
   assert(b.actionState == "SERPENT_COIL_DASH" and b.isTargetable == true and b.damageMitigation == 0.45, "COIL_DASH targetable @ 45% mitigation")
   local coilPassAng = b.coilDashAngle or 0
@@ -5057,10 +5161,11 @@ function M.runUnitTest()
     M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
     bossHazards.update(w, p, 1.0, combat, nil, mockCam)
     assert(not hasNaN(b), "NaN detected during 2400f P2 sim at frame " .. f)
+    assert((b.comboChainCount or 0) <= 1, "P2 sim exceeded comboChainCount <= 1 at frame " .. f)
     if b.isTargetable then targetableFrames = targetableFrames + 1 end
   end
   local uptime = targetableFrames / 2400
-  assert(uptime >= 0.55 and uptime <= 0.90, "P2 targetable uptime out of expected 55%..90% window: " .. tostring(uptime))
+  assert(uptime >= 0.55 and uptime <= 0.88, "P2 targetable uptime out of expected 55%..88% window: " .. tostring(uptime))
 
   resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
   b.hp = b.maxHp; b.cinematicCompletedPhase = 1
@@ -5074,6 +5179,7 @@ function M.runUnitTest()
     M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
     bossHazards.update(w, p, 1.0, combat, nil, mockCam)
     assert(not hasNaN(b), "NaN detected during 1200f F1 sim at frame " .. f)
+    assert((b.comboChainCount or 0) <= 1, "F1 sim exceeded comboChainCount <= 1 at frame " .. f)
     if prevF1St == "CHASE" and b.actionState ~= "CHASE" then f1Attacks = f1Attacks + 1 end
     prevF1St = b.actionState
     if b.isTargetable then targetableFramesF1 = targetableFramesF1 + 1 end
@@ -5343,6 +5449,7 @@ function M.runUnitTest()
     p.x, p.y = piv1.x - 110, piv1.y + 10; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
     w.bossTelegraphs = {}; w.bossProjectiles = {}
     startAttack(w, p, b, "TAIL_WHIP", bossHazards, twAudio)
+    b.comboChainCount = 1 -- isolate single-skill test from random combo roll
     assert(b.actionState == "TAIL_WHIP_WINDUP" and b.actionTimer == 24 and b.tailWhipCooldown == 260, "F1 TAIL_WHIP windup mismatch")
     assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].type == "SAND_TAIL_SWEEP" and w.bossTelegraphs[1].radius == 165
       and abs(w.bossTelegraphs[1].arcHalf - PI * 0.44) < 1e-4, "F1 SAND_TAIL_SWEEP telegraph mismatch")
@@ -5399,6 +5506,7 @@ function M.runUnitTest()
     p.x, p.y = pv2.x - 130, pv2.y + 15
     w.bossTelegraphs = {}; w.bossProjectiles = {}
     startAttack(w, p, b, "TAIL_WHIP", bossHazards, nil)
+    b.comboChainCount = 1 -- isolate single-skill test from random combo roll
     assert(b.actionState == "TAIL_WHIP_WINDUP" and b.actionTimer == 18 and b.tailWhipCooldown == 220, "F2 TAIL_WHIP windup mismatch")
     assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].radius == 185, "F2 SAND_TAIL_SWEEP radius must be 185")
     stepFrames(30)
@@ -5616,6 +5724,7 @@ function M.runUnitTest()
     b.hp = floor(b.maxHp * 0.40); b.ringCooldown = 0; b.x, b.y = -175, 0; b.facing = 1; M.seedBodyBehindHead(b, 20)
     w.bossTelegraphs = {}; w.bossProjectiles = {}
     startAttack(w, p, b, "SERPENT_RING", bossHazards, nil)
+    b.comboChainCount = 1 -- isolate single-skill test from random combo roll
     for _ = 1, 28 do M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam) end
     -- Dash right on top of Apófis's head during SERPENT_RING -> 0 dmg
     p.x, p.y = b.x, b.y; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.dashDuration = 20
@@ -5672,6 +5781,124 @@ function M.runUnitTest()
     lg.setCanvas(prevC and { prevC, stencil = true } or nil)
     rgC:release()
     assert(okRg, "SAND_RING_GAP render check failed: " .. tostring(errRg))
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  end
+
+  -- Fase 29: Chained combos & F1->F2 escalation (comboNext, chain cap <= 1, stealth/stagger/outcrop/P2 abort)
+  do
+    -- F1 Monte Carlo: SERPENT_COIL_DASH->ACID_BILE_BARRAGE (fast_bile, 3 globs) & TAIL_WHIP->AMBUSH_BREACH (fast_breach)
+    local f1CoilHits, f1WhipHits = 0, 0
+    for _ = 1, 200 do
+      resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+      b.comboChainCount = 0; b.comboNext = nil; p.invisTimer = 0; p.characterKey = "KNIGHT"
+      if tryTriggerCombo(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil) then
+        f1CoilHits = f1CoilHits + 1
+        assert(b.actionState == "BILE_WINDUP" and b.bileCount == 3 and b.comboBileFan == true and b.comboChainCount == 1,
+          "F1 COIL_DASH combo must enter fast 3-glob ACID_BILE_BARRAGE")
+        -- Second consecutive combo must ALWAYS be blocked
+        assert(tryTriggerCombo(w, p, b, "ACID_BILE_BARRAGE", bossHazards, nil) == false and b.comboChainCount == 1,
+          "comboChainCount must never exceed 1")
+      end
+      resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+      b.comboChainCount = 0; b.comboNext = nil
+      if tryTriggerCombo(w, p, b, "TAIL_WHIP", bossHazards, nil) then
+        f1WhipHits = f1WhipHits + 1
+        assert(b.actionState == "BURROW_DIVE" and b.actionTimer == 16 and b.breachChainsLeft == 1 and b.comboChainCount == 1,
+          "F1 TAIL_WHIP combo must enter fast 1-chain AMBUSH_BREACH")
+      end
+    end
+    assert(f1CoilHits >= 60 and f1CoilHits <= 120 and f1WhipHits >= 60 and f1WhipHits <= 120,
+      string.format("F1 combo chance ~45%% out of expected range (coil=%d/200 whip=%d/200)", f1CoilHits, f1WhipHits))
+
+    -- F2 Monte Carlo: DUNE_LEAP->AMBUSH_BREACH, SERPENT_RING->QUICKSAND_MAW (cd=0) / DUNE_LEAP (cd>0), TAIL_WHIP->COIL_DASH (1 pass)
+    local f2LeapHits, f2RingQHits, f2RingLHits, f2WhipHits = 0, 0, 0, 0
+    for _ = 1, 200 do
+      resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+      b.comboChainCount = 0; b.comboNext = nil; p.invisTimer = 0; p.characterKey = "KNIGHT"
+      if tryTriggerCombo(w, p, b, "DUNE_LEAP", bossHazards, nil) then
+        f2LeapHits = f2LeapHits + 1
+        assert(b.actionState == "BURROW_DIVE" and b.breachChainsLeft == 1 and b.comboChainCount == 1,
+          "F2 DUNE_LEAP combo must enter 1-chain AMBUSH_BREACH")
+      end
+      resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+      b.comboChainCount = 0; b.comboNext = nil; b.quicksandCooldown = 0
+      if tryTriggerCombo(w, p, b, "SERPENT_RING", bossHazards, nil) then
+        f2RingQHits = f2RingQHits + 1
+        assert(b.actionState == "QUICKSAND_WINDUP" and b.quicksandShort == true and b.quicksandMaw.maxTimer == 120,
+          "F2 SERPENT_RING combo (cd=0) must enter short QUICKSAND_MAW (120f)")
+      end
+      resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+      b.comboChainCount = 0; b.comboNext = nil; b.quicksandCooldown = 300
+      if tryTriggerCombo(w, p, b, "SERPENT_RING", bossHazards, nil) then
+        f2RingLHits = f2RingLHits + 1
+        assert(b.actionState == "LEAP_WINDUP" and b.comboChainCount == 1,
+          "F2 SERPENT_RING combo (cd>0) must fall back to DUNE_LEAP")
+      end
+      resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+      b.comboChainCount = 0; b.comboNext = nil
+      if tryTriggerCombo(w, p, b, "TAIL_WHIP", bossHazards, nil) then
+        f2WhipHits = f2WhipHits + 1
+        assert(b.actionState == "COIL_DASH_WINDUP" and b.coilPassesLeft == 1 and b.comboChainCount == 1,
+          "F2 TAIL_WHIP combo must enter 1-pass fast SERPENT_COIL_DASH")
+      end
+    end
+    assert(f2LeapHits >= 100 and f2RingQHits >= 100 and f2RingLHits >= 100 and f2WhipHits >= 100,
+      string.format("F2 combo chance ~65%% too low (leap=%d ringQ=%d ringL=%d whip=%d)", f2LeapHits, f2RingQHits, f2RingLHits, f2WhipHits))
+
+    -- Stealth aborts combo & clears comboNext
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    b.comboNext = "DUNE_LEAP"; b.comboChainCount = 0
+    p.characterKey = "ROGUE"; p.invisTimer = 60
+    assert(tryTriggerCombo(w, p, b, "TAIL_WHIP", bossHazards, nil) == false
+      and b.comboNext == nil and b.comboChainCount == 0, "Kael stealth must abort & clear pending combo")
+    p.invisTimer = 0; p.characterKey = "KNIGHT"
+
+    -- Stagger & Recovery clear combo state cleanly
+    b.comboNext = "ACID_BILE_BARRAGE"; b.comboMode = "fast_bile"; b.comboChainCount = 1
+    enterStateStaggered(b, 60)
+    assert(b.comboNext == nil and b.comboMode == nil and b.comboChainCount == 0, "enterStateStaggered must clear combo state")
+    b.comboNext = "AMBUSH_BREACH"; b.comboMode = "fast_breach"; b.comboChainCount = 1
+    enterStateRecovery(b, 24, 18)
+    assert(b.comboNext == nil and b.comboMode == nil and b.comboChainCount == 0, "enterStateRecovery must clear combo state")
+
+    -- CHASE honors pre-queued e.comboNext once (respects chain cap <= 1)
+    resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.actionState = "CHASE"; b.skillCooldown = 1; b.comboNext = "ACID_BILE_BARRAGE"; b.comboMode = "fast_bile"; b.comboChainCount = 0
+    p.x, p.y = 220, 0
+    stepFrames(1)
+    assert(b.actionState == "BILE_WINDUP" and b.bileCount == 3 and b.comboNext == nil and b.comboChainCount == 1,
+      "CHASE must consume e.comboNext once and bump comboChainCount to 1")
+
+    -- Outcrop stagger cancels any pending combo without follow-up
+    resetCluster(); clearOutcrops(w, b, combat)
+    b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.x, b.y = 0, 0; b.facing = 1; b.angle = 0; M.seedBodyBehindHead(b, 20)
+    b.outcrops = { { id = 949999, x = 58, y = 0, radius = 28, life = 900, maxLife = 900, eruptTimer = 0, eruptMaxTimer = 14, hitsTaken = 0, maxHits = 2, isPhase2 = false, seed = 1.0, dead = false } }
+    b.actionState = "SERPENT_COIL_DASH"; b.actionTimer = 30; b.maxActionTimer = 38
+    b.coilDashAngle = 0; b.coilPassesLeft = 1; b.comboNext = "ACID_BILE_BARRAGE"; b.comboChainCount = 0
+    p.x, p.y = 320, 0
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(b.actionState == "STAGGERED_EXPOSED" and b.actionTimer == 135 and b.comboNext == nil and b.comboChainCount == 0,
+      "Outcrop stagger must cancel pending combo")
+
+    -- P2 transition aborts pending combo
+    resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.cinematicCompletedPhase = 2; b.hp = floor(b.maxHp * 0.45)
+    b.actionState = "CHASE"; b.comboNext = "DUNE_LEAP"; b.comboChainCount = 0
+    stepFrames(1)
+    assert(b.phase == 2 and b.comboNext == nil and b.comboChainCount == 0, "P2 transition must abort pending combo")
+
+    -- Live combo telemetry check: verify F1 fast_bile fires all 3 globs cleanly
+    resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.comboNext = "ACID_BILE_BARRAGE"; b.comboMode = "fast_bile"; b.comboChainCount = 0
+    w.bossProjectiles = {}; p.x, p.y = 220, 0
+    assert(tryTriggerCombo(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil) == true)
+    stepFrames(44)
+    local bGlobs = 0
+    for i = 1, #w.bossProjectiles do if w.bossProjectiles[i].type == "BILE_LOB" then bGlobs = bGlobs + 1 end end
+    assert(bGlobs == 3 and b.actionState == "RECOVERY" and b.comboChainCount == 0,
+      string.format("fast_bile combo must fire 3 globs and recover (globs=%d st=%s cc=%s)", bGlobs, tostring(b.actionState), tostring(b.comboChainCount)))
+
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 
