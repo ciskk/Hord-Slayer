@@ -237,10 +237,10 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     cam.cinematic.returnOffsetX = 0
     cam.cinematic.returnOffsetY = 0
     local isPortrait = cam.viewH > cam.viewW
-    cam.setZoom(cam.baseZoom * (isPortrait and 0.90 or 1.00))
+    cam.setZoom(cam.baseZoom * (isPortrait and 0.84 or 1.00))
     local b = world and world.currentBoss
-    local fx = (player and player.x or 0) * 0.42 + (b and b.x or 0) * 0.58 + (isPortrait and 28 or 48)
-    local fy = (player and player.y or 0) * 0.45 + (b and b.y or 0) * 0.55 - 12
+    local fx = (player and player.x or 0) * 0.34 + (b and b.x or 0) * 0.66 + (isPortrait and 68 or 64)
+    local fy = (player and player.y or 0) * 0.42 + (b and b.y or 0) * 0.58 - 8
     cam.followTarget(fx, fy)
     return
   end
@@ -278,10 +278,10 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
         local segs = boss.segments
         if segs and segs[1] and segs[8] then
           focusX = (segs[1].x + segs[8].x) * 0.5
-          focusY = (segs[1].y + segs[8].y) * 0.5
+          focusY = (segs[1].y + segs[8].y) * 0.5 - (segs[1].z or 0) * 0.28
         end
         local isPortrait = cam.viewH > cam.viewW
-        targetZoom = cam.baseZoom * ((isPortrait and 1.04 or 1.12) + 0.06 * math_sin(math_min(1.0, prog * 1.2) * math.pi * 0.5))
+        targetZoom = cam.baseZoom * ((isPortrait and 0.94 or 1.12) + 0.06 * math_sin(math_min(1.0, prog * 1.2) * math.pi * 0.5))
       else
         targetZoom = cam.baseZoom * (1.40 + 0.35 * math_sin(math_min(1.0, prog * 1.25) * math.pi * 0.5))
       end

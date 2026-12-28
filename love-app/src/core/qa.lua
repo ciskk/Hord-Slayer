@@ -1089,24 +1089,39 @@ function qa.setupParityScene(scene, deps)
     p.orbitals = 2
     local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
     local apophisMod = require("src.entities.bosses.apophis")
+    local gcMod = require("src.render.groundCracks")
+    local arMod = require("src.render.bosses.apophisRenderer")
     world.bossMode = true; world.bossIndex = 2
     boss.phase = 2; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.morphProgress = 1.0
     boss.hp = 0; boss.actionState = "DEATH_COLLAPSE"; boss.isTargetable = false; boss.isSubmerged = false
-    boss.deathMaxTimer = 105; boss.deathTimer = 43; boss.deathProgress = 0.59; boss.defeatProgress = 0.59; boss.deathCascadeSeg = 8
+    boss.deathMaxTimer = 120; boss.deathTimer = 49; boss.deathProgress = 0.59; boss.defeatProgress = 0.59; boss.deathCascadeSeg = 10
     boss.x, boss.y, boss.facing = 36, 36, -1
-    boss.jawOpen = 0.56; boss.hoodFlare = 1.08; boss.titleTimer = 0
-    boss.craterA = { x = boss.x, y = boss.y + 22, rx = 74, ry = 30, open = 0.85, targetOpen = 0.85 }
+    boss.jawOpen = 0.42; boss.hoodFlare = 1.02; boss.titleTimer = 0
+    boss.craterA.open = 0; boss.craterA.targetOpen = 0
     boss.craterB.open = 0; boss.craterB.targetOpen = 0
-    apophisMod.seedBodyBehindHead(boss, 14)
+    apophisMod.seedBodyBehindHead(boss, 0)
     for i = 1, 16 do
       local s = boss.segments and boss.segments[i]
-      if s then s.z = math.max(0, (s.z or 0) * 0.4); s.submerged = false end
+      if s then s.z = 0; s.submerged = false end
     end
-    for i = 1, 8 do
+    if boss.segments then arMod.BODY_PARTS.recomputeProjectedChain(boss.segments) end
+    gcMod.clearGroundCraters()
+    if boss.segments then
+      local s2, s8, s14 = boss.segments[2], boss.segments[8], boss.segments[14]
+      if s2 then gcMod.addSandScar(s2.x, s2.y + 10, 96, true, 101) end
+      if s8 then gcMod.addSandScar(s8.x, s8.y + 12, 80, true, 107) end
+      if s14 then gcMod.addSandScar(s14.x, s14.y + 8, 68, true, 113) end
+    end
+    for i = 8, 11 do
       local s = boss.segments and boss.segments[i]
-      if s then combat.addHitParticles(world, s.x, s.y, (i % 2 == 0) and "#44f05c" or "#ddb474", 3) end
+      if s then
+        combat.addHitParticles(world, s.x, s.y, "#efe2c4", 3)
+        combat.addHitParticles(world, s.x, s.y, "#3c2848", 2)
+        combat.addHitParticles(world, s.x, s.y, "#44f05c", 3)
+      end
     end
-    bossHazards.addShockwave(world, { x = 18, y = 44, radius = 92, maxRadius = 290, speed = 0.01, damage = 0, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58 })
+    local s8 = boss.segments and boss.segments[8]
+    bossHazards.addShockwave(world, { x = (s8 and s8.x) or 140, y = (s8 and s8.y) or 36, radius = 118, maxRadius = 290, speed = 0.01, damage = 0, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58 })
     barks.clear(world)
     world.grid:rebuild(world.enemies)
     world.seconds = 212; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 295
@@ -3511,20 +3526,22 @@ function qa.stepParityScript(scene, frame, deps)
       local b = world.currentBoss
       if b then
         local apophisMod = require("src.entities.bosses.apophis")
+        local arMod = require("src.render.bosses.apophisRenderer")
         b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
         b.hp = 0; b.actionState = "DEATH_COLLAPSE"; b.isTargetable = false; b.isSubmerged = false
-        b.deathMaxTimer = 105; b.deathTimer = 43; b.deathProgress = 0.59; b.defeatProgress = 0.59; b.deathCascadeSeg = 8
-        b.x = 36; b.y = 36; b.facing = -1; b.jawOpen = 0.56; b.hoodFlare = 1.08; b.titleTimer = 0
-        b.craterA.x = b.x; b.craterA.y = b.y + 22; b.craterA.rx = 74; b.craterA.ry = 30; b.craterA.open = 0.85; b.craterA.targetOpen = 0.85
+        b.deathMaxTimer = 120; b.deathTimer = 49; b.deathProgress = 0.59; b.defeatProgress = 0.59; b.deathCascadeSeg = 10
+        b.x = 36; b.y = 36; b.facing = -1; b.jawOpen = 0.42; b.hoodFlare = 1.02; b.titleTimer = 0
+        b.craterA.open = 0; b.craterA.targetOpen = 0
         b.craterB.open = 0; b.craterB.targetOpen = 0
-        apophisMod.seedBodyBehindHead(b, 14)
+        apophisMod.seedBodyBehindHead(b, 0)
         for i = 1, 16 do
           local s = b.segments and b.segments[i]
-          if s then s.z = math.max(0, (s.z or 0) * 0.4); s.submerged = false end
+          if s then s.z = 0; s.submerged = false end
         end
+        if b.segments then arMod.BODY_PARTS.recomputeProjectedChain(b.segments) end
       end
       if world.bossShockwaves and world.bossShockwaves[1] then
-        world.bossShockwaves[1].radius = 92
+        world.bossShockwaves[1].radius = 118
       end
     end
   elseif scene == "v1_boss5_apophis_banner" then
@@ -4511,33 +4528,35 @@ do
           drawCellChrome(5, isPortrait and "5. CAT. REPOS" or "5. CAT. REPOS -> LEAP", l1, l2, "tb")
         end
 
-        -- Panels 6, 7, 8: DEATH_COLLAPSE real f=16, f=52, f=94
+        -- Panels 6, 7, 8: DEATH_COLLAPSE real Beat 1 (f=24), Beat 2 (f=68), Beat 3 (f=104)
         do
           local simW, p, boss, simCam = createSimContext("KNIGHT")
           forceReadyCombatState(boss, 30, 15, -1, 2)
+          if boss.craterA then boss.craterA.open = 0; boss.craterA.targetOpen = 0 end
+          if boss.craterB then boss.craterB.open = 0; boss.craterB.targetOpen = 0 end
           p.x, p.y = -145, 70
           boss.hp = 0
 
-          stepSim(simW, p, boss, simCam, 16)
+          stepSim(simW, p, boss, simCam, 25)
           local ix6, iy6 = cellOrigin(6)
-          renderSimIntoCanvas(simW, p, boss, ix6, iy6, innerW, innerH, 35, 10, 0.56, 316, 308,
-            { subTag = "BEAT 1 (f=16)", showHero = true })
-          local l1_6, l2_6 = formatTelemetry(boss, "f16", nil)
-          drawCellChrome(6, isPortrait and "6. MORTE f=16" or "6. DEATH_COLLAPSE f=16", l1_6, l2_6, nil)
+          renderSimIntoCanvas(simW, p, boss, ix6, iy6, innerW, innerH, 62, 4, 0.52, 316, 308,
+            { subTag = "BEAT 1 (f=24)", showHero = true })
+          local l1_6, l2_6 = formatTelemetry(boss, "f24", nil)
+          drawCellChrome(6, isPortrait and "6. MORTE B1" or "6. DEATH_COLLAPSE B1", l1_6, l2_6, nil)
+
+          stepSim(simW, p, boss, simCam, 44)
+          local ix7, iy7 = cellOrigin(7)
+          renderSimIntoCanvas(simW, p, boss, ix7, iy7, innerW, innerH, 62, 4, 0.52, 316, 308,
+            { subTag = "BEAT 2 (f=68)", showHero = true })
+          local l1_7, l2_7 = formatTelemetry(boss, "f68", nil)
+          drawCellChrome(7, isPortrait and "7. MORTE B2" or "7. DEATH_COLLAPSE B2", l1_7, l2_7, nil)
 
           stepSim(simW, p, boss, simCam, 36)
-          local ix7, iy7 = cellOrigin(7)
-          renderSimIntoCanvas(simW, p, boss, ix7, iy7, innerW, innerH, 35, 10, 0.56, 316, 308,
-            { subTag = "BEAT 2 (f=52)", showHero = true })
-          local l1_7, l2_7 = formatTelemetry(boss, "f52", nil)
-          drawCellChrome(7, isPortrait and "7. MORTE f=52" or "7. DEATH_COLLAPSE f=52", l1_7, l2_7, nil)
-
-          stepSim(simW, p, boss, simCam, 42)
           local ix8, iy8 = cellOrigin(8)
-          renderSimIntoCanvas(simW, p, boss, ix8, iy8, innerW, innerH, 35, 10, 0.56, 316, 308,
-            { subTag = "BEAT 3 (f=94)", showHero = true })
-          local l1_8, l2_8 = formatTelemetry(boss, "f94", nil)
-          drawCellChrome(8, isPortrait and "8. MORTE f=94" or "8. DEATH_COLLAPSE f=94", l1_8, l2_8, nil)
+          renderSimIntoCanvas(simW, p, boss, ix8, iy8, innerW, innerH, 62, 4, 0.52, 316, 308,
+            { subTag = "BEAT 3 (f=104)", showHero = true })
+          local l1_8, l2_8 = formatTelemetry(boss, "f104", nil)
+          drawCellChrome(8, isPortrait and "8. MORTE B3" or "8. DEATH_COLLAPSE B3", l1_8, l2_8, nil)
         end
       end
     end, debug.traceback)

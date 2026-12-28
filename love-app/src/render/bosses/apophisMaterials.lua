@@ -9,6 +9,8 @@ local M = {}
 
 local max = math.max
 local min = math.min
+local sin = math.sin
+local PI = math.pi
 
 -- ============================================================================
 -- 1. Anatomy & Geometry Constants (16-segment colossal sand leviathan)
@@ -92,6 +94,26 @@ M.ECDISE_SHARDS = {
   { seg = 12, side =  1, ang = -1.10, dist = 60, len = 13, w = 4.8, rot =  1.9, vy = -28 },
   { seg = 13, side = -1, ang = -2.35, dist = 56, len = 12, w = 4.6, rot = -2.2, vy = -24 },
   { seg = 14, side =  1, ang = -0.68, dist = 52, len = 11, w = 4.4, rot =  1.7, vy = -18 },
+}
+
+-- Deterministic DEATH_COLLAPSE ballistic carapace/bone splinters (one per segment 1..16)
+M.DEATH_SHARDS = {
+  { seg = 1,  side = -1, ang = -2.52, dist = 84, len = 19, w = 7.4, rot = -2.6, vy = -32, isBone = false },
+  { seg = 2,  side =  1, ang = -0.48, dist = 86, len = 18, w = 7.2, rot =  2.4, vy = -30, isBone = false },
+  { seg = 3,  side = -1, ang = -2.86, dist = 78, len = 17, w = 6.6, rot = -2.2, vy = -28, isBone = true  },
+  { seg = 4,  side =  1, ang = -0.22, dist = 82, len = 18, w = 7.0, rot =  2.7, vy = -29, isBone = false },
+  { seg = 5,  side = -1, ang =  2.78, dist = 74, len = 16, w = 6.4, rot = -1.9, vy = -26, isBone = false },
+  { seg = 6,  side =  1, ang =  0.38, dist = 76, len = 16, w = 6.2, rot =  2.1, vy = -27, isBone = true  },
+  { seg = 7,  side = -1, ang = -2.14, dist = 72, len = 15, w = 6.0, rot = -2.5, vy = -31, isBone = false },
+  { seg = 8,  side =  1, ang = -0.88, dist = 68, len = 15, w = 5.8, rot =  2.0, vy = -25, isBone = false },
+  { seg = 9,  side = -1, ang =  2.54, dist = 66, len = 14, w = 5.6, rot = -1.8, vy = -24, isBone = true  },
+  { seg = 10, side =  1, ang =  0.26, dist = 64, len = 14, w = 5.5, rot =  2.3, vy = -26, isBone = false },
+  { seg = 11, side = -1, ang = -2.68, dist = 60, len = 13, w = 5.2, rot = -2.1, vy = -23, isBone = false },
+  { seg = 12, side =  1, ang = -0.62, dist = 58, len = 13, w = 5.0, rot =  1.9, vy = -25, isBone = true  },
+  { seg = 13, side = -1, ang =  2.92, dist = 54, len = 12, w = 4.9, rot = -1.7, vy = -22, isBone = false },
+  { seg = 14, side =  1, ang =  0.54, dist = 52, len = 12, w = 4.8, rot =  2.0, vy = -21, isBone = false },
+  { seg = 15, side = -1, ang = -2.28, dist = 48, len = 11, w = 4.6, rot = -2.4, vy = -22, isBone = true  },
+  { seg = 16, side =  1, ang = -0.96, dist = 46, len = 11, w = 4.5, rot =  1.8, vy = -20, isBone = false },
 }
 
 -- Asymmetric organic sandstone slabs clustered around crater edges (not evenly spaced dice!)
@@ -213,6 +235,15 @@ M.PALS = {
     crackCore = "#fff8d6",
     star      = "#ffd66b",
   },
+  -- Ossified / fossil collapse palette (DEATH_COLLAPSE)
+  death = {
+    ashFill  = "#7d6f62",
+    boneWash = "#dfd1b5",
+    charInk  = "#140b08",
+    sandVeil = "#d9b578",
+    sandLit  = "#f0d5a0",
+    sandDark = "#6e4724",
+  },
   -- Arena-matched SANDWORM crater & seismic crest colors
   sand = {
     pitDeep   = "#0a0503",
@@ -309,6 +340,12 @@ M.GRADS = {
     { 0.65, "rgba(74, 42, 18, 0.22)" },
     { 1.00, "rgba(0, 0, 0, 0)" },
   })),
+  sandBurialVeil = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(218, 182, 122, 0.44)" },
+    { 0.48, "rgba(189, 141, 79, 0.24)" },
+    { 0.80, "rgba(154, 108, 56, 0.08)" },
+    { 1.00, "rgba(154, 108, 56, 0)" },
+  })),
 }
 
 -- ============================================================================
@@ -353,9 +390,27 @@ end
 
 function M.getSegDeath(dp, i)
   if dp <= 0.38 then return 0 end
-  local cP = clamp01((dp - 0.38) / 0.43)
-  local segStart = ((i - 1) / M.SEG_COUNT) * 0.78
-  return clamp01((cP - segStart) / 0.22)
+  local cP = clamp01((dp - 0.38) / 0.34)
+  local segStart = ((i - 1) / M.SEG_COUNT) * 0.76
+  return clamp01((cP - segStart) / 0.24)
+end
+
+function M.getDeathBodyAlpha(dp)
+  if dp <= 0.72 then return 1.0 end
+  return 1.0 - smoothstep((dp - 0.72) / 0.28)
+end
+
+function M.getDeathAgonyGlow(dp, i)
+  if dp <= 0.01 or dp >= 0.72 then return 0 end
+  if dp <= 0.30 then
+    local b1 = dp / 0.30
+    local segU = (i - 1) / (M.SEG_COUNT - 1)
+    return clamp01((b1 * 1.35 - segU * 0.75) / 0.45)
+  end
+  local sd = M.getSegDeath(dp, i)
+  if sd <= 0.01 then return 0.75 * (1.0 - clamp01((dp - 0.30) / 0.14)) end
+  if sd < 0.85 then return sin((sd / 0.85) * PI) end
+  return 0
 end
 
 M.clamp01 = clamp01

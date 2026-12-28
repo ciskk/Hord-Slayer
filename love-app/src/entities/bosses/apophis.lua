@@ -1,6 +1,6 @@
 -- Boss 5: Apófis, o Devorador das Dunas (Phase 4B)
 -- Complete FSM, 16-segment cohesive physics chain, 4-act SPAWN_INTRO (360f), <50% Ecdise transition,
--- DEATH_COLLAPSE (105f cascade), Kael Phantom Veil stealth respect, deduplicated bodyHitNodes, and all 7 attacks:
+-- DEATH_COLLAPSE (120f 3-beat physical collapse + fossil burial), Kael Phantom Veil stealth respect, deduplicated bodyHitNodes, and all 7 attacks:
 --   1. AMBUSH_BREACH (burrow dive -> seismic chase -> boiling sand lock -> vertical ambush; P2 chain + stagger)
 --   2. DUNE_LEAP (parabolic leap zMax=140 with dual stencil craters; P2 spills 3 bile puddles + double wave)
 --   3. SERPENT_COIL_DASH (2x S-curve sweeping passes targetable @ 45% mitigation; P2 3x faster passes)
@@ -1224,10 +1224,15 @@ function M.init(e, world)
   e.lastSeenPlayerX = ex
   e.lastSeenPlayerY = ey
   e.deathTimer = 0
-  e.deathMaxTimer = 105
+  e.deathMaxTimer = 120
   e.deathProgress = 0
   e.defeatProgress = 0
   e.deathCascadeSeg = 0
+  e.deathBeat1Flashes = 0
+  e.deathSlamCount = 0
+  e._deathFallStarted = false
+  e._deathVelZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  e._deathLanded = { false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false }
   e.deathDustAcc = 0
   e.sensoryPulse = 0
   e.hoodFlare = 1.0
@@ -1342,125 +1347,233 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
   if (e.hitFlash or 0) > 0 then e.hitFlash = max(0, e.hitFlash - dt60) end
 
-  -- 0. DEATH_COLLAPSE (105f 3-beat choreography: 0-40f convulsion -> 40-85f head-to-tail cascade -> 85-105f silent crater close)
+  -- 0. DEATH_COLLAPSE (120f 3-beat choreography: 0-36f reared agony -> 36-86f physical slam + cascade -> 86-120f fossil sinking)
   if (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
     local wasSub = (e.isSubmerged == true)
       or e.actionState == "BURROW_CHASE" or e.actionState == "BREACH_WINDUP"
       or e.actionState == "CATACLYSM_BREACH_WINDUP" or e.actionState == "CATACLYSM_BURROW_REPOSITION"
+    local isP2 = (e.phase == 2 or (e.morphProgress or 0) >= 0.5)
     e.hp = 0
     e.actionState = "DEATH_COLLAPSE"
-    e.deathMaxTimer = 105
-    e.deathTimer = 105
+    e.deathMaxTimer = 120
+    e.deathTimer = 120
     e.deathProgress = 0
     e.defeatProgress = 0
     e.deathCascadeSeg = 0
+    e.deathBeat1Flashes = 0
+    e.deathSlamCount = 0
+    e._deathFallStarted = false
     e.deathDustAcc = 0
-    e.hoodFlare = 1.20
+    e.hoodFlare = 1.25
+    e.jawOpen = 0.85
+    e.sensoryPulse = 0.5
     e.isTargetable = false
     e.isSubmerged = false
     e.isExposed = false
     e.damageMitigation = 0
     e.damageTakenMult = 1.0
-    if e.craterA then
-      e.craterA.x = e.x; e.craterA.y = e.y + 22; e.craterA.rx = 74; e.craterA.ry = 30
-      e.craterA.open = 0.55; e.craterA.targetOpen = 1.0
+    if not e._deathVelZ then e._deathVelZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 } end
+    if not e._deathLanded then e._deathLanded = { false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false } end
+    for i = 1, SEG_COUNT do
+      e._deathVelZ[i] = 0
+      e._deathLanded[i] = false
     end
-    if e.craterB then e.craterB.open = 0; e.craterB.targetOpen = 0 end
+    -- Do NOT open a displaced crater under the neck; smoothly close any already open craters.
+    if e.craterA then e.craterA.targetOpen = 0 end
+    if e.craterB then e.craterB.targetOpen = 0 end
     M.cleanupEntities(world, e, combat)
     if wasSub then M.seedBodyBehindHead(e, 38) end
     if audioMod and audioMod.play then
       audioMod.play("shatter", 0.96, { pitch = 0.72 })
-      audioMod.play("worm_breach_roar", 0.88, { pitch = 0.70 })
+      audioMod.play("worm_breach_roar", 0.88, { pitch = 0.68 })
     end
-    if cam and cam.triggerShake then cam.triggerShake(18) end
+    if cam and cam.triggerShake then cam.triggerShake(16) end
     if combat and combat.addHitParticles then
-      combat.addHitParticles(world, e.x, e.y, "#efe2c4", 16)
-      combat.addHitParticles(world, e.x, e.y, "#44f05c", 12)
+      combat.addHitParticles(world, e.x, e.y, "#efe2c4", 14)
+      combat.addHitParticles(world, e.x, e.y, isP2 and "#44f05c" or "#ffcf66", 12)
     end
-    emitLightFlash(e.x, e.y, 260, 0.96, 0.82, 0.42, 0.78, 22)
+    emitLightFlash(e.x, e.y, 260, isP2 and 0.30 or 0.96, isP2 and 0.96 or 0.82, 0.42, 0.78, 22)
     return
   elseif e.actionState == "DEATH_COLLAPSE" then
-    e.deathTimer = max(0, (e.deathTimer or 105) - dt60)
-    local maxT = max(1, e.deathMaxTimer or 105)
+    e.deathTimer = max(0, (e.deathTimer or 120) - dt60)
+    local maxT = max(1, e.deathMaxTimer or 120)
     local elapsed = maxT - e.deathTimer
     local p = clamp01(elapsed / maxT)
     e.deathProgress = p
     e.defeatProgress = p
+    local isP2 = (e.phase == 2 or (e.morphProgress or 0) >= 0.5)
+    if e.craterA then e.craterA.targetOpen = 0 end
+    if e.craterB then e.craterB.targetOpen = 0 end
     updateCraters(e, dt60)
     local segs = e.segments
+    if not e._deathVelZ then e._deathVelZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 } end
+    if not e._deathLanded then e._deathLanded = { false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false } end
+    local velZ = e._deathVelZ
+    local landed = e._deathLanded
 
-    if elapsed <= 40 then
-      -- Beat 1 (0..40f): reared convulsion with trembling cobra hood
-      if e.craterA then e.craterA.targetOpen = 1.0 end
-      e.hoodFlare = 1.18 + sin(fc * 1.5) * 0.08
-      e.jawOpen = 0.85 + sin(fc * 1.1) * 0.14
+    if elapsed <= 36 then
+      -- Beat 1 (0..36f): reared agony with glowing spine fissures & 3 discharges
+      local b1 = clamp01(elapsed / 36)
+      local rise = smoothstep(min(1.0, elapsed / 22))
+      e.jawOpen = lerp(0.85, 1.0, smoothstep(b1 * 1.4))
+      e.hoodFlare = 1.25 + sin(fc * 1.4) * 0.04
+      e.sensoryPulse = clamp01(0.45 + 0.55 * b1)
       if segs then
         for i = 1, SEG_COUNT do
           local s = segs[i]
           if s then
+            local targetZ = 0
             if i <= 6 then
-              local targetZ = lerp(64, 14, (i - 1) / 5)
-              s.z = lerp(s.z or 0, targetZ, min(1.0, 0.16 * dt60))
-            else
-              s.z = lerp(s.z or 0, 0, min(1.0, 0.12 * dt60))
+              targetZ = lerp(92, 18, ((i - 1) / 5) ^ 0.88) * (0.45 + 0.55 * rise)
+            elseif i <= 9 then
+              targetZ = lerp(12, 0, (i - 6) / 3)
             end
-            s.x = s.x + sin(fc * 1.35 + i * 0.9) * (1.8 * (1 - (i - 1) / SEG_COUNT)) * dt60
+            s.z = lerp(s.z or 0, targetZ, min(1.0, 0.18 * dt60))
+            s.x = s.x + sin(fc * 1.65 + i * 0.95) * (1.45 * (1 - (i - 1) / SEG_COUNT)) * dt60
             s.submerged = false
           end
+          velZ[i] = 0
+          landed[i] = false
         end
         renderer.BODY_PARTS.recomputeProjectedChain(segs)
+        for i = 1, SEG_COUNT do
+          local s = segs[i]
+          if s then s.angle = atan2(s.ty, s.tx) end
+        end
       end
-      if floor(elapsed) % 6 == 0 and cam and cam.triggerShake then cam.triggerShake(2.2) end
-    elseif elapsed <= 85 then
-      -- Beat 2 (40..85f): head-to-tail collapse cascade (~1 segment every ~2.8f)
-      local cascadeP = clamp01((elapsed - 40) / 45)
-      e.hoodFlare = lerp(1.16, 0.92, cascadeP)
-      e.jawOpen = lerp(0.82, 0.25, cascadeP)
+      local flashes = e.deathBeat1Flashes or 0
+      if (flashes < 1 and elapsed >= 8) or (flashes < 2 and elapsed >= 20) or (flashes < 3 and elapsed >= 32) then
+        flashes = flashes + 1
+        e.deathBeat1Flashes = flashes
+        local nodeIdx = (flashes == 1) and 1 or ((flashes == 2) and 6 or 11)
+        local ns = segs and segs[nodeIdx]
+        local fx, fy = (ns and ns.x) or e.x, (ns and (ns.y - (ns.z or 0) * 0.6)) or e.y
+        if isP2 then
+          emitLightFlash(fx, fy, 220, 0.28, 0.96, 0.44, 0.86, 14)
+        else
+          emitLightFlash(fx, fy, 220, 1.0, 0.82, 0.36, 0.86, 14)
+        end
+        if combat and combat.addHitParticles and (not world.particles or #world.particles < 180) then
+          combat.addHitParticles(world, fx, fy, isP2 and "#44f05c" or "#ffcf66", 7)
+        end
+        if cam and cam.triggerShake then cam.triggerShake(3.2) end
+        if audioMod and audioMod.play then
+          audioMod.play("charge", 0.55, { pitch = 0.85 + flashes * 0.14 })
+        end
+      end
+    elseif elapsed <= 86 then
+      -- Beat 2 (36..86f): physical gravity collapse + damped bounce + head-to-tail cascade detonation
+      local b2 = clamp01((elapsed - 36) / 50)
+      if not e._deathFallStarted then
+        e._deathFallStarted = true
+        if segs then
+          for i = 1, SEG_COUNT do
+            local s = segs[i]
+            velZ[i] = (s and (s.z or 0) > 16) and -3.8 or -1.2
+          end
+        end
+      end
+      e.hoodFlare = lerp(1.25, 0.92, b2)
+      e.jawOpen = lerp(1.0, 0.28, smoothstep(b2))
+      e.sensoryPulse = max(0, 1.0 - b2 * 1.4)
       if segs then
         for i = 1, SEG_COUNT do
           local s = segs[i]
           if s then
-            s.z = lerp(s.z or 0, 0, min(1.0, 0.18 * dt60))
+            if (s.z or 0) > 0.05 or velZ[i] > 0.1 or not landed[i] then
+              velZ[i] = velZ[i] - 0.45 * dt60
+              s.z = (s.z or 0) + velZ[i] * dt60
+              if s.z <= 0 then
+                s.z = 0
+                if not landed[i] then
+                  landed[i] = true
+                  if i == 1 or (i == 4 and velZ[i] < -2.4) then
+                    e.deathSlamCount = (e.deathSlamCount or 0) + 1
+                    if audioMod and audioMod.play then
+                      audioMod.play("altar_stone_thud", (i == 1) and 0.92 or 0.65, { pitch = (i == 1) and 0.64 or 0.74 })
+                    end
+                    if cam and cam.triggerShake then cam.triggerShake((i == 1) and 11.5 or 6.0) end
+                    if combat and combat.addHitParticles and (not world.particles or #world.particles < 180) then
+                      combat.addHitParticles(world, s.x, s.y, "#e8c588", 8)
+                    end
+                    if i == 1 and groundCracks and groundCracks.addSandScar then
+                      groundCracks.addSandScar(s.x, s.y + 6, 92, isP2, fc + i * 7)
+                    end
+                  end
+                end
+                if velZ[i] < -2.4 then
+                  velZ[i] = -velZ[i] * 0.26
+                else
+                  velZ[i] = 0
+                end
+              end
+            end
             s.submerged = false
           end
         end
-        renderer.BODY_PARTS.recomputeProjectedChain(segs)
-        local targetSeg = min(SEG_COUNT, floor(cascadeP * (SEG_COUNT - 1)) + 1)
-        local prevSeg = e.deathCascadeSeg or 0
-        if targetSeg > prevSeg then
-          for si = prevSeg + 1, targetSeg do
-            local s = segs[si]
-            if s and combat and combat.addHitParticles then
-              combat.addHitParticles(world, s.x, s.y, "#efe2c4", 5)
-              combat.addHitParticles(world, s.x, s.y, "#82643d", 4)
-              combat.addHitParticles(world, s.x, s.y, (e.phase == 2) and "#44f05c" or "#ddb474", 4)
+        if elapsed >= 46 then
+          local cascadeP = clamp01((elapsed - 46) / 40)
+          local targetSeg = min(SEG_COUNT, floor(cascadeP * (SEG_COUNT - 1)) + 1)
+          local prevSeg = e.deathCascadeSeg or 0
+          if targetSeg > prevSeg then
+            for si = prevSeg + 1, targetSeg do
+              local s = segs[si]
+              if s then
+                if combat and combat.addHitParticles and (not world.particles or #world.particles < 180) then
+                  combat.addHitParticles(world, s.x, s.y, "#efe2c4", 5)
+                  combat.addHitParticles(world, s.x, s.y, isP2 and "#3c2848" or "#b88746", 4)
+                  combat.addHitParticles(world, s.x, s.y, isP2 and "#44f05c" or "#ffcf66", 4)
+                end
+                if groundCracks and groundCracks.addSandScar then
+                  if si == 1 and (e.deathSlamCount or 0) == 0 then
+                    groundCracks.addSandScar(s.x, s.y + 6, 92, isP2, fc + 7)
+                  elseif si == 7 then
+                    groundCracks.addSandScar(s.x, s.y + 6, 76, isP2, fc + 49)
+                  elseif si == 13 then
+                    groundCracks.addSandScar(s.x, s.y + 6, 62, isP2, fc + 91)
+                  end
+                end
+              end
+              if si == 1 and audioMod and audioMod.play then
+                audioMod.play("shatter", 0.85, { pitch = 0.78 })
+              end
+              if si % 4 == 1 then
+                if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.68, { pitch = 0.72 + si * 0.02 }) end
+                if cam and cam.triggerShake then cam.triggerShake(5.5) end
+              end
             end
-            if si % 4 == 1 then
-              if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.68, { pitch = 0.72 + si * 0.02 }) end
-              if cam and cam.triggerShake then cam.triggerShake(6.0) end
-            end
+            e.deathCascadeSeg = targetSeg
           end
-          e.deathCascadeSeg = targetSeg
+        end
+        renderer.BODY_PARTS.recomputeProjectedChain(segs)
+        for i = 1, SEG_COUNT do
+          local s = segs[i]
+          if s then s.angle = atan2(s.ty, s.tx) end
         end
       end
     else
-      -- Beat 3 (85..105f): silent crater closure + fine settling sand dust
+      -- Beat 3 (86..120f): silent fossil burial sinking beneath desert sand
+      local b3 = clamp01((elapsed - 86) / 34)
       e.deathCascadeSeg = SEG_COUNT
+      e.jawOpen = lerp(0.28, 0.14, b3)
+      e.hoodFlare = lerp(0.92, 0.85, b3)
+      e.sensoryPulse = 0
+      local sinkZ = -16.0 * smoothstep(b3)
       if segs then
         for i = 1, SEG_COUNT do
           local s = segs[i]
-          if s then s.z = lerp(s.z or 0, 0, min(1.0, 0.22 * dt60)); s.submerged = false end
+          if s then s.z = sinkZ; s.submerged = false end
         end
         renderer.BODY_PARTS.recomputeProjectedChain(segs)
       end
-      if e.craterA then
-        e.craterA.targetOpen = 0.0
-        e.craterA.open = max(0, 1.0 - (elapsed - 85) / 20)
-        e.deathDustAcc = (e.deathDustAcc or 0) + dt60
-        if e.deathDustAcc >= 4 then
-          e.deathDustAcc = e.deathDustAcc - 4
-          if combat and combat.addHitParticles then
-            combat.addHitParticles(world, e.craterA.x, e.craterA.y, "#e8c588", 2)
+      e.deathDustAcc = (e.deathDustAcc or 0) + dt60
+      if e.deathDustAcc >= 3 then
+        e.deathDustAcc = e.deathDustAcc - 3
+        if segs and combat and combat.addHitParticles and (not world.particles or #world.particles < 160) then
+          local dIdx = 1 + (floor(elapsed) % SEG_COUNT)
+          local ds = segs[dIdx]
+          if ds then
+            combat.addHitParticles(world, ds.x, ds.y, (dIdx % 2 == 0) and "#e8c588" or "#efe2c4", 2)
           end
         end
       end
@@ -1475,7 +1588,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, {
           x = e.x, y = e.y, radius = 24, maxRadius = 290, speed = 8.5,
-          damage = 0, knockback = 0, color = (e.phase == 2) and "#44f05c" or "#e8c588", aspectY = 0.58,
+          damage = 0, knockback = 0, color = isP2 and "#44f05c" or "#e8c588", aspectY = 0.58,
         })
       end
       if cam and cam.triggerShake then cam.triggerShake(14) end
@@ -4084,11 +4197,15 @@ function M.runUnitTest()
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 
-  -- 12. Phase 4B: DEATH_COLLAPSE (105f) + cleanupBoss5Entities + chest spawn via waves.update
+  -- 12. Phase 4B: DEATH_COLLAPSE (120f physical collapse + fossil burial) + cleanupBoss5Entities + chest spawn via waves.update
+  groundCracks.clearGroundCraters()
   local savedNodes = {}
   for i = 1, #b.bodyHitNodes do savedNodes[i] = b.bodyHitNodes[i] end
   b.quicksandMaw = { active = true, x = 0, y = 0, radius = 250 }
   b.desertCataclysm = { active = true, cx = 0, cy = 0, radius = 400 }
+  b.craterA.open = 0.45; b.craterA.targetOpen = 1.0
+  b.craterB.open = 0.0; b.craterB.targetOpen = 0.0
+  local prevCraterX, prevCraterY = b.craterA.x, b.craterA.y
   bossHazards.addTelegraph(w, { type = "SAND_BOIL_BREACH", x = 0, y = 0, radius = 86, timer = 30, maxTimer = 46, boss = b })
   local mockBrood = { id = 888888, baseType = "STALKER", type = "STALKER", x = 90, y = 0, hp = 120, maxHp = 120, radius = 14, isApophisBrood = true, dead = false }
   w.enemies[#w.enemies + 1] = mockBrood
@@ -4100,6 +4217,9 @@ function M.runUnitTest()
   local mockWorldMod = { ENEMIES = { enemies = {}, miniBosses = {} }, SQUADS = {} }
   enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam)
   assert(b.actionState == "DEATH_COLLAPSE" and b.isTargetable == false and b.dead == false, "Must enter DEATH_COLLAPSE on next tick")
+  assert(b.deathMaxTimer == 120, "DEATH_COLLAPSE must use 120f duration")
+  assert(b.craterA.targetOpen == 0 and b.craterB.targetOpen == 0 and b.craterA.x == prevCraterX and b.craterA.y == prevCraterY,
+    "DEATH_COLLAPSE must close craters instead of opening/moving a displaced one")
   assert(b.quicksandMaw == nil and b.desertCataclysm == nil, "DEATH_COLLAPSE must clear quicksandMaw and desertCataclysm")
   assert(mockBrood.dead == true, "DEATH_COLLAPSE must kill Apophis brood")
   for i = 1, #savedNodes do
@@ -4109,21 +4229,34 @@ function M.runUnitTest()
   local stillInWorld = false
   for i = 1, #w.enemies do if w.enemies[i] == b then stillInWorld = true end end
   assert(stillInWorld, "Apophis must stay in world.enemies during DEATH_COLLAPSE")
-  -- Beat 1 (0..40f): reared convulsion, no cascade yet, crater open
-  for _ = 1, 20 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
-  assert(b.dead == false and (b.deathCascadeSeg or 0) == 0 and b.craterA.open > 0.3 and (b.hoodFlare or 0) > 1.05,
-    "DEATH_COLLAPSE Beat 1 must convulse reared with open crater and flared hood")
-  -- Beat 2 (40..85f): head-to-tail cascade (~1 seg every ~2.8f)
-  for _ = 1, 45 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
-  assert(b.dead == false and b.deathCascadeSeg >= 6 and b.deathCascadeSeg <= 15,
-    "DEATH_COLLAPSE Beat 2 must cascade segments head-to-tail (got " .. tostring(b.deathCascadeSeg) .. ")")
-  -- Beat 3 (85..105f): silent crater closure
-  for _ = 1, 30 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
-  assert(b.dead == false and b.deathCascadeSeg == 16 and b.craterA.targetOpen == 0 and b.craterA.open < 0.75,
-    "DEATH_COLLAPSE Beat 3 must close crater after cascade (open=" .. tostring(b.craterA.open) .. ")")
-  -- Final completion at 105f
-  for _ = 1, 15 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
-  assert(b.dead == true and b.actionState == "DEAD", "Apophis must finish DEATH_COLLAPSE at 105f")
+  -- Beat 1 (0..36f): reared agony (z->92), full jaw, flared hood, 2+ discharges, crater closing
+  for _ = 1, 26 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
+  assert(b.dead == false and (b.deathCascadeSeg or 0) == 0 and (b.segments[1].z or 0) >= 72
+    and (b.jawOpen or 0) >= 0.95 and (b.hoodFlare or 0) >= 1.18 and (b.deathBeat1Flashes or 0) >= 2
+    and b.craterA.open < 0.20 and b.craterA.targetOpen == 0,
+    "DEATH_COLLAPSE Beat 1 invalid (z=" .. tostring(b.segments[1].z) .. " jaw=" .. tostring(b.jawOpen)
+    .. " flare=" .. tostring(b.hoodFlare) .. " flashes=" .. tostring(b.deathBeat1Flashes)
+    .. " craterA=" .. tostring(b.craterA.open) .. ")")
+  -- Beat 2 (36..86f): gravity slam onto sand + cascade detonation + scars + all segments surfaced
+  for _ = 1, 44 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
+  for i = 1, SEG_COUNT do
+    assert(b.segments[i].submerged == false, "DEATH_COLLAPSE Beat 2 seg " .. i .. " must stay surfaced")
+  end
+  assert(b.dead == false and (b.segments[1].z or 0) <= 2.0 and (b.deathSlamCount or 0) >= 1
+    and b.deathCascadeSeg >= 7 and b.deathCascadeSeg <= 15 and groundCracks.getActiveSandScarCount() >= 1
+    and b.craterA.open == 0,
+    "DEATH_COLLAPSE Beat 2 invalid (z=" .. tostring(b.segments[1].z) .. " slams=" .. tostring(b.deathSlamCount)
+    .. " seg=" .. tostring(b.deathCascadeSeg) .. " scars=" .. tostring(groundCracks.getActiveSandScarCount())
+    .. " craterA=" .. tostring(b.craterA.open) .. ")")
+  -- Beat 3 (86..120f): silent fossil burial sinking + uniform body alpha fade
+  for _ = 1, 34 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
+  local b3Alpha = mats.getDeathBodyAlpha(b.deathProgress)
+  assert(b.dead == false and b.deathCascadeSeg == 16 and (b.segments[1].z or 0) < -3.0
+    and b3Alpha > 0.1 and b3Alpha < 0.8,
+    "DEATH_COLLAPSE Beat 3 invalid (z=" .. tostring(b.segments[1].z) .. " alpha=" .. tostring(b3Alpha) .. ")")
+  -- Final completion at 120f
+  for _ = 1, 16 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam) end
+  assert(b.dead == true and b.actionState == "DEAD", "Apophis must finish DEATH_COLLAPSE at 120f")
   assert(#w.enemies == 0, "world.enemies must be empty after Apophis death (got " .. tostring(#w.enemies) .. ")")
   assert(w.bossesDefeatedThisRun[5] == true, "bossesDefeatedThisRun[5] must be recorded")
   waves.update(w, mockWorldMod, spawner, p, 1.0, nil, mockCam)

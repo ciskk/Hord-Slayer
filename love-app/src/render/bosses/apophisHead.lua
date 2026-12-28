@@ -17,6 +17,7 @@ local TAU = PI * 2
 local P1 = mats.PALS.p1
 local P2 = mats.PALS.p2
 local PSTAG = mats.PALS.stagger
+local PDEATH = mats.PALS.death
 local GRADS = mats.GRADS
 
 local POLY_QUAD  = mats.POLY.QUAD
@@ -232,7 +233,7 @@ local function drawPhase1Tusk(r, tk, op, split, fc, hitFlash, detail)
   vg.pop()
 end
 
-function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, detail)
+function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, detail, headDeath, headAgony)
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   if p1A <= 0.02 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
@@ -375,6 +376,25 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
         vg.setStrokeColor(PSTAG.crack, 0.98);     vg.setLineWidth(1.6);  vg.stroke()
         vg.setStrokeColor(PSTAG.crackCore, 0.94); vg.setLineWidth(0.8);  vg.stroke()
       end
+
+      local hd = headDeath or 0
+      local ha = headAgony or 0
+      if hd > 0.02 then
+        vg.setFillColor(PDEATH.ashFill, hd * 0.44)
+        tracePolyN(POLY_PTS16, 16); vg.fill()
+        vg.beginPath()
+        vg.moveTo(-2, -r * 1.00); vg.lineTo(4, -r * 0.44); vg.lineTo(12, -r * 0.14)
+        vg.moveTo(4, -r * 0.44); vg.lineTo(-4, -r * 0.12)
+        vg.setStrokeColor(PDEATH.charInk, min(0.95, 0.45 + hd * 0.50)); vg.setLineWidth(2.6); vg.stroke()
+        vg.setStrokeColor(PDEATH.boneWash, hd * 0.86); vg.setLineWidth(1.15); vg.stroke()
+      end
+      if ha > 0.02 then
+        vg.beginPath()
+        vg.moveTo(0, -r * 1.02); vg.lineTo(6, -r * 0.54); vg.lineTo(13, -r * 0.24)
+        vg.moveTo(14, r * 0.52); vg.lineTo(6, r * 0.18); vg.lineTo(-4, r * 0.34)
+        vg.setStrokeColor(PSTAG.crack, ha * 0.92); vg.setLineWidth(2.1); vg.stroke()
+        vg.setStrokeColor(PSTAG.crackCore, ha * 0.94); vg.setLineWidth(0.85); vg.stroke()
+      end
     end
 
     tracePolyN(POLY_PTS16, 16)
@@ -471,6 +491,19 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
       -- Deep abyssal gullet core
       vg.setFillColor(P1.throatDeep)
       vg.fillEllipse(cavX - 1.0, 0, cavRx * 0.42, cavRy * 0.46, 0, segCore)
+
+      local hd = headDeath or 0
+      local ha = headAgony or 0
+      if ha > 0.02 and op > 0.14 then
+        vg.setFillColor(PSTAG.crack, ha * 0.48)
+        vg.fillEllipse(cavX - 0.5, 0, cavRx * 0.54, cavRy * 0.56, 0, segCore)
+        vg.setFillColor(PSTAG.crackCore, ha * 0.56)
+        vg.fillEllipse(cavX - 0.5, 0, cavRx * 0.26, cavRy * 0.28, 0, segCore)
+      end
+      if hd > 0.02 then
+        vg.setFillColor(PDEATH.charInk, hd * 0.55)
+        vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, segCav)
+      end
 
       -- Two concentric rings of curved bone teeth pointing inward
       if op > 0.14 then
@@ -619,7 +652,7 @@ local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail, emerge)
   vg.pop()
 end
 
-local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isExposed, detail)
+local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony)
   -- Cylindrical obsidian-plum neck base (strictly convex CW octagon)
   POLY_PTS16[1],  POLY_PTS16[2]  = -26, -r * 0.92
   POLY_PTS16[3],  POLY_PTS16[4]  = -10, -r * 1.04
@@ -648,6 +681,11 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
     vg.moveTo(-24, -r * 0.76)
     vg.lineTo(-24,  r * 0.12)
     vg.stroke()
+
+    if (headDeath or 0) > 0.02 then
+      vg.setFillColor(PDEATH.ashFill, (headDeath or 0) * 0.44)
+      tracePolyN(POLY_PTS16, 16); vg.fill()
+    end
   end
 
   tracePolyN(POLY_PTS16, 16)
@@ -715,6 +753,41 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
         vg.setStrokeColor(PSTAG.ink, 0.92);       vg.setLineWidth(3.2);  vg.stroke()
         vg.setStrokeColor(PSTAG.crack, 0.98);     vg.setLineWidth(1.75); vg.stroke()
         vg.setStrokeColor(PSTAG.crackCore, 0.94); vg.setLineWidth(0.85); vg.stroke()
+      end
+
+      local hd = headDeath or 0
+      local ha = headAgony or 0
+      if hd > 0.02 then
+        vg.setFillColor(PDEATH.ashFill, hd * 0.44)
+        tracePolyN(POLY_PENT, 10); vg.fill()
+        if i == 2 or i == 3 then
+          vg.beginPath()
+          if i == 2 then
+            vg.moveTo(cp.x0 + 1.5, -r * (cp.ry * 0.90) - br)
+            vg.lineTo(cp.xMid + 1.5, -r * 0.36 - br * 0.30)
+            vg.lineTo(cp.xTip + 3.5, -r * 0.16)
+          else
+            vg.moveTo(cp.xMid, -r * (cp.ry * 0.84) - br)
+            vg.lineTo(cp.xTip + 2.0, -r * 0.44 - br * 0.25)
+            vg.lineTo(cp.xMid + 3.5, r * 0.08)
+          end
+          vg.setStrokeColor(PDEATH.charInk, min(0.95, 0.45 + hd * 0.50)); vg.setLineWidth(2.6); vg.stroke()
+          vg.setStrokeColor(PDEATH.boneWash, hd * 0.86); vg.setLineWidth(1.15); vg.stroke()
+        end
+      end
+      if ha > 0.02 and (i == 2 or i == 3) then
+        vg.beginPath()
+        if i == 2 then
+          vg.moveTo(cp.x0 + 1.5, -r * (cp.ry * 0.88) - br)
+          vg.lineTo(cp.xMid + 1.5, -r * 0.34 - br * 0.30)
+          vg.lineTo(cp.xTip + 3.0, -r * 0.14)
+        else
+          vg.moveTo(cp.xMid, -r * (cp.ry * 0.82) - br)
+          vg.lineTo(cp.xTip + 2.0, -r * 0.42 - br * 0.25)
+          vg.lineTo(cp.xMid + 3.2, r * 0.06)
+        end
+        vg.setStrokeColor(P2.emeraldBright, ha * 0.92); vg.setLineWidth(2.2); vg.stroke()
+        vg.setStrokeColor(P2.emeraldCore, ha * 0.94); vg.setLineWidth(0.85); vg.stroke()
       end
     end
 
@@ -796,7 +869,7 @@ local function drawPhase2Tusk(r, tk, op, fc, hitFlash)
   vg.pop()
 end
 
-function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, isExposed, detail)
+function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, isExposed, detail, headDeath, headAgony)
   if m <= 0.12 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
   local segLip = detail and 18 or 14
@@ -820,7 +893,7 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
   drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[2], op, flare, hitFlash, detail, emerge)
 
   -- 2. Three overlapping obsidian chevron dorsal collar plates
-  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash, isExposed, detail)
+  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony)
 
   -- 3. Closed drill-cone snout bridge (DUNE_LEAP / BURROW_DIVE)
   local mawX = lerp(18, 29, op)
@@ -891,6 +964,21 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
       vg.setFillColor(P2.throatDeep)
       vg.fillEllipse(cavX - 1.0, 0, cavRx * 0.42, cavRy * 0.46, 0, segCore)
 
+      local hd = headDeath or 0
+      local ha = headAgony or 0
+      if ha > 0.02 and op > 0.14 then
+        vg.push()
+        vg.mulAlpha(ha * 0.85)
+        vg.setFillGradient(setRad(GRADS.emeraldCore, cavX - 0.5, 0, 1.5, cavX - 0.5, 0, max(cavRx, cavRy) * 0.72))
+        vg.fillEllipse(cavX - 0.5, 0, cavRx * 0.68, cavRy * 0.68, 0, segCore)
+        vg.setFillGradient(nil)
+        vg.pop()
+      end
+      if hd > 0.02 then
+        vg.setFillColor(PDEATH.charInk, hd * 0.55)
+        vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, segCav)
+      end
+
       if op > 0.14 then
         drawToothRing(TOOTH_RING_1, cavX, cavRx * 0.84, cavRy * 0.86, 0.56, P2.boneLit, P2.ink)
         drawToothRing(TOOTH_RING_2, cavX, cavRx * 0.56, cavRy * 0.58, 0.54, P2.boneMid, P2.ink)
@@ -930,8 +1018,10 @@ function M.drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, opts, detail)
   vg.rotate(s.angle)
   vg.scale(persp, ((flipY or 1) < 0) and -persp or persp)
 
-  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, o.hoodFlare, o.sensoryPulse, isExposed, detail) end
-  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, o.sensoryPulse, isExposed, detail) end
+  local hd = o.headDeath or 0
+  local ha = o.headAgony or 0
+  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, o.hoodFlare, o.sensoryPulse, isExposed, detail, hd, ha) end
+  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, o.sensoryPulse, isExposed, detail, hd, ha) end
 
   vg.pop()
 end

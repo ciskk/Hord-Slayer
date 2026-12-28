@@ -34,6 +34,7 @@ local LIP_JITTER = mats.CRATER_LIP_JITTER
 local P1 = mats.PALS.p1
 local P2 = mats.PALS.p2
 local PSTAG = mats.PALS.stagger
+local PDEATH = mats.PALS.death
 local PSAND = mats.PALS.sand
 local GRADS = mats.GRADS
 
@@ -53,6 +54,8 @@ local tracePolyN = mats.tracePolyN
 local drawBeveledPlate = mats.drawBeveledPlate
 local drawEmeraldVeinStroke = mats.drawEmeraldVeinStroke
 local getSegDeath = mats.getSegDeath
+local getDeathBodyAlpha = mats.getDeathBodyAlpha
+local getDeathAgonyGlow = mats.getDeathAgonyGlow
 
 -- ============================================================================
 -- 1. Arc-Length Cohesive 16-Segment Chain Generator
@@ -932,19 +935,22 @@ local G_SH_DEG = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 
 function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg)
   if not segs or #segs < SEG_COUNT then return end
-  local shR, shG, shB, shA = PSAND.shadowRgb[1], PSAND.shadowRgb[2], PSAND.shadowRgb[3], PSAND.shadowRgb[4]
   local dp = clamp01(deathProg or 0)
+  local bodyAlpha = getDeathBodyAlpha(dp)
+  if bodyAlpha <= 0.01 then return end
+  local shR, shG, shB, shA = PSAND.shadowRgb[1], PSAND.shadowRgb[2], PSAND.shadowRgb[3], PSAND.shadowRgb[4]
   local detail = not graphicsQuality.isPerformance()
   local ellSegs = detail and 14 or 10
+  local minZ = (dp > 0) and -18 or -8
   local anyVisible = false
   for i = 1, SEG_COUNT do
     G_SH_DEG[i] = 0
-    local segDeath = getSegDeath(dp, i)
     local s = segs[i]
     local z = s.z or 0
-    if segDeath < 0.95 and (showSubmerged or (not s.submerged and z >= -8)) then
+    if showSubmerged or (not s.submerged and z >= minZ) then
       local elev = max(0, z)
-      local heightFade = max(0.42, 1.0 - elev / 340) * (1.0 - segDeath)
+      local sinkFade = (z < 0) and clamp01(1.0 + z / 16) or 1.0
+      local heightFade = max(0.42, 1.0 - elev / 340) * bodyAlpha * sinkFade
       local sc = max(0.62, 1.0 - elev / 340)
       local r = (s.radius or 24) * sc
       G_SH_X[i] = s.x + elev * 0.50 + 6
@@ -995,8 +1001,8 @@ end
 -- ============================================================================
 -- 5. Complete Worm Body Pass (Tail -> Head overlap + Continuous Core Sleeve)
 -- ============================================================================
-local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0 }
-local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0 }
+local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0 }
+local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0 }
 local POSE_OPTS = { x = 0, y = 0, facing = 1, phase = 0, scale = 1.0 }
 local DRAW_CTX = {
   segs = nil, m = 0, jawOpen = 0, fc = 0,
@@ -1119,19 +1125,21 @@ end
 local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts, bucketFilter, segFlips)
   local o = opts or DEFAULT_BODY_OPTS
   local dp = clamp01(deathProg or 0)
+  local bodyAlpha = getDeathBodyAlpha(dp)
+  if bodyAlpha <= 0.01 then return end
   local flipY = ((faceSign or 1) < 0) and -1 or 1
   local detail = not graphicsQuality.isPerformance()
   local bArr = (bucketFilter ~= nil) and SEG_CLIP_BUCKET or nil
+  local hasDeath = (dp > 0)
+
+  if bodyAlpha < 0.999 then vg.push(); vg.mulAlpha(bodyAlpha) end
 
   apophisSegments.drawContinuousBodyCore(segs, m, hitFlash, dp, bArr, bucketFilter)
 
   if bucketFilter == nil or SEG_CLIP_BUCKET[SEG_COUNT] == bucketFilter then
-    local tailDeath = getSegDeath(dp, SEG_COUNT)
-    if tailDeath < 0.95 then
-      if tailDeath > 0 then vg.push(); vg.mulAlpha(1.0 - tailDeath) end
-      apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, (segFlips and segFlips[SEG_COUNT]) or flipY, detail)
-      if tailDeath > 0 then vg.pop() end
-    end
+    local tailD = hasDeath and getSegDeath(dp, SEG_COUNT) or 0
+    local tailA = hasDeath and getDeathAgonyGlow(dp, SEG_COUNT) or 0
+    apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, (segFlips and segFlips[SEG_COUNT]) or flipY, detail, tailD, tailA)
   end
 
   if m > 0.015 then
@@ -1141,15 +1149,11 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
         local segM = apophisSegments.getEcdiseSegM(m, i)
         local segF2A = smoothstep((segM - 0.04) / 0.32)
         if segF2A > 0.015 then
-          local segDeath = getSegDeath(dp, i)
-          if segDeath < 0.95 then
-            local fade = ((segDeath > 0) and (1.0 - segDeath) or 1.0) * segF2A
-            if fade > 0.015 then
-              if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
-              apophisSegments.drawPhase2BodySegment(segs[i], i, 1.0, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail)
-              if fade < 0.999 then vg.pop() end
-            end
-          end
+          if segF2A < 0.999 then vg.push(); vg.mulAlpha(segF2A) end
+          local sd = hasDeath and getSegDeath(dp, i) or 0
+          local ag = hasDeath and getDeathAgonyGlow(dp, i) or 0
+          apophisSegments.drawPhase2BodySegment(segs[i], i, 1.0, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail, sd, ag)
+          if segF2A < 0.999 then vg.pop() end
         end
       end
     end
@@ -1159,24 +1163,17 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
   if m < 0.99 then
     for i = SEG_COUNT - 1, 2, -1 do
       if bucketFilter == nil or SEG_CLIP_BUCKET[i] == bucketFilter then
-        local segDeath = getSegDeath(dp, i)
-        if segDeath < 0.95 then
-          local fade = (segDeath > 0) and (1.0 - segDeath) or 1.0
-          if fade < 0.999 then vg.push(); vg.mulAlpha(fade) end
-          apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail)
-          if fade < 0.999 then vg.pop() end
-        end
+        local sd = hasDeath and getSegDeath(dp, i) or 0
+        local ag = hasDeath and getDeathAgonyGlow(dp, i) or 0
+        apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail, sd, ag)
       end
     end
   end
 
   if bucketFilter == nil or SEG_CLIP_BUCKET[1] == bucketFilter then
-    local headDeath = getSegDeath(dp, 1)
-    if headDeath < 0.95 then
-      if headDeath > 0 then vg.push(); vg.mulAlpha(1.0 - headDeath) end
-      apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, (segFlips and segFlips[1]) or flipY, o, detail)
-      if headDeath > 0 then vg.pop() end
-    end
+    o.headDeath = hasDeath and getSegDeath(dp, 1) or 0
+    o.headAgony = hasDeath and getDeathAgonyGlow(dp, 1) or 0
+    apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, (segFlips and segFlips[1]) or flipY, o, detail)
   end
 
   if m < 0.99 then
@@ -1184,6 +1181,11 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
   end
 
   apophisSegments.drawEcdiseShards(segs, m, fc, dp, hitFlash, detail, bArr, bucketFilter)
+  if hasDeath then
+    apophisSegments.drawDeathSplinters(segs, m, fc, dp, hitFlash, detail, bArr, bucketFilter)
+  end
+
+  if bodyAlpha < 0.999 then vg.pop() end
 end
 
 local function renderWormCb()
@@ -1245,27 +1247,30 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
     segs = M.buildPoseChain(SCRATCH.segs, boss.poseKind or "coil_s", POSE_OPTS)
   end
   local dp = (boss.actionState == "DEATH_COLLAPSE") and clamp01(boss.deathProgress or 0) or 0
+  local bodyAlpha = getDeathBodyAlpha(dp)
+  if bodyAlpha <= 0.01 then return end
   local sk = skewX or 0.88
   local fy = flatY or 0.30
   local ryMult = max(0.36, fy * 1.45)
   local mAlpha = mobAlpha or 1.0
+  local minZ = (dp > 0) and -18 or -6
   local lg = love.graphics
   local anyVisible = false
 
   for i = 1, SEG_COUNT do
     SIL_DEG[i] = 0
-    local segDeath = getSegDeath(dp, i)
     local s = segs[i]
     local z = s.z or 0
-    if segDeath < 0.95 and (not s.submerged) and z >= -6 then
+    if (not s.submerged) and z >= minZ then
       local elev = max(0, z)
+      local sinkFade = (z < 0) and clamp01(1.0 + z / 16) or 1.0
       local sc = max(0.62, 1.0 - elev / 340)
       local rx = (s.radius or 24) * sc
       SIL_GX[i] = s.x + elev * sk * 0.56
       SIL_GY[i] = s.y + elev * fy * 0.56 + (s.radius or 24) * 0.25
       SIL_RX[i] = rx
       SIL_RY[i] = rx * ryMult
-      SIL_A[i]  = max(0.46, 1.0 - elev / 340) * mAlpha * (1.0 - segDeath)
+      SIL_A[i]  = max(0.46, 1.0 - elev / 340) * mAlpha * bodyAlpha * sinkFade
       SIL_VIS[i] = true
       anyVisible = true
     else
@@ -1480,6 +1485,161 @@ local function drawExposedGroundFracture(segs, fc)
   vg.pop()
 end
 
+local BURIAL_SEGS = { 2, 6, 10, 14 }
+
+local function drawDeathFossilImprint(segs, dp, m, _fc)
+  if dp <= 0.34 or not segs or #segs < SEG_COUNT then return end
+  local troughFade = smoothstep((dp - 0.34) / 0.16)
+  local tailFade = (dp > 0.90) and (1.0 - 0.55 * smoothstep((dp - 0.90) / 0.10)) or 1.0
+  local a = troughFade * tailFade
+  if a <= 0.02 then return end
+  local isP2 = (m >= 0.5)
+
+  vg.push()
+  vg.setLineJoin("round")
+  vg.setLineCap("round")
+
+  for i = SEG_COUNT, 2, -1 do
+    local s0, s1 = segs[i], segs[i - 1]
+    if s0 and s1 then
+      local dx, dy = s1.x - s0.x, s1.y - s0.y
+      local dlen = sqrt(dx * dx + dy * dy)
+      if dlen > 0.5 then
+        local px, py = -dy / dlen, dx / dlen
+        local w0 = (s0.radius or 20) * 1.18
+        local w1 = (s1.radius or 20) * 1.18
+        vg.setFillColor(PSAND.pitMid, 0.34 * a)
+        fillTrailQuad(
+          s0.x + px * w0, s0.y + py * w0 * 0.48 + 4,
+          s1.x + px * w1, s1.y + py * w1 * 0.48 + 4,
+          s1.x - px * w1, s1.y - py * w1 * 0.48 + 4,
+          s0.x - px * w0, s0.y - py * w0 * 0.48 + 4
+        )
+      end
+    end
+  end
+
+  vg.setStrokeColor(PSAND.lipLit, 0.32 * a)
+  vg.setLineWidth(1.5)
+  vg.beginPath()
+  for i = 1, SEG_COUNT do
+    local s = segs[i]
+    if s then
+      local oy = (s.radius or 20) * 0.48 + 4
+      if i == 1 then vg.moveTo(s.x, s.y + oy) else vg.lineTo(s.x, s.y + oy) end
+    end
+  end
+  vg.stroke()
+
+  if dp > 0.64 then
+    local fA = smoothstep((dp - 0.64) / 0.16) * tailFade
+    for pass = 1, 2 do
+      if pass == 1 then
+        vg.setStrokeColor(PDEATH.charInk, 0.42 * fA); vg.setLineWidth(2.6)
+      else
+        vg.setStrokeColor(PSAND.lipLit, 0.50 * fA); vg.setLineWidth(1.0)
+      end
+      vg.beginPath()
+      for i = 1, SEG_COUNT do
+        local s = segs[i]
+        if s then
+          if i == 1 then vg.moveTo(s.x, s.y + 4) else vg.lineTo(s.x, s.y + 4) end
+        end
+      end
+      for i = 2, SEG_COUNT - 2, 2 do
+        local s = segs[i]
+        if s then
+          local rw = (s.radius or 20) * 0.72
+          local nx, ny = s.nx or 0, s.ny or 1
+          vg.moveTo(s.x - nx * rw, s.y + 4 - ny * rw * 0.42)
+          vg.lineTo(s.x + nx * rw, s.y + 4 + ny * rw * 0.42)
+        end
+      end
+      vg.stroke()
+    end
+    if isP2 and fA > 0.05 then
+      vg.setStrokeColor(P2.emeraldDark, 0.24 * fA); vg.setLineWidth(1.2)
+      vg.beginPath()
+      for i = 1, 8 do
+        local s = segs[i]
+        if s then
+          if i == 1 then vg.moveTo(s.x, s.y + 4) else vg.lineTo(s.x, s.y + 4) end
+        end
+      end
+      vg.stroke()
+    end
+  end
+
+  vg.pop()
+end
+
+local function drawDeathSandBurial(segs, dp, _m, fc)
+  if dp <= 0.70 or not segs or #segs < SEG_COUNT then return end
+  local b3 = clamp01((dp - 0.70) / 0.30)
+  local env = sin(b3 * PI)
+  if env <= 0.02 then return end
+  local detail = not graphicsQuality.isPerformance()
+  local ellSegs = detail and 14 or 10
+
+  vg.push()
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+
+  -- Soft diffused radial sand drifts creeping over the sinking fossil (zero hard oval edges)
+  vg.push()
+  vg.mulAlpha(env)
+  for idx = 1, #BURIAL_SEGS do
+    local s = segs[BURIAL_SEGS[idx]]
+    if s then
+      local r = (s.radius or 24) * (1.15 + 0.35 * b3)
+      local bx = s.x + sin(fc * 0.08 + idx) * 6
+      local by = s.y + 6 - b3 * 4
+      local rx = r * 1.45
+      local ry = r * 0.62
+      vg.setFillGradient(setRad(GRADS.sandBurialVeil, bx, by, 4, bx, by, rx))
+      vg.fillEllipse(bx, by, rx, ry, tiltFromAngle(s.angle, 0.18), ellSegs)
+    end
+  end
+  vg.setFillGradient(nil)
+  vg.pop()
+
+  -- Fine swirling wind ribbons sweeping across the sinking fossil
+  local bandCount = detail and 9 or 5
+  for k = 1, bandCount do
+    local segIdx = min(SEG_COUNT, max(1, floor(1 + (k - 1) * (SEG_COUNT - 1) / max(1, bandCount - 1))))
+    local s = segs[segIdx]
+    if s then
+      local phase = (fc * 0.065 + k * 0.78)
+      local sweep = sin(phase) * 34
+      local span = 58 + (k % 3) * 18
+      local sy = s.y + ((k % 2 == 0) and -6 or 8) + cos(phase * 1.1) * 5
+      vg.setStrokeColor((k % 2 == 0) and PDEATH.sandLit or PDEATH.sandVeil, (0.24 + 0.18 * (k % 2)) * env)
+      vg.setLineWidth(1.4 + (k % 2) * 0.8)
+      vg.beginPath()
+      vg.moveTo(s.x + sweep - span * 0.5, sy + 5)
+      vg.lineTo(s.x + sweep - span * 0.14, sy - 4)
+      vg.lineTo(s.x + sweep + span * 0.22, sy - 2)
+      vg.lineTo(s.x + sweep + span * 0.5, sy + 6)
+      vg.stroke()
+    end
+  end
+
+  -- Fine sand grains drifting across the fossil
+  for i = 1, #CREST_DEBRIS, detail and 1 or 2 do
+    local d = CREST_DEBRIS[i]
+    local s = segs[1 + ((i - 1) % SEG_COUNT)]
+    if s then
+      local age = ((fc * d.rate + d.phase) % 1)
+      local gx = s.x + d.x * 1.2 + age * 28 - 14
+      local gy = s.y + 4 - sin(age * PI) * 16
+      vg.setFillColor(d.dark and PDEATH.sandDark or PDEATH.sandLit, (1 - age * 0.6) * 0.72 * env)
+      vg.fillCircle(gx, gy, max(1.0, d.sz * 0.72), 5)
+    end
+  end
+
+  vg.pop()
+end
+
 -- ============================================================================
 -- 6. Master Public Entry Point
 -- ============================================================================
@@ -1619,6 +1779,10 @@ function M.draw(e, frameCount, world)
     drawExposedGroundFracture(segs, fc)
   end
 
+  if deathProg > 0.34 and not hitFlash then
+    drawDeathFossilImprint(segs, deathProg, m, fc)
+  end
+
   DRAW_BODY_OPTS.sensoryPulse = e.sensoryPulse or 0
   local hFlare = e.hoodFlare or 1.0
   if e.phaseCinematic ~= nil then
@@ -1717,6 +1881,9 @@ function M.draw(e, frameCount, world)
       end
     end
     DRAW_CTX.bucketFilter = nil
+  end
+  if deathProg > 0.70 and not hitFlash then
+    drawDeathSandBurial(segs, deathProg, m, fc)
   end
   DRAW_CTX.segFlips = nil
 
@@ -1931,6 +2098,15 @@ function M.runZeroGcUnitTest()
     assert(abs(apophisSegments.getLanceSubmergeFade({ z = -60, submerged = true }) - 0.0) < 1e-4, "lance fade at z=-60 submerged")
     assert(abs(apophisSegments.getLanceSubmergeFade({ z = 0, submerged = true }) - 0.0) < 1e-4, "lance fade at z=0 submerged")
 
+    -- Fase 22: death curves (cohesive body alpha in Beat 3, head->tail fracture, agony glow)
+    assert(abs(getDeathBodyAlpha(0.0) - 1.0) < 1e-4, "death body alpha at 0.0 must be 1.0")
+    assert(abs(getDeathBodyAlpha(0.59) - 1.0) < 1e-4, "death body alpha at 0.59 must stay 1.0")
+    assert(abs(getDeathBodyAlpha(0.72) - 1.0) < 1e-4, "death body alpha at 0.72 must stay 1.0")
+    assert(getDeathBodyAlpha(0.86) > 0.1 and getDeathBodyAlpha(0.86) < 0.8, "death body alpha at 0.86 must fade smoothly")
+    assert(abs(getDeathBodyAlpha(1.0) - 0.0) < 1e-4, "death body alpha at 1.0 must reach 0.0")
+    assert(getSegDeath(0.38, 1) == 0 and getSegDeath(0.59, 1) > getSegDeath(0.59, 16), "getSegDeath must sweep head->tail")
+    assert(getDeathAgonyGlow(0.20, 1) > 0.5 and getDeathAgonyGlow(0.90, 1) == 0, "getDeathAgonyGlow curve mismatch")
+
     local function drawAllRegimes(f)
       eP1.facing = ((f % 2) == 0) and 1 or -1
       eP1.jawOpen = (f % 3 == 0) and 0.0 or 0.85
@@ -2029,6 +2205,16 @@ function M.runZeroGcUnitTest()
       M.drawSubterraneanCrest(256, 128, crestAngles[ai], 0.0, 45, crestTrail14, 14)
       M.drawSubterraneanCrest(256, 128, crestAngles[ai], 1.0, 45, crestTrail14, 14)
     end
+    -- Fase 22: smoke check DEATH_COLLAPSE across Beats 1/2/3 with hitFlash=7 (zero triangulation)
+    local prevDeathHit = eDeath.hitFlash
+    local prevDeathProg = eDeath.deathProgress
+    eDeath.hitFlash = 7
+    for _, dpTest in ipairs({ 0.20, 0.59, 0.86 }) do
+      eDeath.deathProgress = dpTest
+      M.draw(eDeath, 45, nil)
+    end
+    eDeath.hitFlash = prevDeathHit
+    eDeath.deathProgress = prevDeathProg
     love.math.triangulate = origTri
     assert(triCalls == 0, "drawGroundShadows/drawSubterraneanCrest smoke check triggered triangulate " .. tostring(triCalls) .. " times")
 
