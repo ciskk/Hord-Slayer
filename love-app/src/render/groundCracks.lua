@@ -20,6 +20,36 @@ M.consecratedTrail = {}
 M.rolandShockwaves = {}
 M.groundCraters = {}
 
+local MAX_SAND_SCARS = 10
+local MAX_SCAR_CRACKS = 8
+local SAND_SCAR_FADE_FRAMES = 240
+local SAND_SCAR_YSCALE = 0.44
+local SAND_SCAR_BED_STOPS = vg.compileStops({
+  { 0.00, "rgba(36, 18, 8, 0.44)" },
+  { 0.48, "rgba(58, 32, 14, 0.30)" },
+  { 0.78, "rgba(110, 71, 36, 0.14)" },
+  { 1.00, "rgba(110, 71, 36, 0)" },
+})
+local sandScarGrad = {
+  type = 2, x0 = 0, y0 = 0, r0 = 0, x1 = 0, y1 = 0, r1 = 1,
+  stopCount = SAND_SCAR_BED_STOPS.stopCount,
+  stops = SAND_SCAR_BED_STOPS.stops,
+  colors = SAND_SCAR_BED_STOPS.colors,
+  stopsId = SAND_SCAR_BED_STOPS.stopsId,
+}
+local sandScarStamp = 0
+M.sandScars = {}
+for i = 1, MAX_SAND_SCARS do
+  local cracks = {}
+  for c = 1, MAX_SCAR_CRACKS do
+    cracks[c] = { x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0, x3 = 0, y3 = 0, lw = 2.0, hasVein = false }
+  end
+  M.sandScars[i] = {
+    active = false, x = 0, y = 0, radius = 70, isPhase2 = false, seed = 0,
+    life = 0, maxLife = 810, crackCount = 7, stamp = 0, cracks = cracks,
+  }
+end
+
 local function pseudoRand(seed)
   local x = math_sin(seed) * 10000
   return x - math_floor(x)
@@ -54,8 +84,110 @@ function M.clearRolandChargeEffects()
   for i = #M.rolandShockwaves, 1, -1 do M.rolandShockwaves[i] = nil end
 end
 
+function M.clearSandScars()
+  for i = 1, MAX_SAND_SCARS do
+    local s = M.sandScars[i]
+    s.active = false
+    s.life = 0
+    s.stamp = 0
+  end
+  sandScarStamp = 0
+end
+
+function M.getActiveSandScarCount()
+  local cnt = 0
+  for i = 1, MAX_SAND_SCARS do
+    local s = M.sandScars[i]
+    if s.active and s.life > 0 then
+      cnt = cnt + 1
+    end
+  end
+  return cnt
+end
+
+function M.addSandScar(x, y, radius, isPhase2, seed)
+  local slot = nil
+  local oldestStamp = math.huge
+  local oldestSlot = M.sandScars[1]
+  for i = 1, MAX_SAND_SCARS do
+    local s = M.sandScars[i]
+    if not s.active then
+      slot = s
+      break
+    end
+    if s.stamp < oldestStamp then
+      oldestStamp = s.stamp
+      oldestSlot = s
+    end
+  end
+  if not slot then slot = oldestSlot end
+
+  sandScarStamp = sandScarStamp + 1
+  local sd = (seed ~= nil) and seed or sandScarStamp
+  local r = math_max(32, math_min(120, radius or 72))
+  local maxL = 720 + math_floor(pseudoRand(sd * 13.71 + 1.13) * 181)
+  local crackCount = 6 + (math_floor(math_abs(sd)) % 3)
+  local p2 = not not isPhase2
+
+  slot.active = true
+  slot.x = x or 0
+  slot.y = y or 0
+  slot.radius = r
+  slot.isPhase2 = p2
+  slot.seed = sd
+  slot.life = maxL
+  slot.maxLife = maxL
+  slot.crackCount = crackCount
+  slot.stamp = sandScarStamp
+
+  local tau = math_pi * 2
+  local stepAng = tau / crackCount
+  local cracks = slot.cracks
+  for c = 1, crackCount do
+    local baseAng = (c - 1) * stepAng + (pseudoRand(sd * 7.17 + c * 3.11) - 0.5) * stepAng * 0.48
+    local ca, sa = math_cos(baseAng), math_sin(baseAng)
+    local px, py = -sa, ca
+    local r0 = r * (0.20 + pseudoRand(sd * 5.03 + c * 1.91) * 0.12)
+    local rEnd = r * (0.86 + pseudoRand(sd * 9.41 + c * 2.37) * 0.40)
+    local r1 = r0 + (rEnd - r0) * 0.36
+    local r2 = r0 + (rEnd - r0) * 0.70
+    local zSign = (c % 2 == 0) and 1 or -1
+    local z1 = zSign * (4.0 + pseudoRand(sd * 3.79 + c * 4.13) * 5.0)
+    local z2 = -zSign * (3.5 + pseudoRand(sd * 6.23 + c * 5.09) * 5.5)
+    local z3 = zSign * (2.0 + pseudoRand(sd * 2.97 + c * 6.31) * 3.5)
+
+    local ck = cracks[c]
+    ck.x0 = ca * r0
+    ck.y0 = sa * r0 * SAND_SCAR_YSCALE
+    ck.x1 = (ca * r1 + px * z1)
+    ck.y1 = (sa * r1 + py * z1) * SAND_SCAR_YSCALE
+    ck.x2 = (ca * r2 + px * z2)
+    ck.y2 = (sa * r2 + py * z2) * SAND_SCAR_YSCALE
+    ck.x3 = (ca * rEnd + px * z3)
+    ck.y3 = (sa * rEnd + py * z3) * SAND_SCAR_YSCALE
+    ck.lw = 1.65 + pseudoRand(sd * 11.29 + c * 1.47) * 1.1
+    ck.hasVein = p2 and (c == 1 or c == 4 or (crackCount >= 7 and c == 7))
+  end
+
+  return slot
+end
+
+local function updateSandScars(dt60)
+  for i = 1, MAX_SAND_SCARS do
+    local s = M.sandScars[i]
+    if s.active then
+      s.life = s.life - dt60
+      if s.life <= 0 then
+        s.life = 0
+        s.active = false
+      end
+    end
+  end
+end
+
 function M.clearGroundCraters()
   for i = #M.groundCraters, 1, -1 do M.groundCraters[i] = nil end
+  M.clearSandScars()
   M.clearRolandChargeEffects()
 end
 
@@ -343,6 +475,7 @@ function M.updateGroundCraters(dt60, onBurnTick)
   ignisUlt.updateIgnisStepEffects(dt60)
   kaelUlt.updateKaelPhaseEffects(dt60)
   updateRolandChargeEffects(dt60)
+  updateSandScars(dt60)
   if #M.groundCraters == 0 then return end
 
   for i = #M.groundCraters, 1, -1 do
@@ -418,7 +551,105 @@ function M.drawDetailedGroundCracks(crackData, progress, alpha, scale)
   vg.pop()
 end
 
+function M.drawSandScars(viewLeft, viewRight, viewTop, viewBottom)
+  if not graphicsQuality.isGroundCracksEnabled() then return end
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+  for i = 1, MAX_SAND_SCARS do
+    local s = M.sandScars[i]
+    if s.active and s.life > 0 then
+      local maxBound = s.radius * 1.38 + 20
+      if not viewLeft or not (s.x + maxBound < viewLeft or s.x - maxBound > viewRight or s.y + maxBound < viewTop or s.y - maxBound > viewBottom) then
+        local rawF = (s.life >= SAND_SCAR_FADE_FRAMES) and 1.0 or math_max(0, s.life / SAND_SCAR_FADE_FRAMES)
+        local fadeA = rawF * rawF * (3 - 2 * rawF)
+        if fadeA > 0.01 then
+          local rx = s.radius * 0.96
+          local ry = rx * SAND_SCAR_YSCALE
+          vg.push()
+          vg.translate(s.x, s.y)
+          vg.mulAlpha(fadeA)
+
+          -- 1. Shaded oval sand depression
+          vg.push()
+          vg.scale(1.0, SAND_SCAR_YSCALE)
+          sandScarGrad.r0, sandScarGrad.r1 = 0, rx
+          vg.setFillGradient(sandScarGrad)
+          vg.fillCircle(0, 0, rx, 20)
+          vg.setFillGradient(nil)
+          vg.pop()
+
+          -- 2. Subtle depression rim arcs (upper shaded, lower beveled sand highlight)
+          vg.setStrokeColor("#241208", 0.30)
+          vg.setLineWidth(1.6)
+          vg.beginPath()
+          vg.moveTo(-rx * 0.72, -ry * 0.12)
+          for k = 1, 7 do
+            local a = math_pi * (1.06 + (k / 7) * 0.88)
+            vg.lineTo(math_cos(a) * rx * 0.74, math_sin(a) * ry * 0.76)
+          end
+          vg.stroke()
+
+          vg.setStrokeColor("#e8c588", 0.26)
+          vg.setLineWidth(1.3)
+          vg.beginPath()
+          vg.moveTo(rx * 0.70, ry * 0.12)
+          for k = 1, 7 do
+            local a = math_pi * (0.08 + (k / 7) * 0.84)
+            vg.lineTo(math_cos(a) * rx * 0.72, math_sin(a) * ry * 0.74)
+          end
+          vg.stroke()
+
+          -- 3. 6-8 beveled radial cracks (#e8c588 rim + #241208 fissure)
+          local cracks = s.cracks
+          for c = 1, s.crackCount do
+            local ck = cracks[c]
+            vg.setStrokeColor("#e8c588", 0.42)
+            vg.setLineWidth(ck.lw * 0.85)
+            vg.beginPath()
+            vg.moveTo(ck.x0 + 0.9, ck.y0 + 1.1)
+            vg.lineTo(ck.x1 + 0.9, ck.y1 + 1.1)
+            vg.lineTo(ck.x2 + 0.9, ck.y2 + 1.1)
+            vg.lineTo(ck.x3 + 0.9, ck.y3 + 1.1)
+            vg.stroke()
+
+            vg.setStrokeColor("#241208", 0.72)
+            vg.setLineWidth(ck.lw)
+            vg.beginPath()
+            vg.moveTo(ck.x0, ck.y0)
+            vg.lineTo(ck.x1, ck.y1)
+            vg.lineTo(ck.x2, ck.y2)
+            vg.lineTo(ck.x3, ck.y3)
+            vg.stroke()
+
+            -- 4. Subtle Phase 2 vitrified emerald veins (2-3 per scar, low alpha vs bile pools)
+            if ck.hasVein then
+              vg.setStrokeColor("#18a836", 0.24)
+              vg.setLineWidth(2.4)
+              vg.beginPath()
+              vg.moveTo(ck.x0, ck.y0)
+              vg.lineTo(ck.x1, ck.y1)
+              vg.lineTo(ck.x2, ck.y2)
+              vg.stroke()
+
+              vg.setStrokeColor("#44f05c", 0.34)
+              vg.setLineWidth(1.0)
+              vg.beginPath()
+              vg.moveTo(ck.x0, ck.y0)
+              vg.lineTo(ck.x1, ck.y1)
+              vg.lineTo(ck.x2, ck.y2)
+              vg.stroke()
+            end
+          end
+
+          vg.pop()
+        end
+      end
+    end
+  end
+end
+
 function M.drawGroundCraters(viewLeft, viewRight, viewTop, viewBottom)
+  M.drawSandScars(viewLeft, viewRight, viewTop, viewBottom)
   drawRolandChargeGround(viewLeft, viewRight, viewTop, viewBottom)
   if not graphicsQuality.isGroundCracksEnabled() then return end
   for i = 1, #M.groundCraters do

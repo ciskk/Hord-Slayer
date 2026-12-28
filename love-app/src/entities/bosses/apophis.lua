@@ -13,6 +13,7 @@ local mats = require("src.render.bosses.apophisMaterials")
 local renderer = require("src.render.bosses.apophisRenderer")
 local intro = require("src.render.bosses.apophisIntro")
 local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
+local groundCracks = require("src.render.groundCracks")
 local waves = require("src.systems.waves")
 
 local M = {}
@@ -1869,6 +1870,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
     if elapsed >= 5 and not e.breachDidStrike then
       e.breachDidStrike = true
+      e._scarSeed = (e._scarSeed or 0) + 1
+      groundCracks.addSandScar(e.x, e.y + 24, isP2 and 76 or 70, isP2, e._scarSeed)
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, {
           x = e.x, y = e.y + 10, radius = 18, maxRadius = 155, speed = 6.5,
@@ -2003,6 +2006,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.activeLeapTel = nil
       removeSandTelegraphs(world, e, "SAND_LEAP_LAND")
       local lx, ly = e.leapLandX, e.leapLandY
+      e._scarSeed = (e._scarSeed or 0) + 1
+      groundCracks.addSandScar(lx, ly + 16, isP2 and 80 or 74, isP2, e._scarSeed)
       if audioMod and audioMod.play then
         audioMod.play("altar_stone_thud", 0.94, { pitch = 0.74 })
         audioMod.play("worm_bite_snap", 0.86, { pitch = 0.86 })
@@ -2575,6 +2580,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     if elapsed >= 4 and not e.breachDidStrike then
       e.breachDidStrike = true
+      e._scarSeed = (e._scarSeed or 0) + 1
+      groundCracks.addSandScar(e.x, e.y + 24, 78, true, e._scarSeed)
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, {
           x = e.x, y = e.y + 10, radius = 18, maxRadius = 175, speed = 7.4,
@@ -2722,6 +2729,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.activeLeapTel = nil
       removeSandTelegraphs(world, e, "SAND_LEAP_LAND")
       local lx, ly = e.leapLandX, e.leapLandY
+      e._scarSeed = (e._scarSeed or 0) + 1
+      groundCracks.addSandScar(lx, ly + 18, 86, true, e._scarSeed)
       if audioMod and audioMod.play then
         audioMod.play("altar_stone_thud", 0.96, { pitch = 0.70 })
         audioMod.play("worm_bite_snap", 0.90, { pitch = 0.80 })
@@ -3969,6 +3978,109 @@ function M.runUnitTest()
       M.update(w, p, b, 1.0, combat, bossHazards, nil, shakeCam)
     end
     assert(#w.particles == 160, "BURROW_CHASE must respect world.particles cap of 160, got " .. tostring(#w.particles))
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  end
+
+  -- Fase 21: groundCracks.sandScars ring-buffer cap=10, fade/expire, clear, FSM triggers & zero-GC/zero-tri draw
+  do
+    local gqMod = require("src.core.graphicsQuality")
+    local vgMod2 = require("src.render.vg")
+    groundCracks.clearGroundCraters()
+    assert(groundCracks.getActiveSandScarCount() == 0, "sandScars must start empty after clearGroundCraters")
+    for k = 1, 14 do
+      groundCracks.addSandScar(k * 20, k * 8, 70, (k % 2 == 0), k)
+    end
+    assert(groundCracks.getActiveSandScarCount() == 10, "sandScars ring-buffer must cap at 10, got " .. tostring(groundCracks.getActiveSandScarCount()))
+    for k = 1, 10 do
+      local sc = groundCracks.sandScars[k]
+      assert(sc.active and sc.maxLife >= 720 and sc.maxLife <= 900, "sandScar maxLife out of [720,900]: " .. tostring(sc.maxLife))
+      assert(sc.crackCount >= 6 and sc.crackCount <= 8, "sandScar crackCount out of [6,8]: " .. tostring(sc.crackCount))
+    end
+    for _ = 1, 905 do
+      groundCracks.updateGroundCraters(1.0)
+    end
+    assert(groundCracks.getActiveSandScarCount() == 0, "All sandScars must expire after 905 frames")
+    for k = 1, 3 do groundCracks.addSandScar(k * 40, 0, 72, false, 100 + k) end
+    assert(groundCracks.getActiveSandScarCount() == 3, "Expected 3 active sandScars before clear")
+    groundCracks.clearGroundCraters()
+    assert(groundCracks.getActiveSandScarCount() == 0, "clearGroundCraters must clear sandScars")
+
+    -- Real FSM impact sequence: AMBUSH_BREACH (F1) + DUNE_LEAP (F1) + DUNE_LEAP (F2)
+    resetCluster()
+    b.phase = 1; b.isEnraged = false; b.morphProgress = 0.0
+    b.actionState = "AMBUSH_BREACH"; b.actionTimer = 50; b.maxActionTimer = 50; b.breachDidStrike = false
+    for _ = 1, 6 do M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam) end
+    assert(groundCracks.getActiveSandScarCount() == 1, "AMBUSH_BREACH frame 5 must add 1 sandScar")
+    local sc1 = groundCracks.sandScars[1]
+    assert(sc1.isPhase2 == false, "F1 AMBUSH_BREACH scar must have isPhase2=false")
+
+    resetCluster()
+    b.phase = 1; b.isEnraged = false; b.morphProgress = 0.0
+    b.actionState = "DUNE_LEAP"; b.actionTimer = 6; b.maxActionTimer = 52; b.leapLanded = false
+    b.leapStartX, b.leapStartY, b.leapLandX, b.leapLandY = -120, 0, 120, 0
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(groundCracks.getActiveSandScarCount() == 2, "F1 DUNE_LEAP impact must add 2nd sandScar")
+
+    resetCluster()
+    b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    b.actionState = "DUNE_LEAP"; b.actionTimer = 6; b.maxActionTimer = 46; b.leapLanded = false
+    b.leapStartX, b.leapStartY, b.leapLandX, b.leapLandY = -120, 0, 120, 0
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(groundCracks.getActiveSandScarCount() == 3, "F2 DUNE_LEAP impact must add 3rd sandScar")
+    local foundP2Scar = false
+    for k = 1, 10 do
+      if groundCracks.sandScars[k].active and groundCracks.sandScars[k].isPhase2 then foundP2Scar = true end
+    end
+    assert(foundP2Scar, "F2 DUNE_LEAP must record isPhase2=true scar")
+
+    -- Offscreen zero-GC & zero-triangulation render check (10 active scars x 120f)
+    groundCracks.clearGroundCraters()
+    for k = 1, 10 do
+      groundCracks.addSandScar((k - 5.5) * 40, ((k % 3) - 1) * 35, 72 + (k % 3) * 6, (k > 5), 200 + k)
+    end
+    local prevVis = gqMod.getVisualQuality()
+    local prevC = love.graphics.getCanvas()
+    local testSC = love.graphics.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+    local origTri = love.math.triangulate
+    local triCalls = 0
+    love.math.triangulate = function(...) triCalls = triCalls + 1; return origTri(...) end
+    local prevJit = (jit and jit.status) and jit.status() or false
+    local scarDelta = 0
+    local okSc, errSc = pcall(function()
+      gqMod.setVisualQuality("low")
+      love.graphics.setCanvas({ testSC, stencil = true })
+      love.graphics.clear(0, 0, 0, 1)
+      vgMod2.reset()
+      groundCracks.drawSandScars(-256, 256, -128, 128)
+      gqMod.setVisualQuality("high")
+      for _ = 1, 10 do groundCracks.drawSandScars(-256, 256, -128, 128) end
+      local sp0, sd0 = vgMod2.getStackDepth()
+      local a0 = vgMod2.getAlpha()
+      triCalls = 0
+      if jit and jit.off then jit.off(); jit.flush() end
+      collectgarbage("collect"); collectgarbage("collect"); collectgarbage("stop")
+      local mb = collectgarbage("count")
+      for _ = 1, 120 do
+        groundCracks.drawSandScars(-256, 256, -128, 128)
+      end
+      scarDelta = collectgarbage("count") - mb
+      collectgarbage("restart")
+      if prevJit and jit and jit.on then jit.on() end
+      local sp1, sd1 = vgMod2.getStackDepth()
+      assert(sp1 == sp0 and sd1 == sd0, "vg stack/stencil leak in drawSandScars")
+      assert(abs(vgMod2.getAlpha() - a0) < 1e-4, "vg alpha leak in drawSandScars")
+      assert(triCalls == 0, "drawSandScars triggered love.math.triangulate " .. tostring(triCalls) .. " times")
+      assert(scarDelta < 0.5, string.format("drawSandScars 120f memory drift too high: %.2f KB", scarDelta))
+    end)
+    love.math.triangulate = origTri
+    collectgarbage("restart")
+    if prevJit and jit and jit.on then jit.on() end
+    vgMod2.reset()
+    if prevC then love.graphics.setCanvas({ prevC, stencil = true }) else love.graphics.setCanvas() end
+    testSC:release()
+    gqMod.setVisualQuality(prevVis)
+    groundCracks.clearGroundCraters()
+    assert(okSc, "Fase 21 sandScars render test failed: " .. tostring(errSc))
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 

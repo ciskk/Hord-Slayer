@@ -914,6 +914,12 @@ function qa.setupParityScene(scene, deps)
       { x = -92, y = -46, radius = 42, life = 210, maxLife = 230, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 10, tickTimer = 0, owner = boss },
       { x = 22, y = 134, radius = 44, life = 200, maxLife = 230, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 10, tickTimer = 0, owner = boss },
     }
+    do
+      local gc = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
+      gc.addSandScar(-168, -42, 72, false, 11)
+      local sOld = gc.addSandScar(152, -74, 68, false, 19)
+      if sOld then sOld.life = 140 end
+    end
     barks.clear(world)
     world.grid:rebuild(world.enemies)
     world.seconds = 148; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 212
@@ -952,6 +958,12 @@ function qa.setupParityScene(scene, deps)
       { x = 0,   y = 162, radius = 46, life = 230, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 12, tickTimer = 0, owner = boss },
       { x = 76,  y = 166, radius = 44, life = 235, maxLife = 240, isEnemy = true, isCaustic = true, isApophisBile = true, color = "#44f05c", dmg = 12, tickTimer = 0, owner = boss },
     }
+    do
+      local gc = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
+      gc.addSandScar(-192, 48, 80, true, 23)
+      local sOld2 = gc.addSandScar(178, 36, 76, true, 31)
+      if sOld2 then sOld2.life = 155 end
+    end
     barks.clear(world)
     world.grid:rebuild(world.enemies)
     world.seconds = 172; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 244
@@ -3841,6 +3853,8 @@ do
       boss.x, boss.y, boss.facing = 0, 0, 1
       boss.titleTimer = 0
       apophis.init(boss, simW)
+      local gcMod = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
+      if gcMod and gcMod.clearGroundCraters then gcMod.clearGroundCraters() end
       boss.introAnimFrame = 45
       boss.skillCooldown = 9999
       return simW, p, boss, simCam
@@ -3899,6 +3913,7 @@ do
     local function stepSim(simW, p, boss, simCam, frames, opts)
       local useCine = opts and opts.usePhaseCinematic
       local onTick = opts and opts.onTick
+      local gcMod = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
       for i = 1, frames do
         if onTick then onTick(i, simW, p, boss) end
         if boss.actionState == "SPAWN_INTRO" then
@@ -3907,22 +3922,26 @@ do
           apophis.update(simW, p, boss, 1.0, combat, bossHazards, nil, simCam)
           bossHazards.update(simW, p, 1.0, combat, nil, simCam)
           bossHazards.syncFollowingTelegraphs(simW)
+          if gcMod and gcMod.updateGroundCraters then gcMod.updateGroundCraters(0.15) end
         elseif useCine then
           local activeCine = bossPhaseCinematic.update(simW, p, simCam, 1.0, nil, combat, bossHazards)
           if activeCine then
             simW.frameCount = (simW.frameCount or 45) + 0.15
             bossHazards.update(simW, p, 0.15, combat, nil, simCam)
+            if gcMod and gcMod.updateGroundCraters then gcMod.updateGroundCraters(0.15) end
           else
             simW.frameCount = (simW.frameCount or 45) + 1
             apophis.update(simW, p, boss, 1.0, combat, bossHazards, nil, simCam)
             bossHazards.update(simW, p, 1.0, combat, nil, simCam)
             bossHazards.syncFollowingTelegraphs(simW)
+            if gcMod and gcMod.updateGroundCraters then gcMod.updateGroundCraters(1.0) end
           end
         else
           simW.frameCount = (simW.frameCount or 45) + 1
           apophis.update(simW, p, boss, 1.0, combat, bossHazards, nil, simCam)
           bossHazards.update(simW, p, 1.0, combat, nil, simCam)
           bossHazards.syncFollowingTelegraphs(simW)
+          if gcMod and gcMod.updateGroundCraters then gcMod.updateGroundCraters(1.0) end
         end
         stepParticles(simW)
         p.iFrames = 999999
@@ -3948,9 +3967,14 @@ do
       lg.setBlendMode("alpha", "alphamultiply")
       vg.reset()
 
-      -- Pass 1: Arena ground terrain
+      -- Pass 1: Arena ground terrain + ground cracks / sand scars (Stage A)
       pcam.applyLatchedWorldTransform()
       environment.render(pcam, fc, p, boss)
+      local gcMod = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
+      if gcMod and gcMod.drawGroundCraters then
+        vg.reset()
+        gcMod.drawGroundCraters(pcam.x - 120, pcam.x + pcam.camViewW + 120, pcam.y - 120, pcam.y + pcam.camViewH + 120)
+      end
       vg.reset()
       pcam.popWorldTransform()
 
