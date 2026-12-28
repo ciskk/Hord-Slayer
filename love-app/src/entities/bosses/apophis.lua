@@ -50,7 +50,7 @@ M.CONFIG = {
   hp = 62000,
   radius = 44,
   speed = 1.65,
-  damage = 68,
+  damage = 51,
   xp = 850,
   color = "#d4a656",
   knockbackMult = 0.05,
@@ -1329,6 +1329,7 @@ local function updateBroodEggs(world, e, dt60, combat, audioMod)
             brood.scale = 0.85
             brood.xp = 0
             brood.ownerBoss = e
+            brood.dmg = floor((brood.dmg or 34) * 0.75 + 0.5)
           end
         end
       end
@@ -1519,7 +1520,7 @@ local function spawnBileGlob(world, bossHazards, e, tx, ty, flightFrames, dmg, i
     impactRadius = isP2 and 48 or 44,
     puddleRadius = isP2 and 48 or 42,
     puddleLife = isP2 and 270 or 230,
-    puddleDmg = isP2 and 13 or 10,
+    puddleDmg = isP2 and 10 or 8,
     damage = dmg,
     life = flightFrames,
     maxLife = flightFrames,
@@ -1539,7 +1540,7 @@ local function spawnBilePuddle(world, e, x, y, radius, life, dmg, seed)
       isCaustic = true,
       isApophisBile = true,
       color = "#44f05c",
-      dmg = dmg or 12,
+      dmg = dmg or 9,
       tickTimer = 0,
       owner = e,
       seed = seed,
@@ -1574,7 +1575,7 @@ function M.spillLeapBilePuddle(world, e, nxtIdx, frac, isCataclysm, combat)
     world, e, pxP, pyP,
     isCataclysm and def.catRad or def.rad,
     isCataclysm and 260 or 240,
-    isCataclysm and 13 or 12,
+    isCataclysm and 10 or 9,
     pSeed
   )
   if combat and combat.addHitParticles then
@@ -3412,7 +3413,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, {
           x = lx, y = ly, radius = 22, maxRadius = 270, speed = 7.4,
-          damage = floor(baseDmg * 0.36 + 0.5), knockback = 32, color = "#e8c588", aspectY = 0.58,
+          damage = 0, knockback = 64, color = "#e8c588", aspectY = 0.58,
         })
         if isP2 then
           e.delayedActions[#e.delayedActions + 1] = {
@@ -3421,7 +3422,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
               if (e.hp or 0) <= 0 or e.dead then return end
               bossHazards.addShockwave(world, {
                 x = lx, y = ly, radius = 20, maxRadius = 310, speed = 8.2,
-                damage = floor(baseDmg * 0.30 + 0.5), knockback = 28, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58,
+                damage = 0, knockback = 56, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58,
               })
               if audioMod and audioMod.play then audioMod.play("acid", 0.78, { pitch = 0.88 }) end
             end
@@ -4609,7 +4610,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, {
           x = lx, y = ly, radius = 24, maxRadius = 310, speed = 8.0,
-          damage = floor(baseDmg * 0.36 + 0.5), knockback = 34, color = "#e8c588", aspectY = 0.58,
+          damage = 0, knockback = 68, color = "#e8c588", aspectY = 0.58,
         })
         e.delayedActions[#e.delayedActions + 1] = {
           timer = 12,
@@ -4617,7 +4618,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
             if (e.hp or 0) <= 0 or e.dead then return end
             bossHazards.addShockwave(world, {
               x = lx, y = ly, radius = 22, maxRadius = 350, speed = 8.8,
-              damage = floor(baseDmg * 0.30 + 0.5), knockback = 30, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58,
+              damage = 0, knockback = 60, color = "#44f05c", colorRgb = "68, 240, 92", aspectY = 0.58,
             })
             if audioMod and audioMod.play then audioMod.play("acid", 0.80, { pitch = 0.88 }) end
           end
@@ -4794,7 +4795,7 @@ function M.runUnitTest()
   -- 1. Registry + CONFIG check
   assert(bossRegistry.getBossModule(5) == M, "bossRegistry[5] must return apophis module")
   local cfg = bossRegistry.getConfig(5)
-  assert(cfg.bossId == 5 and cfg.hp == 62000 and cfg.radius == 44 and cfg.speed == 1.65 and cfg.damage == 68 and cfg.xp == 850 and cfg.knockbackMult == 0.05, "CONFIG mismatch")
+  assert(cfg.bossId == 5 and cfg.hp == 62000 and cfg.radius == 44 and cfg.speed == 1.65 and cfg.damage == 51 and cfg.xp == 850 and cfg.knockbackMult == 0.05, "CONFIG mismatch")
 
   -- 2. Spawn + 360f SPAWN_INTRO -> CHASE via updateSpawnIntro (0.15x world slow-mo)
   local w = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
@@ -5590,6 +5591,123 @@ function M.runUnitTest()
     )
     assert(variedR and maxLat >= 10, string.format("P2 DUNE_LEAP bile puddles must vary radius & lateral offset (variedR=%s maxLat=%.1f)", tostring(variedR), maxLat))
     assert(p1.seed ~= nil and p2.seed ~= nil and p3.seed ~= nil and p1.seed ~= p2.seed, "P2 DUNE_LEAP bile puddles must carry unique seeds")
+    assert(p1.dmg == 9 and p2.dmg == 9 and p3.dmg == 9, "P2 DUNE_LEAP bile puddles must deal 9 dmg (-25%)")
+  end
+
+  -- Balance check: -25% damage sync + zero-damage heavy-knockback landing shockwaves (elliptical aspectY)
+  do
+    worldMod.initData()
+    assert(worldMod.ENEMIES.bosses["5"].damage == 51, "enemies.json bosses[5].damage must be 51")
+    local jsonMod = require("src.core.json")
+    local bestList = jsonMod.decode(assert(love.filesystem.read("assets/data/bestiary.json")))
+    local foundBest5 = false
+    for i = 1, #bestList do
+      if bestList[i].id == "BOSS_5" then
+        foundBest5 = true
+        assert(bestList[i].damage == 51, "bestiary.json BOSS_5.damage must be 51 (got " .. tostring(bestList[i].damage) .. ")")
+      end
+    end
+    assert(foundBest5, "bestiary.json must contain BOSS_5")
+
+    w.bossProjectiles = {}
+    spawnBileGlob(w, bossHazards, b, 200, 0, 40, floor(51 * 0.42 + 0.5), false)
+    assert(w.bossProjectiles[#w.bossProjectiles].puddleDmg == 8, "P1 BILE_LOB puddleDmg must be 8")
+    spawnBileGlob(w, bossHazards, b, 200, 0, 40, floor(51 * 0.40 + 0.5), true)
+    assert(w.bossProjectiles[#w.bossProjectiles].puddleDmg == 10, "P2 BILE_LOB puddleDmg must be 10")
+    w.acidPuddles = {}
+    b.leapStartX, b.leapStartY, b.leapLandX, b.leapLandY = 0, 0, 260, 0
+    M.spillLeapBilePuddle(w, b, 1, 0.28, false, combat)
+    assert(w.acidPuddles[#w.acidPuddles].dmg == 9, "DUNE_LEAP spill puddle dmg must be 9")
+    M.spillLeapBilePuddle(w, b, 2, 0.50, true, combat)
+    assert(w.acidPuddles[#w.acidPuddles].dmg == 10, "CATACLYSM_LEAP spill puddle dmg must be 10")
+
+    local savedKb = p.knockbackReceived
+    p.knockbackReceived = 1.0
+    p.dashDuration = 0; p.ignisDashDuration = 0; p.invisTimer = 0; p.isPhasing = false
+    p.iFrames = 0; p.bossIFrames = 0; p.pushVx = 0; p.pushVy = 0; p.hp = p.maxHp
+
+    -- 1. DUNE_LEAP P1: wave has damage=0, knockback=64; hero outside crater takes 0 dmg and >=60 knockback in +X
+    b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0
+    b.dmg = M.CONFIG.damage
+    b.actionState = "DUNE_LEAP"; b.actionTimer = 6; b.maxActionTimer = 52; b.leapLanded = false; b.leapPuddleIdx = 3
+    b.leapStartX, b.leapStartY, b.leapLandX, b.leapLandY = 0, 0, 260, 0
+    b.delayedActions = {}; w.bossShockwaves = {}; w.acidPuddles = {}
+    p.x, p.y = 260 + 150, 0
+    local maxPushX = 0
+    local sawP1Wave = false
+    for _ = 1, 35 do
+      stepFrames(1)
+      if not sawP1Wave and #w.bossShockwaves >= 1 then
+        sawP1Wave = true
+        assert(w.bossShockwaves[1].damage == 0 and w.bossShockwaves[1].knockback == 64,
+          "DUNE_LEAP P1 shockwave must have damage=0, knockback=64")
+      end
+      if (p.pushVx or 0) > maxPushX then maxPushX = p.pushVx end
+    end
+    assert(sawP1Wave and p.hp == p.maxHp and maxPushX >= 60,
+      string.format("DUNE_LEAP P1 wave check failed (saw=%s hp=%d/%d pushX=%.2f)", tostring(sawP1Wave), p.hp, p.maxHp, maxPushX))
+
+    -- 2. DUNE_LEAP P1 elliptical alignment (aspectY=0.58) with player at +130 Y (outside crater r=110)
+    b.actionState = "DUNE_LEAP"; b.actionTimer = 6; b.maxActionTimer = 52; b.leapLanded = false; b.leapPuddleIdx = 3
+    b.leapStartX, b.leapStartY, b.leapLandX, b.leapLandY = 0, 0, 260, 0
+    b.delayedActions = {}; w.bossShockwaves = {}; w.acidPuddles = {}
+    p.x, p.y = 260, 130; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.pushVx = 0; p.pushVy = 0
+    stepFrames(15)
+    assert((p.pushVy or 0) == 0,
+      string.format("Elliptical wave (aspectY=0.58) must not trigger prematurely at r~130 (pushVy=%.2f)", p.pushVy or 0))
+    stepFrames(20)
+    assert(p.hp == p.maxHp and (p.pushVy or 0) >= 60,
+      string.format("Elliptical wave +Y check failed (hp=%d/%d pushVy=%.2f)", p.hp, p.maxHp, p.pushVy or 0))
+
+    -- 3. DUNE_LEAP P2: verify both waves have damage=0, knockback=64 and 56
+    b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    b.actionState = "DUNE_LEAP"; b.actionTimer = 6; b.maxActionTimer = 46; b.leapLanded = false; b.leapPuddleIdx = 3
+    b.leapStartX, b.leapStartY, b.leapLandX, b.leapLandY = 0, 0, 260, 0
+    b.delayedActions = {}; w.bossShockwaves = {}; w.acidPuddles = {}
+    p.x, p.y = 260 + 400, 0; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.pushVx = 0; p.pushVy = 0
+    local p2W1, p2W2 = false, false
+    for _ = 1, 22 do
+      stepFrames(1)
+      for wi = 1, #w.bossShockwaves do
+        local sw = w.bossShockwaves[wi]
+        if sw.maxRadius == 270 then
+          assert(sw.damage == 0 and sw.knockback == 64, "DUNE_LEAP P2 wave 1 must be damage=0, knockback=64")
+          p2W1 = true
+        elseif sw.maxRadius == 310 then
+          assert(sw.damage == 0 and sw.knockback == 56, "DUNE_LEAP P2 wave 2 must be damage=0, knockback=56")
+          p2W2 = true
+        end
+      end
+    end
+    assert(p2W1 and p2W2 and p.hp == p.maxHp, "DUNE_LEAP P2 double shockwave check failed")
+
+    -- 4. CATACLYSM_LEAP: verify both waves have damage=0, knockback=68 and 60, hero takes 0 dmg and >=64 knockback
+    b.actionState = "CATACLYSM_LEAP"; b.actionTimer = 6; b.maxActionTimer = 46; b.leapLanded = false; b.leapPuddleIdx = 3
+    b.leapStartX, b.leapStartY, b.leapLandX, b.leapLandY = 0, 0, 260, 0
+    b.delayedActions = {}; w.bossShockwaves = {}; w.acidPuddles = {}
+    p.x, p.y = 260 + 160, 0; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.pushVx = 0; p.pushVy = 0
+    local cW1, cW2 = false, false
+    for _ = 1, 35 do
+      stepFrames(1)
+      for wi = 1, #w.bossShockwaves do
+        local sw = w.bossShockwaves[wi]
+        if sw.maxRadius == 310 then
+          assert(sw.damage == 0 and sw.knockback == 68, "CATACLYSM_LEAP wave 1 must be damage=0, knockback=68")
+          cW1 = true
+        elseif sw.maxRadius == 350 then
+          assert(sw.damage == 0 and sw.knockback == 60, "CATACLYSM_LEAP wave 2 must be damage=0, knockback=60")
+          cW2 = true
+        end
+      end
+    end
+    assert(cW1 and cW2 and p.hp == p.maxHp and (p.pushVx or 0) >= 64,
+      string.format("CATACLYSM_LEAP wave check failed (w1=%s w2=%s hp=%d/%d pushX=%.2f)", tostring(cW1), tostring(cW2), p.hp, p.maxHp, p.pushVx or 0))
+
+    p.knockbackReceived = savedKb
+    p.pushVx = 0; p.pushVy = 0; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
+    b.isExposed = false; b.damageTakenMult = 1.0; b.actionState = "CHASE"
+    b.delayedActions = {}; b.desertCataclysm = nil; b.isCataclysmActive = false
+    w.bossShockwaves = {}; w.bossProjectiles = {}; w.acidPuddles = {}
   end
 
   -- Attack 4 P2: ring of 5 + predictive frontal triple (8 globs total)
@@ -5789,6 +5907,7 @@ function M.runUnitTest()
     end
     assert(#broodList == 1 and broodList[1].baseType == "STALKER" and broodList[1].scale == 0.85 and broodList[1].xp == 0,
       "Only surviving egg must hatch into 1 juvenile STALKER (got " .. tostring(#broodList) .. ")")
+    assert(broodList[1].dmg == 26, "Apophis brood STALKER dmg must be 26 (-25%), got " .. tostring(broodList[1].dmg))
     -- Killing hatched brood produces 0 gems/drops
     w.gems = {}; w.drops = {}
     enemyLifecycle.onEnemyDeath(w, p, broodList[1], nil, { ENEMIES = { enemies = {}, miniBosses = {} }, SQUADS = {} }, mockCam)
@@ -7403,7 +7522,7 @@ function M.runUnitTest()
     local goW = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
     goW.isGameOver = true
     goW.seconds = 248; goW.waveLevel = 4; goW.kills = 584; goW.goldEarned = 310
-    goW.killerInfo = { id = "BOSS_5", name = "Apófis, o Devorador das Dunas", category = "BOSS", attackSource = "QUICKSAND_MAW", damage = 68, pctHp = 88, color = "#d4a656" }
+    goW.killerInfo = { id = "BOSS_5", name = "Apófis, o Devorador das Dunas", category = "BOSS", attackSource = "QUICKSAND_MAW", damage = 51, pctHp = 88, color = "#d4a656" }
     goW.runResult = { isNewRecord = false, newlyUnlocked = {}, score = 12400 }
     playerMod.reset("KNIGHT")
     local gp = playerMod.player

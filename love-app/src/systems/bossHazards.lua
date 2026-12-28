@@ -364,7 +364,12 @@ function M.update(world, player, dt60, combat, audioMod, cam)
       local dx = player.x - sw.x
       local dy = player.y - sw.y
       local sDist = sqrt(dx * dx + dy * dy)
-      if abs(sDist - sw.radius) < 16 and (player.bossIFrames or 0) <= 0 and (player.invisTimer or 0) <= 0 and not player.isPhasing then
+      local hitDist = sDist
+      if sw.aspectY and sw.aspectY > 0.1 and sw.aspectY ~= 1 then
+        local sy = dy / sw.aspectY
+        hitDist = sqrt(dx * dx + sy * sy)
+      end
+      if abs(hitDist - sw.radius) < 16 and (player.bossIFrames or 0) <= 0 and (player.invisTimer or 0) <= 0 and not player.isPhasing and (player.dashDuration or 0) <= 0 and (player.ignisDashDuration or 0) <= 0 then
         sw.hitPlayer = true
         if (sw.knockback or 0) > 0 and sDist > 0.1 then
           local kb = sw.knockback * (player.knockbackReceived or 1.0)
@@ -375,7 +380,11 @@ function M.update(world, player, dt60, combat, audioMod, cam)
           M.applyHazardDamage(world, player, sw.damage, { source = "BOSS_SHOCKWAVE", bossIFrames = 24, audioMod = audioMod, cam = cam }, combat)
         else
           player.iFrames = max(player.iFrames or 0, 14)
-          if cam and cam.triggerShake then cam.triggerShake(7) end
+          local heavyKb = (sw.knockback or 0) >= 50
+          if (sw.knockback or 0) > 0 and combat and combat.addHitParticles then
+            combat.addHitParticles(world, player.x, player.y, sw.color or "#e8c588", heavyKb and 10 or 6)
+          end
+          if cam and cam.triggerShake then cam.triggerShake(heavyKb and 11 or 7) end
           if audioMod and audioMod.play then audioMod.play("forcefield") end
         end
       end
