@@ -55,6 +55,12 @@ M.CONFIG = {
   color = "#d4a656",
   knockbackMult = 0.05,
   introDuration = 360,
+  breachWindupF1 = 55,
+  breachWindupF2 = 60,
+  breachLockFracF1 = 0.43,
+  breachLockFracF2 = 0.40,
+  cataclysmBreachWindup = 50,
+  cataclysmBreachLockFrac = 0.40,
 }
 
 local function wrapAngleDiff(a)
@@ -2775,11 +2781,14 @@ function M.startCataclysmBreachOrBurrow(world, e, tgtX, tgtY, stealthed, bossHaz
     e.isTargetable = false
     if e.craterA then e.craterA.targetOpen = 0.0 end
     e.actionState = "CATACLYSM_BREACH_WINDUP"
-    e.actionTimer = 38
-    e.maxActionTimer = 38
+    local catWindup = M.CONFIG.cataclysmBreachWindup
+    local catLockFrac = M.CONFIG.cataclysmBreachLockFrac
+    e.breachLockFraction = catLockFrac
+    e.actionTimer = catWindup
+    e.maxActionTimer = catWindup
     e.activeBreachTel = bossHazards.addTelegraph(world, {
       type = "SAND_BOIL_BREACH", x = e.breachX, y = e.breachY, radius = 86,
-      timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
+      timer = catWindup, maxTimer = catWindup, lockFraction = catLockFrac, locked = stealthed,
       damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
     })
     if stealthed then triggerCataclysmBreachBolt(e, e.breachX, e.breachY, audioMod, cam) end
@@ -3384,18 +3393,21 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.maxActionTimer = (e.maxActionTimer or (isP2 and 38 or 48)) + ext
     elseif (chasedFor >= 22 and dist < 90) or e.actionTimer <= 0 then
       local breachR = isP2 and 94 or 86
+      local windupDur = isP2 and M.CONFIG.breachWindupF2 or M.CONFIG.breachWindupF1
+      local lockFrac = isP2 and M.CONFIG.breachLockFracF2 or M.CONFIG.breachLockFracF1
       e.breachRadius = breachR
+      e.breachLockFraction = lockFrac
       e.actionState = "BREACH_WINDUP"
-      e.actionTimer = 46
-      e.maxActionTimer = 46
+      e.actionTimer = windupDur
+      e.maxActionTimer = windupDur
       e.breachX, e.breachY = e.x, e.y
       e.breachLocked = stealthed
       e.activeBreachTel = bossHazards.addTelegraph(world, {
         type = "SAND_BOIL_BREACH",
         x = e.breachX, y = e.breachY,
         radius = breachR,
-        timer = 46, maxTimer = 46,
-        lockFraction = 0.52,
+        timer = windupDur, maxTimer = windupDur,
+        lockFraction = lockFrac,
         locked = stealthed,
         damage = 0,
         boss = e,
@@ -3408,11 +3420,13 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   elseif st == "BREACH_WINDUP" then
     e.actionTimer = e.actionTimer - dt60
-    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 46)))
+    local defWindup = isP2 and M.CONFIG.breachWindupF2 or M.CONFIG.breachWindupF1
+    local lockFrac = e.breachLockFraction or (isP2 and M.CONFIG.breachLockFracF2 or M.CONFIG.breachLockFracF1)
+    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or defWindup)))
     e.isSubmerged = true
     e.isTargetable = false
-    if p < 0.52 and not stealthed then
-      -- Bounded physical sand-tracking during first 52% (~24f), never rubberbands onto fast ults
+    if p < lockFrac and not stealthed then
+      -- Bounded physical sand-tracking before lock (~23f; post-lock dodge window increased in F1/F2)
       local maxStep = (isP2 and 4.5 or 4.0) * slowMult * dt60
       local prevBx, prevBy = e.breachX or e.x, e.breachY or e.y
       local nx, ny, moved = M.moveTowardBounded(prevBx, prevBy, player.x, player.y, maxStep)
@@ -4586,10 +4600,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   elseif st == "CATACLYSM_BREACH_WINDUP" then
     e.actionTimer = e.actionTimer - dt60
-    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 38)))
+    local catWindup = M.CONFIG.cataclysmBreachWindup
+    local lockFrac = e.breachLockFraction or M.CONFIG.cataclysmBreachLockFrac
+    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or catWindup)))
     e.isSubmerged = true
     e.isTargetable = false
-    if p < 0.52 and not stealthed then
+    if p < lockFrac and not stealthed then
       local cx = e.cataclysmCenterX or 0
       local cy = e.cataclysmCenterY or 0
       local rad = (e.cataclysmRadius or 400) - 70
@@ -4774,11 +4790,14 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.breachLocked = stealthed
         e.reproMode = nil
         e.actionState = "CATACLYSM_BREACH_WINDUP"
-        e.actionTimer = 38
-        e.maxActionTimer = 38
+        local catWindup = M.CONFIG.cataclysmBreachWindup
+        local catLockFrac = M.CONFIG.cataclysmBreachLockFrac
+        e.breachLockFraction = catLockFrac
+        e.actionTimer = catWindup
+        e.maxActionTimer = catWindup
         e.activeBreachTel = bossHazards.addTelegraph(world, {
           type = "SAND_BOIL_BREACH", x = e.breachX, y = e.breachY, radius = 86,
-          timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
+          timer = catWindup, maxTimer = catWindup, lockFraction = catLockFrac, locked = stealthed,
           damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
         })
         if stealthed then triggerCataclysmBreachBolt(e, e.breachX, e.breachY, audioMod, cam) end
@@ -5353,7 +5372,7 @@ function M.runUnitTest()
   -- Attack 1: AMBUSH_BREACH (P1)
   resetCluster(); p.x, p.y = 220, 0
   startAttack(w, p, b, "AMBUSH_BREACH", bossHazards, nil)
-  stepFrames(180)
+  stepFrames(195)
   assert(not hasNaN(b) and b.isSubmerged == false, "AMBUSH_BREACH P1 clean finish")
 
   -- Attack 2: DUNE_LEAP (P1) — verify targetable + shadow active + deduplicated airborne hit!
@@ -5868,15 +5887,19 @@ function M.runUnitTest()
     assert(okFb, errFb)
   end
 
-  -- Attack 1 P2: deterministic chain count (2 @ >=25% HP, 3 @ <25% HP), r=94px (vs 86px P1), miss -> 150f STAGGERED_EXPOSED
+  -- Attack 1 P2: deterministic chain count (2 @ >=25% HP, 3 @ <25% HP), r=94px (vs 86px P1), post-lock delay, miss -> 150f STAGGERED_EXPOSED
   b.phase = 1; b.hasTransitionedP2 = false; b.actionState = "CHASE"; p.x, p.y = 220, 0; w.bossTelegraphs = {}
   startAttack(w, p, b, "AMBUSH_BREACH", bossHazards, nil)
   assert(b.breachChainsLeft == 1 and b.breachRadius == 86, "P1 AMBUSH_BREACH must have 1 chain & r=86")
   stepFrames(80)
   assert(b.breachRadius == 86, "P1 BREACH_WINDUP radius must stay 86")
+  assert(b.maxActionTimer == M.CONFIG.breachWindupF1 and b.breachLockFraction == M.CONFIG.breachLockFracF1,
+    "P1 BREACH_WINDUP must use breachWindupF1=55 and breachLockFracF1=0.43")
   for i = 1, #w.bossTelegraphs do
     if w.bossTelegraphs[i].type == "SAND_BOIL_BREACH" then
       assert(w.bossTelegraphs[i].radius == 86, "P1 SAND_BOIL_BREACH telegraph must have r=86")
+      assert(w.bossTelegraphs[i].maxTimer == M.CONFIG.breachWindupF1 and w.bossTelegraphs[i].lockFraction == M.CONFIG.breachLockFracF1,
+        "P1 SAND_BOIL_BREACH telegraph must match F1 windup & lockFraction")
     end
   end
   removeSandTelegraphs(w, b)
@@ -5887,19 +5910,56 @@ function M.runUnitTest()
   assert(b.breachChainsLeft == 2 and b.breachRadius == 94, "P2 >=25% HP AMBUSH_BREACH must have 2 chains & r=94")
   stepFrames(80)
   assert(b.breachRadius == 94, "P2 BREACH_WINDUP radius must be 94")
+  assert(b.maxActionTimer == M.CONFIG.breachWindupF2 and b.breachLockFraction == M.CONFIG.breachLockFracF2,
+    "P2 BREACH_WINDUP must use breachWindupF2=60 and breachLockFracF2=0.40")
   for i = 1, #w.bossTelegraphs do
     if w.bossTelegraphs[i].type == "SAND_BOIL_BREACH" then
       assert(w.bossTelegraphs[i].radius == 94, "P2 SAND_BOIL_BREACH telegraph must have r=94")
+      assert(w.bossTelegraphs[i].maxTimer == M.CONFIG.breachWindupF2 and w.bossTelegraphs[i].lockFraction == M.CONFIG.breachLockFracF2,
+        "P2 SAND_BOIL_BREACH telegraph must match F2 windup & lockFraction")
     end
   end
   removeSandTelegraphs(w, b)
 
+  -- Deterministic lock-frame verification (post-lock dodge focus: tracking stays 23f/19f, extra delay is after lock)
+  do
+    local lockCases = {
+      { label = "AMBUSH_F1", ph = 1, st = "BREACH_WINDUP", dur = 55, frac = M.CONFIG.breachLockFracF1, lockFrame = 24, remAfterLock = 31 },
+      { label = "AMBUSH_F2", ph = 2, st = "BREACH_WINDUP", dur = 60, frac = M.CONFIG.breachLockFracF2, lockFrame = 24, remAfterLock = 36 },
+      { label = "CATACLYSM_F2", ph = 2, st = "CATACLYSM_BREACH_WINDUP", dur = 50, frac = M.CONFIG.cataclysmBreachLockFrac, lockFrame = 20, remAfterLock = 30 },
+    }
+    for _, lc in ipairs(lockCases) do
+      resetCluster(); w.bossTelegraphs = {}
+      b.phase = lc.ph; b.hasTransitionedP2 = (lc.ph == 2); b.isEnraged = (lc.ph == 2); b.morphProgress = (lc.ph == 2) and 1.0 or 0.0
+      b.actionState = lc.st; b.actionTimer = lc.dur; b.maxActionTimer = lc.dur; b.breachLockFraction = lc.frac
+      b.breachX, b.breachY = 0, 0; b.breachLocked = false; b.isSubmerged = true; b.isTargetable = false
+      b.cataclysmCenterX, b.cataclysmCenterY, b.cataclysmRadius = 0, 0, 400
+      b.activeBreachTel = bossHazards.addTelegraph(w, {
+        type = "SAND_BOIL_BREACH", x = 0, y = 0, radius = (lc.ph == 2 and lc.st == "BREACH_WINDUP") and 94 or 86,
+        timer = lc.dur, maxTimer = lc.dur, lockFraction = lc.frac, locked = false,
+        damage = 0, boss = b, followBoss = false, isPhase2 = (lc.ph == 2), morph = b.morphProgress,
+      })
+      p.x, p.y = 320, 0
+      stepFrames(lc.lockFrame - 1)
+      assert(b.breachLocked == false and b.activeBreachTel and b.activeBreachTel.locked == false,
+        lc.label .. " must still track at frame " .. tostring(lc.lockFrame - 1))
+      stepFrames(1)
+      assert(b.breachLocked == true and b.actionTimer == lc.remAfterLock and b.activeBreachTel and b.activeBreachTel.locked == true,
+        string.format("%s must lock at frame %d with %df left (locked=%s timer=%s)",
+          lc.label, lc.lockFrame, lc.remAfterLock, tostring(b.breachLocked), tostring(b.actionTimer)))
+      assert(b.activeBreachTel.maxTimer == lc.dur and b.activeBreachTel.lockFraction == lc.frac,
+        lc.label .. " telegraph must preserve maxTimer & lockFraction")
+      removeSandTelegraphs(w, b)
+    end
+  end
+
+  b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   b.hp = floor(b.maxHp * 0.20); b.actionState = "CHASE"; p.x, p.y = 220, 0
   startAttack(w, p, b, "AMBUSH_BREACH", bossHazards, nil)
   assert(b.breachChainsLeft == 3, "P2 <25% HP AMBUSH_BREACH must have 3 chains (got " .. tostring(b.breachChainsLeft) .. ")")
   b.breachChainsLeft = 1
   local sawStagger = false
-  for _ = 1, 180 do
+  for _ = 1, 210 do
     if b.breachLocked then p.x = (b.breachX or 0) + 320; p.y = (b.breachY or 0) end
     M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
     bossHazards.update(w, p, 1.0, combat, nil, mockCam)
@@ -6287,11 +6347,12 @@ function M.runUnitTest()
     p.characterKey = "KNIGHT"; p.invisTimer = 0
   end
 
-  -- 7. Phase 4B: Kael stealth prevents BREACH_WINDUP tracking during p < 0.52
+  -- 7. Phase 4B: Kael stealth prevents BREACH_WINDUP tracking before lock
   resetCluster(); p.x, p.y = 180, 0
   startAttack(w, p, b, "AMBUSH_BREACH", bossHazards, nil)
   stepFrames(4)
-  b.actionState = "BREACH_WINDUP"; b.actionTimer = 46; b.maxActionTimer = 46
+  b.actionState = "BREACH_WINDUP"; b.actionTimer = M.CONFIG.breachWindupF1; b.maxActionTimer = M.CONFIG.breachWindupF1
+  b.breachLockFraction = M.CONFIG.breachLockFracF1
   b.breachX, b.breachY = 120, 40; b.breachLocked = false
   p.characterKey = "ROGUE"; p.invisTimer = 90; p.x, p.y = 420, -260
   stepFrames(12)
@@ -6308,10 +6369,14 @@ function M.runUnitTest()
   local catDiveEntries, catDiveAllSub, sawCatReposition = 0, 0, false
   local lastBoltSeed, catBoltCount = b.cataclysmBoltSeed or 0, 0
   local prevCatSt, prevCatSX, prevCatSY = b.actionState, nil, nil
-  for _ = 1, 440 do
+  for _ = 1, 520 do
     M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
     bossHazards.update(w, p, 1.0, combat, nil, mockCam)
     assert(not hasNaN(b), "NaN during DESERT_CATACLYSM in state " .. tostring(b.actionState))
+    if b.actionState == "CATACLYSM_BREACH_WINDUP" then
+      assert(b.maxActionTimer == M.CONFIG.cataclysmBreachWindup and b.breachLockFraction == M.CONFIG.cataclysmBreachLockFrac,
+        "CATACLYSM_BREACH_WINDUP must use cataclysmBreachWindup=50 and cataclysmBreachLockFrac=0.40")
+    end
     if (b.cataclysmBoltSeed or 0) > lastBoltSeed then
       assert((b.cataclysmBoltTimer or 0) >= 13, "CATACLYSM breach bolt must spawn with timer >= 13")
       catBoltCount = catBoltCount + 1
@@ -7514,14 +7579,17 @@ function M.runUnitTest()
           function(_, st)
             if not triggered and st == "BURROW_CHASE" then triggered = true; fireKnightUlt(0.15) end
           end,
-          170, groundCap, true)
+          195, groundCap, true)
 
-        -- 2. BREACH_WINDUP (ult fired at f=4 during tracking p<0.52)
+        -- 2. BREACH_WINDUP (ult fired at f=4 during tracking before lock)
         local wCount = 0
         runRolandCase("BREACH_WINDUP_F" .. ph, ph,
           function()
+            local wDur = (ph == 2) and M.CONFIG.breachWindupF2 or M.CONFIG.breachWindupF1
+            local wFrac = (ph == 2) and M.CONFIG.breachLockFracF2 or M.CONFIG.breachLockFracF1
             p.x, p.y = 180, 0
-            b.actionState = "BREACH_WINDUP"; b.actionTimer = 46; b.maxActionTimer = 46
+            b.actionState = "BREACH_WINDUP"; b.actionTimer = wDur; b.maxActionTimer = wDur
+            b.breachLockFraction = wFrac
             b.breachX, b.breachY = 0, 0; b.breachLocked = false; b.breachRadius = (ph == 2) and 94 or 86
             b.isSubmerged = true; b.isTargetable = false; b.breachChainsLeft = 1
           end,
@@ -7531,7 +7599,7 @@ function M.runUnitTest()
               if wCount == 4 then fireKnightUlt(0) end
             end
           end,
-          90,
+          115,
           function(st) return (st == "BREACH_WINDUP") and 5.0 or 12.5 end, true)
 
         -- 3. COIL_DASH_WINDUP (perpendicular ult at f=6) -> SERPENT_COIL_DASH
