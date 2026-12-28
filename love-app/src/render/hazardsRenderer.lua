@@ -1822,8 +1822,10 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
   local isP2 = qm.isPhase2 or (boss and boss.phase == 2)
   local prog = min(1, max(0, qm.progress or 0))
   local bProg = min(1, max(0, qm.breakProgress or 0))
+  local climaxT = (prog > 0.65) and ((prog - 0.65) / 0.35) or 0
   local accentHex = isP2 and "#44f05c" or "#f0a848"
-  local spin = fc * (isP2 and 0.048 or 0.036)
+  local spin = fc * ((isP2 and 0.048 or 0.036) + climaxT * 0.022)
+  local simpleEffects = graphicsQuality.isPerformance()
 
   vg.reset()
   vg.push()
@@ -1859,22 +1861,29 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
   end
 
   -- 4. Five organic logarithmic sand spiral arms converging smoothly into the mouth
+  local armAlpha = 0.58 + 0.28 * climaxT
   for arm = 0, 4 do
     local baseAng = spin + arm * (TAU / 5)
     vg.beginPath()
     for step = 0, 14 do
       local u = step / 14
       local sr = r * (0.94 - u * 0.80)
-      local sa = baseAng + u * 2.25
+      local sa = baseAng + u * (2.25 + climaxT * 0.35)
       local sx = cx + cos(sa) * sr
       local sy = cy + sin(sa) * sr * 0.68
       if step == 0 then vg.moveTo(sx, sy) else vg.lineTo(sx, sy) end
     end
-    vg.setStrokeColor("#241208", 0.46)
-    vg.setLineWidth(3.6)
+    vg.setStrokeColor("#241208", 0.46 + 0.14 * climaxT)
+    vg.setLineWidth(3.6 + 0.8 * climaxT)
     vg.stroke()
-    vg.setStrokeColor((arm % 2 == 0 and isP2) and "#44f05c" or "#e8c588", 0.58)
-    vg.setLineWidth(1.7)
+    local armCol
+    if isP2 and (arm % 2 == 0 or climaxT > 0.45) then
+      armCol = (climaxT > 0.55 and arm % 2 == 0) and "#c8ffcb" or "#44f05c"
+    else
+      armCol = (climaxT > 0.65 and arm % 2 == 0) and "#fff4c6" or "#e8c588"
+    end
+    vg.setStrokeColor(armCol, armAlpha)
+    vg.setLineWidth(1.7 + 0.6 * climaxT)
     vg.stroke()
   end
 
@@ -1889,15 +1898,47 @@ local function drawApophisQuicksandMaw(boss, qm, fc, projAlpha)
   vg.setLineWidth(hotClimax and 2.8 or 2.1)
   strokeCleanEllipse(cx, cy, biteR, biteRy, 32)
 
-  -- 6. Eight sand grains spiraling inward toward mouth
-  for g = 1, 8 do
-    local gu = ((fc * 0.026) + g * 0.125) % 1
-    local gr = r * (0.94 - gu * 0.82)
-    local ga = spin * 1.4 + g * (TAU / 8) + gu * 2.4
-    local gx = cx + cos(ga) * gr
-    local gy = cy + sin(ga) * gr * 0.68
-    vg.setFillColor((g % 3 == 0 and isP2) and "#44f05c" or ((g % 2 == 0) and "#f0d5a0" or "#bd8d4f"), sin(gu * PI) * 0.92)
-    vg.fillCircle(gx, gy, (g % 2 == 0) and 2.7 or 2.0, 6)
+  -- 6. Sixteen elongated sand/dust currents accelerating in logarithmic spiral into the throat
+  local streamCount = simpleEffects and 10 or 16
+  local streamSpeed = 0.024 + climaxT * 0.015
+  local spiralTwist = 2.55 + climaxT * 0.55
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+  for g = 1, streamCount do
+    local rawU = ((fc * streamSpeed) + (g / streamCount)) % 1.0
+    local u0 = rawU * (0.55 + 0.45 * rawU)
+    local rawU2 = min(0.985, rawU + 0.14 + climaxT * 0.06)
+    local u2 = rawU2 * (0.55 + 0.45 * rawU2)
+    local u1 = (u0 + u2) * 0.5
+    local env = sin(rawU * PI)
+    if env > 0.05 and u2 > u0 + 0.01 then
+      local baseA = spin * 1.45 + g * (TAU / streamCount)
+      local r0 = r * (0.96 - u0 * 0.86)
+      local r1 = r * (0.96 - u1 * 0.86)
+      local r2 = r * (0.96 - u2 * 0.86)
+      local a0 = baseA + u0 * spiralTwist
+      local a1 = baseA + u1 * spiralTwist
+      local a2 = baseA + u2 * spiralTwist
+      local x0, y0 = cx + cos(a0) * r0, cy + sin(a0) * r0 * 0.68
+      local x1, y1 = cx + cos(a1) * r1, cy + sin(a1) * r1 * 0.68
+      local x2, y2 = cx + cos(a2) * r2, cy + sin(a2) * r2 * 0.68
+      local isEm = isP2 and ((climaxT > 0.30) and (g % 2 == 0) or (g % 3 == 0))
+      local sCol = isEm and ((climaxT > 0.55 and g % 4 == 0) and "#c8ffcb" or "#44f05c")
+        or ((g % 2 == 0) and "#f0d5a0" or "#bd8d4f")
+      local sA = min(1.0, env * (0.78 + 0.28 * climaxT))
+      vg.beginPath()
+      vg.moveTo(x0, y0)
+      vg.lineTo(x1, y1)
+      vg.lineTo(x2, y2)
+      vg.setStrokeColor("#1c0f08", sA * 0.42)
+      vg.setLineWidth(3.3 + 0.8 * climaxT)
+      vg.stroke()
+      vg.setStrokeColor(sCol, sA)
+      vg.setLineWidth(1.65 + 0.55 * climaxT)
+      vg.stroke()
+      vg.setFillColor(isEm and "#c8ffcb" or "#fff4c6", sA * 0.90)
+      vg.fillCircle(x2, y2, (g % 2 == 0) and 2.1 or 1.6, 5)
+    end
   end
 
   -- 7. Clean Gothic-Ink stagger break bar (0..8% maxHp damage window) at y + 72

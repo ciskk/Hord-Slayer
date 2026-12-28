@@ -1069,6 +1069,7 @@
   "match.bark.spawn": "ARRIVAL",
   "match.bark.warning": "WARNING",
   "match.boss5.breakPosture": "BREAK POSTURE!",
+  "match.boss5.postureBroken": "BROKEN!",
   "match.canvas.cataclysm": "C A T A C L Y S M  I V",
   "match.canvas.darknessPurged": "✦ THE ABYSS SOVEREIGN IS VANQUISHED AND DARKNESS PURGED ✦",
   "match.canvas.heal": "HEAL +10%/s ({seconds}s)",

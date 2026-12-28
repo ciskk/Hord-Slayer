@@ -15,6 +15,7 @@ local intro = require("src.render.bosses.apophisIntro")
 local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
 local groundCracks = require("src.render.groundCracks")
 local waves = require("src.systems.waves")
+local i18n = require("src.core.i18n")
 
 local M = {}
 
@@ -434,6 +435,44 @@ local function solveCrawlChain(e, dt60, headZ, slitherAmp, slitherFreq, timeNow)
     cur.angle = wrapAngleDiff(clampedAng + PI)
   end
   renderer.BODY_PARTS.recomputeProjectedChain(segs)
+end
+
+local function applyQuicksandPeristalsis(e, fc, p)
+  local segs = e.segments
+  if not segs or #segs < SEG_COUNT then return end
+  local headPulse = 38 + sin(fc * 0.26) * 5.5 + p * 6.0
+  local s1 = segs[1]
+  s1.z = headPulse
+  s1.submerged = false
+  local prevX, prevY = s1.x, s1.y
+  for i = 2, SEG_COUNT do
+    local s = segs[i]
+    local wave = sin(fc * 0.25 - i * 0.65)
+    local baseZ
+    if i <= 6 then
+      local u = 1 - (i - 1) / 6
+      baseZ = headPulse * (u * u * 0.85)
+    elseif i >= 14 then
+      baseZ = (i - 13) * 3.0
+    else
+      baseZ = 0
+    end
+    local dx, dy = s.x - prevX, s.y - prevY
+    local dlen = sqrt(dx * dx + dy * dy)
+    if dlen > 0.001 then
+      local targetSp = (SEG_SPACINGS[i - 1] or 18) + wave * 2.2
+      local inv = 1 / dlen
+      s.x = prevX + dx * inv * targetSp
+      s.y = prevY + dy * inv * targetSp
+    end
+    s.z = max(0, baseZ + (0.5 + 0.5 * wave) * (6.5 + 4.0 * p))
+    s.submerged = false
+    prevX, prevY = s.x, s.y
+  end
+  renderer.BODY_PARTS.recomputeProjectedChain(segs)
+  for i = 1, SEG_COUNT do
+    segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
 end
 
 local function applyTowerPose(e, cx, cy, faceSign, riseFrac, headLeanX, timeNow)
@@ -1958,8 +1997,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     or st == "CATACLYSM_WINDUP" or st == "CATACLYSM_BREACH_STRIKE"
     or st == "AMBUSH_BREACH" or st == "BROOD_SPAWN" then
     hfTgt = 1.22
-  elseif st == "ACID_BILE_BARRAGE" or st == "QUICKSAND_MAW" or st == "LEAP_WINDUP" or st == "COIL_DASH_WINDUP" then
+  elseif st == "ACID_BILE_BARRAGE" or st == "LEAP_WINDUP" or st == "COIL_DASH_WINDUP" then
     hfTgt = 1.16
+  elseif st == "QUICKSAND_MAW" then
+    hfTgt = 1.18 + 0.10 * sin(fc * 0.26)
   elseif st == "TAIL_WHIP_WINDUP" then
     hfTgt = 1.12
   elseif st == "STAGGERED_EXPOSED" then
@@ -2615,6 +2656,15 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local maxT = max(1, e.maxActionTimer or 189)
     local p = clamp01(1 - (e.actionTimer / maxT))
     local mawRad = isP2 and 280 or 250
+    -- Weighted head tracking toward visible player (fair turn rate)
+    if not stealthed then
+      local wantAng = atan2(dy, dx)
+      local turn = wrapAngleDiff(wantAng - (e.angle or wantAng))
+      local maxTurn = 0.022 * dt60
+      if turn > maxTurn then turn = maxTurn elseif turn < -maxTurn then turn = -maxTurn end
+      e.angle = (e.angle or wantAng) + turn
+      updateFacingHysteresis(e, e.angle, 0.26)
+    end
     local mouthX = e.x + cos(e.angle or 0) * 20
     local mouthY = e.y + sin(e.angle or 0) * 14
     local dmgTaken = max(0, (e.quicksandStartHp or e.hp) - (e.hp or 0))
@@ -2624,19 +2674,30 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
     if dmgTaken >= breakNeed then
       e.quicksandMaw = nil
+      local recAng = e.angle or 0
+      e.x = e.x - cos(recAng) * 18
+      e.y = e.y - sin(recAng) * 18
+      solveCrawlChain(e, dt60, 22, 0.06, 0.12, fc)
       if audioMod and audioMod.play then
         audioMod.play("shatter", 0.96, { pitch = 0.88 })
-        audioMod.play("crit", 0.90, { pitch = 0.95 })
+        audioMod.play("crit", 0.92, { pitch = 0.95 })
       end
-      if cam and cam.triggerShake then cam.triggerShake(13) end
+      if cam and cam.triggerShake then cam.triggerShake(15) end
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = mouthX, y = mouthY, radius = 18, maxRadius = 195, speed = 8.4,
+          damage = 0, knockback = 16, color = "#ffcf66", aspectY = 0.64,
+        })
+      end
       if combat and combat.addHitParticles then
         combat.addHitParticles(world, mouthX, mouthY, "#ffcf66", 16)
+        combat.addHitParticles(world, mouthX, mouthY, "#fff8d6", 10)
         combat.addHitParticles(world, mouthX, mouthY, "#e8c588", 12)
       end
       if combat and combat.addDamageText then
-        combat.addDamageText(world, e.x, e.y - 42, "QUEBRADO!", "#ffcf66", true)
+        combat.addDamageText(world, e.x, e.y - 44, i18n.t("match.boss5.postureBroken"), "#ffcf66", true)
       end
-      emitLightFlash(mouthX, mouthY, 220, 1.0, 0.84, 0.42, 0.72, 18)
+      emitLightFlash(mouthX, mouthY, 260, 1.0, 0.84, 0.38, 0.88, 22)
       enterStateStaggered(e, 150)
       syncBodyHitNodes(e)
       return
@@ -2695,8 +2756,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
     end
 
-    e.jawOpen = 0.90 + sin(fc * 0.36) * 0.08
-    solveCrawlChain(e, dt60, 38 + sin(fc * 0.24) * 3, 0.08, 0.14, fc)
+    e.jawOpen = min(1.0, max(0.72, 0.86 + 0.14 * sin(fc * 0.28 + p * 4.0)))
+    solveCrawlChain(e, dt60, 38 + sin(fc * 0.26) * 5.5 + p * 6.0, 0.14, 0.18, fc)
+    applyQuicksandPeristalsis(e, fc, p)
 
     if e.actionTimer <= 0 then
       e.quicksandMaw = nil
@@ -3989,6 +4051,31 @@ function M.runUnitTest()
   assert(b.quicksandMaw and b.quicksandMaw.radius == 250, "QUICKSAND_MAW F1 radius must be 250")
   stepFrames(25)
   assert(b.actionState == "QUICKSAND_MAW" and b.quicksandMaw and b.quicksandMaw.active, "QUICKSAND_MAW must be active")
+  local angQm0 = b.angle or 0
+  local z3Qm0, z8Qm0 = b.segments[3].z or 0, b.segments[8].z or 0
+  local minJawQm, maxJawQm, minFlareQm, maxFlareQm = 9, -9, 9, -9
+  local jawChanged, zChanged = false, false
+  p.x, p.y = -180, 110
+  for qf = 1, 18 do
+    w.frameCount = (w.frameCount or 0) + 1
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+    assert(not hasNaN(b), "NaN during QUICKSAND_MAW animation")
+    if b.jawOpen < minJawQm then minJawQm = b.jawOpen end
+    if b.jawOpen > maxJawQm then maxJawQm = b.jawOpen end
+    if (b.hoodFlare or 1.0) < minFlareQm then minFlareQm = b.hoodFlare or 1.0 end
+    if (b.hoodFlare or 1.0) > maxFlareQm then maxFlareQm = b.hoodFlare or 1.0 end
+    if qf > 1 and abs((b.segments[3].z or 0) - z3Qm0) > 1.0 and abs((b.segments[8].z or 0) - z8Qm0) > 0.8 then zChanged = true end
+  end
+  if maxJawQm - minJawQm > 0.08 then jawChanged = true end
+  local dAngQm = abs(wrapAngleDiff((b.angle or 0) - angQm0))
+  assert(minJawQm >= 0.72 and maxJawQm <= 1.0 and jawChanged,
+    string.format("QUICKSAND_MAW jawOpen must oscillate inside [0.72,1.0] (min=%.2f max=%.2f)", minJawQm, maxJawQm))
+  assert(minFlareQm >= 1.07 and maxFlareQm <= 1.29 and (maxFlareQm - minFlareQm) > 0.02,
+    string.format("QUICKSAND_MAW hoodFlare must breathe in [1.08,1.28] (min=%.2f max=%.2f)", minFlareQm, maxFlareQm))
+  assert(zChanged, "QUICKSAND_MAW must propagate peristaltic wave through segs 2..16")
+  assert(dAngQm > 0.05 and dAngQm < 0.65, "QUICKSAND_MAW must slowly track visible player (dAng=" .. tostring(dAngQm) .. ")")
+  p.x, p.y = -180, 0
   local pxBeforePull = p.x
   stepFrames(15)
   assert(p.x > pxBeforePull + 8, "QUICKSAND_MAW must pull visible player inward")
@@ -4009,9 +4096,18 @@ function M.runUnitTest()
   stepFrames(5)
   assert(p.x == -180, "QUICKSAND_MAW must respect Kael invisibility")
   p.characterKey = "KNIGHT"; p.invisTimer = 0
-  -- Break posture at 8% maxHp (4960) via bodyHitNode -> 150f STAGGERED_EXPOSED
+  -- Break posture at 8% maxHp (4960) via bodyHitNode -> recoil + shockwave + 150f STAGGERED_EXPOSED
+  local bxPreBreak, byPreBreak = b.x, b.y
+  w.bossShockwaves = {}
   combat.applyEnemyDamage(w, p, b.bodyHitNodes[1], 5000, 0, 1, 0, false, nil, "TEST")
   stepFrames(1)
+  local breakRecoil = sqrt((b.x - bxPreBreak)^2 + (b.y - byPreBreak)^2)
+  local sawBreakWave = false
+  for i = 1, #w.bossShockwaves do
+    if w.bossShockwaves[i].maxRadius == 195 then sawBreakWave = true end
+  end
+  assert(breakRecoil >= 12, "QUICKSAND_MAW break must recoil head physically (got " .. tostring(breakRecoil) .. ")")
+  assert(sawBreakWave == true, "QUICKSAND_MAW break must emit visual shockwave (maxRadius=195)")
   assert(b.actionState == "STAGGERED_EXPOSED" and b.actionTimer == 150 and abs(b.damageTakenMult - 1.35) < 1e-3 and b.quicksandMaw == nil,
     "QUICKSAND_MAW 8% HP break must trigger 150f STAGGERED_EXPOSED")
   -- Periodic central bite (r=56px every 35f) while vortex is still active
@@ -4818,7 +4914,7 @@ function M.runUnitTest()
   local prevLang = i18nMod.getLanguage and i18nMod.getLanguage() or "pt-BR"
   for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
     i18nMod.setLanguage(lang)
-    for _, k in ipairs({ "match.canvas.sandworm", "match.canvas.sandwormSub", "match.phase.ecdysis", "match.boss5.breakPosture", "creatures.BOSS_5.name", "creatures.BOSS_5.quotes.0", "creatures.BOSS_5.quotes.1", "creatures.BOSS_5.quotes.2", "creatures.BOSS_1.quotes.2" }) do
+    for _, k in ipairs({ "match.canvas.sandworm", "match.canvas.sandwormSub", "match.phase.ecdysis", "match.boss5.breakPosture", "match.boss5.postureBroken", "creatures.BOSS_5.name", "creatures.BOSS_5.quotes.0", "creatures.BOSS_5.quotes.1", "creatures.BOSS_5.quotes.2", "creatures.BOSS_1.quotes.2" }) do
       local v = i18nMod.t(k)
       assert(v and v ~= k and #v > 0, "Missing i18n key " .. k .. " in " .. lang)
     end
