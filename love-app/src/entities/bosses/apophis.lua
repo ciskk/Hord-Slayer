@@ -47,7 +47,7 @@ M.CONFIG = {
   name = "Apófis, o Devorador das Dunas",
   title = "APÓFIS",
   subtitle = "O DEVORADOR DAS DUNAS",
-  hp = 62000,
+  hp = 46500,
   radius = 44,
   speed = 1.65,
   damage = 51,
@@ -5074,7 +5074,7 @@ function M.runUnitTest()
   -- 1. Registry + CONFIG check
   assert(bossRegistry.getBossModule(5) == M, "bossRegistry[5] must return apophis module")
   local cfg = bossRegistry.getConfig(5)
-  assert(cfg.bossId == 5 and cfg.hp == 62000 and cfg.radius == 44 and cfg.speed == 1.65 and cfg.damage == 51 and cfg.xp == 850 and cfg.knockbackMult == 0.05, "CONFIG mismatch")
+  assert(cfg.bossId == 5 and cfg.hp == 46500 and cfg.radius == 44 and cfg.speed == 1.65 and cfg.damage == 51 and cfg.xp == 850 and cfg.knockbackMult == 0.05, "CONFIG mismatch")
 
   -- 2. Spawn + 360f SPAWN_INTRO -> CHASE via updateSpawnIntro (0.15x world slow-mo)
   local w = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
@@ -5194,7 +5194,7 @@ function M.runUnitTest()
 
   -- 3. Strict Damage Deduplication across head + all 4 bodyHitNodes
   local function resetCluster()
-    b.hp = 62000; b.maxHp = 62000; b.hitFlash = 0; b.axeHitCd = 0; b.orbitalHitCd = 0
+    b.hp = 46500; b.maxHp = 46500; b.hitFlash = 0; b.axeHitCd = 0; b.orbitalHitCd = 0
     b.acidStacks = 0; b.acidStackTimer = 0; b.acidBurnTimer = 0; b.fireBurnTimer = 0
     b.damageMitigation = 0; b.damageTakenMult = 1.0; b.isExposed = false
     b.isTargetable = true; b.isSubmerged = false; b.actionState = "CHASE"
@@ -5222,34 +5222,34 @@ function M.runUnitTest()
   resetCluster()
   w.bullets = { { type = "STAFF", x = 0, y = 0, vx = 0, vy = 0, radius = 14, damage = 100, pierce = 5, hitIds = {}, life = 10 } }
   projectiles.update(w, p, 1.0, combat, nil, nil, mockCam)
-  assert(62000 - b.hp == 100, "STAFF must hit Apophis once (got " .. tostring(62000 - b.hp) .. ")")
+  assert(46500 - b.hp == 100, "STAFF must hit Apophis once (got " .. tostring(46500 - b.hp) .. ")")
 
   -- 3B. SWORD (pierce 4)
   resetCluster()
   w.bullets = { { type = "SWORD", x = 0, y = 0, vx = 0, vy = 0, radius = 14, damage = 100, pierce = 4, hitIds = {}, life = 10 } }
   projectiles.update(w, p, 1.0, combat, nil, nil, mockCam)
-  assert(62000 - b.hp == 100, "SWORD must hit Apophis once (got " .. tostring(62000 - b.hp) .. ")")
+  assert(46500 - b.hp == 100, "SWORD must hit Apophis once (got " .. tostring(46500 - b.hp) .. ")")
 
   -- 3C. HAMMER (AoE, no erroneous 2x sub-target bonus!)
   resetCluster()
   p.damage = 100; p.weapons = { { type = "HAMMER", cooldown = 10, timer = 10, damageMult = 1.0, count = 1 } }
   weapons.fireWeapons(w, p, playerMod, 1.0, nil, mockCam, combat, nil, nil)
   -- At (0,0) with slamDist=42 and radius=76: dist=42 > 34.2 (sweetSpot=1.0), bossAdr=1.25 -> 100 * 2.0 * 1.25 = 250 (NOT 500!)
-  local hammerLoss = 62000 - b.hp
+  local hammerLoss = 46500 - b.hp
   assert(hammerLoss == 250, "HAMMER must hit once without subtarget 2x bonus (got " .. tostring(hammerLoss) .. ")")
 
   -- 3D. AXE
   resetCluster()
   p.x, p.y = -48, 0; p.axeCount = 1; p.axeRadius = 56; p.axeAngle = 0; p.axeDamageMult = 1.0; p.axeDrawTimer = 0
   weapons.updateSpinningAxes(w, p, 1.0, nil, combat, nil)
-  local axeLoss = 62000 - b.hp
+  local axeLoss = 46500 - b.hp
   assert(axeLoss > 0 and axeLoss <= 160, "AXE must hit once (got " .. tostring(axeLoss) .. ")")
 
   -- 3E. POTION shatter + puddle (shatter applies 1 acidStack (+6%) before damage -> 106, NOT 530!)
   resetCluster()
   w.bullets = { { type = "POTION", x = 0, y = 0, vx = 0, vy = 0, targetX = 0, targetY = 0, radius = 8, damage = 100, puddleRadius = 50, puddleDuration = 120, life = 0 } }
   projectiles.update(w, p, 1.0, combat, nil, nil, mockCam)
-  assert(62000 - b.hp == 106, "POTION shatter must hit once with 1 acid stack (got " .. tostring(62000 - b.hp) .. ")")
+  assert(46500 - b.hp == 106, "POTION shatter must hit once with 1 acid stack (got " .. tostring(46500 - b.hp) .. ")")
   local hpAfterShatter = b.hp
   w.acidPuddles[1].tickTimer = 20
   persistentAreas.update(w, p, 0.1, combat, nil, nil, mockCam)
@@ -5260,19 +5260,19 @@ function M.runUnitTest()
   resetCluster()
   p.auraLvl = 1; p.auraTimer = 26
   weapons.updateAuraAndOrbitals(w, p, 0.1, nil, combat, nil)
-  assert(62000 - b.hp == 45, "AURA must hit once (got " .. tostring(62000 - b.hp) .. ")")
+  assert(46500 - b.hp == 45, "AURA must hit once (got " .. tostring(46500 - b.hp) .. ")")
 
   -- 3G. ORBITAL
   resetCluster()
   p.orbitals = 1; p.orbitalAngle = 0; p.orbitalRadius = 10; p.orbitalDamageMult = 1.0
   weapons.updateAuraAndOrbitals(w, p, 0.1, nil, combat, nil)
-  assert(62000 - b.hp == 145, "ORBITAL must hit once (got " .. tostring(62000 - b.hp) .. ")")
+  assert(46500 - b.hp == 145, "ORBITAL must hit once (got " .. tostring(46500 - b.hp) .. ")")
 
   -- 3H. Exposed +35% via bodyHitNode & Fase 16 exhausted posture + steam particles
   resetCluster()
   enterStateStaggered(b, 60)
   combat.applyEnemyDamage(w, p, b.bodyHitNodes[2], 100, 0, 1, 0, false, nil, "TEST")
-  assert(62000 - b.hp == 135, "STAGGERED_EXPOSED +35% must work via bodyHitNode (got " .. tostring(62000 - b.hp) .. ")")
+  assert(46500 - b.hp == 135, "STAGGERED_EXPOSED +35% must work via bodyHitNode (got " .. tostring(46500 - b.hp) .. ")")
   w.particles = {}
   for _ = 1, 12 do
     M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
@@ -5323,7 +5323,7 @@ function M.runUnitTest()
       physMod.update(w, p, 1.0, combat)
       assert(p.y < s7.y, string.format("Roland ULT tunneled through Apophis center (seg 7) at f=%d (py=%.2f s7y=%.2f)", f, p.y, s7.y))
     end
-    assert(62000 - b.hp == 1320, "Roland ULT on center (seg 7) must land all 6 hits=1320 dmg (got " .. tostring(62000 - b.hp) .. ")")
+    assert(46500 - b.hp == 1320, "Roland ULT on center (seg 7) must land all 6 hits=1320 dmg (got " .. tostring(46500 - b.hp) .. ")")
 
     -- Case 2: Tail (seg 15) at dt60=1.0 (24f) — blocked + full 6 hits (1320 dmg)
     local s15 = setupRolandBodyTest(15, -60, 1.0, 24)
@@ -5334,7 +5334,7 @@ function M.runUnitTest()
       physMod.update(w, p, 1.0, combat)
       assert(p.y < s15.y, string.format("Roland ULT tunneled through Apophis tail (seg 15) at f=%d (py=%.2f s15y=%.2f)", f, p.y, s15.y))
     end
-    assert(62000 - b.hp == 1320, "Roland ULT on tail (seg 15) must land all 6 hits=1320 dmg (got " .. tostring(62000 - b.hp) .. ")")
+    assert(46500 - b.hp == 1320, "Roland ULT on tail (seg 15) must land all 6 hits=1320 dmg (got " .. tostring(46500 - b.hp) .. ")")
 
     -- Case 3: Anti-tunneling on tail (seg 15) at dt60=2.0 (12f @ 32px/frame)
     local s15Fast = setupRolandBodyTest(15, -60, 2.0, 12)
@@ -5406,7 +5406,7 @@ function M.runUnitTest()
   w.bullets = { { type = "STAFF", x = b.x, y = b.y, vx = 0, vy = 0, radius = 24, damage = 100, pierce = 5, hitIds = {}, life = 10 } }
   projectiles.update(w, p, 1.0, combat, nil, nil, mockCam)
   assert(hpBeforeAir - b.hp == 100, "Airborne DUNE_LEAP STAFF hit must deal deduplicated 100 dmg (got " .. tostring(hpBeforeAir - b.hp) .. ")")
-  b.hp = 62000; b.hitFlash = 0
+  b.hp = 46500; b.hitFlash = 0
   stepFrames(22) -- 23 + 22 = 45/52 (~p=0.865): head piercing craterB
   assert((b.segments[1].z or 99) <= 12 and (b.craterB.targetOpen or 0) == 1.0 and (b.craterB.open or 0) > 0.40
     and (b.craterB.pitRx or 0) > 20 and (b.craterB.burstEnergy or 0) > 0.40,
@@ -6189,10 +6189,10 @@ function M.runUnitTest()
   stepFrames(5)
   assert(p.x == -180, "QUICKSAND_MAW must respect Kael invisibility")
   p.characterKey = "KNIGHT"; p.invisTimer = 0
-  -- Break posture at 8% maxHp (4960) via bodyHitNode -> recoil + shockwave + 150f STAGGERED_EXPOSED
+  -- Break posture at 8% maxHp (3720) via bodyHitNode -> recoil + shockwave + 150f STAGGERED_EXPOSED
   local bxPreBreak, byPreBreak = b.x, b.y
   w.bossShockwaves = {}
-  combat.applyEnemyDamage(w, p, b.bodyHitNodes[1], 5000, 0, 1, 0, false, nil, "TEST")
+  combat.applyEnemyDamage(w, p, b.bodyHitNodes[1], 3800, 0, 1, 0, false, nil, "TEST")
   stepFrames(1)
   local breakRecoil = sqrt((b.x - bxPreBreak)^2 + (b.y - byPreBreak)^2)
   local sawBreakWave = false
@@ -7767,12 +7767,12 @@ function M.runUnitTest()
   for _, dims in ipairs({ { 1280, 720, "desktop" }, { 390, 844, "portrait" } }) do
     local vw, vh, mode = dims[1], dims[2], dims[3]
     bossBanners.drawBossTitleBanner({ bossId = 5, titleTimer = 120, titleMaxTimer = 180 }, vw, vh, 45)
-    local hudW = { bossMode = true, bossHpGhost = 62000 }
-    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 48000, maxHp = 62000, isSubmerged = false }, mode, { t = 1 })
-    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 48000, maxHp = 62000, isSubmerged = true, actionState = "BURROW_CHASE" }, mode, { t = 1 })
-    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 62000, maxHp = 62000, isSubmerged = true, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * 0.90 }, mode, { t = 1 })
-    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 62000, maxHp = 62000, isSubmerged = false, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * 0.34 }, mode, { t = 1 })
-    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 24000, maxHp = 62000, isEnraged = true, isExposed = true, damageTakenMult = 1.35 }, mode, { t = 1 })
+    local hudW = { bossMode = true, bossHpGhost = 46500 }
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 36000, maxHp = 46500, isSubmerged = false }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 36000, maxHp = 46500, isSubmerged = true, actionState = "BURROW_CHASE" }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 46500, maxHp = 46500, isSubmerged = true, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * 0.90 }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 46500, maxHp = 46500, isSubmerged = false, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * 0.34 }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 18000, maxHp = 46500, isEnraged = true, isExposed = true, damageTakenMult = 1.35 }, mode, { t = 1 })
     local bw = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
     mockCam.cinematic.isCinematic = false; mockCam.cinematic.returningToPlayer = false; mockCam.cinematic.letterboxProgress = 0
     for _, ev in ipairs({ "SPAWN", "ENRAGE", "DEFEAT" }) do
@@ -7855,7 +7855,7 @@ function M.runUnitTest()
   -- 14. Phase 6: Meta-progression, Bestiary (46, BOSS_5 order), Achievements (26, save compat), HP balance & i18n
   local progMod = require("src.systems.progression")
   local enemiesJson = jsonMod.decode(love.filesystem.read("assets/data/enemies.json"))
-  assert(enemiesJson.bosses["2"].hp == 108000 and enemiesJson.bosses["3"].hp == 165000 and enemiesJson.bosses["4"].hp == 340000 and enemiesJson.bosses["5"].hp == 62000,
+  assert(enemiesJson.bosses["2"].hp == 108000 and enemiesJson.bosses["3"].hp == 165000 and enemiesJson.bosses["4"].hp == 340000 and enemiesJson.bosses["5"].hp == 46500,
     "enemies.json boss HP balance mismatch")
 
   local bestList = progMod.getBestiaryEntries()
@@ -7943,7 +7943,7 @@ function M.runUnitTest()
   local seenWaves = {}
   local expBossOrder = { 1, 5, 2, 3, 4 }
   local expBossThemes = { "VAMPIRE", "SANDWORM", "MONOLITH", "REAPER", "ABYSS" }
-  local expBossHps = { 28000, 62000, 108000, 165000, 340000 }
+  local expBossHps = { 28000, 46500, 108000, 165000, 340000 }
   local expBossTimes = { 65, 140, 220, 300, 385 }
   local expPostRegions = { "DESERT", "ASHLANDS", "HIGHLANDS", "SANCTUARY" }
   local encounterIdx = 0

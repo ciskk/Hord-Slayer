@@ -1287,7 +1287,7 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
     environment.setThemeImmediate("SANDWORM")
     local arN, agN, abN = M.getActiveLightingParams(nil)
     assert(math.abs(arN - 0.72) < 1e-3 and math.abs(agN - 0.58) < 1e-3 and math.abs(abN - 0.46) < 1e-3, "SANDWORM nil world must return F1 base ambient")
-    w5.currentBoss = { bossId = 5, x = 40, y = 0, hp = 62000, maxHp = 62000, phase = 1, morphProgress = 0.0, actionState = "CHASE" }
+    w5.currentBoss = { bossId = 5, x = 40, y = 0, hp = 46500, maxHp = 46500, phase = 1, morphProgress = 0.0, actionState = "CHASE" }
     local ar0, ag0, ab0, _, _, _, _, _, _, lb0, ct0 = M.getActiveLightingParams(w5)
     assert(math.abs(ar0 - 0.72) < 1e-3 and math.abs(ag0 - 0.58) < 1e-3 and math.abs(ab0 - 0.46) < 1e-3 and math.abs(lb0 - 1.28) < 1e-3 and math.abs(ct0 - 1.06) < 1e-3, "SANDWORM F1 lighting params mismatch")
     w5.currentBoss.morphProgress = 0.5

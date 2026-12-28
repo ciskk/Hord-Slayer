@@ -1655,7 +1655,7 @@ local function runUnitAssertions()
 
   -- 6. Phase 3 Unit Check: All 5 Bosses Instantiate + Sub-targets
   local bossInstOk = true
-  local expHp = { 28000, 108000, 165000, 340000, 62000 }
+  local expHp = { 28000, 108000, 165000, 340000, 46500 }
   for bId = 1, 5 do
     local bw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
     playerMod.reset("KNIGHT")
@@ -5625,8 +5625,8 @@ local function runUnitAssertions()
     assert(cam.cinematic.isCinematic == true and cam.zoom >= 0.4, "camera choreography active for Boss 5 intro")
     cam.cinematic.isCinematic = prevIsCine; cam.cinematic.returningToPlayer = prevRet; cam.cinematic.letterboxProgress = prevLb
     cam.cinematic.panX, cam.cinematic.panY = prevPanX, prevPanY; cam.setZoom(prevZoom)
-    assert(ssMod.isBossShadowActive({ currentBoss = { bossId = 5, hp = 62000, actionState = "DUNE_LEAP", isTargetable = false } }) == true, "DUNE_LEAP casts shadow")
-    assert(ssMod.isBossShadowActive({ currentBoss = { bossId = 5, hp = 62000, actionState = "SUBTERRANEAN", isSubmerged = true } }) == false, "submerged hides shadow")
+    assert(ssMod.isBossShadowActive({ currentBoss = { bossId = 5, hp = 46500, actionState = "DUNE_LEAP", isTargetable = false } }) == true, "DUNE_LEAP casts shadow")
+    assert(ssMod.isBossShadowActive({ currentBoss = { bossId = 5, hp = 46500, actionState = "SUBTERRANEAN", isSubmerged = true } }) == false, "submerged hides shadow")
 
     local tx1, ty1 = vg.transformPoint(10, 20)
     local a1 = vg.getAlpha()

@@ -515,7 +515,7 @@ function M.runUnitTest(worldPipeline, graphicsQuality)
 
     -- Boss 5 (Apófis) in SANDWORM: dynamic airborne shadow on DUNE_LEAP, hidden when submerged
     local w5 = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
-    w5.currentBoss = { bossId = 5, x = 0, y = 0, hp = 62000, maxHp = 62000, actionState = "DUNE_LEAP", isTargetable = false, poseKind = "dune_leap" }
+    w5.currentBoss = { bossId = 5, x = 0, y = 0, hp = 46500, maxHp = 46500, actionState = "DUNE_LEAP", isTargetable = false, poseKind = "dune_leap" }
     assert(M.isBossShadowActive(w5) == true, "Boss 5 DUNE_LEAP must cast dynamic shadow")
     environment.setThemeImmediate("SANDWORM")
     local skN, _, _, _, _, alN = M.getActiveShadowParams()

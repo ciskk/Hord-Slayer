@@ -4506,7 +4506,7 @@ do
       elseif scene == "boss5_eggs_qa" then
         -- 4 large panels (2x2 Desktop & Mobile): interactive destructible chitinous eggs
         local function makeQaEgg(boss, idNum, x, y, z, isP2, state, flightT, hatchT, hpFrac)
-          local mhp = max(1, floor((boss.maxHp or 62000) * 0.018 + 0.5))
+          local mhp = max(1, floor((boss.maxHp or 46500) * 0.018 + 0.5))
           return {
             id = 920000 + idNum, baseType = "APOPHIS_EGG", type = "APOPHIS_EGG", name = "APOPHIS_EGG",
             isBoss = false, isBossSubTarget = true, isApophisEgg = true, ownerBoss = boss,
