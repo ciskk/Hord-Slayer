@@ -63,6 +63,24 @@ local function wrapAngleDiff(a)
   return a
 end
 
+-- Zero-GC bounded linear movement helper attached on M (zero extra upvalues in M.update)
+function M.moveTowardBounded(x, y, tx, ty, maxStep)
+  local sx = x or 0
+  local sy = y or 0
+  local ex = tx or sx
+  local ey = ty or sy
+  local dx = ex - sx
+  local dy = ey - sy
+  local d2 = dx * dx + dy * dy
+  local ms = max(0, maxStep or 0)
+  if d2 <= ms * ms or d2 <= 1e-8 then
+    return ex, ey, sqrt(d2), true
+  end
+  local d = sqrt(d2)
+  local inv = ms / d
+  return sx + dx * inv, sy + dy * inv, ms, false
+end
+
 local function updateFacingHysteresis(e, ang, threshold)
   local thr = threshold or 0.26
   local ca = cos(ang or 0)
@@ -1294,7 +1312,7 @@ local function selectNextSkill(e, dist, world, player)
   if (e.tailWhipCooldown or 0) <= 0 and (dist < 155 or (toPlayerDot < 0.15 and dist < 220)) then
     w.TAIL_WHIP = 52
   end
-  if isP2 and (e.ringCooldown or 0) <= 0 and dist <= 320 and not stealthed then
+  if isP2 and (e.ringCooldown or 0) <= 0 and dist <= 310 and not stealthed then
     w.SERPENT_RING = 38
   end
 
@@ -1430,6 +1448,8 @@ local function enterStateStaggered(e, duration)
   e.coilLockNotified = false
   e._coilSnapCaptured = false
   e.activeCoilTel = nil
+  e.burrowExtended = false
+  e.reproMode = nil
   e.staggerSteamAcc = 0
   e.comboNext = nil
   e.comboMode = nil
@@ -1464,6 +1484,8 @@ local function enterStateRecovery(e, f1Dur, f2Dur)
   e.coilLockNotified = false
   e._coilSnapCaptured = false
   e.activeCoilTel = nil
+  e.burrowExtended = false
+  e.reproMode = nil
   e.comboNext = nil
   e.comboMode = nil
   e.comboChainCount = 0
@@ -1576,9 +1598,10 @@ end
 
 local function launchCataclysmLeap(e, world, launchX, launchY, cx, cy, bossHazards, audioMod)
   local fromReposition = (e.actionState == "CATACLYSM_BURROW_REPOSITION")
+  local landX, landY = M.moveTowardBounded(launchX, launchY, cx, cy, 380)
   e.leapStartX, e.leapStartY = launchX, launchY
-  e.leapLandX, e.leapLandY = cx, cy
-  local ldx = cx - launchX
+  e.leapLandX, e.leapLandY = landX, landY
+  local ldx = landX - launchX
   e.leapCurveSide = (abs(ldx) >= 18) and ((ldx >= 0) and 1 or -1) or ((e.facing == -1) and -1 or 1)
   e.leapLanded = false
   e.leapPuddleIdx = 0
@@ -1590,7 +1613,7 @@ local function launchCataclysmLeap(e, world, launchX, launchY, cx, cy, bossHazar
     e.craterA.open = max(0.10, min(1.0, e.craterA.open or 0.10))
     e.craterA.burstEnergy = max(e.craterA.burstEnergy or 0, 0.90)
   end
-  M.resetCraterState(e.craterB, cx, cy + 18, 76, 30, 0.0, 0.0, 0.0, 0, 0)
+  M.resetCraterState(e.craterB, landX, landY + 18, 76, 30, 0.0, 0.0, 0.0, 0, 0)
   e.actionState = "CATACLYSM_LEAP"
   e.actionTimer = 46
   e.maxActionTimer = 46
@@ -1599,7 +1622,7 @@ local function launchCataclysmLeap(e, world, launchX, launchY, cx, cy, bossHazar
   e.jawOpen = 0.0
   clearCrestTrail(e)
   e.activeLeapTel = bossHazards.addTelegraph(world, {
-    type = "SAND_LEAP_LAND", startX = e.leapStartX, startY = e.leapStartY + 10, x = cx, y = cy + 10, radius = 112,
+    type = "SAND_LEAP_LAND", startX = e.leapStartX, startY = e.leapStartY + 10, x = landX, y = landY + 10, radius = 112,
     timer = 46, maxTimer = 46, damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
   })
   if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.80, { pitch = 1.14 }) end
@@ -1820,16 +1843,19 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
   elseif sk == "SERPENT_RING" then
     local ringR = 175
     local ringDir = ((e.orbitDir or 1) >= 0) and 1 or -1
-    local entryAng = atan2(e.y - tgtY, e.x - tgtX)
+    local rcx, rcy = M.moveTowardBounded(e.x, e.y, tgtX, tgtY, 190)
+    local entryAng = atan2(e.y - rcy, e.x - rcx)
+    if (e.x - rcx)^2 + (e.y - rcy)^2 < 1 then entryAng = PI end
     local gapHalf = (65 * PI / 180) * 0.5
     local gapAng = entryAng - ringDir * gapHalf
     e.actionState = "RING_WINDUP"
     e.actionTimer = 28
     e.maxActionTimer = 28
     e.ringCooldown = 660
-    e.ringCx = tgtX
-    e.ringCy = tgtY
+    e.ringCx = rcx
+    e.ringCy = rcy
     e.ringR = ringR
+    e.ringCurrentR = ringR
     e.ringDir = ringDir
     e.ringStartX = e.x
     e.ringStartY = e.y
@@ -1846,7 +1872,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
     e.hoodFlare = 1.18
     e.activeRingTel = bossHazards.addTelegraph(world, {
       type = "SAND_RING_GAP",
-      x = tgtX, y = tgtY,
+      x = rcx, y = rcy,
       radius = ringR,
       angle = entryAng,
       sweepDir = ringDir,
@@ -1867,7 +1893,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
       audioMod.play("charge", 0.72, { pitch = 0.92 })
       audioMod.play("forcefield", 0.50, { pitch = 0.88 })
     end
-    emitLightFlash(tgtX, tgtY, 195, 0.28, 0.96, 0.44, 0.54, 14)
+    emitLightFlash(rcx, rcy, 195, 0.28, 0.96, 0.44, 0.54, 14)
 
   elseif sk == "DESERT_CATACLYSM" then
     e.actionState = "CATACLYSM_WINDUP"
@@ -2020,7 +2046,7 @@ function M.init(e, world)
   e.comboBileFan = false
   e.quicksandShort = false
   e.lastComboPair = nil
-  e.ringCx = 0; e.ringCy = 0; e.ringR = 175
+  e.ringCx = 0; e.ringCy = 0; e.ringR = 175; e.ringCurrentR = 175
   e.ringGapAng = 0; e.ringGapHalf = (65 * PI / 180) * 0.5
   e.ringStartAng = 0; e.ringDir = 1
   e.ringStartX = 0; e.ringStartY = 0
@@ -2058,6 +2084,8 @@ function M.init(e, world)
   e.coilWaveSign = 1
   e._coilSnapCaptured = false
   e.activeCoilTel = nil
+  e.burrowExtended = false
+  e.reproMode = nil
   e.eyeLookX = 0
   e.eyeLookY = 0
   e.bileDripAcc = 0
@@ -2306,6 +2334,48 @@ function M.compressPivotChain(e, tension)
   renderer.BODY_PARTS.recomputeProjectedChain(segs)
   for i = 1, SEG_COUNT do
     segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
+end
+
+-- Phase 05: bounded cataclysm breach entry (physical burrow if >75px away, never snaps!)
+function M.startCataclysmBreachOrBurrow(world, e, tgtX, tgtY, stealthed, bossHazards, audioMod, cam, dt60)
+  local cx = e.cataclysmCenterX or e.x
+  local cy = e.cataclysmCenterY or e.y
+  local rad = (e.cataclysmRadius or 400) - 70
+  local tx, ty = M.moveTowardBounded(cx, cy, tgtX, tgtY, rad)
+  local dx, dy = tx - e.x, ty - e.y
+  local d = sqrt(dx * dx + dy * dy)
+  if d > 75 and not stealthed then
+    e.reproMode = "BREACH"
+    e.reproStartX, e.reproStartY = e.x, e.y
+    e.reproTargetX, e.reproTargetY = tx, ty
+    e.actionState = "CATACLYSM_BURROW_REPOSITION"
+    e.actionTimer = min(26, max(10, floor((d - 45) / 7.5 + 0.999)))
+    e.maxActionTimer = e.actionTimer
+    e.angle = atan2(dy, dx)
+    e.facing = (cos(e.angle) >= 0) and 1 or -1
+    e.isSubmerged = true
+    e.isTargetable = false
+    if e.craterA then e.craterA.targetOpen = 0.0 end
+    clearCrestTrail(e)
+    pushCrestTrail(e, dt60 or 1.0)
+    if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.78, { pitch = 0.98 }) end
+  else
+    e.breachX, e.breachY = e.x, e.y
+    e.breachLocked = stealthed
+    e.reproMode = nil
+    e.isSubmerged = true
+    e.isTargetable = false
+    if e.craterA then e.craterA.targetOpen = 0.0 end
+    e.actionState = "CATACLYSM_BREACH_WINDUP"
+    e.actionTimer = 38
+    e.maxActionTimer = 38
+    e.activeBreachTel = bossHazards.addTelegraph(world, {
+      type = "SAND_BOIL_BREACH", x = e.breachX, y = e.breachY, radius = 86,
+      timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
+      damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
+    })
+    if stealthed then triggerCataclysmBreachBolt(e, e.breachX, e.breachY, audioMod, cam) end
   end
 end
 
@@ -2726,6 +2796,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.coilLockNotified = false
     e._coilSnapCaptured = false
     e.activeCoilTel = nil
+    e.burrowExtended = false
+    e.reproMode = nil
     e.comboNext = nil
     e.comboMode = nil
     e.comboChainCount = 0
@@ -2857,6 +2929,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.actionState = "BURROW_CHASE"
       e.actionTimer = isP2 and 38 or 48
       e.maxActionTimer = e.actionTimer
+      e.burrowExtended = false
       e.isSubmerged = true
       e.burrowFxAcc = 0
       e.craterA.targetOpen = 0
@@ -2896,13 +2969,19 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
     end
     local chasedFor = (e.maxActionTimer or 48) - e.actionTimer
-    if (chasedFor >= 22 and dist < 90) or e.actionTimer <= 0 then
+    if e.actionTimer <= 0 and dist > 140 and not e.burrowExtended and not stealthed then
+      -- Allow 1 short physical burrow extension instead of snapping onto a dashing hero
+      local ext = isP2 and 14 or 18
+      e.burrowExtended = true
+      e.actionTimer = ext
+      e.maxActionTimer = (e.maxActionTimer or (isP2 and 38 or 48)) + ext
+    elseif (chasedFor >= 22 and dist < 90) or e.actionTimer <= 0 then
       local breachR = isP2 and 94 or 86
       e.breachRadius = breachR
       e.actionState = "BREACH_WINDUP"
       e.actionTimer = 46
       e.maxActionTimer = 46
-      e.breachX, e.breachY = tgtX, tgtY
+      e.breachX, e.breachY = e.x, e.y
       e.breachLocked = stealthed
       e.activeBreachTel = bossHazards.addTelegraph(world, {
         type = "SAND_BOIL_BREACH",
@@ -2926,12 +3005,17 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isSubmerged = true
     e.isTargetable = false
     if p < 0.52 and not stealthed then
-      -- Smooth sand-tracking during first 52% of windup (~24f), respecting Kael stealth
-      local follow = min(1.0, 0.22 * dt60)
-      e.breachX = lerp(e.breachX or player.x, player.x, follow)
-      e.breachY = lerp(e.breachY or player.y, player.y, follow)
-      e.x = e.breachX
-      e.y = e.breachY
+      -- Bounded physical sand-tracking during first 52% (~24f), never rubberbands onto fast ults
+      local maxStep = (isP2 and 4.5 or 4.0) * slowMult * dt60
+      local prevBx, prevBy = e.breachX or e.x, e.breachY or e.y
+      local nx, ny, moved = M.moveTowardBounded(prevBx, prevBy, player.x, player.y, maxStep)
+      e.breachX, e.breachY = nx, ny
+      e.x, e.y = nx, ny
+      if moved > 0.05 then
+        e.angle = atan2(ny - prevBy, nx - prevBx)
+        updateFacingHysteresis(e, e.angle, 0.26)
+        pushCrestTrail(e, dt60)
+      end
       if e.activeBreachTel then
         e.activeBreachTel.x = e.breachX
         e.activeBreachTel.y = e.breachY
@@ -3092,7 +3176,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     e.isSubmerged = false
     e.jawOpen = 0.0
-    local leapProg = lerp(0.06, 1.04, p)
+    local leapProg = lerp(0.0, 1.04, p)
     M.applyLeapArcPose(e, e.leapStartX, e.leapStartY, e.leapLandX, e.leapLandY, leapProg, 140)
 
     if p >= 0.44 and e.craterB.targetOpen < 0.5 then
@@ -3239,7 +3323,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       removeSandTelegraphs(world, e, "SAND_COIL_LANE")
       e.activeCoilTel = nil
       e.actionState = "SERPENT_COIL_DASH"
-      e.actionTimer = isP2 and 34 or 38
+      e.actionTimer = isP2 and 35 or 38
       e.maxActionTimer = e.actionTimer
       e.coilDashHit = false
       e.coilShardStage = 0
@@ -3261,7 +3345,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     e.isSubmerged = false
     e.damageMitigation = 0.45
-    local maxT = max(1, e.maxActionTimer or (isP2 and 34 or 38))
+    local maxT = max(1, e.maxActionTimer or (isP2 and 35 or 38))
     local p = clamp01(1 - (e.actionTimer / maxT))
     -- Elastic spring release profile: explosive launch (1.32x) -> steady (1.0x) -> smooth brake (0.55x)
     local burstMult
@@ -3272,7 +3356,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     else
       burstMult = lerp(1.0, 0.55, smoothstep((p - 0.80) / 0.20))
     end
-    local spd = (e.speed or M.CONFIG.speed) * (isP2 and 5.35 or 5.65) * burstMult * slowMult
+    local spd = min(12.4 * slowMult, (e.speed or M.CONFIG.speed) * (isP2 and 5.45 or 5.65) * burstMult * slowMult)
     local baseAng = e.coilDashAngle or 0
     local weave = sin(p * TAU) * (0.48 + 0.14 * smoothstep(clamp01(p / 0.30)))
     local moveAng = baseAng + weave
@@ -3433,7 +3517,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.activeCoilTel = nil
       e.angle = e.coilDashAngle or e.angle
       e.actionState = "SERPENT_COIL_DASH"
-      e.actionTimer = isP2 and 34 or 38
+      e.actionTimer = isP2 and 35 or 38
       e.maxActionTimer = e.actionTimer
       e.coilDashHit = false
       e.coilShardStage = 0
@@ -3862,8 +3946,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local ringDir = (e.ringDir == -1) and -1 or 1
     local entryX = ringCx + cos(startAng) * ringR
     local entryY = ringCy + sin(startAng) * ringR
-    e.x = lerp(e.ringStartX or e.x, entryX, sp)
-    e.y = lerp(e.ringStartY or e.y, entryY, sp)
+    local stx = (p >= 0.85) and entryX or lerp(e.ringStartX or e.x, entryX, sp)
+    local sty = (p >= 0.85) and entryY or lerp(e.ringStartY or e.y, entryY, sp)
+    e.x, e.y = M.moveTowardBounded(e.x, e.y, stx, sty, 7.5 * slowMult * dt60)
     e.angle = wrapAngleDiff(startAng + ringDir * (PI * 0.5))
     updateFacingHysteresis(e, e.angle, 0.26)
     e.isTargetable = true
@@ -3872,6 +3957,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.jawOpen = lerp(0.45, 0.68, sp)
     solveCrawlChain(e, dt60, lerp(20, 28, sp), 0.14, 0.12, fc)
     if e.actionTimer <= 0 then
+      local rCurr = sqrt((e.x - ringCx)^2 + (e.y - ringCy)^2)
+      e.ringCurrentR = rCurr
+      if rCurr > 1 then
+        e.ringStartAng = atan2(e.y - ringCy, e.x - ringCx)
+      end
       e.actionState = "SERPENT_RING"
       e.actionTimer = 72
       e.maxActionTimer = 72
@@ -3894,14 +3984,22 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local ringCx = e.ringCx or e.x
     local ringCy = e.ringCy or e.y
     local ringR = e.ringR or 175
+    local curR = e.ringCurrentR or ringR
+    if abs(curR - ringR) > 0.01 then
+      local dr = ringR - curR
+      local maxDr = 5.0 * dt60
+      if dr > maxDr then dr = maxDr elseif dr < -maxDr then dr = -maxDr end
+      curR = curR + dr
+      e.ringCurrentR = curR
+    end
     local startAng = e.ringStartAng or 0
     local ringDir = (e.ringDir == -1) and -1 or 1
     local gapHalf = e.ringGapHalf or (32.5 * PI / 180)
     local arcSpan = TAU - gapHalf * 2
-    local ringP = smoothstep(p) * 0.28 + p * 0.72
+    local ringP = smoothstep(p) * 0.14 + p * 0.86
     local headAng = startAng + ringDir * arcSpan * ringP
-    e.x = ringCx + cos(headAng) * ringR
-    e.y = ringCy + sin(headAng) * ringR
+    e.x = ringCx + cos(headAng) * curR
+    e.y = ringCy + sin(headAng) * curR
     e.angle = wrapAngleDiff(headAng + ringDir * (PI * 0.5))
     updateFacingHysteresis(e, e.angle, 0.26)
     e.isTargetable = true
@@ -3961,7 +4059,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.activeRingTel = nil
       removeSandTelegraphs(world, e, "SAND_RING_GAP")
       local lungeAng = atan2(ringCy - e.y, ringCx - e.x)
-      local lungeDist = ringR * 1.95
+      local lungeDist = min(310, ringR * 1.75)
       e.ringLungeStartX = e.x
       e.ringLungeStartY = e.y
       e.ringLungeEndX = e.x + cos(lungeAng) * lungeDist
@@ -3985,7 +4083,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.actionTimer = e.actionTimer - dt60
     local maxT = max(1, e.maxActionTimer or 26)
     local p = clamp01(1 - (e.actionTimer / maxT))
-    local lp = 1 - ((1 - p) ^ 2.1)
+    local lp = 1 - ((1 - p) ^ 1.18)
     e.x = lerp(e.ringLungeStartX or e.x, e.ringLungeEndX or e.x, lp)
     e.y = lerp(e.ringLungeStartY or e.y, e.ringLungeEndY or e.y, lp)
     e.isTargetable = true
@@ -4029,26 +4127,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.jawOpen = 0.0
     applyDivePose(e, e.diveX or e.x, e.diveY or e.y, p)
     if e.actionTimer <= 0 then
-      local cx = e.cataclysmCenterX or e.x
-      local cy = e.cataclysmCenterY or e.y
-      local rad = (e.cataclysmRadius or 400) - 70
-      local bx, by = tgtX, tgtY
-      local cdx, cdy = bx - cx, by - cy
-      local cd = sqrt(cdx * cdx + cdy * cdy)
-      if cd > rad and cd > 0.01 then bx = cx + cdx / cd * rad; by = cy + cdy / cd * rad end
-      e.breachX, e.breachY = bx, by
-      e.breachLocked = stealthed
-      e.isSubmerged = true
-      e.craterA.targetOpen = 0
-      e.actionState = "CATACLYSM_BREACH_WINDUP"
-      e.actionTimer = 38
-      e.maxActionTimer = 38
-      e.activeBreachTel = bossHazards.addTelegraph(world, {
-        type = "SAND_BOIL_BREACH", x = bx, y = by, radius = 86,
-        timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
-        damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
-      })
-      if stealthed then triggerCataclysmBreachBolt(e, bx, by, audioMod, cam) end
+      M.startCataclysmBreachOrBurrow(world, e, tgtX, tgtY, stealthed, bossHazards, audioMod, cam, dt60)
     end
 
   elseif st == "CATACLYSM_BREACH_WINDUP" then
@@ -4060,14 +4139,15 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       local cx = e.cataclysmCenterX or 0
       local cy = e.cataclysmCenterY or 0
       local rad = (e.cataclysmRadius or 400) - 70
-      local tx, ty = player.x, player.y
-      local cdx, cdy = tx - cx, ty - cy
-      local cd = sqrt(cdx * cdx + cdy * cdy)
-      if cd > rad and cd > 0.01 then tx = cx + cdx / cd * rad; ty = cy + cdy / cd * rad end
-      local follow = min(1.0, 0.24 * dt60)
-      e.breachX = lerp(e.breachX or tx, tx, follow)
-      e.breachY = lerp(e.breachY or ty, ty, follow)
-      e.x, e.y = e.breachX, e.breachY
+      local tx, ty = M.moveTowardBounded(cx, cy, player.x, player.y, rad)
+      local prevBx, prevBy = e.breachX or e.x, e.breachY or e.y
+      local nx, ny, moved = M.moveTowardBounded(prevBx, prevBy, tx, ty, 6.2 * slowMult * dt60)
+      e.breachX, e.breachY = nx, ny
+      e.x, e.y = nx, ny
+      if moved > 0.05 then
+        e.angle = atan2(ny - prevBy, nx - prevBx)
+        updateFacingHysteresis(e, e.angle, 0.26)
+      end
       pushCrestTrail(e, dt60)
       if e.activeBreachTel then
         e.activeBreachTel.x, e.activeBreachTel.y = e.breachX, e.breachY
@@ -4168,38 +4248,23 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       local cx = e.cataclysmCenterX or e.x
       local cy = e.cataclysmCenterY or e.y
       if (e.cataclysmBreachesLeft or 0) > 0 then
-        local rad = (e.cataclysmRadius or 400) - 70
-        local bx, by = tgtX, tgtY
-        local cdx, cdy = bx - cx, by - cy
-        local cd = sqrt(cdx * cdx + cdy * cdy)
-        if cd > rad and cd > 0.01 then bx = cx + cdx / cd * rad; by = cy + cdy / cd * rad end
-        e.breachX, e.breachY = bx, by
-        e.breachLocked = stealthed
-        e.isSubmerged = true
-        e.isTargetable = false
-        if e.craterA then e.craterA.targetOpen = 0.0 end
-        clearCrestTrail(e)
-        e.actionState = "CATACLYSM_BREACH_WINDUP"
-        e.actionTimer = 38
-        e.maxActionTimer = 38
-        e.activeBreachTel = bossHazards.addTelegraph(world, {
-          type = "SAND_BOIL_BREACH", x = bx, y = by, radius = 86,
-          timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
-          damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
-        })
-        if stealthed then triggerCataclysmBreachBolt(e, bx, by, audioMod, cam) end
+        M.startCataclysmBreachOrBurrow(world, e, tgtX, tgtY, stealthed, bossHazards, audioMod, cam, dt60)
       else
         local sdx, sdy = e.x - cx, e.y - cy
         local sDist = sqrt(sdx * sdx + sdy * sdy)
-        if sDist >= 165 then
+        if sDist >= 165 and sDist <= 380 then
           launchCataclysmLeap(e, world, e.x, e.y, cx, cy, bossHazards, audioMod)
         else
           local ang = (sDist > 0.5) and atan2(sdy, sdx) or 0
-          local launchX = cx + cos(ang) * 185
-          local launchY = cy + sin(ang) * 185
+          local targetR = (sDist < 165) and 185 or 310
+          local launchX = cx + cos(ang) * targetR
+          local launchY = cy + sin(ang) * targetR
+          local moveDist = abs(targetR - sDist)
+          local dur = max(22, floor(moveDist / 7.5 + 0.999))
+          e.reproMode = "LEAP"
           e.actionState = "CATACLYSM_BURROW_REPOSITION"
-          e.actionTimer = 22
-          e.maxActionTimer = 22
+          e.actionTimer = dur
+          e.maxActionTimer = dur
           e.reproStartX, e.reproStartY = e.x, e.y
           e.reproTargetX, e.reproTargetY = launchX, launchY
           e.angle = atan2(launchY - e.y, launchX - e.x)
@@ -4215,35 +4280,83 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
 
   elseif st == "CATACLYSM_BURROW_REPOSITION" then
+    local remFrames = max(1, e.actionTimer or 1)
     e.actionTimer = e.actionTimer - dt60
-    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 22)))
-    local sp = smoothstep(p)
     e.isSubmerged = true
     e.isTargetable = false
-    local sx, sy = e.reproStartX or e.x, e.reproStartY or e.y
     local tx, ty = e.reproTargetX or e.x, e.reproTargetY or e.y
-    e.x = lerp(sx, tx, sp)
-    e.y = lerp(sy, ty, sp)
-    e.angle = atan2(ty - sy, tx - sx)
-    e.facing = (cos(e.angle) >= 0) and 1 or -1
-    pushCrestTrail(e, dt60)
-    e.burrowFxAcc = (e.burrowFxAcc or 0) + dt60
-    if e.burrowFxAcc >= 4 then
-      e.burrowFxAcc = e.burrowFxAcc - 4
-      if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles then
-        local rCa, rSa = cos(e.angle), sin(e.angle)
-        local rNx, rNy = -rSa, rCa
-        local rSpd = sqrt((tx - sx)^2 + (ty - sy)^2) / max(1, e.maxActionTimer or 22)
-        local spray = 18 + min(18, rSpd * 2.2)
-        combat.addHitParticles(world, e.x + rCa * 14 + rNx * spray, e.y + rSa * 10 + rNy * spray * 0.74, "#8d7964", 1)
-        if #world.particles < 160 then
-          combat.addHitParticles(world, e.x + rCa * 10 - rNx * spray, e.y + rSa * 8 - rNy * spray * 0.74, random() < 0.4 and "#44f05c" or "#5b483d", 1)
+    if e.reproMode == "BREACH" then
+      local cx = e.cataclysmCenterX or 0
+      local cy = e.cataclysmCenterY or 0
+      local rad = (e.cataclysmRadius or 400) - 70
+      if not stealthed then
+        tx, ty = M.moveTowardBounded(cx, cy, tgtX, tgtY, rad)
+        e.reproTargetX, e.reproTargetY = tx, ty
+      end
+      local prevX, prevY = e.x, e.y
+      local nx, ny, moved = M.moveTowardBounded(prevX, prevY, tx, ty, 7.5 * slowMult * dt60)
+      e.x, e.y = nx, ny
+      if moved > 0.05 then
+        e.angle = atan2(ny - prevY, nx - prevX)
+        e.facing = (cos(e.angle) >= 0) and 1 or -1
+      end
+      pushCrestTrail(e, dt60)
+      e.burrowFxAcc = (e.burrowFxAcc or 0) + dt60
+      if e.burrowFxAcc >= 4 then
+        e.burrowFxAcc = e.burrowFxAcc - 4
+        if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles then
+          local rCa, rSa = cos(e.angle), sin(e.angle)
+          local rNx, rNy = -rSa, rCa
+          local spray = 18 + min(18, moved * 2.2)
+          combat.addHitParticles(world, e.x + rCa * 14 + rNx * spray, e.y + rSa * 10 + rNy * spray * 0.74, "#8d7964", 1)
+          if #world.particles < 160 then
+            combat.addHitParticles(world, e.x + rCa * 10 - rNx * spray, e.y + rSa * 8 - rNy * spray * 0.74, random() < 0.4 and "#44f05c" or "#5b483d", 1)
+          end
         end
       end
-    end
-    if e.actionTimer <= 0 then
-      e.x, e.y = tx, ty
-      launchCataclysmLeap(e, world, tx, ty, e.cataclysmCenterX or tx, e.cataclysmCenterY or ty, bossHazards, audioMod)
+      local remDist = sqrt((tx - e.x)^2 + (ty - e.y)^2)
+      if remDist <= 48 or e.actionTimer <= 0 then
+        e.breachX, e.breachY = e.x, e.y
+        e.breachLocked = stealthed
+        e.reproMode = nil
+        e.actionState = "CATACLYSM_BREACH_WINDUP"
+        e.actionTimer = 38
+        e.maxActionTimer = 38
+        e.activeBreachTel = bossHazards.addTelegraph(world, {
+          type = "SAND_BOIL_BREACH", x = e.breachX, y = e.breachY, radius = 86,
+          timer = 38, maxTimer = 38, lockFraction = 0.52, locked = stealthed,
+          damage = 0, boss = e, followBoss = false, isPhase2 = true, morph = 1.0,
+        })
+        if stealthed then triggerCataclysmBreachBolt(e, e.breachX, e.breachY, audioMod, cam) end
+      end
+    else
+      local remDist = sqrt((tx - e.x)^2 + (ty - e.y)^2)
+      local stepCap = min(8.5 * slowMult, max(1.0, remDist / remFrames)) * dt60
+      local prevX, prevY = e.x, e.y
+      local nx, ny, moved = M.moveTowardBounded(prevX, prevY, tx, ty, stepCap)
+      e.x, e.y = nx, ny
+      if moved > 0.05 then
+        e.angle = atan2(ny - prevY, nx - prevX)
+        e.facing = (cos(e.angle) >= 0) and 1 or -1
+      end
+      pushCrestTrail(e, dt60)
+      e.burrowFxAcc = (e.burrowFxAcc or 0) + dt60
+      if e.burrowFxAcc >= 4 then
+        e.burrowFxAcc = e.burrowFxAcc - 4
+        if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles then
+          local rCa, rSa = cos(e.angle), sin(e.angle)
+          local rNx, rNy = -rSa, rCa
+          local spray = 18 + min(18, moved * 2.2)
+          combat.addHitParticles(world, e.x + rCa * 14 + rNx * spray, e.y + rSa * 10 + rNy * spray * 0.74, "#8d7964", 1)
+          if #world.particles < 160 then
+            combat.addHitParticles(world, e.x + rCa * 10 - rNx * spray, e.y + rSa * 8 - rNy * spray * 0.74, random() < 0.4 and "#44f05c" or "#5b483d", 1)
+          end
+        end
+      end
+      if e.actionTimer <= 0 then
+        e.reproMode = nil
+        launchCataclysmLeap(e, world, e.x, e.y, e.cataclysmCenterX or e.x, e.cataclysmCenterY or e.y, bossHazards, audioMod)
+      end
     end
 
   elseif st == "CATACLYSM_LEAP" then
@@ -4253,7 +4366,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     e.isSubmerged = false
     e.jawOpen = 0.0
-    M.applyLeapArcPose(e, e.leapStartX, e.leapStartY, e.leapLandX, e.leapLandY, lerp(0.06, 1.04, p), 152)
+    M.applyLeapArcPose(e, e.leapStartX, e.leapStartY, e.leapLandX, e.leapLandY, lerp(0.0, 1.04, p), 152)
     if p < 0.22 and e.craterA and (e.craterA.targetOpen or 0) >= 0.99 then
       e.craterA.open = max(e.craterA.open or 0, lerp(0.10, 1.0, p / 0.22))
     end
@@ -6518,8 +6631,14 @@ function M.runUnitTest()
       end
       assert(not hasNaN(b), "Fase 32: NaN at frame " .. tostring(f) .. " hero=" .. hk)
       assert((b.comboChainCount or 0) <= 1, "Fase 32: comboChainCount > 1 at frame " .. tostring(f))
-      -- Teleport guard outside true subterranean/leap/lunge/windup states
+      -- Global unconditional anti-teleport assertion outside phaseCinematic (Phase 05)
       local st = b.actionState
+      if not w.phaseCinematic then
+        local stepDAll = sqrt((b.x - prevX)^2 + (b.y - prevY)^2)
+        assert(stepDAll <= 20.0,
+          string.format("Fase 32: teleport spike %.2f > 20.0 at f=%d (%s->%s)", stepDAll, f, tostring(prevSt), tostring(st)))
+      end
+      -- Teleport guard outside true subterranean/leap/lunge/windup states
       local isFastState = (st == "BURROW_CHASE" or st == "CATACLYSM_BURROW_REPOSITION"
         or st == "BREACH_WINDUP" or st == "CATACLYSM_BREACH_WINDUP"
         or st == "DUNE_LEAP" or st == "CATACLYSM_LEAP" or st == "RING_LUNGE"
@@ -6539,6 +6658,162 @@ function M.runUnitTest()
     assert(sawCineDone == true, "Fase 32: 3600f sim must complete Ecdise Profana cinematic")
     assert(up3600 >= 0.55 and up3600 <= 0.90,
       string.format("Fase 32: 3600f targetable uptime %.3f out of 0.55..0.90", up3600))
+
+    -- Phase 05: Sir Roland (KNIGHT) Ult Anti-Teleport Stress Suite (384px in 24f @ 16px/f)
+    do
+      local function tickKnightUlt()
+        if (p.dashDuration or 0) > 0 then
+          p.dashDuration = p.dashDuration - 1
+          p.x = p.x + (p.dashVx or 0)
+          p.y = p.y + (p.dashVy or 0)
+        end
+      end
+      local function fireKnightUlt(ang)
+        p.characterKey = "KNIGHT"
+        p.dashDuration = 24
+        p.dashVx = cos(ang) * 16
+        p.dashVy = sin(ang) * 16
+      end
+      local function runRolandCase(label, ph, setupFn, ultTriggerFn, frames, maxStepFn, checkDamageFree)
+        resetCluster()
+        clearActiveEggs(w, b, combat); clearOutcrops(w, b, combat)
+        w.bossTelegraphs = {}; w.bossProjectiles = {}; w.acidPuddles = {}
+        b.phase = ph; b.morphProgress = (ph == 2) and 1.0 or 0.0
+        b.hasTransitionedP2 = (ph == 2); b.isEnraged = (ph == 2)
+        b.speed = (ph == 2) and (M.CONFIG.speed * 1.24) or M.CONFIG.speed
+        b.hp = (ph == 2) and floor(b.maxHp * 0.40) or b.maxHp
+        b.x, b.y, b.facing = 0, 0, 1; M.seedBodyBehindHead(b, 20)
+        p.characterKey = "KNIGHT"; p.invisTimer = 0; p.isPhasing = false
+        p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.dashDuration = 0; p.dashVx = 0; p.dashVy = 0
+        setupFn()
+        b.comboChainCount = 1
+        local px0, py0, st0 = b.x, b.y, b.actionState
+        local maxSeen = 0
+        for f = 1, frames do
+          ultTriggerFn(f, b.actionState)
+          tickKnightUlt()
+          M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+          bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+          local stp = sqrt((b.x - px0)^2 + (b.y - py0)^2)
+          if stp > maxSeen then maxSeen = stp end
+          local cap = maxStepFn(b.actionState, st0)
+          assert(stp <= 20.0 and stp <= cap,
+            string.format("Phase05[%s] f=%d (%s->%s) step=%.2f > cap=%.2f",
+              label, f, tostring(st0), tostring(b.actionState), stp, cap))
+          assert(not hasNaN(b), "Phase05[" .. label .. "] NaN at f=" .. tostring(f))
+          px0, py0, st0 = b.x, b.y, b.actionState
+        end
+        if checkDamageFree then
+          assert(p.hp == p.maxHp, string.format("Phase05[%s] Sir Roland took damage despite 384px ult (hp=%d/%d maxStep=%.2f)", label, p.hp, p.maxHp, maxSeen))
+        end
+        return maxSeen
+      end
+
+      local function groundCap(st, prev)
+        if st == "DUNE_LEAP" or st == "CATACLYSM_LEAP" or st == "RING_LUNGE"
+          or prev == "DUNE_LEAP" or prev == "CATACLYSM_LEAP" or prev == "RING_LUNGE" then
+          return 14.0
+        end
+        return 12.5
+      end
+
+      -- 1. BURROW_CHASE -> BREACH_WINDUP -> AMBUSH_BREACH (F1 & F2)
+      -- (Use breachChainsLeft=1 to measure the single ambush dodge before Sir Roland stands idle for chain 2)
+      for _, ph in ipairs({ 1, 2 }) do
+        local triggered = false
+        runRolandCase("BURROW_CHASE_F" .. ph, ph,
+          function()
+            p.x, p.y = 240, 0
+            startAttack(w, p, b, "AMBUSH_BREACH", bossHazards, nil)
+            b.breachChainsLeft = 1
+          end,
+          function(_, st)
+            if not triggered and st == "BURROW_CHASE" then triggered = true; fireKnightUlt(0.15) end
+          end,
+          170, groundCap, true)
+
+        -- 2. BREACH_WINDUP (ult fired at f=4 during tracking p<0.52)
+        local wCount = 0
+        runRolandCase("BREACH_WINDUP_F" .. ph, ph,
+          function()
+            p.x, p.y = 180, 0
+            b.actionState = "BREACH_WINDUP"; b.actionTimer = 46; b.maxActionTimer = 46
+            b.breachX, b.breachY = 0, 0; b.breachLocked = false; b.breachRadius = (ph == 2) and 94 or 86
+            b.isSubmerged = true; b.isTargetable = false; b.breachChainsLeft = 1
+          end,
+          function(_, st)
+            if st == "BREACH_WINDUP" then
+              wCount = wCount + 1
+              if wCount == 4 then fireKnightUlt(0) end
+            end
+          end,
+          90,
+          function(st) return (st == "BREACH_WINDUP") and 5.0 or 12.5 end, true)
+
+        -- 3. COIL_DASH_WINDUP (perpendicular ult at f=6) -> SERPENT_COIL_DASH
+        runRolandCase("COIL_DASH_WINDUP_F" .. ph, ph,
+          function()
+            p.x, p.y = 220, 0
+            startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil, "fast_coil")
+          end,
+          function(f) if f == 6 then fireKnightUlt(PI * 0.5) end end,
+          80, groundCap, true)
+
+        -- 4. LEAP_WINDUP -> DUNE_LEAP (ult away at f=6)
+        runRolandCase("LEAP_WINDUP_F" .. ph, ph,
+          function()
+            p.x, p.y = 240, 0
+            startAttack(w, p, b, "DUNE_LEAP", bossHazards, nil)
+          end,
+          function(f) if f == 6 then fireKnightUlt(0) end end,
+          95, groundCap, true)
+      end
+
+      -- 5. RING_WINDUP -> SERPENT_RING -> RING_LUNGE (starting 520px away + ult at f=5)
+      runRolandCase("RING_WINDUP_F2", 2,
+        function()
+          p.x, p.y = 520, 0
+          b.ringCooldown = 0
+          startAttack(w, p, b, "SERPENT_RING", bossHazards, nil)
+        end,
+        function(f) if f == 5 then fireKnightUlt(0) end end,
+        130,
+        function(st, prev)
+          if st == "RING_WINDUP" then return 7.6 end
+          if st == "SERPENT_RING" then return 13.8 end
+          if st == "RING_LUNGE" or prev == "RING_LUNGE" then return 14.0 end
+          return 12.5
+        end, true)
+
+      -- 6. CATACLYSM_WINDUP -> BURROW_REPOSITION -> BREACH_WINDUP -> STRIKE -> DIVE -> LEAP
+      local catUlt1, catUlt2, sawCatStrike = false, false, false
+      runRolandCase("CATACLYSM_F2", 2,
+        function()
+          b.x, b.y = -120, 0; M.seedBodyBehindHead(b, 20)
+          p.x, p.y = 180, -160
+          b.cataclysmCooldown = 0
+          startAttack(w, p, b, "DESERT_CATACLYSM", bossHazards, nil)
+        end,
+        function(f, st)
+          if not catUlt1 and st == "CATACLYSM_WINDUP" and f == 6 then catUlt1 = true; fireKnightUlt(PI * 0.5) end
+          if not catUlt2 and st == "CATACLYSM_BREACH_WINDUP" then catUlt2 = true; fireKnightUlt(-PI * 0.5) end
+          if st == "CATACLYSM_BREACH_STRIKE" and not sawCatStrike then
+            sawCatStrike = true
+            local dStrike = sqrt((p.x - b.x)^2 + (p.y - b.y)^2)
+            assert(dStrike > 100, string.format("Phase05[CATACLYSM_F2] Roland stayed inside breach radius (dist=%.1f)", dStrike))
+            assert(p.hp == p.maxHp, string.format("Phase05[CATACLYSM_F2] Roland took breach dmg despite ult (hp=%d/%d)", p.hp, p.maxHp))
+          end
+        end,
+        200,
+        function(st, prev)
+          if st == "CATACLYSM_LEAP" or prev == "CATACLYSM_LEAP" then return 14.0 end
+          return 12.5
+        end, false)
+      assert(sawCatStrike == true, "Phase05[CATACLYSM_F2] must reach CATACLYSM_BREACH_STRIKE")
+
+      p.dashDuration = 0; p.dashVx = 0; p.dashVy = 0
+      b.speed = M.CONFIG.speed
+    end
     -- Verify zero entity leaks after cleanupEntities
     M.cleanupEntities(w, b, combat)
     assert(#(b.bodyHitNodes or {}) == 0 and #(b.activeEggs or {}) == 0 and #(b.outcrops or {}) == 0,
