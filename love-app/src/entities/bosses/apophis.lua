@@ -666,17 +666,53 @@ local function getEffectiveTarget(e, player, fc)
   return lx + cos((fc or 0) * 0.045) * 85, ly + sin((fc or 0) * 0.037) * 65, true
 end
 
-local function countActiveBrood(world)
-  local enemies = world and world.enemies
-  if not enemies then return 0 end
+local function countActiveBrood(world, e)
   local cnt = 0
-  for i = 1, #enemies do
-    local m = enemies[i]
-    if m and not m.dead and (m.hp or 0) > 0 and m.isApophisBrood == true then
-      cnt = cnt + 1
+  local enemies = world and world.enemies
+  if enemies then
+    for i = 1, #enemies do
+      local m = enemies[i]
+      if m and not m.dead and (m.hp or 0) > 0 and m.isApophisBrood == true then
+        cnt = cnt + 1
+      end
+    end
+  end
+  local eggs = e and e.activeEggs
+  if eggs then
+    for i = 1, #eggs do
+      local egg = eggs[i]
+      if egg and not egg.dead and not egg.eggResolved and (egg.hp or 0) > 0 then
+        cnt = cnt + 1
+      end
     end
   end
   return cnt
+end
+
+local function clearActiveEggs(world, e, combat)
+  if e and e.activeEggs then
+    for i = #e.activeEggs, 1, -1 do
+      local egg = e.activeEggs[i]
+      if egg then
+        if not egg.dead and not egg.eggResolved and combat and combat.addHitParticles then
+          combat.addHitParticles(world, egg.x or e.x, egg.y or e.y, egg.isPhase2 and "#44f05c" or "#efe2c4", 5)
+        end
+        egg.hp = 0; egg.dead = true; egg.active = false; egg.isTargetable = false
+        egg.deathProcessed = true; egg.eggResolved = true
+      end
+      e.activeEggs[i] = nil
+    end
+  end
+  local enemies = world and world.enemies
+  if enemies then
+    for i = 1, #enemies do
+      local m = enemies[i]
+      if m and m ~= e and not m.dead and m.isApophisEgg == true then
+        m.hp = 0; m.dead = true; m.active = false; m.isTargetable = false
+        m.deathProcessed = true; m.eggResolved = true
+      end
+    end
+  end
 end
 
 function M.cleanupEntities(world, e, combat)
@@ -690,6 +726,7 @@ function M.cleanupEntities(world, e, combat)
   e.activeTailTel = nil
   clearDelayedActions(e)
   clearCrestTrail(e)
+  clearActiveEggs(world, e, combat)
   removeSandTelegraphs(world, e)
   if world and world.bossProjectiles then
     for i = #world.bossProjectiles, 1, -1 do
@@ -715,40 +752,159 @@ function M.cleanupEntities(world, e, combat)
   end
 end
 
-local function spawnBroodJuveniles(world, player, e, combat, audioMod)
+local function spawnBroodEggs(world, player, e, combat, audioMod)
   if not world or isPlayerStealthed(player) then return 0 end
-  local slots = max(0, 3 - countActiveBrood(world))
+  local slots = max(0, 3 - countActiveBrood(world, e))
   local desired = (e.phase == 2) and 3 or 2
   local toSpawn = min(desired, slots)
   if toSpawn <= 0 or (world.enemies and #world.enemies >= 165) then return 0 end
 
-  local spawnerMod = require("src.entities.spawner")
-  local worldMod = require("src.state.world")
-  worldMod.initData()
+  if not e.activeEggs then e.activeEggs = {} end
+  local aimAng = e.angle or atan2((player.y or 0) - (e.y or 0), (player.x or 0) - (e.x or 0))
+  local s1 = e.segments and e.segments[1]
+  local sx = ((s1 and s1.x) or e.x or 0) + cos(aimAng) * 22
+  local sy = ((s1 and s1.y) or e.y or 0) + sin(aimAng) * 16
+  local sz = max(18, (s1 and s1.z) or 38)
+  local eggMaxHp = max(1, floor((e.maxHp or M.CONFIG.hp) * 0.018 + 0.5))
+  local isP2 = (e.phase == 2)
+  local baseAng = aimAng + (random() - 0.5) * 0.35
   local spawned = 0
-  local baseAng = random() * TAU
+
   for k = 1, toSpawn do
-    local ang = baseAng + (k - 1) * (TAU / toSpawn) + (random() - 0.5) * 0.35
-    local dist = 115 + random() * 50
-    local sx = (e.x or 0) + cos(ang) * dist
-    local sy = (e.y or 0) + sin(ang) * dist
-    local brood = spawnerMod.spawnEnemy(world, worldMod, "STALKER", sx, sy, { hpMult = 0.45 })
-    if brood then
-      brood.isApophisBrood = true
-      brood.scale = 0.85
-      brood.xp = 0
-      brood.ownerBoss = e
-      spawned = spawned + 1
+    local spread = (toSpawn == 1) and 0 or (((k - 1) / max(1, toSpawn - 1)) - 0.5) * (isP2 and 1.85 or 1.45)
+    local ang = baseAng + spread + (random() - 0.5) * 0.22
+    local dist = 128 + (k % 2) * 42 + random() * 34
+    if dist < 120 then dist = 120 elseif dist > 220 then dist = 220 end
+    local tx = (e.x or 0) + cos(ang) * dist
+    local ty = (e.y or 0) + sin(ang) * dist
+    e._nextEggId = (e._nextEggId or 1) + 1
+    local egg = {
+      id = 910000 + e._nextEggId,
+      baseType = "APOPHIS_EGG",
+      type = "APOPHIS_EGG",
+      name = "APOPHIS_EGG",
+      isBoss = false,
+      isBossSubTarget = true,
+      isApophisEgg = true,
+      ownerBoss = e,
+      parentBoss = nil,
+      active = true,
+      isTargetable = false,
+      eggState = "FLYING",
+      eggResolved = false,
+      isPhase2 = isP2,
+      x = sx, y = sy, z = sz,
+      startX = sx, startY = sy, startZ = sz,
+      targetX = tx, targetY = ty,
+      flightTimer = 28, flightMaxTimer = 28,
+      arcHeight = 92 + (k % 2) * 14,
+      hatchTimer = 108, hatchMaxTimer = 108,
+      radius = 18,
+      hp = eggMaxHp, maxHp = eggMaxHp,
+      hitFlash = 0,
+      knockbackMult = 0,
+      dead = false,
+      xp = 0,
+      seed = k * 2.17 + random() * 4.0,
+    }
+    e.activeEggs[#e.activeEggs + 1] = egg
+    if world.enemies then world.enemies[#world.enemies + 1] = egg end
+    spawned = spawned + 1
+  end
+
+  if spawned > 0 then
+    if world.grid and world.enemies then world.grid:rebuild(world.enemies) end
+    if combat and combat.addHitParticles then
+      combat.addHitParticles(world, sx, sy, isP2 and "#44f05c" or "#e8c588", 8)
+    end
+    if audioMod and audioMod.play then
+      audioMod.play("worm_burrow_rumble", 0.72, { pitch = 1.26 })
+      if isP2 then audioMod.play("acid", 0.56, { pitch = 1.14 }) end
+    end
+  end
+  return spawned
+end
+
+local function updateBroodEggs(world, e, dt60, combat, audioMod)
+  local eggs = e and e.activeEggs
+  if not eggs or #eggs == 0 then return end
+  local spawnerMod = nil
+  local worldMod = nil
+  local gridDirty = false
+
+  for i = #eggs, 1, -1 do
+    local egg = eggs[i]
+    if not egg or egg.eggResolved then
+      table.remove(eggs, i)
+    elseif egg.dead or (egg.hp or 0) <= 0 then
+      -- Destroyed in time by the player: shatter without spawning STALKER (0 XP/drops)
+      egg.dead = true; egg.active = false; egg.isTargetable = false
+      egg.deathProcessed = true; egg.eggResolved = true
+      table.remove(eggs, i)
+      gridDirty = true
       if combat and combat.addHitParticles then
-        combat.addHitParticles(world, sx, sy, "#e8c588", 8)
+        combat.addHitParticles(world, egg.x, egg.y, egg.isPhase2 and "#44f05c" or "#e8c588", 10)
+        combat.addHitParticles(world, egg.x, egg.y, "#efe2c4", 7)
+      end
+      emitLightFlash(egg.x, egg.y, 130, 1.0, 0.88, 0.52, 0.58, 14)
+      if audioMod and audioMod.play then audioMod.play("shatter", 0.76, { pitch = 1.32 }) end
+    elseif egg.eggState == "FLYING" then
+      if (egg.hitFlash or 0) > 0 then egg.hitFlash = max(0, egg.hitFlash - dt60) end
+      egg.flightTimer = (egg.flightTimer or 0) - dt60
+      local u = clamp01(1 - egg.flightTimer / max(1, egg.flightMaxTimer or 28))
+      egg.x = lerp(egg.startX or egg.x, egg.targetX or egg.x, u)
+      egg.y = lerp(egg.startY or egg.y, egg.targetY or egg.y, u)
+      egg.z = (egg.startZ or 0) * (1 - u) + sin(u * PI) * (egg.arcHeight or 96)
+      if egg.flightTimer <= 0 then
+        egg.x = egg.targetX or egg.x
+        egg.y = egg.targetY or egg.y
+        egg.z = 0
+        egg.eggState = "LANDED"
+        egg.isTargetable = true
+        gridDirty = true
+        if combat and combat.addHitParticles then
+          combat.addHitParticles(world, egg.x, egg.y, "#e8c588", 6)
+        end
+        if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.48, { pitch = 1.36 }) end
+      end
+    else -- LANDED
+      if (egg.hitFlash or 0) > 0 then egg.hitFlash = max(0, egg.hitFlash - dt60) end
+      egg.hatchTimer = (egg.hatchTimer or 0) - dt60
+      if egg.hatchTimer <= 0 then
+        egg.dead = true; egg.active = false; egg.isTargetable = false
+        egg.deathProcessed = true; egg.eggResolved = true
+        table.remove(eggs, i)
+        gridDirty = true
+        if combat and combat.addHitParticles then
+          combat.addHitParticles(world, egg.x, egg.y, "#efe2c4", 8)
+          combat.addHitParticles(world, egg.x, egg.y, egg.isPhase2 and "#44f05c" or "#e8c588", 8)
+        end
+        if audioMod and audioMod.play then
+          audioMod.play("altar_stone_thud", 0.68, { pitch = 0.90 })
+          if egg.isPhase2 then audioMod.play("acid", 0.62, { pitch = 0.92 }) end
+          audioMod.play("worm_bite_snap", 0.58, { pitch = 1.15 })
+        end
+        if world and (not world.enemies or #world.enemies < 165) then
+          if not spawnerMod then
+            spawnerMod = require("src.entities.spawner")
+            worldMod = require("src.state.world")
+            worldMod.initData()
+          end
+          local brood = spawnerMod.spawnEnemy(world, worldMod, "STALKER", egg.x, egg.y, { hpMult = 0.45 })
+          if brood then
+            brood.isApophisBrood = true
+            brood.scale = 0.85
+            brood.xp = 0
+            brood.ownerBoss = e
+          end
+        end
       end
     end
   end
-  if spawned > 0 then
-    if world.grid and world.enemies then world.grid:rebuild(world.enemies) end
-    if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.74, { pitch = 1.20 }) end
+
+  if gridDirty and world and world.grid and world.enemies then
+    world.grid:rebuild(world.enemies)
   end
-  return spawned
 end
 
 local function triggerCataclysmBreachBolt(e, bx, by, audioMod, cam)
@@ -847,7 +1003,7 @@ local function selectNextSkill(e, dist, world, player)
     w.QUICKSAND_MAW = qW
   end
 
-  if (e.broodCooldown or 0) <= 0 and not stealthed and countActiveBrood(world) < 3 and e.lastUsedSkill ~= "BROOD_SPAWN" then
+  if (e.broodCooldown or 0) <= 0 and not stealthed and countActiveBrood(world, e) < 3 and e.lastUsedSkill ~= "BROOD_SPAWN" then
     local bW = 26
     if e.lastUsedSkill == "QUICKSAND_MAW" then bW = bW * 0.35 end
     w.BROOD_SPAWN = bW
@@ -1440,6 +1596,8 @@ function M.init(e, world)
   e.lastUsedSkill = nil
   e.consecutiveSubmerged = 0
   e.delayedActions = {}
+  e.activeEggs = {}
+  e._nextEggId = 0
 
   e.titleTimer = 0
   e.titleMaxTimer = 180
@@ -1812,6 +1970,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
   end
 
+  -- Tick active brood eggs (flying arc, player destruction shatter, hatch timer)
+  updateBroodEggs(world, e, dt60, combat, audioMod)
+
   -- 1. SPAWN_INTRO (360f, 4 acts aligned with apophisIntro.lua)
   local st = e.actionState
   if st == "SPAWN_INTRO" then
@@ -1938,6 +2099,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.cataclysmCooldown = 180
     e.tailWhipTension = 0
     e.activeTailTel = nil
+    clearActiveEggs(world, e, combat)
     e.craterA.targetOpen = 0
     e.craterB.targetOpen = 0
     removeSandTelegraphs(world, e)
@@ -2908,7 +3070,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         syncBodyHitNodes(e)
         return
       end
-      spawnBroodJuveniles(world, player, e, combat, audioMod)
+      spawnBroodEggs(world, player, e, combat, audioMod)
       if isP2 then
         local tailSeg = e.segments and e.segments[SEG_COUNT]
         local swX = (tailSeg and tailSeg.x) or e.x
@@ -4142,55 +4304,111 @@ function M.runUnitTest()
   assert(b.quicksandMaw == nil and p.hp < p.maxHp, "Unbroken QUICKSAND_MAW must land r=95 bite")
   p.iFrames = 999999; p.bossIFrames = 999999
 
-  -- 6. Phase 4B/8A: BROOD_SPAWN (deterministic F1=2 / F2=3, scale=0.85, F2 shockwave r=155, cap 3, xp=0, zero drops, Kael stealth)
-  resetCluster(); b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false; b.broodCooldown = 0
-  w.bossShockwaves = {}; p.x, p.y = 220, 0
-  startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
-  stepFrames(46)
-  local broodList = {}
-  for i = 1, #w.enemies do
-    local en = w.enemies[i]
-    if en and en.isApophisBrood and not en.dead then broodList[#broodList + 1] = en end
+  -- 6. Phase 26: BROOD_SPAWN interactive destructible chitinous eggs (F1=2 / F2=3, flight=28f, hatch=108f, destroy prevents spawn, cap 3, zero drops, stealth, cleanup)
+  do
+    local propsRen = require("src.render.bosses.apophisPropsRenderer")
+    local vgMod2 = require("src.render.vg")
+    for i = 1, #w.enemies do
+      if w.enemies[i] and (w.enemies[i].isApophisBrood or w.enemies[i].isApophisEgg) then
+        w.enemies[i].dead = true; w.enemies[i].hp = 0
+      end
+    end
+    resetCluster(); clearActiveEggs(w, b, combat)
+    b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false; b.broodCooldown = 0
+    w.bossShockwaves = {}; p.x, p.y = 220, 0
+    startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
+    stepFrames(46)
+    assert(b.activeEggs and #b.activeEggs == 2, "BROOD_SPAWN F1 must throw exactly 2 eggs (got " .. tostring(b.activeEggs and #b.activeEggs or 0) .. ")")
+    local egg1, egg2 = b.activeEggs[1], b.activeEggs[2]
+    local expEggHp = max(1, floor(b.maxHp * 0.018 + 0.5))
+    assert(egg1.baseType == "APOPHIS_EGG" and egg1.isBossSubTarget == true and egg1.isApophisEgg == true and egg1.xp == 0
+      and egg1.maxHp == expEggHp and egg1.radius == 18 and egg1.eggState == "FLYING" and egg1.isTargetable == false,
+      "F1 egg initial properties mismatch")
+    assert(#w.bossShockwaves == 0, "BROOD_SPAWN F1 must NOT emit tail shockwave")
+    -- Repeated spawn while 2 eggs active respects combined cap 3 (spawns at most 1 more)
+    b.actionState = "CHASE"; b.broodCooldown = 0
+    startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
+    stepFrames(46)
+    assert(countActiveBrood(w, b) <= 3, "BROOD_SPAWN must respect combined cap 3 (eggs + brood)")
+    -- Land remaining flying eggs
+    stepFrames(30)
+    assert(egg1.eggState == "LANDED" and egg1.isTargetable == true and (egg1.z or 0) == 0, "Egg 1 must land targetable at z=0")
+    -- Offscreen zero-tri render check for apophisPropsRenderer.drawEggs
+    local lg = love.graphics
+    local prevC = lg.getCanvas()
+    local eggC = lg.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+    local origTri = love.math.triangulate
+    local triCalls = 0
+    love.math.triangulate = function(...) triCalls = triCalls + 1; return origTri(...) end
+    local okEg, errEg = pcall(function()
+      lg.setCanvas({ eggC, stencil = true }); lg.clear(0, 0, 0, 1); lg.origin(); lg.translate(256, 128)
+      vgMod2.reset()
+      local sp0, sd0 = vgMod2.getStackDepth()
+      propsRen.drawEggs(b, 45, 1.0)
+      local sp1, sd1 = vgMod2.getStackDepth()
+      assert(sp1 == sp0 and sd1 == sd0, "vg stack leak in drawEggs")
+      assert(triCalls == 0, "drawEggs triggered love.math.triangulate " .. tostring(triCalls) .. " times")
+    end)
+    love.math.triangulate = origTri
+    vgMod2.reset()
+    lg.setCanvas(prevC and { prevC, stencil = true } or nil)
+    eggC:release()
+    assert(okEg, "drawEggs check failed: " .. tostring(errEg))
+
+    -- Destroy egg 1 before hatchTimer expires -> 0 gems/drops/kills, prevents STALKER from egg 1
+    w.gems = {}; w.drops = {}; local killsBeforeEgg = w.kills or 0
+    local extraEgg = b.activeEggs[3]
+    if extraEgg then
+      combat.applyEnemyDamage(w, p, extraEgg, expEggHp + 50, 0, 1, 0, false, nil, "TEST")
+    end
+    combat.applyEnemyDamage(w, p, egg1, expEggHp + 50, 0, 1, 0, false, nil, "TEST")
+    enemyLifecycle.updateAll(w, { ENEMIES = { enemies = {}, miniBosses = {} }, SQUADS = {} }, p, 1.0, combat, nil, mockCam)
+    stepFrames(1)
+    assert(egg1.dead == true and egg1.eggResolved == true and #w.gems == 0 and #w.drops == 0 and (w.kills or 0) == killsBeforeEgg,
+      "Destroying APOPHIS_EGG must award 0 gems/drops/kills")
+    -- Let egg 2 hatch naturally (<=108f total)
+    stepFrames(115)
+    local broodList = {}
+    for i = 1, #w.enemies do
+      local en = w.enemies[i]
+      if en and en.isApophisBrood and not en.dead then broodList[#broodList + 1] = en end
+    end
+    assert(#broodList == 1 and broodList[1].baseType == "STALKER" and broodList[1].scale == 0.85 and broodList[1].xp == 0,
+      "Only surviving egg must hatch into 1 juvenile STALKER (got " .. tostring(#broodList) .. ")")
+    -- Killing hatched brood produces 0 gems/drops
+    w.gems = {}; w.drops = {}
+    enemyLifecycle.onEnemyDeath(w, p, broodList[1], nil, { ENEMIES = { enemies = {}, miniBosses = {} }, SQUADS = {} }, mockCam)
+    broodList[1].dead = true
+    assert(#w.gems == 0 and #w.drops == 0, "Killing Apophis brood must drop 0 gems/gold/HP")
+
+    -- F2 throws exactly 3 eggs + emits maxRadius=155 tail shockwave
+    for i = 1, #w.enemies do if w.enemies[i] and (w.enemies[i].isApophisBrood or w.enemies[i].isApophisEgg) then w.enemies[i].dead = true; w.enemies[i].hp = 0 end end
+    clearActiveEggs(w, b, combat)
+    b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    b.actionState = "CHASE"; b.broodCooldown = 0; w.bossShockwaves = {}
+    startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
+    stepFrames(22)
+    local sawBroodWave = false
+    for i = 1, #w.bossShockwaves do
+      if w.bossShockwaves[i].maxRadius == 155 then sawBroodWave = true end
+    end
+    assert(sawBroodWave == true, "BROOD_SPAWN F2 must emit maxRadius=155 tail shockwave")
+    assert(b.activeEggs and #b.activeEggs == 3 and b.activeEggs[1].isPhase2 == true,
+      "BROOD_SPAWN F2 must throw exactly 3 obsidian-emerald eggs (got " .. tostring(b.activeEggs and #b.activeEggs or 0) .. ")")
+    -- cleanupEntities removes all active eggs
+    M.cleanupEntities(w, b, combat)
+    assert(#b.activeEggs == 0 and countActiveBrood(w, b) == 0, "cleanupEntities must clear all active eggs")
+    spawnBodyHitNodes(b, w)
+    syncBodyHitNodes(b)
+
+    -- Kael stealth throws 0 eggs
+    b.actionState = "CHASE"; b.broodCooldown = 0
+    p.characterKey = "ROGUE"; p.invisTimer = 90
+    startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
+    stepFrames(46)
+    assert(countActiveBrood(w, b) == 0 and #b.activeEggs == 0, "BROOD_SPAWN must not throw eggs while Kael is invisible")
+    p.characterKey = "KNIGHT"; p.invisTimer = 0
   end
-  assert(#broodList == 2, "BROOD_SPAWN F1 must summon exactly 2 juveniles (got " .. tostring(#broodList) .. ")")
-  assert(broodList[1].baseType == "STALKER" and broodList[1].xp == 0 and broodList[1].scale == 0.85 and broodList[2].scale == 0.85, "F1 brood must be STALKER scale=0.85 xp=0")
-  assert(#w.bossShockwaves == 0, "BROOD_SPAWN F1 must NOT emit tail shockwave")
-  -- Repeated spawn respects cap 3
-  b.actionState = "CHASE"; b.broodCooldown = 0
-  startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
-  stepFrames(46)
-  assert(countActiveBrood(w) <= 3, "BROOD_SPAWN must respect max 3 live juveniles")
-  -- Killing brood produces 0 gems/drops
-  w.gems = {}; w.drops = {}
-  enemyLifecycle.onEnemyDeath(w, p, broodList[1], nil, { ENEMIES = { enemies = {}, miniBosses = {} }, SQUADS = {} }, mockCam)
-  broodList[1].dead = true
-  assert(#w.gems == 0 and #w.drops == 0, "Killing Apophis brood must drop 0 gems/gold/HP")
-  -- Clear brood and verify F2 spawns exactly 3 juveniles + maxRadius=155 tail shockwave
-  for i = 1, #w.enemies do if w.enemies[i] and w.enemies[i].isApophisBrood then w.enemies[i].dead = true; w.enemies[i].hp = 0 end end
-  b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
-  b.actionState = "CHASE"; b.broodCooldown = 0; w.bossShockwaves = {}
-  startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
-  stepFrames(22)
-  local sawBroodWave = false
-  for i = 1, #w.bossShockwaves do
-    if w.bossShockwaves[i].maxRadius == 155 then sawBroodWave = true end
-  end
-  assert(sawBroodWave == true, "BROOD_SPAWN F2 must emit maxRadius=155 tail shockwave")
-  stepFrames(24)
-  local f2Brood = {}
-  for i = 1, #w.enemies do
-    local en = w.enemies[i]
-    if en and en.isApophisBrood and not en.dead then f2Brood[#f2Brood + 1] = en end
-  end
-  assert(#f2Brood == 3 and f2Brood[1].scale == 0.85, "BROOD_SPAWN F2 must summon exactly 3 juveniles @ scale=0.85 (got " .. tostring(#f2Brood) .. ")")
-  -- Clear brood and verify Kael stealth spawns 0 juveniles
-  for i = 1, #w.enemies do if w.enemies[i] and w.enemies[i].isApophisBrood then w.enemies[i].dead = true; w.enemies[i].hp = 0 end end
-  b.actionState = "CHASE"; b.broodCooldown = 0
-  p.characterKey = "ROGUE"; p.invisTimer = 90
-  startAttack(w, p, b, "BROOD_SPAWN", bossHazards, nil)
-  stepFrames(46)
-  assert(countActiveBrood(w) == 0, "BROOD_SPAWN must not summon while Kael is invisible")
-  p.characterKey = "KNIGHT"; p.invisTimer = 0
 
   -- 7. Phase 4B: Kael stealth prevents BREACH_WINDUP tracking during p < 0.52
   resetCluster(); p.x, p.y = 180, 0

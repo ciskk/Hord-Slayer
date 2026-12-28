@@ -113,14 +113,26 @@ local function cleanupBoss5Entities(world, e, combatMod)
   if not enemies then return end
   for j = 1, #enemies do
     local m = enemies[j]
-    if m and m ~= e and not m.dead and m.isApophisBrood == true then
+    if m and m ~= e and not m.dead and (m.isApophisBrood == true or m.isApophisEgg == true) then
       m.hp = 0
       m.dead = true
       m.deathProcessed = true
-      enemyDeaths.addDyingEnemy(world, m, 0)
-      if combatMod and combatMod.addHitParticles then
-        combatMod.addHitParticles(world, m.x, m.y, "#e8c588", 6)
+      if m.isApophisBrood then
+        enemyDeaths.addDyingEnemy(world, m, 0)
       end
+      if combatMod and combatMod.addHitParticles then
+        combatMod.addHitParticles(world, m.x, m.y, m.isApophisEgg and "#efe2c4" or "#e8c588", 6)
+      end
+    end
+  end
+  if e.activeEggs then
+    for j = #e.activeEggs, 1, -1 do
+      local egg = e.activeEggs[j]
+      if egg then
+        egg.hp = 0; egg.dead = true; egg.active = false; egg.isTargetable = false
+        egg.deathProcessed = true; egg.eggResolved = true
+      end
+      e.activeEggs[j] = nil
     end
   end
 end
