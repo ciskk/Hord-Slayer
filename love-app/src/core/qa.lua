@@ -107,6 +107,7 @@ local EXTRA_QA_SCENARIOS = {
   "boss5_tail_whip_qa",
   "boss5_eggs_qa",
   "boss5_outcrops_qa",
+  "boss5_ring_qa",
 }
 
 local PARITY_SET = {}
@@ -1246,7 +1247,7 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" then
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" then
     qa.clearBoss5LiveCache()
     return true
 
@@ -3621,7 +3622,7 @@ function qa.stepParityScript(scene, frame, deps)
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" then
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" then
     return true
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0
@@ -3820,7 +3821,7 @@ do
     local C = theme.C
 
     local isPortrait = (h > w)
-    local isFourPanel = (scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa")
+    local isFourPanel = (scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa")
     local cols = isFourPanel and 2 or (isPortrait and 2 or 4)
     local rows = isFourPanel and 2 or (isPortrait and 4 or 2)
     local cellW = floor(w / cols)
@@ -4627,6 +4628,68 @@ do
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, 10, 15, isPortrait and 0.44 or 0.66, innerW, innerH,
             { subTag = "IMPACTO -> STAGGERED", showHero = true })
           drawCellChrome(4, isPortrait and "4. ATORDOADO!" or "4. IMPACTO -> STAGGERED 135F (+35%)", l1, l2, nil)
+        end
+
+      elseif scene == "boss5_ring_qa" then
+        -- Panel 1: RING_WINDUP showing ~295° obsidian-emerald wall telegraph + glowing ~65° mint/gold escape gap
+        do
+          local ix, iy = cellOrigin(1)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -185, 0, 1, 2)
+          boss.hp = floor(boss.maxHp * 0.42); boss.ringCooldown = 0
+          p.x, p.y = 0, 0
+          apophis.startAttack(simW, p, boss, "SERPENT_RING", bossHazards, nil)
+          stepSim(simW, p, boss, simCam, 14)
+          local l1, l2 = formatTelemetry(boss, "f14", "F2")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, 0, 0, isPortrait and 0.34 or 0.56, innerW, innerH,
+            { subTag = "BRECHA ~65° MENTA/OURO", showHero = true })
+          drawCellChrome(1, isPortrait and "1. RING WINDUP" or "1. F2 RING_WINDUP (28F + BRECHA 65°)", l1, l2, nil)
+        end
+        -- Panel 2: SERPENT_RING mid-coil (~295°) with converging dorsal BILE_SHARDs toward center
+        do
+          local ix, iy = cellOrigin(2)
+          local simW, p, boss, simCam = createSimContext("MAGE")
+          forceReadyCombatState(boss, -185, 0, 1, 2)
+          boss.hp = floor(boss.maxHp * 0.42); boss.ringCooldown = 0
+          p.x, p.y = 18, -12
+          apophis.startAttack(simW, p, boss, "SERPENT_RING", bossHazards, nil)
+          stepSim(simW, p, boss, simCam, 68)
+          local l1, l2 = formatTelemetry(boss, "f68", "F2")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, 0, 0, isPortrait and 0.34 or 0.56, innerW, innerH,
+            { subTag = "BILE SHARDS CONVERG.", showHero = true })
+          drawCellChrome(2, isPortrait and "2. SERPENT RING" or "2. F2 SERPENT_RING (72F, MIT=35%)", l1, l2, nil)
+        end
+        -- Panel 3: RING_LUNGE snapping straight through center
+        do
+          local ix, iy = cellOrigin(3)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -185, 0, 1, 2)
+          boss.hp = floor(boss.maxHp * 0.42); boss.ringCooldown = 0
+          p.x, p.y = 0, 0
+          apophis.startAttack(simW, p, boss, "SERPENT_RING", bossHazards, nil)
+          stepSim(simW, p, boss, simCam, 100)
+          p.x, p.y = -72, 18
+          stepSim(simW, p, boss, simCam, 6)
+          local l1, l2 = formatTelemetry(boss, "f106", "F2")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, 0, 0, isPortrait and 0.34 or 0.56, innerW, innerH,
+            { subTag = "BOTE PELO CENTRO", showHero = true })
+          drawCellChrome(3, isPortrait and "3. RING LUNGE" or "3. F2 RING_LUNGE (26F, 0.72x DMG)", l1, l2, nil)
+        end
+        -- Panel 4: Hero escaped through gap -> whiffed lunge -> STAGGERED_EXPOSED(75f)
+        do
+          local ix, iy = cellOrigin(4)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -185, 0, 1, 2)
+          boss.hp = floor(boss.maxHp * 0.42); boss.ringCooldown = 0
+          p.x, p.y = 0, 0
+          apophis.startAttack(simW, p, boss, "SERPENT_RING", bossHazards, nil)
+          stepSim(simW, p, boss, simCam, 30)
+          p.x, p.y = -225, -135
+          stepSim(simW, p, boss, simCam, 100)
+          local l1, l2 = formatTelemetry(boss, "f130", "F2")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -30, -10, isPortrait and 0.33 or 0.54, innerW, innerH,
+            { subTag = "ESCAPOU -> STAGGER 75F", showHero = true })
+          drawCellChrome(4, isPortrait and "4. STAGGER 75F" or "4. ESCAPE PELA BRECHA -> STAGGERED 75F", l1, l2, nil)
         end
 
       else

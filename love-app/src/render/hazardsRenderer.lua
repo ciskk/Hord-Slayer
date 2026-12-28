@@ -96,6 +96,13 @@ local SAND_TAIL_SWEEP_STOPS = vg.compileStops({
   { 0.90, "rgba(28, 15, 8, 0.38)" },
   { 1.00, "rgba(28, 15, 8, 0.08)" },
 })
+local SAND_RING_STOPS = vg.compileStops({
+  { 0.00, "rgba(18, 10, 14, 0.05)" },
+  { 0.55, "rgba(22, 12, 16, 0.18)" },
+  { 0.78, "rgba(18, 10, 12, 0.56)" },
+  { 0.92, "rgba(28, 52, 32, 0.44)" },
+  { 1.00, "rgba(18, 10, 12, 0.08)" },
+})
 local SAND_LEAP_CORRIDOR_STOPS = vg.compileStops({
   { 0.0, "rgba(110, 71, 36, 0.04)" },
   { 0.14, "rgba(110, 71, 36, 0.30)" },
@@ -1740,6 +1747,191 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         vg.setFillColor((g % 3 == 0 and isP2) and "#44f05c" or "#f0d5a0", sin(gu * PI) * 0.84)
         vg.fillCircle(cos(ga) * gr, sin(ga) * gr, (g % 2 == 0) and 2.6 or 1.9, 6)
       end
+      vg.pop()
+
+    elseif tp == "SAND_RING_GAP" then
+      local r = tel.radius or 175
+      local rIn = max(18, r - 30)
+      local rOut = r + 24
+      local startA = tel.angle or 0
+      local sweepDir = (tel.sweepDir == -1) and -1 or 1
+      local gapHalf = tel.gapHalf or (32.5 * PI / 180)
+      local arcSpan = TAU - gapHalf * 2
+      local spanA = sweepDir * arcSpan
+      local gapAng = tel.gapAng or (startA - sweepDir * gapHalf)
+      local gapStart = gapAng - gapHalf
+      local gapEnd = gapAng + gapHalf
+      local windupF = max(1, tel.windupFrames or 28)
+      local ringF = max(1, tel.ringFrames or 72)
+      local elapsed = max(0, (tel.maxTimer or (windupF + ringF)) - (tel.timer or 0))
+      local isActive = (elapsed > windupF)
+      local windP = min(1, elapsed / windupF)
+      local ringP = isActive and min(1, (elapsed - windupF) / ringF) or 0
+      local fc = frameCount or 0
+      local pulse = 0.5 + 0.5 * sin(fc * (isActive and 0.28 or 0.18))
+      local segsN = 22
+      local gapSegs = 8
+
+      vg.push()
+      vg.mulAlpha(aMul)
+      vg.translate(tx, ty)
+
+      -- 1. Dark obsidian-emerald coil lane (~295°, strictly convex radial trapezoids, zero triangulation)
+      useRadGrad(0, 0, rIn * 0.35, 0, 0, rOut, SAND_RING_STOPS)
+      local pca, psa = cos(startA), sin(startA)
+      for k = 1, segsN do
+        local ca = startA + spanA * (k / segsN)
+        local cca, csa = cos(ca), sin(ca)
+        vg.beginPath()
+        vg.moveTo(pca * rIn, psa * rIn)
+        vg.lineTo(pca * rOut, psa * rOut)
+        vg.lineTo(cca * rOut, csa * rOut)
+        vg.lineTo(cca * rIn, csa * rIn)
+        vg.closePath()
+        vg.fill()
+        pca, psa = cca, csa
+      end
+      vg.setFillGradient(nil)
+
+      -- 2. Swept wall energy fill (advancing emerald trace during SERPENT_RING)
+      local fillFrac = isActive and ringP or (windP * 0.14)
+      if fillFrac > 0.01 then
+        local fillSegs = max(1, floor(segsN * fillFrac + 0.5))
+        local fillSpan = spanA * fillFrac
+        vg.setFillColor("#44f05c", isActive and (0.14 + 0.08 * pulse) or 0.11)
+        local px0, py0 = cos(startA), sin(startA)
+        for k = 1, fillSegs do
+          local ca = startA + fillSpan * (k / fillSegs)
+          local cx0, cy0 = cos(ca), sin(ca)
+          vg.beginPath()
+          vg.moveTo(px0 * rIn, py0 * rIn)
+          vg.lineTo(px0 * rOut, py0 * rOut)
+          vg.lineTo(cx0 * rOut, cy0 * rOut)
+          vg.lineTo(cx0 * rIn, cy0 * rIn)
+          vg.closePath()
+          vg.fill()
+          px0, py0 = cx0, cy0
+        end
+      end
+
+      -- 3. Bright luminous safe escape gap (~65° mint/gold exit corridor)
+      vg.setFillColor("#a7ffbe", 0.14 + 0.10 * pulse)
+      local gpx, gpy = cos(gapStart), sin(gapStart)
+      for k = 1, gapSegs do
+        local ga = gapStart + (gapEnd - gapStart) * (k / gapSegs)
+        local gcx, gcy = cos(ga), sin(ga)
+        vg.beginPath()
+        vg.moveTo(gpx * (rIn - 6), gpy * (rIn - 6))
+        vg.lineTo(gpx * (rOut + 20), gpy * (rOut + 20))
+        vg.lineTo(gcx * (rOut + 20), gcy * (rOut + 20))
+        vg.lineTo(gcx * (rIn - 6), gcy * (rIn - 6))
+        vg.closePath()
+        vg.fill()
+        gpx, gpy = gcx, gcy
+      end
+
+      -- 4. Coil wall borders (ink + emerald)
+      vg.setLineJoin("round")
+      vg.setLineCap("round")
+      for pass = 1, 2 do
+        local isInk = (pass == 1)
+        vg.setStrokeColor(isInk and "#140b0a" or "#44f05c", isInk and 0.90 or (0.72 + 0.20 * pulse))
+        vg.setLineWidth(isInk and 4.6 or 2.0)
+        vg.beginPath()
+        for k = 0, segsN do
+          local ca = startA + spanA * (k / segsN)
+          local px, py = cos(ca) * rOut, sin(ca) * rOut
+          if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+        end
+        for k = segsN, 0, -1 do
+          local ca = startA + spanA * (k / segsN)
+          vg.lineTo(cos(ca) * rIn, sin(ca) * rIn)
+        end
+        vg.closePath()
+        vg.stroke()
+      end
+
+      -- 5. Escape gap glowing double-arch (gold outer + mint inner, unmistakable safe route)
+      for pass = 1, 2 do
+        local isInk = (pass == 1)
+        vg.setStrokeColor(isInk and "#1b2410" or "#ffe48f", isInk and 0.85 or (0.86 + 0.14 * pulse))
+        vg.setLineWidth(isInk and 6.2 or 3.0)
+        vg.beginPath()
+        for k = 0, gapSegs do
+          local ga = gapStart + (gapEnd - gapStart) * (k / gapSegs)
+          local px, py = cos(ga) * (r + 12), sin(ga) * (r + 12)
+          if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+        end
+        vg.stroke()
+
+        vg.setStrokeColor(isInk and "#0d2415" or "#b8ffca", isInk and 0.85 or (0.90 + 0.10 * pulse))
+        vg.setLineWidth(isInk and 5.2 or 2.4)
+        vg.beginPath()
+        for k = 0, gapSegs do
+          local ga = gapStart + (gapEnd - gapStart) * (k / gapSegs)
+          local px, py = cos(ga) * (r - 12), sin(ga) * (r - 12)
+          if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+        end
+        vg.stroke()
+      end
+
+      -- 6. Coil direction chevrons along the ~295° wall
+      vg.setLineJoin("bevel")
+      for cIdx = 0, 4 do
+        local cu = (fc * 0.018 + cIdx * 0.20) % 1.0
+        local ca = startA + spanA * cu
+        local cEnv = sin(cu * PI)
+        local cA = (0.28 + 0.62 * cEnv)
+        vg.push()
+        vg.translate(cos(ca) * r, sin(ca) * r)
+        vg.rotate(ca + sweepDir * (PI * 0.5))
+        vg.setStrokeColor("#140b0a", cA)
+        vg.setLineWidth(4.8)
+        vg.beginPath(); vg.moveTo(-8, -10); vg.lineTo(10, 0); vg.lineTo(-8, 10); vg.stroke()
+        vg.setStrokeColor("#44f05c", cA)
+        vg.setLineWidth(2.4)
+        vg.beginPath(); vg.moveTo(-8, -10); vg.lineTo(10, 0); vg.lineTo(-8, 10); vg.stroke()
+        vg.pop()
+      end
+
+      -- 7. Outward luminous escape chevrons centered in the safe gap
+      for gIdx = 0, 1 do
+        local gu = (fc * 0.036 + gIdx * 0.50) % 1.0
+        local gr = (r - 20) + gu * 56
+        local ga = sin(gu * PI) * (0.45 + 0.55 * pulse)
+        vg.push()
+        vg.translate(cos(gapAng) * gr, sin(gapAng) * gr)
+        vg.rotate(gapAng)
+        vg.setStrokeColor("#0e2414", ga)
+        vg.setLineWidth(5.8)
+        vg.beginPath(); vg.moveTo(-9, -15); vg.lineTo(11, 0); vg.lineTo(-9, 15); vg.stroke()
+        vg.setStrokeColor((gIdx == 0) and "#b8ffca" or "#ffe48f", ga)
+        vg.setLineWidth(3.0)
+        vg.beginPath(); vg.moveTo(-9, -15); vg.lineTo(11, 0); vg.lineTo(-9, 15); vg.stroke()
+        vg.pop()
+      end
+
+      -- 8. Center lunge warning reticle when active coil nears completion (>52%)
+      if isActive and ringP > 0.52 then
+        local cFade = (ringP - 0.52) / 0.48
+        local cr = 26 + (1 - cFade) * 16
+        local rA = (0.38 + 0.50 * cFade) * (0.78 + 0.22 * pulse)
+        vg.setStrokeColor("#140b08", rA * 0.85)
+        vg.setLineWidth(4.4)
+        strokeCleanCircle(0, 0, cr, 20)
+        vg.setStrokeColor("#ffcf66", rA)
+        vg.setLineWidth(2.2)
+        strokeCleanCircle(0, 0, cr, 20)
+        for tk = 0, 3 do
+          local ta = tk * (PI * 0.5)
+          local tca, tsa = cos(ta), sin(ta)
+          vg.beginPath()
+          vg.moveTo(tca * (cr - 8), tsa * (cr - 8))
+          vg.lineTo(tca * (cr + 7), tsa * (cr + 7))
+          vg.stroke()
+        end
+      end
+
       vg.pop()
 
     else

@@ -894,6 +894,7 @@ function M.cleanupEntities(world, e, combat)
   e.cataclysmBoltTimer = 0
   e.tailWhipTension = 0
   e.activeTailTel = nil
+  e.activeRingTel = nil
   clearDelayedActions(e)
   clearCrestTrail(e)
   clearActiveEggs(world, e, combat)
@@ -1165,8 +1166,9 @@ local function selectNextSkill(e, dist, world, player)
   if (e.tailWhipCooldown or 0) <= 0 and (dist < 155 or (toPlayerDot < 0.15 and dist < 220)) then
     w.TAIL_WHIP = 52
   end
-  -- Phase 28 slot (inactive until implemented): SERPENT_RING when isP2 and (e.ringCooldown or 0) <= 0 and dist <= 320 and not stealthed -> weight 38
-  local _ = toPlayerDot
+  if isP2 and (e.ringCooldown or 0) <= 0 and dist <= 320 and not stealthed then
+    w.SERPENT_RING = 38
+  end
 
   if (e.quicksandCooldown or 0) <= 0 and e.lastUsedSkill ~= "QUICKSAND_MAW" then
     local qW = (dist <= 300) and 32 or 24
@@ -1646,6 +1648,56 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     })
     if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.80, { pitch = 1.35 }) end
 
+  elseif sk == "SERPENT_RING" then
+    local ringR = 175
+    local ringDir = ((e.orbitDir or 1) >= 0) and 1 or -1
+    local entryAng = atan2(e.y - tgtY, e.x - tgtX)
+    local gapHalf = (65 * PI / 180) * 0.5
+    local gapAng = entryAng - ringDir * gapHalf
+    e.actionState = "RING_WINDUP"
+    e.actionTimer = 28
+    e.maxActionTimer = 28
+    e.ringCooldown = 660
+    e.ringCx = tgtX
+    e.ringCy = tgtY
+    e.ringR = ringR
+    e.ringDir = ringDir
+    e.ringStartX = e.x
+    e.ringStartY = e.y
+    e.ringStartAng = entryAng
+    e.ringGapHalf = gapHalf
+    e.ringGapAng = gapAng
+    e.ringShardAcc = 0
+    e.ringShardIdx = 0
+    e.ringLungeHit = false
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0.35
+    e.jawOpen = 0.62
+    e.hoodFlare = 1.18
+    e.activeRingTel = bossHazards.addTelegraph(world, {
+      type = "SAND_RING_GAP",
+      x = tgtX, y = tgtY,
+      radius = ringR,
+      angle = entryAng,
+      sweepDir = ringDir,
+      gapAng = gapAng,
+      gapHalf = gapHalf,
+      windupFrames = 28,
+      ringFrames = 72,
+      timer = 100,
+      maxTimer = 100,
+      damage = 0,
+      boss = e,
+      followBoss = false,
+      isPhase2 = true,
+      morph = 1.0,
+    })
+    if audioMod and audioMod.play then
+      audioMod.play("worm_burrow_rumble", 0.84, { pitch = 0.86 })
+      audioMod.play("charge", 0.72, { pitch = 0.92 })
+    end
+
   elseif sk == "DESERT_CATACLYSM" then
     e.actionState = "CATACLYSM_WINDUP"
     e.actionTimer = 34
@@ -1693,6 +1745,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     if audioMod and audioMod.play then audioMod.play("acid", 0.70, { pitch = 0.82 }) end
   end
 end
+M.startAttack = startAttack
 
 -- ============================================================================
 -- Public Boss Interface (bossRegistry contract)
@@ -1738,6 +1791,15 @@ function M.init(e, world)
   e.orbitDir = 1
   e.tailWhipCooldown = 0
   e.ringCooldown = 0
+  e.ringCx = 0; e.ringCy = 0; e.ringR = 175
+  e.ringGapAng = 0; e.ringGapHalf = (65 * PI / 180) * 0.5
+  e.ringStartAng = 0; e.ringDir = 1
+  e.ringStartX = 0; e.ringStartY = 0
+  e.ringShardAcc = 0; e.ringShardIdx = 0
+  e.ringLungeHit = false
+  e.ringLungeStartX = 0; e.ringLungeStartY = 0
+  e.ringLungeEndX = 0; e.ringLungeEndY = 0
+  e.activeRingTel = nil
   e.quicksandCooldown = 180
   e.broodCooldown = 240
   e.cataclysmCooldown = 240
@@ -2275,6 +2337,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.cataclysmCooldown = 180
     e.tailWhipTension = 0
     e.activeTailTel = nil
+    e.activeRingTel = nil
     clearActiveEggs(world, e, combat)
     clearOutcrops(world, e, combat)
     e.craterA.targetOpen = 0
@@ -2321,10 +2384,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local spTgt = 0.12
   if st == "LEAP_WINDUP" or st == "COIL_DASH_WINDUP" or st == "COIL_DASH_PIVOT"
     or st == "BILE_WINDUP" or st == "QUICKSAND_WINDUP" or st == "BREACH_WINDUP"
-    or st == "TAIL_WHIP_WINDUP"
+    or st == "TAIL_WHIP_WINDUP" or st == "RING_WINDUP"
     or st == "CATACLYSM_WINDUP" or st == "CATACLYSM_BREACH_WINDUP" then
     spTgt = 1.0
-  elseif st == "ACID_BILE_BARRAGE" or st == "QUICKSAND_MAW" or st == "BROOD_SPAWN" or st == "TAIL_WHIP" then
+  elseif st == "ACID_BILE_BARRAGE" or st == "QUICKSAND_MAW" or st == "BROOD_SPAWN" or st == "TAIL_WHIP"
+    or st == "SERPENT_RING" or st == "RING_LUNGE" then
     spTgt = 0.75
   elseif st == "CHASE" and (e.skillCooldown or 40) < 12 then
     spTgt = 0.55
@@ -2334,9 +2398,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local hfTgt = 1.0
   if (st == "PHASE_TRANSITION" and not e.skipMorphAnim) or st == "BILE_WINDUP" or st == "QUICKSAND_WINDUP"
     or st == "CATACLYSM_WINDUP" or st == "CATACLYSM_BREACH_STRIKE"
-    or st == "AMBUSH_BREACH" or st == "BROOD_SPAWN" then
+    or st == "AMBUSH_BREACH" or st == "BROOD_SPAWN" or st == "RING_WINDUP" or st == "RING_LUNGE" then
     hfTgt = 1.22
-  elseif st == "ACID_BILE_BARRAGE" or st == "LEAP_WINDUP" or st == "COIL_DASH_WINDUP" then
+  elseif st == "ACID_BILE_BARRAGE" or st == "LEAP_WINDUP" or st == "COIL_DASH_WINDUP" or st == "SERPENT_RING" then
     hfTgt = 1.16
   elseif st == "QUICKSAND_MAW" then
     hfTgt = 1.18 + 0.10 * sin(fc * 0.26)
@@ -3294,6 +3358,170 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
     if e.actionTimer <= 0 then
       enterStateRecovery(e, 30, 20)
+    end
+
+  elseif st == "RING_WINDUP" then
+    e.actionTimer = e.actionTimer - dt60
+    local p = clamp01(1 - (e.actionTimer / max(1, e.maxActionTimer or 28)))
+    local sp = smoothstep(p)
+    local ringCx = e.ringCx or e.x
+    local ringCy = e.ringCy or e.y
+    local ringR = e.ringR or 175
+    local startAng = e.ringStartAng or 0
+    local ringDir = (e.ringDir == -1) and -1 or 1
+    local entryX = ringCx + cos(startAng) * ringR
+    local entryY = ringCy + sin(startAng) * ringR
+    e.x = lerp(e.ringStartX or e.x, entryX, sp)
+    e.y = lerp(e.ringStartY or e.y, entryY, sp)
+    e.angle = wrapAngleDiff(startAng + ringDir * (PI * 0.5))
+    updateFacingHysteresis(e, e.angle, 0.26)
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0.35
+    e.jawOpen = lerp(0.45, 0.68, sp)
+    solveCrawlChain(e, dt60, lerp(20, 28, sp), 0.14, 0.12, fc)
+    if e.actionTimer <= 0 then
+      e.actionState = "SERPENT_RING"
+      e.actionTimer = 72
+      e.maxActionTimer = 72
+      e.ringShardAcc = 0
+      e.ringShardIdx = 0
+      e.prevHeadX = e.x
+      e.prevHeadY = e.y
+      if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.78, { pitch = 0.94 }) end
+    end
+
+  elseif st == "SERPENT_RING" then
+    e.actionTimer = e.actionTimer - dt60
+    local maxT = max(1, e.maxActionTimer or 72)
+    local p = clamp01(1 - (e.actionTimer / maxT))
+    local ringCx = e.ringCx or e.x
+    local ringCy = e.ringCy or e.y
+    local ringR = e.ringR or 175
+    local startAng = e.ringStartAng or 0
+    local ringDir = (e.ringDir == -1) and -1 or 1
+    local gapHalf = e.ringGapHalf or (32.5 * PI / 180)
+    local arcSpan = TAU - gapHalf * 2
+    local ringP = smoothstep(p) * 0.28 + p * 0.72
+    local headAng = startAng + ringDir * arcSpan * ringP
+    e.x = ringCx + cos(headAng) * ringR
+    e.y = ringCy + sin(headAng) * ringR
+    e.angle = wrapAngleDiff(headAng + ringDir * (PI * 0.5))
+    updateFacingHysteresis(e, e.angle, 0.26)
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0.35
+    e.jawOpen = 0.56 + 0.14 * sin(fc * 0.26)
+    solveCrawlChain(e, dt60, 20 + sin(p * PI) * 8, 0.08, 0.10, fc)
+
+    -- Dust/emerald wake along swept obsidian serpent wall
+    if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles and (floor(p * 36) % 2 == 0) then
+      local tailSeg = e.segments and e.segments[min(SEG_COUNT, 12)]
+      if tailSeg then
+        combat.addHitParticles(world, tailSeg.x, tailSeg.y, "#44f05c", 1)
+      end
+    end
+
+    -- Continuous contact damage against segments (dash/phasing/stealth bypasses)
+    local segs = e.segments
+    if segs and not stealthed and (player.dashDuration or 0) <= 0 and (player.ignisDashDuration or 0) <= 0 and not player.isPhasing then
+      local pr = player.radius or 14
+      for i = 1, SEG_COUNT do
+        local s = segs[i]
+        if s then
+          local rSum = (s.radius or 22) * 0.80 + pr
+          local sdx = (player.x or 0) - s.x
+          local sdy = (player.y or 0) - s.y
+          if sdx * sdx + sdy * sdy <= rSum * rSum then
+            bossHazards.applyBossPatternDamage(world, player, floor(baseDmg * 0.42 + 0.5), e, {
+              source = "SERPENT_RING", bossIFrames = 26, knockback = 24, audioMod = audioMod, cam = cam, shake = 8
+            }, combat)
+            break
+          end
+        end
+      end
+    end
+
+    -- Every 18f, 3 dorsal segments fire converging BILE_SHARDs toward center (spd=2.5)
+    e.ringShardAcc = (e.ringShardAcc or 0) + dt60
+    if e.ringShardAcc >= 18 then
+      e.ringShardAcc = e.ringShardAcc - 18
+      local idxOff = (e.ringShardIdx or 0) % 3
+      e.ringShardIdx = (e.ringShardIdx or 0) + 1
+      local shardDmg = floor(baseDmg * 0.30 + 0.5)
+      for k = 0, 2 do
+        local segIdx = 4 + k * 4 + idxOff
+        if segIdx > 14 then segIdx = 14 end
+        local ds = segs and segs[segIdx]
+        if ds then
+          local sAng = atan2(ringCy - ds.y, ringCx - ds.x)
+          spawnBileShard(world, bossHazards, e, ds.x + cos(sAng) * 10, ds.y + sin(sAng) * 10, sAng, 2.5, shardDmg, 115)
+        end
+      end
+      if audioMod and audioMod.play then audioMod.play("acid", 0.56, { pitch = 1.18 }) end
+    end
+
+    if e.actionTimer <= 0 then
+      e.activeRingTel = nil
+      removeSandTelegraphs(world, e, "SAND_RING_GAP")
+      local lungeAng = atan2(ringCy - e.y, ringCx - e.x)
+      local lungeDist = ringR * 1.95
+      e.ringLungeStartX = e.x
+      e.ringLungeStartY = e.y
+      e.ringLungeEndX = e.x + cos(lungeAng) * lungeDist
+      e.ringLungeEndY = e.y + sin(lungeAng) * lungeDist
+      e.angle = lungeAng
+      updateFacingHysteresis(e, lungeAng, 0.26)
+      e.ringLungeHit = false
+      e.actionState = "RING_LUNGE"
+      e.actionTimer = 26
+      e.maxActionTimer = 26
+      e.damageMitigation = 0.25
+      e.jawOpen = 0.95
+      if audioMod and audioMod.play then
+        audioMod.play("worm_bite_snap", 0.90, { pitch = 0.80 })
+        audioMod.play("worm_breach_roar", 0.74, { pitch = 1.05 })
+      end
+    end
+
+  elseif st == "RING_LUNGE" then
+    e.actionTimer = e.actionTimer - dt60
+    local maxT = max(1, e.maxActionTimer or 26)
+    local p = clamp01(1 - (e.actionTimer / maxT))
+    local lp = 1 - ((1 - p) ^ 2.1)
+    e.x = lerp(e.ringLungeStartX or e.x, e.ringLungeEndX or e.x, lp)
+    e.y = lerp(e.ringLungeStartY or e.y, e.ringLungeEndY or e.y, lp)
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0.25
+    e.jawOpen = lerp(0.95, 0.15, smoothstep(clamp01(p * 1.25)))
+    e.hoodFlare = lerp(1.22, 0.96, p)
+    solveCrawlChain(e, dt60, lerp(28, 16, p), 0.10, 0.08, fc)
+
+    if p >= 0.10 and p <= 0.88 and not e.ringLungeHit and not stealthed then
+      local ldx = (player.x or 0) - e.x
+      local ldy = (player.y or 0) - e.y
+      local rSum = (e.radius or 34) + (player.radius or 14) + 18
+      if ldx * ldx + ldy * ldy <= rSum * rSum then
+        e.ringLungeHit = true
+        bossHazards.applyBossPatternDamage(world, player, floor(baseDmg * 0.72 + 0.5), e, {
+          source = "RING_LUNGE", bossIFrames = 26, knockback = 38, audioMod = audioMod, cam = cam, shake = 12
+        }, combat)
+      end
+    end
+
+    if e.actionTimer <= 0 then
+      local ringCx = e.ringCx or e.x
+      local ringCy = e.ringCy or e.y
+      local ringR = e.ringR or 175
+      local escDx = (player.x or 0) - ringCx
+      local escDy = (player.y or 0) - ringCy
+      local escaped = (escDx * escDx + escDy * escDy) > (ringR * 0.92) ^ 2
+      if not e.ringLungeHit and not stealthed and escaped then
+        enterStateStaggered(e, 75)
+      else
+        enterStateRecovery(e, 24, 22)
+      end
     end
 
   elseif st == "CATACLYSM_WINDUP" then
@@ -5319,6 +5547,131 @@ function M.runUnitTest()
     assert(#b.outcrops == 0, "cleanupEntities must clear all active outcrops")
     spawnBodyHitNodes(b, w)
     syncBodyHitNodes(b)
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  end
+
+  -- Fase 28: SERPENT_RING (P2-only selection, RING_WINDUP, 295° coil + converging BILE_SHARDs, dash bypass, RING_LUNGE hit/escape stagger, zero-tri SAND_RING_GAP)
+  do
+    -- Selection: P2 only, cooldown=0, dist<=320, visible
+    resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.ringCooldown = 0; b.tailWhipCooldown = 9999; b.quicksandCooldown = 9999; b.broodCooldown = 9999; b.cataclysmCooldown = 9999
+    b.x, b.y = 0, 0; p.x, p.y = 180, 0; p.invisTimer = 0; p.characterKey = "KNIGHT"
+    local rP1, rP2, rCd, rStealth = 0, 0, 0, 0
+    for _ = 1, 80 do if selectNextSkill(b, 180, w, p) == "SERPENT_RING" then rP1 = rP1 + 1 end end
+    b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    for _ = 1, 100 do if selectNextSkill(b, 180, w, p) == "SERPENT_RING" then rP2 = rP2 + 1 end end
+    b.ringCooldown = 300
+    for _ = 1, 80 do if selectNextSkill(b, 180, w, p) == "SERPENT_RING" then rCd = rCd + 1 end end
+    b.ringCooldown = 0; p.characterKey = "ROGUE"; p.invisTimer = 60
+    for _ = 1, 80 do if selectNextSkill(b, 180, w, p) == "SERPENT_RING" then rStealth = rStealth + 1 end end
+    p.invisTimer = 0; p.characterKey = "KNIGHT"
+    assert(rP1 == 0 and rP2 >= 8 and rCd == 0 and rStealth == 0,
+      string.format("SERPENT_RING selection invalid (p1=%d p2=%d cd=%d stealth=%d)", rP1, rP2, rCd, rStealth))
+
+    -- Full lifecycle: RING_WINDUP -> SERPENT_RING (shards + contact dmg) -> RING_LUNGE (escape -> STAGGERED 75f)
+    local rSfx = {}
+    local rAudio = { play = function(n) rSfx[#rSfx + 1] = n end }
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    b.hp = floor(b.maxHp * 0.40); b.ringCooldown = 0; b.x, b.y = -190, 0; b.facing = 1; M.seedBodyBehindHead(b, 20)
+    p.x, p.y = 0, 0; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.dashDuration = 0
+    w.bossTelegraphs = {}; w.bossProjectiles = {}
+    startAttack(w, p, b, "SERPENT_RING", bossHazards, rAudio)
+    assert(b.actionState == "RING_WINDUP" and b.actionTimer == 28 and b.ringCooldown == 660, "RING_WINDUP init mismatch")
+    assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].type == "SAND_RING_GAP" and w.bossTelegraphs[1].radius == 175, "SAND_RING_GAP telegraph mismatch")
+    -- Step through windup
+    for _ = 1, 28 do
+      M.update(w, p, b, 1.0, combat, bossHazards, rAudio, mockCam)
+      bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+      assert(not hasNaN(b), "NaN in RING_WINDUP")
+    end
+    assert(b.actionState == "SERPENT_RING" and b.damageMitigation == 0.35 and b.isTargetable == true, "SERPENT_RING state mismatch")
+    -- Escape outside ring through gap while keeping shards counted
+    p.x, p.y = -240, -140
+    local maxShards = 0
+    for _ = 1, 72 do
+      M.update(w, p, b, 1.0, combat, bossHazards, rAudio, mockCam)
+      bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+      local bCnt = 0
+      for j = 1, #w.bossProjectiles do if w.bossProjectiles[j].type == "BILE_SHARD" then bCnt = bCnt + 1 end end
+      if bCnt > maxShards then maxShards = bCnt end
+      assert(not hasNaN(b), "NaN in SERPENT_RING")
+    end
+    assert(maxShards >= 6, "SERPENT_RING must fire converging dorsal BILE_SHARDs (max seen=" .. tostring(maxShards) .. ")")
+    assert(b.actionState == "RING_LUNGE" and #w.bossTelegraphs == 0, "RING_LUNGE must clear SAND_RING_GAP telegraph")
+    for _ = 1, 26 do
+      M.update(w, p, b, 1.0, combat, bossHazards, rAudio, mockCam)
+      assert(not hasNaN(b), "NaN in RING_LUNGE")
+    end
+    assert(b.actionState == "STAGGERED_EXPOSED" and b.actionTimer == 75,
+      "Escaped RING_LUNGE whiff must enter STAGGERED_EXPOSED(75), got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer))
+    local sawRingRumble, sawRingSnap = false, false
+    for _, sn in ipairs(rSfx) do
+      if sn == "worm_burrow_rumble" then sawRingRumble = true
+      elseif sn == "worm_bite_snap" then sawRingSnap = true end
+    end
+    assert(sawRingRumble and sawRingSnap, "SERPENT_RING missing required SFX")
+
+    -- Contact dash-bypass vs non-dash hit + RING_LUNGE hit -> RECOVERY(22)
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    b.hp = floor(b.maxHp * 0.40); b.ringCooldown = 0; b.x, b.y = -175, 0; b.facing = 1; M.seedBodyBehindHead(b, 20)
+    w.bossTelegraphs = {}; w.bossProjectiles = {}
+    startAttack(w, p, b, "SERPENT_RING", bossHazards, nil)
+    for _ = 1, 28 do M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam) end
+    -- Dash right on top of Apófis's head during SERPENT_RING -> 0 dmg
+    p.x, p.y = b.x, b.y; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.dashDuration = 20
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(p.hp == p.maxHp, "Dash must bypass SERPENT_RING body contact damage")
+    -- Non-dash contact -> takes damage
+    p.dashDuration = 0; p.x, p.y = b.x, b.y
+    M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+    assert(p.hp < p.maxHp, "Non-dash contact with SERPENT_RING wall must deal damage")
+    -- Jump to center for RING_LUNGE hit -> RECOVERY(22)
+    p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.x, p.y = b.ringCx, b.ringCy
+    for _ = 1, 98 do
+      if b.actionState == "RING_LUNGE" or b.actionState == "SERPENT_RING" then
+        M.update(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
+      else
+        break
+      end
+    end
+    assert(p.hp < p.maxHp and b.actionState == "RECOVERY",
+      "RING_LUNGE hitting hero at center must deal dmg and recover (hp=" .. tostring(p.hp) .. " st=" .. tostring(b.actionState) .. ")")
+
+    -- Passive SAND_RING_GAP telegraph must not deal damage on expiry + zero-tri draw check
+    p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
+    w.bossTelegraphs = {}; w.bossProjectiles = {}
+    bossHazards.addTelegraph(w, { type = "SAND_RING_GAP", x = p.x, y = p.y, radius = 175, angle = PI, sweepDir = 1, gapAng = PI - 0.567, gapHalf = 0.567, timer = 1, maxTimer = 100, damage = 999, boss = b })
+    bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+    assert(p.hp == p.maxHp and #w.bossTelegraphs == 0, "SAND_RING_GAP must be passive on telegraph expiry")
+    p.iFrames = 999999; p.bossIFrames = 999999
+
+    local hazardsRenderer = require("src.render.hazardsRenderer")
+    local vgMod2 = require("src.render.vg")
+    local lg = love.graphics
+    local prevC = lg.getCanvas()
+    local rgC = lg.newCanvas(512, 512, { msaa = 0, dpiscale = 1 })
+    local origTri = love.math.triangulate
+    local triCalls = 0
+    love.math.triangulate = function(...) triCalls = triCalls + 1; return origTri(...) end
+    local okRg, errRg = pcall(function()
+      lg.setCanvas({ rgC, stencil = true }); lg.clear(0, 0, 0, 1); lg.origin(); lg.translate(256, 256)
+      local rgCam = { x = -256, y = -256, camViewW = 512, camViewH = 512 }
+      local rgW = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+      rgW.bossTelegraphs = {
+        { type = "SAND_RING_GAP", x = 0, y = 0, radius = 175, angle = PI, sweepDir = 1, gapAng = PI - 0.567, gapHalf = 0.567, windupFrames = 28, ringFrames = 72, timer = 52, maxTimer = 100, isPhase2 = true, morph = 1 },
+      }
+      vgMod2.reset()
+      local sp0, sd0 = vgMod2.getStackDepth()
+      hazardsRenderer.drawGroundHazards(rgW, 45, rgCam)
+      local sp1, sd1 = vgMod2.getStackDepth()
+      assert(sp1 == sp0 and sd1 == sd0, "vg stack leak drawing SAND_RING_GAP")
+      assert(triCalls == 0, "SAND_RING_GAP triggered love.math.triangulate " .. tostring(triCalls) .. " times")
+    end)
+    love.math.triangulate = origTri
+    vgMod2.reset()
+    lg.setCanvas(prevC and { prevC, stencil = true } or nil)
+    rgC:release()
+    assert(okRg, "SAND_RING_GAP render check failed: " .. tostring(errRg))
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 

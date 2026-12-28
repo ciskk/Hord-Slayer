@@ -7139,6 +7139,7 @@ function love.update(dt)
       or qaScene == "boss5_tail_whip_qa"
       or qaScene == "boss5_eggs_qa"
       or qaScene == "boss5_outcrops_qa"
+      or qaScene == "boss5_ring_qa"
       or qaScene == "phase_v15_boss3_qa"
       or qaScene == "phase_v16_boss4_qa"
       or qaScene == "phase_v17_cinematics_qa"
@@ -9568,7 +9569,7 @@ function love.draw()
         vg.reset()
       end
       widgets.endFrame(); qa.afterDraw(); return
-    elseif qaScene == "boss5_live_anim_qa" or qaScene == "boss5_live_states_qa" or qaScene == "boss5_tail_whip_qa" or qaScene == "boss5_eggs_qa" or qaScene == "boss5_outcrops_qa" then
+    elseif qaScene == "boss5_live_anim_qa" or qaScene == "boss5_live_states_qa" or qaScene == "boss5_tail_whip_qa" or qaScene == "boss5_eggs_qa" or qaScene == "boss5_outcrops_qa" or qaScene == "boss5_ring_qa" then
       qa.drawBoss5LiveSheet(qaScene, w, h, buildQaDeps())
       widgets.endFrame(); qa.afterDraw(); return
     elseif qaScene == "phase_v15_boss3_qa" then
