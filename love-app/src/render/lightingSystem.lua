@@ -445,38 +445,30 @@ function M.getBoss2IntroLightParams(boss)
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 end
 
--- Zero-GC dynamic light envelope synchronized to Boss 5 (Apófis) 5-act sand breach SPAWN_INTRO (540f)
+-- Zero-GC dynamic light envelope synchronized to Boss 5 (Apófis) 4-act sand breach SPAWN_INTRO
 function M.getBoss5IntroLightParams(boss)
   local bl = BOSS_LIGHTS[5]
   local bx = (boss and boss.x) or 0
   local by = (boss and boss.y) or 0
-  local introMax = max(1, (boss and boss.introDuration) or 540)
+  local introMax = max(1, (boss and boss.introDuration) or 360)
   local p = clamp01(1 - (((boss and boss.introTimer) or 0) / introMax))
 
   local ly, rad, r, g, b, intensity
   local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
 
-  if p < 0.320 then
-    -- Act 0: subtle sand-amber pulse tracking the creeping tremor
-    local u = seg(p, 0.000, 0.320)
+  if p < 0.25 then
+    -- Act 1: subterranean amber tremor converging at crater mouth
+    local u = seg(p, 0.00, 0.25)
     ly = by + 58
-    rad = lerp(75, 120, u)
-    r, g, b = 0.96, lerp(0.58, 0.64, u), lerp(0.22, 0.28, u)
-    intensity = lerp(0.08, 0.20, u)
-  elseif p < 0.470 then
-    -- Act 1: subterranean amber tremor converging at crater mouth + pressure dome swell
-    local u = seg(p, 0.320, 0.470)
-    local dome = (p >= 0.430) and sin(seg(p, 0.430, 0.470) * PI) or 0
-    ly = by + 58
-    rad = lerp(120, 195, u) + 28 * dome
-    r, g, b = 0.98, min(1.0, lerp(0.64, 0.72, u) + 0.06 * dome), min(1.0, lerp(0.28, 0.34, u) + 0.05 * dome)
-    intensity = min(0.60, lerp(0.20, 0.44, u) + 0.14 * dome)
-  elseif p < 0.675 then
+    rad = lerp(105, 185, u)
+    r, g, b = 0.98, lerp(0.60, 0.70, u), lerp(0.24, 0.32, u)
+    intensity = lerp(0.16, 0.42, u)
+  elseif p < 0.56 then
     -- Act 2: explosive vertical drill breach rising from crater
-    local u = seg(p, 0.470, 0.675)
-    local burst = (p <= 0.560) and sin(seg(p, 0.470, 0.560) * PI) or 0
+    local u = seg(p, 0.25, 0.56)
+    local burst = (p <= 0.35) and sin(seg(p, 0.25, 0.35) * PI) or 0
     ly = by + lerp(58, -28, smoothstep(u))
-    rad = lerp(195, 290, u) + 46 * burst
+    rad = lerp(185, 290, u) + 46 * burst
     r = 1.00
     g = min(1.0, lerp(0.70, 0.80, u) + 0.12 * burst)
     b = min(1.0, lerp(0.32, 0.44, u) + 0.10 * burst)
@@ -485,10 +477,10 @@ function M.getBoss5IntroLightParams(boss)
     auxRad = 150
     auxR, auxG, auxB = 0.92, 0.56, 0.22
     auxInt = 0.28
-  elseif p < 0.890 then
-    -- Act 3: anticipation recoil -> 4-jaw star roar peak (0.745..0.865)
-    local rPeak = (p >= 0.745 and p <= 0.865) and sin(seg(p, 0.745, 0.865) * PI) or 0
-    local u = seg(p, 0.675, 0.890)
+  elseif p < 0.84 then
+    -- Act 3: anticipation recoil -> 4-jaw star roar peak
+    local rPeak = (p >= 0.64 and p <= 0.80) and sin(seg(p, 0.64, 0.80) * PI) or 0
+    local u = seg(p, 0.56, 0.84)
     ly = by + lerp(-28, -16, smoothstep(u))
     rad = lerp(290, 300, u) + 75 * rPeak
     r = lerp(1.00, 0.98, u)
@@ -501,7 +493,7 @@ function M.getBoss5IntroLightParams(boss)
     auxInt = lerp(0.28, 0.14, u)
   else
     -- Act 4: smooth convergence straight to BOSS_LIGHTS[5]
-    local ez = smoothstep(seg(p, 0.890, 1.000))
+    local ez = smoothstep(seg(p, 0.84, 1.00))
     ly = by + lerp(-16, 0, ez)
     rad = lerp(300, bl[4], ez)
     r = lerp(0.98, bl[1], ez)

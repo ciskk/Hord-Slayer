@@ -14,7 +14,6 @@ local progression = require("src.systems.progression")
 local graphicsQuality = require("src.core.graphicsQuality")
 local ultButtonRenderer = require("src.render.ultButtonRenderer")
 local waves = require("src.systems.waves")
-local apophisIntro = require("src.render.bosses.apophisIntro")
 
 local M = {}
 
@@ -812,7 +811,7 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
     isSub = (boss.isSubmerged == true)
     if isSub and bid == 5 and (boss.introDuration or 0) > 0 and boss.introTimer ~= nil then
       local ip = 1 - (boss.introTimer / max(1, boss.introDuration))
-      if ip >= apophisIntro.ACT1_END then isSub = false end
+      if ip >= 0.25 then isSub = false end
     end
   else
     isSub = (boss.isSubmerged == true)
@@ -1469,11 +1468,6 @@ local function drawHudInner(world, player, viewW, viewH, opts)
   local totalGold = progression.getGold() + (world.goldEarned or 0)
   local boss = world.currentBoss
   local bossActive = world.bossMode and boss and not boss.dead
-  if bossActive and boss.bossId == 5 and boss.actionState == "SPAWN_INTRO"
-    and (boss.introDuration or 0) > 0 and boss.introTimer ~= nil then
-    local ip = 1 - (boss.introTimer / max(1, boss.introDuration))
-    if ip < apophisIntro.ACT0_END then bossActive = false end
-  end
   local altar = world.activeBloodAltar
   local altarActive = altar and (altar.state == "ACTIVE" or altar.state == "COMPLETED" or altar.state == "FAILED")
   local waveBannerActive = world.waveAnnouncement and (world.waveAnnouncement.timer or 0) > 0

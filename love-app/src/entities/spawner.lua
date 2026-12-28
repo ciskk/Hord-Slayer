@@ -19,8 +19,7 @@ local max = math.max
 local min = math.min
 local floor = math.floor
 local random = math.random
-local PI = math.pi
-local TAU = PI * 2
+local TAU = math.pi * 2
 
 -- 700ms at 60Hz fixed simulation step
 M.DEFAULT_EMERGE_FRAMES = 42
@@ -483,20 +482,6 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
   local ang = random() * TAU
   local bx = player.x + cos(ang) * 380
   local by = player.y + sin(ang) * 380
-  local introStartX, introStartY, introBreachX, introBreachY, introPlayerX, introPlayerY, hasIntroPath
-  if bossId == 5 then
-    local side = (random() < 0.5) and 1 or -1
-    ang = ((side == 1) and 0 or PI) + (random() - 0.5) * 0.92
-    local ca, sa = cos(ang), sin(ang)
-    introBreachX = player.x + ca * 185
-    introBreachY = player.y + sa * 185
-    introStartX = player.x + ca * 460
-    introStartY = player.y + sa * 460
-    introPlayerX = player.x
-    introPlayerY = player.y
-    bx, by = introStartX, introStartY
-    hasIntroPath = true
-  end
 
   worldEvents.dismissBloodAltar(world, combat)
 
@@ -539,13 +524,6 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     isTargetable = false,
     emergeTimer = 0,
     dead = false,
-    introStartX = introStartX,
-    introStartY = introStartY,
-    introBreachX = introBreachX,
-    introBreachY = introBreachY,
-    introPlayerX = introPlayerX,
-    introPlayerY = introPlayerY,
-    _hasIntroPath = hasIntroPath,
   }
 
   world.enemies[#world.enemies + 1] = boss
@@ -564,7 +542,7 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     if audioMod and audioMod.play then audioMod.play("boss") end
     if cam and cam.triggerShake then cam.triggerShake(16) end
   elseif bossId == 5 then
-    if cam and cam.triggerShake then cam.triggerShake(1.2) end
+    if cam and cam.triggerShake then cam.triggerShake(4.5) end
   else
     if cam and cam.triggerShake then cam.triggerShake(4) end
   end

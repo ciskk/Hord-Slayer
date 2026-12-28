@@ -1423,244 +1423,6 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   end
 end
 
--- Discreet subterranean approach ripple used in Apophis SPAWN_INTRO Act 0 (zero-GC, zero triangulate).
--- Scales progressively from a shallow sand furrow with zero spines to a 2-wave wake with brief fin peeks.
-function M.drawSubtleApproachCrest(cx, cy, angle, intensity, fc, trailPts, trailCount, sinkAlpha)
-  local sAlpha = (sinkAlpha == nil) and 1.0 or clamp01(sinkAlpha)
-  if sAlpha <= 0.01 then return end
-  local inten = clamp01(intensity or 0)
-  local pal = resolveSandColors(0)
-  local inkCol = P1.ink
-  local detail = not graphicsQuality.isPerformance()
-  local ang = angle or 0
-  local ca, sa = cos(ang), sin(ang)
-  local nx, ny = -sa, ca
-  local ySc = 0.74
-
-  local bpx, bpy, br, bu, bdist, bage =
-    TRAIL_BUF.px, TRAIL_BUF.py, TRAIL_BUF.r, TRAIL_BUF.u, TRAIL_BUF.dist, TRAIL_BUF.age
-  local n = 0
-
-  if trailPts and trailCount and trailCount >= 2 then
-    local endX = cx - ca * 6
-    local endY = cy - sa * 4
-    local rawCount = min(trailCount, TRAIL_CAP - 1)
-    local lastKept = rawCount
-    for i = rawCount, 1, -1 do
-      local pt = trailPts[i]
-      if pt then
-        local dcx = pt.x - cx
-        local dcy = pt.y - cy
-        if (dcx * dcx + dcy * dcy) < 1296 then
-          local fwd = (pt.x - endX) * ca + (pt.y - endY) * sa
-          if fwd >= -1.5 then
-            lastKept = i - 1
-          else
-            break
-          end
-        else
-          break
-        end
-      else
-        lastKept = i - 1
-      end
-    end
-    for i = 1, lastKept do
-      local pt = trailPts[i]
-      if pt then
-        if n == 0 then
-          n = 1
-          bpx[1], bpy[1], br[1], bage[1] = pt.x, pt.y, pt.r or 0, pt.age or 0
-        else
-          local dx = pt.x - bpx[n]
-          local dy = pt.y - bpy[n]
-          if (dx * dx + dy * dy) >= 2.25 then
-            n = n + 1
-            bpx[n], bpy[n], br[n], bage[n] = pt.x, pt.y, pt.r or 0, pt.age or 0
-          end
-        end
-      end
-    end
-    if n >= 1 then
-      local ex = endX - bpx[n]
-      local ey = endY - bpy[n]
-      if (ex * ex + ey * ey) > 2.25 then
-        n = n + 1
-      end
-      bpx[n], bpy[n], br[n], bage[n] = endX, endY, lerp(14, 32, inten), 0
-    end
-  end
-
-  if n >= 2 then
-    bdist[n] = 0
-    for i = n - 1, 1, -1 do
-      local dx = bpx[i + 1] - bpx[i]
-      local dy = bpy[i + 1] - bpy[i]
-      bdist[i] = bdist[i + 1] + sqrt(dx * dx + dy * dy)
-    end
-  end
-
-  vg.push()
-  if sAlpha < 0.999 then vg.mulAlpha(sAlpha) end
-
-  -- Layer 1: Shallow progressive sand furrow (subtle wide-soft shoulders, zero harsh black border)
-  if n >= 2 then
-    local lx, ly, rx, ry = TRAIL_BUF.lx, TRAIL_BUF.ly, TRAIL_BUF.rx, TRAIL_BUF.ry
-    local blx, bly, brx, bry = TRAIL_BUF.blx, TRAIL_BUF.bly, TRAIL_BUF.brx, TRAIL_BUF.bry
-    local olx, oly, orx, ory = TRAIL_BUF.olx, TRAIL_BUF.oly, TRAIL_BUF.orx, TRAIL_BUF.ory
-    local invDen = 1 / (n - 1)
-    local sumL, sumR = 0, 0
-    local maxW = lerp(12, 34, inten)
-    for i = 1, n do
-      local u = (i - 1) * invDen
-      bu[i] = u
-      local dx, dy
-      if i == 1 then
-        dx, dy = bpx[2] - bpx[1], bpy[2] - bpy[1]
-      elseif i == n then
-        dx = (bpx[n] - bpx[n - 1]) * 0.65 + ca * 10
-        dy = (bpy[n] - bpy[n - 1]) * 0.65 + sa * 10
-      else
-        dx, dy = bpx[i + 1] - bpx[i - 1], bpy[i + 1] - bpy[i - 1]
-      end
-      local dlen = sqrt(dx * dx + dy * dy)
-      local tx, ty = (dlen > 1e-4) and (dx / dlen) or ca, (dlen > 1e-4) and (dy / dlen) or sa
-      local tnx, tny = -ty, tx
-      local halfW = maxW * (0.55 + 0.45 * u)
-      local bumpL = 1.0 + 0.12 * sin(i * 1.9 + 0.8)
-      local bumpR = 1.0 + 0.12 * sin(i * 1.9 - 0.8)
-      local outWL = halfW * 1.30 * bumpL
-      local outWR = halfW * 1.30 * bumpR
-      local rimWL = halfW * 0.90 * bumpL
-      local rimWR = halfW * 0.90 * bumpR
-      local bedW = halfW * 0.52
-      olx[i] = bpx[i] + tnx * outWL; oly[i] = bpy[i] + tny * outWL
-      orx[i] = bpx[i] - tnx * outWR; ory[i] = bpy[i] - tny * outWR
-      lx[i]  = bpx[i] + tnx * rimWL; ly[i]  = bpy[i] + tny * rimWL
-      rx[i]  = bpx[i] - tnx * rimWR; ry[i]  = bpy[i] - tny * rimWR
-      blx[i] = bpx[i] + tnx * bedW;  bly[i] = bpy[i] + tny * bedW
-      brx[i] = bpx[i] - tnx * bedW;  bry[i] = bpy[i] - tny * bedW
-      sumL = sumL + (lx[i] + ly[i])
-      sumR = sumR + (rx[i] + ry[i])
-    end
-
-    local litIsL = (sumL <= sumR)
-    local litX, litY = litIsL and lx or rx, litIsL and ly or ry
-    local shX, shY   = litIsL and rx or lx, litIsL and ry or ly
-    local oLitX, oLitY = litIsL and olx or orx, litIsL and oly or ory
-    local oShX, oShY   = litIsL and orx or olx, litIsL and ory or oly
-    local shAlpha = lerp(0.18, 0.36, inten)
-    local bedAlpha = lerp(0.22, 0.44, inten)
-
-    vg.setLineJoin("round")
-    vg.setLineCap("round")
-    for i = 1, n - 1 do
-      local uMid = (bu[i] + bu[i + 1]) * 0.5
-      local fade = 0.22 + 0.78 * uMid
-      vg.setFillColor(pal.lipMid, shAlpha * fade)
-      fillTrailQuad(oLitX[i], oLitY[i], oLitX[i + 1], oLitY[i + 1], litX[i + 1], litY[i + 1], litX[i], litY[i])
-      vg.setFillColor(pal.lipShade, shAlpha * 1.06 * fade)
-      fillTrailQuad(shX[i], shY[i], shX[i + 1], shY[i + 1], oShX[i + 1], oShY[i + 1], oShX[i], oShY[i])
-      vg.setFillColor(pal.lipLit, lerp(0.20, 0.40, inten) * fade)
-      fillTrailQuad(litX[i], litY[i], litX[i + 1], litY[i + 1], blx[i + 1], bly[i + 1], blx[i], bly[i])
-      vg.setFillColor(pal.lipDark, bedAlpha * fade)
-      fillTrailQuad(blx[i], bly[i], blx[i + 1], bly[i + 1], brx[i + 1], bry[i + 1], brx[i], bry[i])
-    end
-
-    if inten >= 0.42 then
-      local crA = lerp(0.25, 0.52, clamp01((inten - 0.42) / 0.58))
-      for i = 1, n - 1 do
-        if i % 3 ~= 0 then
-          local uMid = (bu[i] + bu[i + 1]) * 0.5
-          local jit0 = sin(i * 2.1) * 1.8
-          local jit1 = sin((i + 1) * 2.1) * 1.8
-          vg.setStrokeColor(pal.crack, crA * (0.25 + 0.75 * uMid))
-          vg.setLineWidth(1.1 + uMid * 1.2)
-          vg.beginPath()
-          vg.moveTo(bpx[i] + jit0, bpy[i])
-          vg.lineTo(bpx[i + 1] + jit1, bpy[i + 1])
-          vg.stroke()
-        end
-      end
-    end
-  end
-
-  -- Layer 2: Progressive 1 -> 2 dune ripples (zero 3rd wave, zero seismic arcs)
-  local shakeMag = lerp(0.45, 1.45, inten)
-  local mx = cx + sin(fc * 1.7) * shakeMag
-  local my = cy + cos(fc * 2.1) * (shakeMag * 0.72)
-
-  if inten > 0.40 then
-    local w2Alpha = clamp01((inten - 0.40) / 0.35)
-    local w2x, w2y, w2tx, w2ty = sampleTrailBack(bpx, bpy, bdist, n, 46, cx, cy, ca, sa)
-    vg.push()
-    vg.mulAlpha(w2Alpha)
-    drawDuneWave(w2x, w2y, w2tx, w2ty, lerp(36, 62, inten), lerp(32, 54, inten), lerp(9, 17, inten), sin(fc * 0.22 - 1.1), 2, pal, 0, detail)
-    vg.pop()
-
-    if inten >= 0.65 then
-      local peek2 = clamp01((sin(fc * 0.16 + 2.4) - 0.28) / 0.72) * clamp01((inten - 0.65) / 0.30)
-      if peek2 > 0.08 then
-        drawBurrowSpine(w2x, w2y - 6, w2tx, w2ty, lerp(7, 13, peek2), lerp(2.8, 4.1, peek2), peek2, 0, inkCol, pal)
-      end
-    end
-  end
-
-  drawDuneWave(mx, my, ca, sa, lerp(44, 78, inten), lerp(38, 66, inten), lerp(10, 22, inten), sin(fc * 0.22), 2, pal, 0, detail)
-
-  -- Layer 3: Brief dorsal "fin" peek only once threat closes in (inten >= 0.46)
-  if inten >= 0.46 then
-    local peek1 = clamp01((sin(fc * 0.16 + 0.4) - 0.22) / 0.78) * clamp01((inten - 0.46) / 0.34)
-    if peek1 > 0.08 then
-      drawBurrowSpine(mx + ca * 4, my + sa * 4 * ySc - 8, ca, sa, lerp(8, 17, peek1), lerp(3.0, 4.8, peek1), peek1, 0, inkCol, pal)
-    end
-  end
-
-  -- Layer 4: Low drifting dust & sparse sand clods
-  local segDust = detail and 12 or 8
-  local dustStep = (inten < 0.50) and 3 or 2
-  local dustBaseA = lerp(0.18, 0.42, inten)
-  for i = 1, #SUB_DUST_PUFFS, dustStep do
-    local pf = SUB_DUST_PUFFS[i]
-    local age = ((fc * pf.rate * 0.85 + pf.phase) % 1)
-    local env = sin(age * PI)
-    if env > 0.08 then
-      local lat = pf.side * (pf.lat * 0.68 + age * 9)
-      local px = mx + ca * (pf.fwd * 0.65) + nx * lat
-      local py = my + (sa * (pf.fwd * 0.65) + ny * lat) * ySc - (pf.lift * 0.62 + age * 8)
-      local prx = pf.rx * lerp(0.55, 0.86, inten) * (0.78 + age * 0.30)
-      local pry = pf.ry * lerp(0.55, 0.84, inten) * (0.78 + age * 0.28)
-      vg.push()
-      vg.mulAlpha(env * dustBaseA)
-      fillSandGrad(GRADS.duneDustCloudF1, GRADS.duneDustCloudF2, 0, px, py, 2, prx, prx, pry, segDust)
-      vg.pop()
-    end
-  end
-
-  local clodStep = (inten < 0.50) and 3 or 2
-  local clodScale = lerp(0.45, 0.80, inten)
-  for i = 1, #SUB_CLODS, clodStep do
-    local c = SUB_CLODS[i]
-    local age = ((fc * c.rate * 0.88 + c.phase) % 1)
-    local lat = c.side * (10 + c.spread * 0.58 * age * clodScale)
-    local px = mx + ca * (c.fwd * 0.65 - age * 10) + nx * lat
-    local py = my + (sa * (c.fwd * 0.65 - age * 10) + ny * lat) * ySc - sin(age * PI) * c.h * clodScale
-    local sz = c.sz * clodScale * (1.0 - age * 0.38)
-    local alpha = (1 - age * 0.68) * lerp(0.42, 0.78, inten)
-    vg.push()
-    vg.translate(px, py)
-    vg.rotate(c.rot * age * 2.0)
-    POLY_TRI[1], POLY_TRI[2] = -sz, sz * 0.62
-    POLY_TRI[3], POLY_TRI[4] = -sz * 0.2, -sz * 0.80
-    POLY_TRI[5], POLY_TRI[6] = sz * 0.90, sz * 0.40
-    vg.setFillColor(c.dark and pal.lipDark or pal.lipMid, alpha)
-    tracePolyN(POLY_TRI, 6); vg.fill()
-    vg.pop()
-  end
-
-  vg.pop()
-end
-
 -- ============================================================================
 -- 4. Dynamic Ground Shadows (Separated cleanly by segment height z!)
 -- ============================================================================
@@ -1687,17 +1449,14 @@ local AIRBORNE_SAND_STREAMS = {
   { seg = 13, xOff =  0.10, rate = 0.046, phase = 0.90, w = 1.5, gSz = 1.6, drift =  3 },
 }
 
-function M.drawAirborneSandCascade(segs, morph, fc, alphaMult)
+function M.drawAirborneSandCascade(segs, morph, fc)
   if not segs or #segs < SEG_COUNT then return end
-  local aMult = (alphaMult == nil) and 1.0 or clamp01(alphaMult)
-  if aMult <= 0.01 then return end
   local m = clamp01(morph or 0)
   local pal = resolveSandColors(m)
   local detail = not graphicsQuality.isPerformance()
   local step = detail and 1 or 2
   local tfc = fc or 0
 
-  if aMult < 0.999 then vg.push(); vg.mulAlpha(aMult) end
   vg.setLineCap("round")
   for i = 1, #AIRBORNE_SAND_STREAMS, step do
     local st = AIRBORNE_SAND_STREAMS[i]
@@ -1772,7 +1531,6 @@ function M.drawAirborneSandCascade(segs, morph, fc, alphaMult)
       end
     end
   end
-  if aMult < 0.999 then vg.pop() end
 end
 
 function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg, coilTension)
@@ -2025,7 +1783,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
   end
 
   if m < 0.99 then
-    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail, bArr, bucketFilter, segFlips, o.lanceGust or 0)
+    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail, bArr, bucketFilter, segFlips)
   end
 
   apophisSegments.drawEcdiseShards(segs, m, fc, dp, hitFlash, detail, bArr, bucketFilter)
@@ -2064,8 +1822,6 @@ M.BODY_PARTS = {
   drawCraterBack = M.drawCraterBack,
   drawCraterFront = M.drawCraterFront,
   drawSubterraneanCrest = M.drawSubterraneanCrest,
-  drawSubtleApproachCrest = M.drawSubtleApproachCrest,
-  drawAirborneSandCascade = M.drawAirborneSandCascade,
   drawGroundShadows = M.drawGroundShadows,
   prepareCraterSlot = prepareCraterSlot,
   traceCraterClipMask = traceCraterClipMask,
@@ -2999,22 +2755,16 @@ function M.runZeroGcUnitTest()
     local closedPitRx = M.computeCraterTargetAperture(apSegs, { x = 0, y = 0, rx = 68, open = 0.8, targetOpen = 0, burstEnergy = 0 }, 68)
     assert(closedPitRx == 0, "closing crater must ignore ground-crawling z=0 segments, got " .. tostring(closedPitRx))
 
-    -- Phase 02 / 5-Act SPAWN_INTRO (540f): jaw/act synchronization asserts
-    local act15, _, jaw15, sub15 = apophisIntro.getActInfo(0.15)
-    assert(act15 == 0 and jaw15 == 0 and sub15 == true,
-      string.format("SPAWN_INTRO p=0.15 must be act 0 submerged jaw=0, got act=%s jaw=%.3f sub=%s", tostring(act15), jaw15, tostring(sub15)))
-    local act40, _, jaw40, sub40 = apophisIntro.getActInfo(0.40)
-    assert(act40 == 1 and jaw40 == 0 and sub40 == true,
-      string.format("SPAWN_INTRO p=0.40 must be act 1 submerged jaw=0, got act=%s jaw=%.3f sub=%s", tostring(act40), jaw40, tostring(sub40)))
-    local act66, _, jaw66 = apophisIntro.getActInfo(0.66)
-    assert(act66 == 2 and jaw66 > 0.05 and jaw66 <= 0.25,
-      string.format("SPAWN_INTRO p=0.66 must be act 2 with jaw in (0.05,0.25], got act=%s jaw=%.3f", tostring(act66), jaw66))
-    local act745, _, jaw745 = apophisIntro.getActInfo(0.745)
-    assert(act745 == 3 and jaw745 >= 0.95,
-      string.format("SPAWN_INTRO p=0.745 must be act 3 with maw open >=0.95 before roar, got act=%s jaw=%.3f", tostring(act745), jaw745))
-    local act80, _, jaw80 = apophisIntro.getActInfo(0.80)
-    assert(act80 == 3 and jaw80 >= 0.98,
-      string.format("SPAWN_INTRO p=0.80 must be act 3 with maw >=0.98, got act=%s jaw=%.3f", tostring(act80), jaw80))
+    -- Phase 02: SPAWN_INTRO jaw/act synchronization asserts
+    local act53, _, jaw53 = apophisIntro.getActInfo(0.53)
+    assert(act53 == 2 and jaw53 > 0.05 and jaw53 <= 0.25,
+      string.format("SPAWN_INTRO p=0.53 must be act 2 with jaw in (0.05,0.25], got act=%s jaw=%.3f", tostring(act53), jaw53))
+    local act635, _, jaw635 = apophisIntro.getActInfo(0.635)
+    assert(act635 == 3 and jaw635 >= 0.95,
+      string.format("SPAWN_INTRO p=0.635 must be act 3 with maw open >=0.95 before roar, got act=%s jaw=%.3f", tostring(act635), jaw635))
+    local act70, _, jaw70 = apophisIntro.getActInfo(0.70)
+    assert(act70 == 3 and jaw70 >= 0.98,
+      string.format("SPAWN_INTRO p=0.70 must be act 3 with maw >=0.98, got act=%s jaw=%.3f", tostring(act70), jaw70))
     local act99, _, jaw99 = apophisIntro.getActInfo(0.99)
     assert(act99 == 4 and jaw99 >= 0.54 and jaw99 <= 0.62,
       string.format("SPAWN_INTRO p=0.99 must be act 4 with jaw in [0.54,0.62], got act=%s jaw=%.3f", tostring(act99), jaw99))
@@ -3135,9 +2885,7 @@ function M.runZeroGcUnitTest()
     }
     local eIntro = {
       bossId = 5, x = 256, y = 128, facing = 1,
-      actionState = "SPAWN_INTRO", introDuration = 540, introTimer = 270,
-      introBreachX = 256, introBreachY = 128, introStartX = -4, introStartY = 146,
-      drawShadows = true,
+      actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 180, drawShadows = true,
     }
     local eDeath = {
       bossId = 5, x = 256, y = 128, facing = 1, segments = segsP2,
@@ -3233,7 +2981,7 @@ function M.runZeroGcUnitTest()
       M.draw(eSub14, f, nil)
 
       local ip = ((f - 1) % 20) / 19
-      eIntro.introTimer = 540 * (1.0 - ip)
+      eIntro.introTimer = 360 * (1.0 - ip)
       eIntro.facing = (f % 2 == 0) and 1 or -1
       M.draw(eIntro, f, nil)
 
@@ -3414,7 +3162,7 @@ function M.runZeroGcUnitTest()
         eSub14.angle = (f % 2 == 0) and 3.09 or -3.02
         eSub14.morphProgress = (f % 3 == 0) and 1.0 or 0.0
         M.draw(eSub14, f, nil)
-        eIntro.introTimer = 540 * (1.0 - ((f - 1) / 149))
+        eIntro.introTimer = 360 * (1.0 - ((f - 1) / 149))
         eIntro.facing = (f % 2 == 0) and 1 or -1
         M.draw(eIntro, f, nil)
       elseif f <= 300 then

@@ -54,7 +54,7 @@ M.CONFIG = {
   xp = 850,
   color = "#d4a656",
   knockbackMult = 0.05,
-  introDuration = 540,
+  introDuration = 360,
   breachWindupF1 = 55,
   breachWindupF2 = 60,
   breachLockFracF1 = 0.43,
@@ -2415,23 +2415,6 @@ end
 function M.init(e, world)
   local ex, ey = e.x or 0, e.y or 0
   local face = (e.facing == -1) and -1 or 1
-  local bx, by = ex, ey
-  if e._hasIntroPath and e.introStartX ~= nil and e.introStartY ~= nil
-    and abs(ex - e.introStartX) < 1 and abs(ey - e.introStartY) < 1 then
-    bx = (e.introBreachX ~= nil) and e.introBreachX or ex
-    by = (e.introBreachY ~= nil) and e.introBreachY or ey
-  else
-    e.introBreachX = bx
-    e.introBreachY = by
-    e.introStartX = bx - face * 260
-    e.introStartY = by + 18
-    e.introPlayerX = bx + face * 200
-    e.introPlayerY = by
-    e.x = e.introStartX
-    e.y = e.introStartY
-  end
-  e._hasIntroPath = nil
-  ex, ey = e.x or bx, e.y or by
   e.bossId = 5
   e.name = M.CONFIG.name
   e.bannerTitle = M.CONFIG.title
@@ -2532,12 +2515,8 @@ function M.init(e, world)
   e.titleTimer = 0
   e.titleMaxTimer = 180
   e.hasTriggeredTitle = false
-  e.introBeat0a = false
-  e.introBeat0b = false
   e.introBeat1 = false
-  e.introBeatDome = false
   e.introBeat2 = false
-  e.introBeatUnlock = false
   e.introBeat3 = false
   e.introBeat4 = false
   e.introBeatTitle = false
@@ -2555,8 +2534,8 @@ function M.init(e, world)
   e.crestTrail = allocateCrestTrail()
   e.crestTrailCount = 0
   e.crestTrailAcc = 0
-  e.craterA = makeCraterState(bx, by + 58, 68, 28)
-  e.craterB = makeCraterState(bx, by + 58, 68, 28)
+  e.craterA = makeCraterState(ex, ey + 58, 68, 28)
+  e.craterB = makeCraterState(ex, ey + 58, 68, 28)
 
   spawnBodyHitNodes(e, world)
   syncBodyHitNodes(e)
@@ -3100,7 +3079,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   updateBroodEggs(world, e, dt60, combat, audioMod)
   updateOutcrops(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
-  -- 1. SPAWN_INTRO (540f, 5 acts aligned with apophisIntro.lua)
+  -- 1. SPAWN_INTRO (360f, 4 acts aligned with apophisIntro.lua)
   local st = e.actionState
   if st == "SPAWN_INTRO" then
     e.isTargetable = false
@@ -3108,97 +3087,52 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local introMax = max(1, e.introDuration or M.CONFIG.introDuration)
     local p = clamp01(1 - (e.introTimer / introMax))
     local act = intro.getActInfo(p)
-    e.isSubmerged = (act <= 1)
+    e.isSubmerged = (act == 1)
+    local ex, ey = e.x or 0, e.y or 0
+    local crY = ey + intro.CRATER_Y
     local hasAudio = (audioMod ~= nil and audioMod.play ~= nil)
     local hasParticles = (combat ~= nil and combat.addHitParticles ~= nil)
 
-    if act == 0 then
-      local u0 = clamp01(p / intro.ACT0_END)
-      local ax, ay, aang = intro.evalApproachPosition(e, u0)
-      e.x = ax
-      e.y = ay
-      e.angle = aang
-      pushCrestTrail(e, dt60)
-      if player then
-        player.facing = (ax >= (player.x or 0)) and 1 or -1
+    if act == 1 and not e.introBeat1 then
+      e.introBeat1 = true
+      if hasAudio then audioMod.play("worm_burrow_rumble", 0.88, { pitch = 0.85 }) end
+      if cam and cam.triggerShake then cam.triggerShake(4.5) end
+    end
+    if act == 2 and not e.introBeat2 then
+      e.introBeat2 = true
+      if hasAudio then
+        audioMod.play("shatter", 0.86, { pitch = 0.80 })
+        audioMod.play("worm_breach_roar", 0.86, { pitch = 0.94 })
       end
-      if not e.introBeat0a then
-        e.introBeat0a = true
-        if hasAudio then audioMod.play("worm_burrow_rumble", 0.34, { pitch = 0.68 }) end
-        if cam and cam.triggerShake then cam.triggerShake(1.2) end
+      if cam and cam.triggerShake then cam.triggerShake(13) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, crY, "#e8c588", 16)
+        combat.addHitParticles(world, ex, crY, "#82643d", 12)
       end
-      if u0 >= 0.48 and not e.introBeat0b then
-        e.introBeat0b = true
-        if hasAudio then audioMod.play("worm_burrow_rumble", 0.58, { pitch = 0.78 }) end
-        if cam and cam.triggerShake then cam.triggerShake(3.0) end
+      emitLightFlash(ex, crY, 210, 0.96, 0.74, 0.36, 0.62, 18)
+    end
+    if p >= 0.54 and not e.introBeatTitle then
+      e.introBeatTitle = true
+      e.hasTriggeredTitle = true
+      e.titleTimer = e.titleMaxTimer or 180
+    end
+    if p >= 0.64 and not e.introBeat3 then
+      e.introBeat3 = true
+      if hasAudio then
+        audioMod.play("worm_breach_roar", 0.96, { pitch = 0.82 })
       end
-    else
-      if (e.crestTrailCount or 0) > 0 then clearCrestTrail(e) end
-      local ex = (e.introBreachX ~= nil) and e.introBreachX or (e.x or 0)
-      local ey = (e.introBreachY ~= nil) and e.introBreachY or (e.y or 0)
-      e.x = ex
-      e.y = ey
-      local crY = ey + intro.CRATER_Y
-
-      if act == 1 and not e.introBeat1 then
-        e.introBeat1 = true
-        if hasAudio then audioMod.play("worm_burrow_rumble", 0.82, { pitch = 0.86 }) end
-        if cam and cam.triggerShake then cam.triggerShake(4.5) end
+      if cam and cam.triggerShake then cam.triggerShake(17) end
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = ex, y = crY, radius = 74, maxRadius = 290, speed = 8.4,
+          damage = 0, knockback = 24, color = "#e8c588", aspectY = 0.42, thickness = 3.0,
+        })
       end
-      if p >= intro.DOME_START and not e.introBeatDome then
-        e.introBeatDome = true
-        if hasAudio then audioMod.play("altar_stone_thud", 0.60, { pitch = 0.76 }) end
-        if cam and cam.triggerShake then cam.triggerShake(7.5) end
-        if hasParticles then
-          combat.addHitParticles(world, ex, crY, "#c89b56", 10)
-        end
-      end
-      if act == 2 and not e.introBeat2 then
-        e.introBeat2 = true
-        if hasAudio then
-          audioMod.play("shatter", 0.86, { pitch = 0.80 })
-          audioMod.play("worm_breach_roar", 0.86, { pitch = 0.94 })
-        end
-        if cam and cam.triggerShake then cam.triggerShake(13.5) end
-        if hasParticles then
-          combat.addHitParticles(world, ex, crY, "#e8c588", 16)
-          combat.addHitParticles(world, ex, crY, "#82643d", 12)
-        end
-        if bossHazards and bossHazards.addShockwave then
-          bossHazards.addShockwave(world, {
-            x = ex, y = crY, radius = 52, maxRadius = 175, speed = 6.6,
-            damage = 0, knockback = 0, color = "#b08446", aspectY = 0.42, thickness = 2.4,
-          })
-        end
-        emitLightFlash(ex, crY, 210, 0.96, 0.74, 0.36, 0.62, 18)
-      end
-      if p >= intro.JAW_UNLOCK_START and not e.introBeatUnlock then
-        e.introBeatUnlock = true
-        if hasAudio then audioMod.play("worm_bite_snap", 0.42, { pitch = 0.76 }) end
-      end
-      if p >= intro.ACT2_END and not e.introBeatTitle then
-        e.introBeatTitle = true
-        e.hasTriggeredTitle = true
-        e.titleTimer = e.titleMaxTimer or 180
-      end
-      if p >= intro.ROAR_START and not e.introBeat3 then
-        e.introBeat3 = true
-        if hasAudio then
-          audioMod.play("worm_breach_roar", 0.96, { pitch = 0.82 })
-        end
-        if cam and cam.triggerShake then cam.triggerShake(17) end
-        if bossHazards and bossHazards.addShockwave then
-          bossHazards.addShockwave(world, {
-            x = ex, y = crY, radius = 74, maxRadius = 290, speed = 8.4,
-            damage = 0, knockback = 24, color = "#e8c588", aspectY = 0.42, thickness = 3.0,
-          })
-        end
-        emitLightFlash(ex + (e.facing or 1) * 32, ey - 24, 260, 1.0, 0.82, 0.46, 0.76, 22)
-      end
-      if act == 4 and not e.introBeat4 then
-        e.introBeat4 = true
-        if hasAudio then audioMod.play("worm_burrow_rumble", 0.68, { pitch = 1.05 }) end
-      end
+      emitLightFlash(ex + (e.facing or 1) * 32, ey - 24, 260, 1.0, 0.82, 0.46, 0.76, 22)
+    end
+    if act == 4 and not e.introBeat4 then
+      e.introBeat4 = true
+      if hasAudio then audioMod.play("worm_burrow_rumble", 0.68, { pitch = 1.05 }) end
     end
 
     if e.introTimer <= 0 then
@@ -3215,7 +3149,6 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.prevHeadX = e.x
         e.prevHeadY = e.y
       end
-      clearCrestTrail(e)
       e.craterA.open, e.craterA.targetOpen = 0, 0
       e.craterB.open, e.craterB.targetOpen = 0, 0
       M.clearCraterDynamic(e.craterA)
@@ -5143,7 +5076,7 @@ function M.runUnitTest()
   local cfg = bossRegistry.getConfig(5)
   assert(cfg.bossId == 5 and cfg.hp == 46500 and cfg.radius == 44 and cfg.speed == 1.65 and cfg.damage == 51 and cfg.xp == 850 and cfg.knockbackMult == 0.05, "CONFIG mismatch")
 
-  -- 2. Spawn + 540f SPAWN_INTRO (5 acts) -> CHASE via updateSpawnIntro (0.15x world slow-mo)
+  -- 2. Spawn + 360f SPAWN_INTRO -> CHASE via updateSpawnIntro (0.15x world slow-mo)
   local w = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
   playerMod.reset("KNIGHT")
   local p = playerMod.player
@@ -5151,54 +5084,38 @@ function M.runUnitTest()
   p.iFrames = 999999; p.bossIFrames = 999999
   local b = spawner.spawnBoss(w, p, 5, nil, mockCam, combat)
   assert(b and b.bossId == 5 and b.actionState == "SPAWN_INTRO", "Apophis must start in SPAWN_INTRO")
-  assert(b.introDuration == 540 and b.segments and #b.segments == 16, "16 segments + 540f intro")
+  assert(b.introDuration == 360 and b.segments and #b.segments == 16, "16 segments + 360f intro")
   assert(b.bodyHitNodes and #b.bodyHitNodes == #BODY_NODE_SEGS, tostring(#BODY_NODE_SEGS) .. " bodyHitNodes required")
   for i = 1, #BODY_NODE_SEGS do assert(b.bodyHitNodes[i].id == b.id and b.bodyHitNodes[i].isBossBodyNode == true, "body node id mismatch") end
-  local initDist = sqrt((b.x - b.introBreachX)^2 + (b.y - b.introBreachY)^2)
-  assert(initDist > 150, "Apophis must spawn far from breach spot for Act 0 approach")
 
   local introAudioLog = {}
   local introAudioSpy = { play = function(name) introAudioLog[#introAudioLog + 1] = name end }
   local startFrame = w.frameCount or 0
-  local sawAct0Sub, sawAct1Sub, sawAct2Surf, sawAct3Surf, sawAct4Surf = false, false, false, false, false
-  local movedDuringAct0 = false
-  local startBX, startBY = b.x, b.y
-  for f = 1, 545 do
+  local sawAct1Sub, sawAct2Surf, sawAct3Surf, sawAct4Surf = false, false, false, false
+  for f = 1, 365 do
     if b.actionState ~= "SPAWN_INTRO" then break end
     bossPhaseCinematic.updateSpawnIntro(w, p, mockCam, 1.0, introAudioSpy, f)
     if b.actionState == "SPAWN_INTRO" then
       local ip = clamp01(1 - (b.introTimer / max(1, b.introDuration)))
       local actIdx = intro.getActInfo(ip)
-      assert(b.isSubmerged == (actIdx <= 1),
-        string.format("SPAWN_INTRO act %d must have isSubmerged=%s (got %s, p=%.3f)", actIdx, tostring(actIdx <= 1), tostring(b.isSubmerged), ip))
-      if actIdx == 0 then
-        sawAct0Sub = true
-        if ((b.x - startBX)^2 + (b.y - startBY)^2) > 2500 then movedDuringAct0 = true end
-      elseif actIdx == 1 then
-        sawAct1Sub = true
-        assert(abs(b.x - b.introBreachX) < 1e-2 and abs(b.y - b.introBreachY) < 1e-2, "Act 1 must lock onto introBreachX/Y")
+      assert(b.isSubmerged == (actIdx == 1),
+        string.format("SPAWN_INTRO act %d must have isSubmerged=%s (got %s, p=%.3f)", actIdx, tostring(actIdx == 1), tostring(b.isSubmerged), ip))
+      if actIdx == 1 then sawAct1Sub = true
       elseif actIdx == 2 then sawAct2Surf = true
       elseif actIdx == 3 then sawAct3Surf = true
       elseif actIdx == 4 then sawAct4Surf = true end
     end
   end
-  assert(sawAct0Sub and sawAct1Sub and sawAct2Surf and sawAct3Surf and sawAct4Surf and movedDuringAct0,
-    string.format("SPAWN_INTRO must traverse all 5 acts + approach move (0=%s 1=%s 2=%s 3=%s 4=%s move=%s)",
-      tostring(sawAct0Sub), tostring(sawAct1Sub), tostring(sawAct2Surf), tostring(sawAct3Surf), tostring(sawAct4Surf), tostring(movedDuringAct0)))
+  assert(sawAct1Sub and sawAct2Surf and sawAct3Surf and sawAct4Surf,
+    string.format("SPAWN_INTRO must traverse all 4 acts (1=%s 2=%s 3=%s 4=%s)", tostring(sawAct1Sub), tostring(sawAct2Surf), tostring(sawAct3Surf), tostring(sawAct4Surf)))
   assert(b.actionState == "CHASE" and b.isTargetable == true and not b.isSubmerged, "intro must transition cleanly to CHASE")
-  assert((w.frameCount or 0) - startFrame < 100, "world frameCount must run at 0.15x slow-mo during intro")
-  local sawRumble, sawThud, sawShatter, sawRoar, sawSnap, sawCrit = false, false, false, false, false, false
+  assert((w.frameCount or 0) - startFrame < 80, "world frameCount must run at 0.15x slow-mo during intro")
+  local sawSnap, sawCrit = false, false
   for i = 1, #introAudioLog do
-    local sName = introAudioLog[i]
-    if sName == "worm_burrow_rumble" then sawRumble = true
-    elseif sName == "altar_stone_thud" then sawThud = true
-    elseif sName == "shatter" then sawShatter = true
-    elseif sName == "worm_breach_roar" then sawRoar = true
-    elseif sName == "worm_bite_snap" then sawSnap = true
-    elseif sName == "crit" then sawCrit = true end
+    if introAudioLog[i] == "worm_bite_snap" then sawSnap = true end
+    if introAudioLog[i] == "crit" then sawCrit = true end
   end
-  assert(sawRumble and sawThud and sawShatter and sawRoar and sawSnap and not sawCrit,
-    "SPAWN_INTRO must play rumble, thud, shatter, roar, worm_bite_snap (no crit)")
+  assert(sawSnap == true and sawCrit == false, "SPAWN_INTRO Act 4 end must play worm_bite_snap (not crit)")
   assert(not hasNaN(b), "no NaNs after intro")
 
   -- 2B. Continuity assertions for SPAWN_INTRO -> CHASE & AMBUSH_BREACH -> RECOVERY (facing 1 & -1)
@@ -5216,19 +5133,19 @@ function M.runUnitTest()
       bC.x, bC.y, bC.facing = 0, 0, fSign
       M.init(bC, wC)
       bC.introAnimFrame = 45
-      for f = 1, 539 do
+      for f = 1, 359 do
         bC.introAnimFrame = bC.introAnimFrame + 1
         wC.frameCount = (wC.frameCount or 0) + 0.15
         M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
       end
-      assert(bC.actionState == "SPAWN_INTRO", "Expected SPAWN_INTRO at f=539")
-      local p539 = clamp01(1 - (bC.introTimer / max(1, bC.introDuration or M.CONFIG.introDuration)))
-      intro.copyPoseAtProgress(tmpSegs, bC, p539, bC.introAnimFrame)
+      assert(bC.actionState == "SPAWN_INTRO", "Expected SPAWN_INTRO at f=359")
+      local p359 = clamp01(1 - (bC.introTimer / max(1, bC.introDuration or M.CONFIG.introDuration)))
+      intro.copyPoseAtProgress(tmpSegs, bC, p359, bC.introAnimFrame)
       local sx0, sy0 = tmpSegs[1].sx, tmpSegs[1].sy
       bC.introAnimFrame = bC.introAnimFrame + 1
       wC.frameCount = (wC.frameCount or 0) + 0.15
       M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
-      assert(bC.actionState == "CHASE" and bC.craterA.open == 0 and bC.craterB.open == 0, "Expected clean CHASE at f=540")
+      assert(bC.actionState == "CHASE" and bC.craterA.open == 0 and bC.craterB.open == 0, "Expected clean CHASE at f=360")
       assert(bC.prevHeadX == bC.x and bC.prevHeadY == bC.y, "prevHeadX/Y must match head after SPAWN_INTRO")
       local j0 = sqrt((bC.segments[1].sx - sx0)^2 + (bC.segments[1].sy - sy0)^2)
       assert(j0 <= 6.0, string.format("SPAWN_INTRO->CHASE head jump %.2f > 6.0 (facing=%d)", j0, fSign))
@@ -7853,8 +7770,8 @@ function M.runUnitTest()
     local hudW = { bossMode = true, bossHpGhost = 46500 }
     hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 36000, maxHp = 46500, isSubmerged = false }, mode, { t = 1 })
     hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 36000, maxHp = 46500, isSubmerged = true, actionState = "BURROW_CHASE" }, mode, { t = 1 })
-    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 46500, maxHp = 46500, isSubmerged = true, actionState = "SPAWN_INTRO", introDuration = 540, introTimer = 540 * 0.60 }, mode, { t = 1 })
-    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 46500, maxHp = 46500, isSubmerged = false, actionState = "SPAWN_INTRO", introDuration = 540, introTimer = 540 * 0.22 }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 46500, maxHp = 46500, isSubmerged = true, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * 0.90 }, mode, { t = 1 })
+    hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 46500, maxHp = 46500, isSubmerged = false, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * 0.34 }, mode, { t = 1 })
     hudMod.drawBossBar(16, 16, vw - 32, hudW, { bossId = 5, name = "Apófis, o Devorador das Dunas", bannerTitle = "Apófis", hp = 18000, maxHp = 46500, isEnraged = true, isExposed = true, damageTakenMult = 1.35 }, mode, { t = 1 })
     local bw = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
     mockCam.cinematic.isCinematic = false; mockCam.cinematic.returningToPlayer = false; mockCam.cinematic.letterboxProgress = 0

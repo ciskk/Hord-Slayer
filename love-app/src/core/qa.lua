@@ -110,7 +110,6 @@ local EXTRA_QA_SCENARIOS = {
   "boss5_ring_qa",
   "boss5_coil_dash_qa",
   "boss5_leap_f1_qa",
-  "boss5_intro_rework_qa",
 }
 
 local PARITY_SET = {}
@@ -1149,18 +1148,14 @@ function qa.setupParityScene(scene, deps)
     local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 2
     boss.x, boss.y, boss.facing = 58, 32, -1
-    boss.introBreachX, boss.introBreachY = 58, 32
-    boss.introStartX, boss.introStartY = 333, 14
-    boss.introPlayerX, boss.introPlayerY = p.x, p.y
     boss.actionState = "SPAWN_INTRO"
-    boss.introDuration = introMod.INTRO_DURATION
-    boss.introTimer = introMod.INTRO_DURATION * (1 - 0.80)
+    boss.introDuration = 360
+    boss.introTimer = 360 * (1 - 0.70)
     boss.introAnimFrame = 45
     boss.isTargetable = false; boss.isSubmerged = false
     boss.hasTriggeredTitle = true; boss.titleTimer = 105; boss.titleMaxTimer = 180
-    boss.introBeat0a = true; boss.introBeat0b = true; boss.introBeat1 = true; boss.introBeatDome = true
-    boss.introBeat2 = true; boss.introBeatUnlock = true; boss.introBeatTitle = true; boss.introBeat3 = true
-    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, p)
+    boss.introBeat1 = true; boss.introBeat2 = true; boss.introBeatTitle = true; boss.introBeat3 = true
+    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
     cam.cinematic.isCinematic = true
     cam.cinematic.returningToPlayer = false
     cam.cinematic.letterboxProgress = 1.0
@@ -1273,7 +1268,7 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" or scene == "boss5_intro_rework_qa" then
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" then
     qa.clearBoss5LiveCache()
     return true
 
@@ -3664,7 +3659,7 @@ function qa.stepParityScript(scene, frame, deps)
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" or scene == "boss5_intro_rework_qa" then
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" then
     return true
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0
@@ -4219,22 +4214,20 @@ do
       local rightW = innerW - leftW - 2
 
       if scene == "boss5_live_anim_qa" then
-        -- Panel 1: SPAWN_INTRO f=dur-5 vs CHASE f=dur+2 (Top/Bottom)
+        -- Panel 1: SPAWN_INTRO f=355 vs CHASE f=362 (Top/Bottom)
         do
           local ix, iy = cellOrigin(1)
           local simW, p, boss, simCam = createSimContext("KNIGHT")
           p.x, p.y = -110, 95
-          local preF = (boss.introDuration or 540) - 5
-          stepSim(simW, p, boss, simCam, preF)
-          local l1a, l2a = formatTelemetry(boss, "f" .. tostring(preF), nil)
+          stepSim(simW, p, boss, simCam, 355)
+          local l1a, l2a = formatTelemetry(boss, "f355", nil)
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 0, -10, 0.52, 316, 153,
-            { subTag = "INTRO f=" .. tostring(preF), showHero = false, drawCrosshairAt = { 0, 0 } })
+            { subTag = "INTRO f=355", showHero = false, drawCrosshairAt = { 0, 0 } })
           stepSim(simW, p, boss, simCam, 7)
-          local postF = preF + 7
-          local l1b, l2b = formatTelemetry(boss, "f" .. tostring(postF), nil)
+          local l1b, l2b = formatTelemetry(boss, "f362", nil)
           renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 0, -10, 0.52, 316, 153,
-            { subTag = "CHASE f=" .. tostring(postF), showHero = false, drawCrosshairAt = { 0, 0 } })
-          drawCellChrome(1, isPortrait and "1. INTRO->CHASE" or string.format("1. INTRO f=%d -> CHASE f=%d", preF, postF), l1a, l2b, "tb")
+            { subTag = "CHASE f=362", showHero = false, drawCrosshairAt = { 0, 0 } })
+          drawCellChrome(1, isPortrait and "1. INTRO->CHASE" or "1. INTRO f=355 -> CHASE f=362", l1a, l2b, "tb")
         end
 
         -- Panel 2: Active Orbital CHASE (dist < 64, zero freeze!)
@@ -4796,52 +4789,6 @@ do
           renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.x - 10, boss.y + 12, isPortrait and 0.28 or 0.50, innerW, botH,
             { subTag = "F2 PASS 2 f+8", showHero = true })
           drawCellChrome(4, isPortrait and "4. F2 PIVOT" or "4. F2 COIL_DASH_PIVOT -> PASS 2", l1b, l2b, "tb")
-        end
-
-      elseif scene == "boss5_intro_rework_qa" then
-        -- 8 panels showcasing the reworked 540f (5-act) Apophis SPAWN_INTRO with live camera framing & hero visible
-        local introMod = require("src.render.bosses.apophisIntro")
-        local shots = {
-          { title = "0A. LONGE DISCRETO",  tag = "p=0.08",  p = 0.080, fc = 64  },
-          { title = "0B. APROXIMANDO",     tag = "p=0.22",  p = 0.220, fc = 128 },
-          { title = "1A. FUNIL COLAPSO",   tag = "p=0.415", p = 0.415, fc = 224 },
-          { title = "1B. DOMO PRESSAO",    tag = "p=0.458", p = 0.458, fc = 248 },
-          { title = "2A. PERFURACAO",      tag = "p=0.500", p = 0.500, fc = 270 },
-          { title = "2B. TORRE + CASCATA", tag = "p=0.585", p = 0.585, fc = 316 },
-          { title = "3B. RUGIDO + HEROI",  tag = "p=0.790", p = 0.790, fc = 426 },
-          { title = "4B. CHASE FINAL",     tag = "p=0.990", p = 0.990, fc = 534 },
-        }
-        local refW = isPortrait and 390 or 1280
-        local refH = isPortrait and 340 or 720
-        local baseZ = isPortrait and 0.80 or 1.25
-        for idx = 1, 8 do
-          local sh = shots[idx]
-          local ix, iy = cellOrigin(idx)
-          local simW, p, boss, simCam = createSimContext("KNIGHT")
-          p.x, p.y = -127, 32
-          p.vx, p.vy = 0, 0
-          p.facing = 1
-          boss.introBreachX, boss.introBreachY = 58, 32
-          boss.introStartX, boss.introStartY = 333, 14
-          boss.introPlayerX, boss.introPlayerY = p.x, p.y
-          boss.x, boss.y, boss.facing = 58, 32, -1
-          boss.actionState = "SPAWN_INTRO"
-          boss.introDuration = introMod.INTRO_DURATION
-          boss.introTimer = introMod.INTRO_DURATION * (1 - sh.p)
-          boss.introAnimFrame = sh.fc
-          local actIdx, cOpen, jawOpen, isSub = introMod.getActInfo(sh.p)
-          boss.isSubmerged = isSub
-          boss.jawOpen = jawOpen
-          if actIdx == 0 then
-            local ax, ay, aang = introMod.evalApproachPosition(boss, sh.p / introMod.ACT0_END)
-            boss.x, boss.y, boss.angle = ax, ay, aang
-          end
-          local fZoom, fX, fY = introMod.getIntroFraming(boss, baseZ, isPortrait and 390 or 1280, isPortrait and 844 or 720, p)
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, fX, fY, fZoom, refW, refH,
-            { subTag = sh.tag, showHero = true })
-          local l1 = string.format("act=%d sub=%s z=%.2f", actIdx, tostring(isSub), fZoom)
-          local l2 = string.format("bx=%.0f cO=%.2f jaw=%.2f", boss.x, cOpen, jawOpen)
-          drawCellChrome(idx, sh.title, l1, l2, nil)
         end
 
       elseif scene == "boss5_leap_f1_qa" then
