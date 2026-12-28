@@ -51,6 +51,21 @@ local BIOME_PROFILES = {
   ABYSS     = { ambient = { 0.48, 0.45, 0.63 }, skyTint = { 0.66, 0.88, 1.00 }, skyDir = { -0.50, -0.86 }, skyGrad = 0.10, litBoost = 1.42, contrast = 1.08, saturation = 1.09 },
 }
 
+local SANDWORM_P2_PROFILE = {
+  ambient    = { 0.48, 0.42, 0.36 },
+  skyTint    = { 0.76, 0.88, 0.62 },
+  skyGrad    = 0.16,
+  litBoost   = 1.36,
+  contrast   = 1.11,
+  saturation = 1.09,
+}
+
+local BOSS5_SPINE_LIGHT_NODES = {
+  { idx = 1,  rad = 250, r = 0.26, g = 0.96, b = 0.42, int = 0.50, isHead = true },
+  { idx = 6,  rad = 190, r = 0.24, g = 0.96, b = 0.42, int = 0.36, isHead = false },
+  { idx = 12, rad = 155, r = 0.22, g = 0.92, b = 0.40, int = 0.26, isHead = false },
+}
+
 local HERO_LIGHTS = {
   KNIGHT    = { 1.00, 0.86, 0.56, 232, 0.62 },
   MAGE      = { 1.00, 0.64, 0.26, 244, 0.66 },
@@ -494,7 +509,27 @@ function M.getBoss5IntroLightParams(boss)
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 end
 
-function M.getActiveLightingParams()
+local function getBoss5PhaseMorph(world)
+  if not world then return 0.0 end
+  local boss = world.currentBoss
+  if not boss or boss.dead or boss.bossId ~= 5 then return 0.0 end
+  local m = boss.morphProgress
+  if m == nil then
+    m = (boss.phase == 2 or boss.isEnraged) and 1.0 or 0.0
+  end
+  m = clamp01(m)
+  if m <= 0.001 then return 0.0 end
+  if boss.actionState == "DEATH_COLLAPSE" then
+    local dp = clamp01(boss.deathProgress or 0)
+    if dp > 0.72 then
+      m = m * (1.0 - smoothstep(seg(dp, 0.72, 1.0)))
+    end
+  end
+  return m
+end
+M.getBoss5PhaseMorph = getBoss5PhaseMorph
+
+function M.getActiveLightingParams(world)
   local prevTheme, curTheme, prog = environment.getTransitionState()
   local pA = BIOME_PROFILES[prevTheme] or BIOME_PROFILES.CEMETERY
   local pB = BIOME_PROFILES[curTheme] or BIOME_PROFILES.CEMETERY
@@ -518,6 +553,32 @@ function M.getActiveLightingParams()
   local litBoost = pA.litBoost + (pB.litBoost - pA.litBoost) * t
   local contrast = pA.contrast + (pB.contrast - pA.contrast) * t
   local sat = pA.saturation + (pB.saturation - pA.saturation) * t
+
+  local swWeight = 0.0
+  if curTheme == "SANDWORM" and prevTheme == "SANDWORM" then
+    swWeight = 1.0
+  elseif curTheme == "SANDWORM" then
+    swWeight = t
+  elseif prevTheme == "SANDWORM" then
+    swWeight = 1.0 - t
+  end
+  if swWeight > 0.001 and world then
+    local pm = smoothstep(getBoss5PhaseMorph(world)) * swWeight
+    if pm > 0.001 then
+      local p2 = SANDWORM_P2_PROFILE
+      ar = lerp(ar, p2.ambient[1], pm)
+      ag = lerp(ag, p2.ambient[2], pm)
+      ab = lerp(ab, p2.ambient[3], pm)
+      sr = lerp(sr, p2.skyTint[1], pm)
+      sg = lerp(sg, p2.skyTint[2], pm)
+      sb = lerp(sb, p2.skyTint[3], pm)
+      skyGrad  = lerp(skyGrad,  p2.skyGrad,    pm)
+      litBoost = lerp(litBoost, p2.litBoost,   pm)
+      contrast = lerp(contrast, p2.contrast,   pm)
+      sat      = lerp(sat,      p2.saturation, pm)
+    end
+  end
+
   return ar, ag, ab, sr, sg, sb, dx, dy, skyGrad, litBoost, contrast, sat
 end
 
@@ -684,7 +745,7 @@ local function collectLights(world, player, cam, fc)
       if auxInt > 0.01 then
         pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt)
       end
-    elseif boss.actionState ~= "SPAWN_INTRO" and not boss.isSubmerged and boss.actionState ~= "SUBTERRANEAN" and boss.actionState ~= "BURROW_CHASE" and boss.actionState ~= "BREACH_WINDUP" and boss.actionState ~= "CATACLYSM_BREACH_WINDUP" and not boss.isExposed and boss.actionState ~= "STAGGERED_EXPOSED" and (boss.morphProgress or 0) <= 0.15 and boss.phase ~= 2 and not boss.isEnraged then
+    elseif boss.actionState ~= "SPAWN_INTRO" and not boss.isSubmerged and boss.actionState ~= "SUBTERRANEAN" and boss.actionState ~= "BURROW_CHASE" and boss.actionState ~= "BREACH_WINDUP" and boss.actionState ~= "CATACLYSM_BREACH_WINDUP" and boss.actionState ~= "CATACLYSM_BURROW_REPOSITION" and not boss.isExposed and boss.actionState ~= "STAGGERED_EXPOSED" and (boss.morphProgress or 0) <= 0.15 and boss.phase ~= 2 and not boss.isEnraged then
       pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
     end
     if bid == 2 then
@@ -723,7 +784,7 @@ local function collectLights(world, player, cam, fc)
         bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss5IntroLightParams(boss)
         pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
         if auxInt > 0.01 then pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt) end
-      elseif boss.isSubmerged or bSt == "SUBTERRANEAN" or bSt == "BURROW_CHASE" or bSt == "BREACH_WINDUP" or bSt == "CATACLYSM_BREACH_WINDUP" then
+      elseif boss.isSubmerged or bSt == "SUBTERRANEAN" or bSt == "BURROW_CHASE" or bSt == "BREACH_WINDUP" or bSt == "CATACLYSM_BREACH_WINDUP" or bSt == "CATACLYSM_BURROW_REPOSITION" then
         if m > 0.25 or boss.phase == 2 or boss.isEnraged then
           pushLight(boss.x, boss.y, 175 * bp, 0.24, 0.90, 0.38, 0.38)
         else
@@ -736,10 +797,29 @@ local function collectLights(world, player, cam, fc)
         local r2 = lerp(bl[1], 0.26, mt)
         local g2 = lerp(bl[2], 0.96, mt)
         local b2 = lerp(bl[3], 0.42, mt)
-        pushLight(boss.x, boss.y, lerp(bl[4], 310, mt) * bp, r2, g2, b2, lerp(bl[5], 0.64, mt))
         local segs = boss.segments
-        if segs and segs[9] and not segs[9].submerged then
-          pushLight(segs[9].x, segs[9].y - (segs[9].z or 0), 150, 0.26, 0.96, 0.42, 0.28 * mt)
+        if segs and segs[1] then
+          local emittedSpine = 0
+          for ni = 1, #BOSS5_SPINE_LIGHT_NODES do
+            if count >= budget then break end
+            local node = BOSS5_SPINE_LIGHT_NODES[ni]
+            local s = segs[node.idx]
+            if s and not s.submerged and (s.z or 0) >= -12 and s.x and s.y then
+              local sx = s.x
+              local sy = s.y - (s.z or 0)
+              if node.isHead then
+                pushLight(sx, sy, lerp(bl[4], node.rad, mt) * bp, r2, g2, b2, lerp(bl[5], node.int, mt))
+              else
+                pushLight(sx, sy, node.rad * bp, node.r, node.g, node.b, node.int * mt)
+              end
+              emittedSpine = emittedSpine + 1
+            end
+          end
+          if emittedSpine == 0 and count < budget then
+            pushLight(boss.x, boss.y, 175 * bp, 0.24, 0.90, 0.38, 0.34 * mt)
+          end
+        elseif count < budget then
+          pushLight(boss.x, boss.y, lerp(bl[4], 310, mt) * bp, r2, g2, b2, lerp(bl[5], 0.64, mt))
         end
       end
       if boss.quicksandMaw and boss.quicksandMaw.active then
@@ -1062,7 +1142,7 @@ function M.render(world, player, cam, frameCount, postfx)
   lg.pop()
 
   -- Pass 2: Composite ambient sky + additive lightmap over sceneCanvas -> targetLit (zero-copy swap)
-  local ar, ag, ab, sr, sg, sb, dx, dy, skyGrad, litBoost, contrast, sat = M.getActiveLightingParams()
+  local ar, ag, ab, sr, sg, sb, dx, dy, skyGrad, litBoost, contrast, sat = M.getActiveLightingParams(world)
   ambVec[1], ambVec[2], ambVec[3] = ar, ag, ab
   skyTintVec[1], skyTintVec[2], skyTintVec[3] = sr, sg, sb
   skyDirVec[1], skyDirVec[2] = dx, dy
@@ -1155,18 +1235,59 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
     postfx.endWorldCaptureAndDraw(640, 360, "pause")
     assert(lg.getShader() == nil and math.abs(vg.getAlpha() - 1) < 1e-4, "State leak after ABYSS stasis blur")
 
-    -- Case 3: SANDWORM + Boss 5 (Apófis) SPAWN_INTRO convergence, Phase 2 & Submerged
+    -- Case 3: SANDWORM + Boss 5 (Apófis) SPAWN_INTRO convergence, Phase 2 dynamic dusk, multi-node spine & Submerged
     local _, _, radE, rE, gE, bE, intE, _, _, _, _, _, _, auxIE = M.getBoss5IntroLightParams({ bossId = 5, x = 0, y = 0, introTimer = 0, introDuration = 360 })
     local bl5 = BOSS_LIGHTS[5]
     assert(math.abs(radE - bl5[4]) < 1e-3 and math.abs(rE - bl5[1]) < 1e-3 and math.abs(gE - bl5[2]) < 1e-3 and math.abs(bE - bl5[3]) < 1e-3 and math.abs(intE - bl5[5]) < 1e-3 and auxIE == 0, "Boss 5 intro light must converge to BOSS_LIGHTS[5]")
     local w5 = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
-    w5.currentBoss = { bossId = 5, x = 40, y = 0, hp = 62000, maxHp = 62000, phase = 2, morphProgress = 1.0, actionState = "CHASE" }
     environment.setThemeImmediate("SANDWORM")
+    local arN, agN, abN = M.getActiveLightingParams(nil)
+    assert(math.abs(arN - 0.72) < 1e-3 and math.abs(agN - 0.58) < 1e-3 and math.abs(abN - 0.46) < 1e-3, "SANDWORM nil world must return F1 base ambient")
+    w5.currentBoss = { bossId = 5, x = 40, y = 0, hp = 62000, maxHp = 62000, phase = 1, morphProgress = 0.0, actionState = "CHASE" }
+    local ar0, ag0, ab0, _, _, _, _, _, _, lb0, ct0 = M.getActiveLightingParams(w5)
+    assert(math.abs(ar0 - 0.72) < 1e-3 and math.abs(ag0 - 0.58) < 1e-3 and math.abs(ab0 - 0.46) < 1e-3 and math.abs(lb0 - 1.28) < 1e-3 and math.abs(ct0 - 1.06) < 1e-3, "SANDWORM F1 lighting params mismatch")
+    w5.currentBoss.morphProgress = 0.5
+    local arM, _, _, _, _, _, _, _, _, lbM, ctM = M.getActiveLightingParams(w5)
+    assert(arM < 0.72 and arM > 0.48 and lbM > 1.28 and lbM < 1.36 and ctM > 1.06 and ctM < 1.11, "SANDWORM mid-morph lighting must interpolate strictly")
+    w5.currentBoss.phase = 2; w5.currentBoss.morphProgress = 1.0
+    local ar1, ag1, ab1, sr1, sg1, sb1, _, _, _, lb1, ct1 = M.getActiveLightingParams(w5)
+    assert(math.abs(ar1 - 0.48) < 1e-3 and math.abs(ag1 - 0.42) < 1e-3 and math.abs(ab1 - 0.36) < 1e-3, "SANDWORM F2 ambient mismatch")
+    assert(math.abs(sr1 - 0.76) < 1e-3 and math.abs(sg1 - 0.88) < 1e-3 and math.abs(sb1 - 0.62) < 1e-3, "SANDWORM F2 skyTint mismatch")
+    assert(math.abs(lb1 - 1.36) < 1e-3 and math.abs(ct1 - 1.11) < 1e-3, "SANDWORM F2 litBoost/contrast mismatch")
+    w5.currentBoss.actionState = "DEATH_COLLAPSE"; w5.currentBoss.deathProgress = 0.59
+    assert(math.abs(M.getBoss5PhaseMorph(w5) - 1.0) < 1e-3, "DEATH_COLLAPSE at 0.59 must preserve full dusk")
+    w5.currentBoss.deathProgress = 1.0
+    assert(math.abs(M.getBoss5PhaseMorph(w5) - 0.0) < 1e-3, "DEATH_COLLAPSE at 1.0 must fade dusk back to 0")
+    w5.currentBoss.actionState = "CHASE"; w5.currentBoss.deathProgress = 0
+
+    -- Multi-node spine light verification (segs[1], segs[6], segs[12])
+    local prevOrb, prevAura = playerMod.player.orbitals, playerMod.player.auraLvl
+    playerMod.player.orbitals = 0; playerMod.player.auraLvl = 0
+    local segs = {}
+    for si = 1, 16 do
+      segs[si] = { x = 40 - (si - 1) * 14, y = 0, z = 12, submerged = false }
+    end
+    w5.currentBoss.segments = segs
     lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
-    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for SANDWORM")
-    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 90) == true, "SANDWORM Boss 5 P2 lighting pass must execute")
-    assert(lastLightCount >= 2, "Expected >=2 lights for Boss 5 P2, got " .. tostring(lastLightCount))
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for SANDWORM 3-node")
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 90) == true, "SANDWORM Boss 5 P2 3-node lighting pass must execute")
+    assert(lastLightCount == 4, "Expected 4 lights (1 hero + 3 spine nodes), got " .. tostring(lastLightCount))
     postfx.endWorldCaptureAndDraw(640, 360, nil)
+    segs[12].submerged = true
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for SANDWORM 2-node")
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 92) == true, "SANDWORM Boss 5 P2 2-node lighting pass must execute")
+    assert(lastLightCount == 3, "Expected 3 lights with segs[12] submerged, got " .. tostring(lastLightCount))
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+    segs[6].submerged = true
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for SANDWORM 1-node")
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 93) == true, "SANDWORM Boss 5 P2 1-node lighting pass must execute")
+    assert(lastLightCount == 2, "Expected 2 lights with segs[6] and segs[12] submerged, got " .. tostring(lastLightCount))
+    postfx.endWorldCaptureAndDraw(640, 360, nil)
+    playerMod.player.orbitals, playerMod.player.auraLvl = prevOrb, prevAura
+    w5.currentBoss.segments = nil
+
     w5.currentBoss.actionState = "SUBTERRANEAN"; w5.currentBoss.isSubmerged = true
     lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
     assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for SANDWORM submerged")

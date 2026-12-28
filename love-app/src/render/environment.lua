@@ -20,8 +20,28 @@ local previousTheme = "CEMETERY"
 local transitionProgress = 1.0
 local transitionDuration = 150
 local lastEnvFrame = 0
+local sandwormWindPhase = 0
+local lastWindFrame = nil
 local transitionCanvas = nil
 local transW, transH = 0, 0
+
+local function getSandwormPhase2Morph(activeBoss)
+  if not activeBoss or activeBoss.dead or activeBoss.bossId ~= 5 then return 0.0 end
+  local m = activeBoss.morphProgress
+  if m == nil then
+    m = (activeBoss.phase == 2 or activeBoss.isEnraged) and 1.0 or 0.0
+  end
+  if m <= 0.001 then return 0.0 end
+  if m > 1.0 then m = 1.0 end
+  if activeBoss.actionState == "DEATH_COLLAPSE" then
+    local dp = activeBoss.deathProgress or 0.0
+    if dp > 0.72 then
+      local u = math_min(1.0, (dp - 0.72) / 0.28)
+      m = m * (1.0 - u * u * (3 - 2 * u))
+    end
+  end
+  return m
+end
 
 local ambientEmbers = {}
 for i = 1, 24 do
@@ -133,6 +153,8 @@ function environment.reset(cam, tFrame)
   transitionProgress = 1.0
   transitionDuration = 150
   lastEnvFrame = tFrame or 0
+  sandwormWindPhase = 0
+  lastWindFrame = nil
   environment.clearBloodSplats()
   naturalTerrain.clearCache("CEMETERY")
   abyssArena.reset()
@@ -204,7 +226,7 @@ local function renderIncomingArena(theme, opacity, cam, tFrame, player, activeBo
   love.graphics.setBlendMode("alpha", "alphamultiply")
 end
 
-local function renderAtmosphere(theme, opacity, cam, tFrame)
+local function renderAtmosphere(theme, opacity, cam, tFrame, activeBoss)
   if opacity <= 0.005 then return end
   local q = graphicsQuality.config()
   local pal = palettes[theme] or palettes.CEMETERY
@@ -212,6 +234,18 @@ local function renderAtmosphere(theme, opacity, cam, tFrame)
   local desert = (theme == "DESERT")
   local sandworm = (theme == "SANDWORM")
   local ashlands = (theme == "ASHLANDS")
+  local sandwormP2 = sandworm and getSandwormPhase2Morph(activeBoss) or 0
+  local windT = (sandwormP2 > 0.25) and math_min(1, (sandwormP2 - 0.25) / 0.75) or 0
+  local sandwormWindSpeed = 1.15 + (2.1 - 1.15) * windT
+  if sandworm then
+    if lastWindFrame == nil or tFrame < lastWindFrame or (tFrame - lastWindFrame) > 60 then
+      sandwormWindPhase = tFrame * sandwormWindSpeed
+    elseif tFrame > lastWindFrame then
+      local df = math_min(6, tFrame - lastWindFrame)
+      sandwormWindPhase = sandwormWindPhase + df * sandwormWindSpeed
+    end
+    lastWindFrame = tFrame
+  end
   local maxEmbers = q.ambientEmbers or 0
   local count = abyss and math_min(#ambientEmbers, maxEmbers) or (sandworm and math_min(20, maxEmbers) or (ashlands and math_min(22, maxEmbers) or math_min(16, maxEmbers)))
   local camX, camY = cam.x, cam.y
@@ -222,10 +256,13 @@ local function renderAtmosphere(theme, opacity, cam, tFrame)
     local s = ambientEmbers[i]
     local isAshFlake = ashlands and (i % 2 == 0)
     local isAshEmber = ashlands and (i % 2 == 1)
+    local isSandEmerald = sandworm and (windT > 0) and (i % 4 == 0)
     local floatY = isAshFlake and (s.y + tFrame * 0.26 * s.speed)
-      or (isAshEmber and (s.y - tFrame * 0.45 * s.speed) or (s.y - tFrame * 0.3 * s.speed))
+      or (isAshEmber and (s.y - tFrame * 0.45 * s.speed)
+      or (isSandEmerald and (s.y - tFrame * (0.3 + 0.32 * windT) * s.speed + math_sin(tFrame * 0.045 + s.x) * 4.0 * windT)
+      or (s.y - tFrame * 0.3 * s.speed)))
     local sway = math_sin(tFrame * 0.03 + s.y) * 8
-    local drift = (abyss or ashlands) and sway or (tFrame * (sandworm and 1.15 or (desert and 0.65 or 0.15)) * s.speed)
+    local drift = (abyss or ashlands) and sway or (sandworm and (sandwormWindPhase * s.speed) or (tFrame * (desert and 0.65 or 0.15) * s.speed))
     local sx = (((s.x + drift) - camX * s.speed) % camW + camW) % camW
     local sy = ((floatY - camY * s.speed) % camH + camH) % camH
     local pulse = math_sin(tFrame * 0.05 + s.x) * 0.35 + 0.65
@@ -237,21 +274,52 @@ local function renderAtmosphere(theme, opacity, cam, tFrame)
       local a = s.alpha * pulse * 0.62 * opacity
       vg.setFillColor(1.0, 0.56, 0.22, a)
       vg.fillCircle(camX + sx, camY + sy, s.r * 0.9, 8)
+    elseif isSandEmerald then
+      local a = s.alpha * pulse * (0.42 + 0.34 * windT) * opacity
+      local er = pal.accentR + (0.267 - pal.accentR) * windT
+      local eg = pal.accentG + (0.941 - pal.accentG) * windT
+      local eb = pal.accentB + (0.361 - pal.accentB) * windT
+      vg.setFillColor(er, eg, eb, a)
+      vg.fillEllipse(camX + sx, camY + sy, s.r * (2.5 + 0.8 * windT), s.r * 0.44, -0.24, 8)
+      vg.setFillColor(0.76, 1.0, 0.82, a * 0.62 * windT)
+      vg.fillCircle(camX + sx, camY + sy, math_max(0.65, s.r * 0.52), 6)
     else
-      local baseMult = abyss and 1 or (sandworm and 0.42 or 0.3)
+      local baseMult = abyss and 1 or (sandworm and (0.42 + 0.12 * windT) or 0.3)
       local a = s.alpha * pulse * baseMult * opacity
-      vg.setFillColor(pal.accentR, pal.accentG, pal.accentB, a)
-      if sandworm then
-        vg.fillEllipse(camX + sx, camY + sy, s.r * 2.8, s.r * 0.36, -0.22, 10)
-      elseif desert then
-        vg.fillEllipse(camX + sx, camY + sy, s.r * 2.2, s.r * 0.35, -0.18, 10)
+      if sandworm and windT > 0 then
+        local dr = pal.accentR * (1 - 0.18 * windT)
+        local dg = pal.accentG * (1 - 0.14 * windT)
+        local db = pal.accentB * (1 - 0.22 * windT)
+        vg.setFillColor(dr, dg, db, a)
+        vg.fillEllipse(camX + sx, camY + sy, s.r * (2.8 + 0.7 * windT), s.r * 0.36, -0.22 - 0.04 * windT, 10)
       else
-        vg.fillCircle(camX + sx, camY + sy, s.r * (abyss and 1.5 or 0.7), 10)
+        vg.setFillColor(pal.accentR, pal.accentG, pal.accentB, a)
+        if sandworm then
+          vg.fillEllipse(camX + sx, camY + sy, s.r * 2.8, s.r * 0.36, -0.22, 10)
+        elseif desert then
+          vg.fillEllipse(camX + sx, camY + sy, s.r * 2.2, s.r * 0.35, -0.18, 10)
+        else
+          vg.fillCircle(camX + sx, camY + sy, s.r * (abyss and 1.5 or 0.7), 10)
+        end
       end
     end
   end
 
   local mr, mg, mb, ma = vg.hex(pal.mist, opacity)
+  if sandworm and sandwormP2 > 0.001 then
+    local pm = sandwormP2 * sandwormP2 * (3 - 2 * sandwormP2)
+    if graphicsQuality.isDynamicLightingEnabled() then
+      mr = mr + (0.34 - mr) * pm
+      mg = mg + (0.50 - mg) * pm
+      mb = mb + (0.28 - mb) * pm
+      ma = ma + (0.055 * opacity - ma) * pm
+    else
+      mr = mr + (0.11 - mr) * pm
+      mg = mg + (0.16 - mg) * pm
+      mb = mb + (0.10 - mb) * pm
+      ma = ma + (0.22 * opacity - ma) * pm
+    end
+  end
   vg.setFillColor(mr, mg, mb, ma)
   vg.fillRect(camX, camY, camW, camH)
 end
@@ -308,10 +376,10 @@ function environment.render(cam, tFrame, player, activeBoss)
   end
 
   if transitionProgress < 1 then
-    renderAtmosphere(previousTheme, 1 - t, cam, tFrame)
-    renderAtmosphere(currentTheme, t, cam, tFrame)
+    renderAtmosphere(previousTheme, 1 - t, cam, tFrame, activeBoss)
+    renderAtmosphere(currentTheme, t, cam, tFrame, activeBoss)
   else
-    renderAtmosphere(currentTheme, 1, cam, tFrame)
+    renderAtmosphere(currentTheme, 1, cam, tFrame, activeBoss)
   end
 end
 

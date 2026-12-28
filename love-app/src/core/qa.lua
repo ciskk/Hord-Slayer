@@ -3369,7 +3369,7 @@ function qa.stepParityScript(scene, frame, deps)
       local b = world.currentBoss
       if b then
         local apophisMod = require("src.entities.bosses.apophis")
-        b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+        b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0; b.hitFlash = 0
         b.hp = math.floor(b.maxHp * 0.42); b.titleTimer = 0
         b.actionState = "DUNE_LEAP"; b.actionTimer = 10; b.maxActionTimer = 46
         b.isTargetable = true; b.isSubmerged = false; b.jawOpen = 0.0
@@ -3457,7 +3457,7 @@ function qa.stepParityScript(scene, frame, deps)
       if b then
         local apophisRenderer = require("src.render.bosses.apophisRenderer")
         b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
-        b.hp = math.floor(b.maxHp * 0.38); b.titleTimer = 0
+        b.hp = math.floor(b.maxHp * 0.38); b.titleTimer = 0; b.hitFlash = 0
         b.x = 68; b.y = 92; b.facing = -1
         b.actionState = "CATACLYSM_BREACH_STRIKE"; b.actionTimer = 14; b.maxActionTimer = 26
         b.isTargetable = true; b.isSubmerged = false; b.jawOpen = 0.94; b.hoodFlare = 1.22

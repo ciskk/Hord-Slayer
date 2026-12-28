@@ -34,6 +34,8 @@ local BIOME_PROFILES = {
   ABYSS     = { skewX = 0.42, flatY = 0.30, color = { 0.02, 0.01, 0.05 }, alpha = 0.34 },
 }
 
+local SANDWORM_P2_SHADOW = { skewX = 1.04, flatY = 0.27, color = { 0.10, 0.09, 0.08 }, alpha = 0.52 }
+
 local silShader = nil
 local compShader = nil
 local ready = false
@@ -132,7 +134,7 @@ function M.getBiomeProfile(theme)
   return BIOME_PROFILES[theme] or BIOME_PROFILES.CEMETERY
 end
 
-function M.getActiveShadowParams()
+function M.getActiveShadowParams(world)
   local prevTheme, curTheme, prog = environment.getTransitionState()
   local pA = BIOME_PROFILES[prevTheme] or BIOME_PROFILES.CEMETERY
   local pB = BIOME_PROFILES[curTheme] or BIOME_PROFILES.CEMETERY
@@ -144,6 +146,41 @@ function M.getActiveShadowParams()
   local g = pA.color[2] + (pB.color[2] - pA.color[2]) * t
   local b = pA.color[3] + (pB.color[3] - pA.color[3]) * t
   local a = pA.alpha + (pB.alpha - pA.alpha) * t
+
+  local swWeight = 0.0
+  if curTheme == "SANDWORM" and prevTheme == "SANDWORM" then
+    swWeight = 1.0
+  elseif curTheme == "SANDWORM" then
+    swWeight = t
+  elseif prevTheme == "SANDWORM" then
+    swWeight = 1.0 - t
+  end
+  if swWeight > 0.001 and world then
+    local boss = world.currentBoss
+    if boss and not boss.dead and boss.bossId == 5 then
+      local m = boss.morphProgress
+      if m == nil then m = (boss.phase == 2 or boss.isEnraged) and 1.0 or 0.0 end
+      m = max(0, min(1, m))
+      if boss.actionState == "DEATH_COLLAPSE" then
+        local dp = max(0, min(1, boss.deathProgress or 0))
+        if dp > 0.72 then
+          local u = min(1, (dp - 0.72) / 0.28)
+          m = m * (1.0 - u * u * (3 - 2 * u))
+        end
+      end
+      local pm = m * m * (3 - 2 * m) * swWeight
+      if pm > 0.001 then
+        local s2 = SANDWORM_P2_SHADOW
+        skewX = skewX + (s2.skewX - skewX) * pm
+        flatY = flatY + (s2.flatY - flatY) * pm
+        r = r + (s2.color[1] - r) * pm
+        g = g + (s2.color[2] - g) * pm
+        b = b + (s2.color[3] - b) * pm
+        a = a + (s2.alpha - a) * pm
+      end
+    end
+  end
+
   return skewX, flatY, r, g, b, a
 end
 
@@ -270,7 +307,7 @@ function M.render(world, player, cam, frameCount, postfx)
   if not ready or not world or not cam then return end
   local lg = love.graphics
   local fc = frameCount or 0
-  local skewX, flatY, sr, sg, sb, sa = M.getActiveShadowParams()
+  local skewX, flatY, sr, sg, sb, sa = M.getActiveShadowParams(world)
   local mobAlpha = deathAnimation.getMobFadeAlpha(world)
   local sw, sh = ensureShadowMap(cam.viewW, cam.viewH)
   local targetCanvas = lg.getCanvas()
@@ -481,6 +518,15 @@ function M.runUnitTest(worldPipeline, graphicsQuality)
     w5.currentBoss = { bossId = 5, x = 0, y = 0, hp = 62000, maxHp = 62000, actionState = "DUNE_LEAP", isTargetable = false, poseKind = "dune_leap" }
     assert(M.isBossShadowActive(w5) == true, "Boss 5 DUNE_LEAP must cast dynamic shadow")
     environment.setThemeImmediate("SANDWORM")
+    local skN, _, _, _, _, alN = M.getActiveShadowParams()
+    assert(math.abs(skN - 0.88) < 1e-3 and math.abs(alN - 0.47) < 1e-3, "SANDWORM getActiveShadowParams(nil) must return F1 base")
+    w5.currentBoss.morphProgress = 0.0; w5.currentBoss.phase = 1; w5.currentBoss.isEnraged = false
+    local sk0, _, _, _, _, al0 = M.getActiveShadowParams(w5)
+    assert(math.abs(sk0 - 0.88) < 1e-3 and math.abs(al0 - 0.47) < 1e-3, "SANDWORM F1 shadow params mismatch")
+    w5.currentBoss.morphProgress = 1.0; w5.currentBoss.phase = 2; w5.currentBoss.isEnraged = true
+    local sk2, _, _, _, _, al2 = M.getActiveShadowParams(w5)
+    assert(sk2 > 0.98 and al2 > 0.50, "SANDWORM F2 shadow must elongate and deepen contrast")
+    w5.currentBoss.morphProgress = 0.0; w5.currentBoss.phase = 1; w5.currentBoss.isEnraged = false
     lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
     assert(worldPipeline.runGroundShadowsPass(w5, playerMod.player, qCam, 60) == true, "SANDWORM Boss 5 shadow pass must execute")
     assert(lg.getShader() == nil and (lg.getBlendMode()) == "alpha", "State leak after Boss 5 shadow pass")

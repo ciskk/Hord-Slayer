@@ -17,12 +17,15 @@ local BIOME_CINEMATIC = {
   CEMETERY  = { rayColor = { 0.62, 0.78, 1.00 }, rayDir = { 0.66, 0.75 }, rayStrength = 0.095, bloomStrength = 0.40, threshold = 0.74, knee = 0.22 },
   VAMPIRE   = { rayColor = { 0.86, 0.44, 0.64 }, rayDir = { 0.72, 0.69 }, rayStrength = 0.080, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
   DESERT    = { rayColor = { 1.00, 0.80, 0.44 }, rayDir = { 0.78, 0.62 }, rayStrength = 0.125, bloomStrength = 0.36, threshold = 0.76, knee = 0.20 },
+  SANDWORM  = { rayColor = { 1.00, 0.78, 0.42 }, rayDir = { 0.82, 0.57 }, rayStrength = 0.115, bloomStrength = 0.38, threshold = 0.75, knee = 0.20 },
   MONOLITH  = { rayColor = { 0.80, 0.86, 0.96 }, rayDir = { 0.60, 0.80 }, rayStrength = 0.075, bloomStrength = 0.42, threshold = 0.74, knee = 0.22 },
   HIGHLANDS = { rayColor = { 0.80, 0.90, 1.00 }, rayDir = { 0.62, 0.78 }, rayStrength = 0.105, bloomStrength = 0.38, threshold = 0.75, knee = 0.20 },
   REAPER    = { rayColor = { 0.44, 0.92, 0.96 }, rayDir = { 0.70, 0.71 }, rayStrength = 0.085, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
   SANCTUARY = { rayColor = { 0.84, 0.76, 1.00 }, rayDir = { 0.66, 0.75 }, rayStrength = 0.100, bloomStrength = 0.40, threshold = 0.74, knee = 0.22 },
   ABYSS     = { rayColor = { 0.48, 0.74, 1.00 }, rayDir = { 0.50, 0.86 }, rayStrength = 0.055, bloomStrength = 0.48, threshold = 0.70, knee = 0.24 },
 }
+
+local SANDWORM_P2_CINEMATIC = { rayColor = { 0.54, 0.88, 0.50 }, rayStrength = 0.082, bloomStrength = 0.45, threshold = 0.71, knee = 0.22 }
 
 local extractShader = nil
 local blurShader = nil
@@ -87,7 +90,7 @@ function M.getBiomeProfile(theme)
   return BIOME_CINEMATIC[theme] or BIOME_CINEMATIC.CEMETERY
 end
 
-function M.getActiveParams()
+function M.getActiveParams(world)
   local prevTheme, curTheme, prog = environment.getTransitionState()
   local pA = BIOME_CINEMATIC[prevTheme] or BIOME_CINEMATIC.CEMETERY
   local pB = BIOME_CINEMATIC[curTheme] or BIOME_CINEMATIC.CEMETERY
@@ -108,6 +111,42 @@ function M.getActiveParams()
   local bloomStrength = pA.bloomStrength + (pB.bloomStrength - pA.bloomStrength) * t
   local threshold = pA.threshold + (pB.threshold - pA.threshold) * t
   local knee = pA.knee + (pB.knee - pA.knee) * t
+
+  local swWeight = 0.0
+  if curTheme == "SANDWORM" and prevTheme == "SANDWORM" then
+    swWeight = 1.0
+  elseif curTheme == "SANDWORM" then
+    swWeight = t
+  elseif prevTheme == "SANDWORM" then
+    swWeight = 1.0 - t
+  end
+  if swWeight > 0.001 and world then
+    local boss = world.currentBoss
+    if boss and not boss.dead and boss.bossId == 5 then
+      local m = boss.morphProgress
+      if m == nil then m = (boss.phase == 2 or boss.isEnraged) and 1.0 or 0.0 end
+      m = max(0, min(1, m))
+      if boss.actionState == "DEATH_COLLAPSE" then
+        local dp = max(0, min(1, boss.deathProgress or 0))
+        if dp > 0.72 then
+          local u = min(1, (dp - 0.72) / 0.28)
+          m = m * (1.0 - u * u * (3 - 2 * u))
+        end
+      end
+      local pm = m * m * (3 - 2 * m) * swWeight
+      if pm > 0.001 then
+        local c2 = SANDWORM_P2_CINEMATIC
+        rr = rr + (c2.rayColor[1] - rr) * pm
+        rg = rg + (c2.rayColor[2] - rg) * pm
+        rb = rb + (c2.rayColor[3] - rb) * pm
+        rayStrength = rayStrength + (c2.rayStrength - rayStrength) * pm
+        bloomStrength = bloomStrength + (c2.bloomStrength - bloomStrength) * pm
+        threshold = threshold + (c2.threshold - threshold) * pm
+        knee = knee + (c2.knee - knee) * pm
+      end
+    end
+  end
+
   return rr, rg, rb, dx, dy, rayStrength, bloomStrength, threshold, knee
 end
 
@@ -132,7 +171,7 @@ function M.render(world, _player, cam, frameCount, postfx)
 
   local lg = love.graphics
   local pw, ph = postfx.getCapturePixelDimensions()
-  local rr, rg, rb, dx, dy, rayStrength, bloomStrength, threshold, knee = M.getActiveParams()
+  local rr, rg, rb, dx, dy, rayStrength, bloomStrength, threshold, knee = M.getActiveParams(world)
 
   -- Harmonize rays & bloom with cinematics and stasis modals
   local rayScale = 1.0
@@ -225,11 +264,18 @@ function M.runUnitTest(worldPipeline, graphicsQualityArg, postfx)
   local testC = nil
   local ok, err = pcall(function()
     assert(ready == true, "cinematicFx must be initialized and ready")
-    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
+    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "SANDWORM", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
     for _, t in ipairs(expected) do
       local prof = BIOME_CINEMATIC[t]
       assert(prof and prof.rayColor and prof.rayDir and prof.rayStrength and prof.bloomStrength and prof.threshold and prof.knee, "Missing cinematic profile for biome " .. t)
     end
+    environment.setThemeImmediate("SANDWORM")
+    local wSw = { currentBoss = { bossId = 5, phase = 1, morphProgress = 0.0, dead = false } }
+    local swR1, swG1 = M.getActiveParams(wSw)
+    assert(swR1 > swG1, "SANDWORM F1 god rays must be golden (r > g)")
+    wSw.currentBoss.phase = 2; wSw.currentBoss.morphProgress = 1.0
+    local swR2, swG2 = M.getActiveParams(wSw)
+    assert(swG2 > swR2, "SANDWORM F2 god rays must shift emerald-ochre (g > r)")
 
     local qCam = {
       x = -320, y = -180, viewW = 640, viewH = 360, camViewW = 640, camViewH = 360, zoom = 1.0, baseZoom = 1.0,
