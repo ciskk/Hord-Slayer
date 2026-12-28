@@ -2429,7 +2429,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
       emitLightFlash(ex, crY, 210, 0.96, 0.74, 0.36, 0.62, 18)
     end
-    if p >= 0.56 and not e.introBeatTitle then
+    if p >= 0.54 and not e.introBeatTitle then
       e.introBeatTitle = true
       e.hasTriggeredTitle = true
       e.titleTimer = e.titleMaxTimer or 180
@@ -2442,11 +2442,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if cam and cam.triggerShake then cam.triggerShake(17) end
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, {
-          x = ex, y = crY, radius = 24, maxRadius = 290, speed = 8.4,
-          damage = 0, knockback = 24, color = "#e8c588", aspectY = 0.42, thickness = 4.2,
+          x = ex, y = crY, radius = 74, maxRadius = 290, speed = 8.4,
+          damage = 0, knockback = 24, color = "#e8c588", aspectY = 0.42, thickness = 3.0,
         })
       end
-      emitLightFlash(ex, ey - 16, 260, 1.0, 0.82, 0.46, 0.76, 22)
+      emitLightFlash(ex + (e.facing or 1) * 32, ey - 24, 260, 1.0, 0.82, 0.46, 0.76, 22)
     end
     if act == 4 and not e.introBeat4 then
       e.introBeat4 = true

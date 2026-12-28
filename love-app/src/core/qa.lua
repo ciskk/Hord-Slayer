@@ -1145,15 +1145,11 @@ function qa.setupParityScene(scene, deps)
     boss.x, boss.y, boss.facing = 58, 32, -1
     boss.actionState = "SPAWN_INTRO"
     boss.introDuration = 360
-    boss.introTimer = 360 * (1 - 0.66)
+    boss.introTimer = 360 * (1 - 0.70)
     boss.introAnimFrame = 45
     boss.isTargetable = false; boss.isSubmerged = false
     boss.hasTriggeredTitle = true; boss.titleTimer = 105; boss.titleMaxTimer = 180
     boss.introBeat1 = true; boss.introBeat2 = true; boss.introBeatTitle = true; boss.introBeat3 = true
-    bossHazards.addShockwave(world, {
-      x = boss.x, y = boss.y + introMod.CRATER_Y, radius = 92, maxRadius = 290, speed = 0,
-      damage = 0, color = "#e8c588", aspectY = 0.42, thickness = 4.0,
-    })
     local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
     cam.cinematic.isCinematic = true
     cam.cinematic.returningToPlayer = false
@@ -3562,7 +3558,7 @@ function qa.stepParityScript(scene, frame, deps)
       local b = world.currentBoss
       if b then
         b.x = 58; b.y = 32; b.facing = -1
-        b.actionState = "SPAWN_INTRO"; b.introDuration = 360; b.introTimer = 360 * (1 - 0.66)
+        b.actionState = "SPAWN_INTRO"; b.introDuration = 360; b.introTimer = 360 * (1 - 0.70)
         b.introAnimFrame = 45; b.isTargetable = false; b.isSubmerged = false
         b.hasTriggeredTitle = true; b.titleTimer = 105; b.titleMaxTimer = 180
       end

@@ -2330,6 +2330,20 @@ function M.runZeroGcUnitTest()
     apSegs[14].z = 0; apSegs[15].z = 0
     local closedPitRx = M.computeCraterTargetAperture(apSegs, { x = 0, y = 0, rx = 68, open = 0.8, targetOpen = 0, burstEnergy = 0 }, 68)
     assert(closedPitRx == 0, "closing crater must ignore ground-crawling z=0 segments, got " .. tostring(closedPitRx))
+
+    -- Phase 02: SPAWN_INTRO jaw/act synchronization asserts
+    local act53, _, jaw53 = apophisIntro.getActInfo(0.53)
+    assert(act53 == 2 and jaw53 > 0.05 and jaw53 <= 0.25,
+      string.format("SPAWN_INTRO p=0.53 must be act 2 with jaw in (0.05,0.25], got act=%s jaw=%.3f", tostring(act53), jaw53))
+    local act635, _, jaw635 = apophisIntro.getActInfo(0.635)
+    assert(act635 == 3 and jaw635 >= 0.95,
+      string.format("SPAWN_INTRO p=0.635 must be act 3 with maw open >=0.95 before roar, got act=%s jaw=%.3f", tostring(act635), jaw635))
+    local act70, _, jaw70 = apophisIntro.getActInfo(0.70)
+    assert(act70 == 3 and jaw70 >= 0.98,
+      string.format("SPAWN_INTRO p=0.70 must be act 3 with maw >=0.98, got act=%s jaw=%.3f", tostring(act70), jaw70))
+    local act99, _, jaw99 = apophisIntro.getActInfo(0.99)
+    assert(act99 == 4 and jaw99 >= 0.54 and jaw99 <= 0.62,
+      string.format("SPAWN_INTRO p=0.99 must be act 4 with jaw in [0.54,0.62], got act=%s jaw=%.3f", tostring(act99), jaw99))
     for _, stOff in ipairs({
       "LEAP_WINDUP", "RECOVERY", "CHASE", "DEATH_COLLAPSE", "STAGGERED_EXPOSED",
       "PHASE_TRANSITION", "ACID_BILE_BARRAGE", "QUICKSAND_MAW", "BROOD_SPAWN", "SERPENT_COIL_DASH",
