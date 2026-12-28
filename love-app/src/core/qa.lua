@@ -1208,14 +1208,32 @@ function qa.setupParityScene(scene, deps)
     boss.isSubmerged = true; boss.isTargetable = false; boss.isEnraged = false; boss.phase = 1
     boss.hp = floor(boss.maxHp * 0.78); boss.titleTimer = 0
     boss.x, boss.y, boss.facing = 68, 22, -1
+    boss.angle = math.pi - 0.14
     boss.crestTrailCount = 0
-    boss.crestTrail = {}
-    for k = 1, 14 do
-      boss.crestTrail[k] = { x = boss.x + (14 - k) * 14, y = boss.y + math.sin(k * 0.55) * 10, angle = math.pi, age = (14 - k) * 2.4, life = 1.0 - (14 - k) * 0.05 }
+    if not boss.crestTrail or #boss.crestTrail < 26 then
+      boss.crestTrail = {}
+      for k = 1, 26 do boss.crestTrail[k] = { x = 0, y = 0, r = 24, ang = 0, age = 0 } end
     end
-    boss.crestTrailCount = 14
+    for k = 1, 22 do
+      local u = (k - 1) / 21
+      local back = (22 - k) * 12
+      local node = boss.crestTrail[k]
+      node.x = boss.x + back
+      node.y = boss.y + math.sin(u * math.pi * 1.9) * 34 + (1 - u) * 12
+      node.r = 16 + u * 30
+      node.ang = math.pi - 0.14
+      node.age = (22 - k) * 2.0
+    end
+    boss.crestTrailCount = 22
     cam.cinematic.isCinematic = false; cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 0
-    cam.resetZoom(); cam.followTarget(p.x + 28, p.y + 8)
+    local isMobSub = cam.viewH > cam.viewW
+    if isMobSub then
+      cam.setZoom(cam.baseZoom * 0.72)
+      cam.followTarget(p.x + 148, p.y + 8)
+    else
+      cam.resetZoom()
+      cam.followTarget(p.x + 124, p.y + 4)
+    end
     barks.trigger(world, 5, "SPAWN", nil, cam)
     world.grid:rebuild(world.enemies)
     world.seconds = 152; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 218
@@ -3598,6 +3616,22 @@ function qa.stepParityScript(scene, frame, deps)
         b.actionState = "BURROW_CHASE"; b.actionTimer = 36; b.maxActionTimer = 48
         b.isSubmerged = true; b.isTargetable = false; b.isEnraged = false; b.phase = 1
         b.hp = math.floor(b.maxHp * 0.78); b.titleTimer = 0; b.x = 68; b.y = 22; b.facing = -1
+        b.angle = math.pi - 0.14
+        if not b.crestTrail or #b.crestTrail < 26 then
+          b.crestTrail = {}
+          for k = 1, 26 do b.crestTrail[k] = { x = 0, y = 0, r = 24, ang = 0, age = 0 } end
+        end
+        for k = 1, 22 do
+          local u = (k - 1) / 21
+          local back = (22 - k) * 12
+          local node = b.crestTrail[k]
+          node.x = b.x + back
+          node.y = b.y + math.sin(u * math.pi * 1.9) * 34 + (1 - u) * 12
+          node.r = 16 + u * 30
+          node.ang = math.pi - 0.14
+          node.age = (22 - k) * 2.0
+        end
+        b.crestTrailCount = 22
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end
@@ -4213,26 +4247,28 @@ do
           drawCellChrome(2, isPortrait and "2. CHASE ORBIT" or "2. CHASE ORBITAL (dist<64)", l1a, l2b, "tb")
         end
 
-        -- Panel 3: BURROW_CHASE crossing ±π (crest branch cut)
+        -- Panel 3: BURROW_CHASE crossing ±π (curved trench + 3-wave crest branch cut)
         do
           local ix, iy = cellOrigin(3)
           local simW, p, boss, simCam = createSimContext("KNIGHT")
-          forceReadyCombatState(boss, 95, 0, -1, 1)
+          forceReadyCombatState(boss, 138, -28, -1, 1)
           boss.actionState = "BURROW_DIVE"
           boss.actionTimer = 1
           boss.maxActionTimer = 22
-          boss.diveX, boss.diveY = 95, 0
+          boss.diveX, boss.diveY = 138, -28
           boss.isTargetable = false
-          p.x, p.y = -240, 16
+          p.x, p.y = -240, 34
           stepSim(simW, p, boss, simCam, 18)
-          local l1a = string.format("%s f18 a=%+.2f sub=%d", boss.actionState, boss.angle or 0, boss.isSubmerged and 1 or 0)
-          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, boss.x + 24, boss.y, 0.78, 316, 153,
-            { subTag = string.format("f18 a=%+.2f", boss.angle or 0), showHero = false })
-          p.x, p.y = -240, -28
-          stepSim(simW, p, boss, simCam, 3)
-          local _, l2b = formatTelemetry(boss, "f21", nil)
-          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.x + 24, boss.y, 0.78, 316, 153,
-            { subTag = string.format("f21 a=%+.2f", boss.angle or 0), showHero = false })
+          p.x, p.y = -240, 14
+          stepSim(simW, p, boss, simCam, 16)
+          local l1a = string.format("%s f34 a=%+.2f n=%d", boss.actionState, boss.angle or 0, boss.crestTrailCount or 0)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, boss.x + 76, boss.y + 4, 0.62, 316, 153,
+            { subTag = string.format("f34 a=%+.2f", boss.angle or 0), showHero = false })
+          p.x, p.y = -240, -36
+          stepSim(simW, p, boss, simCam, 4)
+          local _, l2b = formatTelemetry(boss, "f38", nil)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.x + 76, boss.y + 4, 0.62, 316, 153,
+            { subTag = string.format("f38 a=%+.2f", boss.angle or 0), showHero = false })
           drawCellChrome(3, isPortrait and "3. BURROW ±π" or "3. BURROW_CHASE (±π CRISTA)", l1a, l2b, "tb")
         end
 

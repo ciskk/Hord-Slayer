@@ -33,6 +33,8 @@ local CRATER_SLUMP_STREAKS = mats.CRATER_SLUMP_STREAKS
 local CRATER_DUST_PUFFS = mats.CRATER_DUST_PUFFS
 local CRATER_BERM_MOUNDS = mats.CRATER_BERM_MOUNDS
 local CRATER_LIP_THICK = mats.CRATER_LIP_THICK
+local SUB_CLODS = mats.SUB_CLODS
+local SUB_DUST_PUFFS = mats.SUB_DUST_PUFFS
 local CREST_DEBRIS = mats.CREST_DEBRIS
 local LIP_JITTER = mats.CRATER_LIP_JITTER
 
@@ -867,47 +869,246 @@ function M.drawCraterFront(cx, cy, rx, ry, open, morph, fc, craterOpts)
 end
 
 -- ============================================================================
--- 3. Seismic Subterranean Burrow Crest (~110px wide), V-Plow & Continuous Trail Ribbon
+-- 3. Seismic Subterranean Burrow Crest (3-Wave Dune Cascade & Curved Sand Trench)
 -- ============================================================================
 local function tiltFromAngle(ang, maxTilt)
   return sin(ang or 0) * maxTilt
 end
 M.tiltFromAngle = tiltFromAngle
 
-local PROW_CRACK_C1, PROW_CRACK_S1 = cos(0.46), sin(0.46)
-local PROW_CRACK_C2, PROW_CRACK_S2 = cos(-0.50), sin(-0.50)
-
-local TRAIL_CAP = 24
+local TRAIL_CAP = 28
 local TRAIL_BUF = {
-  px = {}, py = {}, r = {}, u = {},
+  px = {}, py = {}, r = {}, u = {}, dist = {}, age = {},
   lx = {}, ly = {}, rx = {}, ry = {},
-  elx = {}, ely = {}, erx = {}, ery = {},
+  blx = {}, bly = {}, brx = {}, bry = {},
+  olx = {}, oly = {}, orx = {}, ory = {},
 }
 for i = 1, TRAIL_CAP do
   TRAIL_BUF.px[i], TRAIL_BUF.py[i], TRAIL_BUF.r[i], TRAIL_BUF.u[i] = 0, 0, 24, 0
+  TRAIL_BUF.dist[i], TRAIL_BUF.age[i] = 0, 0
   TRAIL_BUF.lx[i], TRAIL_BUF.ly[i], TRAIL_BUF.rx[i], TRAIL_BUF.ry[i] = 0, 0, 0, 0
-  TRAIL_BUF.elx[i], TRAIL_BUF.ely[i], TRAIL_BUF.erx[i], TRAIL_BUF.ery[i] = 0, 0, 0, 0
+  TRAIL_BUF.blx[i], TRAIL_BUF.bly[i], TRAIL_BUF.brx[i], TRAIL_BUF.bry[i] = 0, 0, 0, 0
+  TRAIL_BUF.olx[i], TRAIL_BUF.oly[i], TRAIL_BUF.orx[i], TRAIL_BUF.ory[i] = 0, 0, 0, 0
 end
 
-local function traceTrailPath(xs, ys, i0, i1)
+local function sampleTrailBack(bpx, bpy, bdist, n, targetDist, cx, cy, ca, sa)
+  if n < 2 or targetDist <= 0.1 then
+    return cx - ca * targetDist, cy - sa * targetDist * 0.74, ca, sa
+  end
+  for i = n - 1, 1, -1 do
+    local dPrev = bdist[i + 1]
+    local dCur = bdist[i]
+    if dCur >= targetDist then
+      local span = max(1e-4, dCur - dPrev)
+      local t = clamp01((targetDist - dPrev) / span)
+      local wx = lerp(bpx[i + 1], bpx[i], t)
+      local wy = lerp(bpy[i + 1], bpy[i], t)
+      local dx = bpx[i + 1] - bpx[i]
+      local dy = bpy[i + 1] - bpy[i]
+      local dlen = sqrt(dx * dx + dy * dy)
+      if dlen > 1e-4 then
+        return wx, wy, dx / dlen, dy / dlen
+      end
+      return wx, wy, ca, sa
+    end
+  end
+  -- Smooth extrapolation along oldest recorded segment if trail shorter than targetDist
+  local dx = bpx[2] - bpx[1]
+  local dy = bpy[2] - bpy[1]
+  local dlen = sqrt(dx * dx + dy * dy)
+  local tx, ty
+  if dlen > 1e-4 then
+    tx, ty = dx / dlen, dy / dlen
+  else
+    tx, ty = ca, sa
+  end
+  local extra = targetDist - bdist[1]
+  return bpx[1] - tx * extra, bpy[1] - ty * extra, tx, ty
+end
+
+-- Strictly convex sculpted sand crest ridge (zero floating black tent lines!)
+local function drawDuneCrestFacet(cx, cy, w, h, peakOff, rot, pal, m, detail)
+  local hw = w * 0.5
+  vg.push()
+  vg.translate(cx, cy)
+  vg.rotate(rot)
+  POLY_PENT[1], POLY_PENT[2] = -hw, h * 0.32
+  POLY_PENT[3], POLY_PENT[4] = -hw * 0.62, -h * 0.48
+  POLY_PENT[5], POLY_PENT[6] =  hw * peakOff, -h
+  POLY_PENT[7], POLY_PENT[8] =  hw * 0.66, -h * 0.42
+  POLY_PENT[9], POLY_PENT[10] = hw, h * 0.30
+  vg.setFillColor(pal.lipMid, 0.94)
+  tracePolyN(POLY_PENT, 10)
+  vg.fill()
+
+  -- Broad sunlit left slope catching desert sun
+  POLY_TRI[1], POLY_TRI[2] = -hw, h * 0.32
+  POLY_TRI[3], POLY_TRI[4] = -hw * 0.62, -h * 0.48
+  POLY_TRI[5], POLY_TRI[6] =  hw * peakOff, -h
+  vg.setFillColor(pal.lipLit, 0.88)
+  tracePolyN(POLY_TRI, 6)
+  vg.fill()
+
+  -- Deep umber shaded right slope carving 3D dune volume against floor
+  POLY_TRI[1], POLY_TRI[2] = hw * peakOff, -h
+  POLY_TRI[3], POLY_TRI[4] = hw * 0.66, -h * 0.42
+  POLY_TRI[5], POLY_TRI[6] = hw, h * 0.30
+  vg.setFillColor(pal.lipDark, 0.68)
+  tracePolyN(POLY_TRI, 6)
+  vg.fill()
+
+  -- Soft sand-shadow ridge line (NOT harsh black sticker ink!)
+  vg.setStrokeColor(pal.lipDark, 0.52)
+  vg.setLineWidth(detail and 1.4 or 1.1)
   vg.beginPath()
-  vg.moveTo(xs[i0], ys[i0])
-  for i = i0 + 1, i1 do
-    vg.lineTo(xs[i], ys[i])
+  vg.moveTo(-hw * 0.58, -h * 0.44)
+  vg.lineTo(hw * peakOff, -h)
+  vg.lineTo(hw * 0.62, -h * 0.38)
+  vg.stroke()
+
+  -- Warm sunlit sand rim highlight on windward slope
+  vg.setStrokeColor(pal.dust, 0.78)
+  vg.setLineWidth(1.5)
+  vg.beginPath()
+  vg.moveTo(-hw * 0.70, -h * 0.28)
+  vg.lineTo(-hw * 0.54, -h * 0.48)
+  vg.lineTo(hw * peakOff, -h + 0.8)
+  vg.stroke()
+
+  -- Subtle emerald fracture tucked inside crest on Phase 2
+  if m > 0.20 then
+    vg.setStrokeColor(P2.emeraldBright, 0.64 * m)
+    vg.setLineWidth(1.2)
+    vg.beginPath()
+    vg.moveTo(hw * peakOff * 0.4, -h * 0.14)
+    vg.lineTo(hw * peakOff, -h * 0.82)
+    vg.stroke()
+  end
+  vg.pop()
+end
+
+local function drawDuneWave(wx, wy, wtx, wty, wLen, wWid, lift, pulse, waveIdx, pal, m, detail)
+  local wAng = atan2(wty, wtx)
+  local wnx, wny = -wty, wtx
+  local ySc = 0.74
+  local segE = detail and 20 or 12
+  local effLift = lift + pulse * 2.8
+  local effRx = wLen * 0.56
+  local effRy = wWid * 0.58
+
+  -- 1. Rich talus shadow dissolving cleanly to alpha 0 into arena sand
+  vg.push()
+  vg.mulAlpha(waveIdx == 1 and 0.96 or (waveIdx == 2 and 0.84 or 0.70))
+  fillSandGrad(GRADS.duneWaveShadeF1, GRADS.duneWaveShadeF2, m, wx + 4, wy + 8, 4, max(effRx, effRy) * 1.22, effRx * 1.22, effRy * 1.16, segE)
+  vg.pop()
+
+  -- 2. Raised sculpted sandy mound displaced upward in -Y (2.5D) — zero closed border!
+  local mx = wx + wtx * 3.0
+  local my = wy + wty * 3.0 * ySc - effLift * 0.50
+  vg.push()
+  vg.mulAlpha(waveIdx == 1 and 0.98 or (waveIdx == 2 and 0.90 or 0.78))
+  fillSandGrad(GRADS.duneWaveLitF1, GRADS.duneWaveLitF2, m, mx, my, 3, effRx * 0.98, effRx * 0.98, effRy * 0.94, segE)
+  vg.pop()
+
+  -- 3. Soft broad sculpted crest mounds crowning the dune wave (zero floating roofs!)
+  local facetCount = (waveIdx == 1) and 3 or 2
+  for k = 1, facetCount do
+    local offN = (facetCount == 3) and ((k - 2) * (wWid * 0.23)) or ((k == 1 and -1 or 1) * (wWid * 0.17))
+    local offF = (waveIdx == 1) and ((k == 2) and 6 or -6) or ((k == 1) and 4 or -5)
+    local fx = mx + wtx * offF + wnx * offN
+    local fy = my + (wty * offF + wny * offN) * ySc + 1.5
+    local fw = (waveIdx == 1) and ((k == 2) and 46 or 34) or ((waveIdx == 2) and 38 or 28)
+    local fh = (waveIdx == 1) and ((k == 2) and 17 or 12) or ((waveIdx == 2) and 13 or 9)
+    local peakOff = ((k + waveIdx) % 2 == 0) and -0.18 or 0.16
+    local fRot = tiltFromAngle(wAng, 0.16) + (k - 1.5) * 0.06
+    drawDuneCrestFacet(fx, fy, fw, fh, peakOff, fRot, pal, m, detail)
+  end
+
+  -- 4. Subtle internal sand fracture tucked across the dune brow (+ restrained P2 emerald glint)
+  local c0x = mx - wnx * (wWid * 0.28)
+  local c0y = my - wny * (wWid * 0.28) * ySc + 3
+  local c1x = mx + wtx * 5
+  local c1y = my + wty * 5 * ySc - 1
+  local c2x = mx + wnx * (wWid * 0.24)
+  local c2y = my + wny * (wWid * 0.24) * ySc + 4
+  vg.setStrokeColor(pal.crack, 0.46); vg.setLineWidth(1.6)
+  vg.beginPath(); vg.moveTo(c0x, c0y); vg.lineTo(c1x, c1y); vg.lineTo(c2x, c2y); vg.stroke()
+  if m > 0.20 then
+    vg.setStrokeColor(P2.emeraldBright, 0.62 * m); vg.setLineWidth(1.1)
+    vg.beginPath(); vg.moveTo(c0x, c0y); vg.lineTo(c1x, c1y); vg.lineTo(c2x, c2y); vg.stroke()
+  end
+end
+
+local function drawBurrowSpine(sx, sy, wtx, wty, h, hw, popAmt, m, inkCol, pal)
+  local curH = h * (0.48 + 0.52 * popAmt)
+  if curH < 5 then return end
+  local tipX = sx - wtx * (curH * 0.44)
+  local tipY = sy - curH - wty * 2.5
+
+  -- Recessed dark sand pocket + curved displaced sand collar embedding the spine firmly
+  vg.setFillColor(pal.lipDark, 0.58)
+  vg.fillEllipse(sx, sy + 2.0, hw * 1.48, max(2.6, hw * 0.54), 0, 10)
+  vg.setFillColor(pal.crack, 0.72)
+  vg.fillEllipse(sx, sy + 1.4, hw * 1.15, max(2.0, hw * 0.36), 0, 8)
+
+  -- Bone spine blade swept backward like a sand-leviathan dorsal fin (strictly convex triangle)
+  POLY_TRI[1], POLY_TRI[2] = sx - hw, sy + 1.5
+  POLY_TRI[3], POLY_TRI[4] = tipX, tipY
+  POLY_TRI[5], POLY_TRI[6] = sx + hw, sy + 1.5
+  vg.setFillColor((m >= 0.5) and P2.boneLit or P1.spineLit)
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  POLY_TRI[1], POLY_TRI[2] = tipX, tipY
+  POLY_TRI[3], POLY_TRI[4] = sx + hw, sy + 1.5
+  POLY_TRI[5], POLY_TRI[6] = sx + 0.6, sy + 1.5
+  vg.setFillColor((m >= 0.5) and P2.boneShade or P1.spineShade)
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  -- Crisp ink on protruding fin edges only (base stays buried in sand collar)
+  vg.setStrokeColor(inkCol, 0.86); vg.setLineWidth(1.4)
+  vg.beginPath()
+  vg.moveTo(sx - hw, sy + 1.0)
+  vg.lineTo(tipX, tipY)
+  vg.lineTo(sx + hw, sy + 1.0)
+  vg.stroke()
+
+  -- Small displaced sand lip overlapping spine base (grounds it physically into dune!)
+  vg.setFillColor(pal.lipMid, 0.92)
+  vg.fillEllipse(sx + 1, sy + 3.0, hw * 1.38, max(2.2, hw * 0.42), 0, 8)
+  vg.setStrokeColor(pal.lipLit, 0.74); vg.setLineWidth(1.1)
+  vg.beginPath()
+  vg.moveTo(sx - hw * 1.1, sy + 2.2)
+  vg.lineTo(sx + hw * 0.55, sy + 1.8)
+  vg.stroke()
+
+  if m > 0.25 then
+    local fTipX = lerp(sx, tipX, 0.64)
+    local fTipY = lerp(sy, tipY, 0.64)
+    vg.setStrokeColor(P2.emeraldBright, 0.88 * m); vg.setLineWidth(1.4)
+    vg.beginPath(); vg.moveTo(sx, sy + 0.6); vg.lineTo(fTipX, fTipY); vg.stroke()
+    vg.setStrokeColor(P2.emeraldCore, 0.80 * m); vg.setLineWidth(0.6)
+    vg.beginPath(); vg.moveTo(sx, sy + 0.4); vg.lineTo(fTipX, fTipY); vg.stroke()
   end
 end
 
 function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
   local m = clamp01(morph or 0)
+  local pal = resolveSandColors(m)
+  local inkCol = (m >= 0.5) and P2.ink or P1.ink
   local detail = not graphicsQuality.isPerformance()
   local ang = angle or 0
   local ca, sa = cos(ang), sin(ang)
   local nx, ny = -sa, ca
   local ySc = 0.74
 
+  local bpx, bpy, br, bu, bdist, bage =
+    TRAIL_BUF.px, TRAIL_BUF.py, TRAIL_BUF.r, TRAIL_BUF.u, TRAIL_BUF.dist, TRAIL_BUF.age
+  local n = 0
+
+  -- Build cleaned curved trail polyline up to prow
   if trailPts and trailCount and trailCount >= 2 then
-    local endX = cx - ca * 20
-    local endY = cy - sa * 14
+    local endX = cx - ca * 10
+    local endY = cy - sa * 7
     local rawCount = min(trailCount, TRAIL_CAP - 1)
     local lastKept = rawCount
     for i = rawCount, 1, -1 do
@@ -915,7 +1116,7 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
       if pt then
         local dcx = pt.x - cx
         local dcy = pt.y - cy
-        if (dcx * dcx + dcy * dcy) < 3364 then -- 58^2
+        if (dcx * dcx + dcy * dcy) < 1296 then -- 36^2
           local fwd = (pt.x - endX) * ca + (pt.y - endY) * sa
           if fwd >= -1.5 then
             lastKept = i - 1
@@ -930,20 +1131,18 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
       end
     end
 
-    local bpx, bpy, br, bu = TRAIL_BUF.px, TRAIL_BUF.py, TRAIL_BUF.r, TRAIL_BUF.u
-    local n = 0
     for i = 1, lastKept do
       local pt = trailPts[i]
       if pt then
         if n == 0 then
           n = 1
-          bpx[1], bpy[1], br[1] = pt.x, pt.y, pt.r or 0
+          bpx[1], bpy[1], br[1], bage[1] = pt.x, pt.y, pt.r or 0, pt.age or 0
         else
           local dx = pt.x - bpx[n]
           local dy = pt.y - bpy[n]
           if (dx * dx + dy * dy) >= 2.25 then
             n = n + 1
-            bpx[n], bpy[n], br[n] = pt.x, pt.y, pt.r or 0
+            bpx[n], bpy[n], br[n], bage[n] = pt.x, pt.y, pt.r or 0, pt.age or 0
           end
         end
       end
@@ -953,346 +1152,274 @@ function M.drawSubterraneanCrest(cx, cy, angle, morph, fc, trailPts, trailCount)
       local ey = endY - bpy[n]
       if (ex * ex + ey * ey) > 2.25 then
         n = n + 1
-        bpx[n], bpy[n], br[n] = endX, endY, 46
+      end
+      bpx[n], bpy[n], br[n], bage[n] = endX, endY, 46, 0
+    end
+  end
+
+  if n >= 2 then
+    bdist[n] = 0
+    for i = n - 1, 1, -1 do
+      local dx = bpx[i + 1] - bpx[i]
+      local dy = bpy[i + 1] - bpy[i]
+      bdist[i] = bdist[i + 1] + sqrt(dx * dx + dy * dy)
+    end
+  end
+
+  -- ==========================================================================
+  -- LAYER 1: Wide Organic Sand Trench (zero closed dark outline!)
+  -- ==========================================================================
+  if n >= 2 then
+    local lx, ly, rx, ry = TRAIL_BUF.lx, TRAIL_BUF.ly, TRAIL_BUF.rx, TRAIL_BUF.ry
+    local blx, bly, brx, bry = TRAIL_BUF.blx, TRAIL_BUF.bly, TRAIL_BUF.brx, TRAIL_BUF.bry
+    local olx, oly, orx, ory = TRAIL_BUF.olx, TRAIL_BUF.oly, TRAIL_BUF.orx, TRAIL_BUF.ory
+    local invDen = 1 / (n - 1)
+    local sumL, sumR = 0, 0
+    for i = 1, n do
+      local u = (i - 1) * invDen
+      bu[i] = u
+      local dx, dy
+      if i == 1 then
+        dx, dy = bpx[2] - bpx[1], bpy[2] - bpy[1]
+      elseif i == n then
+        dx = (bpx[n] - bpx[n - 1]) * 0.65 + ca * 12
+        dy = (bpy[n] - bpy[n - 1]) * 0.65 + sa * 12
       else
-        bpx[n], bpy[n], br[n] = endX, endY, 46
+        dx, dy = bpx[i + 1] - bpx[i - 1], bpy[i + 1] - bpy[i - 1]
       end
+      local dlen = sqrt(dx * dx + dy * dy)
+      local tx, ty
+      if dlen > 1e-4 then
+        tx, ty = dx / dlen, dy / dlen
+      else
+        tx, ty = ca, sa
+      end
+      local tnx, tny = -ty, tx
+      local baseR = (br[i] > 0) and max(br[i], lerp(16, 46, u)) or lerp(16, 46, u)
+      local halfW = baseR * (0.68 + 0.32 * u)
+      local bumpL = 1.0 + 0.14 * sin(i * 1.7 + 1.1)
+      local bumpR = 1.0 + 0.14 * sin(i * 1.7 - 1.1)
+      local outWL = halfW * 1.32 * bumpL
+      local outWR = halfW * 1.32 * bumpR
+      local rimWL = halfW * 0.94 * bumpL
+      local rimWR = halfW * 0.94 * bumpR
+      local bedW  = halfW * 0.56
+      olx[i] = bpx[i] + tnx * outWL
+      oly[i] = bpy[i] + tny * outWL
+      orx[i] = bpx[i] - tnx * outWR
+      ory[i] = bpy[i] - tny * outWR
+      lx[i]  = bpx[i] + tnx * rimWL
+      ly[i]  = bpy[i] + tny * rimWL
+      rx[i]  = bpx[i] - tnx * rimWR
+      ry[i]  = bpy[i] - tny * rimWR
+      blx[i] = bpx[i] + tnx * bedW
+      bly[i] = bpy[i] + tny * bedW
+      brx[i] = bpx[i] - tnx * bedW
+      bry[i] = bpy[i] - tny * bedW
+      sumL = sumL + (lx[i] + ly[i])
+      sumR = sumR + (rx[i] + ry[i])
     end
 
-    if n >= 2 then
-      local lx, ly, rx, ry = TRAIL_BUF.lx, TRAIL_BUF.ly, TRAIL_BUF.rx, TRAIL_BUF.ry
-      local elx, ely, erx, ery = TRAIL_BUF.elx, TRAIL_BUF.ely, TRAIL_BUF.erx, TRAIL_BUF.ery
-      local invDen = 1 / (n - 1)
-      local sumL, sumR = 0, 0
-      for i = 1, n do
-        local u = (i - 1) * invDen
-        bu[i] = u
-        local dx, dy
-        if i == 1 then
-          dx, dy = bpx[2] - bpx[1], bpy[2] - bpy[1]
-        elseif i == n then
-          dx = (bpx[n] - bpx[n - 1]) * 0.65 + ca * 12
-          dy = (bpy[n] - bpy[n - 1]) * 0.65 + sa * 12
-        else
-          dx, dy = bpx[i + 1] - bpx[i - 1], bpy[i + 1] - bpy[i - 1]
-        end
-        local dlen = sqrt(dx * dx + dy * dy)
-        local tx, ty
-        if dlen > 1e-4 then
-          tx, ty = dx / dlen, dy / dlen
-        else
-          tx, ty = ca, sa
-        end
-        local tnx, tny = -ty, tx
-        local baseR = (br[i] > 0) and max(br[i], lerp(24, 44, u)) or lerp(24, 46, u)
-        local halfW = baseR * (0.34 + 0.38 * u)
-        local outW = halfW * 1.10
-        local edgeW = halfW * 0.78
-        lx[i] = bpx[i] + tnx * outW
-        ly[i] = bpy[i] + tny * outW
-        rx[i] = bpx[i] - tnx * outW
-        ry[i] = bpy[i] - tny * outW
-        elx[i] = bpx[i] + tnx * edgeW
-        ely[i] = bpy[i] + tny * edgeW
-        erx[i] = bpx[i] - tnx * edgeW
-        ery[i] = bpy[i] - tny * edgeW
-        sumL = sumL + (elx[i] + ely[i])
-        sumR = sumR + (erx[i] + ery[i])
-      end
+    local litIsL = (sumL <= sumR)
+    local litX, litY = litIsL and lx or rx, litIsL and ly or ry
+    local shX, shY   = litIsL and rx or lx, litIsL and ry or ly
+    local oLitX, oLitY = litIsL and olx or orx, litIsL and oly or ory
+    local oShX, oShY   = litIsL and orx or olx, litIsL and ory or oly
 
-      local litIsL = (sumL <= sumR)
-      local litX = litIsL and elx or erx
-      local litY = litIsL and ely or ery
-      local shX  = litIsL and erx or elx
-      local shY  = litIsL and ery or ely
-      local midIdx = max(1, floor(n * 0.45))
+    vg.push()
+    vg.setLineJoin("round")
+    vg.setLineCap("round")
 
-      vg.push()
-      vg.setLineJoin("round")
-      vg.setLineCap("round")
+    -- Outer diffuse disturbed sand shoulders (zero black border!)
+    for i = 1, n - 1 do
+      local uMid = (bu[i] + bu[i + 1]) * 0.5
+      local ageFade = clamp01(1.0 - max(0, (bage[i] or 0) - 24) / 85)
+      local fade = (0.24 + 0.76 * uMid) * ageFade
+      vg.setFillColor(pal.lipMid, 0.34 * fade)
+      fillTrailQuad(oLitX[i], oLitY[i], oLitX[i + 1], oLitY[i + 1], litX[i + 1], litY[i + 1], litX[i], litY[i])
+      vg.setFillColor(pal.lipShade, 0.38 * fade)
+      fillTrailQuad(shX[i], shY[i], shX[i + 1], shY[i + 1], oShX[i + 1], oShY[i + 1], oShX[i], oShY[i])
+    end
 
-      for i = 1, n - 1 do
+    -- Inner sloped trench walls & deeper central bed depression
+    for i = 1, n - 1 do
+      local uMid = (bu[i] + bu[i + 1]) * 0.5
+      local ageFade = clamp01(1.0 - max(0, (bage[i] or 0) - 24) / 85)
+      local fade = (0.26 + 0.74 * uMid) * ageFade
+      vg.setFillColor(pal.lipLit, 0.50 * fade)
+      fillTrailQuad(litX[i], litY[i], litX[i + 1], litY[i + 1], blx[i + 1], bly[i + 1], blx[i], bly[i])
+      vg.setFillColor(pal.lipShade, 0.52 * fade)
+      fillTrailQuad(brx[i], bry[i], brx[i + 1], bry[i + 1], shX[i + 1], shY[i + 1], shX[i], shY[i])
+      vg.setFillColor(pal.lipDark, 0.56 * fade)
+      fillTrailQuad(blx[i], bly[i], blx[i + 1], bly[i + 1], brx[i + 1], bry[i + 1], brx[i], bry[i])
+    end
+
+    -- Scattered loose sand mounds & pebbles breaking up side rims
+    local stepRim = detail and 2 or 3
+    for i = 2, n - 1, stepRim do
+      local u = bu[i]
+      local ageFade = clamp01(1.0 - max(0, (bage[i] or 0) - 24) / 85)
+      local fade = (0.25 + 0.75 * u) * ageFade
+      local rDot = 2.6 + u * 3.8
+      vg.setFillColor(pal.dust, 0.44 * fade)
+      vg.fillCircle(litX[i], litY[i] - 1.2, rDot, 6)
+      vg.setFillColor(pal.lipDark, 0.42 * fade)
+      vg.fillCircle(shX[i], shY[i] + 1.0, rDot * 0.92, 6)
+    end
+
+    -- Discontinuous central seismic fractures (+ restrained P2 emerald glints)
+    for i = 1, n - 1 do
+      if (i % 3 ~= 0) or i == n - 1 then
         local uMid = (bu[i] + bu[i + 1]) * 0.5
-        vg.setFillColor(PSAND.lipDark, 0.42 * (0.22 + 0.78 * uMid))
-        fillTrailQuad(lx[i], ly[i], lx[i + 1], ly[i + 1], rx[i + 1], ry[i + 1], rx[i], ry[i])
-      end
+        local ageFade = clamp01(1.0 - max(0, (bage[i] or 0) - 24) / 85)
+        local fade = (0.26 + 0.74 * uMid) * ageFade
+        local jit0 = sin(i * 2.3) * 2.8
+        local jit1 = sin((i + 1) * 2.3) * 2.8
+        vg.setStrokeColor(pal.crack, 0.68 * fade)
+        vg.setLineWidth(1.6 + uMid * 2.4)
+        vg.beginPath()
+        vg.moveTo(bpx[i] + jit0, bpy[i])
+        vg.lineTo(bpx[i + 1] + jit1, bpy[i + 1])
+        vg.stroke()
 
-      -- Continuous side rims (base fade + stronger front segment)
-      vg.setStrokeColor(PSAND.lipShade, 0.48); vg.setLineWidth(5.4)
-      traceTrailPath(shX, shY, 1, n); vg.stroke()
-      if midIdx < n then
-        vg.setStrokeColor(PSAND.lipShade, 0.86); vg.setLineWidth(7.2)
-        traceTrailPath(shX, shY, midIdx, n); vg.stroke()
-      end
-
-      vg.setStrokeColor(PSAND.lipLit, 0.46); vg.setLineWidth(4.8)
-      traceTrailPath(litX, litY, 1, n); vg.stroke()
-      if midIdx < n then
-        vg.setStrokeColor(PSAND.lipLit, 0.82); vg.setLineWidth(6.4)
-        traceTrailPath(litX, litY, midIdx, n); vg.stroke()
-      end
-
-      -- Continuous central seismic crack (+ Phase 2 emerald vein)
-      vg.setStrokeColor(PSAND.crack, 0.50); vg.setLineWidth(4.0)
-      traceTrailPath(bpx, bpy, 1, n); vg.stroke()
-      if midIdx < n then
-        vg.setStrokeColor(PSAND.crack, 0.88); vg.setLineWidth(5.8)
-        traceTrailPath(bpx, bpy, midIdx, n); vg.stroke()
-      end
-      if m > 0.2 then
-        vg.setStrokeColor(P2.emeraldBright, 0.44 * m); vg.setLineWidth(1.8)
-        traceTrailPath(bpx, bpy, 1, n); vg.stroke()
-        if midIdx < n then
-          vg.setStrokeColor(P2.emeraldBright, 0.78 * m); vg.setLineWidth(2.6)
-          traceTrailPath(bpx, bpy, midIdx, n); vg.stroke()
-        end
-        if m > 0.45 then
-          vg.setStrokeColor(P2.emeraldCore, 0.38 * m); vg.setLineWidth(0.9)
-          traceTrailPath(bpx, bpy, 1, n); vg.stroke()
-          if midIdx < n then
-            vg.setStrokeColor(P2.emeraldCore, 0.72 * m); vg.setLineWidth(1.2)
-            traceTrailPath(bpx, bpy, midIdx, n); vg.stroke()
-          end
+        if m > 0.20 and (i % 2 == 1) then
+          vg.setStrokeColor(P2.emeraldBright, 0.56 * m * fade)
+          vg.setLineWidth(0.9 + uMid * 1.1)
+          vg.beginPath()
+          vg.moveTo(bpx[i] + jit0, bpy[i])
+          vg.lineTo(bpx[i + 1] + jit1, bpy[i + 1])
+          vg.stroke()
         end
       end
-
-      vg.pop()
     end
+
+    vg.pop()
   end
 
-  local shakeX = sin(fc * 1.9) * 2.4
-  local shakeY = cos(fc * 2.3) * 1.5
+  -- ==========================================================================
+  -- LAYER 2: 3 Cascading Dune Waves Following the Real Curve (~190-230px total)
+  -- ==========================================================================
+  local shakeX = sin(fc * 1.9) * 1.8
+  local shakeY = cos(fc * 2.3) * 1.2
   local mx, my = cx + shakeX, cy + shakeY
-  local rip = (fc * 0.055) % 1
-  local ripAng = tiltFromAngle(ang, 0.28)
-  vg.setStrokeColor(PSAND.dustLit, (1 - rip) * 0.50); vg.setLineWidth(2.0)
-  vg.strokeEllipse(cx, cy + 3, 52 + rip * 36, 25 + rip * 18, ripAng, detail and 24 or 16)
-  if m > 0.25 then
-    vg.setStrokeColor(P2.emeraldBright, (1 - rip) * 0.30 * m); vg.setLineWidth(1.4)
-    vg.strokeEllipse(cx, cy + 3, 46 + rip * 30, 22 + rip * 15, ripAng, detail and 20 or 14)
+
+  local w3x, w3y, w3tx, w3ty = sampleTrailBack(bpx, bpy, bdist, n, 104, cx, cy, ca, sa)
+  local w2x, w2y, w2tx, w2ty = sampleTrailBack(bpx, bpy, bdist, n, 54, cx, cy, ca, sa)
+
+  local pulse3 = sin(fc * 0.24 - 2.2)
+  local pulse2 = sin(fc * 0.24 - 1.1)
+  local pulse1 = sin(fc * 0.24)
+
+  drawDuneWave(w3x, w3y, w3tx, w3ty, 58, 50, 15, pulse3, 3, pal, m, detail)
+  drawDuneWave(w2x, w2y, w2tx, w2ty, 78, 68, 22, pulse2, 2, pal, m, detail)
+  drawDuneWave(mx,  my,  ca,   sa,   96, 84, 28, pulse1, 1, pal, m, detail)
+
+  -- ==========================================================================
+  -- LAYER 3: 5 Dorsal Spines Distributed Across All 3 Dune Waves (1 + 2 + 2)
+  -- ==========================================================================
+  -- Wave 3 rear spine (unmistakable colossal segmented body beneath sand!)
+  do
+    local pop3 = 0.45 + 0.55 * sin(fc * 0.26 - 4.2)
+    drawBurrowSpine(w3x, w3y - 6, w3tx, w3ty, 16, 4.8, pop3, m, inkCol, pal)
+  end
+  -- Wave 2 mid spines
+  for sIdx = 1, 2 do
+    local fwd = (sIdx == 1) and -12 or 12
+    local lat = (sIdx == 1) and -2 or 2
+    local sx = w2x + w2tx * fwd - w2ty * lat
+    local sy = w2y + (w2ty * fwd + w2tx * lat) * ySc - 9
+    local pop = 0.55 + 0.45 * sin(fc * 0.26 - (4.0 - sIdx * 0.85))
+    drawBurrowSpine(sx, sy, w2tx, w2ty, (sIdx == 1) and 19 or 22, (sIdx == 1) and 5.4 or 6.0, pop, m, inkCol, pal)
+  end
+  -- Wave 1 prow spines
+  for sIdx = 1, 2 do
+    local fwd = (sIdx == 1) and -10 or 14
+    local lat = (sIdx == 1) and 2 or -2
+    local sx = mx + ca * fwd + nx * lat
+    local sy = my + (sa * fwd + ny * lat) * ySc - 12
+    local pop = 0.55 + 0.45 * sin(fc * 0.26 - (1.8 - sIdx * 0.85))
+    local spH = (sIdx == 1) and 25 or 21
+    local spW = (sIdx == 1) and 6.8 or 5.8
+    drawBurrowSpine(sx, sy, ca, sa, spH, spW, pop, m, inkCol, pal)
   end
 
-  vg.setFillGradient(setRad(GRADS.crestShadow, cx + 8, cy + 12, 8, cx + 8, cy + 12, 70))
-  vg.fillEllipse(cx + 8, cy + 12, 70, 32, tiltFromAngle(ang, 0.18), detail and 22 or 16)
-  vg.setFillGradient(nil)
-
-  -- 2 short secondary cracks radiating ahead of the prow (continuous across +-PI)
-  local prowX = mx + ca * 48
-  local prowY = my + sa * 48 * ySc
-  for crIdx = 1, 2 do
-    local crC = (crIdx == 1) and PROW_CRACK_C1 or PROW_CRACK_C2
-    local crS = (crIdx == 1) and PROW_CRACK_S1 or PROW_CRACK_S2
-    local crLen = (crIdx == 1) and 32 or 28
-    local cdx = ca * crC - sa * crS
-    local cdy = sa * crC + ca * crS
-    local cpx, cpy = -cdy, cdx
-    local p0x, p0y = prowX, prowY
-    local p1x = prowX + cdx * (crLen * 0.42) + cpx * 3.2
-    local p1y = prowY + (cdy * (crLen * 0.42) + cpy * 3.2) * ySc
-    local p2x = prowX + cdx * (crLen * 0.76) - cpx * 2.6
-    local p2y = prowY + (cdy * (crLen * 0.76) - cpy * 2.6) * ySc
-    local p3x = prowX + cdx * crLen + cpx * 1.4
-    local p3y = prowY + (cdy * crLen + cpy * 1.4) * ySc
-
-    vg.setStrokeColor(PSAND.crack, 0.88); vg.setLineWidth(2.2)
-    vg.beginPath()
-    vg.moveTo(p0x, p0y); vg.lineTo(p1x, p1y); vg.lineTo(p2x, p2y); vg.lineTo(p3x, p3y)
-    vg.stroke()
-
-    vg.setStrokeColor(PSAND.lipLit, 0.58); vg.setLineWidth(1.1)
-    vg.beginPath()
-    vg.moveTo(p0x, p0y - 1.2); vg.lineTo(p1x, p1y - 1.2); vg.lineTo(p2x, p2y - 1.2); vg.lineTo(p3x, p3y - 1.2)
-    vg.stroke()
-
-    if m > 0.25 then
-      vg.setStrokeColor(P2.emeraldBright, 0.68 * m); vg.setLineWidth(1.1)
-      vg.beginPath()
-      vg.moveTo(p0x, p0y); vg.lineTo(p1x, p1y); vg.lineTo(p2x, p2y)
-      vg.stroke()
-    end
-  end
-
-  -- V-shaped dune plow wings flaring outward from the prow along both flanks
-  local sideDot = nx + ny * ySc
-  for side = -1, 1, 2 do
-    local isLit = (side * sideDot) <= 0
-    -- Outer talus slope
-    local ax = mx + ca * 54 + nx * (side * 5)
-    local ay = my + (sa * 54 + ny * (side * 5)) * ySc
-    local bx = mx + ca * 10 + nx * (side * 44)
-    local by = my + (sa * 10 + ny * (side * 44)) * ySc
-    local cxW = mx + ca * (-48) + nx * (side * 52)
-    local cyW = my + (sa * (-48) + ny * (side * 52)) * ySc
-    local dxW = mx + ca * (-40) + nx * (side * 22)
-    local dyW = my + (sa * (-40) + ny * (side * 22)) * ySc
-    vg.setFillColor(isLit and PSAND.lipShade or PSAND.lipDark, isLit and 0.68 or 0.78)
-    fillTrailQuad(ax, ay, bx, by, cxW, cyW, dxW, dyW)
-
-    -- Raised sandy plow ridge (shifted up in screen -Y for 2.5D thickness)
-    local a2x = mx + ca * 51 + nx * (side * 7)
-    local a2y = my + (sa * 51 + ny * (side * 7)) * ySc - 2.5
-    local b2x = mx + ca * 8 + nx * (side * 38)
-    local b2y = my + (sa * 8 + ny * (side * 38)) * ySc - 5.5
-    local c2x = mx + ca * (-44) + nx * (side * 46)
-    local c2y = my + (sa * (-44) + ny * (side * 46)) * ySc - 4.0
-    local d2x = mx + ca * (-38) + nx * (side * 29)
-    local d2y = my + (sa * (-38) + ny * (side * 29)) * ySc - 1.0
-    vg.setFillColor(isLit and PSAND.lipLit or PSAND.lipMid, isLit and 0.90 or 0.82)
-    fillTrailQuad(a2x, a2y, b2x, b2y, c2x, c2y, d2x, d2y)
-
-    -- Fine ink outline strictly along the top plow crest edge
-    vg.setStrokeColor(P1.ink, 0.86); vg.setLineWidth(1.4)
-    vg.beginPath()
-    vg.moveTo(a2x, a2y); vg.lineTo(b2x, b2y); vg.lineTo(c2x, c2y)
-    vg.stroke()
-
-    -- Dust ridge highlight
-    vg.setStrokeColor(PSAND.dustLit, isLit and 0.76 or 0.34); vg.setLineWidth(1.2)
-    vg.beginPath()
-    vg.moveTo(a2x, a2y + 1.4); vg.lineTo(b2x, b2y + 1.4); vg.lineTo(c2x, c2y + 1.4)
-    vg.stroke()
-
-    -- Subtle Phase 2 emerald vein tucked inside the plow groove
-    if m > 0.25 then
-      local e0x = mx + ca * 38 + nx * (side * 14)
-      local e0y = my + (sa * 38 + ny * (side * 14)) * ySc - 1.5
-      local e1x = mx + ca * 2 + nx * (side * 31)
-      local e1y = my + (sa * 2 + ny * (side * 31)) * ySc - 2.0
-      local e2x = mx + ca * (-36) + nx * (side * 35)
-      local e2y = my + (sa * (-36) + ny * (side * 35)) * ySc - 1.2
-      vg.setStrokeColor(P2.emeraldBright, 0.55 * m); vg.setLineWidth(1.2)
-      vg.beginPath()
-      vg.moveTo(e0x, e0y); vg.lineTo(e1x, e1y); vg.lineTo(e2x, e2y)
-      vg.stroke()
-    end
-  end
-
+  -- ==========================================================================
+  -- LAYER 4: Subtle Open Seismic Arcs, Prow Dust Curtain & 14 Flank Clods
+  -- ==========================================================================
+  local arcSteps = detail and 10 or 6
   vg.push()
-  vg.translate(mx, my)
-  vg.rotate(tiltFromAngle(ang, 0.22))
-
-  -- Massive strictly-convex central dune mound (~110px wide x 55px tall)
-  vg.setFillGradient(setLin(GRADS.crestRidge, 0, -30, 0, 26))
-  vg.beginPath()
-  vg.moveTo(-55, 7); vg.lineTo(-40, -18); vg.lineTo(-8, -30); vg.lineTo(30, -21)
-  vg.lineTo(55, 5); vg.lineTo(40, 22); vg.lineTo(-14, 25); vg.lineTo(-46, 18)
-  vg.closePath(); vg.fill()
-  vg.setFillGradient(nil)
-
-  -- Lower bevel shade before outer ink pass
-  vg.setFillColor(PSAND.lipDark, 0.32)
-  fillTrailQuad(-42, 14, -12, 9, 36, 9, 38, 20)
-
-  vg.beginPath()
-  vg.moveTo(-55, 7); vg.lineTo(-40, -18); vg.lineTo(-8, -30); vg.lineTo(30, -21)
-  vg.lineTo(55, 5); vg.lineTo(40, 22); vg.lineTo(-14, 25); vg.lineTo(-46, 18)
-  vg.closePath()
-  vg.setStrokeColor(P1.ink, 0.94); vg.setLineWidth(2.2); vg.stroke()
-
-  vg.setStrokeColor(PSAND.lipLit, 0.92); vg.setLineWidth(2.4)
-  vg.beginPath(); vg.moveTo(-46, -2); vg.lineTo(-33, -17); vg.lineTo(-8, -26); vg.lineTo(26, -18); vg.stroke()
-
-  vg.setStrokeColor(PSAND.crack, 0.95); vg.setLineWidth(2.6)
-  vg.beginPath()
-  vg.moveTo(-40, -5); vg.lineTo(-12, -13); vg.lineTo(14, -10); vg.lineTo(40, -1)
-  vg.moveTo(-12, -13); vg.lineTo(-22, 13)
-  vg.moveTo(14, -10); vg.lineTo(24, 14)
-  vg.moveTo(-2, -12); vg.lineTo(4, 15)
-  vg.moveTo(-8, -26); vg.lineTo(-12, -13)
-  vg.stroke()
-  if m > 0.2 then drawEmeraldVeinStroke(1.9, m * 0.90, true) end
-
-  -- 3 angular sandstone clods along front base (high/med detail)
-  if detail then
-    for cl = 1, 3 do
-      local bx = (cl == 1) and -31 or ((cl == 2) and 1 or 29)
-      local by = (cl == 1) and 17 or ((cl == 2) and 20 or 16)
-      local cw = (cl == 2) and 8.5 or 7.0
-      local ch = (cl == 2) and 7.5 or 6.5
-      POLY_TRI[1], POLY_TRI[2] = bx - cw, by + 2
-      POLY_TRI[3], POLY_TRI[4] = bx - 1.5, by - ch
-      POLY_TRI[5], POLY_TRI[6] = bx + cw * 0.85, by + 2.5
-      vg.setFillColor(PSAND.lipMid, 0.95); tracePolyN(POLY_TRI, 6); vg.fill()
-      vg.setStrokeColor(P1.ink, 0.88); vg.setLineWidth(1.2); vg.stroke()
+  vg.setLineCap("round")
+  for aIdx = 0, 1 do
+    local rip = (fc * 0.048 + aIdx * 0.5) % 1
+    local rArc = 38 + rip * 44
+    local ax = cx + ca * (14 + rip * 18)
+    local ay = cy + sa * (10 + rip * 14)
+    local alpha = (1 - rip) * 0.48
+    vg.setStrokeColor(pal.dust, alpha)
+    vg.setLineWidth(lerp(2.2, 0.8, rip))
+    vg.beginPath()
+    for stp = 0, arcSteps do
+      local a = ang - 0.90 + (stp / arcSteps) * 1.80
+      local px = ax + cos(a) * rArc
+      local py = ay + sin(a) * rArc * ySc
+      if stp == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
     end
-  end
-
-  -- Pulsing dorsal spine fin cutting through the crest surface
-  if m < 0.5 then
-    for k = -1, 1 do
-      local px = k * 21
-      local pulse = sin(fc * 0.28 - k * 0.95) * 3.4
-      local py = -16 + abs(k) * 4.5 + pulse
-      local spH = (k == 0) and 21 or 16
-      local hw = (k == 0) and 7.2 or 5.6
-      local tipX = px - ca * 4.5 + k * 2.2
-      local tipY = py - spH
-
-      vg.setStrokeColor(PSAND.crack, 0.90); vg.setLineWidth(2.0)
-      vg.beginPath(); vg.moveTo(px - hw - 1.5, py + 2); vg.lineTo(px + hw + 1.5, py + 2); vg.stroke()
-
-      POLY_TRI[1], POLY_TRI[2] = px - hw, py + 2
-      POLY_TRI[3], POLY_TRI[4] = tipX, tipY
-      POLY_TRI[5], POLY_TRI[6] = px + hw, py + 2
-      vg.setFillColor(P1.spineLit); tracePolyN(POLY_TRI, 6); vg.fill()
-      POLY_TRI[1], POLY_TRI[2] = tipX, tipY
-      POLY_TRI[3], POLY_TRI[4] = px + hw, py + 2
-      POLY_TRI[5], POLY_TRI[6] = px + 0.8, py + 2
-      vg.setFillColor(P1.spineMid); tracePolyN(POLY_TRI, 6); vg.fill()
-      POLY_TRI[1], POLY_TRI[2] = px - hw, py + 2
-      POLY_TRI[3], POLY_TRI[4] = tipX, tipY
-      POLY_TRI[5], POLY_TRI[6] = px + hw, py + 2
-      tracePolyN(POLY_TRI, 6)
-      vg.setStrokeColor(P1.ink); vg.setLineWidth(1.6); vg.stroke()
-    end
-  else
-    for idx = 1, 4 do
-      local u = idx - 2.5
-      local px = u * 18
-      local pulse = sin(fc * 0.28 - idx * 0.78) * 3.8
-      local py = -16 + abs(u) * 3.2 + pulse
-      local spH = (abs(u) < 1.0) and 23 or 17
-      local hw = (abs(u) < 1.0) and 6.0 or 4.8
-      local tipX = px - ca * 5.2 + u * 2.0
-      local tipY = py - spH
-
-      vg.setStrokeColor(PSAND.crack, 0.88); vg.setLineWidth(1.8)
-      vg.beginPath(); vg.moveTo(px - hw - 1.2, py + 2); vg.lineTo(px + hw + 1.2, py + 2); vg.stroke()
-
-      POLY_TRI[1], POLY_TRI[2] = px - hw, py + 2
-      POLY_TRI[3], POLY_TRI[4] = tipX, tipY
-      POLY_TRI[5], POLY_TRI[6] = px + hw, py + 2
-      vg.setFillColor(P2.boneLit); tracePolyN(POLY_TRI, 6); vg.fill()
-      POLY_TRI[1], POLY_TRI[2] = tipX, tipY
-      POLY_TRI[3], POLY_TRI[4] = px + hw, py + 2
-      POLY_TRI[5], POLY_TRI[6] = px + 0.6, py + 2
-      vg.setFillColor(P2.boneMid); tracePolyN(POLY_TRI, 6); vg.fill()
-      POLY_TRI[1], POLY_TRI[2] = px - hw, py + 2
-      POLY_TRI[3], POLY_TRI[4] = tipX, tipY
-      POLY_TRI[5], POLY_TRI[6] = px + hw, py + 2
-      tracePolyN(POLY_TRI, 6)
-      vg.setStrokeColor(P2.ink); vg.setLineWidth(1.5); vg.stroke()
-
-      -- Glowing emerald vertical fissure inside each bone spike
-      local fTipX = lerp(px, tipX, 0.62)
-      local fTipY = lerp(py, tipY, 0.62)
-      vg.setStrokeColor(P2.emeraldBright, 0.95); vg.setLineWidth(1.6)
-      vg.beginPath(); vg.moveTo(px, py + 1.5); vg.lineTo(fTipX, fTipY); vg.stroke()
-      vg.setStrokeColor(P2.emeraldCore, 0.90); vg.setLineWidth(0.7)
-      vg.beginPath(); vg.moveTo(px, py + 1.2); vg.lineTo(fTipX, fTipY); vg.stroke()
+    vg.stroke()
+    if m > 0.25 then
+      vg.setStrokeColor(P2.emeraldBright, alpha * 0.44 * m)
+      vg.setLineWidth(1.0)
+      vg.stroke()
     end
   end
   vg.pop()
 
-  for i = 1, #CREST_DEBRIS, detail and 1 or 2 do
-    local d = CREST_DEBRIS[i]
-    local age = ((fc * d.rate + d.phase) % 1)
-    if m > 0.25 and i % 3 == 0 then
-      vg.setFillColor(P2.emeraldBright, (1 - age * 0.65) * 0.90)
-    else
-      vg.setFillColor(d.dark and PSAND.lipShade or PSAND.dustLit, (1 - age * 0.72) * 0.92)
+  -- Soft prow & flank dust clouds (zero hard edges)
+  local segDust = detail and 14 or 10
+  for i = 1, #SUB_DUST_PUFFS, detail and 1 or 2 do
+    local pf = SUB_DUST_PUFFS[i]
+    local age = ((fc * pf.rate + pf.phase) % 1)
+    local env = sin(age * PI)
+    if env > 0.05 then
+      local lat = pf.side * (pf.lat + age * 14)
+      local px = mx + ca * pf.fwd + nx * lat
+      local py = my + (sa * pf.fwd + ny * lat) * ySc - (pf.lift + age * 12)
+      local prx = pf.rx * (0.78 + age * 0.36)
+      local pry = pf.ry * (0.78 + age * 0.30)
+      vg.push()
+      vg.mulAlpha(env * 0.56)
+      fillSandGrad(GRADS.duneDustCloudF1, GRADS.duneDustCloudF2, m, px, py, 2, prx, prx, pry, segDust)
+      vg.pop()
     end
-    vg.fillCircle(mx + d.x * 1.55 + nx * 4 + d.drift * age, my - 8 - sin(age * PI) * d.h, max(1.0, d.sz * (1.1 - age * 0.45)), 6)
+  end
+
+  -- 14 leaping/rolling earthy sandstone clods spraying outward along flanks (±perp, no sticker stroke!)
+  for i = 1, #SUB_CLODS, detail and 1 or 2 do
+    local c = SUB_CLODS[i]
+    local age = ((fc * c.rate + c.phase) % 1)
+    local lat = c.side * (16 + c.spread * age)
+    local px = mx + ca * (c.fwd - age * 14) + nx * lat
+    local py = my + (sa * (c.fwd - age * 14) + ny * lat) * ySc - sin(age * PI) * c.h
+    local sz = c.sz * (1.05 - age * 0.42)
+    local alpha = (1 - age * 0.65) * 0.88
+    if m > 0.25 and i % 4 == 0 then
+      vg.setFillColor(P2.emeraldBright, alpha * 0.82 * m)
+      vg.fillCircle(px, py, max(1.1, sz * 0.64), 6)
+    else
+      vg.push()
+      vg.translate(px, py)
+      vg.rotate(c.rot * age * 2.2)
+      POLY_TRI[1], POLY_TRI[2] = -sz, sz * 0.62
+      POLY_TRI[3], POLY_TRI[4] = -sz * 0.2, -sz * 0.80
+      POLY_TRI[5], POLY_TRI[6] = sz * 0.90, sz * 0.40
+      vg.setFillColor(c.dark and pal.lipDark or pal.lipMid, alpha)
+      tracePolyN(POLY_TRI, 6); vg.fill()
+      vg.setStrokeColor(pal.lipLit, alpha * 0.48); vg.setLineWidth(0.75)
+      vg.beginPath()
+      vg.moveTo(-sz * 0.9, sz * 0.55)
+      vg.lineTo(-sz * 0.2, -sz * 0.78)
+      vg.stroke()
+      vg.pop()
+    end
   end
 end
 
@@ -2633,12 +2760,24 @@ function M.runZeroGcUnitTest()
     for i = 2, SEG_COUNT do segsIso[i].submerged = true; segsIso[i].z = -24 end
     M.drawGroundShadows(segsIso, 0.0, false, 0.0)
     M.drawShadowMapSilhouettes(eLeap, 0.88, 0.30, 1.0)
-    -- Fase 19: smoke check massive 110px seismic crest + V-plow across 6 angles x F1/F2
+    local crestTrail22 = {}
+    for k = 1, 22 do
+      local u = (k - 1) / 21
+      crestTrail22[k] = {
+        x = 160 + (22 - k) * 12,
+        y = 152 + sin(u * PI * 1.85) * 26,
+        r = lerp(16, 46, u),
+        age = (22 - k) * 1.6,
+      }
+    end
+    -- Fase 19/Phase 03: smoke check 3-wave seismic crest across 6 angles x F1/F2 + nil trail
     local crestAngles = { 0, 0.7, PI * 0.5, 3.09, -3.02, -PI * 0.5 }
     for ai = 1, #crestAngles do
-      M.drawSubterraneanCrest(256, 128, crestAngles[ai], 0.0, 45, crestTrail14, 14)
-      M.drawSubterraneanCrest(256, 128, crestAngles[ai], 1.0, 45, crestTrail14, 14)
+      M.drawSubterraneanCrest(256, 128, crestAngles[ai], 0.0, 45, crestTrail22, 22)
+      M.drawSubterraneanCrest(256, 128, crestAngles[ai], 1.0, 45, crestTrail22, 22)
     end
+    M.drawSubterraneanCrest(256, 128, 3.09, 0.0, 45, nil, 0)
+    M.drawSubterraneanCrest(256, 128, -3.02, 1.0, 45, nil, 0)
     -- Fase 22: smoke check DEATH_COLLAPSE across Beats 1/2/3 with hitFlash=7 (zero triangulation)
     local prevDeathHit = eDeath.hitFlash
     local prevDeathProg = eDeath.deathProgress

@@ -39,7 +39,7 @@ local lerp = mats.lerp
 local smoothstep = mats.smoothstep
 
 local BODY_NODE_SEGS = { 4, 7, 10, 13 }
-local CREST_TRAIL_CAP = 12
+local CREST_TRAIL_CAP = 26
 local LEAP_SEG_STEP = 0.058
 
 M.CONFIG = {
@@ -117,7 +117,7 @@ end
 local function allocateCrestTrail()
   local trail = {}
   for i = 1, CREST_TRAIL_CAP do
-    trail[i] = { x = 0, y = 0, r = 26 }
+    trail[i] = { x = 0, y = 0, r = 24, ang = 0, age = 0 }
   end
   return trail
 end
@@ -132,10 +132,16 @@ local function pushCrestTrail(e, dt60)
   local trail = e.crestTrail
   local cnt = e.crestTrailCount or 0
   local ex, ey = e.x or 0, e.y or 0
+  local curAng = e.angle or 0
+  for i = 1, cnt do
+    trail[i].age = (trail[i].age or 0) + dt60
+  end
   if cnt == 0 then
     trail[1].x = ex
     trail[1].y = ey
-    trail[1].r = 28
+    trail[1].r = 22
+    trail[1].ang = curAng
+    trail[1].age = 0
     e.crestTrailCount = 1
     e.crestTrailAcc = 0
     return
@@ -149,40 +155,55 @@ local function pushCrestTrail(e, dt60)
     trail[2].x = ex
     trail[2].y = ey
     trail[2].r = 46
+    trail[2].ang = curAng
+    trail[2].age = 0
     e.crestTrailCount = 2
     e.crestTrailAcc = 0
-    trail[1].r = 28
+    trail[1].r = 18
     return
   end
   -- Keep head point synced every tick
   trail[cnt].x = ex
   trail[cnt].y = ey
+  trail[cnt].ang = curAng
+  trail[cnt].age = 0
   e.crestTrailAcc = (e.crestTrailAcc or 0) + dt60
   local px, py = trail[cnt - 1].x, trail[cnt - 1].y
   local dpx, dpy = ex - px, ey - py
-  if e.crestTrailAcc < 3.0 or (dpx * dpx + dpy * dpy) < 100 then -- 10px spacing
+  if e.crestTrailAcc < 2.2 or (dpx * dpx + dpy * dpy) < 144 then -- ~12px spacing (~300px trench)
     return
   end
   e.crestTrailAcc = 0
   if cnt < CREST_TRAIL_CAP then
     cnt = cnt + 1
-    trail[cnt].x = ex
-    trail[cnt].y = ey
-    trail[cnt].r = 40
+    local node = trail[cnt]
+    if not node then
+      node = { x = ex, y = ey, r = 46, ang = curAng, age = 0 }
+      trail[cnt] = node
+    else
+      node.x = ex
+      node.y = ey
+      node.r = 46
+      node.ang = curAng
+      node.age = 0
+    end
     e.crestTrailCount = cnt
   else
-    -- Shift references zero-GC (12 elements)
+    -- Shift references zero-GC (26 elements)
     local recycled = trail[1]
     for i = 1, CREST_TRAIL_CAP - 1 do
       trail[i] = trail[i + 1]
     end
     recycled.x = ex
     recycled.y = ey
-    recycled.r = 40
+    recycled.r = 46
+    recycled.ang = curAng
+    recycled.age = 0
     trail[CREST_TRAIL_CAP] = recycled
   end
+  local denom = max(1, e.crestTrailCount - 1)
   for i = 1, e.crestTrailCount do
-    trail[i].r = 24 + (i / max(1, e.crestTrailCount)) * 22
+    trail[i].r = lerp(16, 46, (i - 1) / denom)
   end
 end
 
@@ -2683,12 +2704,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles then
         local bCa, bSa = cos(ang), sin(ang)
         local bNx, bNy = -bSa, bCa
-        local j1 = (random() - 0.5) * 32
-        combat.addHitParticles(world, e.x - bCa * 26 + bNx * j1, e.y - bSa * 20 + bNy * j1 * 0.74, "#e8c588", 1)
+        local spray = 18 + min(18, chaseSpd * 2.5)
+        local sideFlip = (random() < 0.5) and 1 or -1
+        combat.addHitParticles(world, e.x + bCa * 14 + bNx * (spray * sideFlip), e.y + bSa * 10 + bNy * (spray * sideFlip) * 0.74, isP2 and "#8d7964" or "#e8c588", 1)
         if #world.particles < 160 then
-          local col2 = (isP2 and random() < 0.45) and "#44f05c" or "#82643d"
-          local j2 = (random() - 0.5) * 36
-          combat.addHitParticles(world, e.x - bCa * 34 + bNx * j2, e.y - bSa * 26 + bNy * j2 * 0.74, col2, 1)
+          local col2 = (isP2 and random() < 0.45) and "#44f05c" or (isP2 and "#5b483d" or "#bd8d4f")
+          combat.addHitParticles(world, e.x + bCa * 10 - bNx * (spray * sideFlip), e.y + bSa * 8 - bNy * (spray * sideFlip) * 0.74, col2, 1)
         end
       end
     end
@@ -3939,6 +3960,20 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.angle = atan2(ty - sy, tx - sx)
     e.facing = (cos(e.angle) >= 0) and 1 or -1
     pushCrestTrail(e, dt60)
+    e.burrowFxAcc = (e.burrowFxAcc or 0) + dt60
+    if e.burrowFxAcc >= 4 then
+      e.burrowFxAcc = e.burrowFxAcc - 4
+      if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles then
+        local rCa, rSa = cos(e.angle), sin(e.angle)
+        local rNx, rNy = -rSa, rCa
+        local rSpd = sqrt((tx - sx)^2 + (ty - sy)^2) / max(1, e.maxActionTimer or 22)
+        local spray = 18 + min(18, rSpd * 2.2)
+        combat.addHitParticles(world, e.x + rCa * 14 + rNx * spray, e.y + rSa * 10 + rNy * spray * 0.74, "#8d7964", 1)
+        if #world.particles < 160 then
+          combat.addHitParticles(world, e.x + rCa * 10 - rNx * spray, e.y + rSa * 8 - rNy * spray * 0.74, random() < 0.4 and "#44f05c" or "#5b483d", 1)
+        end
+      end
+    end
     if e.actionTimer <= 0 then
       e.x, e.y = tx, ty
       launchCataclysmLeap(e, world, tx, ty, e.cataclysmCenterX or tx, e.cataclysmCenterY or ty, bossHazards, audioMod)

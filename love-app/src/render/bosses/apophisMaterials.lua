@@ -144,6 +144,36 @@ M.CREST_DEBRIS = {
   { x =  30, phase = 0.27, rate = 0.035, h = 20, drift =  15, sz = 2.8, dark = false },
 }
 
+-- Deterministic sandstone clods leaping/rolling outward off subterranean dune prow & flanks (14 clods)
+M.SUB_CLODS = {
+  { fwd =  22, side = -1, spread = 54, h = 28, sz = 4.6, phase = 0.04, rate = 0.036, rot = -2.4, dark = false },
+  { fwd =  18, side =  1, spread = 58, h = 32, sz = 5.2, phase = 0.31, rate = 0.034, rot =  2.1, dark = true  },
+  { fwd =  10, side = -1, spread = 66, h = 22, sz = 3.8, phase = 0.62, rate = 0.040, rot = -1.9, dark = true  },
+  { fwd =   6, side =  1, spread = 62, h = 26, sz = 4.2, phase = 0.17, rate = 0.038, rot =  2.8, dark = false },
+  { fwd =  -6, side = -1, spread = 52, h = 18, sz = 4.8, phase = 0.48, rate = 0.032, rot = -2.2, dark = false },
+  { fwd = -12, side =  1, spread = 56, h = 20, sz = 4.0, phase = 0.83, rate = 0.037, rot =  1.7, dark = true  },
+  { fwd = -24, side = -1, spread = 48, h = 15, sz = 3.6, phase = 0.22, rate = 0.042, rot = -2.6, dark = true  },
+  { fwd = -32, side =  1, spread = 50, h = 16, sz = 4.4, phase = 0.55, rate = 0.035, rot =  2.3, dark = false },
+  { fwd = -46, side = -1, spread = 44, h = 14, sz = 3.4, phase = 0.76, rate = 0.039, rot = -1.8, dark = false },
+  { fwd = -54, side =  1, spread = 42, h = 12, sz = 3.6, phase = 0.09, rate = 0.044, rot =  2.5, dark = true  },
+  { fwd =  28, side =  1, spread = 38, h = 36, sz = 3.2, phase = 0.41, rate = 0.046, rot =  3.1, dark = false },
+  { fwd =  26, side = -1, spread = 40, h = 34, sz = 3.4, phase = 0.69, rate = 0.043, rot = -2.9, dark = true  },
+  { fwd = -68, side = -1, spread = 38, h = 11, sz = 3.0, phase = 0.27, rate = 0.036, rot = -1.5, dark = true  },
+  { fwd = -78, side =  1, spread = 36, h = 10, sz = 3.2, phase = 0.91, rate = 0.033, rot =  1.9, dark = false },
+}
+
+-- Deterministic soft dust puffs kicked up around prow & flanks of subterranean dune wave (8 puffs)
+M.SUB_DUST_PUFFS = {
+  { fwd =  30, side =  0, lat =  0, rx = 34, ry = 18, lift = 10, phase = 0.05, rate = 0.030 },
+  { fwd =  18, side = -1, lat = 26, rx = 28, ry = 15, lift = 12, phase = 0.28, rate = 0.032 },
+  { fwd =  16, side =  1, lat = 26, rx = 28, ry = 15, lift = 11, phase = 0.54, rate = 0.029 },
+  { fwd =   0, side = -1, lat = 36, rx = 32, ry = 16, lift =  9, phase = 0.78, rate = 0.027 },
+  { fwd =  -2, side =  1, lat = 34, rx = 30, ry = 16, lift = 10, phase = 0.16, rate = 0.031 },
+  { fwd = -30, side = -1, lat = 28, rx = 26, ry = 14, lift =  8, phase = 0.42, rate = 0.028 },
+  { fwd = -34, side =  1, lat = 28, rx = 26, ry = 14, lift =  8, phase = 0.68, rate = 0.026 },
+  { fwd = -62, side =  0, lat =  6, rx = 28, ry = 14, lift =  6, phase = 0.88, rate = 0.025 },
+}
+
 -- Deterministic radial sand-slump streaks (12 asymmetric grain-slide streaks converging into pit)
 M.CRATER_SLUMP_STREAKS = {
   { a = 0.19, r0 = 0.72, r1 = 1.04, jit =  0.07, w = 1.8, phase = 0.12, lit = true  },
@@ -435,6 +465,47 @@ M.GRADS = {
     { 0.00, "rgba(96, 62, 30, 0.50)" },
     { 0.62, "rgba(176, 128, 68, 0.24)" },
     { 1.00, "rgba(176, 128, 68, 0)" },
+  })),
+  duneWaveShadeF1 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(38, 20, 8, 0.68)" },
+    { 0.48, "rgba(74, 42, 18, 0.42)" },
+    { 0.80, "rgba(118, 76, 36, 0.14)" },
+    { 1.00, "rgba(154, 108, 56, 0)" },
+  })),
+  duneWaveShadeF2 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(16, 8, 18, 0.74)" },
+    { 0.48, "rgba(42, 28, 34, 0.46)" },
+    { 0.80, "rgba(72, 56, 52, 0.16)" },
+    { 1.00, "rgba(91, 72, 61, 0)" },
+  })),
+  duneWaveLitF1 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(242, 210, 146, 0.96)" },
+    { 0.44, "rgba(196, 142, 74, 0.86)" },
+    { 0.76, "rgba(138, 90, 42, 0.36)" },
+    { 1.00, "rgba(154, 108, 56, 0)" },
+  })),
+  duneWaveLitF2 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(158, 138, 114, 0.94)" },
+    { 0.44, "rgba(102, 80, 70, 0.82)" },
+    { 0.76, "rgba(52, 36, 42, 0.36)" },
+    { 1.00, "rgba(44, 30, 36, 0)" },
+  })),
+  trenchBed = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(38, 20, 10, 0.52)" },
+    { 0.64, "rgba(72, 42, 20, 0.24)" },
+    { 1.00, "rgba(110, 71, 36, 0)" },
+  })),
+  duneDustCloudF1 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(240, 210, 152, 0.52)" },
+    { 0.48, "rgba(202, 156, 94, 0.26)" },
+    { 0.80, "rgba(164, 118, 64, 0.08)" },
+    { 1.00, "rgba(154, 108, 56, 0)" },
+  })),
+  duneDustCloudF2 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(140, 122, 108, 0.48)" },
+    { 0.48, "rgba(92, 76, 70, 0.24)" },
+    { 0.80, "rgba(54, 40, 44, 0.08)" },
+    { 1.00, "rgba(40, 28, 34, 0)" },
   })),
   crestRidge = makeLinDesc(vg.compileStops({
     { 0.00, "#eac88a" },
