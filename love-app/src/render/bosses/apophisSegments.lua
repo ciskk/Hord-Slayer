@@ -833,11 +833,12 @@ end
 -- ============================================================================
 -- 5. Embedded Lances (100% Convex Sub-Polygons + Dedicated Pass) & Body Segments
 -- ============================================================================
-function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject, airTuck)
+function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject, airTuck, lanceGust)
   if detail == nil then
     detail = not graphicsQuality.isPerformance()
   end
   local tuck = clamp01(airTuck or 0)
+  local gust = clamp01(lanceGust or 0)
   local effTilt = def.tilt + ((def.side == -1) and (0.58 * tuck) or 0)
   local effLen = def.len * lerp(1.0, 0.72, tuck)
 
@@ -881,7 +882,9 @@ function M.drawEmbeddedLance(r, def, fc, hitFlash, detail, eject, airTuck)
     local bH = (bLen >= 25) and 11.8 or 10.2
     local midY = bTop + bH * 0.49
     local bBot = bTop + bH
-    local wave = sin(fc * lerp(0.12, 0.24, tuck) + def.len * 0.7) * lerp(2.6, 1.5, tuck)
+    local waveFreq = lerp(0.12, 0.34, max(tuck, gust))
+    local waveAmp = lerp(2.6, 5.2, gust) * lerp(1.0, 0.65, tuck * (1.0 - gust))
+    local wave = sin(fc * waveFreq + def.len * 0.7) * waveAmp
     local x0 = 1.2 * bDir
     local forkX = bLen * 0.56 * bDir
     local tip1X, tip1Y = bLen * bDir, bTop + 1.0 + wave
@@ -989,11 +992,12 @@ function M.getLanceSubmergeFade(s)
   return 1.0
 end
 
-function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detail, bucketArr, bucketFilter, flipArr)
+function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detail, bucketArr, bucketFilter, flipArr, lanceGust)
   if m >= 0.99 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
   local dp = clamp01(deathProg or 0)
   local baseFlip = ((flipY or 1) < 0) and -1 or 1
+  local gust = clamp01(lanceGust or 0)
 
   vg.setLineJoin("bevel")
   vg.setLineCap("butt")
@@ -1023,7 +1027,7 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detai
           vg.rotate(eject * def.side * 0.85)
         end
         local airTuck = (def.side == -1 and (s.z or 0) > 24) and smoothstep(clamp01(((s.z or 0) - 24) / 56)) or 0
-        M.drawEmbeddedLance(s.radius, def, fc, hitFlash, detail, eject, airTuck)
+        M.drawEmbeddedLance(s.radius, def, fc, hitFlash, detail, eject, airTuck, gust)
         vg.pop()
       end
     end

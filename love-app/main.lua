@@ -5602,25 +5602,32 @@ local function runUnitAssertions()
     end
     aRen.draw({ bossId = 5, x = 0, y = 0, actionState = "DEATH_COLLAPSE", deathProgress = 0.45, morphProgress = 1.0 }, 45, nil)
 
-    -- Phase 3B: 4-act SPAWN_INTRO sweep (facing 1 & -1), camera framing, lighting convergence & shadow active rules
+    -- Phase 3B: 5-act SPAWN_INTRO sweep (540f, facing 1 & -1), wide Act 0 camera framing, lighting & shadows
     local aIntro = require("src.render.bosses.apophisIntro")
     local lsMod = require("src.render.lightingSystem")
     local ssMod = require("src.render.shadowSystem")
-    for _, pr in ipairs({ 0.0, 0.10, 0.22, 0.33, 0.49, 0.61, 0.73, 0.90, 0.99, 1.0 }) do
+    local mockPlayer = { x = -185, y = 20 }
+    for _, pr in ipairs({ 0.0, 0.14, 0.28, 0.36, 0.45, 0.50, 0.60, 0.70, 0.78, 0.94, 1.0 }) do
       local actIdx = aIntro.getActInfo(pr)
-      assert(actIdx >= 1 and actIdx <= 4, "valid act index")
+      assert(actIdx >= 0 and actIdx <= 4, "valid act index")
+      local bMock = { bossId = 5, x = 0, y = 0, facing = 1, introDuration = 540, introTimer = 540 * (1 - pr), introBreachX = 0, introBreachY = 0, introStartX = -260, introStartY = 18, introPlayerX = mockPlayer.x, introPlayerY = mockPlayer.y }
       for _, fSign in ipairs({ 1, -1 }) do
-        aRen.draw({ bossId = 5, x = 0, y = 0, facing = fSign, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * (1 - pr) }, 45, nil)
+        bMock.facing = fSign
+        aRen.draw({ bossId = 5, x = 0, y = 0, facing = fSign, actionState = "SPAWN_INTRO", introDuration = 540, introTimer = 540 * (1 - pr), introBreachX = 0, introBreachY = 0, introStartX = -fSign * 260, introStartY = 18 }, 45, nil)
       end
-      local zD = aIntro.getIntroFraming({ bossId = 5, x = 0, y = 0, introDuration = 360, introTimer = 360 * (1 - pr) }, 1.25, 1280, 720)
-      local zM = aIntro.getIntroFraming({ bossId = 5, x = 0, y = 0, introDuration = 360, introTimer = 360 * (1 - pr) }, 0.80, 390, 844)
+      bMock.facing = 1
+      local zD = aIntro.getIntroFraming(bMock, 1.25, 1280, 720, mockPlayer)
+      local zM = aIntro.getIntroFraming(bMock, 0.80, 390, 844, mockPlayer)
       assert(zD >= 0.4 and zM >= 0.4, "valid intro camera zoom")
-      local _, _, lRad, lR, lG, lB, lInt = lsMod.getBoss5IntroLightParams({ bossId = 5, x = 0, y = 0, introDuration = 360, introTimer = 360 * (1 - pr) })
+      if pr < aIntro.ACT0_END then
+        assert(zD <= 1.25, "Act 0 desktop camera must stay pulled back")
+      end
+      local _, _, lRad, lR, lG, lB, lInt = lsMod.getBoss5IntroLightParams(bMock)
       assert(lRad > 0 and lR >= 0 and lG >= 0 and lB >= 0 and lInt >= 0, "valid intro light params")
     end
     local prevPanX, prevPanY, prevZoom = cam.cinematic.panX, cam.cinematic.panY, cam.zoom
     local prevIsCine, prevRet, prevLb = cam.cinematic.isCinematic, cam.cinematic.returningToPlayer, cam.cinematic.letterboxProgress
-    local mockBossW = { currentBoss = { bossId = 5, x = 120, y = -30, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 180 } }
+    local mockBossW = { currentBoss = { bossId = 5, x = 120, y = -30, actionState = "SPAWN_INTRO", introDuration = 540, introTimer = 270, introBreachX = 120, introBreachY = -30, introStartX = -140, introStartY = -12 } }
     cam.updateBossChoreography(1.0, mockBossW, { x = 0, y = 0 }, nil)
     assert(cam.cinematic.isCinematic == true and cam.zoom >= 0.4, "camera choreography active for Boss 5 intro")
     cam.cinematic.isCinematic = prevIsCine; cam.cinematic.returningToPlayer = prevRet; cam.cinematic.letterboxProgress = prevLb
@@ -7142,6 +7149,7 @@ function love.update(dt)
       or qaScene == "boss5_ring_qa"
       or qaScene == "boss5_coil_dash_qa"
       or qaScene == "boss5_leap_f1_qa"
+      or qaScene == "boss5_intro_rework_qa"
       or qaScene == "phase_v15_boss3_qa"
       or qaScene == "phase_v16_boss4_qa"
       or qaScene == "phase_v17_cinematics_qa"
@@ -9571,7 +9579,7 @@ function love.draw()
         vg.reset()
       end
       widgets.endFrame(); qa.afterDraw(); return
-    elseif qaScene == "boss5_live_anim_qa" or qaScene == "boss5_live_states_qa" or qaScene == "boss5_tail_whip_qa" or qaScene == "boss5_eggs_qa" or qaScene == "boss5_outcrops_qa" or qaScene == "boss5_ring_qa" or qaScene == "boss5_coil_dash_qa" or qaScene == "boss5_leap_f1_qa" then
+    elseif qaScene == "boss5_live_anim_qa" or qaScene == "boss5_live_states_qa" or qaScene == "boss5_tail_whip_qa" or qaScene == "boss5_eggs_qa" or qaScene == "boss5_outcrops_qa" or qaScene == "boss5_ring_qa" or qaScene == "boss5_coil_dash_qa" or qaScene == "boss5_leap_f1_qa" or qaScene == "boss5_intro_rework_qa" then
       qa.drawBoss5LiveSheet(qaScene, w, h, buildQaDeps())
       widgets.endFrame(); qa.afterDraw(); return
     elseif qaScene == "phase_v15_boss3_qa" then

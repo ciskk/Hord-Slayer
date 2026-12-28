@@ -269,7 +269,10 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     cam.cinematic.returnTimer = 0
     cam.cinematic.returnOffsetX = 0
     cam.cinematic.returnOffsetY = 0
-    cam.cinematic.letterboxProgress = math_min(1, cam.cinematic.letterboxProgress + 0.05 * dt60)
+    local lbStep = (boss.bossId == 5 and st == "SPAWN_INTRO"
+      and apophisIntro.getActInfo(1 - (boss.introTimer or 0) / math_max(1, boss.introDuration or apophisIntro.INTRO_DURATION)) == 0)
+      and 0.025 or 0.05
+    cam.cinematic.letterboxProgress = math_min(1, cam.cinematic.letterboxProgress + lbStep * dt60)
 
     local targetZoom = cam.baseZoom
     local focusX, focusY = boss.x, boss.y
@@ -299,7 +302,7 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
       focusX = fX
       focusY = fY
     elseif boss.bossId == 5 and st == "SPAWN_INTRO" then
-      local fZoom, fX, fY = apophisIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+      local fZoom, fX, fY = apophisIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, player)
       targetZoom = fZoom
       focusX = fX
       focusY = fY
