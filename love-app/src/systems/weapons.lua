@@ -573,7 +573,7 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
   if (player.dashDuration or 0) > 0 and (player.rolandImpactCooldown or 0) <= 0 then
     local hit = false
     local stamp = combat.nextAoeHitStamp()
-    local rBuf, rN = world.grid:getNeighborIndices(player.x, player.y, 48)
+    local rBuf, rN = world.grid:getNeighborIndices(player.x, player.y, 96)
     for k = 1, rN do
       local e = world.enemies[rBuf[k]]
       if isValidTarget(e) then

@@ -170,6 +170,8 @@ local player = {
   tFrame = 0,
   vx = 0,
   vy = 0,
+  lastStepX = 0,
+  lastStepY = 0,
   berserkTimer = 0,
   thermalSpeedBuffTimer = 0,
   roarOriginX = 0,
@@ -569,6 +571,8 @@ function M.reset(heroKey, opts)
   player.tFrame = 0
   player.vx = 0
   player.vy = 0
+  player.lastStepX = 0
+  player.lastStepY = 0
   player.pushVx = 0
   player.pushVy = 0
 
@@ -1448,6 +1452,7 @@ end
 
 function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles, arenaBounds, pulseRings, arenaTheme)
   player.tFrame = tFrame
+  local prevStepX, prevStepY = player.x, player.y
 
   if player.iFrames > 0 then player.iFrames = math_max(0, player.iFrames - dt60) end
   if player.bossIFrames > 0 then player.bossIFrames = math_max(0, player.bossIFrames - dt60) end
@@ -1722,6 +1727,9 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
       arenaBounds.barrierAngle = math_atan2(pdy, pdx)
     end
   end
+
+  player.lastStepX = player.x - prevStepX
+  player.lastStepY = player.y - prevStepY
 
   if wasKaelPhasing then
     kaelUlt.traceKaelPhase(player.x, player.y, player.invisTimer <= 0, player.facing, player.isMoving)

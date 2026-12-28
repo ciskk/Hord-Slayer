@@ -38,7 +38,7 @@ local clamp01 = mats.clamp01
 local lerp = mats.lerp
 local smoothstep = mats.smoothstep
 
-local BODY_NODE_SEGS = { 4, 7, 10, 13 }
+local BODY_NODE_SEGS = { 3, 5, 7, 9, 11, 13, 15, 16 }
 local CREST_TRAIL_CAP = 26
 local LEAP_SEG_STEP = 0.058
 
@@ -246,7 +246,7 @@ local function spawnBodyHitNodes(e, world)
       x = s and s.x or e.x,
       y = s and s.y or e.y,
       vx = 0, vy = 0,
-      radius = SEG_RADII[segIdx] or 24,
+      radius = max(14, SEG_RADII[segIdx] or 24),
       hp = e.hp,
       maxHp = e.maxHp,
       color = e.color,
@@ -294,7 +294,7 @@ local function syncBodyHitNodes(e)
       node.id = e.id
       node.x = s.x
       node.y = s.y - elev
-      node.radius = s.radius or SEG_RADII[node.segIndex] or 24
+      node.radius = max(14, s.radius or SEG_RADII[node.segIndex] or 24)
       node.hp = e.hp
       node.maxHp = e.maxHp
       node.hitFlash = e.hitFlash or 0
@@ -4790,8 +4790,8 @@ function M.runUnitTest()
   local b = spawner.spawnBoss(w, p, 5, nil, mockCam, combat)
   assert(b and b.bossId == 5 and b.actionState == "SPAWN_INTRO", "Apophis must start in SPAWN_INTRO")
   assert(b.introDuration == 360 and b.segments and #b.segments == 16, "16 segments + 360f intro")
-  assert(b.bodyHitNodes and #b.bodyHitNodes == 4, "4 bodyHitNodes required")
-  for i = 1, 4 do assert(b.bodyHitNodes[i].id == b.id and b.bodyHitNodes[i].isBossBodyNode == true, "body node id mismatch") end
+  assert(b.bodyHitNodes and #b.bodyHitNodes == #BODY_NODE_SEGS, tostring(#BODY_NODE_SEGS) .. " bodyHitNodes required")
+  for i = 1, #BODY_NODE_SEGS do assert(b.bodyHitNodes[i].id == b.id and b.bodyHitNodes[i].isBossBodyNode == true, "body node id mismatch") end
 
   local introAudioLog = {}
   local introAudioSpy = { play = function(name) introAudioLog[#introAudioLog + 1] = name end }
@@ -4986,6 +4986,85 @@ function M.runUnitTest()
   assert((b.hoodFlare or 1.0) <= 0.92, "STAGGERED_EXPOSED hoodFlare must stay retracted <= 0.92 (got " .. tostring(b.hoodFlare) .. ")")
   assert(b.segments[1].z <= 10.5, "STAGGERED_EXPOSED headZ must slump <= 10.5 (got " .. tostring(b.segments[1].z) .. ")")
   assert(#w.particles >= 1, "STAGGERED_EXPOSED must emit steam/dust particles from cracked armor")
+
+  -- 3I. Solid body collision + anti-tunneling + full 6-hit Sir Roland ULT on center (seg 7) and tail (seg 15)
+  do
+    local physMod = require("src.systems.physics")
+    local zeroIn = { x = 0, y = 0 }
+
+    local function setupRolandBodyTest(segIdx, startOffY, dt60, frames, stateOverride)
+      resetCluster()
+      b.facing = 1
+      b.x, b.y = 0, 0
+      b.actionState = stateOverride or "CHASE"
+      b.isSubmerged = false
+      b.isTargetable = true
+      M.seedBodyBehindHead(b, 20)
+      syncBodyHitNodes(b)
+      w.grid:rebuild(w.enemies)
+      local seg = b.segments[segIdx]
+      p.characterKey = "KNIGHT"
+      p.x, p.y = seg.x, seg.y + startOffY
+      p.vx, p.vy = 0, 0
+      p.pushVx, p.pushVy = 0, 0
+      p.lastStepX, p.lastStepY = 0, 0
+      p.damage = 100
+      p.critChance = 0
+      p.dashDuration = 24
+      p.dashVx, p.dashVy = 0, 16
+      p.rolandImpactCooldown = 0
+      p.rolandTrailDistance = 0
+      p.invisTimer = 0
+      p.isPhasing = false
+      return seg
+    end
+
+    -- Case 1: Center (seg 7) at dt60=1.0 (24f) — blocked + full 6 hits (1320 dmg)
+    local s7 = setupRolandBodyTest(7, -70, 1.0, 24)
+    for f = 1, 24 do
+      w.grid:rebuild(w.enemies)
+      playerMod.update(1.0, f, zeroIn, mockCam, nil, w.bullets, w.acidPuddles, nil, w.pulseRings, "SANDWORM")
+      weapons.updateUltCombatEffects(w, p, 1.0, nil, combat, nil)
+      physMod.update(w, p, 1.0, combat)
+      assert(p.y < s7.y, string.format("Roland ULT tunneled through Apophis center (seg 7) at f=%d (py=%.2f s7y=%.2f)", f, p.y, s7.y))
+    end
+    assert(62000 - b.hp == 1320, "Roland ULT on center (seg 7) must land all 6 hits=1320 dmg (got " .. tostring(62000 - b.hp) .. ")")
+
+    -- Case 2: Tail (seg 15) at dt60=1.0 (24f) — blocked + full 6 hits (1320 dmg)
+    local s15 = setupRolandBodyTest(15, -60, 1.0, 24)
+    for f = 1, 24 do
+      w.grid:rebuild(w.enemies)
+      playerMod.update(1.0, f, zeroIn, mockCam, nil, w.bullets, w.acidPuddles, nil, w.pulseRings, "SANDWORM")
+      weapons.updateUltCombatEffects(w, p, 1.0, nil, combat, nil)
+      physMod.update(w, p, 1.0, combat)
+      assert(p.y < s15.y, string.format("Roland ULT tunneled through Apophis tail (seg 15) at f=%d (py=%.2f s15y=%.2f)", f, p.y, s15.y))
+    end
+    assert(62000 - b.hp == 1320, "Roland ULT on tail (seg 15) must land all 6 hits=1320 dmg (got " .. tostring(62000 - b.hp) .. ")")
+
+    -- Case 3: Anti-tunneling on tail (seg 15) at dt60=2.0 (12f @ 32px/frame)
+    local s15Fast = setupRolandBodyTest(15, -60, 2.0, 12)
+    for f = 1, 12 do
+      w.grid:rebuild(w.enemies)
+      playerMod.update(2.0, f * 2, zeroIn, mockCam, nil, w.bullets, w.acidPuddles, nil, w.pulseRings, "SANDWORM")
+      weapons.updateUltCombatEffects(w, p, 2.0, nil, combat, nil)
+      physMod.update(w, p, 2.0, combat)
+      assert(p.y < s15Fast.y, string.format("Roland ULT dt60=2.0 tunneled through tail (seg 15) at f=%d (py=%.2f s15y=%.2f)", f, p.y, s15Fast.y))
+    end
+
+    -- Case 4: Airborne DUNE_LEAP stays intangible so Roland passes cleanly beneath
+    local s7Air = setupRolandBodyTest(7, -70, 1.0, 24, "DUNE_LEAP")
+    for f = 1, 24 do
+      w.grid:rebuild(w.enemies)
+      playerMod.update(1.0, f, zeroIn, mockCam, nil, w.bullets, w.acidPuddles, nil, w.pulseRings, "SANDWORM")
+      weapons.updateUltCombatEffects(w, p, 1.0, nil, combat, nil)
+      physMod.update(w, p, 1.0, combat)
+    end
+    assert(p.y > s7Air.y, "Roland ULT must pass freely beneath airborne DUNE_LEAP (py=" .. tostring(p.y) .. " s7y=" .. tostring(s7Air.y) .. ")")
+
+    p.dashDuration = 0; p.dashVx = 0; p.dashVy = 0; p.vx = 0; p.vy = 0
+    p.lastStepX = 0; p.lastStepY = 0; p.rolandImpactCooldown = 0
+    p.pushVx = 0; p.pushVy = 0; p.rolandTrailDistance = 0
+  end
 
   -- 4. Exercise all 4 attacks P1 & P2 + Ecdise <50%
   local function stepFrames(n)

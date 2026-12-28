@@ -10,6 +10,7 @@ local sqrt = math.sqrt
 local max = math.max
 local min = math.min
 local floor = math.floor
+local ceil = math.ceil
 
 local cactusAttacker = {
   x = 0,
@@ -31,6 +32,19 @@ local FLYING_TYPES = {
   MOBILE_HIVE = true,
 }
 
+local function isBossIntangible(b)
+  if not b or b.dead or (b.hp or 0) <= 0 then return true end
+  local st = b.actionState
+  local stAlt = b.state
+  return b.mistState == "DASHING"
+    or st == "TELEPORTING" or st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE"
+    or stAlt == "DASH" or stAlt == "DASH_STRIKE" or stAlt == "TELEPORT"
+    or b.isSubmerged
+    or st == "DUNE_LEAP" or st == "BURROW_DIVE" or st == "BURROW_CHASE" or st == "BREACH_WINDUP"
+    or st == "CATACLYSM_LEAP" or st == "CATACLYSM_BREACH_WINDUP" or st == "CATACLYSM_DIVE"
+    or st == "CATACLYSM_BURROW_REPOSITION" or st == "SUBTERRANEAN"
+end
+
 function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
   if not world or not player then return end
   local enemies = world.enemies
@@ -51,7 +65,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
           or a.isBossSubTarget
           or (a.baseType == "STALKER" and a.isTargetable == false)
           or (a.emergeTimer or 0) > 0
-          or (a.isBoss and (a.mistState == "DASHING" or a.actionState == "TELEPORTING" or a.actionState == "SPAWN_INTRO" or a.actionState == "DEATH_COLLAPSE" or a.state == "DASH" or a.state == "DASH_STRIKE" or a.state == "TELEPORT" or a.isSubmerged or a.actionState == "DUNE_LEAP" or a.actionState == "BURROW_DIVE" or a.actionState == "BURROW_CHASE" or a.actionState == "BREACH_WINDUP" or a.actionState == "CATACLYSM_LEAP" or a.actionState == "CATACLYSM_BREACH_WINDUP" or a.actionState == "CATACLYSM_DIVE" or a.actionState == "CATACLYSM_BURROW_REPOSITION" or a.actionState == "SUBTERRANEAN"))
+          or (a.isBoss and isBossIntangible(a))
         if not skipA then
           local ar = a.radius or 14
           local rQuery = ar + 36
@@ -69,7 +83,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
                   if j > i then
                     local b = enemies[j]
                     if b and not b.dead and b.hp > 0 and b.baseType ~= "BAT" and not b.isBossSubTarget and not (b.baseType == "STALKER" and b.isTargetable == false) and (b.emergeTimer or 0) <= 0
-                      and not (b.isBoss and (b.mistState == "DASHING" or b.actionState == "TELEPORTING" or b.actionState == "SPAWN_INTRO" or b.actionState == "DEATH_COLLAPSE" or b.state == "DASH" or b.state == "DASH_STRIKE" or b.state == "TELEPORT" or b.isSubmerged or b.actionState == "DUNE_LEAP" or b.actionState == "BURROW_DIVE" or b.actionState == "BURROW_CHASE" or b.actionState == "BREACH_WINDUP" or b.actionState == "CATACLYSM_LEAP" or b.actionState == "CATACLYSM_BREACH_WINDUP" or b.actionState == "CATACLYSM_DIVE" or b.actionState == "CATACLYSM_BURROW_REPOSITION" or b.actionState == "SUBTERRANEAN")) then
+                      and not (b.isBoss and isBossIntangible(b)) then
                       local dx = b.x - a.x
                       local dy = b.y - a.y
                       local br = b.radius or 14
@@ -114,52 +128,99 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
   local isShieldBash = (player.knightShieldBashTimer or 0) > 0
   local isBerserk = (player.berserkTimer or 0) > 0
 
-  local pBuf, pCount = grid:getNeighborIndices(px, py, 95)
+  local stepDx = player.lastStepX or 0
+  local stepDy = player.lastStepY or 0
+  player.lastStepX = 0
+  player.lastStepY = 0
+  local stepLenSq = stepDx * stepDx + stepDy * stepDy
+  if stepLenSq > 100 and stepLenSq <= 4096 then
+    local stepLen = sqrt(stepLenSq)
+    local subSteps = max(2, ceil(stepLen / 7.5))
+    local curX = player.x - stepDx
+    local curY = player.y - stepDy
+    local incX = stepDx / subSteps
+    local incY = stepDy / subSteps
+    for _ = 1, subSteps do
+      curX = curX + incX
+      curY = curY + incY
+      local sBuf, sCount = grid:getNeighborIndices(curX, curY, 96)
+      for sk = 1, sCount do
+        local se = enemies[sBuf[sk]]
+        if se and not se.dead and (se.hp or 0) > 0 and (se.emergeTimer or 0) <= 0 then
+          local solidBoss = se.isBoss and not isBossIntangible(se)
+          local solidNode = se.isBossBodyNode == true and se.isTargetable ~= false and not isBossIntangible(se.parentBoss)
+          if solidBoss or solidNode then
+            local er = se.radius or 14
+            local dx = curX - se.x
+            local dy = curY - se.y
+            local minDist = pr + er
+            local d2 = dx * dx + dy * dy
+            if d2 < minDist * minDist then
+              local d = sqrt(max(0.0001, d2))
+              local overlap = minDist - d
+              local nx = (d > 0.0001) and (dx / d) or 1
+              local ny = (d > 0.0001) and (dy / d) or 0
+              curX = curX + nx * overlap
+              curY = curY + ny * overlap
+            end
+          end
+        end
+      end
+    end
+    player.x = curX
+    player.y = curY
+  end
+
+  local pBuf, pCount = grid:getNeighborIndices(player.x, player.y, 96)
   for k = 1, pCount do
     local e = enemies[pBuf[k]]
-    if e and not e.dead and e.hp > 0 and (e.emergeTimer or 0) <= 0 and not e.isBossSubTarget and not (e.baseType == "STALKER" and e.isTargetable == false)
-      and not (e.isBoss and (e.mistState == "DASHING" or e.actionState == "TELEPORTING" or e.actionState == "SPAWN_INTRO" or e.actionState == "DEATH_COLLAPSE" or e.isSubmerged or e.actionState == "DUNE_LEAP" or e.actionState == "BURROW_DIVE" or e.actionState == "BURROW_CHASE" or e.actionState == "BREACH_WINDUP" or e.actionState == "CATACLYSM_LEAP" or e.actionState == "CATACLYSM_BREACH_WINDUP" or e.actionState == "CATACLYSM_DIVE" or e.actionState == "CATACLYSM_BURROW_REPOSITION" or e.actionState == "SUBTERRANEAN")) then
-      local er = e.radius or 14
-      local dx = px - e.x
-      local dy = py - e.y
-      local minDist = pr + er
-      local d2 = dx * dx + dy * dy
-      if d2 < minDist * minDist then
-        local d = sqrt(max(0.0001, d2))
-        local overlap = minDist - d
-        local nx = (d > 0.0001) and (dx / d) or 1
-        local ny = (d > 0.0001) and (dy / d) or 0
+    if e and not e.dead and e.hp > 0 and (e.emergeTimer or 0) <= 0
+      and not (e.baseType == "STALKER" and e.isTargetable == false)
+      and not (e.isBoss and isBossIntangible(e)) then
+      local isSolidBodyNode = (e.isBossBodyNode == true and e.isTargetable ~= false and not isBossIntangible(e.parentBoss))
+      if (not e.isBossSubTarget) or isSolidBodyNode then
+        local er = e.radius or 14
+        local dx = player.x - e.x
+        local dy = player.y - e.y
+        local minDist = pr + er
+        local d2 = dx * dx + dy * dy
+        if d2 < minDist * minDist then
+          local d = sqrt(max(0.0001, d2))
+          local overlap = minDist - d
+          local nx = (d > 0.0001) and (dx / d) or 1
+          local ny = (d > 0.0001) and (dy / d) or 0
 
-        if isPhasing and not e.isBoss and not e.isMiniBoss then
-          -- Rogue Phantom Veil phasing shove + stun (never displace bosses/minibosses)
-          local push = overlap + pSpd * 3.2 * dt60
-          e.x = e.x - nx * push
-          e.y = e.y - ny * push
-          e.stunTimer = max(e.stunTimer or 0, 22)
-          if combat and combat.cancelEnemyMeleeAttack then
-            combat.cancelEnemyMeleeAttack(e, 20)
-          end
-        else
-          if isShieldBash and not e.isBoss then
-            e.x = e.x - nx * (overlap + 14 * dt60)
-            e.y = e.y - ny * (overlap + 14 * dt60)
-            e.stunTimer = max(e.stunTimer or 0, 35)
-          elseif e.isBoss or e.isMiniBoss then
-            -- Heavy boss/miniboss pushes player 100% (no passive BOSS_TOUCH damage; attacks deal damage explicitly)
-            player.x = player.x + nx * overlap
-            player.y = player.y + ny * overlap
-          elseif e.combatState == "WINDUP" or e.combatState == "STRIKE" then
-            -- Attacking enemies get pushed aside without slowing player
-            e.x = e.x - nx * overlap
-            e.y = e.y - ny * overlap
+          if isPhasing and not e.isBoss and not e.isMiniBoss and not isSolidBodyNode then
+            -- Rogue Phantom Veil phasing shove + stun (never displace bosses/minibosses)
+            local push = overlap + pSpd * 3.2 * dt60
+            e.x = e.x - nx * push
+            e.y = e.y - ny * push
+            e.stunTimer = max(e.stunTimer or 0, 22)
+            if combat and combat.cancelEnemyMeleeAttack then
+              combat.cancelEnemyMeleeAttack(e, 20)
+            end
           else
-            local eliteWeight = e.isElite and 0.55 or 1.0
-            local berserkMult = isBerserk and 1.75 or 1.0
-            local slideMult = 1.30 * berserkMult * eliteWeight
-            e.x = e.x - nx * overlap * 0.72 * slideMult
-            e.y = e.y - ny * overlap * 0.72 * slideMult
-            player.x = player.x + nx * overlap * 0.28 / berserkMult
-            player.y = player.y + ny * overlap * 0.28 / berserkMult
+            if isShieldBash and not e.isBoss and not isSolidBodyNode then
+              e.x = e.x - nx * (overlap + 14 * dt60)
+              e.y = e.y - ny * (overlap + 14 * dt60)
+              e.stunTimer = max(e.stunTimer or 0, 35)
+            elseif e.isBoss or e.isMiniBoss or isSolidBodyNode then
+              -- Heavy boss/miniboss pushes player 100% (no passive BOSS_TOUCH damage; attacks deal damage explicitly)
+              player.x = player.x + nx * overlap
+              player.y = player.y + ny * overlap
+            elseif e.combatState == "WINDUP" or e.combatState == "STRIKE" then
+              -- Attacking enemies get pushed aside without slowing player
+              e.x = e.x - nx * overlap
+              e.y = e.y - ny * overlap
+            else
+              local eliteWeight = e.isElite and 0.55 or 1.0
+              local berserkMult = isBerserk and 1.75 or 1.0
+              local slideMult = 1.30 * berserkMult * eliteWeight
+              e.x = e.x - nx * overlap * 0.72 * slideMult
+              e.y = e.y - ny * overlap * 0.72 * slideMult
+              player.x = player.x + nx * overlap * 0.28 / berserkMult
+              player.y = player.y + ny * overlap * 0.28 / berserkMult
+            end
           end
         end
       end

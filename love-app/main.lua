@@ -1664,7 +1664,7 @@ local function runUnitAssertions()
     if bId == 2 and #(boss.orbitals or {}) ~= 3 then bossInstOk = false end
     if bId == 3 and #(boss.lanterns or {}) ~= 3 then bossInstOk = false end
     if bId == 4 and (#(boss.anchors or {}) ~= 3 or (bw.arenaBounds and bw.arenaBounds.radius) ~= 620) then bossInstOk = false end
-    if bId == 5 and #(boss.bodyHitNodes or {}) ~= 4 then bossInstOk = false end
+    if bId == 5 and #(boss.bodyHitNodes or {}) ~= 8 then bossInstOk = false end
   end
 
   -- 7. Phase 3 Unit Check: Boss 2 Litocisto Collapse -> 45% mitigation -> 3% (3240) backlash + 115f RECOVERY (+35% dmg taken)
