@@ -72,10 +72,10 @@ local TOOTH_RING_2 = buildToothRing(6, 0.56, 2.8)
 
 -- Pre-allocated Phase 2 colossal ivory primary tusks (outer pair behind, saber pair in front)
 local P2_TUSKS = {
-  { sgn = -1, openX = 24, openY = -0.64, closeX = 20, closeY = -0.32, openAng = -0.18, closeAng =  0.46, len = 21, w = 10.5, major = false },
-  { sgn =  1, openX = 24, openY =  0.64, closeX = 20, closeY =  0.32, openAng =  0.18, closeAng = -0.46, len = 21, w = 10.5, major = false },
-  { sgn = -1, openX = 30, openY = -0.46, closeX = 24, closeY = -0.20, openAng = -0.05, closeAng =  0.20, len = 34, w = 13.0, major = true  },
-  { sgn =  1, openX = 30, openY =  0.46, closeX = 24, closeY =  0.20, openAng =  0.05, closeAng = -0.20, len = 34, w = 13.0, major = true  },
+  { sgn = -1, openX = 24, openY = -0.64, closeX = 18, closeY = -0.38, openAng = -0.18, closeAng =  0.28, len = 21, closeLen = 25, w = 10.5, major = false },
+  { sgn =  1, openX = 24, openY =  0.64, closeX = 18, closeY =  0.38, openAng =  0.18, closeAng = -0.28, len = 21, closeLen = 25, w = 10.5, major = false },
+  { sgn = -1, openX = 30, openY = -0.46, closeX = 22, closeY = -0.22, openAng = -0.05, closeAng =  0.15, len = 34, closeLen = 42, w = 13.0, major = true  },
+  { sgn =  1, openX = 30, openY =  0.46, closeX = 22, closeY =  0.22, openAng =  0.05, closeAng = -0.15, len = 34, closeLen = 42, w = 13.0, major = true  },
 }
 
 -- Three overlapping obsidian chevron dorsal collar plates (rear -> front)
@@ -573,7 +573,8 @@ local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail, emerge)
   local bx = lerp(lb.closeX, lb.openX, op)
   local by = lerp(lb.closeY, lb.openY, op) + sgn * (flare * 4.5)
   local rot = lerp(lb.closeAng, lb.openAng, op) + lb.flareAng * flare
-  local ln = lb.armLen * emScale
+  local closeRetract = lerp(0.76, 1.0, op)
+  local ln = lb.armLen * emScale * closeRetract
   local hw = lb.w * 0.5
 
   vg.push()
@@ -627,7 +628,7 @@ local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail, emerge)
   local sx = ln * lb.spurX
   POLY_TRI[1], POLY_TRI[2] = sx - 3.8, sgn * hw * 0.66
   POLY_TRI[3], POLY_TRI[4] = sx + 3.2, sgn * hw * 0.58
-  POLY_TRI[5], POLY_TRI[6] = sx - 1.2, sgn * (hw * 0.80 + 6.8)
+  POLY_TRI[5], POLY_TRI[6] = sx - 1.2, sgn * (hw * 0.80 + 6.8 * lerp(0.42, 1.0, op))
   vg.setFillColor(hitFlash and "#ffffff" or P2.lobeLit)
   tracePolyN(POLY_TRI, 6); vg.fill()
   vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
@@ -636,8 +637,8 @@ local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail, emerge)
 
   -- Curved ivory claw bent inward at the joint (2 strictly convex parts: base quad + tip triangle)
   vg.translate(ln - 2.0, 0)
-  vg.rotate((lb.clawBend or (-sgn * 0.54)) * lerp(0.52, 1.0, op))
-  local cl = lb.clawLen * emScale
+  vg.rotate((lb.clawBend or (-sgn * 0.54)) * lerp(0.30, 1.0, op))
+  local cl = lb.clawLen * emScale * lerp(0.74, 1.0, op)
   local cw = hw * 0.68
   local hook = -sgn * cl * 0.34
   local mX = cl * 0.48
@@ -842,8 +843,8 @@ local function drawPhase2Tusk(r, tk, op, fc, hitFlash)
   local baseX = lerp(tk.closeX, tk.openX, op)
   local baseY = r * lerp(tk.closeY, tk.openY, op)
   local rotAng = lerp(tk.closeAng, tk.openAng, op)
-  local ln = tk.len
-  local w = tk.w
+  local ln = lerp(tk.closeLen or tk.len, tk.len, op)
+  local w = lerp(tk.w * 0.86, tk.w, op)
   local outB_x, outB_y = -3,  sgn * w * 0.52
   local inB_x,  inB_y  = -3, -sgn * w * 0.46
   local outM_x, outM_y = ln * 0.54,  sgn * w * 0.30
@@ -939,13 +940,53 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
   local rimRx = lerp(14, 24, op)
   local rimRy = lerp(r * 0.56, r * 1.02, op)
 
-  if op < 0.25 then
-    POLY_TRI[1], POLY_TRI[2] = 12, -r * 0.58
-    POLY_TRI[3], POLY_TRI[4] = 12,  r * 0.58
-    POLY_TRI[5], POLY_TRI[6] = 42,  0
-    vg.setFillColor(hitFlash and "#ffffff" or P2.bodyShade)
-    tracePolyN(POLY_TRI, 6); vg.fill()
+  if op < 0.35 then
+    -- Elongated 3-tone obsidian drill-cone snout bridge (strictly convex CW pentagon)
+    vg.push()
+    if op > 0.08 then vg.mulAlpha(1.0 - (op - 0.08) / 0.27) end
+    POLY_PENT[1], POLY_PENT[2] = 13, -r * 0.60
+    POLY_PENT[3], POLY_PENT[4] = 27, -r * 0.42
+    POLY_PENT[5], POLY_PENT[6] = 46,  0
+    POLY_PENT[7], POLY_PENT[8] = 27,  r * 0.42
+    POLY_PENT[9], POLY_PENT[10] = 13, r * 0.60
+    vg.setFillColor(hitFlash and "#ffffff" or P2.bodyBase)
+    tracePolyN(POLY_PENT, 10); vg.fill()
+    if not hitFlash then
+      POLY_QUAD[1], POLY_QUAD[2] = 13, -r * 0.60
+      POLY_QUAD[3], POLY_QUAD[4] = 27, -r * 0.42
+      POLY_QUAD[5], POLY_QUAD[6] = 46,  0
+      POLY_QUAD[7], POLY_QUAD[8] = 13, -r * 0.06
+      vg.setFillColor(P2.bodyLit)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+
+      POLY_QUAD[1], POLY_QUAD[2] = 13,  r * 0.08
+      POLY_QUAD[3], POLY_QUAD[4] = 46,  0
+      POLY_QUAD[5], POLY_QUAD[6] = 27,  r * 0.42
+      POLY_QUAD[7], POLY_QUAD[8] = 13,  r * 0.60
+      vg.setFillColor(P2.bodyShade)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+
+      if detail then
+        vg.setStrokeColor(P2.bodyRidge, 0.90)
+        vg.setLineWidth(1.25)
+        vg.beginPath()
+        vg.moveTo(15, -r * 0.48)
+        vg.lineTo(27, -r * 0.32)
+        vg.lineTo(43, -1.2)
+        vg.stroke()
+
+        vg.setStrokeColor(P2.trimMid, 0.65)
+        vg.setLineWidth(1.0)
+        vg.beginPath()
+        vg.moveTo(14, -r * 0.56)
+        vg.lineTo(27, -r * 0.39)
+        vg.lineTo(44, -0.4)
+        vg.stroke()
+      end
+    end
+    tracePolyN(POLY_PENT, 10)
     vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink); vg.setLineWidth(2.0); vg.stroke()
+    vg.pop()
   end
 
   -- 4. Obsidian-violet outer oral ring

@@ -25,10 +25,16 @@ local MAX_SCAR_CRACKS = 8
 local SAND_SCAR_FADE_FRAMES = 240
 local SAND_SCAR_YSCALE = 0.44
 local SAND_SCAR_BED_STOPS = vg.compileStops({
-  { 0.00, "rgba(36, 18, 8, 0.44)" },
-  { 0.48, "rgba(58, 32, 14, 0.30)" },
-  { 0.78, "rgba(110, 71, 36, 0.14)" },
-  { 1.00, "rgba(110, 71, 36, 0)" },
+  { 0.00, "rgba(36, 18, 8, 0.56)" },
+  { 0.48, "rgba(68, 38, 16, 0.36)" },
+  { 0.78, "rgba(116, 76, 38, 0.16)" },
+  { 1.00, "rgba(116, 76, 38, 0)" },
+})
+local SAND_SCAR_BED_P2_STOPS = vg.compileStops({
+  { 0.00, "rgba(22, 13, 20, 0.58)" },
+  { 0.48, "rgba(48, 32, 34, 0.34)" },
+  { 0.78, "rgba(82, 62, 54, 0.14)" },
+  { 1.00, "rgba(82, 62, 54, 0)" },
 })
 local sandScarGrad = {
   type = 2, x0 = 0, y0 = 0, r0 = 0, x1 = 0, y1 = 0, r1 = 1,
@@ -36,6 +42,13 @@ local sandScarGrad = {
   stops = SAND_SCAR_BED_STOPS.stops,
   colors = SAND_SCAR_BED_STOPS.colors,
   stopsId = SAND_SCAR_BED_STOPS.stopsId,
+}
+local sandScarGradP2 = {
+  type = 2, x0 = 0, y0 = 0, r0 = 0, x1 = 0, y1 = 0, r1 = 1,
+  stopCount = SAND_SCAR_BED_P2_STOPS.stopCount,
+  stops = SAND_SCAR_BED_P2_STOPS.stops,
+  colors = SAND_SCAR_BED_P2_STOPS.colors,
+  stopsId = SAND_SCAR_BED_P2_STOPS.stopsId,
 }
 local sandScarStamp = 0
 M.sandScars = {}
@@ -561,26 +574,29 @@ function M.drawSandScars(viewLeft, viewRight, viewTop, viewBottom)
       local maxBound = s.radius * 1.38 + 20
       if not viewLeft or not (s.x + maxBound < viewLeft or s.x - maxBound > viewRight or s.y + maxBound < viewTop or s.y - maxBound > viewBottom) then
         local rawF = (s.life >= SAND_SCAR_FADE_FRAMES) and 1.0 or math_max(0, s.life / SAND_SCAR_FADE_FRAMES)
-        local fadeA = rawF * rawF * (3 - 2 * rawF)
+        local ageFrac = 1.0 - (s.life / math_max(1, s.maxLife or 810))
+        local ageSoft = (ageFrac <= 0.50) and 1.0 or (1.0 - 0.28 * math_min(1.0, (ageFrac - 0.50) / 0.15))
+        local fadeA = rawF * rawF * (3 - 2 * rawF) * ageSoft
         if fadeA > 0.01 then
-          local rx = s.radius * 0.96
+          local rx = s.radius * 1.04
           local ry = rx * SAND_SCAR_YSCALE
+          local grad = s.isPhase2 and sandScarGradP2 or sandScarGrad
           vg.push()
           vg.translate(s.x, s.y)
           vg.mulAlpha(fadeA)
 
-          -- 1. Shaded oval sand depression
+          -- 1. Shaded oval sand depression (grounds cracks into sand)
           vg.push()
           vg.scale(1.0, SAND_SCAR_YSCALE)
-          sandScarGrad.r0, sandScarGrad.r1 = 0, rx
-          vg.setFillGradient(sandScarGrad)
+          grad.r0, grad.r1 = 0, rx
+          vg.setFillGradient(grad)
           vg.fillCircle(0, 0, rx, 20)
           vg.setFillGradient(nil)
           vg.pop()
 
           -- 2. Subtle depression rim arcs (upper shaded, lower beveled sand highlight)
-          vg.setStrokeColor("#241208", 0.30)
-          vg.setLineWidth(1.6)
+          vg.setStrokeColor(s.isPhase2 and "#180e16" or "#241208", 0.28)
+          vg.setLineWidth(1.5)
           vg.beginPath()
           vg.moveTo(-rx * 0.72, -ry * 0.12)
           for k = 1, 7 do
@@ -589,8 +605,8 @@ function M.drawSandScars(viewLeft, viewRight, viewTop, viewBottom)
           end
           vg.stroke()
 
-          vg.setStrokeColor("#e8c588", 0.26)
-          vg.setLineWidth(1.3)
+          vg.setStrokeColor(s.isPhase2 and "#9b846d" or "#e8c588", 0.22)
+          vg.setLineWidth(1.2)
           vg.beginPath()
           vg.moveTo(rx * 0.70, ry * 0.12)
           for k = 1, 7 do
@@ -599,12 +615,12 @@ function M.drawSandScars(viewLeft, viewRight, viewTop, viewBottom)
           end
           vg.stroke()
 
-          -- 3. 6-8 beveled radial cracks (#e8c588 rim + #241208 fissure)
+          -- 3. 6-8 softened beveled radial cracks anchored in depression
           local cracks = s.cracks
           for c = 1, s.crackCount do
             local ck = cracks[c]
-            vg.setStrokeColor("#e8c588", 0.42)
-            vg.setLineWidth(ck.lw * 0.85)
+            vg.setStrokeColor(s.isPhase2 and "#9b846d" or "#e8c588", s.isPhase2 and 0.24 or 0.30)
+            vg.setLineWidth(ck.lw * 0.78)
             vg.beginPath()
             vg.moveTo(ck.x0 + 0.9, ck.y0 + 1.1)
             vg.lineTo(ck.x1 + 0.9, ck.y1 + 1.1)
@@ -612,8 +628,8 @@ function M.drawSandScars(viewLeft, viewRight, viewTop, viewBottom)
             vg.lineTo(ck.x3 + 0.9, ck.y3 + 1.1)
             vg.stroke()
 
-            vg.setStrokeColor("#241208", 0.72)
-            vg.setLineWidth(ck.lw)
+            vg.setStrokeColor(s.isPhase2 and "#180e16" or "#241208", s.isPhase2 and 0.54 or 0.56)
+            vg.setLineWidth(ck.lw * 0.88)
             vg.beginPath()
             vg.moveTo(ck.x0, ck.y0)
             vg.lineTo(ck.x1, ck.y1)
@@ -621,18 +637,18 @@ function M.drawSandScars(viewLeft, viewRight, viewTop, viewBottom)
             vg.lineTo(ck.x3, ck.y3)
             vg.stroke()
 
-            -- 4. Subtle Phase 2 vitrified emerald veins (2-3 per scar, low alpha vs bile pools)
+            -- 4. Restrained Phase 2 vitrified emerald veins (never competes with bile pools)
             if ck.hasVein then
-              vg.setStrokeColor("#18a836", 0.24)
-              vg.setLineWidth(2.4)
+              vg.setStrokeColor("#18a836", 0.18)
+              vg.setLineWidth(2.2)
               vg.beginPath()
               vg.moveTo(ck.x0, ck.y0)
               vg.lineTo(ck.x1, ck.y1)
               vg.lineTo(ck.x2, ck.y2)
               vg.stroke()
 
-              vg.setStrokeColor("#44f05c", 0.34)
-              vg.setLineWidth(1.0)
+              vg.setStrokeColor("#44f05c", 0.24)
+              vg.setLineWidth(0.9)
               vg.beginPath()
               vg.moveTo(ck.x0, ck.y0)
               vg.lineTo(ck.x1, ck.y1)

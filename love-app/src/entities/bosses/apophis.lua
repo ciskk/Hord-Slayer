@@ -726,7 +726,8 @@ function M.applyLeapArcPose(e, startX, startY, landX, landY, leapProg, zMax)
   local dist = max(1, sqrt(dx * dx + dy * dy))
   local vertRatio = abs(dy) / dist
   local downFrac = clamp01(dy / dist)
-  local effZMax = (zMax or 140) * lerp(1.0, 0.62, downFrac)
+  local diagFactor = 4.0 * vertRatio * (1.0 - vertRatio)
+  local effZMax = (zMax or 140) * lerp(1.0, 0.62, downFrac) * (1.0 + 0.08 * diagFactor)
   local faceSign
   if abs(dx) >= 18 then
     faceSign = (dx >= 0) and 1 or -1
@@ -739,7 +740,7 @@ function M.applyLeapArcPose(e, startX, startY, landX, landY, leapProg, zMax)
   e.facing = faceSign
   local latX = faceSign * (dy / dist)
   local latY = -faceSign * (dx / dist)
-  local latAmp = vertRatio * 78
+  local latAmp = vertRatio * 78 + diagFactor * 16
 
   for i = 1, SEG_COUNT do
     local s = segs[i]
@@ -1527,7 +1528,7 @@ local function spawnBileGlob(world, bossHazards, e, tx, ty, flightFrames, dmg, i
   })
 end
 
-local function spawnBilePuddle(world, e, x, y, radius, life, dmg)
+local function spawnBilePuddle(world, e, x, y, radius, life, dmg, seed)
   if world and world.acidPuddles and #world.acidPuddles < 48 then
     world.acidPuddles[#world.acidPuddles + 1] = {
       x = x, y = y,
@@ -1541,7 +1542,49 @@ local function spawnBilePuddle(world, e, x, y, radius, life, dmg)
       dmg = dmg or 12,
       tickTimer = 0,
       owner = e,
+      seed = seed,
     }
+  end
+end
+
+local LEAP_BILE_DEFS = {
+  { rad = 38, catRad = 40, side = -1, lat = 18 },
+  { rad = 46, catRad = 48, side =  1, lat = 20 },
+  { rad = 35, catRad = 37, side = -1, lat = 15 },
+}
+
+-- Zero-GC asymmetric bile spill helper attached on M (zero extra upvalues in M.update)
+function M.spillLeapBilePuddle(world, e, nxtIdx, frac, isCataclysm, combat)
+  local sx = e.leapStartX or e.x or 0
+  local sy = e.leapStartY or e.y or 0
+  local lx = e.leapLandX or sx
+  local ly = e.leapLandY or sy
+  local dx = lx - sx
+  local dy = ly - sy
+  local dist = max(1, sqrt(dx * dx + dy * dy))
+  local perpX, perpY = -dy / dist, dx / dist
+  local def = LEAP_BILE_DEFS[nxtIdx] or LEAP_BILE_DEFS[1]
+  local cSign = (e.leapCurveSide == -1) and -1 or 1
+  local side = def.side * cSign
+  local pxP = lerp(sx, lx, frac) + perpX * (side * def.lat)
+  local pyP = lerp(sy, ly, frac) + perpY * (side * def.lat)
+  e._bileSeed = (e._bileSeed or 0) + 1
+  local pSeed = e._bileSeed * 17.31 + nxtIdx * 5.7
+  spawnBilePuddle(
+    world, e, pxP, pyP,
+    isCataclysm and def.catRad or def.rad,
+    isCataclysm and 260 or 240,
+    isCataclysm and 13 or 12,
+    pSeed
+  )
+  if combat and combat.addHitParticles then
+    local bellySeg = e.segments and (e.segments[4 + nxtIdx * 2] or e.segments[5])
+    local topX = (bellySeg and bellySeg.sx) or pxP
+    local topY = (bellySeg and bellySeg.sy) or (pyP - 92)
+    combat.addHitParticles(world, lerp(topX, pxP, 0.35), lerp(topY, pyP, 0.35), "#187a2e", 3)
+    combat.addHitParticles(world, lerp(topX, pxP, 0.70), lerp(topY, pyP, 0.70), "#187a2e", 3)
+    combat.addHitParticles(world, pxP, pyP, "#0f4d1e", 4)
+    combat.addHitParticles(world, pxP, pyP, "#2cd646", 5)
   end
 end
 
@@ -3344,12 +3387,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       local nxtIdx = (e.leapPuddleIdx or 0) + 1
       if nxtIdx <= 3 and p >= thresholds[nxtIdx] then
         e.leapPuddleIdx = nxtIdx
-        local pxP = lerp(e.leapStartX, e.leapLandX, thresholds[nxtIdx])
-        local pyP = lerp(e.leapStartY, e.leapLandY, thresholds[nxtIdx])
-        spawnBilePuddle(world, e, pxP, pyP, 44, 240, 12)
-        if combat and combat.addHitParticles then
-          combat.addHitParticles(world, pxP, pyP, "#44f05c", 8)
-        end
+        M.spillLeapBilePuddle(world, e, nxtIdx, thresholds[nxtIdx], false, combat)
       end
     end
 
@@ -4548,10 +4586,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     local nxtIdx = (e.leapPuddleIdx or 0) + 1
     if nxtIdx <= 3 and p >= thresholds[nxtIdx] then
       e.leapPuddleIdx = nxtIdx
-      spawnBilePuddle(world, e,
-        lerp(e.leapStartX, e.leapLandX, thresholds[nxtIdx]),
-        lerp(e.leapStartY, e.leapLandY, thresholds[nxtIdx]),
-        46, 260, 13)
+      M.spillLeapBilePuddle(world, e, nxtIdx, thresholds[nxtIdx], true, combat)
     end
 
     if p >= 0.88 and not e.leapLanded then
@@ -5541,6 +5576,21 @@ function M.runUnitTest()
   startAttack(w, p, b, "DUNE_LEAP", bossHazards, nil)
   stepFrames(110)
   assert(#w.acidPuddles >= 3, "P2 DUNE_LEAP must spill 3 bile puddles (got " .. tostring(#w.acidPuddles) .. ")")
+  do
+    local p1, p2, p3 = w.acidPuddles[1], w.acidPuddles[2], w.acidPuddles[3]
+    local variedR = (p1.radius ~= p2.radius) or (p2.radius ~= p3.radius)
+    local lsx, lsy, llx, lly = b.leapStartX or 0, b.leapStartY or 0, b.leapLandX or 1, b.leapLandY or 0
+    local ldx, ldy = llx - lsx, lly - lsy
+    local lDist = max(1, sqrt(ldx * ldx + ldy * ldy))
+    local perpX, perpY = -ldy / lDist, ldx / lDist
+    local maxLat = max(
+      abs((p1.x - lsx) * perpX + (p1.y - lsy) * perpY),
+      abs((p2.x - lsx) * perpX + (p2.y - lsy) * perpY),
+      abs((p3.x - lsx) * perpX + (p3.y - lsy) * perpY)
+    )
+    assert(variedR and maxLat >= 10, string.format("P2 DUNE_LEAP bile puddles must vary radius & lateral offset (variedR=%s maxLat=%.1f)", tostring(variedR), maxLat))
+    assert(p1.seed ~= nil and p2.seed ~= nil and p3.seed ~= nil and p1.seed ~= p2.seed, "P2 DUNE_LEAP bile puddles must carry unique seeds")
+  end
 
   -- Attack 4 P2: ring of 5 + predictive frontal triple (8 globs total)
   b.actionState = "CHASE"; p.x, p.y = 220, 0; p.vx = 4.0; p.vy = 2.5

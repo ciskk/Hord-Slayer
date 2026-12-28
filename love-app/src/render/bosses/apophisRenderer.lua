@@ -2974,8 +2974,21 @@ function M.runZeroGcUnitTest()
       },
     }
     hazRen.drawBossTelegraphsForTest(leapTelWorld, 45, 1.0)
+    -- Phase 07: smoke check multi-lobed obsidian-green isApophisBile puddles (high & low, zero triangulation)
+    local bileWorld = {
+      acidPuddles = {
+        { x = 140, y = 160, radius = 38, life = 220, maxLife = 240, isApophisBile = true, seed = 11.4 },
+        { x = 250, y = 210, radius = 46, life = 230, maxLife = 240, isApophisBile = true, seed = 29.7 },
+        { x = 350, y = 180, radius = 35, life = 190, maxLife = 240, isApophisBile = true, seed = 47.2 },
+      },
+    }
+    graphicsQuality.setVisualQuality("high")
+    hazRen.drawGroundHazards(bileWorld, 45, nil)
+    graphicsQuality.setVisualQuality("low")
+    hazRen.drawGroundHazards(bileWorld, 45, nil)
+    graphicsQuality.setVisualQuality("high")
     love.math.triangulate = origTri
-    assert(triCalls == 0, "drawGroundShadows/drawSubterraneanCrest/SAND_LEAP_LAND smoke check triggered triangulate " .. tostring(triCalls) .. " times")
+    assert(triCalls == 0, "drawGroundShadows/drawSubterraneanCrest/SAND_LEAP_LAND/isApophisBile smoke check triggered triangulate " .. tostring(triCalls) .. " times")
 
     vg.push()
     vg.translate(256, 128)

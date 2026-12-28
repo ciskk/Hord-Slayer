@@ -161,6 +161,36 @@ local LEAP_LAND_FX = {
     { a = 6.08, rF = 0.91, rate = 0.047, phase = 0.73, h = 11, sz = 1.8, lit = false },
   },
 }
+local APOPHIS_BILE_FX = {
+  seepStops = vg.compileStops({
+    { 0.0,  "rgba(18, 12, 8, 0.48)" },
+    { 0.58, "rgba(34, 24, 15, 0.24)" },
+    { 1.0,  "rgba(34, 24, 15, 0)" },
+  }),
+  bodyStops = vg.compileStops({
+    { 0.0,  "#061d0d" },
+    { 0.42, "#0a3216" },
+    { 0.80, "#115422" },
+    { 1.0,  "#06180a" },
+  }),
+  lobes = {
+    { ang = 0.24, dist = 0.36, rx = 0.62, ry = 0.46, rot =  0.22 },
+    { ang = 1.92, dist = 0.30, rx = 0.56, ry = 0.40, rot = -0.35 },
+    { ang = 3.28, dist = 0.40, rx = 0.60, ry = 0.44, rot =  0.18 },
+    { ang = 4.90, dist = 0.28, rx = 0.52, ry = 0.38, rot = -0.24 },
+  },
+  bubbles = {
+    { ang = 0.58, dist = 0.26, rate = 0.036, phase = 0.12, rMin = 1.1, rAmp = 0.9 },
+    { ang = 2.24, dist = 0.44, rate = 0.044, phase = 0.41, rMin = 1.3, rAmp = 1.0 },
+    { ang = 3.82, dist = 0.32, rate = 0.032, phase = 0.72, rMin = 1.0, rAmp = 0.8 },
+    { ang = 5.36, dist = 0.50, rate = 0.048, phase = 0.88, rMin = 1.2, rAmp = 0.9 },
+  },
+  droplets = {
+    { ang = 0.65, dist = 1.18, r = 2.9 },
+    { ang = 2.94, dist = 1.24, r = 2.2 },
+    { ang = 4.78, dist = 1.16, r = 2.5 },
+  },
+}
 local APOPHIS_BILE_HALO_STOPS = vg.compileStops({
   { 0.0,  "rgba(200, 255, 203, 0.78)" },
   { 0.35, "rgba(68, 240, 92, 0.44)" },
@@ -1367,8 +1397,8 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       vg.setLineJoin("round")
       local arcSteps = lowQ and 7 or 10
       local arcs = LEAP_LAND_FX.arcs
-      local shArcCol = isP2 and "#170e18" or "#2d170a"
-      local litArcCol = isP2 and "#8d7964" or (p > 0.82 and "#fff2c6" or "#e8c482")
+      local shArcCol = isP2 and "#160d18" or "#2d170a"
+      local litArcCol = isP2 and "#7d6a5c" or (p > 0.82 and "#fff2c6" or "#e8c482")
       local ampArc = 1.0 + 2.2 * p
       for ai = 1, #arcs do
         local arc = arcs[ai]
@@ -1398,9 +1428,9 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         end
         vg.stroke()
 
-        if isP2 and p > 0.65 then
-          vg.setStrokeColor("#44f05c", (0.28 + 0.38 * ((p - 0.65) / 0.35)))
-          vg.setLineWidth(1.1)
+        if isP2 and p > 0.70 then
+          vg.setStrokeColor("#2cd646", 0.22 + 0.28 * ((p - 0.70) / 0.30))
+          vg.setLineWidth(1.0)
           vg.stroke()
         end
       end
@@ -1410,12 +1440,12 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       local innerRy = innerR * 0.62
       local rot = convP * 0.35
       local cSteps = lowQ and 6 or 8
-      local haloCol = isP2 and "#44f05c" or "#f0a848"
-      local coreCol = p > 0.78 and (isP2 and "#a8f5b2" or "#fff4cc") or (isP2 and "#44f05c" or "#f0c878")
+      local haloCol = isP2 and "#18a836" or "#f0a848"
+      local coreCol = p > 0.78 and (isP2 and "#8ef59d" or "#fff4cc") or (isP2 and "#2cd646" or "#f0c878")
       for q = 0, 3 do
         local qa0 = rot + q * (PI * 0.5) + 0.14
         local qa1 = qa0 + 1.26
-        vg.setStrokeColor(haloCol, 0.16 + 0.22 * convP)
+        vg.setStrokeColor(haloCol, isP2 and (0.13 + 0.16 * convP) or (0.16 + 0.22 * convP))
         vg.setLineWidth(4.6 - 1.6 * convP)
         vg.beginPath()
         for s = 0, cSteps do
@@ -1426,7 +1456,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         end
         vg.stroke()
 
-        vg.setStrokeColor(coreCol, 0.48 + 0.44 * convP)
+        vg.setStrokeColor(coreCol, isP2 and (0.40 + 0.36 * convP) or (0.48 + 0.44 * convP))
         vg.setLineWidth(p > 0.78 and 2.3 or 1.6)
         vg.stroke()
       end
@@ -1441,7 +1471,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         local gy = ty + sin(g.a) * ry * g.rF - hop * g.h * (0.35 + 0.65 * p)
         local gCol
         if isP2 then
-          gCol = (gi % 4 == 0 and "#44f05c") or (g.lit and "#9c8874" or "#4b3834")
+          gCol = (gi % 5 == 0 and "#2cd646") or (g.lit and "#8d7964" or "#3d2d30")
         else
           gCol = g.lit and "#f0d5a0" or "#8c5c2d"
         end
@@ -2452,69 +2482,144 @@ function M.drawGroundHazards(world, frameCount, cam)
 
         if p.isApophisBile then
           local er = max(4, (p.radius or 44) * (0.35 + 0.65 * fadeProgress))
-          local seed = (p.x * 12.9898 + p.y * 78.233) % 100
+          local ey = er * 0.72
+          local seed = p.seed or ((p.x * 12.9898 + p.y * 78.233) % 100)
+          local lobes = APOPHIS_BILE_FX.lobes
           if simpleEffects then
-            vg.setFillColor("#0d4d1c", 0.64 * fadeProgress)
-            vg.fillEllipse(p.x, p.y, er, er * 0.72, 0, 20)
-            vg.setStrokeColor("#44f05c", 0.86 * fadeProgress)
-            vg.setLineWidth(1.6)
-            strokeCleanEllipse(p.x, p.y, er, er * 0.72, 20)
+            vg.setFillColor("#0a2d14", 0.78 * fadeProgress)
+            vg.fillEllipse(p.x, p.y, er * 0.88, ey * 0.86, sin(seed) * 0.35, 16)
+            for li = 1, 2 do
+              local lb = lobes[li]
+              local la = lb.ang + seed * 0.65
+              vg.fillEllipse(
+                p.x + cos(la) * er * lb.dist,
+                p.y + sin(la) * ey * lb.dist,
+                er * lb.rx, ey * lb.ry, lb.rot + seed * 0.25, 12
+              )
+            end
+            vg.setStrokeColor("#156328", 0.82 * fadeProgress)
+            vg.setLineWidth(1.4)
+            strokeCleanEllipse(p.x, p.y, er * 0.90, ey * 0.88, 16)
           else
             vg.push()
             vg.mulAlpha(fadeProgress)
-            -- Soft damp dark sand seepage beneath the emerald bile pool
-            vg.setFillColor(28 / 255, 16 / 255, 8 / 255, 0.34)
-            vg.fillEllipse(p.x + 2, p.y + 3, er * 1.18, er * 0.84, 0, 20)
 
-            -- Smooth 20-vertex organic liquid bile pool with fine deep-emerald ink rim
-            vg.beginPath()
-            for pt = 0, 19 do
-              local ang = (pt / 20) * TAU
-              local rv = er * (0.88 + 0.10 * sin(ang * 3 + seed) + 0.05 * cos(ang * 5 - seed * 0.7) + 0.02 * sin(fc * 0.07 + pt))
-              local px = p.x + cos(ang) * rv
-              local py = p.y + sin(ang) * rv * 0.72
-              if pt == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+            -- 1. Irregular soaked dark-sand seepage apron (fades cleanly to alpha=0)
+            useRadGrad(p.x, p.y + 2, 4, p.x, p.y + 2, er * 1.32, APOPHIS_BILE_FX.seepStops)
+            vg.fillEllipse(p.x, p.y + 2, er * 1.32, ey * 1.24, sin(seed * 0.4) * 0.20, 20)
+            for li = 1, 3, 2 do
+              local lb = lobes[li]
+              local la = lb.ang + seed * 0.72
+              local lx = p.x + cos(la) * er * lb.dist * 1.12
+              local ly = p.y + sin(la) * ey * lb.dist * 1.12 + 2
+              useRadGrad(lx, ly, 2, lx, ly, er * lb.rx * 1.35, APOPHIS_BILE_FX.seepStops)
+              vg.fillEllipse(lx, ly, er * lb.rx * 1.35, ey * lb.ry * 1.28, lb.rot + seed * 0.2, 14)
             end
-            vg.closePath()
-            vg.setFillColor("#0d4d1c", 0.82)
-            vg.fill()
-            vg.setStrokeColor("#06180a", 0.92)
-            vg.setLineWidth(1.7)
+            vg.setFillGradient(nil)
+
+            -- 2A. Dark obsidian-green outer rim (all convex ellipses => tri == 0)
+            vg.setFillColor("#051208", 0.90)
+            vg.fillEllipse(p.x, p.y, er * 0.86 + 1.8, ey * 0.84 + 1.5, sin(seed) * 0.28, 18)
+            for li = 1, #lobes do
+              local lb = lobes[li]
+              local br = 1.0 + 0.025 * sin(fc * 0.06 + li + seed)
+              local la = lb.ang + seed * 0.72
+              local lx = p.x + cos(la) * er * lb.dist
+              local ly = p.y + sin(la) * ey * lb.dist
+              vg.fillEllipse(lx, ly, er * lb.rx * br + 1.8, ey * lb.ry * br + 1.5, lb.rot + seed * 0.22, 14)
+            end
+
+            -- 2B. Deep viscous obsidian-green body fill
+            useRadGrad(p.x - er * 0.14, p.y - ey * 0.10, 3, p.x, p.y, er * 0.94, APOPHIS_BILE_FX.bodyStops)
+            vg.fillEllipse(p.x, p.y, er * 0.86, ey * 0.84, sin(seed) * 0.28, 18)
+            vg.setFillGradient(nil)
+            for li = 1, #lobes do
+              local lb = lobes[li]
+              local br = 1.0 + 0.025 * sin(fc * 0.06 + li + seed)
+              local la = lb.ang + seed * 0.72
+              local lx = p.x + cos(la) * er * lb.dist
+              local ly = p.y + sin(la) * ey * lb.dist
+              vg.setFillColor((li % 2 == 0) and "#0a2d14" or "#0e431c", 0.92)
+              vg.fillEllipse(lx, ly, er * lb.rx * br, ey * lb.ry * br, lb.rot + seed * 0.22, 14)
+            end
+
+            -- 2C. Asymmetric mid-depth viscous pockets (#115c24, no flat neon wash)
+            vg.setFillColor("#115c24", 0.68)
+            vg.fillEllipse(p.x - er * 0.20, p.y - ey * 0.12, er * 0.48, ey * 0.34, -0.32 + sin(seed) * 0.25, 14)
+            vg.fillEllipse(p.x + er * 0.22, p.y + ey * 0.14, er * 0.34, ey * 0.24,  0.42 - sin(seed) * 0.20, 12)
+
+            -- 3. Fine internal emerald veins & crisp specular filaments (restrained luminous budget)
+            vg.setLineCap("round")
+            vg.setLineJoin("round")
+            local vAng = seed * 0.55
+            local vca, vsa = cos(vAng), sin(vAng)
+            vg.setStrokeColor("#2cd646", 0.56)
+            vg.setLineWidth(1.35)
+            vg.beginPath()
+            vg.moveTo(p.x - vca * er * 0.48, p.y - vsa * ey * 0.36)
+            vg.lineTo(p.x - vca * er * 0.16 + vsa * ey * 0.14, p.y - vsa * ey * 0.14 - vca * er * 0.08)
+            vg.lineTo(p.x + vca * er * 0.18 - vsa * ey * 0.10, p.y + vsa * ey * 0.12 + vca * er * 0.06)
+            vg.lineTo(p.x + vca * er * 0.46, p.y + vsa * ey * 0.32)
             vg.stroke()
 
-            -- Asymmetric inner viscous pools (no symmetric smiling/frowning arc!)
-            vg.setFillColor("#12852a", 0.68)
-            vg.fillEllipse(p.x - er * 0.18, p.y - er * 0.10, er * 0.54, er * 0.34, -0.32, 16)
-            vg.fillEllipse(p.x + er * 0.24, p.y + er * 0.12, er * 0.36, er * 0.24, 0.42, 14)
+            vg.beginPath()
+            vg.moveTo(p.x - vca * er * 0.10 + vsa * ey * 0.42, p.y - vsa * ey * 0.22 - vca * ey * 0.30)
+            vg.lineTo(p.x + vsa * ey * 0.18, p.y - vca * ey * 0.10)
+            vg.lineTo(p.x + vca * er * 0.22 - vsa * ey * 0.28, p.y + vsa * ey * 0.24 + vca * ey * 0.18)
+            vg.stroke()
 
-            vg.setFillColor("#44f05c", 0.52)
-            vg.fillEllipse(p.x - er * 0.22, p.y - er * 0.12, er * 0.28, er * 0.16, -0.28, 12)
+            -- Upper-left specular meniscus filaments
+            vg.setStrokeColor("#44f05c", 0.68)
+            vg.setLineWidth(1.15)
+            vg.beginPath()
+            vg.moveTo(p.x - er * 0.46, p.y - ey * 0.14)
+            vg.lineTo(p.x - er * 0.32, p.y - ey * 0.34)
+            vg.lineTo(p.x - er * 0.10, p.y - ey * 0.42)
+            vg.stroke()
 
-            -- Four varied bubbling emerald blisters
-            for b = 0, 3 do
-              local bPhase = ((fc * 0.042 + b * 0.27 + seed * 0.04) % 1)
-              local bAng = b * 1.62 + 0.45 + seed
-              local bDist = er * (0.18 + ((b * 37) % 10) * 0.045)
-              local bx = p.x + cos(bAng) * bDist
-              local by = p.y + sin(bAng) * bDist * 0.64
-              local br = max(1.4, (1.4 + (b % 3) * 0.55 + sin(bPhase * PI) * 1.15) * (0.55 + 0.45 * fadeProgress))
-              vg.setFillColor(bPhase > 0.72 and "#c8ffcb" or "#44f05c", 0.88 * (1 - bPhase * 0.22))
-              vg.fillCircle(bx, by, br, 8)
+            vg.setStrokeColor("#c8ffcb", 0.72)
+            vg.setLineWidth(0.70)
+            vg.beginPath()
+            vg.moveTo(p.x - er * 0.40, p.y - ey * 0.20)
+            vg.lineTo(p.x - er * 0.22, p.y - ey * 0.36)
+            vg.stroke()
+
+            -- 4. Four small varied bursting blisters
+            local bubbles = APOPHIS_BILE_FX.bubbles
+            for b = 1, #bubbles do
+              local bb = bubbles[b]
+              local bPhase = ((fc * bb.rate + bb.phase + seed * 0.04) % 1)
+              local bAng = bb.ang + seed * 0.85
+              local bx = p.x + cos(bAng) * er * bb.dist
+              local by = p.y + sin(bAng) * ey * bb.dist
+              local br = max(1.1, min(2.3, (bb.rMin + sin(bPhase * PI) * bb.rAmp) * (0.60 + 0.40 * fadeProgress)))
+              vg.setFillColor("#051408", 0.90)
+              vg.fillCircle(bx, by, br + 0.7, 7)
+              vg.setFillColor("#126928", 0.92 * (1 - bPhase * 0.25))
+              vg.fillCircle(bx, by, br, 7)
+              vg.setStrokeColor(bPhase > 0.80 and "#c8ffcb" or "#44f05c", 0.82 * (1 - bPhase * 0.22))
+              vg.setLineWidth(0.75)
+              vg.beginPath()
+              vg.moveTo(bx - br * 0.60, by - br * 0.18)
+              vg.lineTo(bx - br * 0.18, by - br * 0.62)
+              vg.lineTo(bx + br * 0.35, by - br * 0.48)
+              vg.stroke()
             end
 
-            -- Two tiny satellite splash droplets just outside the main pool rim
-            for d = 0, 1 do
-              local da = seed * 0.7 + d * 2.55 + 0.4
-              local dd = er * (1.16 + d * 0.10)
-              local dx = p.x + cos(da) * dd
-              local dy = p.y + sin(da) * dd * 0.72
-              vg.setFillColor("#0d4d1c", 0.82)
-              vg.fillCircle(dx, dy, 3.2 - d * 0.8, 8)
-              vg.setStrokeColor("#06180a", 0.82)
-              vg.setLineWidth(1.0)
-              strokeCleanCircle(dx, dy, 3.2 - d * 0.8, 8)
-              vg.setFillColor("#44f05c", 0.75)
-              vg.fillCircle(dx - 0.5, dy - 0.5, 1.3 - d * 0.3, 6)
+            -- 5. Three irregular satellite splash droplets along damp edge
+            local drops = APOPHIS_BILE_FX.droplets
+            for d = 1, #drops do
+              local dp = drops[d]
+              local da = dp.ang + seed * 0.78
+              local dx = p.x + cos(da) * er * dp.dist
+              local dy = p.y + sin(da) * ey * dp.dist
+              local dr = dp.r
+              vg.setFillColor("#051208", 0.88)
+              vg.fillCircle(dx, dy, dr + 0.7, 7)
+              vg.setFillColor("#0a2d14", 0.92)
+              vg.fillCircle(dx, dy, dr, 7)
+              vg.setFillColor("#44f05c", 0.76)
+              vg.fillCircle(dx - dr * 0.28, dy - dr * 0.28, max(0.8, min(1.1, dr * 0.38)), 5)
             end
             vg.pop()
           end

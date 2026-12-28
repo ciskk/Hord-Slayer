@@ -1197,7 +1197,7 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
   end
   if hasRun then
     local spinePulse = clamp01((0.84 + 0.16 * sin(fc * 0.18)) * energyAmp)
-    drawEmeraldVeinStroke(3.2 + settlePulse * 1.6, spinePulse, true)
+    drawEmeraldVeinStroke(2.5 + settlePulse * 1.4, spinePulse, false)
   end
 
   -- Step C: Faceted diamond emerald crystals & subtle lateral micro-veins (sockets stay cohesive on DEATH_COLLAPSE)
@@ -1227,23 +1227,27 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
       local cW = max(2.6, r * 0.24) * cSc
 
       if detail and r >= 18 and live > 0.04 then
-        vg.setStrokeColor(P2.emeraldMid, 0.66 * inten * fade * live)
-        vg.setLineWidth(1.15)
+        vg.setStrokeColor(P2.emeraldDark, 0.46 * inten * fade * live)
+        vg.setLineWidth(1.35)
         vg.beginPath()
         vg.moveTo(cx - nx * (cW * 0.85), cy - ny * (cW * 0.85))
         vg.lineTo(cx + tx * (cL * 0.32) - nx * (cW * 1.68), cy + ty * (cL * 0.32) - ny * (cW * 1.68))
         vg.moveTo(cx + nx * (cW * 0.85), cy + ny * (cW * 0.85))
         vg.lineTo(cx + tx * (cL * 0.32) + nx * (cW * 1.62), cy + ty * (cL * 0.32) + ny * (cW * 1.62))
         vg.stroke()
+
+        vg.setStrokeColor(P2.emeraldMid, 0.46 * inten * fade * live)
+        vg.setLineWidth(0.85)
+        vg.stroke()
       end
 
       -- Obsidian socket diamond (always cohesive)
-      local oL, oW = cL * 1.24, cW * 1.28
+      local oL, oW = cL * 1.28, cW * 1.32
       POLY_QUAD[1], POLY_QUAD[2] = cx + tx * oL, cy + ty * oL
       POLY_QUAD[3], POLY_QUAD[4] = cx + nx * oW, cy + ny * oW
       POLY_QUAD[5], POLY_QUAD[6] = cx - tx * oL, cy - ty * oL
       POLY_QUAD[7], POLY_QUAD[8] = cx - nx * oW, cy - ny * oW
-      vg.setFillColor(P2.ink, 0.94 * fade)
+      vg.setFillColor(P2.ink, 0.96 * fade)
       tracePolyN(POLY_QUAD, 8); vg.fill()
 
       -- Dead slate crystal core once emerald energy extinguishes
@@ -1256,18 +1260,56 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
         tracePolyN(POLY_QUAD, 8); vg.fill()
       end
 
-      -- Neon emerald crystal diamond (dims progressively during DEATH_COLLAPSE Beat 2)
+      -- Faceted lapidary emerald gem inlaid in obsidian (dims cleanly during DEATH_COLLAPSE Beat 2)
       if live > 0.02 then
-        vg.setFillColor(P2.emeraldBright, (0.84 + 0.16 * inten) * fade * live)
+        local fxP, fyP = cx + tx * cL, cy + ty * cL
+        local bxP, byP = cx - tx * cL, cy - ty * cL
+        local uxP, uyP = cx - nx * cW, cy - ny * cW
+        local dxP, dyP = cx + nx * cW, cy + ny * cW
+
+        -- 1. Deep emerald base diamond
+        vg.setFillColor(P2.emeraldDark, 0.95 * fade * live)
         tracePolyN(POLY_QUAD, 8); vg.fill()
 
-        -- Bright mint core diamond
-        local kL, kW = cL * 0.54, cW * 0.54
-        POLY_QUAD[1], POLY_QUAD[2] = cx + tx * kL, cy + ty * kL
-        POLY_QUAD[3], POLY_QUAD[4] = cx + nx * kW, cy + ny * kW
-        POLY_QUAD[5], POLY_QUAD[6] = cx - tx * kL, cy - ty * kL
-        POLY_QUAD[7], POLY_QUAD[8] = cx - nx * kW, cy - ny * kW
-        vg.setFillColor(P2.emeraldCore, (0.76 + 0.24 * inten) * fade * live)
+        -- 2. Shaded lower-rear & lower-front facets
+        vg.setFillColor("#073b14", 0.72 * fade * live)
+        POLY_TRI[1], POLY_TRI[2] = bxP, byP
+        POLY_TRI[3], POLY_TRI[4] = dxP, dyP
+        POLY_TRI[5], POLY_TRI[6] = cx,  cy
+        tracePolyN(POLY_TRI, 6); vg.fill()
+
+        POLY_TRI[1], POLY_TRI[2] = fxP, fyP
+        POLY_TRI[3], POLY_TRI[4] = dxP, dyP
+        POLY_TRI[5], POLY_TRI[6] = cx,  cy
+        tracePolyN(POLY_TRI, 6); vg.fill()
+
+        -- 3. Sunlit upper-front facet
+        vg.setFillColor(P2.emeraldMid, (0.80 + 0.20 * inten) * fade * live)
+        POLY_TRI[1], POLY_TRI[2] = fxP, fyP
+        POLY_TRI[3], POLY_TRI[4] = uxP, uyP
+        POLY_TRI[5], POLY_TRI[6] = cx,  cy
+        tracePolyN(POLY_TRI, 6); vg.fill()
+
+        -- 4. Bright ridge glint offset toward upper-front facet
+        local gx = cx + tx * (cL * 0.16) - nx * (cW * 0.16)
+        local gy = cy + ty * (cL * 0.16) - ny * (cW * 0.16)
+        local gL, gW = cL * 0.36, cW * 0.32
+        POLY_QUAD[1], POLY_QUAD[2] = gx + tx * gL, gy + ty * gL
+        POLY_QUAD[3], POLY_QUAD[4] = gx + nx * gW, gy + ny * gW
+        POLY_QUAD[5], POLY_QUAD[6] = gx - tx * gL, gy - ty * gL
+        POLY_QUAD[7], POLY_QUAD[8] = gx - nx * gW, gy - ny * gW
+        vg.setFillColor(P2.emeraldBright, (0.74 + 0.26 * inten) * fade * live)
+        tracePolyN(POLY_QUAD, 8); vg.fill()
+
+        -- 5. Sharp specular crest pinpoint
+        local px = cx + tx * (cL * 0.24) - nx * (cW * 0.24)
+        local py = cy + ty * (cL * 0.24) - ny * (cW * 0.24)
+        local pL, pW = cL * 0.17, cW * 0.15
+        POLY_QUAD[1], POLY_QUAD[2] = px + tx * pL, py + ty * pL
+        POLY_QUAD[3], POLY_QUAD[4] = px + nx * pW, py + ny * pW
+        POLY_QUAD[5], POLY_QUAD[6] = px - tx * pL, py - ty * pL
+        POLY_QUAD[7], POLY_QUAD[8] = px - nx * pW, py - ny * pW
+        vg.setFillColor(P2.emeraldCore, (0.70 + 0.30 * inten) * fade * live)
         tracePolyN(POLY_QUAD, 8); vg.fill()
       end
     end
