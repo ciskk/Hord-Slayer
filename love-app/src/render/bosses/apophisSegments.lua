@@ -1323,10 +1323,11 @@ local function drawPhase1TailThorn(th, split, hitFlash, detail)
   vg.pop()
 end
 
-function M.drawTail(s, m, fc, hitFlash, flipY, detail, segDeath, agonyGlow)
+function M.drawTail(s, m, fc, hitFlash, flipY, detail, segDeath, agonyGlow, tailTension)
   if detail == nil then detail = not graphicsQuality.isPerformance() end
   local sd = segDeath or 0
   local ag = agonyGlow or 0
+  local tt = clamp01(tailTension or 0)
   local r = s.radius
   vg.push()
   vg.translate(s.sx, s.sy)
@@ -1404,6 +1405,20 @@ function M.drawTail(s, m, fc, hitFlash, flipY, detail, segDeath, agonyGlow)
       vg.lineTo(mxIn, myIn)
       vg.closePath()
       vg.stroke()
+
+      if not hitFlash and tt > 0.02 then
+        vg.beginPath()
+        vg.moveTo(kx, ky)
+        vg.lineTo(mxOut, myOut)
+        vg.lineTo(tipX, tipY)
+        vg.lineTo(mxIn, myIn)
+        vg.setStrokeColor(P2.emeraldBright, tt * 0.86)
+        vg.setLineWidth(2.2 + tt * 0.9)
+        vg.stroke()
+        vg.setStrokeColor(P2.emeraldCore, tt * 0.92)
+        vg.setLineWidth(0.95)
+        vg.stroke()
+      end
     end
 
     -- 2. Obsidian-violet terminal socket (drawn over pincer roots for seamless join with seg 15)
@@ -1441,6 +1456,10 @@ function M.drawTail(s, m, fc, hitFlash, flipY, detail, segDeath, agonyGlow)
       if ag > 0.02 then
         vg.setStrokeColor(P2.emeraldBright, ag * 0.90); vg.setLineWidth(1.6)
         vg.beginPath(); vg.moveTo(-5.0, -r * 0.50); vg.lineTo(4.0, 0); vg.lineTo(-4.0, r * 0.45); vg.stroke()
+      end
+      if tt > 0.02 then
+        vg.setStrokeColor(P2.emeraldBright, tt * 0.78); vg.setLineWidth(1.8)
+        vg.beginPath(); vg.moveTo(-4.0, -r * 0.58); vg.lineTo(6.5, 0); vg.lineTo(-4.0, r * 0.58); vg.stroke()
       end
     end
     vg.setStrokeColor(hitFlash and "#ffffff" or P2.ink)
@@ -1527,6 +1546,14 @@ function M.drawTail(s, m, fc, hitFlash, flipY, detail, segDeath, agonyGlow)
       if ag > 0.02 then
         vg.setStrokeColor(PSTAG.crack, ag * 0.90); vg.setLineWidth(1.5)
         vg.beginPath(); vg.moveTo(-5.0, -r * 0.52); vg.lineTo(3.5, -r * 0.14); vg.lineTo(-4.0, r * 0.10); vg.stroke()
+      end
+      if tt > 0.02 then
+        vg.beginPath()
+        vg.moveTo(-0.5, -r * 0.98)
+        vg.lineTo( 7.0, -r * 0.72)
+        vg.lineTo( 8.4,  r * 0.14)
+        vg.setStrokeColor(PSTAG.crack, tt * 0.85); vg.setLineWidth(2.2); vg.stroke()
+        vg.setStrokeColor(PSTAG.crackCore, tt * 0.90); vg.setLineWidth(0.9); vg.stroke()
       end
     end
     vg.setStrokeColor(hitFlash and "#ffffff" or P1.ink)

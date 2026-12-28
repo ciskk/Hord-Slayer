@@ -647,6 +647,8 @@ function M.cleanupEntities(world, e, combat)
   e.desertCataclysm = nil
   e.isCataclysmActive = false
   e.cataclysmBoltTimer = 0
+  e.tailWhipTension = 0
+  e.activeTailTel = nil
   clearDelayedActions(e)
   clearCrestTrail(e)
   removeSandTelegraphs(world, e)
@@ -794,7 +796,9 @@ local function selectNextSkill(e, dist, world, player)
   local headAng = e.angle or 0
   local toPlayerDot = (dist > 1) and ((cos(headAng) * ((player.x or 0) - (e.x or 0)) + sin(headAng) * ((player.y or 0) - (e.y or 0))) / dist) or 1
 
-  -- Phase 24 slot (inactive until implemented): TAIL_WHIP when dist < 155 or (toPlayerDot < 0.15 and dist < 220) -> weight 52
+  if (e.tailWhipCooldown or 0) <= 0 and (dist < 155 or (toPlayerDot < 0.15 and dist < 220)) then
+    w.TAIL_WHIP = 52
+  end
   -- Phase 28 slot (inactive until implemented): SERPENT_RING when isP2 and (e.ringCooldown or 0) <= 0 and dist <= 320 and not stealthed -> weight 38
   local _ = toPlayerDot
 
@@ -924,6 +928,8 @@ local function enterStateStaggered(e, duration)
   e.damageTakenMult = 1.35
   e.jawOpen = 0.18
   e.hoodFlare = 0.88
+  e.tailWhipTension = 0
+  e.activeTailTel = nil
   e.staggerSteamAcc = 0
   e.prevHeadX = e.x
   e.prevHeadY = e.y
@@ -947,9 +953,84 @@ local function enterStateRecovery(e, f1Dur, f2Dur)
   e.isExposed = false
   e.damageMitigation = 0
   e.damageTakenMult = 1.0
+  e.tailWhipTension = 0
+  e.activeTailTel = nil
   e.jawOpen = (e.phase == 2) and 0.56 or 0.34
   e.prevHeadX = e.x
   e.prevHeadY = e.y
+end
+
+local function applyTailWhipWindupPose(e, p)
+  local segs = e.segments
+  if not segs or #segs < SEG_COUNT then return end
+  local sp = smoothstep(clamp01(p))
+  local piv = segs[10]
+  local pivX, pivY = e.tailWhipPivotX or piv.x, e.tailWhipPivotY or piv.y
+  piv.x, piv.y = pivX, pivY
+  piv.z = lerp(e.tailWhipBaseZ or 0, 38, sp)
+  piv.submerged = false
+
+  local initA = e.tailWhipInitAng or 0
+  local startA = e.tailWhipStartAng or initA
+  local sweepDir = (e.tailWhipDir == -1) and -1 or 1
+  local curBase = initA + wrapAngleDiff(startA - initA) * sp
+  local coilBend = -sweepDir * 0.12 * sin(sp * PI * 0.85)
+  local prevX, prevY = pivX, pivY
+  for i = 11, SEG_COUNT do
+    local s = segs[i]
+    local u = (i - 10) / (SEG_COUNT - 10)
+    local spacing = SEG_SPACINGS[i - 1] or 16
+    local segAng = curBase + coilBend * u
+    local curX = prevX + cos(segAng) * spacing
+    local curY = prevY + sin(segAng) * spacing
+    s.x, s.y = curX, curY
+    s.z = lerp(e.tailWhipBaseZ or 0, lerp(38, 68, u), sp)
+    s.submerged = false
+    prevX, prevY = curX, curY
+  end
+  renderer.BODY_PARTS.recomputeProjectedChain(segs)
+  for i = 1, SEG_COUNT do
+    segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
+end
+
+local function applyTailWhipSweepPose(e, p)
+  local segs = e.segments
+  if not segs or #segs < SEG_COUNT then return end
+  local cp = clamp01(p)
+  local piv = segs[10]
+  local pivX, pivY = e.tailWhipPivotX or piv.x, e.tailWhipPivotY or piv.y
+  piv.x, piv.y = pivX, pivY
+  local startA = e.tailWhipStartAng or 0
+  local endA = e.tailWhipEndAng or startA
+  local span = endA - startA
+  local slamT = smoothstep(min(1.0, cp / 0.55))
+  local settleT = (cp > 0.65) and smoothstep((cp - 0.65) / 0.35) or 0
+  piv.z = lerp(lerp(38, 16, slamT), 10, settleT)
+  piv.submerged = false
+
+  local prevX, prevY = pivX, pivY
+  for i = 11, SEG_COUNT do
+    local s = segs[i]
+    local u = (i - 10) / (SEG_COUNT - 10)
+    local spacing = SEG_SPACINGS[i - 1] or 16
+    local segP = clamp01(cp * 1.24 - u * 0.24)
+    local easedP = (segP < 0.5) and (2.0 * segP * segP) or (1.0 - ((-2.0 * segP + 2.0) ^ 2) * 0.5)
+    local segAng = startA + span * easedP
+    local curX = prevX + cos(segAng) * spacing
+    local curY = prevY + sin(segAng) * spacing
+    s.x, s.y = curX, curY
+    local highZ = lerp(38, 68, u)
+    local apexZ = lerp(18, 26, u)
+    local endZ = lerp(10, 14, u)
+    s.z = lerp(lerp(highZ, apexZ, slamT), endZ, settleT)
+    s.submerged = false
+    prevX, prevY = curX, curY
+  end
+  renderer.BODY_PARTS.recomputeProjectedChain(segs)
+  for i = 1, SEG_COUNT do
+    segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
 end
 
 local function enterStateLeapExit(e, targetState, nextTimer)
@@ -1144,6 +1225,60 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod)
     e.isSubmerged = false
     e.jawOpen = 0.82
     if audioMod and audioMod.play then audioMod.play("worm_breach_roar", 0.76, { pitch = 1.10 }) end
+
+  elseif sk == "TAIL_WHIP" then
+    local segs = e.segments
+    local piv = (segs and segs[10]) or e
+    local tip = (segs and segs[SEG_COUNT]) or e
+    local pivX, pivY = piv.x or e.x, piv.y or e.y
+    local centerAng = atan2(tgtY - pivY, tgtX - pivX)
+    local initAng = atan2((tip.y or pivY) - pivY, (tip.x or (pivX - 40)) - pivX)
+    local arcHalf = PI * 0.44
+    local dPos = abs(wrapAngleDiff(initAng - (centerAng - arcHalf)))
+    local dNeg = abs(wrapAngleDiff(initAng - (centerAng + arcHalf)))
+    local sweepDir = (dPos <= dNeg) and 1 or -1
+    -- Prefer cocking the lifted tail above the body (-Y) when both sides are reasonably close
+    if abs(dPos - dNeg) < 1.15 then
+      local upPos = sin(centerAng - arcHalf) < sin(centerAng + arcHalf)
+      sweepDir = upPos and 1 or -1
+    end
+    e.actionState = "TAIL_WHIP_WINDUP"
+    e.actionTimer = isP2 and 18 or 24
+    e.maxActionTimer = e.actionTimer
+    e.tailWhipCooldown = isP2 and 220 or 260
+    e.tailWhipPivotX = pivX
+    e.tailWhipPivotY = pivY
+    e.tailWhipBaseZ = piv.z or 0
+    e.tailWhipCenterAng = centerAng
+    e.tailWhipArcHalf = arcHalf
+    e.tailWhipDir = sweepDir
+    e.tailWhipInitAng = initAng
+    e.tailWhipStartAng = centerAng - sweepDir * arcHalf
+    e.tailWhipEndAng = centerAng + sweepDir * arcHalf
+    e.tailWhipRadius = isP2 and 185 or 165
+    e.tailWhipDidSnap = false
+    e.tailWhipHitDone = false
+    e.tailWhipTension = 0.08
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0
+    e.jawOpen = isP2 and 0.62 or 0.40
+    e.activeTailTel = bossHazards.addTelegraph(world, {
+      type = "SAND_TAIL_SWEEP",
+      x = pivX, y = pivY,
+      angle = centerAng,
+      arcHalf = arcHalf,
+      sweepDir = sweepDir,
+      radius = e.tailWhipRadius,
+      timer = e.actionTimer,
+      maxTimer = e.actionTimer,
+      damage = 0,
+      boss = e,
+      followBoss = false,
+      isPhase2 = isP2,
+      morph = e.morphProgress or 0,
+    })
+    if audioMod and audioMod.play then audioMod.play("worm_burrow_rumble", 0.80, { pitch = 1.35 }) end
 
   elseif sk == "DESERT_CATACLYSM" then
     e.actionState = "CATACLYSM_WINDUP"
@@ -1762,6 +1897,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.desertCataclysm = nil
     e.isCataclysmActive = false
     e.cataclysmCooldown = 180
+    e.tailWhipTension = 0
+    e.activeTailTel = nil
     e.craterA.targetOpen = 0
     e.craterB.targetOpen = 0
     removeSandTelegraphs(world, e)
@@ -1806,9 +1943,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local spTgt = 0.12
   if st == "LEAP_WINDUP" or st == "COIL_DASH_WINDUP" or st == "COIL_DASH_PIVOT"
     or st == "BILE_WINDUP" or st == "QUICKSAND_WINDUP" or st == "BREACH_WINDUP"
+    or st == "TAIL_WHIP_WINDUP"
     or st == "CATACLYSM_WINDUP" or st == "CATACLYSM_BREACH_WINDUP" then
     spTgt = 1.0
-  elseif st == "ACID_BILE_BARRAGE" or st == "QUICKSAND_MAW" or st == "BROOD_SPAWN" then
+  elseif st == "ACID_BILE_BARRAGE" or st == "QUICKSAND_MAW" or st == "BROOD_SPAWN" or st == "TAIL_WHIP" then
     spTgt = 0.75
   elseif st == "CHASE" and (e.skillCooldown or 40) < 12 then
     spTgt = 0.55
@@ -1822,6 +1960,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     hfTgt = 1.22
   elseif st == "ACID_BILE_BARRAGE" or st == "QUICKSAND_MAW" or st == "LEAP_WINDUP" or st == "COIL_DASH_WINDUP" then
     hfTgt = 1.16
+  elseif st == "TAIL_WHIP_WINDUP" then
+    hfTgt = 1.12
   elseif st == "STAGGERED_EXPOSED" then
     hfTgt = 0.88
   end
@@ -2585,6 +2725,110 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         end
       end
       enterStateRecovery(e, 32, 22)
+    end
+
+  elseif st == "TAIL_WHIP_WINDUP" then
+    e.actionTimer = e.actionTimer - dt60
+    local maxT = max(1, e.maxActionTimer or (isP2 and 18 or 24))
+    local p = clamp01(1 - (e.actionTimer / maxT))
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0
+    e.tailWhipTension = smoothstep(p)
+    applyTailWhipWindupPose(e, p)
+    if e.activeTailTel then
+      local piv = (e.segments and e.segments[10]) or e
+      e.activeTailTel.x = piv.x or e.tailWhipPivotX or e.x
+      e.activeTailTel.y = piv.y or e.tailWhipPivotY or e.y
+    end
+    if e.actionTimer <= 0 then
+      e.activeTailTel = nil
+      removeSandTelegraphs(world, e, "SAND_TAIL_SWEEP")
+      e.actionState = "TAIL_WHIP"
+      e.actionTimer = isP2 and 16 or 20
+      e.maxActionTimer = e.actionTimer
+      e.tailWhipDidSnap = false
+      e.tailWhipHitDone = false
+      e.tailWhipTension = 1.0
+      if audioMod and audioMod.play then
+        audioMod.play("worm_bite_snap", 0.86, { pitch = 0.78 })
+        audioMod.play("altar_stone_thud", 0.78, { pitch = 0.86 })
+      end
+    end
+
+  elseif st == "TAIL_WHIP" then
+    e.actionTimer = e.actionTimer - dt60
+    local maxT = max(1, e.maxActionTimer or (isP2 and 16 or 20))
+    local p = clamp01(1 - (e.actionTimer / maxT))
+    e.isTargetable = true
+    e.isSubmerged = false
+    e.damageMitigation = 0
+    e.tailWhipTension = max(0, 1.0 - p * 1.15)
+    applyTailWhipSweepPose(e, p)
+
+    -- Sweep dust trail along tail tip segments
+    if world and world.particles and #world.particles < 160 and combat and combat.addHitParticles and p >= 0.12 and p <= 0.86 then
+      local tipSeg = e.segments and e.segments[SEG_COUNT]
+      if tipSeg then
+        combat.addHitParticles(world, tipSeg.x, tipSeg.y, "#e8c588", 1)
+        if isP2 and #world.particles < 160 and (floor(p * 20) % 2 == 0) then
+          combat.addHitParticles(world, tipSeg.x, tipSeg.y, "#44f05c", 1)
+        end
+      end
+    end
+
+    -- Single apex snap: P2 bifid pincer launches 3 SANDSTONE_SHARD + 2 BILE_SHARD; single arc hit check
+    if p >= 0.42 and not e.tailWhipDidSnap then
+      e.tailWhipDidSnap = true
+      local pivX = e.tailWhipPivotX or e.x
+      local pivY = e.tailWhipPivotY or e.y
+      local centerAng = e.tailWhipCenterAng or 0
+      local arcHalf = e.tailWhipArcHalf or (PI * 0.44)
+      local rad = e.tailWhipRadius or (isP2 and 185 or 165)
+      local tipSeg = (e.segments and e.segments[SEG_COUNT]) or e
+      local tx, ty = tipSeg.x or pivX, tipSeg.y or pivY
+
+      if cam and cam.triggerShake then cam.triggerShake(isP2 and 9.5 or 7.5) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, tx, ty, "#e8c588", 10)
+        if isP2 then combat.addHitParticles(world, tx, ty, "#44f05c", 8) end
+      end
+
+      if isP2 then
+        local sandDmg = floor(baseDmg * 0.32 + 0.5)
+        local bileDmg = floor(baseDmg * 0.34 + 0.5)
+        for k = -1, 1 do
+          local sAng = centerAng + k * 0.36
+          spawnSandstoneShard(world, bossHazards, e, tx + cos(sAng) * 14, ty + sin(sAng) * 14, sAng, 2.85, sandDmg, 145)
+        end
+        for k = -1, 1, 2 do
+          local bAng = centerAng + k * 0.18
+          spawnBileShard(world, bossHazards, e, tx + cos(bAng) * 14, ty + sin(bAng) * 14, bAng, 3.10, bileDmg, 140)
+        end
+        emitLightFlash(tx, ty, 175, 0.28, 0.96, 0.44, 0.72, 12)
+      end
+
+      if not e.tailWhipHitDone then
+        e.tailWhipHitDone = true
+        if not stealthed then
+          local hdx = player.x - pivX
+          local hdy = player.y - pivY
+          local rSum = rad + (player.radius or 14)
+          if hdx * hdx + hdy * hdy <= rSum * rSum then
+            local pAng = atan2(hdy, hdx)
+            if abs(wrapAngleDiff(pAng - centerAng)) <= arcHalf then
+              bossHazards.applyBossPatternDamage(world, player, floor(baseDmg * 0.55 + 0.5), e, {
+                source = "TAIL_WHIP", bossIFrames = 26, knockback = 36, audioMod = audioMod, cam = cam, shake = 10
+              }, combat)
+            end
+          end
+        end
+      end
+    end
+
+    if e.actionTimer <= 0 then
+      e.tailWhipTension = 0
+      enterStateRecovery(e, 24, 16)
     end
 
   elseif st == "BROOD_SPAWN" then
@@ -4323,6 +4567,143 @@ function M.runUnitTest()
     gqMod.setVisualQuality(prevVis)
     groundCracks.clearGroundCraters()
     assert(okSc, "Fase 21 sandScars render test failed: " .. tostring(errSc))
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+  end
+
+  -- Fase 24: TAIL_WHIP (tactical selection, windup/telegraph, arc hit/dodge/dash/stealth, F2 pincer shards, zero-GC/tri telegraph)
+  do
+    -- Tactical selection: dist < 155 or rear hemisphere (toPlayerDot < 0.15 and dist < 220)
+    resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.hp = b.maxHp; b.tailWhipCooldown = 0; b.quicksandCooldown = 9999; b.broodCooldown = 9999; b.cataclysmCooldown = 9999
+    b.angle = 0; b.x, b.y = 0, 0; b.consecutiveSubmerged = 0
+    local twClose, twRear, twFarCd = 0, 0, 0
+    p.x, p.y = 120, 0 -- dist = 120 < 155
+    for _ = 1, 100 do if selectNextSkill(b, 120, w, p) == "TAIL_WHIP" then twClose = twClose + 1 end end
+    p.x, p.y = -180, 30 -- rear hemisphere: dot < 0, dist ~ 182 < 220
+    for _ = 1, 100 do if selectNextSkill(b, 182, w, p) == "TAIL_WHIP" then twRear = twRear + 1 end end
+    b.tailWhipCooldown = 120
+    for _ = 1, 100 do if selectNextSkill(b, 120, w, p) == "TAIL_WHIP" then twFarCd = twFarCd + 1 end end
+    assert(twClose >= 12 and twRear >= 12 and twFarCd == 0,
+      string.format("TAIL_WHIP selection invalid (close=%d rear=%d onCd=%d)", twClose, twRear, twFarCd))
+
+    -- F1 windup + sweep + hit check inside arc
+    local twSfx = {}
+    local twAudio = { play = function(n) twSfx[#twSfx + 1] = n end }
+    resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+    b.hp = b.maxHp; b.tailWhipCooldown = 0; b.facing = 1; M.seedBodyBehindHead(b, 20)
+    local piv1 = b.segments[10]
+    p.x, p.y = piv1.x - 110, piv1.y + 10; p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
+    w.bossTelegraphs = {}; w.bossProjectiles = {}
+    startAttack(w, p, b, "TAIL_WHIP", bossHazards, twAudio)
+    assert(b.actionState == "TAIL_WHIP_WINDUP" and b.actionTimer == 24 and b.tailWhipCooldown == 260, "F1 TAIL_WHIP windup mismatch")
+    assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].type == "SAND_TAIL_SWEEP" and w.bossTelegraphs[1].radius == 165
+      and abs(w.bossTelegraphs[1].arcHalf - PI * 0.44) < 1e-4, "F1 SAND_TAIL_SWEEP telegraph mismatch")
+    stepFrames(23)
+    assert(b.segments[10].z >= 32 and b.segments[16].z >= 60 and (b.tailWhipTension or 0) >= 0.90,
+      string.format("F1 TAIL_WHIP_WINDUP tail elevation/tension invalid (z10=%.1f z16=%.1f tt=%.2f)", b.segments[10].z or 0, b.segments[16].z or 0, b.tailWhipTension or 0))
+    for _ = 1, 10 do
+      M.update(w, p, b, 1.0, combat, bossHazards, twAudio, mockCam)
+      bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+      assert(not hasNaN(b), "NaN during F1 TAIL_WHIP")
+    end
+    assert(b.actionState == "TAIL_WHIP" and #w.bossTelegraphs == 0, "F1 TAIL_WHIP must clear telegraph on sweep start")
+    local expWhipDmg = floor((b.dmg or M.CONFIG.damage) * 0.55 + 0.5)
+    local dealtWhipDmg = p.maxHp - p.hp
+    assert(dealtWhipDmg > 0 and dealtWhipDmg <= expWhipDmg and (p.bossIFrames or 0) > 0,
+      string.format("F1 TAIL_WHIP arc hit expected 1..%d dmg with bossIFrames, got %d (iFrames=%s)", expWhipDmg, dealtWhipDmg, tostring(p.bossIFrames)))
+    assert(#w.bossProjectiles == 0, "F1 TAIL_WHIP must NOT spawn pincer shards")
+    local sawRumble, sawSnapW, sawThudW = false, false, false
+    for _, sn in ipairs(twSfx) do
+      if sn == "worm_burrow_rumble" then sawRumble = true
+      elseif sn == "worm_bite_snap" then sawSnapW = true
+      elseif sn == "altar_stone_thud" then sawThudW = true end
+    end
+    assert(sawRumble and sawSnapW and sawThudW, "TAIL_WHIP missing required SFX")
+    stepFrames(12)
+    assert(b.actionState == "RECOVERY" and b.actionTimer <= 24 and (b.tailWhipTension or 0) == 0,
+      "F1 TAIL_WHIP must end in short RECOVERY (got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer) .. ")")
+
+    -- Dodge outside arc, dash immunity & Kael stealth immunity
+    for _, caseName in ipairs({ "dodge", "dash", "stealth" }) do
+      resetCluster(); b.phase = 1; b.hasTransitionedP2 = false; b.isEnraged = false; b.morphProgress = 0.0
+      b.facing = 1; M.seedBodyBehindHead(b, 20)
+      local pv = b.segments[10]
+      p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0; p.dashDuration = 0; p.invisTimer = 0; p.characterKey = "KNIGHT"
+      p.x, p.y = pv.x - 110, pv.y
+      startAttack(w, p, b, "TAIL_WHIP", bossHazards, nil)
+      if caseName == "dodge" then
+        p.x, p.y = pv.x + 120, pv.y -- opposite side outside 160° arc
+      elseif caseName == "dash" then
+        p.dashDuration = 50
+      elseif caseName == "stealth" then
+        p.characterKey = "ROGUE"; p.invisTimer = 60
+      end
+      stepFrames(46)
+      assert(p.hp == p.maxHp, "F1 TAIL_WHIP must deal 0 dmg in case: " .. caseName .. " (got " .. tostring(p.maxHp - p.hp) .. ")")
+      p.dashDuration = 0; p.invisTimer = 0; p.characterKey = "KNIGHT"
+    end
+    p.iFrames = 999999; p.bossIFrames = 999999
+
+    -- F2 TAIL_WHIP: 18f windup (r=185), 16f sweep, 3 SANDSTONE_SHARD + 2 BILE_SHARD from tip, RECOVERY 16f
+    resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+    b.hp = floor(b.maxHp * 0.40); b.tailWhipCooldown = 0; b.facing = 1; M.seedBodyBehindHead(b, 20)
+    local pv2 = b.segments[10]
+    p.x, p.y = pv2.x - 130, pv2.y + 15
+    w.bossTelegraphs = {}; w.bossProjectiles = {}
+    startAttack(w, p, b, "TAIL_WHIP", bossHazards, nil)
+    assert(b.actionState == "TAIL_WHIP_WINDUP" and b.actionTimer == 18 and b.tailWhipCooldown == 220, "F2 TAIL_WHIP windup mismatch")
+    assert(#w.bossTelegraphs == 1 and w.bossTelegraphs[1].radius == 185, "F2 SAND_TAIL_SWEEP radius must be 185")
+    stepFrames(30)
+    local sandCnt, bileCnt = 0, 0
+    for i = 1, #w.bossProjectiles do
+      local bp = w.bossProjectiles[i]
+      if bp.type == "SANDSTONE_SHARD" then sandCnt = sandCnt + 1
+      elseif bp.type == "BILE_SHARD" then bileCnt = bileCnt + 1 end
+    end
+    assert(sandCnt == 3 and bileCnt == 2,
+      string.format("F2 TAIL_WHIP pincer snap must spawn 3 SANDSTONE + 2 BILE shards (got %d/%d)", sandCnt, bileCnt))
+    stepFrames(5)
+    assert(b.actionState == "RECOVERY" and b.actionTimer <= 16 and not hasNaN(b),
+      "F2 TAIL_WHIP must end in short 16f RECOVERY (got " .. tostring(b.actionState) .. "/" .. tostring(b.actionTimer) .. ")")
+
+    -- Passive SAND_TAIL_SWEEP telegraph must not deal rogue damage on expiry
+    p.hp = p.maxHp; p.iFrames = 0; p.bossIFrames = 0
+    w.bossTelegraphs = {}; w.bossProjectiles = {}
+    bossHazards.addTelegraph(w, { type = "SAND_TAIL_SWEEP", x = p.x, y = p.y, angle = 0, arcHalf = PI * 0.44, radius = 185, timer = 1, maxTimer = 18, damage = 999, boss = b })
+    bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+    assert(p.hp == p.maxHp and #w.bossTelegraphs == 0, "SAND_TAIL_SWEEP must be passive on telegraph expiry")
+    p.iFrames = 999999; p.bossIFrames = 999999
+
+    -- Offscreen hazardsRenderer check: zero triangulation & balanced vg stack for SAND_TAIL_SWEEP
+    local hazardsRenderer = require("src.render.hazardsRenderer")
+    local vgMod2 = require("src.render.vg")
+    local lg = love.graphics
+    local prevC = lg.getCanvas()
+    local twC = lg.newCanvas(512, 512, { msaa = 0, dpiscale = 1 })
+    local origTri = love.math.triangulate
+    local triCalls = 0
+    love.math.triangulate = function(...) triCalls = triCalls + 1; return origTri(...) end
+    local okTw, errTw = pcall(function()
+      lg.setCanvas({ twC, stencil = true })
+      lg.clear(0, 0, 0, 1); lg.origin(); lg.translate(256, 256)
+      local twCam = { x = -256, y = -256, camViewW = 512, camViewH = 512 }
+      local twW = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+      twW.bossTelegraphs = {
+        { type = "SAND_TAIL_SWEEP", x = -90, y = 0, angle = 2.6, arcHalf = PI * 0.44, sweepDir = 1, radius = 165, timer = 10, maxTimer = 24, isPhase2 = false, morph = 0 },
+        { type = "SAND_TAIL_SWEEP", x = 90, y = 0, angle = -0.5, arcHalf = PI * 0.44, sweepDir = -1, radius = 185, timer = 2, maxTimer = 18, isPhase2 = true, morph = 1 },
+      }
+      vgMod2.reset()
+      local sp0, sd0 = vgMod2.getStackDepth()
+      hazardsRenderer.drawGroundHazards(twW, 45, twCam)
+      local sp1, sd1 = vgMod2.getStackDepth()
+      assert(sp1 == sp0 and sd1 == sd0, "vg stack leak drawing SAND_TAIL_SWEEP")
+      assert(triCalls == 0, "SAND_TAIL_SWEEP triggered love.math.triangulate " .. tostring(triCalls) .. " times")
+    end)
+    love.math.triangulate = origTri
+    vgMod2.reset()
+    lg.setCanvas(prevC and { prevC, stencil = true } or nil)
+    twC:release()
+    assert(okTw, "SAND_TAIL_SWEEP render check failed: " .. tostring(errTw))
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 

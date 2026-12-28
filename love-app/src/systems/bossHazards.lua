@@ -204,7 +204,7 @@ local function triggerTelegraph(world, player, tel, combat, audioMod, cam)
   end
   local tp = tel.type
   if tp == "MIST_DASH_LANE" or tp == "FUSE_INDICATOR" or tp == "REPULSION"
-    or tp == "SAND_BOIL_BREACH" or tp == "SAND_LEAP_LAND" or tp == "SAND_COIL_LANE" then
+    or tp == "SAND_BOIL_BREACH" or tp == "SAND_LEAP_LAND" or tp == "SAND_COIL_LANE" or tp == "SAND_TAIL_SWEEP" then
     return
   end
 

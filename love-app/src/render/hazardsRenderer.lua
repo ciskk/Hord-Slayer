@@ -89,6 +89,13 @@ local SAND_COIL_LANE_STOPS = vg.compileStops({
   { 0.96, "rgba(28, 15, 8, 0.24)" },
   { 1.0,  "rgba(28, 15, 8, 0)" },
 })
+local SAND_TAIL_SWEEP_STOPS = vg.compileStops({
+  { 0.00, "rgba(28, 15, 8, 0.08)" },
+  { 0.18, "rgba(28, 15, 8, 0.34)" },
+  { 0.62, "rgba(28, 15, 8, 0.50)" },
+  { 0.90, "rgba(28, 15, 8, 0.38)" },
+  { 1.00, "rgba(28, 15, 8, 0.08)" },
+})
 local SAND_LEAP_CORRIDOR_STOPS = vg.compileStops({
   { 0.0, "rgba(110, 71, 36, 0.04)" },
   { 0.14, "rgba(110, 71, 36, 0.30)" },
@@ -1574,6 +1581,164 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         local gy = sin(u * PI * 2.0 + g) * hw * 0.54
         vg.setFillColor((g % 3 == 0 and isP2) and "#44f05c" or "#f0d5a0", sin(u * PI) * 0.85)
         vg.fillCircle(gx, gy, (g % 2 == 0) and 2.5 or 1.8, 6)
+      end
+      vg.pop()
+
+    elseif tp == "SAND_TAIL_SWEEP" then
+      local r = tel.radius or 165
+      local rIn = max(18, r * 0.16)
+      local ang = tel.angle or 0
+      local arcHalf = tel.arcHalf or (PI * 0.44)
+      local sweepDir = (tel.sweepDir == -1) and -1 or 1
+      local startA = ang - sweepDir * arcHalf
+      local spanA = sweepDir * arcHalf * 2.0
+      local endA = startA + spanA
+      local fc = frameCount or 0
+      local isP2 = tel.isPhase2 or ((tel.morph or 0) > 0.5)
+      local lockT = (p > 0.72) and ((p - 0.72) / 0.28) or 0
+      local lockPulse = (lockT > 0) and (lockT * (0.62 + 0.38 * sin(fc * 0.72))) or 0
+      local accentCol = isP2 and "#44f05c" or "#f0c46c"
+      local hotCol = isP2 and "#c8ffcb" or "#fff4c6"
+      local rimCol = (lockT > 0.25) and hotCol or accentCol
+      local rimA = min(1, 0.82 + 0.18 * p)
+      local rimW = (lockT > 0) and (2.4 + 0.8 * lockPulse) or 2.3
+      local segsN = 14
+
+      vg.push()
+      vg.mulAlpha(aMul)
+      vg.translate(tx, ty)
+
+      -- 1. High-contrast dark sector band (14 strictly convex radial trapezoids, zero triangulation)
+      useRadGrad(0, 0, rIn * 0.4, 0, 0, r, SAND_TAIL_SWEEP_STOPS)
+      local prevA = startA
+      local pca, psa = cos(prevA), sin(prevA)
+      for k = 1, segsN do
+        local curA = startA + spanA * (k / segsN)
+        local cca, csa = cos(curA), sin(curA)
+        vg.beginPath()
+        vg.moveTo(pca * rIn, psa * rIn)
+        vg.lineTo(pca * r, psa * r)
+        vg.lineTo(cca * r, csa * r)
+        vg.lineTo(cca * rIn, csa * rIn)
+        vg.closePath()
+        vg.fill()
+        prevA, pca, psa = curA, cca, csa
+      end
+      vg.setFillGradient(nil)
+
+      -- 2. Advancing whip charge sweep fill (from cocked edge across arc)
+      local chargeSegs = max(1, floor(segsN * p + 0.5))
+      local chargeSpan = spanA * p
+      if p > 0.02 then
+        vg.setFillColor((lockT > 0.25) and hotCol or accentCol, (0.12 + 0.11 * p) + 0.12 * lockPulse)
+        local pa = startA
+        local px0, py0 = cos(pa), sin(pa)
+        for k = 1, chargeSegs do
+          local ca = startA + chargeSpan * (k / chargeSegs)
+          local cx0, cy0 = cos(ca), sin(ca)
+          vg.beginPath()
+          vg.moveTo(px0 * rIn, py0 * rIn)
+          vg.lineTo(px0 * r, py0 * r)
+          vg.lineTo(cx0 * r, cy0 * r)
+          vg.lineTo(cx0 * rIn, cy0 * rIn)
+          vg.closePath()
+          vg.fill()
+          pa, px0, py0 = ca, cx0, cy0
+        end
+      end
+
+      -- 3. Final 25% lock pulse ring inside outer arc
+      if lockPulse > 0.01 then
+        vg.setLineCap("round")
+        vg.beginPath()
+        for k = 0, segsN do
+          local ca = startA + spanA * (k / segsN)
+          local px, py = cos(ca) * (r * 0.90), sin(ca) * (r * 0.90)
+          if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+        end
+        vg.setStrokeColor(accentCol, 0.28 * lockPulse)
+        vg.setLineWidth(14.0)
+        vg.stroke()
+        vg.setStrokeColor(hotCol, 0.48 * lockPulse)
+        vg.setLineWidth(3.4)
+        vg.stroke()
+      end
+
+      -- 4. Outer arc + inner arc + side boundary rays (ink + high-contrast gold/emerald rim)
+      vg.setLineJoin("round")
+      vg.setLineCap("round")
+      for pass = 1, 2 do
+        local isInk = (pass == 1)
+        vg.setStrokeColor(isInk and "#140b07" or rimCol, isInk and 0.92 or rimA)
+        vg.setLineWidth(isInk and 4.8 or rimW)
+        vg.beginPath()
+        for k = 0, segsN do
+          local ca = startA + spanA * (k / segsN)
+          local px, py = cos(ca) * r, sin(ca) * r
+          if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+        end
+        for k = segsN, 0, -1 do
+          local ca = startA + spanA * (k / segsN)
+          vg.lineTo(cos(ca) * rIn, sin(ca) * rIn)
+        end
+        vg.closePath()
+        vg.stroke()
+      end
+
+      -- 5. Sweeping front edge indicator ray
+      local frontA = startA + spanA * p
+      local fca, fsa = cos(frontA), sin(frontA)
+      vg.setStrokeColor("#140b07", 0.78)
+      vg.setLineWidth(4.0)
+      vg.beginPath()
+      vg.moveTo(fca * rIn, fsa * rIn)
+      vg.lineTo(fca * r, fsa * r)
+      vg.stroke()
+      vg.setStrokeColor(hotCol, 0.92)
+      vg.setLineWidth(1.8)
+      vg.stroke()
+
+      -- 6. Three wide directional chevrons sweeping along mid-arc in sweepDir
+      vg.setLineJoin("bevel")
+      vg.setLineCap("round")
+      local midR = r * 0.62
+      local cSpan = r * 0.155
+      local cCol = (lockT > 0.15) and hotCol or accentCol
+      for cIdx = 0, 2 do
+        local cu = ((fc * 0.044) + cIdx * 0.333) % 1.0
+        local cEnv = sin(cu * PI)
+        local cAlpha = (0.28 + 0.72 * cEnv) * (0.85 + 0.15 * p)
+        local ca = startA + spanA * cu
+        local cx = cos(ca) * midR
+        local cy = sin(ca) * midR
+        local tanAng = ca + sweepDir * (PI * 0.5)
+        vg.push()
+        vg.translate(cx, cy)
+        vg.rotate(tanAng)
+        vg.setStrokeColor("#140b07", cAlpha)
+        vg.setLineWidth(6.0)
+        vg.beginPath()
+        vg.moveTo(-10, -cSpan)
+        vg.lineTo(13, 0)
+        vg.lineTo(-10, cSpan)
+        vg.stroke()
+        vg.setStrokeColor(cCol, cAlpha)
+        vg.setLineWidth(3.2)
+        vg.beginPath()
+        vg.moveTo(-10, -cSpan)
+        vg.lineTo(13, 0)
+        vg.lineTo(-10, cSpan)
+        vg.stroke()
+        vg.pop()
+      end
+
+      -- 7. Outer rim disturbed sand/emerald sparks
+      for g = 1, 6 do
+        local gu = (fc * 0.032 + g * 0.167) % 1.0
+        local ga = startA + spanA * gu
+        local gr = r * (0.88 + (g % 2) * 0.08)
+        vg.setFillColor((g % 3 == 0 and isP2) and "#44f05c" or "#f0d5a0", sin(gu * PI) * 0.84)
+        vg.fillCircle(cos(ga) * gr, sin(ga) * gr, (g % 2 == 0) and 2.6 or 1.9, 6)
       end
       vg.pop()
 

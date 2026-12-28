@@ -1001,8 +1001,8 @@ end
 -- ============================================================================
 -- 5. Complete Worm Body Pass (Tail -> Head overlap + Continuous Core Sleeve)
 -- ============================================================================
-local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0 }
-local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0 }
+local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0, tailTension = 0 }
+local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0, tailTension = 0 }
 local POSE_OPTS = { x = 0, y = 0, facing = 1, phase = 0, scale = 1.0 }
 local DRAW_CTX = {
   segs = nil, m = 0, jawOpen = 0, fc = 0,
@@ -1139,7 +1139,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
   if bucketFilter == nil or SEG_CLIP_BUCKET[SEG_COUNT] == bucketFilter then
     local tailD = hasDeath and getSegDeath(dp, SEG_COUNT) or 0
     local tailA = hasDeath and getDeathAgonyGlow(dp, SEG_COUNT) or 0
-    apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, (segFlips and segFlips[SEG_COUNT]) or flipY, detail, tailD, tailA)
+    apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, (segFlips and segFlips[SEG_COUNT]) or flipY, detail, tailD, tailA, o.tailTension or 0)
   end
 
   if m > 0.015 then
@@ -1784,6 +1784,7 @@ function M.draw(e, frameCount, world)
   end
 
   DRAW_BODY_OPTS.sensoryPulse = e.sensoryPulse or 0
+  DRAW_BODY_OPTS.tailTension = e.tailWhipTension or 0
   local hFlare = e.hoodFlare or 1.0
   if e.phaseCinematic ~= nil then
     hFlare = max(hFlare, 1.0 + 0.22 * sin(clamp01(m) * PI))
