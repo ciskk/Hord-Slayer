@@ -233,7 +233,7 @@ local function drawPhase1Tusk(r, tk, op, split, fc, hitFlash, detail)
   vg.pop()
 end
 
-function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, detail, headDeath, headAgony)
+function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, detail, headDeath, headAgony, coilTension)
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   if p1A <= 0.02 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
@@ -294,6 +294,7 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
 
       -- Three pale vertical sensory notches (pulse amber-gold on windups, neon emerald during Ecdise)
       local sp = clamp01(sensoryPulse or 0)
+      local ct = clamp01(coilTension or 0)
       local ecGlow = (m > 0.02 and m < 0.78) and ((m < 0.30) and smoothstep((m - 0.02) / 0.28) or clamp01(1.0 - (m - 0.30) / 0.48)) or 0
       for nIdx = 1, 3 do
         local ny = P1_NECK_NOTCHES[nIdx] * r
@@ -306,12 +307,13 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
           vg.fillCircle(nx, ny, 2.4 + 1.8 * eBeat, 8)
           vg.setFillColor(P2.emeraldCore, 0.85 + 0.15 * eBeat)
           vg.fillCircle(nx, ny, 1.2 + 0.8 * eBeat, 6)
-        elseif sp > 0.02 then
-          local beat = sp * (0.65 + 0.35 * sin(fc * 0.34 + nIdx * 1.15))
-          vg.setFillColor("#f0a848", 0.58 + 0.42 * beat)
-          vg.fillCircle(nx, ny, 2.2 + 1.4 * beat, 8)
-          vg.setFillColor("#ffe299", 0.80 + 0.20 * beat)
-          vg.fillCircle(nx, ny, 1.1 + 0.7 * beat, 6)
+        elseif sp > 0.02 or ct > 0.05 then
+          local rate = (ct > 0.05) and 0.48 or 0.34
+          local beat = max(sp, ct) * (0.65 + 0.35 * sin(fc * rate + nIdx * 1.15))
+          vg.setFillColor("#f0a848", min(1.0, 0.58 + 0.42 * beat))
+          vg.fillCircle(nx, ny, 2.2 + 1.4 * beat + 0.8 * ct, 8)
+          vg.setFillColor((ct > 0.05) and "#fff2be" or "#ffe299", min(1.0, 0.80 + 0.20 * beat))
+          vg.fillCircle(nx, ny, 1.1 + 0.7 * beat + 0.4 * ct, 6)
         end
       end
     end
@@ -652,7 +654,7 @@ local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail, emerge)
   vg.pop()
 end
 
-local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony)
+local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony, coilTension)
   -- Cylindrical obsidian-plum neck base (strictly convex CW octagon)
   POLY_PTS16[1],  POLY_PTS16[2]  = -26, -r * 0.92
   POLY_PTS16[3],  POLY_PTS16[4]  = -10, -r * 1.04
@@ -693,10 +695,11 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
   vg.setLineWidth(2.2)
   vg.stroke()
 
-  -- Three overlapping obsidian chevron dorsal collar plates (reactive to hoodFlare / sensoryPulse)
+  -- Three overlapping obsidian chevron dorsal collar plates (reactive to hoodFlare / sensoryPulse / coilTension)
   local sp = clamp01(sensoryPulse or 0)
-  local pulseActive = (not hitFlash) and (flare > 0.04 or sp > 0.04)
-  local slitA = pulseActive and clamp01((0.28 + flare * 0.65 + sp * 0.45) * (0.80 + 0.20 * sin(fc * 0.24))) or 0
+  local ct = clamp01(coilTension or 0)
+  local pulseActive = (not hitFlash) and (flare > 0.04 or sp > 0.04 or ct > 0.05)
+  local slitA = pulseActive and clamp01((0.28 + flare * 0.65 + sp * 0.45) * (0.80 + 0.20 * sin(fc * (0.24 + 0.14 * ct))) + ct * 0.42) or 0
 
   for i = 1, #P2_COLLAR_PLATES do
     local cp = P2_COLLAR_PLATES[i]
@@ -704,11 +707,16 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
 
     if pulseActive then
       vg.setStrokeColor(P2.emeraldBright, slitA)
-      vg.setLineWidth(2.0)
+      vg.setLineWidth(2.0 + 1.1 * ct)
       vg.beginPath()
       vg.moveTo(cp.x0 + 1.0, -r * cp.ry * 0.82 - br * 0.7)
       vg.lineTo(cp.x0 + 1.0,  r * 0.10)
       vg.stroke()
+      if ct > 0.05 then
+        vg.setStrokeColor("#8ef89f", slitA * ct * 0.78)
+        vg.setLineWidth(0.85)
+        vg.stroke()
+      end
     end
 
     POLY_PENT[1], POLY_PENT[2] = cp.x0,       -r * (cp.ry * 0.92) - br
@@ -869,7 +877,7 @@ local function drawPhase2Tusk(r, tk, op, fc, hitFlash)
   vg.pop()
 end
 
-function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, isExposed, detail, headDeath, headAgony)
+function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, isExposed, detail, headDeath, headAgony, coilTension)
   if m <= 0.12 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
   local segLip = detail and 18 or 14
@@ -893,7 +901,7 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
   drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[2], op, flare, hitFlash, detail, emerge)
 
   -- 2. Three overlapping obsidian chevron dorsal collar plates
-  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony)
+  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony, coilTension)
 
   -- 3. Closed drill-cone snout bridge (DUNE_LEAP / BURROW_DIVE)
   local mawX = lerp(18, 29, op)
@@ -1020,8 +1028,11 @@ function M.drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, opts, detail)
 
   local hd = o.headDeath or 0
   local ha = o.headAgony or 0
-  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, o.hoodFlare, o.sensoryPulse, isExposed, detail, hd, ha) end
-  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, o.sensoryPulse, isExposed, detail, hd, ha) end
+  local ct = clamp01(o.coilTension or 0)
+  local effSens = clamp01((o.sensoryPulse or 0) + ct * 0.45)
+  local effFlare = (o.hoodFlare or 1.0) + ct * 0.10
+  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, effFlare, effSens, isExposed, detail, hd, ha, ct) end
+  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, effSens, isExposed, detail, hd, ha, ct) end
 
   vg.pop()
 end

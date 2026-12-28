@@ -108,6 +108,7 @@ local EXTRA_QA_SCENARIOS = {
   "boss5_eggs_qa",
   "boss5_outcrops_qa",
   "boss5_ring_qa",
+  "boss5_coil_dash_qa",
 }
 
 local PARITY_SET = {}
@@ -1263,7 +1264,7 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" then
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" then
     qa.clearBoss5LiveCache()
     return true
 
@@ -3654,7 +3655,7 @@ function qa.stepParityScript(scene, frame, deps)
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" then
+  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" then
     return true
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0
@@ -3853,7 +3854,7 @@ do
     local C = theme.C
 
     local isPortrait = (h > w)
-    local isFourPanel = (scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa")
+    local isFourPanel = (scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa")
     local cols = isFourPanel and 2 or (isPortrait and 2 or 4)
     local rows = isFourPanel and 2 or (isPortrait and 4 or 2)
     local cellW = floor(w / cols)
@@ -4381,7 +4382,9 @@ do
           forceReadyCombatState(boss, -120, 0, 1, 1)
           boss.actionState = "COIL_DASH_WINDUP"
           boss.actionTimer = 1
-          boss.maxActionTimer = 26
+          boss.maxActionTimer = 28
+          boss.coilAnchorX, boss.coilAnchorY = boss.x, boss.y
+          boss.coilTension = 0
           boss.coilPassesLeft = 2
           boss.coilDashAngle = 0
           boss.coilDashHit = false
@@ -4724,6 +4727,81 @@ do
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -30, -10, isPortrait and 0.33 or 0.54, innerW, innerH,
             { subTag = "ESCAPOU -> STAGGER 75F", showHero = true })
           drawCellChrome(4, isPortrait and "4. STAGGER 75F" or "4. ESCAPE PELA BRECHA -> STAGGERED 75F", l1, l2, nil)
+        end
+
+      elseif scene == "boss5_coil_dash_qa" then
+        -- 4 panels: Phase 04 coiled-spring windup, borderless wind-wash/fissure cue, elastic dash & pivot
+        local function makeCoilOutcrop(idNum, x, y, isP2)
+          return {
+            id = 945000 + idNum, x = x, y = y, radius = 28,
+            life = 900, maxLife = 900, eruptTimer = 0, eruptMaxTimer = 14,
+            hitsTaken = 0, maxHits = 2, isPhase2 = isP2, seed = idNum * 1.6, dead = false,
+          }
+        end
+
+        -- Panel 1: F1 WINDUP (p=0.22 | p=0.88 + OUTCROP)
+        do
+          local ix, iy = cellOrigin(1)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -125, 10, 1, 1)
+          p.x, p.y = 215, 10
+          boss.outcrops = { makeCoilOutcrop(1, 88, 10, false) }
+          apophis.startAttack(simW, p, boss, "SERPENT_COIL_DASH", bossHazards, nil)
+          stepSim(simW, p, boss, simCam, 6) -- p ~ 0.22
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, isPortrait and -60 or -35, 10, isPortrait and 0.28 or 0.56, innerW, topH,
+            { subTag = "F1 WINDUP p=0.22", showHero = true })
+          stepSim(simW, p, boss, simCam, 19) -- p ~ 0.89 (locked, coiled S + dust jets)
+          local l1b, l2b = formatTelemetry(boss, string.format("t=%.2f", boss.coilTension or 0), "F1")
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, isPortrait and -60 or -35, 10, isPortrait and 0.28 or 0.56, innerW, botH,
+            { subTag = "LOCKED p=0.89 + PILAR", showHero = true })
+          drawCellChrome(1, isPortrait and "1. F1 MOLA S" or "1. F1 WINDUP (p=0.22 | p=0.89 + PILAR)", l1b, l2b, "tb")
+        end
+
+        -- Panel 2: F1 COIL_DASH elastic burst f+5 toward outcrop
+        do
+          local ix, iy = cellOrigin(2)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, -140, 10, 1, 1)
+          p.x, p.y = 225, 10
+          boss.outcrops = { makeCoilOutcrop(2, 132, 10, false) }
+          apophis.startAttack(simW, p, boss, "SERPENT_COIL_DASH", bossHazards, nil)
+          stepSim(simW, p, boss, simCam, 33) -- 28 windup + 5 dash
+          local l1, l2 = formatTelemetry(boss, "f+5", "F1")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, isPortrait and -45 or -15, 10, isPortrait and 0.28 or 0.58, innerW, innerH,
+            { subTag = "ARRANCADA f+5 -> PILAR", showHero = true })
+          drawCellChrome(2, isPortrait and "2. F1 ARRANCADA" or "2. F1 COIL_DASH (ARRANCADA f+5 -> PILAR)", l1, l2, nil)
+        end
+
+        -- Panel 3: F2 WINDUP (p=0.88 locked, obsidian S-coil + collar slits + subtle emerald sparks)
+        do
+          local ix, iy = cellOrigin(3)
+          local simW, p, boss, simCam = createSimContext("MAGE")
+          forceReadyCombatState(boss, -130, 8, 1, 2)
+          p.x, p.y = 205, 8
+          boss.outcrops = { makeCoilOutcrop(3, 98, 8, true) }
+          apophis.startAttack(simW, p, boss, "SERPENT_COIL_DASH", bossHazards, nil)
+          stepSim(simW, p, boss, simCam, 19) -- 19/22 ~ 0.86
+          local l1, l2 = formatTelemetry(boss, string.format("t=%.2f", boss.coilTension or 0), "F2")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, isPortrait and -60 or -35, 8, isPortrait and 0.28 or 0.58, innerW, innerH,
+            { subTag = "F2 LOCKED p=0.86", showHero = true })
+          drawCellChrome(3, isPortrait and "3. F2 MOLA S" or "3. F2 WINDUP TRAVADO (ZERO PISTA NEON)", l1, l2, nil)
+        end
+
+        -- Panel 4: F2 COIL_DASH_PIVOT -> PASS 2 reversal
+        do
+          local ix, iy = cellOrigin(4)
+          local simW, p, boss, simCam = createSimContext("MAGE")
+          forceReadyCombatState(boss, -140, -10, 1, 2)
+          p.x, p.y = -45, 78
+          apophis.startAttack(simW, p, boss, "SERPENT_COIL_DASH", bossHazards, nil)
+          stepSim(simW, p, boss, simCam, 22 + 34 + 10) -- mid-pivot
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, boss.x - 10, boss.y + 12, isPortrait and 0.28 or 0.50, innerW, topH,
+            { subTag = "F2 PIVOT f10", showHero = true })
+          stepSim(simW, p, boss, simCam, 14) -- pass 2 launch
+          local l1b, l2b = formatTelemetry(boss, "p2+8", "F2")
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.x - 10, boss.y + 12, isPortrait and 0.28 or 0.50, innerW, botH,
+            { subTag = "F2 PASS 2 f+8", showHero = true })
+          drawCellChrome(4, isPortrait and "4. F2 PIVOT" or "4. F2 COIL_DASH_PIVOT -> PASS 2", l1b, l2b, "tb")
         end
 
       else

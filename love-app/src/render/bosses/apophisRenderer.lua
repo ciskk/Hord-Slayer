@@ -1435,12 +1435,15 @@ local G_SH_ANG = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 local G_SH_VIS = { false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false }
 local G_SH_DEG = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
 
-function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg)
+function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg, coilTension)
   if not segs or #segs < SEG_COUNT then return end
   local dp = clamp01(deathProg or 0)
   local bodyAlpha = getDeathBodyAlpha(dp)
   if bodyAlpha <= 0.01 then return end
-  local shR, shG, shB, shA = PSAND.shadowRgb[1], PSAND.shadowRgb[2], PSAND.shadowRgb[3], PSAND.shadowRgb[4]
+  local ct = clamp01(coilTension or 0)
+  local cRx = (ct > 0.01) and lerp(1.0, 0.92, ct) or 1.0
+  local cRy = (ct > 0.01) and lerp(1.0, 0.86, ct) or 1.0
+  local shR, shG, shB, shA = PSAND.shadowRgb[1], PSAND.shadowRgb[2], PSAND.shadowRgb[3], min(0.85, PSAND.shadowRgb[4] * (1.0 + 0.14 * ct))
   local detail = not graphicsQuality.isPerformance()
   local ellSegs = detail and 14 or 10
   local minZ = (dp > 0) and -18 or -8
@@ -1457,8 +1460,8 @@ function M.drawGroundShadows(segs, _morph, showSubmerged, deathProg)
       local r = (s.radius or 24) * sc
       G_SH_X[i] = s.x + elev * 0.50 + 6
       G_SH_Y[i] = s.y + elev * 0.18 + (s.radius or 24) * 0.26
-      G_SH_RX[i] = r * 1.10
-      G_SH_RY[i] = r * 0.48
+      G_SH_RX[i] = r * 1.10 * cRx
+      G_SH_RY[i] = r * 0.48 * cRy
       G_SH_A[i] = heightFade
       G_SH_ANG[i] = tiltFromAngle(s.angle, 0.14)
       G_SH_VIS[i] = true
@@ -1503,8 +1506,8 @@ end
 -- ============================================================================
 -- 5. Complete Worm Body Pass (Tail -> Head overlap + Continuous Core Sleeve)
 -- ============================================================================
-local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0, tailTension = 0 }
-local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0, tailTension = 0 }
+local DEFAULT_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0, tailTension = 0, coilTension = 0 }
+local DRAW_BODY_OPTS = { sensoryPulse = 0, hoodFlare = 1.0, headDeath = 0, headAgony = 0, tailTension = 0, coilTension = 0 }
 local POSE_OPTS = { x = 0, y = 0, facing = 1, phase = 0, scale = 1.0 }
 local DRAW_CTX = {
   segs = nil, m = 0, jawOpen = 0, fc = 0,
@@ -1667,7 +1670,7 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
       if bucketFilter == nil or SEG_CLIP_BUCKET[i] == bucketFilter then
         local sd = hasDeath and getSegDeath(dp, i) or 0
         local ag = hasDeath and getDeathAgonyGlow(dp, i) or 0
-        apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail, sd, ag)
+        apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail, sd, ag, o.coilTension or 0)
       end
     end
   end
@@ -1756,6 +1759,9 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
   local fy = flatY or 0.30
   local ryMult = max(0.36, fy * 1.45)
   local mAlpha = mobAlpha or 1.0
+  local ct = clamp01(boss.coilTension or 0)
+  local cRx = (ct > 0.01) and lerp(1.0, 0.92, ct) or 1.0
+  local cRy = (ct > 0.01) and lerp(1.0, 0.86, ct) or 1.0
   local minZ = (dp > 0) and -18 or -6
   local lg = love.graphics
   local anyVisible = false
@@ -1771,9 +1777,9 @@ function M.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
       local rx = (s.radius or 24) * sc
       SIL_GX[i] = s.x + elev * sk * 0.56
       SIL_GY[i] = s.y + elev * fy * 0.56 + (s.radius or 24) * 0.25
-      SIL_RX[i] = rx
-      SIL_RY[i] = rx * ryMult
-      SIL_A[i]  = max(0.46, 1.0 - elev / 340) * mAlpha * bodyAlpha * sinkFade
+      SIL_RX[i] = rx * cRx
+      SIL_RY[i] = rx * ryMult * cRy
+      SIL_A[i]  = min(1.0, max(0.46, 1.0 - elev / 340) * (1.0 + 0.14 * ct)) * mAlpha * bodyAlpha * sinkFade
       SIL_VIS[i] = true
       anyVisible = true
     else
@@ -2146,12 +2152,67 @@ end
 -- ============================================================================
 -- 6. Master Public Entry Point
 -- ============================================================================
+local COIL_ANCHOR_JETS = {
+  { seg =  4, side =  1, rx = 22, ry = 11, lift = 3, phase = 0.12, rate = 0.044, grain = 2.0 },
+  { seg =  9, side = -1, rx = 24, ry = 12, lift = 4, phase = 0.36, rate = 0.042, grain = 2.1 },
+  { seg = 12, side =  1, rx = 20, ry = 10, lift = 4, phase = 0.58, rate = 0.048, grain = 1.8 },
+  { seg = 13, side = -1, rx = 22, ry = 11, lift = 5, phase = 0.74, rate = 0.046, grain = 2.2 },
+  { seg = 14, side =  1, rx = 24, ry = 12, lift = 5, phase = 0.22, rate = 0.050, grain = 2.3 },
+  { seg = 15, side = -1, rx = 26, ry = 13, lift = 6, phase = 0.48, rate = 0.054, grain = 2.0 },
+  { seg = 15, side =  1, rx = 25, ry = 12, lift = 5, phase = 0.86, rate = 0.048, grain = 1.9 },
+  { seg = 16, side =  0, rx = 28, ry = 14, lift = 4, phase = 0.64, rate = 0.052, grain = 2.4 },
+}
+
+local function drawCoilAnchorDust(segs, m, fc, coilTension, aimAng)
+  local ct = clamp01(coilTension or 0)
+  if ct <= 0.40 or not segs or #segs < SEG_COUNT then return end
+  local intensity = clamp01((ct - 0.40) / 0.60)
+  local detail = not graphicsQuality.isPerformance()
+  local step = detail and 1 or 2
+  local ellSegs = detail and 12 or 8
+  local backX = -cos(aimAng or 0)
+  local backY = -sin(aimAng or 0)
+  local perpX = -backY
+  local perpY = backX
+  local grad = (m >= 0.5) and GRADS.craterDustPlumeF2 or GRADS.craterDustPlumeF1
+  local grainCol = (m >= 0.5) and PSAND.p2Dust or PSAND.dustLit
+
+  vg.push()
+  for i = 1, #COIL_ANCHOR_JETS, step do
+    local jet = COIL_ANCHOR_JETS[i]
+    local s = segs[jet.seg]
+    if s and (s.z or 0) < 22 then
+      local age = (fc * jet.rate + jet.phase) % 1
+      local env = sin(age * PI) * intensity
+      if env > 0.05 then
+        local offLat = jet.side * ((s.radius or 18) * 0.72 + age * 14)
+        local offBack = age * (14 + 10 * intensity)
+        local px = s.x + perpX * offLat + backX * offBack
+        local py = s.y + perpY * offLat + backY * offBack - age * jet.lift + 4
+        local rx = jet.rx * 1.15 * (0.68 + 0.52 * age) * (0.78 + 0.28 * intensity)
+        local ry = jet.ry * 1.15 * (0.68 + 0.48 * age) * (0.78 + 0.28 * intensity)
+        vg.push()
+        vg.mulAlpha(env * 0.72)
+        vg.setFillGradient(setRad(grad, px, py, 2, px, py, rx))
+        vg.fillEllipse(px, py, rx, ry, 0, ellSegs)
+        vg.setFillGradient(nil)
+        vg.pop()
+
+        vg.setFillColor(grainCol, env * 0.80)
+        vg.fillCircle(px + backX * (5 + age * 8), py + backY * (4 + age * 6) - age * 5, jet.grain + 0.4, 5)
+      end
+    end
+  end
+  vg.pop()
+end
+
 local AIM_HEAD_STATES = {
   BILE_WINDUP = true,
   ACID_BILE_BARRAGE = true,
   QUICKSAND_WINDUP = true,
   QUICKSAND_MAW = true,
   BROOD_SPAWN = true,
+  COIL_DASH_WINDUP = true,
 }
 
 local function wrapAngleDiff(a)
@@ -2271,8 +2332,9 @@ function M.draw(e, frameCount, world)
     return
   end
 
+  local coilT = clamp01(e.coilTension or 0)
   if allowInlineShadow(e, world) then
-    M.drawGroundShadows(segs, m, false, deathProg)
+    M.drawGroundShadows(segs, m, false, deathProg, coilT)
   end
 
   if isExposed and not hitFlash and deathProg <= 0.02 then
@@ -2285,6 +2347,7 @@ function M.draw(e, frameCount, world)
 
   DRAW_BODY_OPTS.sensoryPulse = e.sensoryPulse or 0
   DRAW_BODY_OPTS.tailTension = e.tailWhipTension or 0
+  DRAW_BODY_OPTS.coilTension = coilT
   local hFlare = e.hoodFlare or 1.0
   if e.phaseCinematic ~= nil then
     hFlare = max(hFlare, 1.0 + 0.22 * sin(clamp01(m) * PI))
@@ -2382,6 +2445,9 @@ function M.draw(e, frameCount, world)
       end
     end
     DRAW_CTX.bucketFilter = nil
+  end
+  if coilT > 0.40 and not hitFlash and deathProg <= 0.02 then
+    drawCoilAnchorDust(segs, m, fc, coilT, e.coilDashAngle or e.angle or 0)
   end
   if deathProg > 0.70 and not hitFlash then
     drawDeathSandBurial(segs, deathProg, m, fc)
@@ -2671,7 +2737,9 @@ function M.runZeroGcUnitTest()
       eP1.hitFlash = (f % 7 == 0) and 5 or 0
       eP1.actionState = "ACID_BILE_BARRAGE"
       eP1.angle = 2.46
+      eP1.coilTension = (f % 2 == 0) and 0.85 or 0.0
       M.draw(eP1, f, nil)
+      eP1.coilTension = 0.0
       eP1.actionState = nil
       eP1.angle = nil
 
@@ -2720,7 +2788,9 @@ function M.runZeroGcUnitTest()
       eP2.jawOpen = (f % 3 == 0) and 0.0 or 0.65
       eP2.isExposed = (f % 5 == 0)
       eP2.hitFlash = (f % 7 == 0) and 5 or 0
+      eP2.coilTension = (f % 2 == 0) and 0.85 or 0.0
       M.draw(eP2, f, nil)
+      eP2.coilTension = 0.0
 
       eDeath.deathProgress = ((f - 1) % 10) / 9
       M.draw(eDeath, f, nil)
@@ -2755,11 +2825,13 @@ function M.runZeroGcUnitTest()
     -- Fase 14: smoke check continuous ground shadow ribbon + isolated segment (zero triangulation)
     triCalls = 0
     love.math.triangulate = triHook
-    M.drawGroundShadows(segsLeap, 0.0, false, 0.0)
+    M.drawGroundShadows(segsLeap, 0.0, false, 0.0, 0.85)
     local segsIso = clonePose("coil_s", { x = 256, y = 128, facing = 1, phase = 0.0 })
     for i = 2, SEG_COUNT do segsIso[i].submerged = true; segsIso[i].z = -24 end
-    M.drawGroundShadows(segsIso, 0.0, false, 0.0)
+    M.drawGroundShadows(segsIso, 0.0, false, 0.0, 0.0)
+    eLeap.coilTension = 0.85
     M.drawShadowMapSilhouettes(eLeap, 0.88, 0.30, 1.0)
+    eLeap.coilTension = 0.0
     local crestTrail22 = {}
     for k = 1, 22 do
       local u = (k - 1) / 21
@@ -2815,7 +2887,9 @@ function M.runZeroGcUnitTest()
         eP1.jawOpen = ((f % 30) < 10) and 0.0 or 0.85
         eP1.isExposed = ((f % 15) < 5)
         eP1.hitFlash = (f % 25 == 0) and 5 or 0
+        eP1.coilTension = (f % 2 == 0) and 0.85 or 0.0
         M.draw(eP1, f, nil)
+        eP1.coilTension = 0.0
         eSub.morphProgress = 0.0
         M.draw(eSub, f, nil)
         eSub14.angle = (f % 2 == 0) and 3.09 or -3.02
@@ -2849,7 +2923,9 @@ function M.runZeroGcUnitTest()
         eP2.sensoryPulse = 0.5 + 0.5 * sin(f * 0.12)
         eP2.isExposed = ((f % 15) < 5)
         eP2.hitFlash = (f % 25 == 0) and 5 or 0
+        eP2.coilTension = (f % 2 == 0) and 0.85 or 0.0
         M.draw(eP2, f, nil)
+        eP2.coilTension = 0.0
         eDeath.deathProgress = u
         M.draw(eDeath, f, nil)
         M.drawShadowMapSilhouettes(eDeath, 0.88, 0.30, 1.0)

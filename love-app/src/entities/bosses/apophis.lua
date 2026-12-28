@@ -1426,6 +1426,10 @@ local function enterStateStaggered(e, duration)
   e.hoodFlare = 0.88
   e.tailWhipTension = 0
   e.activeTailTel = nil
+  e.coilTension = 0
+  e.coilLockNotified = false
+  e._coilSnapCaptured = false
+  e.activeCoilTel = nil
   e.staggerSteamAcc = 0
   e.comboNext = nil
   e.comboMode = nil
@@ -1456,6 +1460,10 @@ local function enterStateRecovery(e, f1Dur, f2Dur)
   e.damageTakenMult = 1.0
   e.tailWhipTension = 0
   e.activeTailTel = nil
+  e.coilTension = 0
+  e.coilLockNotified = false
+  e._coilSnapCaptured = false
+  e.activeCoilTel = nil
   e.comboNext = nil
   e.comboMode = nil
   e.comboChainCount = 0
@@ -1670,7 +1678,7 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
   elseif sk == "SERPENT_COIL_DASH" then
     e.actionState = "COIL_DASH_WINDUP"
     local isFastCoil = (comboMode == "fast_coil")
-    e.actionTimer = isFastCoil and (isP2 and 16 or 20) or (isP2 and 20 or 26)
+    e.actionTimer = isFastCoil and (isP2 and 16 or 20) or (isP2 and 22 or 28)
     e.maxActionTimer = e.actionTimer
     e.coilPassesLeft = isFastCoil and 1 or (isP2 and 3 or 2)
     e.coilPassIdx = 0
@@ -1679,18 +1687,32 @@ local function startAttack(world, player, e, sk, bossHazards, audioMod, comboMod
     e.coilPivotSide = 1
     e.coilDashAngle = ang
     e.coilDashHit = false
+    e.coilTension = 0
+    e.coilLockNotified = false
+    e.coilAnchorX = e.x
+    e.coilAnchorY = e.y
+    e._coilSnapCaptured = false
+    local s6 = e.segments and e.segments[6]
+    if s6 then
+      local lat = (s6.x - e.x) * (-sin(ang)) + (s6.y - e.y) * cos(ang)
+      e.coilWaveSign = (lat >= 0) and 1 or -1
+    else
+      e.coilWaveSign = 1
+    end
     e.isTargetable = true
     e.isSubmerged = false
     e.damageMitigation = 0.45
-    e.jawOpen = 0.42
-    bossHazards.addTelegraph(world, {
+    e.jawOpen = 0.35
+    e.activeCoilTel = bossHazards.addTelegraph(world, {
       type = "SAND_COIL_LANE",
       x = e.x, y = e.y,
       angle = ang,
-      length = 380,
-      width = 78,
+      length = isP2 and 360 or 340,
+      width = 64,
       timer = e.actionTimer,
       maxTimer = e.actionTimer,
+      lockFraction = 0.55,
+      locked = false,
       damage = 0,
       boss = e,
       followBoss = true,
@@ -2029,6 +2051,13 @@ function M.init(e, world)
   e.deathDustAcc = 0
   e.sensoryPulse = 0
   e.hoodFlare = 1.0
+  e.coilTension = 0
+  e.coilLockNotified = false
+  e.coilAnchorX = ex
+  e.coilAnchorY = ey
+  e.coilWaveSign = 1
+  e._coilSnapCaptured = false
+  e.activeCoilTel = nil
   e.eyeLookX = 0
   e.eyeLookY = 0
   e.bileDripAcc = 0
@@ -2132,6 +2161,152 @@ function M.applyEcdiseCinematicPose(e, p, morph, fc)
   e.y = s1.y
   e.prevHeadX = e.x
   e.prevHeadY = e.y
+end
+
+-- Phase 04: Coiled-spring windup solver (zero-GC, attached on M to keep M.update <= 60 upvalues)
+local COIL_ENV = { 0.0, 0.65, 0.96, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.86, 0.66, 0.48, 0.34 }
+
+function M.applyCoilSpringWindupPose(e, p, aimAng, fc)
+  local segs = e and e.segments
+  if not segs or #segs < SEG_COUNT then return end
+  if not e._poseSnapX then
+    e._poseSnapX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseSnapY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+    e._poseSnapZ = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
+  end
+  local snapX, snapY, snapZ = e._poseSnapX, e._poseSnapY, e._poseSnapZ
+  if not e._coilSnapCaptured then
+    for i = 1, SEG_COUNT do
+      local s = segs[i]
+      snapX[i] = s.x or 0
+      snapY[i] = s.y or 0
+      snapZ[i] = s.z or 0
+    end
+    e.coilAnchorX = e.coilAnchorX or e.x or 0
+    e.coilAnchorY = e.coilAnchorY or e.y or 0
+    e._coilSnapCaptured = true
+  end
+
+  local cp = clamp01(p or 0)
+  local coil = smoothstep(clamp01(cp / 0.82))
+  local tension = smoothstep(clamp01((cp - 0.30) / 0.70))
+  local poseBlend = smoothstep(clamp01(cp / 0.28))
+  e.coilTension = tension
+
+  local ang = aimAng or e.coilDashAngle or e.angle or 0
+  local fwdX, fwdY = cos(ang), sin(ang)
+  local perpX, perpY = -fwdY, fwdX
+  local wSign = (e.coilWaveSign == -1) and -1 or 1
+  local anchorX = e.coilAnchorX or e.x or 0
+  local anchorY = e.coilAnchorY or e.y or 0
+
+  -- Head retracts physically along -aimAng while crouching low and opening jaws
+  local retract = 26 * coil
+  local headX = anchorX - fwdX * retract
+  local headY = anchorY - fwdY * retract
+  local headZ = lerp(22, 13, coil)
+  e.jawOpen = lerp(0.35, 0.88, coil)
+  e.hoodFlare = lerp(1.0, 1.30, coil)
+
+  local s1 = segs[1]
+  s1.x = lerp(snapX[1], headX, poseBlend)
+  s1.y = lerp(snapY[1], headY, poseBlend)
+  s1.z = lerp(snapZ[1], headZ, poseBlend)
+  s1.radius = SEG_RADII[1] or 37
+  s1.spacing = SEG_SPACINGS[1] or 21
+  s1.submerged = false
+
+  local spacingMult = lerp(1.0, 0.72, coil)
+  local tailSpacingMult = lerp(1.0, 0.88, coil)
+  local latAmp = lerp(18, 46, coil)
+  local longDist = 0
+
+  for i = 2, SEG_COUNT do
+    local s = segs[i]
+    local sp = SEG_SPACINGS[i - 1] or 18
+    longDist = longDist + sp * ((i <= 13) and spacingMult or tailSpacingMult)
+    local env = COIL_ENV[i] or 0.5
+    local sWave = sin(((i - 1) / 11) * PI * 1.95)
+    local lat = wSign * latAmp * env * sWave
+    local tx = headX - fwdX * longDist + perpX * lat
+    local ty = headY - fwdY * longDist + perpY * lat
+    local tz
+    if i <= 5 then
+      local uN = 1 - (i - 1) / 5
+      tz = headZ * (uN ^ 1.45) + coil * 3.5 * sin(((i - 1) / 5) * PI)
+    elseif i <= 13 then
+      tz = coil * 1.5 * sin(((i - 5) / 8) * PI)
+    else
+      tz = 0
+    end
+    s.x = lerp(snapX[i], tx, poseBlend)
+    s.y = lerp(snapY[i], ty, poseBlend)
+    if i >= 14 and cp >= 0.28 then
+      s.z = 0
+    else
+      s.z = lerp(snapZ[i], tz, poseBlend)
+    end
+    s.radius = SEG_RADII[i] or 16
+    s.spacing = SEG_SPACINGS[i] or 18
+    s.submerged = false
+  end
+
+  -- Muscular high-frequency tremor in segments 1..8 during final 28% windup
+  if cp >= 0.72 then
+    local trem = smoothstep((cp - 0.72) / 0.28)
+    local fNow = fc or 0
+    for i = 1, 8 do
+      local s = segs[i]
+      local tAmp = (1.6 + 2.6 * trem) * (1.0 - (i - 1) / 9)
+      local ph = fNow * 1.95 + i * 1.37
+      local dLat = sin(ph) * tAmp
+      local dFwd = cos(ph * 1.23) * tAmp * 0.35
+      s.x = s.x + perpX * dLat + fwdX * dFwd
+      s.y = s.y + perpY * dLat + fwdY * dFwd
+    end
+  end
+
+  renderer.BODY_PARTS.recomputeProjectedChain(segs)
+  for i = 1, SEG_COUNT do
+    segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
+  -- Blend anterior neck/head cleanly toward aimAng so jaws lock onto the lane
+  segs[1].angle = segs[1].angle + wrapAngleDiff(ang - segs[1].angle) * 0.85
+  if segs[2] then
+    segs[2].angle = segs[2].angle + wrapAngleDiff(ang - segs[2].angle) * 0.40
+  end
+  e.x = segs[1].x
+  e.y = segs[1].y
+  e.prevHeadX = e.x
+  e.prevHeadY = e.y
+  e.angle = ang
+  updateFacingHysteresis(e, ang, 0.26)
+end
+
+-- Fluid recoil compression for COIL_DASH_PIVOT (zero upvalues inside M.update)
+function M.compressPivotChain(e, tension)
+  local segs = e and e.segments
+  if not segs or #segs < SEG_COUNT then return end
+  local ct = clamp01(tension or 0)
+  if ct <= 0.05 then return end
+  local comp = lerp(1.0, 0.84, ct)
+  for i = 2, 12 do
+    local prev = segs[i - 1]
+    local cur = segs[i]
+    local dx = cur.x - prev.x
+    local dy = cur.y - prev.y
+    local d = sqrt(dx * dx + dy * dy)
+    local tgt = (SEG_SPACINGS[i - 1] or 18) * comp
+    if d > tgt and d > 0.001 then
+      local inv = tgt / d
+      cur.x = prev.x + dx * inv
+      cur.y = prev.y + dy * inv
+    end
+  end
+  renderer.BODY_PARTS.recomputeProjectedChain(segs)
+  for i = 1, SEG_COUNT do
+    segs[i].angle = atan2(segs[i].ty, segs[i].tx)
+  end
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
@@ -2547,6 +2722,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.tailWhipTension = 0
     e.activeTailTel = nil
     e.activeRingTel = nil
+    e.coilTension = 0
+    e.coilLockNotified = false
+    e._coilSnapCaptured = false
+    e.activeCoilTel = nil
     e.comboNext = nil
     e.comboMode = nil
     e.comboChainCount = 0
@@ -2624,6 +2803,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     hfTgt = 0.88
   end
   e.hoodFlare = lerp(e.hoodFlare or 1.0, hfTgt, min(1.0, 0.18 * dt60))
+  if st ~= "COIL_DASH_WINDUP" and st ~= "COIL_DASH_PIVOT" and st ~= "SERPENT_COIL_DASH" then
+    e.coilTension = max(0, (e.coilTension or 0) - 0.14 * dt60)
+  end
 
   -- Tick peripheral sandstorm ring whenever Desert Cataclysm is active
   if e.desertCataclysm and e.desertCataclysm.active then
@@ -3020,17 +3202,58 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     e.isSubmerged = false
     e.damageMitigation = 0.45
-    e.jawOpen = 0.45
-    solveCrawlChain(e, dt60, 24, 0.35, 0.30, fc)
+    local maxT = max(1, e.maxActionTimer or (isP2 and 22 or 28))
+    local p = clamp01(1 - (e.actionTimer / maxT))
+    local aimAng = e.coilDashAngle or e.angle or 0
+    -- Fair tracking before lock (p < 0.55), honoring Kael invisibility
+    if p < 0.55 then
+      if not stealthed then
+        local ax = e.coilAnchorX or e.x
+        local ay = e.coilAnchorY or e.y
+        local desiredAng = atan2(tgtY - ay, tgtX - ax)
+        local diff = wrapAngleDiff(desiredAng - aimAng)
+        local maxTurn = 0.065 * dt60
+        if diff > maxTurn then diff = maxTurn elseif diff < -maxTurn then diff = -maxTurn end
+        aimAng = wrapAngleDiff(aimAng + diff)
+        e.coilDashAngle = aimAng
+      end
+    elseif not e.coilLockNotified then
+      e.coilLockNotified = true
+      e.sensoryPulse = 1.0
+      if audioMod and audioMod.play then
+        audioMod.play("charge", 0.52, { pitch = isP2 and 1.24 or 1.12 })
+      end
+    end
+    local cTel = e.activeCoilTel
+    if cTel then
+      cTel.angle = aimAng
+      cTel.locked = (p >= 0.55)
+      cTel.morph = e.morphProgress or 0
+    end
+    M.applyCoilSpringWindupPose(e, p, aimAng, fc)
+    if (e.coilTension or 0) > 0.25 and (fc % 3 == 0) and combat and combat.addHitParticles then
+      local tailSeg = (e.segments and e.segments[15]) or e
+      combat.addHitParticles(world, tailSeg.x or e.x, tailSeg.y or e.y, isP2 and "#7b6c5e" or "#d9b578", 2)
+    end
     if e.actionTimer <= 0 then
       removeSandTelegraphs(world, e, "SAND_COIL_LANE")
+      e.activeCoilTel = nil
       e.actionState = "SERPENT_COIL_DASH"
-      e.actionTimer = isP2 and 30 or 38
+      e.actionTimer = isP2 and 34 or 38
       e.maxActionTimer = e.actionTimer
       e.coilDashHit = false
       e.coilShardStage = 0
-      e.jawOpen = 0.80
-      if audioMod and audioMod.play then audioMod.play("worm_bite_snap", 0.78, { pitch = 1.08 }) end
+      e.coilTension = 1.0
+      e.coilLockNotified = false
+      e._coilSnapCaptured = false
+      e.jawOpen = 0.88
+      if combat and combat.addHitParticles then
+        local burstSeg = (e.segments and e.segments[14]) or e
+        combat.addHitParticles(world, burstSeg.x or e.x, burstSeg.y or e.y, isP2 and "#7b6c5e" or "#e8c588", 12)
+        combat.addHitParticles(world, burstSeg.x or e.x, burstSeg.y or e.y, isP2 and "#44f05c" or "#c5914b", 5)
+      end
+      if cam and cam.triggerShake then cam.triggerShake(6) end
+      if audioMod and audioMod.play then audioMod.play("worm_bite_snap", 0.82, { pitch = isP2 and 1.14 or 1.06 }) end
     end
 
   elseif st == "SERPENT_COIL_DASH" then
@@ -3038,13 +3261,24 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     e.isSubmerged = false
     e.damageMitigation = 0.45
-    local maxT = max(1, e.maxActionTimer or 38)
+    local maxT = max(1, e.maxActionTimer or (isP2 and 34 or 38))
     local p = clamp01(1 - (e.actionTimer / maxT))
-    local spd = (e.speed or M.CONFIG.speed) * (isP2 and 5.1 or 4.2) * slowMult
+    -- Elastic spring release profile: explosive launch (1.32x) -> steady (1.0x) -> smooth brake (0.55x)
+    local burstMult
+    if p <= 0.30 then
+      burstMult = lerp(1.32, 1.0, smoothstep(p / 0.30))
+    elseif p < 0.80 then
+      burstMult = 1.0
+    else
+      burstMult = lerp(1.0, 0.55, smoothstep((p - 0.80) / 0.20))
+    end
+    local spd = (e.speed or M.CONFIG.speed) * (isP2 and 5.35 or 5.65) * burstMult * slowMult
     local baseAng = e.coilDashAngle or 0
-    local weave = sin(p * TAU) * 0.62
+    local weave = sin(p * TAU) * (0.48 + 0.14 * smoothstep(clamp01(p / 0.30)))
     local moveAng = baseAng + weave
     e.angle = moveAng
+    e.coilTension = clamp01(1.0 - p / 0.45)
+    e.jawOpen = (p < 0.78) and 0.84 or lerp(0.84, 0.58, (p - 0.78) / 0.22)
     updateFacingHysteresis(e, baseAng, 0.26)
     e.x = e.x + cos(moveAng) * spd * dt60
     e.y = e.y + sin(moveAng) * spd * dt60
@@ -3121,7 +3355,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         local newAng = atan2(tgtY - e.y, tgtX - e.x)
         local rawDiff = wrapAngleDiff(newAng - startAng)
         local deltaAng = rawDiff
-        if abs(rawDiff) > PI * 0.52 then
+        if abs(rawDiff) > PI * 0.78 then
           if (rawDiff >= 0 and pivotSide > 0) or (rawDiff <= 0 and pivotSide < 0) then
             deltaAng = rawDiff
           else
@@ -3135,14 +3369,18 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.coilPivotStartAng = startAng
         e.coilPivotDeltaAng = deltaAng
         e.coilDashAngle = newAng
-        bossHazards.addTelegraph(world, {
+        e.coilTension = 0
+        e.coilLockNotified = false
+        e.activeCoilTel = bossHazards.addTelegraph(world, {
           type = "SAND_COIL_LANE",
           x = e.x, y = e.y,
           angle = newAng,
-          length = 380,
-          width = 78,
+          length = isP2 and 360 or 340,
+          width = 64,
           timer = e.actionTimer,
           maxTimer = e.actionTimer,
+          lockFraction = 0.55,
+          locked = false,
           damage = 0,
           boss = e,
           followBoss = true,
@@ -3151,6 +3389,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         })
       else
         e.damageMitigation = 0
+        e.coilTension = 0
         if not tryTriggerCombo(world, player, e, "SERPENT_COIL_DASH", bossHazards, audioMod) then
           enterStateRecovery(e, 28, 18)
         end
@@ -3162,23 +3401,51 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.isTargetable = true
     e.isSubmerged = false
     e.damageMitigation = 0.45
-    local maxT = max(1, e.maxActionTimer or 20)
+    local maxT = max(1, e.maxActionTimer or (isP2 and 16 or 20))
     local p = clamp01(1 - (e.actionTimer / maxT))
     e.angle = (e.coilPivotStartAng or e.angle or 0) + (e.coilPivotDeltaAng or 0) * smoothstep(p)
-    local pivotSpd = (e.speed or M.CONFIG.speed) * (isP2 and 3.8 or 3.2) * slowMult
+    local pivotDecel = lerp(1.0, 0.22, smoothstep(clamp01((p - 0.35) / 0.65)))
+    local pivotSpd = (e.speed or M.CONFIG.speed) * (isP2 and 3.8 or 3.2) * slowMult * pivotDecel
     e.x = e.x + cos(e.angle) * pivotSpd * dt60
     e.y = e.y + sin(e.angle) * pivotSpd * dt60
+    -- Short recoil compression on the second half before launching next pass
+    local recT = (p >= 0.48) and (smoothstep((p - 0.48) / 0.52) * 0.78) or 0
+    e.coilTension = recT
+    e.jawOpen = lerp(0.50, 0.86, recT)
+    e.hoodFlare = lerp(1.04, 1.24, recT)
+    local cTel = e.activeCoilTel
+    if cTel then
+      cTel.angle = e.coilDashAngle or e.angle
+      cTel.locked = (p >= 0.55)
+      cTel.morph = e.morphProgress or 0
+    end
+    if p >= 0.55 and not e.coilLockNotified then
+      e.coilLockNotified = true
+      e.sensoryPulse = 1.0
+    end
     updateFacingHysteresis(e, e.angle, 0.26)
-    solveCrawlChain(e, dt60, 20, 0.28, 0.24, fc)
+    solveCrawlChain(e, dt60, lerp(20, 14, recT), 0.28 + 0.26 * recT, 0.24 + 0.14 * recT, fc)
+    if recT > 0.05 then
+      M.compressPivotChain(e, recT)
+    end
     if e.actionTimer <= 0 then
       removeSandTelegraphs(world, e, "SAND_COIL_LANE")
+      e.activeCoilTel = nil
       e.angle = e.coilDashAngle or e.angle
       e.actionState = "SERPENT_COIL_DASH"
-      e.actionTimer = isP2 and 30 or 38
+      e.actionTimer = isP2 and 34 or 38
       e.maxActionTimer = e.actionTimer
       e.coilDashHit = false
       e.coilShardStage = 0
-      if audioMod and audioMod.play then audioMod.play("worm_bite_snap", 0.78, { pitch = 1.08 }) end
+      e.coilTension = 0.85
+      e.coilLockNotified = false
+      e.jawOpen = 0.86
+      if combat and combat.addHitParticles then
+        local burstSeg = (e.segments and e.segments[13]) or e
+        combat.addHitParticles(world, burstSeg.x or e.x, burstSeg.y or e.y, isP2 and "#7b6c5e" or "#e8c588", 8)
+      end
+      if cam and cam.triggerShake then cam.triggerShake(5) end
+      if audioMod and audioMod.play then audioMod.play("worm_bite_snap", 0.78, { pitch = isP2 and 1.16 or 1.08 }) end
     end
 
   elseif st == "BILE_WINDUP" then
@@ -4633,6 +4900,107 @@ function M.runUnitTest()
   assert(coilLeft1 == 2 and coilRight1 == 2, "COIL_DASH pass 1 must emit 2 left + 2 right SANDSTONE_SHARD (got L=" .. tostring(coilLeft1) .. " R=" .. tostring(coilRight1) .. ")")
   assert(coilTotal == 8, "COIL_DASH P1 (2 passes) must emit 8 SANDSTONE_SHARD total (got " .. tostring(coilTotal) .. ")")
   assert(b.damageMitigation == 0 and not hasNaN(b), "COIL_DASH P1 cleans mitigation")
+
+  -- Phase 04: Coiled-spring windup, fair aim tracking/stealth/lock, elastic release speeds & distances
+  do
+    -- 1. Windup durations (normal & fast_coil, F1 & F2)
+    resetCluster(); b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false; b.isEnraged = false
+    p.x, p.y = 240, 0; p.invisTimer = 0; p.characterKey = "KNIGHT"
+    startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil)
+    assert(b.actionState == "COIL_DASH_WINDUP" and b.actionTimer == 28,
+      "F1 COIL_DASH_WINDUP must be 28f (got " .. tostring(b.actionTimer) .. ")")
+    startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil, "fast_coil")
+    assert(b.actionTimer == 20 and b.coilPassesLeft == 1,
+      "F1 fast_coil windup must be 20f/1 pass (got " .. tostring(b.actionTimer) .. ")")
+    b.phase = 2; b.morphProgress = 1; b.hasTransitionedP2 = true; b.isEnraged = true
+    startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil)
+    assert(b.actionTimer == 22, "F2 COIL_DASH_WINDUP must be 22f (got " .. tostring(b.actionTimer) .. ")")
+    startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil, "fast_coil")
+    assert(b.actionTimer == 16 and b.coilPassesLeft == 1,
+      "F2 fast_coil windup must be 16f/1 pass (got " .. tostring(b.actionTimer) .. ")")
+
+    -- 2. Coiled spring geometry (head retract >= 18px, headZ <= 15, jawOpen >= 0.80, hoodFlare >= 1.24, lat >= 40, tail z == 0, tension >= 0.85)
+    resetCluster(); b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false; b.isEnraged = false
+    b.x, b.y, b.facing = 0, 0, 1; M.seedBodyBehindHead(b, 22)
+    p.x, p.y = 280, 0; p.invisTimer = 0; p.characterKey = "KNIGHT"
+    startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil)
+    b.comboChainCount = 1
+    local startHeadX = b.x
+    stepFrames(26) -- p ~ 0.93
+    local maxLat = 0
+    for i = 2, 13 do
+      local ay = abs(b.segments[i].y)
+      if ay > maxLat then maxLat = ay end
+    end
+    assert(startHeadX - b.segments[1].x >= 18,
+      string.format("Coil windup head must retract >= 18px (got %.2f)", startHeadX - b.segments[1].x))
+    assert((b.segments[1].z or 99) <= 15,
+      string.format("Coil windup headZ must crouch <= 15 (got %.2f)", b.segments[1].z or 99))
+    assert((b.jawOpen or 0) >= 0.80 and (b.hoodFlare or 0) >= 1.24,
+      string.format("Coil windup jaw/hood invalid (jaw=%.2f hood=%.2f)", b.jawOpen or 0, b.hoodFlare or 0))
+    assert(maxLat >= 40,
+      string.format("Coil windup S-wave lateral amplitude must be >= 40px (got %.2f)", maxLat))
+    assert((b.segments[14].z or 9) == 0 and (b.segments[15].z or 9) == 0 and (b.segments[16].z or 9) == 0,
+      "Coil windup segments 14..16 must anchor at z=0")
+    assert((b.coilTension or 0) >= 0.85,
+      string.format("Coil windup coilTension must be >= 0.85 (got %.2f)", b.coilTension or 0))
+    assert(b.activeCoilTel == nil or b.activeCoilTel.locked == true, "SAND_COIL_LANE must lock after p>=0.55")
+
+    -- 3. Fair turn limit (p < 0.55), Kael invisibility respect, and hard lock (p >= 0.55)
+    resetCluster(); b.phase = 1; b.morphProgress = 0; b.hasTransitionedP2 = false; b.isEnraged = false
+    b.x, b.y, b.facing = 0, 0, 1; M.seedBodyBehindHead(b, 22)
+    p.x, p.y = 240, 0; p.invisTimer = 0; p.characterKey = "KNIGHT"
+    startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil)
+    p.x, p.y = 0, 240 -- 90 deg perpendicular move
+    stepFrames(4)
+    assert((b.coilDashAngle or 0) > 0.15 and (b.coilDashAngle or 0) < 0.35,
+      string.format("Windup p<0.55 must track with limited turn rate (ang=%.3f)", b.coilDashAngle or 0))
+    local preStealthAng = b.coilDashAngle
+    p.characterKey = "ROGUE"; p.invisTimer = 60
+    stepFrames(4)
+    assert(abs(wrapAngleDiff((b.coilDashAngle or 0) - preStealthAng)) < 1e-4,
+      "Windup must stop tracking while Kael is invisible")
+    p.invisTimer = 0; p.characterKey = "KNIGHT"
+    stepFrames(10) -- now past p >= 0.55
+    local lockedAng = b.coilDashAngle
+    p.x, p.y = -240, -240
+    stepFrames(6)
+    assert(abs(wrapAngleDiff((b.coilDashAngle or 0) - lockedAng)) < 1e-4,
+      "Windup p>=0.55 must hard-lock coilDashAngle")
+
+    -- 4. Elastic release profile (start speed > end speed) and net dash distance (F1: 300..385, F2: 320..400)
+    local function measureCoilDash(ph)
+      resetCluster(); b.phase = ph; b.morphProgress = (ph == 2) and 1 or 0
+      b.hasTransitionedP2 = (ph == 2); b.isEnraged = (ph == 2)
+      b.speed = (ph == 2) and (M.CONFIG.speed * 1.24) or M.CONFIG.speed
+      b.x, b.y, b.facing = 0, 0, 1; M.seedBodyBehindHead(b, 22)
+      p.x, p.y = 260, 0; p.invisTimer = 0; p.characterKey = "KNIGHT"
+      startAttack(w, p, b, "SERPENT_COIL_DASH", bossHazards, nil, "fast_coil")
+      b.comboChainCount = 1
+      local wDur = b.actionTimer
+      stepFrames(wDur)
+      assert(b.actionState == "SERPENT_COIL_DASH", "fast_coil must enter SERPENT_COIL_DASH after windup")
+      local sx0, sy0 = b.x, b.y
+      local dFirst, dLast = 0, 0
+      local dashDur = b.actionTimer
+      for k = 1, dashDur do
+        local px, py = b.x, b.y
+        stepFrames(1)
+        local stp = sqrt((b.x - px)^2 + (b.y - py)^2)
+        if k == 1 then dFirst = stp end
+        if k == dashDur then dLast = stp end
+      end
+      local netDist = sqrt((b.x - sx0)^2 + (b.y - sy0)^2)
+      return dFirst, dLast, netDist
+    end
+    local f1First, f1Last, f1Dist = measureCoilDash(1)
+    local f2First, f2Last, f2Dist = measureCoilDash(2)
+    assert(f1First > f1Last * 1.8 and f1Dist >= 300 and f1Dist <= 385,
+      string.format("F1 elastic dash invalid (first=%.2f last=%.2f dist=%.1f)", f1First, f1Last, f1Dist))
+    assert(f2First > f2Last * 1.8 and f2Dist >= 320 and f2Dist <= 400,
+      string.format("F2 elastic dash invalid (first=%.2f last=%.2f dist=%.1f)", f2First, f2Last, f2Dist))
+    resetCluster(); b.speed = M.CONFIG.speed
+  end
 
   -- Fase 07: facing hysteresis deadzone & per-segment dorsal orientation on U-turn
   do
@@ -6320,14 +6688,17 @@ function M.runUnitTest()
         },
       }
       hzW.bossTelegraphs = {
-        { type = "SAND_COIL_LANE", x = -180, y = -60, angle = 0.1, length = 380, width = 78, timer = 17, maxTimer = 26, isPhase2 = false, morph = 0 },
-        { type = "SAND_COIL_LANE", x = -180, y =  40, angle = 0.0, length = 380, width = 78, timer =  3, maxTimer = 26, isPhase2 = false, morph = 0 },
-        { type = "SAND_COIL_LANE", x = -180, y = 120, angle = -0.1, length = 380, width = 78, timer = 2, maxTimer = 20, isPhase2 = true,  morph = 1 },
+        { type = "SAND_COIL_LANE", x = -180, y = -60, angle = 0.1, length = 340, width = 64, timer = 19, maxTimer = 28, lockFraction = 0.55, locked = false, isPhase2 = false, morph = 0 },
+        { type = "SAND_COIL_LANE", x = -180, y =  40, angle = 0.0, length = 340, width = 64, timer =  4, maxTimer = 28, lockFraction = 0.55, locked = true,  isPhase2 = false, morph = 0 },
+        { type = "SAND_COIL_LANE", x = -180, y = 120, angle = -0.1, length = 360, width = 64, timer =  3, maxTimer = 22, lockFraction = 0.55, locked = true,  isPhase2 = true,  morph = 1 },
       }
       hzW.bossProjectiles = {
         { type = "SANDSTONE_SHARD", x = -60, y = 0, radius = 8.5, angle = 0.4, life = 60, maxLife = 120 },
         { type = "BILE_SHARD", x = 60, y = 0, radius = 7.5, angle = -0.5, life = 60, maxLife = 120, isPhase2 = true },
       }
+      local origTriHz = love.math.triangulate
+      local triCallsHz = 0
+      love.math.triangulate = function(...) triCallsHz = triCallsHz + 1; return origTriHz(...) end
       for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
         i18nMod.setLanguage(lang)
         vgMod.reset()
@@ -6341,6 +6712,8 @@ function M.runUnitTest()
         assert(abs(cr - 1) < 1e-4 and abs(cg - 1) < 1e-4 and abs(cb - 1) < 1e-4 and abs(ca - 1) < 1e-4,
           "color leak in hazardsRenderer Fase 15 check (" .. lang .. ")")
       end
+      love.math.triangulate = origTriHz
+      assert(triCallsHz == 0, "hazardsRenderer SAND_COIL_LANE triggered love.math.triangulate " .. tostring(triCallsHz) .. " times")
     end)
     vgMod.reset()
     if prevF then lg.setFont(prevF) end

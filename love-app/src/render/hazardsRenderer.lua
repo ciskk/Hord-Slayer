@@ -82,13 +82,39 @@ local SAND_BOIL_BED_STOPS = vg.compileStops({
   { 0.55, "rgba(74, 43, 18, 0.36)" },
   { 1.0, "rgba(74, 43, 18, 0)" },
 })
-local SAND_COIL_LANE_STOPS = vg.compileStops({
-  { 0.0,  "rgba(28, 15, 8, 0.14)" },
-  { 0.10, "rgba(28, 15, 8, 0.50)" },
-  { 0.80, "rgba(28, 15, 8, 0.46)" },
-  { 0.96, "rgba(28, 15, 8, 0.24)" },
-  { 1.0,  "rgba(28, 15, 8, 0)" },
+local COIL_WIND_WASH_F1 = vg.compileStops({
+  { 0.0,  "rgba(168, 122, 66, 0)" },
+  { 0.18, "rgba(124, 80, 36, 0.28)" },
+  { 0.78, "rgba(92, 56, 24, 0.22)" },
+  { 1.0,  "rgba(92, 56, 24, 0)" },
 })
+local COIL_WIND_WASH_F2 = vg.compileStops({
+  { 0.0,  "rgba(46, 32, 40, 0)" },
+  { 0.18, "rgba(28, 18, 30, 0.34)" },
+  { 0.78, "rgba(20, 28, 24, 0.24)" },
+  { 1.0,  "rgba(20, 28, 24, 0)" },
+})
+local COIL_FISSURE_SEGS = {
+  { u0 = 0.12, u1 = 0.26, y0 = -2.0, ym =  5.5, y1 =  1.0 },
+  { u0 = 0.30, u1 = 0.45, y0 =  2.5, ym = -7.0, y1 = -1.5 },
+  { u0 = 0.49, u1 = 0.64, y0 = -3.0, ym =  6.5, y1 =  3.0 },
+  { u0 = 0.68, u1 = 0.81, y0 =  1.5, ym = -6.0, y1 =  0.5 },
+  { u0 = 0.85, u1 = 0.96, y0 = -1.0, ym =  4.2, y1 = -1.5 },
+}
+local COIL_WIND_STREAKS = {
+  { yOff = -15, len = 74, phase = 0.05, speed = 0.044, w = 1.8, bow = -3.2 },
+  { yOff =   0, len = 96, phase = 0.42, speed = 0.052, w = 2.2, bow =  2.4 },
+  { yOff =  14, len = 68, phase = 0.74, speed = 0.040, w = 1.5, bow =  3.6 },
+}
+local COIL_SAND_GRAINS = {
+  { phase = 0.08, speed = 0.046, yOff = -11, r = 1.7, spark = false },
+  { phase = 0.24, speed = 0.052, yOff =   7, r = 2.0, spark = true  },
+  { phase = 0.41, speed = 0.039, yOff =  -4, r = 1.4, spark = true  },
+  { phase = 0.57, speed = 0.048, yOff =  13, r = 1.9, spark = false },
+  { phase = 0.71, speed = 0.042, yOff = -15, r = 1.5, spark = true  },
+  { phase = 0.84, speed = 0.055, yOff =   2, r = 1.8, spark = false },
+  { phase = 0.95, speed = 0.044, yOff =  -8, r = 1.3, spark = false },
+}
 local SAND_TAIL_SWEEP_STOPS = vg.compileStops({
   { 0.00, "rgba(28, 15, 8, 0.08)" },
   { 0.18, "rgba(28, 15, 8, 0.34)" },
@@ -1428,167 +1454,133 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       vg.pop()
 
     elseif tp == "SAND_COIL_LANE" then
-      local len = tel.length or 380
-      local w = tel.width or 78
-      local hw = w * 0.5
+      local len = tel.length or 340
       local ang = tel.angle or 0
       local fc = frameCount or 0
       local isP2 = tel.isPhase2 or ((tel.morph or 0) > 0.5)
-      local lockT = (p > 0.75) and ((p - 0.75) / 0.25) or 0
-      local lockPulse = (lockT > 0) and (lockT * (0.62 + 0.38 * sin(fc * 0.70))) or 0
-      local accentCol = isP2 and "#44f05c" or "#f0c46c"
-      local hotCol = isP2 and "#c8ffcb" or "#fff4c6"
-      local rimCol = (lockT > 0.25) and hotCol or accentCol
-      local rimA = min(1, 0.82 + 0.18 * p)
-      local rimW = (lockT > 0) and (2.4 + 0.8 * lockPulse) or 2.3
-      local tipX = len + 24
+      local lockFrac = tel.lockFraction or 0.55
+      local isLocked = (tel.locked == true) or (p >= lockFrac)
+      local lockT = isLocked and min(1, max(0.08, (p - lockFrac) / max(0.08, 1.0 - lockFrac))) or 0
+      local pulse = 0.84 + 0.16 * sin(fc * 0.52)
+      local washEnd = len * 0.92
+      local crackCol = isP2 and "#120918" or "#241208"
+      local rimCol = isP2 and "#2cd646" or "#e8c482"
 
       vg.push()
       vg.mulAlpha(aMul)
       vg.translate(tx, ty)
       vg.rotate(ang)
 
-      -- 1. High-contrast shaded ground fissure (12 convex trapezoids + tip triangle, zero triangulation)
-      useLinGrad(-6, 0, tipX, 0, SAND_COIL_LANE_STOPS)
-      local segsN = 12
-      local prevX, prevTop, prevBot = 0, -hw * 0.56, hw * 0.56
-      for k = 1, segsN do
-        local u = k / segsN
-        local px = u * len
-        local cy = sin(u * PI * 2.0) * hw * 0.44
-        local baseW = hw * (0.56 + 0.42 * sin(u * PI))
-        local halfW = (u < 0.88) and baseW or (baseW * (1.0 - ((u - 0.88) / 0.12) * 0.72))
-        local topY = cy - halfW
-        local botY = cy + halfW
-        vg.beginPath()
-        vg.moveTo(prevX, prevTop)
-        vg.lineTo(px, topY)
-        vg.lineTo(px, botY)
-        vg.lineTo(prevX, prevBot)
-        vg.closePath()
-        vg.fill()
-        prevX, prevTop, prevBot = px, topY, botY
-      end
+      -- 1. Soft borderless wind-wash depression in the sand (1 convex quad, fades to alpha=0)
+      vg.push()
+      vg.mulAlpha(0.38 + 0.42 * lockT)
+      useLinGrad(28, 0, washEnd, 0, isP2 and COIL_WIND_WASH_F2 or COIL_WIND_WASH_F1)
       vg.beginPath()
-      vg.moveTo(prevX, prevTop)
-      vg.lineTo(tipX, 0)
-      vg.lineTo(prevX, prevBot)
+      vg.moveTo(28, -12)
+      vg.lineTo(washEnd, -16)
+      vg.lineTo(washEnd, 16)
+      vg.lineTo(28, 12)
       vg.closePath()
       vg.fill()
       vg.setFillGradient(nil)
+      vg.pop()
 
-      -- 2. Final 25% lock pulse glowing down the sinuous axis
-      if lockPulse > 0.01 then
-        vg.setLineJoin("round")
-        vg.setLineCap("round")
-        vg.beginPath()
-        for k = 0, segsN do
-          local u = k / segsN
-          local px = u * len
-          local py = sin(u * PI * 2.0) * hw * 0.44
-          if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
-        end
-        vg.setStrokeColor(accentCol, 0.22 * lockPulse)
-        vg.setLineWidth(hw * 0.62)
-        vg.stroke()
-        vg.setStrokeColor(hotCol, 0.42 * lockPulse)
-        vg.setLineWidth(4.2)
-        vg.stroke()
-      end
-
-      -- 3. Thick sinuous outer borders (dark ink + high-contrast gold/emerald rim)
-      vg.setLineJoin("round")
-      vg.setLineCap("round")
-      for pass = 1, 2 do
-        local isInk = (pass == 1)
-        vg.setStrokeColor(isInk and "#140b07" or rimCol, isInk and 0.92 or rimA)
-        vg.setLineWidth(isInk and 5.0 or rimW)
-        vg.beginPath()
-        for k = 0, segsN do
-          local u = k / segsN
-          local px = u * len
-          local cy = sin(u * PI * 2.0) * hw * 0.44
-          local baseW = hw * (0.56 + 0.42 * sin(u * PI))
-          local halfW = (u < 0.88) and baseW or (baseW * (1.0 - ((u - 0.88) / 0.12) * 0.72))
-          if k == 0 then vg.moveTo(px, cy - halfW) else vg.lineTo(px, cy - halfW) end
-        end
-        vg.lineTo(tipX, 0)
-        for k = segsN, 0, -1 do
-          local u = k / segsN
-          local px = u * len
-          local cy = sin(u * PI * 2.0) * hw * 0.44
-          local baseW = hw * (0.56 + 0.42 * sin(u * PI))
-          local halfW = (u < 0.88) and baseW or (baseW * (1.0 - ((u - 0.88) / 0.12) * 0.72))
-          vg.lineTo(px, cy + halfW)
-        end
-        vg.stroke()
-      end
-
-      -- 4. Sinuous central guide crack + progress trace
-      vg.setStrokeColor("#140b07", 0.50)
-      vg.setLineWidth(2.6)
-      vg.beginPath()
-      for k = 0, segsN do
-        local u = k / segsN
-        local px = u * len
-        local py = sin(u * PI * 2.0) * hw * 0.44
-        if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
-      end
-      vg.stroke()
-
-      vg.setStrokeColor(accentCol, 0.48 + 0.34 * p)
-      vg.setLineWidth(1.6)
-      vg.beginPath()
-      local drawEnd = max(1, floor(segsN * p + 0.5))
-      for k = 0, drawEnd do
-        local u = k / segsN
-        local px = u * len
-        local py = sin(u * PI * 2.0) * hw * 0.44
-        if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
-      end
-      vg.stroke()
-
-      -- 5. Four wide high-speed directional chevrons sweeping along the S-curve
+      -- 2. Discontinuous seismic sand fissure (tactical alignment cue toward outcrops, zero race-track box)
       vg.setLineJoin("bevel")
       vg.setLineCap("round")
-      local cSpan = hw * (0.50 + 0.08 * lockPulse)
-      local cCol = (lockT > 0.2) and hotCol or accentCol
-      for cIdx = 0, 3 do
-        local cu = ((fc * 0.048) + cIdx * 0.25) % 1.0
-        local cEnv = sin(cu * PI)
-        if cEnv > 0.05 then
-          local cx = cu * len
-          local cy = sin(cu * PI * 2.0) * hw * 0.44
-          local cAng = atan2((cos(cu * PI * 2.0) * TAU * hw * 0.44) / max(1, len), 1)
-          vg.push()
-          vg.translate(cx, cy)
-          vg.rotate(cAng)
-          vg.setStrokeColor("#140b07", cEnv * (0.85 + 0.15 * p))
-          vg.setLineWidth(5.4)
+      local darkA = 0.34 + 0.50 * lockT
+      local litA = (isP2 and (0.30 + 0.54 * lockT) or (0.30 + 0.56 * lockT)) * pulse
+      local darkW = 1.9 + 1.2 * lockT
+      local litW = 1.2 + 0.60 * lockT
+
+      vg.setStrokeColor(crackCol, darkA)
+      vg.setLineWidth(darkW)
+      vg.beginPath()
+      for k = 1, #COIL_FISSURE_SEGS do
+        local fs = COIL_FISSURE_SEGS[k]
+        local x0 = fs.u0 * len
+        local x1 = fs.u1 * len
+        local xm = (x0 + x1) * 0.5
+        vg.moveTo(x0, fs.y0)
+        vg.lineTo(xm, fs.ym)
+        vg.lineTo(x1, fs.y1)
+        if lockT > 0.05 and (k == 2 or k == 4) then
+          local dir = (k == 2) and -1 or 1
+          vg.moveTo(xm, fs.ym)
+          vg.lineTo(xm + 16, fs.ym + dir * (11 + 4 * lockT))
+        end
+      end
+      vg.stroke()
+
+      vg.setStrokeColor(rimCol, litA)
+      vg.setLineWidth(litW)
+      vg.beginPath()
+      for k = 1, #COIL_FISSURE_SEGS do
+        local fs = COIL_FISSURE_SEGS[k]
+        local x0 = fs.u0 * len
+        local x1 = fs.u1 * len
+        local xm = (x0 + x1) * 0.5
+        vg.moveTo(x0, fs.y0 + 1.2)
+        vg.lineTo(xm, fs.ym + 1.2)
+        vg.lineTo(x1, fs.y1 + 1.2)
+        if lockT > 0.05 and (k == 2 or k == 4) then
+          local dir = (k == 2) and -1 or 1
+          vg.moveTo(xm, fs.ym + 1.2)
+          vg.lineTo(xm + 15, fs.ym + 1.2 + dir * (10 + 3 * lockT))
+        end
+      end
+      vg.stroke()
+
+      -- 3. Three short low-altitude wind/dust streaks streaming forward from Apophis' jaws
+      local streakSpan = len * 0.86 - 26
+      for i = 1, #COIL_WIND_STREAKS do
+        local ws = COIL_WIND_STREAKS[i]
+        local u = (fc * ws.speed + ws.phase) % 1
+        local env = sin(u * PI)
+        if env > 0.06 then
+          local sx0 = 26 + u * streakSpan
+          local sx1 = min(len * 0.94, sx0 + ws.len * (0.65 + 0.35 * lockT))
+          local sxm = (sx0 + sx1) * 0.5
+          local sy = ws.yOff + sin(fc * 0.14 + i * 2.1) * 2.4
+          if isP2 then
+            local isSubtleEm = (i == 2)
+            vg.setStrokeColor(isSubtleEm and "#2cd646" or "#a89480", env * (isSubtleEm and (0.38 + 0.24 * lockT) or (0.48 + 0.28 * lockT)))
+          else
+            vg.setStrokeColor((i == 2) and "#f2dcad" or "#d9aa6a", env * (0.50 + 0.30 * lockT))
+          end
+          vg.setLineWidth(ws.w + 0.35 + lockT * 0.50)
           vg.beginPath()
-          vg.moveTo(-9, -cSpan)
-          vg.lineTo(12, 0)
-          vg.lineTo(-9, cSpan)
+          vg.moveTo(sx0, sy)
+          vg.lineTo(sxm, sy + ws.bow)
+          vg.lineTo(sx1, sy - ws.bow * 0.35)
           vg.stroke()
-          vg.setStrokeColor(cCol, cEnv * (0.88 + 0.12 * p))
-          vg.setLineWidth(2.8)
-          vg.beginPath()
-          vg.moveTo(-9, -cSpan)
-          vg.lineTo(12, 0)
-          vg.lineTo(-9, cSpan)
-          vg.stroke()
-          vg.pop()
         end
       end
 
-      -- 6. Sweeping sand grains along the corridor
-      for g = 1, 6 do
-        local u = (fc * 0.036 + g * 0.17) % 1
-        local gx = u * len
-        local gy = sin(u * PI * 2.0 + g) * hw * 0.54
-        vg.setFillColor((g % 3 == 0 and isP2) and "#44f05c" or "#f0d5a0", sin(u * PI) * 0.85)
-        vg.fillCircle(gx, gy, (g % 2 == 0) and 2.5 or 1.8, 6)
+      -- 4. Vibrating sand grains (and restrained emerald jaw sparks in P2, zero flat #c8ffcb)
+      for g = 1, #COIL_SAND_GRAINS do
+        local gr = COIL_SAND_GRAINS[g]
+        local u = (fc * gr.speed + gr.phase) % 1
+        local env = sin(u * PI)
+        if env > 0.06 then
+          local maxX = (isP2 and gr.spark) and 190 or (len * 0.88)
+          local gx = 26 + u * max(40, maxX - 26)
+          local gy = gr.yOff + sin(fc * 0.42 + g * 1.9) * (1.8 + 1.8 * lockT)
+          if isP2 then
+            if gr.spark then
+              vg.setFillColor((g == 2) and "#44f05c" or "#2cd646", env * (0.58 + 0.28 * lockT))
+              vg.fillCircle(gx, gy, gr.r * 0.92, 5)
+            else
+              vg.setFillColor("#8d7964", env * (0.48 + 0.26 * lockT))
+              vg.fillCircle(gx, gy, gr.r, 5)
+            end
+          else
+            vg.setFillColor((g % 2 == 0) and "#f0d5a0" or "#bd8d4f", env * (0.52 + 0.30 * lockT))
+            vg.fillCircle(gx, gy, gr.r, 5)
+          end
+        end
       end
+
       vg.pop()
 
     elseif tp == "SAND_TAIL_SWEEP" then

@@ -615,7 +615,7 @@ local function drawPhase1VentralBelly(hw, r, i, split, segM, hitFlash, isExposed
   vg.stroke()
 end
 
-local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, detail, segDeath, agonyGlow)
+local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, detail, segDeath, agonyGlow, coilTension, fc)
   -- Strictly convex CW octagon with arched dorsal crest, shield lappet & shingled rear edge
   POLY_PTS16[1],  POLY_PTS16[2]  = -hw * 0.90, -r * 0.86
   POLY_PTS16[3],  POLY_PTS16[4]  =  hw * 0.04, -r * 1.02
@@ -701,11 +701,16 @@ local function drawPhase1DorsalSaddle(hw, r, i, split, m, hitFlash, isExposed, d
       tracePolyN(POLY_QUAD, 8); vg.fill()
 
       local kx, ky = stX * 0.56, stY * 0.56
+      local ctStud = clamp01(coilTension or 0)
+      if ctStud > 0.35 and i <= 10 then
+        local pulseStud = 1.0 + 0.16 * ctStud * (0.65 + 0.35 * sin((fc or 0) * 0.30 + i * 0.75))
+        kx, ky = kx * pulseStud, ky * pulseStud
+      end
       POLY_QUAD[1], POLY_QUAD[2] = cx, cy - ky
       POLY_QUAD[3], POLY_QUAD[4] = cx + kx, cy
       POLY_QUAD[5], POLY_QUAD[6] = cx, cy + ky
       POLY_QUAD[7], POLY_QUAD[8] = cx - kx, cy
-      vg.setFillColor(P1.studCore)
+      vg.setFillColor((ctStud > 0.35 and i <= 10) and "#fff8dc" or P1.studCore)
       tracePolyN(POLY_QUAD, 8); vg.fill()
 
       -- Stage 1 Ecdysis: golden diamond stud cracks with neon emerald energy bursting out
@@ -1042,7 +1047,7 @@ function M.drawPhase2BodySegment(s, i, f2A, fc, hitFlash, isExposed, flipY, deta
   vg.pop()
 end
 
-function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail, segDeath, agonyGlow)
+function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail, segDeath, agonyGlow, coilTension)
   local segM = getEcdiseSegM(m, i)
   local p1A = (segM <= 0.32) and 1.0 or clamp01(1.0 - (segM - 0.32) / 0.56)
   if p1A <= 0.015 then return end
@@ -1113,10 +1118,10 @@ function M.drawPhase1BodySegment(s, i, m, fc, hitFlash, isExposed, flipY, detail
     vg.translate(0, -sepY)
     vg.rotate(-peelAng)
     vg.scale(shrink, shrink)
-    drawPhase1DorsalSaddle(hw, r, i, split, segM, hitFlash, isExposed, detail, segDeath, agonyGlow)
+    drawPhase1DorsalSaddle(hw, r, i, split, segM, hitFlash, isExposed, detail, segDeath, agonyGlow, coilTension, fc)
     vg.pop()
   else
-    drawPhase1DorsalSaddle(hw, r, i, split, segM, hitFlash, isExposed, detail, segDeath, agonyGlow)
+    drawPhase1DorsalSaddle(hw, r, i, split, segM, hitFlash, isExposed, detail, segDeath, agonyGlow, coilTension, fc)
   end
 
   vg.pop()
@@ -1130,8 +1135,10 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
   local baseFlip = ((flipY or 1) < 0) and -1 or 1
   local flareBoost = clamp01(((opts and opts.hoodFlare) or 1.0) - 1.0) * 1.4
   local sensBoost = clamp01((opts and opts.sensoryPulse) or 0)
+  local coilBoost = clamp01((opts and opts.coilTension) or 0)
   local settlePulse = (m and m > 0.75 and m < 0.995) and sin(((m - 0.75) / 0.245) * PI) or 0
-  local energyAmp = min(1.65, 1.0 + flareBoost * 0.30 + sensBoost * 0.28 + settlePulse * 0.42)
+  local energyAmp = min(1.65, 1.0 + flareBoost * 0.30 + sensBoost * 0.28 + coilBoost * 0.35 + settlePulse * 0.42)
+  local spineFreq = 0.18 + 0.14 * coilBoost
 
   -- Step A: Precompute continuous dorsal spine center chain (segs 1..15)
   for i = 2, 15 do
@@ -1208,7 +1215,7 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
       local fs = (flipArr and flipArr[i]) or baseFlip
       local nx, ny = s.nx * fs, s.ny * fs
 
-      local wave = 0.68 + 0.32 * sin(fc * 0.18 + i * 0.52)
+      local wave = 0.68 + 0.32 * sin(fc * spineFreq + i * 0.52)
       local inten = clamp01(wave * energyAmp * (isExposed and 1.15 or 1.0) * (1.0 + ag * 0.65))
       local cSc = 0.72 + 0.28 * segF2
       local cL = max(4.2, min(hw * 0.76, r * 0.42)) * cSc
