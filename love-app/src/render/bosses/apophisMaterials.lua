@@ -320,12 +320,18 @@ M.PALS = {
   },
   -- Ossified / fossil collapse palette (DEATH_COLLAPSE)
   death = {
-    ashFill  = "#7d6f62",
-    boneWash = "#dfd1b5",
-    charInk  = "#140b08",
-    sandVeil = "#d9b578",
-    sandLit  = "#f0d5a0",
-    sandDark = "#6e4724",
+    ashFill   = "#7d6f62",
+    boneWash  = "#dfd1b5",
+    charInk   = "#140b08",
+    sandVeil  = "#d9b578",
+    sandLit   = "#f0d5a0",
+    sandDark  = "#6e4724",
+    ashDark   = "#221e21",
+    ashMid    = "#564f4d",
+    ashLit    = "#8d837d",
+    emberHot  = "#ffd28a",
+    emberMid  = "#ff8f38",
+    emberDeep = "#b84319",
   },
   -- Arena-matched SANDWORM crater & seismic crest colors (with Phase 2 vitrified subpalette)
   sand = {
@@ -523,6 +529,23 @@ M.GRADS = {
     { 0.80, "rgba(154, 108, 56, 0.08)" },
     { 1.00, "rgba(154, 108, 56, 0)" },
   })),
+  ashCleftBed = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(18, 14, 18, 0.78)" },
+    { 0.42, "rgba(44, 36, 38, 0.52)" },
+    { 0.74, "rgba(74, 60, 56, 0.20)" },
+    { 1.00, "rgba(74, 60, 56, 0)" },
+  })),
+  ashEmberGlow = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(255, 210, 138, 0.48)" },
+    { 0.36, "rgba(255, 143, 56, 0.26)" },
+    { 0.72, "rgba(184, 67, 25, 0.10)" },
+    { 1.00, "rgba(184, 67, 25, 0)" },
+  })),
+  sandRibbonPuff = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(232, 197, 136, 0.44)" },
+    { 0.50, "rgba(189, 141, 79, 0.22)" },
+    { 1.00, "rgba(154, 108, 56, 0)" },
+  })),
 }
 
 -- ============================================================================
@@ -566,27 +589,38 @@ function M.getAltPersp(s)
 end
 
 function M.getSegDeath(dp, i)
-  if dp <= 0.38 then return 0 end
-  local cP = clamp01((dp - 0.38) / 0.34)
-  local segStart = ((i - 1) / M.SEG_COUNT) * 0.76
-  return clamp01((cP - segStart) / 0.24)
+  if dp <= 0.25 then return 0 end
+  local segStart = 0.25 + ((i - 1) / M.SEG_COUNT) * 0.21
+  return clamp01((dp - segStart) / 0.14)
+end
+
+-- Directional sand pulverization per segment; skull (i == 1) yields last
+function M.getSegPulverize(dp, i)
+  if dp <= 0.34 then return 0 end
+  if i == 1 then
+    return clamp01((dp - 0.48) / 0.16)
+  end
+  local segStart = 0.34 + ((i - 2) / (M.SEG_COUNT - 2)) * 0.14
+  return clamp01((dp - segStart) / 0.14)
 end
 
 function M.getDeathBodyAlpha(dp)
-  if dp <= 0.72 then return 1.0 end
-  return 1.0 - smoothstep((dp - 0.72) / 0.28)
+  if dp <= 0.48 then return 1.0 end
+  if dp >= 0.66 then return 0.0 end
+  return 1.0 - smoothstep((dp - 0.48) / 0.18)
 end
 
 function M.getDeathAgonyGlow(dp, i)
-  if dp <= 0.01 or dp >= 0.72 then return 0 end
-  if dp <= 0.30 then
-    local b1 = dp / 0.30
-    local segU = (i - 1) / (M.SEG_COUNT - 1)
-    return clamp01((b1 * 1.35 - segU * 0.75) / 0.45)
+  if dp <= 0.01 or dp >= 0.68 then return 0 end
+  if dp <= 0.24 then
+    -- Act 1: tail -> throat reflux wave synced with discharges (14 -> 10 -> 5 -> 1)
+    local b1 = dp / 0.24
+    local revU = (M.SEG_COUNT - i) / (M.SEG_COUNT - 1)
+    return clamp01((b1 * 1.45 - revU * 0.80) / 0.42)
   end
   local sd = M.getSegDeath(dp, i)
-  if sd <= 0.01 then return 0.75 * (1.0 - clamp01((dp - 0.30) / 0.14)) end
-  if sd < 0.85 then return sin((sd / 0.85) * PI) end
+  if sd <= 0.01 then return 0.78 * (1.0 - clamp01((dp - 0.24) / 0.14)) end
+  if sd < 0.88 then return sin((sd / 0.88) * PI) end
   return 0
 end
 

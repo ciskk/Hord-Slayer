@@ -1174,8 +1174,10 @@ function qa.setupParityScene(scene, deps)
     world.bossMode = true; world.bossIndex = 2
     boss.phase = 2; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.morphProgress = 1.0
     boss.hp = 0; boss.actionState = "DEATH_COLLAPSE"; boss.isTargetable = false; boss.isSubmerged = false
-    boss.deathMaxTimer = 120; boss.deathTimer = 49; boss.deathProgress = 0.59; boss.defeatProgress = 0.59; boss.deathCascadeSeg = 10
+    boss.deathMaxTimer = 390; boss.deathTimer = 203; boss.deathProgress = 0.48; boss.defeatProgress = 0.48; boss.deathAct = 2; boss.deathCascadeSeg = 14
     boss.x, boss.y, boss.facing = 36, 36, -1
+    boss.deathAnchorX = boss.x; boss.deathAnchorY = boss.y
+    boss.deathStorm = { active = true, intensity = 0.52, wallProgress = 0.14, ashBlend = 0, lightningFrac = 0, windAngle = -0.22, seed = 101 }
     boss.jawOpen = 0.42; boss.hoodFlare = 1.02; boss.titleTimer = 0
     boss.craterA.open = 0; boss.craterA.targetOpen = 0
     boss.craterB.open = 0; boss.craterB.targetOpen = 0
@@ -3952,8 +3954,10 @@ function qa.stepParityScript(scene, frame, deps)
         local arMod = require("src.render.bosses.apophisRenderer")
         b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
         b.hp = 0; b.actionState = "DEATH_COLLAPSE"; b.isTargetable = false; b.isSubmerged = false
-        b.deathMaxTimer = 120; b.deathTimer = 49; b.deathProgress = 0.59; b.defeatProgress = 0.59; b.deathCascadeSeg = 10
+        b.deathMaxTimer = 390; b.deathTimer = 203; b.deathProgress = 0.48; b.defeatProgress = 0.48; b.deathAct = 2; b.deathCascadeSeg = 14
         b.x = 36; b.y = 36; b.facing = -1; b.jawOpen = 0.42; b.hoodFlare = 1.02; b.titleTimer = 0
+        b.deathAnchorX = b.x; b.deathAnchorY = b.y
+        b.deathStorm = { active = true, intensity = 0.52, wallProgress = 0.14, ashBlend = 0, lightningFrac = 0, windAngle = -0.22, seed = 101 }
         b.craterA.open = 0; b.craterA.targetOpen = 0
         b.craterB.open = 0; b.craterB.targetOpen = 0
         apophisMod.seedBodyBehindHead(b, 0)

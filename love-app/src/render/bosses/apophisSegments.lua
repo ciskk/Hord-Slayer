@@ -61,6 +61,9 @@ local tracePolyN = mats.tracePolyN
 local drawEmeraldVeinStroke = mats.drawEmeraldVeinStroke
 local getAltPersp = mats.getAltPersp
 local getSegDeath = mats.getSegDeath
+local getSegPulverize = mats.getSegPulverize
+local WIND_DX = cos(-0.22)
+local WIND_DY = sin(-0.22)
 
 local function getEcdiseSegM(m, i)
   if m <= 0 then return 0 end
@@ -86,31 +89,33 @@ function M.drawContinuousBodyCore(segs, m, hitFlash, deathProg, bucketArr, bucke
       okBucket = (connBucket == bucketFilter)
     end
     local segDeath = okBucket and max(getSegDeath(dp, i), getSegDeath(dp, i - 1)) or 0.0
-    if okBucket then
+    local segPulv = (okBucket and dp > 0.01) and max(getSegPulverize(dp, i), getSegPulverize(dp, i - 1)) or 0.0
+    if okBucket and segPulv < 0.72 then
       local a = segs[i]
       local b = segs[i - 1]
+      local coreAlpha = (dp > 0.01 and segPulv > 0.01) and (1.0 - smoothstep(segPulv)) or 1.0
       local ra = a.radius * lerp(0.84, 0.80, m) * getAltPersp(a)
       local rb = b.radius * lerp(0.84, 0.80, m) * getAltPersp(b)
       local dx, dy = b.sx - a.sx, b.sy - a.sy
       local dlen = sqrt(dx * dx + dy * dy)
-      if dlen > 0.5 then
+      if dlen > 0.5 and coreAlpha > 0.02 then
         local px, py = -dy / dlen, dx / dlen
         POLY_QUAD[1], POLY_QUAD[2] = a.sx + px * ra, a.sy + py * ra
         POLY_QUAD[3], POLY_QUAD[4] = b.sx + px * rb, b.sy + py * rb
         POLY_QUAD[5], POLY_QUAD[6] = b.sx - px * rb, b.sy - py * rb
         POLY_QUAD[7], POLY_QUAD[8] = a.sx - px * ra, a.sy - py * ra
         if hitFlash then
-          vg.setFillColor(1, 1, 1, 1.0)
+          vg.setFillColor(1, 1, 1, coreAlpha)
           tracePolyN(POLY_QUAD, 8); vg.fill()
         else
-          vg.setFillColor(col[1], col[2], col[3], 1.0)
+          vg.setFillColor(col[1], col[2], col[3], coreAlpha)
           tracePolyN(POLY_QUAD, 8); vg.fill()
           if dp > 0.01 and segDeath > 0.02 then
-            vg.setFillColor(PDEATH.charInk, segDeath * 0.45)
+            vg.setFillColor(PDEATH.charInk, segDeath * 0.45 * coreAlpha)
             tracePolyN(POLY_QUAD, 8); vg.fill()
           end
         end
-        vg.setStrokeColor(ink, 1.0); vg.setLineWidth(2.0)
+        vg.setStrokeColor(ink, coreAlpha); vg.setLineWidth(2.0)
         vg.beginPath()
         vg.moveTo(POLY_QUAD[1], POLY_QUAD[2]); vg.lineTo(POLY_QUAD[3], POLY_QUAD[4])
         vg.moveTo(POLY_QUAD[7], POLY_QUAD[8]); vg.lineTo(POLY_QUAD[5], POLY_QUAD[6])
@@ -1146,7 +1151,7 @@ function M.drawEmbeddedLancesPass(segs, m, fc, hitFlash, deathProg, flipY, detai
         local u = min(1.0, abs(smoothFs))
         local sgn = (smoothFs < 0) and -1 or 1
         local rollA = (u < 0.999) and smoothstep(clamp01((u - 0.12) / 0.88)) or 1.0
-        local finalA = effAlpha * rollA
+        local finalA = effAlpha * rollA * ((dp > 0.01) and (1.0 - smoothstep(getSegPulverize(dp, segIdx))) or 1.0)
         if finalA > 0.02 then
           drawSingleEmbeddedLance(s, def, fc, hitFlash, detail, eject, segDeath, sgn, finalA, u)
         end
@@ -1467,6 +1472,7 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
   local hasRun = false
   for i = 15, 2, -1 do
     local okLink = getSegDeath(dp, i) < 0.70 and getSegDeath(dp, i - 1) < 0.70
+      and (dp <= 0.01 or (getSegPulverize(dp, i) < 0.55 and getSegPulverize(dp, i - 1) < 0.55))
     if okLink and m < 0.99 then
       local sFA = smoothstep((getEcdiseSegM(m, i) - 0.10) / 0.36)
       local sFB = smoothstep((getEcdiseSegM(m, i - 1) - 0.10) / 0.36)
@@ -1503,8 +1509,9 @@ function M.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dea
     local inPass = (segF2 > 0.02 and (not bucketArr or bucketFilter == nil or bucketArr[i] == bucketFilter))
     if inPass then
       local sd = getSegDeath(dp, i)
+      local sp = (dp > 0.01) and getSegPulverize(dp, i) or 0
       local ag = (dp > 0) and mats.getDeathAgonyGlow(dp, i) or 0
-      local live = clamp01(1.0 - sd * 1.25)
+      local live = clamp01(1.0 - sd * 1.25) * (1.0 - sp)
       local s = segs[i]
       local persp = getAltPersp(s)
       local r = s.radius * persp
@@ -1956,7 +1963,7 @@ end
 -- ============================================================================
 function M.drawDeathSplinters(segs, morph, fc, deathProg, hitFlash, detail, bucketArr, bucketFilter)
   local dp = deathProg or 0
-  if dp <= 0.36 or dp >= 0.92 then return end
+  if dp <= 0.24 or dp >= 0.70 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
   local isP2 = ((morph or 0) >= 0.5)
 
@@ -1966,12 +1973,12 @@ function M.drawDeathSplinters(segs, morph, fc, deathProg, hitFlash, detail, buck
   for k = 1, #DEATH_SHARDS do
     local sh = DEATH_SHARDS[k]
     local s = segs[sh.seg]
-    local startDp = 0.38 + ((sh.seg - 1) / SEG_COUNT) * 0.26
-    local u = (dp - startDp) / 0.20
+    local startDp = 0.26 + ((sh.seg - 1) / SEG_COUNT) * 0.22
+    local u = (dp - startDp) / 0.18
     if s and u > 0.01 and u < 0.99 and (not bucketArr or bucketFilter == nil or bucketArr[sh.seg] == bucketFilter) then
       local easeOut = 1.0 - (1.0 - u) * (1.0 - u)
-      local px = s.sx + cos(sh.ang) * (sh.dist * easeOut + 10)
-      local py = s.sy + sin(sh.ang) * (sh.dist * 0.56 * easeOut) + (sh.vy or -26) * easeOut + 40.0 * u * u
+      local px = s.sx + cos(sh.ang) * (sh.dist * easeOut + 10) + WIND_DX * (28 * u * u)
+      local py = s.sy + sin(sh.ang) * (sh.dist * 0.56 * easeOut) + (sh.vy or -26) * easeOut + 40.0 * u * u + WIND_DY * (28 * u * u)
       local env = (u < 0.12) and (u / 0.12) or ((u > 0.66) and (1.0 - smoothstep((u - 0.66) / 0.34)) or 1.0)
       local sc = 1.12 - 0.30 * u
       local ln = sh.len * sc
