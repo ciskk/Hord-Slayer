@@ -77,9 +77,9 @@ local G_CROWN_SPIKE_NORMAL = makeLinDesc(vg.compileStops({
   { 1.0, "#f1c40f" },
 }))
 local G_CROWN_SPIKE_ENR = makeLinDesc(vg.compileStops({
-  { 0.0, "#350610" },
-  { 0.5, "#700c22" },
-  { 1.0, "#ff1744" },
+  { 0.0, "#24040c" },
+  { 0.55, "#6b2a14" },
+  { 1.0, "#ffb84d" },
 }))
 local G_CROWN_SPIKE_VULN = makeLinDesc(vg.compileStops({
   { 0.0, "#0d0407" },
@@ -97,9 +97,10 @@ local G_RUBY_GLOW_ENR = makeRadDesc(vg.compileStops({
 }))
 
 local G_SEC_WING = makeRadDesc(vg.compileStops({
-  { 0.0, "rgba(255, 23, 68, 0.75)" },
-  { 0.5, "rgba(180, 15, 45, 0.85)" },
-  { 1.0, "rgba(45, 3, 10, 0.9)" },
+  { 0.0, "rgba(255, 42, 85, 0.90)" },
+  { 0.42, "rgba(186, 14, 46, 0.90)" },
+  { 0.82, "rgba(74, 4, 18, 0.94)" },
+  { 1.0, "rgba(22, 2, 7, 0.98)" },
 }))
 
 local G_SSS_VULN = makeRadDesc(vg.compileStops({
@@ -131,9 +132,9 @@ local G_CUIRASS_NORMAL = makeLinDesc(vg.compileStops({
   { 1.0, "#0c0206" },
 }))
 local G_CUIRASS_ENR = makeLinDesc(vg.compileStops({
-  { 0.0, "#4a0815" },
-  { 0.5, "#340510" },
-  { 1.0, "#0c0206" },
+  { 0.0, "#380512" },
+  { 0.5, "#1f030b" },
+  { 1.0, "#0b0105" },
 }))
 local G_CUIRASS_VULN = makeLinDesc(vg.compileStops({
   { 0.0, "#2b0716" },
@@ -346,9 +347,38 @@ local function drawImperialCrown(headY, _bob, fc, isVuln, isEnraged, opts)
   local crownBaseY = headY - 15
   local pulse = sin(fc * (isEnraged and 0.22 or 0.12))
 
-  local goldTrim = dim and "#634c02" or (isEnraged and "#ff4757" or "#f1c40f")
-  local ironBase = dim and "#0d0407" or (isEnraged and "#350610" or "#141416")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#d98a2b" or "#f1c40f")
+  local ironBase = dim and "#0d0407" or (isEnraged and "#24040c" or "#141416")
   local spikeGrad = dim and G_CROWN_SPIKE_VULN or (isEnraged and G_CROWN_SPIKE_ENR or G_CROWN_SPIKE_NORMAL)
+
+  -- Subtle awakened crimson-gold gothic arc behind crown points in Phase 2 (zero blurry halo)
+  if isEnraged and not dim then
+    local arcCy = crownBaseY + 2
+    vg.setStrokeColor(1, 30 / 255, 68 / 255, 0.72)
+    vg.setLineWidth(1.35)
+    vg.beginPath()
+    vg.arc(0, arcCy, 21, -PI * 0.84, -PI * 0.16, false, 18)
+    vg.stroke()
+
+    vg.setStrokeColor(1, 192 / 255, 92 / 255, 0.55)
+    vg.setLineWidth(0.85)
+    vg.beginPath()
+    vg.arc(0, arcCy, 18.5, -PI * 0.80, -PI * 0.20, false, 16)
+    vg.stroke()
+
+    for k = 0, 2 do
+      local ang = -PI * 0.72 + k * (PI * 0.22) + sin(fc * 0.06 + k * 2.1) * 0.04
+      local mx = cos(ang) * 21.5
+      local my = arcCy + sin(ang) * 21.5
+      local dr = 1.6 + sin(fc * 0.14 + k * 1.9) * 0.45
+      vg.setFillColor(k == 1 and "#ffe8cc" or "#ffc05c")
+      vg.beginPath()
+      vg.moveTo(mx, my - dr * 1.25); vg.lineTo(mx + dr * 0.85, my)
+      vg.lineTo(mx, my + dr * 1.25); vg.lineTo(mx - dr * 0.85, my)
+      vg.closePath()
+      vg.fill()
+    end
+  end
 
   -- 1. Gothic diadem arch
   vg.setFillColor(ironBase)
@@ -384,8 +414,23 @@ local function drawImperialCrown(headY, _bob, fc, isVuln, isEnraged, opts)
     vg.stroke()
 
     if i == 3 then
-      vg.setFillColor("#ffffff")
-      vg.fillRect(tipX - 1, tipY - 1, 2, 2)
+      if isEnraged and not dim then
+        vg.setFillColor("#ff3b60")
+        vg.beginPath()
+        vg.moveTo(tipX, tipY - 3.6); vg.lineTo(tipX + 2.2, tipY)
+        vg.lineTo(tipX, tipY + 3.6); vg.lineTo(tipX - 2.2, tipY)
+        vg.closePath()
+        vg.fill()
+        vg.setFillColor("#ffe8cc")
+        vg.beginPath()
+        vg.moveTo(tipX, tipY - 2.2); vg.lineTo(tipX + 1.1, tipY)
+        vg.lineTo(tipX, tipY + 2.2); vg.lineTo(tipX - 1.1, tipY)
+        vg.closePath()
+        vg.fill()
+      else
+        vg.setFillColor("#ffffff")
+        vg.fillRect(tipX - 1, tipY - 1, 2, 2)
+      end
     end
   end
 
@@ -411,11 +456,20 @@ local function drawImperialCrown(headY, _bob, fc, isVuln, isEnraged, opts)
     vg.fillRect(-1, rubyY - 1.5, 1.4, 1.4)
   end
 
-  if isEnraged and floor(fc) % 4 == 0 then
-    local sparkX = (random() - 0.5) * 26
-    local sparkY = crownBaseY - 10 - random() * 12
-    vg.setFillColor("#ff7675")
-    vg.fillRect(sparkX, sparkY, 1.8, 1.8)
+  -- Two deterministic rising diamond embers above the awakened crown (zero random flicker)
+  if isEnraged and not dim then
+    for k = 0, 1 do
+      local ph = (fc * 0.022 + k * 0.5) % 1.0
+      local ex = ((k == 0) and -12 or 12) + sin(fc * 0.09 + k * 3.1) * 4.5
+      local ey = crownBaseY - 8 - ph * 18
+      local dr = (1 - ph * 0.55) * 1.9
+      vg.setFillColor(1, k == 0 and 192 / 255 or 71 / 255, k == 0 and 92 / 255 or 96 / 255, (1 - ph) * 0.85)
+      vg.beginPath()
+      vg.moveTo(ex, ey - dr * 1.3); vg.lineTo(ex + dr * 0.8, ey)
+      vg.lineTo(ex, ey + dr * 1.3); vg.lineTo(ex - dr * 0.8, ey)
+      vg.closePath()
+      vg.fill()
+    end
   end
 
   vg.pop()
@@ -426,7 +480,7 @@ local function drawAristocraticJabot(bob, fc, isVuln, isEnraged, opts)
   local dim = isVuln or (opts and opts.dim)
   local jY = -20 + bob
   local sway = sin(fc * 0.12) * 1.1
-  local goldTrim = dim and "#5a4608" or (isEnraged and "#e84158" or "#d4a928")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#d98a2b" or "#d4a928")
 
   -- 0. Dark recessed collar / neck shadow separating pale chin from white silk jabot
   vg.setFillColor("#0d0206")
@@ -562,60 +616,102 @@ local function drawWingClawTalon(bx, by, tx, ty, baseHalfW, len, baseCol, tipCol
   end
 end
 
-local function drawSecondaryWings(_flap, span, fc)
-  local secFlap = sin(fc * 0.28 + 0.8) * 10
-  local secSpan = span * 0.72
+local function drawSecondaryWings(_flap, span, fc, _opts)
+  local secFlap = sin(fc * 0.28 + 0.8) * 9
+  local s = span * 0.78
 
-  for s = -1, 1, 2 do
+  for side = -1, 1, 2 do
     vg.push()
-    vg.scale(s, 1)
-    vg.translate(0, 14)
+    vg.scale(side, 1)
+    vg.translate(0, 6)
 
-    local rootX, rootY = -6, 0
-    local elbowX = -38 * secSpan
-    local elbowY = (-25 + secFlap) * secSpan
-    local tip1X = -72 * secSpan
-    local tip1Y = (-10 + secFlap * 1.2) * secSpan
-    local tip2X = -65 * secSpan
-    local tip2Y = (28 + secFlap * 0.9) * secSpan
-    local tip3X = -45 * secSpan
-    local tip3Y = (58 + secFlap * 0.5) * secSpan
+    -- Swept outward & downward clearly beneath the raised primary wings (true quad-wing silhouette)
+    local rootX, rootY = -10, 12
+    local elbowX = -50 * s
+    local elbowY = (20 + secFlap * 0.55) * s
+    local tip1X = -110 * s
+    local tip1Y = (24 + secFlap * 1.10) * s
+    local tip2X = -94 * s
+    local tip2Y = (60 + secFlap * 0.85) * s
+    local tip3X = -60 * s
+    local tip3Y = (88 + secFlap * 0.50) * s
 
-    -- Translucent crimson membrane
-    vg.setFillGradient(setRad(G_SEC_WING, elbowX, elbowY, 5 * secSpan, elbowX, elbowY, 65 * secSpan))
+    -- Rich arterial crimson membrane fading dark toward outer tips
+    vg.setFillGradient(setRad(G_SEC_WING, elbowX * 0.82, elbowY, 5 * s, elbowX, elbowY + 12 * s, 72 * s))
     vg.beginPath()
     vg.moveTo(rootX, rootY)
     vg.lineTo(elbowX, elbowY)
     vg.lineTo(tip1X, tip1Y)
-    vg.quadraticCurveTo(tip1X + 10 * secSpan, tip1Y + 20 * secSpan, tip2X, tip2Y)
-    vg.quadraticCurveTo(tip2X + 8 * secSpan, tip2Y + 16 * secSpan, tip3X, tip3Y)
-    vg.quadraticCurveTo(tip3X + 10 * secSpan, tip3Y - 10 * secSpan, rootX, rootY + 30)
+    vg.quadraticCurveTo(tip1X + 16 * s, (tip1Y + tip2Y) * 0.5, tip2X, tip2Y)
+    vg.quadraticCurveTo(tip2X + 16 * s, (tip2Y + tip3Y) * 0.5 + 4 * s, tip3X, tip3Y)
+    vg.quadraticCurveTo(tip3X + 18 * s, tip3Y - 12 * s, rootX, rootY + 34)
     vg.closePath()
     vg.fill()
     vg.setFillGradient(nil)
 
-    -- Blood veins
-    vg.setStrokeColor("rgba(255, 71, 87, 0.7)")
-    vg.setLineWidth(1.4)
+    -- Subtle root fold shadow
+    vg.setFillGradient(setLin(G_WING_SHADE, rootX, rootY, elbowX, elbowY))
+    vg.beginPath()
+    vg.moveTo(rootX, rootY)
+    vg.lineTo(elbowX, elbowY)
+    vg.lineTo(tip2X, tip2Y)
+    vg.quadraticCurveTo(tip3X + 16 * s, tip3Y - 12 * s, rootX, rootY + 34)
+    vg.closePath()
+    vg.fill()
+    vg.setFillGradient(nil)
+
+    -- Pulsing arterial blood veins + warm amber leading filament
+    vg.setStrokeColor("rgba(255, 80, 102, 0.78)")
+    vg.setLineWidth(1.35)
     vg.beginPath()
     vg.moveTo(elbowX, elbowY)
-    vg.quadraticCurveTo(elbowX - 5, elbowY + 15, tip1X, tip1Y)
+    vg.quadraticCurveTo(elbowX - 24 * s, elbowY + 8 * s, tip1X, tip1Y)
     vg.moveTo(elbowX, elbowY)
-    vg.quadraticCurveTo(elbowX, elbowY + 30, tip2X, tip2Y)
-    vg.moveTo(elbowX * 0.6, elbowY * 0.6 + 5)
-    vg.quadraticCurveTo(elbowX + 10, elbowY + 45, tip3X, tip3Y)
+    vg.quadraticCurveTo(elbowX - 14 * s, elbowY + 28 * s, tip2X, tip2Y)
+    vg.moveTo(elbowX * 0.65, elbowY * 0.75 + 8 * s)
+    vg.quadraticCurveTo(elbowX + 8 * s, elbowY + 42 * s, tip3X, tip3Y)
     vg.stroke()
 
-    -- Tapered bones + leading-edge rim highlight
-    drawTaperedBone(rootX, rootY, elbowX, elbowY, 3.8, 2.8, "#590a18", "#c0392b")
-    drawTaperedBone(elbowX, elbowY, tip1X, tip1Y, 2.8, 1.0, "#590a18", "#c0392b")
-    drawTaperedBone(elbowX, elbowY, tip2X, tip2Y, 2.3, 0.9, "#590a18", nil)
-    drawTaperedBone(elbowX, elbowY, tip3X, tip3Y, 2.0, 0.85, "#590a18", nil)
+    vg.setStrokeColor("rgba(255, 192, 92, 0.45)")
+    vg.setLineWidth(0.85)
+    vg.beginPath()
+    vg.moveTo(elbowX * 0.85, elbowY * 0.9 + 2 * s)
+    vg.quadraticCurveTo(elbowX - 20 * s, elbowY + 6 * s, tip1X + 4 * s, tip1Y)
+    vg.stroke()
 
-    -- Sharp clawed digit talons
-    drawWingClawTalon(elbowX, elbowY, tip1X, tip1Y, 1.7, max(3.5, 6.0 * secSpan), "#ff4757", "#ffd6de")
-    drawWingClawTalon(elbowX, elbowY, tip2X, tip2Y, 1.55, max(3.2, 5.4 * secSpan), "#ff4757", "#ffd6de")
-    drawWingClawTalon(elbowX, elbowY, tip3X, tip3Y, 1.45, max(3.0, 5.0 * secSpan), "#ff4757", "#ffd6de")
+    -- Tapered dark bones with burned-gold crest highlight
+    drawTaperedBone(rootX, rootY, elbowX, elbowY, 4.2, 3.0, "#2e040e", "#e08e36")
+    drawTaperedBone(elbowX, elbowY, tip1X, tip1Y, 3.0, 1.1, "#2e040e", "#e08e36")
+    drawTaperedBone(elbowX, elbowY, tip2X, tip2Y, 2.5, 1.0, "#2e040e", nil)
+    drawTaperedBone(elbowX, elbowY, tip3X, tip3Y, 2.1, 0.9, "#2e040e", nil)
+
+    -- Elbow knuckle + downward-angled spur
+    local kr = max(1.8, 2.6 * s)
+    vg.setFillColor("#2e040e")
+    vg.beginPath()
+    vg.moveTo(elbowX, elbowY - kr); vg.lineTo(elbowX + kr, elbowY)
+    vg.lineTo(elbowX, elbowY + kr); vg.lineTo(elbowX - kr, elbowY)
+    vg.closePath()
+    vg.fill()
+    vg.setStrokeColor("#e08e36")
+    vg.setLineWidth(0.85)
+    vg.stroke()
+
+    vg.setFillColor("#2e040e")
+    vg.beginPath()
+    vg.moveTo(elbowX - 2 * s, elbowY + 1.5)
+    vg.lineTo(elbowX - 8 * s, elbowY + 10 * s)
+    vg.lineTo(elbowX + 2.5 * s, elbowY + 1.0)
+    vg.closePath()
+    vg.fill()
+    vg.setStrokeColor("#e85a3c")
+    vg.setLineWidth(1.0)
+    vg.stroke()
+
+    -- Three sharp clawed talons in burned-gold/crimson with warm glint
+    drawWingClawTalon(elbowX, elbowY, tip1X, tip1Y, 1.85, max(4.0, 7.0 * s), "#e85a3c", "#ffe0b2")
+    drawWingClawTalon(elbowX, elbowY, tip2X, tip2Y, 1.65, max(3.6, 6.2 * s), "#e85a3c", "#ffe0b2")
+    drawWingClawTalon(elbowX, elbowY, tip3X, tip3Y, 1.50, max(3.2, 5.6 * s), "#e85a3c", "#ffe0b2")
 
     vg.pop()
   end
@@ -628,21 +724,22 @@ local function drawSingleWing(side, flap, span, isVuln, isEnraged, fc, opts)
   local dim = isVuln or (opts and opts.dim)
   local veinGlow = (opts and opts.veinGlow) or 0
   local hasVeinGlow = (not dim) and (veinGlow > 0)
-  local boneCol = dim and "#1a0b12" or (isEnraged and "#590a18" or "#1a040b")
-  local boneHighlight = dim and "#3a1b25" or (isEnraged and "#ff4757" or "#b38f4d")
+  local boneCol = dim and "#1a0b12" or (isEnraged and "#380512" or "#1a040b")
+  local boneHighlight = dim and "#3a1b25" or (isEnraged and "#d98a2b" or "#b38f4d")
   local veinCol = dim and "rgba(70, 10, 20, 0.3)" or (isEnraged and "rgba(255, 71, 87, 0.85)" or "rgba(231, 76, 60, 0.55)")
 
+  local yLift = (isEnraged and not dim) and (-9 * span) or 0
   local rootX, rootY = -8, -18
   local elbowX = -52 * span
-  local elbowY = (-62 + flap) * span
+  local elbowY = (-62 + flap) * span + yLift
   local tip1X = -98 * span
-  local tip1Y = (-50 + flap * 1.35) * span
+  local tip1Y = (-50 + flap * 1.35) * span + yLift
   local tip2X = -92 * span
-  local tip2Y = (-2 + flap * 1.05) * span
+  local tip2Y = (-2 + flap * 1.05) * span + yLift
   local tip3X = -72 * span
-  local tip3Y = (36 + flap * 0.7) * span
+  local tip3Y = (36 + flap * 0.7) * span + yLift
   local tip4X = -44 * span
-  local tip4Y = (64 + flap * 0.3) * span
+  local tip4Y = (64 + flap * 0.3) * span + yLift
 
   -- 1. 4-phalanx scalloped wing membrane with Subsurface Scattering radial gradient
   local sssGrad = dim and G_SSS_VULN or (isEnraged and G_SSS_ENR or G_SSS_NORMAL)
@@ -719,8 +816,8 @@ local function drawSingleWing(side, flap, span, isVuln, isEnraged, fc, opts)
   vg.stroke()
 
   -- 6. Sculpted elbow spur & 4 sharp bony digit talons with specular glint
-  local clawCol = isEnraged and "#e83b52" or (dim and "#636e72" or "#d4a928")
-  local clawHi = dim and "#9aa5b1" or (isEnraged and "#ffd6de" or "#fff3d1")
+  local clawCol = isEnraged and "#d98a2b" or (dim and "#636e72" or "#d4a928")
+  local clawHi = dim and "#9aa5b1" or (isEnraged and "#ffe0b2" or "#fff3d1")
 
   -- Elbow spur (dark bone core + bright outer claw edge)
   vg.setFillColor(boneCol)
@@ -761,11 +858,11 @@ local function drawFluidCape(bob, fc, isVuln, isEnraged, opts)
   local wave2 = cos(fc * 0.15) * 7 * waveMul
   local wave3 = sin(fc * 0.19) * 5 * waveMul
 
-  local capeOuter = dim and "#140206" or (isEnraged and "#3d040f" or "#140207")
+  local capeOuter = dim and "#140206" or (isEnraged and "#26030b" or "#140207")
   local capeInner = dim and "#380511" or (isEnraged and "#b80f2d" or "#72081d")
-  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#cfa222")
-  local goldBright = dim and "#7c6314" or (isEnraged and "#ff6b81" or "#f5d469")
-  local seamCol = dim and "#20050c" or (isEnraged and "#540819" or "#23050f")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#d98a2b" or "#cfa222")
+  local goldBright = dim and "#7c6314" or (isEnraged and "#ffc05c" or "#f5d469")
+  local seamCol = dim and "#20050c" or (isEnraged and "#5c141c" or "#23050f")
 
   -- 1. Dracula high gothic collar (slightly lowered peak so crown breathes cleanly)
   local cTopY = -26 + (-61 + 26) * collarY + bob
@@ -1019,10 +1116,10 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
   local heartGlow = (opts and opts.heartGlow ~= nil) and opts.heartGlow or (dim and 0 or 1)
   local heartPulse = (opts and opts.heartPulse) or 0
   local trimGlow = (opts and opts.trimGlow) or 0
-  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#d9ae2b")
-  local goldBright = dim and "#7c6314" or (isEnraged and "#ff6b81" or "#f5d469")
-  local seamCol = dim and "#241908" or (isEnraged and "#6b0d1f" or "#6e5315")
-  local darkGold = dim and "#3d2e01" or (isEnraged and "#9e1c2e" or "#8c690d")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#d98a2b" or "#d9ae2b")
+  local goldBright = dim and "#7c6314" or (isEnraged and "#ffc05c" or "#f5d469")
+  local seamCol = dim and "#241908" or (isEnraged and "#5c141c" or "#6e5315")
+  local darkGold = dim and "#3d2e01" or (isEnraged and "#7a3b0e" or "#8c690d")
   local cuirassGrad = dim and G_CUIRASS_VULN or (isEnraged and G_CUIRASS_ENR or G_CUIRASS_NORMAL)
   local heartY = 2 + bob
 
@@ -1065,20 +1162,40 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
   vg.closePath()
   vg.fill()
 
-  -- 2. Boiling blood fissures radiating from uncovered Heart Reliquary (P2 Enraged)
+  -- 2. Sculpted 3-layer arterial blood fissures radiating from Heart Reliquary (P2 Enraged)
   if isEnraged and not dim then
-    vg.setStrokeColor("rgba(255, 0, 85, 0.85)")
-    vg.setLineWidth(1.8)
+    vg.setLineCap("round")
+    vg.setLineJoin("round")
+    -- Layer 1: contained arterial glow
+    vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.42)
+    vg.setLineWidth(3.0)
     vg.beginPath()
-    vg.moveTo(0, heartY); vg.lineTo(-14, -14 + bob); vg.lineTo(-20, -10 + bob)
-    vg.moveTo(0, heartY); vg.lineTo(14, -14 + bob); vg.lineTo(20, -10 + bob)
-    vg.moveTo(0, heartY); vg.lineTo(-7, 15 + bob)
-    vg.moveTo(0, heartY); vg.lineTo(7, 15 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(-9, -6 + bob); vg.lineTo(-15, -14 + bob); vg.lineTo(-22, -20 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(9, -6 + bob);  vg.lineTo(15, -14 + bob);  vg.lineTo(22, -20 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(-12, 1 + bob); vg.lineTo(-19, -2 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(12, 1 + bob);  vg.lineTo(19, -2 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(-6, 10 + bob); vg.lineTo(-10, 17 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(6, 10 + bob);  vg.lineTo(10, 17 + bob)
     vg.stroke()
 
-    vg.setStrokeColor("#ffffff")
-    vg.setLineWidth(0.75)
+    -- Layer 2: live arterial crimson fissure
+    vg.setStrokeColor("#ff1e4d")
+    vg.setLineWidth(1.45)
     vg.stroke()
+
+    -- Layer 3: hot amber-white core strictly on proximal chest branches near the heart
+    vg.setStrokeColor("#ffd8a8")
+    vg.setLineWidth(0.7)
+    vg.beginPath()
+    vg.moveTo(0, heartY); vg.lineTo(-9, -6 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(9, -6 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(-12, 1 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(12, 1 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(-6, 10 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(6, 10 + bob)
+    vg.stroke()
+    vg.setLineCap("butt")
+    vg.setLineJoin("miter")
   end
 
   -- 3. Three-blade segmented gargoyle pauldrons + upper forged spur (clean edge hierarchy)
@@ -1223,10 +1340,26 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
     end
   end
 
-  -- Rotating gyroscopic ring + 4 cardinal diamond rivets
+  -- Rotating gyroscopic ring(s) + 4 cardinal diamond rivets (second counter-rotating overload arc ring in P2)
   vg.push()
   vg.translate(0, heartY)
-  vg.rotate(fc * 0.04)
+  if isEnraged and not dim then
+    vg.push()
+    vg.rotate(-fc * 0.065)
+    local orr = gemR + 5.8
+    vg.setStrokeColor(1, 42 / 255, 85 / 255, 0.82)
+    vg.setLineWidth(1.15)
+    vg.setLineCap("round")
+    vg.beginPath()
+    vg.arc(0, 0, orr, 0.25, 2.35, false, 14)
+    vg.stroke()
+    vg.beginPath()
+    vg.arc(0, 0, orr, PI + 0.25, PI + 2.35, false, 14)
+    vg.stroke()
+    vg.setLineCap("butt")
+    vg.pop()
+  end
+  vg.rotate(fc * (isEnraged and 0.075 or 0.04))
   vg.setStrokeColor(goldTrim)
   vg.setLineWidth(1.1)
   vg.strokeCircle(0, 0, gemR + 3.2, 22)
@@ -1469,12 +1602,12 @@ local function drawEmergingAristocraticArm(side, rev, reach, liftY, dim, isEnrag
   if rev <= 0.01 then return end
   local sleeveCol = dim and "#120307" or (isEnraged and "#3a0613" or "#1f040c")
   local cuffCol = dim and "#140409" or (isEnraged and "#28050f" or "#16050b")
-  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#d4a928")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#d98a2b" or "#d4a928")
   local palmCol = dim and "#6d7684" or "#dce2ea"
   local palmShade = "rgba(35, 25, 42, 0.35)"
   local palmLine = "#2a1d28"
   local fingerBaseCol = dim and "#7b8492" or "#e6ebf2"
-  local clawTipCol = dim and "#7f1d1d" or (isEnraged and "#ff5c72" or "#ff244e")
+  local clawTipCol = dim and "#7f1d1d" or (isEnraged and "#ff3b60" or "#ff244e")
 
   local slitX = 24
   local slitY = -4 + bob + liftY * 0.25
@@ -1672,7 +1805,7 @@ local function drawEmergingScytheArm(rev, slitX, slitY, gripX, gripY, dim, isEnr
   if rev <= 0.01 then return end
   local sleeveCol = dim and "#120307" or (isEnraged and "#3a0613" or "#1f040c")
   local cuffCol = dim and "#140409" or (isEnraged and "#28050f" or "#16050b")
-  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#d4a928")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#d98a2b" or "#d4a928")
   local palmCol = dim and "#6d7684" or "#dce2ea"
   local palmLine = "#2a1d28"
 
@@ -1875,9 +2008,9 @@ local function drawBloodScythe(e, bob, _fc, opts)
     scytheScale = (0.72 + cleaveProg * 0.44) * scMult
   end
 
-  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#d4a928")
-  local goldBright = dim and "#7c6314" or (isEnraged and "#ff9f43" or "#f5d469")
-  local darkGold = dim and "#3d2e01" or (isEnraged and "#9e1c2e" or "#8c690d")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#d98a2b" or "#d4a928")
+  local goldBright = dim and "#7c6314" or (isEnraged and "#ffc05c" or "#f5d469")
+  local darkGold = dim and "#3d2e01" or (isEnraged and "#7a3b0e" or "#8c690d")
   local shaftEdge = dim and "#28141c" or (isEnraged and "#781428" or "#3d1422")
   local bladeGrad = dim and G_SCYTHE_BLADE_VULN or (isEnraged and G_SCYTHE_BLADE_ENR or G_SCYTHE_BLADE_NORMAL)
   local facetDark = dim and "#2b0c12" or (isEnraged and "#7a071d" or "#6e0619")
@@ -2327,6 +2460,87 @@ local function drawWorldCageAndArcs(e, fc)
   end
 end
 
+-- Zero-GC Phase 2 Hexa-Alar metamorphosis & ENRAGE_TRANSITION FX (fracture rings, sprouting wing filaments, rising embers)
+local function drawEnrageMorphFx(bob, fc, intensity, prog)
+  local a = clamp01(intensity or 0)
+  if a <= 0.01 then return end
+  local p = clamp01(prog or 0)
+  local cy = 2 + bob
+
+  -- 1. Counter-rotating crimson & burned-gold fracture arc rings centered on Heart Reliquary
+  local r1 = 22 + p * 34
+  local r2 = 16 + p * 26
+  vg.setLineCap("round")
+  vg.push()
+  vg.translate(0, cy)
+  vg.push()
+  vg.rotate(fc * 0.08)
+  vg.setStrokeColor(1, 30 / 255, 77 / 255, 0.85 * a)
+  vg.setLineWidth(1.8)
+  vg.beginPath()
+  vg.arc(0, 0, r1, 0.18, 2.05, false, 16)
+  vg.stroke()
+  vg.beginPath()
+  vg.arc(0, 0, r1, PI + 0.18, PI + 2.05, false, 16)
+  vg.stroke()
+  vg.pop()
+
+  vg.push()
+  vg.rotate(-fc * 0.055)
+  vg.setStrokeColor(1, 192 / 255, 92 / 255, 0.78 * a)
+  vg.setLineWidth(1.1)
+  vg.beginPath()
+  vg.arc(0, 0, r2, 0.45, 2.35, false, 14)
+  vg.stroke()
+  vg.beginPath()
+  vg.arc(0, 0, r2, PI + 0.45, PI + 2.35, false, 14)
+  vg.stroke()
+  vg.pop()
+  vg.pop()
+
+  -- 2. Four arterial wing-sprouting filaments (2 per side) following lower secondary wing growth
+  local reach = 30 + p * 52
+  for side = -1, 1, 2 do
+    for k = 0, 1 do
+      local sx = side * 18
+      local sy = 8 + bob + k * 9
+      local tx = side * (18 + reach * (k == 0 and 1.0 or 0.76))
+      local ty = (k == 0 and (18 + sin(fc * 0.25 + side) * 6) or (46 + p * 18)) + bob
+      local mx = (sx + tx) * 0.5
+      local my = (sy + ty) * 0.5 + (k == 0 and -12 or 8)
+
+      vg.beginPath()
+      vg.moveTo(sx, sy)
+      vg.quadraticCurveTo(mx, my, tx, ty)
+      vg.setStrokeColor(122 / 255, 10 / 255, 32 / 255, 0.65 * a)
+      vg.setLineWidth(2.8)
+      vg.stroke()
+      vg.setStrokeColor(1, 42 / 255, 85 / 255, 0.88 * a)
+      vg.setLineWidth(1.2)
+      vg.stroke()
+      vg.setStrokeColor(1, 224 / 255, 178 / 255, 0.72 * a)
+      vg.setLineWidth(0.6)
+      vg.stroke()
+    end
+  end
+  vg.setLineCap("butt")
+
+  -- 3. Six deterministic diamond embers rising smoothly around torso
+  for k = 0, 5 do
+    local ph = (fc * 0.024 + k * 0.166) % 1.0
+    local ang = k * (TAU / 6) + fc * 0.03
+    local ex = cos(ang) * (24 + ph * 28)
+    local ey = cy + 28 - ph * 76
+    local dr = (1 - ph * 0.5) * 2.5
+    vg.setFillColor(1, (k % 2 == 0) and 192 / 255 or 59 / 255, (k % 2 == 0) and 92 / 255 or 96 / 255, (1 - ph) * 0.90 * a)
+    vg.beginPath()
+    vg.moveTo(ex, ey - dr * 1.35); vg.lineTo(ex + dr * 0.85, ey)
+    vg.lineTo(ex, ey + dr * 1.35); vg.lineTo(ex - dr * 0.85, ey)
+    vg.closePath()
+    vg.fill()
+  end
+end
+
 -- ============================================================================
 -- 4. Master Entry Point
 -- ============================================================================
@@ -2385,7 +2599,18 @@ function M.draw(e, frameCount, world)
   local isCleaveActive = isCleaveWindup or e.isCleaving
   local isCleaveFollowThrough = (e.isCleaving == true and st == "RECOVERY")
   local cp = e.cleaveProgress or 0
+  local isMorphing = (pc ~= nil and morph > 0.01 and morph < 0.99)
+  local isEnrageTrans = (st == "ENRAGE_TRANSITION")
+  local etp = isEnrageTrans and (e.enrageTransitionProgress or clamp01(1 - max(0, e.actionTimer or 0) / max(1, e.enrageTransitionDuration or 55))) or 0
+  local mEnv = isMorphing and sin(morph * PI) or 0
+  local roarEnv = isEnrageTrans and sin(clamp01(etp / 0.78) * PI) or 0
+  local etFade = isEnrageTrans and (1 - etp) or 0
   local bob = isVuln and (isCleaveFollowThrough and ((e.floatBob or 0) * 0.5 + 12 * (1 - min(1, cp * 1.6))) or 12) or (e.floatBob or 0)
+  if isMorphing and not useMistOpts then
+    bob = bob - 10 * mEnv
+  elseif isEnrageTrans and not useMistOpts then
+    bob = bob - 7 * roarEnv
+  end
   local bodyDim = isVuln and not (isCleaveFollowThrough and cp > 0.30)
 
   local isMistWindup = (st == "WINDUP" and e.currentSkill == "MIST_DASH")
@@ -2510,6 +2735,26 @@ function M.draw(e, frameCount, world)
     OPTS_SCYTHE.dim = false
     OPTS_SCYTHE.isCleaving = not not e.isCleaving
     OPTS_SCYTHE.isFollowThrough = isCleaveFollowThrough
+  elseif isMorphing then
+    OPTS_WING.dim = false; OPTS_WING.veinGlow = 0.95 * mEnv
+    OPTS_ARMOR.dim = false; OPTS_ARMOR.heartGlow = 1.0; OPTS_ARMOR.heartPulse = 3.2 * mEnv; OPTS_ARMOR.trimGlow = 0.95 * mEnv
+    OPTS_HEAD.dim = false; OPTS_HEAD.headTilt = -0.10 * mEnv; OPTS_HEAD.eyeLit = 1.0; OPTS_HEAD.eyeFlare = 1.6 * mEnv; OPTS_HEAD.fangDrop = 2.4 * mEnv; OPTS_HEAD.rubyFlare = 1.2 * mEnv
+    OPTS_ARMS.leftReveal = mEnv
+    OPTS_ARMS.rightReveal = mEnv
+    OPTS_ARMS.spread = 0.65 * mEnv
+    OPTS_ARMS.liftY = -10 * mEnv
+    OPTS_ARMS.clawGlow = 0.75 * mEnv
+    wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
+  elseif isEnrageTrans then
+    OPTS_WING.dim = false; OPTS_WING.veinGlow = 0.90 * etFade
+    OPTS_ARMOR.dim = false; OPTS_ARMOR.heartGlow = 1.0; OPTS_ARMOR.heartPulse = 2.8 * etFade; OPTS_ARMOR.trimGlow = 0.85 * etFade
+    OPTS_HEAD.dim = false; OPTS_HEAD.headTilt = -0.10 * roarEnv; OPTS_HEAD.eyeLit = 1.0; OPTS_HEAD.eyeFlare = 1.8 * etFade; OPTS_HEAD.fangDrop = 2.6 * roarEnv; OPTS_HEAD.rubyFlare = 1.1 * etFade
+    OPTS_ARMS.leftReveal = roarEnv
+    OPTS_ARMS.rightReveal = roarEnv
+    OPTS_ARMS.spread = 0.85 * roarEnv
+    OPTS_ARMS.liftY = -6 * roarEnv
+    OPTS_ARMS.clawGlow = 0.65 * roarEnv
+    wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
   elseif isChanneling or (isWindup and (e.currentSkill == "SWARM" or e.currentSkill == "PINCER_SHOT" or e.currentSkill == "CRIMSON_CAGE" or e.currentSkill == "BLOOD_BURST")) then
     OPTS_ARMS.leftReveal = 1.0
     OPTS_ARMS.rightReveal = 1.0
@@ -2523,11 +2768,20 @@ function M.draw(e, frameCount, world)
   elseif not isMistPivot then
     drawGroundMistAndShadow(R, bob, fc, isEnraged, nil)
 
-    if isEnraged and floor(fc) % 3 == 0 then
-      local sparkX = (random() - 0.5) * 55
-      local sparkY = 32 - random() * 45 + bob
-      vg.setFillColor((random() < 0.5) and "#ff4757" or "#ffa502")
-      vg.fillRect(sparkX, sparkY, 2.5, 2.5)
+    -- Three deterministic diamond embers rising smoothly along cloak/wings in Phase 2
+    if isEnraged then
+      for k = 0, 2 do
+        local ph = (fc * 0.018 + k * 0.333) % 1.0
+        local ex = ((k - 1) * 28) + sin(fc * 0.07 + k * 2.4) * 9
+        local ey = 36 - ph * 64 + bob
+        local dr = (1 - ph * 0.55) * 2.6
+        vg.setFillColor(1, k == 1 and 192 / 255 or 59 / 255, k == 1 and 92 / 255 or 96 / 255, (1 - ph) * 0.78)
+        vg.beginPath()
+        vg.moveTo(ex, ey - dr * 1.3); vg.lineTo(ex + dr * 0.85, ey)
+        vg.lineTo(ex, ey + dr * 1.3); vg.lineTo(ex - dr * 0.85, ey)
+        vg.closePath()
+        vg.fill()
+      end
     end
   end
 
@@ -2555,6 +2809,8 @@ function M.draw(e, frameCount, world)
     wingSpan = 1.72
   elseif isWindup and e.currentSkill == "REPULSION" then
     wingSpan = 0.62
+  elseif isEnrageTrans then
+    wingSpan = baseSpan * (1.22 + 0.22 * roarEnv)
   elseif isEnraged then
     wingSpan = enragedSpan
   elseif isChanneling then
@@ -2572,6 +2828,11 @@ function M.draw(e, frameCount, world)
 
   -- Dynamic torso lean around lower pivot (0, 12)
   local lean = e.animLean or 0
+  if isMorphing and not useMistOpts then
+    lean = -0.13 * mEnv
+  elseif isEnrageTrans and not useMistOpts then
+    lean = -0.12 * etFade
+  end
   if lean ~= 0 and not isVuln then
     vg.translate(0, 12)
     vg.rotate(lean)
@@ -2601,16 +2862,11 @@ function M.draw(e, frameCount, world)
     drawSecondaryWings(wingFlap, wingSpan * secWingScale, fc)
   end
 
-  -- Crimson electric arcs during slow-motion wing sprouting
-  if pc and morph > 0.12 and morph < 0.92 then
-    local arcAlpha = sin(morph * PI) * 0.75
-    vg.setStrokeColor(1, 23 / 255, 68 / 255, arcAlpha)
-    vg.setLineWidth(2.0)
-    for side = -1, 1, 2 do
-      vg.beginPath()
-      vg.arc(side * 18, -12 + bob, 34 * morph, -0.6 * PI, 0.2 * PI, false, 16)
-      vg.stroke()
-    end
+  -- Arterial metamorphosis & wing-sprouting FX during morph / ENRAGE_TRANSITION
+  if isMorphing then
+    drawEnrageMorphFx(bob, fc, mEnv, morph)
+  elseif isEnrageTrans then
+    drawEnrageMorphFx(bob, fc, etFade, etp)
   end
 
   -- Primary bat wings

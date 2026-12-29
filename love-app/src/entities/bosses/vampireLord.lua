@@ -221,6 +221,8 @@ function M.init(e, _world)
   e.mistSpeedFrac = 0
   e.mistBrakeBurstTimer = 0
   e.mistParticleAcc = 0
+  e.enrageTransitionDuration = 55
+  e.enrageTransitionProgress = 0
 end
 
 local function spawnFlankPincerVolley(world, e, aim, dmg, count)
@@ -475,6 +477,8 @@ local function syncIntroEndPoseToChase(e, fc)
   e.mistSpeedFrac = 0
   e.mistBrakeBurstTimer = 0
   e.mistParticleAcc = 0
+  e.enrageTransitionDuration = 55
+  e.enrageTransitionProgress = 0
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
@@ -589,6 +593,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif e.actionState == "CHANNELING_SPIRAL" then
     targetLean = -0.08
     targetSpread = 0.90
+  elseif e.actionState == "ENRAGE_TRANSITION" then
+    local etp = e.enrageTransitionProgress or 0
+    targetLean = -0.14 * (1 - etp)
+    targetSpread = 0.85 * sin(clamp01(etp / 0.78) * PI)
   end
   e.animLean = (e.animLean or 0) + (targetLean - (e.animLean or 0)) * min(1, 0.16 * dt60)
   e.armSpread = (e.armSpread or 0) + (targetSpread - (e.armSpread or 0)) * min(1, 0.18 * dt60)
@@ -637,6 +645,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.speed = M.CONFIG.speed * 1.28
     e.actionState = "ENRAGE_TRANSITION"
     e.actionTimer = 55
+    e.enrageTransitionDuration = 55
+    e.enrageTransitionProgress = 0
     e.mistState = "IDLE"
     e.mistWindupProgress = 0
     e.mistDashProgress = 0
@@ -906,8 +916,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   elseif st == "ENRAGE_TRANSITION" then
     e.actionTimer = e.actionTimer - dt60
+    e.enrageTransitionProgress = clamp01(1 - max(0, e.actionTimer) / max(1, e.enrageTransitionDuration or 55))
     if cam and cam.triggerShake then cam.triggerShake(2.2) end
     if e.actionTimer <= 0 then
+      e.enrageTransitionProgress = 0
       e.actionState = "CHASE"
       e.skillCooldown = 25
     end
