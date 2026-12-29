@@ -92,6 +92,7 @@ local OPTS_SCYTHE = {
   progress = 0, alpha = 1.0, rotOffset = 0, scaleMult = 1.0,
   gripX = nil, gripY = nil, drawGripFingers = false, gripAlpha = 1.0,
   isEnraged = false, dim = false, isCleaving = false, isFollowThrough = false,
+  contrastRim = false,
 }
 
 local G_CROWN_SPIKE_NORMAL = makeLinDesc(vg.compileStops({
@@ -2368,6 +2369,7 @@ local function drawBloodScythe(e, bob, _fc, opts)
   local isEnraged = (opts and opts.isEnraged ~= nil) and opts.isEnraged or (e and e.isEnraged or false)
   local dim = (opts and opts.dim ~= nil) and opts.dim or false
   local isFollowThrough = (opts and opts.isFollowThrough == true)
+  local contrastRim = (opts and opts.contrastRim == true)
   local gripX = (opts and opts.gripX ~= nil) and opts.gripX or 44
   local gripY = (opts and opts.gripY ~= nil) and opts.gripY or (2 + bob)
 
@@ -2398,6 +2400,39 @@ local function drawBloodScythe(e, bob, _fc, opts)
 
   vg.push()
   vg.scale(scytheScale, scytheScale)
+
+  -- Optional obsidian contrast silhouette rim (intro readability over crimson wings & dark stone; zero triangulation)
+  if contrastRim then
+    vg.setLineCap("round")
+    vg.setLineJoin("round")
+    vg.setStrokeColor(0.035, 0.0, 0.012, 0.84)
+    vg.setLineWidth(3.2)
+    vg.beginPath()
+    vg.moveTo(-2.6, -62)
+    vg.lineTo(2.6, -62)
+    vg.lineTo(1.7, 44)
+    vg.lineTo(-1.7, 44)
+    vg.closePath()
+    vg.stroke()
+
+    vg.setLineWidth(4.6)
+    vg.beginPath()
+    vg.moveTo(2, -67)
+    vg.lineTo(18, -73)
+    vg.lineTo(36, -73)
+    vg.lineTo(53, -64)
+    vg.lineTo(67, -45)
+    vg.lineTo(76, -14)
+    vg.lineTo(58, -39)
+    vg.lineTo(45, -53)
+    vg.lineTo(31, -59)
+    vg.lineTo(17, -58)
+    vg.lineTo(5, -54)
+    vg.closePath()
+    vg.stroke()
+    vg.setLineCap("butt")
+    vg.setLineJoin("miter")
+  end
 
   -- 1. Tapered obsidian shaft centered cleanly on x = 0 (passes directly through the fist)
   vg.setFillColor("#120206")

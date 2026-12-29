@@ -3291,6 +3291,7 @@ local function runUnitAssertions()
         assert(b3.titleTimer == 0, "Boss 1 180f title banner must end exactly on frame 360, got " .. tostring(b3.titleTimer))
         assert(beatP.wings >= 0.599 and beatP.wings <= 0.606, "Boss 1 wings beat must fire at p=0.60, got " .. tostring(beatP.wings))
         assert(beatP.scythe >= 0.689 and beatP.scythe <= 0.696, "Boss 1 scythe beat must fire at p=0.69, got " .. tostring(beatP.scythe))
+        assert(b3.introBeatScytheSlash == true, "Boss 1 scythe slash sub-beat must fire during Act 4b")
         assert(beatP.roar >= 0.849 and beatP.roar <= 0.856, "Boss 1 roar beat must fire at p=0.85, got " .. tostring(beatP.roar))
         assert(beatP.pools >= 0.909 and beatP.pools <= 0.916, "Boss 1 blood pools beat must fire at p=0.91, got " .. tostring(beatP.pools))
 
@@ -3519,6 +3520,61 @@ local function runUnitAssertions()
         if prevJit2 and jit and jit.on then jit.on() end
         vg.reset()
         if not f2Ok then error(f2Err) end
+
+        -- Fase 3 (Coração Lub-Dub & Foice de Sangue): Zero-GC & zero-triangulate verification
+        local f3Ctx = { bob = 0, riseY = -5 }
+        local f3ScytheOpts = {
+          progress = 0.48, alpha = 1.0, rotOffset = -0.17, scaleMult = 1.14,
+          gripX = 52, gripY = -10, drawGripFingers = true, gripAlpha = 1.0,
+          isEnraged = false, dim = false, isCleaving = true, isFollowThrough = false,
+          contrastRim = true,
+        }
+        local function runF3Step(idx)
+          local u = ((idx - 1) % 60) / 59
+          local fc3 = 90 + idx
+          local a3 = math.sin(u * math.pi)
+          f3ScytheOpts.progress = 0.18 + 0.72 * u
+          f3ScytheOpts.rotOffset = -0.60 + 1.02 * u
+          p2Parts.drawCocoonFrontWrap(0, fc3, 0.60, 0.15)
+          p2Parts.drawBloodScythe(nil, 0, fc3, f3ScytheOpts)
+          b1I.drawHeartPulseRing(f3Ctx, u)
+          b1I.drawScytheFlourishArc(f3Ctx, u, a3, fc3)
+        end
+        for i = 1, 16 do
+          runF3Step(i)
+        end
+        local origTri3 = love.math.triangulate
+        local prevJit3 = jit and jit.status and jit.status()
+        local triCalls3 = 0
+        local function triHook3(...)
+          triCalls3 = triCalls3 + 1
+          return origTri3(...)
+        end
+        local f3Ok, f3Err = pcall(function()
+          vg.reset(); vg.setAlpha(0.75)
+          love.math.triangulate = triHook3
+          if jit and jit.off then jit.off(); jit.flush() end
+          collectgarbage("collect")
+          collectgarbage("collect")
+          collectgarbage("stop")
+          local memBefore3 = collectgarbage("count")
+          for i = 1, 120 do
+            runF3Step(20 + i)
+          end
+          local deltaKb3 = collectgarbage("count") - memBefore3
+          collectgarbage("restart")
+          love.math.triangulate = origTri3
+          if prevJit3 and jit and jit.on then jit.on() end
+          print(string.format("[UNIT BOSS1 INTRO FASE3 ZERO-GC] 120f delta=%.2fKB tri=%d", deltaKb3, triCalls3))
+          assert(triCalls3 == 0, string.format("Boss 1 Intro Fase 3 triggered love.math.triangulate %d times", triCalls3))
+          assert(deltaKb3 <= 0.5, string.format("Boss 1 Intro Fase 3 exceeded 0.5KB: %.2fKB", deltaKb3))
+          assert(math.abs(vg.getAlpha() - 0.75) < 1e-4, "vg alpha leaked during Boss 1 Intro Fase 3 zero-GC loop")
+        end)
+        collectgarbage("restart")
+        love.math.triangulate = origTri3
+        if prevJit3 and jit and jit.on then jit.on() end
+        vg.reset()
+        if not f3Ok then error(f3Err) end
       end)
 
       environment.clearBloodSplats()

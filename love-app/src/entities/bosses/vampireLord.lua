@@ -189,6 +189,7 @@ function M.init(e, _world)
   e.introBeatTitle = false
   e.introBeatWings = false
   e.introBeatScythe = false
+  e.introBeatScytheSlash = false
   e.introBeatRoar = false
   e.introBeatBloodPools = false
   e.fxAcc = 0
@@ -933,6 +934,19 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         combat.addHitParticles(world, sxScythe, ey, "#ffd6de", 5)
       end
       emitIntroLightFlash(sxScythe, ey, 165, 1.00, 0.24, 0.40, 0.66, 16)
+    end
+
+    -- Sub-beat 8b (0.722): Ápice do floreio/corte da Foice de Sangue (sem alterar os 10 beats/SFX principais)
+    if p >= 0.722 and not e.introBeatScytheSlash then
+      e.introBeatScytheSlash = true
+      local side = (e.facing == -1) and -1 or 1
+      if cam and cam.triggerShake then cam.triggerShake(7.8) end
+      if hasParticles then
+        combat.addHitParticles(world, ex + side * 64, ey - 10, "#ff1744", 12)
+        combat.addHitParticles(world, ex + side * 64, ey - 10, "#f1c40f", 5)
+        combat.addHitParticles(world, ex + side * 64, ey - 10, "#ffd6de", 4)
+      end
+      emitIntroLightFlash(ex + side * 56, ey - 12, 185, 1.00, 0.22, 0.34, 0.72, 14)
     end
 
     -- Beat 9 (0.85): Rugido predatório, onda isométrica e dispersão dos 18 morcegos
