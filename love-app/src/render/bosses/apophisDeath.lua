@@ -8,6 +8,7 @@
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
 local mats = require("src.render.bosses.apophisMaterials")
+local theme = require("src.ui.theme")
 
 local M = {}
 
@@ -780,6 +781,455 @@ function M.drawWorldFront(e, segs, dp, m, fc)
   drawImpactPlumesAndChunks(anchorX, anchorY, dp, isP2, detail)
   drawPulverizationStreams(segs, dp, isP2, fc, detail)
   drawAshCleftEmbers(anchorX, anchorY, dp, fc, detail)
+end
+
+-- ============================================================================
+-- Screen-Space 3-Layer Haboob Sandstorm -> Volcanic Ash & Skip Hint (Phase 3)
+-- ============================================================================
+local floor = math.floor
+local COLS = mats.COLS
+local lerpColor = mats.lerpColor
+local TMP_COL_A = { 0, 0, 0, 1 }
+local TMP_COL_B = { 0, 0, 0, 1 }
+local SKIP_HIT_RECT = { x = 0, y = 0, w = 0, h = 0, active = false }
+
+-- 14 volumetric parallax cloud banks sweeping along WIND_ANG (-0.22 rad)
+local STORM_CLOUDS = {
+  { u = 0.08, v = 0.14, rx = 0.42, ry = 0.28, speed = 0.0062, phase = 0.04, layer = 1, alpha = 0.78 },
+  { u = 0.34, v = 0.08, rx = 0.48, ry = 0.32, speed = 0.0054, phase = 0.28, layer = 1, alpha = 0.84 },
+  { u = 0.68, v = 0.18, rx = 0.46, ry = 0.30, speed = 0.0058, phase = 0.56, layer = 1, alpha = 0.80 },
+  { u = 0.94, v = 0.34, rx = 0.44, ry = 0.30, speed = 0.0066, phase = 0.82, layer = 1, alpha = 0.76 },
+  { u = 0.16, v = 0.54, rx = 0.50, ry = 0.34, speed = 0.0056, phase = 0.18, layer = 1, alpha = 0.82 },
+  { u = 0.54, v = 0.62, rx = 0.52, ry = 0.35, speed = 0.0052, phase = 0.44, layer = 1, alpha = 0.86 },
+  { u = 0.86, v = 0.78, rx = 0.46, ry = 0.32, speed = 0.0060, phase = 0.71, layer = 1, alpha = 0.82 },
+  { u = 0.22, v = 0.86, rx = 0.48, ry = 0.32, speed = 0.0057, phase = 0.91, layer = 1, alpha = 0.78 },
+  { u = 0.10, v = 0.30, rx = 0.36, ry = 0.22, speed = 0.0098, phase = 0.12, layer = 2, alpha = 0.68 },
+  { u = 0.42, v = 0.26, rx = 0.38, ry = 0.24, speed = 0.0108, phase = 0.39, layer = 2, alpha = 0.72 },
+  { u = 0.76, v = 0.44, rx = 0.40, ry = 0.24, speed = 0.0102, phase = 0.63, layer = 2, alpha = 0.70 },
+  { u = 0.30, v = 0.70, rx = 0.42, ry = 0.26, speed = 0.0094, phase = 0.84, layer = 2, alpha = 0.68 },
+  { u = 0.64, v = 0.88, rx = 0.38, ry = 0.24, speed = 0.0112, phase = 0.24, layer = 2, alpha = 0.66 },
+  { u = 0.92, v = 0.12, rx = 0.36, ry = 0.22, speed = 0.0104, phase = 0.51, layer = 2, alpha = 0.64 },
+}
+
+-- 12 sinuous mid-layer wind ribbons
+local STORM_RIBBONS = {
+  { u = 0.12, v = 0.12, len = 240, w = 3.2, amp = 16, speed = 0.016, phase = 0.05, lit = true  },
+  { u = 0.56, v = 0.18, len = 280, w = 4.0, amp = 20, speed = 0.014, phase = 0.32, lit = false },
+  { u = 0.30, v = 0.30, len = 210, w = 2.6, amp = 14, speed = 0.019, phase = 0.61, lit = true  },
+  { u = 0.78, v = 0.36, len = 290, w = 4.2, amp = 22, speed = 0.015, phase = 0.84, lit = false },
+  { u = 0.18, v = 0.48, len = 260, w = 3.6, amp = 18, speed = 0.017, phase = 0.19, lit = true  },
+  { u = 0.64, v = 0.54, len = 230, w = 3.0, amp = 15, speed = 0.020, phase = 0.47, lit = true  },
+  { u = 0.40, v = 0.66, len = 300, w = 4.4, amp = 24, speed = 0.013, phase = 0.73, lit = false },
+  { u = 0.84, v = 0.72, len = 220, w = 2.8, amp = 13, speed = 0.018, phase = 0.09, lit = true  },
+  { u = 0.24, v = 0.82, len = 270, w = 3.8, amp = 19, speed = 0.015, phase = 0.38, lit = false },
+  { u = 0.52, v = 0.90, len = 240, w = 3.2, amp = 16, speed = 0.017, phase = 0.67, lit = true  },
+  { u = 0.06, v = 0.62, len = 210, w = 2.5, amp = 12, speed = 0.021, phase = 0.52, lit = true  },
+  { u = 0.90, v = 0.24, len = 250, w = 3.4, amp = 17, speed = 0.016, phase = 0.93, lit = false },
+}
+
+-- 10 spinning pebbles & chips whipping diagonally across the storm
+local STORM_PEBBLES = {
+  { u = 0.08, v = 0.20, sz = 4.8, speed = 0.022, rotSpd = 0.16, phase = 0.04 },
+  { u = 0.36, v = 0.14, sz = 3.6, speed = 0.026, rotSpd = -0.22, phase = 0.29 },
+  { u = 0.62, v = 0.32, sz = 5.6, speed = 0.020, rotSpd = 0.14, phase = 0.54 },
+  { u = 0.88, v = 0.26, sz = 4.0, speed = 0.024, rotSpd = -0.18, phase = 0.78 },
+  { u = 0.20, v = 0.58, sz = 5.2, speed = 0.021, rotSpd = 0.19, phase = 0.16 },
+  { u = 0.48, v = 0.48, sz = 3.8, speed = 0.027, rotSpd = -0.24, phase = 0.42 },
+  { u = 0.74, v = 0.68, sz = 6.0, speed = 0.019, rotSpd = 0.12, phase = 0.69 },
+  { u = 0.14, v = 0.80, sz = 4.4, speed = 0.023, rotSpd = -0.17, phase = 0.89 },
+  { u = 0.58, v = 0.84, sz = 3.4, speed = 0.028, rotSpd = 0.25, phase = 0.34 },
+  { u = 0.92, v = 0.54, sz = 4.6, speed = 0.022, rotSpd = -0.20, phase = 0.61 },
+}
+
+-- 16 high-speed foreground streaks & close sand grains
+local STORM_FG_STREAKS = {
+  { u = 0.05, v = 0.10, len = 110, w = 2.0, speed = 0.032, phase = 0.02, isGrain = false },
+  { u = 0.28, v = 0.18, len =  78, w = 1.6, speed = 0.038, phase = 0.19, isGrain = true  },
+  { u = 0.54, v = 0.08, len = 135, w = 2.4, speed = 0.030, phase = 0.37, isGrain = false },
+  { u = 0.82, v = 0.22, len =  92, w = 1.8, speed = 0.036, phase = 0.53, isGrain = true  },
+  { u = 0.16, v = 0.38, len = 148, w = 2.6, speed = 0.029, phase = 0.69, isGrain = false },
+  { u = 0.44, v = 0.32, len =  84, w = 1.6, speed = 0.041, phase = 0.84, isGrain = true  },
+  { u = 0.72, v = 0.44, len = 122, w = 2.2, speed = 0.033, phase = 0.11, isGrain = false },
+  { u = 0.94, v = 0.50, len =  96, w = 1.9, speed = 0.035, phase = 0.28, isGrain = true  },
+  { u = 0.08, v = 0.60, len = 130, w = 2.3, speed = 0.031, phase = 0.46, isGrain = false },
+  { u = 0.34, v = 0.66, len =  88, w = 1.7, speed = 0.039, phase = 0.62, isGrain = true  },
+  { u = 0.62, v = 0.62, len = 152, w = 2.6, speed = 0.028, phase = 0.78, isGrain = false },
+  { u = 0.88, v = 0.74, len =  80, w = 1.5, speed = 0.042, phase = 0.94, isGrain = true  },
+  { u = 0.22, v = 0.86, len = 118, w = 2.1, speed = 0.034, phase = 0.24, isGrain = false },
+  { u = 0.50, v = 0.82, len =  98, w = 1.8, speed = 0.037, phase = 0.49, isGrain = true  },
+  { u = 0.76, v = 0.90, len = 138, w = 2.4, speed = 0.030, phase = 0.73, isGrain = false },
+  { u = 0.38, v = 0.52, len = 104, w = 2.0, speed = 0.035, phase = 0.57, isGrain = true  },
+}
+
+-- 18 incandescent embers & ash flakes awakening as ashBlend rises
+local STORM_ASH_EMBERS = {
+  { u = 0.06, v = 0.78, sz = 2.4, speed = 0.011, phase = 0.03, sway = 14, isAsh = false },
+  { u = 0.14, v = 0.24, sz = 2.8, speed = 0.008, phase = 0.18, sway = 18, isAsh = true  },
+  { u = 0.22, v = 0.64, sz = 2.0, speed = 0.013, phase = 0.31, sway = 12, isAsh = false },
+  { u = 0.30, v = 0.42, sz = 2.6, speed = 0.009, phase = 0.46, sway = 16, isAsh = true  },
+  { u = 0.38, v = 0.88, sz = 2.8, speed = 0.012, phase = 0.59, sway = 15, isAsh = false },
+  { u = 0.46, v = 0.16, sz = 2.2, speed = 0.007, phase = 0.74, sway = 20, isAsh = true  },
+  { u = 0.52, v = 0.72, sz = 2.5, speed = 0.014, phase = 0.86, sway = 13, isAsh = false },
+  { u = 0.60, v = 0.34, sz = 3.0, speed = 0.008, phase = 0.09, sway = 17, isAsh = true  },
+  { u = 0.68, v = 0.82, sz = 2.1, speed = 0.012, phase = 0.27, sway = 14, isAsh = false },
+  { u = 0.76, v = 0.52, sz = 2.4, speed = 0.009, phase = 0.41, sway = 19, isAsh = true  },
+  { u = 0.84, v = 0.92, sz = 2.7, speed = 0.013, phase = 0.55, sway = 12, isAsh = false },
+  { u = 0.92, v = 0.28, sz = 2.3, speed = 0.008, phase = 0.68, sway = 16, isAsh = true  },
+  { u = 0.18, v = 0.94, sz = 2.2, speed = 0.011, phase = 0.81, sway = 15, isAsh = false },
+  { u = 0.42, v = 0.58, sz = 2.9, speed = 0.010, phase = 0.93, sway = 18, isAsh = true  },
+  { u = 0.64, v = 0.12, sz = 2.0, speed = 0.013, phase = 0.15, sway = 11, isAsh = false },
+  { u = 0.78, v = 0.76, sz = 2.6, speed = 0.012, phase = 0.37, sway = 14, isAsh = false },
+  { u = 0.26, v = 0.46, sz = 2.3, speed = 0.009, phase = 0.62, sway = 17, isAsh = true  },
+  { u = 0.88, v = 0.62, sz = 2.8, speed = 0.014, phase = 0.77, sway = 13, isAsh = false },
+}
+
+local BOLT_JITTER = { 0.0, 0.24, -0.34, 0.42, -0.26, 0.30, -0.18, 0.12, 0.0 }
+local function drawStaticBoltPath(x0, y0, x1, y1, jitterAmp, outerCol, coreCol, alpha, widthMul)
+  local dx, dy = x1 - x0, y1 - y0
+  local len = max(1, sqrt(dx * dx + dy * dy))
+  local nx, ny = -dy / len, dx / len
+  local segs = 8
+
+  vg.beginPath()
+  for k = 0, segs do
+    local u = k / segs
+    local j = BOLT_JITTER[k + 1] or 0
+    local px = x0 + dx * u + nx * (j * jitterAmp)
+    local py = y0 + dy * u + ny * (j * jitterAmp)
+    if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+  end
+  vg.setStrokeColor(outerCol, alpha * 0.22)
+  vg.setLineWidth(12.0 * widthMul)
+  vg.stroke()
+  vg.setStrokeColor(outerCol, alpha * 0.56)
+  vg.setLineWidth(4.4 * widthMul)
+  vg.stroke()
+  vg.setStrokeColor(coreCol, alpha * 0.90)
+  vg.setLineWidth(1.3 * widthMul)
+  vg.stroke()
+end
+
+local function drawStaticBolt(x0, y0, x1, y1, outerCol, coreCol, alpha, widthMul)
+  drawStaticBoltPath(x0, y0, x1, y1, 46 * widthMul, outerCol, coreCol, alpha, widthMul)
+  -- Two delicate forked sub-branches fading out into the storm clouds
+  local dx, dy = x1 - x0, y1 - y0
+  local bx1, by1 = x0 + dx * 0.36 + 10, y0 + dy * 0.36
+  drawStaticBoltPath(bx1, by1, bx1 + 64 * widthMul, by1 + 78 * widthMul, 20 * widthMul, outerCol, coreCol, alpha * 0.55, widthMul * 0.58)
+  local bx2, by2 = x0 + dx * 0.62 - 8, y0 + dy * 0.62
+  drawStaticBoltPath(bx2, by2, bx2 - 52 * widthMul, by2 + 66 * widthMul, 18 * widthMul, outerCol, coreCol, alpha * 0.45, widthMul * 0.48)
+end
+
+function M.drawScreenStorm(world, player, cam, viewW, viewH, tFrame)
+  if not world then return end
+  local intensity, wallProg, ashBlend, lightningFrac, isP2, postFade = 0, 0, 0, 0, false, false
+  local boss = world.currentBoss
+  if boss and not boss.dead and boss.bossId == 5 and boss.actionState == "DEATH_COLLAPSE" and boss.deathStorm and boss.deathStorm.active then
+    local ds = boss.deathStorm
+    intensity = clamp01(ds.intensity or 0)
+    wallProg = clamp01(ds.wallProgress or 0)
+    ashBlend = clamp01(ds.ashBlend or 0)
+    lightningFrac = clamp01(ds.lightningFrac or 0)
+    isP2 = (boss.phase == 2 or (boss.morphProgress or 0) >= 0.5 or boss.isEnraged)
+  elseif world.boss5PostDeathStorm and (world.boss5PostDeathStorm.timer or 0) > 0 then
+    local ps = world.boss5PostDeathStorm
+    local u = clamp01((ps.timer or 0) / max(1, ps.maxTimer or 36))
+    intensity = 0.24 * u * u
+    wallProg = 1.0
+    ashBlend = 1.0
+    lightningFrac = 0
+    isP2 = not not ps.isP2
+    postFade = true
+  else
+    return
+  end
+  if intensity <= 0.008 then return end
+
+  local vw = max(1, viewW or 1280)
+  local vh = max(1, viewH or 720)
+  local fc = tFrame or 0
+  local detail = not graphicsQuality.isPerformance()
+  local minDim = min(vw, vh)
+  local maxDim = max(vw, vh)
+  local diagSpan = maxDim * 1.38
+  local sandW = 1.0 - ashBlend
+
+  -- Screen-space soft eye centered on hero so player silhouette stays readable in the gale
+  local heroSx, heroSy = vw * 0.5, vh * 0.5
+  if player and cam and cam.zoom and cam.zoom > 0 then
+    heroSx = (player.x - (cam.x or 0)) * cam.zoom
+    heroSy = (player.y - (cam.y or 0)) * cam.zoom
+  end
+  if heroSx < vw * 0.18 then heroSx = vw * 0.18 elseif heroSx > vw * 0.82 then heroSx = vw * 0.82 end
+  if heroSy < vh * 0.20 then heroSy = vh * 0.20 elseif heroSy > vh * 0.80 then heroSy = vh * 0.80 end
+
+  vg.push()
+  vg.setIdentity()
+  vg.setAlpha(1.0)
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+
+  -- Layer 1: Radial haze with soft eye centered on hero (never a flat solid fill)
+  if not postFade then
+    local hazeA = clamp01(intensity * (0.28 + 0.62 * smoothstep(clamp01((wallProg - 0.12) / 0.50))))
+    local r0 = minDim * 0.07
+    local r1 = maxDim * 0.76
+    if sandW > 0.01 then
+      vg.push()
+      vg.mulAlpha(hazeA * sandW)
+      vg.setFillGradient(setRad(GRADS.stormHazeSand, heroSx, heroSy, r0, heroSx, heroSy, r1))
+      vg.fillRect(0, 0, vw, vh)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+    if ashBlend > 0.01 then
+      vg.push()
+      vg.mulAlpha(hazeA * ashBlend)
+      vg.setFillGradient(setRad(GRADS.stormHazeAsh, heroSx, heroSy, r0, heroSx, heroSy, r1))
+      vg.fillRect(0, 0, vw, vh)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+  end
+
+  -- Layer 2: Volumetric parallax clouds (elliptically scaled radial gradient => zero hard clipped seams!)
+  local cloudCount = detail and #STORM_CLOUDS or 10
+  local cloudEllSegs = detail and 28 or 20
+  local wallEnv = postFade and 1.0 or smoothstep(clamp01(wallProg / 0.42))
+  local cloudScale = postFade and (intensity * 1.15) or (intensity * (0.38 + 0.62 * wallEnv))
+  for i = 1, cloudCount do
+    local cl = STORM_CLOUDS[i]
+    local wrapU = ((cl.u + fc * cl.speed + cl.phase) % 1.44) - 0.22
+    local frontMask = 1.0
+    if not postFade and wallProg < 0.78 then
+      local distFront = abs(wrapU - (wallProg * 1.24 - 0.12))
+      frontMask = 0.45 + 0.55 * clamp01(1.0 - distFront * 0.95)
+    end
+    local cx = wrapU * vw
+    local cy = cl.v * vh + sin(fc * 0.03 + i * 1.3) * (vh * 0.025)
+    local rx = max(8, cl.rx * maxDim * (cl.layer == 1 and 1.05 or 0.94))
+    local ry = max(8, cl.ry * minDim * (cl.layer == 1 and 1.18 or 1.06))
+    local cA = cl.alpha * cloudScale * frontMask
+    if cA > 0.015 then
+      local squashY = ry / rx
+      vg.push()
+      vg.translate(cx, cy)
+      vg.rotate(WIND_ANG)
+      vg.scale(1.0, squashY)
+      if sandW > 0.02 then
+        vg.push()
+        vg.mulAlpha(cA * sandW)
+        vg.setFillGradient(setRad(GRADS.stormCloudSand, 0, 0, rx * 0.06, 0, 0, rx))
+        vg.fillCircle(0, 0, rx, cloudEllSegs)
+        vg.setFillGradient(nil)
+        vg.pop()
+      end
+      if ashBlend > 0.02 then
+        vg.push()
+        vg.mulAlpha(cA * ashBlend)
+        vg.setFillGradient(setRad(GRADS.stormCloudAsh, 0, 0, rx * 0.06, 0, 0, rx))
+        vg.fillCircle(0, 0, rx, cloudEllSegs)
+        vg.setFillGradient(nil)
+        vg.pop()
+      end
+      vg.pop()
+    end
+  end
+
+  -- Dry static lightning flashes & jagged atmospheric arcs inside Act 3 peak
+  if lightningFrac > 0.01 then
+    local lA = lightningFrac * lightningFrac
+    local lGrad = isP2 and GRADS.stormLightningF2 or GRADS.stormLightningF1
+    local lOuter = isP2 and P2.emeraldBright or PSTAG.crack
+    local lCore = isP2 and P2.emeraldCore or PSTAG.crackCore
+    local flashX = vw * 0.58
+    local flashY = vh * 0.22
+    vg.push()
+    vg.mulAlpha(lA * 0.85)
+    vg.setFillGradient(setRad(lGrad, flashX, flashY, 12, flashX, flashY, maxDim * 0.52))
+    vg.fillRect(0, 0, vw, vh)
+    vg.setFillGradient(nil)
+    vg.pop()
+    drawStaticBolt(vw * 0.66, -12, vw * 0.44, vh * 0.48, lOuter, lCore, lA * 0.90, 1.0)
+    if detail then
+      drawStaticBolt(vw * 0.28, -10, vw * 0.16, vh * 0.36, lOuter, lCore, lA * 0.68, 0.72)
+    end
+  end
+
+  -- Mid-layer smooth sinuous wind wisps (soft double-pass, zero harsh zigzag wires)
+  lerpColor(TMP_COL_A, COLS.stormRibbonSandLit, COLS.stormRibbonAshLit, ashBlend)
+  lerpColor(TMP_COL_B, COLS.stormRibbonSandMid, COLS.stormRibbonAshMid, ashBlend)
+  local ribStep = detail and 1 or 2
+  local ribScale = min(1.0, intensity * (postFade and 1.25 or 0.95))
+  for i = 1, #STORM_RIBBONS, ribStep do
+    local rb = STORM_RIBBONS[i]
+    local prog = (rb.u + fc * rb.speed + rb.phase) % 1
+    local cx = (prog * 1.44 - 0.22) * vw
+    local cy = rb.v * vh + WY * ((prog - 0.5) * 140)
+    local halfL = rb.len * 0.58 * (vw < vh and 0.65 or 1.0)
+    local phase0 = fc * 0.065 + rb.phase * TAU
+    local col = rb.lit and TMP_COL_A or TMP_COL_B
+    local rA = ribScale * (rb.lit and 0.22 or 0.16)
+    if rA > 0.012 then
+      vg.beginPath()
+      for k = 0, 6 do
+        local u = k / 6
+        local off = lerp(-halfL, halfL, u)
+        local wv = sin(phase0 + u * TAU * 0.85) * rb.amp * (0.45 + 0.55 * sin(u * PI))
+        local px = cx + WX * off + WNX * wv
+        local py = cy + WY * off + WNY * wv
+        if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+      end
+      vg.setStrokeColor(col[1], col[2], col[3], rA * 0.42)
+      vg.setLineWidth(rb.w * 2.2 * (0.7 + 0.3 * intensity))
+      vg.stroke()
+      vg.setStrokeColor(col[1], col[2], col[3], rA)
+      vg.setLineWidth(rb.w * 0.58 * (0.7 + 0.3 * intensity))
+      vg.stroke()
+    end
+  end
+
+  -- Spinning wind-borne pebbles (convex quads, zero-GC color blend)
+  if not postFade and intensity > 0.14 then
+    lerpColor(TMP_COL_A, COLS.stormPebbleSand, COLS.stormPebbleAsh, ashBlend)
+    local pebStep = detail and 1 or 2
+    local pA = clamp01((intensity - 0.14) / 0.50) * 0.80
+    for i = 1, #STORM_PEBBLES, pebStep do
+      local pb = STORM_PEBBLES[i]
+      local prog = (pb.u + fc * pb.speed + pb.phase) % 1
+      local px = (prog * 1.36 - 0.18) * vw
+      local py = pb.v * vh + WY * ((prog - 0.5) * 180)
+      local sz = pb.sz * (0.85 + 0.30 * intensity)
+      vg.push()
+      vg.translate(px, py)
+      vg.rotate(fc * pb.rotSpd + pb.phase * TAU)
+      vg.setFillColor(TMP_COL_A[1], TMP_COL_A[2], TMP_COL_A[3], pA)
+      QUAD[1], QUAD[2] = -sz * 0.65, -sz * 0.42
+      QUAD[3], QUAD[4] =  sz * 0.58, -sz * 0.52
+      QUAD[5], QUAD[6] =  sz * 0.72,  sz * 0.38
+      QUAD[7], QUAD[8] = -sz * 0.48,  sz * 0.54
+      tracePolyN(QUAD, 8)
+      vg.fill()
+      vg.pop()
+    end
+  end
+
+  -- Layer 3: Delicate high-speed foreground motion-blur streaks & close sand grains
+  lerpColor(TMP_COL_B, COLS.stormRibbonSandLit, COLS.stormRibbonAshLit, ashBlend)
+  local fgStep = detail and 1 or 2
+  for i = 1, #STORM_FG_STREAKS, fgStep do
+    local fg = STORM_FG_STREAKS[i]
+    local prog = (fg.u + fc * fg.speed + fg.phase) % 1
+    local sx = (prog * 1.38 - 0.19) * vw
+    local sy = fg.v * vh + WY * ((prog - 0.5) * diagSpan * 0.18)
+    if fg.isGrain then
+      vg.setFillColor(TMP_COL_B[1], TMP_COL_B[2], TMP_COL_B[3], intensity * 0.34)
+      vg.fillCircle(sx, sy, fg.w * (0.95 + 0.30 * intensity), 6)
+    else
+      local hl = fg.len * 0.52 * (vw < vh and 0.68 or 1.0)
+      vg.setStrokeColor(TMP_COL_B[1], TMP_COL_B[2], TMP_COL_B[3], intensity * 0.19)
+      vg.setLineWidth(max(0.9, fg.w * 0.62))
+      vg.beginPath()
+      vg.moveTo(sx - WX * hl, sy - WY * hl)
+      vg.lineTo(sx + WX * hl, sy + WY * hl)
+      vg.stroke()
+    end
+  end
+
+  -- Incandescent embers & volcanic ash flakes awakening during the sand->ash turn & post-fade
+  local emberVis = postFade and clamp01(intensity / 0.22) or clamp01((ashBlend - 0.15) / 0.60)
+  if emberVis > 0.02 then
+    local emStep = detail and 1 or 2
+    local emEnv = emberVis * (postFade and 0.90 or min(1.0, intensity * 1.15))
+    for i = 1, #STORM_ASH_EMBERS, emStep do
+      local em = STORM_ASH_EMBERS[i]
+      local prog = (em.phase + fc * em.speed) % 1
+      local px = ((em.u + prog * 0.72) % 1.16 - 0.08) * vw
+      local py = ((em.v - prog * 0.65) % 1.16 - 0.08) * vh + sin(prog * TAU + i) * em.sway
+      local pulse = 0.72 + 0.28 * sin(fc * 0.18 + i * 1.9)
+      if em.isAsh then
+        vg.setFillColor(PDEATH.ashLit, emEnv * 0.64 * pulse)
+        vg.fillEllipse(px, py, em.sz * 1.35, em.sz * 0.68, WIND_ANG + prog * 2.2, 6)
+      else
+        if detail then
+          vg.setFillColor(PDEATH.emberDeep, emEnv * 0.34 * pulse)
+          vg.fillCircle(px, py, em.sz * 2.55, 8)
+        end
+        vg.setFillColor(PDEATH.emberMid, emEnv * 0.92 * pulse)
+        vg.fillCircle(px, py, em.sz * 1.15, 6)
+        if detail then
+          vg.setFillColor(PDEATH.emberHot, emEnv * 0.96 * pulse)
+          vg.fillCircle(px, py, em.sz * 0.55, 5)
+        end
+      end
+    end
+  end
+
+  vg.setFillGradient(nil)
+  vg.pop()
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
+function M.clearSkipHint()
+  SKIP_HIT_RECT.active = false
+end
+
+function M.isPointInSkipHint(x, y)
+  if not SKIP_HIT_RECT.active or x == nil or y == nil then return false end
+  return x >= SKIP_HIT_RECT.x and x <= SKIP_HIT_RECT.x + SKIP_HIT_RECT.w
+    and y >= SKIP_HIT_RECT.y and y <= SKIP_HIT_RECT.y + SKIP_HIT_RECT.h
+end
+
+function M.drawSkipHint(boss, cam, viewW, viewH, _fonts, i18n, tFrame, isTouch, canSkip)
+  SKIP_HIT_RECT.active = false
+  if not canSkip or not boss or boss.bossId ~= 5 or boss.actionState ~= "DEATH_COLLAPSE" or boss.deathSkipping then
+    return nil
+  end
+  local maxT = max(1, boss.deathMaxTimer or 390)
+  local elapsed = max(0, maxT - (boss.deathTimer or 0))
+  local p = clamp01(boss.deathProgress or (elapsed / maxT))
+  if elapsed < 90 or p >= 0.90 then return nil end
+
+  local vw = max(1, viewW or 1280)
+  local vh = max(1, viewH or 720)
+  local lb = (cam and cam.cinematic and cam.cinematic.letterboxProgress) or 0
+  local barH = floor(vh * 0.11 * lb)
+  if barH < 24 then return nil end
+
+  local fadeIn = smoothstep(clamp01((elapsed - 90) / 18))
+  local fadeOut = 1.0 - smoothstep(clamp01((p - 0.85) / 0.05))
+  local pulse = 0.74 + 0.18 * sin((tFrame or 0) * 0.07)
+  local alpha = fadeIn * fadeOut * pulse
+  if alpha <= 0.02 then return nil end
+
+  local labelKey = isTouch and "match.bossIntro.skipTouch" or "match.bossIntro.skipDesktop"
+  local label = (i18n and i18n.t) and i18n.t(labelKey) or (isTouch and "TOCAR PARA PULAR" or "[ESPAÇO] PULAR")
+  local font = theme.font("cinzel", isTouch and 11 or 11.5, 700)
+  local textW = font:getWidth(label)
+  local pillH = min(barH - 10, isTouch and 30 or 28)
+  local pillW = textW + 26
+  local rightMargin = (vw < vh) and 14 or 22
+  local px = floor(vw - rightMargin - pillW)
+  local py = floor(vh - barH * 0.5 - pillH * 0.5)
+
+  local lg = love.graphics
+  local prevFont = lg.getFont()
+  lg.setColor(0.07, 0.04, 0.07, 0.78 * alpha)
+  theme.drawChamferRect("fill", px, py, pillW, pillH, 5)
+  lg.setLineWidth(1.0)
+  lg.setColor(0.85, 0.69, 0.42, 0.54 * alpha)
+  theme.drawChamferRect("line", px, py, pillW, pillH, 5)
+  lg.setFont(font)
+  lg.setColor(0.93, 0.89, 0.80, 0.94 * alpha)
+  lg.printf(label, px, py + (pillH - font:getHeight()) * 0.5, pillW, "center")
+  if prevFont then lg.setFont(prevFont) end
+  lg.setColor(1, 1, 1, 1)
+
+  SKIP_HIT_RECT.x = px - 10
+  SKIP_HIT_RECT.y = py - 10
+  SKIP_HIT_RECT.w = pillW + 20
+  SKIP_HIT_RECT.h = pillH + 20
+  SKIP_HIT_RECT.active = true
+  return SKIP_HIT_RECT
 end
 
 return M

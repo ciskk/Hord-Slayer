@@ -216,6 +216,7 @@ local function startNewMatch(heroKey, opts)
     playerMod.player.axeAngle = (playerMod.player.facing >= 0) and 0 or math.pi
   end
   world.worldProps = {}
+  world.boss5PostDeathStorm = nil
   environment.clearBloodSplats()
   groundCracks.clearGroundCraters()
   syncEnvironmentTheme(themeName, true)
@@ -6770,6 +6771,12 @@ local function stepWorldSimulation(dt60, qaAutoPick)
   if (world.freezeTimer or 0) > 0 then
     world.freezeTimer = math_max(0, world.freezeTimer - dt60)
   end
+  if world.boss5PostDeathStorm then
+    world.boss5PostDeathStorm.timer = (world.boss5PostDeathStorm.timer or 0) - dt60
+    if world.boss5PostDeathStorm.timer <= 0 then
+      world.boss5PostDeathStorm = nil
+    end
+  end
 
   local prevWave = world.waveLevel or 1
   waves.update(world, worldMod, spawner, p, dt60, audioMod, cam)
@@ -11878,6 +11885,9 @@ function love.draw()
       local bFrac = (bT > 0) and (bT / math_max(1, world.currentBoss.cataclysmBoltMax or 14)) or 0
       postfx.drawSandstormOverlay(w, h, catA, bFrac)
     end
+    if world and ((world.currentBoss and not world.currentBoss.dead and world.currentBoss.bossId == 5 and world.currentBoss.actionState == "DEATH_COLLAPSE") or world.boss5PostDeathStorm ~= nil) then
+      require("src.render.bosses.apophisDeath").drawScreenStorm(world, playerMod.player, cam, w, h, tFrame)
+    end
     postfx.drawVignette(w, h, 1.0)
     if world and world.currentBoss and not world.currentBoss.dead and world.currentBoss.bossId == 1 and world.currentBoss.actionState == "SPAWN_INTRO" then
       vampireLordIntro.drawEclipseOverlay(world.currentBoss, cam, w, h)
@@ -11900,6 +11910,12 @@ function love.draw()
       vampireLordIntro.drawSkipHint(world.currentBoss, cam, w, h, fonts, i18n, tFrame, isTouchUi, world._canSkipBoss1Intro == true or world.bossIntroSkipHintForce == true)
     else
       vampireLordIntro.clearSkipHint()
+    end
+    if world and not world.isGameOver and world.currentBoss and world.currentBoss.bossId == 5 and world.currentBoss.actionState == "DEATH_COLLAPSE" then
+      local isTouchUi = (love._os == "Android" or love._os == "iOS" or (w < h and w <= 540))
+      require("src.render.bosses.apophisDeath").drawSkipHint(world.currentBoss, cam, w, h, fonts, i18n, tFrame, isTouchUi, world._canSkipBoss5Death == true)
+    else
+      require("src.render.bosses.apophisDeath").clearSkipHint()
     end
 
     -- Keep HUD visible during death cinematic (matches orig_v1_hero_death_cinematic_1280x720.png); hide only for Boss 4/5 collapse except QA
@@ -12182,7 +12198,7 @@ function love.mousepressed(x, y, btn, istouch)
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
   if btn == 1 and canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
-  if btn == 1 and world and world._canSkipBoss5Death then
+  if btn == 1 and world and world._canSkipBoss5Death and require("src.render.bosses.apophisDeath").isPointInSkipHint(x, y) then
     bossRegistry.getBossModule(5).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
     return
   end
@@ -12234,7 +12250,7 @@ function love.touchpressed(id, x, y)
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
   if canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
-  if world and world._canSkipBoss5Death then
+  if world and world._canSkipBoss5Death and require("src.render.bosses.apophisDeath").isPointInSkipHint(x, y) then
     bossRegistry.getBossModule(5).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
     return
   end

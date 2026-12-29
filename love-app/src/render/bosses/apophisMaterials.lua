@@ -374,6 +374,12 @@ M.COLS = {
   p2SandPitWall  = { 0x22 / 255, 0x16 / 255, 0x26 / 255, 1 },
   p2SandDust     = { 0x7b / 255, 0x6c / 255, 0x5e / 255, 1 },
   p2SandCrack    = { 0x11 / 255, 0x09 / 255, 0x14 / 255, 1 },
+  stormRibbonSandLit = { 0xf0 / 255, 0xd5 / 255, 0xa0 / 255, 1 },
+  stormRibbonSandMid = { 0xc8 / 255, 0x94 / 255, 0x52 / 255, 1 },
+  stormRibbonAshLit  = { 0x9a / 255, 0x90 / 255, 0x8a / 255, 1 },
+  stormRibbonAshMid  = { 0x54 / 255, 0x4c / 255, 0x4d / 255, 1 },
+  stormPebbleSand    = { 0x6e / 255, 0x47 / 255, 0x24 / 255, 1 },
+  stormPebbleAsh     = { 0x2a / 255, 0x24 / 255, 0x28 / 255, 1 },
 }
 
 -- ============================================================================
@@ -545,6 +551,40 @@ M.GRADS = {
     { 0.00, "rgba(232, 197, 136, 0.44)" },
     { 0.50, "rgba(189, 141, 79, 0.22)" },
     { 1.00, "rgba(154, 108, 56, 0)" },
+  })),
+  stormHazeSand = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(164, 118, 62, 0.54)" },
+    { 0.38, "rgba(142, 98, 48, 0.78)" },
+    { 0.78, "rgba(88, 54, 24, 0.88)" },
+    { 1.00, "rgba(46, 26, 12, 0.92)" },
+  })),
+  stormHazeAsh = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(54, 48, 50, 0.52)" },
+    { 0.38, "rgba(40, 35, 38, 0.76)" },
+    { 0.78, "rgba(24, 20, 24, 0.88)" },
+    { 1.00, "rgba(14, 11, 15, 0.94)" },
+  })),
+  stormCloudSand = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(206, 156, 90, 0.88)" },
+    { 0.46, "rgba(154, 106, 52, 0.66)" },
+    { 0.78, "rgba(96, 62, 28, 0.26)" },
+    { 1.00, "rgba(96, 62, 28, 0)" },
+  })),
+  stormCloudAsh = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(68, 60, 62, 0.90)" },
+    { 0.46, "rgba(44, 38, 42, 0.68)" },
+    { 0.78, "rgba(26, 22, 26, 0.28)" },
+    { 1.00, "rgba(26, 22, 26, 0)" },
+  })),
+  stormLightningF1 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(255, 242, 198, 0.64)" },
+    { 0.40, "rgba(255, 194, 92, 0.30)" },
+    { 1.00, "rgba(232, 148, 48, 0)" },
+  })),
+  stormLightningF2 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(210, 255, 218, 0.64)" },
+    { 0.40, "rgba(68, 240, 92, 0.30)" },
+    { 1.00, "rgba(18, 133, 42, 0)" },
   })),
 }
 

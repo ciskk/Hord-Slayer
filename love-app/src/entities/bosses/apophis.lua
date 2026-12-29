@@ -3082,6 +3082,14 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
       end
       e.actionState = "DEAD"
       e.dead = true
+      if world then
+        local ps = world.boss5PostDeathStorm
+        if ps then
+          ps.timer = 14; ps.maxTimer = 14; ps.ashBlend = 1.0; ps.seed = e.deathSeed or 101; ps.isP2 = isP2
+        else
+          world.boss5PostDeathStorm = { timer = 14, maxTimer = 14, ashBlend = 1.0, seed = e.deathSeed or 101, isP2 = isP2 }
+        end
+      end
       M.cleanupEntities(world, e, combat)
     end
     if segs and #segs >= SEG_COUNT then
@@ -3389,6 +3397,14 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
     end
     e.actionState = "DEAD"
     e.dead = true
+    if world then
+      local ps = world.boss5PostDeathStorm
+      if ps then
+        ps.timer = 36; ps.maxTimer = 36; ps.ashBlend = 1.0; ps.seed = e.deathSeed or 101; ps.isP2 = isP2
+      else
+        world.boss5PostDeathStorm = { timer = 36, maxTimer = 36, ashBlend = 1.0, seed = e.deathSeed or 101, isP2 = isP2 }
+      end
+    end
     M.cleanupEntities(world, e, combat)
   end
   if segs and #segs >= SEG_COUNT then

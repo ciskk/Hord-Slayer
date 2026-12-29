@@ -18,6 +18,7 @@ local BIOME_CINEMATIC = {
   VAMPIRE   = { rayColor = { 0.86, 0.44, 0.64 }, rayDir = { 0.72, 0.69 }, rayStrength = 0.080, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
   DESERT    = { rayColor = { 1.00, 0.80, 0.44 }, rayDir = { 0.78, 0.62 }, rayStrength = 0.125, bloomStrength = 0.36, threshold = 0.76, knee = 0.20 },
   SANDWORM  = { rayColor = { 1.00, 0.78, 0.42 }, rayDir = { 0.82, 0.57 }, rayStrength = 0.115, bloomStrength = 0.38, threshold = 0.75, knee = 0.20 },
+  ASHLANDS  = { rayColor = { 0.96, 0.70, 0.50 }, rayDir = { 0.68, 0.73 }, rayStrength = 0.088, bloomStrength = 0.44, threshold = 0.73, knee = 0.22 },
   MONOLITH  = { rayColor = { 0.80, 0.86, 0.96 }, rayDir = { 0.60, 0.80 }, rayStrength = 0.075, bloomStrength = 0.42, threshold = 0.74, knee = 0.22 },
   HIGHLANDS = { rayColor = { 0.80, 0.90, 1.00 }, rayDir = { 0.62, 0.78 }, rayStrength = 0.105, bloomStrength = 0.38, threshold = 0.75, knee = 0.20 },
   REAPER    = { rayColor = { 0.44, 0.92, 0.96 }, rayDir = { 0.70, 0.71 }, rayStrength = 0.085, bloomStrength = 0.44, threshold = 0.72, knee = 0.22 },
@@ -128,8 +129,8 @@ function M.getActiveParams(world)
       m = max(0, min(1, m))
       if boss.actionState == "DEATH_COLLAPSE" then
         local dp = max(0, min(1, boss.deathProgress or 0))
-        if dp > 0.72 then
-          local u = min(1, (dp - 0.72) / 0.28)
+        if dp > 0.60 then
+          local u = min(1, (dp - 0.60) / 0.25)
           m = m * (1.0 - u * u * (3 - 2 * u))
         end
       end
@@ -190,6 +191,14 @@ function M.render(world, _player, cam, frameCount, postfx)
   end
   if cam and cam.matchIntro and cam.matchIntro.active then
     rayScale = rayScale * 1.15
+  end
+  local b5 = world.currentBoss
+  if b5 and not b5.dead and b5.bossId == 5 and b5.actionState == "DEATH_COLLAPSE" and b5.deathStorm and b5.deathStorm.active then
+    local ds = b5.deathStorm
+    local stInt = max(0, min(1, ds.intensity or 0))
+    local glowBoost = max(ds.lightningFrac or 0, (ds.ashBlend or 0) * 0.6)
+    rayScale = rayScale * (1.0 - 0.70 * stInt)
+    bloomScale = bloomScale * (1.0 + 0.16 * glowBoost)
   end
 
   local bw, bh
@@ -264,7 +273,7 @@ function M.runUnitTest(worldPipeline, graphicsQualityArg, postfx)
   local testC = nil
   local ok, err = pcall(function()
     assert(ready == true, "cinematicFx must be initialized and ready")
-    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "SANDWORM", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
+    local expected = { "CEMETERY", "VAMPIRE", "DESERT", "SANDWORM", "ASHLANDS", "MONOLITH", "HIGHLANDS", "REAPER", "SANCTUARY", "ABYSS" }
     for _, t in ipairs(expected) do
       local prof = BIOME_CINEMATIC[t]
       assert(prof and prof.rayColor and prof.rayDir and prof.rayStrength and prof.bloomStrength and prof.threshold and prof.knee, "Missing cinematic profile for biome " .. t)

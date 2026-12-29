@@ -390,6 +390,46 @@ function M.getBoss1DeathLightParams(boss)
   return bx, by, rad, r, g, b, intensity
 end
 
+-- Zero-GC dynamic light envelope synchronized to Boss 5's 390f 4-act DEATH_COLLAPSE & sand->ash turn
+function M.getBoss5DeathLightParams(boss)
+  local bx = (boss and (boss.deathAnchorX or boss.x)) or 0
+  local by = (boss and (boss.deathAnchorY or boss.y)) or 0
+  local isP2 = boss and (boss.phase == 2 or (boss.morphProgress or 0) >= 0.5 or boss.isEnraged) or false
+  local maxT = max(1, (boss and boss.deathMaxTimer) or 390)
+  local p = clamp01((boss and boss.deathProgress) or (1 - (((boss and boss.deathTimer) or 0) / maxT)))
+  local ds = boss and boss.deathStorm
+  local lightBoost = (ds and (ds.lightningFrac or 0) or 0) * 0.42
+
+  local baseR = isP2 and 0.28 or 1.00
+  local baseG = isP2 and 0.94 or 0.78
+  local baseB = isP2 and 0.44 or 0.36
+  local rad, r, g, b, intensity
+  if p < 0.215 then
+    local u = p / 0.215
+    rad = lerp(260, 340, u)
+    r, g, b = baseR, baseG, baseB
+    intensity = lerp(0.55, 0.92, u) * (0.88 + 0.12 * sin(p * 78))
+  elseif p < 0.477 then
+    local u = smoothstep((p - 0.215) / 0.262)
+    rad = lerp(340, 260, u)
+    r, g, b = baseR, baseG, baseB
+    intensity = lerp(0.92, 0.48, u)
+  elseif p < 0.738 then
+    local u = smoothstep((p - 0.477) / 0.261)
+    rad = lerp(260, 210, u)
+    r = lerp(baseR, 1.00, u)
+    g = lerp(baseG, 0.54, u)
+    b = lerp(baseB, 0.24, u)
+    intensity = min(1.0, lerp(0.48, 0.46, u) + lightBoost)
+  else
+    local u = smoothstep((p - 0.738) / 0.262)
+    rad = lerp(210, 155, u)
+    r, g, b = 1.00, 0.56, 0.24
+    intensity = lerp(0.46, 0.16, u)
+  end
+  return bx, by, rad, r, g, b, intensity
+end
+
 -- Zero-GC dynamic light envelope synchronized to Boss 1's MIST_DASH sequence
 function M.getBoss1MistLightParams(boss)
   local bl = BOSS_LIGHTS[1]
@@ -606,8 +646,8 @@ local function getBoss5PhaseMorph(world)
   if m <= 0.001 then return 0.0 end
   if boss.actionState == "DEATH_COLLAPSE" then
     local dp = clamp01(boss.deathProgress or 0)
-    if dp > 0.72 then
-      m = m * (1.0 - smoothstep(seg(dp, 0.72, 1.0)))
+    if dp > 0.60 then
+      m = m * (1.0 - smoothstep(seg(dp, 0.60, 0.85)))
     end
   end
   return m
@@ -800,7 +840,7 @@ local function collectLights(world, player, cam, fc)
 
   -- 2. Active Boss + Abyss Arena Core
   local boss = world.currentBoss
-  if boss and not boss.dead and ((boss.hp or 1) > 0 or (boss.bossId == 1 and boss.actionState == "DEATH_COLLAPSE")) then
+  if boss and not boss.dead and ((boss.hp or 1) > 0 or ((boss.bossId == 1 or boss.bossId == 5) and boss.actionState == "DEATH_COLLAPSE")) then
     local bid = boss.bossId or 1
     local bl = BOSS_LIGHTS[bid] or BOSS_LIGHTS[1]
     local br, bg, bb, bRad, bInt = bl[1], bl[2], bl[3], bl[4], bl[5]
@@ -888,6 +928,11 @@ local function collectLights(world, player, cam, fc)
         bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss5IntroLightParams(boss)
         pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
         if auxInt > 0.01 then pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt) end
+      elseif bSt == "DEATH_COLLAPSE" then
+        bLightX, bLightY, bRad, br, bg, bb, bInt = M.getBoss5DeathLightParams(boss)
+        if bInt > 0.005 then
+          pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
+        end
       elseif boss.isSubmerged or bSt == "SUBTERRANEAN" or bSt == "BURROW_CHASE" or bSt == "BREACH_WINDUP" or bSt == "CATACLYSM_BREACH_WINDUP" or bSt == "CATACLYSM_BURROW_REPOSITION" then
         if m > 0.25 or boss.phase == 2 or boss.isEnraged then
           pushLight(boss.x, boss.y, 175 * bp, 0.24, 0.90, 0.38, 0.38)
@@ -1407,8 +1452,20 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
     assert(math.abs(lb1 - 1.36) < 1e-3 and math.abs(ct1 - 1.11) < 1e-3, "SANDWORM F2 litBoost/contrast mismatch")
     w5.currentBoss.actionState = "DEATH_COLLAPSE"; w5.currentBoss.deathProgress = 0.59
     assert(math.abs(M.getBoss5PhaseMorph(w5) - 1.0) < 1e-3, "DEATH_COLLAPSE at 0.59 must preserve full dusk")
+    w5.currentBoss.deathProgress = 0.85
+    assert(math.abs(M.getBoss5PhaseMorph(w5) - 0.0) < 1e-3, "DEATH_COLLAPSE at 0.85 must fade dusk back to 0")
     w5.currentBoss.deathProgress = 1.0
     assert(math.abs(M.getBoss5PhaseMorph(w5) - 0.0) < 1e-3, "DEATH_COLLAPSE at 1.0 must fade dusk back to 0")
+    -- Boss 5 4-act death light params & pass verification
+    local _, _, dRad1, _, _, _, dInt1 = M.getBoss5DeathLightParams({ bossId = 5, x = 0, y = 0, deathProgress = 0.15, phase = 1 })
+    local _, _, _, dR3, dG3, _, dInt3 = M.getBoss5DeathLightParams({ bossId = 5, x = 0, y = 0, deathProgress = 0.68, phase = 2, deathStorm = { lightningFrac = 0.8 } })
+    local _, _, _, _, _, _, dInt4 = M.getBoss5DeathLightParams({ bossId = 5, x = 0, y = 0, deathProgress = 0.92, phase = 2 })
+    assert(dRad1 > 280 and dInt1 > 0.6 and dR3 > dG3 and dInt3 > dInt4 and dInt4 > 0.1, "Boss 5 death light 4-act curve invalid")
+    w5.currentBoss.hp = 0; w5.currentBoss.deathProgress = 0.62; w5.currentBoss.deathStorm = { active = true, lightningFrac = 0.5 }
+    lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+    assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for Boss 5 DEATH_COLLAPSE")
+    assert(worldPipeline.runLightingPass(w5, playerMod.player, qCam, 96) == true, "Boss 5 DEATH_COLLAPSE lighting pass must execute")
+    w5.currentBoss.hp = 46500; w5.currentBoss.deathStorm = nil
     w5.currentBoss.actionState = "CHASE"; w5.currentBoss.deathProgress = 0
 
     -- Multi-node spine light verification (segs[1], segs[6], segs[12])

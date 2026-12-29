@@ -36,8 +36,8 @@ local function getSandwormPhase2Morph(activeBoss)
   if m > 1.0 then m = 1.0 end
   if activeBoss.actionState == "DEATH_COLLAPSE" then
     local dp = activeBoss.deathProgress or 0.0
-    if dp > 0.72 then
-      local u = math_min(1.0, (dp - 0.72) / 0.28)
+    if dp > 0.60 then
+      local u = math_min(1.0, (dp - 0.60) / 0.25)
       m = m * (1.0 - u * u * (3 - 2 * u))
     end
   end
@@ -264,6 +264,10 @@ local function renderAtmosphere(theme, opacity, cam, tFrame, activeBoss)
   local sandwormP2 = sandworm and getSandwormPhase2Morph(activeBoss) or 0
   local windT = (sandwormP2 > 0.25) and math_min(1, (sandwormP2 - 0.25) / 0.75) or 0
   local sandwormWindSpeed = 1.15 + (2.1 - 1.15) * windT
+  if sandworm and activeBoss and not activeBoss.dead and activeBoss.bossId == 5 and activeBoss.actionState == "DEATH_COLLAPSE" then
+    local dInt = (activeBoss.deathStorm and activeBoss.deathStorm.intensity) or 0
+    sandwormWindSpeed = sandwormWindSpeed + 2.4 * dInt
+  end
   if sandworm then
     if lastWindFrame == nil or tFrame < lastWindFrame or (tFrame - lastWindFrame) > 60 then
       sandwormWindPhase = tFrame * sandwormWindSpeed

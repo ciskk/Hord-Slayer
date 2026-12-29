@@ -2859,9 +2859,15 @@ function M.runZeroGcUnitTest()
     local eDeath = {
       bossId = 5, x = 256, y = 128, facing = 1, segments = segsP2,
       actionState = "DEATH_COLLAPSE", deathProgress = 0.42, morphProgress = 1.0,
+      deathMaxTimer = 390, deathTimer = 226,
       deathAnchorX = 256, deathAnchorY = 128,
+      deathStorm = { active = true, intensity = 0.55, wallProgress = 0.25, ashBlend = 0.0, lightningFrac = 0.0, windAngle = -0.22, seed = 101 },
       jawOpen = 0.5, drawShadows = true,
     }
+    local deathStormWorld = { currentBoss = eDeath, boss5PostDeathStorm = nil }
+    local deathPostWorld = { currentBoss = nil, boss5PostDeathStorm = { timer = 22, maxTimer = 36, ashBlend = 1.0, seed = 101, isP2 = true } }
+    local deathStormCam = { x = -384, y = -232, zoom = 1.0, cinematic = { letterboxProgress = 1.0 } }
+    local deathStormPlayer = { x = 140, y = 128 }
     local spCol = { 0.85, 0.66, 0.34 }
     local mockPlayer = { x = segsLeap[6].sx, y = segsLeap[6].sy, radius = 14 }
     assert(M.getSortY(eSub, mockPlayer) == -1e9, "submerged Apophis must sort at -1e9")
@@ -3078,6 +3084,28 @@ function M.runZeroGcUnitTest()
     end
     eDeath.hitFlash = prevDeathHit
     eDeath.deathProgress = prevDeathProg
+    -- Phase 3: smoke check screen-space 3-layer storm & skip hint (zero triangulation)
+    local dsStates = {
+      { dp = 0.14, int = 0.18, wp = 0.00, ash = 0.00, lf = 0.00 },
+      { dp = 0.40, int = 0.56, wp = 0.18, ash = 0.00, lf = 0.00 },
+      { dp = 0.63, int = 0.96, wp = 0.64, ash = 0.65, lf = 0.85 },
+      { dp = 0.86, int = 0.42, wp = 0.94, ash = 1.00, lf = 0.00 },
+    }
+    for si = 1, #dsStates do
+      local st = dsStates[si]
+      eDeath.deathProgress = st.dp
+      eDeath.deathTimer = 390 * (1.0 - st.dp)
+      eDeath.deathStorm.intensity = st.int
+      eDeath.deathStorm.wallProgress = st.wp
+      eDeath.deathStorm.ashBlend = st.ash
+      eDeath.deathStorm.lightningFrac = st.lf
+      apophisDeath.drawScreenStorm(deathStormWorld, deathStormPlayer, deathStormCam, 512, 256, 45)
+      apophisDeath.drawSkipHint(eDeath, deathStormCam, 512, 256, nil, nil, 45, false, true)
+    end
+    apophisDeath.drawScreenStorm(deathPostWorld, deathStormPlayer, deathStormCam, 512, 256, 45)
+    apophisDeath.clearSkipHint()
+    eDeath.deathProgress = prevDeathProg
+    eDeath.deathTimer = 390 * (1.0 - prevDeathProg)
     -- Phase 06: smoke check SAND_LEAP_LAND organic telegraph (F1 p=0.45 & F2 p=0.85, zero triangulation)
     local hazRen = require("src.render.hazardsRenderer")
     local leapTelWorld = {
@@ -3183,7 +3211,14 @@ function M.runZeroGcUnitTest()
         M.draw(eP2, f, nil)
         eP2.coilTension = 0.0
         eDeath.deathProgress = u
+        eDeath.deathTimer = 390 * (1.0 - u)
+        eDeath.deathStorm.intensity = sin(u * PI)
+        eDeath.deathStorm.wallProgress = u
+        eDeath.deathStorm.ashBlend = clamp01((u - 0.50) / 0.35)
+        eDeath.deathStorm.lightningFrac = (u > 0.54 and u < 0.64) and 0.65 or 0.0
         M.draw(eDeath, f, nil)
+        apophisDeath.drawScreenStorm(deathStormWorld, deathStormPlayer, deathStormCam, 512, 256, f)
+        apophisDeath.drawSkipHint(eDeath, deathStormCam, 512, 256, nil, nil, f, false, u >= 0.25 and u < 0.88)
         M.drawShadowMapSilhouettes(eDeath, 0.88, 0.30, 1.0)
         vg.push()
         barks.drawAnimatedBossHead("BOSS_5", 80, 80, 20, f * 0.05, false, spCol)
