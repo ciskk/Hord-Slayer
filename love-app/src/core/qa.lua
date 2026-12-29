@@ -90,6 +90,8 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss1_intro_roar",
   "v1_boss1_intro_skip",
   "v1_boss1_intro_end",
+  "v1_boss1_death_cloud",
+  "v1_boss1_death_scatter",
   "boss1_mist_dash_qa",
   "v1_boss1_mist_combat",
   "v1_boss3_intro",
@@ -533,6 +535,11 @@ local BOSS1_INTRO_SCENES = {
   v1_boss1_intro_roar       = { progress = 0.888, titleTimer = 42,  addShockwave = true,  addBloodPools = false },
   v1_boss1_intro_skip       = { progress = 0.65,  titleTimer = 126, addShockwave = false, addBloodPools = false, forceSkipHint = true },
   v1_boss1_intro_end        = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addBloodPools = true  },
+}
+
+local BOSS1_DEATH_SCENES = {
+  v1_boss1_death_cloud   = { progress = 0.34 },
+  v1_boss1_death_scatter = { progress = 0.66 },
 }
 
 local function applyBoss1IntroQaState(b, cfg, p)
@@ -1416,6 +1423,57 @@ function qa.setupParityScene(scene, deps)
     world.lastAnnouncedWaveIndex = world.waveLevel or 1
     world.grid:rebuild(world.enemies)
     p.iFrames = 999999
+    return true
+
+  elseif BOSS1_DEATH_SCENES[scene] then
+    local cfg = BOSS1_DEATH_SCENES[scene]
+    deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x = 0; p.y = 18; p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999
+    local boss = spawner.spawnBoss(world, p, 1, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 1
+    boss.x = p.x + 115; boss.y = p.y - 14; boss.facing = -1
+    boss.hp = 0
+    boss.actionState = "DEATH_COLLAPSE"
+    boss.deathMaxTimer = 300
+    boss.deathTimer = 300 * (1 - cfg.progress)
+    boss.deathProgress = cfg.progress
+    boss.defeatProgress = cfg.progress
+    boss.deathSeed = 1337
+    boss.deathBeatCloud = (cfg.progress >= 0.20)
+    boss.deathBeatScatter = (cfg.progress >= 0.45)
+    boss.deathBeatFade = (cfg.progress >= 0.85)
+    boss.isTargetable = false
+    boss.isVulnerable = false
+    boss.titleTimer = 0
+    local isPortrait = cam.viewH > cam.viewW
+    local zStart = isPortrait and 0.96 or 1.00
+    local zPeak  = isPortrait and 1.04 or 1.12
+    local zWide  = isPortrait and 0.82 or 0.86
+    local zMult
+    if cfg.progress < 0.25 then
+      local u = cfg.progress / 0.25
+      u = u * u * (3 - 2 * u)
+      zMult = zStart + (zPeak - zStart) * u
+    else
+      local u = math.min(1, (cfg.progress - 0.25) / 0.75)
+      u = u * u * (3 - 2 * u)
+      zMult = zPeak + (zWide - zPeak) * u
+    end
+    local fZoom = cam.baseZoom * zMult
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 1.0
+    cam.cinematic.bossZoom = fZoom
+    cam.cinematic.panX = boss.x
+    cam.cinematic.panY = boss.y
+    cam.setZoom(fZoom)
+    cam.followTarget(boss.x, boss.y)
+    barks.clear(world)
+    world.waveAnnouncement = nil
+    world.lastAnnouncedWaveIndex = world.waveLevel or 1
+    world.grid:rebuild(world.enemies)
     return true
 
   elseif scene == "v1_boss1_combat" then
@@ -3166,6 +3224,34 @@ function qa.stepParityScript(scene, frame, deps)
             sw.x = b.x; sw.y = b.y + introMod.MIRROR_Y; sw.radius = 115; sw.speed = 0
           end
         end
+      end
+    end
+  elseif BOSS1_DEATH_SCENES[scene] then
+    local cfg = BOSS1_DEATH_SCENES[scene]
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      world.waveAnnouncement = nil
+      local b = world.currentBoss
+      if b and p then
+        b.x = p.x + 115; b.y = p.y - 14; b.facing = -1
+        b.hp = 0
+        b.actionState = "DEATH_COLLAPSE"
+        b.deathMaxTimer = 300
+        b.deathTimer = 300 * (1 - cfg.progress)
+        b.deathProgress = cfg.progress
+        b.defeatProgress = cfg.progress
+        b.deathSeed = 1337
+        b.deathBeatCloud = (cfg.progress >= 0.20)
+        b.deathBeatScatter = (cfg.progress >= 0.45)
+        b.deathBeatFade = (cfg.progress >= 0.85)
+        b.isTargetable = false
+        b.isVulnerable = false
+        b.titleTimer = 0
       end
     end
   elseif BOSS2_INTRO_SCENES[scene] then

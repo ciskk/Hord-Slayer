@@ -774,7 +774,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         bossHazards.addShockwave(world, {
           x = e.x, y = e.y, radius = 20, maxRadius = 290, speed = 7.5,
           damage = 0, knockback = 0, color = "#a80d29", colorRgb = "168, 13, 41",
-          aspectY = 0.56,
+          aspectY = 0.56, visualHidden = true,
         })
       end
     end

@@ -3874,6 +3874,53 @@ local function runUnitAssertions()
           assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(dtx - 10) < 1e-4 and math.abs(dty - 20) < 1e-4,
             "vg stack unbalanced after Boss 1 DEATH_COLLAPSE draw sweep")
           vg.reset()
+
+          -- Boss 1 Death Collapse Fase 2 (96-bat cloud Zero-GC + Zero-Triangulate + QA scenarios)
+          local b1D = require("src.render.bosses.vampireLordDeath")
+          assert(b1D.BAT_COUNT >= 96, "vampireLordDeath must pre-allocate >= 96 bats")
+          assert(qa1.isParityScenario("v1_boss1_death_cloud") == true, "Missing v1_boss1_death_cloud QA scenario")
+          assert(qa1.isParityScenario("v1_boss1_death_scatter") == true, "Missing v1_boss1_death_scatter QA scenario")
+
+          local dMock = { bossId = 1, x = 0, y = 0, radius = 38, facing = -1, actionState = "DEATH_COLLAPSE", deathProgress = 0, deathMaxTimer = 300, deathSeed = 1337 }
+          for i = 1, 16 do
+            dMock.deathProgress = (i - 1) / 15
+            b1D.draw(dMock, 45 + i)
+          end
+          local origTriD = love.math.triangulate
+          local prevJitD = jit and jit.status and jit.status()
+          local triCallsD = 0
+          local function triHookD(...)
+            triCallsD = triCallsD + 1
+            return origTriD(...)
+          end
+          local f2DOk, f2DErr = pcall(function()
+            vg.reset(); vg.setAlpha(0.75)
+            love.math.triangulate = triHookD
+            if jit and jit.off then jit.off(); jit.flush() end
+            collectgarbage("collect")
+            collectgarbage("collect")
+            collectgarbage("stop")
+            local memBeforeD = collectgarbage("count")
+            for i = 1, 120 do
+              dMock.deathProgress = (i - 1) / 119
+              b1D.draw(dMock, 60 + i)
+            end
+            local deltaKbD = collectgarbage("count") - memBeforeD
+            collectgarbage("restart")
+            love.math.triangulate = origTriD
+            if prevJitD and jit and jit.on then jit.on() end
+            print(string.format("[UNIT BOSS1 DEATH FASE2 ZERO-GC] 120f delta=%.2fKB tri=%d", deltaKbD, triCallsD))
+            assert(triCallsD == 0, string.format("Boss 1 Death Fase 2 triggered love.math.triangulate %d times", triCallsD))
+            assert(deltaKbD <= 0.5, string.format("Boss 1 Death Fase 2 exceeded 0.5KB: %.2fKB", deltaKbD))
+            local txD, tyD = vg.transformPoint(10, 20)
+            assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(txD - 10) < 1e-4 and math.abs(tyD - 20) < 1e-4,
+              "vg stack leaked during Boss 1 Death Fase 2 zero-GC loop")
+          end)
+          collectgarbage("restart")
+          love.math.triangulate = origTriD
+          if prevJitD and jit and jit.on then jit.on() end
+          vg.reset()
+          if not f2DOk then error(f2DErr) end
         end)
         environment.setThemeImmediate(f5PrevCur or "CEMETERY")
         if f5PrevPrev and f5PrevPrev ~= f5PrevCur and f5PrevProg and f5PrevProg < 1 then

@@ -4,6 +4,7 @@
 local vg = require("src.render.vg")
 local deathAnimation = require("src.render.deathAnimation")
 local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
+local vampireLordDeath = require("src.render.bosses.vampireLordDeath")
 local vampireMistDashRenderer = require("src.render.bosses.vampireMistDashRenderer")
 
 local M = {}
@@ -3542,18 +3543,17 @@ function M.draw(e, frameCount, world)
     return
   end
 
+  local isDeathAct1 = false
+  local deathProg = 0
   if st == "DEATH_COLLAPSE" then
-    local dp = e.deathProgress or clamp01(1 - (e.deathTimer or 0) / max(1, e.deathMaxTimer or 300))
-    if dp >= 0.55 then
+    deathProg = e.deathProgress or clamp01(1 - (e.deathTimer or 0) / max(1, e.deathMaxTimer or 300))
+    if deathProg >= 0.24 then
+      vampireLordDeath.draw(e, fc)
       vg.pop()
       love.graphics.setColor(1, 1, 1, 1)
       return
     end
-    local shakeX = sin(fc * 1.9) * (3.5 * (1 - dp))
-    vg.translate(shakeX, 0)
-    if dp >= 0.20 then
-      vg.mulAlpha(1.0 - (dp - 0.20) / 0.35)
-    end
+    isDeathAct1 = true
   end
 
   local isShadowPass = (e._isShadowPass == true)
@@ -3569,11 +3569,23 @@ function M.draw(e, frameCount, world)
     return
   end
 
-  if e.mistState == "DASHING" then
+  if not isDeathAct1 and e.mistState == "DASHING" then
     vampireMistDashRenderer.drawDash(e, fc)
     vg.pop()
     love.graphics.setColor(1, 1, 1, 1)
     return
+  end
+
+  if isDeathAct1 then
+    vampireLordDeath.drawAgonyBack(e, fc, deathProg)
+    vg.push()
+    local shakeAmt = 3.2 * (0.4 + 0.6 * (deathProg / 0.24))
+    vg.translate(sin(fc * 2.3) * shakeAmt, cos(fc * 1.9) * (shakeAmt * 0.45))
+    local stretchU = max(0, min(1, deathProg / 0.24))
+    vg.scale(1.0 - 0.14 * stretchU, 1.0 + 0.12 * stretchU)
+    if deathProg > 0.14 then
+      vg.mulAlpha(max(0.05, 1.0 - (deathProg - 0.14) / 0.11))
+    end
   end
 
   local pc = e.phaseCinematic
@@ -3999,6 +4011,11 @@ function M.draw(e, frameCount, world)
 
   vg.pop()
 
+  if isDeathAct1 then
+    vg.pop()
+    vampireLordDeath.drawAgonyFront(e, fc, deathProg)
+  end
+
   -- World-local front transition FX (AFTER closing body facing/alpha transform; skipped in shadow pass)
   if not isShadowPass then
     if isMistBrake then
@@ -4043,6 +4060,7 @@ function M.getParts()
 end
 
 vampireLordIntro.bindParts(M.PARTS)
+vampireLordDeath.bindParts(M.PARTS)
 vampireMistDashRenderer.bindParts(M.PARTS)
 
 return M
