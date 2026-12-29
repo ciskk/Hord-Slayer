@@ -3542,6 +3542,20 @@ function M.draw(e, frameCount, world)
     return
   end
 
+  if st == "DEATH_COLLAPSE" then
+    local dp = e.deathProgress or clamp01(1 - (e.deathTimer or 0) / max(1, e.deathMaxTimer or 300))
+    if dp >= 0.55 then
+      vg.pop()
+      love.graphics.setColor(1, 1, 1, 1)
+      return
+    end
+    local shakeX = sin(fc * 1.9) * (3.5 * (1 - dp))
+    vg.translate(shakeX, 0)
+    if dp >= 0.20 then
+      vg.mulAlpha(1.0 - (dp - 0.20) / 0.35)
+    end
+  end
+
   local isShadowPass = (e._isShadowPass == true)
   if not isShadowPass then
     drawWorldCageAndArcs(e, fc)

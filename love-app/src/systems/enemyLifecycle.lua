@@ -68,8 +68,50 @@ local function cleanupBoss2Entities(world, e, combatMod)
   end
 end
 
+local function cleanupBoss1Entities(world, e, combatMod)
+  if not e or e.bossId ~= 1 then return end
+  e.crimsonCage = nil
+  e.slashArcs = {}
+  e.afterimages = {}
+  e.afterImages = e.afterimages
+  e.pincerSecondVolleyTimer = 0
+  e.mistBrakeSecondWave = 0
+  if world and world.bossTelegraphs then
+    for j = #world.bossTelegraphs, 1, -1 do
+      local t = world.bossTelegraphs[j]
+      if t and t.boss == e then
+        table.remove(world.bossTelegraphs, j)
+      end
+    end
+  end
+  if world and world.enemyBullets then
+    for j = #world.enemyBullets, 1, -1 do
+      local eb = world.enemyBullets[j]
+      if eb and (eb.owner == e or (eb.isBoss and eb.bossId == 1)) then
+        table.remove(world.enemyBullets, j)
+      end
+    end
+  end
+  local enemies = world and world.enemies
+  if not enemies then return end
+  for j = 1, #enemies do
+    local m = enemies[j]
+    if m and m ~= e and not m.dead and m.baseType == "VAMPIRE_GARGOYLE" then
+      m.hp = 0
+      m.dead = true
+      m.deathProcessed = true
+      enemyDeaths.addDyingEnemy(world, m, 0)
+      if combatMod and combatMod.addHitParticles then
+        combatMod.addHitParticles(world, m.x, m.y, "#ff1744", 6)
+      end
+    end
+  end
+end
+
+M.cleanupBoss1Entities = cleanupBoss1Entities
+
 local function hasDeathCollapse(e)
-  return e ~= nil and e.isBoss and (e.isFinalBoss or e.bossId == 5)
+  return e ~= nil and e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 5)
 end
 
 local function cleanupBoss5Entities(world, e, combatMod)
@@ -149,7 +191,9 @@ M.cleanupBoss5Entities = cleanupBoss5Entities
 function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
   if not world or not e then return end
   if e.isBossSubTarget then return end
-  if e.isBoss and e.bossId == 2 then
+  if e.isBoss and e.bossId == 1 then
+    cleanupBoss1Entities(world, e, combat)
+  elseif e.isBoss and e.bossId == 2 then
     cleanupBoss2Entities(world, e, combat)
   elseif e.isBoss and e.bossId == 5 then
     cleanupBoss5Entities(world, e, combat)
@@ -563,6 +607,7 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
             bloodOptsScratch.scale = nil
             bloodOptsScratch.archetype = nil
             bloodOptsScratch.bossId = nil
+            cleanupBoss1Entities(world, e, combat)
             cleanupBoss2Entities(world, e, combat)
             cleanupBoss5Entities(world, e, combat)
           elseif not e.isBossSubTarget then

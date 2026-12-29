@@ -299,7 +299,21 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
       local prog = boss.defeatProgress or boss.deathProgress
         or (boss.collapseTimer and math_min(1, boss.collapseTimer / math_max(1, boss.collapseMax or 540)))
         or math_min(1, 1 - (boss.defeatTimer or 540) / math_max(1, boss.defeatMaxTimer or 540))
-      if boss.bossId == 5 then
+      if boss.bossId == 1 then
+        local isPortrait = cam.viewH > cam.viewW
+        local zStart = isPortrait and 0.96 or 1.00
+        local zPeak  = isPortrait and 1.04 or 1.12
+        local zWide  = isPortrait and 0.82 or 0.86
+        if prog < 0.25 then
+          local u = prog / 0.25
+          u = u * u * (3 - 2 * u)
+          targetZoom = cam.baseZoom * (zStart + (zPeak - zStart) * u)
+        else
+          local u = math_min(1, (prog - 0.25) / 0.75)
+          u = u * u * (3 - 2 * u)
+          targetZoom = cam.baseZoom * (zPeak + (zWide - zPeak) * u)
+        end
+      elseif boss.bossId == 5 then
         local segs = boss.segments
         if segs and segs[1] and segs[8] then
           focusX = (segs[1].x + segs[8].x) * 0.5

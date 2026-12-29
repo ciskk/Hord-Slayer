@@ -5,6 +5,7 @@ local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
 local vampireLordRenderer = require("src.render.bosses.vampireLordRenderer")
 local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
 local environment = require("src.render.environment")
+local enemyDeaths = require("src.render.enemyDeaths")
 
 local function clamp01(v)
   if v < 0 then return 0 end
@@ -67,6 +68,12 @@ local SFX_INTRO_SCYTHE_SLASH = { pitch = 0.92 }
 local SFX_INTRO_ROAR = { pitch = 1.00, noJitter = true }
 local SFX_INTRO_ROAR_SHATTER = { pitch = 0.78 }
 local SFX_INTRO_CHASE_LOCK = { pitch = 1.12, noJitter = true }
+local SFX_DEATH_ROAR = { pitch = 0.84, noJitter = true }
+local SFX_DEATH_SHATTER = { pitch = 0.72 }
+local SFX_DEATH_CLOUD = { pitch = 0.84, noJitter = true }
+local SFX_DEATH_SMOKE = { pitch = 0.76 }
+local SFX_DEATH_SCATTER = { pitch = 1.14, noJitter = true }
+local SFX_DEATH_SEAL = { pitch = 0.90, noJitter = true }
 
 M.CONFIG = {
   bossId = 1,
@@ -80,6 +87,7 @@ M.CONFIG = {
   xp = 450,
   color = "#8e44ad",
   introDuration = 360,
+  deathDuration = 300,
 }
 
 -- Zero-GC arterial blood pools laid around the drained Blood Mirror at p >= 0.91 (single source shared with qa.lua)
@@ -630,8 +638,160 @@ function M.skipIntro(world, player, e, audioMod, _cam)
   return true
 end
 
+function M.cleanupEntities(world, e, combat)
+  if not e then return end
+  e.crimsonCage = nil
+  e.slashArcs = {}
+  e.afterimages = {}
+  e.afterImages = e.afterimages
+  e.pincerSecondVolleyTimer = 0
+  e.mistBrakeSecondWave = 0
+  if world and world.bossTelegraphs then
+    for j = #world.bossTelegraphs, 1, -1 do
+      local t = world.bossTelegraphs[j]
+      if t and t.boss == e then
+        table.remove(world.bossTelegraphs, j)
+      end
+    end
+  end
+  if world and world.enemyBullets then
+    for j = #world.enemyBullets, 1, -1 do
+      local eb = world.enemyBullets[j]
+      if eb and (eb.owner == e or (eb.isBoss and eb.bossId == 1)) then
+        table.remove(world.enemyBullets, j)
+      end
+    end
+  end
+  local enemies = world and world.enemies
+  if not enemies then return end
+  for j = 1, #enemies do
+    local m = enemies[j]
+    if m and m ~= e and not m.dead and m.baseType == "VAMPIRE_GARGOYLE" then
+      m.hp = 0
+      m.dead = true
+      m.deathProcessed = true
+      enemyDeaths.addDyingEnemy(world, m, 0)
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, m.x, m.y, "#ff1744", 6)
+      end
+    end
+  end
+end
+
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
-  if not e or e.dead or e.hp <= 0 then return end
+  if not e or e.dead then return end
+
+  -- 0. DEATH_COLLAPSE (300f / 5.0s: 4 acts -> collapse, bat cloud, 360 scatter, night fade -> DEAD)
+  if (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
+    e.hp = 0
+    e.actionState = "DEATH_COLLAPSE"
+    e.deathMaxTimer = M.CONFIG.deathDuration or 300
+    e.deathTimer = e.deathMaxTimer
+    e.deathProgress = 0
+    e.defeatProgress = 0
+    e.deathAct = 1
+    e.deathSeed = floor(random() * 10000)
+    e.deathBeatCloud = false
+    e.deathBeatScatter = false
+    e.deathBeatFade = false
+    e.deathParticleAcc = 0
+    e.isTargetable = false
+    e.isVulnerable = false
+    e.isTeleporting = false
+    e.mistState = "IDLE"
+    e.titleTimer = 0
+    e.isCleaving = false
+    e.cleaveProgress = 0
+    e.isWingPrepping = false
+    e.pushVx = 0
+    e.pushVy = 0
+    e.damageMitigation = 0
+    M.cleanupEntities(world, e, combat)
+    if player then
+      player.iFrames = max(player.iFrames or 0, 90)
+      player.bossIFrames = max(player.bossIFrames or 0, 90)
+    end
+    if audioMod and audioMod.play then
+      audioMod.play("shatter", 0.90, SFX_DEATH_SHATTER)
+      audioMod.play("vamp_sovereign_roar", 0.94, SFX_DEATH_ROAR)
+    end
+    if cam and cam.triggerShake then cam.triggerShake(14) end
+    if combat and combat.addHitParticles then
+      combat.addHitParticles(world, e.x, e.y, "#ff1744", 12)
+      combat.addHitParticles(world, e.x, e.y, "#140208", 10)
+    end
+    emitIntroLightFlash(e.x, e.y, 260, 1.0, 0.16, 0.30, 0.85, 22)
+    return
+  elseif e.actionState == "DEATH_COLLAPSE" then
+    e.isTargetable = false
+    e.isVulnerable = false
+    if player then
+      player.iFrames = max(player.iFrames or 0, 45)
+      player.bossIFrames = max(player.bossIFrames or 0, 45)
+    end
+    e.deathTimer = max(0, (e.deathTimer or 300) - dt60)
+    local maxT = max(1, e.deathMaxTimer or 300)
+    local p = clamp01(1 - (e.deathTimer / maxT))
+    e.deathProgress = p
+    e.defeatProgress = p
+    if p < 0.20 then
+      e.deathAct = 1
+      if cam and cam.triggerShake then cam.triggerShake(1.6 + 2.4 * (p / 0.20)) end
+      e.deathParticleAcc = (e.deathParticleAcc or 0) + dt60
+      if e.deathParticleAcc >= 6 then
+        e.deathParticleAcc = e.deathParticleAcc - 6
+        if combat and combat.addHitParticles then
+          combat.addHitParticles(world, e.x + (random() - 0.5) * 44, e.y + (random() - 0.5) * 38, "#140208", 1)
+          combat.addHitParticles(world, e.x + (random() - 0.5) * 44, e.y + (random() - 0.5) * 38, "#ff1744", 1)
+        end
+      end
+    elseif p < 0.45 then
+      e.deathAct = 2
+    elseif p < 0.85 then
+      e.deathAct = 3
+    else
+      e.deathAct = 4
+    end
+
+    if p >= 0.20 and not e.deathBeatCloud then
+      e.deathBeatCloud = true
+      if audioMod and audioMod.play then
+        audioMod.play("vamp_bat_swarm", 0.94, SFX_DEATH_CLOUD)
+        audioMod.play("smoke_bomb", 0.72, SFX_DEATH_SMOKE)
+      end
+      if cam and cam.triggerShake then cam.triggerShake(10) end
+      emitIntroLightFlash(e.x, e.y, 210, 0.86, 0.08, 0.22, 0.65, 18)
+    end
+    if p >= 0.45 and not e.deathBeatScatter then
+      e.deathBeatScatter = true
+      if audioMod and audioMod.play then
+        audioMod.play("vamp_bat_swarm", 0.98, SFX_DEATH_SCATTER)
+        audioMod.play("vamp_blood_seal", 0.70, SFX_DEATH_SEAL)
+      end
+      if cam and cam.triggerShake then cam.triggerShake(15) end
+      emitIntroLightFlash(e.x, e.y, 280, 0.96, 0.14, 0.28, 0.78, 20)
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = e.x, y = e.y, radius = 20, maxRadius = 290, speed = 7.5,
+          damage = 0, knockback = 0, color = "#a80d29", colorRgb = "168, 13, 41",
+          aspectY = 0.56,
+        })
+      end
+    end
+    if p >= 0.85 and not e.deathBeatFade then
+      e.deathBeatFade = true
+    end
+
+    if e.deathTimer <= 0 then
+      e.deathProgress = 1.0
+      e.defeatProgress = 1.0
+      e.actionState = "DEAD"
+      e.dead = true
+      M.cleanupEntities(world, e, combat)
+    end
+    return
+  end
+
   e.floatBob = sin((world.frameCount or 0) * 0.08) * 4
   updateEarPhysics(e, dt60)
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end

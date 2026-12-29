@@ -3783,6 +3783,97 @@ local function runUnitAssertions()
           assert(b1I.isPointInSkipHint(rMob.x + 10, rMob.y + 10) == false, "clearSkipHint must deactivate hit rect")
           assert(math.abs(vg.getAlpha() - 0.75) < 1e-4, "vg alpha leaked after drawSkipHint")
           vg.reset()
+
+          -- Boss 1 Death Collapse Fase 1 (300f / 5s cycle, cleanup, camera, lighting, chest & DEFEAT bark)
+          assert(vl.CONFIG.deathDuration == 300, "Boss 1 deathDuration must be 300f (5.0s)")
+          local dw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = false })
+          local dp = { x = 0, y = 0, facing = 1, radius = 14, hp = 200, maxHp = 200, iFrames = 0, bossIFrames = 0, goldMultiplier = 1.0 }
+          local db = spawner.spawnBoss(dw, dp, 1, nil, cam, combat)
+          dw.bossMode = true
+          dw.bossIndex = 1
+          db.actionState = "CHASE"
+          db.titleTimer = 0
+          db.isTargetable = true
+          db.crimsonCage = { x = 0, y = 0, radius = 150, life = 60, maxLife = 60 }
+          dw.bossTelegraphs = { { type = "VAMPIRE_TELEPORT", boss = db, x = 80, y = 0, timer = 30, maxTimer = 50 } }
+          dw.enemyBullets = { { x = 20, y = 0, owner = db, isBoss = true, bossId = 1, life = 50 } }
+          spawner.spawnEnemy(dw, worldMod, "VAMPIRE_GARGOYLE", 90, 20)
+          dw.grid:rebuild(dw.enemies)
+          local prevDyingLen = #(dw.dyingEnemies or {})
+
+          combat.killEnemy(dw, dp, db, nil, nil)
+          assert(db.hp == 0 and db.dead == false, "killEnemy must keep Boss 1 alive at hp=0 for DEATH_COLLAPSE")
+          enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam)
+          assert(db.actionState == "DEATH_COLLAPSE" and db.isTargetable == false and db.crimsonCage == nil
+            and #dw.bossTelegraphs == 0 and #dw.enemyBullets == 0 and dp.iFrames >= 75 and #dw.enemies == 1,
+            "Boss 1 DEATH_COLLAPSE entry must clear cage/telegraphs/bullets/gargoyles and shield player")
+          assert(#(dw.dyingEnemies or {}) > prevDyingLen, "Living VAMPIRE_GARGOYLE must dissolve into dyingEnemies on Boss 1 death")
+
+          for _ = 1, 29 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          assert(db.deathAct == 1 and db.dead == false, "Boss 1 frame 30 must be in deathAct 1")
+          for _ = 1, 60 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          assert(db.deathAct == 2 and db.deathBeatCloud == true and db.dead == false, "Boss 1 frame 90 must be in deathAct 2 (cloud)")
+          for _ = 1, 90 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          assert(db.deathAct == 3 and db.deathBeatScatter == true and db.dead == false, "Boss 1 frame 180 must be in deathAct 3 (scatter)")
+          local hasZeroDmgSw = false
+          for _, sw in ipairs(dw.bossShockwaves or {}) do
+            if (sw.damage or 0) == 0 and (sw.knockback or 0) == 0 then hasZeroDmgSw = true end
+          end
+          assert(hasZeroDmgSw == true, "Boss 1 scatter beat must emit decorative zero-damage shockwave")
+          for _ = 1, 90 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          assert(db.deathAct == 4 and db.deathBeatFade == true and db.dead == false, "Boss 1 frame 270 must be in deathAct 4 (fade)")
+          for _ = 1, 35 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          assert(db.dead == true and db.actionState == "DEAD" and #dw.enemies == 0 and dw.bossesDefeatedThisRun[1] == true,
+            "Boss 1 must complete DEATH_COLLAPSE at 300f and record defeat")
+          waves.update(dw, worldMod, spawner, dp, 1.0, nil, cam)
+          assert(dw.bossMode == false and dw.waitingForBossChest == true and #dw.chests >= 1,
+            "waves.update must spawn Boss chest after Boss 1 DEATH_COLLAPSE")
+          assert(dw.activeBark ~= nil and dw.activeBark.eventType == "DEFEAT",
+            "Boss 1 DEFEAT bark must fire after DEATH_COLLAPSE finishes")
+
+          -- Dynamic lighting check (peak Act 1, 0 at p=1.0)
+          local _, _, _, _, _, _, lInt1 = ls1.getBoss1DeathLightParams({ x = 0, y = 0, deathProgress = 0.16, deathMaxTimer = 300 })
+          local _, _, _, _, _, _, lIntEnd = ls1.getBoss1DeathLightParams({ x = 0, y = 0, deathProgress = 1.0, deathMaxTimer = 300 })
+          assert(lInt1 > 0.70 and lIntEnd == 0, "Boss 1 death light must peak in Act 1 and fade to 0 at p=1.0")
+
+          -- Camera DEATH_COLLAPSE framing check (Desktop + Mobile, restore cam cleanly)
+          local snapDCam = {
+            x = cam.x, y = cam.y, zoom = cam.zoom, baseZoom = cam.baseZoom,
+            viewW = cam.viewW, viewH = cam.viewH, camViewW = cam.camViewW, camViewH = cam.camViewH,
+            isCinematic = cam.cinematic.isCinematic, returningToPlayer = cam.cinematic.returningToPlayer,
+            letterboxProgress = cam.cinematic.letterboxProgress,
+            panX = cam.cinematic.panX, panY = cam.cinematic.panY, bossZoom = cam.cinematic.bossZoom,
+            returnOffsetX = cam.cinematic.returnOffsetX, returnOffsetY = cam.cinematic.returnOffsetY,
+            returnStartZoom = cam.cinematic.returnStartZoom, returnTimer = cam.cinematic.returnTimer,
+          }
+          local okDCam, errDCam = pcall(function()
+            for _, dims in ipairs({ { 1280, 720 }, { 390, 844 } }) do
+              cam.updateDimensions(dims[1], dims[2])
+              cam.cinematic.isCinematic = false; cam.cinematic.returningToPlayer = false
+              local dBoss = { bossId = 1, x = 0, y = 0, actionState = "DEATH_COLLAPSE", deathProgress = 0.70, deathMaxTimer = 300, defeatProgress = 0.70 }
+              local dWorld = { currentBoss = dBoss }
+              for _ = 1, 35 do cam.updateBossChoreography(1.0, dWorld, { x = -120, y = 0 }, nil) end
+              assert(cam.zoom < cam.baseZoom, "Camera must widen during Boss 1 DEATH_COLLAPSE scatter at " .. dims[1] .. "x" .. dims[2])
+            end
+          end)
+          cam.x, cam.y, cam.zoom, cam.baseZoom = snapDCam.x, snapDCam.y, snapDCam.zoom, snapDCam.baseZoom
+          cam.viewW, cam.viewH, cam.camViewW, cam.camViewH = snapDCam.viewW, snapDCam.viewH, snapDCam.camViewW, snapDCam.camViewH
+          cam.cinematic.isCinematic, cam.cinematic.returningToPlayer = snapDCam.isCinematic, snapDCam.returningToPlayer
+          cam.cinematic.letterboxProgress = snapDCam.letterboxProgress
+          cam.cinematic.panX, cam.cinematic.panY, cam.cinematic.bossZoom = snapDCam.panX, snapDCam.panY, snapDCam.bossZoom
+          cam.cinematic.returnOffsetX, cam.cinematic.returnOffsetY = snapDCam.returnOffsetX, snapDCam.returnOffsetY
+          cam.cinematic.returnStartZoom, cam.cinematic.returnTimer = snapDCam.returnStartZoom, snapDCam.returnTimer
+          if not okDCam then error(errDCam) end
+
+          -- vg stack balance across DEATH_COLLAPSE progress sweep
+          vg.reset(); vg.setAlpha(0.75)
+          for _, dpVal in ipairs({ 0.10, 0.35, 0.65, 0.95 }) do
+            vl.draw({ bossId = 1, x = 0, y = 0, radius = 38, facing = 1, actionState = "DEATH_COLLAPSE", deathProgress = dpVal, deathMaxTimer = 300 }, 45, nil)
+          end
+          local dtx, dty = vg.transformPoint(10, 20)
+          assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(dtx - 10) < 1e-4 and math.abs(dty - 20) < 1e-4,
+            "vg stack unbalanced after Boss 1 DEATH_COLLAPSE draw sweep")
+          vg.reset()
         end)
         environment.setThemeImmediate(f5PrevCur or "CEMETERY")
         if f5PrevPrev and f5PrevPrev ~= f5PrevCur and f5PrevProg and f5PrevProg < 1 then

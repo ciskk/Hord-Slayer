@@ -360,6 +360,36 @@ function M.getBoss1IntroLightParams(boss)
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 end
 
+-- Zero-GC dynamic light envelope synchronized to Boss 1's 300f DEATH_COLLAPSE
+function M.getBoss1DeathLightParams(boss)
+  local bl = BOSS_LIGHTS[1]
+  local bx = (boss and boss.x) or 0
+  local by = (boss and boss.y) or 0
+  local p = clamp01((boss and boss.deathProgress)
+    or (1 - (((boss and boss.deathTimer) or 0) / max(1, (boss and boss.deathMaxTimer) or 300))))
+
+  local rad, r, g, b, intensity
+  if p < 0.20 then
+    local u = p / 0.20
+    rad = lerp(bl[4], 340, u)
+    intensity = lerp(bl[5], 0.94, u) * (0.86 + 0.14 * sin(p * 85))
+    r, g, b = 1.00, 0.18, 0.30
+  elseif p < 0.45 then
+    local u = smoothstep((p - 0.20) / 0.25)
+    rad = lerp(340, 240, u)
+    intensity = lerp(0.94, 0.46, u)
+    r = lerp(1.00, 0.72, u)
+    g = lerp(0.18, 0.10, u)
+    b = lerp(0.30, 0.22, u)
+  else
+    local u = smoothstep((p - 0.45) / 0.55)
+    rad = lerp(240, 160, u)
+    intensity = lerp(0.46, 0.0, u)
+    r, g, b = 0.72, 0.10, 0.22
+  end
+  return bx, by, rad, r, g, b, intensity
+end
+
 -- Zero-GC dynamic light envelope synchronized to Boss 1's MIST_DASH sequence
 function M.getBoss1MistLightParams(boss)
   local bl = BOSS_LIGHTS[1]
@@ -770,7 +800,7 @@ local function collectLights(world, player, cam, fc)
 
   -- 2. Active Boss + Abyss Arena Core
   local boss = world.currentBoss
-  if boss and not boss.dead and (boss.hp or 1) > 0 then
+  if boss and not boss.dead and ((boss.hp or 1) > 0 or (boss.bossId == 1 and boss.actionState == "DEATH_COLLAPSE")) then
     local bid = boss.bossId or 1
     local bl = BOSS_LIGHTS[bid] or BOSS_LIGHTS[1]
     local br, bg, bb, bRad, bInt = bl[1], bl[2], bl[3], bl[4], bl[5]
@@ -779,6 +809,8 @@ local function collectLights(world, player, cam, fc)
     if bid == 1 then
       if boss.actionState == "SPAWN_INTRO" then
         bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss1IntroLightParams(boss)
+      elseif boss.actionState == "DEATH_COLLAPSE" then
+        bLightX, bLightY, bRad, br, bg, bb, bInt = M.getBoss1DeathLightParams(boss)
       elseif (boss.actionState == "WINDUP" and boss.currentSkill == "MIST_DASH")
         or boss.actionState == "MIST_DASH" or boss.mistState == "DASHING"
         or boss.actionState == "MIST_DASH_PAUSE" or boss.mistState == "PIVOT"
@@ -811,7 +843,9 @@ local function collectLights(world, player, cam, fc)
     end
     local bp = 1.0 + sin(fc * 0.09) * 0.08
     if bid ~= 5 then
-      pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
+      if bInt > 0.005 then
+        pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
+      end
       if auxInt > 0.01 then
         pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt)
       end
