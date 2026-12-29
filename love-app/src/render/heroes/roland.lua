@@ -52,7 +52,7 @@ local HOLSTER_SCALE = 0.92
 local SMEAR_STEPS = 12
 local ARM_L1 = 4.8
 local ARM_L2 = 4.6
-local ARM_MAX_REACH = ARM_L1 + ARM_L2 - 0.08
+local ARM_MAX_REACH = ARM_L1 + ARM_L2 - 0.005
 local ARM_MIN_REACH = math_abs(ARM_L1 - ARM_L2) + 0.35
 local LIGHT_X = 0.28
 local LIGHT_Y = -0.96
@@ -913,13 +913,14 @@ function M.draw(charDef, state, opts)
     fsx, fsy = 8.8, -2.0 + bob
     rearPauldronOffX, rearPauldronOffY = 1.0, 0.4
   elseif atk then
-    rsx, rsy = torsoToWorld(bodyShiftX, bodyShiftY, bodyTilt, atk.rsxLocal, -2.2 + bob)
-    fsx, fsy = torsoToWorld(bodyShiftX, bodyShiftY, bodyTilt, atk.fsxLocal, -2.2 + bob)
+    local shYLocal = lerp(-2.8, -2.2, math_max(atk.frontAttach, atk.rearAttach))
+    rsx, rsy = torsoToWorld(bodyShiftX, bodyShiftY, bodyTilt, atk.rsxLocal, shYLocal + bob)
+    fsx, fsy = torsoToWorld(bodyShiftX, bodyShiftY, bodyTilt, atk.fsxLocal, shYLocal + bob)
     rearPauldronOffX = clamp((atk.rsxLocal + 8.6) * 0.42, 0, 1.8)
     frontPauldronOffX = atk.fsxLocal - 8.4
   else
-    rsx, rsy = -8.6, -2.2 + bob
-    fsx, fsy = 8.4, -2.2 + bob
+    rsx, rsy = -8.6, -2.8 + bob
+    fsx, fsy = 8.4, -2.8 + bob
   end
 
   local rhx, rhy, rPoleX, rPoleY, rearArmInFront, rearGripMode
@@ -935,10 +936,10 @@ function M.draw(charDef, state, opts)
   elseif atk then
     local rhG, ryG = hammerLocalToWorld(atk.gripX, atk.gripY + bob, atk.hAngle, atk.hScale, 0, GRIP_LOWER_Y)
     local fhG, fyG = hammerLocalToWorld(atk.gripX, atk.gripY + bob, atk.hAngle, atk.hScale, 0, GRIP_UPPER_Y)
-    rhx = lerp(-8.4, rhG, atk.rearAttach)
-    rhy = lerp(5.8 + bob, ryG, atk.rearAttach)
-    fhx = lerp(8.6, fhG, atk.frontAttach)
-    fhy = lerp(6.0 + bob, fyG, atk.frontAttach)
+    rhx = lerp(-8.2, rhG, atk.rearAttach)
+    rhy = lerp(6.58 + bob, ryG, atk.rearAttach)
+    fhx = lerp(8.1, fhG, atk.frontAttach)
+    fhy = lerp(6.59 + bob, fyG, atk.frontAttach)
     rPoleX, rPoleY = rsx - 6.0, rsy + 8.0
     local fdx, fdy = fhx - fsx, fhy - fsy
     local fLen = math_sqrt(fdx * fdx + fdy * fdy)
@@ -949,22 +950,39 @@ function M.draw(charDef, state, opts)
     rearGripMode = (atk.rearAttach > 0.5) and "grip" or "fist"
     frontGripMode = (atk.frontAttach > 0.5) and "grip" or "fist"
   else
-    rhx = -8.4 + armSwing * 1.8
-    rhy = 5.8 + bob - idleBreath - math_abs(armSwing) * 0.7
-    rPoleX, rPoleY = rsx - 8.0, rsy + 4.0
+    if isMoving then
+      rhx = -8.2 + armSwing * 2.0
+      rhy = 6.55 + bob - math_abs(armSwing) * 0.35
+      rPoleX, rPoleY = rsx - 6.0, rsy + 5.0
+      fhx = 8.1 - armSwing * 2.0
+      fhy = 6.56 + bob - math_abs(armSwing) * 0.35
+      fPoleX, fPoleY = fsx - 6.0, fsy + 5.0
+    else
+      local breathX = math_sin(tFrame * 0.05) * 0.10
+      rhx = -8.2 + breathX
+      rhy = 6.58 + bob
+      rPoleX, rPoleY = rsx - 6.0, rsy + 5.0
+      fhx = 8.1 - breathX
+      fhy = 6.59 + bob
+      fPoleX, fPoleY = fsx + 6.0, fsy + 5.0
+    end
     rearArmInFront = false
     rearGripMode = "fist"
-    fhx = 8.6 - armSwing * 1.8
-    fhy = 6.0 + bob + idleBreath - math_abs(armSwing) * 0.7
-    fPoleX, fPoleY = fsx + 8.0, fsy + 4.0
     frontGripMode = "fist"
   end
 
   local rex, rey, rchx, rchy, rux2, ruy2 = solveArmIK(rsx, rsy, rhx, rhy, ARM_L1, ARM_L2, rPoleX, rPoleY)
   local fex, fey, fchx, fchy, fux2, fuy2 = solveArmIK(fsx, fsy, fhx, fhy, ARM_L1, ARM_L2, fPoleX, fPoleY)
 
-  local rearLiftRaw = ((rsy - rey) * 0.045) + ((rex - rsx + 2.4) * 0.025)
-  local rearPauldronLift = math_max(-0.24, math_min(0.24, rearLiftRaw))
+  local rearPauldronLift
+  if atk or isDashing then
+    local rearLiftRaw = ((rsy - rey) * 0.045) + ((rex - rsx + 2.4) * 0.025)
+    rearPauldronLift = math_max(-0.24, math_min(0.24, rearLiftRaw))
+  elseif isMoving then
+    rearPauldronLift = armSwing * 0.07
+  else
+    rearPauldronLift = 0
+  end
   local frontPauldronLift
   if atk then
     local p = clamp(hammerProgress, 0, 1)
