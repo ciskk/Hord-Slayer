@@ -8230,6 +8230,10 @@ function love.update(dt)
       and b1 ~= nil and not b1.dead and b1.bossId == 1 and b1.actionState == "SPAWN_INTRO"
       and (progression.hasSeenBossIntro(1) or world.bossIntroSkipHintForce == true)
       and (vampireLordIntro.getIntroProgress(b1) >= 0.08 and vampireLordIntro.getIntroProgress(b1) < 0.92)
+    world._canSkipBoss5Death = (uiScreen == "PLAYING")
+      and not world.isPaused and not world.isGameOver and not world.isLevelUpOpen and not world.chestModal
+      and b1 ~= nil and not b1.dead and b1.bossId == 5
+      and bossRegistry.getBossModule(5).canSkipDeath(b1)
   end
   joystickRenderer.update(input.stick, dt60)
 end
@@ -12041,6 +12045,11 @@ function love.keypressed(key, scancode, isrepeat)
     return
   end
 
+  if not isrepeat and world and world._canSkipBoss5Death and (key == "space" or key == "return" or key == "kpenter" or key == "escape") then
+    bossRegistry.getBossModule(5).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
+    return
+  end
+
   if world and (world.victoryOverlay or world.isVictory) then
     if (world.victoryInputLockTimer or 0) <= 0 and (key == "space" or key == "return" or key == "kpenter") then
       startNewMatch(playerMod.getSelectedHeroKey(), { playIntro = true })
@@ -12173,6 +12182,10 @@ function love.mousepressed(x, y, btn, istouch)
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
   if btn == 1 and canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
+  if btn == 1 and world and world._canSkipBoss5Death then
+    bossRegistry.getBossModule(5).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
+    return
+  end
   if world and (world.isPaused or world.isLevelUpOpen or world.chestModal or world.isGameOver or world.victoryOverlay) then return end
   input.mousepressed(x, y, btn)
 end
@@ -12221,6 +12234,10 @@ function love.touchpressed(id, x, y)
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
   if canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
+  if world and world._canSkipBoss5Death then
+    bossRegistry.getBossModule(5).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
+    return
+  end
   if world and (world.isPaused or world.isLevelUpOpen or world.chestModal or world.isGameOver or world.victoryOverlay) then return end
   input.touchpressed(id, x, y)
 end

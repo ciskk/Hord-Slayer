@@ -315,12 +315,41 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
         end
       elseif boss.bossId == 5 then
         local segs = boss.segments
-        if segs and segs[1] and segs[8] then
-          focusX = (segs[1].x + segs[8].x) * 0.5
-          focusY = (segs[1].y + segs[8].y) * 0.5 - (segs[1].z or 0) * 0.28
+        local bodyX, bodyY = boss.x or 0, boss.y or 0
+        if segs and segs[1] and segs[7] then
+          bodyX = (segs[1].x + segs[7].x) * 0.5
+          bodyY = (segs[1].y + segs[7].y) * 0.5 - (segs[1].z or 0) * 0.30
         end
         local isPortrait = cam.viewH > cam.viewW
-        targetZoom = cam.baseZoom * ((isPortrait and 0.94 or 1.12) + 0.06 * math_sin(math_min(1.0, prog * 1.2) * math.pi * 0.5))
+        local z1Start = isPortrait and 0.90 or 1.00
+        local z1Peak  = isPortrait and 0.96 or 1.08
+        local zWide   = isPortrait and 0.80 or 0.88
+        local zEnd    = isPortrait and 0.92 or 0.98
+        local zMult, bodyW
+        if prog < 0.215 then
+          local u = math_min(1, math_max(0, prog / 0.215))
+          u = u * u * (3 - 2 * u)
+          zMult = z1Start + (z1Peak - z1Start) * u
+          bodyW = 1.0
+        elseif prog < 0.477 then
+          local u = math_min(1, math_max(0, (prog - 0.215) / 0.262))
+          u = u * u * (3 - 2 * u)
+          zMult = z1Peak + (zWide - z1Peak) * u
+          bodyW = 1.0 - 0.30 * u
+        elseif prog < 0.738 then
+          local u = math_min(1, math_max(0, (prog - 0.477) / 0.261))
+          u = u * u * (3 - 2 * u)
+          zMult = zWide
+          bodyW = 0.70 - 0.20 * u
+        else
+          local u = math_min(1, math_max(0, (prog - 0.738) / 0.262))
+          u = u * u * (3 - 2 * u)
+          zMult = zWide + (zEnd - zWide) * u
+          bodyW = 0.50 - 0.15 * u
+        end
+        focusX = bodyX * bodyW + px * (1 - bodyW)
+        focusY = bodyY * bodyW + py * (1 - bodyW)
+        targetZoom = cam.baseZoom * zMult
       else
         targetZoom = cam.baseZoom * (1.40 + 0.35 * math_sin(math_min(1.0, prog * 1.25) * math.pi * 0.5))
       end

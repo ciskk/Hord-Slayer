@@ -574,7 +574,7 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
             world.bossesDefeatedThisRun[bid] = true
             progression.recordCreatureKill("BOSS_" .. tostring(bid))
             progression.recordRunProgress({ bossDefeated = bid }, audioMod)
-            if bid ~= 1 and audioMod and audioMod.play then audioMod.play("death_nova") end
+            if bid ~= 1 and bid ~= 5 and audioMod and audioMod.play then audioMod.play("death_nova") end
             if not e.deathPoolsLaid then
               local bR = e.radius or 34
               local bHitAng = atan2(e.y - player.y, e.x - player.x)
