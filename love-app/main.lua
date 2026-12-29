@@ -4272,11 +4272,36 @@ local function runUnitAssertions()
     vg.reset()
     vg.setAlpha(0.75)
 
-    -- 1. All 5 Boss Intro Banners at desktop (1280x720) and mobile (390x844)
-    for _, dims in ipairs({ { 1280, 720 }, { 390, 844 } }) do
-      local vw, vh = dims[1], dims[2]
+    -- 1. All 5 Boss Intro Banners at desktop (1280x720), portrait (390x844) & landscape_short (844x390)
+    local prevLang = i18n.getLanguage and i18n.getLanguage() or "pt-BR"
+    for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
+      i18n.setLanguage(lang)
       for bid = 1, 5 do
-        bossRegistry.drawBossTitleBanner({ bossId = bid, titleTimer = 120, titleMaxTimer = 180 }, fonts, vw, vh, 45)
+        local tKey, sKey = bossBanners.getBossThemeKeys(bid)
+        local tVal, sVal = i18n.t(tKey), i18n.t(sKey)
+        assert(tVal ~= nil and tVal ~= "" and tVal ~= tKey, "Missing boss banner title key " .. tostring(tKey) .. " (" .. lang .. ")")
+        assert(sVal ~= nil and sVal ~= "" and sVal ~= sKey, "Missing boss banner sub key " .. tostring(sKey) .. " (" .. lang .. ")")
+      end
+    end
+    i18n.setLanguage(prevLang)
+
+    for _, dims in ipairs({ { 1280, 720 }, { 390, 844 }, { 844, 390 } }) do
+      local vw, vh = dims[1], dims[2]
+      local refL = bossBanners.computeBannerLayout(vw, vh, nil, {})
+      assert(refL.startX >= 0 and refL.endX <= vw, "Boss banner escapes screen bounds at " .. vw .. "x" .. vh)
+      assert(refL.by >= refL.hudBottom + 10, "Boss banner too close to HUD at " .. vw .. "x" .. vh)
+      local tFont = theme.font("cinzel", refL.titleSize, 900)
+      local sFont = theme.font("cinzel", refL.subSize, 700)
+      local tTop = refL.titleYOff - tFont:getHeight() * 0.5
+      local sBot = refL.subYOff + sFont:getHeight() * 0.5
+      assert(tTop >= refL.innerPadY and sBot <= refL.bannerH - refL.innerPadY,
+        string.format("Banner text outside inner frame at %dx%d (tTop=%.1f sBot=%.1f pad=%.1f h=%.1f)", vw, vh, tTop, sBot, refL.innerPadY, refL.bannerH))
+      for bid = 1, 5 do
+        local curL = bossBanners.computeBannerLayout(vw, vh, nil, {})
+        assert(curL.by == refL.by and curL.bannerH == refL.bannerH and curL.totalW == refL.totalW and curL.borderW == refL.borderW and curL.crestScale == refL.crestScale,
+          "Inconsistent banner layout across bosses at " .. vw .. "x" .. vh)
+        local mt = (bid == 4) and 210 or 180
+        bossRegistry.drawBossTitleBanner({ bossId = bid, titleTimer = mt * 0.65, titleMaxTimer = mt }, fonts, vw, vh, 45)
       end
       bossRegistry.drawBossTitleBanner({ bossId = 4, actionState = "SPAWN_INTRO", introTimer = 168, introDuration = 560, titleTimer = 100, titleMaxTimer = 210 }, fonts, vw, vh, 45)
     end
@@ -7166,6 +7191,7 @@ function love.update(dt)
       or qaScene == "phase_v15_boss3_qa"
       or qaScene == "phase_v16_boss4_qa"
       or qaScene == "phase_v17_cinematics_qa"
+      or qaScene == "v1_boss_banners_all"
       or qaScene == "phase_v18_hud_qa"
       or qaScene == "phase_v19_altar_stage_qa"
       or qaScene == "phase_v20_altar_ui_qa"
@@ -9807,15 +9833,15 @@ function love.draw()
         love.graphics.setColor(0.24, 0.19, 0.34, 0.85); love.graphics.setLineWidth(1.5); love.graphics.rectangle("line", qx + 1, qy + 1, hw - 2, hh - 2)
       end
 
-      -- Q1 (TL): All 4 Boss Intro Banners stacked cleanly
+      -- Q1 (TL): All 5 Boss Intro Banners stacked cleanly in progression order
       drawQBox(0, 0)
       love.graphics.push()
       love.graphics.scale(0.50, 0.50)
-      bossBanners.drawBossTitleBanner({ bossId = 1, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 86, static = true })
-      bossBanners.drawBossTitleBanner({ bossId = 2, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 236, static = true })
-      bossBanners.drawBossTitleBanner({ bossId = 3, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 390, static = true })
-      love.graphics.translate(0, 6)
-      bossBanners.drawBossTitleBanner({ bossId = 4, actionState = "SPAWN_INTRO", introTimer = 560 * (1 - 0.78), introDuration = 560, titleTimer = 100, titleMaxTimer = 210 }, w, h, 45)
+      bossBanners.drawBossTitleBanner({ bossId = 1, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 92, static = true })
+      bossBanners.drawBossTitleBanner({ bossId = 5, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 216, static = true })
+      bossBanners.drawBossTitleBanner({ bossId = 2, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 340, static = true })
+      bossBanners.drawBossTitleBanner({ bossId = 3, titleTimer = 90, titleMaxTimer = 180 }, w, h, 45, { overrideY = 464, static = true })
+      bossBanners.drawBossTitleBanner({ bossId = 4, titleTimer = 105, titleMaxTimer = 210 }, w, h, 45, { overrideY = 588, static = true })
       love.graphics.pop()
 
       -- Q2 (TR): bossPhaseCinematic Radial Spotlight + Counter-Rotating Rings + Boss 4 mid-morph
@@ -9873,21 +9899,56 @@ function love.draw()
       love.graphics.setScissor()
       vg.reset()
       local badges = {
-        { x = 10, y = 10, lbl = "4 BANNERS EXCLUSIVOS (FADE-WINGS / BRASÃO ALADO / B4 RULE)" },
+        { x = 10, y = 10, lbl = "5 BANNERS EXCLUSIVOS (PADRÃO UNIFICADO + BRASÕES GOTHIC-INK)" },
         { x = hw + 10, y = 10, lbl = "CINEMÁTICA DE FASE (SPOTLIGHT RADIAL + ANÉIS RÚNICOS)" },
         { x = 10, y = hh + 10, lbl = "BANNER DE ONDA (FLORES-DE-LIS) + BARKS (CRÂNIO / ITÁLICO)" },
         { x = hw + 10, y = hh + 10, lbl = "MATCH INTRO (VINHETA + ITÁLICO + LETTERBOX DOURADO)" },
       }
       for _, bg in ipairs(badges) do
         vg.setFillColor(0.03, 0.04, 0.08, 0.86)
-        vg.fillRect(bg.x, bg.y, 470, 24)
+        vg.fillRect(bg.x, bg.y, 500, 24)
         vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
         vg.setLineWidth(1.2)
-        vg.strokeRect(bg.x, bg.y, 470, 24)
+        vg.strokeRect(bg.x, bg.y, 500, 24)
         love.graphics.setFont(theme.font("cinzel", 10.5, 700))
         love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
         love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
       end
+      vg.reset()
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "v1_boss_banners_all" then
+      local bossBanners = require("src.render.bosses.bossBanners")
+      love.graphics.clear(0.038, 0.046, 0.072, 1)
+      local L = bossBanners.computeBannerLayout(w, h, nil, {})
+      local order = { 1, 5, 2, 3, 4 }
+      local gap = (L.mode == "portrait") and 56 or ((L.mode == "landscape_short") and ((h >= 440) and 22 or 12) or 34)
+      local totalStackH = 5 * L.bannerH + 4 * gap
+      local y0 = math_floor((h - totalStackH) * 0.5)
+      -- Subtle alignment reference guides (outer bounds, center axis, rivet axes)
+      love.graphics.setLineWidth(1)
+      love.graphics.setColor(1, 1, 1, 0.06)
+      love.graphics.line(L.startX, 0, L.startX, h)
+      love.graphics.line(L.endX, 0, L.endX, h)
+      love.graphics.line(L.centerX, 0, L.centerX, h)
+      local rvOff = L.totalW * L.rivetOffFrac
+      love.graphics.setColor(1, 0.84, 0.4, 0.08)
+      love.graphics.line(L.centerX - rvOff, 0, L.centerX - rvOff, h)
+      love.graphics.line(L.centerX + rvOff, 0, L.centerX + rvOff, h)
+      for idx, bid in ipairs(order) do
+        local oy = y0 + (idx - 1) * (L.bannerH + gap)
+        local mt = (bid == 4) and 210 or 180
+        bossBanners.drawBossTitleBanner({ bossId = bid, titleTimer = mt * 0.5, titleMaxTimer = mt }, w, h, 45, { overrideY = oy, static = true })
+      end
+      if h >= 500 then
+        local specFont = theme.font("mono", (w < 500) and 9 or 10, 500)
+        love.graphics.setFont(specFont)
+        love.graphics.setColor(0.75, 0.80, 0.88, 0.65)
+        local specStr = (w < 500)
+          and string.format("%dx%d | H=%d W=%d by=%d c=%.2f", w, h, L.bannerH, L.totalW, L.by, L.crestScale)
+          or string.format("%dx%d (%s)  |  H=%d  W=%d  hudBot=%d  by=%d  crest=%.2f", w, h, L.mode, L.bannerH, L.totalW, L.hudBottom, L.by, L.crestScale)
+        love.graphics.printf(specStr, 8, h - 22, w - 16, "center")
+      end
+      love.graphics.setColor(1, 1, 1, 1)
       vg.reset()
       widgets.endFrame(); qa.afterDraw(); return
     elseif qaScene == "phase_v18_hud_qa" then

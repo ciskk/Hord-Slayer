@@ -361,6 +361,7 @@ function M.init(e, world)
   e.attackCooldown = 14
   e.hoverAngle = 0
   e.titleTimer = 0
+  e.titleMaxTimer = 210
   e.damageMitigation = 0.65
   e.anchors = {}
   e.activeAnchorsCount = 3
@@ -982,7 +983,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.introTimer = max(0, e.introTimer - dt60)
     local p = 1 - (e.introTimer / e.introDuration)
     if p >= 0.18 and not e.sfx1 then e.sfx1 = true; if audioMod and audioMod.play then audioMod.play("warp") end end
-    if p >= 0.58 and not e.sfx2 then e.sfx2 = true; e.titleTimer = 210; if audioMod and audioMod.play then audioMod.play("forcefield") end end
+    if p >= 0.58 and not e.sfx2 then e.sfx2 = true; e.titleTimer = e.titleMaxTimer or 210; if audioMod and audioMod.play then audioMod.play("forcefield") end end
     if p >= 0.84 and not e.sfx3 then e.sfx3 = true; if audioMod and audioMod.play then audioMod.play("singularity") end; if cam and cam.triggerShake then cam.triggerShake(12) end end
     if e.introTimer <= 0 then
       for i = 1, #e.anchors do e.anchors[i].isTargetable = true end

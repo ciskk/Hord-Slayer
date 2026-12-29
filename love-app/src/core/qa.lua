@@ -88,6 +88,8 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss1_intro_wings",
   "v1_boss1_intro_roar",
   "v1_boss1_intro_end",
+  "v1_boss3_intro",
+  "v1_boss4_intro",
   "v1_arena_ashlands",
   "v1_arena_sandworm",
   "v1_boss5_apophis",
@@ -1784,6 +1786,71 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
+  elseif scene == "v1_boss3_intro" then
+    deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.vx = 0; p.vy = 0; p.facing = 1
+    world.props = {}
+    world.gems = {}
+    local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 3
+    boss.x = p.x + 150; boss.y = p.y - 10; boss.facing = -1
+    boss.actionState = "SPAWN_INTRO"
+    boss.introDuration = 360
+    boss.introTimer = 360 * (1 - 0.65)
+    boss.introAnimFrame = 45
+    boss.isTargetable = false
+    boss.titleTimer = 110; boss.titleMaxTimer = 180; boss.hasTriggeredTitle = true
+    boss.s1 = true; boss.s2 = true; boss.s3 = true
+    local isPortrait = cam.viewH > cam.viewW
+    local fZoom = cam.baseZoom * (isPortrait and 0.94 or 0.86)
+    local fX, fY = boss.x, boss.y - (isPortrait and 26 or 58)
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 1.0
+    cam.cinematic.bossZoom = fZoom; cam.cinematic.panX = fX; cam.cinematic.panY = fY
+    cam.setZoom(fZoom); cam.followTarget(fX, fY)
+    barks.clear(world)
+    world.waveAnnouncement = nil
+    world.lastAnnouncedWaveIndex = world.waveLevel or 1
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss4_intro" then
+    local introMod = require("src.render.bosses.abyssSovereignIntroDeath")
+    deps.startNewMatch("MAGE", { theme = "ABYSS", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x = 185; p.y = 140; p.vx = 0; p.vy = 0; p.facing = -1
+    local boss = spawner.spawnBoss(world, p, 4, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 5
+    boss.x = 0; boss.y = 0; boss.arenaCenterX = 0; boss.arenaCenterY = 0
+    boss.arenaRadius = 620; boss.targetArenaRadius = 620
+    world.arenaBounds = { type = "circle", cx = 0, cy = 0, radius = 620 }
+    abyssArena.setState(0, 0, 620, 1)
+    boss.actionState = "SPAWN_INTRO"
+    boss.introDuration = 560
+    boss.introTimer = 560 * (1 - 0.72)
+    boss.introAnimFrame = 45
+    boss.isTargetable = false
+    boss.titleTimer = 115; boss.titleMaxTimer = 210; boss.hasTriggeredTitle = true
+    boss.sfx1 = true; boss.sfx2 = true
+    local fZoom, fYNorm = introMod.getIntroFraming(cam.viewW, cam.viewH, boss.radius or 52, cam.baseZoom, 0.72)
+    local fX, fY = boss.x, boss.y + (cam.viewH / fZoom) * (0.5 - fYNorm)
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 1.0
+    cam.cinematic.bossZoom = fZoom; cam.cinematic.panX = fX; cam.cinematic.panY = fY
+    cam.setZoom(fZoom); cam.followTarget(fX, fY)
+    barks.clear(world)
+    world.waveAnnouncement = nil
+    world.lastAnnouncedWaveIndex = world.waveLevel or 1
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
   elseif scene == "v1_boss3_reaper" then
     deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
     local world = deps.getWorld()
@@ -3349,6 +3416,40 @@ function qa.stepParityScript(scene, frame, deps)
             m.slagFuse = 138; m.slagFuseMax = 165
           end
         end
+      end
+    end
+  elseif scene == "v1_boss3_intro" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      world.waveAnnouncement = nil
+      local b = world.currentBoss
+      if b and p then
+        b.x = p.x + 150; b.y = p.y - 10; b.facing = -1
+        b.actionState = "SPAWN_INTRO"; b.introDuration = 360; b.introTimer = 360 * (1 - 0.65)
+        b.introAnimFrame = 45; b.isTargetable = false
+        b.hasTriggeredTitle = true; b.titleTimer = 110; b.titleMaxTimer = 180
+      end
+    end
+  elseif scene == "v1_boss4_intro" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = 185; p.y = 140; p.vx = 0; p.vy = 0; p.facing = -1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      world.waveAnnouncement = nil
+      local b = world.currentBoss
+      if b then
+        b.x = 0; b.y = 0; b.arenaCenterX = 0; b.arenaCenterY = 0
+        b.actionState = "SPAWN_INTRO"; b.introDuration = 560; b.introTimer = 560 * (1 - 0.72)
+        b.introAnimFrame = 45; b.isTargetable = false
+        b.hasTriggeredTitle = true; b.titleTimer = 115; b.titleMaxTimer = 210
       end
     end
   elseif scene == "v1_boss3_reaper" then

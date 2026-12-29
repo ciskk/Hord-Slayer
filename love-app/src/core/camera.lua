@@ -299,6 +299,10 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
       targetZoom = fZoom
       focusX = fX
       focusY = fY
+    elseif boss.bossId == 3 and st == "SPAWN_INTRO" then
+      local isPortrait = cam.viewH > cam.viewW
+      targetZoom = cam.baseZoom * (isPortrait and 0.94 or 0.86)
+      focusY = boss.y - (isPortrait and 26 or 58)
     elseif boss.bossId == 5 and st == "SPAWN_INTRO" then
       local fZoom, fX, fY, customDecay = apophisIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, player)
       targetZoom = fZoom

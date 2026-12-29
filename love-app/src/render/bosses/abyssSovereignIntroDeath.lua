@@ -45,12 +45,14 @@ end
 function M.getIntroFraming(width, height, radius, baseZoom, progress)
   local scale = (radius or 40) / 52
   local approach = 1.04 + introEase((progress - 0.24) / 0.38) * 0.12
+  local isPortrait = (height or 720) > (width or 1280)
+  local fY = isPortrait and 0.54 or 0.56
   local fit = math_min(
     (width - 40) / (480 * scale),
-    (height * 0.35 - 12) / (260 * scale),
-    (height * 0.27 - 12) / (150 * scale)
+    (height * (fY - 0.24) - 12) / (200 * scale),
+    (height * (0.89 - fY) - 12) / (155 * scale)
   )
-  return math_max(0.4, math_min(baseZoom * approach, fit)), 0.46
+  return math_max(0.4, math_min(baseZoom * approach, fit)), fY
 end
 
 -- Reusable dynamic gradient descriptors (zero GC per frame)
