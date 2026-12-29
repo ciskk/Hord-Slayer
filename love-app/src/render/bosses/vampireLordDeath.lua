@@ -79,6 +79,14 @@ local TIER_RIM  = {
   "rgba(255, 198, 118, 0.92)",
 }
 
+-- Dedicated vortex palettes so bat wings read clearly against dense Act 2 obsidian smoke
+local VORTEX_BODY = { "#200612", "#2e0a1a", "#3e0e22" }
+local VORTEX_RIM  = {
+  "rgba(185, 42, 72, 0.48)",
+  "rgba(220, 64, 92, 0.62)",
+  "rgba(242, 162, 114, 0.74)",
+}
+
 -- Pre-allocated table of 96 articulated bats (zero per-frame allocations)
 -- Tier 1: 36 distant | Tier 2: 36 mid | Tier 3: 24 foreground
 local BATS = {}
@@ -122,6 +130,8 @@ for i = 1, M.BAT_COUNT do
 
   local escapeAng = ((i - 1) * GOLDEN_ANGLE + (h1 - 0.5) * 0.34) % TAU
   local swirlDir = (i % 2 == 0) and 1 or -1
+  local orbitR = 32 + h2 * 82 + (tier - 1) * 20
+  if i % 3 == 0 then orbitR = orbitR * 1.32 end
   BATS[i] = {
     tier = tier,
     escapeAng = escapeAng,
@@ -129,7 +139,7 @@ for i = 1, M.BAT_COUNT do
     scatterDelay = h5 * 0.08,
     hs = baseSpan,
     maxDist = maxDist,
-    orbitR = 32 + h2 * 82 + (tier - 1) * 20,
+    orbitR = orbitR,
     orbitSpeed = swirlDir * (4.6 + h3 * 3.2),
     orbitPhase = escapeAng - swirlDir * (0.55 + h1 * 1.3),
     swirlDir = swirlDir,
@@ -172,6 +182,8 @@ local function drawBatLayer(tierFilter, p, fc, seed, globalFade)
   local bodyCol = TIER_BODY[tierFilter]
   local eyeCol = TIER_EYE[tierFilter]
   local rimCol = TIER_RIM[tierFilter]
+  local vBodyCol = VORTEX_BODY[tierFilter]
+  local vRimCol = VORTEX_RIM[tierFilter]
 
   for i = 1, M.BAT_COUNT do
     local b = BATS[i]
@@ -181,10 +193,13 @@ local function drawBatLayer(tierFilter, p, fc, seed, globalFade)
       local bx, by, heading, outAlpha
       local puffAlpha = 0
       local ptx, pty = 0, 0
+      local useBody, useRim
 
       if p < scatterP then
         bx, by, heading = evalBatVortexPos(b, p, seed + i)
         outAlpha = 1.0
+        useBody = vBodyCol
+        useRim = vRimCol
       else
         local sx, sy = evalBatVortexPos(b, scatterP, seed + i)
         local uOut = seg(p, scatterP, 0.96 + (i % 5) * 0.008)
@@ -200,6 +215,8 @@ local function drawBatLayer(tierFilter, p, fc, seed, globalFade)
         local dLat = cos(uOut * PI) * b.curveAmp * 0.0055
         heading = dirAng + dLat
         outAlpha = 1.0 - smoothstep(seg(uOut, 0.72, 1.00))
+        useBody = bodyCol
+        useRim = rimCol
         if tierFilter == 3 then
           puffAlpha = sin(uOut * PI) * 0.36 * outAlpha
           ptx = bx - ca * (b.hs * 1.15)
@@ -216,7 +233,7 @@ local function drawBatLayer(tierFilter, p, fc, seed, globalFade)
         if puffAlpha > 0.02 then
           drawMistPuff(ptx, pty, b.hs * 0.95, puffAlpha * globalFade, false)
         end
-        drawBat(bx, by, b.hs, flap, tilt, finalA, bodyCol, eyeCol, rimCol)
+        drawBat(bx, by, b.hs, flap, tilt, finalA, useBody, eyeCol, useRim)
       end
     end
   end
@@ -289,18 +306,47 @@ local function drawDissolvingSilhouette(p, fc, globalFade)
       drawMistPuff(ox, oy, 38 + wProg * 28 + (k % 2) * 10, wAlpha, (k == 2))
     end
   end
+end
 
-  -- Glowing ruby eyes fading inside the cloud core
-  local eyeA = (1.0 - smoothstep(seg(p, 0.24, 0.41))) * globalFade
-  if eyeA > 0.02 then
-    local eyeY = -28 - seg(p, 0.18, 0.41) * 18
-    vg.setFillColor(1, 23 / 255, 68 / 255, eyeA * 0.96)
-    vg.fillEllipse(-7, eyeY, 4.4, 2.0, 0.2, 10)
-    vg.fillEllipse(7, eyeY, 4.4, 2.0, -0.2, 10)
-    vg.setFillColor(1, 200 / 255, 210 / 255, eyeA * 0.85)
-    vg.fillEllipse(-7, eyeY, 1.8, 0.9, 0.2, 8)
-    vg.fillEllipse(7, eyeY, 1.8, 0.9, -0.2, 8)
+-- Glowing ruby eyes (+ subtle imperial crown glint) rendered in front of dense Act 2 smoke puffs
+local function drawLingeringEyes(p, _fc, globalFade)
+  if p < 0.16 or p >= 0.44 then return end
+  local inA = (p < 0.18) and seg(p, 0.16, 0.18) or 1.0
+  local eyeA = inA * (1.0 - smoothstep(seg(p, 0.28, 0.43))) * globalFade
+  if eyeA <= 0.02 then return end
+  local eyeY = -28 - seg(p, 0.18, 0.43) * 18
+
+  -- Subtle imperial crown glint hovering over the fading gaze
+  local crownA = eyeA * 0.42
+  if crownA > 0.02 then
+    local cy = eyeY - 12
+    vg.setFillColor(212 / 255, 175 / 255, 55 / 255, crownA)
+    vg.beginPath()
+    vg.moveTo(-10, cy + 4)
+    vg.lineTo(-12, cy - 5)
+    vg.lineTo(-4, cy)
+    vg.closePath()
+    vg.fill()
+    vg.beginPath()
+    vg.moveTo(-4, cy + 4)
+    vg.lineTo(0, cy - 8)
+    vg.lineTo(4, cy + 4)
+    vg.closePath()
+    vg.fill()
+    vg.beginPath()
+    vg.moveTo(4, cy)
+    vg.lineTo(12, cy - 5)
+    vg.lineTo(10, cy + 4)
+    vg.closePath()
+    vg.fill()
   end
+
+  vg.setFillColor(1, 23 / 255, 68 / 255, eyeA * 0.98)
+  vg.fillEllipse(-7, eyeY, 4.6, 2.1, 0.2, 10)
+  vg.fillEllipse(7, eyeY, 4.6, 2.1, -0.2, 10)
+  vg.setFillColor(1, 214 / 255, 222 / 255, eyeA * 0.90)
+  vg.fillEllipse(-7, eyeY, 1.9, 0.95, 0.2, 8)
+  vg.fillEllipse(7, eyeY, 1.9, 0.95, -0.2, 8)
 end
 
 -- Act 1 (p < 0.24): billowing dark mist behind the convulsing Vampire Lord body
@@ -349,13 +395,13 @@ function M.draw(e, fc)
   local globalFade = 1.0 - smoothstep(seg(p, 0.92, 1.00))
   if globalFade <= 0.005 then return end
 
-  -- 1. Layer 0: Dense turbulent black smoke cloud back puffs (10 puffs spanning ~240x175px)
+  -- 1. Layer 0: Dense turbulent black smoke cloud back puffs (10 puffs spanning ~240x175px, asymmetric lobes)
   local cloudEnv = smoothstep(seg(p, 0.15, 0.26)) * (1.0 - smoothstep(seg(p, 0.44, 0.62)))
   if cloudEnv > 0.01 then
     local spread = seg(p, 0.20, 0.48)
     for m = 1, 10 do
       local ang = fCount * 0.042 + m * (TAU / 10) + seed * 0.003
-      local rxOrb = (28 + (m % 3) * 26 + 24 * spread)
+      local rxOrb = (28 + (m % 3) * 26 + 24 * spread) * (0.72 + 0.56 * hashUnit(m * 5.3 + seed * 0.01))
       local ryOrb = rxOrb * 0.72
       local mx = cos(ang) * rxOrb
       local my = -6 + sin(ang) * ryOrb
@@ -367,7 +413,7 @@ function M.draw(e, fc)
   -- Distant tier 1 bats
   drawBatLayer(1, p, fCount, seed, globalFade)
 
-  -- 2. Layer 1: Boiling crimson core mist + soft dissolving ghostly silhouette & ruby eyes
+  -- 2. Layer 1: Boiling crimson core mist + soft dissolving ghostly silhouette
   if cloudEnv > 0.01 then
     for m = 1, 4 do
       local ang = -fCount * 0.058 + m * (TAU / 4)
@@ -381,7 +427,7 @@ function M.draw(e, fc)
 
   drawDissolvingSilhouette(p, fCount, globalFade)
 
-  -- 3. Layer 2: Mid-depth bats + front boiling black mist puffs (8 puffs)
+  -- 3. Layer 2: Front boiling black mist puffs (8 puffs), lingering ruby gaze & mid-depth bats
   if cloudEnv > 0.01 then
     local spread = seg(p, 0.22, 0.48)
     for m = 1, 8 do
@@ -395,6 +441,7 @@ function M.draw(e, fc)
     end
   end
 
+  drawLingeringEyes(p, fCount, globalFade)
   drawBatLayer(2, p, fCount, seed, globalFade)
 
   -- Act 3 subtle expanding dark smoke wave + 16 radial torn dark mist wisps drifting with the swarm

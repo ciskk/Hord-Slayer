@@ -90,8 +90,10 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss1_intro_roar",
   "v1_boss1_intro_skip",
   "v1_boss1_intro_end",
+  "v1_boss1_death_agony",
   "v1_boss1_death_cloud",
   "v1_boss1_death_scatter",
+  "v1_boss1_death_fade",
   "boss1_mist_dash_qa",
   "v1_boss1_mist_combat",
   "v1_boss3_intro",
@@ -538,8 +540,10 @@ local BOSS1_INTRO_SCENES = {
 }
 
 local BOSS1_DEATH_SCENES = {
+  v1_boss1_death_agony   = { progress = 0.14 },
   v1_boss1_death_cloud   = { progress = 0.34 },
   v1_boss1_death_scatter = { progress = 0.66 },
+  v1_boss1_death_fade    = { progress = 0.90 },
 }
 
 local function applyBoss1IntroQaState(b, cfg, p)
@@ -1444,9 +1448,27 @@ function qa.setupParityScene(scene, deps)
     boss.deathBeatCloud = (cfg.progress >= 0.20)
     boss.deathBeatScatter = (cfg.progress >= 0.45)
     boss.deathBeatFade = (cfg.progress >= 0.85)
+    boss.deathPoolsLaid = (cfg.progress >= 0.45)
     boss.isTargetable = false
     boss.isVulnerable = false
     boss.titleTimer = 0
+    local envMod = require("src.render.environment")
+    envMod.clearBloodSplats()
+    if cfg.progress >= 0.45 then
+      local by = boss.y + 14
+      envMod.addBloodSplat(boss.x, by, nil, boss, {
+        bloodType = "CRIMSON", baseType = "BOSS_1", bossId = 1, isBoss = true,
+        radius = 28, scale = 1.00, archetype = 0, angle = 0.2, jitter = 5,
+      })
+      envMod.addBloodSplat(boss.x + 28, by + 10, nil, boss, {
+        bloodType = "CRIMSON", baseType = "BOSS_1", bossId = 1, isBoss = true,
+        radius = 24, scale = 0.78, archetype = 1, angle = 1.15, jitter = 8,
+      })
+      envMod.addBloodSplat(boss.x - 26, by + 8, nil, boss, {
+        bloodType = "CRIMSON", baseType = "BOSS_1", bossId = 1, isBoss = true,
+        radius = 22, scale = 0.74, archetype = 0, angle = -0.75, jitter = 8,
+      })
+    end
     local isPortrait = cam.viewH > cam.viewW
     local zStart = isPortrait and 0.96 or 1.00
     local zPeak  = isPortrait and 1.04 or 1.12
@@ -3249,6 +3271,7 @@ function qa.stepParityScript(scene, frame, deps)
         b.deathBeatCloud = (cfg.progress >= 0.20)
         b.deathBeatScatter = (cfg.progress >= 0.45)
         b.deathBeatFade = (cfg.progress >= 0.85)
+        b.deathPoolsLaid = (cfg.progress >= 0.45)
         b.isTargetable = false
         b.isVulnerable = false
         b.titleTimer = 0

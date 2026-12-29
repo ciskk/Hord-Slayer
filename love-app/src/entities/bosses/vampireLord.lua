@@ -694,6 +694,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.deathBeatCloud = false
     e.deathBeatScatter = false
     e.deathBeatFade = false
+    e.deathPoolsLaid = false
     e.deathParticleAcc = 0
     e.isTargetable = false
     e.isVulnerable = false
@@ -764,6 +765,29 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
     if p >= 0.45 and not e.deathBeatScatter then
       e.deathBeatScatter = true
+      if not e.deathPoolsLaid and environment and environment.addBloodSplat then
+        local by = e.y + 14
+        INTRO_BLOOD_OPTS.radius = 28
+        INTRO_BLOOD_OPTS.scale = 1.00
+        INTRO_BLOOD_OPTS.archetype = 0
+        INTRO_BLOOD_OPTS.angle = 0.2
+        INTRO_BLOOD_OPTS.jitter = 5
+        environment.addBloodSplat(e.x, by, nil, e, INTRO_BLOOD_OPTS)
+        INTRO_BLOOD_OPTS.radius = 24
+        INTRO_BLOOD_OPTS.scale = 0.78
+        INTRO_BLOOD_OPTS.archetype = 1
+        INTRO_BLOOD_OPTS.angle = 1.15
+        INTRO_BLOOD_OPTS.jitter = 8
+        environment.addBloodSplat(e.x + 28, by + 10, nil, e, INTRO_BLOOD_OPTS)
+        INTRO_BLOOD_OPTS.radius = 22
+        INTRO_BLOOD_OPTS.scale = 0.74
+        INTRO_BLOOD_OPTS.archetype = 0
+        INTRO_BLOOD_OPTS.angle = -0.75
+        INTRO_BLOOD_OPTS.jitter = 8
+        environment.addBloodSplat(e.x - 26, by + 8, nil, e, INTRO_BLOOD_OPTS)
+        INTRO_BLOOD_OPTS.radius = 26
+        e.deathPoolsLaid = true
+      end
       if audioMod and audioMod.play then
         audioMod.play("vamp_bat_swarm", 0.98, SFX_DEATH_SCATTER)
         audioMod.play("vamp_blood_seal", 0.70, SFX_DEATH_SEAL)

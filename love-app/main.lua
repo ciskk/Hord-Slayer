@@ -3800,31 +3800,47 @@ local function runUnitAssertions()
           spawner.spawnEnemy(dw, worldMod, "VAMPIRE_GARGOYLE", 90, 20)
           dw.grid:rebuild(dw.enemies)
           local prevDyingLen = #(dw.dyingEnemies or {})
+          environment.clearBloodSplats()
+          local deathSfxCounts = {}
+          local deathMockAudio = {
+            play = function(name)
+              deathSfxCounts[name] = (deathSfxCounts[name] or 0) + 1
+            end,
+          }
 
           combat.killEnemy(dw, dp, db, nil, nil)
           assert(db.hp == 0 and db.dead == false, "killEnemy must keep Boss 1 alive at hp=0 for DEATH_COLLAPSE")
-          enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam)
+          enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, deathMockAudio, cam)
           assert(db.actionState == "DEATH_COLLAPSE" and db.isTargetable == false and db.crimsonCage == nil
             and #dw.bossTelegraphs == 0 and #dw.enemyBullets == 0 and dp.iFrames >= 75 and #dw.enemies == 1,
             "Boss 1 DEATH_COLLAPSE entry must clear cage/telegraphs/bullets/gargoyles and shield player")
           assert(#(dw.dyingEnemies or {}) > prevDyingLen, "Living VAMPIRE_GARGOYLE must dissolve into dyingEnemies on Boss 1 death")
 
-          for _ = 1, 29 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          for _ = 1, 29 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, deathMockAudio, cam) end
           assert(db.deathAct == 1 and db.dead == false, "Boss 1 frame 30 must be in deathAct 1")
-          for _ = 1, 60 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          for _ = 1, 60 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, deathMockAudio, cam) end
           assert(db.deathAct == 2 and db.deathBeatCloud == true and db.dead == false, "Boss 1 frame 90 must be in deathAct 2 (cloud)")
-          for _ = 1, 90 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          for _ = 1, 90 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, deathMockAudio, cam) end
           assert(db.deathAct == 3 and db.deathBeatScatter == true and db.dead == false, "Boss 1 frame 180 must be in deathAct 3 (scatter)")
           local hasZeroDmgSw = false
           for _, sw in ipairs(dw.bossShockwaves or {}) do
             if (sw.damage or 0) == 0 and (sw.knockback or 0) == 0 then hasZeroDmgSw = true end
           end
           assert(hasZeroDmgSw == true, "Boss 1 scatter beat must emit decorative zero-damage shockwave")
-          for _ = 1, 90 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          for _ = 1, 90 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, deathMockAudio, cam) end
           assert(db.deathAct == 4 and db.deathBeatFade == true and db.dead == false, "Boss 1 frame 270 must be in deathAct 4 (fade)")
-          for _ = 1, 35 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, nil, cam) end
+          for _ = 1, 35 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, deathMockAudio, cam) end
           assert(db.dead == true and db.actionState == "DEAD" and #dw.enemies == 0 and dw.bossesDefeatedThisRun[1] == true,
             "Boss 1 must complete DEATH_COLLAPSE at 300f and record defeat")
+          assert((deathSfxCounts["shatter"] or 0) >= 1 and (deathSfxCounts["vamp_sovereign_roar"] or 0) >= 1
+            and (deathSfxCounts["vamp_bat_swarm"] or 0) >= 2 and (deathSfxCounts["smoke_bomb"] or 0) >= 1
+            and (deathSfxCounts["vamp_blood_seal"] or 0) >= 1,
+            "Boss 1 DEATH_COLLAPSE must play all curated SFX beats")
+          assert((deathSfxCounts["death_nova"] or 0) == 0,
+            "Boss 1 DEATH_COLLAPSE must suppress generic death_nova at frame 300")
+          assert(db.deathPoolsLaid == true and environment.getBloodSplatCount() == 3,
+            "Boss 1 DEATH_COLLAPSE must lay 3 residual crimson pools once (no duplication at frame 300)")
+          environment.clearBloodSplats()
           waves.update(dw, worldMod, spawner, dp, 1.0, nil, cam)
           assert(dw.bossMode == false and dw.waitingForBossChest == true and #dw.chests >= 1,
             "waves.update must spawn Boss chest after Boss 1 DEATH_COLLAPSE")
@@ -3878,8 +3894,10 @@ local function runUnitAssertions()
           -- Boss 1 Death Collapse Fase 2 (96-bat cloud Zero-GC + Zero-Triangulate + QA scenarios)
           local b1D = require("src.render.bosses.vampireLordDeath")
           assert(b1D.BAT_COUNT >= 96, "vampireLordDeath must pre-allocate >= 96 bats")
+          assert(qa1.isParityScenario("v1_boss1_death_agony") == true, "Missing v1_boss1_death_agony QA scenario")
           assert(qa1.isParityScenario("v1_boss1_death_cloud") == true, "Missing v1_boss1_death_cloud QA scenario")
           assert(qa1.isParityScenario("v1_boss1_death_scatter") == true, "Missing v1_boss1_death_scatter QA scenario")
+          assert(qa1.isParityScenario("v1_boss1_death_fade") == true, "Missing v1_boss1_death_fade QA scenario")
 
           local dMock = { bossId = 1, x = 0, y = 0, radius = 38, facing = -1, actionState = "DEATH_COLLAPSE", deathProgress = 0, deathMaxTimer = 300, deathSeed = 1337 }
           for i = 1, 16 do

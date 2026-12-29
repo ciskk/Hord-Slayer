@@ -574,39 +574,41 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
             world.bossesDefeatedThisRun[bid] = true
             progression.recordCreatureKill("BOSS_" .. tostring(bid))
             progression.recordRunProgress({ bossDefeated = bid }, audioMod)
-            if audioMod and audioMod.play then audioMod.play("death_nova") end
-            local bR = e.radius or 34
-            local bHitAng = atan2(e.y - player.y, e.x - player.x)
-            local activeBoss = world and world.currentBoss or nil
-            bloodOptsScratch.baseType = "BOSS_" .. tostring(bid)
-            bloodOptsScratch.gargoyleVariant = nil
-            bloodOptsScratch.bossId = bid
-            bloodOptsScratch.bloodType = nil
-            bloodOptsScratch.archetype = 0
-            bloodOptsScratch.variant = nil
-            bloodOptsScratch.angle = bHitAng
-            bloodOptsScratch.radius = bR
-            bloodOptsScratch.isElite = false
-            bloodOptsScratch.isMiniBoss = false
-            bloodOptsScratch.isBoss = true
-            bloodOptsScratch.scale = nil
-            bloodOptsScratch.initialAge = 0
-            bloodOptsScratch.jitter = 6
-            local bbx = e.x
-            local bby = e.y + bR * 0.36
-            environment.addBloodSplat(bbx, bby, nil, activeBoss, bloodOptsScratch)
-            bloodOptsScratch.scale = 0.78
-            bloodOptsScratch.archetype = 1
-            bloodOptsScratch.jitter = 10
-            bloodOptsScratch.angle = bHitAng + 0.55
-            environment.addBloodSplat(bbx + cos(bHitAng + 0.55) * (bR * 1.15), bby + sin(bHitAng + 0.55) * (bR * 0.78), nil, activeBoss, bloodOptsScratch)
-            bloodOptsScratch.scale = 0.74
-            bloodOptsScratch.archetype = 2
-            bloodOptsScratch.angle = bHitAng - 0.62
-            environment.addBloodSplat(bbx + cos(bHitAng - 0.62) * (bR * 1.05), bby + sin(bHitAng - 0.62) * (bR * 0.72), nil, activeBoss, bloodOptsScratch)
-            bloodOptsScratch.scale = nil
-            bloodOptsScratch.archetype = nil
-            bloodOptsScratch.bossId = nil
+            if bid ~= 1 and audioMod and audioMod.play then audioMod.play("death_nova") end
+            if not e.deathPoolsLaid then
+              local bR = e.radius or 34
+              local bHitAng = atan2(e.y - player.y, e.x - player.x)
+              local activeBoss = world and world.currentBoss or nil
+              bloodOptsScratch.baseType = "BOSS_" .. tostring(bid)
+              bloodOptsScratch.gargoyleVariant = nil
+              bloodOptsScratch.bossId = bid
+              bloodOptsScratch.bloodType = nil
+              bloodOptsScratch.archetype = 0
+              bloodOptsScratch.variant = nil
+              bloodOptsScratch.angle = bHitAng
+              bloodOptsScratch.radius = bR
+              bloodOptsScratch.isElite = false
+              bloodOptsScratch.isMiniBoss = false
+              bloodOptsScratch.isBoss = true
+              bloodOptsScratch.scale = nil
+              bloodOptsScratch.initialAge = 0
+              bloodOptsScratch.jitter = 6
+              local bbx = e.x
+              local bby = e.y + bR * 0.36
+              environment.addBloodSplat(bbx, bby, nil, activeBoss, bloodOptsScratch)
+              bloodOptsScratch.scale = 0.78
+              bloodOptsScratch.archetype = 1
+              bloodOptsScratch.jitter = 10
+              bloodOptsScratch.angle = bHitAng + 0.55
+              environment.addBloodSplat(bbx + cos(bHitAng + 0.55) * (bR * 1.15), bby + sin(bHitAng + 0.55) * (bR * 0.78), nil, activeBoss, bloodOptsScratch)
+              bloodOptsScratch.scale = 0.74
+              bloodOptsScratch.archetype = 2
+              bloodOptsScratch.angle = bHitAng - 0.62
+              environment.addBloodSplat(bbx + cos(bHitAng - 0.62) * (bR * 1.05), bby + sin(bHitAng - 0.62) * (bR * 0.72), nil, activeBoss, bloodOptsScratch)
+              bloodOptsScratch.scale = nil
+              bloodOptsScratch.archetype = nil
+              bloodOptsScratch.bossId = nil
+            end
             cleanupBoss1Entities(world, e, combat)
             cleanupBoss2Entities(world, e, combat)
             cleanupBoss5Entities(world, e, combat)
