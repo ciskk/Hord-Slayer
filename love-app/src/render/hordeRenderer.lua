@@ -2532,6 +2532,12 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
     end
   end
   local boss5 = findActiveBoss5(world, visibleList)
+  if boss5 and boss5.eggShells then
+    vg.reset()
+    apophisPropsRenderer.drawEggShells(boss5, fc, mobAlpha)
+    vg.reset()
+    lg.setColor(1, 1, 1, 1)
+  end
   local useInterleave = (interleaveOpts ~= nil) and (hasStructures or interleaveOpts.playerOnly == true)
 
   if useInterleave then

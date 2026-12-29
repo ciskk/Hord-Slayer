@@ -954,7 +954,59 @@ local function countActiveBrood(world, e)
   return cnt
 end
 
+function M.clearEggShells(e)
+  local shells = e and e.eggShells
+  if not shells then return end
+  for i = 1, #shells do
+    local sh = shells[i]
+    if sh then
+      sh.active = false
+      sh.life = 0
+      sh.stamp = 0
+    end
+  end
+  if e then e._eggShellStamp = 0 end
+end
+
+function M.spawnEggShell(e, x, y, isPhase2, hatched, seed)
+  if not e then return end
+  if not e.eggShells then
+    e.eggShells = {}
+    for i = 1, 6 do
+      e.eggShells[i] = { active = false, x = 0, y = 0, isPhase2 = false, hatched = false, life = 0, maxLife = 180, seed = 0, stamp = 0 }
+    end
+  end
+  local shells = e.eggShells
+  local slot = nil
+  local oldestStamp = 1e18
+  local oldest = shells[1]
+  for i = 1, #shells do
+    local sh = shells[i]
+    if sh and not sh.active then
+      slot = sh
+      break
+    end
+    if sh and (sh.stamp or 0) < oldestStamp then
+      oldestStamp = sh.stamp or 0
+      oldest = sh
+    end
+  end
+  if not slot then slot = oldest end
+  if not slot then return end
+  e._eggShellStamp = (e._eggShellStamp or 0) + 1
+  slot.active = true
+  slot.x = x or e.x or 0
+  slot.y = y or e.y or 0
+  slot.isPhase2 = (isPhase2 == true)
+  slot.hatched = (hatched == true)
+  slot.life = 180
+  slot.maxLife = 180
+  slot.seed = seed or 0
+  slot.stamp = e._eggShellStamp
+end
+
 local function clearActiveEggs(world, e, combat)
+  if e then M.clearEggShells(e) end
   if e and e.activeEggs then
     for i = #e.activeEggs, 1, -1 do
       local egg = e.activeEggs[i]
@@ -1310,6 +1362,20 @@ local function spawnBroodEggs(world, player, e, combat, audioMod)
 end
 
 local function updateBroodEggs(world, e, dt60, combat, audioMod)
+  local shells = e and e.eggShells
+  if shells then
+    for i = 1, #shells do
+      local sh = shells[i]
+      if sh and sh.active then
+        sh.life = (sh.life or 0) - dt60
+        if sh.life <= 0 then
+          sh.active = false
+          sh.life = 0
+        end
+      end
+    end
+  end
+
   local eggs = e and e.activeEggs
   if not eggs or #eggs == 0 then return end
   local spawnerMod = nil
@@ -1322,6 +1388,7 @@ local function updateBroodEggs(world, e, dt60, combat, audioMod)
       table.remove(eggs, i)
     elseif egg.dead or (egg.hp or 0) <= 0 then
       -- Destroyed in time by the player: shatter without spawning STALKER (0 XP/drops)
+      M.spawnEggShell(e, egg.x, egg.y, egg.isPhase2, false, egg.seed)
       egg.dead = true; egg.active = false; egg.isTargetable = false
       egg.deathProcessed = true; egg.eggResolved = true
       table.remove(eggs, i)
@@ -1357,6 +1424,7 @@ local function updateBroodEggs(world, e, dt60, combat, audioMod)
     else -- LANDED
       egg.hatchTimer = (egg.hatchTimer or 0) - dt60
       if egg.hatchTimer <= 0 then
+        M.spawnEggShell(e, egg.x, egg.y, egg.isPhase2, true, egg.seed)
         egg.dead = true; egg.active = false; egg.isTargetable = false
         egg.deathProcessed = true; egg.eggResolved = true
         table.remove(eggs, i)
@@ -2578,6 +2646,11 @@ function M.init(e, world)
   e.delayedActions = {}
   e.activeEggs = {}
   e._nextEggId = 0
+  e.eggShells = {}
+  for i = 1, 6 do
+    e.eggShells[i] = { active = false, x = 0, y = 0, isPhase2 = false, hatched = false, life = 0, maxLife = 180, seed = 0, stamp = 0 }
+  end
+  e._eggShellStamp = 0
   e.outcrops = {}
   e.outcropCooldown = 0
   e._nextOutcropId = 0
@@ -6499,15 +6572,23 @@ function M.runUnitTest()
       vgMod2.reset()
       local sp0, sd0 = vgMod2.getStackDepth()
       propsRen.drawEggs(b, 45, 1.0)
+      local urgentEgg = { id = 919901, x = 90, y = 40, z = 0, radius = 18, eggState = "LANDED", eggResolved = false, isPhase2 = true, hatchTimer = 18, hatchMaxTimer = 108, hp = 300, maxHp = 800, dead = false, seed = 2.3 }
+      propsRen.drawEgg(urgentEgg, 45, 1.0)
+      local flyingEgg = { id = 919902, x = -20, y = -10, z = 64, startX = 80, startY = 10, startZ = 30, targetX = -90, targetY = 30, arcHeight = 96, radius = 18, eggState = "FLYING", eggResolved = false, isPhase2 = false, flightTimer = 14, flightMaxTimer = 28, hatchTimer = 108, hatchMaxTimer = 108, hp = 800, maxHp = 800, dead = false, seed = 1.1 }
+      propsRen.drawEgg(flyingEgg, 45, 1.0)
+      M.spawnEggShell(b, 0, 50, true, true, 2.4)
+      M.spawnEggShell(b, -60, 55, false, false, 1.3)
+      propsRen.drawEggShells(b, 45, 1.0)
       local sp1, sd1 = vgMod2.getStackDepth()
-      assert(sp1 == sp0 and sd1 == sd0, "vg stack leak in drawEggs")
-      assert(triCalls == 0, "drawEggs triggered love.math.triangulate " .. tostring(triCalls) .. " times")
+      assert(sp1 == sp0 and sd1 == sd0, "vg stack leak in drawEggs/drawEggShells")
+      assert(triCalls == 0, "drawEggs/drawEggShells triggered love.math.triangulate " .. tostring(triCalls) .. " times")
     end)
     love.math.triangulate = origTri
     vgMod2.reset()
     lg.setCanvas(prevC and { prevC, stencil = true } or nil)
     eggC:release()
-    assert(okEg, "drawEggs check failed: " .. tostring(errEg))
+    assert(okEg, "drawEggs/drawEggShells check failed: " .. tostring(errEg))
+    M.clearEggShells(b)
 
     -- Destroy egg 1 before hatchTimer expires using real onEnemyDeath callback -> 0 gems/drops/kills, prevents STALKER from egg 1
     assert(egg1.color == "#e8c588", "F1 egg must define non-red color (#e8c588), got " .. tostring(egg1.color))
@@ -6525,6 +6606,13 @@ function M.runUnitTest()
     stepFrames(1)
     assert(egg1.dead == true and egg1.eggResolved == true and #w.gems == 0 and #w.drops == 0 and (w.kills or 0) == killsBeforeEgg,
       "Destroying APOPHIS_EGG must award 0 gems/drops/kills even with real onDeathFn")
+    local sawDestroyedShell = false
+    for si = 1, #(b.eggShells or {}) do
+      if b.eggShells[si] and b.eggShells[si].active and b.eggShells[si].hatched == false and (b.eggShells[si].life or 0) >= 175 then
+        sawDestroyedShell = true
+      end
+    end
+    assert(sawDestroyedShell == true, "Destroying APOPHIS_EGG must spawn an active residual eggShell (life~180)")
     -- Direct defensive call to onEnemyDeath must also ignore isBossSubTarget
     enemyLifecycle.onEnemyDeath(w, p, egg1, nil, mockWorldMod, mockCam)
     assert(#w.gems == 0 and #w.drops == 0 and (w.kills or 0) == killsBeforeEgg,
@@ -6538,6 +6626,13 @@ function M.runUnitTest()
     end
     assert(#broodList == 1 and broodList[1].baseType == "STALKER" and broodList[1].scale == 0.85 and broodList[1].xp == 0,
       "Only surviving egg must hatch into 1 juvenile STALKER (got " .. tostring(#broodList) .. ")")
+    local sawHatchedShell = false
+    for si = 1, #(b.eggShells or {}) do
+      if b.eggShells[si] and b.eggShells[si].active and b.eggShells[si].hatched == true then
+        sawHatchedShell = true
+      end
+    end
+    assert(sawHatchedShell == true, "Hatching APOPHIS_EGG must spawn an active hatched eggShell")
     assert(broodList[1].dmg == 26, "Apophis brood STALKER dmg must be 26 (-25%), got " .. tostring(broodList[1].dmg))
     -- Killing hatched brood produces 0 gems/drops
     w.gems = {}; w.drops = {}
@@ -6559,9 +6654,13 @@ function M.runUnitTest()
     assert(sawBroodWave == true, "BROOD_SPAWN F2 must emit maxRadius=155 tail shockwave")
     assert(b.activeEggs and #b.activeEggs == 3 and b.activeEggs[1].isPhase2 == true,
       "BROOD_SPAWN F2 must throw exactly 3 obsidian-emerald eggs (got " .. tostring(b.activeEggs and #b.activeEggs or 0) .. ")")
-    -- cleanupEntities removes all active eggs
+    -- cleanupEntities removes all active eggs & eggShells
     M.cleanupEntities(w, b, combat)
-    assert(#b.activeEggs == 0 and countActiveBrood(w, b) == 0, "cleanupEntities must clear all active eggs")
+    local activeShellsAfter = 0
+    for si = 1, #(b.eggShells or {}) do
+      if b.eggShells[si] and b.eggShells[si].active then activeShellsAfter = activeShellsAfter + 1 end
+    end
+    assert(#b.activeEggs == 0 and countActiveBrood(w, b) == 0 and activeShellsAfter == 0, "cleanupEntities must clear all active eggs and eggShells")
     spawnBodyHitNodes(b, w)
     syncBodyHitNodes(b)
 

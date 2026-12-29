@@ -4858,21 +4858,24 @@ do
 
       elseif scene == "boss5_eggs_qa" then
         -- 4 large panels (2x2 Desktop & Mobile): interactive destructible chitinous eggs
-        local function makeQaEgg(boss, idNum, x, y, z, isP2, state, flightT, hatchT, hpFrac)
+        local function makeQaEgg(boss, idNum, x, y, z, isP2, state, flightT, hatchT, hpFrac, startX, startY, startZ, targetX, targetY)
           local mhp = max(1, floor((boss.maxHp or 46500) * 0.018 + 0.5))
           return {
             id = 920000 + idNum, baseType = "APOPHIS_EGG", type = "APOPHIS_EGG", name = "APOPHIS_EGG",
             isBoss = false, isBossSubTarget = true, isApophisEgg = true, ownerBoss = boss,
             active = true, isTargetable = (state == "LANDED"), eggState = state, eggResolved = false,
             isPhase2 = isP2, x = x, y = y, z = z, radius = 18,
+            startX = startX, startY = startY, startZ = startZ,
+            targetX = targetX, targetY = targetY, arcHeight = 96,
             flightTimer = flightT, flightMaxTimer = 28,
             hatchTimer = hatchT, hatchMaxTimer = 108,
             hp = max(1, floor(mhp * (hpFrac or 1.0) + 0.5)), maxHp = mhp,
+            color = isP2 and "#44f05c" or "#e8c588",
             hitFlash = 0, dead = false, xp = 0, seed = idNum * 1.9,
           }
         end
 
-        -- Panel 1: F1 EGGS FLYING (2 eggs arcing mid-air with ground shadows)
+        -- Panel 1: F1 EGGS FLYING (2 ovoid eggs arcing mid-air with landing targets & parabolic trail)
         do
           local ix, iy = cellOrigin(1)
           local simW, p, boss, simCam = createSimContext("KNIGHT")
@@ -4880,15 +4883,15 @@ do
           boss.actionState = "BROOD_SPAWN"; boss.actionTimer = 18; boss.maxActionTimer = 44; boss.jawOpen = 0.85
           p.x, p.y = -140, 45
           boss.activeEggs = {
-            makeQaEgg(boss, 1, -28, -16, 86, false, "FLYING", 16, 108, 1.0),
-            makeQaEgg(boss, 2, -62, 58, 68, false, "FLYING", 12, 108, 1.0),
+            makeQaEgg(boss, 1, -28, -16, 86, false, "FLYING", 16, 108, 1.0, 26, -6, 36, -68, -24),
+            makeQaEgg(boss, 2, -62, 58, 68, false, "FLYING", 12, 108, 1.0, 24, 18, 36, -98, 76),
           }
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -10, 12, isPortrait and 0.48 or 0.72, innerW, innerH,
             { subTag = "F1 ARREMESSO", showHero = true })
-          drawCellChrome(1, isPortrait and "1. F1 VOO" or "1. F1 OVOS EM ARCO PARABOLICO", "EGGS=2 flight=28f", "sombra real no chao", nil)
+          drawCellChrome(1, isPortrait and "1. F1 VOO" or "1. F1 OVOS OVAIS EM ARCO PARABOLICO", "EGGS=2 flight=28f", "alvo pouso + rastro", nil)
         end
 
-        -- Panel 2: F1 EGGS LANDED (ochre cocoons w/ countdown ring & early cracks)
+        -- Panel 2: F1 EGGS LANDED (ovoid ochre cocoons w/ sand nest, countdown ring & clear HP bar)
         do
           local ix, iy = cellOrigin(2)
           local simW, p, boss, simCam = createSimContext("KNIGHT")
@@ -4900,10 +4903,10 @@ do
           }
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -10, 16, isPortrait and 0.48 or 0.72, innerW, innerH,
             { subTag = "F1 POUSADOS", showHero = true })
-          drawCellChrome(2, isPortrait and "2. F1 POUSO" or "2. F1 OVOS + BARRA HP / ANEL", "EGGS=2 hatch=108f", "fissuras + anel regressivo", nil)
+          drawCellChrome(2, isPortrait and "2. F1 POUSO" or "2. F1 OVOS OVAIS + NINHO / ANEL / HP", "EGGS=2 hatch=108f", "fissuras + barra livre", nil)
         end
 
-        -- Panel 3: F2 EGGS URGENT (3 obsidian-emerald cocoons pulsing/cracking <35%)
+        -- Panel 3: F2 EGGS URGENT (3 obsidian-emerald ovoid cocoons pulsing/cracking <35%)
         do
           local ix, iy = cellOrigin(3)
           local simW, p, boss, simCam = createSimContext("MAGE")
@@ -4916,10 +4919,10 @@ do
           }
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -10, 14, isPortrait and 0.48 or 0.72, innerW, innerH,
             { subTag = "F2 URGENTE <35%", showHero = true })
-          drawCellChrome(3, isPortrait and "3. F2 URGENTE" or "3. F2 OVOS QUITINOSOS (<35%)", "EGGS=3 tremor+brilho", "esmeralda pulsante", nil)
+          drawCellChrome(3, isPortrait and "3. F2 URGENTE" or "3. F2 OVOS OVAIS QUITINOSOS (<35%)", "EGGS=3 nucleo+tremor", "esmeralda pulsante", nil)
         end
 
-        -- Panel 4: F2 HATCH + BROOD (juvenile STALKER hatched + surviving damaged egg)
+        -- Panel 4: F2 HATCH + BROOD + RESIDUAL EGG SHELL
         do
           local ix, iy = cellOrigin(4)
           local simW, p, boss, simCam = createSimContext("MAGE")
@@ -4928,6 +4931,10 @@ do
           boss.activeEggs = {
             makeQaEgg(boss, 8, -42, 72, 0, true, "LANDED", 0, 20, 0.34),
           }
+          boss.eggShells[1] = {
+            active = true, x = -78, y = -20, isPhase2 = true, hatched = true,
+            life = 160, maxLife = 180, seed = 2.4, stamp = 1,
+          }
           local br = spawner.spawnEnemy(simW, worldMod, "STALKER", -78, -20, { hpMult = 0.45 })
           if br then
             br.isApophisBrood = true; br.scale = 0.85; br.xp = 0; br.ownerBoss = boss
@@ -4935,8 +4942,8 @@ do
           end
           simW.grid:rebuild(simW.enemies)
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, -10, 14, isPortrait and 0.48 or 0.72, innerW, innerH,
-            { subTag = "ECLOSAO -> STALKER", showHero = true })
-          drawCellChrome(4, isPortrait and "4. ECLOSAO" or "4. F2 ECLOSAO -> STALKER 0.85x", "BROOD=1 EGG=1", "zero XP / zero drops", nil)
+            { subTag = "ECLOSAO + CASCA", showHero = true })
+          drawCellChrome(4, isPortrait and "4. ECLOSAO" or "4. F2 ECLOSAO -> STALKER + CASCA", "BROOD=1 SHELL=1", "zero XP / zero drops", nil)
         end
 
       elseif scene == "boss5_outcrops_qa" then

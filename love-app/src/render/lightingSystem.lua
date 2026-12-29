@@ -860,19 +860,22 @@ local function collectLights(world, player, cam, fc)
           pushLight(bx, by - 140, 190, 0.30, 0.96, 0.46, 0.42 * bf)
         end
       end
-      -- Fase 30: emerald/amber glow on active APOPHIS_EGGs & brief sandstone shatter pulse
+      -- Fase 30 / Phase 2: emerald/amber glow on active APOPHIS_EGGs scaled by hatch progress
       if boss.activeEggs and #boss.activeEggs > 0 then
         local eggs = boss.activeEggs
-        local eggPulse = 0.85 + 0.15 * sin(fc * 0.18)
         for ei = 1, #eggs do
           if count >= budget - 2 then break end
           local egg = eggs[ei]
           if egg and not egg.dead then
             local ez = egg.z or 0
+            local hMax = max(1, egg.hatchMaxTimer or 108)
+            local hatchP = (egg.eggState == "FLYING") and 0 or clamp01(1 - (egg.hatchTimer or hMax) / hMax)
+            local pulseRate = (hatchP >= 0.65) and 0.34 or 0.18
+            local eggPulse = 0.85 + 0.15 * sin(fc * pulseRate + (egg.seed or ei))
             if egg.isPhase2 then
-              pushLight(egg.x, egg.y - ez, 95 * eggPulse, 0.26, 0.96, 0.42, 0.38 * eggPulse)
+              pushLight(egg.x, egg.y - ez, (92 + 28 * hatchP) * eggPulse, 0.26, 0.96, 0.42, (0.32 + 0.26 * hatchP) * eggPulse)
             else
-              pushLight(egg.x, egg.y - ez, 72 * eggPulse, 0.98, 0.78, 0.36, 0.22 * eggPulse)
+              pushLight(egg.x, egg.y - ez, (70 + 26 * hatchP) * eggPulse, 0.98, 0.72, 0.32, (0.20 + 0.22 * hatchP) * eggPulse)
             end
           end
         end

@@ -1,4 +1,4 @@
--- Boss 5: Apófis, o Devorador das Dunas — Props Renderer (Chitinous Eggs; reusable for Sandstone Outcrops)
+-- Boss 5: Apófis, o Devorador das Dunas — Props Renderer (Ovoid Chitinous Eggs, Egg Shells & Sandstone Outcrops)
 -- Zero-GC, strictly convex primitives, zero love.math.triangulate calls.
 
 local vg = require("src.render.vg")
@@ -11,6 +11,7 @@ local sin = math.sin
 local cos = math.cos
 local max = math.max
 local min = math.min
+local floor = math.floor
 local PI = math.pi
 local TAU = PI * 2
 
@@ -18,11 +19,57 @@ local P1 = mats.PALS.p1
 local P2 = mats.PALS.p2
 local PSTAG = mats.PALS.stagger
 local clamp01 = mats.clamp01
+local lerp = mats.lerp
 local tracePolyN = mats.tracePolyN
 
 -- Pre-allocated strictly convex polygon scratch buffers (zero-GC)
 local QUAD = { 0, 0, 0, 0, 0, 0, 0, 0 }
-local OCT  = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+local TRI  = { 0, 0, 0, 0, 0, 0 }
+
+-- Pre-computed 20-vertex strictly convex biological ovoid (tapered apex 0.84, fuller base 1.16)
+local EGG_N = 20
+local EGG_UX = {}
+local EGG_UY = {}
+local EGG_POLY = {}
+for k = 1, EGG_N do
+  local theta = ((k - 1) / EGG_N) * TAU - PI * 0.5
+  local s = sin(theta)
+  local c = cos(theta)
+  EGG_UX[k] = (1.0 + 0.16 * s) * c
+  EGG_UY[k] = s
+  EGG_POLY[k * 2 - 1] = 0
+  EGG_POLY[k * 2] = 0
+end
+
+local function fillOvoidPoly(out, cx, cy, rx, ry)
+  for k = 1, EGG_N do
+    out[k * 2 - 1] = cx + EGG_UX[k] * rx
+    out[k * 2] = cy + EGG_UY[k] * ry
+  end
+end
+
+-- Pre-computed 9-vertex strictly convex lower cracked eggshell cup
+local SHELL_N = 9
+local SHELL_UX = {}
+local SHELL_UY = {}
+local SHELL_POLY = {}
+for k = 1, SHELL_N do
+  local u = (k - 1) / (SHELL_N - 1)
+  local theta = (0.04 + u * 0.92) * PI
+  local s = sin(theta)
+  local c = cos(theta)
+  SHELL_UX[k] = (1.0 + 0.16 * s) * c
+  SHELL_UY[k] = s
+  SHELL_POLY[k * 2 - 1] = 0
+  SHELL_POLY[k * 2] = 0
+end
+
+local function fillShellCup(out, cx, cy, rx, ry)
+  for k = 1, SHELL_N do
+    out[k * 2 - 1] = cx + SHELL_UX[k] * rx
+    out[k * 2] = cy + SHELL_UY[k] * ry
+  end
+end
 
 -- Pre-compiled gradients (never allocate inside draw!)
 local SHADOW_STOPS = vg.compileStops({
@@ -30,15 +77,47 @@ local SHADOW_STOPS = vg.compileStops({
   { 0.62, "rgba(28, 14, 7, 0.28)" },
   { 1.00, "rgba(18, 9, 4, 0)" },
 })
+local EGG_F1_BODY_STOPS = vg.compileStops({
+  { 0.00, "#f7e2b2" },
+  { 0.36, "#cfa05b" },
+  { 0.74, "#7d4b22" },
+  { 1.00, "#3b1e0e" },
+})
+local EGG_F2_BODY_STOPS = vg.compileStops({
+  { 0.00, "#6c4b86" },
+  { 0.38, "#3a2549" },
+  { 0.76, "#1f122a" },
+  { 1.00, "#0e0715" },
+})
+local EGG_F1_CORE_STOPS = vg.compileStops({
+  { 0.00, "rgba(255, 240, 178, 0.52)" },
+  { 0.55, "rgba(242, 154, 48, 0.24)" },
+  { 1.00, "rgba(242, 154, 48, 0)" },
+})
+local EGG_F2_CORE_STOPS = vg.compileStops({
+  { 0.00, "rgba(200, 255, 203, 0.56)" },
+  { 0.55, "rgba(68, 240, 92, 0.26)" },
+  { 1.00, "rgba(68, 240, 92, 0)" },
+})
 local EGG_F1_GLOW_STOPS = vg.compileStops({
-  { 0.00, "rgba(255, 224, 132, 0.55)" },
-  { 0.55, "rgba(232, 168, 64, 0.20)" },
-  { 1.00, "rgba(232, 168, 64, 0)" },
+  { 0.00, "rgba(255, 212, 118, 0.54)" },
+  { 0.55, "rgba(242, 148, 48, 0.20)" },
+  { 1.00, "rgba(232, 140, 48, 0)" },
 })
 local EGG_F2_GLOW_STOPS = vg.compileStops({
   { 0.00, "rgba(180, 255, 192, 0.62)" },
   { 0.55, "rgba(68, 240, 92, 0.24)" },
   { 1.00, "rgba(68, 240, 92, 0)" },
+})
+local NEST_F1_STOPS = vg.compileStops({
+  { 0.00, "rgba(56, 28, 12, 0.64)" },
+  { 0.62, "rgba(104, 62, 28, 0.36)" },
+  { 1.00, "rgba(128, 82, 38, 0)" },
+})
+local NEST_F2_STOPS = vg.compileStops({
+  { 0.00, "rgba(16, 10, 22, 0.72)" },
+  { 0.58, "rgba(38, 116, 54, 0.34)" },
+  { 1.00, "rgba(28, 88, 42, 0)" },
 })
 
 local RAD_SCRATCH = {
@@ -58,15 +137,27 @@ local function setRad(stops, x, y, r0, r1)
   return RAD_SCRATCH
 end
 
+local function setRadOff(stops, x0, y0, r0, x1, y1, r1)
+  RAD_SCRATCH.x0, RAD_SCRATCH.y0 = x0, y0
+  RAD_SCRATCH.x1, RAD_SCRATCH.y1 = x1, y1
+  RAD_SCRATCH.r0 = max(0, r0)
+  RAD_SCRATCH.r1 = max(0.001, r1)
+  RAD_SCRATCH.stopCount = stops.stopCount
+  RAD_SCRATCH.stops = stops.stops
+  RAD_SCRATCH.colors = stops.colors
+  RAD_SCRATCH.stopsId = stops.stopsId
+  return RAD_SCRATCH
+end
+
 local function drawCountdownRing(cx, cy, rx, ry, progress, isP2, urgent, fc, detail)
   local segs = detail and 24 or 16
-  local baseCol = isP2 and P2.emeraldBright or P1.trimLit
-  local hotCol = isP2 and P2.emeraldCore or PSTAG.crackCore
-  local pulse = urgent and (0.72 + 0.28 * sin(fc * 0.42)) or 0.78
+  local baseCol = isP2 and P2.emeraldMid or "#ff9f43"
+  local hotCol = isP2 and P2.emeraldCore or P1.studCore
+  local pulse = urgent and (0.76 + 0.24 * sin(fc * 0.42)) or 0.90
 
-  -- Dark ink bed ring
-  vg.setStrokeColor("#140b07", 0.52)
-  vg.setLineWidth(3.6)
+  -- Dark ink bed ring (higher contrast against bright SANDWORM sand in F1)
+  vg.setStrokeColor("#140b07", isP2 and 0.58 or 0.65)
+  vg.setLineWidth(4.2)
   vg.beginPath()
   for i = 0, segs do
     local a = (i / segs) * TAU
@@ -78,11 +169,11 @@ local function drawCountdownRing(cx, cy, rx, ry, progress, isP2, urgent, fc, det
 
   -- Filling countdown arc starting at top (-PI/2)
   if progress > 0.01 then
-    local arcSteps = max(2, math.floor(segs * progress + 0.5))
+    local arcSteps = max(2, floor(segs * progress + 0.5))
     local startA = -PI * 0.5
     local span = TAU * progress
-    vg.setStrokeColor("#140b07", 0.85)
-    vg.setLineWidth(4.0)
+    vg.setStrokeColor("#140b07", 0.92)
+    vg.setLineWidth(4.4)
     vg.beginPath()
     for i = 0, arcSteps do
       local a = startA + (i / arcSteps) * span
@@ -91,7 +182,7 @@ local function drawCountdownRing(cx, cy, rx, ry, progress, isP2, urgent, fc, det
     end
     vg.stroke()
     vg.setStrokeColor(urgent and hotCol or baseCol, pulse)
-    vg.setLineWidth(2.0)
+    vg.setLineWidth(2.1)
     vg.stroke()
   end
 end
@@ -117,119 +208,195 @@ function M.drawEgg(egg, fc, mobAlpha)
   vg.push()
   vg.mulAlpha(aMul)
 
-  -- 1. Ground contact shadow (shrinks softly with parabolic height)
-  local shSc = max(0.42, 1.0 - elev / 170)
-  local shRx = r * 1.18 * shSc
-  local shRy = r * 0.56 * shSc
-  vg.setFillGradient(setRad(SHADOW_STOPS, ex, ey + 6, 2, max(6, shRx)))
-  vg.fillEllipse(ex, ey + 6, shRx, shRy, 0, detail and 16 or 10)
-  vg.setFillGradient(nil)
-
-  -- 2. Ground countdown ring (landed eggs only)
-  if not flying then
-    drawCountdownRing(ex, ey + 4, r * 1.52, r * 0.90, hatchP, isP2, urgent, fc, detail)
+  -- 0. Ground landing marker & parabolic flight droplets (FLYING only)
+  if flying then
+    local fMax = max(1, egg.flightMaxTimer or 28)
+    local flightP = clamp01(1 - (egg.flightTimer or 0) / fMax)
+    if egg.targetX ~= nil and egg.targetY ~= nil then
+      local tx, ty = egg.targetX, egg.targetY + 4
+      local mRx = r * lerp(1.32, 0.82, flightP)
+      local mRy = mRx * 0.54
+      local mAlpha = 0.26 + 0.38 * flightP
+      local segs = detail and 20 or 14
+      vg.beginPath()
+      for i = 0, segs do
+        local a = (i / segs) * TAU
+        local px, py = tx + cos(a) * mRx, ty + sin(a) * mRy
+        if i == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
+      end
+      vg.closePath()
+      vg.setStrokeColor("#140b07", mAlpha * 0.90)
+      vg.setLineWidth(3.0)
+      vg.stroke()
+      vg.setStrokeColor(isP2 and P2.emeraldBright or "#ff9f43", mAlpha)
+      vg.setLineWidth(1.5)
+      vg.stroke()
+      -- Small inner landing dot
+      vg.setFillColor(isP2 and P2.emeraldBright or "#ff9f43", mAlpha * 0.55)
+      vg.fillEllipse(tx, ty, mRx * 0.20, mRy * 0.20, 0, 8)
+    end
+    if detail and egg.startX ~= nil and egg.targetX ~= nil then
+      local sX, sY, sZ = egg.startX, egg.startY or ey, egg.startZ or 0
+      local tX, tY = egg.targetX, egg.targetY or ey
+      local arcH = egg.arcHeight or 96
+      for k = 1, 3 do
+        local uTrail = flightP - k * 0.075
+        if uTrail > 0.02 then
+          local dx = lerp(sX, tX, uTrail)
+          local dy = lerp(sY, tY, uTrail)
+          local dz = sZ * (1 - uTrail) + sin(uTrail * PI) * arcH
+          local dr = r * (0.20 - k * 0.042)
+          local da = 0.62 - k * 0.16
+          vg.setFillColor(isP2 and P2.emeraldBright or P1.lit, da)
+          vg.fillEllipse(dx, dy - dz, dr, dr * 0.85, 0, 8)
+          vg.setStrokeColor(isP2 and P2.ink or P1.ink, da * 0.72)
+          vg.setLineWidth(1.0)
+          vg.stroke()
+        end
+      end
+    end
   end
 
-  -- 3. Cocoon body transform (organic pulse + rapid trembling in final 35%)
+  -- 1. Ground contact shadow (shrinks softly with parabolic height)
+  local shSc = max(0.42, 1.0 - elev / 170)
+  local shRx = r * 1.06 * shSc
+  local shRy = r * 0.48 * shSc
+  vg.setFillGradient(setRad(SHADOW_STOPS, ex, ey + 5, 2, max(6, shRx)))
+  vg.fillEllipse(ex, ey + 5, shRx, shRy, 0, detail and 16 or 10)
+  vg.setFillGradient(nil)
+
+  -- 2. Anchoring sand nest / ooze collar & countdown ring (landed eggs only)
+  if not flying then
+    vg.setFillGradient(setRad(isP2 and NEST_F2_STOPS or NEST_F1_STOPS, ex, ey + 5, 2, r * 1.04))
+    vg.fillEllipse(ex, ey + 5, r * 0.98, r * 0.44, 0, detail and 16 or 10)
+    vg.setFillGradient(nil)
+
+    for ci = 0, 2 do
+      local ca = 0.35 + ci * 1.22 + (seed % 0.7) * 0.55
+      local cdx = cos(ca) * (r * 0.76)
+      local cdy = 5 + sin(ca) * (r * 0.30)
+      local crx = 2.6 + ((ci + floor(seed)) % 2) * 1.2
+      vg.setFillColor(isP2 and P2.bellyMid or P1.bellyMid, 0.92)
+      vg.fillEllipse(ex + cdx, ey + cdy, crx, crx * 0.58, ca * 0.4, 8)
+      vg.setStrokeColor(isP2 and P2.ink or P1.ink, 0.78)
+      vg.setLineWidth(1.0)
+      vg.stroke()
+    end
+
+    drawCountdownRing(ex, ey + 5, r * 1.44, r * 0.78, hatchP, isP2, urgent, fc, detail)
+  end
+
+  -- 3. Ovoid chitinous body transform (organic pulse + rapid trembling in final 35%)
   local pulseRate = urgent and 0.48 or 0.16
   local pulse = sin(fc * pulseRate + seed)
   local shakeX = urgent and (sin(fc * 1.45 + seed * 1.9) * (1.2 + urgT * 2.4)) or 0
   local shakeY = urgent and (cos(fc * 1.72 + seed * 1.3) * (0.6 + urgT * 1.0)) or 0
   local scX = 1.0 + pulse * (urgent and 0.08 or 0.04)
   local scY = 1.0 - pulse * (urgent and 0.07 or 0.035)
-  local by = ey - elev + shakeY
+  local rx = r * 0.69
+  local ry = r * 1.00
+  local cy = -r * 0.44
   local bx = ex + shakeX
+  local by = ey - elev + shakeY
 
-  -- Subtle glowing aura underneath cracks during final 35% (skipped in hitFlash & low)
+  -- Subtle glowing aura behind shell during final 35% (skipped in hitFlash & low)
   if not hitFlash and urgent and detail then
-    local gR = r * (1.55 + urgT * 0.45)
-    vg.setFillGradient(setRad(isP2 and EGG_F2_GLOW_STOPS or EGG_F1_GLOW_STOPS, bx, by - r * 0.12, 2, gR))
-    vg.fillEllipse(bx, by - r * 0.12, gR, gR * 0.88, 0, 14)
+    local gR = r * (1.42 + urgT * 0.42)
+    vg.setFillGradient(setRad(isP2 and EGG_F2_GLOW_STOPS or EGG_F1_GLOW_STOPS, bx, by + cy * 0.85, 2, gR))
+    vg.fillEllipse(bx, by + cy * 0.85, gR * 0.84, gR * 1.06, 0, 14)
     vg.setFillGradient(nil)
   end
 
   vg.push()
   vg.translate(bx, by)
   if flying then
-    local spin = ((egg.flightTimer or 0) * 0.14) + seed
-    vg.rotate(spin * 0.25)
+    local fSpin = ((egg.flightTimer or 0) * 0.09) + seed
+    vg.rotate(sin(fSpin) * 0.42 + 0.18 * ((egg.flightTimer or 0) % 2 == 0 and 1 or -1))
   end
   vg.scale(scX, scY)
-  vg.setLineJoin("bevel")
-  vg.setLineCap("butt")
+  vg.setLineJoin("round")
+  vg.setLineCap("round")
 
-  -- Strictly convex CW octagon cocoon silhouette
-  local w = r * 0.90
-  local hTop = -r * 1.18
-  local hBot = r * 0.44
-  OCT[1],  OCT[2]  = -w * 0.44, hTop * 0.94
-  OCT[3],  OCT[4]  =  w * 0.44, hTop * 0.94
-  OCT[5],  OCT[6]  =  w * 0.96, hTop * 0.36
-  OCT[7],  OCT[8]  =  w * 1.00,  r * 0.08
-  OCT[9],  OCT[10] =  w * 0.72, hBot
-  OCT[11], OCT[12] = -w * 0.72, hBot
-  OCT[13], OCT[14] = -w * 1.00,  r * 0.08
-  OCT[15], OCT[16] = -w * 0.96, hTop * 0.36
+  fillOvoidPoly(EGG_POLY, 0, cy, rx, ry)
 
-  vg.setFillColor(hitFlash and "#ffffff" or (isP2 and P2.bodyBase or P1.mid))
-  tracePolyN(OCT, 16); vg.fill()
+  if hitFlash then
+    vg.setFillColor("#ffffff")
+    tracePolyN(EGG_POLY, EGG_N * 2)
+    vg.fill()
+  else
+    -- 3D curved radial shell shading (off-center top-left highlight -> deep ventral edge)
+    local gradStops = isP2 and EGG_F2_BODY_STOPS or EGG_F1_BODY_STOPS
+    vg.setFillGradient(setRadOff(gradStops, -rx * 0.28, cy - ry * 0.36, 1.5, 0, cy + ry * 0.08, ry * 1.24))
+    tracePolyN(EGG_POLY, EGG_N * 2)
+    vg.fill()
+    vg.setFillGradient(nil)
 
-  if not hitFlash then
-    -- Sunlit upper chitin dome
-    QUAD[1], QUAD[2] = -w * 0.42, hTop * 0.92
-    QUAD[3], QUAD[4] =  w * 0.42, hTop * 0.92
-    QUAD[5], QUAD[6] =  w * 0.90, hTop * 0.30
-    QUAD[7], QUAD[8] = -w * 0.90, hTop * 0.30
-    vg.setFillColor(isP2 and P2.bodyLit or P1.lit)
-    tracePolyN(QUAD, 8); vg.fill()
+    -- Soft upper-left specular highlight oval
+    vg.setFillColor(isP2 and "#a884c8" or "#fff4d4", isP2 and 0.24 or 0.36)
+    vg.fillEllipse(-rx * 0.30, cy - ry * 0.40, rx * 0.24, ry * 0.16, -0.42, 10)
 
-    -- Deep underside shade band
-    QUAD[1], QUAD[2] = -w * 0.96, r * 0.06
-    QUAD[3], QUAD[4] =  w * 0.96, r * 0.06
-    QUAD[5], QUAD[6] =  w * 0.70, hBot
-    QUAD[7], QUAD[8] = -w * 0.70, hBot
-    vg.setFillColor(isP2 and P2.bellyDark or P1.bellyDark)
-    tracePolyN(QUAD, 8); vg.fill()
-
-    -- Horizontal chitin armor segment rib + antique gold trim
-    vg.setStrokeColor(isP2 and P2.trimMid or P1.trimLit, 0.90)
-    vg.setLineWidth(detail and 2.1 or 1.6)
+    -- Two curved chitinous growth seams wrapping smoothly around the ovoid belly
+    local sLineA = isP2 and P2.ink or P1.seam
+    local hLineA = isP2 and P2.bodyRidge or P1.ridge
     vg.beginPath()
-    vg.moveTo(-w * 0.92, -r * 0.16)
-    vg.lineTo(0, -r * 0.02)
-    vg.lineTo(w * 0.92, -r * 0.16)
+    vg.moveTo(-rx * 0.80, cy - ry * 0.26)
+    vg.quadraticCurveTo(0, cy - ry * 0.02, rx * 0.80, cy - ry * 0.26)
+    vg.moveTo(-rx * 0.98, cy + ry * 0.22)
+    vg.quadraticCurveTo(0, cy + ry * 0.48, rx * 0.98, cy + ry * 0.22)
+    vg.setStrokeColor(sLineA, isP2 and 0.62 or 0.56)
+    vg.setLineWidth(detail and 2.1 or 1.6)
     vg.stroke()
 
     if detail then
-      vg.setStrokeColor(isP2 and P2.bodyRidge or P1.ridge, 0.78)
-      vg.setLineWidth(1.25)
       vg.beginPath()
-      vg.moveTo(-w * 0.56, hTop * 0.62)
-      vg.lineTo(-w * 0.18, hTop * 0.78)
-      vg.lineTo(w * 0.24, hTop * 0.72)
+      vg.moveTo(-rx * 0.72, cy - ry * 0.30)
+      vg.quadraticCurveTo(0, cy - ry * 0.07, rx * 0.72, cy - ry * 0.30)
+      vg.moveTo(-rx * 0.88, cy + ry * 0.18)
+      vg.quadraticCurveTo(0, cy + ry * 0.43, rx * 0.88, cy + ry * 0.18)
+      vg.setStrokeColor(hLineA, isP2 and 0.42 or 0.52)
+      vg.setLineWidth(1.0)
       vg.stroke()
     end
 
-    -- Glowing fissure cracks scaling with hatch progress
+    -- Pulsing internal embryo/core glow inside shell cracks (hatchP > 0.35)
+    if detail and hatchP > 0.35 then
+      local coreT = clamp01((hatchP - 0.35) / 0.65)
+      local corePulse = 0.60 + 0.40 * sin(fc * (urgent and 0.62 or 0.30) + seed)
+      vg.push()
+      vg.mulAlpha((0.35 + 0.65 * coreT) * corePulse)
+      vg.setFillGradient(setRad(isP2 and EGG_F2_CORE_STOPS or EGG_F1_CORE_STOPS, 0, cy + ry * 0.04, 1.5, rx * 0.70))
+      vg.fillEllipse(0, cy + ry * 0.04, rx * 0.62, ry * 0.56, 0, 12)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+
+    -- Progressive organic fissure cracks contained inside the ovoid contour
     if hatchP > 0.12 then
-      local cAlpha = 0.62 + 0.38 * urgT * (0.65 + 0.35 * sin(fc * 0.65 + seed))
-      local cCol = isP2 and P2.emeraldBright or PSTAG.crack
-      local coreCol = isP2 and P2.emeraldCore or PSTAG.crackCore
+      local cAlpha = 0.68 + 0.32 * urgT * (0.65 + 0.35 * sin(fc * 0.65 + seed))
+      local cCol = isP2 and P2.emeraldBright or "#ff9f43"
+      local coreCol = isP2 and P2.emeraldCore or P1.studCore
       vg.beginPath()
-      vg.moveTo(0, hTop * 0.80)
-      vg.lineTo(-w * 0.22, -r * 0.36)
-      vg.lineTo(w * 0.10, -r * 0.04)
+      vg.moveTo(-rx * 0.08, cy - ry * 0.78)
+      vg.lineTo(rx * 0.14, cy - ry * 0.42)
+      vg.lineTo(-rx * 0.16, cy - ry * 0.10)
       if hatchP > 0.45 then
-        vg.moveTo(-w * 0.22, -r * 0.36)
-        vg.lineTo(-w * 0.66, -r * 0.14)
-        vg.moveTo(w * 0.10, -r * 0.04)
-        vg.lineTo(w * 0.58, -r * 0.32)
+        vg.lineTo(rx * 0.12, cy + ry * 0.24)
+        vg.moveTo(rx * 0.14, cy - ry * 0.42)
+        vg.lineTo(rx * 0.54, cy - ry * 0.20)
+        vg.moveTo(-rx * 0.16, cy - ry * 0.10)
+        vg.lineTo(-rx * 0.60, cy + ry * 0.08)
       end
-      vg.setStrokeColor(isP2 and P2.ink or P1.ink, 0.92)
+      if hatchP > 0.72 then
+        vg.moveTo(rx * 0.12, cy + ry * 0.24)
+        vg.lineTo(rx * 0.58, cy + ry * 0.46)
+        vg.moveTo(rx * 0.12, cy + ry * 0.24)
+        vg.lineTo(-rx * 0.36, cy + ry * 0.58)
+      end
+      vg.setStrokeColor(isP2 and P2.ink or P1.ink, 0.94)
       vg.setLineWidth(3.2)
       vg.stroke()
       vg.setStrokeColor(cCol, cAlpha)
-      vg.setLineWidth(1.8 + urgT * 0.8)
+      vg.setLineWidth(1.7 + urgT * 0.7)
       vg.stroke()
       if detail and hatchP > 0.35 then
         vg.setStrokeColor(coreCol, cAlpha)
@@ -237,34 +404,25 @@ function M.drawEgg(egg, fc, mobAlpha)
         vg.stroke()
       end
     end
-
-    -- Apex crest clasp (bone nub for F1, antique gold/emerald pip for F2)
-    QUAD[1], QUAD[2] = 0, hTop * 1.12
-    QUAD[3], QUAD[4] = w * 0.22, hTop * 0.88
-    QUAD[5], QUAD[6] = 0, hTop * 0.72
-    QUAD[7], QUAD[8] = -w * 0.22, hTop * 0.88
-    vg.setFillColor(isP2 and P2.trimLit or P1.spineLit)
-    tracePolyN(QUAD, 8); vg.fill()
-    vg.setStrokeColor(isP2 and P2.ink or P1.ink)
-    vg.setLineWidth(1.4)
-    tracePolyN(QUAD, 8); vg.stroke()
   end
 
-  -- Final crisp outer comic-ink silhouette
+  -- Final crisp comic-ink outer silhouette matching the smooth 20-vertex ovoid
   vg.setStrokeColor(hitFlash and "#ffffff" or (isP2 and P2.ink or P1.ink))
-  vg.setLineWidth(2.1)
-  tracePolyN(OCT, 16); vg.stroke()
+  vg.setLineWidth(2.0)
+  tracePolyN(EGG_POLY, EGG_N * 2)
+  vg.stroke()
 
   vg.pop()
 
-  -- 4. Subtle damaged HP bar (only shown when player starts smashing the egg)
+  -- 4. Subtle damaged HP bar placed cleanly 5px below countdown ring bottom
   if not flying and (egg.hp or 0) < (egg.maxHp or 1) and (egg.hp or 0) > 0 then
     local bw, bh = 32, 4
-    local hbx, hby = ex - bw * 0.5, ey + r * 0.90 + 6
+    local hbx = ex - bw * 0.5
+    local hby = ey + 5 + r * 0.78 + 5
     local hpFrac = clamp01(egg.hp / max(1, egg.maxHp or 1))
-    vg.setFillColor("#140b07", 0.90)
+    vg.setFillColor("#140b07", 0.92)
     vg.fillRect(hbx - 1, hby - 1, bw + 2, bh + 2)
-    vg.setFillColor(isP2 and P2.emeraldBright or P1.trimLit, 0.95)
+    vg.setFillColor(isP2 and P2.emeraldBright or "#ff9f43", 0.96)
     vg.fillRect(hbx, hby, max(2, bw * hpFrac), bh)
   end
 
@@ -279,6 +437,120 @@ function M.drawEggs(boss, fc, mobAlpha)
     local egg = eggs[i]
     if egg and not egg.dead and not egg.eggResolved then
       M.drawEgg(egg, fc, mobAlpha)
+    end
+  end
+end
+
+-- Residual broken eggshell cup left briefly on ground after hatch or destruction (zero-GC, strictly convex)
+function M.drawEggShell(sh, _fc, mobAlpha)
+  if not sh or not sh.active or (sh.life or 0) <= 0 then return end
+  local fade = clamp01((sh.life or 0) / 45)
+  local aMul = (mobAlpha or 1.0) * fade
+  if aMul <= 0.008 then return end
+
+  local sx, sy = sh.x or 0, sh.y or 0
+  local isP2 = (sh.isPhase2 == true)
+  local hatched = (sh.hatched == true)
+  local seed = sh.seed or 0
+  local rx = 11.5
+  local ry = 13.5
+  local cupY = -3.0
+  local detail = not graphicsQuality.isPerformance()
+  local inkCol = isP2 and P2.ink or P1.ink
+
+  vg.push()
+  vg.mulAlpha(aMul)
+  vg.setLineJoin("round")
+  vg.setLineCap("round")
+
+  -- 1. Soft ground shadow / ooze puddle stain
+  vg.setFillGradient(setRad(isP2 and NEST_F2_STOPS or NEST_F1_STOPS, sx, sy + 5, 2, 19))
+  vg.fillEllipse(sx, sy + 5, 18.5, 8.2, 0, detail and 14 or 10)
+  vg.setFillGradient(nil)
+
+  -- 2. Outer curved lower eggshell cup (9-vertex strictly convex half-ovoid)
+  fillShellCup(SHELL_POLY, sx, sy + cupY, rx, ry)
+  vg.setFillGradient(setRadOff(isP2 and EGG_F2_BODY_STOPS or EGG_F1_BODY_STOPS, sx - 4, sy + cupY + 2, 1.5, sx, sy + cupY + 6, 15))
+  tracePolyN(SHELL_POLY, SHELL_N * 2)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(inkCol, 0.92)
+  vg.setLineWidth(1.6)
+  tracePolyN(SHELL_POLY, SHELL_N * 2)
+  vg.stroke()
+
+  -- 3. Small upward rim fracture teeth (3 convex triangles along top lip)
+  local rimY = sy + cupY + 1.6
+  local outerCol = isP2 and P2.bodyBase or P1.mid
+  local litCol = isP2 and P2.bodyLit or P1.lit
+  for ti = 1, 3 do
+    local tx0 = sx - rx * 0.92 + (ti - 1) * (rx * 0.62)
+    local tx2 = tx0 + rx * 0.56
+    local peakX = (tx0 + tx2) * 0.5 + (ti == 2 and -1.2 or 1.0)
+    local peakY = rimY - ((ti == 2) and 5.2 or 3.6)
+    TRI[1], TRI[2] = tx0, rimY
+    TRI[3], TRI[4] = peakX, peakY
+    TRI[5], TRI[6] = tx2, rimY
+    vg.setFillColor((ti == 1) and litCol or outerCol)
+    tracePolyN(TRI, 6)
+    vg.fill()
+    vg.setStrokeColor(inkCol, 0.88)
+    vg.setLineWidth(1.2)
+    tracePolyN(TRI, 6)
+    vg.stroke()
+  end
+
+  -- 4. Dark hollow inner cavity ellipse (with faint emerald sheen when hatched in F2)
+  vg.setFillColor(isP2 and P2.throatDeep or P1.throatDeep, 0.92)
+  vg.fillEllipse(sx, rimY + 0.5, rx * 0.88, 3.8, 0, 12)
+  if isP2 and hatched then
+    vg.setFillColor(P2.emeraldBright, 0.34)
+    vg.fillEllipse(sx, rimY + 0.7, rx * 0.52, 2.0, 0, 10)
+  elseif hatched then
+    vg.setFillColor("#ff9f43", 0.24)
+    vg.fillEllipse(sx, rimY + 0.7, rx * 0.44, 1.8, 0, 10)
+  end
+  vg.setStrokeColor(inkCol, 0.85)
+  vg.setLineWidth(1.2)
+  vg.stroke()
+
+  -- 5. Two small deterministic convex shell shards scattered beside the cup
+  local side = ((floor(seed * 10) % 2) == 0) and 1 or -1
+  for si = 1, 2 do
+    local sAng = ((si == 1) and 0.42 or 2.48) * side + (seed % 0.5) * 0.4
+    local sDist = (si == 1) and 16.5 or 14.0
+    local cx = sx + cos(sAng) * sDist
+    local cy = sy + 4.5 + sin(sAng) * (sDist * 0.42)
+    local sw = (si == 1) and 5.2 or 4.0
+    local shH = (si == 1) and 3.0 or 2.4
+    vg.push()
+    vg.translate(cx, cy)
+    vg.rotate(sAng * 0.65)
+    QUAD[1], QUAD[2] = -sw, -shH * 0.5
+    QUAD[3], QUAD[4] =  sw * 0.6, -shH
+    QUAD[5], QUAD[6] =  sw, shH * 0.7
+    QUAD[7], QUAD[8] = -sw * 0.7, shH
+    vg.setFillColor((si == 1) and litCol or outerCol)
+    tracePolyN(QUAD, 8)
+    vg.fill()
+    vg.setStrokeColor(inkCol, 0.86)
+    vg.setLineWidth(1.1)
+    tracePolyN(QUAD, 8)
+    vg.stroke()
+    vg.pop()
+  end
+
+  vg.pop()
+end
+
+function M.drawEggShells(boss, fc, mobAlpha)
+  if not boss then return end
+  local shells = boss.eggShells
+  if not shells or #shells == 0 then return end
+  for i = 1, #shells do
+    local sh = shells[i]
+    if sh and sh.active and (sh.life or 0) > 0 then
+      M.drawEggShell(sh, fc, mobAlpha)
     end
   end
 end
