@@ -492,7 +492,15 @@ function M.update(world, player, dt60, combat, audioMod, cam)
       bp.x = bp.x + (bp.vx or 0) * dt60
       bp.y = bp.y + (bp.vy or 0) * dt60
 
-      if (player.bossIFrames or 0) <= 0 and (player.invisTimer or 0) <= 0 and not player.isPhasing then
+      local ocBoss = (boss and boss.bossId == 5 and not boss.dead and boss) or (bp.owner and bp.owner.bossId == 5 and not bp.owner.dead and bp.owner) or nil
+      if (bp.type == "SANDSTONE_SHARD" or bp.type == "BILE_SHARD") and ocBoss and ocBoss.outcrops and #ocBoss.outcrops > 0 then
+        local apophisMod = package.loaded["src.entities.bosses.apophis"]
+        if apophisMod and apophisMod.tryAbsorbProjectileByOutcrops and apophisMod.tryAbsorbProjectileByOutcrops(world, ocBoss, bp, combat, M, audioMod, cam) then
+          bp.life = 0
+        end
+      end
+
+      if bp.life > 0 and (player.bossIFrames or 0) <= 0 and (player.invisTimer or 0) <= 0 and not player.isPhasing then
         local dx = player.x - bp.x
         local dy = player.y - bp.y
         local rSum = (player.radius or 14) + (bp.radius or 20)

@@ -1091,12 +1091,72 @@ local function spawnOutcrop(world, player, e, cx, cy, combat, audioMod)
   return oc
 end
 
+function M.resolveOutcropPlayerCollision(world, player, e)
+  local list = e and e.outcrops
+  if not list or #list == 0 or not player then return end
+  local canPush = (not player.isPhasing) and ((player.dashDuration or 0) <= 0) and ((player.ignisDashDuration or 0) <= 0)
+  if not canPush then return end
+  local pr = player.radius or 14
+  for i = 1, #list do
+    local oc = list[i]
+    if oc and not oc.dead then
+      local dx = (player.x or 0) - oc.x
+      local dy = (player.y or 0) - oc.y
+      local minD = (oc.radius or 28) + pr
+      local d2 = dx * dx + dy * dy
+      if d2 < minD * minD then
+        local nx, ny = 1, 0
+        if d2 >= 1e-4 then
+          local d = sqrt(d2)
+          nx, ny = dx / d, dy / d
+        end
+        player.x = oc.x + nx * minD
+        player.y = oc.y + ny * minD
+      end
+    end
+  end
+end
+
+function M.tryAbsorbProjectileByOutcrops(world, e, bp, combat, bossHazards, audioMod, cam)
+  local list = e and e.outcrops
+  if not list or #list == 0 or not bp then return false end
+  if bp.type ~= "SANDSTONE_SHARD" and bp.type ~= "BILE_SHARD" then return false end
+  local bx, by = bp.x or 0, bp.y or 0
+  local br = bp.radius or 8
+  for i = #list, 1, -1 do
+    local oc = list[i]
+    if oc and not oc.dead then
+      local sdx = bx - oc.x
+      local sdy = by - oc.y
+      local rSum = (oc.radius or 28) + br
+      if sdx * sdx + sdy * sdy <= rSum * rSum then
+        local pCol = (bp.type == "BILE_SHARD") and "#44f05c" or "#ddb474"
+        if combat and combat.addHitParticles then
+          combat.addHitParticles(world, bx, by, pCol, 6)
+        end
+        oc.hitsTaken = (oc.hitsTaken or 0) + 1
+        if audioMod and audioMod.play then
+          audioMod.play("altar_stone_thud", 0.50, { pitch = 1.18 })
+        end
+        if oc.hitsTaken >= (oc.maxHits or 2) then
+          table.remove(list, i)
+          shatterOutcrop(world, e, oc, combat, bossHazards, audioMod, cam, false)
+        end
+        return true
+      end
+    end
+  end
+  return false
+end
+
+function M.clearPropsForTransition(world, e, combat)
+  clearActiveEggs(world, e, combat)
+  clearOutcrops(world, e, combat)
+end
+
 local function updateOutcrops(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local list = e and e.outcrops
   if not list or #list == 0 then return end
-  local bps = world and world.bossProjectiles
-  local pr = (player and player.radius) or 14
-  local canPush = player and (not player.isPhasing) and ((player.dashDuration or 0) <= 0) and ((player.ignisDashDuration or 0) <= 0)
 
   for i = #list, 1, -1 do
     local oc = list[i]
@@ -1108,47 +1168,23 @@ local function updateOutcrops(world, player, e, dt60, combat, bossHazards, audio
       if oc.life <= 0 then
         table.remove(list, i)
         shatterOutcrop(world, e, oc, combat, bossHazards, audioMod, cam, false)
-      else
-        -- 1. Soft player push collision (bypassed during dash/phasing)
-        if canPush then
-          local dx = (player.x or 0) - oc.x
-          local dy = (player.y or 0) - oc.y
-          local minD = oc.radius + pr
-          local d2 = dx * dx + dy * dy
-          if d2 < minD * minD then
-            local d = sqrt(max(0.0001, d2))
-            player.x = oc.x + (dx / d) * minD
-            player.y = oc.y + (dy / d) * minD
-          end
-        end
+      end
+    end
+  end
 
-        -- 2. Absorb SANDSTONE_SHARD / BILE_SHARD projectiles (cracks after 1, shatters after 2)
-        if bps and #bps > 0 then
-          for j = #bps, 1, -1 do
-            local bp = bps[j]
-            if bp and (bp.type == "SANDSTONE_SHARD" or bp.type == "BILE_SHARD") then
-              local sdx = (bp.x or 0) - oc.x
-              local sdy = (bp.y or 0) - oc.y
-              local rSum = oc.radius + (bp.radius or 8)
-              if sdx * sdx + sdy * sdy <= rSum * rSum then
-                local pCol = (bp.type == "BILE_SHARD") and "#44f05c" or "#ddb474"
-                if combat and combat.addHitParticles then
-                  combat.addHitParticles(world, bp.x, bp.y, pCol, 6)
-                end
-                table.remove(bps, j)
-                oc.hitsTaken = (oc.hitsTaken or 0) + 1
-                if audioMod and audioMod.play then
-                  audioMod.play("altar_stone_thud", 0.50, { pitch = 1.18 })
-                end
-                if oc.hitsTaken >= (oc.maxHits or 2) then
-                  table.remove(list, i)
-                  shatterOutcrop(world, e, oc, combat, bossHazards, audioMod, cam, false)
-                  break
-                end
-              end
-            end
-          end
-        end
+  if #list == 0 then return end
+
+  -- 1. Soft player push collision (skipped if physics.update already resolved this frame)
+  if not (world and world.frameCount ~= nil and world._outcropPushFrame == world.frameCount) then
+    M.resolveOutcropPlayerCollision(world, player, e)
+  end
+
+  -- 2. Absorb remaining SANDSTONE_SHARD / BILE_SHARD projectiles (cracks after 1, shatters after 2)
+  local bps = world and world.bossProjectiles
+  if bps and #bps > 0 then
+    for j = #bps, 1, -1 do
+      if M.tryAbsorbProjectileByOutcrops(world, e, bps[j], combat, bossHazards, audioMod, cam) then
+        table.remove(bps, j)
       end
     end
   end
@@ -1248,6 +1284,7 @@ local function spawnBroodEggs(world, player, e, combat, audioMod)
       hatchTimer = 108, hatchMaxTimer = 108,
       radius = 18,
       hp = eggMaxHp, maxHp = eggMaxHp,
+      color = isP2 and "#44f05c" or "#e8c588",
       hitFlash = 0,
       knockbackMult = 0,
       dead = false,
@@ -1300,7 +1337,6 @@ local function updateBroodEggs(world, e, dt60, combat, audioMod)
       end
       if audioMod and audioMod.play then audioMod.play("shatter", 0.76, { pitch = 1.32 }) end
     elseif egg.eggState == "FLYING" then
-      if (egg.hitFlash or 0) > 0 then egg.hitFlash = max(0, egg.hitFlash - dt60) end
       egg.flightTimer = (egg.flightTimer or 0) - dt60
       local u = clamp01(1 - egg.flightTimer / max(1, egg.flightMaxTimer or 28))
       egg.x = lerp(egg.startX or egg.x, egg.targetX or egg.x, u)
@@ -1319,7 +1355,6 @@ local function updateBroodEggs(world, e, dt60, combat, audioMod)
         if audioMod and audioMod.play then audioMod.play("altar_stone_thud", 0.48, { pitch = 1.36 }) end
       end
     else -- LANDED
-      if (egg.hitFlash or 0) > 0 then egg.hitFlash = max(0, egg.hitFlash - dt60) end
       egg.hatchTimer = (egg.hatchTimer or 0) - dt60
       if egg.hatchTimer <= 0 then
         egg.dead = true; egg.active = false; egg.isTargetable = false
@@ -6474,17 +6509,26 @@ function M.runUnitTest()
     eggC:release()
     assert(okEg, "drawEggs check failed: " .. tostring(errEg))
 
-    -- Destroy egg 1 before hatchTimer expires -> 0 gems/drops/kills, prevents STALKER from egg 1
+    -- Destroy egg 1 before hatchTimer expires using real onEnemyDeath callback -> 0 gems/drops/kills, prevents STALKER from egg 1
+    assert(egg1.color == "#e8c588", "F1 egg must define non-red color (#e8c588), got " .. tostring(egg1.color))
     w.gems = {}; w.drops = {}; local killsBeforeEgg = w.kills or 0
+    local mockWorldMod = { ENEMIES = { enemies = {}, miniBosses = {} }, SQUADS = {} }
+    local realOnDeath = function(dw, dp, de, da)
+      enemyLifecycle.onEnemyDeath(dw, dp, de, da, mockWorldMod, mockCam)
+    end
     local extraEgg = b.activeEggs[3]
     if extraEgg then
-      combat.applyEnemyDamage(w, p, extraEgg, expEggHp + 50, 0, 1, 0, false, nil, "TEST")
+      combat.applyEnemyDamage(w, p, extraEgg, expEggHp + 50, 0, 1, 0, false, nil, "TEST", realOnDeath)
     end
-    combat.applyEnemyDamage(w, p, egg1, expEggHp + 50, 0, 1, 0, false, nil, "TEST")
-    enemyLifecycle.updateAll(w, { ENEMIES = { enemies = {}, miniBosses = {} }, SQUADS = {} }, p, 1.0, combat, nil, mockCam)
+    combat.applyEnemyDamage(w, p, egg1, expEggHp + 50, 0, 1, 0, false, nil, "TEST", realOnDeath)
+    enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, nil, mockCam)
     stepFrames(1)
     assert(egg1.dead == true and egg1.eggResolved == true and #w.gems == 0 and #w.drops == 0 and (w.kills or 0) == killsBeforeEgg,
-      "Destroying APOPHIS_EGG must award 0 gems/drops/kills")
+      "Destroying APOPHIS_EGG must award 0 gems/drops/kills even with real onDeathFn")
+    -- Direct defensive call to onEnemyDeath must also ignore isBossSubTarget
+    enemyLifecycle.onEnemyDeath(w, p, egg1, nil, mockWorldMod, mockCam)
+    assert(#w.gems == 0 and #w.drops == 0 and (w.kills or 0) == killsBeforeEgg,
+      "Direct onEnemyDeath on APOPHIS_EGG must be a no-op")
     -- Let egg 2 hatch naturally (<=108f total)
     stepFrames(115)
     local broodList = {}
@@ -7255,17 +7299,42 @@ function M.runUnitTest()
     b.outcropCooldown = 0
     assert(spawnOutcrop(w, p, b, 0, 0, combat, nil) == nil and #b.outcrops == 3, "F2 must cap outcrops at 3")
 
-    -- Soft push collision (walk pushed out, dash bypasses)
+    -- Soft push collision (walk pushed out, exact center pushed out, dash bypasses)
     local ocTest = b.outcrops[1]
     ocTest.eruptTimer = 0
     p.x, p.y = ocTest.x + 8, ocTest.y; p.dashDuration = 0; p.isPhasing = false
     updateOutcrops(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
     assert(sqrt((p.x - ocTest.x)^2 + (p.y - ocTest.y)^2) >= ocTest.radius + (p.radius or 14) - 0.5,
       "Outcrop must softly push walking player outward")
+    p.x, p.y = ocTest.x, ocTest.y; p.dashDuration = 0; p.isPhasing = false
+    M.resolveOutcropPlayerCollision(w, p, b)
+    assert(sqrt((p.x - ocTest.x)^2 + (p.y - ocTest.y)^2) >= ocTest.radius + (p.radius or 14) - 0.5,
+      "Outcrop must push player out even from exact center (0,0 offset)")
     p.x, p.y = ocTest.x + 8, ocTest.y; p.dashDuration = 12
     updateOutcrops(w, p, b, 1.0, combat, bossHazards, nil, mockCam)
     assert(abs(p.x - (ocTest.x + 8)) < 0.1, "Outcrop must allow dashing player through")
     p.dashDuration = 0
+
+    -- Simultaneous shard hit on outcrop & player behind it via bossHazards.update -> outcrop absorbs, 0 player damage
+    do
+      local prevBoss = w.currentBoss
+      local prevHp, prevIf, prevBif = p.hp, p.iFrames, p.bossIFrames
+      local prevInvis, prevPhase = p.invisTimer, p.isPhasing
+      w.currentBoss = b; b.dead = false
+      p.hp = p.maxHp or 200; p.iFrames = 0; p.bossIFrames = 0; p.invisTimer = 0; p.isPhasing = false
+      p.x, p.y = ocTest.x + 12, ocTest.y
+      ocTest.hitsTaken = 0; ocTest.maxHits = 2; ocTest.dead = false
+      w.bossProjectiles = {
+        { type = "SANDSTONE_SHARD", x = ocTest.x + 10, y = ocTest.y, vx = 1, vy = 0, radius = 8.5, damage = 25, life = 50, owner = b },
+      }
+      bossHazards.update(w, p, 1.0, combat, nil, mockCam)
+      assert(#w.bossProjectiles == 0 and ocTest.hitsTaken == 1 and p.hp == (p.maxHp or 200),
+        "Outcrop must absorb SANDSTONE_SHARD in bossHazards.update before it can damage player")
+      ocTest.hitsTaken = 0
+      w.currentBoss = prevBoss
+      p.hp, p.iFrames, p.bossIFrames = prevHp, prevIf, prevBif
+      p.invisTimer, p.isPhasing = prevInvis, prevPhase
+    end
 
     -- Shard absorption: 1st cracks, 2nd shatters
     w.bossProjectiles = {
@@ -7319,6 +7388,60 @@ function M.runUnitTest()
     local sawOcWave = false
     for i = 1, #w.bossShockwaves do if w.bossShockwaves[i].maxRadius == 210 then sawOcWave = true end end
     assert(sawOcWave == true, "COIL_DASH outcrop impact must emit shockwave (maxRadius=210)")
+
+    -- hordeRenderer.draw interleave check with boss.hitFlash = 7: props MUST remain visible & zero vg stack leak
+    do
+      local hr = require("src.render.hordeRenderer")
+      hr.init()
+      local prevBoss = w.currentBoss
+      local prevFlash, prevState, prevX, prevY = b.hitFlash, b.actionState, b.x, b.y
+      local prevOc, prevEggs = b.outcrops, b.activeEggs
+      w.currentBoss = b; b.dead = false; b.actionState = "CHASE"; b.hitFlash = 7
+      b.x, b.y = 140, 0; M.seedBodyBehindHead(b, 20)
+      local testCam = { x = -256, y = -128, camViewW = 512, camViewH = 256, viewW = 512, viewH = 256 }
+      local interOpts = { theme = "SANDWORM", drawPlayerFn = function() end, playerOnly = true }
+      local hrC = lg.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+      local okHr, errHr = pcall(function()
+        local function countPropPixels()
+          lg.setCanvas({ hrC, stencil = true }); lg.clear(0, 0, 0, 0); lg.origin(); lg.translate(256, 128)
+          vgMod2.reset()
+          local sp0, sd0 = vgMod2.getStackDepth()
+          hr.draw(w, p, testCam, 45, interOpts)
+          local sp1, sd1 = vgMod2.getStackDepth()
+          assert(sp1 == sp0 and sd1 == sd0, "vg stack leak in hordeRenderer.draw with Apophis props")
+          vgMod2.reset(); lg.setCanvas()
+          local img = hrC:newImageData()
+          local cnt = 0
+          for py = 90, 175, 2 do
+            for px = 40, 185, 2 do
+              local _, _, _, a = img:getPixel(px, py)
+              if a > 0.15 then cnt = cnt + 1 end
+            end
+          end
+          img:release()
+          return cnt
+        end
+        b.outcrops = {}; b.activeEggs = {}
+        local baseCnt = countPropPixels()
+        b.outcrops = { { id = 939100, x = -110, y = 10, radius = 28, life = 900, maxLife = 900, eruptTimer = 0, eruptMaxTimer = 14, hitsTaken = 0, maxHits = 2, isPhase2 = false, seed = 1.0, dead = false } }
+        b.activeEggs = { { id = 919100, x = -175, y = 14, z = 0, radius = 18, eggState = "LANDED", eggResolved = false, isPhase2 = false, hatchTimer = 60, hatchMaxTimer = 108, hp = 100, maxHp = 100, dead = false, seed = 1.0 } }
+        local withCnt = countPropPixels()
+        assert(withCnt > baseCnt + 100, string.format("Eggs/outcrops disappeared while boss.hitFlash=7 (with=%d base=%d)", withCnt, baseCnt))
+      end)
+      vgMod2.reset()
+      lg.setCanvas(prevC and { prevC, stencil = true } or nil)
+      hrC:release()
+      w.currentBoss = prevBoss
+      b.hitFlash, b.actionState, b.x, b.y = prevFlash, prevState, prevX, prevY
+      b.outcrops, b.activeEggs = prevOc, prevEggs
+      assert(okHr, "hordeRenderer.draw Apophis hitFlash/props check failed: " .. tostring(errHr))
+    end
+
+    -- clearPropsForTransition removes both activeEggs and outcrops
+    b.outcrops = { { id = 939997, x = 120, y = 0, radius = 28, life = 900, maxLife = 900, eruptTimer = 0, eruptMaxTimer = 14, hitsTaken = 0, maxHits = 2, isPhase2 = false, seed = 0.5, dead = false } }
+    b.activeEggs = { { id = 919997, x = -60, y = 0, z = 0, radius = 18, eggState = "LANDED", eggResolved = false, isPhase2 = false, hp = 100, maxHp = 100, dead = false } }
+    M.clearPropsForTransition(w, b, combat)
+    assert(#b.outcrops == 0 and #b.activeEggs == 0, "clearPropsForTransition must clear activeEggs and outcrops")
 
     -- cleanupEntities removes all outcrops
     b.outcrops = { { id = 939998, x = 120, y = 0, radius = 28, life = 900, maxLife = 900, eruptTimer = 0, eruptMaxTimer = 14, hitsTaken = 0, maxHits = 2, isPhase2 = false, seed = 0.5, dead = false } }

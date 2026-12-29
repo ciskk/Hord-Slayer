@@ -15,6 +15,7 @@ local magmaSlagRenderer = require("src.render.bosses.magmaSlagRenderer")
 local arenaObstacles = require("src.world.arenaObstacles")
 local structureRenderer = require("src.render.environment.structureRenderer")
 local apophisRenderer = require("src.render.bosses.apophisRenderer")
+local apophisPropsRenderer = require("src.render.bosses.apophisPropsRenderer")
 local mathCore = require("src.core.math")
 
 local FLYING_SORT_TYPES = {
@@ -33,6 +34,22 @@ local teleStateScratch = { count = 0, max = 6 }
 local function sortDrawItems(a, b)
   if a.sortY ~= b.sortY then return a.sortY < b.sortY end
   return a.tie < b.tie
+end
+
+local function findActiveBoss5(world, visibleList)
+  local cb = world and world.currentBoss
+  if cb and cb.bossId == 5 and not cb.dead and cb.actionState ~= "SPAWN_INTRO" then
+    return cb
+  end
+  if visibleList then
+    for i = 1, #visibleList do
+      local e = visibleList[i]
+      if e and e.isBoss and e.bossId == 5 and not e.dead and e.actionState ~= "SPAWN_INTRO" then
+        return e
+      end
+    end
+  end
+  return nil
 end
 
 local M = {}
@@ -2514,11 +2531,12 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
       hasStructures = false
     end
   end
+  local boss5 = findActiveBoss5(world, visibleList)
   local useInterleave = (interleaveOpts ~= nil) and (hasStructures or interleaveOpts.playerOnly == true)
 
   if useInterleave then
-    -- Pass 1C..4 Interleaved 2.5D Y-Sort: Player + ALL Mobs + Structures (optional) sorted by ground baseY
-    -- Flying mobs sort at 1e9 so they always fly cleanly ABOVE trees and tombs!
+    -- Pass 1C..4 Interleaved 2.5D Y-Sort: Player + ALL Mobs + Structures + Apophis Props sorted by ground baseY
+    -- Flying mobs and high airborne eggs sort at 1e9 so they render cleanly ABOVE trees, tombs & grounded units!
     local total = 0
     for i = 1, structCount do
       local s = structs[i]
@@ -2545,6 +2563,38 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
       end
       slot.tie = 100000 + i
       slot.ref = e
+    end
+    if boss5 then
+      local outcrops = boss5.outcrops
+      if outcrops and #outcrops > 0 then
+        for oi = 1, #outcrops do
+          local oc = outcrops[oi]
+          if oc and not oc.dead then
+            total = total + 1
+            local slot = interleaveScratch[total]
+            if not slot then slot = {}; interleaveScratch[total] = slot end
+            slot.kind = 4 -- Apophis sandstone outcrop
+            slot.sortY = (oc.y or 0) + 8
+            slot.tie = 150000 + oi
+            slot.ref = oc
+          end
+        end
+      end
+      local eggs = boss5.activeEggs
+      if eggs and #eggs > 0 then
+        for ei = 1, #eggs do
+          local egg = eggs[ei]
+          if egg and not egg.dead and not egg.eggResolved then
+            total = total + 1
+            local slot = interleaveScratch[total]
+            if not slot then slot = {}; interleaveScratch[total] = slot end
+            slot.kind = 5 -- Apophis chitinous egg
+            slot.sortY = ((egg.z or 0) > 28) and 1e9 or ((egg.y or 0) + 6)
+            slot.tie = 160000 + ei
+            slot.ref = egg
+          end
+        end
+      end
     end
     if player and interleaveOpts.drawPlayerFn then
       total = total + 1
@@ -2608,6 +2658,28 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
           end
         end
         structureRenderer.drawStructure(s, theme, 1.0)
+      elseif item.kind == 4 then
+        if liveN > 0 then
+          flushQueuedBatches(liveN)
+          liveN = 0
+          qHasBoss = false
+          uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
+        end
+        vg.reset()
+        apophisPropsRenderer.drawOutcrop(item.ref, fc, mobAlpha)
+        vg.reset()
+        lg.setColor(1, 1, 1, 1)
+      elseif item.kind == 5 then
+        if liveN > 0 then
+          flushQueuedBatches(liveN)
+          liveN = 0
+          qHasBoss = false
+          uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
+        end
+        vg.reset()
+        apophisPropsRenderer.drawEgg(item.ref, fc, mobAlpha)
+        vg.reset()
+        lg.setColor(1, 1, 1, 1)
       else
         if liveN > 0 then
           flushQueuedBatches(liveN)
@@ -2653,6 +2725,17 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
   -- Pass 4: Procedural Bosses + Live Entity Overlays + Status Overlays + Miniboss Suspended HUD
   for i = 1, #visibleList do
     drawEnemyLiveAndOverlay(visibleList[i])
+  end
+
+  if boss5 and ((boss5.outcrops and #boss5.outcrops > 0) or (boss5.activeEggs and #boss5.activeEggs > 0)) then
+    vg.reset()
+    if boss5.outcrops and #boss5.outcrops > 0 then
+      apophisPropsRenderer.drawOutcrops(boss5, fc, mobAlpha)
+    end
+    if boss5.activeEggs and #boss5.activeEggs > 0 then
+      apophisPropsRenderer.drawEggs(boss5, fc, mobAlpha)
+    end
+    vg.reset()
   end
 
   lg.setColor(1, 1, 1, 1)

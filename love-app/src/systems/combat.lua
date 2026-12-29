@@ -376,7 +376,7 @@ function M.killEnemy(world, player, e, onDeathFn, audioMod)
     return
   end
   e.dead = true
-  if onDeathFn and not e.isBoss then
+  if onDeathFn and not e.isBoss and not e.isBossSubTarget then
     onDeathFn(world, player, e, audioMod)
   end
 end

@@ -148,6 +148,7 @@ M.cleanupBoss5Entities = cleanupBoss5Entities
 
 function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
   if not world or not e then return end
+  if e.isBossSubTarget then return end
   if e.isBoss and e.bossId == 2 then
     cleanupBoss2Entities(world, e, combat)
   elseif e.isBoss and e.bossId == 5 then

@@ -128,6 +128,18 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
   local isShieldBash = (player.knightShieldBashTimer or 0) > 0
   local isBerserk = (player.berserkTimer or 0) > 0
 
+  -- Resolve Apophis sandstone outcrop collisions before boss/bodyNode solid push
+  local cb = world.currentBoss
+  if cb and cb.bossId == 5 and not cb.dead and cb.outcrops and #cb.outcrops > 0 then
+    local apophisMod = package.loaded["src.entities.bosses.apophis"]
+    if apophisMod and apophisMod.resolveOutcropPlayerCollision then
+      apophisMod.resolveOutcropPlayerCollision(world, player, cb)
+      if world.frameCount ~= nil then
+        world._outcropPushFrame = world.frameCount
+      end
+    end
+  end
+
   local stepDx = player.lastStepX or 0
   local stepDy = player.lastStepY or 0
   player.lastStepX = 0

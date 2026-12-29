@@ -10,7 +10,6 @@ local mats = require("src.render.bosses.apophisMaterials")
 local apophisSegments = require("src.render.bosses.apophisSegments")
 local apophisHead = require("src.render.bosses.apophisHead")
 local apophisIntro = require("src.render.bosses.apophisIntro")
-local apophisPropsRenderer = require("src.render.bosses.apophisPropsRenderer")
 
 local M = {}
 
@@ -2610,13 +2609,6 @@ function M.draw(e, frameCount, world)
   vg.setAlpha(mobAlpha)
   vg.setLineCap("round")
   vg.setLineJoin("round")
-
-  if e.outcrops and #e.outcrops > 0 and not hitFlash then
-    apophisPropsRenderer.drawOutcrops(e, fc, mobAlpha)
-  end
-  if e.activeEggs and #e.activeEggs > 0 and not hitFlash then
-    apophisPropsRenderer.drawEggs(e, fc, mobAlpha)
-  end
 
   if isSubmergedView then
     local hideCrestInCrater = false

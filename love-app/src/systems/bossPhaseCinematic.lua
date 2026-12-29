@@ -336,6 +336,10 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
             boss.damageMitigation = 0
             boss.isExposed = false
             boss.damageTakenMult = 1.0
+            local apophisMod = package.loaded["src.entities.bosses.apophis"]
+            if apophisMod and apophisMod.clearPropsForTransition then
+              apophisMod.clearPropsForTransition(world, boss, combat)
+            end
           end
           world.phaseCinematic = {
             boss = boss,
