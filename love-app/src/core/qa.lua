@@ -88,6 +88,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss1_intro_wings",
   "v1_boss1_intro_roar",
   "v1_boss1_intro_end",
+  "boss1_mist_dash_qa",
   "v1_boss3_intro",
   "v1_boss4_intro",
   "v1_arena_ashlands",

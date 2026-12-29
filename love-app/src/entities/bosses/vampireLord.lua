@@ -33,6 +33,12 @@ local random = math.random
 local PI = math.pi
 local TAU = PI * 2
 
+local function mistDashSpeedMult(p)
+  local c = clamp01(p)
+  local inv = 1 - c
+  return 0.44 + 0.56 * sin(PI * c) + 0.42 * inv * inv
+end
+
 M.CONFIG = {
   bossId = 1,
   name = "Lorde Vampírico",
@@ -191,6 +197,16 @@ function M.init(e, _world)
   e.animLean = 0
   e.armSpread = 0
   e.wingBurstTimer = 0
+  e.mistAngle = 0
+  e.mistWindupDuration = 32
+  e.mistWindupProgress = 0
+  e.mistDashDuration = 28
+  e.mistDashProgress = 0
+  e.mistPauseDuration = 16
+  e.mistPauseProgress = 0
+  e.mistBrakeDuration = 20
+  e.mistBrakeProgress = 0
+  e.mistSpeedFrac = 0
 end
 
 local function spawnFlankPincerVolley(world, e, aim, dmg, count)
@@ -343,6 +359,8 @@ local function executePreparedSkill(world, player, e, combat, bossHazards, audio
     e.facing = (cos(e.aimAngle) >= 0) and 1 or -1
     e.actionState = "WINDUP"
     e.actionTimer = enr and 26 or 34
+    e.mistWindupDuration = e.actionTimer
+    e.mistWindupProgress = 0
     local dashSpd = (e.speed or 1.85) * (enr and 4.2 or 3.6)
     bossHazards.addTelegraph(world, {
       type = "MIST_DASH_LANE", x = e.x, y = e.y, angle = e.aimAngle,
@@ -357,8 +375,15 @@ local function executePreparedSkill(world, player, e, combat, bossHazards, audio
     e.isTargetable = false
     e.pushVx, e.pushVy = 0, 0
     e.mistAngle = aim
+    e.facing = (cos(aim) >= 0) and 1 or -1
     e.mistDashesLeft = enr and 2 or 1
+    e.mistDashDuration = 28
     e.actionTimer = 28
+    e.mistDashProgress = 0
+    e.mistWindupProgress = 0
+    e.mistPauseProgress = 0
+    e.mistBrakeProgress = 0
+    e.mistSpeedFrac = mistDashSpeedMult(0)
     e.dashHitDone = false
     if audioMod and audioMod.play then audioMod.play("boss") end
 
@@ -416,6 +441,11 @@ local function syncIntroEndPoseToChase(e, fc)
   e.mistState = "IDLE"
   e.isTeleporting = false
   e.currentSkill = nil
+  e.mistWindupProgress = 0
+  e.mistDashProgress = 0
+  e.mistPauseProgress = 0
+  e.mistBrakeProgress = 0
+  e.mistSpeedFrac = 0
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
@@ -506,7 +536,19 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif e.actionState == "WINDUP" then
     if e.currentSkill == "CLEAVE" then targetLean = -0.22; targetSpread = 0.45
     elseif e.currentSkill == "REPULSION" then targetLean = -0.10; targetSpread = -0.55
+    elseif e.currentSkill == "MIST_DASH" then targetLean = -0.20; targetSpread = -0.45
     else targetLean = -0.14; targetSpread = 0.95 end
+  elseif e.actionState == "MIST_DASH_PAUSE" then
+    targetLean = 0.16
+    targetSpread = -0.25
+  elseif e.actionState == "MIST_BRAKE" then
+    if (e.mistBrakeProgress or 0) < 0.65 then
+      targetLean = 0.24
+      targetSpread = -0.35
+    else
+      targetLean = -0.14
+      targetSpread = 0.95
+    end
   elseif e.actionState == "RECOVERY" then
     targetLean = e.isCleaving and 0.24 or 0.18
     targetSpread = e.isCleaving and 0.35 or -0.35
@@ -562,6 +604,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.actionState = "ENRAGE_TRANSITION"
     e.actionTimer = 55
     e.mistState = "IDLE"
+    e.mistWindupProgress = 0
+    e.mistDashProgress = 0
+    e.mistPauseProgress = 0
+    e.mistBrakeProgress = 0
+    e.mistSpeedFrac = 0
     e.isTeleporting = false
     e.isWingPrepping = false
     e.isVulnerable = false
@@ -835,6 +882,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if e.currentSkill == "CLEAVE" then
       local cleaveMax = e.isEnraged and 52 or 68
       e.cleaveProgress = min(1.0, max(0, 1 - (e.actionTimer / cleaveMax)))
+    elseif e.currentSkill == "MIST_DASH" then
+      local mwDur = max(1, e.mistWindupDuration or (e.isEnraged and 22 or 32))
+      e.mistWindupProgress = clamp01(1 - max(0, e.actionTimer or 0) / mwDur)
     end
     if e.actionTimer <= 0 then
       executePreparedSkill(world, player, e, combat, bossHazards, audioMod, cam)
@@ -861,13 +911,25 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.mistState = "DASHING"
     e.isTargetable = false
     local dashSpd = (e.speed or 1.85) * (e.isEnraged and 4.2 or 3.6)
-    e.x = e.x + cos(e.mistAngle) * dashSpd * dt60
-    e.y = e.y + sin(e.mistAngle) * dashSpd * dt60
+    local dur = max(1, e.mistDashDuration or 28)
+    local pBefore = clamp01(1 - max(0, e.actionTimer or 0) / dur)
+    local pAfter = clamp01(1 - max(0, (e.actionTimer or 0) - dt60) / dur)
+    local pMid = (pBefore + pAfter) * 0.5
+    local speedMult = mistDashSpeedMult(pMid)
+    e.mistSpeedFrac = speedMult
+    local mAng = e.mistAngle or 0
+    e.x = e.x + cos(mAng) * (dashSpd * speedMult) * dt60
+    e.y = e.y + sin(mAng) * (dashSpd * speedMult) * dt60
     e.actionTimer = e.actionTimer - dt60
+    e.mistDashProgress = clamp01(1 - max(0, e.actionTimer) / dur)
     e.afterimageAcc = (e.afterimageAcc or 0) + dt60
     if e.afterimageAcc >= 2 then
       e.afterimageAcc = e.afterimageAcc - 2
-      e.afterimages[#e.afterimages + 1] = { x = e.x, y = e.y, facing = e.facing or 1, life = 14, maxLife = 14 }
+      e.afterimages[#e.afterimages + 1] = {
+        x = e.x, y = e.y, facing = e.facing or 1,
+        angle = mAng, speedFrac = speedMult, isEnraged = not not e.isEnraged,
+        life = 16, maxLife = 16,
+      }
     end
     if not e.dashHitDone and dist < (player.radius or 14) + e.radius * 0.75 and (player.iFrames or 0) <= 0 then
       e.dashHitDone = true
@@ -879,8 +941,13 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.mistDashesLeft = (e.mistDashesLeft or 1) - 1
       if e.mistDashesLeft > 0 then
         e.actionState = "MIST_DASH_PAUSE"
+        e.mistState = "PIVOT"
+        e.isTargetable = false
+        e.mistPauseDuration = 16
         e.actionTimer = 16
+        e.mistPauseProgress = 0
         e.aimAngle = atan2(player.y - e.y, player.x - e.x)
+        e.facing = (cos(e.aimAngle) >= 0) and 1 or -1
         bossHazards.addTelegraph(world, {
           type = "MIST_DASH_LANE", x = e.x, y = e.y, angle = e.aimAngle,
           length = dashSpd * 26, width = e.radius * 1.8, timer = 16, maxTimer = 16,
@@ -890,24 +957,69 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.mistState = "IDLE"
         e.isTargetable = true
         e.actionState = "MIST_BRAKE"
+        e.mistBrakeDuration = 20
         e.actionTimer = 20
+        e.mistBrakeProgress = 0
       end
     end
     return
 
   elseif st == "MIST_DASH_PAUSE" then
+    e.mistState = "PIVOT"
+    e.isTargetable = false
+    local dashSpd = (e.speed or 1.85) * (e.isEnraged and 4.2 or 3.6)
+    local pDur = max(1, e.mistPauseDuration or 16)
+    local pBefore = clamp01(1 - max(0, e.actionTimer or 0) / pDur)
+    local pAfter = clamp01(1 - max(0, (e.actionTimer or 0) - dt60) / pDur)
+    local pMid = (pBefore + pAfter) * 0.5
+    local skidSpan = 5 / pDur
+    if pMid < skidSpan then
+      local g = clamp01(pMid / skidSpan)
+      local skidMult = 0.44 * (1 - g) * (1 - g)
+      e.mistSpeedFrac = skidMult
+      local mAng = e.mistAngle or 0
+      e.x = e.x + cos(mAng) * (dashSpd * skidMult) * dt60
+      e.y = e.y + sin(mAng) * (dashSpd * skidMult) * dt60
+    else
+      e.mistSpeedFrac = 0
+    end
     e.actionTimer = e.actionTimer - dt60
+    e.mistPauseProgress = clamp01(1 - max(0, e.actionTimer) / pDur)
+    e.facing = (cos(e.aimAngle or 0) >= 0) and 1 or -1
     if e.actionTimer <= 0 then
       e.actionState = "MIST_DASH"
+      e.mistState = "DASHING"
+      e.isTargetable = false
       e.mistAngle = e.aimAngle
+      e.facing = (cos(e.mistAngle) >= 0) and 1 or -1
+      e.mistDashDuration = 26
       e.actionTimer = 26
+      e.mistDashProgress = 0
+      e.mistPauseProgress = 0
+      e.mistSpeedFrac = mistDashSpeedMult(0)
       e.dashHitDone = false
       if audioMod and audioMod.play then audioMod.play("boss") end
     end
     return
 
   elseif st == "MIST_BRAKE" then
+    local dashSpd = (e.speed or 1.85) * (e.isEnraged and 4.2 or 3.6)
+    local bDur = max(1, e.mistBrakeDuration or 20)
+    local bBefore = clamp01(1 - max(0, e.actionTimer or 0) / bDur)
+    local bAfter = clamp01(1 - max(0, (e.actionTimer or 0) - dt60) / bDur)
+    local bMid = (bBefore + bAfter) * 0.5
+    if bMid < 0.5 then
+      local g = clamp01(bMid / 0.5)
+      local skidMult = 0.44 * (1 - g) * (1 - g)
+      e.mistSpeedFrac = skidMult
+      local mAng = e.mistAngle or 0
+      e.x = e.x + cos(mAng) * (dashSpd * skidMult) * dt60
+      e.y = e.y + sin(mAng) * (dashSpd * skidMult) * dt60
+    else
+      e.mistSpeedFrac = 0
+    end
     e.actionTimer = e.actionTimer - dt60
+    e.mistBrakeProgress = clamp01(1 - max(0, e.actionTimer) / bDur)
     if e.actionTimer <= 0 then
       local count = 12
       local dmg = floor((e.dmg or M.CONFIG.damage) * 0.24 + 0.5)
@@ -923,6 +1035,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.mistBrakeSecondWave = 10
       end
       if audioMod and audioMod.play then audioMod.play("shoot") end
+      e.mistSpeedFrac = 0
+      e.mistBrakeProgress = 0
       e.actionState = "RECOVERY"
       e.recoveryTimer = e.isEnraged and 70 or 90
       e.isVulnerable = true
@@ -1021,6 +1135,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.isWingPrepping = true
     elseif sk == "MIST_DASH" then
       e.actionTimer = enr and 22 or 32
+      e.mistWindupDuration = e.actionTimer
+      e.mistWindupProgress = 0
       local dashSpd = (e.speed or 1.85) * (enr and 4.2 or 3.6)
       bossHazards.addTelegraph(world, {
         type = "MIST_DASH_LANE", x = e.x, y = e.y, angle = e.aimAngle,

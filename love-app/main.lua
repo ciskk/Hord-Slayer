@@ -1514,6 +1514,80 @@ local function runBoss1ReworkUnitTest()
     b1Mod.update(kw, kp, kbIntro, 1.0, combat, bossHazards, nil, cam0)
     assert(kw.bossShockwaves[1] and kw.bossShockwaves[1].knockback == 24 and math.abs((kw.bossShockwaves[1].aspectY or 0) - 0.44) < 1e-4, "SPAWN_INTRO roar shockwave must carry knockback 24 and aspectY 0.44")
 
+    -- MIST_DASH Fase 1: curva de velocidade, derrapagem, distância preservada, afterimage enriquecida e disparo de 12 adagas
+    kw.enemyBullets = {}
+    kw.bossTelegraphs = {}
+    kp.x, kp.y, kp.iFrames, kp.bossIFrames = 500, 0, 999, 999
+    local md1 = { x = 0, y = 0, radius = 38, hp = 28000, maxHp = 28000, dmg = 49, speed = b1Mod.CONFIG.speed, facing = 1 }
+    b1Mod.init(md1, kw)
+    md1.actionState = "WINDUP"; md1.currentSkill = "MIST_DASH"; md1.actionTimer = 32; md1.mistWindupDuration = 32; md1.aimAngle = 0
+    b1Mod.update(kw, kp, md1, 1.0, combat, bossHazards, nil, cam0)
+    assert((md1.mistWindupProgress or 0) > 0, "MIST_DASH WINDUP must advance mistWindupProgress")
+    for _ = 1, 32 do
+      b1Mod.update(kw, kp, md1, 1.0, combat, bossHazards, nil, cam0)
+      if md1.actionState == "MIST_DASH" then break end
+    end
+    assert(md1.actionState == "MIST_DASH" and md1.mistState == "DASHING" and md1.mistDashDuration == 28, "MIST_DASH P1 must launch with 28f duration")
+    local recordedAfter = false
+    for _ = 1, 28 do
+      b1Mod.update(kw, kp, md1, 1.0, combat, bossHazards, nil, cam0)
+      if #md1.afterimages >= 1 and md1.afterimages[1].angle == 0 and md1.afterimages[1].facing == 1 then
+        recordedAfter = true
+      end
+    end
+    assert(recordedAfter == true, "MIST_DASH afterimages must record facing and angle")
+    assert(md1.actionState == "MIST_BRAKE" and md1.mistState == "IDLE" and md1.mistBrakeDuration == 20, "MIST_DASH P1 must enter MIST_BRAKE with mistState=IDLE")
+    local xAfterDash = md1.x
+    for _ = 1, 20 do
+      b1Mod.update(kw, kp, md1, 1.0, combat, bossHazards, nil, cam0)
+    end
+    local expectedP1 = (md1.speed * 3.6) * 28
+    local totalDistP1 = md1.x
+    assert(totalDistP1 > xAfterDash, "MIST_BRAKE must apply skid deceleration distance")
+    assert(totalDistP1 >= expectedP1 * 0.95 and totalDistP1 <= expectedP1 * 1.05, "MIST_DASH P1 total distance must preserve telegraph range")
+    assert(md1.actionState == "RECOVERY" and md1.isVulnerable == true and #kw.enemyBullets == 12, "MIST_BRAKE P1 must fire 12 BLOOD_DAGGER and enter RECOVERY")
+
+    -- MIST_DASH Fase 2: pausa pivô (mistState=PIVOT, facing sincronizado, skid curto) -> 2o dash (26f) -> MIST_BRAKE com 2a onda
+    kw.enemyBullets = {}
+    kw.bossTelegraphs = {}
+    local md2 = { x = 0, y = 0, radius = 38, hp = 12000, maxHp = 28000, dmg = 49, speed = b1Mod.CONFIG.speed * 1.28, facing = 1 }
+    b1Mod.init(md2, kw)
+    md2.hasEnraged = true; md2.isEnraged = true; md2.cinematicCompletedPhase = 2
+    md2.actionState = "WINDUP"; md2.currentSkill = "MIST_DASH"; md2.actionTimer = 1; md2.mistWindupDuration = 22; md2.aimAngle = 0
+    b1Mod.update(kw, kp, md2, 1.0, combat, bossHazards, nil, cam0)
+    assert(md2.actionState == "MIST_DASH" and md2.mistDashesLeft == 2, "MIST_DASH P2 must queue 2 dashes")
+    for _ = 1, 28 do
+      b1Mod.update(kw, kp, md2, 1.0, combat, bossHazards, nil, cam0)
+    end
+    -- Move player behind boss so pause pivots facing to -1
+    kp.x, kp.y = md2.x - 240, md2.y
+    -- Actually re-test fresh pause transition with player behind boss
+    local md2b = { x = 100, y = 0, radius = 38, hp = 12000, maxHp = 28000, dmg = 49, speed = b1Mod.CONFIG.speed * 1.28, facing = 1 }
+    b1Mod.init(md2b, kw)
+    md2b.hasEnraged = true; md2b.isEnraged = true; md2b.cinematicCompletedPhase = 2
+    md2b.actionState = "MIST_DASH"; md2b.mistState = "DASHING"; md2b.mistAngle = 0; md2b.mistDashesLeft = 2
+    md2b.mistDashDuration = 28; md2b.actionTimer = 1; md2b.dashHitDone = true
+    kp.x, kp.y = -200, 40
+    b1Mod.update(kw, kp, md2b, 1.0, combat, bossHazards, nil, cam0)
+    assert(md2b.actionState == "MIST_DASH_PAUSE" and md2b.mistState == "PIVOT" and md2b.facing == -1, "MIST_DASH_PAUSE must use mistState=PIVOT and sync facing to aimAngle")
+    local pauseStartX = md2b.x
+    for _ = 1, 5 do
+      b1Mod.update(kw, kp, md2b, 1.0, combat, bossHazards, nil, cam0)
+    end
+    assert(md2b.x > pauseStartX, "MIST_DASH_PAUSE must skid forward briefly during pivot")
+    for _ = 1, 11 do
+      b1Mod.update(kw, kp, md2b, 1.0, combat, bossHazards, nil, cam0)
+    end
+    assert(md2b.actionState == "MIST_DASH" and md2b.mistState == "DASHING" and md2b.mistDashDuration == 26 and md2b.facing == -1, "2nd P2 dash must launch after pivot with 26f duration")
+    for _ = 1, 26 do
+      b1Mod.update(kw, kp, md2b, 1.0, combat, bossHazards, nil, cam0)
+    end
+    assert(md2b.actionState == "MIST_BRAKE" and md2b.mistState == "IDLE", "2nd P2 dash must enter MIST_BRAKE")
+    for _ = 1, 20 do
+      b1Mod.update(kw, kp, md2b, 1.0, combat, bossHazards, nil, cam0)
+    end
+    assert(md2b.actionState == "RECOVERY" and md2b.mistBrakeSecondWave == 10, "MIST_BRAKE P2 must queue alternating second wave")
+
     playerMod.reset("KNIGHT")
   end)
   if not ok then print("[UNIT BOSS1 REWORK ERR]", tostring(err)) end
@@ -7196,6 +7270,7 @@ function love.update(dt)
       or qaScene == "phase_v13_boss1_qa"
       or qaScene == "phase_v14_boss2_qa"
       or qaScene == "boss1_intro_qa"
+      or qaScene == "boss1_mist_dash_qa"
       or qaScene == "boss2_intro_qa"
       or qaScene == "boss5_apophis_qa"
       or qaScene == "boss5_intro_qa"
@@ -9286,6 +9361,160 @@ function love.draw()
             bossId = 1, x = 0, y = 20, radius = 38, facing = pn.f,
             actionState = "SPAWN_INTRO", introTimer = pn.t, introDuration = 360,
           }, 45, nil)
+          vg.reset()
+          love.graphics.pop()
+          love.graphics.pop()
+        end
+
+        love.graphics.setScissor()
+        vg.reset()
+        local badgeFont = theme.font("cinzel", 9.0, 700)
+        for _, pn in ipairs(panels) do
+          local bx = pn.col * cellW + 8
+          local by = pn.row * cellH + 8
+          local bw = cellW - 16
+          vg.setFillColor(0.03, 0.04, 0.08, 0.88)
+          vg.fillRect(bx, by, bw, 22)
+          vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+          vg.setLineWidth(1.1)
+          vg.strokeRect(bx, by, bw, 22)
+          love.graphics.setFont(badgeFont)
+          love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+          love.graphics.printf(pn.lbl, bx + 4, by + 5, bw - 8, "center")
+        end
+        vg.reset()
+      end
+      widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "boss1_mist_dash_qa" then
+      do
+        local C = theme.C
+        local vl = bossRegistry.getBossModule(1)
+        local cols, rows = 4, 2
+        local cellW, cellH = w / cols, h / rows
+        love.graphics.clear(0.02, 0.015, 0.03, 1)
+        environment.setThemeImmediate("VAMPIRE")
+        environment.clearBloodSplats()
+
+        local function makeTrail(x0, y0, ang, facing, isEnr, count, step, maxLife)
+          local list = {}
+          local ml = maxLife or 16
+          local ca, sa = math.cos(ang), math.sin(ang)
+          for i = 1, count do
+            local frac = 1 - (i - 1) / math.max(1, count)
+            list[i] = {
+              x = x0 - ca * (i * step),
+              y = y0 - sa * (i * step),
+              facing = facing,
+              angle = ang,
+              speedFrac = 0.65 + 0.35 * frac,
+              isEnraged = isEnr,
+              life = ml * frac,
+              maxLife = ml,
+            }
+          end
+          return list
+        end
+
+        local panels = {
+          {
+            col = 0, row = 0, lbl = "1. WINDUP MIST_DASH (p=0.72)",
+            boss = {
+              bossId = 1, x = -72, y = 16, radius = 38, facing = 1,
+              actionState = "WINDUP", currentSkill = "MIST_DASH", mistState = "IDLE",
+              aimAngle = 0, mistAngle = 0, mistWindupDuration = 32, actionTimer = 8.96, mistWindupProgress = 0.72,
+              animLean = -0.20, armSpread = -0.45, afterimages = {},
+            },
+            telegraph = { type = "MIST_DASH_LANE", x = -72, y = 16, angle = 0, length = 220, width = 68, timer = 8.96, maxTimer = 32, followBoss = false },
+          },
+          {
+            col = 1, row = 0, lbl = "2. DISSOLUÇÃO (p=0.08)",
+            boss = {
+              bossId = 1, x = 22, y = 16, radius = 38, facing = 1,
+              actionState = "MIST_DASH", mistState = "DASHING",
+              mistAngle = 0, mistDashDuration = 28, actionTimer = 25.76, mistDashProgress = 0.08, mistSpeedFrac = 0.94,
+              afterimages = makeTrail(22, 16, 0, 1, false, 2, 16, 16),
+            },
+          },
+          {
+            col = 2, row = 0, lbl = "3. DASH HORIZONTAL (p=0.45)",
+            boss = {
+              bossId = 1, x = 52, y = 16, radius = 38, facing = 1,
+              actionState = "MIST_DASH", mistState = "DASHING",
+              mistAngle = 0, mistDashDuration = 28, actionTimer = 15.4, mistDashProgress = 0.45, mistSpeedFrac = 1.07,
+              afterimages = makeTrail(52, 16, 0, 1, false, 6, 18, 16),
+            },
+          },
+          {
+            col = 3, row = 0, lbl = "4. DASH DIAGONAL F2 (p=0.55)",
+            boss = {
+              bossId = 1, x = 44, y = -16, radius = 38, facing = 1, isEnraged = true, hasEnraged = true,
+              actionState = "MIST_DASH", mistState = "DASHING",
+              mistAngle = -0.785, mistDashDuration = 28, actionTimer = 12.6, mistDashProgress = 0.55, mistSpeedFrac = 1.02,
+              afterimages = makeTrail(44, -16, -0.785, 1, true, 6, 18, 16),
+            },
+          },
+          {
+            col = 0, row = 1, lbl = "5. DASH VERTICAL (p=0.60)",
+            boss = {
+              bossId = 1, x = 0, y = 54, radius = 38, facing = -1,
+              actionState = "MIST_DASH", mistState = "DASHING",
+              mistAngle = math_pi * 0.5, mistDashDuration = 28, actionTimer = 11.2, mistDashProgress = 0.60, mistSpeedFrac = 0.96,
+              afterimages = makeTrail(0, 54, math_pi * 0.5, -1, false, 6, 18, 16),
+            },
+          },
+          {
+            col = 1, row = 1, lbl = "6. PIVÔ FASE 2 (p=0.50)",
+            boss = {
+              bossId = 1, x = 58, y = 8, radius = 38, facing = -1, isEnraged = true, hasEnraged = true,
+              actionState = "MIST_DASH_PAUSE", mistState = "PIVOT",
+              mistAngle = 0, aimAngle = 2.45, mistPauseDuration = 16, actionTimer = 8, mistPauseProgress = 0.50,
+              animLean = 0.16, armSpread = -0.25, afterimages = makeTrail(58, 8, 0, 1, true, 3, 18, 16),
+            },
+            telegraph = { type = "MIST_DASH_LANE", x = 58, y = 8, angle = 2.45, length = 195, width = 68, timer = 8, maxTimer = 16, followBoss = false },
+          },
+          {
+            col = 2, row = 1, lbl = "7. FRENAGEM / REFORM (p=0.40)",
+            boss = {
+              bossId = 1, x = 22, y = 16, radius = 38, facing = 1,
+              actionState = "MIST_BRAKE", mistState = "IDLE",
+              mistAngle = 0, mistBrakeDuration = 20, actionTimer = 12, mistBrakeProgress = 0.40, mistSpeedFrac = 0.02,
+              animLean = 0.24, armSpread = -0.35, afterimages = makeTrail(22, 16, 0, 1, false, 4, 20, 16),
+            },
+          },
+          {
+            col = 3, row = 1, lbl = "8. DISPARO ADAGAS F2 (p=0.92)",
+            boss = {
+              bossId = 1, x = 0, y = 18, radius = 38, facing = 1, isEnraged = true, hasEnraged = true,
+              actionState = "MIST_BRAKE", mistState = "IDLE",
+              mistAngle = 0, mistBrakeDuration = 20, actionTimer = 1.6, mistBrakeProgress = 0.92, mistSpeedFrac = 0,
+              animLean = -0.14, armSpread = 0.95, afterimages = {},
+            },
+          },
+        }
+
+        for _, pn in ipairs(panels) do
+          local ox = pn.col * cellW + 2
+          local oy = pn.row * cellH + 2
+          local qW = cellW - 4
+          local qH = cellH - 4
+          local viewW = qW / 0.86
+          local viewH = qH / 0.86
+          local qCam = { x = -viewW * 0.5, y = -viewH * 0.5, camViewW = viewW, camViewH = viewH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+          pn.boss.afterImages = pn.boss.afterimages
+          pn.boss.floatBob = math.sin(45 * 0.08) * 4
+          love.graphics.push("all")
+          love.graphics.setScissor(ox, oy, qW, qH)
+          love.graphics.translate(ox, oy)
+          love.graphics.push()
+          love.graphics.scale(qW / viewW, qH / viewH)
+          love.graphics.translate(-qCam.x, -qCam.y)
+          environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
+          if pn.telegraph then
+            vg.reset()
+            hazardsRenderer.drawBossTelegraphsForTest({ bossTelegraphs = { pn.telegraph } }, 45, 1.0)
+            vg.reset()
+          end
+          vl.draw(pn.boss, 45, nil)
           vg.reset()
           love.graphics.pop()
           love.graphics.pop()
