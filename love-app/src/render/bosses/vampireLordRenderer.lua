@@ -63,6 +63,12 @@ local OPTS_ARMS  = {
   dim = false, spread = nil, reach = nil, liftY = nil,
   rightLiftY = 0, rightReachX = 0, clawGlow = 0,
   reveal = 0, leftReveal = nil, rightReveal = nil,
+  rightGrip = nil, cleaveProg = 0,
+}
+local OPTS_SCYTHE = {
+  progress = 0, alpha = 1.0, rotOffset = 0, scaleMult = 1.0,
+  gripX = nil, gripY = nil, drawGripFingers = false, gripAlpha = 1.0,
+  isEnraged = false, dim = false, isCleaving = false, isFollowThrough = false,
 }
 
 local G_CROWN_SPIKE_NORMAL = makeLinDesc(vg.compileStops({
@@ -135,11 +141,28 @@ local G_CUIRASS_VULN = makeLinDesc(vg.compileStops({
   { 1.0, "#0c0206" },
 }))
 
-local G_BLOOD_SCYTHE = makeRadDesc(vg.compileStops({
-  { 0.0, "#ffffff" },
-  { 0.2, "#ff1744" },
-  { 0.6, "#a30022" },
-  { 1.0, "rgba(50, 2, 10, 0.9)" },
+local G_SCYTHE_BLADE_NORMAL = makeRadDesc(vg.compileStops({
+  { 0.0, "#ff8fa3" },
+  { 0.25, "#ff1744" },
+  { 0.65, "#9e0824" },
+  { 1.0, "#3d020d" },
+}))
+local G_SCYTHE_BLADE_ENR = makeRadDesc(vg.compileStops({
+  { 0.0, "#ffe0b2" },
+  { 0.22, "#ff3358" },
+  { 0.62, "#c40c2c" },
+  { 1.0, "#4a020f" },
+}))
+local G_SCYTHE_BLADE_VULN = makeRadDesc(vg.compileStops({
+  { 0.0, "#b8a0a8" },
+  { 0.4, "#6e1c2b" },
+  { 1.0, "#24060c" },
+}))
+local G_SCYTHE_TRAIL = makeLinDesc(vg.compileStops({
+  { 0.0, "rgba(255, 23, 68, 0)" },
+  { 0.55, "rgba(224, 18, 58, 0.52)" },
+  { 0.90, "rgba(255, 130, 150, 0.78)" },
+  { 1.0, "rgba(255, 255, 255, 0.88)" },
 }))
 
 local G_GROUND_MIST_NORMAL = makeRadDesc(vg.compileStops({
@@ -1632,6 +1655,167 @@ local function drawEmergingAristocraticArm(side, rev, reach, liftY, dim, isEnrag
   vg.pop()
 end
 
+-- Zero-GC shared grip anchor so emerging right arm and Blood Scythe always stay locked together
+local function computeScytheGrip(bob, rev, reach, liftY, rReachOff, rLiftOff, cleaveProg)
+  local r = clamp01(rev or 1.0)
+  local cp = clamp01(cleaveProg or 0.5)
+  local slitX = 24
+  local slitY = -3 + bob + (liftY or 0) * 0.22
+  local swingArc = sin(cp * PI)
+  local gripX = slitX + (19 + (reach or 0) * 0.28 + (rReachOff or 0) * 0.45 + swingArc * 4.0) * r
+  local gripY = 2 + bob + (liftY or 0) * 0.45 + (rLiftOff or 0) * 0.65 - swingArc * 5.0
+  return slitX, slitY, gripX, gripY
+end
+
+-- Back layer of right arm gripping the scythe shaft (sleeve + gothic cuff + pale palm behind shaft)
+local function drawEmergingScytheArm(rev, slitX, slitY, gripX, gripY, dim, isEnraged)
+  if rev <= 0.01 then return end
+  local sleeveCol = dim and "#120307" or (isEnraged and "#3a0613" or "#1f040c")
+  local cuffCol = dim and "#140409" or (isEnraged and "#28050f" or "#16050b")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#d4a928")
+  local palmCol = dim and "#6d7684" or "#dce2ea"
+  local palmLine = "#2a1d28"
+
+  local dx, dy = gripX - slitX, gripY - slitY
+  local len = sqrt(dx * dx + dy * dy)
+  local ux, uy = 1, 0
+  if len > 0.001 then
+    ux, uy = dx / len, dy / len
+  end
+  local nx, ny = -uy, ux
+  local wristX = gripX - ux * 5.5
+  local wristY = gripY - uy * 5.5
+  local handAng = atan2(uy, ux)
+
+  vg.push()
+  if rev < 0.999 then
+    vg.mulAlpha(min(1, rev * 1.35))
+  end
+
+  -- 1. Dark slit shadow tucked against cape edge
+  vg.setStrokeColor(0, 0, 0, 0.52)
+  vg.setLineWidth(2.6)
+  vg.beginPath()
+  vg.moveTo(slitX - 1, slitY - 6.5)
+  vg.lineTo(slitX - 1, slitY + 6.5)
+  vg.stroke()
+
+  -- 2. Velvet aristocratic forearm sleeve tapering 10 -> 6.2 px
+  vg.setFillColor(sleeveCol)
+  vg.beginPath()
+  vg.moveTo(slitX + nx * 5.0, slitY + ny * 5.0)
+  vg.lineTo(wristX + nx * 3.1, wristY + ny * 3.1)
+  vg.lineTo(wristX - nx * 3.1, wristY - ny * 3.1)
+  vg.lineTo(slitX - nx * 5.0, slitY - ny * 5.0)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor("#0a0104")
+  vg.setLineWidth(0.95)
+  vg.stroke()
+
+  -- 3. Ornate gothic cuff / vambrace at wrist
+  vg.push()
+  vg.translate(wristX, wristY)
+  vg.rotate(handAng)
+  vg.setFillColor(cuffCol)
+  vg.beginPath()
+  vg.moveTo(-8.2, 0)
+  vg.lineTo(-2.2, -4.6)
+  vg.lineTo(3.2, -4.0)
+  vg.lineTo(3.2, 4.0)
+  vg.lineTo(-2.2, 4.6)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(goldTrim)
+  vg.setLineWidth(1.25)
+  vg.stroke()
+  vg.pop()
+
+  -- 4. Pale aristocratic palm backing directly behind the scythe shaft
+  vg.push()
+  vg.translate(gripX, gripY)
+  vg.rotate(handAng)
+  vg.setFillColor(palmCol)
+  vg.beginPath()
+  vg.moveTo(-3.4, -4.8)
+  vg.lineTo(3.8, -4.4)
+  vg.lineTo(4.6, 0.0)
+  vg.lineTo(3.8, 4.6)
+  vg.lineTo(-3.4, 4.8)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(palmLine)
+  vg.setLineWidth(0.95)
+  vg.stroke()
+  vg.pop()
+
+  vg.pop()
+end
+
+-- Front layer of right hand wrapped firmly across the vertical scythe shaft (scale 1.0)
+local function drawScytheGripFingers(dim, isEnraged, gripAlpha)
+  local a = clamp01(gripAlpha or 1.0)
+  if a <= 0.02 then return end
+  local fingerCol = dim and "#7b8492" or "#e6ebf2"
+  local fingerLine = "#2a1d28"
+  local clawCol = dim and "#7f1d1d" or (isEnraged and "#ff5c72" or "#ff244e")
+
+  vg.push()
+  if a < 0.999 then
+    vg.mulAlpha(a)
+  end
+
+  -- 4 stacked curled pale phalanges crossing right -> left in front of the shaft (x = 0)
+  for fi = 1, 4 do
+    local fy = -4.0 + (fi - 1) * 2.65
+    local fwL = (fi == 4) and -2.9 or -3.4
+    local fwR = (fi == 1 or fi == 4) and 3.4 or 3.8
+    vg.setFillColor(fingerCol)
+    vg.beginPath()
+    vg.moveTo(fwR, fy - 1.15)
+    vg.lineTo(fwL, fy - 1.05)
+    vg.lineTo(fwL, fy + 1.05)
+    vg.lineTo(fwR, fy + 1.15)
+    vg.closePath()
+    vg.fill()
+    vg.setStrokeColor(fingerLine)
+    vg.setLineWidth(0.8)
+    vg.stroke()
+
+    -- Tiny tapered crimson claw tip hooking around the left edge of the shaft
+    vg.setFillColor(clawCol)
+    vg.beginPath()
+    vg.moveTo(fwL + 0.1, fy - 0.95)
+    vg.lineTo(fwL - 2.1, fy + 0.35)
+    vg.lineTo(fwL + 0.1, fy + 0.95)
+    vg.closePath()
+    vg.fill()
+  end
+
+  -- Opposing thumb crossing diagonally across upper fingers
+  vg.setFillColor(fingerCol)
+  vg.beginPath()
+  vg.moveTo(3.4, -4.8)
+  vg.lineTo(-1.8, -2.5)
+  vg.lineTo(-2.6, -1.2)
+  vg.lineTo(2.9, -3.1)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(fingerLine)
+  vg.setLineWidth(0.8)
+  vg.stroke()
+
+  vg.setFillColor(clawCol)
+  vg.beginPath()
+  vg.moveTo(-1.8, -2.5)
+  vg.lineTo(-4.0, -1.1)
+  vg.lineTo(-2.6, -1.2)
+  vg.closePath()
+  vg.fill()
+
+  vg.pop()
+end
+
 local function drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneling, e, opts)
   local leftRev, rightRev = 0.0, 0.0
   if opts and (opts.reveal ~= nil or opts.leftReveal ~= nil or opts.rightReveal ~= nil) then
@@ -1660,7 +1844,12 @@ local function drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneli
     drawEmergingAristocraticArm(-1, leftRev, reach * 0.90, liftY, dim, isEnraged, isCasting, clawGlow, fc, bob)
   end
   if rightRev > 0.01 then
-    drawEmergingAristocraticArm(1, rightRev, reach + rReachOff, liftY + rLiftOff, dim, isEnraged, isCasting, clawGlow, fc, bob)
+    if opts and opts.rightGrip == "SCYTHE" then
+      local slitX, slitY, gripX, gripY = computeScytheGrip(bob, rightRev, reach, liftY, rReachOff, rLiftOff, opts.cleaveProg)
+      drawEmergingScytheArm(rightRev, slitX, slitY, gripX, gripY, dim, isEnraged)
+    else
+      drawEmergingAristocraticArm(1, rightRev, reach + rReachOff, liftY + rLiftOff, dim, isEnraged, isCasting, clawGlow, fc, bob)
+    end
   end
 end
 
@@ -1670,54 +1859,318 @@ local function drawBloodScythe(e, bob, _fc, opts)
   local cleaveProg = (opts and opts.progress ~= nil) and opts.progress or (e and e.cleaveProgress or 0)
   local rotOff = (opts and opts.rotOffset) or 0
   local scMult = (opts and opts.scaleMult) or 1.0
-  local scytheScale = (0.65 + cleaveProg * 0.55) * scMult
+  local isEnraged = (opts and opts.isEnraged ~= nil) and opts.isEnraged or (e and e.isEnraged or false)
+  local dim = (opts and opts.dim ~= nil) and opts.dim or false
+  local isFollowThrough = (opts and opts.isFollowThrough == true)
+  local gripX = (opts and opts.gripX ~= nil) and opts.gripX or 44
+  local gripY = (opts and opts.gripY ~= nil) and opts.gripY or (2 + bob)
+
+  local scytheAng, scytheScale
+  if isFollowThrough then
+    local slashT = 1 - clamp01(cleaveProg)
+    scytheAng = 0.48 + slashT * 1.02 + rotOff
+    scytheScale = (1.12 - slashT * 0.14) * scMult
+  else
+    scytheAng = -0.58 + cleaveProg * 1.20 + rotOff
+    scytheScale = (0.72 + cleaveProg * 0.44) * scMult
+  end
+
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#d4a928")
+  local goldBright = dim and "#7c6314" or (isEnraged and "#ff9f43" or "#f5d469")
+  local darkGold = dim and "#3d2e01" or (isEnraged and "#9e1c2e" or "#8c690d")
+  local shaftEdge = dim and "#28141c" or (isEnraged and "#781428" or "#3d1422")
+  local bladeGrad = dim and G_SCYTHE_BLADE_VULN or (isEnraged and G_SCYTHE_BLADE_ENR or G_SCYTHE_BLADE_NORMAL)
+  local facetDark = dim and "#2b0c12" or (isEnraged and "#7a071d" or "#6e0619")
+  local facetMid = dim and "#541824" or (isEnraged and "#d91439" or "#c90e32")
+  local facetBright = dim and "#782b3a" or (isEnraged and "#ff4769" or "#ff2a55")
+  local edgeGlowCol = dim and "#b8909c" or (isEnraged and "#ffd4b8" or "#ff9bb0")
 
   vg.push()
   if alpha < 0.999 then vg.mulAlpha(alpha) end
-  vg.translate(36, 4 + bob)
-  vg.rotate(-0.6 + cleaveProg * 1.8 + rotOff)
+  vg.translate(gripX, gripY)
+  vg.rotate(scytheAng)
+
+  vg.push()
   vg.scale(scytheScale, scytheScale)
 
-  -- Long obsidian shaft + gold filigree
-  vg.setStrokeColor("#120206")
-  vg.setLineWidth(4.0)
+  -- 1. Tapered obsidian shaft centered cleanly on x = 0 (passes directly through the fist)
+  vg.setFillColor("#120206")
   vg.beginPath()
-  vg.moveTo(-10, 45)
-  vg.lineTo(15, -65)
-  vg.stroke()
-
-  vg.setStrokeColor("#f1c40f")
-  vg.setLineWidth(1.4)
-  vg.beginPath()
-  vg.moveTo(-6, 35)
-  vg.lineTo(12, -55)
-  vg.stroke()
-
-  -- Colossal curved crystalline blood blade
-  vg.setFillGradient(setRad(G_BLOOD_SCYTHE, 15, -65, 5, 15, -65, 75))
-  vg.beginPath()
-  vg.moveTo(15, -65)
-  vg.quadraticCurveTo(65, -85, 75, -20)
-  vg.quadraticCurveTo(45, -55, 15, -55)
+  vg.moveTo(-2.6, -62)
+  vg.lineTo(2.6, -62)
+  vg.lineTo(1.7, 44)
+  vg.lineTo(-1.7, 44)
   vg.closePath()
   vg.fill()
-  vg.setFillGradient(nil)
-
-  -- Incandescent white cutting edge
-  vg.setStrokeColor("#ffffff")
-  vg.setLineWidth(2.2)
+  vg.setStrokeColor(shaftEdge)
+  vg.setLineWidth(1.0)
   vg.beginPath()
-  vg.moveTo(15, -65)
-  vg.quadraticCurveTo(65, -85, 75, -20)
+  vg.moveTo(2.4, -60)
+  vg.lineTo(1.5, 42)
   vg.stroke()
 
-  -- Translucent crimson cleave trail at climax
-  if cleaveProg > 0.6 then
-    vg.setStrokeColor("rgba(255, 23, 68, 0.65)")
-    vg.setLineWidth(8.0)
+  -- Delicate center gold filigree
+  vg.setStrokeColor(goldTrim)
+  vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(0, -52)
+  vg.lineTo(0, 36)
+  vg.stroke()
+
+  -- Subtle diagonal grip wrap right under the hand
+  vg.setStrokeColor(isEnraged and "#a81834" or "#4f1022")
+  vg.setLineWidth(0.95)
+  vg.beginPath()
+  vg.moveTo(-2.1, -7); vg.lineTo(2.1, -4)
+  vg.moveTo(-2.1, -2); vg.lineTo(2.1, 1)
+  vg.moveTo(-2.0, 3);  vg.lineTo(2.0, 6)
+  vg.stroke()
+
+  -- Three gothic gold collar bands embracing the shaft
+  for bi = 1, 3 do
+    local by = (bi == 1 and 24) or (bi == 2 and -18) or -50
+    local hw = (bi == 1 and 2.8) or (bi == 2 and 3.1) or 3.6
+    vg.setFillColor(goldTrim)
     vg.beginPath()
-    vg.arc(0, 0, 75, -1.2, 0.4, false, 20)
+    vg.moveTo(-hw, by - 2.0)
+    vg.lineTo(hw, by - 2.0)
+    vg.lineTo(hw - 0.3, by + 2.0)
+    vg.lineTo(-hw + 0.3, by + 2.0)
+    vg.closePath()
+    vg.fill()
+    vg.setStrokeColor("#0a0104")
+    vg.setLineWidth(0.75)
     vg.stroke()
+  end
+
+  -- 2. Gothic counterweight pommel (y = +41 .. +59)
+  vg.setFillColor(goldTrim)
+  vg.beginPath()
+  vg.moveTo(-3.4, 41.5)
+  vg.lineTo(3.4, 41.5)
+  vg.lineTo(2.6, 46.0)
+  vg.lineTo(-2.6, 46.0)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor("#0a0104")
+  vg.setLineWidth(0.75)
+  vg.stroke()
+
+  vg.setFillColor(facetDark)
+  vg.beginPath()
+  vg.moveTo(-2.8, 46.0)
+  vg.lineTo(0, 46.0)
+  vg.lineTo(0, 59.0)
+  vg.closePath()
+  vg.fill()
+  vg.setFillColor(facetBright)
+  vg.beginPath()
+  vg.moveTo(0, 46.0)
+  vg.lineTo(2.8, 46.0)
+  vg.lineTo(0, 59.0)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(goldTrim)
+  vg.setLineWidth(0.85)
+  vg.beginPath()
+  vg.moveTo(-2.8, 46.0); vg.lineTo(0, 59.0); vg.lineTo(2.8, 46.0)
+  vg.stroke()
+
+  -- 3. Monumental crystalline blood blade (strictly convex faceted dual-bevel construction)
+  vg.setFillGradient(setRad(bladeGrad, 18, -64, 4, 42, -46, 62))
+  -- Quad 1 (root)
+  vg.beginPath()
+  vg.moveTo(2, -67); vg.lineTo(18, -73); vg.lineTo(17, -58); vg.lineTo(5, -54)
+  vg.closePath(); vg.fill()
+  -- Quad 2 (crest)
+  vg.beginPath()
+  vg.moveTo(18, -73); vg.lineTo(36, -73); vg.lineTo(31, -59); vg.lineTo(17, -58)
+  vg.closePath(); vg.fill()
+  -- Quad 3 (shoulder)
+  vg.beginPath()
+  vg.moveTo(36, -73); vg.lineTo(53, -64); vg.lineTo(45, -53); vg.lineTo(31, -59)
+  vg.closePath(); vg.fill()
+  -- Quad 4 (drop)
+  vg.beginPath()
+  vg.moveTo(53, -64); vg.lineTo(67, -45); vg.lineTo(58, -39); vg.lineTo(45, -53)
+  vg.closePath(); vg.fill()
+  -- Tip triangle
+  vg.beginPath()
+  vg.moveTo(67, -45); vg.lineTo(76, -14); vg.lineTo(58, -39)
+  vg.closePath(); vg.fill()
+  vg.setFillGradient(nil)
+
+  -- Sculpted inner dark / outer bright crystal facets along bevel ridge
+  vg.setFillColor(facetDark)
+  vg.beginPath()
+  vg.moveTo(5, -54); vg.lineTo(17, -58); vg.lineTo(17.5, -65.5); vg.lineTo(3.4, -60.5)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(31, -59); vg.lineTo(45, -53); vg.lineTo(49.2, -58.8); vg.lineTo(33.8, -66.5)
+  vg.closePath(); vg.fill()
+
+  vg.setFillColor(facetMid)
+  vg.beginPath()
+  vg.moveTo(17, -58); vg.lineTo(31, -59); vg.lineTo(33.8, -66.5); vg.lineTo(17.5, -65.5)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(45, -53); vg.lineTo(58, -39); vg.lineTo(62.8, -42.2); vg.lineTo(49.2, -58.8)
+  vg.closePath(); vg.fill()
+
+  -- Crisp translucent specular crystal bevel highlights on outer upper facets
+  vg.setFillColor("rgba(255, 200, 212, 0.36)")
+  vg.beginPath()
+  vg.moveTo(2, -67); vg.lineTo(18, -73); vg.lineTo(17.5, -65.5); vg.lineTo(3.4, -60.5)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(36, -73); vg.lineTo(53, -64); vg.lineTo(49.2, -58.8); vg.lineTo(33.8, -66.5)
+  vg.closePath(); vg.fill()
+
+  vg.setFillColor(facetBright)
+  vg.beginPath()
+  vg.moveTo(67, -45); vg.lineTo(76, -14); vg.lineTo(62.8, -42.2)
+  vg.closePath(); vg.fill()
+
+  -- Bevel ridge hairline separating dark/lit crystal planes
+  vg.setStrokeColor(dim and "rgba(220, 200, 210, 0.4)" or "rgba(255, 214, 224, 0.65)")
+  vg.setLineWidth(0.95)
+  vg.beginPath()
+  vg.moveTo(3.4, -60.5)
+  vg.lineTo(17.5, -65.5)
+  vg.lineTo(33.8, -66.5)
+  vg.lineTo(49.2, -58.8)
+  vg.lineTo(62.8, -42.2)
+  vg.lineTo(76, -14)
+  vg.stroke()
+
+  -- Three subtle vampiric crystalline inner teeth along concave underside
+  vg.setFillColor(facetMid)
+  vg.beginPath()
+  vg.moveTo(11, -56); vg.lineTo(17, -58); vg.lineTo(12, -48)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(23, -58.5); vg.lineTo(29, -59); vg.lineTo(24, -50)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(35, -57.5); vg.lineTo(41, -55); vg.lineTo(38, -48)
+  vg.closePath(); vg.fill()
+
+  -- Outer incandescent cutting edge + white core + diamond tip glint
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+  vg.setStrokeColor(edgeGlowCol)
+  vg.setLineWidth(2.4)
+  vg.beginPath()
+  vg.moveTo(2, -67)
+  vg.lineTo(18, -73)
+  vg.lineTo(36, -73)
+  vg.lineTo(53, -64)
+  vg.lineTo(67, -45)
+  vg.lineTo(76, -14)
+  vg.stroke()
+
+  vg.setStrokeColor("#ffffff")
+  vg.setLineWidth(1.15)
+  vg.stroke()
+
+  -- Subtle underside outline for dark separation
+  vg.setStrokeColor("#3a040e")
+  vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(5, -54)
+  vg.lineTo(17, -58)
+  vg.lineTo(31, -59)
+  vg.lineTo(45, -53)
+  vg.lineTo(58, -39)
+  vg.lineTo(76, -14)
+  vg.stroke()
+
+  -- Diamond micro-glint at blade tip
+  if not dim then
+    vg.setFillColor("#ffffff")
+    vg.beginPath()
+    vg.moveTo(76, -18.5); vg.lineTo(78.8, -14); vg.lineTo(76, -9.5); vg.lineTo(73.2, -14)
+    vg.closePath(); vg.fill()
+  end
+
+  -- 4. Dynamic blade wake strictly behind outer crescent curvature
+  if isFollowThrough or cleaveProg > 0.58 then
+    vg.setStrokeGradient(setLin(G_SCYTHE_TRAIL, 26, -82, 76, -14))
+    vg.setLineWidth(4.5)
+    vg.beginPath()
+    vg.moveTo(28, -80)
+    vg.quadraticCurveTo(58, -58, 76, -14)
+    vg.stroke()
+    vg.setStrokeGradient(nil)
+
+    vg.setStrokeColor(1, 214 / 255, 222 / 255, 0.72)
+    vg.setLineWidth(1.6)
+    vg.beginPath()
+    vg.moveTo(34, -78)
+    vg.quadraticCurveTo(60, -56, 76, -14)
+    vg.stroke()
+  end
+  vg.setLineCap("butt")
+  vg.setLineJoin("miter")
+
+  -- 5. Winged gothic socket guard + curved counterweight rear beak + faceted ruby (over blade root)
+  -- Rear counterweight beak (convex quad + tip triangle)
+  vg.setFillColor("#160309")
+  vg.beginPath()
+  vg.moveTo(-4, -66); vg.lineTo(-10, -70); vg.lineTo(-10, -63); vg.lineTo(-4, -58)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(-10, -70); vg.lineTo(-17, -69); vg.lineTo(-10, -63)
+  vg.closePath(); vg.fill()
+  vg.setStrokeColor(goldTrim)
+  vg.setLineWidth(1.1)
+  vg.beginPath()
+  vg.moveTo(-4, -66); vg.lineTo(-10, -70); vg.lineTo(-17, -69)
+  vg.stroke()
+
+  -- Socket central wrought-iron plate
+  vg.setFillColor("#160309")
+  vg.beginPath()
+  vg.moveTo(-4.8, -68)
+  vg.lineTo(0, -73)
+  vg.lineTo(5.6, -68)
+  vg.lineTo(7.4, -58)
+  vg.lineTo(0, -53)
+  vg.lineTo(-4.8, -57)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(goldTrim)
+  vg.setLineWidth(1.3)
+  vg.stroke()
+
+  -- Mini wrought-iron claws clasping the blade root
+  vg.setFillColor(goldTrim)
+  vg.beginPath()
+  vg.moveTo(3.6, -68); vg.lineTo(11.5, -72.5); vg.lineTo(6.2, -65.5)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(5.2, -57.5); vg.lineTo(11.8, -55.0); vg.lineTo(6.8, -59.8)
+  vg.closePath(); vg.fill()
+
+  -- Central faceted ruby gem at (0, -63)
+  vg.setFillColor(darkGold)
+  vg.beginPath()
+  vg.moveTo(0, -67.8); vg.lineTo(4.2, -63); vg.lineTo(0, -58.2); vg.lineTo(-4.2, -63)
+  vg.closePath(); vg.fill()
+  vg.setFillColor(dim and "#5a1a28" or (isEnraged and "#ff3358" or "#ff1744"))
+  vg.beginPath()
+  vg.moveTo(0, -66.6); vg.lineTo(3.1, -63); vg.lineTo(0, -59.4); vg.lineTo(-3.1, -63)
+  vg.closePath(); vg.fill()
+  vg.setFillColor(goldBright)
+  vg.beginPath()
+  vg.moveTo(-0.5, -65.6); vg.lineTo(0.8, -63.8); vg.lineTo(-0.5, -62.2); vg.lineTo(-1.8, -63.8)
+  vg.closePath(); vg.fill()
+
+  vg.pop() -- end scytheScale
+
+  -- 6. Front fist fingers wrapped around the shaft at scale 1.0 (never distorts with blade scale!)
+  if opts and opts.drawGripFingers then
+    drawScytheGripFingers(dim, isEnraged, opts.gripAlpha or 1.0)
   end
 
   vg.pop()
@@ -1844,6 +2297,7 @@ local function drawWorldCageAndArcs(e, fc)
   end
 
   if e.slashArcs and #e.slashArcs > 0 then
+    vg.setLineCap("round")
     for i = 1, #e.slashArcs do
       local sa = e.slashArcs[i]
       local p = max(0, min(1, (sa.life or 0) / max(1, sa.maxLife or 24)))
@@ -1852,6 +2306,11 @@ local function drawWorldCageAndArcs(e, fc)
       local sr = (sa.radius or 132) * (0.94 + (1 - p) * 0.14)
       local a0 = (sa.angle or 0) - (sa.arcHalf or PI * 0.42)
       local a1 = (sa.angle or 0) + (sa.arcHalf or PI * 0.42)
+      vg.setStrokeColor(122 / 255, 10 / 255, 32 / 255, p * 0.55)
+      vg.setLineWidth(5 * p + 1)
+      vg.beginPath()
+      vg.arc(0, 0, sr - 10, a0, a1, false, 24)
+      vg.stroke()
       vg.setStrokeColor(1, 23 / 255, 68 / 255, p * 0.72)
       vg.setLineWidth(14 * p + 2)
       vg.beginPath()
@@ -1864,6 +2323,7 @@ local function drawWorldCageAndArcs(e, fc)
       vg.stroke()
       vg.pop()
     end
+    vg.setLineCap("butt")
   end
 end
 
@@ -1921,7 +2381,12 @@ function M.draw(e, frameCount, world)
   local isEnraged = (not not e.isEnraged) or (morph > 0.05)
   local isWindup = (st == "WINDUP")
   local isChanneling = (st == "CHANNELING_SPIRAL")
-  local bob = isVuln and 12 or (e.floatBob or 0)
+  local isCleaveWindup = (isWindup and e.currentSkill == "CLEAVE")
+  local isCleaveActive = isCleaveWindup or e.isCleaving
+  local isCleaveFollowThrough = (e.isCleaving == true and st == "RECOVERY")
+  local cp = e.cleaveProgress or 0
+  local bob = isVuln and (isCleaveFollowThrough and ((e.floatBob or 0) * 0.5 + 12 * (1 - min(1, cp * 1.6))) or 12) or (e.floatBob or 0)
+  local bodyDim = isVuln and not (isCleaveFollowThrough and cp > 0.30)
 
   local isMistWindup = (st == "WINDUP" and e.currentSkill == "MIST_DASH")
   local isMistPivot  = (st == "MIST_DASH_PAUSE" or e.mistState == "PIVOT")
@@ -1952,6 +2417,7 @@ function M.draw(e, frameCount, world)
   OPTS_ARMS.dim = false; OPTS_ARMS.spread = nil; OPTS_ARMS.reach = nil; OPTS_ARMS.liftY = nil
   OPTS_ARMS.rightLiftY = 0; OPTS_ARMS.rightReachX = 0; OPTS_ARMS.clawGlow = 0
   OPTS_ARMS.reveal = 0; OPTS_ARMS.leftReveal = 0; OPTS_ARMS.rightReveal = 0
+  OPTS_ARMS.rightGrip = nil; OPTS_ARMS.cleaveProg = 0
   if useMistOpts then
     OPTS_WING.dim = false; OPTS_WING.veinGlow = 0
     OPTS_CAPE.dim = false; OPTS_CAPE.capeOpen = 1.0; OPTS_CAPE.hideOrbitBats = false
@@ -2019,10 +2485,31 @@ function M.draw(e, frameCount, world)
       vg.mulAlpha(0.48 + 0.52 * reform)
     end
     wingOpts, capeOpts, armorOpts, headOpts = OPTS_WING, OPTS_CAPE, OPTS_ARMOR, OPTS_HEAD
-  elseif (isWindup and e.currentSkill == "CLEAVE") or e.isCleaving then
+  elseif isCleaveActive then
+    local cleaveRev = isCleaveFollowThrough and clamp01(cp * 2.1) or 1.0
+    local cReach = (isWindup and 15 or 0) + (e.armSpread or 0) * 12
+    local cLiftY = (e.armSpread or 0) * -8
+    OPTS_ARMS.dim = (not isCleaveFollowThrough) and bodyDim or false
+    OPTS_ARMS.reach = cReach
+    OPTS_ARMS.liftY = cLiftY
     OPTS_ARMS.leftReveal = 0.0
-    OPTS_ARMS.rightReveal = 1.0
-    OPTS_ARMS.clawGlow = (isWindup and e.currentSkill == "CLEAVE") and 0.65 or 0.0
+    OPTS_ARMS.rightReveal = cleaveRev
+    OPTS_ARMS.rightGrip = "SCYTHE"
+    OPTS_ARMS.cleaveProg = cp
+    OPTS_ARMS.clawGlow = 0.0
+    local _, _, gx, gy = computeScytheGrip(bob, cleaveRev, cReach, cLiftY, 0, 0, cp)
+    OPTS_SCYTHE.progress = cp
+    OPTS_SCYTHE.alpha = isCleaveFollowThrough and clamp01(cp * 2.1) or 1.0
+    OPTS_SCYTHE.rotOffset = 0
+    OPTS_SCYTHE.scaleMult = 1.0
+    OPTS_SCYTHE.gripX = gx
+    OPTS_SCYTHE.gripY = gy
+    OPTS_SCYTHE.drawGripFingers = (cleaveRev > 0.05)
+    OPTS_SCYTHE.gripAlpha = min(1, cleaveRev * 1.35)
+    OPTS_SCYTHE.isEnraged = isEnraged
+    OPTS_SCYTHE.dim = false
+    OPTS_SCYTHE.isCleaving = not not e.isCleaving
+    OPTS_SCYTHE.isFollowThrough = isCleaveFollowThrough
   elseif isChanneling or (isWindup and (e.currentSkill == "SWARM" or e.currentSkill == "PINCER_SHOT" or e.currentSkill == "CRIMSON_CAGE" or e.currentSkill == "BLOOD_BURST")) then
     OPTS_ARMS.leftReveal = 1.0
     OPTS_ARMS.rightReveal = 1.0
@@ -2076,6 +2563,11 @@ function M.draw(e, frameCount, world)
     wingSpan = 1.50
   elseif e.isWingPrepping then
     wingSpan = 1.35
+  end
+  if isCleaveWindup then
+    wingSpan = max(wingSpan, baseSpan * (1.06 + cp * 0.14))
+  elseif e.isCleaving then
+    wingSpan = max(wingSpan, baseSpan * 1.24)
   end
 
   -- Dynamic torso lean around lower pivot (0, 12)
@@ -2175,8 +2667,8 @@ function M.draw(e, frameCount, world)
   drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneling, e, armsOpts)
 
   -- 4. Crystallized Blood Scythe on CLEAVE
-  if (isWindup and e.currentSkill == "CLEAVE") or e.isCleaving then
-    drawBloodScythe(e, bob, fc)
+  if isCleaveActive then
+    drawBloodScythe(e, bob, fc, OPTS_SCYTHE)
   end
 
   vg.pop()
@@ -2208,6 +2700,7 @@ M.PARTS = {
   drawHeadAndFace = drawHeadAndFace,
   drawClawsAndArms = drawClawsAndArms,
   drawBloodScythe = drawBloodScythe,
+  computeScytheGrip = computeScytheGrip,
   drawArticulatedBat = drawArticulatedBat,
   drawBatShape = drawBatShape,
 }

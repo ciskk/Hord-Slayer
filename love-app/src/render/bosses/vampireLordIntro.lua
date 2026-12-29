@@ -777,8 +777,16 @@ local WING_OPTS   = { dim = false, veinGlow = 0.0 }
 local ARMOR_OPTS  = { dim = false, heartGlow = 0.0, heartPulse = 0.0, trimGlow = 0.0 }
 local JABOT_OPTS  = { dim = false }
 local HEAD_OPTS   = { dim = false, headTilt = 0.0, eyeLit = 0.0, eyeFlare = 0.0, fangDrop = 0.0, rubyFlare = 0.0 }
-local ARMS_OPTS   = { dim = false, spread = 0.0, liftY = 0.0, rightLiftY = 0.0, rightReachX = 0.0, clawGlow = 0.0, reveal = 0.0, leftReveal = 0.0, rightReveal = 0.0 }
-local SCYTHE_OPTS = { progress = 0.0, alpha = 0.0, rotOffset = 0.0, scaleMult = 1.0 }
+local ARMS_OPTS   = {
+  dim = false, spread = 0.0, reach = nil, liftY = 0.0, rightLiftY = 0.0, rightReachX = 0.0,
+  clawGlow = 0.0, reveal = 0.0, leftReveal = 0.0, rightReveal = 0.0,
+  rightGrip = nil, cleaveProg = 0.0,
+}
+local SCYTHE_OPTS = {
+  progress = 0.0, alpha = 0.0, rotOffset = 0.0, scaleMult = 1.0,
+  gripX = nil, gripY = nil, drawGripFingers = false, gripAlpha = 1.0,
+  isEnraged = false, dim = false, isCleaving = false, isFollowThrough = false,
+}
 local SHADOW_OPTS = { alpha = 0.0 }
 
 local CLIP_CTX = {
@@ -915,15 +923,17 @@ end
 local function drawScytheBloodFilaments(ctx, amt, fc)
   local s = clamp01(amt)
   if s <= 0.02 then return end
-  local tx = 44
-  local ty = 4 + ctx.bob + ctx.riseY
+  local baseX = SCYTHE_OPTS.gripX or 46
+  local baseY = (SCYTHE_OPTS.gripY or (2 + ctx.bob)) + ctx.riseY
   local fCount = fc or 0
 
   for k = 0, 1 do
-    local x0 = (k == 0) and 22 or 38
+    local x0 = (k == 0) and 22 or 40
     local y0 = M.MIRROR_Y + ((k == 0) and -4 or 2)
-    local mx = (k == 0) and (x0 + 18) or (x0 + 24)
-    local my = (y0 + ty) * 0.5 - ((k == 0) and 6 or -4)
+    local tx = (k == 0) and baseX or (baseX + 6)
+    local ty = (k == 0) and baseY or (baseY - 54)
+    local mx = (k == 0) and (x0 + 18) or (tx + 22)
+    local my = (y0 + ty) * 0.5 - ((k == 0) and 6 or -8)
 
     vg.beginPath()
     vg.moveTo(x0, y0)
@@ -1179,6 +1189,7 @@ local function evalAct4(p, fc, ctx, so)
   -- Act 4b (0.68 -> 0.78): Condense crystalline Blood Scythe with arterial mirror filaments
   local u4b = seg(p, 0.68, 0.78)
   local scEnv = sin(u4b * PI)
+  local scProg = lerp(0.18, 0.88, smoothstep(u4b))
   ctx.useBodyClip = false
   ctx.riseY = -5
   ctx.lean = lerp(0.0, -0.06, smoothstep(u4b))
@@ -1191,14 +1202,21 @@ local function evalAct4(p, fc, ctx, so)
   ctx.wingFlap = -6
   WING_OPTS.veinGlow = 0.92
 
-  ARMS_OPTS.spread = lerp(0.55, 0.42, smoothstep(u4b))
+  local spread4b = lerp(0.55, 0.42, smoothstep(u4b))
+  local reach4b = spread4b * 12
+  ARMS_OPTS.spread = spread4b
+  ARMS_OPTS.reach = reach4b
   ARMS_OPTS.liftY = -4
   ARMS_OPTS.rightLiftY = -14 * scEnv
   ARMS_OPTS.rightReachX = 10 * scEnv
-  ARMS_OPTS.clawGlow = 0.95 * scEnv
+  ARMS_OPTS.clawGlow = 0.0
   ARMS_OPTS.reveal = 0.0
   ARMS_OPTS.leftReveal = 0.0
   ARMS_OPTS.rightReveal = scEnv
+  ARMS_OPTS.rightGrip = "SCYTHE"
+  ARMS_OPTS.cleaveProg = scProg
+
+  local _, _, gx, gy = BODY_PARTS.computeScytheGrip(ctx.bob, scEnv, reach4b, ARMS_OPTS.liftY, ARMS_OPTS.rightReachX, ARMS_OPTS.rightLiftY, scProg)
 
   ctx.showScythe = true
   local scAlpha = 1.0
@@ -1208,9 +1226,17 @@ local function evalAct4(p, fc, ctx, so)
     scAlpha = 1.0 - smoothstep(seg(p, 0.75, 0.78))
   end
   SCYTHE_OPTS.alpha = scAlpha
-  SCYTHE_OPTS.progress = lerp(0.18, 0.88, smoothstep(u4b))
+  SCYTHE_OPTS.progress = scProg
   SCYTHE_OPTS.rotOffset = lerp(-0.35, 0.15, smoothstep(u4b))
   SCYTHE_OPTS.scaleMult = lerp(0.86, 1.06, scEnv)
+  SCYTHE_OPTS.gripX = gx
+  SCYTHE_OPTS.gripY = gy
+  SCYTHE_OPTS.drawGripFingers = (scEnv > 0.05)
+  SCYTHE_OPTS.gripAlpha = min(1, scEnv * 1.35)
+  SCYTHE_OPTS.isEnraged = false
+  SCYTHE_OPTS.dim = false
+  SCYTHE_OPTS.isCleaving = false
+  SCYTHE_OPTS.isFollowThrough = false
   ctx.scytheFilament = scEnv
 end
 
@@ -1403,8 +1429,8 @@ function M.draw(e, fc)
   ARMOR_OPTS.dim = false; ARMOR_OPTS.heartGlow = 0.0; ARMOR_OPTS.heartPulse = 0.0; ARMOR_OPTS.trimGlow = 0.0
   JABOT_OPTS.dim = false
   HEAD_OPTS.dim = false; HEAD_OPTS.headTilt = 0.0; HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0
-  ARMS_OPTS.dim = false; ARMS_OPTS.spread = 0.0; ARMS_OPTS.liftY = 0.0; ARMS_OPTS.rightLiftY = 0.0; ARMS_OPTS.rightReachX = 0.0; ARMS_OPTS.clawGlow = 0.0; ARMS_OPTS.reveal = 0.0; ARMS_OPTS.leftReveal = 0.0; ARMS_OPTS.rightReveal = 0.0
-  SCYTHE_OPTS.progress = 0.0; SCYTHE_OPTS.alpha = 0.0; SCYTHE_OPTS.rotOffset = 0.0; SCYTHE_OPTS.scaleMult = 1.0
+  ARMS_OPTS.dim = false; ARMS_OPTS.spread = 0.0; ARMS_OPTS.reach = nil; ARMS_OPTS.liftY = 0.0; ARMS_OPTS.rightLiftY = 0.0; ARMS_OPTS.rightReachX = 0.0; ARMS_OPTS.clawGlow = 0.0; ARMS_OPTS.reveal = 0.0; ARMS_OPTS.leftReveal = 0.0; ARMS_OPTS.rightReveal = 0.0; ARMS_OPTS.rightGrip = nil; ARMS_OPTS.cleaveProg = 0.0
+  SCYTHE_OPTS.progress = 0.0; SCYTHE_OPTS.alpha = 0.0; SCYTHE_OPTS.rotOffset = 0.0; SCYTHE_OPTS.scaleMult = 1.0; SCYTHE_OPTS.gripX = nil; SCYTHE_OPTS.gripY = nil; SCYTHE_OPTS.drawGripFingers = false; SCYTHE_OPTS.gripAlpha = 1.0; SCYTHE_OPTS.isEnraged = false; SCYTHE_OPTS.dim = false; SCYTHE_OPTS.isCleaving = false; SCYTHE_OPTS.isFollowThrough = false
   SHADOW_OPTS.alpha = 0.0
 
   ctx.e = e; ctx.fc = fCount
