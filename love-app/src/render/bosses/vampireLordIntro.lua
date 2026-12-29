@@ -1,8 +1,7 @@
--- Boss 1: Lorde Vampírico — Espelho de Sangue, Veias Arteriais, Roseta Gótica, Stencil & Enxame 2.5D (Fase 1)
--- Zero-GC module: asymmetric bleeding arterial veins, dark crimson blood mirror with engraved
--- cathedral rose window (zero blurry outer halos, zero debug squares), strictly convex vg.clip
--- stencil mask along the curved front meniscus, elliptical surface ripples, deterministic droplets,
--- and an 18-bat articulated 2.5D swarm split into behind/front zDepth passes.
+-- Boss 1: Lorde Vampírico — Espelho de Sangue, Veias Arteriais Orgânicas, Roseta Gótica, Stencil 2.5D & Enxame (Fase 2)
+-- Zero-GC module: strongly asymmetric curved arterial fissures with stone seep pools, deep crimson blood mirror
+-- with engraved cathedral rose window (zero blurry outer halos), strictly convex vg.clip stencil mask emerging
+-- from the center plane with a liquid meniscus collar & zero-pop unclip, and an 18-bat articulated 2.5D swarm.
 
 local vg = require("src.render.vg")
 
@@ -20,6 +19,7 @@ local TAU = PI * 2
 M.MIRROR_Y = 42
 M.MIRROR_RX = 88
 M.MIRROR_ASPECT_Y = 0.44
+M.EMERGE_BOW_RATIO = 0.22
 
 local BODY_PARTS = nil
 
@@ -77,43 +77,107 @@ local function setRad(g, x0, y0, r0, x1, y1, r1)
   return g
 end
 
--- Strictly contained inside the blood mirror ellipse (zero outer radial halo leak)
+-- Strictly contained inside the blood mirror ellipse (deep abyssal center, zero outer halo leak)
 local G_MIRROR_POOL = makeRadDesc(vg.compileStops({
-  { 0.00, "#070003" },
-  { 0.56, "#1b0208" },
-  { 0.82, "#460513" },
-  { 0.95, "#74091f" },
-  { 1.00, "#240209" },
+  { 0.00, "#050002" },
+  { 0.42, "#140106" },
+  { 0.78, "#3e0411" },
+  { 0.94, "#6e081d" },
+  { 1.00, "#1a0106" },
 }))
 
--- 8 asymmetric arterial veins (4 rear: 1..4, 4 front: 5..8) radiating organically along stone joints
+-- 10 strongly asymmetric organic arterial fissures (5 rear: 1..5, 5 front: 6..10)
+-- Mixes dominant sinuous rivers (102..136px), medium meandering cracks (56..82px), and short capillaries (26..44px)
 local ARTERIAL_VEINS = {
-  -- Rear quadrant veins (drawn behind mirror body & boss)
-  { ang = -2.96, startP = 0.08, w0 = 3.5, glowFrac = 0.54,
-    pts = { -22, -4, -46, -15, -67, -9, -92, -20 }, bIdx = 2, bPts = { -14, -14, -29, -18 } },
-  { ang = -2.02, startP = 0.00, w0 = 4.0, glowFrac = 0.66,
-    pts = { -10, -14, -26, -24, -42, -39, -58, -49 }, bIdx = 2, bPts = { 12, -13, 19, -25 } },
-  { ang = -1.16, startP = 0.04, w0 = 3.8, glowFrac = 0.62,
-    pts = { 16, -11, 29, -26, 51, -31, 69, -46 }, bIdx = 2, bPts = { -11, -11, -17, -23 } },
-  { ang = -0.18, startP = 0.10, w0 = 3.4, glowFrac = 0.50,
-    pts = { 23, -3, 47, -11, 68, -6, 86, -14 }, bIdx = 2, bPts = { 12, -12, 24, -16 } },
-  -- Front quadrant veins (drawn over floor after stencil clip)
-  { ang =  0.24, startP = 0.09, w0 = 3.6, glowFrac = 0.56,
-    pts = { 21, 9, 43, 18, 63, 22, 82, 33 }, bIdx = 2, bPts = { 13, -4, 27, 1 } },
-  { ang =  0.98, startP = 0.01, w0 = 4.1, glowFrac = 0.68,
-    pts = { 9, 15, 22, 31, 36, 40, 49, 55 }, bIdx = 2, bPts = { 18, 3, 33, 9 } },
-  { ang =  2.22, startP = 0.03, w0 = 4.0, glowFrac = 0.66,
-    pts = { -12, 13, -24, 26, -16, 44, -32, 56 }, bIdx = 2, bPts = { -16, 5, -31, 13 } },
-  { ang =  2.76, startP = 0.06, w0 = 3.5, glowFrac = 0.54,
-    pts = { -20, 8, -44, 15, -61, 29, -82, 36 }, bIdx = 2, bPts = { -5, 16, -13, 27 } },
+  -- Rear fissures (drawn behind mirror pool & emerging boss)
+  -- 1. Long dominant river sweeping WNW along stone joints
+  { ang = -2.86, startP = 0.00, w0 = 4.6, glowFrac = 0.74,
+    pts = { -26, -7, -54, -2, -82, -16, -108, -11, -132, -24 },
+    bends = { -6.5, 8.0, -7.2, 6.4, -5.0 },
+    b1Idx = 2, b1Pts = { -16, -18, -36, -24 },
+    b2Idx = 3, b2Pts = { -18, 12, -33, 21 } },
+  -- 2. Short capillary rootlet NW
+  { ang = -2.38, startP = 0.14, w0 = 2.2, glowFrac = 0.42,
+    pts = { -8, -6, -15, -15, -24, -19, -31, -26, -37, -28 },
+    bends = { 3.4, -2.8, 3.0, -2.2, 1.5 },
+    b1Idx = 2, b1Pts = { -11, -3, -18, -8 } },
+  -- 3. Medium meandering fissure NNW
+  { ang = -1.78, startP = 0.06, w0 = 3.3, glowFrac = 0.60,
+    pts = { -4, -14, -16, -27, -11, -43, -24, -56, -19, -68 },
+    bends = { -5.2, 6.5, -5.8, 4.8, -3.5 },
+    b1Idx = 2, b1Pts = { 13, -10, 22, -18 } },
+  -- 4. Long dominant river curving NE
+  { ang = -0.92, startP = 0.02, w0 = 4.3, glowFrac = 0.70,
+    pts = { 16, -15, 38, -22, 54, -39, 80, -45, 104, -58 },
+    bends = { 5.8, -7.4, 6.2, -5.6, 4.0 },
+    b1Idx = 1, b1Pts = { 12, -13, 24, -22 },
+    b2Idx = 3, b2Pts = { 18, 8, 31, 5 } },
+  -- 5. Short capillary hugging E-NE rim
+  { ang = -0.26, startP = 0.18, w0 = 2.1, glowFrac = 0.40,
+    pts = { 9, -2, 18, -8, 25, -5, 32, -11, 38, -9 },
+    bends = { -2.6, 3.2, -2.1, 2.0, -1.2 },
+    b1Idx = 2, b1Pts = { 8, -9, 14, -14 } },
+  -- Front fissures (drawn over floor after stencil clip)
+  -- 6. Long dominant river snaking E-SE
+  { ang =  0.22, startP = 0.03, w0 = 4.9, glowFrac = 0.76,
+    pts = { 24, 5, 52, 16, 78, 9, 106, 23, 136, 18 },
+    bends = { 6.2, -7.8, 7.0, -6.2, 4.8 },
+    b1Idx = 2, b1Pts = { 16, -12, 31, -15 },
+    b2Idx = 4, b2Pts = { 14, 14, 24, 21 } },
+  -- 7. Medium fissure meandering SE
+  { ang =  0.96, startP = 0.08, w0 = 3.5, glowFrac = 0.62,
+    pts = { 12, 14, 29, 24, 24, 41, 41, 55, 38, 69 },
+    bends = { -5.4, 6.8, -5.0, 5.2, -3.4 },
+    b1Idx = 2, b1Pts = { 15, 7, 26, 16 } },
+  -- 8. Short capillary S near front meniscus
+  { ang =  1.66, startP = 0.16, w0 = 2.5, glowFrac = 0.46,
+    pts = { -3, 9, 4, 18, -2, 27, 3, 35, 1, 43 },
+    bends = { 3.5, -3.8, 3.0, -2.6, 1.8 },
+    b1Idx = 1, b1Pts = { -11, 7, -19, 12 } },
+  -- 9. Medium fissure curving SSW
+  { ang =  2.14, startP = 0.07, w0 = 3.2, glowFrac = 0.58,
+    pts = { -14, 13, -24, 29, -39, 34, -47, 52, -61, 61 },
+    bends = { 5.0, -6.4, 5.5, -4.6, 3.2 },
+    b1Idx = 3, b1Pts = { 14, 11, 20, 22 } },
+  -- 10. Long dominant river sweeping WSW
+  { ang =  2.68, startP = 0.01, w0 = 4.4, glowFrac = 0.72,
+    pts = { -23, 8, -49, 21, -74, 14, -98, 29, -124, 24 },
+    bends = { -6.0, 7.6, -6.8, 5.8, -4.4 },
+    b1Idx = 1, b1Pts = { -14, 13, -26, 23 },
+    b2Idx = 3, b2Pts = { -12, -13, -23, -18 } },
 }
 
--- Pre-allocated batch buffers for zero-GC arterial vein rendering
-local BATCH_X   = { 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0 }
-local BATCH_Y   = { 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0 }
-local BATCH_LP  = { 0, 0, 0, 0 }
-local BATCH_GF  = { 0, 0, 0, 0 }
-local BATCH_IDX = { 0, 0, 0, 0 }
+-- 8 asymmetric seep stains pooled along mirror edge & main stone junctions (convex ellipses, tri=0)
+local VEIN_SEEP_POOLS = {
+  { ang = -2.86, distMul = 1.02, dx = -16, dy =  -4, rx = 11.5, ry = 4.8, rot = -0.18, rear = true,  startP = 0.14 },
+  { ang = -1.78, distMul = 1.04, dx =  -8, dy = -12, rx =  8.2, ry = 3.8, rot =  0.34, rear = true,  startP = 0.22 },
+  { ang = -0.92, distMul = 1.01, dx =  24, dy = -12, rx = 10.8, ry = 4.6, rot = -0.32, rear = true,  startP = 0.18 },
+  { ang = -0.26, distMul = 1.00, dx =  11, dy =  -3, rx =  6.8, ry = 2.9, rot =  0.14, rear = true,  startP = 0.30 },
+  { ang =  0.22, distMul = 1.02, dx =  28, dy =   7, rx = 12.6, ry = 5.1, rot =  0.16, rear = false, startP = 0.16 },
+  { ang =  0.96, distMul = 1.03, dx =  18, dy =  15, rx =  9.4, ry = 4.2, rot =  0.42, rear = false, startP = 0.24 },
+  { ang =  2.14, distMul = 1.02, dx = -19, dy =  16, rx =  8.6, ry = 3.9, rot = -0.38, rear = false, startP = 0.22 },
+  { ang =  2.68, distMul = 1.01, dx = -30, dy =  11, rx = 11.8, ry = 4.9, rot = -0.14, rear = false, startP = 0.15 },
+}
+
+-- Pre-allocated batch buffers for zero-GC organic arterial vein rendering (up to 5 veins x 6 nodes)
+local BATCH_X   = {
+  0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0,
+}
+local BATCH_Y   = {
+  0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0,
+}
+local BATCH_LP  = { 0, 0, 0, 0, 0 }
+local BATCH_GF  = { 0, 0, 0, 0, 0 }
+local BATCH_IDX = { 0, 0, 0, 0, 0 }
+local BATCH_W0  = { 0, 0, 0, 0, 0 }
+
+-- 4 deterministic runoff streaks sliding from cloak hem back into the liquid emergence collar
+local COLLAR_DRIPS = {
+  { frac = -0.68, rate = 0.022, phase = 0.12, h = 14, r = 1.7 },
+  { frac = -0.24, rate = 0.027, phase = 0.54, h = 11, r = 1.5 },
+  { frac =  0.22, rate = 0.025, phase = 0.81, h = 13, r = 1.6 },
+  { frac =  0.64, rate = 0.020, phase = 0.36, h = 15, r = 1.8 },
+}
 
 -- 10 deterministic low-mist, crimson droplet & micro-spark seeds
 local DROPLET_SEEDS = {
@@ -158,20 +222,22 @@ local RIM_Y = { 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 
 local function getMirrorRadii(opts)
   local open = clamp01((opts and opts.mirrorOpen) or 0)
+  local bow = (opts and opts.clipBow ~= nil) and clamp01(opts.clipBow) or M.EMERGE_BOW_RATIO
   local rx = M.MIRROR_RX * open
   local ry = rx * M.MIRROR_ASPECT_Y
-  return rx, ry, open
+  return rx, ry, open, bow
 end
 
 local function computeMirrorRim(opts)
-  local rx, ry, open = getMirrorRadii(opts)
+  local rx, ry, open, bow = getMirrorRadii(opts)
+  local ryClip = ry * bow
   for i = 1, RIM_COUNT do
     local frac = (i - 1) / (RIM_COUNT - 1)
     local theta = PI * (1 - frac) -- PI (left -rx) -> 0 (right +rx)
     RIM_X[i] = cos(theta) * rx
-    RIM_Y[i] = M.MIRROR_Y + sin(theta) * ry
+    RIM_Y[i] = M.MIRROR_Y + sin(theta) * ryClip
   end
-  return rx, ry, open
+  return rx, ry, open, bow
 end
 
 -- Static closure for vg.clip (10 strictly convex vertical strips above the curved front meniscus)
@@ -187,16 +253,78 @@ local function clipMaskFn()
   vg.moveTo(RIM_X[RIM_COUNT], -380); vg.lineTo(260, -380); vg.lineTo(260, M.MIRROR_Y); vg.lineTo(RIM_X[RIM_COUNT], M.MIRROR_Y); vg.closePath()
 end
 
--- Exact analytical lower front meniscus Y coordinate at local x
+-- Exact analytical emergence meniscus Y coordinate at local x (respects clipBow center plane)
 function M.getMirrorSurfaceY(x, opts)
-  local rx, ry = getMirrorRadii(opts)
+  local rx, ry, _, bow = getMirrorRadii(opts)
   if rx <= 0.001 or abs(x) >= rx then return M.MIRROR_Y end
   local u = x / rx
-  return M.MIRROR_Y + sqrt(max(0, 1 - u * u)) * ry
+  return M.MIRROR_Y + sqrt(max(0, 1 - u * u)) * (ry * bow)
 end
 
--- Batched 3-layer arterial veins radiating from mirror edge (dark coagulated -> deep venous -> live crimson core)
-local function drawArterialVeinsBatch(idxFrom, idxTo, rx, ry, spread, heat)
+-- Helper: emit a smooth quadratic segment (with exact de Casteljau clipping when rm < 1)
+local function appendQuadSeg(x0, y0, x1, y1, bend, rm, yShift)
+  local dx, dy = x1 - x0, y1 - y0
+  local d = sqrt(dx * dx + dy * dy)
+  local cpx, cpy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+  if d > 0.001 then
+    local invD = 1.0 / d
+    cpx = cpx + (-dy * invD) * bend
+    cpy = cpy + (dx * invD) * bend
+  end
+  if rm < 0.999 then
+    local q0x = x0 + (cpx - x0) * rm
+    local q0y = y0 + (cpy - y0) * rm
+    local q1x = cpx + (x1 - cpx) * rm
+    local q1y = cpy + (y1 - cpy) * rm
+    local ex = q0x + (q1x - q0x) * rm
+    local ey = q0y + (q1y - q0y) * rm
+    vg.moveTo(x0, y0 + yShift)
+    vg.quadraticCurveTo(q0x, q0y + yShift, ex, ey + yShift, 4)
+  else
+    vg.moveTo(x0, y0 + yShift)
+    vg.quadraticCurveTo(cpx, cpy + yShift, x1, y1 + yShift, 4)
+  end
+end
+
+-- Helper: draw convex blood seep stains pooled along stone joints & mirror rim
+local function drawVeinSeepPools(isRear, rx, ry, spread, heat)
+  local sp = clamp01(spread or 0)
+  if sp <= 0.14 then return end
+  local h = clamp01(heat or 0)
+  local baseRx = max(3.5, rx * 0.96)
+  local baseRy = max(1.5, ry * 0.96)
+  for i = 1, #VEIN_SEEP_POOLS do
+    local s = VEIN_SEEP_POOLS[i]
+    if s.rear == isRear then
+      local p = clamp01((sp - s.startP) / 0.34)
+      if p > 0.02 then
+        local ez = 1.0 - (1.0 - p) * (1.0 - p)
+        local cx = cos(s.ang) * baseRx * s.distMul + s.dx * ez
+        local cy = M.MIRROR_Y + sin(s.ang) * baseRy * s.distMul + s.dy * ez
+        local erx = s.rx * ez
+        local ery = s.ry * ez
+        -- Dark outer seep border
+        vg.setFillColor(0.07, 0.006, 0.024, 0.82 * ez)
+        vg.fillEllipse(cx, cy, erx, ery, s.rot, 12)
+        -- Wet deep crimson interior
+        vg.setFillColor(0.30 + 0.12 * h, 0.018, 0.075, 0.86 * ez)
+        vg.fillEllipse(cx, cy, erx * 0.72, ery * 0.68, s.rot, 10)
+        -- Fine upper specular glint
+        if h > 0.15 and erx > 3.5 then
+          vg.setStrokeColor(PAL.mirrorSpec, 0.30 * ez * h)
+          vg.setLineWidth(0.75)
+          vg.beginPath()
+          vg.moveTo(cx - erx * 0.35, cy - ery * 0.25)
+          vg.lineTo(cx + erx * 0.18, cy - ery * 0.32)
+          vg.stroke()
+        end
+      end
+    end
+  end
+end
+
+-- Batched 4-layer organic curved arterial fissures radiating asymmetrically along stone joints
+local function drawArterialVeinsBatch(idxFrom, idxTo, rx, ry, spread, heat, fc)
   local sp = clamp01(spread or 0)
   if sp <= 0.01 then return end
 
@@ -212,12 +340,13 @@ local function drawArterialVeinsBatch(idxFrom, idxTo, rx, ry, spread, heat)
       BATCH_IDX[nAct] = i
       BATCH_LP[nAct] = localP
       BATCH_GF[nAct] = v.glowFrac
+      BATCH_W0[nAct] = v.w0
       local ax = cos(v.ang) * baseRx
       local ay = M.MIRROR_Y + sin(v.ang) * baseRy
       local pts = v.pts
-      local base = (nAct - 1) * 5
+      local base = (nAct - 1) * 6
       BATCH_X[base + 1], BATCH_Y[base + 1] = ax, ay
-      for s = 1, 4 do
+      for s = 1, 5 do
         BATCH_X[base + s + 1] = ax + pts[(s - 1) * 2 + 1]
         BATCH_Y[base + s + 1] = ay + pts[(s - 1) * 2 + 2]
       end
@@ -225,151 +354,158 @@ local function drawArterialVeinsBatch(idxFrom, idxTo, rx, ry, spread, heat)
   end
   if nAct == 0 then return end
 
-  vg.setLineCap("butt")
-  vg.setLineJoin("miter")
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
 
-  -- 1. Main trunks: outer coagulated border + deep venous body
-  for s = 1, 4 do
-    local anySeg = false
-    vg.beginPath()
-    for a = 1, nAct do
-      local sf = BATCH_LP[a] * 4.0
-      if sf > (s - 1) + 0.02 then
-        anySeg = true
-        local base = (a - 1) * 5
-        local x0, y0 = BATCH_X[base + s], BATCH_Y[base + s]
-        local x1, y1 = BATCH_X[base + s + 1], BATCH_Y[base + s + 1]
-        if sf < s then
-          local rm = sf - (s - 1)
-          x1 = x0 + (x1 - x0) * rm
-          y1 = y0 + (y1 - y0) * rm
-        end
-        vg.moveTo(x0, y0)
-        vg.lineTo(x1, y1)
-      end
-    end
-    if anySeg then
-      local taper = 1.0 - (s - 1) * 0.24
-      vg.setStrokeColor(PAL.veinOuter)
-      vg.setLineWidth(max(0.65, 3.8 * taper))
-      vg.stroke()
-      if s <= 3 then
-        vg.setStrokeColor(PAL.veinDeep)
-        vg.setLineWidth(max(0.60, 2.1 * taper))
-        vg.stroke()
-      end
-    end
-  end
-
-  -- 2. Fine tributary sub-branches
-  local anyB1, anyB2 = false, false
-  vg.beginPath()
+  -- 1. Main curved trunks: recessed stone bed -> coagulated border -> deep venous body (true per-vein width)
   for a = 1, nAct do
     local v = ARTERIAL_VEINS[BATCH_IDX[a]]
-    local segFloat = BATCH_LP[a] * 4.0
-    local bi = v.bIdx
-    if segFloat >= bi - 0.08 then
-      local bp = clamp01((segFloat - bi) / max(0.25, 4.0 - bi))
-      if bp > 0.04 then
-        anyB1 = true
-        if bp > 0.5 then anyB2 = true end
-        local base = (a - 1) * 5
-        local ox, oy = BATCH_X[base + bi + 1], BATCH_Y[base + bi + 1]
-        local bx1, by1 = ox + v.bPts[1], oy + v.bPts[2]
-        local u1 = min(1.0, bp * 2.0)
-        vg.moveTo(ox, oy)
-        vg.lineTo(ox + (bx1 - ox) * u1, oy + (by1 - oy) * u1)
+    local base = (a - 1) * 6
+    local lp5 = BATCH_LP[a] * 5.0
+    local w0 = BATCH_W0[a]
+    for s = 1, 5 do
+      if lp5 > (s - 1) + 0.02 then
+        local taper = max(0.24, 1.0 - (s - 1) * 0.185)
+        local w = w0 * taper
+        local rm = (lp5 < s) and (lp5 - (s - 1)) or 1.0
+        local x0, y0 = BATCH_X[base + s], BATCH_Y[base + s]
+        local x1, y1 = BATCH_X[base + s + 1], BATCH_Y[base + s + 1]
+        local bend = v.bends[s]
+
+        vg.beginPath()
+        appendQuadSeg(x0, y0, x1, y1, bend, rm, 0.9)
+        vg.setStrokeColor(0.035, 0.004, 0.015, 0.78)
+        vg.setLineWidth(max(0.95, w * 1.38))
+        vg.stroke()
+
+        vg.beginPath()
+        appendQuadSeg(x0, y0, x1, y1, bend, rm, 0.0)
+        vg.setStrokeColor(PAL.veinOuter)
+        vg.setLineWidth(max(0.65, w))
+        vg.stroke()
+        if s <= 4 then
+          vg.setStrokeColor(PAL.veinDeep)
+          vg.setLineWidth(max(0.50, w * 0.58))
+          vg.stroke()
+        end
       end
     end
   end
-  if anyB1 then
-    vg.setStrokeColor(PAL.veinOuter)
-    vg.setLineWidth(1.75)
-    vg.stroke()
-    vg.setStrokeColor(PAL.veinDeep)
-    vg.setLineWidth(0.95)
-    vg.stroke()
-  end
-  if anyB2 then
+
+  -- 2. Curved secondary tributaries (b1 on all veins, asymmetric b2 on long rivers)
+  for pass = 1, 2 do
+    local anyB1, anyB2 = false, false
     vg.beginPath()
     for a = 1, nAct do
       local v = ARTERIAL_VEINS[BATCH_IDX[a]]
-      local segFloat = BATCH_LP[a] * 4.0
-      local bi = v.bIdx
-      if segFloat >= bi - 0.08 then
-        local bp = clamp01((segFloat - bi) / max(0.25, 4.0 - bi))
-        if bp > 0.5 then
-          local base = (a - 1) * 5
-          local ox, oy = BATCH_X[base + bi + 1], BATCH_Y[base + bi + 1]
-          local bx1, by1 = ox + v.bPts[1], oy + v.bPts[2]
-          local bx2, by2 = ox + v.bPts[3], oy + v.bPts[4]
-          local u2 = (bp - 0.5) * 2.0
-          vg.moveTo(bx1, by1)
-          vg.lineTo(bx1 + (bx2 - bx1) * u2, by1 + (by2 - by1) * u2)
+      local bi = (pass == 1) and v.b1Idx or v.b2Idx
+      local bpTbl = (pass == 1) and v.b1Pts or v.b2Pts
+      if bi and bpTbl then
+        local segFloat = BATCH_LP[a] * 5.0
+        if segFloat >= bi - 0.06 then
+          local bp = clamp01((segFloat - bi) / max(0.35, 5.0 - bi))
+          if bp > 0.04 then
+            anyB1 = true
+            if bp > 0.5 then anyB2 = true end
+            local base = (a - 1) * 6
+            local ox, oy = BATCH_X[base + bi + 1], BATCH_Y[base + bi + 1]
+            local bx1, by1 = ox + bpTbl[1], oy + bpTbl[2]
+            local u1 = min(1.0, bp * 2.0)
+            appendQuadSeg(ox, oy, bx1, by1, (pass == 1) and 2.8 or -2.6, u1, 0.0)
+          end
         end
       end
     end
-    vg.setStrokeColor(PAL.veinOuter)
-    vg.setLineWidth(0.95)
-    vg.stroke()
+    if anyB1 then
+      local wMul = (pass == 1) and 1.0 or 0.85
+      vg.setStrokeColor(PAL.veinOuter)
+      vg.setLineWidth(1.95 * wMul)
+      vg.stroke()
+      vg.setStrokeColor(PAL.veinDeep)
+      vg.setLineWidth(1.00 * wMul)
+      vg.stroke()
+    end
+    if anyB2 then
+      vg.beginPath()
+      for a = 1, nAct do
+        local v = ARTERIAL_VEINS[BATCH_IDX[a]]
+        local bi = (pass == 1) and v.b1Idx or v.b2Idx
+        local bpTbl = (pass == 1) and v.b1Pts or v.b2Pts
+        if bi and bpTbl then
+          local segFloat = BATCH_LP[a] * 5.0
+          if segFloat >= bi - 0.06 then
+            local bp = clamp01((segFloat - bi) / max(0.35, 5.0 - bi))
+            if bp > 0.5 then
+              local base = (a - 1) * 6
+              local ox, oy = BATCH_X[base + bi + 1], BATCH_Y[base + bi + 1]
+              local bx1, by1 = ox + bpTbl[1], oy + bpTbl[2]
+              local bx2, by2 = ox + bpTbl[3], oy + bpTbl[4]
+              local u2 = (bp - 0.5) * 2.0
+              appendQuadSeg(bx1, by1, bx2, by2, (pass == 1) and -2.2 or 2.2, u2, 0.0)
+            end
+          end
+        end
+      end
+      vg.setStrokeColor(PAL.veinOuter)
+      vg.setLineWidth(1.05)
+      vg.stroke()
+    end
   end
 
-  -- 3. Contained wet arterial specular filament strictly on proximal segments 1..2
+  -- 3. Live arterial filament + traveling cardiac pulse strictly radiating outward along proximal segments
   local h = clamp01(heat or 0)
-  if h > 0.06 then
-    local coreA = clamp01(h * 0.90)
-    for s = 1, 2 do
+  if h > 0.15 then
+    local pulse = 0.74 + 0.26 * sin((fc or 0) * 0.11)
+    local coreA = clamp01(h * 0.88 * pulse)
+    for s = 1, 3 do
       local anyG = false
       vg.beginPath()
       for a = 1, nAct do
-        local sf = min(4.0, BATCH_LP[a] * 4.0 * BATCH_GF[a])
+        local sf = min(5.0, BATCH_LP[a] * 5.0 * BATCH_GF[a])
         if sf > (s - 1) + 0.02 then
           anyG = true
-          local base = (a - 1) * 5
-          local x0, y0 = BATCH_X[base + s], BATCH_Y[base + s]
-          local x1, y1 = BATCH_X[base + s + 1], BATCH_Y[base + s + 1]
-          if sf < s then
-            local rm = sf - (s - 1)
-            x1 = x0 + (x1 - x0) * rm
-            y1 = y0 + (y1 - y0) * rm
-          end
-          vg.moveTo(x0, y0)
-          vg.lineTo(x1, y1)
+          local v = ARTERIAL_VEINS[BATCH_IDX[a]]
+          local base = (a - 1) * 6
+          local rm = (sf < s) and (sf - (s - 1)) or 1.0
+          appendQuadSeg(BATCH_X[base + s], BATCH_Y[base + s], BATCH_X[base + s + 1], BATCH_Y[base + s + 1], v.bends[s], rm, 0.0)
         end
       end
       if anyG then
-        local taper = 1.0 - (s - 1) * 0.25
+        local taper = 1.0 - (s - 1) * 0.24
         vg.setStrokeColor(PAL.veinCore, coreA)
-        vg.setLineWidth(max(0.70, 1.15 * taper))
+        vg.setLineWidth(max(0.65, 1.35 * taper))
         vg.stroke()
       end
     end
 
-    if h > 0.42 then
-      local anyH = false
-      vg.beginPath()
-      for a = 1, nAct do
-        local sf = min(4.0, BATCH_LP[a] * 4.0 * BATCH_GF[a] * 0.65)
-        if sf > 0.02 then
-          anyH = true
-          local base = (a - 1) * 5
-          local x0, y0 = BATCH_X[base + 1], BATCH_Y[base + 1]
-          local x1, y1 = BATCH_X[base + 2], BATCH_Y[base + 2]
-          if sf < 1.0 then
-            x1 = x0 + (x1 - x0) * sf
-            y1 = y0 + (y1 - y0) * sf
+    -- Hot traveling heartbeat crest moving smoothly along segments 1..2
+    local beatPhase = ((fc or 0) * 0.028) % 1.0
+    local beatAlpha = clamp01(h * 0.90 * sin(beatPhase * PI))
+    if beatAlpha > 0.08 then
+      for s = 1, 2 do
+        local anyH = false
+        vg.beginPath()
+        for a = 1, nAct do
+          local sf = min(2.0, BATCH_LP[a] * 5.0 * BATCH_GF[a] * 0.68)
+          if sf > (s - 1) + 0.02 then
+            anyH = true
+            local v = ARTERIAL_VEINS[BATCH_IDX[a]]
+            local base = (a - 1) * 6
+            local rm = (sf < s) and (sf - (s - 1)) or 1.0
+            appendQuadSeg(BATCH_X[base + s], BATCH_Y[base + s], BATCH_X[base + s + 1], BATCH_Y[base + s + 1], v.bends[s], rm, 0.0)
           end
-          vg.moveTo(x0, y0)
-          vg.lineTo(x1, y1)
         end
-      end
-      if anyH then
-        vg.setStrokeColor(PAL.veinHot, clamp01(h * 0.88))
-        vg.setLineWidth(0.65)
-        vg.stroke()
+        if anyH then
+          vg.setStrokeColor(PAL.veinHot, beatAlpha * (s == 1 and 1.0 or 0.65))
+          vg.setLineWidth(s == 1 and 0.85 or 0.60)
+          vg.stroke()
+        end
       end
     end
   end
+
+  vg.setLineCap("butt")
+  vg.setLineJoin("miter")
 end
 
 -- Engraved Gothic Cathedral Rose Window (drawn inside flat isometric plane)
@@ -551,6 +687,94 @@ local function drawRisingDroplets(rx, droplets, heat, fc)
   end
 end
 
+-- Liquid meniscus collar hugging the boss silhouette along the center emergence plane (Zero-GC)
+local function drawEmergenceCollar(rx, ry, bow, halfW, collarAlpha, heat, fc)
+  local ca = clamp01(collarAlpha or 0)
+  if ca <= 0.01 or not halfW or halfW <= 3 or rx <= 6 then return end
+  local h = clamp01(heat or 0)
+  local hw = min(halfW, rx * 0.88)
+  local fCount = fc or 0
+  local wave = sin(fCount * 0.14) * 0.7
+  local edgeY = M.MIRROR_Y + ry * bow * 0.12
+  local midY = M.MIRROR_Y + ry * bow + wave
+  local ctrlY = M.MIRROR_Y + ry * bow * 1.38 + wave * 1.2
+
+  -- 1. Tight concentric elliptical disturbance rings radiating from emerging silhouette
+  vg.push()
+  vg.translate(0, M.MIRROR_Y + ry * bow * 0.75)
+  vg.scale(1, M.MIRROR_ASPECT_Y)
+  for k = 0, 1 do
+    local ph = (fCount * 0.032 + k * 0.5) % 1.0
+    local rr = min(rx * 0.94, hw * (1.02 + ph * 0.73))
+    local ra = (1.0 - ph) * ca * (0.42 + 0.30 * h)
+    if ra > 0.02 and rr > 4 then
+      vg.setStrokeColor(h > 0.40 and PAL.mirrorSpec or PAL.mirrorMeniscus, ra)
+      vg.setLineWidth(max(0.85, 1.85 * (1.0 - ph * 0.45)))
+      vg.beginPath()
+      vg.arc(0, 0, rr, 0.08, PI - 0.08, false, 18)
+      vg.stroke()
+    end
+  end
+  vg.pop()
+
+  -- 2. Curved meniscus lip hugging the cloak seam (wet shadow -> crimson lip -> specular crest)
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+
+  vg.beginPath()
+  vg.moveTo(-hw - 3, edgeY + 1.5)
+  vg.quadraticCurveTo(0, ctrlY + 1.8, hw + 3, edgeY + 1.5)
+  vg.setStrokeColor(0.025, 0.002, 0.01, 0.84 * ca)
+  vg.setLineWidth(4.8)
+  vg.stroke()
+
+  vg.beginPath()
+  vg.moveTo(-hw, edgeY)
+  vg.quadraticCurveTo(0, ctrlY, hw, edgeY)
+  vg.setStrokeColor(h > 0.45 and PAL.veinCore or PAL.mirrorMeniscus, 0.94 * ca)
+  vg.setLineWidth(2.6)
+  vg.stroke()
+
+  vg.beginPath()
+  vg.moveTo(-hw * 0.78, edgeY + (midY - edgeY) * 0.36)
+  vg.quadraticCurveTo(0, ctrlY - 0.5, hw * 0.78, edgeY + (midY - edgeY) * 0.36)
+  vg.setStrokeColor(PAL.mirrorSpec, (0.58 + 0.34 * h) * ca)
+  vg.setLineWidth(1.15)
+  vg.stroke()
+
+  vg.beginPath()
+  vg.moveTo(-hw * 0.40, edgeY + (midY - edgeY) * 0.72)
+  vg.quadraticCurveTo(0, ctrlY - 0.8, hw * 0.40, edgeY + (midY - edgeY) * 0.72)
+  vg.setStrokeColor(PAL.mirrorFlash, (0.42 + 0.46 * h) * ca)
+  vg.setLineWidth(0.75)
+  vg.stroke()
+
+  -- 3. Deterministic crimson blood droplets running down cloak hem back into collar
+  for i = 1, #COLLAR_DRIPS do
+    local d = COLLAR_DRIPS[i]
+    local p = (fCount * d.rate + d.phase) % 1.0
+    local dx = d.frac * hw
+    local u = dx / max(1, hw)
+    local seamY = edgeY + (midY - edgeY) * max(0, 1.0 - u * u)
+    local topY = seamY - d.h * (1.0 - p * 0.4)
+    local curY = lerp(topY, seamY + 0.5, p)
+    local da = ca * sin(p * PI)
+    if da > 0.04 then
+      vg.setStrokeColor(PAL.veinCore, 0.70 * da)
+      vg.setLineWidth(0.95)
+      vg.beginPath()
+      vg.moveTo(dx, topY)
+      vg.lineTo(dx, curY)
+      vg.stroke()
+      vg.setFillColor(h > 0.40 and PAL.veinHot or PAL.veinCore, 0.92 * da)
+      vg.fillEllipse(dx, curY, d.r * 0.78, d.r * 1.25, 0, 8)
+    end
+  end
+
+  vg.setLineCap("butt")
+  vg.setLineJoin("miter")
+end
+
 -- ============================================================================
 -- Public Stage API (Back -> clipAboveMirror(body) -> Front Rim + Swarm 2.5D)
 -- ============================================================================
@@ -571,8 +795,9 @@ function M.drawMirrorBack(opts, fc)
     vg.mulAlpha(alpha)
   end
 
-  -- 1. Four rear asymmetric arterial veins
-  drawArterialVeinsBatch(1, 4, rx, ry, veinSpread, heat)
+  -- 1. Five rear asymmetric organic arterial fissures + stone seep pools
+  drawArterialVeinsBatch(1, 5, rx, ry, veinSpread, heat, fc)
+  drawVeinSeepPools(true, rx, ry, veinSpread, heat)
 
   -- 2. Blood Mirror surface + liquid sheen + Gothic Rose Window + rear ripple half
   if open > 0.02 and rx > 1.5 then
@@ -629,7 +854,9 @@ function M.drawMirrorFrontRim(opts, fc)
   local heat = clamp01((opts and opts.heat) or 0)
   local ripple = clamp01((opts and opts.ripple) or 0)
   local droplets = clamp01((opts and opts.droplets) or 0)
-  local rx, ry, open = getMirrorRadii(opts)
+  local collarAlpha = clamp01((opts and opts.collarAlpha) or 0)
+  local collarHalfW = (opts and opts.collarHalfW) or 0
+  local rx, ry, open, bow = getMirrorRadii(opts)
   local faded = alpha < 0.999
 
   if faded then
@@ -637,10 +864,16 @@ function M.drawMirrorFrontRim(opts, fc)
     vg.mulAlpha(alpha)
   end
 
-  -- 1. Four front asymmetric arterial veins
-  drawArterialVeinsBatch(5, 8, rx, ry, veinSpread, heat)
+  -- 1. Liquid meniscus collar hugging the boss along the center emergence plane (before front veins/ripples)
+  if collarAlpha > 0.01 and collarHalfW > 3 and open > 0.02 then
+    drawEmergenceCollar(rx, ry, bow, collarHalfW, collarAlpha, heat, fc)
+  end
 
-  -- 2. Crisp 3-layer curved front meniscus & front ripple arcs overlapping emerging body seam
+  -- 2. Five front asymmetric organic arterial fissures + stone seep pools
+  drawArterialVeinsBatch(6, 10, rx, ry, veinSpread, heat, fc)
+  drawVeinSeepPools(false, rx, ry, veinSpread, heat)
+
+  -- 3. Crisp 3-layer curved front meniscus & translucent front-half mirror ripples
   if open > 0.02 and rx > 1.5 then
     vg.push()
     vg.translate(0, M.MIRROR_Y)
@@ -681,7 +914,7 @@ function M.drawMirrorFrontRim(opts, fc)
     vg.pop()
   end
 
-  -- 3. Rising deterministic crimson droplets, low wine mist & micro-sparks
+  -- 4. Rising deterministic crimson droplets, low wine mist & micro-sparks
   if droplets > 0.02 then
     drawRisingDroplets(rx, droplets, heat, fc)
   end
@@ -769,15 +1002,16 @@ end
 -- Pre-allocated reusable option & context tables (zero per-frame allocations)
 local STAGE_OPTS = {
   veinSpread = 0, mirrorOpen = 0, sealEtch = 0, heat = 0, ripple = 0, droplets = 0, alpha = 1,
+  clipBow = M.EMERGE_BOW_RATIO, collarAlpha = 0, collarHalfW = 0,
   swarmAlpha = 0, swarmRadius = 84, swarmCenterY = M.MIRROR_Y - 26, swarmHeight = 46,
   swarmSpin = 0, swarmRadialOut = 0, swarmEyeGlow = 0,
 }
-local CAPE_OPTS   = { dim = false, capeOpen = 1.0, hideOrbitBats = true }
+local CAPE_OPTS   = { dim = false, dimAmount = 0.0, capeOpen = 1.0, hideOrbitBats = true }
 local WING_OPTS   = { dim = false, veinGlow = 0.0 }
-local ARMOR_OPTS  = { dim = false, heartGlow = 0.0, heartPulse = 0.0, trimGlow = 0.0 }
-local JABOT_OPTS  = { dim = false }
+local ARMOR_OPTS  = { dim = false, dimAmount = 0.0, pauldronScale = 1.0, heartGlow = 0.0, heartPulse = 0.0, trimGlow = 0.0 }
+local JABOT_OPTS  = { dim = false, dimAmount = 0.0 }
 local HEAD_OPTS   = {
-  dim = false, headTilt = 0.0, eyeLit = 0.0, eyeFlare = 0.0, fangDrop = 0.0, rubyFlare = 0.0,
+  dim = false, dimAmount = 0.0, headTilt = 0.0, eyeLit = 0.0, eyeFlare = 0.0, fangDrop = 0.0, rubyFlare = 0.0,
   earFlare = 0.0, wingFlap = 0.0,
 }
 local ARMS_OPTS   = {
@@ -1011,14 +1245,17 @@ end
 
 local function evalActs1to3(p, fc, ctx, so)
   if p < 0.18 then
-    -- Act 1 (0.00 -> 0.18): Bleeding arterial veins, mirror pool opens, rose window starts etching
+    -- Act 1 (0.00 -> 0.18): Bleeding organic arterial fissures, mirror pool opens earlier, rose window etches
     local t1 = seg(p, 0.00, 0.18)
     so.veinSpread = smoothstep(t1)
-    so.mirrorOpen = 0.56 * smoothstep(seg(p, 0.05, 0.18))
-    so.sealEtch = 0.42 * smoothstep(seg(p, 0.08, 0.18))
+    so.mirrorOpen = 0.72 * smoothstep(seg(p, 0.02, 0.18))
+    so.sealEtch = 0.46 * smoothstep(seg(p, 0.06, 0.18))
     so.heat = lerp(0.18, 0.58, t1)
-    so.ripple = 0.28 * smoothstep(seg(p, 0.05, 0.18))
+    so.ripple = 0.28 * smoothstep(seg(p, 0.04, 0.18))
     so.droplets = lerp(0.08, 0.40, t1)
+    so.clipBow = M.EMERGE_BOW_RATIO
+    so.collarAlpha = 0
+    so.collarHalfW = 0
     if p >= 0.12 then
       local s1 = smoothstep(seg(p, 0.12, 0.18))
       so.swarmAlpha = 0.35 * s1
@@ -1033,14 +1270,15 @@ local function evalActs1to3(p, fc, ctx, so)
   end
 
   if p < 0.38 then
-    -- Act 2 (0.18 -> 0.38): Swarm converges, draped cocoon rises cleanly through stencil mask
+    -- Act 2 (0.18 -> 0.38): Swarm converges, V-cone cocoon rises from center plane through liquid collar
     local t2 = seg(p, 0.18, 0.38)
     so.veinSpread = 1.0
-    so.mirrorOpen = lerp(0.56, 1.00, smoothstep(seg(p, 0.18, 0.32)))
-    so.sealEtch = lerp(0.42, 0.92, smoothstep(t2))
+    so.mirrorOpen = lerp(0.72, 1.00, smoothstep(seg(p, 0.18, 0.32)))
+    so.sealEtch = lerp(0.46, 0.92, smoothstep(t2))
     so.heat = lerp(0.58, 0.78, t2)
     so.ripple = lerp(0.28, 0.82, smoothstep(t2))
     so.droplets = lerp(0.40, 0.72, t2)
+    so.clipBow = M.EMERGE_BOW_RATIO
     so.swarmAlpha = lerp(0.35, 0.95, smoothstep(t2))
     so.swarmRadius = lerp(195, 76, smoothstep(t2))
     so.swarmCenterY = lerp(M.MIRROR_Y - 6, M.MIRROR_Y - 26, smoothstep(t2))
@@ -1050,19 +1288,24 @@ local function evalActs1to3(p, fc, ctx, so)
       local u = smoothstep(seg(p, 0.22, 0.38))
       ctx.showBody = true
       ctx.useBodyClip = true
-      ctx.riseY = lerp(136, 46, u)
-      ctx.cocoonDim = true
-      CAPE_OPTS.dim = true; CAPE_OPTS.capeOpen = 0.04; CAPE_OPTS.hideOrbitBats = true
-      ARMOR_OPTS.dim = true; ARMOR_OPTS.heartGlow = 0.0; ARMOR_OPTS.heartPulse = 0.0; ARMOR_OPTS.trimGlow = 0.0
-      JABOT_OPTS.dim = true
-      HEAD_OPTS.dim = true; HEAD_OPTS.headTilt = lerp(0.14, 0.10, u); HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0; HEAD_OPTS.earFlare = 0.0; HEAD_OPTS.wingFlap = 0.0
+      ctx.riseY = lerp(112, 34, u)
+      so.collarAlpha = smoothstep(seg(p, 0.22, 0.28))
+      so.collarHalfW = lerp(13, 22, u)
+      ctx.cocoonDim = 1.0
+      CAPE_OPTS.dim = false; CAPE_OPTS.dimAmount = 1.0; CAPE_OPTS.capeOpen = 0.04; CAPE_OPTS.hideOrbitBats = true
+      ARMOR_OPTS.dim = false; ARMOR_OPTS.dimAmount = 1.0; ARMOR_OPTS.pauldronScale = 0.28; ARMOR_OPTS.heartGlow = 0.0; ARMOR_OPTS.heartPulse = 0.0; ARMOR_OPTS.trimGlow = 0.0
+      JABOT_OPTS.dim = false; JABOT_OPTS.dimAmount = 1.0
+      HEAD_OPTS.dim = false; HEAD_OPTS.dimAmount = lerp(1.0, 0.85, smoothstep(seg(p, 0.32, 0.38)))
+      HEAD_OPTS.headTilt = lerp(0.14, 0.10, u); HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0; HEAD_OPTS.earFlare = 0.0; HEAD_OPTS.wingFlap = 0.0
     else
+      so.collarAlpha = 0
+      so.collarHalfW = 0
       ctx.showBody = false
     end
     return
   end
 
-  -- Act 3 (0.38 -> 0.56): Head rises, eyes ignite with 4-point glints, Heart Reliquary Lub-Dub
+  -- Act 3 (0.38 -> 0.56): Head rises, eyes ignite, continuous dimAmount lighting cascade, Heart Reliquary Lub-Dub
   local t3 = seg(p, 0.38, 0.56)
   so.veinSpread = 1.0
   so.mirrorOpen = 1.00
@@ -1070,21 +1313,29 @@ local function evalActs1to3(p, fc, ctx, so)
   so.heat = lerp(0.78, 0.94, t3)
   so.ripple = lerp(0.82, 0.86, t3)
   so.droplets = lerp(0.72, 0.80, t3)
+  so.clipBow = M.EMERGE_BOW_RATIO
+  so.collarAlpha = 1.0
+  so.collarHalfW = lerp(22, 17, smoothstep(t3))
   so.swarmAlpha = 0.95
   so.swarmRadius = lerp(76, 86, smoothstep(seg(p, 0.46, 0.56)))
   so.swarmCenterY = M.MIRROR_Y - 26
   so.swarmSpin = fc * 0.068
 
+  local headDim  = lerp(0.85, 0.0, smoothstep(seg(p, 0.38, 0.46)))
+  local chestDim = 1.0 - smoothstep(seg(p, 0.44, 0.52))
+  local cloakDim = 1.0 - smoothstep(seg(p, 0.46, 0.55))
+
   ctx.showBody = true
   ctx.useBodyClip = true
-  ctx.riseY = lerp(46, 12, smoothstep(t3))
+  ctx.riseY = lerp(34, 6, smoothstep(t3))
   CAPE_OPTS.capeOpen = lerp(0.04, 0.16, smoothstep(seg(p, 0.46, 0.56)))
   CAPE_OPTS.hideOrbitBats = true
-  ctx.cocoonDim = (p < 0.50)
-  CAPE_OPTS.dim = (p < 0.50)
-  ARMOR_OPTS.dim = (p < 0.48)
-  JABOT_OPTS.dim = (p < 0.48)
-  HEAD_OPTS.dim = (p < 0.415)
+  ctx.cocoonDim = cloakDim
+  CAPE_OPTS.dim = false; CAPE_OPTS.dimAmount = cloakDim
+  ARMOR_OPTS.dim = false; ARMOR_OPTS.dimAmount = chestDim
+  ARMOR_OPTS.pauldronScale = lerp(0.28, 0.42, smoothstep(seg(p, 0.46, 0.56)))
+  JABOT_OPTS.dim = false; JABOT_OPTS.dimAmount = chestDim
+  HEAD_OPTS.dim = false; HEAD_OPTS.dimAmount = headDim
 
   -- Eye ignition & crown flare (0.405 -> 0.455)
   local eyeU = smoothstep(seg(p, 0.405, 0.455))
@@ -1138,6 +1389,9 @@ local function evalAct4(p, fc, ctx, so)
   so.heat = lerp(0.94, 0.98, seg(p, 0.56, 0.78))
   so.ripple = lerp(0.86, 0.92, seg(p, 0.56, 0.78))
   so.droplets = lerp(0.80, 0.92, seg(p, 0.56, 0.78))
+  so.clipBow = 1.00
+  so.collarAlpha = 0.0
+  so.collarHalfW = 0.0
   so.swarmAlpha = 0.95
   so.swarmCenterY = M.MIRROR_Y - 26
   so.swarmEyeGlow = 1.0
@@ -1146,20 +1400,24 @@ local function evalAct4(p, fc, ctx, so)
   ctx.showBody = true
   ctx.showWings = true
   ctx.showArms = true
-  ctx.cocoonDim = false
-  CAPE_OPTS.dim = false; CAPE_OPTS.hideOrbitBats = true
-  ARMOR_OPTS.dim = false; ARMOR_OPTS.heartGlow = 1.0; ARMOR_OPTS.heartPulse = 0.0
-  JABOT_OPTS.dim = false
+  ctx.cocoonDim = 0.0
+  CAPE_OPTS.dim = false; CAPE_OPTS.dimAmount = 0.0; CAPE_OPTS.hideOrbitBats = true
+  ARMOR_OPTS.dim = false; ARMOR_OPTS.dimAmount = 0.0; ARMOR_OPTS.pauldronScale = 1.0; ARMOR_OPTS.heartGlow = 1.0; ARMOR_OPTS.heartPulse = 0.0
+  JABOT_OPTS.dim = false; JABOT_OPTS.dimAmount = 0.0
   WING_OPTS.dim = false
-  HEAD_OPTS.dim = false; HEAD_OPTS.headTilt = -0.04; HEAD_OPTS.eyeLit = 1.0; HEAD_OPTS.eyeFlare = 0.25; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.22; HEAD_OPTS.earFlare = 0.0; HEAD_OPTS.wingFlap = 0.0
+  HEAD_OPTS.dim = false; HEAD_OPTS.dimAmount = 0.0; HEAD_OPTS.headTilt = -0.04; HEAD_OPTS.eyeLit = 1.0; HEAD_OPTS.eyeFlare = 0.25; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.22; HEAD_OPTS.earFlare = 0.0; HEAD_OPTS.wingFlap = 0.0
   ARMS_OPTS.dim = false
 
   if p < 0.68 then
-    -- Act 4a (0.56 -> 0.68): Unclip body, whip cocoon cape wide open, wings burst with overshoot
+    -- Act 4a (0.56 -> 0.68): Zero-pop bow expansion to front rim, whip cocoon cape open, wings burst
     local u4a = seg(p, 0.56, 0.68)
-    ctx.useBodyClip = (p < 0.60)
-    ctx.riseY = lerp(12, -5, smoothstep(u4a))
+    ctx.useBodyClip = (p < 0.62)
+    so.clipBow = lerp(M.EMERGE_BOW_RATIO, 1.00, smoothstep(seg(p, 0.565, 0.615)))
+    so.collarAlpha = 1.0 - smoothstep(seg(p, 0.56, 0.605))
+    so.collarHalfW = lerp(17, 28, smoothstep(seg(p, 0.56, 0.605)))
+    ctx.riseY = lerp(6, -5, smoothstep(u4a)) - sin(seg(p, 0.58, 0.68) * PI) * 2.5
     CAPE_OPTS.capeOpen = lerp(0.16, 1.00, smoothstep(seg(p, 0.565, 0.645)))
+    ARMOR_OPTS.pauldronScale = lerp(0.42, 1.00, smoothstep(seg(p, 0.565, 0.645)))
     ARMOR_OPTS.trimGlow = lerp(0.85, 0.65, u4a)
     so.swarmRadius = lerp(86, 134, smoothstep(u4a))
     SHADOW_OPTS.alpha = lerp(0.0, 0.25, smoothstep(seg(p, 0.60, 0.68)))
@@ -1250,13 +1508,16 @@ local function evalAct5(p, fc, ctx, so)
   ctx.useBodyClip = false
   ctx.showWings = true
   ctx.showArms = true
-  ctx.cocoonDim = false
-  CAPE_OPTS.dim = false; CAPE_OPTS.capeOpen = 1.0
-  ARMOR_OPTS.dim = false; ARMOR_OPTS.heartGlow = 1.0
-  JABOT_OPTS.dim = false
+  ctx.cocoonDim = 0.0
+  CAPE_OPTS.dim = false; CAPE_OPTS.dimAmount = 0.0; CAPE_OPTS.capeOpen = 1.0
+  ARMOR_OPTS.dim = false; ARMOR_OPTS.dimAmount = 0.0; ARMOR_OPTS.pauldronScale = 1.0; ARMOR_OPTS.heartGlow = 1.0
+  JABOT_OPTS.dim = false; JABOT_OPTS.dimAmount = 0.0
   WING_OPTS.dim = false
-  HEAD_OPTS.dim = false; HEAD_OPTS.eyeLit = 1.0
+  HEAD_OPTS.dim = false; HEAD_OPTS.dimAmount = 0.0; HEAD_OPTS.eyeLit = 1.0
   ARMS_OPTS.dim = false
+  so.clipBow = 1.0
+  so.collarAlpha = 0.0
+  so.collarHalfW = 0.0
   so.veinSpread = 1.0
   so.sealEtch = 1.0
   so.swarmCenterY = M.MIRROR_Y - 26
@@ -1433,13 +1694,14 @@ function M.draw(e, fc)
 
   -- Reset reusable scratch tables
   so.veinSpread = 0; so.mirrorOpen = 0; so.sealEtch = 0; so.heat = 0; so.ripple = 0; so.droplets = 0; so.alpha = 1
+  so.clipBow = M.EMERGE_BOW_RATIO; so.collarAlpha = 0; so.collarHalfW = 0
   so.swarmAlpha = 0; so.swarmRadius = 84; so.swarmCenterY = M.MIRROR_Y - 26; so.swarmHeight = 46
   so.swarmSpin = fCount * 0.055; so.swarmRadialOut = 0; so.swarmEyeGlow = 0
-  CAPE_OPTS.dim = false; CAPE_OPTS.capeOpen = 1.0; CAPE_OPTS.hideOrbitBats = true
+  CAPE_OPTS.dim = false; CAPE_OPTS.dimAmount = 0.0; CAPE_OPTS.capeOpen = 1.0; CAPE_OPTS.hideOrbitBats = true
   WING_OPTS.dim = false; WING_OPTS.veinGlow = 0.0
-  ARMOR_OPTS.dim = false; ARMOR_OPTS.heartGlow = 0.0; ARMOR_OPTS.heartPulse = 0.0; ARMOR_OPTS.trimGlow = 0.0
-  JABOT_OPTS.dim = false
-  HEAD_OPTS.dim = false; HEAD_OPTS.headTilt = 0.0; HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0
+  ARMOR_OPTS.dim = false; ARMOR_OPTS.dimAmount = 0.0; ARMOR_OPTS.pauldronScale = 1.0; ARMOR_OPTS.heartGlow = 0.0; ARMOR_OPTS.heartPulse = 0.0; ARMOR_OPTS.trimGlow = 0.0
+  JABOT_OPTS.dim = false; JABOT_OPTS.dimAmount = 0.0
+  HEAD_OPTS.dim = false; HEAD_OPTS.dimAmount = 0.0; HEAD_OPTS.headTilt = 0.0; HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0
   ARMS_OPTS.dim = false; ARMS_OPTS.spread = 0.0; ARMS_OPTS.reach = nil; ARMS_OPTS.liftY = 0.0; ARMS_OPTS.rightLiftY = 0.0; ARMS_OPTS.rightReachX = 0.0; ARMS_OPTS.clawGlow = 0.0; ARMS_OPTS.reveal = 0.0; ARMS_OPTS.leftReveal = 0.0; ARMS_OPTS.rightReveal = 0.0; ARMS_OPTS.rightGrip = nil; ARMS_OPTS.cleaveProg = 0.0
   SCYTHE_OPTS.progress = 0.0; SCYTHE_OPTS.alpha = 0.0; SCYTHE_OPTS.rotOffset = 0.0; SCYTHE_OPTS.scaleMult = 1.0; SCYTHE_OPTS.gripX = nil; SCYTHE_OPTS.gripY = nil; SCYTHE_OPTS.drawGripFingers = false; SCYTHE_OPTS.gripAlpha = 1.0; SCYTHE_OPTS.isEnraged = false; SCYTHE_OPTS.dim = false; SCYTHE_OPTS.isCleaving = false; SCYTHE_OPTS.isFollowThrough = false
   SHADOW_OPTS.alpha = 0.0
@@ -1447,7 +1709,7 @@ function M.draw(e, fc)
   ctx.e = e; ctx.fc = fCount
   ctx.showBody = false; ctx.useBodyClip = true
   ctx.showWings = false; ctx.showArms = false; ctx.showScythe = false
-  ctx.cocoonDim = true
+  ctx.cocoonDim = 1.0
   ctx.riseY = 0; ctx.bob = 0; ctx.lean = 0; ctx.sqX = 1.0; ctx.sqY = 1.0
   ctx.wingSpan = 0.22; ctx.wingFlap = 0
   ctx.eyeGlint = 0; ctx.heartWave = 0; ctx.scytheFilament = 0; ctx.roarWaveU = 0

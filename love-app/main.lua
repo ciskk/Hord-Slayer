@@ -3432,6 +3432,93 @@ local function runUnitAssertions()
         local ex1, ey1 = vg.transformPoint(10, 20)
         assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(ex1 - 10) < 1e-4 and math.abs(ey1 - 20) < 1e-4, "vg stack balanced after drawEclipseOverlay")
         vg.reset()
+
+        -- Fase 2 (Palco Ritual): center emergence bow, numeric/boolean cocoon dimInput, Zero-GC & zero-triangulate
+        assert(b1I.EMERGE_BOW_RATIO >= 0.15 and b1I.EMERGE_BOW_RATIO <= 0.35, "EMERGE_BOW_RATIO out of range")
+        local surfYCenter = b1I.getMirrorSurfaceY(0, { mirrorOpen = 1.0 })
+        local frontEdgeMid = b1I.MIRROR_Y + b1I.MIRROR_RX * b1I.MIRROR_ASPECT_Y * 0.5
+        assert(surfYCenter > b1I.MIRROR_Y and surfYCenter < frontEdgeMid, "Center emergence plane must bow modestly behind front meniscus")
+
+        local p2Parts = require("src.render.bosses.vampireLordRenderer").getParts()
+        vg.reset(); vg.setAlpha(0.75)
+        for _, dIn in ipairs({ 0.0, 0.5, 1.0, true, false }) do
+          p2Parts.drawCocoonFrontWrap(0, 45, 0.08, dIn)
+        end
+        local cx2, cy2 = vg.transformPoint(10, 20)
+        assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(cx2 - 10) < 1e-4 and math.abs(cy2 - 20) < 1e-4, "vg stack balanced after drawCocoonFrontWrap dimInput sweep")
+
+        local f2St = {
+          veinSpread = 1.0, mirrorOpen = 1.0, sealEtch = 1.0, heat = 0.85, ripple = 0.85, droplets = 0.78, alpha = 1.0,
+          clipBow = b1I.EMERGE_BOW_RATIO, collarAlpha = 1.0, collarHalfW = 20,
+          swarmAlpha = 0.95, swarmRadius = 86, swarmCenterY = b1I.MIRROR_Y - 26, swarmHeight = 46,
+          swarmSpin = 0, swarmRadialOut = 0, swarmEyeGlow = 0.8,
+        }
+        local f2JabotOpts = { dim = false, dimAmount = 0.5 }
+        local f2HeadOpts = { dim = false, dimAmount = 0.4, headTilt = 0.04, eyeLit = 0.8, eyeFlare = 0.2, fangDrop = 0, rubyFlare = 0.2, earFlare = 0, wingFlap = 0 }
+        local f2Fc, f2Open, f2Dim = 45, 0.08, 0.5
+        local function f2ClipFn()
+          p2Parts.drawCocoonFrontWrap(0, f2Fc, f2Open, f2Dim)
+          p2Parts.drawAristocraticJabot(0, f2Fc, false, false, f2JabotOpts)
+          p2Parts.drawHeadAndFace(0, f2Fc, false, false, f2HeadOpts)
+        end
+        local function runF2Step(idx)
+          local u = ((idx - 1) % 60) / 59
+          f2Fc = 60 + idx
+          f2St.veinSpread = 0.2 + 0.8 * u
+          f2St.mirrorOpen = 0.35 + 0.65 * u
+          f2St.sealEtch = u
+          f2St.heat = 0.25 + 0.70 * u
+          f2St.ripple = 0.20 + 0.70 * u
+          f2St.droplets = 0.10 + 0.80 * u
+          f2St.clipBow = (u < 0.75) and b1I.EMERGE_BOW_RATIO or (b1I.EMERGE_BOW_RATIO + (1.0 - b1I.EMERGE_BOW_RATIO) * ((u - 0.75) / 0.25))
+          f2St.collarAlpha = (u < 0.75) and 1.0 or (1.0 - (u - 0.75) / 0.25)
+          f2St.collarHalfW = 13 + 15 * u
+          f2St.swarmSpin = f2Fc * 0.068
+          f2Open = 0.04 + 0.45 * u
+          f2Dim = 1.0 - u
+          f2JabotOpts.dimAmount = f2Dim
+          f2HeadOpts.dimAmount = math.max(0, 1.0 - u * 1.4)
+          b1I.drawMirrorBack(f2St, f2Fc)
+          b1I.drawSwarmPass(f2St, f2Fc, "behind")
+          b1I.clipAboveMirror(f2St, f2ClipFn)
+          b1I.drawMirrorFrontRim(f2St, f2Fc)
+          b1I.drawSwarmPass(f2St, f2Fc, "front")
+        end
+        for i = 1, 16 do
+          runF2Step(i)
+        end
+        local origTri2 = love.math.triangulate
+        local prevJit2 = jit and jit.status and jit.status()
+        local triCalls2 = 0
+        local function triHook2(...)
+          triCalls2 = triCalls2 + 1
+          return origTri2(...)
+        end
+        local f2Ok, f2Err = pcall(function()
+          vg.reset(); vg.setAlpha(0.75)
+          love.math.triangulate = triHook2
+          if jit and jit.off then jit.off(); jit.flush() end
+          collectgarbage("collect")
+          collectgarbage("collect")
+          collectgarbage("stop")
+          local memBefore2 = collectgarbage("count")
+          for i = 1, 120 do
+            runF2Step(20 + i)
+          end
+          local deltaKb2 = collectgarbage("count") - memBefore2
+          collectgarbage("restart")
+          love.math.triangulate = origTri2
+          if prevJit2 and jit and jit.on then jit.on() end
+          print(string.format("[UNIT BOSS1 INTRO FASE2 ZERO-GC] 120f delta=%.2fKB tri=%d", deltaKb2, triCalls2))
+          assert(triCalls2 == 0, string.format("Boss 1 Intro Fase 2 triggered love.math.triangulate %d times", triCalls2))
+          assert(deltaKb2 <= 0.5, string.format("Boss 1 Intro Fase 2 exceeded 0.5KB: %.2fKB", deltaKb2))
+          assert(math.abs(vg.getAlpha() - 0.75) < 1e-4, "vg alpha leaked during Boss 1 Intro Fase 2 zero-GC loop")
+        end)
+        collectgarbage("restart")
+        love.math.triangulate = origTri2
+        if prevJit2 and jit and jit.on then jit.on() end
+        vg.reset()
+        if not f2Ok then error(f2Err) end
       end)
 
       environment.clearBloodSplats()
