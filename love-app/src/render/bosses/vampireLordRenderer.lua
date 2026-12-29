@@ -383,26 +383,26 @@ local function drawImperialCrown(headY, _bob, fc, isVuln, isEnraged, opts)
   -- 1. Gothic diadem arch (2 strictly convex quads meeting at center)
   vg.setFillColor(ironBase)
   vg.beginPath()
-  vg.moveTo(-13, crownBaseY)
+  vg.moveTo(-12, crownBaseY)
   vg.lineTo(0, crownBaseY - 2)
   vg.lineTo(0, crownBaseY + 2.2)
-  vg.lineTo(-11, crownBaseY + 4)
+  vg.lineTo(-10, crownBaseY + 4)
   vg.closePath()
   vg.moveTo(0, crownBaseY - 2)
-  vg.lineTo(13, crownBaseY)
-  vg.lineTo(11, crownBaseY + 4)
+  vg.lineTo(12, crownBaseY)
+  vg.lineTo(10, crownBaseY + 4)
   vg.lineTo(0, crownBaseY + 2.2)
   vg.closePath()
   vg.fill()
   vg.setStrokeColor(goldTrim)
   vg.setLineWidth(1.55)
   vg.beginPath()
-  vg.moveTo(-13, crownBaseY)
+  vg.moveTo(-12, crownBaseY)
   vg.lineTo(0, crownBaseY - 2)
-  vg.lineTo(13, crownBaseY)
-  vg.lineTo(11, crownBaseY + 4)
+  vg.lineTo(12, crownBaseY)
+  vg.lineTo(10, crownBaseY + 4)
   vg.lineTo(0, crownBaseY + 2.2)
-  vg.lineTo(-11, crownBaseY + 4)
+  vg.lineTo(-10, crownBaseY + 4)
   vg.closePath()
   vg.stroke()
 
@@ -1482,15 +1482,15 @@ local function drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
   local earSway = sin(fc * 0.085) * 1.6
   local earDroop = isVuln and 4.5 or (isEnraged and -2.2 or 0)
 
-  local e0ox, e0oy = 8.0,  headY - 13.5
-  local e0ix, e0iy = 9.5,  headY - 8.0
-  local e1ox, e1oy = 19.5, headY - 11.2 + earDroop * 0.20
-  local e1ix, e1iy = 16.2, headY - 4.2  + earDroop * 0.25
-  local e2ox, e2oy = 29.5, headY - 2.2  + earDroop * 0.55 + earSway * 0.45
-  local e2ix, e2iy = 23.8, headY + 3.0  + earDroop * 0.60 + earSway * 0.45
-  local e3ox, e3oy = 34.8, headY + 7.2  + earDroop * 0.85 + earSway * 0.80
-  local e3ix, e3iy = 29.5, headY + 9.2  + earDroop * 0.85 + earSway * 0.80
-  local e4x,  e4y  = 35.2, headY + 12.8 + earDroop + earSway
+  local e0ox, e0oy = 6.8,  headY - 13.6
+  local e0ix, e0iy = 8.2,  headY - 7.4
+  local e1ox, e1oy = 20.5, headY - 12.4 + earDroop * 0.18
+  local e1ix, e1iy = 16.6, headY - 3.6  + earDroop * 0.24
+  local e2ox, e2oy = 33.2, headY - 2.4  + earDroop * 0.52 + earSway * 0.45
+  local e2ix, e2iy = 25.6, headY + 4.4  + earDroop * 0.58 + earSway * 0.45
+  local e3ox, e3oy = 40.6, headY + 9.4  + earDroop * 0.85 + earSway * 0.82
+  local e3ix, e3iy = 33.0, headY + 12.4 + earDroop * 0.85 + earSway * 0.82
+  local e4x,  e4y  = 41.8, headY + 17.2 + earDroop + earSway
 
   -- Underside shadow band (35% along inner edge)
   local sh0x, sh0y = e0ox * 0.35 + e0ix * 0.65, e0oy * 0.35 + e0iy * 0.65
@@ -1499,13 +1499,13 @@ local function drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
   local sh3x, sh3y = e3ox * 0.35 + e3ix * 0.65, e3oy * 0.35 + e3iy * 0.65
 
   -- Velvet inner pinna cavity (2 strictly convex quads + pointed tip triangle)
-  local p0x, p0y = 13.8, headY - 9.2
-  local p1x, p1y = 20.4, headY - 7.4 + earDroop * 0.22
-  local p2x, p2y = 18.0, headY - 3.2 + earDroop * 0.25
-  local p3x, p3y = 12.8, headY - 6.4
-  local q1x, q1y = 28.0, headY + 0.4 + earDroop * 0.58 + earSway * 0.45
-  local q2x, q2y = 24.6, headY + 2.4 + earDroop * 0.60 + earSway * 0.45
-  local qtx, qty = 31.6, headY + 7.4 + earDroop * 0.82 + earSway * 0.75
+  local p0x, p0y = 12.4, headY - 9.2
+  local p1x, p1y = 21.6, headY - 7.8 + earDroop * 0.20
+  local p2x, p2y = 18.6, headY - 2.2 + earDroop * 0.24
+  local p3x, p3y = 11.4, headY - 5.8
+  local q1x, q1y = 31.2, headY + 1.0 + earDroop * 0.56 + earSway * 0.45
+  local q2x, q2y = 26.6, headY + 3.6 + earDroop * 0.58 + earSway * 0.45
+  local qtx, qty = 37.0, headY + 10.4 + earDroop * 0.84 + earSway * 0.78
 
   -- Aristocratic gold ear cuff across upper-mid ear segment (frac 0.38 between E1..E2)
   local cOutX = e1ox + (e2ox - e1ox) * 0.38
@@ -1608,67 +1608,67 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
   -- 1. Long swept lop-eared vampire rabbit ears with velvet inner pinna & gold cuff
   drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
 
-  -- 2. Faceted 2.5D leporine skull & muzzle (strictly convex decagon; chin clears cameo brooch)
+  -- 2. Faceted 2.5D slender leporine skull & muzzle (strictly convex decagon; 23.6px wide)
   vg.setFillColor(furLit)
   vg.beginPath()
-  vg.moveTo(0, headY - 14.5)
-  vg.lineTo(11.2, headY - 10.8)
-  vg.lineTo(14.8, headY - 2.6)
-  vg.lineTo(12.2, headY + 6.4)
-  vg.lineTo(6.6, headY + 11.8)
-  vg.lineTo(0, headY + 14.2)
-  vg.lineTo(-6.6, headY + 11.8)
-  vg.lineTo(-12.2, headY + 6.4)
-  vg.lineTo(-14.8, headY - 2.6)
-  vg.lineTo(-11.2, headY - 10.8)
+  vg.moveTo(0, headY - 14.8)
+  vg.lineTo(9.4, headY - 11.2)
+  vg.lineTo(11.8, headY - 3.2)
+  vg.lineTo(8.2, headY + 5.4)
+  vg.lineTo(4.8, headY + 11.4)
+  vg.lineTo(0, headY + 14.6)
+  vg.lineTo(-4.8, headY + 11.4)
+  vg.lineTo(-8.2, headY + 5.4)
+  vg.lineTo(-11.8, headY - 3.2)
+  vg.lineTo(-9.4, headY - 11.2)
   vg.closePath()
   vg.fill()
 
   -- Subtle lateral cheek shadow planes (strictly convex quads)
   vg.setFillColor(furShadeSoft)
   vg.beginPath()
-  vg.moveTo(-14.8, headY - 2.6)
-  vg.lineTo(-7.2, headY + 2.2)
-  vg.lineTo(-6.6, headY + 11.8)
-  vg.lineTo(-12.2, headY + 6.4)
+  vg.moveTo(-11.8, headY - 3.2)
+  vg.lineTo(-5.2, headY + 2.2)
+  vg.lineTo(-4.8, headY + 11.4)
+  vg.lineTo(-8.2, headY + 5.4)
   vg.closePath()
-  vg.moveTo(14.8, headY - 2.6)
-  vg.lineTo(12.2, headY + 6.4)
-  vg.lineTo(6.6, headY + 11.8)
-  vg.lineTo(7.2, headY + 2.2)
+  vg.moveTo(11.8, headY - 3.2)
+  vg.lineTo(8.2, headY + 5.4)
+  vg.lineTo(4.8, headY + 11.4)
+  vg.lineTo(5.2, headY + 2.2)
   vg.closePath()
   vg.fill()
 
   -- Central illuminated rabbit muzzle pad (strictly convex hexagon)
   vg.setFillColor(muzzleHi)
   vg.beginPath()
-  vg.moveTo(0, headY + 1.5)
-  vg.lineTo(5.4, headY + 4.4)
-  vg.lineTo(4.6, headY + 8.8)
+  vg.moveTo(0, headY + 1.8)
+  vg.lineTo(4.0, headY + 4.4)
+  vg.lineTo(3.4, headY + 8.8)
   vg.lineTo(0, headY + 10.6)
-  vg.lineTo(-4.6, headY + 8.8)
-  vg.lineTo(-5.4, headY + 4.4)
+  vg.lineTo(-3.4, headY + 8.8)
+  vg.lineTo(-4.0, headY + 4.4)
   vg.closePath()
   vg.fill()
 
   -- Cast shadow under crown diadem (strictly inside forehead)
   vg.setFillColor("rgba(30, 32, 43, 0.28)")
   vg.beginPath()
-  vg.moveTo(-10.2, headY - 10.9)
-  vg.lineTo(0, headY - 14.0)
-  vg.lineTo(10.2, headY - 10.9)
-  vg.lineTo(7.2, headY - 9.1)
-  vg.lineTo(-7.2, headY - 9.1)
+  vg.moveTo(-8.6, headY - 11.4)
+  vg.lineTo(0, headY - 14.2)
+  vg.lineTo(8.6, headY - 11.4)
+  vg.lineTo(6.2, headY - 9.4)
+  vg.lineTo(-6.2, headY - 9.4)
   vg.closePath()
   vg.fill()
 
   -- Frontal leporine crown tuft (strictly inside forehead)
   vg.setFillColor(isVuln and "#6e7989" or (silhouetteDim and "#495162" or "#dde3ee"))
   vg.beginPath()
-  vg.moveTo(0, headY - 13.4)
-  vg.lineTo(5.6, headY - 9.2)
-  vg.lineTo(0, headY - 5.0)
-  vg.lineTo(-5.6, headY - 9.2)
+  vg.moveTo(0, headY - 13.6)
+  vg.lineTo(4.6, headY - 9.4)
+  vg.lineTo(0, headY - 5.2)
+  vg.lineTo(-4.6, headY - 9.4)
   vg.closePath()
   vg.fill()
   vg.setStrokeColor("rgba(30, 32, 43, 0.32)")
@@ -1678,9 +1678,9 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
   -- Chin under-shadow inside skull perimeter
   vg.setFillColor("rgba(30, 32, 43, 0.20)")
   vg.beginPath()
-  vg.moveTo(-6.6, headY + 11.8)
-  vg.lineTo(6.6, headY + 11.8)
-  vg.lineTo(0, headY + 14.2)
+  vg.moveTo(-4.8, headY + 11.4)
+  vg.lineTo(4.8, headY + 11.4)
+  vg.lineTo(0, headY + 14.6)
   vg.closePath()
   vg.fill()
 
@@ -1688,24 +1688,24 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
   vg.setStrokeColor(furOutline)
   vg.setLineWidth(1.4)
   vg.beginPath()
-  vg.moveTo(0, headY - 14.5)
-  vg.lineTo(11.2, headY - 10.8)
-  vg.lineTo(14.8, headY - 2.6)
-  vg.lineTo(12.2, headY + 6.4)
-  vg.lineTo(6.6, headY + 11.8)
-  vg.lineTo(0, headY + 14.2)
-  vg.lineTo(-6.6, headY + 11.8)
-  vg.lineTo(-12.2, headY + 6.4)
-  vg.lineTo(-14.8, headY - 2.6)
-  vg.lineTo(-11.2, headY - 10.8)
+  vg.moveTo(0, headY - 14.8)
+  vg.lineTo(9.4, headY - 11.2)
+  vg.lineTo(11.8, headY - 3.2)
+  vg.lineTo(8.2, headY + 5.4)
+  vg.lineTo(4.8, headY + 11.4)
+  vg.lineTo(0, headY + 14.6)
+  vg.lineTo(-4.8, headY + 11.4)
+  vg.lineTo(-8.2, headY + 5.4)
+  vg.lineTo(-11.8, headY - 3.2)
+  vg.lineTo(-9.4, headY - 11.2)
   vg.closePath()
   vg.stroke()
 
   -- 3. Gothic rabbit muzzle (inverted velvet triangle nose, Y-cleft, dark maw & vampire fangs)
   vg.setFillColor(noseCol)
   vg.beginPath()
-  vg.moveTo(-2.5, headY + 4.8)
-  vg.lineTo(2.5, headY + 4.8)
+  vg.moveTo(-2.1, headY + 4.9)
+  vg.lineTo(2.1, headY + 4.9)
   vg.lineTo(0, headY + 7.0)
   vg.closePath()
   vg.fill()
@@ -1714,28 +1714,28 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
   vg.stroke()
   if not dim then
     vg.setFillColor("#c47a8e")
-    vg.fillRect(-0.8, headY + 5.1, 1.6, 0.7)
+    vg.fillRect(-0.7, headY + 5.2, 1.4, 0.65)
   end
 
   local mouthOpen = 1.0 + fangDrop * 0.62
   vg.setFillColor(mawCol)
-  vg.fillEllipse(0, headY + 9.3 + mouthOpen * 0.28, 4.4, mouthOpen, 0, 12)
+  vg.fillEllipse(0, headY + 9.3 + mouthOpen * 0.28, 3.7, mouthOpen, 0, 12)
 
   vg.setStrokeColor(furOutline)
   vg.setLineWidth(1.05)
   vg.beginPath()
   vg.moveTo(0, headY + 7.0); vg.lineTo(0, headY + 8.7)
-  vg.moveTo(-4.8, headY + 9.4)
+  vg.moveTo(-4.0, headY + 9.4)
   vg.lineTo(0, headY + 8.6)
-  vg.lineTo(4.8, headY + 9.4)
+  vg.lineTo(4.0, headY + 9.4)
   vg.stroke()
 
   -- Vampire fangs backed by dark maw with thin crisp ink border
   vg.setFillColor("#ffffff")
   vg.beginPath()
-  vg.moveTo(-3.7, headY + 8.9)
-  vg.lineTo(-2.4, headY + 12.8 + fangDrop)
-  vg.lineTo(-1.3, headY + 9.0)
+  vg.moveTo(-3.2, headY + 8.9)
+  vg.lineTo(-2.1, headY + 12.8 + fangDrop)
+  vg.lineTo(-1.1, headY + 9.0)
   vg.closePath()
   vg.fill()
   vg.setStrokeColor(furOutline)
@@ -1744,9 +1744,9 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
 
   vg.setFillColor("#ffffff")
   vg.beginPath()
-  vg.moveTo(1.3, headY + 9.0)
-  vg.lineTo(2.4, headY + 12.8 + fangDrop)
-  vg.lineTo(3.7, headY + 8.9)
+  vg.moveTo(1.1, headY + 9.0)
+  vg.lineTo(2.1, headY + 12.8 + fangDrop)
+  vg.lineTo(3.2, headY + 8.9)
   vg.closePath()
   vg.fill()
   vg.setStrokeColor(furOutline)
@@ -1760,14 +1760,14 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
   vg.setStrokeColor("#1b1622")
   vg.setLineWidth(1.55)
   vg.beginPath()
-  vg.moveTo(-10.6, headY - 3.6); vg.lineTo(-2.2, headY - 1.1)
-  vg.moveTo(10.6, headY - 3.6);  vg.lineTo(2.2, headY - 1.1)
+  vg.moveTo(-9.6, headY - 3.6); vg.lineTo(-1.8, headY - 1.1)
+  vg.moveTo(9.6, headY - 3.6);  vg.lineTo(1.8, headY - 1.1)
   vg.stroke()
 
   if eyeLit <= 0.02 then
     vg.setFillColor(isVuln and "#590a18" or "#2a040c")
-    vg.fillEllipse(-6, headY - 1, 3.9, 2.1, 0.22, 12)
-    vg.fillEllipse(6, headY - 1, 3.9, 2.1, -0.22, 12)
+    vg.fillEllipse(-5.5, headY - 1, 3.4, 1.9, 0.24, 12)
+    vg.fillEllipse(5.5, headY - 1, 3.4, 1.9, -0.24, 12)
   else
     local eA = min(1, eyeLit)
     local flareLen = (isEnraged and 24 or 12) + eyeFlare * 18
@@ -1781,10 +1781,10 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
     end
     -- Trails sweep upward along temples from outer eye corners (never bisect white ears)
     vg.beginPath()
-    vg.moveTo(-9.5, headY - 1.8)
-    vg.quadraticCurveTo(-15.0 - flarePulse, headY - 7.2, -9.5 - flareLen * 0.72 - flarePulse, headY - 9.0 - flarePulse * 0.4)
-    vg.moveTo(9.5, headY - 1.8)
-    vg.quadraticCurveTo(15.0 + flarePulse, headY - 7.2, 9.5 + flareLen * 0.72 + flarePulse, headY - 9.0 - flarePulse * 0.4)
+    vg.moveTo(-8.8, headY - 1.8)
+    vg.quadraticCurveTo(-14.2 - flarePulse, headY - 7.2, -8.8 - flareLen * 0.72 - flarePulse, headY - 9.0 - flarePulse * 0.4)
+    vg.moveTo(8.8, headY - 1.8)
+    vg.quadraticCurveTo(14.2 + flarePulse, headY - 7.2, 8.8 + flareLen * 0.72 + flarePulse, headY - 9.0 - flarePulse * 0.4)
     vg.stroke()
 
     if isEnraged then
@@ -1792,18 +1792,18 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
     else
       vg.setFillColor(1, 23 / 255, 68 / 255, eA)
     end
-    vg.fillEllipse(-6, headY - 1, 4.1, 2.3, 0.22, 12)
-    vg.fillEllipse(6, headY - 1, 4.1, 2.3, -0.22, 12)
+    vg.fillEllipse(-5.5, headY - 1, 3.6, 2.05, 0.24, 12)
+    vg.fillEllipse(5.5, headY - 1, 3.6, 2.05, -0.24, 12)
 
     -- Sharp vertical vampiric slit pupils + white specular glint
     for side = -1, 1, 2 do
       vg.push()
-      vg.translate(side * 6, headY - 1)
-      vg.rotate(-side * 0.22)
+      vg.translate(side * 5.5, headY - 1)
+      vg.rotate(-side * 0.24)
       vg.setFillColor(10 / 255, 1 / 255, 4 / 255, eA)
-      vg.fillRect(-0.68, -1.85, 1.36, 3.7)
+      vg.fillRect(-0.62, -1.7, 1.24, 3.4)
       vg.setFillColor(1, 1, 1, eA)
-      vg.fillRect(side * 0.55 - 0.5, -1.35, 1.15, 1.15)
+      vg.fillRect(side * 0.45 - 0.45, -1.25, 1.05, 1.05)
       vg.pop()
     end
   end

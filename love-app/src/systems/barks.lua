@@ -281,17 +281,17 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
     local goldTrim = isEnrage and "#d98a2b" or "#f1c40f"
 
     vg.push()
-    vg.translate(0, 1.6)
-    vg.scale(0.68, 0.68)
+    vg.translate(0, 1.2)
+    vg.scale(0.62, 0.62)
 
     -- 1. Long swept lop-eared vampire rabbit ears with velvet inner pinna & gold cuff
-    local e0ox, e0oy, e0ix, e0iy = 8.0,  -13.5, 9.5,  -8.0
-    local e1ox, e1oy, e1ix, e1iy = 19.5, -11.2, 16.2, -4.2
-    local e2ox, e2oy = 29.5, -2.2 + earSway * 0.45
-    local e2ix, e2iy = 23.8,  3.0 + earSway * 0.45
-    local e3ox, e3oy = 34.8,  7.2 + earSway * 0.80
-    local e3ix, e3iy = 29.5,  9.2 + earSway * 0.80
-    local e4x,  e4y  = 35.2, 12.8 + earSway
+    local e0ox, e0oy, e0ix, e0iy = 6.8,  -13.6, 8.2,  -7.4
+    local e1ox, e1oy, e1ix, e1iy = 20.5, -12.4, 16.6, -3.6
+    local e2ox, e2oy = 33.2, -2.4 + earSway * 0.45
+    local e2ix, e2iy = 25.6,  4.4 + earSway * 0.45
+    local e3ox, e3oy = 40.6,  9.4 + earSway * 0.82
+    local e3ix, e3iy = 33.0, 12.4 + earSway * 0.82
+    local e4x,  e4y  = 41.8, 17.2 + earSway
     local sh0x, sh0y = e0ox * 0.35 + e0ix * 0.65, e0oy * 0.35 + e0iy * 0.65
     local sh1x, sh1y = e1ox * 0.35 + e1ix * 0.65, e1oy * 0.35 + e1iy * 0.65
     local sh2x, sh2y = e2ox * 0.35 + e2ix * 0.65, e2oy * 0.35 + e2iy * 0.65
@@ -319,14 +319,14 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
 
       vg.setFillColor(earInner)
       vg.beginPath()
-      vg.moveTo(13.8, -9.2); vg.lineTo(20.4, -7.4); vg.lineTo(18.0, -3.2); vg.lineTo(12.8, -6.4); vg.closePath()
-      vg.moveTo(20.4, -7.4); vg.lineTo(28.0, 0.4 + earSway * 0.45); vg.lineTo(24.6, 2.4 + earSway * 0.45); vg.lineTo(18.0, -3.2); vg.closePath()
-      vg.moveTo(28.0, 0.4 + earSway * 0.45); vg.lineTo(31.6, 7.4 + earSway * 0.75); vg.lineTo(24.6, 2.4 + earSway * 0.45); vg.closePath()
+      vg.moveTo(12.4, -9.2); vg.lineTo(21.6, -7.8); vg.lineTo(18.6, -2.2); vg.lineTo(11.4, -5.8); vg.closePath()
+      vg.moveTo(21.6, -7.8); vg.lineTo(31.2, 1.0 + earSway * 0.45); vg.lineTo(26.6, 3.6 + earSway * 0.45); vg.lineTo(18.6, -2.2); vg.closePath()
+      vg.moveTo(31.2, 1.0 + earSway * 0.45); vg.lineTo(37.0, 10.4 + earSway * 0.78); vg.lineTo(26.6, 3.6 + earSway * 0.45); vg.closePath()
       vg.fill()
       vg.setStrokeColor(earInnerRim)
       vg.setLineWidth(1.0)
       vg.beginPath()
-      vg.moveTo(13.8, -9.2); vg.lineTo(20.4, -7.4); vg.lineTo(28.0, 0.4 + earSway * 0.45); vg.lineTo(31.6, 7.4 + earSway * 0.75)
+      vg.moveTo(12.4, -9.2); vg.lineTo(21.6, -7.8); vg.lineTo(31.2, 1.0 + earSway * 0.45); vg.lineTo(37.0, 10.4 + earSway * 0.78)
       vg.stroke()
 
       vg.setStrokeColor(furOutline)
@@ -344,75 +344,75 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
       vg.pop()
     end
 
-    -- 2. Faceted leporine skull & muzzle (strictly convex decagon)
+    -- 2. Faceted slender leporine skull & muzzle (strictly convex decagon)
     vg.setFillColor(furLit)
     vg.beginPath()
-    vg.moveTo(0, -14.5); vg.lineTo(11.2, -10.8); vg.lineTo(14.8, -2.6)
-    vg.lineTo(12.2, 6.4); vg.lineTo(6.6, 11.8); vg.lineTo(0, 14.2)
-    vg.lineTo(-6.6, 11.8); vg.lineTo(-12.2, 6.4); vg.lineTo(-14.8, -2.6); vg.lineTo(-11.2, -10.8)
+    vg.moveTo(0, -14.8); vg.lineTo(9.4, -11.2); vg.lineTo(11.8, -3.2)
+    vg.lineTo(8.2, 5.4); vg.lineTo(4.8, 11.4); vg.lineTo(0, 14.6)
+    vg.lineTo(-4.8, 11.4); vg.lineTo(-8.2, 5.4); vg.lineTo(-11.8, -3.2); vg.lineTo(-9.4, -11.2)
     vg.closePath()
     vg.fill()
 
     vg.setFillColor(furShadeSoft)
     vg.beginPath()
-    vg.moveTo(-14.8, -2.6); vg.lineTo(-7.2, 2.2); vg.lineTo(-6.6, 11.8); vg.lineTo(-12.2, 6.4); vg.closePath()
-    vg.moveTo(14.8, -2.6); vg.lineTo(12.2, 6.4); vg.lineTo(6.6, 11.8); vg.lineTo(7.2, 2.2); vg.closePath()
+    vg.moveTo(-11.8, -3.2); vg.lineTo(-5.2, 2.2); vg.lineTo(-4.8, 11.4); vg.lineTo(-8.2, 5.4); vg.closePath()
+    vg.moveTo(11.8, -3.2); vg.lineTo(8.2, 5.4); vg.lineTo(4.8, 11.4); vg.lineTo(5.2, 2.2); vg.closePath()
     vg.fill()
 
     -- Illuminated muzzle pad
     vg.setFillColor("#ffffff")
     vg.beginPath()
-    vg.moveTo(0, 1.5); vg.lineTo(5.4, 4.4); vg.lineTo(4.6, 8.8)
-    vg.lineTo(0, 10.6); vg.lineTo(-4.6, 8.8); vg.lineTo(-5.4, 4.4)
+    vg.moveTo(0, 1.8); vg.lineTo(4.0, 4.4); vg.lineTo(3.4, 8.8)
+    vg.lineTo(0, 10.6); vg.lineTo(-3.4, 8.8); vg.lineTo(-4.0, 4.4)
     vg.closePath()
     vg.fill()
 
     -- Crown cast shadow & inner forehead tuft
     vg.setFillColor("rgba(30, 32, 43, 0.28)")
     vg.beginPath()
-    vg.moveTo(-10.2, -10.9); vg.lineTo(0, -14.0); vg.lineTo(10.2, -10.9); vg.lineTo(7.2, -9.1); vg.lineTo(-7.2, -9.1)
+    vg.moveTo(-8.6, -11.4); vg.lineTo(0, -14.2); vg.lineTo(8.6, -11.4); vg.lineTo(6.2, -9.4); vg.lineTo(-6.2, -9.4)
     vg.closePath()
     vg.fill()
     vg.setFillColor("#dde3ee")
     vg.beginPath()
-    vg.moveTo(0, -13.4); vg.lineTo(5.6, -9.2); vg.lineTo(0, -5.0); vg.lineTo(-5.6, -9.2)
+    vg.moveTo(0, -13.6); vg.lineTo(4.6, -9.4); vg.lineTo(0, -5.2); vg.lineTo(-4.6, -9.4)
     vg.closePath()
     vg.fill()
 
     vg.setStrokeColor(furOutline)
     vg.setLineWidth(1.5)
     vg.beginPath()
-    vg.moveTo(0, -14.5); vg.lineTo(11.2, -10.8); vg.lineTo(14.8, -2.6)
-    vg.lineTo(12.2, 6.4); vg.lineTo(6.6, 11.8); vg.lineTo(0, 14.2)
-    vg.lineTo(-6.6, 11.8); vg.lineTo(-12.2, 6.4); vg.lineTo(-14.8, -2.6); vg.lineTo(-11.2, -10.8)
+    vg.moveTo(0, -14.8); vg.lineTo(9.4, -11.2); vg.lineTo(11.8, -3.2)
+    vg.lineTo(8.2, 5.4); vg.lineTo(4.8, 11.4); vg.lineTo(0, 14.6)
+    vg.lineTo(-4.8, 11.4); vg.lineTo(-8.2, 5.4); vg.lineTo(-11.8, -3.2); vg.lineTo(-9.4, -11.2)
     vg.closePath()
     vg.stroke()
 
     -- 3. Inverted velvet triangle nose & Y-cleft
     vg.setFillColor(noseCol)
     vg.beginPath()
-    vg.moveTo(-2.5, 4.8); vg.lineTo(2.5, 4.8); vg.lineTo(0, 7.0); vg.closePath()
+    vg.moveTo(-2.1, 4.9); vg.lineTo(2.1, 4.9); vg.lineTo(0, 7.0); vg.closePath()
     vg.fill()
     vg.setStrokeColor(furOutline); vg.setLineWidth(0.8); vg.stroke()
     vg.setFillColor("#c47a8e")
-    vg.fillRect(-0.8, 5.1, 1.6, 0.7)
+    vg.fillRect(-0.7, 5.2, 1.4, 0.65)
 
     -- 4. Imperial gothic crown (2-quad convex diadem + 5 spikes + pulsing ruby)
     local cy = -14
     vg.setFillColor(isEnrage and "#24040c" or "#141416")
     vg.beginPath()
-    vg.moveTo(-13, cy); vg.lineTo(0, cy - 2); vg.lineTo(0, cy + 2.2); vg.lineTo(-11, cy + 4); vg.closePath()
-    vg.moveTo(0, cy - 2); vg.lineTo(13, cy); vg.lineTo(11, cy + 4); vg.lineTo(0, cy + 2.2); vg.closePath()
+    vg.moveTo(-12, cy); vg.lineTo(0, cy - 2); vg.lineTo(0, cy + 2.2); vg.lineTo(-10, cy + 4); vg.closePath()
+    vg.moveTo(0, cy - 2); vg.lineTo(12, cy); vg.lineTo(10, cy + 4); vg.lineTo(0, cy + 2.2); vg.closePath()
     vg.fill()
     vg.setStrokeColor(goldTrim)
     vg.setLineWidth(1.4)
     vg.beginPath()
-    vg.moveTo(-13, cy); vg.lineTo(0, cy - 2); vg.lineTo(13, cy)
-    vg.lineTo(11, cy + 4); vg.lineTo(0, cy + 2.2); vg.lineTo(-11, cy + 4)
+    vg.moveTo(-12, cy); vg.lineTo(0, cy - 2); vg.lineTo(12, cy)
+    vg.lineTo(10, cy + 4); vg.lineTo(0, cy + 2.2); vg.lineTo(-10, cy + 4)
     vg.closePath()
     vg.stroke()
 
-    local spikes = { { -11, 8, -2 }, { -6, 13.5, -1 }, { 0, isEnrage and 21 or 18.5, 0 }, { 6, 13.5, 1 }, { 11, 8, 2 } }
+    local spikes = { { -10, 8, -2 }, { -5.5, 13.5, -1 }, { 0, isEnrage and 21 or 18.5, 0 }, { 5.5, 13.5, 1 }, { 10, 8, 2 } }
     for i = 1, 5 do
       local sx, sh, sl = spikes[i][1], spikes[i][2], spikes[i][3]
       local hw = (i == 3 and 2.5) or 2.0
@@ -433,50 +433,50 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
     vg.setStrokeColor("#1b1622")
     vg.setLineWidth(1.65)
     vg.beginPath()
-    vg.moveTo(-10.6, -3.6); vg.lineTo(-2.2, -1.1)
-    vg.moveTo(10.6, -3.6);  vg.lineTo(2.2, -1.1)
+    vg.moveTo(-9.6, -3.6); vg.lineTo(-1.8, -1.1)
+    vg.moveTo(9.6, -3.6);  vg.lineTo(1.8, -1.1)
     vg.stroke()
 
     local flare = sin(animT * 7.2) * 1.8
     vg.setStrokeColor(1, isEnrage and 0 or 23 / 255, isEnrage and 85 / 255 or 68 / 255, 0.68)
     vg.setLineWidth(1.75)
     vg.beginPath()
-    vg.moveTo(-9.5, -1.8); vg.quadraticCurveTo(-15 - flare * 0.6, -7.2, -20 - flare, -8.8)
-    vg.moveTo(9.5, -1.8);  vg.quadraticCurveTo(15 + flare * 0.6, -7.2, 20 + flare, -8.8)
+    vg.moveTo(-8.8, -1.8); vg.quadraticCurveTo(-14.2 - flare * 0.6, -7.2, -19.2 - flare, -8.8)
+    vg.moveTo(8.8, -1.8);  vg.quadraticCurveTo(14.2 + flare * 0.6, -7.2, 19.2 + flare, -8.8)
     vg.stroke()
 
     vg.setFillColor(1, isEnrage and 0 or 23 / 255, isEnrage and 85 / 255 or 68 / 255, 1)
-    vg.fillEllipse(-6, -1, 4.1, 2.3, 0.22, 12)
-    vg.fillEllipse(6, -1, 4.1, 2.3, -0.22, 12)
+    vg.fillEllipse(-5.5, -1, 3.6, 2.05, 0.24, 12)
+    vg.fillEllipse(5.5, -1, 3.6, 2.05, -0.24, 12)
     for side = -1, 1, 2 do
       vg.push()
-      vg.translate(side * 6, -1)
-      vg.rotate(-side * 0.22)
+      vg.translate(side * 5.5, -1)
+      vg.rotate(-side * 0.24)
       vg.setFillColor("#0a0104")
-      vg.fillRect(-0.68, -1.85, 1.36, 3.7)
+      vg.fillRect(-0.62, -1.7, 1.24, 3.4)
       vg.setFillColor("#ffffff")
-      vg.fillRect(side * 0.55 - 0.5, -1.35, 1.15, 1.15)
+      vg.fillRect(side * 0.45 - 0.45, -1.25, 1.05, 1.05)
       vg.pop()
     end
 
     -- 6. Speaking dark maw + Y-cleft + crisp vampire fangs
     local mOpen = 1.6 + speak * (isEnrage and 3.0 or 2.2)
     vg.setFillColor("#2b050f")
-    vg.fillEllipse(0, 9.3 + mOpen * 0.28, 4.5, mOpen * 0.62, 0, 12)
+    vg.fillEllipse(0, 9.3 + mOpen * 0.28, 3.8, mOpen * 0.62, 0, 12)
     vg.setStrokeColor(furOutline)
     vg.setLineWidth(1.05)
     vg.beginPath()
     vg.moveTo(0, 7.0); vg.lineTo(0, 8.7)
-    vg.moveTo(-4.8, 9.4); vg.lineTo(0, 8.6); vg.lineTo(4.8, 9.4)
+    vg.moveTo(-4.0, 9.4); vg.lineTo(0, 8.6); vg.lineTo(4.0, 9.4)
     vg.stroke()
     vg.setFillColor("#ffffff")
     vg.beginPath()
-    vg.moveTo(-3.7, 8.9); vg.lineTo(-2.4, 12.8 + mOpen * 0.45); vg.lineTo(-1.3, 9.0); vg.closePath()
+    vg.moveTo(-3.2, 8.9); vg.lineTo(-2.1, 12.8 + mOpen * 0.45); vg.lineTo(-1.1, 9.0); vg.closePath()
     vg.fill()
     vg.setStrokeColor(furOutline); vg.setLineWidth(0.65); vg.stroke()
     vg.setFillColor("#ffffff")
     vg.beginPath()
-    vg.moveTo(1.3, 9.0); vg.lineTo(2.4, 12.8 + mOpen * 0.45); vg.lineTo(3.7, 8.9); vg.closePath()
+    vg.moveTo(1.1, 9.0); vg.lineTo(2.1, 12.8 + mOpen * 0.45); vg.lineTo(3.2, 8.9); vg.closePath()
     vg.fill()
     vg.setStrokeColor(furOutline); vg.setLineWidth(0.65); vg.stroke()
 

@@ -874,7 +874,7 @@ local function drawEyeIgnitionGlints(ctx, glintAmt)
   end
 
   for side = -1, 1, 2 do
-    local ex = side * 6
+    local ex = side * 5.5
     local ey = headY - 1
     vg.setFillColor(1, 23 / 255, 68 / 255, ga)
     vg.beginPath()
