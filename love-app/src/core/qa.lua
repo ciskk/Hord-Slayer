@@ -109,6 +109,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss5_apophis_cataclysm",
   "v1_boss5_apophis_death",
   "v1_boss5_apophis_death_storm",
+  "v1_boss5_apophis_death_reveal",
   "v1_boss5_apophis_banner",
   "v1_boss5_apophis_cinematic",
   "v1_boss5_apophis_submerged",
@@ -1246,6 +1247,47 @@ function qa.setupParityScene(scene, deps)
     world.grid:rebuild(world.enemies)
     world.seconds = 216; world.hordeSeconds = 140; world.nextBossIdx = 2; world.waveLevel = 4; world.kills = 295
     p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss5_apophis_death_reveal" then
+    deps.startNewMatch("KNIGHT", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x, p.y = -62, 48
+    p.facing = 1
+    p.auraLvl = 2
+    p.orbitals = 2
+    p.iFrames = 999999
+    local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
+    local apophisMod = require("src.entities.bosses.apophis")
+    local gcMod = require("src.render.groundCracks")
+    local wavesMod = require("src.systems.waves")
+    world.bossMode = true; world.bossIndex = 2; world.bossesDefeated = 1; world.nextBossIdx = 2
+    world.waveLevel = 4; world.kills = 295; world.seconds = 219; world.hordeSeconds = 140
+    boss.phase = 2; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.morphProgress = 1.0
+    boss.hp = 0; boss.actionState = "DEATH_COLLAPSE"; boss.isTargetable = false; boss.isSubmerged = false
+    boss.x, boss.y = 58, 8
+    boss.deathAnchorX, boss.deathAnchorY = boss.x, boss.y
+    boss.deathArenaSwapped = false
+    gcMod.clearGroundCraters()
+    gcMod.addSandScar(boss.x, boss.y + 8, 88, true, 101)
+    gcMod.addSandScar(p.x, p.y + 8, 72, true, 107)
+    apophisMod.performDeathArenaSwap(world, p, boss, cam, true)
+    boss.dead = true; boss.actionState = "DEAD"
+    wavesMod.onBossDefeated(world, deps.worldMod, spawner, boss, nil)
+    if world.chests and world.chests[1] then
+      world.chests[1].isResting = true
+      world.chests[1].z = 0
+      world.chests[1].vz = 0
+    end
+    world.boss5PostDeathStorm = { timer = 26, maxTimer = 36, ashBlend = 1.0, seed = 101, isP2 = true, x = boss.x, y = boss.y }
+    if world.activeBark then
+      world.activeBark.timer = 2.6
+    end
+    cam.cinematic.isCinematic = false
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 0
+    cam.followTarget((p.x + boss.x) * 0.5, (p.y + boss.y) * 0.5)
     return true
 
   elseif scene == "v1_boss5_apophis_banner" then
@@ -4042,6 +4084,30 @@ function qa.stepParityScript(scene, frame, deps)
         deps.cam.cinematic.returningToPlayer = false
         deps.cam.cinematic.letterboxProgress = 1.0
       end
+    end
+  elseif scene == "v1_boss5_apophis_death_reveal" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if world.boss5PostDeathStorm then
+        world.boss5PostDeathStorm.timer = 26
+      end
+      if world.activeBark then
+        world.activeBark.timer = 2.6
+      end
+      if world.chests and world.chests[1] then
+        world.chests[1].isResting = true
+        world.chests[1].z = 0
+        world.chests[1].vz = 0
+      end
+    end
+    if deps.cam and deps.cam.cinematic then
+      deps.cam.cinematic.isCinematic = false
+      deps.cam.cinematic.returningToPlayer = false
+      deps.cam.cinematic.letterboxProgress = 0
     end
   elseif scene == "v1_boss5_apophis_banner" then
     input.x = 0; input.y = 0

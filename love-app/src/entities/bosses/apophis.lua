@@ -50,6 +50,7 @@ M.DEATH_DURATION = 390
 M.DEATH_ACT1_END = 84
 M.DEATH_ACT2_END = 186
 M.DEATH_ACT3_END = 288
+M.DEATH_ARENA_SWAP_FRAME = 234
 M.DEATH_SKIP_MIN_FRAMES = 90
 M.DEATH_SKIP_FADE_FRAMES = 18
 M.DEATH_AUDIO = {
@@ -3009,12 +3010,68 @@ function M.canSkipDeath(e)
     and (e.deathProgress or 0) < 0.90
 end
 
-function M.skipDeathCollapse(_world, player, e, _audioMod, _cam)
+function M.performDeathArenaSwap(world, player, e, cam, instant)
+  if not e or e.deathArenaSwapped then return false end
+  e.deathArenaSwapped = true
+  if not world or world.arenaTheme ~= "SANDWORM" then return false end
+
+  world.arenaTheme = "ASHLANDS"
+  if groundCracks and groundCracks.clearSandScars then
+    groundCracks.clearSandScars()
+  end
+  local envMod = package.loaded["src.render.environment"] or require("src.render.environment")
+  if envMod and envMod.clearBloodSplats then
+    envMod.clearBloodSplats()
+  end
+
+  local validCam = (cam and type(cam.x) == "number" and type(cam.y) == "number"
+    and type(cam.camViewW) == "number" and type(cam.camViewH) == "number") and cam or nil
+  local gq = package.loaded["src.core.graphicsQuality"] or require("src.core.graphicsQuality")
+  local useCrossfade = (not instant) and gq and gq.config and gq.config().enableCrossfade
+  if useCrossfade and envMod and envMod.transitionTo then
+    envMod.transitionTo("ASHLANDS", 30, validCam)
+  elseif envMod and envMod.setThemeImmediate then
+    envMod.setThemeImmediate("ASHLANDS")
+    if validCam and envMod.warmup then
+      envMod.warmup("ASHLANDS", validCam)
+    end
+  end
+
+  local obsMod = package.loaded["src.world.arenaObstacles"] or require("src.world.arenaObstacles")
+  if obsMod and obsMod.isThemeEnabled and obsMod.isThemeEnabled("ASHLANDS") then
+    if player and type(player.x) == "number" and type(player.y) == "number" then
+      player.x, player.y = obsMod.findClearPosition("ASHLANDS", player.x, player.y, player.radius or 14)
+    end
+    local segs = e.segments
+    local ax = e.deathAnchorX or (segs and segs[1] and segs[1].x) or e.x or 0
+    local ay = e.deathAnchorY or (segs and segs[1] and segs[1].y) or e.y or 0
+    local cax, cay = obsMod.findClearPosition("ASHLANDS", ax, ay, 24)
+    local sdx, sdy = cax - ax, cay - ay
+    e.deathAnchorX, e.deathAnchorY = cax, cay
+    e.x, e.y = cax, cay
+    if (sdx ~= 0 or sdy ~= 0) and segs then
+      for i = 1, SEG_COUNT do
+        local s = segs[i]
+        if s then
+          s.x = (s.x or 0) + sdx
+          s.y = (s.y or 0) + sdy
+        end
+      end
+      renderer.BODY_PARTS.recomputeProjectedChain(segs)
+    end
+  end
+  return true
+end
+
+function M.skipDeathCollapse(world, player, e, _audioMod, cam)
   if not M.canSkipDeath(e) then return false end
   e.deathSkipping = true
   e.deathSkipFadeTimer = M.DEATH_SKIP_FADE_FRAMES
   e.deathSkipStartProg = e.deathProgress or 0
   e.deathSkipStartStorm = (e.deathStorm and e.deathStorm.intensity) or 0
+  if not e.deathArenaSwapped then
+    M.performDeathArenaSwap(world, player, e, cam, false)
+  end
   if player then
     player.iFrames = max(player.iFrames or 0, 60)
     player.bossIFrames = max(player.bossIFrames or 0, 60)
@@ -3068,6 +3125,9 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
       renderer.BODY_PARTS.recomputeProjectedChain(segs)
     end
     if e.deathSkipFadeTimer <= 0 then
+      if not e.deathArenaSwapped then
+        M.performDeathArenaSwap(world, player, e, cam, true)
+      end
       e.deathProgress = 1.0
       e.defeatProgress = 1.0
       ds.active = false
@@ -3076,18 +3136,16 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
       ds.ashBlend = 1.0
       ds.lightningFrac = 0
       e.deathSkipping = false
-      if segs and segs[1] then
-        e.x = segs[1].x
-        e.y = segs[1].y
-      end
+      e.x = e.deathAnchorX or (segs and segs[1] and segs[1].x) or e.x
+      e.y = e.deathAnchorY or (segs and segs[1] and segs[1].y) or e.y
       e.actionState = "DEAD"
       e.dead = true
       if world then
         local ps = world.boss5PostDeathStorm
         if ps then
-          ps.timer = 14; ps.maxTimer = 14; ps.ashBlend = 1.0; ps.seed = e.deathSeed or 101; ps.isP2 = isP2
+          ps.timer = 14; ps.maxTimer = 14; ps.ashBlend = 1.0; ps.seed = e.deathSeed or 101; ps.isP2 = isP2; ps.x = e.x; ps.y = e.y
         else
-          world.boss5PostDeathStorm = { timer = 14, maxTimer = 14, ashBlend = 1.0, seed = e.deathSeed or 101, isP2 = isP2 }
+          world.boss5PostDeathStorm = { timer = 14, maxTimer = 14, ashBlend = 1.0, seed = e.deathSeed or 101, isP2 = isP2, x = e.x, y = e.y }
         end
       end
       M.cleanupEntities(world, e, combat)
@@ -3224,6 +3282,8 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
                 if i == 1 or (i == 4 and velZ[i] < -2.4) then
                   e.deathSlamCount = (e.deathSlamCount or 0) + 1
                   if i == 1 then
+                    e.deathAnchorX = s.x
+                    e.deathAnchorY = s.y
                     if not e.deathImpactHitstopDone then
                       e.deathImpactHitstopDone = true
                       e.deathHitstop = 4
@@ -3342,6 +3402,9 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
       if cam and cam.triggerShake then cam.triggerShake(9.5) end
       emitLightFlash(e.deathAnchorX or e.x, e.deathAnchorY or e.y, 320, 1.0, 0.56, 0.24, 0.72, 24)
     end
+    if elapsed >= M.DEATH_ARENA_SWAP_FRAME and not e.deathArenaSwapped then
+      M.performDeathArenaSwap(world, player, e, cam, false)
+    end
 
     local sinkZ = -18.0 * smoothstep(a3)
     if segs then
@@ -3384,6 +3447,9 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
   end
 
   if e.deathTimer <= 0 then
+    if not e.deathArenaSwapped then
+      M.performDeathArenaSwap(world, player, e, cam, true)
+    end
     e.deathProgress = 1.0
     e.defeatProgress = 1.0
     ds.active = false
@@ -3391,18 +3457,16 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
     ds.wallProgress = 1.0
     ds.ashBlend = 1.0
     ds.lightningFrac = 0
-    if segs and segs[1] then
-      e.x = segs[1].x
-      e.y = segs[1].y
-    end
+    e.x = e.deathAnchorX or (segs and segs[1] and segs[1].x) or e.x
+    e.y = e.deathAnchorY or (segs and segs[1] and segs[1].y) or e.y
     e.actionState = "DEAD"
     e.dead = true
     if world then
       local ps = world.boss5PostDeathStorm
       if ps then
-        ps.timer = 36; ps.maxTimer = 36; ps.ashBlend = 1.0; ps.seed = e.deathSeed or 101; ps.isP2 = isP2
+        ps.timer = 36; ps.maxTimer = 36; ps.ashBlend = 1.0; ps.seed = e.deathSeed or 101; ps.isP2 = isP2; ps.x = e.x; ps.y = e.y
       else
-        world.boss5PostDeathStorm = { timer = 36, maxTimer = 36, ashBlend = 1.0, seed = e.deathSeed or 101, isP2 = isP2 }
+        world.boss5PostDeathStorm = { timer = 36, maxTimer = 36, ashBlend = 1.0, seed = e.deathSeed or 101, isP2 = isP2, x = e.x, y = e.y }
       end
     end
     M.cleanupEntities(world, e, combat)
@@ -3440,6 +3504,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.deathAct = 1
     e.deathHitstop = 0
     e.deathSeed = floor(random() * 10000)
+    e.deathArenaSwapped = false
     e.deathSkipping = false
     e.deathSkipFadeTimer = 0
     e.deathSkipStartProg = 0
@@ -8386,7 +8451,12 @@ function M.runUnitTest()
     resetCluster(); b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
   end
 
-  -- 12. Phase 4B: DEATH_COLLAPSE (390f 4-act choreography + bespoke SFX + skip + camera) + chest spawn via waves.update
+  -- 12. Phase 4B: DEATH_COLLAPSE (390f 4-act choreography + bespoke SFX + SANDWORM->ASHLANDS swap + skip + camera) + chest spawn via waves.update
+  local envTest = require("src.render.environment")
+  local obsTest = require("src.world.arenaObstacles")
+  local prevEnvTheme = envTest.getTheme()
+  w.arenaTheme = "SANDWORM"; w.bossesDefeated = 1; w.nextBossIdx = 2
+  envTest.setThemeImmediate("SANDWORM")
   groundCracks.clearGroundCraters()
   local savedNodes = {}
   for i = 1, #b.bodyHitNodes do savedNodes[i] = b.bodyHitNodes[i] end
@@ -8432,6 +8502,7 @@ function M.runUnitTest()
   assert(b.dead == false and b.deathAct == 1 and (b.deathCascadeSeg or 0) == 0 and (b.segments[1].z or 0) >= 75
     and (b.jawOpen or 0) >= 0.95 and (b.hoodFlare or 0) >= 1.18 and (b.deathBeat1Flashes or 0) >= 3
     and b.craterA.open < 0.20 and b.craterA.targetOpen == 0
+    and b.deathArenaSwapped == false and w.arenaTheme == "SANDWORM" and envTest.getTheme() == "SANDWORM"
     and b.deathStorm and b.deathStorm.active == true and (b.deathStorm.intensity or 0) > 0,
     "DEATH_COLLAPSE Act 1 invalid (act=" .. tostring(b.deathAct) .. " z=" .. tostring(b.segments[1].z)
     .. " jaw=" .. tostring(b.jawOpen) .. " flashes=" .. tostring(b.deathBeat1Flashes)
@@ -8443,17 +8514,26 @@ function M.runUnitTest()
   end
   assert(b.dead == false and b.deathAct == 2 and (b.segments[1].z or 0) <= 2.0 and (b.deathSlamCount or 0) >= 1
     and (b.deathCascadeSeg or 0) >= 5 and groundCracks.getActiveSandScarCount() >= 1
+    and b.deathArenaSwapped == false and w.arenaTheme == "SANDWORM" and envTest.getTheme() == "SANDWORM"
     and (deathSfx["worm_death_collapse"] or 0) >= 1 and (deathSfx["worm_death_sandstorm"] or 0) >= 1,
     "DEATH_COLLAPSE Act 2 invalid (act=" .. tostring(b.deathAct) .. " z=" .. tostring(b.segments[1].z)
     .. " slams=" .. tostring(b.deathSlamCount) .. " seg=" .. tostring(b.deathCascadeSeg)
     .. " scars=" .. tostring(groundCracks.getActiveSandScarCount())
     .. " sfxCol=" .. tostring(deathSfx["worm_death_collapse"]) .. " sfxStorm=" .. tostring(deathSfx["worm_death_sandstorm"]) .. ")")
-  -- Act 3 (186..288f): peak haboob wall, chromatic shift to ash & distant Monolith omen
+  -- Act 3 (186..288f): peak haboob wall, chromatic shift to ash, invisible SANDWORM->ASHLANDS swap & Monolith omen
   for _ = 1, 100 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, mockDeathAudio, mockCam) end
   assert(b.dead == false and b.deathAct == 3 and (b.deathStorm.intensity or 0) >= 0.85
-    and (b.deathStorm.ashBlend or 0) > 0.25 and (deathSfx["worm_death_ash_omen"] or 0) >= 1,
+    and (b.deathStorm.ashBlend or 0) > 0.25 and (deathSfx["worm_death_ash_omen"] or 0) >= 1
+    and b.deathArenaSwapped == true and w.arenaTheme == "ASHLANDS" and envTest.getTheme() == "ASHLANDS"
+    and groundCracks.getActiveSandScarCount() == 0,
     "DEATH_COLLAPSE Act 3 invalid (act=" .. tostring(b.deathAct) .. " int=" .. tostring(b.deathStorm.intensity)
-    .. " ash=" .. tostring(b.deathStorm.ashBlend) .. " sfxOmen=" .. tostring(deathSfx["worm_death_ash_omen"]) .. ")")
+    .. " ash=" .. tostring(b.deathStorm.ashBlend) .. " sfxOmen=" .. tostring(deathSfx["worm_death_ash_omen"])
+    .. " theme=" .. tostring(w.arenaTheme) .. " env=" .. tostring(envTest.getTheme())
+    .. " scars=" .. tostring(groundCracks.getActiveSandScarCount()) .. ")")
+  local cpx, cpy = obsTest.findClearPosition("ASHLANDS", p.x, p.y, p.radius or 14)
+  local cax, cay = obsTest.findClearPosition("ASHLANDS", b.deathAnchorX, b.deathAnchorY, 24)
+  assert(abs(cpx - p.x) < 1e-3 and abs(cpy - p.y) < 1e-3, "Player must be clear of ASHLANDS obstacles after Act 3 swap")
+  assert(abs(cax - b.deathAnchorX) < 1e-3 and abs(cay - b.deathAnchorY) < 1e-3, "Boss ash cleft anchor must be clear of ASHLANDS obstacles after Act 3 swap")
   -- Act 4 (288..390f): ash wind settle & fossil burial
   for _ = 1, 90 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, mockDeathAudio, mockCam) end
   assert(b.dead == false and b.deathAct == 4 and (b.deathStorm.intensity or 0) < 0.65
@@ -8463,14 +8543,25 @@ function M.runUnitTest()
   -- Final completion at 390f (+ 4f hitstop)
   for _ = 1, 50 do enemyLifecycle.updateAll(w, mockWorldMod, p, 1.0, combat, mockDeathAudio, mockCam) end
   assert(b.dead == true and b.actionState == "DEAD" and b.deathStorm.active == false, "Apophis must finish DEATH_COLLAPSE at 390f")
+  assert(w.boss5PostDeathStorm ~= nil and w.boss5PostDeathStorm.x == b.deathAnchorX and w.boss5PostDeathStorm.y == b.deathAnchorY,
+    "boss5PostDeathStorm must store cleared ash cleft anchor coordinates")
   assert(#w.enemies == 0, "world.enemies must be empty after Apophis death (got " .. tostring(#w.enemies) .. ")")
   assert(w.bossesDefeatedThisRun[5] == true, "bossesDefeatedThisRun[5] must be recorded")
   assert((deathSfx["death_nova"] or 0) == 0, "enemyLifecycle must suppress generic death_nova for Apophis")
   waves.update(w, mockWorldMod, spawner, p, 1.0, mockDeathAudio, mockCam)
   assert(w.bossMode == false and w.waitingForBossChest == true and #w.chests >= 1, "waves.update must spawn Boss chest after Apophis death")
+  assert(abs(w.chests[1].x - b.deathAnchorX) < 1e-3 and abs(w.chests[1].y - b.deathAnchorY) < 1e-3,
+    "Boss chest must land on the exact cleared ash cleft center")
+  assert(w.activeBark ~= nil and w.activeBark.bossKey == "BOSS_5" and w.activeBark.eventType == "DEFEAT",
+    "waves.onBossDefeated must trigger Apophis DEFEAT bark")
+  envTest.setThemeImmediate("ASHLANDS")
+  waves.onBossChestCollected(w, mockWorldMod)
+  assert(w.arenaTheme == "ASHLANDS" and envTest.getTheme() == "ASHLANDS",
+    "onBossChestCollected must keep ASHLANDS active without a redundant second transition")
 
-  -- Skip test (blocked before 90f, allowed at >=90f, finishes cleanly in 18f)
+  -- Skip test (blocked before 90f, allowed at >=90f, swaps SANDWORM->ASHLANDS, finishes cleanly in 18f)
   local wSkip = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+  envTest.setThemeImmediate("SANDWORM")
   local b2 = spawner.spawnBoss(wSkip, p, 5, nil, mockCam, combat)
   b2.actionState = "CHASE"; b2.isTargetable = true; b2.isSubmerged = false; b2.hp = 0
   enemyLifecycle.updateAll(wSkip, mockWorldMod, p, 1.0, combat, mockDeathAudio, mockCam)
@@ -8480,8 +8571,13 @@ function M.runUnitTest()
   for _ = 1, 35 do enemyLifecycle.updateAll(wSkip, mockWorldMod, p, 1.0, combat, mockDeathAudio, mockCam) end
   assert(M.canSkipDeath(b2) == true, "canSkipDeath must be true at 95f")
   assert(M.skipDeathCollapse(wSkip, p, b2, mockDeathAudio, mockCam) == true, "skipDeathCollapse must return true")
+  assert(b2.deathArenaSwapped == true and wSkip.arenaTheme == "ASHLANDS" and envTest.getTheme() == "ASHLANDS",
+    "skipDeathCollapse must swap SANDWORM -> ASHLANDS cleanly")
   for _ = 1, 18 do enemyLifecycle.updateAll(wSkip, mockWorldMod, p, 1.0, combat, mockDeathAudio, mockCam) end
-  assert(b2.dead == true and b2.actionState == "DEAD" and b2.deathStorm.active == false, "skipDeathCollapse must finish cleanly in 18f")
+  assert(b2.dead == true and b2.actionState == "DEAD" and b2.deathStorm.active == false
+    and wSkip.boss5PostDeathStorm ~= nil and wSkip.boss5PostDeathStorm.x ~= nil,
+    "skipDeathCollapse must finish cleanly in 18f with post-death ash cleft anchor")
+  envTest.setThemeImmediate(prevEnvTheme)
 
   -- Camera 4-act framing test (Desktop 1280x720 & Mobile 390x844)
   local realCam = require("src.core.camera")

@@ -2865,7 +2865,7 @@ function M.runZeroGcUnitTest()
       jawOpen = 0.5, drawShadows = true,
     }
     local deathStormWorld = { currentBoss = eDeath, boss5PostDeathStorm = nil }
-    local deathPostWorld = { currentBoss = nil, boss5PostDeathStorm = { timer = 22, maxTimer = 36, ashBlend = 1.0, seed = 101, isP2 = true } }
+    local deathPostWorld = { currentBoss = nil, boss5PostDeathStorm = { timer = 22, maxTimer = 36, ashBlend = 1.0, seed = 101, isP2 = true, x = 256, y = 128 } }
     local deathStormCam = { x = -384, y = -232, zoom = 1.0, cinematic = { letterboxProgress = 1.0 } }
     local deathStormPlayer = { x = 140, y = 128 }
     local spCol = { 0.85, 0.66, 0.34 }
@@ -3016,6 +3016,7 @@ function M.runZeroGcUnitTest()
 
       eDeath.deathProgress = ((f - 1) % 10) / 9
       M.draw(eDeath, f, nil)
+      apophisDeath.drawPostDeathAshCleft(deathPostWorld.boss5PostDeathStorm, f)
       M.drawShadowMapSilhouettes(eDeath, 0.88, 0.30, 1.0)
 
       vg.push()
@@ -3219,6 +3220,7 @@ function M.runZeroGcUnitTest()
         M.draw(eDeath, f, nil)
         apophisDeath.drawScreenStorm(deathStormWorld, deathStormPlayer, deathStormCam, 512, 256, f)
         apophisDeath.drawSkipHint(eDeath, deathStormCam, 512, 256, nil, nil, f, false, u >= 0.25 and u < 0.88)
+        apophisDeath.drawPostDeathAshCleft(deathPostWorld.boss5PostDeathStorm, f)
         M.drawShadowMapSilhouettes(eDeath, 0.88, 0.30, 1.0)
         vg.push()
         barks.drawAnimatedBossHead("BOSS_5", 80, 80, 20, f * 0.05, false, spCol)

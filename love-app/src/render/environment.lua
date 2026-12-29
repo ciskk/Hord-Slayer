@@ -153,7 +153,9 @@ function environment.transitionTo(newTheme, duration, cam, tFrame)
   currentTheme = resolved
   transitionProgress = 0.0
   transitionDuration = math_max(30, duration or 150)
-  lastEnvFrame = tFrame or 0
+  if tFrame ~= nil then
+    lastEnvFrame = tFrame
+  end
   if resolved == "ABYSS" then
     environment.clearBloodSplats()
   elseif cam then

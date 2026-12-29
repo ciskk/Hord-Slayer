@@ -8280,11 +8280,17 @@ local function drawWorldScene()
 
   -- Stage A: Ground Terrain, Craters & High-Quality Cast Silhouette Shadows
   environment.render(cam, tFrame, playerMod.player, world and world.currentBoss or nil)
-  if world and (world.waitingForBossChest or world.chestModal) and not qa.isActive() then
-    local regionIdx = ((world.bossesDefeated or 1) % #waves.HORDE_REGIONS) + 1
-    local nextBiome = waves.HORDE_REGIONS[regionIdx]
-    if nextBiome and nextBiome ~= world.arenaTheme then
-      environment.prewarmThemeStep(nextBiome, cam, 1, 2)
+  if world and not qa.isActive() then
+    local b5 = world.currentBoss
+    if b5 and not b5.dead and b5.bossId == 5 and b5.actionState == "DEATH_COLLAPSE"
+      and not b5.deathArenaSwapped and world.arenaTheme == "SANDWORM" then
+      environment.prewarmThemeStep("ASHLANDS", cam, 2, 3)
+    elseif world.waitingForBossChest or world.chestModal then
+      local regionIdx = ((world.bossesDefeated or 1) % #waves.HORDE_REGIONS) + 1
+      local nextBiome = waves.HORDE_REGIONS[regionIdx]
+      if nextBiome and nextBiome ~= world.arenaTheme then
+        environment.prewarmThemeStep(nextBiome, cam, 1, 2)
+      end
     end
   end
 
@@ -8306,6 +8312,9 @@ local function drawWorldScene()
   -- Stage B: Lit World Scene (2.5D Y-Sorted Structures, Horde, Hero & Bosses)
   if world then
     bloodAltarRenderer.draw(world, p, tFrame, fonts)
+    if world.boss5PostDeathStorm and world.boss5PostDeathStorm.x then
+      require("src.render.bosses.apophisDeath").drawPostDeathAshCleft(world.boss5PostDeathStorm, tFrame)
+    end
     pickupsRenderer.drawPropsDropsChests(world, tFrame, cam)
     hazardsRenderer.drawGroundHazards(world, tFrame, cam)
   end

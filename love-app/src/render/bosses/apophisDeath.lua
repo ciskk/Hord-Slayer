@@ -425,9 +425,10 @@ local function drawImpactTroughAndFossil(segs, dp, m, fc, detail)
 end
 
 -- Smoldering volcanic ash cleft left at the skull anchor (Acts 3-4, clean stage for Boss Chest)
-local function drawAshCleft(ax, ay, dp, fc, detail)
+local function drawAshCleft(ax, ay, dp, fc, detail, alphaMul)
   if dp <= 0.52 then return end
-  local inA = smoothstep(clamp01((dp - 0.52) / 0.16))
+  local inA = smoothstep(clamp01((dp - 0.52) / 0.16)) * (alphaMul or 1.0)
+  if inA <= 0.01 then return end
   local cool = (dp > 0.86) and lerp(1.0, 0.38, smoothstep(clamp01((dp - 0.86) / 0.14))) or 1.0
   local pulse = 0.84 + 0.16 * sin(fc * 0.09)
   local ellSegs = detail and 18 or 12
@@ -496,6 +497,19 @@ function M.drawWorldBack(e, segs, dp, m, fc)
   drawGroundSandTongues(segs, dp, fc, detail)
   drawImpactTroughAndFossil(segs, dp, m, fc, detail)
   drawAshCleft(anchorX, anchorY, dp, fc, detail)
+end
+
+-- Continuous cooling volcanic ash cleft drawn beneath the Boss Chest during post-death wind fade
+function M.drawPostDeathAshCleft(postStorm, fc)
+  if not postStorm or not postStorm.x or not postStorm.y then return end
+  local fade = clamp01((postStorm.timer or 0) / max(1, postStorm.maxTimer or 36))
+  if fade <= 0.01 then return end
+  local detail = not graphicsQuality.isPerformance()
+  vg.push()
+  drawAshCleft(postStorm.x, postStorm.y, 1.0, fc or 0, detail, fade)
+  vg.setFillGradient(nil)
+  vg.setLineDash(nil)
+  vg.pop()
 end
 
 -- Act 1: luminous reflux fissure arcs running tail->throat + 12 flying chitin/crystal chips
