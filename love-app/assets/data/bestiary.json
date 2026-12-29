@@ -414,7 +414,7 @@
     "category": "BOSS",
     "threat": 5,
     "color": "#8e44ad",
-    "hp": 28000,
+    "hp": 30000,
     "damage": 49,
     "speedValue": 1.85,
     "bossId": 1

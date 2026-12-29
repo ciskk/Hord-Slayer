@@ -1518,7 +1518,7 @@ local function runBoss1ReworkUnitTest()
     kw.enemyBullets = {}
     kw.bossTelegraphs = {}
     kp.x, kp.y, kp.iFrames, kp.bossIFrames = 500, 0, 999, 999
-    local md1 = { x = 0, y = 0, radius = 38, hp = 28000, maxHp = 28000, dmg = 49, speed = b1Mod.CONFIG.speed, facing = 1 }
+    local md1 = { x = 0, y = 0, radius = 38, hp = 30000, maxHp = 30000, dmg = 49, speed = b1Mod.CONFIG.speed, facing = 1 }
     b1Mod.init(md1, kw)
     md1.actionState = "WINDUP"; md1.currentSkill = "MIST_DASH"; md1.actionTimer = 32; md1.mistWindupDuration = 32; md1.aimAngle = 0
     b1Mod.update(kw, kp, md1, 1.0, combat, bossHazards, nil, cam0)
@@ -1550,7 +1550,7 @@ local function runBoss1ReworkUnitTest()
     -- MIST_DASH Fase 2: pausa pivô (mistState=PIVOT, facing sincronizado, skid curto) -> 2o dash (26f) -> MIST_BRAKE com 2a onda
     kw.enemyBullets = {}
     kw.bossTelegraphs = {}
-    local md2 = { x = 0, y = 0, radius = 38, hp = 12000, maxHp = 28000, dmg = 49, speed = b1Mod.CONFIG.speed * 1.28, facing = 1 }
+    local md2 = { x = 0, y = 0, radius = 38, hp = 12000, maxHp = 30000, dmg = 49, speed = b1Mod.CONFIG.speed * 1.28, facing = 1 }
     b1Mod.init(md2, kw)
     md2.hasEnraged = true; md2.isEnraged = true; md2.cinematicCompletedPhase = 2
     md2.actionState = "WINDUP"; md2.currentSkill = "MIST_DASH"; md2.actionTimer = 1; md2.mistWindupDuration = 22; md2.aimAngle = 0
@@ -1562,7 +1562,7 @@ local function runBoss1ReworkUnitTest()
     -- Move player behind boss so pause pivots facing to -1
     kp.x, kp.y = md2.x - 240, md2.y
     -- Actually re-test fresh pause transition with player behind boss
-    local md2b = { x = 100, y = 0, radius = 38, hp = 12000, maxHp = 28000, dmg = 49, speed = b1Mod.CONFIG.speed * 1.28, facing = 1 }
+    local md2b = { x = 100, y = 0, radius = 38, hp = 12000, maxHp = 30000, dmg = 49, speed = b1Mod.CONFIG.speed * 1.28, facing = 1 }
     b1Mod.init(md2b, kw)
     md2b.hasEnraged = true; md2b.isEnraged = true; md2b.cinematicCompletedPhase = 2
     md2b.actionState = "MIST_DASH"; md2b.mistState = "DASHING"; md2b.mistAngle = 0; md2b.mistDashesLeft = 2
@@ -1595,7 +1595,7 @@ local function runBoss1ReworkUnitTest()
     local mockAudio = { play = function(name) sfxCalls[name] = (sfxCalls[name] or 0) + 1 end }
     local mockCam = { triggerShake = function() shakeCalls = shakeCalls + 1 end }
     local mockCombat = { addHitParticles = function() partCalls = partCalls + 1 end }
-    local mdFeel = { x = 0, y = 0, radius = 38, hp = 12000, maxHp = 28000, dmg = 49, speed = b1Mod.CONFIG.speed * 1.28, facing = 1 }
+    local mdFeel = { x = 0, y = 0, radius = 38, hp = 12000, maxHp = 30000, dmg = 49, speed = b1Mod.CONFIG.speed * 1.28, facing = 1 }
     b1Mod.init(mdFeel, kw)
     mdFeel.hasEnraged = true; mdFeel.isEnraged = true; mdFeel.cinematicCompletedPhase = 2
     mdFeel.actionState = "WINDUP"; mdFeel.currentSkill = "MIST_DASH"; mdFeel.actionTimer = 1; mdFeel.mistWindupDuration = 22; mdFeel.aimAngle = 0
@@ -1899,14 +1899,14 @@ local function runUnitAssertions()
     and (stressW.arenaTheme == "VAMPIRE")
     and (stressW.currentBoss ~= nil)
     and (stressW.currentBoss.bossId == 1)
-    and (stressW.currentBoss.maxHp == 28000)
+    and (stressW.currentBoss.maxHp == 30000)
     and (stressW.activeBark == nil)
     and (stressW.pendingBark ~= nil and stressW.pendingBark.eventType == "SPAWN")
     and (stressW.grid.totalItems == #stressW.enemies)
 
   -- 6. Phase 3 Unit Check: All 5 Bosses Instantiate + Sub-targets
   local bossInstOk = true
-  local expHp = { 28000, 108000, 165000, 340000, 46500 }
+  local expHp = { 30000, 108000, 165000, 340000, 46500 }
   for bId = 1, 5 do
     local bw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = true })
     playerMod.reset("KNIGHT")
@@ -2959,7 +2959,7 @@ local function runUnitAssertions()
     local vl = bossRegistry.getBossModule(1)
     assert(vl and type(vl.init) == "function" and type(vl.update) == "function" and type(vl.draw) == "function", "vampireLord module valid")
 
-    local b = { x = 0, y = 0, radius = 38, hp = 28000, maxHp = 28000, dmg = 49, facing = 1 }
+    local b = { x = 0, y = 0, radius = 38, hp = 30000, maxHp = 30000, dmg = 49, facing = 1 }
     vl.init(b, nil)
     assert(b.titleMaxTimer == 180 and b.hasTriggeredTitle == false and b.cleaveProgress == 0 and b.afterImages == b.afterimages, "FSM fields initialized")
 
@@ -3219,7 +3219,7 @@ local function runUnitAssertions()
         local mockCam = { triggerShake = function(v) if v and v > maxShake then maxShake = v end end }
         local w3 = { frameCount = 0, enemies = {}, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, particles = {}, damageTexts = {} }
         local p3 = { x = 220, y = 0, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 999, bossIFrames = 999 }
-        local b3 = { x = 100, y = -20, radius = 38, hp = 28000, maxHp = 28000, dmg = 49, facing = -1 }
+        local b3 = { x = 100, y = -20, radius = 38, hp = 30000, maxHp = 30000, dmg = 49, facing = -1 }
         vl.init(b3, w3)
         assert(b3.introDuration == 360 and b3.introTimer == 360 and b3.introParticleAcc == 0, "Boss 1 init must set 360f intro & introParticleAcc=0")
         for _, flag in ipairs({
@@ -10543,7 +10543,7 @@ function love.draw()
       hud.drawHpBar(q2x, 46, q2w, { hpGhost = 175 }, { hp = 125, maxHp = 200 }, "desktop", { t = 2.0 })
       hud.drawHpBar(q2x, 90, q2w, { hpGhost = 88 }, { hp = 46, maxHp = 200 }, "desktop", { t = 2.0 })
       hud.drawXpBar(q2x, 134, q2w, { xpQueuedPulseTimer = 0 }, { xp = 13, nextXp = 20 }, "desktop", { t = 2.0 })
-      hud.drawBossBar(q2x, 178, q2w, { bossHpGhost = 24000 }, { bossId = 1, title = "LORDE VAMPÍRICO", hp = 18000, maxHp = 28000 }, "desktop", { t = 2.0 })
+      hud.drawBossBar(q2x, 178, q2w, { bossHpGhost = 24000 }, { bossId = 1, title = "LORDE VAMPÍRICO", hp = 18000, maxHp = 30000 }, "desktop", { t = 2.0 })
       hud.drawBossBar(q2x, 222, q2w, { bossHpGhost = 68000 }, { bossId = 2, title = "MONÓLITO ABISSAL", hp = 47000, maxHp = 98000 }, "desktop", { t = 2.0 })
       hud.drawBossBar(q2x, 266, q2w, { bossHpGhost = 92000 }, { bossId = 3, title = "THANATOS (ENRAGED)", hp = 22400, maxHp = 140000, isEnraged = true }, "desktop", { t = 2.0 })
       hud.drawBossBar(q2x, 310, q2w, { bossHpGhost = 210000 }, { bossId = 4, title = "SOBERANO DO ABISMO (FLASH)", hp = 167000, maxHp = 309400 }, "desktop", { t = 2.0, forceHitFlash = 0.08 })

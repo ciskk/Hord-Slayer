@@ -8348,7 +8348,7 @@ function M.runUnitTest()
   local seenWaves = {}
   local expBossOrder = { 1, 5, 2, 3, 4 }
   local expBossThemes = { "VAMPIRE", "SANDWORM", "MONOLITH", "REAPER", "ABYSS" }
-  local expBossHps = { 28000, 46500, 108000, 165000, 340000 }
+  local expBossHps = { 30000, 46500, 108000, 165000, 340000 }
   local expBossTimes = { 65, 140, 220, 300, 385 }
   local expPostRegions = { "DESERT", "ASHLANDS", "HIGHLANDS", "SANCTUARY" }
   local encounterIdx = 0

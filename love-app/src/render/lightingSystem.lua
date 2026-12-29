@@ -1455,7 +1455,7 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
       assert(radb > 315 and intb > 0.88, "Boss 1 MIST_BRAKE burst light mismatch")
 
       local w1m = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
-      w1m.currentBoss = { bossId = 1, x = 20, y = 0, hp = 28000, maxHp = 28000, actionState = "MIST_DASH", mistState = "DASHING", mistAngle = 0 }
+      w1m.currentBoss = { bossId = 1, x = 20, y = 0, hp = 30000, maxHp = 30000, actionState = "MIST_DASH", mistState = "DASHING", mistAngle = 0 }
       environment.setThemeImmediate("VAMPIRE")
       lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
       assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for VAMPIRE MIST_DASH")
