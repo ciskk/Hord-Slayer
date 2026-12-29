@@ -3,7 +3,7 @@
 -- Translucent necrotic overlay over blurred arena+HUD, colossal 560px phantom mist backdrop,
 -- baked HTML5 SVG death skull w/ glowing golden eyes & levitation, clean thin-line eyebrow,
 -- ALL 81 verdicts (0..80), exact HTML5 cascade timings + cubic ease-out count-up (t >= 1.65s),
--- bestiary-backed dossier w/ cyan eye + gold Codex title, 5 icon metrics (2+2+full mobile),
+-- single-band killer dossier (animated preview + identity/lethal hit), 5 icon metrics (2+2+full mobile),
 -- Fallen Arsenal w/ 5-pt gold star + weapon icons + inner level pill, Record/Achievements cards,
 -- custom diagonal crimson Rebirth button w/ golden phoenix icon & pulsing glow.
 
@@ -69,7 +69,6 @@ local COL_CRIMSON   = { 255/255, 71/255, 87/255, 1.0 }
 local COL_BADGE_TXT = { 255/255, 118/255, 117/255, 1.0 }
 local COL_MUTED     = { 140/255, 148/255, 168/255, 1.0 }
 local COL_LABEL_DIM = { 99/255, 110/255, 114/255, 1.0 }
-local COL_TAC_TEXT  = { 200/255, 214/255, 229/255, 1.0 }
 local COL_CYAN      = { 0.0, 245/255, 212/255, 1.0 }
 local COL_ARS_LBL   = { 164/255, 176/255, 190/255, 1.0 }
 local COL_ARS_NAME  = { 203/255, 213/255, 225/255, 1.0 }
@@ -273,7 +272,6 @@ local function resolveKillerPresentation(k)
 
   local title = k.name or i18n.t("match.death.horde")
   local subtitle = nil
-  local tactic = nil
   local colorHex = k.color or (cat == "BOSS" and "#8e44ad" or (cat == "MINIBOSS" and "#e67e22" or "#ff4757"))
   local threatText = nil
   local catLabel = nil
@@ -288,9 +286,6 @@ local function resolveKillerPresentation(k)
     local subKey = "creatures." .. kid .. ".title"
     local sb = i18n.t(subKey)
     if sb and sb ~= subKey then subtitle = sb end
-    local tacKey = "creatures." .. kid .. ".tactics"
-    local tc = i18n.t(tacKey)
-    if tc and tc ~= tacKey then tactic = tc end
     if entry.color and entry.color ~= "" then colorHex = entry.color end
     local th = entry.threat or ((entry.category == "BOSS") and 5 or ((entry.category == "MINIBOSS") and 4 or 3))
     threatText = i18n.t("match.death.threat", { number = th })
@@ -316,49 +311,39 @@ local function resolveKillerPresentation(k)
       catLabel = i18n.t("match.death.abomination")
       threatText = i18n.t("match.death.threat", { number = 3 })
       colorHex = "#ff4757"
-      tactic = "Esquive dos mergulhos rasantes e dos fragmentos de sangue disparados em arco. Elimine as gárgulas rapidamente para não ser encurralado durante a fúria do Lorde."
       glyphKind = "BAT"
     elseif cat == "BOSS" then
       catLabel = i18n.t("match.death.boss")
       threatText = i18n.t("match.death.apocalypse")
       subtitle = i18n.t("match.death.sovereign")
-      tactic = i18n.t("match.death.tipBoss")
       glyphKind = "boss_crown"
     elseif cat == "MINIBOSS" then
       catLabel = i18n.t("match.death.mini")
       threatText = i18n.t("match.death.devastating")
       subtitle = i18n.t("match.death.terror")
-      tactic = i18n.t("match.death.tipMini")
       glyphKind = "MINIBOSS_SKULL"
     elseif cat == "PROJECTILE" then
       catLabel = i18n.t("match.death.projectile")
       threatText = i18n.t("match.death.ranged")
       subtitle = i18n.t("match.death.spawn")
-      tactic = i18n.t("match.death.tipProjectile")
       glyphKind = "PROJECTILE"
     elseif cat == "HAZARD" then
       catLabel = i18n.t("match.death.hazard")
       threatText = i18n.t("match.death.dot")
       subtitle = i18n.t("match.death.spawn")
-      tactic = i18n.t("match.death.tipHazard")
       glyphKind = "HAZARD"
     else
       catLabel = i18n.t("match.death.abomination")
       threatText = i18n.t("match.death.swarm")
       subtitle = i18n.t("match.death.spawn")
-      tactic = i18n.t("match.death.tipHorde")
       glyphKind = "skull"
     end
-  end
-
-  if not tactic or tactic == "" then
-    tactic = i18n.t("match.death.tipHorde")
   end
 
   local rawAtk = tostring(k.attackSource or "MELEE")
   local atkLabel = (rawAtk:upper() == "MELEE") and i18n.t("match.death.melee") or rawAtk:upper()
 
-  return title, subtitle, tactic, catLabel, threatText, glyphKind, colorHex, atkLabel
+  return title, subtitle, catLabel, threatText, glyphKind, colorHex, atkLabel
 end
 
 function M.draw(world, player, playerMod, viewW, viewH, onRebirth)
@@ -390,19 +375,17 @@ function M.draw(world, player, playerMod, viewW, viewH, onRebirth)
   local vBlockH = vLineCount * vLineH
 
   local k = world.killerInfo or { id = "ZOMBIE", name = "A Horda do Abismo", category = "HORDE", attackSource = "MELEE", damage = 32, pctHp = 40 }
-  local killerTitle, killerSub, tacticTxt, catLabel, threatText, glyphKind, killerColorHex, atkLabel = resolveKillerPresentation(k)
+  local killerTitle, killerSub, catLabel, threatText, glyphKind, killerColorHex, atkLabel = resolveKillerPresentation(k)
   local kR, kG, kB = hexToRgb(killerColorHex, 231/255, 76/255, 60/255)
 
-  -- Two-band Dossier Card measurements:
-  -- Band 1: Animated killer preview square (left) + crisp identity metadata (right, even on mobile)
-  -- Band 2: Full-width Codex Tactic box (large legible advice text, zero truncation)
+  -- Single-band Dossier Card measurements:
+  -- Animated killer preview square (left) + crisp identity metadata / fatal hit / lethal damage (right)
   local pedSz = isNarrow and 76 or (isMobile and 84 or 104)
   local dosPadX = isMobile and 14 or 20
-  local dosPadY = isMobile and 12 or 14
+  local dosPadY = isMobile and 14 or 16
   local idGapX = isMobile and 12 or 18
   local idColX = boxX + dosPadX + pedSz + idGapX
   local idColW = max(120, boxX + boxW - dosPadX - idColX)
-  local bandGap = isMobile and 10 or 12
 
   local fBadge = theme.font("cinzel", isMobile and 9.5 or 10, 800)
   local fThr = theme.font("outfit", isMobile and 10 or 11, 700)
@@ -431,17 +414,7 @@ function M.draw(world, player, playerMod, viewW, viewH, onRebirth)
   end
   local idBlockH = badgeH + 6 + 14 + kNameH + kSubH + 3 + metaRowH
   local band1H = max(pedSz, idBlockH)
-
-  -- Full-width Codex advice box (NEVER shrinks font during auto-fit!)
-  local tacW = boxW - dosPadX * 2
-  local tacFont = theme.font("outfit", isMobile and 13.5 or 15, 400)
-  local tacLineH = floor(tacFont:getHeight() * 1.22 + 0.5)
-  local _, tacLines = tacFont:getWrap(tacticTxt, max(100, tacW - 28))
-  local tacLineCount = max(1, #tacLines)
-  local tacHeaderH = isMobile and 27 or 29
-  local tacPadBot = isMobile and 8 or 10
-  local tacBoxH = tacHeaderH + tacLineCount * tacLineH + tacPadBot
-  local dosH = dosPadY * 2 + band1H + bandGap + tacBoxH
+  local dosH = dosPadY * 2 + band1H
 
   local metricsH = isMobile and (50 * 2 + 6 + 40) or 58
   local hasWeapons = (eq.weapons and #eq.weapons > 0)
@@ -492,7 +465,6 @@ function M.draw(world, player, playerMod, viewW, viewH, onRebirth)
   local drawSkullSz = skullSz
   local drawGap = gap
   local drawDosPadY = dosPadY
-  local drawBandGap = bandGap
   local drawDosH = dosH
   if rawTotal > availH then
     local deficit = rawTotal - availH
@@ -508,20 +480,14 @@ function M.draw(world, player, playerMod, viewW, viewH, onRebirth)
       drawSkullSz = floor(skullSz - skullCut)
       deficit = deficit - skullCut
     end
-    -- 3. Trim dossier vertical padding & band gap (NEVER shrink tacFont or tacBoxH!)
+    -- 3. Trim dossier vertical padding
     if deficit > 0 then
       local minPadY = isMobile and 8 or 9
       local padCut = min(deficit, max(0, (dosPadY - minPadY) * 2))
       drawDosPadY = dosPadY - padCut * 0.5
       deficit = deficit - padCut
     end
-    if deficit > 0 then
-      local minBg = 8
-      local bgCut = min(deficit, max(0, bandGap - minBg))
-      drawBandGap = bandGap - bgCut
-      deficit = deficit - bgCut
-    end
-    -- 4. Step down verdict title font modestly if still overflowing (e.g. BOSS_3 399-char tactic + honors)
+    -- 4. Step down verdict title font modestly if still overflowing
     if deficit > 0 then
       local minVF = isMobile and 15 or 23
       while deficit > 0 and vFontSz > minVF do
@@ -535,7 +501,7 @@ function M.draw(world, player, playerMod, viewW, viewH, onRebirth)
         deficit = deficit - max(0, prevBH - vBlockH)
       end
     end
-    drawDosH = drawDosPadY * 2 + band1H + drawBandGap + tacBoxH
+    drawDosH = drawDosPadY * 2 + band1H
   end
 
   local totalFitted = (drawSkullSz + skullGap) + eyebrowH + 4 + vBlockH + drawGap + drawDosH + drawGap + metricsH
@@ -686,22 +652,6 @@ function M.draw(world, player, playerMod, viewW, viewH, onRebirth)
       mx = mx + fMeta:getWidth("DANO LETAL ")
       lg.setFont(fDmg); lg.setColor(COL_CRIMSON[1], COL_CRIMSON[2], COL_CRIMSON[3], dA)
       lg.print(dmgStr, mx, rowY)
-    end
-
-    -- Band 2: Full-width Codex Tactic Box (large crisp text, zero truncation)
-    local tacX = boxX + dosPadX
-    local tacY = dY + drawDosPadY + band1H + drawBandGap
-    lg.setColor(0, 0, 0, 0.48 * dA)
-    lg.rectangle("fill", tacX, tacY, tacW, tacBoxH, 0, 6)
-    lg.setColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], dA)
-    lg.rectangle("fill", tacX, tacY, 3.0, tacBoxH)
-    icons.drawUi("eye", tacX + 18, tacY + tacHeaderH * 0.52, isMobile and 15 or 17, COL_CYAN[1], COL_CYAN[2], COL_CYAN[3], dA)
-    local fTacTitle = theme.font("cinzel", isMobile and 10.5 or 11.5, 800)
-    theme.drawTrackedText(modalWidgets.upperPt(i18n.t("match.results.tactic")), tacX + 32, tacY + (tacHeaderH - fTacTitle:getHeight()) * 0.52, tacW - 42, fTacTitle, { COL_WARM_GOLD[1], COL_WARM_GOLD[2], COL_WARM_GOLD[3], dA }, "left", 1.1)
-    lg.setFont(tacFont)
-    lg.setColor(224/255, 234/255, 245/255, 0.98 * dA)
-    for li = 1, tacLineCount do
-      lg.print(tacLines[li], tacX + 14, tacY + tacHeaderH + (li - 1) * tacLineH)
     end
   end
   curY = curY + drawDosH + drawGap
