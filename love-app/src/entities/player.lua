@@ -148,6 +148,8 @@ local player = {
   projectiles = 1,
   destinyPacts = {},
   staffCastTimer = 0,
+  hammerAttackTimer = 0,
+  hammerAttackMax = 32,
   swordAttackTimer = 0,
   swordAttackMax = 22,
   swordComboHand = 0,
@@ -662,6 +664,8 @@ function M.reset(heroKey, opts)
   player.tempShield = 0
   player.tempShieldTimer = 0
   player.staffCastTimer = 0
+  player.hammerAttackTimer = 0
+  player.hammerAttackMax = 32
   player.swordAttackTimer = 0
   player.swordAttackMax = 22
   player.swordComboHand = 0
@@ -1366,6 +1370,8 @@ function M.triggerSandboxAttack(cam, inputState, audioMod, bullets, cursorOpts)
       life = 22,
       maxLife = 22
     }
+    player.hammerAttackMax = 32
+    player.hammerAttackTimer = 32
     groundCracks.addGroundCrater(cx, cy, aimAng, evolved and 70 or 54, 1, evolved, player.damage)
     safePlaySfx(audioMod, "hammer_slam")
     if cam and cam.triggerShake then cam.triggerShake(4) end
@@ -1460,6 +1466,7 @@ function M.update(dt60, tFrame, inputState, cam, audioMod, bullets, acidPuddles,
     player.skillCd = sandboxZeroCd and 0 or math_max(0, player.skillCd - dt60)
   end
   if player.staffCastTimer > 0 then player.staffCastTimer = math_max(0, player.staffCastTimer - dt60) end
+  if (player.hammerAttackTimer or 0) > 0 then player.hammerAttackTimer = math_max(0, player.hammerAttackTimer - dt60) end
   if (player.swordAttackTimer or 0) > 0 then player.swordAttackTimer = math_max(0, player.swordAttackTimer - dt60) end
   if player.potionThrowTimer > 0 then player.potionThrowTimer = math_max(0, player.potionThrowTimer - dt60) end
   if player.alchemistSkillTimer > 0 then player.alchemistSkillTimer = math_max(0, player.alchemistSkillTimer - dt60) end

@@ -155,6 +155,9 @@ local function fireHammer(world, player, w, aimAng, audioMod, cam, combat, onDea
     life = 22,
     maxLife = 22,
   }
+  local swingDur = max(18, min(32, floor((w.cooldown or 48) * 0.78)))
+  player.hammerAttackMax = swingDur
+  player.hammerAttackTimer = swingDur
   groundCracks.addGroundCrater(cx, cy, aimAng, fissureReach, cnt, evolved, player.damage)
   if audioMod and audioMod.play then audioMod.play("hammer_slam") end
   if cam and cam.triggerShake then cam.triggerShake(evolved and 7 or 4.5) end

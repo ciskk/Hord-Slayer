@@ -66,6 +66,9 @@ local EXTRA_QA_SCENARIOS = {
   "v1_modal_pause_settings_desktop",
   "v1_home_settings_desktop",
   "v1_home_settings_mobile",
+  "v1_altar_roland_attack",
+  "v1_altar_roland_power",
+  "v1_altar_roland_mobile",
   "v1_altar_kragdor_attack",
   "v1_altar_kragdor_draw",
   "v1_altar_kragdor_power",
@@ -617,6 +620,49 @@ function qa.setupParityScene(scene, deps)
     charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
     charSelectScreen.setPoseMode("idle", { noAudio = true, silent = true })
     charSelectScreen.setDeterministicStageTime(1.2, 0)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_roland_attack" then
+    progression.resetInMemory()
+    progression.recordRunProgress({ bossDefeated = 1 }, nil)
+    for _ = 1, 5 do progression.recordCreatureKill("ZOMBIE") end
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(1250)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("combat", { noAudio = true, silent = true, frame = 27 })
+    charSelectScreen.setDeterministicStageTime(1.2, 27)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_roland_power" then
+    progression.resetInMemory()
+    progression.recordRunProgress({ bossDefeated = 1 }, nil)
+    for _ = 1, 5 do progression.recordCreatureKill("ZOMBIE") end
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(1250)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("skill", { noAudio = true, silent = true, frame = 12 })
+    charSelectScreen.setDeterministicStageTime(1.2, 12)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_roland_mobile" then
+    progression.resetInMemory()
+    progression.recordRunProgress({ bossDefeated = 1 }, nil)
+    for _ = 1, 5 do progression.recordCreatureKill("ZOMBIE") end
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(1250)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("KNIGHT", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("combat", { noAudio = true, silent = true, frame = 27 })
+    charSelectScreen.setDeterministicStageTime(1.2, 27)
+    charSelectScreen.setMobileSheetState("peek")
     deps.setUiScreen("CHAR_SELECT")
     return true
 

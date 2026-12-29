@@ -367,6 +367,12 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   local recentPotionProg = nil
   local isThrowingFromBullet = false
 
+  if not isIntro and not deadOrDying and (player.hammerAttackTimer or 0) > 0 then
+    local hMax = math_max(1, player.hammerAttackMax or 32)
+    hammerProgress = math_max(0, math_min(1, 1 - (player.hammerAttackTimer / hMax)))
+    isHammerAttacking = true
+  end
+
   if not isIntro and not deadOrDying and bullets then
     for i = 1, #bullets do
       local b = bullets[i]

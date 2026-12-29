@@ -7,6 +7,7 @@ local math_sin = math.sin
 local math_cos = math.cos
 local math_abs = math.abs
 local math_sqrt = math.sqrt
+local math_atan2 = math.atan2
 local math_min = math.min
 local math_max = math.max
 local math_pi = math.pi
@@ -49,6 +50,12 @@ local HOLSTER_Y = -5.5
 local HOLSTER_ANGLE = -0.58
 local HOLSTER_SCALE = 0.92
 local SMEAR_STEPS = 12
+local ARM_L1 = 4.8
+local ARM_L2 = 4.6
+local ARM_MAX_REACH = ARM_L1 + ARM_L2 - 0.08
+local ARM_MIN_REACH = math_abs(ARM_L1 - ARM_L2) + 0.35
+local LIGHT_X = 0.28
+local LIGHT_Y = -0.96
 
 -- Preallocated scratch buffers (zero per-frame allocations).
 local smearOuterX = {}
@@ -61,6 +68,7 @@ local smearQuadPts = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
 local atkOut = {}
 local smearSample = {}
 local armSegPts = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
+local armColsScratch = {}
 
 local function localToWorld(tx, ty, rot, sc, lx, ly)
   local c = math_cos(rot)
@@ -82,195 +90,416 @@ local function hammerLocalToWorld(gripX, gripY, hAngle, hScale, lx, ly)
   return localToWorld(gripX, gripY, hAngle, hScale, lx, ly - GRIP_MID_Y)
 end
 
--- Analytic 2-bone IK solver returning elbow position (ex, ey).
-local function solveElbow(sx, sy, hx, hy, l1, l2, bendSign)
+local function lerp(a, b, t)
+  return a + (b - a) * t
+end
+
+local function smooth(t)
+  return 0.5 - 0.5 * math_cos(t * math_pi)
+end
+
+local function clamp(v, lo, hi)
+  if v < lo then return lo elseif v > hi then return hi else return v end
+end
+
+local HOLSTER_GRIP_X, HOLSTER_GRIP_Y = localToWorld(HOLSTER_X, HOLSTER_Y, HOLSTER_ANGLE, HOLSTER_SCALE, 0, GRIP_MID_Y)
+
+-- Analytic 2-bone IK solver with pole target and explicit hand clamping.
+-- Returns: elbowX, elbowY, clampedHandX, clampedHandY, forearmUx, forearmUy
+local function solveArmIK(sx, sy, hx, hy, l1, l2, poleX, poleY)
   local dx = hx - sx
   local dy = hy - sy
-  local dSq = dx * dx + dy * dy
-  local maxReach = l1 + l2 - 0.1
-  local minReach = math_abs(l1 - l2) + 0.1
-  local d = math_sqrt(dSq)
-  if d < 1e-4 then
-    return sx + l1 * 0.5, sy + l1 * 0.5
+  local dRaw = math_sqrt(dx * dx + dy * dy)
+  local maxReach = l1 + l2 - 0.08
+  local minReach = math_abs(l1 - l2) + 0.35
+
+  local ux, uy
+  if dRaw < 1e-4 then
+    local pdx = (poleX or sx) - sx
+    local pdy = (poleY or (sy + 1)) - sy
+    local pLen = math_sqrt(pdx * pdx + pdy * pdy)
+    if pLen > 1e-4 then
+      ux, uy = pdx / pLen, pdy / pLen
+    else
+      ux, uy = 0, 1
+    end
+  else
+    ux = dx / dRaw
+    uy = dy / dRaw
   end
-  if d > maxReach then d = maxReach end
-  if d < minReach then d = minReach end
-  local ux = dx / math_sqrt(dSq)
-  local uy = dy / math_sqrt(dSq)
+
+  local d = dRaw
+  local chx, chy = hx, hy
+  if d > maxReach then
+    d = maxReach
+    chx = sx + ux * d
+    chy = sy + uy * d
+  elseif d < minReach then
+    d = minReach
+    chx = sx + ux * d
+    chy = sy + uy * d
+  end
+
   local a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
   local hSq = l1 * l1 - a * a
   local h = hSq > 0 and math_sqrt(hSq) or 0
-  return sx + ux * a - uy * h * bendSign, sy + uy * a + ux * h * bendSign
+
+  local e1x = sx + ux * a - uy * h
+  local e1y = sy + uy * a + ux * h
+  local e2x = sx + ux * a + uy * h
+  local e2y = sy + uy * a - ux * h
+
+  local ex, ey
+  if poleX and poleY then
+    local d1 = (e1x - poleX) * (e1x - poleX) + (e1y - poleY) * (e1y - poleY)
+    local d2 = (e2x - poleX) * (e2x - poleX) + (e2y - poleY) * (e2y - poleY)
+    if d1 <= d2 then ex, ey = e1x, e1y else ex, ey = e2x, e2y end
+  else
+    ex, ey = e1x, e1y
+  end
+
+  local fx = chx - ex
+  local fy = chy - ey
+  local fLen = math_sqrt(fx * fx + fy * fy)
+  local ux2, uy2
+  if fLen > 1e-4 then
+    ux2, uy2 = fx / fLen, fy / fLen
+  else
+    ux2, uy2 = ux, uy
+  end
+
+  return ex, ey, chx, chy, ux2, uy2
 end
 
-local function drawArmSegment(x0, y0, x1, y1, w0, w1, fillCol, lightCol, darkCol, hiCol)
+M.solveArmIK = solveArmIK
+
+local function segLitNormal(x0, y0, x1, y1)
   local dx = x1 - x0
   local dy = y1 - y0
   local len = math_sqrt(dx * dx + dy * dy)
-  if len < 0.25 then return end
-  local nx = -dy / len
-  local ny = dx / len
+  if len < 0.25 then return 0, 0, 0, 0, 0 end
+  local ux, uy = dx / len, dy / len
+  local nx, ny = -uy, ux
+  if (nx * LIGHT_X + ny * LIGHT_Y) < 0 then
+    nx, ny = -nx, -ny
+  end
+  return ux, uy, nx, ny, len
+end
 
-  -- Dark armor silhouette backing
-  armSegPts[1][1], armSegPts[1][2] = x0 + nx * (w0 + 0.45), y0 + ny * (w0 + 0.45)
-  armSegPts[2][1], armSegPts[2][2] = x1 + nx * (w1 + 0.45), y1 + ny * (w1 + 0.45)
-  armSegPts[3][1], armSegPts[3][2] = x1 - nx * (w1 + 0.45), y1 - ny * (w1 + 0.45)
-  armSegPts[4][1], armSegPts[4][2] = x0 - nx * (w0 + 0.45), y0 - ny * (w0 + 0.45)
-  vg.setFillColor(darkCol)
-  vg.fillPolygon(armSegPts)
-
-  -- Main steel plate
+local function fillOrientedSeg(x0, y0, x1, y1, w0, w1, nx, ny)
   armSegPts[1][1], armSegPts[1][2] = x0 + nx * w0, y0 + ny * w0
   armSegPts[2][1], armSegPts[2][2] = x1 + nx * w1, y1 + ny * w1
   armSegPts[3][1], armSegPts[3][2] = x1 - nx * w1, y1 - ny * w1
   armSegPts[4][1], armSegPts[4][2] = x0 - nx * w0, y0 - ny * w0
-  vg.setFillColor(fillCol)
   vg.fillPolygon(armSegPts)
+end
 
-  -- Lit upper bevel strip
+local function drawArmSegment(x0, y0, x1, y1, w0, w1, fillCol, lightCol, darkCol, hiCol)
+  local _, _, nx, ny, len = segLitNormal(x0, y0, x1, y1)
+  if len < 0.25 then return end
+
+  -- 1. Dark armor silhouette backing
+  vg.setFillColor(darkCol)
+  fillOrientedSeg(x0, y0, x1, y1, w0 + 0.42, w1 + 0.42, nx, ny)
+
+  -- 2. Main steel plate
+  vg.setFillColor(fillCol)
+  fillOrientedSeg(x0, y0, x1, y1, w0, w1, nx, ny)
+
+  -- 3. Fixed-light bevel strip facing (LIGHT_X, LIGHT_Y)
   armSegPts[1][1], armSegPts[1][2] = x0 + nx * w0, y0 + ny * w0
   armSegPts[2][1], armSegPts[2][2] = x1 + nx * w1, y1 + ny * w1
-  armSegPts[3][1], armSegPts[3][2] = x1 + nx * (w1 * 0.1), y1 + ny * (w1 * 0.1)
-  armSegPts[4][1], armSegPts[4][2] = x0 + nx * (w0 * 0.1), y0 + ny * (w0 * 0.1)
+  armSegPts[3][1], armSegPts[3][2] = x1 + nx * (w1 * 0.12), y1 + ny * (w1 * 0.12)
+  armSegPts[4][1], armSegPts[4][2] = x0 + nx * (w0 * 0.12), y0 + ny * (w0 * 0.12)
   vg.setFillColor(lightCol)
   vg.fillPolygon(armSegPts)
 
+  -- 4. Subtle cylindrical shadow opposite the global light direction
+  armSegPts[1][1], armSegPts[1][2] = x0 - nx * (w0 * 0.58), y0 - ny * (w0 * 0.58)
+  armSegPts[2][1], armSegPts[2][2] = x1 - nx * (w1 * 0.58), y1 - ny * (w1 * 0.58)
+  armSegPts[3][1], armSegPts[3][2] = x1 - nx * w1, y1 - ny * w1
+  armSegPts[4][1], armSegPts[4][2] = x0 - nx * w0, y0 - ny * w0
+  vg.push()
+  vg.mulAlpha(0.35)
+  vg.setFillColor(darkCol)
+  vg.fillPolygon(armSegPts)
+  vg.pop()
+
+  -- 5. Specular highlight line on lit facet
   if hiCol then
     vg.setStrokeColor(hiCol)
-    vg.setLineWidth(0.55)
+    vg.setLineWidth(0.5)
     vg.beginPath()
-    vg.moveTo(x0 + nx * (w0 * 0.62), y0 + ny * (w0 * 0.62))
-    vg.lineTo(x1 + nx * (w1 * 0.62), y1 + ny * (w1 * 0.62))
+    vg.moveTo(x0 + nx * (w0 * 0.58), y0 + ny * (w0 * 0.58))
+    vg.lineTo(x1 + nx * (w1 * 0.58), y1 + ny * (w1 * 0.58))
     vg.stroke()
   end
 end
 
-local function drawArmoredArm(sx, sy, hx, hy, isFront, steelDark, steelMid, steelLight, steelHighlight, goldTrim, goldLight, isDetailed)
-  local bendSign = isFront and 1 or -1
-  local ex, ey = solveElbow(sx, sy, hx, hy, 6.2, 6.2, bendSign)
+local function drawArmoredUpperArm(sx, sy, ex, ey, isFront, cols)
+  local rSh = isFront and 2.05 or 1.80
+  local rEl = isFront and 1.75 or 1.55
+  vg.setFillColor(cols.steelDark)
+  vg.fillCircle(sx, sy, rSh, 10)
+  vg.setFillColor(isFront and cols.steelMid or cols.steelDark)
+  vg.fillCircle(sx, sy, rSh - 0.40, 10)
+
   if isFront then
-    drawArmSegment(sx, sy, ex, ey, 2.2, 1.9, steelMid, steelLight, steelDark, steelHighlight)
-    drawArmSegment(ex, ey, hx, hy, 1.9, 1.75, steelMid, steelLight, steelDark, steelHighlight)
+    drawArmSegment(sx, sy, ex, ey, 2.05, 1.75, cols.steelMid, cols.steelLight, cols.steelDark, cols.steelHighlight)
   else
-    drawArmSegment(sx, sy, ex, ey, 2.0, 1.75, steelDark, steelMid, steelDark, nil)
-    drawArmSegment(ex, ey, hx, hy, 1.75, 1.6, steelDark, steelMid, steelDark, nil)
+    drawArmSegment(sx, sy, ex, ey, 1.85, 1.60, cols.steelDark, cols.steelMid, cols.steelDark, nil)
   end
 
-  -- Elbow couter
-  vg.setFillColor(steelDark)
-  vg.fillCircle(ex, ey, isFront and 2.15 or 1.85, 10)
-  vg.setFillColor(isFront and goldTrim or "#8f7136")
-  vg.fillCircle(ex, ey, isFront and 1.35 or 1.1, 10)
+  vg.setFillColor(cols.steelDark)
+  vg.fillCircle(ex, ey, rEl, 10)
+  vg.setFillColor(isFront and cols.steelMid or cols.steelDark)
+  vg.fillCircle(ex, ey, rEl - 0.35, 10)
+end
+
+local function drawArmoredForearm(ex, ey, hx, hy, isFront, cols, isDetailed)
+  local ux, uy, nx, ny, len = segLitNormal(ex, ey, hx, hy)
   if isFront then
-    vg.setFillColor(goldLight)
-    vg.fillRect(ex - 0.5, ey - 0.5, 0.9, 0.9)
+    drawArmSegment(ex, ey, hx, hy, 1.75, 1.62, cols.steelMid, cols.steelLight, cols.steelDark, cols.steelHighlight)
+  else
+    drawArmSegment(ex, ey, hx, hy, 1.60, 1.48, cols.steelDark, cols.steelMid, cols.steelDark, nil)
+  end
+
+  -- Wrist cuff band (72%..88% of forearm) aligned to segment normal
+  if len > 0.8 then
+    local wx0, wy0 = ex + ux * (len * 0.72), ey + uy * (len * 0.72)
+    local wx1, wy1 = ex + ux * (len * 0.88), ey + uy * (len * 0.88)
+    local cw0 = isFront and 1.86 or 1.68
+    local cw1 = isFront and 1.78 or 1.62
+    vg.setFillColor(isFront and cols.goldTrim or "#8f7136")
+    fillOrientedSeg(wx0, wy0, wx1, wy1, cw0, cw1, nx, ny)
+    if isFront then
+      armSegPts[1][1], armSegPts[1][2] = wx0 + nx * cw0, wy0 + ny * cw0
+      armSegPts[2][1], armSegPts[2][2] = wx1 + nx * cw1, wy1 + ny * cw1
+      armSegPts[3][1], armSegPts[3][2] = wx1 + nx * (cw1 * 0.25), wy1 + ny * (cw1 * 0.25)
+      armSegPts[4][1], armSegPts[4][2] = wx0 + nx * (cw0 * 0.25), wy0 + ny * (cw0 * 0.25)
+      vg.setFillColor(cols.goldLight)
+      vg.fillPolygon(armSegPts)
+    end
+  end
+
+  -- Refined gothic elbow couter
+  vg.setFillColor(cols.steelDark)
+  vg.fillCircle(ex, ey, isFront and 1.75 or 1.50, 10)
+  vg.setFillColor(isFront and cols.steelLight or cols.steelMid)
+  vg.fillCircle(ex, ey, isFront and 1.25 or 1.05, 10)
+  vg.setFillColor(isFront and cols.goldTrim or "#8f7136")
+  vg.fillCircle(ex, ey, isFront and 0.68 or 0.55, 8)
+  if isFront then
+    vg.setFillColor(cols.goldLight)
+    vg.fillCircle(ex + LIGHT_X * 0.45, ey + LIGHT_Y * 0.45, 0.30, 6)
     if isDetailed then
-      mat.skinLine({ { ex - 1.1, ey - 1.1 }, { ex + 1.1, ey + 1.1 } }, steelDark, 0.35)
+      vg.setStrokeColor(cols.steelDark)
+      vg.setLineWidth(0.32)
+      vg.beginPath()
+      vg.moveTo(ex - 0.9, ey - 0.9)
+      vg.lineTo(ex + 0.9, ey + 0.9)
+      vg.stroke()
     end
   end
 end
 
--- Gauntlet drawn directly inside hammer local coordinates so hands stay 100% locked onto leather wraps.
-local function drawHammerGauntlet(gripY, steelDark, steelLight, goldTrim, goldLight, isFront, isDetailed)
-  local w = isFront and 7.2 or 6.6
-  local h = 4.2
-  local x0 = -w * 0.5
-  local y0 = gripY - h * 0.5
-  vg.setFillColor(steelDark)
-  vg.fillRect(x0, y0, w, h)
-  vg.setFillColor(isFront and steelLight or "#7c8d9e")
-  vg.fillRect(x0 + 0.45, y0 + 0.4, w - 0.9, 1.85)
-  vg.setFillColor(goldTrim)
-  vg.fillRect(x0, y0 + h - 0.95, w, 0.95)
-  vg.setFillColor(goldLight)
-  vg.fillRect(x0 + 0.4, y0 + h - 0.95, w - 0.8, 0.4)
-  vg.setStrokeColor(steelDark)
-  vg.setLineWidth(0.55)
-  vg.beginPath()
-  vg.moveTo(-1.15, y0 + 0.35); vg.lineTo(-1.15, y0 + h - 1.0)
-  vg.moveTo(1.15, y0 + 0.35); vg.lineTo(1.15, y0 + h - 1.0)
-  vg.stroke()
-  if isDetailed and isFront then
-    vg.setFillColor("#ffffff")
-    vg.fillRect(x0 + 0.7, y0 + 0.55, 1.2, 0.55)
+-- Wrist-oriented armored gauntlet aligned along forearm direction (ux, uy).
+-- Local -X faces the forearm/wrist cuff; local +X faces fingers/knuckles.
+local function drawArmoredGauntlet(hx, hy, ux, uy, isFront, cols, isDetailed, gripMode)
+  local isGrip = (gripMode == nil or gripMode == "grip")
+  local len, hw
+  if isGrip then
+    len = isFront and 4.3 or 3.9
+    hw = isFront and 2.35 or 2.10
+  else
+    len = isFront and 3.8 or 3.4
+    hw = isFront and 1.95 or 1.75
   end
+  local x0 = -len * 0.45
+  local cuffW = 1.05
+  local litSign = ((-uy) * LIGHT_X + ux * LIGHT_Y >= 0) and 1 or -1
+
+  vg.push()
+  vg.translate(hx, hy)
+  vg.rotate(math_atan2(uy, ux))
+
+  -- Dark armor silhouette backing
+  vg.setFillColor(cols.steelDark)
+  vg.fillRect(x0, -hw, len, hw * 2)
+
+  -- Backplate steel body
+  local bodyX = x0 + cuffW
+  local bodyW = len - cuffW - 0.35
+  local innerHW = hw - 0.35
+  vg.setFillColor(isFront and cols.steelMid or "#5e7082")
+  vg.fillRect(bodyX, -innerHW, bodyW, innerHW * 2)
+
+  -- Lit upper facet facing global light
+  vg.setFillColor(isFront and cols.steelLight or "#8ea0b0")
+  if litSign > 0 then
+    vg.fillRect(bodyX, 0.15, bodyW, innerHW - 0.15)
+  else
+    vg.fillRect(bodyX, -innerHW, bodyW, innerHW - 0.15)
+  end
+
+  -- Chamfered gold wrist cuff on -X (connected directly to the forearm!)
+  vg.setFillColor(isFront and cols.goldTrim or "#8f7136")
+  vg.fillRect(x0, -hw, cuffW, hw * 2)
+  vg.setFillColor(isFront and cols.goldLight or "#b59654")
+  if litSign > 0 then
+    vg.fillRect(x0, hw - 0.55, cuffW, 0.55)
+  else
+    vg.fillRect(x0, -hw, cuffW, 0.55)
+  end
+
+  -- Finger plate dividers
+  local d1 = -innerHW * 0.34
+  local d2 = innerHW * 0.34
+  vg.setStrokeColor(cols.steelDark)
+  vg.setLineWidth(0.45)
+  vg.beginPath()
+  vg.moveTo(bodyX + 0.15, d1); vg.lineTo(x0 + len - 0.2, d1)
+  vg.moveTo(bodyX + 0.15, d2); vg.lineTo(x0 + len - 0.2, d2)
+  vg.stroke()
+
+  if isDetailed and isFront then
+    local ky = litSign > 0 and (innerHW - 0.65) or (-innerHW + 0.20)
+    vg.setFillColor("#ffffff")
+    vg.fillRect(x0 + len - 1.15, ky, 0.65, 0.45)
+  end
+
+  vg.pop()
+end
+
+local function drawArmoredArm(sx, sy, hx, hy, poleX, poleY, isFront, cols, isDetailed, deferGauntlet, gripMode)
+  local ex, ey, chx, chy, ux2, uy2 = solveArmIK(sx, sy, hx, hy, ARM_L1, ARM_L2, poleX, poleY)
+  drawArmoredUpperArm(sx, sy, ex, ey, isFront, cols)
+  drawArmoredForearm(ex, ey, chx, chy, isFront, cols, isDetailed)
+  if not deferGauntlet then
+    drawArmoredGauntlet(chx, chy, ux2, uy2, isFront, cols, isDetailed, gripMode or "grip")
+  end
+  return chx, chy, ux2, uy2, ex, ey
 end
 
 local function evalHammerAttack(p, tFrame, out)
-  p = math_max(0, math_min(1, p or 0))
+  p = clamp(p or 0, 0, 1)
   out = out or atkOut
-  local hScale = 1.0
-  local gripX, gripY, hAngle
-  local bodyTilt, bodyShiftX, bodyShiftY, stanceSpread
-  local runeGlow, smearIntensity, impactFlash, handAttach = 1.0, 0, 0, 1.0
 
-  if p < 0.30 then
-    -- Phase 1: Anticipation / Windup
-    local tW = p / 0.30
-    local eW = 1 - (1 - tW) ^ 2.4
-    gripX = 3.5 + (2.0 - 3.5) * eW
-    gripY = 1.5 + (-9.5 - 1.5) * eW
-    hAngle = -0.68 + (-1.02 - (-0.68)) * eW
-    bodyTilt = -0.11 * eW
-    bodyShiftX = -1.5 * eW
-    bodyShiftY = -1.4 * eW
-    stanceSpread = 0.5 * eW
-    runeGlow = 0.8 + eW * 1.1
-  elseif p < 0.48 then
-    -- Phase 2: Explosive Downswing
-    local tS = (p - 0.30) / 0.18
-    local eS = tS ^ 1.85
-    local arc = math_sin(tS * math_pi)
-    gripX = 2.0 + 6.2 * eS + 3.4 * arc
-    gripY = -9.5 + 11.3 * eS - 2.6 * arc
-    hAngle = -1.02 + 2.80 * eS
-    bodyTilt = -0.11 + (0.16 - (-0.11)) * eS
-    bodyShiftX = -1.5 + (2.2 - (-1.5)) * eS
-    bodyShiftY = -1.4 + (1.8 - (-1.4)) * eS
-    stanceSpread = 0.5 + 0.5 * eS
+  local gripX, gripY, hAngle, hScale
+  local bodyTilt, bodyShiftX, bodyShiftY, stanceSpread
+  local rsxLocal, fsxLocal
+  local frontAttach, rearAttach
+  local runeGlow, smearIntensity, impactFlash = 1.0, 0, 0
+
+  if p < 0.14 then
+    -- Beat 1: Continuous Draw from Dorsal Holster
+    -- Front hand reaches upper grip first & pulls shaft clear while rear hand rises to catch lower grip.
+    local u = p / 0.14
+    local e = smooth(u)
+    local uLift = clamp((u - 0.38) / 0.62, 0, 1)
+    local eLift = smooth(uLift)
+    gripX = lerp(HOLSTER_GRIP_X, 1.3, eLift)
+    gripY = lerp(HOLSTER_GRIP_Y, -1.2, eLift)
+    hAngle = lerp(HOLSTER_ANGLE, -0.34, eLift)
+    hScale = lerp(HOLSTER_SCALE, 0.98, eLift)
+    frontAttach = smooth(clamp(u / 0.45, 0, 1))
+    rearAttach = smooth(clamp((u - 0.38) / 0.62, 0, 1))
+    bodyShiftX = lerp(0, -0.6, e)
+    bodyShiftY = lerp(0, -0.5, e)
+    bodyTilt = lerp(0, -0.05, e)
+    stanceSpread = lerp(0, 0.3, e)
+    rsxLocal = lerp(-8.6, -5.0, e)
+    fsxLocal = lerp(8.4, 7.6, e)
+    runeGlow = 0.70 + 0.35 * e
+  elseif p < 0.34 then
+    -- Beat 2: High Overhead Windup (open power posture, clear of helmet visor)
+    local u = (p - 0.14) / 0.20
+    local e = 1 - (1 - u) ^ 2.1
+    gripX = lerp(1.3, 0.8, e)
+    gripY = lerp(-1.2, -6.2, e)
+    hAngle = lerp(-0.34, -0.58, e)
+    hScale = lerp(0.98, 1.0, e)
+    frontAttach, rearAttach = 1.0, 1.0
+    bodyShiftX = lerp(-0.6, -1.2, e)
+    bodyShiftY = lerp(-0.5, -1.2, e)
+    bodyTilt = lerp(-0.05, -0.11, e)
+    stanceSpread = lerp(0.3, 0.6, e)
+    rsxLocal = lerp(-5.0, -4.5, e)
+    fsxLocal = lerp(7.6, 6.8, e)
+    runeGlow = 1.05 + 0.85 * e
+  elseif p < 0.50 then
+    -- Beat 3: Explosive Downswing (wide forward arc into full lever extension)
+    local u = (p - 0.34) / 0.16
+    local e = u ^ 1.75
+    local eLead = 1 - (1 - u) ^ 1.45
+    local arc = math_sin(u * math_pi)
+    gripX = lerp(0.8, 11.0, e) + 2.2 * arc
+    gripY = lerp(-6.2, 3.0, e) - 1.6 * arc
+    hAngle = lerp(-0.58, 1.69, e)
+    hScale = 1.0
+    frontAttach, rearAttach = 1.0, 1.0
+    bodyShiftX = lerp(-1.2, 3.2, eLead)
+    bodyShiftY = lerp(-1.2, 2.0, e)
+    bodyTilt = lerp(-0.11, 0.20, e)
+    stanceSpread = lerp(0.6, 1.2, e)
+    rsxLocal = lerp(-4.5, -4.2, eLead)
+    fsxLocal = lerp(6.8, 6.2, eLead)
     runeGlow = 2.0
-    smearIntensity = math_min(1.0, arc * 0.9 + tS * 0.55)
-  elseif p < 0.70 then
-    -- Phase 3: Heavy Ground Impact & Hitstop Hold
-    local tH = (p - 0.48) / 0.22
-    local vib = (tH < 0.45) and ((1 - tH / 0.45) * 0.85) or 0
-    gripX = 8.2 + math_sin(tFrame * 2.9) * vib
-    gripY = 1.8 + math_cos(tFrame * 3.3) * vib
-    hAngle = 1.78 + 0.03 * (1 - tH)
-    bodyTilt = 0.16 - 0.04 * tH
-    bodyShiftX = 2.2 - 0.4 * tH
-    bodyShiftY = 1.8 - 0.5 * tH
-    stanceSpread = 1.0
-    runeGlow = 1.9 - tH * 0.7
-    impactFlash = (tH < 0.45) and (1 - tH / 0.45) or 0
-    smearIntensity = (tH < 0.12) and ((1 - tH / 0.12) * 0.42) or 0
+    smearIntensity = math_min(1.0, arc * 0.9 + u * 0.55)
+  elseif p < 0.68 then
+    -- Beat 4: Heavy Ground Impact & Hitstop Hold (extended lever arms, striking face at soleY ~= 16)
+    local u = (p - 0.50) / 0.18
+    local vib = (u < 0.45) and ((1 - u / 0.45) * 0.45) or 0
+    gripX = lerp(11.0, 10.6, u) + math_sin(tFrame * 2.9) * vib
+    gripY = lerp(3.0, 2.9, u) + math_cos(tFrame * 3.3) * (vib * 0.6)
+    hAngle = lerp(1.69, 1.66, u)
+    hScale = 1.0
+    frontAttach, rearAttach = 1.0, 1.0
+    bodyShiftX = lerp(3.2, 2.9, u)
+    bodyShiftY = lerp(2.0, 1.6, u)
+    bodyTilt = lerp(0.20, 0.16, u)
+    stanceSpread = lerp(1.2, 1.05, u)
+    rsxLocal = lerp(-4.2, -4.3, u)
+    fsxLocal = lerp(6.2, 6.4, u)
+    runeGlow = 1.9 - u * 0.7
+    impactFlash = (u < 0.45) and (1 - u / 0.45) or 0
+    smearIntensity = (u < 0.14) and ((1 - u / 0.14) * 0.42) or 0
+  elseif p < 0.88 then
+    -- Beat 5a: Weighty Lift & Re-holster into Dorsal Scabbard
+    local u = (p - 0.68) / 0.20
+    local e = smooth(u)
+    local liftArc = math_sin(u * math_pi)
+    gripX = lerp(10.6, HOLSTER_GRIP_X, e) + 1.6 * liftArc
+    gripY = lerp(2.9, HOLSTER_GRIP_Y, e) - 5.2 * liftArc
+    hAngle = lerp(1.66, HOLSTER_ANGLE, e)
+    hScale = lerp(1.0, HOLSTER_SCALE, e)
+    frontAttach = 1.0
+    rearAttach = 1.0 - smooth(clamp((u - 0.42) / 0.40, 0, 1))
+    bodyShiftX = lerp(2.9, 0.3, e)
+    bodyShiftY = lerp(1.6, 0.2, e)
+    bodyTilt = lerp(0.16, 0.02, e)
+    stanceSpread = lerp(1.05, 0.2, e)
+    local eRet = smooth(clamp((u - 0.38) / 0.62, 0, 1))
+    rsxLocal = lerp(-4.3, -7.8, eRet)
+    fsxLocal = lerp(6.4, 8.0, e)
+    runeGlow = 1.2 - 0.45 * e
   else
-    -- Phase 4: Weighty Recovery into Dorsal Holster
-    local tR = (p - 0.70) / 0.30
-    local eR = 0.5 - 0.5 * math_cos(tR * math_pi)
-    local hx0, hy0 = localToWorld(HOLSTER_X, HOLSTER_Y, HOLSTER_ANGLE, HOLSTER_SCALE, 0, GRIP_MID_Y)
-    if tR < 0.75 then
-      local tLift = tR / 0.75
-      local eLift = 0.5 - 0.5 * math_cos(tLift * math_pi)
-      gripX = 8.2 + (3.0 - 8.2) * eLift
-      gripY = 1.8 + (4.9 - 1.8) * eLift - 7.5 * math_sin(tLift * math_pi)
-      hAngle = 1.78 + (-0.58 - 1.78) * eLift
-      handAttach = 1.0
-      hScale = 1.0
-    else
-      local tSet = (tR - 0.75) / 0.25
-      local eSet = 0.5 - 0.5 * math_cos(tSet * math_pi)
-      gripX = 3.0 + (hx0 - 3.0) * eSet
-      gripY = 4.9 + (hy0 - 4.9) * eSet
-      hAngle = HOLSTER_ANGLE
-      hScale = 1.0 + (HOLSTER_SCALE - 1.0) * eSet
-      handAttach = 1.0 - eSet
-    end
-    bodyTilt = 0.12 * (1 - eR)
-    bodyShiftX = 1.8 * (1 - eR)
-    bodyShiftY = 1.3 * (1 - eR)
-    stanceSpread = 1.0 * (1 - eR)
-    runeGlow = 1.2 - 0.55 * eR
+    -- Beat 5b: Clean Detach & Glide Back to Idle (hammer seated at exact holster)
+    local u = (p - 0.88) / 0.12
+    local e = smooth(u)
+    gripX = HOLSTER_GRIP_X
+    gripY = HOLSTER_GRIP_Y
+    hAngle = HOLSTER_ANGLE
+    hScale = HOLSTER_SCALE
+    frontAttach = 1.0 - e
+    rearAttach = 0.0
+    bodyShiftX = lerp(0.3, 0, e)
+    bodyShiftY = lerp(0.2, 0, e)
+    bodyTilt = lerp(0.02, 0, e)
+    stanceSpread = lerp(0.2, 0, e)
+    rsxLocal = lerp(-7.8, -8.6, e)
+    fsxLocal = lerp(8.0, 8.4, e)
+    runeGlow = 0.75 - 0.10 * e
   end
 
   out.gripX = gripX
@@ -281,18 +510,25 @@ local function evalHammerAttack(p, tFrame, out)
   out.bodyShiftX = bodyShiftX
   out.bodyShiftY = bodyShiftY
   out.stanceSpread = stanceSpread
+  out.rsxLocal = rsxLocal
+  out.fsxLocal = fsxLocal
+  out.frontAttach = frontAttach
+  out.rearAttach = rearAttach
+  out.handAttach = math_max(frontAttach, rearAttach)
+  out.hammerInBack = (p < 0.055) or (p >= 0.85)
   out.runeGlow = runeGlow
   out.smearIntensity = smearIntensity
   out.impactFlash = impactFlash
-  out.handAttach = handAttach
   return out
 end
 
+M.evalHammerAttack = evalHammerAttack
+
 local function drawHammerSmear(p, bob, smearIntensity, isEvolved, tFrame)
   if smearIntensity <= 0.02 then return end
-  local pEnd = math_min(p, 0.48)
-  local span = (p <= 0.48) and 0.105 or math_max(0.04, 0.105 - (p - 0.48) * 1.8)
-  local pStart = math_max(0.30, pEnd - span)
+  local pEnd = math_min(p, 0.50)
+  local span = (p <= 0.50) and 0.115 or math_max(0.04, 0.115 - (p - 0.50) * 1.8)
+  local pStart = math_max(0.34, pEnd - span)
   if pEnd <= pStart + 0.005 then return end
 
   for i = 0, SMEAR_STEPS do
@@ -558,11 +794,16 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
   mat.skinLine({ { -0.5, -14.4 }, { 0, spireTipY + 0.5 } }, steelHighlight, 0.4)
 end
 
-local function drawChargeGrip(cCol, evolved, bob, t, isDetailed)
+local function evalChargeHammerTransform(bob, t)
   local weight = math_sin(t * 0.38)
+  return 1.2 + weight * 0.35, 3.2 + bob, 0.95 + weight * 0.045
+end
+
+local function drawChargeGrip(cCol, evolved, bob, t, isDetailed)
+  local cgTx, cgTy, cgAng = evalChargeHammerTransform(bob, t)
   vg.push()
-  vg.translate(2 + weight * 0.35, 4 + bob)
-  vg.rotate(0.95 + weight * 0.045)
+  vg.translate(cgTx, cgTy)
+  vg.rotate(cgAng)
   vg.translate(0, -12.5)
   M.drawHammer(cCol, evolved, 1.5 + math_sin(t * 0.25) * 0.35, isDetailed)
   vg.setStrokeColor(1, 217/255, 129/255, 0.25)
@@ -580,16 +821,6 @@ local function drawChargeGrip(cCol, evolved, bob, t, isDetailed)
   local glint = ((t * 0.7) % 16) - 8
   vg.setStrokeColor(1, 250/255, 226/255, 0.8)
   vg.polyline({ { glint, -12.2 }, { glint + 1.4, -3.2 } })
-  for _, y in ipairs({ GRIP_UPPER_Y, GRIP_LOWER_Y }) do
-    vg.setFillColor("#354151"); vg.fillRect(-3.8, y - 2.1, 7.6, 4.2)
-    vg.setFillColor("#b6c4cd"); vg.fillRect(-3.3, y - 1.7, 6.6, 1.9)
-    vg.setFillColor("#edc776"); vg.fillRect(-3.8, y + 1.2, 7.6, 0.9)
-    vg.setStrokeColor("#526174"); vg.setLineWidth(0.55)
-    vg.beginPath()
-    vg.moveTo(-1, y - 1.8); vg.lineTo(-1, y + 0.9)
-    vg.moveTo(1, y - 1.8); vg.lineTo(1, y + 0.9)
-    vg.stroke()
-  end
   vg.pop()
 end
 
@@ -645,7 +876,16 @@ function M.draw(charDef, state, opts)
   local polishedSteel = mat.skinGradient(-9, -15 + bob, 24, 12, steelDark, steelMid, steelLight)
   local polishedGold = mat.skinGradient(-6, -15 + bob, 18, 12, goldDark, goldTrim, goldLight)
 
-  local atk = isHammerAttacking and evalHammerAttack(hammerProgress, tFrame, atkOut) or nil
+  local armCols = armColsScratch
+  armCols.steelDark = steelDark
+  armCols.steelMid = steelMid
+  armCols.steelLight = steelLight
+  armCols.steelHighlight = steelHighlight
+  armCols.goldTrim = goldTrim
+  armCols.goldLight = goldLight
+  armCols.goldDark = goldDark
+
+  local atk = (isHammerAttacking and not isDashing) and evalHammerAttack(hammerProgress, tFrame, atkOut) or nil
   local bodyTilt = atk and atk.bodyTilt or 0
   local bodyShiftX = atk and atk.bodyShiftX or 0
   local bodyShiftY = atk and atk.bodyShiftY or 0
@@ -660,6 +900,93 @@ function M.draw(charDef, state, opts)
     vg.translate(0, 2)
     vg.transform(1, 0, -0.13 * dashX, 0.96, 0, 0)
     bob = bob * 0.35
+  end
+
+  -- Unified dual-arm IK precomputation (zero allocations, shared by Idle, Walk, Charge & Attack)
+  local armSwing = (isMoving and not atk and not isDashing) and math_sin(walkCycle) or 0
+  local idleBreath = (not isMoving and not atk and not isDashing) and (math_sin(tFrame * 0.05) * 0.25) or 0
+  local rsx, rsy, fsx, fsy
+  local rearPauldronOffX, rearPauldronOffY = 0, 0
+  local frontPauldronOffX, frontPauldronOffY = 0, 0
+  if isDashing then
+    rsx, rsy = -7.6, -1.4 + bob
+    fsx, fsy = 8.8, -2.0 + bob
+    rearPauldronOffX, rearPauldronOffY = 1.0, 0.4
+  elseif atk then
+    rsx, rsy = torsoToWorld(bodyShiftX, bodyShiftY, bodyTilt, atk.rsxLocal, -2.2 + bob)
+    fsx, fsy = torsoToWorld(bodyShiftX, bodyShiftY, bodyTilt, atk.fsxLocal, -2.2 + bob)
+    rearPauldronOffX = clamp((atk.rsxLocal + 8.6) * 0.42, 0, 1.8)
+    frontPauldronOffX = atk.fsxLocal - 8.4
+  else
+    rsx, rsy = -8.6, -2.2 + bob
+    fsx, fsy = 8.4, -2.2 + bob
+  end
+
+  local rhx, rhy, rPoleX, rPoleY, rearArmInFront, rearGripMode
+  local fhx, fhy, fPoleX, fPoleY, frontGripMode
+  if isDashing then
+    local cgTx, cgTy, cgAng = evalChargeHammerTransform(bob, tFrame)
+    rhx, rhy = localToWorld(cgTx, cgTy, cgAng, 1.0, 0, GRIP_LOWER_Y - 12.5)
+    fhx, fhy = localToWorld(cgTx, cgTy, cgAng, 1.0, 0, GRIP_UPPER_Y - 12.5)
+    rPoleX, rPoleY = rsx - 4.0, rsy + 8.0
+    fPoleX, fPoleY = fsx + 4.0, fsy + 8.0
+    rearArmInFront = true
+    rearGripMode, frontGripMode = "grip", "grip"
+  elseif atk then
+    local rhG, ryG = hammerLocalToWorld(atk.gripX, atk.gripY + bob, atk.hAngle, atk.hScale, 0, GRIP_LOWER_Y)
+    local fhG, fyG = hammerLocalToWorld(atk.gripX, atk.gripY + bob, atk.hAngle, atk.hScale, 0, GRIP_UPPER_Y)
+    rhx = lerp(-8.4, rhG, atk.rearAttach)
+    rhy = lerp(5.8 + bob, ryG, atk.rearAttach)
+    fhx = lerp(8.6, fhG, atk.frontAttach)
+    fhy = lerp(6.0 + bob, fyG, atk.frontAttach)
+    rPoleX, rPoleY = rsx - 6.0, rsy + 8.0
+    local fdx, fdy = fhx - fsx, fhy - fsy
+    local fLen = math_sqrt(fdx * fdx + fdy * fdy)
+    local fux = (fLen > 1e-4) and (fdx / fLen) or 0
+    local fuy = (fLen > 1e-4) and (fdy / fLen) or 1
+    fPoleX, fPoleY = fsx + fuy * 8.0, fsy - fux * 8.0
+    rearArmInFront = (atk.rearAttach > 0.08)
+    rearGripMode = (atk.rearAttach > 0.5) and "grip" or "fist"
+    frontGripMode = (atk.frontAttach > 0.5) and "grip" or "fist"
+  else
+    rhx = -8.4 + armSwing * 1.8
+    rhy = 5.8 + bob - idleBreath - math_abs(armSwing) * 0.7
+    rPoleX, rPoleY = rsx - 8.0, rsy + 4.0
+    rearArmInFront = false
+    rearGripMode = "fist"
+    fhx = 8.6 - armSwing * 1.8
+    fhy = 6.0 + bob + idleBreath - math_abs(armSwing) * 0.7
+    fPoleX, fPoleY = fsx + 8.0, fsy + 4.0
+    frontGripMode = "fist"
+  end
+
+  local rex, rey, rchx, rchy, rux2, ruy2 = solveArmIK(rsx, rsy, rhx, rhy, ARM_L1, ARM_L2, rPoleX, rPoleY)
+  local fex, fey, fchx, fchy, fux2, fuy2 = solveArmIK(fsx, fsy, fhx, fhy, ARM_L1, ARM_L2, fPoleX, fPoleY)
+
+  local rearLiftRaw = ((rsy - rey) * 0.045) + ((rex - rsx + 2.4) * 0.025)
+  local rearPauldronLift = math_max(-0.24, math_min(0.24, rearLiftRaw))
+  local frontPauldronLift
+  if atk then
+    local p = clamp(hammerProgress, 0, 1)
+    local pauldronLift
+    if p < 0.34 then
+      pauldronLift = smooth(p / 0.34) * -0.24
+    elseif p < 0.50 then
+      pauldronLift = lerp(-0.24, 0.16, (p - 0.34) / 0.16)
+    elseif p < 0.68 then
+      pauldronLift = lerp(0.16, 0.12, (p - 0.50) / 0.18)
+    elseif p < 0.88 then
+      pauldronLift = lerp(0.12, 0.0, smooth((p - 0.68) / 0.20))
+    else
+      pauldronLift = 0
+    end
+    frontPauldronLift = bodyTilt * 0.35 + pauldronLift
+  elseif isDashing then
+    frontPauldronLift = 0.10
+  elseif isMoving then
+    frontPauldronLift = -armSwing * 0.07
+  else
+    frontPauldronLift = 0
   end
 
   -- 1. Double Velvet Cape
@@ -724,7 +1051,7 @@ function M.draw(charDef, state, opts)
     vg.pop()
   end
 
-  -- 2. Dorsal Holstered Hammer / Rear Attack Arm
+  -- 2. Dorsal Holstered Hammer & Rear Arm (when behind cuirass)
   if not isHammerAttacking and not isDashing then
     local holsterSway = isMoving and (legSwing * 0.012) or (math_sin(tFrame * 0.05) * 0.008)
     vg.push()
@@ -733,10 +1060,19 @@ function M.draw(charDef, state, opts)
     vg.scale(HOLSTER_SCALE, HOLSTER_SCALE)
     M.drawHammer(cCol, evolvedHammer, math_sin(tFrame * 0.1) * 0.25 + 0.65, isDetailed)
     vg.pop()
-  elseif atk and atk.handAttach > 0.05 then
-    local rsx, rsy = torsoToWorld(bodyShiftX, bodyShiftY, bodyTilt, -8.5, -2.5 + bob)
-    local rhx, rhy = hammerLocalToWorld(atk.gripX, atk.gripY + bob, atk.hAngle, atk.hScale, 0, GRIP_LOWER_Y)
-    drawArmoredArm(rsx, rsy, rhx, rhy, false, steelDark, steelMid, steelLight, steelHighlight, goldTrim, goldLight, isDetailed)
+  elseif atk and atk.hammerInBack then
+    vg.push()
+    vg.translate(atk.gripX, atk.gripY + bob)
+    vg.rotate(atk.hAngle)
+    vg.scale(atk.hScale, atk.hScale)
+    vg.translate(0, -GRIP_MID_Y)
+    M.drawHammer(cCol, evolvedHammer, atk.runeGlow, isDetailed)
+    vg.pop()
+  end
+  if not rearArmInFront then
+    drawArmoredUpperArm(rsx, rsy, rex, rey, false, armCols)
+    drawArmoredForearm(rex, rey, rchx, rchy, false, armCols, isDetailed)
+    drawArmoredGauntlet(rchx, rchy, rux2, ruy2, false, armCols, isDetailed, rearGripMode)
   end
 
   -- 3. Armored Legs, Greaves, Poleyns, Sabatons
@@ -870,10 +1206,24 @@ function M.draw(charDef, state, opts)
     mat.skinLine({ { -5, 8 + bob }, { -4, 8.2 + bob } }, "#806c52", 0.3)
     mat.skinLine({ { -4.8, 9 + bob }, { -3.9, 9.2 + bob } }, "#806c52", 0.3)
   end
+  if atk then
+    vg.pop()
+  end
 
-  -- 5. Rear Arm & Pauldron
-  vg.setFillColor(steelDark); vg.fillRect(-11, -3 + bob, 4, 8)
-  vg.setFillColor(steelMid); vg.fillRect(-10.5, -2 + bob, 3.5, 6)
+  -- 5. Rear Pauldron & Front-Crossing Rear Arm (UpperArm -> Pauldron -> Forearm)
+  if rearArmInFront then
+    drawArmoredUpperArm(rsx, rsy, rex, rey, false, armCols)
+  end
+  if atk then
+    vg.push()
+    vg.translate(bodyShiftX, 6 + bodyShiftY)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
+  vg.push()
+  vg.translate(-8.8 + rearPauldronOffX, -2.5 + bob + rearPauldronOffY)
+  vg.rotate(rearPauldronLift)
+  vg.translate(8.8, 2.5 - bob)
   vg.setFillGradient(polishedGold)
   vg.beginPath()
   vg.moveTo(-7, -6 + bob); vg.lineTo(-14, -3 + bob); vg.lineTo(-13, 2 + bob); vg.lineTo(-8, 0 + bob)
@@ -885,8 +1235,21 @@ function M.draw(charDef, state, opts)
     mat.skinLine({ { -12.9, -2.5 + bob }, { -12.3, 0.7 + bob }, { -9, 0.2 + bob } }, goldDark, 0.45)
     mat.skinLine({ { -12.5, -2.5 + bob }, { -11.9, 0.1 + bob }, { -9, -0.3 + bob } }, goldLight, 0.3)
   end
+  vg.pop()
+  if atk then
+    vg.pop()
+  end
+  if rearArmInFront then
+    drawArmoredForearm(rex, rey, rchx, rchy, false, armCols, isDetailed)
+  end
 
   -- 6. Greathelm
+  if atk then
+    vg.push()
+    vg.translate(bodyShiftX, 6 + bodyShiftY)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
   local function helmPath()
     vg.beginPath()
     vg.moveTo(-5.5, -6 + bob)
@@ -988,18 +1351,22 @@ function M.draw(charDef, state, opts)
     mat.skinLine({ { -4, -13 + bob }, { -5, -10 + bob }, { -3, -8 + bob } }, "#95a8b9", 0.4)
     mat.skinLine({ { -3.8, -12.7 + bob }, { -4.5, -10 + bob } }, "#182231", 0.35)
   end
-
-  -- 7. Front Pauldron
   if atk then
-    local pauldronLift = (hammerProgress < 0.30 and (hammerProgress / 0.30) * -0.22)
-      or (hammerProgress < 0.48 and (-0.22 + ((hammerProgress - 0.30) / 0.18) * 0.36))
-      or (hammerProgress < 0.70 and 0.14)
-      or (0.14 * (1 - (hammerProgress - 0.70) / 0.30))
-    vg.push()
-    vg.translate(8, -3 + bob)
-    vg.rotate(bodyTilt * 0.4 + pauldronLift)
-    vg.translate(-8, 3 - bob)
+    vg.pop()
   end
+
+  -- 7. Front Upper Arm & Articulated Front Pauldron (deltoid always tucked beneath pauldron)
+  drawArmoredUpperArm(fsx, fsy, fex, fey, true, armCols)
+  if atk then
+    vg.push()
+    vg.translate(bodyShiftX, 6 + bodyShiftY)
+    vg.rotate(bodyTilt)
+    vg.translate(0, -6)
+  end
+  vg.push()
+  vg.translate(8.5 + frontPauldronOffX, -2.8 + bob + frontPauldronOffY)
+  vg.rotate(frontPauldronLift)
+  vg.translate(-8.5, 2.8 - bob)
   vg.setFillGradient(polishedSteel)
   vg.fillPolygon({ { 5, -6 + bob }, { 13.5, -4 + bob }, { 11.5, 2.5 + bob }, { 4, 0 + bob } })
   vg.setFillGradient(mat.skinGradient(4.5, -6 + bob, 9, 3, steelMid, steelLight, steelHighlight))
@@ -1022,17 +1389,18 @@ function M.draw(charDef, state, opts)
     mat.skinSprig(7, 0.8 + bob, 3, -0.65, "#e5ddc4", true)
     mat.skinLine({ { 10, 1 + bob }, { 11, 1.3 + bob } }, "#e9edf0", 0.4)
   end
+  vg.pop()
   if atk then
-    vg.pop()
     vg.pop()
   end
 
-  -- 8. Arms & Hammer Grip
+  -- 8. Hammer, Forearm & Gauntlets (unified IK rig across Idle, Walk, Charge & Attack)
   if isDashing then
     drawConsecratedPlate(bob, tFrame)
-    mat.skinLine({ { -9, 0 + bob }, { -6, 5 + bob }, { 2, 7 + bob } }, steelDark, 4.5)
-    mat.skinLine({ { 9, 0 + bob }, { 7, 3 + bob }, { 4, 4 + bob } }, steelLight, 4)
     drawChargeGrip(cCol, evolvedHammer, bob, tFrame, isDetailed)
+    drawArmoredGauntlet(rchx, rchy, rux2, ruy2, false, armCols, isDetailed, "grip")
+    drawArmoredForearm(fex, fey, fchx, fchy, true, armCols, isDetailed)
+    drawArmoredGauntlet(fchx, fchy, fux2, fuy2, true, armCols, isDetailed, "grip")
   elseif atk then
     local p = math_max(0, math_min(1, hammerProgress))
     drawHammerSmear(p, bob, atk.smearIntensity, evolvedHammer, tFrame)
@@ -1042,54 +1410,24 @@ function M.draw(charDef, state, opts)
       drawGroundImpactBurst(ix, iy + 0.4, atk.impactFlash, evolvedHammer)
     end
 
-    vg.push()
-    vg.translate(atk.gripX, atk.gripY + bob)
-    vg.rotate(atk.hAngle)
-    vg.scale(atk.hScale, atk.hScale)
-    vg.translate(0, -GRIP_MID_Y)
-    M.drawHammer(cCol, evolvedHammer, atk.runeGlow, isDetailed)
-    if atk.handAttach > 0.05 then
-      drawHammerGauntlet(GRIP_LOWER_Y, steelDark, steelLight, goldTrim, goldLight, false, isDetailed)
-    end
-    vg.pop()
-
-    -- Front articulated IK arm (drawn beneath front gauntlet knuckles so hand wraps seamlessly around leather grip)
-    local fsx, fsy = torsoToWorld(bodyShiftX, bodyShiftY, bodyTilt, 8.5, -2.5 + bob)
-    local fhxGrip, fhyGrip = hammerLocalToWorld(atk.gripX, atk.gripY + bob, atk.hAngle, atk.hScale, 0, GRIP_UPPER_Y)
-    local idleHandX, idleHandY = 8.6, 4.8 + bob
-    local attach = atk.handAttach
-    local fhx = idleHandX + (fhxGrip - idleHandX) * attach
-    local fhy = idleHandY + (fhyGrip - idleHandY) * attach
-    if attach > 0.05 then
-      drawArmoredArm(fsx, fsy, fhx, fhy, true, steelDark, steelMid, steelLight, steelHighlight, goldTrim, goldLight, isDetailed)
+    if not atk.hammerInBack then
       vg.push()
       vg.translate(atk.gripX, atk.gripY + bob)
       vg.rotate(atk.hAngle)
       vg.scale(atk.hScale, atk.hScale)
       vg.translate(0, -GRIP_MID_Y)
-      drawHammerGauntlet(GRIP_UPPER_Y, steelDark, steelLight, goldTrim, goldLight, true, isDetailed)
+      M.drawHammer(cCol, evolvedHammer, atk.runeGlow, isDetailed)
       vg.pop()
-    else
-      vg.setFillColor(steelMid); vg.fillRect(6, -2 + bob, 4.5, 7.5)
-      vg.setFillColor(steelLight); vg.fillRect(7, -1.5 + bob, 1.8, 6.5)
-      vg.setFillColor(steelHighlight); vg.fillRect(7.5, -1.0 + bob, 0.7, 5.0)
-      vg.setFillColor(steelDark); vg.fillRect(6.5, 3 + bob, 4.5, 3.5)
-      vg.setFillColor(goldTrim); vg.fillRect(7.5, 4 + bob, 2.2, 2.0)
-      vg.setFillColor(goldLight); vg.fillRect(8.0, 4.2 + bob, 1.0, 1.0)
     end
+
+    if rearArmInFront then
+      drawArmoredGauntlet(rchx, rchy, rux2, ruy2, false, armCols, isDetailed, rearGripMode)
+    end
+    drawArmoredForearm(fex, fey, fchx, fchy, true, armCols, isDetailed)
+    drawArmoredGauntlet(fchx, fchy, fux2, fuy2, true, armCols, isDetailed, frontGripMode)
   else
-    vg.setFillColor(steelMid); vg.fillRect(6, -2 + bob, 4.5, 7.5)
-    vg.setFillColor(steelLight); vg.fillRect(7, -1.5 + bob, 1.8, 6.5)
-    vg.setFillColor(steelHighlight); vg.fillRect(7.5, -1.0 + bob, 0.7, 5.0)
-    vg.setFillColor(steelDark); vg.fillRect(6.5, 3 + bob, 4.5, 3.5)
-    vg.setFillColor(goldTrim); vg.fillRect(7.5, 4 + bob, 2.2, 2.0)
-    vg.setFillColor(goldLight); vg.fillRect(8.0, 4.2 + bob, 1.0, 1.0)
-    if isDetailed then
-      mat.skinLine({ { 6.7, 0.4 + bob }, { 9.9, 0.4 + bob } }, steelDark, 0.4)
-      mat.skinLine({ { 6.9, 0.8 + bob }, { 9.8, 0.8 + bob } }, steelLight, 0.3)
-      mat.skinLine({ { 9.3, 3.4 + bob }, { 9.3, 5.9 + bob } }, steelMid, 0.35)
-      mat.skinLine({ { 10.1, 3.4 + bob }, { 10.1, 5.9 + bob } }, steelMid, 0.35)
-    end
+    drawArmoredForearm(fex, fey, fchx, fchy, true, armCols, isDetailed)
+    drawArmoredGauntlet(fchx, fchy, fux2, fuy2, true, armCols, isDetailed, "fist")
   end
 
   if isDashing then

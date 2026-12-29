@@ -47,6 +47,7 @@ local HERO_FOOT_METRICS = {
 }
 
 local ATTACK_CYCLE_FRAMES = 74
+local KNIGHT_SWING_FRAMES = 52
 local MAX_SURGE_TIMER = 30
 local AXE_SPIN_DIRECTION = -1
 local AXE_BASE_SPIN_SPEED = 0.08
@@ -151,6 +152,7 @@ local previewAxeAngle = 0
 local previewSkillAge = 0
 local surgeTimer = 0
 local knightCrackData = nil
+local knightCrackScale = 0
 local temporaryAttackTimer = 0
 local barbarianThrowTimer = 0
 local BARBARIAN_THROW_FRAMES = 58
@@ -190,7 +192,7 @@ end
 
   -- Exact iconic preview frame defaults for instant pose visual clarity
 local ICONIC_COMBAT_FRAME = {
-  KNIGHT = 24,
+  KNIGHT = 27,
   MAGE = 26,
   ROGUE = 16,
   BARBARIAN = 18,
@@ -339,6 +341,7 @@ function M.reset(heroKey)
   barbarianPoseZoomTarget = 1.0
   snapBarbarianZoom = false
   knightCrackData = nil
+  knightCrackScale = 0
   targetParallaxX, targetParallaxY = 0, 0
   currentParallaxX, currentParallaxY = 0, 0
   heroTransition.cancel()
@@ -354,6 +357,7 @@ function M.setHero(heroKey, opts)
     previewAxeAngle = 0
     previewSkillAge = 0
     knightCrackData = nil
+    knightCrackScale = 0
     temporaryAttackTimer = 0
     barbarianThrowTimer = 0
     barbarianThrowOverrideP = nil
@@ -367,6 +371,7 @@ function M.setHero(heroKey, opts)
     previewAxeAngle = 0
     previewSkillAge = 0
     knightCrackData = nil
+    knightCrackScale = 0
     temporaryAttackTimer = 0
     barbarianThrowTimer = 0
     barbarianThrowOverrideP = nil
@@ -427,6 +432,7 @@ function M.setPose(mode, opts)
   if mode == "combat" then
     attackTimer = opts.frame or (ICONIC_COMBAT_FRAME[currentHeroKey] or 0)
     knightCrackData = nil
+    knightCrackScale = 0
     if currentHeroKey == "BARBARIAN" then
       barbarianThrowTimer = opts.frame and 0 or BARBARIAN_THROW_FRAMES
       barbarianThrowOverrideP = nil
@@ -478,6 +484,7 @@ function M.setDeterministicTime(timeSec, poseFrame)
     local berserk = (currentHeroKey == "BARBARIAN" and currentPose == "skill") and math_max(0, kragdorUlt.CFG.duration - previewSkillAge) or 0
     previewAxeAngle = AXE_SPIN_DIRECTION * poseFrame * getAxeSpinSpeed(berserk)
     knightCrackData = nil
+    knightCrackScale = 0
   end
 end
 
@@ -818,12 +825,12 @@ local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCach
   vg.scale(facing, 1)
 
   if heroKey == "KNIGHT" then
-    local slamFrame = 22
-    local impactProg = math_max(0, math_min(1, (t - slamFrame) / 28))
+    local slamFrame = 26
+    local impactProg = math_max(0, math_min(1, (t - slamFrame) / 30))
     if t < slamFrame then
       local windupT = t / slamFrame
       vg.push()
-      vg.translate(26 * scale, 16 * scale)
+      vg.translate(30.5 * scale, 16 * scale)
       vg.scale(1, 0.45)
       vg.setStrokeColor(241/255, 196/255, 15/255, windupT * 0.75)
       vg.setLineWidth(2.2)
@@ -833,14 +840,14 @@ local function drawHeroWeaponAttack(cx, cy, heroKey, facing, scale, t, crackCach
       local cd = crackCache or groundCracks.generateGroundCracks(0.15, 36 * scale, 2, false)
       local alpha = 1 - impactProg
       vg.push()
-      vg.translate(26 * scale, 16 * scale)
+      vg.translate(30.5 * scale, 16 * scale)
       vg.scale(1, 0.55)
       groundCracks.drawDetailedGroundCracks(cd, impactProg, alpha, 0.65)
       vg.pop()
       -- Subtle golden impact pulse around epicenter
       if alpha > 0.05 then
         vg.push()
-        vg.translate(26 * scale, 16 * scale)
+        vg.translate(30.5 * scale, 16 * scale)
         vg.scale(1, 0.45)
         vg.setStrokeColor(241/255, 196/255, 15/255, alpha * 0.8)
         vg.setLineWidth(2.2)
@@ -1025,7 +1032,7 @@ local function populateAndDrawHero(heroKey, x, y, facing, heroScale, pose, atkT,
   local breathBob = math_sin(t * 0.06) * 2.8 * (isCombat and 1.2 or 1.0)
   local berserk = (heroKey == "BARBARIAN" and isSkill) and math_max(1, kragdorUlt.CFG.duration - skillAge) or 0
   local isKnightSwing = (isCombat and heroKey == "KNIGHT")
-  local knightProg = isKnightSwing and math_max(0, math_min(1, atkT / 46)) or -1
+  local knightProg = isKnightSwing and math_max(0, math_min(1, atkT / KNIGHT_SWING_FRAMES)) or -1
 
   local hx = x
   local hy = y + breathBob + (offsetY or 0) * heroScale
@@ -1149,6 +1156,20 @@ function M.draw(x, y, w, h, opts)
     local baseScale = heroScale * (opts.cameraScale or 1.0)
     local fitScale = math_min((w * 0.47) / 52.5, (availStageH * 0.46) / 52.5)
     local targetZoom = math_min(1.0, math_max(0.42, fitScale / math_max(0.5, baseScale)))
+    if isOverrideDraw then
+      poseZoom = targetZoom
+    else
+      barbarianPoseZoomTarget = targetZoom
+      if snapBarbarianZoom then
+        barbarianPoseZoom = targetZoom
+        snapBarbarianZoom = false
+      end
+      poseZoom = barbarianPoseZoom
+    end
+  elseif activeHero == "KNIGHT" and effectivePose == "combat" then
+    local baseScale = heroScale * (opts.cameraScale or 1.0)
+    local fitScale = math_min((w * 0.48) / 48.5, (availStageH * 0.48) / 30.0)
+    local targetZoom = math_min(1.0, math_max(0.55, fitScale / math_max(0.5, baseScale)))
     if isOverrideDraw then
       poseZoom = targetZoom
     else
@@ -1354,14 +1375,20 @@ function M.draw(x, y, w, h, opts)
         }, charDef and charDef.color or nil)
         vg.pop()
       elseif effectivePose == "combat" then
-        if activeHero == "KNIGHT" and atkT >= 18 then
-          if not knightCrackData then
-            knightCrackData = groundCracks.generateGroundCracks(0.15, 36 * scaledHero, 2, false)
+        local crackCache = nil
+        if activeHero == "KNIGHT" and atkT >= 25 then
+          if not isOverrideDraw then
+            if not knightCrackData or math_abs(knightCrackScale - scaledHero) > 0.25 then
+              knightCrackData = groundCracks.generateGroundCracks(0.15, 36 * scaledHero, 2, false)
+              knightCrackScale = scaledHero
+            end
+            crackCache = knightCrackData
           end
-        elseif activeHero == "KNIGHT" then
+        elseif activeHero == "KNIGHT" and not isOverrideDraw then
           knightCrackData = nil
+          knightCrackScale = 0
         end
-        drawHeroWeaponAttack(drawX, drawY, activeHero, facing, scaledHero, atkT, (activeHero == "KNIGHT") and knightCrackData or nil)
+        drawHeroWeaponAttack(drawX, drawY, activeHero, facing, scaledHero, atkT, crackCache)
       end
     end
 
