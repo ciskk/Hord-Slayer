@@ -207,6 +207,7 @@ function M.init(e, _world)
   e.mistBrakeDuration = 20
   e.mistBrakeProgress = 0
   e.mistSpeedFrac = 0
+  e.mistBrakeBurstTimer = 0
 end
 
 local function spawnFlankPincerVolley(world, e, aim, dmg, count)
@@ -446,6 +447,7 @@ local function syncIntroEndPoseToChase(e, fc)
   e.mistPauseProgress = 0
   e.mistBrakeProgress = 0
   e.mistSpeedFrac = 0
+  e.mistBrakeBurstTimer = 0
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
@@ -456,6 +458,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if (e.cageCooldown or 0) > 0 then e.cageCooldown = max(0, e.cageCooldown - dt60) end
   if (e.summonFlashTimer or 0) > 0 then e.summonFlashTimer = max(0, e.summonFlashTimer - dt60) end
   if (e.wingBurstTimer or 0) > 0 then e.wingBurstTimer = max(0, e.wingBurstTimer - dt60) end
+  if (e.mistBrakeBurstTimer or 0) > 0 then e.mistBrakeBurstTimer = max(0, e.mistBrakeBurstTimer - dt60) end
   if (e.cleaveSlashTimer or 0) > 0 then
     e.cleaveSlashTimer = max(0, e.cleaveSlashTimer - dt60)
     e.cleaveProgress = max(0, e.cleaveSlashTimer / 22)
@@ -609,6 +612,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.mistPauseProgress = 0
     e.mistBrakeProgress = 0
     e.mistSpeedFrac = 0
+    e.mistBrakeBurstTimer = 0
     e.isTeleporting = false
     e.isWingPrepping = false
     e.isVulnerable = false
@@ -1037,6 +1041,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if audioMod and audioMod.play then audioMod.play("shoot") end
       e.mistSpeedFrac = 0
       e.mistBrakeProgress = 0
+      e.mistBrakeBurstTimer = 14
       e.actionState = "RECOVERY"
       e.recoveryTimer = e.isEnraged and 70 or 90
       e.isVulnerable = true

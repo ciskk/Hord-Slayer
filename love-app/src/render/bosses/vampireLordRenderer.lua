@@ -46,6 +46,13 @@ local function setRad(g, x0, y0, r0, x1, y1, r1)
   return g
 end
 
+-- Reusable anatomical opts tables (zero per-frame allocations)
+local OPTS_WING  = { dim = false, veinGlow = 0 }
+local OPTS_CAPE  = { dim = false, capeOpen = 1.0, hideOrbitBats = false }
+local OPTS_ARMOR = { dim = false, heartGlow = 1.0, heartPulse = 0, trimGlow = 0 }
+local OPTS_HEAD  = { dim = false, headTilt = 0, eyeLit = 1.0, eyeFlare = 0, fangDrop = 0, rubyFlare = 0 }
+local OPTS_ARMS  = { dim = false, spread = nil, reach = nil, liftY = nil, clawGlow = 0 }
+
 local G_CROWN_SPIKE_NORMAL = makeLinDesc(vg.compileStops({
   { 0.0, "#141416" },
   { 0.5, "#323438" },
@@ -1532,8 +1539,6 @@ function M.draw(e, frameCount, world)
     return
   end
 
-  vg.scale(e.facing or 1, 1)
-
   local pc = e.phaseCinematic
     or (world and world.phaseCinematic and world.phaseCinematic.boss == e and world.phaseCinematic or nil)
   local morph = pc and (pc.morphProgress or 0) or (e.transformationProgress or 0)
@@ -1543,10 +1548,101 @@ function M.draw(e, frameCount, world)
   local isChanneling = (st == "CHANNELING_SPIRAL")
   local bob = isVuln and 12 or (e.floatBob or 0)
 
+  local isMistWindup = (st == "WINDUP" and e.currentSkill == "MIST_DASH")
+  local isMistPivot  = (st == "MIST_DASH_PAUSE" or e.mistState == "PIVOT")
+  local isMistBrake  = (st == "MIST_BRAKE")
+  local useMistOpts  = isMistWindup or isMistPivot or isMistBrake
+  local wp = isMistWindup and ((e.mistWindupProgress ~= nil) and max(0, min(1, e.mistWindupProgress)) or max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.mistWindupDuration or 32)))) or 0
+  local pp = isMistPivot and ((e.mistPauseProgress ~= nil) and max(0, min(1, e.mistPauseProgress)) or max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.mistPauseDuration or 16)))) or 0
+  local bp = isMistBrake and ((e.mistBrakeProgress ~= nil) and max(0, min(1, e.mistBrakeProgress)) or max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.mistBrakeDuration or 20)))) or 0
+
+  -- World-local back transition FX (BEFORE facing scale)
+  if isMistWindup then
+    vampireMistDashRenderer.drawWindupMist(e, fc, wp, isEnraged)
+  elseif isMistPivot then
+    vampireMistDashRenderer.drawPivotFx(e, fc, pp, isEnraged)
+  elseif isMistBrake then
+    vampireMistDashRenderer.drawBrakeBackFx(e, fc, bp, isEnraged)
+  end
+
+  vg.push()
+  vg.scale(e.facing or 1, 1)
+
+  -- Transition body choreography variables (zero-pop continuity)
+  local capeOpen = 1.0
+  local wingOpts, capeOpts, armorOpts, headOpts, armsOpts = nil, nil, nil, nil, nil
+  local reform, snap = 1.0, 0.0
+  if useMistOpts then
+    OPTS_WING.dim = false; OPTS_WING.veinGlow = 0
+    OPTS_CAPE.dim = false; OPTS_CAPE.capeOpen = 1.0; OPTS_CAPE.hideOrbitBats = false
+    OPTS_ARMOR.dim = false; OPTS_ARMOR.heartGlow = 1.0; OPTS_ARMOR.heartPulse = 0; OPTS_ARMOR.trimGlow = 0
+    OPTS_HEAD.dim = false; OPTS_HEAD.headTilt = 0; OPTS_HEAD.eyeLit = 1.0; OPTS_HEAD.eyeFlare = 0; OPTS_HEAD.fangDrop = 0; OPTS_HEAD.rubyFlare = 0
+    OPTS_ARMS.dim = false; OPTS_ARMS.spread = nil; OPTS_ARMS.reach = nil; OPTS_ARMS.liftY = nil; OPTS_ARMS.clawGlow = 0
+
+    if isMistWindup then
+      capeOpen = 1 - 0.78 * wp
+      OPTS_WING.veinGlow = 0.35 + 0.65 * wp
+      OPTS_CAPE.capeOpen = capeOpen
+      OPTS_CAPE.hideOrbitBats = true
+      OPTS_ARMOR.heartPulse = 1.8 * wp
+      OPTS_ARMOR.trimGlow = 0.65 * wp
+      OPTS_HEAD.headTilt = 0.14 * wp
+      OPTS_HEAD.eyeFlare = 0.70 + 1.10 * wp
+      OPTS_HEAD.fangDrop = 2.0 * wp
+      OPTS_HEAD.rubyFlare = 0.80 * wp
+      OPTS_ARMS.spread = -0.45 * wp
+      OPTS_ARMS.reach = -8 * wp
+      OPTS_ARMS.liftY = 4 * wp
+      OPTS_ARMS.clawGlow = 0
+      vg.translate(-6 * wp, 0)
+      if wp > 0.85 then
+        local pre = (wp - 0.85) / 0.15
+        vg.scale(1.0 + 0.14 * pre, 1.0 - 0.06 * pre)
+        vg.mulAlpha(1.0 - 0.16 * pre)
+      end
+    elseif isMistPivot then
+      local sWave = sin(pp * PI)
+      capeOpen = 0.30 + 0.18 * sWave
+      OPTS_WING.veinGlow = 0.72
+      OPTS_CAPE.capeOpen = capeOpen
+      OPTS_CAPE.hideOrbitBats = true
+      OPTS_ARMOR.heartPulse = 2.0
+      OPTS_ARMOR.trimGlow = 0.75
+      OPTS_HEAD.headTilt = 0.16
+      OPTS_HEAD.eyeFlare = 1.45
+      OPTS_HEAD.rubyFlare = 1.0
+      OPTS_HEAD.fangDrop = 1.6
+      OPTS_ARMS.spread = -0.25
+      OPTS_ARMS.reach = -4
+      OPTS_ARMS.clawGlow = 0
+      vg.mulAlpha(0.62 + 0.24 * sWave)
+    elseif isMistBrake then
+      reform = min(1, bp / 0.68); reform = reform * reform * (3 - 2 * reform)
+      snap = max(0, (bp - 0.58) / 0.42); snap = snap * snap * (3 - 2 * snap)
+      capeOpen = 0.18 + 0.56 * reform + 0.26 * snap
+      OPTS_WING.veinGlow = 0.45 + 0.55 * snap
+      OPTS_CAPE.capeOpen = capeOpen
+      OPTS_CAPE.hideOrbitBats = reform < 0.75
+      OPTS_ARMOR.heartPulse = 2.6 * snap
+      OPTS_ARMOR.trimGlow = 0.90 * snap
+      OPTS_HEAD.headTilt = 0.12 * (1 - reform) - 0.10 * snap
+      OPTS_HEAD.eyeFlare = 0.85 + 1.25 * snap
+      OPTS_HEAD.fangDrop = 2.6 * snap
+      OPTS_HEAD.rubyFlare = 0.90 * snap
+      OPTS_ARMS.spread = -0.35 * (1 - snap) + 0.95 * snap
+      OPTS_ARMS.reach = -6 * (1 - snap) + 14 * snap
+      OPTS_ARMS.liftY = 4 * (1 - snap) - 10 * snap
+      OPTS_ARMS.clawGlow = 0
+      vg.scale(0.86 + 0.14 * reform, 0.92 + 0.08 * reform)
+      vg.mulAlpha(0.48 + 0.52 * reform)
+    end
+    wingOpts, capeOpts, armorOpts, headOpts, armsOpts = OPTS_WING, OPTS_CAPE, OPTS_ARMOR, OPTS_HEAD, OPTS_ARMS
+  end
+
   -- 1. Ground miasma / contact shadow or Vulnerability Glyph
   if isVuln then
     drawVulnerabilityGliph(e, fc)
-  else
+  elseif not isMistPivot then
     drawGroundMistAndShadow(R, bob, fc, isEnraged, nil)
 
     if isEnraged and floor(fc) % 3 == 0 then
@@ -1561,9 +1657,22 @@ function M.draw(e, frameCount, world)
   local flapRate = isEnraged and (pc and (0.16 + 0.12 * morph) or 0.28) or 0.16
   local wingFlap = isVuln and 0 or sin(fc * flapRate) * 14
   local enragedSpan = pc and (1.0 + 0.28 * morph) or 1.28
+  local baseSpan = isEnraged and enragedSpan or 1.0
   local wingSpan = 1.0
   if isVuln then
     wingSpan = 0.55
+  elseif isMistWindup then
+    wingSpan = baseSpan * (1 - 0.46 * (wp * wp))
+  elseif isMistPivot then
+    wingSpan = baseSpan * (0.62 + 0.14 * sin(pp * PI))
+  elseif isMistBrake then
+    local targetOpen = baseSpan * (isEnraged and 1.32 or 1.48)
+    local midSpan = baseSpan * 0.96
+    if bp < 0.55 then
+      wingSpan = 0.58 + (midSpan - 0.58) * reform
+    else
+      wingSpan = midSpan + (targetOpen - midSpan) * snap
+    end
   elseif (e.wingBurstTimer or 0) > 0 then
     wingSpan = 1.72
   elseif isWindup and e.currentSkill == "REPULSION" then
@@ -1602,6 +1711,9 @@ function M.draw(e, frameCount, world)
 
   -- Secondary lower wings (P2 Hexa-Alar)
   local secWingScale = pc and min(1.0, morph * 1.35) or (isEnraged and 1.0 or 0)
+  if isMistPivot then
+    secWingScale = secWingScale * 0.58
+  end
   if secWingScale > 0.01 and not isVuln then
     drawSecondaryWings(wingFlap, wingSpan * secWingScale, fc)
   end
@@ -1619,8 +1731,8 @@ function M.draw(e, frameCount, world)
   end
 
   -- Primary bat wings
-  drawSingleWing(-1, wingFlap, wingSpan, isVuln, isEnraged, fc)
-  drawSingleWing(1, wingFlap, wingSpan, isVuln, isEnraged, fc)
+  drawSingleWing(-1, wingFlap, wingSpan, isVuln, isEnraged, fc, wingOpts)
+  drawSingleWing(1, wingFlap, wingSpan, isVuln, isEnraged, fc, wingOpts)
 
   -- PINCER_SHOT charging orbs on both wings (separate calls)
   if (e.isWingPrepping and e.currentSkill == "PINCER_SHOT") or (isWindup and e.currentSkill == "PINCER_SHOT") then
@@ -1661,24 +1773,29 @@ function M.draw(e, frameCount, world)
     vg.pop()
   end
 
-  -- MIST_BRAKE expanding concentric warning ring
-  if st == "MIST_BRAKE" then
-    local brakePulse = ((e.actionTimer or 0) / 20) * 28
-    vg.setStrokeColor("rgba(231, 76, 60, 0.9)")
-    vg.setLineWidth(2.8)
-    vg.strokeCircle(0, bob, R + brakePulse, 28)
-  end
-
   -- 3. Layered body draw order
-  drawFluidCape(bob, fc, isVuln, isEnraged)
-  drawGothicArmor(bob, fc, isVuln, isEnraged)
-  drawAristocraticJabot(bob, fc, isVuln, isEnraged)
-  drawHeadAndFace(bob, fc, isVuln, isEnraged)
-  drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneling, e)
+  drawFluidCape(bob, fc, isVuln, isEnraged, capeOpts)
+  drawGothicArmor(bob, fc, isVuln, isEnraged, armorOpts)
+  drawAristocraticJabot(bob, fc, isVuln, isEnraged, headOpts)
+  if capeOpen < 0.98 then
+    drawCocoonFrontWrap(bob, fc, capeOpen, false)
+  end
+  drawHeadAndFace(bob, fc, isVuln, isEnraged, headOpts)
+  drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneling, e, armsOpts)
 
   -- 4. Crystallized Blood Scythe on CLEAVE
   if (isWindup and e.currentSkill == "CLEAVE") or e.isCleaving then
     drawBloodScythe(e, bob, fc)
+  end
+
+  vg.pop()
+
+  -- World-local front transition FX (AFTER closing body facing/alpha transform)
+  if isMistBrake then
+    vampireMistDashRenderer.drawBrakeFrontFx(e, fc, bp, isEnraged)
+  end
+  if (e.mistBrakeBurstTimer or 0) > 0 then
+    vampireMistDashRenderer.drawDaggerBurstFx(e, fc, min(1, (e.mistBrakeBurstTimer or 0) / 14), isEnraged)
   end
 
   vg.pop()

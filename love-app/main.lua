@@ -1545,7 +1545,7 @@ local function runBoss1ReworkUnitTest()
     local totalDistP1 = md1.x
     assert(totalDistP1 > xAfterDash, "MIST_BRAKE must apply skid deceleration distance")
     assert(totalDistP1 >= expectedP1 * 0.95 and totalDistP1 <= expectedP1 * 1.05, "MIST_DASH P1 total distance must preserve telegraph range")
-    assert(md1.actionState == "RECOVERY" and md1.isVulnerable == true and #kw.enemyBullets == 12, "MIST_BRAKE P1 must fire 12 BLOOD_DAGGER and enter RECOVERY")
+    assert(md1.actionState == "RECOVERY" and md1.isVulnerable == true and md1.mistBrakeBurstTimer == 14 and #kw.enemyBullets == 12, "MIST_BRAKE P1 must fire 12 BLOOD_DAGGER, set burst timer=14, and enter RECOVERY")
 
     -- MIST_DASH Fase 2: pausa pivô (mistState=PIVOT, facing sincronizado, skid curto) -> 2o dash (26f) -> MIST_BRAKE com 2a onda
     kw.enemyBullets = {}
@@ -1624,6 +1624,36 @@ local function runBoss1ReworkUnitTest()
       }
       b1Mod.draw(mockLegacy, 45, nil)
       assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during legacy MIST_DASH draw")
+
+      -- Fase 3: transicoes continuas zero-pop (WINDUP, dissolucao, PIVOT, MIST_BRAKE, RECOVERY burst)
+      local p3Cases = {
+        { actionState = "WINDUP", currentSkill = "MIST_DASH", mistState = "IDLE", aimAngle = 0, mistWindupProgress = 0.20, mistWindupDuration = 32, actionTimer = 25.6 },
+        { actionState = "WINDUP", currentSkill = "MIST_DASH", mistState = "IDLE", aimAngle = 0.4, mistWindupProgress = 0.72, mistWindupDuration = 32, actionTimer = 8.96 },
+        { actionState = "WINDUP", currentSkill = "MIST_DASH", mistState = "IDLE", aimAngle = -0.5, mistWindupProgress = 0.96, mistWindupDuration = 32, actionTimer = 1.28 },
+        { actionState = "MIST_DASH", mistState = "DASHING", mistAngle = 0, mistDashProgress = 0.04, mistDashDuration = 28, actionTimer = 26.88 },
+        { actionState = "MIST_DASH", mistState = "DASHING", mistAngle = 2.4, mistDashProgress = 0.14, mistDashDuration = 28, actionTimer = 24.08 },
+        { actionState = "MIST_DASH_PAUSE", mistState = "PIVOT", mistAngle = 0, aimAngle = 2.45, mistPauseProgress = 0.15, mistPauseDuration = 16, actionTimer = 13.6, isEnraged = true },
+        { actionState = "MIST_DASH_PAUSE", mistState = "PIVOT", mistAngle = 0, aimAngle = 2.45, mistPauseProgress = 0.50, mistPauseDuration = 16, actionTimer = 8.0, isEnraged = true },
+        { actionState = "MIST_DASH_PAUSE", mistState = "PIVOT", mistAngle = 0, aimAngle = 2.45, mistPauseProgress = 0.90, mistPauseDuration = 16, actionTimer = 1.6, isEnraged = true },
+        { actionState = "MIST_BRAKE", mistState = "IDLE", mistAngle = 0, mistBrakeProgress = 0.12, mistBrakeDuration = 20, actionTimer = 17.6 },
+        { actionState = "MIST_BRAKE", mistState = "IDLE", mistAngle = 0, mistBrakeProgress = 0.45, mistBrakeDuration = 20, actionTimer = 11.0 },
+        { actionState = "MIST_BRAKE", mistState = "IDLE", mistAngle = 0, mistBrakeProgress = 0.92, mistBrakeDuration = 20, actionTimer = 1.6, isEnraged = true },
+        { actionState = "MIST_BRAKE", mistState = "IDLE", mistAngle = 0, mistBrakeDuration = 20, actionTimer = 10 },
+        { actionState = "RECOVERY", mistState = "IDLE", isVulnerable = true, mistBrakeBurstTimer = 10 },
+      }
+      for _, c in ipairs(p3Cases) do
+        local m = {
+          bossId = 1, x = 128, y = 128, radius = 38, facing = (c.aimAngle and math.cos(c.aimAngle) < 0) and -1 or 1,
+          afterimages = {
+            { x = 110, y = 128, facing = 1, angle = 0, speedFrac = 0.9, life = 12, maxLife = 16 },
+            { x = 92, y = 128, facing = 1, angle = 0, speedFrac = 0.7, life = 8, maxLife = 16 },
+          },
+        }
+        m.afterImages = m.afterimages
+        for k, v in pairs(c) do m[k] = v end
+        b1Mod.draw(m, 45, nil)
+        assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during Phase 3 transition draw: " .. tostring(c.actionState))
+      end
       vg.pop()
     end)
     vg.reset()
@@ -8994,82 +9024,135 @@ function love.draw()
     elseif qaScene == "phase_v13_boss1_qa" then
       local C = theme.C
       local hw, hh = w * 0.5, h * 0.5
-      love.graphics.clear(0.02, 0.015, 0.03, 1)
-      environment.setThemeImmediate("VAMPIRE")
-      environment.clearBloodSplats()
       local vl = bossRegistry.getBossModule(1)
+      local qW, qH = hw - 4, hh - 4
+      local cache = qa._v13Boss1Cache
+      if not cache or cache.w ~= w or cache.h ~= h then
+        if cache and cache.bgCanvas then cache.bgCanvas:release() end
+        environment.setThemeImmediate("VAMPIRE")
+        environment.clearBloodSplats()
 
-      local function drawV13Panel(ox, oy, qW, qH, viewW, viewH, drawFn)
-        local qCam = { x = -viewW * 0.5, y = -viewH * 0.5, camViewW = viewW, camViewH = viewH, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
-        love.graphics.push("all")
-        love.graphics.setScissor(ox, oy, qW, qH)
-        love.graphics.translate(ox, oy)
-        love.graphics.push()
-        love.graphics.scale(qW / qCam.camViewW, qH / qCam.camViewH)
-        love.graphics.translate(-qCam.x, -qCam.y)
-        environment.render(qCam, 45, { x = 0, y = 0, radius = 14 }, nil)
-        drawFn(qCam)
-        love.graphics.pop()
-        love.graphics.pop()
+        local bgCanvas = love.graphics.newCanvas(w, h)
+        local prevCanvas = love.graphics.getCanvas()
+        love.graphics.setCanvas(bgCanvas)
+        love.graphics.clear(0.02, 0.015, 0.03, 1)
+        local dummyP = { x = 0, y = 0, radius = 14 }
+        local bgPanels = {
+          { ox = 2,      oy = 2,      vw = 840, vh = 472 },
+          { ox = hw + 2, oy = 2,      vw = 680, vh = 382 },
+          { ox = 2,      oy = hh + 2, vw = 760, vh = 428 },
+          { ox = hw + 2, oy = hh + 2, vw = 680, vh = 382 },
+        }
+        for i = 1, 4 do
+          local bp = bgPanels[i]
+          local qCam = { x = -bp.vw * 0.5, y = -bp.vh * 0.5, camViewW = bp.vw, camViewH = bp.vh, viewW = qW, viewH = qH, baseZoom = 1, zoom = 1 }
+          love.graphics.push("all")
+          love.graphics.setScissor(bp.ox, bp.oy, qW, qH)
+          love.graphics.translate(bp.ox, bp.oy)
+          love.graphics.push()
+          love.graphics.scale(qW / bp.vw, qH / bp.vh)
+          love.graphics.translate(-qCam.x, -qCam.y)
+          environment.render(qCam, 45, dummyP, nil)
+          love.graphics.pop()
+          love.graphics.pop()
+        end
+        love.graphics.setScissor()
+        love.graphics.setCanvas(prevCanvas)
+
+        local dashAfter = {
+          { x = -265, y = 26, facing = 1, life = 5, maxLife = 14 },
+          { x = -238, y = 22, facing = 1, life = 9, maxLife = 14 },
+          { x = -210, y = 19, facing = 1, life = 12, maxLife = 14 },
+        }
+        cache = {
+          w = w, h = h,
+          bgCanvas = bgCanvas,
+          badgeFont = theme.font("cinzel", 10.5, 700),
+          q1Acts = {
+            { bossId = 1, x = -305, y = 24, radius = 38, facing =  1, actionState = "SPAWN_INTRO", introTimer = 360 * (1 - 0.14), introDuration = 360 },
+            { bossId = 1, x = -110, y = 24, radius = 38, facing =  1, actionState = "SPAWN_INTRO", introTimer = 360 * (1 - 0.34), introDuration = 360 },
+            { bossId = 1, x =   95, y = 24, radius = 38, facing =  1, actionState = "SPAWN_INTRO", introTimer = 360 * (1 - 0.73), introDuration = 360 },
+            { bossId = 1, x =  305, y = 24, radius = 38, facing = -1, actionState = "SPAWN_INTRO", introTimer = 360 * (1 - 0.88), introDuration = 360 },
+          },
+          q2Bosses = {
+            { bossId = 1, x = -215, y = 16, radius = 38, facing =  1, actionState = "CHASE", floatBob = 0 },
+            { bossId = 1, x =    0, y = 16, radius = 38, facing = -1, actionState = "WINDUP", currentSkill = "CLEAVE", cleaveProgress = 0.78, floatBob = 0 },
+            { bossId = 1, x =  215, y = 16, radius = 38, facing = -1, actionState = "RECOVERY", isVulnerable = true, floatBob = 0 },
+          },
+          q3Bosses = {
+            { bossId = 1, x = -265, y = 18, radius = 38, facing =  1, actionState = "CHASE", isEnraged = true, hasEnraged = true, floatBob = 0 },
+            { bossId = 1, x =  -85, y = 18, radius = 38, facing =  1, actionState = "CHASE", isEnraged = true, phaseCinematic = { morphProgress = 0.55 }, floatBob = 0 },
+            { bossId = 1, x =  100, y = 18, radius = 38, facing = -1, actionState = "CHANNELING_SPIRAL", floatBob = 0 },
+            { bossId = 1, x =  275, y = 18, radius = 38, facing = -1, actionState = "WINDUP", currentSkill = "PINCER_SHOT", isWingPrepping = true, floatBob = 0 },
+          },
+          q4Bosses = {
+            { bossId = 1, x = -180, y = 16, radius = 38, facing =  1, actionState = "MIST_DASH", mistState = "DASHING", afterimages = dashAfter, afterImages = dashAfter },
+            { bossId = 1, x =   25, y = 16, radius = 38, facing = -1, actionState = "TELEPORTING", teleportResolveTimer = 28 },
+            { bossId = 1, x =  215, y = 16, radius = 38, facing = -1, actionState = "MIST_BRAKE", actionTimer = 14, floatBob = 0 },
+          },
+          badges = {
+            { x = 10,      y = 10,      lbl = "SPAWN_INTRO 5 ATOS (VEIAS / CASULO / FOICE / RUGIDO)" },
+            { x = hw + 10, y = 10,      lbl = "P1 NORMAL + CLEAVE FOICE BEZIER + VULNERABLE GLIFO" },
+            { x = 10,      y = hh + 10, lbl = "P2 HEXA-ALAR + MORPH ARCOS + ESPIRAL + PINCER_SHOT" },
+            { x = hw + 10, y = hh + 10, lbl = "MIST_DASH (VORTEX/AFTERIMAGES) + TELEPORT + MIST_BRAKE" },
+          },
+        }
+        qa._v13Boss1Cache = cache
       end
 
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(cache.bgCanvas, 0, 0)
+
       -- Q1 (TL): 5-Act SPAWN_INTRO progression (p = 0.14, 0.34, 0.73, 0.88)
-      drawV13Panel(2, 2, hw - 4, hh - 4, 840, 472, function()
-        local acts = {
-          { x = -305, t = 360 * (1 - 0.14), f =  1 },
-          { x = -110, t = 360 * (1 - 0.34), f =  1 },
-          { x = 95,   t = 360 * (1 - 0.73), f =  1 },
-          { x = 305,  t = 360 * (1 - 0.88), f = -1 },
-        }
-        for _, a in ipairs(acts) do
-          vl.draw({ bossId = 1, x = a.x, y = 24, radius = 38, facing = a.f, actionState = "SPAWN_INTRO", introTimer = a.t, introDuration = 360 }, 45, nil)
-        end
-      end)
+      love.graphics.setScissor(2, 2, qW, qH)
+      love.graphics.push()
+      love.graphics.translate(2, 2)
+      love.graphics.scale(qW / 840, qH / 472)
+      love.graphics.translate(420, 236)
+      for i = 1, 4 do vl.draw(cache.q1Acts[i], 45, nil) end
+      vg.reset()
+      love.graphics.pop()
 
       -- Q2 (TR): P1 Normal + WINDUP CLEAVE (Blood Scythe) + RECOVERY Vulnerable glyph
-      drawV13Panel(hw + 2, 2, hw - 4, hh - 4, 680, 382, function()
-        vl.draw({ bossId = 1, x = -215, y = 16, radius = 38, facing = 1, actionState = "CHASE", floatBob = 0 }, 45, nil)
-        vl.draw({ bossId = 1, x = 0,    y = 16, radius = 38, facing = -1, actionState = "WINDUP", currentSkill = "CLEAVE", cleaveProgress = 0.78, floatBob = 0 }, 45, nil)
-        vl.draw({ bossId = 1, x = 215,  y = 16, radius = 38, facing = -1, actionState = "RECOVERY", isVulnerable = true, floatBob = 0 }, 45, nil)
-      end)
+      love.graphics.setScissor(hw + 2, 2, qW, qH)
+      love.graphics.push()
+      love.graphics.translate(hw + 2, 2)
+      love.graphics.scale(qW / 680, qH / 382)
+      love.graphics.translate(340, 191)
+      for i = 1, 3 do vl.draw(cache.q2Bosses[i], 45, nil) end
+      vg.reset()
+      love.graphics.pop()
 
       -- Q3 (BL): P2 Enraged Hexa-Alar + Phase Morph (arcs) + CHANNELING_SPIRAL + PINCER_SHOT orbs
-      drawV13Panel(2, hh + 2, hw - 4, hh - 4, 760, 428, function()
-        vl.draw({ bossId = 1, x = -265, y = 18, radius = 38, facing = 1, actionState = "CHASE", isEnraged = true, hasEnraged = true, floatBob = 0 }, 45, nil)
-        vl.draw({ bossId = 1, x = -85,  y = 18, radius = 38, facing = 1, actionState = "CHASE", isEnraged = true, phaseCinematic = { morphProgress = 0.55 }, floatBob = 0 }, 45, nil)
-        vl.draw({ bossId = 1, x = 100,  y = 18, radius = 38, facing = -1, actionState = "CHANNELING_SPIRAL", floatBob = 0 }, 45, nil)
-        vl.draw({ bossId = 1, x = 275,  y = 18, radius = 38, facing = -1, actionState = "WINDUP", currentSkill = "PINCER_SHOT", isWingPrepping = true, floatBob = 0 }, 45, nil)
-      end)
+      love.graphics.setScissor(2, hh + 2, qW, qH)
+      love.graphics.push()
+      love.graphics.translate(2, hh + 2)
+      love.graphics.scale(qW / 760, qH / 428)
+      love.graphics.translate(380, 214)
+      for i = 1, 4 do vl.draw(cache.q3Bosses[i], 45, nil) end
+      vg.reset()
+      love.graphics.pop()
 
-      -- Q4 (BR): MIST_DASH (vortex + afterImages) + TELEPORTING (12 bats) + MIST_BRAKE (ring)
-      drawV13Panel(hw + 2, hh + 2, hw - 4, hh - 4, 680, 382, function()
-        vl.draw({
-          bossId = 1, x = -180, y = 16, radius = 38, facing = 1, actionState = "MIST_DASH", mistState = "DASHING",
-          afterImages = {
-            { x = -265, y = 26, facing = 1, life = 5, maxLife = 14 },
-            { x = -238, y = 22, facing = 1, life = 9, maxLife = 14 },
-            { x = -210, y = 19, facing = 1, life = 12, maxLife = 14 },
-          }
-        }, 45, nil)
-        vl.draw({ bossId = 1, x = 25,  y = 16, radius = 38, facing = -1, actionState = "TELEPORTING", teleportResolveTimer = 28 }, 45, nil)
-        vl.draw({ bossId = 1, x = 215, y = 16, radius = 38, facing = -1, actionState = "MIST_BRAKE", actionTimer = 14, floatBob = 0 }, 45, nil)
-      end)
+      -- Q4 (BR): MIST_DASH + TELEPORTING (12 bats) + MIST_BRAKE (seal + cocoon)
+      love.graphics.setScissor(hw + 2, hh + 2, qW, qH)
+      love.graphics.push()
+      love.graphics.translate(hw + 2, hh + 2)
+      love.graphics.scale(qW / 680, qH / 382)
+      love.graphics.translate(340, 191)
+      for i = 1, 3 do vl.draw(cache.q4Bosses[i], 45, nil) end
+      vg.reset()
+      love.graphics.pop()
 
       love.graphics.setScissor()
       vg.reset()
-      local badges = {
-        { x = 10, y = 10, lbl = "SPAWN_INTRO 5 ATOS (VEIAS / CASULO / FOICE / RUGIDO)" },
-        { x = hw + 10, y = 10, lbl = "P1 NORMAL + CLEAVE FOICE BEZIER + VULNERABLE GLIFO" },
-        { x = 10, y = hh + 10, lbl = "P2 HEXA-ALAR + MORPH ARCOS + ESPIRAL + PINCER_SHOT" },
-        { x = hw + 10, y = hh + 10, lbl = "MIST_DASH (VORTEX/AFTERIMAGES) + TELEPORT + MIST_BRAKE" },
-      }
-      for _, bg in ipairs(badges) do
+      love.graphics.setFont(cache.badgeFont)
+      for i = 1, 4 do
+        local bg = cache.badges[i]
         vg.setFillColor(0.03, 0.04, 0.08, 0.86)
         vg.fillRect(bg.x, bg.y, 445, 24)
         vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
         vg.setLineWidth(1.2)
         vg.strokeRect(bg.x, bg.y, 445, 24)
-        love.graphics.setFont(theme.font("cinzel", 10.5, 700))
         love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
         love.graphics.print(bg.lbl, bg.x + 8, bg.y + 5)
       end
