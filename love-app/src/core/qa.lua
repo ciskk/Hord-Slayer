@@ -1353,6 +1353,7 @@ function qa.setupParityScene(scene, deps)
         radius = 115, maxRadius = 310, speed = 0, damage = 0, knockback = 0,
         aspectY = introMod.MIRROR_ASPECT_Y, thickness = 3.8,
         color = "#ff1744", colorRgb = "255, 23, 68",
+        visualHidden = true,
       })
     end
     local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)

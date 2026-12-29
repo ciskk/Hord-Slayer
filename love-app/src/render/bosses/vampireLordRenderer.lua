@@ -76,7 +76,7 @@ end
 
 -- Reusable anatomical opts tables (zero per-frame allocations)
 local OPTS_WING  = { dim = false, veinGlow = 0, droopY = 0 }
-local OPTS_CAPE  = { dim = false, dimAmount = 0, capeOpen = 1.0, hideOrbitBats = false }
+local OPTS_CAPE  = { dim = false, dimAmount = 0, capeOpen = 1.0, hideOrbitBats = false, orbitBatsAlpha = 1.0 }
 local OPTS_ARMOR = { dim = false, dimAmount = 0, pauldronScale = 1.0, heartGlow = 1.0, heartPulse = 0, trimGlow = 0 }
 local OPTS_HEAD  = {
   dim = false, dimAmount = 0, headTilt = 0, eyeLit = 1.0, eyeFlare = 0, fangDrop = 0, rubyFlare = 0,
@@ -1030,7 +1030,8 @@ local function drawFluidCape(bob, fc, isVuln, isEnraged, opts)
   vg.setLineCap("butt")
 
   -- 5. Three articulated orbiting bats shedding from the cape hem
-  if not hideBats then
+  local batsAlpha = (opts and opts.orbitBatsAlpha ~= nil) and clamp01(opts.orbitBatsAlpha) or 1.0
+  if not hideBats and batsAlpha > 0.01 then
     local batTime = fc * 0.08
     local bBody = isEnraged and "#24030b" or "#090105"
     local bRim = isEnraged and "rgba(255, 118, 117, 0.55)" or "rgba(255, 78, 96, 0.42)"
@@ -1040,7 +1041,7 @@ local function drawFluidCape(bob, fc, isVuln, isEnraged, opts)
       local baseX = (b == 0 and -36) or (b == 1 and 36) or 0
       local bx = baseX + cos(batTime + bOff) * 13
       local by = 52 + bob + sin(batTime * 1.6 + bOff) * 15
-      drawArticulatedBat(bx, by, 5.8, bFlap, sin(batTime + bOff) * 0.22, 0.92, bBody, "#ff1744", bRim)
+      drawArticulatedBat(bx, by, 5.8, bFlap, sin(batTime + bOff) * 0.22, 0.92 * batsAlpha, bBody, "#ff1744", bRim)
     end
   end
 end

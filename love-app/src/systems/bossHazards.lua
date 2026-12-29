@@ -33,6 +33,7 @@ function M.addShockwave(world, opts)
     isSpectral = not not opts.isSpectral,
     thickness = opts.thickness,
     aspectY = opts.aspectY,
+    visualHidden = not not opts.visualHidden,
     hitPlayer = false,
   }
   list[#list + 1] = sw

@@ -1978,6 +1978,7 @@ local function drawBossShockwaves(world, frameCount, alphaMul)
   local t = (frameCount or 0) * 0.06
   for i = 1, #waves do
     local sw = waves[i]
+    if not sw.visualHidden then
     local alpha = max(0, 1 - (sw.radius or 16) / max(1, sw.maxRadius or 240)) * aMul
     if alpha > 0.01 then
       local cr, cg, cb = parseColorRgb(sw.colorRgb)
@@ -2021,6 +2022,7 @@ local function drawBossShockwaves(world, frameCount, alphaMul)
           lg.circle("fill", px, py, 2.2 * alpha)
         end
       end
+    end
     end
   end
 end

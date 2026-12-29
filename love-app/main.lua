@@ -3304,8 +3304,8 @@ local function runUnitAssertions()
         assert(maxShake >= 20, "Boss 1 roar shake must reach >= 20, got " .. tostring(maxShake))
         assert(#w3.bossShockwaves >= 1, "Boss 1 roar shockwave missing")
         local sw1 = w3.bossShockwaves[1]
-        assert(sw1.damage == 0 and sw1.knockback == 24 and math.abs((sw1.aspectY or 0) - 0.44) < 1e-4 and math.abs(sw1.y - (b3.y + b1I.MIRROR_Y)) < 1e-3,
-          "Boss 1 roar shockwave must be isometric (aspectY=0.44) at mirrorY with damage=0 and knockback=24")
+        assert(sw1.damage == 0 and sw1.knockback == 24 and sw1.visualHidden == true and math.abs((sw1.aspectY or 0) - 0.44) < 1e-4 and math.abs(sw1.y - (b3.y + b1I.MIRROR_Y)) < 1e-3,
+          "Boss 1 roar shockwave must be isometric (aspectY=0.44) at mirrorY with damage=0, knockback=24 and visualHidden=true")
         assert(environment.getBloodSplatCount() == 5, "Boss 1 Beat 10 must emit exactly 5 arterial blood pools, got " .. tostring(environment.getBloodSplatCount()))
 
         -- Zero-pop CHASE convergence
@@ -3313,6 +3313,7 @@ local function runUnitAssertions()
         assert(math.abs(b3.animLean - 0.11) < 1e-4 and math.abs(b3.armSpread - 0.15) < 1e-4, "Boss 1 animLean/armSpread zero-pop mismatch")
         assert(math.abs(b3.floatBob - math.sin(360 * 0.08) * 4) < 1e-4, "Boss 1 floatBob zero-pop mismatch")
         assert(b3.isWingPrepping == false and b3.isCleaving == false and b3.cleaveProgress == 0, "Boss 1 combat flags must be cleared on CHASE handoff")
+        assert(b3.earLagX == 0 and b3.earLagY == 0 and b3.earTipLagX == 0 and b3.earTipLagY == 0 and b3.earImpulseFlare == 0, "Boss 1 ear physics must reset cleanly on CHASE handoff")
 
         -- Camera updateBossChoreography hook check for bossId == 1 SPAWN_INTRO (restoring cam state cleanly)
         local snapCam = {
@@ -3575,6 +3576,63 @@ local function runUnitAssertions()
         if prevJit3 and jit and jit.on then jit.on() end
         vg.reset()
         if not f3Ok then error(f3Err) end
+
+        -- Fase 4 (Clímax do Rugido, Enxame Visível & Convergência Zero-Snap): cape bats alpha + Zero-GC & zero-triangulate
+        vg.reset(); vg.setAlpha(0.75)
+        p2Parts.drawFluidCape(0, 45, false, false, { capeOpen = 1.0, orbitBatsAlpha = 0.5, hideOrbitBats = false })
+        local cx4, cy4 = vg.transformPoint(10, 20)
+        assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(cx4 - 10) < 1e-4 and math.abs(cy4 - 20) < 1e-4, "vg stack balanced after drawFluidCape orbitBatsAlpha")
+
+        local f4Ctx = { bob = 0, riseY = -6, lean = 0.08 }
+        local f4SwarmSt = {
+          swarmAlpha = 1.0, swarmRadius = 108, swarmCenterY = b1I.MIRROR_Y - 26, swarmHeight = 46,
+          swarmSpin = 0, swarmRadialOut = 0.45, swarmEyeGlow = 1.0,
+        }
+        local function runF4IntroStep(idx)
+          local u = ((idx - 1) % 60) / 59
+          local fc4 = 120 + idx
+          f4SwarmSt.swarmSpin = fc4 * 0.068
+          f4SwarmSt.swarmRadialOut = 0.08 + 0.85 * u
+          b1I.drawRoarCrimsonWave(0.05 + 0.90 * u)
+          b1I.drawRoarSonicArcs(f4Ctx, 0.05 + 0.90 * u)
+          b1I.drawSwarmPass(f4SwarmSt, fc4, "behind")
+          b1I.drawSwarmPass(f4SwarmSt, fc4, "front")
+        end
+        for i = 1, 16 do
+          runF4IntroStep(i)
+        end
+        local origTri4 = love.math.triangulate
+        local prevJit4 = jit and jit.status and jit.status()
+        local triCalls4 = 0
+        local function triHook4(...)
+          triCalls4 = triCalls4 + 1
+          return origTri4(...)
+        end
+        local f4IntroOk, f4IntroErr = pcall(function()
+          vg.reset(); vg.setAlpha(0.75)
+          love.math.triangulate = triHook4
+          if jit and jit.off then jit.off(); jit.flush() end
+          collectgarbage("collect")
+          collectgarbage("collect")
+          collectgarbage("stop")
+          local memBefore4 = collectgarbage("count")
+          for i = 1, 120 do
+            runF4IntroStep(20 + i)
+          end
+          local deltaKb4 = collectgarbage("count") - memBefore4
+          collectgarbage("restart")
+          love.math.triangulate = origTri4
+          if prevJit4 and jit and jit.on then jit.on() end
+          print(string.format("[UNIT BOSS1 INTRO FASE4 ZERO-GC] 120f delta=%.2fKB tri=%d", deltaKb4, triCalls4))
+          assert(triCalls4 == 0, string.format("Boss 1 Intro Fase 4 triggered love.math.triangulate %d times", triCalls4))
+          assert(deltaKb4 <= 0.5, string.format("Boss 1 Intro Fase 4 exceeded 0.5KB: %.2fKB", deltaKb4))
+          assert(math.abs(vg.getAlpha() - 0.75) < 1e-4, "vg alpha leaked during Boss 1 Intro Fase 4 zero-GC loop")
+        end)
+        collectgarbage("restart")
+        love.math.triangulate = origTri4
+        if prevJit4 and jit and jit.on then jit.on() end
+        vg.reset()
+        if not f4IntroOk then error(f4IntroErr) end
       end)
 
       environment.clearBloodSplats()

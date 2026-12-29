@@ -549,6 +549,15 @@ local function syncIntroEndPoseToChase(e, fc)
   e.earPrevY = e.y or 0
   e.earPrevBob = e.floatBob or 0
   e.earPrevFacing = e.facing or 1
+  e.earLagX = 0
+  e.earLagY = 0
+  e.earTipLagX = 0
+  e.earTipLagY = 0
+  e.earVelX = 0
+  e.earVelY = 0
+  e.earTipVelX = 0
+  e.earTipVelY = 0
+  e.earImpulseFlare = 0
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
@@ -965,6 +974,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           x = ex, y = mirrorY, radius = 24, maxRadius = 310, speed = 8.8, damage = 0, knockback = 24,
           color = "#ff1744", colorRgb = "255, 23, 68",
           aspectY = vampireLordIntro.MIRROR_ASPECT_Y, thickness = 3.8,
+          visualHidden = true,
         })
       end
       if hasParticles then
