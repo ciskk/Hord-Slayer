@@ -273,6 +273,7 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
 
     local targetZoom = cam.baseZoom
     local focusX, focusY = boss.x, boss.y
+    local panDecay = 0.93
     if st == "DEATH_COLLAPSE" then
       local prog = boss.defeatProgress or boss.deathProgress
         or (boss.collapseTimer and math_min(1, boss.collapseTimer / math_max(1, boss.collapseMax or 540)))
@@ -299,10 +300,11 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
       focusX = fX
       focusY = fY
     elseif boss.bossId == 5 and st == "SPAWN_INTRO" then
-      local fZoom, fX, fY = apophisIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+      local fZoom, fX, fY, customDecay = apophisIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, player)
       targetZoom = fZoom
       focusX = fX
       focusY = fY
+      if customDecay then panDecay = customDecay end
     elseif boss.bossId == 4 and st == "SPAWN_INTRO" then
       local prog = math_min(1, math_max(0, 1 - (boss.introTimer or 0) / math_max(1, boss.introDuration or 560)))
       local fZoom, fY = abyssSovereignIntroDeath.getIntroFraming(cam.viewW, cam.viewH, boss.radius or 52, cam.baseZoom, prog)
@@ -312,7 +314,7 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     cam.cinematic.bossZoom = cam.cinematic.bossZoom + (targetZoom - cam.cinematic.bossZoom) * (1 - 0.92 ^ dt60)
     cam.setZoom(cam.cinematic.bossZoom)
 
-    local lerp = 1 - 0.93 ^ dt60
+    local lerp = 1 - panDecay ^ dt60
     cam.cinematic.panX = cam.cinematic.panX + (focusX - cam.cinematic.panX) * lerp
     cam.cinematic.panY = cam.cinematic.panY + (focusY - cam.cinematic.panY) * lerp
     cam.followTarget(cam.cinematic.panX, cam.cinematic.panY)

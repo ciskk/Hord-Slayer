@@ -14,6 +14,7 @@ local progression = require("src.systems.progression")
 local graphicsQuality = require("src.core.graphicsQuality")
 local ultButtonRenderer = require("src.render.ultButtonRenderer")
 local waves = require("src.systems.waves")
+local apophisIntro = require("src.render.bosses.apophisIntro")
 
 local M = {}
 
@@ -810,8 +811,8 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   if st == "SPAWN_INTRO" then
     isSub = (boss.isSubmerged == true)
     if isSub and bid == 5 and (boss.introDuration or 0) > 0 and boss.introTimer ~= nil then
-      local ip = 1 - (boss.introTimer / max(1, boss.introDuration))
-      if ip >= 0.25 then isSub = false end
+      local act, classicP = apophisIntro.getBossActInfo(boss)
+      if act >= 2 or classicP >= 0.25 then isSub = false end
     end
   else
     isSub = (boss.isSubmerged == true)
@@ -1468,6 +1469,7 @@ local function drawHudInner(world, player, viewW, viewH, opts)
   local totalGold = progression.getGold() + (world.goldEarned or 0)
   local boss = world.currentBoss
   local bossActive = world.bossMode and boss and not boss.dead
+  local showBossBar = M.shouldShowBossBar(world)
   local altar = world.activeBloodAltar
   local altarActive = altar and (altar.state == "ACTIVE" or altar.state == "COMPLETED" or altar.state == "FAILED")
   local waveBannerActive = world.waveAnnouncement and (world.waveAnnouncement.timer or 0) > 0
@@ -1544,7 +1546,7 @@ local function drawHudInner(world, player, viewW, viewH, opts)
 
     -- Right Column: HP + (Boss HUD or XP)
     M.drawHpBar(rightX, topY, rightW, world, player, mode)
-    if bossActive then
+    if showBossBar then
       M.drawBossBar(rightX, r2Y, rightW, world, boss, mode)
     else
       M.drawXpBar(rightX, r2Y, rightW, world, player, mode)
@@ -1574,7 +1576,7 @@ local function drawHudInner(world, player, viewW, viewH, opts)
     local hpY = topY + row1H + 4
     local xpY = hpY + 41
     M.drawHpBar(startX, hpY, containerW, world, player, mode)
-    if bossActive then
+    if showBossBar then
       M.drawBossBar(startX, xpY, containerW, world, boss, mode)
     else
       M.drawXpBar(startX, xpY, containerW, world, player, mode)
@@ -1623,6 +1625,17 @@ local function drawHudInner(world, player, viewW, viewH, opts)
     lg.setColor(0.95, 0.82, 0.42, 0.92)
     lg.print(string.format("Qual: %s  •  Res: %s", tostring(graphicsQuality.getVisualQuality()):upper(), tostring(graphicsQuality.getResolution()):upper()), tx + 10, ty + 44)
   end
+end
+
+function M.shouldShowBossBar(world)
+  local boss = world and world.currentBoss
+  if not (world and world.bossMode and boss and not boss.dead) then
+    return false
+  end
+  if boss.bossId == 5 and boss.actionState == "SPAWN_INTRO" and apophisIntro.isBossBarHidden(boss) then
+    return false
+  end
+  return true
 end
 
 function M.draw(world, player, viewW, viewH, opts)

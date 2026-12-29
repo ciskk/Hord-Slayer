@@ -1822,6 +1822,7 @@ M.BODY_PARTS = {
   drawCraterBack = M.drawCraterBack,
   drawCraterFront = M.drawCraterFront,
   drawSubterraneanCrest = M.drawSubterraneanCrest,
+  drawAirborneSandCascade = M.drawAirborneSandCascade,
   drawGroundShadows = M.drawGroundShadows,
   prepareCraterSlot = prepareCraterSlot,
   traceCraterClipMask = traceCraterClipMask,
@@ -2885,7 +2886,14 @@ function M.runZeroGcUnitTest()
     }
     local eIntro = {
       bossId = 5, x = 256, y = 128, facing = 1,
-      actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 180, drawShadows = true,
+      actionState = "SPAWN_INTRO",
+      introDuration = apophisIntro.INTRO_DURATION,
+      introApproachDuration = apophisIntro.APPROACH_DURATION,
+      introTimer = apophisIntro.INTRO_DURATION * 0.5,
+      introStartX = -314, introStartY = 128,
+      introBreachX = 256, introBreachY = 128,
+      introPlayerX = 636, introPlayerY = 128,
+      drawShadows = true,
     }
     local eDeath = {
       bossId = 5, x = 256, y = 128, facing = 1, segments = segsP2,
@@ -2981,7 +2989,7 @@ function M.runZeroGcUnitTest()
       M.draw(eSub14, f, nil)
 
       local ip = ((f - 1) % 20) / 19
-      eIntro.introTimer = 360 * (1.0 - ip)
+      eIntro.introTimer = eIntro.introDuration * (1.0 - ip)
       eIntro.facing = (f % 2 == 0) and 1 or -1
       M.draw(eIntro, f, nil)
 
@@ -3162,7 +3170,7 @@ function M.runZeroGcUnitTest()
         eSub14.angle = (f % 2 == 0) and 3.09 or -3.02
         eSub14.morphProgress = (f % 3 == 0) and 1.0 or 0.0
         M.draw(eSub14, f, nil)
-        eIntro.introTimer = 360 * (1.0 - ((f - 1) / 149))
+        eIntro.introTimer = eIntro.introDuration * (1.0 - ((f - 1) / 149))
         eIntro.facing = (f % 2 == 0) and 1 or -1
         M.draw(eIntro, f, nil)
       elseif f <= 300 then

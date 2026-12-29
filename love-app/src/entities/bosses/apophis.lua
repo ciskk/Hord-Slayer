@@ -41,6 +41,11 @@ local smoothstep = mats.smoothstep
 local BODY_NODE_SEGS = { 3, 5, 7, 9, 11, 13, 15, 16 }
 local CREST_TRAIL_CAP = 26
 local LEAP_SEG_STEP = 0.058
+M.INTRO_AUDIO = {
+  a = { pitch = 0.68 },
+  b = { pitch = 0.74 },
+  c = { pitch = 0.80 },
+}
 
 M.CONFIG = {
   bossId = 5,
@@ -54,7 +59,7 @@ M.CONFIG = {
   xp = 850,
   color = "#d4a656",
   knockbackMult = 0.05,
-  introDuration = 360,
+  introDuration = intro.INTRO_DURATION,
   breachWindupF1 = 55,
   breachWindupF2 = 60,
   breachLockFracF1 = 0.43,
@@ -2427,7 +2432,24 @@ function M.init(e, world)
 
   e.actionState = "SPAWN_INTRO"
   e.introDuration = M.CONFIG.introDuration
-  e.introTimer = M.CONFIG.introDuration
+  e.introApproachDuration = intro.APPROACH_DURATION
+  e.introClassicDuration = intro.CLASSIC_DURATION
+  e.introTimer = e.introDuration
+  if e._fromSpawnerInit == true then
+    e._fromSpawnerInit = nil
+    if e.introBreachX == nil then e.introBreachX, e.introBreachY = ex, ey end
+    if e.introStartX == nil then e.introStartX = e.introBreachX - face * (intro.APPROACH_START_DIST - intro.BREACH_DIST); e.introStartY = e.introBreachY end
+    if e.introPlayerX == nil then e.introPlayerX = e.introBreachX + face * intro.BREACH_DIST; e.introPlayerY = e.introBreachY end
+    e.x, e.y = e.introStartX, e.introStartY
+  else
+    e.introBreachX, e.introBreachY = ex, ey
+    e.introStartX = ex - face * (intro.APPROACH_START_DIST - intro.BREACH_DIST)
+    e.introStartY = ey
+    e.introPlayerX = ex + face * intro.BREACH_DIST
+    e.introPlayerY = ey
+    e.x, e.y = e.introStartX, e.introStartY
+  end
+  local brX, brY = e.introBreachX, e.introBreachY
   e.actionTimer = 0
   e.maxActionTimer = 1
   e.phase = 1
@@ -2475,8 +2497,8 @@ function M.init(e, world)
   e.desertCataclysm = nil
   e.isCataclysmActive = false
   e.cataclysmBoltTimer = 0
-  e.lastSeenPlayerX = ex
-  e.lastSeenPlayerY = ey
+  e.lastSeenPlayerX = e.introPlayerX
+  e.lastSeenPlayerY = e.introPlayerY
   e.deathTimer = 0
   e.deathMaxTimer = 120
   e.deathProgress = 0
@@ -2515,13 +2537,16 @@ function M.init(e, world)
   e.titleTimer = 0
   e.titleMaxTimer = 180
   e.hasTriggeredTitle = false
+  e.introBeat0a = false
+  e.introBeat0b = false
+  e.introBeat0c = false
   e.introBeat1 = false
   e.introBeat2 = false
   e.introBeat3 = false
   e.introBeat4 = false
   e.introBeatTitle = false
 
-  e.segments = allocateSegments(ex, ey, face)
+  e.segments = allocateSegments(brX, brY, face)
   M.seedBodyBehindHead(e, 20)
   e._poseSnapX = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
   e._poseSnapY = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 }
@@ -2534,8 +2559,8 @@ function M.init(e, world)
   e.crestTrail = allocateCrestTrail()
   e.crestTrailCount = 0
   e.crestTrailAcc = 0
-  e.craterA = makeCraterState(ex, ey + 58, 68, 28)
-  e.craterB = makeCraterState(ex, ey + 58, 68, 28)
+  e.craterA = makeCraterState(brX, brY + 58, 68, 28)
+  e.craterB = makeCraterState(brX, brY + 58, 68, 28)
 
   spawnBodyHitNodes(e, world)
   syncBodyHitNodes(e)
@@ -3079,15 +3104,38 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   updateBroodEggs(world, e, dt60, combat, audioMod)
   updateOutcrops(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
-  -- 1. SPAWN_INTRO (360f, 4 acts aligned with apophisIntro.lua)
+  -- 1. SPAWN_INTRO (540f = 180f Act 0 approach + 360f Acts 1..4 aligned with apophisIntro.lua)
   local st = e.actionState
   if st == "SPAWN_INTRO" then
     e.isTargetable = false
     e.introTimer = max(0, (e.introTimer or 0) - dt60)
-    local introMax = max(1, e.introDuration or M.CONFIG.introDuration)
-    local p = clamp01(1 - (e.introTimer / introMax))
-    local act = intro.getActInfo(p)
-    e.isSubmerged = (act == 1)
+    local act, classicP, approachP = intro.getBossActInfo(e)
+    e.isSubmerged = (act <= 1)
+    if act == 0 then
+      local hasAudio = (audioMod ~= nil and audioMod.play ~= nil)
+      local ax, ay, aAng = intro.getApproachPos(e, approachP)
+      e.x, e.y, e.angle = ax, ay, aAng
+      if approachP >= intro.PAN_OUT_END and not e.introBeat0a then
+        e.introBeat0a = true
+        if hasAudio then audioMod.play("worm_burrow_rumble", 0.30, M.INTRO_AUDIO.a) end
+        if cam and cam.triggerShake then cam.triggerShake(1.2) end
+      end
+      if approachP >= 0.58 and not e.introBeat0b then
+        e.introBeat0b = true
+        if hasAudio then audioMod.play("worm_burrow_rumble", 0.50, M.INTRO_AUDIO.b) end
+        if cam and cam.triggerShake then cam.triggerShake(2.2) end
+      end
+      if approachP >= 0.82 and not e.introBeat0c then
+        e.introBeat0c = true
+        if hasAudio then audioMod.play("worm_burrow_rumble", 0.70, M.INTRO_AUDIO.c) end
+        if cam and cam.triggerShake then cam.triggerShake(3.2) end
+      end
+      syncBodyHitNodes(e)
+      return
+    end
+    if e.introBreachX ~= nil then
+      e.x, e.y = e.introBreachX, e.introBreachY
+    end
     local ex, ey = e.x or 0, e.y or 0
     local crY = ey + intro.CRATER_Y
     local hasAudio = (audioMod ~= nil and audioMod.play ~= nil)
@@ -3111,12 +3159,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
       emitLightFlash(ex, crY, 210, 0.96, 0.74, 0.36, 0.62, 18)
     end
-    if p >= 0.54 and not e.introBeatTitle then
+    if classicP >= 0.54 and not e.introBeatTitle then
       e.introBeatTitle = true
       e.hasTriggeredTitle = true
       e.titleTimer = e.titleMaxTimer or 180
     end
-    if p >= 0.64 and not e.introBeat3 then
+    if classicP >= 0.64 and not e.introBeat3 then
       e.introBeat3 = true
       if hasAudio then
         audioMod.play("worm_breach_roar", 0.96, { pitch = 0.82 })
@@ -5076,7 +5124,7 @@ function M.runUnitTest()
   local cfg = bossRegistry.getConfig(5)
   assert(cfg.bossId == 5 and cfg.hp == 46500 and cfg.radius == 44 and cfg.speed == 1.65 and cfg.damage == 51 and cfg.xp == 850 and cfg.knockbackMult == 0.05, "CONFIG mismatch")
 
-  -- 2. Spawn + 360f SPAWN_INTRO -> CHASE via updateSpawnIntro (0.15x world slow-mo)
+  -- 2. Spawn + 540f SPAWN_INTRO (180f Act 0 approach + 360f Acts 1..4) -> CHASE via updateSpawnIntro (0.15x world slow-mo)
   local w = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
   playerMod.reset("KNIGHT")
   local p = playerMod.player
@@ -5084,39 +5132,117 @@ function M.runUnitTest()
   p.iFrames = 999999; p.bossIFrames = 999999
   local b = spawner.spawnBoss(w, p, 5, nil, mockCam, combat)
   assert(b and b.bossId == 5 and b.actionState == "SPAWN_INTRO", "Apophis must start in SPAWN_INTRO")
-  assert(b.introDuration == 360 and b.segments and #b.segments == 16, "16 segments + 360f intro")
+  assert(b.introDuration == intro.INTRO_DURATION and b.introApproachDuration == intro.APPROACH_DURATION and b.segments and #b.segments == 16, "16 segments + 540f intro (180f approach + 360f classic)")
+  local startDist = sqrt((b.introStartX - p.x)^2 + (b.introStartY - p.y)^2)
+  local breachDist = sqrt((b.introBreachX - p.x)^2 + (b.introBreachY - p.y)^2)
+  assert(abs(startDist - 950) <= 1.0, string.format("Apophis introStart dist expected ~950, got %.2f", startDist))
+  assert(abs(breachDist - 380) <= 1.0, string.format("Apophis introBreach dist expected ~380, got %.2f", breachDist))
   assert(b.bodyHitNodes and #b.bodyHitNodes == #BODY_NODE_SEGS, tostring(#BODY_NODE_SEGS) .. " bodyHitNodes required")
   for i = 1, #BODY_NODE_SEGS do assert(b.bodyHitNodes[i].id == b.id and b.bodyHitNodes[i].isBossBodyNode == true, "body node id mismatch") end
 
+  local hudCheckMod = require("src.ui.hud")
+  w.bossMode = true
   local introAudioLog = {}
-  local introAudioSpy = { play = function(name) introAudioLog[#introAudioLog + 1] = name end }
+  local introAudioSpy = {
+    play = function(name, vol, opts)
+      introAudioLog[#introAudioLog + 1] = { name = name, vol = vol or 1.0, pitch = (opts and opts.pitch) or 1.0 }
+    end,
+  }
   local startFrame = w.frameCount or 0
-  local sawAct1Sub, sawAct2Surf, sawAct3Surf, sawAct4Surf = false, false, false, false
-  for f = 1, 365 do
+  local sawAct0Sub, sawAct1Sub, sawAct2Surf, sawAct3Surf, sawAct4Surf = false, false, false, false, false
+  for f = 1, 545 do
     if b.actionState ~= "SPAWN_INTRO" then break end
     bossPhaseCinematic.updateSpawnIntro(w, p, mockCam, 1.0, introAudioSpy, f)
     if b.actionState == "SPAWN_INTRO" then
-      local ip = clamp01(1 - (b.introTimer / max(1, b.introDuration)))
-      local actIdx = intro.getActInfo(ip)
-      assert(b.isSubmerged == (actIdx == 1),
-        string.format("SPAWN_INTRO act %d must have isSubmerged=%s (got %s, p=%.3f)", actIdx, tostring(actIdx == 1), tostring(b.isSubmerged), ip))
-      if actIdx == 1 then sawAct1Sub = true
+      local actIdx, classicP = intro.getBossActInfo(b)
+      assert(b.isSubmerged == (actIdx <= 1),
+        string.format("SPAWN_INTRO act %d must have isSubmerged=%s (got %s, classicP=%.3f)", actIdx, tostring(actIdx <= 1), tostring(b.isSubmerged), classicP))
+      assert(hudCheckMod.shouldShowBossBar(w) == (actIdx >= 1),
+        string.format("HUD boss bar visibility mismatch in act %d", actIdx))
+      if actIdx == 0 then sawAct0Sub = true
+      elseif actIdx == 1 then sawAct1Sub = true
       elseif actIdx == 2 then sawAct2Surf = true
       elseif actIdx == 3 then sawAct3Surf = true
       elseif actIdx == 4 then sawAct4Surf = true end
     end
   end
-  assert(sawAct1Sub and sawAct2Surf and sawAct3Surf and sawAct4Surf,
-    string.format("SPAWN_INTRO must traverse all 4 acts (1=%s 2=%s 3=%s 4=%s)", tostring(sawAct1Sub), tostring(sawAct2Surf), tostring(sawAct3Surf), tostring(sawAct4Surf)))
+  assert(hudCheckMod.shouldShowBossBar({ bossMode = true, currentBoss = { bossId = 5, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 300, dead = false } }) == true,
+    "legacy 360f Apophis mock must keep boss bar visible")
+  assert(sawAct0Sub and sawAct1Sub and sawAct2Surf and sawAct3Surf and sawAct4Surf,
+    string.format("SPAWN_INTRO must traverse all 5 acts (0=%s 1=%s 2=%s 3=%s 4=%s)", tostring(sawAct0Sub), tostring(sawAct1Sub), tostring(sawAct2Surf), tostring(sawAct3Surf), tostring(sawAct4Surf)))
   assert(b.actionState == "CHASE" and b.isTargetable == true and not b.isSubmerged, "intro must transition cleanly to CHASE")
-  assert((w.frameCount or 0) - startFrame < 80, "world frameCount must run at 0.15x slow-mo during intro")
+  assert((w.frameCount or 0) - startFrame < 95, "world frameCount must run at 0.15x slow-mo during intro")
   local sawSnap, sawCrit = false, false
+  local rumbles = {}
   for i = 1, #introAudioLog do
-    if introAudioLog[i] == "worm_bite_snap" then sawSnap = true end
-    if introAudioLog[i] == "crit" then sawCrit = true end
+    local entry = introAudioLog[i]
+    if entry.name == "worm_bite_snap" then sawSnap = true end
+    if entry.name == "crit" then sawCrit = true end
+    if entry.name == "worm_burrow_rumble" then rumbles[#rumbles + 1] = entry end
   end
+  assert(#rumbles >= 4, "expected >=4 escalating worm_burrow_rumble cues (3 approach + Act 1), got " .. tostring(#rumbles))
+  assert(rumbles[1].vol < rumbles[2].vol and rumbles[2].vol < rumbles[3].vol and rumbles[3].vol < rumbles[4].vol,
+    "worm_burrow_rumble volumes must escalate monotonically into Act 1")
+  assert(rumbles[1].pitch < rumbles[2].pitch and rumbles[2].pitch < rumbles[3].pitch and rumbles[3].pitch < rumbles[4].pitch,
+    "worm_burrow_rumble pitches must escalate monotonically into Act 1")
   assert(sawSnap == true and sawCrit == false, "SPAWN_INTRO Act 4 end must play worm_bite_snap (not crit)")
   assert(not hasNaN(b), "no NaNs after intro")
+
+  -- 2A. Camera pan-out offscreen verification across 8 angles x Desktop (1280x720) & Mobile (390x844)
+  do
+    local realCam = require("src.core.camera")
+    local prevW, prevH = realCam.viewW, realCam.viewH
+    local prevX, prevY = realCam.x, realCam.y
+    local prevBase, prevZoom = realCam.baseZoom, realCam.zoom
+    local prevMult = realCam.combatZoomMult
+    local prevMI = realCam.matchIntro.active
+    local prevIsC, prevRet, prevLb = realCam.cinematic.isCinematic, realCam.cinematic.returningToPlayer, realCam.cinematic.letterboxProgress
+    local prevPanX, prevPanY, prevBz = realCam.cinematic.panX, realCam.cinematic.panY, realCam.cinematic.bossZoom
+    realCam.matchIntro.active = false
+    for _, dims in ipairs({ { 1280, 720, "Desktop" }, { 390, 844, "Mobile" } }) do
+      local vw, vh, label = dims[1], dims[2], dims[3]
+      for k = 0, 7 do
+        local ang = k * (TAU / 8)
+        local testBoss = {
+          bossId = 5, actionState = "SPAWN_INTRO",
+          introDuration = intro.INTRO_DURATION,
+          introApproachDuration = intro.APPROACH_DURATION,
+          introTimer = intro.INTRO_DURATION,
+          introPlayerX = 0, introPlayerY = 0,
+          introBreachX = cos(ang) * 380, introBreachY = sin(ang) * 380,
+          introStartX = cos(ang) * 950, introStartY = sin(ang) * 950,
+          x = cos(ang) * 950, y = sin(ang) * 950,
+          facing = (cos(ang) >= 0) and -1 or 1,
+        }
+        local cw = { currentBoss = testBoss, phaseCinematic = nil }
+        local tp = { x = 0, y = 0 }
+        realCam.updateDimensions(vw, vh)
+        realCam.resetZoom()
+        realCam.cinematic.isCinematic = false
+        realCam.cinematic.returningToPlayer = false
+        realCam.followTarget(0, 0)
+        for f = 1, 78 do
+          testBoss.introTimer = intro.INTRO_DURATION - f
+          local _, _, ap = intro.getBossActInfo(testBoss)
+          if ap >= intro.TRAVEL_START then
+            testBoss.x, testBoss.y = intro.getApproachPos(testBoss, ap)
+          end
+          realCam.updateBossChoreography(1.0, cw, tp, nil)
+        end
+        local left, right = realCam.x, realCam.x + realCam.camViewW
+        local top, bot = realCam.y, realCam.y + realCam.camViewH
+        local margin = max(left - tp.x, tp.x - right, top - tp.y, tp.y - bot)
+        assert(margin >= 140, string.format("%s ang=%.2f f=78 player margin %.1f < 140px", label, ang, margin))
+      end
+    end
+    realCam.viewW, realCam.viewH = prevW, prevH
+    realCam.x, realCam.y = prevX, prevY
+    realCam.baseZoom = prevBase; realCam.combatZoomMult = prevMult
+    realCam.setZoom(prevZoom)
+    realCam.matchIntro.active = prevMI
+    realCam.cinematic.isCinematic = prevIsC; realCam.cinematic.returningToPlayer = prevRet; realCam.cinematic.letterboxProgress = prevLb
+    realCam.cinematic.panX, realCam.cinematic.panY, realCam.cinematic.bossZoom = prevPanX, prevPanY, prevBz
+  end
 
   -- 2B. Continuity assertions for SPAWN_INTRO -> CHASE & AMBUSH_BREACH -> RECOVERY (facing 1 & -1)
   do
@@ -5133,19 +5259,19 @@ function M.runUnitTest()
       bC.x, bC.y, bC.facing = 0, 0, fSign
       M.init(bC, wC)
       bC.introAnimFrame = 45
-      for f = 1, 359 do
+      for f = 1, M.CONFIG.introDuration - 1 do
         bC.introAnimFrame = bC.introAnimFrame + 1
         wC.frameCount = (wC.frameCount or 0) + 0.15
         M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
       end
-      assert(bC.actionState == "SPAWN_INTRO", "Expected SPAWN_INTRO at f=359")
-      local p359 = clamp01(1 - (bC.introTimer / max(1, bC.introDuration or M.CONFIG.introDuration)))
-      intro.copyPoseAtProgress(tmpSegs, bC, p359, bC.introAnimFrame)
+      assert(bC.actionState == "SPAWN_INTRO", "Expected SPAWN_INTRO at f=" .. tostring(M.CONFIG.introDuration - 1))
+      local _, pLast = intro.getBossActInfo(bC)
+      intro.copyPoseAtProgress(tmpSegs, bC, pLast, bC.introAnimFrame)
       local sx0, sy0 = tmpSegs[1].sx, tmpSegs[1].sy
       bC.introAnimFrame = bC.introAnimFrame + 1
       wC.frameCount = (wC.frameCount or 0) + 0.15
       M.update(wC, pC, bC, 1.0, combat, bossHazards, nil, mockCam)
-      assert(bC.actionState == "CHASE" and bC.craterA.open == 0 and bC.craterB.open == 0, "Expected clean CHASE at f=360")
+      assert(bC.actionState == "CHASE" and bC.craterA.open == 0 and bC.craterB.open == 0, "Expected clean CHASE at f=" .. tostring(M.CONFIG.introDuration))
       assert(bC.prevHeadX == bC.x and bC.prevHeadY == bC.y, "prevHeadX/Y must match head after SPAWN_INTRO")
       local j0 = sqrt((bC.segments[1].sx - sx0)^2 + (bC.segments[1].sy - sy0)^2)
       assert(j0 <= 6.0, string.format("SPAWN_INTRO->CHASE head jump %.2f > 6.0 (facing=%d)", j0, fSign))

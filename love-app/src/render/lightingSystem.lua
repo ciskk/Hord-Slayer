@@ -5,6 +5,7 @@
 local environment = require("src.render.environment")
 local deathAnimation = require("src.render.deathAnimation")
 local arenaObstacles = require("src.world.arenaObstacles")
+local apophisIntro = require("src.render.bosses.apophisIntro")
 
 local M = {}
 
@@ -445,14 +446,20 @@ function M.getBoss2IntroLightParams(boss)
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 end
 
--- Zero-GC dynamic light envelope synchronized to Boss 5 (Apófis) 4-act sand breach SPAWN_INTRO
+-- Zero-GC dynamic light envelope synchronized to Boss 5 (Apófis) Act 0 approach + 4-act sand breach SPAWN_INTRO
 function M.getBoss5IntroLightParams(boss)
   local bl = BOSS_LIGHTS[5]
-  local bx = (boss and boss.x) or 0
-  local by = (boss and boss.y) or 0
-  local introMax = max(1, (boss and boss.introDuration) or 360)
-  local p = clamp01(1 - (((boss and boss.introTimer) or 0) / introMax))
+  local act, classicP, approachP = apophisIntro.getBossActInfo(boss)
+  local hasApproach = boss and boss.introDuration and boss.introDuration > apophisIntro.CLASSIC_DURATION and boss.introBreachX ~= nil
+  local bx = hasApproach and boss.introBreachX or ((boss and boss.x) or 0)
+  local by = hasApproach and boss.introBreachY or ((boss and boss.y) or 0)
 
+  if act == 0 then
+    local u = smoothstep(seg(approachP, apophisIntro.PAN_OUT_END, 1.0))
+    return bx, by + 58, lerp(80, 105, u), 0.98, 0.60, 0.24, lerp(0.0, 0.16, u), 0, 0, 0, 0, 0, 0, 0
+  end
+
+  local p = classicP
   local ly, rad, r, g, b, intensity
   local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
 

@@ -480,8 +480,24 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
   if not world or not player then return nil end
   local cfg = bossRegistry.getConfig(bossId)
   local ang = random() * TAU
-  local bx = player.x + cos(ang) * 380
-  local by = player.y + sin(ang) * 380
+  local breachX = player.x + cos(ang) * 380
+  local breachY = player.y + sin(ang) * 380
+  local bx, by = breachX, breachY
+  local facing = (breachX >= player.x) and -1 or 1
+  local introPlayerX, introPlayerY = nil, nil
+  local introStartX, introStartY = nil, nil
+  local introBreachX, introBreachY = nil, nil
+  local introSpawnAngle = nil
+  local fromSpawnerInit = nil
+  if bossId == 5 then
+    introPlayerX, introPlayerY = player.x, player.y
+    introBreachX, introBreachY = breachX, breachY
+    introStartX = player.x + cos(ang) * 950
+    introStartY = player.y + sin(ang) * 950
+    bx, by = introStartX, introStartY
+    introSpawnAngle = ang
+    fromSpawnerInit = true
+  end
 
   worldEvents.dismissBloodAltar(world, combat)
 
@@ -496,6 +512,14 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     bossId = bossId,
     x = bx,
     y = by,
+    introPlayerX = introPlayerX,
+    introPlayerY = introPlayerY,
+    introStartX = introStartX,
+    introStartY = introStartY,
+    introBreachX = introBreachX,
+    introBreachY = introBreachY,
+    introSpawnAngle = introSpawnAngle,
+    _fromSpawnerInit = fromSpawnerInit,
     vx = 0, vy = 0,
     pushVx = 0, pushVy = 0,
     radius = cfg.radius or 44,
@@ -505,7 +529,7 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     dmg = cfg.damage or 49,
     xp = cfg.xp or 450,
     color = cfg.color or "#8e44ad",
-    facing = (bx >= player.x) and -1 or 1,
+    facing = facing,
     aimAngle = 0,
     hitFlash = 0,
     freezeTimer = 0,
@@ -542,7 +566,7 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     if audioMod and audioMod.play then audioMod.play("boss") end
     if cam and cam.triggerShake then cam.triggerShake(16) end
   elseif bossId == 5 then
-    if cam and cam.triggerShake then cam.triggerShake(4.5) end
+    if cam and cam.triggerShake then cam.triggerShake(3.5) end
   else
     if cam and cam.triggerShake then cam.triggerShake(4) end
   end

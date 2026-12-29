@@ -102,6 +102,9 @@ local EXTRA_QA_SCENARIOS = {
   "v1_bestiary_apophis",
   "v1_achievements_apophis",
   "v1_achievements_all_bosses",
+  "boss5_intro_approach_qa",
+  "boss5_intro_trail_closeup_qa",
+  "boss5_intro_breach_qa",
   "boss5_live_anim_qa",
   "boss5_live_states_qa",
   "boss5_tail_whip_qa",
@@ -1268,7 +1271,7 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" then
+  elseif scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_intro_breach_qa" or scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" then
     qa.clearBoss5LiveCache()
     return true
 
@@ -3659,7 +3662,7 @@ function qa.stepParityScript(scene, frame, deps)
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end
-  elseif scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" then
+  elseif scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_intro_breach_qa" or scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" then
     return true
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0
@@ -3838,6 +3841,7 @@ do
     local arenaObstacles = require("src.world.arenaObstacles")
     local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
     local apophis = require("src.entities.bosses.apophis")
+    local hud = require("src.ui.hud")
 
     local cache = qa._boss5LiveCache
     if cache and cache.scene == scene and cache.w == w and cache.h == h and cache.sheetCanvas then
@@ -3858,7 +3862,7 @@ do
     local C = theme.C
 
     local isPortrait = (h > w)
-    local isFourPanel = (scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa")
+    local isFourPanel = (scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa")
     local cols = isFourPanel and 2 or (isPortrait and 2 or 4)
     local rows = isFourPanel and 2 or (isPortrait and 4 or 2)
     local cellW = floor(w / cols)
@@ -4116,6 +4120,32 @@ do
         vg.reset()
       end
 
+      -- Optional full-resolution HUD overlay scaled cleanly into tmp
+      if o.showHud == true then
+        local hudTmp = lg.newCanvas(refW, refH, { msaa = 0, dpiscale = 1 })
+        lg.setScissor()
+        lg.setCanvas({ hudTmp, stencil = true })
+        lg.origin()
+        lg.clear(0, 0, 0, 0)
+        lg.setShader()
+        lg.setBlendMode("alpha", "alphamultiply")
+        vg.reset()
+        hud.draw(simW, p, refW, refH, {
+          hudAlpha = 1.0,
+          forceMode = (refH > refW) and "portrait" or "desktop",
+          forceSafe = { top = 0, bottom = 0, left = 0, right = 0 },
+        })
+        vg.reset()
+        lg.setScissor()
+        lg.setCanvas({ tmp, stencil = true })
+        lg.origin()
+        lg.setShader()
+        lg.setBlendMode("alpha", "alphamultiply")
+        lg.setColor(1, 1, 1, 1)
+        lg.draw(hudTmp, 0, 0, 0, pw / refW, ph / refH)
+        hudTmp:release()
+      end
+
       -- Optional sub-view badge inside tmp
       if o.subTag and o.subTag ~= "" then
         local tw = subTagFont:getWidth(o.subTag) + 10
@@ -4213,21 +4243,242 @@ do
       local leftW = floor(innerW * 0.5) - 1
       local rightW = innerW - leftW - 2
 
-      if scene == "boss5_live_anim_qa" then
-        -- Panel 1: SPAWN_INTRO f=355 vs CHASE f=362 (Top/Bottom)
+      if scene == "boss5_intro_approach_qa" then
+        -- 4 panels preserving exact aspect ratio w/h: f=78 (pan offscreen), f=132 (tracking shot), f=192 (arrival spiral), f=345 (classic tower breach)
+        local introMod = require("src.render.bosses.apophisIntro")
+        local simW = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+        simW.bossMode = true
+        simW.bossIndex = 2
+        simW.frameCount = 45
+        playerMod.reset("KNIGHT")
+        local p = playerMod.player
+        p.x, p.y = 0, 0
+        p.vx, p.vy = 0, 0
+        p.facing = 1
+        p.iFrames = 999999
+        p.bossIFrames = 999999
+        p.hp = p.maxHp
+        p.orbitals = 0
+        p.auraLvl = 0
+        local ang = isPortrait and -1.25 or 0.08
+        local ca, sa = math.cos(ang), math.sin(ang)
+        local breachX, breachY = p.x + ca * introMod.BREACH_DIST, p.y + sa * introMod.BREACH_DIST
+        local startX, startY = p.x + ca * introMod.APPROACH_START_DIST, p.y + sa * introMod.APPROACH_START_DIST
+        local boss = spawner.spawnBoss(simW, p, 5, nil, globalCam, combat)
+        boss.introPlayerX, boss.introPlayerY = p.x, p.y
+        boss.introBreachX, boss.introBreachY = breachX, breachY
+        boss.introStartX, boss.introStartY = startX, startY
+        boss.introSpawnAngle = ang
+        boss.x, boss.y = startX, startY
+        boss.facing = (breachX >= p.x) and -1 or 1
+        boss.titleTimer = 0
+        boss._fromSpawnerInit = true
+        apophis.init(boss, simW)
+        boss.introAnimFrame = 45
+        local gcMod = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
+        if gcMod and gcMod.clearGroundCraters then gcMod.clearGroundCraters() end
+
+        globalCam.updateDimensions(w, h)
+        globalCam.matchIntro.active = false
+        globalCam.resetZoom()
+        globalCam.cinematic.isCinematic = false
+        globalCam.cinematic.returningToPlayer = false
+        globalCam.cinematic.letterboxProgress = 0
+        globalCam.followTarget(p.x, p.y)
+
+        local aspect = w / h
+        local fitW = innerW
+        local fitH = floor(fitW / aspect)
+        if fitH > innerH then
+          fitH = innerH
+          fitW = floor(fitH * aspect)
+        end
+        local padX = floor((innerW - fitW) * 0.5)
+        local padY = floor((innerH - fitH) * 0.5)
+
+        local marks = {
+          { idx = 1, targetF = 78,  title = isPortrait and "1. PAN OFF (f=78)" or "1. PAN FORA DE TELA (f=78, Ato 0B)", tag = "A0B PAN OUT" },
+          { idx = 2, targetF = 132, title = isPortrait and "2. TRACK (f=132)" or "2. TRACKING SHOT (f=132, Ato 0C)", tag = "A0C TRACKING" },
+          { idx = 3, targetF = 192, title = isPortrait and "3. ESPIRAL (f=192)" or "3. CHEGADA ~380px (f=192, Ato 1A)", tag = "A1A ESPIRAL" },
+          { idx = 4, targetF = 345, title = isPortrait and "4. TORRE (f=345)" or "4. IRRUPCAO CLASSICA (f=345, Ato 2B)", tag = "A2B TORRE" },
+        }
+        local curF = 0
+        for _, m in ipairs(marks) do
+          while curF < m.targetF do
+            curF = curF + 1
+            bossPhaseCinematic.updateSpawnIntro(simW, p, globalCam, 1.0, nil, 45 + curF)
+            globalCam.updateBossChoreography(1.0, simW, p, nil)
+          end
+          local ix, iy = cellOrigin(m.idx)
+          local cx = globalCam.x + globalCam.camViewW * 0.5
+          local cy = globalCam.y + globalCam.camViewH * 0.5
+          local left, right = globalCam.x, globalCam.x + globalCam.camViewW
+          local top, bot = globalCam.y, globalCam.y + globalCam.camViewH
+          local heroVis = (p.x >= left and p.x <= right and p.y >= top and p.y <= bot)
+          local margin = math.max(left - p.x, p.x - right, top - p.y, p.y - bot)
+          local showBar = hud.shouldShowBossBar(simW)
+          if m.idx == 1 then
+            assert(not heroVis, string.format("boss5_intro_approach_qa f=78 hero must be 100%% offscreen (margin=%.1f)", margin))
+            assert(not showBar, "boss5_intro_approach_qa f=78 boss bar must be hidden in Act 0")
+          elseif m.idx == 2 then
+            assert(not showBar, "boss5_intro_approach_qa f=132 boss bar must be hidden in Act 0")
+          else
+            assert(showBar, string.format("boss5_intro_approach_qa f=%d boss bar must be visible in classic intro", curF))
+          end
+          local actIdx, classicP, approachP = introMod.getBossActInfo(boss)
+          local camDist = math.sqrt((cx - p.x)^2 + (cy - p.y)^2)
+          local bossDist = math.sqrt((boss.x - p.x)^2 + (boss.y - p.y)^2)
+          local l1 = string.format("f=%d act=%d ap=%.2f cp=%.2f z=%.2f bar=%s", curF, actIdx, approachP, classicP, globalCam.zoom, showBar and "ON" or "OFF")
+          local l2 = string.format("camD=%.0f bossD=%.0f hero=%s m=%.0fpx", camDist, bossDist, heroVis and "YES" or "NO", margin)
+          renderSimIntoCanvas(simW, p, boss, ix + padX, iy + padY, fitW, fitH, cx, cy, globalCam.zoom, w, h,
+            { subTag = m.tag, showHero = true, showHud = true })
+          drawCellChrome(m.idx, m.title, l1, l2, nil)
+        end
+
+      elseif scene == "boss5_intro_trail_closeup_qa" then
+        -- 4 panels validating Phase 2 discreet organic dune trail in close-up across angles and Act 0C -> 1A crossfade
+        local introMod = require("src.render.bosses.apophisIntro")
+        local function createApproachSim(ang)
+          local simW = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
+          simW.bossMode = true
+          simW.bossIndex = 2
+          simW.frameCount = 45
+          playerMod.reset("KNIGHT")
+          local p = playerMod.player
+          p.x, p.y = 0, 0; p.vx, p.vy = 0, 0; p.facing = 1
+          p.iFrames = 999999; p.bossIFrames = 999999; p.hp = p.maxHp
+          p.orbitals = 0; p.auraLvl = 0
+          local ca, sa = math.cos(ang), math.sin(ang)
+          local breachX, breachY = ca * introMod.BREACH_DIST, sa * introMod.BREACH_DIST
+          local startX, startY = ca * introMod.APPROACH_START_DIST, sa * introMod.APPROACH_START_DIST
+          local simCam = makePanelCam(startX, startY, innerW, innerH, 1.0)
+          local boss = spawner.spawnBoss(simW, p, 5, nil, simCam, combat)
+          boss.introPlayerX, boss.introPlayerY = 0, 0
+          boss.introBreachX, boss.introBreachY = breachX, breachY
+          boss.introStartX, boss.introStartY = startX, startY
+          boss.introSpawnAngle = ang
+          boss.x, boss.y = startX, startY
+          boss.facing = (breachX >= 0) and -1 or 1
+          boss.titleTimer = 0
+          boss._fromSpawnerInit = true
+          apophis.init(boss, simW)
+          boss.introAnimFrame = 45
+          local gcMod = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
+          if gcMod and gcMod.clearGroundCraters then gcMod.clearGroundCraters() end
+          return simW, p, boss, simCam
+        end
+        local function advanceTo(simW, p, boss, simCam, fromF, targetF)
+          local cur = fromF
+          while cur < targetF do
+            cur = cur + 1
+            bossPhaseCinematic.updateSpawnIntro(simW, p, simCam, 1.0, nil, 45 + cur)
+          end
+          return cur
+        end
+
+        -- Panel 1: f=76 (Ato 0B, ang=0.08, distant stir close-up)
+        do
+          local ix, iy = cellOrigin(1)
+          local simW, p, boss, simCam = createApproachSim(0.08)
+          advanceTo(simW, p, boss, simCam, 0, 76)
+          local actIdx, _, ap = introMod.getBossActInfo(boss)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, boss.x + 22, boss.y + 4, isPortrait and 0.85 or 1.45, innerW, innerH,
+            { subTag = "A0B STIR f=76", showHero = false })
+          drawCellChrome(1, isPortrait and "1. STIR f=76" or "1. DESPERTAR DISCRETO (f=76, ang=0.08)",
+            string.format("f=76 act=%d ap=%.2f x=%.0f y=%.0f", actIdx, ap, boss.x, boss.y),
+            "ondulacao alongada sem espinhos", nil)
+        end
+
+        -- Panel 2: f=132 (Ato 0C, ang=0.08, horizontal full wake close-up)
+        do
+          local ix, iy = cellOrigin(2)
+          local simW, p, boss, simCam = createApproachSim(0.08)
+          advanceTo(simW, p, boss, simCam, 0, 132)
+          local actIdx, _, ap = introMod.getBossActInfo(boss)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, boss.x + 85, boss.y + 8, isPortrait and 0.62 or 1.15, innerW, innerH,
+            { subTag = "A0C HORIZ f=132", showHero = false })
+          drawCellChrome(2, isPortrait and "2. HORIZ f=132" or "2. TRILHA HORIZONTAL (f=132, ang=0.08)",
+            string.format("f=132 act=%d ap=%.2f x=%.0f y=%.0f", actIdx, ap, boss.x, boss.y),
+            "sulco continuo + crista unica", nil)
+        end
+
+        -- Panel 3: f=132 (Ato 0C, ang=-1.25, steep diagonal close-up)
+        do
+          local ix, iy = cellOrigin(3)
+          local simW, p, boss, simCam = createApproachSim(-1.25)
+          advanceTo(simW, p, boss, simCam, 0, 132)
+          local actIdx, _, ap = introMod.getBossActInfo(boss)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, boss.x + 28, boss.y - 82, isPortrait and 0.85 or 1.05, innerW, innerH,
+            { subTag = "A0C DIAG f=132", showHero = false })
+          drawCellChrome(3, isPortrait and "3. DIAG f=132" or "3. TRILHA DIAGONAL (f=132, ang=-1.25)",
+            string.format("f=132 act=%d ap=%.2f x=%.0f y=%.0f", actIdx, ap, boss.x, boss.y),
+            "elipses alinhadas a tangente", nil)
+        end
+
+        -- Panel 4: Crossfade Ato 0C f=176 | Ato 1A f=190 (top/bottom split)
+        do
+          local ix, iy = cellOrigin(4)
+          local simW, p, boss, simCam = createApproachSim(0.08)
+          advanceTo(simW, p, boss, simCam, 0, 176)
+          local a0, cp0, ap0 = introMod.getBossActInfo(boss)
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, boss.introBreachX + 100, boss.introBreachY + 12, isPortrait and 0.52 or 0.90, innerW, topH,
+            { subTag = "A0C->1A f=176", showHero = false })
+          advanceTo(simW, p, boss, simCam, 176, 190)
+          local a1, cp1, ap1 = introMod.getBossActInfo(boss)
+          renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, boss.introBreachX + 100, boss.introBreachY + 12, isPortrait and 0.52 or 0.90, innerW, botH,
+            { subTag = "A1A CRIST f=190", showHero = false })
+          drawCellChrome(4, isPortrait and "4. FADE 0C|1A" or "4. CROSSFADE ATO 0C (f=176) | ATO 1A (f=190)",
+            string.format("f176 a=%d ap=%.2f cp=%.2f", a0, ap0, cp0),
+            string.format("f190 a=%d ap=%.2f cp=%.2f", a1, ap1, cp1), "tb")
+        end
+
+      elseif scene == "boss5_intro_breach_qa" then
+        -- 8-panel frame-by-frame sand breach polish (Act 1B funnel -> Act 2 eruption -> Act 3A transition)
+        local introMod = require("src.render.bosses.apophisIntro")
+        local frames = {
+          { idx = 1, f = 263, pLbl = "0.23", face =  1, title = isPortrait and "1. FUNIL (0.23)"  or "1. FUNIL DE COLAPSO (p=0.23)",     tag = "A1B p=0.23", sub = "sem domo espetado" },
+          { idx = 2, f = 277, pLbl = "0.27", face =  1, title = isPortrait and "2. RUPT (0.27)"   or "2. RUPTURA INICIAL (p=0.27)",      tag = "A2A p=0.27", sub = "broca sem achatar" },
+          { idx = 3, f = 288, pLbl = "0.30", face =  1, title = isPortrait and "3. ONDA (0.30)"   or "3. CABECA + ONDA + L3 (p=0.30)",   tag = "A2A p=0.30", sub = "onda terrea sutil" },
+          { idx = 4, f = 302, pLbl = "0.34", face =  1, title = isPortrait and "4. CASC (0.34)"   or "4. CURVA-S + CASCATA (p=0.34)",    tag = "A2A p=0.34", sub = "areia nas placas" },
+          { idx = 5, f = 320, pLbl = "0.39", face =  1, title = isPortrait and "5. APICE (0.39)"  or "5. PESO + PEDREGULHOS (p=0.39)",   tag = "A2A p=0.39", sub = "sombras no chao" },
+          { idx = 6, f = 338, pLbl = "0.44", face = -1, title = isPortrait and "6. TORRE (0.44)"  or "6. TORRE f:-1 + POUSO (p=0.44)",   tag = "A2B p=0.44", sub = "quique + puff" },
+          { idx = 7, f = 360, pLbl = "0.50", face =  1, title = isPortrait and "7. ARQUEIO (0.50)" or "7. ARQUEIO COBRA-REI (p=0.50)",   tag = "A2B p=0.50", sub = "assentamento limpo" },
+          { idx = 8, f = 382, pLbl = "0.56", face =  1, title = isPortrait and "8. RECUO (0.56)"  or "8. TRANSICAO ATO 3A (p=0.56)",     tag = "A3A p=0.56", sub = "abertura limpa" },
+        }
+        for _, fr in ipairs(frames) do
+          local ix, iy = cellOrigin(fr.idx)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          p.x, p.y = -220 * fr.face, 40
+          boss.x, boss.y, boss.facing = 0, 0, fr.face
+          apophis.init(boss, simW)
+          boss.introAnimFrame = 45
+          stepSim(simW, p, boss, simCam, fr.f)
+          local actIdx, cp = introMod.getBossActInfo(boss)
+          local zView = isPortrait and 0.60 or 0.86
+          local cY = (fr.idx == 1) and 48 or -6
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, 0, cY, zView, innerW, innerH,
+            { subTag = fr.tag, showHero = false })
+          drawCellChrome(fr.idx, fr.title,
+            string.format("f=%d act=%d cp=%.2f fac=%+d", fr.f, actIdx, cp, fr.face),
+            fr.sub, nil)
+        end
+
+      elseif scene == "boss5_live_anim_qa" then
+        -- Panel 1: SPAWN_INTRO f=(dur-5) vs CHASE f=(dur+2) (Top/Bottom)
         do
           local ix, iy = cellOrigin(1)
           local simW, p, boss, simCam = createSimContext("KNIGHT")
           p.x, p.y = -110, 95
-          stepSim(simW, p, boss, simCam, 355)
-          local l1a, l2a = formatTelemetry(boss, "f355", nil)
+          local fPre = (boss.introDuration or 540) - 5
+          stepSim(simW, p, boss, simCam, fPre)
+          local l1a, l2a = formatTelemetry(boss, "f" .. tostring(fPre), nil)
           renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, topH, 0, -10, 0.52, 316, 153,
-            { subTag = "INTRO f=355", showHero = false, drawCrosshairAt = { 0, 0 } })
+            { subTag = "INTRO f=" .. tostring(fPre), showHero = false, drawCrosshairAt = { 0, 0 } })
           stepSim(simW, p, boss, simCam, 7)
-          local l1b, l2b = formatTelemetry(boss, "f362", nil)
+          local l1b, l2b = formatTelemetry(boss, "f" .. tostring(fPre + 7), nil)
           renderSimIntoCanvas(simW, p, boss, ix, iy + topH + 2, innerW, botH, 0, -10, 0.52, 316, 153,
-            { subTag = "CHASE f=362", showHero = false, drawCrosshairAt = { 0, 0 } })
-          drawCellChrome(1, isPortrait and "1. INTRO->CHASE" or "1. INTRO f=355 -> CHASE f=362", l1a, l2b, "tb")
+            { subTag = "CHASE f=" .. tostring(fPre + 7), showHero = false, drawCrosshairAt = { 0, 0 } })
+          drawCellChrome(1, isPortrait and "1. INTRO->CHASE" or string.format("1. INTRO f=%d -> CHASE f=%d", fPre, fPre + 7), l1a, l2b, "tb")
         end
 
         -- Panel 2: Active Orbital CHASE (dist < 64, zero freeze!)

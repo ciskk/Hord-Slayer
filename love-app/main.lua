@@ -5618,6 +5618,23 @@ local function runUnitAssertions()
       local _, _, lRad, lR, lG, lB, lInt = lsMod.getBoss5IntroLightParams({ bossId = 5, x = 0, y = 0, introDuration = 360, introTimer = 360 * (1 - pr) })
       assert(lRad > 0 and lR >= 0 and lG >= 0 and lB >= 0 and lInt >= 0, "valid intro light params")
     end
+    -- Phase 1 extended approach sweep (540f = 180f Act 0 + 360f Acts 1..4)
+    for _, el in ipairs({ 0, 30, 62, 78, 120, 179, 180, 225, 360, 480, 540 }) do
+      local apBoss = {
+        bossId = 5, x = -570, y = 0, facing = 1, actionState = "SPAWN_INTRO",
+        introDuration = aIntro.INTRO_DURATION, introApproachDuration = aIntro.APPROACH_DURATION,
+        introTimer = aIntro.INTRO_DURATION - el,
+        introStartX = -570, introStartY = 0, introBreachX = 0, introBreachY = 0, introPlayerX = 380, introPlayerY = 0,
+      }
+      local actIdx = aIntro.getBossActInfo(apBoss)
+      assert(actIdx >= 0 and actIdx <= 4, "valid extended act index")
+      local zD = aIntro.getIntroFraming(apBoss, 1.25, 1280, 720, { x = 380, y = 0 })
+      local zM = aIntro.getIntroFraming(apBoss, 0.80, 390, 844, { x = 380, y = 0 })
+      assert(zD >= 0.4 and zM >= 0.4, "valid extended intro camera zoom")
+      aRen.draw(apBoss, 45, nil)
+      local _, _, lRad, lR, lG, lB, lInt = lsMod.getBoss5IntroLightParams(apBoss)
+      assert(lRad > 0 and lR >= 0 and lG >= 0 and lB >= 0 and lInt >= 0, "valid extended intro light params")
+    end
     local prevPanX, prevPanY, prevZoom = cam.cinematic.panX, cam.cinematic.panY, cam.zoom
     local prevIsCine, prevRet, prevLb = cam.cinematic.isCinematic, cam.cinematic.returningToPlayer, cam.cinematic.letterboxProgress
     local mockBossW = { currentBoss = { bossId = 5, x = 120, y = -30, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 180 } }
@@ -7134,6 +7151,9 @@ function love.update(dt)
       or qaScene == "boss2_intro_qa"
       or qaScene == "boss5_apophis_qa"
       or qaScene == "boss5_intro_qa"
+      or qaScene == "boss5_intro_approach_qa"
+      or qaScene == "boss5_intro_trail_closeup_qa"
+      or qaScene == "boss5_intro_breach_qa"
       or qaScene == "boss5_live_anim_qa"
       or qaScene == "boss5_live_states_qa"
       or qaScene == "boss5_tail_whip_qa"
@@ -9571,7 +9591,7 @@ function love.draw()
         vg.reset()
       end
       widgets.endFrame(); qa.afterDraw(); return
-    elseif qaScene == "boss5_live_anim_qa" or qaScene == "boss5_live_states_qa" or qaScene == "boss5_tail_whip_qa" or qaScene == "boss5_eggs_qa" or qaScene == "boss5_outcrops_qa" or qaScene == "boss5_ring_qa" or qaScene == "boss5_coil_dash_qa" or qaScene == "boss5_leap_f1_qa" then
+    elseif qaScene == "boss5_intro_approach_qa" or qaScene == "boss5_intro_trail_closeup_qa" or qaScene == "boss5_intro_breach_qa" or qaScene == "boss5_live_anim_qa" or qaScene == "boss5_live_states_qa" or qaScene == "boss5_tail_whip_qa" or qaScene == "boss5_eggs_qa" or qaScene == "boss5_outcrops_qa" or qaScene == "boss5_ring_qa" or qaScene == "boss5_coil_dash_qa" or qaScene == "boss5_leap_f1_qa" then
       qa.drawBoss5LiveSheet(qaScene, w, h, buildQaDeps())
       widgets.endFrame(); qa.afterDraw(); return
     elseif qaScene == "phase_v15_boss3_qa" then
