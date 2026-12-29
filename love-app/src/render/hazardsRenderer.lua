@@ -3021,33 +3021,111 @@ function M.drawProjectiles(world, frameCount, playerRef)
           end
         end
 
-        -- 5. Reforming dark Vampire Lord silhouette rising at destination (p > 0.74)
-        if p > 0.74 then
-          local rp = min(1, (p - 0.74) / 0.26)
-          local rScale = 0.35 + rp * 0.65
+        -- 5. Reforming gothic Vampire Lord silhouette rising at destination (p > 0.72, strictly convex sub-parts)
+        if p > 0.72 then
+          local rp = min(1, (p - 0.72) / 0.28)
+          local rScale = 0.42 + rp * 0.58
           vg.push()
           vg.translate(tx, ty)
           vg.scale(rScale, rScale)
-          vg.mulAlpha(rp * 0.82)
-          -- Dark billowing cloak & unfolding shadow wings
+          vg.mulAlpha(rp * 0.88)
+
+          -- 1. Unfolding lateral bat wings (strictly convex quad + outer tip triangle per side)
+          for side = -1, 1, 2 do
+            vg.push()
+            vg.scale(side, 1)
+            local wOpen = 0.45 + 0.55 * rp
+            vg.setFillColor("#0a0108")
+            vg.beginPath()
+            vg.moveTo(14, -14)
+            vg.lineTo(48 * wOpen, -34 * wOpen)
+            vg.lineTo(44 * wOpen, 10)
+            vg.lineTo(18, 18)
+            vg.closePath()
+            vg.fill()
+            vg.beginPath()
+            vg.moveTo(48 * wOpen, -34 * wOpen)
+            vg.lineTo(74 * wOpen, -12 * wOpen)
+            vg.lineTo(44 * wOpen, 10)
+            vg.closePath()
+            vg.fill()
+            vg.setStrokeColor(1, 23 / 255, 68 / 255, rp * 0.55)
+            vg.setLineWidth(1.3)
+            vg.beginPath()
+            vg.moveTo(14, -14)
+            vg.lineTo(48 * wOpen, -34 * wOpen)
+            vg.lineTo(74 * wOpen, -12 * wOpen)
+            vg.stroke()
+            vg.pop()
+          end
+
+          -- 2. Tapered imperial cloak (convex pentagon)
           vg.setFillColor("#070109")
           vg.beginPath()
-          vg.moveTo(0, -34)
-          vg.quadraticCurveTo(-52 * rp, -48, -68 * rp, -12)
-          vg.quadraticCurveTo(-40 * rp, 18, -22, 42)
-          vg.lineTo(22, 42)
-          vg.quadraticCurveTo(40 * rp, 18, 68 * rp, -12)
-          vg.quadraticCurveTo(52 * rp, -48, 0, -34)
+          vg.moveTo(-22, -16)
+          vg.lineTo(22, -16)
+          vg.lineTo(24, 46)
+          vg.lineTo(0, 52)
+          vg.lineTo(-24, 46)
           vg.closePath()
           vg.fill()
-          -- Crimson mist rim glow
-          vg.setStrokeColor(1, 23 / 255, 68 / 255, rp * 0.45)
-          vg.setLineWidth(1.6)
+
+          -- 3. Swept Dracula high collar on shoulders (convex quad per side)
+          for side = -1, 1, 2 do
+            vg.push()
+            vg.scale(side, 1)
+            vg.setFillColor("#090106")
+            vg.beginPath()
+            vg.moveTo(10, -16)
+            vg.lineTo(26, -40)
+            vg.lineTo(20, -14)
+            vg.lineTo(10, -8)
+            vg.closePath()
+            vg.fill()
+            vg.setStrokeColor(212 / 255, 169 / 255, 40 / 255, rp * 0.45)
+            vg.setLineWidth(0.95)
+            vg.beginPath()
+            vg.moveTo(10, -16); vg.lineTo(26, -40)
+            vg.stroke()
+            vg.pop()
+          end
+
+          -- 4. 3 imperial crown spikes emerging above the head (triangles)
+          vg.setFillColor("#14040a")
+          vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, rp * 0.55)
+          vg.setLineWidth(0.85)
+          for sIdx = -1, 1 do
+            local sx = sIdx * 6
+            local sh = (sIdx == 0) and 14 or 9
+            vg.beginPath()
+            vg.moveTo(sx - 2.6, -34)
+            vg.lineTo(sx, -34 - sh * rp)
+            vg.lineTo(sx + 2.6, -34)
+            vg.closePath()
+            vg.fill()
+            vg.stroke()
+          end
+
+          -- 5. Awakening crimson eyes + thin ether trails + subtle heart ruby at (0, 2)
+          local eA = min(1, rp * 1.35)
+          vg.setStrokeColor(1, 23 / 255, 68 / 255, eA * 0.62)
+          vg.setLineWidth(1.4)
+          vg.beginPath()
+          vg.moveTo(-6, -24); vg.quadraticCurveTo(-12, -28, -18, -25)
+          vg.moveTo(6, -24); vg.quadraticCurveTo(12, -28, 18, -25)
           vg.stroke()
-          -- Awakening crimson eye slits
-          vg.setFillColor(1, 23 / 255, 68 / 255, min(1, rp * 1.4))
+          vg.setFillColor(1, 23 / 255, 68 / 255, eA)
           vg.fillEllipse(-6, -24, 3.6, 1.9, 0.18, 10)
           vg.fillEllipse(6, -24, 3.6, 1.9, -0.18, 10)
+
+          local hr = 2.6 + sin(fc * 0.4) * 0.6
+          vg.setFillColor(1, 23 / 255, 68 / 255, rp * 0.90)
+          vg.beginPath()
+          vg.moveTo(0, 2 - hr * 1.25); vg.lineTo(hr, 2)
+          vg.lineTo(0, 2 + hr * 1.25); vg.lineTo(-hr, 2)
+          vg.closePath()
+          vg.fill()
+
           vg.pop()
         end
       end

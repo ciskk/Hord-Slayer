@@ -3003,6 +3003,8 @@ local function runUnitAssertions()
       { actionState = "MIST_BRAKE", actionTimer = 12 },
       { actionState = "MIST_DASH", mistState = "DASHING", afterImages = { { x = -30, y = 4, facing = 1, life = 10, maxLife = 14 } } },
       { actionState = "TELEPORTING", teleportResolveTimer = 26 },
+      { actionState = "TELEPORTING", teleportResolveTimer = 42, teleportMaxTimer = 50 },
+      { actionState = "CHASE", wingBurstTimer = 14 },
       { actionState = "CHASE", isEnraged = true, hasEnraged = true },
       { actionState = "CHASE", isEnraged = true, phaseCinematic = { morphProgress = 0.5 } },
     }
@@ -3022,13 +3024,15 @@ local function runUnitAssertions()
     local tx1, ty1 = vg.transformPoint(10, 20)
     assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after Boss 1 matrix")
 
-    -- Fase 4: Zero-GC & zero-triangulate verification on the 4 new Fase 4 helpers (Option A)
+    -- Fase 4 & 5: Zero-GC & zero-triangulate verification on the new Fase 4/5 helpers
     do
       local b1R = require("src.render.bosses.vampireLordRenderer")
       local f4Parts = b1R.getParts()
       local f4E = { radius = 38 }
+      local f4TpE = { radius = 38, teleportMaxTimer = 50, teleportResolveTimer = 42 }
       local function runF4Step(fc)
         local enr = (fc % 2 == 0)
+        f4TpE.teleportResolveTimer = enr and 42 or 28
         f4Parts.drawVulnerabilityGliph(f4E, fc)
         f4Parts.drawSpiralRosette(0, fc, enr)
         f4Parts.drawPincerWingCharge(-1, 1.35, 6, enr and -12 or 0, fc, enr)
@@ -3036,6 +3040,9 @@ local function runUnitAssertions()
         f4Parts.drawCastSpellCue("SWARM", 0, fc, enr)
         f4Parts.drawCastSpellCue("CRIMSON_CAGE", 0, fc, enr)
         f4Parts.drawCastSpellCue("BLOOD_BURST", 0, fc, enr)
+        f4Parts.drawTeleportDeparture(f4TpE, fc)
+        f4Parts.drawRepulsionWindupFx(0, fc, enr)
+        f4Parts.drawRepulsionBurstFx(0, fc, 0.65, enr)
       end
       vg.reset()
       vg.setAlpha(0.75)

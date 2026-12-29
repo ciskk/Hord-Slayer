@@ -935,54 +935,87 @@ function M.drawBrakeFrontFx(e, fc, bp, isEnr)
     vg.pop()
   end
 
-  -- 2. Pre-release crystalline climax burst (p > 0.70): batched 2-pass (3 on F2)
+  -- 2. Pre-release crystalline dagger ring (p > 0.70): keeps face, eyes & crown 100% clear
   if p > 0.70 then
     local clx = clamp01((p - 0.70) / 0.30)
     local by = 4
-    local coreR = 20 + 18 * clx
+    -- Contained arterial core strictly over the Heart Reliquary (never covers face)
+    local coreR = 11 + 7 * clx
     vg.setFillGradient(setRad(enr and G_BURST_CORE_ENR or G_BURST_CORE_NORMAL, 0, by, 2, 0, by, coreR))
     vg.fillCircle(0, by, coreR, 14)
     vg.setFillGradient(nil)
 
-    local rStart = 24
-    local rLen = 20 + 44 * clx
+    -- Thin gothic containment ring framing torso with open gap at top for head/crown
+    local ringR = 36 + 5 * clx
+    local gapHalf = 0.52
+    local a0 = -PI * 0.5 + gapHalf
+    local a1 = PI * 1.5 - gapHalf
     vg.setLineCap("round")
-    -- Pass 1: 12 crimson outer rays
-    vg.setStrokeColor(1, enr and 71 / 255 or 23 / 255, enr and 87 / 255 or 68 / 255, 0.35 + 0.55 * clx)
-    vg.setLineWidth(3.4)
+    vg.setStrokeColor(1, enr and 46 / 255 or 23 / 255, enr and 85 / 255 or 68 / 255, 0.42 + 0.48 * clx)
+    vg.setLineWidth(2.2)
     vg.beginPath()
-    for k = 0, 11 do
-      local a = k * (TAU / 12)
-      local ca, sa = cos(a), sin(a)
-      vg.moveTo(ca * rStart, by + sa * rStart)
-      vg.lineTo(ca * (rStart + rLen), by + sa * (rStart + rLen))
-    end
+    vg.arc(0, by, ringR, a0, a1, false, 22)
     vg.stroke()
-
-    -- Pass 2: 12 bright white cores
-    vg.setStrokeColor(1, 1, 1, 0.45 + 0.50 * clx)
-    vg.setLineWidth(1.25)
-    vg.beginPath()
-    for k = 0, 11 do
-      local a = k * (TAU / 12)
-      local ca, sa = cos(a), sin(a)
-      vg.moveTo(ca * (rStart + 6), by + sa * (rStart + 6))
-      vg.lineTo(ca * (rStart + rLen), by + sa * (rStart + rLen))
-    end
-    vg.stroke()
-
-    -- Pass 3: 12 alternating gold F2 sparks
     if enr then
-      vg.setStrokeColor(1, 196 / 255, 68 / 255, 0.38 + 0.55 * clx)
-      vg.setLineWidth(1.8)
+      vg.setStrokeColor(1, 192 / 255, 92 / 255, 0.38 + 0.48 * clx)
+    else
+      vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, 0.34 + 0.42 * clx)
+    end
+    vg.setLineWidth(1.0)
+    vg.beginPath()
+    vg.arc(0, by, ringR - 3.5, a0 + 0.08, a1 - 0.08, false, 20)
+    vg.stroke()
+
+    -- 12 crystalline blood dagger blades aligned to exact shot angles (convex 4-vertex kites)
+    local hw = 2.6 + 0.8 * clx
+    for k = 0, 11 do
+      local a = k * (TAU / 12)
+      local ca, sa = cos(a), sin(a)
+      local nx, ny = -sa, ca
+      local rBase = (sa < -0.55) and (54 + 8 * clx) or (42 + 6 * clx)
+      local rTip = rBase + 20 + 18 * clx
+      local rMid = rBase + (rTip - rBase) * 0.34
       vg.beginPath()
+      vg.moveTo(ca * rBase, by + sa * rBase)
+      vg.lineTo(ca * rMid + nx * hw, by + sa * rMid + ny * hw)
+      vg.lineTo(ca * rTip, by + sa * rTip)
+      vg.lineTo(ca * rMid - nx * hw, by + sa * rMid - ny * hw)
+      vg.closePath()
+      vg.setFillColor(1, enr and 46 / 255 or 23 / 255, enr and 85 / 255 or 68 / 255, 0.45 + 0.50 * clx)
+      vg.fill()
+      vg.setStrokeColor(1, 1, 1, 0.55 + 0.42 * clx)
+      vg.setLineWidth(1.15)
+      vg.beginPath()
+      vg.moveTo(ca * (rBase + 2), by + sa * (rBase + 2))
+      vg.lineTo(ca * rTip, by + sa * rTip)
+      vg.stroke()
+    end
+
+    -- Phase 2 alternating burned-gold needle blades telegraphing the 2nd dagger wave
+    if enr then
+      local hw2 = 1.9
       for k = 0, 11 do
         local a2 = k * (TAU / 12) + PI / 12
         local c2, s2 = cos(a2), sin(a2)
-        vg.moveTo(c2 * (rStart + 8), by + s2 * (rStart + 8))
-        vg.lineTo(c2 * (rStart + rLen * 0.66), by + s2 * (rStart + rLen * 0.66))
+        local n2x, n2y = -s2, c2
+        local rBase2 = ((s2 < -0.55) and (54 + 8 * clx) or (42 + 6 * clx)) + 4
+        local rTip2 = rBase2 + 11 + 14 * clx
+        local rMid2 = rBase2 + (rTip2 - rBase2) * 0.34
+        vg.beginPath()
+        vg.moveTo(c2 * rBase2, by + s2 * rBase2)
+        vg.lineTo(c2 * rMid2 + n2x * hw2, by + s2 * rMid2 + n2y * hw2)
+        vg.lineTo(c2 * rTip2, by + s2 * rTip2)
+        vg.lineTo(c2 * rMid2 - n2x * hw2, by + s2 * rMid2 - n2y * hw2)
+        vg.closePath()
+        vg.setFillColor(1, 192 / 255, 92 / 255, 0.42 + 0.52 * clx)
+        vg.fill()
+        vg.setStrokeColor("#fff3d1")
+        vg.setLineWidth(0.95)
+        vg.beginPath()
+        vg.moveTo(c2 * (rBase2 + 2), by + s2 * (rBase2 + 2))
+        vg.lineTo(c2 * rTip2, by + s2 * rTip2)
+        vg.stroke()
       end
-      vg.stroke()
     end
     vg.setLineCap("butt")
   end
@@ -1001,7 +1034,7 @@ function M.drawDaggerBurstFx(e, _fc, burstFrac, isEnr)
   vg.setLineWidth(3.2 * f + 0.8)
   vg.strokeCircle(0, -6, ringR, 30)
 
-  vg.setStrokeColor(1, enr and 196 / 255 or 214 / 255, enr and 68 / 255 or 100 / 255, f * 0.72)
+  vg.setStrokeColor(1, enr and 192 / 255 or 214 / 255, enr and 92 / 255 or 100 / 255, f * 0.72)
   vg.setLineWidth(1.4 * f + 0.4)
   vg.strokeCircle(0, -6, ringR * 0.90, 26)
 

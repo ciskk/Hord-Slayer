@@ -2316,41 +2316,134 @@ end
 local function drawTeleportDeparture(e, fc)
   local maxT = max(1, e.teleportMaxTimer or 50)
   local progress = max(0, min(1, 1 - ((e.teleportResolveTimer or 0) / maxT)))
-  -- Only dissolve boss dark cloak/wing silhouette into soft translucent black mist during p < 0.28.
-  -- The 32 directed small black bats fly from origin -> destination in hazardsRenderer.drawProjectiles.
-  if progress >= 0.28 then return end
-  local dProg = progress / 0.28
-  local alpha = max(0, 1 - dProg)
-  if alpha <= 0.005 then return end
+  -- Dissolve into obsidian mist ribbons + 5 escaping articulated bats up to p < 0.48
+  -- (32 directed small black bats continue from origin -> destination in hazardsRenderer.drawProjectiles)
+  if progress >= 0.48 then return end
 
   local R = e.radius or 38
-  vg.push()
-  vg.mulAlpha(alpha)
+  vg.setLineCap("round")
 
-  -- Soft translucent black mist puffs rising from the dissolving cloak
-  for m = 0, 4 do
-    local mx = sin(fc * 0.18 + m * 1.7) * (12 + dProg * 28)
-    local my = -dProg * (18 + m * 9) + cos(m * 2.3) * 10
-    local mr = R * (0.65 + dProg * 0.45) * (0.7 + (m % 3) * 0.22)
-    vg.setFillColor(8 / 255, 2 / 255, 12 / 255, 0.26 * (1 - dProg * 0.5))
-    vg.fillCircle(mx, my, mr, 16)
+  -- Phase A: Gothic convex silhouette dissolving upward into mist (p < 0.34)
+  if progress < 0.34 then
+    local dProg = progress / 0.34
+    local bodyA = (1 - dProg) * (1 - dProg * 0.35)
+    if bodyA > 0.01 then
+      -- 3 soft rising obsidian mist puffs
+      for m = 0, 2 do
+        local mx = sin(fc * 0.16 + m * 2.1) * (10 + dProg * 22)
+        local my = -dProg * (16 + m * 10) + cos(m * 1.9) * 8
+        local mr = R * (0.58 + dProg * 0.38) * (0.76 + m * 0.16)
+        vg.setFillColor(8 / 255, 2 / 255, 12 / 255, 0.24 * bodyA)
+        vg.fillCircle(mx, my, mr, 16)
+      end
+
+      vg.push()
+      vg.mulAlpha(bodyA)
+      vg.scale(1 - 0.36 * dProg, 1 + 0.26 * dProg)
+
+      -- Central cloak (convex pentagon)
+      vg.setFillColor("#080105")
+      vg.beginPath()
+      vg.moveTo(-18, -16)
+      vg.lineTo(18, -16)
+      vg.lineTo(22, 42)
+      vg.lineTo(0, 48)
+      vg.lineTo(-22, 42)
+      vg.closePath()
+      vg.fill()
+      vg.setStrokeColor(158 / 255, 10 / 255, 38 / 255, 0.42 * bodyA)
+      vg.setLineWidth(1.2)
+      vg.stroke()
+
+      -- High collar & wing slices rising on both sides (strictly convex quads + tip triangles)
+      local wingLift = -dProg * 14
+      local wingS = 1 - dProg * 0.28
+      for side = -1, 1, 2 do
+        vg.push()
+        vg.scale(side, 1)
+
+        -- Dracula high collar (convex quad)
+        vg.setFillColor("#090106")
+        vg.beginPath()
+        vg.moveTo(10, -16)
+        vg.lineTo(26, -42)
+        vg.lineTo(20, -14)
+        vg.lineTo(10, -8)
+        vg.closePath()
+        vg.fill()
+
+        -- Inner wing slice (convex quad)
+        vg.setFillColor("#0b0107")
+        vg.beginPath()
+        vg.moveTo(14, -14 + wingLift * 0.4)
+        vg.lineTo(48 * wingS, -30 + wingLift)
+        vg.lineTo(42 * wingS, 8 + wingLift * 0.7)
+        vg.lineTo(16, 16 + wingLift * 0.3)
+        vg.closePath()
+        vg.fill()
+
+        -- Outer wingtip blade (triangle)
+        vg.beginPath()
+        vg.moveTo(48 * wingS, -30 + wingLift)
+        vg.lineTo(70 * wingS, -10 + wingLift * 1.15)
+        vg.lineTo(42 * wingS, 8 + wingLift * 0.7)
+        vg.closePath()
+        vg.fill()
+
+        vg.setStrokeColor(158 / 255, 10 / 255, 38 / 255, 0.42 * bodyA)
+        vg.setLineWidth(1.1)
+        vg.beginPath()
+        vg.moveTo(14, -14 + wingLift * 0.4)
+        vg.lineTo(48 * wingS, -30 + wingLift)
+        vg.lineTo(70 * wingS, -10 + wingLift * 1.15)
+        vg.stroke()
+
+        vg.pop()
+      end
+
+      -- Lingering crimson eyes fading upward
+      local eyeY = -24 - dProg * 14
+      vg.setFillColor(1, 23 / 255, 68 / 255, bodyA * 0.92)
+      vg.fillEllipse(-5.5, eyeY, 3.4, 1.6, 0.2, 10)
+      vg.fillEllipse(5.5, eyeY, 3.4, 1.6, -0.2, 10)
+      vg.pop()
+    end
   end
 
-  -- Dissolving dark winged cloak silhouette shrinking into mist
-  local s = 1 - dProg * 0.42
-  vg.scale(s, s)
-  vg.setFillColor(9 / 255, 2 / 255, 12 / 255, 0.85 * alpha)
-  vg.beginPath()
-  vg.moveTo(0, -40)
-  vg.quadraticCurveTo(-56, -54, -74, -14)
-  vg.quadraticCurveTo(-42, 24, -22, 46)
-  vg.lineTo(22, 46)
-  vg.quadraticCurveTo(42, 24, 74, -14)
-  vg.quadraticCurveTo(56, -54, 0, -40)
-  vg.closePath()
-  vg.fill()
+  -- Phase B: 4 vertical obsidian/crimson mist ribbons & 5 escaping articulated bats (p < 0.48)
+  local wProg = progress / 0.48
+  local wAlpha = clamp01(1 - wProg)
+  if wAlpha > 0.01 then
+    for k = 0, 3 do
+      local bx0 = -24 + k * 16
+      local by0 = 36 - wProg * 28
+      local wave = sin(fc * 0.22 + k * 1.7) * (8 + wProg * 10)
+      local tx = bx0 + wave * 0.75 + (k - 1.5) * wProg * 14
+      local ty = -34 - wProg * (34 + (k % 2) * 14)
 
-  vg.pop()
+      vg.beginPath()
+      vg.moveTo(bx0, by0)
+      vg.quadraticCurveTo(bx0 + wave, (by0 + ty) * 0.5, tx, ty)
+      vg.setStrokeColor(14 / 255, 3 / 255, 16 / 255, 0.72 * wAlpha)
+      vg.setLineWidth(5.5 * (1 - wProg * 0.45))
+      vg.stroke()
+      vg.setStrokeColor(186 / 255, 18 / 255, 52 / 255, 0.58 * wAlpha)
+      vg.setLineWidth(1.5)
+      vg.stroke()
+    end
+
+    for b = 0, 4 do
+      local ang = -PI * 0.5 + (b - 2) * 0.46 + sin(fc * 0.14 + b) * 0.08
+      local dist = 10 + wProg * (48 + (b % 2) * 18)
+      local bx = cos(ang) * dist
+      local by = -6 + sin(ang) * dist
+      local hs = 5.4 + (b % 3) * 0.9
+      local flap = sin(fc * 0.62 + b * 1.5) * 4.2
+      drawArticulatedBat(bx, by, hs, flap, ang + PI * 0.5, wAlpha * 0.94, "#0a0106", "#ff1744", "rgba(255, 78, 96, 0.50)")
+    end
+  end
+
+  vg.setLineCap("butt")
 end
 
 -- Zero-GC cracked antique-gold gothic vulnerability seal (isometric projection, strictly convex shards)
@@ -2905,6 +2998,115 @@ local function drawCastSpellCue(skill, bob, fc, isEnraged)
   vg.setLineCap("butt")
 end
 
+-- Zero-GC gothic suction vortex for REPULSION windup (arms stay tucked inside cloak)
+local function drawRepulsionWindupFx(bob, fc, isEnraged)
+  local pulse = sin(fc * 0.35)
+  local rOut = 54 - pulse * 5
+  local rIn = 40 - pulse * 4
+  local goldR, goldG, goldB = 241 / 255, 196 / 255, 15 / 255
+  if isEnraged then goldR, goldG, goldB = 1, 192 / 255, 92 / 255 end
+
+  vg.push()
+  vg.translate(0, 2 + bob)
+  vg.setLineCap("round")
+
+  -- Subtle dark suction halo
+  vg.setFillColor(12 / 255, 2 / 255, 8 / 255, 0.24)
+  vg.fillCircle(0, 0, 50, 24)
+
+  -- Contracting 4-segment tensioned outer crimson ring & inner gold ring
+  local rot = -fc * 0.08
+  for k = 0, 3 do
+    local a0 = rot + k * (PI * 0.5) + 0.14
+    local a1 = rot + (k + 1) * (PI * 0.5) - 0.14
+    vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.88)
+    vg.setLineWidth(2.2)
+    vg.beginPath()
+    vg.arc(0, 0, rOut, a0, a1, false, 10)
+    vg.stroke()
+
+    vg.setStrokeColor(goldR, goldG, goldB, 0.78)
+    vg.setLineWidth(1.15)
+    vg.beginPath()
+    vg.arc(0, 0, rIn, a0 + 0.08, a1 - 0.08, false, 8)
+    vg.stroke()
+  end
+
+  -- 4 spiraling inward gothic wind ribbons
+  for k = 0, 3 do
+    local a = fc * 0.14 + k * (PI * 0.5)
+    local sx, sy = cos(a) * 62, sin(a) * 62
+    local ma = a + 0.62
+    local mx, my = cos(ma) * 38, sin(ma) * 38
+    local ea = a + 1.05
+    local ex, ey = cos(ea) * 18, sin(ea) * 18
+    vg.beginPath()
+    vg.moveTo(sx, sy)
+    vg.quadraticCurveTo(mx, my, ex, ey)
+    vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.80)
+    vg.setLineWidth(2.4)
+    vg.stroke()
+    if isEnraged then
+      vg.setStrokeColor(1, 214 / 255, 148 / 255, 0.78)
+    else
+      vg.setStrokeColor(1, 224 / 255, 232 / 255, 0.78)
+    end
+    vg.setLineWidth(0.85)
+    vg.stroke()
+  end
+
+  vg.setLineCap("butt")
+  vg.pop()
+end
+
+-- Zero-GC sweeping wing gale crescents for REPULSION burst (wingBurstTimer > 0)
+local function drawRepulsionBurstFx(bob, _fc, wbFrac, isEnraged)
+  local f = clamp01(wbFrac or 0)
+  if f <= 0.01 then return end
+  local exp = 1 - f
+  local cy = -4 + bob
+  local rOut = 46 + exp * 58
+  local rIn = 38 + exp * 52
+
+  vg.setLineCap("round")
+  for side = -1, 1, 2 do
+    local a0 = (side == 1) and -0.78 or (PI - 0.78)
+    local a1 = (side == 1) and 0.78 or (PI + 0.78)
+
+    vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.85 * f)
+    vg.setLineWidth(3.6 * f + 0.8)
+    vg.beginPath()
+    vg.arc(0, cy, rOut, a0, a1, false, 14)
+    vg.stroke()
+
+    if isEnraged then
+      vg.setStrokeColor(1, 214 / 255, 140 / 255, 0.82 * f)
+    else
+      vg.setStrokeColor(1, 232 / 255, 198 / 255, 0.82 * f)
+    end
+    vg.setLineWidth(1.4 * f + 0.4)
+    vg.beginPath()
+    vg.arc(0, cy, rIn, a0 + 0.12, a1 - 0.12, false, 12)
+    vg.stroke()
+
+    -- 2 convex diamond gale sparks riding the blast front
+    for k = -1, 1, 2 do
+      local sx = side * (48 + exp * 54)
+      local sy = cy + k * (14 + exp * 18)
+      local dr = 2.6 * f + 0.8
+      vg.setFillColor(1, isEnraged and 192 / 255 or 232 / 255, isEnraged and 92 / 255 or 198 / 255, 0.90 * f)
+      vg.beginPath()
+      vg.moveTo(sx, sy - dr * 1.2)
+      vg.lineTo(sx + dr * 0.9, sy)
+      vg.lineTo(sx, sy + dr * 1.2)
+      vg.lineTo(sx - dr * 0.9, sy)
+      vg.closePath()
+      vg.fill()
+    end
+  end
+  vg.setLineCap("butt")
+end
+
 -- ============================================================================
 -- 4. Master Entry Point
 -- ============================================================================
@@ -2960,6 +3162,9 @@ function M.draw(e, frameCount, world)
   local isWindup = (st == "WINDUP")
   local isChanneling = (st == "CHANNELING_SPIRAL")
   local isPincerPrep = ((e.isWingPrepping and e.currentSkill == "PINCER_SHOT") or (isWindup and e.currentSkill == "PINCER_SHOT"))
+  local isRepulsionWindup = (isWindup and e.currentSkill == "REPULSION")
+  local wbFrac = clamp01((e.wingBurstTimer or 0) / 20)
+  local isWingBurst = wbFrac > 0.01
   local isCleaveWindup = (isWindup and e.currentSkill == "CLEAVE")
   local isCleaveActive = isCleaveWindup or e.isCleaving
   local isCleaveFollowThrough = (e.isCleaving == true and st == "RECOVERY")
@@ -3183,6 +3388,22 @@ function M.draw(e, frameCount, world)
     OPTS_ARMS.spread = 0.65; OPTS_ARMS.reach = 13
     OPTS_ARMS.liftY = -10; OPTS_ARMS.clawGlow = 0.55
     wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
+  elseif isRepulsionWindup then
+    capeOpen = 0.56
+    OPTS_WING.veinGlow = 0.78
+    OPTS_CAPE.capeOpen = capeOpen; OPTS_CAPE.hideOrbitBats = true
+    OPTS_ARMOR.heartPulse = 2.4; OPTS_ARMOR.trimGlow = 0.80
+    OPTS_HEAD.headTilt = 0.12; OPTS_HEAD.eyeFlare = 1.10; OPTS_HEAD.rubyFlare = 0.90; OPTS_HEAD.fangDrop = 1.4
+    OPTS_ARMS.leftReveal = 0; OPTS_ARMS.rightReveal = 0
+    wingOpts, capeOpts, armorOpts, headOpts = OPTS_WING, OPTS_CAPE, OPTS_ARMOR, OPTS_HEAD
+  elseif isWingBurst then
+    OPTS_WING.veinGlow = 0.95 * wbFrac
+    OPTS_ARMOR.heartPulse = 2.6 * wbFrac; OPTS_ARMOR.trimGlow = 0.90 * wbFrac
+    OPTS_HEAD.headTilt = -0.10 * wbFrac; OPTS_HEAD.eyeFlare = 1.5 * wbFrac; OPTS_HEAD.fangDrop = 2.4 * wbFrac; OPTS_HEAD.rubyFlare = 1.0 * wbFrac
+    OPTS_ARMS.leftReveal = wbFrac; OPTS_ARMS.rightReveal = wbFrac
+    OPTS_ARMS.spread = 0.95 * wbFrac; OPTS_ARMS.reach = 16 * wbFrac
+    OPTS_ARMS.liftY = -10 * wbFrac; OPTS_ARMS.clawGlow = 0.45 * wbFrac
+    wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
   end
   local armsOpts = OPTS_ARMS
 
@@ -3229,9 +3450,9 @@ function M.draw(e, frameCount, world)
     else
       wingSpan = midSpan + (targetOpen - midSpan) * snap
     end
-  elseif (e.wingBurstTimer or 0) > 0 then
-    wingSpan = 1.72
-  elseif isWindup and e.currentSkill == "REPULSION" then
+  elseif isWingBurst then
+    wingSpan = max(baseSpan, baseSpan + (1.72 - baseSpan) * wbFrac)
+  elseif isRepulsionWindup then
     wingSpan = 0.62
   elseif isEnrageTrans then
     wingSpan = baseSpan * (1.22 + 0.22 * roarEnv)
@@ -3264,6 +3485,10 @@ function M.draw(e, frameCount, world)
     lean = -0.09
   elseif isWindup and e.currentSkill == "BLOOD_BURST" and not useMistOpts and lean < 0.05 then
     lean = 0.11
+  elseif isWingBurst and not useMistOpts then
+    lean = -0.14 * wbFrac
+  elseif isRepulsionWindup and not useMistOpts and (lean > -0.001 and lean < 0.001) then
+    lean = 0.08
   end
   if lean ~= 0 then
     vg.translate(0, 12)
@@ -3314,12 +3539,9 @@ function M.draw(e, frameCount, world)
     drawPincerWingCharge(1, wingSpan, wingFlap, pincerYLift, fc, isEnraged)
   end
 
-  -- REPULSION gale aura
-  if isWindup and e.currentSkill == "REPULSION" then
-    local repPulse = (sin(fc * 0.4) + 1) * 3
-    vg.setStrokeColor("rgba(255, 23, 68, 0.85)")
-    vg.setLineWidth(2.8)
-    vg.strokeCircle(0, -10 + bob, 52 + repPulse, 28)
+  -- REPULSION contracting suction vortex
+  if isRepulsionWindup then
+    drawRepulsionWindupFx(bob, fc, isEnraged)
   end
 
   -- 3. Layered body draw order
@@ -3334,6 +3556,9 @@ function M.draw(e, frameCount, world)
   end
   drawHeadAndFace(bob, fc, isVuln, isEnraged, headOpts)
   drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneling, e, armsOpts)
+  if isWingBurst then
+    drawRepulsionBurstFx(bob, fc, wbFrac, isEnraged)
+  end
   if isWindup and (e.currentSkill == "SWARM" or e.currentSkill == "CRIMSON_CAGE" or e.currentSkill == "BLOOD_BURST") then
     drawCastSpellCue(e.currentSkill, bob, fc, isEnraged)
   end
@@ -3379,6 +3604,9 @@ M.PARTS = {
   drawSpiralRosette = drawSpiralRosette,
   drawPincerWingCharge = drawPincerWingCharge,
   drawCastSpellCue = drawCastSpellCue,
+  drawTeleportDeparture = drawTeleportDeparture,
+  drawRepulsionWindupFx = drawRepulsionWindupFx,
+  drawRepulsionBurstFx = drawRepulsionBurstFx,
 }
 
 function M.getParts()
