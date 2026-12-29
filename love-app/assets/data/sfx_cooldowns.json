@@ -39,7 +39,11 @@
     "worm_burrow_rumble": 180,
     "worm_breach_roar": 200,
     "worm_bite_snap": 120,
-    "worm_quicksand_pull": 250
+    "worm_quicksand_pull": 250,
+    "vamp_blood_seal": 200,
+    "vamp_bat_swarm": 180,
+    "vamp_scythe_draw": 160,
+    "vamp_sovereign_roar": 300
   },
   "sfxKeys": [
     "shoot",
@@ -109,6 +113,10 @@
     "worm_burrow_rumble",
     "worm_breach_roar",
     "worm_bite_snap",
-    "worm_quicksand_pull"
+    "worm_quicksand_pull",
+    "vamp_blood_seal",
+    "vamp_bat_swarm",
+    "vamp_scythe_draw",
+    "vamp_sovereign_roar"
   ]
 }

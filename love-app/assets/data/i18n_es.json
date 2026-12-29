@@ -1070,6 +1070,8 @@
   "match.bark.warning": "AVISO",
   "match.boss5.postureBroken": "¡ROTO!",
   "match.boss5.outcropStagger": "¡ATURDIDO!",
+  "match.bossIntro.skipDesktop": "[ESPACIO] OMITIR",
+  "match.bossIntro.skipTouch": "TOCA PARA OMITIR »",
   "match.canvas.cataclysm": "C A T A C L I S M O  I V",
   "match.canvas.darknessPurged": "✦ EL SOBERANO DEL ABISMO HA CAÍDO Y LAS TINIEBLAS HAN SIDO PURGADAS ✦",
   "match.canvas.heal": "CURA +10%/s ({seconds}s)",

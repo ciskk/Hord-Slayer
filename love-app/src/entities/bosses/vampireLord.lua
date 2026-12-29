@@ -50,6 +50,23 @@ local SFX_BRAKE_BLOOD = { pitch = 0.96 }
 local SFX_BRAKE_SLICE = { pitch = 1.04 }
 local SFX_BRAKE_SHOOT = { pitch = 0.92 }
 local SFX_WAVE2_SLICE = { pitch = 1.18 }
+local SFX_INTRO_SEAL = { pitch = 0.98, noJitter = true }
+local SFX_INTRO_BELL = { pitch = 0.86, noJitter = true }
+local SFX_INTRO_SWARM = { pitch = 1.06, noJitter = true }
+local SFX_INTRO_COCOON_SEAL = { pitch = 1.14, noJitter = true }
+local SFX_INTRO_COCOON_BLOOD = { pitch = 0.90, noJitter = true }
+local SFX_INTRO_EYES = { pitch = 1.28 }
+local SFX_INTRO_HEART = { pitch = 0.96, noJitter = true }
+local SFX_INTRO_HEART_BLOOD = { pitch = 1.04, noJitter = true }
+local SFX_INTRO_TITLE_BELL = { pitch = 1.06, noJitter = true }
+local SFX_INTRO_WINGS_SWARM = { pitch = 0.86, noJitter = true }
+local SFX_INTRO_WINGS_SMOKE = { pitch = 0.82 }
+local SFX_INTRO_SCYTHE_DRAW = { pitch = 1.02, noJitter = true }
+local SFX_INTRO_SCYTHE_SHATTER = { pitch = 1.22 }
+local SFX_INTRO_SCYTHE_SLASH = { pitch = 0.92 }
+local SFX_INTRO_ROAR = { pitch = 1.00, noJitter = true }
+local SFX_INTRO_ROAR_SHATTER = { pitch = 0.78 }
+local SFX_INTRO_CHASE_LOCK = { pitch = 1.12, noJitter = true }
 
 M.CONFIG = {
   bossId = 1,
@@ -560,6 +577,59 @@ local function syncIntroEndPoseToChase(e, fc)
   e.earImpulseFlare = 0
 end
 
+function M.skipIntro(world, player, e, audioMod, _cam)
+  if not e or e.dead or e.actionState ~= "SPAWN_INTRO" then return false end
+  local alreadyPools = not not e.introBeatBloodPools
+  e.introBeatBell = true
+  e.introBeatSwarm = true
+  e.introBeatCocoon = true
+  e.introBeatEyes = true
+  e.introBeatHeart = true
+  e.introBeatTitle = true
+  e.introBeatWings = true
+  e.introBeatScythe = true
+  e.introBeatScytheSlash = true
+  e.introBeatRoar = true
+  e.introBeatBloodPools = true
+  e.hasRoared = true
+  e.hasTriggeredTitle = true
+
+  if not alreadyPools and environment and environment.addBloodSplat then
+    local ex = e.x or 0
+    local mirrorY = (e.y or 0) + vampireLordIntro.MIRROR_Y
+    for i = 1, #M.INTRO_BLOOD_POOLS do
+      local pool = M.INTRO_BLOOD_POOLS[i]
+      INTRO_BLOOD_OPTS.scale = pool.scale
+      INTRO_BLOOD_OPTS.archetype = pool.arch
+      INTRO_BLOOD_OPTS.angle = pool.angle
+      INTRO_BLOOD_OPTS.jitter = pool.jitter
+      environment.addBloodSplat(ex + pool.dx, mirrorY + pool.dy, nil, e, INTRO_BLOOD_OPTS)
+    end
+  end
+
+  if environment and environment.setTransitionProgress then
+    environment.setTransitionProgress(1.0, world and world.frameCount or 0)
+  end
+
+  e.introTimer = 0
+  e.titleTimer = 0
+  e.introAct = 5
+  syncIntroEndPoseToChase(e, world and world.frameCount or 0)
+  e.actionState = "CHASE"
+  e.isTargetable = true
+  e.isVulnerable = false
+  e.skillCooldown = 50
+
+  if player then
+    player.iFrames = max(player.iFrames or 0, 75)
+    player.bossIFrames = max(player.bossIFrames or 0, 75)
+  end
+  if audioMod and audioMod.play then
+    audioMod.play("blood_ready", 0.65, SFX_INTRO_CHASE_LOCK)
+  end
+  return true
+end
+
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if not e or e.dead or e.hp <= 0 then return end
   e.floatBob = sin((world.frameCount or 0) * 0.08) * 4
@@ -790,8 +860,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if not e.introBeatBell then
       e.introBeatBell = true
       if hasAudio then
-        audioMod.play("bell_toll", 0.92, { pitch = 0.86 })
-        audioMod.play("death_heartbeat", 0.72, { pitch = 0.84 })
+        audioMod.play("vamp_blood_seal", 0.95, SFX_INTRO_SEAL)
+        audioMod.play("bell_toll", 0.78, SFX_INTRO_BELL)
       end
       if cam and cam.triggerShake then cam.triggerShake(3.5) end
       if hasParticles then
@@ -819,8 +889,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if p >= 0.12 and not e.introBeatSwarm then
       e.introBeatSwarm = true
       if hasAudio then
-        audioMod.play("smoke_bomb", 0.72, { pitch = 1.18 })
-        audioMod.play("warp", 0.58, { pitch = 1.24 })
+        audioMod.play("vamp_bat_swarm", 0.84, SFX_INTRO_SWARM)
       end
       if cam and cam.triggerShake then cam.triggerShake(2.8) end
       if hasParticles then
@@ -833,8 +902,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if p >= 0.22 and not e.introBeatCocoon then
       e.introBeatCocoon = true
       if hasAudio then
-        audioMod.play("warp", 0.86, { pitch = 0.86 })
-        audioMod.play("blood_ready", 0.68, { pitch = 0.88 })
+        audioMod.play("vamp_blood_seal", 0.80, SFX_INTRO_COCOON_SEAL)
+        audioMod.play("blood_ready", 0.64, SFX_INTRO_COCOON_BLOOD)
       end
       if cam and cam.triggerShake then cam.triggerShake(4.8) end
       if hasParticles then
@@ -861,8 +930,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if p >= 0.405 and not e.introBeatEyes then
       e.introBeatEyes = true
       if hasAudio then
-        audioMod.play("retaliation_clang", 0.84, { pitch = 1.26 })
-        audioMod.play("crit", 0.64, { pitch = 1.32 })
+        audioMod.play("retaliation_clang", 0.76, SFX_INTRO_EYES)
       end
       if cam and cam.triggerShake then cam.triggerShake(5.5) end
       if hasParticles then
@@ -876,8 +944,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if p >= 0.465 and not e.introBeatHeart then
       e.introBeatHeart = true
       if hasAudio then
-        audioMod.play("death_heartbeat", 0.95, { pitch = 0.96 })
-        audioMod.play("blood_ready", 0.82, { pitch = 1.04 })
+        audioMod.play("death_heartbeat", 0.96, SFX_INTRO_HEART)
+        audioMod.play("blood_ready", 0.74, SFX_INTRO_HEART_BLOOD)
       end
       if cam and cam.triggerShake then cam.triggerShake(7.5) end
       if hasParticles then
@@ -893,7 +961,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.hasTriggeredTitle = true
       e.titleTimer = e.titleMaxTimer or 180
       if hasAudio then
-        audioMod.play("bell_toll", 0.65, { pitch = 1.04 })
+        audioMod.play("bell_toll", 0.60, SFX_INTRO_TITLE_BELL)
       end
     end
 
@@ -901,8 +969,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if p >= 0.60 and not e.introBeatWings then
       e.introBeatWings = true
       if hasAudio then
-        audioMod.play("forcefield", 0.92, { pitch = 0.92 })
-        audioMod.play("smoke_bomb", 0.84, { pitch = 0.84 })
+        audioMod.play("vamp_bat_swarm", 0.94, SFX_INTRO_WINGS_SWARM)
+        audioMod.play("smoke_bomb", 0.58, SFX_INTRO_WINGS_SMOKE)
       end
       if cam and cam.triggerShake then cam.triggerShake(10.5) end
       if hasParticles then
@@ -934,8 +1002,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.introBeatScythe = true
       local sxScythe = ex + ((e.facing == -1) and -44 or 44)
       if hasAudio then
-        audioMod.play("parry_slice", 0.90, { pitch = 0.90 })
-        audioMod.play("shatter", 0.72, { pitch = 1.16 })
+        audioMod.play("vamp_scythe_draw", 0.92, SFX_INTRO_SCYTHE_DRAW)
+        audioMod.play("shatter", 0.50, SFX_INTRO_SCYTHE_SHATTER)
       end
       if cam and cam.triggerShake then cam.triggerShake(6.5) end
       if hasParticles then
@@ -949,6 +1017,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if p >= 0.722 and not e.introBeatScytheSlash then
       e.introBeatScytheSlash = true
       local side = (e.facing == -1) and -1 or 1
+      if hasAudio then
+        audioMod.play("parry_slice", 0.86, SFX_INTRO_SCYTHE_SLASH)
+      end
       if cam and cam.triggerShake then cam.triggerShake(7.8) end
       if hasParticles then
         combat.addHitParticles(world, ex + side * 64, ey - 10, "#ff1744", 12)
@@ -963,9 +1034,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.introBeatRoar = true
       e.hasRoared = true
       if hasAudio then
-        audioMod.play("boss", 1.00, { pitch = 0.96 })
-        audioMod.play("shatter", 0.86, { pitch = 0.78 })
-        audioMod.play("forcefield", 0.78, { pitch = 0.78 })
+        audioMod.play("vamp_sovereign_roar", 1.00, SFX_INTRO_ROAR)
+        audioMod.play("shatter", 0.68, SFX_INTRO_ROAR_SHATTER)
       end
       if cam and cam.triggerShake then cam.triggerShake(20) end
       emitIntroLightFlash(ex, ey, 330, 1.00, 0.18, 0.34, 0.92, 26)
@@ -1005,7 +1075,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.isTargetable = true
       e.isVulnerable = false
       e.skillCooldown = 40
-      if hasAudio then audioMod.play("crit", 0.85, { pitch = 1.08 }) end
+      if hasAudio then audioMod.play("blood_ready", 0.68, SFX_INTRO_CHASE_LOCK) end
       if cam and cam.triggerShake then cam.triggerShake(6) end
     end
     return

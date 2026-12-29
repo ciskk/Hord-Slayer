@@ -45,6 +45,7 @@ local function defaultStore()
     achievementsSeen = {},
     bestiary = {},
     bestiarySeen = {},
+    seenBossIntros = {},
     lifetimeStats = {
       totalKills = 0,
       highestWave = 1,
@@ -105,6 +106,11 @@ local function normalizeStore(raw)
   if type(raw.bestiarySeen) == "table" then
     for _, id in ipairs(raw.bestiarySeen) do
       s.bestiarySeen[#s.bestiarySeen + 1] = id
+    end
+  end
+  if type(raw.seenBossIntros) == "table" then
+    for _, bid in ipairs(raw.seenBossIntros) do
+      s.seenBossIntros[#s.seenBossIntros + 1] = tonumber(bid) or bid
     end
   end
   if type(raw.lifetimeStats) == "table" then
@@ -927,6 +933,22 @@ function M.devResetBestiary()
   store.bestiary = {}
   store.bestiarySeen = {}
   M.flush()
+end
+
+function M.hasSeenBossIntro(bossId)
+  if not store or not bossId then return false end
+  if hasValue(store.seenBossIntros, bossId) then return true end
+  local bosses = store.lifetimeStats and store.lifetimeStats.bossesDefeated
+  if hasValue(bosses, bossId) then return true end
+  return M.getCreatureKills("BOSS_" .. tostring(bossId)) > 0
+end
+
+function M.markBossIntroSeen(bossId)
+  if not store or not bossId then return end
+  if not store.seenBossIntros then store.seenBossIntros = {} end
+  if addUnique(store.seenBossIntros, bossId) then
+    M.markDirty()
+  end
 end
 
 return M

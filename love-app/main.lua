@@ -3297,11 +3297,14 @@ local function runUnitAssertions()
         assert(beatP.pools >= 0.909 and beatP.pools <= 0.916, "Boss 1 blood pools beat must fire at p=0.91, got " .. tostring(beatP.pools))
 
         for _, sfxKey in ipairs({
-          "bell_toll", "death_heartbeat", "smoke_bomb", "warp", "retaliation_clang",
-          "blood_ready", "forcefield", "parry_slice", "boss", "shatter", "crit",
+          "vamp_blood_seal", "vamp_bat_swarm", "vamp_scythe_draw", "vamp_sovereign_roar",
+          "bell_toll", "death_heartbeat", "blood_ready", "retaliation_clang",
+          "smoke_bomb", "shatter", "parry_slice",
         }) do
           assert((playedSfx[sfxKey] or 0) >= 1, "Missing Boss 1 intro SFX: " .. sfxKey)
         end
+        assert((playedSfx.boss or 0) == 0, "Boss 1 intro must no longer play generic 'boss' SFX")
+        assert((playedSfx.forcefield or 0) == 0, "Boss 1 intro must no longer play generic 'forcefield' SFX")
         assert(maxShake >= 20, "Boss 1 roar shake must reach >= 20, got " .. tostring(maxShake))
         assert(#w3.bossShockwaves >= 1, "Boss 1 roar shockwave missing")
         local sw1 = w3.bossShockwaves[1]
@@ -3702,6 +3705,84 @@ local function runUnitAssertions()
 
           -- 5. QA scenario registration
           assert(qa1.isParityScenario("v1_boss1_intro_transition") == true, "Missing v1_boss1_intro_transition QA scenario")
+
+          -- Fase 6 (Áudio Autoral, Remoção de Rugido Duplicado no Bark & Skip Opcional em Runs Repetidas)
+          -- 1. All 4 bespoke Vampire Lord WAVs loaded
+          for _, key in ipairs({ "vamp_blood_seal", "vamp_bat_swarm", "vamp_scythe_draw", "vamp_sovereign_roar" }) do
+            assert(audio.hasSfx(key) == true, "Missing loaded bespoke Boss 1 WAV: " .. key)
+          end
+
+          -- 2. Boss 1 SPAWN bark emits ZERO audio (no duplicate roar); Boss 2 SPAWN & Boss 1 DEFEAT preserve SFX
+          local barkCalls = {}
+          local barkMockAudio = { play = function(k) barkCalls[k] = (barkCalls[k] or 0) + 1; return true end }
+          local bkW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+          local bkCam = { cinematic = { isCinematic = false, returningToPlayer = false, letterboxProgress = 0 } }
+          barks.trigger(bkW, 1, "SPAWN", barkMockAudio, bkCam)
+          assert(next(barkCalls) == nil, "Boss 1 SPAWN bark must emit zero audio (no duplicate roar)")
+          barks.trigger(bkW, 2, "SPAWN", barkMockAudio, bkCam)
+          assert((barkCalls.boss or 0) == 1, "Boss 2 SPAWN bark must still play 'boss'")
+          barks.trigger(bkW, 1, "DEFEAT", barkMockAudio, bkCam)
+          assert((barkCalls.chest_rare or 0) == 1, "Boss 1 DEFEAT bark must still play 'chest_rare'")
+          barks.clear(bkW)
+
+          -- 3. seenBossIntros persistence API
+          local prevSeen = progression.hasSeenBossIntro(1)
+          progression.resetInMemory()
+          assert(progression.hasSeenBossIntro(1) == false, "Fresh save must have hasSeenBossIntro(1) == false")
+          progression.markBossIntroSeen(1)
+          assert(progression.hasSeenBossIntro(1) == true, "markBossIntroSeen(1) must persist true")
+          progression.resetInMemory()
+          if prevSeen then progression.markBossIntroSeen(1) end
+
+          -- 4. vl.skipIntro jumps cleanly to CHASE, deposits 5 pools, ends arena transition & protects hero
+          environment.clearBloodSplats()
+          environment.setThemeImmediate("CEMETERY")
+          environment.transitionTo("VAMPIRE", 105, cam, 0)
+          environment.setTransitionProgress(0.35, 0)
+          local skW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+          local skP = { x = 0, y = 0, facing = 1, radius = 14, iFrames = 0, bossIFrames = 0 }
+          local skB = spawner.spawnBoss(skW, skP, 1, nil, cam, combat)
+          skB.introTimer = 360 * (1 - 0.25)
+          local skCalls = {}
+          local skAudio = { play = function(k) skCalls[k] = (skCalls[k] or 0) + 1; return true end }
+          assert(vl.skipIntro(skW, skP, skB, skAudio, cam) == true, "vl.skipIntro must succeed during SPAWN_INTRO")
+          assert(skB.actionState == "CHASE" and skB.isTargetable == true and skB.introTimer == 0 and skB.titleTimer == 0,
+            "vl.skipIntro must transition cleanly to targetable CHASE")
+          assert(skB.skillCooldown >= 40, "vl.skipIntro must give brief skillCooldown breather")
+          assert(skP.iFrames >= 75 and skP.bossIFrames >= 75, "vl.skipIntro must grant player grace iFrames")
+          assert(environment.getBloodSplatCount() == 5, "vl.skipIntro must lay all 5 arterial blood pools")
+          local skSt = environment.getActiveStructureDrawState("VAMPIRE")
+          assert(skSt == nil, "vl.skipIntro must complete arena transition immediately")
+          assert(math.abs(skB.animLean - 0.11) < 1e-4 and math.abs(skB.armSpread - 0.15) < 1e-4 and skB.earLagX == 0,
+            "vl.skipIntro must sync end pose to CHASE")
+          assert(vl.skipIntro(skW, skP, skB, skAudio, cam) == false, "vl.skipIntro must return false once in CHASE")
+
+          -- 5. i18n keys in all 4 languages
+          local prevLang = i18n.getLanguage and i18n.getLanguage() or "pt-BR"
+          for _, lc in ipairs({ "pt-BR", "en", "es", "fr" }) do
+            i18n.setLanguage(lc)
+            local kd = i18n.t("match.bossIntro.skipDesktop")
+            local kt = i18n.t("match.bossIntro.skipTouch")
+            assert(kd ~= "match.bossIntro.skipDesktop" and #kd > 0, "Missing skipDesktop in " .. lc)
+            assert(kt ~= "match.bossIntro.skipTouch" and #kt > 0, "Missing skipTouch in " .. lc)
+          end
+          i18n.setLanguage(prevLang or "pt-BR")
+
+          -- 6. Skip hint render/hit-test smoke check (Desktop + Mobile) & QA scenario registration
+          assert(qa1.isParityScenario("v1_boss1_intro_skip") == true, "Missing v1_boss1_intro_skip QA scenario")
+          local shBoss = { bossId = 1, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360 * (1 - 0.65) }
+          local shCam = { cinematic = { letterboxProgress = 1.0 } }
+          vg.reset(); vg.setAlpha(0.75)
+          local rDesk = b1I.drawSkipHint(shBoss, shCam, 1280, 720, fonts, i18n, 30, false, true)
+          assert(rDesk and b1I.isPointInSkipHint(rDesk.x + rDesk.w * 0.5, rDesk.y + rDesk.h * 0.5) == true, "Desktop skip hint hit-test failed")
+          assert(b1I.isPointInSkipHint(10, 10) == false, "Desktop skip hint must reject outside clicks")
+          local rMob = b1I.drawSkipHint(shBoss, shCam, 390, 844, fonts, i18n, 30, true, true)
+          assert(rMob and rMob.x >= 0 and (rMob.x + rMob.w) <= 390 + 16, "Mobile skip hint out of bounds")
+          assert(b1I.drawSkipHint(shBoss, shCam, 1280, 720, fonts, i18n, 30, false, false) == nil, "Hidden skip hint must return nil")
+          b1I.clearSkipHint()
+          assert(b1I.isPointInSkipHint(rMob.x + 10, rMob.y + 10) == false, "clearSkipHint must deactivate hit rect")
+          assert(math.abs(vg.getAlpha() - 0.75) < 1e-4, "vg alpha leaked after drawSkipHint")
+          vg.reset()
         end)
         environment.setThemeImmediate(f5PrevCur or "CEMETERY")
         if f5PrevPrev and f5PrevPrev ~= f5PrevCur and f5PrevProg and f5PrevProg < 1 then
@@ -7959,11 +8040,15 @@ function love.update(dt)
   local simSpeed = (not qa.isActive()) and (devTools.getGameSpeed() or 1.0) or 1.0
   local subSteps = (simSpeed > 1.5) and math.ceil(simSpeed) or 1
   local stepDt60 = (dt60 * simSpeed) / subSteps
+  local wasB1Intro = (world ~= nil and world.currentBoss ~= nil and world.currentBoss.bossId == 1 and world.currentBoss.actionState == "SPAWN_INTRO")
   local simSlowMo = false
   for _ = 1, subSteps do
     if stepWorldSimulation(stepDt60, autoPick) == "slowmo" then
       simSlowMo = true
     end
+  end
+  if wasB1Intro and not qa.isActive() and world and world.currentBoss and world.currentBoss.bossId == 1 and world.currentBoss.actionState ~= "SPAWN_INTRO" then
+    progression.markBossIntroSeen(1)
   end
   if simSlowMo then
     tFrame = tFrame - dt60 + dt60 * bossPhaseCinematic.SLOW_MO_SCALE
@@ -7982,7 +8067,34 @@ function love.update(dt)
   if not deathAnimation.isActive(world) and not (world and world.isGameOver) then
     cam.updateBossChoreography(dt60, world, playerMod.player, qaScene)
   end
+  if world then
+    local b1 = world.currentBoss
+    world._canSkipBoss1Intro = (uiScreen == "PLAYING")
+      and not world.isPaused and not world.isGameOver and not world.isLevelUpOpen and not world.chestModal
+      and b1 ~= nil and not b1.dead and b1.bossId == 1 and b1.actionState == "SPAWN_INTRO"
+      and (progression.hasSeenBossIntro(1) or world.bossIntroSkipHintForce == true)
+      and (vampireLordIntro.getIntroProgress(b1) >= 0.08 and vampireLordIntro.getIntroProgress(b1) < 0.92)
+  end
   joystickRenderer.update(input.stick, dt60)
+end
+
+local function canSkipBoss1Intro()
+  if uiScreen ~= "PLAYING" or not world then return false end
+  if world.isPaused or world.isGameOver or world.isLevelUpOpen or world.chestModal then return false end
+  local boss = world.currentBoss
+  if not boss or boss.dead or boss.bossId ~= 1 or boss.actionState ~= "SPAWN_INTRO" then return false end
+  local p = vampireLordIntro.getIntroProgress(boss)
+  if p < 0.08 or p >= 0.92 then return false end
+  return progression.hasSeenBossIntro(1) or (world.bossIntroSkipHintForce == true)
+end
+
+local function trySkipBoss1Intro()
+  if not canSkipBoss1Intro() then return false end
+  local mod = bossRegistry.getBossModule(1)
+  if not mod or not mod.skipIntro then return false end
+  local ok = mod.skipIntro(world, playerMod.player, world.currentBoss, activeAudio(), cam)
+  vampireLordIntro.clearSkipHint()
+  return ok
 end
 
 local BANNER_HUD_HIDDEN_OPTS = { hudHidden = true }
@@ -11623,6 +11735,12 @@ function love.draw()
     if not (world and world.isGameOver) then
       cam.drawLetterbox()
     end
+    if world and not world.isGameOver and world.currentBoss and world.currentBoss.bossId == 1 and world.currentBoss.actionState == "SPAWN_INTRO" then
+      local isTouchUi = (love._os == "Android" or love._os == "iOS" or (w < h and w <= 540))
+      vampireLordIntro.drawSkipHint(world.currentBoss, cam, w, h, fonts, i18n, tFrame, isTouchUi, world._canSkipBoss1Intro == true or world.bossIntroSkipHintForce == true)
+    else
+      vampireLordIntro.clearSkipHint()
+    end
 
     -- Keep HUD visible during death cinematic (matches orig_v1_hero_death_cinematic_1280x720.png); hide only for Boss 4/5 collapse except QA
     local hideHudForDeath = (world and world.currentBoss and world.currentBoss.actionState == "DEATH_COLLAPSE"
@@ -11762,6 +11880,11 @@ function love.keypressed(key, scancode, isrepeat)
     return
   end
 
+  if not isrepeat and canSkipBoss1Intro() and (key == "space" or key == "return" or key == "kpenter") then
+    trySkipBoss1Intro()
+    return
+  end
+
   if world and (world.victoryOverlay or world.isVictory) then
     if (world.victoryInputLockTimer or 0) <= 0 and (key == "space" or key == "return" or key == "kpenter") then
       startNewMatch(playerMod.getSelectedHeroKey(), { playIntro = true })
@@ -11893,6 +12016,7 @@ function love.mousepressed(x, y, btn, istouch)
   if uiScreen ~= "PLAYING" then return end
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
+  if btn == 1 and canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
   if world and (world.isPaused or world.isLevelUpOpen or world.chestModal or world.isGameOver or world.victoryOverlay) then return end
   input.mousepressed(x, y, btn)
 end
@@ -11940,6 +12064,7 @@ function love.touchpressed(id, x, y)
   if uiScreen ~= "PLAYING" then return end
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
+  if canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
   if world and (world.isPaused or world.isLevelUpOpen or world.chestModal or world.isGameOver or world.victoryOverlay) then return end
   input.touchpressed(id, x, y)
 end

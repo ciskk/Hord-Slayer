@@ -153,11 +153,15 @@ local function activateBark(world, keyOrBossId, eventType, audioMod)
   }
   if audioMod and audioMod.play and ev.sfx then
     local sfxKey = ev.sfx
-    if bossKey == "BOSS_5" then
+    if bossKey == "BOSS_1" and eventType == "SPAWN" then
+      sfxKey = nil
+    elseif bossKey == "BOSS_5" then
       if eventType == "SPAWN" then sfxKey = "worm_breach_roar"
       elseif eventType == "ENRAGE" then sfxKey = "worm_bite_snap" end
     end
-    audioMod.play(sfxKey)
+    if sfxKey then
+      audioMod.play(sfxKey)
+    end
   end
 end
 

@@ -4,6 +4,7 @@
 -- from the center plane with a liquid meniscus collar & zero-pop unclip, and an 18-bat articulated 2.5D swarm.
 
 local vg = require("src.render.vg")
+local theme = require("src.ui.theme")
 
 local M = {}
 
@@ -2227,6 +2228,67 @@ function M.drawEclipseOverlay(boss, cam, viewW, viewH)
   vg.setFillGradient(nil)
   vg.pop()
   love.graphics.setColor(1, 1, 1, 1)
+end
+
+local SKIP_HIT_RECT = { x = 0, y = 0, w = 0, h = 0, active = false }
+
+function M.clearSkipHint()
+  SKIP_HIT_RECT.active = false
+end
+
+function M.isPointInSkipHint(x, y)
+  if not SKIP_HIT_RECT.active or x == nil or y == nil then return false end
+  return x >= SKIP_HIT_RECT.x and x <= SKIP_HIT_RECT.x + SKIP_HIT_RECT.w
+    and y >= SKIP_HIT_RECT.y and y <= SKIP_HIT_RECT.y + SKIP_HIT_RECT.h
+end
+
+function M.drawSkipHint(boss, cam, viewW, viewH, _fonts, i18n, tFrame, isTouch, canSkip)
+  SKIP_HIT_RECT.active = false
+  if not canSkip or not boss or boss.bossId ~= 1 or boss.actionState ~= "SPAWN_INTRO" then
+    return nil
+  end
+  local p = M.getIntroProgress(boss)
+  if p < 0.08 or p >= 0.92 then return nil end
+
+  local vw = max(1, viewW or 1280)
+  local vh = max(1, viewH or 720)
+  local lb = (cam and cam.cinematic and cam.cinematic.letterboxProgress) or 0
+  local barH = math.floor(vh * 0.11 * lb)
+  if barH < 24 then return nil end
+
+  local fadeIn = smoothstep(seg(p, 0.08, 0.14))
+  local fadeOut = 1.0 - smoothstep(seg(p, 0.86, 0.92))
+  local pulse = 0.72 + 0.18 * sin((tFrame or 0) * 0.07)
+  local alpha = fadeIn * fadeOut * pulse
+  if alpha <= 0.02 then return nil end
+
+  local labelKey = isTouch and "match.bossIntro.skipTouch" or "match.bossIntro.skipDesktop"
+  local label = (i18n and i18n.t) and i18n.t(labelKey) or (isTouch and "TAP TO SKIP" or "[SPACE] SKIP")
+  local font = theme.font("cinzel", isTouch and 11 or 11.5, 700)
+  local textW = font:getWidth(label)
+  local pillH = min(barH - 10, isTouch and 30 or 28)
+  local pillW = textW + 26
+  local rightMargin = (vw < vh) and 14 or 22
+  local px = math.floor(vw - rightMargin - pillW)
+  local py = math.floor(vh - barH * 0.5 - pillH * 0.5)
+
+  local lg = love.graphics
+  lg.setColor(0.07, 0.04, 0.07, 0.76 * alpha)
+  theme.drawChamferRect("fill", px, py, pillW, pillH, 5)
+  lg.setLineWidth(1.0)
+  lg.setColor(0.85, 0.69, 0.42, 0.50 * alpha)
+  theme.drawChamferRect("line", px, py, pillW, pillH, 5)
+  lg.setFont(font)
+  lg.setColor(0.93, 0.89, 0.80, 0.94 * alpha)
+  lg.printf(label, px, py + (pillH - font:getHeight()) * 0.5, pillW, "center")
+  lg.setColor(1, 1, 1, 1)
+
+  SKIP_HIT_RECT.x = px - 8
+  SKIP_HIT_RECT.y = py - 8
+  SKIP_HIT_RECT.w = pillW + 16
+  SKIP_HIT_RECT.h = pillH + 16
+  SKIP_HIT_RECT.active = true
+  return SKIP_HIT_RECT
 end
 
 M.drawHeartPulseRing = drawHeartPulseRing

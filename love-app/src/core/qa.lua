@@ -88,6 +88,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss1_intro_emerge",
   "v1_boss1_intro_wings",
   "v1_boss1_intro_roar",
+  "v1_boss1_intro_skip",
   "v1_boss1_intro_end",
   "boss1_mist_dash_qa",
   "v1_boss1_mist_combat",
@@ -530,6 +531,7 @@ local BOSS1_INTRO_SCENES = {
   v1_boss1_intro_emerge     = { progress = 0.445, titleTimer = 0,   addShockwave = false, addBloodPools = false },
   v1_boss1_intro_wings      = { progress = 0.65,  titleTimer = 126, addShockwave = false, addBloodPools = false },
   v1_boss1_intro_roar       = { progress = 0.888, titleTimer = 42,  addShockwave = true,  addBloodPools = false },
+  v1_boss1_intro_skip       = { progress = 0.65,  titleTimer = 126, addShockwave = false, addBloodPools = false, forceSkipHint = true },
   v1_boss1_intro_end        = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addBloodPools = true  },
 }
 
@@ -1409,6 +1411,7 @@ function qa.setupParityScene(scene, deps)
     cam.setZoom(fZoom)
     cam.followTarget(fX, fY)
     barks.clear(world)
+    world.bossIntroSkipHintForce = (cfg.forceSkipHint == true)
     world.waveAnnouncement = nil
     world.lastAnnouncedWaveIndex = world.waveLevel or 1
     world.grid:rebuild(world.enemies)
@@ -3149,6 +3152,7 @@ function qa.stepParityScript(scene, frame, deps)
       local b = world.currentBoss
       if b and p then
         applyBoss1IntroQaState(b, cfg, p)
+        world.bossIntroSkipHintForce = (cfg.forceSkipHint == true)
         if cfg.cemeteryTransition then
           require("src.render.environment").setTransitionProgress(cfg.cemeteryTransition, world.frameCount or 0)
           for idx, de in ipairs(world.dyingEnemies or {}) do

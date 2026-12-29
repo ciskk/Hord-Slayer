@@ -1070,6 +1070,8 @@
   "match.bark.warning": "AVISO",
   "match.boss5.postureBroken": "QUEBRADO!",
   "match.boss5.outcropStagger": "ATORDOADO!",
+  "match.bossIntro.skipDesktop": "[ESPAÇO] PULAR",
+  "match.bossIntro.skipTouch": "TOCAR PARA PULAR »",
   "match.canvas.cataclysm": "C A T A C L I S M A  I V",
   "match.canvas.darknessPurged": "✦ O SOBERANO DO ABISMO FOI ANIQUILADO E AS TREVAS EXPURGADAS ✦",
   "match.canvas.heal": "CURA +10%/s ({seconds}s)",

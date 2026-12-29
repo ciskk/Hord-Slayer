@@ -303,7 +303,7 @@ local NO_JITTER_SFX = {
 
 local function shouldJitter(key)
   if NO_JITTER_SFX[key] then return false end
-  if type(key) == "string" and (key:sub(1, 6) == "altar_" or key:sub(1, 4) == "gem_") then
+  if type(key) == "string" and (key:sub(1, 6) == "altar_" or key:sub(1, 4) == "gem_" or key:sub(1, 5) == "vamp_") then
     return false
   end
   return true
@@ -349,6 +349,10 @@ end
 
 function audio.getLoadedCount()
   return loadedCount
+end
+
+function audio.hasSfx(key)
+  return key ~= nil and pools[key] ~= nil
 end
 
 function audio.setVolume(vol)
