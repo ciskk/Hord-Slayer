@@ -220,7 +220,7 @@ function M.updateDyingEnemies(world, dt60)
     de.vy = (de.vy or 0) * corpseDrag
     de.rot = (de.rot or 0) + (de.vRot or 0) * dt60
     de.vRot = (de.vRot or 0) * corpseSpinDrag
-    local decayDt = de.isMiniBoss and dt60 or (dt60 * massDecayMult)
+    local decayDt = (de.isMiniBoss or de.banishMode) and dt60 or (dt60 * massDecayMult)
     de.timer = (de.timer or 0) - decayDt
     de.corpseTimer = max(0, (de.corpseTimer or 0) - decayDt)
     if de.timer > 0 then

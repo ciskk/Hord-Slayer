@@ -1178,6 +1178,7 @@ function M.drawStructure(s, theme, alphaMul)
     local r = s.size or ((s.w or 26) * 0.5)
     love.graphics.ellipse("fill", s.x, s.y - r * 0.3, r * 0.72, r * 0.42)
   end
+  love.graphics.setColor(1, 1, 1, 1)
 end
 
 -- Optional W+5 live hitbox debug overlay

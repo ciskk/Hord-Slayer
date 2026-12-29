@@ -370,19 +370,20 @@ function M.render(world, player, cam, frameCount, postfx)
   lg.setBlendMode("alpha", "alphamultiply")
   lg.setShader(silShader)
 
-  -- 1A. Solid world structures (cached HiDPI sprites)
-  if arenaObstacles.isThemeEnabled(theme) then
-    local structs, count = arenaObstacles.getVisibleStructures(theme, cam)
+  -- 1A. Solid world structures (cached HiDPI sprites, fading smoothly across arena transitions)
+  local structTheme, structAlpha = environment.getActiveStructureDrawState(theme)
+  if structTheme and structAlpha > 0.005 then
+    local structs, count = arenaObstacles.getVisibleStructures(structTheme, cam)
     if count > 0 then
-      silShader:send("u_alphaMin", 0.22)
-      silShader:send("u_alphaMax", 0.55)
+      silShader:send("u_alphaMin", 0.22 * structAlpha)
+      silShader:send("u_alphaMax", 0.55 * structAlpha)
       for i = 1, count do
         local s = structs[i]
-        local sp = structureRenderer.getCachedSprite(s, theme)
+        local sp = structureRenderer.getCachedSprite(s, structTheme)
         if sp then
           local groundY = (s.kind == "arch_lintel") and (s.y + 20) or (s.baseY or s.y)
           local oyFoot = sp.oy + (groundY - s.y)
-          local fadeA = max(0.55, structureRenderer.getFadeAlpha(s))
+          local fadeA = max(0.55, structureRenderer.getFadeAlpha(s)) * structAlpha
           lg.setColor(1, 1, 1, fadeA)
           lg.draw(sp.canvas, s.x, groundY, 0, 1.0, -flatY, sp.ox, oyFoot, -skewX, 0)
         end

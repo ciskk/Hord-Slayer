@@ -308,8 +308,8 @@ end
 
 function M.triggerBossEncounter(world, worldMod, spawner, player, audioMod, cam, bossEntry, combat)
   if not world or world.bossMode then return end
-  -- 1. Atomically wipe all horde entities & rebuild spatialGrid BEFORE spawning Boss
-  spawner.clearHordeAndRebuildGrid(world)
+  -- 1. Atomically dissolve horde visuals & wipe live horde entities / rebuild spatialGrid BEFORE spawning Boss
+  spawner.dissolveHordeForBoss(world, player, bossEntry, combat)
 
   world.bossMode = true
   world.isWavePaused = true

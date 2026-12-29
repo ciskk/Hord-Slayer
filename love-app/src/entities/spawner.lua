@@ -8,6 +8,7 @@ local barks = require("src.systems.barks")
 local pickups = require("src.systems.pickups")
 local waves = require("src.systems.waves")
 local arenaObstacles = require("src.world.arenaObstacles")
+local enemyDeaths = require("src.render.enemyDeaths")
 
 local M = {}
 
@@ -105,6 +106,67 @@ function M.clearHordeAndRebuildGrid(world)
   world.bossProjectiles = {}
   world.voidVortices = {}
   world.grid:rebuild(world.enemies)
+end
+
+function M.dissolveHordeForBoss(world, player, bossEntry, combat)
+  if not world then return end
+  local banished = nil
+  local px = (player and player.x) or 0
+  local py = (player and player.y) or 0
+  local enemies = world.enemies
+  if player and enemies and #enemies > 0 then
+    local nearSq = 420 * 420
+    local farSq = 680 * 680
+    local cap = 18
+    banished = {}
+    for i = 1, #enemies do
+      local e = enemies[i]
+      if e and not e.dead and not e.isBoss and not e.isBossSubTarget then
+        local dx = (e.x or 0) - px
+        local dy = (e.y or 0) - py
+        if dx * dx + dy * dy <= nearSq then
+          banished[#banished + 1] = e
+          if #banished >= cap then break end
+        end
+      end
+    end
+    if #banished < cap then
+      for i = 1, #enemies do
+        local e = enemies[i]
+        if e and not e.dead and not e.isBoss and not e.isBossSubTarget then
+          local dx = (e.x or 0) - px
+          local dy = (e.y or 0) - py
+          local dSq = dx * dx + dy * dy
+          if dSq > nearSq and dSq <= farSq then
+            banished[#banished + 1] = e
+            if #banished >= cap then break end
+          end
+        end
+      end
+    end
+  end
+
+  M.clearHordeAndRebuildGrid(world)
+
+  if banished and #banished > 0 then
+    local isVampire = (bossEntry ~= nil and bossEntry.id == 1)
+    for i = 1, #banished do
+      local e = banished[i]
+      local awayAng = atan2((e.y or 0) - py, (e.x or 0) - px)
+      local de = enemyDeaths.addDyingEnemy(world, e, awayAng)
+      if de then
+        local dur = 44 + (i % 4) * 5
+        de.banishMode = true
+        de.banishCrimson = isVampire
+        de.timer = dur
+        de.maxTimer = dur
+        de.corpseTimer = 0
+        de.vx = cos(awayAng) * 1.15
+        de.vy = sin(awayAng) * 1.15
+        de.vRot = 0
+      end
+    end
+  end
 end
 
 local enemyIdSeq = 0
@@ -489,7 +551,14 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
   local introBreachX, introBreachY = nil, nil
   local introSpawnAngle = nil
   local fromSpawnerInit = nil
-  if bossId == 5 then
+  if bossId == 1 then
+    local side = (player.facing == -1) and -1 or 1
+    breachX = player.x + side * 215
+    breachY = player.y - 18
+    bx, by = breachX, breachY
+    facing = -side
+    player.facing = side
+  elseif bossId == 5 then
     introPlayerX, introPlayerY = player.x, player.y
     introBreachX, introBreachY = breachX, breachY
     introStartX = player.x + cos(ang) * 950

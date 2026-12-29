@@ -1965,7 +1965,7 @@ local function evalAct5(p, fc, ctx, so)
 end
 
 -- Dynamic responsive camera framing for the 5-act crimson ritual SPAWN_INTRO (zero-GC)
-function M.getIntroFraming(boss, baseZoom, viewW, viewH)
+function M.getIntroFraming(boss, baseZoom, viewW, viewH, player)
   local bz = baseZoom or 1.0
   local vw = viewW or 1280
   local vh = viewH or 720
@@ -2002,10 +2002,55 @@ function M.getIntroFraming(boss, baseZoom, viewW, viewH)
     focusOffY = lerp(-16, 0, smoothstep(seg(p, 0.93, 1.00)))
   end
 
-  local fitW = max(0.4, (vw - 32) / 310)
+  local bx = (boss and boss.x) or 0
+  local by = (boss and boss.y) or 0
+  local focusX, focusY = bx, by + focusOffY
+  local spanW = 310
+
+  if player ~= nil then
+    local px, py = player.x or bx, player.y or by
+    local dx, dy = px - bx, py - by
+    local dist = sqrt(dx * dx + dy * dy)
+    if dist > 1 and dist <= 340 then
+      if vw < vh then
+        local bossHalfSpan = (p >= 0.56) and 172 or 160
+        local heroHalfSpan = 48
+        local minX = min(px - heroHalfSpan, bx - bossHalfSpan)
+        local maxX = max(px + heroHalfSpan, bx + bossHalfSpan)
+        local boxMidX = (minX + maxX) * 0.5
+        local retBlend = (p >= 0.93) and (smoothstep(seg(p, 0.93, 1.00)) * 0.25) or 0.0
+        focusX = lerp(boxMidX, px, retBlend)
+        focusY = by + focusOffY + dy * 0.26 * 0.28
+        spanW = max(310, maxX - minX)
+      else
+        local heroBias
+        if p < 0.18 then
+          heroBias = lerp(0.32, 0.22, smoothstep(seg(p, 0.00, 0.18)))
+        elseif p < 0.38 then
+          heroBias = lerp(0.22, 0.18, smoothstep(seg(p, 0.18, 0.38)))
+        elseif p < 0.56 then
+          heroBias = lerp(0.18, 0.24, smoothstep(seg(p, 0.38, 0.56)))
+        elseif p < 0.78 then
+          heroBias = lerp(0.24, 0.28, smoothstep(seg(p, 0.56, 0.78)))
+        elseif p < 0.93 then
+          heroBias = 0.28
+        else
+          heroBias = lerp(0.28, 0.38, smoothstep(seg(p, 0.93, 1.00)))
+        end
+        focusX = bx + dx * heroBias
+        focusY = by + focusOffY + dy * heroBias * 0.28
+        local leftNeed = max(145, abs(focusX - px) + 46)
+        local rightNeed = max(145, abs(bx - focusX) + 112)
+        spanW = max(310, 2.0 * max(leftNeed, rightNeed))
+      end
+    end
+  end
+
+  local padW = (vw < vh) and 16 or 32
+  local fitW = max(0.4, (vw - padW) / spanW)
   local fitH = max(0.4, (vh - 48) / 290)
   local targetZoom = max(0.4, min(bz * zoomMult, fitW, fitH))
-  return targetZoom, (boss and boss.x) or 0, ((boss and boss.y) or 0) + focusOffY
+  return targetZoom, focusX, focusY
 end
 
 -- Master 5-act crimson ritual entrance renderer

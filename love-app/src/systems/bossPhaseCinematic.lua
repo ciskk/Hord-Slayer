@@ -2,6 +2,7 @@
 local vg = require("src.render.vg")
 local i18n = require("src.core.i18n")
 local theme = require("src.ui.theme")
+local enemyDeaths = require("src.render.enemyDeaths")
 
 local M = {}
 
@@ -160,6 +161,8 @@ function M.updateSpawnIntro(world, player, cam, dt60, audioMod, tFrameNow, depsO
       deps.bossHazards.syncFollowingTelegraphs(world)
     end
   end
+
+  enemyDeaths.updateDyingEnemies(world, dt60 * 0.65)
 
   if deps.fieldEffects and deps.fieldEffects.update then
     deps.fieldEffects.update(world, player, slowDt60, deps.combat, deps.onEnemyKilled, audioMod)

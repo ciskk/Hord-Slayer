@@ -3,6 +3,7 @@ local naturalTerrain = require("src.render.environment.naturalTerrain")
 local abyssArena = require("src.render.environment.abyssArena")
 local structureRenderer = require("src.render.environment.structureRenderer")
 local bloodPuddles = require("src.render.environment.bloodPuddles")
+local arenaObstacles = require("src.world.arenaObstacles")
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
 
@@ -115,6 +116,25 @@ function environment.getTransitionState()
   return previousTheme, currentTheme, transitionProgress
 end
 
+function environment.getActiveStructureDrawState(fallbackTheme)
+  local cur = currentTheme or fallbackTheme
+  local prev = previousTheme
+  local isCrossfading = (transitionProgress < 1 and prev ~= cur and graphicsQuality.config().enableCrossfade)
+  local t = isCrossfading and (transitionProgress * transitionProgress * (3 - 2 * transitionProgress)) or 1.0
+  if cur and arenaObstacles.isThemeEnabled(cur) then
+    if isCrossfading and prev and not arenaObstacles.isThemeEnabled(prev) then
+      return cur, t
+    end
+    return cur, 1.0
+  elseif isCrossfading and prev and arenaObstacles.isThemeEnabled(prev) then
+    local a = 1.0 - t
+    if a > 0.005 then
+      return prev, a
+    end
+  end
+  return nil, 0.0
+end
+
 function environment.setThemeImmediate(theme)
   local resolved = theme == "ABYSS" and "ABYSS" or naturalTerrain.resolveTheme(theme)
   if not palettes[resolved] then resolved = "CEMETERY" end
@@ -144,6 +164,13 @@ end
 function environment.advanceTransition(dt60)
   if transitionProgress < 1 and (dt60 or 0) > 0 then
     transitionProgress = math_min(1, transitionProgress + dt60 / math_max(1, transitionDuration))
+  end
+end
+
+function environment.setTransitionProgress(p, tFrame)
+  transitionProgress = math_max(0, math_min(1, p or 1))
+  if tFrame ~= nil then
+    lastEnvFrame = tFrame
   end
 end
 

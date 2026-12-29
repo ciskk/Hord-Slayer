@@ -187,7 +187,8 @@ local function syncEnvironmentTheme(theme, instant)
     environment.setThemeImmediate(theme)
     environment.warmup(theme, cam)
   elseif environment.getTheme() ~= theme then
-    environment.transitionTo(theme, 85, cam, tFrame)
+    local dur = (environment.getTheme() == "CEMETERY" and theme == "VAMPIRE") and 105 or 85
+    environment.transitionTo(theme, dur, cam, tFrame)
   end
   local obsMod = require("src.world.arenaObstacles")
   if obsMod.isThemeEnabled(theme) and playerMod and playerMod.player then
@@ -3633,6 +3634,81 @@ local function runUnitAssertions()
         if prevJit4 and jit and jit.on then jit.on() end
         vg.reset()
         if not f4IntroOk then error(f4IntroErr) end
+
+        -- Fase 5 (Transição Orgânica, Dissolução da Horda & Enquadramento Herói x Boss)
+        local f5PrevPrev, f5PrevCur, f5PrevProg = environment.getTransitionState()
+        local f5Ok, f5Err = pcall(function()
+          -- 1. Smooth structure fade state during CEMETERY -> VAMPIRE crossfade
+          environment.setThemeImmediate("CEMETERY")
+          local st0, sa0 = environment.getActiveStructureDrawState("CEMETERY")
+          assert(st0 == "CEMETERY" and math.abs(sa0 - 1.0) < 1e-4, "CEMETERY structures must be solid before transition")
+          environment.transitionTo("VAMPIRE", 105, cam, 0)
+          environment.setTransitionProgress(0.42, 0)
+          local stMid, saMid = environment.getActiveStructureDrawState("VAMPIRE")
+          assert(stMid == "CEMETERY" and saMid > 0.1 and saMid < 0.9,
+            "CEMETERY structures must fade smoothly during VAMPIRE transition, got " .. tostring(stMid) .. "," .. tostring(saMid))
+          environment.setTransitionProgress(1.0, 0)
+          local stEnd, saEnd = environment.getActiveStructureDrawState("VAMPIRE")
+          assert(stEnd == nil and saEnd == 0.0, "VAMPIRE must have no fading structures at transition progress 1.0")
+
+          -- 2. Deterministic Boss 1 standoff spawn (both facing=1 and facing=-1)
+          for _, initFace in ipairs({ 1, -1 }) do
+            local sw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+            local sp5 = { x = 40, y = 25, facing = initFace, radius = 14 }
+            local sb = spawner.spawnBoss(sw, sp5, 1, nil, cam, combat)
+            assert(sb.x == sp5.x + initFace * 215 and sb.y == sp5.y - 18,
+              "Boss 1 must spawn at +/-215,-18 standoff relative to hero")
+            assert(sb.facing == -initFace and sp5.facing == initFace,
+              "Boss 1 and hero must face each other on spawn")
+          end
+
+          -- 3. Responsive Hero x Boss framing (Desktop 1280x720 + Mobile 390x844 + 4-arg compat)
+          local frBoss = { bossId = 1, x = 215, y = -18, introDuration = 360, introTimer = 360 * (1 - 0.88) }
+          local frHero = { x = 0, y = 0 }
+          local _, fxNoP = b1I.getIntroFraming(frBoss, 1.25, 1280, 720)
+          assert(fxNoP == frBoss.x, "4-arg getIntroFraming must preserve boss-centered X")
+          for _, dims in ipairs({ { 1280, 720, 1.25 }, { 390, 844, 0.80 } }) do
+            local vw, vh, bz = dims[1], dims[2], dims[3]
+            local fz, fx = b1I.getIntroFraming(frBoss, bz, vw, vh, frHero)
+            assert(fx > frHero.x and fx < frBoss.x, "Framing focusX must sit between hero and boss at " .. vw .. "x" .. vh)
+            assert(math.abs(frHero.x - fx) * fz <= vw * 0.46, "Hero must remain inside viewport at " .. vw .. "x" .. vh)
+            assert(math.abs(frBoss.x - fx) * fz <= vw * 0.46, "Boss must remain inside viewport at " .. vw .. "x" .. vh)
+            assert(math.abs((frBoss.x + 172) - fx) * fz <= vw * 0.49, "Boss right wingtip must remain inside viewport at " .. vw .. "x" .. vh)
+          end
+
+          -- 4. Thematic horde dissolution on Boss 1 trigger (atomic grid + vanish decay)
+          local dw = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
+          local dp = { x = 0, y = 0, facing = 1, radius = 14, iFrames = 999, bossIFrames = 999 }
+          for i = 1, 12 do
+            local ang = (i / 12) * TAU
+            spawner.spawnEnemy(dw, worldMod, (i % 3 == 0) and "BAT" or "ZOMBIE", math_cos(ang) * 180, math_sin(ang) * 180)
+          end
+          dw.grid:rebuild(dw.enemies)
+          waves.triggerBossEncounter(dw, worldMod, spawner, dp, nil, cam, waves.BOSS_QUEUE[1], combat)
+          assert(#dw.enemies == 1 and dw.enemies[1].bossId == 1, "Only Boss 1 must remain live in world.enemies")
+          assert(dw.grid.totalItems == #dw.enemies, "SpatialGrid must stay synced after horde dissolution")
+          assert(#(dw.dyingEnemies or {}) >= 8, "Nearby horde must convert into banished dyingEnemies")
+          for i = 1, #dw.dyingEnemies do
+            assert(dw.dyingEnemies[i].banishMode == true and dw.dyingEnemies[i].banishCrimson == true,
+              "Boss 1 banished horde entries must set banishMode & banishCrimson")
+          end
+          local t0 = dw.dyingEnemies[1].timer
+          bossPhaseCinematic.updateSpawnIntro(dw, dp, cam, 1.0, nil, 1)
+          assert(dw.dyingEnemies[1].timer < t0, "updateSpawnIntro must decay banished dyingEnemies")
+          for _ = 1, 140 do
+            bossPhaseCinematic.updateSpawnIntro(dw, dp, cam, 1.0, nil, 1)
+          end
+          assert(#dw.dyingEnemies == 0, "Banished dyingEnemies must finish dissolving cleanly during Act 1")
+
+          -- 5. QA scenario registration
+          assert(qa1.isParityScenario("v1_boss1_intro_transition") == true, "Missing v1_boss1_intro_transition QA scenario")
+        end)
+        environment.setThemeImmediate(f5PrevCur or "CEMETERY")
+        if f5PrevPrev and f5PrevPrev ~= f5PrevCur and f5PrevProg and f5PrevProg < 1 then
+          environment.transitionTo(f5PrevCur, 105, cam, 0)
+          environment.setTransitionProgress(f5PrevProg, 0)
+        end
+        if not f5Ok then error(f5Err) end
       end)
 
       environment.clearBloodSplats()
@@ -7973,8 +8049,8 @@ local function drawWorldScene()
   local didInterleave = false
   local boss5Active = false
   if world then
-    local obsMod = require("src.world.arenaObstacles")
-    local obsOn = obsMod.isThemeEnabled(world.arenaTheme)
+    local structTheme, structAlpha = environment.getActiveStructureDrawState(world.arenaTheme)
+    local obsOn = (structTheme ~= nil) and (structAlpha > 0.005)
     boss5Active = (world.currentBoss ~= nil and world.currentBoss.bossId == 5 and not world.currentBoss.dead)
     if obsOn or boss5Active then
       didInterleave = true
@@ -7986,7 +8062,8 @@ local function drawWorldScene()
       interleavePlayerCtx.fallP = fallP
       interleavePlayerCtx.evapP = evapP
       interleavePlayerCtx.cinemaStasis = b1IntroActive
-      interleaveOptsScratch.theme = world.arenaTheme
+      interleaveOptsScratch.theme = structTheme or world.arenaTheme
+      interleaveOptsScratch.structAlpha = obsOn and structAlpha or 1.0
       interleaveOptsScratch.playerOnly = not obsOn
       hordeRenderer.draw(world, p, cam, tFrame, interleaveOptsScratch)
     else

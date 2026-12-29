@@ -84,6 +84,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_intro_roar",
   "v1_boss2_intro_scar",
   "v1_boss1_intro_seal",
+  "v1_boss1_intro_transition",
   "v1_boss1_intro_emerge",
   "v1_boss1_intro_wings",
   "v1_boss1_intro_roar",
@@ -523,16 +524,17 @@ function qa.applyBoss2RigState(b, sceneKey)
 end
 
 local BOSS1_INTRO_SCENES = {
-  v1_boss1_intro        = { progress = 0.73,  titleTimer = 97,  addShockwave = false, addBloodPools = false },
-  v1_boss1_intro_seal   = { progress = 0.15,  titleTimer = 0,   addShockwave = false, addBloodPools = false },
-  v1_boss1_intro_emerge = { progress = 0.445, titleTimer = 0,   addShockwave = false, addBloodPools = false },
-  v1_boss1_intro_wings  = { progress = 0.65,  titleTimer = 126, addShockwave = false, addBloodPools = false },
-  v1_boss1_intro_roar   = { progress = 0.888, titleTimer = 42,  addShockwave = true,  addBloodPools = false },
-  v1_boss1_intro_end    = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addBloodPools = true  },
+  v1_boss1_intro            = { progress = 0.73,  titleTimer = 97,  addShockwave = false, addBloodPools = false },
+  v1_boss1_intro_transition = { progress = 0.12,  titleTimer = 0,   addShockwave = false, addBloodPools = false, cemeteryTransition = 0.42, addBanishedHorde = true },
+  v1_boss1_intro_seal       = { progress = 0.15,  titleTimer = 0,   addShockwave = false, addBloodPools = false },
+  v1_boss1_intro_emerge     = { progress = 0.445, titleTimer = 0,   addShockwave = false, addBloodPools = false },
+  v1_boss1_intro_wings      = { progress = 0.65,  titleTimer = 126, addShockwave = false, addBloodPools = false },
+  v1_boss1_intro_roar       = { progress = 0.888, titleTimer = 42,  addShockwave = true,  addBloodPools = false },
+  v1_boss1_intro_end        = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addBloodPools = true  },
 }
 
 local function applyBoss1IntroQaState(b, cfg, p)
-  b.x = p.x + 165; b.y = p.y - 20; b.facing = -1
+  b.x = p.x + 215; b.y = p.y - 18; b.facing = -1
   b.actionState = "SPAWN_INTRO"
   b.introDuration = 360
   b.introTimer = 360 * (1 - cfg.progress)
@@ -1322,14 +1324,55 @@ function qa.setupParityScene(scene, deps)
     local cfg = BOSS1_INTRO_SCENES[scene]
     local introMod = require("src.render.bosses.vampireLordIntro")
     local envMod = require("src.render.environment")
-    deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true })
-    local world = deps.getWorld()
-    local p = playerMod.player
-    p.vx = 0; p.vy = 0; p.facing = 1
+    local world
+    local p
+    if cfg.cemeteryTransition then
+      local arenaObstacles = require("src.world.arenaObstacles")
+      deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true })
+      world = deps.getWorld()
+      p = playerMod.player
+      local cx, cy = arenaObstacles.findClearPosition("CEMETERY", p.x, p.y, 16)
+      p.x = cx; p.y = cy
+      p.vx = 0; p.vy = 0; p.facing = 1
+      local hordeSpecs = {
+        { "ZOMBIE",       115, -55 },
+        { "BAT",          155,  62 },
+        { "SHIELDED",     245, -72 },
+        { "NECRO",        185,  88 },
+        { "CRYPT_WEAVER",  68, -92 },
+        { "ZOMBIE",        35,  96 },
+        { "BAT",          265,  42 },
+        { "ZOMBIE",       -45, -78 },
+        { "SHIELDED",     135, -108 },
+        { "CRYPT_WEAVER", -58,  72 },
+      }
+      for i = 1, #hordeSpecs do
+        local sp = hordeSpecs[i]
+        spawner.spawnEnemy(world, worldMod, sp[1], p.x + sp[2], p.y + sp[3])
+      end
+      spawner.dissolveHordeForBoss(world, p, { id = 1 }, combat)
+      for idx, de in ipairs(world.dyingEnemies or {}) do
+        local frac = 0.34 + ((idx - 1) % 4) * 0.14
+        de.timer = (de.maxTimer or 48) * frac
+        de.vx = 0; de.vy = 0
+      end
+      world.arenaTheme = "VAMPIRE"
+      envMod.setThemeImmediate("CEMETERY")
+      envMod.warmup("CEMETERY", cam)
+      envMod.transitionTo("VAMPIRE", 105, cam, 0)
+      envMod.setTransitionProgress(cfg.cemeteryTransition, 0)
+    else
+      deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true })
+      world = deps.getWorld()
+      p = playerMod.player
+      p.vx = 0; p.vy = 0; p.facing = 1
+    end
     local boss = spawner.spawnBoss(world, p, 1, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 1
     applyBoss1IntroQaState(boss, cfg, p)
-    envMod.clearBloodSplats()
+    if not cfg.cemeteryTransition then
+      envMod.clearBloodSplats()
+    end
     if cfg.addBloodPools then
       local pools = require("src.entities.bosses.vampireLord").INTRO_BLOOD_POOLS
       for i = 1, #pools do
@@ -1356,7 +1399,7 @@ function qa.setupParityScene(scene, deps)
         visualHidden = true,
       })
     end
-    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, p)
     cam.cinematic.isCinematic = true
     cam.cinematic.returningToPlayer = false
     cam.cinematic.letterboxProgress = 1.0
@@ -3106,6 +3149,14 @@ function qa.stepParityScript(scene, frame, deps)
       local b = world.currentBoss
       if b and p then
         applyBoss1IntroQaState(b, cfg, p)
+        if cfg.cemeteryTransition then
+          require("src.render.environment").setTransitionProgress(cfg.cemeteryTransition, world.frameCount or 0)
+          for idx, de in ipairs(world.dyingEnemies or {}) do
+            local frac = 0.34 + ((idx - 1) % 4) * 0.14
+            de.timer = (de.maxTimer or 48) * frac
+            de.vx = 0; de.vy = 0
+          end
+        end
         if cfg.addShockwave and world.bossShockwaves then
           for _, sw in ipairs(world.bossShockwaves) do
             sw.x = b.x; sw.y = b.y + introMod.MIRROR_Y; sw.radius = 115; sw.speed = 0

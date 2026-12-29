@@ -311,7 +311,7 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
         targetZoom = cam.baseZoom * (1.40 + 0.35 * math_sin(math_min(1.0, prog * 1.25) * math.pi * 0.5))
       end
     elseif boss.bossId == 1 and st == "SPAWN_INTRO" then
-      local fZoom, fX, fY = vampireLordIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+      local fZoom, fX, fY = vampireLordIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, player)
       targetZoom = fZoom
       focusX = fX
       focusY = fY

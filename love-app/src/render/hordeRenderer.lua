@@ -2462,57 +2462,135 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
         local er = de.radius or 14
         local margin = er * 6 + (de.deathJumpZ or 0) + 32
         if de.x + margin >= vLeft and de.x - margin <= vRight and de.y + margin >= vTop and de.y - margin <= vBottom then
-          local t = enemyDeaths.getProgress(de)
-          enemyDeaths.drawDeathResidue(de, t, mobAlpha)
+          if de.banishMode then
+            if prevShader ~= nil then
+              lg.setShader()
+              prevShader = nil
+            end
+            local maxT = max(1, de.maxTimer or 48)
+            local u = 1 - max(0, min(1, (de.timer or 0) / maxT))
+            local fadeOut = (1 - u) * (1 - u)
+            local wispEnv = sin(u * PI)
+            local floatY = u * 16
+            local sx = 1 - u * 0.22
+            local sy = 1 + u * 0.18
+            local seed = de.seed or (i * 1.73)
 
-          if de.baseType == "VAMPIRE_GARGOYLE" then
-            if prevShader ~= nil then
-              lg.setShader()
-              prevShader = nil
+            -- 1. Shrinking ground shadow + subtle ritual unravel ring
+            lg.setColor(0.04, 0.02, 0.05, 0.18 * fadeOut * mobAlpha)
+            lg.ellipse("fill", de.x, de.y + er * 0.75, er * (0.72 - u * 0.32), er * 0.22)
+            if wispEnv > 0.02 then
+              lg.setLineWidth(1.1)
+              if de.banishCrimson then
+                lg.setColor(0.78, 0.10, 0.22, 0.30 * wispEnv * mobAlpha)
+              else
+                lg.setColor(0.52, 0.44, 0.74, 0.26 * wispEnv * mobAlpha)
+              end
+              lg.ellipse("line", de.x, de.y + er * 0.72, er * (0.62 + u * 0.55), er * (0.20 + u * 0.14))
             end
-            vampireGargoyleRenderer.drawDying(de, t, mobAlpha)
-          elseif de.baseType == "MAGMA_SLAG" then
-            if prevShader ~= nil then
-              lg.setShader()
-              prevShader = nil
-            end
-            magmaSlagRenderer.drawDying(de, t, mobAlpha)
-          else
+
+            -- 2. Readable mob silhouette darkening into crimson-obsidian ash
             local f, img = resolveDyingFrame(de)
-            if f and img then
-              local bodyFade = max(0, 1 - max(0, (t - 0.75) / 0.25))
-              local jumpFade = max(0, 1 - t / 0.35)
+            if f and img and fadeOut > 0.01 then
               local facing = de.facing or 1
               lg.push()
-              lg.translate(de.x, de.y - (de.deathJumpZ or 0) * jumpFade)
-              lg.scale(facing, 1)
-              if de.rot and de.rot ~= 0 then lg.rotate(de.rot) end
-
-              if de.isMiniBoss then
-                enemyDecorators.drawDyingThreatGlyph(0, 0, er, t, bodyFade * mobAlpha)
+              lg.translate(de.x, de.y - floatY)
+              lg.scale(facing * sx, sy)
+              if de.banishCrimson then
+                lg.setColor(0.55 + 0.25 * (1 - u), 0.18 * (1 - u), 0.24 * (1 - u), fadeOut * 0.84 * mobAlpha)
+              else
+                lg.setColor(0.62, 0.58, 0.78, fadeOut * 0.80 * mobAlpha)
               end
-
-              if de.isCrawler then
-                lg.scale(facing, 1)
-                lg.rotate(de.moveAngle or de.leapAngle or de.dashAngle or de.aimAngle or (facing < 0 and PI or 0))
-              end
-
-              local collapseAlpha, useFlash = enemyDeaths.applyCollapseTransform(de, t)
-              local finalAlpha = bodyFade * collapseAlpha * mobAlpha
-              if finalAlpha > 0.005 then
-                if useFlash and prevShader ~= hitFlashShader then
-                  lg.setShader(hitFlashShader)
-                  hitFlashShader:send("u_flash", 1.0)
-                  prevShader = hitFlashShader
-                elseif not useFlash and prevShader ~= nil then
-                  lg.setShader()
-                  prevShader = nil
-                end
-                lg.setColor(1, 1, 1, finalAlpha)
-                local baseScale = (er / f.baseRadius) / f.scaleFactor
-                lg.draw(img, f.quad, 0, 0, 0, baseScale, baseScale, f.ox, f.oy)
-              end
+              local baseScale = (er / f.baseRadius) / f.scaleFactor
+              lg.draw(img, f.quad, 0, 0, 0, baseScale, baseScale, f.ox, f.oy)
               lg.pop()
+            end
+
+            -- 3. Slender vertical vapor wisps + fine rising embers (zero-GC, zero-triangulate)
+            if wispEnv > 0.01 then
+              lg.setLineWidth(1.0)
+              for k = 1, 3 do
+                local offX = (k - 2) * er * 0.36 + sin(seed + k * 2.1 + u * 4.5) * er * 0.16
+                local rise = floatY * (0.55 + k * 0.35) + er * (0.12 + k * 0.18)
+                local wrx = max(1.6, er * (0.14 + 0.04 * (k % 2)) * (1.0 - u * 0.35))
+                local wry = max(3.5, er * (0.40 + 0.14 * (k % 2)) * (0.72 + u * 0.48))
+                if de.banishCrimson then
+                  lg.setColor(0.18, 0.02, 0.06, 0.24 * wispEnv * mobAlpha)
+                  lg.ellipse("fill", de.x + offX, de.y - rise, wrx, wry)
+                  lg.setColor(0.85, 0.10, 0.24, 0.32 * wispEnv * mobAlpha)
+                else
+                  lg.setColor(0.24, 0.18, 0.36, 0.22 * wispEnv * mobAlpha)
+                  lg.ellipse("fill", de.x + offX, de.y - rise, wrx, wry)
+                  lg.setColor(0.66, 0.58, 0.88, 0.28 * wispEnv * mobAlpha)
+                end
+                lg.line(de.x + offX, de.y - rise * 0.45, de.x + offX * 1.15, de.y - rise - wry * 0.75)
+              end
+              for k = 1, 2 do
+                local mx = de.x + ((k == 1) and -1 or 1) * er * 0.34 + sin(seed * 1.9 + k * 3.1 + u * 6.0) * 4
+                local my = de.y - floatY * (0.9 + k * 0.55) - er * (0.35 + k * 0.22)
+                if de.banishCrimson then
+                  lg.setColor(0.98, 0.22, 0.34, 0.55 * wispEnv * mobAlpha)
+                else
+                  lg.setColor(0.76, 0.68, 0.96, 0.48 * wispEnv * mobAlpha)
+                end
+                lg.circle("fill", mx, my, max(0.5, 1.45 - u * 0.55))
+              end
+            end
+            lg.setLineWidth(1)
+            lg.setColor(1, 1, 1, 1)
+          else
+            local t = enemyDeaths.getProgress(de)
+            enemyDeaths.drawDeathResidue(de, t, mobAlpha)
+
+            if de.baseType == "VAMPIRE_GARGOYLE" then
+              if prevShader ~= nil then
+                lg.setShader()
+                prevShader = nil
+              end
+              vampireGargoyleRenderer.drawDying(de, t, mobAlpha)
+            elseif de.baseType == "MAGMA_SLAG" then
+              if prevShader ~= nil then
+                lg.setShader()
+                prevShader = nil
+              end
+              magmaSlagRenderer.drawDying(de, t, mobAlpha)
+            else
+              local f, img = resolveDyingFrame(de)
+              if f and img then
+                local bodyFade = max(0, 1 - max(0, (t - 0.75) / 0.25))
+                local jumpFade = max(0, 1 - t / 0.35)
+                local facing = de.facing or 1
+                lg.push()
+                lg.translate(de.x, de.y - (de.deathJumpZ or 0) * jumpFade)
+                lg.scale(facing, 1)
+                if de.rot and de.rot ~= 0 then lg.rotate(de.rot) end
+
+                if de.isMiniBoss then
+                  enemyDecorators.drawDyingThreatGlyph(0, 0, er, t, bodyFade * mobAlpha)
+                end
+
+                if de.isCrawler then
+                  lg.scale(facing, 1)
+                  lg.rotate(de.moveAngle or de.leapAngle or de.dashAngle or de.aimAngle or (facing < 0 and PI or 0))
+                end
+
+                local collapseAlpha, useFlash = enemyDeaths.applyCollapseTransform(de, t)
+                local finalAlpha = bodyFade * collapseAlpha * mobAlpha
+                if finalAlpha > 0.005 then
+                  if useFlash and prevShader ~= hitFlashShader then
+                    lg.setShader(hitFlashShader)
+                    hitFlashShader:send("u_flash", 1.0)
+                    prevShader = hitFlashShader
+                  elseif not useFlash and prevShader ~= nil then
+                    lg.setShader()
+                    prevShader = nil
+                  end
+                  lg.setColor(1, 1, 1, finalAlpha)
+                  local baseScale = (er / f.baseRadius) / f.scaleFactor
+                  lg.draw(img, f.quad, 0, 0, 0, baseScale, baseScale, f.ox, f.oy)
+                end
+                lg.pop()
+              end
             end
           end
         end
@@ -2522,8 +2600,9 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
   end
 
   local theme = (interleaveOpts and interleaveOpts.theme) or world.arenaTheme
+  local structAlpha = (interleaveOpts and interleaveOpts.structAlpha) or 1.0
   local structs, structCount = nil, 0
-  local hasStructures = (interleaveOpts ~= nil) and arenaObstacles.isThemeEnabled(theme)
+  local hasStructures = (interleaveOpts ~= nil) and (structAlpha > 0.005) and arenaObstacles.isThemeEnabled(theme)
   if hasStructures then
     structureRenderer.beginFrame()
     structs, structCount = arenaObstacles.getVisibleStructures(theme, cam)
@@ -2663,7 +2742,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
             uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
           end
         end
-        structureRenderer.drawStructure(s, theme, 1.0)
+        structureRenderer.drawStructure(s, theme, structAlpha)
       elseif item.kind == 4 then
         if liveN > 0 then
           flushQueuedBatches(liveN)
