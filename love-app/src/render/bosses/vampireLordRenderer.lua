@@ -4,6 +4,7 @@
 local vg = require("src.render.vg")
 local deathAnimation = require("src.render.deathAnimation")
 local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
+local vampireMistDashRenderer = require("src.render.bosses.vampireMistDashRenderer")
 
 local M = {}
 
@@ -1386,81 +1387,6 @@ local function drawTeleportDeparture(e, fc)
   vg.pop()
 end
 
-local function drawMistAfterImages(e)
-  local list = e.afterImages or e.afterimages
-  if not list or #list == 0 then return end
-  local ex, ey = e.x or 0, e.y or 0
-  for i = 1, #list do
-    local ai = list[i]
-    local lifeFrac = max(0, (ai.life or 0) / max(1, ai.maxLife or 14))
-    local aiAlpha = lifeFrac * 0.42
-    if aiAlpha > 0.005 then
-      vg.push()
-      vg.translate((ai.x or ex) - ex, (ai.y or ey) - ey)
-      vg.scale(ai.facing or e.facing or 1, 1)
-      vg.mulAlpha(aiAlpha)
-      -- Obsidian/crimson winged cloak silhouette dissolving into mist
-      vg.setFillColor("#0a020d")
-      vg.beginPath()
-      vg.moveTo(0, -34)
-      vg.quadraticCurveTo(-44, -46, -60, -10)
-      vg.quadraticCurveTo(-34, 18, -18, 40)
-      vg.lineTo(18, 40)
-      vg.quadraticCurveTo(34, 18, 60, -10)
-      vg.quadraticCurveTo(44, -46, 0, -34)
-      vg.closePath()
-      vg.fill()
-      vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.35 * lifeFrac)
-      vg.setLineWidth(1.4)
-      vg.stroke()
-      -- 2 tiny trailing black bats
-      drawBatShape(-28, -18 + (1 - lifeFrac) * 8, 5.5, -3.5, 2.5, sin(i * 2.1 + lifeFrac * 10) * 3)
-      drawBatShape(26, 6 - (1 - lifeFrac) * 10, 5.0, -3.0, 2.2, cos(i * 1.7 + lifeFrac * 10) * 3)
-      vg.pop()
-    end
-  end
-end
-
-local VORTEX_COLS = {
-  "rgba(142, 68, 173, 0.45)",
-  "rgba(180, 15, 45, 0.45)",
-  "rgba(255, 23, 68, 0.35)",
-  "rgba(15, 1, 4, 0.65)",
-}
-
-local function drawMistVortex(e, fc)
-  local t = fc * 0.18
-  local R = e.radius or 38
-
-  -- 4 layered volumetric vortex ellipses
-  for c = 0, 3 do
-    local rOff = sin(t + c * 1.6) * 6
-    vg.setFillColor(VORTEX_COLS[c + 1])
-    vg.fillEllipse(
-      (c - 1.5) * 10,
-      (c % 2 == 0) and 5 or -5,
-      max(1, R * 1.05 + rOff),
-      max(1, R * 0.70 - rOff * 0.5),
-      t * 0.5,
-      22
-    )
-  end
-
-  -- 8 orbital spectral bats with twin glowing eyes
-  for i = 0, 7 do
-    local phase = t * 2.2 + i * (TAU / 8)
-    local bx = cos(phase) * (R * 0.85)
-    local by = sin(phase) * (R * 0.50)
-    local flap = sin(fc * 0.5 + i) * 6
-
-    vg.setFillColor("#0a0104")
-    drawBatShape(bx, by, 8, -5, 4, flap)
-    vg.setFillColor("#ff1744")
-    vg.fillRect(bx - 1.5, by - 1, 1.4, 1.4)
-    vg.fillRect(bx + 0.5, by - 1, 1.4, 1.4)
-  end
-end
-
 local function drawVulnerabilityGliph(e, fc)
   local pulse = sin(fc * 0.18) * 3
   local R = (e.radius or 38) * 0.95 + pulse
@@ -1600,9 +1526,7 @@ function M.draw(e, frameCount, world)
   end
 
   if e.mistState == "DASHING" then
-    drawMistAfterImages(e)
-    vg.scale(e.facing or 1, 1)
-    drawMistVortex(e, fc)
+    vampireMistDashRenderer.drawDash(e, fc)
     vg.pop()
     love.graphics.setColor(1, 1, 1, 1)
     return
@@ -1783,5 +1707,6 @@ function M.getParts()
 end
 
 vampireLordIntro.bindParts(M.PARTS)
+vampireMistDashRenderer.bindParts(M.PARTS)
 
 return M

@@ -1588,6 +1588,49 @@ local function runBoss1ReworkUnitTest()
     end
     assert(md2b.actionState == "RECOVERY" and md2b.mistBrakeSecondWave == 10, "MIST_BRAKE P2 must queue alternating second wave")
 
+    -- MIST_DASH Fase 2 (renderizador): 8 angulos x F1/F2 + compatibilidade legada (mistAngle=nil, afterimages={})
+    local prevCanvasMd = love.graphics.getCanvas()
+    local mdCanvas = love.graphics.newCanvas(256, 256)
+    local mdAngles = { 0, math.pi * 0.25, -math.pi * 0.25, math.pi * 0.5, -math.pi * 0.5, math.pi * 0.75, -math.pi * 0.75, math.pi }
+    local mdRenderOk, mdRenderErr = pcall(function()
+      love.graphics.setCanvas(mdCanvas)
+      love.graphics.clear(0, 0, 0, 0)
+      vg.reset()
+      vg.push()
+      vg.setAlpha(0.8)
+      for _, enr in ipairs({ false, true }) do
+        for _, ang in ipairs(mdAngles) do
+          local ca, sa = math.cos(ang), math.sin(ang)
+          local mockDash = {
+            bossId = 1, x = 128, y = 128, radius = 38, facing = (ca >= 0) and 1 or -1,
+            actionState = "MIST_DASH", mistState = "DASHING", mistAngle = ang, mistSpeedFrac = 1.0,
+            isEnraged = enr, hasEnraged = enr,
+            afterimages = {
+              { x = 128 - ca * 18, y = 128 - sa * 18, facing = 1, angle = ang, speedFrac = 0.9, life = 14, maxLife = 16 },
+              { x = 128 - ca * 36, y = 128 - sa * 36, facing = 1, angle = ang, speedFrac = 0.8, life = 10, maxLife = 16 },
+              { x = 128 - ca * 54, y = 128 - sa * 54, facing = 1, angle = ang, speedFrac = 0.7, life = 6, maxLife = 16 },
+            },
+          }
+          mockDash.afterImages = mockDash.afterimages
+          b1Mod.draw(mockDash, 45, nil)
+          assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during MIST_DASH multi-angle draw")
+        end
+      end
+      -- Compatibilidade legada: mistAngle=nil e afterimages={}
+      local mockLegacy = {
+        bossId = 1, x = 128, y = 128, radius = 38, facing = -1,
+        actionState = "MIST_DASH", mistState = "DASHING",
+        afterimages = {}, afterImages = {},
+      }
+      b1Mod.draw(mockLegacy, 45, nil)
+      assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during legacy MIST_DASH draw")
+      vg.pop()
+    end)
+    vg.reset()
+    love.graphics.setCanvas(prevCanvasMd)
+    mdCanvas:release()
+    if not mdRenderOk then error(mdRenderErr) end
+
     playerMod.reset("KNIGHT")
   end)
   if not ok then print("[UNIT BOSS1 REWORK ERR]", tostring(err)) end
