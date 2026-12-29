@@ -3043,6 +3043,8 @@ local function runUnitAssertions()
         f4Parts.drawTeleportDeparture(f4TpE, fc)
         f4Parts.drawRepulsionWindupFx(0, fc, enr)
         f4Parts.drawRepulsionBurstFx(0, fc, 0.65, enr)
+        f4Parts.drawHeadAndFace(0, fc, false, enr, nil)
+        f4Parts.drawHeadAndFace(0, fc, true, false, nil)
       end
       vg.reset()
       vg.setAlpha(0.75)

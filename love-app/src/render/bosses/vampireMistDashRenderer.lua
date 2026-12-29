@@ -327,7 +327,7 @@ function M.drawMistTrail(e, fc, isEnraged)
       vg.lineTo(curX + curOff2X, curY + curOff2Y)
       vg.stroke()
 
-      -- Phase 2 molten gold-crimson inner hair filament
+      -- Phase 2 molten gold-crimson inner hairline filament
       if enr then
         vg.setStrokeColor(1, 177 / 255, 66 / 255, 0.46 * lifeFrac)
         vg.setLineWidth(0.9 + 0.9 * lifeFrac)

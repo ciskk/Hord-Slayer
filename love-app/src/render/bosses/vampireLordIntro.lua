@@ -849,7 +849,7 @@ end
 local function drawEyeIgnitionGlints(ctx, glintAmt)
   local g = clamp01(glintAmt)
   if g <= 0.02 then return end
-  local headY = -32 + ctx.bob
+  local headY = -36 + ctx.bob
   local ht = HEAD_OPTS.headTilt or 0
   local hw = 13.5 * g
   local hh = 8.5 * g
