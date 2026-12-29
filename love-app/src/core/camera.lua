@@ -42,6 +42,7 @@ local cam = {
     returnStartZoom = 1.25,
     returnTimer = 0,
     returnDuration = 28,
+    lastCinematicBossId = nil,
   },
   matchIntro = {
     active = false,
@@ -122,6 +123,7 @@ function cam.startMatchIntro(player)
   cam.cinematic.returnTimer = 0
   cam.cinematic.returnOffsetX = 0
   cam.cinematic.returnOffsetY = 0
+  cam.cinematic.lastCinematicBossId = nil
   cam.setZoom(cam.baseZoom * mi.startZoomMult)
   if player then
     cam.x = player.x - cam.camViewW * 0.5
@@ -141,6 +143,7 @@ function cam.endMatchIntro()
   cam.cinematic.returnTimer = 0
   cam.cinematic.returnOffsetX = 0
   cam.cinematic.returnOffsetY = 0
+  cam.cinematic.lastCinematicBossId = nil
   cam.resetZoom()
 end
 
@@ -201,6 +204,21 @@ function cam.getMatchIntroHudAlpha()
   local raw = math_min(1.0, math_max(0, (mi.timer or 0) - (mi.holdDuration or 25)) / math_max(1, (mi.duration or 135) - (mi.holdDuration or 25)))
   if raw < 0.65 then return 0.0 end
   return math_min(1.0, (raw - 0.65) / 0.35)
+end
+
+function cam.getBossIntroHudAlpha(world)
+  local boss = world and world.currentBoss
+  local isB1Intro = (boss ~= nil and not boss.dead and boss.bossId == 1 and boss.actionState == "SPAWN_INTRO")
+  local isB1Return = (cam.cinematic.returningToPlayer == true and cam.cinematic.lastCinematicBossId == 1)
+  if not isB1Intro and not isB1Return then
+    return 1.0
+  end
+  local lb = math_min(1.0, math_max(0.0, cam.cinematic.letterboxProgress or 0))
+  if isB1Intro and lb >= 0.65 then
+    return 0.0
+  end
+  local t = math_min(1.0, math_max(0.0, lb / 0.65))
+  return 1.0 - t * t * (3 - 2 * t)
 end
 
 function cam.followTarget(tx, ty)
@@ -269,6 +287,9 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
     cam.cinematic.returnTimer = 0
     cam.cinematic.returnOffsetX = 0
     cam.cinematic.returnOffsetY = 0
+    if st == "SPAWN_INTRO" then
+      cam.cinematic.lastCinematicBossId = boss.bossId
+    end
     cam.cinematic.letterboxProgress = math_min(1, cam.cinematic.letterboxProgress + 0.05 * dt60)
 
     local targetZoom = cam.baseZoom
@@ -355,6 +376,7 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
       cam.cinematic.panX = px
       cam.cinematic.panY = py
       cam.cinematic.bossZoom = cam.baseZoom
+      cam.cinematic.lastCinematicBossId = nil
       cam.resetZoom()
       cam.followTarget(px, py)
     end

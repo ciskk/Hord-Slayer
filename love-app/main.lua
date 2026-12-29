@@ -48,6 +48,7 @@ local pickupsRenderer = require("src.render.pickupsRenderer")
 
 -- Phase 3 Bosses, Hazards, Cinematics, Barks & Blood Altar World Event
 local bossRegistry = require("src.entities.bosses.bossRegistry")
+local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
 local bossHazards = require("src.systems.bossHazards")
 local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
 local barks = require("src.systems.barks")
@@ -3373,6 +3374,64 @@ local function runUnitAssertions()
         }) do
           assert(qa1.isParityScenario(scName) == true, "Missing Boss 1 intro QA scenario: " .. scName)
         end
+
+        -- Fase 1 (Cinema HUD): BossBar hidden, hero focus attenuation, eclipse overlay, HUD alpha & banner layout
+        local hBoss = { bossId = 1, x = 10, y = 20, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 360, dead = false }
+        local hWorld = { bossMode = true, currentBoss = hBoss }
+        assert(b1I.isBossBarHidden(hBoss) == true, "Boss 1 bar must be hidden at p=0.00")
+        hBoss.introTimer = 360 * (1 - 0.50)
+        assert(b1I.isBossBarHidden(hBoss) == true and hud.shouldShowBossBar(hWorld) == false, "Boss 1 bar must be hidden at p=0.50")
+        assert(math.abs(b1I.getHeroFocusAttenuation(hBoss) - 0.28) < 1e-4, "Hero focus must dim to 0.28 during Boss 1 intro")
+        hBoss.introTimer = 360 * (1 - 0.90)
+        assert(b1I.isBossBarHidden(hBoss) == true, "Boss 1 bar must still be hidden at p=0.90")
+        hBoss.introTimer = 360 * (1 - 0.93)
+        assert(b1I.isBossBarHidden(hBoss) == false and hud.shouldShowBossBar(hWorld) == true, "Boss 1 bar must reveal at p>=0.93")
+        hBoss.actionState = "CHASE"
+        assert(b1I.isBossBarHidden(hBoss) == false and hud.shouldShowBossBar(hWorld) == true, "Boss 1 bar must be visible in CHASE")
+        assert(math.abs(b1I.getHeroFocusAttenuation(hBoss) - 1.0) < 1e-4, "Hero focus must restore to 1.0 in CHASE")
+
+        -- cam.getBossIntroHudAlpha check (restoring cam.cinematic state cleanly)
+        local snapHudCam = {
+          isCinematic = cam.cinematic.isCinematic,
+          returningToPlayer = cam.cinematic.returningToPlayer,
+          letterboxProgress = cam.cinematic.letterboxProgress,
+          lastCinematicBossId = cam.cinematic.lastCinematicBossId,
+        }
+        local okHudA, errHudA = pcall(function()
+          hBoss.actionState = "SPAWN_INTRO"; hBoss.introTimer = 180
+          cam.cinematic.isCinematic = true; cam.cinematic.returningToPlayer = false
+          cam.cinematic.letterboxProgress = 1.0; cam.cinematic.lastCinematicBossId = 1
+          assert(cam.getBossIntroHudAlpha(hWorld) == 0.0, "HUD alpha must be 0 during Boss 1 intro at full letterbox")
+          hBoss.actionState = "CHASE"
+          cam.cinematic.returningToPlayer = true; cam.cinematic.letterboxProgress = 0.32; cam.cinematic.lastCinematicBossId = 1
+          local retA = cam.getBossIntroHudAlpha(hWorld)
+          assert(retA > 0.1 and retA < 0.9, "HUD alpha must smoothly ramp during Boss 1 return, got " .. tostring(retA))
+          cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 0; cam.cinematic.lastCinematicBossId = nil
+          assert(cam.getBossIntroHudAlpha(hWorld) == 1.0, "HUD alpha must be 1.0 outside Boss 1 intro")
+        end)
+        cam.cinematic.isCinematic = snapHudCam.isCinematic
+        cam.cinematic.returningToPlayer = snapHudCam.returningToPlayer
+        cam.cinematic.letterboxProgress = snapHudCam.letterboxProgress
+        cam.cinematic.lastCinematicBossId = snapHudCam.lastCinematicBossId
+        if not okHudA then error(errHudA) end
+
+        -- bossBanners hudHidden layout bounds check
+        local bBanners1 = require("src.render.bosses.bossBanners")
+        for _, dims in ipairs({ { 1280, 720 }, { 390, 844 }, { 844, 390 } }) do
+          local vw, vh = dims[1], dims[2]
+          local hL = bBanners1.computeBannerLayout(vw, vh, { hudHidden = true }, {})
+          assert(hL.startX >= 0 and hL.endX <= vw, "hudHidden banner out of X bounds at " .. vw .. "x" .. vh)
+          assert(hL.by >= hL.letterboxBottom + 12, "hudHidden banner too close to letterbox at " .. vw .. "x" .. vh)
+        end
+
+        -- Eclipse overlay vg stack balance check
+        hBoss.actionState = "SPAWN_INTRO"; hBoss.introTimer = 360 * (1 - 0.15)
+        vg.reset(); vg.setAlpha(0.75)
+        b1I.drawEclipseOverlay(hBoss, cam, 1280, 720)
+        b1I.drawEclipseOverlay(hBoss, cam, 390, 844)
+        local ex1, ey1 = vg.transformPoint(10, 20)
+        assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(ex1 - 10) < 1e-4 and math.abs(ey1 - 20) < 1e-4, "vg stack balanced after drawEclipseOverlay")
+        vg.reset()
       end)
 
       environment.clearBloodSplats()
@@ -6030,11 +6089,11 @@ local function runUnitAssertions()
       assert(lRad > 0 and lR >= 0 and lG >= 0 and lB >= 0 and lInt >= 0, "valid extended intro light params")
     end
     local prevPanX, prevPanY, prevZoom = cam.cinematic.panX, cam.cinematic.panY, cam.zoom
-    local prevIsCine, prevRet, prevLb = cam.cinematic.isCinematic, cam.cinematic.returningToPlayer, cam.cinematic.letterboxProgress
+    local prevIsCine, prevRet, prevLb, prevLastBid = cam.cinematic.isCinematic, cam.cinematic.returningToPlayer, cam.cinematic.letterboxProgress, cam.cinematic.lastCinematicBossId
     local mockBossW = { currentBoss = { bossId = 5, x = 120, y = -30, actionState = "SPAWN_INTRO", introDuration = 360, introTimer = 180 } }
     cam.updateBossChoreography(1.0, mockBossW, { x = 0, y = 0 }, nil)
     assert(cam.cinematic.isCinematic == true and cam.zoom >= 0.4, "camera choreography active for Boss 5 intro")
-    cam.cinematic.isCinematic = prevIsCine; cam.cinematic.returningToPlayer = prevRet; cam.cinematic.letterboxProgress = prevLb
+    cam.cinematic.isCinematic = prevIsCine; cam.cinematic.returningToPlayer = prevRet; cam.cinematic.letterboxProgress = prevLb; cam.cinematic.lastCinematicBossId = prevLastBid
     cam.cinematic.panX, cam.cinematic.panY = prevPanX, prevPanY; cam.setZoom(prevZoom)
     assert(ssMod.isBossShadowActive({ currentBoss = { bossId = 5, hp = 46500, actionState = "DUNE_LEAP", isTargetable = false } }) == true, "DUNE_LEAP casts shadow")
     assert(ssMod.isBossShadowActive({ currentBoss = { bossId = 5, hp = 46500, actionState = "SUBTERRANEAN", isSubmerged = true } }) == false, "submerged hides shadow")
@@ -7649,11 +7708,12 @@ function love.update(dt)
   joystickRenderer.update(input.stick, dt60)
 end
 
-local interleavePlayerCtx = { p = nil, heroKey = nil, bullets = nil, isDying = false, isGameOver = false, fallP = 0, evapP = 0 }
+local BANNER_HUD_HIDDEN_OPTS = { hudHidden = true }
+local interleavePlayerCtx = { p = nil, heroKey = nil, bullets = nil, isDying = false, isGameOver = false, fallP = 0, evapP = 0, cinemaStasis = false }
 local function drawInterleavedPlayer()
   local c = interleavePlayerCtx
   vg.reset()
-  playerRenderer.drawPlayerCharacter(c.p, c.heroKey, tFrame, c.bullets, cam.matchIntro.active, c.isDying or c.isGameOver, c.isGameOver, c.fallP, c.evapP)
+  playerRenderer.drawPlayerCharacter(c.p, c.heroKey, tFrame, c.bullets, cam.matchIntro.active, c.isDying or c.isGameOver, c.isGameOver, c.fallP, c.evapP, c.cinemaStasis)
   vg.reset()
 end
 local interleaveOptsScratch = { theme = nil, drawPlayerFn = drawInterleavedPlayer, playerOnly = false }
@@ -7702,8 +7762,11 @@ local function drawWorldScene()
     pickupsRenderer.drawGems(world, tFrame, cam)
   end
 
+  local b1IntroActive = (world ~= nil and world.currentBoss ~= nil and not world.currentBoss.dead and world.currentBoss.bossId == 1 and world.currentBoss.actionState == "SPAWN_INTRO")
+  local equipDim = b1IntroActive and vampireLordIntro.getHeroFocusAttenuation(world.currentBoss) or nil
+
   vg.reset()
-  playerRenderer.drawPlayerEquipment(p, heroKey, tFrame, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver)
+  playerRenderer.drawPlayerEquipment(p, heroKey, tFrame, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver, equipDim)
   vg.reset()
 
   local didInterleave = false
@@ -7721,6 +7784,7 @@ local function drawWorldScene()
       interleavePlayerCtx.isGameOver = not not (world and world.isGameOver)
       interleavePlayerCtx.fallP = fallP
       interleavePlayerCtx.evapP = evapP
+      interleavePlayerCtx.cinemaStasis = b1IntroActive
       interleaveOptsScratch.theme = world.arenaTheme
       interleaveOptsScratch.playerOnly = not obsOn
       hordeRenderer.draw(world, p, cam, tFrame, interleaveOptsScratch)
@@ -7731,7 +7795,7 @@ local function drawWorldScene()
   end
 
   if not didInterleave then
-    playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver, fallP, evapP)
+    playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver, fallP, evapP, b1IntroActive)
   end
   if boss5Active and p and not isDying and not world.isGameOver then
     require("src.render.bosses.apophisRenderer").drawHeroUnderArchMarker(world.currentBoss, p, tFrame)
@@ -7891,7 +7955,8 @@ local function drawGameplayHudAndModals(w, h, hudAlpha)
     nextBossSec = math_max(0, bTarget - (world.hordeSeconds or 0))
   end
 
-  if not modalOpen then
+  local showCombatHud = (not modalOpen) and ((hudAlpha or 1.0) > 0.005)
+  if showCombatHud then
     hud.draw(world, playerMod.player, w, h, {
       cam = cam,
       hudAlpha = hudAlpha,
@@ -7919,11 +7984,14 @@ local function drawGameplayHudAndModals(w, h, hudAlpha)
 
   if world then
     if not modalOpen then
-      pickupsRenderer.drawScreenRadar(world, playerMod.player, cam, w, h, tFrame)
-      bloodAltarRenderer.drawScreenHudAndRadar(world, cam, fonts, w, h, isMobile)
+      if showCombatHud then
+        pickupsRenderer.drawScreenRadar(world, playerMod.player, cam, w, h, tFrame)
+        bloodAltarRenderer.drawScreenHudAndRadar(world, cam, fonts, w, h, isMobile)
+      end
       if world.currentBoss then
         local bannerFc = (world.currentBoss.actionState == "SPAWN_INTRO" and world.currentBoss.introAnimFrame) or tFrame
-        bossRegistry.drawBossTitleBanner(world.currentBoss, fonts, w, h, bannerFc)
+        local bannerOpts = ((hudAlpha or 1.0) <= 0.05) and BANNER_HUD_HIDDEN_OPTS or nil
+        bossRegistry.drawBossTitleBanner(world.currentBoss, fonts, w, h, bannerFc, bannerOpts)
       end
       bossRegistry.drawWaveAnnouncement(world, w, h)
       barks.draw(world, fonts, w, isMobile, h, cam)
@@ -11261,6 +11329,9 @@ function love.draw()
       postfx.drawSandstormOverlay(w, h, catA, bFrac)
     end
     postfx.drawVignette(w, h, 1.0)
+    if world and world.currentBoss and not world.currentBoss.dead and world.currentBoss.bossId == 1 and world.currentBoss.actionState == "SPAWN_INTRO" then
+      vampireLordIntro.drawEclipseOverlay(world.currentBoss, cam, w, h)
+    end
     if world and world.isGameOver then
       postfx.drawBloodFilter(w, h, gameOverModal.getOverlayAlpha(), tFrame / 60)
     end
@@ -11278,9 +11349,12 @@ function love.draw()
     -- Keep HUD visible during death cinematic (matches orig_v1_hero_death_cinematic_1280x720.png); hide only for Boss 4/5 collapse except QA
     local hideHudForDeath = (world and world.currentBoss and world.currentBoss.actionState == "DEATH_COLLAPSE"
       and (not qa.isActive() or (qa.getScenario() ~= "v1_boss4_death" and qa.getScenario() ~= "v1_boss5_apophis_death")))
-    local hudAlpha = cam.getMatchIntroHudAlpha()
-    if hudAlpha > 0.005 and not hideHudForDeath then
-      drawGameplayHudAndModals(w, h, hudAlpha)
+    local matchHudAlpha = cam.getMatchIntroHudAlpha()
+    local bossHudAlpha = cam.getBossIntroHudAlpha(world)
+    local effectiveHudAlpha = math_min(matchHudAlpha, bossHudAlpha)
+    local isAnyBossIntro = (world and world.currentBoss and world.currentBoss.actionState == "SPAWN_INTRO")
+    if not hideHudForDeath and (matchHudAlpha > 0.005 or bossHudAlpha < 0.999 or isAnyBossIntro) then
+      drawGameplayHudAndModals(w, h, effectiveHudAlpha)
     end
   end
 

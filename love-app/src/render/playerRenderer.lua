@@ -329,8 +329,13 @@ function M.drawSpinningAxes(player, cCol, frameCount)
   kragdorAxes.draw(player, cCol)
 end
 
-function M.drawPlayerEquipment(player, heroKey, frameCount, matchIntroActive, isDying, isDead)
+function M.drawPlayerEquipment(player, heroKey, frameCount, matchIntroActive, isDying, isDead, cinemaDimAlpha)
   if matchIntroActive or isDying or isDead then return end
+  local dim = (cinemaDimAlpha ~= nil and cinemaDimAlpha < 0.999)
+  if dim then
+    vg.push()
+    vg.mulAlpha(math_max(0, cinemaDimAlpha))
+  end
   if heroKey == "BARBARIAN" and (player.berserkTimer or 0) > 0 then
     kragdorUlt.drawRoar(
       player.roarOriginX or player.x,
@@ -343,11 +348,14 @@ function M.drawPlayerEquipment(player, heroKey, frameCount, matchIntroActive, is
   M.drawPlayerOrbitals(player)
   local charDef = heroIndex.getCharacter(heroKey)
   M.drawSpinningAxes(player, charDef and charDef.color or {}, frameCount)
+  if dim then
+    vg.pop()
+  end
 end
 
 local heroStateScratch = {}
 
-local function populateHeroState(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, showShadow)
+local function populateHeroState(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, showShadow, cinemaStasis)
   local isIntro = not not matchIntroActive
   local deadOrDying = (not not isDying) or (not not isDead)
 
@@ -469,8 +477,9 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   hs.evolvedAxe = player.evolvedAxe
   hs.evolvedStaff = player.evolvedStaff
   hs.evolvedSword = player.evolvedSword
-  hs.iFrames = (isIntro or deadOrDying) and 0 or (player.iFrames or 0)
-  hs.isRetaliating = (isIntro or deadOrDying) and false or nil
+  local stasis = not not cinemaStasis
+  hs.iFrames = (isIntro or deadOrDying or stasis) and 0 or (player.iFrames or 0)
+  hs.isRetaliating = (isIntro or deadOrDying or stasis) and false or nil
   hs.isDashing = (isIntro or deadOrDying) and false or nil
   hs.radius = player.radius or 14
   hs.hammerProgress = hammerProgress
@@ -496,14 +505,15 @@ function M.drawPlayerSilhouetteBody(player, heroKey, frameCount, bullets, matchI
   vg.pop()
 end
 
-function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress)
+function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, cinemaStasis)
   local isIntro = not not matchIntroActive
   local deadOrDying = (not not isDying) or (not not isDead)
+  local stasis = not not cinemaStasis
 
   local isRoaring = heroKey == "BARBARIAN" and (player.berserkTimer or 0) > (kragdorUlt.CFG.duration - kragdorUlt.CFG.poseDuration)
   local isHolyCharge = heroKey == "KNIGHT" and (player.dashDuration or 0) > 0
   local isFireStep = heroKey == "MAGE" and ((player.ignisDashDuration or 0) > 0 or (player.ignisBeamTimer or 0) > 0)
-  local isInvulnBlink = (not isIntro) and (not deadOrDying) and (not isRoaring) and (not isHolyCharge) and (not isFireStep)
+  local isInvulnBlink = (not isIntro) and (not deadOrDying) and (not stasis) and (not isRoaring) and (not isHolyCharge) and (not isFireStep)
     and ((player.iFrames or 0) > 0) and (math_floor(player.iFrames / 4) % 2 == 0)
 
   local useSil = (graphicsQuality.getShadowMode() == "silhouette") and worldPipeline.hasGroundShadowsPass()
@@ -514,7 +524,7 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
     vg.setAlpha(0.35)
   end
 
-  local hs = populateHeroState(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, showShadow)
+  local hs = populateHeroState(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, showShadow, stasis)
   heroIndex.renderHeroModel(heroKey, hs)
 
   vg.pop()

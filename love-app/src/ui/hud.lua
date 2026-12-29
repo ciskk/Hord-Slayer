@@ -15,6 +15,7 @@ local graphicsQuality = require("src.core.graphicsQuality")
 local ultButtonRenderer = require("src.render.ultButtonRenderer")
 local waves = require("src.systems.waves")
 local apophisIntro = require("src.render.bosses.apophisIntro")
+local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
 
 local M = {}
 
@@ -1658,6 +1659,9 @@ function M.shouldShowBossBar(world)
     return false
   end
   if boss.bossId == 5 and boss.actionState == "SPAWN_INTRO" and apophisIntro.isBossBarHidden(boss) then
+    return false
+  end
+  if boss.bossId == 1 and boss.actionState == "SPAWN_INTRO" and vampireLordIntro.isBossBarHidden(boss) then
     return false
   end
   return true

@@ -16,7 +16,7 @@ local floor = math.floor
 local TAU = math.pi * 2
 
 M.BOSS_QUEUE = {
-  { id = 1, time = 65,  theme = "VAMPIRE",  name = "Lord Vladmir (Boss 1)" },
+  { id = 1, time = 65,  theme = "VAMPIRE",  name = "Lorde Vampírico (Boss 1)" },
   { id = 5, time = 140, theme = "SANDWORM", name = "Apófis, o Devorador das Dunas (Boss 2)" },
   { id = 2, time = 220, theme = "MONOLITH", name = "Monolith Sentinel (Boss 3)" },
   { id = 3, time = 300, theme = "REAPER",   name = "Soul Reaper (Boss 4)" },

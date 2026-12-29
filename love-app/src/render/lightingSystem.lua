@@ -6,6 +6,7 @@ local environment = require("src.render.environment")
 local deathAnimation = require("src.render.deathAnimation")
 local arenaObstacles = require("src.world.arenaObstacles")
 local apophisIntro = require("src.render.bosses.apophisIntro")
+local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
 
 local M = {}
 
@@ -707,6 +708,14 @@ local function collectLights(world, player, cam, fc)
   local isDying = deathAnimation.isActive(world)
   local evapP = isDying and (world.deathSeq and world.deathSeq.evaporateProgress or 0) or 0
   local heroVis = max(0, min(1, 1 - evapP))
+  local heroFocusMul = 1.0
+  local heroRadMul = 1.0
+  local activeBossForFocus = world.currentBoss
+  if activeBossForFocus and not activeBossForFocus.dead and activeBossForFocus.bossId == 1 and activeBossForFocus.actionState == "SPAWN_INTRO" then
+    heroFocusMul = vampireLordIntro.getHeroFocusAttenuation(activeBossForFocus)
+    heroRadMul = 0.72 + 0.28 * heroFocusMul
+  end
+
   if player and heroVis > 0.02 then
     local hk = player.characterKey or "KNIGHT"
     local hl = HERO_LIGHTS[hk] or HERO_LIGHTS.KNIGHT
@@ -743,7 +752,7 @@ local function collectLights(world, player, cam, fc)
     elseif (player.invisTimer or 0) > 0 then
       hInt = hInt * 0.72; hr, hg, hb = 0.58, 0.74, 1.0
     end
-    pushLight(player.x, player.y, hRad, hr, hg, hb, hInt * heroVis)
+    pushLight(player.x, player.y, hRad * heroRadMul, hr, hg, hb, hInt * heroVis * heroFocusMul)
 
     local orbCount = player.orbitals or 0
     if orbCount > 0 then
@@ -754,7 +763,7 @@ local function collectLights(world, player, cam, fc)
       local drawOrbs = min(orbCount, 3)
       for k = 0, drawOrbs - 1 do
         local a = baseAng + k * (TAU / orbCount)
-        pushLight(player.x + cos(a) * orbDist, player.y + sin(a) * orbDist, isEvoOrb and 78 or 60, orR, orG, orB, (isEvoOrb and 0.38 or 0.28) * heroVis)
+        pushLight(player.x + cos(a) * orbDist, player.y + sin(a) * orbDist, isEvoOrb and 78 or 60, orR, orG, orB, (isEvoOrb and 0.38 or 0.28) * heroVis * heroFocusMul)
       end
     end
   end

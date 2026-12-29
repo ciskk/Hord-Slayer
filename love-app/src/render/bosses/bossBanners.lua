@@ -318,16 +318,19 @@ end
 function M.computeBannerLayout(viewW, viewH, opts, out)
   local L = out or LAYOUT_SCRATCH
   local mode = getHudMode(viewW, viewH)
+  local hudHidden = not not (opts and opts.hudHidden)
   local hudBottom = (opts and opts.hudBottom) or getHudBottom(viewW, viewH)
   local letterboxBottom = math_floor(viewH * 0.11)
-  local topAnchor = math_max(hudBottom, letterboxBottom)
+  local topAnchor = hudHidden and letterboxBottom or math_max(hudBottom, letterboxBottom)
   local bannerH, topGap, totalW, borderW, innerPadY, innerSpanFrac, rivetOffFrac, crestScale
   local textMaxW, titleSize, titleMinSize, titleTrack, titleYOff
   local subSize, subMinSize, subTrack, subYOff, starR, ruleLen
 
   if mode == "portrait" then
     bannerH = 80
-    topGap = math_floor(math_max(26, math_min(40, viewH * 0.041)))
+    topGap = hudHidden
+      and math_floor(math_max(20, math_min(32, viewH * 0.032)))
+      or math_floor(math_max(26, math_min(40, viewH * 0.041)))
     totalW = math_min(viewW - 16, 460)
     borderW = 2.0
     innerPadY = 5.0

@@ -1506,4 +1506,84 @@ function M.draw(e, fc)
   vg.pop()
 end
 
+-- ============================================================================
+-- Phase 1 Cinema HUD, Focus Attenuation & Eclipse Vignette Helpers (Zero-GC)
+-- ============================================================================
+
+local G_ECLIPSE_VIG = makeRadDesc(vg.compileStops({
+  { 0.00, { 0.03, 0.004, 0.02, 0.00 } },
+  { 0.48, { 0.03, 0.005, 0.025, 0.16 } },
+  { 0.80, { 0.03, 0.004, 0.02, 0.56 } },
+  { 1.00, { 0.015, 0.002, 0.012, 0.82 } },
+}))
+
+function M.getIntroProgress(boss)
+  local introMax = max(1, (boss and boss.introDuration) or 360)
+  return clamp01(1.0 - (((boss and boss.introTimer) or 0) / introMax))
+end
+
+function M.isBossBarHidden(boss)
+  if boss and boss.bossId == 1 and boss.actionState == "SPAWN_INTRO" then
+    return M.getIntroProgress(boss) < 0.93
+  end
+  return false
+end
+
+function M.getHeroFocusAttenuation(boss)
+  if not (boss and boss.bossId == 1 and boss.actionState == "SPAWN_INTRO") then
+    return 1.0
+  end
+  local p = M.getIntroProgress(boss)
+  if p < 0.08 then
+    return lerp(1.0, 0.28, smoothstep(seg(p, 0.00, 0.08)))
+  elseif p <= 0.90 then
+    return 0.28
+  end
+  return lerp(0.28, 1.0, smoothstep(seg(p, 0.90, 1.00)))
+end
+
+function M.drawEclipseOverlay(boss, cam, viewW, viewH)
+  if not (boss and boss.bossId == 1 and boss.actionState == "SPAWN_INTRO") then
+    return
+  end
+  local vw = max(1, viewW or 1280)
+  local vh = max(1, viewH or 720)
+  local p = M.getIntroProgress(boss)
+  local alpha
+  if p < 0.08 then
+    alpha = 0.78 * smoothstep(seg(p, 0.00, 0.08))
+  elseif p < 0.56 then
+    alpha = 0.78
+  elseif p < 0.68 then
+    alpha = lerp(0.78, 0.68, smoothstep(seg(p, 0.56, 0.68)))
+  elseif p < 0.85 then
+    alpha = 0.68
+  elseif p < 0.92 then
+    alpha = lerp(0.68, 0.55, sin(seg(p, 0.85, 0.92) * PI))
+  else
+    alpha = 0.68 * (1.0 - smoothstep(seg(p, 0.92, 1.00)))
+  end
+  if alpha <= 0.005 then return end
+
+  local sx, sy = vw * 0.5, vh * 0.5
+  if cam and cam.worldToScreen then
+    sx, sy = cam.worldToScreen(boss.x or 0, (boss.y or 0) + (p < 0.38 and 24 or -6))
+  end
+  sx = max(vw * 0.15, min(vw * 0.85, sx))
+  sy = max(vh * 0.20, min(vh * 0.80, sy))
+
+  local minDim = min(vw, vh)
+  local r0 = max(90, minDim * lerp(0.16, 0.26, smoothstep(seg(p, 0.45, 0.72))))
+  local r1 = max(vw, vh) * 0.78
+
+  vg.push()
+  vg.setIdentity()
+  vg.setAlpha(alpha)
+  vg.setFillGradient(setRad(G_ECLIPSE_VIG, sx, sy, r0, sx, sy, r1))
+  vg.fillRect(0, 0, vw, vh)
+  vg.setFillGradient(nil)
+  vg.pop()
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
 return M
