@@ -113,6 +113,16 @@ local function syncSegFlipsToFacing(e)
   else
     for i = 1, SEG_COUNT do e.segFlip[i] = f end
   end
+  if not e.segFlipFrom then
+    e.segFlipFrom = { f,f,f,f,f,f,f,f,f,f,f,f,f,f,f,f }
+  else
+    for i = 1, SEG_COUNT do e.segFlipFrom[i] = f end
+  end
+  if not e.segFlipProg then
+    e.segFlipProg = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 }
+  else
+    for i = 1, SEG_COUNT do e.segFlipProg[i] = 1.0 end
+  end
   e.visualFlipY = f
 end
 
@@ -2469,6 +2479,9 @@ function M.init(e, world)
   e.facing = face
   e.visualFlipY = face
   e.segFlip = { face,face,face,face,face,face,face,face,face,face,face,face,face,face,face,face }
+  e.segFlipFrom = { face,face,face,face,face,face,face,face,face,face,face,face,face,face,face,face }
+  e.segFlipProg = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 }
+  e._segFlipLastFc = nil
   e.leapCurveSide = face
 
   e.skillCooldown = 40
@@ -2828,6 +2841,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   local fc = (world and world.frameCount) or 0
   local baseDmg = e.dmg or M.CONFIG.damage
+  local wasSubmerged = (e.isSubmerged == true)
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
   if (e.hitFlash or 0) > 0 then e.hitFlash = max(0, e.hitFlash - dt60) end
 
@@ -3076,6 +3090,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         })
       end
       if cam and cam.triggerShake then cam.triggerShake(14) end
+    end
+    if e.segments and #e.segments >= SEG_COUNT then
+      renderer.updateSegFlipFades(e, e.segments, (e.facing == -1) and -1 or 1, e.actionState, dt60, false)
+      e._segFlipLastFc = fc
     end
     return
   end
@@ -5076,6 +5094,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
   end
 
+  if e.segments and #e.segments >= SEG_COUNT then
+    renderer.updateSegFlipFades(e, e.segments, (e.facing == -1) and -1 or 1, e.actionState, dt60, (e.isSubmerged == true) or wasSubmerged)
+    e._segFlipLastFc = fc
+  end
+
   -- Sync crater dynamic apertures against updated segments with zero 1-frame lag
   updateCraters(e, dt60)
   syncBodyHitNodes(e)
@@ -5845,6 +5868,40 @@ function M.runUnitTest()
       "Per-segment dorsal orientation must orient head=-1, vertical=retain(-1), tail=+1")
     local flTower = renderer.computeSegFlips(uSegs, 1, uFlip, "AMBUSH_BREACH")
     assert(flTower[1] == 1 and flTower[16] == 1, "Tower poses must preserve uniform faceSign")
+
+    -- Per-segment crossfade state machine checks
+    local fEnt = {
+      segFlip = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 },
+      segFlipFrom = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 },
+      segFlipProg = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 },
+    }
+    local fSegs = {}
+    for i = 1, SEG_COUNT do
+      fSegs[i] = { tx = (i <= 5) and -0.85 or 0.85, ty = 0.2 }
+    end
+    renderer.updateSegFlipFades(fEnt, fSegs, -1, "CHASE", 1.0, false)
+    assert(fEnt.segFlipFrom[1] == 1 and fEnt.segFlip[1] == -1 and fEnt.segFlipProg[1] > 0 and fEnt.segFlipProg[1] < 1,
+      "Segment crossing -0.18 must start crossfade 1 -> -1")
+    assert(fEnt.segFlipFrom[8] == 1 and fEnt.segFlip[8] == 1 and fEnt.segFlipProg[8] == 1.0,
+      "Segment staying > 0.18 must remain settled at +1")
+    for _ = 1, renderer.FLIP_FADE_DURATION do
+      renderer.updateSegFlipFades(fEnt, fSegs, -1, "CHASE", 1.0, false)
+    end
+    assert(fEnt.segFlipProg[1] == 1.0 and fEnt.segFlipFrom[1] == -1 and fEnt.segFlip[1] == -1,
+      "Segment crossfade must settle after FLIP_FADE_DURATION ticks")
+    -- Continuity-preserving reversal at prog=0.4 -> mirrors to 0.6 + step
+    fEnt.segFlip[2] = -1; fEnt.segFlipFrom[2] = 1; fEnt.segFlipProg[2] = 0.4
+    fSegs[2].tx = 0.85
+    renderer.updateSegFlipFades(fEnt, fSegs, 1, "CHASE", 1.0, false)
+    local expRev = 0.6 + 1.0 / renderer.FLIP_FADE_DURATION
+    assert(fEnt.segFlipFrom[2] == -1 and fEnt.segFlip[2] == 1 and abs(fEnt.segFlipProg[2] - expRev) < 1e-4,
+      string.format("Mid-fade reversal must preserve continuity (got %.4f exp %.4f)", fEnt.segFlipProg[2], expRev))
+    -- snapImmediate snaps all 16 segments cleanly
+    renderer.updateSegFlipFades(fEnt, fSegs, -1, "CHASE", 1.0, true)
+    for i = 1, SEG_COUNT do
+      assert(fEnt.segFlip[i] == -1 and fEnt.segFlipFrom[i] == -1 and fEnt.segFlipProg[i] == 1.0,
+        "snapImmediate must settle segment " .. tostring(i) .. " to faceSign")
+    end
   end
 
   -- Attack 4: ACID_BILE_BARRAGE (P1 = 5 globs -> bile puddles, real mouth origin + ground shadow height)

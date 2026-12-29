@@ -1611,8 +1611,12 @@ local POSE_OPTS = { x = 0, y = 0, facing = 1, phase = 0, scale = 1.0 }
 local DRAW_CTX = {
   segs = nil, m = 0, jawOpen = 0, fc = 0,
   hitFlash = false, isExposed = false, deathProg = 0, faceSign = 1,
-  bucketFilter = nil, segFlips = nil,
+  bucketFilter = nil, segFlips = nil, segFlipFrom = nil, segFlipProg = nil,
 }
+
+local FLIP_FADE_DURATION = 14
+local FLIP_FADE_RATE = 1.0 / FLIP_FADE_DURATION
+M.FLIP_FADE_DURATION = FLIP_FADE_DURATION
 
 local UNIFORM_FLIP_STATES = {
   SPAWN_INTRO = true,
@@ -1654,6 +1658,70 @@ local function computeSegFlips(segs, faceSign, stateFlipArr, st)
   return SEG_FLIP_SCRATCH
 end
 M.computeSegFlips = computeSegFlips
+
+function M.updateSegFlipFades(e, segs, faceSign, st, dt60, snapImmediate)
+  if not e then return nil end
+  local segFlip = e.segFlip
+  local segFlipFrom = e.segFlipFrom
+  local segFlipProg = e.segFlipProg
+  if not segFlip or not segFlipFrom or not segFlipProg then
+    return nil
+  end
+  local fSign = (faceSign == -1) and -1 or 1
+  if snapImmediate then
+    for i = 1, SEG_COUNT do
+      segFlip[i] = fSign
+      segFlipFrom[i] = fSign
+      segFlipProg[i] = 1.0
+    end
+    return segFlip
+  end
+  local isUniform = (st ~= nil and UNIFORM_FLIP_STATES[st] == true)
+  local step = max(0, dt60 or 0) * FLIP_FADE_RATE
+  for i = 1, SEG_COUNT do
+    local oldFl = (segFlip[i] == -1) and -1 or 1
+    local fromFl = (segFlipFrom[i] == -1) and -1 or 1
+    local prog = segFlipProg[i]
+    if prog == nil then prog = 1.0 end
+    local newFl
+    if isUniform then
+      newFl = fSign
+    else
+      local s = segs and segs[i]
+      local tx = (s and s.tx) or fSign
+      if tx > 0.18 then
+        newFl = 1
+      elseif tx < -0.18 then
+        newFl = -1
+      else
+        newFl = oldFl
+      end
+    end
+    if newFl ~= oldFl then
+      if fromFl == newFl and prog < 1.0 then
+        segFlipFrom[i] = oldFl
+        segFlip[i] = newFl
+        prog = 1.0 - prog
+      else
+        segFlipFrom[i] = oldFl
+        segFlip[i] = newFl
+        prog = 0.0
+      end
+    end
+    if prog < 1.0 then
+      prog = prog + step
+      if prog >= 1.0 then
+        prog = 1.0
+        segFlipFrom[i] = segFlip[i]
+      end
+    else
+      prog = 1.0
+      segFlipFrom[i] = segFlip[i]
+    end
+    segFlipProg[i] = prog
+  end
+  return segFlip
+end
 
 local CRATER_CLIP_STATES = {
   SPAWN_INTRO = true,
@@ -1728,7 +1796,19 @@ local function assignClipBuckets(segs, st, hasA, craterA, hasB, craterB)
   return hasB0, hasB1, hasB2, b1Min, b1Max, b2Min, b2Max
 end
 
-local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts, bucketFilter, segFlips)
+local function evalSegSmoothFlip(segFlips, segFlipFrom, segFlipProg, i, fallback)
+  local fs = (segFlips and segFlips[i]) or fallback
+  local fromF = (segFlipFrom and segFlipFrom[i]) or fs
+  if fromF ~= fs and segFlipProg then
+    local p = segFlipProg[i]
+    if p ~= nil and p < 1.0 then
+      return lerp(fromF, fs, smoothstep(p))
+    end
+  end
+  return fs
+end
+
+local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg, faceSign, opts, bucketFilter, segFlips, segFlipFrom, segFlipProg)
   local o = opts or DEFAULT_BODY_OPTS
   local dp = clamp01(deathProg or 0)
   local bodyAlpha = getDeathBodyAlpha(dp)
@@ -1745,7 +1825,8 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
   if bucketFilter == nil or SEG_CLIP_BUCKET[SEG_COUNT] == bucketFilter then
     local tailD = hasDeath and getSegDeath(dp, SEG_COUNT) or 0
     local tailA = hasDeath and getDeathAgonyGlow(dp, SEG_COUNT) or 0
-    apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, (segFlips and segFlips[SEG_COUNT]) or flipY, detail, tailD, tailA, o.tailTension or 0)
+    local sfT = evalSegSmoothFlip(segFlips, segFlipFrom, segFlipProg, SEG_COUNT, flipY)
+    apophisSegments.drawTail(segs[SEG_COUNT], m, fc, hitFlash, sfT, detail, tailD, tailA, o.tailTension or 0)
   end
 
   if m > 0.015 then
@@ -1758,12 +1839,13 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
           if segF2A < 0.999 then vg.push(); vg.mulAlpha(segF2A) end
           local sd = hasDeath and getSegDeath(dp, i) or 0
           local ag = hasDeath and getDeathAgonyGlow(dp, i) or 0
-          apophisSegments.drawPhase2BodySegment(segs[i], i, 1.0, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail, sd, ag)
+          local sf = evalSegSmoothFlip(segFlips, segFlipFrom, segFlipProg, i, flipY)
+          apophisSegments.drawPhase2BodySegment(segs[i], i, 1.0, fc, hitFlash, isExposed, sf, detail, sd, ag)
           if segF2A < 0.999 then vg.pop() end
         end
       end
     end
-    apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dp, flipY, o, detail, bArr, bucketFilter, segFlips)
+    apophisSegments.drawPhase2EmeraldSpinePass(segs, f2A, m, fc, hitFlash, isExposed, dp, flipY, o, detail, bArr, bucketFilter, segFlips, segFlipFrom, segFlipProg)
   end
 
   if m < 0.99 then
@@ -1771,7 +1853,8 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
       if bucketFilter == nil or SEG_CLIP_BUCKET[i] == bucketFilter then
         local sd = hasDeath and getSegDeath(dp, i) or 0
         local ag = hasDeath and getDeathAgonyGlow(dp, i) or 0
-        apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, (segFlips and segFlips[i]) or flipY, detail, sd, ag, o.coilTension or 0)
+        local sf = evalSegSmoothFlip(segFlips, segFlipFrom, segFlipProg, i, flipY)
+        apophisSegments.drawPhase1BodySegment(segs[i], i, m, fc, hitFlash, isExposed, sf, detail, sd, ag, o.coilTension or 0)
       end
     end
   end
@@ -1779,11 +1862,12 @@ local function drawWormBody(segs, m, jawOpen, fc, hitFlash, isExposed, deathProg
   if bucketFilter == nil or SEG_CLIP_BUCKET[1] == bucketFilter then
     o.headDeath = hasDeath and getSegDeath(dp, 1) or 0
     o.headAgony = hasDeath and getDeathAgonyGlow(dp, 1) or 0
-    apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, (segFlips and segFlips[1]) or flipY, o, detail)
+    local sfH = evalSegSmoothFlip(segFlips, segFlipFrom, segFlipProg, 1, flipY)
+    apophisHead.drawHead(segs[1], m, jawOpen, fc, hitFlash, isExposed, sfH, o, detail)
   end
 
   if m < 0.99 then
-    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail, bArr, bucketFilter, segFlips)
+    apophisSegments.drawEmbeddedLancesPass(segs, m, fc, hitFlash, dp, flipY, detail, bArr, bucketFilter, segFlips, segFlipFrom, segFlipProg)
   end
 
   apophisSegments.drawEcdiseShards(segs, m, fc, dp, hitFlash, detail, bArr, bucketFilter)
@@ -1798,7 +1882,8 @@ local function renderWormCb()
   drawWormBody(
     DRAW_CTX.segs, DRAW_CTX.m, DRAW_CTX.jawOpen, DRAW_CTX.fc,
     DRAW_CTX.hitFlash, DRAW_CTX.isExposed, DRAW_CTX.deathProg,
-    DRAW_CTX.faceSign, DRAW_BODY_OPTS, DRAW_CTX.bucketFilter, DRAW_CTX.segFlips
+    DRAW_CTX.faceSign, DRAW_BODY_OPTS, DRAW_CTX.bucketFilter, DRAW_CTX.segFlips,
+    DRAW_CTX.segFlipFrom, DRAW_CTX.segFlipProg
   )
 end
 
@@ -2585,7 +2670,18 @@ function M.draw(e, frameCount, world)
   DRAW_CTX.isExposed = isExposed
   DRAW_CTX.deathProg = deathProg
   DRAW_CTX.faceSign = faceSign
-  DRAW_CTX.segFlips = computeSegFlips(segs, faceSign, e.segFlip, st)
+  if e.segFlip and e.segFlipFrom and e.segFlipProg then
+    local dfc = (e._segFlipLastFc ~= nil) and max(0, min(4, fc - e._segFlipLastFc)) or 0
+    e._segFlipLastFc = fc
+    M.updateSegFlipFades(e, segs, faceSign, st, dfc, false)
+    DRAW_CTX.segFlips = e.segFlip
+    DRAW_CTX.segFlipFrom = e.segFlipFrom
+    DRAW_CTX.segFlipProg = e.segFlipProg
+  else
+    DRAW_CTX.segFlips = computeSegFlips(segs, faceSign, e.segFlip, st)
+    DRAW_CTX.segFlipFrom = nil
+    DRAW_CTX.segFlipProg = nil
+  end
 
   local showAirCascade = (st == "DUNE_LEAP" or st == "CATACLYSM_LEAP") and not hitFlash and deathProg <= 0.02
 
@@ -2685,6 +2781,8 @@ function M.draw(e, frameCount, world)
     drawDeathSandBurial(segs, deathProg, m, fc)
   end
   DRAW_CTX.segFlips = nil
+  DRAW_CTX.segFlipFrom = nil
+  DRAW_CTX.segFlipProg = nil
 
   vg.pop()
   love.graphics.setColor(1, 1, 1, 1)
@@ -2808,6 +2906,9 @@ function M.runZeroGcUnitTest()
       bossId = 5, x = 256, y = 128, facing = 1, segments = segsP1,
       morphProgress = 0.0, jawOpen = 0.85, sensoryPulse = 0.0, hoodFlare = 1.0,
       isExposed = false, hitFlash = 0, drawShadows = true,
+      segFlip = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 },
+      segFlipFrom = { -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1 },
+      segFlipProg = { 0.25,0.40,0.55,0.70,0.30,0.45,0.60,0.75,0.35,0.50,0.65,0.80,0.28,0.42,0.58,0.72 },
     }
     local eEc = {
       bossId = 5, x = 256, y = 128, facing = 1, segments = segsEc,
@@ -2873,6 +2974,9 @@ function M.runZeroGcUnitTest()
       bossId = 5, x = 256, y = 128, facing = 1, segments = segsP2,
       morphProgress = 1.0, jawOpen = 0.65, sensoryPulse = 0.4, hoodFlare = 1.18,
       isExposed = false, hitFlash = 0, drawShadows = true,
+      segFlip = { 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 },
+      segFlipFrom = { -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1 },
+      segFlipProg = { 0.25,0.40,0.55,0.70,0.30,0.45,0.60,0.75,0.35,0.50,0.65,0.80,0.28,0.42,0.58,0.72 },
     }
     local eSub = {
       bossId = 5, x = 210, y = 152, angle = -0.14,
@@ -2969,6 +3073,16 @@ function M.runZeroGcUnitTest()
     assert(getSegDeath(0.38, 1) == 0 and getSegDeath(0.59, 1) > getSegDeath(0.59, 16), "getSegDeath must sweep head->tail")
     assert(getDeathAgonyGlow(0.20, 1) > 0.5 and getDeathAgonyGlow(0.90, 1) == 0, "getDeathAgonyGlow curve mismatch")
 
+    local function primeTestFade(ent, f)
+      local sf, sff, sfp = ent.segFlip, ent.segFlipFrom, ent.segFlipProg
+      for i = 1, SEG_COUNT do
+        local cur = sf[i]
+        sff[i] = -cur
+        sfp[i] = (((f + i) % 8) == 0) and 0.50 or (0.18 + ((f + i * 3) % 7) * 0.11)
+      end
+      ent._segFlipLastFc = f
+    end
+
     local function drawAllRegimes(f)
       eP1.facing = ((f % 2) == 0) and 1 or -1
       eP1.jawOpen = (f % 3 == 0) and 0.0 or 0.85
@@ -2977,6 +3091,7 @@ function M.runZeroGcUnitTest()
       eP1.actionState = "ACID_BILE_BARRAGE"
       eP1.angle = 2.46
       eP1.coilTension = (f % 2 == 0) and 0.85 or 0.0
+      primeTestFade(eP1, f)
       M.draw(eP1, f, nil)
       eP1.coilTension = 0.0
       eP1.actionState = nil
@@ -3028,6 +3143,7 @@ function M.runZeroGcUnitTest()
       eP2.isExposed = (f % 5 == 0)
       eP2.hitFlash = (f % 7 == 0) and 5 or 0
       eP2.coilTension = (f % 2 == 0) and 0.85 or 0.0
+      primeTestFade(eP2, f)
       M.draw(eP2, f, nil)
       eP2.coilTension = 0.0
 
@@ -3163,6 +3279,7 @@ function M.runZeroGcUnitTest()
         eP1.isExposed = ((f % 15) < 5)
         eP1.hitFlash = (f % 25 == 0) and 5 or 0
         eP1.coilTension = (f % 2 == 0) and 0.85 or 0.0
+        primeTestFade(eP1, f)
         M.draw(eP1, f, nil)
         eP1.coilTension = 0.0
         eSub.morphProgress = 0.0
@@ -3199,6 +3316,7 @@ function M.runZeroGcUnitTest()
         eP2.isExposed = ((f % 15) < 5)
         eP2.hitFlash = (f % 25 == 0) and 5 or 0
         eP2.coilTension = (f % 2 == 0) and 0.85 or 0.0
+        primeTestFade(eP2, f)
         M.draw(eP2, f, nil)
         eP2.coilTension = 0.0
         eDeath.deathProgress = u

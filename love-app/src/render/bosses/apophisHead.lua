@@ -9,6 +9,7 @@ local M = {}
 
 local sin = math.sin
 local cos = math.cos
+local abs = math.abs
 local max = math.max
 local min = math.min
 local PI = math.pi
@@ -89,15 +90,23 @@ local P2_COLLAR_PLATES = {
 -- 1. Phase 1 Head: Blind Circular Fleshy Maw, Collar, Neck Spikes & 4 Tusks
 --    (100% convex zero-GC polygons & ellipses; drill-cone rig at jawOpen = 0)
 -- ============================================================================
-local function drawPhase1NeckSpike(r, sp, hitFlash)
+local function drawPhase1NeckSpike(r, sp, hitFlash, rollU)
+  local u = (rollU ~= nil) and clamp01(rollU) or 1.0
   local sgn = sp.sgn
   local ln = sp.len
+  local lean = sp.lean
+  if u < 0.999 then
+    local symLen = (sp.baseX > -15) and 22.0 or 17.5
+    local symLean = sgn * ((sp.baseX > -15) and 0.38 or 0.61)
+    ln = lerp(symLen, ln, u)
+    lean = lerp(symLean, lean, u)
+  end
   local hw = sp.w * 0.5
   local baseY = sgn * r * 0.80
 
   vg.push()
   vg.translate(sp.baseX, baseY)
-  vg.rotate(sp.lean)
+  vg.rotate(lean)
 
   local bx0, by0 =  hw, -sgn * 3
   local bx1, by1 = -hw, -sgn * 3
@@ -140,15 +149,17 @@ local function drawPhase1NeckSpike(r, sp, hitFlash)
   vg.pop()
 end
 
-local function drawToothRing(ring, cavX, radX, radY, innerScale, fillCol, inkCol)
+local function drawToothRing(ring, cavX, radX, radY, innerScale, fillCol, inkCol, flipSgn)
+  local fs = (flipSgn == -1) and -1 or 1
   vg.setFillColor(fillCol)
   for t = 1, #ring do
     local td = ring[t]
     local bx = cavX + td.ca * radX
-    local by = td.sa * radY
-    POLY_TRI[1], POLY_TRI[2] = bx + td.px, by + td.py
-    POLY_TRI[3], POLY_TRI[4] = bx - td.px, by - td.py
-    POLY_TRI[5], POLY_TRI[6] = cavX + td.ca * (radX * innerScale), td.sa * (radY * innerScale)
+    local by = td.sa * radY * fs
+    local py = td.py * fs
+    POLY_TRI[1], POLY_TRI[2] = bx + td.px, by + py
+    POLY_TRI[3], POLY_TRI[4] = bx - td.px, by - py
+    POLY_TRI[5], POLY_TRI[6] = cavX + td.ca * (radX * innerScale), td.sa * (radY * innerScale) * fs
     tracePolyN(POLY_TRI, 6); vg.fill()
     vg.setStrokeColor(inkCol); vg.setLineWidth(1.05); vg.stroke()
     vg.setFillColor(fillCol)
@@ -233,10 +244,12 @@ local function drawPhase1Tusk(r, tk, op, split, fc, hitFlash, detail)
   vg.pop()
 end
 
-function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, detail, headDeath, headAgony, coilTension)
+function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, detail, headDeath, headAgony, coilTension, rollU, flipSgn)
   local p1A = (m <= 0.12) and 1.0 or clamp01(1.0 - (m - 0.12) / 0.82)
   if p1A <= 0.02 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
+  local u = (rollU ~= nil) and clamp01(rollU) or 1.0
+  local fs = (flipSgn == -1) and -1 or 1
   local segLip = detail and 18 or 14
   local segCav = detail and 16 or 12
   local segFold = detail and 14 or 10
@@ -254,12 +267,12 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
   if split < 0.76 then
     if split > 0.02 then vg.push(); vg.mulAlpha(1.0 - split / 0.76) end
     for i = 1, #P1_NECK_SPIKES do
-      drawPhase1NeckSpike(r, P1_NECK_SPIKES[i], hitFlash)
+      drawPhase1NeckSpike(r, P1_NECK_SPIKES[i], hitFlash, u)
     end
     if split > 0.02 then vg.pop() end
   end
 
-  -- 2. Posterior dark bronze-umber cervical band (strictly convex CW octagon)
+  -- 2. Posterior dark bronze-umber cervical band (strictly convex CW octagon, Y-symmetric at u=0)
   if split < 0.84 then
     if split > 0.02 then vg.push(); vg.translate(sepX, 0) end
     POLY_PTS16[1],  POLY_PTS16[2]  = -26, -r * 0.92
@@ -268,21 +281,23 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
     POLY_PTS16[7],  POLY_PTS16[8]  =   4, -r * 0.42
     POLY_PTS16[9],  POLY_PTS16[10] =   4,  r * 0.42
     POLY_PTS16[11], POLY_PTS16[12] =  -1,  r * 1.00
-    POLY_PTS16[13], POLY_PTS16[14] = -14,  r * 1.02
-    POLY_PTS16[15], POLY_PTS16[16] = -26,  r * 0.90
+    POLY_PTS16[13], POLY_PTS16[14] = -14,  r * lerp(1.04, 1.02, u)
+    POLY_PTS16[15], POLY_PTS16[16] = -26,  r * lerp(0.92, 0.90, u)
 
     vg.setFillColor(hitFlash and "#ffffff" or P1.neckMid)
     tracePolyN(POLY_PTS16, 16); vg.fill()
 
     if not hitFlash then
-      -- Ventral neck shade pentagon
-      POLY_PENT[1], POLY_PENT[2] = -24,  r * 0.14
-      POLY_PENT[3], POLY_PENT[4] =   3,  r * 0.16
-      POLY_PENT[5], POLY_PENT[6] =  -1,  r * 0.98
-      POLY_PENT[7], POLY_PENT[8] = -14,  r * 1.00
-      POLY_PENT[9], POLY_PENT[10] = -25, r * 0.88
-      vg.setFillColor(P1.neckDark)
-      tracePolyN(POLY_PENT, 10); vg.fill()
+      -- Ventral neck shade pentagon (fades smoothly to 0 at u=0)
+      if u > 0.02 then
+        POLY_PENT[1], POLY_PENT[2] = -24,  r * 0.14
+        POLY_PENT[3], POLY_PENT[4] =   3,  r * 0.16
+        POLY_PENT[5], POLY_PENT[6] =  -1,  r * 0.98
+        POLY_PENT[7], POLY_PENT[8] = -14,  r * lerp(1.02, 1.00, u)
+        POLY_PENT[9], POLY_PENT[10] = -25, r * lerp(0.90, 0.88, u)
+        vg.setFillColor(P1.neckDark, u)
+        tracePolyN(POLY_PENT, 10); vg.fill()
+      end
 
       -- Contact shadow cast by the overhanging cream collar
       POLY_QUAD[1], POLY_QUAD[2] = -12, -r * 0.94
@@ -334,49 +349,70 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
     POLY_PTS16[7],  POLY_PTS16[8]  =  20, -r * 0.44
     POLY_PTS16[9],  POLY_PTS16[10] =  20,  r * 0.44
     POLY_PTS16[11], POLY_PTS16[12] =  14,  r * 1.02
-    POLY_PTS16[13], POLY_PTS16[14] =   2,  r * 1.06
-    POLY_PTS16[15], POLY_PTS16[16] =  -9,  r * 0.94
+    POLY_PTS16[13], POLY_PTS16[14] =   2,  r * lerp(1.10, 1.06, u)
+    POLY_PTS16[15], POLY_PTS16[16] =  -9,  r * lerp(0.96, 0.94, u)
 
     vg.setFillColor(hitFlash and "#ffffff" or P1.collarMid)
     tracePolyN(POLY_PTS16, 16); vg.fill()
 
     if not hitFlash then
-      -- Upper sunlit band
-      POLY_PENT[1], POLY_PENT[2] = -8, -r * 0.94
-      POLY_PENT[3], POLY_PENT[4] =  2, -r * 1.07
-      POLY_PENT[5], POLY_PENT[6] = 13, -r * 0.99
-      POLY_PENT[7], POLY_PENT[8] = 18, -r * 0.34
-      POLY_PENT[9], POLY_PENT[10] = -8, -r * 0.34
+      -- Upper sunlit band (centered at u=0)
+      POLY_PENT[1], POLY_PENT[2] = -8, r * lerp(-0.46, -0.94, u)
+      POLY_PENT[3], POLY_PENT[4] =  2, r * lerp(-0.48, -1.07, u)
+      POLY_PENT[5], POLY_PENT[6] = 13, r * lerp(-0.46, -0.99, u)
+      POLY_PENT[7], POLY_PENT[8] = 18, r * lerp( 0.47, -0.34, u)
+      POLY_PENT[9], POLY_PENT[10] = -8, r * lerp( 0.47, -0.34, u)
       vg.setFillColor(P1.collarLit)
       tracePolyN(POLY_PENT, 10); vg.fill()
 
-      -- Lower ventral shade band
-      POLY_PENT[1], POLY_PENT[2] = -8,  r * 0.32
-      POLY_PENT[3], POLY_PENT[4] = 18,  r * 0.32
-      POLY_PENT[5], POLY_PENT[6] = 13,  r * 0.99
-      POLY_PENT[7], POLY_PENT[8] =  2,  r * 1.03
-      POLY_PENT[9], POLY_PENT[10] = -8,  r * 0.92
-      vg.setFillColor(P1.collarShade)
-      tracePolyN(POLY_PENT, 10); vg.fill()
+      -- Lower ventral shade band (fades cleanly to symmetric bands at u=0)
+      if u > 0.02 then
+        POLY_PENT[1], POLY_PENT[2] = -8,  r * 0.32
+        POLY_PENT[3], POLY_PENT[4] = 18,  r * 0.32
+        POLY_PENT[5], POLY_PENT[6] = 13,  r * 0.99
+        POLY_PENT[7], POLY_PENT[8] =  2,  r * lerp(1.07, 1.03, u)
+        POLY_PENT[9], POLY_PENT[10] = -8,  r * lerp(0.94, 0.92, u)
+        vg.setFillColor(P1.collarShade, u)
+        tracePolyN(POLY_PENT, 10); vg.fill()
+      end
 
-      -- Glossy dorsal specular band matching reference highlight
-      POLY_QUAD[1], POLY_QUAD[2] = -4, -r * 0.80
-      POLY_QUAD[3], POLY_QUAD[4] = 10, -r * 0.84
-      POLY_QUAD[5], POLY_QUAD[6] = 12, -r * 0.56
-      POLY_QUAD[7], POLY_QUAD[8] = -4, -r * 0.56
+      if u < 0.98 then
+        local symShadeA = (1.0 - u) * 0.55
+        POLY_PENT[1], POLY_PENT[2] = -8, -r * 0.94
+        POLY_PENT[3], POLY_PENT[4] =  2, -r * 1.07
+        POLY_PENT[5], POLY_PENT[6] = 13, -r * 0.99
+        POLY_PENT[7], POLY_PENT[8] = 18, -r * 0.56
+        POLY_PENT[9], POLY_PENT[10] = -8, -r * 0.56
+        vg.setFillColor(P1.collarShade, symShadeA)
+        tracePolyN(POLY_PENT, 10); vg.fill()
+
+        POLY_PENT[1], POLY_PENT[2] = -8,  r * 0.56
+        POLY_PENT[3], POLY_PENT[4] = 18,  r * 0.56
+        POLY_PENT[5], POLY_PENT[6] = 13,  r * 0.99
+        POLY_PENT[7], POLY_PENT[8] =  2,  r * 1.07
+        POLY_PENT[9], POLY_PENT[10] = -8,  r * 0.94
+        vg.setFillColor(P1.collarShade, symShadeA)
+        tracePolyN(POLY_PENT, 10); vg.fill()
+      end
+
+      -- Glossy dorsal specular band (centered smoothly at u=0)
+      POLY_QUAD[1], POLY_QUAD[2] = -4, r * lerp(-0.24, -0.80, u)
+      POLY_QUAD[3], POLY_QUAD[4] = 10, r * lerp(-0.24, -0.84, u)
+      POLY_QUAD[5], POLY_QUAD[6] = 12, r * lerp( 0.24, -0.56, u)
+      POLY_QUAD[7], POLY_QUAD[8] = -4, r * lerp( 0.24, -0.56, u)
       vg.setFillColor(P1.collarSpec, 0.82)
       tracePolyN(POLY_QUAD, 8); vg.fill()
 
-      if isExposed then
+      if isExposed and u > 0.05 then
         vg.beginPath()
         -- Upper dorsal bevel fracture
         vg.moveTo(2, -r * 1.04); vg.lineTo(6, -r * 0.62); vg.lineTo(14, -r * 0.36)
         vg.moveTo(6, -r * 0.62); vg.lineTo(-4, -r * 0.42)
         -- Lower anterior bevel fracture
         vg.moveTo(15, r * 0.56); vg.lineTo(6, r * 0.24); vg.lineTo(-6, r * 0.38)
-        vg.setStrokeColor(PSTAG.ink, 0.92);       vg.setLineWidth(3.0);  vg.stroke()
-        vg.setStrokeColor(PSTAG.crack, 0.98);     vg.setLineWidth(1.6);  vg.stroke()
-        vg.setStrokeColor(PSTAG.crackCore, 0.94); vg.setLineWidth(0.8);  vg.stroke()
+        vg.setStrokeColor(PSTAG.ink, 0.92 * u);       vg.setLineWidth(3.0);  vg.stroke()
+        vg.setStrokeColor(PSTAG.crack, 0.98 * u);     vg.setLineWidth(1.6);  vg.stroke()
+        vg.setStrokeColor(PSTAG.crackCore, 0.94 * u); vg.setLineWidth(0.8);  vg.stroke()
       end
 
       local hd = headDeath or 0
@@ -424,28 +460,30 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
     vg.setFillColor(hitFlash and "#ffffff" or P1.oralLipMid)
     tracePolyN(POLY_PENT, 10); vg.fill()
     if not hitFlash then
-      POLY_QUAD[1], POLY_QUAD[2] = 13, -r * 0.62
-      POLY_QUAD[3], POLY_QUAD[4] = 27, -r * 0.44
-      POLY_QUAD[5], POLY_QUAD[6] = 46,  0
-      POLY_QUAD[7], POLY_QUAD[8] = 13, -r * 0.06
-      vg.setFillColor(P1.oralLipLit)
-      tracePolyN(POLY_QUAD, 8); vg.fill()
+      if u > 0.02 then
+        POLY_QUAD[1], POLY_QUAD[2] = 13, -r * 0.62
+        POLY_QUAD[3], POLY_QUAD[4] = 27, -r * 0.44
+        POLY_QUAD[5], POLY_QUAD[6] = 46,  0
+        POLY_QUAD[7], POLY_QUAD[8] = 13, -r * 0.06
+        vg.setFillColor(P1.oralLipLit, u)
+        tracePolyN(POLY_QUAD, 8); vg.fill()
 
-      POLY_QUAD[1], POLY_QUAD[2] = 13,  r * 0.08
-      POLY_QUAD[3], POLY_QUAD[4] = 46,  0
-      POLY_QUAD[5], POLY_QUAD[6] = 27,  r * 0.44
-      POLY_QUAD[7], POLY_QUAD[8] = 13,  r * 0.62
-      vg.setFillColor(P1.oralLipShade)
-      tracePolyN(POLY_QUAD, 8); vg.fill()
+        POLY_QUAD[1], POLY_QUAD[2] = 13,  r * 0.08
+        POLY_QUAD[3], POLY_QUAD[4] = 46,  0
+        POLY_QUAD[5], POLY_QUAD[6] = 27,  r * 0.44
+        POLY_QUAD[7], POLY_QUAD[8] = 13,  r * 0.62
+        vg.setFillColor(P1.oralLipShade, u)
+        tracePolyN(POLY_QUAD, 8); vg.fill()
 
-      if detail then
-        vg.setStrokeColor(P1.collarSpec, 0.78)
-        vg.setLineWidth(1.15)
-        vg.beginPath()
-        vg.moveTo(15, -r * 0.50)
-        vg.lineTo(27, -r * 0.34)
-        vg.lineTo(43, -1.2)
-        vg.stroke()
+        if detail then
+          vg.setStrokeColor(P1.collarSpec, 0.78 * u)
+          vg.setLineWidth(1.15)
+          vg.beginPath()
+          vg.moveTo(15, -r * 0.50)
+          vg.lineTo(27, -r * 0.34)
+          vg.lineTo(43, -1.2)
+          vg.stroke()
+        end
       end
     end
     tracePolyN(POLY_PENT, 10)
@@ -467,11 +505,13 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
       vg.setFillColor(P1.oralLipMid)
       vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
 
-      -- Upper lip sunlit crescent & lower lip shade
-      vg.setFillColor(P1.oralLipLit, 0.85)
-      vg.fillEllipse(mawX - 1.5, -rimRy * 0.42, rimRx * 0.72, rimRy * 0.42, 0, segCore)
-      vg.setFillColor(P1.oralLipShade, 0.85)
-      vg.fillEllipse(mawX - 1.0,  rimRy * 0.44, rimRx * 0.72, rimRy * 0.40, 0, segCore)
+      -- Upper lip sunlit crescent & lower lip shade (fade smoothly to symmetric base at u=0)
+      if u > 0.02 then
+        vg.setFillColor(P1.oralLipLit, 0.85 * u)
+        vg.fillEllipse(mawX - 1.5, -rimRy * 0.42, rimRx * 0.72, rimRy * 0.42, 0, segCore)
+        vg.setFillColor(P1.oralLipShade, 0.85 * u)
+        vg.fillEllipse(mawX - 1.0,  rimRy * 0.44, rimRx * 0.72, rimRy * 0.40, 0, segCore)
+      end
 
       -- Outer ink contour around oral lip
       vg.setLineJoin("round")
@@ -538,10 +578,10 @@ function M.drawPhase1Head(r, jawOpen, m, fc, hitFlash, sensoryPulse, isExposed, 
         vg.fillEllipse(cavX, 0, cavRx, cavRy, 0, segCav)
       end
 
-      -- Two concentric rings of curved bone teeth pointing inward
+      -- Two concentric rings of curved bone teeth pointing inward (unflipped vertically)
       if op > 0.14 then
-        drawToothRing(TOOTH_RING_1, cavX, cavRx * 0.84, cavRy * 0.86, 0.56, P1.toothLit, P1.ink)
-        drawToothRing(TOOTH_RING_2, cavX, cavRx * 0.56, cavRy * 0.58, 0.54, P1.toothMid, P1.ink)
+        drawToothRing(TOOTH_RING_1, cavX, cavRx * 0.84, cavRy * 0.86, 0.56, P1.toothLit, P1.ink, fs)
+        drawToothRing(TOOTH_RING_2, cavX, cavRx * 0.56, cavRy * 0.58, 0.54, P1.toothMid, P1.ink, fs)
       end
     end
 
@@ -686,34 +726,37 @@ local function drawPhase2MandibleLobe(lb, op, flare, hitFlash, detail, emerge)
   vg.pop()
 end
 
-local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony, coilTension)
-  -- Cylindrical obsidian-plum neck base (strictly convex CW octagon)
+local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony, coilTension, rollU)
+  local u = (rollU ~= nil) and clamp01(rollU) or 1.0
+  -- Cylindrical obsidian-plum neck base (strictly convex CW octagon, Y-symmetric at u=0)
   POLY_PTS16[1],  POLY_PTS16[2]  = -26, -r * 0.92
   POLY_PTS16[3],  POLY_PTS16[4]  = -10, -r * 1.04
   POLY_PTS16[5],  POLY_PTS16[6]  =  12, -r * 0.98
   POLY_PTS16[7],  POLY_PTS16[8]  =  18, -r * 0.42
   POLY_PTS16[9],  POLY_PTS16[10] =  18,  r * 0.42
   POLY_PTS16[11], POLY_PTS16[12] =  12,  r * 0.98
-  POLY_PTS16[13], POLY_PTS16[14] = -10,  r * 1.02
-  POLY_PTS16[15], POLY_PTS16[16] = -26,  r * 0.90
+  POLY_PTS16[13], POLY_PTS16[14] = -10,  r * lerp(1.04, 1.02, u)
+  POLY_PTS16[15], POLY_PTS16[16] = -26,  r * lerp(0.92, 0.90, u)
 
   vg.setFillColor(hitFlash and "#ffffff" or P2.bodyBase)
   tracePolyN(POLY_PTS16, 16); vg.fill()
 
   if not hitFlash then
-    POLY_PENT[1], POLY_PENT[2] = -25,  r * 0.18
-    POLY_PENT[3], POLY_PENT[4] =  17,  r * 0.18
-    POLY_PENT[5], POLY_PENT[6] =  12,  r * 0.96
-    POLY_PENT[7], POLY_PENT[8] = -10,  r * 1.00
-    POLY_PENT[9], POLY_PENT[10] = -25, r * 0.88
-    vg.setFillColor(P2.bellyDark)
-    tracePolyN(POLY_PENT, 10); vg.fill()
+    if u > 0.02 then
+      POLY_PENT[1], POLY_PENT[2] = -25,  r * 0.18
+      POLY_PENT[3], POLY_PENT[4] =  17,  r * 0.18
+      POLY_PENT[5], POLY_PENT[6] =  12,  r * 0.96
+      POLY_PENT[7], POLY_PENT[8] = -10,  r * 1.00
+      POLY_PENT[9], POLY_PENT[10] = -25, r * 0.88
+      vg.setFillColor(P2.bellyDark, u)
+      tracePolyN(POLY_PENT, 10); vg.fill()
+    end
 
     vg.setStrokeColor(P2.trimMid, 0.92)
     vg.setLineWidth(2.0)
     vg.beginPath()
     vg.moveTo(-24, -r * 0.76)
-    vg.lineTo(-24,  r * 0.12)
+    vg.lineTo(-24,  r * lerp(0.76, 0.12, u))
     vg.stroke()
 
     if (headDeath or 0) > 0.02 then
@@ -742,7 +785,7 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
       vg.setLineWidth(2.0 + 1.1 * ct)
       vg.beginPath()
       vg.moveTo(cp.x0 + 1.0, -r * cp.ry * 0.82 - br * 0.7)
-      vg.lineTo(cp.x0 + 1.0,  r * 0.10)
+      vg.lineTo(cp.x0 + 1.0,  r * lerp(cp.ry * 0.82 + br * 0.7 / r, 0.10, u))
       vg.stroke()
       if ct > 0.05 then
         vg.setStrokeColor("#8ef89f", slitA * ct * 0.78)
@@ -751,24 +794,26 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
       end
     end
 
-    POLY_PENT[1], POLY_PENT[2] = cp.x0,       -r * (cp.ry * 0.92) - br
-    POLY_PENT[3], POLY_PENT[4] = cp.xMid,     -r * (cp.ry * 0.86) - br
-    POLY_PENT[5], POLY_PENT[6] = cp.xTip + 6, -r * 0.30 - br * 0.25
-    POLY_PENT[7], POLY_PENT[8] = cp.xMid + 2,  r * 0.26
-    POLY_PENT[9], POLY_PENT[10] = cp.x0 - 2,   r * 0.20
+    POLY_PENT[1], POLY_PENT[2] = cp.x0,                        -r * (cp.ry * 0.92) - br
+    POLY_PENT[3], POLY_PENT[4] = cp.xMid,                      -r * (cp.ry * 0.86) - br
+    POLY_PENT[5], POLY_PENT[6] = cp.xTip + 6,                  lerp(0, -r * 0.30 - br * 0.25, u)
+    POLY_PENT[7], POLY_PENT[8] = lerp(cp.xMid, cp.xMid + 2, u), lerp(r * (cp.ry * 0.86) + br, r * 0.26, u)
+    POLY_PENT[9], POLY_PENT[10] = lerp(cp.x0, cp.x0 - 2, u),    lerp(r * (cp.ry * 0.92) + br, r * 0.20, u)
     vg.setFillColor(hitFlash and "#ffffff" or P2.bodyBase)
     tracePolyN(POLY_PENT, 10); vg.fill()
 
     if not hitFlash then
-      POLY_QUAD[1], POLY_QUAD[2] = cp.x0,       -r * (cp.ry * 0.92) - br
-      POLY_QUAD[3], POLY_QUAD[4] = cp.xMid,     -r * (cp.ry * 0.86) - br
-      POLY_QUAD[5], POLY_QUAD[6] = cp.xTip + 6, -r * 0.30 - br * 0.25
-      POLY_QUAD[7], POLY_QUAD[8] = cp.x0 - 1,   -r * 0.30 - br * 0.25
-      vg.setFillColor(P2.bodyLit)
-      tracePolyN(POLY_QUAD, 8); vg.fill()
+      if u > 0.02 then
+        POLY_QUAD[1], POLY_QUAD[2] = cp.x0,       -r * (cp.ry * 0.92) - br
+        POLY_QUAD[3], POLY_QUAD[4] = cp.xMid,     -r * (cp.ry * 0.86) - br
+        POLY_QUAD[5], POLY_QUAD[6] = cp.xTip + 6, -r * 0.30 - br * 0.25
+        POLY_QUAD[7], POLY_QUAD[8] = cp.x0 - 1,   -r * 0.30 - br * 0.25
+        vg.setFillColor(P2.bodyLit, u)
+        tracePolyN(POLY_QUAD, 8); vg.fill()
+      end
 
-      if detail then
-        vg.setStrokeColor(P2.bodyRidge, 0.92)
+      if detail and u > 0.02 then
+        vg.setStrokeColor(P2.bodyRidge, 0.92 * u)
         vg.setLineWidth(1.35)
         vg.beginPath()
         vg.moveTo(cp.x0 + 1.0,   -r * (cp.ry * 0.86) - br * 0.92)
@@ -777,7 +822,7 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
         vg.stroke()
       end
 
-      if isExposed and (i == 2 or i == 3) then
+      if isExposed and u > 0.05 and (i == 2 or i == 3) then
         vg.beginPath()
         if i == 2 then
           vg.moveTo(cp.x0 + 1.5, -r * (cp.ry * 0.90) - br)
@@ -790,9 +835,9 @@ local function drawPhase2ChevronCollar(r, flare, sensoryPulse, fc, hitFlash, isE
           vg.lineTo(cp.xTip + 2.0, -r * 0.44 - br * 0.25)
           vg.lineTo(cp.xMid + 3.5, r * 0.08)
         end
-        vg.setStrokeColor(PSTAG.ink, 0.92);       vg.setLineWidth(3.2);  vg.stroke()
-        vg.setStrokeColor(PSTAG.crack, 0.98);     vg.setLineWidth(1.75); vg.stroke()
-        vg.setStrokeColor(PSTAG.crackCore, 0.94); vg.setLineWidth(0.85); vg.stroke()
+        vg.setStrokeColor(PSTAG.ink, 0.92 * u);       vg.setLineWidth(3.2);  vg.stroke()
+        vg.setStrokeColor(PSTAG.crack, 0.98 * u);     vg.setLineWidth(1.75); vg.stroke()
+        vg.setStrokeColor(PSTAG.crackCore, 0.94 * u); vg.setLineWidth(0.85); vg.stroke()
       end
 
       local hd = headDeath or 0
@@ -909,9 +954,11 @@ local function drawPhase2Tusk(r, tk, op, fc, hitFlash)
   vg.pop()
 end
 
-function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, isExposed, detail, headDeath, headAgony, coilTension)
+function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, isExposed, detail, headDeath, headAgony, coilTension, rollU, flipSgn)
   if m <= 0.12 then return end
   if detail == nil then detail = not graphicsQuality.isPerformance() end
+  local u = (rollU ~= nil) and clamp01(rollU) or 1.0
+  local fs = (flipSgn == -1) and -1 or 1
   local segLip = detail and 18 or 14
   local segCav = detail and 16 or 12
   local segFold = detail and 14 or 10
@@ -933,7 +980,7 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
   drawPhase2MandibleLobe(P2_MANDIBLE_LOBES[2], op, flare, hitFlash, detail, emerge)
 
   -- 2. Three overlapping obsidian chevron dorsal collar plates
-  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony, coilTension)
+  drawPhase2ChevronCollar(r, flare, collarPulse, fc, hitFlash, isExposed, detail, headDeath, headAgony, coilTension, u)
 
   -- 3. Closed drill-cone snout bridge (DUNE_LEAP / BURROW_DIVE)
   local mawX = lerp(18, 29, op)
@@ -951,23 +998,23 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
     POLY_PENT[9], POLY_PENT[10] = 13, r * 0.60
     vg.setFillColor(hitFlash and "#ffffff" or P2.bodyBase)
     tracePolyN(POLY_PENT, 10); vg.fill()
-    if not hitFlash then
+    if not hitFlash and u > 0.02 then
       POLY_QUAD[1], POLY_QUAD[2] = 13, -r * 0.60
       POLY_QUAD[3], POLY_QUAD[4] = 27, -r * 0.42
       POLY_QUAD[5], POLY_QUAD[6] = 46,  0
       POLY_QUAD[7], POLY_QUAD[8] = 13, -r * 0.06
-      vg.setFillColor(P2.bodyLit)
+      vg.setFillColor(P2.bodyLit, u)
       tracePolyN(POLY_QUAD, 8); vg.fill()
 
       POLY_QUAD[1], POLY_QUAD[2] = 13,  r * 0.08
       POLY_QUAD[3], POLY_QUAD[4] = 46,  0
       POLY_QUAD[5], POLY_QUAD[6] = 27,  r * 0.42
       POLY_QUAD[7], POLY_QUAD[8] = 13,  r * 0.60
-      vg.setFillColor(P2.bodyShade)
+      vg.setFillColor(P2.bodyShade, u)
       tracePolyN(POLY_QUAD, 8); vg.fill()
 
       if detail then
-        vg.setStrokeColor(P2.bodyRidge, 0.90)
+        vg.setStrokeColor(P2.bodyRidge, 0.90 * u)
         vg.setLineWidth(1.25)
         vg.beginPath()
         vg.moveTo(15, -r * 0.48)
@@ -975,7 +1022,7 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
         vg.lineTo(43, -1.2)
         vg.stroke()
 
-        vg.setStrokeColor(P2.trimMid, 0.65)
+        vg.setStrokeColor(P2.trimMid, 0.65 * u)
         vg.setLineWidth(1.0)
         vg.beginPath()
         vg.moveTo(14, -r * 0.56)
@@ -1003,10 +1050,12 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
     else
       vg.setFillColor(P2.bodyBase)
       vg.fillEllipse(mawX, 0, rimRx, rimRy, 0, segLip)
-      vg.setFillColor(P2.bodyLit, 0.85)
-      vg.fillEllipse(mawX - 1.5, -rimRy * 0.42, rimRx * 0.72, rimRy * 0.42, 0, segCore)
-      vg.setFillColor(P2.bodyShade, 0.88)
-      vg.fillEllipse(mawX - 1.0,  rimRy * 0.44, rimRx * 0.72, rimRy * 0.40, 0, segCore)
+      if u > 0.02 then
+        vg.setFillColor(P2.bodyLit, 0.85 * u)
+        vg.fillEllipse(mawX - 1.5, -rimRy * 0.42, rimRx * 0.72, rimRy * 0.42, 0, segCore)
+        vg.setFillColor(P2.bodyShade, 0.88 * u)
+        vg.fillEllipse(mawX - 1.0,  rimRy * 0.44, rimRx * 0.72, rimRy * 0.40, 0, segCore)
+      end
 
       vg.setLineJoin("round")
       vg.setLineCap("round")
@@ -1060,8 +1109,8 @@ function M.drawPhase2Head(r, jawOpen, m, fc, hitFlash, hoodFlare, sensoryPulse, 
       end
 
       if op > 0.14 then
-        drawToothRing(TOOTH_RING_1, cavX, cavRx * 0.84, cavRy * 0.86, 0.56, P2.boneLit, P2.ink)
-        drawToothRing(TOOTH_RING_2, cavX, cavRx * 0.56, cavRy * 0.58, 0.54, P2.boneMid, P2.ink)
+        drawToothRing(TOOTH_RING_1, cavX, cavRx * 0.84, cavRy * 0.86, 0.56, P2.boneLit, P2.ink, fs)
+        drawToothRing(TOOTH_RING_2, cavX, cavRx * 0.56, cavRy * 0.58, 0.54, P2.boneMid, P2.ink, fs)
       end
     end
 
@@ -1093,19 +1142,21 @@ function M.drawHead(s, m, jawOpen, fc, hitFlash, isExposed, flipY, opts, detail)
   local o = opts or DEFAULT_BODY_OPTS
   if detail == nil then detail = not graphicsQuality.isPerformance() end
   local persp = getAltPersp(s)
-  vg.push()
-  vg.translate(s.sx, s.sy)
-  vg.rotate(s.angle)
-  vg.scale(persp, ((flipY or 1) < 0) and -persp or persp)
-
+  local sf = flipY or 1
+  local sgn = (sf < 0) and -1 or 1
+  local u = min(1.0, abs(sf))
   local hd = o.headDeath or 0
   local ha = o.headAgony or 0
   local ct = clamp01(o.coilTension or 0)
   local effSens = clamp01((o.sensoryPulse or 0) + ct * 0.45)
   local effFlare = (o.hoodFlare or 1.0) + ct * 0.10
-  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, effFlare, effSens, isExposed, detail, hd, ha, ct) end
-  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, effSens, isExposed, detail, hd, ha, ct) end
 
+  vg.push()
+  vg.translate(s.sx, s.sy)
+  vg.rotate(s.angle)
+  vg.scale(persp, sgn * persp)
+  if m > 0.12 then M.drawPhase2Head(s.radius, jawOpen, m, fc, hitFlash, effFlare, effSens, isExposed, detail, hd, ha, ct, u, sgn) end
+  if m < 0.94 then M.drawPhase1Head(s.radius, jawOpen, m, fc, hitFlash, effSens, isExposed, detail, hd, ha, ct, u, sgn) end
   vg.pop()
 end
 

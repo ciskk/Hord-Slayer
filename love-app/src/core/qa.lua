@@ -113,6 +113,7 @@ local EXTRA_QA_SCENARIOS = {
   "boss5_ring_qa",
   "boss5_coil_dash_qa",
   "boss5_leap_f1_qa",
+  "boss5_flip_fade_qa",
 }
 
 local PARITY_SET = {}
@@ -1271,7 +1272,7 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
-  elseif scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_intro_breach_qa" or scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" then
+  elseif scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_intro_breach_qa" or scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" or scene == "boss5_flip_fade_qa" then
     qa.clearBoss5LiveCache()
     return true
 
@@ -3662,7 +3663,7 @@ function qa.stepParityScript(scene, frame, deps)
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end
-  elseif scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_intro_breach_qa" or scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" then
+  elseif scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_intro_breach_qa" or scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" or scene == "boss5_flip_fade_qa" then
     return true
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0
@@ -3862,7 +3863,7 @@ do
     local C = theme.C
 
     local isPortrait = (h > w)
-    local isFourPanel = (scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa")
+    local isFourPanel = (scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" or scene == "boss5_flip_fade_qa")
     local cols = isFourPanel and 2 or (isPortrait and 2 or 4)
     local rows = isFourPanel and 2 or (isPortrait and 4 or 2)
     local cellW = floor(w / cols)
@@ -5098,6 +5099,158 @@ do
             { subTag = "LEAP_EXIT f+6", showHero = true })
           drawCellChrome(4, isPortrait and "4. IMPACTO|EXIT" or "4. F1 IMPACTO p=0.96 | LEAP_EXIT f+6", l1b, l2b, "tb")
         end
+
+      elseif scene == "boss5_flip_fade_qa" then
+        -- 4 close-up panels validating single-pass cylindrical roll on Phase 1 & Phase 2 side flips
+        local function countFadingSegs(boss)
+          local n = 0
+          for i = 1, 16 do
+            if boss.segFlipFrom[i] ~= boss.segFlip[i] and (boss.segFlipProg[i] or 1) < 0.999 then
+              n = n + 1
+            end
+          end
+          return n
+        end
+
+        local function applyUniformFadeSample(simW, boss, progVal)
+          for i = 1, 16 do
+            boss.segFlipFrom[i] = -1
+            boss.segFlip[i] = 1
+            boss.segFlipProg[i] = progVal
+          end
+          boss._segFlipLastFc = simW.frameCount
+        end
+
+        local function drawQuadDividers(ix, iy)
+          lg.setScissor()
+          lg.setCanvas({ sheetCanvas, stencil = true })
+          lg.origin()
+          lg.setShader()
+          lg.setBlendMode("alpha", "alphamultiply")
+          lg.setColor(0.86, 0.68, 0.30, 0.72)
+          lg.rectangle("fill", ix, iy + topH, innerW, 2)
+          lg.rectangle("fill", ix + leftW, iy, 2, innerH)
+        end
+
+        local function renderStripPanel(cellIdx, phaseNum, titleText, footL1, footL2)
+          local ix, iy = cellOrigin(cellIdx)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 55, 8, 1, phaseNum)
+          boss.actionState = "CHASE"
+          boss.jawOpen = (phaseNum == 2) and 0.56 or 0.34
+          p.x, p.y = 400, 8
+          local segs = boss.segments
+          local cx = (segs[1].x + segs[10].x) * 0.5
+          local cy = (segs[1].y + segs[10].y) * 0.5 - 6
+          local zSub = isPortrait and 0.78 or 0.94
+          local vals = { 0.0, 0.30, 0.50, 0.75 }
+          local tags = { "t=0.00 s=-1.00", "t=0.30 s=-0.57", "t=0.50 s=0.00", "t=0.75 s=+0.69" }
+          local xs = { ix, ix + leftW + 2, ix, ix + leftW + 2 }
+          local ys = { iy, iy, iy + topH + 2, iy + topH + 2 }
+          local ws = { leftW, rightW, leftW, rightW }
+          local hs = { topH, topH, botH, botH }
+          for k = 1, 4 do
+            applyUniformFadeSample(simW, boss, vals[k])
+            renderSimIntoCanvas(simW, p, boss, xs[k], ys[k], ws[k], hs[k], cx, cy, zSub, ws[k], hs[k],
+              { subTag = tags[k], showHero = false })
+          end
+          drawQuadDividers(ix, iy)
+          drawCellChrome(cellIdx, titleText, footL1, footL2, nil)
+        end
+
+        -- Panel 1: Phase 1 live U-turn cascade (capture first tick with >= 4 rolling scales, up to 75f)
+        do
+          local ix, iy = cellOrigin(1)
+          local simW, p, boss, simCam = createSimContext("KNIGHT")
+          forceReadyCombatState(boss, 35, -30, 1, 1)
+          p.x, p.y = -210, 120
+          local fadingCnt = 0
+          local hitStep = 0
+          local bestCnt = -1
+          local bestStep = 1
+          for step = 1, 75 do
+            stepSim(simW, p, boss, simCam, 1)
+            local c = countFadingSegs(boss)
+            if c > bestCnt then
+              bestCnt = c
+              bestStep = step
+            end
+            if c >= 4 then
+              fadingCnt = c
+              hitStep = step
+              break
+            end
+          end
+          if hitStep == 0 then
+            simW, p, boss, simCam = createSimContext("KNIGHT")
+            forceReadyCombatState(boss, 35, -30, 1, 1)
+            p.x, p.y = -210, 120
+            stepSim(simW, p, boss, simCam, bestStep)
+            fadingCnt = countFadingSegs(boss)
+            hitStep = bestStep
+          end
+          local segs = boss.segments
+          local cx = (segs[1].x + segs[11].x) * 0.5
+          local cy = (segs[1].y + segs[11].y) * 0.5 - 6
+          local l1, l2 = formatTelemetry(boss, string.format("f%d roll=%d/16", hitStep, fadingCnt), "F1")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, cx, cy, isPortrait and 0.62 or 1.05, innerW, innerH,
+            { subTag = string.format("F1 U-TURN f%d (%d ESCAMAS)", hitStep, fadingCnt), showHero = false })
+          drawCellChrome(1, isPortrait and "1. F1 CASCATA" or "1. F1 CURVA EM U (ROLAGEM EM CASCATA)", l1, l2, nil)
+        end
+
+        -- Panel 2: Phase 1 progression strip t = 0.00 / 0.30 / 0.50 / 0.75
+        renderStripPanel(2, 1,
+          isPortrait and "2. F1 ROLL 0->.75" or "2. F1 PROGRESSAO (SIMETRIA DORSAL EM t=0.50)",
+          "t=0.00 | 0.30 | 0.50 | 0.75", "PASSO UNICO (SEM FANTASMA)")
+
+        -- Panel 3: Phase 2 SERPENT_RING live cascade (capture first tick with >= 4 rolling scales, up to 90f)
+        do
+          local ix, iy = cellOrigin(3)
+          local simW, p, boss, simCam = createSimContext("MAGE")
+          forceReadyCombatState(boss, -185, 0, 1, 2)
+          boss.hp = floor(boss.maxHp * 0.42); boss.ringCooldown = 0
+          p.x, p.y = 0, 0
+          apophis.startAttack(simW, p, boss, "SERPENT_RING", bossHazards, nil)
+          local fadingCnt = 0
+          local hitStep = 0
+          local bestCnt = -1
+          local bestStep = 1
+          for step = 1, 90 do
+            stepSim(simW, p, boss, simCam, 1)
+            local c = countFadingSegs(boss)
+            if c > bestCnt then
+              bestCnt = c
+              bestStep = step
+            end
+            if c >= 4 then
+              fadingCnt = c
+              hitStep = step
+              break
+            end
+          end
+          if hitStep == 0 then
+            simW, p, boss, simCam = createSimContext("MAGE")
+            forceReadyCombatState(boss, -185, 0, 1, 2)
+            boss.hp = floor(boss.maxHp * 0.42); boss.ringCooldown = 0
+            p.x, p.y = 0, 0
+            apophis.startAttack(simW, p, boss, "SERPENT_RING", bossHazards, nil)
+            stepSim(simW, p, boss, simCam, bestStep)
+            fadingCnt = countFadingSegs(boss)
+            hitStep = bestStep
+          end
+          local segs = boss.segments
+          local cx = (segs[1].x + segs[10].x) * 0.5
+          local cy = (segs[1].y + segs[10].y) * 0.5 - 6
+          local l1, l2 = formatTelemetry(boss, string.format("f%d roll=%d/16", hitStep, fadingCnt), "F2")
+          renderSimIntoCanvas(simW, p, boss, ix, iy, innerW, innerH, cx, cy, isPortrait and 0.56 or 0.92, innerW, innerH,
+            { subTag = string.format("RING f%d (%d ESCAMAS)", hitStep, fadingCnt), showHero = false })
+          drawCellChrome(3, isPortrait and "3. F2 RING ROLL" or "3. F2 SERPENT_RING (ESPINHA + ESCAMAS)", l1, l2, nil)
+        end
+
+        -- Panel 4: Phase 2 progression strip t = 0.00 / 0.30 / 0.50 / 0.75
+        renderStripPanel(4, 2,
+          isPortrait and "4. F2 ROLL 0->.75" or "4. F2 PROGRESSAO (OBSIDIANA + ESMERALDA)",
+          "t=0.00 | 0.30 | 0.50 | 0.75", "GEMAS + VEIA UNICA")
 
       else
         -- boss5_live_states_qa
