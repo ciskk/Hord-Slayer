@@ -10,12 +10,20 @@ local M = {}
 
 local sin = math.sin
 local cos = math.cos
+local sqrt = math.sqrt
+local atan2 = math.atan2
 local max = math.max
 local min = math.min
 local floor = math.floor
 local random = math.random
 local PI = math.pi
 local TAU = PI * 2
+
+local function clamp01(v)
+  if v < 0 then return 0 end
+  if v > 1 then return 1 end
+  return v
+end
 
 -- ============================================================================
 -- Pre-compiled gradient palettes & reusable descriptors (zero per-frame alloc)
@@ -51,7 +59,11 @@ local OPTS_WING  = { dim = false, veinGlow = 0 }
 local OPTS_CAPE  = { dim = false, capeOpen = 1.0, hideOrbitBats = false }
 local OPTS_ARMOR = { dim = false, heartGlow = 1.0, heartPulse = 0, trimGlow = 0 }
 local OPTS_HEAD  = { dim = false, headTilt = 0, eyeLit = 1.0, eyeFlare = 0, fangDrop = 0, rubyFlare = 0 }
-local OPTS_ARMS  = { dim = false, spread = nil, reach = nil, liftY = nil, clawGlow = 0 }
+local OPTS_ARMS  = {
+  dim = false, spread = nil, reach = nil, liftY = nil,
+  rightLiftY = 0, rightReachX = 0, clawGlow = 0,
+  reveal = 0, leftReveal = nil, rightReveal = nil,
+}
 
 local G_CROWN_SPIKE_NORMAL = makeLinDesc(vg.compileStops({
   { 0.0, "#141416" },
@@ -141,6 +153,17 @@ local G_GROUND_MIST_ENR = makeRadDesc(vg.compileStops({
   { 1.0, "rgba(0, 0, 0, 0)" },
 }))
 
+local G_HEART_RUBY_NORMAL = makeRadDesc(vg.compileStops({
+  { 0.0, "#ff7675" },
+  { 0.45, "#ff1744" },
+  { 1.0, "#6e081c" },
+}))
+local G_HEART_RUBY_ENR = makeRadDesc(vg.compileStops({
+  { 0.0, "#ffb8b8" },
+  { 0.4, "#ff0037" },
+  { 1.0, "#590212" },
+}))
+
 local CROWN_SPIKES = {
   { x = -11, w = 3.5, h = 8,  slant = -2 },
   { x = -6,  w = 4.0, h = 14, slant = -1 },
@@ -150,9 +173,8 @@ local CROWN_SPIKES = {
 }
 
 local JABOT_TIERS = {
-  { w = 16, h = 7,  yOff = 0, col = "#dcdde1", vulnCol = "#718093" },
-  { w = 12, h = 13, yOff = 4, col = "#f5f6fa", vulnCol = "#8395a7" },
-  { w = 8,  h = 18, yOff = 9, col = "#ffffff", vulnCol = "#95a5a6" },
+  { w = 13,  h = 5.5, yOff = 1,   col = "#cfd4dc", vulnCol = "#6c7a89" },
+  { w = 9.5, h = 7.5, yOff = 3.5, col = "#eef1f6", vulnCol = "#8395a7" },
 }
 
 -- ============================================================================
@@ -380,11 +402,20 @@ local function drawAristocraticJabot(bob, fc, isVuln, isEnraged, opts)
   vg.push()
   local dim = isVuln or (opts and opts.dim)
   local jY = -20 + bob
-  local sway = sin(fc * 0.12) * 1.5
-  local goldTrim = dim and "#634c02" or (isEnraged and "#ff4757" or "#f1c40f")
+  local sway = sin(fc * 0.12) * 1.1
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#e84158" or "#d4a928")
 
-  -- 1. Three ruffled silk tiers
-  for i = 1, 3 do
+  -- 0. Dark recessed collar / neck shadow separating pale chin from white silk jabot
+  vg.setFillColor("#0d0206")
+  vg.beginPath()
+  vg.moveTo(-9, -21 + bob)
+  vg.lineTo(9, -21 + bob)
+  vg.lineTo(0, -11 + bob)
+  vg.closePath()
+  vg.fill()
+
+  -- 1. Two compact ruffled silk tiers perched at collarbone (leaves Heart Reliquary fully visible)
+  for i = 1, #JABOT_TIERS do
     local t = JABOT_TIERS[i]
     local topY = jY + t.yOff
     local botY = jY + t.yOff + t.h
@@ -392,49 +423,120 @@ local function drawAristocraticJabot(bob, fc, isVuln, isEnraged, opts)
     vg.setFillColor(dim and t.vulnCol or t.col)
     vg.beginPath()
     vg.moveTo(-t.w * 0.5, topY)
-    vg.quadraticCurveTo(-t.w * 0.6 + sway * 0.4, (topY + botY) * 0.5, -t.w * 0.2 + sway, botY)
-    vg.lineTo(t.w * 0.2 + sway, botY)
-    vg.quadraticCurveTo(t.w * 0.6 + sway * 0.4, (topY + botY) * 0.5, t.w * 0.5, topY)
+    vg.quadraticCurveTo(-t.w * 0.56 + sway * 0.35, (topY + botY) * 0.5, -t.w * 0.20 + sway * 0.7, botY)
+    vg.lineTo(t.w * 0.20 + sway * 0.7, botY)
+    vg.quadraticCurveTo(t.w * 0.56 + sway * 0.35, (topY + botY) * 0.5, t.w * 0.5, topY)
     vg.closePath()
     vg.fill()
 
     -- Crisp lace outline on tier contour
-    vg.setStrokeColor("rgba(255, 255, 255, 0.6)")
-    vg.setLineWidth(0.8)
+    vg.setStrokeColor("rgba(255, 255, 255, 0.50)")
+    vg.setLineWidth(0.7)
     vg.stroke()
 
     -- Center fold shadow line
-    vg.setStrokeColor("rgba(47, 53, 66, 0.35)")
-    vg.setLineWidth(1.0)
+    vg.setStrokeColor("rgba(47, 53, 66, 0.38)")
+    vg.setLineWidth(0.9)
     vg.beginPath()
-    vg.moveTo(sway * 0.5, topY)
-    vg.lineTo(sway, botY)
+    vg.moveTo(sway * 0.35, topY)
+    vg.lineTo(sway * 0.7, botY)
     vg.stroke()
   end
 
-  -- 2. Twin curved gold chains
+  -- 2. Single delicate gold collar chain linking shoulder clasps
   vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(1.1)
+  vg.setLineWidth(1.0)
   vg.beginPath()
-  vg.moveTo(-7, jY + 4)
-  vg.quadraticCurveTo(0, jY + 12, 7, jY + 4)
-  vg.stroke()
-  vg.beginPath()
-  vg.moveTo(-9, jY + 6)
-  vg.quadraticCurveTo(0, jY + 16, 9, jY + 6)
+  vg.moveTo(-11, -18 + bob)
+  vg.quadraticCurveTo(0, -11.5 + bob, 11, -18 + bob)
   vg.stroke()
 
   -- 3. Oval cameo brooch with mini-skull motif
+  local bY = -15.5 + bob
   vg.setFillColor(goldTrim)
-  vg.fillEllipse(0, jY + 2, 4.2, 3.2, 0, 16)
+  vg.fillEllipse(0, bY, 3.6, 2.7, 0, 16)
   vg.setFillColor(isEnraged and "#ff0037" or "#800020")
-  vg.fillEllipse(0, jY + 2, 3.0, 2.2, 0, 14)
+  vg.fillEllipse(0, bY, 2.6, 1.9, 0, 14)
 
   vg.setFillColor("#f5f6fa")
-  vg.fillRect(-1, jY + 1, 2, 1.6)
-  vg.fillRect(-0.6, jY + 2.6, 1.2, 0.8)
+  vg.fillRect(-0.85, bY - 0.9, 1.7, 1.3)
+  vg.fillRect(-0.5, bY + 0.4, 1.0, 0.65)
 
   vg.pop()
+end
+
+-- Zero-GC tapered convex wing bone + subtle leading-edge highlight
+local function drawTaperedBone(x0, y0, x1, y1, w0, w1, fillCol, hiCol)
+  local dx, dy = x1 - x0, y1 - y0
+  local len = sqrt(dx * dx + dy * dy)
+  if len < 0.001 then return end
+  local nx, ny = -dy / len, dx / len
+  local h0, h1 = w0 * 0.5, w1 * 0.5
+  vg.setFillColor(fillCol)
+  vg.beginPath()
+  vg.moveTo(x0 + nx * h0, y0 + ny * h0)
+  vg.lineTo(x1 + nx * h1, y1 + ny * h1)
+  vg.lineTo(x1 - nx * h1, y1 - ny * h1)
+  vg.lineTo(x0 - nx * h0, y0 - ny * h0)
+  vg.closePath()
+  vg.fill()
+  if hiCol then
+    local off0 = h0 * 0.55
+    local off1 = h1 * 0.55
+    if ny > 0 then
+      off0 = -off0
+      off1 = -off1
+    end
+    vg.setStrokeColor(hiCol)
+    vg.setLineWidth(1.0)
+    vg.beginPath()
+    vg.moveTo(x0 + nx * off0, y0 + ny * off0)
+    vg.lineTo(x1 + nx * off1, y1 + ny * off1)
+    vg.stroke()
+  end
+end
+
+-- Zero-GC sharp curved bony talon replacing circular pin-tip dots (strictly convex base quad + tip triangle)
+local function drawWingClawTalon(bx, by, tx, ty, baseHalfW, len, baseCol, tipCol)
+  local dx, dy = tx - bx, ty - by
+  local d = sqrt(dx * dx + dy * dy)
+  if d < 0.001 then return end
+  local ux, uy = dx / d, dy / d
+  local nx, ny = -uy, ux
+  local midX = tx + ux * (len * 0.48) + nx * (baseHalfW * 0.16)
+  local midY = ty + uy * (len * 0.48) + ny * (baseHalfW * 0.16)
+  local tipX = tx + ux * len + nx * (baseHalfW * 0.58)
+  local tipY = ty + uy * len + ny * (baseHalfW * 0.58)
+  local b1x, b1y = tx - ux * 1.4 + nx * baseHalfW, ty - uy * 1.4 + ny * baseHalfW
+  local b2x, b2y = tx - ux * 1.4 - nx * baseHalfW, ty - uy * 1.4 - ny * baseHalfW
+  local m1x, m1y = midX + nx * (baseHalfW * 0.52), midY + ny * (baseHalfW * 0.52)
+  local m2x, m2y = midX - nx * (baseHalfW * 0.52), midY - ny * (baseHalfW * 0.52)
+
+  vg.setFillColor(baseCol)
+  vg.beginPath()
+  vg.moveTo(b1x, b1y)
+  vg.lineTo(m1x, m1y)
+  vg.lineTo(m2x, m2y)
+  vg.lineTo(b2x, b2y)
+  vg.closePath()
+  vg.fill()
+
+  vg.beginPath()
+  vg.moveTo(m1x, m1y)
+  vg.lineTo(tipX, tipY)
+  vg.lineTo(m2x, m2y)
+  vg.closePath()
+  vg.fill()
+
+  if tipCol then
+    vg.setStrokeColor(tipCol)
+    vg.setLineWidth(0.85)
+    vg.beginPath()
+    vg.moveTo(b2x, b2y)
+    vg.lineTo(m2x, m2y)
+    vg.lineTo(tipX, tipY)
+    vg.stroke()
+  end
 end
 
 local function drawSecondaryWings(_flap, span, fc)
@@ -481,34 +583,16 @@ local function drawSecondaryWings(_flap, span, fc)
     vg.quadraticCurveTo(elbowX + 10, elbowY + 45, tip3X, tip3Y)
     vg.stroke()
 
-    -- Bones
-    vg.setStrokeColor("#590a18")
-    vg.setLineWidth(3.0)
-    vg.beginPath()
-    vg.moveTo(rootX, rootY); vg.lineTo(elbowX, elbowY); vg.lineTo(tip1X, tip1Y)
-    vg.moveTo(elbowX, elbowY); vg.lineTo(tip2X, tip2Y)
-    vg.moveTo(elbowX, elbowY); vg.lineTo(tip3X, tip3Y)
-    vg.stroke()
+    -- Tapered bones + leading-edge rim highlight
+    drawTaperedBone(rootX, rootY, elbowX, elbowY, 3.8, 2.8, "#590a18", "#c0392b")
+    drawTaperedBone(elbowX, elbowY, tip1X, tip1Y, 2.8, 1.0, "#590a18", "#c0392b")
+    drawTaperedBone(elbowX, elbowY, tip2X, tip2Y, 2.3, 0.9, "#590a18", nil)
+    drawTaperedBone(elbowX, elbowY, tip3X, tip3Y, 2.0, 0.85, "#590a18", nil)
 
-    -- Bone rim highlight
-    vg.setStrokeColor("#c0392b")
-    vg.setLineWidth(1.2)
-    vg.beginPath()
-    vg.moveTo(rootX, rootY - 1)
-    vg.lineTo(elbowX, elbowY - 1)
-    vg.lineTo(tip1X + 2, tip1Y - 1)
-    vg.stroke()
-
-    -- Clawed digit tips (separate calls to avoid subpath chords)
-    local d1x, d1y, d2x, d2y, d3x, d3y = tip1X, tip1Y, tip2X, tip2Y, tip3X, tip3Y
-    vg.setFillColor("#ff4757")
-    vg.fillCircle(d1x, d1y, 2.2, 10)
-    vg.fillCircle(d2x, d2y, 2.2, 10)
-    vg.fillCircle(d3x, d3y, 2.2, 10)
-    vg.setFillColor("#ffffff")
-    vg.fillRect(d1x - 0.8, d1y - 0.8, 1.6, 1.6)
-    vg.fillRect(d2x - 0.8, d2y - 0.8, 1.6, 1.6)
-    vg.fillRect(d3x - 0.8, d3y - 0.8, 1.6, 1.6)
+    -- Sharp clawed digit talons
+    drawWingClawTalon(elbowX, elbowY, tip1X, tip1Y, 1.7, max(3.5, 6.0 * secSpan), "#ff4757", "#ffd6de")
+    drawWingClawTalon(elbowX, elbowY, tip2X, tip2Y, 1.55, max(3.2, 5.4 * secSpan), "#ff4757", "#ffd6de")
+    drawWingClawTalon(elbowX, elbowY, tip3X, tip3Y, 1.45, max(3.0, 5.0 * secSpan), "#ff4757", "#ffd6de")
 
     vg.pop()
   end
@@ -590,44 +674,52 @@ local function drawSingleWing(side, flap, span, isVuln, isEnraged, fc, opts)
   vg.stroke()
   vg.pop()
 
-  -- 4. Primary bone structure
-  vg.setStrokeColor(boneCol)
-  vg.setLineWidth(4.0)
-  vg.beginPath()
-  vg.moveTo(rootX, rootY); vg.lineTo(elbowX, elbowY); vg.lineTo(tip1X, tip1Y)
-  vg.moveTo(elbowX, elbowY); vg.lineTo(tip2X, tip2Y)
-  vg.moveTo(elbowX, elbowY); vg.lineTo(tip3X, tip3Y)
-  vg.moveTo(elbowX, elbowY); vg.lineTo(tip4X, tip4Y)
-  vg.stroke()
+  -- 4 & 5. Tapered bone structure with metallic/mineral rim highlight
+  drawTaperedBone(rootX, rootY, elbowX, elbowY, 5.4, 4.0, boneCol, boneHighlight)
+  drawTaperedBone(elbowX, elbowY, tip1X, tip1Y, 3.8, 1.2, boneCol, boneHighlight)
+  drawTaperedBone(elbowX, elbowY, tip2X, tip2Y, 3.2, 1.1, boneCol, nil)
+  drawTaperedBone(elbowX, elbowY, tip3X, tip3Y, 2.8, 1.0, boneCol, nil)
+  drawTaperedBone(elbowX, elbowY, tip4X, tip4Y, 2.4, 0.9, boneCol, nil)
 
-  -- 5. Metallic / mineral rim-light along top bone edge
-  vg.setStrokeColor(boneHighlight)
-  vg.setLineWidth(1.6)
+  -- Dark bone knuckle diamond at elbow joint
+  local kr = max(2.0, 3.2 * span)
+  vg.setFillColor(boneCol)
   vg.beginPath()
-  vg.moveTo(rootX, rootY - 1)
-  vg.lineTo(elbowX, elbowY - 1)
-  vg.lineTo(tip1X + 2 * span, tip1Y - 1)
-  vg.stroke()
-
-  -- 6. Elbow spur & 4 clawed digit tips with specular glint
-  local clawCol = isEnraged and "#ff4757" or (dim and "#7f8c8d" or "#f1c40f")
-  vg.setFillColor(clawCol)
-  vg.beginPath()
-  vg.moveTo(elbowX, elbowY - 3)
-  vg.lineTo(elbowX - 12 * span, elbowY - 14)
-  vg.lineTo(elbowX + 3 * span, elbowY + 2)
+  vg.moveTo(elbowX, elbowY - kr)
+  vg.lineTo(elbowX + kr, elbowY)
+  vg.lineTo(elbowX, elbowY + kr)
+  vg.lineTo(elbowX - kr, elbowY)
   vg.closePath()
   vg.fill()
+  vg.setStrokeColor(boneHighlight)
+  vg.setLineWidth(0.9)
+  vg.stroke()
 
-  vg.fillCircle(tip1X, tip1Y, 3.0, 12)
-  vg.fillCircle(tip2X, tip2Y, 3.0, 12)
-  vg.fillCircle(tip3X, tip3Y, 3.0, 12)
-  vg.fillCircle(tip4X, tip4Y, 3.0, 12)
-  vg.setFillColor("#ffffff")
-  vg.fillRect(tip1X - 1, tip1Y - 1, 2, 2)
-  vg.fillRect(tip2X - 1, tip2Y - 1, 2, 2)
-  vg.fillRect(tip3X - 1, tip3Y - 1, 2, 2)
-  vg.fillRect(tip4X - 1, tip4Y - 1, 2, 2)
+  -- 6. Sculpted elbow spur & 4 sharp bony digit talons with specular glint
+  local clawCol = isEnraged and "#e83b52" or (dim and "#636e72" or "#d4a928")
+  local clawHi = dim and "#9aa5b1" or (isEnraged and "#ffd6de" or "#fff3d1")
+
+  -- Elbow spur (dark bone core + bright outer claw edge)
+  vg.setFillColor(boneCol)
+  vg.beginPath()
+  vg.moveTo(elbowX - 1.5 * span, elbowY - 2.0)
+  vg.lineTo(elbowX - 13 * span, elbowY - 15)
+  vg.lineTo(elbowX + 2.8 * span, elbowY + 0.5)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(clawCol)
+  vg.setLineWidth(1.25)
+  vg.beginPath()
+  vg.moveTo(elbowX - 1.5 * span, elbowY - 2.0)
+  vg.lineTo(elbowX - 13 * span, elbowY - 15)
+  vg.lineTo(elbowX + 2.8 * span, elbowY + 0.5)
+  vg.stroke()
+
+  local talonLen = max(4.0, 7.5 * span)
+  drawWingClawTalon(elbowX, elbowY, tip1X, tip1Y, 2.2, talonLen, clawCol, clawHi)
+  drawWingClawTalon(elbowX, elbowY, tip2X, tip2Y, 2.0, talonLen * 0.92, clawCol, clawHi)
+  drawWingClawTalon(elbowX, elbowY, tip3X, tip3Y, 1.85, talonLen * 0.86, clawCol, clawHi)
+  drawWingClawTalon(elbowX, elbowY, tip4X, tip4Y, 1.7, talonLen * 0.80, clawCol, clawHi)
 
   vg.pop()
 end
@@ -642,106 +734,137 @@ local function drawFluidCape(bob, fc, isVuln, isEnraged, opts)
   local collarY = isPartial and (0.88 + 0.12 * capeOpen) or 1.0
   local waveMul = isPartial and (0.25 + 0.75 * capeOpen) or 1.0
 
-  local wave1 = sin(fc * 0.12) * 9 * waveMul
-  local wave2 = cos(fc * 0.15) * 8 * waveMul
-  local wave3 = sin(fc * 0.19) * 6 * waveMul
+  local wave1 = sin(fc * 0.12) * 8 * waveMul
+  local wave2 = cos(fc * 0.15) * 7 * waveMul
+  local wave3 = sin(fc * 0.19) * 5 * waveMul
 
   local capeOuter = dim and "#140206" or (isEnraged and "#3d040f" or "#140207")
   local capeInner = dim and "#380511" or (isEnraged and "#b80f2d" or "#72081d")
-  local goldTrim = dim and "#634c02" or (isEnraged and "#ff4757" or "#f1c40f")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#cfa222")
+  local goldBright = dim and "#7c6314" or (isEnraged and "#ff6b81" or "#f5d469")
+  local seamCol = dim and "#20050c" or (isEnraged and "#540819" or "#23050f")
 
-  -- 1. Dracula high gothic collar
-  local cTopY = -26 + (-68 + 26) * collarY + bob
-  local cMidY = -26 + (-42 + 26) * collarY + bob
-  local cBackY = -26 + (-40 + 26) * collarY + bob
-  local ciTopY = -26 + (-62 + 26) * collarY + bob
+  -- 1. Dracula high gothic collar (slightly lowered peak so crown breathes cleanly)
+  local cTopY = -26 + (-61 + 26) * collarY + bob
+  local cMidY = -26 + (-41 + 26) * collarY + bob
+  local cBackY = -26 + (-39 + 26) * collarY + bob
+  local ciTopY = -26 + (-56 + 26) * collarY + bob
   vg.setFillColor("#0a0104")
   vg.beginPath()
   vg.moveTo(-18 * collarX, -26 + bob)
-  vg.lineTo(-40 * collarX, cTopY)
-  vg.lineTo(-24 * collarX, cMidY)
+  vg.lineTo(-37 * collarX, cTopY)
+  vg.lineTo(-22 * collarX, cMidY)
   vg.lineTo(-12 * collarX, cBackY)
   vg.lineTo(12 * collarX, cBackY)
-  vg.lineTo(24 * collarX, cMidY)
-  vg.lineTo(40 * collarX, cTopY)
+  vg.lineTo(22 * collarX, cMidY)
+  vg.lineTo(37 * collarX, cTopY)
   vg.lineTo(18 * collarX, -26 + bob)
   vg.closePath()
   vg.fill()
   vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(2.4)
+  vg.setLineWidth(1.5)
   vg.stroke()
 
   -- Inner crimson collar lining
   vg.setFillColor(capeInner)
   vg.beginPath()
   vg.moveTo(-16 * collarX, -28 + bob)
-  vg.lineTo(-34 * collarX, ciTopY)
+  vg.lineTo(-32 * collarX, ciTopY)
   vg.lineTo(-10 * collarX, cMidY)
   vg.lineTo(10 * collarX, cMidY)
-  vg.lineTo(34 * collarX, ciTopY)
+  vg.lineTo(32 * collarX, ciTopY)
   vg.lineTo(16 * collarX, -28 + bob)
   vg.closePath()
   vg.fill()
+  vg.setStrokeColor("#0a0104")
+  vg.setLineWidth(1.0)
+  vg.stroke()
 
-  -- 2. Billowing inner crimson damask lining
+  -- 2. Billowing inner crimson damask lining (tailored silhouette)
   vg.setFillColor(capeInner)
   vg.beginPath()
-  vg.moveTo(-26 * sx, -18 + bob)
-  vg.bezierCurveTo((-52 + wave1) * sx, 24 + bob, (-38 + wave2) * sx, 64 + bob, (-14 + wave3) * sx, 74 + bob)
-  vg.lineTo((14 + wave3) * sx, 74 + bob)
-  vg.bezierCurveTo((38 + wave2) * sx, 64 + bob, (52 + wave1) * sx, 24 + bob, 26 * sx, -18 + bob)
+  vg.moveTo(-25 * sx, -18 + bob)
+  vg.bezierCurveTo((-43 + wave1) * sx, 24 + bob, (-33 + wave2) * sx, 62 + bob, (-15 + wave3) * sx, 74 + bob)
+  vg.lineTo((15 + wave3) * sx, 74 + bob)
+  vg.bezierCurveTo((33 + wave2) * sx, 62 + bob, (43 + wave1) * sx, 24 + bob, 25 * sx, -18 + bob)
   vg.closePath()
   vg.fill()
 
   -- Subtle damask arabesques
-  vg.setStrokeColor(isEnraged and "rgba(255, 71, 87, 0.25)" or "rgba(241, 196, 15, 0.2)")
+  vg.setStrokeColor(isEnraged and "rgba(255, 71, 87, 0.25)" or "rgba(241, 196, 15, 0.20)")
   vg.setLineWidth(1.0)
   vg.beginPath()
-  for d = -20, 20, 10 do
-    vg.moveTo((d + wave2 * 0.3) * sx, 15 + bob)
-    vg.lineTo((d * 0.7 + wave3 * 0.5) * sx, 55 + bob)
+  for d = -18, 18, 9 do
+    vg.moveTo((d + wave2 * 0.3) * sx, 16 + bob)
+    vg.lineTo((d * 0.7 + wave3 * 0.5) * sx, 56 + bob)
   end
   vg.stroke()
 
-  -- 3. Scalloped bat-wing obsidian outer cape + gold imperial trim
+  -- 3. Scalloped bat-wing obsidian outer cape (more tailored aristocratic drape)
   vg.setFillColor(capeOuter)
   vg.beginPath()
-  vg.moveTo(-28 * sx, -18 + bob)
-  vg.bezierCurveTo((-56 + wave1) * sx, 26 + bob, (-42 + wave2) * sx, 66 + bob, (-26 + wave1) * sx, 76 + bob)
+  vg.moveTo(-26 * sx, -18 + bob)
+  vg.bezierCurveTo((-46 + wave1) * sx, 26 + bob, (-37 + wave2) * sx, 64 + bob, (-25 + wave1) * sx, 75 + bob)
   vg.quadraticCurveTo((-15 + wave2) * sx, 68 + bob, (-6 + wave3) * sx, 78 + bob)
   vg.quadraticCurveTo(0, 70 + bob, (6 + wave3) * sx, 78 + bob)
-  vg.quadraticCurveTo((15 + wave2) * sx, 68 + bob, (26 + wave1) * sx, 76 + bob)
-  vg.bezierCurveTo((42 + wave2) * sx, 66 + bob, (56 + wave1) * sx, 26 + bob, 28 * sx, -18 + bob)
+  vg.quadraticCurveTo((15 + wave2) * sx, 68 + bob, (25 + wave1) * sx, 75 + bob)
+  vg.bezierCurveTo((37 + wave2) * sx, 64 + bob, (46 + wave1) * sx, 26 + bob, 26 * sx, -18 + bob)
   vg.closePath()
   vg.fill()
 
-  -- 4. Gold embroidered trim along outer edge (open top matching render.js)
+  -- Subtle 3D vertical drapery creases (breaks flat dark silhouette)
+  vg.push()
+  vg.mulAlpha(0.65)
+  vg.setStrokeColor(seamCol)
+  vg.setLineWidth(1.1)
+  vg.beginPath()
+  vg.moveTo(-18 * sx, -6 + bob)
+  vg.quadraticCurveTo((-28 + wave1 * 0.55) * sx, 30 + bob, (-21 + wave1 * 0.8) * sx, 69 + bob)
+  vg.moveTo(-9 * sx, 10 + bob)
+  vg.quadraticCurveTo((-13 + wave2 * 0.45) * sx, 40 + bob, (-8 + wave3 * 0.8) * sx, 72 + bob)
+  vg.moveTo(9 * sx, 10 + bob)
+  vg.quadraticCurveTo((13 + wave2 * 0.45) * sx, 40 + bob, (8 + wave3 * 0.8) * sx, 72 + bob)
+  vg.moveTo(18 * sx, -6 + bob)
+  vg.quadraticCurveTo((28 + wave1 * 0.55) * sx, 30 + bob, (21 + wave1 * 0.8) * sx, 69 + bob)
+  vg.stroke()
+  vg.pop()
+
+  -- 4. Refined gold embroidered trim along outer edge (open top + subtle bright thread)
   vg.setLineJoin("round")
   vg.setLineCap("round")
   vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(2.4)
+  vg.setLineWidth(1.65)
   vg.beginPath()
-  vg.moveTo(-28 * sx, -18 + bob)
-  vg.bezierCurveTo((-56 + wave1) * sx, 26 + bob, (-42 + wave2) * sx, 66 + bob, (-26 + wave1) * sx, 76 + bob)
+  vg.moveTo(-26 * sx, -18 + bob)
+  vg.bezierCurveTo((-46 + wave1) * sx, 26 + bob, (-37 + wave2) * sx, 64 + bob, (-25 + wave1) * sx, 75 + bob)
   vg.quadraticCurveTo((-15 + wave2) * sx, 68 + bob, (-6 + wave3) * sx, 78 + bob)
   vg.quadraticCurveTo(0, 70 + bob, (6 + wave3) * sx, 78 + bob)
-  vg.quadraticCurveTo((15 + wave2) * sx, 68 + bob, (26 + wave1) * sx, 76 + bob)
-  vg.bezierCurveTo((42 + wave2) * sx, 66 + bob, (56 + wave1) * sx, 26 + bob, 28 * sx, -18 + bob)
+  vg.quadraticCurveTo((15 + wave2) * sx, 68 + bob, (25 + wave1) * sx, 75 + bob)
+  vg.bezierCurveTo((37 + wave2) * sx, 64 + bob, (46 + wave1) * sx, 26 + bob, 26 * sx, -18 + bob)
   vg.stroke()
+
+  vg.push()
+  vg.mulAlpha(0.45)
+  vg.setStrokeColor(goldBright)
+  vg.setLineWidth(0.8)
+  vg.stroke()
+  vg.pop()
+
   vg.setLineJoin("miter")
   vg.setLineCap("butt")
 
-  -- 5. Three orbiting spectral bats shedding from the cape hem
+  -- 5. Three articulated orbiting bats shedding from the cape hem
   if not hideBats then
     local batTime = fc * 0.08
-    vg.setFillColor(isEnraged and "#ff4757" or "#080104")
+    local bBody = isEnraged and "#24030b" or "#090105"
+    local bRim = isEnraged and "rgba(255, 118, 117, 0.55)" or "rgba(255, 78, 96, 0.42)"
     for b = 0, 2 do
       local bOff = b * (TAU / 3)
-      local bFlap = sin(fc * 0.45 + b) * 4
-      local baseX = (b == 0 and -38) or (b == 1 and 38) or 0
-      local bx = baseX + cos(batTime + bOff) * 14
-      local by = 52 + bob + sin(batTime * 1.6 + bOff) * 16
-      drawBatShape(bx, by, 6, -4, 3, bFlap)
+      local bFlap = sin(fc * 0.45 + b) * 3.4
+      local baseX = (b == 0 and -36) or (b == 1 and 36) or 0
+      local bx = baseX + cos(batTime + bOff) * 13
+      local by = 52 + bob + sin(batTime * 1.6 + bOff) * 15
+      drawArticulatedBat(bx, by, 5.8, bFlap, sin(batTime + bOff) * 0.22, 0.92, bBody, "#ff1744", bRim)
     end
   end
 end
@@ -873,9 +996,12 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
   local heartGlow = (opts and opts.heartGlow ~= nil) and opts.heartGlow or (dim and 0 or 1)
   local heartPulse = (opts and opts.heartPulse) or 0
   local trimGlow = (opts and opts.trimGlow) or 0
-  local goldTrim = dim and "#634c02" or (isEnraged and "#ff4757" or "#f1c40f")
-  local darkGold = dim and "#3d2e01" or (isEnraged and "#c0392b" or "#b78b02")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#d9ae2b")
+  local goldBright = dim and "#7c6314" or (isEnraged and "#ff6b81" or "#f5d469")
+  local seamCol = dim and "#241908" or (isEnraged and "#6b0d1f" or "#6e5315")
+  local darkGold = dim and "#3d2e01" or (isEnraged and "#9e1c2e" or "#8c690d")
   local cuirassGrad = dim and G_CUIRASS_VULN or (isEnraged and G_CUIRASS_ENR or G_CUIRASS_NORMAL)
+  local heartY = 2 + bob
 
   -- 1. 2.5D volumetric obsidian cuirass
   vg.setFillGradient(setLin(cuirassGrad, 0, -28 + bob, 0, 28 + bob))
@@ -889,47 +1015,57 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
   vg.fill()
   vg.setFillGradient(nil)
 
+  -- Subtle base perimeter seam + selective V-edge imperial trim (no heavy yellow box wireframe)
+  vg.setStrokeColor(seamCol)
+  vg.setLineWidth(1.5)
+  vg.stroke()
+
   vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(2.4)
+  vg.setLineWidth(1.3)
+  vg.beginPath()
+  vg.moveTo(-25, -26 + bob)
+  vg.lineTo(-19, 18 + bob)
+  vg.lineTo(0, 29 + bob)
+  vg.lineTo(19, 18 + bob)
+  vg.lineTo(25, -26 + bob)
   vg.stroke()
 
   -- Anatomical inner bevel plate
   vg.setFillColor("rgba(10, 1, 4, 0.65)")
   vg.beginPath()
-  vg.moveTo(-16, -24 + bob)
-  vg.lineTo(0, -18 + bob)
-  vg.lineTo(16, -24 + bob)
+  vg.moveTo(-16, -22 + bob)
+  vg.lineTo(0, -14 + bob)
+  vg.lineTo(16, -22 + bob)
   vg.lineTo(13, 14 + bob)
   vg.lineTo(0, 24 + bob)
   vg.lineTo(-13, 14 + bob)
   vg.closePath()
   vg.fill()
 
-  -- 2. Boiling blood fissures (P2 Enraged)
+  -- 2. Boiling blood fissures radiating from uncovered Heart Reliquary (P2 Enraged)
   if isEnraged and not dim then
     vg.setStrokeColor("rgba(255, 0, 85, 0.85)")
     vg.setLineWidth(1.8)
     vg.beginPath()
-    vg.moveTo(0, -8 + bob); vg.lineTo(-14, -18 + bob); vg.lineTo(-20, -12 + bob)
-    vg.moveTo(0, -8 + bob); vg.lineTo(14, -18 + bob); vg.lineTo(20, -12 + bob)
-    vg.moveTo(0, -8 + bob); vg.lineTo(-6, 12 + bob)
-    vg.moveTo(0, -8 + bob); vg.lineTo(6, 12 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(-14, -14 + bob); vg.lineTo(-20, -10 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(14, -14 + bob); vg.lineTo(20, -10 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(-7, 15 + bob)
+    vg.moveTo(0, heartY); vg.lineTo(7, 15 + bob)
     vg.stroke()
 
     vg.setStrokeColor("#ffffff")
-    vg.setLineWidth(0.8)
+    vg.setLineWidth(0.75)
     vg.stroke()
   end
 
-  -- 3. Three-blade segmented gargoyle pauldrons + upper gold spike
+  -- 3. Three-blade segmented gargoyle pauldrons + upper forged spur (clean edge hierarchy)
+  local spurFill = dim and "#2b2109" or (isEnraged and "#5a0e1d" or "#3e2f0a")
   for s = -1, 1, 2 do
     vg.push()
     vg.scale(s, 1)
 
     -- Blade 1 (upper)
     vg.setFillColor(isEnraged and "#5a071a" or "#2e0817")
-    vg.setStrokeColor(goldTrim)
-    vg.setLineWidth(2.0)
     vg.beginPath()
     vg.moveTo(18, -32 + bob)
     vg.lineTo(46, -44 + bob)
@@ -937,21 +1073,52 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
     vg.lineTo(22, -18 + bob)
     vg.closePath()
     vg.fill()
+    vg.setStrokeColor("#0a0104")
+    vg.setLineWidth(1.2)
     vg.stroke()
+    vg.setStrokeColor(goldTrim)
+    vg.setLineWidth(1.35)
+    vg.beginPath()
+    vg.moveTo(18, -32 + bob)
+    vg.lineTo(46, -44 + bob)
+    vg.lineTo(42, -22 + bob)
+    vg.stroke()
+    vg.push()
+    vg.mulAlpha(0.65)
+    vg.setStrokeColor(goldBright)
+    vg.setLineWidth(0.85)
+    vg.beginPath()
+    vg.moveTo(20, -32.2 + bob)
+    vg.lineTo(45, -43.2 + bob)
+    vg.stroke()
+    vg.pop()
 
-    -- Upper extra spike
-    vg.setFillColor(goldTrim)
+    -- Upper extra spur (dark bronze/obsidian with sharp lit top edge)
+    vg.setFillColor(spurFill)
     vg.beginPath()
     vg.moveTo(40, -38 + bob)
     vg.lineTo(50, -48 + bob)
     vg.lineTo(44, -32 + bob)
     vg.closePath()
     vg.fill()
+    vg.setStrokeColor("#0a0104")
+    vg.setLineWidth(0.9)
+    vg.stroke()
+    vg.setStrokeColor(goldTrim)
+    vg.setLineWidth(1.15)
+    vg.beginPath()
+    vg.moveTo(40, -38 + bob)
+    vg.lineTo(50, -48 + bob)
+    vg.stroke()
+    vg.setStrokeColor(goldBright)
+    vg.setLineWidth(0.8)
+    vg.beginPath()
+    vg.moveTo(46, -44 + bob)
+    vg.lineTo(50, -48 + bob)
+    vg.stroke()
 
     -- Blade 2 (middle)
     vg.setFillColor(isEnraged and "#450614" or "#220612")
-    vg.setStrokeColor(goldTrim)
-    vg.setLineWidth(2.0)
     vg.beginPath()
     vg.moveTo(20, -20 + bob)
     vg.lineTo(44, -22 + bob)
@@ -959,12 +1126,19 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
     vg.lineTo(18, -8 + bob)
     vg.closePath()
     vg.fill()
+    vg.setStrokeColor("#0a0104")
+    vg.setLineWidth(1.2)
+    vg.stroke()
+    vg.setStrokeColor(goldTrim)
+    vg.setLineWidth(1.35)
+    vg.beginPath()
+    vg.moveTo(20, -20 + bob)
+    vg.lineTo(44, -22 + bob)
+    vg.lineTo(38, -8 + bob)
     vg.stroke()
 
     -- Blade 3 (lower articulation)
     vg.setFillColor(isEnraged and "#33040e" or "#17030c")
-    vg.setStrokeColor(goldTrim)
-    vg.setLineWidth(2.0)
     vg.beginPath()
     vg.moveTo(20, -8 + bob)
     vg.lineTo(38, -8 + bob)
@@ -972,34 +1146,45 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
     vg.lineTo(18, 4 + bob)
     vg.closePath()
     vg.fill()
+    vg.setStrokeColor("#0a0104")
+    vg.setLineWidth(1.2)
+    vg.stroke()
+    vg.setStrokeColor(goldTrim)
+    vg.setLineWidth(1.35)
+    vg.beginPath()
+    vg.moveTo(38, -8 + bob)
+    vg.lineTo(32, 4 + bob)
+    vg.lineTo(18, 4 + bob)
     vg.stroke()
 
     vg.pop()
   end
 
-  -- 4. Chest gold filigrees
+  -- 4. Chest gold filigrees framing the uncovered Heart Reliquary
   vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(1.6)
+  vg.setLineWidth(1.15)
   vg.beginPath()
-  vg.moveTo(-14, -18 + bob); vg.lineTo(0, -6 + bob); vg.lineTo(14, -18 + bob)
-  vg.moveTo(-10, -6 + bob); vg.lineTo(0, 8 + bob); vg.lineTo(10, -6 + bob)
+  vg.moveTo(-14, -14 + bob); vg.lineTo(0, -7 + bob); vg.lineTo(14, -14 + bob)
+  vg.moveTo(-15, -4 + bob);  vg.lineTo(-10, 8 + bob)
+  vg.moveTo(15, -4 + bob);   vg.lineTo(10, 8 + bob)
   vg.stroke()
 
   if trimGlow > 0.02 then
     vg.setStrokeColor(1, 216 / 255, 107 / 255, min(1, trimGlow * 0.72))
-    vg.setLineWidth(1.4)
+    vg.setLineWidth(1.3)
     vg.beginPath()
-    vg.moveTo(-14, -18 + bob); vg.lineTo(0, -6 + bob); vg.lineTo(14, -18 + bob)
-    vg.moveTo(-10, -6 + bob); vg.lineTo(0, 8 + bob); vg.lineTo(10, -6 + bob)
+    vg.moveTo(-14, -14 + bob); vg.lineTo(0, -7 + bob); vg.lineTo(14, -14 + bob)
+    vg.moveTo(-15, -4 + bob);  vg.lineTo(-10, 8 + bob)
+    vg.moveTo(15, -4 + bob);   vg.lineTo(10, 8 + bob)
     vg.stroke()
   end
 
-  -- 5. Gyroscopic Heart Reliquary (double Lub-Dub beat)
+  -- 5. Gyroscopic Heart Reliquary (fully visible at chest center, double Lub-Dub beat)
   local tHeart = (fc * (isEnraged and 0.24 or 0.13)) % TAU
   local s1 = sin(tHeart)
   local s2 = sin(tHeart + 0.35)
-  local beat = (s1 * s1 * s1 * s1 * s1 * s1 * s1 * s1) * 2.5 + (s2 * s2 * s2 * s2 * s2 * s2 * s2 * s2) * 1.6
-  local gemR = 5.2 + (dim and 0 or beat) + heartPulse
+  local beat = (s1 * s1 * s1 * s1 * s1 * s1 * s1 * s1) * 2.2 + (s2 * s2 * s2 * s2 * s2 * s2 * s2 * s2) * 1.4
+  local gemR = 5.0 + (dim and 0 or beat) + heartPulse
 
   if heartGlow > 0.05 then
     local fadeHeart = heartGlow < 0.999
@@ -1007,58 +1192,111 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
       vg.push()
       vg.mulAlpha(min(1, heartGlow))
     end
-    vg.setFillGradient(setRad(isEnraged and G_RUBY_GLOW_ENR or G_RUBY_GLOW_NORMAL, 0, -8 + bob, 2, 0, -8 + bob, gemR * 2.5))
-    vg.fillCircle(0, -8 + bob, gemR * 2.5, 18)
+    vg.setFillGradient(setRad(isEnraged and G_RUBY_GLOW_ENR or G_RUBY_GLOW_NORMAL, 0, heartY, 2, 0, heartY, gemR * 2.5))
+    vg.fillCircle(0, heartY, gemR * 2.5, 18)
     vg.setFillGradient(nil)
     if fadeHeart then
       vg.pop()
     end
   end
 
-  -- Rotating gyroscopic ring + 4 cardinal rivets
+  -- Rotating gyroscopic ring + 4 cardinal diamond rivets
   vg.push()
-  vg.translate(0, -8 + bob)
+  vg.translate(0, heartY)
   vg.rotate(fc * 0.04)
   vg.setStrokeColor(goldTrim)
-  vg.setLineWidth(1.2)
-  vg.strokeCircle(0, 0, gemR + 3.5, 22)
-  vg.setFillColor(goldTrim)
-  local rr = gemR + 3.5
+  vg.setLineWidth(1.1)
+  vg.strokeCircle(0, 0, gemR + 3.2, 22)
+  vg.setFillColor(goldBright)
+  local rr = gemR + 3.2
+  local dr = 1.45
   for q = 0, 3 do
     local qAng = q * PI * 0.5
-    vg.fillRect(cos(qAng) * rr - 1, sin(qAng) * rr - 1, 2, 2)
+    local rx, ry = cos(qAng) * rr, sin(qAng) * rr
+    vg.beginPath()
+    vg.moveTo(rx, ry - dr)
+    vg.lineTo(rx + dr, ry)
+    vg.lineTo(rx, ry + dr)
+    vg.lineTo(rx - dr, ry)
+    vg.closePath()
+    vg.fill()
   end
   vg.pop()
 
-  -- Bezel, faceted ruby & specular dot
+  -- Bezel & faceted ruby gem
   vg.setFillColor(darkGold)
-  vg.fillCircle(0, -8 + bob, gemR + 1.8, 16)
+  vg.fillCircle(0, heartY, gemR + 1.6, 16)
   if heartGlow > 0.05 then
-    vg.setFillColor(isEnraged and "#ff0037" or "#ff1744")
-    vg.fillCircle(0, -8 + bob, gemR, 16)
-    vg.setStrokeColor(1, 1, 1, min(1, heartGlow))
-    vg.setLineWidth(1.2)
-    vg.strokeCircle(0, -8 + bob, gemR, 16)
-    vg.setFillColor(1, 1, 1, min(1, heartGlow))
-    vg.fillRect(-1.5, -10 + bob, 2, 2)
+    vg.setFillGradient(setRad(isEnraged and G_HEART_RUBY_ENR or G_HEART_RUBY_NORMAL, -gemR * 0.25, heartY - gemR * 0.25, 0.5, 0, heartY, gemR))
+    vg.fillCircle(0, heartY, gemR, 16)
+    vg.setFillGradient(nil)
+    vg.setStrokeColor(1, 240 / 255, 244 / 255, min(1, heartGlow * 0.85))
+    vg.setLineWidth(1.0)
+    vg.strokeCircle(0, heartY, gemR, 16)
+    -- Upper faceted crown glint
+    vg.setFillColor(1, 214 / 255, 222 / 255, min(1, heartGlow * 0.65))
+    vg.beginPath()
+    vg.moveTo(0, heartY - gemR * 0.72)
+    vg.lineTo(gemR * 0.52, heartY - gemR * 0.14)
+    vg.lineTo(0, heartY + gemR * 0.18)
+    vg.lineTo(-gemR * 0.52, heartY - gemR * 0.14)
+    vg.closePath()
+    vg.fill()
+    vg.setFillColor(1, 1, 1, min(1, heartGlow * 0.95))
+    vg.beginPath()
+    vg.moveTo(-gemR * 0.18, heartY - gemR * 0.54)
+    vg.lineTo(gemR * 0.08, heartY - gemR * 0.28)
+    vg.lineTo(-gemR * 0.18, heartY - gemR * 0.02)
+    vg.lineTo(-gemR * 0.44, heartY - gemR * 0.28)
+    vg.closePath()
+    vg.fill()
   else
     vg.setFillColor("#4a0815")
-    vg.fillCircle(0, -8 + bob, gemR, 16)
-    vg.setStrokeColor("#ffffff")
-    vg.setLineWidth(1.2)
-    vg.strokeCircle(0, -8 + bob, gemR, 16)
-    vg.setFillColor("#ffffff")
-    vg.fillRect(-1.5, -10 + bob, 2, 2)
+    vg.fillCircle(0, heartY, gemR, 16)
+    vg.setStrokeColor("rgba(255, 255, 255, 0.55)")
+    vg.setLineWidth(1.0)
+    vg.strokeCircle(0, heartY, gemR, 16)
+    vg.setFillColor("rgba(255, 214, 222, 0.45)")
+    vg.beginPath()
+    vg.moveTo(0, heartY - gemR * 0.65)
+    vg.lineTo(gemR * 0.44, heartY - gemR * 0.15)
+    vg.lineTo(0, heartY + gemR * 0.15)
+    vg.lineTo(-gemR * 0.44, heartY - gemR * 0.15)
+    vg.closePath()
+    vg.fill()
   end
 
-  -- 6. Noble belt & runic buckle
+  -- 6. Noble belt & chamfered gothic buckle with tiny central ruby
   vg.setFillColor("#0b0205")
-  vg.fillRect(-16, 14 + bob, 32, 6)
+  vg.fillRect(-16, 15 + bob, 32, 5.5)
+  local bkY = 17.75 + bob
   vg.setFillColor(goldTrim)
-  vg.fillRect(-7, 13 + bob, 14, 8)
+  vg.beginPath()
+  vg.moveTo(-5.5, bkY - 3.6)
+  vg.lineTo(5.5, bkY - 3.6)
+  vg.lineTo(7.4, bkY)
+  vg.lineTo(5.5, bkY + 3.6)
+  vg.lineTo(-5.5, bkY + 3.6)
+  vg.lineTo(-7.4, bkY)
+  vg.closePath()
+  vg.fill()
   vg.setStrokeColor("#0a0104")
-  vg.setLineWidth(1.0)
-  vg.strokeRect(-5, 15 + bob, 10, 4)
+  vg.setLineWidth(0.95)
+  vg.stroke()
+
+  vg.setFillColor("#140308")
+  vg.beginPath()
+  vg.moveTo(-3.6, bkY - 2.0)
+  vg.lineTo(3.6, bkY - 2.0)
+  vg.lineTo(4.8, bkY)
+  vg.lineTo(3.6, bkY + 2.0)
+  vg.lineTo(-3.6, bkY + 2.0)
+  vg.lineTo(-4.8, bkY)
+  vg.closePath()
+  vg.fill()
+
+  vg.setFillColor(dim and "#4a0815" or (isEnraged and "#ff0037" or "#ff1744"))
+  vg.fillCircle(0, bkY, 1.5, 8)
 end
 
 local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
@@ -1203,98 +1441,226 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
   end
 end
 
-local function drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneling, e, opts)
-  local dim = isVuln or (opts and opts.dim)
-  local armCol = dim and "#140308" or (isEnraged and "#380512" or "#220815")
-  local clawCol = dim and "#7f1d1d" or (isEnraged and "#f1c40f" or "#ff4757")
-  local accentCol = dim and "#634c02" or (isEnraged and "#ff4757" or "#f1c40f")
+-- Zero-GC emerging aristocratic hand with velvet sleeve, gothic cuff, pale palm, thumb & 4 curved tapered claws
+local function drawEmergingAristocraticArm(side, rev, reach, liftY, dim, isEnraged, isCasting, clawGlow, fc, bob)
+  if rev <= 0.01 then return end
+  local sleeveCol = dim and "#120307" or (isEnraged and "#3a0613" or "#1f040c")
+  local cuffCol = dim and "#140409" or (isEnraged and "#28050f" or "#16050b")
+  local goldTrim = dim and "#5a4608" or (isEnraged and "#e83b52" or "#d4a928")
+  local palmCol = dim and "#6d7684" or "#dce2ea"
+  local palmShade = "rgba(35, 25, 42, 0.35)"
+  local palmLine = "#2a1d28"
+  local fingerBaseCol = dim and "#7b8492" or "#e6ebf2"
+  local clawTipCol = dim and "#7f1d1d" or (isEnraged and "#ff5c72" or "#ff244e")
 
-  local spread = (opts and opts.spread ~= nil) and opts.spread or (e and (e.armSpread or 0) or 0)
-  local isCasting = isWindup and e and (e.currentSkill == "SWARM" or e.currentSkill == "PINCER_SHOT" or e.currentSkill == "CRIMSON_CAGE")
-  local reach = (opts and opts.reach ~= nil) and opts.reach or (((isWindup or isChanneling) and 15 or 0) + spread * 12)
-  local liftY = (opts and opts.liftY ~= nil) and opts.liftY or (isCasting and (-22 - sin(fc * 0.25) * 4) or (spread * -8))
-  local rLiftOff = (opts and opts.rightLiftY) or 0
-  local rReachOff = (opts and opts.rightReachX) or 0
-  local clawGlow = (opts and opts.clawGlow ~= nil) and opts.clawGlow or (isWindup and 1.0 or 0)
-  local armDrop = isVuln and 14 or 0
+  local slitX = 24
+  local slitY = -4 + bob + liftY * 0.25
+  local ext = (12 + reach * 0.65) * rev
+  local wristX = slitX + ext
+  local wristY = 3 + bob + liftY * 0.78
+  local dx, dy = wristX - slitX, wristY - slitY
+  local len = sqrt(dx * dx + dy * dy)
+  local ux, uy = 1, 0
+  if len > 0.001 then
+    ux, uy = dx / len, dy / len
+  end
+  local nx, ny = -uy, ux
+  local handAng = atan2(uy, ux)
 
-  -- 1. Left defensive / casting arm + elbow guard
-  local lElbowX = -32 - reach * 0.65
-  local lElbowY = -2 + bob + armDrop + liftY * 0.6
-  local lHandX = -40 - reach * 0.72
-  local lHandY = 8 + bob + armDrop + liftY
-  vg.setStrokeColor(dim and "#14030a" or (isEnraged and "#28030b" or "#14030a"))
-  vg.setLineWidth(4.0)
+  vg.push()
+  vg.scale(side, 1)
+  if rev < 0.999 then
+    vg.mulAlpha(min(1, rev * 1.35))
+  end
+
+  -- 1. Dark slit shadow tucked against cape edge
+  vg.setStrokeColor(0, 0, 0, 0.52)
+  vg.setLineWidth(2.6)
   vg.beginPath()
-  vg.moveTo(-18, -16 + bob)
-  vg.lineTo(lElbowX, lElbowY)
-  vg.lineTo(lHandX, lHandY)
+  vg.moveTo(slitX - 1, slitY - 6.5)
+  vg.lineTo(slitX - 1, slitY + 6.5)
   vg.stroke()
 
-  vg.setFillColor(accentCol)
-  vg.fillCircle(lElbowX, lElbowY, 2.5, 10)
-
-  -- 2. Right dueling / casting arm + pointed couter
-  local rElbowX = 36 + reach + rReachOff * 0.65
-  local rElbowY = -2 + bob + armDrop + liftY * 0.65 + rLiftOff * 0.6
-  local rHandX = 46 + reach + rReachOff
-  local rHandY = 8 + bob + armDrop + liftY + rLiftOff
-  vg.setStrokeColor(armCol)
-  vg.setLineWidth(5.0)
+  -- 2. Velvet aristocratic forearm sleeve tapering 10 -> 6.2 px
+  vg.setFillColor(sleeveCol)
   vg.beginPath()
-  vg.moveTo(18, -16 + bob)
-  vg.lineTo(rElbowX, rElbowY)
-  vg.lineTo(rHandX, rHandY)
+  vg.moveTo(slitX + nx * 5.0, slitY + ny * 5.0)
+  vg.lineTo(wristX + nx * 3.1, wristY + ny * 3.1)
+  vg.lineTo(wristX - nx * 3.1, wristY - ny * 3.1)
+  vg.lineTo(slitX - nx * 5.0, slitY - ny * 5.0)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor("#0a0104")
+  vg.setLineWidth(0.95)
   vg.stroke()
 
-  vg.setFillColor(accentCol)
+  -- Transform into hand frame oriented along forearm (+X outward toward fingertips)
+  vg.push()
+  vg.translate(wristX, wristY)
+  vg.rotate(handAng)
+
+  -- 3. Ornate gothic cuff / vambrace with rear elbow point
+  vg.setFillColor(cuffCol)
   vg.beginPath()
-  vg.moveTo(rElbowX, rElbowY - 3)
-  vg.lineTo(rElbowX + 6, rElbowY)
-  vg.lineTo(rElbowX, rElbowY + 3)
+  vg.moveTo(-8.5, 0)
+  vg.lineTo(-2.5, -4.6)
+  vg.lineTo(3.2, -4.0)
+  vg.lineTo(3.2, 4.0)
+  vg.lineTo(-2.5, 4.6)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(goldTrim)
+  vg.setLineWidth(1.25)
+  vg.stroke()
+
+  -- 4. Pale aristocratic palm (convex pentagon for unmistakable silhouette contrast)
+  vg.setFillColor(palmCol)
+  vg.beginPath()
+  vg.moveTo(2.8, -3.5)
+  vg.lineTo(9.2, -4.3)
+  vg.lineTo(11.6, 0.0)
+  vg.lineTo(8.8, 4.5)
+  vg.lineTo(2.8, 3.6)
+  vg.closePath()
+  vg.fill()
+  vg.setFillColor(palmShade)
+  vg.beginPath()
+  vg.moveTo(2.8, 1.0)
+  vg.lineTo(11.6, 0.0)
+  vg.lineTo(8.8, 4.5)
+  vg.lineTo(2.8, 3.6)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(palmLine)
+  vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(2.8, -3.5)
+  vg.lineTo(9.2, -4.3)
+  vg.lineTo(11.6, 0.0)
+  vg.lineTo(8.8, 4.5)
+  vg.lineTo(2.8, 3.6)
+  vg.closePath()
+  vg.stroke()
+
+  -- 5. Distinct opposing thumb (immediately reads as a hand, never thorns/fork)
+  vg.setFillColor(fingerBaseCol)
+  vg.beginPath()
+  vg.moveTo(4.2, 3.0)
+  vg.lineTo(8.2, 6.2)
+  vg.lineTo(5.6, 7.6)
+  vg.lineTo(2.8, 4.2)
+  vg.closePath()
+  vg.fill()
+  vg.setFillColor(clawTipCol)
+  vg.beginPath()
+  vg.moveTo(8.2, 6.2)
+  vg.lineTo(11.2, 8.6)
+  vg.lineTo(6.6, 7.4)
   vg.closePath()
   vg.fill()
 
-  -- Glowing crimson wrist casting rings on spell windup
-  if isCasting then
-    local ringR = 7 + sin(fc * 0.35) * 2
-    vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.88)
-    vg.setLineWidth(1.6)
-    vg.strokeCircle(lHandX, lHandY, ringR, 14)
-    vg.strokeCircle(rHandX, rHandY, ringR, 14)
+  -- 6. Four fanned curved vampiric fingers with tapered crimson claws
+  for fi = 1, 4 do
+    local baseY, fAng, fLen, cLen
+    if fi == 1 then
+      baseY, fAng, fLen, cLen = -3.4, -0.42, 6.4, 5.4
+    elseif fi == 2 then
+      baseY, fAng, fLen, cLen = -1.2, -0.15, 7.6, 6.2
+    elseif fi == 3 then
+      baseY, fAng, fLen, cLen = 1.2, 0.12, 7.2, 5.8
+    else
+      baseY, fAng, fLen, cLen = 3.2, 0.38, 5.8, 4.8
+    end
+    local bx, by = 9.0, baseY
+    local ca, sa = cos(fAng), sin(fAng)
+    local nxF, nyF = -sa, ca
+    local kx, ky = bx + ca * fLen, by + sa * fLen
+    -- Slight inward hook at claw tip
+    local tAng = fAng + 0.18
+    local tx, ty = kx + cos(tAng) * cLen, ky + sin(tAng) * cLen
+
+    -- Pale phalanx segment
+    vg.setFillColor(fingerBaseCol)
+    vg.beginPath()
+    vg.moveTo(bx + nxF * 1.15, by + nyF * 1.15)
+    vg.lineTo(kx + nxF * 0.80, ky + nyF * 0.80)
+    vg.lineTo(kx - nxF * 0.80, ky - nyF * 0.80)
+    vg.lineTo(bx - nxF * 1.15, by - nyF * 1.15)
+    vg.closePath()
+    vg.fill()
+
+    -- Tapered crimson claw tip
+    vg.setFillColor(clawTipCol)
+    vg.beginPath()
+    vg.moveTo(kx + nxF * 0.82, ky + nyF * 0.82)
+    vg.lineTo(tx, ty)
+    vg.lineTo(kx - nxF * 0.82, ky - nyF * 0.82)
+    vg.closePath()
+    vg.fill()
   end
 
-  -- 3. Four elongated crystal blood claws + white tips
-  local cX = rHandX
-  local cY = rHandY
-  vg.setStrokeColor(clawCol)
-  vg.setLineWidth(2.6)
-  vg.beginPath()
-  vg.moveTo(cX - 1, cY - 5);   vg.lineTo(cX + 14, cY - 9)
-  vg.moveTo(cX, cY - 1.5);     vg.lineTo(cX + 18, cY - 2)
-  vg.moveTo(cX, cY + 2);       vg.lineTo(cX + 17, cY + 3)
-  vg.moveTo(cX - 1, cY + 5.5); vg.lineTo(cX + 14, cY + 9)
-  vg.stroke()
+  -- 7. Casting runic wrist arcs anchored on the hand
+  if isCasting then
+    local ringR = 6.5 + sin(fc * 0.35) * 1.5
+    local spin = fc * 0.09
+    vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.86)
+    vg.setLineWidth(1.3)
+    vg.beginPath()
+    vg.arc(3.0, 0, ringR, spin, spin + 1.85, false, 10)
+    vg.stroke()
+    vg.beginPath()
+    vg.arc(3.0, 0, ringR, spin + PI, spin + PI + 1.85, false, 10)
+    vg.stroke()
+  end
 
-  vg.setFillColor("#ffffff")
-  vg.fillRect(cX + 13, cY - 9.5, 2, 2)
-  vg.fillRect(cX + 17, cY - 2.5, 2, 2)
-  vg.fillRect(cX + 16, cY + 2.5, 2, 2)
-  vg.fillRect(cX + 13, cY + 8.5, 2, 2)
-
-  -- Charging blood orb on windup
+  -- 8. Charging blood orb centered cleanly in the palm
   if clawGlow > 0.02 then
     local cgA = min(1, clawGlow)
     local orbScale = (cgA < 0.999 or clawGlow > 1.001) and (0.45 + 0.55 * min(1.3, clawGlow)) or 1.0
-    local orbPulse = (sin(fc * 0.3) + 1) * 2.5
+    local orbPulse = (sin(fc * 0.3) + 1) * 1.8
     if isEnraged then
-      vg.setFillColor(1, 71 / 255, 87 / 255, 0.85 * cgA)
+      vg.setFillColor(1, 71 / 255, 87 / 255, 0.80 * cgA)
     else
-      vg.setFillColor(231 / 255, 76 / 255, 60 / 255, 0.75 * cgA)
+      vg.setFillColor(231 / 255, 76 / 255, 60 / 255, 0.72 * cgA)
     end
-    vg.fillCircle(cX + 16, cY, (6 + orbPulse) * orbScale, 16)
-    vg.setFillColor(1, 1, 1, cgA)
-    vg.fillCircle(cX + 16, cY, 2.8 * orbScale, 10)
+    vg.fillCircle(8.0, 0, (4.8 + orbPulse) * orbScale, 14)
+    vg.setFillColor(1, 1, 1, cgA * 0.95)
+    vg.fillCircle(8.0, 0, 2.2 * orbScale, 10)
+  end
+
+  vg.pop()
+  vg.pop()
+end
+
+local function drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneling, e, opts)
+  local leftRev, rightRev = 0.0, 0.0
+  if opts and (opts.reveal ~= nil or opts.leftReveal ~= nil or opts.rightReveal ~= nil) then
+    local baseRev = clamp01(opts.reveal or 0)
+    leftRev = (opts.leftReveal ~= nil) and clamp01(opts.leftReveal) or baseRev
+    rightRev = (opts.rightReveal ~= nil) and clamp01(opts.rightReveal) or baseRev
+  elseif e == nil then
+    leftRev, rightRev = 1.0, 1.0
+  else
+    local active = isWindup or isChanneling or e.isCleaving
+    leftRev = (active and e.currentSkill ~= "CLEAVE" and not e.isCleaving) and 1.0 or 0.0
+    rightRev = active and 1.0 or 0.0
+  end
+  if leftRev <= 0.01 and rightRev <= 0.01 then return end
+
+  local dim = isVuln or (opts and opts.dim)
+  local spread = (opts and opts.spread ~= nil) and opts.spread or (e and (e.armSpread or 0) or 0)
+  local isCasting = isWindup and e and (e.currentSkill == "SWARM" or e.currentSkill == "PINCER_SHOT" or e.currentSkill == "CRIMSON_CAGE" or e.currentSkill == "BLOOD_BURST")
+  local reach = (opts and opts.reach ~= nil) and opts.reach or (((isWindup or isChanneling) and 15 or 0) + spread * 12)
+  local liftY = (opts and opts.liftY ~= nil) and opts.liftY or (isCasting and (-20 - sin(fc * 0.25) * 4) or (spread * -8))
+  local rLiftOff = (opts and opts.rightLiftY) or 0
+  local rReachOff = (opts and opts.rightReachX) or 0
+  local clawGlow = (opts and opts.clawGlow ~= nil) and opts.clawGlow or (isWindup and 1.0 or 0)
+
+  if leftRev > 0.01 then
+    drawEmergingAristocraticArm(-1, leftRev, reach * 0.90, liftY, dim, isEnraged, isCasting, clawGlow, fc, bob)
+  end
+  if rightRev > 0.01 then
+    drawEmergingAristocraticArm(1, rightRev, reach + rReachOff, liftY + rLiftOff, dim, isEnraged, isCasting, clawGlow, fc, bob)
   end
 end
 
@@ -1581,14 +1947,16 @@ function M.draw(e, frameCount, world)
 
   -- Transition body choreography variables (zero-pop continuity)
   local capeOpen = 1.0
-  local wingOpts, capeOpts, armorOpts, headOpts, armsOpts = nil, nil, nil, nil, nil
+  local wingOpts, capeOpts, armorOpts, headOpts = nil, nil, nil, nil
   local reform, snap = 1.0, 0.0
+  OPTS_ARMS.dim = false; OPTS_ARMS.spread = nil; OPTS_ARMS.reach = nil; OPTS_ARMS.liftY = nil
+  OPTS_ARMS.rightLiftY = 0; OPTS_ARMS.rightReachX = 0; OPTS_ARMS.clawGlow = 0
+  OPTS_ARMS.reveal = 0; OPTS_ARMS.leftReveal = 0; OPTS_ARMS.rightReveal = 0
   if useMistOpts then
     OPTS_WING.dim = false; OPTS_WING.veinGlow = 0
     OPTS_CAPE.dim = false; OPTS_CAPE.capeOpen = 1.0; OPTS_CAPE.hideOrbitBats = false
     OPTS_ARMOR.dim = false; OPTS_ARMOR.heartGlow = 1.0; OPTS_ARMOR.heartPulse = 0; OPTS_ARMOR.trimGlow = 0
     OPTS_HEAD.dim = false; OPTS_HEAD.headTilt = 0; OPTS_HEAD.eyeLit = 1.0; OPTS_HEAD.eyeFlare = 0; OPTS_HEAD.fangDrop = 0; OPTS_HEAD.rubyFlare = 0
-    OPTS_ARMS.dim = false; OPTS_ARMS.spread = nil; OPTS_ARMS.reach = nil; OPTS_ARMS.liftY = nil; OPTS_ARMS.clawGlow = 0
 
     if isMistWindup then
       capeOpen = 1 - 0.78 * wp
@@ -1644,11 +2012,23 @@ function M.draw(e, frameCount, world)
       OPTS_ARMS.reach = -6 * (1 - snap) + 14 * snap
       OPTS_ARMS.liftY = 4 * (1 - snap) - 10 * snap
       OPTS_ARMS.clawGlow = 0
+      OPTS_ARMS.reveal = snap
+      OPTS_ARMS.leftReveal = snap
+      OPTS_ARMS.rightReveal = snap
       vg.scale(0.86 + 0.14 * reform, 0.92 + 0.08 * reform)
       vg.mulAlpha(0.48 + 0.52 * reform)
     end
-    wingOpts, capeOpts, armorOpts, headOpts, armsOpts = OPTS_WING, OPTS_CAPE, OPTS_ARMOR, OPTS_HEAD, OPTS_ARMS
+    wingOpts, capeOpts, armorOpts, headOpts = OPTS_WING, OPTS_CAPE, OPTS_ARMOR, OPTS_HEAD
+  elseif (isWindup and e.currentSkill == "CLEAVE") or e.isCleaving then
+    OPTS_ARMS.leftReveal = 0.0
+    OPTS_ARMS.rightReveal = 1.0
+    OPTS_ARMS.clawGlow = (isWindup and e.currentSkill == "CLEAVE") and 0.65 or 0.0
+  elseif isChanneling or (isWindup and (e.currentSkill == "SWARM" or e.currentSkill == "PINCER_SHOT" or e.currentSkill == "CRIMSON_CAGE" or e.currentSkill == "BLOOD_BURST")) then
+    OPTS_ARMS.leftReveal = 1.0
+    OPTS_ARMS.rightReveal = 1.0
+    OPTS_ARMS.clawGlow = isWindup and 1.0 or 0.35
   end
+  local armsOpts = OPTS_ARMS
 
   -- 1. Ground miasma / contact shadow or Vulnerability Glyph
   if isVuln then
@@ -1766,10 +2146,10 @@ function M.draw(e, frameCount, world)
     vg.strokeCircle(0, -10 + bob, 52 + repPulse, 28)
   end
 
-  -- CHANNELING_SPIRAL rotating chest runic sigil
+  -- CHANNELING_SPIRAL rotating chest runic sigil (aligned to Heart Reliquary)
   if isChanneling then
     vg.push()
-    vg.translate(0, -8 + bob)
+    vg.translate(0, 2 + bob)
     vg.rotate(fc * 0.12)
     vg.setStrokeColor("rgba(255, 23, 68, 0.8)")
     vg.setLineWidth(2.0)

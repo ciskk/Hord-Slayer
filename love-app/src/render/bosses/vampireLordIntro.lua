@@ -777,7 +777,7 @@ local WING_OPTS   = { dim = false, veinGlow = 0.0 }
 local ARMOR_OPTS  = { dim = false, heartGlow = 0.0, heartPulse = 0.0, trimGlow = 0.0 }
 local JABOT_OPTS  = { dim = false }
 local HEAD_OPTS   = { dim = false, headTilt = 0.0, eyeLit = 0.0, eyeFlare = 0.0, fangDrop = 0.0, rubyFlare = 0.0 }
-local ARMS_OPTS   = { dim = false, spread = 0.0, liftY = 0.0, rightLiftY = 0.0, rightReachX = 0.0, clawGlow = 0.0 }
+local ARMS_OPTS   = { dim = false, spread = 0.0, liftY = 0.0, rightLiftY = 0.0, rightReachX = 0.0, clawGlow = 0.0, reveal = 0.0, leftReveal = 0.0, rightReveal = 0.0 }
 local SCYTHE_OPTS = { progress = 0.0, alpha = 0.0, rotOffset = 0.0, scaleMult = 1.0 }
 local SHADOW_OPTS = { alpha = 0.0 }
 
@@ -900,7 +900,7 @@ local function drawHeartPulseRing(ctx, waveU)
   local r1 = 14 + u * 44
   local r2 = 8 + u * 28
   local cx = 0
-  local cy = -8 + ctx.bob + ctx.riseY
+  local cy = 2 + ctx.bob + ctx.riseY
 
   vg.setStrokeColor(PAL.veinHot, 0.95 * a)
   vg.setLineWidth(max(1.0, 2.8 * a))
@@ -1112,6 +1112,9 @@ local function evalActs1to3(p, fc, ctx, so)
     ARMS_OPTS.rightLiftY = 0
     ARMS_OPTS.rightReachX = 0
     ARMS_OPTS.clawGlow = 0
+    ARMS_OPTS.reveal = 0
+    ARMS_OPTS.leftReveal = 0
+    ARMS_OPTS.rightReveal = 0
   end
 end
 
@@ -1155,6 +1158,9 @@ local function evalAct4(p, fc, ctx, so)
       WING_OPTS.veinGlow = lerp(0.25, 0.40, aU)
       ARMS_OPTS.spread = lerp(-0.35, -0.42, aU)
       ARMS_OPTS.liftY = lerp(8, 10, aU)
+      ARMS_OPTS.reveal = 0.0
+      ARMS_OPTS.leftReveal = 0.0
+      ARMS_OPTS.rightReveal = 0.0
     else
       local bU = seg(p, 0.60, 0.68)
       local ez = smoothstep(bU)
@@ -1163,6 +1169,9 @@ local function evalAct4(p, fc, ctx, so)
       WING_OPTS.veinGlow = lerp(0.40, 0.92, ez)
       ARMS_OPTS.spread = lerp(-0.42, 0.55, ez)
       ARMS_OPTS.liftY = lerp(10, -4, ez)
+      ARMS_OPTS.reveal = 0.0
+      ARMS_OPTS.leftReveal = 0.0
+      ARMS_OPTS.rightReveal = 0.0
     end
     return
   end
@@ -1187,6 +1196,9 @@ local function evalAct4(p, fc, ctx, so)
   ARMS_OPTS.rightLiftY = -14 * scEnv
   ARMS_OPTS.rightReachX = 10 * scEnv
   ARMS_OPTS.clawGlow = 0.95 * scEnv
+  ARMS_OPTS.reveal = 0.0
+  ARMS_OPTS.leftReveal = 0.0
+  ARMS_OPTS.rightReveal = scEnv
 
   ctx.showScythe = true
   local scAlpha = 1.0
@@ -1236,6 +1248,9 @@ local function evalAct5(p, fc, ctx, so)
     WING_OPTS.veinGlow = lerp(0.92, 0.85, u)
     ARMS_OPTS.spread = lerp(0.42, -0.32, u)
     ARMS_OPTS.liftY = lerp(-4, 4, u)
+    ARMS_OPTS.reveal = 0.0
+    ARMS_OPTS.leftReveal = 0.0
+    ARMS_OPTS.rightReveal = 0.0
     ctx.lean = lerp(-0.06, -0.18, u)
     ctx.sqX = lerp(1.0, 0.95, u)
     ctx.sqY = lerp(1.0, 1.05, u)
@@ -1269,6 +1284,9 @@ local function evalAct5(p, fc, ctx, so)
     ARMS_OPTS.spread = lerp(-0.32, 0.88, ez) + 0.12 * rEnv
     ARMS_OPTS.liftY = lerp(4, 0, ez)
     ARMS_OPTS.clawGlow = 0.65 * rEnv
+    ARMS_OPTS.reveal = rEnv
+    ARMS_OPTS.leftReveal = rEnv
+    ARMS_OPTS.rightReveal = rEnv
     ctx.lean = lerp(-0.18, 0.08, ez)
     ctx.sqX = 1.0 + 0.07 * rEnv
     ctx.sqY = 1.0 - 0.06 * rEnv
@@ -1309,6 +1327,9 @@ local function evalAct5(p, fc, ctx, so)
   ARMS_OPTS.spread = lerp(0.88, 0.15, ez)
   ARMS_OPTS.liftY = lerp(0.0, 0.15 * -8, ez)
   ARMS_OPTS.clawGlow = 0.0
+  ARMS_OPTS.reveal = 0.0
+  ARMS_OPTS.leftReveal = 0.0
+  ARMS_OPTS.rightReveal = 0.0
   HEAD_OPTS.headTilt = 0.0
   HEAD_OPTS.eyeFlare = lerp(0.55, 0.0, ez)
   HEAD_OPTS.fangDrop = 0.0
@@ -1382,7 +1403,7 @@ function M.draw(e, fc)
   ARMOR_OPTS.dim = false; ARMOR_OPTS.heartGlow = 0.0; ARMOR_OPTS.heartPulse = 0.0; ARMOR_OPTS.trimGlow = 0.0
   JABOT_OPTS.dim = false
   HEAD_OPTS.dim = false; HEAD_OPTS.headTilt = 0.0; HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0
-  ARMS_OPTS.dim = false; ARMS_OPTS.spread = 0.0; ARMS_OPTS.liftY = 0.0; ARMS_OPTS.rightLiftY = 0.0; ARMS_OPTS.rightReachX = 0.0; ARMS_OPTS.clawGlow = 0.0
+  ARMS_OPTS.dim = false; ARMS_OPTS.spread = 0.0; ARMS_OPTS.liftY = 0.0; ARMS_OPTS.rightLiftY = 0.0; ARMS_OPTS.rightReachX = 0.0; ARMS_OPTS.clawGlow = 0.0; ARMS_OPTS.reveal = 0.0; ARMS_OPTS.leftReveal = 0.0; ARMS_OPTS.rightReveal = 0.0
   SCYTHE_OPTS.progress = 0.0; SCYTHE_OPTS.alpha = 0.0; SCYTHE_OPTS.rotOffset = 0.0; SCYTHE_OPTS.scaleMult = 1.0
   SHADOW_OPTS.alpha = 0.0
 
