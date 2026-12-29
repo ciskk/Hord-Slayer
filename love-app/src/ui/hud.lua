@@ -102,22 +102,53 @@ local function dispatchUltTap()
   if curOnUltTap then curOnUltTap() end
 end
 
+local BOSS_SHORT_KEYS = {
+  [1] = "match.canvas.vampire",
+  [2] = "match.canvas.monolith",
+  [3] = "match.canvas.reaper",
+  [4] = "match.canvas.sovereign",
+  [5] = "match.canvas.sandworm",
+}
+
 local hudTextLang = nil
-local hudTxt = {}
+local hudTxt = { bossNames = {}, bossShortNames = {} }
 local function getHudTextCache()
   local lang = i18n.getLanguage and i18n.getLanguage() or "pt-BR"
   if hudTextLang ~= lang then
     hudTextLang = lang
-    hudTxt.health = i18n.t("match.hud.health"):upper()
-    hudTxt.xp = i18n.t("match.hud.xp"):upper()
-    hudTxt.boss = i18n.t("match.common.boss"):upper() .. " "
-    hudTxt.openChest = i18n.t("match.hud.openChest"):upper()
-    hudTxt.levelShort = i18n.t("match.hud.levelShort"):upper()
-    hudTxt.kills = i18n.t("match.hud.kills"):upper()
-    hudTxt.gold = i18n.t("match.hud.gold"):upper()
-    hudTxt.altarTitle = i18n.t("match.hud.altarTitle"):upper()
+    hudTxt.health = theme.utf8Upper(i18n.t("match.hud.health"))
+    hudTxt.xp = theme.utf8Upper(i18n.t("match.hud.xp"))
+    hudTxt.boss = theme.utf8Upper(i18n.t("match.common.boss")) .. " "
+    hudTxt.openChest = theme.utf8Upper(i18n.t("match.hud.openChest"))
+    hudTxt.levelShort = theme.utf8Upper(i18n.t("match.hud.levelShort"))
+    hudTxt.kills = theme.utf8Upper(i18n.t("match.hud.kills"))
+    hudTxt.gold = theme.utf8Upper(i18n.t("match.hud.gold"))
+    hudTxt.altarTitle = theme.utf8Upper(i18n.t("match.hud.altarTitle"))
+    hudTxt.tagSubmerged = "  [" .. theme.utf8Upper(i18n.t("match.hud.bossSubmerged")) .. "]"
+    hudTxt.tagShieldLbl = theme.utf8Upper(i18n.t("match.hud.bossShield"))
+    hudTxt.tagVulnerable = "  [" .. theme.utf8Upper(i18n.t("match.hud.bossVulnerable")) .. "]"
+    hudTxt.tagExposedLbl = theme.utf8Upper(i18n.t("match.hud.bossExposed"))
+    for bid = 1, 5 do
+      local nKey = "creatures.BOSS_" .. bid .. ".name"
+      local nVal = i18n.t(nKey)
+      hudTxt.bossNames[bid] = (nVal and nVal ~= nKey) and theme.utf8Upper(nVal) or ""
+      local sKey = BOSS_SHORT_KEYS[bid]
+      local sVal = sKey and i18n.t(sKey) or nil
+      hudTxt.bossShortNames[bid] = (sVal and sVal ~= sKey) and theme.utf8Upper(sVal) or ""
+    end
   end
   return hudTxt
+end
+
+function M.getLocalizedBossName(boss, useShort)
+  local ht = getHudTextCache()
+  local bid = boss and boss.bossId
+  if bid and bid >= 1 and bid <= 5 then
+    local nm = useShort and ht.bossShortNames[bid] or ht.bossNames[bid]
+    if nm and nm ~= "" then return nm end
+  end
+  local fb = boss and (useShort and boss.bannerTitle or boss.title or boss.name) or "BOSS"
+  return theme.utf8Upper(fb)
 end
 
 -- =========================================================================
@@ -758,14 +789,11 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   local bid = max(1, boss.bossId or 1)
   local isCompact = (mode == "landscape_short")
   local isPortrait = (mode == "portrait")
-  local medR = isCompact and 14 or 17
-  local gap = isCompact and 6 or 8
-  local rowH = isCompact and 32 or 38
   local topRowH = isCompact and 17 or 20
   local barH = isCompact and 10 or 12
   local shakeX = ((world.bossHitShakeTimer or 0) > 0) and sin(clock * 110) * 2.5 or 0
-  local bx = x + medR * 2 + gap + shakeX
-  local bw = max(40, w - (medR * 2 + gap))
+  local bx = x + shakeX
+  local bw = max(40, w)
   local barY = y + topRowH + 3
   local t = opts.t or clock
 
@@ -775,11 +803,7 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   local gPct = max(hpPct, min(1, (world.bossHpGhost or hp) / maxHp))
   local enraged = not not boss.isEnraged
 
-  medOptsScratch.critical = nil
-  medOptsScratch.queued = nil
-  medOptsScratch.enraged = enraged
-  medOptsScratch.t = t
-  M.drawBronzeMedallion(x + medR + shakeX, y + rowH * 0.5, medR, "boss", medOptsScratch)
+  local ht = getHudTextCache()
 
   -- Top header row: Name + optional status | Raw HP + %
   local lg = love.graphics
@@ -822,28 +846,29 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   local tagStr = ""
   local tagCol = nil
   if isSub then
-    tagStr = "  [SUBMERSO]"
+    tagStr = ht.tagSubmerged
     tagCol = COL_BOSS_TAG_SUBMERGED
   elseif (boss.damageMitigation or 0) > 0 then
-    tagStr = "  [ESCUDO " .. floor(boss.damageMitigation * 100 + 0.5) .. "%]"
+    tagStr = "  [" .. ht.tagShieldLbl .. " " .. floor(boss.damageMitigation * 100 + 0.5) .. "%]"
     tagCol = COL_BOSS_TAG_SHIELD
   elseif boss.isVulnerable then
-    tagStr = "  [VULNERÁVEL]"
+    tagStr = ht.tagVulnerable
     tagCol = COL_BOSS_TAG_VULN
   elseif boss.isExposed or (boss.damageTakenMult or 1.0) > 1.05 then
     local expPct = floor((max(1.05, boss.damageTakenMult or 1.35) - 1.0) * 100 + 0.5)
     if boss.isExposed and expPct < 5 then expPct = 35 end
-    tagStr = "  [EXPOSTO +" .. expPct .. "%]"
+    tagStr = "  [" .. ht.tagExposedLbl .. " +" .. expPct .. "%]"
     tagCol = COL_BOSS_TAG_EXPOSED
   end
 
   local availTitleW = max(36, bw - pctW - ((not isPortrait and not isCompact) and (rawW + 24) or 28))
-  local baseTitle = theme.utf8Upper(boss.title or boss.name or "BOSS")
+  local baseTitle = M.getLocalizedBossName(boss, false)
   local nfSize = (isPortrait or isCompact) and 10 or 11
   local nf = theme.font("cinzel", nfSize, 700)
   if theme.measureTrackedText(baseTitle .. tagStr, nf, 0.6) > availTitleW then
-    if boss.bannerTitle and boss.bannerTitle ~= "" then
-      baseTitle = theme.utf8Upper(boss.bannerTitle)
+    local shortTitle = M.getLocalizedBossName(boss, true)
+    if shortTitle and shortTitle ~= "" then
+      baseTitle = shortTitle
     end
     while nfSize > 8.5 and theme.measureTrackedText(baseTitle .. tagStr, nf, 0.6) > availTitleW do
       nfSize = nfSize - 0.5

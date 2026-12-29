@@ -4398,12 +4398,32 @@ local function runUnitAssertions()
         hud.draw(wDemo, pDemo, vw, vh, { waveName = "ONDA 3", arenaName = "CEMETÉRIO", nextBossRemaining = 25 })
       end
       wDemo.bossMode = true
-      for bid = 1, 4 do
-        wDemo.currentBoss = { bossId = bid, title = "BOSS " .. bid, hp = 450, maxHp = 1000, isEnraged = (bid % 2 == 0) }
+      for bid = 1, 5 do
+        wDemo.currentBoss = { bossId = bid, name = "Lorde Vampírico", title = "BOSS " .. bid, hp = 450, maxHp = 1000, isEnraged = (bid % 2 == 0) }
         hud.draw(wDemo, pDemo, vw, vh, {})
       end
       wDemo.bossMode = false; wDemo.currentBoss = nil
     end
+
+    -- Verify localized boss names & status tag keys across all 4 languages
+    local prevLang = i18n.getLanguage and i18n.getLanguage() or "pt-BR"
+    for _, lang in ipairs({ "pt-BR", "en", "es", "fr" }) do
+      i18n.setLanguage(lang)
+      for _, tk in ipairs({ "match.hud.bossSubmerged", "match.hud.bossShield", "match.hud.bossVulnerable", "match.hud.bossExposed" }) do
+        local tv = i18n.t(tk)
+        assert(tv and tv ~= "" and tv ~= tk, "Missing HUD boss tag key " .. tk .. " (" .. lang .. ")")
+      end
+      for bid = 1, 5 do
+        local expected = theme.utf8Upper(i18n.t("creatures.BOSS_" .. bid .. ".name"))
+        local actual = hud.getLocalizedBossName({ bossId = bid, name = "Lorde Vampírico", title = "LORDE VAMPÍRICO" }, false)
+        assert(actual == expected, string.format("Boss %d name not localized in %s: got '%s', expected '%s'", bid, lang, tostring(actual), tostring(expected)))
+      end
+    end
+    i18n.setLanguage("en")
+    assert(hud.getLocalizedBossName({ bossId = 1, name = "Lorde Vampírico" }, false) == "VAMPIRE LORD", "EN BOSS_1 name mismatch")
+    assert(hud.getLocalizedBossName({ bossId = 4, name = "Soberano do Abismo" }, false) == "SOVEREIGN OF THE ABYSS", "EN BOSS_4 name mismatch")
+    assert(hud.getLocalizedBossName({ bossId = 5, name = "Apófis, o Devorador das Dunas" }, false) == "APOPHIS, THE DUNE DEVOURER", "EN BOSS_5 name mismatch")
+    i18n.setLanguage(prevLang)
   end)
   if not v18Ok then print("[UNIT V18 ERR]", tostring(v18Err)) end
 
