@@ -223,6 +223,67 @@ function M.init(e, _world)
   e.mistParticleAcc = 0
   e.enrageTransitionDuration = 55
   e.enrageTransitionProgress = 0
+  -- Articulated lop-ear spring-damper physics (zero-GC flat scalars)
+  e.earPrevX = e.x or 0
+  e.earPrevY = e.y or 0
+  e.earPrevBob = 0
+  e.earPrevFacing = e.facing or 1
+  e.earLagX = 0
+  e.earVelX = 0
+  e.earLagY = 0
+  e.earVelY = 0
+  e.earTipLagX = 0
+  e.earTipVelX = 0
+  e.earTipLagY = 0
+  e.earTipVelY = 0
+  e.earImpulseFlare = 0
+end
+
+-- Two-stage spring-damper ear physics (zero-GC flat scalars)
+local function updateEarPhysics(e, dt60)
+  local step = min(2.0, max(0.05, dt60 or 1.0))
+  local ex, ey = e.x or 0, e.y or 0
+  local curBob = e.floatBob or 0
+  local curFacing = (e.facing == -1) and -1 or 1
+
+  local rawDx = ex - (e.earPrevX or ex)
+  local rawDy = ey - (e.earPrevY or ey)
+  if rawDx > 16 then rawDx = 16 elseif rawDx < -16 then rawDx = -16 end
+  if rawDy > 16 then rawDy = 16 elseif rawDy < -16 then rawDy = -16 end
+  local dBob = curBob - (e.earPrevBob or curBob)
+
+  if e.earPrevFacing and curFacing ~= e.earPrevFacing then
+    e.earLagX = -(e.earLagX or 0) * 0.6
+    e.earTipLagX = -(e.earTipLagX or 0) * 0.6
+    e.earVelX = (e.earVelX or 0) - 0.22
+    e.earTipVelX = (e.earTipVelX or 0) - 0.14
+  end
+
+  local localVx = (rawDx / step) * curFacing
+  local localVy = (rawDy + dBob) / step
+
+  local isV = (e.isVulnerable == true)
+  local k1 = isV and 0.052 or 0.088
+  local damp1 = (isV and 0.87 or 0.83) ^ step
+  local targetX = max(-0.85, min(0.85, -localVx * 0.14))
+  local targetY = max(-0.75, min(0.75, -localVy * 0.18))
+  e.earVelX = ((e.earVelX or 0) + (targetX - (e.earLagX or 0)) * k1 * step) * damp1
+  e.earLagX = max(-1.0, min(1.0, (e.earLagX or 0) + e.earVelX * step))
+  e.earVelY = ((e.earVelY or 0) + (targetY - (e.earLagY or 0)) * k1 * step) * damp1
+  e.earLagY = max(-1.0, min(1.0, (e.earLagY or 0) + e.earVelY * step))
+
+  local k2 = isV and 0.038 or 0.062
+  local damp2 = (isV and 0.85 or 0.81) ^ step
+  e.earTipVelX = ((e.earTipVelX or 0) + (e.earLagX - (e.earTipLagX or 0)) * k2 * step) * damp2
+  e.earTipLagX = max(-1.15, min(1.15, (e.earTipLagX or 0) + e.earTipVelX * step))
+  e.earTipVelY = ((e.earTipVelY or 0) + (e.earLagY - (e.earTipLagY or 0)) * k2 * step) * damp2
+  e.earTipLagY = max(-1.15, min(1.15, (e.earTipLagY or 0) + e.earTipVelY * step))
+
+  e.earImpulseFlare = (e.earImpulseFlare or 0) * (0.86 ^ step)
+  e.earPrevX = ex
+  e.earPrevY = ey
+  e.earPrevBob = curBob
+  e.earPrevFacing = curFacing
 end
 
 local function spawnFlankPincerVolley(world, e, aim, dmg, count)
@@ -283,6 +344,8 @@ local function executePreparedSkill(world, player, e, combat, bossHazards, audio
     end
     e.isWingPrepping = false
     e.wingBurstTimer = 20
+    e.earImpulseFlare = 0.34
+    e.earVelY = (e.earVelY or 0) - 0.14
     e.repulsionCooldown = 180
     e.meleeContactTimer = 0
     if audioMod and audioMod.play then audioMod.play("boss") end
@@ -293,6 +356,8 @@ local function executePreparedSkill(world, player, e, combat, bossHazards, audio
     -- Smooth lunge impulse (~22px glide via integrateEnemyKnockback, no instant teleport snap)
     e.pushVx = (e.pushVx or 0) + cos(aim) * 4.0
     e.pushVy = (e.pushVy or 0) + sin(aim) * 4.0
+    e.earVelX = (e.earVelX or 0) - 0.18
+    e.earImpulseFlare = 0.22
     e.isCleaving = true
     e.cleaveSlashTimer = 22
     e.cleaveProgress = 1
@@ -479,11 +544,16 @@ local function syncIntroEndPoseToChase(e, fc)
   e.mistParticleAcc = 0
   e.enrageTransitionDuration = 55
   e.enrageTransitionProgress = 0
+  e.earPrevX = e.x or 0
+  e.earPrevY = e.y or 0
+  e.earPrevBob = e.floatBob or 0
+  e.earPrevFacing = e.facing or 1
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if not e or e.dead or e.hp <= 0 then return end
   e.floatBob = sin((world.frameCount or 0) * 0.08) * 4
+  updateEarPhysics(e, dt60)
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
   if (e.repulsionCooldown or 0) > 0 then e.repulsionCooldown = max(0, e.repulsionCooldown - dt60) end
   if (e.cageCooldown or 0) > 0 then e.cageCooldown = max(0, e.cageCooldown - dt60) end
@@ -647,6 +717,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.actionTimer = 55
     e.enrageTransitionDuration = 55
     e.enrageTransitionProgress = 0
+    e.earImpulseFlare = 0.30
+    e.earVelY = (e.earVelY or 0) - 0.16
     e.mistState = "IDLE"
     e.mistWindupProgress = 0
     e.mistDashProgress = 0
@@ -1132,6 +1204,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.mistSpeedFrac = 0
       e.mistBrakeProgress = 0
       e.mistBrakeBurstTimer = 14
+      e.earVelX = (e.earVelX or 0) + 0.20
+      e.earImpulseFlare = 0.28
       e.actionState = "RECOVERY"
       e.recoveryTimer = e.isEnraged and 70 or 90
       e.isVulnerable = true

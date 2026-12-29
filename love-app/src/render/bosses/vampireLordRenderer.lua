@@ -58,7 +58,10 @@ end
 local OPTS_WING  = { dim = false, veinGlow = 0, droopY = 0 }
 local OPTS_CAPE  = { dim = false, capeOpen = 1.0, hideOrbitBats = false }
 local OPTS_ARMOR = { dim = false, heartGlow = 1.0, heartPulse = 0, trimGlow = 0 }
-local OPTS_HEAD  = { dim = false, headTilt = 0, eyeLit = 1.0, eyeFlare = 0, fangDrop = 0, rubyFlare = 0 }
+local OPTS_HEAD  = {
+  dim = false, headTilt = 0, eyeLit = 1.0, eyeFlare = 0, fangDrop = 0, rubyFlare = 0,
+  earLagX = nil, earLagY = nil, earTipLagX = nil, earTipLagY = nil, earFlare = 0, wingFlap = 0,
+}
 local OPTS_ARMS  = {
   dim = false, spread = nil, reach = nil, liftY = nil,
   rightLiftY = 0, rightReachX = 0, clawGlow = 0,
@@ -1469,8 +1472,8 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
   vg.fillCircle(0, bkY, 1.5, 8)
 end
 
--- Zero-GC symmetric lop-eared vampire rabbit ears with gothic velvet inner pinna & gold cuff
-local function drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
+-- Zero-GC 3-hinge articulated lop-eared vampire rabbit ears hugging the slender face (no rigid mirror flip)
+local function drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim, opts)
   local dim = isVuln or silhouetteDim
   local furLit = isVuln and "#8b98a8" or (silhouetteDim and "#5c6475" or "#f4f6fa")
   local furShade = isVuln and "#5d6878" or (silhouetteDim and "#3c4352" or "#bcc5d4")
@@ -1479,43 +1482,97 @@ local function drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
   local furOutline = dim and "#12131a" or "#1e202b"
   local goldTrim = dim and "#5a4608" or (isEnraged and "#d98a2b" or "#d4a928")
 
-  local earSway = sin(fc * 0.085) * 1.6
-  local earDroop = isVuln and 4.5 or (isEnraged and -2.2 or 0)
+  local L1, L2, L3, L4 = 9.4, 10.6, 9.6, 5.6
+  local hw0, hw1, hw2, hw3 = 3.0, 3.9, 4.1, 3.3
+  local a1Base, a2Base, a3Base, a4Base = 0.72, 0.36, 0.24, 0.30
 
-  local e0ox, e0oy = 6.8,  headY - 13.6
-  local e0ix, e0iy = 8.2,  headY - 7.4
-  local e1ox, e1oy = 20.5, headY - 12.4 + earDroop * 0.18
-  local e1ix, e1iy = 16.6, headY - 3.6  + earDroop * 0.24
-  local e2ox, e2oy = 33.2, headY - 2.4  + earDroop * 0.52 + earSway * 0.45
-  local e2ix, e2iy = 25.6, headY + 4.4  + earDroop * 0.58 + earSway * 0.45
-  local e3ox, e3oy = 40.6, headY + 9.4  + earDroop * 0.85 + earSway * 0.82
-  local e3ix, e3iy = 33.0, headY + 12.4 + earDroop * 0.85 + earSway * 0.82
-  local e4x,  e4y  = 41.8, headY + 17.2 + earDroop + earSway
+  -- Phase-lagged floating wave (creates organic S-curve even when idle in Bestiary/Intro)
+  local wAmp1 = isVuln and 0.025 or 0.055
+  local wAmp2 = isVuln and 0.035 or 0.095
+  local wAmp3 = isVuln and 0.045 or 0.135
+  local w1 = sin(fc * 0.08 - 0.55)
+  local w2 = sin(fc * 0.08 - 1.25)
+  local w3 = sin(fc * 0.08 - 1.95)
 
-  -- Underside shadow band (35% along inner edge)
-  local sh0x, sh0y = e0ox * 0.35 + e0ix * 0.65, e0oy * 0.35 + e0iy * 0.65
-  local sh1x, sh1y = e1ox * 0.35 + e1ix * 0.65, e1oy * 0.35 + e1iy * 0.65
-  local sh2x, sh2y = e2ox * 0.35 + e2ix * 0.65, e2oy * 0.35 + e2iy * 0.65
-  local sh3x, sh3y = e3ox * 0.35 + e3ix * 0.65, e3oy * 0.35 + e3iy * 0.65
+  -- Asymmetric ambient breeze pushing BOTH ears in the same real-world direction
+  local breeze1 = sin(fc * 0.043) * 0.075
+  local breeze2 = sin(fc * 0.043 - 0.75) * 0.115
+  local breeze3 = sin(fc * 0.043 - 1.50) * 0.150
 
-  -- Velvet inner pinna cavity (2 strictly convex quads + pointed tip triangle)
-  local p0x, p0y = 12.4, headY - 9.2
-  local p1x, p1y = 21.6, headY - 7.8 + earDroop * 0.20
-  local p2x, p2y = 18.6, headY - 2.2 + earDroop * 0.24
-  local p3x, p3y = 11.4, headY - 5.8
-  local q1x, q1y = 31.2, headY + 1.0 + earDroop * 0.56 + earSway * 0.45
-  local q2x, q2y = 26.6, headY + 3.6 + earDroop * 0.58 + earSway * 0.45
-  local qtx, qty = 37.0, headY + 10.4 + earDroop * 0.84 + earSway * 0.78
+  local wingPush = ((opts and opts.wingFlap) or 0) * 0.0085
+  local headTilt = (opts and opts.headTilt) or 0
+  local stateShift = isVuln and -0.14 or (isEnraged and 0.09 or 0)
+  local flare = ((opts and opts.earFlare) or 0) * 0.45
+  local enrRip = (isEnraged and not dim) and (sin(fc * 0.26 - 1.1) * 0.055) or 0
 
-  -- Aristocratic gold ear cuff across upper-mid ear segment (frac 0.38 between E1..E2)
-  local cOutX = e1ox + (e2ox - e1ox) * 0.38
-  local cOutY = e1oy + (e2oy - e1oy) * 0.38
-  local cInX  = e1ix + (e2ix - e1ix) * 0.38
-  local cInY  = e1iy + (e2iy - e1iy) * 0.38
+  local lagX = (opts and opts.earLagX) or 0
+  local lagY = (opts and opts.earLagY) or 0
+  local tipLagX = (opts and opts.earTipLagX) or lagX
+  local tipLagY = (opts and opts.earTipLagY) or lagY
 
-  for side = -1, 1, 2 do
-    vg.push()
-    vg.scale(side, 1)
+  local vBounce1 = -lagY * 0.12 + w1 * wAmp1
+  local vBounce2 = -lagY * 0.20 - tipLagY * 0.08 + w2 * wAmp2
+  local vBounce3 = -tipLagY * 0.28 + w3 * wAmp3
+
+  for s = -1, 1, 2 do
+    local wind1 = max(-0.14, min(0.28, s * (lagX * 0.22 + breeze1)))
+    local wind2 = max(-0.22, min(0.48, s * (lagX * 0.34 + tipLagX * 0.18 + breeze2)))
+    local wind3 = max(-0.28, min(0.62, s * (tipLagX * 0.52 + breeze3)))
+    local tiltPull = -s * headTilt * 0.55
+
+    -- Clamped hinge angles (guarantees strict convexity on every quad at all times)
+    local a1 = max(0.42, min(1.05, a1Base + stateShift * 0.6 + wind1 + vBounce1 + flare * 0.45 + tiltPull * 0.5))
+    local a2 = max(a1 - 0.55, min(a1 + 0.32, a2Base + stateShift + wind2 + vBounce2 + wingPush * 0.6 + flare * 0.85 + tiltPull))
+    local a3 = max(a2 - 0.42, min(a2 + 0.42, a3Base + stateShift * 0.9 + wind3 + vBounce3 + wingPush + flare + enrRip + tiltPull))
+    local a4 = max(a3 - 0.38, min(a3 + 0.42, a4Base + stateShift * 0.8 + wind3 * 1.15 + vBounce3 * 1.1 + wingPush * 1.2 + flare * 1.1 + enrRip * 1.3 + tiltPull))
+
+    -- Forward kinematics centerline nodes
+    local c0x, c0y = s * 7.6, headY - 12.4
+    local c1x, c1y = c0x + s * sin(a1) * L1, c0y + cos(a1) * L1
+    local c2x, c2y = c1x + s * sin(a2) * L2, c1y + cos(a2) * L2
+    local c3x, c3y = c2x + s * sin(a3) * L3, c2y + cos(a3) * L3
+    local e4x, e4y = c3x + s * sin(a4) * L4, c3y + cos(a4) * L4
+
+    -- Outward bisector unit normals at each joint
+    local na1 = (a1 + a2) * 0.5
+    local na2 = (a2 + a3) * 0.5
+    local na3 = (a3 + a4) * 0.5
+    local nx0, ny0 = s * cos(a1),  -sin(a1)
+    local nx1, ny1 = s * cos(na1), -sin(na1)
+    local nx2, ny2 = s * cos(na2), -sin(na2)
+    local nx3, ny3 = s * cos(na3), -sin(na3)
+
+    local e0ox, e0oy = c0x + nx0 * hw0, c0y + ny0 * hw0
+    local e0ix, e0iy = c0x - nx0 * hw0, c0y - ny0 * hw0
+    local e1ox, e1oy = c1x + nx1 * hw1, c1y + ny1 * hw1
+    local e1ix, e1iy = c1x - nx1 * hw1, c1y - ny1 * hw1
+    local e2ox, e2oy = c2x + nx2 * hw2, c2y + ny2 * hw2
+    local e2ix, e2iy = c2x - nx2 * hw2, c2y - ny2 * hw2
+    local e3ox, e3oy = c3x + nx3 * hw3, c3y + ny3 * hw3
+    local e3ix, e3iy = c3x - nx3 * hw3, c3y - ny3 * hw3
+
+    -- Underside shadow band (35%/65% toward inner edge)
+    local sh0x, sh0y = e0ox * 0.35 + e0ix * 0.65, e0oy * 0.35 + e0iy * 0.65
+    local sh1x, sh1y = e1ox * 0.35 + e1ix * 0.65, e1oy * 0.35 + e1iy * 0.65
+    local sh2x, sh2y = e2ox * 0.35 + e2ix * 0.65, e2oy * 0.35 + e2iy * 0.65
+    local sh3x, sh3y = e3ox * 0.35 + e3ix * 0.65, e3oy * 0.35 + e3iy * 0.65
+
+    -- Parametric gothic velvet inner pinna cavity bending seamlessly with the chain
+    local q0cx, q0cy = (c0x + c1x) * 0.5, (c0y + c1y) * 0.5
+    local q0hw = (hw0 + hw1) * 0.5
+    local p0ox, p0oy = q0cx + nx0 * (q0hw * 0.48), q0cy + ny0 * (q0hw * 0.48)
+    local p0ix, p0iy = q0cx - nx0 * (q0hw * 0.54), q0cy - ny0 * (q0hw * 0.54)
+    local p1ox, p1oy = c1x + nx1 * (hw1 * 0.48), c1y + ny1 * (hw1 * 0.48)
+    local p1ix, p1iy = c1x - nx1 * (hw1 * 0.54), c1y - ny1 * (hw1 * 0.54)
+    local p2ox, p2oy = c2x + nx2 * (hw2 * 0.48), c2y + ny2 * (hw2 * 0.48)
+    local p2ix, p2iy = c2x - nx2 * (hw2 * 0.54), c2y - ny2 * (hw2 * 0.54)
+    local ptx,  pty  = c2x + (c3x - c2x) * 0.68, c2y + (c3y - c2y) * 0.68
+
+    -- Aristocratic gold ear cuff across E1..E2 (frac 0.28)
+    local cOutX = e1ox + (e2ox - e1ox) * 0.28
+    local cOutY = e1oy + (e2oy - e1oy) * 0.28
+    local cInX  = e1ix + (e2ix - e1ix) * 0.28
+    local cInY  = e1iy + (e2iy - e1iy) * 0.28
 
     -- 1. Full alabaster lop-eared rabbit silhouette (3 convex quads + tip triangle)
     vg.setFillColor(furLit)
@@ -1538,25 +1595,22 @@ local function drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
     -- 3. Gothic crimson-plum velvet inner pinna + upper rim highlight
     vg.setFillColor(earInner)
     vg.beginPath()
-    vg.moveTo(p0x, p0y); vg.lineTo(p1x, p1y); vg.lineTo(p2x, p2y); vg.lineTo(p3x, p3y); vg.closePath()
-    vg.moveTo(p1x, p1y); vg.lineTo(q1x, q1y); vg.lineTo(q2x, q2y); vg.lineTo(p2x, p2y); vg.closePath()
-    vg.moveTo(q1x, q1y); vg.lineTo(qtx, qty); vg.lineTo(q2x, q2y); vg.closePath()
+    vg.moveTo(p0ox, p0oy); vg.lineTo(p1ox, p1oy); vg.lineTo(p1ix, p1iy); vg.lineTo(p0ix, p0iy); vg.closePath()
+    vg.moveTo(p1ox, p1oy); vg.lineTo(p2ox, p2oy); vg.lineTo(p2ix, p2iy); vg.lineTo(p1ix, p1iy); vg.closePath()
+    vg.moveTo(p2ox, p2oy); vg.lineTo(ptx, pty);   vg.lineTo(p2ix, p2iy); vg.closePath()
     vg.fill()
 
     vg.setStrokeColor(earInnerRim)
     vg.setLineWidth(0.95)
     vg.beginPath()
-    vg.moveTo(p0x, p0y); vg.lineTo(p1x, p1y); vg.lineTo(q1x, q1y); vg.lineTo(qtx, qty)
+    vg.moveTo(p0ox, p0oy); vg.lineTo(p1ox, p1oy); vg.lineTo(p2ox, p2oy); vg.lineTo(ptx, pty)
     vg.stroke()
 
     if isEnraged and not dim then
       vg.setStrokeColor("#ff5c7a")
       vg.setLineWidth(0.9)
       vg.beginPath()
-      vg.moveTo((p0x + p3x) * 0.5, (p0y + p3y) * 0.5)
-      vg.lineTo((p1x + p2x) * 0.5, (p1y + p2y) * 0.5)
-      vg.lineTo((q1x + q2x) * 0.5, (q1y + q2y) * 0.5)
-      vg.lineTo(qtx, qty)
+      vg.moveTo(q0cx, q0cy); vg.lineTo(c1x, c1y); vg.lineTo(c2x, c2y); vg.lineTo(ptx, pty)
       vg.stroke()
     end
 
@@ -1569,15 +1623,13 @@ local function drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
     vg.lineTo(e3ix, e3iy); vg.lineTo(e2ix, e2iy); vg.lineTo(e1ix, e1iy); vg.lineTo(e0ix, e0iy)
     vg.stroke()
 
-    -- 5. Aristocratic gold ear cuff
+    -- 5. Aristocratic gold ear cuff rotating cleanly with the ear
     vg.setStrokeColor(goldTrim)
     vg.setLineWidth(1.25)
     vg.beginPath()
-    vg.moveTo(cOutX, cOutY - 0.5)
-    vg.lineTo(cInX, cInY + 0.5)
+    vg.moveTo(cOutX, cOutY)
+    vg.lineTo(cInX, cInY)
     vg.stroke()
-
-    vg.pop()
   end
 end
 
@@ -1605,8 +1657,8 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
     vg.translate(0, -(headY + 14))
   end
 
-  -- 1. Long swept lop-eared vampire rabbit ears with velvet inner pinna & gold cuff
-  drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
+  -- 1. Long swept lop-eared vampire rabbit ears hugging the slender face
+  drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim, opts)
 
   -- 2. Faceted 2.5D slender leporine skull & muzzle (strictly convex decagon; 23.6px wide)
   vg.setFillColor(furLit)
@@ -3435,6 +3487,7 @@ function M.draw(e, frameCount, world)
   OPTS_CAPE.dim = false; OPTS_CAPE.capeOpen = 1.0; OPTS_CAPE.hideOrbitBats = false
   OPTS_ARMOR.dim = false; OPTS_ARMOR.heartGlow = 1.0; OPTS_ARMOR.heartPulse = 0; OPTS_ARMOR.trimGlow = 0
   OPTS_HEAD.dim = false; OPTS_HEAD.headTilt = 0; OPTS_HEAD.eyeLit = 1.0; OPTS_HEAD.eyeFlare = 0; OPTS_HEAD.fangDrop = 0; OPTS_HEAD.rubyFlare = 0
+  OPTS_HEAD.earLagX = nil; OPTS_HEAD.earLagY = nil; OPTS_HEAD.earTipLagX = nil; OPTS_HEAD.earTipLagY = nil; OPTS_HEAD.earFlare = 0; OPTS_HEAD.wingFlap = 0
   OPTS_ARMS.dim = false; OPTS_ARMS.spread = nil; OPTS_ARMS.reach = nil; OPTS_ARMS.liftY = nil
   OPTS_ARMS.rightLiftY = 0; OPTS_ARMS.rightReachX = 0; OPTS_ARMS.clawGlow = 0
   OPTS_ARMS.reveal = 0; OPTS_ARMS.leftReveal = 0; OPTS_ARMS.rightReveal = 0
@@ -3769,7 +3822,13 @@ function M.draw(e, frameCount, world)
   if isChanneling then
     drawSpiralRosette(bob, fc, isEnraged)
   end
-  drawHeadAndFace(bob, fc, isVuln, isEnraged, headOpts)
+  OPTS_HEAD.earLagX = e.earLagX
+  OPTS_HEAD.earLagY = e.earLagY
+  OPTS_HEAD.earTipLagX = e.earTipLagX
+  OPTS_HEAD.earTipLagY = e.earTipLagY
+  OPTS_HEAD.earFlare = e.earImpulseFlare or 0
+  OPTS_HEAD.wingFlap = wingFlap
+  drawHeadAndFace(bob, fc, isVuln, isEnraged, headOpts or OPTS_HEAD)
   drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneling, e, armsOpts)
   if isWingBurst then
     drawRepulsionBurstFx(bob, fc, wbFrac, isEnraged)

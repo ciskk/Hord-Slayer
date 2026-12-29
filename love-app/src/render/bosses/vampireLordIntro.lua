@@ -776,7 +776,10 @@ local CAPE_OPTS   = { dim = false, capeOpen = 1.0, hideOrbitBats = true }
 local WING_OPTS   = { dim = false, veinGlow = 0.0 }
 local ARMOR_OPTS  = { dim = false, heartGlow = 0.0, heartPulse = 0.0, trimGlow = 0.0 }
 local JABOT_OPTS  = { dim = false }
-local HEAD_OPTS   = { dim = false, headTilt = 0.0, eyeLit = 0.0, eyeFlare = 0.0, fangDrop = 0.0, rubyFlare = 0.0 }
+local HEAD_OPTS   = {
+  dim = false, headTilt = 0.0, eyeLit = 0.0, eyeFlare = 0.0, fangDrop = 0.0, rubyFlare = 0.0,
+  earFlare = 0.0, wingFlap = 0.0,
+}
 local ARMS_OPTS   = {
   dim = false, spread = 0.0, reach = nil, liftY = 0.0, rightLiftY = 0.0, rightReachX = 0.0,
   clawGlow = 0.0, reveal = 0.0, leftReveal = 0.0, rightReveal = 0.0,
@@ -1052,7 +1055,7 @@ local function evalActs1to3(p, fc, ctx, so)
       CAPE_OPTS.dim = true; CAPE_OPTS.capeOpen = 0.04; CAPE_OPTS.hideOrbitBats = true
       ARMOR_OPTS.dim = true; ARMOR_OPTS.heartGlow = 0.0; ARMOR_OPTS.heartPulse = 0.0; ARMOR_OPTS.trimGlow = 0.0
       JABOT_OPTS.dim = true
-      HEAD_OPTS.dim = true; HEAD_OPTS.headTilt = lerp(0.14, 0.10, u); HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0
+      HEAD_OPTS.dim = true; HEAD_OPTS.headTilt = lerp(0.14, 0.10, u); HEAD_OPTS.eyeLit = 0.0; HEAD_OPTS.eyeFlare = 0.0; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.0; HEAD_OPTS.earFlare = 0.0; HEAD_OPTS.wingFlap = 0.0
     else
       ctx.showBody = false
     end
@@ -1148,7 +1151,7 @@ local function evalAct4(p, fc, ctx, so)
   ARMOR_OPTS.dim = false; ARMOR_OPTS.heartGlow = 1.0; ARMOR_OPTS.heartPulse = 0.0
   JABOT_OPTS.dim = false
   WING_OPTS.dim = false
-  HEAD_OPTS.dim = false; HEAD_OPTS.headTilt = -0.04; HEAD_OPTS.eyeLit = 1.0; HEAD_OPTS.eyeFlare = 0.25; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.22
+  HEAD_OPTS.dim = false; HEAD_OPTS.headTilt = -0.04; HEAD_OPTS.eyeLit = 1.0; HEAD_OPTS.eyeFlare = 0.25; HEAD_OPTS.fangDrop = 0.0; HEAD_OPTS.rubyFlare = 0.22; HEAD_OPTS.earFlare = 0.0; HEAD_OPTS.wingFlap = 0.0
   ARMS_OPTS.dim = false
 
   if p < 0.68 then
@@ -1176,6 +1179,8 @@ local function evalAct4(p, fc, ctx, so)
       local ez = smoothstep(bU)
       ctx.wingSpan = lerp(0.36, 1.48, ez) + sin(bU * PI) * 0.14
       ctx.wingFlap = lerp(18, -6, ez)
+      HEAD_OPTS.earFlare = sin(bU * PI) * 0.26
+      HEAD_OPTS.wingFlap = ctx.wingFlap
       WING_OPTS.veinGlow = lerp(0.40, 0.92, ez)
       ARMS_OPTS.spread = lerp(-0.42, 0.55, ez)
       ARMS_OPTS.liftY = lerp(10, -4, ez)
@@ -1284,6 +1289,8 @@ local function evalAct5(p, fc, ctx, so)
     HEAD_OPTS.headTilt = lerp(-0.04, 0.06, u)
     HEAD_OPTS.eyeFlare = lerp(0.25, 0.45, u)
     HEAD_OPTS.rubyFlare = lerp(0.22, 0.85, u)
+    HEAD_OPTS.earFlare = 0.0
+    HEAD_OPTS.wingFlap = ctx.wingFlap
     ARMOR_OPTS.heartPulse = lerp(0.0, 2.4, u)
     ARMOR_OPTS.trimGlow = lerp(0.55, 0.80, u)
     CAPE_OPTS.hideOrbitBats = true
@@ -1321,6 +1328,8 @@ local function evalAct5(p, fc, ctx, so)
     HEAD_OPTS.eyeFlare = lerp(0.45, 0.55, ez) + 0.45 * rEnv
     HEAD_OPTS.fangDrop = 2.5 * rEnv
     HEAD_OPTS.rubyFlare = lerp(0.85, 0.35, ez)
+    HEAD_OPTS.earFlare = 0.34 * rEnv
+    HEAD_OPTS.wingFlap = ctx.wingFlap
     ARMOR_OPTS.heartPulse = lerp(2.4, 0.6, ez)
     ARMOR_OPTS.trimGlow = lerp(0.80, 0.45, ez)
     ctx.eyeGlint = 0.92 * rEnv
@@ -1360,6 +1369,8 @@ local function evalAct5(p, fc, ctx, so)
   HEAD_OPTS.eyeFlare = lerp(0.55, 0.0, ez)
   HEAD_OPTS.fangDrop = 0.0
   HEAD_OPTS.rubyFlare = lerp(0.35, 0.0, ez)
+  HEAD_OPTS.earFlare = 0.0
+  HEAD_OPTS.wingFlap = ctx.wingFlap
   ARMOR_OPTS.heartPulse = lerp(0.6, 0.0, ez)
   ARMOR_OPTS.trimGlow = lerp(0.45, 0.0, ez)
   CAPE_OPTS.hideOrbitBats = (ez < 0.70)

@@ -1408,6 +1408,33 @@ local function runBoss1ReworkUnitTest()
     for _ = 1, 900 do b1Mod.update(w, p, b1, 1.0, combat, bossHazards, nil, cam0) end
     assert(select(1, countGarg()) == 5, "VAMPIRE_GARGOYLE count exceeded cap 5")
 
+    -- 2b. Lop-ear spring-damper physics assertions (zero-GC scalars, inertia, damping, facing whip)
+    do
+      local epW = { frameCount = 0, enemies = {}, enemyBullets = {}, bossTelegraphs = {}, bossShockwaves = {}, particles = {}, damageTexts = {} }
+      local epP = { x = 500, y = 0, vx = 0, vy = 0, radius = 14, iFrames = 999, bossIFrames = 999 }
+      local epB = { x = 0, y = 0, radius = 38, hp = 30000, maxHp = 30000, dmg = 49, speed = b1Mod.CONFIG.speed, facing = 1 }
+      b1Mod.init(epB, epW)
+      epB.actionState = "CHASE"; epB.isTargetable = true; epB.skillCooldown = 9999
+      for i = 1, 8 do
+        epW.frameCount = i
+        epB.x = epB.x + 4
+        b1Mod.update(epW, epP, epB, 1.0, combat, bossHazards, nil, cam0)
+      end
+      assert((epB.earLagX or 0) < -0.05 and (epB.earTipLagX or 0) < -0.01, "Moving right must trail earLagX and earTipLagX negatively")
+      local lagMoving = math.abs(epB.earLagX)
+      -- Stop moving and let spring-damper settle toward 0 (holding player stationary close to avoid chase movement)
+      for i = 9, 80 do
+        epW.frameCount = i
+        epP.x, epP.y = epB.x, epB.y
+        b1Mod.update(epW, epP, epB, 1.0, combat, bossHazards, nil, cam0)
+      end
+      assert(math.abs(epB.earLagX or 0) < lagMoving * 0.25, "Ear spring-damper must damp back toward 0 when stopped")
+      epB.earVelX = 0
+      epB.facing = -1
+      b1Mod.update(epW, epP, epB, 1.0, combat, bossHazards, nil, cam0)
+      assert((epB.earVelX or 0) < -0.10, "Flipping facing must inject whip impulse into earVelX")
+    end
+
     -- 3. Gargoyle AI + zero melee cone + all 5 skins + crumbling stone death smoke render
     local gw = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
     local gp = { x = 0, y = 0, hp = 500, maxHp = 500, radius = 14, iFrames = 0, bossIFrames = 0, pushVx = 0, pushVy = 0 }
@@ -3030,6 +3057,7 @@ local function runUnitAssertions()
       local f4Parts = b1R.getParts()
       local f4E = { radius = 38 }
       local f4TpE = { radius = 38, teleportMaxTimer = 50, teleportResolveTimer = 42 }
+      local f4EarOpts = { earLagX = 0.85, earLagY = -0.65, earTipLagX = 0.95, earTipLagY = -0.75, earFlare = 0.35, wingFlap = 12, headTilt = 0.14 }
       local function runF4Step(fc)
         local enr = (fc % 2 == 0)
         f4TpE.teleportResolveTimer = enr and 42 or 28
@@ -3043,8 +3071,8 @@ local function runUnitAssertions()
         f4Parts.drawTeleportDeparture(f4TpE, fc)
         f4Parts.drawRepulsionWindupFx(0, fc, enr)
         f4Parts.drawRepulsionBurstFx(0, fc, 0.65, enr)
-        f4Parts.drawHeadAndFace(0, fc, false, enr, nil)
-        f4Parts.drawHeadAndFace(0, fc, true, false, nil)
+        f4Parts.drawHeadAndFace(0, fc, false, enr, f4EarOpts)
+        f4Parts.drawHeadAndFace(0, fc, true, false, f4EarOpts)
       end
       vg.reset()
       vg.setAlpha(0.75)

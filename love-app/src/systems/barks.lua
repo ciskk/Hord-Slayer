@@ -269,8 +269,7 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
   vg.scale(s, s)
 
   if bossKey == "BOSS_1" then
-    -- Lorde Vampírico: Imperial lop-eared vampire rabbit portrait (velvet inner ears, gold cuffs, Y-cleft, slit pupils, speaking fangs)
-    local earSway = sin(animT * 3.0) * 1.1
+    -- Lorde Vampírico: Imperial lop-eared vampire rabbit portrait (articulated drooping ears, Y-cleft, slit pupils, speaking fangs)
     local furLit = "#f4f6fa"
     local furShade = "#bcc5d4"
     local furShadeSoft = "#cfd6e3"
@@ -281,26 +280,65 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
     local goldTrim = isEnrage and "#d98a2b" or "#f1c40f"
 
     vg.push()
-    vg.translate(0, 1.2)
-    vg.scale(0.62, 0.62)
+    vg.translate(0, 1.4)
+    vg.scale(0.70, 0.70)
 
-    -- 1. Long swept lop-eared vampire rabbit ears with velvet inner pinna & gold cuff
-    local e0ox, e0oy, e0ix, e0iy = 6.8,  -13.6, 8.2,  -7.4
-    local e1ox, e1oy, e1ix, e1iy = 20.5, -12.4, 16.6, -3.6
-    local e2ox, e2oy = 33.2, -2.4 + earSway * 0.45
-    local e2ix, e2iy = 25.6,  4.4 + earSway * 0.45
-    local e3ox, e3oy = 40.6,  9.4 + earSway * 0.82
-    local e3ix, e3iy = 33.0, 12.4 + earSway * 0.82
-    local e4x,  e4y  = 41.8, 17.2 + earSway
-    local sh0x, sh0y = e0ox * 0.35 + e0ix * 0.65, e0oy * 0.35 + e0iy * 0.65
-    local sh1x, sh1y = e1ox * 0.35 + e1ix * 0.65, e1oy * 0.35 + e1iy * 0.65
-    local sh2x, sh2y = e2ox * 0.35 + e2ix * 0.65, e2oy * 0.35 + e2iy * 0.65
-    local sh3x, sh3y = e3ox * 0.35 + e3ix * 0.65, e3oy * 0.35 + e3iy * 0.65
-    local cOutX, cOutY = e1ox + (e2ox - e1ox) * 0.38, e1oy + (e2oy - e1oy) * 0.38
-    local cInX,  cInY  = e1ix + (e2ix - e1ix) * 0.38, e1iy + (e2iy - e1iy) * 0.38
-    for side = -1, 1, 2 do
-      vg.push()
-      vg.scale(side, 1)
+    -- 1. Articulated 3-hinge lop rabbit ears hugging the slender face (asymmetric breeze + phase lag + speak bounce)
+    local L1, L2, L3, L4 = 9.4, 10.6, 9.6, 5.6
+    local hw0, hw1, hw2, hw3 = 3.0, 3.9, 4.1, 3.3
+    local w1 = sin(animT * 3.8 - 0.55) * 0.06
+    local w2 = sin(animT * 3.8 - 1.25) * 0.10
+    local w3 = sin(animT * 3.8 - 1.95) * 0.14
+    local bz1 = sin(animT * 1.9) * 0.07
+    local bz2 = sin(animT * 1.9 - 0.75) * 0.11
+    local bz3 = sin(animT * 1.9 - 1.50) * 0.14
+    local stShift = isEnrage and 0.08 or 0.0
+    local spBounce = speak * 0.08
+    for s = -1, 1, 2 do
+      local a1 = max(0.42, min(1.05, 0.72 + stShift * 0.6 + s * bz1 + w1 + spBounce * 0.5))
+      local a2 = max(a1 - 0.55, min(a1 + 0.32, 0.36 + stShift + s * bz2 + w2 + spBounce))
+      local a3 = max(a2 - 0.42, min(a2 + 0.42, 0.24 + stShift * 0.9 + s * bz3 + w3 + spBounce * 1.1))
+      local a4 = max(a3 - 0.38, min(a3 + 0.42, 0.30 + stShift * 0.8 + s * bz3 * 1.15 + w3 * 1.15 + spBounce * 1.2))
+
+      local c0x, c0y = s * 7.6, -12.4
+      local c1x, c1y = c0x + s * sin(a1) * L1, c0y + cos(a1) * L1
+      local c2x, c2y = c1x + s * sin(a2) * L2, c1y + cos(a2) * L2
+      local c3x, c3y = c2x + s * sin(a3) * L3, c2y + cos(a3) * L3
+      local e4x, e4y = c3x + s * sin(a4) * L4, c3y + cos(a4) * L4
+
+      local na1, na2, na3 = (a1 + a2) * 0.5, (a2 + a3) * 0.5, (a3 + a4) * 0.5
+      local nx0, ny0 = s * cos(a1),  -sin(a1)
+      local nx1, ny1 = s * cos(na1), -sin(na1)
+      local nx2, ny2 = s * cos(na2), -sin(na2)
+      local nx3, ny3 = s * cos(na3), -sin(na3)
+
+      local e0ox, e0oy = c0x + nx0 * hw0, c0y + ny0 * hw0
+      local e0ix, e0iy = c0x - nx0 * hw0, c0y - ny0 * hw0
+      local e1ox, e1oy = c1x + nx1 * hw1, c1y + ny1 * hw1
+      local e1ix, e1iy = c1x - nx1 * hw1, c1y - ny1 * hw1
+      local e2ox, e2oy = c2x + nx2 * hw2, c2y + ny2 * hw2
+      local e2ix, e2iy = c2x - nx2 * hw2, c2y - ny2 * hw2
+      local e3ox, e3oy = c3x + nx3 * hw3, c3y + ny3 * hw3
+      local e3ix, e3iy = c3x - nx3 * hw3, c3y - ny3 * hw3
+
+      local sh0x, sh0y = e0ox * 0.35 + e0ix * 0.65, e0oy * 0.35 + e0iy * 0.65
+      local sh1x, sh1y = e1ox * 0.35 + e1ix * 0.65, e1oy * 0.35 + e1iy * 0.65
+      local sh2x, sh2y = e2ox * 0.35 + e2ix * 0.65, e2oy * 0.35 + e2iy * 0.65
+      local sh3x, sh3y = e3ox * 0.35 + e3ix * 0.65, e3oy * 0.35 + e3iy * 0.65
+
+      local q0cx, q0cy = (c0x + c1x) * 0.5, (c0y + c1y) * 0.5
+      local q0hw = (hw0 + hw1) * 0.5
+      local p0ox, p0oy = q0cx + nx0 * (q0hw * 0.48), q0cy + ny0 * (q0hw * 0.48)
+      local p0ix, p0iy = q0cx - nx0 * (q0hw * 0.54), q0cy - ny0 * (q0hw * 0.54)
+      local p1ox, p1oy = c1x + nx1 * (hw1 * 0.48), c1y + ny1 * (hw1 * 0.48)
+      local p1ix, p1iy = c1x - nx1 * (hw1 * 0.54), c1y - ny1 * (hw1 * 0.54)
+      local p2ox, p2oy = c2x + nx2 * (hw2 * 0.48), c2y + ny2 * (hw2 * 0.48)
+      local p2ix, p2iy = c2x - nx2 * (hw2 * 0.54), c2y - ny2 * (hw2 * 0.54)
+      local ptx,  pty  = c2x + (c3x - c2x) * 0.68, c2y + (c3y - c2y) * 0.68
+
+      local cOutX, cOutY = e1ox + (e2ox - e1ox) * 0.28, e1oy + (e2oy - e1oy) * 0.28
+      local cInX,  cInY  = e1ix + (e2ix - e1ix) * 0.28, e1iy + (e2iy - e1iy) * 0.28
+
       vg.setFillColor(furLit)
       vg.beginPath()
       vg.moveTo(e0ox, e0oy); vg.lineTo(e1ox, e1oy); vg.lineTo(e1ix, e1iy); vg.lineTo(e0ix, e0iy); vg.closePath()
@@ -319,14 +357,15 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
 
       vg.setFillColor(earInner)
       vg.beginPath()
-      vg.moveTo(12.4, -9.2); vg.lineTo(21.6, -7.8); vg.lineTo(18.6, -2.2); vg.lineTo(11.4, -5.8); vg.closePath()
-      vg.moveTo(21.6, -7.8); vg.lineTo(31.2, 1.0 + earSway * 0.45); vg.lineTo(26.6, 3.6 + earSway * 0.45); vg.lineTo(18.6, -2.2); vg.closePath()
-      vg.moveTo(31.2, 1.0 + earSway * 0.45); vg.lineTo(37.0, 10.4 + earSway * 0.78); vg.lineTo(26.6, 3.6 + earSway * 0.45); vg.closePath()
+      vg.moveTo(p0ox, p0oy); vg.lineTo(p1ox, p1oy); vg.lineTo(p1ix, p1iy); vg.lineTo(p0ix, p0iy); vg.closePath()
+      vg.moveTo(p1ox, p1oy); vg.lineTo(p2ox, p2oy); vg.lineTo(p2ix, p2iy); vg.lineTo(p1ix, p1iy); vg.closePath()
+      vg.moveTo(p2ox, p2oy); vg.lineTo(ptx, pty);   vg.lineTo(p2ix, p2iy); vg.closePath()
       vg.fill()
+
       vg.setStrokeColor(earInnerRim)
       vg.setLineWidth(1.0)
       vg.beginPath()
-      vg.moveTo(12.4, -9.2); vg.lineTo(21.6, -7.8); vg.lineTo(31.2, 1.0 + earSway * 0.45); vg.lineTo(37.0, 10.4 + earSway * 0.78)
+      vg.moveTo(p0ox, p0oy); vg.lineTo(p1ox, p1oy); vg.lineTo(p2ox, p2oy); vg.lineTo(ptx, pty)
       vg.stroke()
 
       vg.setStrokeColor(furOutline)
@@ -339,9 +378,8 @@ local function drawAnimatedBossHead(bossKey, cx, cy, r, animT, isEnrage, spCol)
       vg.setStrokeColor(goldTrim)
       vg.setLineWidth(1.35)
       vg.beginPath()
-      vg.moveTo(cOutX, cOutY - 0.5); vg.lineTo(cInX, cInY + 0.5)
+      vg.moveTo(cOutX, cOutY); vg.lineTo(cInX, cInY)
       vg.stroke()
-      vg.pop()
     end
 
     -- 2. Faceted slender leporine skull & muzzle (strictly convex decagon)
