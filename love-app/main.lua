@@ -2994,8 +2994,12 @@ local function runUnitAssertions()
       { actionState = "WINDUP", currentSkill = "PINCER_SHOT", isWingPrepping = true },
       { actionState = "WINDUP", currentSkill = "REPULSION", isWingPrepping = true },
       { actionState = "WINDUP", currentSkill = "SPIRAL_BARRAGE" },
+      { actionState = "WINDUP", currentSkill = "SWARM" },
+      { actionState = "WINDUP", currentSkill = "CRIMSON_CAGE" },
+      { actionState = "WINDUP", currentSkill = "BLOOD_BURST", isEnraged = true },
       { actionState = "CHANNELING_SPIRAL" },
       { actionState = "RECOVERY", isVulnerable = true },
+      { actionState = "RECOVERY", isVulnerable = true, isCleaving = true, cleaveProgress = 0.5 },
       { actionState = "MIST_BRAKE", actionTimer = 12 },
       { actionState = "MIST_DASH", mistState = "DASHING", afterImages = { { x = -30, y = 4, facing = 1, life = 10, maxLife = 14 } } },
       { actionState = "TELEPORTING", teleportResolveTimer = 26 },
@@ -3017,6 +3021,60 @@ local function runUnitAssertions()
     end
     local tx1, ty1 = vg.transformPoint(10, 20)
     assert(math.abs(vg.getAlpha() - 0.75) < 1e-4 and math.abs(tx1 - 10) < 1e-4 and math.abs(ty1 - 20) < 1e-4, "vg stack balanced after Boss 1 matrix")
+
+    -- Fase 4: Zero-GC & zero-triangulate verification on the 4 new Fase 4 helpers (Option A)
+    do
+      local b1R = require("src.render.bosses.vampireLordRenderer")
+      local f4Parts = b1R.getParts()
+      local f4E = { radius = 38 }
+      local function runF4Step(fc)
+        local enr = (fc % 2 == 0)
+        f4Parts.drawVulnerabilityGliph(f4E, fc)
+        f4Parts.drawSpiralRosette(0, fc, enr)
+        f4Parts.drawPincerWingCharge(-1, 1.35, 6, enr and -12 or 0, fc, enr)
+        f4Parts.drawPincerWingCharge(1, 1.35, 6, enr and -12 or 0, fc, enr)
+        f4Parts.drawCastSpellCue("SWARM", 0, fc, enr)
+        f4Parts.drawCastSpellCue("CRIMSON_CAGE", 0, fc, enr)
+        f4Parts.drawCastSpellCue("BLOOD_BURST", 0, fc, enr)
+      end
+      vg.reset()
+      vg.setAlpha(0.75)
+      for i = 1, 16 do
+        runF4Step(10 + i)
+      end
+      local origTri = love.math.triangulate
+      local prevJit = jit and jit.status and jit.status()
+      local triCalls = 0
+      local function triHook(...)
+        triCalls = triCalls + 1
+        return origTri(...)
+      end
+      local f4Ok, f4Err = pcall(function()
+        vg.reset()
+        vg.setAlpha(0.75)
+        love.math.triangulate = triHook
+        if jit and jit.off then jit.off(); jit.flush() end
+        collectgarbage("collect")
+        collectgarbage("collect")
+        collectgarbage("stop")
+        local memBefore = collectgarbage("count")
+        for i = 1, 120 do
+          runF4Step(30 + i)
+        end
+        local deltaKb = collectgarbage("count") - memBefore
+        collectgarbage("restart")
+        love.math.triangulate = origTri
+        if prevJit and jit and jit.on then jit.on() end
+        print(string.format("[UNIT BOSS1 FASE4 ZERO-GC] 120f delta=%.2fKB tri=%d", deltaKb, triCalls))
+        assert(triCalls == 0, string.format("Boss 1 Fase 4 zero-GC triggered love.math.triangulate %d times", triCalls))
+        assert(deltaKb <= 0.5, string.format("Boss 1 Fase 4 zero-GC exceeded 0.5KB: %.2fKB", deltaKb))
+        assert(math.abs(vg.getAlpha() - 0.75) < 1e-4, "vg alpha leaked during Boss 1 Fase 4 zero-GC loop")
+      end)
+      collectgarbage("restart")
+      love.math.triangulate = origTri
+      if prevJit and jit and jit.on then jit.on() end
+      if not f4Ok then error(f4Err) end
+    end
 
     -- Fase 0: Reusable parameterized Boss 1 anatomical parts & vg stack balance
     do

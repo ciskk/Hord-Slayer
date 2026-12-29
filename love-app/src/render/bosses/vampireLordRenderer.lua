@@ -55,7 +55,7 @@ local function setRad(g, x0, y0, r0, x1, y1, r1)
 end
 
 -- Reusable anatomical opts tables (zero per-frame allocations)
-local OPTS_WING  = { dim = false, veinGlow = 0 }
+local OPTS_WING  = { dim = false, veinGlow = 0, droopY = 0 }
 local OPTS_CAPE  = { dim = false, capeOpen = 1.0, hideOrbitBats = false }
 local OPTS_ARMOR = { dim = false, heartGlow = 1.0, heartPulse = 0, trimGlow = 0 }
 local OPTS_HEAD  = { dim = false, headTilt = 0, eyeLit = 1.0, eyeFlare = 0, fangDrop = 0, rubyFlare = 0 }
@@ -723,6 +723,7 @@ local function drawSingleWing(side, flap, span, isVuln, isEnraged, fc, opts)
 
   local dim = isVuln or (opts and opts.dim)
   local veinGlow = (opts and opts.veinGlow) or 0
+  local droopY = (opts and opts.droopY) or 0
   local hasVeinGlow = (not dim) and (veinGlow > 0)
   local boneCol = dim and "#1a0b12" or (isEnraged and "#380512" or "#1a040b")
   local boneHighlight = dim and "#3a1b25" or (isEnraged and "#d98a2b" or "#b38f4d")
@@ -731,15 +732,15 @@ local function drawSingleWing(side, flap, span, isVuln, isEnraged, fc, opts)
   local yLift = (isEnraged and not dim) and (-9 * span) or 0
   local rootX, rootY = -8, -18
   local elbowX = -52 * span
-  local elbowY = (-62 + flap) * span + yLift
+  local elbowY = (-62 + flap) * span + yLift + droopY * 0.95
   local tip1X = -98 * span
-  local tip1Y = (-50 + flap * 1.35) * span + yLift
+  local tip1Y = (-50 + flap * 1.35) * span + yLift + droopY * 1.45
   local tip2X = -92 * span
-  local tip2Y = (-2 + flap * 1.05) * span + yLift
+  local tip2Y = (-2 + flap * 1.05) * span + yLift + droopY * 1.05
   local tip3X = -72 * span
-  local tip3Y = (36 + flap * 0.7) * span + yLift
+  local tip3Y = (36 + flap * 0.7) * span + yLift + droopY * 0.65
   local tip4X = -44 * span
-  local tip4Y = (64 + flap * 0.3) * span + yLift
+  local tip4Y = (64 + flap * 0.3) * span + yLift + droopY * 0.30
 
   -- 1. 4-phalanx scalloped wing membrane with Subsurface Scattering radial gradient
   local sssGrad = dim and G_SSS_VULN or (isEnraged and G_SSS_ENR or G_SSS_NORMAL)
@@ -823,7 +824,7 @@ local function drawSingleWing(side, flap, span, isVuln, isEnraged, fc, opts)
   vg.setFillColor(boneCol)
   vg.beginPath()
   vg.moveTo(elbowX - 1.5 * span, elbowY - 2.0)
-  vg.lineTo(elbowX - 13 * span, elbowY - 15)
+  vg.lineTo(elbowX - 13 * span, elbowY - 15 + droopY * 0.35)
   vg.lineTo(elbowX + 2.8 * span, elbowY + 0.5)
   vg.closePath()
   vg.fill()
@@ -831,7 +832,7 @@ local function drawSingleWing(side, flap, span, isVuln, isEnraged, fc, opts)
   vg.setLineWidth(1.25)
   vg.beginPath()
   vg.moveTo(elbowX - 1.5 * span, elbowY - 2.0)
-  vg.lineTo(elbowX - 13 * span, elbowY - 15)
+  vg.lineTo(elbowX - 13 * span, elbowY - 15 + droopY * 0.35)
   vg.lineTo(elbowX + 2.8 * span, elbowY + 0.5)
   vg.stroke()
 
@@ -1966,7 +1967,7 @@ local function drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneli
 
   local dim = isVuln or (opts and opts.dim)
   local spread = (opts and opts.spread ~= nil) and opts.spread or (e and (e.armSpread or 0) or 0)
-  local isCasting = isWindup and e and (e.currentSkill == "SWARM" or e.currentSkill == "PINCER_SHOT" or e.currentSkill == "CRIMSON_CAGE" or e.currentSkill == "BLOOD_BURST")
+  local isCasting = isChanneling or (isWindup and e and (e.currentSkill == "SWARM" or e.currentSkill == "PINCER_SHOT" or e.currentSkill == "CRIMSON_CAGE" or e.currentSkill == "BLOOD_BURST" or e.currentSkill == "SPIRAL_BARRAGE"))
   local reach = (opts and opts.reach ~= nil) and opts.reach or (((isWindup or isChanneling) and 15 or 0) + spread * 12)
   local liftY = (opts and opts.liftY ~= nil) and opts.liftY or (isCasting and (-20 - sin(fc * 0.25) * 4) or (spread * -8))
   local rLiftOff = (opts and opts.rightLiftY) or 0
@@ -2352,27 +2353,112 @@ local function drawTeleportDeparture(e, fc)
   vg.pop()
 end
 
+-- Zero-GC cracked antique-gold gothic vulnerability seal (isometric projection, strictly convex shards)
 local function drawVulnerabilityGliph(e, fc)
-  local pulse = sin(fc * 0.18) * 3
-  local R = (e.radius or 38) * 0.95 + pulse
+  local R = (e.radius or 38) * 1.54 + sin(fc * 0.14) * 1.6
+  local rot = fc * 0.012 + sin(fc * 0.06) * 0.05
 
-  vg.setFillColor("rgba(241, 196, 15, 0.15)")
-  vg.fillEllipse(0, 40, R, 15, 0, 28)
-  vg.setStrokeColor("#f1c40f")
-  vg.setLineWidth(2.2)
-  vg.strokeEllipse(0, 40, R, 15, 0, 28)
+  vg.setLineCap("round")
+  vg.push()
+  vg.translate(0, 72)
+  vg.scale(1, 0.38)
 
-  local rot = fc * 0.025
-  vg.setLineWidth(1.8)
-  for k = 0, 4 do
-    local a = rot + (k * TAU / 5)
-    local rx = cos(a) * R
-    local ry = 40 + sin(a) * 15
+  -- 1. Drained contact shadow & muted antique amber wash
+  vg.setFillColor(8 / 255, 3 / 255, 10 / 255, 0.46)
+  vg.fillCircle(0, 0, R * 1.06, 28)
+  vg.setFillColor(218 / 255, 165 / 255, 32 / 255, 0.10)
+  vg.fillCircle(0, 0, R * 0.94, 24)
+
+  -- 2. Outer broken ring split into 4 iron-backed antique-gold arcs
+  local segSpan = PI * 0.5
+  for k = 0, 3 do
+    local a0 = rot + k * segSpan + 0.13
+    local a1 = rot + (k + 1) * segSpan - 0.13
+    vg.setStrokeColor(28 / 255, 18 / 255, 6 / 255, 0.85)
+    vg.setLineWidth(4.6)
     vg.beginPath()
-    vg.moveTo(rx - 3, ry - 3); vg.lineTo(rx + 3, ry + 3)
-    vg.moveTo(rx + 3, ry - 3); vg.lineTo(rx - 3, ry + 3)
+    vg.arc(0, 0, R, a0, a1, false, 10)
+    vg.stroke()
+
+    vg.setStrokeColor(230 / 255, 184 / 255, 56 / 255, 0.92)
+    vg.setLineWidth(2.2)
+    vg.beginPath()
+    vg.arc(0, 0, R, a0, a1, false, 10)
+    vg.stroke()
+
+    vg.setStrokeColor(1, 241 / 255, 184 / 255, 0.72)
+    vg.setLineWidth(0.9)
+    vg.beginPath()
+    vg.arc(0, 0, R - 1.5, a0 + 0.04, a1 - 0.04, false, 10)
     vg.stroke()
   end
+
+  -- 3. Inner fragmented ring (offset from outer breaks)
+  local innerR = R * 0.64
+  vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, 0.52)
+  vg.setLineWidth(1.2)
+  for k = 0, 3 do
+    local a0 = rot + k * segSpan + 0.32
+    local a1 = rot + (k + 1) * segSpan - 0.28
+    vg.beginPath()
+    vg.arc(0, 0, innerR, a0, a1, false, 8)
+    vg.stroke()
+  end
+
+  -- 4. Four cardinal jagged radial fracture cracks + convex gold spark diamond
+  for k = 0, 3 do
+    local a = rot + k * segSpan
+    local ca, sa = cos(a), sin(a)
+    local nx, ny = -sa, ca
+    local p1x, p1y = ca * (R * 0.48), sa * (R * 0.48)
+    local p2x, p2y = ca * (R * 0.76) + nx * 4.5, sa * (R * 0.76) + ny * 4.5
+    local p3x, p3y = ca * (R * 1.03) - nx * 3.8, sa * (R * 1.03) - ny * 3.8
+    local p4x, p4y = ca * (R * 1.24) + nx * 2.2, sa * (R * 1.24) + ny * 2.2
+
+    vg.beginPath()
+    vg.moveTo(p1x, p1y)
+    vg.lineTo(p2x, p2y)
+    vg.lineTo(p3x, p3y)
+    vg.lineTo(p4x, p4y)
+    vg.setStrokeColor(26 / 255, 13 / 255, 4 / 255, 0.82)
+    vg.setLineWidth(3.0)
+    vg.stroke()
+    vg.setStrokeColor(1, 234 / 255, 167 / 255, 0.92)
+    vg.setLineWidth(1.3)
+    vg.stroke()
+
+    local dx, dy = ca * R, sa * R
+    local sr = 4.0
+    vg.setFillColor(1, 234 / 255, 167 / 255, 0.95)
+    vg.beginPath()
+    vg.moveTo(dx, dy - sr)
+    vg.lineTo(dx + sr * 0.85, dy)
+    vg.lineTo(dx, dy + sr)
+    vg.lineTo(dx - sr * 0.85, dy)
+    vg.closePath()
+    vg.fill()
+  end
+
+  vg.pop()
+
+  -- 5. Four tiny antique-gold dust motes rising vertically from the fracture breaks
+  for k = 0, 3 do
+    local ph = (fc * 0.016 + k * 0.25) % 1.0
+    local a = rot + k * segSpan
+    local ex = cos(a) * R
+    local ey = 72 + sin(a) * R * 0.38 - ph * 40
+    local dr = (1 - ph * 0.5) * 2.0
+    vg.setFillColor(1, 224 / 255, 130 / 255, (1 - ph) * 0.85)
+    vg.beginPath()
+    vg.moveTo(ex, ey - dr * 1.25)
+    vg.lineTo(ex + dr * 0.85, ey)
+    vg.lineTo(ex, ey + dr * 1.25)
+    vg.lineTo(ex - dr * 0.85, ey)
+    vg.closePath()
+    vg.fill()
+  end
+
+  vg.setLineCap("butt")
 end
 
 -- Helper: draw persistent world-space Crimson Bat Cage + Cleave Slash Arcs (stays visible during chained MIST_DASH!)
@@ -2541,6 +2627,284 @@ local function drawEnrageMorphFx(bob, fc, intensity, prog)
   end
 end
 
+-- Zero-GC gothic crimson & gold rose sigil for CHANNELING_SPIRAL (strictly convex petals & droplets)
+local function drawSpiralRosette(bob, fc, isEnraged)
+  vg.push()
+  vg.translate(0, 4 + bob)
+
+  -- Outer soft crimson aura & thin antique/burned-gold rim
+  vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.38)
+  vg.setLineWidth(2.6)
+  vg.strokeCircle(0, 0, 22.5, 28)
+
+  if isEnraged then
+    vg.setStrokeColor(1, 192 / 255, 92 / 255, 0.86)
+  else
+    vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, 0.78)
+  end
+  vg.setLineWidth(1.15)
+  vg.strokeCircle(0, 0, 21.5, 28)
+
+  -- 8 rotating ogival petals (alternating long & short convex diamonds)
+  local rot1 = fc * 0.055
+  for k = 0, 7 do
+    local a = rot1 + k * (TAU / 8)
+    local ca, sa = cos(a), sin(a)
+    local nx, ny = -sa, ca
+    local isLong = (k % 2 == 0)
+    local rIn = 10.5
+    local rMid = isLong and 17.0 or 14.5
+    local rOut = isLong and 24.0 or 18.5
+    local hw = isLong and 2.6 or 2.0
+
+    vg.beginPath()
+    vg.moveTo(ca * rIn, sa * rIn)
+    vg.lineTo(ca * rMid + nx * hw, sa * rMid + ny * hw)
+    vg.lineTo(ca * rOut, sa * rOut)
+    vg.lineTo(ca * rMid - nx * hw, sa * rMid - ny * hw)
+    vg.closePath()
+    vg.setFillColor(150 / 255, 10 / 255, 35 / 255, 0.38)
+    vg.fill()
+    if isLong then
+      vg.setStrokeColor(1, 42 / 255, 85 / 255, 0.86)
+    elseif isEnraged then
+      vg.setStrokeColor(1, 192 / 255, 92 / 255, 0.78)
+    else
+      vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, 0.72)
+    end
+    vg.setLineWidth(1.0)
+    vg.stroke()
+  end
+
+  -- Counter-rotating 4-point inner star (4 separate convex needles, keeps ruby heart visible)
+  local rot2 = -fc * 0.09
+  vg.setLineWidth(0.85)
+  for k = 0, 3 do
+    local a = rot2 + k * (PI * 0.5)
+    local ca, sa = cos(a), sin(a)
+    local nx, ny = -sa, ca
+    vg.beginPath()
+    vg.moveTo(ca * 6.5, sa * 6.5)
+    vg.lineTo(ca * 10.8 + nx * 1.85, sa * 10.8 + ny * 1.85)
+    vg.lineTo(ca * 15.5, sa * 15.5)
+    vg.lineTo(ca * 10.8 - nx * 1.85, sa * 10.8 - ny * 1.85)
+    vg.closePath()
+    vg.setFillColor(1, 220 / 255, 228 / 255, 0.75)
+    vg.fill()
+    vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.90)
+    vg.stroke()
+  end
+
+  -- 4 orbiting arterial blood droplets (convex 4-vertex tangent teardrops + glint)
+  local rot3 = fc * 0.11
+  local rOrb = 26.8 + sin(fc * 0.18) * 1.8
+  for k = 0, 3 do
+    local a = rot3 + k * (PI * 0.5)
+    local ox, oy = cos(a) * rOrb, sin(a) * rOrb
+    local tx, ty = -sin(a), cos(a)
+    local rx, ry = cos(a), sin(a)
+    vg.setFillColor("#ff1744")
+    vg.beginPath()
+    vg.moveTo(ox + tx * 3.8, oy + ty * 3.8)
+    vg.lineTo(ox + rx * 1.85, oy + ry * 1.85)
+    vg.lineTo(ox - tx * 2.6, oy - ty * 2.6)
+    vg.lineTo(ox - rx * 1.85, oy - ry * 1.85)
+    vg.closePath()
+    vg.fill()
+    vg.setFillColor("#ffe6ec")
+    vg.fillCircle(ox + tx * 1.1, oy + ty * 1.1, 1.1, 6)
+  end
+
+  vg.pop()
+end
+
+-- Zero-GC PINCER_SHOT wing charge locked directly to drawSingleWing elbow coordinates
+local function drawPincerWingCharge(side, span, flap, yLift, fc, isEnraged)
+  local rootX, rootY = -8, -18
+  local elbowX = -52 * span
+  local elbowY = (-62 + flap) * span + yLift
+  local tip1X = -98 * span
+  local tip1Y = (-50 + flap * 1.35) * span + yLift
+  local midTipX = elbowX + (tip1X - elbowX) * 0.40
+  local midTipY = elbowY + (tip1Y - elbowY) * 0.40
+  local pulse = (sin(fc * 0.30) + 1) * 0.5
+
+  vg.push()
+  vg.scale(side, 1)
+  vg.setLineCap("round")
+
+  -- 1. Arterial energy conduit running along upper wing bone into elbow focus
+  vg.beginPath()
+  vg.moveTo(rootX, rootY)
+  vg.lineTo(elbowX, elbowY)
+  vg.lineTo(midTipX, midTipY)
+  vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.72)
+  vg.setLineWidth(2.8)
+  vg.stroke()
+  vg.setStrokeColor(1, 230 / 255, 236 / 255, 0.86)
+  vg.setLineWidth(0.95)
+  vg.stroke()
+
+  -- 2. Counter-rotating twin micro-arcs framing elbow focus
+  local rOut = 10.2 + pulse * 2.2
+  local rIn = 7.4 + pulse * 1.4
+  local sOut = fc * 0.11
+  local sIn = -fc * 0.14
+  vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.90)
+  vg.setLineWidth(1.5)
+  vg.beginPath()
+  vg.arc(elbowX, elbowY, rOut, sOut, sOut + 1.9, false, 10)
+  vg.stroke()
+  vg.beginPath()
+  vg.arc(elbowX, elbowY, rOut, sOut + PI, sOut + PI + 1.9, false, 10)
+  vg.stroke()
+
+  if isEnraged then
+    vg.setStrokeColor(1, 192 / 255, 92 / 255, 0.90)
+  else
+    vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, 0.84)
+  end
+  vg.setLineWidth(0.95)
+  vg.beginPath()
+  vg.arc(elbowX, elbowY, rIn, sIn, sIn + 1.7, false, 8)
+  vg.stroke()
+  vg.beginPath()
+  vg.arc(elbowX, elbowY, rIn, sIn + PI, sIn + PI + 1.7, false, 8)
+  vg.stroke()
+
+  -- 3. Soft translucent halo & 4-point flare from TWO crossed convex diamonds (zero triangulate)
+  vg.setFillColor(1, 23 / 255, 68 / 255, 0.28)
+  vg.fillCircle(elbowX, elbowY, 9.5 + pulse * 1.8, 14)
+
+  local arm1 = 12.5 + pulse * 2.8
+  local hw1 = 2.8
+  vg.setFillColor(1, 23 / 255, 68 / 255, 0.94)
+  vg.beginPath()
+  vg.moveTo(elbowX, elbowY - arm1); vg.lineTo(elbowX + hw1, elbowY)
+  vg.lineTo(elbowX, elbowY + arm1); vg.lineTo(elbowX - hw1, elbowY)
+  vg.closePath()
+  vg.fill()
+  vg.beginPath()
+  vg.moveTo(elbowX - arm1, elbowY); vg.lineTo(elbowX, elbowY - hw1)
+  vg.lineTo(elbowX + arm1, elbowY); vg.lineTo(elbowX, elbowY + hw1)
+  vg.closePath()
+  vg.fill()
+
+  local arm2 = 6.2 + pulse * 1.4
+  local hw2 = 1.5
+  vg.setFillColor(1, 224 / 255, 232 / 255, 0.96)
+  vg.beginPath()
+  vg.moveTo(elbowX, elbowY - arm2); vg.lineTo(elbowX + hw2, elbowY)
+  vg.lineTo(elbowX, elbowY + arm2); vg.lineTo(elbowX - hw2, elbowY)
+  vg.closePath()
+  vg.fill()
+  vg.beginPath()
+  vg.moveTo(elbowX - arm2, elbowY); vg.lineTo(elbowX, elbowY - hw2)
+  vg.lineTo(elbowX + arm2, elbowY); vg.lineTo(elbowX, elbowY + hw2)
+  vg.closePath()
+  vg.fill()
+
+  vg.setFillColor("#ffffff")
+  vg.fillCircle(elbowX, elbowY, 2.4 + pulse * 0.5, 10)
+
+  -- 4. Small outward directional chevron telegraphing flanking salvo
+  local cx = elbowX - 13 - pulse * 2.5
+  local cy = elbowY + 2
+  vg.setStrokeColor(isEnraged and "#ffc05c" or "#f5d469")
+  vg.setLineWidth(1.5)
+  vg.beginPath()
+  vg.moveTo(cx + 4.5, cy - 4.0)
+  vg.lineTo(cx - 2.0, cy)
+  vg.lineTo(cx + 4.5, cy + 4.0)
+  vg.stroke()
+
+  vg.setLineCap("butt")
+  vg.pop()
+end
+
+-- Zero-GC differentiated spell windup focal cues for SWARM, CRIMSON_CAGE & BLOOD_BURST
+local function drawCastSpellCue(skill, bob, fc, isEnraged)
+  vg.setLineCap("round")
+  if skill == "SWARM" then
+    for side = -1, 1, 2 do
+      local ph = fc * 0.35 + side
+      local bx = side * (50 + sin(ph) * 5)
+      local by = -4 + bob + cos(fc * 0.40 + side) * 7
+      local arcAng = (side == 1) and -0.4 or (PI + 0.4)
+      vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.65)
+      vg.setLineWidth(1.4)
+      vg.beginPath()
+      vg.arc(bx - side * 5, by + 3, 9.5, arcAng - 0.85, arcAng + 0.45, false, 8)
+      vg.stroke()
+      drawArticulatedBat(bx, by, 6.2, sin(fc * 0.55 + side) * 3.8, side * 0.22, 0.94, "#140309", "#ff1744", "rgba(255, 92, 114, 0.55)")
+    end
+  elseif skill == "CRIMSON_CAGE" then
+    local cy = -24 + bob
+    local r = 36
+    local goldR, goldG, goldB = 241 / 255, 196 / 255, 15 / 255
+    if isEnraged then goldR, goldG, goldB = 1, 192 / 255, 92 / 255 end
+    -- Two elevated gothic crescent arcs flanking shoulders/palms with open top escape gap
+    for side = -1, 1, 2 do
+      local a0 = (side == 1) and -0.78 or (PI - 0.82)
+      local a1 = (side == 1) and 0.82 or (PI + 0.78)
+      vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.82)
+      vg.setLineWidth(2.6)
+      vg.beginPath()
+      vg.arc(0, cy, r, a0, a1, false, 12)
+      vg.stroke()
+      vg.setStrokeColor(goldR, goldG, goldB, 0.82)
+      vg.setLineWidth(1.0)
+      vg.beginPath()
+      vg.arc(0, cy, r + 2.2, a0 + 0.08, a1 - 0.08, false, 12)
+      vg.stroke()
+
+      local bAng = a0 + (a1 - a0) * ((sin(fc * 0.14 + side) + 1) * 0.5)
+      local bx = cos(bAng) * r
+      local by = cy + sin(bAng) * r
+      drawArticulatedBat(bx, by, 4.6, sin(fc * 0.55 + side) * 2.8, 0, 0.92, "#19030a", "#ff1744", "rgba(255, 224, 178, 0.45)")
+    end
+  elseif skill == "BLOOD_BURST" then
+    local pulse = (sin(fc * 0.35) + 1) * 0.5
+    -- Two arterial tendrils pulsing from lowered palms down toward the ground
+    for side = -1, 1, 2 do
+      local px = side * 44
+      local py = 15 + bob
+      local gx = side * (38 + pulse * 4)
+      local gy = 70
+      local mx = side * (46 + sin(fc * 0.30 + side) * 3)
+      local my = 46 + bob * 0.3
+      vg.beginPath()
+      vg.moveTo(px, py)
+      vg.quadraticCurveTo(mx, my, gx, gy)
+      vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.82)
+      vg.setLineWidth(2.6)
+      vg.stroke()
+      vg.setStrokeColor(1, 200 / 255, 130 / 255, 0.78)
+      vg.setLineWidth(0.9)
+      vg.stroke()
+    end
+    -- Cracked isometric pressure ring on the ground telegraphing geysers
+    vg.push()
+    vg.translate(0, 72)
+    vg.scale(1, 0.36)
+    local gr = 52 + sin(fc * 0.35) * 4
+    vg.setStrokeColor(1, 23 / 255, 68 / 255, 0.88)
+    vg.setLineWidth(2.4)
+    for k = 0, 3 do
+      local a0 = k * (PI * 0.5) + 0.16
+      local a1 = (k + 1) * (PI * 0.5) - 0.16
+      vg.beginPath()
+      vg.arc(0, 0, gr, a0, a1, false, 8)
+      vg.stroke()
+    end
+    vg.setStrokeColor(1, 192 / 255, 92 / 255, 0.75)
+    vg.setLineWidth(1.0)
+    vg.strokeCircle(0, 0, gr * 0.68, 18)
+    vg.pop()
+  end
+  vg.setLineCap("butt")
+end
+
 -- ============================================================================
 -- 4. Master Entry Point
 -- ============================================================================
@@ -2595,23 +2959,19 @@ function M.draw(e, frameCount, world)
   local isEnraged = (not not e.isEnraged) or (morph > 0.05)
   local isWindup = (st == "WINDUP")
   local isChanneling = (st == "CHANNELING_SPIRAL")
+  local isPincerPrep = ((e.isWingPrepping and e.currentSkill == "PINCER_SHOT") or (isWindup and e.currentSkill == "PINCER_SHOT"))
   local isCleaveWindup = (isWindup and e.currentSkill == "CLEAVE")
   local isCleaveActive = isCleaveWindup or e.isCleaving
   local isCleaveFollowThrough = (e.isCleaving == true and st == "RECOVERY")
+  local isPureVuln = isVuln and not isCleaveActive
   local cp = e.cleaveProgress or 0
+  local vulnBlend = isPureVuln and 1.0 or (isCleaveFollowThrough and (1 - clamp01(cp * 2.1)) or 0.0)
   local isMorphing = (pc ~= nil and morph > 0.01 and morph < 0.99)
   local isEnrageTrans = (st == "ENRAGE_TRANSITION")
   local etp = isEnrageTrans and (e.enrageTransitionProgress or clamp01(1 - max(0, e.actionTimer or 0) / max(1, e.enrageTransitionDuration or 55))) or 0
   local mEnv = isMorphing and sin(morph * PI) or 0
   local roarEnv = isEnrageTrans and sin(clamp01(etp / 0.78) * PI) or 0
   local etFade = isEnrageTrans and (1 - etp) or 0
-  local bob = isVuln and (isCleaveFollowThrough and ((e.floatBob or 0) * 0.5 + 12 * (1 - min(1, cp * 1.6))) or 12) or (e.floatBob or 0)
-  if isMorphing and not useMistOpts then
-    bob = bob - 10 * mEnv
-  elseif isEnrageTrans and not useMistOpts then
-    bob = bob - 7 * roarEnv
-  end
-  local bodyDim = isVuln and not (isCleaveFollowThrough and cp > 0.30)
 
   local isMistWindup = (st == "WINDUP" and e.currentSkill == "MIST_DASH")
   local isMistPivot  = (st == "MIST_DASH_PAUSE" or e.mistState == "PIVOT")
@@ -2620,6 +2980,18 @@ function M.draw(e, frameCount, world)
   local wp = isMistWindup and ((e.mistWindupProgress ~= nil) and max(0, min(1, e.mistWindupProgress)) or max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.mistWindupDuration or 32)))) or 0
   local pp = isMistPivot and ((e.mistPauseProgress ~= nil) and max(0, min(1, e.mistPauseProgress)) or max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.mistPauseDuration or 16)))) or 0
   local bp = isMistBrake and ((e.mistBrakeProgress ~= nil) and max(0, min(1, e.mistBrakeProgress)) or max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.mistBrakeDuration or 20)))) or 0
+
+  local vulnBob = 13 + sin(fc * 0.08) * 1.6
+  local bob = isPureVuln and vulnBob
+    or (isVuln and isCleaveFollowThrough and ((e.floatBob or 0) * 0.5 + vulnBob * vulnBlend) or (e.floatBob or 0))
+  if isChanneling and not useMistOpts then
+    bob = bob - 6 + sin(fc * 0.16) * 2.5
+  elseif isMorphing and not useMistOpts then
+    bob = bob - 10 * mEnv
+  elseif isEnrageTrans and not useMistOpts then
+    bob = bob - 7 * roarEnv
+  end
+  local bodyDim = isVuln and not (isCleaveFollowThrough and cp > 0.30)
 
   -- World-local back transition FX (BEFORE facing scale; skipped in shadow pass)
   if not isShadowPass then
@@ -2639,15 +3011,15 @@ function M.draw(e, frameCount, world)
   local capeOpen = 1.0
   local wingOpts, capeOpts, armorOpts, headOpts = nil, nil, nil, nil
   local reform, snap = 1.0, 0.0
+  OPTS_WING.dim = false; OPTS_WING.veinGlow = 0; OPTS_WING.droopY = 0
+  OPTS_CAPE.dim = false; OPTS_CAPE.capeOpen = 1.0; OPTS_CAPE.hideOrbitBats = false
+  OPTS_ARMOR.dim = false; OPTS_ARMOR.heartGlow = 1.0; OPTS_ARMOR.heartPulse = 0; OPTS_ARMOR.trimGlow = 0
+  OPTS_HEAD.dim = false; OPTS_HEAD.headTilt = 0; OPTS_HEAD.eyeLit = 1.0; OPTS_HEAD.eyeFlare = 0; OPTS_HEAD.fangDrop = 0; OPTS_HEAD.rubyFlare = 0
   OPTS_ARMS.dim = false; OPTS_ARMS.spread = nil; OPTS_ARMS.reach = nil; OPTS_ARMS.liftY = nil
   OPTS_ARMS.rightLiftY = 0; OPTS_ARMS.rightReachX = 0; OPTS_ARMS.clawGlow = 0
   OPTS_ARMS.reveal = 0; OPTS_ARMS.leftReveal = 0; OPTS_ARMS.rightReveal = 0
   OPTS_ARMS.rightGrip = nil; OPTS_ARMS.cleaveProg = 0
   if useMistOpts then
-    OPTS_WING.dim = false; OPTS_WING.veinGlow = 0
-    OPTS_CAPE.dim = false; OPTS_CAPE.capeOpen = 1.0; OPTS_CAPE.hideOrbitBats = false
-    OPTS_ARMOR.dim = false; OPTS_ARMOR.heartGlow = 1.0; OPTS_ARMOR.heartPulse = 0; OPTS_ARMOR.trimGlow = 0
-    OPTS_HEAD.dim = false; OPTS_HEAD.headTilt = 0; OPTS_HEAD.eyeLit = 1.0; OPTS_HEAD.eyeFlare = 0; OPTS_HEAD.fangDrop = 0; OPTS_HEAD.rubyFlare = 0
 
     if isMistWindup then
       capeOpen = 1 - 0.78 * wp
@@ -2735,6 +3107,20 @@ function M.draw(e, frameCount, world)
     OPTS_SCYTHE.dim = false
     OPTS_SCYTHE.isCleaving = not not e.isCleaving
     OPTS_SCYTHE.isFollowThrough = isCleaveFollowThrough
+    if isCleaveFollowThrough then
+      OPTS_WING.droopY = 28 * vulnBlend
+      OPTS_HEAD.headTilt = 0.16 * vulnBlend
+      wingOpts, headOpts = OPTS_WING, OPTS_HEAD
+    end
+  elseif isPureVuln then
+    capeOpen = 0.68
+    OPTS_WING.dim = true; OPTS_WING.droopY = 28
+    OPTS_CAPE.dim = true; OPTS_CAPE.capeOpen = capeOpen; OPTS_CAPE.hideOrbitBats = true
+    OPTS_ARMOR.dim = true; OPTS_ARMOR.heartGlow = 0.14 + max(0, sin(fc * 0.16)) * 0.24
+    OPTS_HEAD.dim = true; OPTS_HEAD.headTilt = 0.16 + sin(fc * 0.08 + 0.5) * 0.02
+    OPTS_HEAD.eyeLit = (sin(fc * 0.22) > 0.58) and 0.28 or 0.0
+    OPTS_ARMS.leftReveal = 0; OPTS_ARMS.rightReveal = 0
+    wingOpts, capeOpts, armorOpts, headOpts = OPTS_WING, OPTS_CAPE, OPTS_ARMOR, OPTS_HEAD
   elseif isMorphing then
     OPTS_WING.dim = false; OPTS_WING.veinGlow = 0.95 * mEnv
     OPTS_ARMOR.dim = false; OPTS_ARMOR.heartGlow = 1.0; OPTS_ARMOR.heartPulse = 3.2 * mEnv; OPTS_ARMOR.trimGlow = 0.95 * mEnv
@@ -2755,10 +3141,48 @@ function M.draw(e, frameCount, world)
     OPTS_ARMS.liftY = -6 * roarEnv
     OPTS_ARMS.clawGlow = 0.65 * roarEnv
     wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
-  elseif isChanneling or (isWindup and (e.currentSkill == "SWARM" or e.currentSkill == "PINCER_SHOT" or e.currentSkill == "CRIMSON_CAGE" or e.currentSkill == "BLOOD_BURST")) then
-    OPTS_ARMS.leftReveal = 1.0
-    OPTS_ARMS.rightReveal = 1.0
-    OPTS_ARMS.clawGlow = isWindup and 1.0 or 0.35
+  elseif isChanneling then
+    OPTS_WING.veinGlow = 0.72
+    OPTS_ARMOR.heartPulse = 1.8; OPTS_ARMOR.trimGlow = 0.72
+    OPTS_HEAD.headTilt = -0.07; OPTS_HEAD.eyeFlare = 0.95; OPTS_HEAD.rubyFlare = 0.85
+    OPTS_ARMS.leftReveal = 1.0; OPTS_ARMS.rightReveal = 1.0
+    OPTS_ARMS.spread = 0.85; OPTS_ARMS.reach = 15
+    OPTS_ARMS.liftY = -12 + sin(fc * 0.18) * 3; OPTS_ARMS.clawGlow = 0.70
+    wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
+  elseif isPincerPrep then
+    OPTS_WING.veinGlow = 0.85
+    OPTS_ARMOR.heartPulse = 1.6; OPTS_ARMOR.trimGlow = 0.65
+    OPTS_HEAD.headTilt = -0.05; OPTS_HEAD.eyeFlare = 0.85; OPTS_HEAD.rubyFlare = 0.70
+    OPTS_ARMS.leftReveal = 1.0; OPTS_ARMS.rightReveal = 1.0
+    OPTS_ARMS.spread = 0.75; OPTS_ARMS.reach = 13
+    OPTS_ARMS.liftY = -14 - sin(fc * 0.25) * 3; OPTS_ARMS.clawGlow = 0.85
+    wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
+  elseif isWindup and e.currentSkill == "SWARM" then
+    OPTS_WING.veinGlow = 0.55; OPTS_ARMOR.heartPulse = 1.2; OPTS_HEAD.eyeFlare = 0.70
+    OPTS_ARMS.leftReveal = 1.0; OPTS_ARMS.rightReveal = 1.0
+    OPTS_ARMS.spread = 0.55; OPTS_ARMS.reach = 18
+    OPTS_ARMS.liftY = -6 + sin(fc * 0.28) * 3; OPTS_ARMS.clawGlow = 0.80
+    wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
+  elseif isWindup and e.currentSkill == "CRIMSON_CAGE" then
+    OPTS_WING.veinGlow = 0.68; OPTS_ARMOR.heartPulse = 1.6; OPTS_ARMOR.trimGlow = 0.75
+    OPTS_HEAD.headTilt = -0.09; OPTS_HEAD.eyeFlare = 0.95; OPTS_HEAD.rubyFlare = 0.80
+    OPTS_ARMS.leftReveal = 1.0; OPTS_ARMS.rightReveal = 1.0
+    OPTS_ARMS.spread = 0.90; OPTS_ARMS.reach = 15
+    OPTS_ARMS.liftY = -24 - sin(fc * 0.22) * 3; OPTS_ARMS.clawGlow = 0.90
+    wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
+  elseif isWindup and e.currentSkill == "BLOOD_BURST" then
+    OPTS_WING.veinGlow = 0.88; OPTS_ARMOR.heartPulse = 2.2; OPTS_ARMOR.trimGlow = 0.85
+    OPTS_HEAD.headTilt = 0.10; OPTS_HEAD.eyeFlare = 1.25; OPTS_HEAD.fangDrop = 1.8
+    OPTS_ARMS.leftReveal = 1.0; OPTS_ARMS.rightReveal = 1.0
+    OPTS_ARMS.spread = 0.65; OPTS_ARMS.reach = 15
+    OPTS_ARMS.liftY = 12 + sin(fc * 0.32) * 2.5; OPTS_ARMS.clawGlow = 1.0
+    wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
+  elseif isWindup and e.currentSkill == "SPIRAL_BARRAGE" then
+    OPTS_WING.veinGlow = 0.45; OPTS_ARMOR.heartPulse = 1.0; OPTS_HEAD.eyeFlare = 0.65
+    OPTS_ARMS.leftReveal = 1.0; OPTS_ARMS.rightReveal = 1.0
+    OPTS_ARMS.spread = 0.65; OPTS_ARMS.reach = 13
+    OPTS_ARMS.liftY = -10; OPTS_ARMS.clawGlow = 0.55
+    wingOpts, armorOpts, headOpts = OPTS_WING, OPTS_ARMOR, OPTS_HEAD
   end
   local armsOpts = OPTS_ARMS
 
@@ -2787,12 +3211,12 @@ function M.draw(e, frameCount, world)
 
   -- 2. Wing dynamics & Hexa-Alar metamorphosis
   local flapRate = isEnraged and (pc and (0.16 + 0.12 * morph) or 0.28) or 0.16
-  local wingFlap = isVuln and 0 or sin(fc * flapRate) * 14
+  local wingFlap = isVuln and (sin(fc * 0.08) * 2.0) or (sin(fc * flapRate) * 14)
   local enragedSpan = pc and (1.0 + 0.28 * morph) or 1.28
   local baseSpan = isEnraged and enragedSpan or 1.0
   local wingSpan = 1.0
   if isVuln then
-    wingSpan = 0.55
+    wingSpan = 0.66
   elseif isMistWindup then
     wingSpan = baseSpan * (1 - 0.46 * (wp * wp))
   elseif isMistPivot then
@@ -2811,10 +3235,12 @@ function M.draw(e, frameCount, world)
     wingSpan = 0.62
   elseif isEnrageTrans then
     wingSpan = baseSpan * (1.22 + 0.22 * roarEnv)
+  elseif isChanneling then
+    wingSpan = max(baseSpan * 1.38, 1.38)
+  elseif isPincerPrep then
+    wingSpan = max(baseSpan * 1.32, 1.35)
   elseif isEnraged then
     wingSpan = enragedSpan
-  elseif isChanneling then
-    wingSpan = 1.40
   elseif e.currentSkill == "REPULSION" then
     wingSpan = 1.50
   elseif e.isWingPrepping then
@@ -2828,12 +3254,18 @@ function M.draw(e, frameCount, world)
 
   -- Dynamic torso lean around lower pivot (0, 12)
   local lean = e.animLean or 0
-  if isMorphing and not useMistOpts then
+  if isPureVuln then
+    lean = 0.14 + sin(fc * 0.08) * 0.015
+  elseif isMorphing and not useMistOpts then
     lean = -0.13 * mEnv
   elseif isEnrageTrans and not useMistOpts then
     lean = -0.12 * etFade
+  elseif isChanneling and not useMistOpts and (lean > -0.001 and lean < 0.001) then
+    lean = -0.09
+  elseif isWindup and e.currentSkill == "BLOOD_BURST" and not useMistOpts and lean < 0.05 then
+    lean = 0.11
   end
-  if lean ~= 0 and not isVuln then
+  if lean ~= 0 then
     vg.translate(0, 12)
     vg.rotate(lean)
     vg.translate(0, -12)
@@ -2849,8 +3281,10 @@ function M.draw(e, frameCount, world)
     vg.fillCircle(0, -14 + bob, 40, 24)
   end
 
-  if isWindup or isChanneling then
+  if isWindup then
     vg.translate((random() - 0.5) * 2.5, (random() - 0.5) * 2.5)
+  elseif isChanneling then
+    vg.translate((random() - 0.5) * 1.4, (random() - 0.5) * 1.4)
   end
 
   -- Secondary lower wings (P2 Hexa-Alar)
@@ -2873,17 +3307,11 @@ function M.draw(e, frameCount, world)
   drawSingleWing(-1, wingFlap, wingSpan, isVuln, isEnraged, fc, wingOpts)
   drawSingleWing(1, wingFlap, wingSpan, isVuln, isEnraged, fc, wingOpts)
 
-  -- PINCER_SHOT charging orbs on both wings (separate calls)
-  if (e.isWingPrepping and e.currentSkill == "PINCER_SHOT") or (isWindup and e.currentSkill == "PINCER_SHOT") then
-    local orbPulse = (sin(fc * 0.3) + 1) * 2.4
-    local orbR = 5 + orbPulse
-    vg.setFillColor("#ff1744")
-    vg.fillCircle(-58, -45 + bob, orbR, 16)
-    vg.fillCircle(58, -45 + bob, orbR, 16)
-    vg.setStrokeColor("#ffffff")
-    vg.setLineWidth(1.6)
-    vg.strokeCircle(-58, -45 + bob, orbR, 16)
-    vg.strokeCircle(58, -45 + bob, orbR, 16)
+  -- PINCER_SHOT arterial charges anchored to exact wing elbow joints
+  if isPincerPrep then
+    local pincerYLift = (isEnraged and not bodyDim) and (-9 * wingSpan) or 0
+    drawPincerWingCharge(-1, wingSpan, wingFlap, pincerYLift, fc, isEnraged)
+    drawPincerWingCharge(1, wingSpan, wingFlap, pincerYLift, fc, isEnraged)
   end
 
   -- REPULSION gale aura
@@ -2894,33 +3322,21 @@ function M.draw(e, frameCount, world)
     vg.strokeCircle(0, -10 + bob, 52 + repPulse, 28)
   end
 
-  -- CHANNELING_SPIRAL rotating chest runic sigil (aligned to Heart Reliquary)
-  if isChanneling then
-    vg.push()
-    vg.translate(0, 2 + bob)
-    vg.rotate(fc * 0.12)
-    vg.setStrokeColor("rgba(255, 23, 68, 0.8)")
-    vg.setLineWidth(2.0)
-    vg.strokeCircle(0, 0, 20, 24)
-    vg.beginPath()
-    for k = 0, 3 do
-      local a = k * PI * 0.5
-      vg.moveTo(cos(a) * 20, sin(a) * 20)
-      vg.lineTo(cos(a + PI) * 20, sin(a + PI) * 20)
-    end
-    vg.stroke()
-    vg.pop()
-  end
-
   -- 3. Layered body draw order
   drawFluidCape(bob, fc, isVuln, isEnraged, capeOpts)
   drawGothicArmor(bob, fc, isVuln, isEnraged, armorOpts)
   drawAristocraticJabot(bob, fc, isVuln, isEnraged, headOpts)
   if capeOpen < 0.98 then
-    drawCocoonFrontWrap(bob, fc, capeOpen, false)
+    drawCocoonFrontWrap(bob, fc, capeOpen, bodyDim)
+  end
+  if isChanneling then
+    drawSpiralRosette(bob, fc, isEnraged)
   end
   drawHeadAndFace(bob, fc, isVuln, isEnraged, headOpts)
   drawClawsAndArms(bob, fc, isVuln, isEnraged, isWindup, isChanneling, e, armsOpts)
+  if isWindup and (e.currentSkill == "SWARM" or e.currentSkill == "CRIMSON_CAGE" or e.currentSkill == "BLOOD_BURST") then
+    drawCastSpellCue(e.currentSkill, bob, fc, isEnraged)
+  end
 
   -- 4. Crystallized Blood Scythe on CLEAVE
   if isCleaveActive then
@@ -2959,6 +3375,10 @@ M.PARTS = {
   computeScytheGrip = computeScytheGrip,
   drawArticulatedBat = drawArticulatedBat,
   drawBatShape = drawBatShape,
+  drawVulnerabilityGliph = drawVulnerabilityGliph,
+  drawSpiralRosette = drawSpiralRosette,
+  drawPincerWingCharge = drawPincerWingCharge,
+  drawCastSpellCue = drawCastSpellCue,
 }
 
 function M.getParts()
