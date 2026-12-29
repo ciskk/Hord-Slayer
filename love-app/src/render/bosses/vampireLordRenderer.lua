@@ -541,7 +541,7 @@ local function drawAristocraticJabot(bob, fc, isVuln, isEnraged, opts)
   vg.quadraticCurveTo(0, -10.8 + bob, 11, -18 + bob)
   vg.stroke()
 
-  -- 3. Oval cameo brooch with mini-skull motif (clear of goat beard above & heart ring below)
+  -- 3. Oval cameo brooch with mini-skull motif (clear of chin above & heart ring below)
   local bY = -14.0 + bob
   vg.setFillColor(goldTrim)
   vg.fillEllipse(0, bY, 3.4, 2.5, 0, 16)
@@ -1469,193 +1469,112 @@ local function drawGothicArmor(bob, fc, isVuln, isEnraged, opts)
   vg.fillCircle(0, bkY, 1.5, 8)
 end
 
--- Zero-GC swept ringed goat horns framing the imperial crown (strictly convex quads + tip triangle)
-local function drawGoatHorns(headY, _fc, isVuln, isEnraged, silhouetteDim)
+-- Zero-GC symmetric lop-eared vampire rabbit ears with gothic velvet inner pinna & gold cuff
+local function drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
   local dim = isVuln or silhouetteDim
-  local hornDark = dim and "#151218" or (isEnraged and "#24060d" or "#1c1824")
-  local hornMid = dim and "#2b2532" or (isEnraged and "#4a0f1c" or "#363042")
-  local hornRidge = dim and "#4a4354" or (isEnraged and "#d98a2b" or "#9e96aa")
-  local hornTipRim = dim and "#635b6e" or (isEnraged and "#ffc05c" or "#d4c8b8")
-  local hs = (isEnraged and not dim) and 1.12 or 1.0
-
-  local pivotX = 8.5
-  local pivotY = headY - 12.5
-
-  local u0x = pivotX + (7.5 - pivotX) * hs
-  local u0y = pivotY + (-15.0 - (-12.5)) * hs
-  local l0x = pivotX + (12.5 - pivotX) * hs
-  local l0y = pivotY + (-10.0 - (-12.5)) * hs
-
-  local u1x = pivotX + (14.5 - pivotX) * hs
-  local u1y = pivotY + (-23.0 - (-12.5)) * hs
-  local l1x = pivotX + (18.5 - pivotX) * hs
-  local l1y = pivotY + (-17.5 - (-12.5)) * hs
-
-  local u2x = pivotX + (24.0 - pivotX) * hs
-  local u2y = pivotY + (-27.2 - (-12.5)) * hs
-  local l2x = pivotX + (26.0 - pivotX) * hs
-  local l2y = pivotY + (-22.0 - (-12.5)) * hs
-
-  local u3x = pivotX + (31.5 - pivotX) * hs
-  local u3y = pivotY + (-26.2 - (-12.5)) * hs
-  local l3x = pivotX + (31.0 - pivotX) * hs
-  local l3y = pivotY + (-22.4 - (-12.5)) * hs
-
-  local t4x = pivotX + (36.5 - pivotX) * hs
-  local t4y = pivotY + (-19.8 - (-12.5)) * hs
-
-  local m0x, m0y = (u0x + l0x) * 0.5, (u0y + l0y) * 0.5
-  local m1x, m1y = (u1x + l1x) * 0.5, (u1y + l1y) * 0.5
-  local m2x, m2y = (u2x + l2x) * 0.5, (u2y + l2y) * 0.5
-  local m3x, m3y = (u3x + l3x) * 0.5, (u3y + l3y) * 0.5
-
-  for side = -1, 1, 2 do
-    vg.push()
-    vg.scale(side, 1)
-
-    -- Full dark horn silhouette (3 strictly convex quads + tip triangle)
-    vg.setFillColor(hornDark)
-    vg.beginPath()
-    vg.moveTo(u0x, u0y); vg.lineTo(u1x, u1y); vg.lineTo(l1x, l1y); vg.lineTo(l0x, l0y); vg.closePath()
-    vg.moveTo(u1x, u1y); vg.lineTo(u2x, u2y); vg.lineTo(l2x, l2y); vg.lineTo(l1x, l1y); vg.closePath()
-    vg.moveTo(u2x, u2y); vg.lineTo(u3x, u3y); vg.lineTo(l3x, l3y); vg.lineTo(l2x, l2y); vg.closePath()
-    vg.moveTo(u3x, u3y); vg.lineTo(t4x, t4y); vg.lineTo(l3x, l3y); vg.closePath()
-    vg.fill()
-
-    -- Upper lit horn facet (3 convex quads + upper tip triangle)
-    vg.setFillColor(hornMid)
-    vg.beginPath()
-    vg.moveTo(u0x, u0y); vg.lineTo(u1x, u1y); vg.lineTo(m1x, m1y); vg.lineTo(m0x, m0y); vg.closePath()
-    vg.moveTo(u1x, u1y); vg.lineTo(u2x, u2y); vg.lineTo(m2x, m2y); vg.lineTo(m1x, m1y); vg.closePath()
-    vg.moveTo(u2x, u2y); vg.lineTo(u3x, u3y); vg.lineTo(m3x, m3y); vg.lineTo(m2x, m2y); vg.closePath()
-    vg.moveTo(u3x, u3y); vg.lineTo(t4x, t4y); vg.lineTo(m3x, m3y); vg.closePath()
-    vg.fill()
-
-    -- Five transverse growth ridges (unmistakable caprine ringed horn silhouette)
-    vg.setStrokeColor(hornRidge)
-    vg.setLineWidth(1.25)
-    vg.beginPath()
-    vg.moveTo(u0x + (u1x - u0x) * 0.45, u0y + (u1y - u0y) * 0.45)
-    vg.lineTo(l0x + (l1x - l0x) * 0.45, l0y + (l1y - l0y) * 0.45)
-    vg.moveTo(u1x, u1y); vg.lineTo(l1x, l1y)
-    vg.moveTo(u1x + (u2x - u1x) * 0.52, u1y + (u2y - u1y) * 0.52)
-    vg.lineTo(l1x + (l2x - l1x) * 0.52, l1y + (l2y - l1y) * 0.52)
-    vg.moveTo(u2x, u2y); vg.lineTo(l2x, l2y)
-    vg.moveTo(u2x + (u3x - u2x) * 0.55, u2y + (u3y - u2y) * 0.55)
-    vg.lineTo(l2x + (l3x - l2x) * 0.55, l2y + (l3y - l2y) * 0.55)
-    vg.stroke()
-
-    -- Phase 2 awakened crimson arterial seam along central ridge
-    if isEnraged and not dim then
-      vg.setStrokeColor("#ff2a55")
-      vg.setLineWidth(1.05)
-      vg.beginPath()
-      vg.moveTo(m0x, m0y); vg.lineTo(m1x, m1y); vg.lineTo(m2x, m2y); vg.lineTo(m3x, m3y); vg.lineTo(t4x, t4y)
-      vg.stroke()
-    end
-
-    -- Outer dark ink perimeter + upper crest specular glint
-    vg.setStrokeColor("#0b0308")
-    vg.setLineWidth(1.2)
-    vg.beginPath()
-    vg.moveTo(u0x, u0y); vg.lineTo(u1x, u1y); vg.lineTo(u2x, u2y); vg.lineTo(u3x, u3y)
-    vg.lineTo(t4x, t4y)
-    vg.lineTo(l3x, l3y); vg.lineTo(l2x, l2y); vg.lineTo(l1x, l1y); vg.lineTo(l0x, l0y)
-    vg.stroke()
-
-    vg.setStrokeColor(hornTipRim)
-    vg.setLineWidth(0.95)
-    vg.beginPath()
-    vg.moveTo(u0x, u0y); vg.lineTo(u1x, u1y); vg.lineTo(u2x, u2y); vg.lineTo(u3x, u3y); vg.lineTo(t4x, t4y)
-    vg.stroke()
-
-    vg.pop()
-  end
-end
-
--- Zero-GC symmetric swept caprine ears with gothic wine-plum inner pinna & gold cuff
-local function drawCaprineEars(headY, fc, isVuln, isEnraged, silhouetteDim)
-  local dim = isVuln or silhouetteDim
-  local furLit = isVuln and "#8b98a8" or (silhouetteDim and "#5c6475" or "#f2f4f8")
-  local furShade = isVuln and "#535d6c" or (silhouetteDim and "#363c4a" or "#adb6c6")
-  local earInner = isVuln and "#3d222c" or (silhouetteDim and "#28151d" or (isEnraged and "#7a142c" or "#5a1b2b"))
-  local earInnerRim = isVuln and "#56323e" or (silhouetteDim and "#3a202a" or (isEnraged and "#b82442" or "#8c3348"))
+  local furLit = isVuln and "#8b98a8" or (silhouetteDim and "#5c6475" or "#f4f6fa")
+  local furShade = isVuln and "#5d6878" or (silhouetteDim and "#3c4352" or "#bcc5d4")
+  local earInner = isVuln and "#3d222c" or (silhouetteDim and "#28151d" or (isEnraged and "#9c1434" or "#6e1e33"))
+  local earInnerRim = isVuln and "#56323e" or (silhouetteDim and "#3a202a" or (isEnraged and "#e0385e" or "#a33b55"))
   local furOutline = dim and "#12131a" or "#1e202b"
   local goldTrim = dim and "#5a4608" or (isEnraged and "#d98a2b" or "#d4a928")
 
-  local earSway = sin(fc * 0.09) * 1.4
-  local earDroop = isVuln and 5.5 or (isEnraged and -2.2 or 0)
+  local earSway = sin(fc * 0.085) * 1.6
+  local earDroop = isVuln and 4.5 or (isEnraged and -2.2 or 0)
 
-  local e0tx, e0ty = 9.5, headY - 9.0
-  local e0bx, e0by = 9.5, headY - 3.5
-  local e1tx, e1ty = 19.5, headY - 9.2 + earDroop * 0.25
-  local e1bx, e1by = 17.5, headY - 1.8 + earDroop * 0.35
-  local e2tx, e2ty = 28.5, headY - 4.2 + earDroop * 0.65 + earSway * 0.4
-  local e2bx, e2by = 24.5, headY + 1.8 + earDroop * 0.70 + earSway * 0.4
-  local e3x, e3y   = 34.5, headY + 5.2 + earDroop + earSway
+  local e0ox, e0oy = 8.0,  headY - 13.5
+  local e0ix, e0iy = 9.5,  headY - 8.0
+  local e1ox, e1oy = 19.5, headY - 11.2 + earDroop * 0.20
+  local e1ix, e1iy = 16.2, headY - 4.2  + earDroop * 0.25
+  local e2ox, e2oy = 29.5, headY - 2.2  + earDroop * 0.55 + earSway * 0.45
+  local e2ix, e2iy = 23.8, headY + 3.0  + earDroop * 0.60 + earSway * 0.45
+  local e3ox, e3oy = 34.8, headY + 7.2  + earDroop * 0.85 + earSway * 0.80
+  local e3ix, e3iy = 29.5, headY + 9.2  + earDroop * 0.85 + earSway * 0.80
+  local e4x,  e4y  = 35.2, headY + 12.8 + earDroop + earSway
 
-  local sh0x, sh0y = e0tx * 0.35 + e0bx * 0.65, e0ty * 0.35 + e0by * 0.65
-  local sh1x, sh1y = e1tx * 0.35 + e1bx * 0.65, e1ty * 0.35 + e1by * 0.65
-  local sh2x, sh2y = e2tx * 0.35 + e2bx * 0.65, e2ty * 0.35 + e2by * 0.65
+  -- Underside shadow band (35% along inner edge)
+  local sh0x, sh0y = e0ox * 0.35 + e0ix * 0.65, e0oy * 0.35 + e0iy * 0.65
+  local sh1x, sh1y = e1ox * 0.35 + e1ix * 0.65, e1oy * 0.35 + e1iy * 0.65
+  local sh2x, sh2y = e2ox * 0.35 + e2ix * 0.65, e2oy * 0.35 + e2iy * 0.65
+  local sh3x, sh3y = e3ox * 0.35 + e3ix * 0.65, e3oy * 0.35 + e3iy * 0.65
 
-  -- Inner ear cavity quad
-  local in0x, in0y = 12.8, headY - 5.4
-  local in1x, in1y = 20.2, headY - 5.0 + earDroop * 0.30
-  local in2x, in2y = 26.5, headY + 0.5 + earDroop * 0.65 + earSway * 0.35
-  local in3x, in3y = 17.8, headY - 1.6 + earDroop * 0.35
+  -- Velvet inner pinna cavity (2 strictly convex quads + pointed tip triangle)
+  local p0x, p0y = 13.8, headY - 9.2
+  local p1x, p1y = 20.4, headY - 7.4 + earDroop * 0.22
+  local p2x, p2y = 18.0, headY - 3.2 + earDroop * 0.25
+  local p3x, p3y = 12.8, headY - 6.4
+  local q1x, q1y = 28.0, headY + 0.4 + earDroop * 0.58 + earSway * 0.45
+  local q2x, q2y = 24.6, headY + 2.4 + earDroop * 0.60 + earSway * 0.45
+  local qtx, qty = 31.6, headY + 7.4 + earDroop * 0.82 + earSway * 0.75
 
-  -- Gold cuff crossing outer ear third
-  local cTopX = e1tx + (e2tx - e1tx) * 0.44
-  local cTopY = e1ty + (e2ty - e1ty) * 0.44
-  local cBotX = e1bx + (e2bx - e1bx) * 0.44
-  local cBotY = e1by + (e2by - e1by) * 0.44
+  -- Aristocratic gold ear cuff across upper-mid ear segment (frac 0.38 between E1..E2)
+  local cOutX = e1ox + (e2ox - e1ox) * 0.38
+  local cOutY = e1oy + (e2oy - e1oy) * 0.38
+  local cInX  = e1ix + (e2ix - e1ix) * 0.38
+  local cInY  = e1iy + (e2iy - e1iy) * 0.38
 
   for side = -1, 1, 2 do
     vg.push()
     vg.scale(side, 1)
 
-    -- Full pale goat ear silhouette (2 convex quads + pointed tip triangle)
+    -- 1. Full alabaster lop-eared rabbit silhouette (3 convex quads + tip triangle)
     vg.setFillColor(furLit)
     vg.beginPath()
-    vg.moveTo(e0tx, e0ty); vg.lineTo(e1tx, e1ty); vg.lineTo(e1bx, e1by); vg.lineTo(e0bx, e0by); vg.closePath()
-    vg.moveTo(e1tx, e1ty); vg.lineTo(e2tx, e2ty); vg.lineTo(e2bx, e2by); vg.lineTo(e1bx, e1by); vg.closePath()
-    vg.moveTo(e2tx, e2ty); vg.lineTo(e3x, e3y); vg.lineTo(e2bx, e2by); vg.closePath()
+    vg.moveTo(e0ox, e0oy); vg.lineTo(e1ox, e1oy); vg.lineTo(e1ix, e1iy); vg.lineTo(e0ix, e0iy); vg.closePath()
+    vg.moveTo(e1ox, e1oy); vg.lineTo(e2ox, e2oy); vg.lineTo(e2ix, e2iy); vg.lineTo(e1ix, e1iy); vg.closePath()
+    vg.moveTo(e2ox, e2oy); vg.lineTo(e3ox, e3oy); vg.lineTo(e3ix, e3iy); vg.lineTo(e2ix, e2iy); vg.closePath()
+    vg.moveTo(e3ox, e3oy); vg.lineTo(e4x, e4y);   vg.lineTo(e3ix, e3iy); vg.closePath()
     vg.fill()
 
-    -- Underside shadow band (strictly convex quads + lower tip triangle)
+    -- 2. Underside shadow band (strictly convex quads + lower tip triangle)
     vg.setFillColor(furShade)
     vg.beginPath()
-    vg.moveTo(sh0x, sh0y); vg.lineTo(sh1x, sh1y); vg.lineTo(e1bx, e1by); vg.lineTo(e0bx, e0by); vg.closePath()
-    vg.moveTo(sh1x, sh1y); vg.lineTo(sh2x, sh2y); vg.lineTo(e2bx, e2by); vg.lineTo(e1bx, e1by); vg.closePath()
-    vg.moveTo(sh2x, sh2y); vg.lineTo(e3x, e3y); vg.lineTo(e2bx, e2by); vg.closePath()
+    vg.moveTo(sh0x, sh0y); vg.lineTo(sh1x, sh1y); vg.lineTo(e1ix, e1iy); vg.lineTo(e0ix, e0iy); vg.closePath()
+    vg.moveTo(sh1x, sh1y); vg.lineTo(sh2x, sh2y); vg.lineTo(e2ix, e2iy); vg.lineTo(e1ix, e1iy); vg.closePath()
+    vg.moveTo(sh2x, sh2y); vg.lineTo(sh3x, sh3y); vg.lineTo(e3ix, e3iy); vg.lineTo(e2ix, e2iy); vg.closePath()
+    vg.moveTo(sh3x, sh3y); vg.lineTo(e4x, e4y);   vg.lineTo(e3ix, e3iy); vg.closePath()
     vg.fill()
 
-    -- Gothic wine-plum inner pinna cavity + upper ridge highlight
+    -- 3. Gothic crimson-plum velvet inner pinna + upper rim highlight
     vg.setFillColor(earInner)
     vg.beginPath()
-    vg.moveTo(in0x, in0y); vg.lineTo(in1x, in1y); vg.lineTo(in2x, in2y); vg.lineTo(in3x, in3y); vg.closePath()
+    vg.moveTo(p0x, p0y); vg.lineTo(p1x, p1y); vg.lineTo(p2x, p2y); vg.lineTo(p3x, p3y); vg.closePath()
+    vg.moveTo(p1x, p1y); vg.lineTo(q1x, q1y); vg.lineTo(q2x, q2y); vg.lineTo(p2x, p2y); vg.closePath()
+    vg.moveTo(q1x, q1y); vg.lineTo(qtx, qty); vg.lineTo(q2x, q2y); vg.closePath()
     vg.fill()
+
     vg.setStrokeColor(earInnerRim)
     vg.setLineWidth(0.95)
     vg.beginPath()
-    vg.moveTo(in0x, in0y); vg.lineTo(in1x, in1y); vg.lineTo(in2x, in2y)
+    vg.moveTo(p0x, p0y); vg.lineTo(p1x, p1y); vg.lineTo(q1x, q1y); vg.lineTo(qtx, qty)
     vg.stroke()
 
-    -- Crisp dark perimeter outline separating white ear from armor & wings
+    if isEnraged and not dim then
+      vg.setStrokeColor("#ff5c7a")
+      vg.setLineWidth(0.9)
+      vg.beginPath()
+      vg.moveTo((p0x + p3x) * 0.5, (p0y + p3y) * 0.5)
+      vg.lineTo((p1x + p2x) * 0.5, (p1y + p2y) * 0.5)
+      vg.lineTo((q1x + q2x) * 0.5, (q1y + q2y) * 0.5)
+      vg.lineTo(qtx, qty)
+      vg.stroke()
+    end
+
+    -- 4. Crisp dark perimeter outline separating white ear from armor & wings
     vg.setStrokeColor(furOutline)
     vg.setLineWidth(1.35)
     vg.beginPath()
-    vg.moveTo(e0tx, e0ty); vg.lineTo(e1tx, e1ty); vg.lineTo(e2tx, e2ty)
-    vg.lineTo(e3x, e3y)
-    vg.lineTo(e2bx, e2by); vg.lineTo(e1bx, e1by); vg.lineTo(e0bx, e0by)
+    vg.moveTo(e0ox, e0oy); vg.lineTo(e1ox, e1oy); vg.lineTo(e2ox, e2oy); vg.lineTo(e3ox, e3oy)
+    vg.lineTo(e4x, e4y)
+    vg.lineTo(e3ix, e3iy); vg.lineTo(e2ix, e2iy); vg.lineTo(e1ix, e1iy); vg.lineTo(e0ix, e0iy)
     vg.stroke()
 
-    -- Aristocratic gold ear cuff
+    -- 5. Aristocratic gold ear cuff
     vg.setStrokeColor(goldTrim)
     vg.setLineWidth(1.25)
     vg.beginPath()
-    vg.moveTo(cTopX, cTopY - 0.6)
-    vg.lineTo(cBotX, cBotY + 0.6)
+    vg.moveTo(cOutX, cOutY - 0.5)
+    vg.lineTo(cInX, cInY + 0.5)
     vg.stroke()
 
     vg.pop()
@@ -1663,7 +1582,7 @@ local function drawCaprineEars(headY, fc, isVuln, isEnraged, silhouetteDim)
 end
 
 local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
-  local headY = (isVuln and -31 or -36) + bob
+  local headY = (isVuln and -30 or -35) + bob
   local silhouetteDim = (opts and opts.dim) and not isVuln
   local headTilt = (opts and opts.headTilt) or 0
   local eyeLit = (opts and opts.eyeLit ~= nil) and opts.eyeLit or (isVuln and 0 or 1)
@@ -1671,12 +1590,11 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
   local extraFang = (opts and opts.fangDrop) or 0
 
   local dim = isVuln or silhouetteDim
-  local furLit = isVuln and "#8b98a8" or (silhouetteDim and "#5c6475" or "#f2f4f8")
-  local furShade = isVuln and "#535d6c" or (silhouetteDim and "#363c4a" or "#adb6c6")
+  local furLit = isVuln and "#8b98a8" or (silhouetteDim and "#5c6475" or "#f4f6fa")
+  local furShadeSoft = isVuln and "#657182" or (silhouetteDim and "#434b5c" or "#cfd6e3")
+  local muzzleHi = isVuln and "#9ca8b8" or (silhouetteDim and "#6b7485" or "#ffffff")
   local furOutline = dim and "#12131a" or "#1e202b"
-  local beardLit = isVuln and "#707b8c" or (silhouetteDim and "#4d5566" or "#dfe5ee")
-  local beardShade = isVuln and "#485161" or (silhouetteDim and "#313745" or "#9aa5b8")
-  local noseCol = dim and "#151218" or "#261c28"
+  local noseCol = dim and "#191118" or (isEnraged and "#5e0c22" or "#381220")
   local mawCol = dim and "#1a060b" or "#2b050f"
   local fangDrop = (isEnraged and 2.0 or 0) + extraFang
 
@@ -1687,162 +1605,136 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
     vg.translate(0, -(headY + 14))
   end
 
-  -- 1. Swept ringed goat horns framing the imperial crown
-  drawGoatHorns(headY, fc, isVuln, isEnraged, silhouetteDim)
+  -- 1. Long swept lop-eared vampire rabbit ears with velvet inner pinna & gold cuff
+  drawRabbitEars(headY, fc, isVuln, isEnraged, silhouetteDim)
 
-  -- 2. Symmetric swept caprine ears with wine-plum inner pinna & gold cuff
-  drawCaprineEars(headY, fc, isVuln, isEnraged, silhouetteDim)
-
-  -- 3. Pointed imperial goat beard (terminates at y = -18.2, clear of cameo brooch)
-  vg.setFillColor(beardLit)
-  vg.beginPath()
-  vg.moveTo(-4.8, headY + 11.6)
-  vg.lineTo(0, headY + 12.6)
-  vg.lineTo(0, headY + 17.8)
-  vg.closePath()
-  vg.fill()
-
-  vg.setFillColor(beardShade)
-  vg.beginPath()
-  vg.moveTo(0, headY + 12.6)
-  vg.lineTo(4.8, headY + 11.6)
-  vg.lineTo(0, headY + 17.8)
-  vg.closePath()
-  vg.fill()
-
-  vg.setStrokeColor(furOutline)
-  vg.setLineWidth(1.15)
-  vg.beginPath()
-  vg.moveTo(-4.8, headY + 11.6)
-  vg.lineTo(0, headY + 17.8)
-  vg.lineTo(4.8, headY + 11.6)
-  vg.stroke()
-
-  -- 4. Faceted 2.5D caprine skull & muzzle (strictly convex decagon)
+  -- 2. Faceted 2.5D leporine skull & muzzle (strictly convex decagon; chin clears cameo brooch)
   vg.setFillColor(furLit)
   vg.beginPath()
   vg.moveTo(0, headY - 14.5)
-  vg.lineTo(11.5, headY - 11.0)
-  vg.lineTo(14.2, headY - 3.2)
-  vg.lineTo(10.2, headY + 5.2)
-  vg.lineTo(6.0, headY + 11.2)
-  vg.lineTo(0, headY + 13.5)
-  vg.lineTo(-6.0, headY + 11.2)
-  vg.lineTo(-10.2, headY + 5.2)
-  vg.lineTo(-14.2, headY - 3.2)
-  vg.lineTo(-11.5, headY - 11.0)
+  vg.lineTo(11.2, headY - 10.8)
+  vg.lineTo(14.8, headY - 2.6)
+  vg.lineTo(12.2, headY + 6.4)
+  vg.lineTo(6.6, headY + 11.8)
+  vg.lineTo(0, headY + 14.2)
+  vg.lineTo(-6.6, headY + 11.8)
+  vg.lineTo(-12.2, headY + 6.4)
+  vg.lineTo(-14.8, headY - 2.6)
+  vg.lineTo(-11.2, headY - 10.8)
   vg.closePath()
   vg.fill()
 
-  -- Lateral cheek & muzzle shadow planes (strictly convex quads)
-  vg.setFillColor(furShade)
+  -- Subtle lateral cheek shadow planes (strictly convex quads)
+  vg.setFillColor(furShadeSoft)
   vg.beginPath()
-  vg.moveTo(-14.2, headY - 3.2)
-  vg.lineTo(-5.0, headY + 2.5)
-  vg.lineTo(-6.0, headY + 11.2)
-  vg.lineTo(-10.2, headY + 5.2)
+  vg.moveTo(-14.8, headY - 2.6)
+  vg.lineTo(-7.2, headY + 2.2)
+  vg.lineTo(-6.6, headY + 11.8)
+  vg.lineTo(-12.2, headY + 6.4)
   vg.closePath()
-  vg.moveTo(14.2, headY - 3.2)
-  vg.lineTo(10.2, headY + 5.2)
-  vg.lineTo(6.0, headY + 11.2)
-  vg.lineTo(5.0, headY + 2.5)
-  vg.closePath()
-  vg.fill()
-
-  -- Central illuminated nasal ridge (strictly convex hexagon) + bridge lines
-  vg.setFillColor(isVuln and "#9ca8b8" or (silhouetteDim and "#6b7485" or "#fafbfe"))
-  vg.beginPath()
-  vg.moveTo(0, headY - 5.5)
-  vg.lineTo(3.0, headY + 0.5)
-  vg.lineTo(2.2, headY + 6.0)
-  vg.lineTo(0, headY + 7.2)
-  vg.lineTo(-2.2, headY + 6.0)
-  vg.lineTo(-3.0, headY + 0.5)
+  vg.moveTo(14.8, headY - 2.6)
+  vg.lineTo(12.2, headY + 6.4)
+  vg.lineTo(6.6, headY + 11.8)
+  vg.lineTo(7.2, headY + 2.2)
   vg.closePath()
   vg.fill()
 
-  vg.setStrokeColor("rgba(47, 53, 66, 0.30)")
-  vg.setLineWidth(0.95)
+  -- Central illuminated rabbit muzzle pad (strictly convex hexagon)
+  vg.setFillColor(muzzleHi)
   vg.beginPath()
-  vg.moveTo(-3.0, headY + 0.5); vg.lineTo(-2.2, headY + 6.0)
-  vg.moveTo(3.0, headY + 0.5);  vg.lineTo(2.2, headY + 6.0)
-  vg.stroke()
+  vg.moveTo(0, headY + 1.5)
+  vg.lineTo(5.4, headY + 4.4)
+  vg.lineTo(4.6, headY + 8.8)
+  vg.lineTo(0, headY + 10.6)
+  vg.lineTo(-4.6, headY + 8.8)
+  vg.lineTo(-5.4, headY + 4.4)
+  vg.closePath()
+  vg.fill()
 
-  -- Cast shadow under crown diadem (strictly inside skull perimeter)
+  -- Cast shadow under crown diadem (strictly inside forehead)
   vg.setFillColor("rgba(30, 32, 43, 0.28)")
   vg.beginPath()
-  vg.moveTo(-10.5, headY - 11.2)
+  vg.moveTo(-10.2, headY - 10.9)
   vg.lineTo(0, headY - 14.0)
-  vg.lineTo(10.5, headY - 11.2)
-  vg.lineTo(7.5, headY - 9.4)
-  vg.lineTo(-7.5, headY - 9.4)
+  vg.lineTo(10.2, headY - 10.9)
+  vg.lineTo(7.2, headY - 9.1)
+  vg.lineTo(-7.2, headY - 9.1)
   vg.closePath()
   vg.fill()
 
-  -- Frontal caprine crown tuft (strictly inside forehead)
-  vg.setFillColor(isVuln and "#6e7989" or (silhouetteDim and "#495162" or "#d5dce8"))
+  -- Frontal leporine crown tuft (strictly inside forehead)
+  vg.setFillColor(isVuln and "#6e7989" or (silhouetteDim and "#495162" or "#dde3ee"))
   vg.beginPath()
-  vg.moveTo(0, headY - 13.5)
-  vg.lineTo(6.0, headY - 9.2)
-  vg.lineTo(0, headY - 4.8)
-  vg.lineTo(-6.0, headY - 9.2)
+  vg.moveTo(0, headY - 13.4)
+  vg.lineTo(5.6, headY - 9.2)
+  vg.lineTo(0, headY - 5.0)
+  vg.lineTo(-5.6, headY - 9.2)
   vg.closePath()
   vg.fill()
-  vg.setStrokeColor("rgba(30, 32, 43, 0.35)")
+  vg.setStrokeColor("rgba(30, 32, 43, 0.32)")
   vg.setLineWidth(0.85)
   vg.stroke()
 
   -- Chin under-shadow inside skull perimeter
-  vg.setFillColor("rgba(30, 32, 43, 0.24)")
+  vg.setFillColor("rgba(30, 32, 43, 0.20)")
   vg.beginPath()
-  vg.moveTo(-6.0, headY + 11.2)
-  vg.lineTo(6.0, headY + 11.2)
-  vg.lineTo(0, headY + 13.5)
+  vg.moveTo(-6.6, headY + 11.8)
+  vg.lineTo(6.6, headY + 11.8)
+  vg.lineTo(0, headY + 14.2)
   vg.closePath()
   vg.fill()
 
   -- Crisp skull perimeter outline
   vg.setStrokeColor(furOutline)
-  vg.setLineWidth(1.45)
+  vg.setLineWidth(1.4)
   vg.beginPath()
   vg.moveTo(0, headY - 14.5)
-  vg.lineTo(11.5, headY - 11.0)
-  vg.lineTo(14.2, headY - 3.2)
-  vg.lineTo(10.2, headY + 5.2)
-  vg.lineTo(6.0, headY + 11.2)
-  vg.lineTo(0, headY + 13.5)
-  vg.lineTo(-6.0, headY + 11.2)
-  vg.lineTo(-10.2, headY + 5.2)
-  vg.lineTo(-14.2, headY - 3.2)
-  vg.lineTo(-11.5, headY - 11.0)
+  vg.lineTo(11.2, headY - 10.8)
+  vg.lineTo(14.8, headY - 2.6)
+  vg.lineTo(12.2, headY + 6.4)
+  vg.lineTo(6.6, headY + 11.8)
+  vg.lineTo(0, headY + 14.2)
+  vg.lineTo(-6.6, headY + 11.8)
+  vg.lineTo(-12.2, headY + 6.4)
+  vg.lineTo(-14.8, headY - 2.6)
+  vg.lineTo(-11.2, headY - 10.8)
   vg.closePath()
   vg.stroke()
 
-  -- 5. Angular caprine V nostrils, shaded maw & crisp vampire fangs
-  vg.setStrokeColor(noseCol)
-  vg.setLineWidth(1.25)
+  -- 3. Gothic rabbit muzzle (inverted velvet triangle nose, Y-cleft, dark maw & vampire fangs)
+  vg.setFillColor(noseCol)
   vg.beginPath()
-  vg.moveTo(-3.2, headY + 5.6); vg.lineTo(-1.0, headY + 7.0)
-  vg.moveTo(3.2, headY + 5.6);  vg.lineTo(1.0, headY + 7.0)
-  vg.moveTo(0, headY + 7.0);    vg.lineTo(0, headY + 8.8)
+  vg.moveTo(-2.5, headY + 4.8)
+  vg.lineTo(2.5, headY + 4.8)
+  vg.lineTo(0, headY + 7.0)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(furOutline)
+  vg.setLineWidth(0.75)
   vg.stroke()
+  if not dim then
+    vg.setFillColor("#c47a8e")
+    vg.fillRect(-0.8, headY + 5.1, 1.6, 0.7)
+  end
 
-  local mouthOpen = 1.05 + fangDrop * 0.62
+  local mouthOpen = 1.0 + fangDrop * 0.62
   vg.setFillColor(mawCol)
-  vg.fillEllipse(0, headY + 9.2 + mouthOpen * 0.30, 4.4, mouthOpen, 0, 12)
-  vg.setStrokeColor(noseCol)
-  vg.setLineWidth(1.0)
+  vg.fillEllipse(0, headY + 9.3 + mouthOpen * 0.28, 4.4, mouthOpen, 0, 12)
+
+  vg.setStrokeColor(furOutline)
+  vg.setLineWidth(1.05)
   vg.beginPath()
-  vg.moveTo(-4.8, headY + 9.5)
-  vg.lineTo(0, headY + 8.7)
-  vg.lineTo(4.8, headY + 9.5)
+  vg.moveTo(0, headY + 7.0); vg.lineTo(0, headY + 8.7)
+  vg.moveTo(-4.8, headY + 9.4)
+  vg.lineTo(0, headY + 8.6)
+  vg.lineTo(4.8, headY + 9.4)
   vg.stroke()
 
   -- Vampire fangs backed by dark maw with thin crisp ink border
   vg.setFillColor("#ffffff")
   vg.beginPath()
   vg.moveTo(-3.7, headY + 8.9)
-  vg.lineTo(-2.4, headY + 12.6 + fangDrop)
+  vg.lineTo(-2.4, headY + 12.8 + fangDrop)
   vg.lineTo(-1.3, headY + 9.0)
   vg.closePath()
   vg.fill()
@@ -1853,7 +1745,7 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
   vg.setFillColor("#ffffff")
   vg.beginPath()
   vg.moveTo(1.3, headY + 9.0)
-  vg.lineTo(2.4, headY + 12.6 + fangDrop)
+  vg.lineTo(2.4, headY + 12.8 + fangDrop)
   vg.lineTo(3.7, headY + 8.9)
   vg.closePath()
   vg.fill()
@@ -1861,21 +1753,21 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
   vg.setLineWidth(0.65)
   vg.stroke()
 
-  -- 6. Imperial gothic crown (seated cleanly between horn bases)
+  -- 4. Imperial gothic crown (completely unobstructed on top of skull)
   drawImperialCrown(headY, bob, fc, isVuln, isEnraged, opts)
 
-  -- 7. Glowing demonic goat eyes (horizontal caprine pupils & temple-swept ether trails)
+  -- 5. Glowing demonic crimson eyes (vertical vampiric slit pupils & temple-swept ether trails)
   vg.setStrokeColor("#1b1622")
-  vg.setLineWidth(1.6)
+  vg.setLineWidth(1.55)
   vg.beginPath()
-  vg.moveTo(-10.5, headY - 4.0); vg.lineTo(-2.0, headY - 1.2)
-  vg.moveTo(10.5, headY - 4.0);  vg.lineTo(2.0, headY - 1.2)
+  vg.moveTo(-10.6, headY - 3.6); vg.lineTo(-2.2, headY - 1.1)
+  vg.moveTo(10.6, headY - 3.6);  vg.lineTo(2.2, headY - 1.1)
   vg.stroke()
 
   if eyeLit <= 0.02 then
     vg.setFillColor(isVuln and "#590a18" or "#2a040c")
-    vg.fillEllipse(-6, headY - 1, 3.8, 2.0, 0.24, 12)
-    vg.fillEllipse(6, headY - 1, 3.8, 2.0, -0.24, 12)
+    vg.fillEllipse(-6, headY - 1, 3.9, 2.1, 0.22, 12)
+    vg.fillEllipse(6, headY - 1, 3.9, 2.1, -0.22, 12)
   else
     local eA = min(1, eyeLit)
     local flareLen = (isEnraged and 24 or 12) + eyeFlare * 18
@@ -1889,10 +1781,10 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
     end
     -- Trails sweep upward along temples from outer eye corners (never bisect white ears)
     vg.beginPath()
-    vg.moveTo(-9.4, headY - 1.8)
-    vg.quadraticCurveTo(-15.0 - flarePulse, headY - 7.5, -9.4 - flareLen * 0.72 - flarePulse, headY - 9.2 - flarePulse * 0.4)
-    vg.moveTo(9.4, headY - 1.8)
-    vg.quadraticCurveTo(15.0 + flarePulse, headY - 7.5, 9.4 + flareLen * 0.72 + flarePulse, headY - 9.2 - flarePulse * 0.4)
+    vg.moveTo(-9.5, headY - 1.8)
+    vg.quadraticCurveTo(-15.0 - flarePulse, headY - 7.2, -9.5 - flareLen * 0.72 - flarePulse, headY - 9.0 - flarePulse * 0.4)
+    vg.moveTo(9.5, headY - 1.8)
+    vg.quadraticCurveTo(15.0 + flarePulse, headY - 7.2, 9.5 + flareLen * 0.72 + flarePulse, headY - 9.0 - flarePulse * 0.4)
     vg.stroke()
 
     if isEnraged then
@@ -1900,18 +1792,18 @@ local function drawHeadAndFace(bob, fc, isVuln, isEnraged, opts)
     else
       vg.setFillColor(1, 23 / 255, 68 / 255, eA)
     end
-    vg.fillEllipse(-6, headY - 1, 4.0, 2.2, 0.24, 12)
-    vg.fillEllipse(6, headY - 1, 4.0, 2.2, -0.24, 12)
+    vg.fillEllipse(-6, headY - 1, 4.1, 2.3, 0.22, 12)
+    vg.fillEllipse(6, headY - 1, 4.1, 2.3, -0.22, 12)
 
-    -- Horizontal rectangular caprine pupils + specular glint
+    -- Sharp vertical vampiric slit pupils + white specular glint
     for side = -1, 1, 2 do
       vg.push()
       vg.translate(side * 6, headY - 1)
-      vg.rotate(-side * 0.24)
+      vg.rotate(-side * 0.22)
       vg.setFillColor(10 / 255, 1 / 255, 4 / 255, eA)
-      vg.fillRect(-2.1, -0.62, 4.2, 1.24)
+      vg.fillRect(-0.68, -1.85, 1.36, 3.7)
       vg.setFillColor(1, 1, 1, eA)
-      vg.fillRect(side * 0.4 - 0.5, -1.45, 1.15, 0.95)
+      vg.fillRect(side * 0.55 - 0.5, -1.35, 1.15, 1.15)
       vg.pop()
     end
   end
