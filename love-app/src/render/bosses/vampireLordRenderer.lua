@@ -1522,7 +1522,10 @@ function M.draw(e, frameCount, world)
     end
   end
 
-  drawWorldCageAndArcs()
+  local isShadowPass = (e._isShadowPass == true)
+  if not isShadowPass then
+    drawWorldCageAndArcs()
+  end
 
   if st == "TELEPORTING" then
     vg.scale(e.facing or 1, 1)
@@ -1556,13 +1559,15 @@ function M.draw(e, frameCount, world)
   local pp = isMistPivot and ((e.mistPauseProgress ~= nil) and max(0, min(1, e.mistPauseProgress)) or max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.mistPauseDuration or 16)))) or 0
   local bp = isMistBrake and ((e.mistBrakeProgress ~= nil) and max(0, min(1, e.mistBrakeProgress)) or max(0, min(1, 1 - (e.actionTimer or 0) / max(1, e.mistBrakeDuration or 20)))) or 0
 
-  -- World-local back transition FX (BEFORE facing scale)
-  if isMistWindup then
-    vampireMistDashRenderer.drawWindupMist(e, fc, wp, isEnraged)
-  elseif isMistPivot then
-    vampireMistDashRenderer.drawPivotFx(e, fc, pp, isEnraged)
-  elseif isMistBrake then
-    vampireMistDashRenderer.drawBrakeBackFx(e, fc, bp, isEnraged)
+  -- World-local back transition FX (BEFORE facing scale; skipped in shadow pass)
+  if not isShadowPass then
+    if isMistWindup then
+      vampireMistDashRenderer.drawWindupMist(e, fc, wp, isEnraged)
+    elseif isMistPivot then
+      vampireMistDashRenderer.drawPivotFx(e, fc, pp, isEnraged)
+    elseif isMistBrake then
+      vampireMistDashRenderer.drawBrakeBackFx(e, fc, bp, isEnraged)
+    end
   end
 
   vg.push()
@@ -1790,12 +1795,14 @@ function M.draw(e, frameCount, world)
 
   vg.pop()
 
-  -- World-local front transition FX (AFTER closing body facing/alpha transform)
-  if isMistBrake then
-    vampireMistDashRenderer.drawBrakeFrontFx(e, fc, bp, isEnraged)
-  end
-  if (e.mistBrakeBurstTimer or 0) > 0 then
-    vampireMistDashRenderer.drawDaggerBurstFx(e, fc, min(1, (e.mistBrakeBurstTimer or 0) / 14), isEnraged)
+  -- World-local front transition FX (AFTER closing body facing/alpha transform; skipped in shadow pass)
+  if not isShadowPass then
+    if isMistBrake then
+      vampireMistDashRenderer.drawBrakeFrontFx(e, fc, bp, isEnraged)
+    end
+    if (e.mistBrakeBurstTimer or 0) > 0 then
+      vampireMistDashRenderer.drawDaggerBurstFx(e, fc, min(1, (e.mistBrakeBurstTimer or 0) / 14), isEnraged)
+    end
   end
 
   vg.pop()

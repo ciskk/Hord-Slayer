@@ -359,6 +359,53 @@ function M.getBoss1IntroLightParams(boss)
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 end
 
+-- Zero-GC dynamic light envelope synchronized to Boss 1's MIST_DASH sequence
+function M.getBoss1MistLightParams(boss)
+  local bl = BOSS_LIGHTS[1]
+  local bx = (boss and boss.x) or 0
+  local by = (boss and boss.y) or 0
+  local st = boss and boss.actionState
+  local enr = boss and (not not boss.isEnraged) or false
+
+  if st == "WINDUP" and boss.currentSkill == "MIST_DASH" then
+    local aim = boss.aimAngle or (((boss.facing or 1) >= 0) and 0 or PI)
+    local wp = clamp01((boss.mistWindupProgress ~= nil) and boss.mistWindupProgress
+      or (1 - (boss.actionTimer or 0) / max(1, boss.mistWindupDuration or 32)))
+    local ca, sa = cos(aim), sin(aim)
+    return bx + ca * (18 * wp), by + sa * (18 * wp), lerp(bl[4], 245, wp),
+      1.00, 0.20, 0.30, lerp(bl[5], 0.86, wp),
+      bx + ca * 65, by + sa * 65, 125, 0.96, 0.16, 0.26, 0.28 * wp
+  elseif st == "MIST_DASH" or (boss and boss.mistState == "DASHING") then
+    local ang = (boss and boss.mistAngle) or ((((boss and boss.facing) or 1) >= 0) and 0 or PI)
+    local ca, sa = cos(ang), sin(ang)
+    return bx + ca * 44, by + sa * 44, enr and 268 or 238,
+      1.00, enr and 0.28 or 0.16, enr and 0.24 or 0.28, enr and 0.88 or 0.78,
+      bx - ca * 68, by - sa * 68, 175, 0.76, 0.08, 0.20, enr and 0.44 or 0.34
+  elseif st == "MIST_DASH_PAUSE" or (boss and boss.mistState == "PIVOT") then
+    local newAng = (boss and boss.aimAngle) or ((((boss and boss.facing) or 1) >= 0) and 0 or PI)
+    local pp = clamp01((boss.mistPauseProgress ~= nil) and boss.mistPauseProgress
+      or (1 - (boss.actionTimer or 0) / max(1, boss.mistPauseDuration or 16)))
+    local ca, sa = cos(newAng), sin(newAng)
+    return bx, by, 260 + 28 * sin(pp * PI),
+      1.00, 0.24, 0.34, 0.82,
+      bx + ca * 52, by + sa * 52, 132, 0.98, 0.20, 0.30, 0.32 * pp
+  elseif st == "MIST_BRAKE" then
+    local bp = clamp01((boss.mistBrakeProgress ~= nil) and boss.mistBrakeProgress
+      or (1 - (boss.actionTimer or 0) / max(1, boss.mistBrakeDuration or 20)))
+    if bp < 0.70 then
+      local u = bp / 0.70
+      return bx, by, lerp(240, 290, u), 0.98, 0.22, 0.34, lerp(0.68, 0.82, u), 0, 0, 0, 0, 0, 0, 0
+    else
+      local clx = clamp01((bp - 0.70) / 0.30)
+      return bx, by, lerp(290, 345, clx),
+        1.00, lerp(0.24, 0.48, clx), lerp(0.34, 0.26, clx), lerp(0.82, 0.96, clx),
+        0, 0, 0, 0, 0, 0, 0
+    end
+  end
+
+  return bx, by, bl[4], bl[1], bl[2], bl[3], bl[5], 0, 0, 0, 0, 0, 0, 0
+end
+
 -- Zero-GC dynamic light envelope synchronized to Boss 2's 5-act tectonic SPAWN_INTRO
 function M.getBoss2IntroLightParams(boss)
   local bl = BOSS_LIGHTS[2]
@@ -720,8 +767,15 @@ local function collectLights(world, player, cam, fc)
     local br, bg, bb, bRad, bInt = bl[1], bl[2], bl[3], bl[4], bl[5]
     local bLightX, bLightY = boss.x, boss.y
     local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
-    if bid == 1 and boss.actionState == "SPAWN_INTRO" then
-      bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss1IntroLightParams(boss)
+    if bid == 1 then
+      if boss.actionState == "SPAWN_INTRO" then
+        bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss1IntroLightParams(boss)
+      elseif (boss.actionState == "WINDUP" and boss.currentSkill == "MIST_DASH")
+        or boss.actionState == "MIST_DASH" or boss.mistState == "DASHING"
+        or boss.actionState == "MIST_DASH_PAUSE" or boss.mistState == "PIVOT"
+        or boss.actionState == "MIST_BRAKE" then
+        bLightX, bLightY, bRad, br, bg, bb, bInt, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = M.getBoss1MistLightParams(boss)
+      end
     elseif bid == 3 and boss.isEnraged then
       br, bg, bb = 1.0, 0.28, 0.34
       bInt = bInt + 0.10
@@ -1380,6 +1434,36 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
     postfx.endWorldCaptureAndDraw(640, 360, nil)
     w5.currentBoss.activeEggs = nil; w5.currentBoss.outcropBurstTimer = 0
     playerMod.player.orbitals, playerMod.player.auraLvl = prevOrb, prevAura
+
+    -- Boss 1 MIST_DASH dynamic light envelopes + full VAMPIRE lighting pass
+    do
+      local lxw, _, radw, _, _, _, intw, axw, _, _, _, _, _, aiw = M.getBoss1MistLightParams({
+        bossId = 1, x = 0, y = 0, actionState = "WINDUP", currentSkill = "MIST_DASH", aimAngle = 0, mistWindupProgress = 0.72
+      })
+      assert(lxw > 0 and axw > lxw and aiw > 0.15 and intw > 0.70, "Boss 1 MIST_DASH WINDUP light mismatch")
+      local lxd, _, _, _, _, _, _, axd, _, _, _, _, _, aid = M.getBoss1MistLightParams({
+        bossId = 1, x = 0, y = 0, actionState = "MIST_DASH", mistState = "DASHING", mistAngle = 0
+      })
+      assert(lxd > 0 and axd < 0 and aid > 0.2, "Boss 1 MIST_DASH lance/wake light mismatch")
+      local _, _, radp, _, _, _, intp, _, _, _, _, _, _, aip = M.getBoss1MistLightParams({
+        bossId = 1, x = 0, y = 0, actionState = "MIST_DASH_PAUSE", mistState = "PIVOT", aimAngle = 2.45, mistPauseProgress = 0.5
+      })
+      assert(radp > 270 and intp > 0.75 and aip > 0.1, "Boss 1 MIST_DASH_PAUSE pivot light mismatch")
+      local _, _, radb, _, _, _, intb = M.getBoss1MistLightParams({
+        bossId = 1, x = 0, y = 0, actionState = "MIST_BRAKE", mistBrakeProgress = 0.92
+      })
+      assert(radb > 315 and intb > 0.88, "Boss 1 MIST_BRAKE burst light mismatch")
+
+      local w1m = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = true })
+      w1m.currentBoss = { bossId = 1, x = 20, y = 0, hp = 28000, maxHp = 28000, actionState = "MIST_DASH", mistState = "DASHING", mistAngle = 0 }
+      environment.setThemeImmediate("VAMPIRE")
+      lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+      assert(postfx.beginWorldCapture(640, 360, true) == true, "High capture must begin for VAMPIRE MIST_DASH")
+      assert(worldPipeline.runLightingPass(w1m, playerMod.player, qCam, 96) == true, "VAMPIRE MIST_DASH lighting pass must execute")
+      assert(lastLightCount >= 3, "Expected >=3 lights in VAMPIRE MIST_DASH, got " .. tostring(lastLightCount))
+      assert(lg.getShader() == nil and (lg.getBlendMode()) == "alpha", "State leak after VAMPIRE MIST_DASH lighting pass")
+      postfx.endWorldCaptureAndDraw(640, 360, nil)
+    end
 
     w5.currentBoss.actionState = "SUBTERRANEAN"; w5.currentBoss.isSubmerged = true
     lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)

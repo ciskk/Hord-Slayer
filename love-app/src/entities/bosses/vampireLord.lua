@@ -208,6 +208,7 @@ function M.init(e, _world)
   e.mistBrakeProgress = 0
   e.mistSpeedFrac = 0
   e.mistBrakeBurstTimer = 0
+  e.mistParticleAcc = 0
 end
 
 local function spawnFlankPincerVolley(world, e, aim, dmg, count)
@@ -368,7 +369,10 @@ local function executePreparedSkill(world, player, e, combat, bossHazards, audio
       length = dashSpd * 28, width = e.radius * 1.8, timer = e.actionTimer, maxTimer = e.actionTimer,
       boss = e, followBoss = true
     })
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    if audioMod and audioMod.play then
+      audioMod.play("boss")
+      audioMod.play("smoke_bomb", 0.48, { pitch = 1.15 })
+    end
 
   elseif sk == "MIST_DASH" then
     e.actionState = "MIST_DASH"
@@ -384,9 +388,19 @@ local function executePreparedSkill(world, player, e, combat, bossHazards, audio
     e.mistWindupProgress = 0
     e.mistPauseProgress = 0
     e.mistBrakeProgress = 0
+    e.mistParticleAcc = 0
     e.mistSpeedFrac = mistDashSpeedMult(0)
     e.dashHitDone = false
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    if audioMod and audioMod.play then
+      audioMod.play("smoke_bomb", 0.86, { pitch = 0.88 })
+      audioMod.play("warp", 0.78, { pitch = enr and 1.18 or 1.05 })
+    end
+    if cam and cam.triggerShake then cam.triggerShake(enr and 6.5 or 5.0) end
+    if combat and combat.addHitParticles then
+      combat.addHitParticles(world, e.x, e.y, "#16030a", 8)
+      combat.addHitParticles(world, e.x, e.y, "#ff1744", 5)
+    end
+    emitIntroLightFlash(e.x, e.y, 175, 0.96, 0.14, 0.28, 0.62, 14)
 
   elseif sk == "TELEPORT" then
     e.actionState = "TELEPORTING"
@@ -448,6 +462,7 @@ local function syncIntroEndPoseToChase(e, fc)
   e.mistBrakeProgress = 0
   e.mistSpeedFrac = 0
   e.mistBrakeBurstTimer = 0
+  e.mistParticleAcc = 0
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
@@ -500,7 +515,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           radius = 7.0, dmg = dmg, life = 110, color = "#ff4757", kind = "BLOOD_DAGGER", isBoss = true, bossId = 1, owner = e, knockback = 10.5
         }
       end
-      if audioMod and audioMod.play then audioMod.play("shoot") end
+      if audioMod and audioMod.play then
+        audioMod.play("shoot")
+        audioMod.play("parry_slice", 0.72, { pitch = 1.18 })
+      end
+      emitIntroLightFlash(e.x, e.y, 175, 1.00, 0.72, 0.24, 0.56, 12)
     end
   end
 
@@ -613,6 +632,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.mistBrakeProgress = 0
     e.mistSpeedFrac = 0
     e.mistBrakeBurstTimer = 0
+    e.mistParticleAcc = 0
     e.isTeleporting = false
     e.isWingPrepping = false
     e.isVulnerable = false
@@ -926,6 +946,16 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.y = e.y + sin(mAng) * (dashSpd * speedMult) * dt60
     e.actionTimer = e.actionTimer - dt60
     e.mistDashProgress = clamp01(1 - max(0, e.actionTimer) / dur)
+    e.mistParticleAcc = (e.mistParticleAcc or 0) + dt60
+    if e.mistParticleAcc >= 3 then
+      e.mistParticleAcc = e.mistParticleAcc - 3
+      if combat and combat.addHitParticles then
+        local perpX, perpY = -sin(mAng), cos(mAng)
+        local lat = (random() - 0.5) * 28
+        combat.addHitParticles(world, e.x + perpX * lat, e.y + perpY * lat, "#140208", 1)
+        combat.addHitParticles(world, e.x - perpX * lat * 0.6, e.y - perpY * lat * 0.6, e.isEnraged and "#ff4757" or "#a80d29", 1)
+      end
+    end
     e.afterimageAcc = (e.afterimageAcc or 0) + dt60
     if e.afterimageAcc >= 2 then
       e.afterimageAcc = e.afterimageAcc - 2
@@ -957,6 +987,16 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           length = dashSpd * 26, width = e.radius * 1.8, timer = 16, maxTimer = 16,
           boss = e, followBoss = true
         })
+        if audioMod and audioMod.play then
+          audioMod.play("forcefield", 0.68, { pitch = 1.16 })
+          audioMod.play("warp", 0.54, { pitch = 1.32 })
+        end
+        if cam and cam.triggerShake then cam.triggerShake(4.0) end
+        if combat and combat.addHitParticles then
+          combat.addHitParticles(world, e.x, e.y, "#4a0413", 6)
+          combat.addHitParticles(world, e.x, e.y, "#ff4757", 4)
+        end
+        emitIntroLightFlash(e.x, e.y, 155, 1.00, 0.24, 0.34, 0.56, 12)
       else
         e.mistState = "IDLE"
         e.isTargetable = true
@@ -964,6 +1004,11 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.mistBrakeDuration = 20
         e.actionTimer = 20
         e.mistBrakeProgress = 0
+        if audioMod and audioMod.play then audioMod.play("blood_ready", 0.76, { pitch = 0.96 }) end
+        if combat and combat.addHitParticles then
+          combat.addHitParticles(world, e.x + cos(mAng) * 28, e.y + sin(mAng) * 28, "#18030a", 7)
+          combat.addHitParticles(world, e.x + cos(mAng) * 24, e.y + sin(mAng) * 24, "#a80d29", 4)
+        end
       end
     end
     return
@@ -1000,9 +1045,19 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.actionTimer = 26
       e.mistDashProgress = 0
       e.mistPauseProgress = 0
+      e.mistParticleAcc = 0
       e.mistSpeedFrac = mistDashSpeedMult(0)
       e.dashHitDone = false
-      if audioMod and audioMod.play then audioMod.play("boss") end
+      if audioMod and audioMod.play then
+        audioMod.play("smoke_bomb", 0.86, { pitch = 0.88 })
+        audioMod.play("warp", 0.78, { pitch = e.isEnraged and 1.18 or 1.05 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(e.isEnraged and 6.5 or 5.0) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, e.x, e.y, "#16030a", 8)
+        combat.addHitParticles(world, e.x, e.y, "#ff1744", 5)
+      end
+      emitIntroLightFlash(e.x, e.y, 175, 0.96, 0.14, 0.28, 0.62, 14)
     end
     return
 
@@ -1038,7 +1093,18 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if e.isEnraged then
         e.mistBrakeSecondWave = 10
       end
-      if audioMod and audioMod.play then audioMod.play("shoot") end
+      if audioMod and audioMod.play then
+        audioMod.play("parry_slice", 0.88, { pitch = 1.04 })
+        audioMod.play("shoot", 0.82, { pitch = 0.92 })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(e.isEnraged and 8.5 or 6.5) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, e.x, e.y, "#ff1744", 12)
+        if e.isEnraged then
+          combat.addHitParticles(world, e.x, e.y, "#f1c40f", 6)
+        end
+      end
+      emitIntroLightFlash(e.x, e.y, 240, 1.00, 0.28, 0.32, 0.86, 18)
       e.mistSpeedFrac = 0
       e.mistBrakeProgress = 0
       e.mistBrakeBurstTimer = 14
@@ -1148,6 +1214,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         length = dashSpd * 28, width = e.radius * 1.8, timer = e.actionTimer, maxTimer = e.actionTimer,
         boss = e, followBoss = true
       })
+      if audioMod and audioMod.play then audioMod.play("smoke_bomb", 0.52, { pitch = 1.15 }) end
+      if combat and combat.addHitParticles then combat.addHitParticles(world, e.x, e.y, "#1a030a", 6) end
     elseif sk == "TELEPORT" then
       e.actionTimer = enr and 20 or 30
     elseif sk == "BLOOD_BURST" then

@@ -1030,6 +1030,18 @@ function M.drawDash(e, fc)
     lanceAlpha = 0.52 + 0.48 * smooth
   end
 
+  if e._isShadowPass == true then
+    vg.push()
+    vg.rotate(ang)
+    drawSwarmLayer(fc, isEnr, stretch, false)
+    drawWingedMantle(R, stretch, fc, isEnr)
+    drawSwarmLayer(fc, isEnr, stretch, true)
+    vg.pop()
+    vg.setFillGradient(nil)
+    vg.setStrokeGradient(nil)
+    return
+  end
+
   -- 1. World-local feathered mist trail & shedding micro-bats (behind body)
   M.drawMistTrail(e, fc, isEnr)
 

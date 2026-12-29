@@ -1588,6 +1588,29 @@ local function runBoss1ReworkUnitTest()
     end
     assert(md2b.actionState == "RECOVERY" and md2b.mistBrakeSecondWave == 10, "MIST_BRAKE P2 must queue alternating second wave")
 
+    -- MIST_DASH Fase 4: game feel (audio em camadas, micro-shake, particulas de trajeto e limpeza de _isShadowPass)
+    local sfxCalls = {}
+    local shakeCalls = 0
+    local partCalls = 0
+    local mockAudio = { play = function(name) sfxCalls[name] = (sfxCalls[name] or 0) + 1 end }
+    local mockCam = { triggerShake = function() shakeCalls = shakeCalls + 1 end }
+    local mockCombat = { addHitParticles = function() partCalls = partCalls + 1 end }
+    local mdFeel = { x = 0, y = 0, radius = 38, hp = 12000, maxHp = 28000, dmg = 49, speed = b1Mod.CONFIG.speed * 1.28, facing = 1 }
+    b1Mod.init(mdFeel, kw)
+    mdFeel.hasEnraged = true; mdFeel.isEnraged = true; mdFeel.cinematicCompletedPhase = 2
+    mdFeel.actionState = "WINDUP"; mdFeel.currentSkill = "MIST_DASH"; mdFeel.actionTimer = 1; mdFeel.mistWindupDuration = 22; mdFeel.aimAngle = 0
+    kw.enemyBullets = {}; kw.bossTelegraphs = {}
+    b1Mod.update(kw, kp, mdFeel, 1.0, mockCombat, bossHazards, mockAudio, mockCam)
+    assert((sfxCalls.smoke_bomb or 0) >= 1 and (sfxCalls.warp or 0) >= 1 and shakeCalls >= 1, "MIST_DASH launch must play smoke_bomb + warp and shake")
+    for _ = 1, 28 do b1Mod.update(kw, kp, mdFeel, 1.0, mockCombat, bossHazards, mockAudio, mockCam) end
+    assert((sfxCalls.forcefield or 0) >= 1 and shakeCalls >= 2 and partCalls >= 4, "MIST_DASH P2 pivot must play forcefield, shake and emit trail particles")
+    for _ = 1, 16 do b1Mod.update(kw, kp, mdFeel, 1.0, mockCombat, bossHazards, mockAudio, mockCam) end
+    for _ = 1, 26 do b1Mod.update(kw, kp, mdFeel, 1.0, mockCombat, bossHazards, mockAudio, mockCam) end
+    assert((sfxCalls.blood_ready or 0) >= 1, "MIST_BRAKE entry must play blood_ready")
+    for _ = 1, 20 do b1Mod.update(kw, kp, mdFeel, 1.0, mockCombat, bossHazards, mockAudio, mockCam) end
+    assert((sfxCalls.parry_slice or 0) >= 1 and (sfxCalls.shoot or 0) >= 1 and shakeCalls >= 4, "MIST_BRAKE climax must play parry_slice + shoot and shake")
+    assert(mdFeel._isShadowPass == nil, "MIST_DASH entity _isShadowPass must remain nil")
+
     -- MIST_DASH Fase 2 (renderizador): 8 angulos x F1/F2 + compatibilidade legada (mistAngle=nil, afterimages={})
     local prevCanvasMd = love.graphics.getCanvas()
     local mdCanvas = love.graphics.newCanvas(256, 256)

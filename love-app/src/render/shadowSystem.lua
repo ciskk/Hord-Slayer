@@ -217,6 +217,9 @@ local function findActiveShadowBoss(world)
     end
     return boss
   end
+  if boss.bossId == 1 and (st == "MIST_DASH" or st == "MIST_DASH_PAUSE" or boss.mistState == "DASHING" or boss.mistState == "PIVOT") then
+    return boss
+  end
   if boss.isTargetable == false then return nil end
   if boss.bossId == 4 then return nil end
   return boss
@@ -348,7 +351,9 @@ function M.render(world, player, cam, frameCount, postfx)
     lg.translate(160 - boss.x, 168 - boss.y)
     lg.setBlendMode("alpha", "alphamultiply")
     vg.reset()
+    boss._isShadowPass = true
     pcall(bossRegistry.drawBoss, boss, fc, nil)
+    boss._isShadowPass = nil
     vg.reset()
     lg.pop()
   end
@@ -415,7 +420,25 @@ function M.render(world, player, cam, frameCount, postfx)
       local bId = boss.bossId or 1
       local bossFootOff = (bId == 2 and 68) or (bId == 3 and 48) or (bId == 4 and 46) or 44
       local airOff = (bId == 4 or bId == 2) and 10 or 6
-      lg.setColor(1, 1, 1, mobAlpha)
+      local shadowMul = 1.0
+      if bId == 1 then
+        local st = boss.actionState
+        if st == "MIST_DASH" or boss.mistState == "DASHING" then
+          shadowMul = 0.68
+          airOff = 12
+        elseif st == "MIST_DASH_PAUSE" or boss.mistState == "PIVOT" then
+          shadowMul = 0.72
+          airOff = 9
+        elseif st == "MIST_BRAKE" then
+          local bp = (boss.mistBrakeProgress ~= nil) and max(0, min(1, boss.mistBrakeProgress))
+            or max(0, min(1, 1 - (boss.actionTimer or 0) / max(1, boss.mistBrakeDuration or 20)))
+          local rf = min(1, bp / 0.68)
+          rf = rf * rf * (3 - 2 * rf)
+          shadowMul = 0.64 + 0.36 * rf
+          airOff = 10 - 4 * rf
+        end
+      end
+      lg.setColor(1, 1, 1, mobAlpha * shadowMul)
       lg.draw(bossShadowBuf, boss.x + airOff * skewX, boss.y + bossFootOff + airOff * flatY, 0, 1.0, -flatY, 160, 168 + bossFootOff, -skewX, 0)
     end
   end
@@ -512,6 +535,34 @@ function M.runUnitTest(worldPipeline, graphicsQuality)
     lg.clear(0, 0, 0, 1)
     assert(worldPipeline.runGroundShadowsPass(bw, playerMod.player, qCam, 45) == true, "VAMPIRE boss shadow pass must execute")
     assert(lg.getShader() == nil, "Shader leak after VAMPIRE boss shadow pass")
+
+    -- Boss 1 MIST_DASH transition shadow states (clean silhouettes, no distant afterimages or flag leak)
+    local b1MistCases = {
+      { actionState = "WINDUP", currentSkill = "MIST_DASH", mistState = "IDLE", isTargetable = true, aimAngle = 0, mistWindupProgress = 0.72 },
+      { actionState = "MIST_DASH", mistState = "DASHING", isTargetable = false, mistAngle = 0.35, mistDashProgress = 0.45, afterimages = { { x = b1.x - 160, y = b1.y, facing = 1, angle = 0.35, life = 10, maxLife = 16 } } },
+      { actionState = "MIST_DASH_PAUSE", mistState = "PIVOT", isTargetable = false, mistAngle = 0, aimAngle = 2.45, mistPauseProgress = 0.50 },
+      { actionState = "MIST_BRAKE", mistState = "IDLE", isTargetable = true, mistAngle = 0, mistBrakeProgress = 0.45 },
+    }
+    for _, mc in ipairs(b1MistCases) do
+      b1.actionState = mc.actionState
+      b1.currentSkill = mc.currentSkill
+      b1.mistState = mc.mistState
+      b1.isTargetable = mc.isTargetable
+      b1.mistAngle = mc.mistAngle or 0
+      b1.aimAngle = mc.aimAngle or 0
+      b1.mistWindupProgress = mc.mistWindupProgress or 0
+      b1.mistDashProgress = mc.mistDashProgress or 0
+      b1.mistPauseProgress = mc.mistPauseProgress or 0
+      b1.mistBrakeProgress = mc.mistBrakeProgress or 0
+      b1.afterimages = mc.afterimages or {}
+      b1.afterImages = b1.afterimages
+      assert(M.isBossShadowActive(bw) == true, "Boss 1 " .. mc.actionState .. " must cast shadow")
+      lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
+      assert(worldPipeline.runGroundShadowsPass(bw, playerMod.player, qCam, 45) == true, "Boss 1 " .. mc.actionState .. " shadow pass failed")
+      assert(b1._isShadowPass == nil, "Boss 1 _isShadowPass must be cleared after " .. mc.actionState)
+      assert(lg.getShader() == nil, "Shader leak after Boss 1 " .. mc.actionState .. " shadow pass")
+    end
+    b1.actionState = "CHASE"; b1.mistState = "IDLE"; b1.isTargetable = true; b1.afterimages = {}; b1.afterImages = {}
 
     -- Boss 5 (Apófis) in SANDWORM: dynamic airborne shadow on DUNE_LEAP, hidden when submerged
     local w5 = worldMod.new({ arenaTheme = "SANDWORM", sandboxMode = true })
