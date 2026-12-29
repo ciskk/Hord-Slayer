@@ -39,6 +39,18 @@ local function mistDashSpeedMult(p)
   return 0.44 + 0.56 * sin(PI * c) + 0.42 * inv * inv
 end
 
+-- Pre-allocated SFX option tables for MIST_DASH (zero per-trigger allocation)
+local SFX_WINDUP_SMOKE = { pitch = 1.15 }
+local SFX_DASH_SMOKE = { pitch = 0.88 }
+local SFX_DASH_WARP_P1 = { pitch = 1.05 }
+local SFX_DASH_WARP_P2 = { pitch = 1.18 }
+local SFX_PIVOT_FORCE = { pitch = 1.16 }
+local SFX_PIVOT_WARP = { pitch = 1.32 }
+local SFX_BRAKE_BLOOD = { pitch = 0.96 }
+local SFX_BRAKE_SLICE = { pitch = 1.04 }
+local SFX_BRAKE_SHOOT = { pitch = 0.92 }
+local SFX_WAVE2_SLICE = { pitch = 1.18 }
+
 M.CONFIG = {
   bossId = 1,
   name = "Lorde Vampírico",
@@ -371,7 +383,7 @@ local function executePreparedSkill(world, player, e, combat, bossHazards, audio
     })
     if audioMod and audioMod.play then
       audioMod.play("boss")
-      audioMod.play("smoke_bomb", 0.48, { pitch = 1.15 })
+      audioMod.play("smoke_bomb", 0.48, SFX_WINDUP_SMOKE)
     end
 
   elseif sk == "MIST_DASH" then
@@ -392,8 +404,8 @@ local function executePreparedSkill(world, player, e, combat, bossHazards, audio
     e.mistSpeedFrac = mistDashSpeedMult(0)
     e.dashHitDone = false
     if audioMod and audioMod.play then
-      audioMod.play("smoke_bomb", 0.86, { pitch = 0.88 })
-      audioMod.play("warp", 0.78, { pitch = enr and 1.18 or 1.05 })
+      audioMod.play("smoke_bomb", 0.86, SFX_DASH_SMOKE)
+      audioMod.play("warp", 0.78, enr and SFX_DASH_WARP_P2 or SFX_DASH_WARP_P1)
     end
     if cam and cam.triggerShake then cam.triggerShake(enr and 6.5 or 5.0) end
     if combat and combat.addHitParticles then
@@ -517,7 +529,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
       if audioMod and audioMod.play then
         audioMod.play("shoot")
-        audioMod.play("parry_slice", 0.72, { pitch = 1.18 })
+        audioMod.play("parry_slice", 0.72, SFX_WAVE2_SLICE)
       end
       emitIntroLightFlash(e.x, e.y, 175, 1.00, 0.72, 0.24, 0.56, 12)
     end
@@ -988,8 +1000,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           boss = e, followBoss = true
         })
         if audioMod and audioMod.play then
-          audioMod.play("forcefield", 0.68, { pitch = 1.16 })
-          audioMod.play("warp", 0.54, { pitch = 1.32 })
+          audioMod.play("forcefield", 0.68, SFX_PIVOT_FORCE)
+          audioMod.play("warp", 0.54, SFX_PIVOT_WARP)
         end
         if cam and cam.triggerShake then cam.triggerShake(4.0) end
         if combat and combat.addHitParticles then
@@ -1004,7 +1016,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.mistBrakeDuration = 20
         e.actionTimer = 20
         e.mistBrakeProgress = 0
-        if audioMod and audioMod.play then audioMod.play("blood_ready", 0.76, { pitch = 0.96 }) end
+        if audioMod and audioMod.play then audioMod.play("blood_ready", 0.76, SFX_BRAKE_BLOOD) end
         if combat and combat.addHitParticles then
           combat.addHitParticles(world, e.x + cos(mAng) * 28, e.y + sin(mAng) * 28, "#18030a", 7)
           combat.addHitParticles(world, e.x + cos(mAng) * 24, e.y + sin(mAng) * 24, "#a80d29", 4)
@@ -1049,8 +1061,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.mistSpeedFrac = mistDashSpeedMult(0)
       e.dashHitDone = false
       if audioMod and audioMod.play then
-        audioMod.play("smoke_bomb", 0.86, { pitch = 0.88 })
-        audioMod.play("warp", 0.78, { pitch = e.isEnraged and 1.18 or 1.05 })
+        audioMod.play("smoke_bomb", 0.86, SFX_DASH_SMOKE)
+        audioMod.play("warp", 0.78, e.isEnraged and SFX_DASH_WARP_P2 or SFX_DASH_WARP_P1)
       end
       if cam and cam.triggerShake then cam.triggerShake(e.isEnraged and 6.5 or 5.0) end
       if combat and combat.addHitParticles then
@@ -1094,8 +1106,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         e.mistBrakeSecondWave = 10
       end
       if audioMod and audioMod.play then
-        audioMod.play("parry_slice", 0.88, { pitch = 1.04 })
-        audioMod.play("shoot", 0.82, { pitch = 0.92 })
+        audioMod.play("parry_slice", 0.88, SFX_BRAKE_SLICE)
+        audioMod.play("shoot", 0.82, SFX_BRAKE_SHOOT)
       end
       if cam and cam.triggerShake then cam.triggerShake(e.isEnraged and 8.5 or 6.5) end
       if combat and combat.addHitParticles then
@@ -1214,7 +1226,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         length = dashSpd * 28, width = e.radius * 1.8, timer = e.actionTimer, maxTimer = e.actionTimer,
         boss = e, followBoss = true
       })
-      if audioMod and audioMod.play then audioMod.play("smoke_bomb", 0.52, { pitch = 1.15 }) end
+      if audioMod and audioMod.play then audioMod.play("smoke_bomb", 0.52, SFX_WINDUP_SMOKE) end
       if combat and combat.addHitParticles then combat.addHitParticles(world, e.x, e.y, "#1a030a", 6) end
     elseif sk == "TELEPORT" then
       e.actionTimer = enr and 20 or 30

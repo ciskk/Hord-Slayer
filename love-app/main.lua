@@ -1677,6 +1677,87 @@ local function runBoss1ReworkUnitTest()
         b1Mod.draw(m, 45, nil)
         assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during Phase 3 transition draw: " .. tostring(c.actionState))
       end
+
+      -- Fase 5: verificacao explicita zero-GC e zero-triangulate (espelha apophisRenderer.lua)
+      -- Cobre pipeline completo MIST_DASH (b1Mod.draw + crimsonCage + afterimages) + 5 VFX de transicao
+      local mistDashMod = require("src.render.bosses.vampireMistDashRenderer")
+      local gcTrail = {
+        { x = 112, y = 128, facing = 1, angle = 0, speedFrac = 1.0, life = 14, maxLife = 16 },
+        { x = 96, y = 128, facing = 1, angle = 0, speedFrac = 0.88, life = 11, maxLife = 16 },
+        { x = 80, y = 128, facing = 1, angle = 0, speedFrac = 0.76, life = 8, maxLife = 16 },
+        { x = 64, y = 128, facing = 1, angle = 0, speedFrac = 0.64, life = 5, maxLife = 16 },
+      }
+      local gcCage = {
+        x = 128, y = 128, radius = 152, minRadius = 128, life = 52, maxLife = 92,
+        gapAngle = -0.35, gapHalf = 0.64, rotSpeed = 0.012, batCount = 14, hitCd = 0,
+      }
+      local gcDashP1 = {
+        bossId = 1, x = 128, y = 128, radius = 38, facing = 1,
+        actionState = "MIST_DASH", mistState = "DASHING",
+        mistAngle = 0, mistDashProgress = 0.08, mistDashDuration = 28, actionTimer = 25.76, mistSpeedFrac = 0.96,
+        isEnraged = false, hasEnraged = false, crimsonCage = gcCage,
+        afterimages = gcTrail, afterImages = gcTrail,
+      }
+      local gcDashP2 = {
+        bossId = 1, x = 128, y = 128, radius = 38, facing = 1,
+        actionState = "MIST_DASH", mistState = "DASHING",
+        mistAngle = 0, mistDashProgress = 0.48, mistDashDuration = 28, actionTimer = 14.56, mistSpeedFrac = 1.08,
+        isEnraged = true, hasEnraged = true, crimsonCage = gcCage,
+        afterimages = gcTrail, afterImages = gcTrail,
+      }
+      local gcFx = {
+        bossId = 1, x = 128, y = 128, radius = 38, facing = 1,
+        aimAngle = 0.4, mistAngle = 0,
+        afterimages = gcTrail, afterImages = gcTrail,
+      }
+      local function runMistZeroGcStep(frameIdx)
+        local enr = (frameIdx % 2 == 0)
+        b1Mod.draw(enr and gcDashP2 or gcDashP1, frameIdx, nil)
+        vg.push()
+        vg.translate(128, 128)
+        mistDashMod.drawWindupMist(gcFx, frameIdx, 0.72, enr)
+        mistDashMod.drawPivotFx(gcFx, frameIdx, 0.50, enr)
+        mistDashMod.drawBrakeBackFx(gcFx, frameIdx, 0.45, enr)
+        mistDashMod.drawBrakeFrontFx(gcFx, frameIdx, 0.90, enr)
+        mistDashMod.drawDaggerBurstFx(gcFx, frameIdx, 0.65, enr)
+        vg.pop()
+      end
+      for i = 1, 16 do
+        runMistZeroGcStep(45 + i)
+      end
+      local origTri = love.math.triangulate
+      local prevJit = jit and jit.status and jit.status()
+      local triCalls = 0
+      local function triHook(...)
+        triCalls = triCalls + 1
+        return origTri(...)
+      end
+      local gcLoopOk, gcLoopErr = pcall(function()
+        love.math.triangulate = triHook
+        if jit and jit.off then jit.off(); jit.flush() end
+        collectgarbage("collect")
+        collectgarbage("collect")
+        collectgarbage("stop")
+        local memBefore = collectgarbage("count")
+        for i = 1, 240 do
+          runMistZeroGcStep(61 + i)
+        end
+        local deltaKb = collectgarbage("count") - memBefore
+        collectgarbage("restart")
+        love.math.triangulate = origTri
+        if prevJit and jit and jit.on then
+          jit.on()
+          for i = 1, 12 do runMistZeroGcStep(320 + i) end
+        end
+        print(string.format("[UNIT BOSS1 MIST ZERO-GC] 240f delta=%.2fKB tri=%d", deltaKb, triCalls))
+        assert(triCalls == 0, string.format("MIST_DASH zero-GC triggered love.math.triangulate %d times", triCalls))
+        assert(deltaKb <= 0.5, string.format("MIST_DASH zero-GC exceeded 0.5KB: %.2fKB", deltaKb))
+        assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during zero-GC stress loop")
+      end)
+      collectgarbage("restart")
+      love.math.triangulate = origTri
+      if prevJit and jit and jit.on then jit.on() end
+      if not gcLoopOk then error(gcLoopErr) end
       vg.pop()
     end)
     vg.reset()

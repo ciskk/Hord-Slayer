@@ -89,6 +89,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss1_intro_roar",
   "v1_boss1_intro_end",
   "boss1_mist_dash_qa",
+  "v1_boss1_mist_combat",
   "v1_boss3_intro",
   "v1_boss4_intro",
   "v1_arena_ashlands",
@@ -1384,6 +1385,40 @@ function qa.setupParityScene(scene, deps)
     bossHazards.addTelegraph(world, { type = "SCYTHE_CLEAVE", x = boss.x, y = boss.y, angle = math.pi * 0.9, radius = 155, arcHalf = math.pi * 0.38, timer = 40, maxTimer = 60, damage = 45, color = "#ff4757" })
     bossHazards.addTelegraph(world, { type = "MIST_DASH_LANE", x = boss.x, y = boss.y + 45, angle = math.pi, length = 280, width = 68, timer = 22, maxTimer = 40 })
     barks.trigger(world, 1, "ENRAGE", nil)
+    world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss1_mist_combat" then
+    deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.auraLvl = 2; p.orbitals = 2
+    p.x = 0; p.y = 34; p.vx = 0; p.vy = 0; p.facing = 1
+    local boss = spawner.spawnBoss(world, p, 1, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 1
+    boss.isEnraged = true; boss.hasEnraged = true; boss.enrageBarkSent = true; boss.hp = floor(boss.maxHp * 0.38)
+    boss.titleTimer = 0
+    boss.actionState = "MIST_DASH"; boss.mistState = "DASHING"; boss.isTargetable = false
+    boss.mistAngle = math.pi * 0.88
+    boss.x = p.x + 88; boss.y = p.y - 34; boss.facing = -1
+    boss.mistDashDuration = 28; boss.actionTimer = 14.5; boss.mistDashProgress = 0.48; boss.mistSpeedFrac = 1.08
+    boss.crimsonCage = {
+      x = p.x, y = p.y, radius = 152, minRadius = 128, life = 52, maxLife = 92,
+      gapAngle = -0.35, gapHalf = 0.64, rotSpeed = 0.012, batCount = 14, hitCd = 0
+    }
+    boss._qaMistTrail = {
+      { x = 0, y = 0, facing = -1, angle = boss.mistAngle, speedFrac = 1.05, isEnraged = true, life = 15, maxLife = 16 },
+      { x = 0, y = 0, facing = -1, angle = boss.mistAngle, speedFrac = 0.98, isEnraged = true, life = 13, maxLife = 16 },
+      { x = 0, y = 0, facing = -1, angle = boss.mistAngle, speedFrac = 0.90, isEnraged = true, life = 11, maxLife = 16 },
+      { x = 0, y = 0, facing = -1, angle = boss.mistAngle, speedFrac = 0.82, isEnraged = true, life = 9, maxLife = 16 },
+      { x = 0, y = 0, facing = -1, angle = boss.mistAngle, speedFrac = 0.74, isEnraged = true, life = 7, maxLife = 16 },
+      { x = 0, y = 0, facing = -1, angle = boss.mistAngle, speedFrac = 0.66, isEnraged = true, life = 5, maxLife = 16 },
+    }
+    boss.afterimages = boss._qaMistTrail
+    boss.afterImages = boss._qaMistTrail
+    barks.clear(world)
+    world.waveAnnouncement = nil
     world.grid:rebuild(world.enemies)
     p.iFrames = 999999
     return true
@@ -3490,6 +3525,52 @@ function qa.stepParityScript(scene, frame, deps)
     input.x = math.cos(frame * 0.04) * 0.45
     input.y = math.sin(frame * 0.04) * 0.45
     if p then p.iFrames = 999999; p.hp = p.maxHp end
+  elseif scene == "v1_boss1_mist_combat" then
+    input.x = 0; input.y = 0
+    if p then
+      p.x = 0; p.y = 34; p.vx = 0; p.vy = 0; p.facing = 1
+      p.iFrames = 999999; p.hp = p.maxHp
+    end
+    if world then
+      if barks and barks.clear then barks.clear(world) end
+      world.waveAnnouncement = nil
+      local b = world.currentBoss
+      if b and p then
+        local ang = math.pi * 0.88
+        local ca, sa = math.cos(ang), math.sin(ang)
+        b.x = p.x + 88; b.y = p.y - 34; b.facing = -1
+        b.actionState = "MIST_DASH"; b.mistState = "DASHING"; b.isTargetable = false
+        b.mistAngle = ang
+        b.mistDashDuration = 28; b.actionTimer = 14.5; b.mistDashProgress = 0.48; b.mistSpeedFrac = 1.08
+        b.afterimageAcc = 0; b.mistParticleAcc = 0; b.dashHitDone = true
+        b.isEnraged = true; b.hasEnraged = true; b.titleTimer = 0
+        local trail = b._qaMistTrail
+        if trail then
+          for i = 1, 6 do
+            local node = trail[i]
+            local dist = i * 24
+            node.x = b.x - ca * dist
+            node.y = b.y - sa * dist
+            node.facing = -1
+            node.angle = ang
+            node.speedFrac = 1.08 - (i - 1) * 0.07
+            node.isEnraged = true
+            node.life = 17 - i * 2
+            node.maxLife = 16
+          end
+          b.afterimages = trail
+          b.afterImages = trail
+        end
+        local cage = b.crimsonCage
+        if cage then
+          cage.x = p.x; cage.y = p.y
+          cage.radius = 152; cage.minRadius = 128
+          cage.life = 52; cage.maxLife = 92
+          cage.gapAngle = -0.35; cage.gapHalf = 0.64
+          cage.rotSpeed = 0.012; cage.batCount = 14; cage.hitCd = 0
+        end
+      end
+    end
   elseif scene == "v1_boss5_apophis" then
     input.x = 0; input.y = 0
     if p then

@@ -163,6 +163,12 @@ local function drawBatShape(bx, by, halfSpan, topY, botY, flap)
   vg.moveTo(bx, by)
   vg.lineTo(bx - halfSpan, by + topY + flap)
   vg.lineTo(bx - 2, by + botY)
+  vg.closePath()
+  vg.moveTo(bx, by)
+  vg.lineTo(bx - 2, by + botY)
+  vg.lineTo(bx + 2, by + botY)
+  vg.closePath()
+  vg.moveTo(bx, by)
   vg.lineTo(bx + 2, by + botY)
   vg.lineTo(bx + halfSpan, by + topY + flap)
   vg.closePath()
@@ -1417,6 +1423,84 @@ local function drawVulnerabilityGliph(e, fc)
   end
 end
 
+-- Helper: draw persistent world-space Crimson Bat Cage + Cleave Slash Arcs (stays visible during chained MIST_DASH!)
+local function drawWorldCageAndArcs(e, fc)
+  if e.crimsonCage then
+    local cage = e.crimsonCage
+    local cr = cage.radius or 160
+    local gAng = cage.gapAngle or 0
+    local gHalf = cage.gapHalf or 0.64
+    local aStart = gAng + gHalf
+    local aEnd = gAng + TAU - gHalf
+    local fade = min(1, (cage.life or 0) / 14)
+
+    vg.push()
+    vg.translate(cage.x - e.x, cage.y - e.y)
+    vg.setStrokeColor(1, 23 / 255, 68 / 255, (0.58 + sin(fc * 0.25) * 0.16) * fade)
+    vg.setLineWidth(4.0)
+    vg.beginPath()
+    vg.arc(0, 0, cr, aStart, aEnd, false, 36)
+    vg.stroke()
+
+    vg.setStrokeColor(1, 160 / 255, 175 / 255, 0.55 * fade)
+    vg.setLineWidth(1.4)
+    vg.beginPath()
+    vg.arc(0, 0, cr, aStart, aEnd, false, 36)
+    vg.stroke()
+
+    local bats = cage.batCount or 14
+    for b = 0, bats - 1 do
+      local frac = (bats > 1) and (b / (bats - 1)) or 0
+      local ba = aStart + (aEnd - aStart) * frac
+      local bx = cos(ba) * cr
+      local by = sin(ba) * cr + sin(fc * 0.35 + b) * 3
+      local flap = sin(fc * 0.6 + b * 1.1) * 4
+      vg.setFillColor(1, 23 / 255, 68 / 255, 0.92 * fade)
+      drawBatShape(bx, by, 7.5, -4, 3.5, flap)
+      vg.setFillColor(1, 220 / 255, 225 / 255, 0.85 * fade)
+      vg.fillCircle(bx, by - 1, 1.3, 6)
+    end
+
+    for sg = -1, 1, 2 do
+      local ga = gAng + sg * (gHalf - 0.08)
+      vg.setFillColor(1, 218 / 255, 110 / 255, 0.92 * fade)
+      vg.fillCircle(cos(ga) * cr, sin(ga) * cr, 4.0, 10)
+    end
+    local tipX, tipY = cos(gAng) * (cr + 12), sin(gAng) * (cr + 12)
+    vg.setStrokeColor(1, 232 / 255, 148 / 255, 0.85 * fade)
+    vg.setLineWidth(2.0)
+    vg.beginPath()
+    vg.moveTo(tipX - cos(gAng - 0.65) * 10, tipY - sin(gAng - 0.65) * 10)
+    vg.lineTo(tipX, tipY)
+    vg.lineTo(tipX - cos(gAng + 0.65) * 10, tipY - sin(gAng + 0.65) * 10)
+    vg.stroke()
+    vg.pop()
+  end
+
+  if e.slashArcs and #e.slashArcs > 0 then
+    for i = 1, #e.slashArcs do
+      local sa = e.slashArcs[i]
+      local p = max(0, min(1, (sa.life or 0) / max(1, sa.maxLife or 24)))
+      vg.push()
+      vg.translate((sa.x or e.x) - e.x, (sa.y or e.y) - e.y)
+      local sr = (sa.radius or 132) * (0.94 + (1 - p) * 0.14)
+      local a0 = (sa.angle or 0) - (sa.arcHalf or PI * 0.42)
+      local a1 = (sa.angle or 0) + (sa.arcHalf or PI * 0.42)
+      vg.setStrokeColor(1, 23 / 255, 68 / 255, p * 0.72)
+      vg.setLineWidth(14 * p + 2)
+      vg.beginPath()
+      vg.arc(0, 0, sr, a0, a1, false, 24)
+      vg.stroke()
+      vg.setStrokeColor(1, 1, 1, p * 0.90)
+      vg.setLineWidth(3.6 * p + 0.8)
+      vg.beginPath()
+      vg.arc(0, 0, sr + 3, a0, a1, false, 24)
+      vg.stroke()
+      vg.pop()
+    end
+  end
+end
+
 -- ============================================================================
 -- 4. Master Entry Point
 -- ============================================================================
@@ -1444,87 +1528,9 @@ function M.draw(e, frameCount, world)
     return
   end
 
-  -- Helper: draw persistent world-space Crimson Bat Cage + Cleave Slash Arcs (stays visible during chained MIST_DASH!)
-  local function drawWorldCageAndArcs()
-    if e.crimsonCage then
-      local cage = e.crimsonCage
-      local cr = cage.radius or 160
-      local gAng = cage.gapAngle or 0
-      local gHalf = cage.gapHalf or 0.64
-      local aStart = gAng + gHalf
-      local aEnd = gAng + TAU - gHalf
-      local fade = min(1, (cage.life or 0) / 14)
-
-      vg.push()
-      vg.translate(cage.x - e.x, cage.y - e.y)
-      vg.setStrokeColor(1, 23 / 255, 68 / 255, (0.58 + sin(fc * 0.25) * 0.16) * fade)
-      vg.setLineWidth(4.0)
-      vg.beginPath()
-      vg.arc(0, 0, cr, aStart, aEnd, false, 36)
-      vg.stroke()
-
-      vg.setStrokeColor(1, 160 / 255, 175 / 255, 0.55 * fade)
-      vg.setLineWidth(1.4)
-      vg.beginPath()
-      vg.arc(0, 0, cr, aStart, aEnd, false, 36)
-      vg.stroke()
-
-      local bats = cage.batCount or 14
-      for b = 0, bats - 1 do
-        local frac = (bats > 1) and (b / (bats - 1)) or 0
-        local ba = aStart + (aEnd - aStart) * frac
-        local bx = cos(ba) * cr
-        local by = sin(ba) * cr + sin(fc * 0.35 + b) * 3
-        local flap = sin(fc * 0.6 + b * 1.1) * 4
-        vg.setFillColor(1, 23 / 255, 68 / 255, 0.92 * fade)
-        drawBatShape(bx, by, 7.5, -4, 3.5, flap)
-        vg.setFillColor(1, 220 / 255, 225 / 255, 0.85 * fade)
-        vg.fillCircle(bx, by - 1, 1.3, 6)
-      end
-
-      for _, sg in ipairs({ -1, 1 }) do
-        local ga = gAng + sg * (gHalf - 0.08)
-        vg.setFillColor(1, 218 / 255, 110 / 255, 0.92 * fade)
-        vg.fillCircle(cos(ga) * cr, sin(ga) * cr, 4.0, 10)
-      end
-      local tipX, tipY = cos(gAng) * (cr + 12), sin(gAng) * (cr + 12)
-      vg.setStrokeColor(1, 232 / 255, 148 / 255, 0.85 * fade)
-      vg.setLineWidth(2.0)
-      vg.beginPath()
-      vg.moveTo(tipX - cos(gAng - 0.65) * 10, tipY - sin(gAng - 0.65) * 10)
-      vg.lineTo(tipX, tipY)
-      vg.lineTo(tipX - cos(gAng + 0.65) * 10, tipY - sin(gAng + 0.65) * 10)
-      vg.stroke()
-      vg.pop()
-    end
-
-    if e.slashArcs and #e.slashArcs > 0 then
-      for i = 1, #e.slashArcs do
-        local sa = e.slashArcs[i]
-        local p = max(0, min(1, (sa.life or 0) / max(1, sa.maxLife or 24)))
-        vg.push()
-        vg.translate((sa.x or e.x) - e.x, (sa.y or e.y) - e.y)
-        local sr = (sa.radius or 132) * (0.94 + (1 - p) * 0.14)
-        local a0 = (sa.angle or 0) - (sa.arcHalf or PI * 0.42)
-        local a1 = (sa.angle or 0) + (sa.arcHalf or PI * 0.42)
-        vg.setStrokeColor(1, 23 / 255, 68 / 255, p * 0.72)
-        vg.setLineWidth(14 * p + 2)
-        vg.beginPath()
-        vg.arc(0, 0, sr, a0, a1, false, 24)
-        vg.stroke()
-        vg.setStrokeColor(1, 1, 1, p * 0.90)
-        vg.setLineWidth(3.6 * p + 0.8)
-        vg.beginPath()
-        vg.arc(0, 0, sr + 3, a0, a1, false, 24)
-        vg.stroke()
-        vg.pop()
-      end
-    end
-  end
-
   local isShadowPass = (e._isShadowPass == true)
   if not isShadowPass then
-    drawWorldCageAndArcs()
+    drawWorldCageAndArcs(e, fc)
   end
 
   if st == "TELEPORTING" then

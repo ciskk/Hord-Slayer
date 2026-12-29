@@ -11,6 +11,8 @@ local cos = math.cos
 local max = math.max
 local min = math.min
 local sqrt = math.sqrt
+local abs = math.abs
+local atan2 = math.atan2
 local PI = math.pi
 local TAU = PI * 2
 
@@ -202,14 +204,16 @@ local function drawFallbackBat(bx, by, halfSpan, flap, tilt, alpha, bodyCol, eye
   vg.translate(bx, by)
   vg.rotate(tilt)
   vg.mulAlpha(alpha)
+  local hs = halfSpan
   vg.setFillColor(bodyCol or "#0b0105")
   vg.beginPath()
-  vg.moveTo(0, -halfSpan * 0.28)
-  vg.lineTo(halfSpan, -halfSpan * 0.06 + flap)
-  vg.lineTo(halfSpan * 0.34, halfSpan * 0.22 + flap * 0.3)
-  vg.lineTo(0, halfSpan * 0.30)
-  vg.lineTo(-halfSpan * 0.34, halfSpan * 0.22 + flap * 0.3)
-  vg.lineTo(-halfSpan, -halfSpan * 0.06 + flap)
+  vg.moveTo(-hs, flap)
+  vg.lineTo(0, -hs * 0.4)
+  vg.lineTo(0, hs * 0.35)
+  vg.closePath()
+  vg.moveTo(0, -hs * 0.4)
+  vg.lineTo(hs, flap)
+  vg.lineTo(0, hs * 0.35)
   vg.closePath()
   vg.fill()
   if eyeCol then
@@ -413,10 +417,13 @@ local function drawWingedMantle(R, s, fc, isEnr)
     local wyHip = side * hipY * 0.92
     local wyRoot = side * R * 0.18
 
-    -- Inner swept wing panel
+    -- Inner swept wing panel (2 strictly convex triangles)
     vg.beginPath()
     vg.moveTo(R * 0.56 * s, side * R * 0.26)
     vg.lineTo(shX, wySh)
+    vg.lineTo(-R * 0.54 * s, wyHip)
+    vg.closePath()
+    vg.moveTo(shX, wySh)
     vg.lineTo(midWingX, wyMid)
     vg.lineTo(-R * 0.54 * s, wyHip)
     vg.closePath()
@@ -548,17 +555,23 @@ local function drawVampiricCrest(R, s, ang, fc, isEnr)
   vg.setFillColor(isEnr and "#ff4757" or "#ff1744")
   vg.fillCircle(-12, 0, 2.8 + pulse * 0.5, 10)
 
-  -- Swept Dracula high collar flares open toward +X (no closed diamond cap)
+  -- Swept Dracula high collar flares open toward +X (3 strictly convex quads)
   vg.setFillColor(isEnr and "rgba(22, 3, 9, 0.90)" or "rgba(10, 1, 5, 0.88)")
   vg.beginPath()
   vg.moveTo(4, -12)
   vg.lineTo(-24, -22)
   vg.lineTo(-14, -8)
-  vg.lineTo(-22, 0)
+  vg.lineTo(-4, 0)
+  vg.closePath()
+  vg.moveTo(4, 12)
+  vg.lineTo(-4, 0)
   vg.lineTo(-14, 8)
   vg.lineTo(-24, 18)
-  vg.lineTo(4, 12)
-  vg.lineTo(-4, 0)
+  vg.closePath()
+  vg.moveTo(-4, 0)
+  vg.lineTo(-14, -8)
+  vg.lineTo(-22, 0)
+  vg.lineTo(-14, 8)
   vg.closePath()
   vg.fill()
   vg.setStrokeColor(goldTrim)
@@ -757,7 +770,7 @@ function M.drawPivotFx(e, fc, pp, isEnr)
     local by = 48 + sin(ba) * rY
     local tx = -sin(ba) * rX * spinDir
     local ty = cos(ba) * rY * spinDir
-    local heading = math.atan2(ty, tx)
+    local heading = atan2(ty, tx)
     local flap = sin(fc * 0.72 + i * 1.7) * 4.8
     drawBat(bx, by, 8.2, flap, heading + PI * 0.5, 0.94, "#090105", "#ff1744", rim)
   end
@@ -1095,7 +1108,7 @@ function M.drawDash(e, fc)
     vg.beginPath()
     for sBand = -2, 2 do
       local sy = sBand * 11
-      local slen = 34 + (2 - math.abs(sBand)) * 12 + dFrac * 22
+      local slen = 34 + (2 - abs(sBand)) * 12 + dFrac * 22
       vg.moveTo(-R * 0.15, sy)
       vg.lineTo(-R * 0.15 - slen, sy * 1.15)
     end
