@@ -319,6 +319,8 @@ function M.computeBannerLayout(viewW, viewH, opts, out)
   local L = out or LAYOUT_SCRATCH
   local mode = getHudMode(viewW, viewH)
   local hudBottom = (opts and opts.hudBottom) or getHudBottom(viewW, viewH)
+  local letterboxBottom = math_floor(viewH * 0.11)
+  local topAnchor = math_max(hudBottom, letterboxBottom)
   local bannerH, topGap, totalW, borderW, innerPadY, innerSpanFrac, rivetOffFrac, crestScale
   local textMaxW, titleSize, titleMinSize, titleTrack, titleYOff
   local subSize, subMinSize, subTrack, subYOff, starR, ruleLen
@@ -365,7 +367,7 @@ function M.computeBannerLayout(viewW, viewH, opts, out)
     ruleLen = 8
   else
     bannerH = 96
-    topGap = 20
+    topGap = math_floor(math_max(28, math_min(44, viewH * 0.036)))
     totalW = math_min(viewW - 48, 1140)
     borderW = 2.4
     innerPadY = 5.5
@@ -385,12 +387,14 @@ function M.computeBannerLayout(viewW, viewH, opts, out)
     ruleLen = 12
   end
 
-  local by = (opts and opts.overrideY) or (hudBottom + topGap)
+  local by = (opts and opts.overrideY) or (topAnchor + topGap)
   local centerX = viewW * 0.5
 
   L.mode = mode
   L.isPortrait = (mode == "portrait")
   L.hudBottom = hudBottom
+  L.letterboxBottom = letterboxBottom
+  L.topAnchor = topAnchor
   L.bannerH = bannerH
   L.topGap = topGap
   L.by = by

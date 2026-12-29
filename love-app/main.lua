@@ -4285,11 +4285,14 @@ local function runUnitAssertions()
     end
     i18n.setLanguage(prevLang)
 
-    for _, dims in ipairs({ { 1280, 720 }, { 390, 844 }, { 844, 390 } }) do
+    for _, dims in ipairs({ { 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 390, 844 }, { 844, 390 } }) do
       local vw, vh = dims[1], dims[2]
       local refL = bossBanners.computeBannerLayout(vw, vh, nil, {})
       assert(refL.startX >= 0 and refL.endX <= vw, "Boss banner escapes screen bounds at " .. vw .. "x" .. vh)
-      assert(refL.by >= refL.hudBottom + 10, "Boss banner too close to HUD at " .. vw .. "x" .. vh)
+      assert(refL.by >= refL.topAnchor + 12, "Boss banner too close to top anchor at " .. vw .. "x" .. vh)
+      if refL.mode == "desktop" then
+        assert(refL.by >= refL.letterboxBottom + 28, "Desktop boss banner too close to letterbox at " .. vw .. "x" .. vh)
+      end
       local tFont = theme.font("cinzel", refL.titleSize, 900)
       local sFont = theme.font("cinzel", refL.subSize, 700)
       local tTop = refL.titleYOff - tFont:getHeight() * 0.5
