@@ -4668,6 +4668,7 @@ local function runUnitAssertions()
       testC6:release()
       assert(ok6, "Fase 6 smoke checks failed: " .. tostring(err6))
       assert(require("src.render.bosses.abyssalMonolithPropsRenderer").runUnitTest() == true, "abyssalMonolithPropsRenderer Fase 1 unit test failed")
+      assert(require("src.render.bosses.abyssalMonolithPropsRenderer").runZeroGcCertification() == true, "abyssalMonolithPropsRenderer Fase 7 zero-GC certification failed")
     end
 
     -- Block 4: MAGMA_SLAG (Escória Telúrica) summoning caps (2 in P2 / 3 in P3)

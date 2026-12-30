@@ -30,7 +30,6 @@ local SWEEP_HAND_RADIUS = 185
 local SWEEP_TRACK_RADII = { 132, 172, 210 }
 local SWEEP_CLAW_OFFSETS = { -22, -11, 0, 11, 22 }
 local DASH_VENT = mats.DASH_VENT
-local DASH_SAFE = mats.DASH_SAFE
 local DASH_WHIRL = mats.DASH_WHIRL
 local DASH_SALVO = mats.DASH_SALVO
 local DASH_CROSS = mats.DASH_CROSS
@@ -60,6 +59,21 @@ local function strokeDashedSeg(x0, y0, x1, y1, dashLen, gapLen)
     vg.moveTo(x0 + ux * pos, y0 + uy * pos)
     vg.lineTo(x0 + ux * ePos, y0 + uy * ePos)
     pos = pos + step
+  end
+  vg.stroke()
+end
+
+local function strokeDashedCircle(cx, cy, r, dashCount, duty)
+  local step = TAU / dashCount
+  local span = step * (duty or 0.56)
+  vg.beginPath()
+  for i = 0, dashCount - 1 do
+    local a0 = i * step
+    local am = a0 + span * 0.5
+    local a1 = a0 + span
+    vg.moveTo(cx + cos(a0) * r, cy + sin(a0) * r)
+    vg.lineTo(cx + cos(am) * r, cy + sin(am) * r)
+    vg.lineTo(cx + cos(a1) * r, cy + sin(a1) * r)
   end
   vg.stroke()
 end
@@ -657,8 +671,8 @@ function M.drawTelegraphsAndZones(e, fc)
     local maxTimer = e.maxActionTimer or (e.isPhase3 and 32 or (e.isEnraged and 41 or 49))
     local progress = clamp01(1 - ((e.actionTimer or 0) / max(1, maxTimer)))
     vg.setFillGradient(setRad(SHARED.surgeSafe, 0, 0, 12, 0, 0, 118)); vg.fillCircle(0, 0, 118, 44); vg.setFillGradient(nil)
-    vg.setStrokeColor("rgba(244, 226, 178, 0.88)"); vg.setLineWidth(2.2); vg.setLineDash(DASH_SAFE)
-    vg.strokeCircle(0, 0, 118, 44); vg.setLineDash(nil)
+    vg.setStrokeColor("rgba(244, 226, 178, 0.88)"); vg.setLineWidth(2.2)
+    strokeDashedCircle(0, 0, 118, 28, 0.56)
 
     drawAnnulus(0, 0, 140, 245, 28 / 255, 12 / 255, 14 / 255, 0.22 + progress * 0.12)
     drawAnnulus(0, 0, 140, 245, 212 / 255, 78 / 255, 20 / 255, 0.07 + progress * 0.16)

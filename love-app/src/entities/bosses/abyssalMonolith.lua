@@ -6,6 +6,7 @@ local abyssalMonolithRenderer = require("src.render.bosses.abyssalMonolithRender
 local abyssalMonolithHands = require("src.render.bosses.abyssalMonolithHands")
 local abyssalMonolithIntro = require("src.render.bosses.abyssalMonolithIntro")
 local groundCracks = require("src.render.groundCracks")
+local i18n = require("src.core.i18n")
 
 local function emitIntroLightFlash(x, y, radius, r, g, b, intensity, duration)
   local lsMod = package.loaded["src.render.lightingSystem"]
@@ -1052,7 +1053,7 @@ local function shatterPillar(world, e, pil, idx, combat, bossHazards, audioMod, 
     e.bodySquashX = 1.18
     e.bodySquashY = 0.82
     e.bodyDropY = 12
-    combat.addDamageText(world, e.x, e.y - (e.radius or 48) - 24, "PILAR QUEBRADO! +25% DANO", "#ffd272", true)
+    combat.addDamageText(world, e.x, e.y - (e.radius or 48) - 24, i18n.t("match.boss2.pillarBroken"), "#ffd272", true)
     if cam and cam.triggerShake then cam.triggerShake(16) end
     if audioMod and audioMod.play then
       audioMod.play("shatter"); audioMod.play("hammer_slam"); audioMod.play("retaliation_clang")
@@ -1264,7 +1265,7 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, bossHazard
       e.damageMitigation = 0
       if cam and cam.triggerShake then cam.triggerShake(16) end
       if audioMod and audioMod.play then audioMod.play("shatter"); audioMod.play("altar_stone_thud") end
-      combat.addDamageText(world, e.x, e.y - e.radius - 28, "COLAPSO SÍSMICO!", "#f1c40f", true)
+      combat.addDamageText(world, e.x, e.y - e.radius - 28, i18n.t("match.boss2.seismicCollapse"), "#f1c40f", true)
     end
   elseif activeRemaining > 0 then
     e.noOrbitalsTimer = 0
@@ -1275,7 +1276,7 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, bossHazard
       e.noOrbitalsTimer = 0
       spawnOrbitals(e, world, 2, 4600)
       activeRemaining = 2
-      combat.addDamageText(world, e.x, e.y - (e.radius or 48) - 24, "LITOCISTOS REGENERADOS!", "#ffd272", true)
+      combat.addDamageText(world, e.x, e.y - (e.radius or 48) - 24, i18n.t("match.boss2.orbitalsRegen"), "#ffd272", true)
       combat.addHitParticles(world, e.x, e.y, "#f39c12", 20)
       if cam and cam.triggerShake then cam.triggerShake(10) end
       if audioMod and audioMod.play then audioMod.play("forcefield"); audioMod.play("altar_stone_thud") end
@@ -1301,7 +1302,7 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, bossHazard
         player.thermalSpeedBuffTimer = max(player.thermalSpeedBuffTimer or 0, 180)
         player.iFrames = max(player.iFrames or 0, 18)
         emitIntroLightFlash(v.x, v.y, 175, 0.36, 0.96, 0.78, 0.72, 18)
-        combat.addDamageText(world, player.x, player.y - 24, "+12 HP • -35% ULT • +22% VEL", "#2ecc71", true)
+        combat.addDamageText(world, player.x, player.y - 24, i18n.t("match.boss2.thermalVentBuff"), "#2ecc71", true)
         combat.addHitParticles(world, v.x, v.y, "#4be8b8", 12)
         combat.addHitParticles(world, v.x, v.y, "#fff6cc", 10)
         if audioMod and audioMod.play then audioMod.play("heal") end
@@ -3194,7 +3195,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.cataclysmCooldown = 90
       if cam and cam.triggerShake then cam.triggerShake(15) end
       if audioMod and audioMod.play then audioMod.play("barbarian_roar") end
-      combat.addDamageText(world, e.x, e.y - e.radius - 20, "FUSÃO CRÍTICA!", "#ff1744", true)
+      combat.addDamageText(world, e.x, e.y - e.radius - 20, i18n.t("match.boss2.criticalFusion"), "#ff1744", true)
     end
   end
 

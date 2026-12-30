@@ -1100,4 +1100,242 @@ function M.runUnitTest()
   return true
 end
 
+-- ============================================================================
+-- 8. Consolidated Fase 7 Zero-GC, Zero-Triangulate & i18n Certification
+-- ============================================================================
+function M.runZeroGcCertification()
+  local lg = love.graphics
+  local i18n = require("src.core.i18n")
+  local json = require("src.core.json")
+  local am = require("src.entities.bosses.abyssalMonolith")
+  local wfx = require("src.render.bosses.abyssalMonolithWorldFx")
+  local hazRen = require("src.render.hazardsRenderer")
+  local slagRen = require("src.render.bosses.magmaSlagRenderer")
+  local groundCracks = require("src.render.groundCracks")
+
+  local prevLang = i18n.getLanguage()
+  local prevQ = graphicsQuality.getVisualQuality()
+  local prevC = lg.getCanvas()
+  local prevJit = jit and jit.status and jit.status()
+  local origTri = love.math.triangulate
+  local testC = lg.newCanvas(128, 64, { msaa = 0, dpiscale = 1 })
+  local deltas = { 0, 0, 0 }
+  local triCalls = 0
+
+  local ok, err = pcall(function()
+    -- 1. Strict 4-language i18n check (reads raw JSON directly to prevent silent fallback)
+    local langs = { "pt-BR", "en", "es", "fr" }
+    local keys = {
+      "match.boss2.pillarBroken",
+      "match.boss2.seismicCollapse",
+      "match.boss2.orbitalsRegen",
+      "match.boss2.thermalVentBuff",
+      "match.boss2.criticalFusion",
+    }
+    local baseCount = i18n.getKeyCount("pt-BR")
+    for li = 1, #langs do
+      local lang = langs[li]
+      local raw = love.filesystem.read("assets/data/i18n_" .. lang .. ".json")
+      assert(raw ~= nil, "Missing raw i18n catalog for " .. lang)
+      local tbl = json.decode(raw)
+      assert(i18n.getKeyCount(lang) == baseCount, "i18n key count mismatch for " .. lang)
+      i18n.setLanguage(lang)
+      for ki = 1, #keys do
+        local k = keys[ki]
+        local rawVal = tbl[k]
+        assert(type(rawVal) == "string" and #rawVal > 0, "Missing key " .. k .. " in raw " .. lang)
+        assert(i18n.t(k) == rawVal, "i18n.t mismatch for " .. k .. " in " .. lang)
+      end
+    end
+    i18n.setLanguage(prevLang)
+
+    -- 2. Pre-allocate full Boss 2 combat scene (zero per-frame allocs in test harness)
+    local b = {
+      bossId = 2, x = 0, y = 0, radius = 48, hp = 32000, maxHp = 108000, facing = -1,
+      aimAngle = 0.25, actionState = "WINDUP_PILLARS", actionTimer = 20, maxActionTimer = 42,
+      surgeInnerR = 110, surgeOuterR = 195,
+    }
+    am.init(b, nil)
+    b.pillars = {
+      { x = -140, y = -10, radius = 28, hp = 1800, maxHp = 1800, life = 600, eruptTimer = 8, eruptMaxTimer = 16, riseProg = 0.5, seed = 1.1 },
+      { x = -40,  y = 10,  radius = 28, hp = 1080, maxHp = 1800, life = 600, riseProg = 1.0, resonateTimer = 40, seed = 2.4 },
+      { x = 60,   y = 0,   radius = 28, hp = 540,  maxHp = 1800, life = 70,  riseProg = 1.0, resonateTimer = 30, seed = 3.7 },
+      { x = 150,  y = 15,  radius = 28, hp = 1400, maxHp = 1800, life = 500, riseProg = 1.0, hitFlash = 4, seed = 4.9 },
+    }
+    b.pendingPillars = { { x = 40, y = -45 } }
+    am.spawnPillarRemain(b, -80, 50, 28, true, false, true, 0.7)
+    am.spawnPillarRemain(b, 85, -35, 28, true, true, false, 2.3)
+    b.thermalVents = {
+      { x = -120, y = 50, radius = 32, life = 500, maxLife = 660, active = true, pulsePhase = 0.4, _nearPlayer = false },
+      { x = 0,    y = 65, radius = 32, life = 95,  maxLife = 660, active = true, pulsePhase = 1.2, _nearPlayer = true },
+      { x = 120,  y = 50, radius = 32, life = 22,  maxLife = 660, active = true, pulsePhase = 2.0, _nearPlayer = false },
+    }
+    b.meltTrail = {
+      { x = -90, y = -35, r = 24, life = 70, maxLife = 78 },
+      { x = -20, y = -40, r = 22, life = 36, maxLife = 78 },
+      { x = 55,  y = -32, r = 20, life = 14, maxLife = 78 },
+    }
+    b.orbitals = {
+      { active = true, angle = 0.2, dist = 114, radius = 17, hp = 6200, maxHp = 6200, chargeGlow = 0.0, hitFlash = 0 },
+      { active = true, angle = 1.7, dist = 114, radius = 17, hp = 4030, maxHp = 6200, chargeGlow = 0.0, hitFlash = 0 },
+      { active = true, angle = 3.3, dist = 114, radius = 17, hp = 2170, maxHp = 6200, chargeGlow = 0.85, hitFlash = 0 },
+      { active = true, angle = 4.9, dist = 114, radius = 17, hp = 5000, maxHp = 6200, chargeGlow = 0.12, hitFlash = 3 },
+    }
+
+    local slagWalk = {
+      dead = false, x = -110, y = 20, radius = 16, facing = 1, seed = 0.8, slagVariant = 1,
+      slagState = "CHASE", slagFuse = 0, slagFuseMax = 28, hitFlash = 0,
+    }
+    local slagIgnite = {
+      dead = false, x = 115, y = 25, radius = 16, facing = -1, seed = 2.1, slagVariant = 2,
+      slagState = "IGNITE", slagFuse = 6, slagFuseMax = 28, hitFlash = 3,
+    }
+    local slagDead = {
+      x = 15, y = 45, radius = 16, facing = 1, seed = 1.4, slagVariant = 3,
+    }
+
+    groundCracks.clearBasaltScars()
+    groundCracks.addBasaltScar(-60, 40, 48, false, 1.3)
+    groundCracks.addBasaltScar(70, -25, 42, true, 2.9)
+
+    local mockWorld = {
+      currentBoss = b,
+      acidPuddles = {
+        { x = -70, y = 28, radius = 38, life = 220, maxLife = 240, isMonolithLava = true, isFire = true, isEnemy = true, seed = 1.7 },
+        { x = 75,  y = 18, radius = 32, life = 70,  maxLife = 240, isMonolithLava = true, isFire = true, isEnemy = true, seed = 4.3 },
+      },
+      bossTelegraphs = {
+        { type = "FALLING_ROCK", x = -100, y = -20, radius = 44, timer = 40, maxTimer = 60, seed = 0.9 },
+        { type = "FALLING_ROCK", x = 95,   y = -15, radius = 46, timer = 10, maxTimer = 60, seed = 3.2 },
+        { type = "FISSURE_NODE", originX = -60, originY = 20, x = 20, y = 25, radius = 30, timer = 8, maxTimer = 45, nodeIndex = 2 },
+      },
+      bossProjectiles = {
+        { type = "MONOLITH_ORB", x = -40, y = -20, vx = 3.2, vy = 1.1, radius = 12, life = 180, maxLife = 240, isP3 = false },
+        { type = "MONOLITH_ORB", x = 45,  y = 12,  vx = -2.6, vy = 1.8, radius = 12, life = 110, maxLife = 240, isP3 = true },
+      },
+      enemyBullets = {
+        { kind = "BASALT_LANCE", bulletType = "BASALT_LANCE", x = 30, y = -40, vx = 5.0, vy = 1.5, radius = 6.0, bossId = 2 },
+        { kind = "BASALT_LANCE", bulletType = "BASALT_LANCE", x = -55, y = 30, vx = -4.2, vy = -2.0, radius = 6.0, bossId = 2 },
+        { kind = "OBSIDIAN_SHARD", bulletType = "OBSIDIAN_SHARD", x = 50, y = 30, vx = -4.0, vy = 2.5, radius = 6.5, spinSpeed = 0.16, fromPillarShard = true, bossId = 2 },
+        { kind = "OBSIDIAN_SHARD", bulletType = "OBSIDIAN_SHARD", x = -25, y = -45, vx = 3.5, vy = -2.8, radius = 6.5, spinSpeed = -0.16, fromPillarShard = true, bossId = 2 },
+      },
+      bossShockwaves = {},
+      persistentAreas = {},
+      telegraphZones = {},
+      voidVortices = {},
+      shockwaves = {},
+      bullets = {},
+    }
+
+    local actionStates = { "WINDUP_PILLARS", "WINDUP_CLAP", "PROPAGATING_SURGE" }
+    local function drawAll(f)
+      local isP3 = (f % 2 == 0)
+      local isEnraged = (f % 3 ~= 0)
+      local bob = sin(f * 0.11) * 3.0
+      b.actionState = actionStates[(f % 3) + 1]
+      b.actionTimer = 10 + (f % 28)
+      slagIgnite.slagFuse = 2 + (f % 24)
+      slagIgnite.hitFlash = (f % 5 == 0) and 3 or 0
+      b.orbitals[4].hitFlash = (f % 6 == 0) and 3 or 0
+
+      M.drawBasaltPillars(b, f, isEnraged, isP3, 1.0)
+      M.drawPillarResonanceRings(b, f, 1.0)
+      M.drawThermalVents(b, f, 1.0)
+      M.drawPillarShadowSilhouettes(b, 0.54, 0.38, 1.0)
+      wfx.drawMeltTrail(b, f)
+      wfx.drawTelegraphsAndZones(b, f)
+      wfx.drawLitocistos(b, bob, f, isEnraged, isP3)
+      slagRen.draw(slagWalk, f, 1.0)
+      slagRen.draw(slagIgnite, f, 1.0)
+      slagRen.drawDying(slagDead, (f % 30) / 30, 1.0)
+      groundCracks.drawBasaltScars(-300, 300, -200, 200)
+      hazRen.drawGroundHazards(mockWorld, f, nil)
+      hazRen.drawProjectiles(mockWorld, f, nil)
+    end
+
+    -- Warmup 6 frames per quality mode (detach testC around setVisualQuality to avoid onChangeCb conflict)
+    local modes = { "low", "medium", "high" }
+    for mi = 1, #modes do
+      lg.setCanvas()
+      graphicsQuality.setVisualQuality(modes[mi])
+      lg.setCanvas({ testC, stencil = true })
+      lg.clear(0, 0, 0, 1)
+      lg.origin()
+      lg.translate(64, 32)
+      vg.reset()
+      for f = 1, 6 do
+        drawAll(f)
+      end
+    end
+
+    -- Measure 80 continuous frames per mode (240 total across low/medium/high) with GC stopped & JIT flushed
+    love.math.triangulate = function(...)
+      triCalls = triCalls + 1
+      return origTri(...)
+    end
+    if jit and jit.off then jit.off(); jit.flush() end
+    for mi = 1, #modes do
+      lg.setCanvas()
+      graphicsQuality.setVisualQuality(modes[mi])
+      lg.setCanvas({ testC, stencil = true })
+      lg.clear(0, 0, 0, 1)
+      lg.origin()
+      lg.translate(64, 32)
+      vg.reset()
+      collectgarbage("collect"); collectgarbage("collect")
+      collectgarbage("stop")
+      drawAll(0)
+      local mem0 = collectgarbage("count")
+      for f = 1, 80 do
+        drawAll(f)
+      end
+      deltas[mi] = collectgarbage("count") - mem0
+      collectgarbage("restart")
+    end
+    love.math.triangulate = origTri
+    if prevJit and jit and jit.on then
+      jit.on()
+      -- Re-warm hot LuaJIT traces after jit.flush() so startup QA frames stay >= 120 FPS
+      lg.setCanvas()
+      graphicsQuality.setVisualQuality("high")
+      lg.setCanvas({ testC, stencil = true })
+      lg.clear(0, 0, 0, 1)
+      lg.origin()
+      lg.translate(64, 32)
+      vg.reset()
+      for f = 1, 4 do
+        drawAll(f)
+      end
+      vg.reset()
+    end
+
+    assert(triCalls == 0, "Boss 2 Fase 7 certification triggered triangulate " .. tostring(triCalls) .. " times")
+    for mi = 1, #modes do
+      assert(deltas[mi] <= 0.5, string.format("Boss 2 Fase 7 zero-GC drift too high in %s: %.2fKB", modes[mi], deltas[mi]))
+    end
+    print(string.format("[UNIT BOSS2 FASE7 CERT] OK 240f low=%.2fKB med=%.2fKB high=%.2fKB tri=%d i18n=4x5", deltas[1], deltas[2], deltas[3], triCalls))
+  end)
+
+  love.math.triangulate = origTri
+  collectgarbage("restart")
+  if prevJit and jit and jit.on then jit.on() end
+  lg.setShader()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.origin()
+  vg.reset()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  if testC then
+    local syncImg = testC:newImageData()
+    syncImg:release()
+    testC:release()
+  end
+  graphicsQuality.setVisualQuality(prevQ)
+  i18n.setLanguage(prevLang)
+  groundCracks.clearBasaltScars()
+  collectgarbage("collect")
+  if not ok then error(err, 2) end
+  return true
+end
+
 return M
