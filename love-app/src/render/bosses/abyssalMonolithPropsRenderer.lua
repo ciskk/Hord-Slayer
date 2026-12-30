@@ -27,21 +27,6 @@ local drawCircuitPolyline = mats.drawCircuitPolyline
 local tracePolyN = mats.tracePolyN
 
 -- Zero-GC disjoint dashed circle/ellipse strokes (avoids vg.setLineDash table alloc)
-local function strokeDashedCircle(cx, cy, r, dashCount, duty)
-  local step = TAU / dashCount
-  local span = step * duty
-  vg.beginPath()
-  for i = 0, dashCount - 1 do
-    local a0 = i * step
-    local am = a0 + span * 0.5
-    local a1 = a0 + span
-    vg.moveTo(cx + cos(a0) * r, cy + sin(a0) * r)
-    vg.lineTo(cx + cos(am) * r, cy + sin(am) * r)
-    vg.lineTo(cx + cos(a1) * r, cy + sin(a1) * r)
-  end
-  vg.stroke()
-end
-
 local function strokeDashedEllipse(cx, cy, rx, ry, dashCount, duty, phase)
   local step = TAU / dashCount
   local span = step * duty
@@ -54,6 +39,17 @@ local function strokeDashedEllipse(cx, cy, rx, ry, dashCount, duty, phase)
     vg.moveTo(cx + cos(a0) * rx, cy + sin(a0) * ry)
     vg.lineTo(cx + cos(am) * rx, cy + sin(am) * ry)
     vg.lineTo(cx + cos(a1) * rx, cy + sin(a1) * ry)
+  end
+  vg.stroke()
+end
+
+local function strokeEllipticalArc(cx, cy, rx, ry, a0, sweep, segs)
+  local n = max(2, segs)
+  vg.beginPath()
+  vg.moveTo(cx + cos(a0) * rx, cy + sin(a0) * ry)
+  for i = 1, n do
+    local a = a0 + sweep * (i / n)
+    vg.lineTo(cx + cos(a) * rx, cy + sin(a) * ry)
   end
   vg.stroke()
 end
@@ -753,38 +749,177 @@ function M.drawBasaltPillars(boss, fc, isEnraged, isP3, mobAlpha)
 end
 
 -- ============================================================================
--- 5. Thermal Vents (World-space; full visual redesign in Phase 3)
+-- 5. Thermal Vents — Beneficial Emerald-Turquoise & Gold Reliquary Fonts (Phase 3)
 -- ============================================================================
-function M.drawThermalVent(vent, fc, mobAlpha)
-  if not vent or not vent.active then return end
-  local aMul = mobAlpha or 1.0
-  if aMul <= 0.005 then return end
+local VENT_PAL = mats.VENT_PAL
+local VENT_PLATE = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local VENT_PLATES = {
+  { ang = 0,          dx =  0,  dy = -9.5, wIn = 6.2, wOut = 8.4, h = 4.2, sy = -1 }, -- N
+  { ang = PI * 0.5,   dx = 16.5, dy = 0,   wIn = 4.0, wOut = 5.4, h = 4.8, sx =  1 }, -- E
+  { ang = PI,         dx =  0,  dy =  9.5, wIn = 6.8, wOut = 9.0, h = 4.6, sy =  1 }, -- S
+  { ang = PI * 1.5,   dx = -16.5, dy = 0,  wIn = 4.0, wOut = 5.4, h = 4.8, sx = -1 }, -- W
+}
+local VENT_MOTE_XS = { -9.5, 1.5, 10.0 }
 
+function M.drawThermalVent(vent, fc, mobAlpha, nearPlayer)
+  if not vent or not vent.active then return end
+  local life = vent.life
+  if life ~= nil and life <= 0 then return end
+  local fade = (life ~= nil and life < 45) and clamp01(life / 45) or 1.0
+  local aMul = (mobAlpha or 1.0) * fade
+  if aMul <= 0.008 then return end
+
+  local t = fc or 0
+  local phase = vent.pulsePhase or 0
   local vx, vy = vent.x or 0, vent.y or 0
-  local pulse = sin(fc * 0.08 + (vent.pulsePhase or 0)) * 3
-  local curR = max(4, (vent.radius or 32) + pulse)
+  local r = vent.radius or 32
+  local maxLife = max(1, vent.maxLife or 660)
+  local lifeFrac = (life ~= nil) and clamp01(life / maxLife) or 1.0
+  local expiring = (life ~= nil and life < 150)
+  local blink = expiring and (0.58 + 0.42 * sin(t * 0.38 + phase)) or 1.0
+  local near = (nearPlayer == true) or (vent._nearPlayer == true)
+  local nearMul = near and 1.25 or 1.0
+  local breath = 0.90 + 0.10 * sin(t * 0.09 + phase)
+  local detail = not graphicsQuality.isPerformance()
 
   vg.push()
   vg.mulAlpha(aMul)
-  vg.setFillGradient(setRad(SHARED.thermalVent, vx, vy, 4, vx, vy, curR))
-  vg.fillCircle(vx, vy, curR, 28)
+  vg.setLineJoin("bevel")
+  vg.setLineCap("butt")
+
+  -- Layer 1: Soft 2.5D elliptical emerald-turquoise aura on ground
+  local auraRx = r * (1.24 + 0.08 * sin(t * 0.09 + phase)) * (near and 1.08 or 1.0)
+  local auraRy = auraRx * 0.56
+  vg.setFillGradient(setRad(SHARED.ventAura, vx, vy + 2, 2, vx, vy + 2, max(8, auraRx)))
+  vg.fillEllipse(vx, vy + 2, auraRx, auraRy, 0, detail and 24 or 16)
   vg.setFillGradient(nil)
-  vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, max(0.15, min(1, 0.50 + pulse * 0.08)))
-  vg.setLineWidth(2.0)
-  strokeDashedCircle(vx, vy, curR * 0.85, 16, 0.55)
-  vg.setFillColor("#15111c")
-  vg.setStrokeColor("#0c0912")
-  vg.setLineWidth(2.6)
+
+  -- Layer 5 (ground plane): Subtle expanding proximity pulse when player < 110px
+  if near then
+    local np = ((t * 0.032 + phase) % 1.0)
+    local pRx = r * (0.78 + np * 0.58)
+    local pRy = pRx * 0.56
+    vg.setStrokeColor(VENT_PAL.bright, (1 - np) * 0.52)
+    vg.setLineWidth(1.8)
+    vg.strokeEllipse(vx, vy + 2, pRx, pRy, 0, detail and 24 or 16)
+  end
+
+  -- Layer 3: 2.5D elliptical remaining-duration ring (track + depleting emerald-gold arc)
+  local arcRx = r * 0.96
+  local arcRy = arcRx * 0.56
+  vg.setStrokeColor(VENT_PAL.obsInk, 0.52)
+  vg.setLineWidth(3.6)
+  vg.strokeEllipse(vx, vy + 2, arcRx, arcRy, 0, detail and 28 or 18)
+  vg.setStrokeColor(VENT_PAL.deep, 0.65)
+  vg.setLineWidth(1.5)
+  strokeDashedEllipse(vx, vy + 2, arcRx, arcRy, 18, 0.52, t * 0.004)
+  if lifeFrac > 0.015 then
+    local arcCol = (expiring or near) and VENT_PAL.goldSpark or VENT_PAL.bright
+    local arcSegs = max(4, floor((detail and 28 or 18) * lifeFrac + 0.5))
+    vg.setStrokeColor(VENT_PAL.obsInk, 0.68)
+    vg.setLineWidth(near and 4.2 or 3.8)
+    strokeEllipticalArc(vx, vy + 2, arcRx, arcRy, -PI * 0.5, TAU * lifeFrac, arcSegs)
+    vg.setStrokeColor(arcCol, min(1.0, 0.88 * blink * nearMul))
+    vg.setLineWidth(near and 2.5 or 2.1)
+    strokeEllipticalArc(vx, vy + 2, arcRx, arcRy, -PI * 0.5, TAU * lifeFrac, arcSegs)
+  end
+
+  -- Layer 2: Reliquary stone & antique gold nozzle + pulsing luminous turquoise well
+  -- Grounded stone collar base
+  vg.setFillColor(VENT_PAL.obsDark, 0.92)
+  vg.fillEllipse(vx, vy + 3, 21.5, 12.2, 0, detail and 20 or 14)
+  vg.setStrokeColor(VENT_PAL.obsInk, 0.96)
+  vg.setLineWidth(1.8)
+  vg.strokeEllipse(vx, vy + 3, 21.5, 12.2, 0, detail and 20 or 14)
+
+  -- Inner recessed luminous pool
+  vg.setFillColor(VENT_PAL.deep, 0.94)
+  vg.fillEllipse(vx, vy + 2, 16.5, 9.2, 0, detail and 18 or 12)
+  vg.setFillGradient(setRad(SHARED.ventCore, vx, vy + 1.5, 1.5, vx, vy + 2, 16.5 * breath))
+  vg.fillEllipse(vx, vy + 2, 15.8 * breath, 8.8 * breath, 0, detail and 18 or 12)
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(VENT_PAL.goldMid, 0.85)
+  vg.setLineWidth(1.1)
+  vg.strokeEllipse(vx, vy + 2, 16.5, 9.2, 0, detail and 18 or 12)
+
+  -- 4 low beveled obsidian-plum & gold keystone plates around the mouth (all convex quads)
+  for i = 1, 4 do
+    local pl = VENT_PLATES[i]
+    if pl.sy then
+      local yIn = vy + 2 + pl.sy * 7.8
+      local yOut = yIn + pl.sy * pl.h
+      VENT_PLATE[1], VENT_PLATE[2] = vx - pl.wIn,  yIn
+      VENT_PLATE[3], VENT_PLATE[4] = vx + pl.wIn,  yIn
+      VENT_PLATE[5], VENT_PLATE[6] = vx + pl.wOut, yOut
+      VENT_PLATE[7], VENT_PLATE[8] = vx - pl.wOut, yOut
+    else
+      local xIn = vx + pl.sx * 14.8
+      local xOut = xIn + pl.sx * pl.h
+      VENT_PLATE[1], VENT_PLATE[2] = xIn,  vy + 2 - pl.wIn
+      VENT_PLATE[3], VENT_PLATE[4] = xOut, vy + 2 - pl.wOut
+      VENT_PLATE[5], VENT_PLATE[6] = xOut, vy + 2 + pl.wOut
+      VENT_PLATE[7], VENT_PLATE[8] = xIn,  vy + 2 + pl.wIn
+    end
+    vg.setFillColor((i == 1 or i == 4) and VENT_PAL.obsLit or VENT_PAL.obsMid)
+    tracePolyN(VENT_PLATE, 8); vg.fill()
+    vg.setStrokeColor(VENT_PAL.obsInk, 0.94); vg.setLineWidth(1.8)
+    tracePolyN(VENT_PLATE, 8); vg.stroke()
+    vg.setStrokeColor(near and VENT_PAL.goldSpark or VENT_PAL.goldMid, 0.88); vg.setLineWidth(0.95)
+    tracePolyN(VENT_PLATE, 8); vg.stroke()
+  end
+
+  -- Layer 4: Rising emerald-gold essence motes (universal positive buff signal)
+  local moteCount = detail and 3 or 1
+  for m = 1, moteCount do
+    local mp = ((t * 0.026 + phase * 0.17 + (m - 1) * 0.333) % 1.0)
+    local mx = vx + VENT_MOTE_XS[m] + sin(mp * TAU + m) * 2.2
+    local my = vy - 1 - mp * 24
+    local ma = sin(mp * PI) * 0.92 * min(1.0, nearMul)
+    if ma > 0.05 then
+      local ms = (m == 2) and 2.5 or 2.0
+      vg.setFillColor((m == 2) and VENT_PAL.goldSpark or VENT_PAL.core, ma)
+      vg.beginPath()
+      vg.moveTo(mx, my - ms * 1.3); vg.lineTo(mx + ms, my)
+      vg.lineTo(mx, my + ms * 1.3); vg.lineTo(mx - ms, my)
+      vg.closePath(); vg.fill()
+    end
+  end
+
+  -- Floating faceted reliquary essence crystal centered above well
+  local bobY = sin(t * 0.10 + phase) * 3.4
+  local cx, cy = vx, vy - 11.5 + bobY
+  local crx = near and 7.2 or 6.4
+  local cry = near and 10.6 or 9.4
+
+  -- Soft compact glow behind floating diamond
+  if detail then
+    local gr = near and 15.5 or 12.5
+    vg.setFillGradient(setRad(SHARED.ventCore, cx, cy, 1.0, cx, cy, gr))
+    vg.fillCircle(cx, cy, gr, 14)
+    vg.setFillGradient(nil)
+  end
+
+  -- 4 strictly convex crystal facets (top-left bright, top-right mid-bright, bottom-left mid, bottom-right deep)
+  vg.setFillColor(VENT_PAL.core)
+  vg.beginPath(); vg.moveTo(cx, cy - cry); vg.lineTo(cx, cy); vg.lineTo(cx - crx, cy); vg.closePath(); vg.fill()
+  vg.setFillColor(VENT_PAL.bright)
+  vg.beginPath(); vg.moveTo(cx, cy - cry); vg.lineTo(cx + crx, cy); vg.lineTo(cx, cy); vg.closePath(); vg.fill()
+  vg.setFillColor(VENT_PAL.mid)
+  vg.beginPath(); vg.moveTo(cx - crx, cy); vg.lineTo(cx, cy); vg.lineTo(cx, cy + cry); vg.closePath(); vg.fill()
+  vg.setFillColor(VENT_PAL.deep)
+  vg.beginPath(); vg.moveTo(cx, cy); vg.lineTo(cx + crx, cy); vg.lineTo(cx, cy + cry); vg.closePath(); vg.fill()
+
+  -- Gold bezel & crisp dark silhouette
   vg.beginPath()
-  vg.moveTo(vx, vy - 12); vg.lineTo(vx + 7, vy - 2); vg.lineTo(vx, vy + 10); vg.lineTo(vx - 7, vy - 2)
+  vg.moveTo(cx, cy - cry); vg.lineTo(cx + crx, cy); vg.lineTo(cx, cy + cry); vg.lineTo(cx - crx, cy)
   vg.closePath()
-  vg.fill()
-  vg.stroke()
-  vg.setStrokeColor("#cfb067")
-  vg.setLineWidth(1.4)
-  vg.stroke()
-  vg.setFillColor("#fff4b8")
-  vg.fillCircle(vx, vy - 2, 3, 12)
+  vg.setStrokeColor(VENT_PAL.obsInk, 0.96); vg.setLineWidth(2.2); vg.stroke()
+  vg.setStrokeColor(near and VENT_PAL.goldSpark or VENT_PAL.goldLit, 0.95); vg.setLineWidth(1.1); vg.stroke()
+
+  -- Center specular highlight line
+  vg.setStrokeColor(VENT_PAL.core, 0.92); vg.setLineWidth(0.95)
+  vg.beginPath(); vg.moveTo(cx, cy - cry * 0.72); vg.lineTo(cx, cy + cry * 0.45); vg.stroke()
+
   vg.pop()
 end
 
@@ -795,7 +930,7 @@ function M.drawThermalVents(boss, fc, mobAlpha)
   for i = 1, #vents do
     local vent = vents[i]
     if vent and vent.active then
-      M.drawThermalVent(vent, fc, mobAlpha)
+      M.drawThermalVent(vent, fc, mobAlpha, vent._nearPlayer)
     end
   end
 end
@@ -898,7 +1033,11 @@ function M.runUnitTest()
     am.spawnPillarRemain(b, -80, 50, 28, true, false, true, 0.7)
     b.actionState = "WINDUP_PILLARS"; b.actionTimer = 20; b.maxActionTimer = 42
     b.pendingPillars = { { x = 40, y = -45 } }
-    b.thermalVents = { { x = -120, y = 50, radius = 32, life = 500, maxLife = 660, active = true, pulsePhase = 0.4 } }
+    b.thermalVents = {
+      { x = -120, y = 50, radius = 32, life = 500, maxLife = 660, active = true, pulsePhase = 0.4, _nearPlayer = false },
+      { x = 0,    y = 65, radius = 32, life = 95,  maxLife = 660, active = true, pulsePhase = 1.2, _nearPlayer = true },
+      { x = 120,  y = 50, radius = 32, life = 22,  maxLife = 660, active = true, pulsePhase = 2.0, _nearPlayer = false },
+    }
 
     lg.setCanvas({ testC, stencil = true })
     lg.clear(0, 0, 0, 1)
@@ -950,7 +1089,7 @@ function M.runUnitTest()
     if prevJit and jit and jit.on then jit.on() end
     assert(triCalls == 0, "abyssalMonolithPropsRenderer must trigger 0 triangulate calls, got " .. tostring(triCalls))
     assert(deltaKb <= 0.5, "abyssalMonolithPropsRenderer zero-GC drift too high: " .. string.format("%.2fKB", deltaKb))
-    print(string.format("[UNIT BOSS2 PROPS FASE2] OK delta=%.2fKB tri=%d", deltaKb, triCalls))
+    print(string.format("[UNIT BOSS2 PROPS FASE3] OK delta=%.2fKB tri=%d", deltaKb, triCalls))
   end)
 
   graphicsQuality.setVisualQuality(prevQ)

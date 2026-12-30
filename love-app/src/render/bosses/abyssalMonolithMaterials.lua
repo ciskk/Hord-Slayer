@@ -33,6 +33,22 @@ M.DASH_CLAP_SAFE = { 10, 8 }
 M.DASH_CATACLYSM = { 12, 7 }
 M.DASH_PILLAR_RES = { 8, 6 }
 
+-- Beneficial Thermal Vent palette (emerald-turquoise + antique gold, high contrast vs orange/crimson hazards)
+M.VENT_PAL = {
+  obsInk    = "#0c0912",
+  obsDark   = "#15111c",
+  obsMid    = "#241d2e",
+  obsLit    = "#3c324a",
+  goldDark  = "#99753c",
+  goldMid   = "#cfb067",
+  goldLit   = "#ecd18c",
+  goldSpark = "#fff4bd",
+  deep      = "#0f3d36",
+  mid       = "#27b896",
+  bright    = "#4be8b8",
+  core      = "#d4fff0",
+}
+
 -- Tectonic fissure palette (aligned with MONOLITH basalt arena in arenas.json)
 M.FISSURE_PAL = {
   abyssDeep  = "#08050a",
@@ -257,6 +273,12 @@ M.SHARED = {
   })),
   thermalVent = makeRadDesc(vg.compileStops({
     { 0.00, "rgba(241, 196, 15, 0.42)" }, { 0.50, "rgba(230, 126, 34, 0.22)" }, { 1.00, "rgba(180, 60, 0, 0)" },
+  })),
+  ventAura = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(75, 232, 184, 0.36)" }, { 0.55, "rgba(39, 184, 150, 0.17)" }, { 1.00, "rgba(15, 61, 54, 0)" },
+  })),
+  ventCore = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(212, 255, 240, 0.90)" }, { 0.45, "rgba(75, 232, 184, 0.52)" }, { 1.00, "rgba(15, 61, 54, 0)" },
   })),
   surgeSafe = makeRadDesc(vg.compileStops({
     { 0.00, "rgba(220, 208, 184, 0.16)" }, { 0.65, "rgba(170, 158, 140, 0.08)" }, { 1.00, "rgba(90, 82, 74, 0)" },

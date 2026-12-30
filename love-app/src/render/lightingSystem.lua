@@ -975,6 +975,20 @@ local function collectLights(world, player, cam, fc)
           end
         end
       end
+      local vents = boss.thermalVents
+      if vents and #vents > 0 then
+        local vLights = 0
+        for vi = 1, #vents do
+          if vLights >= 3 or count >= budget then break end
+          local v = vents[vi]
+          if v and v.active and v.x and v.y and (v.life or 1) > 0 then
+            local vFade = clamp01((v.life or 60) / 45)
+            local vPulse = 0.92 + 0.08 * sin(fc * 0.12 + (v.pulsePhase or 0))
+            pushLight(v.x, v.y, 104 * vPulse, 0.36, 0.96, 0.78, 0.38 * vFade)
+            vLights = vLights + 1
+          end
+        end
+      end
       if (boss.pillarBurstTimer or 0) > 0 and count < budget then
         local pbf = clamp01(boss.pillarBurstTimer / max(1, boss.pillarBurstMax or 18))
         pushLight(boss.pillarBurstX or boss.x, boss.pillarBurstY or boss.y, 260 * (0.72 + 0.28 * pbf), 1.0, 0.78, 0.34, 0.78 * pbf)

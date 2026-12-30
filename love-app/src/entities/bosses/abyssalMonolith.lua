@@ -1291,14 +1291,18 @@ local function updateOrbitalsAndVents(world, player, e, dt60, combat, bossHazard
     else
       local dx = player.x - v.x
       local dy = player.y - v.y
-      if dx * dx + dy * dy < ((v.radius or 32) + (player.radius or 14))^2 then
+      local d2 = dx * dx + dy * dy
+      v._nearPlayer = (d2 < 12100)
+      if d2 < ((v.radius or 32) + (player.radius or 14))^2 then
         v.active = false
         player.skillCd = floor((player.skillCd or 0) * 0.65)
         player.hp = min(player.maxHp, player.hp + 12)
         player.thermalSpeedBuffTimer = max(player.thermalSpeedBuffTimer or 0, 180)
         player.iFrames = max(player.iFrames or 0, 18)
+        emitIntroLightFlash(v.x, v.y, 175, 0.36, 0.96, 0.78, 0.72, 18)
         combat.addDamageText(world, player.x, player.y - 24, "+12 HP • -35% ULT • +22% VEL", "#2ecc71", true)
-        combat.addHitParticles(world, v.x, v.y, "#f1c40f", 16)
+        combat.addHitParticles(world, v.x, v.y, "#4be8b8", 12)
+        combat.addHitParticles(world, v.x, v.y, "#fff6cc", 10)
         if audioMod and audioMod.play then audioMod.play("heal") end
         table.remove(vents, i)
       end
