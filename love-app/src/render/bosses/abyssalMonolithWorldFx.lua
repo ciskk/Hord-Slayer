@@ -35,37 +35,43 @@ local DASH_WHIRL = mats.DASH_WHIRL
 local DASH_SALVO = mats.DASH_SALVO
 local DASH_CROSS = mats.DASH_CROSS
 local DASH_CHARGE = mats.DASH_CHARGE
-local DASH_TETHER = mats.DASH_TETHER
-local DASH_CLAP_SAFE = mats.DASH_CLAP_SAFE
 local DASH_CATACLYSM = mats.DASH_CATACLYSM
-local DASH_PILLAR_RES = mats.DASH_PILLAR_RES
 local SHARED = mats.SHARED
 local clamp01 = mats.clamp01
 local setLin = mats.setLin
 local setRad = mats.setRad
 local selectPalette = mats.selectPalette
 local drawBeveledObsidianSlab = mats.drawBeveledObsidianSlab
-local drawGoldPyramidStud = mats.drawGoldPyramidStud
-local drawCircuitPolyline = mats.drawCircuitPolyline
 local drawFacetedDiamondGem = mats.drawFacetedDiamondGem
-local POLY_PIL_L = mats.POLY.PIL_L
-local POLY_PIL_R = mats.POLY.PIL_R
-local POLY_PIL_CAP = mats.POLY.PIL_CAP
 
 local POLY_ORB_HEX = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 local POLY_ORB_FACET = { 0, 0, 0, 0, 0, 0, 0, 0 }
-local POLY_PIL_FACET = { 0, 0, 0, 0, 0, 0, 0, 0 }
-local CIRC_PIL_L = { 0, 0, 0, 0, 0, 0, 0, 0 }
-local CIRC_PIL_R = { 0, 0, 0, 0, 0, 0, 0, 0 }
+
+local function strokeDashedSeg(x0, y0, x1, y1, dashLen, gapLen)
+  local dx, dy = x1 - x0, y1 - y0
+  local dist = sqrt(dx * dx + dy * dy)
+  if dist < 1 then return end
+  local ux, uy = dx / dist, dy / dist
+  local step = dashLen + gapLen
+  local pos = 0
+  vg.beginPath()
+  while pos < dist do
+    local ePos = min(dist, pos + dashLen)
+    vg.moveTo(x0 + ux * pos, y0 + uy * pos)
+    vg.lineTo(x0 + ux * ePos, y0 + uy * ePos)
+    pos = pos + step
+  end
+  vg.stroke()
+end
 
 local SURGE_SPIKES = {}
 for i = 0, 9 do
   SURGE_SPIKES[i + 1] = {
     ang = (i / 10) * TAU + ((i % 2 == 0) and 0.08 or -0.07),
-    r = 176 + ((i * 37) % 36),
-    w = 9 + (i % 3) * 2.5,
-    h = 20 + ((i * 19) % 10),
-    tilt = ((i % 2 == 0) and 1 or -1) * 0.12,
+    r = 172 + ((i * 37) % 44),
+    w = 12 + (i % 3) * 3.0,
+    h = 26 + ((i * 19) % 14),
+    tilt = ((i % 2 == 0) and 1 or -1) * 0.14,
   }
 end
 
@@ -410,34 +416,65 @@ function M.drawTelegraphsAndZones(e, fc)
     local aim = e.aimAngle or 0
     local ca, sa = cos(aim), sin(aim)
     local px, py = -sa, ca
-    -- Central safe corridor dashed amber guide
-    vg.setStrokeColor("rgba(255, 232, 168, 0.52)"); vg.setLineWidth(2.0)
-    vg.setLineDash(DASH_CLAP_SAFE)
-    vg.beginPath(); vg.moveTo(ca * 54, sa * 54); vg.lineTo(ca * 440, sa * 440); vg.stroke()
-    vg.setLineDash(nil)
-    -- Twin parallel volcanic fissure lanes (offset ±78, length 420, width 56)
+    local hotEdge = (progress > 0.80) and "#fff6cc" or "#ff8a24"
+
+    -- Central safe corridor dashed amber guide (zero-GC)
+    vg.setStrokeColor("rgba(255, 236, 178, 0.56)"); vg.setLineWidth(2.0)
+    strokeDashedSeg(ca * 54, sa * 54, ca * 440, sa * 440, 10, 8)
+
+    -- Twin organic tectonic fissure lanes (offset ±78, length 420, soft translucent bed + zigzag fault)
     for side = -1, 1, 2 do
       local offX, offY = px * side * 78, py * side * 78
       local x0, y0 = offX + ca * 48, offY + sa * 48
       local x1, y1 = offX + ca * 468, offY + sa * 468
+
+      -- Soft translucent volcanic scorch strip (keeps hex stone visible)
       vg.setLineCap("round")
-      vg.setStrokeColor(18 / 255, 8 / 255, 6 / 255, 0.42 + progress * 0.16); vg.setLineWidth(56)
+      vg.setStrokeColor(16 / 255, 8 / 255, 12 / 255, 0.24 + progress * 0.12); vg.setLineWidth(54)
       vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
-      vg.setStrokeColor(218 / 255, 78 / 255, 22 / 255, 0.14 + progress * 0.26); vg.setLineWidth(max(4, 52 * progress))
+      vg.setStrokeColor(218 / 255, 78 / 255, 22 / 255, 0.08 + progress * 0.18); vg.setLineWidth(max(6, 44 * progress))
       vg.beginPath(); vg.moveTo(x0, y0); vg.lineTo(x1, y1); vg.stroke()
       vg.setLineCap("butt")
-      vg.setStrokeColor(progress > 0.80 and "#fff6cc" or "#ff7a2b"); vg.setLineWidth(2.2)
+
+      -- Chiseled dark-ink + glowing outer fissure boundaries
+      for edge = -1, 1, 2 do
+        local ex0, ey0 = x0 + px * edge * 27, y0 + py * edge * 27
+        local ex1, ey1 = x1 + px * edge * 27, y1 + py * edge * 27
+        vg.setStrokeColor("#0c0912", 0.55); vg.setLineWidth(3.2)
+        vg.beginPath(); vg.moveTo(ex0, ey0); vg.lineTo(ex1, ey1); vg.stroke()
+        vg.setStrokeColor(hotEdge, 0.78 + progress * 0.20); vg.setLineWidth(1.55)
+        strokeDashedSeg(ex0, ey0, ex1, ey1, 18, 7)
+      end
+
+      -- Longitudinal zigzag tectonic fault down lane centerline
       vg.beginPath()
-      vg.moveTo(x0 + px * 28, y0 + py * 28); vg.lineTo(x1 + px * 28, y1 + py * 28)
-      vg.moveTo(x0 - px * 28, y0 - py * 28); vg.lineTo(x1 - px * 28, y1 - py * 28)
-      vg.stroke()
+      vg.moveTo(x0, y0)
       for n = 1, 6 do
         local nd = 75 + (n - 1) * 68
-        local nx, ny = offX + ca * nd, offY + sa * nd
-        vg.setFillColor(243 / 255, 130 / 255, 28 / 255, 0.18 + progress * 0.30)
-        vg.fillCircle(nx, ny, max(2, 26 * progress), 20)
-        vg.setStrokeColor(progress > 0.80 and "#fff6cc" or "#f39c12"); vg.setLineWidth(1.6)
-        vg.strokeCircle(nx, ny, 26, 20)
+        local jOff = ((n % 2 == 0) and 1 or -1) * 7.5 * side
+        vg.lineTo(offX + ca * nd + px * jOff, offY + sa * nd + py * jOff)
+      end
+      vg.lineTo(x1, y1)
+      vg.setStrokeColor("#0c0912", 0.86); vg.setLineWidth(4.4); vg.stroke()
+      vg.setStrokeColor(progress > 0.80 and "#fff6cc" or "#ff8a24", 0.55 + progress * 0.42); vg.setLineWidth(1.7); vg.stroke()
+
+      -- 6 subtle 2.5D elliptical eruption nodes & directional heat streaks along the fault
+      for n = 1, 6 do
+        local nd = 75 + (n - 1) * 68
+        local jOff = ((n % 2 == 0) and 1 or -1) * 5.0 * side
+        local nx, ny = offX + ca * nd + px * jOff, offY + sa * nd + py * jOff
+        local nrX = 22
+        local nrY = 16
+        vg.setFillColor("#150a0e", 0.34 + progress * 0.16)
+        vg.fillEllipse(nx, ny, nrX, nrY, aim, 16)
+        vg.setFillColor(243 / 255, 118 / 255, 24 / 255, 0.16 + progress * 0.30)
+        vg.fillEllipse(nx, ny, max(3, nrX * progress), max(2, nrY * progress), aim, 16)
+        vg.setStrokeColor(hotEdge, 0.58 + progress * 0.34); vg.setLineWidth(1.35)
+        vg.strokeEllipse(nx, ny, nrX, nrY, aim, 16)
+        local stDist = ((fc * 3.2 + n * 41) % 52) - 18
+        local sx0, sy0 = nx + ca * stDist, ny + sa * stDist
+        vg.setStrokeColor("#ffd272", 0.42 * progress); vg.setLineWidth(1.1)
+        vg.beginPath(); vg.moveTo(sx0, sy0); vg.lineTo(sx0 + ca * 14, sy0 + sa * 14); vg.stroke()
       end
     end
   end
@@ -623,8 +660,8 @@ function M.drawTelegraphsAndZones(e, fc)
     vg.setStrokeColor("rgba(244, 226, 178, 0.88)"); vg.setLineWidth(2.2); vg.setLineDash(DASH_SAFE)
     vg.strokeCircle(0, 0, 118, 44); vg.setLineDash(nil)
 
-    drawAnnulus(0, 0, 140, 245, 34 / 255, 13 / 255, 9 / 255, 0.44 + progress * 0.16)
-    drawAnnulus(0, 0, 140, 245, 212 / 255, 78 / 255, 20 / 255, 0.10 + progress * 0.24)
+    drawAnnulus(0, 0, 140, 245, 28 / 255, 12 / 255, 14 / 255, 0.22 + progress * 0.12)
+    drawAnnulus(0, 0, 140, 245, 212 / 255, 78 / 255, 20 / 255, 0.07 + progress * 0.16)
 
     local crackEnd = 140 + (245 - 140) * progress
     local span = crackEnd - 140
@@ -646,13 +683,20 @@ function M.drawTelegraphsAndZones(e, fc)
     for i = 1, #SURGE_SPIKES do
       local sp = SURGE_SPIKES[i]
       local sx, sy = cos(sp.ang) * sp.r, sin(sp.ang) * sp.r
-      local sh, sw = sp.h * spikeGrow, sp.w * 0.5
+      local sh, sw = sp.h * spikeGrow, sp.w * 0.52
       vg.push(); vg.translate(sx, sy); vg.rotate(sp.tilt)
-      vg.setFillColor(243 / 255, 118 / 255, 24 / 255, 0.35 + progress * 0.45); vg.fillEllipse(0, 1, sw * 1.8, 3.6, 0, 12)
-      vg.setFillColor("#171c22"); vg.beginPath(); vg.moveTo(-sw, 1); vg.lineTo(0, -sh); vg.lineTo(0, 2); vg.closePath(); vg.fill()
-      vg.setFillColor("#465463"); vg.beginPath(); vg.moveTo(0, -sh); vg.lineTo(sw, 1); vg.lineTo(0, 2); vg.closePath(); vg.fill()
-      vg.setStrokeColor("#0b0d12"); vg.setLineWidth(2.0); vg.beginPath(); vg.moveTo(-sw, 1); vg.lineTo(0, -sh); vg.lineTo(sw, 1); vg.closePath(); vg.stroke()
-      vg.setStrokeColor(progress > 0.80 and "#fff6cc" or "#f39c12"); vg.setLineWidth(1.1); vg.beginPath(); vg.moveTo(0, 1); vg.lineTo(0, -sh * 0.72); vg.stroke()
+      vg.setFillColor("#0c0912", 0.56); vg.fillEllipse(2, 2.5, sw * 1.65, 4.4, 0, 12)
+      vg.setFillColor(243 / 255, 118 / 255, 24 / 255, 0.34 + progress * 0.42); vg.fillEllipse(0, 1.2, sw * 1.35, 3.0, 0, 10)
+      if sh > 2 then
+        vg.setFillColor("#3c324a"); vg.beginPath(); vg.moveTo(-sw, 1.5); vg.lineTo(-sw * 0.38, -sh * 0.52); vg.lineTo(0, -sh); vg.lineTo(0, 2.5); vg.closePath(); vg.fill()
+        vg.setFillColor("#15111c"); vg.beginPath(); vg.moveTo(0, -sh); vg.lineTo(sw * 0.42, -sh * 0.48); vg.lineTo(sw, 1.5); vg.lineTo(0, 2.5); vg.closePath(); vg.fill()
+        vg.setStrokeColor("#ecd18c", 0.85); vg.setLineWidth(1.0)
+        vg.beginPath(); vg.moveTo(-sw, 1.5); vg.lineTo(-sw * 0.38, -sh * 0.52); vg.lineTo(0, -sh); vg.stroke()
+        vg.setStrokeColor(progress > 0.80 and "#fff6cc" or "#ff9436", 0.92); vg.setLineWidth(1.25)
+        vg.beginPath(); vg.moveTo(0, 2.0); vg.lineTo(0, -sh * 0.80); vg.stroke()
+        vg.setStrokeColor("#0c0912"); vg.setLineWidth(1.9)
+        vg.beginPath(); vg.moveTo(-sw, 1.5); vg.lineTo(-sw * 0.38, -sh * 0.52); vg.lineTo(0, -sh); vg.lineTo(sw * 0.42, -sh * 0.48); vg.lineTo(sw, 1.5); vg.lineTo(0, 2.5); vg.closePath(); vg.stroke()
+      end
       vg.pop()
     end
   end
@@ -812,10 +856,14 @@ function M.drawSingleLitocistoBody(ox, oy, orad, hpPct, chargeGlow, hitFlash, pa
     end
 
     if showHpRing ~= false then
-      vg.setStrokeColor("rgba(12, 10, 14, 0.72)"); vg.setLineWidth(3.0); vg.strokeCircle(0, 0, r + 4.5, 24)
-      if hp > 0.005 then
-        vg.setStrokeColor((hp > 0.50) and "#f1c40f" or ((hp > 0.25) and "#ff9f43" or "#ff4757"))
-        vg.setLineWidth(2.0); vg.beginPath(); vg.arc(0, 0, r + 4.5, -PI * 0.5, -PI * 0.5 + TAU * hp, false, 28); vg.stroke()
+      if hp < 0.995 then
+        vg.setStrokeColor("rgba(12, 10, 14, 0.76)"); vg.setLineWidth(3.0); vg.strokeCircle(0, 0, r + 4.5, 22)
+        if hp > 0.005 then
+          vg.setStrokeColor((hp > 0.50) and "#f1c40f" or ((hp > 0.25) and "#ff9f43" or "#ff4757"))
+          vg.setLineWidth(2.0); vg.beginPath(); vg.arc(0, 0, r + 4.5, -PI * 0.5, -PI * 0.5 + TAU * hp, false, 24); vg.stroke()
+        end
+      else
+        vg.setStrokeColor(pal.goldMid, 0.36); vg.setLineWidth(1.1); vg.strokeCircle(0, 0, r + 3.8, 20)
       end
     end
   end
@@ -840,7 +888,20 @@ function M.drawLitocistos(e, bob, fc, isEnraged, isP3)
   end
   for k = nLive + 1, #LIVE_ORBS_DRAW do LIVE_ORBS_DRAW[k] = nil end
 
-  -- P2+ fiery thermal tethers between adjacent active Litocistos
+  -- Ground contact shadow beneath each active Litocisto for 3D float weight
+  local altScale = max(0.75, min(1.15, 1.0 - bob * 0.006))
+  for i = 1, nLive do
+    local o = LIVE_ORBS_DRAW[i]
+    local ang = o.angle or o.orbitAngle or 0
+    local dist = o.dist or ORBITAL_DIST_DEFAULT
+    local orad = o.radius or 17
+    local ox = cos(ang) * dist
+    local oy = sin(ang) * dist + 54
+    vg.setFillColor("#09060e", 0.28)
+    vg.fillEllipse(ox, oy, orad * 1.05 * altScale, orad * 0.42 * altScale, 0, 12)
+  end
+
+  -- P2+ oscillating 3-segment thermal tethers + golden diamond anchor nodes
   if (isEnraged or isP3) and nLive >= 2 then
     local pairsCount = (nLive >= 3) and nLive or 1
     local pulse = 0.8 + 0.2 * sin(fc * 0.22)
@@ -851,46 +912,88 @@ function M.drawLitocistos(e, bob, fc, isEnraged, isP3)
       local ba, bd = b.angle or b.orbitAngle or 0, b.dist or ORBITAL_DIST_DEFAULT
       local ax, ay = cos(aa) * ad, sin(aa) * ad + bob
       local bx, by = cos(ba) * bd, sin(ba) * bd + bob
-      vg.setStrokeColor(isP3 and 1.0 or 1.0, isP3 and 0.22 or 0.46, isP3 and 0.16 or 0.12, 0.45 * pulse)
-      vg.setLineWidth(5.5)
-      vg.beginPath(); vg.moveTo(ax, ay); vg.lineTo(bx, by); vg.stroke()
-      vg.setStrokeColor("#ffd272"); vg.setLineWidth(2.0); vg.stroke()
+      local dx, dy = bx - ax, by - ay
+      local len = max(1, sqrt(dx * dx + dy * dy))
+      local nx, ny = -dy / len, dx / len
+      local sway = sin(fc * 0.22 + idx * 1.9) * 4.5
+      local m1x = ax + dx * 0.33 + nx * sway
+      local m1y = ay + dy * 0.33 + ny * sway
+      local m2x = ax + dx * 0.67 - nx * sway
+      local m2y = ay + dy * 0.67 - ny * sway
+
+      vg.setStrokeColor(isP3 and 1.0 or 1.0, isP3 and 0.22 or 0.46, isP3 and 0.16 or 0.12, 0.44 * pulse)
+      vg.setLineWidth(5.0)
+      vg.beginPath(); vg.moveTo(ax, ay); vg.lineTo(m1x, m1y); vg.lineTo(m2x, m2y); vg.lineTo(bx, by); vg.stroke()
+      vg.setStrokeColor("#ffd272", 0.90); vg.setLineWidth(1.8); vg.stroke()
+
       local sf = (fc * 0.045 + idx * 0.33) % 1
+      local sx = ax + dx * sf + nx * sin(sf * TAU) * sway
+      local sy = ay + dy * sf + ny * sin(sf * TAU) * sway
       vg.setFillColor("#fffbe6")
-      vg.fillCircle(ax + (bx - ax) * sf, ay + (by - ay) * sf, 2.8, 8)
+      vg.fillCircle(sx, sy, 2.7, 6)
+
+      local anx, any = ax + (dx / len) * 20, ay + (dy / len) * 20
+      vg.setFillColor(pal.goldLit)
+      vg.beginPath()
+      vg.moveTo(anx, any - 3.6); vg.lineTo(anx + 3.6, any); vg.lineTo(anx, any + 3.6); vg.lineTo(anx - 3.6, any)
+      vg.closePath(); vg.fill()
+      vg.setStrokeColor(pal.obsInk); vg.setLineWidth(1.0); vg.stroke()
     end
   end
 
-  for i = 1, #orbitals do
-    local o = orbitals[i]
-    if o and o.active and (o.hp or 0) > 0 then
-      local ang = o.angle or o.orbitAngle or 0
-      local dist = o.dist or ORBITAL_DIST_DEFAULT
-      local orad = o.radius or 17
-      local ox, oy = cos(ang) * dist, sin(ang) * dist + bob
-      local hpPct = clamp01((o.hp or 0) / max(1, o.maxHp or 1))
+  for i = 1, nLive do
+    local o = LIVE_ORBS_DRAW[i]
+    local ang = o.angle or o.orbitAngle or 0
+    local dist = o.dist or ORBITAL_DIST_DEFAULT
+    local orad = o.radius or 17
+    local ox, oy = cos(ang) * dist, sin(ang) * dist + bob
+    local hpPct = clamp01((o.hp or 0) / max(1, o.maxHp or 1))
 
-      vg.setStrokeColor(tetherCol); vg.setLineWidth(1.6); vg.setLineDash(DASH_TETHER)
-      vg.beginPath(); vg.moveTo(0, coreY); vg.lineTo(ox, oy); vg.stroke(); vg.setLineDash(nil)
+    -- Zero-GC radial dashed tether from core to orbital
+    vg.setStrokeColor(tetherCol); vg.setLineWidth(1.5)
+    strokeDashedSeg(0, coreY, ox, oy, 5, 4)
 
-      -- Firing charge-up halo
-      local cg = o.chargeGlow or 0
-      if cg > 0.05 then
-        local cR = orad + 6 + cg * 12
-        vg.setStrokeColor(1.0, 214 / 255, 98 / 255, 0.35 + cg * 0.55)
-        vg.setLineWidth(1.8 + cg * 1.4)
-        vg.strokeCircle(ox, oy, cR, 20)
+    -- Angular faceted diamond orbital wake (replaces generic orange circles)
+    for t = 1, 3 do
+      local ta = ang - t * 0.11
+      local tx, ty = cos(ta) * dist, sin(ta) * dist + bob
+      local tang = ta + PI * 0.5
+      local tAlpha = (1 - t / 3.6) * 0.62
+      local dl = max(3.5, orad * (0.68 - t * 0.15))
+      local dw = dl * 0.50
+      vg.push()
+      vg.translate(tx, ty)
+      vg.rotate(tang)
+      vg.setFillColor(pal.obsDark, tAlpha * 0.85)
+      vg.beginPath()
+      vg.moveTo(dl, 0); vg.lineTo(0, -dw); vg.lineTo(-dl * 1.15, 0); vg.lineTo(0, dw)
+      vg.closePath(); vg.fill()
+      vg.setFillColor(isP3 and "#ff3b2f" or "#ff9436", tAlpha)
+      vg.beginPath()
+      vg.moveTo(dl * 0.65, 0); vg.lineTo(0, -dw * 0.55); vg.lineTo(-dl * 0.72, 0); vg.lineTo(0, dw * 0.55)
+      vg.closePath(); vg.fill()
+      vg.pop()
+    end
+
+    M.drawSingleLitocistoBody(ox, oy, orad, hpPct, o.chargeGlow or 0, o.hitFlash or 0, pal, gr, isP3, true)
+
+    -- Firing charge-up flare at hexagon vertices + 4 converging energy ticks
+    local cg = o.chargeGlow or 0
+    if cg > 0.05 then
+      local rOut = orad + 12 * (1 - cg * 0.65)
+      local rIn = orad + 2
+      vg.setStrokeColor(isP3 and "#ff7a52" or "#ffd272", 0.45 + cg * 0.52)
+      vg.setLineWidth(1.6 + cg * 0.9)
+      vg.beginPath()
+      for k = 0, 3 do
+        local ca = k * (PI * 0.5) + PI * 0.25
+        vg.moveTo(ox + cos(ca) * rOut, oy + sin(ca) * rOut)
+        vg.lineTo(ox + cos(ca) * rIn, oy + sin(ca) * rIn)
       end
-
-      for t = 1, 3 do
-        local ta = ang - t * 0.12
-        local tAlpha = (1 - t / 3.5) * 0.50
-        if isP3 then vg.setFillColor(1, 59 / 255, 47 / 255, tAlpha)
-        else vg.setFillColor(243 / 255, 146 / 255, 24 / 255, tAlpha) end
-        vg.fillCircle(cos(ta) * dist, sin(ta) * dist + bob, max(1, orad * (0.95 - t * 0.25)), 12)
-      end
-
-      M.drawSingleLitocistoBody(ox, oy, orad, hpPct, cg, o.hitFlash or 0, pal, gr, isP3, true)
+      vg.stroke()
+      vg.setFillColor("#fff6cc", 0.60 + cg * 0.38)
+      vg.fillCircle(ox, oy - orad - 1, 2.2 + cg * 1.6, 6)
+      vg.fillCircle(ox, oy + orad + 1, 2.2 + cg * 1.6, 6)
     end
   end
 end

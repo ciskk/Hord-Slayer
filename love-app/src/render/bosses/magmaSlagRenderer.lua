@@ -41,9 +41,9 @@ local function setRad(g, x0, y0, r0, x1, y1, r1)
 end
 
 local BASALT_SHELL_GRAD = makeLinDesc(vg.compileStops({
-  { 0.00, "#4e5466" },
-  { 0.55, "#292c38" },
-  { 1.00, "#14161e" },
+  { 0.00, "#4d405e" },
+  { 0.52, "#241d2e" },
+  { 1.00, "#15111c" },
 }))
 
 local MAGMA_CORE_GRAD = makeRadDesc(vg.compileStops({
@@ -54,9 +54,9 @@ local MAGMA_CORE_GRAD = makeRadDesc(vg.compileStops({
 }))
 
 local IGNITE_RING_GRAD = makeRadDesc(vg.compileStops({
-  { 0.00, "rgba(255, 107, 53, 0.36)" },
-  { 0.75, "rgba(232, 76, 61, 0.14)" },
-  { 1.00, "rgba(232, 76, 61, 0)" },
+  { 0.00, "rgba(255, 107, 53, 0.34)" },
+  { 0.72, "rgba(214, 58, 34, 0.14)" },
+  { 1.00, "rgba(214, 58, 34, 0)" },
 }))
 
 local UNDERGLOW_GRAD = makeRadDesc(vg.compileStops({
@@ -65,7 +65,20 @@ local UNDERGLOW_GRAD = makeRadDesc(vg.compileStops({
   { 1.00, "rgba(180, 40, 10, 0)" },
 }))
 
-local DASH_IGNITE = { 7, 5 }
+local function strokeDashedEllipse(cx, cy, rx, ry, dashCount, duty)
+  local step = TAU / dashCount
+  local span = step * duty
+  vg.beginPath()
+  for i = 0, dashCount - 1 do
+    local a0 = i * step
+    local am = a0 + span * 0.5
+    local a1 = a0 + span
+    vg.moveTo(cx + cos(a0) * rx, cy + sin(a0) * ry)
+    vg.lineTo(cx + cos(am) * rx, cy + sin(am) * ry)
+    vg.lineTo(cx + cos(a1) * rx, cy + sin(a1) * ry)
+  end
+  vg.stroke()
+end
 
 local DEATH_SHARDS = {
   { ang = -2.35, dist = 18, w = 7.5, h = 5.5, spin = -2.8 },
@@ -122,38 +135,48 @@ local function drawSlagBody(r, fc, seed, variant, fuseP, isIgniting, eyeAlpha)
     vg.lineTo(1.4 * sc, 8.8 * sc)
     vg.stroke()
 
-    -- Upper bevel specular tick
-    vg.setStrokeColor("rgba(150, 168, 190, 0.36)")
-    vg.setLineWidth(0.85)
+    -- Antique gold outer rim micro-filigree (Reliquary cohesion)
+    vg.setStrokeColor(isIgniting and "#ecd18c" or "#cfb067", 0.85)
+    vg.setLineWidth(0.9)
     vg.beginPath()
-    vg.moveTo(-5.0 * sc, -1.6 * sc)
-    vg.lineTo(-0.8 * sc, -8.4 * sc)
-    vg.lineTo(2.8 * sc, -5.8 * sc)
+    vg.moveTo(-5.4 * sc, -1.6 * sc)
+    vg.lineTo(-1.0 * sc, -8.8 * sc)
+    vg.lineTo(3.4 * sc, -5.8 * sc)
     vg.stroke()
     vg.pop()
   end
 
-  -- Upper crown hood slab (mini echo of Ignis Lithos's pointed obelisk head)
+  -- Upper crown hood slab (4 strictly convex quads echoing Ignis Lithos's obelisk head, tri == 0)
   vg.push()
   if hoodTilt ~= 0 then vg.rotate(hoodTilt) end
   local crownH = (variant == 2) and -16.8 or ((variant == 3) and -15.6 or -14.8)
-  vg.beginPath()
-  vg.moveTo(0, crownH * sc)
-  vg.lineTo(8.8 * sc, -6.2 * sc)
-  vg.lineTo(6.2 * sc, 3.2 * sc)
-  vg.lineTo(2.6 * sc, 1.4 * sc)
-  vg.lineTo(2.2 * sc, -5.2 * sc)
-  vg.lineTo(0, -6.8 * sc)
-  vg.lineTo(-2.2 * sc, -5.2 * sc)
-  vg.lineTo(-2.6 * sc, 1.4 * sc)
-  vg.lineTo(-6.2 * sc, 3.2 * sc)
-  vg.lineTo(-8.8 * sc, -6.2 * sc)
-  vg.closePath()
   vg.setFillGradient(setLin(BASALT_SHELL_GRAD, -6 * sc, crownH * sc, 7 * sc, 4 * sc))
-  vg.fill()
+  vg.beginPath()
+  vg.moveTo(0, crownH * sc); vg.lineTo(-8.8 * sc, -6.2 * sc); vg.lineTo(-2.2 * sc, -5.2 * sc); vg.lineTo(0, -6.8 * sc)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(-8.8 * sc, -6.2 * sc); vg.lineTo(-6.2 * sc, 3.2 * sc); vg.lineTo(-2.6 * sc, 1.4 * sc); vg.lineTo(-2.2 * sc, -5.2 * sc)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(0, crownH * sc); vg.lineTo(0, -6.8 * sc); vg.lineTo(2.2 * sc, -5.2 * sc); vg.lineTo(8.8 * sc, -6.2 * sc)
+  vg.closePath(); vg.fill()
+  vg.beginPath()
+  vg.moveTo(8.8 * sc, -6.2 * sc); vg.lineTo(2.2 * sc, -5.2 * sc); vg.lineTo(2.6 * sc, 1.4 * sc); vg.lineTo(6.2 * sc, 3.2 * sc)
+  vg.closePath(); vg.fill()
   vg.setFillGradient(nil)
-  vg.setStrokeColor("#0d0e14")
-  vg.setLineWidth(1.2)
+  vg.setStrokeColor("#0c0912")
+  vg.setLineWidth(1.25)
+  vg.beginPath()
+  vg.moveTo(0, crownH * sc); vg.lineTo(8.8 * sc, -6.2 * sc); vg.lineTo(6.2 * sc, 3.2 * sc)
+  vg.lineTo(2.6 * sc, 1.4 * sc); vg.lineTo(2.2 * sc, -5.2 * sc); vg.lineTo(0, -6.8 * sc)
+  vg.lineTo(-2.2 * sc, -5.2 * sc); vg.lineTo(-2.6 * sc, 1.4 * sc); vg.lineTo(-6.2 * sc, 3.2 * sc)
+  vg.lineTo(-8.8 * sc, -6.2 * sc); vg.closePath(); vg.stroke()
+
+  -- Antique gold crest trim along crown upper bevel
+  vg.setStrokeColor(isIgniting and "#fff0bf" or "#cfb067", 0.90)
+  vg.setLineWidth(0.95)
+  vg.beginPath()
+  vg.moveTo(-7.6 * sc, -6.0 * sc); vg.lineTo(0, (crownH + 0.6) * sc); vg.lineTo(7.6 * sc, -6.0 * sc)
   vg.stroke()
 
   -- Glowing crown fissure line
@@ -209,26 +232,44 @@ function M.draw(e, frameCount, alpha)
 
   vg.setAlpha(effAlpha)
 
-  -- Ground-level blast telegraph ring during IGNITE fuse (drawn beneath body)
+  -- Ground-level 2.5D elliptical blast telegraph during IGNITE fuse (zero-GC)
   if isIgniting then
-    local blastR = 68
-    local fillR = blastR * (0.28 + 0.72 * fuseP)
-    vg.setFillGradient(setRad(IGNITE_RING_GRAD, e.x, e.y, 4, e.x, e.y, blastR))
-    vg.fillCircle(e.x, e.y, blastR, 32)
+    local blastRx = 68
+    local blastRy = blastRx * 0.74
+    local fillRx = blastRx * (0.28 + 0.72 * fuseP)
+    local fillRy = blastRy * (0.28 + 0.72 * fuseP)
+    local by = e.y + 4
+
+    vg.setFillColor("#18090c", 0.24 + fuseP * 0.14)
+    vg.fillEllipse(e.x, by, blastRx, blastRy, 0, 26)
+    vg.setFillGradient(setRad(IGNITE_RING_GRAD, e.x, by, 4, e.x, by, blastRx))
+    vg.fillEllipse(e.x, by, blastRx, blastRy, 0, 26)
     vg.setFillGradient(nil)
 
     vg.setFillColor(1.0, 0.42 + fuseP * 0.35, 0.16, 0.14 + fuseP * 0.24)
-    vg.fillCircle(e.x, e.y, fillR, 28)
+    vg.fillEllipse(e.x, by, fillRx, fillRy, 0, 22)
 
-    vg.setStrokeColor(fuseP > 0.72 and "#fff2b2" or "#ff9f1a")
-    vg.setLineWidth(1.8 + fuseP * 1.1)
-    vg.setLineDash(DASH_IGNITE)
-    vg.strokeCircle(e.x, e.y, blastR, 32)
-    vg.setLineDash(nil)
+    local cLen = blastRx * (0.26 + 0.56 * fuseP)
+    vg.beginPath()
+    for ci = 0, 3 do
+      local ca = 0.52 + ci * (PI * 0.5) + seed * 0.3
+      local cs, sn = cos(ca), sin(ca)
+      vg.moveTo(e.x + cs * 10, by + sn * 7.4)
+      vg.lineTo(e.x + cs * cLen, by + sn * cLen * 0.74)
+    end
+    vg.setStrokeColor("#0c0912", 0.78); vg.setLineWidth(2.6); vg.stroke()
+    vg.setStrokeColor(fuseP > 0.72 and "#fff2b2" or "#ff8a24", 0.65 + fuseP * 0.32); vg.setLineWidth(1.1); vg.stroke()
 
-    vg.setStrokeColor("#ff6b35")
-    vg.setLineWidth(1.2)
-    vg.strokeCircle(e.x, e.y, fillR, 28)
+    vg.setStrokeColor("#0c0912", 0.72)
+    vg.setLineWidth(3.4)
+    strokeDashedEllipse(e.x, by, blastRx, blastRy, 22, 0.58)
+    vg.setStrokeColor(fuseP > 0.72 and "#fff2b2" or "#ff9f1a", 0.94)
+    vg.setLineWidth(1.8 + fuseP * 0.9)
+    strokeDashedEllipse(e.x, by, blastRx, blastRy, 22, 0.58)
+
+    vg.setStrokeColor("#ff6b35", 0.88)
+    vg.setLineWidth(1.3)
+    vg.strokeEllipse(e.x, by, fillRx, fillRy, 0, 22)
   end
 
   local bobY = sin(fc * 0.22 + seed) * 2.2
@@ -303,10 +344,10 @@ function M.drawDying(de, t, mobAlpha)
     vg.lineTo(sh.w * 0.52, sh.h * 0.32)
     vg.lineTo(-sh.w * 0.38, sh.h * 0.48)
     vg.closePath()
-    vg.setFillColor("#292c38")
+    vg.setFillColor("#241d2e")
     vg.fill()
-    vg.setStrokeColor(i % 2 == 0 and "#ff7b24" or "#0d0e14")
-    vg.setLineWidth(1.0)
+    vg.setStrokeColor(i % 2 == 0 and "#cfb067" or "#0c0912")
+    vg.setLineWidth(1.1)
     vg.stroke()
     vg.pop()
   end

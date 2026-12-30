@@ -63,6 +63,36 @@ for i = 1, MAX_SAND_SCARS do
   }
 end
 
+-- Boss 2 (Ignis Lithos) sculpted basalt craters/scars (Zero-GC pool mirroring sandScars)
+local MAX_BASALT_SCARS = 10
+local BASALT_SCAR_FADE_FRAMES = 180
+local BASALT_SCAR_YSCALE = 0.46
+local BASALT_SCAR_BED_STOPS = vg.compileStops({
+  { 0.00, "rgba(12, 9, 18, 0.64)" },
+  { 0.48, "rgba(26, 20, 34, 0.38)" },
+  { 0.80, "rgba(44, 36, 54, 0.14)" },
+  { 1.00, "rgba(44, 36, 54, 0)" },
+})
+local basaltScarGrad = {
+  type = 2, x0 = 0, y0 = 0, r0 = 0, x1 = 0, y1 = 0, r1 = 1,
+  stopCount = BASALT_SCAR_BED_STOPS.stopCount,
+  stops = BASALT_SCAR_BED_STOPS.stops,
+  colors = BASALT_SCAR_BED_STOPS.colors,
+  stopsId = BASALT_SCAR_BED_STOPS.stopsId,
+}
+local basaltScarStamp = 0
+M.basaltScars = {}
+for i = 1, MAX_BASALT_SCARS do
+  local cracks = {}
+  for c = 1, MAX_SCAR_CRACKS do
+    cracks[c] = { x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0, x3 = 0, y3 = 0, lw = 1.8, hasEmber = false }
+  end
+  M.basaltScars[i] = {
+    active = false, x = 0, y = 0, radius = 64, isPhase3 = false, seed = 0,
+    life = 0, maxLife = 600, crackCount = 6, stamp = 0, cracks = cracks,
+  }
+end
+
 local function pseudoRand(seed)
   local x = math_sin(seed) * 10000
   return x - math_floor(x)
@@ -198,9 +228,99 @@ local function updateSandScars(dt60)
   end
 end
 
+function M.clearBasaltScars()
+  for i = 1, MAX_BASALT_SCARS do
+    local s = M.basaltScars[i]
+    s.active = false
+    s.life = 0
+    s.stamp = 0
+  end
+  basaltScarStamp = 0
+end
+
+function M.addBasaltScar(x, y, radius, isPhase3, seed)
+  local slot = nil
+  local oldestStamp = math.huge
+  local oldestSlot = M.basaltScars[1]
+  for i = 1, MAX_BASALT_SCARS do
+    local s = M.basaltScars[i]
+    if not s.active then
+      slot = s
+      break
+    end
+    if s.stamp < oldestStamp then
+      oldestStamp = s.stamp
+      oldestSlot = s
+    end
+  end
+  if not slot then slot = oldestSlot end
+
+  basaltScarStamp = basaltScarStamp + 1
+  local sd = (seed ~= nil) and seed or basaltScarStamp
+  local r = math_max(28, math_min(110, radius or 62))
+  local maxL = 540 + math_floor(pseudoRand(sd * 11.73 + 2.17) * 141)
+  local crackCount = 5 + (math_floor(math_abs(sd)) % 3)
+
+  slot.active = true
+  slot.x = x or 0
+  slot.y = y or 0
+  slot.radius = r
+  slot.isPhase3 = not not isPhase3
+  slot.seed = sd
+  slot.life = maxL
+  slot.maxLife = maxL
+  slot.crackCount = crackCount
+  slot.stamp = basaltScarStamp
+
+  local tau = math_pi * 2
+  local stepAng = tau / crackCount
+  local cracks = slot.cracks
+  for c = 1, crackCount do
+    local baseAng = (c - 1) * stepAng + (pseudoRand(sd * 7.17 + c * 3.11) - 0.5) * stepAng * 0.42
+    local ca, sa = math_cos(baseAng), math_sin(baseAng)
+    local px, py = -sa, ca
+    local r0 = r * (0.16 + pseudoRand(sd * 5.03 + c * 1.91) * 0.10)
+    local rEnd = r * (0.82 + pseudoRand(sd * 9.41 + c * 2.37) * 0.36)
+    local r1 = r0 + (rEnd - r0) * 0.40
+    local r2 = r0 + (rEnd - r0) * 0.72
+    local zSign = (c % 2 == 0) and 1 or -1
+    local z1 = zSign * (3.2 + pseudoRand(sd * 3.79 + c * 4.13) * 4.0)
+    local z2 = -zSign * (2.6 + pseudoRand(sd * 6.23 + c * 5.09) * 3.8)
+    local z3 = zSign * (1.8 + pseudoRand(sd * 2.97 + c * 6.31) * 2.6)
+
+    local ck = cracks[c]
+    ck.x0 = ca * r0
+    ck.y0 = sa * r0 * BASALT_SCAR_YSCALE
+    ck.x1 = (ca * r1 + px * z1)
+    ck.y1 = (sa * r1 + py * z1) * BASALT_SCAR_YSCALE
+    ck.x2 = (ca * r2 + px * z2)
+    ck.y2 = (sa * r2 + py * z2) * BASALT_SCAR_YSCALE
+    ck.x3 = (ca * rEnd + px * z3)
+    ck.y3 = (sa * rEnd + py * z3) * BASALT_SCAR_YSCALE
+    ck.lw = 1.65 + pseudoRand(sd * 11.29 + c * 1.47) * 0.95
+    ck.hasEmber = (c % 2 == 1)
+  end
+
+  return slot
+end
+
+local function updateBasaltScars(dt60)
+  for i = 1, MAX_BASALT_SCARS do
+    local s = M.basaltScars[i]
+    if s.active then
+      s.life = s.life - dt60
+      if s.life <= 0 then
+        s.life = 0
+        s.active = false
+      end
+    end
+  end
+end
+
 function M.clearGroundCraters()
   for i = #M.groundCraters, 1, -1 do M.groundCraters[i] = nil end
   M.clearSandScars()
+  M.clearBasaltScars()
   M.clearRolandChargeEffects()
 end
 
@@ -444,6 +564,12 @@ function M.addGroundCrater(x, y, angle, radius, count, isEvolved, damage)
   isEvolved = not not isEvolved
   damage = damage or 45
 
+  local envMod = package.loaded["src.render.environment"]
+  local isMonolithArena = envMod and envMod.getTheme and (envMod.getTheme() == "MONOLITH")
+  if isMonolithArena then
+    M.addBasaltScar(x, y, radius * 1.06, isEvolved, angle * 17 + (x or 0) * 0.13 + (y or 0) * 0.07)
+  end
+
   for i = #M.groundCraters, 1, -1 do
     local existing = M.groundCraters[i]
     local dx = existing.x - x
@@ -473,6 +599,7 @@ function M.addGroundCrater(x, y, angle, radius, count, isEvolved, damage)
     count = count,
     isEvolved = isEvolved,
     damage = damage,
+    isBasaltScar = isMonolithArena and (damage == 0),
     crackData = M.generateGroundCracks(angle, radius, count, isEvolved),
     life = craterLifetime,
     maxLife = craterLifetime,
@@ -489,6 +616,7 @@ function M.updateGroundCraters(dt60, onBurnTick)
   kaelUlt.updateKaelPhaseEffects(dt60)
   updateRolandChargeEffects(dt60)
   updateSandScars(dt60)
+  updateBasaltScars(dt60)
   if #M.groundCraters == 0 then return end
 
   for i = #M.groundCraters, 1, -1 do
@@ -664,22 +792,115 @@ function M.drawSandScars(viewLeft, viewRight, viewTop, viewBottom)
   end
 end
 
+function M.drawBasaltScars(viewLeft, viewRight, viewTop, viewBottom)
+  if not graphicsQuality.isGroundCracksEnabled() then return end
+  vg.setLineCap("round")
+  vg.setLineJoin("bevel")
+  for i = 1, MAX_BASALT_SCARS do
+    local s = M.basaltScars[i]
+    if s.active and s.life > 0 then
+      local maxBound = s.radius * 1.35 + 20
+      if not viewLeft or not (s.x + maxBound < viewLeft or s.x - maxBound > viewRight or s.y + maxBound < viewTop or s.y - maxBound > viewBottom) then
+        local rawF = (s.life >= BASALT_SCAR_FADE_FRAMES) and 1.0 or math_max(0, s.life / BASALT_SCAR_FADE_FRAMES)
+        local ageFrac = 1.0 - (s.life / math_max(1, s.maxLife or 600))
+        local coolEmber = math_max(0, 1.0 - ageFrac / 0.42)
+        local fadeA = rawF * rawF * (3 - 2 * rawF)
+        if fadeA > 0.01 then
+          local rx = s.radius * 1.02
+          local ry = rx * BASALT_SCAR_YSCALE
+          vg.push()
+          vg.translate(s.x, s.y)
+          vg.mulAlpha(fadeA)
+
+          vg.push()
+          vg.scale(1.0, BASALT_SCAR_YSCALE)
+          basaltScarGrad.r0, basaltScarGrad.r1 = 0, rx
+          vg.setFillGradient(basaltScarGrad)
+          vg.fillCircle(0, 0, rx, 18)
+          vg.setFillGradient(nil)
+          vg.pop()
+
+          if coolEmber > 0.04 then
+            vg.setFillColor(s.isPhase3 and "#d9341a" or "#7a1a12", 0.46 * coolEmber)
+            vg.fillEllipse(0, 0, rx * 0.44, ry * 0.44, 0, 14)
+            if coolEmber > 0.35 then
+              vg.setFillColor("#ff9436", 0.42 * ((coolEmber - 0.35) / 0.65))
+              vg.fillEllipse(0, 0, rx * 0.22, ry * 0.22, 0, 10)
+            end
+          end
+
+          vg.setStrokeColor("#0c0912", 0.42)
+          vg.setLineWidth(1.6)
+          vg.beginPath()
+          vg.moveTo(-rx * 0.72, -ry * 0.12)
+          for k = 1, 6 do
+            local a = math_pi * (1.06 + (k / 6) * 0.88)
+            vg.lineTo(math_cos(a) * rx * 0.74, math_sin(a) * ry * 0.76)
+          end
+          vg.stroke()
+
+          vg.setStrokeColor("#7d8999", 0.32)
+          vg.setLineWidth(1.25)
+          vg.beginPath()
+          vg.moveTo(rx * 0.70, ry * 0.12)
+          for k = 1, 6 do
+            local a = math_pi * (0.08 + (k / 6) * 0.84)
+            vg.lineTo(math_cos(a) * rx * 0.72, math_sin(a) * ry * 0.74)
+          end
+          vg.stroke()
+
+          local cracks = s.cracks
+          for c = 1, s.crackCount do
+            local ck = cracks[c]
+            vg.setStrokeColor("#7d8999", 0.22)
+            vg.setLineWidth(ck.lw * 0.72)
+            vg.beginPath()
+            vg.moveTo(ck.x0 + 0.8, ck.y0 + 1.0); vg.lineTo(ck.x1 + 0.8, ck.y1 + 1.0)
+            vg.lineTo(ck.x2 + 0.8, ck.y2 + 1.0); vg.lineTo(ck.x3 + 0.8, ck.y3 + 1.0)
+            vg.stroke()
+
+            vg.setStrokeColor("#0c0912", 0.68)
+            vg.setLineWidth(ck.lw * 0.92)
+            vg.beginPath()
+            vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1)
+            vg.lineTo(ck.x2, ck.y2); vg.lineTo(ck.x3, ck.y3)
+            vg.stroke()
+
+            if ck.hasEmber and coolEmber > 0.06 then
+              vg.setStrokeColor(coolEmber > 0.50 and "#ff9436" or "#7a1a12", 0.58 * coolEmber)
+              vg.setLineWidth(0.95)
+              vg.beginPath()
+              vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2)
+              vg.stroke()
+            end
+          end
+
+          vg.pop()
+        end
+      end
+    end
+  end
+end
+
 function M.drawGroundCraters(viewLeft, viewRight, viewTop, viewBottom)
   M.drawSandScars(viewLeft, viewRight, viewTop, viewBottom)
+  M.drawBasaltScars(viewLeft, viewRight, viewTop, viewBottom)
   drawRolandChargeGround(viewLeft, viewRight, viewTop, viewBottom)
   if not graphicsQuality.isGroundCracksEnabled() then return end
   for i = 1, #M.groundCraters do
     local c = M.groundCraters[i]
-    local reachLen = (c.crackData and c.crackData.reachLength) or c.radius or 60
-    local maxBound = math_max(c.radius, reachLen) + 40
-    if not viewLeft or not (c.x + maxBound < viewLeft or c.x - maxBound > viewRight or c.y + maxBound < viewTop or c.y - maxBound > viewBottom) then
-      local progress = 1 - (c.life / c.maxLife)
-      local fadeThreshold = 0.55
-      local alpha = (progress < fadeThreshold) and 1.0 or math_max(0, (1 - progress) / (1 - fadeThreshold))
-      vg.push()
-      vg.translate(c.x, c.y)
-      M.drawDetailedGroundCracks(c.crackData, progress, alpha, 1.0)
-      vg.pop()
+    if not c.isBasaltScar then
+      local reachLen = (c.crackData and c.crackData.reachLength) or c.radius or 60
+      local maxBound = math_max(c.radius, reachLen) + 40
+      if not viewLeft or not (c.x + maxBound < viewLeft or c.x - maxBound > viewRight or c.y + maxBound < viewTop or c.y - maxBound > viewBottom) then
+        local progress = 1 - (c.life / c.maxLife)
+        local fadeThreshold = 0.55
+        local alpha = (progress < fadeThreshold) and 1.0 or math_max(0, (1 - progress) / (1 - fadeThreshold))
+        vg.push()
+        vg.translate(c.x, c.y)
+        M.drawDetailedGroundCracks(c.crackData, progress, alpha, 1.0)
+        vg.pop()
+      end
     end
   end
 end

@@ -1152,6 +1152,7 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
 
     elseif tp == "FISSURE_NODE" then
       local r = tel.radius or 30
+      local ry = r * 0.76
       local seed = (tel.nodeIndex or 1) * 1.73 + (tx * 0.031) + (ty * 0.017)
       local baseAng = sin(seed * 2.13) * PI
       local j1 = sin(seed * 5.71) * 9
@@ -1168,43 +1169,46 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
         local my1 = oy + (ty - oy) * 0.34 - j2 * 0.7
         local mx2 = ox + (tx - ox) * 0.68 - j2 * 0.7
         local my2 = oy + (ty - oy) * 0.68 + j1 * 0.7
-        vg.setStrokeColor(22 / 255, 8 / 255, 5 / 255, 0.76)
+        vg.setStrokeColor(16 / 255, 8 / 255, 12 / 255, 0.80)
         vg.setLineWidth(4.8)
         vg.beginPath()
         vg.moveTo(ox, oy); vg.lineTo(mx1, my1); vg.lineTo(mx2, my2); vg.lineTo(tx, ty)
         vg.stroke()
-        vg.setStrokeColor(p > 0.85 and "#fff4c2" or "#e67e22")
+        vg.setStrokeColor(p > 0.85 and "#fff4c2" or "#e86418")
         vg.setLineWidth(1.6 + p * 1.2)
         vg.stroke()
       end
 
-      -- Dark fractured ground bed inside damage radius
-      useRadGrad(tx, ty, 2, tx, ty, r * 1.05, FISSURE_BED_STOPS)
-      vg.fillCircle(tx, ty, r * 1.05, 22)
+      -- 2.5D elliptical dark fractured ground bed inside damage radius
+      useRadGrad(tx, ty, 2, tx, ty, r * 1.08, FISSURE_BED_STOPS)
+      vg.fillEllipse(tx, ty, r * 1.08, ry * 1.08, 0, 22)
       vg.setFillGradient(nil)
 
-      -- Advancing inner heat glow & clean damage perimeter
+      -- Advancing inner elliptical heat glow & beveled double perimeter
       vg.setFillColor(192 / 255, 57 / 255, 18 / 255, 0.14 + p * 0.28)
-      vg.fillCircle(tx, ty, max(2, r * p), 22)
-      vg.setStrokeColor(p > 0.85 and "#fff6cc" or "#e67e22")
-      vg.setLineWidth(p > 0.85 and 3.0 or 1.8)
-      vg.strokeCircle(tx, ty, r, 24)
+      vg.fillEllipse(tx, ty, max(2, r * p), max(2, ry * p), 0, 20)
+      vg.setStrokeColor("#0c0912", 0.70)
+      vg.setLineWidth(p > 0.85 and 4.4 or 3.2)
+      strokeCleanEllipse(tx, ty, r, ry, 24)
+      vg.setStrokeColor(p > 0.85 and "#fff6cc" or "#e87822")
+      vg.setLineWidth(p > 0.85 and 2.8 or 1.7)
+      strokeCleanEllipse(tx, ty, r, ry, 24)
 
-      -- 4 deterministic branching radial magma cracks heating red -> amber -> white-gold
+      -- 4 deterministic foreshortened branching radial magma cracks heating crimson -> amber -> gold
       local reach = r * (0.28 + 0.72 * p)
-      local crackHex = (p > 0.85) and "#fff4c2" or ((p > 0.45) and "#f39c12" or "#c0392b")
+      local crackHex = (p > 0.85) and "#fff4c2" or ((p > 0.45) and "#ff9a36" or "#c8381e")
       for b = 0, 3 do
         local a = baseAng + b * (PI * 0.5) + sin(seed + b * 2.4) * 0.28
         local bend = ((b % 2 == 0) and 1 or -1) * (0.18 + abs(sin(seed + b)) * 0.14)
         local p1x = tx + cos(a + bend) * (reach * 0.52)
-        local p1y = ty + sin(a + bend) * (reach * 0.52)
+        local p1y = ty + sin(a + bend) * (reach * 0.52) * 0.76
         local p2x = tx + cos(a) * reach
-        local p2y = ty + sin(a) * reach
+        local p2y = ty + sin(a) * reach * 0.76
         local forkA = a - bend * 1.9
         local fx = p1x + cos(forkA) * (reach * 0.38)
-        local fy = p1y + sin(forkA) * (reach * 0.38)
+        local fy = p1y + sin(forkA) * (reach * 0.38) * 0.76
 
-        vg.setStrokeColor("#160805")
+        vg.setStrokeColor("#0c0912", 0.90)
         vg.setLineWidth(3.8)
         vg.beginPath()
         vg.moveTo(tx, ty); vg.lineTo(p1x, p1y); vg.lineTo(p2x, p2y)
@@ -1220,9 +1224,9 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       if p > 0.30 then
         local cR = 2.6 + (p - 0.30) * 5.2
         vg.setFillColor(243 / 255, 130 / 255, 32 / 255, 0.55)
-        vg.fillCircle(tx, ty, cR * 1.45, 12)
+        vg.fillEllipse(tx, ty, cR * 1.45, cR * 1.10, 0, 12)
         vg.setFillColor(p > 0.85 and "#ffffff" or "#fff2bd")
-        vg.fillCircle(tx, ty, cR * 0.72, 10)
+        vg.fillEllipse(tx, ty, cR * 0.72, cR * 0.56, 0, 10)
       end
       vg.pop()
 

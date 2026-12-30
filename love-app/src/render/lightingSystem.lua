@@ -975,6 +975,26 @@ local function collectLights(world, player, cam, fc)
           end
         end
       end
+      local orbitals = boss.orbitals
+      if orbitals and #orbitals > 0 then
+        local oLights = 0
+        local isP3 = not not boss.isPhase3
+        for oi = 1, #orbitals do
+          if oLights >= 4 or count >= budget then break end
+          local o = orbitals[oi]
+          if o and o.active and not o.dead and (o.hp or 0) > 0 and o.x and o.y then
+            local cg = o.chargeGlow or 0
+            local boost = (cg > 0.15) and 1.35 or 1.0
+            local oRad = (cg > 0.15) and 90 or 70
+            if isP3 then
+              pushLight(o.x, o.y, oRad, 1.0, 0.30, 0.20, 0.32 * boost)
+            else
+              pushLight(o.x, o.y, oRad, 1.0, 0.58, 0.20, 0.26 * boost)
+            end
+            oLights = oLights + 1
+          end
+        end
+      end
       local vents = boss.thermalVents
       if vents and #vents > 0 then
         local vLights = 0
