@@ -35,7 +35,7 @@ local function clamp01(v)
   return v
 end
 
-M.DEATH_DURATION = 360
+M.DEATH_DURATION = 420
 M.DEATH_ACT1_END = 79
 M.DEATH_ACT2_END = 180
 M.DEATH_ACT3_END = 281
@@ -51,6 +51,7 @@ M.DEATH_AUDIO = {
   thud2 = { pitch = 0.68 },
   slam = { pitch = 0.74 },
   bell = { pitch = 0.82 },
+  shut = { pitch = 0.62 },
 }
 
 M.CONFIG = {
@@ -2067,7 +2068,7 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
       emitIntroLightFlash(ex, ey + 18, 170, 0.96, 0.68, 0.30, 0.48, 24)
     end
   else
-    -- Ato 4 (281..360f): Selo mineral frio no basalto
+    -- Ato 4 (281..420f): Submersão completa no solo (+1.0s) e fechamento total da fenda
     e.deathAct = 4
     if elapsed >= 286 and not e.deathBeatSeal then
       e.deathBeatSeal = true
@@ -2075,6 +2076,15 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
       if cam and cam.triggerShake then cam.triggerShake(7) end
       if hasParticles then
         combat.addHitParticles(world, ex, ey + 50, "#b0bcc8", 12)
+      end
+    end
+    if elapsed >= 384 and not e.deathBeatFinalShut then
+      e.deathBeatFinalShut = true
+      if hasAudio then audioMod.play("altar_stone_thud", 0.80, M.DEATH_AUDIO.shut) end
+      if cam and cam.triggerShake then cam.triggerShake(6.5) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey + 56, "#ced8e2", 10)
+        combat.addHitParticles(world, ex, ey + 56, "#475464", 8)
       end
     end
     e.deathFxAcc = (e.deathFxAcc or 0) + dt60
@@ -2125,6 +2135,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.deathBeatReliquarySlam = false
     e.deathBeatLastPulse = false
     e.deathBeatSeal = false
+    e.deathBeatFinalShut = false
     e.isTargetable = false
     e.isVulnerable = false
     e.damageMitigation = 0
@@ -3792,7 +3803,8 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   assert(hasZeroDmgSw == true, "Boss 2 Act 3 slam must emit decorative zero-damage shockwave")
   for _ = 1, 95 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
   assert(db.deathAct == 4 and db.deathBeatSeal == true and db.dead == false, "Boss 2 Act 4 must trigger mineral seal")
-  for _ = 1, 70 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  for _ = 1, 130 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(db.deathBeatFinalShut == true, "Boss 2 Act 4 must trigger final fissure shut beat")
   assert(db.dead == true and db.actionState == "DEAD" and #dw.enemies == 0 and dw.bossesDefeatedThisRun[2] == true,
     "Boss 2 must complete DEATH_COLLAPSE cleanly and record defeat")
   assert((sfxCounts["retaliation_clang"] or 0) >= 1 and (sfxCounts["monolith_chain_snap"] or 0) >= 1
@@ -3862,9 +3874,9 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   cam.cinematic.panX, cam.cinematic.panY, cam.cinematic.bossZoom = snap.panX, snap.panY, snap.bossZoom
   environment.clearBloodSplats()
   local lsMod = package.loaded["src.render.lightingSystem"] or require("src.render.lightingSystem")
-  local _, _, _, _, _, _, lInt1 = lsMod.getBoss2DeathLightParams({ x = 0, y = 0, deathProgress = 0.14, deathMaxTimer = 360 })
-  local _, _, _, _, _, _, lIntSlam = lsMod.getBoss2DeathLightParams({ x = 0, y = 0, deathProgress = 0.55, deathMaxTimer = 360 })
-  local _, _, _, _, _, _, lIntEnd = lsMod.getBoss2DeathLightParams({ x = 0, y = 0, deathProgress = 1.0, deathMaxTimer = 360 })
+  local _, _, _, _, _, _, lInt1 = lsMod.getBoss2DeathLightParams({ x = 0, y = 0, deathProgress = 50 / 420, deathMaxTimer = 420 })
+  local _, _, _, _, _, _, lIntSlam = lsMod.getBoss2DeathLightParams({ x = 0, y = 0, deathProgress = 198 / 420, deathMaxTimer = 420 })
+  local _, _, _, _, _, _, lIntEnd = lsMod.getBoss2DeathLightParams({ x = 0, y = 0, deathProgress = 1.0, deathMaxTimer = 420 })
   assert(lInt1 > 0.65 and lIntSlam > 0.70 and lIntEnd == 0,
     "Boss 2 death light must peak in Act 1/slam and fade to 0 at p=1.0")
   assert(require("src.render.bosses.abyssalMonolithDeath").runZeroGcTest() == true, "Boss 2 death Zero-GC failed")

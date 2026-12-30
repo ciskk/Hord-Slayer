@@ -392,32 +392,34 @@ function M.getBoss1DeathLightParams(boss)
   return bx, by, rad, r, g, b, intensity
 end
 
--- Zero-GC dynamic light envelope synchronized to Boss 2's 360f 4-act DEATH_COLLAPSE
+-- Zero-GC dynamic light envelope synchronized to Boss 2's 420f 4-act DEATH_COLLAPSE (+1s full burial)
 function M.getBoss2DeathLightParams(boss)
   local bx = (boss and boss.x) or 0
   local by = (boss and boss.y) or 0
-  local maxT = max(1, (boss and boss.deathMaxTimer) or 360)
-  local p = clamp01((boss and boss.deathProgress)
+  local maxT = max(1, (boss and boss.deathMaxTimer) or 420)
+  local pRaw = clamp01((boss and boss.deathProgress)
     or (1 - (((boss and boss.deathTimer) or 0) / maxT)))
+  local ef = pRaw * maxT
+  local p = min(0.7805, ef / 360)
 
   local rad, r, g, b, intensity
-  if p < 0.22 then
+  if ef < 79 then
     local u = p / 0.22
     rad = lerp(260, 340, u)
     r = 1.00
     g = lerp(0.76, 0.56, u)
     b = lerp(0.36, 0.24, u)
     intensity = lerp(0.72, 0.94, u) * (0.82 + 0.18 * sin(p * 110))
-  elseif p < 0.50 then
+  elseif ef < 180 then
     local u = smoothstep((p - 0.22) / 0.28)
     rad = lerp(310, 215, u)
     r = lerp(1.00, 0.72, u)
     g = lerp(0.62, 0.60, u)
     b = lerp(0.26, 0.50, u)
     intensity = lerp(0.62, 0.28, u)
-  elseif p < 0.78 then
+  elseif ef < 281 then
     local u = smoothstep((p - 0.50) / 0.28)
-    -- Brief slam flare at p=0.55 + solitary bell-toll pulse at p=0.661
+    -- Brief slam flare at ef=198f + solitary bell-toll pulse at ef=238f
     local slamFlare = max(0, 1 - math.abs(p - 0.55) / 0.065) * 0.56
     local bellPulse = max(0, 1 - math.abs(p - 0.661) / 0.055) * 0.26
     rad = lerp(260, 185, u)
@@ -426,7 +428,7 @@ function M.getBoss2DeathLightParams(boss)
     b = lerp(0.34, 0.86, u)
     intensity = min(1.0, lerp(0.32, 0.22, u) + slamFlare + bellPulse)
   else
-    local u = smoothstep((p - 0.78) / 0.22)
+    local u = smoothstep(clamp01((ef - 281) / max(1, maxT - 281)))
     rad = lerp(185, 120, u)
     r, g, b = 0.68, 0.76, 0.86
     intensity = lerp(0.22, 0.0, u)

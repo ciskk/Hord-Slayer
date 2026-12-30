@@ -93,6 +93,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_death_act2",
   "v1_boss2_death_act3",
   "v1_boss2_death_act3_pulse",
+  "v1_boss2_death_act4_burial",
   "v1_boss2_death_act4",
   "v1_boss2_death_relic",
   "v1_boss1_intro_seal",
@@ -598,35 +599,38 @@ local BOSS2_INTRO_SCENES = {
 }
 
 local BOSS2_DEATH_SCENES = {
-  v1_boss2_death_act1       = { progress = 0.085, startPhase = 3 },
-  v1_boss2_death_act1_crack = { progress = 0.165, startPhase = 2 },
-  v1_boss2_death_act2       = { progress = 0.460, startPhase = 1 },
-  v1_boss2_death_act3       = { progress = 0.575, startPhase = 3 },
-  v1_boss2_death_act3_pulse = { progress = 0.665, startPhase = 2 },
-  v1_boss2_death_act4       = { progress = 0.900, startPhase = 1 },
+  v1_boss2_death_act1        = { progress =  31 / 420, startPhase = 3 },
+  v1_boss2_death_act1_crack  = { progress =  59 / 420, startPhase = 2 },
+  v1_boss2_death_act2        = { progress = 166 / 420, startPhase = 1 },
+  v1_boss2_death_act3        = { progress = 207 / 420, startPhase = 3 },
+  v1_boss2_death_act3_pulse  = { progress = 239 / 420, startPhase = 2 },
+  v1_boss2_death_act4_burial = { progress = 324 / 420, startPhase = 2 },
+  v1_boss2_death_act4        = { progress = 408 / 420, startPhase = 1 },
 }
 
 local function applyBoss2DeathQaState(b, cfg, p)
   b.x = p.x + 120; b.y = p.y - 16; b.facing = -1
   b.hp = 0
   b.actionState = "DEATH_COLLAPSE"
-  b.deathMaxTimer = 360
-  b.deathTimer = 360 * (1 - cfg.progress)
+  b.deathMaxTimer = 420
+  b.deathTimer = 420 * (1 - cfg.progress)
   b.deathProgress = cfg.progress
   b.defeatProgress = cfg.progress
   b.deathStartPhase = cfg.startPhase or 3
   b.deathSeed = 2026
   b.deathPoolsLaid = true
   b.deathSkipping = false
-  b.deathBeatChainSnap = (cfg.progress >= (22 / 360))
-  b.deathBeatEyeCrack = (cfg.progress >= (52 / 360))
-  b.deathBeatHandsDrop = (cfg.progress >= (92 / 360))
-  b.deathBeatWingsT1 = (cfg.progress >= (116 / 360))
-  b.deathBeatWingsT2 = (cfg.progress >= (138 / 360))
-  b.deathBeatWingsT3 = (cfg.progress >= (160 / 360))
-  b.deathBeatReliquarySlam = (cfg.progress >= (198 / 360))
-  b.deathBeatLastPulse = (cfg.progress >= (238 / 360))
-  b.deathBeatSeal = (cfg.progress >= (286 / 360))
+  local ef = cfg.progress * 420
+  b.deathBeatChainSnap = (ef >= 22)
+  b.deathBeatEyeCrack = (ef >= 52)
+  b.deathBeatHandsDrop = (ef >= 92)
+  b.deathBeatWingsT1 = (ef >= 116)
+  b.deathBeatWingsT2 = (ef >= 138)
+  b.deathBeatWingsT3 = (ef >= 160)
+  b.deathBeatReliquarySlam = (ef >= 198)
+  b.deathBeatLastPulse = (ef >= 238)
+  b.deathBeatSeal = (ef >= 286)
+  b.deathBeatFinalShut = (ef >= 384)
   b.isTargetable = false
   b.isVulnerable = false
   b.titleTimer = 0

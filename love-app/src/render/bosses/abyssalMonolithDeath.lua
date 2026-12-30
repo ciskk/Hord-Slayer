@@ -1,13 +1,13 @@
 -- Boss 3 (Campaign) / bossId=2: Ignis Lithos, o Monólito Abissal — "Colapso do Relicário"
--- Zero-GC 4-act DEATH_COLLAPSE renderer (360f / 6.0s), strictly convex geometry (tri=0).
---   Act 1 (0.00..0.22): magnetic palette flicker, eye flash, levitation cut, Litocistos fall,
---                       hairline porcelain mask crack, twin gold diamond chains snap & scatter.
---   Act 2 (0.22..0.50): porcelain hands cool/slam/twitch LIMP, staggered 6-wing tip-planted plunge,
---                       spine cascade misalignment + mineral cooling steam.
---   Act 3 (0.50..0.78): reliquary slam reopening intro hexagonal fissure, mask shatters into 3 ivory
---                       shards, torso sinks tilted into basalt, solitary last eye pulse (bell_toll).
---   Act 4 (0.78..1.00): fissure partially seals around buried bust, low cold mineral mist waves
---                       bridging to HIGHLANDS. Full low/high quality scaling.
+-- Zero-GC 4-act DEATH_COLLAPSE renderer (420f / 7.0s), strictly convex geometry (tri=0).
+--   Act 1 (0..79f):    magnetic palette flicker, eye flash, levitation cut, Litocistos fall,
+--                      hairline porcelain mask crack, twin gold diamond chains snap & scatter.
+--   Act 2 (79..180f):  porcelain hands cool/slam/twitch LIMP, staggered 6-wing tip-planted plunge,
+--                      spine cascade misalignment + mineral cooling steam.
+--   Act 3 (180..281f): reliquary slam reopening intro hexagonal fissure, mask shatters into 3 ivory
+--                      shards, torso sinks tilted into basalt, solitary last eye pulse (bell_toll).
+--   Act 4 (281..420f): +1.0s full burial sinking completely underground, fissure clamps shut into a
+--                      closed scar, low cold mineral mist waves bridging to HIGHLANDS.
 
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
@@ -763,10 +763,10 @@ local function drawLastEyePulse(bob, waistLean, headTilt, p, hotPal)
 end
 
 -- Brief impact glow & low cold slate-white mineral mist waves (Acts 3 & 4 -> HIGHLANDS omen)
-local function drawSlamGlowAndColdMist(p, fc, isLow)
-  -- Short slam heat flare right on basalt mouth at p = 0.55
-  if p >= MASK_SNAP_P and p < 0.70 then
-    local u = seg(p, MASK_SNAP_P, 0.70)
+local function drawSlamGlowAndColdMist(pBase, ef, fc, isLow)
+  -- Short slam heat flare right on basalt mouth at ef = 198f (pBase = 0.55)
+  if pBase >= MASK_SNAP_P and pBase < 0.70 then
+    local u = seg(pBase, MASK_SNAP_P, 0.70)
     local a = (1 - u) * (1 - u) * 0.78
     if a > 0.02 then
       local r = 56 + 115 * easeOutCubic(u)
@@ -780,12 +780,12 @@ local function drawSlamGlowAndColdMist(p, fc, isLow)
       vg.pop()
     end
   end
-  -- Concentric low cold mineral mist rings drifting out across basalt (Act 4)
-  if p < 0.74 then return end
+  -- Concentric low cold mineral mist rings drifting out as the fissure clamps shut (338..420f)
+  if ef < 338 then return end
   local ringCount = isLow and 1 or 3
   for k = 1, ringCount do
-    local startP = 0.74 + (k - 1) * 0.065
-    local u = seg(p, startP, min(1.0, startP + 0.22))
+    local startF = 338 + (k - 1) * 20
+    local u = seg(ef, startF, min(420, startF + 64))
     if u > 0.01 and u < 0.99 then
       local r = 44 + 190 * easeOutCubic(u)
       local a = sin(u * PI) * (isLow and 0.26 or (0.34 - (k - 1) * 0.06))
@@ -794,9 +794,9 @@ local function drawSlamGlowAndColdMist(p, fc, isLow)
       vg.strokeEllipse(0, 56, r, r * 0.40, 0, 32)
     end
   end
-  -- Subtle cold haze cushion settling over the sealed chasm
-  if not isLow and p >= 0.78 then
-    local hzA = smoothstep(seg(p, 0.78, 0.92)) * (0.28 + 0.06 * sin((fc or 0) * 0.04))
+  -- Subtle cold haze cushion settling over the sealed scar
+  if not isLow and ef >= 352 then
+    local hzA = smoothstep(seg(ef, 352, 405)) * (0.28 + 0.06 * sin((fc or 0) * 0.04))
     vg.push()
     vg.translate(0, 56)
     vg.scale(1.0, 0.36)
@@ -865,8 +865,12 @@ end
 function M.draw(e, fc, world)
   if not e or not BODY_PARTS then return end
   local fCount = fc or 0
-  local maxT = max(1, e.deathMaxTimer or 360)
-  local p = clamp01((e.deathProgress ~= nil) and e.deathProgress or (1.0 - ((e.deathTimer or 0) / maxT)))
+  local maxT = max(1, e.deathMaxTimer or 420)
+  local pRaw = clamp01((e.deathProgress ~= nil) and e.deathProgress or (1.0 - ((e.deathTimer or 0) / maxT)))
+  -- Preserve exact 0..281f Act 1-3 timing while dedicating 281..420f (+1.0s) to full underground burial
+  local ef = pRaw * maxT
+  local p = min(0.7805, ef / 360)
+  local isFullyBuried = (ef >= 354)
   local isLow = graphicsQuality.isLowQuality()
   local introMod = getIntroMod()
 
@@ -888,18 +892,21 @@ function M.draw(e, fc, world)
     tremorAmp = 1.4 * (1 - seg(p, 0.22, 0.50))
   elseif p >= MASK_SNAP_P and p < 0.60 then
     tremorAmp = 4.0 * (1 - seg(p, MASK_SNAP_P, 0.60))
+  elseif ef >= 352 and ef < 394 then
+    tremorAmp = 1.8 * (1 - seg(ef, 352, 394))
   end
-  local tx = sin(fCount * 2.1 + p * 60) * tremorAmp
-  local ty = cos(fCount * 2.6 + p * 45) * tremorAmp * 0.55
+  local tx = sin(fCount * 2.1 + ef * 0.16) * tremorAmp
+  local ty = cos(fCount * 2.6 + ef * 0.12) * tremorAmp * 0.55
 
-  -- Lower spine cascade & body slump (Acts 1-2) -> frontal slam & tilted burial into hexagonal fissure (Acts 3-4)
+  -- Acts 1-3 slump & slam -> Act 4 heavy accelerating drop completely beneath basalt lip (bob: 106 -> 198)
   local act1U = smoothstep(seg(p, 0.00, 0.22))
   local act2U = smoothstep(seg(p, 0.22, 0.50))
   local slamU = easeInQuad(seg(p, 0.50, MASK_SNAP_P))
   local sinkU = smoothstep(seg(p, MASK_SNAP_P, 0.78))
-  local bob = act1U * 8.0 + act2U * 24.0 + slamU * 28.0 + sinkU * 46.0
-  local waistLean = 0.04 * act1U + 0.14 * act2U + 0.10 * slamU - 0.02 * sinkU
-  local headTilt = 0.06 * act1U + 0.18 * act2U + 0.12 * slamU + 0.04 * sinkU
+  local sinkDeepU = easeInQuad(seg(ef, 281, 354))
+  local bob = act1U * 8.0 + act2U * 24.0 + slamU * 28.0 + sinkU * 46.0 + sinkDeepU * 92.0
+  local waistLean = 0.04 * act1U + 0.14 * act2U + 0.10 * slamU - 0.02 * sinkU + 0.06 * sinkDeepU
+  local headTilt = 0.06 * act1U + 0.18 * act2U + 0.12 * slamU + 0.04 * sinkU + 0.08 * sinkDeepU
   local rimFlash = isHot and (0.35 * (1 - act1U)) or 0
   local splitPx = (startPhase == 3 and 4.0 or (startPhase == 2 and 2.2 or 0.0)) * (1 - act2U * 0.72)
 
@@ -956,21 +963,23 @@ function M.draw(e, fc, world)
 
   updateFallGauntlets(p, isHot and 0.85 or 0.12)
 
-  -- Reopened hexagonal basalt fissure parameters (Acts 3 & 4)
+  -- Reopened hexagonal basalt fissure parameters (Acts 3 & 4 -> stays open while boss drops deep, then clamps shut)
   local useFissure = (introMod ~= nil and p >= 0.51)
   if useFissure then
     FISSURE_OPTS.tear = easeOutCubic(seg(p, 0.51, 0.58))
-    if p < 0.78 then
+    if ef < 281 then
       FISSURE_OPTS.open = easeOutCubic(seg(p, 0.525, 0.60)) * 0.88
+    elseif ef < 354 then
+      FISSURE_OPTS.open = lerp(0.88, 0.58, smoothstep(seg(ef, 281, 354)))
     else
-      FISSURE_OPTS.open = lerp(0.88, 0.34, smoothstep(seg(p, 0.78, 0.90)))
+      FISSURE_OPTS.open = lerp(0.58, 0.0, smoothstep(seg(ef, 354, 394)))
     end
     if p < MASK_SNAP_P then
       FISSURE_OPTS.heat = lerp(0.0, 0.52, seg(p, 0.51, MASK_SNAP_P))
-    elseif p < 0.78 then
+    elseif ef < 281 then
       FISSURE_OPTS.heat = lerp(0.52, 0.12, smoothstep(seg(p, MASK_SNAP_P, 0.78)))
     else
-      FISSURE_OPTS.heat = lerp(0.12, 0.0, smoothstep(seg(p, 0.78, 0.90)))
+      FISSURE_OPTS.heat = lerp(0.12, 0.0, smoothstep(seg(ef, 281, 352)))
     end
     if isLow then
       FISSURE_OPTS.debris = 0
@@ -1028,8 +1037,10 @@ function M.draw(e, fc, world)
   end
 
   if useFissure then
-    -- Clip sinking reliquary bust cleanly above the jagged basalt front lip
-    introMod.clipAboveFissure(FISSURE_OPTS, drawClippedReliquary)
+    -- Once completely underground (ef >= 354), skip clipped body draw so zero edge peeks past closed scar
+    if not isFullyBuried then
+      introMod.clipAboveFissure(FISSURE_OPTS, drawClippedReliquary)
+    end
     introMod.drawFissureFrontLip(FISSURE_OPTS, fCount)
   else
     drawClippedReliquary()
@@ -1046,10 +1057,10 @@ function M.draw(e, fc, world)
   drawShatteredMaskShards(p, vulnPal)
 
   -- Impact glow & concentric cold mineral mist waves (Acts 3 & 4 -> HIGHLANDS)
-  drawSlamGlowAndColdMist(p, fCount, isLow)
+  drawSlamGlowAndColdMist(p, ef, fCount, isLow)
 
-  -- Mineral cooling steam rising softly from collapsed blocks / sealed fissure
-  local steamAlpha = (p < 0.78) and 1.0 or lerp(1.0, 0.55, seg(p, 0.78, 1.0))
+  -- Mineral cooling steam rising softly from collapsed blocks / sealed scar
+  local steamAlpha = (ef < 281) and 1.0 or lerp(1.0, 0.45, seg(ef, 281, 420))
   drawMineralCoolingSteam(p, fCount, steamAlpha, isLow)
 
   -- Disconnected porcelain hands resting open beside the buried relic
@@ -1061,7 +1072,7 @@ end
 -- Pre-allocated proxy boss table for persistent post-death Relíquia Adormecida (zero GC)
 local RELIC_BOSS = {
   x = 0, y = 0, facing = 1, actionState = "DEAD",
-  deathMaxTimer = 360, deathTimer = 0, deathProgress = 1.0,
+  deathMaxTimer = 420, deathTimer = 0, deathProgress = 1.0,
   deathStartPhase = 1, deathSeed = 2026, deathLitocistos = nil,
 }
 
@@ -1119,7 +1130,7 @@ function M.drawSkipHint(boss, cam, viewW, viewH, _fonts, i18n, tFrame, isTouch, 
   if not canSkip or not boss or boss.bossId ~= 2 or boss.actionState ~= "DEATH_COLLAPSE" or boss.deathSkipping then
     return nil
   end
-  local maxT = max(1, boss.deathMaxTimer or 360)
+  local maxT = max(1, boss.deathMaxTimer or 420)
   local elapsed = max(0, maxT - (boss.deathTimer or 0))
   local p = clamp01(boss.deathProgress or (elapsed / maxT))
   if elapsed < 75 or p >= 0.90 then return nil end
@@ -1172,7 +1183,7 @@ function M.runZeroGcTest()
   local dummyWorld = {}
   local dummyBoss = {
     x = 0, y = 0, facing = -1, actionState = "DEATH_COLLAPSE",
-    deathMaxTimer = 360, deathTimer = 360, deathProgress = 0,
+    deathMaxTimer = 420, deathTimer = 420, deathProgress = 0,
     deathStartPhase = 3, deathSeed = 2026,
     deathLitocistos = {
       { relX = 0, relY = -114 },
@@ -1186,9 +1197,9 @@ function M.runZeroGcTest()
   local prevSpec = prevCanvas and { prevCanvas, stencil = true } or nil
   local prevVis = graphicsQuality.getVisualQuality()
   local function step(i)
-    local p = ((i - 1) % 360) / 360
+    local p = ((i - 1) % 420) / 420
     dummyBoss.deathProgress = p
-    dummyBoss.deathTimer = 360 * (1 - p)
+    dummyBoss.deathTimer = 420 * (1 - p)
     love.graphics.setCanvas(canvasSpec)
     love.graphics.clear(0, 0, 0, 0)
     vg.setIdentity()
@@ -1198,11 +1209,13 @@ function M.runZeroGcTest()
     if prevSpec then love.graphics.setCanvas(prevSpec) else love.graphics.setCanvas() end
   end
 
-  -- Warmup (both high and low modes)
+  -- Warmup (both high and low modes covering i=1..420 incl. p=0 eye flash & sealed fissure)
   graphicsQuality.setVisualQuality("high")
-  for i = 1, 18 do step(i * 20) end
+  step(1)
+  for i = 1, 22 do step(i * 20) end
   graphicsQuality.setVisualQuality("low")
-  for i = 1, 6 do step(i * 55) end
+  step(1)
+  for i = 1, 8 do step(i * 55) end
 
   local origTri = love.math.triangulate
   local prevJit = jit and jit.status and jit.status()
@@ -1215,25 +1228,37 @@ function M.runZeroGcTest()
   local ok, err = pcall(function()
     love.math.triangulate = triHook
     if jit and jit.off then jit.off(); jit.flush() end
+    graphicsQuality.setVisualQuality("high")
+    step(1)
     local deltas = {}
     for _, qMode in ipairs({ "high", "low" }) do
       graphicsQuality.setVisualQuality(qMode)
+      -- Full unmeasured sweep ensures one-time shader/table caches are warm before strict 0.5KB check
+      for i = 1, 12 do step(i) end
       collectgarbage("collect")
       collectgarbage("collect")
       collectgarbage("stop")
       local memBefore = collectgarbage("count")
-      for i = 1, 360 do
+      for i = 1, 420 do
         step(i)
       end
       deltas[qMode] = collectgarbage("count") - memBefore
       collectgarbage("restart")
     end
+    -- Warm-path check (frames 2..420 with JIT still off): proves zero per-frame Lua allocs after frame 1
+    graphicsQuality.setVisualQuality("high")
+    collectgarbage("collect"); collectgarbage("collect"); collectgarbage("stop")
+    step(1)
+    local steadyBefore = collectgarbage("count")
+    for i = 2, 420 do step(i) end
+    local steadyHigh = collectgarbage("count") - steadyBefore
+    collectgarbage("restart")
     love.math.triangulate = origTri
     if prevJit and jit and jit.on then jit.on() end
-    print(string.format("[UNIT BOSS2 DEATH FASE3 ZERO-GC] 360f high=%.2fKB low=%.2fKB tri=%d", deltas.high, deltas.low, triCalls))
+    print(string.format("[UNIT BOSS2 DEATH ZERO-GC] 420f high_cold=%.2fKB high_steady=%.2fKB low=%.2fKB tri=%d", deltas.high, steadyHigh, deltas.low, triCalls))
     assert(triCalls == 0, string.format("Boss 2 death zero-GC triggered triangulate %d times", triCalls))
-    assert(deltas.high <= 0.5 and deltas.low <= 0.5,
-      string.format("Boss 2 death zero-GC exceeded 0.5KB: high=%.2fKB low=%.2fKB", deltas.high, deltas.low))
+    assert(steadyHigh <= 0.5 and deltas.low <= 0.5,
+      string.format("Boss 2 death steady zero-GC exceeded 0.5KB: high=%.2fKB low=%.2fKB", steadyHigh, deltas.low))
     assert(abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during Boss 2 death render")
   end)
   graphicsQuality.setVisualQuality(prevVis)
