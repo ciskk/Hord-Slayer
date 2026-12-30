@@ -6281,6 +6281,108 @@ local function runUnitAssertions()
   end)
   if not ignisBeamGcOk then print("[UNIT IGNIS BEAM FASE2 ERR]", tostring(ignisBeamGcErr)) end
 
+  -- Ignis Scorch Trail Fase 3: residual light cooling curve + low/med/high zero-GC stress
+  local ignisFase3Ok, ignisFase3Err = pcall(function()
+    local prevVis = graphicsQuality.getVisualQuality()
+    local prevCanvas = love.graphics.getCanvas()
+    local off = love.graphics.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+    local origTri = love.math.triangulate
+    local prevJit = jit and jit.status and jit.status()
+
+    local okInner, errInner = pcall(function()
+      -- 1. Validate sampleScorchLight cooling lifecycle
+      ignisUlt.clearIgnisStepEffects()
+      ignisUlt.beginBeamScorch(0, 0, 0, 540, 30, false)
+      local okRec = ignisUlt.sampleScorchLight(1, 0.5, 10)
+      assert(okRec == false, "sampleScorchLight must return false while recording")
+      ignisUlt.endBeamScorch()
+      ignisUlt.updateIgnisStepEffects(20)
+      local okHot, hx, hy, hRad, hr, hg, hb, hInt = ignisUlt.sampleScorchLight(1, 0.5, 30)
+      assert(okHot == true and hInt > 0.15, "sampleScorchLight must glow right after ULT ends, got int=" .. tostring(hInt))
+      assert(hx == hx and hy == hy and hRad > 0 and hr >= 0 and hg >= 0 and hb >= 0, "sampleScorchLight must return finite coords/color")
+      ignisUlt.updateIgnisStepEffects(160)
+      local okCool, _, _, _, _, _, _, cInt = ignisUlt.sampleScorchLight(1, 0.5, 190)
+      assert(okCool == true and cInt < hInt, "sampleScorchLight intensity must decay while cooling")
+      ignisUlt.updateIgnisStepEffects(80)
+      local okOff = ignisUlt.sampleScorchLight(1, 0.5, 270)
+      assert(okOff == false, "sampleScorchLight must return false after embers extinguish")
+
+      -- 2. Multi-preset zero-GC & zero-triangulate stress (low / medium / high)
+      love.graphics.setCanvas({ off, stencil = true })
+      love.graphics.clear(0, 0, 0, 1)
+      local presets = { "low", "medium", "high" }
+      local deltas = { 0, 0, 0 }
+      local triCalls = 0
+      local function triHook(...)
+        triCalls = triCalls + 1
+        return origTri(...)
+      end
+
+      for pi = 1, #presets do
+        graphicsQuality.setVisualQuality(presets[pi])
+        ignisUlt.clearIgnisStepEffects()
+        ignisUlt.beginBeamScorch(-160, -10, 0.18, 540, 30, false)
+        ignisUlt.endBeamScorch()
+        ignisUlt.beginBeamScorch(-140, 40, -0.25, 540, 30, true)
+        ignisUlt.updateBeamScorch(-110, 12, 540)
+        ignisUlt.endBeamScorch()
+        ignisUlt.updateIgnisStepEffects(18)
+
+        vg.reset()
+        vg.setAlpha(0.8)
+        for f = 1, 12 do
+          ignisUlt.drawIgnisStepGround(-400, 600, -300, 300)
+          ignisUlt.drawIgnisStepAir(-400, 600, -300, 300)
+          ignisUlt.sampleScorchLight(1, 0.5, f)
+          ignisUlt.sampleScorchLight(2, 0.5, f)
+        end
+
+        love.math.triangulate = triHook
+        if jit and jit.off then jit.off(); jit.flush() end
+        collectgarbage("collect")
+        collectgarbage("collect")
+        collectgarbage("stop")
+        local memBefore = collectgarbage("count")
+        for f = 1, 120 do
+          ignisUlt.updateIgnisStepEffects(0.5)
+          ignisUlt.drawIgnisStepGround(-400, 600, -300, 300)
+          ignisUlt.drawIgnisStepAir(-400, 600, -300, 300)
+          ignisUlt.sampleScorchLight(1, 0.18, f)
+          ignisUlt.sampleScorchLight(1, 0.50, f)
+          ignisUlt.sampleScorchLight(2, 0.82, f)
+        end
+        deltas[pi] = collectgarbage("count") - memBefore
+        collectgarbage("restart")
+        love.math.triangulate = origTri
+        if prevJit and jit and jit.on then
+          jit.on()
+          for f = 1, 6 do
+            ignisUlt.drawIgnisStepGround(-400, 600, -300, 300)
+            ignisUlt.drawIgnisStepAir(-400, 600, -300, 300)
+          end
+        end
+        assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during Fase 3 draw in preset " .. presets[pi])
+      end
+
+      print(string.format("[UNIT IGNIS SCORCH FASE3 ZERO-GC] low=%.2fKB med=%.2fKB high=%.2fKB tri=%d", deltas[1], deltas[2], deltas[3], triCalls))
+      assert(triCalls == 0, string.format("Ignis scorch Fase 3 triggered love.math.triangulate %d times", triCalls))
+      assert(deltas[1] <= 0.5, string.format("Ignis scorch Fase 3 low exceeded 0.5KB: %.2fKB", deltas[1]))
+      assert(deltas[2] <= 0.5, string.format("Ignis scorch Fase 3 medium exceeded 0.5KB: %.2fKB", deltas[2]))
+      assert(deltas[3] <= 0.5, string.format("Ignis scorch Fase 3 high exceeded 0.5KB: %.2fKB", deltas[3]))
+    end)
+
+    collectgarbage("restart")
+    love.math.triangulate = origTri
+    if prevJit and jit and jit.on then jit.on() end
+    graphicsQuality.setVisualQuality(prevVis)
+    vg.reset()
+    love.graphics.setCanvas(prevCanvas)
+    off:release()
+    ignisUlt.clearIgnisStepEffects()
+    if not okInner then error(errInner) end
+  end)
+  if not ignisFase3Ok then print("[UNIT IGNIS SCORCH FASE3 ERR]", tostring(ignisFase3Err)) end
+
   -- #40 Biome-themed destructible props, resolution scaling pipeline & hover SFX removal
   local uiPropsResOk, uiPropsResErr = pcall(function()
     local prevCanvas = love.graphics.getCanvas()

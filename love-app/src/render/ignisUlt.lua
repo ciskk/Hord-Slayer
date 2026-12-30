@@ -1,5 +1,6 @@
 -- Ignis Passo Igneo (ULT): bounded, reusable world-space cosmetics. Times are 60 Hz frames.
 local vg = require("src.render.vg")
+local graphicsQuality = require("src.core.graphicsQuality")
 
 local math_sin = math.sin
 local math_cos = math.cos
@@ -189,6 +190,17 @@ local function drawBeamRibbonStrip(yOffTop, yOffBot, topR, topG, topB, topA, bot
   lg.setBlendMode(prevBlend, prevAlphaBlend)
 end
 
+local MAX_SCORCH_CRACKS = 14
+local MAX_SCORCH_SHARDS = 16
+local MAX_SCORCH_EMBERS = 18
+local MAX_RESIDUAL_FLAMES = 6
+local RESIDUAL_FLAME_FRAMES = 40
+
+local function pseudoRand(seed)
+  local x = math_sin(seed) * 10000
+  return x - math_floor(x)
+end
+
 local scorchTrails = {}
 for i = 1, MAX_SCORCH_TRAILS do
   local su, sv, sl = {}, {}, {}
@@ -204,6 +216,25 @@ for i = 1, MAX_SCORCH_TRAILS do
     evMax[k] = 0
     enTop[k] = 0
     enBot[k] = 0
+  end
+  local cracks = {}
+  for c = 1, MAX_SCORCH_CRACKS do
+    cracks[c] = {
+      x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0,
+      fx = 0, fy = 0, lw = 1.6, hasFork = false,
+      isPrimary = (c <= 8), uFrac = 0, phase = 0,
+    }
+  end
+  local shards = {}
+  for k = 1, MAX_SCORCH_SHARDS do
+    shards[k] = { x = 0, y = 0, rot = 0, sz = 4.0, uFrac = 0, isTop = (k % 2 == 1) }
+  end
+  local embers = {}
+  for k = 1, MAX_SCORCH_EMBERS do
+    embers[k] = {
+      uFrac = 0, vBias = 0, phase = 0, speed = 0.014,
+      drift = 1.0, sz = 1.8, isAsh = (k > 12),
+    }
   end
   scorchTrails[i] = {
     active = false,
@@ -244,6 +275,9 @@ for i = 1, MAX_SCORCH_TRAILS do
     envVMax = evMax,
     envNoiseTop = enTop,
     envNoiseBot = enBot,
+    cracks = cracks,
+    shards = shards,
+    embers = embers,
   }
 end
 
@@ -453,6 +487,110 @@ local function rebuildScorchEnvelope(s)
     enBot[i] = nBot
   end
 
+  -- Populate pre-allocated magma fissures & charred margin shards (only when dirty, zero post-ULT cost)
+  local ox, oy = s.originX, s.originY
+  local ca, sa = s.ca, s.sa
+  local spanU = math_max(20, maxU - minU)
+  local cracks = s.cracks
+  local shards = s.shards
+
+  -- Inline station interpolation helper (no closure alloc)
+  for c = 1, MAX_SCORCH_CRACKS do
+    local ck = cracks[c]
+    local isPrim = (c <= 8)
+    ck.isPrimary = isPrim
+    local uFrac
+    if isPrim then
+      uFrac = 0.06 + ((c - 1) / 7.5) * 0.80 + (pseudoRand(seed * 5.31 + c * 2.17) - 0.5) * 0.04
+    else
+      uFrac = 0.10 + ((c - 9) / 5.5) * 0.78 + (pseudoRand(seed * 7.43 + c * 1.79) - 0.5) * 0.03
+    end
+    uFrac = clampVal(uFrac, 0.04, 0.90)
+    ck.uFrac = uFrac
+    ck.phase = pseudoRand(seed * 9.17 + c * 3.61) * TAU
+
+    local uq = minU + spanU * uFrac
+    local pos = clampVal((uq - eu[1]) / math_max(1, eu[STATION_COUNT] - eu[1]), 0, 1) * (STATION_COUNT - 1)
+    local idx = math_floor(pos) + 1
+    if idx < 1 then idx = 1 elseif idx >= STATION_COUNT then idx = STATION_COUNT - 1 end
+    local ft = pos - (idx - 1)
+    local vMinQ = evMin[idx] + (evMin[idx + 1] - evMin[idx]) * ft
+    local vMaxQ = evMax[idx] + (evMax[idx + 1] - evMax[idx]) * ft
+    local nTopQ = enTop[idx] + (enTop[idx + 1] - enTop[idx]) * ft
+    local nBotQ = enBot[idx] + (enBot[idx + 1] - enBot[idx]) * ft
+
+    local u0, v0, u1, v1, u2, v2, uf, vf
+    if isPrim then
+      local vSpan = vMaxQ - vMinQ
+      local vPick = (vSpan > 1) and (vMinQ + vSpan * pseudoRand(seed * 3.91 + c * 4.73)) or vMinQ
+      v0 = vPick + (pseudoRand(seed * 11.13 + c * 1.97) - 0.5) * (hw * 0.44)
+      local len = 54 + pseudoRand(seed * 6.47 + c * 2.83) * 34
+      local zSign = (c % 2 == 0) and 1 or -1
+      u0 = uq
+      u1 = u0 + len * 0.46
+      v1 = v0 + zSign * (4.5 + pseudoRand(seed * 4.19 + c * 3.31) * 6.5)
+      u2 = u0 + len
+      v2 = v0 - zSign * (2.5 + pseudoRand(seed * 8.27 + c * 2.09) * 5.0)
+      local fLen = 18 + pseudoRand(seed * 13.03 + c * 1.53) * 14
+      uf = u1 + fLen * (0.58 + pseudoRand(seed * 5.09 + c * 1.13) * 0.30)
+      vf = v1 + zSign * fLen * 0.78
+      ck.hasFork = true
+      ck.lw = 1.45 + pseudoRand(seed * 2.71 + c * 5.13) * 0.55
+    else
+      local side = (c % 2 == 0) and 1 or -1
+      u0 = uq
+      v0 = (side < 0 and vMinQ or vMaxQ) + side * (hw * 0.04)
+      local outLen = hw * (0.78 + pseudoRand(seed * 6.89 + c * 2.41) * 0.28)
+      local slope = (pseudoRand(seed * 4.57 + c * 3.19) - 0.5) * 26
+      u1 = u0 + slope * 0.52
+      v1 = v0 + side * outLen * 0.52 + (side < 0 and nTopQ or nBotQ) * 0.35
+      u2 = u0 + slope + (pseudoRand(seed * 9.73 + c * 1.37) - 0.5) * 12
+      v2 = v0 + side * outLen + (side < 0 and nTopQ or nBotQ) * 0.60
+      uf = u1 + (side * 8) + (pseudoRand(seed * 12.11 + c * 2.27) - 0.5) * 12
+      vf = v1 + side * (outLen * 0.38)
+      ck.hasFork = (c % 2 == 1)
+      ck.lw = 1.10 + pseudoRand(seed * 3.37 + c * 4.41) * 0.36
+    end
+
+    ck.x0 = ox + ca * u0 - sa * v0
+    ck.y0 = oy + sa * u0 + ca * v0
+    ck.x1 = ox + ca * u1 - sa * v1
+    ck.y1 = oy + sa * u1 + ca * v1
+    ck.x2 = ox + ca * u2 - sa * v2
+    ck.y2 = oy + sa * u2 + ca * v2
+    ck.fx = ox + ca * uf - sa * vf
+    ck.fy = oy + sa * uf + ca * vf
+  end
+
+  for k = 1, MAX_SCORCH_SHARDS do
+    local sh = shards[k]
+    local uFrac = clampVal(0.05 + ((k - 0.5) / MAX_SCORCH_SHARDS) * 0.89, 0.04, 0.94)
+    local isTop = (k % 2 == 1)
+    sh.uFrac = uFrac
+    sh.isTop = isTop
+
+    local uq = minU + spanU * uFrac
+    local pos = clampVal((uq - eu[1]) / math_max(1, eu[STATION_COUNT] - eu[1]), 0, 1) * (STATION_COUNT - 1)
+    local idx = math_floor(pos) + 1
+    if idx < 1 then idx = 1 elseif idx >= STATION_COUNT then idx = STATION_COUNT - 1 end
+    local ft = pos - (idx - 1)
+    local vMinQ = evMin[idx] + (evMin[idx + 1] - evMin[idx]) * ft
+    local vMaxQ = evMax[idx] + (evMax[idx + 1] - evMax[idx]) * ft
+    local nTopQ = enTop[idx] + (enTop[idx + 1] - enTop[idx]) * ft
+    local nBotQ = enBot[idx] + (enBot[idx + 1] - enBot[idx]) * ft
+
+    local r1 = pseudoRand(seed * 14.37 + k * 3.13)
+    local r2 = pseudoRand(seed * 8.63 + k * 5.71)
+    local r3 = pseudoRand(seed * 11.89 + k * 2.57)
+    local vLocal = isTop
+      and (vMinQ - hw * (0.68 + r1 * 0.42) + nTopQ)
+      or  (vMaxQ + hw * (0.68 + r1 * 0.42) + nBotQ)
+    sh.x = ox + ca * uq - sa * vLocal
+    sh.y = oy + sa * uq + ca * vLocal
+    sh.rot = s.angle + (r2 - 0.5) * 1.4
+    sh.sz = 3.2 + r3 * 3.4
+  end
+
   updateScorchWorldBounds(s)
   s.envelopeDirty = false
 end
@@ -590,6 +728,21 @@ function M.beginBeamScorch(bx0, by0, angle, length, halfWidth, isEvolved)
   slot.seed = scorchStamp * 1.6180339 + slot.originX * 0.037 + slot.originY * 0.053
   slot.envelopeDirty = true
 
+  -- Pre-seed rising embers & volcanic ash flakes for this scorch trail (zero-GC)
+  local sd = slot.seed
+  local embers = slot.embers
+  for k = 1, MAX_SCORCH_EMBERS do
+    local em = embers[k]
+    local isAsh = (k > 12)
+    em.isAsh = isAsh
+    em.uFrac = 0.06 + pseudoRand(sd * 5.71 + k * 2.93) * 0.88
+    em.vBias = (pseudoRand(sd * 8.13 + k * 4.37) - 0.5) * 1.30
+    em.phase = pseudoRand(sd * 3.47 + k * 6.19)
+    em.speed = 0.011 + pseudoRand(sd * 11.29 + k * 1.81) * 0.011
+    em.drift = 0.70 + pseudoRand(sd * 6.07 + k * 3.53) * 0.80
+    em.sz = isAsh and (1.6 + pseudoRand(sd * 4.63 + k * 2.11) * 1.3) or (1.3 + pseudoRand(sd * 9.83 + k * 1.67) * 1.2)
+  end
+
   activeScorchSlot = slot
   rebuildScorchEnvelope(slot)
   return slot
@@ -694,6 +847,54 @@ end
 
 function M.getScorchTrail(index)
   return scorchTrails[index]
+end
+
+function M.getMaxScorchTrails()
+  return MAX_SCORCH_TRAILS
+end
+
+local function sampleScorchAnchorWorld(s, frac, vBias)
+  local eu = s.envU
+  local evMin = s.envVMin
+  local evMax = s.envVMax
+  local spanU = math_max(1, s.maxU - s.minU)
+  local uq = s.minU + spanU * clampVal(frac, 0.02, 0.98)
+  local pos = clampVal((uq - eu[1]) / math_max(1, eu[STATION_COUNT] - eu[1]), 0, 1) * (STATION_COUNT - 1)
+  local idx = math_floor(pos) + 1
+  if idx < 1 then idx = 1 elseif idx >= STATION_COUNT then idx = STATION_COUNT - 1 end
+  local ft = pos - (idx - 1)
+  local vMinQ = evMin[idx] + (evMin[idx + 1] - evMin[idx]) * ft
+  local vMaxQ = evMax[idx] + (evMax[idx + 1] - evMax[idx]) * ft
+  local vMid = (vMinQ + vMaxQ) * 0.5 + (vBias or 0) * s.halfWidth
+  return s.originX + s.ca * uq - s.sa * vMid, s.originY + s.sa * uq + s.ca * vMid
+end
+
+-- Zero-GC scalar light sampler for lightingSystem.lua (returns ok, x, y, radius, r, g, b, intensity)
+function M.sampleScorchLight(slotIndex, frac, fc)
+  local s = scorchTrails[slotIndex]
+  if not s or not s.active or s.recording then
+    return false, 0, 0, 0, 0, 0, 0, 0
+  end
+  local postFrac = math_min(1.0, s.postAge / math_max(1, s.maxPostLife))
+  local baseFade = (postFrac <= 0.56) and 1.0 or (1.0 - smoothstep01((postFrac - 0.56) / 0.44))
+  if baseFade <= 0.02 then
+    return false, 0, 0, 0, 0, 0, 0, 0
+  end
+  local heat = 1.0 - smoothstep01(postFrac / 0.72)
+  if heat <= 0.04 then
+    return false, 0, 0, 0, 0, 0, 0, 0
+  end
+  if s.envelopeDirty then
+    rebuildScorchEnvelope(s)
+  end
+  local wx, wy = sampleScorchAnchorWorld(s, frac, 0)
+  local rad = 82 + 42 * heat
+  local r = 0.88 + (1.00 - 0.88) * heat
+  local g = 0.22 + (0.52 - 0.22) * heat
+  local b = 0.07 + (0.16 - 0.07) * heat
+  local flick = 0.88 + 0.12 * math_sin((fc or 0) * 0.14 + slotIndex * 2.1 + frac * 5.0)
+  local intensity = 0.38 * heat * baseFade * flick
+  return true, wx, wy, rad, r, g, b, intensity
 end
 
 local crackShapes = {}
@@ -874,6 +1075,8 @@ function M.drawIgnisHeatRing(x, y, age, arrival)
 end
 
 local function drawScorchTrails(left, right, top, bottom)
+  local isLow = graphicsQuality.isLowQuality()
+  local isHigh = graphicsQuality.isHighQuality()
   for i = 1, MAX_SCORCH_TRAILS do
     local s = scorchTrails[i]
     if s.active then
@@ -891,6 +1094,7 @@ local function drawScorchTrails(left, right, top, bottom)
           local heat = s.recording and 1.0 or (1.0 - smoothstep01(postFrac / 0.72))
           local reach = s.reachFrac
           local hw = s.halfWidth
+          local tSim = s.activeAge + s.postAge
 
           -- Soft radial origin scorch blending ignition seamlessly into corridor base
           local orx = hw * 1.48
@@ -900,7 +1104,7 @@ local function drawScorchTrails(left, right, top, bottom)
           scorchOriginGrad.x0, scorchOriginGrad.y0, scorchOriginGrad.r0 = s.originX, s.originY, 2
           scorchOriginGrad.x1, scorchOriginGrad.y1, scorchOriginGrad.r1 = s.originX, s.originY, orx
           vg.setFillGradient(scorchOriginGrad)
-          vg.fillEllipse(s.originX, s.originY, orx, ory, 0, 20)
+          vg.fillEllipse(s.originX, s.originY, orx, ory, 0, isLow and 14 or 20)
           vg.setFillGradient(nil)
           vg.pop()
 
@@ -912,17 +1116,19 @@ local function drawScorchTrails(left, right, top, bottom)
           drawScorchRibbonStrip(s, reach, -sootCore,   sootCore, 0.075, 0.042, 0.038, sootA, 0.075, 0.042, 0.038, sootA, 0.85, 0.85, false, true,  false)
           drawScorchRibbonStrip(s, reach,  sootCore,  sootOuter, 0.075, 0.042, 0.038, sootA, 0.075, 0.042, 0.038, 0.0,   0.85, 1.10, true,  true,  false)
 
-          -- Layer 2: Deeper charred inner trough (3 non-overlapping strips, exact shared seams)
-          local charA = 0.52 * baseFade
-          local charOuter = hw * 0.92
-          local charCore = hw * 0.42
-          drawScorchRibbonStrip(s, reach, -charOuter, -charCore, 0.038, 0.020, 0.022, 0.0,   0.038, 0.020, 0.022, charA, 0.90, 0.65, false, false, false)
-          drawScorchRibbonStrip(s, reach, -charCore,   charCore, 0.038, 0.020, 0.022, charA, 0.038, 0.020, 0.022, charA, 0.65, 0.65, false, true,  false)
-          drawScorchRibbonStrip(s, reach,  charCore,  charOuter, 0.038, 0.020, 0.022, charA, 0.038, 0.020, 0.022, 0.0,   0.65, 0.90, true,  true,  false)
+          -- Layer 2: Deeper charred inner trough (medium/high only; skipped on low LOD)
+          if not isLow then
+            local charA = 0.52 * baseFade
+            local charOuter = hw * 0.92
+            local charCore = hw * 0.42
+            drawScorchRibbonStrip(s, reach, -charOuter, -charCore, 0.038, 0.020, 0.022, 0.0,   0.038, 0.020, 0.022, charA, 0.90, 0.65, false, false, false)
+            drawScorchRibbonStrip(s, reach, -charCore,   charCore, 0.038, 0.020, 0.022, charA, 0.038, 0.020, 0.022, charA, 0.65, 0.65, false, true,  false)
+            drawScorchRibbonStrip(s, reach,  charCore,  charOuter, 0.038, 0.020, 0.022, charA, 0.038, 0.020, 0.022, 0.0,   0.65, 0.90, true,  true,  false)
+          end
 
-          -- Layer 3: Cooling incandescent ember core (3 contiguous strips spanning swept envelope cleanly)
+          -- Layer 3: Cooling incandescent ember core (2 strips on low, 3 contiguous strips on medium/high)
           if heat > 0.01 then
-            local pulse = 0.88 + 0.12 * math_sin((s.activeAge + s.postAge) * 0.13)
+            local pulse = 0.88 + 0.12 * math_sin(tSim * 0.13)
             local er, eg, eb
             if heat >= 0.45 then
               local t = (heat - 0.45) / 0.55
@@ -949,10 +1155,127 @@ local function drawScorchTrails(left, right, top, bottom)
             end
             local emberA = (s.recording and 0.62 or 0.52) * heat * pulse * baseFade
             local emberOuter = hw * (0.48 + 0.22 * heat)
-            local emberCore = hw * (0.14 + 0.08 * heat)
-            drawScorchRibbonStrip(s, reach, -emberOuter, -emberCore, er, eg, eb, 0.0,    er, eg, eb, emberA, 0.55, 0.25, false, false, false)
-            drawScorchRibbonStrip(s, reach, -emberCore,   emberCore, er, eg, eb, emberA, er, eg, eb, emberA, 0.25, 0.25, false, true,  false)
-            drawScorchRibbonStrip(s, reach,  emberCore,  emberOuter, er, eg, eb, emberA, er, eg, eb, 0.0,    0.25, 0.55, true,  true,  false)
+            if isLow then
+              drawScorchRibbonStrip(s, reach, -emberOuter, 0,          er, eg, eb, 0.0,    er, eg, eb, emberA, 0.55, 0.25, false, false, false)
+              drawScorchRibbonStrip(s, reach,  0,          emberOuter, er, eg, eb, emberA, er, eg, eb, 0.0,    0.25, 0.55, true,  true,  false)
+            else
+              local emberCore = hw * (0.14 + 0.08 * heat)
+              drawScorchRibbonStrip(s, reach, -emberOuter, -emberCore, er, eg, eb, 0.0,    er, eg, eb, emberA, 0.55, 0.25, false, false, false)
+              drawScorchRibbonStrip(s, reach, -emberCore,   emberCore, er, eg, eb, emberA, er, eg, eb, emberA, 0.25, 0.25, false, true,  false)
+              drawScorchRibbonStrip(s, reach,  emberCore,  emberOuter, er, eg, eb, emberA, er, eg, eb, 0.0,    0.25, 0.55, true,  true,  false)
+            end
+          end
+
+          -- Layer 4: Branched magma cracks & cooling fissures (drawAshCleft-tier finish)
+          local cracks = s.cracks
+          local crackLimit = isLow and 6 or MAX_SCORCH_CRACKS
+          vg.setLineCap("round")
+          vg.setLineJoin("round")
+
+          -- Pass 1: Charred dark fissure bed (embedded naturally inside the soot trough)
+          vg.setStrokeColor(0.068, 0.030, 0.032, 0.62 * baseFade)
+          for c = 1, crackLimit do
+            local ck = cracks[c]
+            if not s.recording or ck.uFrac <= reach then
+              vg.setLineWidth(ck.lw * 1.48)
+              vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
+              vg.setLineWidth(ck.lw * 0.86)
+              vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2); vg.stroke()
+              if (not isLow) and ck.hasFork then
+                vg.setLineWidth(ck.lw * 0.66)
+                vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.fx, ck.fy); vg.stroke()
+              end
+            end
+          end
+
+          -- Pass 2: Soft wide magma ember glow inside fissures
+          if heat > 0.02 then
+            local mr, mg, mb
+            if heat > 0.65 then
+              local t = (heat - 0.65) / 0.35
+              mr = 0.92 + (1.00 - 0.92) * t
+              mg = 0.25 + (0.58 - 0.25) * t
+              mb = 0.07 + (0.16 - 0.07) * t
+            elseif heat > 0.25 then
+              local t = (heat - 0.25) / 0.40
+              mr = 0.48 + (0.92 - 0.48) * t
+              mg = 0.08 + (0.25 - 0.08) * t
+              mb = 0.04 + (0.07 - 0.04) * t
+            else
+              mr, mg, mb = 0.48, 0.08, 0.04
+            end
+            local heatScale = (heat > 0.25) and 1.0 or (heat / 0.25)
+            for c = 1, crackLimit do
+              local ck = cracks[c]
+              if not s.recording or ck.uFrac <= reach then
+                local cPulse = 0.78 + 0.22 * math_sin(tSim * 0.11 + ck.phase)
+                local ma = 0.84 * heatScale * cPulse * baseFade
+                vg.setStrokeColor(mr, mg, mb, ma * 0.36)
+                vg.setLineWidth(ck.lw * 2.15)
+                vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
+
+                vg.setStrokeColor(mr, mg, mb, ma)
+                vg.setLineWidth(ck.lw * 1.05)
+                vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
+                vg.setLineWidth(ck.lw * 0.54)
+                vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2); vg.stroke()
+                if (not isLow) and ck.hasFork then
+                  vg.setLineWidth(ck.lw * 0.40)
+                  vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.fx, ck.fy); vg.stroke()
+                end
+              end
+            end
+
+            -- Pass 3: Subtle incandescent core filament recessed inside primary magma veins
+            if (not isLow) and heat > 0.42 then
+              local coreA = 0.58 * ((heat - 0.42) / 0.58) * baseFade
+              vg.setStrokeColor(1.0, 0.90, 0.58, coreA)
+              for c = 1, 8 do
+                local ck = cracks[c]
+                if not s.recording or ck.uFrac <= reach then
+                  vg.setLineWidth(ck.lw * 0.34)
+                  vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
+                end
+              end
+            end
+          end
+
+          -- Layer 5: Angular charred basalt/coal margin shards (medium=8, high=16, low=0)
+          if not isLow then
+            local shards = s.shards
+            local shardStep = isHigh and 1 or 2
+            local showRim = heat > 0.15
+            local rimA = showRim and (0.40 * heat * baseFade) or 0
+            for k = 1, MAX_SCORCH_SHARDS, shardStep do
+              local sh = shards[k]
+              if not s.recording or sh.uFrac <= reach then
+                local cr, sr = math_cos(sh.rot), math_sin(sh.rot)
+                local sz = sh.sz
+                local lx1, ly1 = -sz * 0.72, -sz * 0.36
+                local lx2, ly2 =  sz * 0.56, -sz * 0.48
+                local lx3, ly3 =  sz * 0.78,  sz * 0.34
+                local lx4, ly4 = -sz * 0.52,  sz * 0.46
+                beamQuad[1][1], beamQuad[1][2] = sh.x + lx1 * cr - ly1 * sr, sh.y + lx1 * sr + ly1 * cr
+                beamQuad[2][1], beamQuad[2][2] = sh.x + lx2 * cr - ly2 * sr, sh.y + lx2 * sr + ly2 * cr
+                beamQuad[3][1], beamQuad[3][2] = sh.x + lx3 * cr - ly3 * sr, sh.y + lx3 * sr + ly3 * cr
+                beamQuad[4][1], beamQuad[4][2] = sh.x + lx4 * cr - ly4 * sr, sh.y + lx4 * sr + ly4 * cr
+                vg.setFillColor(0.085, 0.050, 0.052, 0.86 * baseFade)
+                vg.fillPolygon(beamQuad)
+                if showRim then
+                  vg.setStrokeColor(0.90, 0.30, 0.08, rimA)
+                  vg.setLineWidth(0.95)
+                  vg.beginPath()
+                  if sh.isTop then
+                    vg.moveTo(beamQuad[4][1], beamQuad[4][2])
+                    vg.lineTo(beamQuad[3][1], beamQuad[3][2])
+                  else
+                    vg.moveTo(beamQuad[1][1], beamQuad[1][2])
+                    vg.lineTo(beamQuad[2][1], beamQuad[2][2])
+                  end
+                  vg.stroke()
+                end
+              end
+            end
           end
         end
       end
@@ -1140,7 +1463,86 @@ function M.drawIgnisStepBurst(x, y, age, arrival, facing)
   vg.pop()
 end
 
+local drawFlamePlume
+
+local function drawScorchAirEffects(left, right, top, bottom)
+  local isLow = graphicsQuality.isLowQuality()
+  local isHigh = graphicsQuality.isHighQuality()
+  for i = 1, MAX_SCORCH_TRAILS do
+    local s = scorchTrails[i]
+    if s.active then
+      if s.envelopeDirty then
+        rebuildScorchEnvelope(s)
+      end
+      local visible = true
+      if left ~= nil then
+        visible = not (s.worldMaxX < left or s.worldMinX > right or s.worldMaxY < top or s.worldMinY > bottom)
+      end
+      if visible then
+        local postFrac = s.recording and 0.0 or math_min(1.0, s.postAge / math_max(1, s.maxPostLife))
+        local baseFade = (postFrac <= 0.56) and 1.0 or (1.0 - smoothstep01((postFrac - 0.56) / 0.44))
+        if baseFade > 0.01 then
+          local heat = s.recording and 1.0 or (1.0 - smoothstep01(postFrac / 0.72))
+          local tSim = s.activeAge + s.postAge
+
+          -- Residual low flames flickering along the corridor immediately after ULT ends (0..0.67s)
+          if (not isLow) and (not s.recording) and s.postAge < RESIDUAL_FLAME_FRAMES then
+            local flameFade = 1.0 - smoothstep01(s.postAge / RESIDUAL_FLAME_FRAMES)
+            for k = 1, MAX_RESIDUAL_FLAMES do
+              local uFrac = 0.09 + ((k - 1) / (MAX_RESIDUAL_FLAMES - 1)) * 0.78
+              local vBias = (pseudoRand(s.seed * 4.21 + k * 2.77) - 0.5) * 0.56
+              local fx, fy = sampleScorchAnchorWorld(s, uFrac, vBias)
+              local sway = math_sin(tSim * 0.24 + k * 1.9 + s.seed) * 0.24
+              local flen = (11 + (k % 3) * 4) * flameFade * (0.85 + 0.15 * math_sin(tSim * 0.37 + k))
+              local fhw = (3.4 + (k % 2) * 0.8) * (0.45 + 0.55 * flameFade)
+              drawFlamePlume(fx, fy, -math_pi * 0.5 + sway, flen, fhw, 0.94, 0.32, 0.09, 0.74 * flameFade)
+              drawFlamePlume(fx, fy, -math_pi * 0.5 + sway * 0.65, flen * 0.64, fhw * 0.50, 1.0, 0.82, 0.32, 0.86 * flameFade)
+            end
+          end
+
+          -- Rising incandescent embers & drifting volcanic ash flakes
+          local emberStep = isLow and 3 or (isHigh and 1 or 2)
+          local embers = s.embers
+          local ashAllowed = (not isLow) and (postFrac >= 0.06 and postFrac <= 0.85)
+          local ashEnv = ashAllowed and math_sin(((postFrac - 0.06) / 0.79) * math_pi) or 0.0
+          for k = 1, MAX_SCORCH_EMBERS, emberStep do
+            local em = embers[k]
+            if em.uFrac <= s.reachFrac then
+              local prog = (tSim * em.speed + em.phase) % 1
+              local lifeEnv = math_sin(prog * math_pi)
+              if em.isAsh then
+                if ashEnv > 0.02 then
+                  local wx, wy = sampleScorchAnchorWorld(s, em.uFrac, em.vBias)
+                  local px = wx + math_sin(prog * TAU + em.phase * 7.0) * 6.5
+                  local py = wy - prog * (22 + em.drift * 16)
+                  local shade = (k % 2 == 0) and 0.44 or 0.26
+                  vg.setFillColor(shade, shade * 0.82, shade * 0.76, 0.58 * lifeEnv * ashEnv * baseFade)
+                  vg.fillEllipse(px, py, em.sz * 1.35, em.sz * 0.62, prog * 2.4 + em.phase, 6)
+                end
+              elseif s.recording or heat > 0.04 then
+                local wx, wy = sampleScorchAnchorWorld(s, em.uFrac, em.vBias)
+                local px = wx + math_sin(prog * TAU + em.phase * 7.0) * 5.0
+                local py = wy - prog * (20 + em.drift * 14)
+                local eAlpha = lifeEnv * heat * baseFade
+                if not isLow then
+                  vg.setFillColor(0.95, 0.32, 0.08, 0.28 * eAlpha)
+                  vg.fillCircle(px, py, em.sz * 2.1, 6)
+                end
+                local eg = 0.36 + (0.84 - 0.36) * heat
+                local eb = 0.10 + (0.42 - 0.10) * heat
+                vg.setFillColor(1.0, eg, eb, 0.90 * eAlpha)
+                vg.fillCircle(px, py, em.sz * 0.92, 6)
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
 function M.drawIgnisStepAir(left, right, top, bottom)
+  drawScorchAirEffects(left, right, top, bottom)
   for i = 1, #trail do
     local mark = trail[i]
     if isVisible(mark, left, right, top, bottom, 40) then
@@ -1168,7 +1570,7 @@ function M.drawIgnisStepAir(left, right, top, bottom)
 end
 
 -- Convex tapered feather plume helper (zero allocations, zero push/pop churn)
-local function drawFlamePlume(ox, oy, ang, len, halfW, r, g, b, a)
+drawFlamePlume = function(ox, oy, ang, len, halfW, r, g, b, a)
   local ca, sa = math_cos(ang), math_sin(ang)
   local nx, ny = -sa, ca
   local mx = ox + ca * (len * 0.48)

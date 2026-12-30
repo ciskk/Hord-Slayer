@@ -7,6 +7,7 @@ local deathAnimation = require("src.render.deathAnimation")
 local arenaObstacles = require("src.world.arenaObstacles")
 local apophisIntro = require("src.render.bosses.apophisIntro")
 local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
+local ignisUlt = require("src.render.ignisUlt")
 
 local M = {}
 
@@ -77,6 +78,7 @@ local HERO_LIGHTS = {
 }
 
 local BEAM_LIGHT_FRACS = { 0.20, 0.46, 0.72, 0.96 }
+local SCORCH_LIGHT_FRACS = { 0.18, 0.50, 0.82 }
 
 local BOSS_LIGHTS = {
   [1] = { 0.96, 0.24, 0.36, 290, 0.72 },
@@ -1148,6 +1150,19 @@ local function collectLights(world, player, cam, fc)
             pushLight(p.x, p.y, rad * 0.95, 0.26, 0.95, 0.46, 0.36 * fade)
           end
         end
+      end
+    end
+  end
+
+  -- Residual warm ember lighting along cooling Ignis scorch trails (zero-GC)
+  local maxScorch = ignisUlt.getMaxScorchTrails()
+  for si = 1, maxScorch do
+    if count >= budget - 8 then break end
+    for li = 1, #SCORCH_LIGHT_FRACS do
+      if count >= budget - 8 then break end
+      local ok, lx, ly, lRad, lr, lg, lb, lInt = ignisUlt.sampleScorchLight(si, SCORCH_LIGHT_FRACS[li], fc)
+      if ok and lInt > 0.015 then
+        pushLight(lx, ly, lRad, lr, lg, lb, lInt)
       end
     end
   end
