@@ -6121,6 +6121,102 @@ local function runUnitAssertions()
   end)
   if not rolandUltAimOk then print("[UNIT ROLAND/ULT ERR]", tostring(rolandUltAimErr)) end
 
+  -- Ignis Scorch Trail Fase 1: envelope geometry, 5.0s persistence, pool cap, reset & zero-GC
+  local ignisScorchOk, ignisScorchErr = pcall(function()
+    ignisUlt.clearIgnisStepEffects()
+    assert(ignisUlt.getActiveScorchTrailCount() == 0, "Scorch pool must start empty")
+
+    -- 1. Strafe sweep test (diagonal motion during ULT)
+    local s1 = ignisUlt.beginBeamScorch(10, 20, 0, 540, 30, false)
+    ignisUlt.updateIgnisStepEffects(10)
+    ignisUlt.updateBeamScorch(25, 32, 540)
+    ignisUlt.updateBeamScorch(45, 50, 540)
+    ignisUlt.endBeamScorch()
+    assert(ignisUlt.getActiveScorchTrailCount() == 1, "Expected 1 active scorch trail after strafe")
+    assert(s1.sampleCount >= 3, "Expected >=3 strafe samples, got " .. tostring(s1.sampleCount))
+    assert(s1.maxU > 540, "Expected maxU > 540 after forward strafe, got " .. tostring(s1.maxU))
+    assert(s1.maxV > 20, "Expected maxV > 20 after lateral strafe, got " .. tostring(s1.maxV))
+
+    -- 2. Exact 5.0s (300 frames) persistence & expiration
+    for _ = 1, 299 do
+      ignisUlt.updateIgnisStepEffects(1)
+    end
+    assert(ignisUlt.getActiveScorchTrailCount() == 1, "Scorch trail must still be active at 299 frames")
+    for _ = 1, 2 do
+      ignisUlt.updateIgnisStepEffects(1)
+    end
+    assert(ignisUlt.getActiveScorchTrailCount() == 0, "Scorch trail must expire at 301 frames")
+
+    -- 3. Pool cap (MAX_SCORCH_TRAILS = 3)
+    for k = 1, 4 do
+      ignisUlt.beginBeamScorch(k * 40, k * 15, (k - 1) * 0.4, 540, 30, k % 2 == 0)
+      ignisUlt.endBeamScorch()
+    end
+    assert(ignisUlt.getActiveScorchTrailCount() == 3, "Scorch pool must cap at 3 active trails")
+
+    -- 4. Clear/reset test
+    ignisUlt.clearIgnisStepEffects()
+    assert(ignisUlt.getActiveScorchTrailCount() == 0, "clearIgnisStepEffects must clear all scorch trails")
+
+    -- 5. Zero-GC & zero-triangulate render stress (240f, 2 active trails)
+    local prevCanvas = love.graphics.getCanvas()
+    local off = love.graphics.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+    love.graphics.setCanvas({ off, stencil = true })
+    love.graphics.clear(0, 0, 0, 1)
+
+    ignisUlt.beginBeamScorch(-120, -20, 0.25, 540, 30, false)
+    ignisUlt.updateBeamScorch(-90, 12, 540)
+    ignisUlt.endBeamScorch()
+    ignisUlt.beginBeamScorch(-80, 40, -0.35, 540, 30, true)
+    ignisUlt.updateBeamScorch(-60, 15, 540)
+    ignisUlt.endBeamScorch()
+
+    vg.reset()
+    vg.setAlpha(0.8)
+    for i = 1, 16 do
+      ignisUlt.drawIgnisStepGround(-400, 600, -300, 300)
+    end
+    local origTri = love.math.triangulate
+    local prevJit = jit and jit.status and jit.status()
+    local triCalls = 0
+    local function triHook(...)
+      triCalls = triCalls + 1
+      return origTri(...)
+    end
+    local gcOk, gcErr = pcall(function()
+      love.math.triangulate = triHook
+      if jit and jit.off then jit.off(); jit.flush() end
+      collectgarbage("collect")
+      collectgarbage("collect")
+      collectgarbage("stop")
+      local memBefore = collectgarbage("count")
+      for _ = 1, 240 do
+        ignisUlt.updateIgnisStepEffects(0.5)
+        ignisUlt.drawIgnisStepGround(-400, 600, -300, 300)
+      end
+      local deltaKb = collectgarbage("count") - memBefore
+      collectgarbage("restart")
+      love.math.triangulate = origTri
+      if prevJit and jit and jit.on then
+        jit.on()
+        for _ = 1, 8 do ignisUlt.drawIgnisStepGround(-400, 600, -300, 300) end
+      end
+      print(string.format("[UNIT IGNIS SCORCH FASE1 ZERO-GC] 240f delta=%.2fKB tri=%d", deltaKb, triCalls))
+      assert(triCalls == 0, string.format("Ignis scorch zero-GC triggered love.math.triangulate %d times", triCalls))
+      assert(deltaKb <= 0.5, string.format("Ignis scorch zero-GC exceeded 0.5KB: %.2fKB", deltaKb))
+      assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during Ignis scorch draw")
+    end)
+    collectgarbage("restart")
+    love.math.triangulate = origTri
+    if prevJit and jit and jit.on then jit.on() end
+    vg.reset()
+    love.graphics.setCanvas(prevCanvas)
+    off:release()
+    ignisUlt.clearIgnisStepEffects()
+    if not gcOk then error(gcErr) end
+  end)
+  if not ignisScorchOk then print("[UNIT IGNIS SCORCH ERR]", tostring(ignisScorchErr)) end
+
   -- #40 Biome-themed destructible props, resolution scaling pipeline & hover SFX removal
   local uiPropsResOk, uiPropsResErr = pcall(function()
     local prevCanvas = love.graphics.getCanvas()

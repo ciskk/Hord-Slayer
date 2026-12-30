@@ -103,6 +103,7 @@ local player = {
   ignisBeamAngle = 0,
   ignisBeamTickTimer = 0,
   ignisBeamTrailTimer = 0,
+  ignisBeamScorchActive = false,
   axeCount = 0,
   axeSpinSpeed = 0.085,
   axeAngle = 0,
@@ -643,6 +644,7 @@ function M.reset(heroKey, opts)
   player.ignisBeamAngle = 0
   player.ignisBeamTickTimer = 0
   player.ignisBeamTrailTimer = 0
+  player.ignisBeamScorchActive = false
   player.berserkTimer = 0
   player.roarOriginX = 0
   player.roarOriginY = 0
@@ -1260,6 +1262,10 @@ function M.triggerSkill(opts, cam, inputState, audioMod, bullets, enemies)
       beamAng = (player.facing == -1) and math_pi or 0
     end
 
+    if player.ignisBeamScorchActive then
+      ignisUlt.endBeamScorch()
+      player.ignisBeamScorchActive = false
+    end
     player.ignisBeamTimer = ignisUlt.CFG.totalDuration
     player.ignisBeamMax = ignisUlt.CFG.totalDuration
     player.ignisBeamAngle = beamAng

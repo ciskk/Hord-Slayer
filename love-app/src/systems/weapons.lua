@@ -696,6 +696,7 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
   end
 
   -- Ignis Julgamento Solar: sustained continuous Solar Plasma Beam
+  local ignisBeamScorchLive = false
   if (player.ignisBeamTimer or 0) > 0 then
     local cfg = ignisUlt.CFG
     local maxT = player.ignisBeamMax or cfg.totalDuration
@@ -729,13 +730,13 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
         end
       end
 
-      -- Ground scorch embers deposited periodically along the beam
-      player.ignisBeamTrailTimer = (player.ignisBeamTrailTimer or 0) - dt60
-      if player.ignisBeamTrailTimer <= 0 then
-        player.ignisBeamTrailTimer = 18
-        ignisUlt.addBeamScorchMark(bx0 + ca * (cfg.beamLength * 0.22), by0 + sa * (cfg.beamLength * 0.22), ang)
-        ignisUlt.addBeamScorchMark(bx0 + ca * (cfg.beamLength * 0.52), by0 + sa * (cfg.beamLength * 0.52), ang)
-        ignisUlt.addBeamScorchMark(bx0 + ca * (cfg.beamLength * 0.80), by0 + sa * (cfg.beamLength * 0.80), ang)
+      -- Continuous arena scorch trail capturing exact beam sweep path
+      ignisBeamScorchLive = true
+      if not player.ignisBeamScorchActive then
+        player.ignisBeamScorchActive = true
+        ignisUlt.beginBeamScorch(bx0, by0, ang, cfg.beamLength, cfg.beamHalfWidth, not not player.evolvedStaff)
+      else
+        ignisUlt.updateBeamScorch(bx0, by0, cfg.beamLength)
       end
 
       -- Rapid damage & burn ticks
@@ -769,6 +770,10 @@ function M.updateUltCombatEffects(world, player, dt60, audioMod, combat, onDeath
         end
       end
     end
+  end
+  if not ignisBeamScorchLive and player.ignisBeamScorchActive then
+    player.ignisBeamScorchActive = false
+    ignisUlt.endBeamScorch()
   end
 
   -- Kael Phantom Veil 46 activation smoke/astral particles (global invisibility is handled by invisTimer)

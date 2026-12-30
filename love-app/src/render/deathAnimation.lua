@@ -22,6 +22,7 @@ local heroIndex = require("src.render.heroes.index")
 local roland = require("src.render.heroes.roland")
 local kragdorAxe = require("src.render.heroes.kragdorAxe")
 local ignis = require("src.render.heroes.ignis")
+local ignisUlt = require("src.render.ignisUlt")
 local valeria = require("src.render.heroes.valeria")
 local kael = require("src.render.heroes.kael")
 local playerSkeleton = require("src.render.playerSkeleton")
@@ -730,6 +731,10 @@ function M.start(world, player, cam, audioMod, onComplete)
   player.dashDuration = 0
   player.ignisDashDuration = 0
   player.ignisBeamTimer = 0
+  if player.ignisBeamScorchActive then
+    player.ignisBeamScorchActive = false
+    ignisUlt.endBeamScorch()
+  end
   player.isPhasing = false
   player.invisTimer = 0
   player.berserkTimer = 0

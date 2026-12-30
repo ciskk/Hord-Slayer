@@ -24,12 +24,549 @@ M.CFG = {
   tickInterval = 9,      -- ~13 ticks across 120 beam frames
   moveSpeedMult = 0.40,  -- 60% slower during ULT
   cooldownMax = 450,     -- 7.5s base cooldown
+  scorchPersistFrames = 300, -- 5.0s post-ULT arena scorch persistence
+  scorchGroundOffsetY = 12,  -- 2.5D ground projection offset below beam origin
 }
 
 local TRAIL_LIFE = 68
 local SPACING = 16
 local beamQuad = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
 local plumeQuad = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
+
+-- Pre-allocated continuous beam scorch trail pool (zero-GC, zero-triangulate)
+local MAX_SCORCH_TRAILS = 3
+local MAX_SCORCH_SAMPLES = 28
+local SCORCH_SAMPLE_SPACING = 10
+local CORRIDOR_SLICES = 20
+local STATION_COUNT = CORRIDOR_SLICES + 1
+local SCORCH_VERT_COUNT = STATION_COUNT * 2
+
+local scorchMesh = nil
+local scorchVerts = {}
+for i = 1, SCORCH_VERT_COUNT do
+  scorchVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
+end
+
+local SCORCH_ORIGIN_STOPS = vg.compileStops({
+  { 0.00, "rgba(18, 10, 9, 0.62)" },
+  { 0.45, "rgba(26, 14, 12, 0.42)" },
+  { 0.78, "rgba(38, 20, 16, 0.16)" },
+  { 1.00, "rgba(38, 20, 16, 0.0)" },
+})
+local scorchOriginGrad = {
+  type = 2, x0 = 0, y0 = 0, r0 = 0, x1 = 0, y1 = 0, r1 = 1,
+  stopCount = SCORCH_ORIGIN_STOPS.stopCount,
+  stops = SCORCH_ORIGIN_STOPS.stops,
+  colors = SCORCH_ORIGIN_STOPS.colors,
+  stopsId = SCORCH_ORIGIN_STOPS.stopsId,
+}
+
+local scorchTrails = {}
+for i = 1, MAX_SCORCH_TRAILS do
+  local su, sv, sl = {}, {}, {}
+  for k = 1, MAX_SCORCH_SAMPLES do
+    su[k] = 0
+    sv[k] = 0
+    sl[k] = 0
+  end
+  local eu, evMin, evMax, enTop, enBot = {}, {}, {}, {}, {}
+  for k = 1, STATION_COUNT do
+    eu[k] = 0
+    evMin[k] = 0
+    evMax[k] = 0
+    enTop[k] = 0
+    enBot[k] = 0
+  end
+  scorchTrails[i] = {
+    active = false,
+    recording = false,
+    stamp = 0,
+    seed = 0,
+    originX = 0,
+    originY = 0,
+    angle = 0,
+    ca = 1,
+    sa = 0,
+    length = 540,
+    halfWidth = 30,
+    isEvolved = false,
+    activeAge = 0,
+    postAge = 0,
+    maxPostLife = M.CFG.scorchPersistFrames,
+    reachFrac = 0,
+    sampleCount = 0,
+    samplesU = su,
+    samplesV = sv,
+    samplesLen = sl,
+    liveU = 0,
+    liveV = 0,
+    liveLen = 540,
+    hasLive = false,
+    envelopeDirty = false,
+    minU = 0,
+    maxU = 540,
+    minV = 0,
+    maxV = 0,
+    worldMinX = 0,
+    worldMaxX = 0,
+    worldMinY = 0,
+    worldMaxY = 0,
+    envU = eu,
+    envVMin = evMin,
+    envVMax = evMax,
+    envNoiseTop = enTop,
+    envNoiseBot = enBot,
+  }
+end
+
+local activeScorchSlot = nil
+local scorchStamp = 0
+
+local function smoothstep01(t)
+  if t <= 0 then return 0 end
+  if t >= 1 then return 1 end
+  return t * t * (3 - 2 * t)
+end
+
+local function clampVal(v, lo, hi)
+  if v < lo then return lo end
+  if v > hi then return hi end
+  return v
+end
+
+local function updateScorchWorldBounds(s)
+  local minU = s.minU - 36
+  local maxU = s.maxU + 36
+  local padV = s.halfWidth * 2.2
+  local minV = s.minV - padV
+  local maxV = s.maxV + padV
+  local ox, oy = s.originX, s.originY
+  local ca, sa = s.ca, s.sa
+
+  local x1 = ox + ca * minU - sa * minV
+  local y1 = oy + sa * minU + ca * minV
+  local x2 = ox + ca * maxU - sa * minV
+  local y2 = oy + sa * maxU + ca * minV
+  local x3 = ox + ca * maxU - sa * maxV
+  local y3 = oy + sa * maxU + ca * maxV
+  local x4 = ox + ca * minU - sa * maxV
+  local y4 = oy + sa * minU + ca * maxV
+
+  s.worldMinX = math_min(x1, x2, x3, x4)
+  s.worldMaxX = math_max(x1, x2, x3, x4)
+  s.worldMinY = math_min(y1, y2, y3, y4)
+  s.worldMaxY = math_max(y1, y2, y3, y4)
+end
+
+local function rebuildScorchEnvelope(s)
+  local sc = s.sampleCount
+  local useLive = s.recording and s.hasLive
+  local total = sc + (useLive and 1 or 0)
+  if total <= 0 then
+    s.envelopeDirty = false
+    return
+  end
+
+  local su = s.samplesU
+  local sv = s.samplesV
+  local sl = s.samplesLen
+
+  local minU, maxU = math.huge, -math.huge
+  local gMinV, gMaxV = math.huge, -math.huge
+  for k = 1, total do
+    local uk, vk, lk
+    if k <= sc then
+      uk, vk, lk = su[k], sv[k], sl[k]
+    else
+      uk, vk, lk = s.liveU, s.liveV, s.liveLen
+    end
+    if uk < minU then minU = uk end
+    if uk + lk > maxU then maxU = uk + lk end
+    if vk < gMinV then gMinV = vk end
+    if vk > gMaxV then gMaxV = vk end
+  end
+  if maxU <= minU then maxU = minU + math_max(10, s.length) end
+
+  s.minU = minU
+  s.maxU = maxU
+  s.minV = gMinV
+  s.maxV = gMaxV
+
+  local eu = s.envU
+  local evMin = s.envVMin
+  local evMax = s.envVMax
+  local enTop = s.envNoiseTop
+  local enBot = s.envNoiseBot
+  local hw = s.halfWidth
+  local seed = s.seed
+
+  local spanStart = minU + 16
+  local spanEnd = maxU - 24
+  if spanEnd < spanStart then
+    spanStart = minU + (maxU - minU) * 0.25
+    spanEnd = minU + (maxU - minU) * 0.75
+  end
+
+  for i = 1, STATION_COUNT do
+    local uPos
+    if i == 1 then
+      uPos = minU - 18
+    elseif i == 2 then
+      uPos = minU + 4
+    elseif i == STATION_COUNT - 1 then
+      uPos = maxU - 6
+    elseif i == STATION_COUNT then
+      uPos = maxU + 22
+    else
+      local f = (i - 3) / (STATION_COUNT - 5)
+      uPos = spanStart + (spanEnd - spanStart) * f
+    end
+    eu[i] = uPos
+
+    local uq = clampVal(uPos, minU, maxU)
+    local vMin, vMax = math.huge, -math.huge
+
+    if total == 1 then
+      local u1, v1, l1 = su[1], sv[1], sl[1]
+      if uq >= u1 - 0.5 and uq <= u1 + l1 + 0.5 then
+        vMin, vMax = v1, v1
+      end
+    else
+      for k = 1, total - 1 do
+        local uA, vA, lA
+        local uB, vB, lB
+        if k <= sc then
+          uA, vA, lA = su[k], sv[k], sl[k]
+        else
+          uA, vA, lA = s.liveU, s.liveV, s.liveLen
+        end
+        if (k + 1) <= sc then
+          uB, vB, lB = su[k + 1], sv[k + 1], sl[k + 1]
+        else
+          uB, vB, lB = s.liveU, s.liveV, s.liveLen
+        end
+
+        local du = uB - uA
+        local dEnd = du + (lB - lA)
+        local tLo, tHi = 0.0, 1.0
+        local ok = true
+
+        if math_abs(du) < 1e-4 then
+          if uA > uq + 1e-4 then ok = false end
+        else
+          local t = (uq - uA) / du
+          if du > 0 then
+            if t < tHi then tHi = t end
+          else
+            if t > tLo then tLo = t end
+          end
+        end
+
+        if ok then
+          if math_abs(dEnd) < 1e-4 then
+            if uA + lA < uq - 1e-4 then ok = false end
+          else
+            local t = (uq - (uA + lA)) / dEnd
+            if dEnd > 0 then
+              if t > tLo then tLo = t end
+            else
+              if t < tHi then tHi = t end
+            end
+          end
+        end
+
+        if ok and tLo <= tHi + 1e-5 then
+          if tLo < 0 then tLo = 0 elseif tLo > 1 then tLo = 1 end
+          if tHi < 0 then tHi = 0 elseif tHi > 1 then tHi = 1 end
+          local dv = vB - vA
+          local v0 = vA + dv * tLo
+          local v1 = vA + dv * tHi
+          if v0 < vMin then vMin = v0 end
+          if v1 < vMin then vMin = v1 end
+          if v0 > vMax then vMax = v0 end
+          if v1 > vMax then vMax = v1 end
+        end
+      end
+    end
+
+    if vMin > vMax then
+      local bestD = math.huge
+      local bestV = sv[1]
+      for k = 1, total do
+        local uk, vk, lk
+        if k <= sc then
+          uk, vk, lk = su[k], sv[k], sl[k]
+        else
+          uk, vk, lk = s.liveU, s.liveV, s.liveLen
+        end
+        local d = 0
+        if uq < uk then d = uk - uq
+        elseif uq > uk + lk then d = uq - (uk + lk) end
+        if d < bestD then
+          bestD = d
+          bestV = vk
+        end
+      end
+      vMin, vMax = bestV, bestV
+    end
+
+    evMin[i] = vMin
+    evMax[i] = vMax
+
+    local endMask = 1.0
+    if i == 1 or i == STATION_COUNT then
+      endMask = 0.0
+    elseif i == 2 or i == STATION_COUNT - 1 then
+      endMask = 0.35
+    end
+    local nTop = (math_sin(i * 1.93 + seed * 3.17) * 0.65 + math_sin(i * 4.11 + seed * 1.73) * 0.35) * (hw * 0.14) * endMask
+    local nBot = (math_sin(i * 2.17 + seed * 2.41 + 1.4) * 0.65 + math_sin(i * 3.79 + seed * 4.07) * 0.35) * (hw * 0.14) * endMask
+    enTop[i] = nTop
+    enBot[i] = nBot
+  end
+
+  updateScorchWorldBounds(s)
+  s.envelopeDirty = false
+end
+
+local function ensureScorchMesh()
+  if scorchMesh then return scorchMesh end
+  if not love or not love.graphics or not love.graphics.newMesh then return nil end
+  scorchMesh = love.graphics.newMesh(SCORCH_VERT_COUNT, "strip", "stream")
+  return scorchMesh
+end
+
+local function drawScorchRibbonStrip(s, reachFrac, topOff, botOff, topR, topG, topB, topA, botR, botG, botB, botA, noiseScaleTop, noiseScaleBot, useMaxTop, useMaxBot, useAddBlend)
+  local mesh = ensureScorchMesh()
+  if not mesh then return end
+  local vgAlpha = vg.getAlpha()
+  if vgAlpha <= 0.002 then return end
+
+  local ox, oy = s.originX, s.originY
+  local ca, sa = s.ca, s.sa
+  local minU = s.minU
+  local eu = s.envU
+  local evMin = s.envVMin
+  local evMax = s.envVMax
+  local enTop = s.envNoiseTop
+  local enBot = s.envNoiseBot
+
+  local vIdx = 1
+  for i = 1, STATION_COUNT do
+    local uDraw = minU + (eu[i] - minU) * reachFrac
+    local aMul = 1.0
+    local taper = 1.0
+    if i == 1 or i == STATION_COUNT then
+      aMul = 0.0
+      taper = 0.68
+    elseif i == 2 or i == STATION_COUNT - 1 then
+      aMul = 0.85
+      taper = 0.84
+    end
+
+    local vTopBase = useMaxTop and evMax[i] or evMin[i]
+    local nTop = useMaxTop and enBot[i] or enTop[i]
+    local vBotBase = useMaxBot and evMax[i] or evMin[i]
+    local nBot = useMaxBot and enBot[i] or enTop[i]
+
+    local vTopLocal = vTopBase + (topOff + nTop * noiseScaleTop) * taper
+    local vBotLocal = vBotBase + (botOff + nBot * noiseScaleBot) * taper
+
+    local wtx = ox + ca * uDraw - sa * vTopLocal
+    local wty = oy + sa * uDraw + ca * vTopLocal
+    local stx, sty = vg.transformPoint(wtx, wty)
+    local vt = scorchVerts[vIdx]
+    vt[1], vt[2] = stx, sty
+    vt[5], vt[6], vt[7], vt[8] = topR, topG, topB, topA * aMul * vgAlpha
+    vIdx = vIdx + 1
+
+    local wbx = ox + ca * uDraw - sa * vBotLocal
+    local wby = oy + sa * uDraw + ca * vBotLocal
+    local sbx, sby = vg.transformPoint(wbx, wby)
+    local vb = scorchVerts[vIdx]
+    vb[1], vb[2] = sbx, sby
+    vb[5], vb[6], vb[7], vb[8] = botR, botG, botB, botA * aMul * vgAlpha
+    vIdx = vIdx + 1
+  end
+
+  mesh:setVertices(scorchVerts)
+  local lg = love.graphics
+  local prevShader = lg.getShader()
+  local prevBlend, prevAlphaBlend = lg.getBlendMode()
+  if prevShader then lg.setShader() end
+  if useAddBlend then
+    lg.setBlendMode("add", "alphamultiply")
+  else
+    lg.setBlendMode("alpha", "alphamultiply")
+  end
+  lg.setColor(1, 1, 1, 1)
+  lg.draw(mesh)
+  if prevShader then lg.setShader(prevShader) end
+  lg.setBlendMode(prevBlend, prevAlphaBlend)
+end
+
+function M.beginBeamScorch(bx0, by0, angle, length, halfWidth, isEvolved)
+  if activeScorchSlot and activeScorchSlot.recording then
+    activeScorchSlot.recording = false
+    activeScorchSlot.hasLive = false
+    activeScorchSlot.postAge = 0
+    activeScorchSlot.reachFrac = 1.0
+    activeScorchSlot.envelopeDirty = true
+  end
+
+  local slot = nil
+  local oldestStamp = math.huge
+  local oldestSlot = scorchTrails[1]
+  for i = 1, MAX_SCORCH_TRAILS do
+    local s = scorchTrails[i]
+    if not s.active then
+      slot = s
+      break
+    end
+    if s.stamp < oldestStamp then
+      oldestStamp = s.stamp
+      oldestSlot = s
+    end
+  end
+  if not slot then slot = oldestSlot end
+
+  scorchStamp = scorchStamp + 1
+  local ang = angle or 0
+  local len = length or M.CFG.beamLength
+  local hw = halfWidth or M.CFG.beamHalfWidth
+  local oy = (by0 or 0) + M.CFG.scorchGroundOffsetY
+
+  slot.active = true
+  slot.recording = true
+  slot.stamp = scorchStamp
+  slot.originX = bx0 or 0
+  slot.originY = oy
+  slot.angle = ang
+  slot.ca = math_cos(ang)
+  slot.sa = math_sin(ang)
+  slot.length = len
+  slot.halfWidth = hw
+  slot.isEvolved = not not isEvolved
+  slot.activeAge = 0
+  slot.postAge = 0
+  slot.maxPostLife = M.CFG.scorchPersistFrames
+  slot.reachFrac = 0.08
+  slot.sampleCount = 1
+  slot.samplesU[1] = 0
+  slot.samplesV[1] = 0
+  slot.samplesLen[1] = len
+  slot.liveU = 0
+  slot.liveV = 0
+  slot.liveLen = len
+  slot.hasLive = false
+  slot.seed = scorchStamp * 1.6180339 + slot.originX * 0.037 + slot.originY * 0.053
+  slot.envelopeDirty = true
+
+  activeScorchSlot = slot
+  rebuildScorchEnvelope(slot)
+  return slot
+end
+
+function M.updateBeamScorch(bx0, by0, length)
+  local s = activeScorchSlot
+  if not s or not s.active or not s.recording then return end
+  local len = length or s.length or M.CFG.beamLength
+  local dx = (bx0 or s.originX) - s.originX
+  local dy = ((by0 or (s.originY - M.CFG.scorchGroundOffsetY)) + M.CFG.scorchGroundOffsetY) - s.originY
+  local u = dx * s.ca + dy * s.sa
+  local v = -dx * s.sa + dy * s.ca
+
+  local sc = s.sampleCount
+  local lu = s.samplesU[sc]
+  local lv = s.samplesV[sc]
+  local ddu = u - lu
+  local ddv = v - lv
+  local distSq = ddu * ddu + ddv * ddv
+
+  if distSq >= SCORCH_SAMPLE_SPACING * SCORCH_SAMPLE_SPACING then
+    if sc < MAX_SCORCH_SAMPLES then
+      sc = sc + 1
+      s.sampleCount = sc
+    end
+    s.samplesU[sc] = u
+    s.samplesV[sc] = v
+    s.samplesLen[sc] = len
+    s.liveU = u
+    s.liveV = v
+    s.liveLen = len
+    s.hasLive = false
+    s.envelopeDirty = true
+  else
+    local ldu = u - s.liveU
+    local ldv = v - s.liveV
+    if (ldu * ldu + ldv * ldv) > (1.5 * 1.5) or math_abs(len - s.liveLen) > 0.5 then
+      s.liveU = u
+      s.liveV = v
+      s.liveLen = len
+      s.hasLive = true
+      s.envelopeDirty = true
+    end
+  end
+end
+
+function M.endBeamScorch()
+  local s = activeScorchSlot
+  if not s then return end
+  if s.recording then
+    if s.hasLive then
+      local sc = s.sampleCount
+      local ldu = s.liveU - s.samplesU[sc]
+      local ldv = s.liveV - s.samplesV[sc]
+      if (ldu * ldu + ldv * ldv) > (1.5 * 1.5) then
+        if sc < MAX_SCORCH_SAMPLES then
+          sc = sc + 1
+          s.sampleCount = sc
+        end
+        s.samplesU[sc] = s.liveU
+        s.samplesV[sc] = s.liveV
+        s.samplesLen[sc] = s.liveLen
+      end
+    end
+    s.recording = false
+    s.hasLive = false
+    s.postAge = 0
+    s.reachFrac = 1.0
+    s.envelopeDirty = true
+    rebuildScorchEnvelope(s)
+  end
+  activeScorchSlot = nil
+end
+
+function M.clearBeamScorchTrails()
+  for i = 1, MAX_SCORCH_TRAILS do
+    local s = scorchTrails[i]
+    s.active = false
+    s.recording = false
+    s.hasLive = false
+    s.sampleCount = 0
+    s.activeAge = 0
+    s.postAge = 0
+    s.reachFrac = 0
+    s.envelopeDirty = false
+    s.stamp = 0
+  end
+  activeScorchSlot = nil
+  scorchStamp = 0
+end
+
+function M.getActiveScorchTrailCount()
+  local cnt = 0
+  for i = 1, MAX_SCORCH_TRAILS do
+    if scorchTrails[i].active then
+      cnt = cnt + 1
+    end
+  end
+  return cnt
+end
+
+function M.getScorchTrail(index)
+  return scorchTrails[index]
+end
 
 local crackShapes = {}
 for variant = 0, 7 do
@@ -127,6 +664,7 @@ function M.clearIgnisStepEffects()
   burstCursor = 1
   carry = 0
   tracking = false
+  M.clearBeamScorchTrails()
 end
 
 function M.updateIgnisStepEffects(dt60)
@@ -137,6 +675,24 @@ function M.updateIgnisStepEffects(dt60)
   for i = 1, #bursts do
     local l = bursts[i].life - dt60
     bursts[i].life = l > 0 and l or 0
+  end
+  for i = 1, MAX_SCORCH_TRAILS do
+    local s = scorchTrails[i]
+    if s.active then
+      if s.recording then
+        s.activeAge = s.activeAge + dt60
+        local rf = s.activeAge / 6
+        if rf < 0.08 then rf = 0.08 elseif rf > 1.0 then rf = 1.0 end
+        s.reachFrac = rf
+      else
+        s.reachFrac = 1.0
+        s.postAge = s.postAge + dt60
+        if s.postAge >= s.maxPostLife then
+          s.active = false
+          s.postAge = 0
+        end
+      end
+    end
   end
 end
 
@@ -164,7 +720,95 @@ function M.drawIgnisHeatRing(x, y, age, arrival)
   vg.pop()
 end
 
+local function drawScorchTrails(left, right, top, bottom)
+  for i = 1, MAX_SCORCH_TRAILS do
+    local s = scorchTrails[i]
+    if s.active then
+      if s.envelopeDirty then
+        rebuildScorchEnvelope(s)
+      end
+      local visible = true
+      if left ~= nil then
+        visible = not (s.worldMaxX < left or s.worldMinX > right or s.worldMaxY < top or s.worldMinY > bottom)
+      end
+      if visible then
+        local postFrac = s.recording and 0.0 or math_min(1.0, s.postAge / math_max(1, s.maxPostLife))
+        local baseFade = (postFrac <= 0.56) and 1.0 or (1.0 - smoothstep01((postFrac - 0.56) / 0.44))
+        if baseFade > 0.004 then
+          local heat = s.recording and 1.0 or (1.0 - smoothstep01(postFrac / 0.72))
+          local reach = s.reachFrac
+          local hw = s.halfWidth
+
+          -- Soft radial origin scorch blending ignition seamlessly into corridor base
+          local orx = hw * 1.48
+          local ory = hw * 0.96
+          vg.push()
+          vg.mulAlpha(baseFade)
+          scorchOriginGrad.x0, scorchOriginGrad.y0, scorchOriginGrad.r0 = s.originX, s.originY, 2
+          scorchOriginGrad.x1, scorchOriginGrad.y1, scorchOriginGrad.r1 = s.originX, s.originY, orx
+          vg.setFillGradient(scorchOriginGrad)
+          vg.fillEllipse(s.originX, s.originY, orx, ory, 0, 20)
+          vg.setFillGradient(nil)
+          vg.pop()
+
+          -- Layer 1: Warm carbonized soot bed (3 non-overlapping strips, exact shared seams)
+          local sootA = 0.58 * baseFade
+          local sootOuter = hw * 1.52
+          local sootCore = hw * 0.88
+          drawScorchRibbonStrip(s, reach, -sootOuter, -sootCore, 0.075, 0.042, 0.038, 0.0,   0.075, 0.042, 0.038, sootA, 1.10, 0.85, false, false, false)
+          drawScorchRibbonStrip(s, reach, -sootCore,   sootCore, 0.075, 0.042, 0.038, sootA, 0.075, 0.042, 0.038, sootA, 0.85, 0.85, false, true,  false)
+          drawScorchRibbonStrip(s, reach,  sootCore,  sootOuter, 0.075, 0.042, 0.038, sootA, 0.075, 0.042, 0.038, 0.0,   0.85, 1.10, true,  true,  false)
+
+          -- Layer 2: Deeper charred inner trough (3 non-overlapping strips, exact shared seams)
+          local charA = 0.52 * baseFade
+          local charOuter = hw * 0.92
+          local charCore = hw * 0.42
+          drawScorchRibbonStrip(s, reach, -charOuter, -charCore, 0.038, 0.020, 0.022, 0.0,   0.038, 0.020, 0.022, charA, 0.90, 0.65, false, false, false)
+          drawScorchRibbonStrip(s, reach, -charCore,   charCore, 0.038, 0.020, 0.022, charA, 0.038, 0.020, 0.022, charA, 0.65, 0.65, false, true,  false)
+          drawScorchRibbonStrip(s, reach,  charCore,  charOuter, 0.038, 0.020, 0.022, charA, 0.038, 0.020, 0.022, 0.0,   0.65, 0.90, true,  true,  false)
+
+          -- Layer 3: Cooling incandescent ember core (3 contiguous strips spanning swept envelope cleanly)
+          if heat > 0.01 then
+            local pulse = 0.88 + 0.12 * math_sin((s.activeAge + s.postAge) * 0.13)
+            local er, eg, eb
+            if heat >= 0.45 then
+              local t = (heat - 0.45) / 0.55
+              if s.isEvolved then
+                er = 0.96 + (1.00 - 0.96) * t
+                eg = 0.24 + (0.50 - 0.24) * t
+                eb = 0.12 + (0.20 - 0.12) * t
+              else
+                er = 0.95 + (1.00 - 0.95) * t
+                eg = 0.36 + (0.62 - 0.36) * t
+                eb = 0.10 + (0.22 - 0.10) * t
+              end
+            else
+              local t = heat / 0.45
+              if s.isEvolved then
+                er = 0.52 + (0.96 - 0.52) * t
+                eg = 0.07 + (0.24 - 0.07) * t
+                eb = 0.06 + (0.12 - 0.06) * t
+              else
+                er = 0.48 + (0.95 - 0.48) * t
+                eg = 0.10 + (0.36 - 0.10) * t
+                eb = 0.04 + (0.10 - 0.04) * t
+              end
+            end
+            local emberA = (s.recording and 0.62 or 0.52) * heat * pulse * baseFade
+            local emberOuter = hw * (0.48 + 0.22 * heat)
+            local emberCore = hw * (0.14 + 0.08 * heat)
+            drawScorchRibbonStrip(s, reach, -emberOuter, -emberCore, er, eg, eb, 0.0,    er, eg, eb, emberA, 0.55, 0.25, false, false, false)
+            drawScorchRibbonStrip(s, reach, -emberCore,   emberCore, er, eg, eb, emberA, er, eg, eb, emberA, 0.25, 0.25, false, true,  false)
+            drawScorchRibbonStrip(s, reach,  emberCore,  emberOuter, er, eg, eb, emberA, er, eg, eb, 0.0,    0.25, 0.55, true,  true,  false)
+          end
+        end
+      end
+    end
+  end
+end
+
 function M.drawIgnisStepGround(left, right, top, bottom)
+  drawScorchTrails(left, right, top, bottom)
   for i = 1, #trail do
     local mark = trail[i]
     if isVisible(mark, left, right, top, bottom, 40) then
