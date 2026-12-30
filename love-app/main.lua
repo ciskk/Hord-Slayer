@@ -11260,6 +11260,9 @@ function love.draw()
         vg.reset()
       end
       widgets.endFrame(); qa.afterDraw(); return
+    elseif qaScene == "v1_boss2_death_matrix" then
+      qa.drawBoss2DeathMatrix(w, h, buildQaDeps())
+      widgets.endFrame(); qa.afterDraw(); return
     elseif qaScene == "boss5_intro_approach_qa" or qaScene == "boss5_intro_trail_closeup_qa" or qaScene == "boss5_intro_breach_qa" or qaScene == "boss5_live_anim_qa" or qaScene == "boss5_live_states_qa" or qaScene == "boss5_tail_whip_qa" or qaScene == "boss5_eggs_qa" or qaScene == "boss5_outcrops_qa" or qaScene == "boss5_ring_qa" or qaScene == "boss5_coil_dash_qa" or qaScene == "boss5_leap_f1_qa" or qaScene == "boss5_flip_fade_qa" then
       qa.drawBoss5LiveSheet(qaScene, w, h, buildQaDeps())
       widgets.endFrame(); qa.afterDraw(); return

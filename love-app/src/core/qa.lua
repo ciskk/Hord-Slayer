@@ -96,6 +96,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_death_act4_burial",
   "v1_boss2_death_act4",
   "v1_boss2_death_relic",
+  "v1_boss2_death_matrix",
   "v1_boss1_intro_seal",
   "v1_boss1_intro_transition",
   "v1_boss1_intro_emerge",
@@ -609,7 +610,7 @@ local BOSS2_DEATH_SCENES = {
 }
 
 local function applyBoss2DeathQaState(b, cfg, p)
-  b.x = p.x + 120; b.y = p.y - 16; b.facing = -1
+  b.x = p.x + 195; b.y = p.y - 16; b.facing = -1
   b.hp = 0
   b.actionState = "DEATH_COLLAPSE"
   b.deathMaxTimer = 420
@@ -1798,12 +1799,22 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
+  elseif scene == "v1_boss2_death_matrix" then
+    qa.clearBoss2DeathMatrixCache()
+    return true
+
   elseif scene == "v1_boss2_death_relic" then
     local pickupsMod = require("src.systems.pickups")
     deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
     local world = deps.getWorld()
     local p = playerMod.player
-    p.x = -195; p.y = 32; p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999
+    local isPortrait = cam.viewH > cam.viewW
+    if isPortrait then
+      p.x = 0; p.y = -96
+    else
+      p.x = -215; p.y = 32
+    end
+    p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999
     world.bossMode = false
     world.currentBoss = nil
     world.isWavePaused = true
@@ -1825,9 +1836,8 @@ function qa.setupParityScene(scene, deps)
     cam.cinematic.isCinematic = false
     cam.cinematic.returningToPlayer = false
     cam.cinematic.letterboxProgress = 0
-    local isPortrait = cam.viewH > cam.viewW
-    cam.setZoom(cam.baseZoom * (isPortrait and 0.80 or 0.92))
-    cam.followTarget(-20, 46)
+    cam.setZoom(cam.baseZoom * (isPortrait and 0.78 or 0.92))
+    cam.followTarget(isPortrait and 0 or -20, isPortrait and 12 or 46)
     world.waveAnnouncement = nil
     world.lastAnnouncedWaveIndex = world.waveLevel or 1
     return true
@@ -3753,10 +3763,19 @@ function qa.stepParityScript(scene, frame, deps)
         b.titleTimer = 0
       end
     end
+  elseif scene == "v1_boss2_death_matrix" then
+    return true
   elseif scene == "v1_boss2_death_relic" then
     input.x = 0; input.y = 0
+    local dw, dh = love.graphics.getDimensions()
+    local isPortrait = (deps.cam and deps.cam.viewH > deps.cam.viewW) or (dh > dw)
     if p then
-      p.x = -195; p.y = 32; p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999; p.hp = p.maxHp
+      if isPortrait then
+        p.x = 0; p.y = -96
+      else
+        p.x = -215; p.y = 32
+      end
+      p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999; p.hp = p.maxHp
       for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
     end
     if world and world.boss2RelicRemains then
@@ -6397,6 +6416,169 @@ do
     end
 
     qa._boss5LiveCache = { scene = scene, w = w, h = h, sheetCanvas = sheetCanvas }
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(sheetCanvas, 0, 0)
+    vg.reset()
+  end
+
+  function qa.clearBoss2DeathMatrixCache()
+    local c = qa._boss2DeathMatrixCache
+    if c and c.sheetCanvas then
+      c.sheetCanvas:release()
+      c.sheetCanvas = nil
+    end
+    qa._boss2DeathMatrixCache = nil
+  end
+
+  function qa.drawBoss2DeathMatrix(w, h, deps)
+    local vg = require("src.render.vg")
+    local theme = require("src.ui.theme")
+    local environment = require("src.render.environment")
+    local graphicsQuality = require("src.core.graphicsQuality")
+    local monoRenderer = require("src.render.bosses.abyssalMonolithRenderer")
+
+    local qMode = graphicsQuality.getVisualQuality()
+    local cache = qa._boss2DeathMatrixCache
+    if cache and cache.w == w and cache.h == h and cache.qMode == qMode and cache.sheetCanvas then
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(cache.sheetCanvas, 0, 0)
+      vg.reset()
+      return
+    end
+    qa.clearBoss2DeathMatrixCache()
+
+    local isPortrait = (h > w)
+    local cols = isPortrait and 2 or 3
+    local rows = isPortrait and 3 or 2
+    local pad = isPortrait and 6 or 8
+    local headerH = isPortrait and 22 or 26
+    local cellW = floor((w - pad * (cols + 1)) / cols)
+    local cellH = floor((h - pad * (rows + 1)) / rows)
+    local innerH = cellH - headerH
+
+    local titleFont = theme.font("cinzel", isPortrait and 6.8 or 10.0, 700)
+    local tagFont = theme.font("outfit", isPortrait and 6.4 or 8.2, 700)
+    local C = theme.C
+
+    local panels = {
+      { ef =  31, sp = 3, title = isPortrait and "1. ATO 1 · 31F · ELOS"   or "1. ATO 1 · 31F — CORRENTES" },
+      { ef =  59, sp = 2, title = isPortrait and "2. ATO 1 · 59F · TRINCA" or "2. ATO 1 · 59F — TRINCA" },
+      { ef = 166, sp = 1, title = isPortrait and "3. ATO 2 · 166F · ASAS"  or "3. ATO 2 · 166F — 6 ASAS E MAOS" },
+      { ef = 239, sp = 2, title = isPortrait and "4. ATO 3 · 239F · PULSO" or "4. ATO 3 · 239F — ULTIMO PULSO" },
+      { ef = 324, sp = 2, title = isPortrait and "5. ATO 4 · 324F · DESC." or "5. ATO 4 · 324F — DESCIDA" },
+      { ef = 408, sp = 1, title = isPortrait and "6. ATO 4 · 408F · SELO"  or "6. ATO 4 · 408F — FENDA SELADA" },
+    }
+
+    local prevCanvas = lg.getCanvas()
+    local prevShader = lg.getShader()
+    local prevBlend, prevAlphaMode = lg.getBlendMode()
+    local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+    local prevTheme = environment.getTheme()
+    local prevCamSnap = saveCamState(deps and deps.cam)
+
+    local sheetCanvas = lg.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+    local tmpCanvas = lg.newCanvas(cellW, innerH, { msaa = 0, dpiscale = 1 })
+
+    local okBake, errBake = xpcall(function()
+      environment.setThemeImmediate("MONOLITH")
+      local dummyWorld = { arenaTheme = "MONOLITH", frameCount = 120 }
+      local dummyPlayer = { x = 0, y = 400, facing = 1 }
+      local dummyBoss = {
+        id = 1, bossId = 2, x = 0, y = 0, facing = -1, hp = 0, maxHp = 1000,
+        actionState = "DEATH_COLLAPSE", deathMaxTimer = 420, deathTimer = 420,
+        deathProgress = 0, defeatProgress = 0, deathStartPhase = 3, deathSeed = 2026,
+        deathPoolsLaid = true, deathSkipping = false, isTargetable = false, isVulnerable = false,
+        titleTimer = 0, orbitals = {}, pillars = {}, thermalVents = {},
+        deathLitocistos = {
+          { relX =    0, relY = -114 },
+          { relX = -102, relY =   48 },
+          { relX =  104, relY =   44 },
+        },
+      }
+      local pZoom = isPortrait and 0.44 or 0.72
+      local pcam = makePanelCam(0, 6, cellW, innerH, pZoom)
+
+      lg.setCanvas({ sheetCanvas, stencil = true })
+      lg.origin()
+      lg.setScissor()
+      lg.clear(0.03, 0.035, 0.05, 1)
+
+      for i = 1, #panels do
+        local pn = panels[i]
+        local col = (i - 1) % cols
+        local row = floor((i - 1) / cols)
+        local cx = pad + col * (cellW + pad)
+        local cy = pad + row * (cellH + pad)
+
+        dummyBoss.deathStartPhase = pn.sp
+        dummyBoss.deathProgress = pn.ef / 420
+        dummyBoss.defeatProgress = dummyBoss.deathProgress
+        dummyBoss.deathTimer = 420 - pn.ef
+        dummyBoss.deathBeatChainSnap = (pn.ef >= 22)
+        dummyBoss.deathBeatEyeCrack = (pn.ef >= 52)
+        dummyBoss.deathBeatHandsDrop = (pn.ef >= 92)
+        dummyBoss.deathBeatWingsT1 = (pn.ef >= 116)
+        dummyBoss.deathBeatWingsT2 = (pn.ef >= 138)
+        dummyBoss.deathBeatWingsT3 = (pn.ef >= 160)
+        dummyBoss.deathBeatReliquarySlam = (pn.ef >= 198)
+        dummyBoss.deathBeatLastPulse = (pn.ef >= 238)
+        dummyBoss.deathBeatSeal = (pn.ef >= 286)
+        dummyBoss.deathBeatFinalShut = (pn.ef >= 384)
+
+        -- Render real MONOLITH basalt arena + DEATH_COLLAPSE boss into isolated cell canvas
+        lg.setScissor()
+        lg.setCanvas({ tmpCanvas, stencil = true })
+        lg.origin()
+        lg.clear(0.05, 0.06, 0.08, 1)
+        lg.setShader()
+        lg.setBlendMode("alpha", "alphamultiply")
+        vg.reset()
+        pcam.applyLatchedWorldTransform()
+        environment.render(pcam, 120, dummyPlayer, dummyBoss)
+        monoRenderer.draw(dummyBoss, 120, dummyWorld)
+        vg.reset()
+        pcam.popWorldTransform()
+
+        -- Blit cell onto sheetCanvas with crisp Neo-Arcana chrome
+        lg.setScissor()
+        lg.setCanvas({ sheetCanvas, stencil = true })
+        lg.origin()
+        lg.setBlendMode("alpha", "alphamultiply")
+        lg.setColor(1, 1, 1, 1)
+        lg.draw(tmpCanvas, cx, cy + headerH)
+
+        lg.setColor(0.05, 0.06, 0.08, 0.96)
+        lg.rectangle("fill", cx, cy, cellW, headerH)
+        lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.72)
+        lg.setLineWidth(1.2)
+        lg.rectangle("line", cx, cy, cellW, cellH)
+        lg.line(cx, cy + headerH, cx + cellW, cy + headerH)
+
+        lg.setFont(titleFont)
+        lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        lg.printf(pn.title, cx + 6, cy + (headerH - titleFont:getHeight()) * 0.5, cellW - (isPortrait and 42 or 58), "left")
+
+        lg.setFont(tagFont)
+        lg.setColor(0.76, 0.82, 0.90, 0.90)
+        lg.printf(string.upper(qMode), cx + cellW - (isPortrait and 36 or 52), cy + (headerH - tagFont:getHeight()) * 0.5, isPortrait and 30 or 46, "right")
+      end
+    end, debug.traceback)
+
+    tmpCanvas:release()
+    environment.setThemeImmediate(prevTheme)
+    restoreCamState(deps and deps.cam, prevCamSnap)
+    lg.setCanvas(prevCanvas and { prevCanvas, stencil = true } or nil)
+    lg.setShader(prevShader)
+    lg.setBlendMode(prevBlend, prevAlphaMode)
+    if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+    vg.reset()
+
+    if not okBake then
+      sheetCanvas:release()
+      error("boss2 death matrix bake failed: " .. tostring(errBake))
+    end
+
+    qa._boss2DeathMatrixCache = { w = w, h = h, qMode = qMode, sheetCanvas = sheetCanvas }
     lg.setColor(1, 1, 1, 1)
     lg.draw(sheetCanvas, 0, 0)
     vg.reset()
