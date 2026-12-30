@@ -3338,7 +3338,7 @@ function M.drawObsidianShard(sr, ang, fc, spinSpeed)
 end
 
 -- Air-layer projectiles (drawn AFTER entities)
-function M.drawProjectiles(world, frameCount, playerRef)
+function M.drawProjectiles(world, frameCount, playerRef, cam)
   if not world then return end
   local projAlpha = deathAnimation.getProjectileFadeAlpha(world)
   if projAlpha <= 0.001 then return end
@@ -3989,10 +3989,18 @@ function M.drawProjectiles(world, frameCount, playerRef)
   -- Layer 2: Airborne Boss 2 FALLING_ROCK meteors (rendered ABOVE boss & hero!)
   M.drawFallingRockMeteors(world, t, projAlpha, simpleEffects)
 
-  -- All typed Enemy / Boss Bullets (Stage 1-3 refactored with zero-alloc eb.color palettes)
+  -- All typed Enemy / Boss Bullets (Stage 1-3 refactored with zero-alloc eb.color palettes + camera frustum culling)
   local ebList = world.enemyBullets or {}
   if #ebList > 0 then
     local activeBoss = world.currentBoss
+    local hasCam = (cam ~= nil and cam.x ~= nil and cam.y ~= nil)
+    local vL, vR, vT, vB
+    if hasCam then
+      vL = cam.x - 100
+      vR = cam.x + (cam.camViewW or cam.viewW or 1280) + 100
+      vT = cam.y - 100
+      vB = cam.y + (cam.camViewH or cam.viewH or 720) + 100
+    end
     vg.reset()
     vg.push()
     vg.setAlpha(projAlpha)
@@ -4007,6 +4015,33 @@ function M.drawProjectiles(world, frameCount, playerRef)
           bType = eb.isAstralBlade and "ASTRAL_SCYTHE_SHARD" or "REAPER_SOUL_ORB"
         end
       end
+
+      local skipCull = false
+      local chainPx, chainPy
+      if hasCam then
+        local ex, ey = eb.x, eb.y
+        if ex < vL or ex > vR or ey < vT or ey > vB then
+          if bType == "CHAIN_HOOK" then
+            local pe = eb.parentEntity
+            if pe and not pe.dead and (pe.hp or 1) > 0 then
+              local pR = pe.radius or 16
+              local pF = pe.facing or 1
+              chainPx = pe.x + pF * pR * (eb.anchorLocalX or 0.68)
+              chainPy = pe.y + pR * (eb.anchorLocalY or -0.02)
+              eb.parentX, eb.parentY = chainPx, chainPy
+            else
+              chainPx, chainPy = eb.parentX, eb.parentY
+            end
+            if not chainPx or not chainPy or chainPx < vL or chainPx > vR or chainPy < vT or chainPy > vB then
+              skipCull = true
+            end
+          else
+            skipCull = true
+          end
+        end
+      end
+
+      if not skipCull then
       local ang = eb.angle or math.atan2(eb.vy or 0, eb.vx or 1)
       local bRad = eb.radius or 5
 
@@ -4328,15 +4363,20 @@ function M.drawProjectiles(world, frameCount, playerRef)
         local baseR = r + sin(fc * 0.22 + eb.x * 0.05) * 0.55
         local tailLen = max(15, r * 2.6)
         vg.rotate(ang)
-        useLinGrad(-tailLen, 0, 4, 0, pal.tail)
+        -- 2 convex tapered diamonds (zero gradient shader switch)
+        vg.setFillColor(pal.r, pal.g, pal.b, 0.34)
         vg.beginPath()
         vg.moveTo(-tailLen, 0); vg.lineTo(-2, -r * 0.72); vg.lineTo(r * 0.9, 0); vg.lineTo(-2, r * 0.72)
         vg.closePath(); vg.fill()
-        vg.setFillGradient(nil)
+        vg.setFillColor(pal.lr, pal.lg, pal.lb, 0.52)
+        vg.beginPath()
+        vg.moveTo(-tailLen * 0.62, 0); vg.lineTo(-1, -r * 0.42); vg.lineTo(r * 0.65, 0); vg.lineTo(-1, r * 0.42)
+        vg.closePath(); vg.fill()
         if not simpleEffects then
-          useRadGrad(0, 0, 1, 0, 0, baseR * 1.9, pal.halo)
-          vg.fillCircle(0, 0, baseR * 1.9, 16)
-          vg.setFillGradient(nil)
+          vg.setFillColor(pal.r, pal.g, pal.b, 0.16)
+          vg.fillCircle(0, 0, baseR * 1.9, 12)
+          vg.setFillColor(pal.lr, pal.lg, pal.lb, 0.26)
+          vg.fillCircle(0, 0, baseR * 1.32, 12)
         end
         vg.push()
         vg.rotate(fc * 0.15 + eb.x * 0.03)
@@ -4344,8 +4384,8 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.beginPath(); vg.arc(0, 0, baseR * 1.18, -PI * 0.5 - 0.65, -PI * 0.5 + 0.65, false, 10); vg.stroke()
         vg.beginPath(); vg.arc(0, 0, baseR * 1.18, PI * 0.5 - 0.65, PI * 0.5 + 0.65, false, 10); vg.stroke()
         vg.pop()
-        vg.setFillColor(pal.dr, pal.dg, pal.db, 1.0); vg.fillCircle(0, 0, baseR * 0.86, 14)
-        vg.setStrokeColor(pal.r, pal.g, pal.b, 1.0); vg.setLineWidth(1.5); vg.strokeCircle(0, 0, baseR * 0.86, 14)
+        vg.setFillColor(pal.dr, pal.dg, pal.db, 1.0); vg.fillCircle(0, 0, baseR * 0.86, 12)
+        vg.setStrokeColor(pal.r, pal.g, pal.b, 1.0); vg.setLineWidth(1.5); vg.strokeCircle(0, 0, baseR * 0.86, 12)
         vg.setFillColor("#ffffff"); vg.fillCircle(baseR * 0.18, 0, max(1.3, baseR * 0.28), 8)
 
       elseif bType == "BELL_WAVE" then
@@ -4353,25 +4393,27 @@ function M.drawProjectiles(world, frameCount, playerRef)
         local r = max(6.0, eb.radius or 6.0)
         local wavePulse = 1.0 + sin(fc * 0.30 + eb.x * 0.06) * 0.10
         vg.rotate(ang)
-        useLinGrad(-18, 0, 4, 0, BELL_TAIL_STOPS)
+        -- 2 layered convex trail cones (eliminates concave quadratic triangulation + gradient shader switch)
+        vg.setFillColor(1.0, 198 / 255, 48 / 255, 0.24)
         vg.beginPath()
-        vg.moveTo(-18, 0); vg.quadraticCurveTo(-5, -r * 1.12, 3.2, -r * 0.92)
-        vg.quadraticCurveTo(-1.5, 0, 3.2, r * 0.92)
-        vg.quadraticCurveTo(-5, r * 1.12, -18, 0)
+        vg.moveTo(-18, 0); vg.lineTo(1.8, -r * 0.98); vg.lineTo(3.4, 0); vg.lineTo(1.8, r * 0.98)
         vg.closePath(); vg.fill()
-        vg.setFillGradient(nil)
+        vg.setFillColor(1.0, 242 / 255, 180 / 255, 0.34)
+        vg.beginPath()
+        vg.moveTo(-11.5, 0); vg.lineTo(0.8, -r * 0.64); vg.lineTo(2.4, 0); vg.lineTo(0.8, r * 0.64)
+        vg.closePath(); vg.fill()
         -- Outer dark bronze acoustic crescent
         vg.setStrokeColor("#1f1406"); vg.setLineWidth(4.2)
-        vg.beginPath(); vg.arc(-2, 0, r * 1.12 * wavePulse, -1.08, 1.08, false, 14); vg.stroke()
+        vg.beginPath(); vg.arc(-2, 0, r * 1.12 * wavePulse, -1.08, 1.08, false, 10); vg.stroke()
         -- Primary golden toll wave
         vg.setStrokeColor(pal.r, pal.g, pal.b, 1.0); vg.setLineWidth(2.4)
-        vg.beginPath(); vg.arc(-2, 0, r * 1.12 * wavePulse, -1.08, 1.08, false, 14); vg.stroke()
+        vg.beginPath(); vg.arc(-2, 0, r * 1.12 * wavePulse, -1.08, 1.08, false, 10); vg.stroke()
         -- Trailing echo crescent
         vg.setStrokeColor(pal.lr, pal.lg, pal.lb, 0.72); vg.setLineWidth(1.5)
-        vg.beginPath(); vg.arc(-7.5, 0, r * 0.86 * wavePulse, -0.92, 0.92, false, 12); vg.stroke()
+        vg.beginPath(); vg.arc(-7.5, 0, r * 0.86 * wavePulse, -0.92, 0.92, false, 8); vg.stroke()
         -- Inner resonant highlight & chime tip sparks
         vg.setStrokeColor("#fff6cc"); vg.setLineWidth(1.1)
-        vg.beginPath(); vg.arc(-1.8, 0, r * 1.14 * wavePulse, -0.78, 0.78, false, 12); vg.stroke()
+        vg.beginPath(); vg.arc(-1.8, 0, r * 1.14 * wavePulse, -0.78, 0.78, false, 8); vg.stroke()
         if not simpleEffects then
           local topX, topY = -2 + cos(-1.08) * r * 1.12 * wavePulse, sin(-1.08) * r * 1.12 * wavePulse
           vg.setFillColor("#fff6cc")
@@ -4382,23 +4424,29 @@ function M.drawProjectiles(world, frameCount, playerRef)
       elseif bType == "MIRROR_SHARD" then
         local pal = getColorPalette(eb.color, "#8be7ff")
         vg.rotate(ang)
-        useLinGrad(-20, 0, 8, 0, MIRROR_TAIL_STOPS)
+        -- 2 convex translucent diamonds (zero gradient shader switch)
+        vg.setFillColor(139 / 255, 231 / 255, 1.0, 0.34)
         vg.beginPath()
         vg.moveTo(-20, 0); vg.lineTo(-4, -3.6); vg.lineTo(8, 0); vg.lineTo(-4, 3.6)
         vg.closePath(); vg.fill()
-        vg.setFillGradient(nil)
+        vg.setFillColor(237 / 255, 250 / 255, 1.0, 0.56)
+        vg.beginPath()
+        vg.moveTo(-12.5, 0); vg.lineTo(-2, -2.1); vg.lineTo(6.5, 0); vg.lineTo(-2, 2.1)
+        vg.closePath(); vg.fill()
         -- Two-facet asymmetric glass shard with gothic ink outline
         vg.setFillColor("#edfaff"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
         vg.beginPath(); vg.moveTo(10.5, 0); vg.lineTo(-1.5, -5.0); vg.lineTo(-8.5, -0.8); vg.lineTo(-3.5, 0.6); vg.closePath(); vg.fill(); vg.stroke()
         vg.setFillColor(pal.r * 0.72, pal.g * 0.84, pal.b * 0.96, 1.0); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
         vg.beginPath(); vg.moveTo(10.5, 0); vg.lineTo(-3.5, 0.6); vg.lineTo(-8.5, -0.8); vg.lineTo(-4.0, 4.4); vg.closePath(); vg.fill(); vg.stroke()
-        -- Fracture highlight line & 4-point prismatic glint
+        -- Fracture highlight line & 2 crossed convex diamonds (zero triangulation!)
         vg.setStrokeColor("#ffffff"); vg.setLineWidth(0.95)
         vg.beginPath(); vg.moveTo(-5.5, -0.2); vg.lineTo(8.5, 0); vg.stroke()
         vg.setFillColor("#ffffff")
         vg.beginPath()
-        vg.moveTo(9.0, -3.2); vg.lineTo(9.8, -0.8); vg.lineTo(12.2, 0); vg.lineTo(9.8, 0.8)
-        vg.lineTo(9.0, 3.2); vg.lineTo(8.2, 0.8); vg.lineTo(5.8, 0); vg.lineTo(8.2, -0.8)
+        vg.moveTo(9.0, -3.2); vg.lineTo(9.8, 0); vg.lineTo(9.0, 3.2); vg.lineTo(8.2, 0)
+        vg.closePath(); vg.fill()
+        vg.beginPath()
+        vg.moveTo(5.8, 0); vg.lineTo(9.0, -0.8); vg.lineTo(12.2, 0); vg.lineTo(9.0, 0.8)
         vg.closePath(); vg.fill()
 
       elseif bType == "RUNE_BOLT" then
@@ -4406,16 +4454,21 @@ function M.drawProjectiles(world, frameCount, playerRef)
         local r = max(5.5, eb.radius or 5.5)
         vg.push()
         vg.rotate(ang)
-        useLinGrad(-20, 0, 5, 0, pal.tail)
+        -- 2 convex translucent diamonds (zero gradient shader switch)
+        vg.setFillColor(pal.r, pal.g, pal.b, 0.34)
         vg.beginPath()
         vg.moveTo(-20, 0); vg.lineTo(-2, -r * 0.70); vg.lineTo(6, 0); vg.lineTo(-2, r * 0.70)
         vg.closePath(); vg.fill()
-        vg.setFillGradient(nil)
+        vg.setFillColor(pal.lr, pal.lg, pal.lb, 0.52)
+        vg.beginPath()
+        vg.moveTo(-12.5, 0); vg.lineTo(-1, -r * 0.42); vg.lineTo(4.5, 0); vg.lineTo(-1, r * 0.42)
+        vg.closePath(); vg.fill()
         vg.pop()
         if not simpleEffects then
-          useRadGrad(0, 0, 1, 0, 0, r * 2.0, pal.halo)
-          vg.fillCircle(0, 0, r * 2.0, 16)
-          vg.setFillGradient(nil)
+          vg.setFillColor(pal.r, pal.g, pal.b, 0.16)
+          vg.fillCircle(0, 0, r * 1.95, 12)
+          vg.setFillColor(pal.lr, pal.lg, pal.lb, 0.28)
+          vg.fillCircle(0, 0, r * 1.35, 12)
         end
         -- Rotating runic diamond seal
         vg.push()
@@ -4486,66 +4539,62 @@ function M.drawProjectiles(world, frameCount, playerRef)
       elseif bType == "CHAIN_HOOK" then
         -- Unified with love-app/tools/skins/enemies/chainFlayer.mjs:
         -- Chain emerges directly from the executioner's outstretched shackled hand (0.68, -0.02) in THROW pose!
-        local pe = eb.parentEntity
-        local px, py
-        if pe and not pe.dead and (pe.hp or 1) > 0 then
-          local pR = pe.radius or 16
-          local pF = pe.facing or 1
-          px = pe.x + pF * pR * (eb.anchorLocalX or 0.68)
-          py = pe.y + pR * (eb.anchorLocalY or -0.02)
-          eb.parentX, eb.parentY = px, py
-        else
-          px, py = eb.parentX, eb.parentY
+        local px, py = chainPx, chainPy
+        if not px or not py then
+          local pe = eb.parentEntity
+          if pe and not pe.dead and (pe.hp or 1) > 0 then
+            local pR = pe.radius or 16
+            local pF = pe.facing or 1
+            px = pe.x + pF * pR * (eb.anchorLocalX or 0.68)
+            py = pe.y + pR * (eb.anchorLocalY or -0.02)
+            eb.parentX, eb.parentY = px, py
+          else
+            px, py = eb.parentX, eb.parentY
+          end
         end
         if px and py then
           local rx, ry = px - eb.x, py - eb.y
           local chainLen = math.sqrt(rx * rx + ry * ry)
           if chainLen > 3 then
             local chainAng = math.atan2(-ry, -rx)
-            -- Subtle dark ink core spine so chain reads cleanly at any speed
+            -- Dark ink core spine so chain reads cleanly at any speed
             vg.setStrokeColor("#0c101a"); vg.setLineWidth(3.0)
             vg.beginPath(); vg.moveTo(rx, ry); vg.lineTo(0, 0); vg.stroke()
-            -- Alternating oval black-iron links scaled 1:1 with chainFlayer.mjs
-            local step = 7.2
-            local totalLinks = max(1, floor(chainLen / step))
+            -- Optimized alternating oval iron links (1 strokeEllipse pass per link, capped at 22)
+            local step = 12.5
+            local totalLinks = min(22, max(1, floor(chainLen / step)))
             for l = 0, totalLinks do
               local frac = l / totalLinks
               local lx = rx * (1 - frac)
               local ly = ry * (1 - frac)
               local broad = (l % 2 == 0)
-              local lrx = broad and 3.8 or 3.5
-              local lry = broad and 2.1 or 1.05
-              local outerW = broad and 2.6 or 2.3
-              local midW = broad and 1.45 or 1.2
-              vg.setStrokeColor("#0c101a"); vg.setLineWidth(outerW)
-              vg.strokeEllipse(lx, ly, lrx, lry, chainAng, 10)
-              vg.setStrokeColor("#4a5868"); vg.setLineWidth(midW)
-              vg.strokeEllipse(lx, ly, lrx, lry, chainAng, 10)
               if broad then
-                vg.setStrokeColor("#a6b7c9"); vg.setLineWidth(0.75)
-                vg.strokeEllipse(lx - 0.25, ly - 0.5, lrx * 0.72, lry * 0.52, chainAng, 8)
+                vg.setStrokeColor("#4a5868"); vg.setLineWidth(1.9)
+                vg.strokeEllipse(lx, ly, 4.4, 2.2, chainAng, 8)
+              else
+                vg.setStrokeColor("#2f3b49"); vg.setLineWidth(1.5)
+                vg.strokeEllipse(lx, ly, 4.0, 1.15, chainAng, 8)
               end
             end
           end
         end
-        -- Barbed cold-steel prison hook (scaled 1:1 with drawBarbedHook in chainFlayer.mjs)
+        -- Barbed cold-steel prison hook (2 convex polygons -> zero triangulation!)
         vg.rotate(ang)
         -- Rear shackle collar
         vg.setFillColor("#35404e"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
         vg.fillRect(-2.4, -2.3, 4.4, 4.6)
         vg.strokeRect(-2.4, -2.3, 4.4, 4.6)
         vg.setFillColor("#a6b7c9"); vg.fillCircle(-0.2, 0, 0.75, 6)
-        -- Curved forged hook blade
+        -- Convex shank + bend
         vg.setFillColor("#b2c4d4"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
         vg.beginPath()
-        vg.moveTo(1.8, -2.0)
-        vg.lineTo(6.8, -2.2)
-        vg.quadraticCurveTo(11.6, -1.4, 11.8, 3.3)
-        vg.quadraticCurveTo(11.0, 8.2, 4.2, 8.6)
-        vg.lineTo(1.8, 5.6)
-        vg.lineTo(5.2, 5.2)
-        vg.quadraticCurveTo(8.2, 4.9, 8.2, 2.4)
-        vg.quadraticCurveTo(8.0, 0.4, 1.8, 1.1)
+        vg.moveTo(1.8, -2.0); vg.lineTo(7.4, -2.1); vg.lineTo(11.4, 0.6); vg.lineTo(11.6, 3.6)
+        vg.lineTo(8.2, 2.8); vg.lineTo(7.2, 0.8); vg.lineTo(1.8, 1.1)
+        vg.closePath(); vg.fill(); vg.stroke()
+        -- Convex lower hook curve
+        vg.setFillColor("#9ab0c4"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
+        vg.beginPath()
+        vg.moveTo(11.6, 3.6); vg.lineTo(9.4, 7.2); vg.lineTo(4.4, 8.6); vg.lineTo(2.0, 5.6); vg.lineTo(7.8, 3.2)
         vg.closePath(); vg.fill(); vg.stroke()
         -- Top steel bevel highlight
         vg.setStrokeColor("#edf4fa"); vg.setLineWidth(0.85)
@@ -4574,11 +4623,13 @@ function M.drawProjectiles(world, frameCount, playerRef)
         -- Rear iron collar socket
         vg.setFillColor("#2b2d3b"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.2)
         vg.fillRect(-6.8, -2.2, 3.0, 4.4); vg.strokeRect(-6.8, -2.2, 3.0, 4.4)
-        -- Two-facet forged steel needle
-        vg.setFillColor("#d2d9e8"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
-        vg.beginPath(); vg.moveTo(-3.8, -2.5); vg.lineTo(10.5, 0); vg.lineTo(-3.8, 0); vg.closePath(); vg.fill(); vg.stroke()
-        vg.setFillColor("#545b73"); vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
-        vg.beginPath(); vg.moveTo(-3.8, 0); vg.lineTo(10.5, 0); vg.lineTo(-3.8, 2.5); vg.closePath(); vg.fill(); vg.stroke()
+        -- Two-facet forged steel needle with single outer ink contour
+        vg.setFillColor("#d2d9e8")
+        vg.beginPath(); vg.moveTo(-3.8, -2.5); vg.lineTo(10.5, 0); vg.lineTo(-3.8, 0); vg.closePath(); vg.fill()
+        vg.setFillColor("#545b73")
+        vg.beginPath(); vg.moveTo(-3.8, 0); vg.lineTo(10.5, 0); vg.lineTo(-3.8, 2.5); vg.closePath(); vg.fill()
+        vg.setStrokeColor("#0c101a"); vg.setLineWidth(1.3)
+        vg.beginPath(); vg.moveTo(-3.8, -2.5); vg.lineTo(10.5, 0); vg.lineTo(-3.8, 2.5); vg.closePath(); vg.stroke()
         -- Contained amethyst fuller & hot tip
         vg.setFillColor("#e056fd")
         vg.beginPath(); vg.moveTo(-2.6, -0.75); vg.lineTo(8.0, 0); vg.lineTo(-2.6, 0.75); vg.closePath(); vg.fill()
@@ -4742,6 +4793,7 @@ function M.drawProjectiles(world, frameCount, playerRef)
       end
 
       vg.pop()
+      end
     end
     vg.pop()
     vg.reset()

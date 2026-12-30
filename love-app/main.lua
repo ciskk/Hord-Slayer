@@ -6903,6 +6903,81 @@ local function runUnitAssertions()
     barks.draw(coneW, fonts, 1280, false)
     love.graphics.setCanvas()
     bCanvas:release()
+
+    -- H. Act IV (Waves 7–8) heavy vanguard + maxActive caps + Banshee decoy mute + bullet cap + culling
+    local w7Pool = poolSet(255, "HIGHLANDS")
+    assert(w7Pool.BASALT_GARGOYLE and w7Pool.GRAVE_GORGON, "Wave 7 must include heavy frontline BASALT_GARGOYLE & GRAVE_GORGON")
+    local capW7 = worldMod.new({ arenaTheme = "HIGHLANDS", sandboxMode = false })
+    for _ = 1, 6 do spawner.spawnEnemy(capW7, worldMod, "NECRO", 200, 0) end
+    for _ = 1, 6 do spawner.spawnEnemy(capW7, worldMod, "CHAIN_FLAYER", 200, 0) end
+    for _ = 1, 6 do spawner.spawnEnemy(capW7, worldMod, "TOLL_BELLRINGER", 200, 0) end
+    for _ = 1, 5 do spawner.spawnEnemy(capW7, worldMod, "RUNE_SCRIBE", 200, 0) end
+    local w7Capped = poolSet(255, "HIGHLANDS", capW7)
+    assert(not w7Capped.NECRO and not w7Capped.CHAIN_FLAYER and not w7Capped.TOLL_BELLRINGER and not w7Capped.RUNE_SCRIBE,
+      "Wave 7 maxActive caps must block over-spawning casters/flayers")
+
+    local w8Pool = poolSet(290, "HIGHLANDS")
+    assert(w8Pool.DULLAHAN_VANGUARD and w8Pool.GRAVE_GORGON and w8Pool.BASALT_GARGOYLE,
+      "Wave 8 must include heavy vanguard DULLAHAN_VANGUARD, GRAVE_GORGON & BASALT_GARGOYLE")
+    local capW8 = worldMod.new({ arenaTheme = "HIGHLANDS", sandboxMode = false })
+    for _ = 1, 8 do spawner.spawnEnemy(capW8, worldMod, "MAIDEN_THORNS", 200, 0) end
+    for _ = 1, 8 do spawner.spawnEnemy(capW8, worldMod, "MIRROR_BANSHEE", 200, 0) end
+    for _ = 1, 6 do spawner.spawnEnemy(capW8, worldMod, "TOLL_BELLRINGER", 200, 0) end
+    local w8Capped = poolSet(290, "HIGHLANDS", capW8)
+    assert(not w8Capped.MAIDEN_THORNS and not w8Capped.MIRROR_BANSHEE and not w8Capped.TOLL_BELLRINGER,
+      "Wave 8 maxActive caps must block over-spawning projectile mobs")
+
+    local decW = worldMod.new({ arenaTheme = "HIGHLANDS", sandboxMode = true })
+    local decB = spawner.spawnEnemy(decW, worldMod, "MIRROR_BANSHEE", 180, 0, { isDecoy = true })
+    decB.rangedCd = 0
+    decB.emergeTimer = 0
+    enemyBehaviorsMod.updateCommon(decW, worldMod, wmP, decB, 1.0, combat, spawner, nil, sqCam)
+    assert(#decW.enemyBullets == 0, "MIRROR_BANSHEE decoy must NOT fire MIRROR_SHARD")
+
+    -- Common bullet cap (96) + MAIDEN_THORNS cap (<=92 -> 100 max)
+    local capBW = worldMod.new({ arenaTheme = "HIGHLANDS", sandboxMode = true })
+    for i = 1, 96 do
+      capBW.enemyBullets[i] = { x = 0, y = 0, vx = 1, vy = 0, radius = 5, dmg = 5, life = 60, kind = "BELL_WAVE" }
+    end
+    local capBell = spawner.spawnEnemy(capBW, worldMod, "TOLL_BELLRINGER", 180, 0)
+    capBell.rangedCd = 0; capBell.emergeTimer = 0
+    enemyBehaviorsMod.updateCommon(capBW, worldMod, wmP, capBell, 1.0, combat, spawner, nil, sqCam)
+    assert(#capBW.enemyBullets == 96, "Common enemy bullet cap (96) must block TOLL_BELLRINGER beyond 96")
+    local capMaiden = spawner.spawnEnemy(capBW, worldMod, "MAIDEN_THORNS", 120, 0)
+    capMaiden.spikeHits = 5; capMaiden.spikeBurstTimer = 0
+    combat.applyEnemyDamage(capBW, wmP, capMaiden, 1, 0, 1, 0, false, nil, "SWORD")
+    assert(#capBW.enemyBullets == 96, "MAIDEN_THORNS retaliation must respect global bullet cap")
+    -- Priority miniboss bullet still allowed
+    local mbArt = spawner.spawnEnemy(capBW, worldMod, "ARTILLERY_MECH", 200, 0, { emergeTimer = 0 })
+    mbArt.actionState = "WINDUP"; mbArt.stateTimer = 0.5; mbArt.windupAngle = 0; mbArt.aimAngle = 0; mbArt.currentSkill = "BARRAGE"
+    require("src.entities.minibossAI").update(capBW, wmP, mbArt, 1.0, combat, spawner, nil, sqCam, worldMod)
+    assert(#capBW.enemyBullets > 96, "Miniboss bullets must bypass common enemy cap")
+
+    -- Smoke render all 6 optimized projectile types with frustum culling + vg alpha balance
+    local prW = worldMod.new({ arenaTheme = "HIGHLANDS", sandboxMode = true })
+    local prOwner = spawner.spawnEnemy(prW, worldMod, "CHAIN_FLAYER", 0, 0)
+    local prOffOwner = spawner.spawnEnemy(prW, worldMod, "CHAIN_FLAYER", 2000, 2000)
+    prW.enemyBullets = {
+      { x = 0,    y = 0,    vx = 2, vy = 0, radius = 6, dmg = 1, life = 60, kind = "BELL_WAVE",    color = "#ffd54f" },
+      { x = 40,   y = 0,    vx = 2, vy = 0, radius = 5, dmg = 1, life = 60, kind = "MIRROR_SHARD", color = "#8be7ff" },
+      { x = 80,   y = 0,    vx = 2, vy = 0, radius = 5.5, dmg = 1, life = 60, kind = "RUNE_BOLT",  color = "#70a1ff" },
+      { x = -40,  y = 0,    vx = 2, vy = 0, radius = 6.5, dmg = 1, life = 60, kind = "SHADOW_ORB", color = "#9b59b6" },
+      { x = 60,   y = 40,   vx = 2, vy = 0, radius = 7, dmg = 1, life = 60, kind = "CHAIN_HOOK",   parentEntity = prOwner, color = "#dfe4ea" },
+      { x = -80,  y = 40,   vx = 2, vy = 0, radius = 5, dmg = 1, life = 60, kind = "THORN_SPIKE",  color = "#a55eea" },
+      -- Offscreen bullets (must be culled cleanly)
+      { x = 2100, y = 2100, vx = 2, vy = 0, radius = 6, dmg = 1, life = 60, kind = "BELL_WAVE",    color = "#ffd54f" },
+      { x = 2080, y = 2040, vx = 2, vy = 0, radius = 7, dmg = 1, life = 60, kind = "CHAIN_HOOK",   parentEntity = prOffOwner, color = "#dfe4ea" },
+    }
+    local prCanvas = love.graphics.newCanvas(320, 240, { msaa = 0, dpiscale = 1 })
+    love.graphics.setCanvas({ prCanvas, stencil = true })
+    love.graphics.clear(0, 0, 0, 1)
+    vg.reset()
+    vg.setAlpha(0.85)
+    local aPr0 = vg.getAlpha()
+    hazardsRenderer.drawProjectiles(prW, 45, wmP, { x = -160, y = -120, camViewW = 320, camViewH = 240 })
+    assert(math.abs(vg.getAlpha() - 1.0) < 0.001, "drawProjectiles should reset vg state cleanly (got alpha=" .. tostring(vg.getAlpha()) .. ", prev=" .. tostring(aPr0) .. ")")
+    love.graphics.setCanvas()
+    prCanvas:release()
   end)
   if not reworkOk then print("[UNIT REWORK ERR]", tostring(reworkErr)) end
 
@@ -8809,7 +8884,7 @@ local function drawWorldScene()
   if world then
     deathAnimation.drawWorld(world)
     pickupsRenderer.drawPlayerChestArrows(world, p, tFrame)
-    hazardsRenderer.drawProjectiles(world, tFrame, p)
+    hazardsRenderer.drawProjectiles(world, tFrame, p, cam)
     if devTools.state.showObstacleHitboxes then
       require("src.render.environment.structureRenderer").drawDebugHitboxes(world.arenaTheme, cam)
     end

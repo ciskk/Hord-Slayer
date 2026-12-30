@@ -3,6 +3,7 @@
 local worldEvents = require("src.systems.worldEvents")
 local crowdFlanking = require("src.systems.crowdFlanking")
 local arenaObstacles = require("src.world.arenaObstacles")
+local waves = require("src.systems.waves")
 
 local M = {}
 
@@ -17,8 +18,27 @@ local random = math.random
 local PI = math.pi
 local TAU = PI * 2
 
+local MAX_COMMON_ENEMY_BULLETS = 96
+
+local function countActiveDecoys(world)
+  local enemies = world and world.enemies
+  if not enemies then return 0 end
+  local cnt = 0
+  for i = 1, #enemies do
+    local en = enemies[i]
+    if en and not en.dead and (en.hp or 0) > 0 and en.baseType == "MIRROR_BANSHEE" and en.isDecoy then
+      cnt = cnt + 1
+    end
+  end
+  return cnt
+end
+
 local function spawnEnemyBullet(world, x, y, ang, spd, dmg, color, radius, kind, extra)
   if not world or not world.enemyBullets then return end
+  local isPriority = extra and (extra.isBoss or extra.isBossProjectile or extra.isMiniBoss or extra.showcaseFreeze)
+  if not isPriority and #world.enemyBullets >= MAX_COMMON_ENEMY_BULLETS then
+    return nil
+  end
   local b = {
     x = x, y = y,
     vx = cos(ang) * spd, vy = sin(ang) * spd,
@@ -597,13 +617,17 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
     end
 
   elseif t == "MIRROR_BANSHEE" then
-    if (e.hitFlash or 0) > 0 and not e.hasMirrored and not e.isDecoy and spawnerMod and spawnerMod.spawnEnemy and #world.enemies < 165 then
-      e.hasMirrored = true
-      local decoy = spawnerMod.spawnEnemy(world, worldMod, "MIRROR_BANSHEE", e.x + 28, e.y - 12, { isDecoy = true })
-      if decoy then
-        decoy.hp = math.max(1, math.floor((e.maxHp or 40) * 0.25))
-        decoy.maxHp = decoy.hp
-        decoy.hasMirrored = true
+    if (e.hitFlash or 0) > 0 and not e.hasMirrored and not e.isDecoy and spawnerMod and spawnerMod.spawnEnemy then
+      local wDef = waves.getWaveProgress(world.hordeSeconds or 0)
+      local waveCap = (wDef and wDef.maxEnemies) or 110
+      if #world.enemies < waveCap and countActiveDecoys(world) < 6 then
+        e.hasMirrored = true
+        local decoy = spawnerMod.spawnEnemy(world, worldMod, "MIRROR_BANSHEE", e.x + 28, e.y - 12, { isDecoy = true })
+        if decoy then
+          decoy.hp = math.max(1, math.floor((e.maxHp or 40) * 0.25))
+          decoy.maxHp = decoy.hp
+          decoy.hasMirrored = true
+        end
       end
     end
 
@@ -958,11 +982,13 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
         local by = e.y + 0.06 * er
         spawnEnemyBullet(world, bx, by, aimAng, 4.4, e.dmg or 10, "#ffd54f", 5.5, "BELL_WAVE", { owner = e })
       elseif t == "MIRROR_BANSHEE" then
-        if abs(dx) > 2 then e.facing = (dx >= 0) and 1 or -1 end
-        local er = e.radius or 13
-        local mx = e.x + (e.facing or 1) * 0.78 * er
-        local my = e.y - 0.14 * er
-        spawnEnemyBullet(world, mx, my, aimAng, 4.4, e.dmg or 10, "#8be7ff", 5, "MIRROR_SHARD", { owner = e })
+        if not e.isDecoy then
+          if abs(dx) > 2 then e.facing = (dx >= 0) and 1 or -1 end
+          local er = e.radius or 13
+          local mx = e.x + (e.facing or 1) * 0.78 * er
+          local my = e.y - 0.14 * er
+          spawnEnemyBullet(world, mx, my, aimAng, 4.4, e.dmg or 10, "#8be7ff", 5, "MIRROR_SHARD", { owner = e })
+        end
       elseif t == "SNIPER_CULTIST" then
         local fireAng = e.sniperAimAngle or aimAng
         local er = e.radius or 14
@@ -985,7 +1011,9 @@ function M.updateCommon(world, worldMod, player, e, dt60, combat, spawnerMod, au
           }
         end
       elseif t == "NECRO" then
-        if (e.summonTimer or 0) >= 125 and spawnerMod and spawnerMod.spawnEnemy and #world.enemies < 165 then
+        local wDef = waves.getWaveProgress(world.hordeSeconds or 0)
+        local waveCap = (wDef and wDef.maxEnemies) or 110
+        if (e.summonTimer or 0) >= 125 and spawnerMod and spawnerMod.spawnEnemy and #world.enemies < waveCap then
           e.summonTimer = 0
           spawnerMod.spawnEnemy(world, worldMod, "ZOMBIE", e.x + cos(aimAng) * 28, e.y + sin(aimAng) * 28, { emergeTimer = 42, emergeDuration = 42 })
         else

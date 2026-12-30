@@ -539,11 +539,11 @@ local function buildChunkData(theme, cx, cy)
             end
           end
         elseif theme == "HIGHLANDS" then
-          if h < 0.14 then
+          if h < 0.12 then
             addPine(allStructs, sid, x, y, 45 + h2 * 36)
-          else
-            local sz = 12 + h2 * 29
-            if sz >= 16 then
+          elseif h < 0.28 then
+            local sz = 14 + h2 * 27
+            if sz >= 17 then
               addRock(allStructs, sid, x, y, sz, h2)
             end
           end

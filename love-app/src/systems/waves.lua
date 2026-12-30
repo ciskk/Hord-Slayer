@@ -166,12 +166,14 @@ M.WAVE_DEFS = {
   },
   [7] = {
     index = 7, startTime = 220, duration = 40, name = "Rito das Sombras",
-    spawnInterval = 25, maxEnemies = 100, eliteChance = 0.22,
+    spawnInterval = 27, maxEnemies = 82, eliteChance = 0.24,
     entries = {
-      { type = "NECRO", minPct = 0.0, weight = 6 },
-      { type = "CHAIN_FLAYER", minPct = 0.0, weight = 7 },
-      { type = "TOLL_BELLRINGER", minPct = 0.35, weight = 6 },
-      { type = "RUNE_SCRIBE", minPct = 0.65, weight = 5 },
+      { type = "BASALT_GARGOYLE", minPct = 0.0, weight = 9 },
+      { type = "GRAVE_GORGON", minPct = 0.0, weight = 7 },
+      { type = "CHAIN_FLAYER", minPct = 0.20, weight = 4, maxActive = 6 },
+      { type = "NECRO", minPct = 0.35, weight = 4, maxActive = 6 },
+      { type = "TOLL_BELLRINGER", minPct = 0.50, weight = 4, maxActive = 6 },
+      { type = "RUNE_SCRIBE", minPct = 0.70, weight = 3, maxActive = 5 },
     },
     squads = {
       { id = "SIEGE_BATTERY", minPct = 0.0 },
@@ -180,16 +182,18 @@ M.WAVE_DEFS = {
   },
   [8] = {
     index = 8, startTime = 260, duration = 40, name = "Cortejo Espectral",
-    spawnInterval = 22, maxEnemies = 110, eliteChance = 0.25,
+    spawnInterval = 25, maxEnemies = 88, eliteChance = 0.28,
     entries = {
-      { type = "GRAVE_GORGON", minPct = 0.0, weight = 6 },
-      { type = "MIRROR_BANSHEE", minPct = 0.0, weight = 7 },
-      { type = "MAIDEN_THORNS", minPct = 0.35, weight = 6 },
-      { type = "TOLL_BELLRINGER", minPct = 0.65, weight = 5 },
+      { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 10 },
+      { type = "GRAVE_GORGON", minPct = 0.0, weight = 9 },
+      { type = "BASALT_GARGOYLE", minPct = 0.0, weight = 6 },
+      { type = "MAIDEN_THORNS", minPct = 0.30, weight = 4, maxActive = 8 },
+      { type = "MIRROR_BANSHEE", minPct = 0.35, weight = 4, maxActive = 8 },
+      { type = "TOLL_BELLRINGER", minPct = 0.65, weight = 3, maxActive = 6 },
     },
     squads = {
       { id = "DEATH_PROCESSION", minPct = 0.0 },
-      { id = "SNIPER_PINCER", minPct = 0.35 },
+      { id = "AMBUSH_COVEN", minPct = 0.40 },
     },
   },
   [9] = {
@@ -211,10 +215,10 @@ M.WAVE_DEFS = {
     index = 10, startTime = 340, duration = 45, name = "O Julgamento Final",
     spawnInterval = 17, maxEnemies = 138, eliteChance = 0.38,
     entries = {
-      { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 7 },
-      { type = "GRAVE_GORGON", minPct = 0.0, weight = 6 },
-      { type = "MIRROR_BANSHEE", minPct = 0.35, weight = 6 },
-      { type = "MAIDEN_THORNS", minPct = 0.65, weight = 6 },
+      { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 10 },
+      { type = "GRAVE_GORGON", minPct = 0.0, weight = 8 },
+      { type = "MIRROR_BANSHEE", minPct = 0.35, weight = 5, maxActive = 10 },
+      { type = "MAIDEN_THORNS", minPct = 0.65, weight = 5, maxActive = 10 },
       { type = "CURSED_CHEST", minPct = 0.65, weight = 3, maxActive = 2 },
     },
     squads = {
@@ -432,15 +436,21 @@ function M.update(world, worldMod, spawner, player, dt60, audioMod, cam)
     end
   end
 
+  local wDef = M.getWaveProgress(world.hordeSeconds)
+  local maxEnemies = wDef.maxEnemies or min(175, 55 + world.waveLevel * 18)
+
   -- 2. Encirclement Rings (every 25s starting at 32s / Wave 2+)
   if world.hordeSeconds >= (world.nextEncircleTime or 32) then
     world.nextEncircleTime = (world.nextEncircleTime or 32) + 25
-    spawner.spawnEncirclementRing(world, worldMod, player, 14 + min(12, world.waveLevel * 2), 460, cam)
+    local ringBase = 14 + min(12, world.waveLevel * 2)
+    local ringCap = max(0, (maxEnemies + 12) - #(world.enemies or {}))
+    local ringCount = min(ringBase, ringCap)
+    if ringCount >= 6 then
+      spawner.spawnEncirclementRing(world, worldMod, player, ringCount, 460, cam)
+    end
   end
 
   -- 3. Regular continuous wave spawning (progressive % unlocking, retirement & arena filter)
-  local wDef = M.getWaveProgress(world.hordeSeconds)
-  local maxEnemies = wDef.maxEnemies or min(175, 55 + world.waveLevel * 18)
   local rateMult = worldEvents.getSpawnRateMult(world)
   local spawnInterval = max(8, (wDef.spawnInterval or (34 - world.waveLevel * 3)) / rateMult)
   local eliteChance = wDef.eliteChance or 0

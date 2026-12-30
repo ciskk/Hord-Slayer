@@ -503,10 +503,10 @@ function M.applyEnemyDamage(world, player, e, amount, kb, dirX, dirY, isCrit, au
   -- Maiden of Thorns retaliation counter
   if e.baseType == "MAIDEN_THORNS" and source ~= "DOT" and source ~= "THORNS" and source ~= "CACTUS" and e.hp > 0 then
     e.spikeHits = (e.spikeHits or 0) + 1
-    if e.spikeHits >= 5 and (e.spikeBurstTimer or 0) <= 0 then
+    if e.spikeHits >= 6 and (e.spikeBurstTimer or 0) <= 0 then
       e.spikeHits = 0
-      e.spikeBurstTimer = 28
-      if world.enemyBullets then
+      e.spikeBurstTimer = 45
+      if world.enemyBullets and #world.enemyBullets <= 92 then
         for b = 0, 7 do
           local ang = b * (math.pi / 4)
           world.enemyBullets[#world.enemyBullets + 1] = {
