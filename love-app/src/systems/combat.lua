@@ -370,9 +370,9 @@ end
 function M.killEnemy(world, player, e, onDeathFn, audioMod)
   if not e or e.dead then return end
   e.hp = 0
-  -- Bosses with dedicated DEATH_COLLAPSE cinematics (Boss 1, Boss 4 & Boss 5) stay alive at hp=0
+  -- Bosses with dedicated DEATH_COLLAPSE cinematics (Boss 1, Boss 2, Boss 4 & Boss 5) stay alive at hp=0
   -- until their update() completes DEATH_COLLAPSE and sets e.dead = true.
-  if e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 5) then
+  if e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 2 or e.bossId == 5) then
     return
   end
   e.dead = true

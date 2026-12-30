@@ -46,7 +46,10 @@
     "vamp_sovereign_roar": 300,
     "worm_death_collapse": 200,
     "worm_death_sandstorm": 400,
-    "worm_death_ash_omen": 300
+    "worm_death_ash_omen": 300,
+    "monolith_chain_snap": 200,
+    "monolith_porcelain_crack": 180,
+    "monolith_collapse_seal": 300
   },
   "sfxKeys": [
     "shoot",
@@ -123,6 +126,9 @@
     "vamp_sovereign_roar",
     "worm_death_collapse",
     "worm_death_sandstorm",
-    "worm_death_ash_omen"
+    "worm_death_ash_omen",
+    "monolith_chain_snap",
+    "monolith_porcelain_crack",
+    "monolith_collapse_seal"
   ]
 }

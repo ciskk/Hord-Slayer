@@ -35,6 +35,24 @@ local function clamp01(v)
   return v
 end
 
+M.DEATH_DURATION = 360
+M.DEATH_ACT1_END = 79
+M.DEATH_ACT2_END = 180
+M.DEATH_ACT3_END = 281
+M.DEATH_SKIP_MIN_FRAMES = 75
+M.DEATH_SKIP_FADE_FRAMES = 18
+M.DEATH_AUDIO = {
+  chainSnap = { noJitter = true },
+  porcelainCrack = { noJitter = true },
+  collapseSeal = { noJitter = true },
+  clang = { pitch = 0.88 },
+  shatter = { pitch = 0.78 },
+  thud1 = { pitch = 0.76 },
+  thud2 = { pitch = 0.68 },
+  slam = { pitch = 0.74 },
+  bell = { pitch = 0.82 },
+}
+
 M.CONFIG = {
   bossId = 2,
   name = "Monólito Abissal",
@@ -47,6 +65,7 @@ M.CONFIG = {
   xp = 1200,
   color = "#c0392b",
   introDuration = 360,
+  deathDuration = M.DEATH_DURATION,
 }
 
 local ORBITAL_DIST = 114
@@ -1805,9 +1824,331 @@ local function syncIntroEndPoseToChase(e, fc)
   e.rigLastImpactTimer = 0
 end
 
+local function cleanupDeathHazards(world, e, combat)
+  local el = package.loaded["src.systems.enemyLifecycle"]
+  if el and el.cleanupBoss2Entities then
+    el.cleanupBoss2Entities(world, e, combat)
+    return
+  end
+  cleanupOrbitals(e, world)
+  e.pillars = {}
+  e.pendingPillars = {}
+  e.thermalVents = {}
+  e.delayedActions = {}
+  clearCombatLocks(e)
+  if world and world.bossTelegraphs then
+    for j = #world.bossTelegraphs, 1, -1 do
+      local t = world.bossTelegraphs[j]
+      if t and (t.boss == e or t.bossId == 2 or (world.currentBoss == e and t.type == "FALLING_ROCK")) then
+        table.remove(world.bossTelegraphs, j)
+      end
+    end
+  end
+  if world and world.enemyBullets then
+    for j = #world.enemyBullets, 1, -1 do
+      local eb = world.enemyBullets[j]
+      if eb and (eb.owner == e or eb.bossId == 2) then
+        table.remove(world.enemyBullets, j)
+      end
+    end
+  end
+  if world and world.bossProjectiles then
+    for j = #world.bossProjectiles, 1, -1 do
+      local bp = world.bossProjectiles[j]
+      if bp and (bp.owner == e or bp.bossId == 2 or bp.type == "MONOLITH_ORB") then
+        table.remove(world.bossProjectiles, j)
+      end
+    end
+  end
+  if world and world.bossShockwaves then
+    for j = #world.bossShockwaves, 1, -1 do
+      local sw = world.bossShockwaves[j]
+      if sw and (sw.owner == e or sw.bossId == 2 or (world.currentBoss == e and (sw.damage or 0) > 0)) then
+        table.remove(world.bossShockwaves, j)
+      end
+    end
+  end
+end
+
+function M.getDeathElapsed(e)
+  if not e then return 0 end
+  local maxT = max(1, e.deathMaxTimer or M.DEATH_DURATION)
+  return max(0, maxT - (e.deathTimer or 0))
+end
+
+function M.canSkipDeath(e)
+  return e ~= nil
+    and e.bossId == 2
+    and not e.dead
+    and e.actionState == "DEATH_COLLAPSE"
+    and not e.deathSkipping
+    and M.getDeathElapsed(e) >= M.DEATH_SKIP_MIN_FRAMES
+    and (e.deathProgress or 0) < 0.90
+end
+
+function M.skipDeathCollapse(_world, player, e, _audioMod, _cam)
+  if not M.canSkipDeath(e) then return false end
+  e.deathSkipping = true
+  e.deathSkipFadeTimer = M.DEATH_SKIP_FADE_FRAMES
+  e.deathSkipStartProg = e.deathProgress or 0
+  if player then
+    player.iFrames = max(player.iFrames or 0, 60)
+    player.bossIFrames = max(player.bossIFrames or 0, 60)
+  end
+  return true
+end
+
+function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audioMod, cam, _fc)
+  local maxT = max(1, e.deathMaxTimer or M.DEATH_DURATION)
+  local ex, ey = e.x or 0, e.y or 0
+  local hasAudio = (audioMod ~= nil and audioMod.play ~= nil)
+  local hasParticles = (combat ~= nil and combat.addHitParticles ~= nil)
+
+  e.isTargetable = false
+  e.isVulnerable = false
+  if player then
+    player.iFrames = max(player.iFrames or 0, 60)
+    player.bossIFrames = max(player.bossIFrames or 0, 60)
+  end
+
+  if e.deathSkipping then
+    e.deathSkipFadeTimer = max(0, (e.deathSkipFadeTimer or M.DEATH_SKIP_FADE_FRAMES) - dt60)
+    local u = clamp01(1 - (e.deathSkipFadeTimer / max(1, M.DEATH_SKIP_FADE_FRAMES)))
+    local easeU = u * u * (3 - 2 * u)
+    local pSkip = (e.deathSkipStartProg or 0) + (1.0 - (e.deathSkipStartProg or 0)) * easeU
+    e.deathProgress = pSkip
+    e.defeatProgress = pSkip
+    e.deathAct = 4
+    if e.deathSkipFadeTimer <= 0 then
+      e.deathSkipping = false
+      e.deathTimer = 0
+      e.deathProgress = 1.0
+      e.defeatProgress = 1.0
+      e.actionState = "DEAD"
+      e.dead = true
+      cleanupDeathHazards(world, e, combat)
+    end
+    return
+  end
+
+  if (e.deathHitstop or 0) > 0 then
+    e.deathHitstop = max(0, e.deathHitstop - dt60)
+    if cam and cam.triggerShake then cam.triggerShake(4.2) end
+    return
+  end
+
+  e.deathTimer = max(0, (e.deathTimer or maxT) - dt60)
+  local elapsed = max(0, maxT - e.deathTimer)
+  local p = clamp01(elapsed / maxT)
+  e.deathProgress = p
+  e.defeatProgress = p
+
+  local act1End = M.DEATH_ACT1_END
+  local act2End = M.DEATH_ACT2_END
+  local act3End = M.DEATH_ACT3_END
+
+  if elapsed <= act1End then
+    -- Ato 1 (0..79f): Ruptura do selo, falha magnética e estilhaço das correntes douradas
+    e.deathAct = 1
+    if elapsed >= 22 and not e.deathBeatChainSnap then
+      e.deathBeatChainSnap = true
+      if hasAudio then audioMod.play("monolith_chain_snap", 0.96, M.DEATH_AUDIO.chainSnap) end
+      if cam and cam.triggerShake then cam.triggerShake(9) end
+      if hasParticles then
+        combat.addHitParticles(world, ex - 58, ey - 8, "#ffd272", 10)
+        combat.addHitParticles(world, ex + 58, ey - 8, "#ffd272", 10)
+      end
+      emitIntroLightFlash(ex, ey - 10, 190, 1.0, 0.78, 0.36, 0.68, 16)
+    end
+    if elapsed >= 52 and not e.deathBeatEyeCrack then
+      e.deathBeatEyeCrack = true
+      if hasAudio then audioMod.play("monolith_porcelain_crack", 0.88, M.DEATH_AUDIO.porcelainCrack) end
+      if cam and cam.triggerShake then cam.triggerShake(5) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey - 68, "#ebe5da", 8)
+        combat.addHitParticles(world, ex, ey - 68, "#ffba52", 6)
+      end
+      emitIntroLightFlash(ex, ey - 68, 145, 1.0, 0.88, 0.62, 0.64, 14)
+    end
+    e.deathFxAcc = (e.deathFxAcc or 0) + dt60
+    if e.deathFxAcc >= 18 then
+      e.deathFxAcc = e.deathFxAcc - 18
+      if hasParticles then
+        combat.addHitParticles(world, ex + (random() - 0.5) * 64, ey - 24 + (random() - 0.5) * 44, "#ffd272", 3)
+      end
+    end
+  elseif elapsed <= act2End then
+    -- Ato 2 (79..180f): Queda das mãos de porcelana, 6 asas fincando e espinha em cascata
+    e.deathAct = 2
+    if elapsed >= 92 and not e.deathBeatHandsDrop then
+      e.deathBeatHandsDrop = true
+      if hasAudio then audioMod.play("tombstone_slam", 0.78, M.DEATH_AUDIO.thud1) end
+      if cam and cam.triggerShake then cam.triggerShake(8) end
+      if hasParticles then
+        combat.addHitParticles(world, ex - 76, ey + 44, "#ebe5da", 9)
+        combat.addHitParticles(world, ex + 84, ey + 42, "#ebe5da", 9)
+      end
+    end
+    if elapsed >= 116 and not e.deathBeatWingsT1 then
+      e.deathBeatWingsT1 = true
+      if hasAudio then audioMod.play("altar_stone_thud", 0.74, M.DEATH_AUDIO.thud1) end
+      if cam and cam.triggerShake then cam.triggerShake(6) end
+      if hasParticles then
+        combat.addHitParticles(world, ex - 92, ey + 38, "#475464", 8)
+        combat.addHitParticles(world, ex + 92, ey + 38, "#475464", 8)
+      end
+    end
+    if elapsed >= 138 and not e.deathBeatWingsT2 then
+      e.deathBeatWingsT2 = true
+      if hasAudio then audioMod.play("altar_stone_thud", 0.78, M.DEATH_AUDIO.thud2) end
+      if cam and cam.triggerShake then cam.triggerShake(6.5) end
+      if hasParticles then
+        combat.addHitParticles(world, ex - 68, ey + 48, "#475464", 8)
+        combat.addHitParticles(world, ex + 68, ey + 48, "#475464", 8)
+      end
+    end
+    if elapsed >= 160 and not e.deathBeatWingsT3 then
+      e.deathBeatWingsT3 = true
+      if hasAudio then audioMod.play("shatter", 0.72, M.DEATH_AUDIO.shatter) end
+      if cam and cam.triggerShake then cam.triggerShake(7.5) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey + 44, "#ffd272", 7)
+        combat.addHitParticles(world, ex, ey + 48, "#8c949f", 8)
+      end
+    end
+  elseif elapsed <= act3End then
+    -- Ato 3 (180..281f): Queda do relicário, reabertura da fenda e estilhaço da máscara
+    e.deathAct = 3
+    if elapsed >= 198 and not e.deathBeatReliquarySlam then
+      e.deathBeatReliquarySlam = true
+      e.deathHitstop = 3
+      if hasAudio then
+        audioMod.play("hammer_slam", 0.92, M.DEATH_AUDIO.slam)
+        audioMod.play("monolith_porcelain_crack", 0.92, M.DEATH_AUDIO.porcelainCrack)
+      end
+      if cam and cam.triggerShake then cam.triggerShake(18) end
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, {
+          x = ex, y = ey + 56, radius = 24, maxRadius = 330, speed = 8.2,
+          damage = 0, knockback = 0, aspectY = 0.42, thickness = 3.0,
+          color = "#d29c64", colorRgb = "210, 156, 100",
+        })
+      end
+      if groundCracks and groundCracks.addGroundCrater then
+        groundCracks.addGroundCrater(ex, ey + 56, PI * 0.5, 92, 3, false, 0)
+      end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey + 44, "#ebe5da", 14)
+        combat.addHitParticles(world, ex, ey + 56, "#475464", 16)
+        combat.addHitParticles(world, ex, ey + 48, "#f39c12", 10)
+      end
+      emitIntroLightFlash(ex, ey + 34, 290, 1.0, 0.72, 0.34, 0.86, 22)
+    end
+    if elapsed >= 238 and not e.deathBeatLastPulse then
+      e.deathBeatLastPulse = true
+      if hasAudio then audioMod.play("bell_toll", 0.84, M.DEATH_AUDIO.bell) end
+      if cam and cam.triggerShake then cam.triggerShake(4) end
+      emitIntroLightFlash(ex, ey + 18, 170, 0.96, 0.68, 0.30, 0.48, 24)
+    end
+  else
+    -- Ato 4 (281..360f): Selo mineral frio no basalto
+    e.deathAct = 4
+    if elapsed >= 286 and not e.deathBeatSeal then
+      e.deathBeatSeal = true
+      if hasAudio then audioMod.play("monolith_collapse_seal", 0.96, M.DEATH_AUDIO.collapseSeal) end
+      if cam and cam.triggerShake then cam.triggerShake(7) end
+      if hasParticles then
+        combat.addHitParticles(world, ex, ey + 50, "#b0bcc8", 12)
+      end
+    end
+    e.deathFxAcc = (e.deathFxAcc or 0) + dt60
+    if e.deathFxAcc >= 14 then
+      e.deathFxAcc = e.deathFxAcc - 14
+      if hasParticles then
+        combat.addHitParticles(world, ex + (random() - 0.5) * 90, ey + 48, "#ced8e2", 2)
+      end
+    end
+  end
+
+  if e.deathTimer <= 0 then
+    e.deathProgress = 1.0
+    e.defeatProgress = 1.0
+    e.actionState = "DEAD"
+    e.dead = true
+  end
+end
+
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
-  if not e or e.dead or e.hp <= 0 then return end
+  if not e or e.dead then return end
   local fc = world.frameCount or 0
+
+  -- 0. DEATH_COLLAPSE (360f / 6.0s 4-act choreography: chains -> hands/wings -> fissure slam -> mineral seal)
+  if (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
+    e.hp = 0
+    e.actionState = "DEATH_COLLAPSE"
+    e.deathMaxTimer = M.DEATH_DURATION
+    e.deathTimer = M.DEATH_DURATION
+    e.deathProgress = 0
+    e.defeatProgress = 0
+    e.deathAct = 1
+    e.deathHitstop = 4
+    e.deathSeed = floor(random() * 10000)
+    e.deathStartPhase = pIdx(e)
+    e.deathPoolsLaid = true
+    e.deathSkipping = false
+    e.deathSkipFadeTimer = 0
+    e.deathSkipStartProg = 0
+    e.deathFxAcc = 0
+    e.deathBeatChainSnap = false
+    e.deathBeatEyeCrack = false
+    e.deathBeatHandsDrop = false
+    e.deathBeatWingsT1 = false
+    e.deathBeatWingsT2 = false
+    e.deathBeatWingsT3 = false
+    e.deathBeatReliquarySlam = false
+    e.deathBeatLastPulse = false
+    e.deathBeatSeal = false
+    e.isTargetable = false
+    e.isVulnerable = false
+    e.damageMitigation = 0
+    e.damageTakenMult = 1.0
+
+    -- Snapshot live Litocistos before clearing orbitals for Phase 2 falling-orb render
+    local snapOrbs = {}
+    if e.orbitals then
+      for i = 1, #e.orbitals do
+        local o = e.orbitals[i]
+        if o and o.active and not o.dead and (o.hp or 0) > 0 then
+          snapOrbs[#snapOrbs + 1] = {
+            relX = (o.x or e.x or 0) - (e.x or 0),
+            relY = (o.y or e.y or 0) - (e.y or 0),
+            angle = o.orbitAngle or o.angle or 0,
+            dist = o.dist or ORBITAL_DIST,
+          }
+        end
+      end
+    end
+    e.deathLitocistos = snapOrbs
+
+    if player then
+      player.iFrames = max(player.iFrames or 0, 90)
+      player.bossIFrames = max(player.bossIFrames or 0, 90)
+    end
+    cleanupDeathHazards(world, e, combat)
+    if audioMod and audioMod.play then
+      audioMod.play("retaliation_clang", 0.88, M.DEATH_AUDIO.clang)
+    end
+    if cam and cam.triggerShake then cam.triggerShake(14) end
+    if combat and combat.addHitParticles then
+      combat.addHitParticles(world, e.x or 0, (e.y or 0) - 48, "#ffd272", 14)
+      combat.addHitParticles(world, e.x or 0, (e.y or 0) - 24, "#475464", 10)
+    end
+    emitIntroLightFlash(e.x or 0, (e.y or 0) - 48, 240, 1.0, 0.84, 0.42, 0.84, 20)
+    return
+  elseif e.actionState == "DEATH_COLLAPSE" then
+    M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audioMod, cam, fc)
+    return
+  end
   e.floatBob = sin(fc * 0.05) * 5
   e.magmaPulse = (sin(fc * (e.isEnraged and 0.18 or 0.09)) + 1) * 0.5
   e.heatIntensity = e.isPhase3 and 1.0 or (e.isEnraged and 0.70 or 0.35)
@@ -3364,6 +3705,138 @@ end
 
 function M.draw(e, frameCount, world)
   return abyssalMonolithRenderer.draw(e, frameCount, world)
+end
+
+function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment)
+  local combat = require("src.systems.combat")
+  local enemyLifecycle = require("src.systems.enemyLifecycle")
+  local waves = require("src.systems.waves")
+  local audioMod = package.loaded["src.core.audio"] or require("src.core.audio")
+  assert(audioMod.hasSfx("monolith_chain_snap"), "Missing SFX monolith_chain_snap.wav")
+  assert(audioMod.hasSfx("monolith_porcelain_crack"), "Missing SFX monolith_porcelain_crack.wav")
+  assert(audioMod.hasSfx("monolith_collapse_seal"), "Missing SFX monolith_collapse_seal.wav")
+
+  local dw = worldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
+  dw.bossMode = true
+  dw.bossIndex = 2
+  dw.bossesDefeatedThisRun = {}
+  local dp = { x = 220, y = 40, vx = 0, vy = 0, radius = 14, hp = 200, maxHp = 200, iFrames = 0, bossIFrames = 0, goldMultiplier = 1.0 }
+  local db = spawner.spawnBoss(dw, dp, 2, nil, nil, combat)
+  dw.currentBoss = db
+  db.actionState = "CHASE"
+  db.isTargetable = true
+  db.x, db.y = 0, 0
+  db.pillars = { { x = 120, y = 0, radius = 28 } }
+  db.thermalVents = { { x = -90, y = 20, radius = 36 } }
+  db.delayedActions = { { timer = 10, fn = function() error("delayedActions must be cleared on death") end } }
+  dw.bossTelegraphs = {
+    { type = "TECTONIC_SLAM", boss = db, x = 80, y = 0, timer = 30, maxTimer = 45 },
+    { type = "FALLING_ROCK", x = 180, y = 20, radius = 42, timer = 40, maxTimer = 46 },
+  }
+  dw.enemyBullets = { { x = 30, y = 0, owner = db, isBoss = true, bossId = 2, life = 90 } }
+  dw.bossProjectiles = { { type = "MONOLITH_ORB", owner = db, x = 50, y = 0, life = 90 } }
+  dw.bossShockwaves = { { x = 0, y = 0, radius = 20, maxRadius = 200, speed = 5, damage = 40 } }
+  spawner.spawnEnemy(dw, worldMod, "MAGMA_SLAG", 100, 10)
+  dw.grid:rebuild(dw.enemies)
+  environment.clearBloodSplats()
+
+  local sfxCounts = {}
+  local mockAudio = {
+    play = function(name)
+      sfxCounts[name] = (sfxCounts[name] or 0) + 1
+    end,
+  }
+
+  combat.killEnemy(dw, dp, db, nil, nil)
+  assert(db.hp == 0 and db.dead == false, "killEnemy must keep Boss 2 alive at hp=0 for DEATH_COLLAPSE")
+  enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam)
+  assert(db.actionState == "DEATH_COLLAPSE" and db.isTargetable == false and db.deathPoolsLaid == true,
+    "Boss 2 must enter DEATH_COLLAPSE with deathPoolsLaid=true")
+  assert(#dw.bossTelegraphs == 0 and #dw.enemyBullets == 0 and #dw.bossProjectiles == 0 and #dw.bossShockwaves == 0,
+    "Boss 2 DEATH_COLLAPSE must clear telegraphs (incl. FALLING_ROCK), bullets, projectiles & damaging shockwaves")
+  assert(#(db.pillars or {}) == 0 and #(db.thermalVents or {}) == 0 and #(db.delayedActions or {}) == 0,
+    "Boss 2 DEATH_COLLAPSE must clear pillars, thermalVents & delayedActions")
+  assert(dp.iFrames >= 90 and dp.bossIFrames >= 90, "Boss 2 DEATH_COLLAPSE must shield player")
+  assert(#(db.deathLitocistos or {}) == 3, "Boss 2 must snapshot live Litocistos on death entry")
+  assert(#dw.enemies == 1, "Living Litocistos and MAGMA_SLAG must be cleared on Boss 2 death entry")
+  assert(M.canSkipDeath(db) == false, "Boss 2 death must not be skippable before min frames")
+
+  -- Tick full 4-act sequence including 4f initial hitstop + 3f Act 3 impact hitstop (367 ticks max)
+  for _ = 1, 35 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(db.deathAct == 1 and db.deathBeatChainSnap == true and db.dead == false, "Boss 2 Act 1 must trigger chain snap")
+  for _ = 1, 65 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(db.deathAct == 2 and db.deathBeatHandsDrop == true and M.canSkipDeath(db) == true, "Boss 2 Act 2 must drop hands and allow skip")
+  for _ = 1, 115 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(db.deathAct == 3 and db.deathBeatReliquarySlam == true and db.dead == false, "Boss 2 Act 3 must trigger reliquary slam")
+  local hasZeroDmgSw = false
+  for _, sw in ipairs(dw.bossShockwaves or {}) do
+    if (sw.damage or 0) == 0 and (sw.knockback or 0) == 0 then hasZeroDmgSw = true end
+  end
+  assert(hasZeroDmgSw == true, "Boss 2 Act 3 slam must emit decorative zero-damage shockwave")
+  for _ = 1, 95 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(db.deathAct == 4 and db.deathBeatSeal == true and db.dead == false, "Boss 2 Act 4 must trigger mineral seal")
+  for _ = 1, 70 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(db.dead == true and db.actionState == "DEAD" and #dw.enemies == 0 and dw.bossesDefeatedThisRun[2] == true,
+    "Boss 2 must complete DEATH_COLLAPSE cleanly and record defeat")
+  assert((sfxCounts["retaliation_clang"] or 0) >= 1 and (sfxCounts["monolith_chain_snap"] or 0) >= 1
+    and (sfxCounts["monolith_porcelain_crack"] or 0) >= 2 and (sfxCounts["tombstone_slam"] or 0) >= 1
+    and (sfxCounts["altar_stone_thud"] or 0) >= 2 and (sfxCounts["shatter"] or 0) >= 1
+    and (sfxCounts["hammer_slam"] or 0) >= 1 and (sfxCounts["bell_toll"] or 0) >= 1
+    and (sfxCounts["monolith_collapse_seal"] or 0) >= 1,
+    "Boss 2 DEATH_COLLAPSE must play all curated SFX beats")
+  assert((sfxCounts["death_nova"] or 0) == 0, "Boss 2 DEATH_COLLAPSE must suppress generic death_nova")
+  assert(environment.getBloodSplatCount() == 0, "Boss 2 DEATH_COLLAPSE must suppress generic magma blood splats")
+
+  waves.update(dw, worldMod, spawner, dp, 1.0, nil, cam)
+  assert(dw.bossMode == false and dw.waitingForBossChest == true and #dw.chests >= 1,
+    "waves.update must spawn Boss chest after Boss 2 DEATH_COLLAPSE")
+  assert(dw.activeBark ~= nil and dw.activeBark.eventType == "DEFEAT",
+    "Boss 2 DEFEAT bark must fire after DEATH_COLLAPSE finishes")
+
+  -- Skip flow check (fresh instance)
+  local sw = worldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
+  sw.bossMode = true
+  sw.bossIndex = 2
+  sw.bossesDefeatedThisRun = {}
+  local sb = spawner.spawnBoss(sw, dp, 2, nil, nil, combat)
+  sw.currentBoss = sb
+  sb.actionState = "CHASE"
+  combat.killEnemy(sw, dp, sb, nil, nil)
+  enemyLifecycle.updateAll(sw, worldMod, dp, 1.0, combat, mockAudio, cam)
+  for _ = 1, 82 do enemyLifecycle.updateAll(sw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(M.canSkipDeath(sb) == true and M.skipDeathCollapse(sw, dp, sb, mockAudio, cam) == true,
+    "Boss 2 skipDeathCollapse must succeed after DEATH_SKIP_MIN_FRAMES")
+  for _ = 1, 20 do enemyLifecycle.updateAll(sw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(sb.dead == true and sb.actionState == "DEAD" and sw.bossesDefeatedThisRun[2] == true,
+    "Boss 2 skipDeathCollapse must finish within 20f")
+
+  -- Camera framing check (Desktop + Mobile, restore cam state)
+  local snap = {
+    x = cam.x, y = cam.y, zoom = cam.zoom, baseZoom = cam.baseZoom,
+    viewW = cam.viewW, viewH = cam.viewH, camViewW = cam.camViewW, camViewH = cam.camViewH,
+    isCinematic = cam.cinematic.isCinematic, returningToPlayer = cam.cinematic.returningToPlayer,
+    letterboxProgress = cam.cinematic.letterboxProgress,
+    panX = cam.cinematic.panX, panY = cam.cinematic.panY, bossZoom = cam.cinematic.bossZoom,
+  }
+  local cw = { currentBoss = { bossId = 2, x = 0, y = 0, actionState = "DEATH_COLLAPSE", deathProgress = 0.45, defeatProgress = 0.45 } }
+  cam.updateDimensions(1280, 720)
+  for _ = 1, 40 do cam.updateBossChoreography(1.0, cw, dp, nil) end
+  local deskRatio = cam.zoom / cam.baseZoom
+  assert(deskRatio >= 0.84 and deskRatio <= 1.12, "Boss 2 desktop death camera zoom must stay framed, got " .. tostring(deskRatio))
+  cam.updateDimensions(390, 844)
+  for _ = 1, 40 do cam.updateBossChoreography(1.0, cw, dp, nil) end
+  local mobRatio = cam.zoom / cam.baseZoom
+  assert(mobRatio >= 0.78 and mobRatio <= 1.06, "Boss 2 mobile death camera zoom must stay framed, got " .. tostring(mobRatio))
+
+  cam.updateDimensions(snap.viewW, snap.viewH)
+  cam.x, cam.y, cam.zoom, cam.baseZoom = snap.x, snap.y, snap.zoom, snap.baseZoom
+  cam.camViewW, cam.camViewH = snap.camViewW, snap.camViewH
+  cam.cinematic.isCinematic = snap.isCinematic
+  cam.cinematic.returningToPlayer = snap.returningToPlayer
+  cam.cinematic.letterboxProgress = snap.letterboxProgress
+  cam.cinematic.panX, cam.cinematic.panY, cam.cinematic.bossZoom = snap.panX, snap.panY, snap.bossZoom
+  environment.clearBloodSplats()
+  return true
 end
 
 return M

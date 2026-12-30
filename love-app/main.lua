@@ -8071,6 +8071,7 @@ function love.load(args)
     unitChecks.boss_bark_redesign_and_timing = runBossBarkRedesignAndTimingUnitTest()
     unitChecks.desert_cactus_hazards = runDesertCactusHazardUnitTest()
     unitChecks.boss_spawn_intro_slowmo = require("src.systems.bossPhaseCinematic").runSpawnIntroSlowMoUnitTest(worldMod, playerMod, spawner, cam, environment)
+    unitChecks.boss2_death_phase1 = require("src.entities.bosses.abyssalMonolith").runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment)
     unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
     unitChecks.phase5_dynamic_lighting = ls.runUnitTest(worldPipeline, graphicsQuality, postfx)
     unitChecks.phase6_cinematic_fx = cfx.runUnitTest(worldPipeline, graphicsQuality, postfx)
@@ -8611,6 +8612,10 @@ function love.update(dt)
       and b1 ~= nil and not b1.dead and b1.bossId == 1 and b1.actionState == "SPAWN_INTRO"
       and (progression.hasSeenBossIntro(1) or world.bossIntroSkipHintForce == true)
       and (vampireLordIntro.getIntroProgress(b1) >= 0.08 and vampireLordIntro.getIntroProgress(b1) < 0.92)
+    world._canSkipBoss2Death = (uiScreen == "PLAYING")
+      and not world.isPaused and not world.isGameOver and not world.isLevelUpOpen and not world.chestModal
+      and b1 ~= nil and not b1.dead and b1.bossId == 2
+      and bossRegistry.getBossModule(2).canSkipDeath(b1)
     world._canSkipBoss5Death = (uiScreen == "PLAYING")
       and not world.isPaused and not world.isGameOver and not world.isLevelUpOpen and not world.chestModal
       and b1 ~= nil and not b1.dead and b1.bossId == 5
@@ -12490,6 +12495,11 @@ function love.keypressed(key, scancode, isrepeat)
 
   if not isrepeat and canSkipBoss1Intro() and (key == "space" or key == "return" or key == "kpenter") then
     trySkipBoss1Intro()
+    return
+  end
+
+  if not isrepeat and world and world._canSkipBoss2Death and (key == "space" or key == "return" or key == "kpenter" or key == "escape") then
+    bossRegistry.getBossModule(2).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
     return
   end
 

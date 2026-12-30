@@ -42,14 +42,63 @@ end
 
 local function cleanupBoss2Entities(world, e, combatMod)
   if not e or e.bossId ~= 2 then return end
+  if e.orbitals then
+    for j = 1, #e.orbitals do
+      local o = e.orbitals[j]
+      if o then
+        o.active = false
+        o.isTargetable = false
+        o.hp = 0
+        o.dead = true
+        o.deathProcessed = true
+      end
+    end
+  end
+  e.orbitals = {}
   e.pillars = {}
   e.pendingPillars = {}
   e.thermalVents = {}
+  e.delayedActions = {}
+  e.charge = nil
+  e.siphonBlockedByPillar = nil
+  e.aimLocked = false
   e.sweepIsCombo = false
   e.sweepHitDone = false
   e.sweepProgress = 0
   e.sweepFurrowIdx = 0
   e.sweepSlashFade = 0
+  if world and world.bossTelegraphs then
+    for j = #world.bossTelegraphs, 1, -1 do
+      local t = world.bossTelegraphs[j]
+      if t and (t.boss == e or t.bossId == 2 or (world.currentBoss == e and t.type == "FALLING_ROCK")) then
+        table.remove(world.bossTelegraphs, j)
+      end
+    end
+  end
+  if world and world.enemyBullets then
+    for j = #world.enemyBullets, 1, -1 do
+      local eb = world.enemyBullets[j]
+      if eb and (eb.owner == e or eb.bossId == 2) then
+        table.remove(world.enemyBullets, j)
+      end
+    end
+  end
+  if world and world.bossProjectiles then
+    for j = #world.bossProjectiles, 1, -1 do
+      local bp = world.bossProjectiles[j]
+      if bp and (bp.owner == e or bp.bossId == 2 or bp.type == "MONOLITH_ORB") then
+        table.remove(world.bossProjectiles, j)
+      end
+    end
+  end
+  if world and world.bossShockwaves then
+    for j = #world.bossShockwaves, 1, -1 do
+      local sw = world.bossShockwaves[j]
+      if sw and (sw.owner == e or sw.bossId == 2 or (world.currentBoss == e and (sw.damage or 0) > 0)) then
+        table.remove(world.bossShockwaves, j)
+      end
+    end
+  end
   local enemies = world and world.enemies
   if not enemies then return end
   for j = 1, #enemies do
@@ -58,15 +107,19 @@ local function cleanupBoss2Entities(world, e, combatMod)
       m.hp = 0
       m.dead = true
       m.deathProcessed = true
+      m.active = false
+      m.isTargetable = false
       if m.baseType == "MAGMA_SLAG" then
         enemyDeaths.addDyingEnemy(world, m, 0)
       end
       if combatMod and combatMod.addHitParticles then
-        combatMod.addHitParticles(world, m.x, m.y, "#ff6b35", 8)
+        combatMod.addHitParticles(world, m.x, m.y, m.baseType == "LITOCISTO" and "#ffd272" or "#ff6b35", 8)
       end
     end
   end
 end
+
+M.cleanupBoss2Entities = cleanupBoss2Entities
 
 local function cleanupBoss1Entities(world, e, combatMod)
   if not e or e.bossId ~= 1 then return end
@@ -111,7 +164,7 @@ end
 M.cleanupBoss1Entities = cleanupBoss1Entities
 
 local function hasDeathCollapse(e)
-  return e ~= nil and e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 5)
+  return e ~= nil and e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 2 or e.bossId == 5)
 end
 
 local function cleanupBoss5Entities(world, e, combatMod)
@@ -574,7 +627,7 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
             world.bossesDefeatedThisRun[bid] = true
             progression.recordCreatureKill("BOSS_" .. tostring(bid))
             progression.recordRunProgress({ bossDefeated = bid }, audioMod)
-            if bid ~= 1 and bid ~= 5 and audioMod and audioMod.play then audioMod.play("death_nova") end
+            if bid ~= 1 and bid ~= 2 and bid ~= 5 and audioMod and audioMod.play then audioMod.play("death_nova") end
             if not e.deathPoolsLaid then
               local bR = e.radius or 34
               local bHitAng = atan2(e.y - player.y, e.x - player.x)
@@ -619,13 +672,13 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
           e.dead = true
         end
       elseif hasDeathCollapse(e) and not e.dead and (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
-        -- Let Boss 4 & Boss 5 enter DEATH_COLLAPSE on next tick rather than splicing
+        -- Let Boss 1, Boss 2, Boss 4 & Boss 5 enter DEATH_COLLAPSE on next tick rather than splicing
         bossRegistry.updateBoss(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       end
     end
   end
 
-  -- Compact dead enemies cleanly (preserving Boss 4 & Boss 5 during DEATH_COLLAPSE) & immediately sync SpatialGrid
+  -- Compact dead enemies cleanly (preserving bosses during DEATH_COLLAPSE) & immediately sync SpatialGrid
   local write = 1
   for i = 1, #enemies do
     local e = enemies[i]
