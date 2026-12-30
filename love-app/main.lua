@@ -217,6 +217,7 @@ local function startNewMatch(heroKey, opts)
   end
   world.worldProps = {}
   world.boss2RelicRemains = nil
+  world.boss2PostDeathMist = nil
   world.boss5PostDeathStorm = nil
   environment.clearBloodSplats()
   groundCracks.clearGroundCraters()
@@ -7147,6 +7148,12 @@ local function stepWorldSimulation(dt60, qaAutoPick)
       world.boss5PostDeathStorm = nil
     end
   end
+  if world.boss2PostDeathMist then
+    world.boss2PostDeathMist.timer = (world.boss2PostDeathMist.timer or 0) - dt60
+    if world.boss2PostDeathMist.timer <= 0 then
+      world.boss2PostDeathMist = nil
+    end
+  end
   if world.boss2RelicRemains and (world.boss2RelicRemains.mistTimer or 0) > 0 then
     world.boss2RelicRemains.mistTimer = math_max(0, world.boss2RelicRemains.mistTimer - dt60)
   end
@@ -8674,10 +8681,13 @@ local function drawWorldScene()
   -- Stage A: Ground Terrain, Craters & High-Quality Cast Silhouette Shadows
   environment.render(cam, tFrame, playerMod.player, world and world.currentBoss or nil)
   if world and not qa.isActive() then
-    local b5 = world.currentBoss
-    if b5 and not b5.dead and b5.bossId == 5 and b5.actionState == "DEATH_COLLAPSE"
-      and not b5.deathArenaSwapped and world.arenaTheme == "SANDWORM" then
+    local bCur = world.currentBoss
+    if bCur and not bCur.dead and bCur.bossId == 5 and bCur.actionState == "DEATH_COLLAPSE"
+      and not bCur.deathArenaSwapped and world.arenaTheme == "SANDWORM" then
       environment.prewarmThemeStep("ASHLANDS", cam, 2, 3)
+    elseif bCur and not bCur.dead and bCur.bossId == 2 and bCur.actionState == "DEATH_COLLAPSE"
+      and not bCur.deathArenaSwapped and world.arenaTheme == "MONOLITH" then
+      environment.prewarmThemeStep("HIGHLANDS", cam, 2, 3)
     elseif world.waitingForBossChest or world.chestModal then
       local regionIdx = ((world.bossesDefeated or 1) % #waves.HORDE_REGIONS) + 1
       local nextBiome = waves.HORDE_REGIONS[regionIdx]

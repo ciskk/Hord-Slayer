@@ -35,10 +35,11 @@ local function clamp01(v)
   return v
 end
 
-M.DEATH_DURATION = 420
+M.DEATH_DURATION = 450
 M.DEATH_ACT1_END = 79
 M.DEATH_ACT2_END = 180
 M.DEATH_ACT3_END = 281
+M.DEATH_ARENA_SWAP_FRAME = 382
 M.DEATH_SKIP_MIN_FRAMES = 75
 M.DEATH_SKIP_FADE_FRAMES = 18
 M.DEATH_AUDIO = {
@@ -1825,19 +1826,34 @@ local function syncIntroEndPoseToChase(e, fc)
   e.rigLastImpactTimer = 0
 end
 
-local function recordRelicRemains(world, e, mistFrames)
+local function recordPostDeathMist(world, e, durationFrames)
   if not world or not e then return end
-  local mFrames = mistFrames or 180
-  world.boss2RelicRemains = {
-    x = e.x or 0,
-    y = e.y or 0,
-    facing = e.facing or 1,
-    deathStartPhase = e.deathStartPhase or 1,
-    deathSeed = e.deathSeed or 2026,
-    deathLitocistos = e.deathLitocistos,
-    mistTimer = mFrames,
-    mistMaxTimer = mFrames,
-  }
+  world.boss2RelicRemains = nil
+  local dur = durationFrames or 45
+  local ax = e.deathAnchorX or e.x or 0
+  local ay = e.deathAnchorY or e.y or 0
+  local pm = world.boss2PostDeathMist
+  if pm then
+    pm.timer = dur
+    pm.maxTimer = dur
+    pm.coldBlend = 1.0
+    pm.seed = e.deathSeed or 2026
+    pm.x = ax
+    pm.y = ay
+    pm.facing = e.facing or 1
+    pm.deathStartPhase = e.deathStartPhase or 1
+  else
+    world.boss2PostDeathMist = {
+      timer = dur,
+      maxTimer = dur,
+      coldBlend = 1.0,
+      seed = e.deathSeed or 2026,
+      x = ax,
+      y = ay,
+      facing = e.facing or 1,
+      deathStartPhase = e.deathStartPhase or 1,
+    }
+  end
 end
 
 local function cleanupDeathHazards(world, e, combat)
@@ -1902,11 +1918,56 @@ function M.canSkipDeath(e)
     and (e.deathProgress or 0) < 0.90
 end
 
-function M.skipDeathCollapse(_world, player, e, _audioMod, _cam)
+function M.performDeathArenaSwap(world, player, e, cam, instant)
+  if not e or e.deathArenaSwapped then return false end
+  e.deathArenaSwapped = true
+  if not world or world.arenaTheme ~= "MONOLITH" then return false end
+
+  world.arenaTheme = "HIGHLANDS"
+  if groundCracks and groundCracks.clearGroundCraters then
+    groundCracks.clearGroundCraters()
+  end
+  local envMod = package.loaded["src.render.environment"] or require("src.render.environment")
+  if envMod and envMod.clearBloodSplats then
+    envMod.clearBloodSplats()
+  end
+
+  local validCam = (cam and type(cam.x) == "number" and type(cam.y) == "number"
+    and type(cam.camViewW) == "number" and type(cam.camViewH) == "number") and cam or nil
+  local gq = package.loaded["src.core.graphicsQuality"] or require("src.core.graphicsQuality")
+  local useCrossfade = (not instant) and gq and gq.config and gq.config().enableCrossfade
+  if useCrossfade and envMod and envMod.transitionTo then
+    envMod.transitionTo("HIGHLANDS", 30, validCam)
+  elseif envMod and envMod.setThemeImmediate then
+    envMod.setThemeImmediate("HIGHLANDS")
+    if validCam and envMod.warmup then
+      envMod.warmup("HIGHLANDS", validCam)
+    end
+  end
+
+  local obsMod = package.loaded["src.world.arenaObstacles"] or require("src.world.arenaObstacles")
+  if obsMod and obsMod.isThemeEnabled and obsMod.isThemeEnabled("HIGHLANDS") then
+    if player and type(player.x) == "number" and type(player.y) == "number" then
+      player.x, player.y = obsMod.findClearPosition("HIGHLANDS", player.x, player.y, player.radius or 14)
+    end
+    local ax = e.deathAnchorX or e.x or 0
+    local ay = e.deathAnchorY or e.y or 0
+    local cax, cay = obsMod.findClearPosition("HIGHLANDS", ax, ay, 28)
+    e.deathAnchorX, e.deathAnchorY = cax, cay
+    e.x, e.y = cax, cay
+  end
+  return true
+end
+
+function M.skipDeathCollapse(world, player, e, _audioMod, cam)
   if not M.canSkipDeath(e) then return false end
   e.deathSkipping = true
   e.deathSkipFadeTimer = M.DEATH_SKIP_FADE_FRAMES
   e.deathSkipStartProg = e.deathProgress or 0
+  e.deathSkipStartMist = (e.deathMist and e.deathMist.intensity) or 0
+  if not e.deathArenaSwapped then
+    M.performDeathArenaSwap(world, player, e, cam, false)
+  end
   if player then
     player.iFrames = max(player.iFrames or 0, 60)
     player.bossIFrames = max(player.bossIFrames or 0, 60)
@@ -1919,6 +1980,11 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
   local ex, ey = e.x or 0, e.y or 0
   local hasAudio = (audioMod ~= nil and audioMod.play ~= nil)
   local hasParticles = (combat ~= nil and combat.addHitParticles ~= nil)
+  local dm = e.deathMist
+  if not dm then
+    dm = { active = true, intensity = 0, spread = 0, coldBlend = 0, seed = e.deathSeed or 2026 }
+    e.deathMist = dm
+  end
 
   e.isTargetable = false
   e.isVulnerable = false
@@ -1935,14 +2001,27 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
     e.deathProgress = pSkip
     e.defeatProgress = pSkip
     e.deathAct = 4
+    dm.active = true
+    dm.intensity = (e.deathSkipStartMist or 0) * (1 - easeU)
+    dm.spread = (dm.spread or 0) + (1.0 - (dm.spread or 0)) * easeU
+    dm.coldBlend = 1.0
     if e.deathSkipFadeTimer <= 0 then
+      if not e.deathArenaSwapped then
+        M.performDeathArenaSwap(world, player, e, cam, true)
+      end
       e.deathSkipping = false
       e.deathTimer = 0
       e.deathProgress = 1.0
       e.defeatProgress = 1.0
+      dm.active = false
+      dm.intensity = 0
+      dm.spread = 1.0
+      dm.coldBlend = 1.0
+      e.x = e.deathAnchorX or e.x
+      e.y = e.deathAnchorY or e.y
       e.actionState = "DEAD"
       e.dead = true
-      recordRelicRemains(world, e, 120)
+      recordPostDeathMist(world, e, 24)
       cleanupDeathHazards(world, e, combat)
     end
     return
@@ -1959,6 +2038,7 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
   local p = clamp01(elapsed / maxT)
   e.deathProgress = p
   e.defeatProgress = p
+  dm.active = true
 
   local act1End = M.DEATH_ACT1_END
   local act2End = M.DEATH_ACT2_END
@@ -1967,6 +2047,9 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
   if elapsed <= act1End then
     -- Ato 1 (0..79f): Ruptura do selo, falha magnética e estilhaço das correntes douradas
     e.deathAct = 1
+    dm.intensity = 0
+    dm.spread = 0
+    dm.coldBlend = 0
     if elapsed >= 22 and not e.deathBeatChainSnap then
       e.deathBeatChainSnap = true
       if hasAudio then audioMod.play("monolith_chain_snap", 0.96, M.DEATH_AUDIO.chainSnap) end
@@ -1997,6 +2080,11 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
   elseif elapsed <= act2End then
     -- Ato 2 (79..180f): Queda das mãos de porcelana, 6 asas fincando e espinha em cascata
     e.deathAct = 2
+    local b2 = clamp01((elapsed - act1End) / max(1, act2End - act1End))
+    local sb2 = b2 * b2 * (3 - 2 * b2)
+    dm.intensity = 0.20 * sb2
+    dm.spread = 0.22 * sb2
+    dm.coldBlend = 0.18 * sb2
     if elapsed >= 92 and not e.deathBeatHandsDrop then
       e.deathBeatHandsDrop = true
       if hasAudio then audioMod.play("tombstone_slam", 0.78, M.DEATH_AUDIO.thud1) end
@@ -2036,6 +2124,11 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
   elseif elapsed <= act3End then
     -- Ato 3 (180..281f): Queda do relicário, reabertura da fenda e estilhaço da máscara
     e.deathAct = 3
+    local b3 = clamp01((elapsed - act2End) / max(1, act3End - act2End))
+    local sb3 = b3 * b3 * (3 - 2 * b3)
+    dm.intensity = 0.20 + 0.32 * sb3
+    dm.spread = 0.22 + 0.33 * sb3
+    dm.coldBlend = 0.18 + 0.30 * sb3
     if elapsed >= 198 and not e.deathBeatReliquarySlam then
       e.deathBeatReliquarySlam = true
       e.deathHitstop = 3
@@ -2068,8 +2161,26 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
       emitIntroLightFlash(ex, ey + 18, 170, 0.96, 0.68, 0.30, 0.48, 24)
     end
   else
-    -- Ato 4 (281..420f): Submersão completa no solo (+1.0s) e fechamento total da fenda
+    -- Ato 4 (281..450f): Submersão completa no solo, cerração mineral, swap escondido MONOLITH -> HIGHLANDS e reveal
     e.deathAct = 4
+    if elapsed < 360 then
+      local u = clamp01((elapsed - act3End) / max(1, 360 - act3End))
+      local su = u * u * (3 - 2 * u)
+      dm.intensity = 0.52 + 0.48 * su
+      dm.spread = 0.55 + 0.45 * su
+      dm.coldBlend = 0.48 + 0.42 * su
+    elseif elapsed <= 402 then
+      local u = clamp01((elapsed - 360) / 42)
+      dm.intensity = 1.0
+      dm.spread = 1.0
+      dm.coldBlend = 0.90 + 0.10 * u
+    else
+      local u = clamp01((elapsed - 402) / max(1, maxT - 402))
+      local su = u * u * (3 - 2 * u)
+      dm.intensity = 1.0 - su
+      dm.spread = 1.0
+      dm.coldBlend = 1.0
+    end
     if elapsed >= 286 and not e.deathBeatSeal then
       e.deathBeatSeal = true
       if hasAudio then audioMod.play("monolith_collapse_seal", 0.96, M.DEATH_AUDIO.collapseSeal) end
@@ -2077,6 +2188,9 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
       if hasParticles then
         combat.addHitParticles(world, ex, ey + 50, "#b0bcc8", 12)
       end
+    end
+    if elapsed >= M.DEATH_ARENA_SWAP_FRAME and not e.deathArenaSwapped then
+      M.performDeathArenaSwap(world, player, e, cam, false)
     end
     if elapsed >= 384 and not e.deathBeatFinalShut then
       e.deathBeatFinalShut = true
@@ -2097,11 +2211,20 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
   end
 
   if e.deathTimer <= 0 then
+    if not e.deathArenaSwapped then
+      M.performDeathArenaSwap(world, player, e, cam, true)
+    end
     e.deathProgress = 1.0
     e.defeatProgress = 1.0
+    dm.active = false
+    dm.intensity = 0
+    dm.spread = 1.0
+    dm.coldBlend = 1.0
+    e.x = e.deathAnchorX or e.x
+    e.y = e.deathAnchorY or e.y
     e.actionState = "DEAD"
     e.dead = true
-    recordRelicRemains(world, e, 180)
+    recordPostDeathMist(world, e, 45)
   end
 end
 
@@ -2109,7 +2232,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if not e or e.dead then return end
   local fc = world.frameCount or 0
 
-  -- 0. DEATH_COLLAPSE (360f / 6.0s 4-act choreography: chains -> hands/wings -> fissure slam -> mineral seal)
+  -- 0. DEATH_COLLAPSE (450f / 7.5s 4-act choreography: chains -> hands/wings -> fissure slam -> mineral mist swap -> HIGHLANDS reveal)
   if (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
     e.hp = 0
     e.actionState = "DEATH_COLLAPSE"
@@ -2122,9 +2245,14 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.deathSeed = floor(random() * 10000)
     e.deathStartPhase = pIdx(e)
     e.deathPoolsLaid = true
+    e.deathArenaSwapped = false
+    e.deathAnchorX = e.x or 0
+    e.deathAnchorY = e.y or 0
+    e.deathMist = { active = true, intensity = 0, spread = 0, coldBlend = 0, seed = e.deathSeed }
     e.deathSkipping = false
     e.deathSkipFadeTimer = 0
     e.deathSkipStartProg = 0
+    e.deathSkipStartMist = 0
     e.deathFxAcc = 0
     e.deathBeatChainSnap = false
     e.deathBeatEyeCrack = false
@@ -3744,6 +3872,8 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   assert(audioMod.hasSfx("monolith_porcelain_crack"), "Missing SFX monolith_porcelain_crack.wav")
   assert(audioMod.hasSfx("monolith_collapse_seal"), "Missing SFX monolith_collapse_seal.wav")
 
+  local prevEnvTheme = environment.getTheme()
+  environment.setThemeImmediate("MONOLITH")
   local dw = worldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
   dw.bossMode = true
   dw.bossIndex = 2
@@ -3803,10 +3933,18 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   assert(hasZeroDmgSw == true, "Boss 2 Act 3 slam must emit decorative zero-damage shockwave")
   for _ = 1, 95 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
   assert(db.deathAct == 4 and db.deathBeatSeal == true and db.dead == false, "Boss 2 Act 4 must trigger mineral seal")
-  for _ = 1, 130 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(db.deathMist ~= nil and db.deathMist.active == true and (db.deathMist.intensity or 0) > 0.50,
+    "Boss 2 Act 4 must ramp deathMist intensity")
+  groundCracks.addGroundCrater(40, 20, 0, 72, 2, false, 0)
+  for _ = 1, 160 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
   assert(db.deathBeatFinalShut == true, "Boss 2 Act 4 must trigger final fissure shut beat")
+  assert(db.deathArenaSwapped == true and dw.arenaTheme == "HIGHLANDS" and environment.getTheme() == "HIGHLANDS",
+    "Boss 2 Act 4 must swap MONOLITH -> HIGHLANDS under mineral mist")
+  assert(#(groundCracks.groundCraters or {}) == 0, "Boss 2 arena swap must clear basalt ground craters")
   assert(db.dead == true and db.actionState == "DEAD" and #dw.enemies == 0 and dw.bossesDefeatedThisRun[2] == true,
     "Boss 2 must complete DEATH_COLLAPSE cleanly and record defeat")
+  assert(db.deathMist.active == false and (db.deathMist.intensity or 0) == 0,
+    "Boss 2 deathMist must finish inactive at intensity 0")
   assert((sfxCounts["retaliation_clang"] or 0) >= 1 and (sfxCounts["monolith_chain_snap"] or 0) >= 1
     and (sfxCounts["monolith_porcelain_crack"] or 0) >= 2 and (sfxCounts["tombstone_slam"] or 0) >= 1
     and (sfxCounts["altar_stone_thud"] or 0) >= 2 and (sfxCounts["shatter"] or 0) >= 1
@@ -3819,18 +3957,25 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   waves.update(dw, worldMod, spawner, dp, 1.0, nil, cam)
   assert(dw.bossMode == false and dw.waitingForBossChest == true and #dw.chests >= 1,
     "waves.update must spawn Boss chest after Boss 2 DEATH_COLLAPSE")
-  assert(dw.boss2RelicRemains ~= nil and dw.boss2RelicRemains.x == db.x and dw.boss2RelicRemains.y == db.y,
-    "Boss 2 DEATH_COLLAPSE must leave persistent boss2RelicRemains")
-  assert(abs((dw.chests[1].y or 0) - (db.y + 150)) < 2,
-    "Boss 2 chest must spawn offset below buried relic (+150y)")
+  assert(dw.boss2RelicRemains == nil, "Boss 2 DEATH_COLLAPSE must not leave static boss2RelicRemains")
+  assert(dw.boss2PostDeathMist ~= nil and dw.boss2PostDeathMist.x == db.deathAnchorX and dw.boss2PostDeathMist.y == db.deathAnchorY,
+    "Boss 2 DEATH_COLLAPSE must record boss2PostDeathMist anchor coordinates")
+  local chestDy = abs((dw.chests[1].y or 0) - (db.y + 150))
+  local chestDx = abs((dw.chests[1].x or 0) - db.x)
+  assert(chestDx < 64 and chestDy < 64,
+    "Boss 2 chest must spawn near cleared anchor offset (+150y), got dx=" .. tostring(chestDx) .. " dy=" .. tostring(chestDy))
   assert(dw.activeBark ~= nil and dw.activeBark.eventType == "DEFEAT",
     "Boss 2 DEFEAT bark must fire after DEATH_COLLAPSE finishes")
   dw.bossesDefeated = 3
+  dw.postScreenSlowMoTimer = 0
   waves.onBossChestCollected(dw, worldMod)
-  assert(dw.boss2RelicRemains == nil and dw.arenaTheme == "HIGHLANDS",
-    "Collecting Boss 2 chest must clear relic remains and transition to HIGHLANDS")
+  assert(dw.arenaTheme == "HIGHLANDS" and environment.getTheme() == "HIGHLANDS",
+    "Collecting Boss 2 chest must keep HIGHLANDS active without a redundant second transition")
+  assert((dw.postScreenSlowMoTimer or 0) == 0,
+    "waves.onBossChestCollected must not duplicate chestModal postScreenSlowMoTimer")
 
   -- Skip flow check (fresh instance)
+  environment.setThemeImmediate("MONOLITH")
   local sw = worldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
   sw.bossMode = true
   sw.bossIndex = 2
@@ -3843,9 +3988,13 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   for _ = 1, 82 do enemyLifecycle.updateAll(sw, worldMod, dp, 1.0, combat, mockAudio, cam) end
   assert(M.canSkipDeath(sb) == true and M.skipDeathCollapse(sw, dp, sb, mockAudio, cam) == true,
     "Boss 2 skipDeathCollapse must succeed after DEATH_SKIP_MIN_FRAMES")
+  assert(sb.deathArenaSwapped == true and sw.arenaTheme == "HIGHLANDS" and environment.getTheme() == "HIGHLANDS",
+    "Boss 2 skipDeathCollapse must swap MONOLITH -> HIGHLANDS cleanly")
   for _ = 1, 20 do enemyLifecycle.updateAll(sw, worldMod, dp, 1.0, combat, mockAudio, cam) end
-  assert(sb.dead == true and sb.actionState == "DEAD" and sw.bossesDefeatedThisRun[2] == true and sw.boss2RelicRemains ~= nil,
-    "Boss 2 skipDeathCollapse must finish within 20f and record relic remains")
+  assert(sb.dead == true and sb.actionState == "DEAD" and sb.deathMist.active == false
+    and sw.bossesDefeatedThisRun[2] == true and sw.boss2RelicRemains == nil and sw.boss2PostDeathMist ~= nil,
+    "Boss 2 skipDeathCollapse must finish within 20f with boss2PostDeathMist and no static relic")
+  environment.setThemeImmediate(prevEnvTheme)
 
   -- Camera framing check (Desktop + Mobile, restore cam state)
   local snap = {

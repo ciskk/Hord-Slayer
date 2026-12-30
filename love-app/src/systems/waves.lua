@@ -354,10 +354,11 @@ function M.onBossChestCollected(world, worldMod)
   world.totalBossFightDuration = (world.totalBossFightDuration or 0) + waitDur
   world.waitingForBossChest = false
   world.isWavePaused = false
-  world.boss2RelicRemains = nil
-  world.postScreenSlowMoTimer = 18
   local regionIdx = ((world.bossesDefeated or 1) % #M.HORDE_REGIONS) + 1
-  world.arenaTheme = M.HORDE_REGIONS[regionIdx]
+  local nextTheme = M.HORDE_REGIONS[regionIdx]
+  if world.arenaTheme ~= nextTheme then
+    world.arenaTheme = nextTheme
+  end
 end
 
 M.completeBossEncounter = M.onBossDefeated
