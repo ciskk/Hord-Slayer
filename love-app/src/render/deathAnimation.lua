@@ -1,10 +1,20 @@
--- 4-Act Dramatic Player Death Choreography (Zero-GC, 2.5D depth)
--- Act 1 (0..46f):   COLLAPSE   - Smoothstep camera zoom (2.28x), letterbox, weapon toss arc, impact & blood pool start
--- Act 2 (46..226f): SWARM      - 3.00s (180f) mobs pile ON TOP of the corpse, biting/pouncing with gore & torn cloth;
---                                covert swap Corpse -> Articulated Hero Skeleton at t >= 165 under full pack occlusion
--- Act 3 (226..292f):DISPERSE   - Outer then inner mobs scatter radially outward & fade, dolly-in 2.28x -> 2.46x unveils skeleton
--- Act 4 (292..330f):REVEAL     - Haunting stillness on exposed skeleton, broken relic, congealed pool & high-detail fallen weapon
---       (330..355f):TRANSITION - Grave bell toll + gothic crimson nova -> Game Over modal (persisting scene behind modal)
+-- 4-Act Dramatic Player Death Choreography (Zero-GC, 2.5D depth, Natural Speeds Only)
+-- Only LITERAL living non-boss mobs within SWARM_DRAFT_RADIUS (190px) gather on the fallen hero at their real speed.
+-- No fake scavenger mobs are ever spawned.
+--
+-- Swarm branch (hasSwarm == true, 490f ≈ 8.17s @ 60Hz):
+--   Act 1 (0..72f):    COLLAPSE   - Heavy collapse, smoothstep zoom 2.25x, letterbox, parabolic weapon toss, blood start
+--   Act 2 (72..272f):  SWARM      - 3.33s literal nearby mobs walk in & feast on top of the corpse at natural speed;
+--                                   covert Corpse -> Articulated Hero Skeleton swap at t >= 215
+--   Act 3 (272..382f): DISPERSE   - 1.83s unhurried radial dispersal at real speed, dolly-in 2.25x -> 2.46x
+--   Act 4 (382..452f): REVEAL     - 1.17s haunting stillness on unobstructed hero skeleton & fallen weapon
+--         (452..490f): TRANSITION - 0.63s grave bell toll + gothic crimson nova -> Game Over modal
+--
+-- Solo branch (hasSwarm == false, 335f ≈ 5.58s @ 60Hz, e.g. Boss / hazard / distant sniper death):
+--   Act 1 (0..72f):    COLLAPSE   - Same heavy collapse, zoom 2.25x, weapon toss, blood start
+--   Act 2 (72..218f):  DECAY      - 2.43s necrotic crimson mist & rising souls shroud corpse; covert swap at t >= 165
+--   Act 3 (218..298f): REVEAL     - 1.33s haunting stillness on exposed skeleton (boss looms behind spotlight)
+--   Act 4 (298..335f): TRANSITION - 0.62s grave bell toll + gothic crimson nova -> Game Over modal
 
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
@@ -26,12 +36,16 @@ local M = {
     ROGUE     = { primary = "#e74c3c", secondary = "#ff3838", core = "#ff7675", cloth = "#141021", clothAlt = "#6b21a8" },
   },
   TIMING = {
-    COLLAPSE_END = 46,
-    SWARM_END    = 226,  -- 46 + 180 = 3.00s full swarm on corpse
-    SWAP_FRAME   = 165,  -- covert corpse -> skeleton swap under full pack occlusion
-    DISPERSE_END = 292,
-    REVEAL_END   = 330,
-    DURATION     = 355,
+    COLLAPSE_END    = 72,
+    SWARM_END       = 272,
+    SWAP_FRAME      = 215,
+    DISPERSE_END    = 382,
+    REVEAL_END      = 452,
+    DURATION        = 490,
+    SOLO_SWAP_FRAME = 165,
+    SOLO_DECAY_END  = 218,
+    SOLO_REVEAL_END = 298,
+    SOLO_DURATION   = 335,
   },
 }
 
@@ -47,15 +61,20 @@ local random = math.random
 local PI = math.pi
 local TAU = PI * 2
 
-local COLLAPSE_END = M.TIMING.COLLAPSE_END
-local SWARM_END    = M.TIMING.SWARM_END
-local SWAP_FRAME   = M.TIMING.SWAP_FRAME
-local DISPERSE_END = M.TIMING.DISPERSE_END
-local REVEAL_END   = M.TIMING.REVEAL_END
-local SEQ_DURATION = M.TIMING.DURATION
+local COLLAPSE_END    = M.TIMING.COLLAPSE_END
+local SWARM_END       = M.TIMING.SWARM_END
+local SWAP_FRAME      = M.TIMING.SWAP_FRAME
+local DISPERSE_END    = M.TIMING.DISPERSE_END
+local REVEAL_END      = M.TIMING.REVEAL_END
+local SEQ_DURATION    = M.TIMING.DURATION
+local SOLO_SWAP_FRAME = M.TIMING.SOLO_SWAP_FRAME
+local SOLO_DECAY_END  = M.TIMING.SOLO_DECAY_END
+local SOLO_REVEAL_END = M.TIMING.SOLO_REVEAL_END
+local SOLO_DURATION   = M.TIMING.SOLO_DURATION
 
 local MAX_SWARM_MOBS = 12
-local MIN_SWARM_MOBS = 10
+local SWARM_DRAFT_RADIUS = 190
+local SWARM_DRAFT_RADIUS_SQ = SWARM_DRAFT_RADIUS * SWARM_DRAFT_RADIUS
 
 local FLYING_TYPES = {
   BAT = true,
@@ -63,39 +82,6 @@ local FLYING_TYPES = {
   BLOOD_GARGOYLE = true,
   MIRROR_BANSHEE = true,
   MOBILE_HIVE = true,
-}
-
-local CRAWLER_TYPES = {
-  STALKER = true,
-  SPLITTER = true,
-  SPLITTER_MINI = true,
-  TRAIL_CRAWLER = true,
-  CRYPT_WEAVER = true,
-  BROOD_MATRIARCH = true,
-}
-
-local BIOME_SCAVENGERS = {
-  CEMETERY  = { "ZOMBIE", "BAT", "CRYPT_WEAVER" },
-  VAMPIRE   = { "ZOMBIE", "BAT" },
-  DESERT    = { "TRAIL_CRAWLER", "STALKER", "ZOMBIE" },
-  SANDWORM  = { "TRAIL_CRAWLER", "STALKER", "ZOMBIE" },
-  ASHLANDS  = { "ZOMBIE", "MAGMA_SLAG", "SPLITTER_MINI" },
-  MONOLITH  = { "ZOMBIE", "MAGMA_SLAG", "SPLITTER_MINI" },
-  HIGHLANDS = { "ZOMBIE", "CRYPT_WEAVER", "BAT" },
-  REAPER    = { "ZOMBIE", "VOID_SCAVENGER", "BAT" },
-  SANCTUARY = { "ZOMBIE", "VOID_SCAVENGER", "BAT" },
-  ABYSS     = { "VOID_SCAVENGER", "BAT", "SPLITTER_MINI" },
-}
-
-local SCAVENGER_RADIUS = {
-  ZOMBIE = 13,
-  BAT = 11,
-  CRYPT_WEAVER = 12,
-  TRAIL_CRAWLER = 12,
-  STALKER = 13,
-  MAGMA_SLAG = 13,
-  SPLITTER_MINI = 10,
-  VOID_SCAVENGER = 12,
 }
 
 local FOLEY_SFX = { "worm_bite_snap", "blade_hit", "hit" }
@@ -157,6 +143,23 @@ local function lerp(a, b, t)
   return a + (b - a) * t
 end
 
+-- Velocity-capped movement helper: prevents Flash-speed jumps regardless of distance
+local function moveTowardCapped(e, tx, ty, maxStep)
+  local dx = tx - e.x
+  local dy = ty - e.y
+  local distSq = dx * dx + dy * dy
+  if distSq <= maxStep * maxStep then
+    e.x = tx
+    e.y = ty
+    return sqrt(distSq), true
+  end
+  local dist = sqrt(distSq)
+  local inv = maxStep / max(0.0001, dist)
+  e.x = e.x + dx * inv
+  e.y = e.y + dy * inv
+  return maxStep, false
+end
+
 local function ensureSeq(world)
   if not world then return nil end
   if not world.deathSeq then
@@ -165,8 +168,13 @@ local function ensureSeq(world)
       phase = "NONE",
       timer = 0,
       duration = SEQ_DURATION,
+      hasSwarm = true,
+      swarmEnd = SWARM_END,
+      swapFrame = SWAP_FRAME,
+      disperseEnd = DISPERSE_END,
+      revealEnd = REVEAL_END,
       startZoom = 1.25,
-      targetZoom = 1.25 * 2.28,
+      targetZoom = 1.25 * 2.25,
       revealZoom = 1.25 * 2.46,
       fallProgress = 0,
       evaporateProgress = 0,
@@ -191,7 +199,7 @@ local function ensureSeq(world)
       hasTriggeredDisperse = false,
       hasTriggeredNova = false,
       hasMidHeartbeat = false,
-      nextFoleyTimer = 18,
+      nextFoleyTimer = 28,
       heroKey = "KNIGHT",
       palette = M.HERO_SOUL_PALETTES.KNIGHT,
       onComplete = nil,
@@ -240,7 +248,7 @@ function M.getPlayerSortY(world, player)
   if not seq or not seq.active then
     return standY
   end
-  if seq.phase == "SWARM" or seq.phase == "DISPERSE" or seq.phase == "REVEAL" or seq.phase == "TRANSITION" then
+  if seq.phase == "SWARM" or seq.phase == "DECAY" or seq.phase == "DISPERSE" or seq.phase == "REVEAL" or seq.phase == "TRANSITION" then
     return lieY
   end
   local fp = seq.fallProgress or 0
@@ -286,6 +294,11 @@ function M.reset(world, cam)
     seq.phase = "NONE"
     seq.timer = 0
     seq.duration = SEQ_DURATION
+    seq.hasSwarm = true
+    seq.swarmEnd = SWARM_END
+    seq.swapFrame = SWAP_FRAME
+    seq.disperseEnd = DISPERSE_END
+    seq.revealEnd = REVEAL_END
     seq.fallProgress = 0
     seq.evaporateProgress = 0
     seq.bloodSpread = 0
@@ -309,7 +322,7 @@ function M.reset(world, cam)
     seq.hasTriggeredDisperse = false
     seq.hasTriggeredNova = false
     seq.hasMidHeartbeat = false
-    seq.nextFoleyTimer = 18
+    seq.nextFoleyTimer = 28
     seq.onComplete = nil
   end
   if cam then
@@ -334,7 +347,7 @@ local function stripNonBossEnemies(world)
   local enemies = world.enemies
   for i = 1, #enemies do
     local e = enemies[i]
-    if e and e.isBoss and not e._deathScavenger then
+    if e and e.isBoss then
       kept[#kept + 1] = e
     end
   end
@@ -397,42 +410,17 @@ local function sanitizeSwarmEnemy(e)
   end
 end
 
-local function spawnBiomeScavenger(world, px, py, idx, totalNeeded)
-  local themeKey = (world and world.arenaTheme) or "CEMETERY"
-  local pool = BIOME_SCAVENGERS[themeKey] or BIOME_SCAVENGERS.CEMETERY
-  local bType = pool[((idx - 1) % #pool) + 1]
-  local ang = ((idx - 1) / max(1, totalNeeded)) * TAU + (random() - 0.5) * 0.48
-  local dist = 138 + random() * 58
-  local sx = px + cos(ang) * dist
-  local sy = py + sin(ang) * dist * 0.72
-  local e = {
-    x = sx,
-    y = sy,
-    hp = 90,
-    maxHp = 90,
-    radius = SCAVENGER_RADIUS[bType] or 13,
-    baseType = bType,
-    variant = (idx - 1) % 4,
-    slagVariant = ((idx - 1) % 3) + 1,
-    slagState = "CHASE",
-    stalkerState = "EXPOSED",
-    gargoyleVariant = ((idx - 1) % 5) + 1,
-    facing = (sx >= px) and -1 or 1,
-    seed = 100 + idx * 17.3,
-    crawlPhaseOffset = random() * TAU,
-    isCrawler = CRAWLER_TYPES[bType] == true,
-    emergeTimer = 0,
-    combatState = "CHASE",
-    _deathScavenger = true,
-    _deathAlpha = 1.0,
-  }
-  if not world.enemies then world.enemies = {} end
-  world.enemies[#world.enemies + 1] = e
-  return e
+local function isHiddenSubterraneanStalker(e)
+  if e.baseType ~= "STALKER" then return false end
+  local st = e.stalkerState
+  return st == "BURROW_SPAWN" or st == "TUNNEL_TELEGRAPH" or st == "TUNNEL_CHASE" or e.dashState == "aim"
 end
 
+-- Drafts ONLY literal living non-boss mobs already within SWARM_DRAFT_RADIUS (190px).
+-- Zero artificial spawning! Far mobs remain in bgEntries and never teleport/sprint onto the corpse.
 local function buildSwarmRoster(world, seq, px, py)
-  local candidates = {}
+  local nearbyCandidates = {}
+  local farCandidates = {}
   local enemies = world.enemies or {}
   local bossAnchors = {}
 
@@ -445,7 +433,6 @@ local function buildSwarmRoster(world, seq, px, py)
         local d = sqrt(dx * dx + dy * dy)
         if d < 96 then
           local backAng = (d > 2) and atan2(dy, dx) or (-PI * 0.5)
-          -- Prefer boss looming slightly behind the spotlight rather than in front of the skeleton
           if sin(backAng) > 0.15 then backAng = -PI * 0.5 + ((dx >= 0) and 0.45 or -0.45) end
           bossAnchors[#bossAnchors + 1] = {
             boss = e,
@@ -453,25 +440,30 @@ local function buildSwarmRoster(world, seq, px, py)
             targetY = py + sin(backAng) * 78 - 18,
           }
         end
-      elseif (e.hp or 0) > 0 then
+      elseif (e.hp or 0) > 0 and not isHiddenSubterraneanStalker(e) then
         local dx = (e.x or 0) - px
         local dy = (e.y or 0) - py
-        candidates[#candidates + 1] = { enemy = e, distSq = dx * dx + dy * dy }
+        local dSq = dx * dx + dy * dy
+        if dSq <= SWARM_DRAFT_RADIUS_SQ then
+          nearbyCandidates[#nearbyCandidates + 1] = { enemy = e, distSq = dSq }
+        else
+          farCandidates[#farCandidates + 1] = { enemy = e, distSq = dSq }
+        end
       end
     end
   end
 
-  table.sort(candidates, function(a, b) return a.distSq < b.distSq end)
+  table.sort(nearbyCandidates, function(a, b) return a.distSq < b.distSq end)
 
   local drafted = {}
   local draftedSet = {}
   local miniCount = 0
   local flyerCount = 0
 
-  -- Prefer regular horde mobs for the inner devouring pile; allow at most 1 miniboss & 3 flyers
-  for i = 1, #candidates do
+  -- Only draft from literal nearby candidates (up to 12; at most 1 miniboss & 3 flyers)
+  for i = 1, #nearbyCandidates do
     if #drafted >= MAX_SWARM_MOBS then break end
-    local e = candidates[i].enemy
+    local e = nearbyCandidates[i].enemy
     local isMini = not not e.isMiniBoss
     local isFly = FLYING_TYPES[e.baseType] == true
     local skip = false
@@ -485,24 +477,7 @@ local function buildSwarmRoster(world, seq, px, py)
     end
   end
 
-  -- Guarantee dense swarm even in sparse / hazard / boss deaths
-  if #drafted < MIN_SWARM_MOBS then
-    local needed = MIN_SWARM_MOBS - #drafted
-    for k = 1, needed do
-      local sc = spawnBiomeScavenger(world, px, py, k, needed)
-      drafted[#drafted + 1] = sc
-      draftedSet[sc] = true
-    end
-  end
-
-  -- Assign 2.5D pile slots: ground inner ring (over corpse), ground outer huddle, overhead flyers
-  local groundInnerTarget = 5
-  local innerIdx = 0
-  local outerIdx = 0
-  local flyIdx = 0
-  local entries = {}
-
-  -- Put non-miniboss ground units first so miniboss always takes the outer ring
+  -- Sort drafted so ground horde mobs fill the inner corpse slots first, miniboss outer ring
   table.sort(drafted, function(a, b)
     local ap = a.isMiniBoss and 2 or (FLYING_TYPES[a.baseType] and 1 or 0)
     local bp = b.isMiniBoss and 2 or (FLYING_TYPES[b.baseType] and 1 or 0)
@@ -510,20 +485,27 @@ local function buildSwarmRoster(world, seq, px, py)
     return (a.seed or 0) < (b.seed or 0)
   end)
 
-  -- Count ground mobs for balanced angle spacing
   local totalGround = 0
   local totalFly = 0
   for i = 1, #drafted do
     if FLYING_TYPES[drafted[i].baseType] then totalFly = totalFly + 1 else totalGround = totalGround + 1 end
   end
-  local innerTotal = min(groundInnerTarget, max(1, totalGround))
+  local innerTotal = min(5, max(1, totalGround))
   local outerTotal = max(1, totalGround - innerTotal)
+
+  local entries = {}
+  local innerIdx = 0
+  local outerIdx = 0
+  local flyIdx = 0
 
   for i = 1, #drafted do
     local e = drafted[i]
     sanitizeSwarmEnemy(e)
     local isFly = FLYING_TYPES[e.baseType] == true
-    local ring, slotAng, slotRx, slotRy, delay, escAng, escSpd
+    local realSpeed = max(1.15, min(2.6, (e.baseSpeed or e.speed or 1.45)))
+    local approachSpeed = max(1.30, min(2.90, realSpeed * 1.15))
+    local disperseSpeed = max(1.35, min(2.75, realSpeed * 1.08))
+    local ring, slotAng, slotRx, slotRy, delay, escAng
 
     if isFly then
       flyIdx = flyIdx + 1
@@ -531,32 +513,28 @@ local function buildSwarmRoster(world, seq, px, py)
       slotAng = ((flyIdx - 1) / max(1, totalFly)) * TAU + 0.4
       slotRx = 18 + (flyIdx % 2) * 8
       slotRy = 10 + (flyIdx % 2) * 5
-      delay = random() * 6
+      delay = random() * 14
       escAng = slotAng + (random() - 0.5) * 0.4
-      escSpd = 4.4 + random() * 1.4
     elseif (not e.isMiniBoss) and innerIdx < innerTotal then
       innerIdx = innerIdx + 1
       ring = "inner"
-      -- Distribute across circle with explicit front bias (positive sin) so mobs visually pile OVER the corpse
       local baseAng = ((innerIdx - 1) / max(1, innerTotal)) * TAU + 0.32
-      if innerIdx == 1 then baseAng = PI * 0.52 end      -- dead front-center covering torso!
+      if innerIdx == 1 then baseAng = PI * 0.52 end      -- dead front-center covering torso
       if innerIdx == 2 then baseAng = PI * 0.22 end      -- front-right over head/weapon side
       if innerIdx == 3 then baseAng = PI * 0.80 end      -- front-left over legs
       slotAng = baseAng + (random() - 0.5) * 0.16
-      slotRx = 6 + (innerIdx % 3) * 4.5
-      slotRy = 4.5 + (innerIdx % 2) * 3.8
-      delay = 5 + random() * 11
+      slotRx = 5 + (innerIdx % 3) * 4.5
+      slotRy = 4 + (innerIdx % 2) * 3.0
+      delay = 10 + random() * 18
       escAng = slotAng + (random() - 0.5) * 0.35
-      escSpd = 3.5 + random() * 1.3
     else
       outerIdx = outerIdx + 1
       ring = "outer"
       slotAng = ((outerIdx - 1) / max(1, outerTotal)) * TAU + 0.65
-      slotRx = (e.isMiniBoss and 34 or 19) + random() * 11
-      slotRy = (e.isMiniBoss and 22 or 12) + random() * 7
-      delay = random() * 8
+      slotRx = (e.isMiniBoss and 34 or 19) + random() * 10
+      slotRy = (e.isMiniBoss and 22 or 12) + random() * 6
+      delay = random() * 18
       escAng = slotAng + (random() - 0.5) * 0.3
-      escSpd = 3.8 + random() * 1.3
     end
 
     entries[#entries + 1] = {
@@ -565,37 +543,59 @@ local function buildSwarmRoster(world, seq, px, py)
       slotAngle = slotAng,
       slotRx = slotRx,
       slotRy = slotRy,
+      approachSpeed = approachSpeed,
+      disperseSpeed = disperseSpeed,
       bitePhase = random() * TAU,
-      biteRate = 0.20 + random() * 0.10,
+      biteRate = 0.11 + random() * 0.05,
       disperseDelay = delay,
       escapeAngle = escAng,
-      escapeSpeed = escSpd,
-      fleeSpeed = 0.4,
+      fleeSpeed = 0.25,
       isFlyer = isFly,
+      arrived = false,
       startedFleeing = false,
-      startX = e.x,
-      startY = e.y,
     }
   end
 
   local bgEntries = {}
-  for i = 1, #candidates do
-    local e = candidates[i].enemy
-    if not draftedSet[e] then
-      local dx = (e.x or 0) - px
-      local dy = (e.y or 0) - py
-      e._deathAlpha = 1.0
-      bgEntries[#bgEntries + 1] = {
-        enemy = e,
-        escapeAngle = (dx == 0 and dy == 0) and (random() * TAU) or atan2(dy, dx),
-        fleeSpeed = 0.8 + random() * 1.4,
-      }
-    end
+  local function pushBg(e)
+    local dx = (e.x or 0) - px
+    local dy = (e.y or 0) - py
+    local realSpeed = max(1.0, min(2.2, (e.baseSpeed or e.speed or 1.38)))
+    e._deathAlpha = 1.0
+    bgEntries[#bgEntries + 1] = {
+      enemy = e,
+      escapeAngle = (dx == 0 and dy == 0) and (random() * TAU) or atan2(dy, dx),
+      driftSpeed = realSpeed * 0.45,
+      fleeSpeed = realSpeed * 0.90,
+    }
+  end
+
+  for i = 1, #nearbyCandidates do
+    local e = nearbyCandidates[i].enemy
+    if not draftedSet[e] then pushBg(e) end
+  end
+  for i = 1, #farCandidates do
+    pushBg(farCandidates[i].enemy)
   end
 
   seq.swarmEntries = entries
   seq.bgEntries = bgEntries
   seq.bossAnchors = bossAnchors
+  seq.hasSwarm = (#entries > 0)
+
+  if seq.hasSwarm then
+    seq.swarmEnd = SWARM_END
+    seq.swapFrame = SWAP_FRAME
+    seq.disperseEnd = DISPERSE_END
+    seq.revealEnd = REVEAL_END
+    seq.duration = SEQ_DURATION
+  else
+    seq.swarmEnd = SOLO_DECAY_END
+    seq.swapFrame = SOLO_SWAP_FRAME
+    seq.disperseEnd = SOLO_DECAY_END
+    seq.revealEnd = SOLO_REVEAL_END
+    seq.duration = SOLO_DURATION
+  end
 end
 
 local function spawnParticle(seq, p, cap)
@@ -605,62 +605,64 @@ local function spawnParticle(seq, p, cap)
   seq.particles[#seq.particles + 1] = p
 end
 
-local function emitSwapBurst(seq, px, py, cap)
+local function emitSwapBurst(seq, px, py, cap, thickVeil)
   local pal = seq.palette or M.HERO_SOUL_PALETTES.KNIGHT
   local c1 = pal.cloth or "#502575"
   local c2 = pal.clothAlt or "#c0392b"
   -- Hero-colored torn cloth shreds fluttering outward from beneath the pile
   for i = 1, 8 do
     local ang = (i / 8) * TAU + (random() - 0.5) * 0.45
-    local spd = 1.0 + random() * 1.9
+    local spd = 0.8 + random() * 1.4
     spawnParticle(seq, {
       kind = "cloth_shred",
       x = px + (random() - 0.5) * 14,
       y = py + 2 + (random() - 0.5) * 6,
       vx = cos(ang) * spd,
-      vy = sin(ang) * spd * 0.55 - 1.1 - random() * 0.9,
-      gravity = 0.08,
+      vy = sin(ang) * spd * 0.55 - 0.9 - random() * 0.7,
+      gravity = 0.06,
       rot = random() * TAU,
-      vRot = (random() - 0.5) * 0.32,
-      w = 2.6 + random() * 2.2,
-      h = 1.4 + random() * 1.4,
+      vRot = (random() - 0.5) * 0.24,
+      w = 2.4 + random() * 2.0,
+      h = 1.4 + random() * 1.3,
       color = (i % 2 == 0) and c1 or c2,
-      life = 32 + random() * 16,
-      maxLife = 48,
+      life = 36 + random() * 18,
+      maxLife = 54,
     }, cap)
   end
   -- Crimson splatter burst
-  for i = 1, 10 do
-    local ang = (i / 10) * TAU + (random() - 0.5) * 0.5
-    local spd = 1.1 + random() * 2.3
+  for i = 1, 9 do
+    local ang = (i / 9) * TAU + (random() - 0.5) * 0.5
+    local spd = 0.9 + random() * 1.8
     spawnParticle(seq, {
       kind = "blood_drop",
       x = px + (random() - 0.5) * 10,
       y = py + 4,
       vx = cos(ang) * spd,
-      vy = sin(ang) * spd * 0.45 - 1.3 - random() * 1.2,
-      gravity = 0.14,
+      vy = sin(ang) * spd * 0.45 - 1.0 - random() * 1.0,
+      gravity = 0.12,
       floorY = py + 11 + random() * 7,
-      size = 1.1 + random() * 1.1,
+      size = 1.0 + random() * 1.0,
       color = (i % 2 == 0) and "#9b111e" or "#5c0a12",
-      life = 28 + random() * 14,
-      maxLife = 42,
+      life = 30 + random() * 16,
+      maxLife = 46,
     }, cap)
   end
-  -- Pale bone dust puffs
-  for i = 1, 4 do
-    local ang = random() * TAU
+  -- Pale bone dust / necrotic shroud puffs (thicker when 0-3 mobs cover the body)
+  local puffCount = thickVeil and 12 or 4
+  for i = 1, puffCount do
+    local ang = (i / puffCount) * TAU + random() * 0.4
+    local rad = thickVeil and (random() * 12) or (4 + random() * 6)
     spawnParticle(seq, {
       kind = "smoke",
-      x = px + cos(ang) * (4 + random() * 6),
-      y = py + 4 + sin(ang) * 3,
-      vx = cos(ang) * 0.45,
-      vy = -0.35 - random() * 0.35,
-      growRate = 0.18,
-      color = "rgba(220, 208, 188, 0.28)",
-      size = 4.2 + random() * 3.0,
-      life = 34,
-      maxLife = 34,
+      x = px + cos(ang) * rad,
+      y = py + 4 + sin(ang) * 4,
+      vx = cos(ang) * (thickVeil and 0.35 or 0.30),
+      vy = -0.28 - random() * 0.32,
+      growRate = thickVeil and 0.24 or 0.16,
+      color = thickVeil and ((i % 2 == 0) and "rgba(38, 12, 18, 0.52)" or "rgba(180, 165, 148, 0.30)") or "rgba(220, 208, 188, 0.28)",
+      size = thickVeil and (7.5 + random() * 4.5) or (4.2 + random() * 3.0),
+      life = thickVeil and 52 or 36,
+      maxLife = thickVeil and 52 or 36,
     }, cap)
   end
 end
@@ -693,9 +695,8 @@ function M.start(world, player, cam, audioMod, onComplete)
   seq.active = true
   seq.phase = "COLLAPSE"
   seq.timer = 0
-  seq.duration = SEQ_DURATION
   seq.startZoom = baseZoom
-  seq.targetZoom = baseZoom * 2.28
+  seq.targetZoom = baseZoom * 2.25
   seq.revealZoom = baseZoom * 2.46
   seq.fallProgress = 0
   seq.evaporateProgress = 0
@@ -716,7 +717,7 @@ function M.start(world, player, cam, audioMod, onComplete)
   seq.hasTriggeredDisperse = false
   seq.hasTriggeredNova = false
   seq.hasMidHeartbeat = false
-  seq.nextFoleyTimer = 20
+  seq.nextFoleyTimer = 30
   seq.heroKey = heroKey
   seq.palette = M.HERO_SOUL_PALETTES[heroKey] or M.HERO_SOUL_PALETTES.KNIGHT
   seq.onComplete = onComplete
@@ -809,6 +810,62 @@ function M.skip(world, cam)
   return true
 end
 
+local function updateTransitionNova(world, seq, px, py, dt60, audioMod, cam, particleCap)
+  seq.phase = "TRANSITION"
+  seq.fallProgress = 1.0
+  seq.isSkeletonReady = true
+  seq.skeletonProgress = 1.0
+  seq.bloodSpread = 1.0
+  seq.bloodDry = 0.85
+  seq.evaporateProgress = 1.0
+  if not seq.isBossBattle then seq.mobFadeAlpha = 0.0 end
+
+  if not seq.hasTriggeredNova then
+    seq.hasTriggeredNova = true
+    if audioMod and audioMod.play then
+      audioMod.play("death_nova", 0.85, { noJitter = true })
+      audioMod.play("tombstone_slam", 0.80, { noJitter = true })
+      audioMod.play("bell_toll", 0.85, { noJitter = true })
+    end
+    if cam and cam.triggerShake then cam.triggerShake(9) end
+    seq.transitionFlash = 0.90
+
+    seq.shockwaves[#seq.shockwaves + 1] = {
+      x = px, y = py + 5,
+      startRadius = 8, radius = 8, maxRadius = 155,
+      color = "#e74c3c",
+      lineWidth = 2.4,
+      life = 28, maxLife = 28,
+    }
+    seq.shockwaves[#seq.shockwaves + 1] = {
+      x = px, y = py + 5,
+      startRadius = 4, radius = 4, maxRadius = 105,
+      color = "#ff4757",
+      lineWidth = 1.5,
+      life = 22, maxLife = 22,
+    }
+
+    for i = 0, 27 do
+      local ang = (i / 28) * TAU + (random() - 0.5) * 0.2
+      local spd = 2.2 + random() * 3.5
+      spawnParticle(seq, {
+        kind = "nova_spark",
+        x = px, y = py + 5,
+        vx = cos(ang) * spd,
+        vy = sin(ang) * spd,
+        drag = 0.93,
+        size = 0.85 + random() * 0.85,
+        color = (i % 2 == 0) and "#ff3838" or "#c0392b",
+        coreColor = "#ff7675",
+        life = 28 + random() * 16,
+        maxLife = 44,
+      }, particleCap + 32)
+    end
+  end
+
+  seq.transitionFlash = max(0, (seq.transitionFlash or 0) - 0.025 * dt60)
+end
+
 function M.update(world, player, cam, dt60, audioMod)
   local seq = world and world.deathSeq
   if not seq or not seq.active then return false end
@@ -821,14 +878,21 @@ function M.update(world, player, cam, dt60, audioMod)
   local isPerf = graphicsQuality.isPerformance()
   local particleCap = isPerf and 50 or 95
 
-  -- 1. Camera zoom (0..80 -> 2.28x, 226..298 dolly-in -> 2.46x) + smooth pan + letterbox
+  local swarmEnd = seq.swarmEnd or SWARM_END
+  local swapFrame = seq.swapFrame or SWAP_FRAME
+  local disperseEnd = seq.disperseEnd or DISPERSE_END
+  local revealEnd = seq.revealEnd or REVEAL_END
+  local totalDur = seq.duration or SEQ_DURATION
+
+  -- 1. Camera zoom (0..115 -> 2.25x, dolly-in 2.25x -> 2.46x during disperse/reveal) + smooth pan + letterbox
   if cam then
     local curZoom
-    if t < SWARM_END then
-      local zoomP = smoothstep(t / 80)
+    if t < swarmEnd then
+      local zoomP = smoothstep(t / 115)
       curZoom = lerp(seq.startZoom, seq.targetZoom, zoomP)
     else
-      local dollyP = smoothstep((t - SWARM_END) / 72)
+      local dollySpan = seq.hasSwarm and 113 or 80
+      local dollyP = smoothstep((t - swarmEnd) / dollySpan)
       curZoom = lerp(seq.targetZoom, seq.revealZoom, dollyP)
     end
     cam.setZoom(curZoom)
@@ -837,27 +901,27 @@ function M.update(world, player, cam, dt60, audioMod)
     local curViewH = cam.viewH / cam.zoom
     local targetCamX = px - curViewW * 0.5
     local targetCamY = (py + 4) - curViewH * 0.5
-    local camPanSpeed = 1 - (1 - 0.14) ^ dt60
+    local camPanSpeed = 1 - (1 - 0.11) ^ dt60
     cam.x = cam.x + (targetCamX - cam.x) * camPanSpeed
     cam.y = cam.y + (targetCamY - cam.y) * camPanSpeed
 
-    local lbSpeed = 1 - (1 - 0.10) ^ dt60
+    local lbSpeed = 1 - (1 - 0.065) ^ dt60
     local lb = cam.cinematic.letterboxProgress or 0
     cam.cinematic.letterboxProgress = lb + (1.0 - lb) * lbSpeed
     cam.decayShake(dt60)
   end
 
-  -- 2. HUD glide out (0..22f) & combat projectile fade (0..38f)
-  seq.hudAlpha = max(0, 1.0 - smoothstep(t / 22))
-  seq.projectileFadeAlpha = max(0, 1.0 - smoothstep(t / 38))
-  if t >= 38 then
+  -- 2. HUD glide out (0..32f) & combat projectile fade (0..48f)
+  seq.hudAlpha = max(0, 1.0 - smoothstep(t / 32))
+  seq.projectileFadeAlpha = max(0, 1.0 - smoothstep(t / 48))
+  if t >= 48 then
     clearCombatProjectiles(world)
   end
 
   -- 3. Smoothly pull any overlapping boss slightly behind the spotlight so it looms instead of blocking
   local anchors = seq.bossAnchors
   if anchors and #anchors > 0 then
-    local pullRate = 1 - (1 - 0.08) ^ dt60
+    local pullRate = 1 - (1 - 0.05) ^ dt60
     for i = 1, #anchors do
       local a = anchors[i]
       local b = a.boss
@@ -868,26 +932,26 @@ function M.update(world, player, cam, dt60, audioMod)
     end
   end
 
-  -- 4. Parabolic weapon toss with damped bounce (t = 18..50f)
+  -- 4. Parabolic weapon toss with damped bounce (t = 24..68f)
   local w = seq.droppedWeapon
   if w then
-    if t < 18 then
+    if t < 24 then
       w.x = w.startX
       w.y = w.startY
       w.bounceZ = 0
       w.angle = w.spinStart
-    elseif t < 48 then
-      local u = clamp01((t - 18) / 30)
+    elseif t < 68 then
+      local u = clamp01((t - 24) / 44)
       local ease = 1 - (1 - u) * (1 - u)
       w.x = lerp(w.startX, w.endX, ease)
       w.y = lerp(w.startY, w.endY, ease)
       w.angle = lerp(w.spinStart, w.targetAngle, ease)
       if u < 0.72 then
         local b1 = u / 0.72
-        w.bounceZ = sin(b1 * PI) * 14
+        w.bounceZ = sin(b1 * PI) * 13
       else
         local b2 = (u - 0.72) / 0.28
-        w.bounceZ = sin(b2 * PI) * 4.5
+        w.bounceZ = sin(b2 * PI) * 4.0
         if not seq.hasTriggeredWeaponDust then
           seq.hasTriggeredWeaponDust = true
           for di = 1, 5 do
@@ -896,13 +960,13 @@ function M.update(world, player, cam, dt60, audioMod)
               kind = "dust",
               x = lerp(w.startX, w.endX, 0.72),
               y = lerp(w.startY, w.endY, 0.72) + 2,
-              vx = cos(ang) * (0.6 + random() * 0.9),
-              vy = sin(ang) * 0.35 - 0.3,
-              drag = 0.88,
+              vx = cos(ang) * (0.5 + random() * 0.7),
+              vy = sin(ang) * 0.30 - 0.25,
+              drag = 0.89,
               color = "rgba(185, 168, 148, 0.55)",
               size = 1.6 + random() * 1.4,
-              life = 18,
-              maxLife = 18,
+              life = 22,
+              maxLife = 22,
             }, particleCap)
           end
         end
@@ -920,13 +984,13 @@ function M.update(world, player, cam, dt60, audioMod)
   local bg = seq.bgEntries or {}
 
   if t < COLLAPSE_END then
-    -- ACT 1: COLLAPSE (0..46f)
+    -- ACT 1: COLLAPSE (0..72f) — heavy collapse shared by both branches
     seq.phase = "COLLAPSE"
-    seq.fallProgress = (min(1.0, t / 40)) ^ 1.85
-    if t >= 38 then
-      seq.bloodSpread = min(0.45, ((t - 38) / 8) * 0.45)
+    seq.fallProgress = (min(1.0, t / 56)) ^ 1.85
+    if t >= 52 then
+      seq.bloodSpread = min(0.35, ((t - 52) / 20) * 0.35)
     end
-    if t >= 38 and not seq.hasTriggeredImpact then
+    if t >= 52 and not seq.hasTriggeredImpact then
       seq.hasTriggeredImpact = true
       if audioMod and audioMod.play then audioMod.play("death_collapse", 0.95, { noJitter = true }) end
       if cam and cam.triggerShake then cam.triggerShake(7) end
@@ -935,195 +999,314 @@ function M.update(world, player, cam, dt60, audioMod)
         startRadius = 8, radius = 8, maxRadius = 46,
         color = "rgba(255, 240, 235, 0.62)",
         lineWidth = 1.9,
-        life = 22, maxLife = 22,
+        life = 24, maxLife = 24,
       }
       local dustCount = isPerf and 8 or 14
       for i = 0, dustCount - 1 do
         local ang = (i / dustCount) * TAU + (random() - 0.5) * 0.4
-        local spd = 1.2 + random() * 2.1
+        local spd = 0.9 + random() * 1.6
         spawnParticle(seq, {
           kind = "dust",
           x = px + cos(ang) * 4,
           y = py + 11 + sin(ang) * 2,
           vx = cos(ang) * spd,
           vy = sin(ang) * spd * 0.5,
-          drag = 0.91,
+          drag = 0.92,
           color = "rgba(180, 160, 140, 0.62)",
           size = 2.0 + random() * 2.2,
-          life = 24 + random() * 14,
-          maxLife = 38,
+          life = 26 + random() * 16,
+          maxLife = 42,
         }, particleCap)
       end
     end
 
-    -- Swarm mobs sprint inward aggressively toward assigned pile slots
-    local rushFrac = 1 - (1 - 0.088) ^ dt60
+    -- Literal nearby mobs walk toward assigned corpse slots at their real speed (never Flash speed!)
     for i = 1, #swarm do
       local en = swarm[i]
       local e = en.enemy
       local tx = px + cos(en.slotAngle) * en.slotRx
       local ty = (py + 6) + sin(en.slotAngle) * en.slotRy
-      e.x = e.x + (tx - e.x) * rushFrac
-      e.y = e.y + (ty - e.y) * rushFrac
+      local _, reached = moveTowardCapped(e, tx, ty, en.approachSpeed * dt60)
+      if reached then en.arrived = true end
       e.facing = (px >= e.x) and 1 or -1
       e.moveAngle = atan2(ty - e.y, tx - e.x)
       e.aimAngle = e.moveAngle
-      e.crawlPhaseOffset = (e.crawlPhaseOffset or 0) + 0.24 * dt60
+      e.crawlPhaseOffset = (e.crawlPhaseOffset or 0) + 0.15 * dt60
       e.combatState = "CHASE"
       e._deathAlpha = 1.0
     end
-    -- Background mobs slowly creep closer
+    -- Far/background mobs only drift gently at the dim edge
     for i = 1, #bg do
-      local be = bg[i].enemy
+      local bi = bg[i]
+      local be = bi.enemy
       local ang = atan2(py - be.y, px - be.x)
-      be.x = be.x + cos(ang) * 0.9 * dt60
-      be.y = be.y + sin(ang) * 0.9 * dt60
+      be.x = be.x + cos(ang) * (bi.driftSpeed * 0.6) * dt60
+      be.y = be.y + sin(ang) * (bi.driftSpeed * 0.6) * dt60
       be.facing = (px >= be.x) and 1 or -1
       be.moveAngle = ang
     end
 
-  elseif t < SWARM_END then
-    -- ACT 2: SWARM (46..226f = 3.00s mobs devouring on top of the corpse!)
+  elseif not seq.hasSwarm then
+    -- SOLO BRANCH (0 nearby mobs — e.g. Boss, cactus, distant sniper): eerie DECAY -> REVEAL -> TRANSITION
+    if t < SOLO_DECAY_END then
+      seq.phase = "DECAY"
+      seq.fallProgress = 1.0
+      seq.bloodSpread = min(0.95, 0.35 + smoothstep((t - COLLAPSE_END) / (SOLO_DECAY_END - COLLAPSE_END)) * 0.60)
+      seq.evaporateProgress = min(0.75, ((t - COLLAPSE_END) / (SOLO_DECAY_END - COLLAPSE_END)) * 0.75)
+
+      if t >= 125 and not seq.hasMidHeartbeat then
+        seq.hasMidHeartbeat = true
+        if audioMod and audioMod.play then audioMod.play("death_heartbeat", 0.75, { noJitter = true, pitch = 0.90 }) end
+      end
+
+      -- Gather rising necrotic smoke & soul wisps over the fallen hero
+      if random() < (isPerf and 0.14 or 0.28) * dt60 then
+        spawnParticle(seq, {
+          kind = "smoke",
+          x = px + (random() - 0.5) * 20,
+          y = py + 5 + (random() - 0.5) * 6,
+          vx = (random() - 0.5) * 0.25,
+          vy = -(0.35 + random() * 0.50),
+          growRate = 0.20,
+          color = "rgba(95, 16, 24, 0.24)",
+          size = 5.0 + random() * 5.0,
+          life = 48,
+          maxLife = 48,
+        }, particleCap)
+      end
+      if random() < (isPerf and 0.16 or 0.32) * dt60 then
+        spawnParticle(seq, {
+          kind = "soul",
+          x = px + (random() - 0.5) * 22,
+          y = py + 6 + (random() - 0.5) * 8,
+          vx = (random() - 0.5) * 0.30,
+          vy = -(0.65 + random() * 0.95),
+          swayPhase = random() * TAU,
+          swaySpeed = 0.055 + random() * 0.04,
+          swayAmp = 0.35 + random() * 0.45,
+          size = 0.8 + random() * 0.75,
+          color = (random() < 0.35) and "#ff4757" or "#c0392b",
+          coreColor = "#ff7675",
+          life = 44 + random() * 24,
+          maxLife = 68,
+        }, particleCap)
+      end
+
+      -- Covert necrotic shroud swap Corpse -> Skeleton at t >= 165
+      if t >= swapFrame and not seq.hasTriggeredSwap then
+        seq.hasTriggeredSwap = true
+        seq.isSkeletonReady = true
+        seq.skeletonProgress = 1.0
+        emitSwapBurst(seq, px, py, particleCap, true)
+        if audioMod and audioMod.play then
+          audioMod.play("death_evaporate", 0.85, { noJitter = true })
+        end
+      end
+
+      -- Fade out distant background mobs cleanly
+      if t >= 150 then
+        local bgFade = clamp01(1 - (t - 150) / 65)
+        for i = 1, #bg do
+          bg[i].enemy._deathAlpha = bgFade
+        end
+      end
+      if t >= 216 then
+        stripNonBossEnemies(world)
+        seq.bgEntries = {}
+        if not seq.isBossBattle then seq.mobFadeAlpha = 0.0 end
+      end
+
+    elseif t < SOLO_REVEAL_END then
+      seq.phase = "REVEAL"
+      seq.fallProgress = 1.0
+      seq.isSkeletonReady = true
+      seq.skeletonProgress = 1.0
+      seq.bloodSpread = 1.0
+      seq.bloodDry = min(0.85, ((t - SOLO_DECAY_END) / (SOLO_REVEAL_END - SOLO_DECAY_END)) * 0.85)
+      seq.evaporateProgress = min(1.0, 0.75 + ((t - SOLO_DECAY_END) / 80) * 0.25)
+      if not seq.isBossBattle then seq.mobFadeAlpha = 0.0 end
+
+      if random() < (isPerf and 0.10 or 0.20) * dt60 then
+        spawnParticle(seq, {
+          kind = "soul",
+          x = px + (random() - 0.5) * 16,
+          y = py + 5 + (random() - 0.5) * 6,
+          vx = (random() - 0.5) * 0.2,
+          vy = -(0.50 + random() * 0.70),
+          swayPhase = random() * TAU,
+          swaySpeed = 0.055,
+          swayAmp = 0.35,
+          size = 0.65 + random() * 0.55,
+          color = "#e74c3c",
+          coreColor = "#ff9999",
+          life = 40 + random() * 18,
+          maxLife = 58,
+        }, particleCap)
+      end
+
+    else
+      updateTransitionNova(world, seq, px, py, dt60, audioMod, cam, particleCap)
+    end
+
+  elseif t < swarmEnd then
+    -- ACT 2 (SWARM): 72..272f (3.33s) — literal nearby mobs walk in naturally & feast on the corpse
     seq.phase = "SWARM"
     seq.fallProgress = 1.0
     seq.mobFadeAlpha = 1.0
-    seq.bloodSpread = min(1.0, 0.45 + smoothstep((t - COLLAPSE_END) / 154) * 0.55)
-    seq.evaporateProgress = min(0.45, ((t - COLLAPSE_END) / 180) * 0.45)
+    seq.bloodSpread = min(1.0, 0.35 + smoothstep((t - COLLAPSE_END) / 175) * 0.65)
+    seq.evaporateProgress = min(0.45, ((t - COLLAPSE_END) / 200) * 0.45)
 
     -- Mid-swarm deep heartbeat for dread
-    if t >= 115 and not seq.hasMidHeartbeat then
+    if t >= 165 and not seq.hasMidHeartbeat then
       seq.hasMidHeartbeat = true
       if audioMod and audioMod.play then audioMod.play("death_heartbeat", 0.72, { noJitter = true, pitch = 0.92 }) end
     end
 
-    -- Subtle muffled biting/tearing foley + micro-tremor
-    seq.nextFoleyTimer = (seq.nextFoleyTimer or 28) - dt60
+    -- Subtle muffled biting/tearing foley + gentle micro-tremor
+    seq.nextFoleyTimer = (seq.nextFoleyTimer or 38) - dt60
     if seq.nextFoleyTimer <= 0 then
-      seq.nextFoleyTimer = 26 + random() * 14
+      seq.nextFoleyTimer = 36 + random() * 16
       if audioMod and audioMod.play then
         local sfx = FOLEY_SFX[random(1, #FOLEY_SFX)]
-        audioMod.play(sfx, 0.24 + random() * 0.14, { noJitter = true, pitch = 0.72 + random() * 0.20 })
+        audioMod.play(sfx, 0.24 + random() * 0.12, { noJitter = true, pitch = 0.72 + random() * 0.18 })
       end
-      if cam and cam.triggerShake then cam.triggerShake(1.0) end
+      if cam and cam.triggerShake then cam.triggerShake(0.9) end
     end
 
-    -- Covert Corpse -> Skeleton swap under full occlusion of the pack at t >= 165
-    if t >= SWAP_FRAME and not seq.hasTriggeredSwap then
+    -- Covert Corpse -> Skeleton swap at t >= 215 (thicker veil if <= 3 mobs cover the torso)
+    if t >= swapFrame and not seq.hasTriggeredSwap then
       seq.hasTriggeredSwap = true
       seq.isSkeletonReady = true
       seq.skeletonProgress = 1.0
-      emitSwapBurst(seq, px, py, particleCap)
+      emitSwapBurst(seq, px, py, particleCap, (#swarm <= 3))
       if audioMod and audioMod.play then
-        audioMod.play("blade_hit", 0.42, { noJitter = true, pitch = 0.68 })
+        audioMod.play("blade_hit", 0.38, { noJitter = true, pitch = 0.68 })
       end
     end
 
-    -- Animate swarm mobs piling, jostling, pouncing & biting inward
-    local holdRate = 1 - (1 - 0.14) ^ dt60
+    -- Animate swarm mobs: velocity-capped approach first, then deliberate biting/pouncing once arrived
     for i = 1, #swarm do
       local en = swarm[i]
       local e = en.enemy
-      en.bitePhase = en.bitePhase + en.biteRate * dt60
-      local cycle = (en.bitePhase % TAU) / TAU
-      local lunge = 0
       if en.isFlyer then
-        local orbitAng = en.slotAngle + (t - COLLAPSE_END) * 0.048
+        local orbitAng = en.slotAngle + (t - COLLAPSE_END) * 0.032
         local tx = px + cos(orbitAng) * en.slotRx
         local ty = (py - 8) + sin(orbitAng * 2) * en.slotRy * 0.55
-        e.x = e.x + (tx - e.x) * holdRate
-        e.y = e.y + (ty - e.y) * holdRate
-        e.elevZ = 8 + sin(en.bitePhase * 1.3) * 5
+        moveTowardCapped(e, tx, ty, en.approachSpeed * dt60)
+        en.bitePhase = en.bitePhase + en.biteRate * dt60
+        e.elevZ = 8 + sin(en.bitePhase * 1.2) * 4.5
         e.facing = (px >= e.x) and 1 or -1
         e.moveAngle = atan2(py - e.y, px - e.x)
-        e.combatState = (cycle > 0.62) and "STRIKE" or "CHASE"
+        e.combatState = (((en.bitePhase % TAU) / TAU) > 0.62) and "STRIKE" or "CHASE"
       else
-        if cycle < 0.46 then
-          e.combatState = "CHASE"
-          e.jumpZ = 0
-          if e.isMiniBoss then e.actionState = "CHASE" end
-        elseif cycle < 0.72 then
-          e.combatState = "WINDUP"
-          e.jumpZ = (en.ring == "inner") and 1.5 or 0.5
-          lunge = -1.6
-          if e.isMiniBoss then e.actionState = "WINDUP" end
-        else
-          local sp = (cycle - 0.72) / 0.28
-          local hop = sin(sp * PI)
-          e.combatState = "STRIKE"
-          e.jumpZ = hop * (en.ring == "inner" and 4.5 or 2.8)
-          lunge = hop * (en.ring == "inner" and 6.2 or 4.2)
-          if e.isMiniBoss then e.actionState = "STRIKE" end
+        local baseX = px + cos(en.slotAngle) * en.slotRx
+        local baseY = (py + 6) + sin(en.slotAngle) * en.slotRy
+        local dx0, dy0 = baseX - e.x, baseY - e.y
+        if not en.arrived then
+          if (dx0 * dx0 + dy0 * dy0) <= 49 then
+            en.arrived = true
+          else
+            moveTowardCapped(e, baseX, baseY, en.approachSpeed * dt60)
+            e.facing = (px >= e.x) and 1 or -1
+            e.moveAngle = atan2(dy0, dx0)
+            e.aimAngle = e.moveAngle
+            e.crawlPhaseOffset = (e.crawlPhaseOffset or 0) + 0.15 * dt60
+            e.combatState = "CHASE"
+            e.jumpZ = 0
+          end
         end
+        if en.arrived then
+          en.bitePhase = en.bitePhase + en.biteRate * dt60
+          local cycle = (en.bitePhase % TAU) / TAU
+          local lunge = 0
+          if cycle < 0.46 then
+            e.combatState = "CHASE"
+            e.jumpZ = 0
+            if e.isMiniBoss then e.actionState = "CHASE" end
+          elseif cycle < 0.72 then
+            e.combatState = "WINDUP"
+            e.jumpZ = (en.ring == "inner") and 1.2 or 0.4
+            lunge = -1.4
+            if e.isMiniBoss then e.actionState = "WINDUP" end
+          else
+            local sp = (cycle - 0.72) / 0.28
+            local hop = sin(sp * PI)
+            e.combatState = "STRIKE"
+            e.jumpZ = hop * (en.ring == "inner" and 3.8 or 2.4)
+            lunge = hop * (en.ring == "inner" and 5.2 or 3.6)
+            if e.isMiniBoss then e.actionState = "STRIKE" end
+          end
 
-        local wobble = sin(en.bitePhase * 0.55 + i) * 2.2
-        local ang = en.slotAngle + wobble * 0.03
-        local baseX = px + cos(ang) * en.slotRx
-        local baseY = (py + 6) + sin(ang) * en.slotRy
-        local inAng = atan2((py + 6) - baseY, px - baseX)
-        local tx = baseX + cos(inAng) * lunge
-        local ty = baseY + sin(inAng) * lunge
-        e.x = e.x + (tx - e.x) * holdRate
-        e.y = e.y + (ty - e.y) * holdRate
-        e.facing = (px >= e.x) and 1 or -1
-        e.moveAngle = inAng
-        e.aimAngle = inAng
-        e.crawlPhaseOffset = (e.crawlPhaseOffset or 0) + 0.28 * dt60
+          local wobble = sin(en.bitePhase * 0.55 + i) * 1.8
+          local ang = en.slotAngle + wobble * 0.025
+          local slotX = px + cos(ang) * en.slotRx
+          local slotY = (py + 6) + sin(ang) * en.slotRy
+          local inAng = atan2((py + 6) - slotY, px - slotX)
+          local tx = slotX + cos(inAng) * lunge
+          local ty = slotY + sin(inAng) * lunge
+          moveTowardCapped(e, tx, ty, en.approachSpeed * 1.15 * dt60)
+          e.facing = (px >= e.x) and 1 or -1
+          e.moveAngle = inAng
+          e.aimAngle = inAng
+          e.crawlPhaseOffset = (e.crawlPhaseOffset or 0) + 0.10 * dt60
+        end
       end
       e._deathAlpha = 1.0
     end
 
-    -- Background mobs slowly converge toward the edge of the spotlight
+    -- Background far mobs drift gently toward edge of spotlight (never teleport onto corpse)
     for i = 1, #bg do
-      local be = bg[i].enemy
+      local bi = bg[i]
+      local be = bi.enemy
       local dx, dy = px - be.x, py - be.y
       local d = sqrt(dx * dx + dy * dy)
-      if d > 68 then
+      if d > 88 then
         local ang = atan2(dy, dx)
-        be.x = be.x + cos(ang) * 0.45 * dt60
-        be.y = be.y + sin(ang) * 0.45 * dt60
+        be.x = be.x + cos(ang) * bi.driftSpeed * 0.55 * dt60
+        be.y = be.y + sin(ang) * bi.driftSpeed * 0.55 * dt60
         be.facing = (px >= be.x) and 1 or -1
         be.moveAngle = ang
       end
     end
 
-    -- Frenzy particles: blood droplets, cloth shreds, brief claw arcs & sparse crimson haze
-    if random() < (isPerf and 0.16 or 0.34) * dt60 then
+    -- Frenzy particles: restrained blood droplets, torn cloth shreds, brief claw arcs & crimson haze
+    if random() < (isPerf and 0.12 or 0.26) * dt60 then
       local ang = random() * TAU
-      local spd = 0.8 + random() * 1.8
+      local spd = 0.7 + random() * 1.4
       spawnParticle(seq, {
         kind = "blood_drop",
         x = px + (random() - 0.5) * 16,
         y = py + 4 + (random() - 0.5) * 8,
         vx = cos(ang) * spd,
-        vy = -1.2 - random() * 1.4,
-        gravity = 0.14,
+        vy = -1.0 - random() * 1.2,
+        gravity = 0.12,
         floorY = py + 10 + random() * 9,
         size = 0.9 + random() * 1.0,
         color = (random() < 0.5) and "#a61120" or "#610812",
-        life = 22 + random() * 14,
-        maxLife = 36,
+        life = 26 + random() * 14,
+        maxLife = 40,
       }, particleCap)
     end
-    if random() < (isPerf and 0.05 or 0.11) * dt60 then
+    if random() < (isPerf and 0.04 or 0.09) * dt60 then
       local pal = seq.palette or M.HERO_SOUL_PALETTES.KNIGHT
       local ang = random() * TAU
       spawnParticle(seq, {
         kind = "cloth_shred",
         x = px + (random() - 0.5) * 16,
         y = py + 3 + (random() - 0.5) * 6,
-        vx = cos(ang) * (0.6 + random() * 1.1),
-        vy = -0.9 - random() * 0.8,
-        gravity = 0.07,
+        vx = cos(ang) * (0.5 + random() * 0.9),
+        vy = -0.8 - random() * 0.7,
+        gravity = 0.06,
         rot = random() * TAU,
-        vRot = (random() - 0.5) * 0.28,
+        vRot = (random() - 0.5) * 0.24,
         w = 2.0 + random() * 1.8,
         h = 1.2 + random() * 1.1,
         color = (random() < 0.6) and (pal.cloth or "#502575") or (pal.clothAlt or "#c0392b"),
-        life = 26 + random() * 14,
-        maxLife = 40,
+        life = 30 + random() * 16,
+        maxLife = 46,
       }, particleCap)
     end
-    if random() < (isPerf and 0.06 or 0.14) * dt60 then
+    if random() < (isPerf and 0.05 or 0.11) * dt60 then
       spawnParticle(seq, {
         kind = "claw_arc",
         x = px + (random() - 0.5) * 18,
@@ -1131,91 +1314,91 @@ function M.update(world, player, cam, dt60, audioMod)
         rot = random() * TAU,
         size = 6 + random() * 5,
         color = (random() < 0.45) and "#ff6b6b" or "#d8c8b8",
-        life = 9 + random() * 4,
-        maxLife = 13,
+        life = 10 + random() * 5,
+        maxLife = 15,
       }, particleCap)
     end
-    if random() < (isPerf and 0.09 or 0.18) * dt60 then
+    if random() < (isPerf and 0.07 or 0.14) * dt60 then
       spawnParticle(seq, {
         kind = "smoke",
         x = px + (random() - 0.5) * 18,
         y = py + 4,
-        vx = (random() - 0.5) * 0.25,
-        vy = -(0.5 + random() * 0.65),
-        growRate = 0.16,
+        vx = (random() - 0.5) * 0.2,
+        vy = -(0.4 + random() * 0.5),
+        growRate = 0.15,
         color = "rgba(130, 18, 24, 0.16)",
         size = 4.5 + random() * 5.0,
-        life = 42,
-        maxLife = 42,
+        life = 46,
+        maxLife = 46,
       }, particleCap)
     end
-    if random() < (isPerf and 0.14 or 0.28) * dt60 then
+    if random() < (isPerf and 0.10 or 0.22) * dt60 then
       spawnParticle(seq, {
         kind = "soul",
         x = px + (random() - 0.5) * 20,
         y = py + 5 + (random() - 0.5) * 10,
-        vx = (random() - 0.5) * 0.35,
-        vy = -(0.75 + random() * 1.1),
+        vx = (random() - 0.5) * 0.3,
+        vy = -(0.6 + random() * 0.9),
         swayPhase = random() * TAU,
-        swaySpeed = 0.06 + random() * 0.05,
+        swaySpeed = 0.05 + random() * 0.04,
         swayAmp = 0.35 + random() * 0.45,
         size = 0.75 + random() * 0.75,
         color = (random() < 0.35) and "#ff4757" or "#c0392b",
         coreColor = "#ff7675",
-        life = 38 + random() * 22,
-        maxLife = 60,
+        life = 42 + random() * 24,
+        maxLife = 66,
       }, particleCap)
     end
 
-  elseif t < DISPERSE_END then
-    -- ACT 3: DISPERSE (226..292f) — mobs scatter outward revealing the skeleton!
+  elseif t < disperseEnd then
+    -- ACT 3 (DISPERSE): 272..382f (1.83s) — unhurried radial dispersal at realistic speed
     seq.phase = "DISPERSE"
     seq.fallProgress = 1.0
     seq.isSkeletonReady = true
     seq.skeletonProgress = 1.0
     seq.bloodSpread = 1.0
-    seq.bloodDry = min(0.85, ((t - SWARM_END) / (REVEAL_END - SWARM_END)) * 0.85)
-    seq.evaporateProgress = min(0.82, 0.45 + ((t - SWARM_END) / 66) * 0.37)
+    seq.bloodDry = min(0.85, ((t - swarmEnd) / (revealEnd - swarmEnd)) * 0.85)
+    seq.evaporateProgress = min(0.82, 0.45 + ((t - swarmEnd) / (disperseEnd - swarmEnd)) * 0.37)
 
     if not seq.hasTriggeredDisperse then
       seq.hasTriggeredDisperse = true
       if audioMod and audioMod.play then
         audioMod.play("death_evaporate", 0.85, { noJitter = true })
-        audioMod.play("vamp_bat_swarm", 0.40, { noJitter = true, pitch = 0.88 })
+        audioMod.play("vamp_bat_swarm", 0.36, { noJitter = true, pitch = 0.88 })
       end
       seq.shockwaves[#seq.shockwaves + 1] = {
         x = px, y = py + 6,
         startRadius = 8, radius = 8, maxRadius = 78,
-        color = "rgba(215, 195, 200, 0.45)",
-        lineWidth = 1.4,
-        life = 26, maxLife = 26,
+        color = "rgba(215, 195, 200, 0.42)",
+        lineWidth = 1.3,
+        life = 30, maxLife = 30,
       }
-      for _ = 1, 14 do
+      for _ = 1, 12 do
         spawnParticle(seq, {
           kind = "soul",
           x = px + (random() - 0.5) * 20,
           y = py + 4 + (random() - 0.5) * 8,
-          vx = (random() - 0.5) * 0.45,
-          vy = -(0.9 + random() * 1.6),
+          vx = (random() - 0.5) * 0.35,
+          vy = -(0.75 + random() * 1.2),
           swayPhase = random() * TAU,
-          swaySpeed = 0.07 + random() * 0.05,
-          swayAmp = 0.4 + random() * 0.55,
-          size = 0.8 + random() * 0.9,
+          swaySpeed = 0.06 + random() * 0.04,
+          swayAmp = 0.4 + random() * 0.5,
+          size = 0.8 + random() * 0.85,
           color = (random() < 0.35) and "#ff6b81" or "#c0392b",
           coreColor = "#ffe5e5",
-          life = 44 + random() * 24,
-          maxLife = 68,
+          life = 48 + random() * 26,
+          maxLife = 74,
         }, particleCap)
       end
     end
 
-    local dtDisp = t - SWARM_END
+    local dtDisp = t - swarmEnd
     for i = 1, #swarm do
       local en = swarm[i]
       local e = en.enemy
       if dtDisp >= en.disperseDelay then
         en.startedFleeing = true
-        en.fleeSpeed = min(en.escapeSpeed, en.fleeSpeed + 0.32 * dt60)
+        en.fleeSpeed = min(en.disperseSpeed, en.fleeSpeed + 0.14 * dt60)
         local ca, sa = cos(en.escapeAngle), sin(en.escapeAngle)
         e.x = e.x + ca * en.fleeSpeed * dt60
         e.y = e.y + sa * en.fleeSpeed * 0.78 * dt60
@@ -1224,32 +1407,32 @@ function M.update(world, player, cam, dt60, audioMod)
         e.aimAngle = en.escapeAngle
         e.combatState = "CHASE"
         if e.isMiniBoss then e.actionState = "CHASE" end
-        e.jumpZ = en.isFlyer and 0 or abs(sin(t * 0.32 + i)) * 2.4
-        e.crawlPhaseOffset = (e.crawlPhaseOffset or 0) + 0.32 * dt60
+        e.jumpZ = en.isFlyer and 0 or abs(sin(t * 0.22 + i)) * 1.4
+        e.crawlPhaseOffset = (e.crawlPhaseOffset or 0) + 0.15 * dt60
 
         local dx, dy = e.x - px, e.y - (py + 6)
         local dist = sqrt(dx * dx + dy * dy)
-        local distFade = clamp01(1 - (dist - 58) / 96)
-        local timeFade = clamp01(1 - (t - 262) / 26)
+        local distFade = clamp01(1 - (dist - 52) / 98)
+        local timeFade = clamp01(1 - (t - 342) / 36)
         e._deathAlpha = distFade * timeFade
       else
         e._deathAlpha = 1.0
       end
     end
 
-    local bgFade = clamp01(1 - dtDisp / 52)
+    local bgFade = clamp01(1 - dtDisp / 82)
     for i = 1, #bg do
       local be = bg[i]
       local e = be.enemy
       local ca, sa = cos(be.escapeAngle), sin(be.escapeAngle)
-      e.x = e.x + ca * (be.fleeSpeed + 1.4) * dt60
-      e.y = e.y + sa * (be.fleeSpeed + 1.4) * 0.78 * dt60
+      e.x = e.x + ca * be.fleeSpeed * dt60
+      e.y = e.y + sa * be.fleeSpeed * 0.78 * dt60
       e.facing = (ca >= 0) and 1 or -1
       e.moveAngle = be.escapeAngle
       e._deathAlpha = bgFade
     end
 
-    if t >= 288 then
+    if t >= (disperseEnd - 4) then
       stripNonBossEnemies(world)
       seq.swarmEntries = {}
       seq.bgEntries = {}
@@ -1258,90 +1441,38 @@ function M.update(world, player, cam, dt60, audioMod)
       end
     end
 
-  elseif t < REVEAL_END then
-    -- ACT 4A: REVEAL (292..330f) — haunting stillness on the unobstructed hero skeleton
+  elseif t < revealEnd then
+    -- ACT 4A (REVEAL): 382..452f (1.17s) — quiet stillness on the unobstructed hero skeleton
     seq.phase = "REVEAL"
     seq.fallProgress = 1.0
     seq.isSkeletonReady = true
     seq.skeletonProgress = 1.0
     seq.bloodSpread = 1.0
-    seq.bloodDry = min(0.85, ((t - SWARM_END) / (REVEAL_END - SWARM_END)) * 0.85)
-    seq.evaporateProgress = min(1.0, 0.82 + ((t - DISPERSE_END) / 38) * 0.18)
+    seq.bloodDry = min(0.85, ((t - swarmEnd) / (revealEnd - swarmEnd)) * 0.85)
+    seq.evaporateProgress = min(1.0, 0.82 + ((t - disperseEnd) / max(1, revealEnd - disperseEnd)) * 0.18)
     if not seq.isBossBattle then seq.mobFadeAlpha = 0.0 end
 
-    if random() < (isPerf and 0.10 or 0.22) * dt60 then
+    if random() < (isPerf and 0.09 or 0.18) * dt60 then
       spawnParticle(seq, {
         kind = "soul",
         x = px + (random() - 0.5) * 16,
         y = py + 5 + (random() - 0.5) * 6,
         vx = (random() - 0.5) * 0.2,
-        vy = -(0.55 + random() * 0.8),
+        vy = -(0.45 + random() * 0.65),
         swayPhase = random() * TAU,
-        swaySpeed = 0.06,
+        swaySpeed = 0.055,
         swayAmp = 0.35,
         size = 0.65 + random() * 0.55,
         color = "#e74c3c",
         coreColor = "#ff9999",
-        life = 36 + random() * 18,
-        maxLife = 54,
+        life = 42 + random() * 20,
+        maxLife = 62,
       }, particleCap)
     end
 
   else
-    -- ACT 4B: TRANSITION (330..355f) — Grave Bell Toll & Crimson Nova -> Game Over
-    seq.phase = "TRANSITION"
-    seq.fallProgress = 1.0
-    seq.isSkeletonReady = true
-    seq.skeletonProgress = 1.0
-    seq.bloodSpread = 1.0
-    seq.bloodDry = 0.85
-    seq.evaporateProgress = 1.0
-    if not seq.isBossBattle then seq.mobFadeAlpha = 0.0 end
-
-    if not seq.hasTriggeredNova then
-      seq.hasTriggeredNova = true
-      if audioMod and audioMod.play then
-        audioMod.play("death_nova", 0.85, { noJitter = true })
-        audioMod.play("tombstone_slam", 0.80, { noJitter = true })
-        audioMod.play("bell_toll", 0.85, { noJitter = true })
-      end
-      if cam and cam.triggerShake then cam.triggerShake(9) end
-      seq.transitionFlash = 0.90
-
-      seq.shockwaves[#seq.shockwaves + 1] = {
-        x = px, y = py + 5,
-        startRadius = 8, radius = 8, maxRadius = 155,
-        color = "#e74c3c",
-        lineWidth = 2.4,
-        life = 28, maxLife = 28,
-      }
-      seq.shockwaves[#seq.shockwaves + 1] = {
-        x = px, y = py + 5,
-        startRadius = 4, radius = 4, maxRadius = 105,
-        color = "#ff4757",
-        lineWidth = 1.5,
-        life = 22, maxLife = 22,
-      }
-
-      for i = 0, 27 do
-        local ang = (i / 28) * TAU + (random() - 0.5) * 0.2
-        local spd = 2.2 + random() * 3.5
-        spawnParticle(seq, {
-          kind = "nova_spark",
-          x = px, y = py + 5,
-          vx = cos(ang) * spd,
-          vy = sin(ang) * spd,
-          drag = 0.93,
-          size = 0.85 + random() * 0.85,
-          color = (i % 2 == 0) and "#ff3838" or "#c0392b",
-          coreColor = "#ff7675",
-          life = 28 + random() * 16,
-          maxLife = 44,
-        }, particleCap + 32)
-      end
-    end
-
-    seq.transitionFlash = max(0, (seq.transitionFlash or 0) - 0.036 * dt60)
+    -- ACT 4B (TRANSITION): 452..490f (0.63s) — Grave Bell Toll & Crimson Nova -> Game Over
+    updateTransitionNova(world, seq, px, py, dt60, audioMod, cam, particleCap)
   end
 
   -- Tick sequence particles
@@ -1353,9 +1484,9 @@ function M.update(world, player, cam, dt60, audioMod)
       p.swayPhase = (p.swayPhase or 0) + (p.swaySpeed or 0) * dt60
       p.x = p.x + sin(p.swayPhase) * (p.swayAmp or 0) * dt60
       p.y = p.y + p.vy * dt60
-      p.vy = p.vy - 0.018 * dt60
+      p.vy = p.vy - 0.015 * dt60
     elseif p.kind == "blood_drop" then
-      p.vy = p.vy + (p.gravity or 0.14) * dt60
+      p.vy = p.vy + (p.gravity or 0.12) * dt60
       p.x = p.x + p.vx * dt60
       p.y = p.y + p.vy * dt60
       if p.floorY and p.y >= p.floorY then
@@ -1364,7 +1495,7 @@ function M.update(world, player, cam, dt60, audioMod)
         p.vy = 0
       end
     elseif p.kind == "cloth_shred" then
-      p.vy = p.vy + (p.gravity or 0.08) * dt60
+      p.vy = p.vy + (p.gravity or 0.06) * dt60
       p.vx = p.vx * (0.95 ^ dt60)
       p.x = p.x + p.vx * dt60
       p.y = p.y + p.vy * dt60
@@ -1400,7 +1531,7 @@ function M.update(world, player, cam, dt60, audioMod)
     end
   end
 
-  if t >= (seq.duration or SEQ_DURATION) then
+  if t >= totalDur then
     finishDeathSequence(world)
     return false
   end
@@ -1511,8 +1642,9 @@ function M.drawSkeleton(world, player, heroKey, tFrame)
   if world and world.isGameOver then
     ember = 0.42
   elseif seq and seq.active then
+    local sEnd = seq.swarmEnd or SWARM_END
     if seq.phase == "DISPERSE" then
-      ember = 0.25 + clamp01((seq.timer - SWARM_END) / 50) * 0.50
+      ember = 0.25 + clamp01((seq.timer - sEnd) / 60) * 0.50
     elseif seq.phase == "REVEAL" then
       ember = 0.72
     elseif seq.phase == "TRANSITION" then
@@ -1641,9 +1773,10 @@ function M.drawScreenOverlay(world, viewW, viewH)
   local cx = viewW * 0.5
   local cy = viewH * 0.5
   local maxDim = max(viewW, viewH)
-  -- Responsive framing so mobile portrait (390x844) retains an intimate spotlight around the skeleton
   local refDim = (viewW < viewH) and (viewW * 1.25) or maxDim
   local t = (seq and seq.timer) or 0
+  local swarmEnd = (seq and seq.swarmEnd) or SWARM_END
+  local disperseEnd = (seq and seq.disperseEnd) or DISPERSE_END
 
   vg.reset()
 
@@ -1651,8 +1784,8 @@ function M.drawScreenOverlay(world, viewW, viewH)
   local moonAlpha = 0
   if world.isGameOver then
     moonAlpha = 0.85
-  elseif seq and seq.active and t >= SWARM_END then
-    moonAlpha = min(0.85, ((t - SWARM_END) / 45) * 0.85)
+  elseif seq and seq.active and t >= swarmEnd then
+    moonAlpha = min(0.85, ((t - swarmEnd) / 60) * 0.85)
   end
   if moonAlpha > 0.005 then
     vg.push()
@@ -1662,13 +1795,14 @@ function M.drawScreenOverlay(world, viewW, viewH)
     vg.pop()
   end
 
-  -- 2. Subtle crimson dread tint during Act 2 SWARM frenzy
+  -- 2. Subtle crimson dread tint during Act 2 SWARM / DECAY
   local swarmTint = 0
-  if seq and seq.active and t >= COLLAPSE_END and t < DISPERSE_END then
-    if t < SWARM_END then
-      swarmTint = smoothstep((t - COLLAPSE_END) / 28) * 0.85
+  if seq and seq.active and t >= COLLAPSE_END and t < disperseEnd + 24 then
+    if t < swarmEnd then
+      swarmTint = smoothstep((t - COLLAPSE_END) / 36) * 0.85
     else
-      swarmTint = (1 - smoothstep((t - SWARM_END) / 46)) * 0.85
+      local fadeSpan = max(36, (disperseEnd - swarmEnd) + 24)
+      swarmTint = (1 - smoothstep((t - swarmEnd) / fadeSpan)) * 0.85
     end
   end
   if swarmTint > 0.005 then
@@ -1680,7 +1814,7 @@ function M.drawScreenOverlay(world, viewW, viewH)
   end
 
   -- 3. Responsive radial spotlight vignette centered on hero / skeleton
-  local spotAlpha = world.isGameOver and 0.86 or min(0.86, (t / 32) * 0.86)
+  local spotAlpha = world.isGameOver and 0.86 or min(0.86, (t / 46) * 0.86)
   if spotAlpha > 0.005 then
     local innerR = max(36, refDim * 0.095)
     local outerR = max(viewW, viewH) * ((viewW < viewH) and 0.56 or 0.60)
@@ -1711,7 +1845,8 @@ function M.drawSkipHint(world, cam, viewW, viewH, _fonts, i18n, tFrame, isTouch)
   local seq = world and world.deathSeq
   if not seq or not seq.active then return nil end
   local t = seq.timer or 0
-  if t < 35 or t >= 325 then return nil end
+  local endLimit = (seq.duration or SEQ_DURATION) - 35
+  if t < 45 or t >= endLimit then return nil end
 
   local vw = max(1, viewW or 1280)
   local vh = max(1, viewH or 720)
@@ -1719,8 +1854,8 @@ function M.drawSkipHint(world, cam, viewW, viewH, _fonts, i18n, tFrame, isTouch)
   local barH = floor(vh * 0.11 * lb)
   if barH < 24 then return nil end
 
-  local fadeIn = smoothstep((t - 35) / 18)
-  local fadeOut = 1.0 - smoothstep((t - 307) / 18)
+  local fadeIn = smoothstep((t - 45) / 22)
+  local fadeOut = 1.0 - smoothstep((t - (endLimit - 20)) / 20)
   local pulse = 0.72 + 0.18 * sin((tFrame or 0) * 0.07)
   local alpha = fadeIn * fadeOut * pulse
   if alpha <= 0.02 then return nil end

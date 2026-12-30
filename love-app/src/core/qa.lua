@@ -2549,13 +2549,14 @@ function qa.setupParityScene(scene, deps)
     local world = deps.getWorld()
     local p = playerMod.player
     p.level = 8
-    for i = 1, 18 do
-      local a = (i / 18) * TAU
-      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "BAT" or "ZOMBIE", cos(a) * 145, sin(a) * 145)
+    for i = 1, 14 do
+      local a = (i / 14) * TAU
+      local r = (i <= 8) and (78 + (i % 3) * 14) or (122 + (i % 2) * 16)
+      spawner.spawnEnemy(world, worldMod, i % 4 == 0 and "BAT" or "ZOMBIE", cos(a) * r, sin(a) * r * 0.78)
     end
     world.grid:rebuild(world.enemies)
     deathAnimation.start(world, p, cam, nil)
-    for _ = 1, 88 do
+    for _ = 1, 165 do
       deathAnimation.update(world, p, cam, 1.0, nil)
     end
     return true
@@ -2565,13 +2566,14 @@ function qa.setupParityScene(scene, deps)
     local world = deps.getWorld()
     local p = playerMod.player
     p.level = 8
-    for i = 1, 18 do
-      local a = (i / 18) * TAU
-      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "BAT" or "ZOMBIE", cos(a) * 145, sin(a) * 145)
+    for i = 1, 14 do
+      local a = (i / 14) * TAU
+      local r = (i <= 8) and (78 + (i % 3) * 14) or (122 + (i % 2) * 16)
+      spawner.spawnEnemy(world, worldMod, i % 4 == 0 and "BAT" or "ZOMBIE", cos(a) * r, sin(a) * r * 0.78)
     end
     world.grid:rebuild(world.enemies)
     deathAnimation.start(world, p, cam, nil)
-    for _ = 1, 240 do
+    for _ = 1, 320 do
       deathAnimation.update(world, p, cam, 1.0, nil)
     end
     return true
@@ -2581,13 +2583,13 @@ function qa.setupParityScene(scene, deps)
     local world = deps.getWorld()
     local p = playerMod.player
     p.level = 8
-    for i = 1, 14 do
-      local a = (i / 14) * TAU
-      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "BAT" or "ZOMBIE", cos(a) * 145, sin(a) * 145)
+    for i = 1, 12 do
+      local a = (i / 12) * TAU
+      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "BAT" or "ZOMBIE", cos(a) * 115, sin(a) * 90)
     end
     world.grid:rebuild(world.enemies)
     deathAnimation.start(world, p, cam, nil)
-    for _ = 1, 270 do
+    for _ = 1, 408 do
       deathAnimation.update(world, p, cam, 1.0, nil)
     end
     return true

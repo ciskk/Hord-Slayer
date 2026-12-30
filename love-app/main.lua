@@ -2119,7 +2119,7 @@ local function runUnitAssertions()
   local dqW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
   playerMod.reset("KNIGHT")
   deathAnimation.start(dqW, playerMod.player, cam, nil)
-  for _ = 1, 370 do
+  for _ = 1, 510 do
     if not deathAnimation.isActive(dqW) then break end
     deathAnimation.update(dqW, playerMod.player, cam, 1.0, nil)
   end
@@ -2662,20 +2662,31 @@ local function runUnitAssertions()
   vg.reset()
   if not v8UltsOk then print("[UNIT V8 ERR]", tostring(v8Err)) end
 
-  -- 23. Phase V9 Unit Check: 4-Act Death Choreography, Swarm, Dispersal, Hero Skeletons & GameOver Persistence
+  -- 23. Phase V9 Unit Check: 4-Act Death Choreography (Natural Speeds, Literal Nearby Mobs Only, Solo DECAY)
   local v9DeathOk, v9Err = pcall(function()
     local dW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = false })
     playerMod.reset("BARBARIAN")
     local dP = playerMod.player
     dP.x, dP.y, dP.facing = 120, -40, -1
     dW.bullets = { { type = "SWORD", x = 100, y = 0, radius = 6, life = 20, maxLife = 40 } }
-    dW.enemies = { { x = 220, y = 20, hp = 80, maxHp = 80, radius = 14, baseType = "ZOMBIE" } }
+    -- 5 literal nearby zombies (55..135px) + 1 far zombie (360px)
+    dW.enemies = {
+      { x = dP.x + 55,  y = dP.y + 8,  hp = 80, maxHp = 80, radius = 13, baseType = "ZOMBIE", speed = 1.38, baseSpeed = 1.38 },
+      { x = dP.x - 72,  y = dP.y + 22, hp = 80, maxHp = 80, radius = 13, baseType = "ZOMBIE", speed = 1.38, baseSpeed = 1.38 },
+      { x = dP.x + 42,  y = dP.y - 68, hp = 80, maxHp = 80, radius = 13, baseType = "ZOMBIE", speed = 1.38, baseSpeed = 1.38 },
+      { x = dP.x - 102, y = dP.y - 45, hp = 80, maxHp = 80, radius = 13, baseType = "ZOMBIE", speed = 1.38, baseSpeed = 1.38 },
+      { x = dP.x + 125, y = dP.y + 42, hp = 80, maxHp = 80, radius = 13, baseType = "ZOMBIE", speed = 1.38, baseSpeed = 1.38 },
+      { x = dP.x + 360, y = dP.y + 10, hp = 80, maxHp = 80, radius = 13, baseType = "ZOMBIE", speed = 1.38, baseSpeed = 1.38 },
+    }
     cam.resetZoom(); cam.cinematic.letterboxProgress = 0; cam.cinematic.isCinematic = false
 
     deathAnimation.start(dW, dP, cam, nil)
     assert(deathAnimation.isActive(dW) == true, "deathAnimation.start activates sequence")
     assert(cam.cinematic.isCinematic == true, "start activates cam.cinematic.isCinematic")
-    assert(#dW.deathSeq.swarmEntries >= 10, "at least 10 swarm mobs drafted/summoned")
+    assert(#dW.enemies == 6, "ZERO fake scavenger mobs spawned")
+    assert(#dW.deathSeq.swarmEntries == 5, "only 5 literal nearby mobs drafted")
+    assert(#dW.deathSeq.bgEntries == 1, "far mob stays in bgEntries")
+    assert(dW.deathSeq.hasSwarm == true, "hasSwarm true when nearby mobs exist")
     assert(dW.deathSeq.droppedWeapon ~= nil, "droppedWeapon initialized")
     assert(deathAnimation.skip(dW, cam) == false, "skip blocked at t <= 15")
     assert(dW.deathSeq.targetZoom > dW.deathSeq.startZoom * 2.2, "death zoom >= 2.2x")
@@ -2693,59 +2704,67 @@ local function runUnitAssertions()
       return sum / #list
     end
 
-    for _ = 1, 45 do
-      deathAnimation.update(dW, dP, cam, 1.0, nil)
+    local maxStep = 0
+    local prevPos = {}
+    local function recordPositions()
+      for i, en in ipairs(dW.deathSeq.swarmEntries) do
+        prevPos[i] = { x = en.enemy.x, y = en.enemy.y }
+      end
     end
-    assert(deathAnimation.getProjectileFadeAlpha(dW) == 0, "projectileFadeAlpha reaches 0 by t=45")
-    assert(#dW.bullets == 0, "combat bullets cleared at t=45")
+    local function stepFrames(n)
+      for _ = 1, n do
+        recordPositions()
+        deathAnimation.update(dW, dP, cam, 1.0, nil)
+        for i, en in ipairs(dW.deathSeq.swarmEntries) do
+          local dx, dy = en.enemy.x - prevPos[i].x, en.enemy.y - prevPos[i].y
+          local d = math.sqrt(dx * dx + dy * dy)
+          if d > maxStep then maxStep = d end
+        end
+      end
+    end
+
+    -- t = 55 (COLLAPSE impact)
+    stepFrames(55)
+    assert(deathAnimation.getProjectileFadeAlpha(dW) == 0, "projectileFadeAlpha reaches 0 by t=48")
+    assert(#dW.bullets == 0, "combat bullets cleared at t=48")
     assert(dW.deathSeq.hasTriggeredImpact == true and dW.deathSeq.bloodSpread > 0, "impact & blood pool triggered")
 
-    -- t = 80 (early SWARM: corpse still present, mobs clustered)
-    for _ = 1, 35 do
-      deathAnimation.update(dW, dP, cam, 1.0, nil)
-    end
-    assert(dW.deathSeq.phase == "SWARM", "phase is SWARM at t=80")
+    -- t = 120 (early SWARM: corpse still visible, mobs walking in naturally)
+    stepFrames(65)
+    assert(dW.deathSeq.phase == "SWARM", "phase is SWARM at t=120")
     assert(deathAnimation.getMobFadeAlpha(dW) == 1.0, "mobFadeAlpha is 1.0 during SWARM")
-    assert(deathAnimation.isSkeletonVisible(dW) == false, "skeleton hidden under corpse before t=165")
-    assert(avgSwarmDist(dW.deathSeq, dP.x, dP.y) < 46, "swarm mobs tightly clustered on corpse")
+    assert(deathAnimation.isSkeletonVisible(dW) == false, "skeleton hidden under corpse before t=215")
 
-    -- t = 185 (late SWARM: covert swap to skeleton completed under pack occlusion!)
-    for _ = 1, 105 do
-      deathAnimation.update(dW, dP, cam, 1.0, nil)
-    end
-    assert(dW.deathSeq.phase == "SWARM", "phase is still SWARM at t=185")
-    assert(deathAnimation.isSkeletonVisible(dW) == true, "skeleton swapped cleanly under full pack occlusion by t=185")
+    -- t = 230 (late SWARM: covert swap to skeleton completed under pack!)
+    stepFrames(110)
+    assert(dW.deathSeq.phase == "SWARM", "phase is still SWARM at t=230")
+    assert(deathAnimation.isSkeletonVisible(dW) == true, "skeleton swapped cleanly by t=230")
     local swarmDistLate = avgSwarmDist(dW.deathSeq, dP.x, dP.y)
-    assert(swarmDistLate < 42, "swarm mobs still covering skeleton at t=185")
+    assert(swarmDistLate < 36, "literal nearby mobs clustered on skeleton at t=230")
 
-    -- t = 258 (DISPERSE: mobs scattering radially outward, soul wisps spawned)
-    for _ = 1, 73 do
-      deathAnimation.update(dW, dP, cam, 1.0, nil)
-    end
-    assert(dW.deathSeq.phase == "DISPERSE", "phase is DISPERSE at t=258")
+    -- t = 330 (DISPERSE: unhurried radial dispersal at realistic speed)
+    stepFrames(100)
+    assert(dW.deathSeq.phase == "DISPERSE", "phase is DISPERSE at t=330")
     local dispDist = avgSwarmDist(dW.deathSeq, dP.x, dP.y)
-    assert(dispDist > swarmDistLate + 20, "mobs actively dispersing outward during DISPERSE")
+    assert(dispDist > swarmDistLate + 18, "mobs dispersing outward during DISPERSE")
+    assert(maxStep <= 3.8, "no Flash-speed jumps (max single-frame step=" .. string.format("%.2f", maxStep) .. ")")
     local soulSample = nil
     for _, pt in ipairs(dW.deathSeq.particles) do
       if pt.kind == "soul" then soulSample = pt; break end
     end
     assert(soulSample ~= nil, "soul wisps spawned during death sequence")
 
-    -- t = 310 (REVEAL: unobstructed skeleton, non-boss mobs cleared)
-    for _ = 1, 52 do
-      deathAnimation.update(dW, dP, cam, 1.0, nil)
-    end
-    assert(dW.deathSeq.phase == "REVEAL", "phase is REVEAL at t=310")
+    -- t = 415 (REVEAL: unobstructed skeleton, non-boss mobs cleared)
+    stepFrames(85)
+    assert(dW.deathSeq.phase == "REVEAL", "phase is REVEAL at t=415")
     assert(#dW.enemies == 0, "non-boss mobs cleared by REVEAL")
     assert(deathAnimation.isSkeletonVisible(dW) == true, "skeleton visible during REVEAL")
     assert(deathAnimation.getMobFadeAlpha(dW) == 0, "mobFadeAlpha 0 in REVEAL")
 
-    -- t = 335 (TRANSITION: grave bell nova & dual shockwaves)
-    for _ = 1, 25 do
-      deathAnimation.update(dW, dP, cam, 1.0, nil)
-    end
-    assert(dW.deathSeq.phase == "TRANSITION", "phase is TRANSITION at t=335")
-    assert(dW.deathSeq.hasTriggeredNova == true and dW.deathSeq.transitionFlash > 0, "nova flash triggers at t>=330")
+    -- t = 460 (TRANSITION: grave bell nova & dual shockwaves)
+    stepFrames(45)
+    assert(dW.deathSeq.phase == "TRANSITION", "phase is TRANSITION at t=460")
+    assert(dW.deathSeq.hasTriggeredNova == true and dW.deathSeq.transitionFlash > 0, "nova flash triggers at t>=452")
     local novaSparks = 0
     for _, pt in ipairs(dW.deathSeq.particles) do
       if pt.kind == "nova_spark" and math.abs((pt.drag or 0) - 0.93) < 1e-4 then novaSparks = novaSparks + 1 end
@@ -2754,7 +2773,7 @@ local function runUnitAssertions()
     assert(#dW.deathSeq.shockwaves >= 2, "dual nova shockwaves spawned")
 
     -- Completion -> Game Over persistence
-    for _ = 1, 30 do
+    for _ = 1, 45 do
       if not deathAnimation.isActive(dW) then break end
       deathAnimation.update(dW, dP, cam, 1.0, nil)
     end
@@ -2764,18 +2783,26 @@ local function runUnitAssertions()
     assert(deathAnimation.isSkeletonVisible(dW) == true, "skeleton persists behind Game Over")
     assert(deathAnimation.getMobFadeAlpha(dW) == 0 and deathAnimation.getProjectileFadeAlpha(dW) == 0, "Game Over hides mobs & projectiles")
 
-    -- Boss battle preserves boss & skips scavengers cleanly
+    -- Solo Boss death with 0 nearby mobs -> DECAY branch, zero fake scavengers!
     local bossDW = worldMod.new({ arenaTheme = "ABYSS", sandboxMode = false })
     bossDW.bossMode = true
     bossDW.enemies = { { x = 0, y = 0, hp = 5000, maxHp = 5000, radius = 40, isBoss = true, bossId = 4 } }
     playerMod.reset("ROGUE")
     deathAnimation.start(bossDW, playerMod.player, cam, nil)
-    for _ = 1, 20 do
+    assert(#bossDW.enemies == 1, "ZERO fake scavengers spawned in solo boss death")
+    assert(bossDW.deathSeq.hasSwarm == false, "solo boss death selects DECAY branch")
+    for _ = 1, 120 do
       deathAnimation.update(bossDW, playerMod.player, cam, 1.0, nil)
     end
+    assert(bossDW.deathSeq.phase == "DECAY", "solo branch enters DECAY phase")
+    assert(deathAnimation.isSkeletonVisible(bossDW) == false, "solo corpse hidden until t=165")
+    for _ = 1, 60 do
+      deathAnimation.update(bossDW, playerMod.player, cam, 1.0, nil)
+    end
+    assert(deathAnimation.isSkeletonVisible(bossDW) == true, "solo necrotic shroud swaps to skeleton at t=165")
     assert(deathAnimation.getMobFadeAlpha(bossDW) == 1.0, "boss battle preserves mobFadeAlpha = 1.0")
     assert(deathAnimation.skip(bossDW, cam) == true and bossDW.isGameOver == true, "skip allowed when t > 15")
-    assert(#bossDW.enemies == 1 and bossDW.enemies[1].isBoss == true, "skip preserves boss and strips scavengers")
+    assert(#bossDW.enemies == 1 and bossDW.enemies[1].isBoss == true, "skip preserves boss cleanly")
     assert(deathAnimation.isSkeletonVisible(bossDW) == true, "skip reveals skeleton immediately")
 
     -- Smoke render all 5 hero skeletons + high-detail fallen weapons
@@ -9403,9 +9430,12 @@ function love.draw()
         local dW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = false })
         local p = { x = 0, y = 0, facing = 1, radius = 14, characterKey = "KNIGHT" }
         dW.enemies = {
-          { x = -92, y = -28, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", facing = 1 },
-          { x = 88, y = -24, hp = 90, maxHp = 90, radius = 14, baseType = "BAT", facing = -1 },
-          { x = 76, y = 42, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", facing = -1 },
+          { x = -72, y = -18, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", variant = 0, facing = 1, speed = 1.38, baseSpeed = 1.38 },
+          { x =  68, y = -16, hp = 90, maxHp = 90, radius = 12, baseType = "BAT", facing = -1, speed = 2.0, baseSpeed = 2.0 },
+          { x =  62, y =  34, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", variant = 1, facing = -1, speed = 1.38, baseSpeed = 1.38 },
+          { x = -48, y =  36, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", variant = 2, facing = 1, speed = 1.38, baseSpeed = 1.38 },
+          { x =  12, y = -58, hp = 90, maxHp = 90, radius = 14, baseType = "ZOMBIE", variant = 3, facing = -1, speed = 1.38, baseSpeed = 1.38 },
+          { x = -96, y =  12, hp = 90, maxHp = 90, radius = 12, baseType = "BAT", facing = 1, speed = 2.0, baseSpeed = 2.0 },
         }
         dW.bullets = {
           { type = "SWORD", x = -54, y = 26, radius = 6, angle = 0.2 },
@@ -9441,7 +9471,6 @@ function love.draw()
         love.graphics.scale(qCam.zoom, qCam.zoom)
         love.graphics.translate(-qCam.x, -qCam.y)
         environment.render(qCam, 45, p, nil)
-        hordeRenderer.draw(dW, p, qCam, 45)
         vg.reset()
         local isDying = deathAnimation.isActive(dW)
         local fp = isDying and dW.deathSeq.fallProgress or (dW.isGameOver and 1.0 or 0)
@@ -9510,19 +9539,19 @@ function love.draw()
       end
       love.graphics.pop()
 
-      -- Q2 (TR): Act 2 SWARM (t=130) — mobs piled on top of corpse
-      drawV9Panel(hw + 2, 2, hw - 4, hh - 4, 130, false)
-      -- Q3 (BL): Act 3 DISPERSE (t=252) — mobs scattering outward unveiling skeleton
-      drawV9Panel(2, hh + 2, hw - 4, hh - 4, 252, false)
-      -- Q4 (BR): Act 4 REVEAL (t=312) — unobstructed skeleton, relic & fallen weapon
-      drawV9Panel(hw + 2, hh + 2, hw - 4, hh - 4, 312, false)
+      -- Q2 (TR): Act 2 SWARM (t=175) — literal nearby mobs piled on corpse at natural speed
+      drawV9Panel(hw + 2, 2, hw - 4, hh - 4, 175, false)
+      -- Q3 (BL): Act 3 DISPERSE (t=325) — unhurried radial dispersal unveiling skeleton
+      drawV9Panel(2, hh + 2, hw - 4, hh - 4, 325, false)
+      -- Q4 (BR): Act 4 REVEAL (t=415) — unobstructed skeleton, relic & fallen weapon
+      drawV9Panel(hw + 2, hh + 2, hw - 4, hh - 4, 415, false)
 
       love.graphics.setScissor()
       vg.reset()
       local badges = {
         { x = 10, y = 10, lbl = "5 ESQUELETOS + RELIQUIAS + ARMAS DETALHADAS" },
-        { x = hw + 10, y = 10, lbl = "ATO 2: SWARM (3.0s MOBS SOBRE O CADAVER + SANGUE)" },
-        { x = 10, y = hh + 10, lbl = "ATO 3: DISPERSE (DISPERSAO + REVELACAO)" },
+        { x = hw + 10, y = 10, lbl = "ATO 2: SWARM (3.3s MOBS LITERAIS + VEL. REAL)" },
+        { x = 10, y = hh + 10, lbl = "ATO 3: DISPERSE (DISPERSAO NATURAL + REVELACAO)" },
         { x = hw + 10, y = hh + 10, lbl = "ATO 4: REVEAL (ESQUELETO + SPOTLIGHT + LETTERBOX)" },
       }
       for _, bg in ipairs(badges) do
