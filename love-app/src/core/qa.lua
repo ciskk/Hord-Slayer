@@ -88,6 +88,9 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_intro_hoist",
   "v1_boss2_intro_roar",
   "v1_boss2_intro_scar",
+  "v1_boss2_death_act1",
+  "v1_boss2_death_act1_crack",
+  "v1_boss2_death_act2",
   "v1_boss1_intro_seal",
   "v1_boss1_intro_transition",
   "v1_boss1_intro_emerge",
@@ -589,6 +592,46 @@ local BOSS2_INTRO_SCENES = {
   v1_boss2_intro_roar  = { progress = 0.895, titleTimer = 95,  addShockwave = true,  addCrater = false },
   v1_boss2_intro_scar  = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addCrater = true  },
 }
+
+local BOSS2_DEATH_SCENES = {
+  v1_boss2_death_act1       = { progress = 0.085, startPhase = 3 },
+  v1_boss2_death_act1_crack = { progress = 0.165, startPhase = 2 },
+  v1_boss2_death_act2       = { progress = 0.460, startPhase = 1 },
+}
+
+local function applyBoss2DeathQaState(b, cfg, p)
+  b.x = p.x + 120; b.y = p.y - 16; b.facing = -1
+  b.hp = 0
+  b.actionState = "DEATH_COLLAPSE"
+  b.deathMaxTimer = 360
+  b.deathTimer = 360 * (1 - cfg.progress)
+  b.deathProgress = cfg.progress
+  b.defeatProgress = cfg.progress
+  b.deathStartPhase = cfg.startPhase or 3
+  b.deathSeed = 2026
+  b.deathPoolsLaid = true
+  b.deathSkipping = false
+  b.deathBeatChainSnap = (cfg.progress >= (22 / 360))
+  b.deathBeatEyeCrack = (cfg.progress >= (52 / 360))
+  b.deathBeatHandsDrop = (cfg.progress >= (92 / 360))
+  b.deathBeatWingsT1 = (cfg.progress >= (116 / 360))
+  b.deathBeatWingsT2 = (cfg.progress >= (138 / 360))
+  b.deathBeatWingsT3 = (cfg.progress >= (160 / 360))
+  b.deathBeatReliquarySlam = (cfg.progress >= (198 / 360))
+  b.deathBeatLastPulse = (cfg.progress >= (238 / 360))
+  b.deathBeatSeal = (cfg.progress >= (286 / 360))
+  b.isTargetable = false
+  b.isVulnerable = false
+  b.titleTimer = 0
+  b.orbitals = {}
+  b.pillars = {}
+  b.thermalVents = {}
+  b.deathLitocistos = {
+    { relX =    0, relY = -114 },
+    { relX = -102, relY =   48 },
+    { relX =  104, relY =   44 },
+  }
+end
 
 function qa.setupParityScene(scene, deps)
   if not qa.isParityScenario(scene) then return false end
@@ -1742,6 +1785,36 @@ function qa.setupParityScene(scene, deps)
     world.waveAnnouncement = nil
     world.grid:rebuild(world.enemies)
     p.iFrames = 999999
+    return true
+
+  elseif BOSS2_DEATH_SCENES[scene] then
+    local cfg = BOSS2_DEATH_SCENES[scene]
+    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x = 0; p.y = 18; p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999
+    local boss = spawner.spawnBoss(world, p, 2, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 2
+    for i = #world.enemies, 1, -1 do
+      if world.enemies[i] and world.enemies[i].isBossSubTarget then
+        table.remove(world.enemies, i)
+      end
+    end
+    world.grid:rebuild(world.enemies)
+    applyBoss2DeathQaState(boss, cfg, p)
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 1.0
+    local isPortrait = cam.viewH > cam.viewW
+    local zMult = isPortrait and ((cfg.progress < 0.22) and 0.98 or 0.82) or ((cfg.progress < 0.22) and 1.05 or 0.88)
+    cam.cinematic.bossZoom = cam.baseZoom * zMult
+    cam.cinematic.panX = boss.x
+    cam.cinematic.panY = boss.y - 10
+    cam.setZoom(cam.cinematic.bossZoom)
+    cam.followTarget(boss.x, boss.y - 10)
+    barks.clear(world)
+    world.waveAnnouncement = nil
+    world.lastAnnouncedWaveIndex = world.waveLevel or 1
     return true
 
   elseif BOSS2_INTRO_SCENES[scene] then
@@ -3633,6 +3706,21 @@ function qa.stepParityScript(scene, frame, deps)
         b.isTargetable = false
         b.isVulnerable = false
         b.titleTimer = 0
+      end
+    end
+  elseif BOSS2_DEATH_SCENES[scene] then
+    local cfg = BOSS2_DEATH_SCENES[scene]
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      world.waveAnnouncement = nil
+      local b = world.currentBoss
+      if b and p then
+        applyBoss2DeathQaState(b, cfg, p)
       end
     end
   elseif BOSS2_INTRO_SCENES[scene] then

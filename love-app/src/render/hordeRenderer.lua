@@ -2418,7 +2418,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
   shadowBatch:clear()
   for i = 1, #enemies do
     local e = enemies[i]
-    if e and not e.dead and (e.hp > 0 or (e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 5) and e.actionState == "DEATH_COLLAPSE")) then
+    if e and not e.dead and (e.hp > 0 or (e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 2 or e.bossId == 5) and e.actionState == "DEATH_COLLAPSE")) then
       if e.isBoss then
         visibleList[#visibleList + 1] = e
       elseif not e.isBossSubTarget and (e._deathAlpha or 1.0) > 0.005 and e.x >= minX and e.x <= maxX and e.y >= minY and e.y <= maxY then

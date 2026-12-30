@@ -12,6 +12,7 @@ local mats = require("src.render.bosses.abyssalMonolithMaterials")
 local worldFx = require("src.render.bosses.abyssalMonolithWorldFx")
 local hands = require("src.render.bosses.abyssalMonolithHands")
 local intro = require("src.render.bosses.abyssalMonolithIntro")
+local death = require("src.render.bosses.abyssalMonolithDeath")
 
 local M = {}
 
@@ -754,12 +755,15 @@ M.BODY_PARTS = {
   drawHexChestTorso = drawHexChestTorso,
   drawReliquaryHead = drawReliquaryHead,
   drawWingsAndChainsPass = drawWingsAndChainsPass,
+  drawSingleWing = drawSingleWing,
+  WING_DEFS = WING_DEFS,
   DEFAULT_SPINE = DEFAULT_SPINE,
   DEFAULT_CHAINS = DEFAULT_CHAINS,
   DEFAULT_EYE = DEFAULT_EYE,
   DEFAULT_WINGS = DEFAULT_WINGS,
 }
 intro.bindParts(M.BODY_PARTS)
+death.bindParts(M.BODY_PARTS)
 
 -- ============================================================================
 -- 5. Master Entry Point (SPAWN_INTRO delegated to abyssalMonolithIntro.lua)
@@ -781,6 +785,11 @@ function M.draw(e, frameCount, world)
 
   if st == "SPAWN_INTRO" then
     intro.draw(e, fc)
+    vg.pop()
+    love.graphics.setColor(1, 1, 1, 1)
+    return
+  elseif st == "DEATH_COLLAPSE" then
+    death.draw(e, fc, world)
     vg.pop()
     love.graphics.setColor(1, 1, 1, 1)
     return

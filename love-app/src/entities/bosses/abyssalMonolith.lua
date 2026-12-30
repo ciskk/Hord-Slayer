@@ -3836,6 +3836,7 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   cam.cinematic.letterboxProgress = snap.letterboxProgress
   cam.cinematic.panX, cam.cinematic.panY, cam.cinematic.bossZoom = snap.panX, snap.panY, snap.bossZoom
   environment.clearBloodSplats()
+  assert(require("src.render.bosses.abyssalMonolithDeath").runZeroGcTest() == true, "Boss 2 death Zero-GC failed")
   return true
 end
 

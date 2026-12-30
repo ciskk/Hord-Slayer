@@ -8441,6 +8441,7 @@ function love.load(args)
       boss_bark_redesign_and_timing = unitChecks.boss_bark_redesign_and_timing,
       desert_cactus_hazards = unitChecks.desert_cactus_hazards,
       boss_spawn_intro_slowmo = unitChecks.boss_spawn_intro_slowmo,
+    boss2_death_phase1 = unitChecks.boss2_death_phase1,
       phase4_silhouette_shadows = unitChecks.phase4_silhouette_shadows,
       phase5_dynamic_lighting = unitChecks.phase5_dynamic_lighting,
       phase6_cinematic_fx = unitChecks.phase6_cinematic_fx,
@@ -12347,6 +12348,12 @@ function love.draw()
     else
       vampireLordIntro.clearSkipHint()
     end
+    if world and not world.isGameOver and world.currentBoss and world.currentBoss.bossId == 2 and world.currentBoss.actionState == "DEATH_COLLAPSE" then
+      local isTouchUi = (love._os == "Android" or love._os == "iOS" or (w < h and w <= 540))
+      require("src.render.bosses.abyssalMonolithDeath").drawSkipHint(world.currentBoss, cam, w, h, fonts, i18n, tFrame, isTouchUi, world._canSkipBoss2Death == true)
+    else
+      require("src.render.bosses.abyssalMonolithDeath").clearSkipHint()
+    end
     if world and not world.isGameOver and world.currentBoss and world.currentBoss.bossId == 5 and world.currentBoss.actionState == "DEATH_COLLAPSE" then
       local isTouchUi = (love._os == "Android" or love._os == "iOS" or (w < h and w <= 540))
       require("src.render.bosses.apophisDeath").drawSkipHint(world.currentBoss, cam, w, h, fonts, i18n, tFrame, isTouchUi, world._canSkipBoss5Death == true)
@@ -12640,6 +12647,10 @@ function love.mousepressed(x, y, btn, istouch)
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
   if btn == 1 and canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
+  if btn == 1 and world and world._canSkipBoss2Death and require("src.render.bosses.abyssalMonolithDeath").isPointInSkipHint(x, y) then
+    bossRegistry.getBossModule(2).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
+    return
+  end
   if btn == 1 and world and world._canSkipBoss5Death and require("src.render.bosses.apophisDeath").isPointInSkipHint(x, y) then
     bossRegistry.getBossModule(5).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
     return
@@ -12692,6 +12703,10 @@ function love.touchpressed(id, x, y)
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
   if canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
+  if world and world._canSkipBoss2Death and require("src.render.bosses.abyssalMonolithDeath").isPointInSkipHint(x, y) then
+    bossRegistry.getBossModule(2).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
+    return
+  end
   if world and world._canSkipBoss5Death and require("src.render.bosses.apophisDeath").isPointInSkipHint(x, y) then
     bossRegistry.getBossModule(5).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
     return
