@@ -8718,6 +8718,9 @@ local function drawWorldScene()
     if world.boss5PostDeathStorm and world.boss5PostDeathStorm.x then
       require("src.render.bosses.apophisDeath").drawPostDeathAshCleft(world.boss5PostDeathStorm, tFrame)
     end
+    if world.boss2PostDeathMist and world.boss2PostDeathMist.x then
+      require("src.render.bosses.abyssalMonolithDeath").drawPostDeathSealedScar(world.boss2PostDeathMist, tFrame)
+    end
     if world.boss2RelicRemains and world.boss2RelicRemains.x then
       require("src.render.bosses.abyssalMonolithDeath").drawRelicRemains(world.boss2RelicRemains, tFrame)
     end

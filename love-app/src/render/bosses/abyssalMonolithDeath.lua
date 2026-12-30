@@ -1,13 +1,14 @@
 -- Boss 3 (Campaign) / bossId=2: Ignis Lithos, o Monólito Abissal — "Colapso do Relicário"
--- Zero-GC 4-act DEATH_COLLAPSE renderer (420f / 7.0s), strictly convex geometry (tri=0).
+-- Zero-GC 4-act DEATH_COLLAPSE renderer (450f / 7.5s), strictly convex geometry (tri=0).
 --   Act 1 (0..79f):    magnetic palette flicker, eye flash, levitation cut, Litocistos fall,
 --                      hairline porcelain mask crack, twin gold diamond chains snap & scatter.
 --   Act 2 (79..180f):  porcelain hands cool/slam/twitch LIMP, staggered 6-wing tip-planted plunge,
 --                      spine cascade misalignment + mineral cooling steam.
 --   Act 3 (180..281f): reliquary slam reopening intro hexagonal fissure, mask shatters into 3 ivory
 --                      shards, torso sinks tilted into basalt, solitary last eye pulse (bell_toll).
---   Act 4 (281..420f): +1.0s full burial sinking completely underground, fissure clamps shut into a
---                      closed scar, low cold mineral mist waves bridging to HIGHLANDS.
+--   Act 4 (281..450f): full physical burial — torso drops deep, 6 wings retract in reverse cascade
+--                      (Tier 3->2->1), chains/plumbs/mask shards pull into chasm, Litocistos & hands
+--                      sink/dissolve in mineral dust, fissure clamps shut, cold mist bridges to HIGHLANDS.
 
 local vg = require("src.render.vg")
 local graphicsQuality = require("src.core.graphicsQuality")
@@ -107,14 +108,33 @@ local G_SLAM_GLOW = makeRadDesc(vg.compileStops({
   { 1.00, "rgba(88, 96, 110, 0.00)" },
 }))
 
--- Reusable fissure opts & zero-allocation clip context (zero GC per frame)
+-- Reusable fissure opts & zero-allocation clip contexts (zero GC per frame)
 local FISSURE_OPTS = { open = 0, tear = 0, heat = 0, debris = 0, leftBias = 0, rightBias = 0 }
+local SEALED_SCAR_OPTS = { open = 0, tear = 1, heat = 0, debris = 0, leftBias = 0, rightBias = 0 }
 local CLIP_CTX = {
   e = nil, bob = 0, fc = 0, isVuln = true, isP2 = false, isP3 = false,
   pal = nil, gr = nil, splitPx = 0, waistLean = 0, headTilt = 0,
   rimFlash = 0, p = 0, hotPal = nil, showBrokenMask = false,
   drawIntactWings = false,
 }
+local WING_CLIP_CTX = {
+  fn = nil, x0 = 0, y0 = 0, x1 = 0, y1 = 0,
+  rx = 0, ry = 0, rot = 0, side = 1, tier = 1, def = nil,
+  pal = nil, gr = nil, fc = 0, idx = 1, isVuln = true, rimFlash = 0,
+}
+local function wingClipMaskFn()
+  local c = WING_CLIP_CTX
+  vg.beginPath()
+  vg.moveTo(c.x0, c.y0)
+  vg.lineTo(c.x1, c.y0)
+  vg.lineTo(c.x1, c.y1)
+  vg.lineTo(c.x0, c.y1)
+  vg.closePath()
+end
+local function drawClippedSinkingWing()
+  local c = WING_CLIP_CTX
+  c.fn(c.rx, c.ry, c.rot, c.side, c.tier, c.def, c.pal, c.gr, c.fc, c.idx, c.isVuln, false, false, 0.0, c.rimFlash, false)
+end
 
 -- 3 shattered ivory porcelain mask shards popping outward at p = 0.55 (elapsed = 198f)
 local MASK_SNAP_P = 198 / 360
@@ -277,12 +297,14 @@ local function drawSingleGoldLink(cx, cy, rot, sz, pal, alpha)
 end
 
 -- 3D bicone plumb weight from the bottom of the gold diamond chain (tri=0)
-local function drawBiconePlumb(cx, cy, rot, pal, alpha)
+local function drawBiconePlumb(cx, cy, rot, pal, alpha, scale)
   if alpha <= 0.02 then return end
+  local sc = scale or 1.0
   vg.push()
   vg.mulAlpha(alpha)
   vg.translate(cx, cy)
   vg.rotate(rot)
+  if sc ~= 1.0 then vg.scale(sc, sc) end
   -- Top lit/mid diamond halves (convex triangles)
   vg.setFillColor(pal.goldHi)
   vg.beginPath(); vg.moveTo(0, -6.2); vg.lineTo(-4.8, -1.2); vg.lineTo(0, -0.4); vg.closePath(); vg.fill()
@@ -382,8 +404,8 @@ local function drawFailingLevitationFilament(bob, p, fc, hotPal)
   vg.stroke()
 end
 
--- Falling & cracking Litocistos snapshotted from live orbitals
-local function drawFallingLitocistos(e, p, fc, hotPal, vulnPal)
+-- Falling & cracking Litocistos snapshotted from live orbitals; sink into scree in Act 4 (ef=294..358f)
+local function drawFallingLitocistos(e, p, ef, fc, hotPal, vulnPal, isLow)
   local list = e.deathLitocistos
   if not list or #list == 0 then
     list = DEFAULT_LITOCISTOS
@@ -430,36 +452,55 @@ local function drawFallingLitocistos(e, p, fc, hotPal, vulnPal)
       vg.closePath(); vg.fill()
       vg.pop()
     else
-      -- Split cracked Litocisto resting quietly on basalt (two convex trapezoid halves)
-      local uSet = seg(p, dropEnd + delay, dropEnd + delay + 0.08)
-      local split = 3.5 + 4.5 * easeOutCubic(uSet)
-      local dustA = sin(uSet * PI) * 0.55
-      if dustA > 0.02 then
-        vg.setFillGradient(setRad(G_DUST_PUFF, landX, landY + 4, 2, landX, landY + 4, 26))
-        vg.fillCircle(landX, landY + 4, 26, 14)
-        vg.setFillGradient(nil)
-      end
-      vg.setFillColor(0.03, 0.02, 0.04, 0.36)
-      vg.fillEllipse(landX, landY + 6, 17, 5, 0, 12)
-      for side = -1, 1, 2 do
-        vg.push()
-        vg.translate(landX + side * split, landY + 2)
-        vg.rotate(side * (0.28 + 0.20 * easeOutCubic(uSet)))
-        POLY_QUAD[1], POLY_QUAD[2] = 0, -9.5
-        POLY_QUAD[3], POLY_QUAD[4] = side * 11, -5.0
-        POLY_QUAD[5], POLY_QUAD[6] = side * 10, 6.2
-        POLY_QUAD[7], POLY_QUAD[8] = 0, 8.0
-        vg.setFillColor(vulnPal.obsMid)
-        tracePolyN(POLY_QUAD, 8); vg.fill()
-        vg.setStrokeColor(vulnPal.goldMid); vg.setLineWidth(1.0); vg.stroke()
-        vg.pop()
+      -- Act 4 burial into HIGHLANDS scree (staggered per Litocisto, ef = 294..358f)
+      local burStart = 294 + (i - 1) * 5
+      local uBur = seg(ef, burStart, burStart + 50)
+      if uBur < 0.999 then
+        local burFade = 1.0 - smoothstep(uBur)
+        local burSink = easeInQuad(uBur) * 9.0
+        local burSpread = easeOutCubic(uBur) * 3.5
+        -- Split cracked Litocisto resting quietly on basalt (two convex trapezoid halves)
+        local uSet = seg(p, dropEnd + delay, dropEnd + delay + 0.08)
+        local split = 3.5 + 4.5 * easeOutCubic(uSet) + burSpread
+        local dustA = sin(uSet * PI) * 0.55
+        if dustA > 0.02 then
+          vg.setFillGradient(setRad(G_DUST_PUFF, landX, landY + 4, 2, landX, landY + 4, 26))
+          vg.fillCircle(landX, landY + 4, 26, 14)
+          vg.setFillGradient(nil)
+        end
+        if not isLow and uBur > 0.05 and uBur < 0.95 then
+          local bpA = sin(uBur * PI) * 0.44
+          local bpR = 14 + 18 * uBur
+          vg.push()
+          vg.mulAlpha(bpA)
+          vg.setFillGradient(setRad(G_DUST_PUFF, landX, landY + 4, 2, landX, landY + 4, bpR))
+          vg.fillCircle(landX, landY + 4, bpR, 12)
+          vg.setFillGradient(nil)
+          vg.pop()
+        end
+        vg.setFillColor(0.03, 0.02, 0.04, 0.36 * burFade)
+        vg.fillEllipse(landX, landY + 6 + burSink * 0.25, 17 * (1 - uBur * 0.25), 5 * (1 - uBur * 0.25), 0, 12)
+        for side = -1, 1, 2 do
+          vg.push()
+          vg.mulAlpha(burFade)
+          vg.translate(landX + side * split, landY + 2 + burSink)
+          vg.rotate(side * (0.28 + 0.20 * easeOutCubic(uSet) + 0.24 * uBur))
+          POLY_QUAD[1], POLY_QUAD[2] = 0, -9.5
+          POLY_QUAD[3], POLY_QUAD[4] = side * 11, -5.0
+          POLY_QUAD[5], POLY_QUAD[6] = side * 10, 6.2
+          POLY_QUAD[7], POLY_QUAD[8] = 0, 8.0
+          vg.setFillColor(vulnPal.obsMid)
+          tracePolyN(POLY_QUAD, 8); vg.fill()
+          vg.setStrokeColor(vulnPal.goldMid); vg.setLineWidth(1.0); vg.stroke()
+          vg.pop()
+        end
       end
     end
   end
 end
 
--- Snap burst & scattered gold links + twin heavy 3D bicone plumb weights
-local function drawBrokenChains(p, fc, hotPal, vulnPal)
+-- Snap burst & scattered gold links + twin heavy 3D bicone plumb weights; pulled into chasm in Act 4 (ef=292..354f)
+local function drawBrokenChains(p, ef, fc, hotPal, vulnPal)
   if p < CHAIN_SNAP_P then return end
   -- Initial gold snap spark crosses at W3 tips
   local burstU = seg(p, CHAIN_SNAP_P, CHAIN_SNAP_P + 0.085)
@@ -483,52 +524,88 @@ local function drawBrokenChains(p, fc, hotPal, vulnPal)
   end
 
   local pal = (p < 0.24 and (floor(fc * 0.5) % 2 == 0)) and hotPal or vulnPal
-  -- 14 scattered diamond links with single damped basalt bounce
+  -- 14 scattered diamond links with single damped basalt bounce, pulled back into open fissure before shut
   for i = 1, #CHAIN_LINKS do
     local lk = CHAIN_LINKS[i]
-    local u = seg(p, CHAIN_SNAP_P, CHAIN_SNAP_P + 0.16)
-    local ux = easeOutCubic(u)
-    local arcY
-    if u < 0.68 then
-      local t = u / 0.68
-      arcY = -sin(t * PI) * lk.h + lk.dy * (t * t)
-    else
-      local tb = (u - 0.68) / 0.32
-      arcY = lk.dy - sin(tb * PI) * (lk.h * 0.22)
+    local pullStart = 292 + (i % 5) * 3
+    local uPull = seg(ef, pullStart, pullStart + 42)
+    if uPull < 0.999 then
+      local u = seg(p, CHAIN_SNAP_P, CHAIN_SNAP_P + 0.16)
+      local ux = easeOutCubic(u)
+      local arcY
+      if u < 0.68 then
+        local t = u / 0.68
+        arcY = -sin(t * PI) * lk.h + lk.dy * (t * t)
+      else
+        local tb = (u - 0.68) / 0.32
+        arcY = lk.dy - sin(tb * PI) * (lk.h * 0.22)
+      end
+      local cx = lk.sx + lk.dx * ux
+      local cy = lk.sy + arcY
+      local rot = lk.rot0 + lk.spin * (u * (1.2 - 0.2 * u))
+      local sz = lk.sz
+      local alpha = 0.96
+      local shAlpha = 0.26
+      if uPull > 0 then
+        local pu = easeInQuad(uPull)
+        cx = lerp(cx, 0, pu)
+        cy = lerp(cy, 56, pu) + sin(uPull * PI) * -3.5
+        rot = rot + ((lk.spin > 0) and 1 or -1) * uPull * 3.2
+        sz = sz * (1.0 - 0.35 * uPull)
+        alpha = 0.96 * (1.0 - smoothstep(seg(uPull, 0.72, 1.0)))
+        shAlpha = 0.26 * (1.0 - smoothstep(uPull))
+      end
+      if u >= 0.99 and shAlpha > 0.02 then
+        vg.setFillColor(0.03, 0.02, 0.04, shAlpha)
+        vg.fillEllipse(cx, cy + 2.5, sz * 1.4, sz * 0.65, 0, 8)
+      end
+      drawSingleGoldLink(cx, cy, rot, sz, pal, alpha)
     end
-    local cx = lk.sx + lk.dx * ux
-    local cy = lk.sy + arcY
-    local rot = lk.rot0 + lk.spin * (u * (1.2 - 0.2 * u))
-    if u >= 0.99 then
-      vg.setFillColor(0.03, 0.02, 0.04, 0.26)
-      vg.fillEllipse(cx, cy + 2.5, lk.sz * 1.4, lk.sz * 0.65, 0, 8)
-    end
-    drawSingleGoldLink(cx, cy, rot, lk.sz, pal, 0.96)
   end
 
-  -- Twin heavy 3D bicone plumb weights landing cleanly on basalt
+  -- Twin heavy 3D bicone plumb weights landing cleanly on basalt, then drawn into the chasm
   for i = 1, #PLUMB_SPECS do
     local pb = PLUMB_SPECS[i]
-    local u = seg(p, CHAIN_SNAP_P, CHAIN_SNAP_P + 0.15)
-    local ux = easeOutCubic(u)
-    local cy
-    if u < 0.72 then
-      local t = u / 0.72
-      cy = lerp(pb.sy, pb.ly, t * t) - sin(t * PI) * pb.arcH
-    else
-      local tb = (u - 0.72) / 0.28
-      cy = pb.ly - sin(tb * PI) * 8.0
+    local pullStart = 302 + (i - 1) * 4
+    local uPull = seg(ef, pullStart, pullStart + 46)
+    if uPull < 0.999 then
+      local u = seg(p, CHAIN_SNAP_P, CHAIN_SNAP_P + 0.15)
+      local ux = easeOutCubic(u)
+      local cy
+      if u < 0.72 then
+        local t = u / 0.72
+        cy = lerp(pb.sy, pb.ly, t * t) - sin(t * PI) * pb.arcH
+      else
+        local tb = (u - 0.72) / 0.28
+        cy = pb.ly - sin(tb * PI) * 8.0
+      end
+      local cx = lerp(pb.sx, pb.lx, ux)
+      local rot = (u < 0.98) and (pb.spin * u) or (pb.spin > 0 and 1.28 or -1.28)
+      local shBase = 0.14 + 0.26 * ux
+      local shY = pb.ly + 4
+      local scale = 1.0
+      local alpha = 1.0
+      if uPull > 0 then
+        local pu = easeInQuad(uPull)
+        cx = lerp(cx, 0, pu)
+        cy = lerp(cy, 56, pu) + sin(uPull * PI) * -3.0
+        shY = lerp(shY, 58, pu)
+        rot = rot + ((pb.spin > 0) and 1 or -1) * uPull * 2.8
+        scale = 1.0 - 0.28 * uPull
+        shBase = shBase * (1.0 - smoothstep(uPull))
+        alpha = 1.0 - smoothstep(seg(uPull, 0.70, 1.0))
+      end
+      if shBase > 0.02 then
+        vg.setFillColor(0.03, 0.02, 0.04, shBase)
+        vg.fillEllipse(cx, shY, 7.5 * scale, 2.8 * scale, 0, 10)
+      end
+      drawBiconePlumb(cx, cy, rot, pal, alpha, scale)
     end
-    local cx = lerp(pb.sx, pb.lx, ux)
-    local rot = (u < 0.98) and (pb.spin * u) or (pb.spin > 0 and 1.28 or -1.28)
-    vg.setFillColor(0.03, 0.02, 0.04, 0.14 + 0.26 * ux)
-    vg.fillEllipse(cx, pb.ly + 4, 7.5, 2.8, 0, 10)
-    drawBiconePlumb(cx, cy, rot, pal, 1.0)
   end
 end
 
--- Detached obsidian-and-gold wings plunging & planting blade-tip-first into the basalt
-local function drawPlungingAndPlantedWings(p, fc, hotPal, hotGr, vulnPal, vulnGr, rimFlash, isLow)
+-- Detached obsidian-and-gold wings plunging blade-tip-first, then retracting in reverse cascade (T3->T2->T1)
+local function drawPlungingAndPlantedWings(p, ef, fc, hotPal, hotGr, vulnPal, vulnGr, rimFlash, isLow)
   local drawSingleWing = BODY_PARTS and BODY_PARTS.drawSingleWing
   local wingDefs = BODY_PARTS and BODY_PARTS.WING_DEFS
   if not drawSingleWing or not wingDefs then return end
@@ -542,59 +619,101 @@ local function drawPlungingAndPlantedWings(p, fc, hotPal, hotGr, vulnPal, vulnGr
     local sp = WING_FALL_SPECS[i]
     if p >= sp.t0 then
       local def = wingDefs[sp.tier]
-      local u = seg(p, sp.t0, sp.t0 + sp.dur)
-      local useHot = (u < 0.35 and p < 0.32 and ((floor(fc * 0.4 + i) % 2) == 0))
-      local pal = useHot and hotPal or vulnPal
-      local gr = useHot and hotGr or vulnGr
+      -- Reverse cascade burial: Tier 3 (282..320f) -> Tier 2 (300..338f) -> Tier 1 (318..356f)
+      local sinkStart = 282 + (3 - sp.tier) * 18
+      local uSink = seg(ef, sinkStart, sinkStart + 38)
+      if uSink < 0.999 then
+        local u = seg(p, sp.t0, sp.t0 + sp.dur)
+        local useHot = (u < 0.35 and p < 0.32 and ((floor(fc * 0.4 + i) % 2) == 0))
+        local pal = useHot and hotPal or vulnPal
+        local gr = useHot and hotGr or vulnGr
 
-      -- Compute exact root coordinates from tip anchor so planted blade pierces basalt cleanly
-      local startTipX = sp.startX + cos(sp.startRot) * def.len
-      local startTipY = sp.startY + sin(sp.startRot) * def.len
-      local curTipX, curTipY, rot
+        -- Compute exact root coordinates from tip anchor so planted blade pierces basalt cleanly
+        local startTipX = sp.startX + cos(sp.startRot) * def.len
+        local startTipY = sp.startY + sin(sp.startRot) * def.len
+        local curTipX, curTipY, rot
+        local groundY = sp.tipY
 
-      if u < 1.0 then
-        local ux = easeOutCubic(u)
-        curTipX = lerp(startTipX, sp.tipX, ux)
-        curTipY = lerp(startTipY, sp.tipY, easeInQuad(u)) - sin(u * PI) * sp.arcH
-        local rotDiff = sp.landRot - sp.startRot
-        while rotDiff > PI do rotDiff = rotDiff - TAU end
-        while rotDiff < -PI do rotDiff = rotDiff + TAU end
-        rot = sp.startRot + rotDiff * smoothstep(u)
-      else
-        -- Planted impact recoil wobble settling quickly into cold obsidian tombstone
-        local uSet = seg(p, sp.t0 + sp.dur, sp.t0 + sp.dur + 0.085)
-        local wobble = sin(uSet * PI * 3.0) * (1 - uSet) * 0.085 * sp.side
-        curTipX = sp.tipX + sp.side * slamSpread
-        curTipY = sp.tipY
-        rot = sp.landRot + wobble + sp.side * slamRock
-        -- Dust puff right at blade-tip impact point (skipped on low quality)
-        if not isLow and uSet < 0.99 then
-          local puffA = sin(uSet * PI) * 0.58
-          local puffR = 14 + 28 * easeOutCubic(uSet)
-          vg.setFillGradient(setRad(G_DUST_PUFF, curTipX, curTipY + 2, 2, curTipX, curTipY + 2, puffR))
-          vg.fillCircle(curTipX, curTipY + 2, puffR, 14)
-          vg.setFillGradient(nil)
-          local chipH = sin(uSet * PI) * 14
-          for k = -1, 1, 2 do
-            local cx = curTipX + k * (8 + 18 * uSet)
-            local cy = curTipY + 2 - chipH
-            vg.setFillColor("#343a44", puffA)
-            vg.fillEllipse(cx, cy, 3.2, 2.0, k * uSet * 2.1, 6)
+        if u < 1.0 then
+          local ux = easeOutCubic(u)
+          curTipX = lerp(startTipX, sp.tipX, ux)
+          curTipY = lerp(startTipY, sp.tipY, easeInQuad(u)) - sin(u * PI) * sp.arcH
+          local rotDiff = sp.landRot - sp.startRot
+          while rotDiff > PI do rotDiff = rotDiff - TAU end
+          while rotDiff < -PI do rotDiff = rotDiff + TAU end
+          rot = sp.startRot + rotDiff * smoothstep(u)
+        else
+          -- Planted impact recoil wobble settling quickly into cold obsidian tombstone
+          local uSet = seg(p, sp.t0 + sp.dur, sp.t0 + sp.dur + 0.085)
+          local wobble = sin(uSet * PI * 3.0) * (1 - uSet) * 0.085 * sp.side
+          curTipX = sp.tipX + sp.side * slamSpread
+          curTipY = groundY + easeInQuad(uSink) * (def.len * 1.25)
+          rot = sp.landRot + wobble + sp.side * slamRock
+          -- Dust puff right at blade-tip impact point (skipped on low quality)
+          if not isLow and uSet < 0.99 then
+            local puffA = sin(uSet * PI) * 0.58
+            local puffR = 14 + 28 * easeOutCubic(uSet)
+            vg.setFillGradient(setRad(G_DUST_PUFF, curTipX, groundY + 2, 2, curTipX, groundY + 2, puffR))
+            vg.fillCircle(curTipX, groundY + 2, puffR, 14)
+            vg.setFillGradient(nil)
+            local chipH = sin(uSet * PI) * 14
+            for k = -1, 1, 2 do
+              local cx = curTipX + k * (8 + 18 * uSet)
+              local cy = groundY + 2 - chipH
+              vg.setFillColor("#343a44", puffA)
+              vg.fillEllipse(cx, cy, 3.2, 2.0, k * uSet * 2.1, 6)
+            end
+          end
+          -- Act 4 burial dust puff rising at ground contact line as blade sinks
+          if not isLow and uSink > 0.06 and uSink < 0.94 then
+            local bPuffA = sin(uSink * PI) * 0.48
+            local bPuffR = 12 + 22 * uSink
+            vg.push()
+            vg.mulAlpha(bPuffA)
+            vg.setFillGradient(setRad(G_DUST_PUFF, curTipX, groundY + 2, 2, curTipX, groundY + 2, bPuffR))
+            vg.fillCircle(curTipX, groundY + 2, bPuffR, 12)
+            vg.setFillGradient(nil)
+            vg.pop()
+          end
+          -- Soft radial oblique basalt contact shadow fading out as wing sinks beneath stone
+          local shFade = 1.0 - smoothstep(uSink)
+          if shFade > 0.03 then
+            vg.push()
+            vg.translate(curTipX + sp.side * 10, groundY + 2)
+            vg.scale(1.0, 0.30)
+            vg.mulAlpha(shFade)
+            vg.setFillGradient(setRad(G_SOFT_SHADOW, 0, 0, 2, 0, 0, 26))
+            vg.fillCircle(0, 0, 26, 14)
+            vg.setFillGradient(nil)
+            vg.pop()
           end
         end
-        -- Soft radial oblique basalt contact shadow anchored tightly to the blade tip
-        vg.push()
-        vg.translate(curTipX + sp.side * 10, curTipY + 2)
-        vg.scale(1.0, 0.30)
-        vg.setFillGradient(setRad(G_SOFT_SHADOW, 0, 0, 2, 0, 0, 26))
-        vg.fillCircle(0, 0, 26, 14)
-        vg.setFillGradient(nil)
-        vg.pop()
-      end
 
-      local rx = curTipX - cos(rot) * def.len
-      local ry = curTipY - sin(rot) * def.len
-      drawSingleWing(rx, ry, rot, sp.side, sp.tier, def, pal, gr, fc, sp.idx, not useHot, false, false, 0.0, rimFlash * 0.4, false)
+        local rx = curTipX - cos(rot) * def.len
+        local ry = curTipY - sin(rot) * def.len
+        if uSink > 0.001 then
+          WING_CLIP_CTX.fn = drawSingleWing
+          WING_CLIP_CTX.x0 = curTipX - 130
+          WING_CLIP_CTX.x1 = curTipX + 130
+          WING_CLIP_CTX.y0 = groundY - 140
+          WING_CLIP_CTX.y1 = groundY + 3
+          WING_CLIP_CTX.rx = rx
+          WING_CLIP_CTX.ry = ry
+          WING_CLIP_CTX.rot = rot
+          WING_CLIP_CTX.side = sp.side
+          WING_CLIP_CTX.tier = sp.tier
+          WING_CLIP_CTX.def = def
+          WING_CLIP_CTX.pal = pal
+          WING_CLIP_CTX.gr = gr
+          WING_CLIP_CTX.fc = fc
+          WING_CLIP_CTX.idx = sp.idx
+          WING_CLIP_CTX.isVuln = not useHot
+          WING_CLIP_CTX.rimFlash = rimFlash * 0.4
+          vg.clip(wingClipMaskFn, drawClippedSinkingWing)
+        else
+          drawSingleWing(rx, ry, rot, sp.side, sp.tier, def, pal, gr, fc, sp.idx, not useHot, false, false, 0.0, rimFlash * 0.4, false)
+        end
+      end
     end
   end
 end
@@ -677,43 +796,63 @@ local function drawClippedReliquary()
   vg.pop()
 end
 
--- Three convex ivory porcelain mask shards bouncing off the front basalt lip at p >= 0.55
-local function drawShatteredMaskShards(p, vulnPal)
+-- Three convex ivory porcelain mask shards bouncing off the front basalt lip, then pulled into the fissure in Act 4 (ef=306..354f)
+local function drawShatteredMaskShards(p, ef, vulnPal)
   if p < MASK_SNAP_P then return end
   for i = 1, #MASK_SHARDS do
     local sh = MASK_SHARDS[i]
-    local u = seg(p, MASK_SNAP_P, MASK_SNAP_P + 0.14)
-    local ux = easeOutCubic(u)
-    local cy
-    if u < 0.72 then
-      local t = u / 0.72
-      cy = lerp(sh.sy, sh.ly, t * t) - sin(t * PI) * sh.arcH
-    else
-      local tb = (u - 0.72) / 0.28
-      cy = sh.ly - sin(tb * PI) * (sh.arcH * 0.20)
+    local pullStart = 306 + (i - 1) * 4
+    local uPull = seg(ef, pullStart, pullStart + 40)
+    if uPull < 0.999 then
+      local u = seg(p, MASK_SNAP_P, MASK_SNAP_P + 0.14)
+      local ux = easeOutCubic(u)
+      local cy
+      if u < 0.72 then
+        local t = u / 0.72
+        cy = lerp(sh.sy, sh.ly, t * t) - sin(t * PI) * sh.arcH
+      else
+        local tb = (u - 0.72) / 0.28
+        cy = sh.ly - sin(tb * PI) * (sh.arcH * 0.20)
+      end
+      local cx = lerp(sh.sx, sh.lx, ux)
+      local rot = sh.rot0 + sh.spin * ux
+      local pts = sh.v
+      local cnt = #pts
+      local shBase = (u >= 0.90) and 0.30 or 0.0
+      local shY = sh.ly + 2.5
+      local scale = 1.0
+      local alpha = 1.0
+      if uPull > 0 then
+        local pu = easeInQuad(uPull)
+        cx = lerp(cx, 0, pu)
+        cy = lerp(cy, 56, pu) + sin(uPull * PI) * -2.8
+        shY = lerp(shY, 58, pu)
+        rot = rot + ((sh.spin > 0) and 1 or -1) * uPull * 2.2
+        scale = 1.0 - 0.24 * uPull
+        shBase = shBase * (1.0 - smoothstep(uPull))
+        alpha = 1.0 - smoothstep(seg(uPull, 0.72, 1.0))
+      end
+      if shBase > 0.02 then
+        vg.setFillColor(0.03, 0.02, 0.04, shBase)
+        vg.fillEllipse(cx, shY, 6.2 * scale, 2.2 * scale, 0, 10)
+      end
+      vg.push()
+      vg.mulAlpha(alpha)
+      vg.translate(cx, cy)
+      vg.rotate(rot)
+      if scale ~= 1.0 then vg.scale(scale, scale) end
+      for k = 1, cnt do SHARD_POLY[k] = pts[k] end
+      vg.setFillColor(vulnPal.porcelainLit)
+      tracePolyN(SHARD_POLY, cnt)
+      vg.fill()
+      vg.setStrokeColor(vulnPal.porcelainInk)
+      vg.setLineWidth(1.05)
+      vg.stroke()
+      vg.setStrokeColor(vulnPal.porcelainShade)
+      vg.setLineWidth(0.75)
+      vg.beginPath(); vg.moveTo(pts[1], pts[2]); vg.lineTo(pts[3], pts[4]); vg.stroke()
+      vg.pop()
     end
-    local cx = lerp(sh.sx, sh.lx, ux)
-    local rot = sh.rot0 + sh.spin * ux
-    local pts = sh.v
-    local cnt = #pts
-    if u >= 0.90 then
-      vg.setFillColor(0.03, 0.02, 0.04, 0.30)
-      vg.fillEllipse(cx, sh.ly + 2.5, 6.2, 2.2, 0, 10)
-    end
-    vg.push()
-    vg.translate(cx, cy)
-    vg.rotate(rot)
-    for k = 1, cnt do SHARD_POLY[k] = pts[k] end
-    vg.setFillColor(vulnPal.porcelainLit)
-    tracePolyN(SHARD_POLY, cnt)
-    vg.fill()
-    vg.setStrokeColor(vulnPal.porcelainInk)
-    vg.setLineWidth(1.05)
-    vg.stroke()
-    vg.setStrokeColor(vulnPal.porcelainShade)
-    vg.setLineWidth(0.75)
-    vg.beginPath(); vg.moveTo(pts[1], pts[2]); vg.lineTo(pts[3], pts[4]); vg.stroke()
-    vg.pop()
   end
 end
 
@@ -780,36 +919,58 @@ local function drawSlamGlowAndColdMist(pBase, ef, fc, isLow)
       vg.pop()
     end
   end
-  -- Concentric low cold mineral mist rings drifting out as the fissure clamps shut (338..420f)
+  -- Concentric low cold mineral mist rings drifting out as the fissure clamps shut (338..450f)
   if ef < 338 then return end
   local ringCount = isLow and 1 or 3
   for k = 1, ringCount do
-    local startF = 338 + (k - 1) * 20
-    local u = seg(ef, startF, min(420, startF + 64))
+    local startF = 338 + (k - 1) * 24
+    local u = seg(ef, startF, min(450, startF + 72))
     if u > 0.01 and u < 0.99 then
-      local r = 44 + 190 * easeOutCubic(u)
-      local a = sin(u * PI) * (isLow and 0.26 or (0.34 - (k - 1) * 0.06))
+      local r = 44 + 210 * easeOutCubic(u)
+      local a = sin(u * PI) * (isLow and 0.24 or (0.34 - (k - 1) * 0.06))
       vg.setStrokeColor(0.84, 0.90, 0.95, a)
       vg.setLineWidth(max(1.0, (3.2 - u * 1.8)))
       vg.strokeEllipse(0, 56, r, r * 0.40, 0, 32)
     end
   end
-  -- Subtle cold haze cushion settling over the sealed scar
+  -- Subtle cold haze cushion settling over the sealed scar (softly fades in final reveal 410..450f)
   if not isLow and ef >= 352 then
-    local hzA = smoothstep(seg(ef, 352, 405)) * (0.28 + 0.06 * sin((fc or 0) * 0.04))
+    local hzIn = smoothstep(seg(ef, 352, 396))
+    local hzOut = 1.0 - smoothstep(seg(ef, 412, 450)) * 0.45
+    local hzA = hzIn * hzOut * (0.30 + 0.06 * sin((fc or 0) * 0.04))
     vg.push()
     vg.translate(0, 56)
     vg.scale(1.0, 0.36)
     vg.mulAlpha(hzA)
-    vg.setFillGradient(setRad(G_COOL_STEAM, 0, 0, 10, 0, 0, 148))
-    vg.fillCircle(0, 0, 148, 22)
+    vg.setFillGradient(setRad(G_COOL_STEAM, 0, 0, 10, 0, 0, 152))
+    vg.fillCircle(0, 0, 152, 22)
     vg.setFillGradient(nil)
     vg.pop()
   end
 end
 
--- Compute Act 1/2 gauntlet state (LIMP drop, bounce, weak right-hand ground twitch -> open rest)
-local function updateFallGauntlets(p, hotHeat)
+-- Soft ivory/slate dust plumes masking porcelain hands as they sink & dissolve in Act 4 (ef=296..356f)
+local function drawHandDissolvePuffs(ef, isLow)
+  if ef < 296 or ef > 356 then return end
+  local u = seg(ef, 296, 356)
+  local a = sin(u * PI) * (isLow and 0.28 or 0.50)
+  if a <= 0.02 then return end
+  local r = 20 + 24 * easeOutCubic(u)
+  local liftY = u * 14
+  for s = -1, 1, 2 do
+    local hx = (s == -1) and lerp(-94, -82, u) or lerp(100, 88, u)
+    local hy = ((s == -1) and 56 or 52) + 8 - liftY
+    vg.push()
+    vg.mulAlpha(a)
+    vg.setFillGradient(setRad(G_COOL_STEAM, hx, hy, 2, hx, hy, r))
+    vg.fillCircle(hx, hy, r, isLow and 10 or 14)
+    vg.setFillGradient(nil)
+    vg.pop()
+  end
+end
+
+-- Compute Act 1/2 gauntlet state (LIMP drop, bounce, weak right-hand ground twitch -> Act 4 sink & mineral dissolve)
+local function updateFallGauntlets(p, ef, hotHeat)
   local gl, gr = FALL_GAUNTLETS.left, FALL_GAUNTLETS.right
   if p < 0.22 then
     -- Act 1: hands tremble, slowly losing lift and cooling
@@ -820,12 +981,14 @@ local function updateFallGauntlets(p, hotHeat)
     gl.spread = lerp(0.68, 0.42, t1); gl.curl = lerp(0.22, 0.48, t1)
     gl.heat = hotHeat * (1 - t1 * 0.55)
     gl.grounded = false; gl.palmScale = 1.0
+    gl.alpha = 1.0; gl.hidden = false
 
     gr.x = 84 - shake; gr.y = 22 + t1 * 12; gr.lift = 8 - t1 * 12; gr.rot = -0.18 - t1 * 0.18
     gr.pose = (p < 0.10) and "PALM_UP" or "LIMP"
     gr.spread = lerp(0.56, 0.40, t1); gr.curl = lerp(0.34, 0.50, t1)
     gr.heat = hotHeat * (1 - t1 * 0.55)
     gr.grounded = false; gr.palmScale = -1.0
+    gr.alpha = 1.0; gr.hidden = false
   else
     -- Act 2+: drop by gravity onto basalt at p = 0.26, bounce dryly, right hand weak twitch
     local uDrop = seg(p, 0.22, 0.265)
@@ -834,26 +997,35 @@ local function updateFallGauntlets(p, hotHeat)
     local uCool = seg(p, 0.22, 0.30)
     local handHeat = lerp(hotHeat * 0.45, 0.0, uCool)
 
+    -- Act 4 burial: draw hands slightly inward, sink into mineral dust & dissolve cleanly (ef=296..348f)
+    local uSink = seg(ef, 296, 348)
+    local sinkDrop = easeInQuad(uSink) * 14.0
+    local sinkFade = 1.0 - smoothstep(seg(ef, 310, 348))
+    local sinkHide = (ef >= 348)
+    if uSink > 0 then handHeat = handHeat * (1.0 - uSink) end
+
     gl.pose = "LIMP"
-    gl.x = lerp(-76, -94, easeOutCubic(seg(p, 0.22, 0.31)))
-    gl.y = lerp(38, 56, easeInQuad(uDrop)) + bounceY
+    gl.x = lerp(-76, -94, easeOutCubic(seg(p, 0.22, 0.31))) + uSink * 12.0
+    gl.y = lerp(38, 56, easeInQuad(uDrop)) + bounceY + sinkDrop
     gl.lift = 0
     gl.rot = lerp(0.28, 0.62, easeOutCubic(seg(p, 0.22, 0.31)))
     gl.spread = lerp(0.42, 0.72, easeOutCubic(seg(p, 0.29, 0.45)))
     gl.curl = lerp(0.48, 0.18, easeOutCubic(seg(p, 0.29, 0.45)))
     gl.heat = handHeat; gl.grounded = (uDrop >= 0.99); gl.palmScale = 1.0
+    gl.alpha = sinkFade; gl.hidden = sinkHide
 
     -- Right hand: lands slightly ahead, twitches clawing outward at p=0.33..0.44, then relaxes open
     local twitch = sin(seg(p, 0.33, 0.44) * PI)
     local twitchCurl = (p >= 0.33 and p <= 0.44) and (0.28 * twitch) or 0
     gr.pose = "LIMP"
-    gr.x = lerp(84, 100, easeOutCubic(seg(p, 0.22, 0.31))) + twitch * 4.5
-    gr.y = lerp(34, 52, easeInQuad(uDrop)) + bounceY * 0.85
+    gr.x = lerp(84, 100, easeOutCubic(seg(p, 0.22, 0.31))) + twitch * 4.5 - uSink * 12.0
+    gr.y = lerp(34, 52, easeInQuad(uDrop)) + bounceY * 0.85 + sinkDrop
     gr.lift = 0
     gr.rot = lerp(-0.36, -0.74, easeOutCubic(seg(p, 0.22, 0.31))) - twitch * 0.16
     gr.spread = lerp(0.40, 0.74, easeOutCubic(seg(p, 0.31, 0.46))) - twitch * 0.20
     gr.curl = max(0.14, lerp(0.50, 0.18, easeOutCubic(seg(p, 0.31, 0.46))) + twitchCurl)
     gr.heat = handHeat; gr.grounded = (uDrop >= 0.99); gr.palmScale = -1.0
+    gr.alpha = sinkFade; gr.hidden = sinkHide
   end
   gl.worldOffX, gl.worldOffY = 0, 0
   gr.worldOffX, gr.worldOffY = 0, 0
@@ -865,9 +1037,9 @@ end
 function M.draw(e, fc, world)
   if not e or not BODY_PARTS then return end
   local fCount = fc or 0
-  local maxT = max(1, e.deathMaxTimer or 420)
+  local maxT = max(1, e.deathMaxTimer or 450)
   local pRaw = clamp01((e.deathProgress ~= nil) and e.deathProgress or (1.0 - ((e.deathTimer or 0) / maxT)))
-  -- Preserve exact 0..281f Act 1-3 timing while dedicating 281..420f (+1.0s) to full underground burial
+  -- Preserve exact 0..281f Act 1-3 timing while dedicating 281..450f to full physical burial & HIGHLANDS reveal
   local ef = pRaw * maxT
   local p = min(0.7805, ef / 360)
   local isFullyBuried = (ef >= 354)
@@ -961,7 +1133,7 @@ function M.draw(e, fc, world)
   FALL_CHAINS_LIVE.left.slack = 0
   FALL_CHAINS_LIVE.right.slack = 0
 
-  updateFallGauntlets(p, isHot and 0.85 or 0.12)
+  updateFallGauntlets(p, ef, isHot and 0.85 or 0.12)
 
   -- Reopened hexagonal basalt fissure parameters (Acts 3 & 4 -> stays open while boss drops deep, then clamps shut)
   local useFissure = (introMod ~= nil and p >= 0.51)
@@ -992,7 +1164,7 @@ function M.draw(e, fc, world)
 
   -- Unmirrored falling Litocistos (world-relative snapshot matches live orbit space)
   if world ~= nil or e.deathLitocistos then
-    drawFallingLitocistos(e, p, fCount, hotPal, vulnPal)
+    drawFallingLitocistos(e, p, ef, fCount, hotPal, vulnPal, isLow)
   end
 
   vg.push()
@@ -1020,7 +1192,7 @@ function M.draw(e, fc, world)
 
   -- Fallen/planted hand shadows & detached obsidian-and-gold wings
   hands.drawHandGroundShadows(e, 0, true, false, false, FALL_GAUNTLETS)
-  drawPlungingAndPlantedWings(p, fCount, hotPal, hotGr, vulnPal, vulnGr, rimFlash, isLow)
+  drawPlungingAndPlantedWings(p, ef, fCount, hotPal, hotGr, vulnPal, vulnGr, rimFlash, isLow)
 
   -- Populate zero-GC clip context for body & mask
   CLIP_CTX.e = e; CLIP_CTX.bob = bob; CLIP_CTX.fc = fCount
@@ -1050,68 +1222,79 @@ function M.draw(e, fc, world)
   drawEyeFaultFlash(-70 + bob, p, hotPal)
   drawLastEyePulse(bob, waistLean, headTilt, p, hotPal)
 
-  -- Shattered gold links & twin bicone plumb weights (p >= 0.061)
-  drawBrokenChains(p, fCount, hotPal, vulnPal)
+  -- Shattered gold links & twin bicone plumb weights (p >= 0.061, pulled back in Act 4)
+  drawBrokenChains(p, ef, fCount, hotPal, vulnPal)
 
-  -- Shattered ivory porcelain mask shards bouncing off the front basalt lip (p >= 0.55)
-  drawShatteredMaskShards(p, vulnPal)
+  -- Shattered ivory porcelain mask shards bouncing off the front basalt lip, then pulled back in Act 4
+  drawShatteredMaskShards(p, ef, vulnPal)
 
   -- Impact glow & concentric cold mineral mist waves (Acts 3 & 4 -> HIGHLANDS)
   drawSlamGlowAndColdMist(p, ef, fCount, isLow)
 
   -- Mineral cooling steam rising softly from collapsed blocks / sealed scar
-  local steamAlpha = (ef < 281) and 1.0 or lerp(1.0, 0.45, seg(ef, 281, 420))
+  local steamAlpha = (ef < 281) and 1.0 or lerp(1.0, 0.35, seg(ef, 281, 450))
   drawMineralCoolingSteam(p, fCount, steamAlpha, isLow)
 
-  -- Disconnected porcelain hands resting open beside the buried relic
+  -- Ivory/slate dust plumes over the dissolving porcelain hands (ef=296..356f)
+  drawHandDissolvePuffs(ef, isLow)
+
+  -- Disconnected porcelain hands resting open beside the buried relic, dissolving cleanly in Act 4
   hands.drawFloatingPorcelainHands(e, 0, fCount, isVuln, isP2, isP3, false, rimFlash * 0.6, FALL_GAUNTLETS, "front", false)
 
   vg.pop()
 end
 
--- Pre-allocated proxy boss table for persistent post-death Relíquia Adormecida (zero GC)
-local RELIC_BOSS = {
-  x = 0, y = 0, facing = 1, actionState = "DEAD",
-  deathMaxTimer = 420, deathTimer = 0, deathProgress = 1.0,
-  deathStartPhase = 1, deathSeed = 2026, deathLitocistos = nil,
-}
-
--- Renders the persistent buried reliquary, planted wings, broken mask/shards & fallen hands
--- below characters and the boss chest until chest pickup transitions MONOLITH -> HIGHLANDS.
-function M.drawRelicRemains(rem, fc)
-  if not rem or not rem.x or not rem.y or not BODY_PARTS then return end
+-- Continuous cooling sealed basalt/slate scar drawn beneath the post-death mist veil (zero GC)
+function M.drawPostDeathSealedScar(postMist, fc)
+  if not postMist or not postMist.x or not postMist.y then return end
+  local fade = clamp01((postMist.timer or 0) / max(1, postMist.maxTimer or 45))
+  if fade <= 0.01 then return end
   local fCount = fc or 0
   local isLow = graphicsQuality.isLowQuality()
-
-  RELIC_BOSS.x = rem.x
-  RELIC_BOSS.y = rem.y
-  RELIC_BOSS.facing = rem.facing or 1
-  RELIC_BOSS.deathStartPhase = rem.deathStartPhase or 1
-  RELIC_BOSS.deathSeed = rem.deathSeed or 2026
-  RELIC_BOSS.deathLitocistos = rem.deathLitocistos
+  local introMod = getIntroMod()
+  local faceSign = (postMist.facing == -1) and -1 or 1
 
   vg.push()
-  vg.translate(rem.x, rem.y)
+  vg.translate(postMist.x, postMist.y)
+  vg.scale(faceSign, 1)
   vg.setLineCap("butt")
   vg.setLineJoin("miter")
-  M.draw(RELIC_BOSS, fCount, nil)
 
-  -- Gentle HIGHLANDS slate-mist veil decaying after burial (180f -> 0)
-  local mistFade = clamp01((rem.mistTimer or 0) / max(1, rem.mistMaxTimer or 180))
-  if mistFade > 0.01 then
-    local veilA = mistFade * (isLow and 0.16 or 0.30)
+  if introMod then
+    vg.push()
+    vg.mulAlpha(fade * 0.86)
+    introMod.drawFissureBack(SEALED_SCAR_OPTS, fCount)
+    introMod.drawFissureFrontLip(SEALED_SCAR_OPTS, fCount)
+    vg.pop()
+  end
+
+  local hazeA = fade * (isLow and 0.16 or (0.30 + 0.05 * sin(fCount * 0.04)))
+  if hazeA > 0.01 then
     vg.push()
     vg.translate(0, 56)
     vg.scale(1.0, 0.36)
-    vg.mulAlpha(veilA)
-    vg.setFillGradient(setRad(G_COOL_STEAM, 0, 0, 14, 0, 0, 235))
-    vg.fillCircle(0, 0, 235, isLow and 16 or 24)
+    vg.mulAlpha(hazeA)
+    vg.setFillGradient(setRad(G_COOL_STEAM, 0, 0, 12, 0, 0, isLow and 165 or 210))
+    vg.fillCircle(0, 0, isLow and 165 or 210, isLow and 14 or 22)
     vg.setFillGradient(nil)
     vg.pop()
   end
 
   vg.pop()
   love.graphics.setColor(1, 1, 1, 1)
+end
+
+-- Legacy compatibility proxy (renders clean sealed stone scar with decaying mist veil)
+local SCAR_PROXY = { x = 0, y = 0, facing = 1, timer = 1, maxTimer = 1 }
+function M.drawRelicRemains(rem, fc)
+  if not rem or not rem.x or not rem.y then return end
+  SCAR_PROXY.x = rem.x
+  SCAR_PROXY.y = rem.y
+  SCAR_PROXY.facing = rem.facing or 1
+  local maxM = max(1, rem.mistMaxTimer or 180)
+  SCAR_PROXY.timer = (rem.mistTimer ~= nil and rem.mistTimer > 0) and rem.mistTimer or (maxM * 0.5)
+  SCAR_PROXY.maxTimer = maxM
+  M.drawPostDeathSealedScar(SCAR_PROXY, fc)
 end
 
 -- Skip hint pill (mirrors apophisDeath.lua verbatim, tuned for bossId=2 / 360f / min=75f)
@@ -1130,7 +1313,7 @@ function M.drawSkipHint(boss, cam, viewW, viewH, _fonts, i18n, tFrame, isTouch, 
   if not canSkip or not boss or boss.bossId ~= 2 or boss.actionState ~= "DEATH_COLLAPSE" or boss.deathSkipping then
     return nil
   end
-  local maxT = max(1, boss.deathMaxTimer or 420)
+  local maxT = max(1, boss.deathMaxTimer or 450)
   local elapsed = max(0, maxT - (boss.deathTimer or 0))
   local p = clamp01(boss.deathProgress or (elapsed / maxT))
   if elapsed < 75 or p >= 0.90 then return nil end
@@ -1183,7 +1366,7 @@ function M.runZeroGcTest()
   local dummyWorld = {}
   local dummyBoss = {
     x = 0, y = 0, facing = -1, actionState = "DEATH_COLLAPSE",
-    deathMaxTimer = 420, deathTimer = 420, deathProgress = 0,
+    deathMaxTimer = 450, deathTimer = 450, deathProgress = 0,
     deathStartPhase = 3, deathSeed = 2026,
     deathLitocistos = {
       { relX = 0, relY = -114 },
@@ -1191,31 +1374,40 @@ function M.runZeroGcTest()
       { relX = 104, relY = 44 },
     },
   }
+  local dummyPostMist = { x = 128, y = 128, facing = -1, timer = 24, maxTimer = 45, coldBlend = 1.0, seed = 2026 }
   local scratchCanvas = love.graphics.newCanvas(256, 256)
   local canvasSpec = { scratchCanvas, stencil = true }
   local prevCanvas = love.graphics.getCanvas()
   local prevSpec = prevCanvas and { prevCanvas, stencil = true } or nil
   local prevVis = graphicsQuality.getVisualQuality()
   local function step(i)
-    local p = ((i - 1) % 420) / 420
+    local p = ((i - 1) % 450) / 450
     dummyBoss.deathProgress = p
-    dummyBoss.deathTimer = 420 * (1 - p)
+    dummyBoss.deathTimer = 450 * (1 - p)
     love.graphics.setCanvas(canvasSpec)
     love.graphics.clear(0, 0, 0, 0)
     vg.setIdentity()
     vg.setAlpha(0.8)
     vg.translate(128, 128)
     M.draw(dummyBoss, i, dummyWorld)
+    if i >= 405 then
+      vg.setIdentity()
+      vg.setAlpha(0.8)
+      dummyPostMist.timer = max(1, 450 - i)
+      M.drawPostDeathSealedScar(dummyPostMist, i)
+    end
     if prevSpec then love.graphics.setCanvas(prevSpec) else love.graphics.setCanvas() end
   end
 
-  -- Warmup (both high and low modes covering i=1..420 incl. p=0 eye flash & sealed fissure)
+  -- Warmup (both high and low modes covering i=1..450 incl. p=0 eye flash, wing retraction & sealed scar)
   graphicsQuality.setVisualQuality("high")
   step(1)
-  for i = 1, 22 do step(i * 20) end
+  for i = 1, 24 do step(i * 19) end
+  step(420)
   graphicsQuality.setVisualQuality("low")
   step(1)
-  for i = 1, 8 do step(i * 55) end
+  for i = 1, 9 do step(i * 50) end
+  step(420)
 
   local origTri = love.math.triangulate
   local prevJit = jit and jit.status and jit.status()
@@ -1239,23 +1431,23 @@ function M.runZeroGcTest()
       collectgarbage("collect")
       collectgarbage("stop")
       local memBefore = collectgarbage("count")
-      for i = 1, 420 do
+      for i = 1, 450 do
         step(i)
       end
       deltas[qMode] = collectgarbage("count") - memBefore
       collectgarbage("restart")
     end
-    -- Warm-path check (frames 2..420 with JIT still off): proves zero per-frame Lua allocs after frame 1
+    -- Warm-path check (frames 2..450 with JIT still off): proves zero per-frame Lua allocs after frame 1
     graphicsQuality.setVisualQuality("high")
     collectgarbage("collect"); collectgarbage("collect"); collectgarbage("stop")
     step(1)
     local steadyBefore = collectgarbage("count")
-    for i = 2, 420 do step(i) end
+    for i = 2, 450 do step(i) end
     local steadyHigh = collectgarbage("count") - steadyBefore
     collectgarbage("restart")
     love.math.triangulate = origTri
     if prevJit and jit and jit.on then jit.on() end
-    print(string.format("[UNIT BOSS2 DEATH ZERO-GC] 420f high_cold=%.2fKB high_steady=%.2fKB low=%.2fKB tri=%d", deltas.high, steadyHigh, deltas.low, triCalls))
+    print(string.format("[UNIT BOSS2 DEATH ZERO-GC] 450f high_cold=%.2fKB high_steady=%.2fKB low=%.2fKB tri=%d", deltas.high, steadyHigh, deltas.low, triCalls))
     assert(triCalls == 0, string.format("Boss 2 death zero-GC triggered triangulate %d times", triCalls))
     assert(steadyHigh <= 0.5 and deltas.low <= 0.5,
       string.format("Boss 2 death steady zero-GC exceeded 0.5KB: high=%.2fKB low=%.2fKB", steadyHigh, deltas.low))
