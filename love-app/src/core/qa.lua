@@ -94,6 +94,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_death_act3",
   "v1_boss2_death_act3_pulse",
   "v1_boss2_death_act4_burial",
+  "v1_boss2_death_act4_mist",
   "v1_boss2_death_act4",
   "v1_boss2_death_relic",
   "v1_boss2_death_matrix",
@@ -600,13 +601,14 @@ local BOSS2_INTRO_SCENES = {
 }
 
 local BOSS2_DEATH_SCENES = {
-  v1_boss2_death_act1        = { progress =  31 / 420, startPhase = 3 },
-  v1_boss2_death_act1_crack  = { progress =  59 / 420, startPhase = 2 },
-  v1_boss2_death_act2        = { progress = 166 / 420, startPhase = 1 },
-  v1_boss2_death_act3        = { progress = 207 / 420, startPhase = 3 },
-  v1_boss2_death_act3_pulse  = { progress = 239 / 420, startPhase = 2 },
-  v1_boss2_death_act4_burial = { progress = 324 / 420, startPhase = 2 },
-  v1_boss2_death_act4        = { progress = 408 / 420, startPhase = 1 },
+  v1_boss2_death_act1        = { progress =  31 / 450, startPhase = 3 },
+  v1_boss2_death_act1_crack  = { progress =  59 / 450, startPhase = 2 },
+  v1_boss2_death_act2        = { progress = 166 / 450, startPhase = 1 },
+  v1_boss2_death_act3        = { progress = 207 / 450, startPhase = 3 },
+  v1_boss2_death_act3_pulse  = { progress = 239 / 450, startPhase = 2 },
+  v1_boss2_death_act4_burial = { progress = 316 / 450, startPhase = 2 },
+  v1_boss2_death_act4_mist   = { progress = 378 / 450, startPhase = 2, theme = "HIGHLANDS" },
+  v1_boss2_death_act4        = { progress = 428 / 450, startPhase = 1, theme = "HIGHLANDS" },
 }
 
 local function applyBoss2DeathQaState(b, cfg, p)
@@ -648,6 +650,7 @@ local function applyBoss2DeathQaState(b, cfg, p)
   b.deathMist = dm
   b.deathAnchorX = b.x
   b.deathAnchorY = b.y
+  b.deathArenaSwapped = (cfg and cfg.theme == "HIGHLANDS") or (ef >= 372)
   b.deathBeatChainSnap = (ef >= 22)
   b.deathBeatEyeCrack = (ef >= 52)
   b.deathBeatHandsDrop = (ef >= 92)
@@ -1832,7 +1835,7 @@ function qa.setupParityScene(scene, deps)
 
   elseif scene == "v1_boss2_death_relic" then
     local pickupsMod = require("src.systems.pickups")
-    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    deps.startNewMatch("KNIGHT", { theme = "HIGHLANDS", sandboxMode = true, noInitialWave = true })
     local world = deps.getWorld()
     local p = playerMod.player
     local isPortrait = cam.viewH > cam.viewW
@@ -1847,17 +1850,13 @@ function qa.setupParityScene(scene, deps)
     world.isWavePaused = true
     world.waitingForBossChest = true
     world.bossesDefeated = 3
-    world.boss2RelicRemains = {
+    world.boss2RelicRemains = nil
+    world.boss2PostDeathMist = {
       x = 0, y = -16, facing = -1,
       deathStartPhase = 3, deathSeed = 2026,
-      deathLitocistos = {
-        { relX = 0, relY = -114 },
-        { relX = -102, relY = 48 },
-        { relX = 104, relY = 44 },
-      },
-      mistTimer = 110, mistMaxTimer = 180,
+      timer = 36, maxTimer = 45, coldBlend = 1.0,
     }
-    pickupsMod.spawnChest(world, 0, -16 + 150, true, "BOSS")
+    pickupsMod.spawnChest(world, 0, -16 + 56, true, "BOSS")
     barks.trigger(world, 2, "DEFEAT", nil, cam)
     if world.activeBark then world.activeBark.timer = 180; world.activeBark.maxTimer = 240 end
     cam.cinematic.isCinematic = false
@@ -1871,7 +1870,8 @@ function qa.setupParityScene(scene, deps)
 
   elseif BOSS2_DEATH_SCENES[scene] then
     local cfg = BOSS2_DEATH_SCENES[scene]
-    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local sceneTheme = cfg.theme or "MONOLITH"
+    deps.startNewMatch("KNIGHT", { theme = sceneTheme, sandboxMode = true, noInitialWave = true })
     local world = deps.getWorld()
     local p = playerMod.player
     p.x = 0; p.y = 18; p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999
@@ -3805,8 +3805,8 @@ function qa.stepParityScript(scene, frame, deps)
       p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999; p.hp = p.maxHp
       for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
     end
-    if world and world.boss2RelicRemains then
-      world.boss2RelicRemains.mistTimer = 110
+    if world and world.boss2PostDeathMist then
+      world.boss2PostDeathMist.timer = 36
     end
     if world and world.activeBark then
       world.activeBark.timer = 180; world.activeBark.maxTimer = 240
@@ -6488,13 +6488,14 @@ do
     local C = theme.C
 
     local panels = {
-      { ef =  31, sp = 3, title = isPortrait and "1. ATO 1 · 31F · ELOS"   or "1. ATO 1 · 31F — CORRENTES" },
-      { ef =  59, sp = 2, title = isPortrait and "2. ATO 1 · 59F · TRINCA" or "2. ATO 1 · 59F — TRINCA" },
-      { ef = 166, sp = 1, title = isPortrait and "3. ATO 2 · 166F · ASAS"  or "3. ATO 2 · 166F — 6 ASAS E MAOS" },
-      { ef = 239, sp = 2, title = isPortrait and "4. ATO 3 · 239F · PULSO" or "4. ATO 3 · 239F — ULTIMO PULSO" },
-      { ef = 324, sp = 2, title = isPortrait and "5. ATO 4 · 324F · DESC." or "5. ATO 4 · 324F — DESCIDA" },
-      { ef = 408, sp = 1, title = isPortrait and "6. ATO 4 · 408F · SELO"  or "6. ATO 4 · 408F — FENDA SELADA" },
+      { ef =  31, sp = 3, theme = "MONOLITH",  title = isPortrait and "1. ATO 1 · 31F · ELOS"   or "1. ATO 1 · 31F — CORRENTES" },
+      { ef =  59, sp = 2, theme = "MONOLITH",  title = isPortrait and "2. ATO 1 · 59F · TRINCA" or "2. ATO 1 · 59F — TRINCA" },
+      { ef = 166, sp = 1, theme = "MONOLITH",  title = isPortrait and "3. ATO 2 · 166F · ASAS"  or "3. ATO 2 · 166F — 6 ASAS E MAOS" },
+      { ef = 239, sp = 2, theme = "MONOLITH",  title = isPortrait and "4. ATO 3 · 239F · PULSO" or "4. ATO 3 · 239F — ULTIMO PULSO" },
+      { ef = 316, sp = 2, theme = "MONOLITH",  title = isPortrait and "5. ATO 4 · 316F · REC."  or "5. ATO 4 · 316F — RECOLHIMENTO" },
+      { ef = 428, sp = 1, theme = "HIGHLANDS", title = isPortrait and "6. ATO 4 · 428F · NEV."  or "6. ATO 4 · 428F — HIGHLANDS" },
     }
+    local monoDeath = require("src.render.bosses.abyssalMonolithDeath")
 
     local prevCanvas = lg.getCanvas()
     local prevShader = lg.getShader()
@@ -6512,16 +6513,18 @@ do
       local dummyPlayer = { x = 0, y = 400, facing = 1 }
       local dummyBoss = {
         id = 1, bossId = 2, x = 0, y = 0, facing = -1, hp = 0, maxHp = 1000,
-        actionState = "DEATH_COLLAPSE", deathMaxTimer = 420, deathTimer = 420,
+        actionState = "DEATH_COLLAPSE", deathMaxTimer = 450, deathTimer = 450,
         deathProgress = 0, defeatProgress = 0, deathStartPhase = 3, deathSeed = 2026,
         deathPoolsLaid = true, deathSkipping = false, isTargetable = false, isVulnerable = false,
         titleTimer = 0, orbitals = {}, pillars = {}, thermalVents = {},
+        deathMist = { active = true, intensity = 0, spread = 0, coldBlend = 0, seed = 2026 },
         deathLitocistos = {
           { relX =    0, relY = -114 },
           { relX = -102, relY =   48 },
           { relX =  104, relY =   44 },
         },
       }
+      dummyWorld.currentBoss = dummyBoss
       local pZoom = isPortrait and 0.44 or 0.72
       local pcam = makePanelCam(0, 6, cellW, innerH, pZoom)
 
@@ -6537,10 +6540,21 @@ do
         local cx = pad + col * (cellW + pad)
         local cy = pad + row * (cellH + pad)
 
+        local pTheme = pn.theme or "MONOLITH"
+        environment.setThemeImmediate(pTheme)
+        dummyWorld.arenaTheme = pTheme
         dummyBoss.deathStartPhase = pn.sp
-        dummyBoss.deathProgress = pn.ef / 420
+        dummyBoss.deathProgress = pn.ef / 450
         dummyBoss.defeatProgress = dummyBoss.deathProgress
-        dummyBoss.deathTimer = 420 - pn.ef
+        dummyBoss.deathTimer = 450 - pn.ef
+        local dm = dummyBoss.deathMist
+        if pn.ef <= 79 then dm.intensity = 0; dm.spread = 0; dm.coldBlend = 0
+        elseif pn.ef <= 180 then local u = (pn.ef - 79) / 101; u = u * u * (3 - 2 * u); dm.intensity = 0.12 * u; dm.spread = 0.18 * u; dm.coldBlend = 0.14 * u
+        elseif pn.ef <= 281 then local u = (pn.ef - 180) / 101; u = u * u * (3 - 2 * u); dm.intensity = 0.12 + 0.14 * u; dm.spread = 0.18 + 0.20 * u; dm.coldBlend = 0.14 + 0.24 * u
+        elseif pn.ef < 322 then local u = (pn.ef - 281) / 41; u = u * u * (3 - 2 * u); dm.intensity = 0.26 + 0.18 * u; dm.spread = 0.38 + 0.24 * u; dm.coldBlend = 0.38 + 0.26 * u
+        elseif pn.ef < 356 then local u = (pn.ef - 322) / 34; u = u * u * (3 - 2 * u); dm.intensity = 0.44 + 0.56 * u; dm.spread = 0.62 + 0.38 * u; dm.coldBlend = 0.64 + 0.28 * u
+        elseif pn.ef <= 404 then dm.intensity = 1.0; dm.spread = 1.0; dm.coldBlend = 0.96
+        else local u = math.max(0, math.min(1, (pn.ef - 404) / 46)); u = u * u * (3 - 2 * u); dm.intensity = 1.0 - u; dm.spread = 1.0; dm.coldBlend = 1.0 end
         dummyBoss.deathBeatChainSnap = (pn.ef >= 22)
         dummyBoss.deathBeatEyeCrack = (pn.ef >= 52)
         dummyBoss.deathBeatHandsDrop = (pn.ef >= 92)
@@ -6550,9 +6564,10 @@ do
         dummyBoss.deathBeatReliquarySlam = (pn.ef >= 198)
         dummyBoss.deathBeatLastPulse = (pn.ef >= 238)
         dummyBoss.deathBeatSeal = (pn.ef >= 286)
+        dummyBoss.deathBeatMistPeak = (pn.ef >= 358)
         dummyBoss.deathBeatFinalShut = (pn.ef >= 384)
 
-        -- Render real MONOLITH basalt arena + DEATH_COLLAPSE boss into isolated cell canvas
+        -- Render arena + DEATH_COLLAPSE boss + screen mist into isolated cell canvas
         lg.setScissor()
         lg.setCanvas({ tmpCanvas, stencil = true })
         lg.origin()
@@ -6565,6 +6580,9 @@ do
         monoRenderer.draw(dummyBoss, 120, dummyWorld)
         vg.reset()
         pcam.popWorldTransform()
+        if dm.intensity > 0.01 then
+          monoDeath.drawScreenMist(dummyWorld, dummyPlayer, pcam, cellW, innerH, 120)
+        end
 
         -- Blit cell onto sheetCanvas with crisp Neo-Arcana chrome
         lg.setScissor()

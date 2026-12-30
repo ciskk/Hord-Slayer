@@ -1292,8 +1292,8 @@ local G_MIST_HAZE_WARM = makeRadDesc(vg.compileStops({
 }))
 
 local G_MIST_HAZE_COLD = makeRadDesc(vg.compileStops({
-  { 0.00, "rgba(182, 200, 212, 0.20)" },
-  { 0.24, "rgba(142, 162, 176, 0.80)" },
+  { 0.00, "rgba(182, 200, 212, 0.14)" },
+  { 0.24, "rgba(142, 162, 176, 0.78)" },
   { 0.56, "rgba(96, 114, 128, 0.96)" },
   { 1.00, "rgba(58, 74, 86, 0.99)" },
 }))
@@ -1334,7 +1334,7 @@ local MIST_BANKS = {
   { u = 0.46, v = 0.14, rx = 0.54, ry = 0.36, speed = 0.0012, phase = 0.31, layer = 1, alpha = 0.88 },
   { u = 0.82, v = 0.20, rx = 0.50, ry = 0.34, speed = 0.0015, phase = 0.58, layer = 1, alpha = 0.84 },
   { u = 0.16, v = 0.52, rx = 0.52, ry = 0.36, speed = 0.0013, phase = 0.22, layer = 1, alpha = 0.86 },
-  { u = 0.52, v = 0.54, rx = 0.56, ry = 0.38, speed = 0.0010, phase = 0.47, layer = 1, alpha = 0.72 },
+  { u = 0.52, v = 0.54, rx = 0.56, ry = 0.38, speed = 0.0010, phase = 0.47, layer = 1, alpha = 0.56 },
   { u = 0.86, v = 0.56, rx = 0.54, ry = 0.36, speed = 0.0014, phase = 0.73, layer = 1, alpha = 0.86 },
   { u = 0.24, v = 0.84, rx = 0.54, ry = 0.36, speed = 0.0012, phase = 0.89, layer = 1, alpha = 0.88 },
   { u = 0.72, v = 0.86, rx = 0.56, ry = 0.38, speed = 0.0013, phase = 0.15, layer = 1, alpha = 0.88 },

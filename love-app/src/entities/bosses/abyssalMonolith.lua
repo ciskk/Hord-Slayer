@@ -3977,10 +3977,10 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   assert(dw.boss2RelicRemains == nil, "Boss 2 DEATH_COLLAPSE must not leave static boss2RelicRemains")
   assert(dw.boss2PostDeathMist ~= nil and dw.boss2PostDeathMist.x == db.deathAnchorX and dw.boss2PostDeathMist.y == db.deathAnchorY,
     "Boss 2 DEATH_COLLAPSE must record boss2PostDeathMist anchor coordinates")
-  local chestDy = abs((dw.chests[1].y or 0) - (db.y + 150))
+  local chestDy = abs((dw.chests[1].y or 0) - (db.y + 56))
   local chestDx = abs((dw.chests[1].x or 0) - db.x)
   assert(chestDx < 64 and chestDy < 64,
-    "Boss 2 chest must spawn near cleared anchor offset (+150y), got dx=" .. tostring(chestDx) .. " dy=" .. tostring(chestDy))
+    "Boss 2 chest must spawn centered on sealed scar anchor (+56y), got dx=" .. tostring(chestDx) .. " dy=" .. tostring(chestDy))
   assert(dw.activeBark ~= nil and dw.activeBark.eventType == "DEFEAT",
     "Boss 2 DEFEAT bark must fire after DEATH_COLLAPSE finishes")
   dw.bossesDefeated = 3

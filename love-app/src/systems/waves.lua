@@ -343,7 +343,7 @@ function M.onBossDefeated(world, worldMod, spawner, boss, audioMod)
   if not M.isFinalBossEntry(boss or bossId) then
     world.isWavePaused = true
     world.waitingForBossChest = true
-    local chestY = (bossId == 2) and (by + 150) or by
+    local chestY = (bossId == 2) and (by + 56) or by
     pickups.spawnChest(world, bx, chestY, true, "BOSS")
   end
 end
