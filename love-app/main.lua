@@ -6217,6 +6217,70 @@ local function runUnitAssertions()
   end)
   if not ignisScorchOk then print("[UNIT IGNIS SCORCH ERR]", tostring(ignisScorchErr)) end
 
+  -- Ignis Solar Beam Fase 2: smooth Mesh beam, ignition charge, heat ring & burst zero-GC stress
+  local ignisBeamGcOk, ignisBeamGcErr = pcall(function()
+    local prevCanvas = love.graphics.getCanvas()
+    local off = love.graphics.newCanvas(512, 256, { msaa = 0, dpiscale = 1 })
+    love.graphics.setCanvas({ off, stencil = true })
+    love.graphics.clear(0, 0, 0, 1)
+
+    local mockCharge = { x = 60, y = 128, scale = 1, ignisBeamTimer = ignisUlt.CFG.totalDuration - 7, ignisBeamMax = ignisUlt.CFG.totalDuration, ignisBeamAngle = 0, evolvedStaff = false }
+    local mockBeam = { x = 60, y = 128, scale = 1, ignisBeamTimer = ignisUlt.CFG.totalDuration - 50, ignisBeamMax = ignisUlt.CFG.totalDuration, ignisBeamAngle = 0.08, evolvedStaff = false }
+
+    local function runBeamStep(f)
+      ignisUlt.drawSolarBeam(60, 100, 0, 420, 28, 1.0, f, false)
+      ignisUlt.drawSolarBeam(60, 160, 0, 420, 28, 1.0, f, true)
+      ignisUlt.drawActiveSolarBeam(mockCharge, f)
+      ignisUlt.drawActiveSolarBeam(mockBeam, f)
+      ignisUlt.drawIgnisHeatRing(120, 128, f % 26, true)
+      ignisUlt.drawIgnisStepBurst(120, 128, f % 54, true, 1)
+    end
+
+    vg.reset()
+    vg.setAlpha(0.8)
+    for i = 1, 16 do
+      runBeamStep(i)
+    end
+
+    local origTri = love.math.triangulate
+    local prevJit = jit and jit.status and jit.status()
+    local triCalls = 0
+    local function triHook(...)
+      triCalls = triCalls + 1
+      return origTri(...)
+    end
+    local gcOk, gcErr = pcall(function()
+      love.math.triangulate = triHook
+      if jit and jit.off then jit.off(); jit.flush() end
+      collectgarbage("collect")
+      collectgarbage("collect")
+      collectgarbage("stop")
+      local memBefore = collectgarbage("count")
+      for i = 1, 240 do
+        runBeamStep(16 + i)
+      end
+      local deltaKb = collectgarbage("count") - memBefore
+      collectgarbage("restart")
+      love.math.triangulate = origTri
+      if prevJit and jit and jit.on then
+        jit.on()
+        for i = 1, 8 do runBeamStep(260 + i) end
+      end
+      print(string.format("[UNIT IGNIS BEAM FASE2 ZERO-GC] 240f delta=%.2fKB tri=%d", deltaKb, triCalls))
+      assert(triCalls == 0, string.format("Ignis beam zero-GC triggered love.math.triangulate %d times", triCalls))
+      assert(deltaKb <= 0.5, string.format("Ignis beam zero-GC exceeded 0.5KB: %.2fKB", deltaKb))
+      assert(math.abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during Ignis beam draw")
+    end)
+    collectgarbage("restart")
+    love.math.triangulate = origTri
+    if prevJit and jit and jit.on then jit.on() end
+    vg.reset()
+    love.graphics.setCanvas(prevCanvas)
+    off:release()
+    if not gcOk then error(gcErr) end
+  end)
+  if not ignisBeamGcOk then print("[UNIT IGNIS BEAM FASE2 ERR]", tostring(ignisBeamGcErr)) end
+
   -- #40 Biome-themed destructible props, resolution scaling pipeline & hover SFX removal
   local uiPropsResOk, uiPropsResErr = pcall(function()
     local prevCanvas = love.graphics.getCanvas()

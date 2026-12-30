@@ -61,6 +61,134 @@ local scorchOriginGrad = {
   stopsId = SCORCH_ORIGIN_STOPS.stopsId,
 }
 
+-- Pre-allocated Solar Beam mesh, spine buffers & compiled radial gradients (Fase 2, zero-GC)
+local BEAM_SEGS = 18
+local BEAM_STATIONS = BEAM_SEGS + 1
+local BEAM_VERT_COUNT = BEAM_STATIONS * 2
+
+local beamMesh = nil
+local beamVerts = {}
+for i = 1, BEAM_VERT_COUNT do
+  beamVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
+end
+local beamX = {}
+local beamYC = {}
+local beamProf = {}
+local beamTipA = {}
+for i = 1, BEAM_STATIONS do
+  beamX[i] = 0
+  beamYC[i] = 0
+  beamProf[i] = 1
+  beamTipA[i] = 1
+end
+
+local function makeRadGrad(rawStops)
+  local compiled = vg.compileStops(rawStops)
+  return {
+    type = 2, x0 = 0, y0 = 0, r0 = 0, x1 = 0, y1 = 0, r1 = 1,
+    stopCount = compiled.stopCount,
+    stops = compiled.stops,
+    colors = compiled.colors,
+    stopsId = compiled.stopsId,
+  }
+end
+
+local function setRadGrad(grad, x, y, r0, r1)
+  grad.x0 = x
+  grad.y0 = y
+  grad.r0 = r0
+  grad.x1 = x
+  grad.y1 = y
+  grad.r1 = (r1 > 0.001) and r1 or 0.001
+  return grad
+end
+
+local muzzleBloomGrad = makeRadGrad({
+  { 0.00, "rgba(255, 246, 206, 0.72)" },
+  { 0.34, "rgba(255, 168, 52, 0.42)" },
+  { 0.70, "rgba(224, 62, 22, 0.16)" },
+  { 1.00, "rgba(224, 62, 22, 0.0)" },
+})
+local muzzleBloomGradEvo = makeRadGrad({
+  { 0.00, "rgba(255, 238, 196, 0.78)" },
+  { 0.34, "rgba(255, 108, 42, 0.48)" },
+  { 0.70, "rgba(212, 30, 42, 0.22)" },
+  { 1.00, "rgba(212, 30, 42, 0.0)" },
+})
+local tipBloomGrad = makeRadGrad({
+  { 0.00, "rgba(255, 250, 218, 0.85)" },
+  { 0.38, "rgba(255, 152, 44, 0.46)" },
+  { 0.74, "rgba(214, 54, 18, 0.15)" },
+  { 1.00, "rgba(214, 54, 18, 0.0)" },
+})
+local tipBloomGradEvo = makeRadGrad({
+  { 0.00, "rgba(255, 242, 206, 0.88)" },
+  { 0.38, "rgba(255, 92, 44, 0.52)" },
+  { 0.74, "rgba(196, 26, 40, 0.20)" },
+  { 1.00, "rgba(196, 26, 40, 0.0)" },
+})
+local ignitionOrbGrad = makeRadGrad({
+  { 0.00, "rgba(255, 252, 232, 0.94)" },
+  { 0.28, "rgba(255, 206, 92, 0.72)" },
+  { 0.62, "rgba(242, 92, 26, 0.34)" },
+  { 1.00, "rgba(212, 44, 18, 0.0)" },
+})
+local heatRingGrad = makeRadGrad({
+  { 0.00, "rgba(255, 138, 48, 0.36)" },
+  { 0.48, "rgba(222, 74, 28, 0.22)" },
+  { 0.82, "rgba(186, 46, 22, 0.08)" },
+  { 1.00, "rgba(186, 46, 22, 0.0)" },
+})
+
+local function ensureBeamMesh()
+  if beamMesh then return beamMesh end
+  if not love or not love.graphics or not love.graphics.newMesh then return nil end
+  beamMesh = love.graphics.newMesh(BEAM_VERT_COUNT, "strip", "stream")
+  return beamMesh
+end
+
+local function drawBeamRibbonStrip(yOffTop, yOffBot, topR, topG, topB, topA, botR, botG, botB, botA, useAddBlend)
+  local mesh = ensureBeamMesh()
+  if not mesh then return end
+  local vgAlpha = vg.getAlpha()
+  if vgAlpha <= 0.002 then return end
+
+  local vIdx = 1
+  for i = 1, BEAM_STATIONS do
+    local lx = beamX[i]
+    local yc = beamYC[i]
+    local prof = beamProf[i]
+    local tipA = beamTipA[i]
+
+    local tx, ty = vg.transformPoint(lx, yc + yOffTop * prof)
+    local vt = beamVerts[vIdx]
+    vt[1], vt[2] = tx, ty
+    vt[5], vt[6], vt[7], vt[8] = topR, topG, topB, topA * tipA * vgAlpha
+    vIdx = vIdx + 1
+
+    local bx, by = vg.transformPoint(lx, yc + yOffBot * prof)
+    local vb = beamVerts[vIdx]
+    vb[1], vb[2] = bx, by
+    vb[5], vb[6], vb[7], vb[8] = botR, botG, botB, botA * tipA * vgAlpha
+    vIdx = vIdx + 1
+  end
+
+  mesh:setVertices(beamVerts)
+  local lg = love.graphics
+  local prevShader = lg.getShader()
+  local prevBlend, prevAlphaBlend = lg.getBlendMode()
+  if prevShader then lg.setShader() end
+  if useAddBlend then
+    lg.setBlendMode("add", "alphamultiply")
+  else
+    lg.setBlendMode("alpha", "alphamultiply")
+  end
+  lg.setColor(1, 1, 1, 1)
+  lg.draw(mesh)
+  if prevShader then lg.setShader(prevShader) end
+  lg.setBlendMode(prevBlend, prevAlphaBlend)
+end
+
 local scorchTrails = {}
 for i = 1, MAX_SCORCH_TRAILS do
   local su, sv, sl = {}, {}, {}
@@ -703,20 +831,45 @@ local function isVisible(effect, left, right, top, bottom, margin)
 end
 
 function M.drawIgnisHeatRing(x, y, age, arrival)
-  if age < 0 or age >= 20 then return end
-  local p = age / 20
-  local radius = 8 + math_sin(p * math_pi / 2) * (arrival and 70 or 46)
+  local maxAge = arrival and 26 or 20
+  if age < 0 or age >= maxAge then return end
+  local p = age / maxAge
+  local fade = (1 - p) * (1 - p)
+  local radius = 10 + math_sin(p * math_pi * 0.5) * (arrival and 74 or 46)
+  local ry = radius * 0.56
   vg.push()
   vg.translate(x, y)
-  vg.mulAlpha((1 - p) * (1 - p))
-  vg.setFillColor("#ff682a33")
-  vg.fillEllipse(0, 0, radius, radius * 0.62, 0)
-  vg.setStrokeColor("#bf3924")
-  vg.setLineWidth(7 * (1 - p) + 1)
-  vg.strokeEllipse(0, 0, radius, radius * 0.62, 0)
-  vg.setStrokeColor("#ffc06a")
-  vg.setLineWidth(2.5 * (1 - p) + 0.5)
-  vg.strokeEllipse(0, 0, radius, radius * 0.62, 0)
+  vg.mulAlpha(fade)
+
+  -- Soft radial solar heat wash
+  vg.setFillGradient(setRadGrad(heatRingGrad, 0, 0, 2, radius))
+  vg.fillEllipse(0, 0, radius, ry, 0, 24)
+  vg.setFillGradient(nil)
+
+  -- Soft outer thermal ring + crisp inner golden ring
+  vg.setStrokeColor(217/255, 68/255, 30/255, 0.62)
+  vg.setLineWidth(4.2 * (1 - p) + 0.8)
+  vg.strokeEllipse(0, 0, radius, ry, 0, 28)
+  vg.setStrokeColor(255/255, 231/255, 168/255, 0.90)
+  vg.setLineWidth(1.6 * (1 - p) + 0.4)
+  vg.strokeEllipse(0, 0, radius * 0.94, ry * 0.94, 0, 26)
+
+  -- 8 subtle radial ember streaks expanding with the ring edge
+  vg.setLineCap("round")
+  vg.setStrokeColor(255/255, 198/255, 102/255, 0.78)
+  vg.setLineWidth(1.2 * (1 - p) + 0.35)
+  vg.beginPath()
+  local tickLen = (arrival and 11 or 7) * (1 - p * 0.55)
+  for k = 0, 7 do
+    local a = k * (TAU / 8) + 0.21
+    local ca, sa = math_cos(a), math_sin(a)
+    local r0 = radius * 0.86
+    local r1 = radius + tickLen
+    vg.moveTo(ca * r0, sa * r0 * 0.56)
+    vg.lineTo(ca * r1, sa * r1 * 0.56)
+  end
+  vg.stroke()
+
   vg.pop()
 end
 
@@ -934,42 +1087,56 @@ function M.drawIgnisStepBurst(x, y, age, arrival, facing)
   if not arrival then
     drawThermalAfterimage(age, facing or 1)
   end
-  if arrival then
-    for ring = 0, 2 do
-      local p = (age - ring * 4) / (life - ring * 4)
-      if p >= 0 and p < 1 then
-        vg.push()
-        vg.mulAlpha(math_sin(math_pi * p) * 0.55)
-        vg.setStrokeColor("#171319")
-        vg.setLineWidth(6 * (1 - p) + 2)
-        vg.beginPath()
-        for arc = 0, 4 do
-          local a = arc * TAU / 5 + ring * 0.5 + p * 0.25
-          local rx = 13 + p * (48 + ring * 4)
-          local ry = rx * 0.36
-          vg.moveTo(math_cos(a) * rx, 10 - p * 30 + math_sin(a) * ry)
-          vg.ellipse(0, 10 - p * 30, rx, ry, 0, a, a + 0.87)
+  if arrival and age < 28 then
+    -- Two clean golden-crimson thermal arcs expanding low across the ground (zero dark dashed rings)
+    local p = age / 28
+    local arcAlpha = math_sin(math_pi * p) * (1 - p)
+    local groundY = 10 - p * 6
+    vg.setLineCap("round")
+    for wave = 0, 1 do
+      local wp = p - wave * 0.14
+      if wp > 0 and wp < 1 then
+        local rx = 16 + wp * (wave == 0 and 68 or 50)
+        local ry = rx * 0.48
+        local wAlpha = arcAlpha * (wave == 0 and 0.85 or 0.62)
+        vg.setStrokeColor(wave == 0 and 232/255 or 255/255, wave == 0 and 86/255 or 214/255, wave == 0 and 28/255 or 116/255, wAlpha)
+        vg.setLineWidth((wave == 0 and 3.4 or 1.6) * (1 - wp) + 0.5)
+        for arc = 0, 2 do
+          local a0 = arc * (TAU / 3) + wp * 0.42 + wave * 0.55
+          vg.beginPath()
+          vg.ellipse(0, groundY, rx, ry, 0, a0, a0 + 1.05, false, 14)
+          vg.stroke()
         end
-        vg.stroke()
-        vg.pop()
       end
     end
+    -- Perspective inner sheen ellipse (drawn cleanly without dark outline)
+    vg.setStrokeColor(255/255, 224/255, 138/255, arcAlpha * 0.48)
+    vg.setLineWidth(1.2)
+    vg.strokeEllipse(0, groundY, 16 + p * 62, (16 + p * 62) * 0.48, 0, 26)
   end
-  vg.mulAlpha(math_min(1, (life - age) / 20))
-  vg.setStrokeColor("#ffbb66")
-  vg.setLineWidth(1.1)
-  vg.beginPath()
-  local count = arrival and 18 or 16
+
+  local sparkFade = math_min(1, (life - age) / 22)
+  local count = arrival and 22 or 16
+  local tailScale = sparkFade
+  vg.setLineCap("round")
+  vg.setLineWidth(1.25)
   for i = 0, count - 1 do
     local a = i * 2.39996
-    local speed = 1.1 + (i % 4) * 0.3
-    local distance = 6 + speed * age * (1 - age / (life * 1.6))
+    local speed = 1.05 + (i % 4) * 0.32
+    local distance = 6 + speed * age * (1 - age / (life * 1.62))
     local px = math_cos(a) * distance
-    local py = 10 + math_sin(a) * distance * 0.55 - (arrival and (age * (0.45 + (i % 3) * 0.14)) or 0)
+    local py = 10 + math_sin(a) * distance * 0.55 - (arrival and (age * (0.48 + (i % 3) * 0.16)) or 0)
+    local isGold = (i % 2 == 0)
+    if isGold then
+      vg.setStrokeColor(255/255, 233/255, 170/255, sparkFade * 0.92)
+    else
+      vg.setStrokeColor(255/255, 138/255, 54/255, sparkFade * 0.86)
+    end
+    vg.beginPath()
     vg.moveTo(px, py)
-    vg.lineTo(px - math_cos(a) * 3, py + (arrival and 2.5 or (-math_sin(a) * 2)))
+    vg.lineTo(px - math_cos(a) * (4.2 * tailScale), py + (arrival and (3.0 * tailScale) or (-math_sin(a) * 2.2 * tailScale)))
+    vg.stroke()
   end
-  vg.stroke()
   vg.pop()
 end
 
@@ -1087,118 +1254,213 @@ function M.drawPhoenixWings(age, totalDuration, bob, tFrame)
   vg.pop()
 end
 
--- Continuous Solar Plasma Beam (world or preview space, zero per-frame allocations)
+-- Sample beam centerline & width profile at fractional position f in [0, 1]
+local function sampleBeamSpine(f)
+  local pos = f * BEAM_SEGS
+  local idx = math_floor(pos) + 1
+  if idx < 1 then idx = 1 elseif idx >= BEAM_STATIONS then idx = BEAM_STATIONS - 1 end
+  local t = pos - (idx - 1)
+  local yc = beamYC[idx] + (beamYC[idx + 1] - beamYC[idx]) * t
+  local pr = beamProf[idx] + (beamProf[idx + 1] - beamProf[idx]) * t
+  return yc, pr
+end
+
+-- Continuous Solar Plasma Beam (world or preview space, smooth Mesh gradient, zero-GC)
 function M.drawSolarBeam(originX, originY, angle, length, halfWidth, openScale, tFrame, isEvolved)
   if openScale <= 0.02 or length <= 4 then return end
   tFrame = tFrame or 0
-  local wScale = math_max(0.05, math_min(1.25, openScale))
+  local wScale = clampVal(openScale, 0.05, 1.25)
   local hw = halfWidth * wScale
-  local segs = 5
-  local segLen = length / segs
+
+  -- Populate 19 undulating longitudinal stations shared by every ribbon layer
+  for i = 1, BEAM_STATIONS do
+    local f = (i - 1) / BEAM_SEGS
+    beamX[i] = f * length
+    local envSin = math_sin(f * math_pi)
+    beamYC[i] = (math_sin(tFrame * 0.42 - f * 8.5) * 0.55 + math_sin(tFrame * 0.71 - f * 15.0) * 0.45) * (hw * 0.085) * envSin
+
+    local prof
+    if f < 0.08 then
+      prof = 0.72 + (f / 0.08) * 0.32
+    elseif f > 0.84 then
+      local tf = (f - 0.84) / 0.16
+      prof = 1.0 - (1.0 - 0.18) * smoothstep01(tf)
+    else
+      prof = 1.0 + math_sin(tFrame * 0.52 - f * 11.0) * 0.08 + math_sin(tFrame * 0.88 - f * 19.0) * 0.04
+    end
+    beamProf[i] = prof
+
+    if f > 0.86 then
+      beamTipA[i] = 1.0 - smoothstep01((f - 0.86) / 0.14)
+    else
+      beamTipA[i] = 1.0
+    end
+  end
 
   vg.push()
   vg.translate(originX, originY)
   vg.rotate(angle)
 
-  -- Muzzle back-bloom
-  vg.setFillColor(isEvolved and "#ff4d2e44" or "#ff7a2240")
-  vg.fillEllipse(2, 0, hw * 1.15, hw * 1.38, 0, 18)
+  -- 1. Soft radial back-bloom at staff muzzle
+  local mGrad = isEvolved and muzzleBloomGradEvo or muzzleBloomGrad
+  vg.setFillGradient(setRadGrad(mGrad, 4, 0, 2, hw * 1.72))
+  vg.fillEllipse(4, 0, hw * 1.48, hw * 1.72, 0, 20)
+  vg.setFillGradient(nil)
 
-  -- Layer 1: Outer thermal corona (segmented convex quads with sinusoidal shimmer)
-  for s = 0, segs - 1 do
-    local x0 = s * segLen
-    local x1 = x0 + segLen + 1
-    local f0 = s / segs
-    local f1 = (s + 1) / segs
-    local tip0 = (f0 > 0.88) and (1 - (f0 - 0.88) / 0.12 * 0.45) or 1.0
-    local tip1 = (f1 > 0.88) and (1 - (f1 - 0.88) / 0.12 * 0.45) or 1.0
-    local w0 = hw * (1.16 + math_sin(tFrame * 0.55 - s * 1.1) * 0.10) * tip0
-    local w1 = hw * (1.16 + math_sin(tFrame * 0.55 - (s + 1) * 1.1) * 0.10) * tip1
+  -- 2. Outer smoky thermal corona (smooth transverse Mesh gradient, alpha blend)
+  local cR = isEvolved and 0.84 or 0.92
+  local cG = isEvolved and 0.11 or 0.24
+  local cB = isEvolved and 0.16 or 0.07
+  local cA = isEvolved and 0.44 or 0.38
+  drawBeamRibbonStrip(-hw * 1.62, 0,         cR, cG, cB, 0.0, cR, cG, cB, cA,  false)
+  drawBeamRibbonStrip(0,          hw * 1.62, cR, cG, cB, cA,  cR, cG, cB, 0.0, false)
 
-    beamQuad[1][1], beamQuad[1][2] = x0, -w0
-    beamQuad[2][1], beamQuad[2][2] = x1, -w1
-    beamQuad[3][1], beamQuad[3][2] = x1, w1
-    beamQuad[4][1], beamQuad[4][2] = x0, w0
-    vg.setFillColor(isEvolved and 214/255 or 230/255, isEvolved and 48/255 or 92/255, isEvolved and 49/255 or 30/255, 0.36)
-    vg.fillPolygon(beamQuad)
+  -- 3. Molten solar plasma mantle (smooth Mesh gradient, alpha blend)
+  local mInG = isEvolved and 0.38 or 0.62
+  drawBeamRibbonStrip(-hw * 1.06, 0,         0.94, 0.34, 0.08, 0.0,  1.0, mInG, 0.14, 0.86, false)
+  drawBeamRibbonStrip(0,          hw * 1.06, 1.0,  mInG, 0.14, 0.86, 0.94, 0.34, 0.08, 0.0, false)
 
-    -- Layer 2: Molten solar plasma mantle
-    local m0 = hw * (0.68 + math_sin(tFrame * 0.65 - s * 1.4) * 0.08) * tip0
-    local m1 = hw * (0.68 + math_sin(tFrame * 0.65 - (s + 1) * 1.4) * 0.08) * tip1
-    beamQuad[1][2], beamQuad[2][2], beamQuad[3][2], beamQuad[4][2] = -m0, -m1, m1, m0
-    vg.setFillColor(isEvolved and 255/255 or 243/255, isEvolved and 122/255 or 156/255, isEvolved and 51/255 or 18/255, 0.82)
-    vg.fillPolygon(beamQuad)
-
-    -- Layer 3: Incandescent white-gold fusion core
-    local c0 = hw * (0.31 + math_sin(tFrame * 0.8 - s * 1.8) * 0.04) * tip0
-    local c1 = hw * (0.31 + math_sin(tFrame * 0.8 - (s + 1) * 1.8) * 0.04) * tip1
-    beamQuad[1][2], beamQuad[2][2], beamQuad[3][2], beamQuad[4][2] = -c0, -c1, c1, c0
-    vg.setFillColor(1, 244/255, 196/255, 0.94)
-    vg.fillPolygon(beamQuad)
-
-    local i0 = hw * 0.14 * tip0
-    local i1 = hw * 0.14 * tip1
-    beamQuad[1][2], beamQuad[2][2], beamQuad[3][2], beamQuad[4][2] = -i0, -i1, i1, i0
-    vg.setFillColor(1, 1, 1, 0.98)
-    vg.fillPolygon(beamQuad)
-  end
-
-  -- Rounded radiant tip flare
-  vg.setFillColor(1, 159/255, 67/255, 0.55)
-  vg.fillEllipse(length, 0, hw * 0.72, hw * 0.62, 0, 14)
-  vg.setFillColor(1, 1, 232/255, 0.9)
-  vg.fillEllipse(length - 2, 0, hw * 0.35, hw * 0.28, 0, 12)
-
-  -- Layer 4: Solar Ignition Seal at muzzle + 5 sliding elliptical shock rings + streaking sparks
-  vg.setFillColor("#fff6d4")
-  vg.fillEllipse(4, 0, hw * 0.52, hw * 0.72, 0, 14)
-  vg.setStrokeColor(1, 235/255, 150/255, 0.92)
-  vg.setLineWidth(math_max(1.2, hw * 0.09))
-  vg.strokeEllipse(2, 0, hw * 0.38, hw * 1.15, 0, 20)
-  vg.setStrokeColor("#ffffff")
-  vg.setLineWidth(math_max(0.8, hw * 0.05))
-  vg.strokeEllipse(2, 0, hw * 0.22, hw * 0.85, 0, 18)
-
-  -- 4 rotating cross-rays at muzzle
-  local rayRot = tFrame * 0.14
-  vg.setStrokeColor(1, 245/255, 200/255, 0.85)
-  vg.setLineWidth(math_max(0.9, hw * 0.06))
-  vg.beginPath()
-  for r = 0, 3 do
-    local ra = rayRot + r * (math_pi * 0.5)
-    local r0 = hw * 0.35
-    local r1 = hw * 1.25
-    vg.moveTo(2 + math_cos(ra) * r0 * 0.35, math_sin(ra) * r0)
-    vg.lineTo(2 + math_cos(ra) * r1 * 0.35, math_sin(ra) * r1)
-  end
-  vg.stroke()
-
-  local ringTravel = math_max(20, length - 30)
-  for k = 0, 4 do
-    local dist = (tFrame * 14 + k * (ringTravel / 5)) % ringTravel
-    local rx = 12 + dist
-    local prog = dist / ringTravel
-    local ringFade = math_sin((1 - prog * 0.7) * math_pi * 0.5) * (1 - prog * 0.45)
-    vg.setStrokeColor(1, 232/255, 148/255, ringFade * 0.85)
-    vg.setLineWidth(math_max(1.0, hw * 0.085 * (1 - prog * 0.3)))
-    vg.strokeEllipse(rx, 0, hw * 0.26, hw * (0.95 + prog * 0.28), 0, 18)
-  end
-
-  -- 6 streaking bright diamond sparks along beam flanks
-  for k = 0, 5 do
-    local sp = ((tFrame * 0.065 + k * 0.17) % 1)
-    local sx = 10 + sp * (length - 18)
+  -- 4. 10 asymmetric licking flame tongues along outer flanks (2 convex passes each)
+  for k = 0, 9 do
+    local sp = (tFrame * 0.056 + k * 0.103) % 1
+    local f = 0.06 + sp * 0.84
     local side = (k % 2 == 0) and 1 or -1
-    local sy = side * hw * (0.55 + (k % 3) * 0.24) + math_sin(tFrame * 0.3 + k * 2.1) * (hw * 0.14)
-    local sFade = math_sin(sp * math_pi)
-    vg.setFillColor(1, 248/255, 210/255, sFade * 0.92)
+    local fade = math_sin(sp * math_pi)
+    if fade > 0.05 then
+      local yc, pr = sampleBeamSpine(f)
+      local fx = f * length
+      local fy = yc + side * hw * 0.62 * pr
+      local fang = side * (0.24 + (k % 3) * 0.06)
+      local flen = hw * (0.95 + (k % 3) * 0.28) * fade
+      local fhw = hw * 0.26 * fade
+      drawFlamePlume(fx, fy, fang, flen, fhw, isEvolved and 0.88 or 0.94, isEvolved and 0.18 or 0.30, isEvolved and 0.14 or 0.08, 0.62 * fade)
+      drawFlamePlume(fx, fy, fang, flen * 0.68, fhw * 0.54, 1.0, 0.78, 0.28, 0.74 * fade)
+    end
+  end
+
+  -- 5. Incandescent white-gold fusion core (additive halo + crisp alpha hot core)
+  local hG = isEvolved and 0.68 or 0.82
+  local hB = isEvolved and 0.42 or 0.36
+  drawBeamRibbonStrip(-hw * 0.56, 0,         1.0, hG, hB, 0.0,  1.0, hG, hB, 0.68, true)
+  drawBeamRibbonStrip(0,          hw * 0.56, 1.0, hG, hB, 0.68, 1.0, hG, hB, 0.0,  true)
+
+  drawBeamRibbonStrip(-hw * 0.22, 0,         1.0, 0.99, 0.92, 0.0,  1.0, 0.99, 0.92, 0.96, false)
+  drawBeamRibbonStrip(0,          hw * 0.22, 1.0, 0.99, 0.92, 0.96, 1.0, 0.99, 0.92, 0.0,  false)
+
+  -- 6. Two intertwined helical plasma filaments + 3 soft directional surge chevrons
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+  for strand = 0, 1 do
+    local phase = strand * math_pi
+    for pass = 1, 2 do
+      if pass == 1 then
+        vg.setStrokeColor(isEvolved and 1.0 or 1.0, isEvolved and 0.46 or 0.68, isEvolved and 0.24 or 0.22, 0.30)
+        vg.setLineWidth(math_max(2.2, hw * 0.17))
+      else
+        vg.setStrokeColor(1.0, 244/255, 200/255, 0.86)
+        vg.setLineWidth(math_max(0.95, hw * 0.062))
+      end
+      vg.beginPath()
+      for i = 1, BEAM_STATIONS do
+        local f = (i - 1) / BEAM_SEGS
+        local taperEnds = math_sin(f * math_pi)
+        local hy = beamYC[i] + math_sin(f * 13.5 - tFrame * 0.52 + phase) * (hw * 0.54) * beamProf[i] * taperEnds
+        if i == 1 then vg.moveTo(beamX[i], hy) else vg.lineTo(beamX[i], hy) end
+      end
+      vg.stroke()
+    end
+  end
+
+  for k = 0, 2 do
+    local prog = (tFrame * 0.024 + k * 0.333) % 1
+    local f = 0.07 + prog * 0.82
+    local yc, pr = sampleBeamSpine(f)
+    local sx = f * length
+    local surgeFade = math_sin(prog * math_pi)
+    local sHw = hw * pr
+
+    -- Soft translucent luminous collar
+    vg.setFillColor(1.0, 238/255, 178/255, 0.18 * surgeFade)
+    vg.fillEllipse(sx, yc, hw * 0.38, sHw * 0.88, 0, 14)
+
+    -- Upper & lower swept directional chevron arcs (replaces hard wireframe rings)
+    local chevLen = hw * 0.58
+    vg.setStrokeColor(1.0, 240/255, 176/255, 0.72 * surgeFade)
+    vg.setLineWidth(math_max(1.0, hw * 0.07 * (1 - prog * 0.25)))
     vg.beginPath()
-    vg.moveTo(sx + hw * 0.28, sy)
-    vg.lineTo(sx, sy + hw * 0.10)
-    vg.lineTo(sx - hw * 0.22, sy)
-    vg.lineTo(sx, sy - hw * 0.10)
-    vg.closePath()
-    vg.fill()
+    vg.moveTo(sx + chevLen * 0.32, yc)
+    vg.quadraticCurveTo(sx - chevLen * 0.10, yc - sHw * 0.78, sx - chevLen, yc - sHw * 1.06, 6)
+    vg.moveTo(sx + chevLen * 0.32, yc)
+    vg.quadraticCurveTo(sx - chevLen * 0.10, yc + sHw * 0.78, sx - chevLen, yc + sHw * 1.06, 6)
+    vg.stroke()
+  end
+
+  -- 7. Solar Ignition Seal at muzzle (incandescent throat, amber halo, fine gold ring, 6 diamond rays)
+  vg.setFillColor(1.0, 246/255, 214/255, 0.90)
+  vg.fillEllipse(6, 0, hw * 0.56, hw * 0.44, 0, 14)
+  vg.setFillColor(1.0, 1.0, 1.0, 0.98)
+  vg.fillEllipse(5, 0, hw * 0.30, hw * 0.24, 0, 12)
+
+  vg.setStrokeColor(1.0, 194/255, 84/255, 0.36)
+  vg.setLineWidth(math_max(2.4, hw * 0.16))
+  vg.strokeEllipse(3, 0, hw * 0.32, hw * 1.04, 0, 22)
+  vg.setStrokeColor(1.0, 242/255, 186/255, 0.90)
+  vg.setLineWidth(math_max(1.0, hw * 0.055))
+  vg.strokeEllipse(3, 0, hw * 0.32, hw * 1.04, 0, 22)
+
+  -- 6 rotating diamond sun rays around seal
+  local rayRot = tFrame * 0.11
+  vg.setFillColor(1.0, 244/255, 194/255, 0.88)
+  for r = 0, 5 do
+    local ra = rayRot + r * (TAU / 6)
+    local ca, sa = math_cos(ra), math_sin(ra)
+    local nx, ny = -sa, ca
+    local rIn = hw * 0.34
+    local rMid = hw * 0.78
+    local rOut = hw * (r % 2 == 0 and 1.38 or 1.12)
+    local rw = hw * 0.075
+    beamQuad[1][1], beamQuad[1][2] = 3 + ca * rIn * 0.35, sa * rIn
+    beamQuad[2][1], beamQuad[2][2] = 3 + ca * rMid * 0.35 + nx * rw * 0.55, sa * rMid + ny * rw
+    beamQuad[3][1], beamQuad[3][2] = 3 + ca * rOut * 0.35, sa * rOut
+    beamQuad[4][1], beamQuad[4][2] = 3 + ca * rMid * 0.35 - nx * rw * 0.55, sa * rMid - ny * rw
+    vg.fillPolygon(beamQuad)
+  end
+
+  -- 8. Lance-tip bloom + 3 short tip flame plumes + 14 directional diamond sparks
+  local tipGrad = isEvolved and tipBloomGradEvo or tipBloomGrad
+  vg.setFillGradient(setRadGrad(tipGrad, length - hw * 0.15, 0, 1, hw * 0.92))
+  vg.fillEllipse(length - hw * 0.15, 0, hw * 0.96, hw * 0.72, 0, 14)
+  vg.setFillGradient(nil)
+
+  local tipBaseX = length - hw * 0.45
+  local tipFlick = 0.86 + 0.18 * math_sin(tFrame * 0.62)
+  drawFlamePlume(tipBaseX, 0, 0.0, hw * 1.15 * tipFlick, hw * 0.24, 1.0, 0.78, 0.28, 0.76)
+  drawFlamePlume(tipBaseX, 0, -0.26, hw * 0.82 * tipFlick, hw * 0.18, isEvolved and 0.92 or 0.98, 0.38, 0.14, 0.62)
+  drawFlamePlume(tipBaseX, 0, 0.26, hw * 0.82 * tipFlick, hw * 0.18, isEvolved and 0.92 or 0.98, 0.38, 0.14, 0.62)
+
+  for k = 0, 13 do
+    local sp = (tFrame * (0.052 + (k % 3) * 0.011) + k * 0.0714) % 1
+    local f = 0.04 + sp * 0.94
+    local yc, pr = sampleBeamSpine(f)
+    local side = (k % 2 == 0) and 1 or -1
+    local spread = (0.48 + (k % 4) * 0.22 + sp * 0.28)
+    local sx = f * length
+    local sy = yc + side * hw * spread * pr + math_sin(tFrame * 0.28 + k * 2.1) * (hw * 0.12)
+    local sFade = math_sin(sp * math_pi)
+    if sFade > 0.04 then
+      local sLen = hw * (0.24 + (k % 3) * 0.09)
+      local sWid = hw * (0.055 + (k % 2) * 0.025)
+      if k % 3 == 0 then
+        vg.setFillColor(1.0, 245/255, 204/255, sFade * 0.94)
+      else
+        vg.setFillColor(1.0, 158/255, 51/255, sFade * 0.88)
+      end
+      beamQuad[1][1], beamQuad[1][2] = sx + sLen, sy
+      beamQuad[2][1], beamQuad[2][2] = sx, sy + sWid
+      beamQuad[3][1], beamQuad[3][2] = sx - sLen * 0.85, sy
+      beamQuad[4][1], beamQuad[4][2] = sx, sy - sWid
+      vg.fillPolygon(beamQuad)
+    end
   end
 
   vg.pop()
@@ -1215,18 +1477,37 @@ function M.drawActiveSolarBeam(player, tFrame)
 
   if age < M.CFG.ignitionFrames then
     local p = age / M.CFG.ignitionFrames
-    local r = (10 + p * 18) * (1 - (p > 0.78 and (p - 0.78) / 0.22 * 0.35 or 0))
+    local r = (9 + p * 17) * (1 - (p > 0.78 and (p - 0.78) / 0.22 * 0.30 or 0))
     vg.push()
     vg.translate(ox, oy)
-    vg.setFillColor(1, 130/255, 40/255, 0.35 + p * 0.3)
-    vg.fillCircle(0, 0, r * 1.35, 16)
-    vg.setFillColor(1, 224/255, 110/255, 0.85)
-    vg.fillCircle(0, 0, r * 0.65, 14)
-    vg.setFillColor("#ffffff")
-    vg.fillCircle(0, 0, r * 0.30, 10)
-    vg.setStrokeColor(1, 240/255, 175/255, 0.8)
+
+    -- Soft radial solar charge bloom
+    vg.setFillGradient(setRadGrad(ignitionOrbGrad, 0, 0, 1, r * 1.85))
+    vg.fillCircle(0, 0, r * 1.85, 20)
+    vg.setFillGradient(nil)
+
+    -- 6 inward suction streaks pulling fire into the staff tip
+    local spin = (tFrame or 0) * 0.12 + p * 1.4
+    vg.setLineCap("round")
+    vg.setStrokeColor(1.0, 232/255, 148/255, 0.82 * (0.35 + 0.65 * p))
     vg.setLineWidth(1.4)
-    vg.strokeCircle(0, 0, r * (1.8 - p * 0.9), 20)
+    vg.beginPath()
+    local rIn = r * (0.45 + (1 - p) * 0.65)
+    local rOut = r * (2.5 - p * 1.25)
+    for k = 0, 5 do
+      local a = spin + k * (TAU / 6)
+      local ca, sa = math_cos(a), math_sin(a)
+      vg.moveTo(ca * rOut, sa * rOut)
+      vg.lineTo(ca * rIn, sa * rIn)
+    end
+    vg.stroke()
+
+    -- Contracting fine solar seal ring + vibrant white-gold core
+    vg.setStrokeColor(1.0, 240/255, 178/255, 0.88)
+    vg.setLineWidth(1.3)
+    vg.strokeCircle(0, 0, r * (1.85 - p * 1.05), 22)
+    vg.setFillColor(1.0, 252/255, 234/255, 0.98)
+    vg.fillCircle(0, 0, r * 0.36, 12)
     vg.pop()
     return
   end
