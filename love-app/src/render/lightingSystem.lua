@@ -429,9 +429,10 @@ function M.getBoss2DeathLightParams(boss)
     intensity = min(1.0, lerp(0.32, 0.22, u) + slamFlare + bellPulse)
   else
     local u = smoothstep(clamp01((ef - 281) / max(1, maxT - 281)))
-    rad = lerp(185, 120, u)
-    r, g, b = 0.68, 0.76, 0.86
-    intensity = lerp(0.22, 0.0, u)
+    local mistGlow = max(0, 1 - math.abs(ef - 360) / 42) * 0.14
+    rad = lerp(185, 120, u) + mistGlow * 120
+    r, g, b = lerp(0.68, 0.74, mistGlow * 4), lerp(0.76, 0.84, mistGlow * 4), lerp(0.86, 0.92, mistGlow * 4)
+    intensity = lerp(0.22, 0.0, u) + mistGlow
   end
   return bx, by, rad, r, g, b, intensity
 end

@@ -1284,6 +1284,283 @@ function M.drawPostDeathSealedScar(postMist, fc)
   love.graphics.setColor(1, 1, 1, 1)
 end
 
+local G_MIST_HAZE_WARM = makeRadDesc(vg.compileStops({
+  { 0.00, "rgba(176, 184, 192, 0.18)" },
+  { 0.30, "rgba(124, 134, 144, 0.72)" },
+  { 0.66, "rgba(82, 92, 104, 0.95)" },
+  { 1.00, "rgba(50, 58, 68, 0.99)" },
+}))
+
+local G_MIST_HAZE_COLD = makeRadDesc(vg.compileStops({
+  { 0.00, "rgba(182, 200, 212, 0.20)" },
+  { 0.24, "rgba(142, 162, 176, 0.80)" },
+  { 0.56, "rgba(96, 114, 128, 0.96)" },
+  { 1.00, "rgba(58, 74, 86, 0.99)" },
+}))
+
+local G_MIST_BANK_DEEP = makeRadDesc(vg.compileStops({
+  { 0.00, "rgba(74, 92, 108, 0.86)" },
+  { 0.48, "rgba(58, 74, 88, 0.54)" },
+  { 1.00, "rgba(44, 58, 70, 0.00)" },
+}))
+
+local G_MIST_BANK_LIGHT = makeRadDesc(vg.compileStops({
+  { 0.00, "rgba(218, 232, 240, 0.68)" },
+  { 0.46, "rgba(164, 184, 196, 0.38)" },
+  { 1.00, "rgba(122, 142, 156, 0.00)" },
+}))
+
+local G_MIST_WISP_LIGHT = makeRadDesc(vg.compileStops({
+  { 0.00, "rgba(226, 238, 244, 0.26)" },
+  { 0.48, "rgba(182, 200, 212, 0.14)" },
+  { 1.00, "rgba(140, 160, 174, 0.00)" },
+}))
+
+local G_MIST_WISP_COOL = makeRadDesc(vg.compileStops({
+  { 0.00, "rgba(96, 118, 134, 0.28)" },
+  { 0.50, "rgba(74, 94, 108, 0.14)" },
+  { 1.00, "rgba(54, 70, 82, 0.00)" },
+}))
+
+local G_MIST_STEAM_CORE = makeRadDesc(vg.compileStops({
+  { 0.00, "rgba(224, 222, 216, 0.56)" },
+  { 0.46, "rgba(162, 172, 180, 0.28)" },
+  { 1.00, "rgba(104, 116, 128, 0.00)" },
+}))
+
+-- 14 slow, heavy radial/alpine mist banks (zero horizontal violence, distinct from Boss 2's haboob)
+local MIST_BANKS = {
+  { u = 0.12, v = 0.18, rx = 0.48, ry = 0.34, speed = 0.0014, phase = 0.06, layer = 1, alpha = 0.84 },
+  { u = 0.46, v = 0.14, rx = 0.54, ry = 0.36, speed = 0.0012, phase = 0.31, layer = 1, alpha = 0.88 },
+  { u = 0.82, v = 0.20, rx = 0.50, ry = 0.34, speed = 0.0015, phase = 0.58, layer = 1, alpha = 0.84 },
+  { u = 0.16, v = 0.52, rx = 0.52, ry = 0.36, speed = 0.0013, phase = 0.22, layer = 1, alpha = 0.86 },
+  { u = 0.52, v = 0.54, rx = 0.56, ry = 0.38, speed = 0.0010, phase = 0.47, layer = 1, alpha = 0.72 },
+  { u = 0.86, v = 0.56, rx = 0.54, ry = 0.36, speed = 0.0014, phase = 0.73, layer = 1, alpha = 0.86 },
+  { u = 0.24, v = 0.84, rx = 0.54, ry = 0.36, speed = 0.0012, phase = 0.89, layer = 1, alpha = 0.88 },
+  { u = 0.72, v = 0.86, rx = 0.56, ry = 0.38, speed = 0.0013, phase = 0.15, layer = 1, alpha = 0.88 },
+  { u = 0.10, v = 0.34, rx = 0.42, ry = 0.26, speed = 0.0024, phase = 0.18, layer = 2, alpha = 0.62 },
+  { u = 0.44, v = 0.30, rx = 0.44, ry = 0.24, speed = 0.0022, phase = 0.44, layer = 2, alpha = 0.58 },
+  { u = 0.78, v = 0.38, rx = 0.44, ry = 0.26, speed = 0.0026, phase = 0.69, layer = 2, alpha = 0.62 },
+  { u = 0.28, v = 0.70, rx = 0.48, ry = 0.28, speed = 0.0021, phase = 0.83, layer = 2, alpha = 0.64 },
+  { u = 0.62, v = 0.74, rx = 0.46, ry = 0.28, speed = 0.0023, phase = 0.35, layer = 2, alpha = 0.66 },
+  { u = 0.90, v = 0.16, rx = 0.40, ry = 0.24, speed = 0.0025, phase = 0.56, layer = 2, alpha = 0.60 },
+}
+
+-- 8 soft elongated radial fog wisps (zero capsule/wire strokes, pure feathered mountain mist)
+local MIST_STRATA = {
+  { u = 0.12, v = 0.16, rx = 0.36, ry = 0.08, speed = 0.0030, phase = 0.08, light = true  },
+  { u = 0.62, v = 0.24, rx = 0.42, ry = 0.09, speed = 0.0026, phase = 0.37, light = false },
+  { u = 0.30, v = 0.38, rx = 0.34, ry = 0.07, speed = 0.0034, phase = 0.64, light = true  },
+  { u = 0.78, v = 0.48, rx = 0.40, ry = 0.08, speed = 0.0028, phase = 0.89, light = false },
+  { u = 0.16, v = 0.64, rx = 0.38, ry = 0.09, speed = 0.0032, phase = 0.21, light = true  },
+  { u = 0.56, v = 0.74, rx = 0.44, ry = 0.10, speed = 0.0025, phase = 0.52, light = false },
+  { u = 0.26, v = 0.86, rx = 0.36, ry = 0.08, speed = 0.0033, phase = 0.76, light = true  },
+  { u = 0.84, v = 0.78, rx = 0.38, ry = 0.08, speed = 0.0029, phase = 0.43, light = true  },
+}
+
+-- 16 slow ascending mineral/frost motes drifting like cold mountain condensation
+local MIST_MOTES = {
+  { u = 0.08, v = 0.84, sz = 2.0, speed = 0.0034, phase = 0.05, sway = 14, bright = true  },
+  { u = 0.16, v = 0.32, sz = 2.6, speed = 0.0026, phase = 0.21, sway = 18, bright = false },
+  { u = 0.24, v = 0.68, sz = 1.8, speed = 0.0038, phase = 0.37, sway = 12, bright = true  },
+  { u = 0.32, v = 0.48, sz = 2.4, speed = 0.0028, phase = 0.52, sway = 16, bright = false },
+  { u = 0.40, v = 0.90, sz = 2.2, speed = 0.0032, phase = 0.68, sway = 15, bright = true  },
+  { u = 0.48, v = 0.22, sz = 2.5, speed = 0.0025, phase = 0.81, sway = 19, bright = false },
+  { u = 0.56, v = 0.74, sz = 1.9, speed = 0.0036, phase = 0.14, sway = 13, bright = true  },
+  { u = 0.64, v = 0.38, sz = 2.8, speed = 0.0024, phase = 0.29, sway = 17, bright = false },
+  { u = 0.72, v = 0.82, sz = 2.0, speed = 0.0033, phase = 0.44, sway = 14, bright = true  },
+  { u = 0.80, v = 0.56, sz = 2.3, speed = 0.0029, phase = 0.59, sway = 18, bright = false },
+  { u = 0.88, v = 0.92, sz = 2.1, speed = 0.0035, phase = 0.73, sway = 12, bright = true  },
+  { u = 0.94, v = 0.30, sz = 2.4, speed = 0.0027, phase = 0.88, sway = 16, bright = false },
+  { u = 0.20, v = 0.94, sz = 1.8, speed = 0.0037, phase = 0.11, sway = 15, bright = true  },
+  { u = 0.44, v = 0.60, sz = 2.5, speed = 0.0028, phase = 0.41, sway = 18, bright = false },
+  { u = 0.68, v = 0.16, sz = 1.9, speed = 0.0034, phase = 0.64, sway = 11, bright = true  },
+  { u = 0.76, v = 0.70, sz = 2.3, speed = 0.0030, phase = 0.84, sway = 14, bright = true  },
+}
+
+-- Screen-space Thermal Steam -> Alpine Mineral Mist (distinct from Boss 2's diagonal haboob & lightning)
+function M.drawScreenMist(world, player, cam, viewW, viewH, tFrame)
+  if not world then return end
+  local intensity, spread, coldBlend, postFade = 0, 0, 0, false
+  local boss = world.currentBoss
+  local anchorWx, anchorWy = 0, 56
+  if boss and not boss.dead and boss.bossId == 2 and boss.actionState == "DEATH_COLLAPSE" and boss.deathMist and boss.deathMist.active then
+    local dm = boss.deathMist
+    intensity = clamp01(dm.intensity or 0)
+    spread = clamp01(dm.spread or 0)
+    coldBlend = clamp01(dm.coldBlend or 0)
+    anchorWx = boss.deathAnchorX or boss.x or 0
+    anchorWy = (boss.deathAnchorY or boss.y or 0) + 56
+  elseif world.boss2PostDeathMist and (world.boss2PostDeathMist.timer or 0) > 0 then
+    local pm = world.boss2PostDeathMist
+    local u = clamp01((pm.timer or 0) / max(1, pm.maxTimer or 45))
+    intensity = 0.24 * u * u
+    spread = 1.0
+    coldBlend = 1.0
+    anchorWx = pm.x or 0
+    anchorWy = (pm.y or 0) + 56
+    postFade = true
+  else
+    return
+  end
+  if intensity <= 0.008 then return end
+
+  local vw = max(1, viewW or 1280)
+  local vh = max(1, viewH or 720)
+  local fc = tFrame or 0
+  local detail = not graphicsQuality.isPerformance()
+  local minDim = min(vw, vh)
+  local maxDim = max(vw, vh)
+  local warmW = 1.0 - coldBlend
+
+  -- Hero clarity eye & fissure origin in screen space
+  local heroSx, heroSy = vw * 0.5, vh * 0.5
+  local bossSx, bossSy = vw * 0.5, vh * 0.5
+  if cam and cam.zoom and cam.zoom > 0 then
+    if player then
+      heroSx = (player.x - (cam.x or 0)) * cam.zoom
+      heroSy = (player.y - (cam.y or 0)) * cam.zoom
+    end
+    bossSx = (anchorWx - (cam.x or 0)) * cam.zoom
+    bossSy = (anchorWy - (cam.y or 0)) * cam.zoom
+  end
+  if heroSx < vw * 0.18 then heroSx = vw * 0.18 elseif heroSx > vw * 0.82 then heroSx = vw * 0.82 end
+  if heroSy < vh * 0.20 then heroSy = vh * 0.20 elseif heroSy > vh * 0.80 then heroSy = vh * 0.80 end
+
+  vg.push()
+  vg.setIdentity()
+  vg.setAlpha(1.0)
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+
+  -- Layer 1: Radial mist veil with soft clarity eye centered on hero (masks crossfade cleanly)
+  if not postFade then
+    local spreadEnv = smoothstep(clamp01((spread - 0.12) / 0.56))
+    local hazeA = min(0.99, intensity * (0.28 + 0.72 * spreadEnv))
+    local r0 = minDim * 0.065
+    local r1 = maxDim * 0.72
+    if warmW > 0.01 then
+      vg.push()
+      vg.mulAlpha(hazeA * warmW)
+      vg.setFillGradient(setRad(G_MIST_HAZE_WARM, heroSx, heroSy, r0, heroSx, heroSy, r1))
+      vg.fillRect(0, 0, vw, vh)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+    if coldBlend > 0.01 then
+      vg.push()
+      vg.mulAlpha(hazeA * coldBlend)
+      vg.setFillGradient(setRad(G_MIST_HAZE_COLD, heroSx, heroSy, r0, heroSx, heroSy, r1))
+      vg.fillRect(0, 0, vw, vh)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+
+    -- Soft thermal steam bloom swelling directly out of the sealed fissure mouth
+    local coreA = intensity * (0.48 + 0.36 * warmW)
+    if coreA > 0.02 then
+      local coreR = maxDim * (0.24 + 0.34 * spread)
+      vg.push()
+      vg.mulAlpha(coreA)
+      vg.setFillGradient(setRad(G_MIST_STEAM_CORE, bossSx, bossSy, coreR * 0.05, bossSx, bossSy, coreR))
+      vg.fillEllipse(bossSx, bossSy, coreR, coreR * 0.62, 0, detail and 24 or 16)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+  end
+
+  -- Layer 2: Slow, heavy radial-blooming alpine mist banks (elliptical radial gradients, zero hard seams)
+  local bankCount = detail and #MIST_BANKS or 10
+  local bankSegs = detail and 26 or 18
+  local spScale = postFade and 1.0 or smoothstep(clamp01(spread / 0.68))
+  local bankScale = postFade and (intensity * 1.10) or (intensity * (0.34 + 0.66 * spScale))
+  for i = 1, bankCount do
+    local bk = MIST_BANKS[i]
+    local wrapU = ((bk.u + fc * bk.speed + bk.phase) % 1.36) - 0.18
+    local targetX = wrapU * vw
+    local targetY = bk.v * vh + sin(fc * 0.018 + i * 1.7) * (vh * 0.024)
+    local cx = postFade and targetX or lerp(bossSx, targetX, 0.35 + 0.65 * spScale)
+    local cy = postFade and targetY or lerp(bossSy, targetY, 0.35 + 0.65 * spScale)
+    local rx = max(10, bk.rx * maxDim * (0.72 + 0.36 * spScale))
+    local ry = max(10, bk.ry * minDim * (0.78 + 0.30 * spScale))
+    local cA = bk.alpha * bankScale
+    if not detail then cA = min(0.98, cA * 1.16) end
+    if cA > 0.015 then
+      local squashY = ry / rx
+      vg.push()
+      vg.translate(cx, cy)
+      vg.scale(1.0, squashY)
+      if bk.layer == 1 then
+        vg.push()
+        vg.mulAlpha(cA)
+        vg.setFillGradient(setRad(G_MIST_BANK_DEEP, 0, 0, rx * 0.06, 0, 0, rx))
+        vg.fillCircle(0, 0, rx, bankSegs)
+        vg.setFillGradient(nil)
+        vg.pop()
+      end
+      if bk.layer == 2 or coldBlend > 0.25 then
+        local litA = (bk.layer == 2) and (cA * 0.90) or (cA * 0.42 * coldBlend)
+        vg.push()
+        vg.mulAlpha(litA)
+        vg.setFillGradient(setRad(G_MIST_BANK_LIGHT, 0, 0, rx * 0.05, 0, 0, rx))
+        vg.fillCircle(0, 0, rx, bankSegs)
+        vg.setFillGradient(nil)
+        vg.pop()
+      end
+      vg.pop()
+    end
+  end
+
+  -- Layer 3: Soft feathered elongated fog wisps (radial gradient ellipses, zero hard capsule edges)
+  local strataStep = detail and 1 or 2
+  local strataScale = min(1.0, intensity * (postFade and 1.15 or 0.90))
+  local wispSegs = detail and 22 or 14
+  for i = 1, #MIST_STRATA, strataStep do
+    local st = MIST_STRATA[i]
+    local prog = (st.u + fc * st.speed + st.phase) % 1
+    local cx = (prog * 1.44 - 0.22) * vw
+    local cy = st.v * vh + sin(fc * 0.016 + i) * 14
+    local rx = max(24, st.rx * maxDim)
+    local ry = max(10, st.ry * minDim)
+    local wA = strataScale * (st.light and 0.72 or 0.68)
+    if wA > 0.02 then
+      vg.push()
+      vg.translate(cx, cy)
+      vg.scale(1.0, ry / rx)
+      vg.mulAlpha(wA)
+      vg.setFillGradient(setRad(st.light and G_MIST_WISP_LIGHT or G_MIST_WISP_COOL, 0, 0, rx * 0.04, 0, 0, rx))
+      vg.fillCircle(0, 0, rx, wispSegs)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+  end
+
+  -- Layer 4: Slow ascending mineral/frost condensation motes
+  local moteStep = detail and 1 or 2
+  local moteEnv = postFade and clamp01(intensity / 0.22) or min(1.0, intensity * 1.15)
+  for i = 1, #MIST_MOTES, moteStep do
+    local mt = MIST_MOTES[i]
+    local prog = (mt.phase + fc * mt.speed) % 1
+    local px = mt.u * vw + sin(prog * TAU + i) * mt.sway
+    local py = (1.08 - prog * 1.16) * vh
+    local pulse = 0.70 + 0.30 * sin(fc * 0.08 + i * 1.9)
+    local a = moteEnv * pulse * (mt.bright and 0.66 or 0.42)
+    if a > 0.02 then
+      if mt.bright then
+        vg.setFillColor(0.90, 0.95, 0.98, a)
+        vg.fillCircle(px, py, mt.sz, 6)
+      else
+        vg.setFillColor(0.68, 0.78, 0.84, a)
+        vg.fillCircle(px, py, mt.sz * 1.15, 6)
+      end
+    end
+  end
+
+  vg.setFillGradient(nil)
+  vg.pop()
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
 -- Legacy compatibility proxy (renders clean sealed stone scar with decaying mist veil)
 local SCAR_PROXY = { x = 0, y = 0, facing = 1, timer = 1, maxTimer = 1 }
 function M.drawRelicRemains(rem, fc)
@@ -1374,7 +1651,13 @@ function M.runZeroGcTest()
       { relX = 104, relY = 44 },
     },
   }
+  local dummyWorld = { currentBoss = dummyBoss, boss2PostDeathMist = nil }
+  local dummyPlayer = { x = 128, y = 128 }
+  local dummyCam = { x = 0, y = 0, zoom = 1.0 }
   local dummyPostMist = { x = 128, y = 128, facing = -1, timer = 24, maxTimer = 45, coldBlend = 1.0, seed = 2026 }
+  local dummyPostWorld = { currentBoss = nil, boss2PostDeathMist = dummyPostMist }
+  local dummyMistState = { active = true, intensity = 0, spread = 0, coldBlend = 0, seed = 2026 }
+  dummyBoss.deathMist = dummyMistState
   local scratchCanvas = love.graphics.newCanvas(256, 256)
   local canvasSpec = { scratchCanvas, stencil = true }
   local prevCanvas = love.graphics.getCanvas()
@@ -1382,19 +1665,27 @@ function M.runZeroGcTest()
   local prevVis = graphicsQuality.getVisualQuality()
   local function step(i)
     local p = ((i - 1) % 450) / 450
+    local ef = p * 450
     dummyBoss.deathProgress = p
     dummyBoss.deathTimer = 450 * (1 - p)
+    dummyMistState.intensity = (ef < 180) and (ef / 900) or ((ef < 356) and 0.85 or ((ef <= 404) and 1.0 or max(0, (450 - ef) / 46)))
+    dummyMistState.spread = min(1.0, max(0, (ef - 79) / 277))
+    dummyMistState.coldBlend = min(1.0, max(0, (ef - 79) / 325))
     love.graphics.setCanvas(canvasSpec)
     love.graphics.clear(0, 0, 0, 0)
     vg.setIdentity()
     vg.setAlpha(0.8)
     vg.translate(128, 128)
     M.draw(dummyBoss, i, dummyWorld)
+    if ef >= 100 then
+      M.drawScreenMist(dummyWorld, dummyPlayer, dummyCam, 256, 256, i)
+    end
     if i >= 405 then
       vg.setIdentity()
       vg.setAlpha(0.8)
       dummyPostMist.timer = max(1, 450 - i)
       M.drawPostDeathSealedScar(dummyPostMist, i)
+      M.drawScreenMist(dummyPostWorld, dummyPlayer, dummyCam, 256, 256, i)
     end
     if prevSpec then love.graphics.setCanvas(prevSpec) else love.graphics.setCanvas() end
   end

@@ -199,6 +199,12 @@ function M.render(world, _player, cam, frameCount, postfx)
     local glowBoost = max(ds.lightningFrac or 0, (ds.ashBlend or 0) * 0.6)
     rayScale = rayScale * (1.0 - 0.70 * stInt)
     bloomScale = bloomScale * (1.0 + 0.16 * glowBoost)
+  elseif b5 and not b5.dead and b5.bossId == 2 and b5.actionState == "DEATH_COLLAPSE" and b5.deathMist and b5.deathMist.active then
+    local dm = b5.deathMist
+    local mInt = max(0, min(1, dm.intensity or 0))
+    local cold = max(0, min(1, dm.coldBlend or 0))
+    rayScale = rayScale * (1.0 - 0.72 * mInt)
+    bloomScale = bloomScale * (1.0 + 0.10 * mInt * (1.0 - 0.35 * cold))
   end
 
   local bw, bh

@@ -39,7 +39,7 @@ M.DEATH_DURATION = 450
 M.DEATH_ACT1_END = 79
 M.DEATH_ACT2_END = 180
 M.DEATH_ACT3_END = 281
-M.DEATH_ARENA_SWAP_FRAME = 382
+M.DEATH_ARENA_SWAP_FRAME = 372
 M.DEATH_SKIP_MIN_FRAMES = 75
 M.DEATH_SKIP_FADE_FRAMES = 18
 M.DEATH_AUDIO = {
@@ -52,6 +52,7 @@ M.DEATH_AUDIO = {
   thud2 = { pitch = 0.68 },
   slam = { pitch = 0.74 },
   bell = { pitch = 0.82 },
+  mistPeak = { pitch = 0.58 },
   shut = { pitch = 0.62 },
 }
 
@@ -2082,9 +2083,9 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
     e.deathAct = 2
     local b2 = clamp01((elapsed - act1End) / max(1, act2End - act1End))
     local sb2 = b2 * b2 * (3 - 2 * b2)
-    dm.intensity = 0.20 * sb2
-    dm.spread = 0.22 * sb2
-    dm.coldBlend = 0.18 * sb2
+    dm.intensity = 0.12 * sb2
+    dm.spread = 0.18 * sb2
+    dm.coldBlend = 0.14 * sb2
     if elapsed >= 92 and not e.deathBeatHandsDrop then
       e.deathBeatHandsDrop = true
       if hasAudio then audioMod.play("tombstone_slam", 0.78, M.DEATH_AUDIO.thud1) end
@@ -2126,9 +2127,9 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
     e.deathAct = 3
     local b3 = clamp01((elapsed - act2End) / max(1, act3End - act2End))
     local sb3 = b3 * b3 * (3 - 2 * b3)
-    dm.intensity = 0.20 + 0.32 * sb3
-    dm.spread = 0.22 + 0.33 * sb3
-    dm.coldBlend = 0.18 + 0.30 * sb3
+    dm.intensity = 0.12 + 0.14 * sb3
+    dm.spread = 0.18 + 0.20 * sb3
+    dm.coldBlend = 0.14 + 0.24 * sb3
     if elapsed >= 198 and not e.deathBeatReliquarySlam then
       e.deathBeatReliquarySlam = true
       e.deathHitstop = 3
@@ -2163,19 +2164,25 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
   else
     -- Ato 4 (281..450f): Submersão completa no solo, cerração mineral, swap escondido MONOLITH -> HIGHLANDS e reveal
     e.deathAct = 4
-    if elapsed < 360 then
-      local u = clamp01((elapsed - act3End) / max(1, 360 - act3End))
+    if elapsed < 322 then
+      local u = clamp01((elapsed - act3End) / max(1, 322 - act3End))
       local su = u * u * (3 - 2 * u)
-      dm.intensity = 0.52 + 0.48 * su
-      dm.spread = 0.55 + 0.45 * su
-      dm.coldBlend = 0.48 + 0.42 * su
-    elseif elapsed <= 402 then
-      local u = clamp01((elapsed - 360) / 42)
+      dm.intensity = 0.26 + 0.18 * su
+      dm.spread = 0.38 + 0.24 * su
+      dm.coldBlend = 0.38 + 0.26 * su
+    elseif elapsed < 356 then
+      local u = clamp01((elapsed - 322) / 34)
+      local su = u * u * (3 - 2 * u)
+      dm.intensity = 0.44 + 0.56 * su
+      dm.spread = 0.62 + 0.38 * su
+      dm.coldBlend = 0.64 + 0.28 * su
+    elseif elapsed <= 404 then
+      local u = clamp01((elapsed - 356) / 48)
       dm.intensity = 1.0
       dm.spread = 1.0
-      dm.coldBlend = 0.90 + 0.10 * u
+      dm.coldBlend = 0.92 + 0.08 * u
     else
-      local u = clamp01((elapsed - 402) / max(1, maxT - 402))
+      local u = clamp01((elapsed - 404) / max(1, maxT - 404))
       local su = u * u * (3 - 2 * u)
       dm.intensity = 1.0 - su
       dm.spread = 1.0
@@ -2189,12 +2196,17 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
         combat.addHitParticles(world, ex, ey + 50, "#b0bcc8", 12)
       end
     end
+    if elapsed >= 358 and not e.deathBeatMistPeak then
+      e.deathBeatMistPeak = true
+      if hasAudio then audioMod.play("freeze", 0.36, M.DEATH_AUDIO.mistPeak) end
+      emitIntroLightFlash(ex, ey + 56, 260, 0.72, 0.84, 0.94, 0.42, 22)
+    end
     if elapsed >= M.DEATH_ARENA_SWAP_FRAME and not e.deathArenaSwapped then
       M.performDeathArenaSwap(world, player, e, cam, false)
     end
     if elapsed >= 384 and not e.deathBeatFinalShut then
       e.deathBeatFinalShut = true
-      if hasAudio then audioMod.play("altar_stone_thud", 0.80, M.DEATH_AUDIO.shut) end
+      if hasAudio then audioMod.play("altar_stone_thud", 0.84, M.DEATH_AUDIO.shut) end
       if cam and cam.triggerShake then cam.triggerShake(6.5) end
       if hasParticles then
         combat.addHitParticles(world, ex, ey + 56, "#ced8e2", 10)
@@ -2263,6 +2275,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.deathBeatReliquarySlam = false
     e.deathBeatLastPulse = false
     e.deathBeatSeal = false
+    e.deathBeatMistPeak = false
     e.deathBeatFinalShut = false
     e.isTargetable = false
     e.isVulnerable = false
@@ -3933,11 +3946,15 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   assert(hasZeroDmgSw == true, "Boss 2 Act 3 slam must emit decorative zero-damage shockwave")
   for _ = 1, 95 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
   assert(db.deathAct == 4 and db.deathBeatSeal == true and db.dead == false, "Boss 2 Act 4 must trigger mineral seal")
-  assert(db.deathMist ~= nil and db.deathMist.active == true and (db.deathMist.intensity or 0) > 0.50,
+  assert(db.deathMist ~= nil and db.deathMist.active == true and (db.deathMist.intensity or 0) > 0.25,
     "Boss 2 Act 4 must ramp deathMist intensity")
   groundCracks.addGroundCrater(40, 20, 0, 72, 2, false, 0)
-  for _ = 1, 160 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  for _ = 1, 72 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
+  assert(db.deathBeatMistPeak == true and (db.deathMist.intensity or 0) >= 0.99,
+    "Boss 2 mist must hit peak density before arena swap")
+  for _ = 1, 88 do enemyLifecycle.updateAll(dw, worldMod, dp, 1.0, combat, mockAudio, cam) end
   assert(db.deathBeatFinalShut == true, "Boss 2 Act 4 must trigger final fissure shut beat")
+  assert((sfxCounts["freeze"] or 0) >= 1, "Boss 2 mist peak must play thermal-frost cue")
   assert(db.deathArenaSwapped == true and dw.arenaTheme == "HIGHLANDS" and environment.getTheme() == "HIGHLANDS",
     "Boss 2 Act 4 must swap MONOLITH -> HIGHLANDS under mineral mist")
   assert(#(groundCracks.groundCraters or {}) == 0, "Boss 2 arena swap must clear basalt ground craters")

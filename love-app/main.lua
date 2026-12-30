@@ -12344,6 +12344,9 @@ function love.draw()
     if world and ((world.currentBoss and not world.currentBoss.dead and world.currentBoss.bossId == 5 and world.currentBoss.actionState == "DEATH_COLLAPSE") or world.boss5PostDeathStorm ~= nil) then
       require("src.render.bosses.apophisDeath").drawScreenStorm(world, playerMod.player, cam, w, h, tFrame)
     end
+    if world and ((world.currentBoss and not world.currentBoss.dead and world.currentBoss.bossId == 2 and world.currentBoss.actionState == "DEATH_COLLAPSE") or world.boss2PostDeathMist ~= nil) then
+      require("src.render.bosses.abyssalMonolithDeath").drawScreenMist(world, playerMod.player, cam, w, h, tFrame)
+    end
     postfx.drawVignette(w, h, 1.0)
     if world and world.currentBoss and not world.currentBoss.dead and world.currentBoss.bossId == 1 and world.currentBoss.actionState == "SPAWN_INTRO" then
       vampireLordIntro.drawEclipseOverlay(world.currentBoss, cam, w, h)

@@ -613,15 +613,41 @@ local function applyBoss2DeathQaState(b, cfg, p)
   b.x = p.x + 195; b.y = p.y - 16; b.facing = -1
   b.hp = 0
   b.actionState = "DEATH_COLLAPSE"
-  b.deathMaxTimer = 420
-  b.deathTimer = 420 * (1 - cfg.progress)
+  b.deathMaxTimer = 450
+  b.deathTimer = 450 * (1 - cfg.progress)
   b.deathProgress = cfg.progress
   b.defeatProgress = cfg.progress
   b.deathStartPhase = cfg.startPhase or 3
   b.deathSeed = 2026
   b.deathPoolsLaid = true
   b.deathSkipping = false
-  local ef = cfg.progress * 420
+  local ef = cfg.progress * 450
+  local dm = b.deathMist or { active = true, intensity = 0, spread = 0, coldBlend = 0, seed = 2026 }
+  dm.active = true
+  if ef <= 79 then
+    dm.intensity = 0; dm.spread = 0; dm.coldBlend = 0
+  elseif ef <= 180 then
+    local u = (ef - 79) / 101; u = u * u * (3 - 2 * u)
+    dm.intensity = 0.12 * u; dm.spread = 0.18 * u; dm.coldBlend = 0.14 * u
+  elseif ef <= 281 then
+    local u = (ef - 180) / 101; u = u * u * (3 - 2 * u)
+    dm.intensity = 0.12 + 0.14 * u; dm.spread = 0.18 + 0.20 * u; dm.coldBlend = 0.14 + 0.24 * u
+  elseif ef < 322 then
+    local u = (ef - 281) / 41; u = u * u * (3 - 2 * u)
+    dm.intensity = 0.26 + 0.18 * u; dm.spread = 0.38 + 0.24 * u; dm.coldBlend = 0.38 + 0.26 * u
+  elseif ef < 356 then
+    local u = (ef - 322) / 34; u = u * u * (3 - 2 * u)
+    dm.intensity = 0.44 + 0.56 * u; dm.spread = 0.62 + 0.38 * u; dm.coldBlend = 0.64 + 0.28 * u
+  elseif ef <= 404 then
+    local u = (ef - 356) / 48
+    dm.intensity = 1.0; dm.spread = 1.0; dm.coldBlend = 0.92 + 0.08 * u
+  else
+    local u = math.max(0, math.min(1, (ef - 404) / 46)); u = u * u * (3 - 2 * u)
+    dm.intensity = 1.0 - u; dm.spread = 1.0; dm.coldBlend = 1.0
+  end
+  b.deathMist = dm
+  b.deathAnchorX = b.x
+  b.deathAnchorY = b.y
   b.deathBeatChainSnap = (ef >= 22)
   b.deathBeatEyeCrack = (ef >= 52)
   b.deathBeatHandsDrop = (ef >= 92)
@@ -631,6 +657,7 @@ local function applyBoss2DeathQaState(b, cfg, p)
   b.deathBeatReliquarySlam = (ef >= 198)
   b.deathBeatLastPulse = (ef >= 238)
   b.deathBeatSeal = (ef >= 286)
+  b.deathBeatMistPeak = (ef >= 358)
   b.deathBeatFinalShut = (ef >= 384)
   b.isTargetable = false
   b.isVulnerable = false
