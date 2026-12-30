@@ -57,6 +57,8 @@ qa.PARITY_SCENARIOS = {
 local EXTRA_QA_SCENARIOS = {
   "v1_modal_gameover_zombie",
   "v1_modal_gameover_apophis",
+  "v1_hero_death_disperse",
+  "v1_hero_death_skeleton",
   "v1_dropped_chests_all_tiers",
   "v1_modal_chest_miniboss",
   "v1_modal_chest_altar",
@@ -2553,7 +2555,39 @@ function qa.setupParityScene(scene, deps)
     end
     world.grid:rebuild(world.enemies)
     deathAnimation.start(world, p, cam, nil)
-    for _ = 1, 84 do
+    for _ = 1, 88 do
+      deathAnimation.update(world, p, cam, 1.0, nil)
+    end
+    return true
+
+  elseif scene == "v1_hero_death_disperse" then
+    deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 8
+    for i = 1, 18 do
+      local a = (i / 18) * TAU
+      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "BAT" or "ZOMBIE", cos(a) * 145, sin(a) * 145)
+    end
+    world.grid:rebuild(world.enemies)
+    deathAnimation.start(world, p, cam, nil)
+    for _ = 1, 240 do
+      deathAnimation.update(world, p, cam, 1.0, nil)
+    end
+    return true
+
+  elseif scene == "v1_hero_death_skeleton" then
+    deps.startNewMatch("KNIGHT", { theme = "VAMPIRE", sandboxMode = false, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 8
+    for i = 1, 14 do
+      local a = (i / 14) * TAU
+      spawner.spawnEnemy(world, worldMod, i % 3 == 0 and "BAT" or "ZOMBIE", cos(a) * 145, sin(a) * 145)
+    end
+    world.grid:rebuild(world.enemies)
+    deathAnimation.start(world, p, cam, nil)
+    for _ = 1, 270 do
       deathAnimation.update(world, p, cam, 1.0, nil)
     end
     return true

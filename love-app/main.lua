@@ -2115,11 +2115,11 @@ local function runUnitAssertions()
     and (#(prHaste.effects or {}) > 0) and hasPenaltyTag
     and (playerMod.player.damage == pRealDmg) and (playerMod.player.maxHp == pRealHp)
 
-  -- 15. Phase 5 Unit Check: 3-Phase Death Sequence & Graphics Quality Toggles
+  -- 15. Phase 5 Unit Check: 4-Act Death Sequence & Graphics Quality Toggles
   local dqW = worldMod.new({ arenaTheme = "CEMETERY", sandboxMode = false })
   playerMod.reset("KNIGHT")
   deathAnimation.start(dqW, playerMod.player, cam, nil)
-  for _ = 1, 175 do
+  for _ = 1, 370 do
     if not deathAnimation.isActive(dqW) then break end
     deathAnimation.update(dqW, playerMod.player, cam, 1.0, nil)
   end
@@ -2662,7 +2662,7 @@ local function runUnitAssertions()
   vg.reset()
   if not v8UltsOk then print("[UNIT V8 ERR]", tostring(v8Err)) end
 
-  -- 23. Phase V9 Unit Check: Death Choreography, Spotlight, Nova Sparks, Fades & GameOver Persistence
+  -- 23. Phase V9 Unit Check: 4-Act Death Choreography, Swarm, Dispersal, Hero Skeletons & GameOver Persistence
   local v9DeathOk, v9Err = pcall(function()
     local dW = worldMod.new({ arenaTheme = "VAMPIRE", sandboxMode = false })
     playerMod.reset("BARBARIAN")
@@ -2675,39 +2675,77 @@ local function runUnitAssertions()
     deathAnimation.start(dW, dP, cam, nil)
     assert(deathAnimation.isActive(dW) == true, "deathAnimation.start activates sequence")
     assert(cam.cinematic.isCinematic == true, "start activates cam.cinematic.isCinematic")
+    assert(#dW.deathSeq.swarmEntries >= 10, "at least 10 swarm mobs drafted/summoned")
     assert(dW.deathSeq.droppedWeapon ~= nil, "droppedWeapon initialized")
-    assert(dW.deathSeq.droppedWeapon.x == dP.x - 8 and dW.deathSeq.droppedWeapon.y == dP.y + 6, "droppedWeapon offset matches JS")
-    assert(math.abs(dW.deathSeq.droppedWeapon.angle - (-0.72)) < 1e-4, "droppedWeapon angle matches JS")
     assert(deathAnimation.skip(dW, cam) == false, "skip blocked at t <= 15")
-    assert(dW.deathSeq.targetZoom > dW.deathSeq.startZoom * 2.3, "death zoom must match HTML5 2.38x")
+    assert(dW.deathSeq.targetZoom > dW.deathSeq.startZoom * 2.2, "death zoom >= 2.2x")
     assert(love.filesystem.getInfo("assets/images/death_skull.png") ~= nil, "Missing baked death_skull.png asset")
+
+    local function avgSwarmDist(seq, px, py)
+      local list = seq.swarmEntries or {}
+      if #list == 0 then return 0 end
+      local sum = 0
+      for i = 1, #list do
+        local e = list[i].enemy
+        local dx, dy = (e.x or 0) - px, (e.y or 0) - py
+        sum = sum + math.sqrt(dx * dx + dy * dy)
+      end
+      return sum / #list
+    end
 
     for _ = 1, 45 do
       deathAnimation.update(dW, dP, cam, 1.0, nil)
     end
     assert(deathAnimation.getProjectileFadeAlpha(dW) == 0, "projectileFadeAlpha reaches 0 by t=45")
     assert(#dW.bullets == 0, "combat bullets cleared at t=45")
-    local midMobAlpha = deathAnimation.getMobFadeAlpha(dW)
-    assert(midMobAlpha > 0 and midMobAlpha < 1.0, "non-boss mobFadeAlpha fades between 0 and 1")
+    assert(dW.deathSeq.hasTriggeredImpact == true and dW.deathSeq.bloodSpread > 0, "impact & blood pool triggered")
 
-    for _ = 1, 39 do
+    -- t = 80 (early SWARM: corpse still present, mobs clustered)
+    for _ = 1, 35 do
       deathAnimation.update(dW, dP, cam, 1.0, nil)
     end
-    -- t = 84 (EVAPORATE)
+    assert(dW.deathSeq.phase == "SWARM", "phase is SWARM at t=80")
+    assert(deathAnimation.getMobFadeAlpha(dW) == 1.0, "mobFadeAlpha is 1.0 during SWARM")
+    assert(deathAnimation.isSkeletonVisible(dW) == false, "skeleton hidden under corpse before t=165")
+    assert(avgSwarmDist(dW.deathSeq, dP.x, dP.y) < 46, "swarm mobs tightly clustered on corpse")
+
+    -- t = 185 (late SWARM: covert swap to skeleton completed under pack occlusion!)
+    for _ = 1, 105 do
+      deathAnimation.update(dW, dP, cam, 1.0, nil)
+    end
+    assert(dW.deathSeq.phase == "SWARM", "phase is still SWARM at t=185")
+    assert(deathAnimation.isSkeletonVisible(dW) == true, "skeleton swapped cleanly under full pack occlusion by t=185")
+    local swarmDistLate = avgSwarmDist(dW.deathSeq, dP.x, dP.y)
+    assert(swarmDistLate < 42, "swarm mobs still covering skeleton at t=185")
+
+    -- t = 258 (DISPERSE: mobs scattering radially outward, soul wisps spawned)
+    for _ = 1, 73 do
+      deathAnimation.update(dW, dP, cam, 1.0, nil)
+    end
+    assert(dW.deathSeq.phase == "DISPERSE", "phase is DISPERSE at t=258")
+    local dispDist = avgSwarmDist(dW.deathSeq, dP.x, dP.y)
+    assert(dispDist > swarmDistLate + 20, "mobs actively dispersing outward during DISPERSE")
     local soulSample = nil
     for _, pt in ipairs(dW.deathSeq.particles) do
       if pt.kind == "soul" then soulSample = pt; break end
     end
-    assert(soulSample ~= nil and dW.deathSeq.evaporateProgress > 0, "soul particles spawned in EVAPORATE")
-    local vyBefore = soulSample.vy
-    deathAnimation.update(dW, dP, cam, 1.0, nil)
-    assert(soulSample.vy < vyBefore, "soul particles accelerate upward (vy -= 0.02 * dt60)")
+    assert(soulSample ~= nil, "soul wisps spawned during death sequence")
 
+    -- t = 310 (REVEAL: unobstructed skeleton, non-boss mobs cleared)
     for _ = 1, 52 do
       deathAnimation.update(dW, dP, cam, 1.0, nil)
     end
-    -- t = 137 (TRANSITION)
-    assert(dW.deathSeq.hasTriggeredNova == true and dW.deathSeq.transitionFlash > 0, "nova flash triggers at t>=135")
+    assert(dW.deathSeq.phase == "REVEAL", "phase is REVEAL at t=310")
+    assert(#dW.enemies == 0, "non-boss mobs cleared by REVEAL")
+    assert(deathAnimation.isSkeletonVisible(dW) == true, "skeleton visible during REVEAL")
+    assert(deathAnimation.getMobFadeAlpha(dW) == 0, "mobFadeAlpha 0 in REVEAL")
+
+    -- t = 335 (TRANSITION: grave bell nova & dual shockwaves)
+    for _ = 1, 25 do
+      deathAnimation.update(dW, dP, cam, 1.0, nil)
+    end
+    assert(dW.deathSeq.phase == "TRANSITION", "phase is TRANSITION at t=335")
+    assert(dW.deathSeq.hasTriggeredNova == true and dW.deathSeq.transitionFlash > 0, "nova flash triggers at t>=330")
     local novaSparks = 0
     for _, pt in ipairs(dW.deathSeq.particles) do
       if pt.kind == "nova_spark" and math.abs((pt.drag or 0) - 0.93) < 1e-4 then novaSparks = novaSparks + 1 end
@@ -2715,18 +2753,21 @@ local function runUnitAssertions()
     assert(novaSparks >= 28, "28 nova_spark particles with drag 0.93 spawned")
     assert(#dW.deathSeq.shockwaves >= 2, "dual nova shockwaves spawned")
 
-    for _ = 1, 35 do
+    -- Completion -> Game Over persistence
+    for _ = 1, 30 do
       if not deathAnimation.isActive(dW) then break end
       deathAnimation.update(dW, dP, cam, 1.0, nil)
     end
     assert(dW.isGameOver == true and deathAnimation.isActive(dW) == false, "completes into Game Over")
     assert(cam.zoom > cam.baseZoom and cam.cinematic.letterboxProgress > 0.8, "camera zoom & letterbox persist behind Game Over")
     assert(dW.deathSeq.droppedWeapon ~= nil, "droppedWeapon persists behind Game Over")
+    assert(deathAnimation.isSkeletonVisible(dW) == true, "skeleton persists behind Game Over")
     assert(deathAnimation.getMobFadeAlpha(dW) == 0 and deathAnimation.getProjectileFadeAlpha(dW) == 0, "Game Over hides mobs & projectiles")
 
-    -- Boss battle preserves mobFadeAlpha == 1.0 & test skip at t > 15
+    -- Boss battle preserves boss & skips scavengers cleanly
     local bossDW = worldMod.new({ arenaTheme = "ABYSS", sandboxMode = false })
     bossDW.bossMode = true
+    bossDW.enemies = { { x = 0, y = 0, hp = 5000, maxHp = 5000, radius = 40, isBoss = true, bossId = 4 } }
     playerMod.reset("ROGUE")
     deathAnimation.start(bossDW, playerMod.player, cam, nil)
     for _ = 1, 20 do
@@ -2734,9 +2775,19 @@ local function runUnitAssertions()
     end
     assert(deathAnimation.getMobFadeAlpha(bossDW) == 1.0, "boss battle preserves mobFadeAlpha = 1.0")
     assert(deathAnimation.skip(bossDW, cam) == true and bossDW.isGameOver == true, "skip allowed when t > 15")
-    assert(deathAnimation.getMobFadeAlpha(bossDW) == 1.0, "boss visible behind Game Over in boss battle")
+    assert(#bossDW.enemies == 1 and bossDW.enemies[1].isBoss == true, "skip preserves boss and strips scavengers")
+    assert(deathAnimation.isSkeletonVisible(bossDW) == true, "skip reveals skeleton immediately")
 
-  deathAnimation.reset(dW, cam)
+    -- Smoke render all 5 hero skeletons + high-detail fallen weapons
+    local skelMod = require("src.render.playerSkeleton")
+    for _, hk in ipairs({ "KNIGHT", "BARBARIAN", "MAGE", "ALCHEMIST", "ROGUE" }) do
+      skelMod.drawBloodPool(0, 0, 1, 1.0, 0.5, 1.0)
+      skelMod.drawSkeleton(hk, 0, 0, 1, { alpha = 1.0, emberGlow = 0.7, tFrame = 12 })
+      deathAnimation.drawFallenWeaponPreview(hk, 24, 10, 0.92, 1.0, 1.0, false, 12)
+      deathAnimation.drawFallenWeaponPreview(hk, 24, 10, 0.92, 1.0, 1.0, true, 12)
+    end
+
+    deathAnimation.reset(dW, cam)
     deathAnimation.reset(bossDW, cam)
   end)
   vg.reset()
@@ -8195,6 +8246,8 @@ function love.update(dt)
     and qaScene ~= "v1_modal_gameover_apophis"
     and qaScene ~= "v1_modal_victory"
     and qaScene ~= "v1_hero_death_cinematic"
+    and qaScene ~= "v1_hero_death_disperse"
+    and qaScene ~= "v1_hero_death_skeleton"
     and qaScene ~= "v1_dev_console_qa"
     and qaScene ~= "v1_dev_console_levels_qa"
     and qaScene ~= "v1_dev_console_cheats_qa"
@@ -8269,7 +8322,16 @@ local interleavePlayerCtx = { p = nil, heroKey = nil, bullets = nil, isDying = f
 local function drawInterleavedPlayer()
   local c = interleavePlayerCtx
   vg.reset()
-  playerRenderer.drawPlayerCharacter(c.p, c.heroKey, tFrame, c.bullets, cam.matchIntro.active, c.isDying or c.isGameOver, c.isGameOver, c.fallP, c.evapP, c.cinemaStasis)
+  if c.isDying or c.isGameOver then
+    deathAnimation.drawFallenWeapon(world, tFrame)
+    if deathAnimation.isSkeletonVisible(world) then
+      deathAnimation.drawSkeleton(world, c.p, c.heroKey, tFrame)
+    else
+      playerRenderer.drawPlayerCharacter(c.p, c.heroKey, tFrame, c.bullets, cam.matchIntro.active, true, c.isGameOver, c.fallP, c.evapP, c.cinemaStasis)
+    end
+  else
+    playerRenderer.drawPlayerCharacter(c.p, c.heroKey, tFrame, c.bullets, cam.matchIntro.active, false, false, c.fallP, c.evapP, c.cinemaStasis)
+  end
   vg.reset()
 end
 local interleaveOptsScratch = { theme = nil, drawPlayerFn = drawInterleavedPlayer, playerOnly = false }
@@ -8337,10 +8399,14 @@ local function drawWorldScene()
   local didInterleave = false
   local boss5Active = false
   if world then
+    local isDeadOrDying = isDying or (world.isGameOver == true)
+    if isDeadOrDying then
+      deathAnimation.drawGround(world, p)
+    end
     local structTheme, structAlpha = environment.getActiveStructureDrawState(world.arenaTheme)
     local obsOn = (structTheme ~= nil) and (structAlpha > 0.005)
     boss5Active = (world.currentBoss ~= nil and world.currentBoss.bossId == 5 and not world.currentBoss.dead)
-    if obsOn or boss5Active then
+    if obsOn or boss5Active or isDeadOrDying then
       didInterleave = true
       interleavePlayerCtx.p = p
       interleavePlayerCtx.heroKey = heroKey
@@ -8353,6 +8419,7 @@ local function drawWorldScene()
       interleaveOptsScratch.theme = structTheme or world.arenaTheme
       interleaveOptsScratch.structAlpha = obsOn and structAlpha or 1.0
       interleaveOptsScratch.playerOnly = not obsOn
+      interleaveOptsScratch.playerSortY = isDeadOrDying and deathAnimation.getPlayerSortY(world, p) or nil
       hordeRenderer.draw(world, p, cam, tFrame, interleaveOptsScratch)
     else
       hordeRenderer.draw(world, p, cam, tFrame)
@@ -8361,7 +8428,16 @@ local function drawWorldScene()
   end
 
   if not didInterleave then
-    playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, isDying or (world and world.isGameOver), world and world.isGameOver, fallP, evapP, b1IntroActive)
+    if isDying or (world and world.isGameOver) then
+      deathAnimation.drawFallenWeapon(world, tFrame)
+      if deathAnimation.isSkeletonVisible(world) then
+        deathAnimation.drawSkeleton(world, p, heroKey, tFrame)
+      else
+        playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, true, world and world.isGameOver, fallP, evapP, b1IntroActive)
+      end
+    else
+      playerRenderer.drawPlayerCharacter(p, heroKey, tFrame, bullets, cam.matchIntro.active, false, false, fallP, evapP, b1IntroActive)
+    end
   end
   if boss5Active and p and not isDying and not world.isGameOver then
     require("src.render.bosses.apophisRenderer").drawHeroUnderArchMarker(world.currentBoss, p, tFrame)
@@ -9370,11 +9446,25 @@ function love.draw()
         local isDying = deathAnimation.isActive(dW)
         local fp = isDying and dW.deathSeq.fallProgress or (dW.isGameOver and 1.0 or 0)
         local ep = isDying and dW.deathSeq.evaporateProgress or 0
-        heroIndex.renderHeroModel("KNIGHT", {
-          x = p.x, y = p.y, facing = 1, scale = 1,
-          isDying = true, fallProgress = fp, evaporateProgress = ep,
-          soulColor = deathAnimation.HERO_SOUL_PALETTES.KNIGHT.primary,
-          isMoving = false, tFrame = 0,
+        deathAnimation.drawGround(dW, p)
+        hordeRenderer.draw(dW, p, qCam, 45, {
+          playerOnly = true,
+          playerSortY = deathAnimation.getPlayerSortY(dW, p),
+          drawPlayerFn = function()
+            vg.reset()
+            deathAnimation.drawFallenWeapon(dW, 45)
+            if deathAnimation.isSkeletonVisible(dW) then
+              deathAnimation.drawSkeleton(dW, p, "KNIGHT", 45)
+            else
+              heroIndex.renderHeroModel("KNIGHT", {
+                x = p.x, y = p.y, facing = 1, scale = 1,
+                isDying = true, fallProgress = fp, evaporateProgress = ep,
+                soulColor = deathAnimation.HERO_SOUL_PALETTES.KNIGHT.primary,
+                isMoving = false, tFrame = 0,
+              })
+            end
+            vg.reset()
+          end,
         })
         deathAnimation.drawWorld(dW)
         hazardsRenderer.drawProjectiles(dW, 45, p)
@@ -9396,39 +9486,44 @@ function love.draw()
         love.graphics.pop()
       end
 
-      -- Q1 (TL): 5 Faithful Fallen Weapons enlarged on dark stone strip
+      -- Q1 (TL): All 5 Hero Skeletons + Broken Relics + High-Detail Fallen Weapons enlarged
       love.graphics.push("all")
       love.graphics.setScissor(2, 2, hw - 4, hh - 4)
       love.graphics.translate(2, 2)
-      love.graphics.setColor(0.04, 0.04, 0.07, 1)
+      love.graphics.setColor(0.05, 0.04, 0.06, 1)
       love.graphics.rectangle("fill", 0, 0, hw - 4, hh - 4)
+      local skelMod = require("src.render.playerSkeleton")
       local heroesList = { "KNIGHT", "BARBARIAN", "MAGE", "ALCHEMIST", "ROGUE" }
       for hi, hk in ipairs(heroesList) do
         local cx = (hi - 0.5) * ((hw - 4) / 5)
-        local cy = (hh - 4) * 0.52
+        local cy = (hh - 4) * 0.42
         love.graphics.setColor(1, 1, 1, 0.08)
-        love.graphics.rectangle("line", cx - 50, cy - 55, 100, 110, 6, 6)
-        deathAnimation.drawFallenWeaponPreview(hk, cx, cy, 0.72, 1.0, 2.6)
+        love.graphics.rectangle("line", cx - 56, cy - 62, 112, 186, 6, 6)
+        vg.reset()
+        skelMod.drawBloodPool(cx, cy - 12, 1, 0.95, 0.50, 0.95)
+        skelMod.drawSkeleton(hk, cx, cy - 12, 1, { alpha = 1.0, emberGlow = 0.72, tFrame = 45, scale = 1.72 })
+        deathAnimation.drawFallenWeaponPreview(hk, cx, cy + 78, 0.72, 1.0, 2.0, false, 45)
+        vg.reset()
         love.graphics.setFont(theme.font("cinzel", 11, 700))
         love.graphics.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
-        love.graphics.printf(hk, cx - 50, cy + 64, 100, "center")
+        love.graphics.printf(hk, cx - 54, cy + 108, 108, "center")
       end
       love.graphics.pop()
 
-      -- Q2 (TR): EVAPORATE (t=84)
-      drawV9Panel(hw + 2, 2, hw - 4, hh - 4, 84, false)
-      -- Q3 (BL): TRANSITION Nova Flash + 28 sparks + dual shockwaves (t=136)
-      drawV9Panel(2, hh + 2, hw - 4, hh - 4, 136, false)
-      -- Q4 (BR): Game Over Persistence (t=170, fallen hero, weapon, spotlight & letterbox kept)
-      drawV9Panel(hw + 2, hh + 2, hw - 4, hh - 4, 170, true)
+      -- Q2 (TR): Act 2 SWARM (t=130) — mobs piled on top of corpse
+      drawV9Panel(hw + 2, 2, hw - 4, hh - 4, 130, false)
+      -- Q3 (BL): Act 3 DISPERSE (t=252) — mobs scattering outward unveiling skeleton
+      drawV9Panel(2, hh + 2, hw - 4, hh - 4, 252, false)
+      -- Q4 (BR): Act 4 REVEAL (t=312) — unobstructed skeleton, relic & fallen weapon
+      drawV9Panel(hw + 2, hh + 2, hw - 4, hh - 4, 312, false)
 
       love.graphics.setScissor()
       vg.reset()
       local badges = {
-        { x = 10, y = 10, lbl = "5 ARMAS CAIDAS FIEIS (ROLAND/KRAGDOR/IGNIS/VALERIA/KAEL)" },
-        { x = hw + 10, y = 10, lbl = "EVAPORATE (GLOW ALMA + PARTICULAS + MOB FADE + SPOTLIGHT)" },
-        { x = 10, y = hh + 10, lbl = "TRANSITION (FLASH NOVA 4-PARADAS + 28 SPARKS + ONDAS 0.65)" },
-        { x = hw + 10, y = hh + 10, lbl = "PERSISTENCIA GAME OVER (ZOOM + LETTERBOX + SPOTLIGHT 0.85)" },
+        { x = 10, y = 10, lbl = "5 ESQUELETOS + RELIQUIAS + ARMAS DETALHADAS" },
+        { x = hw + 10, y = 10, lbl = "ATO 2: SWARM (3.0s MOBS SOBRE O CADAVER + SANGUE)" },
+        { x = 10, y = hh + 10, lbl = "ATO 3: DISPERSE (DISPERSAO + REVELACAO)" },
+        { x = hw + 10, y = hh + 10, lbl = "ATO 4: REVEAL (ESQUELETO + SPOTLIGHT + LETTERBOX)" },
       }
       for _, bg in ipairs(badges) do
         vg.setFillColor(0.03, 0.04, 0.08, 0.85)
@@ -11914,6 +12009,10 @@ function love.draw()
     if not (world and world.isGameOver) then
       cam.drawLetterbox()
     end
+    if world and deathAnimation.isActive(world) then
+      local isTouchUi = (love._os == "Android" or love._os == "iOS" or (w < h and w <= 540))
+      deathAnimation.drawSkipHint(world, cam, w, h, fonts, i18n, tFrame, isTouchUi)
+    end
     if world and not world.isGameOver and world.currentBoss and world.currentBoss.bossId == 1 and world.currentBoss.actionState == "SPAWN_INTRO" then
       local isTouchUi = (love._os == "Android" or love._os == "iOS" or (w < h and w <= 540))
       vampireLordIntro.drawSkipHint(world.currentBoss, cam, w, h, fonts, i18n, tFrame, isTouchUi, world._canSkipBoss1Intro == true or world.bossIntroSkipHintForce == true)
@@ -11927,14 +12026,15 @@ function love.draw()
       require("src.render.bosses.apophisDeath").clearSkipHint()
     end
 
-    -- Keep HUD visible during death cinematic (matches orig_v1_hero_death_cinematic_1280x720.png); hide only for Boss 4/5 collapse except QA
+    -- Hide gameplay HUD smoothly during player death cinematic & Boss 4/5 collapse except QA
     local hideHudForDeath = (world and world.currentBoss and world.currentBoss.actionState == "DEATH_COLLAPSE"
       and (not qa.isActive() or (qa.getScenario() ~= "v1_boss4_death" and qa.getScenario() ~= "v1_boss5_apophis_death")))
     local matchHudAlpha = cam.getMatchIntroHudAlpha()
     local bossHudAlpha = cam.getBossIntroHudAlpha(world)
-    local effectiveHudAlpha = math_min(matchHudAlpha, bossHudAlpha)
+    local deathHudAlpha = deathAnimation.getHudAlpha(world)
+    local effectiveHudAlpha = math_min(matchHudAlpha, bossHudAlpha, deathHudAlpha)
     local isAnyBossIntro = (world and world.currentBoss and world.currentBoss.actionState == "SPAWN_INTRO")
-    if not hideHudForDeath and (matchHudAlpha > 0.005 or bossHudAlpha < 0.999 or isAnyBossIntro) then
+    if not hideHudForDeath and (matchHudAlpha > 0.005 or bossHudAlpha < 0.999 or isAnyBossIntro or (world and world.isGameOver)) then
       drawGameplayHudAndModals(w, h, effectiveHudAlpha)
     end
   end

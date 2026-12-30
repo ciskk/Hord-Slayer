@@ -2182,8 +2182,10 @@ local function drawEnemyDecorAndQueueBatch(e)
   local lg = love.graphics
   local er = e.radius or 14
 
-  -- Exact enemyDecorators attack telegraph (cone + 360° ring + STRIKE white slash)
-  enemyDecorators.drawEnemyAttackTelegraph(e, player, fc, mobAlpha, teleState)
+  -- Exact enemyDecorators attack telegraph (suppressed during player death cinematic for clean framing)
+  if not drawCtx.inDeathCine then
+    enemyDecorators.drawEnemyAttackTelegraph(e, player, fc, mobAlpha, teleState)
+  end
 
   -- Miniboss subtle ground elliptical threatGlyph
   local emergeAlpha = getEmergeAlpha(e)
@@ -2274,7 +2276,7 @@ local function drawEnemyDecorAndQueueBatch(e)
         enemyDecorators.drawSplitterMiniJumpTrail(e, mobAlpha)
       end
 
-      local entityAlpha = emergeAlpha
+      local entityAlpha = emergeAlpha * (e._deathAlpha or 1.0)
       if e.baseType == "MIRROR_BANSHEE" and e.isDecoy then
         entityAlpha = entityAlpha * (0.42 / 0.92)
       elseif e.baseType == "SPECTRAL_STALKER" and e.isStealthed then
@@ -2323,8 +2325,9 @@ local function drawEnemyLiveAndOverlay(e)
     return
   end
   local emergeAlpha = getEmergeAlpha(e)
-  if emergeAlpha > 0.05 then
-    local liveAlpha = mobAlpha * emergeAlpha
+  local deathMul = e._deathAlpha or 1.0
+  if emergeAlpha > 0.05 and deathMul > 0.005 then
+    local liveAlpha = mobAlpha * emergeAlpha * deathMul
     if e.isMiniBoss then
       drawMinibossLiveLayer(e, fc, liveAlpha)
     elseif e.baseType == "VAMPIRE_GARGOYLE" then
@@ -2334,9 +2337,11 @@ local function drawEnemyLiveAndOverlay(e)
     elseif not (e.baseType == "STALKER" and e.dashState == "aim") then
       drawCommonLiveLayer(e, player, fc, liveAlpha)
     end
-    enemyDecorators.drawEnemyStatusOverlays(e, fc, liveAlpha)
-    if e.isMiniBoss and not e.isBossPlaceholder then
-      enemyDecorators.drawMiniBossHpOverlay(e, liveAlpha)
+    if not drawCtx.inDeathCine then
+      enemyDecorators.drawEnemyStatusOverlays(e, fc, liveAlpha)
+      if e.isMiniBoss and not e.isBossPlaceholder then
+        enemyDecorators.drawMiniBossHpOverlay(e, liveAlpha)
+      end
     end
   end
 end
@@ -2374,10 +2379,11 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
   if not initialized then M.init() end
   if not world then return end
   local mobAlpha = deathAnimation.getMobFadeAlpha(world)
-  if mobAlpha <= 0.001 then return end
+  if mobAlpha <= 0.001 and not interleaveOpts then return end
+  local inDeathCine = deathAnimation.isActive(world) or (world.isGameOver == true)
   local lg = love.graphics
   local fc = frameCount or 0
-  local enemies = world.enemies or {}
+  local enemies = (mobAlpha > 0.001) and (world.enemies or {}) or {}
 
   local pad = 160
   local minX = (cam and cam.x or ((player and player.x or 0) - 640)) - pad
@@ -2403,6 +2409,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
   drawCtx.player = player
   drawCtx.fc = fc
   drawCtx.mobAlpha = mobAlpha
+  drawCtx.inDeathCine = inDeathCine
   drawCtx.teleState = teleStateScratch
 
   -- Pass 1A: Gather visible entities & batch grounded contact shadows (1 GPU draw call)
@@ -2414,7 +2421,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
     if e and not e.dead and (e.hp > 0 or (e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 5) and e.actionState == "DEATH_COLLAPSE")) then
       if e.isBoss then
         visibleList[#visibleList + 1] = e
-      elseif not e.isBossSubTarget and e.x >= minX and e.x <= maxX and e.y >= minY and e.y <= maxY then
+      elseif not e.isBossSubTarget and (e._deathAlpha or 1.0) > 0.005 and e.x >= minX and e.x <= maxX and e.y >= minY and e.y <= maxY then
         visibleList[#visibleList + 1] = e
         if drawShadows then
           local hideStalkerShadow = (e.baseType == "STALKER")
@@ -2436,6 +2443,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
                 shadowRx = shadowRx * 0.62
                 shadowRy = shadowRy * 0.56
               end
+              shadowBatch:setColor(1, 1, 1, e._deathAlpha or 1.0)
               shadowBatch:add(e.x, shadowY, 0, shadowRx / 30, shadowRy / 14, 32, 16)
             end
           end
@@ -2686,7 +2694,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
       local slot = interleaveScratch[total]
       if not slot then slot = {}; interleaveScratch[total] = slot end
       slot.kind = 3 -- player
-      slot.sortY = (player.y or 0) + (player.radius or 14) * 0.55
+      slot.sortY = interleaveOpts.playerSortY or ((player.y or 0) + (player.radius or 14) * 0.55)
       slot.tie = 200000
       slot.ref = player
     end
@@ -3891,14 +3899,15 @@ function M.drawSilhouetteShadows(world, cam, frameCount, mobAlpha, skewX, flatY,
           and (e.stalkerState == "BURROW_SPAWN" or e.stalkerState == "TUNNEL_TELEGRAPH" or e.stalkerState == "TUNNEL_CHASE" or e.dashState == "aim")
         if not hideStalker then
           local emergeAlpha = getEmergeAlpha(e)
-          if emergeAlpha > 0.05 then
+          local deathMul = e._deathAlpha or 1.0
+          if emergeAlpha > 0.05 and deathMul > 0.005 then
             if t == "VAMPIRE_GARGOYLE" then
               if gargoyleShadowFn then
-                gargoyleShadowFn(e, fc, emergeAlpha * mobAlpha)
+                gargoyleShadowFn(e, fc, emergeAlpha * mobAlpha * deathMul)
               end
             elseif t == "MAGMA_SLAG" then
               if slagShadowFn then
-                slagShadowFn(e, fc, emergeAlpha * mobAlpha)
+                slagShadowFn(e, fc, emergeAlpha * mobAlpha * deathMul)
               end
             else
               local er = e.radius or 14
@@ -3927,7 +3936,7 @@ function M.drawSilhouetteShadows(world, cam, frameCount, mobAlpha, skewX, flatY,
                 stretchY = stretchY * scMul
               end
 
-              local entityAlpha = emergeAlpha * mobAlpha
+              local entityAlpha = emergeAlpha * mobAlpha * deathMul
               if t == "MIRROR_BANSHEE" and e.isDecoy then
                 entityAlpha = entityAlpha * (0.42 / 0.92)
               elseif t == "SPECTRAL_STALKER" and e.isStealthed then

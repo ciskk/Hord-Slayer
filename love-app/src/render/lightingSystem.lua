@@ -774,10 +774,30 @@ local function collectLights(world, player, cam, fc)
     count = count + 1
   end
 
-  -- 1. Active Hero + Aura / Ult / Dash Boosts + Orbital Tomes
+  -- 1. Active Hero + Aura / Ult / Dash Boosts + Orbital Tomes + Death Spotlight
   local isDying = deathAnimation.isActive(world)
-  local evapP = isDying and (world.deathSeq and world.deathSeq.evaporateProgress or 0) or 0
+  local isGameOver = (world.isGameOver == true)
+  local dSeq = world.deathSeq
+  local evapP = isDying and (dSeq and dSeq.evaporateProgress or 0) or (isGameOver and 1.0 or 0)
   local heroVis = max(0, min(1, 1 - evapP))
+  if (isDying or isGameOver) and player then
+    local phase = (dSeq and dSeq.phase) or "DONE"
+    if phase == "SWARM" then
+      local pulse = 0.42 + 0.12 * sin(fc * 0.22)
+      pushLight(player.x, player.y + 4, 158, 0.96, 0.28, 0.24, pulse)
+    elseif phase == "TRANSITION" then
+      local flash = (dSeq and dSeq.transitionFlash) or 0
+      pushLight(player.x, player.y + 4, 210, 0.98, 0.34, 0.28, 0.56 + flash * 0.36)
+    else
+      -- Crisp lunar sepulchral spotlight over the exposed skeleton & fallen weapon
+      local skelVis = deathAnimation.isSkeletonVisible(world)
+      if skelVis then
+        pushLight(player.x + (player.facing or 1) * 6, player.y + 6, 178, 0.88, 0.84, 0.96, 0.62)
+      else
+        pushLight(player.x, player.y + 4, 165, 0.92, 0.56, 0.48, 0.48)
+      end
+    end
+  end
   local heroFocusMul = 1.0
   local heroRadMul = 1.0
   local activeBossForFocus = world.currentBoss
@@ -786,7 +806,7 @@ local function collectLights(world, player, cam, fc)
     heroRadMul = 0.72 + 0.28 * heroFocusMul
   end
 
-  if player and heroVis > 0.02 then
+  if player and not isDying and not isGameOver and heroVis > 0.02 then
     local hk = player.characterKey or "KNIGHT"
     local hl = HERO_LIGHTS[hk] or HERO_LIGHTS.KNIGHT
     local hr, hg, hb, hRad, hInt = hl[1], hl[2], hl[3], hl[4], hl[5]

@@ -320,7 +320,8 @@ function M.render(world, player, cam, frameCount, postfx)
   local isDead = not not world.isGameOver
   local fallP = isDying and world.deathSeq.fallProgress or (isDead and 1.0 or 0)
   local evapP = isDying and world.deathSeq.evaporateProgress or 0
-  local heroAlpha = max(0, min(1, 1 - evapP))
+  local skelP = deathAnimation.getSkeletonProgress(world)
+  local heroAlpha = max(0, min(1, (1 - evapP) * (1 - skelP)))
   local hasHero = (player ~= nil) and (heroAlpha > 0.02)
 
   -- Pre-capture procedural hero silhouette
