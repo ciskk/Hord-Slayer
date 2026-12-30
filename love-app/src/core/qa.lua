@@ -142,6 +142,7 @@ local EXTRA_QA_SCENARIOS = {
   "boss5_coil_dash_qa",
   "boss5_leap_f1_qa",
   "boss5_flip_fade_qa",
+  "boss2_pillars_qa",
   "v1_altar_ignis_power",
   "v1_gameplay_ignis_ult_active",
   "v1_gameplay_ignis_ult_scorch_hot",
@@ -1572,6 +1573,10 @@ function qa.setupParityScene(scene, deps)
 
   elseif scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_intro_breach_qa" or scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" or scene == "boss5_flip_fade_qa" then
     qa.clearBoss5LiveCache()
+    return true
+
+  elseif scene == "boss2_pillars_qa" then
+    qa.clearBoss2PropsCache()
     return true
 
   elseif scene == "v1_gameplay_blood_altar" then
@@ -4659,7 +4664,7 @@ function qa.stepParityScript(scene, frame, deps)
       end
       if world.activeBark then world.activeBark.timer = 2.6 end
     end
-  elseif scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_intro_breach_qa" or scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" or scene == "boss5_flip_fade_qa" then
+  elseif scene == "boss5_intro_approach_qa" or scene == "boss5_intro_trail_closeup_qa" or scene == "boss5_intro_breach_qa" or scene == "boss5_live_anim_qa" or scene == "boss5_live_states_qa" or scene == "boss5_tail_whip_qa" or scene == "boss5_eggs_qa" or scene == "boss5_outcrops_qa" or scene == "boss5_ring_qa" or scene == "boss5_coil_dash_qa" or scene == "boss5_leap_f1_qa" or scene == "boss5_flip_fade_qa" or scene == "boss2_pillars_qa" then
     return true
   elseif scene == "v1_boss4_sovereign" then
     input.x = 0; input.y = 0
@@ -5059,7 +5064,8 @@ do
 
       local obsOn = arenaObstacles.isThemeEnabled(simW.arenaTheme)
       local boss5Active = (boss ~= nil and boss.bossId == 5 and not boss.dead)
-      if obsOn or boss5Active then
+      local boss2Active = (boss ~= nil and boss.bossId == 2 and not boss.dead)
+      if obsOn or boss5Active or boss2Active then
         local drawPFn = function()
           if showHero then
             vg.reset()
@@ -6624,6 +6630,322 @@ do
     end
 
     qa._boss2DeathMatrixCache = { w = w, h = h, qMode = qMode, sheetCanvas = sheetCanvas }
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(sheetCanvas, 0, 0)
+    vg.reset()
+  end
+
+  function qa.clearBoss2PropsCache()
+    local c = qa._boss2PropsCache
+    if c and c.sheetCanvas then
+      c.sheetCanvas:release()
+      c.sheetCanvas = nil
+    end
+    qa._boss2PropsCache = nil
+  end
+
+  function qa.drawBoss2PropsSheet(scene, w, h, deps)
+    local vg = require("src.render.vg")
+    local theme = require("src.ui.theme")
+    local environment = require("src.render.environment")
+    local graphicsQuality = require("src.core.graphicsQuality")
+    local shadowSystem = require("src.render.shadowSystem")
+    local hordeRenderer = require("src.render.hordeRenderer")
+    local hazardsRenderer = require("src.render.hazardsRenderer")
+    local pickupsRenderer = require("src.render.pickupsRenderer")
+    local playerRenderer = require("src.render.playerRenderer")
+    local monolith = require("src.entities.bosses.abyssalMonolith")
+
+    local qMode = graphicsQuality.getVisualQuality()
+    local cache = qa._boss2PropsCache
+    if cache and cache.scene == scene and cache.w == w and cache.h == h and cache.qMode == qMode and cache.sheetCanvas then
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(cache.sheetCanvas, 0, 0)
+      vg.reset()
+      return
+    end
+    qa.clearBoss2PropsCache()
+
+    local worldMod = deps.worldMod
+    local playerMod = deps.playerMod
+    local spawner = deps.spawner
+    local combat = deps.combat
+    local bossHazards = deps.bossHazards
+    local C = theme.C
+
+    local isPortrait = (h > w)
+    local cols, rows = 2, 2
+    local cellW = floor(w / cols)
+    local cellH = floor(h / rows)
+    local border = 2
+    local headerH = isPortrait and 16 or 20
+    local footerH = isPortrait and 24 or 28
+    local innerW = cellW - border * 2
+    local innerH = cellH - border * 2 - headerH - footerH
+
+    local titleFont = theme.font("cinzel", isPortrait and 6.8 or 8.2, 700)
+    local footFont = theme.font("outfit", isPortrait and 6.4 or 7.6, 700)
+    local subTagFont = theme.font("outfit", isPortrait and 6.4 or 7.4, 700)
+    local overlayFont = theme.font("outfit", 10, 700)
+
+    local prevCanvas = lg.getCanvas()
+    local prevShader = lg.getShader()
+    local prevBlend, prevAlphaMode = lg.getBlendMode()
+    local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+    local prevTheme = environment.getTheme()
+    local prevCamSnap = saveCamState(deps and deps.cam)
+
+    local sheetCanvas = lg.newCanvas(w, h, { msaa = 0, dpiscale = 1 })
+
+    local function createMonoCtx(heroKey)
+      math.randomseed(133742)
+      local simW = worldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
+      simW.bossMode = true
+      simW.bossIndex = 3
+      simW.frameCount = 45
+      playerMod.reset(heroKey or "KNIGHT")
+      local p = playerMod.player
+      p.x, p.y = -130, 30
+      p.vx, p.vy = 0, 0
+      p.facing = 1
+      p.iFrames = 999999; p.bossIFrames = 999999; p.hp = p.maxHp
+      p.orbitals = 0; p.auraLvl = 0
+      local simCam = makePanelCam(0, 0, innerW, innerH, 0.72)
+      local boss = spawner.spawnBoss(simW, p, 2, nil, simCam, combat)
+      boss.x, boss.y, boss.facing = 10, 10, -1
+      boss.titleTimer = 0
+      monolith.init(boss, simW)
+      boss.isPhase3 = false; boss.isEnraged = false; boss.hasTransitionedP2 = false
+      boss.actionState = "CHASE"; boss.actionTimer = 0; boss.skillCooldown = 9999
+      boss.isTargetable = true; boss.isVulnerable = false
+      local gcMod = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
+      if gcMod and gcMod.clearGroundCraters then gcMod.clearGroundCraters() end
+      return simW, p, boss, simCam
+    end
+
+    local function makeQaPillar(x, y, hpFrac, eruptT, resT, flashT, seed)
+      local mhp = 1800
+      return {
+        x = x, y = y, radius = 28,
+        hp = floor(mhp * (hpFrac or 1.0) + 0.5), maxHp = mhp,
+        life = 620, maxLife = 720,
+        eruptTimer = eruptT or 0, eruptMaxTimer = 16,
+        riseProg = eruptT and math.min(1, math.max(0, 1 - eruptT / 16)) or 1.0,
+        hitFlash = flashT or 0, resonateTimer = resT or 0,
+        seed = seed or 1.3,
+      }
+    end
+
+    local function cellOrigin(idx)
+      local col = (idx - 1) % cols
+      local row = floor((idx - 1) / cols)
+      return col * cellW + border, row * cellH + border + headerH
+    end
+
+    local function drawChrome(idx, titleText, footL, footR)
+      local col = (idx - 1) % cols
+      local row = floor((idx - 1) / cols)
+      local cx, cy = col * cellW, row * cellH
+      lg.setScissor()
+      lg.setCanvas({ sheetCanvas, stencil = true })
+      lg.origin()
+      lg.setShader()
+      lg.setBlendMode("alpha", "alphamultiply")
+      lg.setColor(0.05, 0.04, 0.07, 0.96)
+      lg.rectangle("fill", cx, cy, cellW, headerH)
+      lg.rectangle("fill", cx, cy + cellH - footerH, cellW, footerH)
+      lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.72)
+      lg.setLineWidth(1.2)
+      lg.rectangle("line", cx + 1, cy + 1, cellW - 2, cellH - 2)
+      lg.line(cx, cy + headerH, cx + cellW, cy + headerH)
+      lg.line(cx, cy + cellH - footerH, cx + cellW, cy + cellH - footerH)
+      lg.setFont(titleFont)
+      lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+      lg.printf(titleText, cx + 8, cy + (headerH - titleFont:getHeight()) * 0.5, cellW - 58, "left")
+      lg.setFont(footFont)
+      lg.setColor(0.86, 0.88, 0.94, 0.92)
+      lg.printf(string.upper(qMode), cx + cellW - 52, cy + (headerH - footFont:getHeight()) * 0.5, 44, "right")
+      lg.printf(footL or "", cx + 8, cy + cellH - footerH + (footerH - footFont:getHeight()) * 0.5, cellW * 0.52, "left")
+      lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.88)
+      lg.printf(footR or "", cx + cellW * 0.45, cy + cellH - footerH + (footerH - footFont:getHeight()) * 0.5, cellW * 0.55 - 8, "right")
+    end
+
+    local function renderMonoPanel(simW, p, boss, dstX, dstY, centerX, centerY, baseZoom, subTag)
+      local pcam = makePanelCam(centerX, centerY, innerW, innerH, baseZoom)
+      local fc = simW.frameCount or 45
+      local tmp = lg.newCanvas(innerW, innerH, { msaa = 0, dpiscale = 1 })
+      lg.setScissor()
+      lg.setCanvas({ tmp, stencil = true })
+      lg.origin()
+      lg.clear(0.05, 0.04, 0.06, 1)
+      lg.setShader()
+      lg.setBlendMode("alpha", "alphamultiply")
+      vg.reset()
+
+      pcam.applyLatchedWorldTransform()
+      environment.render(pcam, fc, p, boss)
+      local gcMod = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
+      if gcMod and gcMod.drawGroundCraters then
+        vg.reset()
+        gcMod.drawGroundCraters(pcam.x - 120, pcam.x + pcam.camViewW + 120, pcam.y - 120, pcam.y + pcam.camViewH + 120)
+      end
+      vg.reset()
+      pcam.popWorldTransform()
+
+      if graphicsQuality.getShadowMode() == "silhouette" and shadowSystem.isReady() then
+        local okS = pcall(shadowSystem.render, simW, p, pcam, fc, nil)
+        if not okS then lg.setShader(); lg.setBlendMode("alpha", "alphamultiply") end
+        lg.setScissor()
+        lg.setCanvas({ tmp, stencil = true })
+        lg.origin()
+        vg.reset()
+      end
+
+      pcam.applyLatchedWorldTransform()
+      vg.reset()
+      hazardsRenderer.drawGroundHazards(simW, fc, pcam)
+      vg.reset()
+      local drawPFn = function()
+        vg.reset()
+        playerRenderer.drawPlayerCharacter(p, p.characterKey or "KNIGHT", fc, simW.bullets, false, false, false, 0, 0)
+        vg.reset()
+      end
+      hordeRenderer.draw(simW, p, pcam, fc, { theme = "MONOLITH", drawPlayerFn = drawPFn, playerOnly = true })
+      vg.reset()
+      hazardsRenderer.drawProjectiles(simW, fc, p)
+      vg.reset()
+      pickupsRenderer.drawOverlayFX(simW, overlayFont)
+      vg.reset()
+      pcam.popWorldTransform()
+
+      if subTag and subTag ~= "" then
+        local tw = subTagFont:getWidth(subTag) + 12
+        local th = isPortrait and 13 or 16
+        vg.setFillColor(0.04, 0.03, 0.06, 0.88)
+        vg.fillRect(8, 8, tw, th)
+        vg.setStrokeColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 0.82)
+        vg.setLineWidth(1.0)
+        vg.strokeRect(8, 8, tw, th)
+        lg.setFont(subTagFont)
+        lg.setColor(C.astroGold[1], C.astroGold[2], C.astroGold[3], 1)
+        lg.print(subTag, 14, 8 + (th - subTagFont:getHeight()) * 0.5)
+        vg.reset()
+      end
+
+      lg.setScissor()
+      lg.setCanvas({ sheetCanvas, stencil = true })
+      lg.origin()
+      lg.setShader()
+      lg.setBlendMode("alpha", "alphamultiply")
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(tmp, dstX, dstY)
+      tmp:release()
+    end
+
+    local okBake, errBake = xpcall(function()
+      environment.setThemeImmediate("MONOLITH")
+      lg.setCanvas({ sheetCanvas, stencil = true })
+      lg.clear(0.03, 0.03, 0.05, 1)
+
+      -- Q1: P1 seed variation + WINDUP_PILLARS + mid-rise eruption
+      do
+        local ix, iy = cellOrigin(1)
+        local simW, p, boss = createMonoCtx("KNIGHT")
+        boss.x, boss.y = 55, 8
+        p.x, p.y = -215, 25
+        boss.actionState = "WINDUP_PILLARS"; boss.actionTimer = 18; boss.maxActionTimer = 42
+        boss.pendingPillars = { { x = -115, y = 78 } }
+        boss.pillars = {
+          makeQaPillar(-145, -35, 1.0, 0, 0, 0, 0.8),
+          makeQaPillar(-42, -55, 1.0, 12, 0, 0, 2.3),
+          makeQaPillar(165, 32, 1.0, 0, 0, 0, 4.1),
+        }
+        renderMonoPanel(simW, p, boss, ix, iy, -8, 12, isPortrait and 0.44 or 0.72, "P1 SEED + WINDUP + ERUPCAO")
+        drawChrome(1, "1. P1 VARIACAO & ERUPCAO", "WINDUP 2.5D + RISE=0.58/1.0", "h=58..70px · lean por seed")
+      end
+
+      -- Q2: P2 progressive cracks (100% / 60% / 30%) + 2.5D elliptical resonance
+      do
+        local ix, iy = cellOrigin(2)
+        local simW, p, boss = createMonoCtx("MAGE")
+        boss.x, boss.y = 75, 0
+        boss.hasTransitionedP2 = true; boss.isEnraged = true
+        boss.hp = floor(boss.maxHp * 0.46)
+        p.x, p.y = -188, 92
+        boss.pillars = {
+          makeQaPillar(-170, -30, 1.00, 0, 0, 0, 1.2),
+          makeQaPillar(-65,  -42, 0.60, 0, 45, 0, 2.9),
+          makeQaPillar(-105,  72, 0.30, 0, 45, 0, 4.4),
+        }
+        renderMonoPanel(simW, p, boss, ix, iy, -45, 18, isPortrait and 0.44 or 0.72, "P2 DANO + RESSONANCIA 2.5D")
+        drawChrome(2, "2. P2 RACHADURAS & RESSONANCIA", "HP=100% / 60% / 30%", "elipse 2.5D sem estourar pedra")
+      end
+
+      -- Q3: Y-Sorting (hero behind upper pillar, lower pillar in front of boss hand) + hitFlash
+      do
+        local ix, iy = cellOrigin(3)
+        local simW, p, boss = createMonoCtx("KNIGHT")
+        boss.x, boss.y = 35, 12
+        p.x, p.y = -82, -52
+        boss.pillars = {
+          makeQaPillar(-98, -28, 0.85, 0, 0, 0, 1.9),
+          makeQaPillar(-46, 108, 0.78, 0, 0, 0, 3.3),
+          makeQaPillar(145, -18, 0.62, 0, 0, 5, 0.4),
+        }
+        renderMonoPanel(simW, p, boss, ix, iy, -12, 18, isPortrait and 0.44 or 0.74, "Y-SORTING + HITFLASH")
+        drawChrome(3, "3. Y-SORTING & ABSORCAO", "heroi atras / pilar a frente", "hitFlash facetado")
+      end
+
+      -- Q4: CHARGING crash -> PILLAR_REMAIN + 6 radial shards + PILLAR_STAGGER
+      do
+        local ix, iy = cellOrigin(4)
+        local simW, p, boss = createMonoCtx("KNIGHT")
+        boss.x, boss.y = 85, 10
+        p.x, p.y = -188, 42
+        boss.hasTransitionedP2 = true; boss.isEnraged = true
+        boss.hp = floor(boss.maxHp * 0.44)
+        boss.actionState = "PILLAR_STAGGER"; boss.actionTimer = 38; boss.maxActionTimer = 45
+        boss.damageTakenMult = 1.25; boss.bodySquashX = 1.18; boss.bodySquashY = 0.82; boss.bodyDropY = 12
+        boss.pillarBurstX = -92; boss.pillarBurstY = 30; boss.pillarBurstTimer = 14; boss.pillarBurstMax = 18
+        boss.pillars = {}
+        monolith.spawnPillarRemain(boss, -92, 30, 28, true, false, true, 1.7)
+        if bossHazards and bossHazards.addShockwave then
+          bossHazards.addShockwave(simW, { x = -92, y = 38, radius = 64, maxRadius = 175, speed = 9.0, damage = 0, aspectY = 0.62, thickness = 3.0, color = "#ffd272", colorRgb = "255, 210, 114" })
+        end
+        for k = 0, 5 do
+          local ang = k * (math.pi * 2 / 6) + 0.25
+          simW.enemyBullets[#simW.enemyBullets + 1] = {
+            x = -92 + math.cos(ang) * 58, y = 30 + math.sin(ang) * 58,
+            vx = math.cos(ang) * 3.6, vy = math.sin(ang) * 3.6, angle = ang,
+            radius = 6.5, dmg = 28, damage = 28, life = 190, color = "#e67e22",
+            kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
+            isBoss = true, isBossProjectile = true, bossId = 2, owner = boss,
+            fromPillarShard = true,
+          }
+        end
+        local gcMod = package.loaded["src.render.groundCracks"] or require("src.render.groundCracks")
+        if gcMod and gcMod.addGroundCrater then
+          gcMod.addGroundCrater(-92, 42, 0, 68, 2, false, 0)
+        end
+        renderMonoPanel(simW, p, boss, ix, iy, -4, 16, isPortrait and 0.44 or 0.72, "CRASH -> DESTROCO + STAGGER")
+        drawChrome(4, "4. CHARGING CRASH -> STAGGER", "REMAIN=1 · SHARDS=6 · +25%", "shockwave decorativa 0 dmg")
+      end
+    end, debug.traceback)
+
+    environment.setThemeImmediate(prevTheme)
+    restoreCamState(deps and deps.cam, prevCamSnap)
+    lg.setCanvas(prevCanvas and { prevCanvas, stencil = true } or nil)
+    lg.setShader(prevShader)
+    lg.setBlendMode(prevBlend, prevAlphaMode)
+    if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+    vg.reset()
+
+    if not okBake then
+      sheetCanvas:release()
+      error("boss2 props sheet bake failed: " .. tostring(errBake))
+    end
+
+    qa._boss2PropsCache = { scene = scene, w = w, h = h, qMode = qMode, sheetCanvas = sheetCanvas }
     lg.setColor(1, 1, 1, 1)
     lg.draw(sheetCanvas, 0, 0)
     vg.reset()

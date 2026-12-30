@@ -297,6 +297,18 @@ M.SHARED = {
     { 0.00, "rgba(255, 228, 148, 0.78)" }, { 0.35, "rgba(243, 118, 28, 0.46)" },
     { 0.75, "rgba(128, 28, 12, 0.16)" },   { 1.00, "rgba(18, 6, 4, 0)" },
   })),
+  pillarShadow = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(10, 7, 14, 0.56)" }, { 0.62, "rgba(18, 12, 24, 0.24)" }, { 1.00, "rgba(10, 7, 14, 0)" },
+  })),
+  pillarCrater = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(8, 5, 12, 0.68)" }, { 0.65, "rgba(24, 17, 30, 0.34)" }, { 1.00, "rgba(24, 17, 30, 0)" },
+  })),
+  pillarResGlow = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(255, 226, 140, 0.72)" }, { 0.45, "rgba(255, 126, 36, 0.38)" }, { 1.00, "rgba(180, 48, 12, 0)" },
+  })),
+  pillarResGlowP3 = makeRadDesc(vg.compileStops({
+    { 0.00, "rgba(255, 242, 200, 0.78)" }, { 0.42, "rgba(255, 62, 42, 0.44)" }, { 1.00, "rgba(150, 12, 22, 0)" },
+  })),
 }
 
 function M.selectPalette(isVuln, isEnraged, isP3)

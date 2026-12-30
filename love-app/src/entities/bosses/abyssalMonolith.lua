@@ -917,6 +917,10 @@ function M.init(e, world)
     { active = false, x = 0, y = 0, radius = 28, isP2 = false, isP3 = false, isChargeCrash = false, life = 0, maxLife = 180, seed = 0, stamp = 0 },
   }
   e._pillarRemainStamp = 0
+  e.pillarBurstX = 0
+  e.pillarBurstY = 0
+  e.pillarBurstTimer = 0
+  e.pillarBurstMax = 18
   e.noOrbitalsTimer = 0
   e.siphonBlockedByPillar = nil
   e.damageMitigation = 0.45
@@ -1005,13 +1009,26 @@ function M.resolvePillarPlayerCollision(_world, player, e)
   end
 end
 
-local function shatterPillar(world, e, pil, idx, combat, _bossHazards, audioMod, cam, isChargeCrash)
+local function shatterPillar(world, e, pil, idx, combat, bossHazards, audioMod, cam, isChargeCrash)
   table.remove(e.pillars, idx)
   M.spawnPillarRemain(e, pil.x, pil.y, pil.radius, e.hasTransitionedP2 or e.isEnraged, e.isPhase3, isChargeCrash, pil.seed)
   combat.addHitParticles(world, pil.x, pil.y, "#475464", 16)
   combat.addHitParticles(world, pil.x, pil.y, "#f39c12", isChargeCrash and 20 or 10)
   groundCracks.addGroundCrater(pil.x, pil.y + 12, 0, isChargeCrash and 68 or 48, 2, e.isPhase3, 0)
   if isChargeCrash then
+    e.pillarBurstX = pil.x
+    e.pillarBurstY = pil.y
+    e.pillarBurstTimer = 18
+    e.pillarBurstMax = 18
+    emitIntroLightFlash(pil.x, pil.y, 260, 1.0, 0.78, 0.34, 0.88, 22)
+    if bossHazards and bossHazards.addShockwave then
+      bossHazards.addShockwave(world, {
+        x = pil.x, y = pil.y + 8,
+        radius = 16, maxRadius = 175, speed = 9.0,
+        damage = 0, knockback = 18, aspectY = 0.62, thickness = 3.0,
+        color = "#ffd272", colorRgb = "255, 210, 114",
+      })
+    end
     if world and world.enemyBullets then
       for k = 0, 5 do
         local ang = k * (TAU / 6) + 0.25
@@ -1071,7 +1088,13 @@ local function updatePillars(world, player, e, dt60, combat, bossHazards, audioM
   for i = #pillars, 1, -1 do
     local pil = pillars[i]
     pil.life = (pil.life or 0) - dt60
-    pil.riseProg = min(1, (pil.riseProg or 0) + 0.14 * dt60)
+    if (pil.eruptTimer or 0) > 0 then
+      pil.eruptTimer = max(0, pil.eruptTimer - dt60)
+      local eMax = max(1, pil.eruptMaxTimer or 16)
+      pil.riseProg = min(1, max(0, 1 - pil.eruptTimer / eMax))
+    else
+      pil.riseProg = min(1, (pil.riseProg or 0) + 0.14 * dt60)
+    end
     if (pil.hitFlash or 0) > 0 then pil.hitFlash = max(0, pil.hitFlash - dt60) end
     if (pil.resonateTimer or 0) > 0 then pil.resonateTimer = max(0, pil.resonateTimer - dt60) end
 
@@ -1768,6 +1791,7 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
       e.pillars[#e.pillars + 1] = {
         x = pt.x, y = pt.y, radius = 28,
         hp = 1800, maxHp = 1800, life = 720, maxLife = 720,
+        eruptTimer = 16, eruptMaxTimer = 16,
         riseProg = 0.15, hitFlash = 0, resonateTimer = 0,
         seed = i * 1.7 + random(),
       }
@@ -2418,6 +2442,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.plateAngle = (e.plateAngle or 0) + (basePlateRate + (e.plateSpinBoost or 0)) * dt60
   e.plateSpinBoost = (e.plateSpinBoost or 0) * (0.88 ^ dt60)
   if (e.impactTimer or 0) > 0 then e.impactTimer = max(0, e.impactTimer - dt60) end
+  if (e.pillarBurstTimer or 0) > 0 then e.pillarBurstTimer = max(0, e.pillarBurstTimer - dt60) end
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
   if (e.chargeCooldown or 0) > 0 then e.chargeCooldown = max(0, e.chargeCooldown - dt60) end
   if (e.repulsionCooldown or 0) > 0 then e.repulsionCooldown = max(0, e.repulsionCooldown - dt60) end

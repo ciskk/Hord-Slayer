@@ -975,6 +975,10 @@ local function collectLights(world, player, cam, fc)
           end
         end
       end
+      if (boss.pillarBurstTimer or 0) > 0 and count < budget then
+        local pbf = clamp01(boss.pillarBurstTimer / max(1, boss.pillarBurstMax or 18))
+        pushLight(boss.pillarBurstX or boss.x, boss.pillarBurstY or boss.y, 260 * (0.72 + 0.28 * pbf), 1.0, 0.78, 0.34, 0.78 * pbf)
+      end
       if boss.actionState == "CHANNELING_CATACLYSM" then
         local nBeams = boss.cataclysmBeams or 2
         local baseAng = boss.cataclysmAngle or 0
