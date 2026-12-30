@@ -1,12 +1,16 @@
 -- Boss 3 (Campaign) / bossId=2: Ignis Lithos, o Monólito Abissal — "Colapso do Relicário"
 -- Zero-GC 4-act DEATH_COLLAPSE renderer (360f / 6.0s), strictly convex geometry (tri=0).
--- Phase 2 implements Acts 1 & 2 (plus grounded hold for p > 0.50 until Phase 3 adds Acts 3 & 4):
 --   Act 1 (0.00..0.22): magnetic palette flicker, eye flash, levitation cut, Litocistos fall,
 --                       hairline porcelain mask crack, twin gold diamond chains snap & scatter.
 --   Act 2 (0.22..0.50): porcelain hands cool/slam/twitch LIMP, staggered 6-wing tip-planted plunge,
 --                       spine cascade misalignment + mineral cooling steam.
+--   Act 3 (0.50..0.78): reliquary slam reopening intro hexagonal fissure, mask shatters into 3 ivory
+--                       shards, torso sinks tilted into basalt, solitary last eye pulse (bell_toll).
+--   Act 4 (0.78..1.00): fissure partially seals around buried bust, low cold mineral mist waves
+--                       bridging to HIGHLANDS. Full low/high quality scaling.
 
 local vg = require("src.render.vg")
+local graphicsQuality = require("src.core.graphicsQuality")
 local mats = require("src.render.bosses.abyssalMonolithMaterials")
 local hands = require("src.render.bosses.abyssalMonolithHands")
 local theme = require("src.ui.theme")
@@ -31,9 +35,18 @@ local GRADS = mats.GRADS
 local SHARED = mats.SHARED
 
 local BODY_PARTS = nil
+local INTRO_MOD = nil
 
-function M.bindParts(parts)
+function M.bindParts(parts, introMod)
   BODY_PARTS = parts
+  if introMod then INTRO_MOD = introMod end
+end
+
+local function getIntroMod()
+  if not INTRO_MOD then
+    INTRO_MOD = package.loaded["src.render.bosses.abyssalMonolithIntro"]
+  end
+  return INTRO_MOD
 end
 
 local function smoothstep(t)
@@ -86,6 +99,37 @@ local G_SOFT_SHADOW = makeRadDesc(vg.compileStops({
   { 0.55, "rgba(12, 9, 14, 0.28)" },
   { 1.00, "rgba(12, 9, 14, 0.00)" },
 }))
+
+local G_SLAM_GLOW = makeRadDesc(vg.compileStops({
+  { 0.00, "rgba(255, 224, 152, 0.72)" },
+  { 0.38, "rgba(232, 126, 46, 0.36)" },
+  { 0.78, "rgba(130, 82, 58, 0.12)" },
+  { 1.00, "rgba(88, 96, 110, 0.00)" },
+}))
+
+-- Reusable fissure opts & zero-allocation clip context (zero GC per frame)
+local FISSURE_OPTS = { open = 0, tear = 0, heat = 0, debris = 0, leftBias = 0, rightBias = 0 }
+local CLIP_CTX = {
+  e = nil, bob = 0, fc = 0, isVuln = true, isP2 = false, isP3 = false,
+  pal = nil, gr = nil, splitPx = 0, waistLean = 0, headTilt = 0,
+  rimFlash = 0, p = 0, hotPal = nil, showBrokenMask = false,
+  drawIntactWings = false,
+}
+
+-- 3 shattered ivory porcelain mask shards popping outward at p = 0.55 (elapsed = 198f)
+local MASK_SNAP_P = 198 / 360
+local MASK_SHARDS = {
+  -- Large fractured right-upper porcelain plate
+  { sx = 5.5, sy = 16, lx = 34, ly = 68, arcH = 26, rot0 = 0.08, spin = 3.2,
+    v = { -3.5, -9.5, 4.8, -11.2, 6.2, 2.2, 1.4, 7.6, -3.2, 3.8 } },
+  -- Medium left-cheek ivory wedge
+  { sx = -5.0, sy = 24, lx = -29, ly = 72, arcH = 20, rot0 = -0.14, spin = -2.8,
+    v = { -4.6, -5.8, 1.8, -4.2, 2.4, 5.4, -3.0, 6.2 } },
+  -- Small sharp chin splinter
+  { sx = -1.5, sy = 32, lx = -11, ly = 78, arcH = 14, rot0 = 0.25, spin = 4.6,
+    v = { -3.4, -2.0, 3.2, -2.4, 1.2, 3.8, -2.2, 2.6 } },
+}
+local SHARD_POLY = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 
 local G_CHAIN_BURST = makeRadDesc(vg.compileStops({
   { 0.00, "rgba(255, 245, 200, 0.95)" },
@@ -484,10 +528,15 @@ local function drawBrokenChains(p, fc, hotPal, vulnPal)
 end
 
 -- Detached obsidian-and-gold wings plunging & planting blade-tip-first into the basalt
-local function drawPlungingAndPlantedWings(p, fc, hotPal, hotGr, vulnPal, vulnGr, rimFlash)
+local function drawPlungingAndPlantedWings(p, fc, hotPal, hotGr, vulnPal, vulnGr, rimFlash, isLow)
   local drawSingleWing = BODY_PARTS and BODY_PARTS.drawSingleWing
   local wingDefs = BODY_PARTS and BODY_PARTS.WING_DEFS
   if not drawSingleWing or not wingDefs then return end
+
+  -- Subtle outward recoil shudder when the central reliquary slams at p = 0.55
+  local slamU = seg(p, MASK_SNAP_P, MASK_SNAP_P + 0.09)
+  local slamSpread = smoothstep(seg(p, MASK_SNAP_P, MASK_SNAP_P + 0.04)) * 7.0
+  local slamRock = (slamU > 0 and slamU < 1) and (sin(slamU * PI * 3.0) * (1 - slamU) * 0.055) or 0
 
   for i = 1, #WING_FALL_SPECS do
     local sp = WING_FALL_SPECS[i]
@@ -515,27 +564,27 @@ local function drawPlungingAndPlantedWings(p, fc, hotPal, hotGr, vulnPal, vulnGr
         -- Planted impact recoil wobble settling quickly into cold obsidian tombstone
         local uSet = seg(p, sp.t0 + sp.dur, sp.t0 + sp.dur + 0.085)
         local wobble = sin(uSet * PI * 3.0) * (1 - uSet) * 0.085 * sp.side
-        curTipX, curTipY = sp.tipX, sp.tipY
-        rot = sp.landRot + wobble
-        -- Dust puff right at blade-tip impact point
-        if uSet < 0.99 then
+        curTipX = sp.tipX + sp.side * slamSpread
+        curTipY = sp.tipY
+        rot = sp.landRot + wobble + sp.side * slamRock
+        -- Dust puff right at blade-tip impact point (skipped on low quality)
+        if not isLow and uSet < 0.99 then
           local puffA = sin(uSet * PI) * 0.58
           local puffR = 14 + 28 * easeOutCubic(uSet)
-          vg.setFillGradient(setRad(G_DUST_PUFF, sp.tipX, sp.tipY + 2, 2, sp.tipX, sp.tipY + 2, puffR))
-          vg.fillCircle(sp.tipX, sp.tipY + 2, puffR, 14)
+          vg.setFillGradient(setRad(G_DUST_PUFF, curTipX, curTipY + 2, 2, curTipX, curTipY + 2, puffR))
+          vg.fillCircle(curTipX, curTipY + 2, puffR, 14)
           vg.setFillGradient(nil)
-          -- Tiny chipped basalt wedges popping beside planted blade
           local chipH = sin(uSet * PI) * 14
           for k = -1, 1, 2 do
-            local cx = sp.tipX + k * (8 + 18 * uSet)
-            local cy = sp.tipY + 2 - chipH
+            local cx = curTipX + k * (8 + 18 * uSet)
+            local cy = curTipY + 2 - chipH
             vg.setFillColor("#343a44", puffA)
             vg.fillEllipse(cx, cy, 3.2, 2.0, k * uSet * 2.1, 6)
           end
         end
         -- Soft radial oblique basalt contact shadow anchored tightly to the blade tip
         vg.push()
-        vg.translate(sp.tipX + sp.side * 10, sp.tipY + 2)
+        vg.translate(curTipX + sp.side * 10, curTipY + 2)
         vg.scale(1.0, 0.30)
         vg.setFillGradient(setRad(G_SOFT_SHADOW, 0, 0, 2, 0, 0, 26))
         vg.fillCircle(0, 0, 26, 14)
@@ -551,10 +600,11 @@ local function drawPlungingAndPlantedWings(p, fc, hotPal, hotGr, vulnPal, vulnGr
 end
 
 -- Soft mineral cooling steam rising slowly from cracked spine joints & fallen plates
-local function drawMineralCoolingSteam(p, fc, alphaMult)
+local function drawMineralCoolingSteam(p, fc, alphaMult, isLow)
   if p < 0.24 or alphaMult <= 0.02 then return end
   local env = smoothstep(seg(p, 0.24, 0.40)) * alphaMult
-  for i = 1, #STEAM_PUFFS do
+  local step = isLow and 2 or 1
+  for i = 1, #STEAM_PUFFS, step do
     local s = STEAM_PUFFS[i]
     local life = (s.phase + (fc * 0.014 + p * 1.4) * s.rate) % 1.0
     local sx = s.ox + sin(fc * 0.04 + i * 1.7) * 8.0
@@ -569,6 +619,192 @@ local function drawMineralCoolingSteam(p, fc, alphaMult)
       vg.setFillGradient(nil)
       vg.pop()
     end
+  end
+end
+
+-- Recessed dark void carved across the right/upper half of the mask once it shatters at p >= 0.55
+local function drawBrokenMaskCavity(bob, headTilt, vulnPal)
+  vg.push()
+  vg.translate(0, -48 + bob)
+  vg.rotate(headTilt)
+  -- Right upper fracture recess (matches large shard leaving the mask)
+  vg.setFillColor(vulnPal.obsInk, 0.94)
+  vg.beginPath()
+  vg.moveTo(1.8, -33.2)
+  vg.lineTo(6.9, -37.2)
+  vg.lineTo(10.5, -21.2)
+  vg.lineTo(7.2, -14.8)
+  vg.lineTo(2.4, -18.0)
+  vg.closePath()
+  vg.fill()
+  vg.setStrokeColor(vulnPal.porcelainShade, 0.85)
+  vg.setLineWidth(1.05)
+  vg.beginPath()
+  vg.moveTo(1.8, -33.2)
+  vg.lineTo(2.4, -18.0)
+  vg.lineTo(7.2, -14.8)
+  vg.stroke()
+  -- Left cheek missing notch
+  vg.setFillColor(vulnPal.obsInk, 0.90)
+  vg.beginPath()
+  vg.moveTo(-7.8, -14.2)
+  vg.lineTo(-2.6, -12.6)
+  vg.lineTo(-4.0, -7.0)
+  vg.lineTo(-6.2, -8.8)
+  vg.closePath()
+  vg.fill()
+  vg.pop()
+end
+
+-- Zero-GC callback invoked by intro.clipAboveFissure so sinking body clips cleanly inside basalt mouth
+local function drawClippedReliquary()
+  local c = CLIP_CTX
+  if not c.e then return end
+  BODY_PARTS.drawLowerSpineAndObelisk(c.bob, c.fc, c.isVuln, c.isP2, c.isP3, c.pal, c.gr, FALL_SPINE, 0, c.waistLean, c.rimFlash)
+  vg.push()
+  vg.translate(0, -12 + c.bob)
+  vg.rotate(c.waistLean)
+  vg.translate(0, -(-12 + c.bob))
+  BODY_PARTS.drawHexChestTorso(c.bob, c.fc, c.isVuln, c.isP2, c.isP3, c.pal, c.gr, c.splitPx, c.rimFlash)
+  BODY_PARTS.drawReliquaryHead(c.e, c.bob, c.fc, c.isVuln, c.isP2, c.isP3, false, false, c.pal, c.gr, c.headTilt, FALL_EYE, c.rimFlash)
+  drawMaskCrackOverlay(c.bob, c.p, c.headTilt, c.hotPal)
+  if c.showBrokenMask then
+    drawBrokenMaskCavity(c.bob, c.headTilt, c.pal)
+  end
+  if c.drawIntactWings then
+    BODY_PARTS.drawWingsAndChainsPass(c.bob, c.fc, c.isVuln, c.isP2, c.isP3, false, c.pal, c.gr, FALL_WINGS_LIVE, FALL_CHAINS_LIVE, c.waistLean, 0, c.rimFlash, "front")
+  end
+  vg.pop()
+end
+
+-- Three convex ivory porcelain mask shards bouncing off the front basalt lip at p >= 0.55
+local function drawShatteredMaskShards(p, vulnPal)
+  if p < MASK_SNAP_P then return end
+  for i = 1, #MASK_SHARDS do
+    local sh = MASK_SHARDS[i]
+    local u = seg(p, MASK_SNAP_P, MASK_SNAP_P + 0.14)
+    local ux = easeOutCubic(u)
+    local cy
+    if u < 0.72 then
+      local t = u / 0.72
+      cy = lerp(sh.sy, sh.ly, t * t) - sin(t * PI) * sh.arcH
+    else
+      local tb = (u - 0.72) / 0.28
+      cy = sh.ly - sin(tb * PI) * (sh.arcH * 0.20)
+    end
+    local cx = lerp(sh.sx, sh.lx, ux)
+    local rot = sh.rot0 + sh.spin * ux
+    local pts = sh.v
+    local cnt = #pts
+    if u >= 0.90 then
+      vg.setFillColor(0.03, 0.02, 0.04, 0.30)
+      vg.fillEllipse(cx, sh.ly + 2.5, 6.2, 2.2, 0, 10)
+    end
+    vg.push()
+    vg.translate(cx, cy)
+    vg.rotate(rot)
+    for k = 1, cnt do SHARD_POLY[k] = pts[k] end
+    vg.setFillColor(vulnPal.porcelainLit)
+    tracePolyN(SHARD_POLY, cnt)
+    vg.fill()
+    vg.setStrokeColor(vulnPal.porcelainInk)
+    vg.setLineWidth(1.05)
+    vg.stroke()
+    vg.setStrokeColor(vulnPal.porcelainShade)
+    vg.setLineWidth(0.75)
+    vg.beginPath(); vg.moveTo(pts[1], pts[2]); vg.lineTo(pts[3], pts[4]); vg.stroke()
+    vg.pop()
+  end
+end
+
+-- Solitary last pulse of the diamond eye synchronized with bell_toll (p = 0.661)
+-- Mirrors the exact waistLean + headTilt transform stack used by drawClippedReliquary
+local function drawLastEyePulse(bob, waistLean, headTilt, p, hotPal)
+  if p < 0.61 or p >= 0.77 then return end
+  local bellP = 238 / 360
+  local env
+  if p < bellP then
+    env = easeOutCubic(seg(p, 0.61, bellP))
+  else
+    env = 1 - smoothstep(seg(p, bellP, 0.77))
+  end
+  if env <= 0.02 then return end
+  vg.push()
+  vg.translate(0, -12 + bob)
+  vg.rotate(waistLean)
+  vg.translate(0, -(-12 + bob))
+  vg.translate(0, -48 + bob)
+  vg.rotate(headTilt)
+  vg.translate(0, -21.5)
+  vg.mulAlpha(env)
+  local rGlow = 14 + 18 * env
+  vg.setFillGradient(setRad(G_EYE_GLINT, 0, 0, 1.5, 0, 0, rGlow))
+  vg.fillCircle(0, 0, rGlow, 16)
+  vg.setFillGradient(nil)
+  -- Razor horizontal dying needle
+  local rx = 24 * env
+  local ry = 1.6 * env + 0.4
+  POLY_QUAD[1], POLY_QUAD[2] = -rx, 0
+  POLY_QUAD[3], POLY_QUAD[4] = 0, -ry
+  POLY_QUAD[5], POLY_QUAD[6] = rx, 0
+  POLY_QUAD[7], POLY_QUAD[8] = 0, ry
+  vg.setFillColor("#fff4d4")
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+  -- Dim amber diamond iris core
+  local drx = 2.6 * env
+  local dry = 7.4 * env
+  POLY_QUAD[1], POLY_QUAD[2] = 0, -dry
+  POLY_QUAD[3], POLY_QUAD[4] = drx, 0
+  POLY_QUAD[5], POLY_QUAD[6] = 0, dry
+  POLY_QUAD[7], POLY_QUAD[8] = -drx, 0
+  vg.setFillColor(hotPal.eyeHot)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+  vg.pop()
+end
+
+-- Brief impact glow & low cold slate-white mineral mist waves (Acts 3 & 4 -> HIGHLANDS omen)
+local function drawSlamGlowAndColdMist(p, fc, isLow)
+  -- Short slam heat flare right on basalt mouth at p = 0.55
+  if p >= MASK_SNAP_P and p < 0.70 then
+    local u = seg(p, MASK_SNAP_P, 0.70)
+    local a = (1 - u) * (1 - u) * 0.78
+    if a > 0.02 then
+      local r = 56 + 115 * easeOutCubic(u)
+      vg.push()
+      vg.translate(0, 56)
+      vg.scale(1.0, 0.42)
+      vg.mulAlpha(a)
+      vg.setFillGradient(setRad(G_SLAM_GLOW, 0, 0, 6, 0, 0, r))
+      vg.fillCircle(0, 0, r, 22)
+      vg.setFillGradient(nil)
+      vg.pop()
+    end
+  end
+  -- Concentric low cold mineral mist rings drifting out across basalt (Act 4)
+  if p < 0.74 then return end
+  local ringCount = isLow and 1 or 3
+  for k = 1, ringCount do
+    local startP = 0.74 + (k - 1) * 0.065
+    local u = seg(p, startP, min(1.0, startP + 0.22))
+    if u > 0.01 and u < 0.99 then
+      local r = 44 + 190 * easeOutCubic(u)
+      local a = sin(u * PI) * (isLow and 0.26 or (0.34 - (k - 1) * 0.06))
+      vg.setStrokeColor(0.84, 0.90, 0.95, a)
+      vg.setLineWidth(max(1.0, (3.2 - u * 1.8)))
+      vg.strokeEllipse(0, 56, r, r * 0.40, 0, 32)
+    end
+  end
+  -- Subtle cold haze cushion settling over the sealed chasm
+  if not isLow and p >= 0.78 then
+    local hzA = smoothstep(seg(p, 0.78, 0.92)) * (0.28 + 0.06 * sin((fc or 0) * 0.04))
+    vg.push()
+    vg.translate(0, 56)
+    vg.scale(1.0, 0.36)
+    vg.mulAlpha(hzA)
+    vg.setFillGradient(setRad(G_COOL_STEAM, 0, 0, 10, 0, 0, 148))
+    vg.fillCircle(0, 0, 148, 22)
+    vg.setFillGradient(nil)
+    vg.pop()
   end
 end
 
@@ -631,7 +867,8 @@ function M.draw(e, fc, world)
   local fCount = fc or 0
   local maxT = max(1, e.deathMaxTimer or 360)
   local p = clamp01((e.deathProgress ~= nil) and e.deathProgress or (1.0 - ((e.deathTimer or 0) / maxT)))
-  if p >= 0.999 then return end
+  local isLow = graphicsQuality.isLowQuality()
+  local introMod = getIntroMod()
 
   local startPhase = e.deathStartPhase or (e.isPhase3 and 3 or (e.isEnraged and 2 or 1))
   local hotPal, hotGr = resolveStartPalette(startPhase)
@@ -644,16 +881,25 @@ function M.draw(e, fc, world)
   local isP3 = isHot and (startPhase == 3)
 
   local faceSign = (e.facing == -1) and -1 or 1
-  local tremorAmp = (p < 0.22) and (4.2 * (1 - p * 1.4)) or ((p < 0.50) and (1.4 * (1 - seg(p, 0.22, 0.50))) or 0)
+  local tremorAmp = 0
+  if p < 0.22 then
+    tremorAmp = 4.2 * (1 - p * 1.4)
+  elseif p < 0.50 then
+    tremorAmp = 1.4 * (1 - seg(p, 0.22, 0.50))
+  elseif p >= MASK_SNAP_P and p < 0.60 then
+    tremorAmp = 4.0 * (1 - seg(p, MASK_SNAP_P, 0.60))
+  end
   local tx = sin(fCount * 2.1 + p * 60) * tremorAmp
   local ty = cos(fCount * 2.6 + p * 45) * tremorAmp * 0.55
 
-  -- Lower spine cascade & body slump through Acts 1-2 (holds cleanly for p > 0.50 until Phase 3)
+  -- Lower spine cascade & body slump (Acts 1-2) -> frontal slam & tilted burial into hexagonal fissure (Acts 3-4)
   local act1U = smoothstep(seg(p, 0.00, 0.22))
   local act2U = smoothstep(seg(p, 0.22, 0.50))
-  local bob = act1U * 8.0 + act2U * 24.0
-  local waistLean = 0.04 * act1U + 0.14 * act2U
-  local headTilt = 0.06 * act1U + 0.18 * act2U
+  local slamU = easeInQuad(seg(p, 0.50, MASK_SNAP_P))
+  local sinkU = smoothstep(seg(p, MASK_SNAP_P, 0.78))
+  local bob = act1U * 8.0 + act2U * 24.0 + slamU * 28.0 + sinkU * 46.0
+  local waistLean = 0.04 * act1U + 0.14 * act2U + 0.10 * slamU - 0.02 * sinkU
+  local headTilt = 0.06 * act1U + 0.18 * act2U + 0.12 * slamU + 0.04 * sinkU
   local rimFlash = isHot and (0.35 * (1 - act1U)) or 0
   local splitPx = (startPhase == 3 and 4.0 or (startPhase == 2 and 2.2 or 0.0)) * (1 - act2U * 0.72)
 
@@ -666,12 +912,22 @@ function M.draw(e, fc, world)
   FALL_SPINE.finialLagY = -3.2 * cascadeU
   FALL_SPINE.cavityHeat = isHot and 0.65 or 0.0
 
-  FALL_EYE.slitOpen = lerp(0.85, 0.38, smoothstep(seg(p, 0.14, 0.48)))
+  local eyeLit
+  if p < 0.24 then
+    eyeLit = 1.0
+  elseif p < 0.55 then
+    eyeLit = lerp(0.90, 0.50, seg(p, 0.24, 0.55))
+  elseif p < 0.61 then
+    eyeLit = lerp(0.50, 0.18, seg(p, 0.55, 0.61))
+  else
+    eyeLit = 0.0
+  end
+  FALL_EYE.slitOpen = lerp(0.85, 0.34, smoothstep(seg(p, 0.14, 0.60)))
   FALL_EYE.lookX = 0
   FALL_EYE.lookY = 0.25 * act2U
   FALL_EYE.flare = (p < 0.09) and (1 - p / 0.09) or 0
   FALL_EYE.crackGlow = (p >= 0.144 and p < 0.34) and (1 - seg(p, 0.144, 0.34)) or 0
-  FALL_EYE.lit = (p < 0.24) and 1.0 or lerp(0.90, 0.50, seg(p, 0.24, 0.50))
+  FALL_EYE.lit = eyeLit
 
   -- Intact Act 1 wings sag & shudder, then hide individually as each detached spec takes over
   for i = 1, 6 do
@@ -700,6 +956,31 @@ function M.draw(e, fc, world)
 
   updateFallGauntlets(p, isHot and 0.85 or 0.12)
 
+  -- Reopened hexagonal basalt fissure parameters (Acts 3 & 4)
+  local useFissure = (introMod ~= nil and p >= 0.51)
+  if useFissure then
+    FISSURE_OPTS.tear = easeOutCubic(seg(p, 0.51, 0.58))
+    if p < 0.78 then
+      FISSURE_OPTS.open = easeOutCubic(seg(p, 0.525, 0.60)) * 0.88
+    else
+      FISSURE_OPTS.open = lerp(0.88, 0.34, smoothstep(seg(p, 0.78, 0.90)))
+    end
+    if p < MASK_SNAP_P then
+      FISSURE_OPTS.heat = lerp(0.0, 0.52, seg(p, 0.51, MASK_SNAP_P))
+    elseif p < 0.78 then
+      FISSURE_OPTS.heat = lerp(0.52, 0.12, smoothstep(seg(p, MASK_SNAP_P, 0.78)))
+    else
+      FISSURE_OPTS.heat = lerp(0.12, 0.0, smoothstep(seg(p, 0.78, 0.90)))
+    end
+    if isLow then
+      FISSURE_OPTS.debris = 0
+    elseif p < 0.68 then
+      FISSURE_OPTS.debris = sin(seg(p, MASK_SNAP_P, 0.68) * PI)
+    else
+      FISSURE_OPTS.debris = 0
+    end
+  end
+
   -- Unmirrored falling Litocistos (world-relative snapshot matches live orbit space)
   if world ~= nil or e.deathLitocistos then
     drawFallingLitocistos(e, p, fCount, hotPal, vulnPal)
@@ -709,54 +990,69 @@ function M.draw(e, fc, world)
   vg.scale(faceSign, 1)
   vg.translate(tx, ty)
 
-  -- Soft feathered ground shadow spreading gently as monolith slumps downward
-  vg.push()
-  vg.translate(0, 56)
-  vg.scale(1.0, 0.27)
-  local shR = 72 + 28 * act2U
-  vg.setFillGradient(setRad(G_SOFT_SHADOW, 0, 0, 8, 0, 0, shR))
-  vg.fillCircle(0, 0, shR, 20)
-  vg.setFillGradient(nil)
-  vg.pop()
+  -- Reopened basalt chasm rear wall & radial cracks (beneath body & fallen props)
+  if useFissure then
+    introMod.drawFissureBack(FISSURE_OPTS, fCount)
+  end
 
-  -- Fallen/planted hand shadows & hands
+  -- Soft feathered ground shadow softening as the body enters the chasm
+  local shadowEnv = useFissure and (1 - smoothstep(seg(p, MASK_SNAP_P, 0.72)) * 0.65) or 1.0
+  if shadowEnv > 0.04 then
+    vg.push()
+    vg.translate(0, 56)
+    vg.scale(1.0, 0.27)
+    vg.mulAlpha(shadowEnv)
+    local shR = 72 + 28 * act2U
+    vg.setFillGradient(setRad(G_SOFT_SHADOW, 0, 0, 8, 0, 0, shR))
+    vg.fillCircle(0, 0, shR, 20)
+    vg.setFillGradient(nil)
+    vg.pop()
+  end
+
+  -- Fallen/planted hand shadows & detached obsidian-and-gold wings
   hands.drawHandGroundShadows(e, 0, true, false, false, FALL_GAUNTLETS)
+  drawPlungingAndPlantedWings(p, fCount, hotPal, hotGr, vulnPal, vulnGr, rimFlash, isLow)
 
-  -- Rear detached wings (planted obsidian blades behind body)
-  drawPlungingAndPlantedWings(p, fCount, hotPal, hotGr, vulnPal, vulnGr, rimFlash)
-
-  -- Falling spine, obelisk, waist blocks & detached finial
-  BODY_PARTS.drawLowerSpineAndObelisk(bob, fCount, isVuln, isP2, isP3, pal, gr, FALL_SPINE, 0, waistLean, rimFlash)
+  -- Populate zero-GC clip context for body & mask
+  CLIP_CTX.e = e; CLIP_CTX.bob = bob; CLIP_CTX.fc = fCount
+  CLIP_CTX.isVuln = isVuln; CLIP_CTX.isP2 = isP2; CLIP_CTX.isP3 = isP3
+  CLIP_CTX.pal = pal; CLIP_CTX.gr = gr; CLIP_CTX.splitPx = splitPx
+  CLIP_CTX.waistLean = waistLean; CLIP_CTX.headTilt = headTilt
+  CLIP_CTX.rimFlash = rimFlash; CLIP_CTX.p = p; CLIP_CTX.hotPal = hotPal
+  CLIP_CTX.showBrokenMask = (p >= MASK_SNAP_P)
+  CLIP_CTX.drawIntactWings = (p < 0.48)
 
   -- Sputtering vertical levitation filament (snaps at p=0.19)
   if isHot then
     drawFailingLevitationFilament(bob, p, fCount, hotPal)
   end
 
-  -- Upper body articulated around WAIST_PIVOT_Y (-12 + bob)
-  vg.push()
-  vg.translate(0, -12 + bob)
-  vg.rotate(waistLean)
-  vg.translate(0, -(-12 + bob))
+  if useFissure then
+    -- Clip sinking reliquary bust cleanly above the jagged basalt front lip
+    introMod.clipAboveFissure(FISSURE_OPTS, drawClippedReliquary)
+    introMod.drawFissureFrontLip(FISSURE_OPTS, fCount)
+  else
+    drawClippedReliquary()
+  end
 
-  BODY_PARTS.drawHexChestTorso(bob, fCount, isVuln, isP2, isP3, pal, gr, splitPx, rimFlash)
-  BODY_PARTS.drawReliquaryHead(e, bob, fCount, isVuln, isP2, isP3, false, false, pal, gr, headTilt, FALL_EYE, rimFlash)
-  drawMaskCrackOverlay(bob, p, headTilt, hotPal)
-
-  -- Intact Act 1 wings & taut pre-snap diamond chains
-  BODY_PARTS.drawWingsAndChainsPass(bob, fCount, isVuln, isP2, isP3, false, pal, gr, FALL_WINGS_LIVE, FALL_CHAINS_LIVE, waistLean, 0, rimFlash, "front")
-  vg.pop()
-
-  -- Surgical eye glint cross in Act 1 entry
+  -- Surgical eye glint cross in Act 1 entry & solitary bell-toll pulse in Act 3
   drawEyeFaultFlash(-70 + bob, p, hotPal)
+  drawLastEyePulse(bob, waistLean, headTilt, p, hotPal)
 
   -- Shattered gold links & twin bicone plumb weights (p >= 0.061)
   drawBrokenChains(p, fCount, hotPal, vulnPal)
 
-  -- Mineral cooling steam rising softly from collapsed blocks (Act 2+)
-  drawMineralCoolingSteam(p, fCount, 1.0)
+  -- Shattered ivory porcelain mask shards bouncing off the front basalt lip (p >= 0.55)
+  drawShatteredMaskShards(p, vulnPal)
 
-  -- Disconnected porcelain hands (cooling, falling, dry bounce & right-hand weak twitch)
+  -- Impact glow & concentric cold mineral mist waves (Acts 3 & 4 -> HIGHLANDS)
+  drawSlamGlowAndColdMist(p, fCount, isLow)
+
+  -- Mineral cooling steam rising softly from collapsed blocks / sealed fissure
+  local steamAlpha = (p < 0.78) and 1.0 or lerp(1.0, 0.55, seg(p, 0.78, 1.0))
+  drawMineralCoolingSteam(p, fCount, steamAlpha, isLow)
+
+  -- Disconnected porcelain hands resting open beside the buried relic
   hands.drawFloatingPorcelainHands(e, 0, fCount, isVuln, isP2, isP3, false, rimFlash * 0.6, FALL_GAUNTLETS, "front", false)
 
   vg.pop()
@@ -840,22 +1136,28 @@ function M.runZeroGcTest()
     },
   }
   local scratchCanvas = love.graphics.newCanvas(256, 256)
+  local canvasSpec = { scratchCanvas, stencil = true }
   local prevCanvas = love.graphics.getCanvas()
+  local prevSpec = prevCanvas and { prevCanvas, stencil = true } or nil
+  local prevVis = graphicsQuality.getVisualQuality()
   local function step(i)
-    local p = ((i - 1) % 240) / 240
+    local p = ((i - 1) % 360) / 360
     dummyBoss.deathProgress = p
     dummyBoss.deathTimer = 360 * (1 - p)
-    love.graphics.setCanvas(scratchCanvas)
+    love.graphics.setCanvas(canvasSpec)
     love.graphics.clear(0, 0, 0, 0)
     vg.setIdentity()
     vg.setAlpha(0.8)
     vg.translate(128, 128)
     M.draw(dummyBoss, i, dummyWorld)
-    love.graphics.setCanvas(prevCanvas)
+    if prevSpec then love.graphics.setCanvas(prevSpec) else love.graphics.setCanvas() end
   end
 
-  -- Warmup
-  for i = 1, 12 do step(i) end
+  -- Warmup (both high and low modes)
+  graphicsQuality.setVisualQuality("high")
+  for i = 1, 18 do step(i * 20) end
+  graphicsQuality.setVisualQuality("low")
+  for i = 1, 6 do step(i * 55) end
 
   local origTri = love.math.triangulate
   local prevJit = jit and jit.status and jit.status()
@@ -868,22 +1170,28 @@ function M.runZeroGcTest()
   local ok, err = pcall(function()
     love.math.triangulate = triHook
     if jit and jit.off then jit.off(); jit.flush() end
-    collectgarbage("collect")
-    collectgarbage("collect")
-    collectgarbage("stop")
-    local memBefore = collectgarbage("count")
-    for i = 1, 240 do
-      step(20 + i)
+    local deltas = {}
+    for _, qMode in ipairs({ "high", "low" }) do
+      graphicsQuality.setVisualQuality(qMode)
+      collectgarbage("collect")
+      collectgarbage("collect")
+      collectgarbage("stop")
+      local memBefore = collectgarbage("count")
+      for i = 1, 360 do
+        step(i)
+      end
+      deltas[qMode] = collectgarbage("count") - memBefore
+      collectgarbage("restart")
     end
-    local deltaKb = collectgarbage("count") - memBefore
-    collectgarbage("restart")
     love.math.triangulate = origTri
     if prevJit and jit and jit.on then jit.on() end
-    print(string.format("[UNIT BOSS2 DEATH FASE2 ZERO-GC] 240f delta=%.2fKB tri=%d", deltaKb, triCalls))
+    print(string.format("[UNIT BOSS2 DEATH FASE3 ZERO-GC] 360f high=%.2fKB low=%.2fKB tri=%d", deltas.high, deltas.low, triCalls))
     assert(triCalls == 0, string.format("Boss 2 death zero-GC triggered triangulate %d times", triCalls))
-    assert(deltaKb <= 0.5, string.format("Boss 2 death zero-GC exceeded 0.5KB: %.2fKB", deltaKb))
+    assert(deltas.high <= 0.5 and deltas.low <= 0.5,
+      string.format("Boss 2 death zero-GC exceeded 0.5KB: high=%.2fKB low=%.2fKB", deltas.high, deltas.low))
     assert(abs(vg.getAlpha() - 0.8) < 1e-4, "vg alpha leaked during Boss 2 death render")
   end)
+  graphicsQuality.setVisualQuality(prevVis)
   collectgarbage("restart")
   love.math.triangulate = origTri
   if prevJit and jit and jit.on then jit.on() end

@@ -763,7 +763,7 @@ M.BODY_PARTS = {
   DEFAULT_WINGS = DEFAULT_WINGS,
 }
 intro.bindParts(M.BODY_PARTS)
-death.bindParts(M.BODY_PARTS)
+death.bindParts(M.BODY_PARTS, intro)
 
 -- ============================================================================
 -- 5. Master Entry Point (SPAWN_INTRO delegated to abyssalMonolithIntro.lua)

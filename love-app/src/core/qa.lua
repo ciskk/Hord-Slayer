@@ -91,6 +91,9 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_death_act1",
   "v1_boss2_death_act1_crack",
   "v1_boss2_death_act2",
+  "v1_boss2_death_act3",
+  "v1_boss2_death_act3_pulse",
+  "v1_boss2_death_act4",
   "v1_boss1_intro_seal",
   "v1_boss1_intro_transition",
   "v1_boss1_intro_emerge",
@@ -597,6 +600,9 @@ local BOSS2_DEATH_SCENES = {
   v1_boss2_death_act1       = { progress = 0.085, startPhase = 3 },
   v1_boss2_death_act1_crack = { progress = 0.165, startPhase = 2 },
   v1_boss2_death_act2       = { progress = 0.460, startPhase = 1 },
+  v1_boss2_death_act3       = { progress = 0.575, startPhase = 3 },
+  v1_boss2_death_act3_pulse = { progress = 0.665, startPhase = 2 },
+  v1_boss2_death_act4       = { progress = 0.900, startPhase = 1 },
 }
 
 local function applyBoss2DeathQaState(b, cfg, p)

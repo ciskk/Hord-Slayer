@@ -3836,6 +3836,12 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   cam.cinematic.letterboxProgress = snap.letterboxProgress
   cam.cinematic.panX, cam.cinematic.panY, cam.cinematic.bossZoom = snap.panX, snap.panY, snap.bossZoom
   environment.clearBloodSplats()
+  local lsMod = package.loaded["src.render.lightingSystem"] or require("src.render.lightingSystem")
+  local _, _, _, _, _, _, lInt1 = lsMod.getBoss2DeathLightParams({ x = 0, y = 0, deathProgress = 0.14, deathMaxTimer = 360 })
+  local _, _, _, _, _, _, lIntSlam = lsMod.getBoss2DeathLightParams({ x = 0, y = 0, deathProgress = 0.55, deathMaxTimer = 360 })
+  local _, _, _, _, _, _, lIntEnd = lsMod.getBoss2DeathLightParams({ x = 0, y = 0, deathProgress = 1.0, deathMaxTimer = 360 })
+  assert(lInt1 > 0.65 and lIntSlam > 0.70 and lIntEnd == 0,
+    "Boss 2 death light must peak in Act 1/slam and fade to 0 at p=1.0")
   assert(require("src.render.bosses.abyssalMonolithDeath").runZeroGcTest() == true, "Boss 2 death Zero-GC failed")
   return true
 end
