@@ -224,6 +224,19 @@ local APOPHIS_BILE_FX = {
       { ang = 5.18, dist = 1.15, r = 2.5 },
     },
   },
+  monolithProj = {
+    orbHaloStops = vg.compileStops({
+      { 0.0,  "rgba(255, 224, 140, 0.72)" },
+      { 0.42, "rgba(255, 118, 32, 0.42)" },
+      { 1.0,  "rgba(120, 22, 12, 0)" },
+    }),
+    orbTailStops = vg.compileStops({
+      { 0.0,  "rgba(255, 118, 32, 0)" },
+      { 0.55, "rgba(232, 93, 22, 0.45)" },
+      { 1.0,  "rgba(255, 210, 114, 0.85)" },
+    }),
+    meteorSmokeStops = METEOR_SMOKE_STOPS,
+  },
 }
 local APOPHIS_BILE_HALO_STOPS = vg.compileStops({
   { 0.0,  "rgba(200, 255, 203, 0.78)" },
@@ -314,10 +327,9 @@ local ASTRAL_RED_TRAIL = vg.compileStops({
   { 1.0, "rgba(255, 255, 255, 0.9)" },
 })
 local BASALT_LANCE_TAIL = vg.compileStops({
-  { 0.0, "rgba(230, 126, 34, 0)" },
-  { 0.5, "rgba(231, 76, 60, 0.55)" },
-  { 0.85, "rgba(243, 156, 18, 0.85)" },
-  { 1.0, "#ffffff" },
+  { 0.0,  "rgba(255, 148, 54, 0)" },
+  { 0.52, "rgba(232, 93, 22, 0.55)" },
+  { 1.0,  "#ffd272" },
 })
 local ABYSSAL_BOLT_GRAD = vg.compileStops({
   { 0.0, "rgba(142, 68, 173, 0)" },
@@ -1066,96 +1078,76 @@ local function drawBossTelegraphs(world, frameCount, alphaMul)
       lg.polygon("line", pts)
 
     elseif tp == "FALLING_ROCK" then
+      -- Layer 1 (Ground plane): 2.5D elliptical target, radial cracks & growing impact shadow
+      -- Airborne obsidian-magma boulder renders in drawProjectiles (Layer 2, above boss & hero!)
       local r = tel.radius or 44
+      local ry = r * 0.72
       local rx = r * (0.28 + 0.72 * p)
+      local sry = rx * 0.72
+      local seed = tel.seed or ((tx * 0.07 + ty * 0.13) % 10)
       vg.push()
       vg.setIdentity()
       vg.mulAlpha(aMul)
 
-      -- Soft feathered contact shadow growing tightly toward impact radius
-      useRadGrad(tx, ty, 2, tx, ty, max(4, rx * 1.15), METEOR_SHADOW_STOPS)
-      vg.fillEllipse(tx, ty, rx * 1.15, rx * 0.70, 0, 24)
+      -- Dark volcanic impact bed
+      vg.setFillColor("#18090c", 0.24 + p * 0.16)
+      vg.fillEllipse(tx, ty, r, ry, 0, 24)
+
+      -- Soft feathered contact shadow growing tightly toward impact ellipse
+      useRadGrad(tx, ty, 2, tx, ty, max(4, rx * 1.12), METEOR_SHADOW_STOPS)
+      vg.fillEllipse(tx, ty, rx * 1.12, sry * 1.06, 0, 22)
       vg.setFillGradient(nil)
-      -- Subtle warm glow dusting the target center as meteor descends
-      if p > 0.55 then
-        local hotA = (p - 0.55) / 0.45
-        vg.setFillColor(243 / 255, 130 / 255, 32 / 255, 0.14 + hotA * 0.20)
-        vg.fillEllipse(tx, ty, rx * 0.58, rx * 0.34, 0, 18)
+
+      if p > 0.45 then
+        local hotA = (p - 0.45) / 0.55
+        vg.setFillColor("#ff7a24", 0.14 + hotA * 0.22)
+        vg.fillEllipse(tx, ty, rx * 0.56, sry * 0.54, 0, 16)
       end
 
-      -- Outer volcanic fault target ring
-      vg.setStrokeColor(230 / 255, 116 / 255, 28 / 255, 0.48)
+      -- 4 micro-cracks opening as impact approaches
+      local cLen = r * (0.22 + 0.62 * p)
+      vg.beginPath()
+      for ci = 0, 3 do
+        local ang = 0.48 + ci * (PI * 0.5) + seed * 0.25
+        local ca, sa = cos(ang), sin(ang)
+        vg.moveTo(tx + ca * (cLen * 0.15), ty + sa * (cLen * 0.15) * 0.72)
+        vg.lineTo(tx + ca * (cLen * 0.58) - sa * 3.0, ty + sa * (cLen * 0.58) * 0.72 + ca * 2.0)
+        vg.lineTo(tx + ca * cLen, ty + sa * cLen * 0.72)
+      end
+      vg.setStrokeColor("#0c0912", 0.85)
+      vg.setLineWidth(2.4)
+      vg.stroke()
+      if p > 0.42 then
+        vg.setStrokeColor(p > 0.82 and "#fff3cc" or "#ff8a24", 0.42 + p * 0.52)
+        vg.setLineWidth(1.05)
+        vg.stroke()
+      end
+
+      -- Zero-GC dashed 2.5D elliptical target rim with dark ink bed
+      local hotCol = (p > 0.82) and "#fff6cc" or "#f39c12"
+      vg.setStrokeColor("#0c0912", 0.72)
+      vg.setLineWidth(3.4)
+      vg.beginPath()
+      for di = 0, 17 do
+        local a0 = di * (TAU / 18)
+        local am = a0 + (TAU / 18) * 0.28
+        local a1 = a0 + (TAU / 18) * 0.56
+        vg.moveTo(tx + cos(a0) * r, ty + sin(a0) * ry)
+        vg.lineTo(tx + cos(am) * r, ty + sin(am) * ry)
+        vg.lineTo(tx + cos(a1) * r, ty + sin(a1) * ry)
+      end
+      vg.stroke()
+      vg.setStrokeColor(hotCol, 0.78 + p * 0.20)
       vg.setLineWidth(1.8)
-      vg.setLineDash(DASH_FALLING_ROCK)
-      vg.strokeCircle(tx, ty, r, 32)
-      vg.setLineDash(nil)
+      vg.stroke()
 
-      -- Contracting amber->white climax ring
-      local warnR = r + 1.4 * r * (1 - p)
-      if p > 0.85 then
-        vg.setStrokeColor("#fff6cc")
-        vg.setLineWidth(3.4)
-      else
-        vg.setStrokeColor(243 / 255, 146 / 255, 24 / 255, 0.36 + p * 0.62)
-        vg.setLineWidth(2.2)
-      end
-      vg.strokeCircle(tx, ty, warnR, 32)
+      -- Contracting amber->cream elliptical warning ring
+      local warnRx = r + 1.25 * r * (1 - p)
+      local warnRy = warnRx * 0.72
+      vg.setStrokeColor(p > 0.85 and "#fff6cc" or "#ff9a36", p > 0.85 and 0.96 or (0.38 + p * 0.58))
+      vg.setLineWidth(p > 0.85 and 3.0 or 2.0)
+      strokeCleanEllipse(tx, ty, warnRx, warnRy, 28)
 
-      -- Faceted basalt meteor falling with tapered smoke/ember wake
-      if p > 0.55 then
-        local fallT = (p - 0.55) / 0.45
-        local alt = (1 - fallT * fallT) * 145
-        local ry = ty - alt
-        local mSpin = fallT * 1.4 + (tel.seed or 0) * 0.3
-
-        -- Tapered smoke & fire trail above meteor
-        useLinGrad(tx, ry, tx, ry - 48, METEOR_SMOKE_STOPS)
-        vg.beginPath()
-        vg.moveTo(tx - 12, ry - 4)
-        vg.quadraticCurveTo(tx - 8, ry - 26, tx, ry - 52)
-        vg.quadraticCurveTo(tx + 8, ry - 26, tx + 12, ry - 4)
-        vg.closePath()
-        vg.fill()
-        vg.setFillGradient(nil)
-
-        -- Ember sparks trailing upward
-        vg.setFillColor("#f39c12")
-        vg.fillCircle(tx - 5 + sin(t * 2 + i) * 3, ry - 24, 1.8, 8)
-        vg.setFillColor("#fff4b8")
-        vg.fillCircle(tx + 4 - sin(t * 2.4 + i) * 3, ry - 18, 1.5, 8)
-
-        -- Rotating 2-plane volcanic boulder with dark gothic ink contour
-        vg.push()
-        vg.translate(tx, ry)
-        vg.rotate(mSpin)
-        vg.setFillColor("#1b1f24")
-        vg.beginPath()
-        vg.moveTo(0, -16); vg.lineTo(-14, -5); vg.lineTo(-10, 12); vg.lineTo(1, 16); vg.closePath()
-        vg.fill()
-        vg.setFillColor("#3d4752")
-        vg.beginPath()
-        vg.moveTo(0, -16); vg.lineTo(14, -3); vg.lineTo(10, 11); vg.lineTo(1, 16); vg.closePath()
-        vg.fill()
-        vg.setStrokeColor("#0b0d12")
-        vg.setLineWidth(2.6)
-        vg.beginPath()
-        vg.moveTo(0, -16); vg.lineTo(14, -3); vg.lineTo(10, 11); vg.lineTo(1, 16); vg.lineTo(-10, 12); vg.lineTo(-14, -5); vg.closePath()
-        vg.stroke()
-
-        -- Incandescent magma fissures across boulder face + glowing heart
-        vg.setStrokeColor("#f39c12")
-        vg.setLineWidth(2.2)
-        vg.beginPath()
-        vg.moveTo(-8, -4); vg.lineTo(0, 1); vg.lineTo(8, -2)
-        vg.moveTo(0, 1); vg.lineTo(2, 11)
-        vg.stroke()
-        vg.setStrokeColor("#fff6cc")
-        vg.setLineWidth(1.0)
-        vg.stroke()
-        vg.setFillColor("#fff4b8")
-        vg.fillCircle(0, 1, 2.4, 8)
-        vg.pop()
-      end
       vg.pop()
 
     elseif tp == "FISSURE_NODE" then
@@ -3062,6 +3054,34 @@ function M.drawGroundHazards(world, frameCount, cam)
           local br = bp.radius or 7.5
           vg.setFillColor(0.08, 0.04, 0.02, 0.30)
           vg.fillEllipse(bp.x, bp.y + 6, br * 1.05, br * 0.42, 0, 10)
+        elseif bp and bp.type == "MONOLITH_ORB" then
+          local mr = bp.radius or 15
+          vg.setFillColor(0.06, 0.03, 0.08, 0.38)
+          vg.fillEllipse(bp.x, bp.y + 12, mr * 1.05, mr * 0.48, 0, 12)
+        end
+      end
+      vg.pop()
+      vg.reset()
+    end
+
+    -- Ground shadows for Monolith projectiles (OBSIDIAN_SHARD / BASALT_LANCE), capped at 16
+    local ebsSh = world.enemyBullets
+    if ebsSh and #ebsSh > 0 then
+      local shDrawn = 0
+      vg.reset()
+      vg.push()
+      vg.setAlpha(projAlpha)
+      vg.setFillColor(0.06, 0.03, 0.08, 0.32)
+      for ei = 1, #ebsSh do
+        if shDrawn >= 16 then break end
+        local eb = ebsSh[ei]
+        if eb and eb.x and eb.y then
+          local bt = eb.bulletType or eb.kind
+          if bt == "BASALT_LANCE" or bt == "OBSIDIAN_SHARD" or eb.fromPillarShard then
+            local sr = eb.radius or 7
+            vg.fillEllipse(eb.x, eb.y + 9, sr * 1.15, sr * 0.46, 0, 8)
+            shDrawn = shDrawn + 1
+          end
         end
       end
       vg.pop()
@@ -3095,6 +3115,222 @@ function M.drawGroundHazards(world, frameCount, cam)
   end
 
   lg.setColor(1, 1, 1, 1)
+end
+
+-- Boss 2 (Ignis Lithos) projectile & airborne meteor helpers (stored on M to keep drawProjectiles under LuaJIT's 60-upvalue limit)
+function M.drawMonolithHomingOrb(bp, r, ang, fc, simpleEffects)
+  local pulse = 0.90 + 0.10 * sin(fc * 0.20 + (bp.x or 0) * 0.04)
+  if not simpleEffects then
+    vg.push()
+    vg.rotate(ang)
+    useLinGrad(-r * 2.5, 0, r * 0.4, 0, APOPHIS_BILE_FX.monolithProj.orbTailStops)
+    vg.beginPath()
+    vg.moveTo(-r * 2.5, 0)
+    vg.quadraticCurveTo(-r * 0.9, -r * 0.72, r * 0.35, -r * 0.28)
+    vg.lineTo(r * 0.35, r * 0.28)
+    vg.quadraticCurveTo(-r * 0.9, r * 0.72, -r * 2.5, 0)
+    vg.closePath()
+    vg.fill()
+    vg.setFillGradient(nil)
+    vg.pop()
+
+    useRadGrad(0, 0, 2, 0, 0, r * 1.95 * pulse, APOPHIS_BILE_FX.monolithProj.orbHaloStops)
+    vg.fillCircle(0, 0, r * 1.95 * pulse, 16)
+    vg.setFillGradient(nil)
+  end
+
+  -- Counter-rotating antique gold octagonal/diamond rings (1 ring in low)
+  vg.push()
+  vg.rotate(fc * 0.09 + (bp.x or 0) * 0.02)
+  vg.scale(1.0, 0.74)
+  local or1 = r * 1.38
+  vg.beginPath()
+  vg.moveTo(0, -or1); vg.lineTo(or1, 0); vg.lineTo(0, or1); vg.lineTo(-or1, 0); vg.closePath()
+  vg.setStrokeColor("#0c0912", 0.92); vg.setLineWidth(3.4); vg.stroke()
+  vg.setStrokeColor("#ecd18c", 0.96); vg.setLineWidth(1.55); vg.stroke()
+  vg.pop()
+
+  if not simpleEffects then
+    vg.push()
+    vg.rotate(-fc * 0.12 - (bp.y or 0) * 0.02)
+    vg.scale(0.76, 1.0)
+    local or2 = r * 1.28
+    vg.beginPath()
+    vg.moveTo(0, -or2); vg.lineTo(or2, 0); vg.lineTo(0, or2); vg.lineTo(-or2, 0); vg.closePath()
+    vg.setStrokeColor("#0c0912", 0.88); vg.setLineWidth(3.0); vg.stroke()
+    vg.setStrokeColor("#cfb067", 0.92); vg.setLineWidth(1.3); vg.stroke()
+    vg.pop()
+  end
+
+  -- Cracked obsidian-plum faceted core
+  local cr = r * 0.88
+  vg.setFillColor("#15111c")
+  vg.beginPath()
+  vg.moveTo(0, -cr); vg.lineTo(cr * 0.82, -cr * 0.56); vg.lineTo(cr, cr * 0.18)
+  vg.lineTo(cr * 0.58, cr * 0.84); vg.lineTo(-cr * 0.58, cr * 0.84)
+  vg.lineTo(-cr, cr * 0.18); vg.lineTo(-cr * 0.82, -cr * 0.56); vg.closePath()
+  vg.fill()
+  vg.setFillColor("#3c324a")
+  vg.beginPath()
+  vg.moveTo(0, -cr); vg.lineTo(-cr * 0.82, -cr * 0.56); vg.lineTo(-cr, cr * 0.18); vg.lineTo(0, 0); vg.closePath()
+  vg.fill()
+  vg.setStrokeColor("#0c0912"); vg.setLineWidth(2.2)
+  vg.beginPath()
+  vg.moveTo(0, -cr); vg.lineTo(cr * 0.82, -cr * 0.56); vg.lineTo(cr, cr * 0.18)
+  vg.lineTo(cr * 0.58, cr * 0.84); vg.lineTo(-cr * 0.58, cr * 0.84)
+  vg.lineTo(-cr, cr * 0.18); vg.lineTo(-cr * 0.82, -cr * 0.56); vg.closePath()
+  vg.stroke()
+
+  -- Ignis Lithos echo: fiery vertical slit eye core
+  local erx, ery = r * 0.28, r * 0.62
+  vg.setFillColor("#ff8a24", 0.94)
+  vg.beginPath()
+  vg.moveTo(0, -ery); vg.lineTo(erx, 0); vg.lineTo(0, ery); vg.lineTo(-erx, 0); vg.closePath()
+  vg.fill()
+  vg.setFillColor("#ffd272")
+  vg.beginPath()
+  vg.moveTo(0, -ery * 0.72); vg.lineTo(erx * 0.62, 0); vg.lineTo(0, ery * 0.72); vg.lineTo(-erx * 0.62, 0); vg.closePath()
+  vg.fill()
+  vg.setFillColor("#fff6cc")
+  vg.fillEllipse(0, 0, erx * 0.28, ery * 0.45, 0, 8)
+end
+
+function M.drawFallingRockMeteors(world, t, projAlpha, simpleEffects)
+  local fTels = world.bossTelegraphs
+  if not fTels or #fTels == 0 then return end
+  for ti = 1, #fTels do
+    local tel = fTels[ti]
+    if tel and tel.type == "FALLING_ROCK" then
+      local maxT = max(1, tel.maxTimer or 52)
+      local p = min(1, max(0, 1 - (tel.timer or 0) / maxT))
+      if p > 0.52 then
+        local tx, ty = tel.x or 0, tel.y or 0
+        local fallT = (p - 0.52) / 0.48
+        local alt = (1 - fallT * fallT) * 130
+        local ry = ty - alt
+        local mSpin = fallT * 1.45 + (tel.seed or ti * 0.9) * 0.35
+
+        vg.push()
+        vg.setAlpha(projAlpha)
+        vg.setLineJoin("bevel")
+
+        useLinGrad(tx, ry - 4, tx, ry - 58, METEOR_SMOKE_STOPS)
+        vg.beginPath()
+        vg.moveTo(tx - 14, ry - 4)
+        vg.quadraticCurveTo(tx - 9, ry - 30, tx, ry - 60)
+        vg.quadraticCurveTo(tx + 9, ry - 30, tx + 14, ry - 4)
+        vg.closePath()
+        vg.fill()
+        vg.setFillGradient(nil)
+
+        if not simpleEffects then
+          for si = -1, 1, 2 do
+            local sx = tx + si * (15 + sin(fallT * 4 + si) * 3)
+            local sy = ry - 20 - (si > 0 and 8 or 2)
+            vg.setFillColor("#241d2e")
+            vg.beginPath()
+            vg.moveTo(sx, sy - 4.2); vg.lineTo(sx + 3.4, sy + 1.0); vg.lineTo(sx - 1.2, sy + 4.0); vg.lineTo(sx - 3.6, sy - 1.0)
+            vg.closePath(); vg.fill()
+            vg.setStrokeColor("#0c0912"); vg.setLineWidth(1.2); vg.stroke()
+          end
+          vg.setFillColor("#ff9436")
+          vg.fillCircle(tx - 6 + sin(t * 2 + ti) * 3, ry - 28, 2.0, 6)
+          vg.setFillColor("#fff4b8")
+          vg.fillCircle(tx + 5 - sin(t * 2.4 + ti) * 3, ry - 22, 1.6, 6)
+        end
+
+        vg.push()
+        vg.translate(tx, ry)
+        vg.rotate(mSpin)
+        vg.setFillColor("#15111c")
+        vg.beginPath()
+        vg.moveTo(0, -18); vg.lineTo(15, -4); vg.lineTo(11, 12); vg.lineTo(1, 17); vg.lineTo(0, 1); vg.closePath()
+        vg.fill()
+        vg.setFillColor("#3c324a")
+        vg.beginPath()
+        vg.moveTo(0, -18); vg.lineTo(-15, -6); vg.lineTo(-11, 12); vg.lineTo(1, 17); vg.lineTo(0, 1); vg.closePath()
+        vg.fill()
+        vg.setFillColor("#4d405e", 0.90)
+        vg.beginPath()
+        vg.moveTo(0, -18); vg.lineTo(-15, -6); vg.lineTo(-5, -2); vg.lineTo(7, -8); vg.closePath()
+        vg.fill()
+        vg.setStrokeColor("#cfb067", 0.88); vg.setLineWidth(1.4)
+        vg.beginPath(); vg.moveTo(-12, -5); vg.lineTo(0, -13); vg.lineTo(12, -3); vg.stroke()
+        vg.setStrokeColor("#ff8a24", 0.96); vg.setLineWidth(2.4)
+        vg.beginPath()
+        vg.moveTo(-9, -4); vg.lineTo(0, 1); vg.lineTo(9, -2)
+        vg.moveTo(0, 1); vg.lineTo(2, 12)
+        vg.stroke()
+        vg.setStrokeColor("#fff3cc", 0.95); vg.setLineWidth(1.0)
+        vg.stroke()
+        vg.setFillColor("#fff6cc")
+        vg.fillCircle(0, 1, 2.6, 8)
+        vg.setStrokeColor("#0c0912"); vg.setLineWidth(2.6)
+        vg.beginPath()
+        vg.moveTo(0, -18); vg.lineTo(15, -4); vg.lineTo(11, 12); vg.lineTo(1, 17); vg.lineTo(-11, 12); vg.lineTo(-15, -6); vg.closePath()
+        vg.stroke()
+        vg.pop()
+
+        vg.pop()
+      end
+    end
+  end
+end
+
+function M.drawBasaltLance(ang)
+  vg.rotate(ang)
+  vg.setLineJoin("bevel")
+  useLinGrad(-26, 0, 10, 0, BASALT_LANCE_TAIL)
+  vg.beginPath(); vg.moveTo(-26, 0); vg.lineTo(-6, -4.6); vg.lineTo(10, 0); vg.lineTo(-6, 4.6); vg.closePath(); vg.fill()
+  vg.setFillGradient(nil)
+  vg.setFillColor("#15111c")
+  vg.beginPath(); vg.moveTo(-13, 0); vg.lineTo(-8, -6.5); vg.lineTo(-3, -2.5); vg.lineTo(-5, 0); vg.closePath(); vg.fill()
+  vg.setFillColor("#241d2e")
+  vg.beginPath(); vg.moveTo(-13, 0); vg.lineTo(-5, 0); vg.lineTo(-3, 2.5); vg.lineTo(-8, 6.5); vg.closePath(); vg.fill()
+  vg.setFillColor("#4d405e")
+  vg.beginPath(); vg.moveTo(14, 0); vg.lineTo(-3, -5.2); vg.lineTo(-6, 0); vg.closePath(); vg.fill()
+  vg.setFillColor("#15111c")
+  vg.beginPath(); vg.moveTo(14, 0); vg.lineTo(-6, 0); vg.lineTo(-3, 5.2); vg.closePath(); vg.fill()
+  vg.setFillColor("#cfb067")
+  vg.beginPath(); vg.moveTo(-4.5, -5.8); vg.lineTo(-1.2, -5.8); vg.lineTo(-1.2, 5.8); vg.lineTo(-4.5, 5.8); vg.closePath(); vg.fill()
+  vg.setStrokeColor("#ecd18c"); vg.setLineWidth(0.95)
+  vg.beginPath(); vg.moveTo(-3.8, -5.2); vg.lineTo(-3.8, 0); vg.stroke()
+  vg.setStrokeColor("#ff9436"); vg.setLineWidth(1.6)
+  vg.beginPath(); vg.moveTo(-4, 0); vg.lineTo(11, 0); vg.stroke()
+  vg.setFillColor("#fff6cc")
+  vg.beginPath(); vg.moveTo(14, 0); vg.lineTo(7, -1.8); vg.lineTo(7, 1.8); vg.closePath(); vg.fill()
+  vg.setStrokeColor("#0c0912"); vg.setLineWidth(1.85)
+  vg.beginPath()
+  vg.moveTo(14, 0); vg.lineTo(-3, -5.2); vg.lineTo(-8, -6.5); vg.lineTo(-13, 0)
+  vg.lineTo(-8, 6.5); vg.lineTo(-3, 5.2); vg.closePath()
+  vg.stroke()
+end
+
+function M.drawObsidianShard(sr, ang, fc, spinSpeed)
+  vg.rotate(fc * (spinSpeed or 0.16) + ang)
+  vg.setLineJoin("bevel")
+  vg.setFillColor("#241d2e")
+  vg.beginPath()
+  vg.moveTo(sr * 1.38, 0); vg.lineTo(sr * 0.28, -sr * 0.82); vg.lineTo(-sr * 0.96, -sr * 0.44)
+  vg.lineTo(-sr * 0.82, sr * 0.62); vg.lineTo(sr * 0.42, sr * 0.72); vg.closePath()
+  vg.fill()
+  vg.setFillColor("#5c3f4c", 0.92)
+  vg.beginPath()
+  vg.moveTo(sr * 1.34, 0); vg.lineTo(sr * 0.28, -sr * 0.78); vg.lineTo(-sr * 0.88, -sr * 0.40); vg.lineTo(0, sr * 0.04)
+  vg.closePath(); vg.fill()
+  vg.setFillColor("#15111c", 0.88)
+  vg.beginPath()
+  vg.moveTo(sr * 1.24, sr * 0.06); vg.lineTo(sr * 0.42, sr * 0.68); vg.lineTo(-sr * 0.76, sr * 0.56); vg.lineTo(-sr * 0.04, sr * 0.02)
+  vg.closePath(); vg.fill()
+  vg.setStrokeColor("#ff9436", 0.94); vg.setLineWidth(1.25)
+  vg.beginPath(); vg.moveTo(-sr * 0.56, -sr * 0.10); vg.lineTo(sr * 0.12, sr * 0.08); vg.lineTo(sr * 0.72, -sr * 0.12); vg.stroke()
+  vg.setStrokeColor("#ecd18c", 0.95); vg.setLineWidth(1.3)
+  vg.beginPath(); vg.moveTo(sr * 1.36, 0); vg.lineTo(sr * 0.28, -sr * 0.78); vg.stroke()
+  vg.setStrokeColor("#0c0912"); vg.setLineWidth(2.0)
+  vg.beginPath()
+  vg.moveTo(sr * 1.38, 0); vg.lineTo(sr * 0.28, -sr * 0.82); vg.lineTo(-sr * 0.96, -sr * 0.44)
+  vg.lineTo(-sr * 0.82, sr * 0.62); vg.lineTo(sr * 0.42, sr * 0.72); vg.closePath()
+  vg.stroke()
 end
 
 -- Air-layer projectiles (drawn AFTER entities)
@@ -3725,6 +3961,14 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.closePath()
         vg.stroke()
         vg.pop()
+      elseif bp.type == "MONOLITH_ORB" then
+        local r = max(10, bp.radius or 15)
+        local ang = bp.angle or math.atan2(bp.vy or 0, bp.vx or 1)
+        vg.push()
+        vg.setAlpha(projAlpha)
+        vg.translate(bp.x, bp.y)
+        M.drawMonolithHomingOrb(bp, r, ang, fc, simpleEffects)
+        vg.pop()
       else
         local r = bp.radius or 14
         local ang = bp.angle or math.atan2(bp.vy or 0, bp.vx or 1)
@@ -3737,6 +3981,9 @@ function M.drawProjectiles(world, frameCount, playerRef)
     end
     vg.reset()
   end
+
+  -- Layer 2: Airborne Boss 2 FALLING_ROCK meteors (rendered ABOVE boss & hero!)
+  M.drawFallingRockMeteors(world, t, projAlpha, simpleEffects)
 
   -- All typed Enemy / Boss Bullets (Stage 1-3 refactored with zero-alloc eb.color palettes)
   local ebList = world.enemyBullets or {}
@@ -3918,15 +4165,10 @@ function M.drawProjectiles(world, frameCount, playerRef)
         vg.pop()
 
       elseif bType == "BASALT_LANCE" then
-        vg.rotate(ang)
-        vg.setFillGradient(vg.linearGradientCompiled(-22, 0, 8, 0, BASALT_LANCE_TAIL))
-        vg.beginPath(); vg.moveTo(-22, 0); vg.lineTo(-4, -4); vg.lineTo(8, 0); vg.lineTo(-4, 4); vg.closePath(); vg.fill()
-        vg.setFillGradient(nil)
-        vg.setFillColor("#1e272e"); vg.setStrokeColor("#e67e22"); vg.setLineWidth(1.4)
-        vg.beginPath(); vg.moveTo(10, 0); vg.lineTo(-2, -5); vg.lineTo(-12, 0); vg.lineTo(-2, 5); vg.closePath(); vg.fill(); vg.stroke()
-        vg.setFillColor("#ff4757")
-        vg.beginPath(); vg.moveTo(7, 0); vg.lineTo(-1, -2.5); vg.lineTo(-8, 0); vg.lineTo(-1, 2.5); vg.closePath(); vg.fill()
-        vg.setFillColor("#ffffff"); vg.fillCircle(6, 0, 1.8, 8)
+        M.drawBasaltLance(ang)
+
+      elseif bType == "OBSIDIAN_SHARD" or eb.fromPillarShard then
+        M.drawObsidianShard(max(6.0, bRad * 1.15), ang, fc, eb.spinSpeed)
 
       elseif bType == "CHAOS" then
         local cPulse = 1.0 + sin(fc * 0.25 + eb.x * 0.05) * 0.14

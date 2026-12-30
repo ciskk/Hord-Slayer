@@ -2241,7 +2241,8 @@ function qa.setupParityScene(scene, deps)
         x = sx, y = sy, _qaX = sx, _qaY = sy,
         vx = math.cos(ang) * 0.35, vy = math.sin(ang) * 0.35, angle = ang,
         radius = 6.5, dmg = 28, damage = 28, life = 300, color = "#e67e22",
-        kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
+        kind = "OBSIDIAN_SHARD", bulletType = "OBSIDIAN_SHARD",
+        spinSpeed = (k % 2 == 0) and 0.16 or -0.16,
         isBoss = true, isBossProjectile = true, bossId = 2, owner = boss, fromPillarShard = true,
       }
     end
@@ -6918,7 +6919,8 @@ do
             x = -92 + math.cos(ang) * 58, y = 30 + math.sin(ang) * 58,
             vx = math.cos(ang) * 3.6, vy = math.sin(ang) * 3.6, angle = ang,
             radius = 6.5, dmg = 28, damage = 28, life = 190, color = "#e67e22",
-            kind = "MAGMA_ORB", bulletType = "MAGMA_ORB",
+            kind = "OBSIDIAN_SHARD", bulletType = "OBSIDIAN_SHARD",
+            spinSpeed = (k % 2 == 0) and 0.16 or -0.16,
             isBoss = true, isBossProjectile = true, bossId = 2, owner = boss,
             fromPillarShard = true,
           }

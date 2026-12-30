@@ -1326,6 +1326,8 @@ local function collectLights(world, player, cam, fc)
           pushLight(bp.x, bp.y, 72, 0.26, 0.96, 0.42, 0.34)
         elseif bp.type == "SANDSTONE_SHARD" then
           pushLight(bp.x, bp.y, 62, 0.92, 0.72, 0.38, 0.22)
+        elseif bp.type == "MONOLITH_ORB" then
+          pushLight(bp.x, bp.y, 102, 1.0, 0.56, 0.18, 0.48)
         else
           pushLight(bp.x, bp.y, 96, 1.0, 0.50, 0.14, 0.45)
         end

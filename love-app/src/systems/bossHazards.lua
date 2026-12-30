@@ -311,7 +311,16 @@ local function triggerTelegraph(world, player, tel, combat, audioMod, cam)
   elseif tp == "FALLING_ROCK" then
     if cam and cam.triggerShake then cam.triggerShake(10) end
     if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
-    combat.addHitParticles(world, tel.x, tel.y, "#e67e22", 14)
+    local gcMod = package.loaded["src.render.groundCracks"]
+    if gcMod and gcMod.addGroundCrater then
+      gcMod.addGroundCrater(tel.x, tel.y + 6, random() * TAU, (tel.radius or 44) * 1.15, 2, false, 0)
+    end
+    local lsMod = package.loaded["src.render.lightingSystem"]
+    if lsMod and lsMod.addImpactFlash then
+      lsMod.addImpactFlash(tel.x, tel.y, 195, 1.0, 0.64, 0.24, 0.80, 18)
+    end
+    combat.addHitParticles(world, tel.x, tel.y, "#241d2e", 10)
+    combat.addHitParticles(world, tel.x, tel.y, "#ff9436", 12)
     M.addShockwave(world, {
       x = tel.x, y = tel.y, radius = 10, maxRadius = (tel.radius or 44) + 12, speed = 4.2,
       damage = floor((tel.damage or 65) * 0.3 + 0.5), color = "#e67e22"
