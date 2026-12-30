@@ -199,6 +199,8 @@ local function spawnLavaPuddle(world, x, y, radius, life, dmg)
       maxLife = l,
       isFire = true,
       isEnemy = true,
+      isMonolithLava = true,
+      seed = ((x * 12.9898 + y * 78.233) % 100),
       dmg = dmg or 12,
       tickTimer = 0,
     }

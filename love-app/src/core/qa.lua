@@ -2121,8 +2121,8 @@ function qa.setupParityScene(scene, deps)
       speed = 2.55, turnRate = 0.030, radius = 15, damage = 46, life = 180, maxLife = 210, color = "#f39c12", owner = boss
     })
     if orb2 then orb2._qaX = orb2.x; orb2._qaY = orb2.y end
-    world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 45, y = p.y - 78, radius = 34, life = 170, maxLife = 210, isFire = true, isEnemy = true, dmg = 12, tickTimer = 0 }
-    world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 90, y = p.y + 84, radius = 32, life = 145, maxLife = 210, isFire = true, isEnemy = true, dmg = 12, tickTimer = 0 }
+    world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 45, y = p.y - 78, radius = 34, life = 170, maxLife = 210, isFire = true, isEnemy = true, isMonolithLava = true, dmg = 12, tickTimer = 0 }
+    world.acidPuddles[#world.acidPuddles + 1] = { x = p.x - 90, y = p.y + 84, radius = 32, life = 145, maxLife = 210, isFire = true, isEnemy = true, isMonolithLava = true, dmg = 12, tickTimer = 0 }
     for i, o in ipairs(boss.orbitals or {}) do
       local ang = ((i - 1) / math.max(1, #boss.orbitals)) * (math.pi * 2) + 0.4
       o.angle = ang; o.orbitAngle = ang; o.dist = 114; o.isTargetable = true
@@ -2287,7 +2287,7 @@ function qa.setupParityScene(scene, deps)
       { x = boss.x + 150, y = boss.y + 100, radius = 28, hp = 1600, maxHp = 1800, life = 900, maxLife = 900, riseProg = 1.0, resonateTimer = 0 },
     }
     world.acidPuddles = {
-      { x = p.x + 48, y = p.y + 92, radius = 34, life = 300, maxLife = 300, isFire = true, isEnemy = true, dmg = 11, tickTimer = 0 },
+      { x = p.x + 48, y = p.y + 92, radius = 34, life = 300, maxLife = 300, isFire = true, isEnemy = true, isMonolithLava = true, dmg = 11, tickTimer = 0 },
     }
     local s1 = spawner.spawnEnemy(world, worldMod, "MAGMA_SLAG", boss.x - 95, boss.y - 78, { variant = 1, speedMult = 0.04, noSpeedVariance = true })
     if s1 then s1.emergeTimer = 0; s1.speed = 0.08; s1.baseSpeed = 0.08; s1.slagState = "CHASE"; s1.facing = -1; s1._qaX = s1.x; s1._qaY = s1.y end

@@ -189,21 +189,54 @@ function M.drawMeltTrail(e, fc)
     if tr and (tr.life or 0) > 0 then
       local frac = clamp01(tr.life / max(1, tr.maxLife or 78))
       local rx, ry = (tr.x or ex) - ex, (tr.y or ey) - ey
-      local rr = (tr.r or 24) * (0.72 + 0.28 * frac)
-      local pulse = 0.85 + 0.15 * sin(fc * 0.18 + i * 1.7)
-      local m = SHARED.meltTrailDyn
-      m.colors[1][4] = 0.58 * frac * pulse
-      m.colors[2][4] = 0.52 * frac
-      m.colors[3][4] = 0.36 * frac
+      local rr = (tr.r or 24) * (0.76 + 0.24 * frac)
+      local erx, ery = rr * 1.24, rr * 0.56
+      local pulse = 0.86 + 0.14 * sin(fc * 0.18 + i * 1.7)
+      local isHot = (frac > 0.65)
+      local coolT = isHot and 1.0 or (frac / 0.65)
+
+      -- 1. Cooled basalt slag crust base plate
+      vg.setFillColor("#12090d", 0.56 * frac)
+      vg.fillEllipse(rx, ry + 1.5, erx + 2.2, ery + 1.8, 0, 16)
+
+      -- 2. Cooling magma core (hot gold-orange >0.65, cooling crimson-plum <=0.65)
+      local m = isHot and SHARED.meltTrailDyn or SHARED.meltTrailCool
+      m.colors[1][4] = (isHot and 0.68 or 0.62) * coolT * pulse
+      m.colors[2][4] = (isHot and 0.56 or 0.52) * coolT
+      m.colors[3][4] = (isHot and 0.38 or 0.42) * frac
       m.colors[4][4] = 0
-      vg.setFillGradient(setRad(m, rx, ry, 2, rx, ry, rr))
-      vg.fillEllipse(rx, ry, rr * 1.25, rr * 0.62, 0, 20)
+      vg.setFillGradient(setRad(m, rx, ry, 2, rx, ry, erx))
+      vg.fillEllipse(rx, ry, erx, ery, 0, 18)
       vg.setFillGradient(nil)
-      vg.setStrokeColor(1.0, 212 / 255, 112 / 255, 0.55 * frac)
-      vg.setLineWidth(1.2)
+
+      -- 3. Subtle dark slag rim contour (melts cleanly into hex stone as plate cools)
+      vg.setStrokeColor("#0c0912", 0.42 * frac)
+      vg.setLineWidth(1.25)
+      vg.strokeEllipse(rx, ry, erx, ery, 0, 16)
+
+      -- 4. Two angular 45/90 deg basalt-hex cracks cooling from gold-orange to dim ember
+      local crackCol = isHot and "#ffd272" or "#d95b22"
+      local crackA = (isHot and 0.82 or (0.64 * coolT)) * pulse
+      vg.setStrokeColor("#0c0912", 0.72 * frac)
+      vg.setLineWidth(2.4)
       vg.beginPath()
-      vg.moveTo(rx - rr * 0.55, ry + 1); vg.lineTo(rx - rr * 0.12, ry - rr * 0.18); vg.lineTo(rx + rr * 0.42, ry + rr * 0.12)
+      vg.moveTo(rx - rr * 0.62, ry + 1.0)
+      vg.lineTo(rx - rr * 0.20, ry - rr * 0.18)
+      vg.lineTo(rx + rr * 0.22, ry - rr * 0.18)
+      vg.lineTo(rx + rr * 0.54, ry + rr * 0.12)
+      vg.moveTo(rx - rr * 0.20, ry - rr * 0.18)
+      vg.lineTo(rx - rr * 0.20, ry + rr * 0.24)
+      vg.lineTo(rx + rr * 0.08, ry + rr * 0.24)
       vg.stroke()
+
+      vg.setStrokeColor(crackCol, crackA)
+      vg.setLineWidth(1.1)
+      vg.stroke()
+      if isHot then
+        vg.setStrokeColor("#fff3cc", 0.65 * pulse)
+        vg.setLineWidth(0.6)
+        vg.stroke()
+      end
     end
   end
 end

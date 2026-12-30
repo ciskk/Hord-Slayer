@@ -190,6 +190,40 @@ local APOPHIS_BILE_FX = {
     { ang = 2.94, dist = 1.24, r = 2.2 },
     { ang = 4.78, dist = 1.16, r = 2.5 },
   },
+  monolithLava = {
+    scorchStops = vg.compileStops({
+      { 0.0,  "rgba(18, 8, 12, 0.54)" },
+      { 0.58, "rgba(42, 16, 14, 0.28)" },
+      { 1.0,  "rgba(42, 16, 14, 0)" },
+    }),
+    bodyStops = vg.compileStops({
+      { 0.0,  "#ffbe55" },
+      { 0.34, "#e85d16" },
+      { 0.72, "#7a1a12" },
+      { 1.0,  "#241016" },
+    }),
+    lobes = {
+      { ang = 0.30, dist = 0.36, rx = 0.62, ry = 0.45, rot =  0.20 },
+      { ang = 1.98, dist = 0.32, rx = 0.56, ry = 0.40, rot = -0.32 },
+      { ang = 3.36, dist = 0.40, rx = 0.60, ry = 0.44, rot =  0.16 },
+      { ang = 5.02, dist = 0.28, rx = 0.50, ry = 0.38, rot = -0.22 },
+    },
+    bubbles = {
+      { ang = 0.72, dist = 0.30, rate = 0.036, phase = 0.14, rMin = 1.4, rAmp = 1.1 },
+      { ang = 2.48, dist = 0.46, rate = 0.044, phase = 0.48, rMin = 1.2, rAmp = 1.0 },
+      { ang = 4.22, dist = 0.34, rate = 0.032, phase = 0.79, rMin = 1.3, rAmp = 0.9 },
+    },
+    crustChips = {
+      { ang = 0.58, dist = 0.88, rx = 4.6, ry = 2.7, rot =  0.35 },
+      { ang = 2.78, dist = 0.94, rx = 4.0, ry = 2.4, rot = -0.42 },
+      { ang = 4.62, dist = 0.86, rx = 3.8, ry = 2.2, rot =  0.24 },
+    },
+    droplets = {
+      { ang = 0.92, dist = 1.18, r = 2.8 },
+      { ang = 3.12, dist = 1.22, r = 2.2 },
+      { ang = 5.18, dist = 1.15, r = 2.5 },
+    },
+  },
 }
 local APOPHIS_BILE_HALO_STOPS = vg.compileStops({
   { 0.0,  "rgba(200, 255, 203, 0.78)" },
@@ -2595,6 +2629,172 @@ function M.drawGroundHazards(world, frameCount, cam)
               vg.setFillColor("#44f05c", 0.76)
               vg.fillCircle(dx - dr * 0.28, dy - dr * 0.28, max(0.8, min(1.1, dr * 0.38)), 5)
             end
+            vg.pop()
+          end
+        elseif (p.isMonolithLava or (p.isFire and p.isEnemy)) and not p.isIgnisStep then
+          local lfx = APOPHIS_BILE_FX.monolithLava
+          local er = max(4, (p.radius or 34) * (0.38 + 0.62 * fadeProgress))
+          local ey = er * 0.72
+          local seed = p.seed or ((p.x * 12.9898 + p.y * 78.233) % 100)
+          local lobes = lfx.lobes
+          if simpleEffects then
+            vg.setFillColor("#241016", 0.84 * fadeProgress)
+            vg.fillEllipse(p.x, p.y, er * 0.90, ey * 0.88, sin(seed) * 0.28, 16)
+            for li = 1, 2 do
+              local lb = lobes[li]
+              local la = lb.ang + seed * 0.65
+              vg.fillEllipse(
+                p.x + cos(la) * er * lb.dist,
+                p.y + sin(la) * ey * lb.dist,
+                er * lb.rx, ey * lb.ry, lb.rot + seed * 0.25, 12
+              )
+            end
+            vg.setFillColor("#b83a14", 0.72 * fadeProgress)
+            vg.fillEllipse(p.x, p.y, er * 0.66, ey * 0.62, sin(seed) * 0.22, 12)
+            vg.setFillColor("#ff7a24", 0.56 * fadeProgress)
+            vg.fillEllipse(p.x - er * 0.14, p.y - ey * 0.08, er * 0.34, ey * 0.26, -0.25, 10)
+            vg.setStrokeColor("#12090d", 0.88 * fadeProgress)
+            vg.setLineWidth(1.5)
+            strokeCleanEllipse(p.x, p.y, er * 0.92, ey * 0.90, 14)
+            vg.setStrokeColor("#ff9436", 0.78 * fadeProgress)
+            vg.setLineWidth(1.25)
+            vg.beginPath()
+            vg.moveTo(p.x - er * 0.44, p.y + ey * 0.06)
+            vg.lineTo(p.x - er * 0.12, p.y - ey * 0.14)
+            vg.lineTo(p.x + er * 0.14, p.y + ey * 0.08)
+            vg.lineTo(p.x + er * 0.42, p.y - ey * 0.06)
+            vg.stroke()
+          else
+            vg.push()
+            vg.mulAlpha(fadeProgress)
+
+            -- 1. 2.5D elliptical heat scorch bed on basalt hex floor
+            useRadGrad(p.x, p.y + 2, 4, p.x, p.y + 2, er * 1.34, lfx.scorchStops)
+            vg.fillEllipse(p.x, p.y + 2, er * 1.34, ey * 1.24, sin(seed * 0.4) * 0.18, 16)
+            vg.setFillGradient(nil)
+
+            -- 2. Dark obsidian-plum slag crust rim + 4 asymmetric breathing lobes
+            vg.setFillColor("#12090d", 0.92)
+            vg.fillEllipse(p.x, p.y, er * 0.88 + 2.0, ey * 0.86 + 1.6, sin(seed) * 0.26, 16)
+            for li = 1, #lobes do
+              local lb = lobes[li]
+              local br = 1.0 + 0.025 * sin(fc * 0.065 + li + seed)
+              local la = lb.ang + seed * 0.72
+              local lx = p.x + cos(la) * er * lb.dist
+              local ly = p.y + sin(la) * ey * lb.dist
+              vg.fillEllipse(lx, ly, er * lb.rx * br + 1.9, ey * lb.ry * br + 1.6, lb.rot + seed * 0.22, 12)
+            end
+
+            -- 3. Viscous magma body fill + 2 glowing shifted heat pockets
+            useRadGrad(p.x - er * 0.10, p.y - ey * 0.08, 2, p.x, p.y, er * 0.94, lfx.bodyStops)
+            vg.fillEllipse(p.x, p.y, er * 0.88, ey * 0.86, sin(seed) * 0.26, 16)
+            vg.setFillGradient(nil)
+            for li = 1, #lobes do
+              local lb = lobes[li]
+              local br = 1.0 + 0.025 * sin(fc * 0.065 + li + seed)
+              local la = lb.ang + seed * 0.72
+              local lx = p.x + cos(la) * er * lb.dist
+              local ly = p.y + sin(la) * ey * lb.dist
+              vg.setFillColor((li % 2 == 0) and "#5c1612" or "#8c2614", 0.90)
+              vg.fillEllipse(lx, ly, er * lb.rx * br, ey * lb.ry * br, lb.rot + seed * 0.22, 12)
+            end
+
+            local hpulse = 0.82 + 0.18 * sin(fc * 0.10 + seed)
+            vg.setFillColor("#e85d16", 0.68 * hpulse)
+            vg.fillEllipse(p.x - er * 0.18, p.y - ey * 0.10, er * 0.44, ey * 0.30, -0.28 + sin(seed) * 0.22, 12)
+            vg.setFillColor("#ffbe55", 0.52 * hpulse)
+            vg.fillEllipse(p.x + er * 0.18, p.y + ey * 0.12, er * 0.28, ey * 0.20, 0.36 - sin(seed) * 0.18, 10)
+
+            -- Cooled basalt crust chips resting on outer rim
+            local chips = lfx.crustChips
+            for ci = 1, #chips do
+              local ch = chips[ci]
+              local ca = ch.ang + seed * 0.62
+              local cx = p.x + cos(ca) * er * ch.dist
+              local cy = p.y + sin(ca) * ey * ch.dist
+              vg.setFillColor("#24171d", 0.94)
+              vg.fillEllipse(cx, cy, ch.rx, ch.ry, ch.rot + seed * 0.2, 7)
+              vg.setStrokeColor("#0c0912", 0.90)
+              vg.setLineWidth(1.0)
+              strokeCleanEllipse(cx, cy, ch.rx, ch.ry, 7)
+            end
+
+            -- 4. Two sinuous contained incandescent magma veins + fine core meniscus
+            vg.setLineCap("round")
+            vg.setLineJoin("round")
+            local vAng = seed * 0.52
+            local vca, vsa = cos(vAng), sin(vAng)
+            vg.setStrokeColor("#ff9436", 0.72 * hpulse)
+            vg.setLineWidth(1.55)
+            vg.beginPath()
+            vg.moveTo(p.x - vca * er * 0.50, p.y - vsa * ey * 0.36)
+            vg.lineTo(p.x - vca * er * 0.16 + vsa * ey * 0.15, p.y - vsa * ey * 0.14 - vca * er * 0.08)
+            vg.lineTo(p.x + vca * er * 0.18 - vsa * ey * 0.12, p.y + vsa * ey * 0.12 + vca * er * 0.06)
+            vg.lineTo(p.x + vca * er * 0.46, p.y + vsa * ey * 0.30)
+            vg.stroke()
+
+            vg.beginPath()
+            vg.moveTo(p.x - vca * er * 0.08 + vsa * ey * 0.40, p.y - vsa * ey * 0.22 - vca * ey * 0.28)
+            vg.lineTo(p.x + vsa * ey * 0.16, p.y - vca * ey * 0.10)
+            vg.lineTo(p.x + vca * er * 0.24 - vsa * ey * 0.26, p.y + vsa * ey * 0.22 + vca * ey * 0.16)
+            vg.stroke()
+
+            vg.setStrokeColor("#fff3cc", 0.78 * hpulse)
+            vg.setLineWidth(0.75)
+            vg.beginPath()
+            vg.moveTo(p.x - vca * er * 0.32, p.y - vsa * ey * 0.22)
+            vg.lineTo(p.x - vca * er * 0.08 + vsa * ey * 0.10, p.y - vsa * ey * 0.08)
+            vg.lineTo(p.x + vca * er * 0.18, p.y + vsa * ey * 0.10)
+            vg.stroke()
+
+            -- 5. Three bursting magma bubbles, 3 slag edge droplets & 3 rising ember pips
+            local bubbles = lfx.bubbles
+            for b = 1, #bubbles do
+              local bb = bubbles[b]
+              local bPhase = ((fc * bb.rate + bb.phase + seed * 0.04) % 1)
+              local bAng = bb.ang + seed * 0.85
+              local bx = p.x + cos(bAng) * er * bb.dist
+              local by = p.y + sin(bAng) * ey * bb.dist
+              local br = max(1.2, min(2.6, (bb.rMin + sin(bPhase * PI) * bb.rAmp) * (0.65 + 0.35 * fadeProgress)))
+              vg.setFillColor("#1a090c", 0.90)
+              vg.fillCircle(bx, by, br + 0.8, 7)
+              vg.setFillColor("#c83e12", 0.92 * (1 - bPhase * 0.22))
+              vg.fillCircle(bx, by, br, 7)
+              vg.setStrokeColor(bPhase > 0.76 and "#fff3cc" or "#ffb84d", 0.86 * (1 - bPhase * 0.22))
+              vg.setLineWidth(0.8)
+              vg.beginPath()
+              vg.moveTo(bx - br * 0.58, by - br * 0.18)
+              vg.lineTo(bx - br * 0.16, by - br * 0.62)
+              vg.lineTo(bx + br * 0.36, by - br * 0.44)
+              vg.stroke()
+            end
+
+            local drops = lfx.droplets
+            for d = 1, #drops do
+              local dp = drops[d]
+              local da = dp.ang + seed * 0.78
+              local dx = p.x + cos(da) * er * dp.dist
+              local dy = p.y + sin(da) * ey * dp.dist
+              local dr = dp.r
+              vg.setFillColor("#12090d", 0.90)
+              vg.fillCircle(dx, dy, dr + 0.7, 7)
+              vg.setFillColor("#3c1714", 0.94)
+              vg.fillCircle(dx, dy, dr, 7)
+              vg.setFillColor("#ff9436", 0.72)
+              vg.fillCircle(dx - dr * 0.25, dy - dr * 0.25, max(0.8, min(1.2, dr * 0.40)), 5)
+            end
+
+            for em = 1, 3 do
+              local ep = ((fc * 0.022 + seed * 0.13 + (em - 1) * 0.333) % 1.0)
+              local exOff = (em - 2) * er * 0.28 + sin(ep * TAU + em + seed) * 3.0
+              local eyOff = -ep * 13.5
+              local ea = sin(ep * PI) * 0.82
+              if ea > 0.05 then
+                vg.setFillColor(em == 2 and "#fff3cc" or "#ffb84d", ea)
+                vg.fillCircle(p.x + exOff, p.y + eyOff, (em == 2) and 1.4 or 1.1, 5)
+              end
+            end
+
             vg.pop()
           end
         elseif p.isEnemy and not p.isFire and not p.isCaustic then
