@@ -127,14 +127,26 @@ local SKULL_LAST_BREATH = {
   { lat =  24, dist =  72, len = 16, sz = 2.6, delay = 0.15, isSpark = false },
 }
 
--- 6 irregular radial cracks for the smoldering ash cleft left at the skull anchor
+-- 6 irregular tapered radial cracks tucked organically inside the scorched ash basin
 local ASH_CRACKS = {
-  { a = 0.18, r0 = 8, mx = 28, my = 4,  r1 = 56, lw = 2.2 },
-  { a = 1.24, r0 = 7, mx = 22, my = -5, r1 = 44, lw = 1.8 },
-  { a = 2.22, r0 = 9, mx = 26, my = 5,  r1 = 52, lw = 2.0 },
-  { a = 3.16, r0 = 8, mx = 32, my = -4, r1 = 62, lw = 2.3 },
-  { a = 4.30, r0 = 7, mx = 24, my = 4,  r1 = 46, lw = 1.9 },
-  { a = 5.36, r0 = 8, mx = 26, my = -6, r1 = 50, lw = 2.0 },
+  { a = 0.24, r0 = 6, mx = 20, my =  3.5, r1 = 38, fx = 30, fy = -6.5, lw = 2.0 },
+  { a = 1.28, r0 = 5, mx = 16, my = -3.8, r1 = 32, fx = 24, fy =  5.2, lw = 1.7 },
+  { a = 2.18, r0 = 6, mx = 19, my =  4.0, r1 = 36, fx = 28, fy = -5.8, lw = 1.8 },
+  { a = 3.24, r0 = 6, mx = 22, my = -3.2, r1 = 42, fx = 32, fy =  6.2, lw = 2.1 },
+  { a = 4.32, r0 = 5, mx = 17, my =  3.4, r1 = 33, fx = 25, fy = -4.8, lw = 1.7 },
+  { a = 5.38, r0 = 6, mx = 19, my = -4.2, r1 = 36, fx = 28, fy =  5.6, lw = 1.8 },
+}
+
+-- 8 dark volcanic char/obsidian rubble shards framing the sunken ash crater lip
+local ASH_CRATER_RUBBLE = {
+  { a = 0.48, r = 34, sz = 4.8, rot =  0.4 },
+  { a = 1.12, r = 30, sz = 3.8, rot = -0.6 },
+  { a = 1.82, r = 38, sz = 5.2, rot =  0.9 },
+  { a = 2.58, r = 42, sz = 4.4, rot = -0.3 },
+  { a = 3.44, r = 36, sz = 4.6, rot =  0.7 },
+  { a = 4.02, r = 28, sz = 3.6, rot = -0.8 },
+  { a = 4.86, r = 32, sz = 4.2, rot =  0.5 },
+  { a = 5.74, r = 40, sz = 5.0, rot = -0.5 },
 }
 
 -- 14 glowing embers & ash flakes rising gently from the skull cleft (dp = 0.54..1.00)
@@ -441,47 +453,104 @@ local function drawAshCleft(ax, ay, dp, fc, detail, alphaMul)
   vg.setFillGradient(nil)
   vg.pop()
 
+  -- Subtle sunken crater rim ellipse framing the scorched basin
+  vg.setFillColor(PDEATH.ashDark, 0.34 * inA)
+  vg.fillEllipse(ax, ay + 4, 48, 22, -0.06, ellSegs)
+
   -- Pulsing warm ember core glow
   vg.push()
   vg.mulAlpha(inA * cool * pulse)
-  vg.setFillGradient(setRad(GRADS.ashEmberGlow, ax, ay + 4, 4, ax, ay + 4, 60))
-  vg.fillEllipse(ax, ay + 4, 56, 26, -0.06, ellSegs)
+  vg.setFillGradient(setRad(GRADS.ashEmberGlow, ax, ay + 4, 4, ax, ay + 4, 52))
+  vg.fillEllipse(ax, ay + 4, 50, 23, -0.06, ellSegs)
   vg.setFillGradient(nil)
   vg.pop()
 
-  -- 6 irregular radial cracks with char bed + ember core
+  -- 6 tapered two-stage radial fissures with delicate forked tips tucked inside the ash bed
   local crackCount = detail and #ASH_CRACKS or 4
   for pass = 1, 2 do
     if pass == 1 then
-      vg.setStrokeColor(PDEATH.charInk, 0.84 * inA)
+      vg.setStrokeColor(PDEATH.charInk, 0.86 * inA)
     else
-      vg.setStrokeColor(PDEATH.emberMid, 0.82 * inA * cool * pulse)
+      vg.setStrokeColor(PDEATH.emberMid, 0.84 * inA * cool * pulse)
     end
     for k = 1, crackCount do
       local ck = ASH_CRACKS[k]
       local ca, sa = cos(ck.a), sin(ck.a)
       local tx, ty = -sa, ca
-      vg.setLineWidth((pass == 1) and (ck.lw * 1.95) or (ck.lw * 0.82))
+      local x0 = ax + ca * ck.r0
+      local y0 = ay + 4 + sa * ck.r0 * 0.48
+      local xm = ax + ca * ck.mx + tx * ck.my
+      local ym = ay + 4 + (sa * ck.mx + ty * ck.my) * 0.48
+      local x1 = ax + ca * ck.r1
+      local y1 = ay + 4 + sa * ck.r1 * 0.48
+
+      -- Root segment (wider)
+      vg.setLineWidth((pass == 1) and (ck.lw * 1.95) or (ck.lw * 0.86))
       vg.beginPath()
-      vg.moveTo(ax + ca * ck.r0, ay + 4 + sa * ck.r0 * 0.48)
-      vg.lineTo(ax + ca * ck.mx + tx * ck.my, ay + 4 + (sa * ck.mx + ty * ck.my) * 0.48)
-      vg.lineTo(ax + ca * ck.r1, ay + 4 + sa * ck.r1 * 0.48)
+      vg.moveTo(x0, y0)
+      vg.lineTo(xm, ym)
       vg.stroke()
+
+      -- Tapered tip segment (finer)
+      vg.setLineWidth((pass == 1) and (ck.lw * 1.05) or (ck.lw * 0.44))
+      vg.beginPath()
+      vg.moveTo(xm, ym)
+      vg.lineTo(x1, y1)
+      vg.stroke()
+
+      -- Delicate forked spur
+      if detail then
+        local xf = ax + ca * ck.fx + tx * ck.fy
+        local yf = ay + 4 + (sa * ck.fx + ty * ck.fy) * 0.48
+        vg.setLineWidth((pass == 1) and (ck.lw * 0.82) or (ck.lw * 0.34))
+        vg.beginPath()
+        vg.moveTo(xm, ym)
+        vg.lineTo(xf, yf)
+        vg.stroke()
+      end
     end
   end
 
   if detail and cool > 0.25 then
     vg.setStrokeColor(PDEATH.emberHot, 0.72 * inA * cool * pulse)
-    vg.setLineWidth(1.0)
+    vg.setLineWidth(0.95)
     vg.beginPath()
     for k = 1, 4 do
       local ck = ASH_CRACKS[k]
       local ca, sa = cos(ck.a), sin(ck.a)
       local tx, ty = -sa, ca
-      vg.moveTo(ax + ca * (ck.r0 * 0.8), ay + 4 + sa * (ck.r0 * 0.8) * 0.48)
-      vg.lineTo(ax + ca * (ck.mx * 0.72) + tx * (ck.my * 0.72), ay + 4 + (sa * (ck.mx * 0.72) + ty * (ck.my * 0.72)) * 0.48)
+      vg.moveTo(ax + ca * (ck.r0 * 0.75), ay + 4 + sa * (ck.r0 * 0.75) * 0.48)
+      vg.lineTo(ax + ca * (ck.mx * 0.78) + tx * (ck.my * 0.78), ay + 4 + (sa * (ck.mx * 0.78) + ty * (ck.my * 0.78)) * 0.48)
     end
     vg.stroke()
+  end
+
+  -- 8 volcanic char/obsidian rubble shards around the crater lip (convex quads)
+  local rubStep = detail and 1 or 2
+  for ri = 1, #ASH_CRATER_RUBBLE, rubStep do
+    local rb = ASH_CRATER_RUBBLE[ri]
+    local rx = ax + cos(rb.a) * rb.r
+    local ry = ay + 4 + sin(rb.a) * rb.r * 0.48
+    local sz = rb.sz
+    vg.push()
+    vg.translate(rx, ry)
+    vg.rotate(rb.rot)
+    QUAD[1], QUAD[2] = -sz * 0.72, -sz * 0.36
+    QUAD[3], QUAD[4] =  sz * 0.56, -sz * 0.48
+    QUAD[5], QUAD[6] =  sz * 0.78,  sz * 0.34
+    QUAD[7], QUAD[8] = -sz * 0.52,  sz * 0.46
+    vg.setFillColor(PDEATH.ashDark, 0.88 * inA)
+    tracePolyN(QUAD, 8)
+    vg.fill()
+    if detail and cool > 0.25 then
+      vg.setStrokeColor(PDEATH.emberDeep, 0.38 * inA * cool * pulse)
+      vg.setLineWidth(0.9)
+      vg.beginPath()
+      vg.moveTo(QUAD[1], QUAD[2])
+      vg.lineTo(QUAD[3], QUAD[4])
+      vg.stroke()
+    end
+    vg.pop()
   end
 end
 
@@ -898,7 +967,7 @@ local STORM_ASH_EMBERS = {
 }
 
 local BOLT_JITTER = { 0.0, 0.24, -0.34, 0.42, -0.26, 0.30, -0.18, 0.12, 0.0 }
-local function drawStaticBoltPath(x0, y0, x1, y1, jitterAmp, outerCol, coreCol, alpha, widthMul)
+local function drawStaticBoltPath(x0, y0, x1, y1, jitterAmp, oR, oG, oB, cR, cG, cB, alpha, widthMul)
   local dx, dy = x1 - x0, y1 - y0
   local len = max(1, sqrt(dx * dx + dy * dy))
   local nx, ny = -dy / len, dx / len
@@ -912,25 +981,25 @@ local function drawStaticBoltPath(x0, y0, x1, y1, jitterAmp, outerCol, coreCol, 
     local py = y0 + dy * u + ny * (j * jitterAmp)
     if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
   end
-  vg.setStrokeColor(outerCol, alpha * 0.22)
+  vg.setStrokeColor(oR, oG, oB, alpha * 0.22)
   vg.setLineWidth(12.0 * widthMul)
   vg.stroke()
-  vg.setStrokeColor(outerCol, alpha * 0.56)
+  vg.setStrokeColor(oR, oG, oB, alpha * 0.56)
   vg.setLineWidth(4.4 * widthMul)
   vg.stroke()
-  vg.setStrokeColor(coreCol, alpha * 0.90)
+  vg.setStrokeColor(cR, cG, cB, alpha * 0.90)
   vg.setLineWidth(1.3 * widthMul)
   vg.stroke()
 end
 
-local function drawStaticBolt(x0, y0, x1, y1, outerCol, coreCol, alpha, widthMul)
-  drawStaticBoltPath(x0, y0, x1, y1, 46 * widthMul, outerCol, coreCol, alpha, widthMul)
+local function drawStaticBolt(x0, y0, x1, y1, oR, oG, oB, cR, cG, cB, alpha, widthMul)
+  drawStaticBoltPath(x0, y0, x1, y1, 46 * widthMul, oR, oG, oB, cR, cG, cB, alpha, widthMul)
   -- Two delicate forked sub-branches fading out into the storm clouds
   local dx, dy = x1 - x0, y1 - y0
   local bx1, by1 = x0 + dx * 0.36 + 10, y0 + dy * 0.36
-  drawStaticBoltPath(bx1, by1, bx1 + 64 * widthMul, by1 + 78 * widthMul, 20 * widthMul, outerCol, coreCol, alpha * 0.55, widthMul * 0.58)
+  drawStaticBoltPath(bx1, by1, bx1 + 64 * widthMul, by1 + 78 * widthMul, 20 * widthMul, oR, oG, oB, cR, cG, cB, alpha * 0.55, widthMul * 0.58)
   local bx2, by2 = x0 + dx * 0.62 - 8, y0 + dy * 0.62
-  drawStaticBoltPath(bx2, by2, bx2 - 52 * widthMul, by2 + 66 * widthMul, 18 * widthMul, outerCol, coreCol, alpha * 0.45, widthMul * 0.48)
+  drawStaticBoltPath(bx2, by2, bx2 - 52 * widthMul, by2 + 66 * widthMul, 18 * widthMul, oR, oG, oB, cR, cG, cB, alpha * 0.45, widthMul * 0.48)
 end
 
 function M.drawScreenStorm(world, player, cam, viewW, viewH, tFrame)
@@ -984,7 +1053,7 @@ function M.drawScreenStorm(world, player, cam, viewW, viewH, tFrame)
 
   -- Layer 1: Radial haze with soft eye centered on hero (never a flat solid fill)
   if not postFade then
-    local hazeA = clamp01(intensity * (0.28 + 0.62 * smoothstep(clamp01((wallProg - 0.12) / 0.50))))
+    local hazeA = min(0.96, clamp01(intensity * (0.32 + 0.66 * smoothstep(clamp01((wallProg - 0.10) / 0.48)))))
     local r0 = minDim * 0.07
     local r1 = maxDim * 0.76
     if sandW > 0.01 then
@@ -1023,6 +1092,9 @@ function M.drawScreenStorm(world, player, cam, viewW, viewH, tFrame)
     local rx = max(8, cl.rx * maxDim * (cl.layer == 1 and 1.05 or 0.94))
     local ry = max(8, cl.ry * minDim * (cl.layer == 1 and 1.18 or 1.06))
     local cA = cl.alpha * cloudScale * frontMask
+    if not detail then
+      cA = min(0.96, cA * 1.18)
+    end
     if cA > 0.015 then
       local squashY = ry / rx
       vg.push()
@@ -1049,12 +1121,13 @@ function M.drawScreenStorm(world, player, cam, viewW, viewH, tFrame)
     end
   end
 
-  -- Dry static lightning flashes & jagged atmospheric arcs inside Act 3 peak
+  -- Dry static lightning flashes & jagged atmospheric arcs shifting toward ember-amber in Act 3
   if lightningFrac > 0.01 then
     local lA = lightningFrac * lightningFrac
     local lGrad = isP2 and GRADS.stormLightningF2 or GRADS.stormLightningF1
-    local lOuter = isP2 and P2.emeraldBright or PSTAG.crack
-    local lCore = isP2 and P2.emeraldCore or PSTAG.crackCore
+    local lMix = smoothstep(clamp01((ashBlend - 0.35) / 0.55))
+    lerpColor(TMP_COL_A, isP2 and COLS.boltOuterP2 or COLS.boltOuterP1, COLS.boltOuterAsh, lMix)
+    lerpColor(TMP_COL_B, isP2 and COLS.boltCoreP2 or COLS.boltCoreP1, COLS.boltCoreAsh, lMix)
     local flashX = vw * 0.58
     local flashY = vh * 0.22
     vg.push()
@@ -1063,13 +1136,13 @@ function M.drawScreenStorm(world, player, cam, viewW, viewH, tFrame)
     vg.fillRect(0, 0, vw, vh)
     vg.setFillGradient(nil)
     vg.pop()
-    drawStaticBolt(vw * 0.66, -12, vw * 0.44, vh * 0.48, lOuter, lCore, lA * 0.90, 1.0)
+    drawStaticBolt(vw * 0.66, -12, vw * 0.44, vh * 0.48, TMP_COL_A[1], TMP_COL_A[2], TMP_COL_A[3], TMP_COL_B[1], TMP_COL_B[2], TMP_COL_B[3], lA * 0.90, 1.0)
     if detail then
-      drawStaticBolt(vw * 0.28, -10, vw * 0.16, vh * 0.36, lOuter, lCore, lA * 0.68, 0.72)
+      drawStaticBolt(vw * 0.28, -10, vw * 0.16, vh * 0.36, TMP_COL_A[1], TMP_COL_A[2], TMP_COL_A[3], TMP_COL_B[1], TMP_COL_B[2], TMP_COL_B[3], lA * 0.68, 0.72)
     end
   end
 
-  -- Mid-layer smooth sinuous wind wisps (soft double-pass, zero harsh zigzag wires)
+  -- Mid-layer smooth sinuous wind wisps (soft atmospheric bands, zero harsh wire lines)
   lerpColor(TMP_COL_A, COLS.stormRibbonSandLit, COLS.stormRibbonAshLit, ashBlend)
   lerpColor(TMP_COL_B, COLS.stormRibbonSandMid, COLS.stormRibbonAshMid, ashBlend)
   local ribStep = detail and 1 or 2
@@ -1082,8 +1155,8 @@ function M.drawScreenStorm(world, player, cam, viewW, viewH, tFrame)
     local halfL = rb.len * 0.58 * (vw < vh and 0.65 or 1.0)
     local phase0 = fc * 0.065 + rb.phase * TAU
     local col = rb.lit and TMP_COL_A or TMP_COL_B
-    local rA = ribScale * (rb.lit and 0.22 or 0.16)
-    if rA > 0.012 then
+    local rA = ribScale * (rb.lit and 0.13 or 0.10)
+    if rA > 0.010 then
       vg.beginPath()
       for k = 0, 6 do
         local u = k / 6
@@ -1093,11 +1166,11 @@ function M.drawScreenStorm(world, player, cam, viewW, viewH, tFrame)
         local py = cy + WY * off + WNY * wv
         if k == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
       end
-      vg.setStrokeColor(col[1], col[2], col[3], rA * 0.42)
-      vg.setLineWidth(rb.w * 2.2 * (0.7 + 0.3 * intensity))
+      vg.setStrokeColor(col[1], col[2], col[3], rA * 0.36)
+      vg.setLineWidth(rb.w * 3.2 * (0.7 + 0.3 * intensity))
       vg.stroke()
-      vg.setStrokeColor(col[1], col[2], col[3], rA)
-      vg.setLineWidth(rb.w * 0.58 * (0.7 + 0.3 * intensity))
+      vg.setStrokeColor(col[1], col[2], col[3], rA * 0.85)
+      vg.setLineWidth(rb.w * 0.55 * (0.7 + 0.3 * intensity))
       vg.stroke()
     end
   end
@@ -1136,11 +1209,11 @@ function M.drawScreenStorm(world, player, cam, viewW, viewH, tFrame)
     local sx = (prog * 1.38 - 0.19) * vw
     local sy = fg.v * vh + WY * ((prog - 0.5) * diagSpan * 0.18)
     if fg.isGrain then
-      vg.setFillColor(TMP_COL_B[1], TMP_COL_B[2], TMP_COL_B[3], intensity * 0.34)
+      vg.setFillColor(TMP_COL_B[1], TMP_COL_B[2], TMP_COL_B[3], intensity * 0.26)
       vg.fillCircle(sx, sy, fg.w * (0.95 + 0.30 * intensity), 6)
     else
       local hl = fg.len * 0.52 * (vw < vh and 0.68 or 1.0)
-      vg.setStrokeColor(TMP_COL_B[1], TMP_COL_B[2], TMP_COL_B[3], intensity * 0.19)
+      vg.setStrokeColor(TMP_COL_B[1], TMP_COL_B[2], TMP_COL_B[3], intensity * 0.13)
       vg.setLineWidth(max(0.9, fg.w * 0.62))
       vg.beginPath()
       vg.moveTo(sx - WX * hl, sy - WY * hl)

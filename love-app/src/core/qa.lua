@@ -107,6 +107,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss5_apophis_p2",
   "v1_boss5_apophis_quicksand",
   "v1_boss5_apophis_cataclysm",
+  "v1_boss5_apophis_death_agony",
   "v1_boss5_apophis_death",
   "v1_boss5_apophis_death_storm",
   "v1_boss5_apophis_death_reveal",
@@ -1159,6 +1160,51 @@ function qa.setupParityScene(scene, deps)
     cam.combatZoomMult = (cam.viewH > cam.viewW) and 0.78 or 0.84
     cam.setZoom(cam.baseZoom * cam.combatZoomMult)
     p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss5_apophis_death_agony" then
+    deps.startNewMatch("KNIGHT", { theme = "SANDWORM", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x, p.y = -126, 74
+    p.facing = 1
+    p.auraLvl = 2
+    p.orbitals = 2
+    p.iFrames = 999999
+    local boss = spawner.spawnBoss(world, p, 5, nil, cam, combat)
+    local apophisMod = require("src.entities.bosses.apophis")
+    local arMod = require("src.render.bosses.apophisRenderer")
+    local mats = require("src.render.bosses.apophisMaterials")
+    world.bossMode = true; world.bossIndex = 2; world.waveLevel = 4; world.kills = 295
+    world.seconds = 208; world.hordeSeconds = 140; world.nextBossIdx = 2
+    boss.phase = 2; boss.hasTransitionedP2 = true; boss.isEnraged = true; boss.morphProgress = 1.0
+    boss.hp = 0; boss.actionState = "DEATH_COLLAPSE"; boss.isTargetable = false; boss.isSubmerged = false
+    boss.deathMaxTimer = 390; boss.deathTimer = 335; boss.deathProgress = 0.141; boss.defeatProgress = 0.141
+    boss.deathAct = 1; boss.deathCascadeSeg = 0
+    boss.x, boss.y, boss.facing = 44, 26, -1
+    boss.jawOpen = 1.0; boss.hoodFlare = 1.30; boss.sensoryPulse = 0.85; boss.titleTimer = 0
+    boss.deathAnchorX = 44; boss.deathAnchorY = 26
+    boss.deathStorm = { active = true, intensity = 0.16, wallProgress = 0.0, ashBlend = 0.0, lightningFrac = 0.0, windAngle = -0.22, seed = 101 }
+    boss.craterA.open = 0; boss.craterA.targetOpen = 0
+    boss.craterB.open = 0; boss.craterB.targetOpen = 0
+    apophisMod.seedBodyBehindHead(boss, 0)
+    if boss.segments then
+      for i = 1, 10 do
+        if boss.segments[i] then
+          boss.segments[i].z = mats.lerp(104, 0, ((i - 1) / 9) ^ 0.90)
+          boss.segments[i].submerged = false
+        end
+      end
+      arMod.BODY_PARTS.recomputeProjectedChain(boss.segments)
+      if boss.segments[5] then
+        combat.addHitParticles(world, boss.segments[5].x, boss.segments[5].y - (boss.segments[5].z or 0) * 0.6, "#44f05c", 10)
+      end
+    end
+    cam.cinematic.isCinematic = true
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 1.0
+    barks.clear(world)
+    world.grid:rebuild(world.enemies)
     return true
 
   elseif scene == "v1_boss5_apophis_death" then
@@ -4019,6 +4065,45 @@ function qa.stepParityScript(scene, frame, deps)
         end
       end
       for _, pud in ipairs(world.acidPuddles or {}) do pud.life = 230 end
+    end
+  elseif scene == "v1_boss5_apophis_death_agony" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.x = -126; p.y = 74; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b then
+        local apophisMod = require("src.entities.bosses.apophis")
+        local arMod = require("src.render.bosses.apophisRenderer")
+        local mats = require("src.render.bosses.apophisMaterials")
+        b.phase = 2; b.hasTransitionedP2 = true; b.isEnraged = true; b.morphProgress = 1.0
+        b.hp = 0; b.actionState = "DEATH_COLLAPSE"; b.isTargetable = false; b.isSubmerged = false
+        b.deathMaxTimer = 390; b.deathTimer = 335; b.deathProgress = 0.141; b.defeatProgress = 0.141
+        b.deathAct = 1; b.deathCascadeSeg = 0
+        b.x = 44; b.y = 26; b.facing = -1; b.jawOpen = 1.0; b.hoodFlare = 1.30; b.sensoryPulse = 0.85; b.titleTimer = 0
+        b.deathAnchorX = 44; b.deathAnchorY = 26
+        b.deathStorm = { active = true, intensity = 0.16, wallProgress = 0.0, ashBlend = 0.0, lightningFrac = 0.0, windAngle = -0.22, seed = 101 }
+        b.craterA.open = 0; b.craterA.targetOpen = 0
+        b.craterB.open = 0; b.craterB.targetOpen = 0
+        apophisMod.seedBodyBehindHead(b, 0)
+        if b.segments then
+          for i = 1, 16 do
+            if b.segments[i] then
+              b.segments[i].z = (i <= 10) and mats.lerp(104, 0, ((i - 1) / 9) ^ 0.90) or 0
+              b.segments[i].submerged = false
+            end
+          end
+          arMod.BODY_PARTS.recomputeProjectedChain(b.segments)
+        end
+      end
+      if deps.cam and deps.cam.cinematic then
+        deps.cam.cinematic.isCinematic = true
+        deps.cam.cinematic.returningToPlayer = false
+        deps.cam.cinematic.letterboxProgress = 1.0
+      end
     end
   elseif scene == "v1_boss5_apophis_death" then
     input.x = 0; input.y = 0
