@@ -34,41 +34,18 @@ local SPACING = 16
 local beamQuad = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
 local plumeQuad = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
 
--- Pre-allocated continuous beam scorch trail pool (2D SDF grid mesh, zero-GC, zero-triangulate)
+-- Pre-allocated continuous beam scorch trail pool (zero-GC, zero-triangulate)
 local MAX_SCORCH_TRAILS = 3
 local MAX_SCORCH_SAMPLES = 28
 local SCORCH_SAMPLE_SPACING = 10
+local CORRIDOR_SLICES = 36
+local STATION_COUNT = CORRIDOR_SLICES + 1
+local SCORCH_VERT_COUNT = STATION_COUNT * 2
 
-local GRID_NU = 28
-local GRID_NV = 15
-local GRID_VERTS = GRID_NU * GRID_NV -- 420
-
-local GRID_INDEX_MAP = {}
-do
-  local idx = 1
-  for j = 0, GRID_NV - 2 do
-    local row0 = j * GRID_NU
-    local row1 = (j + 1) * GRID_NU
-    for i = 0, GRID_NU - 2 do
-      local a = row0 + i + 1
-      local b = row0 + i + 2
-      local c = row1 + i + 1
-      local d = row1 + i + 2
-      GRID_INDEX_MAP[idx]     = a
-      GRID_INDEX_MAP[idx + 1] = b
-      GRID_INDEX_MAP[idx + 2] = c
-      GRID_INDEX_MAP[idx + 3] = b
-      GRID_INDEX_MAP[idx + 4] = d
-      GRID_INDEX_MAP[idx + 5] = c
-      idx = idx + 6
-    end
-  end
-end
-
-local scorchGridMesh = nil
-local scorchGridVerts = {}
-for i = 1, GRID_VERTS do
-  scorchGridVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
+local scorchMesh = nil
+local scorchVerts = {}
+for i = 1, SCORCH_VERT_COUNT do
+  scorchVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
 end
 
 local SCORCH_BLOTCH_STOPS = vg.compileStops({
@@ -239,8 +216,8 @@ end
 
 local MAX_SCORCH_CRACKS = 16
 local MAX_SCORCH_SHARDS = 20
-local MAX_SCORCH_BLOTCHES = 24
-local MAX_HOT_POOLS = 8
+local MAX_SCORCH_BLOTCHES = 22
+local MAX_HOT_POOLS = 6
 local MAX_SCORCH_EMBERS = 18
 local MAX_RESIDUAL_FLAMES = 6
 local RESIDUAL_FLAME_FRAMES = 40
@@ -258,14 +235,16 @@ for i = 1, MAX_SCORCH_TRAILS do
     sv[k] = 0
     sl[k] = 0
   end
-  local gwx, gwy, guf, gsoot, gcar, gemb = {}, {}, {}, {}, {}, {}
-  for k = 1, GRID_VERTS do
-    gwx[k] = 0
-    gwy[k] = 0
-    guf[k] = 0
-    gsoot[k] = 0
-    gcar[k] = 0
-    gemb[k] = 0
+  local eu, evMin, evMax, enTop, enBot, enInTop, enInBot, eAlpha = {}, {}, {}, {}, {}, {}, {}, {}
+  for k = 1, STATION_COUNT do
+    eu[k] = 0
+    evMin[k] = 0
+    evMax[k] = 0
+    enTop[k] = 0
+    enBot[k] = 0
+    enInTop[k] = 0
+    enInBot[k] = 0
+    eAlpha[k] = 1
   end
   local blotches = {}
   for k = 1, MAX_SCORCH_BLOTCHES do
@@ -278,9 +257,9 @@ for i = 1, MAX_SCORCH_TRAILS do
   local cracks = {}
   for c = 1, MAX_SCORCH_CRACKS do
     cracks[c] = {
-      x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0, x3 = 0, y3 = 0, x4 = 0, y4 = 0, x5 = 0, y5 = 0,
+      x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0, x3 = 0, y3 = 0, x4 = 0, y4 = 0,
       bx = 0, by = 0, fx1 = 0, fy1 = 0, fx2 = 0, fy2 = 0,
-      lw = 1.5, hasFork = false, isPrimary = (c <= 9), uFrac = 0, phase = 0,
+      lw = 1.6, hasFork = false, isPrimary = (c <= 9), uFrac = 0, phase = 0,
     }
   end
   local shards = {}
@@ -331,12 +310,14 @@ for i = 1, MAX_SCORCH_TRAILS do
     worldMaxX = 0,
     worldMinY = 0,
     worldMaxY = 0,
-    gridWX = gwx,
-    gridWY = gwy,
-    gridUFrac = guf,
-    gridSoot = gsoot,
-    gridChar = gcar,
-    gridEmber = gemb,
+    envU = eu,
+    envVMin = evMin,
+    envVMax = evMax,
+    envNoiseTop = enTop,
+    envNoiseBot = enBot,
+    envInnerTop = enInTop,
+    envInnerBot = enInBot,
+    envAlphaMod = eAlpha,
     blotches = blotches,
     hotPools = hotPools,
     cracks = cracks,
@@ -360,93 +341,28 @@ local function clampVal(v, lo, hi)
   return v
 end
 
--- Exact distance to union of swept horizontal beam segments (rounded capsule ends, zero 90° corners)
-local function distToSweptBeam(s, u, v)
-  local sc = s.sampleCount
-  local useLive = s.recording and s.hasLive
-  local total = sc + (useLive and 1 or 0)
-  if total <= 0 then return 9999 end
+local function updateScorchWorldBounds(s)
+  local minU = s.minU - 36
+  local maxU = s.maxU + 36
+  local padV = s.halfWidth * 2.2
+  local minV = s.minV - padV
+  local maxV = s.maxV + padV
+  local ox, oy = s.originX, s.originY
+  local ca, sa = s.ca, s.sa
 
-  local su = s.samplesU
-  local sv = s.samplesV
-  local sl = s.samplesLen
-  local minD2 = math.huge
+  local x1 = ox + ca * minU - sa * minV
+  local y1 = oy + sa * minU + ca * minV
+  local x2 = ox + ca * maxU - sa * minV
+  local y2 = oy + sa * maxU + ca * minV
+  local x3 = ox + ca * maxU - sa * maxV
+  local y3 = oy + sa * maxU + ca * maxV
+  local x4 = ox + ca * minU - sa * maxV
+  local y4 = oy + sa * minU + ca * maxV
 
-  for k = 1, total do
-    local uk, vk, lk
-    if k <= sc then
-      uk, vk, lk = su[k], sv[k], sl[k]
-    else
-      uk, vk, lk = s.liveU, s.liveV, s.liveLen
-    end
-    local du = 0
-    if u < uk then du = uk - u
-    elseif u > uk + lk then du = u - (uk + lk) end
-    local dv = v - vk
-    local d2 = du * du + dv * dv
-    if d2 < minD2 then minD2 = d2 end
-
-    -- Exact interior fill between consecutive segments (zero gaps on fast/diagonal strafes)
-    if k < total then
-      local uB, vB, lB
-      if (k + 1) <= sc then
-        uB, vB, lB = su[k + 1], sv[k + 1], sl[k + 1]
-      else
-        uB, vB, lB = s.liveU, s.liveV, s.liveLen
-      end
-      local dvk = vB - vk
-      if math_abs(dvk) > 0.001 then
-        local t = (v - vk) / dvk
-        if t >= 0 and t <= 1 then
-          local u0 = uk + (uB - uk) * t
-          local u1 = u0 + lk + (lB - lk) * t
-          if u >= u0 and u <= u1 then
-            return 0
-          elseif u < u0 then
-            local e = u0 - u
-            if e * e < minD2 then minD2 = e * e end
-          else
-            local e = u - u1
-            if e * e < minD2 then minD2 = e * e end
-          end
-        end
-      end
-      -- Also test midpoint segment for near-horizontal overlapping sweeps
-      local um = (uk + uB) * 0.5
-      local vm = (vk + vB) * 0.5
-      local lm = (lk + lB) * 0.5
-      local dmU = 0
-      if u < um then dmU = um - u
-      elseif u > um + lm then dmU = u - (um + lm) end
-      local dmV = v - vm
-      local dm2 = dmU * dmU + dmV * dmV
-      if dm2 < minD2 then minD2 = dm2 end
-    end
-  end
-
-  return math_sqrt(minD2)
-end
-
--- World-space 3-octave inharmonic noise (never stretches or aligns with beam/strafe axis)
-local function worldNoise2D(wx, wy, seed)
-  local n1 = math_sin(wx * 0.029 + wy * 0.021 + seed * 1.73) * math_cos(wx * 0.017 - wy * 0.031 + seed * 3.11)
-  local n2 = math_sin(wx * 0.061 - wy * 0.047 + seed * 4.37 + 1.2) * 0.65 + math_cos(wx * 0.043 + wy * 0.067 + seed * 2.19) * 0.35
-  local n3 = math_sin(wx * 0.113 + wy * 0.097 + seed * 6.07 + 2.5)
-  return n1 * 0.50 + n2 * 0.34 + n3 * 0.16
-end
-
-local function worldNoise2DInner(wx, wy, seed)
-  local n1 = math_sin(wx * 0.037 - wy * 0.027 + seed * 2.81 + 0.9) * math_cos(wx * 0.023 + wy * 0.035 + seed * 5.03)
-  local n2 = math_cos(wx * 0.071 + wy * 0.053 + seed * 1.49 + 2.1) * 0.65 + math_sin(wx * 0.051 - wy * 0.073 + seed * 3.89) * 0.35
-  local n3 = math_cos(wx * 0.127 - wy * 0.103 + seed * 4.71 + 1.3)
-  return n1 * 0.50 + n2 * 0.34 + n3 * 0.16
-end
-
-local function getSampleAt(s, k, sc)
-  if k <= sc then
-    return s.samplesU[k], s.samplesV[k], s.samplesLen[k]
-  end
-  return s.liveU, s.liveV, s.liveLen
+  s.worldMinX = math_min(x1, x2, x3, x4)
+  s.worldMaxX = math_max(x1, x2, x3, x4)
+  s.worldMinY = math_min(y1, y2, y3, y4)
+  s.worldMaxY = math_max(y1, y2, y3, y4)
 end
 
 local function rebuildScorchEnvelope(s)
@@ -458,10 +374,19 @@ local function rebuildScorchEnvelope(s)
     return
   end
 
+  local su = s.samplesU
+  local sv = s.samplesV
+  local sl = s.samplesLen
+
   local minU, maxU = math.huge, -math.huge
   local gMinV, gMaxV = math.huge, -math.huge
   for k = 1, total do
-    local uk, vk, lk = getSampleAt(s, k, sc)
+    local uk, vk, lk
+    if k <= sc then
+      uk, vk, lk = su[k], sv[k], sl[k]
+    else
+      uk, vk, lk = s.liveU, s.liveV, s.liveLen
+    end
     if uk < minU then minU = uk end
     if uk + lk > maxU then maxU = uk + lk end
     if vk < gMinV then gMinV = vk end
@@ -474,85 +399,173 @@ local function rebuildScorchEnvelope(s)
   s.minV = gMinV
   s.maxV = gMaxV
 
+  local eu = s.envU
+  local evMin = s.envVMin
+  local evMax = s.envVMax
+  local enTop = s.envNoiseTop
+  local enBot = s.envNoiseBot
+  local enInTop = s.envInnerTop
+  local enInBot = s.envInnerBot
+  local eAlpha = s.envAlphaMod
   local hw = s.halfWidth
   local seed = s.seed
+
+  local spanStart = minU + 14
+  local spanEnd = maxU - 20
+  if spanEnd < spanStart then
+    spanStart = minU + (maxU - minU) * 0.25
+    spanEnd = minU + (maxU - minU) * 0.75
+  end
+
+  for i = 1, STATION_COUNT do
+    local uPos
+    if i == 1 then
+      uPos = minU - 24
+    elseif i == 2 then
+      uPos = minU - 6
+    elseif i == STATION_COUNT - 1 then
+      uPos = maxU + 6
+    elseif i == STATION_COUNT then
+      uPos = maxU + 28
+    else
+      local f = (i - 3) / (STATION_COUNT - 5)
+      uPos = spanStart + (spanEnd - spanStart) * f
+    end
+    eu[i] = uPos
+
+    local uq = clampVal(uPos, minU, maxU)
+    local vMin, vMax = math.huge, -math.huge
+
+    if total == 1 then
+      local u1, v1, l1 = su[1], sv[1], sl[1]
+      if uq >= u1 - 0.5 and uq <= u1 + l1 + 0.5 then
+        vMin, vMax = v1, v1
+      end
+    else
+      for k = 1, total - 1 do
+        local uA, vA, lA
+        local uB, vB, lB
+        if k <= sc then
+          uA, vA, lA = su[k], sv[k], sl[k]
+        else
+          uA, vA, lA = s.liveU, s.liveV, s.liveLen
+        end
+        if (k + 1) <= sc then
+          uB, vB, lB = su[k + 1], sv[k + 1], sl[k + 1]
+        else
+          uB, vB, lB = s.liveU, s.liveV, s.liveLen
+        end
+
+        local du = uB - uA
+        local dEnd = du + (lB - lA)
+        local tLo, tHi = 0.0, 1.0
+        local ok = true
+
+        if math_abs(du) < 1e-4 then
+          if uA > uq + 1e-4 then ok = false end
+        else
+          local t = (uq - uA) / du
+          if du > 0 then
+            if t < tHi then tHi = t end
+          else
+            if t > tLo then tLo = t end
+          end
+        end
+
+        if ok then
+          if math_abs(dEnd) < 1e-4 then
+            if uA + lA < uq - 1e-4 then ok = false end
+          else
+            local t = (uq - (uA + lA)) / dEnd
+            if dEnd > 0 then
+              if t > tLo then tLo = t end
+            else
+              if t < tHi then tHi = t end
+            end
+          end
+        end
+
+        if ok and tLo <= tHi + 1e-5 then
+          if tLo < 0 then tLo = 0 elseif tLo > 1 then tLo = 1 end
+          if tHi < 0 then tHi = 0 elseif tHi > 1 then tHi = 1 end
+          local dv = vB - vA
+          local v0 = vA + dv * tLo
+          local v1 = vA + dv * tHi
+          if v0 < vMin then vMin = v0 end
+          if v1 < vMin then vMin = v1 end
+          if v0 > vMax then vMax = v0 end
+          if v1 > vMax then vMax = v1 end
+        end
+      end
+    end
+
+    if vMin > vMax then
+      local bestD = math.huge
+      local bestV = sv[1]
+      for k = 1, total do
+        local uk, vk, lk
+        if k <= sc then
+          uk, vk, lk = su[k], sv[k], sl[k]
+        else
+          uk, vk, lk = s.liveU, s.liveV, s.liveLen
+        end
+        local d = 0
+        if uq < uk then d = uk - uq
+        elseif uq > uk + lk then d = uq - (uk + lk) end
+        if d < bestD then
+          bestD = d
+          bestV = vk
+        end
+      end
+      vMin, vMax = bestV, bestV
+    end
+
+    local f = (i - 1) / (STATION_COUNT - 1)
+    local endMask = smoothstep01(math_min(f, 1.0 - f) / 0.14)
+    local vWander = (math_sin(f * 7.3 + seed * 1.9) * 0.60 + math_sin(f * 15.1 + seed * 3.7) * 0.40) * (hw * 0.16) * endMask
+
+    evMin[i] = vMin + vWander
+    evMax[i] = vMax + vWander
+
+    -- Strong 4-octave inharmonic asymmetric edge noise (±36% hw)
+    local nTop = (
+      math_sin(f * 9.7  + seed * 3.17) * 0.38 +
+      math_sin(f * 19.3 + seed * 1.73 + 0.9) * 0.28 +
+      math_sin(f * 31.1 + seed * 5.21 + 2.1) * 0.20 +
+      math_sin(f * 47.0 + seed * 2.63 + 1.4) * 0.14
+    ) * (hw * 0.36) * (0.25 + 0.75 * endMask)
+    local nBot = (
+      math_sin(f * 8.9  + seed * 2.41 + 1.8) * 0.38 +
+      math_sin(f * 21.1 + seed * 4.07 + 0.5) * 0.28 +
+      math_sin(f * 29.7 + seed * 3.53 + 3.2) * 0.20 +
+      math_sin(f * 45.3 + seed * 6.19 + 0.7) * 0.14
+    ) * (hw * 0.36) * (0.25 + 0.75 * endMask)
+
+    -- Independent out-of-phase noise for inner char trough & ember core (±28% hw)
+    local iTop = (
+      math_sin(f * 11.3 + seed * 4.63 + 2.7) * 0.42 +
+      math_sin(f * 23.7 + seed * 2.19 + 1.1) * 0.34 +
+      math_sin(f * 39.1 + seed * 6.83 + 0.4) * 0.24
+    ) * (hw * 0.28) * (0.20 + 0.80 * endMask)
+    local iBot = (
+      math_sin(f * 12.1 + seed * 5.47 + 0.6) * 0.42 +
+      math_sin(f * 25.3 + seed * 1.37 + 3.4) * 0.34 +
+      math_sin(f * 41.9 + seed * 3.91 + 2.2) * 0.24
+    ) * (hw * 0.28) * (0.20 + 0.80 * endMask)
+
+    enTop[i] = nTop
+    enBot[i] = nBot
+    enInTop[i] = iTop
+    enInBot[i] = iBot
+    eAlpha[i] = 0.76 + 0.30 * (0.5 + 0.5 * math_sin(f * 13.7 + seed * 5.3) * math_cos(f * 23.1 + seed * 2.1))
+  end
+
   local ox, oy = s.originX, s.originY
   local ca, sa = s.ca, s.sa
   local spanU = math_max(20, maxU - minU)
+  local euSpan = math_max(1, eu[STATION_COUNT] - eu[1])
 
-  -- Generous outer margin guarantees soot always hits 0 alpha well before mesh border
-  local pad = hw * 2.65
-  local gMinU = minU - pad
-  local gMaxU = maxU + pad
-  local gMinVB = gMinV - pad
-  local gMaxVB = gMaxV + pad
-
-  local x1 = ox + ca * gMinU - sa * gMinVB
-  local y1 = oy + sa * gMinU + ca * gMinVB
-  local x2 = ox + ca * gMaxU - sa * gMinVB
-  local y2 = oy + sa * gMaxU + ca * gMinVB
-  local x3 = ox + ca * gMaxU - sa * gMaxVB
-  local y3 = oy + sa * gMaxU + ca * gMaxVB
-  local x4 = ox + ca * gMinU - sa * gMaxVB
-  local y4 = oy + sa * gMinU + ca * gMaxVB
-  s.worldMinX = math_min(x1, x2, x3, x4)
-  s.worldMaxX = math_max(x1, x2, x3, x4)
-  s.worldMinY = math_min(y1, y2, y3, y4)
-  s.worldMaxY = math_max(y1, y2, y3, y4)
-
-  -- 1. Evaluate 2D SDF + multi-octave world-space noise across 28 x 15 grid
-  local gwx, gwy, guf = s.gridWX, s.gridWY, s.gridUFrac
-  local gsoot, gcar, gemb = s.gridSoot, s.gridChar, s.gridEmber
-  local gridSpanU = gMaxU - gMinU
-  local gridSpanV = gMaxVB - gMinVB
-  local idx = 1
-
-  for j = 0, GRID_NV - 1 do
-    local fv = j / (GRID_NV - 1)
-    local v = gMinVB + gridSpanV * fv
-    local isEdgeJ = (j == 0 or j == GRID_NV - 1)
-    for i = 0, GRID_NU - 1 do
-      local fu = i / (GRID_NU - 1)
-      local u = gMinU + gridSpanU * fu
-      local wx = ox + ca * u - sa * v
-      local wy = oy + sa * u + ca * v
-      gwx[idx] = wx
-      gwy[idx] = wy
-      guf[idx] = clampVal((u - minU) / spanU, 0, 1)
-
-      if isEdgeJ or i == 0 or i == GRID_NU - 1 then
-        gsoot[idx] = 0
-        gcar[idx] = 0
-        gemb[idx] = 0
-      else
-        local d = distToSweptBeam(s, u, v)
-        local nOuter = worldNoise2D(wx, wy, seed)
-        local nInner = worldNoise2DInner(wx, wy, seed)
-        local nFine = math_sin(wx * 0.145 - wy * 0.127 + seed * 6.3) * 0.5
-          + math_cos(wx * 0.119 + wy * 0.153 + seed * 2.9) * 0.5
-
-        -- Strong isotropic organic breakup on EVERY edge (including origin wall next to player!)
-        local dSoot = d + nOuter * (hw * 0.98) + nFine * (hw * 0.22)
-        local sootV = (1.0 - smoothstep01((dSoot - hw * 0.42) / (hw * 1.18)))
-          * clampVal(0.76 + 0.30 * (nInner * 0.5 + 0.5), 0.62, 1.06)
-
-        local dChar = d + nInner * (hw * 0.78) - nOuter * (hw * 0.22)
-        local charV = (1.0 - smoothstep01((dChar - hw * 0.10) / (hw * 0.88)))
-          * clampVal(0.68 + 0.38 * (nFine * 0.5 + 0.5), 0.55, 1.05)
-
-        local dEmber = d + nInner * (hw * 0.68) + nFine * (hw * 0.26)
-        local emberV = (1.0 - smoothstep01(dEmber / (hw * 0.82)))
-          * clampVal(0.55 + 0.55 * (nOuter * 0.5 + 0.5), 0.25, 1.0)
-
-        gsoot[idx] = sootV
-        gcar[idx] = charV
-        gemb[idx] = emberV
-      end
-      idx = idx + 1
-    end
-  end
-
-  -- 2. 24 organic soot blotches distributed along ALL swept edges (heavy breakup on origin wall!)
+  -- 1. Organic soot blotches (irregular origin, clustered side lobes, frayed tip)
   local blotches = s.blotches
   for k = 1, MAX_SCORCH_BLOTCHES do
     local b = blotches[k]
@@ -561,78 +574,79 @@ local function rebuildScorchEnvelope(s)
     local r3 = pseudoRand(seed * 5.19 + k * 4.67)
     local r4 = pseudoRand(seed * 11.71 + k * 1.83)
     local uLocal, vLocal
-    if k <= 8 then
-      -- Swept origin wall near the player (breaks up horizontal/diagonal strafe edge completely!)
-      local sIdx = 1 + math_floor(((k - 0.5) / 8) * total)
-      if sIdx > total then sIdx = total end
-      local uk, vk = getSampleAt(s, sIdx, sc)
-      local backOff = hw * (0.25 + r1 * 0.85)
-      local latOff = (r2 - 0.5) * hw * 1.65
-      uLocal = uk - backOff
-      vLocal = vk + latOff
-      b.rx = hw * (0.65 + r3 * 0.80)
-      b.ry = hw * (0.35 + r4 * 0.50)
-      b.rot = s.angle + (r2 - 0.5) * 1.65
-      b.alpha = 0.55 + r3 * 0.36
+    if k <= 4 then
+      -- Irregular clustered origin base (replaces single symmetric ellipse)
+      local oAng = r1 * TAU
+      local oDist = hw * (0.18 + r2 * 0.58)
+      uLocal = minU + math_cos(oAng) * oDist * 0.85
+      vLocal = evMin[2] + (evMax[2] - evMin[2]) * 0.5 + math_sin(oAng) * oDist * 0.70
+      b.rx = hw * (0.65 + r3 * 0.70)
+      b.ry = hw * (0.40 + r4 * 0.45)
+      b.rot = s.angle + (r2 - 0.5) * 1.15
+      b.alpha = 0.62 + r3 * 0.32
       b.uFrac = 0.02
-    elseif k <= 20 then
-      -- Swept lateral margins around real sample positions
-      local sIdx = (r1 < 0.5) and 1 or total
-      local uk, vk, lk = getSampleAt(s, sIdx, sc)
-      local uFrac = clampVal(0.06 + r2 * 0.86, 0.05, 0.92)
-      uLocal = uk + lk * uFrac
-      local side = (sIdx == 1) and ((gMinV < gMaxV and vk <= (gMinV + gMaxV) * 0.5) and -1 or 1)
-        or ((gMinV < gMaxV and vk >= (gMinV + gMaxV) * 0.5) and 1 or -1)
-      if math_abs(gMaxV - gMinV) < 8 then side = (r3 < 0.5) and -1 or 1 end
-      vLocal = vk + side * hw * (0.72 + r4 * 0.72)
-      b.rx = hw * (0.60 + r3 * 0.82)
-      b.ry = hw * (0.30 + r4 * 0.44)
-      b.rot = s.angle + (r4 - 0.5) * 1.35
-      b.alpha = 0.46 + r2 * 0.40
+    elseif k <= 18 then
+      -- Clustered asymmetric margin lobes along corridor sides
+      local uFrac = clampVal(0.05 + r1 * 0.87, 0.04, 0.93)
+      uLocal = minU + spanU * uFrac
+      local pos = clampVal((uLocal - eu[1]) / euSpan, 0, 1) * (STATION_COUNT - 1)
+      local idx = math_floor(pos) + 1
+      if idx < 1 then idx = 1 elseif idx >= STATION_COUNT then idx = STATION_COUNT - 1 end
+      local ft = pos - (idx - 1)
+      local vMinQ = evMin[idx] + (evMin[idx + 1] - evMin[idx]) * ft
+      local vMaxQ = evMax[idx] + (evMax[idx + 1] - evMax[idx]) * ft
+      local side = (r2 < 0.5) and -1 or 1
+      local outDist = hw * (0.55 + r3 * 0.70)
+      vLocal = (side < 0) and (vMinQ - outDist) or (vMaxQ + outDist)
+      b.rx = hw * (0.55 + r4 * 0.80)
+      b.ry = hw * (0.28 + r3 * 0.40)
+      b.rot = s.angle + (r4 - 0.5) * 1.25
+      b.alpha = 0.48 + r2 * 0.44
       b.uFrac = uFrac
     else
-      -- Frayed irregular tip wisps across the swept far edge
-      local sIdx = 1 + math_floor(((k - 20.5) / 4) * total)
-      if sIdx > total then sIdx = total end
-      local uk, vk, lk = getSampleAt(s, sIdx, sc)
-      uLocal = uk + lk + hw * ((r1 - 0.2) * 0.85)
-      vLocal = vk + (r2 - 0.5) * hw * 1.50
-      b.rx = hw * (0.62 + r3 * 0.78)
-      b.ry = hw * (0.28 + r4 * 0.38)
-      b.rot = s.angle + (r3 - 0.5) * 0.95
+      -- Frayed irregular tip wisps extending unevenly past maxU
+      local uFrac = 0.90 + (k - 19) * 0.036 + (r1 - 0.5) * 0.04
+      uLocal = minU + spanU * uFrac
+      local vMidTip = (evMin[STATION_COUNT - 2] + evMax[STATION_COUNT - 2]) * 0.5
+      vLocal = vMidTip + (r2 - 0.5) * hw * 1.35
+      b.rx = hw * (0.62 + r3 * 0.75)
+      b.ry = hw * (0.26 + r4 * 0.36)
+      b.rot = s.angle + (r3 - 0.5) * 0.72
       b.alpha = 0.42 + r4 * 0.36
-      b.uFrac = 0.96
+      b.uFrac = math_min(1.0, uFrac)
     end
     b.x = ox + ca * uLocal - sa * vLocal
     b.y = oy + sa * uLocal + ca * vLocal
   end
 
-  -- 3. 8 organic concentrated hot ember pools spread across the full swept interior
+  -- 2. Organic concentrated hot ember pools inside the scorched bed
   local hotPools = s.hotPools
   for k = 1, MAX_HOT_POOLS do
     local hp = hotPools[k]
     local r1 = pseudoRand(seed * 6.31 + k * 5.13)
     local r2 = pseudoRand(seed * 9.89 + k * 2.47)
     local r3 = pseudoRand(seed * 4.03 + k * 6.71)
-    local sIdx = 1 + math_floor(r2 * total)
-    if sIdx > total then sIdx = total end
-    local uk, vk, lk = getSampleAt(s, sIdx, sc)
-    local uFrac = clampVal(0.06 + r1 * 0.82, 0.06, 0.88)
-    local uq = uk + lk * uFrac
-    local vLocal = vk + (r3 - 0.5) * hw * 0.85
+    local uFrac = clampVal(0.08 + ((k - 0.5) / MAX_HOT_POOLS) * 0.80 + (r1 - 0.5) * 0.12, 0.07, 0.88)
+    local uq = minU + spanU * uFrac
+    local pos = clampVal((uq - eu[1]) / euSpan, 0, 1) * (STATION_COUNT - 1)
+    local idx = math_floor(pos) + 1
+    if idx < 1 then idx = 1 elseif idx >= STATION_COUNT then idx = STATION_COUNT - 1 end
+    local ft = pos - (idx - 1)
+    local vMinQ = evMin[idx] + (evMin[idx + 1] - evMin[idx]) * ft
+    local vMaxQ = evMax[idx] + (evMax[idx + 1] - evMax[idx]) * ft
+    local vLocal = vMinQ + (vMaxQ - vMinQ) * (0.2 + r2 * 0.6) + (r3 - 0.5) * hw * 0.52
     hp.x = ox + ca * uq - sa * vLocal
     hp.y = oy + sa * uq + ca * vLocal
-    hp.rx = hw * (0.78 + r3 * 0.72)
-    hp.ry = hw * (0.38 + r1 * 0.40)
-    hp.rot = s.angle + (r2 - 0.5) * 0.85
-    hp.weight = 0.62 + r1 * 0.38
-    hp.uFrac = clampVal((uq - minU) / spanU, 0.04, 0.92)
+    hp.rx = hw * (0.75 + r3 * 0.70)
+    hp.ry = hw * (0.36 + r1 * 0.36)
+    hp.rot = s.angle + (r2 - 0.5) * 0.58
+    hp.weight = 0.65 + r1 * 0.35
+    hp.uFrac = uFrac
     hp.phase = r2 * TAU
   end
 
-  -- 4. 16 short jagged 6-vertex volcanic fractures (anchored on real samples & clamped inside burn!)
+  -- 3. 16 irregular 5-vertex volcanic fractures (deterministic random walk, clustered)
   local cracks = s.cracks
-  local maxCrackDist = hw * 0.90
   for c = 1, MAX_SCORCH_CRACKS do
     local ck = cracks[c]
     local isPrim = (c <= 9)
@@ -642,87 +656,82 @@ local function rebuildScorchEnvelope(s)
     local rC = pseudoRand(seed * 3.91 + c * 4.73)
     local rD = pseudoRand(seed * 11.13 + c * 1.97)
 
-    local sIdx = 1 + math_floor(rA * total)
-    if sIdx > total then sIdx = total end
-    local uk, vk, lk = getSampleAt(s, sIdx, sc)
-    local uFrac = clampVal(0.06 + rB * 0.82, 0.05, 0.88)
-    local u0 = uk + lk * uFrac
-    local v0 = vk + (rC - 0.5) * hw * 0.68
-    ck.uFrac = clampVal((u0 - minU) / spanU, 0.04, 0.92)
-    ck.phase = rD * TAU
+    -- Slight clustering around 3 hot regions instead of even spacing
+    local clusterIdx = (c % 3)
+    local clusterCenter = (clusterIdx == 0) and 0.22 or ((clusterIdx == 1) and 0.52 or 0.78)
+    local uFrac = clampVal(clusterCenter + (rA - 0.5) * 0.36, 0.05, 0.90)
+    ck.uFrac = uFrac
+    ck.phase = rB * TAU
 
-    local baseAng = (rD - 0.5) * TAU
-    local stepLen = isPrim and (6.5 + rC * 6.5) or (5.0 + rA * 4.8)
-    ck.lw = isPrim and (1.25 + rD * 0.62) or (0.95 + rA * 0.42)
+    local uq = minU + spanU * uFrac
+    local pos = clampVal((uq - eu[1]) / euSpan, 0, 1) * (STATION_COUNT - 1)
+    local idx = math_floor(pos) + 1
+    if idx < 1 then idx = 1 elseif idx >= STATION_COUNT then idx = STATION_COUNT - 1 end
+    local ft = pos - (idx - 1)
+    local vMinQ = evMin[idx] + (evMin[idx + 1] - evMin[idx]) * ft
+    local vMaxQ = evMax[idx] + (evMax[idx + 1] - evMax[idx]) * ft
 
-    local a1 = baseAng + (pseudoRand(seed * 4.19 + c * 5.09) - 0.5) * 1.6
-    local u1, v1 = u0 + math_cos(a1) * stepLen, v0 + math_sin(a1) * stepLen
-    if distToSweptBeam(s, u1, v1) > maxCrackDist then
-      u1 = u0 + (u1 - u0) * 0.30; v1 = v0 + (v1 - v0) * 0.30
+    local vSpan = vMaxQ - vMinQ
+    local v0 = ((vSpan > 1) and (vMinQ + vSpan * rC) or vMinQ) + (rD - 0.5) * hw * 0.85
+    local u0 = uq
+    local baseAng, stepLen
+    if isPrim then
+      baseAng = (rB - 0.5) * 1.10
+      stepLen = 6.5 + rC * 15.5 -- total ~26..88 px
+      ck.lw = 1.30 + rD * 0.72
+    else
+      local side = (rC < 0.5) and -1 or 1
+      baseAng = side * (0.95 + rB * 0.75)
+      stepLen = 5.0 + rD * 8.5
+      ck.lw = 0.95 + rA * 0.48
     end
 
-    local a2 = a1 + (pseudoRand(seed * 6.47 + c * 3.71) - 0.5) * 1.9
-    local s2 = stepLen * (0.72 + pseudoRand(seed * 2.71 + c * 6.13) * 0.52)
-    local u2, v2 = u1 + math_cos(a2) * s2, v1 + math_sin(a2) * s2
-    if distToSweptBeam(s, u2, v2) > maxCrackDist then
-      u2 = u1 + (u2 - u1) * 0.30; v2 = v1 + (v2 - v1) * 0.30
-    end
+    local a1 = baseAng + (pseudoRand(seed * 4.19 + c * 5.09) - 0.5) * 1.15
+    local u1 = u0 + math_cos(a1) * stepLen
+    local v1 = v0 + math_sin(a1) * stepLen
+    local a2 = a1 + (pseudoRand(seed * 6.47 + c * 3.71) - 0.5) * 1.35
+    local s2 = stepLen * (0.75 + pseudoRand(seed * 2.71 + c * 6.13) * 0.55)
+    local u2 = u1 + math_cos(a2) * s2
+    local v2 = v1 + math_sin(a2) * s2
+    local a3 = a2 + (pseudoRand(seed * 8.27 + c * 2.53) - 0.5) * 1.45
+    local s3 = stepLen * (0.65 + pseudoRand(seed * 9.73 + c * 1.67) * 0.55)
+    local u3 = u2 + math_cos(a3) * s3
+    local v3 = v2 + math_sin(a3) * s3
+    local a4 = a3 + (pseudoRand(seed * 13.03 + c * 4.29) - 0.5) * 1.40
+    local s4 = stepLen * (0.55 + pseudoRand(seed * 5.09 + c * 7.81) * 0.45)
+    local u4 = u3 + math_cos(a4) * s4
+    local v4 = v3 + math_sin(a4) * s4
 
-    local a3 = a2 + (pseudoRand(seed * 8.27 + c * 2.53) - 0.5) * 2.0
-    local s3 = stepLen * (0.68 + pseudoRand(seed * 9.73 + c * 1.67) * 0.48)
-    local u3, v3 = u2 + math_cos(a3) * s3, v2 + math_sin(a3) * s3
-    if distToSweptBeam(s, u3, v3) > maxCrackDist then
-      u3 = u2 + (u3 - u2) * 0.30; v3 = v2 + (v3 - v2) * 0.30
-    end
-
-    local a4 = a3 + (pseudoRand(seed * 13.03 + c * 4.29) - 0.5) * 2.0
-    local s4 = stepLen * (0.60 + pseudoRand(seed * 5.09 + c * 7.81) * 0.42)
-    local u4, v4 = u3 + math_cos(a4) * s4, v3 + math_sin(a4) * s4
-    if distToSweptBeam(s, u4, v4) > maxCrackDist then
-      u4 = u3 + (u4 - u3) * 0.30; v4 = v3 + (v4 - v3) * 0.30
-    end
-
-    local a5 = a4 + (pseudoRand(seed * 3.11 + c * 6.77) - 0.5) * 1.9
-    local s5 = stepLen * (0.52 + pseudoRand(seed * 7.89 + c * 1.37) * 0.36)
-    local u5, v5 = u4 + math_cos(a5) * s5, v4 + math_sin(a5) * s5
-    if distToSweptBeam(s, u5, v5) > maxCrackDist then
-      u5 = u4 + (u5 - u4) * 0.30; v5 = v4 + (v5 - v4) * 0.30
-    end
-
-    local hasFork = (pseudoRand(seed * 12.11 + c * 3.83) < 0.55)
+    -- ~60% organic 2-segment broken fork starting at vertex 1 or 2
+    local hasFork = (pseudoRand(seed * 12.11 + c * 3.83) < 0.62)
     ck.hasFork = hasFork
     local bu, bv, fAng
     if pseudoRand(seed * 3.37 + c * 5.47) < 0.5 then
-      bu, bv, fAng = u2, v2, a2
+      bu, bv, fAng = u1, v1, a1
     else
-      bu, bv, fAng = u3, v3, a3
+      bu, bv, fAng = u2, v2, a2
     end
     local fSide = (pseudoRand(seed * 6.89 + c * 2.91) < 0.5) and -1 or 1
-    local fa1 = fAng + fSide * (0.70 + pseudoRand(seed * 4.57 + c * 3.31) * 0.70)
-    local fs1 = 5.0 + pseudoRand(seed * 1.93 + c * 4.41) * 5.0
-    local fu1, fv1 = bu + math_cos(fa1) * fs1, bv + math_sin(fa1) * fs1
-    if distToSweptBeam(s, fu1, fv1) > maxCrackDist then
-      fu1 = bu + (fu1 - bu) * 0.30; fv1 = bv + (fv1 - bv) * 0.30
-    end
-    local fa2 = fa1 + (pseudoRand(seed * 10.17 + c * 2.27) - 0.5) * 1.4
-    local fs2 = fs1 * (0.58 + pseudoRand(seed * 7.11 + c * 1.49) * 0.32)
-    local fu2, fv2 = fu1 + math_cos(fa2) * fs2, fv1 + math_sin(fa2) * fs2
-    if distToSweptBeam(s, fu2, fv2) > maxCrackDist then
-      fu2 = fu1 + (fu2 - fu1) * 0.30; fv2 = fv1 + (fv2 - fv1) * 0.30
-    end
+    local fa1 = fAng + fSide * (0.65 + pseudoRand(seed * 4.57 + c * 3.31) * 0.65)
+    local fs1 = stepLen * (0.62 + pseudoRand(seed * 1.93 + c * 4.41) * 0.38)
+    local fu1 = bu + math_cos(fa1) * fs1
+    local fv1 = bv + math_sin(fa1) * fs1
+    local fa2 = fa1 + (pseudoRand(seed * 10.17 + c * 2.27) - 0.5) * 1.15
+    local fs2 = fs1 * (0.58 + pseudoRand(seed * 7.11 + c * 1.49) * 0.34)
+    local fu2 = fu1 + math_cos(fa2) * fs2
+    local fv2 = fv1 + math_sin(fa2) * fs2
 
     ck.x0, ck.y0 = ox + ca * u0 - sa * v0, oy + sa * u0 + ca * v0
     ck.x1, ck.y1 = ox + ca * u1 - sa * v1, oy + sa * u1 + ca * v1
     ck.x2, ck.y2 = ox + ca * u2 - sa * v2, oy + sa * u2 + ca * v2
     ck.x3, ck.y3 = ox + ca * u3 - sa * v3, oy + sa * u3 + ca * v3
     ck.x4, ck.y4 = ox + ca * u4 - sa * v4, oy + sa * u4 + ca * v4
-    ck.x5, ck.y5 = ox + ca * u5 - sa * v5, oy + sa * u5 + ca * v5
     ck.bx, ck.by = ox + ca * bu - sa * bv, oy + sa * bu + ca * bv
     ck.fx1, ck.fy1 = ox + ca * fu1 - sa * fv1, oy + sa * fu1 + ca * fv1
     ck.fx2, ck.fy2 = ox + ca * fu2 - sa * fv2, oy + sa * fu2 + ca * fv2
   end
 
-  -- 5. 20 asymmetric charred basalt shards along real swept samples & interior
+  -- 4. 20 clustered asymmetric charred basalt shards (no alternating zipper!)
   local shards = s.shards
   for k = 1, MAX_SCORCH_SHARDS do
     local sh = shards[k]
@@ -730,32 +739,40 @@ local function rebuildScorchEnvelope(s)
     local r2 = pseudoRand(seed * 8.63 + k * 5.71)
     local r3 = pseudoRand(seed * 11.89 + k * 2.57)
     local r4 = pseudoRand(seed * 4.71 + k * 6.43)
-    local sIdx = 1 + math_floor(r1 * total)
-    if sIdx > total then sIdx = total end
-    local uk, vk, lk = getSampleAt(s, sIdx, sc)
-    local uLocal, vLocal
-    local isInterior = (k % 3 == 0)
-    if k <= 5 then
-      -- Scattered near swept origin border
-      uLocal = uk - hw * (0.05 + r2 * 0.55)
-      vLocal = vk + (r3 - 0.5) * hw * 1.4
-    elseif isInterior then
-      uLocal = uk + lk * (0.06 + r2 * 0.88)
-      vLocal = vk + (r3 - 0.5) * hw * 0.90
-    else
-      local side = (r2 < 0.5) and -1 or 1
-      uLocal = uk + lk * (0.06 + r3 * 0.88)
-      vLocal = vk + side * hw * (0.58 + r4 * 0.45)
-    end
-    sh.uFrac = clampVal((uLocal - minU) / spanU, 0.02, 0.96)
-    sh.isTop = (r2 < 0.5)
+    -- Cluster shards around 4 natural fracture zones + occasional interior crumbs
+    local zone = (k % 4)
+    local zCenter = (zone == 0) and 0.14 or ((zone == 1) and 0.39 or ((zone == 2) and 0.66 or 0.85))
+    local uFrac = clampVal(zCenter + (r1 - 0.5) * 0.24, 0.04, 0.95)
+    local isTop = (r2 < 0.5)
+    local isInterior = (k % 5 == 0)
+    sh.uFrac = uFrac
+    sh.isTop = isTop
 
-    local sx = ox + ca * uLocal - sa * vLocal
-    local sy = oy + sa * uLocal + ca * vLocal
+    local uq = minU + spanU * uFrac
+    local pos = clampVal((uq - eu[1]) / euSpan, 0, 1) * (STATION_COUNT - 1)
+    local idx = math_floor(pos) + 1
+    if idx < 1 then idx = 1 elseif idx >= STATION_COUNT then idx = STATION_COUNT - 1 end
+    local ft = pos - (idx - 1)
+    local vMinQ = evMin[idx] + (evMin[idx + 1] - evMin[idx]) * ft
+    local vMaxQ = evMax[idx] + (evMax[idx + 1] - evMax[idx]) * ft
+    local nTopQ = enTop[idx] + (enTop[idx + 1] - enTop[idx]) * ft
+    local nBotQ = enBot[idx] + (enBot[idx + 1] - enBot[idx]) * ft
+
+    local vLocal
+    if isInterior then
+      vLocal = vMinQ + (vMaxQ - vMinQ) * r3 + (r4 - 0.5) * hw * 0.82
+    elseif isTop then
+      vLocal = vMinQ - hw * (0.48 + r3 * 0.68) + nTopQ
+    else
+      vLocal = vMaxQ + hw * (0.48 + r3 * 0.68) + nBotQ
+    end
+    local sx = ox + ca * uq - sa * vLocal
+    local sy = oy + sa * uq + ca * vLocal
     local rot = s.angle + r4 * TAU
-    local sz = isInterior and (2.0 + r3 * 2.2) or (2.4 + r3 * 3.6)
+    local sz = isInterior and (2.0 + r3 * 2.2) or (2.4 + r3 * 3.8)
     sh.x, sh.y, sh.rot, sh.sz = sx, sy, rot, sz
 
+    -- Pre-compute unique asymmetric convex 4-vertex rock silhouette in world space
     local cr, sr = math_cos(rot), math_sin(rot)
     local lx1 = -sz * (0.55 + r1 * 0.45)
     local ly1 = -sz * (0.28 + r2 * 0.34)
@@ -771,67 +788,89 @@ local function rebuildScorchEnvelope(s)
     sh.p4x, sh.p4y = sx + lx4 * cr - ly4 * sr, sy + lx4 * sr + ly4 * cr
   end
 
+  updateScorchWorldBounds(s)
   s.envelopeDirty = false
 end
 
-local function ensureScorchGridMesh()
-  if scorchGridMesh then return scorchGridMesh end
+local function ensureScorchMesh()
+  if scorchMesh then return scorchMesh end
   if not love or not love.graphics or not love.graphics.newMesh then return nil end
-  scorchGridMesh = love.graphics.newMesh(GRID_VERTS, "triangles", "stream")
-  scorchGridMesh:setVertexMap(GRID_INDEX_MAP)
-  return scorchGridMesh
+  scorchMesh = love.graphics.newMesh(SCORCH_VERT_COUNT, "strip", "stream")
+  return scorchMesh
 end
 
-local function drawScorchGridPass(s, reach, baseFade, isEmber, heat, pulse, er, eg, eb)
-  local mesh = ensureScorchGridMesh()
+local function drawScorchRibbonStrip(s, reachFrac, topOff, botOff, topR, topG, topB, topA, botR, botG, botB, botA, noiseScaleTop, noiseScaleBot, useMaxTop, useMaxBot, useInnerNoise, useAddBlend)
+  local mesh = ensureScorchMesh()
   if not mesh then return end
   local vgAlpha = vg.getAlpha()
   if vgAlpha <= 0.002 then return end
 
-  local gwx, gwy, guf = s.gridWX, s.gridWY, s.gridUFrac
-  local gsoot, gcar, gemb = s.gridSoot, s.gridChar, s.gridEmber
-  local doClip = s.recording and reach < 0.999
-  local fadeBase = baseFade * vgAlpha
+  local ox, oy = s.originX, s.originY
+  local ca, sa = s.ca, s.sa
+  local minU = s.minU
+  local eu = s.envU
+  local evMin = s.envVMin
+  local evMax = s.envVMax
+  local enTop = useInnerNoise and s.envInnerTop or s.envNoiseTop
+  local enBot = useInnerNoise and s.envInnerBot or s.envNoiseBot
+  local eAlpha = s.envAlphaMod
 
-  if isEmber then
-    local eScale = (s.recording and 0.62 or 0.50) * heat * pulse * fadeBase
-    for i = 1, GRID_VERTS do
-      local tx, ty = vg.transformPoint(gwx[i], gwy[i])
-      local v = scorchGridVerts[i]
-      v[1], v[2] = tx, ty
-      local a = gemb[i] * eScale
-      if doClip and a > 0 then
-        a = a * smoothstep01((reach - (guf[i] - 0.10)) / 0.16)
-      end
-      v[5], v[6], v[7], v[8] = er, eg, eb, a
+  local vIdx = 1
+  for i = 1, STATION_COUNT do
+    local uDraw = minU + (eu[i] - minU) * reachFrac
+    local aMul = eAlpha[i]
+    local taper = 1.0
+    if i == 1 or i == STATION_COUNT then
+      aMul = 0.0
+      taper = 0.62
+    elseif i == 2 or i == STATION_COUNT - 1 then
+      aMul = aMul * 0.42
+      taper = 0.78
+    elseif i == 3 or i == STATION_COUNT - 2 then
+      aMul = aMul * 0.80
+      taper = 0.90
     end
-  else
-    for i = 1, GRID_VERTS do
-      local tx, ty = vg.transformPoint(gwx[i], gwy[i])
-      local v = scorchGridVerts[i]
-      v[1], v[2] = tx, ty
-      local sv = gsoot[i]
-      local cv = gcar[i]
-      local a = (sv * 0.56 + cv * 0.42)
-      if a > 0.84 then a = 0.84 end
-      a = a * fadeBase
-      if doClip and a > 0 then
-        a = a * smoothstep01((reach - (guf[i] - 0.10)) / 0.16)
-      end
-      local t = (cv > 1) and 1 or cv
-      v[5] = 0.092 + (0.032 - 0.092) * t
-      v[6] = 0.052 + (0.016 - 0.052) * t
-      v[7] = 0.044 + (0.018 - 0.044) * t
-      v[8] = a
+
+    local vTopBase = useMaxTop and evMax[i] or evMin[i]
+    local nTop = useMaxTop and enBot[i] or enTop[i]
+    local vBotBase = useMaxBot and evMax[i] or evMin[i]
+    local nBot = useMaxBot and enBot[i] or enTop[i]
+
+    local vTopLocal = vTopBase + (topOff + nTop * noiseScaleTop) * taper
+    local vBotLocal = vBotBase + (botOff + nBot * noiseScaleBot) * taper
+    if vBotLocal < vTopLocal + 0.5 then
+      local mid = (vTopLocal + vBotLocal) * 0.5
+      vTopLocal = mid - 0.25
+      vBotLocal = mid + 0.25
     end
+
+    local wtx = ox + ca * uDraw - sa * vTopLocal
+    local wty = oy + sa * uDraw + ca * vTopLocal
+    local stx, sty = vg.transformPoint(wtx, wty)
+    local vt = scorchVerts[vIdx]
+    vt[1], vt[2] = stx, sty
+    vt[5], vt[6], vt[7], vt[8] = topR, topG, topB, topA * aMul * vgAlpha
+    vIdx = vIdx + 1
+
+    local wbx = ox + ca * uDraw - sa * vBotLocal
+    local wby = oy + sa * uDraw + ca * vBotLocal
+    local sbx, sby = vg.transformPoint(wbx, wby)
+    local vb = scorchVerts[vIdx]
+    vb[1], vb[2] = sbx, sby
+    vb[5], vb[6], vb[7], vb[8] = botR, botG, botB, botA * aMul * vgAlpha
+    vIdx = vIdx + 1
   end
 
-  mesh:setVertices(scorchGridVerts)
+  mesh:setVertices(scorchVerts)
   local lg = love.graphics
   local prevShader = lg.getShader()
   local prevBlend, prevAlphaBlend = lg.getBlendMode()
   if prevShader then lg.setShader() end
-  lg.setBlendMode("alpha", "alphamultiply")
+  if useAddBlend then
+    lg.setBlendMode("add", "alphamultiply")
+  else
+    lg.setBlendMode("alpha", "alphamultiply")
+  end
   lg.setColor(1, 1, 1, 1)
   lg.draw(mesh)
   if prevShader then lg.setShader(prevShader) end
@@ -1021,19 +1060,19 @@ function M.getMaxScorchTrails()
 end
 
 local function sampleScorchAnchorWorld(s, frac, vBias)
-  local sc = s.sampleCount
-  local useLive = s.recording and s.hasLive
-  local total = sc + (useLive and 1 or 0)
-  if total <= 0 then
-    return s.originX, s.originY
-  end
-  local sPos = clampVal(frac, 0.0, 1.0) * (total - 1) + 1
-  local sIdx = math_floor(sPos + 0.5)
-  if sIdx < 1 then sIdx = 1 elseif sIdx > total then sIdx = total end
-  local uk, vk, lk = getSampleAt(s, sIdx, sc)
-  local uq = uk + lk * clampVal(frac, 0.04, 0.94)
-  local vq = vk + (vBias or 0) * s.halfWidth
-  return s.originX + s.ca * uq - s.sa * vq, s.originY + s.sa * uq + s.ca * vq
+  local eu = s.envU
+  local evMin = s.envVMin
+  local evMax = s.envVMax
+  local spanU = math_max(1, s.maxU - s.minU)
+  local uq = s.minU + spanU * clampVal(frac, 0.02, 0.98)
+  local pos = clampVal((uq - eu[1]) / math_max(1, eu[STATION_COUNT] - eu[1]), 0, 1) * (STATION_COUNT - 1)
+  local idx = math_floor(pos) + 1
+  if idx < 1 then idx = 1 elseif idx >= STATION_COUNT then idx = STATION_COUNT - 1 end
+  local ft = pos - (idx - 1)
+  local vMinQ = evMin[idx] + (evMin[idx + 1] - evMin[idx]) * ft
+  local vMaxQ = evMax[idx] + (evMax[idx + 1] - evMax[idx]) * ft
+  local vMid = (vMinQ + vMaxQ) * 0.5 + (vBias or 0) * s.halfWidth
+  return s.originX + s.ca * uq - s.sa * vMid, s.originY + s.sa * uq + s.ca * vMid
 end
 
 -- Zero-GC scalar light sampler for lightingSystem.lua (returns ok, x, y, radius, r, g, b, intensity)
@@ -1263,12 +1302,9 @@ local function drawScorchTrails(left, right, top, bottom)
           local hw = s.halfWidth
           local tSim = s.activeAge + s.postAge
 
-          -- Layer 0: 2D SDF organic soot + charred trough (single indexed triangle Mesh pass, zero 90° corners!)
-          drawScorchGridPass(s, reach, baseFade, false, heat, 1.0, 0, 0, 0)
-
-          -- Layer 1: Soft organic soot blotches along origin wall, margins & frayed tip
+          -- Layer 0: Organic irregular soot blotches (irregular origin, margin lobes, frayed tip)
           local blotches = s.blotches
-          local blotchStep = isLow and 3 or (isHigh and 1 or 2)
+          local blotchStep = isLow and 4 or (isHigh and 1 or 2)
           local blotchSegs = isLow and 10 or 14
           for k = 1, MAX_SCORCH_BLOTCHES, blotchStep do
             local b = blotches[k]
@@ -1285,7 +1321,25 @@ local function drawScorchTrails(left, right, top, bottom)
             end
           end
 
-          -- Layer 2: Cooling incandescent ember islands (single Mesh pass) + hot pools
+          -- Layer 1: Soft organic carbonized soot bed (37 stations, strong asymmetric edge noise)
+          local sootA = 0.46 * baseFade
+          local sootOuter = hw * 1.56
+          local sootCore = hw * 0.72
+          drawScorchRibbonStrip(s, reach, -sootOuter, -sootCore, 0.075, 0.042, 0.038, 0.0,   0.075, 0.042, 0.038, sootA, 1.00, 0.85, false, false, false, false)
+          drawScorchRibbonStrip(s, reach, -sootCore,   sootCore, 0.075, 0.042, 0.038, sootA, 0.075, 0.042, 0.038, sootA, 0.85, 0.85, false, true,  false, false)
+          drawScorchRibbonStrip(s, reach,  sootCore,  sootOuter, 0.075, 0.042, 0.038, sootA, 0.075, 0.042, 0.038, 0.0,   0.85, 1.00, true,  true,  false, false)
+
+          -- Layer 2: Deeper charred inner trough (independent out-of-phase noise, medium/high)
+          if not isLow then
+            local charA = 0.40 * baseFade
+            local charOuter = hw * 0.96
+            local charCore = hw * 0.34
+            drawScorchRibbonStrip(s, reach, -charOuter, -charCore, 0.038, 0.020, 0.022, 0.0,   0.038, 0.020, 0.022, charA, 1.00, 0.82, false, false, true, false)
+            drawScorchRibbonStrip(s, reach, -charCore,   charCore, 0.038, 0.020, 0.022, charA, 0.038, 0.020, 0.022, charA, 0.82, 0.82, false, true,  true, false)
+            drawScorchRibbonStrip(s, reach,  charCore,  charOuter, 0.038, 0.020, 0.022, charA, 0.038, 0.020, 0.022, 0.0,   0.82, 1.00, true,  true,  true, false)
+          end
+
+          -- Layer 3: Cooling incandescent ember core + organic hot pools (independent noise)
           if heat > 0.01 then
             local pulse = 0.88 + 0.12 * math_sin(tSim * 0.13)
             local er, eg, eb
@@ -1312,30 +1366,41 @@ local function drawScorchTrails(left, right, top, bottom)
                 eb = 0.04 + (0.10 - 0.04) * t
               end
             end
-            drawScorchGridPass(s, reach, baseFade, true, heat, pulse, er, eg, eb)
+            local emberA = (s.recording and 0.56 or 0.46) * heat * pulse * baseFade
+            local emberOuter = hw * (0.50 + 0.20 * heat)
+            if isLow then
+              drawScorchRibbonStrip(s, reach, -emberOuter, 0,          er, eg, eb, 0.0,    er, eg, eb, emberA, 0.85, 0.45, false, false, true, false)
+              drawScorchRibbonStrip(s, reach,  0,          emberOuter, er, eg, eb, emberA, er, eg, eb, 0.0,    0.45, 0.85, true,  true,  true, false)
+            else
+              local emberCore = hw * (0.14 + 0.06 * heat)
+              drawScorchRibbonStrip(s, reach, -emberOuter, -emberCore, er, eg, eb, 0.0,    er, eg, eb, emberA, 0.85, 0.55, false, false, true, false)
+              drawScorchRibbonStrip(s, reach, -emberCore,   emberCore, er, eg, eb, emberA, er, eg, eb, emberA, 0.55, 0.55, false, true,  true, false)
+              drawScorchRibbonStrip(s, reach,  emberCore,  emberOuter, er, eg, eb, emberA, er, eg, eb, 0.0,    0.55, 0.85, true,  true,  true, false)
 
-            if (not isLow) and heat > 0.04 then
-              local hpGrad = s.isEvolved and scorchHotPoolGradEvo or scorchHotPoolGrad
-              local hotPools = s.hotPools
-              for k = 1, MAX_HOT_POOLS do
-                local hp = hotPools[k]
-                if (not s.recording or hp.uFrac <= reach) and hp.rx > 1 then
-                  local hPulse = 0.78 + 0.22 * math_sin(tSim * 0.12 + hp.phase)
-                  vg.push()
-                  vg.translate(hp.x, hp.y)
-                  vg.rotate(hp.rot)
-                  vg.scale(1.0, hp.ry / hp.rx)
-                  vg.mulAlpha(baseFade * heat * hp.weight * hPulse)
-                  vg.setFillGradient(setRadGrad(hpGrad, 0, 0, 1, hp.rx))
-                  vg.fillCircle(0, 0, hp.rx, 12)
-                  vg.setFillGradient(nil)
-                  vg.pop()
+              -- Irregular concentrated ember hot pools breaking up linear uniformity
+              if heat > 0.04 then
+                local hpGrad = s.isEvolved and scorchHotPoolGradEvo or scorchHotPoolGrad
+                local hotPools = s.hotPools
+                for k = 1, MAX_HOT_POOLS do
+                  local hp = hotPools[k]
+                  if (not s.recording or hp.uFrac <= reach) and hp.rx > 1 then
+                    local hPulse = 0.78 + 0.22 * math_sin(tSim * 0.12 + hp.phase)
+                    vg.push()
+                    vg.translate(hp.x, hp.y)
+                    vg.rotate(hp.rot)
+                    vg.scale(1.0, hp.ry / hp.rx)
+                    vg.mulAlpha(baseFade * heat * hp.weight * hPulse)
+                    vg.setFillGradient(setRadGrad(hpGrad, 0, 0, 1, hp.rx))
+                    vg.fillCircle(0, 0, hp.rx, 12)
+                    vg.setFillGradient(nil)
+                    vg.pop()
+                  end
                 end
               end
             end
           end
 
-          -- Layer 3: Organic 6-vertex volcanic fractures (clamped strictly inside burn!)
+          -- Layer 4: Organic 5-vertex volcanic fractures (clustered random walk, tapered)
           local cracks = s.cracks
           local crackLimit = isLow and 6 or MAX_SCORCH_CRACKS
           vg.setLineCap("round")
@@ -1346,20 +1411,18 @@ local function drawScorchTrails(left, right, top, bottom)
           for c = 1, crackLimit do
             local ck = cracks[c]
             if not s.recording or ck.uFrac <= reach then
-              vg.setLineWidth(ck.lw * 1.30)
+              vg.setLineWidth(ck.lw * 1.35)
               vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
-              vg.setLineWidth(ck.lw * 1.02)
+              vg.setLineWidth(ck.lw * 1.05)
               vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2); vg.stroke()
-              vg.setLineWidth(ck.lw * 0.76)
+              vg.setLineWidth(ck.lw * 0.72)
               vg.beginPath(); vg.moveTo(ck.x2, ck.y2); vg.lineTo(ck.x3, ck.y3); vg.stroke()
-              vg.setLineWidth(ck.lw * 0.50)
+              vg.setLineWidth(ck.lw * 0.40)
               vg.beginPath(); vg.moveTo(ck.x3, ck.y3); vg.lineTo(ck.x4, ck.y4); vg.stroke()
-              vg.setLineWidth(ck.lw * 0.28)
-              vg.beginPath(); vg.moveTo(ck.x4, ck.y4); vg.lineTo(ck.x5, ck.y5); vg.stroke()
               if (not isLow) and ck.hasFork then
-                vg.setLineWidth(ck.lw * 0.70)
+                vg.setLineWidth(ck.lw * 0.76)
                 vg.beginPath(); vg.moveTo(ck.bx, ck.by); vg.lineTo(ck.fx1, ck.fy1); vg.stroke()
-                vg.setLineWidth(ck.lw * 0.34)
+                vg.setLineWidth(ck.lw * 0.38)
                 vg.beginPath(); vg.moveTo(ck.fx1, ck.fy1); vg.lineTo(ck.fx2, ck.fy2); vg.stroke()
               end
             end
@@ -1387,8 +1450,8 @@ local function drawScorchTrails(left, right, top, bottom)
               if not s.recording or ck.uFrac <= reach then
                 local cPulse = 0.78 + 0.22 * math_sin(tSim * 0.11 + ck.phase)
                 local ma = 0.84 * heatScale * cPulse * baseFade
-                vg.setStrokeColor(mr, mg, mb, ma * 0.32)
-                vg.setLineWidth(ck.lw * 2.00)
+                vg.setStrokeColor(mr, mg, mb, ma * 0.34)
+                vg.setLineWidth(ck.lw * 2.05)
                 vg.beginPath()
                 vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2)
                 vg.stroke()
@@ -1396,18 +1459,16 @@ local function drawScorchTrails(left, right, top, bottom)
                 vg.setStrokeColor(mr, mg, mb, ma)
                 vg.setLineWidth(ck.lw * 1.00)
                 vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
-                vg.setLineWidth(ck.lw * 0.78)
+                vg.setLineWidth(ck.lw * 0.76)
                 vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2); vg.stroke()
-                vg.setLineWidth(ck.lw * 0.54)
+                vg.setLineWidth(ck.lw * 0.48)
                 vg.beginPath(); vg.moveTo(ck.x2, ck.y2); vg.lineTo(ck.x3, ck.y3); vg.stroke()
-                vg.setLineWidth(ck.lw * 0.34)
+                vg.setLineWidth(ck.lw * 0.24)
                 vg.beginPath(); vg.moveTo(ck.x3, ck.y3); vg.lineTo(ck.x4, ck.y4); vg.stroke()
-                vg.setLineWidth(ck.lw * 0.20)
-                vg.beginPath(); vg.moveTo(ck.x4, ck.y4); vg.lineTo(ck.x5, ck.y5); vg.stroke()
                 if (not isLow) and ck.hasFork then
-                  vg.setLineWidth(ck.lw * 0.50)
+                  vg.setLineWidth(ck.lw * 0.56)
                   vg.beginPath(); vg.moveTo(ck.bx, ck.by); vg.lineTo(ck.fx1, ck.fy1); vg.stroke()
-                  vg.setLineWidth(ck.lw * 0.22)
+                  vg.setLineWidth(ck.lw * 0.26)
                   vg.beginPath(); vg.moveTo(ck.fx1, ck.fy1); vg.lineTo(ck.fx2, ck.fy2); vg.stroke()
                 end
               end
@@ -1415,21 +1476,21 @@ local function drawScorchTrails(left, right, top, bottom)
 
             -- Pass 3: Recessed incandescent core restricted to first 2 segments of primary veins
             if (not isLow) and heat > 0.42 then
-              local coreA = 0.52 * ((heat - 0.42) / 0.58) * baseFade
+              local coreA = 0.54 * ((heat - 0.42) / 0.58) * baseFade
               vg.setStrokeColor(1.0, 0.90, 0.58, coreA)
               for c = 1, 9 do
                 local ck = cracks[c]
                 if not s.recording or ck.uFrac <= reach then
-                  vg.setLineWidth(ck.lw * 0.32)
+                  vg.setLineWidth(ck.lw * 0.34)
                   vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
-                  vg.setLineWidth(ck.lw * 0.20)
+                  vg.setLineWidth(ck.lw * 0.22)
                   vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2); vg.stroke()
                 end
               end
             end
           end
 
-          -- Layer 4: Asymmetric charred basalt shards (pre-computed unique shapes)
+          -- Layer 5: Clustered asymmetric charred basalt shards (pre-computed unique shapes)
           if not isLow then
             local shards = s.shards
             local shardStep = isHigh and 1 or 2

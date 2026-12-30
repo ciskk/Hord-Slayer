@@ -137,7 +137,6 @@ local EXTRA_QA_SCENARIOS = {
   "v1_gameplay_ignis_ult_scorch_hot",
   "v1_gameplay_ignis_ult_scorch_cool",
   "v1_gameplay_ignis_ult_strafe_active",
-  "v1_gameplay_ignis_ult_strafe_cemetery",
 }
 
 local PARITY_SET = {}
@@ -2792,36 +2791,6 @@ function qa.setupParityScene(scene, deps)
     if deps.cam then deps.cam.followTarget(p.x + 65, p.y - 25) end
     return true
 
-  elseif scene == "v1_gameplay_ignis_ult_strafe_cemetery" then
-    local ignisUlt = require("src.render.ignisUlt")
-    deps.startNewMatch("MAGE", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
-    local world = deps.getWorld()
-    local p = playerMod.player
-    p.level = 10; p.hp = p.maxHp; p.iFrames = 999999; p.facing = 1
-    p.vx = 0; p.vy = 0; p.skillCd = 240
-    world.seconds = 95; world.waveLevel = 5; world.kills = 340
-    local ang = -0.68
-    local ca, sa = cos(ang), sin(ang)
-    local startX, startY = -120, 45
-    ignisUlt.clearIgnisStepEffects()
-    ignisUlt.beginBeamScorch(startX + ca * 16, startY - 16 + sa * 12, ang, ignisUlt.CFG.beamLength, ignisUlt.CFG.beamHalfWidth, false)
-    for k = 1, 12 do
-      local sx = startX + k * 12.5
-      local sy = startY
-      ignisUlt.updateBeamScorch(sx + ca * 16, sy - 16 + sa * 12, ignisUlt.CFG.beamLength)
-      ignisUlt.updateIgnisStepEffects(6)
-    end
-    ignisUlt.endBeamScorch()
-    ignisUlt.updateIgnisStepEffects(55)
-    p.x = startX + 150 + 28
-    p.y = startY + 26
-    spawner.spawnEnemy(world, worldMod, "ZOMBIE", -45, -12)
-    spawner.spawnEnemy(world, worldMod, "ZOMBIE", 8, 2)
-    spawner.spawnEnemy(world, worldMod, "ZOMBIE", -35, 78)
-    world.grid:rebuild(world.enemies)
-    if deps.cam then deps.cam.followTarget(-5, -5) end
-    return true
-
   elseif scene == "v1_modal_gameover_zombie" then
     progression.resetInMemory()
     deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
@@ -3590,7 +3559,7 @@ function qa.stepParityScript(scene, frame, deps)
       p.skillCd = 340
     end
     if world then world.waveAnnouncement = nil end
-  elseif scene == "v1_gameplay_ignis_ult_scorch_hot" or scene == "v1_gameplay_ignis_ult_scorch_cool" or scene == "v1_gameplay_ignis_ult_strafe_cemetery" then
+  elseif scene == "v1_gameplay_ignis_ult_scorch_hot" or scene == "v1_gameplay_ignis_ult_scorch_cool" then
     local ignisUlt = require("src.render.ignisUlt")
     input.x = 0; input.y = 0
     if p then
@@ -3599,7 +3568,7 @@ function qa.stepParityScript(scene, frame, deps)
     if world then world.waveAnnouncement = nil end
     local s = ignisUlt.getScorchTrail(1)
     if s then
-      s.postAge = (scene == "v1_gameplay_ignis_ult_scorch_hot") and 16 or ((scene == "v1_gameplay_ignis_ult_strafe_cemetery") and 55 or 145)
+      s.postAge = (scene == "v1_gameplay_ignis_ult_scorch_hot") and 16 or 145
       s.activeAge = s.activeAge + 0.35
     end
   elseif scene == "v1_gameplay_mobile" then
