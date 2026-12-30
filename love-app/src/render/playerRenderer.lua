@@ -503,6 +503,140 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
   return hs
 end
 
+-- =========================================================================
+-- SHARED 2x HiDPI 60Hz HERO SPRITE CACHE (world draw + silhouette shadow)
+-- Zero-GC scalar key tracking; blits in 1 GPU draw call per frame!
+-- =========================================================================
+local HERO_CANVAS_W = 160
+local HERO_CANVAS_H = 160
+local HERO_ANCHOR_X = 80
+local HERO_ANCHOR_Y = 92
+local heroSpriteCanvas = nil
+local lastKeyHero = nil
+local lastKeyDpi = -1
+local lastKeyTick = -1
+local lastKeyFacing = 0
+local lastKeyMoving = false
+local lastKeyWalkQ = -1
+local lastKeyFlags = -1
+local lastKeyTimersHash = -1
+local lastKeyCinemaStasis = false
+
+function M.invalidateHeroCache()
+  lastKeyHero = nil
+  lastKeyTick = -1
+end
+
+function M.onLowMemory()
+  if heroSpriteCanvas then
+    heroSpriteCanvas:release()
+    heroSpriteCanvas = nil
+  end
+  M.invalidateHeroCache()
+end
+
+function M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, cinemaStasis)
+  if not player or isDying or isDead or matchIntroActive
+    or (fallProgress or 0) > 0 or (evaporateProgress or 0) > 0 then
+    return nil, 0, 0
+  end
+
+  local dpi = graphicsQuality.isLowQuality() and 1 or 2
+  if heroSpriteCanvas and lastKeyDpi ~= dpi then
+    heroSpriteCanvas:release()
+    heroSpriteCanvas = nil
+    lastKeyHero = nil
+  end
+  if not heroSpriteCanvas then
+    heroSpriteCanvas = love.graphics.newCanvas(HERO_CANVAS_W, HERO_CANVAS_H, { msaa = 0, dpiscale = dpi })
+    heroSpriteCanvas:setFilter("linear", "linear")
+    lastKeyDpi = dpi
+    lastKeyHero = nil
+  end
+
+  local hs = populateHeroState(player, heroKey, frameCount, bullets, false, false, false, 0, 0, false, cinemaStasis)
+  local animTick = math_floor(frameCount or 0)
+  local facing = hs.facing or 1
+  local moving = hs.isMoving == true
+  local walkQ = moving and math_floor((hs.walkCycle or 0) * 16) or 0
+  local stasis = not not cinemaStasis
+
+  local flags =
+      (hs.evolvedHammer and 1 or 0)
+    + (hs.evolvedSword and 2 or 0)
+    + (hs.evolvedStaff and 4 or 0)
+    + (hs.evolvedPotion and 8 or 0)
+    + (hs.evolvedAxe and 16 or 0)
+    + (hs.evolvedAura and 32 or 0)
+    + (hs.evolvedOrbitals and 64 or 0)
+    + (hs.isHammerAttacking and 128 or 0)
+    + (hs.isStaffCasting and 256 or 0)
+    + (hs.isSwordAttacking and 512 or 0)
+    + (hs.isThrowingPotion and 1024 or 0)
+    + (hs.isAlchemistSkill and 2048 or 0)
+    + (hs.isDashing and 4096 or 0)
+    + (hs.isPhasing and 8192 or 0)
+    + (hs.isBerserk and 16384 or 0)
+    + (((hs.ignisBeamTimer or 0) > 0) and 32768 or 0)
+    + (hs.isRetaliating and 65536 or 0)
+    + (((player.axeCount or 0) > 0) and 131072 or 0)
+
+  local tHash =
+      math_floor((player.axeDrawTimer or 0) * 2) * 31
+    + math_floor((player.hammerAttackTimer or 0) * 2) * 17
+    + math_floor((player.swordAttackTimer or 0) * 2) * 13
+    + math_floor((player.potionThrowTimer or 0) * 2) * 7
+    + math_floor((player.staffCastTimer or 0) * 2) * 5
+    + math_floor(player.ignisBeamTimer or 0) * 3
+    + math_floor((player.ignisBeamAngle or 0) * 20) * 29
+    + math_floor((player.axeAngle or 0) * 10) * 23
+
+  if lastKeyHero ~= heroKey or lastKeyTick ~= animTick or lastKeyFacing ~= facing
+    or lastKeyMoving ~= moving or lastKeyWalkQ ~= walkQ or lastKeyFlags ~= flags
+    or lastKeyTimersHash ~= tHash or lastKeyCinemaStasis ~= stasis then
+    local lg = love.graphics
+    local prevC = lg.getCanvas()
+    local prevShader = lg.getShader()
+    local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+    local prevBlend, prevAlphaMode = lg.getBlendMode()
+    local pr, pg, pb, pa = lg.getColor()
+
+    lg.push("all")
+    lg.setScissor()
+    lg.setShader()
+    lg.setCanvas({ heroSpriteCanvas, stencil = true })
+    lg.clear(0, 0, 0, 0)
+    lg.origin()
+    lg.setBlendMode("alpha", "alphamultiply")
+
+    vg.push()
+    vg.setIdentity()
+    hs.x = HERO_ANCHOR_X
+    hs.y = HERO_ANCHOR_Y
+    hs.showShadow = false
+    heroIndex.renderHeroModel(heroKey, hs)
+    vg.pop()
+
+    lg.pop()
+    if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+    lg.setShader(prevShader)
+    if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+    lg.setBlendMode(prevBlend, prevAlphaMode)
+    lg.setColor(pr, pg, pb, pa)
+
+    lastKeyHero = heroKey
+    lastKeyTick = animTick
+    lastKeyFacing = facing
+    lastKeyMoving = moving
+    lastKeyWalkQ = walkQ
+    lastKeyFlags = flags
+    lastKeyTimersHash = tHash
+    lastKeyCinemaStasis = stasis
+  end
+
+  return heroSpriteCanvas, HERO_ANCHOR_X, HERO_ANCHOR_Y
+end
+
 function M.drawPlayerSilhouetteBody(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress)
   if not player then return end
   local hs = populateHeroState(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, false)
@@ -524,6 +658,30 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
 
   local useSil = (graphicsQuality.getShadowMode() == "silhouette") and worldPipeline.hasGroundShadowsPass()
   local showShadow = graphicsQuality.isMobShadowsEnabled() and (not useSil)
+
+  if not isIntro and not deadOrDying then
+    local hc, ax, ay = M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, false, false, false, 0, 0, stasis)
+    if hc then
+      local lg = love.graphics
+      local effA = vg.getAlpha() * (isInvulnBlink and 0.35 or 1.0)
+      local tx, ty = vg.transformPoint(player.x, player.y)
+      local prevShader = lg.getShader()
+      local prevBlend, prevAlphaMode = lg.getBlendMode()
+      if prevShader then lg.setShader() end
+      if showShadow then
+        lg.setBlendMode("alpha", "alphamultiply")
+        lg.setColor(0, 0, 0, 0.45 * effA)
+        lg.ellipse("fill", tx, ty + 15, 14, 6, 20)
+      end
+      lg.setBlendMode("alpha", "premultiplied")
+      lg.setColor(effA, effA, effA, effA)
+      lg.draw(hc, tx, ty, 0, 1, 1, ax, ay)
+      lg.setBlendMode(prevBlend, prevAlphaMode)
+      if prevShader then lg.setShader(prevShader) end
+      lg.setColor(1, 1, 1, 1)
+      return
+    end
+  end
 
   vg.push()
   if isInvulnBlink then

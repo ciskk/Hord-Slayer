@@ -325,8 +325,14 @@ function M.render(world, player, cam, frameCount, postfx)
   local heroAlpha = max(0, min(1, (1 - evapP) * (1 - skelP)))
   local hasHero = (player ~= nil) and (heroAlpha > 0.02)
 
-  -- Pre-capture procedural hero silhouette
-  if hasHero then
+  -- Reuse shared 2x hero sprite cache when alive; fall back to heroShadowBuf only while dying/dead
+  local cachedHeroCanvas, cachedHeroAx, cachedHeroAy = nil, 0, 0
+  if hasHero and not isDying and not isDead then
+    cachedHeroCanvas, cachedHeroAx, cachedHeroAy = playerRenderer.getOrBakeHeroCanvas(
+      player, player.characterKey or "KNIGHT", fc, world.bullets, false, false, false, 0, 0, false
+    )
+  end
+  if hasHero and not cachedHeroCanvas then
     local hBuf = ensureHeroBuf()
     lg.push("all")
     lg.setShader()
@@ -404,11 +410,15 @@ function M.render(world, player, cam, frameCount, postfx)
   end
 
   -- 1C. Active hero silhouette
-  if hasHero and heroShadowBuf then
+  if hasHero then
     silShader:send("u_alphaMin", 0.42)
     silShader:send("u_alphaMax", 0.72)
     lg.setColor(1, 1, 1, heroAlpha)
-    lg.draw(heroShadowBuf, player.x, player.y + 15, 0, 1.0, -flatY, 48, 73, -skewX, 0)
+    if cachedHeroCanvas then
+      lg.draw(cachedHeroCanvas, player.x, player.y + 15, 0, 1.0, -flatY, cachedHeroAx, cachedHeroAy + 15, -skewX, 0)
+    elseif heroShadowBuf then
+      lg.draw(heroShadowBuf, player.x, player.y + 15, 0, 1.0, -flatY, 48, 73, -skewX, 0)
+    end
   end
 
   -- 1D. Active boss silhouette

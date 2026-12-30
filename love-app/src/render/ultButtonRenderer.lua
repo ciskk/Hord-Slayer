@@ -463,10 +463,111 @@ end
 
 local chassisCache = {}
 
+-- Zero-shader GPU caches & Meshes for smooth 140+ FPS steady HUD
+local glassSheenCanvas = nil
+local haloTex = nil
+local badgeMesh = nil
+local badgeVerts = {
+  { 0, 0, 0, 0, 1, 1, 1, 1 },
+  { 0, 0, 0, 0, 1, 1, 1, 1 },
+  { 0, 0, 0, 0, 1, 1, 1, 1 },
+  { 0, 0, 0, 0, 1, 1, 1, 1 },
+}
+local CORE_COLS = 16
+local CORE_VERT_COUNT = (CORE_COLS + 1) * 2
+local coreLiquidMesh = nil
+local coreLiquidVerts = {}
+for i = 1, CORE_VERT_COUNT do
+  coreLiquidVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
+end
+
+local function ensureHaloTex()
+  if haloTex then return haloTex end
+  local sz = 64
+  local id = love.image.newImageData(sz, sz)
+  local c = (sz - 1) * 0.5
+  local invR = 1 / c
+  id:mapPixel(function(x, y)
+    local dx = (x - c) * invR
+    local dy = (y - c) * invR
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d >= 1.0 then return 1, 1, 1, 0 end
+    local a
+    if d < 0.55 then
+      a = 1.0 - (d / 0.55) * 0.62
+    else
+      a = 0.38 * (1.0 - (d - 0.55) / 0.45)
+    end
+    return 1, 1, 1, a
+  end)
+  haloTex = love.graphics.newImage(id)
+  haloTex:setFilter("linear", "linear")
+  haloTex:setWrap("clamp", "clamp")
+  id:release()
+  return haloTex
+end
+
+local function ensureBadgeMesh()
+  if badgeMesh then return badgeMesh end
+  badgeMesh = love.graphics.newMesh(4, "fan", "stream")
+  return badgeMesh
+end
+
+local function ensureCoreLiquidMesh()
+  if coreLiquidMesh then return coreLiquidMesh end
+  coreLiquidMesh = love.graphics.newMesh(CORE_VERT_COUNT, "strip", "stream")
+  return coreLiquidMesh
+end
+
+local function getGlassSheenCanvas()
+  if glassSheenCanvas then return glassSheenCanvas end
+  local lg = love.graphics
+  glassSheenCanvas = lg.newCanvas(96, 96, { msaa = 0 })
+  glassSheenCanvas:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+  local prevBlend, prevAlphaMode = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setCanvas({ glassSheenCanvas, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(48, 48)
+  vg.scale(2, 2)
+  vg.setFillGradient(G_GLASS_SHEEN)
+  vg.fillCircle(0, 0, 22.0, 26)
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(1, 1, 1, 0.24)
+  vg.setLineWidth(1.2)
+  vg.beginPath()
+  vg.arc(0, 0, 20.6, -PI * 0.88, -PI * 0.22, false, 16)
+  vg.stroke()
+  vg.setStrokeColor(0, 0, 0, 0.45)
+  vg.setLineWidth(1.6)
+  vg.beginPath()
+  vg.arc(0, 0, 20.8, PI * 0.18, PI * 0.82, false, 16)
+  vg.stroke()
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+  lg.setBlendMode(prevBlend, prevAlphaMode)
+  lg.setColor(pr, pg, pb, pa)
+  return glassSheenCanvas
+end
+
 function M.clearChassisCache()
   for k, c in pairs(chassisCache) do
     if c then c:release() end
     chassisCache[k] = nil
+  end
+  if glassSheenCanvas then
+    glassSheenCanvas:release()
+    glassSheenCanvas = nil
   end
 end
 
@@ -476,7 +577,7 @@ local function getCachedChassis(hk, isReady, prof)
   if cached then return cached end
 
   local lg = love.graphics
-  local canvas = lg.newCanvas(160, 160, { msaa = 0 })
+  local canvas = lg.newCanvas(208, 208, { msaa = 0 })
   canvas:setFilter("linear", "linear")
 
   local prevC = lg.getCanvas()
@@ -493,8 +594,13 @@ local function getCachedChassis(hk, isReady, prof)
 
   vg.push()
   vg.setIdentity()
-  vg.translate(80, 80)
+  vg.translate(104, 104)
   vg.scale(2, 2)
+
+  -- Bake soft drop shadow once into chassis (zero per-frame gradient!)
+  vg.setFillGradient(G_SOFT_SHADOW)
+  vg.fillCircle(0, 4, 48, 28)
+  vg.setFillGradient(nil)
 
   if hk == "KNIGHT" then
     vg.setFillGradient(G_STEEL_CHASSIS)
@@ -744,7 +850,7 @@ local function drawChassis(hk, isReady, prof, progress, pulse, cx, cy, totalScal
   local prevBlend, prevAlphaMode = lg.getBlendMode()
   lg.setBlendMode("alpha", "premultiplied")
   lg.setColor(1, 1, 1, 1)
-  lg.draw(canvas, cx, cy, 0, 0.5 * totalScale, 0.5 * totalScale, 80, 80)
+  lg.draw(canvas, cx, cy, 0, 0.5 * totalScale, 0.5 * totalScale, 104, 104)
   lg.setBlendMode(prevBlend, prevAlphaMode)
 
   -- Live Progress Arc (clockwise from -PI/2)
@@ -765,31 +871,72 @@ local function drawChassis(hk, isReady, prof, progress, pulse, cx, cy, totalScal
   end
 end
 
--- Animated inner core (clipped inside r = 22.0)
+-- Helper: zero-stencil, zero-triangulate, zero-shader vertical gradient liquid column strip clipped to circle radius r
+local function drawCoreLiquidStrip(coreR, topMode, levelY, t, waveAmp, vgAlpha, hk)
+  local mesh = ensureCoreLiquidMesh()
+  if not mesh or vgAlpha <= 0.002 then return end
+  local vIdx = 1
+  local invSpan = 1 / max(1, coreR - levelY)
+  for i = 0, CORE_COLS do
+    local x = -coreR + (i / CORE_COLS) * (coreR * 2)
+    local maxY = math.sqrt(max(0, coreR * coreR - x * x))
+    local rawTop = topMode and (levelY + sin(x * 0.15 + t) * waveAmp) or levelY
+    local y0 = max(-maxY, min(maxY, rawTop))
+    local y1 = maxY
+    if y1 < y0 then y0 = y1 end
+
+    local fTop = max(0, min(1, (y0 - levelY) * invSpan))
+    local r0, g0, b0, r1, g1, b1
+    if hk == "MAGE" then
+      -- #ffffff -> #f1c40f -> #e67e22 -> #962d1d
+      if fTop < 0.25 then
+        local u = fTop / 0.25
+        r0 = 1.0 + (241/255 - 1.0) * u; g0 = 1.0 + (196/255 - 1.0) * u; b0 = 1.0 + (15/255 - 1.0) * u
+      else
+        local u = (fTop - 0.25) / 0.75
+        r0 = 241/255 + (230/255 - 241/255) * u; g0 = 196/255 + (126/255 - 196/255) * u; b0 = 15/255 + (34/255 - 15/255) * u
+      end
+      r1, g1, b1 = 150/255, 45/255, 29/255
+    elseif hk == "BARBARIAN" then
+      r0, g0, b0 = 255/255, 118/255, 117/255
+      r1, g1, b1 = 74/255, 8/255, 10/255
+    else -- ALCHEMIST
+      r0, g0, b0 = 214/255, 162/255, 232/255
+      r1, g1, b1 = 44/255, 11/255, 56/255
+    end
+    local x0s, y0s = vg.transformPoint(x, y0)
+    local x1s, y1s = vg.transformPoint(x, y1)
+    local vt = coreLiquidVerts[vIdx]
+    vt[1], vt[2] = x0s, y0s
+    vt[5], vt[6], vt[7], vt[8] = r0, g0, b0, vgAlpha
+    vIdx = vIdx + 1
+    local vb = coreLiquidVerts[vIdx]
+    vb[1], vb[2] = x1s, y1s
+    vb[5], vb[6], vb[7], vb[8] = r1, g1, b1, vgAlpha
+    vIdx = vIdx + 1
+  end
+  mesh:setVertices(coreLiquidVerts, 1, CORE_VERT_COUNT)
+  mesh:setDrawRange(1, CORE_VERT_COUNT)
+  local lg = love.graphics
+  local prevShader = lg.getShader()
+  local prevBlend, prevAlpha = lg.getBlendMode()
+  if prevShader then lg.setShader() end
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.draw(mesh)
+  if prevShader then lg.setShader(prevShader) end
+  lg.setBlendMode(prevBlend, prevAlpha)
+end
+
+-- Animated inner core (zero stencil clip, zero triangulate, zero gradient.glsl!)
 local function drawAnimatedCore(hk, progress, isReady, fc)
   local coreR = 22.0
   if hk == "MAGE" then
-    vg.clip(function()
-      vg.fillCircle(0, 0, coreR, 28)
-    end, function()
-      vg.setFillColor(20/255, 8/255, 10/255, 1)
-      vg.fillRect(-coreR, -coreR, coreR * 2, coreR * 2)
-      local lavaY = coreR - (progress * coreR * 2)
-      local waveAmp = isReady and 2.8 or 1.6
-      local t = fc * 0.18
-      vg.beginPath()
-      vg.moveTo(-coreR, coreR + 4)
-      for x = -coreR, coreR, 3 do
-        vg.lineTo(x, lavaY + sin(x * 0.15 + t) * waveAmp)
-      end
-      vg.lineTo(coreR, coreR + 4)
-      vg.closePath()
-      G_LAVA_FLUID.y0 = lavaY
-      G_LAVA_FLUID.y1 = coreR
-      vg.setFillGradient(G_LAVA_FLUID)
-      vg.fill()
-      vg.setFillGradient(nil)
-    end)
+    vg.setFillColor(20/255, 8/255, 10/255, 1)
+    vg.fillCircle(0, 0, coreR, 24)
+    local lavaY = coreR - (progress * coreR * 2)
+    local waveAmp = isReady and 2.8 or 1.6
+    drawCoreLiquidStrip(coreR, true, lavaY, fc * 0.18, waveAmp, vg.getAlpha(), "MAGE")
 
   elseif hk == "ROGUE" then
     vg.push()
@@ -814,39 +961,23 @@ local function drawAnimatedCore(hk, progress, isReady, fc)
     vg.pop()
 
   elseif hk == "BARBARIAN" then
-    vg.clip(function()
-      vg.fillCircle(0, 0, coreR, 28)
-    end, function()
-      vg.setFillColor(28/255, 7/255, 9/255, 1)
-      vg.fillRect(-coreR, -coreR, coreR * 2, coreR * 2)
-      local bloodY = coreR - (progress * coreR * 2)
-      G_BLOOD_FLUID.y0 = bloodY
-      G_BLOOD_FLUID.y1 = coreR
-      vg.setFillGradient(G_BLOOD_FLUID)
-      vg.fillRect(-coreR, bloodY, coreR * 2, coreR - bloodY + 2)
-      vg.setFillGradient(nil)
-      if progress > 0.4 then
-        vg.setStrokeColor(isReady and 1 or 241/255, isReady and 234/255 or 196/255, isReady and 167/255 or 15/255, isReady and 0.68 or 0.36)
-        vg.setLineWidth(1.2)
-        vg.beginPath()
-        vg.moveTo(-10, 11); vg.lineTo(0, -4); vg.lineTo(11, 7)
-        vg.stroke()
-      end
-    end)
+    vg.setFillColor(28/255, 7/255, 9/255, 1)
+    vg.fillCircle(0, 0, coreR, 24)
+    local bloodY = coreR - (progress * coreR * 2)
+    drawCoreLiquidStrip(coreR, false, bloodY, 0, 0, vg.getAlpha(), "BARBARIAN")
+    if progress > 0.4 then
+      vg.setStrokeColor(isReady and 1 or 241/255, isReady and 234/255 or 196/255, isReady and 167/255 or 15/255, isReady and 0.68 or 0.36)
+      vg.setLineWidth(1.2)
+      vg.beginPath()
+      vg.moveTo(-10, 11); vg.lineTo(0, -4); vg.lineTo(11, 7)
+      vg.stroke()
+    end
 
   elseif hk == "ALCHEMIST" then
-    vg.clip(function()
-      vg.fillCircle(0, 0, coreR, 28)
-    end, function()
-      vg.setFillColor(20/255, 8/255, 28/255, 1)
-      vg.fillRect(-coreR, -coreR, coreR * 2, coreR * 2)
-      local fluidY = coreR - (progress * coreR * 1.9)
-      G_ACID_FLUID.y0 = fluidY
-      G_ACID_FLUID.y1 = coreR
-      vg.setFillGradient(G_ACID_FLUID)
-      vg.fillRect(-coreR, fluidY, coreR * 2, coreR - fluidY + 2)
-      vg.setFillGradient(nil)
-    end)
+    vg.setFillColor(20/255, 8/255, 28/255, 1)
+    vg.fillCircle(0, 0, coreR, 24)
+    local fluidY = coreR - (progress * coreR * 1.9)
+    drawCoreLiquidStrip(coreR, false, fluidY, 0, 0, vg.getAlpha(), "ALCHEMIST")
   end
 end
 
@@ -880,22 +1011,21 @@ local function drawConicCooldownMask(ratio)
 end
 
 local function drawGlassLensSheen()
-  vg.setFillGradient(G_GLASS_SHEEN)
-  vg.fillCircle(0, 0, 22.0, 26)
-  vg.setFillGradient(nil)
-
-  -- Top specular crescent highlight + bottom inner rim shadow
-  vg.setStrokeColor(1, 1, 1, 0.24)
-  vg.setLineWidth(1.2)
-  vg.beginPath()
-  vg.arc(0, 0, 20.6, -PI * 0.88, -PI * 0.22, false, 16)
-  vg.stroke()
-
-  vg.setStrokeColor(0, 0, 0, 0.45)
-  vg.setLineWidth(1.6)
-  vg.beginPath()
-  vg.arc(0, 0, 20.8, PI * 0.18, PI * 0.82, false, 16)
-  vg.stroke()
+  local lg = love.graphics
+  local sc = getGlassSheenCanvas()
+  local tx, ty = vg.transformPoint(0, 0)
+  local rx, ry = vg.transformPoint(1, 0)
+  local wScale = math.sqrt((rx - tx) * (rx - tx) + (ry - ty) * (ry - ty))
+  local effA = vg.getAlpha()
+  local prevShader = lg.getShader()
+  local prevBlend, prevAlpha = lg.getBlendMode()
+  if prevShader then lg.setShader() end
+  lg.setBlendMode("alpha", "premultiplied")
+  lg.setColor(effA, effA, effA, effA)
+  lg.draw(sc, tx, ty, 0, 0.5 * wScale, 0.5 * wScale, 48, 48)
+  lg.setBlendMode(prevBlend, prevAlpha)
+  if prevShader then lg.setShader(prevShader) end
+  lg.setColor(1, 1, 1, 1)
 end
 
 local function drawParticlesPool(alphaMul)
@@ -981,22 +1111,20 @@ function M.draw(cx, cy, r, player, layoutMode, clock, flareTimer, burstTimer, op
   vg.translate(cx, cy)
   vg.scale(sc * heartScale, sc * heartScale)
 
-  -- Soft drop shadow beneath medallion
-  vg.setFillGradient(G_SOFT_SHADOW)
-  vg.fillCircle(0, 4, 48, 28)
-  vg.setFillGradient(nil)
-
-  -- Layer 1: Peripheral Hero Radial Halo + Roland Solar Rays
+  -- Layer 1: Peripheral Hero Radial Halo (pre-baked 64x64 sprite, zero gradient.glsl toggle!)
   local haloR = isReady and (BUTTON_RADIUS + 18 + sin(fc * 0.08) * 3) or (BUTTON_RADIUS + 6)
-  G_HALO_DYN.r0 = BUTTON_RADIUS - 10
-  G_HALO_DYN.r1 = haloR
-  local h0, h1 = G_HALO_DYN.colors[1], G_HALO_DYN.colors[2]
   local hA = isReady and (0.48 + pulse * 0.14) or 0.16
-  h0[1], h0[2], h0[3], h0[4] = prof.halo[1], prof.halo[2], prof.halo[3], hA
-  h1[1], h1[2], h1[3], h1[4] = prof.halo[1], prof.halo[2], prof.halo[3], hA * 0.38
-  vg.setFillGradient(G_HALO_DYN)
-  vg.fillCircle(0, 0, haloR, 36)
-  vg.setFillGradient(nil)
+  do
+    local lg = love.graphics
+    local ht = ensureHaloTex()
+    local prevShader = lg.getShader()
+    if prevShader then lg.setShader() end
+    lg.setColor(prof.halo[1], prof.halo[2], prof.halo[3], hA * vg.getAlpha())
+    local hs = (haloR * sc * heartScale) / 32
+    lg.draw(ht, cx, cy, 0, hs, hs, 32, 32)
+    lg.setColor(1, 1, 1, 1)
+    if prevShader then lg.setShader(prevShader) end
+  end
 
   if hk == "KNIGHT" then
     local rayMaxL = isReady and (BUTTON_RADIUS + 18) or (BUTTON_RADIUS * progress + 2)
@@ -1129,19 +1257,27 @@ function M.draw(cx, cy, r, player, layoutMode, clock, flareTimer, burstTimer, op
       vg.setFillColor(prof.theme[1], prof.theme[2], prof.theme[3], 0.25)
       vg.roundRect("fill", bx - 2, by - 2, bw + 4, bh + 4, 6)
     end
-    G_BADGE_BG.y0, G_BADGE_BG.y1 = by, by + bh
-    G_BADGE_BG.colors[1][1], G_BADGE_BG.colors[1][2], G_BADGE_BG.colors[1][3], G_BADGE_BG.colors[1][4] = prof.badgeTop[1], prof.badgeTop[2], prof.badgeTop[3], 0.96
-    G_BADGE_BG.colors[2][1], G_BADGE_BG.colors[2][2], G_BADGE_BG.colors[2][3], G_BADGE_BG.colors[2][4] = prof.badgeBot[1], prof.badgeBot[2], prof.badgeBot[3], 0.96
-    vg.setFillGradient(G_BADGE_BG)
-    vg.roundRect("fill", bx, by, bw, bh, 4)
-    vg.setFillGradient(nil)
+    local bm = ensureBadgeMesh()
+    local bt, bb = prof.badgeTop, prof.badgeBot
+    badgeVerts[1][1], badgeVerts[1][2] = bx, by
+    badgeVerts[1][5], badgeVerts[1][6], badgeVerts[1][7], badgeVerts[1][8] = bt[1], bt[2], bt[3], 0.96
+    badgeVerts[2][1], badgeVerts[2][2] = bx + bw, by
+    badgeVerts[2][5], badgeVerts[2][6], badgeVerts[2][7], badgeVerts[2][8] = bt[1], bt[2], bt[3], 0.96
+    badgeVerts[3][1], badgeVerts[3][2] = bx + bw, by + bh
+    badgeVerts[3][5], badgeVerts[3][6], badgeVerts[3][7], badgeVerts[3][8] = bb[1], bb[2], bb[3], 0.96
+    badgeVerts[4][1], badgeVerts[4][2] = bx, by + bh
+    badgeVerts[4][5], badgeVerts[4][6], badgeVerts[4][7], badgeVerts[4][8] = bb[1], bb[2], bb[3], 0.96
+    bm:setVertices(badgeVerts)
+    lg.setShader()
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(bm)
     if isReady then
-      vg.setStrokeColor(prof.theme[1], prof.theme[2], prof.theme[3], 0.95)
+      lg.setColor(prof.theme[1], prof.theme[2], prof.theme[3], 0.95)
     else
-      vg.setStrokeColor(prof.badgeBdr[1], prof.badgeBdr[2], prof.badgeBdr[3], prof.badgeBdr[4])
+      lg.setColor(prof.badgeBdr[1], prof.badgeBdr[2], prof.badgeBdr[3], prof.badgeBdr[4])
     end
-    vg.setLineWidth(1.0)
-    vg.roundRect("line", bx, by, bw, bh, 4)
+    lg.setLineWidth(1.0)
+    lg.rectangle("line", bx, by, bw, bh, 4, 4)
     vg.pop()
 
     theme.drawTrackedText(label, bx, by + (bh - kf:getHeight()) * 0.5 + 0.5, bw, kf, isReady and COL_BADGE_READY or COL_BADGE_CD, "center", 0.9)

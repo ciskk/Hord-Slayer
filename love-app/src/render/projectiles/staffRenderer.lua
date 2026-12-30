@@ -46,7 +46,167 @@ local haloStopsEvolved = vg.compileStops({
 })
 
 local simpleOrbSprites = {}
+local coronaSprites = {}
 local SIMPLE_ORB_SIZE = 128
+
+-- Pre-allocated triangle-strip Mesh for flame comet ribbons (zero-GC, zero-triangulate)
+local ribbonMesh = nil
+local ribbonVerts = {}
+for i = 1, MAX_TRAIL_PTS * 2 do
+  ribbonVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
+end
+
+local function ensureRibbonMesh()
+  if ribbonMesh then return ribbonMesh end
+  if not love or not love.graphics or not love.graphics.newMesh then return nil end
+  ribbonMesh = love.graphics.newMesh(MAX_TRAIL_PTS * 2, "strip", "stream")
+  return ribbonMesh
+end
+
+local function bakeCoronaSprite(stops)
+  local sz = 64
+  local id = love.image.newImageData(sz, sz)
+  local c = (sz - 1) * 0.5
+  local invR = 1 / c
+  local nStops = #stops
+  id:mapPixel(function(x, y)
+    local dx = (x - c) * invR
+    local dy = (y - c) * invR
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d >= 1.0 then return 1, 1, 1, 0 end
+    local s0, s1 = stops[1], stops[nStops]
+    for i = 1, nStops - 1 do
+      if d >= stops[i][1] and d <= stops[i + 1][1] then
+        s0, s1 = stops[i], stops[i + 1]
+        break
+      end
+    end
+    local span = s1[1] - s0[1]
+    local t = (span > 1e-6) and ((d - s0[1]) / span) or 0
+    return s0[2] + (s1[2] - s0[2]) * t,
+           s0[3] + (s1[3] - s0[3]) * t,
+           s0[4] + (s1[4] - s0[4]) * t,
+           s0[5] + (s1[5] - s0[5]) * t
+  end)
+  local img = love.graphics.newImage(id)
+  img:setFilter("linear", "linear")
+  img:setWrap("clamp", "clamp")
+  id:release()
+  return img
+end
+
+local function getCoronaSprite(isEvolved)
+  local idx = isEvolved and 2 or 1
+  if coronaSprites[idx] then return coronaSprites[idx] end
+  if isEvolved then
+    coronaSprites[2] = bakeCoronaSprite({
+      { 0.00, 231 / 255, 76 / 255, 60 / 255, 0.60 },
+      { 0.55, 192 / 255, 57 / 255, 43 / 255, 0.30 },
+      { 1.00, 230 / 255, 80 / 255, 20 / 255, 0.00 },
+    })
+  else
+    coronaSprites[1] = bakeCoronaSprite({
+      { 0.00, 243 / 255, 156 / 255, 18 / 255, 0.60 },
+      { 0.55, 230 / 255, 126 / 255, 34 / 255, 0.30 },
+      { 1.00, 230 / 255, 80 / 255, 20 / 255, 0.00 },
+    })
+  end
+  return coronaSprites[idx]
+end
+
+local function drawRibbonMesh(numPts, isInner, isEvolved, vgAlpha)
+  local mesh = ensureRibbonMesh()
+  if not mesh or numPts < 2 or vgAlpha <= 0.002 then return end
+  local denom = numPts - 1
+  local vIdx = 1
+  for i = 1, numPts do
+    local t = (i - 1) / denom
+    local r, g, b, a
+    if isInner then
+      if t < 0.35 then
+        local u = t / 0.35
+        r = 1.0 + (241 / 255 - 1.0) * u
+        g = 240 / 255 + (196 / 255 - 240 / 255) * u
+        b = 150 / 255 + (15 / 255 - 150 / 255) * u
+        a = 0.95 + (0.80 - 0.95) * u
+      elseif t < 0.80 then
+        local u = (t - 0.35) / 0.45
+        r = 241 / 255 + (230 / 255 - 241 / 255) * u
+        g = 196 / 255 + (126 / 255 - 196 / 255) * u
+        b = 15 / 255 + (34 / 255 - 15 / 255) * u
+        a = 0.80 + (0.35 - 0.80) * u
+      else
+        local u = (t - 0.80) / 0.20
+        r = 230 / 255 + (231 / 255 - 230 / 255) * u
+        g = 126 / 255 + (76 / 255 - 126 / 255) * u
+        b = 34 / 255 + (60 / 255 - 34 / 255) * u
+        a = 0.35 * (1 - u)
+      end
+    elseif isEvolved then
+      if t < 0.45 then
+        local u = t / 0.45
+        r = 231 / 255 + (214 / 255 - 231 / 255) * u
+        g = 76 / 255 + (48 / 255 - 76 / 255) * u
+        b = 60 / 255 + (49 / 255 - 60 / 255) * u
+        a = 0.85 + (0.55 - 0.85) * u
+      else
+        local u = (t - 0.45) / 0.55
+        r = 214 / 255 + (180 / 255 - 214 / 255) * u
+        g = 48 / 255 + (30 / 255 - 48 / 255) * u
+        b = 49 / 255 + (10 / 255 - 49 / 255) * u
+        a = 0.55 * (1 - u)
+      end
+    else
+      if t < 0.45 then
+        local u = t / 0.45
+        r = 230 / 255
+        g = 126 / 255 + (80 / 255 - 126 / 255) * u
+        b = 34 / 255 + (20 / 255 - 34 / 255) * u
+        a = 0.85 + (0.55 - 0.85) * u
+      else
+        local u = (t - 0.45) / 0.55
+        r = 230 / 255 + (180 / 255 - 230 / 255) * u
+        g = 80 / 255 + (30 / 255 - 80 / 255) * u
+        b = 20 / 255 + (10 / 255 - 20 / 255) * u
+        a = 0.55 * (1 - u)
+      end
+    end
+    local effA = a * vgAlpha
+    local lx, ly, rx, ry
+    if isInner then
+      local cx, cy = trailAllX[i], trailAllY[i]
+      lx = cx + (trailLeftX[i] - cx) * 0.65
+      ly = cy + (trailLeftY[i] - cy) * 0.65
+      rx = cx + (trailRightX[i] - cx) * 0.65
+      ry = cy + (trailRightY[i] - cy) * 0.65
+    else
+      lx, ly = trailLeftX[i], trailLeftY[i]
+      rx, ry = trailRightX[i], trailRightY[i]
+    end
+    local tlx, tly = vg.transformPoint(lx, ly)
+    local trx, try = vg.transformPoint(rx, ry)
+    local vl = ribbonVerts[vIdx]
+    vl[1], vl[2] = tlx, tly
+    vl[5], vl[6], vl[7], vl[8] = r, g, b, effA
+    vIdx = vIdx + 1
+    local vr = ribbonVerts[vIdx]
+    vr[1], vr[2] = trx, try
+    vr[5], vr[6], vr[7], vr[8] = r, g, b, effA
+    vIdx = vIdx + 1
+  end
+  local vCount = vIdx - 1
+  mesh:setVertices(ribbonVerts, 1, vCount)
+  mesh:setDrawRange(1, vCount)
+  local lg = love.graphics
+  local prevShader = lg.getShader()
+  local prevBlend, prevAlphaBlend = lg.getBlendMode()
+  if prevShader then lg.setShader() end
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.draw(mesh)
+  if prevShader then lg.setShader(prevShader) end
+  lg.setBlendMode(prevBlend, prevAlphaBlend)
+end
 
 local function getSimpleOrbSprite(isEvolved)
   local idx = isEvolved and 2 or 1
@@ -167,39 +327,15 @@ function M.drawStaffBullet(b, frameCount)
         trailRightY[idx] = pty - perpY * (currentW - wave)
       end
 
-      -- A. Outer flame mantle ribbon
-      vg.beginPath()
-      vg.moveTo(trailLeftX[1], trailLeftY[1])
-      for i = 2, numPts do
-        vg.lineTo(trailLeftX[i], trailLeftY[i])
-      end
-      for i = numPts, 1, -1 do
-        vg.lineTo(trailRightX[i], trailRightY[i])
-      end
-      vg.closePath()
+      -- A. Outer flame mantle ribbon (zero-GC triangle strip Mesh, zero triangulate)
+      local vgAlpha = vg.getAlpha()
+      drawRibbonMesh(numPts, false, b.isEvolved == true, vgAlpha)
 
-      local tailGrad = vg.linearGradientCompiled(b.x, b.y, trailAllX[numPts], trailAllY[numPts],
-        b.isEvolved and tailStopsEvolved or tailStopsNormal)
-      vg.setFillGradient(tailGrad)
-      vg.fill()
-
-      -- B. Inner golden fire ribbon
-      vg.beginPath()
-      vg.moveTo(b.x + (trailLeftX[1] - b.x) * 0.65, b.y + (trailLeftY[1] - b.y) * 0.65)
-      for i = 2, numPts do
-        vg.lineTo(trailAllX[i] + (trailLeftX[i] - trailAllX[i]) * 0.65, trailAllY[i] + (trailLeftY[i] - trailAllY[i]) * 0.65)
-      end
-      for i = numPts, 1, -1 do
-        vg.lineTo(trailAllX[i] + (trailRightX[i] - trailAllX[i]) * 0.65, trailAllY[i] + (trailRightY[i] - trailAllY[i]) * 0.65)
-      end
-      vg.closePath()
-
-      local coreGrad = vg.linearGradientCompiled(b.x, b.y, trailAllX[numPts], trailAllY[numPts], coreStops)
-      vg.setFillGradient(coreGrad)
-      vg.fill()
+      -- B. Inner golden fire ribbon (zero-GC triangle strip Mesh)
+      drawRibbonMesh(numPts, true, b.isEvolved == true, vgAlpha)
 
       -- C. High-fusion white plasma spine
-      vg.setStrokeColor("rgba(255, 255, 255, 0.9)")
+      vg.setStrokeColor(1, 1, 1, 0.9)
       vg.setLineWidth(math_max(1.2, rad * 0.35))
       vg.setLineCap("round")
       vg.setLineJoin("round")
@@ -211,8 +347,8 @@ function M.drawStaffBullet(b, frameCount)
       end
       vg.stroke()
 
-      -- D. Wake embers & sparks
-      for t = 1, numPts - 1 do
+      -- D. Wake embers & sparks (zero-GC scalar color calls)
+      for t = 1, numPts - 1, 2 do
         local idx = t + 1
         local ptx = trailAllX[idx]
         local pty = trailAllY[idx]
@@ -224,9 +360,9 @@ function M.drawStaffBullet(b, frameCount)
         local sSize = math_max(0.8, rad * 0.28 * (1 - progress))
         local alpha = 0.85 * (1 - progress)
         if t % 2 == 0 then
-          vg.setFillColor({ 1, 1, 1, alpha })
+          vg.setFillColor(1, 1, 1, alpha)
         else
-          vg.setFillColor({ 241 / 255, 196 / 255, 15 / 255, alpha })
+          vg.setFillColor(241 / 255, 196 / 255, 15 / 255, alpha)
         end
         vg.fillCircle(sx, sy, sSize)
       end
@@ -238,12 +374,24 @@ function M.drawStaffBullet(b, frameCount)
   vg.translate(b.x, b.y)
   vg.rotate(b.angle or 0)
 
-  -- 2. Radial Thermal Corona
+  -- 2. Radial Thermal Corona (pre-baked 64x64 sprite, zero gradient.glsl toggle)
   local coronaR = rad * 1.85
-  local orbHalo = vg.radialGradientCompiled(0, 0, rad * 0.35, 0, 0, coronaR,
-    b.isEvolved and haloStopsEvolved or haloStopsNormal)
-  vg.setFillGradient(orbHalo)
-  vg.fillCircle(0, 0, coronaR)
+  local coronaTex = getCoronaSprite(b.isEvolved == true)
+  local cx, cy = vg.transformPoint(0, 0)
+  local rx, ry = vg.transformPoint(1, 0)
+  local worldScale = math.sqrt((rx - cx) * (rx - cx) + (ry - cy) * (ry - cy))
+  local lg = love.graphics
+  local prevShader = lg.getShader()
+  local prevBlend, prevAlphaBlend = lg.getBlendMode()
+  if prevShader then lg.setShader() end
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, vg.getAlpha())
+  local cs = (coronaR * worldScale) / 32
+  lg.draw(coronaTex, cx, cy, 0, cs, cs, 32, 32)
+  lg.setColor(1, 1, 1, 1)
+  if prevShader then lg.setShader(prevShader) end
+  lg.setBlendMode(prevBlend, prevAlphaBlend)
+  vg.setFillGradient(nil)
 
   -- 3. Teardrop flame shell
   vg.setFillColor(b.isEvolved and "#e74c3c" or "#e67e22")

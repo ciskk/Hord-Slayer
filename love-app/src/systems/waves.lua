@@ -182,13 +182,13 @@ M.WAVE_DEFS = {
   },
   [8] = {
     index = 8, startTime = 260, duration = 40, name = "Cortejo Espectral",
-    spawnInterval = 25, maxEnemies = 88, eliteChance = 0.28,
+    spawnInterval = 25, maxEnemies = 78, eliteChance = 0.28,
     entries = {
-      { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 10 },
-      { type = "GRAVE_GORGON", minPct = 0.0, weight = 9 },
-      { type = "BASALT_GARGOYLE", minPct = 0.0, weight = 6 },
+      { type = "GRAVE_GORGON", minPct = 0.0, weight = 11 },
+      { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 8 },
+      { type = "BASALT_GARGOYLE", minPct = 0.0, weight = 4 },
       { type = "MAIDEN_THORNS", minPct = 0.30, weight = 4, maxActive = 8 },
-      { type = "MIRROR_BANSHEE", minPct = 0.35, weight = 4, maxActive = 8 },
+      { type = "MIRROR_BANSHEE", minPct = 0.35, weight = 5, maxActive = 8 },
       { type = "TOLL_BELLRINGER", minPct = 0.65, weight = 3, maxActive = 6 },
     },
     squads = {

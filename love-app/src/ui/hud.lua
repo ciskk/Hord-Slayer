@@ -343,11 +343,141 @@ end
 -- =========================================================================
 
 local medallionCache = {}
+local hudIconCache = {}
+
+-- Zero-shader gradient Meshes for HP/XP bar fills, gloss & shimmer
+local barGradMesh = nil
+local barGradVerts = {
+  { 0, 0, 0, 0, 1, 1, 1, 1 },
+  { 0, 0, 0, 0, 1, 1, 1, 1 },
+  { 0, 0, 0, 0, 1, 1, 1, 1 },
+  { 0, 0, 0, 0, 1, 1, 1, 1 },
+}
+local shimmerMesh = nil
+local shimmerVerts = {
+  { 0, 0, 0, 0, 1, 1, 1, 0 },
+  { 0, 0, 0, 0, 1, 1, 1, 0 },
+  { 0, 0, 0, 0, 1, 1, 1, 0.28 },
+  { 0, 0, 0, 0, 1, 1, 1, 0.28 },
+  { 0, 0, 0, 0, 1, 1, 1, 0 },
+  { 0, 0, 0, 0, 1, 1, 1, 0 },
+}
+
+local function drawVGradRect(x, y, w, h, r0, g0, b0, a0, r1, g1, b1, a1)
+  if w <= 0 or h <= 0 then return end
+  if not barGradMesh then barGradMesh = love.graphics.newMesh(4, "fan", "stream") end
+  local v = barGradVerts
+  v[1][1], v[1][2] = x, y
+  v[1][5], v[1][6], v[1][7], v[1][8] = r0, g0, b0, a0
+  v[2][1], v[2][2] = x + w, y
+  v[2][5], v[2][6], v[2][7], v[2][8] = r0, g0, b0, a0
+  v[3][1], v[3][2] = x + w, y + h
+  v[3][5], v[3][6], v[3][7], v[3][8] = r1, g1, b1, a1
+  v[4][1], v[4][2] = x, y + h
+  v[4][5], v[4][6], v[4][7], v[4][8] = r1, g1, b1, a1
+  barGradMesh:setVertices(v)
+  love.graphics.setShader()
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(barGradMesh)
+end
+
+local function drawHGradRect(x, y, w, h, r0, g0, b0, a0, r1, g1, b1, a1)
+  if w <= 0 or h <= 0 then return end
+  if not barGradMesh then barGradMesh = love.graphics.newMesh(4, "fan", "stream") end
+  local v = barGradVerts
+  v[1][1], v[1][2] = x, y
+  v[1][5], v[1][6], v[1][7], v[1][8] = r0, g0, b0, a0
+  v[2][1], v[2][2] = x + w, y
+  v[2][5], v[2][6], v[2][7], v[2][8] = r1, g1, b1, a1
+  v[3][1], v[3][2] = x + w, y + h
+  v[3][5], v[3][6], v[3][7], v[3][8] = r1, g1, b1, a1
+  v[4][1], v[4][2] = x, y + h
+  v[4][5], v[4][6], v[4][7], v[4][8] = r0, g0, b0, a0
+  barGradMesh:setVertices(v)
+  love.graphics.setShader()
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(barGradMesh)
+end
+
+local function drawShimmerRect(x, y, w, h, alphaMul)
+  if w <= 0 or h <= 0 then return end
+  if not shimmerMesh then shimmerMesh = love.graphics.newMesh(6, "strip", "stream") end
+  local v = shimmerVerts
+  local mid = x + w * 0.5
+  local aMid = 0.28 * (alphaMul or 1)
+  v[1][1], v[1][2] = x, y;         v[1][8] = 0
+  v[2][1], v[2][2] = x, y + h;     v[2][8] = 0
+  v[3][1], v[3][2] = mid, y;       v[3][8] = aMid
+  v[4][1], v[4][2] = mid, y + h;   v[4][8] = aMid
+  v[5][1], v[5][2] = x + w, y;     v[5][8] = 0
+  v[6][1], v[6][2] = x + w, y + h; v[6][8] = 0
+  shimmerMesh:setVertices(v)
+  love.graphics.setShader()
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(shimmerMesh)
+end
+
+local function getCachedHudIcon(key, size, col)
+  local cacheKey = key .. ":" .. tostring(floor(size + 0.5))
+  local c = hudIconCache[cacheKey]
+  if c then return c end
+  local lg = love.graphics
+  local dim = 32
+  c = lg.newCanvas(dim, dim, { msaa = 0 })
+  c:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+  local prevBlend, prevAlpha = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(dim * 0.5, dim * 0.5)
+  vg.scale(2, 2)
+  if key == "skull" or key == "horned_skull" then
+    vectorIcons.drawNavIcon(key, 0, 0, size, col, 1)
+  elseif key == "gold_gem" then
+    vg.setFillColor(col[1], col[2], col[3], 1)
+    vg.beginPath(); vg.moveTo(0, -6.2); vg.lineTo(4.5, 0); vg.lineTo(0, 6.2); vg.lineTo(-4.5, 0); vg.closePath(); vg.fill()
+    vg.setStrokeColor(1, 240/255, 190/255, 0.85)
+    vg.setLineWidth(0.9); vg.stroke()
+  elseif key == "clock" then
+    vg.setStrokeColor(col[1], col[2], col[3], 0.95)
+    vg.setLineWidth(1.5)
+    vg.strokeCircle(0, 0, 5.5, 14)
+    vg.beginPath(); vg.moveTo(0, -3); vg.lineTo(0, 0); vg.lineTo(2.2, 1.5); vg.stroke()
+  elseif key == "crossed_swords" then
+    vg.setStrokeColor(col[1], col[2], col[3], 0.85)
+    vg.setLineWidth(1.5)
+    vg.setLineCap("round")
+    vg.beginPath(); vg.moveTo(-4, -4); vg.lineTo(4, 4); vg.stroke()
+    vg.beginPath(); vg.moveTo(4, -4); vg.lineTo(-4, 4); vg.stroke()
+    vg.beginPath(); vg.moveTo(-4, 1); vg.lineTo(-1, 4); vg.stroke()
+    vg.beginPath(); vg.moveTo(4, 1); vg.lineTo(1, 4); vg.stroke()
+  end
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+  lg.setBlendMode(prevBlend, prevAlpha)
+  lg.setColor(pr, pg, pb, pa)
+  hudIconCache[cacheKey] = c
+  return c
+end
 
 function M.clearMedallionCache()
   for k, entry in pairs(medallionCache) do
     if entry.canvas then entry.canvas:release() end
     medallionCache[k] = nil
+  end
+  for k, c in pairs(hudIconCache) do
+    if c then c:release() end
+    hudIconCache[k] = nil
   end
 end
 
@@ -611,63 +741,53 @@ function M.drawHpBar(x, y, w, world, player, mode, opts)
   medOptsScratch.t = opts.t or clock
   M.drawBronzeMedallion(x + medR + shakeX, y + rowH * 0.5, medR, "heart", medOptsScratch)
 
-  vg.push()
-  vg.setIdentity()
+  local lg = love.graphics
+  lg.setShader()
 
   if critical then
-    vg.setFillColor(1, 56/255, 56/255, 0.18 + 0.12 * sin(clock * 7))
-    vg.roundRect("fill", bx - 2, by - 2, bw + 4, bh + 4, 6)
+    lg.setColor(1, 56/255, 56/255, 0.18 + 0.12 * sin(clock * 7))
+    lg.rectangle("fill", bx - 2, by - 2, bw + 4, bh + 4, 6, 6)
   end
 
   -- Dark recessed track
-  vg.setFillColor(7/255, 11/255, 17/255, 0.98)
-  vg.roundRect("fill", bx, by, bw, bh, 4)
+  lg.setColor(7/255, 11/255, 17/255, 0.98)
+  lg.rectangle("fill", bx, by, bw, bh, 4, 4)
 
-  -- Ghost damage bar
+  -- Ghost damage bar (zero gradient.glsl!)
   if gRatio > ratio + 0.002 then
     local gw = max(2, (bw - 2) * gRatio)
-    G_HP_GHOST.x0, G_HP_GHOST.x1 = bx + 1, bx + 1 + gw
-    vg.setFillGradient(G_HP_GHOST)
-    vg.roundRect("fill", bx + 1, by + 1, gw, bh - 2, 3)
-    vg.setFillGradient(nil)
+    drawHGradRect(bx + 1, by + 1, gw, bh - 2, 211/255, 84/255, 0, 1, 243/255, 156/255, 18/255, 1)
   end
 
-  -- Active HP fill
+  -- Active HP fill (zero gradient.glsl!)
   if ratio > 0 then
     local fw = max(2, (bw - 2) * ratio)
-    G_HP_FILL.y0, G_HP_FILL.y1 = by + 1, by + bh - 1
-    vg.setFillGradient(G_HP_FILL)
-    vg.roundRect("fill", bx + 1, by + 1, fw, bh - 2, 3)
-    vg.setFillGradient(nil)
+    drawVGradRect(bx + 1, by + 1, fw, bh - 2, 188/255, 85/255, 90/255, 1, 123/255, 41/255, 59/255, 1)
 
     -- Leading fill-spark (2px crisp white edge)
     if ratio > 0.02 and ratio < 0.995 then
-      vg.setFillColor(1, 1, 1, 0.65)
-      vg.fillRect(bx + fw - 1, by + 1, 2, bh - 2)
+      lg.setColor(1, 1, 1, 0.65)
+      lg.rectangle("fill", bx + fw - 1, by + 1, 2, bh - 2)
     end
   end
 
-  -- Top glass gloss (40% height, opacity 0.35)
-  G_BAR_GLOSS.y0, G_BAR_GLOSS.y1 = by + 1, by + 1 + (bh - 2) * 0.42
-  vg.setFillGradient(G_BAR_GLOSS)
-  vg.fillRect(bx + 1, by + 1, bw - 2, (bh - 2) * 0.42)
-  vg.setFillGradient(nil)
+  -- Top glass gloss (42% height, zero gradient.glsl!)
+  drawVGradRect(bx + 1, by + 1, bw - 2, (bh - 2) * 0.42, 1, 1, 1, 0.22, 1, 1, 1, 0.0)
 
   drawNinePips(bx, by, bw, bh, 0.45)
 
   -- Outer bronze/critical border
   if critical then
-    vg.setStrokeColor(1, 56/255, 56/255, 0.65 + 0.35 * sin(clock * 7))
-    vg.setLineWidth(1.6)
+    lg.setColor(1, 56/255, 56/255, 0.65 + 0.35 * sin(clock * 7))
+    lg.setLineWidth(1.6)
   else
-    vg.setStrokeColor(184/255, 152/255, 99/255, 0.38)
-    vg.setLineWidth(1.0)
+    lg.setColor(184/255, 152/255, 99/255, 0.38)
+    lg.setLineWidth(1.0)
   end
-  vg.roundRect("line", bx, by, bw, bh, 4)
-  vg.pop()
+  lg.rectangle("line", bx, by, bw, bh, 4, 4)
+  lg.setLineWidth(1.0)
 
   -- Left label + right readout with dark shadows
-  local lg = love.graphics
   local lf = theme.font("outfit", 9, 600)
   local lbl = getHudTextCache().health
   local ly = by + (bh - lf:getHeight()) * 0.5
@@ -713,56 +833,45 @@ function M.drawXpBar(x, y, w, world, player, mode, opts)
   medOptsScratch.t = t
   M.drawBronzeMedallion(x + medR, y + rowH * 0.5, medR, "xp_star", medOptsScratch)
 
-  vg.push()
-  vg.setIdentity()
+  local lg = love.graphics
+  lg.setShader()
 
-  vg.setFillColor(7/255, 11/255, 17/255, 0.98)
-  vg.roundRect("fill", bx, by, bw, bh, 4)
+  lg.setColor(7/255, 11/255, 17/255, 0.98)
+  lg.rectangle("fill", bx, by, bw, bh, 4, 4)
 
   if ratio > 0 then
     local fw = max(2, (bw - 2) * ratio)
-    local grad = queued and G_XP_QUEUED or G_XP_FILL
-    grad.y0, grad.y1 = by + 1, by + bh - 1
-    vg.setFillGradient(grad)
-    vg.roundRect("fill", bx + 1, by + 1, fw, bh - 2, 3)
-    vg.setFillGradient(nil)
+    if queued then
+      drawVGradRect(bx + 1, by + 1, fw, bh - 2, 1, 234/255, 167/255, 1, 230/255, 126/255, 34/255, 1)
+    else
+      drawVGradRect(bx + 1, by + 1, fw, bh - 2, 67/255, 143/255, 158/255, 1, 33/255, 89/255, 105/255, 1)
+    end
 
-    -- Scissored animated aetherShimmer wave (2.4s period, zero stencil overhead)
+    -- Scissored animated aetherShimmer wave (zero gradient.glsl!)
     if fw > 16 then
-      local lg = love.graphics
       local psx, psy, psw, psh = lg.getScissor()
       lg.intersectScissor(floor(bx + 1), floor(by + 1), max(1, floor(fw + 0.5)), max(1, floor(bh - 2)))
       local prog = (t / 2.4) % 1
       local sw = max(48, fw * 0.55)
       local sx = bx - sw + prog * (fw + sw * 2)
-      G_SHIMMER.x0, G_SHIMMER.x1 = sx, sx + sw
-      vg.setFillGradient(G_SHIMMER)
-      vg.setAlpha(0.32)
-      vg.fillRect(sx, by + 1, sw, bh - 2)
-      vg.setFillGradient(nil)
-      vg.setAlpha(1.0)
+      drawShimmerRect(sx, by + 1, sw, bh - 2, 0.32)
       if psx then lg.setScissor(psx, psy, psw, psh) else lg.setScissor() end
     end
 
     if ratio > 0.02 and ratio < 0.995 then
-      vg.setFillColor(1, 1, 1, 0.65)
-      vg.fillRect(bx + fw - 1, by + 1, 2, bh - 2)
+      lg.setColor(1, 1, 1, 0.65)
+      lg.rectangle("fill", bx + fw - 1, by + 1, 2, bh - 2)
     end
   end
 
-  G_BAR_GLOSS.y0, G_BAR_GLOSS.y1 = by + 1, by + 1 + (bh - 2) * 0.42
-  vg.setFillGradient(G_BAR_GLOSS)
-  vg.fillRect(bx + 1, by + 1, bw - 2, (bh - 2) * 0.42)
-  vg.setFillGradient(nil)
+  drawVGradRect(bx + 1, by + 1, bw - 2, (bh - 2) * 0.42, 1, 1, 1, 0.22, 1, 1, 1, 0.0)
 
   drawNinePips(bx, by, bw, bh, 0.45)
 
-  vg.setStrokeColor(184/255, 152/255, 99/255, 0.36)
-  vg.setLineWidth(1.0)
-  vg.roundRect("line", bx, by, bw, bh, 4)
-  vg.pop()
+  lg.setColor(184/255, 152/255, 99/255, 0.36)
+  lg.setLineWidth(1.0)
+  lg.rectangle("line", bx, by, bw, bh, 4, 4)
 
-  local lg = love.graphics
   local lf = theme.font("outfit", 9, 600)
   local lbl = getHudTextCache().xp
   local ly = by + (bh - lf:getHeight()) * 0.5
@@ -1356,10 +1465,13 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
 
   if showBossTimer then
     local urgent = nextBossRem <= 10 and nextBossRem > 0
-    vg.push()
-    vg.setIdentity()
-    vectorIcons.drawNavIcon("horned_skull", curX + bossIconSz * 0.5, midY, bossIconSz, nil, 1)
-    vg.pop()
+    local hIc = getCachedHudIcon("horned_skull", bossIconSz, nil)
+    local prevB, prevA = lg.getBlendMode()
+    lg.setShader()
+    lg.setBlendMode("alpha", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(hIc, curX + bossIconSz * 0.5, midY, 0, 0.5, 0.5, 16, 16)
+    lg.setBlendMode(prevB, prevA)
     curX = curX + bossIconSz + 5
     if bossLbl ~= "" then
       local ly = midY - lFont:getHeight() * 0.5
@@ -1382,17 +1494,13 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
   end
 
   if showWave then
-    vg.push()
-    vg.setIdentity()
-    vg.setStrokeColor(C.gold[1], C.gold[2], C.gold[3], 0.85)
-    vg.setLineWidth(1.5)
-    vg.setLineCap("round")
-    local sx, sy = curX + 6, midY
-    vg.beginPath(); vg.moveTo(sx - 4, sy - 4); vg.lineTo(sx + 4, sy + 4); vg.stroke()
-    vg.beginPath(); vg.moveTo(sx + 4, sy - 4); vg.lineTo(sx - 4, sy + 4); vg.stroke()
-    vg.beginPath(); vg.moveTo(sx - 4, sy + 1); vg.lineTo(sx - 1, sy + 4); vg.stroke()
-    vg.beginPath(); vg.moveTo(sx + 4, sy + 1); vg.lineTo(sx + 1, sy + 4); vg.stroke()
-    vg.pop()
+    local swIc = getCachedHudIcon("crossed_swords", 12, C.gold)
+    local prevB, prevA = lg.getBlendMode()
+    lg.setShader()
+    lg.setBlendMode("alpha", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(swIc, curX + 6, midY, 0, 0.5, 0.5, 16, 16)
+    lg.setBlendMode(prevB, prevA)
     local wy = midY - font:getHeight() * 0.5
     theme.drawTrackedText(waveStr, curX + 16, wy + 1, nil, font, COL_SHADOW_92, "left", 0.55)
     theme.drawTrackedText(waveStr, curX + 16, wy, nil, font, COL_WAVE_TXT, "left", 0.55)
@@ -1434,21 +1542,14 @@ local function drawMetaStat(mx, my, iconKind, iconCol, lbl, valStr, valCol, show
   local lg = love.graphics
   local xCur = mx
   if iconKind then
-    vg.push(); vg.setIdentity()
-    if iconKind == "skull" then
-      vectorIcons.drawNavIcon("skull", xCur + 7, my, 14, iconCol, 1)
-    elseif iconKind == "gold" then
-      vg.setFillColor(iconCol[1], iconCol[2], iconCol[3], 1)
-      drawDiamond(xCur + 6, my, 4.5, 6.2); vg.fill()
-      vg.setStrokeColor(1, 240/255, 190/255, 0.85)
-      vg.setLineWidth(0.9); vg.stroke()
-    elseif iconKind == "clock" then
-      vg.setStrokeColor(iconCol[1], iconCol[2], iconCol[3], 0.95)
-      vg.setLineWidth(1.5)
-      vg.strokeCircle(xCur + 7, my, 5.5, 14)
-      vg.beginPath(); vg.moveTo(xCur + 7, my - 3); vg.lineTo(xCur + 7, my); vg.lineTo(xCur + 9.2, my + 1.5); vg.stroke()
-    end
-    vg.pop()
+    local key = (iconKind == "gold") and "gold_gem" or iconKind
+    local ic = getCachedHudIcon(key, 14, iconCol)
+    local prevB, prevA = lg.getBlendMode()
+    lg.setShader()
+    lg.setBlendMode("alpha", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(ic, xCur + 7, my, 0, 0.5, 0.5, 16, 16)
+    lg.setBlendMode(prevB, prevA)
     xCur = xCur + 18
   end
   if showLbl and lbl and lbl ~= "" then

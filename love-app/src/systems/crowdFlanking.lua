@@ -180,22 +180,37 @@ function M.applyObstacleAvoidance(e, desiredAngle, world, dt60)
   if not arenaObstacles.isThemeEnabled(theme) then return desiredAngle end
 
   local dt = dt60 or 1
-  local dirX, dirY = cos(desiredAngle), sin(desiredAngle)
-  local r = e.radius or 14
-  local bias = ((e.obsSteerDir or 0) ~= 0) and e.obsSteerDir or (e.flankBias or 1)
-  local avoidOff, side, blocked = arenaObstacles.getSteeringAvoidance(theme, e.x, e.y, dirX, dirY, r, 36 + r, bias)
+  local cd = e.obsSteerCheckCd
+  local blocked = e.obsSteerBlocked == true
+  local target = e.obsSteerTarget or 0
 
-  if blocked then
-    if (e.obsSteerTimer or 0) <= 0 then
-      e.obsSteerDir = side
+  if cd == nil or cd <= 0 then
+    local dirX, dirY = cos(desiredAngle), sin(desiredAngle)
+    local r = e.radius or 14
+    local bias = ((e.obsSteerDir or 0) ~= 0) and e.obsSteerDir or (e.flankBias or 1)
+    local avoidOff, side
+    avoidOff, side, blocked = arenaObstacles.getSteeringAvoidance(theme, e.x, e.y, dirX, dirY, r, 36 + r, bias)
+    e.obsSteerBlocked = blocked
+    target = blocked and avoidOff or 0
+    e.obsSteerTarget = target
+    e.obsSteerCheckCd = blocked and 2 or (4 + ((e.id or 0) % 2))
+    if blocked then
+      if (e.obsSteerTimer or 0) <= 0 then
+        e.obsSteerDir = side
+      end
+      e.obsSteerTimer = 18
+    elseif (e.obsSteerTimer or 0) > 0 then
+      e.obsSteerTimer = max(0, e.obsSteerTimer - dt)
+      if e.obsSteerTimer <= 0 then e.obsSteerDir = 0 end
     end
-    e.obsSteerTimer = 18
-  elseif (e.obsSteerTimer or 0) > 0 then
-    e.obsSteerTimer = max(0, e.obsSteerTimer - dt)
-    if e.obsSteerTimer <= 0 then e.obsSteerDir = 0 end
+  else
+    e.obsSteerCheckCd = cd - dt
+    if not blocked and (e.obsSteerTimer or 0) > 0 then
+      e.obsSteerTimer = max(0, e.obsSteerTimer - dt)
+      if e.obsSteerTimer <= 0 then e.obsSteerDir = 0 end
+    end
   end
 
-  local target = blocked and avoidOff or 0
   local cur = e.obsSteerOffset or 0
   local nextOff = cur + (target - cur) * min(1, 0.26 * dt)
   if abs(nextOff) < 0.005 then nextOff = 0 end

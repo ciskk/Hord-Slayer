@@ -757,12 +757,35 @@ function M.drawGroundItems(world, frameCount, cam)
   M.drawGems(world, frameCount, cam)
 end
 
--- World-space overlay FX: pulse rings, crisp 3x3 particles, parabolic centered damage texts (renderer.js:1230-1261)
-function M.drawOverlayFX(world, fontSmall)
+-- Pre-allocated 1x1 white pixel SpriteBatch for square/cross particles (1 GPU draw call)
+local particleTex = nil
+local particleBatch = nil
+local MAX_PARTICLE_QUADS = 512
+
+local function ensureParticleBatch()
+  if particleBatch then return particleBatch end
+  local id = love.image.newImageData(1, 1)
+  id:setPixel(0, 0, 1, 1, 1, 1)
+  particleTex = love.graphics.newImage(id)
+  id:release()
+  particleBatch = love.graphics.newSpriteBatch(particleTex, MAX_PARTICLE_QUADS, "stream")
+  return particleBatch
+end
+
+-- World-space overlay FX: pulse rings, batched particles, font-grouped parabolic damage texts (renderer.js:1230-1261)
+function M.drawOverlayFX(world, fontSmall, cam)
   if not world then return end
   local fxAlpha = deathAnimation.getProjectileFadeAlpha(world)
   if fxAlpha <= 0.001 then return end
   local lg = love.graphics
+
+  local vLeft, vRight, vTop, vBottom
+  if cam and cam.x and cam.camViewW then
+    vLeft = cam.x - 60
+    vRight = cam.x + cam.camViewW + 60
+    vTop = cam.y - 60
+    vBottom = cam.y + cam.camViewH + 60
+  end
 
   -- 1. Pulse rings (Valeria ULT etc.)
   local rings = world.pulseRings or {}
@@ -776,67 +799,130 @@ function M.drawOverlayFX(world, fontSmall)
   end
   lg.setLineWidth(1)
 
-  -- 2. Crisp particles (default 3x3 square hit sparks + diamond / cross pickup FX)
+  -- 2. Crisp particles (1 SpriteBatch draw call for square & cross sparks + rare diamond fallback)
   local parts = world.particles or {}
-  for i = 1, #parts do
-    local p = parts[i]
-    local cr, cg, cb = hexToRgb(p.color or "#ff6b6b")
-    local shape = p.shape
-    if shape == "cross" then
-      local a = max(0, min(1, (p.life or 1) / max(1, p.maxLife or 24))) * fxAlpha
-      local sz = (p.size or 4.2) * (0.65 + 0.35 * a)
-      local arm = sz * 0.34
-      lg.setColor(12 / 255, 16 / 255, 26 / 255, a * 0.85)
-      lg.rectangle("fill", p.x - sz - 0.6, p.y - arm - 0.6, (sz + 0.6) * 2, (arm + 0.6) * 2)
-      lg.rectangle("fill", p.x - arm - 0.6, p.y - sz - 0.6, (arm + 0.6) * 2, (sz + 0.6) * 2)
-      lg.setColor(cr, cg, cb, a)
-      lg.rectangle("fill", p.x - sz, p.y - arm, sz * 2, arm * 2)
-      lg.rectangle("fill", p.x - arm, p.y - sz, arm * 2, sz * 2)
-    elseif shape == "diamond" then
-      local a = max(0, min(1, (p.life or 1) / max(1, p.maxLife or 18))) * fxAlpha
-      local sz = (p.size or 3.0) * (0.5 + 0.5 * a)
-      lg.setColor(cr, cg, cb, a)
-      lg.polygon("fill", p.x, p.y - sz, p.x + sz * 0.7, p.y, p.x, p.y + sz, p.x - sz * 0.7, p.y)
-      lg.setColor(1, 1, 1, a * 0.75)
-      lg.polygon("fill", p.x, p.y - sz * 0.45, p.x + sz * 0.32, p.y, p.x, p.y + sz * 0.45, p.x - sz * 0.32, p.y)
-    else
-      lg.setColor(cr, cg, cb, fxAlpha)
-      lg.rectangle("fill", p.x, p.y, 3, 3)
+  if #parts > 0 then
+    local batch = ensureParticleBatch()
+    batch:clear()
+    local bCount = 0
+    local hasDiamonds = false
+    for i = 1, #parts do
+      local p = parts[i]
+      if not vLeft or (p.x >= vLeft and p.x <= vRight and p.y >= vTop and p.y <= vBottom) then
+        local shape = p.shape
+        if shape == "diamond" then
+          hasDiamonds = true
+        elseif shape == "cross" then
+          if bCount + 4 <= MAX_PARTICLE_QUADS then
+            local cr, cg, cb = hexToRgb(p.color or "#ff6b6b")
+            local a = max(0, min(1, (p.life or 1) / max(1, p.maxLife or 24))) * fxAlpha
+            local sz = (p.size or 4.2) * (0.65 + 0.35 * a)
+            local arm = sz * 0.34
+            batch:setColor(12 / 255, 16 / 255, 26 / 255, a * 0.85)
+            batch:add(p.x - sz - 0.6, p.y - arm - 0.6, 0, (sz + 0.6) * 2, (arm + 0.6) * 2)
+            batch:add(p.x - arm - 0.6, p.y - sz - 0.6, 0, (arm + 0.6) * 2, (sz + 0.6) * 2)
+            batch:setColor(cr, cg, cb, a)
+            batch:add(p.x - sz, p.y - arm, 0, sz * 2, arm * 2)
+            batch:add(p.x - arm, p.y - sz, 0, arm * 2, sz * 2)
+            bCount = bCount + 4
+          end
+        else
+          if bCount + 1 <= MAX_PARTICLE_QUADS then
+            local cr, cg, cb = hexToRgb(p.color or "#ff6b6b")
+            batch:setColor(cr, cg, cb, fxAlpha)
+            batch:add(p.x, p.y, 0, 3, 3)
+            bCount = bCount + 1
+          end
+        end
+      end
+    end
+    if bCount > 0 then
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(batch)
+    end
+    if hasDiamonds then
+      for i = 1, #parts do
+        local p = parts[i]
+        if p.shape == "diamond" and (not vLeft or (p.x >= vLeft and p.x <= vRight and p.y >= vTop and p.y <= vBottom)) then
+          local cr, cg, cb = hexToRgb(p.color or "#ff6b6b")
+          local a = max(0, min(1, (p.life or 1) / max(1, p.maxLife or 18))) * fxAlpha
+          local sz = (p.size or 3.0) * (0.5 + 0.5 * a)
+          lg.setColor(cr, cg, cb, a)
+          lg.polygon("fill", p.x, p.y - sz, p.x + sz * 0.7, p.y, p.x, p.y + sz, p.x - sz * 0.7, p.y)
+          lg.setColor(1, 1, 1, a * 0.75)
+          lg.polygon("fill", p.x, p.y - sz * 0.45, p.x + sz * 0.32, p.y, p.x, p.y + sz * 0.45, p.x - sz * 0.32, p.y)
+        end
+      end
     end
   end
 
-  -- 3. Centered parabolic damage numbers (bold 16px crit w/ #d35400 outline / bold 12px normal)
+  -- 3. Centered parabolic damage numbers (font-grouped: at most 2 setFont calls + cached widths)
   local texts = world.damageTexts or {}
   if #texts > 0 then
     local prevFont = lg.getFont()
     local critFont = theme.font("outfit", 32, 700)
     local normFont = theme.font("outfit", 24, 700)
-    local critDirs = (#texts > 18) and 4 or #CRIT_OUTLINE_DIRS
+    local critDirs = (#texts > 8) and 4 or #CRIT_OUTLINE_DIRS
+    local normHH = normFont:getHeight() * 0.25
+    local critHH = critFont:getHeight() * 0.25
+    local hasCrits = false
+
+    -- Pass A: Normal damage texts (1 setFont call)
+    local normFontSet = false
     for i = 1, #texts do
       local dt = texts[i]
-      local maxL = max(1, dt.maxLife or (dt.isCrit and 38 or 30))
-      local alpha = max(0, (dt.life or 0) / maxL) * fxAlpha
-      if alpha > 0.01 then
-        local txt = tostring(dt.text or "")
-        local cr, cg, cb = hexToRgb(dt.color or (dt.isCrit and "#f1c40f" or "#ffffff"))
-        if dt.isCrit then
-          lg.setFont(critFont)
-          local hw = critFont:getWidth(txt) * 0.25
-          local hh = critFont:getHeight() * 0.25
-          local dx, dy = dt.x - hw, dt.y - hh
-          lg.setColor(211 / 255, 84 / 255, 0, alpha) -- #d35400
-          for dIdx = 1, critDirs do
-            local d = CRIT_OUTLINE_DIRS[dIdx]
-            lg.print(txt, dx + d[1], dy + d[2], 0, 0.5, 0.5)
+      if dt.isCrit then
+        hasCrits = true
+      elseif not vLeft or (dt.x >= vLeft and dt.x <= vRight and dt.y >= vTop and dt.y <= vBottom) then
+        local maxL = max(1, dt.maxLife or 30)
+        local alpha = max(0, (dt.life or 0) / maxL) * fxAlpha
+        if alpha > 0.01 then
+          if not normFontSet then
+            lg.setFont(normFont)
+            normFontSet = true
           end
+          local txt = dt._txt
+          if txt == nil then
+            txt = tostring(dt.text or "")
+            dt._txt = txt
+            dt._hw = normFont:getWidth(txt) * 0.25
+          end
+          local cr, cg, cb = hexToRgb(dt.color or "#ffffff")
           lg.setColor(cr, cg, cb, alpha)
-          lg.print(txt, dx, dy, 0, 0.5, 0.5)
-        else
-          lg.setFont(normFont)
-          local hw = normFont:getWidth(txt) * 0.25
-          local hh = normFont:getHeight() * 0.25
-          lg.setColor(cr, cg, cb, alpha)
-          lg.print(txt, dt.x - hw, dt.y - hh, 0, 0.5, 0.5)
+          lg.print(txt, dt.x - dt._hw, dt.y - normHH, 0, 0.5, 0.5)
+        end
+      end
+    end
+
+    -- Pass B: Critical damage texts (1 setFont call + symmetric 4-tap outline when busy)
+    if hasCrits then
+      local critFontSet = false
+      for i = 1, #texts do
+        local dt = texts[i]
+        if dt.isCrit and (not vLeft or (dt.x >= vLeft and dt.x <= vRight and dt.y >= vTop and dt.y <= vBottom)) then
+          local maxL = max(1, dt.maxLife or 38)
+          local alpha = max(0, (dt.life or 0) / maxL) * fxAlpha
+          if alpha > 0.01 then
+            if not critFontSet then
+              lg.setFont(critFont)
+              critFontSet = true
+            end
+            local txt = dt._txt
+            if txt == nil then
+              txt = tostring(dt.text or "")
+              dt._txt = txt
+              dt._hw = critFont:getWidth(txt) * 0.25
+            end
+            local cr, cg, cb = hexToRgb(dt.color or "#f1c40f")
+            local dx, dy = dt.x - dt._hw, dt.y - critHH
+            lg.setColor(211 / 255, 84 / 255, 0, alpha) -- #d35400
+            for dIdx = 1, critDirs do
+              local d = CRIT_OUTLINE_DIRS[dIdx]
+              lg.print(txt, dx + d[1], dy + d[2], 0, 0.5, 0.5)
+            end
+            lg.setColor(cr, cg, cb, alpha)
+            lg.print(txt, dx, dy, 0, 0.5, 0.5)
+          end
         end
       end
     end

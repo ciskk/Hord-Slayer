@@ -2332,7 +2332,34 @@ local function drawEnemyDecorAndQueueBatch(e)
   end
 end
 
-local function drawEnemyLiveAndOverlay(e)
+local function enemyNeedsLiveBody(e)
+  if e.isBoss or e.isMiniBoss then return true end
+  local t = e.baseType
+  if t == "VAMPIRE_GARGOYLE" or t == "MAGMA_SLAG"
+    or t == "FORGE_PYREGUARD" or t == "SHOOTER" or t == "NECRO"
+    or t == "CURSED_CHEST" or t == "EXPLODER" then
+    return true
+  end
+  if t == "SHIELDED" or t == "DULLAHAN_VANGUARD" then
+    return (e.shieldBlockFlash or 0) > 0
+  end
+  if t == "GOLEM" then
+    return (1 - (e.hp or 1) / max(1, e.maxHp or 1)) > 0.45
+      or e.combatState == "WINDUP" or e.combatState == "STRIKE"
+  end
+  if t == "TOLL_BELLRINGER" then
+    return (e.combatState == "WINDUP") or ((e.rangedCastTimer or 0) > 0) or ((e.bellTimer or 0) > 0)
+  end
+  if t == "RUNE_SCRIBE" or t == "MIRROR_BANSHEE" then
+    return (e.combatState == "WINDUP") or ((e.rangedCastTimer or 0) > 0)
+  end
+  if t == "VOID_SCAVENGER" then
+    return (e.eatenGemsCount or 0) > 0 or e.combatState == "WINDUP"
+  end
+  return false
+end
+
+local function drawEnemyLiveBody(e)
   local world = drawCtx.world
   local player = drawCtx.player
   local fc = drawCtx.fc
@@ -2355,13 +2382,27 @@ local function drawEnemyLiveAndOverlay(e)
     elseif not (e.baseType == "STALKER" and e.dashState == "aim") then
       drawCommonLiveLayer(e, player, fc, liveAlpha)
     end
-    if not drawCtx.inDeathCine then
-      enemyDecorators.drawEnemyStatusOverlays(e, fc, liveAlpha)
-      if e.isMiniBoss and not e.isBossPlaceholder then
-        enemyDecorators.drawMiniBossHpOverlay(e, liveAlpha)
+  end
+end
+
+local function drawAllStatusOverlaysPass(visibleList, fc, mobAlpha, inDeathCine)
+  if inDeathCine or #visibleList == 0 then return end
+  enemyDecorators.beginStatusBatch()
+  for i = 1, #visibleList do
+    local e = visibleList[i]
+    if not e.isBoss then
+      local emergeAlpha = getEmergeAlpha(e)
+      local deathMul = e._deathAlpha or 1.0
+      if emergeAlpha > 0.05 and deathMul > 0.005 then
+        local liveAlpha = mobAlpha * emergeAlpha * deathMul
+        enemyDecorators.drawEnemyStatusOverlays(e, fc, liveAlpha)
+        if e.isMiniBoss and not e.isBossPlaceholder then
+          enemyDecorators.drawMiniBossHpOverlay(e, liveAlpha)
+        end
       end
     end
   end
+  enemyDecorators.flushStatusBatch()
 end
 
 local function flushQueuedBatches(liveCount)
@@ -2385,7 +2426,7 @@ local function flushQueuedBatches(liveCount)
   end
   if liveCount and liveCount > 0 then
     for li = 1, liveCount do
-      drawEnemyLiveAndOverlay(inlineLiveScratch[li])
+      drawEnemyLiveBody(inlineLiveScratch[li])
       inlineLiveScratch[li] = nil
     end
     lg.setShader()
@@ -2758,7 +2799,8 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
     if total > 1 then table.sort(interleaveScratch, sortDrawItems) end
 
     if boss2 then boss2._worldInterleaved = true end
-    local liveN = 0
+    local queuedN = 0
+    local liveBodyN = 0
     local qHasBoss = false
     local uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
     for i = 1, total do
@@ -2766,20 +2808,23 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
       if item.kind == 2 then
         local e = item.ref
         drawEnemyDecorAndQueueBatch(e)
-        liveN = liveN + 1
-        inlineLiveScratch[liveN] = e
+        if enemyNeedsLiveBody(e) then
+          liveBodyN = liveBodyN + 1
+          inlineLiveScratch[liveBodyN] = e
+        end
+        queuedN = queuedN + 1
         if e.isBoss then
           qHasBoss = true
         else
           local er = e.radius or 14
-          local padX = (e.isMiniBoss and 64 or 36) + er
-          local padTop = (e.isMiniBoss and 84 or 48) + er
-          local padBot = (e.isMiniBoss and 38 or 24) + er
+          local padX = e.isMiniBoss and (er * 1.8 + 18) or (er * 1.45 + 6)
+          local padTop = e.isMiniBoss and (er * 2.2 + 24) or (er * 1.9 + 10)
+          local padBot = e.isMiniBoss and (er * 1.2 + 12) or (er * 1.05 + 6)
           local ex0 = e.x - padX
           local ex1 = e.x + padX
           local ey0 = e.y - padTop
           local ey1 = e.y + padBot
-          qMinX[liveN], qMaxX[liveN], qMinY[liveN], qMaxY[liveN] = ex0, ex1, ey0, ey1
+          qMinX[queuedN], qMaxX[queuedN], qMinY[queuedN], qMaxY[queuedN] = ex0, ex1, ey0, ey1
           if ex0 < uMinX then uMinX = ex0 end
           if ex1 > uMaxX then uMaxX = ex1 end
           if ey0 < uMinY then uMinY = ey0 end
@@ -2787,12 +2832,12 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
         end
       elseif item.kind == 1 then
         local s = item.ref
-        if liveN > 0 then
+        if queuedN > 0 then
           local needFlush = qHasBoss
           if not needFlush then
             local sMinX, sMinY, sMaxX, sMaxY = structureRenderer.getSpriteBounds(s, theme)
             if sMaxX >= uMinX and sMinX <= uMaxX and sMaxY >= uMinY and sMinY <= uMaxY then
-              for k = 1, liveN do
+              for k = 1, queuedN do
                 if sMaxX >= qMinX[k] and sMinX <= qMaxX[k] and sMaxY >= qMinY[k] and sMinY <= qMaxY[k] then
                   needFlush = true
                   break
@@ -2801,17 +2846,19 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
             end
           end
           if needFlush then
-            flushQueuedBatches(liveN)
-            liveN = 0
+            flushQueuedBatches(liveBodyN)
+            queuedN = 0
+            liveBodyN = 0
             qHasBoss = false
             uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
           end
         end
         structureRenderer.drawStructure(s, theme, structAlpha)
       elseif item.kind == 4 then
-        if liveN > 0 then
-          flushQueuedBatches(liveN)
-          liveN = 0
+        if queuedN > 0 then
+          flushQueuedBatches(liveBodyN)
+          queuedN = 0
+          liveBodyN = 0
           qHasBoss = false
           uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
         end
@@ -2820,9 +2867,10 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
         vg.reset()
         lg.setColor(1, 1, 1, 1)
       elseif item.kind == 5 then
-        if liveN > 0 then
-          flushQueuedBatches(liveN)
-          liveN = 0
+        if queuedN > 0 then
+          flushQueuedBatches(liveBodyN)
+          queuedN = 0
+          liveBodyN = 0
           qHasBoss = false
           uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
         end
@@ -2831,9 +2879,10 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
         vg.reset()
         lg.setColor(1, 1, 1, 1)
       elseif item.kind == 6 then
-        if liveN > 0 then
-          flushQueuedBatches(liveN)
-          liveN = 0
+        if queuedN > 0 then
+          flushQueuedBatches(liveBodyN)
+          queuedN = 0
+          liveBodyN = 0
           qHasBoss = false
           uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
         end
@@ -2842,19 +2891,21 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
         vg.reset()
         lg.setColor(1, 1, 1, 1)
       else
-        if liveN > 0 then
-          flushQueuedBatches(liveN)
-          liveN = 0
+        if queuedN > 0 then
+          flushQueuedBatches(liveBodyN)
+          queuedN = 0
+          liveBodyN = 0
           qHasBoss = false
           uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
         end
         interleaveOpts.drawPlayerFn()
       end
     end
-    if liveN > 0 then
-      flushQueuedBatches(liveN)
+    if queuedN > 0 then
+      flushQueuedBatches(liveBodyN)
     end
     if boss2 then boss2._worldInterleaved = nil end
+    drawAllStatusOverlaysPass(visibleList, fc, mobAlpha, inDeathCine)
     lg.setColor(1, 1, 1, 1)
     return
   end
@@ -2884,10 +2935,16 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
     lg.setShader()
   end
 
-  -- Pass 4: Procedural Bosses + Live Entity Overlays + Status Overlays + Miniboss Suspended HUD
+  -- Pass 4: Procedural Bosses + Live Entity Body Layers
   for i = 1, #visibleList do
-    drawEnemyLiveAndOverlay(visibleList[i])
+    local e = visibleList[i]
+    if enemyNeedsLiveBody(e) then
+      drawEnemyLiveBody(e)
+    end
   end
+
+  -- Pass 5: Batched status icons, crowns, alert bars & Miniboss HUD
+  drawAllStatusOverlaysPass(visibleList, fc, mobAlpha, inDeathCine)
 
   if boss5 and ((boss5.outcrops and #boss5.outcrops > 0) or (boss5.activeEggs and #boss5.activeEggs > 0)) then
     vg.reset()

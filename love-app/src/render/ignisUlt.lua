@@ -48,6 +48,131 @@ for i = 1, SCORCH_VERT_COUNT do
   scorchVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
 end
 
+-- Pre-allocated single-Mesh batching for Layer 4 (cracks) + Layer 5 (shards) (zero-GC)
+local MAX_SCORCH_DETAIL_VERTS = 2400
+local scorchDetailMesh = nil
+local scorchDetailVerts = {}
+for i = 1, MAX_SCORCH_DETAIL_VERTS do
+  scorchDetailVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
+end
+local scorchDetailCount = 0
+
+-- Pre-baked radial textures + SpriteBatches for Layer 0 (blotches) & Layer 3 (hotPools) (zero shader switches)
+local scorchBlotchTex = nil
+local scorchHotPoolTex = nil
+local scorchHotPoolEvoTex = nil
+local scorchBlotchBatch = nil
+local scorchHotPoolBatch = nil
+local scorchHotPoolEvoBatch = nil
+
+local function bakeScorchRadialTex(stops)
+  local sz = 64
+  local id = love.image.newImageData(sz, sz)
+  local c = (sz - 1) * 0.5
+  local invR = 1 / c
+  local nStops = #stops
+  id:mapPixel(function(x, y)
+    local dx = (x - c) * invR
+    local dy = (y - c) * invR
+    local d = math_sqrt(dx * dx + dy * dy)
+    if d >= 1.0 then return 1, 1, 1, 0 end
+    local s0, s1 = stops[1], stops[nStops]
+    for i = 1, nStops - 1 do
+      if d >= stops[i][1] and d <= stops[i + 1][1] then
+        s0, s1 = stops[i], stops[i + 1]
+        break
+      end
+    end
+    local span = s1[1] - s0[1]
+    local t = (span > 1e-6) and ((d - s0[1]) / span) or 0
+    return s0[2] + (s1[2] - s0[2]) * t,
+           s0[3] + (s1[3] - s0[3]) * t,
+           s0[4] + (s1[4] - s0[4]) * t,
+           s0[5] + (s1[5] - s0[5]) * t
+  end)
+  local img = love.graphics.newImage(id)
+  img:setFilter("linear", "linear")
+  img:setWrap("clamp", "clamp")
+  id:release()
+  return img
+end
+
+local function ensureScorchBatches()
+  if scorchBlotchBatch then return true end
+  if not love or not love.image or not love.graphics or not love.graphics.newSpriteBatch then return false end
+  scorchBlotchTex = bakeScorchRadialTex({
+    { 0.00, 17 / 255, 9 / 255, 8 / 255, 0.44 },
+    { 0.45, 22 / 255, 12 / 255, 11 / 255, 0.28 },
+    { 0.78, 30 / 255, 16 / 255, 14 / 255, 0.10 },
+    { 1.00, 30 / 255, 16 / 255, 14 / 255, 0.00 },
+  })
+  scorchHotPoolTex = bakeScorchRadialTex({
+    { 0.00, 255 / 255, 116 / 255, 30 / 255, 0.42 },
+    { 0.48, 210 / 255, 56 / 255, 16 / 255, 0.20 },
+    { 1.00, 180 / 255, 36 / 255, 12 / 255, 0.00 },
+  })
+  scorchHotPoolEvoTex = bakeScorchRadialTex({
+    { 0.00, 255 / 255, 86 / 255, 36 / 255, 0.46 },
+    { 0.48, 196 / 255, 34 / 255, 30 / 255, 0.22 },
+    { 1.00, 148 / 255, 18 / 255, 22 / 255, 0.00 },
+  })
+  scorchBlotchBatch = love.graphics.newSpriteBatch(scorchBlotchTex, 64, "stream")
+  scorchHotPoolBatch = love.graphics.newSpriteBatch(scorchHotPoolTex, 32, "stream")
+  scorchHotPoolEvoBatch = love.graphics.newSpriteBatch(scorchHotPoolEvoTex, 32, "stream")
+  return true
+end
+
+local function ensureScorchDetailMesh()
+  if scorchDetailMesh then return scorchDetailMesh end
+  if not love or not love.graphics or not love.graphics.newMesh then return nil end
+  scorchDetailMesh = love.graphics.newMesh(MAX_SCORCH_DETAIL_VERTS, "triangles", "stream")
+  return scorchDetailMesh
+end
+
+local function pushDetailVert(x, y, r, g, b, a)
+  local idx = scorchDetailCount + 1
+  if idx > MAX_SCORCH_DETAIL_VERTS then return end
+  scorchDetailCount = idx
+  local v = scorchDetailVerts[idx]
+  v[1], v[2] = x, y
+  v[5], v[6], v[7], v[8] = r, g, b, a
+end
+
+local function pushDetailSegQuad(x0, y0, x1, y1, hw0, hw1, r, g, b, a)
+  if scorchDetailCount + 6 > MAX_SCORCH_DETAIL_VERTS then return end
+  local tx0, ty0 = vg.transformPoint(x0, y0)
+  local tx1, ty1 = vg.transformPoint(x1, y1)
+  local dx, dy = tx1 - tx0, ty1 - ty0
+  local len = math_sqrt(dx * dx + dy * dy)
+  if len < 0.001 then return end
+  local inv = 1 / len
+  local nx, ny = -dy * inv, dx * inv
+  local p0x, p0y = tx0 + nx * hw0, ty0 + ny * hw0
+  local p1x, p1y = tx0 - nx * hw0, ty0 - ny * hw0
+  local p2x, p2y = tx1 + nx * hw1, ty1 + ny * hw1
+  local p3x, p3y = tx1 - nx * hw1, ty1 - ny * hw1
+  pushDetailVert(p0x, p0y, r, g, b, a)
+  pushDetailVert(p1x, p1y, r, g, b, a)
+  pushDetailVert(p2x, p2y, r, g, b, a)
+  pushDetailVert(p2x, p2y, r, g, b, a)
+  pushDetailVert(p1x, p1y, r, g, b, a)
+  pushDetailVert(p3x, p3y, r, g, b, a)
+end
+
+local function pushDetailQuad4(p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, r, g, b, a)
+  if scorchDetailCount + 6 > MAX_SCORCH_DETAIL_VERTS then return end
+  local x1, y1 = vg.transformPoint(p1x, p1y)
+  local x2, y2 = vg.transformPoint(p2x, p2y)
+  local x3, y3 = vg.transformPoint(p3x, p3y)
+  local x4, y4 = vg.transformPoint(p4x, p4y)
+  pushDetailVert(x1, y1, r, g, b, a)
+  pushDetailVert(x2, y2, r, g, b, a)
+  pushDetailVert(x3, y3, r, g, b, a)
+  pushDetailVert(x1, y1, r, g, b, a)
+  pushDetailVert(x3, y3, r, g, b, a)
+  pushDetailVert(x4, y4, r, g, b, a)
+end
+
 local SCORCH_BLOTCH_STOPS = vg.compileStops({
   { 0.00, "rgba(17, 9, 8, 0.44)" },
   { 0.45, "rgba(22, 12, 11, 0.28)" },
@@ -986,7 +1111,7 @@ function M.updateBeamScorch(bx0, by0, length)
   else
     local ldu = u - s.liveU
     local ldv = v - s.liveV
-    if (ldu * ldu + ldv * ldv) > (1.5 * 1.5) or math_abs(len - s.liveLen) > 0.5 then
+    if (ldu * ldu + ldv * ldv) > (6.0 * 6.0) or math_abs(len - s.liveLen) > 0.5 then
       s.liveU = u
       s.liveV = v
       s.liveLen = len
@@ -1302,22 +1427,32 @@ local function drawScorchTrails(left, right, top, bottom)
           local hw = s.halfWidth
           local tSim = s.activeAge + s.postAge
 
-          -- Layer 0: Organic irregular soot blotches (irregular origin, margin lobes, frayed tip)
-          local blotches = s.blotches
-          local blotchStep = isLow and 4 or (isHigh and 1 or 2)
-          local blotchSegs = isLow and 10 or 14
-          for k = 1, MAX_SCORCH_BLOTCHES, blotchStep do
-            local b = blotches[k]
-            if (not s.recording or b.uFrac <= reach) and b.rx > 1 then
-              vg.push()
-              vg.translate(b.x, b.y)
-              vg.rotate(b.rot)
-              vg.scale(1.0, b.ry / b.rx)
-              vg.mulAlpha(baseFade * b.alpha)
-              vg.setFillGradient(setRadGrad(scorchBlotchGrad, 0, 0, 1, b.rx))
-              vg.fillCircle(0, 0, b.rx, blotchSegs)
-              vg.setFillGradient(nil)
-              vg.pop()
+          local lg = love.graphics
+          local vgAlpha = vg.getAlpha()
+          local hasBatches = ensureScorchBatches()
+
+          -- Layer 0: Organic irregular soot blotches (1 SpriteBatch draw call, zero shader toggles)
+          if hasBatches and vgAlpha > 0.002 then
+            local blotches = s.blotches
+            local blotchStep = isLow and 4 or (isHigh and 1 or 2)
+            scorchBlotchBatch:clear()
+            for k = 1, MAX_SCORCH_BLOTCHES, blotchStep do
+              local b = blotches[k]
+              if (not s.recording or b.uFrac <= reach) and b.rx > 1 then
+                local tx, ty = vg.transformPoint(b.x, b.y)
+                scorchBlotchBatch:setColor(1, 1, 1, baseFade * b.alpha * vgAlpha)
+                scorchBlotchBatch:add(tx, ty, b.rot, b.rx / 32, b.ry / 32, 32, 32)
+              end
+            end
+            if scorchBlotchBatch:getCount() > 0 then
+              local prevShader = lg.getShader()
+              local prevBlend, prevAlphaBlend = lg.getBlendMode()
+              if prevShader then lg.setShader() end
+              lg.setBlendMode("alpha", "alphamultiply")
+              lg.setColor(1, 1, 1, 1)
+              lg.draw(scorchBlotchBatch)
+              if prevShader then lg.setShader(prevShader) end
+              lg.setBlendMode(prevBlend, prevAlphaBlend)
             end
           end
 
@@ -1339,7 +1474,7 @@ local function drawScorchTrails(left, right, top, bottom)
             drawScorchRibbonStrip(s, reach,  charCore,  charOuter, 0.038, 0.020, 0.022, charA, 0.038, 0.020, 0.022, 0.0,   0.82, 1.00, true,  true,  true, false)
           end
 
-          -- Layer 3: Cooling incandescent ember core + organic hot pools (independent noise)
+          -- Layer 3: Cooling incandescent ember core + organic hot pools (1 SpriteBatch draw call)
           if heat > 0.01 then
             local pulse = 0.88 + 0.12 * math_sin(tSim * 0.13)
             local er, eg, eb
@@ -1377,148 +1512,142 @@ local function drawScorchTrails(left, right, top, bottom)
               drawScorchRibbonStrip(s, reach, -emberCore,   emberCore, er, eg, eb, emberA, er, eg, eb, emberA, 0.55, 0.55, false, true,  true, false)
               drawScorchRibbonStrip(s, reach,  emberCore,  emberOuter, er, eg, eb, emberA, er, eg, eb, 0.0,    0.55, 0.85, true,  true,  true, false)
 
-              -- Irregular concentrated ember hot pools breaking up linear uniformity
-              if heat > 0.04 then
-                local hpGrad = s.isEvolved and scorchHotPoolGradEvo or scorchHotPoolGrad
+              -- Irregular concentrated ember hot pools breaking up linear uniformity (SpriteBatch)
+              if hasBatches and heat > 0.04 and vgAlpha > 0.002 then
+                local hpBatch = s.isEvolved and scorchHotPoolEvoBatch or scorchHotPoolBatch
                 local hotPools = s.hotPools
+                hpBatch:clear()
                 for k = 1, MAX_HOT_POOLS do
                   local hp = hotPools[k]
                   if (not s.recording or hp.uFrac <= reach) and hp.rx > 1 then
                     local hPulse = 0.78 + 0.22 * math_sin(tSim * 0.12 + hp.phase)
-                    vg.push()
-                    vg.translate(hp.x, hp.y)
-                    vg.rotate(hp.rot)
-                    vg.scale(1.0, hp.ry / hp.rx)
-                    vg.mulAlpha(baseFade * heat * hp.weight * hPulse)
-                    vg.setFillGradient(setRadGrad(hpGrad, 0, 0, 1, hp.rx))
-                    vg.fillCircle(0, 0, hp.rx, 12)
-                    vg.setFillGradient(nil)
-                    vg.pop()
+                    local tx, ty = vg.transformPoint(hp.x, hp.y)
+                    hpBatch:setColor(1, 1, 1, baseFade * heat * hp.weight * hPulse * vgAlpha)
+                    hpBatch:add(tx, ty, hp.rot, hp.rx / 32, hp.ry / 32, 32, 32)
                   end
+                end
+                if hpBatch:getCount() > 0 then
+                  local prevShader = lg.getShader()
+                  local prevBlend, prevAlphaBlend = lg.getBlendMode()
+                  if prevShader then lg.setShader() end
+                  lg.setBlendMode("alpha", "alphamultiply")
+                  lg.setColor(1, 1, 1, 1)
+                  lg.draw(hpBatch)
+                  if prevShader then lg.setShader(prevShader) end
+                  lg.setBlendMode(prevBlend, prevAlphaBlend)
                 end
               end
             end
           end
 
-          -- Layer 4: Organic 5-vertex volcanic fractures (clustered random walk, tapered)
-          local cracks = s.cracks
-          local crackLimit = isLow and 6 or MAX_SCORCH_CRACKS
-          vg.setLineCap("round")
-          vg.setLineJoin("round")
+          -- Layer 4 (cracks) + Layer 5 (basalt shards): ONE single triangle Mesh draw call (zero-GC)
+          local detailMesh = ensureScorchDetailMesh()
+          if detailMesh and vgAlpha > 0.002 then
+            scorchDetailCount = 0
+            local cracks = s.cracks
+            local crackLimit = isLow and 6 or MAX_SCORCH_CRACKS
 
-          -- Pass 1: Soft charred dark fissure bed
-          vg.setStrokeColor(0.068, 0.030, 0.032, 0.56 * baseFade)
-          for c = 1, crackLimit do
-            local ck = cracks[c]
-            if not s.recording or ck.uFrac <= reach then
-              vg.setLineWidth(ck.lw * 1.35)
-              vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
-              vg.setLineWidth(ck.lw * 1.05)
-              vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2); vg.stroke()
-              vg.setLineWidth(ck.lw * 0.72)
-              vg.beginPath(); vg.moveTo(ck.x2, ck.y2); vg.lineTo(ck.x3, ck.y3); vg.stroke()
-              vg.setLineWidth(ck.lw * 0.40)
-              vg.beginPath(); vg.moveTo(ck.x3, ck.y3); vg.lineTo(ck.x4, ck.y4); vg.stroke()
-              if (not isLow) and ck.hasFork then
-                vg.setLineWidth(ck.lw * 0.76)
-                vg.beginPath(); vg.moveTo(ck.bx, ck.by); vg.lineTo(ck.fx1, ck.fy1); vg.stroke()
-                vg.setLineWidth(ck.lw * 0.38)
-                vg.beginPath(); vg.moveTo(ck.fx1, ck.fy1); vg.lineTo(ck.fx2, ck.fy2); vg.stroke()
-              end
-            end
-          end
-
-          -- Pass 2: Soft magma ember glow recessed inside irregular fractures
-          if heat > 0.02 then
-            local mr, mg, mb
-            if heat > 0.65 then
-              local t = (heat - 0.65) / 0.35
-              mr = 0.92 + (1.00 - 0.92) * t
-              mg = 0.25 + (0.58 - 0.25) * t
-              mb = 0.07 + (0.16 - 0.07) * t
-            elseif heat > 0.25 then
-              local t = (heat - 0.25) / 0.40
-              mr = 0.48 + (0.92 - 0.48) * t
-              mg = 0.08 + (0.25 - 0.08) * t
-              mb = 0.04 + (0.07 - 0.04) * t
-            else
-              mr, mg, mb = 0.48, 0.08, 0.04
-            end
-            local heatScale = (heat > 0.25) and 1.0 or (heat / 0.25)
+            -- Pass 1: Soft charred dark fissure bed
+            local bedA = 0.56 * baseFade * vgAlpha
             for c = 1, crackLimit do
               local ck = cracks[c]
               if not s.recording or ck.uFrac <= reach then
-                local cPulse = 0.78 + 0.22 * math_sin(tSim * 0.11 + ck.phase)
-                local ma = 0.84 * heatScale * cPulse * baseFade
-                vg.setStrokeColor(mr, mg, mb, ma * 0.34)
-                vg.setLineWidth(ck.lw * 2.05)
-                vg.beginPath()
-                vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2)
-                vg.stroke()
-
-                vg.setStrokeColor(mr, mg, mb, ma)
-                vg.setLineWidth(ck.lw * 1.00)
-                vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
-                vg.setLineWidth(ck.lw * 0.76)
-                vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2); vg.stroke()
-                vg.setLineWidth(ck.lw * 0.48)
-                vg.beginPath(); vg.moveTo(ck.x2, ck.y2); vg.lineTo(ck.x3, ck.y3); vg.stroke()
-                vg.setLineWidth(ck.lw * 0.24)
-                vg.beginPath(); vg.moveTo(ck.x3, ck.y3); vg.lineTo(ck.x4, ck.y4); vg.stroke()
+                local hwB = ck.lw * 0.675
+                pushDetailSegQuad(ck.x0, ck.y0, ck.x1, ck.y1, hwB, hwB * 0.85, 0.068, 0.030, 0.032, bedA)
+                pushDetailSegQuad(ck.x1, ck.y1, ck.x2, ck.y2, hwB * 0.78, hwB * 0.66, 0.068, 0.030, 0.032, bedA)
+                pushDetailSegQuad(ck.x2, ck.y2, ck.x3, ck.y3, hwB * 0.53, hwB * 0.42, 0.068, 0.030, 0.032, bedA)
+                pushDetailSegQuad(ck.x3, ck.y3, ck.x4, ck.y4, hwB * 0.30, hwB * 0.16, 0.068, 0.030, 0.032, bedA)
                 if (not isLow) and ck.hasFork then
-                  vg.setLineWidth(ck.lw * 0.56)
-                  vg.beginPath(); vg.moveTo(ck.bx, ck.by); vg.lineTo(ck.fx1, ck.fy1); vg.stroke()
-                  vg.setLineWidth(ck.lw * 0.26)
-                  vg.beginPath(); vg.moveTo(ck.fx1, ck.fy1); vg.lineTo(ck.fx2, ck.fy2); vg.stroke()
+                  pushDetailSegQuad(ck.bx, ck.by, ck.fx1, ck.fy1, hwB * 0.56, hwB * 0.40, 0.068, 0.030, 0.032, bedA)
+                  pushDetailSegQuad(ck.fx1, ck.fy1, ck.fx2, ck.fy2, hwB * 0.28, hwB * 0.14, 0.068, 0.030, 0.032, bedA)
                 end
               end
             end
 
-            -- Pass 3: Recessed incandescent core restricted to first 2 segments of primary veins
-            if (not isLow) and heat > 0.42 then
-              local coreA = 0.54 * ((heat - 0.42) / 0.58) * baseFade
-              vg.setStrokeColor(1.0, 0.90, 0.58, coreA)
-              for c = 1, 9 do
+            -- Pass 2: Soft magma ember glow recessed inside irregular fractures
+            if heat > 0.02 then
+              local mr, mg, mb
+              if heat > 0.65 then
+                local t = (heat - 0.65) / 0.35
+                mr = 0.92 + (1.00 - 0.92) * t
+                mg = 0.25 + (0.58 - 0.25) * t
+                mb = 0.07 + (0.16 - 0.07) * t
+              elseif heat > 0.25 then
+                local t = (heat - 0.25) / 0.40
+                mr = 0.48 + (0.92 - 0.48) * t
+                mg = 0.08 + (0.25 - 0.08) * t
+                mb = 0.04 + (0.07 - 0.04) * t
+              else
+                mr, mg, mb = 0.48, 0.08, 0.04
+              end
+              local heatScale = (heat > 0.25) and 1.0 or (heat / 0.25)
+              for c = 1, crackLimit do
                 local ck = cracks[c]
                 if not s.recording or ck.uFrac <= reach then
-                  vg.setLineWidth(ck.lw * 0.34)
-                  vg.beginPath(); vg.moveTo(ck.x0, ck.y0); vg.lineTo(ck.x1, ck.y1); vg.stroke()
-                  vg.setLineWidth(ck.lw * 0.22)
-                  vg.beginPath(); vg.moveTo(ck.x1, ck.y1); vg.lineTo(ck.x2, ck.y2); vg.stroke()
+                  local cPulse = 0.78 + 0.22 * math_sin(tSim * 0.11 + ck.phase)
+                  local ma = 0.84 * heatScale * cPulse * baseFade * vgAlpha
+                  local hwG = ck.lw * 1.025
+                  pushDetailSegQuad(ck.x0, ck.y0, ck.x1, ck.y1, hwG, hwG, mr, mg, mb, ma * 0.34)
+                  pushDetailSegQuad(ck.x1, ck.y1, ck.x2, ck.y2, hwG, hwG * 0.85, mr, mg, mb, ma * 0.34)
+
+                  local hwM = ck.lw * 0.50
+                  pushDetailSegQuad(ck.x0, ck.y0, ck.x1, ck.y1, hwM, hwM * 0.86, mr, mg, mb, ma)
+                  pushDetailSegQuad(ck.x1, ck.y1, ck.x2, ck.y2, hwM * 0.76, hwM * 0.62, mr, mg, mb, ma)
+                  pushDetailSegQuad(ck.x2, ck.y2, ck.x3, ck.y3, hwM * 0.48, hwM * 0.34, mr, mg, mb, ma)
+                  pushDetailSegQuad(ck.x3, ck.y3, ck.x4, ck.y4, hwM * 0.24, hwM * 0.12, mr, mg, mb, ma)
+                  if (not isLow) and ck.hasFork then
+                    pushDetailSegQuad(ck.bx, ck.by, ck.fx1, ck.fy1, hwM * 0.56, hwM * 0.38, mr, mg, mb, ma)
+                    pushDetailSegQuad(ck.fx1, ck.fy1, ck.fx2, ck.fy2, hwM * 0.26, hwM * 0.12, mr, mg, mb, ma)
+                  end
+                end
+              end
+
+              -- Pass 3: Recessed incandescent core restricted to first 2 segments of primary veins
+              if (not isLow) and heat > 0.42 then
+                local coreA = 0.54 * ((heat - 0.42) / 0.58) * baseFade * vgAlpha
+                for c = 1, 9 do
+                  local ck = cracks[c]
+                  if not s.recording or ck.uFrac <= reach then
+                    pushDetailSegQuad(ck.x0, ck.y0, ck.x1, ck.y1, ck.lw * 0.18, ck.lw * 0.15, 1.0, 0.90, 0.58, coreA)
+                    pushDetailSegQuad(ck.x1, ck.y1, ck.x2, ck.y2, ck.lw * 0.12, ck.lw * 0.08, 1.0, 0.90, 0.58, coreA)
+                  end
                 end
               end
             end
-          end
 
-          -- Layer 5: Clustered asymmetric charred basalt shards (pre-computed unique shapes)
-          if not isLow then
-            local shards = s.shards
-            local shardStep = isHigh and 1 or 2
-            local showRim = heat > 0.15
-            local rimA = showRim and (0.38 * heat * baseFade) or 0
-            for k = 1, MAX_SCORCH_SHARDS, shardStep do
-              local sh = shards[k]
-              if not s.recording or sh.uFrac <= reach then
-                beamQuad[1][1], beamQuad[1][2] = sh.p1x, sh.p1y
-                beamQuad[2][1], beamQuad[2][2] = sh.p2x, sh.p2y
-                beamQuad[3][1], beamQuad[3][2] = sh.p3x, sh.p3y
-                beamQuad[4][1], beamQuad[4][2] = sh.p4x, sh.p4y
-                vg.setFillColor(0.085, 0.050, 0.052, 0.84 * baseFade)
-                vg.fillPolygon(beamQuad)
-                if showRim then
-                  vg.setStrokeColor(0.90, 0.30, 0.08, rimA)
-                  vg.setLineWidth(0.90)
-                  vg.beginPath()
-                  if sh.isTop then
-                    vg.moveTo(sh.p4x, sh.p4y)
-                    vg.lineTo(sh.p3x, sh.p3y)
-                  else
-                    vg.moveTo(sh.p1x, sh.p1y)
-                    vg.lineTo(sh.p2x, sh.p2y)
+            -- Layer 5: Clustered asymmetric charred basalt shards (pre-computed unique shapes)
+            if not isLow then
+              local shards = s.shards
+              local shardStep = isHigh and 1 or 2
+              local showRim = heat > 0.15
+              local rimA = showRim and (0.38 * heat * baseFade * vgAlpha) or 0
+              local shardA = 0.84 * baseFade * vgAlpha
+              for k = 1, MAX_SCORCH_SHARDS, shardStep do
+                local sh = shards[k]
+                if not s.recording or sh.uFrac <= reach then
+                  pushDetailQuad4(sh.p1x, sh.p1y, sh.p2x, sh.p2y, sh.p3x, sh.p3y, sh.p4x, sh.p4y, 0.085, 0.050, 0.052, shardA)
+                  if showRim then
+                    if sh.isTop then
+                      pushDetailSegQuad(sh.p4x, sh.p4y, sh.p3x, sh.p3y, 0.45, 0.45, 0.90, 0.30, 0.08, rimA)
+                    else
+                      pushDetailSegQuad(sh.p1x, sh.p1y, sh.p2x, sh.p2y, 0.45, 0.45, 0.90, 0.30, 0.08, rimA)
+                    end
                   end
-                  vg.stroke()
                 end
               end
+            end
+
+            if scorchDetailCount >= 3 then
+              detailMesh:setVertices(scorchDetailVerts, 1, scorchDetailCount)
+              detailMesh:setDrawRange(1, scorchDetailCount)
+              local prevShader = lg.getShader()
+              local prevBlend, prevAlphaBlend = lg.getBlendMode()
+              if prevShader then lg.setShader() end
+              lg.setBlendMode("alpha", "alphamultiply")
+              lg.setColor(1, 1, 1, 1)
+              lg.draw(detailMesh)
+              if prevShader then lg.setShader(prevShader) end
+              lg.setBlendMode(prevBlend, prevAlphaBlend)
             end
           end
         end

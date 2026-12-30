@@ -74,6 +74,11 @@ end
 M.utf8Upper = utf8Upper
 
 local poisonCanvas, fireCanvas, snowflakeCanvas
+local statusAtlasCanvas, statusIconBatch
+local statusQuads = {}
+local crownAtlasCanvas, crownBatch
+local crownQuads = {}
+local statusBatchActive = false
 local initialized = false
 
 local function renderPurpleSkullVector(cx, cy)
@@ -247,6 +252,67 @@ function M.init()
   fireCanvas = bakeIcon(renderFireVector)
   snowflakeCanvas = bakeIcon(renderSnowflakeVector)
 
+  -- Unified 72x24 status icon atlas + SpriteBatch (1 GPU draw call for all active mob icons)
+  statusAtlasCanvas = lg.newCanvas(72, 24, { msaa = 0, dpiscale = 1 })
+  statusAtlasCanvas:setFilter("linear", "linear")
+  lg.push("all")
+  lg.origin()
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas(statusAtlasCanvas)
+  lg.clear(0, 0, 0, 0)
+  lg.setBlendMode("alpha", "premultiplied")
+  lg.setColor(1, 1, 1, 1)
+  lg.draw(poisonCanvas, 0, 0)
+  lg.draw(fireCanvas, 24, 0)
+  lg.draw(snowflakeCanvas, 48, 0)
+  lg.pop()
+
+  statusQuads.poison = lg.newQuad(0, 0, 24, 24, 72, 24)
+  statusQuads.fire = lg.newQuad(24, 0, 24, 24, 72, 24)
+  statusQuads.freeze = lg.newQuad(48, 0, 24, 24, 72, 24)
+  statusIconBatch = lg.newSpriteBatch(statusAtlasCanvas, 256, "stream")
+
+  -- Unified 64x16 (2x HiDPI) elite crown atlas + SpriteBatch (1 GPU draw call for all elite crowns)
+  crownAtlasCanvas = lg.newCanvas(64, 16, { msaa = 0, dpiscale = 2 })
+  crownAtlasCanvas:setFilter("linear", "linear")
+  lg.push("all")
+  lg.origin()
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas(crownAtlasCanvas)
+  lg.clear(0, 0, 0, 0)
+  lg.setBlendMode("alpha", "alphamultiply")
+  local crownDefs = {
+    { key = "HASTE",   x = 8,  r = 234 / 255, g = 208 / 255, b = 125 / 255 },
+    { key = "TOXIC",   x = 24, r = 133 / 255, g = 201 / 255, b = 128 / 255 },
+    { key = "FROST",   x = 40, r = 149 / 255, g = 212 / 255, b = 232 / 255 },
+    { key = "DEFAULT", x = 56, r = 128 / 255, g = 200 / 255, b = 191 / 255 },
+  }
+  local ccy = 9
+  for _, cd in ipairs(crownDefs) do
+    local ccx = cd.x
+    lg.setColor(cd.r, cd.g, cd.b, 1)
+    lg.polygon("fill",
+      ccx - 6, ccy + 3, ccx - 7, ccy - 3, ccx - 2, ccy,
+      ccx,     ccy - 5, ccx + 2, ccy,     ccx + 7, ccy - 3, ccx + 6, ccy + 3)
+    lg.setColor(17 / 255, 21 / 255, 27 / 255, 1)
+    lg.setLineWidth(1.3)
+    lg.polygon("line",
+      ccx - 6, ccy + 3, ccx - 7, ccy - 3, ccx - 2, ccy,
+      ccx,     ccy - 5, ccx + 2, ccy,     ccx + 7, ccy - 3, ccx + 6, ccy + 3)
+  end
+  lg.setLineWidth(1)
+  lg.pop()
+
+  crownQuads.HASTE   = lg.newQuad(0,  0, 16, 16, 64, 16)
+  crownQuads.TOXIC   = lg.newQuad(16, 0, 16, 16, 64, 16)
+  crownQuads.FROST   = lg.newQuad(32, 0, 16, 16, 64, 16)
+  crownQuads.DEFAULT = lg.newQuad(48, 0, 16, 16, 64, 16)
+  crownBatch = lg.newSpriteBatch(crownAtlasCanvas, 128, "stream")
+
+  statusBatchActive = false
+
   lg.setCanvas(prevCanvas)
   lg.setColor(1, 1, 1, 1)
   initialized = true
@@ -255,6 +321,41 @@ end
 function M.getStatusIconCanvases()
   if not initialized then M.init() end
   return poisonCanvas, fireCanvas, snowflakeCanvas
+end
+
+function M.getStatusAtlasAndBatch()
+  if not initialized then M.init() end
+  return statusAtlasCanvas, statusIconBatch, statusQuads
+end
+
+function M.beginStatusBatch()
+  if not initialized then M.init() end
+  statusIconBatch:clear()
+  if crownBatch then crownBatch:clear() end
+  statusBatchActive = true
+end
+
+function M.flushStatusBatch()
+  if not initialized then return end
+  statusBatchActive = false
+  local lg = love.graphics
+  local hasCrowns = crownBatch and crownBatch:getCount() > 0
+  local hasIcons = statusIconBatch and statusIconBatch:getCount() > 0
+  if hasCrowns or hasIcons then
+    local prevBlend, prevAlpha = lg.getBlendMode()
+    lg.setShader()
+    lg.setBlendMode("alpha", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    if hasCrowns then
+      lg.draw(crownBatch)
+      crownBatch:clear()
+    end
+    if hasIcons then
+      lg.draw(statusIconBatch)
+      statusIconBatch:clear()
+    end
+    lg.setBlendMode(prevBlend, prevAlpha)
+  end
 end
 
 -- Exact 1:1 port of src/render/minibosses/threatGlyph.js
@@ -987,40 +1088,46 @@ function M.drawEnemyStatusOverlays(e, frameCount, mobAlpha)
     lg.setLineWidth(1)
   end
 
-  -- Elite Crown colored by eliteMod
+  -- Elite Crown colored by eliteMod (batched in crownBatch when active)
   if e.isElite then
     local mod = e.eliteMod
-    local cr, cg, cb
-    if mod == "HASTE" then
-      cr, cg, cb = 234 / 255, 208 / 255, 125 / 255 -- #ead07d
-    elseif mod == "TOXIC" then
-      cr, cg, cb = 133 / 255, 201 / 255, 128 / 255 -- #85c980
-    elseif mod == "FROST" then
-      cr, cg, cb = 149 / 255, 212 / 255, 232 / 255 -- #95d4e8
-    else
-      cr, cg, cb = 128 / 255, 200 / 255, 191 / 255 -- #80c8bf
-    end
     local cy = ey - er * 1.35 - (isStunned and 17 or 7)
-    lg.setColor(cr, cg, cb, aMul)
-    lg.polygon("fill",
-      ex - 6, cy + 3,
-      ex - 7, cy - 3,
-      ex - 2, cy,
-      ex,     cy - 5,
-      ex + 2, cy,
-      ex + 7, cy - 3,
-      ex + 6, cy + 3)
-    lg.setColor(17 / 255, 21 / 255, 27 / 255, aMul) -- #11151b
-    lg.setLineWidth(1.3)
-    lg.polygon("line",
-      ex - 6, cy + 3,
-      ex - 7, cy - 3,
-      ex - 2, cy,
-      ex,     cy - 5,
-      ex + 2, cy,
-      ex + 7, cy - 3,
-      ex + 6, cy + 3)
-    lg.setLineWidth(1)
+    if statusBatchActive and crownBatch and crownBatch:getCount() < 128 then
+      local q = crownQuads[mod] or crownQuads.DEFAULT
+      crownBatch:setColor(aMul, aMul, aMul, aMul)
+      crownBatch:add(q, math.floor(ex - 8 + 0.5), math.floor(cy - 9 + 0.5))
+    else
+      local cr, cg, cb
+      if mod == "HASTE" then
+        cr, cg, cb = 234 / 255, 208 / 255, 125 / 255 -- #ead07d
+      elseif mod == "TOXIC" then
+        cr, cg, cb = 133 / 255, 201 / 255, 128 / 255 -- #85c980
+      elseif mod == "FROST" then
+        cr, cg, cb = 149 / 255, 212 / 255, 232 / 255 -- #95d4e8
+      else
+        cr, cg, cb = 128 / 255, 200 / 255, 191 / 255 -- #80c8bf
+      end
+      lg.setColor(cr, cg, cb, aMul)
+      lg.polygon("fill",
+        ex - 6, cy + 3,
+        ex - 7, cy - 3,
+        ex - 2, cy,
+        ex,     cy - 5,
+        ex + 2, cy,
+        ex + 7, cy - 3,
+        ex + 6, cy + 3)
+      lg.setColor(17 / 255, 21 / 255, 27 / 255, aMul) -- #11151b
+      lg.setLineWidth(1.3)
+      lg.polygon("line",
+        ex - 6, cy + 3,
+        ex - 7, cy - 3,
+        ex - 2, cy,
+        ex,     cy - 5,
+        ex + 2, cy,
+        ex + 7, cy - 3,
+        ex + 6, cy + 3)
+      lg.setLineWidth(1)
+    end
   end
 
   -- Vertical loading attack alert bar above head (un-mirrored)
@@ -1067,14 +1174,27 @@ function M.drawEnemyStatusOverlays(e, frameCount, mobAlpha)
     local gap = 17
     local totalW = (nIcons - 1) * gap
     local startX = ex - totalW * 0.5
-    lg.setColor(1, 1, 1, aMul)
-    for i = 1, nIcons do
-      local iconX = startX + (i - 1) * gap
-      local bob = sin(fc * 0.12 + (i - 1) * 1.5) * 1.5
-      local kind = activeIcons[i]
-      local canvas = (kind == "poison") and poisonCanvas or ((kind == "fire") and fireCanvas or snowflakeCanvas)
-      if canvas then
-        lg.draw(canvas, math.floor(iconX - 12 + 0.5), math.floor(iconY + bob - 12 + 0.5))
+    if statusBatchActive and statusIconBatch then
+      for i = 1, nIcons do
+        local iconX = startX + (i - 1) * gap
+        local bob = sin(fc * 0.12 + (i - 1) * 1.5) * 1.5
+        local kind = activeIcons[i]
+        local quad = statusQuads[kind]
+        if quad and statusIconBatch:getCount() < 256 then
+          statusIconBatch:setColor(aMul, aMul, aMul, aMul)
+          statusIconBatch:add(quad, math.floor(iconX - 12 + 0.5), math.floor(iconY + bob - 12 + 0.5))
+        end
+      end
+    else
+      lg.setColor(1, 1, 1, aMul)
+      for i = 1, nIcons do
+        local iconX = startX + (i - 1) * gap
+        local bob = sin(fc * 0.12 + (i - 1) * 1.5) * 1.5
+        local kind = activeIcons[i]
+        local canvas = (kind == "poison") and poisonCanvas or ((kind == "fire") and fireCanvas or snowflakeCanvas)
+        if canvas then
+          lg.draw(canvas, math.floor(iconX - 12 + 0.5), math.floor(iconY + bob - 12 + 0.5))
+        end
       end
     end
   end

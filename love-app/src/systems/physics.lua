@@ -298,7 +298,11 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
           e.cactusHitCd = max(0, e.cactusHitCd - dt60)
         end
         local dxP, dyP = e.x - player.x, e.y - player.y
-        if dxP * dxP + dyP * dyP <= 950 * 950 then
+        local dSqP = dxP * dxP + dyP * dyP
+        local nearResolveSq = hasHazards and (720 * 720) or (560 * 560)
+        local shouldResolve = (dSqP <= nearResolveSq)
+          or ((not hasHazards) and dSqP <= 860 * 860 and (((world.frameCount or 0) + (e.id or i)) % 2 == 0))
+        if shouldResolve then
           local er = e.radius or 14
           local ex, ey, eHit = arenaObstacles.resolveCircle(theme, e.x, e.y, er)
           if eHit then e.x, e.y = ex, ey end
@@ -318,7 +322,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
               if rlen > 1e-4 then rx, ry = rx / rlen, ry / rlen end
               combat.applyEnemyDamage(world, player, e, mobDmg, 3.8, rx, ry, false, audioMod, "CACTUS", onDeathFn)
               combat.addHitParticles(world, haz.foot.x + hnx * haz.foot.r, haz.foot.y + hny * haz.foot.r, "#f0e4c0", 3)
-              if audioMod and audioMod.play and love and love.timer and dxP * dxP + dyP * dyP <= 560 * 560 then
+              if audioMod and audioMod.play and love and love.timer and dSqP <= 560 * 560 then
                 local now = love.timer.getTime()
                 if (now - lastMobCactusSfxTime) >= 0.09 then
                   lastMobCactusSfxTime = now

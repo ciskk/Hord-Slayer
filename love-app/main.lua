@@ -6976,6 +6976,74 @@ local function runUnitAssertions()
     local aPr0 = vg.getAlpha()
     hazardsRenderer.drawProjectiles(prW, 45, wmP, { x = -160, y = -120, camViewW = 320, camViewH = 240 })
     assert(math.abs(vg.getAlpha() - 1.0) < 0.001, "drawProjectiles should reset vg state cleanly (got alpha=" .. tostring(vg.getAlpha()) .. ", prev=" .. tostring(aPr0) .. ")")
+
+    -- Round 2 assertions: batched status atlas, particle batch + cached damageText widths, zero-tri staff fireball, steering throttle
+    local sAtlas, sBatch, sQuads = enemyDecorators.getStatusAtlasAndBatch()
+    assert(sAtlas and sAtlas:getWidth() == 72 and sAtlas:getHeight() == 24 and sBatch and sQuads.poison and sQuads.fire and sQuads.freeze,
+      "enemyDecorators must expose 72x24 status atlas + SpriteBatch + quads")
+    enemyDecorators.beginStatusBatch()
+    enemyDecorators.drawEnemyStatusOverlays({ x = 0, y = 0, radius = 14, fireBurnTimer = 60, acidBurnTimer = 60, freezeTimer = 60 }, 10, 1.0)
+    assert(sBatch:getCount() == 3, "Expected 3 batched status icons in statusIconBatch")
+    enemyDecorators.flushStatusBatch()
+    assert(sBatch:getCount() == 0 and love.graphics.getShader() == nil, "flushStatusBatch must clear batch and leave shader nil")
+
+    local fxW = {
+      particles = {
+        { x = 0, y = 0, color = "#ff6b6b" },
+        { x = 20, y = 10, shape = "cross", color = "#2ecc71", life = 10, maxLife = 20, size = 4 },
+        { x = -20, y = 10, shape = "diamond", color = "#f1c40f", life = 10, maxLife = 18, size = 3 },
+        { x = 2000, y = 2000, color = "#ff6b6b" },
+      },
+      damageTexts = {
+        { x = 0, y = 0, text = "125", life = 20, maxLife = 30, isCrit = false, color = "#ffffff" },
+        { x = 15, y = -10, text = "390!", life = 25, maxLife = 38, isCrit = true, color = "#f1c40f" },
+      },
+    }
+    pickupsRenderer.drawOverlayFX(fxW, fonts.outfit11, { x = -160, y = -120, camViewW = 320, camViewH = 240 })
+    assert(fxW.damageTexts[1]._hw ~= nil and fxW.damageTexts[2]._hw ~= nil, "drawOverlayFX must cache _hw on damageTexts")
+
+    local staffRen = require("src.render.projectiles.staffRenderer")
+    local origTri = love.math.triangulate
+    local triCnt = 0
+    love.math.triangulate = function(...) triCnt = triCnt + 1; return origTri(...) end
+    local okSt, errSt = pcall(function()
+      vg.reset()
+      local trail = { { x = -12, y = 0 }, { x = -24, y = 2 }, { x = -36, y = -2 }, { x = -48, y = 0 } }
+      staffRen.drawStaffBullet({ x = 0, y = 0, angle = 0, radius = 9, isEvolved = false, trail = trail }, 20)
+      staffRen.drawStaffBullet({ x = 0, y = 24, angle = 0, radius = 10, isEvolved = true, trail = trail }, 22)
+    end)
+    love.math.triangulate = origTri
+    assert(okSt, "staffRenderer.drawStaffBullet failed: " .. tostring(errSt))
+    assert(triCnt == 0, "staffRenderer.drawStaffBullet must not call triangulate (got " .. tostring(triCnt) .. ")")
+
+    local cfMod = require("src.systems.crowdFlanking")
+    local testMob = { id = 7, x = 0, y = 0, radius = 14, baseType = "ZOMBIE", flankBias = 1 }
+    local a1 = cfMod.applyObstacleAvoidance(testMob, 0, prW, 1.0)
+    assert(a1 == a1 and (testMob.obsSteerCheckCd or 0) > 0, "applyObstacleAvoidance must initialize obsSteerCheckCd > 0")
+    local a2 = cfMod.applyObstacleAvoidance(testMob, 0, prW, 1.0)
+    assert(a2 == a2, "applyObstacleAvoidance throttled tick must return finite angle")
+
+    -- Round 3 assertions: hero sprite cache reuse + invalidation, zero-tri MAGE ULT button
+    local mockH = { x = 40, y = 60, facing = 1, radius = 14, isMoving = false, walkCycle = 0, evolvedStaff = true }
+    playerRenderer.invalidateHeroCache()
+    local hc1, ax1, ay1 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
+    local hc2, ax2, ay2 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
+    assert(hc1 ~= nil and hc1 == hc2 and ax1 == ax2 and ay1 == ay2, "getOrBakeHeroCanvas must cache & reuse canvas on same tick")
+    vg.reset(); vg.setAlpha(0.75)
+    playerRenderer.drawPlayerCharacter(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
+    assert(math.abs(vg.getAlpha() - 0.75) < 1e-4, "drawPlayerCharacter cached blit must preserve vg alpha")
+
+    local ultBtnMod = require("src.render.ultButtonRenderer")
+    local triUlt = 0
+    local origTri2 = love.math.triangulate
+    love.math.triangulate = function(...) triUlt = triUlt + 1; return origTri2(...) end
+    local okUlt, errUlt = pcall(function()
+      ultBtnMod.draw(120, 120, 36, { characterKey = "MAGE", skillCd = 120, skillMaxCd = 450 }, "desktop", 1.5, 0, 0)
+    end)
+    love.math.triangulate = origTri2
+    assert(okUlt, "ultButtonRenderer MAGE draw failed: " .. tostring(errUlt))
+    assert(triUlt == 0, "ultButtonRenderer MAGE liquid core must not call triangulate (got " .. tostring(triUlt) .. ")")
+
     love.graphics.setCanvas()
     prCanvas:release()
   end)
@@ -8888,7 +8956,7 @@ local function drawWorldScene()
     if devTools.state.showObstacleHitboxes then
       require("src.render.environment.structureRenderer").drawDebugHitboxes(world.arenaTheme, cam)
     end
-    pickupsRenderer.drawOverlayFX(world, fonts.outfit11)
+    pickupsRenderer.drawOverlayFX(world, fonts.outfit11, cam)
   end
 
   cam.popWorldTransform()
@@ -12544,6 +12612,7 @@ end
 function love.lowmemory()
   naturalTerrain.clearCache()
   environment.clearStructureCache()
+  playerRenderer.onLowMemory()
   postfx.onLowMemory()
   worldPipeline.onLowMemory()
   collectgarbage("collect")

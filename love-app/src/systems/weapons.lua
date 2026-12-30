@@ -103,21 +103,17 @@ local function findNearestEnemyInRange(world, px, py, maxRange, cam, preferLOS)
         local dSq = dx * dx + dy * dy
         if dSq <= rangeSq then
           if e.isBossSubTarget and not e.isBossBodyNode then
-            if useLOS and arenaObstacles.hasLineOfSight(theme, px, py, e.x, e.y) then
-              if not bestLosSub or dSq < bestLosSubDistSq then
-                bestLosSubDistSq = dSq
-                bestLosSub = e
-              end
+            if useLOS and (not bestLosSub or dSq < bestLosSubDistSq) and arenaObstacles.hasLineOfSight(theme, px, py, e.x, e.y) then
+              bestLosSubDistSq = dSq
+              bestLosSub = e
             elseif not bestSubTarget or dSq < bestSubDistSq then
               bestSubDistSq = dSq
               bestSubTarget = e
             end
           else
-            if useLOS and arenaObstacles.hasLineOfSight(theme, px, py, e.x, e.y) then
-              if not bestLosEnemy or dSq < bestLosDistSq then
-                bestLosDistSq = dSq
-                bestLosEnemy = e
-              end
+            if useLOS and (not bestLosEnemy or dSq < bestLosDistSq) and arenaObstacles.hasLineOfSight(theme, px, py, e.x, e.y) then
+              bestLosDistSq = dSq
+              bestLosEnemy = e
             elseif not bestEnemy or dSq < bestDistSq then
               bestDistSq = dSq
               bestEnemy = e
