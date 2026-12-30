@@ -216,6 +216,7 @@ local function startNewMatch(heroKey, opts)
     playerMod.player.axeAngle = (playerMod.player.facing >= 0) and 0 or math.pi
   end
   world.worldProps = {}
+  world.boss2RelicRemains = nil
   world.boss5PostDeathStorm = nil
   environment.clearBloodSplats()
   groundCracks.clearGroundCraters()
@@ -2475,7 +2476,7 @@ local function runUnitAssertions()
     local mainSrc = love.filesystem.read("main.lua")
     local fnStart = mainSrc and mainSrc:find("local function drawWorldScene%(%)%s+cam%.applyWorldTransform%(%)", 1)
     assert(fnStart ~= nil, "drawWorldScene found in main.lua")
-    local fnSub = mainSrc:sub(fnStart, fnStart + 4000)
+    local fnSub = mainSrc:sub(fnStart, fnStart + 6000)
     local eqPos = fnSub:find("playerRenderer.drawPlayerEquipment", 1, true)
     local hordePos = fnSub:find("hordeRenderer.draw", 1, true)
     assert(eqPos and hordePos and eqPos < hordePos, "drawPlayerEquipment renders strictly before hordeRenderer.draw")
@@ -2651,7 +2652,7 @@ local function runUnitAssertions()
     local mainSrc = love.filesystem.read("main.lua")
     local fnStart = mainSrc and mainSrc:find("local function drawWorldScene%(%)%s+cam%.applyWorldTransform%(%)", 1)
     assert(fnStart ~= nil, "drawWorldScene found in main.lua")
-    local fnSub = mainSrc:sub(fnStart, fnStart + 4000)
+    local fnSub = mainSrc:sub(fnStart, fnStart + 6000)
     local hazPos = fnSub:find("hazardsRenderer.drawGroundHazards", 1, true)
     local igPos = fnSub:find("groundCracks.drawIgnisStepGround", 1, true)
     local kaPos = fnSub:find("kaelUlt.drawKaelPhaseGround", 1, true)
@@ -3053,7 +3054,7 @@ local function runUnitAssertions()
     local mainSrc = love.filesystem.read("main.lua")
     local fnStart = mainSrc and mainSrc:find("local function drawWorldScene%(%)%s+cam%.applyWorldTransform%(%)", 1)
     assert(fnStart ~= nil, "drawWorldScene found")
-    local fnSub = mainSrc:sub(fnStart, fnStart + 4000)
+    local fnSub = mainSrc:sub(fnStart, fnStart + 6000)
     local pdcPos = fnSub:find("pickupsRenderer.drawPropsDropsChests", 1, true)
     local hazPos = fnSub:find("hazardsRenderer.drawGroundHazards", 1, true)
     local gemPos = fnSub:find("pickupsRenderer.drawGems", 1, true)
@@ -7146,6 +7147,9 @@ local function stepWorldSimulation(dt60, qaAutoPick)
       world.boss5PostDeathStorm = nil
     end
   end
+  if world.boss2RelicRemains and (world.boss2RelicRemains.mistTimer or 0) > 0 then
+    world.boss2RelicRemains.mistTimer = math_max(0, world.boss2RelicRemains.mistTimer - dt60)
+  end
 
   local prevWave = world.waveLevel or 1
   waves.update(world, worldMod, spawner, p, dt60, audioMod, cam)
@@ -8703,6 +8707,9 @@ local function drawWorldScene()
     bloodAltarRenderer.draw(world, p, tFrame, fonts)
     if world.boss5PostDeathStorm and world.boss5PostDeathStorm.x then
       require("src.render.bosses.apophisDeath").drawPostDeathAshCleft(world.boss5PostDeathStorm, tFrame)
+    end
+    if world.boss2RelicRemains and world.boss2RelicRemains.x then
+      require("src.render.bosses.abyssalMonolithDeath").drawRelicRemains(world.boss2RelicRemains, tFrame)
     end
     pickupsRenderer.drawPropsDropsChests(world, tFrame, cam)
     hazardsRenderer.drawGroundHazards(world, tFrame, cam)

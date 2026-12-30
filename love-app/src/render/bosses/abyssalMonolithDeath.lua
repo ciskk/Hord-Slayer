@@ -1058,6 +1058,51 @@ function M.draw(e, fc, world)
   vg.pop()
 end
 
+-- Pre-allocated proxy boss table for persistent post-death Relíquia Adormecida (zero GC)
+local RELIC_BOSS = {
+  x = 0, y = 0, facing = 1, actionState = "DEAD",
+  deathMaxTimer = 360, deathTimer = 0, deathProgress = 1.0,
+  deathStartPhase = 1, deathSeed = 2026, deathLitocistos = nil,
+}
+
+-- Renders the persistent buried reliquary, planted wings, broken mask/shards & fallen hands
+-- below characters and the boss chest until chest pickup transitions MONOLITH -> HIGHLANDS.
+function M.drawRelicRemains(rem, fc)
+  if not rem or not rem.x or not rem.y or not BODY_PARTS then return end
+  local fCount = fc or 0
+  local isLow = graphicsQuality.isLowQuality()
+
+  RELIC_BOSS.x = rem.x
+  RELIC_BOSS.y = rem.y
+  RELIC_BOSS.facing = rem.facing or 1
+  RELIC_BOSS.deathStartPhase = rem.deathStartPhase or 1
+  RELIC_BOSS.deathSeed = rem.deathSeed or 2026
+  RELIC_BOSS.deathLitocistos = rem.deathLitocistos
+
+  vg.push()
+  vg.translate(rem.x, rem.y)
+  vg.setLineCap("butt")
+  vg.setLineJoin("miter")
+  M.draw(RELIC_BOSS, fCount, nil)
+
+  -- Gentle HIGHLANDS slate-mist veil decaying after burial (180f -> 0)
+  local mistFade = clamp01((rem.mistTimer or 0) / max(1, rem.mistMaxTimer or 180))
+  if mistFade > 0.01 then
+    local veilA = mistFade * (isLow and 0.16 or 0.30)
+    vg.push()
+    vg.translate(0, 56)
+    vg.scale(1.0, 0.36)
+    vg.mulAlpha(veilA)
+    vg.setFillGradient(setRad(G_COOL_STEAM, 0, 0, 14, 0, 0, 235))
+    vg.fillCircle(0, 0, 235, isLow and 16 or 24)
+    vg.setFillGradient(nil)
+    vg.pop()
+  end
+
+  vg.pop()
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
 -- Skip hint pill (mirrors apophisDeath.lua verbatim, tuned for bossId=2 / 360f / min=75f)
 function M.clearSkipHint()
   SKIP_HIT_RECT.active = false

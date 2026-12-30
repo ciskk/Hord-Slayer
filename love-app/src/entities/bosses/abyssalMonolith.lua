@@ -1824,6 +1824,21 @@ local function syncIntroEndPoseToChase(e, fc)
   e.rigLastImpactTimer = 0
 end
 
+local function recordRelicRemains(world, e, mistFrames)
+  if not world or not e then return end
+  local mFrames = mistFrames or 180
+  world.boss2RelicRemains = {
+    x = e.x or 0,
+    y = e.y or 0,
+    facing = e.facing or 1,
+    deathStartPhase = e.deathStartPhase or 1,
+    deathSeed = e.deathSeed or 2026,
+    deathLitocistos = e.deathLitocistos,
+    mistTimer = mFrames,
+    mistMaxTimer = mFrames,
+  }
+end
+
 local function cleanupDeathHazards(world, e, combat)
   local el = package.loaded["src.systems.enemyLifecycle"]
   if el and el.cleanupBoss2Entities then
@@ -1926,6 +1941,7 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
       e.defeatProgress = 1.0
       e.actionState = "DEAD"
       e.dead = true
+      recordRelicRemains(world, e, 120)
       cleanupDeathHazards(world, e, combat)
     end
     return
@@ -2075,6 +2091,7 @@ function M.updateDeathCollapse(world, player, e, dt60, combat, bossHazards, audi
     e.defeatProgress = 1.0
     e.actionState = "DEAD"
     e.dead = true
+    recordRelicRemains(world, e, 180)
   end
 end
 
@@ -3790,8 +3807,16 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   waves.update(dw, worldMod, spawner, dp, 1.0, nil, cam)
   assert(dw.bossMode == false and dw.waitingForBossChest == true and #dw.chests >= 1,
     "waves.update must spawn Boss chest after Boss 2 DEATH_COLLAPSE")
+  assert(dw.boss2RelicRemains ~= nil and dw.boss2RelicRemains.x == db.x and dw.boss2RelicRemains.y == db.y,
+    "Boss 2 DEATH_COLLAPSE must leave persistent boss2RelicRemains")
+  assert(abs((dw.chests[1].y or 0) - (db.y + 150)) < 2,
+    "Boss 2 chest must spawn offset below buried relic (+150y)")
   assert(dw.activeBark ~= nil and dw.activeBark.eventType == "DEFEAT",
     "Boss 2 DEFEAT bark must fire after DEATH_COLLAPSE finishes")
+  dw.bossesDefeated = 3
+  waves.onBossChestCollected(dw, worldMod)
+  assert(dw.boss2RelicRemains == nil and dw.arenaTheme == "HIGHLANDS",
+    "Collecting Boss 2 chest must clear relic remains and transition to HIGHLANDS")
 
   -- Skip flow check (fresh instance)
   local sw = worldMod.new({ arenaTheme = "MONOLITH", sandboxMode = true })
@@ -3807,8 +3832,8 @@ function M.runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment
   assert(M.canSkipDeath(sb) == true and M.skipDeathCollapse(sw, dp, sb, mockAudio, cam) == true,
     "Boss 2 skipDeathCollapse must succeed after DEATH_SKIP_MIN_FRAMES")
   for _ = 1, 20 do enemyLifecycle.updateAll(sw, worldMod, dp, 1.0, combat, mockAudio, cam) end
-  assert(sb.dead == true and sb.actionState == "DEAD" and sw.bossesDefeatedThisRun[2] == true,
-    "Boss 2 skipDeathCollapse must finish within 20f")
+  assert(sb.dead == true and sb.actionState == "DEAD" and sw.bossesDefeatedThisRun[2] == true and sw.boss2RelicRemains ~= nil,
+    "Boss 2 skipDeathCollapse must finish within 20f and record relic remains")
 
   -- Camera framing check (Desktop + Mobile, restore cam state)
   local snap = {

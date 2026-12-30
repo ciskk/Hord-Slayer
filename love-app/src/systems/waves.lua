@@ -343,7 +343,8 @@ function M.onBossDefeated(world, worldMod, spawner, boss, audioMod)
   if not M.isFinalBossEntry(boss or bossId) then
     world.isWavePaused = true
     world.waitingForBossChest = true
-    pickups.spawnChest(world, bx, by, true, "BOSS")
+    local chestY = (bossId == 2) and (by + 150) or by
+    pickups.spawnChest(world, bx, chestY, true, "BOSS")
   end
 end
 
@@ -353,6 +354,7 @@ function M.onBossChestCollected(world, worldMod)
   world.totalBossFightDuration = (world.totalBossFightDuration or 0) + waitDur
   world.waitingForBossChest = false
   world.isWavePaused = false
+  world.boss2RelicRemains = nil
   world.postScreenSlowMoTimer = 18
   local regionIdx = ((world.bossesDefeated or 1) % #M.HORDE_REGIONS) + 1
   world.arenaTheme = M.HORDE_REGIONS[regionIdx]

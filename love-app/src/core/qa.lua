@@ -94,6 +94,7 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss2_death_act3",
   "v1_boss2_death_act3_pulse",
   "v1_boss2_death_act4",
+  "v1_boss2_death_relic",
   "v1_boss1_intro_seal",
   "v1_boss1_intro_transition",
   "v1_boss1_intro_emerge",
@@ -1791,6 +1792,40 @@ function qa.setupParityScene(scene, deps)
     world.waveAnnouncement = nil
     world.grid:rebuild(world.enemies)
     p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_boss2_death_relic" then
+    local pickupsMod = require("src.systems.pickups")
+    deps.startNewMatch("KNIGHT", { theme = "MONOLITH", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x = -195; p.y = 32; p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999
+    world.bossMode = false
+    world.currentBoss = nil
+    world.isWavePaused = true
+    world.waitingForBossChest = true
+    world.bossesDefeated = 3
+    world.boss2RelicRemains = {
+      x = 0, y = -16, facing = -1,
+      deathStartPhase = 3, deathSeed = 2026,
+      deathLitocistos = {
+        { relX = 0, relY = -114 },
+        { relX = -102, relY = 48 },
+        { relX = 104, relY = 44 },
+      },
+      mistTimer = 110, mistMaxTimer = 180,
+    }
+    pickupsMod.spawnChest(world, 0, -16 + 150, true, "BOSS")
+    barks.trigger(world, 2, "DEFEAT", nil, cam)
+    if world.activeBark then world.activeBark.timer = 180; world.activeBark.maxTimer = 240 end
+    cam.cinematic.isCinematic = false
+    cam.cinematic.returningToPlayer = false
+    cam.cinematic.letterboxProgress = 0
+    local isPortrait = cam.viewH > cam.viewW
+    cam.setZoom(cam.baseZoom * (isPortrait and 0.80 or 0.92))
+    cam.followTarget(-20, 46)
+    world.waveAnnouncement = nil
+    world.lastAnnouncedWaveIndex = world.waveLevel or 1
     return true
 
   elseif BOSS2_DEATH_SCENES[scene] then
@@ -3713,6 +3748,18 @@ function qa.stepParityScript(scene, frame, deps)
         b.isVulnerable = false
         b.titleTimer = 0
       end
+    end
+  elseif scene == "v1_boss2_death_relic" then
+    input.x = 0; input.y = 0
+    if p then
+      p.x = -195; p.y = 32; p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999; p.hp = p.maxHp
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world and world.boss2RelicRemains then
+      world.boss2RelicRemains.mistTimer = 110
+    end
+    if world and world.activeBark then
+      world.activeBark.timer = 180; world.activeBark.maxTimer = 240
     end
   elseif BOSS2_DEATH_SCENES[scene] then
     local cfg = BOSS2_DEATH_SCENES[scene]
