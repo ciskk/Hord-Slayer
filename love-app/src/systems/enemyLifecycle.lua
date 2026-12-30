@@ -57,6 +57,17 @@ local function cleanupBoss2Entities(world, e, combatMod)
   e.orbitals = {}
   e.pillars = {}
   e.pendingPillars = {}
+  if e.pillarRemains then
+    for j = 1, #e.pillarRemains do
+      local rem = e.pillarRemains[j]
+      if rem then
+        rem.active = false
+        rem.life = 0
+        rem.stamp = 0
+      end
+    end
+  end
+  e._pillarRemainStamp = 0
   e.thermalVents = {}
   e.delayedActions = {}
   e.charge = nil

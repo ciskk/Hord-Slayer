@@ -4,6 +4,7 @@
 local vg = require("src.render.vg")
 local mats = require("src.render.bosses.abyssalMonolithMaterials")
 local hands = require("src.render.bosses.abyssalMonolithHands")
+local propsRenderer = require("src.render.bosses.abyssalMonolithPropsRenderer")
 
 local M = {}
 
@@ -208,27 +209,15 @@ function M.drawMeltTrail(e, fc)
 end
 
 function M.drawThermalVents(e, fc)
-  local vents = e.thermalVents
-  if not vents or #vents == 0 then return end
+  if not e or not e.thermalVents or #e.thermalVents == 0 then return end
   local ex, ey = e.x or 0, e.y or 0
-  for i = 1, #vents do
-    local vent = vents[i]
-    if vent and vent.active then
-      local relX, relY = (vent.x or ex) - ex, (vent.y or ey) - ey
-      local pulse = sin(fc * 0.08 + (vent.pulsePhase or 0)) * 3
-      local curR = max(4, (vent.radius or 32) + pulse)
-      vg.setFillGradient(setRad(SHARED.thermalVent, relX, relY, 4, relX, relY, curR))
-      vg.fillCircle(relX, relY, curR, 28)
-      vg.setFillGradient(nil)
-      vg.setStrokeColor(241 / 255, 196 / 255, 15 / 255, max(0.15, min(1, 0.50 + pulse * 0.08)))
-      vg.setLineWidth(2.0); vg.setLineDash(DASH_VENT)
-      vg.strokeCircle(relX, relY, curR * 0.85, 28); vg.setLineDash(nil)
-      vg.setFillColor("#15111c"); vg.setStrokeColor("#0c0912"); vg.setLineWidth(2.6)
-      vg.beginPath(); vg.moveTo(relX, relY - 12); vg.lineTo(relX + 7, relY - 2); vg.lineTo(relX, relY + 10); vg.lineTo(relX - 7, relY - 2); vg.closePath()
-      vg.fill(); vg.stroke()
-      vg.setStrokeColor("#cfb067"); vg.setLineWidth(1.4); vg.stroke()
-      vg.setFillColor("#fff4b8"); vg.fillCircle(relX, relY - 2, 3, 12)
-    end
+  if ex ~= 0 or ey ~= 0 then
+    vg.push()
+    vg.translate(-ex, -ey)
+    propsRenderer.drawThermalVents(e, fc, 1.0)
+    vg.pop()
+  else
+    propsRenderer.drawThermalVents(e, fc, 1.0)
   end
 end
 
@@ -874,130 +863,18 @@ function M.drawLitocistos(e, bob, fc, isEnraged, isP3)
 end
 
 -- ============================================================================
--- 3. Destructible Basalt Pillars & Pending Telegraphs (World-Space)
+-- 3. Destructible Basalt Pillars & Pending Telegraphs (Retrocompat Wrapper)
 -- ============================================================================
 function M.drawBasaltPillars(e, fc, isEnraged, isP3)
+  if not e then return end
   local ex, ey = e.x or 0, e.y or 0
-  local pal, gr = selectPalette(false, isEnraged, isP3)
-
-  -- Pending pillar warning telegraphs during WINDUP_PILLARS
-  if e.actionState == "WINDUP_PILLARS" and e.pendingPillars then
-    local maxT = max(1, e.maxActionTimer or 42)
-    local prog = clamp01(1 - ((e.actionTimer or 0) / maxT))
-    for i = 1, #e.pendingPillars do
-      local pt = e.pendingPillars[i]
-      local px, py = (pt.x or ex) - ex, (pt.y or ey) - ey
-      vg.setFillColor(20 / 255, 10 / 255, 8 / 255, 0.40)
-      vg.fillCircle(px, py, 32, 24)
-      vg.setFillColor(230 / 255, 108 / 255, 28 / 255, 0.16 + prog * 0.28)
-      vg.fillCircle(px, py, max(4, 30 * prog), 24)
-      vg.setStrokeColor(prog > 0.78 and "#fff6cc" or "#f39c12"); vg.setLineWidth(2.2)
-      vg.setLineDash(DASH_PILLAR_RES); vg.strokeCircle(px, py, 32, 24); vg.setLineDash(nil)
-      -- Emerging obsidian-gold tip
-      local h = 16 * prog
-      vg.setFillColor(pal.obsMid)
-      vg.beginPath(); vg.moveTo(px - 10, py + 4); vg.lineTo(px, py - h); vg.lineTo(px, py + 4); vg.closePath(); vg.fill()
-      vg.setFillColor(pal.obsDark)
-      vg.beginPath(); vg.moveTo(px, py - h); vg.lineTo(px + 10, py + 4); vg.lineTo(px, py + 4); vg.closePath(); vg.fill()
-      vg.beginPath(); vg.moveTo(px - 10, py + 4); vg.lineTo(px, py - h); vg.lineTo(px + 10, py + 4); vg.closePath()
-      vg.setStrokeColor(pal.obsInk); vg.setLineWidth(2.0); vg.stroke()
-      vg.setStrokeColor(pal.goldMid); vg.setLineWidth(1.2); vg.stroke()
-    end
-  end
-
-  local pillars = e.pillars
-  if not pillars or #pillars == 0 then return end
-
-  for i = 1, #pillars do
-    local pil = pillars[i]
-    local px, py = (pil.x or ex) - ex, (pil.y or ey) - ey
-    local r = pil.radius or 28
-    local rise = clamp01(pil.riseProg or 1.0)
-    local h = 54 * rise
-    local resT = pil.resonateTimer or 0
-    local hpPct = clamp01((pil.hp or 1800) / max(1, pil.maxHp or 1800))
-    local lifeLeft = pil.life or 720
-    local isFlashing = (pil.hitFlash or 0) > 0
-    local warnBlink = (lifeLeft < 150) and (sin(fc * 0.42) > 0)
-
-    -- Resonance danger ring during EPICENTER_SURGE P2/P3
-    if resT > 0 then
-      local pulse = 0.70 + 0.30 * sin(fc * 0.35 + i)
-      vg.setFillColor(243 / 255, 118 / 255, 24 / 255, 0.14 * pulse)
-      vg.fillCircle(px, py, 115, 36)
-      vg.setStrokeColor(1.0, 212 / 255, 102 / 255, 0.85 * pulse); vg.setLineWidth(2.4)
-      vg.setLineDash(DASH_PILLAR_RES); vg.strokeCircle(px, py, 115, 36); vg.setLineDash(nil)
-    end
-
-    -- Soft contact shadow
-    vg.setFillColor(0, 0, 0, 0.62)
-    vg.fillEllipse(px, py + 12, r * 1.15, r * 0.46, 0, 22)
-
-    -- Durability ring on ground base
-    if hpPct > 0.01 then
-      vg.setStrokeColor(warnBlink and "#ff4757" or ((resT > 0) and "#fff6cc" or "#e3bc68"))
-      vg.setLineWidth(2.2)
-      vg.beginPath(); vg.arc(px, py + 6, r + 4, -PI * 0.5, -PI * 0.5 + TAU * hpPct, false, 24); vg.stroke()
-    end
-
-    -- Sculpted 3D obsidian-plum obelisk column with gold trim & 45/90 deg circuits
-    if isFlashing then
-      vg.setFillColor("#fff2c6"); vg.setStrokeColor("#ff9f43"); vg.setLineWidth(2.4)
-      vg.beginPath()
-      vg.moveTo(px - r * 0.76, py + 8); vg.lineTo(px - r * 0.68, py - h); vg.lineTo(px, py - h - 10)
-      vg.lineTo(px + r * 0.68, py - h); vg.lineTo(px + r * 0.76, py + 8); vg.lineTo(px, py + 16)
-      vg.closePath(); vg.fill(); vg.stroke()
-    else
-      local flashGold = (resT > 0) and 1 or 0
-      -- Left sunlit face (solid obsidian-mid + lit bevel facet, zero gradShader bind)
-      POLY_PIL_L[1], POLY_PIL_L[2] = px - r * 0.76, py + 6
-      POLY_PIL_L[3], POLY_PIL_L[4] = px - r * 0.66, py - h
-      POLY_PIL_L[5], POLY_PIL_L[6] = px + 2,        py - h + 6
-      POLY_PIL_L[7], POLY_PIL_L[8] = px + 2,        py + 14
-      POLY_PIL_FACET[1], POLY_PIL_FACET[2] = px - r * 0.76, py + 6
-      POLY_PIL_FACET[3], POLY_PIL_FACET[4] = px - r * 0.66, py - h
-      POLY_PIL_FACET[5], POLY_PIL_FACET[6] = px - r * 0.28, py - h + 3
-      POLY_PIL_FACET[7], POLY_PIL_FACET[8] = px - r * 0.36, py + 9
-      drawBeveledObsidianSlab(POLY_PIL_L, 8, pal.obsMid, 0, 0, 0, 0, pal, 1.45, POLY_PIL_FACET, 8, 1, 3, nil, nil, flashGold)
-
-      -- Right shaded face (solid obsidian-dark)
-      POLY_PIL_R[1], POLY_PIL_R[2] = px + 2,        py - h + 6
-      POLY_PIL_R[3], POLY_PIL_R[4] = px + r * 0.68, py - h - 2
-      POLY_PIL_R[5], POLY_PIL_R[6] = px + r * 0.76, py + 6
-      POLY_PIL_R[7], POLY_PIL_R[8] = px + 2,        py + 14
-      drawBeveledObsidianSlab(POLY_PIL_R, 8, pal.obsDark, 0, 0, 0, 0, pal, 1.35, nil, 0, nil, nil, nil, nil, flashGold)
-
-      -- Chiseled geometric top cap
-      POLY_PIL_CAP[1], POLY_PIL_CAP[2] = px - r * 0.66, py - h
-      POLY_PIL_CAP[3], POLY_PIL_CAP[4] = px - r * 0.22, py - h - 10
-      POLY_PIL_CAP[5], POLY_PIL_CAP[6] = px + r * 0.34, py - h - 9
-      POLY_PIL_CAP[7], POLY_PIL_CAP[8] = px + r * 0.68, py - h - 2
-      POLY_PIL_CAP[9], POLY_PIL_CAP[10] = px + 2,       py - h + 6
-      drawBeveledObsidianSlab(POLY_PIL_CAP, 10, (resT > 0) and pal.cavityWarm or pal.obsLit, 0, 0, 0, 0, pal, 1.40, nil, 0, 1, 3, nil, nil, flashGold)
-
-      -- Geometric 45/90 deg incandescent circuit polylines (flare strongly when resonating!)
-      if rise > 0.25 then
-        local isHot = (resT > 0) or isP3
-        local circInt = (resT > 0) and 1.0 or (isP3 and 0.78 or (isEnraged and 0.62 or 0.42))
-        local circW = (resT > 0) and (2.2 + sin(fc * 0.4) * 0.5) or 1.35
-        CIRC_PIL_L[1], CIRC_PIL_L[2] = px - 5,  py + 8
-        CIRC_PIL_L[3], CIRC_PIL_L[4] = px - 5,  py - h * 0.28
-        CIRC_PIL_L[5], CIRC_PIL_L[6] = px - 10, py - h * 0.44
-        CIRC_PIL_L[7], CIRC_PIL_L[8] = px - 10, py - h + 10
-        drawCircuitPolyline(CIRC_PIL_L, 8, pal, circInt, circW, isHot)
-
-        CIRC_PIL_R[1], CIRC_PIL_R[2] = px + 10, py + 7
-        CIRC_PIL_R[3], CIRC_PIL_R[4] = px + 10, py - h * 0.34
-        CIRC_PIL_R[5], CIRC_PIL_R[6] = px + 14, py - h * 0.50
-        CIRC_PIL_R[7], CIRC_PIL_R[8] = px + 14, py - h + 11
-        drawCircuitPolyline(CIRC_PIL_R, 8, pal, circInt, circW, isHot)
-      end
-
-      -- Crown gold pyramid stud
-      if rise > 0.35 then
-        drawGoldPyramidStud(px + 1, py - h - 2.5, 3.2, pal, (resT > 0) and 1.0 or (isP3 and 0.6 or 0.2))
-      end
-    end
+  if ex ~= 0 or ey ~= 0 then
+    vg.push()
+    vg.translate(-ex, -ey)
+    propsRenderer.drawBasaltPillars(e, fc, isEnraged, isP3, 1.0)
+    vg.pop()
+  else
+    propsRenderer.drawBasaltPillars(e, fc, isEnraged, isP3, 1.0)
   end
 end
 

@@ -16,6 +16,8 @@ local arenaObstacles = require("src.world.arenaObstacles")
 local structureRenderer = require("src.render.environment.structureRenderer")
 local apophisRenderer = require("src.render.bosses.apophisRenderer")
 local apophisPropsRenderer = require("src.render.bosses.apophisPropsRenderer")
+local abyssalMonolithPropsRenderer = require("src.render.bosses.abyssalMonolithPropsRenderer")
+local abyssalMonolithWorldFx = require("src.render.bosses.abyssalMonolithWorldFx")
 local mathCore = require("src.core.math")
 
 local FLYING_SORT_TYPES = {
@@ -45,6 +47,22 @@ local function findActiveBoss5(world, visibleList)
     for i = 1, #visibleList do
       local e = visibleList[i]
       if e and e.isBoss and e.bossId == 5 and not e.dead and e.actionState ~= "SPAWN_INTRO" then
+        return e
+      end
+    end
+  end
+  return nil
+end
+
+local function findActiveBoss2(world, visibleList)
+  local cb = world and world.currentBoss
+  if cb and cb.bossId == 2 and not cb.dead and cb.actionState ~= "SPAWN_INTRO" and cb.actionState ~= "DEATH_COLLAPSE" then
+    return cb
+  end
+  if visibleList then
+    for i = 1, #visibleList do
+      local e = visibleList[i]
+      if e and e.isBoss and e.bossId == 2 and not e.dead and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE" then
         return e
       end
     end
@@ -2625,10 +2643,30 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
     vg.reset()
     lg.setColor(1, 1, 1, 1)
   end
+  local boss2 = findActiveBoss2(world, visibleList)
   local useInterleave = (interleaveOpts ~= nil) and (hasStructures or interleaveOpts.playerOnly == true)
 
   if useInterleave then
-    -- Pass 1C..4 Interleaved 2.5D Y-Sort: Player + ALL Mobs + Structures + Apophis Props sorted by ground baseY
+    if boss2 then
+      vg.reset()
+      vg.setAlpha(mobAlpha)
+      vg.push()
+      vg.translate(boss2.x or 0, boss2.y or 0)
+      abyssalMonolithWorldFx.drawMeltTrail(boss2, fc)
+      vg.pop()
+      abyssalMonolithPropsRenderer.drawThermalVents(boss2, fc, mobAlpha)
+      vg.push()
+      vg.translate(boss2.x or 0, boss2.y or 0)
+      abyssalMonolithWorldFx.drawTelegraphsAndZones(boss2, fc)
+      abyssalMonolithWorldFx.drawTectonicCharge(boss2, fc)
+      vg.pop()
+      abyssalMonolithPropsRenderer.drawPillarRemains(boss2, fc, mobAlpha)
+      abyssalMonolithPropsRenderer.drawPendingPillars(boss2, fc, boss2.isEnraged, boss2.isPhase3, mobAlpha)
+      abyssalMonolithPropsRenderer.drawPillarResonanceRings(boss2, fc, mobAlpha)
+      vg.reset()
+      lg.setColor(1, 1, 1, 1)
+    end
+    -- Pass 1C..4 Interleaved 2.5D Y-Sort: Player + ALL Mobs + Structures + Apophis/Monolith Props sorted by ground baseY
     -- Flying mobs and high airborne eggs sort at 1e9 so they render cleanly ABOVE trees, tombs & grounded units!
     local total = 0
     for i = 1, structCount do
@@ -2649,6 +2687,8 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
       slot.kind = 2 -- enemy
       if e.isBoss and e.bossId == 5 then
         slot.sortY = apophisRenderer.getSortY(e, player)
+      elseif e.isBoss and e.bossId == 2 then
+        slot.sortY = (e.y or 0) + 52
       elseif FLYING_SORT_TYPES[e.baseType] or (e.leapState == "jumping") then
         slot.sortY = 1e9
       else
@@ -2656,6 +2696,22 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
       end
       slot.tie = 100000 + i
       slot.ref = e
+    end
+    if boss2 and boss2.pillars and #boss2.pillars > 0 then
+      local pillars = boss2.pillars
+      for pi = 1, #pillars do
+        local pil = pillars[pi]
+        if pil then
+          total = total + 1
+          local slot = interleaveScratch[total]
+          if not slot then slot = {}; interleaveScratch[total] = slot end
+          slot.kind = 6 -- Monolith destructible basalt pillar
+          slot.sortY = (pil.y or 0) + 12
+          slot.tie = 155000 + pi
+          slot.ref = pil
+          slot.boss = boss2
+        end
+      end
     end
     if boss5 then
       local outcrops = boss5.outcrops
@@ -2701,6 +2757,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
     for i = total + 1, #interleaveScratch do interleaveScratch[i] = nil end
     if total > 1 then table.sort(interleaveScratch, sortDrawItems) end
 
+    if boss2 then boss2._worldInterleaved = true end
     local liveN = 0
     local qHasBoss = false
     local uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
@@ -2773,6 +2830,17 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
         apophisPropsRenderer.drawEgg(item.ref, fc, mobAlpha)
         vg.reset()
         lg.setColor(1, 1, 1, 1)
+      elseif item.kind == 6 then
+        if liveN > 0 then
+          flushQueuedBatches(liveN)
+          liveN = 0
+          qHasBoss = false
+          uMinX, uMaxX, uMinY, uMaxY = 1e9, -1e9, 1e9, -1e9
+        end
+        vg.reset()
+        abyssalMonolithPropsRenderer.drawBasaltPillar(item.ref, item.boss, fc, item.boss.isEnraged, item.boss.isPhase3, mobAlpha)
+        vg.reset()
+        lg.setColor(1, 1, 1, 1)
       else
         if liveN > 0 then
           flushQueuedBatches(liveN)
@@ -2786,6 +2854,7 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
     if liveN > 0 then
       flushQueuedBatches(liveN)
     end
+    if boss2 then boss2._worldInterleaved = nil end
     lg.setColor(1, 1, 1, 1)
     return
   end

@@ -881,13 +881,15 @@ function M.draw(e, frameCount, world)
     isWindup = isWindup or (swell > 0.15)
   end
 
-  -- World-space overlays ONLY when rendering inside a real world
+  -- World-space overlays ONLY when rendering inside a real world (skipped when already drawn on ground layer by hordeRenderer)
   if world ~= nil then
-    worldFx.drawMeltTrail(e, fc)
-    worldFx.drawThermalVents(e, fc)
-    worldFx.drawTelegraphsAndZones(e, fc)
-    worldFx.drawTectonicCharge(e, fc)
-    worldFx.drawBasaltPillars(e, fc, isEnraged, isP3)
+    if not e._worldInterleaved then
+      worldFx.drawMeltTrail(e, fc)
+      worldFx.drawThermalVents(e, fc)
+      worldFx.drawTelegraphsAndZones(e, fc)
+      worldFx.drawTectonicCharge(e, fc)
+      worldFx.drawBasaltPillars(e, fc, isEnraged, isP3)
+    end
     worldFx.drawLitocistos(e, bob, fc, isEnraged, isP3)
   end
 

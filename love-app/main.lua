@@ -4667,6 +4667,7 @@ local function runUnitAssertions()
       if prevC6 then love.graphics.setCanvas({ prevC6, stencil = true }) else love.graphics.setCanvas() end
       testC6:release()
       assert(ok6, "Fase 6 smoke checks failed: " .. tostring(err6))
+      assert(require("src.render.bosses.abyssalMonolithPropsRenderer").runUnitTest() == true, "abyssalMonolithPropsRenderer Fase 1 unit test failed")
     end
 
     -- Block 4: MAGMA_SLAG (Escória Telúrica) summoning caps (2 in P2 / 3 in P3)
@@ -8753,7 +8754,8 @@ local function drawWorldScene()
     local structTheme, structAlpha = environment.getActiveStructureDrawState(world.arenaTheme)
     local obsOn = (structTheme ~= nil) and (structAlpha > 0.005)
     boss5Active = (world.currentBoss ~= nil and world.currentBoss.bossId == 5 and not world.currentBoss.dead)
-    if obsOn or boss5Active or isDeadOrDying then
+    local boss2Active = (world.currentBoss ~= nil and world.currentBoss.bossId == 2 and not world.currentBoss.dead)
+    if obsOn or boss5Active or boss2Active or isDeadOrDying then
       didInterleave = true
       interleavePlayerCtx.p = p
       interleavePlayerCtx.heroKey = heroKey

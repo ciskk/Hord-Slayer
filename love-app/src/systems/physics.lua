@@ -128,7 +128,7 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
   local isShieldBash = (player.knightShieldBashTimer or 0) > 0
   local isBerserk = (player.berserkTimer or 0) > 0
 
-  -- Resolve Apophis sandstone outcrop collisions before boss/bodyNode solid push
+  -- Resolve Apophis sandstone outcrop & Monolith basalt pillar collisions before boss/bodyNode solid push
   local cb = world.currentBoss
   if cb and cb.bossId == 5 and not cb.dead and cb.outcrops and #cb.outcrops > 0 then
     local apophisMod = package.loaded["src.entities.bosses.apophis"]
@@ -136,6 +136,14 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
       apophisMod.resolveOutcropPlayerCollision(world, player, cb)
       if world.frameCount ~= nil then
         world._outcropPushFrame = world.frameCount
+      end
+    end
+  elseif cb and cb.bossId == 2 and not cb.dead and cb.pillars and #cb.pillars > 0 then
+    local monolithMod = package.loaded["src.entities.bosses.abyssalMonolith"]
+    if monolithMod and monolithMod.resolvePillarPlayerCollision then
+      monolithMod.resolvePillarPlayerCollision(world, player, cb)
+      if world.frameCount ~= nil then
+        world._pillarPushFrame = world.frameCount
       end
     end
   end

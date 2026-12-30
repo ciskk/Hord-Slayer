@@ -910,6 +910,13 @@ function M.init(e, world)
   e.pillars = {}
   e.pendingPillars = {}
   e.pillarCooldown = 180
+  e.pillarRemains = {
+    { active = false, x = 0, y = 0, radius = 28, isP2 = false, isP3 = false, isChargeCrash = false, life = 0, maxLife = 180, seed = 0, stamp = 0 },
+    { active = false, x = 0, y = 0, radius = 28, isP2 = false, isP3 = false, isChargeCrash = false, life = 0, maxLife = 180, seed = 0, stamp = 0 },
+    { active = false, x = 0, y = 0, radius = 28, isP2 = false, isP3 = false, isChargeCrash = false, life = 0, maxLife = 180, seed = 0, stamp = 0 },
+    { active = false, x = 0, y = 0, radius = 28, isP2 = false, isP3 = false, isChargeCrash = false, life = 0, maxLife = 180, seed = 0, stamp = 0 },
+  }
+  e._pillarRemainStamp = 0
   e.noOrbitalsTimer = 0
   e.siphonBlockedByPillar = nil
   e.damageMitigation = 0.45
@@ -921,8 +928,86 @@ local function pIdx(e)
   return e.isPhase3 and 3 or (e.hasTransitionedP2 and 2 or 1)
 end
 
+function M.clearPillarRemains(e)
+  local remains = e and e.pillarRemains
+  if not remains then return end
+  for i = 1, #remains do
+    local rem = remains[i]
+    if rem then
+      rem.active = false
+      rem.life = 0
+      rem.stamp = 0
+    end
+  end
+  e._pillarRemainStamp = 0
+end
+
+function M.spawnPillarRemain(e, x, y, radius, isP2, isP3, isChargeCrash, seed)
+  if not e then return nil end
+  if not e.pillarRemains then
+    e.pillarRemains = {
+      { active = false, x = 0, y = 0, radius = 28, isP2 = false, isP3 = false, isChargeCrash = false, life = 0, maxLife = 180, seed = 0, stamp = 0 },
+      { active = false, x = 0, y = 0, radius = 28, isP2 = false, isP3 = false, isChargeCrash = false, life = 0, maxLife = 180, seed = 0, stamp = 0 },
+      { active = false, x = 0, y = 0, radius = 28, isP2 = false, isP3 = false, isChargeCrash = false, life = 0, maxLife = 180, seed = 0, stamp = 0 },
+      { active = false, x = 0, y = 0, radius = 28, isP2 = false, isP3 = false, isChargeCrash = false, life = 0, maxLife = 180, seed = 0, stamp = 0 },
+    }
+  end
+  local remains = e.pillarRemains
+  local slot = nil
+  local oldest = remains[1]
+  for i = 1, #remains do
+    local rem = remains[i]
+    if not rem.active then
+      slot = rem
+      break
+    end
+    if (rem.stamp or 0) < (oldest.stamp or 0) then
+      oldest = rem
+    end
+  end
+  if not slot then slot = oldest end
+  e._pillarRemainStamp = (e._pillarRemainStamp or 0) + 1
+  slot.active = true
+  slot.x = x or 0
+  slot.y = y or 0
+  slot.radius = radius or 28
+  slot.isP2 = not not isP2
+  slot.isP3 = not not isP3
+  slot.isChargeCrash = not not isChargeCrash
+  slot.life = 180
+  slot.maxLife = 180
+  slot.seed = seed or 0
+  slot.stamp = e._pillarRemainStamp
+  return slot
+end
+
+function M.resolvePillarPlayerCollision(_world, player, e)
+  local pillars = e and e.pillars
+  if not pillars or #pillars == 0 or not player then return end
+  local canPush = (not player.isPhasing) and ((player.dashDuration or 0) <= 0) and ((player.ignisDashDuration or 0) <= 0)
+  if not canPush then return end
+  local pr = player.radius or 14
+  for i = 1, #pillars do
+    local pil = pillars[i]
+    if pil then
+      local pRad = pil.radius or 28
+      local pdx, pdy = (player.x or 0) - pil.x, (player.y or 0) - pil.y
+      local minD = pRad + pr
+      local d2 = pdx * pdx + pdy * pdy
+      if d2 < minD * minD then
+        local d = max(0.1, sqrt(d2))
+        local nx = (d2 > 0.0001) and (pdx / d) or 1
+        local ny = (d2 > 0.0001) and (pdy / d) or 0
+        player.x = pil.x + nx * minD
+        player.y = pil.y + ny * minD
+      end
+    end
+  end
+end
+
 local function shatterPillar(world, e, pil, idx, combat, _bossHazards, audioMod, cam, isChargeCrash)
   table.remove(e.pillars, idx)
+  M.spawnPillarRemain(e, pil.x, pil.y, pil.radius, e.hasTransitionedP2 or e.isEnraged, e.isPhase3, isChargeCrash, pil.seed)
   combat.addHitParticles(world, pil.x, pil.y, "#475464", 16)
   combat.addHitParticles(world, pil.x, pil.y, "#f39c12", isChargeCrash and 20 or 10)
   groundCracks.addGroundCrater(pil.x, pil.y + 12, 0, isChargeCrash and 68 or 48, 2, e.isPhase3, 0)
@@ -963,11 +1048,25 @@ local function updatePillars(world, player, e, dt60, combat, bossHazards, audioM
   if (e.pillarCooldown or 0) > 0 then
     e.pillarCooldown = max(0, e.pillarCooldown - dt60)
   end
+  local remains = e.pillarRemains
+  if remains then
+    for i = 1, #remains do
+      local rem = remains[i]
+      if rem and rem.active then
+        rem.life = (rem.life or 0) - dt60
+        if rem.life <= 0 then
+          rem.active = false
+          rem.life = 0
+        end
+      end
+    end
+  end
   local pillars = e.pillars
   if not pillars or #pillars == 0 then return false end
 
-  local pPhasing = player.isPhasing or (player.dashDuration or 0) > 0 or (player.ignisDashDuration or 0) > 0
-  local pr = player.radius or 14
+  if not (world and world.frameCount ~= nil and world._pillarPushFrame == world.frameCount) then
+    M.resolvePillarPlayerCollision(world, player, e)
+  end
 
   for i = #pillars, 1, -1 do
     local pil = pillars[i]
@@ -977,17 +1076,6 @@ local function updatePillars(world, player, e, dt60, combat, bossHazards, audioM
     if (pil.resonateTimer or 0) > 0 then pil.resonateTimer = max(0, pil.resonateTimer - dt60) end
 
     local pRad = pil.radius or 28
-    -- Soft player collision pushing outside pillar when not dashing/phasing
-    if not pPhasing then
-      local pdx, pdy = player.x - pil.x, player.y - pil.y
-      local minD = pRad + pr
-      local d2 = pdx * pdx + pdy * pdy
-      if d2 < minD * minD then
-        local d = max(0.1, sqrt(d2))
-        player.x = pil.x + (pdx / d) * minD
-        player.y = pil.y + (pdy / d) * minD
-      end
-    end
 
     -- Intercept Boss 2 enemyBullets (non-shard)
     if world and world.enemyBullets then
@@ -1866,6 +1954,7 @@ local function cleanupDeathHazards(world, e, combat)
   cleanupOrbitals(e, world)
   e.pillars = {}
   e.pendingPillars = {}
+  M.clearPillarRemains(e)
   e.thermalVents = {}
   e.delayedActions = {}
   clearCombatLocks(e)

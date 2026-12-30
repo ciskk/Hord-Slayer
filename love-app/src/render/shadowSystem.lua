@@ -10,6 +10,7 @@ local hordeRenderer = require("src.render.hordeRenderer")
 local playerRenderer = require("src.render.playerRenderer")
 local bossRegistry = require("src.entities.bosses.bossRegistry")
 local apophisRenderer = require("src.render.bosses.apophisRenderer")
+local abyssalMonolithPropsRenderer = require("src.render.bosses.abyssalMonolithPropsRenderer")
 local vampireGargoyleRenderer = require("src.render.bosses.vampireGargoyleRenderer")
 local magmaSlagRenderer = require("src.render.bosses.magmaSlagRenderer")
 local deathAnimation = require("src.render.deathAnimation")
@@ -417,6 +418,11 @@ function M.render(world, player, cam, frameCount, postfx)
       apophisRenderer.drawShadowMapSilhouettes(boss, skewX, flatY, mobAlpha)
       lg.setShader(silShader)
     elseif bossShadowBuf then
+      if boss.bossId == 2 and boss.pillars and #boss.pillars > 0 then
+        lg.setShader()
+        abyssalMonolithPropsRenderer.drawPillarShadowSilhouettes(boss, skewX, flatY, mobAlpha)
+        lg.setShader(silShader)
+      end
       silShader:send("u_alphaMin", 0.48)
       silShader:send("u_alphaMax", 0.78)
       local bId = boss.bossId or 1
