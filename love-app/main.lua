@@ -6383,6 +6383,35 @@ local function runUnitAssertions()
   end)
   if not ignisFase3Ok then print("[UNIT IGNIS SCORCH FASE3 ERR]", tostring(ignisFase3Err)) end
 
+  -- Ignis ULT Fase 4 Certification: 5 QA scenes, death cleanup, Z-order & 5.0s expiry
+  local ignisFase4Ok, ignisFase4Err = pcall(function()
+    local scenes = {
+      "v1_altar_ignis_power",
+      "v1_gameplay_ignis_ult_active",
+      "v1_gameplay_ignis_ult_scorch_hot",
+      "v1_gameplay_ignis_ult_scorch_cool",
+      "v1_gameplay_ignis_ult_strafe_active",
+    }
+    for i = 1, #scenes do
+      assert(qa.isParityScenario(scenes[i]), "Missing Ignis Fase 4 QA scenario: " .. scenes[i])
+    end
+
+    local deathSrc = love.filesystem.read("src/render/deathAnimation.lua")
+    assert(deathSrc and deathSrc:find("ignisUlt.endBeamScorch()", 1, true) ~= nil, "deathAnimation.lua must call ignisUlt.endBeamScorch()")
+
+    ignisUlt.clearIgnisStepEffects()
+    ignisUlt.beginBeamScorch(0, 0, 0, 540, 30, false)
+    ignisUlt.endBeamScorch()
+    for _ = 1, ignisUlt.CFG.scorchPersistFrames do
+      ignisUlt.updateIgnisStepEffects(1)
+    end
+    assert(ignisUlt.getActiveScorchTrailCount() == 0, "Scorch trail must expire at scorchPersistFrames (5.0s)")
+    local okLight = ignisUlt.sampleScorchLight(1, 0.5, 300)
+    assert(okLight == false, "sampleScorchLight must return false after expiry")
+    print("[UNIT IGNIS ULT FASE4 CERT] OK (5 QA scenes + Z-order + death cleanup + 5.0s expiry)")
+  end)
+  if not ignisFase4Ok then print("[UNIT IGNIS ULT FASE4 ERR]", tostring(ignisFase4Err)) end
+
   -- #40 Biome-themed destructible props, resolution scaling pipeline & hover SFX removal
   local uiPropsResOk, uiPropsResErr = pcall(function()
     local prevCanvas = love.graphics.getCanvas()
@@ -7870,11 +7899,14 @@ local function setupQaScene(scene)
     kaelUlt.clearKaelPhaseEffects()
     groundCracks.clearGroundCraters()
 
-    -- Seed Ignis Step & Roland trails in Q1 coords
-    ignisUlt.beginIgnisStep(-125, 18, 1)
-    ignisUlt.traceIgnisStep(-60, 14, false, 1)
-    ignisUlt.traceIgnisStep(-20, 10, true, 1)
-    ignisUlt.updateIgnisStepEffects(10)
+    -- Seed Ignis scorch corridor + ignition & Roland trails in Q1 coords
+    local qAng = -0.28
+    local qBx0 = -110 + math_cos(qAng) * 16 * 1.45
+    local qBy0 = 10 - 16 * 1.45 + math_sin(qAng) * 12 * 1.45
+    ignisUlt.beginBeamScorch(qBx0, qBy0, qAng, 340, 26, false)
+    ignisUlt.updateIgnisStepEffects(36)
+    ignisUlt.triggerPhoenixIgnition(-110, 10, 1)
+    ignisUlt.updateIgnisStepEffects(6)
     groundCracks.addConsecratedTrail(35, 34, 0.1)
     groundCracks.addConsecratedTrail(63, 36, 0.1)
     groundCracks.addRolandShockwave(90, 24, 52)

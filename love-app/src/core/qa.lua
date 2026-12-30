@@ -132,6 +132,11 @@ local EXTRA_QA_SCENARIOS = {
   "boss5_coil_dash_qa",
   "boss5_leap_f1_qa",
   "boss5_flip_fade_qa",
+  "v1_altar_ignis_power",
+  "v1_gameplay_ignis_ult_active",
+  "v1_gameplay_ignis_ult_scorch_hot",
+  "v1_gameplay_ignis_ult_scorch_cool",
+  "v1_gameplay_ignis_ult_strafe_active",
 }
 
 local PARITY_SET = {}
@@ -681,6 +686,19 @@ function qa.setupParityScene(scene, deps)
     charSelectScreen.setSelectedHeroKey("MAGE", { silent = true, noAudio = true })
     charSelectScreen.setPoseMode("combat", { noAudio = true, silent = true, frame = 26 })
     charSelectScreen.setDeterministicStageTime(1.5, 26)
+    deps.setUiScreen("CHAR_SELECT")
+    return true
+
+  elseif scene == "v1_altar_ignis_power" then
+    progression.resetInMemory()
+    progression.devUnlockAll(nil)
+    progression.markAllBestiarySeen()
+    progression.markAllAchievementsSeen()
+    progression.setGold(2400)
+    charSelectScreen.closeLockedHeroModal()
+    charSelectScreen.setSelectedHeroKey("MAGE", { silent = true, noAudio = true })
+    charSelectScreen.setPoseMode("skill", { noAudio = true, silent = true, frame = 36 })
+    charSelectScreen.setDeterministicStageTime(1.5, 36)
     deps.setUiScreen("CHAR_SELECT")
     return true
 
@@ -2666,6 +2684,113 @@ function qa.setupParityScene(scene, deps)
     world.grid:rebuild(world.enemies)
     return true
 
+  elseif scene == "v1_gameplay_ignis_ult_active" then
+    local ignisUlt = require("src.render.ignisUlt")
+    deps.startNewMatch("MAGE", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 7; p.hp = p.maxHp; p.iFrames = 999999; p.x = -150; p.y = 30; p.facing = 1
+    p.vx = 0; p.vy = 0; p.skillCd = 360
+    world.seconds = 62; world.waveLevel = 4; world.kills = 195
+    local ang = -0.18
+    local ca, sa = cos(ang), sin(ang)
+    local types = { "ZOMBIE", "GOLEM", "SHIELDED", "BAT", "ZOMBIE", "GOLEM", "ZOMBIE", "BAT", "SHIELDED", "ZOMBIE" }
+    for i = 1, #types do
+      local dist = 115 + (i - 1) * 38
+      local off = ((i % 2 == 0) and 1 or -1) * (10 + (i % 3) * 14)
+      local ex = p.x + ca * dist - sa * off
+      local ey = p.y + sa * dist + ca * off
+      local mob = spawner.spawnEnemy(world, worldMod, types[i], ex, ey)
+      if mob and i <= 6 then mob.fireBurnTimer = 140 end
+    end
+    world.grid:rebuild(world.enemies)
+    p.ignisBeamAngle = ang
+    p.ignisBeamMax = ignisUlt.CFG.totalDuration
+    p.ignisBeamTimer = ignisUlt.CFG.totalDuration - 52
+    p.ignisBeamScorchActive = true
+    ignisUlt.clearIgnisStepEffects()
+    local bx0 = p.x + ca * 16
+    local by0 = p.y - 16 + sa * 12
+    ignisUlt.beginBeamScorch(bx0, by0, ang, ignisUlt.CFG.beamLength, ignisUlt.CFG.beamHalfWidth, false)
+    ignisUlt.updateIgnisStepEffects(36)
+    if deps.cam then deps.cam.followTarget(p.x + 120, p.y - 20) end
+    return true
+
+  elseif scene == "v1_gameplay_ignis_ult_scorch_hot" then
+    local ignisUlt = require("src.render.ignisUlt")
+    deps.startNewMatch("MAGE", { theme = "DESERT", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 8; p.hp = p.maxHp; p.iFrames = 999999; p.x = -140; p.y = 45; p.facing = 1
+    p.vx = 0; p.vy = 0; p.skillCd = 290
+    world.seconds = 84; world.waveLevel = 4; world.kills = 260
+    local ang = -0.30
+    local bx0 = p.x + cos(ang) * 16
+    local by0 = p.y - 16 + sin(ang) * 12
+    ignisUlt.clearIgnisStepEffects()
+    ignisUlt.beginBeamScorch(bx0, by0, ang, ignisUlt.CFG.beamLength, ignisUlt.CFG.beamHalfWidth, false)
+    ignisUlt.updateIgnisStepEffects(80)
+    ignisUlt.endBeamScorch()
+    ignisUlt.updateIgnisStepEffects(16)
+    p.x = -155; p.y = 58
+    if deps.cam then deps.cam.followTarget(40, -10) end
+    return true
+
+  elseif scene == "v1_gameplay_ignis_ult_scorch_cool" then
+    local ignisUlt = require("src.render.ignisUlt")
+    deps.startNewMatch("MAGE", { theme = "ASHLANDS", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 12; p.hp = p.maxHp; p.iFrames = 999999; p.evolvedStaff = true; p.x = -130; p.y = 55; p.facing = 1
+    p.vx = 0; p.vy = 0; p.skillCd = 160
+    world.seconds = 190; world.waveLevel = 7; world.kills = 640
+    local ang = -0.24
+    local bx0 = p.x + cos(ang) * 16
+    local by0 = p.y - 16 + sin(ang) * 12
+    ignisUlt.clearIgnisStepEffects()
+    ignisUlt.beginBeamScorch(bx0, by0, ang, ignisUlt.CFG.beamLength, ignisUlt.CFG.beamHalfWidth, true)
+    ignisUlt.updateIgnisStepEffects(20)
+    for k = 1, 4 do
+      ignisUlt.updateBeamScorch(bx0 + k * 18, by0 - k * 16, ignisUlt.CFG.beamLength)
+      ignisUlt.updateIgnisStepEffects(12)
+    end
+    ignisUlt.endBeamScorch()
+    ignisUlt.updateIgnisStepEffects(145)
+    if deps.cam then deps.cam.followTarget(60, -10) end
+    return true
+
+  elseif scene == "v1_gameplay_ignis_ult_strafe_active" then
+    local ignisUlt = require("src.render.ignisUlt")
+    deps.startNewMatch("MAGE", { theme = "DESERT", sandboxMode = true, noInitialWave = true, noMeta = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.level = 9; p.hp = p.maxHp; p.iFrames = 999999; p.x = -90; p.y = 40; p.facing = 1
+    p.vx = 0; p.vy = 0; p.skillCd = 340
+    local ang = -0.35
+    local ca, sa = cos(ang), sin(ang)
+    for i = 1, 8 do
+      local dist = 95 + (i - 1) * 44
+      local off = ((i % 2 == 0) and 1 or -1) * 16
+      spawner.spawnEnemy(world, worldMod, (i % 3 == 0) and "GOLEM" or "ZOMBIE", p.x + ca * dist - sa * off, p.y + sa * dist + ca * off)
+    end
+    world.grid:rebuild(world.enemies)
+    local startX = p.x - 42
+    local startY = p.y + 34
+    ignisUlt.clearIgnisStepEffects()
+    ignisUlt.beginBeamScorch(startX + ca * 16, startY - 16 + sa * 12, ang, ignisUlt.CFG.beamLength, ignisUlt.CFG.beamHalfWidth, false)
+    for k = 1, 3 do
+      local sx = startX + k * 14
+      local sy = startY - k * 11.33
+      ignisUlt.updateBeamScorch(sx + ca * 16, sy - 16 + sa * 12, ignisUlt.CFG.beamLength)
+      ignisUlt.updateIgnisStepEffects(12)
+    end
+    p.ignisBeamAngle = ang
+    p.ignisBeamMax = ignisUlt.CFG.totalDuration
+    p.ignisBeamTimer = ignisUlt.CFG.totalDuration - 64
+    p.ignisBeamScorchActive = true
+    if deps.cam then deps.cam.followTarget(p.x + 65, p.y - 25) end
+    return true
+
   elseif scene == "v1_modal_gameover_zombie" then
     progression.resetInMemory()
     deps.startNewMatch("KNIGHT", { theme = "CEMETERY", sandboxMode = true, noInitialWave = true, noMeta = true })
@@ -3422,6 +3547,29 @@ function qa.stepParityScript(scene, frame, deps)
     input.y = math.sin(frame * 0.05) * 0.55
     if frame == 8 and world then
       deps.playerMod.triggerSkill({ ignoreCursor = true }, deps.cam, input, nil, world.bullets, world.enemies)
+    end
+  elseif scene == "v1_gameplay_ignis_ult_active" or scene == "v1_gameplay_ignis_ult_strafe_active" then
+    local ignisUlt = require("src.render.ignisUlt")
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
+      p.ignisBeamMax = ignisUlt.CFG.totalDuration
+      p.ignisBeamTimer = ignisUlt.CFG.totalDuration - (scene == "v1_gameplay_ignis_ult_strafe_active" and 64 or 52)
+      p.ignisBeamScorchActive = true
+      p.skillCd = 340
+    end
+    if world then world.waveAnnouncement = nil end
+  elseif scene == "v1_gameplay_ignis_ult_scorch_hot" or scene == "v1_gameplay_ignis_ult_scorch_cool" then
+    local ignisUlt = require("src.render.ignisUlt")
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
+    end
+    if world then world.waveAnnouncement = nil end
+    local s = ignisUlt.getScorchTrail(1)
+    if s then
+      s.postAge = (scene == "v1_gameplay_ignis_ult_scorch_hot") and 16 or 145
+      s.activeAge = s.activeAge + 0.35
     end
   elseif scene == "v1_gameplay_mobile" then
     if p then p.iFrames = 999999; p.hp = p.maxHp end
