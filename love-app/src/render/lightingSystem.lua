@@ -83,7 +83,7 @@ local SCORCH_LIGHT_FRACS = { 0.18, 0.50, 0.82 }
 local BOSS_LIGHTS = {
   [1] = { 0.96, 0.24, 0.36, 290, 0.72 },
   [2] = { 1.00, 0.80, 0.56, 255, 0.44 },
-  [3] = { 0.92, 0.82, 0.76, 235, 0.38 },
+  [3] = { 1.00, 0.78, 0.66, 315, 0.46 },
   [4] = { 0.44, 0.76, 1.00, 320, 0.80 },
   [5] = { 0.96, 0.76, 0.40, 275, 0.48 },
 }
@@ -1050,16 +1050,16 @@ local function collectLights(world, player, cam, fc)
         bRad = 230
         bInt = 0.32
       else
-        -- P1: neutral-lunar body fill compensating REAPER cyan ambient + localized cyan aux light on scythe blade
+        -- P1: warm-neutral body fill compensating REAPER cyan ambient + cyan aux light strictly on outer blade tip
         bLightX = boss.x
-        bLightY = boss.y - 16
-        bRad = 235
-        bInt = 0.38
-        auxX = boss.x - (boss.facing or 1) * 95
-        auxY = boss.y - 120
-        auxRad = 135
+        bLightY = boss.y - 6
+        bRad = 315
+        bInt = 0.46
+        auxX = boss.x - (boss.facing or 1) * 125
+        auxY = boss.y - 145
+        auxRad = 115
         auxR, auxG, auxB = 0.20, 0.86, 0.92
-        auxInt = 0.26
+        auxInt = 0.22
       end
     elseif bid == 2 then
       if boss.actionState == "SPAWN_INTRO" then
