@@ -175,8 +175,101 @@ end
 M.cleanupBoss1Entities = cleanupBoss1Entities
 
 local function hasDeathCollapse(e)
-  return e ~= nil and e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 2 or e.bossId == 5)
+  return e ~= nil and e.isBoss and (e.isFinalBoss or e.bossId == 1 or e.bossId == 2 or e.bossId == 3 or e.bossId == 5)
 end
+
+local function cleanupBoss3Entities(world, e, combatMod)
+  if not e or e.bossId ~= 3 then return end
+  if e.lanterns then
+    for j = 1, #e.lanterns do
+      local l = e.lanterns[j]
+      if l then
+        l.active = false
+        l.isTargetable = false
+        l.hp = 0
+        l.dead = true
+        l.deathProcessed = true
+      end
+    end
+  end
+  e.lanterns = {}
+  if e.purgatoryChains and e.purgatoryChains.anchors then
+    for j = 1, #e.purgatoryChains.anchors do
+      local a = e.purgatoryChains.anchors[j]
+      if a then
+        a.active = false
+        a.isTargetable = false
+        a.hp = 0
+        a.dead = true
+        a.deathProcessed = true
+      end
+    end
+  end
+  e.purgatoryChains = nil
+  e.sinnerShadow = nil
+  e.soulTether = nil
+  e.tetherActive = false
+  e.tetherTension = 0
+  e.boomerangScythe = nil
+  e.deathToll = nil
+  e.wallOfRestless = nil
+  e.rangedAttack = nil
+  e.blinkTarget = nil
+  e.soulWells = {}
+  e.triadClones = {}
+  e.soulShards = {}
+  e.veilCleaves = {}
+  e.delayedActions = {}
+  e.ghostTrail = {}
+  e.afterImages = {}
+  e.afterimages = e.afterImages
+  e.eyeTrails = {}
+
+  if world then
+    if world.enemyBullets then
+      for j = #world.enemyBullets, 1, -1 do
+        local b = world.enemyBullets[j]
+        if b and (b.owner == e or b.bossId == 3) then table.remove(world.enemyBullets, j) end
+      end
+    end
+    if world.bossProjectiles then
+      for j = #world.bossProjectiles, 1, -1 do
+        local bp = world.bossProjectiles[j]
+        if bp and (bp.owner == e or bp.bossId == 3 or bp.type == "SOUL_SCYTHE") then table.remove(world.bossProjectiles, j) end
+      end
+    end
+    if world.bossTelegraphs then
+      for j = #world.bossTelegraphs, 1, -1 do
+        local t = world.bossTelegraphs[j]
+        if t and t.boss == e then table.remove(world.bossTelegraphs, j) end
+      end
+    end
+    if world.bossShockwaves then
+      for j = #world.bossShockwaves, 1, -1 do
+        local sw = world.bossShockwaves[j]
+        if sw and sw.isReaperWave then table.remove(world.bossShockwaves, j) end
+      end
+    end
+    local enemies = world.enemies
+    if enemies then
+      for j = 1, #enemies do
+        local m = enemies[j]
+        if m and m ~= e and not m.dead and (m.parentBoss == e or m.baseType == "LANTERNA" or m.baseType == "PURGATORY_ANCHOR") then
+          m.active = false
+          m.isTargetable = false
+          m.hp = 0
+          m.dead = true
+          m.deathProcessed = true
+          if combatMod and combatMod.addHitParticles then
+            combatMod.addHitParticles(world, m.x or e.x, m.y or e.y, "#00cec9", 5)
+          end
+        end
+      end
+    end
+  end
+end
+
+M.cleanupBoss3Entities = cleanupBoss3Entities
 
 local function cleanupBoss5Entities(world, e, combatMod)
   if not e or e.bossId ~= 5 then return end
@@ -259,6 +352,8 @@ function M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)
     cleanupBoss1Entities(world, e, combat)
   elseif e.isBoss and e.bossId == 2 then
     cleanupBoss2Entities(world, e, combat)
+  elseif e.isBoss and e.bossId == 3 then
+    cleanupBoss3Entities(world, e, combat)
   elseif e.isBoss and e.bossId == 5 then
     cleanupBoss5Entities(world, e, combat)
   end
@@ -638,7 +733,7 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
             world.bossesDefeatedThisRun[bid] = true
             progression.recordCreatureKill("BOSS_" .. tostring(bid))
             progression.recordRunProgress({ bossDefeated = bid }, audioMod)
-            if bid ~= 1 and bid ~= 2 and bid ~= 5 and audioMod and audioMod.play then audioMod.play("death_nova") end
+            if bid ~= 1 and bid ~= 2 and bid ~= 3 and bid ~= 5 and audioMod and audioMod.play then audioMod.play("death_nova") end
             if not e.deathPoolsLaid then
               local bR = e.radius or 34
               local bHitAng = atan2(e.y - player.y, e.x - player.x)
@@ -675,6 +770,7 @@ function M.updateAll(world, worldMod, player, dt60, combat, audioMod, cam)
             end
             cleanupBoss1Entities(world, e, combat)
             cleanupBoss2Entities(world, e, combat)
+            cleanupBoss3Entities(world, e, combat)
             cleanupBoss5Entities(world, e, combat)
           elseif not e.isBossSubTarget then
             M.onEnemyDeath(world, player, e, audioMod, worldMod, cam)

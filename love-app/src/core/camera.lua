@@ -339,6 +339,37 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
         focusX = boss.x * bodyW + px * (1 - bodyW)
         focusY = (boss.y - 10) * bodyW + py * (1 - bodyW)
         targetZoom = cam.baseZoom * zMult
+      elseif boss.bossId == 3 then
+        local isPortrait = cam.viewH > cam.viewW
+        local zStart = isPortrait and 0.94 or 1.00
+        local zPeak  = isPortrait and 1.02 or 1.08
+        local zWide  = isPortrait and 0.84 or 0.90
+        local zEnd   = isPortrait and 0.94 or 0.98
+        local zMult, bodyW
+        if prog < 0.25 then
+          local u = math_min(1, math_max(0, prog / 0.25))
+          u = u * u * (3 - 2 * u)
+          zMult = zStart + (zPeak - zStart) * u
+          bodyW = 1.0
+        elseif prog < 0.55 then
+          local u = math_min(1, math_max(0, (prog - 0.25) / 0.30))
+          u = u * u * (3 - 2 * u)
+          zMult = zPeak + (zWide - zPeak) * u
+          bodyW = 1.0
+        elseif prog < 0.82 then
+          local u = math_min(1, math_max(0, (prog - 0.55) / 0.27))
+          u = u * u * (3 - 2 * u)
+          zMult = zWide
+          bodyW = 1.0 - 0.14 * u
+        else
+          local u = math_min(1, math_max(0, (prog - 0.82) / 0.18))
+          u = u * u * (3 - 2 * u)
+          zMult = zWide + (zEnd - zWide) * u
+          bodyW = 0.86 - 0.30 * u
+        end
+        focusX = boss.x * bodyW + px * (1 - bodyW)
+        focusY = (boss.y - 24) * bodyW + py * (1 - bodyW)
+        targetZoom = cam.baseZoom * zMult
       elseif boss.bossId == 5 then
         local segs = boss.segments
         local bodyX, bodyY = boss.x or 0, boss.y or 0
@@ -391,8 +422,20 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
       focusY = fY
     elseif boss.bossId == 3 and st == "SPAWN_INTRO" then
       local isPortrait = cam.viewH > cam.viewW
-      targetZoom = cam.baseZoom * (isPortrait and 0.94 or 0.86)
-      focusY = boss.y - (isPortrait and 26 or 58)
+      local prog = math_min(1, math_max(0, 1 - (boss.introTimer or 0) / math_max(1, boss.introDuration or 360)))
+      local zA = isPortrait and 0.90 or 0.92
+      local zB = isPortrait and 0.96 or 0.88
+      local zC = isPortrait and 0.92 or 0.86
+      local zMult
+      if prog < 0.50 then
+        local u = prog / 0.50; u = u * u * (3 - 2 * u)
+        zMult = zA + (zB - zA) * u
+      else
+        local u = math_min(1, (prog - 0.50) / 0.50); u = u * u * (3 - 2 * u)
+        zMult = zB + (zC - zB) * u
+      end
+      targetZoom = cam.baseZoom * zMult
+      focusY = boss.y - (isPortrait and (18 + 14 * prog) or (42 + 18 * prog))
     elseif boss.bossId == 5 and st == "SPAWN_INTRO" then
       local fZoom, fX, fY, customDecay = apophisIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, player)
       targetZoom = fZoom

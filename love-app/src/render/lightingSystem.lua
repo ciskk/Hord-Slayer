@@ -1015,7 +1015,7 @@ local function collectLights(world, player, cam, fc)
 
   -- 2. Active Boss + Abyss Arena Core
   local boss = world.currentBoss
-  if boss and not boss.dead and ((boss.hp or 1) > 0 or ((boss.bossId == 1 or boss.bossId == 2 or boss.bossId == 5) and boss.actionState == "DEATH_COLLAPSE")) then
+  if boss and not boss.dead and ((boss.hp or 1) > 0 or ((boss.bossId == 1 or boss.bossId == 2 or boss.bossId == 3 or boss.bossId == 5) and boss.actionState == "DEATH_COLLAPSE")) then
     local bid = boss.bossId or 1
     local bl = BOSS_LIGHTS[bid] or BOSS_LIGHTS[1]
     local br, bg, bb, bRad, bInt = bl[1], bl[2], bl[3], bl[4], bl[5]

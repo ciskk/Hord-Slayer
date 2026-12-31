@@ -1306,8 +1306,9 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
         local sc = isBackLayer and 0.88 or 1.04
         local alpha = isBackLayer and 0.90 or 1.00
 
-        -- Corrente física gótica até o pivô dorsal (zero setLineDash / zero GC)
-        drawLinkChain(0, dorsalY, lx, ly - lr * 1.24 * sc, 4, 6, pal)
+        -- Corrente física gótica ancorada à ombreira lateral (zero cruzamento sobre o rosto/peito)
+        local anchorX = ((lx >= 0) and 22 or -22) * BODY_SCALE
+        drawLinkChain(anchorX, dorsalY, lx, ly - lr * 1.24 * sc, 5, 5, pal)
 
         vg.push()
         vg.translate(lx, ly)
@@ -1422,7 +1423,9 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
   end
 end
 
+local deathFx = require("src.render.bosses.supremeReaperDeath")
 M.BODY_PARTS.lanternsLayer = drawGothicLanternsLayer
+deathFx.bindParts(M.BODY_PARTS)
 
 local function drawTriadClones(e, fc, isEnraged, isP3)
   local list = e.triadClones
@@ -1507,10 +1510,10 @@ local function drawReaperIntroBody(e, fc, progress)
     vg.setStrokeColor(pal.soulBright); vg.setLineWidth(2.8); vg.strokeCircle(0, 0, sealR, 28)
     vg.setStrokeColor(pal.soulGlow); vg.setLineWidth(1.4); vg.strokeCircle(0, 0, sealR * 0.78, 24)
 
-    vg.setFillColor("#ffffff")
+    vg.setFillColor(pal.soulGlow)
     for g = 0, 9 do
       local ga = runeAng + g * (TAU / 10)
-      vg.fillRect(cos(ga) * sealR * 0.89 - 2, sin(ga) * sealR * 0.89 - 2, 4, 4)
+      drawDiamondAt(cos(ga) * sealR * 0.89, sin(ga) * sealR * 0.89, 2.2, 3.0, "#ffffff", pal.soulBright, 0.7)
     end
 
     vg.setStrokeColor(0, 206 / 255, 201 / 255, 0.65); vg.setLineWidth(1.8)
@@ -1589,9 +1592,18 @@ local function drawReaperIntroBody(e, fc, progress)
         local ly = LANTERN_ORBIT_Y * act2 + sin(l.angle) * (dist * LANTERN_ORBIT_ASPECT)
         drawLinkChain(0, 30, lx, ly, 4, 5, pal)
 
-        vg.setFillColor(pal.steelDark); vg.fillRect(lx - 6, ly - 8, 12, 16)
-        vg.setStrokeColor(pal.soulBright); vg.setLineWidth(1.6); vg.strokeRect(lx - 6, ly - 8, 12, 16)
-        drawDiamondAt(lx, ly, 3.2, 4.4, pal.soulGlow, nil, 0)
+        POLY_QUAD[1], POLY_QUAD[2] = lx - 6.0, ly - 6.0
+        POLY_QUAD[3], POLY_QUAD[4] = lx + 6.0, ly - 6.0
+        POLY_QUAD[5], POLY_QUAD[6] = lx + 7.0, ly + 6.0
+        POLY_QUAD[7], POLY_QUAD[8] = lx - 7.0, ly + 6.0
+        vg.setFillColor(pal.robeVoid)
+        tracePolyN(POLY_QUAD, 8); vg.fill()
+        vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.2); vg.stroke()
+        POLY_TRI[1], POLY_TRI[2] = lx - 7.5, ly - 6.0
+        POLY_TRI[3], POLY_TRI[4] = lx, ly - 13.0
+        POLY_TRI[5], POLY_TRI[6] = lx + 7.5, ly - 6.0
+        drawBeveledReliquaryPlate(POLY_TRI, 6, gr.steelPlate, lx - 7.5, ly - 13, lx + 7.5, ly - 6, pal, 1.1, nil, 0, 1, 3, nil, nil, 0)
+        drawDiamondAt(lx, ly, 3.4, 4.8, pal.soulGlow, nil, 0)
       end
     end
 
@@ -1612,8 +1624,8 @@ local function drawReaperIntroBody(e, fc, progress)
       vg.setFillColor(pal.soulBright)
       vg.fillEllipse(-6, -26, 4 + ef * 0.5, 2.5, 0.2, 10)
       vg.fillEllipse(6, -26, 4 + ef * 0.5, 2.5, -0.2, 10)
-      vg.setFillColor("#ffffff")
-      vg.fillRect(-7, -27, 2, 2); vg.fillRect(5, -27, 2, 2)
+      drawDiamondAt(-6, -26, 1.6, 2.0, "#ffffff", nil, 0)
+      drawDiamondAt(6, -26, 1.6, 2.0, "#ffffff", nil, 0)
       vg.setStrokeColor(129 / 255, 236 / 255, 236 / 255, 0.85); vg.setLineWidth(2.4)
       vg.beginPath()
       vg.moveTo(-6, -26); vg.lineTo(-24 - ef * 2, -30)
@@ -1703,6 +1715,13 @@ function M.draw(e, frameCount, world)
       end
     end
     vg.pop()
+    vg.pop()
+    return
+  end
+
+  -- 0. DEATH_COLLAPSE (4 Atos em 360f — morte cinemática própria)
+  if e.actionState == "DEATH_COLLAPSE" then
+    deathFx.draw(e, fc)
     vg.pop()
     return
   end

@@ -32,7 +32,112 @@ M.CONFIG = {
   xp = 2400,
   color = "#00cec9",
   introDuration = 360,
+  deathDuration = mats.DEATH_DURATION,
 }
+
+local function clamp01(v)
+  if v < 0 then return 0 end
+  if v > 1 then return 1 end
+  return v
+end
+
+local function emitDeathLightFlash(x, y, radius, r, g, b, intensity, duration)
+  local ls = package.loaded["src.render.lightingSystem"]
+  if ls and ls.addImpactFlash then
+    ls.addImpactFlash(x, y, radius, r, g, b, intensity, duration)
+  end
+end
+
+function M.cleanupEntities(world, e, combatMod)
+  if not e then return end
+  if e.lanterns then
+    for j = 1, #e.lanterns do
+      local l = e.lanterns[j]
+      if l then
+        l.active = false
+        l.isTargetable = false
+        l.hp = 0
+        l.dead = true
+        l.deathProcessed = true
+      end
+    end
+  end
+  e.lanterns = {}
+  if e.purgatoryChains and e.purgatoryChains.anchors then
+    for j = 1, #e.purgatoryChains.anchors do
+      local a = e.purgatoryChains.anchors[j]
+      if a then
+        a.active = false
+        a.isTargetable = false
+        a.hp = 0
+        a.dead = true
+        a.deathProcessed = true
+      end
+    end
+  end
+  e.purgatoryChains = nil
+  e.sinnerShadow = nil
+  e.soulTether = nil
+  e.tetherActive = false
+  e.tetherTension = 0
+  e.boomerangScythe = nil
+  e.deathToll = nil
+  e.wallOfRestless = nil
+  e.rangedAttack = nil
+  e.blinkTarget = nil
+  e.soulWells = {}
+  e.triadClones = {}
+  e.soulShards = {}
+  e.veilCleaves = {}
+  e.delayedActions = {}
+  e.ghostTrail = {}
+  e.afterImages = {}
+  e.afterimages = e.afterImages
+  e.eyeTrails = {}
+
+  if world then
+    if world.enemyBullets then
+      for j = #world.enemyBullets, 1, -1 do
+        local b = world.enemyBullets[j]
+        if b and (b.owner == e or b.bossId == 3) then table.remove(world.enemyBullets, j) end
+      end
+    end
+    if world.bossProjectiles then
+      for j = #world.bossProjectiles, 1, -1 do
+        local bp = world.bossProjectiles[j]
+        if bp and (bp.owner == e or bp.bossId == 3 or bp.type == "SOUL_SCYTHE") then table.remove(world.bossProjectiles, j) end
+      end
+    end
+    if world.bossTelegraphs then
+      for j = #world.bossTelegraphs, 1, -1 do
+        local t = world.bossTelegraphs[j]
+        if t and t.boss == e then table.remove(world.bossTelegraphs, j) end
+      end
+    end
+    if world.bossShockwaves then
+      for j = #world.bossShockwaves, 1, -1 do
+        local sw = world.bossShockwaves[j]
+        if sw and sw.isReaperWave then table.remove(world.bossShockwaves, j) end
+      end
+    end
+    local enemies = world.enemies
+    if enemies then
+      for j = 1, #enemies do
+        local m = enemies[j]
+        if m and m ~= e and not m.dead and (m.parentBoss == e or m.baseType == "LANTERNA" or m.baseType == "PURGATORY_ANCHOR") then
+          m.active = false
+          m.isTargetable = false
+          m.hp = 0
+          m.dead = true
+          m.deathProcessed = true
+          if combatMod and combatMod.addHitParticles then
+            combatMod.addHitParticles(world, m.x or e.x, m.y or e.y, "#00cec9", 5)
+          end
+        end
+      end
+    end
+  end
+end
 
 local function distToSeg(px, py, x1, y1, x2, y2)
   local vx, vy = x2 - x1, y2 - y1
@@ -909,7 +1014,120 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
 end
 
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
-  if not e or e.dead or e.hp <= 0 then return end
+  if not e or e.dead then return end
+
+  -- 0. DEATH_COLLAPSE (360f / 6.0s em 4 atos próprios)
+  if (e.hp or 0) <= 0 and e.actionState ~= "DEATH_COLLAPSE" then
+    e.hp = 0
+    e.actionState = "DEATH_COLLAPSE"
+    e.deathMaxTimer = M.CONFIG.deathDuration or 360
+    e.deathTimer = e.deathMaxTimer
+    e.deathProgress = 0
+    e.defeatProgress = 0
+    e.deathAct = 1
+    e.deathSeed = floor(random() * 10000)
+    e.deathPoolsLaid = true
+    e.isTargetable = false
+    e.isVulnerable = false
+    e.titleTimer = 0
+    e.deathBeatAct1Crack = false
+    e.deathBeatScytheSlam = false
+    e.deathBeatMaskCrack = false
+    e.deathBeatSouls = false
+    e.deathBeatFade = false
+
+    local angles = {}
+    if e.lanterns then
+      for i = 1, #e.lanterns do
+        local l = e.lanterns[i]
+        if l and l.active and not l.dead then
+          angles[#angles + 1] = l.angle or l.orbitAngle or (((i - 1) / max(1, #e.lanterns)) * TAU)
+        end
+      end
+    end
+    if #angles == 0 then
+      angles[1], angles[2], angles[3] = 0.2, 2.3, 4.4
+    end
+    e.deathLanternAngles = angles
+
+    M.cleanupEntities(world, e, combat)
+    if player then
+      player.iFrames = max(player.iFrames or 0, 90)
+      player.bossIFrames = max(player.bossIFrames or 0, 90)
+    end
+    if audioMod and audioMod.play then audioMod.play("shatter") end
+    if cam and cam.triggerShake then cam.triggerShake(14) end
+    emitDeathLightFlash(e.x, e.y, 290, 0.22, 0.90, 0.94, 0.85, 22)
+    return
+  elseif e.actionState == "DEATH_COLLAPSE" then
+    e.isTargetable = false
+    e.isVulnerable = false
+    if player then
+      player.iFrames = max(player.iFrames or 0, 75)
+      player.bossIFrames = max(player.bossIFrames or 0, 75)
+    end
+    local maxT = max(1, e.deathMaxTimer or M.CONFIG.deathDuration or 360)
+    e.deathTimer = max(0, (e.deathTimer or maxT) - dt60)
+    local p = clamp01(1 - (e.deathTimer / maxT))
+    e.deathProgress = p
+    e.defeatProgress = p
+
+    if p < 0.25 then
+      e.deathAct = 1
+      if cam and cam.triggerShake then cam.triggerShake(1.4 + 2.6 * (p / 0.25)) end
+      if p >= 0.08 and not e.deathBeatAct1Crack then
+        e.deathBeatAct1Crack = true
+        if audioMod and audioMod.play then audioMod.play("monolith_porcelain_crack") end
+        if cam and cam.triggerShake then cam.triggerShake(8) end
+      end
+    elseif p < 0.55 then
+      e.deathAct = 2
+      if p >= 0.27 and not e.deathBeatScytheSlam then
+        e.deathBeatScytheSlam = true
+        if audioMod and audioMod.play then
+          audioMod.play("tombstone_slam")
+          audioMod.play("bell_toll")
+        end
+        if cam and cam.triggerShake then cam.triggerShake(18) end
+        if combat and combat.addHitParticles then
+          combat.addHitParticles(world, e.x + (e.facing or 1) * 28, e.y + 42, "#00cec9", 18)
+          combat.addHitParticles(world, e.x + (e.facing or 1) * 28, e.y + 42, "#dfc17a", 10)
+        end
+        emitDeathLightFlash(e.x + (e.facing or 1) * 28, e.y + 38, 320, 0.26, 0.94, 0.98, 0.90, 26)
+      end
+      if p >= 0.42 and not e.deathBeatMaskCrack then
+        e.deathBeatMaskCrack = true
+        if audioMod and audioMod.play then audioMod.play("death_collapse") end
+        if cam and cam.triggerShake then cam.triggerShake(11) end
+      end
+    elseif p < 0.82 then
+      e.deathAct = 3
+      if p >= 0.56 and not e.deathBeatSouls then
+        e.deathBeatSouls = true
+        if audioMod and audioMod.play then
+          audioMod.play("death_evaporate")
+          audioMod.play("singularity")
+        end
+        if cam and cam.triggerShake then cam.triggerShake(9) end
+      end
+    else
+      e.deathAct = 4
+      if p >= 0.84 and not e.deathBeatFade then
+        e.deathBeatFade = true
+        if audioMod and audioMod.play then audioMod.play("forcefield") end
+        if cam and cam.triggerShake then cam.triggerShake(3) end
+      end
+    end
+
+    if e.deathTimer <= 0 then
+      e.deathProgress = 1.0
+      e.defeatProgress = 1.0
+      e.actionState = "DEAD"
+      e.dead = true
+      M.cleanupEntities(world, e, combat)
+    end
+    return
+  end
   e.floatBob = sin((world.frameCount or 0) * 0.08) * 5
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
   local hpRatio = (player.hp or 100) / max(1, player.maxHp or 100)
@@ -1248,6 +1466,47 @@ end
 
 function M.draw(e, frameCount, world)
   supremeReaperRenderer.draw(e, frameCount, world)
+end
+
+function M.runDeathUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
+  local prevTheme = environment.getTheme()
+  environment.setThemeImmediate("REAPER")
+  local w = worldMod.new({ arenaTheme = "REAPER", sandboxMode = true })
+  local p = { x = -120, y = 0, radius = 14, hp = 500, maxHp = 500, iFrames = 0, bossIFrames = 0, characterKey = "KNIGHT" }
+  local boss = spawner.spawnBoss(w, p, 3, nil, cam, combat)
+  w.currentBoss = boss
+  boss.actionState = "CHASE"
+  boss.isTargetable = true
+  boss.soulWells = { { x = 0, y = 0, radius = 44, fuse = 20, detonated = false } }
+  boss.boomerangScythe = { active = true, x = 50, y = 0 }
+  w.bossProjectiles = { { owner = boss, bossId = 3, type = "SOUL_SCYTHE", x = 30, y = 0 } }
+  w.enemyBullets = { { owner = boss, bossId = 3, x = 10, y = 0 } }
+
+  local sfxLog = {}
+  local mockAudio = { play = function(name) sfxLog[name] = (sfxLog[name] or 0) + 1 end }
+
+  -- Trigger death
+  boss.hp = 0
+  M.update(w, p, boss, 1.0, combat, nil, mockAudio, cam)
+  assert(boss.actionState == "DEATH_COLLAPSE", "Boss 3 must enter DEATH_COLLAPSE on hp=0")
+  assert(boss.dead ~= true, "Boss 3 must remain not dead during DEATH_COLLAPSE")
+  assert(#(boss.lanterns or {}) == 0 and #(boss.soulWells or {}) == 0 and boss.boomerangScythe == nil, "cleanupEntities must clear sub-entities")
+  assert(#w.bossProjectiles == 0 and #w.enemyBullets == 0, "cleanupEntities must clear Boss 3 projectiles/bullets")
+  assert(p.iFrames >= 75 and p.bossIFrames >= 75, "player must receive iFrames during DEATH_COLLAPSE")
+
+  for _ = 1, 370 do
+    if boss.dead then break end
+    M.update(w, p, boss, 1.0, combat, nil, mockAudio, cam)
+  end
+  assert(boss.dead == true and boss.actionState == "DEAD", "Boss 3 must finish in DEAD state after 360f")
+  assert(boss.deathProgress == 1.0, "Boss 3 deathProgress must end at 1.0")
+  local reqSfx = { "shatter", "monolith_porcelain_crack", "tombstone_slam", "bell_toll", "death_collapse", "death_evaporate", "singularity", "forcefield" }
+  for i = 1, #reqSfx do
+    assert((sfxLog[reqSfx[i]] or 0) >= 1, "Missing Boss 3 death SFX beat: " .. reqSfx[i])
+  end
+  environment.setThemeImmediate(prevTheme)
+  print("[UNIT BOSS4 FASE5 LIFECYCLE] OK death=360f sfx=8/8 cleanup=OK iFrames>=75")
+  return true
 end
 
 return M

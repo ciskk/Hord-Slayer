@@ -112,6 +112,14 @@ local EXTRA_QA_SCENARIOS = {
   "boss1_mist_dash_qa",
   "v1_boss1_mist_combat",
   "v1_boss3_intro",
+  "v1_boss3_reaper_p1",
+  "v1_boss3_reaper_p2",
+  "v1_boss3_reaper_vuln",
+  "v1_boss3_death_act1",
+  "v1_boss3_death_act2",
+  "v1_boss3_death_act3",
+  "v1_boss3_death_act4",
+  "v1_bestiary_thanatos",
   "v1_boss4_intro",
   "v1_arena_ashlands",
   "v1_arena_sandworm",
@@ -561,6 +569,13 @@ local BOSS1_INTRO_SCENES = {
   v1_boss1_intro_roar       = { progress = 0.888, titleTimer = 42,  addShockwave = true,  addBloodPools = false },
   v1_boss1_intro_skip       = { progress = 0.65,  titleTimer = 126, addShockwave = false, addBloodPools = false, forceSkipHint = true },
   v1_boss1_intro_end        = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addBloodPools = true  },
+}
+
+local BOSS3_DEATH_SCENES = {
+  v1_boss3_death_act1 = { progress = 0.14 },
+  v1_boss3_death_act2 = { progress = 0.40 },
+  v1_boss3_death_act3 = { progress = 0.68 },
+  v1_boss3_death_act4 = { progress = 0.90 },
 }
 
 local BOSS1_DEATH_SCENES = {
@@ -2369,6 +2384,97 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
+  elseif BOSS3_DEATH_SCENES[scene] then
+    local cfg = BOSS3_DEATH_SCENES[scene]
+    deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.x = -120; p.y = 20; p.vx = 0; p.vy = 0; p.facing = 1; p.iFrames = 999999
+    world.props = {}; world.gems = {}
+    local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 3
+    boss.x = 60; boss.y = -10; boss.facing = -1
+    boss.hp = 0
+    boss.actionState = "DEATH_COLLAPSE"
+    boss.deathMaxTimer = 360
+    boss.deathTimer = 360 * (1 - cfg.progress)
+    boss.deathProgress = cfg.progress
+    boss.defeatProgress = cfg.progress
+    boss.deathSeed = 1337
+    boss.deathLanternAngles = { 0.2, 2.3, 4.4 }
+    boss.lanterns = {}
+    boss.isEnraged = true; boss.isPhase3 = true
+    boss.isTargetable = false; boss.isVulnerable = false; boss.titleTimer = 0
+    local isPortrait = cam.viewH > cam.viewW
+    local zMult = isPortrait and 0.90 or 0.98
+    if cfg.progress >= 0.25 and cfg.progress < 0.82 then zMult = isPortrait and 0.84 or 0.90 end
+    cam.cinematic.isCinematic = true; cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 1.0
+    cam.cinematic.bossZoom = cam.baseZoom * zMult; cam.cinematic.panX = boss.x; cam.cinematic.panY = boss.y - 24
+    cam.setZoom(cam.cinematic.bossZoom); cam.followTarget(boss.x, boss.y - 24)
+    barks.clear(world); world.waveAnnouncement = nil; world.grid:rebuild(world.enemies)
+    return true
+
+  elseif scene == "v1_boss3_reaper_p1" or scene == "v1_boss3_reaper_p2" or scene == "v1_boss3_reaper_vuln" then
+    deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.evolvedSword = true; p.orbitals = 2
+    world.props = {}; world.gems = {}
+    local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 3
+    boss.isTargetable = true; boss.titleTimer = 0
+    boss.x = p.x + 165; boss.y = p.y - 20; boss.facing = -1
+    boss.enrageBarkSent = true; boss.phase3BarkSent = true
+    boss.scytheAngle = -0.35; boss.scytheTargetAngle = -0.35; boss.prevScytheAngle = -0.35
+    boss.crankAngle = 0.08; boss.wingFlap = 0; boss.floatBob = 0; boss.tilt = 0; boss.tiltTarget = 0
+    local isP2 = (scene == "v1_boss3_reaper_p2")
+    local isVuln = (scene == "v1_boss3_reaper_vuln")
+    boss.isEnraged = isP2; boss.hasEnraged = isP2
+    boss.isPhase3 = false; boss.hasDualScythes = false
+    boss.isVulnerable = isVuln
+    boss.actionState = isVuln and "RECOVERY" or "IDLE"
+    boss.recoveryTimer = isVuln and 120 or 0
+    boss.collapseProgress = isVuln and 0.85 or 0
+    boss.wingSpan = isVuln and 0.38 or (isP2 and 1.00 or 0.90)
+    boss.wingTargetSpan = boss.wingSpan
+    boss.hp = floor(boss.maxHp * (isP2 and 0.36 or (isVuln and 0.62 or 0.85)))
+    boss.jawDrop = isVuln and 0.35 or (isP2 and 0.22 or 0.12)
+    local lCount = isP2 and 4 or 3
+    if isVuln then
+      boss.lanterns = {}
+    else
+      boss.lanterns = {}
+      for i = 1, lCount do
+        local ang = 0.35 + ((i - 1) / lCount) * (math.pi * 2)
+        local lo = {
+          id = 3900 + i, baseType = "LANTERNA", type = "LANTERNA",
+          isBossSubTarget = true, parentBoss = boss, active = true, isTargetable = true,
+          orbitAngle = ang, angle = ang, dist = 112, sway = 0, flickerPhase = i * 2.1,
+          x = boss.x + math.cos(ang) * 112,
+          y = boss.y + 14 + math.sin(ang) * 112 * 0.44,
+          radius = 16, hp = 3200 - i * 350, maxHp = 4000, dead = false, orbitalHitCd = 99,
+        }
+        boss.lanterns[i] = lo
+        world.enemies[#world.enemies + 1] = lo
+      end
+    end
+    boss.orbitalHitCd = 99
+    barks.clear(world); world.grid:rebuild(world.enemies)
+    p.iFrames = 999999
+    return true
+
+  elseif scene == "v1_bestiary_thanatos" then
+    progression.resetInMemory()
+    progression.recordCreatureKill("BOSS_1")
+    progression.recordCreatureKill("BOSS_2")
+    progression.recordCreatureKill("BOSS_3")
+    progression.markAllBestiarySeen()
+    bestiaryScreen.setCategory("BOSS")
+    bestiaryScreen.open("BOSS_3")
+    bestiaryScreen.setDeterministicTime(1.2)
+    deps.setUiScreen("BESTIARY")
+    return true
+
   elseif scene == "v1_boss3_reaper" then
     deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
     local world = deps.getWorld()
@@ -2384,14 +2490,14 @@ function qa.setupParityScene(scene, deps)
     boss.hp = floor(boss.maxHp * 0.16)
     boss.x = p.x + 165; boss.y = p.y - 25; boss.facing = -1
     boss.titleTimer = 0
-    boss.scytheAngle = 0.4; boss.scytheTargetAngle = 0.4; boss.prevScytheAngle = 0.4
-    boss.wingSpan = 0.20; boss.wingTargetSpan = 0.20; boss.wingFlap = 0
-    boss.floatBob = 0; boss.jawDrop = 0; boss.jawTarget = 0; boss.tilt = 0; boss.tiltTarget = 0
+    boss.scytheAngle = -0.35; boss.scytheTargetAngle = -0.35; boss.prevScytheAngle = -0.35
+    boss.wingSpan = 1.05; boss.wingTargetSpan = 1.05; boss.wingFlap = 0
+    boss.floatBob = 0; boss.jawDrop = 0.22; boss.jawTarget = 0.22; boss.tilt = 0; boss.tiltTarget = 0
     for i, l in ipairs(boss.lanterns or {}) do
-      local ang = ((i - 1) / math.max(1, #boss.lanterns)) * (math.pi * 2)
-      l.orbitAngle = ang; l.angle = ang; l.dist = 110; l.sway = 0
-      l.x = boss.x + math.cos(ang) * 110
-      l.y = boss.y + math.sin(ang) * 110 * 0.48
+      local ang = 0.35 + ((i - 1) / math.max(1, #boss.lanterns)) * (math.pi * 2)
+      l.orbitAngle = ang; l.angle = ang; l.dist = 112; l.sway = 0
+      l.x = boss.x + math.cos(ang) * 112
+      l.y = boss.y + 14 + math.sin(ang) * 112 * 0.44
       l.isTargetable = true; l.active = true; l.orbitalHitCd = 99
     end
     boss.orbitalHitCd = 99
@@ -4208,6 +4314,55 @@ function qa.stepParityScript(scene, frame, deps)
         b.hasTriggeredTitle = true; b.titleTimer = 115; b.titleMaxTimer = 210
       end
     end
+  elseif BOSS3_DEATH_SCENES[scene] then
+    local cfg = BOSS3_DEATH_SCENES[scene]
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      world.waveAnnouncement = nil
+      local b = world.currentBoss
+      if b then
+        b.x = 60; b.y = -10; b.facing = -1
+        b.hp = 0; b.actionState = "DEATH_COLLAPSE"
+        b.deathMaxTimer = 360; b.deathTimer = 360 * (1 - cfg.progress)
+        b.deathProgress = cfg.progress; b.defeatProgress = cfg.progress
+        b.deathSeed = 1337; b.deathLanternAngles = { 0.2, 2.3, 4.4 }
+        b.lanterns = {}; b.isEnraged = true; b.isPhase3 = true
+        b.isTargetable = false; b.isVulnerable = false; b.titleTimer = 0
+      end
+    end
+  elseif scene == "v1_boss3_reaper_p1" or scene == "v1_boss3_reaper_p2" or scene == "v1_boss3_reaper_vuln" then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b and p then
+        local isP2 = (scene == "v1_boss3_reaper_p2")
+        local isVuln = (scene == "v1_boss3_reaper_vuln")
+        b.x = p.x + 165; b.y = p.y - 20; b.facing = -1
+        b.actionState = isVuln and "RECOVERY" or "IDLE"; b.recoveryTimer = isVuln and 120 or 0; b.titleTimer = 0
+        b.isEnraged = isP2; b.hasEnraged = isP2; b.isPhase3 = false; b.hasDualScythes = false
+        b.isVulnerable = isVuln; b.collapseProgress = isVuln and 0.85 or 0
+        b.scytheAngle = -0.35; b.scytheTargetAngle = -0.35; b.prevScytheAngle = -0.35; b.crankAngle = 0.08
+        b.wingSpan = isVuln and 0.38 or (isP2 and 1.00 or 0.90); b.wingTargetSpan = b.wingSpan; b.wingFlap = 0
+        b.floatBob = 0; b.jawDrop = isVuln and 0.35 or (isP2 and 0.22 or 0.12); b.jawTarget = b.jawDrop
+        b.tilt = 0; b.tiltTarget = 0; b.ghostTrail = {}; b.orbitalHitCd = 99
+        for i, l in ipairs(b.lanterns or {}) do
+          local ang = 0.35 + ((i - 1) / math.max(1, #b.lanterns)) * (math.pi * 2)
+          l.orbitAngle = ang; l.angle = ang; l.dist = 112; l.sway = 0; l.orbitalHitCd = 99
+          l.x = b.x + math.cos(ang) * 112
+          l.y = b.y + 14 + math.sin(ang) * 112 * 0.44
+        end
+      end
+    end
   elseif scene == "v1_boss3_reaper" then
     -- Freeze pose/effects to match HTML5 capture_original.mjs (isPaused=true snapshot) while running live FPS
     input.x = 0; input.y = 0
@@ -4223,15 +4378,15 @@ function qa.stepParityScript(scene, frame, deps)
         b.actionState = "DEATH_TOLL_ACTIVE"; b.titleTimer = 0
         b.hasEnraged = true; b.isEnraged = true; b.isPhase3 = true; b.hasDualScythes = true
         b.enrageBarkSent = true; b.phase3BarkSent = true
-        b.scytheAngle = 0.4; b.scytheTargetAngle = 0.4; b.prevScytheAngle = 0.4; b.crankAngle = 0
-        b.wingSpan = 0.20; b.wingTargetSpan = 0.20; b.wingFlap = 0
-        b.floatBob = 0; b.jawDrop = 0; b.jawTarget = 0; b.tilt = 0; b.tiltTarget = 0
+        b.scytheAngle = -0.35; b.scytheTargetAngle = -0.35; b.prevScytheAngle = -0.35; b.crankAngle = 0
+        b.wingSpan = 1.05; b.wingTargetSpan = 1.05; b.wingFlap = 0
+        b.floatBob = 0; b.jawDrop = 0.22; b.jawTarget = 0.22; b.tilt = 0; b.tiltTarget = 0
         b.ghostTrail = {}; b.orbitalHitCd = 99
         for i, l in ipairs(b.lanterns or {}) do
-          local ang = ((i - 1) / math.max(1, #b.lanterns)) * (math.pi * 2)
-          l.orbitAngle = ang; l.angle = ang; l.dist = 110; l.sway = 0; l.orbitalHitCd = 99
-          l.x = b.x + math.cos(ang) * 110
-          l.y = b.y + math.sin(ang) * 110 * 0.48
+          local ang = 0.35 + ((i - 1) / math.max(1, #b.lanterns)) * (math.pi * 2)
+          l.orbitAngle = ang; l.angle = ang; l.dist = 112; l.sway = 0; l.orbitalHitCd = 99
+          l.x = b.x + math.cos(ang) * 112
+          l.y = b.y + 14 + math.sin(ang) * 112 * 0.44
         end
         b.deathToll = { chimesLeft = 1, nextChimeTimer = 40, rings = { { x = b.x, y = b.y, r = 165, maxR = 680, safeOffset = 0.6 } } }
         b.soulWells = { { x = p.x - 90, y = p.y + 65, radius = 44, fuse = 25, maxFuse = 44, detonated = false } }

@@ -8274,6 +8274,29 @@ function love.load(args)
     unitChecks.desert_cactus_hazards = runDesertCactusHazardUnitTest()
     unitChecks.boss_spawn_intro_slowmo = require("src.systems.bossPhaseCinematic").runSpawnIntroSlowMoUnitTest(worldMod, playerMod, spawner, cam, environment)
     unitChecks.boss2_death_phase1 = require("src.entities.bosses.abyssalMonolith").runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment)
+    do
+      local rMats = require("src.render.bosses.supremeReaperMaterials")
+      local rRen = require("src.render.bosses.supremeReaperRenderer")
+      local rScythe = require("src.render.bosses.supremeReaperScythe")
+      local rDeath = require("src.render.bosses.supremeReaperDeath")
+      local rEnt = require("src.entities.bosses.supremeReaper")
+      local okR = rMats.runPhase1UnitTest()
+        and rRen.runPhase2UnitTest()
+        and rScythe.runPhase3UnitTest()
+        and rRen.runPhase4UnitTest()
+        and rDeath.runUnitTest()
+        and rEnt.runDeathUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
+      assert(okR == true, "Boss 4 (Thanatos) unit tests failed")
+      local prevQ = graphicsQuality.getVisualQuality()
+      for _, qm in ipairs({ "low", "medium", "high" }) do
+        graphicsQuality.setVisualQuality(qm)
+        local smokeMock = { bossId = 3, x = 0, y = 0, facing = 1, radius = 44, actionState = "IDLE", lanterns = {} }
+        vg.reset(); rRen.draw(smokeMock, 30, nil)
+      end
+      graphicsQuality.setVisualQuality(prevQ)
+      unitChecks.boss4_reaper_zero_gc = true
+      print("[UNIT BOSS4 REAPER ZERO-GC] OK")
+    end
     unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
     unitChecks.phase5_dynamic_lighting = ls.runUnitTest(worldPipeline, graphicsQuality, postfx)
     unitChecks.phase6_cinematic_fx = cfx.runUnitTest(worldPipeline, graphicsQuality, postfx)
@@ -8644,6 +8667,7 @@ function love.load(args)
       desert_cactus_hazards = unitChecks.desert_cactus_hazards,
       boss_spawn_intro_slowmo = unitChecks.boss_spawn_intro_slowmo,
     boss2_death_phase1 = unitChecks.boss2_death_phase1,
+      boss4_reaper_zero_gc = unitChecks.boss4_reaper_zero_gc,
       phase4_silhouette_shadows = unitChecks.phase4_silhouette_shadows,
       phase5_dynamic_lighting = unitChecks.phase5_dynamic_lighting,
       phase6_cinematic_fx = unitChecks.phase6_cinematic_fx,

@@ -288,6 +288,8 @@ end
 local function drawScytheModel(e, isVuln, isEnraged, isP3, fc, isShadowPass, outwardFlip)
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
   local isGlow = (e and e.scytheGlow and e.scytheGlow > 0) or false
+  local isEmbedded = (e and e._isEmbedded) == true
+  local shaftBotY = isEmbedded and 32 or 44
   local glowAmt = isGlow and 0.9 or 0.25
 
   vg.push()
@@ -295,11 +297,11 @@ local function drawScytheModel(e, isVuln, isEnraged, isP3, fc, isShadowPass, out
     vg.scale(-1, 1)
   end
 
-  -- 1. Haste chanfrada (y = -86..+44, x = ±3.2) + ponta lanceta (+44..+58)
+  -- 1. Haste chanfrada (y = -86..+44 ou +32 quando cravada no piso) + ponta lanceta (+44..+58)
   POLY_QUAD[1], POLY_QUAD[2] = -3.2, -86
   POLY_QUAD[3], POLY_QUAD[4] =  3.2, -86
-  POLY_QUAD[5], POLY_QUAD[6] =  3.2,  44
-  POLY_QUAD[7], POLY_QUAD[8] = -3.2,  44
+  POLY_QUAD[5], POLY_QUAD[6] =  3.2,  shaftBotY
+  POLY_QUAD[7], POLY_QUAD[8] = -3.2,  shaftBotY
 
   -- Ponta lanceta do pomo
   POLY_TRI[1], POLY_TRI[2] = -3.4, 44
@@ -309,17 +311,21 @@ local function drawScytheModel(e, isVuln, isEnraged, isP3, fc, isShadowPass, out
   if isShadowPass then
     vg.setFillColor(pal.ink)
     tracePolyN(POLY_QUAD, 8); vg.fill()
-    tracePolyN(POLY_TRI, 6); vg.fill()
+    if not isEmbedded then
+      tracePolyN(POLY_TRI, 6); vg.fill()
+    end
   else
     vg.setFillGradient(setLin(gr.steelPlate, -3.2, 0, 3.2, 0))
     tracePolyN(POLY_QUAD, 8); vg.fill()
     vg.setFillGradient(nil)
     vg.setStrokeColor(pal.steelInk); vg.setLineWidth(1.5); vg.stroke()
     vg.setStrokeColor(pal.steelEdge, 0.55); vg.setLineWidth(0.9)
-    vg.beginPath(); vg.moveTo(-2.2, -85); vg.lineTo(-2.2, 43); vg.stroke()
+    vg.beginPath(); vg.moveTo(-2.2, -85); vg.lineTo(-2.2, shaftBotY - 1); vg.stroke()
 
-    -- Ponta lanceta chanfrada
-    drawBeveledReliquaryPlate(POLY_TRI, 6, gr.steelPlate, -3.4, 44, 3.4, 58, pal, 1.1, nil, 0, 1, 5, nil, nil, 0)
+    -- Ponta lanceta chanfrada (oculta quando cravada na pedra)
+    if not isEmbedded then
+      drawBeveledReliquaryPlate(POLY_TRI, 6, gr.steelPlate, -3.4, 44, 3.4, 58, pal, 1.1, nil, 0, 1, 5, nil, nil, 0)
+    end
 
     -- 4 amarrações em X
     vg.setStrokeColor(pal.steelInk)
@@ -327,8 +333,10 @@ local function drawScytheModel(e, isVuln, isEnraged, isP3, fc, isShadowPass, out
     vg.beginPath()
     for i = 1, #WRAP_Y do
       local wy = WRAP_Y[i]
-      vg.moveTo(-3.8, wy - 4.2); vg.lineTo(3.8, wy + 4.2)
-      vg.moveTo(-3.8, wy + 4.2); vg.lineTo(3.8, wy - 4.2)
+      if not isEmbedded or wy < shaftBotY - 4 then
+        vg.moveTo(-3.8, wy - 4.2); vg.lineTo(3.8, wy + 4.2)
+        vg.moveTo(-3.8, wy + 4.2); vg.lineTo(3.8, wy - 4.2)
+      end
     end
     vg.stroke()
     vg.setStrokeColor(pal.steelLit)
@@ -338,20 +346,24 @@ local function drawScytheModel(e, isVuln, isEnraged, isP3, fc, isShadowPass, out
     -- 3 colarinhos reliquários (y = -56, -14, +24)
     for i = 1, #COLLAR_Y do
       local cy = COLLAR_Y[i]
-      POLY_QUAD[1], POLY_QUAD[2] = -5.4, cy - 4.0
-      POLY_QUAD[3], POLY_QUAD[4] =  5.4, cy - 4.0
-      POLY_QUAD[5], POLY_QUAD[6] =  4.8, cy + 4.0
-      POLY_QUAD[7], POLY_QUAD[8] = -4.8, cy + 4.0
-      drawBeveledReliquaryPlate(POLY_QUAD, 8, gr.steelPlate, -5.4, cy - 4, 5.4, cy + 4, pal, 1.2, nil, 0, 1, 3, nil, nil, 0)
-      if i == 2 then
-        drawSoulGem(0, cy, 2.0, 2.8, pal, glowAmt)
-      else
-        drawReliquaryStud(0, cy, 1.9, pal, glowAmt * 0.4)
+      if not isEmbedded or cy <= 20 then
+        POLY_QUAD[1], POLY_QUAD[2] = -5.4, cy - 4.0
+        POLY_QUAD[3], POLY_QUAD[4] =  5.4, cy - 4.0
+        POLY_QUAD[5], POLY_QUAD[6] =  4.8, cy + 4.0
+        POLY_QUAD[7], POLY_QUAD[8] = -4.8, cy + 4.0
+        drawBeveledReliquaryPlate(POLY_QUAD, 8, gr.steelPlate, -5.4, cy - 4, 5.4, cy + 4, pal, 1.2, nil, 0, 1, 3, nil, nil, 0)
+        if i == 2 then
+          drawSoulGem(0, cy, 2.0, 2.8, pal, glowAmt)
+        else
+          drawReliquaryStud(0, cy, 1.9, pal, glowAmt * 0.4)
+        end
       end
     end
 
-    -- Turíbulo / ampulheta pendular (substitui a manivela serrilhada antiga)
-    drawPendulumCenser(e, pal, isGlow)
+    -- Turíbulo / ampulheta pendular (oculto quando cravada no piso)
+    if not isEmbedded then
+      drawPendulumCenser(e, pal, isGlow)
+    end
 
     -- Balança integrada no colarinho superior
     drawIntegratedScales(e, pal, isVuln)
