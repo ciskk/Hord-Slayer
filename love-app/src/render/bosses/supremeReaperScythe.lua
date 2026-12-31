@@ -1,661 +1,932 @@
 -- love-app/src/render/bosses/supremeReaperScythe.lua
--- 1:1 GPU vector port of Thanatos's monumental scythes:
---   drawOrnateScythe (render.js:1528-2064)
---   drawOffhandScythe (render.js:3196-3210)
---   drawBoomerangScythe (render.js:3302-3393)
---   drawUnarmedSoulFlames (render.js:3215-3297)
+-- Boss 4 (fila de combate / bossId = 3): Thanatos, o Ceifador Supremo
+-- Fase 3: Foice do Destino Gothic-Ink / Neo-Arcana & Postura Dual-Scythe P3.
+-- 100% Zero-GC, estritamente convexa (tri = 0), zero vg.setShadow, suporte a _isShadowPass.
 
 local vg = require("src.render.vg")
+local mats = require("src.render.bosses.supremeReaperMaterials")
 
 local M = {}
 
-local math_sin = math.sin
-local math_cos = math.cos
-local math_atan2 = math.atan2
-local math_floor = math.floor
-local math_max = math.max
+local sin = math.sin
+local cos = math.cos
+local atan2 = math.atan2
+local floor = math.floor
+local max = math.max
+local min = math.min
+local sqrt = math.sqrt
 local PI = math.pi
 local TAU = PI * 2
 
--- Pre-compiled static gradients (zero per-frame GC)
-local G = {
-  orbCyan = vg.compileStops({ { 0, "#81ecec" }, { 0.7, "#00cec9" }, { 1, "#008b8b" } }),
-  orbRed = vg.compileStops({ { 0, "#ff6b81" }, { 0.7, "#ff4757" }, { 1, "#780016" } }),
-  orbVuln = vg.compileStops({ { 0, "#7f8c8d" }, { 0.7, "#636e72" }, { 1, "#2d3436" } }),
-  plasmaP2 = vg.compileStops({
-    { 0, "rgba(255, 118, 117, 0.9)" },
-    { 0.5, "rgba(192, 57, 43, 0.7)" },
-    { 1, "rgba(142, 68, 173, 0)" },
-  }),
-  plasmaP3 = vg.compileStops({
-    { 0, "rgba(255, 255, 255, 0.95)" },
-    { 0.5, "rgba(255, 71, 87, 0.85)" },
-    { 1, "rgba(142, 68, 173, 0)" },
-  }),
-  edgeSteel = vg.compileStops({
-    { 0.0, "#53708a" },
-    { 0.3, "#94bfd6" },
-    { 0.7, "#dff9fb" },
-    { 1.0, "#ffffff" },
-  }),
-  handFlame = vg.compileStops({
-    { 0, "#ffffff" },
-    { 0.3, "#81ecec" },
-    { 0.7, "#00cec9" },
-    { 1, "rgba(0, 206, 201, 0)" },
-  }),
-  grindSaw = vg.compileStops({
-    { 0, "rgba(255, 255, 255, 0.85)" },
-    { 0.35, "rgba(129, 236, 236, 0.65)" },
-    { 0.75, "rgba(0, 206, 201, 0.45)" },
-    { 1.0, "rgba(0, 206, 201, 0)" },
-  }),
-}
+local DASH = mats.DASH
+local SHARED = mats.SHARED
+local POLY_TRI = mats.POLY.TRI
+local POLY_QUAD = mats.POLY.QUAD
+local POLY_BLADE = mats.POLY.BLADE_SEG
 
--- Reusable gradient descriptors
-local descLin = vg.linearGradientCompiled(0, 0, 1, 0, G.edgeSteel)
-local descRad = vg.radialGradientCompiled(0, 0, 0, 0, 0, 1, G.orbCyan)
+local setLin = mats.setLin
+local setRad = mats.setRad
+local tracePolyN = mats.tracePolyN
+local selectPalette = mats.selectPalette
+local drawBeveledReliquaryPlate = mats.drawBeveledReliquaryPlate
+local drawSoulGem = mats.drawSoulGem
+local drawReliquaryStud = mats.drawReliquaryStud
+local drawSpectralEnergyStroke = mats.drawSpectralEnergyStroke
+local drawLinkChain = mats.drawLinkChain
 
-local function useLinGrad(x0, y0, x1, y1, compiled)
-  descLin.x0, descLin.y0, descLin.x1, descLin.y1 = x0, y0, x1, y1
-  descLin.stopCount = compiled.stopCount
-  descLin.stops = compiled.stops
-  descLin.colors = compiled.colors
-  descLin.stopsId = compiled.stopsId
-  vg.setFillGradient(descLin)
+local function clamp(v, lo, hi)
+  if v < lo then return lo end
+  if v > hi then return hi end
+  return v
 end
 
-local function useRadGrad(x0, y0, r0, x1, y1, r1, compiled)
-  descRad.x0, descRad.y0, descRad.r0 = x0, y0, math_max(0, r0 or 0)
-  descRad.x1, descRad.y1, descRad.r1 = x1, y1, math_max(0.001, r1 or 0.001)
-  descRad.stopCount = compiled.stopCount
-  descRad.stops = compiled.stops
-  descRad.colors = compiled.colors
-  descRad.stopsId = compiled.stopsId
-  vg.setFillGradient(descRad)
+-- Helper para losango convexo (zero fillRect em partículas/brilhos)
+local function drawDiamond(cx, cy, rx, ry, fillCol, strokeCol, lw)
+  POLY_QUAD[1], POLY_QUAD[2] = cx, cy - ry
+  POLY_QUAD[3], POLY_QUAD[4] = cx + rx, cy
+  POLY_QUAD[5], POLY_QUAD[6] = cx, cy + ry
+  POLY_QUAD[7], POLY_QUAD[8] = cx - rx, cy
+  vg.setFillColor(fillCol)
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  if strokeCol and lw and lw > 0 then
+    vg.setStrokeColor(strokeCol)
+    vg.setLineWidth(lw)
+    vg.stroke()
+  end
 end
 
-local X_POSITIONS = { -55, -40, 2, 17, 56 }
-local COLLAR_Y = { -72, -18, 36 }
-local GLINTS = { { -25, -116 }, { -41, -88 }, { -68, -96 }, { -92, -88 }, { -122, -76 }, { -148, -52 }, { -170, -16 } }
-local GHOST_BOSS = { scytheAngle = 0, scytheGlow = 0.5, crankAngle = 0 }
-local SPINNING_BOSS = { scytheAngle = 0, scytheGlow = 0.8, crankAngle = 0 }
-local DASH_12_8 = { 12, 8 }
-local DASH_8_6 = { 8, 6 }
-local DASH_2_2 = { 2, 2 }
+-- ============================================================================
+-- 1. Dados Geométricos Estáticos (todos estritamente convexos)
+-- ============================================================================
+local WRAP_Y = { -42, -26, 2, 14 }
+local COLLAR_Y = { -56, -14, 24 }
 
--- Static polygon definitions (color keys resolved per palette state)
-local BACK_RUBY_FACETS = {
-  { pts = { { 14, -96 }, { 32, -101 }, { 50, -78 }, { 30, -82 } }, c = "bright", h = "high" },
-  { pts = { { 32, -101 }, { 46, -90 }, { 56, -60 }, { 50, -78 } }, c = "high", h = "dark" },
-  { pts = { { 30, -82 }, { 50, -78 }, { 56, -60 }, { 38, -68 } }, c = "mid", h = "deep" },
+-- Nós da lâmina principal crescente (6 quads convexos + triângulo de ponta em -186, 54)
+local BLADE_OUTER = {
+  { -6.5, -100 },
+  { -34,  -120 },
+  { -72,  -116 },
+  { -114, -98  },
+  { -150, -64  },
+  { -174, -18  },
+  { -184,  24  },
+}
+local BLADE_INNER = {
+  { -7.5, -84 },
+  { -36,  -76 },
+  { -70,  -72 },
+  { -104, -58 },
+  { -134, -32 },
+  { -158, -2  },
+  { -172,  26 },
+}
+local BLADE_TIP_X, BLADE_TIP_Y = -186, 54
+
+-- Espinhos dorsais convexos sobre o dorso da lâmina principal
+local DORSAL_SPIKES = {
+  { -42, -119, -50, -134, -58, -118 },
+  { -78, -113, -88, -128, -96, -106 },
+  { -116, -96, -127, -110, -134, -80 },
 }
 
+-- 4 estalactites cristalinas abaixo da junção
 local STALACTITES = {
-  { pts = { { -32, -74 }, { -36, -58 }, { -40, -74 } }, c = "mid", h = "bright" },
-  { pts = { { -38, -74 }, { -43, -44 }, { -48, -74 } }, c = "dark", h = "high" },
-  { pts = { { -46, -74 }, { -51, -56 }, { -56, -74 } }, c = "mid", h = "bright" },
-  { pts = { { -54, -74 }, { -58, -65 }, { -62, -74 } }, c = "deep", h = "mid" },
+  { pts = { -32, -76, -37, -56, -42, -76 }, c = "crystalMid",   h = "crystalBright" },
+  { pts = { -40, -76, -46, -42, -52, -75 }, c = "crystalDark",  h = "crystalHigh"   },
+  { pts = { -49, -75, -55, -54, -60, -74 }, c = "crystalMid",   h = "crystalBright" },
+  { pts = { -57, -74, -62, -62, -66, -73 }, c = "crystalDeep",  h = "crystalMid"    },
 }
 
-local BASE_RUBY_FACETS = {
-  { pts = { { -10, -96 }, { -25, -116 }, { -41, -108 }, { -26, -94 } }, c = "bright", h = "high" },
-  { pts = { { -12, -88 }, { -26, -94 }, { -41, -88 }, { -23, -80 } }, c = "mid", h = "bright" },
-  { pts = { { -14, -80 }, { -23, -80 }, { -41, -88 }, { -32, -74 } }, c = "dark", h = "mid" },
-  { pts = { { -41, -108 }, { -48, -102 }, { -50, -86 }, { -41, -88 } }, c = "deep", h = "dark" },
+-- 4 facetas de base + 6 facetas do canal cristalino (10 facetas totais)
+local BASE_CRYSTAL_FACETS = {
+  { pts = { -11, -96, -28, -114, -44, -106, -28, -92 }, c = "crystalBright", h = "crystalHigh"   },
+  { pts = { -13, -88, -28, -92,  -42, -84,  -25, -80 }, c = "crystalMid",    h = "crystalBright" },
+  { pts = { -25, -80, -42, -84,  -34, -76,  -18, -77 }, c = "crystalDark",   h = "crystalMid"    },
+  { pts = { -44, -106, -54, -100, -56, -82, -42, -84 }, c = "crystalDeep",   h = "crystalDark"   },
 }
 
-local RUBY_FACETS = {
-  { pts = { { -48, -102 }, { -68, -96 }, { -70, -82 }, { -50, -86 } }, c = "bright", h = "high" },
-  { pts = { { -68, -96 }, { -92, -88 }, { -94, -74 }, { -70, -82 } }, c = "mid", h = "bright" },
-  { pts = { { -92, -88 }, { -122, -76 }, { -120, -58 }, { -94, -74 } }, c = "bright", h = "glint" },
-  { pts = { { -122, -76 }, { -148, -52 }, { -144, -34 }, { -120, -58 } }, c = "mid", h = "bright" },
-  { pts = { { -148, -52 }, { -170, -16 }, { -160, -2 }, { -144, -34 } }, c = "dark", h = "mid" },
-  { pts = { { -170, -16 }, { -182, 20 }, { -174, 28 }, { -160, -2 } }, c = "bright", h = "high" },
+local CHANNEL_CRYSTAL_FACETS = {
+  { pts = { -54, -100, -76, -96, -78, -80, -56, -82 }, c = "crystalBright", h = "crystalHigh"   },
+  { pts = { -76, -96, -102, -86, -100, -70, -78, -80 }, c = "crystalMid",    h = "crystalBright" },
+  { pts = { -102, -86, -126, -72, -122, -56, -100, -70 }, c = "crystalBright", h = "crystalGlint"  },
+  { pts = { -126, -72, -148, -48, -142, -32, -122, -56 }, c = "crystalMid",    h = "crystalBright" },
+  { pts = { -148, -48, -166, -18, -156, -4,  -142, -32 }, c = "crystalDark",   h = "crystalMid"    },
+  { pts = { -166, -18, -176,  14, -168,  22, -156, -4  }, c = "crystalBright", h = "crystalHigh"   },
 }
 
-local PAL_NORMAL = {
-  deep = "#45040d", dark = "#780c1b", mid = "#b7152b",
-  bright = "#e8253b", high = "#ff4d61", glint = "#ffa8b5",
-  tealMain = "#00cec9", tealGlow = "#81ecec", orb = G.orbCyan,
-}
-local PAL_ENRAGED = {
-  deep = "#45040d", dark = "#780c1b", mid = "#b7152b",
-  bright = "#e8253b", high = "#ff4d61", glint = "#ffa8b5",
-  tealMain = "#ff4757", tealGlow = "#ff6b81", orb = G.orbRed,
-}
-local PAL_VULN = {
-  deep = "#2d3436", dark = "#4b5766", mid = "#636e72",
-  bright = "#8a99a8", high = "#b2bec3", glint = "#dfe6e9",
-  tealMain = "#636e72", tealGlow = "#7f8c8d", orb = G.orbVuln,
+-- 6 micro-brilhos em losango ao longo do canal cristalino
+local GLINTS = {
+  { -28, -108 },
+  { -44, -92  },
+  { -72, -88  },
+  { -104, -78 },
+  { -134, -60 },
+  { -162, -12 },
 }
 
-local function drawFacetList(list, pal, strokeW)
-  vg.setLineWidth(strokeW)
+-- Contra-lâmina traseira (3 quads convexos + ponta triangular)
+local REAR_OUTER = {
+  { 6.5, -100 },
+  { 26,  -104 },
+  { 44,  -88  },
+  { 56,  -62  },
+}
+local REAR_INNER = {
+  { 7.5, -86 },
+  { 24,  -78 },
+  { 38,  -66 },
+  { 48,  -52 },
+}
+local REAR_TIP_X, REAR_TIP_Y = 62, -34
+
+local REAR_CRYSTAL_FACETS = {
+  { pts = { 14, -96, 30, -99, 44, -80, 26, -84 }, c = "crystalBright", h = "crystalHigh" },
+  { pts = { 26, -84, 44, -80, 50, -64, 34, -70 }, c = "crystalMid",    h = "crystalDark" },
+}
+
+-- Lâmina secundária de plasma P2/P3 (3 quads convexos + ponta)
+local PLASMA_OUTER = {
+  { 54, -56 },
+  { 78, -32 },
+  { 102, 4  },
+  { 122, 40 },
+}
+local PLASMA_INNER = {
+  { 48, -52 },
+  { 66, -24 },
+  { 86,  6  },
+  { 102, 30 },
+}
+
+-- Mocks reutilizáveis (single scythe obrigatório no boomerang)
+local GHOST_BOSS = { scytheAngle = 0, scytheGlow = 0.45, crankAngle = 0, _forceSingleScythe = true }
+local SPINNING_BOSS = { scytheAngle = 0, scytheGlow = 0.85, crankAngle = 0, _forceSingleScythe = true }
+
+-- ============================================================================
+-- 2. API de Acoplamento de Pegada (usada pelo renderer para braços/manoplas)
+-- ============================================================================
+function M.getGripPosition(e, bob, isDual, collapseProg, isOffhand, frameCount)
+  local b = bob or 0
+  local cp = collapseProg or 0
+  local fc = frameCount or 0
+  local baseAng = (e and e.scytheAngle) or -0.45
+
+  if not isDual then
+    return mats.SCYTHE_PIVOT_X, mats.SCYTHE_PIVOT_Y + b + cp * 14, baseAng
+  end
+
+  local spreadAng = 0.22 + (baseAng + 0.45) * 0.55
+  if not isOffhand then
+    return mats.DUAL_SCYTHE_PIVOT_X, mats.DUAL_SCYTHE_PIVOT_Y + b + cp * 14, spreadAng
+  end
+  return -mats.DUAL_SCYTHE_PIVOT_X, mats.DUAL_SCYTHE_PIVOT_Y + b + cp * 14, -spreadAng + sin(fc * 0.11) * 0.14
+end
+
+-- ============================================================================
+-- 3. Sub-rotinas Internas (Zero-GC, estritamente convexas)
+-- ============================================================================
+local function drawFacetList(list, pal, lw)
+  vg.setLineWidth(lw or 1.3)
   for i = 1, #list do
     local f = list[i]
     local pts = f.pts
-    vg.setFillColor(pal[f.c])
-    vg.beginPath()
-    vg.moveTo(pts[1][1], pts[1][2])
-    for p = 2, #pts do
-      vg.lineTo(pts[p][1], pts[p][2])
+    local n = #pts
+    if n == 6 then
+      POLY_TRI[1], POLY_TRI[2] = pts[1], pts[2]
+      POLY_TRI[3], POLY_TRI[4] = pts[3], pts[4]
+      POLY_TRI[5], POLY_TRI[6] = pts[5], pts[6]
+      vg.setFillColor(pal[f.c])
+      tracePolyN(POLY_TRI, 6)
+      vg.fill()
+      vg.setStrokeColor(pal[f.h])
+      vg.stroke()
+    else
+      POLY_QUAD[1], POLY_QUAD[2] = pts[1], pts[2]
+      POLY_QUAD[3], POLY_QUAD[4] = pts[3], pts[4]
+      POLY_QUAD[5], POLY_QUAD[6] = pts[5], pts[6]
+      POLY_QUAD[7], POLY_QUAD[8] = pts[7], pts[8]
+      vg.setFillColor(pal[f.c])
+      tracePolyN(POLY_QUAD, 8)
+      vg.fill()
+      vg.setStrokeColor(pal[f.h])
+      vg.stroke()
     end
-    vg.closePath()
-    vg.fill()
-    vg.setStrokeColor(pal[f.h])
-    vg.stroke()
   end
 end
 
-function M.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount, withCrimsonAura)
-  bob = bob or 0
-  collapseProg = collapseProg or 0
-  local fc = frameCount or (e and e.clothWavePhase and math_floor(e.clothWavePhase * 30)) or 0
+local function drawIntegratedScales(e, pal, isVuln)
+  local tilt = clamp((e and e.scalesTilt) or 0, -0.35, 0.35)
+  vg.push()
+  vg.translate(0, -84)
+  vg.rotate(tilt)
+
+  -- Travessa gótica curta integrada ao colarinho superior
+  vg.setStrokeColor(pal.goldShadow)
+  vg.setLineWidth(2.6)
+  vg.beginPath()
+  vg.moveTo(-13, 2); vg.lineTo(0, -1); vg.lineTo(13, 2)
+  vg.stroke()
+  vg.setStrokeColor(pal.goldLit)
+  vg.setLineWidth(1.25)
+  vg.stroke()
+
+  -- Correntes simétricas curtas (5px) + 2 pingentes cristalinos
+  vg.setStrokeColor(pal.goldDark)
+  vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(-13, 2); vg.lineTo(-13, 7)
+  vg.moveTo( 13, 2); vg.lineTo( 13, 7)
+  vg.stroke()
+
+  if isVuln then
+    drawDiamond(-13, 9.2, 2.1, 2.8, pal.crystalMid, pal.ink, 0.8)
+    drawDiamond( 13, 9.2, 2.1, 2.8, pal.crystalMid, pal.ink, 0.8)
+  else
+    drawDiamond(-13, 9.2, 2.1, 2.9, pal.crystalHigh, pal.goldDark, 0.8)
+    drawDiamond( 13, 9.2, 2.1, 2.9, pal.goldHi, pal.goldDark, 0.8)
+  end
+
+  drawReliquaryStud(0, -1, 1.8, pal, 0)
+  vg.pop()
+end
+
+local function drawPendulumCenser(e, pal, isGlow)
+  local cAng = clamp((e and e.crankAngle) or 0, -0.75, 0.75)
+  vg.push()
+  vg.translate(0, 44)
+  vg.rotate(cAng)
+
+  -- Corrente de 3 elos (len = 13px)
+  drawLinkChain(0, 0, 0, 13, 0, 3, pal)
+
+  -- Reliquário / ampulheta bicônica compacta (y = 13..22 -> y total <= +66)
+  POLY_QUAD[1], POLY_QUAD[2] = 0, 12.5
+  POLY_QUAD[3], POLY_QUAD[4] = 4.4, 17.5
+  POLY_QUAD[5], POLY_QUAD[6] = 0, 22.0
+  POLY_QUAD[7], POLY_QUAD[8] = -4.4, 17.5
+  vg.setFillColor(pal.steelDark)
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setStrokeColor(pal.goldLit)
+  vg.setLineWidth(1.1)
+  vg.stroke()
+
+  drawSoulGem(0, 17.5, 2.4, 3.4, pal, isGlow and 0.9 or 0.25)
+  vg.pop()
+end
+
+local function traceBladeQuad(outer, inner, idx)
+  local o0, o1 = outer[idx], outer[idx + 1]
+  local i1, i0 = inner[idx + 1], inner[idx]
+  POLY_BLADE[1], POLY_BLADE[2] = o0[1], o0[2]
+  POLY_BLADE[3], POLY_BLADE[4] = o1[1], o1[2]
+  POLY_BLADE[5], POLY_BLADE[6] = i1[1], i1[2]
+  POLY_BLADE[7], POLY_BLADE[8] = i0[1], i0[2]
+end
+
+local function drawScytheModel(e, isVuln, isEnraged, isP3, fc, isShadowPass, outwardFlip)
+  local pal, gr = selectPalette(isVuln, isEnraged, isP3)
   local isGlow = (e and e.scytheGlow and e.scytheGlow > 0) or false
-  local pal = isVuln and PAL_VULN or (isEnraged and PAL_ENRAGED or PAL_NORMAL)
-  local tealMain = pal.tealMain
-  local tealGlow = pal.tealGlow
-  local metalDark = "#141a1f"
-  local metalPlates = "#222d36"
-  local metalRim = "#374754"
-  local strapColor = "#3d4d5a"
-  local steelSilver = "#dff9fb"
-  local steelEdge = "#ffffff"
+  local glowAmt = isGlow and 0.9 or 0.25
 
   vg.push()
-  vg.translate(36, -10 + bob + collapseProg * 14)
-  vg.rotate((e and e.scytheAngle) or -0.45)
+  if outwardFlip then
+    vg.scale(-1, 1)
+  end
 
-  -- 1A. Coupler disc at end of shaft (y = 70)
-  vg.setFillColor(metalPlates)
-  vg.fillCircle(0, 70, 7.5, 20)
-  vg.setStrokeColor(tealMain)
-  vg.setLineWidth(1.8)
-  vg.strokeCircle(0, 70, 7.5, 20)
+  -- 1. Haste chanfrada (y = -86..+44, x = ±3.2) + ponta lanceta (+44..+58)
+  POLY_QUAD[1], POLY_QUAD[2] = -3.2, -86
+  POLY_QUAD[3], POLY_QUAD[4] =  3.2, -86
+  POLY_QUAD[5], POLY_QUAD[6] =  3.2,  44
+  POLY_QUAD[7], POLY_QUAD[8] = -3.2,  44
 
-  -- 1B. Articulated inertial crank arm (pivot at 0, 70)
-  vg.push()
-  vg.translate(0, 70)
-  vg.rotate((e and e.crankAngle) or 0)
+  -- Ponta lanceta do pomo
+  POLY_TRI[1], POLY_TRI[2] = -3.4, 44
+  POLY_TRI[3], POLY_TRI[4] =  3.4, 44
+  POLY_TRI[5], POLY_TRI[6] =  0.0, 58
 
-  if withCrimsonAura then vg.setShadow(10, "rgba(255, 71, 87, 0.55)", 0, 0) end
-  vg.setFillColor(metalPlates)
-  vg.beginPath()
-  vg.moveTo(2, 0)
-  vg.lineTo(-10, 15)
-  vg.lineTo(-10, 52)
-  vg.lineTo(-24, 60)
-  vg.lineTo(-26, 54)
-  vg.lineTo(-15, 48)
-  vg.lineTo(-15, 13)
-  vg.lineTo(-2, -2)
-  vg.closePath()
-  vg.fill()
-  if withCrimsonAura then vg.clearShadow() end
-  vg.setStrokeColor(tealMain)
-  vg.setLineWidth(1.6)
-  vg.stroke()
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+    tracePolyN(POLY_TRI, 6); vg.fill()
+  else
+    vg.setFillGradient(setLin(gr.steelPlate, -3.2, 0, 3.2, 0))
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+    vg.setFillGradient(nil)
+    vg.setStrokeColor(pal.steelInk); vg.setLineWidth(1.5); vg.stroke()
+    vg.setStrokeColor(pal.steelEdge, 0.55); vg.setLineWidth(0.9)
+    vg.beginPath(); vg.moveTo(-2.2, -85); vg.lineTo(-2.2, 43); vg.stroke()
 
-  -- 7 triangular saw teeth
-  vg.setFillColor(metalPlates)
-  vg.setStrokeColor(tealMain)
-  vg.setLineWidth(1.2)
-  local toothH = 4.8
-  for s = 0, 6 do
-    local ty = 16 + s * toothH
+    -- Ponta lanceta chanfrada
+    drawBeveledReliquaryPlate(POLY_TRI, 6, gr.steelPlate, -3.4, 44, 3.4, 58, pal, 1.1, nil, 0, 1, 5, nil, nil, 0)
+
+    -- 4 amarrações em X
+    vg.setStrokeColor(pal.steelInk)
+    vg.setLineWidth(2.4)
     vg.beginPath()
-    vg.moveTo(-10, ty)
-    vg.lineTo(-2.5, ty + toothH * 0.4)
-    vg.lineTo(-10, ty + toothH)
-    vg.closePath()
-    vg.fill()
+    for i = 1, #WRAP_Y do
+      local wy = WRAP_Y[i]
+      vg.moveTo(-3.8, wy - 4.2); vg.lineTo(3.8, wy + 4.2)
+      vg.moveTo(-3.8, wy + 4.2); vg.lineTo(3.8, wy - 4.2)
+    end
     vg.stroke()
+    vg.setStrokeColor(pal.steelLit)
+    vg.setLineWidth(1.2)
+    vg.stroke()
+
+    -- 3 colarinhos reliquários (y = -56, -14, +24)
+    for i = 1, #COLLAR_Y do
+      local cy = COLLAR_Y[i]
+      POLY_QUAD[1], POLY_QUAD[2] = -5.4, cy - 4.0
+      POLY_QUAD[3], POLY_QUAD[4] =  5.4, cy - 4.0
+      POLY_QUAD[5], POLY_QUAD[6] =  4.8, cy + 4.0
+      POLY_QUAD[7], POLY_QUAD[8] = -4.8, cy + 4.0
+      drawBeveledReliquaryPlate(POLY_QUAD, 8, gr.steelPlate, -5.4, cy - 4, 5.4, cy + 4, pal, 1.2, nil, 0, 1, 3, nil, nil, 0)
+      if i == 2 then
+        drawSoulGem(0, cy, 2.0, 2.8, pal, glowAmt)
+      else
+        drawReliquaryStud(0, cy, 1.9, pal, glowAmt * 0.4)
+      end
+    end
+
+    -- Turíbulo / ampulheta pendular (substitui a manivela serrilhada antiga)
+    drawPendulumCenser(e, pal, isGlow)
+
+    -- Balança integrada no colarinho superior
+    drawIntegratedScales(e, pal, isVuln)
   end
 
-  -- 1C. Pommel orb at tip of crank
-  if withCrimsonAura then vg.setShadow(12, "rgba(255, 71, 87, 0.65)", 0, 0) end
-  useRadGrad(-25.5, 58.5, 1, -24, 60, 5.5, pal.orb)
-  vg.fillCircle(-24, 60, 5.5, 18)
-  vg.setFillGradient(nil)
-  if withCrimsonAura then vg.clearShadow() end
-  vg.setStrokeColor(metalDark)
-  vg.setLineWidth(1.2)
-  vg.strokeCircle(-24, 60, 5.5, 18)
+  -- 2. Encaixe superior catedral (y = -86..-100) + astrolábio rúnico
+  POLY_QUAD[1], POLY_QUAD[2] = -6.8, -100
+  POLY_QUAD[3], POLY_QUAD[4] =  6.8, -100
+  POLY_QUAD[5], POLY_QUAD[6] =  8.0,  -86
+  POLY_QUAD[7], POLY_QUAD[8] = -8.0,  -86
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+  else
+    drawBeveledReliquaryPlate(POLY_QUAD, 8, gr.steelPlate, -8, -100, 8, -86, pal, 1.35, nil, 0, 1, 3, nil, nil, isGlow and 0.8 or 0)
 
-  vg.pop()
-
-  -- Coupler axis pin
-  vg.setFillColor(metalDark)
-  vg.fillCircle(0, 70, 3.5, 14)
-  vg.setStrokeColor(tealMain)
-  vg.setLineWidth(1.0)
-  vg.strokeCircle(0, 70, 3.5, 14)
-
-  -- 2. Main shaft with X-straps and 3 square collars
-  if withCrimsonAura then vg.setShadow(10, "rgba(255, 71, 87, 0.55)", 0, 0) end
-  vg.setFillColor(metalDark)
-  vg.fillRect(-3.2, -92, 6.4, 162)
-  if withCrimsonAura then vg.clearShadow() end
-  vg.setStrokeColor(metalRim)
-  vg.setLineWidth(0.8)
-  vg.strokeRect(-3.2, -92, 6.4, 162)
-
-  vg.setStrokeColor(strapColor)
-  vg.setLineWidth(1.8)
-  for i = 1, #X_POSITIONS do
-    local py = X_POSITIONS[i]
+    vg.push()
+    vg.translate(0, -93)
+    vg.rotate((e and e.astrolabeAngle) or 0)
+    vg.setStrokeColor(pal.goldShadow); vg.setLineWidth(2.2); vg.strokeCircle(0, 0, 10.2, 18)
+    vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.1); vg.strokeCircle(0, 0, 10.2, 18)
+    vg.setStrokeColor(pal.soulBright, 0.85); vg.setLineWidth(1.2)
     vg.beginPath()
-    vg.moveTo(-4, py - 4); vg.lineTo(4, py + 4)
-    vg.moveTo(-4, py + 4); vg.lineTo(4, py - 4)
+    for a = 0, 3 do
+      local aa = a * (PI * 0.5)
+      local ca, sa = cos(aa), sin(aa)
+      vg.moveTo(ca * 7.2, sa * 7.2)
+      vg.lineTo(ca * 13.0, sa * 13.0)
+    end
     vg.stroke()
+    vg.pop()
+
+    drawSoulGem(0, -93, 2.7, 3.6, pal, glowAmt)
   end
 
-  for i = 1, #COLLAR_Y do
-    local cy = COLLAR_Y[i]
-    vg.setFillColor(metalPlates)
-    vg.fillRect(-5.5, cy - 4.5, 11, 9)
-    vg.setStrokeColor(tealMain)
-    vg.setLineWidth(1.4)
-    vg.strokeRect(-5.5, cy - 4.5, 11, 9)
-    vg.setFillColor(tealGlow)
-    vg.fillRect(-1.5, cy - 1.5, 3, 3)
-  end
-
-  -- Scales of the Damned suspended from top collar (-72)
-  vg.push()
-  vg.translate(0, -72)
-  vg.setStrokeColor("rgba(241, 196, 15, 0.65)")
-  vg.setLineWidth(1.0)
-  vg.setLineDash(DASH_2_2)
-  vg.beginPath()
-  vg.moveTo(0, 4); vg.lineTo(0, 18)
-  vg.stroke()
-  vg.setLineDash(nil)
-
-  vg.translate(0, 18)
-  vg.rotate((e and e.scalesTilt) or 0)
-
-  vg.setStrokeColor("#f39c12")
-  vg.setLineWidth(1.4)
-  vg.beginPath()
-  vg.moveTo(-11, 0); vg.lineTo(11, 0)
-  vg.moveTo(-11, 0); vg.lineTo(-11, 5)
-  vg.moveTo(11, 0); vg.lineTo(11, 5)
-  vg.stroke()
-  vg.setFillColor("#ffffff")
-  vg.fillRect(-1, -1, 2, 2)
-
-  -- Left pan (Life / Cyan)
-  vg.setFillColor("#00cec9")
-  vg.beginPath()
-  vg.arc(-11, 6, 2.5, 0, PI, false, 10)
-  vg.closePath()
-  vg.fill()
-
-  -- Right pan (Death / Crimson)
-  vg.setFillColor("#ff4757")
-  vg.beginPath()
-  vg.arc(11, 6, 2.5, 0, PI, false, 10)
-  vg.closePath()
-  vg.fill()
-  vg.pop()
-
-  -- 3. Upper socket block & rotating runic astrolabe
-  vg.setFillColor(metalPlates)
-  vg.beginPath()
-  vg.moveTo(-7.5, -86)
-  vg.lineTo(-6.5, -100)
-  vg.lineTo(6.5, -100)
-  vg.lineTo(7.5, -86)
-  vg.closePath()
-  vg.fill()
-  vg.setStrokeColor(tealMain)
-  vg.setLineWidth(1.6)
-  vg.stroke()
-
-  vg.push()
-  vg.translate(0, -93)
-  vg.rotate((e and e.astrolabeAngle) or 0)
-  vg.setStrokeColor(tealMain)
-  vg.setLineWidth(1.4)
-  vg.strokeCircle(0, 0, 10, 20)
-  for a = 0, 3 do
-    local aa = a * (PI * 0.5)
-    local ca, sa = math_cos(aa), math_sin(aa)
-    vg.beginPath()
-    vg.moveTo(ca * 8, sa * 8)
-    vg.lineTo(ca * 13, sa * 13)
-    vg.stroke()
-  end
-  vg.pop()
-
-  vg.setFillColor(tealGlow)
-  vg.fillRect(-2, -95, 4, 4)
-
-  -- 50% scale block for monumental blade and rear counter-blade
+  -- 3. Bloco monumental das lâminas em 50% (100% convexo, tri = 0)
   vg.push()
   vg.translate(0, -94)
   vg.scale(0.5, 0.5)
   vg.translate(0, 94)
 
-  -- 4. Rear counter-blade
-  if withCrimsonAura then vg.setShadow(12, "rgba(255, 71, 87, 0.55)", 0, 0) end
-  vg.setFillColor(metalPlates)
-  vg.beginPath()
-  vg.moveTo(6.5, -100)
-  vg.bezierCurveTo(28, -110, 52, -88, 62, -34)
-  vg.bezierCurveTo(48, -54, 28, -74, 7.5, -86)
-  vg.closePath()
-  vg.fill()
-  if withCrimsonAura then vg.clearShadow() end
-  vg.setStrokeColor(metalDark)
-  vg.setLineWidth(3.0)
-  vg.stroke()
+  -- 3A. Contra-lâmina traseira (3 quads + ponta triangular)
+  for i = 1, 3 do
+    traceBladeQuad(REAR_OUTER, REAR_INNER, i)
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      tracePolyN(POLY_BLADE, 8); vg.fill()
+    else
+      vg.setFillGradient(setLin(gr.steelPlate, REAR_OUTER[i][1], REAR_OUTER[i][2], REAR_INNER[i + 1][1], REAR_INNER[i + 1][2]))
+      tracePolyN(POLY_BLADE, 8); vg.fill()
+      vg.setFillGradient(nil)
+      vg.setStrokeColor(pal.steelInk); vg.setLineWidth(2.6); vg.stroke()
+    end
+  end
+  POLY_TRI[1], POLY_TRI[2] = REAR_OUTER[4][1], REAR_OUTER[4][2]
+  POLY_TRI[3], POLY_TRI[4] = REAR_TIP_X, REAR_TIP_Y
+  POLY_TRI[5], POLY_TRI[6] = REAR_INNER[4][1], REAR_INNER[4][2]
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_TRI, 6); vg.fill()
+  else
+    vg.setFillColor(pal.steelMid)
+    tracePolyN(POLY_TRI, 6); vg.fill()
+    vg.setStrokeColor(pal.steelInk); vg.setLineWidth(2.4); vg.stroke()
+    drawFacetList(REAR_CRYSTAL_FACETS, pal, 1.4)
 
-  drawFacetList(BACK_RUBY_FACETS, pal, 1.6)
-
-  vg.setLineCap("round")
-  vg.setStrokeColor(steelSilver)
-  vg.setLineWidth(3.6)
-  vg.beginPath()
-  vg.moveTo(62, -34)
-  vg.bezierCurveTo(48, -54, 28, -74, 7.5, -86)
-  vg.stroke()
-  vg.setStrokeColor(steelEdge)
-  vg.setLineWidth(1.8)
-  vg.stroke()
-  vg.setFillColor(steelEdge)
-  vg.fillRect(60, -36, 4, 4)
-
-  -- Enraged / Phase 3 secondary plasma blade
-  local isP3 = (e and e.isPhase3) or false
-  if isEnraged or isP3 then
-    useLinGrad(62, -34, 125, 42, isP3 and G.plasmaP3 or G.plasmaP2)
+    -- Fio metálico da contra-lâmina
+    vg.setStrokeColor(pal.steelEdge); vg.setLineWidth(2.6)
     vg.beginPath()
-    vg.moveTo(62, -34)
-    vg.quadraticCurveTo(95, -10, 125, 42)
-    vg.quadraticCurveTo(80, 15, 48, -54)
-    vg.closePath()
-    vg.fill()
-    vg.setFillGradient(nil)
-
-    vg.setStrokeColor("#ffffff")
-    vg.setLineWidth(isP3 and 3.4 or 2.2)
-    vg.beginPath()
-    vg.moveTo(62, -34)
-    vg.quadraticCurveTo(95, -10, 125, 42)
+    vg.moveTo(REAR_TIP_X, REAR_TIP_Y)
+    for i = 4, 1, -1 do
+      vg.lineTo(REAR_INNER[i][1], REAR_INNER[i][2])
+    end
     vg.stroke()
-
-    vg.setStrokeColor(isP3 and "#ff7675" or "#ff4757")
-    vg.setLineWidth(1.6)
-    vg.beginPath()
-    vg.moveTo(125, 42)
-    vg.lineTo(135 + math_sin(fc * 0.4) * 6, 52)
-    vg.stroke()
+    vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.2); vg.stroke()
   end
 
-  -- 5A. 4 Ruby stalactites under junction
-  drawFacetList(STALACTITES, pal, 1.8)
+  -- 3B. Lâmina secundária de plasma P2/P3 (sem vg.setShadow)
+  if not isShadowPass and not isVuln and (isEnraged or isP3) then
+    for i = 1, 3 do
+      traceBladeQuad(PLASMA_OUTER, PLASMA_INNER, i)
+      vg.setFillGradient(setLin(gr.scythePlasma, PLASMA_INNER[i][1], PLASMA_INNER[i][2], PLASMA_OUTER[i + 1][1], PLASMA_OUTER[i + 1][2]))
+      tracePolyN(POLY_BLADE, 8); vg.fill()
+      vg.setFillGradient(nil)
+    end
+    vg.beginPath()
+    vg.moveTo(PLASMA_OUTER[1][1], PLASMA_OUTER[1][2])
+    for i = 2, 4 do
+      vg.lineTo(PLASMA_OUTER[i][1], PLASMA_OUTER[i][2])
+    end
+    vg.lineTo(134 + sin(fc * 0.36) * 5, 52)
+    drawSpectralEnergyStroke(pal, isP3 and 3.0 or 2.2, 0.45, isP3 and 0.96 or 0.78)
+  end
 
-  -- 5B. Main blade body (domed crest, 3 dorsal spikes, crescent curve, lower barb)
-  if withCrimsonAura then vg.setShadow(12, "rgba(255, 71, 87, 0.55)", 0, 0) end
-  vg.setFillColor(metalPlates)
+  -- 3C. 4 estalactites cristalinas
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    for i = 1, #STALACTITES do
+      local p = STALACTITES[i].pts
+      POLY_TRI[1], POLY_TRI[2], POLY_TRI[3], POLY_TRI[4], POLY_TRI[5], POLY_TRI[6] = p[1], p[2], p[3], p[4], p[5], p[6]
+      tracePolyN(POLY_TRI, 6); vg.fill()
+    end
+  else
+    drawFacetList(STALACTITES, pal, 1.5)
+  end
+
+  -- 3D. Espinhos dorsais da lâmina principal (3 triângulos convexos)
+  for i = 1, #DORSAL_SPIKES do
+    local s = DORSAL_SPIKES[i]
+    POLY_TRI[1], POLY_TRI[2] = s[1], s[2]
+    POLY_TRI[3], POLY_TRI[4] = s[3], s[4]
+    POLY_TRI[5], POLY_TRI[6] = s[5], s[6]
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      tracePolyN(POLY_TRI, 6); vg.fill()
+    else
+      vg.setFillColor(pal.steelMid)
+      tracePolyN(POLY_TRI, 6); vg.fill()
+      vg.setStrokeColor(pal.steelInk); vg.setLineWidth(2.6); vg.stroke()
+      vg.setStrokeColor(pal.steelEdge, 0.72); vg.setLineWidth(1.2)
+      vg.beginPath(); vg.moveTo(s[1], s[2]); vg.lineTo(s[3], s[4]); vg.stroke()
+    end
+  end
+
+  -- 3E. Corpo principal da lâmina crescente (6 quads convexos + ponta)
+  for i = 1, 6 do
+    traceBladeQuad(BLADE_OUTER, BLADE_INNER, i)
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      tracePolyN(POLY_BLADE, 8); vg.fill()
+    else
+      vg.setFillGradient(setLin(gr.steelPlate, BLADE_OUTER[i][1], BLADE_OUTER[i][2], BLADE_INNER[i][1], BLADE_INNER[i][2]))
+      tracePolyN(POLY_BLADE, 8); vg.fill()
+      vg.setFillGradient(nil)
+      vg.setStrokeColor(pal.steelInk); vg.setLineWidth(3.0); vg.stroke()
+    end
+  end
+
+  -- Ponta da lâmina crescente + rebarba gótica no colarinho
+  POLY_TRI[1], POLY_TRI[2] = BLADE_OUTER[7][1], BLADE_OUTER[7][2]
+  POLY_TRI[3], POLY_TRI[4] = BLADE_INNER[7][1], BLADE_INNER[7][2]
+  POLY_TRI[5], POLY_TRI[6] = BLADE_TIP_X, BLADE_TIP_Y
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_TRI, 6); vg.fill()
+    POLY_TRI[1], POLY_TRI[2] = -7.5, -84
+    POLY_TRI[3], POLY_TRI[4] = -24, -76
+    POLY_TRI[5], POLY_TRI[6] = -16, -60
+    tracePolyN(POLY_TRI, 6); vg.fill()
+    vg.pop()
+    vg.pop()
+    return
+  end
+
+  vg.setFillColor(pal.steelLit)
+  tracePolyN(POLY_TRI, 6); vg.fill()
+  vg.setStrokeColor(pal.steelInk); vg.setLineWidth(2.6); vg.stroke()
+
+  -- Rebarba gótica no colarinho inferior
+  POLY_TRI[1], POLY_TRI[2] = -7.5, -84
+  POLY_TRI[3], POLY_TRI[4] = -24, -76
+  POLY_TRI[5], POLY_TRI[6] = -16, -60
+  drawBeveledReliquaryPlate(POLY_TRI, 6, gr.steelPlate, -24, -84, -7.5, -60, pal, 2.0, nil, 0, 1, 5, nil, nil, 0)
+
+  -- Bisel metálico no dorso da lâmina
+  vg.setStrokeColor(pal.steelLit); vg.setLineWidth(2.6)
   vg.beginPath()
-  vg.moveTo(-6.5, -100)
-  vg.quadraticCurveTo(-16, -116, -28, -124)
-  vg.quadraticCurveTo(-38, -120, -46, -114)
-  vg.quadraticCurveTo(-49, -122, -52, -126)
-  vg.lineTo(-58, -118)
-  vg.lineTo(-64, -112)
-  vg.quadraticCurveTo(-68, -120, -73, -122)
-  vg.lineTo(-80, -112)
-  vg.lineTo(-87, -106)
-  vg.quadraticCurveTo(-91, -114, -96, -114)
-  vg.lineTo(-103, -104)
-  vg.lineTo(-110, -96)
-  vg.bezierCurveTo(-140, -86, -170, -58, -186, -14)
-  vg.bezierCurveTo(-196, 20, -194, 44, -186, 58)
-  vg.bezierCurveTo(-182, 36, -174, 14, -164, -8)
-  vg.bezierCurveTo(-148, -38, -118, -62, -60, -74)
-  vg.lineTo(-40, -74)
-  vg.lineTo(-24, -70)
-  vg.lineTo(-16, -60)
-  vg.lineTo(-10, -72)
-  vg.lineTo(-7.5, -86)
-  vg.closePath()
-  vg.fill()
-  if withCrimsonAura then vg.clearShadow() end
-  vg.setStrokeColor(metalDark)
-  vg.setLineWidth(3.6)
+  vg.moveTo(BLADE_OUTER[1][1], BLADE_OUTER[1][2])
+  for i = 2, 7 do
+    vg.lineTo(BLADE_OUTER[i][1], BLADE_OUTER[i][2])
+  end
+  vg.lineTo(BLADE_TIP_X, BLADE_TIP_Y)
   vg.stroke()
 
-  -- Beveled crest trim
-  vg.setStrokeColor(metalRim)
-  vg.setLineWidth(2.4)
-  vg.beginPath()
-  vg.moveTo(-6.5, -100)
-  vg.quadraticCurveTo(-16, -116, -28, -124)
-  vg.quadraticCurveTo(-38, -120, -46, -114)
-  vg.stroke()
+  -- 3F. 10 facetas cristalinas sincronizadas com a fase (P1 turquesa, P2 rubi, P3 eclipse, Vuln ardósia)
+  drawFacetList(BASE_CRYSTAL_FACETS, pal, 1.5)
+  drawFacetList(CHANNEL_CRYSTAL_FACETS, pal, 1.5)
 
-  -- 5C & 5D. 10 Faceted ruby crystals (4 base + 6 channel)
-  drawFacetList(BASE_RUBY_FACETS, pal, 1.6)
-  drawFacetList(RUBY_FACETS, pal, 1.6)
-
-  -- Specular jewel glints
-  vg.setFillColor(pal.glint)
+  -- 6 micro-brilhos em losango
   for i = 1, #GLINTS do
     local g = GLINTS[i]
-    vg.fillRect(g[1] - 2, g[2] - 2, 4, 4)
+    drawDiamond(g[1], g[2], 2.8, 3.8, pal.crystalGlint, nil, 0)
   end
 
-  -- Liquid energy stream along blade channel
-  vg.setLineCap("round")
-  vg.setStrokeColor(isEnraged and "rgba(255, 118, 117, 0.75)" or "rgba(129, 236, 236, 0.75)")
-  vg.setLineWidth(2.4)
+  -- Veio de energia líquida no canal cristalino
   vg.beginPath()
-  vg.moveTo(-48, -102)
-  vg.bezierCurveTo(-90, -90, -140, -50, -182, 20)
-  vg.stroke()
-  vg.setStrokeColor("#ffffff")
-  vg.setLineWidth(1.0)
-  vg.stroke()
+  vg.moveTo(-46, -94)
+  vg.lineTo(-76, -86)
+  vg.lineTo(-108, -74)
+  vg.lineTo(-136, -52)
+  vg.lineTo(-158, -18)
+  vg.lineTo(-174,  18)
+  if isVuln then
+    vg.setStrokeColor(pal.crystalHigh, 0.55)
+    vg.setLineWidth(2.0)
+    vg.stroke()
+  else
+    drawSpectralEnergyStroke(pal, isGlow and 3.0 or 2.2, 0.42, isGlow and 0.98 or 0.78)
+  end
 
-  -- 5E. Beveled metallic razor cutting edge
-  vg.setLineJoin("round")
-  useLinGrad(-60, -74, -186, 58, G.edgeSteel)
+  -- 3G. Fio cortante chanfrado (6 quads convexos ao longo da borda interna)
+  for i = 1, 6 do
+    local ox0, oy0 = BLADE_OUTER[i][1], BLADE_OUTER[i][2]
+    local ox1, oy1 = BLADE_OUTER[i + 1][1], BLADE_OUTER[i + 1][2]
+    local ix0, iy0 = BLADE_INNER[i][1], BLADE_INNER[i][2]
+    local ix1, iy1 = BLADE_INNER[i + 1][1], BLADE_INNER[i + 1][2]
+    POLY_BLADE[1], POLY_BLADE[2] = ix0 + (ox0 - ix0) * 0.24, iy0 + (oy0 - iy0) * 0.24
+    POLY_BLADE[3], POLY_BLADE[4] = ix1 + (ox1 - ix1) * 0.24, iy1 + (oy1 - iy1) * 0.24
+    POLY_BLADE[5], POLY_BLADE[6] = ix1, iy1
+    POLY_BLADE[7], POLY_BLADE[8] = ix0, iy0
+    vg.setFillGradient(setLin(gr.scytheEdge, POLY_BLADE[1], POLY_BLADE[2], ix1, iy1))
+    tracePolyN(POLY_BLADE, 8); vg.fill()
+    vg.setFillGradient(nil)
+  end
+
+  -- Fio luminoso da lâmina (intensificado quando scytheGlow > 0)
   vg.beginPath()
-  vg.moveTo(-186, 58)
-  vg.bezierCurveTo(-182, 36, -174, 14, -164, -8)
-  vg.bezierCurveTo(-148, -38, -118, -62, -60, -74)
-  vg.bezierCurveTo(-110, -68, -140, -42, -156, -14)
-  vg.bezierCurveTo(-168, 12, -176, 36, -186, 58)
-  vg.closePath()
-  vg.fill()
-  vg.setFillGradient(nil)
-  vg.setStrokeColor(metalDark)
-  vg.setLineWidth(2.4)
-  vg.stroke()
+  vg.moveTo(BLADE_TIP_X, BLADE_TIP_Y)
+  for i = 7, 1, -1 do
+    vg.lineTo(BLADE_INNER[i][1], BLADE_INNER[i][2])
+  end
+  if isGlow and not isVuln then
+    drawSpectralEnergyStroke(pal, 3.8, 0.50, 0.95)
+  else
+    vg.setStrokeColor(pal.steelEdge); vg.setLineWidth(3.0); vg.stroke()
+    vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.4); vg.stroke()
+  end
 
-  vg.setStrokeColor(isGlow and "#ffffff" or steelSilver)
-  vg.setLineWidth(isGlow and 5.2 or 3.6)
-  vg.beginPath()
-  vg.moveTo(-186, 58)
-  vg.bezierCurveTo(-182, 36, -174, 14, -164, -8)
-  vg.bezierCurveTo(-148, -38, -118, -62, -60, -74)
-  vg.stroke()
-  vg.setStrokeColor(steelEdge)
-  vg.setLineWidth(isGlow and 2.6 or 1.8)
-  vg.stroke()
-  vg.setLineJoin("miter")
+  -- Destelho em losango na ponta da foice
+  drawDiamond(BLADE_TIP_X, BLADE_TIP_Y, 5.2, 7.6, "#ffffff", pal.steelInk, 1.0)
 
-  -- 5F. Diamond tip glint at (-186, 58)
-  vg.setFillColor(steelEdge)
-  vg.beginPath()
-  vg.moveTo(-186, 51)
-  vg.lineTo(-181, 58)
-  vg.lineTo(-186, 65)
-  vg.lineTo(-191, 58)
-  vg.closePath()
-  vg.fill()
-
-  vg.pop() -- end 50% blade scale
-  vg.pop()
+  vg.pop() -- fim do bloco 50%
+  vg.pop() -- fim do espelhamento outwardFlip
 end
 
--- Exact nested mirror transform matching render.js:3196-3210
-function M.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount)
-  local fc = frameCount or 0
-  bob = bob or 0
-  collapseProg = collapseProg or 0
+-- ============================================================================
+-- 4. API Pública de Renderização das Foices & Chamas Desarmadas
+-- ============================================================================
+function M.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount, isP3, isShadowPass)
+  local fc = frameCount or (e and e.clothWavePhase and floor(e.clothWavePhase * 30)) or 0
+  if isP3 == nil then isP3 = (e and e.isPhase3) == true end
+  if isShadowPass == nil then isShadowPass = (e and e._isShadowPass) == true end
+  local isDual = (e and (e.hasDualScythes or isP3)) and not (e and e._forceSingleScythe)
+  local gx, gy, gripRot = M.getGripPosition(e, bob, isDual, collapseProg, false, fc)
+
   vg.push()
-  vg.translate(-36, -6 + bob + collapseProg * 14)
-  vg.scale(-1, 1)
-  local offAngle = -((e and e.scytheAngle) or -0.45) * 0.75 + math_sin(fc * 0.12) * 0.25
-  vg.rotate(offAngle)
-
-  -- Selective crimson halo on the 5 primary silhouette shapes (keeps details crisp & >=120 FPS)
-  M.drawOrnateScythe(e, 0, isVuln, true, 0, fc, true)
+  vg.translate(gx, gy)
+  vg.rotate(gripRot)
+  drawScytheModel(e, isVuln, isEnraged, isP3, fc, isShadowPass, isDual)
   vg.pop()
 end
 
--- World-space boomerang scythe (render.js:3302-3393)
+function M.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount, isP3, isShadowPass)
+  local fc = frameCount or 0
+  if isP3 == nil then isP3 = (e and e.isPhase3) == true end
+  if isShadowPass == nil then isShadowPass = (e and e._isShadowPass) == true end
+  local gx, gy, gripRot = M.getGripPosition(e, bob, true, collapseProg, true, fc)
+
+  vg.push()
+  vg.translate(gx, gy)
+  vg.rotate(gripRot)
+  drawScytheModel(e, isVuln, isEnraged or isP3, isP3, fc, isShadowPass, false)
+  vg.pop()
+end
+
 function M.drawBoomerangScythe(e, frameCount)
   local S = e and e.boomerangScythe
   if not S or not S.active then return end
   local fc = frameCount or 0
   local r = S.radius or 34
+  local isP3 = (e and e.isPhase3) == true
+  local isEnraged = (e and e.isEnraged) == true or isP3
+  local pal = selectPalette(false, isEnraged, isP3)
+  local pivX = mats.SCYTHE_PIVOT_X * 0.7
+  local pivY = mats.SCYTHE_PIVOT_Y * 0.7
 
   vg.push()
   vg.translate(S.x or 0, S.y or 0)
 
-  -- 1. Spectral motion-blur ghosts
+  -- 1. Ecos espectrais em rotação
   for ghost = 2, 1, -1 do
     vg.push()
     vg.rotate((S.angle or 0) - ghost * 0.28)
     vg.mulAlpha(0.16 / ghost)
-    vg.translate(-36 * 0.7, 10 * 0.7)
+    vg.translate(-pivX, -pivY)
     vg.scale(0.7, 0.7)
-    M.drawOrnateScythe(GHOST_BOSS, 0, false, false, 0, fc)
+    GHOST_BOSS.scytheGlow = 0.45
+    M.drawOrnateScythe(GHOST_BOSS, 0, false, isEnraged, 0, fc, isP3, false)
     vg.pop()
   end
 
-  -- 2. Dashed rotational speed ring
-  vg.setStrokeColor("rgba(0, 206, 201, 0.45)")
+  -- 2. Anel tracejado de velocidade (6 arcos rotativos Zero-GC, sem setLineDash)
+  local ringRot = fc * 0.11
+  vg.setStrokeColor(pal.soulBright, 0.56)
   vg.setLineWidth(2.4)
-  vg.setLineDash(DASH_12_8)
-  vg.setLineDashOffset(-fc * 4)
-  vg.strokeCircle(0, 0, r, 28)
-  vg.setLineDash(nil)
-  vg.setLineDashOffset(0)
+  for seg = 0, 5 do
+    local a0 = ringRot + seg * (TAU / 6)
+    vg.beginPath()
+    vg.arc(0, 0, r, a0, a0 + 0.62, false, 6)
+    vg.stroke()
+  end
 
-  -- 3. Grinding saw disc
+  -- 3. Disco de serra na fase GRINDING
   if S.state == "GRINDING" then
-    local grindR = r + math_sin(fc * 0.4) * 4
-    useRadGrad(0, 0, 4, 0, 0, grindR, G.grindSaw)
-    vg.fillCircle(0, 0, grindR, 28)
+    local grindR = r + sin(fc * 0.4) * 4
+    vg.setFillGradient(setRad(SHARED.grindSaw, 0, 0, 4, 0, 0, grindR))
+    vg.fillCircle(0, 0, grindR, 26)
     vg.setFillGradient(nil)
 
-    vg.setStrokeColor("#ffffff")
-    vg.setLineWidth(2.2)
     local tRot = fc * 0.45
     vg.beginPath()
     for t = 0, 11 do
       local ta = tRot + (t * TAU) / 12
-      local ca, sa = math_cos(ta), math_sin(ta)
-      vg.moveTo(ca * (grindR * 0.6), sa * (grindR * 0.6))
+      local ca, sa = cos(ta), sin(ta)
+      vg.moveTo(ca * (grindR * 0.58), sa * (grindR * 0.58))
       vg.lineTo(ca * grindR, sa * grindR)
+    end
+    drawSpectralEnergyStroke(pal, 1.8, 0.55, 0.90)
+  end
+
+  -- 4. Rastro de retorno (3 traços animados Zero-GC, sem setLineDash)
+  if S.state == "RETURNING" then
+    local toBossAng = atan2((e.y or 0) - (S.y or 0), (e.x or 0) - (S.x or 0))
+    local ca, sa = cos(toBossAng), sin(toBossAng)
+    local phase = (fc * 0.08) % 1
+    vg.setStrokeColor(pal.soulBright, 0.62)
+    vg.setLineWidth(3.0)
+    vg.beginPath()
+    for seg = 0, 2 do
+      local d0 = ((seg + phase) / 3) * 60
+      local d1 = min(60, d0 + 11)
+      vg.moveTo(ca * d0, sa * d0)
+      vg.lineTo(ca * d1, sa * d1)
     end
     vg.stroke()
   end
 
-  -- 4. Returning slipstream
-  if S.state == "RETURNING" then
-    local toBossAng = math_atan2((e.y or 0) - (S.y or 0), (e.x or 0) - (S.x or 0))
-    vg.setStrokeColor("rgba(0, 206, 201, 0.55)")
-    vg.setLineWidth(3.2)
-    vg.setLineDash(DASH_8_6)
-    vg.setLineDashOffset(-fc * 3)
-    vg.beginPath()
-    vg.moveTo(0, 0)
-    vg.lineTo(math_cos(toBossAng) * 60, math_sin(toBossAng) * 60)
-    vg.stroke()
-    vg.setLineDash(nil)
-    vg.setLineDashOffset(0)
-  end
-
-  -- 5. Spinning ornate scythe at 0.7x scale
+  -- 5. Foice principal giratória em 0.7x (sempre single-scythe)
   vg.push()
   vg.rotate(S.angle or 0)
-  vg.translate(-36 * 0.7, 10 * 0.7)
+  vg.translate(-pivX, -pivY)
   vg.scale(0.7, 0.7)
-  SPINNING_BOSS.scytheGlow = (S.state == "GRINDING") and 1.0 or 0.8
-  SPINNING_BOSS.crankAngle = math_sin(fc * 0.3) * 0.5
-  M.drawOrnateScythe(SPINNING_BOSS, 0, false, false, 0, fc)
+  SPINNING_BOSS.scytheGlow = (S.state == "GRINDING") and 1.0 or 0.85
+  SPINNING_BOSS.crankAngle = sin(fc * 0.3) * 0.45
+  M.drawOrnateScythe(SPINNING_BOSS, 0, false, isEnraged, 0, fc, isP3, false)
   vg.pop()
 
   vg.pop()
 end
 
--- Unarmed necromantic hand flames (render.js:3215-3297)
 function M.drawUnarmedSoulFlames(e, bob, frameCount)
   if not e or not e.isUnarmed then return end
   local fc = frameCount or 0
-  bob = bob or 0
-  local h0x, h0y = 32, -8 + bob
-  local h1x, h1y = -22, 2 + bob
+  local b = bob or 0
+  local isVuln = e.isVulnerable == true or e.actionState == "RECOVERY"
+  local isP3 = e.isPhase3 == true
+  local isEnraged = e.isEnraged == true or isP3
+  local pal, gr = selectPalette(isVuln, isEnraged, isP3)
 
-  -- 1. Electric arc connecting both hands
-  if math_floor(fc) % 2 == 0 then
-    local jx = math_sin(fc * 1.73) * 4
-    local jy = math_cos(fc * 2.19) * 4
-    vg.setStrokeColor("rgba(129, 236, 236, 0.85)")
-    vg.setLineWidth(1.8)
+  -- Ancorado exatamente nas manoplas refatoradas
+  local h0x, h0y = 34, -8 + b
+  local h1x, h1y = -16, 10 + b
+
+  -- 1. Arco espectral conectando as duas manoplas
+  if floor(fc) % 2 == 0 then
+    local jx = sin(fc * 1.73) * 4
+    local jy = cos(fc * 2.19) * 4
     vg.beginPath()
     vg.moveTo(h1x, h1y)
     vg.lineTo((h0x + h1x) * 0.5 + jx, (h0y + h1y) * 0.5 + jy)
     vg.lineTo(h0x, h0y)
-    vg.stroke()
+    drawSpectralEnergyStroke(pal, 1.8, 0.45, 0.88)
   end
 
-  -- 2. Soul flame spheres on palms
+  -- 2. Chamas convexas em losango + auréola radial nas palmas
   for i = 0, 1 do
     local hx = (i == 0) and h0x or h1x
     local hy = (i == 0) and h0y or h1y
-    local pulse = math_sin(fc * 0.22 + i * 2) * 3
+    local pulse = sin(fc * 0.22 + i * 2) * 3
     local flameR = 14 + pulse
 
-    useRadGrad(hx, hy, 1, hx, hy, flameR, G.handFlame)
-    vg.fillCircle(hx, hy, flameR, 20)
+    vg.setFillGradient(setRad(gr.soulAura, hx, hy, 1, hx, hy, flameR))
+    vg.fillCircle(hx, hy, flameR, 18)
     vg.setFillGradient(nil)
 
-    vg.setFillColor("rgba(129, 236, 236, 0.65)")
-    vg.beginPath()
-    vg.moveTo(hx - 5, hy)
-    vg.quadraticCurveTo(hx + math_sin(fc * 0.3 + i) * 4, hy - 14 - pulse, hx, hy - 20 - pulse)
-    vg.quadraticCurveTo(hx + 5, hy - 10, hx + 5, hy)
-    vg.closePath()
+    -- Língua de chama externa (losango convexo inclinado)
+    local sway = sin(fc * 0.3 + i) * 3.2
+    POLY_QUAD[1], POLY_QUAD[2] = hx + sway, hy - 20 - pulse
+    POLY_QUAD[3], POLY_QUAD[4] = hx + 5.2, hy - 5.5
+    POLY_QUAD[5], POLY_QUAD[6] = hx, hy + 3.0
+    POLY_QUAD[7], POLY_QUAD[8] = hx - 5.2, hy - 5.5
+    vg.setFillColor(pal.soulGlow, 0.72)
+    tracePolyN(POLY_QUAD, 8)
     vg.fill()
 
-    vg.setFillColor("#ffffff")
+    -- Núcleo interno brilhante
+    drawDiamond(hx + sway * 0.4, hy - 6.5, 2.4, 5.8 + pulse * 0.25, pal.soulCore, nil, 0)
+
+    -- Centelhas orbitais em losango (sem fillRect)
     for p = 0, 1 do
       local pAng = fc * 0.15 + p * PI + i
-      vg.fillRect(hx + math_cos(pAng) * 11 - 1.5, hy + math_sin(pAng) * 11 - 1.5, 3, 3)
+      drawDiamond(hx + cos(pAng) * 11, hy + sin(pAng) * 11, 1.8, 2.6, "#ffffff", nil, 0)
     end
   end
 
-  -- 3. Soul dart muzzle flash
+  -- 3. Flash de disparo de dardo de alma
   if e.unarmedDartTimer ~= nil and e.unarmedDartTimer <= 6 then
-    vg.setFillColor("#ffffff")
-    vg.fillCircle(h0x + 6, h0y, 12, 16)
-    vg.setStrokeColor("#00cec9")
-    vg.setLineWidth(3)
+    drawDiamond(h0x + 8, h0y, 7.5, 11.5, "#ffffff", pal.soulBright, 1.4)
     vg.beginPath()
     vg.moveTo(h0x, h0y)
     vg.lineTo(h0x + 28, h0y)
-    vg.stroke()
+    drawSpectralEnergyStroke(pal, 2.8, 0.50, 0.96)
   end
+end
+
+-- ============================================================================
+-- 5. Auto-teste Headless Zero-GC (Fase 3 — sem screenshots)
+-- ============================================================================
+function M.runPhase3UnitTest()
+  local lg = love.graphics
+  local testC = nil
+  local origTri = love.math.triangulate
+  local origSetShadow = vg.setShadow
+  local prevC = lg.getCanvas()
+  local prevJit = jit and jit.status and jit.status()
+  local triCalls = 0
+  local shadowCalls = 0
+  local deltaKb = 0
+
+  local ok, err = pcall(function()
+    -- 1. Verificação da API de pegada (single vs dual P3 simétrica)
+    local sgx, sgy, srot = M.getGripPosition({ scytheAngle = -0.45 }, 2, false, 0, false, 0)
+    assert(sgx == mats.SCYTHE_PIVOT_X and sgy == mats.SCYTHE_PIVOT_Y + 2 and srot == -0.45, "single grip mismatch")
+    local rgx, rgy, rrot = M.getGripPosition({ scytheAngle = -0.45 }, 0, true, 0, false, 0)
+    local lgx, lgy, lrot = M.getGripPosition({ scytheAngle = -0.45 }, 0, true, 0, true, 0)
+    assert(rgx == mats.DUAL_SCYTHE_PIVOT_X and lgx == -mats.DUAL_SCYTHE_PIVOT_X, "dual grip X mismatch")
+    assert(rgy == lgy and rrot > 0 and lrot < 0, "dual grip outward symmetry failed")
+
+    local renderer = require("src.render.bosses.supremeReaperRenderer")
+    local drawBodyCore = renderer.BODY_PARTS and renderer.BODY_PARTS.drawBodyCore
+    assert(type(drawBodyCore) == "function", "BODY_PARTS.drawBodyCore missing")
+
+    testC = lg.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+    lg.setCanvas(testC)
+
+    vg.setShadow = function(...)
+      shadowCalls = shadowCalls + 1
+      return origSetShadow(...)
+    end
+
+    local mock = {
+      x = 128, y = 140, radius = 44, facing = 1,
+      actionState = "IDLE", wingSpan = 0.90, wingFlap = 0.06,
+      scytheAngle = -0.42, scytheGlow = 0.8, crankAngle = 0.2, scalesTilt = 0.14,
+      astrolabeAngle = 0.5, jawDrop = 0.22, eyePulse = 0.65, haloAngle = 0.4,
+      clothWavePhase = 0.35, tilt = 0.08, headTilt = 0.04, floatBob = 2.0,
+      collapseProgress = 0.0, isUnarmed = false, unarmedDartTimer = 3,
+      boomerangScythe = { active = true, x = 140, y = 110, angle = 0.8, radius = 34, state = "OUT" },
+      lanterns = {}, ghostTrail = {}, afterImages = {}, eyeTrails = {}, triadClones = {},
+    }
+
+    -- Smoke test em todos os estados da foice, boomerang e desarmado
+    local states = {
+      { isVuln = false, isEnraged = false, isP3 = false, bState = "OUT",       unarmed = false },
+      { isVuln = false, isEnraged = true,  isP3 = false, bState = "GRINDING",  unarmed = false },
+      { isVuln = false, isEnraged = true,  isP3 = true,  bState = "RETURNING", unarmed = false },
+      { isVuln = true,  isEnraged = false, isP3 = false, bState = "OUT",       unarmed = false },
+      { isVuln = false, isEnraged = false, isP3 = false, bState = "OUT",       unarmed = true  },
+    }
+    for i = 1, #states do
+      local st = states[i]
+      mock.isVulnerable = st.isVuln
+      mock.isEnraged = st.isEnraged
+      mock.isPhase3 = st.isP3
+      mock.hasDualScythes = st.isP3
+      mock.isUnarmed = st.unarmed
+      mock.boomerangScythe.state = st.bState
+      mock.unarmedDartTimer = (i == 5) and 3 or 20
+      vg.reset(); vg.push(); vg.translate(128, 140)
+      if st.unarmed then
+        M.drawUnarmedSoulFlames(mock, 2, 20 + i)
+      else
+        M.drawOrnateScythe(mock, 2, st.isVuln, st.isEnraged, 0, 20 + i, st.isP3, false)
+        M.drawOrnateScythe(mock, 2, st.isVuln, st.isEnraged, 0, 20 + i, st.isP3, true)
+        if st.isP3 then
+          M.drawOffhandScythe(mock, 2, st.isVuln, st.isEnraged, 0, 20 + i, true, false)
+          M.drawOffhandScythe(mock, 2, st.isVuln, st.isEnraged, 0, 20 + i, true, true)
+        end
+      end
+      vg.pop()
+      vg.reset()
+      M.drawBoomerangScythe(mock, 20 + i)
+    end
+    assert(shadowCalls == 0, "Expected shadowCalls=0 in Phase 3 scythe module, got " .. tostring(shadowCalls))
+
+    -- Zero-GC & Convexidade estrita (corpo + foices + boomerang + desarmado)
+    local function runStep(f)
+      local m = f % 6
+      local isV = (m == 3)
+      local isE = (m == 1 or m == 2)
+      local isP = (m == 2)
+      local isSh = (m == 4)
+      local isUn = (m == 5)
+      local pal, gr = selectPalette(isV, isE, isP)
+      local bob = sin(f * 0.08) * 4
+      mock.isVulnerable = isV
+      mock.isEnraged = isE
+      mock.isPhase3 = isP
+      mock.hasDualScythes = isP
+      mock.isUnarmed = isUn
+      mock.scytheAngle = -0.45 + sin(f * 0.13) * 0.35
+      mock.crankAngle = sin(f * 0.19) * 0.65
+      mock.scalesTilt = sin(f * 0.15) * 0.28
+      mock.astrolabeAngle = f * 0.06
+      mock.scytheGlow = (f % 3 == 0) and 0.9 or 0.0
+      mock.tilt = sin(f * 0.17) * 0.18
+      mock.jawDrop = 0.22 + sin(f * 0.13) * 0.20
+      mock.unarmedDartTimer = (f % 2 == 0) and 2 or 20
+      mock.boomerangScythe.angle = f * 0.25
+      mock.boomerangScythe.state = (m == 0) and "OUT" or ((m == 1) and "GRINDING" or "RETURNING")
+
+      vg.reset()
+      vg.push()
+      vg.translate(128, 140)
+      drawBodyCore(mock, f, bob, isV, isE, isP, 0, pal, gr, isSh, nil)
+      if isUn and not isSh then
+        M.drawUnarmedSoulFlames(mock, bob, f)
+      else
+        M.drawOrnateScythe(mock, bob, isV, isE, 0, f, isP, isSh)
+        if isP then
+          M.drawOffhandScythe(mock, bob, isV, isE, 0, f, isP, isSh)
+        end
+      end
+      vg.pop()
+      if not isSh then
+        vg.reset()
+        M.drawBoomerangScythe(mock, f)
+      end
+    end
+
+    if jit and jit.off then jit.off(); jit.flush() end
+    collectgarbage("collect")
+    collectgarbage("collect")
+    for w = 1, 20 do runStep(w) end
+
+    love.math.triangulate = function(...)
+      triCalls = triCalls + 1
+      return origTri(...)
+    end
+    collectgarbage("stop")
+    local memBefore = collectgarbage("count")
+    for f = 1, 120 do runStep(20 + f) end
+    local memAfter = collectgarbage("count")
+    collectgarbage("restart")
+    if prevJit and jit and jit.on then jit.on() end
+
+    deltaKb = memAfter - memBefore
+    if deltaKb < 0 then deltaKb = 0 end
+    assert(triCalls == 0, "Expected tri=0 in Phase 3 combined render, got " .. tostring(triCalls))
+    assert(deltaKb <= 0.15, string.format("Expected Zero-GC <= 0.15KB, got %.2fKB", deltaKb))
+  end)
+
+  collectgarbage("restart")
+  if prevJit and jit and jit.on then jit.on() end
+  love.math.triangulate = origTri
+  vg.setShadow = origSetShadow
+  lg.setCanvas(prevC)
+  if testC then testC:release() end
+
+  if not ok then
+    print("[UNIT BOSS4 FASE3 ERR] " .. tostring(err))
+    return false
+  end
+  print(string.format("[UNIT BOSS4 FASE3 ZERO-GC] OK 120f delta=%.2fKB tri=%d shadow=%d smoke=P1/P2/P3/Vuln/Shadow/Boomerang/Unarmed", deltaKb, triCalls, shadowCalls))
+  return true
 end
 
 return M

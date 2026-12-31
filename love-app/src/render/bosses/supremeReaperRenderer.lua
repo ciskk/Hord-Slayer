@@ -63,8 +63,8 @@ local POLY_SLEEVE   = mats.POLY.SLEEVE
 local POLY_GAUNTLET = mats.POLY.GAUNTLET
 
 local CRACK_ANGLES = { 0.15, 0.78, 1.45, 2.25, 3.05, 3.85, 4.65, 5.55 }
-local INTRO_FAKE_BOSS = { scytheAngle = 0, scytheGlow = 1.0, crankAngle = 0 }
-local CLONE_BOSS = { scytheAngle = 0.25, scytheGlow = 1.0, crankAngle = 0 }
+local INTRO_FAKE_BOSS = { scytheAngle = 0, scytheGlow = 1.0, crankAngle = 0, _forceSingleScythe = true }
+local CLONE_BOSS = { scytheAngle = 0.25, scytheGlow = 1.0, crankAngle = 0, _forceSingleScythe = true }
 local SIDES = { -1, 1 }
 
 -- Tabela estática para as 5 pontas rasgadas góticas da barra do manto
@@ -893,21 +893,23 @@ local function drawArmToGrip(side, shX, shY, elX, elY, grX, grY, gripRot, isHold
   vg.pop()
 end
 
-local function drawReaperArmsAndGauntlets(e, bob, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
+local function drawReaperArmsAndGauntlets(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
   local cp = collapseProg or 0
   local hasDual = (e.hasDualScythes or isP3) and not e.isUnarmed
   local rightHolding = not e.isUnarmed
-  local rAng = (e and e.scytheAngle) or -0.45
 
-  -- Braço direito ancorado exatamente no pivô da foice principal (compatível com Fase 3)
-  local rGrX, rGrY = mats.SCYTHE_PIVOT_X, mats.SCYTHE_PIVOT_Y + bob + cp * 14
-  drawArmToGrip(1, 20, -24 + bob + cp * 9, 31, -14 + bob + cp * 11, rGrX, rGrY, rAng, rightHolding, pal, gr, isVuln, isShadowPass)
+  -- Braço direito ancorado exatamente no pivô dinâmico da foice principal
+  local rGrX, rGrY, rAng = scythe.getGripPosition(e, bob, hasDual, cp, false, fc)
+  local rElX = 20 + (rGrX - 20) * 0.68
+  local rElY = -14 + bob + cp * 11
+  drawArmToGrip(1, 20, -24 + bob + cp * 9, rElX, rElY, rGrX, rGrY, rAng, rightHolding, pal, gr, isVuln, isShadowPass)
 
   -- Braço esquerdo: empunha a 2ª foice na P3 ou canaliza chama espectral em P1/P2
   if hasDual then
-    local lGrX, lGrY = -36, -6 + bob + cp * 14
-    local lAng = -rAng * 0.75
-    drawArmToGrip(-1, -20, -24 + bob + cp * 9, -31, -12 + bob + cp * 11, lGrX, lGrY, lAng, true, pal, gr, isVuln, isShadowPass)
+    local lGrX, lGrY, lAng = scythe.getGripPosition(e, bob, true, cp, true, fc)
+    local lElX = -20 + (lGrX + 20) * 0.68
+    local lElY = -12 + bob + cp * 11
+    drawArmToGrip(-1, -20, -24 + bob + cp * 9, lElX, lElY, lGrX, lGrY, lAng, true, pal, gr, isVuln, isShadowPass)
   else
     local lGrX, lGrY = -16, 10 + bob + cp * 12
     drawArmToGrip(-1, -20, -24 + bob + cp * 9, -27, -4 + bob + cp * 11, lGrX, lGrY, 0.35, false, pal, gr, isVuln, isShadowPass)
@@ -1227,7 +1229,7 @@ local function drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, collapseProg, p
   drawSoulNexusAndRibcage(bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
   drawShoulderReliquaries(bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
   if not e.isUnarmed then
-    drawReaperArmsAndGauntlets(e, bob, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
+    drawReaperArmsAndGauntlets(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
   end
   drawHoodMaskAndHorns(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
 end
@@ -1361,7 +1363,7 @@ local function drawTriadClones(e, fc)
     drawHoodMaskAndHorns(e, cBob, fc, false, false, false, 0, pal, gr, false)
     vg.push()
     vg.translate(28, -12 + cBob); vg.rotate(0.35)
-    scythe.drawOrnateScythe(CLONE_BOSS, 0, false, false, 0, fc)
+    scythe.drawOrnateScythe(CLONE_BOSS, 0, false, false, 0, fc, false, false)
     vg.pop()
     vg.pop()
 
@@ -1499,7 +1501,7 @@ local function drawReaperIntroBody(e, fc, progress)
     vg.translate(18 - 36, min(22, scytheY) + 10)
     vg.rotate(0.24)
     vg.scale(BODY_SCALE, BODY_SCALE)
-    scythe.drawOrnateScythe(INTRO_FAKE_BOSS, 0, false, false, 0, fc)
+    scythe.drawOrnateScythe(INTRO_FAKE_BOSS, 0, false, false, 0, fc, false, false)
     vg.pop()
 
     vg.push()
@@ -1534,7 +1536,7 @@ local function drawReaperIntroBody(e, fc, progress)
     vg.push()
     vg.scale(BODY_SCALE, BODY_SCALE)
     drawBodyCore(e, fc, bob, false, false, false, 0, pal, gr, false, wingSpan)
-    scythe.drawOrnateScythe(e, bob, false, false, 0, fc)
+    scythe.drawOrnateScythe(e, bob, false, false, 0, fc, false, false)
     vg.pop()
     drawGothicLanterns(e, bob, fc, false, pal, gr)
     return
@@ -1556,7 +1558,7 @@ local function drawReaperIntroBody(e, fc, progress)
   vg.push()
   vg.scale(BODY_SCALE, BODY_SCALE)
   drawBodyCore(e, fc, bob, false, false, false, 0, pal, gr, false, 1.24)
-  scythe.drawOrnateScythe(e, bob, false, false, 0, fc)
+  scythe.drawOrnateScythe(e, bob, false, false, 0, fc, false, false)
   vg.pop()
   drawGothicLanterns(e, bob, fc, false, pal, gr)
 end
@@ -1594,7 +1596,10 @@ function M.draw(e, frameCount, world)
     if e.tilt and e.tilt ~= 0 then vg.rotate(e.tilt) end
     drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, collapseProg, pal, gr, true, nil)
     if not e.isUnarmed then
-      scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, fc)
+      scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, fc, isP3, true)
+      if e.hasDualScythes or isP3 then
+        scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, fc, isP3, true)
+      end
     end
     vg.pop()
     vg.pop()
@@ -1681,9 +1686,9 @@ function M.draw(e, frameCount, world)
   if e.isUnarmed then
     scythe.drawUnarmedSoulFlames(e, bob, fc)
   else
-    scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, fc)
+    scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, fc, isP3, false)
     if e.hasDualScythes or isP3 then
-      scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, fc)
+      scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, fc, isP3, false)
     end
   end
 
