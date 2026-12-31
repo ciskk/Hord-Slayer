@@ -83,7 +83,7 @@ local SCORCH_LIGHT_FRACS = { 0.18, 0.50, 0.82 }
 local BOSS_LIGHTS = {
   [1] = { 0.96, 0.24, 0.36, 290, 0.72 },
   [2] = { 1.00, 0.80, 0.56, 255, 0.44 },
-  [3] = { 0.22, 0.84, 0.90, 280, 0.44 },
+  [3] = { 0.92, 0.82, 0.76, 235, 0.38 },
   [4] = { 0.44, 0.76, 1.00, 320, 0.80 },
   [5] = { 0.96, 0.76, 0.40, 275, 0.48 },
 }
@@ -1038,23 +1038,28 @@ local function collectLights(world, player, cam, fc)
       elseif boss.actionState == "DEATH_COLLAPSE" then
         bLightX, bLightY, bRad, br, bg, bb, bInt = M.getBoss3DeathLightParams(boss)
       elseif boss.isVulnerable or boss.actionState == "RECOVERY" then
-        br, bg, bb = 0.40, 0.46, 0.52
-        bRad = 180
-        bInt = 0.24
+        br, bg, bb = 0.56, 0.58, 0.60
+        bRad = 195
+        bInt = 0.28
       elseif boss.isPhase3 then
-        br, bg, bb = 0.38, 0.22, 0.26
+        br, bg, bb = 0.56, 0.38, 0.40
         bRad = 260
         bInt = 0.36
       elseif boss.isEnraged then
-        br, bg, bb = 0.24, 0.34, 0.40
+        br, bg, bb = 0.48, 0.50, 0.52
         bRad = 230
-        bInt = 0.30
+        bInt = 0.32
       else
-        -- P1: soft cold cyan focused toward the colossal crystal blade without blowing out the skeleton
-        bLightX = boss.x - (boss.facing or 1) * 26
-        bLightY = boss.y - 42
-        bRad = 280
-        bInt = 0.44
+        -- P1: neutral-lunar body fill compensating REAPER cyan ambient + localized cyan aux light on scythe blade
+        bLightX = boss.x
+        bLightY = boss.y - 16
+        bRad = 235
+        bInt = 0.38
+        auxX = boss.x - (boss.facing or 1) * 95
+        auxY = boss.y - 120
+        auxRad = 135
+        auxR, auxG, auxB = 0.20, 0.86, 0.92
+        auxInt = 0.26
       end
     elseif bid == 2 then
       if boss.actionState == "SPAWN_INTRO" then

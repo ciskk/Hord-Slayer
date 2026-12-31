@@ -1866,6 +1866,7 @@ function M.runPhase1UnitTest()
   local origTri = love.math.triangulate
   local origSetShadow = vg.setShadow
   local prevC = lg.getCanvas()
+  local prevJit = jit and jit.status and jit.status()
   local triCalls = 0
   local shadowCalls = 0
   local deltaKb = 0
@@ -1969,12 +1970,18 @@ function M.runPhase1UnitTest()
       M.drawBoneFoot(82, 96, 1, pal, true)
     end
 
-    lg.setCanvas(testC)
-    -- Warmup (carrega shaders/buffers fora da janela medida)
-    for w = 1, 20 do
-      local p, g = M.selectPalette(w % 4 == 0, w % 4 == 2, w % 4 == 3)
+    local function runStep(idx)
+      local m = idx % 4
+      local p, g = M.selectPalette(m == 0, m == 2, m == 3)
       drawAll(p, g)
     end
+    local memBefore, memAfter = 0, 0
+
+    lg.setCanvas(testC)
+    if jit and jit.off then jit.off(); jit.flush() end
+    collectgarbage("collect")
+    collectgarbage("collect")
+    collectgarbage("stop")
 
     love.math.triangulate = function(...)
       triCalls = triCalls + 1
@@ -1985,18 +1992,14 @@ function M.runPhase1UnitTest()
       return origSetShadow(...)
     end
 
-    local prevJit = jit and jit.status and jit.status()
-    if jit and jit.off then jit.off(); jit.flush() end
-    collectgarbage("collect")
-    collectgarbage("collect")
-    collectgarbage("stop")
-    local memBefore = collectgarbage("count")
-    for f = 1, 120 do
-      local m = f % 4
-      local p, g = M.selectPalette(m == 0, m == 2, m == 3)
-      drawAll(p, g)
-    end
-    local memAfter = collectgarbage("count")
+    -- Warmup no mesmo stack-frame (runStep) com GC parado para estabilizar pilha LuaJIT e buffers
+    for w = 1, 20 do runStep(w) end
+
+    triCalls = 0
+    shadowCalls = 0
+    memBefore = collectgarbage("count")
+    for f = 1, 120 do runStep(20 + f) end
+    memAfter = collectgarbage("count")
     collectgarbage("restart")
     if prevJit and jit and jit.on then jit.on() end
     deltaKb = memAfter - memBefore
@@ -2007,6 +2010,8 @@ function M.runPhase1UnitTest()
     assert(deltaKb <= 0.15, string.format("Expected Zero-GC <= 0.15KB, got %.2fKB", deltaKb))
   end)
 
+  collectgarbage("restart")
+  if prevJit and jit and jit.on then jit.on() end
   love.math.triangulate = origTri
   vg.setShadow = origSetShadow
   lg.setCanvas(prevC)
