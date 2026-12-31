@@ -119,21 +119,21 @@ M.WING_DEFS = {
   },
 }
 
--- 5 pares de costelas anatômicas (drop mantido p/ retrocompat com renderer antigo até Fase 3)
+-- 5 pares de costelas anatômicas grossas (alinhadas a thanatos_referencia.jpg: -20.0u .. -4.2u)
 M.RIB_DEFS = {
-  { y = -21.5, halfW = 10.8, midDrop = 0.8, endDrop = 2.6, drop = 2.6, thick = 2.1 },
-  { y = -17.0, halfW = 11.8, midDrop = 1.1, endDrop = 2.9, drop = 2.9, thick = 2.1 },
-  { y = -12.5, halfW = 11.6, midDrop = 1.3, endDrop = 3.0, drop = 3.0, thick = 2.0 },
-  { y =  -8.0, halfW = 10.2, midDrop = 1.4, endDrop = 2.8, drop = 2.8, thick = 1.8 },
-  { y =  -3.8, halfW =  8.0, midDrop = 1.1, endDrop = 2.2, drop = 2.2, thick = 1.6 },
+  { y = -19.2, halfW =  9.4, midDrop = 0.5, endDrop = 1.4, drop = 1.4, thick = 2.6 },
+  { y = -16.6, halfW = 11.6, midDrop = 1.0, endDrop = 2.0, drop = 2.0, thick = 2.9 },
+  { y = -13.2, halfW = 12.6, midDrop = 1.5, endDrop = 2.4, drop = 2.4, thick = 3.0 },
+  { y =  -9.8, halfW = 12.2, midDrop = 2.4, endDrop = 2.8, drop = 2.8, thick = 2.8 },
+  { y =  -6.8, halfW = 10.6, midDrop = 2.5, endDrop = 2.2, drop = 2.2, thick = 2.5 },
 }
 
--- 4 vértebras lombares empilhadas
+-- 4 vértebras lombares compactas e recuadas (T12 sob o esterno + L1-L3 visíveis: -6.8u .. +1.4u)
 M.LUMBAR_DEFS = {
-  { y = -0.5, hw = 3.6, h = 2.0, procW = 1.4 },
-  { y =  2.2, hw = 3.9, h = 2.0, procW = 1.6 },
-  { y =  4.9, hw = 4.2, h = 2.1, procW = 1.7 },
-  { y =  7.6, hw = 4.5, h = 2.1, procW = 1.5 },
+  { y = -6.8, hw = 2.7, h = 2.3, procW = 1.1 },
+  { y = -4.1, hw = 2.7, h = 2.4, procW = 1.2 },
+  { y = -1.3, hw = 2.8, h = 2.4, procW = 1.3 },
+  { y =  1.4, hw = 2.9, h = 2.5, procW = 1.3 },
 }
 
 -- 6 fragmentos orbitais legados da Fase 3 (mantidos p/ retrocompat até Fase 3/4)
@@ -160,28 +160,48 @@ for i = 1, 36 do
     zone = "GROUND"
     layer = (i <= 8) and "BACK" or "FRONT"
     p2Active = (i <= 10)
-    local slot = (i - 1) / 13
-    bx = lerp(-46, 46, slot) + (h1 - 0.5) * 6.0
-    by = lerp(66, 78, h2)
-    rx = lerp(22, 38, h3)
-    ry = lerp(10, 18, h4)
+    if layer == "FRONT" then
+      -- Lateraliza e suaviza puffs frontais para manter pés 100% legíveis em P2/P3
+      local side = (i % 2 == 0) and 1 or -1
+      bx = side * lerp(24, 48, h1)
+      by = lerp(68, 78, h2)
+      rx = lerp(18, 28, h3)
+      ry = lerp(8, 13, h4)
+      alphaMax = lerp(0.18, 0.28, h4)
+    else
+      local slot = (i - 1) / 13
+      bx = lerp(-46, 46, slot) + (h1 - 0.5) * 6.0
+      by = lerp(66, 78, h2)
+      rx = lerp(22, 38, h3)
+      ry = lerp(10, 18, h4)
+      alphaMax = lerp(0.42, 0.60, h4)
+    end
     driftX = lerp(-6, 6, h5)
     riseY = lerp(6, 16, h2)
     speed = lerp(0.012, 0.022, h3)
-    alphaMax = lerp(0.46, 0.68, h4)
   elseif i <= 28 then
     zone = "TORSO"
     layer = (i <= 22) and "BACK" or "FRONT"
     p2Active = (i <= 23)
-    local slot = (i - 15) / 13
-    bx = lerp(-40, 40, slot) + (h1 - 0.5) * 6.0
-    by = lerp(-16, 48, h2)
-    rx = lerp(18, 30, h3)
-    ry = lerp(16, 28, h4)
+    if layer == "FRONT" then
+      -- Lateraliza e suaviza puffs frontais para nunca apagar costelas/pelve em P2/P3
+      local side = (i % 2 == 0) and 1 or -1
+      bx = side * lerp(22, 42, h1)
+      by = lerp(-12, 46, h2)
+      rx = lerp(14, 22, h3)
+      ry = lerp(12, 20, h4)
+      alphaMax = lerp(0.18, 0.28, h4)
+    else
+      local slot = (i - 15) / 13
+      bx = lerp(-40, 40, slot) + (h1 - 0.5) * 6.0
+      by = lerp(-16, 48, h2)
+      rx = lerp(18, 30, h3)
+      ry = lerp(16, 28, h4)
+      alphaMax = lerp(0.36, 0.56, h4)
+    end
     driftX = lerp(-8, 8, h5)
     riseY = lerp(18, 34, h2)
     speed = lerp(0.015, 0.028, h3)
-    alphaMax = lerp(0.38, 0.60, h4)
   else
     zone = "HOOD"
     layer = (i <= 33) and "BACK" or "FRONT"
@@ -189,10 +209,12 @@ for i = 1, 36 do
     if layer == "FRONT" then
       -- Enquadra ombros/capuz lateralmente sem encobrir o rosto do crânio
       local side = (i % 2 == 0) and 1 or -1
-      bx = side * lerp(18, 36, h1)
+      bx = side * lerp(22, 38, h1)
+      alphaMax = lerp(0.18, 0.26, h4)
     else
       local slot = (i - 29) / 4
       bx = lerp(-34, 34, slot) + (h1 - 0.5) * 5.0
+      alphaMax = lerp(0.34, 0.52, h4)
     end
     by = lerp(-52, -16, h2)
     rx = lerp(16, 26, h3)
@@ -200,7 +222,6 @@ for i = 1, 36 do
     driftX = lerp(-7, 7, h5)
     riseY = lerp(14, 26, h2)
     speed = lerp(0.016, 0.026, h3)
-    alphaMax = lerp(0.34, 0.54, h4)
   end
 
   M.DARK_MIST_PUFFS[i] = {
@@ -262,20 +283,21 @@ end
 M.PALS = {
   p1 = {
     key = "p1",
-    ink    = "#0b0c10",
+    ink    = "#0a0b0f",
     ao     = "rgba(6, 7, 11, 0.56)",
     bounce = "rgba(58, 214, 219, 0.14)",
 
-    robeInk    = "#0b0c10",
-    robeVoid   = "#101116",
-    robeDeep   = "#191a21",
-    robeMid    = "#262831",
-    robeLit    = "#343742",
-    robeRim    = "#484c59",
-    robeInside = "#0e0f14",
-    stoleDeep  = "#15161c",
-    stoleMid   = "#22242c",
-    stoleLit   = "#31343e",
+    robeInk    = "#0a0b0f",
+    robeVoid   = "#16171d",
+    robeTail   = "#1a1b22",
+    robeDeep   = "#22232b",
+    robeMid    = "#2e3038",
+    robeLit    = "#383942",
+    robeRim    = "#454752",
+    robeInside = "#0f1014",
+    stoleDeep  = "#1b1c23",
+    stoleMid   = "#2a2b34",
+    stoleLit   = "#373842",
 
     steelInk  = "#0c0e13",
     steelDark = "#141a21",
@@ -289,17 +311,24 @@ M.PALS = {
     goldLit    = "#d8b36a",
     goldHi     = "#f0d79c",
 
-    boneInk    = "#0d0f14",
-    boneShadow = "#5c5f68",
-    boneShade  = "#8e9198",
-    boneMid    = "#b6b9be",
-    boneLit    = "#d2d5da",
-    boneHi     = "#e6e8ec",
+    boneInk          = "#0e0f13",
+    boneShadow       = "#575559",
+    boneShade        = "#737072",
+    boneMid          = "#9a9694",
+    boneLit          = "#b6b2ae",
+    boneHi           = "#c9c5c0",
+    boneRecessed     = "#6c6a6d",
+    boneRecessedDark = "#4d4b50",
 
-    hornDark = "#191a21",
-    hornMid  = "#343742",
-    hornLit  = "#5c5f68",
-    hornTip  = "#b6b9be",
+    skullTop      = "#202126",
+    skullForehead = "#474649",
+    skullMid      = "#767376",
+    skullLit      = "#8d8a8c",
+
+    hornDark = "#22232b",
+    hornMid  = "#383942",
+    hornLit  = "#575559",
+    hornTip  = "#9a9694",
 
     soulDeep        = "#0b3d42",
     soulMid         = "#1f9fa8",
@@ -309,7 +338,7 @@ M.PALS = {
     wingMembrane    = "rgba(18, 22, 28, 0.42)",
     wingMembraneMid = "rgba(31, 159, 168, 0.24)",
     wingEdge        = "#3ad6db",
-    wingSpine       = "#b6b9be",
+    wingSpine       = "#9a9694",
     wingTip         = "#d8ffff",
 
     -- Cristal da foice na P1: Ciano lapidado fiel à referência
@@ -356,15 +385,16 @@ M.PALS = {
     bounce = "rgba(125, 29, 40, 0.14)",
 
     robeInk    = "#06070a",
-    robeVoid   = "#090a0e",
-    robeDeep   = "#101116",
-    robeMid    = "#1a1b22",
-    robeLit    = "#24262f",
-    robeRim    = "#323540",
-    robeInside = "#07080b",
-    stoleDeep  = "#0d0e13",
-    stoleMid   = "#17181f",
-    stoleLit   = "#22242d",
+    robeVoid   = "#0f1015",
+    robeTail   = "#14151c",
+    robeDeep   = "#17181f",
+    robeMid    = "#202128",
+    robeLit    = "#2a2b33",
+    robeRim    = "#393b46",
+    robeInside = "#08090d",
+    stoleDeep  = "#121319",
+    stoleMid   = "#1d1e26",
+    stoleLit   = "#292a33",
 
     steelInk  = "#07080b",
     steelDark = "#0e1218",
@@ -378,17 +408,24 @@ M.PALS = {
     goldLit    = "#aa8a4f",
     goldHi     = "#c7aa70",
 
-    boneInk    = "#08090c",
-    boneShadow = "#42444d",
-    boneShade  = "#6d7078",
-    boneMid    = "#91949b",
-    boneLit    = "#aeb1b7",
-    boneHi     = "#c5c8ce",
+    boneInk          = "#090a0d",
+    boneShadow       = "#47454a",
+    boneShade        = "#625f62",
+    boneMid          = "#848180",
+    boneLit          = "#9f9b98",
+    boneHi           = "#b5b1ad",
+    boneRecessed     = "#59575b",
+    boneRecessedDark = "#3f3d42",
 
-    hornDark = "#101116",
-    hornMid  = "#24262f",
-    hornLit  = "#42444d",
-    hornTip  = "#91949b",
+    skullTop      = "#15161b",
+    skullForehead = "#38373b",
+    skullMid      = "#636064",
+    skullLit      = "#797678",
+
+    hornDark = "#17181f",
+    hornMid  = "#2a2b33",
+    hornLit  = "#47454a",
+    hornTip  = "#848180",
 
     -- Chaves legadas em tons sombrios/fumê (sem vermelho neon)
     soulDeep        = "#1b070a",
@@ -399,7 +436,7 @@ M.PALS = {
     wingMembrane    = "rgba(14, 12, 18, 0.48)",
     wingMembraneMid = "rgba(125, 29, 40, 0.24)",
     wingEdge        = "#7d1d28",
-    wingSpine       = "#91949b",
+    wingSpine       = "#848180",
     wingTip         = "#d4828a",
 
     -- Cristal da foice na P2: Turquesa-sepulcral escurecido (ZERO neon vermelho no corpo/foice)
@@ -446,15 +483,16 @@ M.PALS = {
     bounce = "rgba(110, 17, 29, 0.16)",
 
     robeInk    = "#040407",
-    robeVoid   = "#060609",
-    robeDeep   = "#0b0c10",
-    robeMid    = "#121319",
-    robeLit    = "#1a1c24",
-    robeRim    = "#2a2c37",
-    robeInside = "#040406",
-    stoleDeep  = "#090a0e",
-    stoleMid   = "#101117",
-    stoleLit   = "#181a22",
+    robeVoid   = "#0b0c10",
+    robeTail   = "#101118",
+    robeDeep   = "#111218",
+    robeMid    = "#181920",
+    robeLit    = "#22232b",
+    robeRim    = "#323440",
+    robeInside = "#050508",
+    stoleDeep  = "#0e0f14",
+    stoleMid   = "#171820",
+    stoleLit   = "#21222b",
 
     steelInk  = "#050608",
     steelDark = "#090c11",
@@ -468,17 +506,24 @@ M.PALS = {
     goldLit    = "#8b7143",
     goldHi     = "#a68d5e",
 
-    boneInk    = "#050608",
-    boneShadow = "#33343c",
-    boneShade  = "#575860",
-    boneMid    = "#787a82",
-    boneLit    = "#93969e",
-    boneHi     = "#adb0b8",
+    boneInk          = "#060709",
+    boneShadow       = "#3b393e",
+    boneShade        = "#524f52",
+    boneMid          = "#6e6b6c",
+    boneLit          = "#8a8685",
+    boneHi           = "#9f9c99",
+    boneRecessed     = "#47454a",
+    boneRecessedDark = "#333136",
 
-    hornDark = "#0b0c10",
-    hornMid  = "#1a1c24",
-    hornLit  = "#33343c",
-    hornTip  = "#787a82",
+    skullTop      = "#101116",
+    skullForehead = "#2d2c31",
+    skullMid      = "#535054",
+    skullLit      = "#6a6769",
+
+    hornDark = "#111218",
+    hornMid  = "#22232b",
+    hornLit  = "#3b393e",
+    hornTip  = "#6e6b6c",
 
     -- Chaves legadas em tons abissais fumê (sem neon)
     soulDeep        = "#140407",
@@ -489,7 +534,7 @@ M.PALS = {
     wingMembrane    = "rgba(9, 8, 13, 0.54)",
     wingMembraneMid = "rgba(110, 17, 29, 0.28)",
     wingEdge        = "#6e111d",
-    wingSpine       = "#787a82",
+    wingSpine       = "#6e6b6c",
     wingTip         = "#c97882",
 
     -- Cristal da foice na P3: Turquesa profundo quase opaco
@@ -531,20 +576,21 @@ M.PALS = {
 
   vuln = {
     key = "vuln",
-    ink    = "#0d1014",
+    ink    = "#0d0f12",
     ao     = "rgba(6, 8, 11, 0.48)",
     bounce = "rgba(96, 109, 120, 0.10)",
 
-    robeInk    = "#0e1217",
-    robeVoid   = "#161b21",
-    robeDeep   = "#232931",
-    robeMid    = "#323a44",
-    robeLit    = "#434d59",
-    robeRim    = "#5b6673",
-    robeInside = "#151a20",
-    stoleDeep  = "#1c2128",
-    stoleMid   = "#293039",
-    stoleLit   = "#39424d",
+    robeInk    = "#0d0f13",
+    robeVoid   = "#181a20",
+    robeTail   = "#1f2229",
+    robeDeep   = "#262a32",
+    robeMid    = "#343943",
+    robeLit    = "#444a55",
+    robeRim    = "#59616e",
+    robeInside = "#14161b",
+    stoleDeep  = "#1e222a",
+    stoleMid   = "#2c313b",
+    stoleLit   = "#3c424e",
 
     steelInk  = "#0f1318",
     steelDark = "#1d232a",
@@ -558,17 +604,24 @@ M.PALS = {
     goldLit    = "#8d949c",
     goldHi     = "#aeb5bd",
 
-    boneInk    = "#101419",
-    boneShadow = "#444b54",
-    boneShade  = "#68717b",
-    boneMid    = "#869099",
-    boneLit    = "#a4aeb6",
-    boneHi     = "#c2cbd1",
+    boneInk          = "#0e1014",
+    boneShadow       = "#4a4d52",
+    boneShade        = "#696c71",
+    boneMid          = "#8a8d91",
+    boneLit          = "#a7aaa8",
+    boneHi           = "#c0c2c0",
+    boneRecessed     = "#5c5f64",
+    boneRecessedDark = "#42454a",
 
-    hornDark = "#1d232a",
-    hornMid  = "#323a44",
-    hornLit  = "#5b6673",
-    hornTip  = "#a4aeb6",
+    skullTop      = "#1d2026",
+    skullForehead = "#3f434a",
+    skullMid      = "#6c6f75",
+    skullLit      = "#85888d",
+
+    hornDark = "#262a32",
+    hornMid  = "#343943",
+    hornLit  = "#59616e",
+    hornTip  = "#a7aaa8",
 
     soulDeep        = "#1d2429",
     soulMid         = "#3b474f",
@@ -578,7 +631,7 @@ M.PALS = {
     wingMembrane    = "rgba(30, 36, 44, 0.36)",
     wingMembraneMid = "rgba(73, 84, 95, 0.26)",
     wingEdge        = "#606d78",
-    wingSpine       = "#869099",
+    wingSpine       = "#8a8d91",
     wingTip         = "#c2cbd1",
 
     crystalDeep   = "#22282f",
@@ -761,9 +814,9 @@ local function buildPhaseGrads(pal)
     mistPlume    = makeRadDesc(vg.compileStops({ { 0.00, pal.mistCore }, { 0.48, pal.mistMid }, { 1.00, pal.mistOuter } })),
     mistGround   = makeRadDesc(vg.compileStops({ { 0.00, pal.mistCore }, { 0.62, pal.mistMid }, { 1.00, pal.mistOuter } })),
     eyeBlood     = makeRadDesc(vg.compileStops({ { 0.00, pal.eyeBloodBright }, { 0.58, pal.eyeBloodMid }, { 1.00, pal.eyeBloodDeep } })),
-    cloakBack    = makeLinDesc(vg.compileStops({ { 0.00, pal.robeDeep }, { 0.55, pal.robeVoid }, { 1.00, pal.robeInk } })),
-    cloakShawl   = makeLinDesc(vg.compileStops({ { 0.00, pal.robeLit }, { 0.50, pal.robeMid }, { 1.00, pal.robeDeep } })),
-    skullShade   = makeLinDesc(vg.compileStops({ { 0.00, pal.robeDeep }, { 0.34, pal.boneShade }, { 0.72, pal.boneMid }, { 1.00, pal.boneLit } })),
+    cloakBack    = makeLinDesc(vg.compileStops({ { 0.00, pal.robeVoid }, { 0.62, pal.robeVoid }, { 1.00, pal.robeTail } })),
+    cloakShawl   = makeLinDesc(vg.compileStops({ { 0.00, pal.robeLit }, { 0.55, pal.robeMid }, { 1.00, pal.robeDeep } })),
+    skullShade   = makeLinDesc(vg.compileStops({ { 0.00, pal.skullTop }, { 0.30, pal.skullForehead }, { 0.68, pal.skullMid }, { 1.00, pal.skullLit } })),
   }
 end
 
@@ -1148,36 +1201,74 @@ end
 
 -- Palma pentágono estritamente convexa (mão aberta; local -X = polegar, +X = externo)
 local HAND_OPEN_PALM = {
-  -1.6, 0.0,
-   1.6, 0.0,
-   3.2, 3.0,
-   0.6, 4.6,
-  -2.5, 3.4,
+  -2.0, 1.8,
+   2.0, 1.8,
+   4.2, 5.4,
+   1.2, 7.2,
+  -3.2, 5.2,
 }
 
--- 5 dedos curvados em garra (polegar + indicador + médio + anelar + mínimo)
+-- 5 dedos curvados em garra com 3 segmentos (proximal + médio + ponta distal cônica)
 local HAND_OPEN_FINGERS = {
-  { x0 = -2.1, y0 = 2.3, x1 = -3.9, y1 = 5.0, x2 = -4.6, y2 =  8.2, hw0 = 0.80, hw1 = 0.65, shade = false },
-  { x0 = -1.1, y0 = 3.7, x1 = -2.0, y1 = 7.8, x2 = -1.6, y2 = 11.6, hw0 = 0.72, hw1 = 0.58, shade = false },
-  { x0 =  0.4, y0 = 4.2, x1 =  0.0, y1 = 9.0, x2 =  0.8, y2 = 13.2, hw0 = 0.74, hw1 = 0.60, shade = false },
-  { x0 =  1.7, y0 = 3.7, x1 =  1.9, y1 = 8.2, x2 =  2.8, y2 = 12.0, hw0 = 0.68, hw1 = 0.54, shade = true  },
-  { x0 =  2.8, y0 = 2.9, x1 =  3.7, y1 = 6.6, x2 =  4.5, y2 =  9.6, hw0 = 0.62, hw1 = 0.48, shade = true  },
+  { x0 = -2.6, y0 = 3.6, x1 = -5.2, y1 =  6.5, x2 = -6.2, y2 =  9.5, x3 = -5.6, y3 = 11.6, hw0 = 1.05, hw1 = 0.90, hw2 = 0.72, shade = false },
+  { x0 = -1.6, y0 = 5.8, x1 = -1.2, y1 = 10.2, x2 = -2.2, y2 = 13.5, x3 = -3.8, y3 = 15.6, hw0 = 0.95, hw1 = 0.82, hw2 = 0.66, shade = false },
+  { x0 =  0.2, y0 = 6.4, x1 =  1.2, y1 = 11.0, x2 =  0.2, y2 = 14.4, x3 = -2.0, y3 = 16.5, hw0 = 0.98, hw1 = 0.85, hw2 = 0.68, shade = false },
+  { x0 =  2.0, y0 = 5.8, x1 =  3.0, y1 = 10.0, x2 =  2.2, y2 = 13.2, x3 =  0.2, y3 = 15.2, hw0 = 0.90, hw1 = 0.78, hw2 = 0.62, shade = true  },
+  { x0 =  3.4, y0 = 4.6, x1 =  4.4, y1 =  8.4, x2 =  3.8, y2 = 11.2, x3 =  2.0, y3 = 13.2, hw0 = 0.82, hw1 = 0.70, hw2 = 0.56, shade = true  },
 }
 
--- 4 dedos frontais paralelos abraçando a haste da foice
-local GRIP_FINGER_Y = { -3.75, -1.25, 1.25, 3.75 }
+-- 4 dedos frontais paralelos robustos abraçando a haste da foice
+local GRIP_FINGER_Y = { -4.4, -1.5, 1.5, 4.4 }
 
--- 5 raios de metatarsos/falanges abertos em leque (de -4.8*side até +6.6*side, base ~ay+8.0)
+-- 5 raios de metatarsos/falanges abertos em leque para fora (hálux +2.2*s,+14.0 até 5º dedo +12.0*s,+10.4)
 local FOOT_TOE_DEFS = {
-  { x0 = -2.4, y0 = 2.6, x1 = -4.0, y1 = 5.6, x2 = -4.8, y2 = 7.9, hw0 = 0.92, hw1 = 0.80, shade = false },
-  { x0 = -1.1, y0 = 2.8, x1 = -1.7, y1 = 5.8, x2 = -2.0, y2 = 8.1, hw0 = 0.78, hw1 = 0.66, shade = false },
-  { x0 =  0.3, y0 = 2.8, x1 =  0.9, y1 = 5.8, x2 =  1.2, y2 = 8.0, hw0 = 0.76, hw1 = 0.64, shade = false },
-  { x0 =  1.6, y0 = 2.7, x1 =  3.2, y1 = 5.5, x2 =  4.0, y2 = 7.6, hw0 = 0.72, hw1 = 0.60, shade = true  },
-  { x0 =  2.8, y0 = 2.5, x1 =  5.3, y1 = 4.9, x2 =  6.6, y2 = 6.8, hw0 = 0.66, hw1 = 0.54, shade = true  },
+  { x0 = -1.6, y0 = 4.2, x1 = 0.6, y1 = 9.2, x2 =  2.2, y2 = 14.0, hw0 = 1.35, hw1 = 1.20, shade = false },
+  { x0 = -0.2, y0 = 4.0, x1 = 3.0, y1 = 9.2, x2 =  5.4, y2 = 13.8, hw0 = 1.15, hw1 = 1.02, shade = false },
+  { x0 =  1.2, y0 = 3.6, x1 = 5.4, y1 = 8.8, x2 =  8.2, y2 = 13.0, hw0 = 1.10, hw1 = 0.96, shade = false },
+  { x0 =  2.4, y0 = 3.2, x1 = 7.6, y1 = 8.2, x2 = 10.4, y2 = 11.8, hw0 = 1.02, hw1 = 0.88, shade = true  },
+  { x0 =  3.4, y0 = 2.6, x1 = 9.2, y1 = 7.2, x2 = 12.0, y2 = 10.4, hw0 = 0.94, hw1 = 0.80, shade = true  },
 }
 
--- 1. Osso longo anatômico com epífises bilobadas e contorno contínuo (zero emendas internas)
-function M.drawAnatomicalBone(x0, y0, x1, y1, shaftW, cond0, cond1, pal, isShadowPass, shadedSide)
+-- Helper local: preenche um trapézio isósceles convexo ao longo da normal (ou meio-lado para cel-shading)
+local function fillTaperBand(ax, ay, bx, by, nx, ny, wa, wb, pad, shadeSide)
+  local w0 = max(0.05, wa + pad)
+  local w1 = max(0.05, wb + pad)
+  if shadeSide == 0 then
+    POLY_BONE_QUAD[1], POLY_BONE_QUAD[2] = ax + nx * w0, ay + ny * w0
+    POLY_BONE_QUAD[3], POLY_BONE_QUAD[4] = ax - nx * w0, ay - ny * w0
+    POLY_BONE_QUAD[5], POLY_BONE_QUAD[6] = bx - nx * w1, by - ny * w1
+    POLY_BONE_QUAD[7], POLY_BONE_QUAD[8] = bx + nx * w1, by + ny * w1
+    tracePolyN(POLY_BONE_QUAD, 8)
+    vg.fill()
+  elseif shadeSide > 0 then
+    POLY_BONE_SHADE[1], POLY_BONE_SHADE[2] = ax, ay
+    POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = ax + nx * w0, ay + ny * w0
+    POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = bx + nx * w1, by + ny * w1
+    POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = bx, by
+    tracePolyN(POLY_BONE_SHADE, 8)
+    vg.fill()
+  else
+    POLY_BONE_SHADE[1], POLY_BONE_SHADE[2] = ax - nx * w0, ay - ny * w0
+    POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = ax, ay
+    POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = bx, by
+    POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = bx - nx * w1, by - ny * w1
+    tracePolyN(POLY_BONE_SHADE, 8)
+    vg.fill()
+  end
+end
+
+-- Helper local: encadeia 3 quads convexos formando diáfise em ampulheta escultural
+local function fillBoneShaft3(x0, y0, ux, uy, len, nx, ny, hw0, hwMid, hw1, pad, shadeSide)
+  local ov = min(0.20, len * 0.05)
+  local t1 = len * 0.24
+  local t2 = len * 0.76
+  fillTaperBand(x0, y0, x0 + ux * (t1 + ov), y0 + uy * (t1 + ov), nx, ny, hw0, hwMid, pad, shadeSide)
+  fillTaperBand(x0 + ux * (t1 - ov), y0 + uy * (t1 - ov), x0 + ux * (t2 + ov), y0 + uy * (t2 + ov), nx, ny, hwMid, hwMid, pad, shadeSide)
+  fillTaperBand(x0 + ux * (t2 - ov), y0 + uy * (t2 - ov), x0 + ux * len, y0 + uy * len, nx, ny, hwMid, hw1, pad, shadeSide)
+end
+
+-- 1. Osso longo anatômico em ampulheta (3 quads convexos) com epífises bilobadas e contorno contínuo
+function M.drawAnatomicalBone(x0, y0, x1, y1, shaftW, cond0, cond1, pal, isShadowPass, shadedSide, flareMul)
   local dx, dy = x1 - x0, y1 - y0
   local len = sqrt(dx * dx + dy * dy)
   if len < 0.2 then return end
@@ -1187,16 +1278,17 @@ function M.drawAnatomicalBone(x0, y0, x1, y1, shaftW, cond0, cond1, pal, isShado
   local hw = max(0.35, (shaftW or 2.4) * 0.5)
   local c0 = max(0, cond0 or 0)
   local c1 = max(0, cond1 or 0)
-  local c0Off, c0Rad = c0 * 0.44, c0 * 0.62
-  local c1Off, c1Rad = c1 * 0.44, c1 * 0.62
+  local fm = (flareMul ~= nil) and flareMul or 1.0
+  local hwMid = max(0.30, hw * (1.0 - 0.08 * fm))
+  local hw0 = max(hw * (1.0 + 0.34 * fm), c0 * 0.72)
+  local hw1 = max(hw * (1.0 + 0.34 * fm), c1 * 0.72)
+  local c0Off, c0Rad = c0 * 0.46, c0 * 0.64
+  local c1Off, c1Rad = c1 * 0.46, c1 * 0.64
   local s = (shadedSide and shadedSide < 0) and -1 or 1
 
   if isShadowPass then
     vg.setFillColor(pal.ink)
-    if writeSegmentQuad(x0, y0, x1, y1, hw, hw, POLY_BONE_QUAD) then
-      tracePolyN(POLY_BONE_QUAD, 8)
-      vg.fill()
-    end
+    fillBoneShaft3(x0, y0, ux, uy, len, nx, ny, hw0, hwMid, hw1, 0, 0)
     if c0Rad > 0.1 then
       vg.fillCircle(x0, y0, c0 * 0.85, 8)
     end
@@ -1206,69 +1298,53 @@ function M.drawAnatomicalBone(x0, y0, x1, y1, shaftW, cond0, cond1, pal, isShado
     return
   end
 
-  -- Passe 1: silhouette outline contínuo em pal.boneInk (sem linhas internas na junção diáfise/côndilo)
-  local inkPad = 1.05
+  -- Passe 1: silhueta externa contínua em pal.boneInk (zero emendas internas)
+  local inkPad = min(1.20, max(0.88, hw * 0.58))
   vg.setFillColor(pal.boneInk)
-  if writeSegmentQuad(x0, y0, x1, y1, hw + inkPad, hw + inkPad, POLY_BONE_QUAD) then
-    tracePolyN(POLY_BONE_QUAD, 8)
-    vg.fill()
-  end
+  fillBoneShaft3(x0, y0, ux, uy, len, nx, ny, hw0, hwMid, hw1, inkPad, 0)
   if c0Rad > 0.1 then
     vg.fillCircle(x0 + nx * c0Off, y0 + ny * c0Off, c0Rad + inkPad, 10)
     vg.fillCircle(x0 - nx * c0Off, y0 - ny * c0Off, c0Rad + inkPad, 10)
   else
-    vg.fillCircle(x0, y0, hw + inkPad, 8)
+    vg.fillCircle(x0, y0, hw0 + inkPad, 8)
   end
   if c1Rad > 0.1 then
     vg.fillCircle(x1 + nx * c1Off, y1 + ny * c1Off, c1Rad + inkPad, 10)
     vg.fillCircle(x1 - nx * c1Off, y1 - ny * c1Off, c1Rad + inkPad, 10)
   else
-    vg.fillCircle(x1, y1, hw + inkPad, 8)
+    vg.fillCircle(x1, y1, hw1 + inkPad, 8)
   end
 
   -- Passe 2: preenchimento base iluminado em pal.boneLit
   vg.setFillColor(pal.boneLit)
-  if writeSegmentQuad(x0, y0, x1, y1, hw, hw, POLY_BONE_QUAD) then
-    tracePolyN(POLY_BONE_QUAD, 8)
-    vg.fill()
-  end
+  fillBoneShaft3(x0, y0, ux, uy, len, nx, ny, hw0, hwMid, hw1, 0, 0)
   if c0Rad > 0.1 then
     vg.fillCircle(x0 + nx * c0Off, y0 + ny * c0Off, c0Rad, 10)
     vg.fillCircle(x0 - nx * c0Off, y0 - ny * c0Off, c0Rad, 10)
   else
-    vg.fillCircle(x0, y0, hw, 8)
+    vg.fillCircle(x0, y0, hw0, 8)
   end
   if c1Rad > 0.1 then
     vg.fillCircle(x1 + nx * c1Off, y1 + ny * c1Off, c1Rad, 10)
     vg.fillCircle(x1 - nx * c1Off, y1 - ny * c1Off, c1Rad, 10)
   else
-    vg.fillCircle(x1, y1, hw, 8)
+    vg.fillCircle(x1, y1, hw1, 8)
   end
 
-  -- Passe 3: sombra anatômica longitudinal no lado shadedSide + meio inferior dos côndilos
+  -- Passe 3: cel-shading longitudinal no lado shadedSide + côndilos + fenda intercondilar
   vg.setFillColor(pal.boneShade)
-  if s > 0 then
-    POLY_BONE_SHADE[1], POLY_BONE_SHADE[2] = x0, y0
-    POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = x0 + nx * hw, y0 + ny * hw
-    POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = x1 + nx * hw, y1 + ny * hw
-    POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = x1, y1
-  else
-    POLY_BONE_SHADE[1], POLY_BONE_SHADE[2] = x0 - nx * hw, y0 - ny * hw
-    POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = x0, y0
-    POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = x1, y1
-    POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = x1 - nx * hw, y1 - ny * hw
-  end
-  tracePolyN(POLY_BONE_SHADE, 8)
-  vg.fill()
+  fillBoneShaft3(x0, y0, ux, uy, len, nx, ny, hw0, hwMid, hw1, 0, s)
 
   if c0Rad > 0.1 then
-    -- Lobo sombreado completo + sombra interna sutil no lobo iluminado (estritamente dentro de c0Rad)
     vg.fillCircle(x0 + nx * s * c0Off, y0 + ny * s * c0Off, c0Rad * 0.96, 8)
     vg.fillCircle(
       x0 - nx * s * c0Off + (nx * s * 0.10 + ux * 0.16) * c0Rad,
       y0 - ny * s * c0Off + (ny * s * 0.10 + uy * 0.16) * c0Rad,
       c0Rad * 0.72, 8
     )
+    vg.setFillColor(pal.boneShadow, 0.45)
+    vg.fillCircle(x0 + ux * c0Rad * 0.22, y0 + uy * c0Rad * 0.22, c0Rad * 0.34, 6)
+    vg.setFillColor(pal.boneShade)
   end
   if c1Rad > 0.1 then
     vg.fillCircle(x1 + nx * s * c1Off, y1 + ny * s * c1Off, c1Rad * 0.96, 8)
@@ -1277,11 +1353,13 @@ function M.drawAnatomicalBone(x0, y0, x1, y1, shaftW, cond0, cond1, pal, isShado
       y1 - ny * s * c1Off + (ny * s * 0.10 + uy * 0.16) * c1Rad,
       c1Rad * 0.72, 8
     )
+    vg.setFillColor(pal.boneShadow, 0.45)
+    vg.fillCircle(x1 - ux * c1Rad * 0.22, y1 - uy * c1Rad * 0.22, c1Rad * 0.34, 6)
   end
 
   -- Passe 4: fio especular sutil (0.65u) ao longo da face iluminada
-  local inset = min(len * 0.25, max(max(c0Rad, c1Rad), hw) * 0.55)
-  local hlOff = -s * hw * 0.45
+  local inset = min(len * 0.25, max(max(c0Rad, c1Rad), hwMid) * 0.55)
+  local hlOff = -s * hwMid * 0.48
   vg.push()
   vg.setLineCap("round")
   vg.setStrokeColor(pal.boneHi)
@@ -1293,7 +1371,7 @@ function M.drawAnatomicalBone(x0, y0, x1, y1, shaftW, cond0, cond1, pal, isShado
   vg.pop()
 end
 
--- 2. Mão esquelética aberta com 5 dedos em garra (carpo/metacarpo em pentágono convexo)
+-- 2. Mão esquelética aberta ampliada com carpo, metacarpos e 5 dedos em 3 segmentos (silhouette-first)
 function M.drawBoneHandOpen(wx, wy, dirSign, scale, pal, isShadowPass)
   local dir = (dirSign and dirSign < 0) and -1 or 1
   local sc = scale or 1.0
@@ -1304,8 +1382,20 @@ function M.drawBoneHandOpen(wx, wy, dirSign, scale, pal, isShadowPass)
     POLY_PENT[i + 1] = wy + HAND_OPEN_PALM[i + 1] * sc
   end
 
+  -- Bloco carpal (trapézio convexo ligando punho à palma)
+  local cx0 = wx - 2.2 * ds
+  local cx1 = wx + 2.2 * ds
+  local cy0 = wy
+  local cy1 = wy + 2.2 * sc
+
   if isShadowPass then
     vg.setFillColor(pal.ink)
+    POLY_BONE_QUAD[1], POLY_BONE_QUAD[2] = cx0, cy0
+    POLY_BONE_QUAD[3], POLY_BONE_QUAD[4] = cx1, cy0
+    POLY_BONE_QUAD[5], POLY_BONE_QUAD[6] = cx1, cy1
+    POLY_BONE_QUAD[7], POLY_BONE_QUAD[8] = cx0, cy1
+    tracePolyN(POLY_BONE_QUAD, 8)
+    vg.fill()
     tracePolyN(POLY_PENT, 10)
     vg.fill()
     for i = 1, 5 do
@@ -1313,11 +1403,16 @@ function M.drawBoneHandOpen(wx, wy, dirSign, scale, pal, isShadowPass)
       local px0, py0 = wx + f.x0 * ds, wy + f.y0 * sc
       local px1, py1 = wx + f.x1 * ds, wy + f.y1 * sc
       local px2, py2 = wx + f.x2 * ds, wy + f.y2 * sc
+      local px3, py3 = wx + f.x3 * ds, wy + f.y3 * sc
       if writeSegmentQuad(px0, py0, px1, py1, f.hw0 * sc, f.hw1 * sc, POLY_BONE_QUAD) then
         tracePolyN(POLY_BONE_QUAD, 8)
         vg.fill()
       end
-      if writeSegmentTipTri(px1, py1, px2, py2, f.hw1 * sc, POLY_TRI) then
+      if writeSegmentQuad(px1, py1, px2, py2, f.hw1 * sc, f.hw2 * sc, POLY_BONE_QUAD) then
+        tracePolyN(POLY_BONE_QUAD, 8)
+        vg.fill()
+      end
+      if writeSegmentTipTri(px2, py2, px3, py3, f.hw2 * sc, POLY_TRI) then
         tracePolyN(POLY_TRI, 6)
         vg.fill()
       end
@@ -1329,7 +1424,23 @@ function M.drawBoneHandOpen(wx, wy, dirSign, scale, pal, isShadowPass)
   vg.setLineJoin("round")
   vg.setLineCap("round")
 
-  -- Palma / metacarpo (pentágono convexo + faceta de sombra externa)
+  -- Carpo (silhueta + fill + sombra externa)
+  POLY_BONE_QUAD[1], POLY_BONE_QUAD[2] = cx0, cy0
+  POLY_BONE_QUAD[3], POLY_BONE_QUAD[4] = cx1, cy0
+  POLY_BONE_QUAD[5], POLY_BONE_QUAD[6] = cx1, cy1
+  POLY_BONE_QUAD[7], POLY_BONE_QUAD[8] = cx0, cy1
+  vg.setFillColor(pal.boneLit)
+  tracePolyN(POLY_BONE_QUAD, 8)
+  vg.fill()
+  vg.setStrokeColor(pal.boneInk)
+  vg.setLineWidth(0.95 * sc)
+  vg.stroke()
+
+  -- Palma / metacarpo (pentágono convexo: stroke externo -> fill limpo -> sombra + sulcos)
+  vg.setStrokeColor(pal.boneInk)
+  vg.setLineWidth(1.90 * sc)
+  tracePolyN(POLY_PENT, 10)
+  vg.stroke()
   vg.setFillColor(pal.boneLit)
   tracePolyN(POLY_PENT, 10)
   vg.fill()
@@ -1337,80 +1448,118 @@ function M.drawBoneHandOpen(wx, wy, dirSign, scale, pal, isShadowPass)
   POLY_TRI[1], POLY_TRI[2] = POLY_PENT[3], POLY_PENT[4]
   POLY_TRI[3], POLY_TRI[4] = POLY_PENT[5], POLY_PENT[6]
   POLY_TRI[5], POLY_TRI[6] = POLY_PENT[7], POLY_PENT[8]
-  vg.setFillColor(pal.boneShade, 0.72)
+  vg.setFillColor(pal.boneShade, 0.75)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
 
-  vg.setStrokeColor(pal.boneInk)
-  vg.setLineWidth(0.95 * sc)
-  tracePolyN(POLY_PENT, 10)
-  vg.stroke()
-
-  -- 3 sulcos metacarpais sutis
-  vg.setStrokeColor(pal.boneShade)
+  -- 3 sulcos metacarpais nítidos
+  vg.setStrokeColor(pal.boneShadow)
   vg.setLineWidth(0.65 * sc)
   vg.beginPath()
-  vg.moveTo(wx - 0.6 * ds, wy + 0.8 * sc); vg.lineTo(wx - 0.9 * ds, wy + 3.4 * sc)
-  vg.moveTo(wx + 0.3 * ds, wy + 0.8 * sc); vg.lineTo(wx + 0.4 * ds, wy + 3.9 * sc)
-  vg.moveTo(wx + 1.2 * ds, wy + 0.9 * sc); vg.lineTo(wx + 1.8 * ds, wy + 3.3 * sc)
+  vg.moveTo(wx - 0.8 * ds, wy + 2.4 * sc); vg.lineTo(wx - 1.2 * ds, wy + 5.7 * sc)
+  vg.moveTo(wx + 0.5 * ds, wy + 2.4 * sc); vg.lineTo(wx + 0.7 * ds, wy + 6.4 * sc)
+  vg.moveTo(wx + 1.8 * ds, wy + 2.5 * sc); vg.lineTo(wx + 2.6 * ds, wy + 5.5 * sc)
   vg.stroke()
 
-  -- 5 dedos articulados (falange proximal em quad + ponta distal em triângulo convexo)
-  local outlineW = 0.85 * sc
+  -- 5 dedos articulados em 3 segmentos (Passe 1: silhueta completa; Passe 2: preenchimento limpo)
+  local inkPad = 0.75 * sc
+  vg.setFillColor(pal.boneInk)
   for i = 1, 5 do
     local f = HAND_OPEN_FINGERS[i]
     local px0, py0 = wx + f.x0 * ds, wy + f.y0 * sc
     local px1, py1 = wx + f.x1 * ds, wy + f.y1 * sc
     local px2, py2 = wx + f.x2 * ds, wy + f.y2 * sc
+    local px3, py3 = wx + f.x3 * ds, wy + f.y3 * sc
+    if writeSegmentQuad(px0, py0, px1, py1, f.hw0 * sc + inkPad, f.hw1 * sc + inkPad, POLY_BONE_QUAD) then
+      tracePolyN(POLY_BONE_QUAD, 8)
+      vg.fill()
+    end
+    if writeSegmentQuad(px1, py1, px2, py2, f.hw1 * sc + inkPad, f.hw2 * sc + inkPad, POLY_BONE_QUAD) then
+      tracePolyN(POLY_BONE_QUAD, 8)
+      vg.fill()
+    end
+    if writeSegmentTipTri(px2, py2, px3, py3, f.hw2 * sc + inkPad, POLY_TRI) then
+      tracePolyN(POLY_TRI, 6)
+      vg.fill()
+    end
+    vg.fillCircle(px1, py1, f.hw1 * sc + inkPad * 0.90, 6)
+    vg.fillCircle(px2, py2, f.hw2 * sc + inkPad * 0.90, 6)
+  end
+
+  for i = 1, 5 do
+    local f = HAND_OPEN_FINGERS[i]
+    local px0, py0 = wx + f.x0 * ds, wy + f.y0 * sc
+    local px1, py1 = wx + f.x1 * ds, wy + f.y1 * sc
+    local px2, py2 = wx + f.x2 * ds, wy + f.y2 * sc
+    local px3, py3 = wx + f.x3 * ds, wy + f.y3 * sc
     local baseCol = f.shade and pal.boneMid or pal.boneLit
-    local tipCol  = f.shade and pal.boneShade or pal.boneMid
+    local midCol  = f.shade and pal.boneShade or pal.boneMid
+    local tipCol  = f.shade and pal.boneShadow or pal.boneShade
 
     if writeSegmentQuad(px0, py0, px1, py1, f.hw0 * sc, f.hw1 * sc, POLY_BONE_QUAD) then
       vg.setFillColor(baseCol)
       tracePolyN(POLY_BONE_QUAD, 8)
       vg.fill()
-      vg.setStrokeColor(pal.boneInk)
-      vg.setLineWidth(outlineW)
-      vg.stroke()
     end
-
-    if writeSegmentTipTri(px1, py1, px2, py2, f.hw1 * sc, POLY_TRI) then
+    if writeSegmentQuad(px1, py1, px2, py2, f.hw1 * sc, f.hw2 * sc, POLY_BONE_QUAD) then
+      vg.setFillColor(midCol)
+      tracePolyN(POLY_BONE_QUAD, 8)
+      vg.fill()
+    end
+    if writeSegmentTipTri(px2, py2, px3, py3, f.hw2 * sc, POLY_TRI) then
       vg.setFillColor(tipCol)
       tracePolyN(POLY_TRI, 6)
       vg.fill()
-      vg.setStrokeColor(pal.boneInk)
-      vg.setLineWidth(outlineW)
-      vg.stroke()
     end
 
-    -- Junta interfalangiana
+    -- Nós articulares iluminados + micro-linhas transversais marcando as falanges
     vg.setFillColor(pal.boneLit)
-    vg.fillCircle(px1, py1, f.hw1 * 0.82 * sc, 6)
+    vg.fillCircle(px1, py1, f.hw1 * 0.90 * sc, 6)
+    vg.fillCircle(px2, py2, f.hw2 * 0.88 * sc, 6)
+
     vg.setStrokeColor(pal.boneInk)
     vg.setLineWidth(0.55 * sc)
-    vg.strokeCircle(px1, py1, f.hw1 * 0.82 * sc, 6)
+    local d1x, d1y = px2 - px0, py2 - py0
+    local d1l = sqrt(d1x * d1x + d1y * d1y)
+    if d1l > 0.1 then
+      local n1x, n1y = (-d1y / d1l) * f.hw1 * sc, (d1x / d1l) * f.hw1 * sc
+      vg.beginPath()
+      vg.moveTo(px1 - n1x, py1 - n1y); vg.lineTo(px1 + n1x, py1 + n1y)
+      vg.stroke()
+    end
+    local d2x, d2y = px3 - px1, py3 - py1
+    local d2l = sqrt(d2x * d2x + d2y * d2y)
+    if d2l > 0.1 then
+      local n2x, n2y = (-d2y / d2l) * f.hw2 * sc, (d2x / d2l) * f.hw2 * sc
+      vg.beginPath()
+      vg.moveTo(px2 - n2x, py2 - n2y); vg.lineTo(px2 + n2x, py2 + n2y)
+      vg.stroke()
+    end
   end
 
   vg.pop()
 end
 
--- 3. Mão frontal abraçando a haste da foice (4 dedos paralelos + polegar oposto)
+-- 3. Mão frontal robusta abraçando a haste da foice (4 dedos largos + polegar oposto, silhouette-first)
 function M.drawBoneHandGrip(cx, cy, shaftHalfW, pal, isShadowPass)
   local sw = shaftHalfW or 3.6
-  local xL = cx - sw - 1.2
-  local xR = cx + sw + 1.8
+  local xL = cx - sw - 1.5
+  local xR = cx + sw + 2.3
+  local tx0, ty0 = cx - sw - 1.3, cy + 2.8
+  local tx1, ty1 = cx - sw + 3.8, cy + 5.6
 
   if isShadowPass then
     vg.setFillColor(pal.ink)
     for i = 1, 4 do
       local fy = cy + GRIP_FINGER_Y[i]
-      local fhw = (i == 1 or i == 4) and 1.00 or 1.12
-      if writeSegmentQuad(xL, fy, xR, fy, fhw, fhw * 0.92, POLY_BONE_QUAD) then
+      local fhw = (i == 1 or i == 4) and 1.16 or 1.28
+      local xEnd = xR - ((i == 1 or i == 4) and 0.45 or 0.0)
+      if writeSegmentQuad(xL, fy, xEnd, fy, fhw, fhw * 0.94, POLY_BONE_QUAD) then
         tracePolyN(POLY_BONE_QUAD, 8)
         vg.fill()
       end
     end
-    if writeSegmentQuad(cx - sw - 1.1, cy + 2.3, cx - sw + 3.2, cy + 4.6, 1.05, 0.92, POLY_BONE_QUAD) then
+    if writeSegmentQuad(tx0, ty0, tx1, ty1, 1.22, 1.05, POLY_BONE_QUAD) then
       tracePolyN(POLY_BONE_QUAD, 8)
       vg.fill()
     end
@@ -1421,12 +1570,31 @@ function M.drawBoneHandGrip(cx, cy, shaftHalfW, pal, isShadowPass)
   vg.setLineJoin("round")
   vg.setLineCap("round")
 
-  local xMid = cx + sw * 0.15
+  local inkPad = 0.78
+  local xMid = cx + sw * 0.16
+
+  -- Passe 1: silhueta externa em pal.boneInk
+  vg.setFillColor(pal.boneInk)
   for i = 1, 4 do
     local fy = cy + GRIP_FINGER_Y[i]
-    local fhw = (i == 1 or i == 4) and 1.00 or 1.12
+    local fhw = (i == 1 or i == 4) and 1.16 or 1.28
     local xEnd = xR - ((i == 1 or i == 4) and 0.45 or 0.0)
-    if writeSegmentQuad(xL, fy, xEnd, fy, fhw, fhw * 0.92, POLY_BONE_QUAD) then
+    if writeSegmentQuad(xL, fy, xEnd, fy, fhw + inkPad, fhw * 0.94 + inkPad, POLY_BONE_QUAD) then
+      tracePolyN(POLY_BONE_QUAD, 8)
+      vg.fill()
+    end
+  end
+  if writeSegmentQuad(tx0, ty0, tx1, ty1, 1.22 + inkPad, 1.05 + inkPad, POLY_BONE_QUAD) then
+    tracePolyN(POLY_BONE_QUAD, 8)
+    vg.fill()
+  end
+
+  -- Passe 2: preenchimento limpo, sombra inferior, falange externa e sulcos interfalangianas
+  for i = 1, 4 do
+    local fy = cy + GRIP_FINGER_Y[i]
+    local fhw = (i == 1 or i == 4) and 1.16 or 1.28
+    local xEnd = xR - ((i == 1 or i == 4) and 0.45 or 0.0)
+    if writeSegmentQuad(xL, fy, xEnd, fy, fhw, fhw * 0.94, POLY_BONE_QUAD) then
       vg.setFillColor(pal.boneLit)
       tracePolyN(POLY_BONE_QUAD, 8)
       vg.fill()
@@ -1434,7 +1602,7 @@ function M.drawBoneHandGrip(cx, cy, shaftHalfW, pal, isShadowPass)
       -- Metade inferior sombreada
       POLY_BONE_SHADE[1], POLY_BONE_SHADE[2] = xL, fy
       POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = xEnd, fy
-      POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = xEnd, fy + fhw * 0.92
+      POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = xEnd, fy + fhw * 0.94
       POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = xL, fy + fhw
       vg.setFillColor(pal.boneShade)
       tracePolyN(POLY_BONE_SHADE, 8)
@@ -1442,33 +1610,27 @@ function M.drawBoneHandGrip(cx, cy, shaftHalfW, pal, isShadowPass)
 
       -- Extremidade externa levemente escurecida (dobra sobre a haste)
       POLY_BONE_SHADE[1], POLY_BONE_SHADE[2] = xMid, fy - fhw * 0.96
-      POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = xEnd, fy - fhw * 0.92
-      POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = xEnd, fy + fhw * 0.92
+      POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = xEnd, fy - fhw * 0.94
+      POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = xEnd, fy + fhw * 0.94
       POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = xMid, fy + fhw * 0.96
       vg.setFillColor(pal.boneMid, 0.55)
       tracePolyN(POLY_BONE_SHADE, 8)
       vg.fill()
 
-      -- Contorno contínuo
-      vg.setStrokeColor(pal.boneInk)
-      vg.setLineWidth(0.95)
-      tracePolyN(POLY_BONE_QUAD, 8)
-      vg.stroke()
-
-      -- Sulco interfalangiano
+      -- Nó articular discreto + sulco interfalangiano
+      vg.setFillColor(pal.boneLit)
+      vg.fillCircle(xMid, fy - fhw * 0.12, fhw * 0.48, 6)
       vg.setStrokeColor(pal.boneInk)
       vg.setLineWidth(0.70)
       vg.beginPath()
-      vg.moveTo(xMid, fy - fhw * 0.85)
-      vg.lineTo(xMid, fy + fhw * 0.85)
+      vg.moveTo(xMid, fy - fhw * 0.88)
+      vg.lineTo(xMid, fy + fhw * 0.88)
       vg.stroke()
     end
   end
 
-  -- Polegar oposto cruzando levemente na diagonal inferior-esquerda
-  local tx0, ty0 = cx - sw - 1.1, cy + 2.3
-  local tx1, ty1 = cx - sw + 3.2, cy + 4.6
-  if writeSegmentQuad(tx0, ty0, tx1, ty1, 1.05, 0.92, POLY_BONE_QUAD) then
+  -- Polegar oposto robusto cruzando na diagonal inferior-esquerda
+  if writeSegmentQuad(tx0, ty0, tx1, ty1, 1.22, 1.05, POLY_BONE_QUAD) then
     vg.setFillColor(pal.boneLit)
     tracePolyN(POLY_BONE_QUAD, 8)
     vg.fill()
@@ -1479,39 +1641,40 @@ function M.drawBoneHandGrip(cx, cy, shaftHalfW, pal, isShadowPass)
     local tnx, tny = -tdy / tlen, tdx / tlen
     POLY_BONE_SHADE[1], POLY_BONE_SHADE[2] = tx0, ty0
     POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = tx1, ty1
-    POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = tx1 + tnx * 0.92, ty1 + tny * 0.92
-    POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = tx0 + tnx * 1.05, ty0 + tny * 1.05
+    POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = tx1 + tnx * 1.05, ty1 + tny * 1.05
+    POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = tx0 + tnx * 1.22, ty0 + tny * 1.22
     vg.setFillColor(pal.boneShade)
     tracePolyN(POLY_BONE_SHADE, 8)
     vg.fill()
 
     vg.setStrokeColor(pal.boneInk)
-    vg.setLineWidth(0.95)
-    tracePolyN(POLY_BONE_QUAD, 8)
-    vg.stroke()
-
     vg.setLineWidth(0.65)
     vg.beginPath()
-    vg.moveTo(mx - tnx * 0.75, my - tny * 0.75)
-    vg.lineTo(mx + tnx * 0.75, my + tny * 0.75)
+    vg.moveTo(mx - tnx * 0.85, my - tny * 0.85)
+    vg.lineTo(mx + tnx * 0.85, my + tny * 0.85)
     vg.stroke()
   end
 
   vg.pop()
 end
 
--- 4. Pé esquelético com tarso convexo e 5 raios de metatarsos/falanges abertos em leque
+-- 4. Pé esquelético amplo (14.5u x 18.5u): calcanhar medial, tarso em 2 fileiras e 5 raios em leque (silhouette-first)
 function M.drawBoneFoot(ax, ay, side, pal, isShadowPass)
   local s = (side and side < 0) and -1 or 1
 
-  -- Tarso (trapézio convexo)
-  POLY_BONE_QUAD[1], POLY_BONE_QUAD[2] = ax - 2.8 * s, ay
-  POLY_BONE_QUAD[3], POLY_BONE_QUAD[4] = ax + 2.8 * s, ay
-  POLY_BONE_QUAD[5], POLY_BONE_QUAD[6] = ax + 3.5 * s, ay + 2.9
-  POLY_BONE_QUAD[7], POLY_BONE_QUAD[8] = ax - 3.2 * s, ay + 2.9
-
   if isShadowPass then
     vg.setFillColor(pal.ink)
+    vg.fillEllipse(ax - 2.4 * s, ay + 5.8, 2.2, 3.0, 0, 10)
+    POLY_BONE_QUAD[1], POLY_BONE_QUAD[2] = ax - 3.2 * s, ay
+    POLY_BONE_QUAD[3], POLY_BONE_QUAD[4] = ax + 3.2 * s, ay
+    POLY_BONE_QUAD[5], POLY_BONE_QUAD[6] = ax + 3.2 * s, ay + 2.5
+    POLY_BONE_QUAD[7], POLY_BONE_QUAD[8] = ax - 3.2 * s, ay + 2.5
+    tracePolyN(POLY_BONE_QUAD, 8)
+    vg.fill()
+    POLY_BONE_QUAD[1], POLY_BONE_QUAD[2] = ax - 3.5 * s, ay + 2.3
+    POLY_BONE_QUAD[3], POLY_BONE_QUAD[4] = ax + 3.9 * s, ay + 2.3
+    POLY_BONE_QUAD[5], POLY_BONE_QUAD[6] = ax + 3.9 * s, ay + 4.8
+    POLY_BONE_QUAD[7], POLY_BONE_QUAD[8] = ax - 3.5 * s, ay + 4.8
     tracePolyN(POLY_BONE_QUAD, 8)
     vg.fill()
     for i = 1, 5 do
@@ -1535,33 +1698,88 @@ function M.drawBoneFoot(ax, ay, side, pal, isShadowPass)
   vg.setLineJoin("round")
   vg.setLineCap("round")
 
-  -- Sombra sutil entre os metatarsos (trapézio convexo atrás dos raios)
-  POLY_BONE_SHADE[1], POLY_BONE_SHADE[2] = ax - 3.0 * s, ay + 2.6
-  POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = ax + 3.2 * s, ay + 2.6
-  POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = ax + 5.8 * s, ay + 6.4
-  POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = ax - 4.3 * s, ay + 6.8
-  vg.setFillColor(pal.boneShadow, 0.55)
+  -- Calcanhar / borda medial sólida atrás do hálux
+  vg.setFillColor(pal.boneShade)
+  vg.fillEllipse(ax - 2.4 * s, ay + 5.8, 2.2, 3.0, 0, 10)
+  vg.setFillColor(pal.boneMid, 0.72)
+  vg.fillEllipse(ax - 2.7 * s, ay + 5.1, 1.35, 1.85, 0, 8)
+  vg.setStrokeColor(pal.boneInk)
+  vg.setLineWidth(0.95)
+  vg.strokeEllipse(ax - 2.4 * s, ay + 5.8, 2.2, 3.0, 0, 10)
+
+  -- Sombra profunda interdigital atrás dos metatarsos
+  POLY_BONE_SHADE[1], POLY_BONE_SHADE[2] = ax - 2.8 * s, ay + 4.0
+  POLY_BONE_SHADE[3], POLY_BONE_SHADE[4] = ax + 4.0 * s, ay + 2.8
+  POLY_BONE_SHADE[5], POLY_BONE_SHADE[6] = ax + 10.4 * s, ay + 8.8
+  POLY_BONE_SHADE[7], POLY_BONE_SHADE[8] = ax - 0.6 * s, ay + 10.2
+  vg.setFillColor(pal.boneShadow, 0.68)
   tracePolyN(POLY_BONE_SHADE, 8)
   vg.fill()
 
-  -- Tarso
+  -- Tarso em 2 fileiras (tálus superior + cuboide/cuneiformes inferior)
+  POLY_BONE_QUAD[1], POLY_BONE_QUAD[2] = ax - 3.2 * s, ay
+  POLY_BONE_QUAD[3], POLY_BONE_QUAD[4] = ax + 3.2 * s, ay
+  POLY_BONE_QUAD[5], POLY_BONE_QUAD[6] = ax + 3.2 * s, ay + 2.5
+  POLY_BONE_QUAD[7], POLY_BONE_QUAD[8] = ax - 3.2 * s, ay + 2.5
   vg.setFillColor(pal.boneLit)
   tracePolyN(POLY_BONE_QUAD, 8)
   vg.fill()
-
-  POLY_TRI[1], POLY_TRI[2] = ax + 0.4 * s, ay
-  POLY_TRI[3], POLY_TRI[4] = ax + 2.8 * s, ay
-  POLY_TRI[5], POLY_TRI[6] = ax + 3.5 * s, ay + 2.9
+  POLY_TRI[1], POLY_TRI[2] = ax + 0.5 * s, ay
+  POLY_TRI[3], POLY_TRI[4] = ax + 3.2 * s, ay
+  POLY_TRI[5], POLY_TRI[6] = ax + 3.2 * s, ay + 2.5
   vg.setFillColor(pal.boneShade, 0.78)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
-
   vg.setStrokeColor(pal.boneInk)
   vg.setLineWidth(0.95)
   tracePolyN(POLY_BONE_QUAD, 8)
   vg.stroke()
 
-  -- 5 raios de metatarsos/falanges com ponta afiada
+  POLY_BONE_QUAD[1], POLY_BONE_QUAD[2] = ax - 3.5 * s, ay + 2.3
+  POLY_BONE_QUAD[3], POLY_BONE_QUAD[4] = ax + 3.9 * s, ay + 2.3
+  POLY_BONE_QUAD[5], POLY_BONE_QUAD[6] = ax + 3.9 * s, ay + 4.8
+  POLY_BONE_QUAD[7], POLY_BONE_QUAD[8] = ax - 3.5 * s, ay + 4.8
+  vg.setFillColor(pal.boneLit)
+  tracePolyN(POLY_BONE_QUAD, 8)
+  vg.fill()
+  POLY_TRI[1], POLY_TRI[2] = ax + 0.8 * s, ay + 2.3
+  POLY_TRI[3], POLY_TRI[4] = ax + 3.9 * s, ay + 2.3
+  POLY_TRI[5], POLY_TRI[6] = ax + 3.9 * s, ay + 4.8
+  vg.setFillColor(pal.boneShade, 0.78)
+  tracePolyN(POLY_TRI, 6)
+  vg.fill()
+  vg.setStrokeColor(pal.boneInk)
+  vg.setLineWidth(0.95)
+  tracePolyN(POLY_BONE_QUAD, 8)
+  vg.stroke()
+
+  -- Sulco articular sutil entre as 2 fileiras do tarso
+  vg.setStrokeColor(pal.boneInk)
+  vg.setLineWidth(0.75)
+  vg.beginPath()
+  vg.moveTo(ax - 3.2 * s, ay + 2.4)
+  vg.lineTo(ax + 3.4 * s, ay + 2.4)
+  vg.stroke()
+
+  -- 5 raios de metatarsos/falanges abertos em leque (Passe 1: silhueta; Passe 2: preenchimento limpo)
+  local inkPad = 0.85
+  vg.setFillColor(pal.boneInk)
+  for i = 1, 5 do
+    local t = FOOT_TOE_DEFS[i]
+    local px0, py0 = ax + t.x0 * s, ay + t.y0
+    local px1, py1 = ax + t.x1 * s, ay + t.y1
+    local px2, py2 = ax + t.x2 * s, ay + t.y2
+    if writeSegmentQuad(px0, py0, px1, py1, t.hw0 + inkPad, t.hw1 + inkPad, POLY_BONE_QUAD) then
+      tracePolyN(POLY_BONE_QUAD, 8)
+      vg.fill()
+    end
+    if writeSegmentTipTri(px1, py1, px2, py2, t.hw1 + inkPad, POLY_TRI) then
+      tracePolyN(POLY_TRI, 6)
+      vg.fill()
+    end
+    vg.fillCircle(px1, py1, t.hw1 * 0.88 + inkPad, 6)
+  end
+
   for i = 1, 5 do
     local t = FOOT_TOE_DEFS[i]
     local px0, py0 = ax + t.x0 * s, ay + t.y0
@@ -1574,26 +1792,27 @@ function M.drawBoneFoot(ax, ay, side, pal, isShadowPass)
       vg.setFillColor(baseCol)
       tracePolyN(POLY_BONE_QUAD, 8)
       vg.fill()
-      vg.setStrokeColor(pal.boneInk)
-      vg.setLineWidth(0.95)
-      vg.stroke()
     end
-
     if writeSegmentTipTri(px1, py1, px2, py2, t.hw1, POLY_TRI) then
       vg.setFillColor(tipCol)
       tracePolyN(POLY_TRI, 6)
       vg.fill()
-      vg.setStrokeColor(pal.boneInk)
-      vg.setLineWidth(0.95)
-      vg.stroke()
     end
 
-    -- Junta metatarso-falângica
+    -- Junta metatarso-falângica iluminada + linha articular curta perpendicular
     vg.setFillColor(pal.boneLit)
-    vg.fillCircle(px1, py1, t.hw1 * 0.85, 6)
-    vg.setStrokeColor(pal.boneInk)
-    vg.setLineWidth(0.55)
-    vg.strokeCircle(px1, py1, t.hw1 * 0.85, 6)
+    vg.fillCircle(px1, py1, t.hw1 * 0.88, 6)
+    local rdx, rdy = px2 - px0, py2 - py0
+    local rlen = sqrt(rdx * rdx + rdy * rdy)
+    if rlen > 0.1 then
+      local rnx, rny = (-rdy / rlen) * t.hw1 * 0.90, (rdx / rlen) * t.hw1 * 0.90
+      vg.setStrokeColor(pal.boneInk)
+      vg.setLineWidth(0.60)
+      vg.beginPath()
+      vg.moveTo(px1 - rnx, py1 - rny)
+      vg.lineTo(px1 + rnx, py1 + rny)
+      vg.stroke()
+    end
   end
 
   vg.pop()
@@ -1604,11 +1823,13 @@ end
 -- ============================================================================
 local REQUIRED_PAL_KEYS = {
   "key", "ink", "ao", "bounce",
-  "robeInk", "robeVoid", "robeDeep", "robeMid", "robeLit", "robeRim", "robeInside",
+  "robeInk", "robeVoid", "robeTail", "robeDeep", "robeMid", "robeLit", "robeRim", "robeInside",
   "stoleDeep", "stoleMid", "stoleLit",
   "steelInk", "steelDark", "steelMid", "steelLit", "steelEdge",
   "goldShadow", "goldDark", "goldMid", "goldLit", "goldHi",
   "boneInk", "boneShadow", "boneShade", "boneMid", "boneLit", "boneHi",
+  "boneRecessed", "boneRecessedDark",
+  "skullTop", "skullForehead", "skullMid", "skullLit",
   "hornDark", "hornMid", "hornLit", "hornTip",
   "soulDeep", "soulMid", "soulBright", "soulGlow", "soulCore",
   "wingMembrane", "wingMembraneMid", "wingEdge", "wingSpine", "wingTip",
@@ -1737,9 +1958,9 @@ function M.runPhase1UnitTest()
       vg.setFillGradient(setLin(gr.skullShade, 54, 10, 54, 34))
       vg.fillCircle(54, 22, 10, 12)
       vg.setFillGradient(nil)
-      -- 4 novas primitivas ósseas (normal + shadow pass)
-      M.drawAnatomicalBone(24, 36, 24, 72, 3.6, 3.0, 3.2, pal, false, 1)
-      M.drawAnatomicalBone(36, 36, 36, 72, 3.6, 3.0, 3.2, pal, true, -1)
+      -- 4 novas primitivas ósseas (normal + shadow pass + flareMul escultural)
+      M.drawAnatomicalBone(24, 36, 24, 72, 3.6, 3.0, 3.2, pal, false, 1, 1.15)
+      M.drawAnatomicalBone(36, 36, 36, 72, 3.6, 3.0, 3.2, pal, true, -1, 1.15)
       M.drawBoneHandOpen(48, 32, -1, 1.0, pal, false)
       M.drawBoneHandOpen(62, 32, 1, 1.0, pal, true)
       M.drawBoneHandGrip(78, 48, 3.6, pal, false)
