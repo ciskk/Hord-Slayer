@@ -611,64 +611,33 @@ local function populateHeroState(player, heroKey, frameCount, bullets, matchIntr
 end
 
 -- =========================================================================
--- SHARED 2x HiDPI 60Hz HERO SPRITE CACHE (world draw + silhouette shadow)
--- Zero-GC scalar key tracking; blits in 1 GPU draw call per frame!
+-- SHARED 2x HiDPI LIVE HERO SPRITE CACHE (High silhouette shadow + world)
+-- Keyed on exact un-floored frameCount: 100% native per-frame animation,
+-- baked ONCE per frame and shared between shadowSystem Pass 1C & world draw!
 -- =========================================================================
 local HERO_CANVAS_W = 160
 local HERO_CANVAS_H = 160
 local HERO_ANCHOR_X = 80
 local HERO_ANCHOR_Y = 92
 local heroSpriteCanvas = nil
-local HERO_ATLAS_COLS = 4
-local HERO_ATLAS_ROWS = 5
-local HERO_ATLAS_W = HERO_CANVAS_W * HERO_ATLAS_COLS
-local HERO_ATLAS_H = HERO_CANVAS_H * HERO_ATLAS_ROWS
-local heroPoseAtlas = nil
-local atlasQuads = {}
-local atlasCellBaked = {}
-local atlasHero = nil
-local atlasDpi = -1
-local atlasStaticMask = -1
-
-for idx = 0, (HERO_ATLAS_COLS * HERO_ATLAS_ROWS) - 1 do
-  local col = idx % HERO_ATLAS_COLS
-  local row = math_floor(idx / HERO_ATLAS_COLS)
-  atlasQuads[idx] = love.graphics.newQuad(col * HERO_CANVAS_W, row * HERO_CANVAS_H, HERO_CANVAS_W, HERO_CANVAS_H, HERO_ATLAS_W, HERO_ATLAS_H)
-  atlasCellBaked[idx] = false
-end
-
-local function clearAtlasCells()
-  for idx = 0, (HERO_ATLAS_COLS * HERO_ATLAS_ROWS) - 1 do
-    atlasCellBaked[idx] = false
-  end
-end
 
 local lastKeyHero = nil
 local lastKeyDpi = -1
-local lastKeyTick = -1
+local lastKeyFrame = nil
 local lastKeyFacing = 0
-local lastKeyMoving = false
-local lastKeyWalkQ = -1
-local lastKeyFlags = -1
-local lastKeyTimersHash = -1
+local lastKeyStaticMask = -1
 local lastKeyCinemaStasis = false
 
 function M.invalidateHeroCache()
   lastKeyHero = nil
-  lastKeyTick = -1
-  atlasHero = nil
-  atlasStaticMask = -1
-  clearAtlasCells()
+  lastKeyFrame = nil
+  lastKeyStaticMask = -1
 end
 
 function M.onLowMemory()
   if heroSpriteCanvas then
     heroSpriteCanvas:release()
     heroSpriteCanvas = nil
-  end
-  if heroPoseAtlas then
-    heroPoseAtlas:release()
-    heroPoseAtlas = nil
   end
   for k, c in pairs(auraCanvasCache) do
     c:release()
@@ -678,148 +647,22 @@ function M.onLowMemory()
     c:release()
     orbitalRingCache[k] = nil
   end
+  if heroIndex.ignis and heroIndex.ignis.onLowMemory then
+    heroIndex.ignis.onLowMemory()
+  end
+  if heroIndex.roland and heroIndex.roland.onLowMemory then
+    heroIndex.roland.onLowMemory()
+  end
   M.invalidateHeroCache()
 end
 
 function M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, cinemaStasis)
   if not player or isDying or isDead or matchIntroActive
     or (fallProgress or 0) > 0 or (evaporateProgress or 0) > 0 then
-    return nil, 0, 0, nil, 1
+    return nil, 0, 0
   end
 
   local dpi = graphicsQuality.isLowQuality() and 1 or 2
-  local hs = populateHeroState(player, heroKey, frameCount, bullets, false, false, false, 0, 0, false, cinemaStasis)
-  local facing = (hs.facing and hs.facing < 0) and -1 or 1
-  local moving = hs.isMoving == true
-  local stasis = not not cinemaStasis
-
-  local staticMask =
-      (hs.evolvedHammer and 1 or 0)
-    + (hs.evolvedSword and 2 or 0)
-    + (hs.evolvedStaff and 4 or 0)
-    + (hs.evolvedPotion and 8 or 0)
-    + (hs.evolvedAxe and 16 or 0)
-    + (hs.evolvedAura and 32 or 0)
-    + (hs.evolvedOrbitals and 64 or 0)
-    + (((player.axeCount or 0) > 0) and 128 or 0)
-
-  local hasTransientPose = stasis or ((hs.berserkTimer or 0) > 0) or ((hs.invisTimer or 0) > 0)
-  if not hasTransientPose then
-    if heroKey == "MAGE" then
-      hasTransientPose = ((hs.ignisBeamTimer or 0) > 0) or ((hs.ignisDashDuration or 0) > 0)
-    elseif heroKey == "KNIGHT" then
-      hasTransientPose = hs.isHammerAttacking or ((hs.hammerAttackTimer or 0) > 0) or ((hs.dashDuration or 0) > 0) or hs.isRetaliating or ((hs.iFrames or 0) > 12)
-    elseif heroKey == "ROGUE" then
-      hasTransientPose = hs.isSwordAttacking or ((hs.swordAttackTimer or 0) > 0) or hs.isPhasing
-    elseif heroKey == "BARBARIAN" then
-      hasTransientPose = hs.isBerserk or ((player.axeDrawTimer or 0) > 0)
-    elseif heroKey == "ALCHEMIST" then
-      hasTransientPose = hs.isThrowingPotion or ((hs.potionThrowTimer or 0) > 0) or hs.isAlchemistSkill or ((hs.alchemistSkillTimer or 0) > 0)
-    end
-  end
-
-  -- Fast Path: 4x5 pose atlas (0..11 walk, 12..15 idle, 16..19 MAGE staff-casting walk)
-  if not hasTransientPose then
-    if heroPoseAtlas and atlasDpi ~= dpi then
-      heroPoseAtlas:release()
-      heroPoseAtlas = nil
-      atlasHero = nil
-    end
-    if not heroPoseAtlas then
-      heroPoseAtlas = love.graphics.newCanvas(HERO_ATLAS_W, HERO_ATLAS_H, { msaa = 0, dpiscale = dpi })
-      heroPoseAtlas:setFilter("linear", "linear")
-      atlasDpi = dpi
-      atlasHero = nil
-    end
-    if atlasHero ~= heroKey or atlasStaticMask ~= staticMask then
-      atlasHero = heroKey
-      atlasStaticMask = staticMask
-      clearAtlasCells()
-    end
-
-    local isMageCast = (heroKey == "MAGE") and (hs.isStaffCasting or ((hs.staffCastTimer or 0) > 0))
-    local cellIdx
-    if isMageCast then
-      local wc = (hs.walkCycle or 0) % TAU
-      cellIdx = 16 + (math_floor((wc / TAU) * 4) % 4)
-    elseif moving then
-      local wc = (hs.walkCycle or 0) % TAU
-      cellIdx = math_floor((wc / TAU) * 12) % 12
-    else
-      cellIdx = 12 + (math_floor((frameCount or 0) / 8) % 4)
-    end
-
-    if not atlasCellBaked[cellIdx] then
-      local col = cellIdx % HERO_ATLAS_COLS
-      local row = math_floor(cellIdx / HERO_ATLAS_COLS)
-      local ox = col * HERO_CANVAS_W
-      local oy = row * HERO_CANVAS_H
-      local lg = love.graphics
-      local prevC = lg.getCanvas()
-      local prevShader = lg.getShader()
-      local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
-      local prevBlend, prevAlphaMode = lg.getBlendMode()
-      local pr, pg, pb, pa = lg.getColor()
-
-      lg.push("all")
-      lg.setShader()
-      lg.setCanvas({ heroPoseAtlas, stencil = true })
-      lg.origin()
-      lg.setScissor(ox, oy, HERO_CANVAS_W, HERO_CANVAS_H)
-      lg.clear(0, 0, 0, 0)
-      lg.setBlendMode("alpha", "alphamultiply")
-
-      vg.push()
-      vg.setIdentity()
-      hs.x = ox + HERO_ANCHOR_X
-      hs.y = oy + HERO_ANCHOR_Y
-      hs.facing = 1
-      hs.showShadow = false
-      -- Explicitly clear cross-hero attack states so atlas cells stay pristine
-      hs.isHammerAttacking = false
-      hs.hammerAttackTimer = 0
-      hs.isSwordAttacking = false
-      hs.swordAttackTimer = 0
-      hs.isThrowingPotion = false
-      hs.potionThrowTimer = 0
-      hs.isAlchemistSkill = false
-      hs.alchemistSkillTimer = 0
-      if cellIdx >= 16 then
-        hs.isMoving = true
-        hs.isStaffCasting = true
-        hs.staffCastTimer = 10
-        hs.walkCycle = ((cellIdx - 16 + 0.5) / 4) * TAU
-        hs.frameCount = (cellIdx - 16) * 4
-      elseif cellIdx < 12 then
-        hs.isMoving = true
-        hs.isStaffCasting = false
-        hs.staffCastTimer = 0
-        hs.walkCycle = ((cellIdx + 0.5) / 12) * TAU
-        hs.frameCount = cellIdx * 4
-      else
-        hs.isMoving = false
-        hs.isStaffCasting = false
-        hs.staffCastTimer = 0
-        hs.walkCycle = 0
-        hs.frameCount = (cellIdx - 12) * 8
-      end
-      hs.tFrame = hs.frameCount
-      heroIndex.renderHeroModel(heroKey, hs)
-      vg.pop()
-
-      lg.pop()
-      if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
-      lg.setShader(prevShader)
-      if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
-      lg.setBlendMode(prevBlend, prevAlphaMode)
-      lg.setColor(pr, pg, pb, pa)
-      atlasCellBaked[cellIdx] = true
-    end
-
-    return heroPoseAtlas, HERO_ANCHOR_X, HERO_ANCHOR_Y, atlasQuads[cellIdx], facing
-  end
-
-  -- Dynamic 30Hz Fallback Path for transient attacks/casts/dashes/stasis
   if heroSpriteCanvas and lastKeyDpi ~= dpi then
     heroSpriteCanvas:release()
     heroSpriteCanvas = nil
@@ -832,34 +675,21 @@ function M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, matchIntroA
     lastKeyHero = nil
   end
 
-  local animTick = math_floor((frameCount or 0) * 0.5)
-  local walkQ = moving and math_floor((hs.walkCycle or 0) * 3) or 0
+  local facing = ((player.facing or 1) < 0) and -1 or 1
+  local stasis = not not cinemaStasis
+  local staticMask =
+      (player.evolvedHammer and 1 or 0)
+    + (player.evolvedSword and 2 or 0)
+    + (player.evolvedStaff and 4 or 0)
+    + (player.evolvedPotion and 8 or 0)
+    + (player.evolvedAxe and 16 or 0)
+    + (player.evolvedAura and 32 or 0)
+    + (player.evolvedOrbitals and 64 or 0)
+    + (((player.axeCount or 0) > 0) and 128 or 0)
 
-  local flags = staticMask
-    + (hs.isHammerAttacking and 256 or 0)
-    + (hs.isStaffCasting and 512 or 0)
-    + (hs.isSwordAttacking and 1024 or 0)
-    + (hs.isThrowingPotion and 2048 or 0)
-    + (hs.isAlchemistSkill and 4096 or 0)
-    + (hs.isDashing and 8192 or 0)
-    + (hs.isPhasing and 16384 or 0)
-    + (hs.isBerserk and 32768 or 0)
-    + (((hs.ignisBeamTimer or 0) > 0) and 65536 or 0)
-    + (hs.isRetaliating and 131072 or 0)
-
-  local tHash =
-      math_floor((player.axeDrawTimer or 0) * 0.5) * 31
-    + math_floor((player.hammerAttackTimer or 0) * 0.5) * 17
-    + math_floor((player.swordAttackTimer or 0) * 0.5) * 13
-    + math_floor((player.potionThrowTimer or 0) * 0.5) * 7
-    + math_floor((player.staffCastTimer or 0) * 0.5) * 5
-    + math_floor((player.ignisBeamTimer or 0) * 0.5) * 3
-    + math_floor((player.ignisBeamAngle or 0) * 10) * 29
-    + math_floor((player.axeAngle or 0) * 6) * 23
-
-  if lastKeyHero ~= heroKey or lastKeyTick ~= animTick or lastKeyFacing ~= facing
-    or lastKeyMoving ~= moving or lastKeyWalkQ ~= walkQ or lastKeyFlags ~= flags
-    or lastKeyTimersHash ~= tHash or lastKeyCinemaStasis ~= stasis then
+  if lastKeyHero ~= heroKey or lastKeyFrame ~= frameCount or lastKeyFacing ~= facing
+    or lastKeyStaticMask ~= staticMask or lastKeyCinemaStasis ~= stasis then
+    local hs = populateHeroState(player, heroKey, frameCount, bullets, false, false, false, 0, 0, false, cinemaStasis)
     local lg = love.graphics
     local prevC = lg.getCanvas()
     local prevShader = lg.getShader()
@@ -879,9 +709,10 @@ function M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, matchIntroA
     vg.setIdentity()
     hs.x = HERO_ANCHOR_X
     hs.y = HERO_ANCHOR_Y
+    hs.facing = facing
     hs.showShadow = false
-    hs.frameCount = animTick * 2
-    hs.tFrame = hs.frameCount
+    hs.frameCount = frameCount
+    hs.tFrame = frameCount
     heroIndex.renderHeroModel(heroKey, hs)
     vg.pop()
 
@@ -891,18 +722,16 @@ function M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, matchIntroA
     if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
     lg.setBlendMode(prevBlend, prevAlphaMode)
     lg.setColor(pr, pg, pb, pa)
+    vg.syncGraphicsState()
 
     lastKeyHero = heroKey
-    lastKeyTick = animTick
+    lastKeyFrame = frameCount
     lastKeyFacing = facing
-    lastKeyMoving = moving
-    lastKeyWalkQ = walkQ
-    lastKeyFlags = flags
-    lastKeyTimersHash = tHash
+    lastKeyStaticMask = staticMask
     lastKeyCinemaStasis = stasis
   end
 
-  return heroSpriteCanvas, HERO_ANCHOR_X, HERO_ANCHOR_Y, nil, 1
+  return heroSpriteCanvas, HERO_ANCHOR_X, HERO_ANCHOR_Y
 end
 
 function M.drawPlayerSilhouetteBody(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress)
@@ -927,8 +756,8 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
   local useSil = (graphicsQuality.getShadowMode() == "silhouette") and worldPipeline.hasGroundShadowsPass()
   local showShadow = graphicsQuality.isMobShadowsEnabled() and (not useSil)
 
-  if not isIntro and not deadOrDying then
-    local hc, ax, ay, quad, flipX = M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, false, false, false, 0, 0, stasis)
+  if useSil and not isIntro and not deadOrDying then
+    local hc, ax, ay = M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, false, false, false, 0, 0, stasis)
     if hc then
       local lg = love.graphics
       local effA = vg.getAlpha() * (isInvulnBlink and 0.35 or 1.0)
@@ -936,18 +765,9 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
       local prevShader = lg.getShader()
       local prevBlend, prevAlphaMode = lg.getBlendMode()
       if prevShader then lg.setShader() end
-      if showShadow then
-        lg.setBlendMode("alpha", "alphamultiply")
-        lg.setColor(0, 0, 0, 0.45 * effA)
-        lg.ellipse("fill", tx, ty + 15, 14, 6, 20)
-      end
       lg.setBlendMode("alpha", "premultiplied")
       lg.setColor(effA, effA, effA, effA)
-      if quad then
-        lg.draw(hc, quad, tx, ty, 0, flipX or 1, 1, ax, ay)
-      else
-        lg.draw(hc, tx, ty, 0, 1, 1, ax, ay)
-      end
+      lg.draw(hc, tx, ty, 0, 1, 1, ax, ay)
       lg.setBlendMode(prevBlend, prevAlphaMode)
       if prevShader then lg.setShader(prevShader) end
       lg.setColor(1, 1, 1, 1)

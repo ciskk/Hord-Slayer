@@ -593,16 +593,29 @@ local function drawGroundImpactBurst(ix, iy, flash, isEvolved)
   vg.stroke()
 end
 
-function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
-  runeGlowMult = runeGlowMult or 1.0
+local HAMMER_CANVAS_W = 28
+local HAMMER_CANVAS_H = 48
+local HAMMER_ANCHOR_X = 14
+local HAMMER_ANCHOR_Y = 22
+local DEFAULT_CCOL_KEY = {}
+local hammerBodyCache = {}
+
+function M.onLowMemory()
+  for _, row in pairs(hammerBodyCache) do
+    for k, c in pairs(row) do
+      c:release()
+      row[k] = nil
+    end
+  end
+end
+
+local function drawHammerChassis(cCol, isEvolved, isDetailed)
   local hammerSteel = isEvolved and "#4a2410" or (cCol.hammerSteel or "#536779")
   local hammerSteelLight = isEvolved and "#eb8e34" or (cCol.hammerSteelLight or "#98afbf")
   local hammerSteelDark = isEvolved and "#241108" or (cCol.hammerSteelDark or "#293849")
   local hammerGold = isEvolved and "#f39c12" or (cCol.hammerGold or "#c7a15d")
   local hammerGoldLight = isEvolved and "#ffeaa7" or (cCol.hammerGoldLight or "#f3db9e")
   local goldDark = isEvolved and "#8f4a0c" or (cCol.trimDark or "#76502d")
-  local hammerRune = isEvolved and "#ff7675" or (cCol.hammerRune or "#f5d26b")
-  local hammerRuneGlow = isEvolved and "#fff5e6" or (cCol.hammerRuneGlow or "#fff5d6")
   local steelHighlight = cCol.armorHighlight or "#f2f8fc"
 
   local shaftDark = isEvolved and "#1d120c" or "#1a222d"
@@ -640,7 +653,6 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
   end
 
   -- 3. Two-Hand Wrapped Leather Grip (y = 7.5 -> 19.0)
-  -- Upper grip wrap (hand 1 center y = 10.6)
   vg.setFillGradient(mat.skinGradient(-1.45, 8.4, 2.9, 0, gripDark, gripMid, gripLight))
   vg.fillPolygon({ { -1.45, 8.4 }, { 1.45, 8.4 }, { 1.4, 13.0 }, { -1.4, 13.0 } })
   for i = 0, 3 do
@@ -649,7 +661,6 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
     mat.skinLine({ { -1.35, wy - 0.42 }, { 1.35, wy + 0.25 } }, gripHighlight, 0.38)
   end
 
-  -- Lower grip wrap (hand 2 center y = 16.1)
   vg.setFillGradient(mat.skinGradient(-1.4, 14.0, 2.8, 0, gripDark, gripMid, gripLight))
   vg.fillPolygon({ { -1.4, 14.0 }, { 1.4, 14.0 }, { 1.35, 18.2 }, { -1.35, 18.2 } })
   for i = 0, 3 do
@@ -658,7 +669,6 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
     mat.skinLine({ { -1.32, wy - 0.40 }, { 1.32, wy + 0.22 } }, gripHighlight, 0.35)
   end
 
-  -- Three Burnished Gold Collar Rings delimiting grip zones
   local function drawGoldRing(ry, rh, hw)
     vg.setFillGradient(mat.skinGradient(-hw, ry, hw * 2, rh, goldDark, hammerGold, hammerGoldLight))
     vg.fillRect(-hw, ry, hw * 2, rh)
@@ -675,7 +685,6 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
   mat.skinPolygon({
     { -1.9, 19.2 }, { 1.9, 19.2 }, { 2.5, 20.6 }, { -2.5, 20.6 }
   }, mat.skinGradient(-2.5, 19.2, 5.0, 1.4, hammerSteelDark, hammerSteel, hammerSteelLight), goldDark, 0.45)
-  -- Left bright bevel triangle & right shadow bevel triangle
   vg.setFillColor(hammerSteelLight)
   vg.fillPolygon({ { -2.5, 20.6 }, { 0, 20.6 }, { 0, 23.2 } })
   vg.setFillColor(hammerSteelDark)
@@ -698,14 +707,12 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
   vg.fillPolygon({ { -3.8, -2.8 }, { 3.8, -2.8 }, { 3.3, -2.0 }, { -3.3, -2.0 } })
 
   -- 6. Chamfered Gothic Warhammer Head (y = -13.0 -> -2.5, center y = -7.75)
-  -- Central octagonal beveled steel block
   vg.setFillGradient(headSteel)
   vg.fillPolygon({
     { -6.0, -12.6 }, { 6.0, -12.6 }, { 7.2, -11.4 },
     { 7.2, -4.0 }, { 6.0, -2.8 }, { -6.0, -2.8 },
     { -7.2, -4.0 }, { -7.2, -11.4 }
   })
-  -- Top bevel highlight & bottom shadow band
   vg.setFillColor(hammerSteelLight)
   vg.fillPolygon({ { -6.0, -12.6 }, { 6.0, -12.6 }, { 6.8, -11.2 }, { -6.8, -11.2 } })
   vg.setFillColor(hammerSteelDark)
@@ -717,7 +724,6 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
       { side * 7.2, -12.0 }, { side * 10.2, -11.2 },
       { side * 10.2, -4.2 }, { side * 7.2, -3.4 }
     }, hammerSteel, hammerGold, 0.55)
-    -- Hammered outer face bevel
     mat.skinPolygon({
       { side * 9.3, -11.35 }, { side * 10.2, -11.2 },
       { side * 10.2, -4.2 }, { side * 9.3, -4.05 }
@@ -726,7 +732,6 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
     mat.skinLine({ { side * 9.9, -10.8 }, { side * 9.9, -4.6 } }, steelHighlight, 0.45)
 
     if isEvolved then
-      -- Consecrated upper & lower wing flanges on evolved warhammer
       mat.skinPolygon({
         { side * 9.6, -11.2 }, { side * 11.4, -12.7 }, { side * 10.4, -9.2 }
       }, forgedGold, hammerGoldLight, 0.4)
@@ -736,7 +741,7 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
     end
   end
 
-  -- Recessed dark-steel side panels with subtle rune rivets
+  -- Recessed dark-steel side panel bases
   for _, side in ipairs({ -1, 1 }) do
     local px = side > 0 and 2.3 or -6.8
     vg.setFillColor(hammerSteelDark)
@@ -744,17 +749,6 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
     vg.setStrokeColor(hammerSteel)
     vg.setLineWidth(0.35)
     vg.strokeRect(px, -10.5, 4.5, 5.6)
-    if isEvolved then
-      vg.setFillColor(1, 118/255, 117/255, 0.35 + math_min(0.45, runeGlowMult * 0.18))
-      vg.fillRect(px + 0.9, -9.3, 2.7, 3.2)
-    end
-    if isDetailed then
-      mat.skinLine({ { side * 3.1, -8.5 }, { side * 4.55, -7.75 }, { side * 6.0, -8.5 } }, isEvolved and "#ffd28a" or hammerGoldLight, 0.35)
-      mat.skinLine({ { side * 4.55, -9.4 }, { side * 4.55, -6.1 } }, isEvolved and "#ff9f7f" or hammerSteelLight, 0.3)
-      vg.setFillColor(hammerGoldLight)
-      vg.fillRect(side * 6.2 - 0.3, -10.0, 0.6, 0.6)
-      vg.fillRect(side * 6.2 - 0.3, -5.9, 0.6, 0.6)
-    end
   end
 
   -- Stepped Forged Gold Architectural Frame
@@ -769,6 +763,101 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
   vg.setLineWidth(0.55)
   vg.polyline({ { -5.8, -12.55 }, { 5.8, -12.55 } })
 
+  -- 7. Gothic Top Spire / Lance Finial (y = -13.0 -> -18.0, evolved -19.5)
+  local spireTipY = isEvolved and -19.5 or -18.0
+  mat.skinPolygon({
+    { -3.2, -12.8 }, { 3.2, -12.8 }, { 2.0, -14.2 }, { -2.0, -14.2 }
+  }, forgedGold, goldDark, 0.4)
+  vg.setFillColor(hammerSteelLight)
+  vg.fillPolygon({ { -1.9, -14.2 }, { 0, -14.2 }, { 0, spireTipY } })
+  vg.setFillColor(isEvolved and "#a64516" or hammerSteel)
+  vg.fillPolygon({ { 0, -14.2 }, { 1.9, -14.2 }, { 0, spireTipY } })
+  mat.skinLine({ { -0.5, -14.4 }, { 0, spireTipY + 0.5 } }, steelHighlight, 0.4)
+end
+
+local function getHammerChassisCanvas(cCol, isEvolved, isDetailed)
+  local ck = cCol or DEFAULT_CCOL_KEY
+  local row = hammerBodyCache[ck]
+  if not row then
+    row = {}
+    hammerBodyCache[ck] = row
+  end
+  local idx = (isEvolved and 2 or 0) + (isDetailed and 1 or 0) + 1
+  if row[idx] then return row[idx] end
+
+  local dpi = isDetailed and 6 or 4
+  local c = love.graphics.newCanvas(HAMMER_CANVAS_W, HAMMER_CANVAS_H, { msaa = 0, dpiscale = dpi })
+  c:setFilter("linear", "linear")
+  local lg = love.graphics
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(HAMMER_ANCHOR_X, HAMMER_ANCHOR_Y)
+  drawHammerChassis(cCol or {}, isEvolved, isDetailed)
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  vg.syncGraphicsState()
+  row[idx] = c
+  return c
+end
+
+function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
+  runeGlowMult = runeGlowMult or 1.0
+  local hammerSteelLight = isEvolved and "#eb8e34" or (cCol.hammerSteelLight or "#98afbf")
+  local hammerGoldLight = isEvolved and "#ffeaa7" or (cCol.hammerGoldLight or "#f3db9e")
+  local hammerRune = isEvolved and "#ff7675" or (cCol.hammerRune or "#f5d26b")
+  local hammerRuneGlow = isEvolved and "#fff5e6" or (cCol.hammerRuneGlow or "#fff5d6")
+
+  -- 1-7. Pre-baked rigid Consecrated Warhammer chassis
+  vg.drawCanvas(getHammerChassisCanvas(cCol, isEvolved, isDetailed), HAMMER_ANCHOR_X, HAMMER_ANCHOR_Y, 1, 1)
+
+  -- Dynamic evolved side-panel glow & detailed chevron/rivets (zero shader, unrolled L/R)
+  if isEvolved then
+    local glowA = 0.35 + math_min(0.45, runeGlowMult * 0.18)
+    vg.setFillColor(1, 118/255, 117/255, glowA)
+    vg.fillRect(-5.9, -9.3, 2.7, 3.2)
+    vg.fillRect(3.2, -9.3, 2.7, 3.2)
+  end
+  if isDetailed then
+    local chevCol = isEvolved and "#ffd28a" or hammerGoldLight
+    local vertCol = isEvolved and "#ff9f7f" or hammerSteelLight
+    vg.setStrokeColor(chevCol)
+    vg.setLineWidth(0.35)
+    vg.setLineJoin("round")
+    vg.setLineCap("round")
+    vg.beginPath()
+    vg.moveTo(-3.1, -8.5); vg.lineTo(-4.55, -7.75); vg.lineTo(-6.0, -8.5)
+    vg.moveTo(3.1, -8.5);  vg.lineTo(4.55, -7.75);  vg.lineTo(6.0, -8.5)
+    vg.stroke()
+    vg.setStrokeColor(vertCol)
+    vg.setLineWidth(0.3)
+    vg.beginPath()
+    vg.moveTo(-4.55, -9.4); vg.lineTo(-4.55, -6.1)
+    vg.moveTo(4.55, -9.4);  vg.lineTo(4.55, -6.1)
+    vg.stroke()
+    vg.setFillColor(hammerGoldLight)
+    vg.fillRect(-6.5, -10.0, 0.6, 0.6)
+    vg.fillRect(-6.5, -5.9, 0.6, 0.6)
+    vg.fillRect(5.9, -10.0, 0.6, 0.6)
+    vg.fillRect(5.9, -5.9, 0.6, 0.6)
+  end
+
   -- Inlaid Consecrated Cross Rune (contained glow, crisp recessed housing)
   vg.setFillColor(isEvolved and 255/255 or 241/255, isEvolved and 118/255 or 196/255, isEvolved and 96/255 or 15/255, math_min(0.24 * math_min(1.5, runeGlowMult), 0.38))
   vg.fillCircle(0, HEAD_CENTER_Y, 3.8, 16)
@@ -781,17 +870,6 @@ function M.drawHammer(cCol, isEvolved, runeGlowMult, isDetailed)
   vg.setFillColor(hammerRuneGlow)
   vg.fillRect(-0.32, HEAD_CENTER_Y - 0.9, 0.64, 1.8)
   vg.fillRect(-0.9, HEAD_CENTER_Y - 0.32, 1.8, 0.64)
-
-  -- 7. Gothic Top Spire / Lance Finial (y = -13.0 -> -18.0, evolved -19.5)
-  local spireTipY = isEvolved and -19.5 or -18.0
-  mat.skinPolygon({
-    { -3.2, -12.8 }, { 3.2, -12.8 }, { 2.0, -14.2 }, { -2.0, -14.2 }
-  }, forgedGold, goldDark, 0.4)
-  vg.setFillColor(hammerSteelLight)
-  vg.fillPolygon({ { -1.9, -14.2 }, { 0, -14.2 }, { 0, spireTipY } })
-  vg.setFillColor(isEvolved and "#a64516" or hammerSteel)
-  vg.fillPolygon({ { 0, -14.2 }, { 1.9, -14.2 }, { 0, spireTipY } })
-  mat.skinLine({ { -0.5, -14.4 }, { 0, spireTipY + 0.5 } }, steelHighlight, 0.4)
 end
 
 local function evalChargeHammerTransform(bob, t)
@@ -1037,17 +1115,20 @@ function M.draw(charDef, state, opts)
   capeOuterPath()
   vg.fill()
 
-  vg.clip(function() capeOuterPath(); vg.fill() end, function()
-    mat.skinLine({ { -4, -1 + bob }, { -10 - math_abs(capeWave * 0.8), 13.8 + bob } }, capeHighlight, 0.7)
-    mat.skinLine({ { -6, 1 + bob }, { -13 - math_abs(capeWave), 14 + bob } }, capeShadow, 1.4)
-    if isDetailed then
+  if isDetailed then
+    vg.clip(function() capeOuterPath(); vg.fill() end, function()
+      mat.skinLine({ { -4, -1 + bob }, { -10 - math_abs(capeWave * 0.8), 13.8 + bob } }, capeHighlight, 0.7)
+      mat.skinLine({ { -6, 1 + bob }, { -13 - math_abs(capeWave), 14 + bob } }, capeShadow, 1.4)
       mat.skinLine({ { -5.5, 3 + bob }, { -8 - math_abs(capeWave * 0.6), 13.8 + bob } }, "#c39bd52e", 0.35)
       for i = 0, 4 do
         local x = -12.6 + i * 1.7 - math_abs(capeWave * (0.8 - i * 0.1))
         mat.skinLine({ { x, 14.5 + bob }, { x + 0.4, 14.1 + bob } }, goldLight, 0.3)
       end
-    end
-  end)
+    end)
+  else
+    mat.skinLine({ { -4, -1 + bob }, { -10 - math_abs(capeWave * 0.8), 13.8 + bob } }, capeHighlight, 0.7)
+    mat.skinLine({ { -6, 1 + bob }, { -13 - math_abs(capeWave), 14 + bob } }, capeShadow, 1.4)
+  end
 
   vg.beginPath()
   vg.moveTo(-4, -1 + bob)
@@ -1282,13 +1363,15 @@ function M.draw(charDef, state, opts)
   vg.fill()
   vg.setStrokeColor(steelDark); vg.setLineWidth(1.4); vg.stroke()
 
-  vg.clip(function() helmPath(); vg.fill() end, function()
-    mat.skinPolygon({ { -4.3, -14.8 + bob }, { 6.7, -13.5 + bob }, { 6.2, -12.4 + bob }, { -4.8, -13.7 + bob } }, "#edf6ff28")
-    if isDetailed then
+  if isDetailed then
+    vg.clip(function() helmPath(); vg.fill() end, function()
+      mat.skinPolygon({ { -4.3, -14.8 + bob }, { 6.7, -13.5 + bob }, { 6.2, -12.4 + bob }, { -4.8, -13.7 + bob } }, "#edf6ff28")
       mat.skinLine({ { -3.3, -14.5 + bob }, { 5.6, -13.4 + bob } }, steelLight, 0.35)
       mat.skinLine({ { -3, -7 + bob }, { 0.6, -7 + bob } }, steelLight, 0.35)
-    end
-  end)
+    end)
+  else
+    mat.skinPolygon({ { -4.3, -14.8 + bob }, { 6.7, -13.5 + bob }, { 6.2, -12.4 + bob }, { -4.8, -13.7 + bob } }, "#edf6ff28")
+  end
 
   vg.setFillGradient(mat.skinGradient(-7, -12 + bob, 5.5, 0, steelDark, "#425369", steelMid))
   vg.fillPolygon({ { -5.5, -6 + bob }, { -1.5, -6 + bob }, { -1.5, -14.5 + bob }, { -4.5, -15.5 + bob }, { -7.0, -9 + bob } })

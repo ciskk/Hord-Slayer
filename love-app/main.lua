@@ -7026,22 +7026,18 @@ local function runUnitAssertions()
     -- Round 3, 4 & 5 assertions: 4x5 hero pose atlas (incl. MAGE casting cells), beam fallback, zero-shader bullets
     local mockH = { x = 40, y = 60, facing = 1, radius = 14, isMoving = false, walkCycle = 0, evolvedStaff = true }
     playerRenderer.invalidateHeroCache()
-    local hc1, ax1, ay1, q1, fx1 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
-    local hc2, ax2, ay2, q2, fx2 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
-    assert(hc1 ~= nil and hc1 == hc2 and ax1 == ax2 and ay1 == ay2 and q1 ~= nil and q1 == q2 and fx1 == 1 and fx2 == 1,
-      "getOrBakeHeroCanvas idle must cache & reuse pose atlas cell")
-    mockH.facing = -1; mockH.isMoving = true; mockH.walkCycle = 1.2
-    local hc3, _, _, q3, fx3 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
-    assert(hc3 == hc1 and q3 ~= nil and fx3 == -1, "getOrBakeHeroCanvas walk facing=-1 must reuse pose atlas with flipX=-1")
-    mockH.staffCastTimer = 10
-    local hc4, _, _, q4 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
-    assert(hc4 == hc1 and q4 ~= nil, "getOrBakeHeroCanvas MAGE casting must reuse 4x5 pose atlas casting cells")
-    mockH.staffCastTimer = 0; mockH.ignisBeamTimer = 10
-    local hc5, _, _, q5, fx5 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
-    assert(hc5 ~= nil and q5 == nil and fx5 == 1, "getOrBakeHeroCanvas MAGE beam must use dynamic fallback canvas")
-    mockH.ignisBeamTimer = 0; mockH.facing = 1; mockH.isMoving = false
+    local hc1, ax1, ay1 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10.0, {}, false, false, false, 0, 0, false)
+    local hc2, ax2, ay2 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10.0, {}, false, false, false, 0, 0, false)
+    assert(hc1 ~= nil and hc1 == hc2 and ax1 == ax2 and ay1 == ay2,
+      "getOrBakeHeroCanvas same frameCount must reuse shared live hero canvas")
+    local hc3, _, _ = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10.25, {}, false, false, false, 0, 0, false)
+    assert(hc3 == hc1, "getOrBakeHeroCanvas advancing frameCount must update cleanly in shared canvas")
+    mockH.facing = -1; mockH.evolvedStaff = false
+    local hc4, _, _ = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10.25, {}, false, false, false, 0, 0, false)
+    assert(hc4 == hc1, "getOrBakeHeroCanvas facing/evolution change must stay valid in shared canvas")
+    mockH.facing = 1; mockH.evolvedStaff = true
     vg.reset(); vg.setAlpha(0.75)
-    playerRenderer.drawPlayerCharacter(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
+    playerRenderer.drawPlayerCharacter(mockH, "MAGE", 10.25, {}, false, false, false, 0, 0, false)
     assert(math.abs(vg.getAlpha() - 0.75) < 1e-4, "drawPlayerCharacter cached blit must preserve vg alpha")
 
     -- Zero-shader SNIPER_ARROW + CHAOS enemy bullets check

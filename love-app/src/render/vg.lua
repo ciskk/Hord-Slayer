@@ -321,6 +321,41 @@ function vg.transformPoint(x, y)
   return xform(x, y)
 end
 
+local vgDrawTransform = love.math.newTransform()
+
+function vg.syncGraphicsState()
+  activeShader = love.graphics.getShader()
+  activeLineJoin = love.graphics.getLineJoin()
+  activeLineWidth = love.graphics.getLineWidth()
+  activeBlendMode = nil
+end
+
+function vg.drawCanvas(drawable, ox, oy, sx, sy)
+  local st = stack[sp]
+  local lg = love.graphics
+  setVgShader(nil)
+  vgDrawTransform:setMatrix(
+    "row",
+    st.a, st.c, 0, st.tx,
+    st.b, st.d, 0, st.ty,
+    0,    0,    1, 0,
+    0,    0,    0, 1
+  )
+  local effA = st.alpha
+  lg.push()
+  lg.applyTransform(vgDrawTransform)
+  if st.blendMode == "add" or st.blendMode == "lighter" then
+    lg.setBlendMode("add", "premultiplied")
+  else
+    lg.setBlendMode("alpha", "premultiplied")
+  end
+  lg.setColor(effA, effA, effA, effA)
+  lg.draw(drawable, 0, 0, 0, sx or 1, sy or 1, ox or 0, oy or 0)
+  lg.pop()
+  activeBlendMode = nil
+  setVgBlendMode(st.blendMode)
+end
+
 local function computeInverseMatrix(st)
   local ltx, lty = love.graphics.transformPoint(0, 0)
   local lx1, ly1 = love.graphics.transformPoint(1, 0)

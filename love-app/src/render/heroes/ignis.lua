@@ -41,6 +41,66 @@ local volcanicFoldGrad = vg.linearGradientCompiled(0, 0, 10, 10, volcanicFoldSto
 local animOut = {}
 local armSegPts = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
 local STAFF_CORE_Y = -18.2
+local STAFF_CANVAS_W = 24
+local STAFF_CANVAS_H = 40
+local STAFF_ANCHOR_X = 12
+local STAFF_ANCHOR_Y = 24
+local DEFAULT_CCOL_KEY = {}
+local staffBodyCache = {}
+local stormHaloCanvasCache = {}
+local EVOLVED_RUNE_YS = { -9.6, -7.0, -4.6 }
+
+function M.onLowMemory()
+  for _, row in pairs(staffBodyCache) do
+    for k, c in pairs(row) do
+      c:release()
+      row[k] = nil
+    end
+  end
+  for k, c in pairs(stormHaloCanvasCache) do
+    c:release()
+    stormHaloCanvasCache[k] = nil
+  end
+end
+
+local function getStormHaloCanvas(isEvolved)
+  local key = isEvolved and 2 or 1
+  if stormHaloCanvasCache[key] then return stormHaloCanvasCache[key] end
+  local c = love.graphics.newCanvas(48, 48, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local lg = love.graphics
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(24, 24)
+  local halo = isEvolved and evolvedHaloGrad or stormHaloGrad
+  halo.r0 = 1.0
+  halo.r1 = 20
+  vg.setFillGradient(halo)
+  vg.fillCircle(0, 0, 20, 24)
+  vg.setFillGradient(nil)
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  vg.syncGraphicsState()
+  stormHaloCanvasCache[key] = c
+  return c
+end
 
 local function clamp(v, lo, hi)
   if v < lo then return lo end
@@ -175,11 +235,8 @@ local function drawStormCore(cx, cy, t, castCharge, isEvolved, corona, core)
   vg.scale(pulse, pulse)
 
   local rHalo = (isEvolved and 9.5 or 7.6) + charge * 2.8
-  local halo = isEvolved and evolvedHaloGrad or stormHaloGrad
-  halo.r1 = rHalo
-  vg.setFillGradient(halo)
-  vg.fillCircle(0, 0, rHalo, 18)
-  vg.setFillGradient(nil)
+  local haloSc = rHalo / 20
+  vg.drawCanvas(getStormHaloCanvas(isEvolved), 24, 24, haloSc, haloSc)
 
   -- Outer tilted astrolabe ring(s)
   vg.setStrokeColor(isEvolved and "#ffe28a" or "#f4cb89")
@@ -226,12 +283,7 @@ local function drawStormCore(cx, cy, t, castCharge, isEvolved, corona, core)
   vg.pop()
 end
 
--- Unified Storm Staff renderer (origin (0,0) = hand grip center; tip core at y = -18.2; ferrule tip at y = +13.2).
-function M.drawStaff(cCol, isEvolved, tFrame, castCharge, isDetailed)
-  cCol = cCol or {}
-  tFrame = tFrame or 0
-  castCharge = clamp(castCharge or 0, 0, 1)
-
+local function drawStaffChassis(cCol, isEvolved, isDetailed)
   local goldTrim = isEvolved and "#f5b041" or (cCol.staffGold or cCol.trimGold or "#d4a454")
   local goldLight = isEvolved and "#fff1b8" or (cCol.trimGoldLight or "#f5dfa4")
   local goldDark = isEvolved and "#8f4210" or "#6e4d23"
@@ -240,8 +292,6 @@ function M.drawStaff(cCol, isEvolved, tFrame, castCharge, isDetailed)
   local shaftLight = isEvolved and "#b0422a" or "#4c3552"
   local shaftSpec = isEvolved and "#f0a470" or "#8c6f94"
   local rubyCol = cCol.amuletRuby or "#ff4757"
-  local coronaCol = isEvolved and "#ff5733" or (cCol.staffCorona or "#f39c12")
-  local orbCore = cCol.orbCore or "#ffffff"
 
   -- 1. Tapered Obsidian-Ironwood Shaft (upper -11.5..-2.2, lower +2.8..+10.4)
   vg.setFillGradient(mat.skinGradient(-1.45, -11.5, 2.9, 0, shaftDark, shaftMid, shaftLight))
@@ -255,14 +305,6 @@ function M.drawStaff(cCol, isEvolved, tFrame, castCharge, isDetailed)
   mat.skinLine({ { -1.18, -5.6 }, { 1.15, -4.4 } }, goldTrim, 0.42)
   mat.skinLine({ { -1.15, 5.2 }, { 1.18, 6.4 } }, goldTrim, 0.42)
   mat.skinLine({ { -1.18, 7.8 }, { 1.20, 9.0 } }, goldTrim, 0.42)
-
-  -- Evolved glowing ember-gold rune nodes down upper shaft
-  if isEvolved then
-    for _, ry in ipairs({ -9.6, -7.0, -4.6 }) do
-      drawDiamondSpark(0, ry, 0.72, 1.0, "#ffcf70", 0.72 + castCharge * 0.28)
-      drawDiamondSpark(0, ry, 0.32, 0.50, "#ffffff", 0.9)
-    end
-  end
 
   -- 2. Crimson-Gold Wrapped Grip (y = -2.2..+2.8)
   vg.setFillGradient(mat.skinGradient(-1.35, -2.2, 2.7, 0, "#3d0b14", "#9b111e", "#d9383a"))
@@ -327,6 +369,71 @@ function M.drawStaff(cCol, isEvolved, tFrame, castCharge, isDetailed)
         { side * 5.3, -15.3 }, { side * 7.7, -16.5 },
         { side * 6.9, -18.6 }, { side * 5.2, -17.1 }
       }, mat.skinGradient(side < 0 and -7.7 or 5.2, -18.6, 2.5, 3.3, "#9e3410", "#f39c12", "#fff1b8"), goldLight, 0.35)
+    end
+  end
+end
+
+local function getStaffChassisCanvas(cCol, isEvolved, isDetailed)
+  local ck = cCol or DEFAULT_CCOL_KEY
+  local row = staffBodyCache[ck]
+  if not row then
+    row = {}
+    staffBodyCache[ck] = row
+  end
+  local idx = (isEvolved and 2 or 0) + (isDetailed and 1 or 0) + 1
+  if row[idx] then return row[idx] end
+
+  local dpi = isDetailed and 6 or 4
+  local c = love.graphics.newCanvas(STAFF_CANVAS_W, STAFF_CANVAS_H, { msaa = 0, dpiscale = dpi })
+  c:setFilter("linear", "linear")
+  local lg = love.graphics
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(STAFF_ANCHOR_X, STAFF_ANCHOR_Y)
+  drawStaffChassis(cCol or {}, isEvolved, isDetailed)
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  vg.syncGraphicsState()
+  row[idx] = c
+  return c
+end
+
+-- Unified Storm Staff renderer (origin (0,0) = hand grip center; tip core at y = -18.2; ferrule tip at y = +13.2).
+function M.drawStaff(cCol, isEvolved, tFrame, castCharge, isDetailed)
+  cCol = cCol or {}
+  tFrame = tFrame or 0
+  castCharge = clamp(castCharge or 0, 0, 1)
+
+  local coronaCol = isEvolved and "#ff5733" or (cCol.staffCorona or "#f39c12")
+  local orbCore = cCol.orbCore or "#ffffff"
+
+  -- 1-4. Pre-baked rigid chassis (shaft, inlays, grip, collars, ferrule, chalice, prongs, wing-flanges)
+  vg.drawCanvas(getStaffChassisCanvas(cCol, isEvolved, isDetailed), STAFF_ANCHOR_X, STAFF_ANCHOR_Y, 1, 1)
+
+  -- Evolved glowing ember-gold rune nodes down upper shaft (live pulsing, zero table alloc)
+  if isEvolved then
+    local rAlpha = 0.72 + castCharge * 0.28
+    for i = 1, 3 do
+      local ry = EVOLVED_RUNE_YS[i]
+      drawDiamondSpark(0, ry, 0.72, 1.0, "#ffcf70", rAlpha)
+      drawDiamondSpark(0, ry, 0.32, 0.50, "#ffffff", 0.9)
     end
   end
 

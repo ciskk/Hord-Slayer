@@ -59,6 +59,14 @@ local FLASK_HALO_VOLATILE = vg.compileStops({
   { 0.0, "rgba(224, 86, 253, 0.58)" },
   { 1.0, "rgba(133, 61, 181, 0)" }
 })
+local FLASK_GLASS_GRAD = vg.linearGradientCompiled(-5.4, -2.0, 5.4, 3.0, FLASK_GLASS_STOPS)
+local FLASK_BRASS_GRAD = vg.linearGradientCompiled(-4.5, 0, 4.5, 1.0, FLASK_BRASS_STOPS)
+local FLASK_LIQ_GRAD_NORMAL = vg.linearGradientCompiled(0, -1.0, 0, 5.2, FLASK_LIQ_NORMAL)
+local FLASK_LIQ_GRAD_EVOLVED = vg.linearGradientCompiled(0, -1.0, 0, 5.2, FLASK_LIQ_EVOLVED)
+local FLASK_LIQ_GRAD_VOLATILE = vg.linearGradientCompiled(0, -1.0, 0, 5.2, FLASK_LIQ_VOLATILE)
+local FLASK_HALO_GRAD_NORMAL = vg.radialGradientCompiled(0, 1.0, 1.0, 0, 1.0, 8.5, FLASK_HALO_NORMAL)
+local FLASK_HALO_GRAD_EVOLVED = vg.radialGradientCompiled(0, 1.0, 1.0, 0, 1.0, 8.5, FLASK_HALO_EVOLVED)
+local FLASK_HALO_GRAD_VOLATILE = vg.radialGradientCompiled(0, 1.0, 1.0, 0, 1.0, 10.0, FLASK_HALO_VOLATILE)
 
 local function clamp(v, lo, hi)
   if v < lo then return lo end
@@ -187,22 +195,21 @@ function M.drawFlask(opts)
 
   -- Soft halo glow for volatile ULT or in-flight projectile
   if isVolatile or inFlight then
-    local haloStops = isVolatile and FLASK_HALO_VOLATILE or (isEvolved and FLASK_HALO_EVOLVED or FLASK_HALO_NORMAL)
+    local haloGrad = isVolatile and FLASK_HALO_GRAD_VOLATILE or (isEvolved and FLASK_HALO_GRAD_EVOLVED or FLASK_HALO_GRAD_NORMAL)
     local haloR = isVolatile and 10.0 or 8.5
     vg.push()
     if isVolatile then
       vg.mulAlpha(math_max(0.35, pressure))
     end
-    vg.setFillGradient(vg.radialGradientCompiled(0, 1.0, 1.0, 0, 1.0, haloR, haloStops))
+    vg.setFillGradient(haloGrad)
     vg.fillCircle(0, 1.0, haloR, 14)
     vg.pop()
   end
 
   -- Conical Erlenmeyer glass body (convex decomposition: neck + body trapezoid)
-  local glassGrad = vg.linearGradientCompiled(-5.4, -2.0, 5.4, 3.0, FLASK_GLASS_STOPS)
-  vg.setFillGradient(glassGrad)
+  vg.setFillGradient(FLASK_GLASS_GRAD)
   vg.fillPolygon({ { -1.8, -6.0 }, { 1.8, -6.0 }, { 1.8, -3.5 }, { -1.8, -3.5 } })
-  vg.setFillGradient(glassGrad)
+  vg.setFillGradient(FLASK_GLASS_GRAD)
   vg.fillPolygon({
     { -1.8, -3.5 }, { 1.8, -3.5 },
     { 5.4, 3.8 }, { 4.0, 5.5 }, { -4.0, 5.5 }, { -5.4, 3.8 }
@@ -210,8 +217,8 @@ function M.drawFlask(opts)
 
   -- Inner reagent liquid conforming tightly to conical wall (zero stencil clip overhead)
   local slosh = math_sin(tFrame * (isVolatile and 0.19 or 0.13)) * (isVolatile and 0.55 or 0.35)
-  local liqStops = isVolatile and FLASK_LIQ_VOLATILE or (isEvolved and FLASK_LIQ_EVOLVED or FLASK_LIQ_NORMAL)
-  vg.setFillGradient(vg.linearGradientCompiled(0, -1.0, 0, 5.2, liqStops))
+  local liqGrad = isVolatile and FLASK_LIQ_GRAD_VOLATILE or (isEvolved and FLASK_LIQ_GRAD_EVOLVED or FLASK_LIQ_GRAD_NORMAL)
+  vg.setFillGradient(liqGrad)
   vg.fillPolygon({
     { -3.15, -0.4 + slosh }, { 3.15, -0.4 - slosh },
     { 4.7, 3.7 }, { 3.6, 4.9 }, { -3.6, 4.9 }, { -4.7, 3.7 }
@@ -253,12 +260,11 @@ function M.drawFlask(opts)
   vg.stroke()
 
   -- Brass neck collar, cork stopper & side harness bands
-  local brassGrad = vg.linearGradientCompiled(-4.5, 0, 4.5, 1.0, FLASK_BRASS_STOPS)
   vg.setFillColor("#8b5a2b")
   vg.fillRect(-1.6, -7.8, 3.2, 2.0)
   vg.setFillColor("#a97441")
   vg.fillRect(-1.2, -7.5, 1.0, 1.5)
-  vg.setFillGradient(brassGrad)
+  vg.setFillGradient(FLASK_BRASS_GRAD)
   vg.fillRect(-2.4, -5.8, 4.8, 1.2)
   vg.setStrokeColor("#d4a373")
   vg.setLineWidth(0.85)
@@ -522,29 +528,51 @@ function M.draw(charDef, state, opts)
   vg.stroke()
 
   local slosh = math_sin(tFrame * 0.15) * 1.0
-  vg.clip(function()
-    vg.beginPath()
-    vg.roundRectPath(-3.0, -1.5, 5.2, 10.5, { 0, 0, 1.5, 1.5 })
-    vg.fill()
-  end, function()
+  if isDetailed then
+    vg.clip(function()
+      vg.beginPath()
+      vg.roundRectPath(-3.0, -1.5, 5.2, 10.5, { 0, 0, 1.5, 1.5 })
+      vg.fill()
+    end, function()
+      vg.setFillColor(acidBase)
+      vg.fillRect(-3.5, -1.2 + slosh, 6.2, 11.5)
+
+      vg.setStrokeColor(acidGlow)
+      vg.setLineWidth(1.0)
+      vg.beginPath()
+      vg.moveTo(-3.5, -1.2 + slosh)
+      vg.lineTo(2.7, -1.2 - slosh * 0.6)
+      vg.stroke()
+
+      local b1Y = 8.0 - ((tFrame * 0.32) % 9.5)
+      local b2Y = 8.5 - (((tFrame + 14) * 0.24) % 9.5)
+      local b3Y = 7.5 - (((tFrame + 28) * 0.38) % 9.5)
+      vg.setFillColor("#ffffff")
+      vg.fillCircle(-1.2, b1Y, 0.8)
+      vg.fillCircle(0.8, b2Y, 0.6)
+      vg.fillCircle(-0.2, b3Y, 0.5)
+    end)
+  else
+    local liqTop = -1.2 + slosh
     vg.setFillColor(acidBase)
-    vg.fillRect(-3.5, -1.2 + slosh, 6.2, 11.5)
+    vg.fillRect(-3.0, liqTop, 5.2, 9.0 - liqTop)
 
     vg.setStrokeColor(acidGlow)
     vg.setLineWidth(1.0)
     vg.beginPath()
-    vg.moveTo(-3.5, -1.2 + slosh)
-    vg.lineTo(2.7, -1.2 - slosh * 0.6)
+    vg.moveTo(-3.0, liqTop)
+    vg.lineTo(2.2, -1.2 - slosh * 0.6)
     vg.stroke()
 
+    local bMinY = liqTop + 0.6
     local b1Y = 8.0 - ((tFrame * 0.32) % 9.5)
     local b2Y = 8.5 - (((tFrame + 14) * 0.24) % 9.5)
     local b3Y = 7.5 - (((tFrame + 28) * 0.38) % 9.5)
     vg.setFillColor("#ffffff")
-    vg.fillCircle(-1.2, b1Y, 0.8)
-    vg.fillCircle(0.8, b2Y, 0.6)
-    vg.fillCircle(-0.2, b3Y, 0.5)
-  end)
+    if b1Y >= bMinY and b1Y <= 8.4 then vg.fillCircle(-1.2, b1Y, 0.8) end
+    if b2Y >= bMinY and b2Y <= 8.4 then vg.fillCircle(0.8, b2Y, 0.6) end
+    if b3Y >= bMinY and b3Y <= 8.4 then vg.fillCircle(-0.2, b3Y, 0.5) end
+  end
 
   vg.setStrokeColor("rgba(255, 255, 255, 0.75)")
   vg.setLineWidth(0.9)

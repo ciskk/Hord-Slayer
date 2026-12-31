@@ -20,6 +20,43 @@ local slashQuad = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }
 local animOut = {}
 local daggerOptsScratch = {}
 
+local RIFT_GLOW_STOPS = vg.compileStops({
+  { 0.0, "#0d0b16dd" },
+  { 0.6, "#3b126388" },
+  { 0.9, "#38bdf833" },
+  { 1.0, "#00000000" }
+})
+local RIFT_GLOW_GRAD = vg.radialGradientCompiled(0, 15.0, 1, 0, 15.0, 20, RIFT_GLOW_STOPS)
+local capeStopsCache = {}
+local capeGradScratch = {
+  type = 1, x0 = 0, y0 = 0, x1 = 0, y1 = 0, r0 = 0, r1 = 0,
+  stopCount = 0, stops = nil, colors = nil, stopsId = 0,
+}
+local function getCapeGrad(x0, y0, x1, y1, c0, c3)
+  local row = capeStopsCache[c0]
+  if not row then
+    row = {}
+    capeStopsCache[c0] = row
+  end
+  local compiled = row[c3]
+  if not compiled then
+    compiled = vg.compileStops({
+      { 0.0, c0 },
+      { 0.35, "#24163f" },
+      { 0.72, "#4a1b78" },
+      { 1.0, c3 }
+    })
+    row[c3] = compiled
+  end
+  local g = capeGradScratch
+  g.x0, g.y0, g.x1, g.y1 = x0, y0, x1, y1
+  g.stopCount = compiled.stopCount
+  g.stops = compiled.stops
+  g.colors = compiled.colors
+  g.stopsId = compiled.stopsId
+  return g
+end
+
 local function clamp(v, lo, hi)
   if v < lo then return lo end
   if v > hi then return hi end
@@ -552,13 +589,8 @@ function M.draw(charDef, state, opts)
     local riftRy = (4.5 + runePulse * 0.25) * intensity
 
     if riftRx > 0.5 then
-      local groundGlow = vg.radialGradient(0, 15.0, 1, 0, 15.0, riftRx + 6, {
-        { 0.0, "#0d0b16dd" },
-        { 0.6, "#3b126388" },
-        { 0.9, "#38bdf833" },
-        { 1.0, "#00000000" }
-      })
-      vg.setFillGradient(groundGlow)
+      RIFT_GLOW_GRAD.r1 = riftRx + 6
+      vg.setFillGradient(RIFT_GLOW_GRAD)
       vg.fillEllipse(0, 15.0, riftRx + 6, riftRy + 3, 0)
 
       vg.setStrokeColor(vacuumCyan)
@@ -608,12 +640,7 @@ function M.draw(charDef, state, opts)
   vg.closePath()
   vg.fill()
 
-  local capeGrad = vg.linearGradient(-4, -3 + bob, -11, 20 + bob + fragmentStretch, {
-    { 0.0, capeBase },
-    { 0.35, "#24163f" },
-    { 0.72, "#4a1b78" },
-    { 1.0, isPhaseActive and "#9333ea" or capeEthereal }
-  })
+  local capeGrad = getCapeGrad(-4, -3 + bob, -11, 20 + bob + fragmentStretch, capeBase, isPhaseActive and "#9333ea" or capeEthereal)
   vg.setFillGradient(capeGrad)
   vg.beginPath()
   vg.moveTo(-3.5, -2.5 + bob)
