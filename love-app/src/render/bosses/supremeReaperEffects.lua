@@ -153,6 +153,9 @@ function M.drawReaperIntroRitual(progress)
   local fade = 1 - smoothstep((progress - 0.80) / 0.20)
   vg.push()
   vg.mulAlpha(appear * fade)
+  -- Escala colossal alargada (1.56× × 1.48×) com base alinhada ao plano dos pés (~126px)
+  vg.translate(0, 58)
+  vg.scale(1.56, 1.48)
 
   -- Gothic doorway behind emerging figure
   local opening = smoothstep((progress - 0.15) / 0.35)
@@ -160,7 +163,7 @@ function M.drawReaperIntroRitual(progress)
     vg.push()
     vg.scale(0.12 + opening * 0.88, 1)
     useLin(0, -190, 0, 55, G.introGate)
-    vg.setStrokeColor("#577d7a")
+    vg.setStrokeColor("#325254")
     vg.setLineWidth(2)
     vg.beginPath()
     vg.moveTo(-88, 55); vg.lineTo(-88, -65)
@@ -171,7 +174,7 @@ function M.drawReaperIntroRitual(progress)
     vg.setFillGradient(nil)
     vg.stroke()
 
-    vg.setStrokeColor("#64cfc3")
+    vg.setStrokeColor("#3a6d70")
     vg.setLineWidth(1)
     vg.beginPath()
     vg.moveTo(-77, 49); vg.lineTo(-77, -64)
@@ -283,17 +286,17 @@ function M.drawReaperIntroDischarge(progress)
     local age = (progress - impact) / 0.16
     if age >= 0 and age < 1 then
       vg.push()
-      vg.translate((impact < 0.5) and 18 or 0, 40)
-      vg.mulAlpha((1 - age) * 0.65)
-      local radius = 20 + age * 235
-      vg.setStrokeColor("#b2eee1")
-      vg.setLineWidth((1 - age) * 3 + 0.5)
-      vg.strokeEllipse(0, 0, radius, radius * 0.44, 0, 40)
+      vg.translate((impact < 0.5) and 28 or 0, 126)
+      vg.mulAlpha((1 - age) * 0.55)
+      local radius = (20 + age * 235) * 1.42
+      vg.setStrokeColor("#78b8b2")
+      vg.setLineWidth((1 - age) * 2.8 + 0.5)
+      vg.strokeEllipse(0, 0, radius, radius * 0.42, 0, 40)
       for i = 0, 21 do
         local angle = i * TAU / 22
         local x = math_cos(angle) * radius
-        local y = math_sin(angle) * radius * 0.44 - math_sin(age * PI) * (14 + (i % 4) * 8)
-        vg.setStrokeColor((i % 3 == 0) and "#e3ca8c" or "#83d7cf")
+        local y = math_sin(angle) * radius * 0.42 - math_sin(age * PI) * (14 + (i % 4) * 8) * 1.42
+        vg.setStrokeColor((i % 3 == 0) and "#c9b478" or "#589c98")
         vg.beginPath()
         vg.moveTo(x * 0.87, y + 4); vg.lineTo(x, y)
         vg.stroke()

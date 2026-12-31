@@ -83,7 +83,7 @@ local SCORCH_LIGHT_FRACS = { 0.18, 0.50, 0.82 }
 local BOSS_LIGHTS = {
   [1] = { 0.96, 0.24, 0.36, 290, 0.72 },
   [2] = { 1.00, 0.80, 0.56, 255, 0.44 },
-  [3] = { 0.22, 0.88, 0.94, 285, 0.72 },
+  [3] = { 0.22, 0.84, 0.90, 280, 0.44 },
   [4] = { 0.44, 0.76, 1.00, 320, 0.80 },
   [5] = { 0.96, 0.76, 0.40, 275, 0.48 },
 }
@@ -374,51 +374,51 @@ function M.getBoss3IntroLightParams(boss)
   local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
 
   if p < 0.25 then
-    -- Act 1: Sepuchral seal opening on abbey stone
+    -- Act 1: Sepulchral seal opening on abbey stone
     local u = seg(p, 0.00, 0.25)
-    ly = by + 40
-    rad = lerp(110, 185, u)
-    r, g, b = lerp(0.10, 0.16, u), lerp(0.62, 0.80, u), lerp(0.68, 0.86, u)
-    intensity = lerp(0.20, 0.44, u)
+    ly = by + 105
+    rad = lerp(140, 235, u)
+    r, g, b = lerp(0.12, 0.18, u), lerp(0.56, 0.74, u), lerp(0.64, 0.82, u)
+    intensity = lerp(0.18, 0.36, u)
   elseif p < 0.50 then
-    -- Act 2: Scythe slams down, pillar of spectral mist & lanterns emerge
+    -- Act 2: Colossal scythe slams down, dark mist & lanterns emerge
     local u = seg(p, 0.25, 0.50)
     local slam = (p >= 0.30 and p <= 0.42) and sin(seg(p, 0.30, 0.42) * PI) or 0
-    ly = by + lerp(40, 12, smoothstep(u))
-    rad = lerp(185, 255, u) + 52 * slam
-    r = lerp(0.16, 0.24, u) + 0.18 * slam
-    g = min(1.0, lerp(0.80, 0.90, u) + 0.08 * slam)
-    b = min(1.0, lerp(0.86, 0.96, u) + 0.04 * slam)
-    intensity = min(0.95, lerp(0.44, 0.66, u) + 0.26 * slam)
-    auxX, auxY = bx + 18, by + 40
-    auxRad = 135
-    auxR, auxG, auxB = 0.22, 0.92, 0.94
-    auxInt = 0.24 + 0.20 * slam
+    ly = by + lerp(105, 24, smoothstep(u))
+    rad = lerp(235, 320, u) + 64 * slam
+    r = lerp(0.18, 0.22, u) + 0.12 * slam
+    g = min(0.92, lerp(0.74, 0.84, u) + 0.06 * slam)
+    b = min(0.96, lerp(0.82, 0.90, u) + 0.04 * slam)
+    intensity = min(0.72, lerp(0.36, 0.52, u) + 0.18 * slam)
+    auxX, auxY = bx + 28, by + 115
+    auxRad = 170
+    auxR, auxG, auxB = 0.20, 0.80, 0.86
+    auxInt = 0.18 + 0.16 * slam
   elseif p < 0.75 then
-    -- Act 3: Wings unfurl, reliquary body materializes
+    -- Act 3: Colossal skeleton & scythe materialize out of dark mist
     local u = seg(p, 0.50, 0.75)
-    ly = by + lerp(12, -8, smoothstep(u))
-    rad = lerp(255, 310, u)
-    r, g, b = lerp(0.24, 0.26, u), lerp(0.90, 0.92, u), lerp(0.96, 0.98, u)
-    intensity = lerp(0.66, 0.80, u)
-    auxX, auxY = bx, by + 34
-    auxRad = lerp(135, 110, u)
-    auxR, auxG, auxB = 0.16, 0.76, 0.84
-    auxInt = lerp(0.24, 0.10, u)
+    ly = by + lerp(24, -18, smoothstep(u))
+    rad = lerp(320, 380, u)
+    r, g, b = lerp(0.22, 0.24, u), lerp(0.84, 0.86, u), lerp(0.90, 0.92, u)
+    intensity = lerp(0.52, 0.60, u)
+    auxX, auxY = bx, by + 95
+    auxRad = lerp(170, 140, u)
+    auxR, auxG, auxB = 0.16, 0.70, 0.78
+    auxInt = lerp(0.18, 0.08, u)
   else
     -- Act 4: Shockwave crest -> smooth convergence to BOSS_LIGHTS[3]
     local ez = smoothstep(seg(p, 0.75, 1.00))
     local crest = (p <= 0.86) and sin(seg(p, 0.75, 0.86) * PI) or 0
-    ly = by + lerp(-8, 0, ez)
-    rad = lerp(310, bl[4], ez) + 40 * crest
-    r = lerp(0.26, bl[1], ez)
-    g = lerp(0.92, bl[2], ez)
-    b = lerp(0.98, bl[3], ez)
-    intensity = min(0.96, lerp(0.80, bl[5], ez) + 0.14 * crest)
-    auxX, auxY = bx, by + 34
-    auxRad = 110
-    auxR, auxG, auxB = 0.16, 0.76, 0.84
-    auxInt = lerp(0.10, 0.0, ez)
+    ly = by + lerp(-18, -42, ez)
+    rad = lerp(380, bl[4], ez) + 48 * crest
+    r = lerp(0.24, bl[1], ez)
+    g = lerp(0.86, bl[2], ez)
+    b = lerp(0.92, bl[3], ez)
+    intensity = min(0.74, lerp(0.60, bl[5], ez) + 0.12 * crest)
+    auxX, auxY = bx, by + 95
+    auxRad = 140
+    auxR, auxG, auxB = 0.16, 0.70, 0.78
+    auxInt = lerp(0.08, 0.0, ez)
   end
 
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
@@ -435,36 +435,36 @@ function M.getBoss3DeathLightParams(boss)
 
   local rad, r, g, b, intensity
   if p < 0.25 then
-    -- Act 1: Lantern shatter & halo break
+    -- Act 1: Lantern shatter & skeletal fracture
     local u = p / 0.25
-    rad = lerp(bl[4], 335, u)
-    r = lerp(bl[1], 0.96, u)
-    g = lerp(bl[2], 0.42, u)
-    b = lerp(bl[3], 0.56, u)
-    intensity = lerp(bl[5], 0.92, u) * (0.86 + 0.14 * sin(p * 92))
+    rad = lerp(bl[4], 410, u)
+    r = lerp(bl[1], 0.68, u)
+    g = lerp(bl[2], 0.22, u)
+    b = lerp(bl[3], 0.30, u)
+    intensity = lerp(bl[5], 0.64, u) * (0.86 + 0.14 * sin(p * 92))
   elseif p < 0.55 then
-    -- Act 2: Embedded scythe slam & cracked mask
+    -- Act 2: Embedded colossal scythe slam & cracked skull
     local u = smoothstep((p - 0.25) / 0.30)
     local slamFlare = max(0, 1 - math.abs(p - 0.33) / 0.06) * 0.34
-    rad = lerp(335, 250, u) + slamFlare * 90
-    r = lerp(0.96, 0.34, u)
-    g = lerp(0.42, 0.92, u)
-    b = lerp(0.56, 0.96, u)
-    intensity = min(1.0, lerp(0.78, 0.52, u) + slamFlare)
+    rad = lerp(410, 315, u) + slamFlare * 110
+    r = lerp(0.68, 0.24, u)
+    g = lerp(0.22, 0.78, u)
+    b = lerp(0.30, 0.84, u)
+    intensity = min(0.84, lerp(0.60, 0.44, u) + slamFlare * 0.85)
   elseif p < 0.82 then
-    -- Act 3: Rising soul spiral & robe collapse
+    -- Act 3: Rising soul spiral & cloak collapse
     local u = smoothstep((p - 0.55) / 0.27)
-    rad = lerp(250, 195, u)
-    r = lerp(0.34, 0.68, u)
-    g = lerp(0.92, 0.96, u)
-    b = lerp(0.96, 1.00, u)
-    intensity = lerp(0.52, 0.28, u)
+    rad = lerp(315, 245, u)
+    r = lerp(0.24, 0.46, u)
+    g = lerp(0.78, 0.82, u)
+    b = lerp(0.84, 0.88, u)
+    intensity = lerp(0.44, 0.24, u)
   else
     -- Act 4: Relic silenced & fade to 0
     local u = smoothstep((p - 0.82) / 0.18)
-    rad = lerp(195, 115, u)
-    r, g, b = 0.42, 0.84, 0.90
-    intensity = lerp(0.28, 0.0, u)
+    rad = lerp(245, 145, u)
+    r, g, b = 0.32, 0.68, 0.76
+    intensity = lerp(0.24, 0.0, u)
   end
 
   return bx, by, rad, r, g, b, intensity
@@ -1038,17 +1038,23 @@ local function collectLights(world, player, cam, fc)
       elseif boss.actionState == "DEATH_COLLAPSE" then
         bLightX, bLightY, bRad, br, bg, bb, bInt = M.getBoss3DeathLightParams(boss)
       elseif boss.isVulnerable or boss.actionState == "RECOVERY" then
-        br, bg, bb = 0.52, 0.60, 0.66
-        bRad = 210
-        bInt = 0.42
+        br, bg, bb = 0.40, 0.46, 0.52
+        bRad = 180
+        bInt = 0.24
       elseif boss.isPhase3 then
-        br, bg, bb = 1.00, 0.42, 0.48
-        bRad = 330
-        bInt = 0.86
+        br, bg, bb = 0.38, 0.22, 0.26
+        bRad = 260
+        bInt = 0.36
       elseif boss.isEnraged then
-        br, bg, bb = 1.00, 0.28, 0.34
-        bRad = 305
-        bInt = 0.80
+        br, bg, bb = 0.24, 0.34, 0.40
+        bRad = 230
+        bInt = 0.30
+      else
+        -- P1: soft cold cyan focused toward the colossal crystal blade without blowing out the skeleton
+        bLightX = boss.x - (boss.facing or 1) * 26
+        bLightY = boss.y - 42
+        bRad = 280
+        bInt = 0.44
       end
     elseif bid == 2 then
       if boss.actionState == "SPAWN_INTRO" then
@@ -1155,13 +1161,13 @@ local function collectLights(world, player, cam, fc)
       local isEnr3 = not not boss.isEnraged
       local lR, lG, lB, lRad, lInt
       if isVuln3 then
-        lR, lG, lB, lRad, lInt = 0.52, 0.60, 0.66, 62, 0.18
+        lR, lG, lB, lRad, lInt = 0.40, 0.46, 0.52, 58, 0.14
       elseif isP3_3 then
-        lR, lG, lB, lRad, lInt = 1.00, 0.48, 0.56, 88, 0.36
+        lR, lG, lB, lRad, lInt = 0.82, 0.18, 0.24, 80, 0.24
       elseif isEnr3 then
-        lR, lG, lB, lRad, lInt = 1.00, 0.28, 0.36, 82, 0.32
+        lR, lG, lB, lRad, lInt = 0.72, 0.14, 0.20, 74, 0.20
       else
-        lR, lG, lB, lRad, lInt = 0.20, 0.90, 0.95, 78, 0.28
+        lR, lG, lB, lRad, lInt = 0.20, 0.82, 0.88, 76, 0.24
       end
       local lanterns = boss.lanterns
       if lanterns and #lanterns > 0 then
@@ -1171,9 +1177,9 @@ local function collectLights(world, player, cam, fc)
           local l = lanterns[li]
           if l and l.active and not l.dead and (l.hp or 1) > 0 then
             local ang = l.angle or l.orbitAngle or 0
-            local dist = l.dist or 112
+            local dist = l.dist or 168
             local lx = l.x or (boss.x + cos(ang) * dist)
-            local ly = l.y or (boss.y + 14 + sin(ang) * dist * 0.44)
+            local ly = l.y or (boss.y + 34 + sin(ang) * dist * 0.42)
             local pulseL = 0.94 + 0.06 * sin(fc * 0.11 + (l.flickerPhase or li))
             pushLight(lx, ly, lRad * pulseL, lR, lG, lB, lInt)
             lCount = lCount + 1
@@ -1182,7 +1188,7 @@ local function collectLights(world, player, cam, fc)
       end
       local boom = boss.boomerangScythe
       if boom and boom.active and boom.x and boom.y and count < budget then
-        pushLight(boom.x, boom.y, 95, lR, lG, lB, 0.38)
+        pushLight(boom.x, boom.y, 115, lR, lG, lB, 0.28)
       end
     end
     if bid == 4 then

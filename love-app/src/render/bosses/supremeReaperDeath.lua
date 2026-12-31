@@ -17,10 +17,12 @@ M.DURATION = mats.DEATH_DURATION -- 360f (6.0s)
 M.SOUL_COUNT = 64
 M.SHARD_COUNT = 28
 
-local BODY_SCALE = mats.BODY_SCALE
-local LANTERN_ORBIT_Y = mats.LANTERN_ORBIT_Y
-local LANTERN_ORBIT_ASPECT = mats.LANTERN_ORBIT_ASPECT
-local LANTERN_ORBIT_DIST = mats.LANTERN_ORBIT_DIST
+local BODY_SCALE = mats.BODY_SCALE                  -- 1.80
+local GROUND_Y = mats.FOOT_LOCAL_Y * BODY_SCALE     -- 133.2
+local EMBED_X = 122                                 -- lateral direita colossal (libera o rosto no Ato 2)
+local LANTERN_ORBIT_Y = mats.LANTERN_ORBIT_Y        -- 34
+local LANTERN_ORBIT_ASPECT = mats.LANTERN_ORBIT_ASPECT -- 0.42
+local LANTERN_ORBIT_DIST = mats.LANTERN_ORBIT_DIST  -- 168
 local SHARED = mats.SHARED
 
 local sin = math.sin
@@ -45,12 +47,12 @@ local setDynRadRGBA = mats.setDynRadRGBA
 local tracePolyN = mats.tracePolyN
 local selectPalette = mats.selectPalette
 local drawClothPanel = mats.drawClothPanel
-local drawSoulGem = mats.drawSoulGem
 local drawSpectralEnergyStroke = mats.drawSpectralEnergyStroke
 
 local POLY_TRI = mats.POLY.TRI
 local POLY_QUAD = mats.POLY.QUAD
 local POLY_PENT = mats.POLY.PENT
+local POLY_HEX = mats.POLY.HEX
 
 local BODY_PARTS = nil
 function M.bindParts(parts)
@@ -107,33 +109,33 @@ for i = 1, M.SOUL_COUNT do
   }
 end
 
--- 28 Estilhaços (1–12 lanternas Ato 1, 13–20 auréola Ato 1–2, 21–28 cinzas Ato 3)
+-- 28 Estilhaços (1–12 lanternas Ato 1, 13–20 lascas de osso Ato 1–2, 21–28 cinzas Ato 3)
 local SHARDS = {}
 for i = 1, M.SHARD_COUNT do
   local h1 = hashUnit(i * 3.11 + 0.53)
   local h2 = hashUnit(i * 6.37 + 0.19)
   local h3 = hashUnit(i * 8.91 + 0.87)
-  local kind = (i <= 12) and "LANTERN" or ((i <= 20) and "HALO" or "CINDER")
+  local kind = (i <= 12) and "LANTERN" or ((i <= 20) and "BONE" or "CINDER")
   SHARDS[i] = {
     kind = kind,
     lanternIdx = ((i - 1) % 3) + 1,
     ang = ((i - 1) * GOLDEN_ANGLE + (h1 - 0.5) * 0.5) % TAU,
-    dist = 42 + h2 * 96,
-    lift = 24 + h3 * 64,
+    dist = 48 + h2 * 118,
+    lift = 28 + h3 * 72,
     spin = (i % 2 == 0 and 1 or -1) * (2.5 + h1 * 4.5),
-    sz = (kind == "HALO") and (4.2 + h2 * 3.2) or (3.2 + h2 * 2.8),
-    tStart = (kind == "LANTERN") and (0.04 + h3 * 0.08) or ((kind == "HALO") and (0.13 + h3 * 0.07) or (0.56 + h3 * 0.10)),
-    tDur = (kind == "LANTERN") and (0.18 + h1 * 0.06) or ((kind == "HALO") and (0.24 + h1 * 0.06) or (0.22 + h1 * 0.08)),
+    sz = (kind == "BONE") and (4.2 + h2 * 2.8) or (3.4 + h2 * 2.8),
+    tStart = (kind == "LANTERN") and (0.04 + h3 * 0.08) or ((kind == "BONE") and (0.13 + h3 * 0.07) or (0.56 + h3 * 0.10)),
+    tDur = (kind == "LANTERN") and (0.18 + h1 * 0.06) or ((kind == "BONE") and (0.24 + h1 * 0.06) or (0.22 + h1 * 0.08)),
   }
 end
 
--- 10 Fendas Radiais do Selo Sepulcral ao redor da Foice cravada
+-- 10 Fendas Radiais do Selo Sepulcral ao redor da Foice cravada (escala colossal 1.45×)
 local FLOOR_CRACKS = {}
 for i = 1, 10 do
   local h1 = hashUnit(i * 2.13 + 0.41)
   local h2 = hashUnit(i * 4.77 + 0.67)
   local ang = ((i - 1) * (TAU / 10)) + (h1 - 0.5) * 0.24
-  local len = 46 + h2 * 58
+  local len = (46 + h2 * 58) * 1.45
   local midJitter = (h1 - 0.5) * 0.26
   FLOOR_CRACKS[i] = {
     ca = cos(ang), sa = sin(ang),
@@ -142,23 +144,26 @@ for i = 1, 10 do
   }
 end
 
+-- 3 costelas soltas sobre os trapos do manto desabado (Ato 3–4)
+local COLLAPSED_RIBS = {
+  { cx = -34, cy = 4,  rot = -0.32, hw = 14.0, hh = 2.6 },
+  { cx =  26, cy = 2,  rot =  0.24, hw = 15.5, hh = 2.7 },
+  { cx =  14, cy = 10, rot = -0.14, hw = 12.5, hh = 2.4 },
+}
+
 -- Mocks reutilizáveis (zero GC por frame)
 local MOCK_BODY = {
-  x = 0, y = 0, radius = 44, facing = 1,
+  x = 0, y = 0, radius = 64, facing = 1,
   actionState = "DEATH_COLLAPSE",
-  wingSpan = 0.8, wingFlap = 0,
-  scytheAngle = -0.35, scytheGlow = 0.8, crankAngle = 0,
-  scalesTilt = 0, astrolabeAngle = 0,
-  jawDrop = 0.4, eyePulse = 0.8, haloAngle = 0,
-  clothWavePhase = 0, tilt = 0, headTilt = 0, floatBob = 0,
+  scytheAngle = 0.0, walkPhase = 0, moveSpeedNorm = 0,
+  jawDrop = 0.0, clothWavePhase = 0, tilt = 0, headTilt = 0, floatBob = 0,
   collapseProgress = 0, isUnarmed = false, hasDualScythes = false,
   isPhase3 = false, isEnraged = false, isVulnerable = false,
   _forceSingleScythe = true,
 }
 
 local MOCK_EMBEDDED_SCYTHE = {
-  scytheAngle = 0.0, scytheGlow = 0.9, crankAngle = 0.0,
-  scalesTilt = 0.0, astrolabeAngle = 0.0,
+  scytheAngle = 0.24,
   _forceSingleScythe = true, _isEmbedded = true,
   hasDualScythes = false, isPhase3 = false,
 }
@@ -181,22 +186,27 @@ local function drawDiamond(cx, cy, rx, ry, fillCol, alpha, strokeCol, lw)
   end
 end
 
-local function drawGroundMist(p, fc, palSoul)
+local function drawGroundMist(p, fc, palSoul, grSoul)
   local mistIn = smoothstep(seg(p, 0.00, 0.14))
   local mistOut = 1.0 - smoothstep(seg(p, 0.84, 1.00))
   local mistA = mistIn * mistOut
   if mistA <= 0.01 then return end
 
-  local r = 74 + smoothstep(seg(p, 0.0, 0.72)) * 88 + sin(fc * 0.05) * 4
+  local r = 110 + smoothstep(seg(p, 0.0, 0.72)) * 105 + sin(fc * 0.05) * 5
   vg.push()
-  vg.translate(0, 48)
-  vg.scale(1, 0.42)
-  vg.mulAlpha(mistA)
-  vg.setFillGradient(setRad(SHARED.deathSoulMist, 0, 0, 6, 0, 0, r))
-  vg.fillCircle(0, 0, r, 28)
+  vg.setBlendMode("alpha")
+  vg.translate(0, GROUND_Y)
+  vg.mulAlpha(mistA * 0.90)
+  vg.push()
+  vg.scale(r, r * 0.42)
+  vg.setFillGradient(setRad(grSoul.mistGround, 0, 0, 0.04, 0, 0, 1.0))
+  vg.fillCircle(0, 0, 1.0, 28)
   vg.setFillGradient(nil)
+  vg.pop()
+
   if p >= 0.25 and p < 0.88 then
-    vg.setStrokeColor(palSoul.soulBright, 0.22 * (1 - seg(p, 0.65, 0.88)))
+    vg.scale(1, 0.42)
+    vg.setStrokeColor(palSoul.crystalMid, 0.18 * (1 - seg(p, 0.65, 0.88)))
     vg.setLineWidth(2.0)
     vg.strokeCircle(0, 0, r * 0.62, 24)
   end
@@ -212,19 +222,19 @@ local function drawCrackedSeal(embedX, p, palSoul, fc)
   local pulse = 0.72 + 0.28 * sin(fc * 0.16)
 
   vg.push()
-  vg.translate(embedX, 46)
+  vg.translate(embedX, GROUND_Y)
   vg.scale(1, 0.44)
   vg.mulAlpha(sealFade)
 
-  -- Anel rúnico partido sob a lâmina
-  vg.setStrokeColor(palSoul.steelInk, 0.75)
-  vg.setLineWidth(4.8)
-  vg.strokeCircle(0, 0, 46 * crackGrow + 10, 24)
-  vg.setStrokeColor(palSoul.soulBright, 0.80 * pulse)
+  -- Anel rúnico partido sob a lâmina (escala 1.45×)
+  vg.setStrokeColor(palSoul.steelInk, 0.78)
+  vg.setLineWidth(5.2)
+  vg.strokeCircle(0, 0, 67 * crackGrow + 14, 28)
+  vg.setStrokeColor(palSoul.crystalMid, 0.62 * pulse)
   vg.setLineWidth(2.0)
-  vg.strokeCircle(0, 0, 46 * crackGrow + 10, 24)
+  vg.strokeCircle(0, 0, 67 * crackGrow + 14, 28)
 
-  -- 10 fendas radiais incandescentes
+  -- 10 fendas radiais sepulcrais
   vg.beginPath()
   for i = 1, #FLOOR_CRACKS do
     local c = FLOOR_CRACKS[i]
@@ -234,14 +244,14 @@ local function drawCrackedSeal(embedX, p, palSoul, fc)
     vg.lineTo(c.ma * mL, c.ms * mL)
     vg.lineTo(c.ca * fL, c.sa * fL)
   end
-  drawSpectralEnergyStroke(palSoul, 1.8, 0.45, 0.82 * pulse)
+  drawSpectralEnergyStroke(palSoul, 1.6, 0.42, 0.56 * pulse)
 
   -- Onda de impacto expansiva logo após a cravada da foice
   if p >= 0.27 and p <= 0.46 then
     local u = seg(p, 0.27, 0.46)
-    local ringR = 16 + u * 185
-    vg.setStrokeColor(palSoul.soulGlow, (1 - u) * 0.82)
-    vg.setLineWidth(4.2 * (1 - u) + 1.0)
+    local ringR = 22 + u * 255
+    vg.setStrokeColor(palSoul.crystalBright, (1 - u) * 0.58)
+    vg.setLineWidth(3.8 * (1 - u) + 1.0)
     vg.strokeCircle(0, 0, ringR, 30)
   end
 
@@ -253,7 +263,7 @@ local function drawShatterAndLanterns(e, p, palStart, palSoul, fc)
   local angles = e.deathLanternAngles
   local nAng = (angles and #angles > 0) and #angles or #DEFAULT_LANTERN_ANGLES
 
-  -- Colapso rápido da Rede Espiritual (p < 0.12)
+  -- Colapso rápido do fio espectral entre lanternas (p < 0.12, sóbrio)
   if p < 0.12 and nAng >= 2 then
     local netA = 1.0 - seg(p, 0.00, 0.12)
     vg.beginPath()
@@ -265,7 +275,12 @@ local function drawShatterAndLanterns(e, p, palStart, palSoul, fc)
       vg.moveTo(x1, y1)
       vg.lineTo(x2, y2)
     end
-    drawSpectralEnergyStroke(palStart, 2.2, 0.45, netA * 0.85)
+    vg.setStrokeColor(palStart.soulBright, netA * 0.42)
+    vg.setLineWidth(1.6)
+    vg.stroke()
+    vg.setStrokeColor(palStart.soulGlow, netA * 0.58)
+    vg.setLineWidth(0.75)
+    vg.stroke()
   end
 
   -- Anéis de estouro das lanternas no Ato 1
@@ -277,23 +292,23 @@ local function drawShatterAndLanterns(e, p, palStart, palSoul, fc)
         local u = seg(p, trigger, trigger + 0.14)
         local lx = cos(a) * LANTERN_ORBIT_DIST
         local ly = LANTERN_ORBIT_Y + sin(a) * LANTERN_ORBIT_DIST * LANTERN_ORBIT_ASPECT
-        local ringR = 10 + u * 44
-        vg.setStrokeColor(palStart.soulGlow, (1 - u) * 0.90)
-        vg.setLineWidth(3.0 * (1 - u) + 0.8)
+        local ringR = 12 + u * 52
+        vg.setStrokeColor(palStart.soulGlow, (1 - u) * 0.72)
+        vg.setLineWidth(2.6 * (1 - u) + 0.8)
         vg.strokeCircle(lx, ly, ringR, 18)
         if u < 0.45 then
-          drawDiamond(lx, ly, 12 * (1 - u * 1.8), 16 * (1 - u * 1.8), "#ffffff", (1 - u * 2.0), nil, 0)
+          drawDiamond(lx, ly, 10 * (1 - u * 1.8), 14 * (1 - u * 1.8), palStart.soulCore, (1 - u * 2.0), nil, 0)
         end
       end
     end
   end
 
-  -- Estilhaços de lanterna (1–12) e arcos da auréola (13–20)
+  -- Estilhaços de lanterna (1–12) e lascas de osso (13–20, sem auréola)
   for i = 1, 20 do
     local s = SHARDS[i]
     if p >= s.tStart and p <= s.tStart + s.tDur then
       local u = seg(p, s.tStart, s.tStart + s.tDur)
-      local ox, oy = 0, -68 * BODY_SCALE
+      local ox, oy = 0, -18 * BODY_SCALE
       if s.kind == "LANTERN" then
         local li = ((s.lanternIdx - 1) % nAng) + 1
         local a = (angles and angles[li]) or DEFAULT_LANTERN_ANGLES[li]
@@ -301,10 +316,10 @@ local function drawShatterAndLanterns(e, p, palStart, palSoul, fc)
         oy = LANTERN_ORBIT_Y + sin(a) * LANTERN_ORBIT_DIST * LANTERN_ORBIT_ASPECT
       end
       local sx = ox + cos(s.ang) * s.dist * u
-      local sy = oy + sin(s.ang) * s.dist * 0.55 * u - sin(u * PI) * s.lift * 0.55 + u * u * 38
+      local sy = oy + sin(s.ang) * s.dist * 0.55 * u - sin(u * PI) * s.lift * 0.55 + u * u * 48
       local fade = 1.0 - smoothstep(seg(u, 0.58, 1.0))
-      local col = (s.kind == "HALO") and palStart.goldLit or palStart.soulGlow
-      local rim = (s.kind == "HALO") and palSoul.soulCore or palStart.steelInk
+      local col = (s.kind == "BONE") and palSoul.boneMid or palStart.soulGlow
+      local rim = (s.kind == "BONE") and palSoul.boneInk or palStart.steelInk
       vg.push()
       vg.translate(sx, sy)
       vg.rotate(s.spin * u * 3.0 + fc * 0.04)
@@ -313,7 +328,7 @@ local function drawShatterAndLanterns(e, p, palStart, palSoul, fc)
       POLY_TRI[5], POLY_TRI[6] = -s.sz * 0.72, s.sz * 0.50
       vg.setFillColor(col, fade)
       tracePolyN(POLY_TRI, 6); vg.fill()
-      vg.setStrokeColor(rim, fade * 0.85); vg.setLineWidth(0.9); vg.stroke()
+      vg.setStrokeColor(rim, fade * 0.85); vg.setLineWidth(0.95); vg.stroke()
       vg.pop()
     end
   end
@@ -326,26 +341,31 @@ local function drawMaskCracksAndPlume(p, fc, palSoul, collapseProg)
   local a = envIn * envOut
   if a <= 0.01 then return end
 
-  local headY = (-39 + collapseProg * 9) * BODY_SCALE
+  local headY = (mats.SKULL_LOCAL_Y + collapseProg * 10) * BODY_SCALE
 
-  -- Coluna vertical de alma escapando da máscara/peito
-  local plumeH = 74 + smoothstep(seg(p, 0.30, 0.58)) * 96
-  local plumeW = 24 + sin(fc * 0.24) * 4
+  -- Coluna vertical de alma escapando do crânio (círculo unitário escalado -> feathering suave)
+  local plumeH = 95 + smoothstep(seg(p, 0.30, 0.58)) * 110
+  local plumeW = 26 + sin(fc * 0.24) * 4
   vg.push()
   vg.translate(0, headY)
-  vg.mulAlpha(a * 0.85)
-  vg.setFillGradient(setRad(SHARED.deathVortex, 0, -plumeH * 0.35, 3, 0, -plumeH * 0.35, plumeH * 0.65))
-  vg.fillEllipse(0, -plumeH * 0.35, plumeW, plumeH * 0.58, 0, 18)
+  vg.mulAlpha(a)
+  vg.push()
+  vg.translate(0, -plumeH * 0.34)
+  vg.scale(plumeW, plumeH * 0.48)
+  vg.mulAlpha(0.36)
+  vg.setFillGradient(setRad(SHARED.deathVortex, 0, 0, 0.04, 0, 0, 1.0))
+  vg.fillCircle(0, 0, 1.0, 16)
   vg.setFillGradient(nil)
+  vg.pop()
 
-  -- 4 rachaduras luminosas sobre a máscara funerária em marfim
+  -- 4 rachaduras luminosas sobre o crânio anatômico
   vg.beginPath()
   vg.moveTo(-2, -16); vg.lineTo(-5, -2); vg.lineTo(-9, 9)
   vg.moveTo(2, -15);  vg.lineTo(6, -1);  vg.lineTo(10, 11)
   vg.moveTo(-5, -2);  vg.lineTo(4, 2)
   vg.moveTo(0, -8);   vg.lineTo(1, 6)
-  drawSpectralEnergyStroke(palSoul, 1.8, 0.50, 0.96)
-  drawDiamond(0, -1, 4.5, 6.2, "#ffffff", 0.95, palSoul.soulBright, 1.1)
+  drawSpectralEnergyStroke(palSoul, 1.8, 0.48, 0.88)
+  drawDiamond(0, -1, 4.2, 5.8, palSoul.crystalGlint, 0.90, palSoul.crystalMid, 1.1)
   vg.pop()
 end
 
@@ -353,38 +373,32 @@ local function drawSoulLayer(tierFilter, p, fc, palSoul)
   if p < 0.50 then return end
   local isT1 = (tierFilter == 1)
   local isT3 = (tierFilter == 3)
+  local baseY = GROUND_Y * 0.48
   for i = 1, M.SOUL_COUNT do
     local s = SOULS[i]
     if s.tier == tierFilter and p >= s.spawnP and p <= s.spawnP + s.lifeSpan then
       local u = seg(p, s.spawnP, s.spawnP + s.lifeSpan)
-      local alpha = sin(u * PI) * (isT1 and 0.62 or (isT3 and 0.95 or 0.82))
+      local alpha = sin(u * PI) * (isT1 and 0.60 or (isT3 and 0.90 or 0.78))
       if alpha > 0.02 then
         local ang = s.baseAng + s.swirlDir * s.swirlSpeed * u
         local rad = lerp(s.startR, s.spiralR, smoothstep(u))
         local wob = sin(u * s.wobbleFreq + s.wobblePhase + fc * 0.08) * 6.5
         local sx = cos(ang) * rad + wob * 0.5
-        local sy = 6 - u * s.riseH + sin(ang) * rad * 0.28
+        local sy = baseY - u * (s.riseH * 1.15) + sin(ang) * rad * 0.28
         local tx = sx - cos(ang) * s.tailLen * 0.32 - s.swirlDir * sin(ang) * 4.0
         local ty = sy + s.tailLen * (0.65 + 0.35 * u)
 
-        -- Cauda de fita convexa em losango alongado (POLY_QUAD)
         local dx, dy = sx - tx, sy - ty
         local len = max(0.001, sqrt(dx * dx + dy * dy))
         local nx, ny = -dy / len, dx / len
         local hw = s.sz * 0.52
-        POLY_QUAD[1], POLY_QUAD[2] = sx + nx * hw * 0.35, sy + ny * hw * 0.35
-        POLY_QUAD[3], POLY_QUAD[4] = sx - nx * hw * 0.35, sy - ny * hw * 0.35
-        POLY_QUAD[5], POLY_QUAD[6] = (sx + tx) * 0.5 - nx * hw * 0.55, (sy + ty) * 0.5 - ny * hw * 0.55
-        POLY_QUAD[7], POLY_QUAD[8] = tx, ty
-        -- Use strictly convex kite shape from top tip -> right -> bottom tail -> left
         POLY_QUAD[1], POLY_QUAD[2] = sx, sy - s.sz * 0.95
         POLY_QUAD[3], POLY_QUAD[4] = sx + nx * hw, sy + ny * hw
         POLY_QUAD[5], POLY_QUAD[6] = tx, ty
         POLY_QUAD[7], POLY_QUAD[8] = sx - nx * hw, sy - ny * hw
-        vg.setFillColor(isT3 and palSoul.soulCore or (isT1 and palSoul.soulMid or palSoul.soulGlow), alpha * 0.78)
+        vg.setFillColor(isT3 and palSoul.soulCore or (isT1 and palSoul.soulMid or palSoul.soulGlow), alpha * 0.74)
         tracePolyN(POLY_QUAD, 8); vg.fill()
 
-        -- Núcleo brilhante da alma em losango
         drawDiamond(sx, sy, s.sz * 0.44, s.sz * 0.62, isT3 and "#ffffff" or palSoul.soulCore, alpha, nil, 0)
       end
     end
@@ -399,38 +413,107 @@ local function drawCollapsedCloak(p, pal, gr)
   if a <= 0.01 then return end
 
   vg.push()
+  vg.translate(0, GROUND_Y)
   vg.mulAlpha(a)
 
-  -- Painel traseiro amplo do manto vazio desabado no solo (pentágono convexo)
-  POLY_PENT[1], POLY_PENT[2] = -44, 49
-  POLY_PENT[3], POLY_PENT[4] = -20, 32
-  POLY_PENT[5], POLY_PENT[6] =  16, 33
-  POLY_PENT[7], POLY_PENT[8] =  42, 48
-  POLY_PENT[9], POLY_PENT[10] = 0,  57
-  drawClothPanel(POLY_PENT, 10, gr.robeShade, -44, 32, 42, 57, pal, 1.6, 3, 5, pal.robeRim)
+  -- Capa carvão rasgada desabada no solo (pentágono estritamente convexo, zero estola/gema)
+  POLY_PENT[1],  POLY_PENT[2]  = -68,   2
+  POLY_PENT[3],  POLY_PENT[4]  = -30, -22
+  POLY_PENT[5],  POLY_PENT[6]  =  24, -20
+  POLY_PENT[7],  POLY_PENT[8]  =  66,   1
+  POLY_PENT[9],  POLY_PENT[10] =   0,  14
+  drawClothPanel(POLY_PENT, 10, gr.cloakBack, -68, -22, 66, 14, pal, 1.8, 3, 5, pal.robeRim)
 
-  -- Dobra lateral esquerda (ombreira caída)
-  POLY_QUAD[1], POLY_QUAD[2] = -40, 48
-  POLY_QUAD[3], POLY_QUAD[4] = -22, 34
-  POLY_QUAD[5], POLY_QUAD[6] =  -8, 41
-  POLY_QUAD[7], POLY_QUAD[8] = -24, 52
-  drawClothPanel(POLY_QUAD, 8, gr.robeMid, -40, 34, -8, 52, pal, 1.4, 1, 3, pal.robeRim)
+  -- Dobras esquerda e direita do manto caído
+  POLY_QUAD[1], POLY_QUAD[2] = -60,  -1
+  POLY_QUAD[3], POLY_QUAD[4] = -32, -18
+  POLY_QUAD[5], POLY_QUAD[6] = -10,  -6
+  POLY_QUAD[7], POLY_QUAD[8] = -34,   8
+  drawClothPanel(POLY_QUAD, 8, pal.robeMid, -60, -18, -10, 8, pal, 1.5, 1, 3, pal.robeRim)
 
-  -- Estola dourada caída sobre o manto
-  POLY_QUAD[1], POLY_QUAD[2] = -7, 33
-  POLY_QUAD[3], POLY_QUAD[4] =  5, 33
-  POLY_QUAD[5], POLY_QUAD[6] =  9, 54
-  POLY_QUAD[7], POLY_QUAD[8] = -10, 54
-  drawClothPanel(POLY_QUAD, 8, gr.goldTrim, -7, 33, 9, 54, pal, 1.15, 1, 7, pal.goldHi)
-  drawSoulGem(0, 44, 3.2, 4.2, pal, 0.30 * (1 - seg(p, 0.65, 0.90)))
+  POLY_QUAD[1], POLY_QUAD[2] =  12, -16
+  POLY_QUAD[3], POLY_QUAD[4] =  34, -14
+  POLY_QUAD[5], POLY_QUAD[6] =  58,   2
+  POLY_QUAD[7], POLY_QUAD[8] =  24,   9
+  drawClothPanel(POLY_QUAD, 8, pal.robeDeep, 12, -16, 58, 9, pal, 1.5, nil, nil, nil)
 
-  -- Dobra frontal do capuz vazio repousando à esquerda
-  POLY_QUAD[1], POLY_QUAD[2] = -26, 38
-  POLY_QUAD[3], POLY_QUAD[4] = -10, 30
-  POLY_QUAD[5], POLY_QUAD[6] =  -1, 41
-  POLY_QUAD[7], POLY_QUAD[8] = -20, 47
-  drawClothPanel(POLY_QUAD, 8, gr.robeMid, -26, 30, -1, 47, pal, 1.45, 1, 3, pal.robeRim)
+  -- 3 pontas rasgadas frontais na barra do manto caído
+  POLY_TRI[1], POLY_TRI[2] = -46, 5; POLY_TRI[3], POLY_TRI[4] = -26, 7; POLY_TRI[5], POLY_TRI[6] = -38, 17
+  drawClothPanel(POLY_TRI, 6, pal.robeDeep, -46, 5, -26, 17, pal, 1.25, nil, nil, nil)
+  POLY_TRI[1], POLY_TRI[2] = -10, 10; POLY_TRI[3], POLY_TRI[4] = 10, 10; POLY_TRI[5], POLY_TRI[6] = -2, 20
+  drawClothPanel(POLY_TRI, 6, pal.robeVoid, -10, 10, 10, 20, pal, 1.25, nil, nil, nil)
+  POLY_TRI[1], POLY_TRI[2] = 28, 6; POLY_TRI[3], POLY_TRI[4] = 48, 4; POLY_TRI[5], POLY_TRI[6] = 42, 16
+  drawClothPanel(POLY_TRI, 6, pal.robeDeep, 28, 4, 48, 16, pal, 1.25, nil, nil, nil)
 
+  -- 3 costelas soltas repousando sobre os trapos
+  for ri = 1, 3 do
+    local rb = COLLAPSED_RIBS[ri]
+    vg.push()
+    vg.translate(rb.cx, rb.cy)
+    vg.rotate(rb.rot)
+    POLY_QUAD[1], POLY_QUAD[2] = -rb.hw, -rb.hh
+    POLY_QUAD[3], POLY_QUAD[4] =  rb.hw, -rb.hh * 0.8
+    POLY_QUAD[5], POLY_QUAD[6] =  rb.hw,  rb.hh * 0.8
+    POLY_QUAD[7], POLY_QUAD[8] = -rb.hw,  rb.hh
+    vg.setFillColor(pal.boneMid)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+    POLY_QUAD[1], POLY_QUAD[2] = -rb.hw, 0
+    POLY_QUAD[3], POLY_QUAD[4] =  rb.hw, 0
+    vg.setFillColor(pal.boneShade)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+    vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.25)
+    vg.beginPath()
+    vg.moveTo(-rb.hw, -rb.hh); vg.lineTo(rb.hw, -rb.hh * 0.8)
+    vg.lineTo(rb.hw, rb.hh * 0.8); vg.lineTo(-rb.hw, rb.hh); vg.closePath()
+    vg.stroke()
+    vg.pop()
+  end
+
+  -- Crânio anatômico repousando sobre o manto rasgado (órbita negra vazia)
+  vg.push()
+  vg.translate(-12, -12)
+  vg.rotate(-0.24)
+  vg.scale(1.45, 1.45)
+
+  vg.setFillColor(pal.boneMid)
+  vg.fillEllipse(0, -2.5, 6.2, 5.6, 0, 14)
+  POLY_HEX[1],  POLY_HEX[2]  = -5.8, -1.5
+  POLY_HEX[3],  POLY_HEX[4]  =  5.8, -1.5
+  POLY_HEX[5],  POLY_HEX[6]  =  5.0,  2.8
+  POLY_HEX[7],  POLY_HEX[8]  =  3.4,  5.2
+  POLY_HEX[9],  POLY_HEX[10] = -3.4,  5.2
+  POLY_HEX[11], POLY_HEX[12] = -5.0,  2.8
+  tracePolyN(POLY_HEX, 12); vg.fill()
+
+  vg.setFillColor(pal.boneShade, 0.72)
+  POLY_TRI[1], POLY_TRI[2] = 0.0, -1.5
+  POLY_TRI[3], POLY_TRI[4] = 5.8, -1.5
+  POLY_TRI[5], POLY_TRI[6] = 3.4,  5.2
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.05)
+  vg.beginPath()
+  vg.arc(0, -2.5, 5.9, PI * 1.05, PI * 1.95, false, 14)
+  vg.lineTo(5.8, -1.5); vg.lineTo(5.0, 2.8); vg.lineTo(3.4, 5.2)
+  vg.lineTo(-3.4, 5.2); vg.lineTo(-5.0, 2.8); vg.lineTo(-5.8, -1.5)
+  vg.closePath(); vg.stroke()
+
+  -- Órbitas vazias, fenda nasal e dentes
+  vg.setFillColor(pal.eyeVoid)
+  vg.fillEllipse(-2.95, -0.35, 2.25, 1.95, -0.16, 10)
+  vg.fillEllipse( 2.95, -0.35, 2.25, 1.95,  0.16, 10)
+  POLY_TRI[1], POLY_TRI[2] = 0.0, 0.9; POLY_TRI[3], POLY_TRI[4] = -1.1, 3.1; POLY_TRI[5], POLY_TRI[6] = 1.1, 3.1
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.65)
+  vg.beginPath()
+  vg.moveTo(-2.0, 3.8); vg.lineTo(-2.0, 5.1)
+  vg.moveTo(-0.7, 3.8); vg.lineTo(-0.7, 5.2)
+  vg.moveTo( 0.7, 3.8); vg.lineTo( 0.7, 5.2)
+  vg.moveTo( 2.0, 3.8); vg.lineTo( 2.0, 5.1)
+  vg.stroke()
+
+  vg.pop()
   vg.pop()
 end
 
@@ -440,10 +523,10 @@ local function drawCinders(p, fc, palSoul)
     local s = SHARDS[i]
     if p >= s.tStart and p <= s.tStart + s.tDur then
       local u = seg(p, s.tStart, s.tStart + s.tDur)
-      local sx = cos(s.ang) * (14 + s.dist * 0.45 * u)
-      local sy = 20 - u * (s.lift + 42) + sin(fc * 0.14 + i) * 4
+      local sx = cos(s.ang) * (18 + s.dist * 0.45 * u)
+      local sy = (GROUND_Y - 24) - u * (s.lift + 68) + sin(fc * 0.14 + i) * 4
       local fade = sin(u * PI)
-      drawDiamond(sx, sy, s.sz * 0.52, s.sz * 0.72, (i % 2 == 0) and palSoul.goldHi or palSoul.soulGlow, fade, nil, 0)
+      drawDiamond(sx, sy, s.sz * 0.50, s.sz * 0.68, (i % 2 == 0) and palSoul.boneMid or palSoul.crystalMid, fade, nil, 0)
     end
   end
 end
@@ -451,22 +534,21 @@ end
 local function drawEmbeddedScythe(embedX, p, fc, palStart, palSoul)
   if p < 0.25 then return end
   local plungeU = smoothstep(seg(p, 0.25, 0.30))
-  local sy = lerp(-118, 46, plungeU)
+  local sy = lerp(GROUND_Y - 260, GROUND_Y, plungeU)
   local sway = (p < 0.36) and (sin((p - 0.30) * 140) * 0.045 * (1 - seg(p, 0.30, 0.36))) or 0
   local quench = (p >= 0.84)
   local fade = 1.0 - smoothstep(seg(p, 0.88, 1.00))
   if fade <= 0.01 then return end
 
-  MOCK_EMBEDDED_SCYTHE.scytheAngle = -0.05 + sway
-  MOCK_EMBEDDED_SCYTHE.scytheGlow = (p < 0.82) and (0.45 + 0.35 * sin(fc * 0.14)) or 0.0
-  MOCK_EMBEDDED_SCYTHE.crankAngle = sway * 4.0
-  MOCK_EMBEDDED_SCYTHE.scalesTilt = sway * 2.0
-  MOCK_EMBEDDED_SCYTHE.astrolabeAngle = (p < 0.82) and (fc * 0.05) or 0.4
-
+  MOCK_EMBEDDED_SCYTHE.scytheAngle = 0.36 + sway
   local sc = BODY_SCALE * 0.88
+  local gripRot = scythe.BASE_REST_ROT + MOCK_EMBEDDED_SCYTHE.scytheAngle
+  local tipX = mats.SCYTHE_PIVOT_X - 48.0 * sin(gripRot)
+  local tipY = mats.SCYTHE_PIVOT_Y + 48.0 * cos(gripRot)
+
   vg.push()
   vg.mulAlpha(fade)
-  vg.translate(embedX - mats.SCYTHE_PIVOT_X * sc, sy - (mats.SCYTHE_PIVOT_Y + 32) * sc)
+  vg.translate(embedX - tipX * sc, sy - tipY * sc)
   vg.scale(sc, sc)
   scythe.drawOrnateScythe(MOCK_EMBEDDED_SCYTHE, 0, quench, not quench and (palStart.key == "p2" or palStart.key == "p3"), 0, fc, (not quench) and (palStart.key == "p3"), false)
   vg.pop()
@@ -474,20 +556,20 @@ local function drawEmbeddedScythe(embedX, p, fc, palStart, palSoul)
   -- Aro de impacto / poeira de pedra onde a haste fura o selo
   if plungeU >= 0.85 then
     vg.setFillColor(palSoul.robeInk, fade * 0.90)
-    vg.fillEllipse(embedX, 46, 9, 3.8, 0, 12)
-    vg.setStrokeColor(palSoul.soulGlow, fade * 0.65)
-    vg.setLineWidth(1.2)
-    vg.strokeEllipse(embedX, 46, 10, 4.2, 0, 12)
+    vg.fillEllipse(embedX, GROUND_Y, 13, 5.2, 0, 14)
+    vg.setStrokeColor(palSoul.crystalMid, fade * 0.62)
+    vg.setLineWidth(1.4)
+    vg.strokeEllipse(embedX, GROUND_Y, 14.5, 5.8, 0, 14)
   end
 
-  -- Poeira dourada/turquesa subindo ao dissolver a relíquia no Ato 4
+  -- Poeira sepulcral subindo ao dissolver a relíquia no Ato 4
   if p >= 0.86 then
     local du = seg(p, 0.86, 1.00)
     for k = 0, 7 do
       local kp = (du * 1.4 + k * 0.125) % 1
-      local dx = embedX + sin(k * 2.3 + fc * 0.09) * (10 + kp * 18)
-      local dy = 38 - kp * 110
-      drawDiamond(dx, dy, 2.1, 3.0, (k % 2 == 0) and palSoul.goldHi or palSoul.soulGlow, sin(kp * PI) * (1 - du * 0.6), nil, 0)
+      local dx = embedX + sin(k * 2.3 + fc * 0.09) * (14 + kp * 22)
+      local dy = (GROUND_Y - 10) - kp * 145
+      drawDiamond(dx, dy, 2.2, 3.2, (k % 2 == 0) and palSoul.boneMid or palSoul.crystalMid, sin(kp * PI) * (1 - du * 0.6), nil, 0)
     end
   end
 end
@@ -503,14 +585,14 @@ function M.draw(e, frameCount)
   local facing = ((e.facing or 1) < 0) and -1 or 1
   local palStart, grStart = selectPalette(false, e.isEnraged == true, e.isPhase3 == true)
   local palSoul, grSoul = mats.PALS.p1, mats.GRADS.p1
-  local embedX = 56
+  local embedX = EMBED_X
 
   vg.push()
   vg.translate(e.x or 0, e.y or 0)
   if facing == -1 then vg.scale(-1, 1) end
 
   -- 1. Névoa sepulcral & selo rachado no chão
-  drawGroundMist(p, fc, palSoul)
+  drawGroundMist(p, fc, palSoul, grSoul)
   drawCrackedSeal(embedX, p, palSoul, fc)
 
   -- 2. Almas distantes (Tier 1 atrás do manto e da foice)
@@ -528,36 +610,30 @@ function M.draw(e, frameCount)
     local sx = (shakeAmp > 0) and (sin(fc * 2.13) * shakeAmp) or 0
     local sy = (shakeAmp > 0) and (cos(fc * 2.87) * shakeAmp * 0.65) or 0
 
-    local wingSpan, collapseP, jawDrop, scytheAng
+    local collapseP, jawDrop, scytheAng
     if p < 0.25 then
       local u1 = smoothstep(p / 0.25)
-      wingSpan = lerp(0.95, 0.34, u1)
       collapseP = u1 * 0.42
-      jawDrop = 0.35 + u1 * 0.55
-      scytheAng = lerp(-0.35, 0.05, u1)
+      jawDrop = u1 * 0.45
+      scytheAng = lerp(0.0, 0.22, u1)
     elseif p < 0.55 then
       local u2 = smoothstep(seg(p, 0.25, 0.55))
-      wingSpan = lerp(0.34, 0.08, u2)
       collapseP = lerp(0.42, 0.88, u2)
-      jawDrop = lerp(0.90, 0.65, u2)
-      scytheAng = 0.05
+      jawDrop = lerp(0.45, 0.25, u2)
+      scytheAng = 0.0
     else
-      wingSpan = 0.06
       collapseP = 0.94
-      jawDrop = 0.45
-      scytheAng = 0.05
+      jawDrop = 0.20
+      scytheAng = 0.0
     end
 
-    MOCK_BODY.wingSpan = wingSpan
-    MOCK_BODY.wingFlap = sin(fc * 0.14) * (0.06 * wingSpan)
     MOCK_BODY.collapseProgress = collapseP
     MOCK_BODY.jawDrop = jawDrop
     MOCK_BODY.scytheAngle = scytheAng
-    MOCK_BODY.scytheGlow = (p < 0.25) and 0.95 or 0.25
-    MOCK_BODY.crankAngle = sin(fc * 0.22) * 0.25 * (1 - collapseP)
-    MOCK_BODY.haloAngle = fc * 0.06
+    MOCK_BODY.walkPhase = 0
+    MOCK_BODY.moveSpeedNorm = 0
     MOCK_BODY.clothWavePhase = (fc * 0.025) % 1
-    MOCK_BODY.tilt = sin(fc * 0.19) * 0.06 * (1 - seg(p, 0.35, 0.65))
+    MOCK_BODY.tilt = sin(fc * 0.19) * 0.05 * (1 - seg(p, 0.35, 0.65))
     MOCK_BODY.headTilt = collapseP * 0.16
     MOCK_BODY.isUnarmed = (p >= 0.25)
     MOCK_BODY.isEnraged = e.isEnraged == true
@@ -571,23 +647,24 @@ function M.draw(e, frameCount)
     vg.translate(sx, sy)
     vg.scale(BODY_SCALE, BODY_SCALE)
     vg.mulAlpha(bodyFade)
-    BODY_PARTS.drawBodyCore(MOCK_BODY, fc, 0, false, MOCK_BODY.isEnraged, MOCK_BODY.isPhase3, collapseP, usePal, useGr, false, wingSpan)
+    BODY_PARTS.drawBodyCore(MOCK_BODY, fc, 0, false, MOCK_BODY.isEnraged, MOCK_BODY.isPhase3, collapseP, usePal, useGr, false, nil)
     if p < 0.25 then
       scythe.drawOrnateScythe(MOCK_BODY, 0, false, MOCK_BODY.isEnraged, collapseP, fc, false, false)
+      scythe.drawGripHandOverlay(MOCK_BODY, 0, false, collapseP, false, fc, usePal, false)
     end
     vg.pop()
 
     drawMaskCracksAndPlume(p, fc, palSoul, collapseP)
   end
 
-  -- 4. Manto vazio desabado no solo (Atos 3–4)
+  -- 4. Capa rasgada desabada + costelas soltas + crânio (Atos 3–4)
   drawCollapsedCloak(p, palSoul, grSoul)
 
-  -- 5. Estilhaçamento das lanternas e auréola (Atos 1–2) + cinzas (Ato 3)
+  -- 5. Estilhaçamento das lanternas e lascas de osso (Atos 1–2) + cinzas (Ato 3)
   drawShatterAndLanterns(e, p, palStart, palSoul, fc)
   drawCinders(p, fc, palSoul)
 
-  -- 6. Foice do Destino cravada como monumento (Atos 2–4)
+  -- 6. Foice colossal cravada como monumento (Atos 2–4)
   drawEmbeddedScythe(embedX, p, fc, palStart, palSoul)
 
   -- 7. Almas médias e frontais (Tiers 2 & 3 em espiral ascendente)
@@ -598,7 +675,7 @@ function M.draw(e, frameCount)
 end
 
 -- ============================================================================
--- 4. Auto-teste Headless Zero-GC (Fase 5)
+-- 4. Auto-teste Headless Zero-GC (Fase 5 — Colossal 384×384)
 -- ============================================================================
 function M.runUnitTest()
   local lg = love.graphics
@@ -616,7 +693,7 @@ function M.runUnitTest()
     local renderer = require("src.render.bosses.supremeReaperRenderer")
     M.bindParts(renderer.BODY_PARTS)
 
-    testC = lg.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+    testC = lg.newCanvas(384, 384, { msaa = 0, dpiscale = 1 })
     lg.setCanvas({ testC, stencil = true })
 
     vg.setShadow = function(...)
@@ -625,7 +702,7 @@ function M.runUnitTest()
     end
 
     local mock = {
-      x = 128, y = 148, radius = 44, facing = 1,
+      x = 192, y = 192, radius = 64, facing = 1,
       actionState = "DEATH_COLLAPSE", deathMaxTimer = M.DURATION,
       deathTimer = M.DURATION, deathProgress = 0,
       isEnraged = true, isPhase3 = true,

@@ -520,7 +520,7 @@ local function getMockBoss(entry)
   local boss = {
     x = 0, y = 0, bossId = bId,
     name = entry.id,
-    radius = bId == 4 and 46 or (bId == 2 and 40 or (bId == 5 and 44 or (bId == 3 and 36 or 34))),
+    radius = bId == 4 and 46 or (bId == 2 and 40 or (bId == 5 and 44 or (bId == 3 and 64 or 34))),
     facing = 1,
     color = entry.color or "#ff4757",
     hitFlash = 0, enraged = false, isEnraged = false, isVulnerable = false,
@@ -549,6 +549,17 @@ local function getMockBoss(entry)
   boss.introBats = {}
   boss.soulWells = {}
   boss.arenaCenterX, boss.arenaCenterY, boss.arenaRadius = 0, 0, 400
+  if bId == 3 then
+    boss.lanterns = {}
+    boss.floatBob = 0
+    boss.walkPhase = 0
+    boss.moveSpeedNorm = 0
+    boss.jawDrop = 0
+    boss.jawTarget = 0
+    boss.scytheAngle = 0
+    boss.scytheTargetAngle = 0
+    boss.prevScytheAngle = 0
+  end
   if bId == 5 then
     boss.isSubmerged = false
     boss.morphProgress = 0
@@ -706,8 +717,7 @@ local function applyMockBossPose(boss, tm)
       end
     end
   elseif boss.bossId == 3 then
-    local sway = sin(tm * 1.8)
-    local breath = sin(tm * 2.4)
+    local sway = sin(tm * 1.4)
     boss.actionState = "IDLE"
     boss.isEnraged = false
     boss.isPhase3 = false
@@ -715,37 +725,19 @@ local function applyMockBossPose(boss, tm)
     boss.isVulnerable = false
     boss.isUnarmed = false
     boss.collapseProgress = 0
-    boss.wingSpan = 0.72 + breath * 0.06
-    boss.wingFlap = sin(tm * 2.1 - 0.4) * 0.045
-    boss.scytheAngle = -0.32 + sway * 0.055
-    boss.scytheGlow = 0.35 + (breath + 1) * 0.22
-    boss.crankAngle = sin(tm * 1.45 - 0.65) * 0.18
-    boss.scalesTilt = sin(tm * 1.7) * 0.12
-    boss.astrolabeAngle = tm * 0.55
-    boss.haloAngle = tm * 0.42
-    boss.eyePulse = 0.55 + (sin(tm * 3.0) + 1) * 0.18
-    boss.jawDrop = 0.10 + (breath + 1) * 0.06
-    boss.tilt = sway * 0.035
-    boss.headTilt = -sway * 0.025
-    boss.clothWavePhase = (tm * 0.35) % 1
-    if boss.lanterns and #boss.lanterns > 0 then
-      local n = #boss.lanterns
-      for i = 1, n do
-        local l = boss.lanterns[i]
-        if l then
-          l.active = true
-          l.dead = false
-          l.isTargetable = false
-          l.hitFlash = 0
-          l.dist = 104
-          l.radius = 15
-          l.angle = 0.20 + tm * 0.42 + (i - 1) * (TAU / max(1, n))
-          l.orbitAngle = l.angle
-          l.sway = sin(tm * 2.4 + i * 2.1) * 2.6
-          l.flickerPhase = i * 2.1
-        end
-      end
-    end
+    boss.scytheAngle = sway * 0.025
+    boss.scytheTargetAngle = boss.scytheAngle
+    boss.prevScytheAngle = boss.scytheAngle
+    boss.scytheGlow = 0.20
+    boss.walkPhase = 0
+    boss.moveSpeedNorm = 0
+    boss.jawDrop = 0
+    boss.jawTarget = 0
+    boss.floatBob = 0
+    boss.tilt = sway * 0.015
+    boss.headTilt = -sway * 0.012
+    boss.clothWavePhase = (tm * 0.28) % 1
+    if boss.lanterns and #boss.lanterns > 0 then boss.lanterns = {} end
   elseif boss.bossId == 5 then
     boss.isSubmerged = false
     boss.actionState = "CHASE"
@@ -772,10 +764,10 @@ function M.drawBossChamberPreview(bossId, cx, cy, pw, ph, facing, tm)
     bossId = bId,
     color = theme.BOSS_COLORS[bId] or "#c084fc",
   })
-  local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.66) or (bId == 4 and 0.68) or (bId == 5 and 0.58) or 0.84
-  local offsetY = (bId == 2 and -52) or (bId == 3 and -54) or (bId == 4 and -46) or (bId == 5 and -34) or -42
+  local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.42) or (bId == 4 and 0.68) or (bId == 5 and 0.58) or 0.84
+  local offsetY = (bId == 2 and -52) or (bId == 3 and -132) or (bId == 4 and -46) or (bId == 5 and -34) or -42
   local finalScale = baseScale * max(0.72, min(1.55, min(ph / 210, pw / 340)))
-  boss.floatBob = sin(tm * 2.7) * 3.2
+  boss.floatBob = (bId == 3) and 0 or (sin(tm * 2.7) * 3.2)
   boss.x, boss.y, boss.facing = 0, 0, facing or 1
   boss.actionState = "IDLE"
   boss.tFrame = tm * 60
@@ -1077,12 +1069,12 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
       elseif entry.category == "BOSS" then
         local boss = getMockBoss(entry)
         local bId = boss.bossId
-        local baseScale = (bId == 2 and 0.68) or (bId == 3 and 0.66) or (bId == 4 and 0.68) or (bId == 5 and (isCompactStage and 0.54 or 0.62)) or 0.84
-        local offsetY = (bId == 2 and -52) or (bId == 3 and -56) or (bId == 4 and -46) or (bId == 5 and (isCompactStage and -26 or -36)) or -42
+        local baseScale = (bId == 2 and 0.68) or (bId == 3 and (isCompactStage and 0.38 or 0.42)) or (bId == 4 and 0.68) or (bId == 5 and (isCompactStage and 0.54 or 0.62)) or 0.84
+        local offsetY = (bId == 2 and -52) or (bId == 3 and -132) or (bId == 4 and -46) or (bId == 5 and (isCompactStage and -26 or -36)) or -42
         local finalScale = isCompactStage
           and (baseScale * max(0.72, min(1.18, min(ph / 225, pw / 340))) * zoom)
           or (baseScale * max(1.0, min(1.75, ph / 215)) * zoom)
-        boss.floatBob = sin(tm * 2.7) * 3.2
+        boss.floatBob = (bId == 3) and 0 or (sin(tm * 2.7) * 3.2)
         boss.x, boss.y, boss.facing = 0, 0, facing
         boss.actionState = "IDLE"
         boss.tFrame = tm * 60
@@ -1208,7 +1200,7 @@ function M.drawBestiaryPedestal(px, py, pw, ph, entry, discovered, tm, lockedLab
       local bId = boss.bossId
       local offsetY, bScale, bobAmp = -40, 0.82, 3.5
       if bId == 2 then offsetY, bScale, bobAmp = -50, 0.66, 2.5
-      elseif bId == 3 then offsetY, bScale, bobAmp = -52, 0.64, 3.0
+      elseif bId == 3 then offsetY, bScale, bobAmp = -132, 0.40, 0
       elseif bId == 4 then offsetY, bScale, bobAmp = -44, 0.66, 3.0
       elseif bId == 5 then offsetY, bScale, bobAmp = -36, 0.54, 2.0 end
       local finalScale = bScale * (ph < 140 and 0.82 or 0.96)

@@ -2328,17 +2328,18 @@ function qa.setupParityScene(scene, deps)
     world.gems = {}
     local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 3
-    boss.x = p.x + 150; boss.y = p.y - 10; boss.facing = -1
+    boss.x = p.x + 200; boss.y = p.y - 10; boss.facing = -1
     boss.actionState = "SPAWN_INTRO"
     boss.introDuration = 360
     boss.introTimer = 360 * (1 - 0.65)
     boss.introAnimFrame = 45
     boss.isTargetable = false
+    boss.walkPhase = 0; boss.moveSpeedNorm = 0; boss.jawDrop = 0; boss.jawTarget = 0
     boss.titleTimer = 110; boss.titleMaxTimer = 180; boss.hasTriggeredTitle = true
     boss.s1 = true; boss.s2 = true; boss.s3 = true
     local isPortrait = cam.viewH > cam.viewW
-    local fZoom = cam.baseZoom * (isPortrait and 0.94 or 0.86)
-    local fX, fY = boss.x, boss.y - (isPortrait and 26 or 58)
+    local fZoom = cam.baseZoom * (isPortrait and 0.81 or 0.76)
+    local fX, fY = boss.x, boss.y - (isPortrait and 14 or 20)
     cam.cinematic.isCinematic = true
     cam.cinematic.returningToPlayer = false
     cam.cinematic.letterboxProgress = 1.0
@@ -2403,14 +2404,15 @@ function qa.setupParityScene(scene, deps)
     boss.deathSeed = 1337
     boss.deathLanternAngles = { 0.2, 2.3, 4.4 }
     boss.lanterns = {}
+    boss.walkPhase = 0; boss.moveSpeedNorm = 0; boss.jawDrop = 0; boss.jawTarget = 0; boss.scytheAngle = 0
     boss.isEnraged = true; boss.isPhase3 = true
     boss.isTargetable = false; boss.isVulnerable = false; boss.titleTimer = 0
     local isPortrait = cam.viewH > cam.viewW
-    local zMult = isPortrait and 0.90 or 0.98
-    if cfg.progress >= 0.25 and cfg.progress < 0.82 then zMult = isPortrait and 0.84 or 0.90 end
+    local zMult = isPortrait and 0.84 or 0.88
+    if cfg.progress >= 0.25 and cfg.progress < 0.82 then zMult = isPortrait and 0.74 or 0.78 end
     cam.cinematic.isCinematic = true; cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 1.0
-    cam.cinematic.bossZoom = cam.baseZoom * zMult; cam.cinematic.panX = boss.x; cam.cinematic.panY = boss.y - 24
-    cam.setZoom(cam.cinematic.bossZoom); cam.followTarget(boss.x, boss.y - 24)
+    cam.cinematic.bossZoom = cam.baseZoom * zMult; cam.cinematic.panX = boss.x; cam.cinematic.panY = boss.y - 16
+    cam.setZoom(cam.cinematic.bossZoom); cam.followTarget(boss.x, boss.y - 16)
     barks.clear(world); world.waveAnnouncement = nil; world.grid:rebuild(world.enemies)
     return true
 
@@ -2423,10 +2425,13 @@ function qa.setupParityScene(scene, deps)
     local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 3
     boss.isTargetable = true; boss.titleTimer = 0
-    boss.x = p.x + 165; boss.y = p.y - 20; boss.facing = -1
+    local isPortrait = love.graphics.getHeight() > love.graphics.getWidth()
+    boss.x = isPortrait and (p.x + 16) or (p.x + 225)
+    boss.y = isPortrait and (p.y - 160) or (p.y - 8)
+    boss.facing = -1
     boss.enrageBarkSent = true; boss.phase3BarkSent = true
-    boss.scytheAngle = -0.35; boss.scytheTargetAngle = -0.35; boss.prevScytheAngle = -0.35
-    boss.crankAngle = 0.08; boss.wingFlap = 0; boss.floatBob = 0; boss.tilt = 0; boss.tiltTarget = 0
+    boss.scytheAngle = 0; boss.scytheTargetAngle = 0; boss.prevScytheAngle = 0
+    boss.crankAngle = 0; boss.wingFlap = 0; boss.floatBob = 0; boss.walkPhase = 0; boss.moveSpeedNorm = 0; boss.tilt = 0; boss.tiltTarget = 0
     local isP2 = (scene == "v1_boss3_reaper_p2")
     local isVuln = (scene == "v1_boss3_reaper_vuln")
     boss.isEnraged = isP2; boss.hasEnraged = isP2
@@ -2438,7 +2443,7 @@ function qa.setupParityScene(scene, deps)
     boss.wingSpan = isVuln and 0.38 or (isP2 and 1.00 or 0.90)
     boss.wingTargetSpan = boss.wingSpan
     boss.hp = floor(boss.maxHp * (isP2 and 0.36 or (isVuln and 0.62 or 0.85)))
-    boss.jawDrop = isVuln and 0.35 or (isP2 and 0.22 or 0.12)
+    boss.jawDrop = isVuln and 0.14 or 0; boss.jawTarget = boss.jawDrop
     local lCount = isP2 and 4 or 3
     if isVuln then
       boss.lanterns = {}
@@ -2449,9 +2454,9 @@ function qa.setupParityScene(scene, deps)
         local lo = {
           id = 3900 + i, baseType = "LANTERNA", type = "LANTERNA",
           isBossSubTarget = true, parentBoss = boss, active = true, isTargetable = true,
-          orbitAngle = ang, angle = ang, dist = 112, sway = 0, flickerPhase = i * 2.1,
-          x = boss.x + math.cos(ang) * 112,
-          y = boss.y + 14 + math.sin(ang) * 112 * 0.44,
+          orbitAngle = ang, angle = ang, dist = 168, sway = 0, flickerPhase = i * 2.1,
+          x = boss.x + math.cos(ang) * 168,
+          y = boss.y + 34 + math.sin(ang) * 168 * 0.42,
           radius = 16, hp = 3200 - i * 350, maxHp = 4000, dead = false, orbitalHitCd = 99,
         }
         boss.lanterns[i] = lo
@@ -2488,16 +2493,19 @@ function qa.setupParityScene(scene, deps)
     boss.hasEnraged = true; boss.isEnraged = true; boss.isPhase3 = true; boss.hasDualScythes = true
     boss.enrageBarkSent = true; boss.phase3BarkSent = true
     boss.hp = floor(boss.maxHp * 0.16)
-    boss.x = p.x + 165; boss.y = p.y - 25; boss.facing = -1
+    local isPortrait = love.graphics.getHeight() > love.graphics.getWidth()
+    boss.x = isPortrait and (p.x + 16) or (p.x + 225)
+    boss.y = isPortrait and (p.y - 160) or (p.y - 8)
+    boss.facing = -1
     boss.titleTimer = 0
-    boss.scytheAngle = -0.35; boss.scytheTargetAngle = -0.35; boss.prevScytheAngle = -0.35
+    boss.scytheAngle = 0; boss.scytheTargetAngle = 0; boss.prevScytheAngle = 0
     boss.wingSpan = 1.05; boss.wingTargetSpan = 1.05; boss.wingFlap = 0
-    boss.floatBob = 0; boss.jawDrop = 0.22; boss.jawTarget = 0.22; boss.tilt = 0; boss.tiltTarget = 0
+    boss.floatBob = 0; boss.walkPhase = 0; boss.moveSpeedNorm = 0; boss.jawDrop = 0; boss.jawTarget = 0; boss.tilt = 0; boss.tiltTarget = 0
     for i, l in ipairs(boss.lanterns or {}) do
       local ang = 0.35 + ((i - 1) / math.max(1, #boss.lanterns)) * (math.pi * 2)
-      l.orbitAngle = ang; l.angle = ang; l.dist = 112; l.sway = 0
-      l.x = boss.x + math.cos(ang) * 112
-      l.y = boss.y + 14 + math.sin(ang) * 112 * 0.44
+      l.orbitAngle = ang; l.angle = ang; l.dist = 168; l.sway = 0
+      l.x = boss.x + math.cos(ang) * 168
+      l.y = boss.y + 34 + math.sin(ang) * 168 * 0.42
       l.isTargetable = true; l.active = true; l.orbitalHitCd = 99
     end
     boss.orbitalHitCd = 99
@@ -4291,9 +4299,10 @@ function qa.stepParityScript(scene, frame, deps)
       world.waveAnnouncement = nil
       local b = world.currentBoss
       if b and p then
-        b.x = p.x + 150; b.y = p.y - 10; b.facing = -1
+        b.x = p.x + 200; b.y = p.y - 10; b.facing = -1
         b.actionState = "SPAWN_INTRO"; b.introDuration = 360; b.introTimer = 360 * (1 - 0.65)
         b.introAnimFrame = 45; b.isTargetable = false
+        b.walkPhase = 0; b.moveSpeedNorm = 0; b.jawDrop = 0; b.jawTarget = 0
         b.hasTriggeredTitle = true; b.titleTimer = 110; b.titleMaxTimer = 180
       end
     end
@@ -4332,6 +4341,7 @@ function qa.stepParityScript(scene, frame, deps)
         b.deathProgress = cfg.progress; b.defeatProgress = cfg.progress
         b.deathSeed = 1337; b.deathLanternAngles = { 0.2, 2.3, 4.4 }
         b.lanterns = {}; b.isEnraged = true; b.isPhase3 = true
+        b.walkPhase = 0; b.moveSpeedNorm = 0; b.jawDrop = 0; b.jawTarget = 0; b.scytheAngle = 0
         b.isTargetable = false; b.isVulnerable = false; b.titleTimer = 0
       end
     end
@@ -4347,19 +4357,22 @@ function qa.stepParityScript(scene, frame, deps)
       if b and p then
         local isP2 = (scene == "v1_boss3_reaper_p2")
         local isVuln = (scene == "v1_boss3_reaper_vuln")
-        b.x = p.x + 165; b.y = p.y - 20; b.facing = -1
+        local isPortrait = love.graphics.getHeight() > love.graphics.getWidth()
+        b.x = isPortrait and (p.x + 16) or (p.x + 225)
+        b.y = isPortrait and (p.y - 160) or (p.y - 8)
+        b.facing = -1
         b.actionState = isVuln and "RECOVERY" or "IDLE"; b.recoveryTimer = isVuln and 120 or 0; b.titleTimer = 0
         b.isEnraged = isP2; b.hasEnraged = isP2; b.isPhase3 = false; b.hasDualScythes = false
         b.isVulnerable = isVuln; b.collapseProgress = isVuln and 0.85 or 0
-        b.scytheAngle = -0.35; b.scytheTargetAngle = -0.35; b.prevScytheAngle = -0.35; b.crankAngle = 0.08
+        b.scytheAngle = 0; b.scytheTargetAngle = 0; b.prevScytheAngle = 0; b.crankAngle = 0
         b.wingSpan = isVuln and 0.38 or (isP2 and 1.00 or 0.90); b.wingTargetSpan = b.wingSpan; b.wingFlap = 0
-        b.floatBob = 0; b.jawDrop = isVuln and 0.35 or (isP2 and 0.22 or 0.12); b.jawTarget = b.jawDrop
+        b.floatBob = 0; b.walkPhase = 0; b.moveSpeedNorm = 0; b.jawDrop = isVuln and 0.14 or 0; b.jawTarget = b.jawDrop
         b.tilt = 0; b.tiltTarget = 0; b.ghostTrail = {}; b.orbitalHitCd = 99
         for i, l in ipairs(b.lanterns or {}) do
           local ang = 0.35 + ((i - 1) / math.max(1, #b.lanterns)) * (math.pi * 2)
-          l.orbitAngle = ang; l.angle = ang; l.dist = 112; l.sway = 0; l.orbitalHitCd = 99
-          l.x = b.x + math.cos(ang) * 112
-          l.y = b.y + 14 + math.sin(ang) * 112 * 0.44
+          l.orbitAngle = ang; l.angle = ang; l.dist = 168; l.sway = 0; l.orbitalHitCd = 99
+          l.x = b.x + math.cos(ang) * 168
+          l.y = b.y + 34 + math.sin(ang) * 168 * 0.42
         end
       end
     end
@@ -4374,19 +4387,22 @@ function qa.stepParityScript(scene, frame, deps)
       if deps.barks and deps.barks.clear then deps.barks.clear(world) end
       local b = world.currentBoss
       if b and p then
-        b.x = p.x + 165; b.y = p.y - 25; b.facing = -1
+        local isPortrait = love.graphics.getHeight() > love.graphics.getWidth()
+        b.x = isPortrait and (p.x + 16) or (p.x + 225)
+        b.y = isPortrait and (p.y - 160) or (p.y - 8)
+        b.facing = -1
         b.actionState = "DEATH_TOLL_ACTIVE"; b.titleTimer = 0
         b.hasEnraged = true; b.isEnraged = true; b.isPhase3 = true; b.hasDualScythes = true
         b.enrageBarkSent = true; b.phase3BarkSent = true
-        b.scytheAngle = -0.35; b.scytheTargetAngle = -0.35; b.prevScytheAngle = -0.35; b.crankAngle = 0
+        b.scytheAngle = 0; b.scytheTargetAngle = 0; b.prevScytheAngle = 0; b.crankAngle = 0
         b.wingSpan = 1.05; b.wingTargetSpan = 1.05; b.wingFlap = 0
-        b.floatBob = 0; b.jawDrop = 0.22; b.jawTarget = 0.22; b.tilt = 0; b.tiltTarget = 0
+        b.floatBob = 0; b.walkPhase = 0; b.moveSpeedNorm = 0; b.jawDrop = 0; b.jawTarget = 0; b.tilt = 0; b.tiltTarget = 0
         b.ghostTrail = {}; b.orbitalHitCd = 99
         for i, l in ipairs(b.lanterns or {}) do
           local ang = 0.35 + ((i - 1) / math.max(1, #b.lanterns)) * (math.pi * 2)
-          l.orbitAngle = ang; l.angle = ang; l.dist = 112; l.sway = 0; l.orbitalHitCd = 99
-          l.x = b.x + math.cos(ang) * 112
-          l.y = b.y + 14 + math.sin(ang) * 112 * 0.44
+          l.orbitAngle = ang; l.angle = ang; l.dist = 168; l.sway = 0; l.orbitalHitCd = 99
+          l.x = b.x + math.cos(ang) * 168
+          l.y = b.y + 34 + math.sin(ang) * 168 * 0.42
         end
         b.deathToll = { chimesLeft = 1, nextChimeTimer = 40, rings = { { x = b.x, y = b.y, r = 165, maxR = 680, safeOffset = 0.6 } } }
         b.soulWells = { { x = p.x - 90, y = p.y + 65, radius = 44, fuse = 25, maxFuse = 44, detonated = false } }

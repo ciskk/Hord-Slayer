@@ -44,8 +44,8 @@ local SEQUENCES = {
     { phase = 3, hpRatio = 0.25, strict = true,  flag = "isPhase3",           titleKey = "match.phase.fusion",      color = { 255/255, 71/255, 87/255 },   hex = "#ff4757", duration = 180 }
   },
   [3] = {
-    { phase = 2, hpRatio = 0.45, strict = true,  flag = "hasEnraged",         titleKey = "match.phase.reaper",      color = { 162/255, 155/255, 254/255 }, hex = "#a29bfe", duration = 160 },
-    { phase = 3, hpRatio = 0.20, strict = true,  flag = "isPhase3",           titleKey = "match.phase.dance",       color = { 223/255, 230/255, 233/255 }, hex = "#dfe6e9", duration = 180 }
+    { phase = 2, hpRatio = 0.45, strict = true,  flag = "hasEnraged",         titleKey = "match.phase.reaper",      color = { 124/255, 42/255, 54/255 },  hex = "#7c2a36", duration = 160 },
+    { phase = 3, hpRatio = 0.20, strict = true,  flag = "isPhase3",           titleKey = "match.phase.dance",       color = { 154/255, 36/255, 48/255 },  hex = "#9a2430", duration = 180 }
   },
   [4] = {
     { phase = 2, hpRatio = 0.70, strict = false, flag = "hasTriggeredPhase2", titleKey = "match.phase.horizon",     color = { 232/255, 67/255, 147/255 },  hex = "#e84393", duration = 160 },

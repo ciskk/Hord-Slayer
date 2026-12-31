@@ -5116,10 +5116,10 @@ local function runUnitAssertions()
   -- 29. Phase V15 Unit Check: Boss 3 (Thanatos, Supreme Reaper 1:1 renderer, ranged, sub-mechanics & VG balance)
   local v15Ok, v15Err = pcall(function()
     local sr = require("src.entities.bosses.supremeReaper")
-    local dummy = { id = 993, bossId = 3, x = 0, y = 0, radius = 44, hp = 140000, maxHp = 140000, dmg = 246, facing = 1 }
+    local dummy = { id = 993, bossId = 3, x = 0, y = 0, radius = 64, hp = 140000, maxHp = 140000, dmg = 246, facing = 1 }
     sr.init(dummy, nil)
     assert(dummy.maxHp == 140000 and #(dummy.lanterns or {}) == 3, "Boss 3 init with world==nil")
-    assert(dummy.wingSpan == 0.20 and dummy.scytheAngle == 0.4 and dummy.titleMaxTimer == 180, "Boss 3 procedural defaults")
+    assert(dummy.wingSpan == 0.20 and dummy.scytheAngle == 0 and dummy.walkPhase == 0 and dummy.moveSpeedNorm == 0 and dummy.titleMaxTimer == 180, "Boss 3 procedural defaults")
     assert(dummy.crankAngle == 0 and dummy.scalesTilt == 0 and dummy.jawDrop == 0, "Boss 3 animation fields")
 
     -- Verify ranged attacks transition WINDUP_RANGED -> RANGED_ATTACK & populate rangedAttack

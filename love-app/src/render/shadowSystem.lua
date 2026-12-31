@@ -97,7 +97,7 @@ end
 
 local function ensureBossBuf()
   if bossShadowBuf then return bossShadowBuf end
-  bossShadowBuf = love.graphics.newCanvas(320, 320, { msaa = 0, dpiscale = 1 })
+  bossShadowBuf = love.graphics.newCanvas(512, 512, { msaa = 0, dpiscale = 1 })
   bossShadowBuf:setFilter("linear", "linear")
   return bossShadowBuf
 end
@@ -356,7 +356,7 @@ function M.render(world, player, cam, frameCount, postfx)
     lg.setCanvas({ bBuf, stencil = true })
     lg.clear(0, 0, 0, 0)
     lg.origin()
-    lg.translate(160 - boss.x, 168 - boss.y)
+    lg.translate(256 - boss.x, 288 - boss.y)
     lg.setBlendMode("alpha", "alphamultiply")
     vg.reset()
     boss._isShadowPass = true
@@ -436,8 +436,8 @@ function M.render(world, player, cam, frameCount, postfx)
       silShader:send("u_alphaMin", 0.48)
       silShader:send("u_alphaMax", 0.78)
       local bId = boss.bossId or 1
-      local bossFootOff = (bId == 2 and 68) or (bId == 3 and 54) or (bId == 4 and 46) or 44
-      local airOff = (bId == 4 or bId == 2 or bId == 3) and 10 or 6
+      local bossFootOff = (bId == 2 and 68) or (bId == 3 and 133) or (bId == 4 and 46) or 44
+      local airOff = (bId == 3 and 2) or ((bId == 4 or bId == 2) and 10) or 6
       local shadowMul = 1.0
       if bId == 1 then
         local st = boss.actionState
@@ -457,7 +457,7 @@ function M.render(world, player, cam, frameCount, postfx)
         end
       end
       lg.setColor(1, 1, 1, mobAlpha * shadowMul)
-      lg.draw(bossShadowBuf, boss.x + airOff * skewX, boss.y + bossFootOff + airOff * flatY, 0, 1.0, -flatY, 160, 168 + bossFootOff, -skewX, 0)
+      lg.draw(bossShadowBuf, boss.x + airOff * skewX, boss.y + bossFootOff + airOff * flatY, 0, 1.0, -flatY, 256, 288 + bossFootOff, -skewX, 0)
     end
   end
   lg.pop()

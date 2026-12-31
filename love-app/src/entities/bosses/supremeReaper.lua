@@ -26,7 +26,7 @@ M.CONFIG = {
   title = "CEIFADOR SUPREMO",
   subtitle = "THANATOS, ARAUTO DO VÉU",
   hp = 165000,
-  radius = 44,
+  radius = 64,
   speed = 2.1,
   damage = 246,
   xp = 2400,
@@ -447,12 +447,14 @@ function M.init(e, world)
   e.unarmedDartTimer = 30
   e.knockbackMult = 0.10
   e.floatBob = 0
+  e.walkPhase = 0
+  e.moveSpeedNorm = 0
   e.wingSpan = 0.20
   e.wingTargetSpan = 0.20
   e.wingFlap = 0
-  e.scytheAngle = 0.4
-  e.scytheTargetAngle = 0.4
-  e.prevScytheAngle = 0.4
+  e.scytheAngle = 0
+  e.scytheTargetAngle = 0
+  e.prevScytheAngle = 0
   e.crankAngle = 0
   e.crankVelocity = 0
   e.prevBossX = e.x or 0
@@ -749,7 +751,7 @@ local function updateSubsystems(world, player, e, dt60, combat, bossHazards, aud
     -- Boss inside cage chases & cleaves
     local dx, dy = player.x - e.x, player.y - e.y
     local dist = max(1, sqrt(dx * dx + dy * dy))
-    if dist > 75 then
+    if dist > 105 then
       local spd = min(3.40, (e.speed or 2.1) * 1.10)
       e.x = e.x + (dx / dist) * spd * dt60
       e.y = e.y + (dy / dist) * spd * dt60
@@ -883,12 +885,13 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
       local lead = enr and 26 or 18
       local px, py = player.x + (player.vx or 0) * lead, player.y + (player.vy or 0) * lead
       local flank = atan2(e.y - py, e.x - px) + ((random() < 0.5) and 0.32 * PI or -0.32 * PI)
-      tx, ty = px + cos(flank) * 155, py + sin(flank) * 155
+      tx, ty = px + cos(flank) * 195, py + sin(flank) * 195
       cleaveAim = atan2(player.y - ty, player.x - tx)
     end
     e.afterImages = e.afterImages or {}
     e.afterImages[#e.afterImages + 1] = { x = e.x, y = e.y, facing = e.facing or 1, life = 22, maxLife = 22, alpha = 0.7 }
     e.x, e.y = tx, ty
+    e.prevBossX, e.prevBossY = tx, ty
     e.pushVx, e.pushVy = 0, 0
     e.blinkTarget = nil
     e.scytheGlow = 1.0
@@ -931,7 +934,8 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
 
   elseif sk == "PHANTOM_TRIAD_SLASH" then
     local baseA = atan2(e.y - player.y, e.x - player.x)
-    e.x, e.y = player.x + cos(baseA) * 180, player.y + sin(baseA) * 180
+    e.x, e.y = player.x + cos(baseA) * 215, player.y + sin(baseA) * 215
+    e.prevBossX, e.prevBossY = e.x, e.y
     e.pushVx, e.pushVy = 0, 0
     bossHazards.addTelegraph(world, {
       type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = atan2(player.y - e.y, player.x - e.x),
@@ -940,7 +944,7 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     })
     for c = 1, 2 do
       local ca = baseA + c * (TAU / 3)
-      local cx, cy = player.x + cos(ca) * 180, player.y + sin(ca) * 180
+      local cx, cy = player.x + cos(ca) * 215, player.y + sin(ca) * 215
       e.triadClones[#e.triadClones + 1] = {
         x = cx, y = cy, slashAngle = atan2(player.y - cy, player.x - cx),
         timer = 36, slashed = false, fadeTimer = 20, alpha = 0.95
@@ -956,7 +960,7 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
   elseif sk == "DEATH_TOLL" then
     e.actionState = "DEATH_TOLL_ACTIVE"
     e.deathToll = {
-      active = true, x = e.x, y = e.y - 70, bellAlpha = 1.0, bellScale = 1.0,
+      active = true, x = e.x, y = e.y - 155, bellAlpha = 1.0, bellScale = 1.0,
       chimeCount = 0, maxChimes = 3, timer = 10, interval = 63,
       chimesLeft = 3, nextChimeTimer = 10, rings = {}
     }
@@ -1090,10 +1094,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
         end
         if cam and cam.triggerShake then cam.triggerShake(18) end
         if combat and combat.addHitParticles then
-          combat.addHitParticles(world, e.x + (e.facing or 1) * 28, e.y + 42, "#00cec9", 18)
-          combat.addHitParticles(world, e.x + (e.facing or 1) * 28, e.y + 42, "#dfc17a", 10)
+          combat.addHitParticles(world, e.x + (e.facing or 1) * 122, e.y + 130, "#00cec9", 18)
+          combat.addHitParticles(world, e.x + (e.facing or 1) * 122, e.y + 130, "#dfc17a", 10)
         end
-        emitDeathLightFlash(e.x + (e.facing or 1) * 28, e.y + 38, 320, 0.26, 0.94, 0.98, 0.90, 26)
+        emitDeathLightFlash(e.x + (e.facing or 1) * 122, e.y + 128, 380, 0.22, 0.76, 0.82, 0.68, 26)
       end
       if p >= 0.42 and not e.deathBeatMaskCrack then
         e.deathBeatMaskCrack = true
@@ -1136,8 +1140,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local lerpK = min(1, 0.12 * dt60)
   e.wingSpan = (e.wingSpan or 1.0) + ((e.wingTargetSpan or 1.0) - (e.wingSpan or 1.0)) * lerpK
   e.wingFlap = sin((world.frameCount or 0) * 0.10) * 0.08
-  e.prevScytheAngle = e.scytheAngle or -0.45
-  e.scytheAngle = (e.scytheAngle or -0.45) + ((e.scytheTargetAngle or -0.45) - (e.scytheAngle or -0.45)) * lerpK
+  e.prevScytheAngle = e.scytheAngle or 0.0
+  e.scytheAngle = (e.scytheAngle or 0.0) + ((e.scytheTargetAngle or 0.0) - (e.scytheAngle or 0.0)) * lerpK
   e.crankAngle = ((e.crankAngle or 0) + ((e.scytheAngle - e.prevScytheAngle) * 2.2)) * (0.92 ^ dt60)
   e.scytheGlow = max(0, (e.scytheGlow or 0) - 0.02 * dt60)
   e.eyePulse = (sin((world.frameCount or 0) * 0.14) + 1) * 0.5
@@ -1146,7 +1150,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.astrolabeAngle = (e.astrolabeAngle or 0) + (e.astrolabeSpeed or 0.04) * dt60
   e.clothWavePhase = ((e.clothWavePhase or 0) + 0.018 * dt60) % 1.0
   local moveDx = (e.x or 0) - (e.prevBossX or e.x or 0)
+  local moveDy = (e.y or 0) - (e.prevBossY or e.y or 0)
   e.prevBossX, e.prevBossY = e.x or 0, e.y or 0
+  local moveDist = sqrt(moveDx * moveDx + moveDy * moveDy)
+  local targetNorm = clamp01(moveDist / max(0.01, (e.speed or 2.1) * dt60))
+  e.moveSpeedNorm = (e.moveSpeedNorm or 0) + (targetNorm - (e.moveSpeedNorm or 0)) * lerpK
+  e.walkPhase = ((e.walkPhase or 0) + moveDist * 0.085) % TAU
   e.tiltTarget = max(-0.18, min(0.18, moveDx * 0.03))
   e.tilt = (e.tilt or 0) + (e.tiltTarget - (e.tilt or 0)) * lerpK
   e.collapseProgress = e.isVulnerable and min(1, (e.collapseProgress or 0) + 0.05 * dt60) or max(0, (e.collapseProgress or 0) - 0.08 * dt60)
@@ -1318,7 +1327,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif st == "DEATH_TOLL_ACTIVE" and e.deathToll then
     local dtObj = e.deathToll
     if dtObj.active then
-      dtObj.x = e.x; dtObj.y = e.y - 70
+      dtObj.x = e.x; dtObj.y = e.y - 155
     end
     if (dtObj.chimesLeft or 0) > 0 then
       dtObj.nextChimeTimer = (dtObj.nextChimeTimer or 0) - dt60
@@ -1425,7 +1434,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local activeCnt = #(e.lanterns or {})
   local maxSpd = (e.isEnraged or e.isPhase3) and 3.35 or 3.15
   local curSpd = min(maxSpd, (e.speed or 2.1) * (1 + 0.04 * activeCnt)) * (((e.slowTimer or 0) > 0) and 0.82 or 1.0)
-  if dist > 85 then
+  if dist > 118 then
     e.x = e.x + (dx / dist) * curSpd * dt60
     e.y = e.y + (dy / dist) * curSpd * dt60
   end
@@ -1446,7 +1455,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       local lead = enr and 26 or 18
       local px, py = player.x + (player.vx or 0) * lead, player.y + (player.vy or 0) * lead
       local flank = atan2(e.y - py, e.x - px) + ((random() < 0.5) and 0.32 * PI or -0.32 * PI)
-      local tx, ty = px + cos(flank) * 155, py + sin(flank) * 155
+      local tx, ty = px + cos(flank) * 195, py + sin(flank) * 195
       e.blinkTarget = { x = tx, y = ty, angle = flank, cleaveAngle = atan2(py - ty, px - tx) }
       e.actionState = "BLINK_AIM"
       e.actionTimer = enr and 36 or 46

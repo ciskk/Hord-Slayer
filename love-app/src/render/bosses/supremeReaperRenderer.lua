@@ -1,6 +1,8 @@
 -- Boss 4 (fila de combate / bossId = 3): Thanatos, o Ceifador Supremo
--- Master Gothic-Ink / Neo-Arcane Renderer (Fase 2 — Corpo Principal & 6 Asas Serafínicas).
--- Zero-GC, estritamente convexo (tri = 0), sem vg.setShadow, suporte a _isShadowPass.
+-- Master Gothic-Ink / Neo-Arcane Renderer (Fase 3 — Esqueleto Completo de Corpo Inteiro,
+-- Capuz, Crânio Anatômico e Manto Curto Rasgado fiel a thanatos_referencia.jpg).
+-- Zero-GC, estritamente convexo (tri = 0), sem vg.setShadow, sem vg.setLineDash,
+-- suporte limpo a _isShadowPass e preservação de vg.getAlpha().
 
 local vg = require("src.render.vg")
 local deathAnimation = require("src.render.deathAnimation")
@@ -12,13 +14,15 @@ local M = {}
 
 local BODY_SCALE = mats.BODY_SCALE
 local INTRO_DURATION = mats.INTRO_DURATION
+local FOOT_LOCAL_Y = mats.FOOT_LOCAL_Y
+local SKULL_LOCAL_Y = mats.SKULL_LOCAL_Y
 local LANTERN_ORBIT_Y = mats.LANTERN_ORBIT_Y
 local LANTERN_ORBIT_ASPECT = mats.LANTERN_ORBIT_ASPECT
 local LANTERN_ORBIT_DIST = mats.LANTERN_ORBIT_DIST
-local WING_DEFS = mats.WING_DEFS
 local RIB_DEFS = mats.RIB_DEFS
-local SHARD_ORBIT_DEFS = mats.SHARD_ORBIT_DEFS
-local DASH = mats.DASH
+local LUMBAR_DEFS = mats.LUMBAR_DEFS
+local DARK_MIST_PUFFS = mats.DARK_MIST_PUFFS
+local ABYSS_FILAMENTS = mats.ABYSS_FILAMENTS
 local SHARED = mats.SHARED
 
 local sin = math.sin
@@ -32,23 +36,14 @@ local PI = math.pi
 local TAU = PI * 2
 
 local clamp01 = mats.clamp01
-local clamp = function(v, lo, hi)
-  if v < lo then return lo end
-  if v > hi then return hi end
-  return v
-end
+local lerp = mats.lerp
+local tracePolyN = mats.tracePolyN
 local setLin = mats.setLin
 local setRad = mats.setRad
 local setDynRadRGBA = mats.setDynRadRGBA
-local tracePolyN = mats.tracePolyN
 local selectPalette = mats.selectPalette
 local drawBeveledReliquaryPlate = mats.drawBeveledReliquaryPlate
-local drawFacetedBone = mats.drawFacetedBone
-local drawClothPanel = mats.drawClothPanel
-local drawSoulGem = mats.drawSoulGem
 local drawReliquaryStud = mats.drawReliquaryStud
-local drawSpectralEnergyStroke = mats.drawSpectralEnergyStroke
-local drawLinkChain = mats.drawLinkChain
 
 -- Buffers scratch pré-alocados (zero GC por frame)
 local POLY_TRI      = mats.POLY.TRI
@@ -56,290 +51,50 @@ local POLY_QUAD     = mats.POLY.QUAD
 local POLY_PENT     = mats.POLY.PENT
 local POLY_HEX      = mats.POLY.HEX
 local POLY_HOOD     = mats.POLY.HOOD
-local POLY_MASK     = mats.POLY.MASK
-local POLY_ROBE_L   = mats.POLY.ROBE_L
-local POLY_ROBE_R   = mats.POLY.ROBE_R
-local POLY_RACHIS   = mats.POLY.WING_RACHIS
-local POLY_PLUME    = mats.POLY.WING_PLUME
 local POLY_RIB      = mats.POLY.RIB
-local POLY_PAULDRON = mats.POLY.PAULDRON
-local POLY_SLEEVE   = mats.POLY.SLEEVE
-local POLY_GAUNTLET = mats.POLY.GAUNTLET
+local POLY_CLOAK    = mats.POLY.CLOAK_SEG
+local POLY_PELVIS   = mats.POLY.PELVIS_WING
 local POLY_LANTERN  = mats.POLY.LANTERN
+local POLY_FILAMENT = mats.POLY.FILAMENT_PTS
+local POLY_BLOOD    = mats.POLY.BLOOD_TEAR
 
 local CRACK_ANGLES = { 0.15, 0.78, 1.45, 2.25, 3.05, 3.85, 4.65, 5.55 }
-local INTRO_FAKE_BOSS = { scytheAngle = 0, scytheGlow = 1.0, crankAngle = 0, _forceSingleScythe = true }
-local CLONE_BOSS = { scytheAngle = 0.25, scytheGlow = 1.0, crankAngle = 0, _forceSingleScythe = true }
+local INTRO_GROUND_Y = 128 -- floor(FOOT_LOCAL_Y * BODY_SCALE * 0.96 + 0.5)
+local INTRO_FAKE_BOSS = { scytheAngle = 0.24, walkPhase = 0, moveSpeedNorm = 0, _forceSingleScythe = true, _isEmbedded = true }
+local CLONE_BOSS = { scytheAngle = 0.25, scytheGlow = 0.0, walkPhase = 0, moveSpeedNorm = 0, jawDrop = 0, _forceSingleScythe = true }
 local SIDES = { -1, 1 }
 
--- Tabela estática para as 5 pontas rasgadas góticas da barra do manto
-local HEM_TATTERS = {
-  { x = -26, hw = 5.4, drop = 11.5, swayMul = 0.85, left = true },
-  { x = -13, hw = 5.8, drop = 14.5, swayMul = 0.65, left = true },
-  { x =   0, hw = 6.2, drop = 16.5, swayMul = 0.45, left = true },
-  { x =  13, hw = 5.8, drop = 14.0, swayMul = 0.65, left = false },
-  { x =  26, hw = 5.4, drop = 11.0, swayMul = 0.85, left = false },
+-- 7 pontas rasgadas irregulares do manto traseiro (incluindo as 2 longas entre as coxas)
+local BACK_CLOAK_TATTERS = {
+  { xL = -22.5, xTip = -21.4, xR = -17.8, yVL = 19.6, yTip = 28.0, yVR = 21.8 },
+  { xL = -17.8, xTip = -14.2, xR =  -9.8, yVL = 21.8, yTip = 33.2, yVR = 22.8 },
+  { xL =  -9.8, xTip =  -4.4, xR =  -1.8, yVL = 22.8, yTip = 41.5, yVR = 24.0 },
+  { xL =  -1.8, xTip =   0.0, xR =   2.0, yVL = 24.0, yTip = 30.0, yVR = 24.0 },
+  { xL =   2.0, xTip =   4.6, xR =   9.8, yVL = 24.0, yTip = 44.0, yVR = 22.8 },
+  { xL =   9.8, xTip =  14.2, xR =  17.8, yVL = 22.8, yTip = 33.5, yVR = 21.8 },
+  { xL =  17.8, xTip =  21.2, xR =  22.5, yVL = 21.8, yTip = 28.2, yVR = 19.6 },
 }
 
--- Tabela estática de segmentos poligonais dos chifres volumétricos (4 nós → 3 quads + 1 ponta)
-local HORN_NODES = {
-  { x =  9.5, y = -13.0, w = 4.6 },
-  { x = 20.5, y = -25.0, w = 3.8 },
-  { x = 32.5, y = -22.5, w = 2.7 },
-  { x = 35.0, y = -11.5, w = 1.7 },
+-- 4 pontas assimétricas por ombro do xale drapeado frontal (exposição total das costelas em V)
+local SHAWL_TATTERS_L = {
+  { x0 = -21.0, y0 = -18.2, x1 = -17.2, y1 = -17.4, xt = -26.5, yt = -10.6, sw = 1.00 },
+  { x0 = -17.6, y0 = -17.6, x1 = -13.6, y1 = -17.0, xt = -21.0, yt =  -9.8, sw = 0.80 },
+  { x0 = -14.0, y0 = -17.2, x1 = -10.6, y1 = -16.6, xt = -15.8, yt = -11.4, sw = 0.60 },
+  { x0 = -11.0, y0 = -16.6, x1 =  -8.6, y1 = -16.2, xt = -11.4, yt = -13.6, sw = 0.40 },
 }
-local HORN_TIP_X, HORN_TIP_Y = 27.5, -4.0
+local SHAWL_TATTERS_R = {
+  { x0 =  21.0, y0 = -18.2, x1 =  17.2, y1 = -17.4, xt =  25.8, yt = -10.8, sw = 0.85 },
+  { x0 =  17.6, y0 = -17.6, x1 =  13.6, y1 = -17.0, xt =  20.4, yt = -10.2, sw = 0.70 },
+  { x0 =  14.0, y0 = -17.2, x1 =  10.6, y1 = -16.6, xt =  15.4, yt = -11.8, sw = 0.50 },
+  { x0 =  11.0, y0 = -16.6, x1 =   8.6, y1 = -16.2, xt =  11.2, yt = -14.2, sw = 0.35 },
+}
 
--- ============================================================================
--- 1. Sombra Projetada de Contato (suprimida em _isShadowPass)
--- ============================================================================
-local function drawReaperShadow(e, bob, isVuln, collapseProg, pal)
-  local cp = collapseProg or 0
-  local shadowY = 55 + (isVuln and 10 or 0) + cp * 5
-  local shadowR = max(14, (e.radius or 44) * 0.94 - (isVuln and 0 or bob * 0.40) + cp * 12)
-  local aspect = 0.34 + cp * 0.08
-  vg.setFillGradient(setRad(SHARED.shadowPenumbra, 0, shadowY, 4, 0, shadowY, shadowR))
-  vg.fillEllipse(0, shadowY, shadowR, shadowR * aspect, 0, 26)
-  vg.setFillGradient(setRad(SHARED.shadowContact, 0, shadowY, 2, 0, shadowY, shadowR * 0.56))
-  vg.fillEllipse(0, shadowY, shadowR * 0.56, shadowR * aspect * 0.64, 0, 20)
-  vg.setFillGradient(nil)
-  if pal and not isVuln then
-    vg.setFillColor(pal.bounce)
-    vg.fillEllipse(0, shadowY - 1, shadowR * 0.40, shadowR * aspect * 0.40, 0, 16)
-  end
-end
+-- Posições verticais dos 6 sulcos dentários da arcada superior/inferior
+local TOOTH_X = { -2.2, -1.32, -0.44, 0.44, 1.32, 2.2 }
 
--- ============================================================================
--- 2. Trilhas de Movimento & Clones (Zero-GC)
--- ============================================================================
-local function drawGhostTrail(e)
-  local list = e.ghostTrail
-  if not list or #list == 0 then return end
-  local rad = e.radius or 44
-  for i = 1, #list do
-    local t = list[i]
-    if (t.alpha or 0) > 0 then
-      vg.push()
-      vg.mulAlpha(t.alpha)
-      if t.enraged then
-        vg.setFillColor(1, 71 / 255, 87 / 255, 0.32)
-      else
-        vg.setFillColor(0, 206 / 255, 201 / 255, 0.25)
-      end
-      vg.fillEllipse(t.x - e.x, t.y - e.y, rad * 0.72 * BODY_SCALE, rad * 0.92 * BODY_SCALE, 0, 18)
-      vg.pop()
-    end
-  end
-end
+-- Stubs no-op para compatibilidade com chamadas legadas em M.BODY_PARTS
+local function noopPart() end
 
-local function drawAfterImages(e)
-  local list = e.afterImages
-  if not list or #list == 0 then return end
-  local rad = e.radius or 44
-  for i = 1, #list do
-    local ai = list[i]
-    local a = ((ai.life or 0) / max(1, ai.maxLife or 1)) * (ai.alpha or 0.6)
-    if a > 0 then
-      vg.push()
-      vg.translate(ai.x - e.x, ai.y - e.y)
-      vg.scale((ai.facing or 1) * BODY_SCALE, BODY_SCALE)
-      vg.mulAlpha(a)
-      vg.setFillColor(0, 206 / 255, 201 / 255, 0.32)
-      vg.fillEllipse(0, -10, rad * 0.76, rad * 1.04, 0, 18)
-      vg.setStrokeColor(129 / 255, 236 / 255, 236 / 255, 0.95)
-      vg.setLineWidth(2.8)
-      vg.beginPath(); vg.arc(28, -25, 45, -0.2, PI * 0.7, false, 16); vg.stroke()
-      vg.pop()
-    end
-  end
-end
-
-local function drawEyeTrails(e)
-  local list = e.eyeTrails
-  if not list or #list < 2 then return end
-  for i = 1, #list do
-    local pt = list[i]
-    local ratio = (pt.life or 0) / max(1, pt.maxLife or 1)
-    local alpha = ratio * 0.75
-    local size = max(1, ratio * 3.8)
-    if pt.isEnraged then
-      vg.setFillColor(1, 71 / 255, 87 / 255, alpha)
-    else
-      vg.setFillColor(0, 206 / 255, 201 / 255, alpha)
-    end
-    local ox, oy = pt.x - e.x, pt.y - e.y
-    local sep = 5 * (pt.facing or 1) * BODY_SCALE
-    vg.fillCircle(ox - sep, oy, size, 8)
-    vg.fillCircle(ox + sep, oy, size, 8)
-  end
-end
-
--- ============================================================================
--- 3. 6 Asas Serafínicas (Lâminas-Pena + Ráquis Óssea Cônica + Espora)
--- ============================================================================
-local function drawWingRachisSegment(x0, y0, x1, y1, w0, w1, pal, isShadowPass)
-  local dx, dy = x1 - x0, y1 - y0
-  local len = sqrt(dx * dx + dy * dy)
-  if len < 0.5 then return end
-  local nx, ny = -dy / len, dx / len
-
-  -- Quad convexo principal da ráquis (luz acima, sombra abaixo)
-  POLY_RACHIS[1], POLY_RACHIS[2] = x0 + nx * w0, y0 + ny * w0
-  POLY_RACHIS[3], POLY_RACHIS[4] = x1 + nx * w1, y1 + ny * w1
-  POLY_RACHIS[5], POLY_RACHIS[6] = x1 - nx * w1, y1 - ny * w1
-  POLY_RACHIS[7], POLY_RACHIS[8] = x0 - nx * w0, y0 - ny * w0
-
-  if isShadowPass then
-    vg.setFillColor(pal.ink)
-    tracePolyN(POLY_RACHIS, 8)
-    vg.fill()
-    return
-  end
-
-  -- Metade inferior sombreada (quad convexo)
-  POLY_QUAD[1], POLY_QUAD[2] = x0, y0
-  POLY_QUAD[3], POLY_QUAD[4] = x1, y1
-  POLY_QUAD[5], POLY_QUAD[6] = x1 - nx * w1, y1 - ny * w1
-  POLY_QUAD[7], POLY_QUAD[8] = x0 - nx * w0, y0 - ny * w0
-
-  drawFacetedBone(POLY_RACHIS, 8, POLY_QUAD, 8, pal, 1.25, 1, 3)
-end
-
-local function drawSpectralWings(e, bob, isVuln, isEnraged, isP3, flap, customSpan, pal, gr, isShadowPass)
-  local baseSpan = (customSpan ~= nil) and customSpan or (e.wingSpan or 0.72)
-  local effSpan = max(0.30, baseSpan)
-  local wp = e.clothWavePhase or 0
-
-  vg.push()
-  vg.translate(0, bob)
-  for sIdx = 1, 2 do
-    local side = SIDES[sIdx]
-    vg.push()
-    vg.scale(side, 1)
-    for pi = 1, #WING_DEFS do
-      local wd = WING_DEFS[pi]
-      local scalePhase = isP3 and wd.p3Scale or (isEnraged and wd.p2Scale or wd.p1Scale)
-      local wLen = wd.len * effSpan * scalePhase
-      local wAng = isVuln and (0.58 + pi * 0.14) or (wd.baseAng * max(0.45, effSpan) + flap * wd.flapMul)
-
-      vg.push()
-      vg.translate(wd.ox, wd.oy)
-      vg.rotate(wAng)
-
-      -- A. Plumas / Lâminas Espectrais (quads romboidais estritamente convexos)
-      local plumes = wd.plumes
-      for pli = 1, #plumes do
-        local pl = plumes[pli]
-        local f = (pl.f0 + pl.f1) * 0.5
-        local rx = wLen * f
-        local ry = -sin(f * PI) * (wLen * 0.15)
-        local wave = (pi == 3 and not isVuln and not isShadowPass) and (sin(wp * TAU + pli * 1.1) * 2.2) or 0
-        local pAng = pl.ang + wave * 0.025
-        local dx, dy = cos(pAng), sin(pAng)
-        local nx, ny = -dy, dx
-        local plen = pl.len * effSpan * scalePhase
-        local pw = pl.w * (0.55 + 0.45 * effSpan)
-        local tipX, tipY = rx + dx * plen, ry + dy * plen
-
-        if isShadowPass then
-          POLY_PLUME[1], POLY_PLUME[2] = rx, ry
-          POLY_PLUME[3], POLY_PLUME[4] = rx + dx * plen * 0.36 + nx * pw * 0.62, ry + dy * plen * 0.36 + ny * pw * 0.62
-          POLY_PLUME[5], POLY_PLUME[6] = tipX, tipY
-          POLY_PLUME[7], POLY_PLUME[8] = rx + dx * plen * 0.30 - nx * pw * 0.58, ry + dy * plen * 0.30 - ny * pw * 0.58
-          vg.setFillColor(pal.ink)
-          tracePolyN(POLY_PLUME, 8)
-          vg.fill()
-        else
-          -- Véu translúcido externo
-          local vw = pw * 1.24
-          local vlen = plen * 1.07
-          POLY_PLUME[1], POLY_PLUME[2] = rx, ry
-          POLY_PLUME[3], POLY_PLUME[4] = rx + dx * vlen * 0.36 + nx * vw * 0.62, ry + dy * vlen * 0.36 + ny * vw * 0.62
-          POLY_PLUME[5], POLY_PLUME[6] = rx + dx * vlen, ry + dy * vlen
-          POLY_PLUME[7], POLY_PLUME[8] = rx + dx * vlen * 0.30 - nx * vw * 0.58, ry + dy * vlen * 0.30 - ny * vw * 0.58
-          vg.setFillColor((pli % 2 == 0) and pal.wingMembraneMid or pal.wingMembrane)
-          tracePolyN(POLY_PLUME, 8)
-          vg.fill()
-
-          -- Lâmina-pena principal com gradiente direcional + borda nítida
-          POLY_PLUME[1], POLY_PLUME[2] = rx, ry
-          POLY_PLUME[3], POLY_PLUME[4] = rx + dx * plen * 0.36 + nx * pw * 0.62, ry + dy * plen * 0.36 + ny * pw * 0.62
-          POLY_PLUME[5], POLY_PLUME[6] = tipX, tipY
-          POLY_PLUME[7], POLY_PLUME[8] = rx + dx * plen * 0.30 - nx * pw * 0.58, ry + dy * plen * 0.30 - ny * pw * 0.58
-          vg.setFillGradient(setLin(gr.wingPlume, rx, ry, tipX, tipY))
-          tracePolyN(POLY_PLUME, 8)
-          vg.fill()
-          vg.setFillGradient(nil)
-
-          vg.setStrokeColor(pal.wingEdge, isVuln and 0.45 or 0.85)
-          vg.setLineWidth(1.05)
-          vg.stroke()
-
-          if not isVuln then
-            vg.setStrokeColor(pal.wingTip, 0.82)
-            vg.setLineWidth(0.85)
-            vg.beginPath()
-            vg.moveTo(rx + dx * 2.0, ry + dy * 2.0)
-            vg.lineTo(rx + dx * plen * 0.80, ry + dy * plen * 0.80)
-            vg.stroke()
-          end
-        end
-      end
-
-      -- B. Ráquis Óssea-Metálica Cônica (2 quads convexos + espora angular)
-      local ex = wLen * wd.spurFrac
-      local ey = -wLen * 0.15
-      local tx = wLen
-      local ty = -wLen * 0.06
-      drawWingRachisSegment(0, 0, ex, ey, 3.6, 2.3, pal, isShadowPass)
-      drawWingRachisSegment(ex, ey, tx, ty, 2.3, 0.7, pal, isShadowPass)
-
-      -- Espora gótica no cotovelo
-      POLY_TRI[1], POLY_TRI[2] = ex - 3.0, ey + 0.6
-      POLY_TRI[3], POLY_TRI[4] = ex + wd.spurLen * 0.35, ey - wd.spurLen
-      POLY_TRI[5], POLY_TRI[6] = ex + 3.4, ey - 0.5
-      if isShadowPass then
-        vg.setFillColor(pal.ink)
-        tracePolyN(POLY_TRI, 6)
-        vg.fill()
-      else
-        drawFacetedBone(POLY_TRI, 6, nil, 0, pal, 1.15, 1, 3)
-
-        -- Ornamento distinto por par de asa
-        if pi == 1 then
-          drawSoulGem(ex, ey, 2.4, 3.6, pal, isP3 and 0.6 or 0.25)
-        elseif pi == 2 then
-          for ni = 1, 3 do
-            local nf = ni * 0.24
-            local nx2 = nf * wLen
-            local ny2 = -sin(nf * PI) * (wLen * 0.15)
-            vg.setFillColor(pal.goldLit)
-            vg.fillCircle(nx2, ny2, 2.1, 8)
-            vg.setStrokeColor(pal.ink)
-            vg.setLineWidth(0.9)
-            vg.strokeCircle(nx2, ny2, 2.1, 8)
-          end
-        elseif not isVuln then
-          vg.setStrokeColor(pal.soulBright, 0.68)
-          vg.setLineWidth(1.2)
-          vg.beginPath()
-          vg.moveTo(0, 1.5)
-          vg.lineTo(ex, ey + 2.5 + sin(wp * TAU) * 2.0)
-          vg.lineTo(tx * 0.88, ty + 2.0 + cos(wp * TAU) * 1.8)
-          vg.stroke()
-        end
-      end
-
-      vg.pop()
-    end
-    vg.pop()
-  end
-  vg.pop()
-end
-
--- ============================================================================
--- 4. Auréola de Eclipse (P1/P2 inteira chanfrada; P3 4 arcos fraturados)
--- ============================================================================
 local function drawDiamondAt(cx, cy, rx, ry, fillCol, strokeCol, lw)
   vg.setFillColor(fillCol)
   vg.beginPath()
@@ -356,904 +111,1149 @@ local function drawDiamondAt(cx, cy, rx, ry, fillCol, strokeCol, lw)
   end
 end
 
-local function drawEclipseHalo(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
-  if isShadowPass then return end
-  local haloY = -68 + bob + (collapseProg or 0) * 10
-  local haloR = 26
-  local hAngle = e.haloAngle or (fc * 0.02)
+-- Olhos sombrios & sangue escorrendo (P1/Vuln vazios, P2 micro-ponto sem halo, P3 sangue completo)
+local function drawEyeBloodTears(ex, ey, side, fc, pal)
+  local x0 = ex - side * 0.4
+  local y0 = ey + 1.8
+  local len = 7.8 + ((side > 0) and 1.4 or 0.0)
+  local x1 = x0 - side * 0.35
+  local y1 = y0 + len
+
+  -- Fio principal de sangue escuro (trapézio convexo afinando de ~1.10u -> ~0.44u)
+  POLY_BLOOD[1], POLY_BLOOD[2] = x0 - 0.55, y0
+  POLY_BLOOD[3], POLY_BLOOD[4] = x0 + 0.55, y0
+  POLY_BLOOD[5], POLY_BLOOD[6] = x1 + 0.22, y1
+  POLY_BLOOD[7], POLY_BLOOD[8] = x1 - 0.22, y1
+  vg.setFillColor(pal.bloodTear, 0.94)
+  tracePolyN(POLY_BLOOD, 8)
+  vg.fill()
 
   vg.push()
-  vg.translate(0, haloY)
-  vg.scale(1, 0.42)
-  if e.phaseCinematic then
-    local morph = e.phaseCinematic.morphProgress or 0
-    local hs = 0.35 + 0.65 * morph
-    vg.scale(hs, hs)
-    vg.mulAlpha(min(1, morph * 1.3))
-  end
-
-  if isP3 then
-    -- Auréola estilhaçada em 4 arcos orbitais
-    for s = 0, 3 do
-      vg.push()
-      vg.rotate(hAngle * 1.9 + s * (PI * 0.5))
-      vg.beginPath()
-      vg.arc(0, 0, haloR * 1.15, -0.34, 0.34, false, 10)
-      vg.setStrokeColor(pal.steelInk)
-      vg.setLineWidth(4.4)
-      vg.stroke()
-      vg.setStrokeColor(pal.haloOuter)
-      vg.setLineWidth(2.6)
-      vg.stroke()
-      vg.setStrokeColor(pal.haloCore)
-      vg.setLineWidth(1.1)
-      vg.stroke()
-      local rx = haloR * 1.15
-      drawDiamondAt(cos(0.36) * rx, sin(0.36) * rx, 2.8, 2.8, pal.haloCore, pal.ink, 0.8)
-      drawDiamondAt(cos(-0.36) * rx, sin(-0.36) * rx, 2.2, 2.2, pal.haloInner, pal.ink, 0.7)
-      vg.pop()
-    end
-  else
-    if not isVuln then
-      vg.setFillGradient(setRad(gr.haloGlow, 0, 0, haloR * 0.55, 0, 0, haloR * 1.48))
-      vg.fillCircle(0, 0, haloR * 1.48, 24)
-      vg.setFillGradient(nil)
-    end
-
-    -- Disco interno de eclipse
-    vg.setFillColor(pal.robeInk)
-    vg.fillCircle(0, 0, haloR * 0.60, 20)
-
-    -- Aro chanfrado externo + interno
-    vg.setStrokeColor(pal.steelInk)
-    vg.setLineWidth(4.4)
-    vg.strokeCircle(0, 0, haloR, 26)
-    vg.setStrokeColor(pal.haloOuter)
-    vg.setLineWidth(2.4)
-    vg.strokeCircle(0, 0, haloR, 26)
-    vg.setStrokeColor(pal.haloInner)
-    vg.setLineWidth(0.9)
-    vg.strokeCircle(0, 0, haloR - 2.6, 24)
-
-    -- 4 pontas cardeais + 4 micro-losangos giratórios
-    for g = 0, 3 do
-      local ca = hAngle * 0.5 + g * (PI * 0.5)
-      drawDiamondAt(cos(ca) * (haloR + 3.0), sin(ca) * (haloR + 3.0), 3.4, 3.4, pal.goldLit, pal.ink, 0.9)
-      local ma = hAngle + g * (PI * 0.5) + PI * 0.25
-      drawDiamondAt(cos(ma) * haloR, sin(ma) * haloR, 2.0, 2.0, pal.haloCore, nil, 0)
-    end
-  end
-  vg.pop()
-end
-
--- ============================================================================
--- 5. Coluna Dorsal & Costelas Posteriores
--- ============================================================================
-local function drawDorsalSpineAndBackRibs(bob, isVuln, collapseProg, pal, isShadowPass)
-  if isShadowPass then return end
-  local c8 = (collapseProg or 0) * 8
-  vg.push()
-  vg.mulAlpha(isVuln and 0.45 or 0.58)
-  vg.setStrokeColor(pal.robeInk)
-  vg.setLineWidth(3.8)
   vg.setLineCap("round")
-  vg.beginPath(); vg.moveTo(0, -24 + bob + c8); vg.lineTo(0, 8 + bob + c8); vg.stroke()
-  vg.setStrokeColor(pal.boneShadow)
-  vg.setLineWidth(1.6)
+  vg.setStrokeColor(pal.bloodTearDark, 0.92)
+  vg.setLineWidth(0.45)
+  vg.beginPath()
+  vg.moveTo(x0 + 0.40, y0)
+  vg.lineTo(x1 + 0.14, y1)
   vg.stroke()
-  for r = 0, 3 do
-    vg.beginPath()
-    vg.arc(0, -19 + r * 6.8 + bob + c8, 15.5 - r * 2.1, PI * 0.16, PI * 0.84, false, 12)
-    vg.stroke()
-  end
   vg.pop()
+
+  -- Fio secundário mais curto na borda externa
+  local sx0 = ex + side * 1.4
+  local sy0 = ey + 1.9
+  POLY_TRI[1], POLY_TRI[2] = sx0 - 0.36, sy0
+  POLY_TRI[3], POLY_TRI[4] = sx0 + 0.36, sy0
+  POLY_TRI[5], POLY_TRI[6] = sx0 + side * 0.25, sy0 + 3.8
+  vg.setFillColor(pal.bloodTear, 0.88)
+  tracePolyN(POLY_TRI, 6)
+  vg.fill()
+
+  -- Micro-gota descendo lentamente ao longo do fio principal
+  local dp = (fc * 0.011 + ((side > 0) and 0.42 or 0.0)) % 1
+  local dropA = sin(dp * PI) * 0.92
+  if dropA > 0.04 then
+    local dropX = lerp(x0, x1, dp)
+    local dropY = ey + 2.2 + dp * 7.4
+    vg.setFillColor(pal.bloodTear, dropA)
+    vg.fillEllipse(dropX, dropY, 0.72, 1.05, 0, 8)
+  end
 end
 
--- ============================================================================
--- 6. Manto em 3 Planos de Dobra + Barra Rasgada Gótica (Estritamente Convexo)
--- ============================================================================
-local function drawReaperRobe(e, bob, fc, isVuln, isEnraged, isP3, tilt, collapseProg, pal, gr, isShadowPass)
-  local t = fc * 0.065
-  local cp = collapseProg or 0
-  local tl = clamp(tilt or 0, -0.22, 0.22)
-  local swayL = clamp(sin(t) * 6.5 + cos(t * 1.7) * 2.5 + tl * 14, -10, 10)
-  local swayR = clamp(cos(t * 1.15) * 6.0 + sin(t * 2.1) * 2.2 + tl * 14, -10, 10)
-  local swayMid = clamp(sin(t * 1.45 + 1.1) * 4.5 + tl * 10, -7, 7)
-  local spread = cp * 14
-  local yOff = cp * 10
-  local wp = e.clothWavePhase or 0
+local function drawSkullEyesAndBlood(ex, ey, side, fc, isVuln, isEnraged, isP3, pal, gr)
+  -- P1 / Vulnerável: órbitas totalmente negras e vazias
+  if isVuln or (not isEnraged and not isP3) then return end
 
-  -- Camada 1: Forro Interno (hexágono convexo)
-  POLY_HEX[1],  POLY_HEX[2]  = -20, -32 + bob
-  POLY_HEX[3],  POLY_HEX[4]  =  20, -32 + bob
-  POLY_HEX[5],  POLY_HEX[6]  =  34 + spread, 8 + bob
-  POLY_HEX[7],  POLY_HEX[8]  =  28 + spread + swayR * 0.6, 46 + bob + yOff
-  POLY_HEX[9],  POLY_HEX[10] = -28 - spread + swayL * 0.6, 46 + bob + yOff
-  POLY_HEX[11], POLY_HEX[12] = -34 - spread, 8 + bob
-  if isShadowPass then
-    vg.setFillColor(pal.ink)
-    tracePolyN(POLY_HEX, 12)
-    vg.fill()
-  else
-    drawClothPanel(POLY_HEX, 12, gr.hoodInner, 0, -32 + bob, 0, 46 + bob + yOff, pal, 1.5, nil, nil, nil)
-  end
-
-  -- Camada 2: 5 Pontas Rasgadas Góticas da Barra (triângulos convexos independentes)
-  for ti = 1, #HEM_TATTERS do
-    local tt = HEM_TATTERS[ti]
-    local baseX = tt.x + ((tt.x < 0) and (-spread * 0.5) or ((tt.x > 0) and (spread * 0.5) or 0))
-    local sw = (tt.left and swayL or swayR) * tt.swayMul
-    local waveY = sin(wp * TAU + ti * 1.25) * 2.2
-    local bx = baseX + sw * 0.5
-    local tipX = baseX + sw
-    local tipY = 46 + tt.drop + waveY + bob + yOff
-
-    POLY_TRI[1], POLY_TRI[2] = bx - tt.hw, 44 + bob + yOff
-    POLY_TRI[3], POLY_TRI[4] = bx + tt.hw, 44 + bob + yOff
-    POLY_TRI[5], POLY_TRI[6] = tipX, tipY
-
-    if isShadowPass then
-      vg.setFillColor(pal.ink)
-      tracePolyN(POLY_TRI, 6)
-      vg.fill()
-    else
-      local gT = tt.left and gr.robeMid or gr.robeShade
-      drawClothPanel(POLY_TRI, 6, gT, bx - tt.hw, 44 + bob + yOff, tipX, tipY, pal, 1.35, nil, nil, nil)
-      if not isVuln then
-        vg.setStrokeColor(pal.soulBright, 0.72)
-        vg.setLineWidth(1.1)
-        vg.beginPath()
-        vg.moveTo(bx - tt.hw * 0.5, 45 + bob + yOff)
-        vg.lineTo(tipX, tipY - 1)
-        vg.lineTo(bx + tt.hw * 0.5, 45 + bob + yOff)
-        vg.stroke()
-      end
-    end
-  end
-
-  -- Camada 3A: Painel Esquerdo Iluminado (pentágono estritamente convexo)
-  POLY_ROBE_L[1],  POLY_ROBE_L[2]  = -22, -32 + bob
-  POLY_ROBE_L[3],  POLY_ROBE_L[4]  =  -8, -26 + bob
-  POLY_ROBE_L[5],  POLY_ROBE_L[6]  = -12 + swayMid * 0.30, 45 + bob + yOff
-  POLY_ROBE_L[7],  POLY_ROBE_L[8]  = -33 - spread + swayL * 0.72, 47 + bob + yOff
-  POLY_ROBE_L[9],  POLY_ROBE_L[10] = -35 - spread + swayL * 0.30, 4 + bob
-
-  -- Camada 3B: Painel Direito Sombreado (pentágono estritamente convexo)
-  POLY_ROBE_R[1],  POLY_ROBE_R[2]  =   8, -26 + bob
-  POLY_ROBE_R[3],  POLY_ROBE_R[4]  =  22, -32 + bob
-  POLY_ROBE_R[5],  POLY_ROBE_R[6]  =  35 + spread + swayR * 0.30, 4 + bob
-  POLY_ROBE_R[7],  POLY_ROBE_R[8]  =  33 + spread + swayR * 0.72, 47 + bob + yOff
-  POLY_ROBE_R[9],  POLY_ROBE_R[10] =  12 + swayMid * 0.30, 45 + bob + yOff
-
-  if isShadowPass then
-    vg.setFillColor(pal.ink)
-    tracePolyN(POLY_ROBE_L, 10); vg.fill()
-    tracePolyN(POLY_ROBE_R, 10); vg.fill()
+  -- P2: apenas um pequeno ponto vermelho escuro no fundo da órbita (ZERO halo radial)
+  if isEnraged and not isP3 then
+    local px = ex + side * 0.12
+    local py = ey - 0.12
+    vg.setFillColor(pal.eyePinpoint, 0.90)
+    vg.fillCircle(px, py, 0.78, 10)
+    vg.setFillColor(pal.eyePinpointCore, 0.95)
+    vg.fillCircle(px, py, 0.36, 8)
     return
   end
 
-  drawClothPanel(POLY_ROBE_L, 10, gr.robeLit, -35 - spread, -32 + bob, -8, 47 + bob + yOff, pal, 1.8, 9, 1, pal.robeRim)
-  drawClothPanel(POLY_ROBE_R, 10, gr.robeShade, 8, -32 + bob, 35 + spread, 47 + bob + yOff, pal, 1.8, nil, nil, nil)
+  -- P3: órbita inteiramente vermelho-escuro coagulado + fios de sangue escuro escorrendo
+  vg.push()
+  vg.translate(ex, ey)
+  vg.rotate(side * 0.16)
+  vg.scale(2.20, 1.90)
+  vg.setFillGradient(setRad(gr.eyeBlood, 0, 0, 0.05, 0, 0, 1.0))
+  vg.fillCircle(0, 0, 1.0, 12)
+  vg.setFillGradient(nil)
+  vg.pop()
 
-  -- Dobras internas chanfradas (quads convexos sutis)
-  POLY_QUAD[1], POLY_QUAD[2] = -21, -24 + bob
-  POLY_QUAD[3], POLY_QUAD[4] = -15, -22 + bob
-  POLY_QUAD[5], POLY_QUAD[6] = -19 + swayMid * 0.35, 45 + bob + yOff
-  POLY_QUAD[7], POLY_QUAD[8] = -27 - spread * 0.4 + swayL * 0.52, 46 + bob + yOff
-  vg.setFillColor(pal.robeDeep, 0.55)
-  tracePolyN(POLY_QUAD, 8); vg.fill()
+  vg.setStrokeColor(pal.eyeVoid)
+  vg.setLineWidth(0.65)
+  vg.strokeEllipse(ex, ey, 2.35, 2.05, side * 0.16, 12)
 
-  POLY_QUAD[1], POLY_QUAD[2] = 15, -22 + bob
-  POLY_QUAD[3], POLY_QUAD[4] = 21, -24 + bob
-  POLY_QUAD[5], POLY_QUAD[6] = 27 + spread * 0.4 + swayR * 0.52, 46 + bob + yOff
-  POLY_QUAD[7], POLY_QUAD[8] = 19 + swayMid * 0.35, 45 + bob + yOff
-  vg.setFillColor(pal.robeInk, 0.45)
-  tracePolyN(POLY_QUAD, 8); vg.fill()
-
-  -- Filetes dourados nas lapelas internas
-  vg.setStrokeColor(pal.goldLit)
-  vg.setLineWidth(1.45)
-  vg.beginPath()
-  vg.moveTo(-8, -26 + bob); vg.lineTo(-12 + swayMid * 0.30, 45 + bob + yOff)
-  vg.stroke()
-  vg.setStrokeColor(pal.goldMid)
-  vg.setLineWidth(1.30)
-  vg.beginPath()
-  vg.moveTo(8, -26 + bob); vg.lineTo(12 + swayMid * 0.30, 45 + bob + yOff)
-  vg.stroke()
-
-  -- Camada 4: Estola Central Inferior + Ponta em Chevron + 3 Losangos Dourados
-  local stTopY = 5 + bob
-  local stBotY = 45 + bob + yOff
-  local stMx = swayMid * 0.35
-  POLY_QUAD[1], POLY_QUAD[2] = -7.5, stTopY
-  POLY_QUAD[3], POLY_QUAD[4] =  7.5, stTopY
-  POLY_QUAD[5], POLY_QUAD[6] =  9.5 + stMx, stBotY
-  POLY_QUAD[7], POLY_QUAD[8] = -9.5 + stMx, stBotY
-  drawClothPanel(POLY_QUAD, 8, gr.robeMid, -9.5, stTopY, 9.5, stBotY, pal, 1.3, 1, 7, pal.stoleLit)
-
-  POLY_TRI[1], POLY_TRI[2] = -9.5 + stMx, stBotY
-  POLY_TRI[3], POLY_TRI[4] =  9.5 + stMx, stBotY
-  POLY_TRI[5], POLY_TRI[6] =  stMx * 1.15, stBotY + 9.0
-  drawClothPanel(POLY_TRI, 6, gr.robeShade, -9.5 + stMx, stBotY, 9.5 + stMx, stBotY + 9.0, pal, 1.3, nil, nil, nil)
-
-  vg.setStrokeColor(pal.goldMid)
-  vg.setLineWidth(1.15)
-  vg.beginPath()
-  vg.moveTo(-7.5, stTopY); vg.lineTo(-9.5 + stMx, stBotY); vg.lineTo(stMx * 1.15, stBotY + 9.0)
-  vg.lineTo(9.5 + stMx, stBotY); vg.lineTo(7.5, stTopY)
-  vg.stroke()
-
-  for d = 1, 3 do
-    local frac = d * 0.25
-    local dx = stMx * frac
-    local dy = stTopY + (stBotY - stTopY) * frac
-    drawDiamondAt(dx, dy, 3.0, 4.4, pal.goldLit, pal.ink, 0.85)
-    if not isVuln then
-      drawDiamondAt(dx, dy, 1.2, 2.0, pal.soulGlow, nil, 0)
-    end
-  end
-
-  -- Camada 5: 3 Motes Espectrais em Diamante Subindo da Barra
-  if not isVuln then
-    for m = 0, 2 do
-      local prog = (wp * 1.2 + m * 0.333) % 1
-      local mx = sin(prog * TAU + m * 2.1) * (20 + spread * 0.4)
-      local my = 50 + bob + yOff - prog * 28
-      vg.push()
-      vg.mulAlpha(sin(prog * PI) * 0.72)
-      drawDiamondAt(mx, my, 1.8, 2.8, (m == 1 and isP3) and "#ffffff" or pal.soulGlow, nil, 0)
-      vg.pop()
-    end
-  end
+  drawEyeBloodTears(ex, ey, side, fc, pal)
 end
 
 -- ============================================================================
--- 7. Núcleo de Almas Cristalino & Caixa Torácica Funerária
+-- 0B. Névoa Negra (P2/P3, blendMode = "alpha") & Filamentos Ultrafinos (P3)
 -- ============================================================================
-local function drawSoulNexusAndRibcage(bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
-  if isShadowPass then return end
-  local c8 = (collapseProg or 0) * 8
-  local coreY = -10 + bob + c8
-  local pulse = (sin(fc * (isP3 and 0.28 or (isEnraged and 0.20 or 0.13))) + 1) * 0.5
-
-  -- Cavidade peitoral escura (hexágono convexo)
-  POLY_HEX[1],  POLY_HEX[2]  =  -8, -24 + bob + c8
-  POLY_HEX[3],  POLY_HEX[4]  =   8, -24 + bob + c8
-  POLY_HEX[5],  POLY_HEX[6]  =  14, -10 + bob + c8
-  POLY_HEX[7],  POLY_HEX[8]  =   8,   6 + bob + c8
-  POLY_HEX[9],  POLY_HEX[10] =  -8,   6 + bob + c8
-  POLY_HEX[11], POLY_HEX[12] = -14, -10 + bob + c8
-  vg.setFillColor(pal.robeInk)
-  tracePolyN(POLY_HEX, 12)
-  vg.fill()
-
-  -- Aura radial + Núcleo de Almas Cristalino
-  if not isVuln then
-    local auraR = 16 + pulse * 4.5
-    vg.setFillGradient(setRad(gr.soulAura, 0, coreY, 2, 0, coreY, auraR))
-    vg.fillCircle(0, coreY, auraR, 20)
-    vg.setFillGradient(nil)
-  end
-  drawSoulGem(0, coreY, 5.6 + pulse * 0.8, 10.6 + pulse * 1.2, pal, pulse)
-
-  if not isVuln then
-    local pDist = 11.5 + pulse * 2.0
-    for p = 0, 2 do
-      local pa = fc * 0.075 + p * (TAU / 3)
-      drawDiamondAt(cos(pa) * pDist, coreY + sin(pa) * (pDist * 0.45), 1.6, 2.4, pal.soulCore, nil, 0)
-    end
-  end
-
-  -- 4 Pares de Costelas Funerárias Esculpidas (2 quads convexos por lado)
-  for ri = 1, #RIB_DEFS do
-    local rb = RIB_DEFS[ri]
-    local ry = rb.y + bob + c8
-    local hw = rb.halfW
-    local midX = hw * 0.52
-    local midY = ry + rb.drop * 0.66
-    local endY = ry + rb.drop
-    local th = rb.thick
-
-    for sIdx = 1, 2 do
-      local side = SIDES[sIdx]
-      -- Segmento lateral (saindo sob a lapela)
-      POLY_RIB[1], POLY_RIB[2] = side * hw, ry - th * 0.45
-      POLY_RIB[3], POLY_RIB[4] = side * midX, midY - th * 0.55
-      POLY_RIB[5], POLY_RIB[6] = side * midX, midY + th * 0.45
-      POLY_RIB[7], POLY_RIB[8] = side * hw, ry + th * 0.40
-      drawFacetedBone(POLY_RIB, 8, nil, 0, pal, 1.15, 1, 3)
-
-      -- Segmento frontal (curvando para o esterno)
-      POLY_RIB[1], POLY_RIB[2] = side * midX, midY - th * 0.55
-      POLY_RIB[3], POLY_RIB[4] = side * 2.4, endY - th * 0.48
-      POLY_RIB[5], POLY_RIB[6] = side * 2.4, endY + th * 0.42
-      POLY_RIB[7], POLY_RIB[8] = side * midX, midY + th * 0.45
-      if side == 1 then
-        drawFacetedBone(POLY_RIB, 8, POLY_RIB, 8, pal, 1.15, nil, nil)
-      else
-        drawFacetedBone(POLY_RIB, 8, nil, 0, pal, 1.15, 1, 3)
-      end
-    end
-  end
-
-  -- Esterno central fendido + broche reliquário no topo
-  POLY_QUAD[1], POLY_QUAD[2] = -2.2, -23 + bob + c8
-  POLY_QUAD[3], POLY_QUAD[4] =  2.2, -23 + bob + c8
-  POLY_QUAD[5], POLY_QUAD[6] =  1.6,   6 + bob + c8
-  POLY_QUAD[7], POLY_QUAD[8] = -1.6,   6 + bob + c8
-  drawFacetedBone(POLY_QUAD, 8, nil, 0, pal, 1.1, 1, 7)
-
-  if not isVuln then
-    vg.setStrokeColor(pal.soulCore, 0.85)
-    vg.setLineWidth(1.0)
-    vg.beginPath()
-    vg.moveTo(0, -19 + bob + c8)
-    vg.lineTo(0, 3 + bob + c8)
-    vg.stroke()
-  end
-
-  -- Broche peitoral reliquário
-  drawSoulGem(0, -24 + bob + c8, 3.0, 4.4, pal, pulse)
-end
-
--- ============================================================================
--- 8. Ombreiras Reliquárias 2.5D + Correntes Pendulares + Ornamentos P2/P3
---    (Substitui integralmente drawReaperRegalia)
--- ============================================================================
-local function drawShoulderReliquaries(bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
-  local c10 = (collapseProg or 0) * 10
-  local time = fc * 0.035
-  local pulse = (sin(fc * 0.14) + 1) * 0.5
+local function drawDarkMistLayer(_e, bob, fc, isEnraged, isP3, isVuln, layer, _pal, gr)
+  if isVuln or (not isEnraged and not isP3) then return end
 
   vg.push()
-  vg.translate(0, bob + c10)
+  vg.setBlendMode("alpha")
+  local sc = isP3 and 1.28 or 1.05
+  local alphaMul = isP3 and 1.00 or 0.84
+  local bobOff = (bob or 0) * 0.35
 
-  for sIdx = 1, 2 do
-    local side = SIDES[sIdx]
-    vg.push()
-    vg.scale(side, 1)
+  for i = 1, #DARK_MIST_PUFFS do
+    local puff = DARK_MIST_PUFFS[i]
+    if puff.layer == layer and (isP3 or puff.p2Active) then
+      local t = (fc * puff.speed + puff.phase) % 1
+      local env = sin(t * PI)
+      if env > 0.02 then
+        local ox = puff.bx + sin(fc * 0.02 + puff.phase * TAU) * puff.driftX
+        local oy = puff.by - t * puff.riseY + bobOff
+        local rx = puff.rx * sc * (0.90 + 0.20 * t)
+        local ry = puff.ry * sc * (0.90 + 0.16 * t)
+        local alpha = puff.alphaMax * env * alphaMul
+        if alpha >= 0.025 then
+          local gDesc = (puff.zone == "GROUND") and gr.mistGround or gr.mistPlume
 
-    -- Ombreira catedral 2.5D (pentágono estritamente convexo)
-    POLY_PAULDRON[1],  POLY_PAULDRON[2]  = 13, -31
-    POLY_PAULDRON[3],  POLY_PAULDRON[4]  = 24, -37
-    POLY_PAULDRON[5],  POLY_PAULDRON[6]  = 36, -26
-    POLY_PAULDRON[7],  POLY_PAULDRON[8]  = 31, -14
-    POLY_PAULDRON[9],  POLY_PAULDRON[10] = 16, -18
-
-    if isShadowPass then
-      vg.setFillColor(pal.ink)
-      tracePolyN(POLY_PAULDRON, 10)
-      vg.fill()
-    else
-      -- Faceta superior iluminada
-      POLY_TRI[1], POLY_TRI[2] = 13, -31
-      POLY_TRI[3], POLY_TRI[4] = 24, -37
-      POLY_TRI[5], POLY_TRI[6] = 24, -24
-      drawBeveledReliquaryPlate(POLY_PAULDRON, 10, gr.steelPlate, 13, -37, 36, -14, pal, 1.45, POLY_TRI, 6, 1, 3, 0, 2.2, isP3 and 0.2 or 0)
-
-      -- Placa interna escalonada
-      POLY_PENT[1],  POLY_PENT[2]  = 17, -29
-      POLY_PENT[3],  POLY_PENT[4]  = 24, -32
-      POLY_PENT[5],  POLY_PENT[6]  = 31, -25
-      POLY_PENT[7],  POLY_PENT[8]  = 27, -19
-      POLY_PENT[9],  POLY_PENT[10] = 19, -21
-      drawBeveledReliquaryPlate(POLY_PENT, 10, pal.steelDark, 17, -32, 31, -19, pal, 0.95, nil, 0, 1, 3, nil, nil, 0)
-
-      -- 2 rebites piramidais dourados + gema espectral central
-      drawReliquaryStud(18.5, -28.5, 2.1, pal, isP3 and 0.7 or 0)
-      drawReliquaryStud(30.5, -24.5, 2.1, pal, isP3 and 0.7 or 0)
-      drawSoulGem(24, -25, 3.0, 4.6, pal, pulse)
-
-      -- Corrente curta + pêndulo bicônico dourado
-      local sway = sin(time * 1.15 + side) * 2.2
-      local px, py = 30.5 + sway, 10
-      drawLinkChain(30, -15, px, py, 0, 5, pal)
-
-      -- Pêndulo bicônico (2 triângulos convexos)
-      vg.setFillColor(pal.goldLit)
-      vg.beginPath(); vg.moveTo(px, py - 2.0); vg.lineTo(px - 3.4, py + 3.0); vg.lineTo(px + 3.4, py + 3.0); vg.closePath(); vg.fill()
-      vg.setFillColor(pal.goldShadow)
-      vg.beginPath(); vg.moveTo(px - 3.4, py + 3.0); vg.lineTo(px + 3.4, py + 3.0); vg.lineTo(px, py + 9.2); vg.closePath(); vg.fill()
-      vg.setStrokeColor(pal.ink); vg.setLineWidth(0.95)
-      vg.beginPath(); vg.moveTo(px, py - 2.0); vg.lineTo(px + 3.4, py + 3.0); vg.lineTo(px, py + 9.2); vg.lineTo(px - 3.4, py + 3.0); vg.closePath(); vg.stroke()
-
-      -- Detalhe Fase 2/3: fissuras incandescentes na ombreira + 2 brasas em diamante
-      if (isEnraged or isP3) and not isVuln then
-        vg.setStrokeColor(pal.soulBright, 0.92)
-        vg.setLineWidth(1.6)
-        vg.beginPath()
-        vg.moveTo(19, -31); vg.lineTo(23, -27)
-        vg.moveTo(26, -23); vg.lineTo(31, -18)
-        vg.stroke()
-        vg.setStrokeColor(pal.soulCore, 0.95)
-        vg.setLineWidth(0.75)
-        vg.stroke()
-
-        for b = 0, 1 do
-          local bp = (time * 0.42 + b * 0.5) % 1
-          local bx = 25 + sin(b * 2.3 + time * 1.4) * 5.0
-          local by = 40 - bp * 26
           vg.push()
-          vg.mulAlpha((1 - bp) * 0.78)
-          drawDiamondAt(bx, by, 1.5, 2.6, pal.soulGlow, nil, 0)
+          vg.translate(ox, oy)
+          vg.scale(rx, ry)
+          vg.mulAlpha(alpha)
+          vg.setFillGradient(setRad(gDesc, 0, 0, 0.02, 0, 0, 1.0))
+          vg.fillCircle(0, 0, 1.0, 12)
+          vg.setFillGradient(nil)
           vg.pop()
         end
       end
     end
-    vg.pop()
   end
 
-  -- Detalhe Fase 3: 6 fragmentos reliquários orbitais
-  if isP3 and not isVuln and not isShadowPass then
-    for i = 1, #SHARD_ORBIT_DEFS do
-      local sd = SHARD_ORBIT_DEFS[i]
-      local a = time * 0.48 + sd.phase
+  vg.pop()
+end
+
+local function drawPhase3AbyssalFilaments(_e, bob, fc, isP3, isVuln, layer, pal)
+  if not isP3 or isVuln then return end
+
+  vg.push()
+  vg.setBlendMode("alpha")
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+  local bobOff = (bob or 0) * 0.30
+  local pts = POLY_FILAMENT
+
+  for i = 1, #ABYSS_FILAMENTS do
+    local f = ABYSS_FILAMENTS[i]
+    if f.layer == layer then
+      local cyc = (fc * f.lifeSpeed + f.phase) % 1
+      local env = 0.5 - 0.5 * cos(cyc * TAU)
+      if env >= 0.06 then
+        local dx, dy = cos(f.baseAng), sin(f.baseAng)
+        local nx, ny = -dy, dx
+        local t = fc * f.speed + f.phase * TAU
+        for k = 0, 8 do
+          local u = k / 8
+          local taper = sin(u * PI)
+          local wave = sin(u * PI * f.freq + t) * f.curveAmp * taper
+          local micro = sin(u * 9.5 + t * 1.4) * 0.45 * taper
+          pts[k * 2 + 1] = f.x0 + dx * (f.len * u) + nx * (wave + micro)
+          pts[k * 2 + 2] = f.y0 + dy * (f.len * u) + ny * (wave + micro) + bobOff
+        end
+
+        vg.beginPath()
+        vg.moveTo(pts[1], pts[2])
+        for k = 3, 17, 2 do
+          vg.lineTo(pts[k], pts[k + 1])
+        end
+
+        -- Passe 1: aura nebulosa tênue entrelaçada à névoa
+        vg.setStrokeColor(f.isBloodTint and pal.filamentBlood or pal.filamentAura, env * 0.60)
+        vg.setLineWidth(f.width * 2.8)
+        vg.stroke()
+
+        -- Passe 2: fio ultrafino central (não parece raio cartoon)
+        vg.setStrokeColor(f.isBloodTint and pal.filamentMid or pal.filamentCore, env * 0.72)
+        vg.setLineWidth(f.width * 0.58)
+        vg.stroke()
+      end
+    end
+  end
+
+  vg.pop()
+end
+
+-- ============================================================================
+-- 1. Sombra Projetada de Contato (ancorada no plano exato dos pés em +76u)
+-- ============================================================================
+local function drawReaperShadow(_e, _bob, _isVuln, collapseProg, pal)
+  local cp = collapseProg or 0
+  local shadowY = FOOT_LOCAL_Y + 2
+  local rx = 28 + cp * 5
+  local ry = rx * (0.26 + cp * 0.04)
+
+  vg.push()
+  vg.translate(0, shadowY)
+  vg.scale(rx, ry)
+  vg.setFillGradient(setRad(SHARED.shadowPenumbra, 0, 0, 0.04, 0, 0, 1.0))
+  vg.fillCircle(0, 0, 1.0, 20)
+  vg.setFillGradient(nil)
+  vg.pop()
+
+  vg.push()
+  vg.translate(0, shadowY)
+  vg.scale(rx * 0.64, ry * 0.70)
+  vg.setFillGradient(setRad(SHARED.shadowContact, 0, 0, 0.04, 0, 0, 1.0))
+  vg.fillCircle(0, 0, 1.0, 18)
+  vg.setFillGradient(nil)
+  vg.pop()
+
+  -- Sombra individual suave sob cada pé esquelético
+  local col = pal and pal.ink or "#0b0c10"
+  vg.setFillColor(col, 0.28)
+  vg.fillEllipse(-10.5, 73.5, 8.0, 2.6, 0, 12)
+  vg.fillEllipse( 10.5, 73.5, 8.0, 2.6, 0, 12)
+end
+
+-- ============================================================================
+-- 2. Trilhas de Movimento Sóbrias (Zero-GC — fumaça negra em P2/P3)
+-- ============================================================================
+local function drawGhostTrail(e, isEnraged, isP3)
+  local list = e.ghostTrail
+  if not list or #list == 0 then return end
+  local rad = e.radius or 64
+  local darkMode = isEnraged or isP3
+  for i = 1, #list do
+    local t = list[i]
+    if (t.alpha or 0) > 0 then
       vg.push()
-      vg.translate(cos(a) * sd.rx, -8 + sin(a) * sd.ry)
-      vg.rotate(a + sd.rotBias)
-      local sz = sd.sz
-      drawDiamondAt(0, 0, sz * 0.55, sz, pal.steelMid, pal.goldLit, 0.95)
-      drawDiamondAt(0, 0, sz * 0.24, sz * 0.48, pal.soulGlow, nil, 0)
+      vg.mulAlpha(t.alpha)
+      if t.enraged or darkMode then
+        vg.setFillColor(8 / 255, 10 / 255, 14 / 255, 0.38)
+      else
+        vg.setFillColor(14 / 255, 32 / 255, 38 / 255, 0.24)
+      end
+      vg.fillEllipse(t.x - e.x, t.y - e.y, rad * 0.50 * BODY_SCALE, rad * 0.72 * BODY_SCALE, 0, 18)
       vg.pop()
     end
   end
-
-  vg.pop()
 end
 
--- ============================================================================
--- 9. Braços, Mangas Cônicas & Manoplas Articuladas Acopladas às Foices
--- ============================================================================
-local function drawArmSegmentQuad(buf, x0, y0, x1, y1, w0, w1)
-  local dx, dy = x1 - x0, y1 - y0
-  local len = sqrt(dx * dx + dy * dy)
-  if len < 0.5 then return false end
-  local nx, ny = -dy / len, dx / len
-  buf[1], buf[2] = x0 + nx * w0, y0 + ny * w0
-  buf[3], buf[4] = x1 + nx * w1, y1 + ny * w1
-  buf[5], buf[6] = x1 - nx * w1, y1 - ny * w1
-  buf[7], buf[8] = x0 - nx * w0, y0 - ny * w0
-  return true
-end
-
-local function drawArmToGrip(side, shX, shY, elX, elY, grX, grY, gripRot, isHolding, pal, gr, isVuln, isShadowPass)
-  -- A. Manga cônica gótica (ombro -> cotovelo) + dobra pendente
-  if drawArmSegmentQuad(POLY_SLEEVE, shX, shY, elX, elY, 7.2, 8.6) then
-    if isShadowPass then
-      vg.setFillColor(pal.ink)
-      tracePolyN(POLY_SLEEVE, 8); vg.fill()
-    else
-      local gS = (side < 0) and gr.robeLit or gr.robeShade
-      drawClothPanel(POLY_SLEEVE, 8, gS, shX, shY, elX, elY, pal, 1.55, 1, 3, (side < 0) and pal.robeRim or pal.goldDark)
+local function drawAfterImages(e, isEnraged, isP3)
+  local list = e.afterImages
+  if not list or #list == 0 then return end
+  local rad = e.radius or 64
+  local darkMode = isEnraged or isP3
+  for i = 1, #list do
+    local ai = list[i]
+    local a = ((ai.life or 0) / max(1, ai.maxLife or 1)) * (ai.alpha or 0.6)
+    if a > 0 then
+      vg.push()
+      vg.translate(ai.x - e.x, ai.y - e.y)
+      vg.scale((ai.facing or 1) * BODY_SCALE, BODY_SCALE)
+      vg.mulAlpha(a)
+      if darkMode then
+        vg.setFillColor(8 / 255, 10 / 255, 14 / 255, 0.38)
+        vg.fillEllipse(0, -10, rad * 0.52, rad * 0.80, 0, 18)
+        vg.setStrokeColor(130 / 255, 36 / 255, 48 / 255, 0.48)
+      else
+        vg.setFillColor(14 / 255, 32 / 255, 38 / 255, 0.26)
+        vg.fillEllipse(0, -10, rad * 0.52, rad * 0.80, 0, 18)
+        vg.setStrokeColor(58 / 255, 214 / 255, 219 / 255, 0.55)
+      end
+      vg.setLineWidth(2.0)
+      vg.beginPath(); vg.arc(28, -25, 45, -0.2, PI * 0.7, false, 16); vg.stroke()
+      vg.pop()
     end
   end
-  -- Ponta de tecido caindo do cotovelo
-  POLY_TRI[1], POLY_TRI[2] = elX - 5.2, elY - 1.5
-  POLY_TRI[3], POLY_TRI[4] = elX + 5.2, elY - 1.5
-  POLY_TRI[5], POLY_TRI[6] = elX + side * 3.0, elY + 13.5
+end
+
+local function drawEyeTrails(e, isEnraged, isP3, isVuln)
+  -- Em P1 e Vulnerável os olhos são órbitas negras vazias
+  if isVuln or (not isEnraged and not isP3) then return end
+  local list = e.eyeTrails
+  if not list or #list < 2 then return end
+  for i = 1, #list do
+    local pt = list[i]
+    local ratio = (pt.life or 0) / max(1, pt.maxLife or 1)
+    local alpha = ratio * 0.65
+    local size = max(0.8, ratio * 2.2)
+    vg.setFillColor(158 / 255, 18 / 255, 26 / 255, alpha)
+    local ox, oy = pt.x - e.x, pt.y - e.y
+    local sep = 3 * (pt.facing or 1) * BODY_SCALE
+    vg.fillCircle(ox - sep, oy, size, 8)
+    vg.fillCircle(ox + sep, oy, size, 8)
+  end
+end
+
+-- ============================================================================
+-- 3. Manto Traseiro Rasgado (atrás das costelas, vértebras e coxas)
+-- ============================================================================
+local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass)
+  local uY = (bob or 0) + (collapseProg or 0) * 10.0
+  local wp = (e and e.clothWavePhase) or 0
+
+  -- Trapézio superior de fundo (y = -24 .. +19.5)
+  POLY_QUAD[1], POLY_QUAD[2] = -17.5, -24.0 + uY
+  POLY_QUAD[3], POLY_QUAD[4] =  17.5, -24.0 + uY
+  POLY_QUAD[5], POLY_QUAD[6] =  22.5,  19.5 + uY
+  POLY_QUAD[7], POLY_QUAD[8] = -22.5,  19.5 + uY
+
   if isShadowPass then
     vg.setFillColor(pal.ink)
-    tracePolyN(POLY_TRI, 6); vg.fill()
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
   else
-    drawClothPanel(POLY_TRI, 6, gr.robeShade, elX - 5, elY, elX + 5, elY + 14, pal, 1.35, nil, nil, nil)
+    vg.setFillGradient(setLin(gr.cloakBack, 0, -24.0 + uY, 0, 42.0 + uY))
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    vg.setFillGradient(nil)
   end
 
-  -- B. Braçadeira / antebraço de aço (cotovelo -> punho)
-  if drawArmSegmentQuad(POLY_GAUNTLET, elX, elY, grX, grY, 4.4, 3.6) then
+  -- 7 pontas rasgadas irregulares (quad de ligação + triângulo convexo por ponta)
+  for i = 1, 7 do
+    local t = BACK_CLOAK_TATTERS[i]
+    local sway = sin(wp * TAU + i * 1.15) * 1.4
+    local yVL = t.yVL + uY
+    local yVR = t.yVR + uY
+    local xTip = t.xTip + sway
+    local yTip = t.yTip + uY
+
+    -- Base contínua conectando y = 19.1 ao vale inferior
+    POLY_CLOAK[1], POLY_CLOAK[2] = t.xL, 19.1 + uY
+    POLY_CLOAK[3], POLY_CLOAK[4] = t.xR, 19.1 + uY
+    POLY_CLOAK[5], POLY_CLOAK[6] = t.xR, yVR
+    POLY_CLOAK[7], POLY_CLOAK[8] = t.xL, yVL
     if isShadowPass then
       vg.setFillColor(pal.ink)
-      tracePolyN(POLY_GAUNTLET, 8); vg.fill()
     else
-      drawBeveledReliquaryPlate(POLY_GAUNTLET, 8, gr.steelPlate, elX, elY, grX, grY, pal, 1.15, nil, 0, 1, 3, nil, nil, 0)
+      vg.setFillColor(pal.robeVoid)
     end
+    tracePolyN(POLY_CLOAK, 8)
+    vg.fill()
+
+    -- Triângulo da ponta rasgada com pequeno overlap (0.35u) na costura superior
+    POLY_TRI[1], POLY_TRI[2] = t.xL, yVL - 0.35
+    POLY_TRI[3], POLY_TRI[4] = t.xR, yVR - 0.35
+    POLY_TRI[5], POLY_TRI[6] = xTip, yTip
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+    else
+      vg.setFillColor((i % 2 == 0) and pal.robeDeep or pal.robeVoid)
+    end
+    tracePolyN(POLY_TRI, 6)
+    vg.fill()
   end
 
-  -- C. Manopla articulada + 3 falanges ósseas
+  if isShadowPass then return end
+
+  -- 2 faixas verticais sutis de dobra/sombra no fundo do manto
+  vg.setFillColor(pal.robeInk, 0.38)
+  POLY_QUAD[1], POLY_QUAD[2] = -12.0, -22.0 + uY
+  POLY_QUAD[3], POLY_QUAD[4] =  -8.2, -22.0 + uY
+  POLY_QUAD[5], POLY_QUAD[6] = -10.8,  21.5 + uY
+  POLY_QUAD[7], POLY_QUAD[8] = -15.4,  21.0 + uY
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+
+  POLY_QUAD[1], POLY_QUAD[2] =   7.6, -22.0 + uY
+  POLY_QUAD[3], POLY_QUAD[4] =  12.4, -22.0 + uY
+  POLY_QUAD[5], POLY_QUAD[6] =  15.6,  21.2 + uY
+  POLY_QUAD[7], POLY_QUAD[8] =  10.4,  21.8 + uY
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+
+  -- Contorno externo unificado em pal.robeInk (sem stroke em emendas internas)
   vg.push()
-  vg.translate(grX, grY)
-  vg.rotate(gripRot)
-  if isShadowPass then
-    vg.setFillColor(pal.ink)
-    vg.fillEllipse(0, 0, 5.2, 4.2, 0, 10)
-    vg.pop()
-    return
+  vg.setLineJoin("round")
+  vg.setLineCap("round")
+  vg.setStrokeColor(pal.robeInk)
+  vg.setLineWidth(1.6)
+  vg.beginPath()
+  vg.moveTo(-17.5, -24.0 + uY)
+  vg.lineTo(-22.5, 19.6 + uY)
+  for i = 1, 7 do
+    local t = BACK_CLOAK_TATTERS[i]
+    local sway = sin(wp * TAU + i * 1.15) * 1.4
+    vg.lineTo(t.xTip + sway, t.yTip + uY)
+    vg.lineTo(t.xR, t.yVR + uY)
   end
-
-  POLY_QUAD[1], POLY_QUAD[2] = -5.2, -4.4
-  POLY_QUAD[3], POLY_QUAD[4] =  4.4, -4.0
-  POLY_QUAD[5], POLY_QUAD[6] =  4.8,  4.0
-  POLY_QUAD[7], POLY_QUAD[8] = -5.0,  4.4
-  drawBeveledReliquaryPlate(POLY_QUAD, 8, gr.steelPlate, -5, -4, 5, 4, pal, 1.15, nil, 0, 1, 3, nil, nil, 0)
-
-  if isHolding then
-    -- 3 falanges ósseas curvadas envolvendo o cabo da foice
-    for f = 0, 2 do
-      local fy = -2.6 + f * 2.6
-      POLY_QUAD[1], POLY_QUAD[2] = -3.4, fy - 0.9
-      POLY_QUAD[3], POLY_QUAD[4] =  3.4, fy - 0.8
-      POLY_QUAD[5], POLY_QUAD[6] =  3.8, fy + 0.9
-      POLY_QUAD[7], POLY_QUAD[8] = -3.4, fy + 0.9
-      drawFacetedBone(POLY_QUAD, 8, nil, 0, pal, 0.9, 1, 3)
-    end
-  else
-    -- Garra arcana aberta (3 falanges divergentes) + chama de alma flutuando
-    for f = 0, 2 do
-      local fa = -0.45 + f * 0.45
-      local fx2 = cos(fa) * 8.2
-      local fy2 = sin(fa) * 8.2
-      POLY_TRI[1], POLY_TRI[2] = cos(fa - 0.25) * 2.0, sin(fa - 0.25) * 2.0
-      POLY_TRI[3], POLY_TRI[4] = fx2, fy2
-      POLY_TRI[5], POLY_TRI[6] = cos(fa + 0.25) * 2.0, sin(fa + 0.25) * 2.0
-      drawFacetedBone(POLY_TRI, 6, nil, 0, pal, 0.9, 1, 3)
-    end
-    if not isVuln then
-      vg.setFillGradient(setRad(gr.soulAura, 4.5, -3.5, 1, 4.5, -3.5, 7.5))
-      vg.fillCircle(4.5, -3.5, 7.5, 12)
-      vg.setFillGradient(nil)
-      drawDiamondAt(4.5, -3.5, 2.0, 3.2, pal.soulCore, nil, 0)
-    end
-  end
-
+  vg.lineTo(17.5, -24.0 + uY)
+  vg.stroke()
   vg.pop()
 end
 
-local function drawReaperArmsAndGauntlets(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
+-- ============================================================================
+-- 4. Pernas Esqueléticas & Pés de 5 Dedos (ancorados no solo quando parado)
+-- ============================================================================
+local function drawSkeletonLegs(e, _bob, _fc, collapseProg, pal, isShadowPass)
+  local walkP = (e and e.walkPhase) or 0
+  local walkAmp = clamp01((e and e.moveSpeedNorm) or 0)
+  local stride = sin(walkP) * 4.2 * walkAmp
+  local liftL = max(0, cos(walkP)) * 4.8 * walkAmp
+  local liftR = max(0, -cos(walkP)) * 4.8 * walkAmp
   local cp = collapseProg or 0
-  local hasDual = (e.hasDualScythes or isP3) and not e.isUnarmed
-  local rightHolding = not e.isUnarmed
+  local hipYBase = 20.0 + cp * 7.0
 
-  -- Braço direito ancorado exatamente no pivô dinâmico da foice principal
-  local rGrX, rGrY, rAng = scythe.getGripPosition(e, bob, hasDual, cp, false, fc)
-  local rElX = 20 + (rGrX - 20) * 0.68
-  local rElY = -14 + bob + cp * 11
-  drawArmToGrip(1, 20, -24 + bob + cp * 9, rElX, rElY, rGrX, rGrY, rAng, rightHolding, pal, gr, isVuln, isShadowPass)
+  for sIdx = 1, 2 do
+    local side = SIDES[sIdx]
+    local isLeft = (side < 0)
+    local sDir = isLeft and stride or -stride
+    local lift = isLeft and liftL or liftR
 
-  -- Braço esquerdo: empunha a 2ª foice na P3 ou canaliza chama espectral em P1/P2
-  if hasDual then
-    local lGrX, lGrY, lAng = scythe.getGripPosition(e, bob, true, cp, true, fc)
-    local lElX = -20 + (lGrX + 20) * 0.68
-    local lElY = -12 + bob + cp * 11
-    drawArmToGrip(-1, -20, -24 + bob + cp * 9, lElX, lElY, lGrX, lGrY, lAng, true, pal, gr, isVuln, isShadowPass)
-  else
-    local lGrX, lGrY = -16, 10 + bob + cp * 12
-    drawArmToGrip(-1, -20, -24 + bob + cp * 9, -27, -4 + bob + cp * 11, lGrX, lGrY, 0.35, false, pal, gr, isVuln, isShadowPass)
+    local hipX = side * 9.5
+    local hipY = hipYBase
+    local ankleX = side * 10.2 + sDir * 0.45
+    local ankleY = 66.0 - lift
+    local kneeX = side * (9.6 + cp * 3.0) + sDir * 0.28
+    local kneeY = 43.0 + cp * 2.5 - lift * 0.55
+
+    -- Fíbula sutil lateral atrás/ao lado da tíbia
+    if isShadowPass then
+      vg.setStrokeColor(pal.ink)
+      vg.setLineWidth(1.4)
+      vg.beginPath()
+      vg.moveTo(kneeX + side * 2.0, kneeY + 3.5)
+      vg.lineTo(ankleX + side * 1.8, ankleY - 1.5)
+      vg.stroke()
+    else
+      vg.push()
+      vg.setLineCap("round")
+      vg.setStrokeColor(pal.boneInk)
+      vg.setLineWidth(2.3)
+      vg.beginPath()
+      vg.moveTo(kneeX + side * 2.0, kneeY + 3.5)
+      vg.lineTo(ankleX + side * 1.8, ankleY - 1.5)
+      vg.stroke()
+      vg.setStrokeColor(pal.boneShade)
+      vg.setLineWidth(0.95)
+      vg.stroke()
+      vg.pop()
+    end
+
+    -- Fêmur robusto + Tíbia
+    mats.drawAnatomicalBone(hipX, hipY, kneeX, kneeY, 3.6, 3.0, 3.2, pal, isShadowPass, side)
+    mats.drawAnatomicalBone(kneeX, kneeY + 2.0, ankleX, ankleY, 2.9, 2.9, 2.5, pal, isShadowPass, side)
+
+    -- Patela oval sombreada
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      vg.fillEllipse(kneeX, kneeY + 0.5, 2.6, 3.0, 0, 10)
+    else
+      vg.setFillColor(pal.boneLit)
+      vg.fillEllipse(kneeX, kneeY + 0.5, 2.6, 3.0, 0, 10)
+      vg.setFillColor(pal.boneShade, 0.80)
+      vg.fillEllipse(kneeX + side * 0.55, kneeY + 1.0, 1.85, 2.1, 0, 8)
+      vg.setStrokeColor(pal.boneInk)
+      vg.setLineWidth(1.05)
+      vg.strokeEllipse(kneeX, kneeY + 0.5, 2.6, 3.0, 0, 10)
+    end
+
+    -- Pé esquelético de 5 dedos (toes em y = 74 quando lift == 0)
+    mats.drawBoneFoot(ankleX, ankleY, side, pal, isShadowPass)
   end
 end
 
 -- ============================================================================
--- 10. Capuz Ogival, Máscara Funerária em Marfim & Chifres Volumétricos
+-- 5. Coluna Lombar (4 Vértebras), Sacro & Pelve Anatômica c/ Forames Obturadores
 -- ============================================================================
-local function drawVolumetricHorn(side, pal, gr, fc, isVuln, isShadowPass)
-  vg.push()
-  vg.scale(side, 1)
+local function drawPelvisAndSpine(bob, collapseProg, pal, isShadowPass)
+  local uY = (bob or 0) + (collapseProg or 0) * 10.0
+  local pY = (collapseProg or 0) * 7.0
 
-  -- 3 quads convexos formando o tronco curvado do chifre
-  for i = 1, 3 do
-    local a = HORN_NODES[i]
-    local b = HORN_NODES[i + 1]
-    local dx, dy = b.x - a.x, b.y - a.y
-    local len = max(0.001, sqrt(dx * dx + dy * dy))
-    local nx, ny = -dy / len, dx / len
-    POLY_QUAD[1], POLY_QUAD[2] = a.x + nx * a.w, a.y + ny * a.w
-    POLY_QUAD[3], POLY_QUAD[4] = b.x + nx * b.w, b.y + ny * b.w
-    POLY_QUAD[5], POLY_QUAD[6] = b.x - nx * b.w, b.y - ny * b.w
-    POLY_QUAD[7], POLY_QUAD[8] = a.x - nx * a.w, a.y - ny * a.w
+  -- 4 vértebras lombares empilhadas com processos transversos
+  for i = 1, #LUMBAR_DEFS do
+    local lb = LUMBAR_DEFS[i]
+    local vy = lb.y + lerp(uY, pY, (i - 1) * 0.25)
+    local hh = lb.h * 0.5
+
+    -- Processos transversos laterais
+    POLY_QUAD[1], POLY_QUAD[2] = -(lb.hw + lb.procW), vy - hh * 0.56
+    POLY_QUAD[3], POLY_QUAD[4] =  (lb.hw + lb.procW), vy - hh * 0.56
+    POLY_QUAD[5], POLY_QUAD[6] =  (lb.hw + lb.procW), vy + hh * 0.56
+    POLY_QUAD[7], POLY_QUAD[8] = -(lb.hw + lb.procW), vy + hh * 0.56
     if isShadowPass then
       vg.setFillColor(pal.ink)
       tracePolyN(POLY_QUAD, 8); vg.fill()
     else
-      vg.setFillGradient(setLin(gr.hornGrad, a.x, a.y, b.x, b.y))
+      vg.setFillColor(pal.boneShade)
       tracePolyN(POLY_QUAD, 8); vg.fill()
-      vg.setFillGradient(nil)
+      vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.85); vg.stroke()
+    end
 
-      -- Face inferior sombreada para volume 3D
-      POLY_TRI[1], POLY_TRI[2] = a.x, a.y
-      POLY_TRI[3], POLY_TRI[4] = b.x - nx * b.w, b.y - ny * b.w
-      POLY_TRI[5], POLY_TRI[6] = a.x - nx * a.w, a.y - ny * a.w
-      vg.setFillColor(pal.ink, 0.38)
-      tracePolyN(POLY_TRI, 6); vg.fill()
+    -- Corpo vertebral convexo
+    POLY_QUAD[1], POLY_QUAD[2] = -lb.hw, vy - hh
+    POLY_QUAD[3], POLY_QUAD[4] =  lb.hw, vy - hh
+    POLY_QUAD[5], POLY_QUAD[6] =  lb.hw, vy + hh
+    POLY_QUAD[7], POLY_QUAD[8] = -lb.hw, vy + hh
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+    else
+      vg.setFillColor(pal.boneMid)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
 
-      tracePolyN(POLY_QUAD, 8)
-      vg.setStrokeColor(pal.ink); vg.setLineWidth(1.55); vg.stroke()
-      vg.setStrokeColor(pal.hornTip, 0.72); vg.setLineWidth(0.9)
+      -- Lado direito sombreado
+      POLY_CLOAK[1], POLY_CLOAK[2] = 0.2, vy - hh
+      POLY_CLOAK[3], POLY_CLOAK[4] = lb.hw, vy - hh
+      POLY_CLOAK[5], POLY_CLOAK[6] = lb.hw, vy + hh
+      POLY_CLOAK[7], POLY_CLOAK[8] = 0.2, vy + hh
+      vg.setFillColor(pal.boneShade)
+      tracePolyN(POLY_CLOAK, 8); vg.fill()
+
+      vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.95)
+      tracePolyN(POLY_QUAD, 8); vg.stroke()
+
+      -- Disco intervertebral escuro
+      vg.setStrokeColor(pal.robeInk); vg.setLineWidth(0.80)
       vg.beginPath()
-      vg.moveTo(POLY_QUAD[1], POLY_QUAD[2]); vg.lineTo(POLY_QUAD[3], POLY_QUAD[4])
+      vg.moveTo(-lb.hw * 0.85, vy + hh + 0.35)
+      vg.lineTo( lb.hw * 0.85, vy + hh + 0.35)
       vg.stroke()
     end
   end
 
-  -- Ponta cônica do chifre (triângulo convexo)
-  local last = HORN_NODES[4]
-  local tdx, tdy = HORN_TIP_X - last.x, HORN_TIP_Y - last.y
-  local tlen = max(0.001, sqrt(tdx * tdx + tdy * tdy))
-  local tnx, tny = -tdy / tlen, tdx / tlen
-  POLY_TRI[1], POLY_TRI[2] = last.x + tnx * last.w, last.y + tny * last.w
-  POLY_TRI[3], POLY_TRI[4] = HORN_TIP_X, HORN_TIP_Y
-  POLY_TRI[5], POLY_TRI[6] = last.x - tnx * last.w, last.y - tny * last.w
+  -- Sacro central triangular/pentagonal sombreado
+  POLY_PENT[1],  POLY_PENT[2]  = -4.2,  8.8 + pY
+  POLY_PENT[3],  POLY_PENT[4]  =  4.2,  8.8 + pY
+  POLY_PENT[5],  POLY_PENT[6]  =  3.2, 14.5 + pY
+  POLY_PENT[7],  POLY_PENT[8]  =  0.0, 19.2 + pY
+  POLY_PENT[9],  POLY_PENT[10] = -3.2, 14.5 + pY
   if isShadowPass then
     vg.setFillColor(pal.ink)
-    tracePolyN(POLY_TRI, 6); vg.fill()
-    vg.pop()
-    return
-  end
-
-  vg.setFillColor(pal.hornLit)
-  tracePolyN(POLY_TRI, 6); vg.fill()
-  vg.setStrokeColor(pal.ink); vg.setLineWidth(1.45); vg.stroke()
-  vg.setStrokeColor(pal.hornTip, 0.9); vg.setLineWidth(0.9)
-  vg.beginPath(); vg.moveTo(POLY_TRI[1], POLY_TRI[2]); vg.lineTo(HORN_TIP_X, HORN_TIP_Y); vg.stroke()
-
-  -- 2 anéis dourados gravados (base e curvatura média)
-  for ri = 1, 2 do
-    local nd = HORN_NODES[ri + 1]
-    local prev = HORN_NODES[ri]
-    local dx, dy = nd.x - prev.x, nd.y - prev.y
-    local len = max(0.001, sqrt(dx * dx + dy * dy))
-    local nx, ny = -dy / len, dx / len
-    local rw = nd.w + 0.9
-    vg.setStrokeColor(pal.goldShadow); vg.setLineWidth(3.0)
-    vg.beginPath(); vg.moveTo(nd.x + nx * rw, nd.y + ny * rw); vg.lineTo(nd.x - nx * rw, nd.y - ny * rw); vg.stroke()
-    vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.4)
+    tracePolyN(POLY_PENT, 10); vg.fill()
+  else
+    vg.setFillColor(pal.boneShade)
+    tracePolyN(POLY_PENT, 10); vg.fill()
+    vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.05); vg.stroke()
+    vg.setStrokeColor(pal.boneShadow); vg.setLineWidth(0.75)
+    vg.beginPath()
+    vg.moveTo(0, 9.6 + pY); vg.lineTo(0, 17.8 + pY)
     vg.stroke()
   end
 
-  -- 2 incisões rúnicas brilhantes
-  if not isVuln then
-    local rp = 0.55 + (sin(fc * 0.14 + side) + 1) * 0.22
-    vg.push()
-    vg.mulAlpha(rp)
-    drawDiamondAt(16.5, -20.0, 1.5, 2.4, pal.soulGlow, nil, 0)
-    drawDiamondAt(27.0, -23.6, 1.4, 2.2, pal.soulCore, nil, 0)
-    vg.pop()
+  -- Asas ilíacas esquerda e direita (2 polígonos estritamente convexos por lado)
+  for sIdx = 1, 2 do
+    local s = SIDES[sIdx]
+    local isRight = (s > 0)
+
+    -- Asa superior (crista ilíaca)
+    POLY_PELVIS[1],  POLY_PELVIS[2]  = s *  3.0,  9.2 + pY
+    POLY_PELVIS[3],  POLY_PELVIS[4]  = s *  8.2,  7.6 + pY
+    POLY_PELVIS[5],  POLY_PELVIS[6]  = s * 12.2, 10.6 + pY
+    POLY_PELVIS[7],  POLY_PELVIS[8]  = s * 11.2, 15.8 + pY
+    POLY_PELVIS[9],  POLY_PELVIS[10] = s *  3.6, 15.4 + pY
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      tracePolyN(POLY_PELVIS, 10); vg.fill()
+    else
+      vg.setFillColor(isRight and pal.boneMid or pal.boneLit)
+      tracePolyN(POLY_PELVIS, 10); vg.fill()
+    end
+
+    -- Corpo isquiático/púbico inferior
+    POLY_QUAD[1], POLY_QUAD[2] = s *  3.2, 15.0 + pY
+    POLY_QUAD[3], POLY_QUAD[4] = s * 11.0, 15.4 + pY
+    POLY_QUAD[5], POLY_QUAD[6] = s *  8.2, 21.8 + pY
+    POLY_QUAD[7], POLY_QUAD[8] = s *  1.0, 21.4 + pY
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+    else
+      vg.setFillColor(isRight and pal.boneShade or pal.boneMid)
+      tracePolyN(POLY_QUAD, 8); vg.fill()
+
+      -- Depressão da fossa ilíaca
+      vg.setFillColor(pal.boneShadow, 0.55)
+      vg.fillEllipse(s * 7.8, 12.2 + pY, 2.7, 2.2, s * -0.25, 10)
+
+      -- Contorno externo unificado da hemi-pelve (sem costura interna)
+      vg.push()
+      vg.setLineJoin("round")
+      vg.setStrokeColor(pal.boneInk)
+      vg.setLineWidth(1.25)
+      vg.beginPath()
+      vg.moveTo(s *  3.0,  9.2 + pY)
+      vg.lineTo(s *  8.2,  7.6 + pY)
+      vg.lineTo(s * 12.2, 10.6 + pY)
+      vg.lineTo(s * 11.2, 15.8 + pY)
+      vg.lineTo(s *  8.2, 21.8 + pY)
+      vg.lineTo(s *  1.0, 21.4 + pY)
+      vg.lineTo(s *  3.2, 15.0 + pY)
+      vg.closePath()
+      vg.stroke()
+      vg.pop()
+    end
   end
 
+  -- Sínfise púbica central
+  POLY_QUAD[1], POLY_QUAD[2] = -1.6, 18.2 + pY
+  POLY_QUAD[3], POLY_QUAD[4] =  1.6, 18.2 + pY
+  POLY_QUAD[5], POLY_QUAD[6] =  1.3, 21.6 + pY
+  POLY_QUAD[7], POLY_QUAD[8] = -1.3, 21.6 + pY
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+    return
+  end
+
+  vg.setFillColor(pal.boneMid)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.0); vg.stroke()
+  vg.setStrokeColor(pal.boneShadow); vg.setLineWidth(0.75)
+  vg.beginPath(); vg.moveTo(0, 18.4 + pY); vg.lineTo(0, 21.4 + pY); vg.stroke()
+
+  -- 2 forames obturadores (elipses escuras contornadas em pal.boneInk)
+  for sIdx = 1, 2 do
+    local s = SIDES[sIdx]
+    local fx = s * 5.2
+    local fy = 18.6 + pY
+    vg.setFillColor(pal.robeVoid)
+    vg.fillEllipse(fx, fy, 2.2, 1.65, s * 0.25, 10)
+    vg.setStrokeColor(pal.boneInk)
+    vg.setLineWidth(0.95)
+    vg.strokeEllipse(fx, fy, 2.2, 1.65, s * 0.25, 10)
+  end
+end
+
+-- ============================================================================
+-- 6. Caixa Torácica (5 Pares de Costelas em Fatias Convexas + Esterno)
+-- ============================================================================
+local function drawRibSideSlice(x0, y0, hh0, x1, y1, hh1, pal, shadeCol)
+  local dx, dy = x1 - x0, y1 - y0
+  local len = sqrt(dx * dx + dy * dy)
+  if len < 0.05 then return end
+  local nx, ny = -dy / len, dx / len
+  if ny > 0 then nx, ny = -nx, -ny end -- garante normal apontando para cima
+
+  -- Quad completo da fatia com leve overlap de 0.25u nas extremidades
+  local ox, oy = (dx / len) * 0.25, (dy / len) * 0.25
+  local ax0, ay0 = x0 - ox, y0 - oy
+  local ax1, ay1 = x1 + ox, y1 + oy
+
+  POLY_RIB[1], POLY_RIB[2] = ax0 + nx * hh0, ay0 + ny * hh0
+  POLY_RIB[3], POLY_RIB[4] = ax1 + nx * hh1, ay1 + ny * hh1
+  POLY_RIB[5], POLY_RIB[6] = ax1 - nx * hh1, ay1 - ny * hh1
+  POLY_RIB[7], POLY_RIB[8] = ax0 - nx * hh0, ay0 - ny * hh0
+  vg.setFillColor(shadeCol)
+  tracePolyN(POLY_RIB, 8)
+  vg.fill()
+
+  -- Faixa inferior sombreada (cel-shading em 2 planos)
+  POLY_RIB[1], POLY_RIB[2] = ax0, ay0
+  POLY_RIB[3], POLY_RIB[4] = ax1, ay1
+  POLY_RIB[5], POLY_RIB[6] = ax1 - nx * hh1, ay1 - ny * hh1
+  POLY_RIB[7], POLY_RIB[8] = ax0 - nx * hh0, ay0 - ny * hh0
+  vg.setFillColor(pal.boneShade)
+  tracePolyN(POLY_RIB, 8)
+  vg.fill()
+end
+
+local function drawRibcage(bob, collapseProg, pal, isShadowPass)
+  local uY = (bob or 0) + (collapseProg or 0) * 10.0
+
+  -- Cavidade torácica interna escura
+  POLY_HEX[1],  POLY_HEX[2]  =  -8.5, -23.5 + uY
+  POLY_HEX[3],  POLY_HEX[4]  =   8.5, -23.5 + uY
+  POLY_HEX[5],  POLY_HEX[6]  =  12.2, -13.0 + uY
+  POLY_HEX[7],  POLY_HEX[8]  =   9.0,  -2.0 + uY
+  POLY_HEX[9],  POLY_HEX[10] =  -9.0,  -2.0 + uY
+  POLY_HEX[11], POLY_HEX[12] = -12.2, -13.0 + uY
+  vg.setFillColor(isShadowPass and pal.ink or pal.robeInside)
+  tracePolyN(POLY_HEX, 12)
+  vg.fill()
+
+  -- 5 pares de costelas (3 quads convexos por lado + contorno externo unificado)
+  for ri = 1, #RIB_DEFS do
+    local rb = RIB_DEFS[ri]
+    local ry = rb.y + uY
+    local hw = rb.halfW
+    local md = rb.midDrop
+    local ed = rb.endDrop
+    local th = rb.thick * 0.5
+
+    for sIdx = 1, 2 do
+      local s = SIDES[sIdx]
+      local p0x, p0y = s * 2.0, ry + ed
+      local p1x, p1y = s * hw * 0.42, ry + ed * 0.92
+      local p2x, p2y = s * hw * 0.78, ry + md
+      local p3x, p3y = s * hw, ry
+      local hh0, hh1, hh2, hh3 = th * 0.85, th * 1.0, th * 1.0, th * 0.82
+
+      if isShadowPass then
+        vg.push()
+        vg.setLineCap("round"); vg.setLineJoin("round")
+        vg.setStrokeColor(pal.ink)
+        vg.setLineWidth(rb.thick)
+        vg.beginPath()
+        vg.moveTo(p0x, p0y); vg.lineTo(p1x, p1y); vg.lineTo(p2x, p2y); vg.lineTo(p3x, p3y)
+        vg.stroke()
+        vg.pop()
+      else
+        local baseCol = (s > 0) and pal.boneMid or pal.boneLit
+        drawRibSideSlice(p0x, p0y, hh0, p1x, p1y, hh1, pal, baseCol)
+        drawRibSideSlice(p1x, p1y, hh1, p2x, p2y, hh2, pal, baseCol)
+        drawRibSideSlice(p2x, p2y, hh2, p3x, p3y, hh3, pal, baseCol)
+
+        -- Contorno externo unificado sem emendas internas
+        vg.push()
+        vg.setLineJoin("round"); vg.setLineCap("round")
+        vg.setStrokeColor(pal.boneInk)
+        vg.setLineWidth(1.05)
+        vg.beginPath()
+        vg.moveTo(p0x, p0y - hh0)
+        vg.lineTo(p1x, p1y - hh1)
+        vg.lineTo(p2x, p2y - hh2)
+        vg.lineTo(p3x, p3y - hh3)
+        vg.lineTo(p3x, p3y + hh3)
+        vg.lineTo(p2x, p2y + hh2)
+        vg.lineTo(p1x, p1y + hh1)
+        vg.lineTo(p0x, p0y + hh0)
+        vg.closePath()
+        vg.stroke()
+        vg.pop()
+      end
+    end
+  end
+
+  -- Esterno central em 2 polígonos convexos: manúbrio + corpo
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    POLY_QUAD[1], POLY_QUAD[2] = -3.0, -23.0 + uY
+    POLY_QUAD[3], POLY_QUAD[4] =  3.0, -23.0 + uY
+    POLY_QUAD[5], POLY_QUAD[6] =  2.0, -17.0 + uY
+    POLY_QUAD[7], POLY_QUAD[8] = -2.0, -17.0 + uY
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+    POLY_PENT[1],  POLY_PENT[2]  = -2.0, -17.0 + uY
+    POLY_PENT[3],  POLY_PENT[4]  =  2.0, -17.0 + uY
+    POLY_PENT[5],  POLY_PENT[6]  =  1.6,  -7.2 + uY
+    POLY_PENT[7],  POLY_PENT[8]  =  0.0,  -5.0 + uY
+    POLY_PENT[9],  POLY_PENT[10] = -1.6,  -7.2 + uY
+    tracePolyN(POLY_PENT, 10); vg.fill()
+    return
+  end
+
+  -- Manúbrio em escudo
+  POLY_QUAD[1], POLY_QUAD[2] = -3.0, -23.0 + uY
+  POLY_QUAD[3], POLY_QUAD[4] =  3.0, -23.0 + uY
+  POLY_QUAD[5], POLY_QUAD[6] =  2.0, -17.0 + uY
+  POLY_QUAD[7], POLY_QUAD[8] = -2.0, -17.0 + uY
+  vg.setFillColor(pal.boneLit); tracePolyN(POLY_QUAD, 8); vg.fill()
+  POLY_CLOAK[1], POLY_CLOAK[2] = 0.2, -23.0 + uY
+  POLY_CLOAK[3], POLY_CLOAK[4] = 3.0, -23.0 + uY
+  POLY_CLOAK[5], POLY_CLOAK[6] = 2.0, -17.0 + uY
+  POLY_CLOAK[7], POLY_CLOAK[8] = 0.2, -17.0 + uY
+  vg.setFillColor(pal.boneShade); tracePolyN(POLY_CLOAK, 8); vg.fill()
+
+  -- Corpo do esterno
+  POLY_PENT[1],  POLY_PENT[2]  = -2.0, -17.3 + uY
+  POLY_PENT[3],  POLY_PENT[4]  =  2.0, -17.3 + uY
+  POLY_PENT[5],  POLY_PENT[6]  =  1.6,  -7.2 + uY
+  POLY_PENT[7],  POLY_PENT[8]  =  0.0,  -5.0 + uY
+  POLY_PENT[9],  POLY_PENT[10] = -1.6,  -7.2 + uY
+  vg.setFillColor(pal.boneLit); tracePolyN(POLY_PENT, 10); vg.fill()
+  POLY_CLOAK[1], POLY_CLOAK[2] = 0.2, -17.3 + uY
+  POLY_CLOAK[3], POLY_CLOAK[4] = 2.0, -17.3 + uY
+  POLY_CLOAK[5], POLY_CLOAK[6] = 1.6,  -7.2 + uY
+  POLY_CLOAK[7], POLY_CLOAK[8] = 0.2,  -5.6 + uY
+  vg.setFillColor(pal.boneShade); tracePolyN(POLY_CLOAK, 8); vg.fill()
+
+  -- Contorno unificado + ângulo esternal
+  vg.push()
+  vg.setLineJoin("round")
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.15)
+  vg.beginPath()
+  vg.moveTo(-3.0, -23.0 + uY); vg.lineTo(3.0, -23.0 + uY)
+  vg.lineTo(2.0, -17.0 + uY); vg.lineTo(1.6, -7.2 + uY)
+  vg.lineTo(0.0, -5.0 + uY); vg.lineTo(-1.6, -7.2 + uY)
+  vg.lineTo(-2.0, -17.0 + uY); vg.closePath()
+  vg.stroke()
+
+  vg.setLineWidth(0.75)
+  vg.beginPath()
+  vg.moveTo(-1.9, -17.1 + uY); vg.lineTo(1.9, -17.1 + uY)
+  vg.stroke()
   vg.pop()
 end
 
-local function drawHoodMaskAndHorns(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
-  local headY = -39 + bob + (collapseProg or 0) * 9
-  local jawDrop = e.jawDrop or 0
-  local headTilt = (e.headTilt or 0) + (e.tilt or 0) * 0.22
+-- ============================================================================
+-- 7. Xale Drapeado Rasgado nos Ombros (abertura frontal em V, zero ouro/aço)
+-- ============================================================================
+local function drawCloakShoulders(e, bob, _fc, collapseProg, pal, gr, isShadowPass)
+  local uY = (bob or 0) + (collapseProg or 0) * 10.0
+  local w = sin(((e and e.clothWavePhase) or 0) * TAU) * 1.1
+
+  -- Colarinho central alto cobrindo as clavículas
+  POLY_QUAD[1], POLY_QUAD[2] = -10.5, -29.0 + uY
+  POLY_QUAD[3], POLY_QUAD[4] =  10.5, -29.0 + uY
+  POLY_QUAD[5], POLY_QUAD[6] =  11.5, -22.0 + uY
+  POLY_QUAD[7], POLY_QUAD[8] = -11.5, -22.0 + uY
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+  else
+    vg.setFillColor(pal.robeDeep)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+  end
+
+  -- Aba esquerda principal (quad estritamente convexo)
+  POLY_CLOAK[1], POLY_CLOAK[2] = -11.0, -28.0 + uY
+  POLY_CLOAK[3], POLY_CLOAK[4] =  -4.0, -24.5 + uY
+  POLY_CLOAK[5], POLY_CLOAK[6] =  -9.8, -16.2 + uY
+  POLY_CLOAK[7], POLY_CLOAK[8] = -21.0, -17.8 + uY
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_CLOAK, 8); vg.fill()
+  else
+    vg.setFillGradient(setLin(gr.cloakShawl, -22.0, -28.0 + uY, -6.0, -16.0 + uY))
+    tracePolyN(POLY_CLOAK, 8); vg.fill()
+    vg.setFillGradient(nil)
+  end
+
+  -- Aba direita principal (quad estritamente convexo)
+  POLY_QUAD[1], POLY_QUAD[2] =  4.0, -24.5 + uY
+  POLY_QUAD[3], POLY_QUAD[4] = 11.0, -28.0 + uY
+  POLY_QUAD[5], POLY_QUAD[6] = 21.0, -17.8 + uY
+  POLY_QUAD[7], POLY_QUAD[8] =  9.8, -16.2 + uY
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+  else
+    vg.setFillColor(pal.robeMid)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+  end
+
+  -- 4 pontas assimétricas rasgadas sobre cada ombro
+  for i = 1, 4 do
+    local tL = SHAWL_TATTERS_L[i]
+    POLY_TRI[1], POLY_TRI[2] = tL.x0, tL.y0 + uY
+    POLY_TRI[3], POLY_TRI[4] = tL.x1, tL.y1 + uY
+    POLY_TRI[5], POLY_TRI[6] = tL.xt + w * tL.sw, tL.yt + uY
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+    else
+      vg.setFillColor((i <= 2) and pal.robeMid or pal.robeDeep)
+    end
+    tracePolyN(POLY_TRI, 6); vg.fill()
+
+    local tR = SHAWL_TATTERS_R[i]
+    POLY_TRI[1], POLY_TRI[2] = tR.x0, tR.y0 + uY
+    POLY_TRI[3], POLY_TRI[4] = tR.x1, tR.y1 + uY
+    POLY_TRI[5], POLY_TRI[6] = tR.xt + w * tR.sw, tR.yt + uY
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+    else
+      vg.setFillColor((i <= 2) and pal.robeDeep or pal.robeVoid)
+    end
+    tracePolyN(POLY_TRI, 6); vg.fill()
+  end
+
+  if isShadowPass then return end
+
+  -- Realce sutil à esquerda e 2 linhas de dobra por ombro
+  vg.push()
+  vg.setLineJoin("round"); vg.setLineCap("round")
+  vg.setStrokeColor(pal.robeRim); vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(-11.0, -28.0 + uY); vg.lineTo(-21.0, -17.8 + uY)
+  vg.stroke()
+
+  vg.setStrokeColor(pal.robeInk); vg.setLineWidth(1.1)
+  vg.beginPath()
+  vg.moveTo(-12.5, -24.5 + uY); vg.lineTo(-17.8, -17.2 + uY)
+  vg.moveTo( -8.6, -24.0 + uY); vg.lineTo(-12.6, -16.8 + uY)
+  vg.moveTo( 12.5, -24.5 + uY); vg.lineTo( 17.8, -17.2 + uY)
+  vg.moveTo(  8.6, -24.0 + uY); vg.lineTo( 12.6, -16.8 + uY)
+  vg.stroke()
+
+  -- Contorno externo contínuo em pal.robeInk
+  vg.setStrokeColor(pal.robeInk); vg.setLineWidth(1.65)
+  vg.beginPath()
+  vg.moveTo(-11.0, -28.0 + uY)
+  vg.lineTo(-21.0, -17.8 + uY)
+  for i = 1, 4 do
+    local tL = SHAWL_TATTERS_L[i]
+    vg.lineTo(tL.xt + w * tL.sw, tL.yt + uY)
+    vg.lineTo(tL.x1, tL.y1 + uY)
+  end
+  vg.lineTo(-4.0, -24.5 + uY)
+  vg.lineTo( 4.0, -24.5 + uY)
+  for i = 4, 1, -1 do
+    local tR = SHAWL_TATTERS_R[i]
+    vg.lineTo(tR.x1, tR.y1 + uY)
+    vg.lineTo(tR.xt + w * tR.sw, tR.yt + uY)
+  end
+  vg.lineTo(21.0, -17.8 + uY)
+  vg.lineTo(11.0, -28.0 + uY)
+  vg.stroke()
+  vg.pop()
+end
+
+-- ============================================================================
+-- 8. Braços Esqueléticos (Úmero + Rádio/Ulna Paralelos + Mão Aberta / Palma Traseira)
+-- ============================================================================
+local function drawForearmRadiusUlna(elX, elY, wrX, wrY, pal, isShadowPass, shadedSide)
+  local dx, dy = wrX - elX, wrY - elY
+  local len = sqrt(dx * dx + dy * dy)
+  if len < 0.2 then return end
+  local nx, ny = (-dy / len) * 0.85, (dx / len) * 0.85
+  mats.drawAnatomicalBone(elX - nx, elY - ny, wrX - nx, wrY - ny, 1.45, 1.35, 1.25, pal, isShadowPass, shadedSide)
+  mats.drawAnatomicalBone(elX + nx, elY + ny, wrX + nx, wrY + ny, 1.45, 1.35, 1.25, pal, isShadowPass, shadedSide)
+end
+
+local function drawRearGripPalm(gx, gy, gripRot, pal, isShadowPass)
+  vg.push()
+  vg.translate(gx, gy)
+  vg.rotate(gripRot)
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    vg.fillEllipse(0, 0, 4.4, 3.8, 0, 10)
+  else
+    vg.setFillColor(pal.boneShade)
+    vg.fillEllipse(0, 0, 4.4, 3.8, 0, 10)
+    vg.setStrokeColor(pal.boneInk)
+    vg.setLineWidth(0.95)
+    vg.strokeEllipse(0, 0, 4.4, 3.8, 0, 10)
+  end
+  vg.pop()
+end
+
+local function drawSkeletonArms(e, bob, fc, _isVuln, isP3, collapseProg, pal, isShadowPass)
+  local cp = collapseProg or 0
+  local uY = (bob or 0) + cp * 10.0
+  local hasDual = (e and (e.hasDualScythes or isP3)) and not (e and e.isUnarmed)
+  local isUnarmed = (e and e.isUnarmed) == true
+
+  -- Braço esquerdo (-X): aberto em garra na P1/P2 ou IK simples para 2ª foice na P3
+  if hasDual then
+    local lGrX, lGrY, lAng = scythe.getGripPosition(e, bob, true, cp, true, fc)
+    local lElX = -21.8 + (lGrX + 28.0) * 0.45
+    local lElY =  -0.5 + (lGrY + 14.0) * 0.35
+    mats.drawAnatomicalBone(-16.0, -18.5 + uY, lElX, lElY, 2.6, 2.3, 2.1, pal, isShadowPass, -1)
+    drawForearmRadiusUlna(lElX, lElY, lGrX, lGrY, pal, isShadowPass, -1)
+    drawRearGripPalm(lGrX, lGrY, lAng, pal, isShadowPass)
+  else
+    mats.drawAnatomicalBone(-16.0, -18.5 + uY, -23.2, 0.5 + uY, 2.6, 2.3, 2.1, pal, isShadowPass, -1)
+    drawForearmRadiusUlna(-23.2, 0.5 + uY, -25.2, 19.5 + uY, pal, isShadowPass, -1)
+    mats.drawBoneHandOpen(-25.2, 20.2 + uY, -1, 1.0, pal, isShadowPass)
+  end
+
+  -- Braço direito (+X): ancorado no pivô dinâmico da foice principal (ou mão aberta se desarmado)
+  if isUnarmed then
+    mats.drawAnatomicalBone(16.0, -18.5 + uY, 21.8, -0.5 + uY, 2.6, 2.3, 2.1, pal, isShadowPass, 1)
+    drawForearmRadiusUlna(21.8, -0.5 + uY, 28.0, -14.0 + uY, pal, isShadowPass, 1)
+    mats.drawBoneHandOpen(28.0, -14.0 + uY, 1, 0.95, pal, isShadowPass)
+  else
+    local rGrX, rGrY, rAng = scythe.getGripPosition(e, bob, hasDual, cp, false, fc)
+    local rElX = 21.8 + (rGrX - 28.0) * 0.45
+    local rElY = -0.5 + (rGrY + 14.0) * 0.35
+    mats.drawAnatomicalBone(16.0, -18.5 + uY, rElX, rElY, 2.6, 2.3, 2.1, pal, isShadowPass, 1)
+    drawForearmRadiusUlna(rElX, rElY, rGrX, rGrY, pal, isShadowPass, 1)
+    drawRearGripPalm(rGrX, rGrY, rAng, pal, isShadowPass)
+  end
+end
+
+-- ============================================================================
+-- 9. Capuz Fundo Pontudo-Suave & Crânio Anatômico (órbita negra vazia na P1/Vuln)
+-- ============================================================================
+local function drawHoodAndSkull(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
+  local headY = SKULL_LOCAL_Y + (bob or 0) + (collapseProg or 0) * 10.0
+  local jawDrop = clamp01((e and e.jawDrop) or 0)
+  local headTilt = ((e and e.headTilt) or 0) + ((e and e.tilt) or 0) * 0.16
 
   vg.push()
   vg.translate(0, headY)
   vg.rotate(headTilt)
 
-  -- 1. Coroa Quebrada (somente Fase 3, atrás do ápice do capuz)
-  if isP3 and not isVuln and not isShadowPass then
-    for i = 0, 4 do
-      local a = PI + 0.42 + i * (PI - 0.84) / 4
-      local bx = cos(a) * 20
-      local by = -6 + sin(a) * 22
-      local h = (i == 2) and 13 or ((i % 2 == 1) and 10 or 8)
-      POLY_TRI[1], POLY_TRI[2] = bx - 3.2, by + 2
-      POLY_TRI[3], POLY_TRI[4] = bx, by - h
-      POLY_TRI[5], POLY_TRI[6] = bx + 3.2, by + 2
-      vg.setFillColor(pal.steelMid)
-      tracePolyN(POLY_TRI, 6); vg.fill()
-      vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.0); vg.stroke()
-    end
-  end
-
-  -- 2. Chifres Volumétricos Esculpidos
-  drawVolumetricHorn(-1, pal, gr, fc, isVuln, isShadowPass)
-  drawVolumetricHorn( 1, pal, gr, fc, isVuln, isShadowPass)
-
-  -- 3. Capuz Ogival em 3 Planos (metade esquerda iluminada + direita sombreada)
-  POLY_HOOD[1],  POLY_HOOD[2]  =   0, -30
-  POLY_HOOD[3],  POLY_HOOD[4]  = -16, -21
-  POLY_HOOD[5],  POLY_HOOD[6]  = -22,  -4
-  POLY_HOOD[7],  POLY_HOOD[8]  = -18,  13
-  POLY_HOOD[9],  POLY_HOOD[10] =   0,  18
+  -- Capuz esquerdo (pentágono estritamente convexo)
+  POLY_HOOD[1],  POLY_HOOD[2]  =   0.0, -17.0
+  POLY_HOOD[3],  POLY_HOOD[4]  =  -9.8, -11.5
+  POLY_HOOD[5],  POLY_HOOD[6]  = -16.8,   3.0
+  POLY_HOOD[7],  POLY_HOOD[8]  = -15.2,  13.5
+  POLY_HOOD[9],  POLY_HOOD[10] =   0.0,  14.0
   if isShadowPass then
     vg.setFillColor(pal.ink)
     tracePolyN(POLY_HOOD, 10); vg.fill()
-    POLY_HOOD[3], POLY_HOOD[4] = 16, -21
-    POLY_HOOD[5], POLY_HOOD[6] = 22,  -4
-    POLY_HOOD[7], POLY_HOOD[8] = 18,  13
+    POLY_HOOD[3], POLY_HOOD[4] =  9.8, -11.5
+    POLY_HOOD[5], POLY_HOOD[6] = 16.8,   3.0
+    POLY_HOOD[7], POLY_HOOD[8] = 15.2,  13.5
     tracePolyN(POLY_HOOD, 10); vg.fill()
     vg.pop()
     return
   end
 
-  drawClothPanel(POLY_HOOD, 10, gr.robeLit, -22, -30, 0, 18, pal, 1.9, 1, 3, pal.robeRim)
-  POLY_HOOD[3], POLY_HOOD[4] = 16, -21
-  POLY_HOOD[5], POLY_HOOD[6] = 22,  -4
-  POLY_HOOD[7], POLY_HOOD[8] = 18,  13
-  drawClothPanel(POLY_HOOD, 10, gr.robeShade, 0, -30, 22, 18, pal, 1.9, nil, nil, nil)
-
-  -- Filete dourado da borda frontal do capuz
-  vg.setStrokeColor(pal.goldLit)
-  vg.setLineWidth(1.3)
-  vg.beginPath()
-  vg.moveTo(-18, 12); vg.lineTo(-19, -4); vg.lineTo(-13, -18); vg.lineTo(0, -25)
-  vg.stroke()
-  vg.setStrokeColor(pal.goldMid)
-  vg.setLineWidth(1.2)
-  vg.beginPath()
-  vg.moveTo(0, -25); vg.lineTo(13, -18); vg.lineTo(19, -4); vg.lineTo(18, 12)
-  vg.stroke()
-
-  -- Cavidade interna escura (hexágono ogival convexo)
-  POLY_HEX[1],  POLY_HEX[2]  =   0, -22
-  POLY_HEX[3],  POLY_HEX[4]  =  13, -14
-  POLY_HEX[5],  POLY_HEX[6]  =  15,   2
-  POLY_HEX[7],  POLY_HEX[8]  =  10,  14
-  POLY_HEX[9],  POLY_HEX[10] = -10,  14
-  POLY_HEX[11], POLY_HEX[12] = -15,   2
-  vg.setFillColor(pal.robeInk)
-  vg.beginPath()
-  vg.moveTo(0, -22); vg.lineTo(13, -14); vg.lineTo(15, 2); vg.lineTo(10, 14)
-  vg.lineTo(-10, 14); vg.lineTo(-15, 2); vg.lineTo(-13, -14); vg.closePath()
-  vg.fill()
-
-  -- 4. Máscara Funerária Alongada em Marfim Esculpido (base hexagonal convexa + face sombreada)
-  POLY_MASK[1],  POLY_MASK[2]  =   0.0, -17.0
-  POLY_MASK[3],  POLY_MASK[4]  =  11.2,  -7.5
-  POLY_MASK[5],  POLY_MASK[6]  =   9.8,   1.8
-  POLY_MASK[7],  POLY_MASK[8]  =   5.6,   9.6
-  POLY_MASK[9],  POLY_MASK[10] =  -5.6,   9.6
-  POLY_MASK[11], POLY_MASK[12] =  -9.8,   1.8
-  -- Fechar usando pentágono esquerdo e pentágono direito estritamente convexos
-  POLY_PENT[1],  POLY_PENT[2]  =   0.0, -17.0
-  POLY_PENT[3],  POLY_PENT[4]  = -11.2,  -7.5
-  POLY_PENT[5],  POLY_PENT[6]  =  -9.8,   1.8
-  POLY_PENT[7],  POLY_PENT[8]  =  -5.6,   9.6
-  POLY_PENT[9],  POLY_PENT[10] =   0.0,  10.8
-  vg.setFillGradient(setLin(gr.boneLit, -11, -17, 0, 10))
-  tracePolyN(POLY_PENT, 10); vg.fill()
+  vg.setFillGradient(setLin(gr.cloakShawl, -16.8, -17.0, 0.0, 14.0))
+  tracePolyN(POLY_HOOD, 10); vg.fill()
   vg.setFillGradient(nil)
 
-  POLY_PENT[3],  POLY_PENT[4]  =  11.2,  -7.5
-  POLY_PENT[5],  POLY_PENT[6]  =   9.8,   1.8
-  POLY_PENT[7],  POLY_PENT[8]  =   5.6,   9.6
-  POLY_PENT[9],  POLY_PENT[10] =   0.0,  10.8
-  vg.setFillGradient(setLin(gr.boneShade, 0, -17, 11, 10))
-  tracePolyN(POLY_PENT, 10); vg.fill()
-  vg.setFillGradient(nil)
+  -- Capuz direito sombreado (pentágono estritamente convexo)
+  POLY_HOOD[3], POLY_HOOD[4] =  9.8, -11.5
+  POLY_HOOD[5], POLY_HOOD[6] = 16.8,   3.0
+  POLY_HOOD[7], POLY_HOOD[8] = 15.2,  13.5
+  vg.setFillColor(pal.robeDeep)
+  tracePolyN(POLY_HOOD, 10); vg.fill()
 
-  -- Contorno externo em tinta da máscara + brilho esquerdo
-  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.55)
-  vg.beginPath()
-  vg.moveTo(0, -17.0); vg.lineTo(11.2, -7.5); vg.lineTo(9.8, 1.8); vg.lineTo(5.6, 9.6)
-  vg.lineTo(0, 10.8); vg.lineTo(-5.6, 9.6); vg.lineTo(-9.8, 1.8); vg.lineTo(-11.2, -7.5)
-  vg.closePath(); vg.stroke()
-
-  vg.setStrokeColor(pal.boneHi); vg.setLineWidth(1.0)
-  vg.beginPath()
-  vg.moveTo(0, -16.2); vg.lineTo(-10.4, -7.0); vg.lineTo(-9.1, 1.4)
-  vg.stroke()
-
-  -- Arcada supraorbital severa (expressão implacável em V)
-  POLY_TRI[1], POLY_TRI[2] = -10.5, -6.2
-  POLY_TRI[3], POLY_TRI[4] =  -1.0, -3.4
-  POLY_TRI[5], POLY_TRI[6] =  -3.6, -8.2
-  vg.setFillColor(pal.boneMid)
-  tracePolyN(POLY_TRI, 6); vg.fill()
-  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.9); vg.stroke()
-
-  POLY_TRI[1], POLY_TRI[2] =  10.5, -6.2
-  POLY_TRI[3], POLY_TRI[4] =   1.0, -3.4
-  POLY_TRI[5], POLY_TRI[6] =   3.6, -8.2
-  vg.setFillColor(pal.boneShadow)
-  tracePolyN(POLY_TRI, 6); vg.fill()
-  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.9); vg.stroke()
-
-  -- Sigilo frontal dourado (+ rachadura em P3)
-  drawDiamondAt(0, -11.5, 2.0, 3.2, pal.goldLit, pal.ink, 0.7)
-  if isP3 and not isVuln then
-    vg.setStrokeColor(pal.soulCore); vg.setLineWidth(1.0)
-    vg.beginPath(); vg.moveTo(0, -15.5); vg.lineTo(1.2, -9.5); vg.lineTo(-0.8, -4.5); vg.stroke()
-  end
-
-  -- Fenda nasal lanceolada estreita
-  vg.setFillColor(pal.robeInk)
-  vg.beginPath(); vg.moveTo(0, 1.8); vg.lineTo(-1.7, 6.4); vg.lineTo(1.7, 6.4); vg.closePath(); vg.fill()
-
-  -- Grade dentária gravada (sóbria, sem quadradinhos cartoon)
-  vg.setFillColor(pal.boneShadow, 0.65)
-  vg.fillRect(-4.2, 8.2, 8.4, 2.2)
-  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.85)
-  vg.beginPath()
-  for tx = -3.0, 3.0, 1.5 do
-    vg.moveTo(tx, 7.6); vg.lineTo(tx, 10.6)
-  end
-  vg.stroke()
-
-  -- Maxilar inferior articulado + chama oral
+  -- 2 dobras sutis + realce de borda esquerda + contorno externo contínuo
   vg.push()
-  vg.translate(0, 11.2 + jawDrop * 7.2)
-  vg.rotate(jawDrop * 0.10)
-  if jawDrop > 0.06 and not isVuln then
-    local fR = 4.5 + jawDrop * 4.0
-    vg.setFillGradient(setRad(gr.mouthFlame, 0, -2, 1, 0, -2, fR))
-    vg.fillEllipse(0, -2, 4.6, max(1.0, jawDrop * 4.4), 0, 12)
-    vg.setFillGradient(nil)
-    if floor(fc) % 2 == 0 then
-      drawDiamondAt(sin(fc * 3.1) * 2.2, -3.5 - ((fc * 0.7) % 7), 1.0, 1.9, pal.soulCore, nil, 0)
-    end
-  end
-  POLY_QUAD[1], POLY_QUAD[2] = -4.2, 0.0
-  POLY_QUAD[3], POLY_QUAD[4] =  4.2, 0.0
-  POLY_QUAD[5], POLY_QUAD[6] =  2.4, 5.4
-  POLY_QUAD[7], POLY_QUAD[8] = -2.4, 5.4
-  POLY_TRI[1],  POLY_TRI[2]  =  0.0, 0.0
-  POLY_TRI[3],  POLY_TRI[4]  =  4.2, 0.0
-  POLY_TRI[5],  POLY_TRI[6]  =  2.4, 5.4
-  drawFacetedBone(POLY_QUAD, 8, POLY_TRI, 6, pal, 1.15, 1, 7)
+  vg.setLineJoin("round"); vg.setLineCap("round")
+  vg.setStrokeColor(pal.robeRim); vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(0.0, -16.6); vg.lineTo(-9.5, -11.2); vg.lineTo(-16.2, 2.8)
+  vg.stroke()
+
+  vg.setStrokeColor(pal.robeInk); vg.setLineWidth(1.1)
+  vg.beginPath()
+  vg.moveTo(-7.2, -12.6); vg.lineTo(-12.6, 5.2)
+  vg.moveTo( 7.6, -12.2); vg.lineTo( 12.8, 5.8)
+  vg.stroke()
+
+  vg.setStrokeColor(pal.robeInk); vg.setLineWidth(1.9)
+  vg.beginPath()
+  vg.moveTo(0.0, -17.0); vg.lineTo(-9.8, -11.5); vg.lineTo(-16.8, 3.0); vg.lineTo(-15.2, 13.5)
+  vg.lineTo(0.0, 14.0); vg.lineTo(15.2, 13.5); vg.lineTo(16.8, 3.0); vg.lineTo(9.8, -11.5)
+  vg.closePath()
+  vg.stroke()
   vg.pop()
 
-  -- 5. Olhos Penetrantes em Órbitas Angulares / Anéis de Eclipse na P3
-  local eyeR = 3.2 + (e.eyePulse or 0.5) * 1.4
+  -- Cavidade ogival interna funda (polígono convexo simétrico em pal.robeInk)
+  vg.setFillColor(pal.robeInk)
+  vg.beginPath()
+  vg.moveTo( 0.0, -11.8)
+  vg.lineTo( 6.8,  -7.8)
+  vg.lineTo( 9.8,  -1.2)
+  vg.lineTo( 8.8,   8.2)
+  vg.lineTo( 4.6,  11.4)
+  vg.lineTo(-4.6,  11.4)
+  vg.lineTo(-8.8,   8.2)
+  vg.lineTo(-9.8,  -1.2)
+  vg.lineTo(-6.8,  -7.8)
+  vg.closePath()
+  vg.fill()
+
+  -- Crânio anatômico (~12u × 16u) com sombra funda do capuz sobre a testa
+  vg.setFillGradient(setLin(gr.skullShade, 0, -8.5, 0, 7.6))
+  vg.fillEllipse(0, -2.5, 6.2, 5.6, 0, 16)
+
+  POLY_HEX[1],  POLY_HEX[2]  = -5.8, -1.5
+  POLY_HEX[3],  POLY_HEX[4]  =  5.8, -1.5
+  POLY_HEX[5],  POLY_HEX[6]  =  5.0,  2.8
+  POLY_HEX[7],  POLY_HEX[8]  =  3.4,  5.2
+  POLY_HEX[9],  POLY_HEX[10] = -3.4,  5.2
+  POLY_HEX[11], POLY_HEX[12] = -5.0,  2.8
+  tracePolyN(POLY_HEX, 12); vg.fill()
+  vg.setFillGradient(nil)
+
+  -- Sombra sutil sob os ossos zigomáticos
+  vg.setFillColor(pal.boneShadow, 0.55)
+  vg.fillEllipse(-3.6, 2.5, 1.5, 1.1, 0.35, 8)
+  vg.fillEllipse( 3.6, 2.5, 1.5, 1.1, -0.35, 8)
+
+  -- Contorno externo superior do crânio
+  vg.push()
+  vg.setLineJoin("round"); vg.setLineCap("round")
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.15)
+  vg.beginPath()
+  vg.arc(0, -2.5, 5.9, PI * 1.05, PI * 1.95, false, 14)
+  vg.lineTo(5.8, -1.5); vg.lineTo(5.0, 2.8); vg.lineTo(3.4, 5.2)
+  vg.lineTo(-3.4, 5.2); vg.lineTo(-5.0, 2.8); vg.lineTo(-5.8, -1.5)
+  vg.closePath()
+  vg.stroke()
+
+  -- Fenda oral escura quando a mandíbula desce
+  local jOff = jawDrop * 4.2
+  if jawDrop > 0.04 then
+    vg.setFillColor(pal.eyeVoid)
+    vg.fillEllipse(0, 5.2 + jawDrop * 1.8, 3.0, max(0.8, jawDrop * 2.2), 0, 10)
+  end
+
+  -- Mandíbula inferior articulada (fechada em jawDrop == 0)
+  POLY_PENT[1],  POLY_PENT[2]  = -3.5, 5.3 + jOff
+  POLY_PENT[3],  POLY_PENT[4]  =  3.5, 5.3 + jOff
+  POLY_PENT[5],  POLY_PENT[6]  =  2.7, 7.8 + jOff
+  POLY_PENT[7],  POLY_PENT[8]  =  0.0, 8.4 + jOff
+  POLY_PENT[9],  POLY_PENT[10] = -2.7, 7.8 + jOff
+  vg.setFillColor(pal.boneMid)
+  tracePolyN(POLY_PENT, 10); vg.fill()
+  vg.setFillColor(pal.boneShade, 0.72)
+  POLY_TRI[1], POLY_TRI[2] = 0.0, 5.3 + jOff
+  POLY_TRI[3], POLY_TRI[4] = 3.5, 5.3 + jOff
+  POLY_TRI[5], POLY_TRI[6] = 2.7, 7.8 + jOff
+  tracePolyN(POLY_TRI, 6); vg.fill()
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.10)
+  tracePolyN(POLY_PENT, 10); vg.stroke()
+
+  -- Arcada dentária (6 dentes estreitos separados por sulcos escuros)
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.68)
+  vg.beginPath()
+  vg.moveTo(-2.9, 5.25 + jOff * 0.15)
+  vg.lineTo( 2.9, 5.25 + jOff * 0.15)
+  for ti = 1, 6 do
+    local tx = TOOTH_X[ti]
+    vg.moveTo(tx, 3.8)
+    vg.lineTo(tx, 5.3)
+    vg.moveTo(tx, 5.3 + jOff)
+    vg.lineTo(tx, 6.45 + jOff)
+  end
+  vg.stroke()
+  vg.pop()
+
+  -- Fenda nasal triangular invertida estreita
+  vg.setFillColor(pal.eyeVoid)
+  POLY_TRI[1], POLY_TRI[2] =  0.00, 0.8
+  POLY_TRI[3], POLY_TRI[4] = -1.15, 3.2
+  POLY_TRI[5], POLY_TRI[6] =  1.15, 3.2
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  -- Órbitas oculares grandes e levemente inclinadas (100% negras e vazias em P1 e Vuln)
   for sIdx = 1, 2 do
     local side = SIDES[sIdx]
-    local ex = side * 5.2
-    local ey = -1.6
-    -- Órbita angular inclinada em amêndoa/losango
-    vg.setFillColor(pal.robeInk)
-    vg.beginPath()
-    vg.moveTo(ex - side * 4.6, ey - 1.4)
-    vg.lineTo(ex + side * 3.4, ey - 2.4)
-    vg.lineTo(ex + side * 4.0, ey + 1.2)
-    vg.lineTo(ex - side * 2.8, ey + 2.2)
-    vg.closePath()
-    vg.fill()
-
-    if isP3 and not isVuln then
-      vg.setStrokeColor(pal.eyeCore); vg.setLineWidth(1.5)
-      vg.strokeCircle(ex, ey, eyeR * 1.05, 14)
-      vg.setStrokeColor(pal.eyeGlow); vg.setLineWidth(2.1)
-      vg.beginPath(); vg.arc(ex, ey, eyeR * 1.26, fc * 0.11, fc * 0.11 + PI * 1.35, false, 14); vg.stroke()
-      vg.setFillColor("#000000")
-      vg.fillCircle(ex, ey, eyeR * 0.62, 10)
-    else
-      if not isVuln then
-        vg.setFillGradient(setRad(gr.eyeGlow, ex, ey, 0.5, ex, ey, eyeR * 1.35))
-        vg.fillCircle(ex, ey, eyeR * 1.35, 12)
-        vg.setFillGradient(nil)
-      end
-      drawDiamondAt(ex, ey, 2.0, 2.4, pal.eyeCore, nil, 0)
-    end
+    local ex = side * 2.95
+    local ey = -0.35
+    vg.setFillColor(pal.eyeVoid)
+    vg.fillEllipse(ex, ey, 2.35, 2.05, side * 0.16, 12)
+    drawSkullEyesAndBlood(ex, ey, side, fc, isVuln, isEnraged, isP3, pal, gr)
   end
 
   vg.pop()
 end
 
 -- ============================================================================
--- 11. Núcleo Anatômico Unificado & Export BODY_PARTS (para Fases 4 e 5)
+-- 10. Núcleo Anatômico Unificado & Export BODY_PARTS (trás -> frente)
 -- ============================================================================
-local function drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass, customWingSpan)
+local function drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass, _customWingSpan)
   if not isShadowPass then
     drawReaperShadow(e, bob, isVuln, collapseProg, pal)
   end
-  drawSpectralWings(e, bob, isVuln, isEnraged, isP3, e.wingFlap or 0, customWingSpan, pal, gr, isShadowPass)
-  drawEclipseHalo(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
-  drawDorsalSpineAndBackRibs(bob, isVuln, collapseProg, pal, isShadowPass)
-  drawReaperRobe(e, bob, fc, isVuln, isEnraged, isP3, e.tilt or 0, collapseProg, pal, gr, isShadowPass)
-  drawSoulNexusAndRibcage(bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
-  drawShoulderReliquaries(bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
-  if not e.isUnarmed then
-    drawReaperArmsAndGauntlets(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
-  end
-  drawHoodMaskAndHorns(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
+  drawCloakBack(e, bob, fc, collapseProg, pal, gr, isShadowPass)
+  drawSkeletonLegs(e, bob, fc, collapseProg, pal, isShadowPass)
+  drawPelvisAndSpine(bob, collapseProg, pal, isShadowPass)
+  drawRibcage(bob, collapseProg, pal, isShadowPass)
+  drawCloakShoulders(e, bob, fc, collapseProg, pal, gr, isShadowPass)
+  drawSkeletonArms(e, bob, fc, isVuln, isP3, collapseProg, pal, isShadowPass)
+  drawHoodAndSkull(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
 end
 
 M.BODY_PARTS = {
-  shadow    = drawReaperShadow,
-  wings     = drawSpectralWings,
-  halo      = drawEclipseHalo,
-  dorsal    = drawDorsalSpineAndBackRibs,
-  robe      = drawReaperRobe,
-  nexusRibs = drawSoulNexusAndRibcage,
-  shoulders = drawShoulderReliquaries,
-  arms      = drawReaperArmsAndGauntlets,
-  head      = drawHoodMaskAndHorns,
-  drawBodyCore = drawBodyCore,
+  shadow         = drawReaperShadow,
+  cloakBack      = drawCloakBack,
+  legs           = drawSkeletonLegs,
+  pelvisSpine    = drawPelvisAndSpine,
+  ribcage        = drawRibcage,
+  cloakShoulders = drawCloakShoulders,
+  arms           = drawSkeletonArms,
+  head           = drawHoodAndSkull,
+  drawBodyCore   = drawBodyCore,
+  darkMist       = drawDarkMistLayer,
+  abyssFilaments = drawPhase3AbyssalFilaments,
+  -- Stubs no-op preservando compatibilidade com referências legadas
+  wings          = noopPart,
+  halo           = noopPart,
+  dorsal         = noopPart,
+  robe           = noopPart,
+  nexusRibs      = noopPart,
+  shoulders      = noopPart,
 }
 
 -- ============================================================================
--- 12. Lanternas Reliquárias 2.5D com Z-Sort (BACK/FRONT) & Clones Zero-GC
+-- 11. Lanternas Reliquárias 2.5D com Z-Sort (BACK/FRONT) & Clones Zero-GC
 -- ============================================================================
 local function lanternLocalPos(l, bob)
   local dist = l.dist or LANTERN_ORBIT_DIST
@@ -1268,7 +1268,8 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
   local n = #list
   local isBackLayer = (layer == "BACK")
 
-  -- 1. Feixes da Rede Espiritual (filtrados pelo lado orbital BACK/FRONT)
+  -- 1. Fio espectral ultrafino discreto entre as lanternas (sem laser neon)
+  local darkPhase = isEnraged or isP3
   if n > 1 then
     for i = 1, n do
       local la = list[i]
@@ -1278,24 +1279,32 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
         local lxB, lyB, saB = lanternLocalPos(lb, bob)
         local beamIsBack = (saA + saB) < 0
         if beamIsBack == isBackLayer then
-          local bp = (sin(fc * 0.2 + (i - 1)) + 1) * 0.5
-          local beamAlpha = isVuln and 0.45 or (0.72 + bp * 0.25)
+          local bp = (sin(fc * 0.16 + (i - 1)) + 1) * 0.5
+          local outerA = isVuln and 0.16 or (darkPhase and (0.24 + bp * 0.06) or (0.26 + bp * 0.06))
+          local coreA  = isVuln and 0.24 or (darkPhase and (0.36 + bp * 0.08) or (0.40 + bp * 0.08))
           vg.beginPath()
           vg.moveTo(lxA, lyA)
           vg.lineTo(lxB, lyB)
-          drawSpectralEnergyStroke(pal, 2.2 + bp * 1.1, 0.42, beamAlpha)
+          vg.setStrokeColor(pal.soulBright, outerA)
+          vg.setLineWidth(1.5)
+          vg.stroke()
+          vg.setStrokeColor(pal.soulGlow, coreA)
+          vg.setLineWidth(0.65)
+          vg.stroke()
 
           if not isVuln then
-            local st = (fc * 0.035 + (i - 1) * 0.28) % 1
-            drawDiamondAt(lxA + (lxB - lxA) * st, lyA + (lyB - lyA) * st, 2.2, 3.2, pal.soulCore, nil, 0)
+            local st = (fc * 0.032 + (i - 1) * 0.28) % 1
+            vg.push()
+            vg.mulAlpha(darkPhase and 0.55 or 0.72)
+            drawDiamondAt(lxA + (lxB - lxA) * st, lyA + (lyB - lyA) * st, 1.3, 1.9, pal.soulCore, nil, 0)
+            vg.pop()
           end
         end
       end
     end
   end
 
-  -- 2. Lanternas Reliquárias 2.5D individuais com corrente gótica & arco segmentado
-  local dorsalY = (-16 + bob) * BODY_SCALE
+  -- 2. Lanternas Reliquárias 2.5D livres em órbita aberta (sem correntes cruzando o esqueleto)
   for i = 1, n do
     local l = list[i]
     if l and l.active then
@@ -1306,10 +1315,6 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
         local sc = isBackLayer and 0.88 or 1.04
         local alpha = isBackLayer and 0.90 or 1.00
 
-        -- Corrente física gótica ancorada à ombreira lateral (zero cruzamento sobre o rosto/peito)
-        local anchorX = ((lx >= 0) and 22 or -22) * BODY_SCALE
-        drawLinkChain(anchorX, dorsalY, lx, ly - lr * 1.24 * sc, 5, 5, pal)
-
         vg.push()
         vg.translate(lx, ly)
         vg.scale(sc, sc)
@@ -1318,18 +1323,18 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
         if (l.hitFlash or 0) > 0 then
           drawDiamondAt(0, 0, lr * 1.05, lr * 1.28, "#ffffff", pal.soulCore, 1.4)
         else
-          -- Halo radial suave atrás da gaiola
           if not isVuln then
+            vg.push()
+            vg.mulAlpha(darkPhase and 0.50 or 0.80)
             vg.setFillGradient(setRad(gr.lanternAura, 0, 0, 2, 0, 0, lr * 1.55))
             vg.fillCircle(0, 0, lr * 1.55, 16)
             vg.setFillGradient(nil)
+            vg.pop()
           end
 
-          -- Argola de suspensão superior
           vg.setStrokeColor(pal.goldShadow); vg.setLineWidth(2.4); vg.strokeCircle(0, -lr * 1.38, 2.6, 10)
           vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.1); vg.strokeCircle(0, -lr * 1.38, 2.6, 10)
 
-          -- Câmara de vidro escura chanfrada (quad estritamente convexo)
           POLY_LANTERN[1], POLY_LANTERN[2] = -lr * 0.66, -lr * 0.72
           POLY_LANTERN[3], POLY_LANTERN[4] =  lr * 0.66, -lr * 0.72
           POLY_LANTERN[5], POLY_LANTERN[6] =  lr * 0.78,  lr * 0.56
@@ -1338,7 +1343,6 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
           tracePolyN(POLY_LANTERN, 8); vg.fill()
           vg.setStrokeColor(pal.steelInk); vg.setLineWidth(1.6); vg.stroke()
 
-          -- Chama de alma facetada interna
           local wR = lr * 0.56
           vg.setFillGradient(setRad(gr.lanternCore, 0, -lr * 0.04, 1, 0, -lr * 0.04, wR))
           vg.fillCircle(0, -lr * 0.04, wR, 14)
@@ -1358,7 +1362,6 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
             drawDiamondAt(cos(wAng) * wR * 0.52, sin(wAng) * wR * 0.52, 1.5, 2.0, pal.soulCore, nil, 0)
           end
 
-          -- Grades verticais de ferro forjado / ouro
           vg.setStrokeColor(pal.steelMid); vg.setLineWidth(1.5)
           vg.beginPath()
           vg.moveTo(-lr * 0.34, -lr * 0.72); vg.lineTo(-lr * 0.38, lr * 0.56)
@@ -1366,20 +1369,17 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
           vg.moveTo(lr * 0.34, -lr * 0.72); vg.lineTo(lr * 0.38, lr * 0.56)
           vg.stroke()
 
-          -- Moldura chanfrada superior e inferior
           vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.4)
           vg.beginPath()
           vg.moveTo(-lr * 0.76, -lr * 0.72); vg.lineTo(lr * 0.76, -lr * 0.72)
           vg.moveTo(-lr * 0.80,  lr * 0.56); vg.lineTo(lr * 0.80,  lr * 0.56)
           vg.stroke()
 
-          -- Tampa gótica pontiaguda (triângulo convexo)
           POLY_TRI[1], POLY_TRI[2] = -lr * 0.84, -lr * 0.72
           POLY_TRI[3], POLY_TRI[4] =  0,         -lr * 1.32
           POLY_TRI[5], POLY_TRI[6] =  lr * 0.84, -lr * 0.72
           drawBeveledReliquaryPlate(POLY_TRI, 6, gr.steelPlate, -lr * 0.84, -lr * 1.32, lr * 0.84, -lr * 0.72, pal, 1.2, nil, 0, 1, 3, nil, nil, 0)
 
-          -- Finial inferior pontiagudo + rebite dourado
           POLY_TRI[1], POLY_TRI[2] = -lr * 0.78, lr * 0.56
           POLY_TRI[3], POLY_TRI[4] =  lr * 0.78, lr * 0.56
           POLY_TRI[5], POLY_TRI[6] =  0,         lr * 1.26
@@ -1387,7 +1387,6 @@ local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, laye
           drawReliquaryStud(0, lr * 1.24, 1.6, pal, 0)
         end
 
-        -- Arco de HP segmentado temático (ESTRITAMENTE oculto salvo l.isTargetable == true)
         if l.isTargetable == true then
           local hpPct = clamp01((l.hp or 0) / max(1, l.maxHp or 1))
           if hpPct > 0.005 then
@@ -1435,7 +1434,7 @@ local function drawTriadClones(e, fc, isEnraged, isP3)
     local clone = list[i]
     local sa = clone.slashAngle or 0
     local cFacing = (cos(sa) >= 0) and 1 or -1
-    local cBob = sin(fc * 0.12 + i) * 4
+    local cBob = sin(fc * 0.12 + i) * 1.5
 
     CLONE_BOSS._forceSingleScythe = true
     CLONE_BOSS.hasDualScythes = false
@@ -1443,15 +1442,12 @@ local function drawTriadClones(e, fc, isEnraged, isP3)
     CLONE_BOSS.isEnraged = isEnraged == true
     CLONE_BOSS.isUnarmed = false
     CLONE_BOSS.scytheAngle = 0.25 + sin(fc * 0.14 + i) * 0.08
-    CLONE_BOSS.scytheGlow = 0.90
-    CLONE_BOSS.crankAngle = sin(fc * 0.18 + i) * 0.22
+    CLONE_BOSS.walkPhase = 0
+    CLONE_BOSS.moveSpeedNorm = 0
     CLONE_BOSS.clothWavePhase = (fc * 0.02 + i * 0.3) % 1
-    CLONE_BOSS.jawDrop = 0.18
-    CLONE_BOSS.wingFlap = sin(fc * 0.16 + i) * 0.06
-    CLONE_BOSS.tilt = 0.08
+    CLONE_BOSS.jawDrop = 0
+    CLONE_BOSS.tilt = 0.06
     CLONE_BOSS.headTilt = 0.02
-    CLONE_BOSS.eyePulse = 0.80
-    CLONE_BOSS.haloAngle = fc * 0.04 + i
 
     vg.push()
     vg.translate(clone.x, clone.y)
@@ -1460,15 +1456,9 @@ local function drawTriadClones(e, fc, isEnraged, isP3)
 
     vg.push()
     vg.scale(BODY_SCALE, BODY_SCALE)
-    M.BODY_PARTS.shadow(e, cBob, false, 0, pal)
-    M.BODY_PARTS.wings(CLONE_BOSS, cBob, false, isEnraged, isP3, CLONE_BOSS.wingFlap, 0.88, pal, gr, false)
-    M.BODY_PARTS.dorsal(cBob, false, 0, pal, false)
-    M.BODY_PARTS.robe(CLONE_BOSS, cBob, fc, false, isEnraged, isP3, CLONE_BOSS.tilt, 0, pal, gr, false)
-    M.BODY_PARTS.nexusRibs(cBob, fc, false, isEnraged, isP3, 0, pal, gr, false)
-    M.BODY_PARTS.shoulders(cBob, fc, false, isEnraged, isP3, 0, pal, gr, false)
-    M.BODY_PARTS.arms(CLONE_BOSS, cBob, fc, false, isEnraged, isP3, 0, pal, gr, false)
-    M.BODY_PARTS.head(CLONE_BOSS, cBob, fc, false, isEnraged, isP3, 0, pal, gr, false)
+    drawBodyCore(CLONE_BOSS, fc, cBob, false, isEnraged, isP3, 0, pal, gr, false, nil)
     scythe.drawOrnateScythe(CLONE_BOSS, cBob, false, isEnraged, 0, fc, isP3, false)
+    scythe.drawGripHandOverlay(CLONE_BOSS, cBob, false, 0, false, fc, pal, false)
     vg.pop()
 
     if not clone.slashed then
@@ -1486,7 +1476,7 @@ local function drawTriadClones(e, fc, isEnraged, isP3)
 end
 
 -- ============================================================================
--- 13. SPAWN_INTRO (4 Atos — Atos 3 e 4 já exibem o novo corpo Gothic-Ink)
+-- 12. SPAWN_INTRO (4 Atos adaptados ao porte colossal & névoa negra obscura)
 -- ============================================================================
 local function drawReaperIntroBody(e, fc, progress)
   local pal, gr = mats.PALS.p1, mats.GRADS.p1
@@ -1494,29 +1484,35 @@ local function drawReaperIntroBody(e, fc, progress)
   if progress < 0.25 then
     local act1 = progress / 0.25
     local runeAng = e.introRuneAngle or (fc * 0.03)
-    local vigR = 40 + act1 * 80
-
-    vg.setFillGradient(setRad(SHARED.introVignette, 0, 38, 4, 0, 38, vigR * 1.5))
-    vg.fillRect(-vigR * 1.5, -vigR, vigR * 3, vigR * 2.5)
-    vg.setFillGradient(nil)
+    local sealR = 50 + act1 * 85
+    local vigR = 72 + act1 * 115
 
     vg.push()
-    vg.translate(0, 40); vg.scale(1, 0.44)
-    local sealR = 35 + act1 * 60
-    vg.setFillGradient(setRad(SHARED.introSeal1, 0, 0, 4, 0, 0, sealR))
-    vg.fillCircle(0, 0, sealR, 28)
+    vg.setBlendMode("alpha")
+    vg.translate(0, INTRO_GROUND_Y)
+    vg.scale(vigR * 1.45, vigR * 0.62)
+    vg.mulAlpha(0.75 * act1)
+    vg.setFillGradient(setRad(gr.mistGround, 0, 0, 0.04, 0, 0, 1.0))
+    vg.fillCircle(0, 0, 1.0, 24)
+    vg.setFillGradient(nil)
+    vg.pop()
+
+    vg.push()
+    vg.translate(0, INTRO_GROUND_Y); vg.scale(1, 0.42)
+    vg.mulAlpha(0.45 + act1 * 0.45)
+    vg.setFillGradient(setRad(SHARED.introSeal1, 0, 0, 6, 0, 0, sealR))
+    vg.fillCircle(0, 0, sealR, 30)
     vg.setFillGradient(nil)
 
-    vg.setStrokeColor(pal.soulBright); vg.setLineWidth(2.8); vg.strokeCircle(0, 0, sealR, 28)
-    vg.setStrokeColor(pal.soulGlow); vg.setLineWidth(1.4); vg.strokeCircle(0, 0, sealR * 0.78, 24)
+    vg.setStrokeColor(pal.crystalMid, 0.80); vg.setLineWidth(2.6); vg.strokeCircle(0, 0, sealR, 30)
+    vg.setStrokeColor(pal.crystalBright, 0.55); vg.setLineWidth(1.3); vg.strokeCircle(0, 0, sealR * 0.78, 24)
 
-    vg.setFillColor(pal.soulGlow)
     for g = 0, 9 do
       local ga = runeAng + g * (TAU / 10)
-      drawDiamondAt(cos(ga) * sealR * 0.89, sin(ga) * sealR * 0.89, 2.2, 3.0, "#ffffff", pal.soulBright, 0.7)
+      drawDiamondAt(cos(ga) * sealR * 0.89, sin(ga) * sealR * 0.89, 2.4, 3.2, pal.crystalHigh, pal.steelInk, 0.7)
     end
 
-    vg.setStrokeColor(0, 206 / 255, 201 / 255, 0.65); vg.setLineWidth(1.8)
+    vg.setStrokeColor(pal.crystalMid, 0.55); vg.setLineWidth(1.6)
     vg.beginPath()
     for p = 0, 4 do
       local pa = runeAng + p * (PI * 4 / 5)
@@ -1525,7 +1521,7 @@ local function drawReaperIntroBody(e, fc, progress)
     end
     vg.closePath(); vg.stroke()
 
-    vg.setStrokeColor(129 / 255, 236 / 255, 236 / 255, 0.45); vg.setLineWidth(1.6)
+    vg.setStrokeColor(pal.crystalBright, 0.34); vg.setLineWidth(1.4)
     for s = 0, 3 do
       local sBase = -runeAng * 2 + s * (PI * 0.5)
       vg.beginPath()
@@ -1539,10 +1535,15 @@ local function drawReaperIntroBody(e, fc, progress)
     end
     vg.pop()
 
+    -- Névoa negra emergindo no centro do selo
     vg.push()
-    vg.mulAlpha(act1 * 0.35)
-    vg.setFillColor(pal.robeInk)
-    vg.fillEllipse(0, -6, 20, 36, 0, 18)
+    vg.setBlendMode("alpha")
+    vg.translate(0, 26)
+    vg.scale(48 + act1 * 32, 74 + act1 * 48)
+    vg.mulAlpha(act1 * 0.65)
+    vg.setFillGradient(setRad(gr.mistPlume, 0, 0, 0.04, 0, 0, 1.0))
+    vg.fillCircle(0, 0, 1.0, 18)
+    vg.setFillGradient(nil)
     vg.pop()
     return
   end
@@ -1551,46 +1552,51 @@ local function drawReaperIntroBody(e, fc, progress)
     local act2 = (progress - 0.25) / 0.25
 
     vg.push()
-    vg.translate(0, 40); vg.scale(1, 0.44)
-    vg.setFillGradient(setRad(SHARED.introSeal2, 0, 0, 4, 0, 0, 95))
-    vg.fillCircle(0, 0, 95, 30)
+    vg.translate(0, INTRO_GROUND_Y); vg.scale(1, 0.42)
+    vg.setFillGradient(setRad(SHARED.introSeal2, 0, 0, 6, 0, 0, 135))
+    vg.fillCircle(0, 0, 135, 32)
     vg.setFillGradient(nil)
-    vg.setStrokeColor(pal.soulBright); vg.setLineWidth(3.2); vg.strokeCircle(0, 0, 95, 30)
+    vg.setStrokeColor(pal.crystalMid, 0.78); vg.setLineWidth(3.0); vg.strokeCircle(0, 0, 135, 32)
 
     if e.introScytheEmbedded or act2 >= 0.35 then
-      vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.2)
+      vg.setStrokeColor(pal.crystalBright, 0.68); vg.setLineWidth(3.4)
       vg.beginPath()
       for ci = 1, #CRACK_ANGLES do
         local ca = CRACK_ANGLES[ci]
-        local cLen = 45 + sin(ca * 5) * 25
-        vg.moveTo(18, 0)
-        vg.lineTo(18 + cos(ca) * cLen * 0.55 + sin(ca * 12) * 8, sin(ca) * cLen * 0.55)
-        vg.lineTo(18 + cos(ca) * cLen, sin(ca) * cLen)
+        local cLen = (45 + sin(ca * 5) * 25) * 1.45
+        vg.moveTo(28, 0); vg.lineTo(28 + cos(ca) * cLen, sin(ca) * cLen)
       end
       vg.stroke()
-      vg.setStrokeColor(pal.soulBright); vg.setLineWidth(4.5)
+      vg.setStrokeColor(pal.crystalHigh, 0.78); vg.setLineWidth(1.4)
       vg.beginPath()
       for ci = 1, #CRACK_ANGLES do
         local ca = CRACK_ANGLES[ci]
-        local cLen = 45 + sin(ca * 5) * 25
-        vg.moveTo(18, 0); vg.lineTo(18 + cos(ca) * cLen, sin(ca) * cLen)
+        local cLen = (45 + sin(ca * 5) * 25) * 1.45
+        vg.moveTo(28, 0)
+        vg.lineTo(28 + cos(ca) * cLen * 0.55 + sin(ca * 12) * 10, sin(ca) * cLen * 0.55)
+        vg.lineTo(28 + cos(ca) * cLen, sin(ca) * cLen)
       end
       vg.stroke()
     end
     vg.pop()
 
-    local colW = 36 + sin(fc * 0.2) * 6
+    -- Coluna sombria sutil atrás da silhueta
+    vg.push()
+    vg.setBlendMode("alpha")
+    vg.mulAlpha(0.55)
+    local colW = 48 + sin(fc * 0.16) * 8
     vg.setFillGradient(setLin(SHARED.introColumn, -colW, 0, colW, 0))
-    vg.fillRect(-colW, -160, colW * 2, 200)
+    vg.fillRect(-colW, -220, colW * 2, 220 + INTRO_GROUND_Y)
     vg.setFillGradient(nil)
+    vg.pop()
 
+    -- Lanternas flutuando livres em órbita aberta (sem correntes físicas sobre o corpo)
     if e.lanterns then
       for i = 1, #e.lanterns do
         local l = e.lanterns[i]
         local dist = (l.dist or LANTERN_ORBIT_DIST) * act2
         local lx = cos(l.angle) * dist
         local ly = LANTERN_ORBIT_Y * act2 + sin(l.angle) * (dist * LANTERN_ORBIT_ASPECT)
-        drawLinkChain(0, 30, lx, ly, 4, 5, pal)
 
         POLY_QUAD[1], POLY_QUAD[2] = lx - 6.0, ly - 6.0
         POLY_QUAD[3], POLY_QUAD[4] = lx + 6.0, ly - 6.0
@@ -1603,34 +1609,43 @@ local function drawReaperIntroBody(e, fc, progress)
         POLY_TRI[3], POLY_TRI[4] = lx, ly - 13.0
         POLY_TRI[5], POLY_TRI[6] = lx + 7.5, ly - 6.0
         drawBeveledReliquaryPlate(POLY_TRI, 6, gr.steelPlate, lx - 7.5, ly - 13, lx + 7.5, ly - 6, pal, 1.1, nil, 0, 1, 3, nil, nil, 0)
-        drawDiamondAt(lx, ly, 3.4, 4.8, pal.soulGlow, nil, 0)
+        drawDiamondAt(lx, ly, 3.0, 4.2, pal.crystalBright, nil, 0)
       end
     end
 
-    local scytheY = (e.introScytheY ~= nil) and e.introScytheY or (-600 * max(0, 1 - act2 * 2.8))
+    -- Foice colossal descendo e cravando no selo (sem nó celta abaixo da pedra)
+    local sc = BODY_SCALE * 0.88
+    local gripRot = scythe.BASE_REST_ROT + INTRO_FAKE_BOSS.scytheAngle
+    local tipX = mats.SCYTHE_PIVOT_X - 48.0 * sin(gripRot)
+    local tipY = mats.SCYTHE_PIVOT_Y + 48.0 * cos(gripRot)
+    local rawScytheY = (e.introScytheY ~= nil) and (e.introScytheY + INTRO_GROUND_Y) or (INTRO_GROUND_Y - 560 * max(0, 1 - act2 * 2.8))
+    local scytheY = min(INTRO_GROUND_Y, rawScytheY)
     vg.push()
-    vg.translate(18 - 36, min(22, scytheY) + 10)
-    vg.rotate(0.24)
-    vg.scale(BODY_SCALE, BODY_SCALE)
+    vg.translate(28 - tipX * sc, scytheY - tipY * sc)
+    vg.scale(sc, sc)
     scythe.drawOrnateScythe(INTRO_FAKE_BOSS, 0, false, false, 0, fc, false, false)
     vg.pop()
 
+    -- Emergência de névoa negra densa ao redor da silhueta encapuzada (ZERO olhos neon horizontais)
     vg.push()
-    vg.mulAlpha(0.35 + act2 * 0.55)
+    vg.setBlendMode("alpha")
+    vg.mulAlpha(0.55 + act2 * 0.40)
     vg.setFillColor(pal.robeInk)
-    vg.fillEllipse(0, -10, 26, 46, 0, 18)
-    if act2 > 0.35 then
-      local ef = sin(fc * 0.3) * 3
-      vg.setFillColor(pal.soulBright)
-      vg.fillEllipse(-6, -26, 4 + ef * 0.5, 2.5, 0.2, 10)
-      vg.fillEllipse(6, -26, 4 + ef * 0.5, 2.5, -0.2, 10)
-      drawDiamondAt(-6, -26, 1.6, 2.0, "#ffffff", nil, 0)
-      drawDiamondAt(6, -26, 1.6, 2.0, "#ffffff", nil, 0)
-      vg.setStrokeColor(129 / 255, 236 / 255, 236 / 255, 0.85); vg.setLineWidth(2.4)
-      vg.beginPath()
-      vg.moveTo(-6, -26); vg.lineTo(-24 - ef * 2, -30)
-      vg.moveTo(6, -26); vg.lineTo(24 + ef * 2, -30)
-      vg.stroke()
+    vg.fillEllipse(0, 6, 40, 82, 0, 20)
+    for k = 1, 6 do
+      local kp = (fc * 0.015 + k * 0.166) % 1
+      local kx = sin(k * 2.1 + fc * 0.025) * (26 + kp * 22)
+      local ky = INTRO_GROUND_Y - 12 - kp * 145
+      local krx = 42 + kp * 34
+      local kry = 28 + kp * 24
+      vg.push()
+      vg.translate(kx, ky)
+      vg.scale(krx, kry)
+      vg.mulAlpha(sin(kp * PI) * 0.78)
+      vg.setFillGradient(setRad(gr.mistPlume, 0, 0, 0.04, 0, 0, 1.0))
+      vg.fillCircle(0, 0, 1.0, 14)
+      vg.setFillGradient(nil)
+      vg.pop()
     end
     vg.pop()
     return
@@ -1638,46 +1653,53 @@ local function drawReaperIntroBody(e, fc, progress)
 
   if progress < 0.75 then
     local act3 = (progress - 0.50) / 0.25
-    local wingSpan = 0.36 + act3 * 0.88
-    local bob = sin(fc * 0.08) * 4
+    local bob = sin(fc * 0.08) * 1.2
 
-    vg.setFillColor(3 / 255, 10 / 255, 18 / 255, (1 - act3) * 0.55)
-    vg.fillEllipse(0, 0, 75, 95, 0, 24)
+    vg.push()
+    vg.setBlendMode("alpha")
+    vg.translate(0, 18)
+    vg.scale(112, 138)
+    vg.mulAlpha((1 - act3) * 0.72)
+    vg.setFillGradient(setRad(gr.mistPlume, 0, 0, 0.04, 0, 0, 1.0))
+    vg.fillCircle(0, 0, 1.0, 22)
+    vg.setFillGradient(nil)
+    vg.pop()
 
     drawGothicLanternsLayer(e, bob, fc, false, false, false, "BACK", pal, gr)
     vg.push()
     vg.scale(BODY_SCALE, BODY_SCALE)
-    drawBodyCore(e, fc, bob, false, false, false, 0, pal, gr, false, wingSpan)
+    drawBodyCore(e, fc, bob, false, false, false, 0, pal, gr, false, nil)
     scythe.drawOrnateScythe(e, bob, false, false, 0, fc, false, false)
+    scythe.drawGripHandOverlay(e, bob, false, 0, false, fc, pal, false)
     vg.pop()
     drawGothicLanternsLayer(e, bob, fc, false, false, false, "FRONT", pal, gr)
     return
   end
 
   local act4 = (progress - 0.75) / 0.25
-  local bob = sin(fc * 0.08) * 4
+  local bob = sin(fc * 0.08) * 1.2
 
-  vg.setStrokeColor(0, 206 / 255, 201 / 255, max(0, (1 - act4) * 0.65))
-  vg.setLineWidth(3.5)
-  vg.strokeCircle(0, 0, 80 + act4 * 380, 40)
-
-  if act4 > 0.005 then
-    vg.setStrokeColor(0, 206 / 255, 201 / 255, 0.85); vg.setLineWidth(4.2)
-    vg.beginPath(); vg.arc(0, 0, 210, -PI * 0.5, -PI * 0.5 + TAU * act4, false, 36); vg.stroke()
-    vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.0); vg.stroke()
-  end
+  -- Onda sepulcral sóbria expandindo a partir do plano do solo
+  vg.push()
+  vg.translate(0, INTRO_GROUND_Y)
+  vg.scale(1, 0.42)
+  vg.setStrokeColor(pal.crystalMid, max(0, (1 - act4) * 0.48))
+  vg.setLineWidth(3.0)
+  vg.strokeCircle(0, 0, 110 + act4 * 360, 40)
+  vg.pop()
 
   drawGothicLanternsLayer(e, bob, fc, false, false, false, "BACK", pal, gr)
   vg.push()
   vg.scale(BODY_SCALE, BODY_SCALE)
-  drawBodyCore(e, fc, bob, false, false, false, 0, pal, gr, false, 1.24)
+  drawBodyCore(e, fc, bob, false, false, false, 0, pal, gr, false, nil)
   scythe.drawOrnateScythe(e, bob, false, false, 0, fc, false, false)
+  scythe.drawGripHandOverlay(e, bob, false, 0, false, fc, pal, false)
   vg.pop()
   drawGothicLanternsLayer(e, bob, fc, false, false, false, "FRONT", pal, gr)
 end
 
 -- ============================================================================
--- 14. ENTRY POINT PRINCIPAL (suporte a _isShadowPass)
+-- 13. ENTRY POINT PRINCIPAL (suporte limpo a _isShadowPass)
 -- ============================================================================
 function M.draw(e, frameCount, world)
   if not e then return end
@@ -1693,8 +1715,13 @@ function M.draw(e, frameCount, world)
   local isEnraged = (e.isEnraged == true) or (e.isPhase3 == true) or (targetPhase >= 2 and morph > 0.05)
   local isP3 = (e.isPhase3 == true) or (targetPhase == 3 and morph > 0.05)
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
+
+  -- Ancoragem de solo: pés não flutuam quando parado (walkBounce só atua durante marcha)
+  local walkAmp = clamp01(e.moveSpeedNorm or 0)
+  local walkBounce = -abs(sin(e.walkPhase or 0)) * 1.4 * walkAmp
   local collapseProg = e.collapseProgress or 0
-  local bob = isVuln and (22 + collapseProg * 6) or (e.floatBob or 0)
+  local effCollapse = isVuln and max(collapseProg, 0.35) or collapseProg
+  local bob = isVuln and 0 or ((e.floatBob or 0) * 0.25 + walkBounce)
 
   vg.push()
   vg.setIdentity()
@@ -1707,11 +1734,14 @@ function M.draw(e, frameCount, world)
     if (e.facing or 1) == -1 then vg.scale(-1, 1) end
     vg.scale(BODY_SCALE, BODY_SCALE)
     if e.tilt and e.tilt ~= 0 then vg.rotate(e.tilt) end
-    drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, collapseProg, pal, gr, true, nil)
+    drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, true, nil)
     if not e.isUnarmed then
-      scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, fc, isP3, true)
-      if e.hasDualScythes or isP3 then
-        scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, fc, isP3, true)
+      local hasDual = (e.hasDualScythes or isP3) == true
+      scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, true)
+      scythe.drawGripHandOverlay(e, bob, hasDual, effCollapse, false, fc, pal, true)
+      if hasDual then
+        scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, true)
+        scythe.drawGripHandOverlay(e, bob, true, effCollapse, true, fc, pal, true)
       end
     end
     vg.pop()
@@ -1767,14 +1797,14 @@ function M.draw(e, frameCount, world)
   fx.drawSoulScytheAimLines(e, fc)
   fx.drawBlinkAimIndicator(e, fc)
   fx.drawSoulTetherBeam(e, bob, world, fc)
-  drawGhostTrail(e)
-  drawAfterImages(e)
-  drawEyeTrails(e)
+  drawGhostTrail(e, isEnraged, isP3)
+  drawAfterImages(e, isEnraged, isP3)
+  drawEyeTrails(e, isEnraged, isP3, isVuln)
   drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, "BACK", pal, gr)
   if isVuln then fx.drawRecoveryGliph(e, fc) end
   vg.pop()
 
-  -- 4. LAYER 3: Corpo principal Gothic-Ink em BODY_SCALE = 1.20
+  -- 4. LAYER 3: Corpo esquelético completo colossal em BODY_SCALE = 1.80
   vg.push()
   vg.translate(e.x or 0, e.y or 0)
   if (e.facing or 1) == -1 then vg.scale(-1, 1) end
@@ -1784,37 +1814,50 @@ function M.draw(e, frameCount, world)
     vg.mulAlpha(0.65 + sin(fc * 0.3) * 0.25)
   end
   if isWindup or isHarvest then
-    vg.translate(sin(fc * 7.13) * 1.75, cos(fc * 9.37) * 1.75)
+    vg.translate(sin(fc * 7.13) * 1.45, cos(fc * 9.37) * 1.45)
   end
   if e.tilt and e.tilt ~= 0 then
     vg.rotate(e.tilt)
   end
 
   if pc and morph > 0.05 then
-    local soulAlpha = sin(morph * PI) * 0.65
-    local ar, ag, ab = 162 / 255, 155 / 255, 254 / 255
-    if targetPhase == 3 then ar, ag, ab = 223 / 255, 230 / 255, 233 / 255 end
-    local r = 130 * (0.8 + 0.45 * morph)
-    setDynRadRGBA(SHARED.dynAuraRad, 0, -20 + bob, 15, 0, -20 + bob, r, ar, ag, ab, soulAlpha * 0.45, 0)
+    local mistAlpha = sin(morph * PI) * 0.65
+    local r = 126 * (0.8 + 0.45 * morph)
+    vg.push()
+    vg.setBlendMode("alpha")
+    setDynRadRGBA(SHARED.dynAuraRad, 0, -4 + bob, 12, 0, -4 + bob, r, 5 / 255, 6 / 255, 9 / 255, mistAlpha, 0)
     vg.setFillGradient(SHARED.dynAuraRad)
-    vg.fillCircle(0, -20 + bob, r, 28)
+    vg.fillCircle(0, -4 + bob, r, 28)
     vg.setFillGradient(nil)
+    vg.setStrokeColor((targetPhase == 3) and pal.bloodTear or pal.mistMid, mistAlpha * 0.55)
+    vg.setLineWidth(1.6)
+    vg.strokeCircle(0, -4 + bob, r * 0.78, 28)
+    vg.pop()
   end
 
-  drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, collapseProg, pal, gr, false, nil)
+  drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "BACK", pal, gr)
+  drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "BACK", pal)
+
+  drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, false, nil)
 
   if e.isUnarmed then
     scythe.drawUnarmedSoulFlames(e, bob, fc)
   else
-    scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, fc, isP3, false)
-    if e.hasDualScythes or isP3 then
-      scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, fc, isP3, false)
+    local hasDual = (e.hasDualScythes or isP3) == true
+    scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, false)
+    scythe.drawGripHandOverlay(e, bob, hasDual, effCollapse, false, fc, pal, false)
+    if hasDual then
+      scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, false)
+      scythe.drawGripHandOverlay(e, bob, true, effCollapse, true, fc, pal, false)
     end
   end
 
+  drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "FRONT", pal, gr)
+  drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "FRONT", pal)
+
   vg.pop()
 
-  -- 5. LAYER 2 (FRONT): Lanternas na frente do corpo (abaixo do rosto via LANTERN_ORBIT_Y)
+  -- 5. LAYER 2 (FRONT): Lanternas na frente do corpo (abaixo do crânio via LANTERN_ORBIT_Y)
   vg.push()
   vg.translate(e.x or 0, e.y or 0)
   drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, "FRONT", pal, gr)
@@ -1824,34 +1867,44 @@ function M.draw(e, frameCount, world)
 end
 
 -- ============================================================================
--- 15. Auto-teste Headless Zero-GC (Fase 2 — sem screenshots)
+-- 14. Auto-teste Headless Zero-GC (Fase 3 — Esqueleto Completo & Grip Overlay)
 -- ============================================================================
 function M.runPhase2UnitTest()
   local lg = love.graphics
   local testC = nil
   local origTri = love.math.triangulate
+  local origSetShadow = vg.setShadow
   local prevC = lg.getCanvas()
   local prevJit = jit and jit.status and jit.status()
   local triCalls = 0
+  local shadowCalls = 0
   local deltaKb = 0
 
   local ok, err = pcall(function()
     assert(type(M.BODY_PARTS) == "table" and type(M.BODY_PARTS.drawBodyCore) == "function", "BODY_PARTS missing")
-    assert(type(M.BODY_PARTS.wings) == "function" and type(M.BODY_PARTS.head) == "function", "BODY_PARTS incomplete")
+    assert(type(M.BODY_PARTS.cloakBack) == "function" and type(M.BODY_PARTS.legs) == "function", "BODY_PARTS legs/cloakBack missing")
+    assert(type(M.BODY_PARTS.pelvisSpine) == "function" and type(M.BODY_PARTS.ribcage) == "function", "BODY_PARTS pelvis/ribcage missing")
+    assert(type(M.BODY_PARTS.cloakShoulders) == "function" and type(M.BODY_PARTS.arms) == "function", "BODY_PARTS shoulders/arms missing")
+    assert(type(M.BODY_PARTS.head) == "function" and type(M.BODY_PARTS.wings) == "function" and type(M.BODY_PARTS.halo) == "function", "BODY_PARTS incomplete")
 
     testC = lg.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
     lg.setCanvas(testC)
 
+    vg.setShadow = function(...)
+      shadowCalls = shadowCalls + 1
+      return origSetShadow(...)
+    end
+
     local mock = {
-      x = 128, y = 140, radius = 44, facing = 1,
-      actionState = "IDLE", wingSpan = 0.85, wingFlap = 0.05,
-      scytheAngle = -0.35, crankAngle = 0.05, jawDrop = 0.25,
-      eyePulse = 0.6, haloAngle = 0.4, clothWavePhase = 0.35,
-      tilt = 0.08, headTilt = 0.04, floatBob = 2.0, collapseProgress = 0.0,
+      x = 128, y = 120, radius = 64, facing = 1,
+      actionState = "IDLE",
+      scytheAngle = 0, jawDrop = 0, clothWavePhase = 0.35,
+      tilt = 0.04, headTilt = 0.02, floatBob = 0.0,
+      walkPhase = 0, moveSpeedNorm = 0, collapseProgress = 0.0,
       lanterns = {
-        { active = true, angle = 0.2, dist = 110, radius = 16, hp = 3000, maxHp = 4000, isTargetable = false },
-        { active = true, angle = 2.3, dist = 110, radius = 16, hp = 2500, maxHp = 4000, isTargetable = true },
-        { active = true, angle = 4.4, dist = 110, radius = 16, hp = 4000, maxHp = 4000, isTargetable = true },
+        { active = true, angle = 0.2, dist = LANTERN_ORBIT_DIST, radius = 16, hp = 3000, maxHp = 4000, isTargetable = false },
+        { active = true, angle = 2.3, dist = LANTERN_ORBIT_DIST, radius = 16, hp = 2500, maxHp = 4000, isTargetable = true },
+        { active = true, angle = 4.4, dist = LANTERN_ORBIT_DIST, radius = 16, hp = 4000, maxHp = 4000, isTargetable = true },
       },
       ghostTrail = {}, afterImages = {}, eyeTrails = {}, triadClones = {},
       soulWells = {}, soulShards = {}, veilCleaves = {},
@@ -1893,10 +1946,10 @@ function M.runPhase2UnitTest()
       vg.reset()
       M.draw(mock, 40 + i * 10, nil)
     end
+    assert(shadowCalls == 0, "Expected shadowCalls=0 in skeleton renderer smoke, got " .. tostring(shadowCalls))
 
-    -- Zero-GC & Convexidade estrita no drawBodyCore (4 paletas + shadow pass)
+    -- Zero-GC & Convexidade estrita no drawBodyCore + drawGripHandOverlay (4 paletas + marcha + shadow pass)
     mock.actionState = "IDLE"
-    mock.tilt = 0.20 -- força extremos de dobra do manto para testar convexidade
     local function runCoreStep(f)
       local m = f % 5
       local isV = (m == 3)
@@ -1904,14 +1957,35 @@ function M.runPhase2UnitTest()
       local isP = (m == 2)
       local isSh = (m == 4)
       local pal, gr = selectPalette(isV, isE, isP)
+      local cp = isV and 0.35 or 0.0
+      local walkP = f * 0.14
+      local walkAmp = (m == 0) and 0.0 or 1.0
       mock.hasDualScythes = isP
-      mock.tilt = sin(f * 0.17) * 0.22
-      mock.jawDrop = 0.25 + sin(f * 0.13) * 0.25
+      mock.isPhase3 = isP
+      mock.isEnraged = isE
+      mock.isVulnerable = isV
+      mock.walkPhase = walkP
+      mock.moveSpeedNorm = walkAmp
+      mock.collapseProgress = cp
+      mock.tilt = sin(f * 0.17) * 0.10
+      mock.jawDrop = isV and 0.15 or (0.0 + max(0, sin(f * 0.13)) * 0.25)
       mock.clothWavePhase = (f * 0.025) % 1
       vg.reset()
       vg.push()
-      vg.translate(128, 140)
-      drawBodyCore(mock, f, sin(f * 0.08) * 4, isV, isE, isP, 0, pal, gr, isSh, nil)
+      vg.translate(128, 120)
+      if not isSh then
+        drawDarkMistLayer(mock, 0, f, isE, isP, isV, "BACK", pal, gr)
+        drawPhase3AbyssalFilaments(mock, 0, f, isP, isV, "BACK", pal)
+      end
+      drawBodyCore(mock, f, 0, isV, isE, isP, cp, pal, gr, isSh, nil)
+      scythe.drawGripHandOverlay(mock, 0, isP, cp, false, f, pal, isSh)
+      if isP then
+        scythe.drawGripHandOverlay(mock, 0, true, cp, true, f, pal, isSh)
+      end
+      if not isSh then
+        drawDarkMistLayer(mock, 0, f, isE, isP, isV, "FRONT", pal, gr)
+        drawPhase3AbyssalFilaments(mock, 0, f, isP, isV, "FRONT", pal)
+      end
       vg.pop()
     end
 
@@ -1933,13 +2007,15 @@ function M.runPhase2UnitTest()
 
     deltaKb = memAfter - memBefore
     if deltaKb < 0 then deltaKb = 0 end
-    assert(triCalls == 0, "Expected tri=0 in drawBodyCore, got " .. tostring(triCalls))
+    assert(triCalls == 0, "Expected tri=0 in drawBodyCore + grip overlay, got " .. tostring(triCalls))
+    assert(shadowCalls == 0, "Expected shadow=0 in drawBodyCore + grip overlay, got " .. tostring(shadowCalls))
     assert(deltaKb <= 0.15, string.format("Expected Zero-GC <= 0.15KB, got %.2fKB", deltaKb))
   end)
 
   collectgarbage("restart")
   if prevJit and jit and jit.on then jit.on() end
   love.math.triangulate = origTri
+  vg.setShadow = origSetShadow
   lg.setCanvas(prevC)
   if testC then testC:release() end
 
@@ -1947,12 +2023,12 @@ function M.runPhase2UnitTest()
     print("[UNIT BOSS4 FASE2 ERR] " .. tostring(err))
     return false
   end
-  print(string.format("[UNIT BOSS4 FASE2 ZERO-GC] OK 120f delta=%.2fKB tri=%d smoke=P1/P2/P3/Vuln/Shadow/Intro4", deltaKb, triCalls))
+  print(string.format("[UNIT BOSS4 FASE2 ZERO-GC] OK 120f delta=%.2fKB tri=%d shadow=%d smoke=P1/P2/P3/Vuln/Shadow/Intro4", deltaKb, triCalls, shadowCalls))
   return true
 end
 
 -- ============================================================================
--- 16. Auto-teste Headless Zero-GC (Fase 4 — Lanternas Z-Sort & Clones)
+-- 15. Auto-teste Headless Zero-GC (Fase 4 — Lanternas Z-Sort & Clones)
 -- ============================================================================
 function M.runPhase4UnitTest()
   local lg = love.graphics
@@ -1976,11 +2052,11 @@ function M.runPhase4UnitTest()
     end
 
     local mock = {
-      x = 128, y = 140, radius = 44, facing = 1,
-      actionState = "IDLE", wingSpan = 0.85, wingFlap = 0.05,
-      scytheAngle = -0.35, crankAngle = 0.05, jawDrop = 0.25,
-      eyePulse = 0.6, haloAngle = 0.4, clothWavePhase = 0.35,
-      tilt = 0.08, headTilt = 0.04, floatBob = 2.0, collapseProgress = 0.0,
+      x = 128, y = 140, radius = 64, facing = 1,
+      actionState = "IDLE",
+      scytheAngle = 0, jawDrop = 0, clothWavePhase = 0.35,
+      tilt = 0.04, headTilt = 0.02, floatBob = 0.0,
+      walkPhase = 0, moveSpeedNorm = 0, collapseProgress = 0.0,
       lanterns = {
         { active = true, angle = -1.2, dist = LANTERN_ORBIT_DIST, radius = 16, hp = 3000, maxHp = 4000, isTargetable = false, hitFlash = 0, sway = 1.2, flickerPhase = 0.5 },
         { active = true, angle =  0.8, dist = LANTERN_ORBIT_DIST, radius = 16, hp = 2600, maxHp = 4000, isTargetable = true,  hitFlash = 0, sway = -1.0, flickerPhase = 2.1 },
@@ -2005,8 +2081,8 @@ function M.runPhase4UnitTest()
       local st = states[i]
       local pal, gr = selectPalette(st.isVuln, st.isEnraged, st.isP3)
       vg.reset(); vg.push(); vg.translate(128, 140)
-      drawGothicLanternsLayer(mock, 2, 30 + i * 7, st.isVuln, st.isEnraged, st.isP3, "BACK", pal, gr)
-      drawGothicLanternsLayer(mock, 2, 30 + i * 7, st.isVuln, st.isEnraged, st.isP3, "FRONT", pal, gr)
+      drawGothicLanternsLayer(mock, 0, 30 + i * 7, st.isVuln, st.isEnraged, st.isP3, "BACK", pal, gr)
+      drawGothicLanternsLayer(mock, 0, 30 + i * 7, st.isVuln, st.isEnraged, st.isP3, "FRONT", pal, gr)
       vg.pop()
       if not st.isVuln then
         vg.reset()
@@ -2022,15 +2098,14 @@ function M.runPhase4UnitTest()
       local isE = (m == 1 or m == 2)
       local isP = (m == 2)
       local pal, gr = selectPalette(isV, isE, isP)
-      local bob = sin(f * 0.08) * 4
       for li = 1, 4 do
         mock.lanterns[li].angle = mock.lanterns[li].angle + 0.04
         mock.lanterns[li].hitFlash = (f % 11 == 0 and li == 3) and 2 or 0
         mock.lanterns[li].hp = 1200 + ((f * 50) % 2800)
       end
       vg.reset(); vg.push(); vg.translate(128, 140)
-      drawGothicLanternsLayer(mock, bob, f, isV, isE, isP, "BACK", pal, gr)
-      drawGothicLanternsLayer(mock, bob, f, isV, isE, isP, "FRONT", pal, gr)
+      drawGothicLanternsLayer(mock, 0, f, isV, isE, isP, "BACK", pal, gr)
+      drawGothicLanternsLayer(mock, 0, f, isV, isE, isP, "FRONT", pal, gr)
       vg.pop()
       if not isV then
         vg.reset()

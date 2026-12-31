@@ -3197,7 +3197,7 @@ local function getAttackBossMock(bId, colorHex)
   local boss = {
     x = 0, y = 0, bossId = bId,
     name = "BOSS_" .. tostring(bId),
-    radius = bId == 4 and 46 or (bId == 2 and 40 or (bId == 5 and 44 or (bId == 3 and 36 or 34))),
+    radius = bId == 4 and 46 or (bId == 2 and 40 or (bId == 5 and 44 or (bId == 3 and 64 or 34))),
     facing = 1,
     color = colorHex or "#ff4757",
     hitFlash = 0, enraged = false, isEnraged = false, isVulnerable = false,
@@ -3618,39 +3618,40 @@ function M.drawAttackingPreviewCreature(id, opts, cx, cy, boxSize, tm, alpha)
       _bossGauntletsRight.palmScale, _bossGauntletsRight.wristLagX, _bossGauntletsRight.wristLagY = -1.0, grLagX, grLagY
       boss.gauntlets = _bossGauntlets
     elseif bId == 3 then
-      bScale = sz / 206
-      ox, oy = 0, 10 * bScale
-      boss.floatBob = sin(t * 2.7) * 3.0
+      bScale = sz / 325
+      ox, oy = 0, 16 * bScale
+      boss.floatBob = 0
+      boss.walkPhase = 0
+      boss.moveSpeedNorm = 0
+      boss.jawDrop = 0
+      boss.jawTarget = 0
+      if boss.lanterns and #boss.lanterns > 0 then boss.lanterns = {} end
       if cycle < 0.25 then
         boss.actionState = "IDLE"
-        boss.scytheAngle = -0.45
-        boss.scytheGlow = 0.35
+        boss.scytheAngle = 0.0
+        boss.scytheGlow = 0.25
         boss.tilt = 0
-        boss.wingFlap = sin(t * 2.6) * 0.08
       elseif cycle < 0.56 then
         local p = (cycle - 0.25) / 0.31
         boss.actionState = "WINDUP"
-        boss.scytheAngle = -0.45 - 0.90 * p
-        boss.scytheGlow = 1.0
-        boss.tilt = -0.10 * p
-        boss.wingFlap = -0.18 * p
+        boss.scytheAngle = -0.75 * p
+        boss.scytheGlow = 0.65
+        boss.tilt = -0.08 * p
       elseif cycle < 0.78 then
         local p = (cycle - 0.56) / 0.22
         local fast = 1 - (1 - p) * (1 - p)
         boss.actionState = "STRIKE"
-        boss.scytheAngle = -1.35 + 2.50 * fast
-        boss.scytheGlow = 1.0
-        boss.tilt = 0.14 * (1 - p * 0.4)
-        boss.wingFlap = 0.22 * (1 - p)
+        boss.scytheAngle = -0.75 + 2.00 * fast
+        boss.scytheGlow = 0.85
+        boss.tilt = 0.12 * (1 - p * 0.4)
         extraRingP = p
         extraRingCol = { 0, 206 / 255, 201 / 255 }
       else
         local p = (cycle - 0.78) / 0.22
         boss.actionState = "IDLE"
-        boss.scytheAngle = 1.15 - 1.60 * p
-        boss.scytheGlow = 1.0 - 0.65 * p
-        boss.tilt = 0.08 * (1 - p)
-        boss.wingFlap = 0
+        boss.scytheAngle = 1.25 - 1.25 * p
+        boss.scytheGlow = 0.85 - 0.60 * p
+        boss.tilt = 0.07 * (1 - p)
       end
     elseif bId == 4 then
       bScale = sz / 216
