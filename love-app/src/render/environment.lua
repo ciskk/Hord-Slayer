@@ -55,6 +55,36 @@ for i = 1, 24 do
   }
 end
 
+local emberTex = nil
+local emberBatch = nil
+local function ensureEmberBatch()
+  if emberBatch then return emberBatch end
+  local lg = love.graphics
+  local c = lg.newCanvas(16, 16, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas(c)
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.circle("fill", 8, 8, 6, 14)
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  emberTex = c
+  emberBatch = lg.newSpriteBatch(emberTex, 64, "stream")
+  return emberBatch
+end
+
 function environment.clearBloodSplats()
   bloodPuddles.clear()
 end
@@ -283,58 +313,75 @@ local function renderAtmosphere(theme, opacity, cam, tFrame, activeBoss)
   local count = abyss and math_min(#ambientEmbers, maxEmbers) or (sandworm and math_min(20, maxEmbers) or (ashlands and math_min(22, maxEmbers) or math_min(16, maxEmbers)))
   local camX, camY = cam.x, cam.y
   local camW, camH = math_max(1, cam.camViewW), math_max(1, cam.camViewH)
+  local lg = love.graphics
+  local prevSh = lg.getShader()
+  local prevB, prevA = lg.getBlendMode()
+  if prevSh then lg.setShader() end
 
-  vg.reset()
-  for i = 1, count do
-    local s = ambientEmbers[i]
-    local isAshFlake = ashlands and (i % 2 == 0)
-    local isAshEmber = ashlands and (i % 2 == 1)
-    local isSandEmerald = sandworm and (windT > 0) and (i % 4 == 0)
-    local floatY = isAshFlake and (s.y + tFrame * 0.26 * s.speed)
-      or (isAshEmber and (s.y - tFrame * 0.45 * s.speed)
-      or (isSandEmerald and (s.y - tFrame * (0.3 + 0.32 * windT) * s.speed + math_sin(tFrame * 0.045 + s.x) * 4.0 * windT)
-      or (s.y - tFrame * 0.3 * s.speed)))
-    local sway = math_sin(tFrame * 0.03 + s.y) * 8
-    local drift = (abyss or ashlands) and sway or (sandworm and (sandwormWindPhase * s.speed) or (tFrame * (desert and 0.65 or 0.15) * s.speed))
-    local sx = (((s.x + drift) - camX * s.speed) % camW + camW) % camW
-    local sy = ((floatY - camY * s.speed) % camH + camH) % camH
-    local pulse = math_sin(tFrame * 0.05 + s.x) * 0.35 + 0.65
-    if isAshFlake then
-      local a = s.alpha * pulse * 0.46 * opacity
-      vg.setFillColor(0.78, 0.75, 0.72, a)
-      vg.fillCircle(camX + sx, camY + sy, s.r * 0.85, 8)
-    elseif isAshEmber then
-      local a = s.alpha * pulse * 0.62 * opacity
-      vg.setFillColor(1.0, 0.56, 0.22, a)
-      vg.fillCircle(camX + sx, camY + sy, s.r * 0.9, 8)
-    elseif isSandEmerald then
-      local a = s.alpha * pulse * (0.42 + 0.34 * windT) * opacity
-      local er = pal.accentR + (0.267 - pal.accentR) * windT
-      local eg = pal.accentG + (0.941 - pal.accentG) * windT
-      local eb = pal.accentB + (0.361 - pal.accentB) * windT
-      vg.setFillColor(er, eg, eb, a)
-      vg.fillEllipse(camX + sx, camY + sy, s.r * (2.5 + 0.8 * windT), s.r * 0.44, -0.24, 8)
-      vg.setFillColor(0.76, 1.0, 0.82, a * 0.62 * windT)
-      vg.fillCircle(camX + sx, camY + sy, math_max(0.65, s.r * 0.52), 6)
-    else
-      local baseMult = abyss and 1 or (sandworm and (0.42 + 0.12 * windT) or 0.3)
-      local a = s.alpha * pulse * baseMult * opacity
-      if sandworm and windT > 0 then
-        local dr = pal.accentR * (1 - 0.18 * windT)
-        local dg = pal.accentG * (1 - 0.14 * windT)
-        local db = pal.accentB * (1 - 0.22 * windT)
-        vg.setFillColor(dr, dg, db, a)
-        vg.fillEllipse(camX + sx, camY + sy, s.r * (2.8 + 0.7 * windT), s.r * 0.36, -0.22 - 0.04 * windT, 10)
+  if count > 0 then
+    local eb = ensureEmberBatch()
+    eb:clear()
+    for i = 1, count do
+      local s = ambientEmbers[i]
+      local isAshFlake = ashlands and (i % 2 == 0)
+      local isAshEmber = ashlands and (i % 2 == 1)
+      local isSandEmerald = sandworm and (windT > 0) and (i % 4 == 0)
+      local floatY = isAshFlake and (s.y + tFrame * 0.26 * s.speed)
+        or (isAshEmber and (s.y - tFrame * 0.45 * s.speed)
+        or (isSandEmerald and (s.y - tFrame * (0.3 + 0.32 * windT) * s.speed + math_sin(tFrame * 0.045 + s.x) * 4.0 * windT)
+        or (s.y - tFrame * 0.3 * s.speed)))
+      local sway = math_sin(tFrame * 0.03 + s.y) * 8
+      local drift = (abyss or ashlands) and sway or (sandworm and (sandwormWindPhase * s.speed) or (tFrame * (desert and 0.65 or 0.15) * s.speed))
+      local sx = camX + (((s.x + drift) - camX * s.speed) % camW + camW) % camW
+      local sy = camY + ((floatY - camY * s.speed) % camH + camH) % camH
+      local pulse = math_sin(tFrame * 0.05 + s.x) * 0.35 + 0.65
+      if isAshFlake then
+        local a = s.alpha * pulse * 0.46 * opacity
+        local sc = (s.r * 0.85) / 6
+        eb:setColor(0.78 * a, 0.75 * a, 0.72 * a, a)
+        eb:add(sx, sy, 0, sc, sc, 8, 8)
+      elseif isAshEmber then
+        local a = s.alpha * pulse * 0.62 * opacity
+        local sc = (s.r * 0.9) / 6
+        eb:setColor(1.0 * a, 0.56 * a, 0.22 * a, a)
+        eb:add(sx, sy, 0, sc, sc, 8, 8)
+      elseif isSandEmerald then
+        local a = s.alpha * pulse * (0.42 + 0.34 * windT) * opacity
+        local er = pal.accentR + (0.267 - pal.accentR) * windT
+        local eg = pal.accentG + (0.941 - pal.accentG) * windT
+        local eb2 = pal.accentB + (0.361 - pal.accentB) * windT
+        eb:setColor(er * a, eg * a, eb2 * a, a)
+        eb:add(sx, sy, -0.24, (s.r * (2.5 + 0.8 * windT)) / 6, (s.r * 0.44) / 6, 8, 8)
+        local a2 = a * 0.62 * windT
+        local sc2 = math_max(0.65, s.r * 0.52) / 6
+        eb:setColor(0.76 * a2, 1.0 * a2, 0.82 * a2, a2)
+        eb:add(sx, sy, 0, sc2, sc2, 8, 8)
       else
-        vg.setFillColor(pal.accentR, pal.accentG, pal.accentB, a)
-        if sandworm then
-          vg.fillEllipse(camX + sx, camY + sy, s.r * 2.8, s.r * 0.36, -0.22, 10)
-        elseif desert then
-          vg.fillEllipse(camX + sx, camY + sy, s.r * 2.2, s.r * 0.35, -0.18, 10)
+        local baseMult = abyss and 1 or (sandworm and (0.42 + 0.12 * windT) or 0.3)
+        local a = s.alpha * pulse * baseMult * opacity
+        if sandworm and windT > 0 then
+          local dr = pal.accentR * (1 - 0.18 * windT)
+          local dg = pal.accentG * (1 - 0.14 * windT)
+          local db = pal.accentB * (1 - 0.22 * windT)
+          eb:setColor(dr * a, dg * a, db * a, a)
+          eb:add(sx, sy, -0.22 - 0.04 * windT, (s.r * (2.8 + 0.7 * windT)) / 6, (s.r * 0.36) / 6, 8, 8)
         else
-          vg.fillCircle(camX + sx, camY + sy, s.r * (abyss and 1.5 or 0.7), 10)
+          eb:setColor(pal.accentR * a, pal.accentG * a, pal.accentB * a, a)
+          if sandworm then
+            eb:add(sx, sy, -0.22, (s.r * 2.8) / 6, (s.r * 0.36) / 6, 8, 8)
+          elseif desert then
+            eb:add(sx, sy, -0.18, (s.r * 2.2) / 6, (s.r * 0.35) / 6, 8, 8)
+          else
+            local sc = (s.r * (abyss and 1.5 or 0.7)) / 6
+            eb:add(sx, sy, 0, sc, sc, 8, 8)
+          end
         end
       end
+    end
+    if eb:getCount() > 0 then
+      lg.setBlendMode("alpha", "premultiplied")
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(eb)
     end
   end
 
@@ -353,8 +400,12 @@ local function renderAtmosphere(theme, opacity, cam, tFrame, activeBoss)
       ma = ma + (0.22 * opacity - ma) * pm
     end
   end
-  vg.setFillColor(mr, mg, mb, ma)
-  vg.fillRect(camX, camY, camW, camH)
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(mr, mg, mb, ma)
+  lg.rectangle("fill", camX, camY, camW, camH)
+  lg.setBlendMode(prevB, prevA)
+  if prevSh then lg.setShader(prevSh) end
+  lg.setColor(1, 1, 1, 1)
 end
 
 function environment.renderForeground(cam, player)

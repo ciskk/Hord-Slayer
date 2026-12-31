@@ -703,18 +703,46 @@ end
 -- BAR RENDERERS (HP, XP, BOSS) — 1:1 hud-layout.css + hud.css
 -- =========================================================================
 
+local pipMesh = nil
+local pipVerts = {}
+for i = 1, 108 do
+  pipVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
+end
+
 local function drawNinePips(bx, by, bw, bh, alpha)
   local a = alpha or 0.35
   local lg = love.graphics
-  lg.setLineWidth(1.0)
+  if not pipMesh then
+    pipMesh = lg.newMesh(108, "triangles", "stream")
+  end
+  local y0, y1 = by + 1, by + bh - 1
+  local darkA = 0.55 * a
+  local litA = 0.18 * a
+  local vi = 1
   for p = 1, 9 do
     local px = bx + bw * p * 0.1
-    lg.setColor(0, 0, 0, 0.55 * a)
-    lg.line(px, by + 1, px, by + bh - 1)
-    lg.setColor(1, 1, 1, 0.18 * a)
-    lg.line(px + 1, by + 1, px + 1, by + bh - 1)
+    -- Dark 1px bar (2 tris)
+    local x0, x1 = px - 0.5, px + 0.5
+    local v = pipVerts[vi]; v[1], v[2], v[5], v[6], v[7], v[8] = x0, y0, 0, 0, 0, darkA
+    v = pipVerts[vi + 1]; v[1], v[2], v[5], v[6], v[7], v[8] = x1, y0, 0, 0, 0, darkA
+    v = pipVerts[vi + 2]; v[1], v[2], v[5], v[6], v[7], v[8] = x1, y1, 0, 0, 0, darkA
+    v = pipVerts[vi + 3]; v[1], v[2], v[5], v[6], v[7], v[8] = x0, y0, 0, 0, 0, darkA
+    v = pipVerts[vi + 4]; v[1], v[2], v[5], v[6], v[7], v[8] = x1, y1, 0, 0, 0, darkA
+    v = pipVerts[vi + 5]; v[1], v[2], v[5], v[6], v[7], v[8] = x0, y1, 0, 0, 0, darkA
+    vi = vi + 6
+    -- Lit 1px highlight bar (2 tris)
+    local lx0, lx1 = px + 0.5, px + 1.5
+    v = pipVerts[vi]; v[1], v[2], v[5], v[6], v[7], v[8] = lx0, y0, 1, 1, 1, litA
+    v = pipVerts[vi + 1]; v[1], v[2], v[5], v[6], v[7], v[8] = lx1, y0, 1, 1, 1, litA
+    v = pipVerts[vi + 2]; v[1], v[2], v[5], v[6], v[7], v[8] = lx1, y1, 1, 1, 1, litA
+    v = pipVerts[vi + 3]; v[1], v[2], v[5], v[6], v[7], v[8] = lx0, y0, 1, 1, 1, litA
+    v = pipVerts[vi + 4]; v[1], v[2], v[5], v[6], v[7], v[8] = lx1, y1, 1, 1, 1, litA
+    v = pipVerts[vi + 5]; v[1], v[2], v[5], v[6], v[7], v[8] = lx0, y1, 1, 1, 1, litA
+    vi = vi + 6
   end
+  pipMesh:setVertices(pipVerts)
   lg.setColor(1, 1, 1, 1)
+  lg.draw(pipMesh)
 end
 
 function M.drawHpBar(x, y, w, world, player, mode, opts)
@@ -791,8 +819,7 @@ function M.drawHpBar(x, y, w, world, player, mode, opts)
   local lf = theme.font("outfit", 9, 600)
   local lbl = getHudTextCache().health
   local ly = by + (bh - lf:getHeight()) * 0.5
-  theme.drawTrackedText(lbl, bx + 10, ly + 1, nil, lf, COL_SHADOW_92, "left", 1.4)
-  theme.drawTrackedText(lbl, bx + 10, ly, nil, lf, COL_HP_LBL, "left", 1.4)
+  theme.drawTrackedTextShadowed(lbl, bx + 10, ly, nil, lf, COL_HP_LBL, "left", 1.4, 0.92)
 
   local vf = theme.font("outfit", 12, 600)
   local hpCurInt, hpMaxInt = floor(hp + 0.5), floor(maxHp + 0.5)
@@ -875,8 +902,7 @@ function M.drawXpBar(x, y, w, world, player, mode, opts)
   local lf = theme.font("outfit", 9, 600)
   local lbl = getHudTextCache().xp
   local ly = by + (bh - lf:getHeight()) * 0.5
-  theme.drawTrackedText(lbl, bx + 10, ly + 1, nil, lf, COL_SHADOW_92, "left", 1.4)
-  theme.drawTrackedText(lbl, bx + 10, ly, nil, lf, COL_XP_LBL, "left", 1.4)
+  theme.drawTrackedTextShadowed(lbl, bx + 10, ly, nil, lf, COL_XP_LBL, "left", 1.4, 0.92)
 
   local vf = theme.font("outfit", 12, 600)
   local xpCurInt, xpMaxInt = floor(xp), floor(nextXp)
@@ -987,12 +1013,10 @@ function M.drawBossBar(x, y, w, world, boss, mode, opts)
   end
   local ny = y + (topRowH - nf:getHeight()) * 0.5
   local nameCol = enraged and COL_BOSS_ENRAGED or COL_BOSS_NAME
-  theme.drawTrackedText(baseTitle, bx, ny + 1, nil, nf, COL_SHADOW_92, "left", 0.6)
-  theme.drawTrackedText(baseTitle, bx, ny, nil, nf, nameCol, "left", 0.6)
+  theme.drawTrackedTextShadowed(baseTitle, bx, ny, nil, nf, nameCol, "left", 0.6, 0.92)
   if tagStr ~= "" then
     local tagX = bx + theme.measureTrackedText(baseTitle, nf, 0.6)
-    theme.drawTrackedText(tagStr, tagX, ny + 1, nil, nf, COL_SHADOW_92, "left", 0.6)
-    theme.drawTrackedText(tagStr, tagX, ny, nil, nf, tagCol or nameCol, "left", 0.6)
+    theme.drawTrackedTextShadowed(tagStr, tagX, ny, nil, nf, tagCol or nameCol, "left", 0.6, 0.92)
   end
 
   -- Bottom boss HP bar bezel
@@ -1282,8 +1306,7 @@ function M.drawBloodAltarHud(world, viewW, y, mode, opts)
     lg.print(statusTxt, lx + 18, sy)
   else
     local ty = midY - titleFont:getHeight() * 0.5
-    theme.drawTrackedText(titleStr, lx + 19, ty + 1, nil, titleFont, { 0, 0, 0, 0.85 }, "left", 1.0)
-    theme.drawTrackedText(titleStr, lx + 19, ty, nil, titleFont, { 1, 139/255, 139/255, 1 }, "left", 1.0)
+    theme.drawTrackedTextShadowed(titleStr, lx + 19, ty, nil, titleFont, { 1, 139/255, 139/255, 1 }, "left", 1.0, 0.85)
     local px = lx + 19 + titleW + 6
     lg.setFont(pillFont)
     lg.setColor(1, 118/255, 117/255, 1)
@@ -1475,8 +1498,7 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
     curX = curX + bossIconSz + 5
     if bossLbl ~= "" then
       local ly = midY - lFont:getHeight() * 0.5
-      theme.drawTrackedText(bossLbl, curX, ly + 1, nil, lFont, COL_SHADOW_92, "left", 0.9)
-      theme.drawTrackedText(bossLbl, curX, ly, nil, lFont, COL_LBL_MUTED, "left", 0.9)
+      theme.drawTrackedTextShadowed(bossLbl, curX, ly, nil, lFont, COL_LBL_MUTED, "left", 0.9, 0.92)
       curX = curX + theme.measureTrackedText(bossLbl, lFont, 0.9) + 2
     end
     local ty = midY - tFont:getHeight() * 0.5
@@ -1502,8 +1524,7 @@ local function drawContextRow(world, viewW, ctxY, mode, opts, altarActive)
     lg.draw(swIc, curX + 6, midY, 0, 0.5, 0.5, 16, 16)
     lg.setBlendMode(prevB, prevA)
     local wy = midY - font:getHeight() * 0.5
-    theme.drawTrackedText(waveStr, curX + 16, wy + 1, nil, font, COL_SHADOW_92, "left", 0.55)
-    theme.drawTrackedText(waveStr, curX + 16, wy, nil, font, COL_WAVE_TXT, "left", 0.55)
+    theme.drawTrackedTextShadowed(waveStr, curX + 16, wy, nil, font, COL_WAVE_TXT, "left", 0.55, 0.92)
   end
   lg.setColor(1, 1, 1, 1)
 end
@@ -1555,8 +1576,7 @@ local function drawMetaStat(mx, my, iconKind, iconCol, lbl, valStr, valCol, show
   if showLbl and lbl and lbl ~= "" then
     local lf = theme.font("outfit", lblSz, 600)
     local ly = my - lf:getHeight() * 0.5
-    theme.drawTrackedText(lbl, xCur, ly + 1, nil, lf, COL_SHADOW_92, "left", 1.0)
-    theme.drawTrackedText(lbl, xCur, ly, nil, lf, COL_LBL_MUTED, "left", 1.0)
+    theme.drawTrackedTextShadowed(lbl, xCur, ly, nil, lf, COL_LBL_MUTED, "left", 1.0, 0.92)
     xCur = xCur + theme.measureTrackedText(lbl, lf, 1.0) + 5
   end
   local vf = theme.font("outfit", numSz, 600)

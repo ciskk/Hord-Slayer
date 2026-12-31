@@ -325,10 +325,10 @@ function M.render(world, player, cam, frameCount, postfx)
   local heroAlpha = max(0, min(1, (1 - evapP) * (1 - skelP)))
   local hasHero = (player ~= nil) and (heroAlpha > 0.02)
 
-  -- Reuse shared 2x hero sprite cache when alive; fall back to heroShadowBuf only while dying/dead
-  local cachedHeroCanvas, cachedHeroAx, cachedHeroAy = nil, 0, 0
+  -- Reuse shared 2x hero sprite/atlas cache when alive; fall back to heroShadowBuf only while dying/dead
+  local cachedHeroCanvas, cachedHeroAx, cachedHeroAy, cachedHeroQuad, cachedHeroFlipX = nil, 0, 0, nil, 1
   if hasHero and not isDying and not isDead then
-    cachedHeroCanvas, cachedHeroAx, cachedHeroAy = playerRenderer.getOrBakeHeroCanvas(
+    cachedHeroCanvas, cachedHeroAx, cachedHeroAy, cachedHeroQuad, cachedHeroFlipX = playerRenderer.getOrBakeHeroCanvas(
       player, player.characterKey or "KNIGHT", fc, world.bullets, false, false, false, 0, 0, false
     )
   end
@@ -415,7 +415,12 @@ function M.render(world, player, cam, frameCount, postfx)
     silShader:send("u_alphaMax", 0.72)
     lg.setColor(1, 1, 1, heroAlpha)
     if cachedHeroCanvas then
-      lg.draw(cachedHeroCanvas, player.x, player.y + 15, 0, 1.0, -flatY, cachedHeroAx, cachedHeroAy + 15, -skewX, 0)
+      if cachedHeroQuad then
+        local fx = cachedHeroFlipX or 1
+        lg.draw(cachedHeroCanvas, cachedHeroQuad, player.x, player.y + 15, 0, fx, -flatY, cachedHeroAx, cachedHeroAy + 15, -skewX * fx, 0)
+      else
+        lg.draw(cachedHeroCanvas, player.x, player.y + 15, 0, 1.0, -flatY, cachedHeroAx, cachedHeroAy + 15, -skewX, 0)
+      end
     elseif heroShadowBuf then
       lg.draw(heroShadowBuf, player.x, player.y + 15, 0, 1.0, -flatY, 48, 73, -skewX, 0)
     end

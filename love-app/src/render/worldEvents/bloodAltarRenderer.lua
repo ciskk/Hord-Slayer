@@ -29,6 +29,76 @@ local CHALICE_GRAD_STOPS = vg.compileStops({
   { 1.0, { 22 / 255, 5 / 255, 8 / 255, 1.0 } },   -- #160508
 })
 
+local GROUND_WARN_STOPS = vg.compileStops({
+  { 0.0,  { 1.0, 23 / 255, 68 / 255, 0.32 } },
+  { 0.65, { 214 / 255, 48 / 255, 49 / 255, 0.25 } },
+  { 1.0,  { 1.0, 82 / 255, 82 / 255, 0.22 } },
+})
+local GROUND_CLIMAX_STOPS = vg.compileStops({
+  { 0.0, { 243 / 255, 156 / 255, 18 / 255, 0.28 } },
+  { 0.5, { 214 / 255, 48 / 255, 49 / 255, 0.24 } },
+  { 1.0, { 1.0, 209 / 255, 102 / 255, 0.08 } },
+})
+local GROUND_NORMAL_STOPS = vg.compileStops({
+  { 0.0, { 180 / 255, 20 / 255, 36 / 255, 0.18 } },
+  { 0.6, { 120 / 255, 12 / 255, 24 / 255, 0.14 } },
+  { 1.0, { 1.0, 56 / 255, 56 / 255, 0.08 } },
+})
+
+local crystalGlowTex = nil
+local function getCrystalGlowTex()
+  if crystalGlowTex then return crystalGlowTex end
+  local sz = 64
+  local imgData = love.image.newImageData(sz, sz)
+  local half = sz * 0.5
+  imgData:mapPixel(function(px, py)
+    local dx = (px + 0.5 - half) / half
+    local dy = (py + 0.5 - half) / half
+    local d = sqrt(dx * dx + dy * dy)
+    if d >= 1 then return 0, 0, 0, 0 end
+    if d <= 0.5 then
+      local t = d / 0.5
+      local r = 1.0 + (214 / 255 - 1.0) * t
+      local g = 56 / 255 + (48 / 255 - 56 / 255) * t
+      local b = 56 / 255 + (49 / 255 - 56 / 255) * t
+      local a = 0.8 + (0.35 - 0.8) * t
+      return r, g, b, a
+    end
+    local t = (d - 0.5) / 0.5
+    local a = 0.35 * (1 - t)
+    return 214 / 255, 48 / 255, 49 / 255, a
+  end)
+  crystalGlowTex = love.graphics.newImage(imgData)
+  crystalGlowTex:setFilter("linear", "linear")
+  imgData:release()
+  return crystalGlowTex
+end
+
+local ritualGroundTex = nil
+local function getRitualGroundTex()
+  if ritualGroundTex then return ritualGroundTex end
+  local sz = 128
+  local imgData = love.image.newImageData(sz, sz)
+  local half = sz * 0.5
+  imgData:mapPixel(function(px, py)
+    local dx = (px + 0.5 - half) / half
+    local dy = (py + 0.5 - half) / half
+    local d = sqrt(dx * dx + dy * dy)
+    if d >= 1 then return 1, 1, 1, 0 end
+    local a
+    if d <= 0.60 then
+      a = 1.0 + (0.78 - 1.0) * (d / 0.60)
+    else
+      a = 0.78 + (0.38 - 0.78) * ((d - 0.60) / 0.40)
+    end
+    return 1, 1, 1, a
+  end)
+  ritualGroundTex = love.graphics.newImage(imgData)
+  ritualGroundTex:setFilter("linear", "linear")
+  imgData:release()
+  return ritualGroundTex
+end
+
 local function roundRectCustomPath(x, y, w, h, tl, tr, br, bl)
   vg.beginPath()
   vg.moveTo(x + tl, y)
@@ -43,13 +113,104 @@ local function roundRectCustomPath(x, y, w, h, tl, tr, br, bl)
   vg.closePath()
 end
 
-function M.draw(world, player, frameCount, fonts)
+local altarPedestalCanvas = nil
+local function getAltarPedestalCanvas()
+  if altarPedestalCanvas then return altarPedestalCanvas end
+  local lg = love.graphics
+  local c = lg.newCanvas(112, 80, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(56, 54)
+  vg.setFillColor(0, 0, 0, 0.68)
+  vg.fillEllipse(0, 8, 42, 18, 0, 28)
+  -- Tier 1 Hex Plinth (36x20)
+  vg.setFillColor("#140609")
+  vg.setStrokeColor("#8e1b24")
+  vg.setLineWidth(2.4)
+  vg.beginPath()
+  for i = 0, 5 do
+    local a = (i * PI) / 3
+    if i == 0 then vg.moveTo(cos(a) * 36, sin(a) * 20) else vg.lineTo(cos(a) * 36, sin(a) * 20) end
+  end
+  vg.closePath(); vg.fill(); vg.stroke()
+  -- Tier 2 Pedestal (26x14, y - 6)
+  vg.setFillColor("#22090e")
+  vg.setStrokeColor("#c0392b")
+  vg.setLineWidth(2.0)
+  vg.beginPath()
+  for i = 0, 5 do
+    local a = (i * PI) / 3
+    if i == 0 then vg.moveTo(cos(a) * 26, sin(a) * 14 - 6) else vg.lineTo(cos(a) * 26, sin(a) * 14 - 6) end
+  end
+  vg.closePath(); vg.fill(); vg.stroke()
+  -- 4 Mini-Obelisk bases
+  for o = 0, 3 do
+    local oAng = (o * PI * 0.5) + PI * 0.25
+    local ox, oy = cos(oAng) * 28, sin(oAng) * 16
+    vg.setFillColor("#18070b")
+    vg.setStrokeColor("#ff3838")
+    vg.setLineWidth(1)
+    vg.beginPath()
+    vg.moveTo(ox - 3, oy); vg.lineTo(ox, oy - 14); vg.lineTo(ox + 3, oy)
+    vg.closePath(); vg.fill(); vg.stroke()
+  end
+  -- Sacrificial Chalice + carved blood grooves
+  vg.setFillGradient(vg.linearGradientCompiled(-15, -26, 15, 0, CHALICE_GRAD_STOPS))
+  roundRectCustomPath(-15, -26, 30, 22, 5, 5, 2, 2)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor("#ff3838")
+  vg.setLineWidth(1.6)
+  vg.stroke()
+  vg.setStrokeColor(1.0, 75 / 255, 75 / 255, 0.85)
+  vg.setLineWidth(1.2)
+  vg.beginPath()
+  vg.moveTo(-9, -20); vg.lineTo(0, -10); vg.lineTo(9, -20)
+  vg.moveTo(0, -22); vg.lineTo(0, -7)
+  vg.stroke()
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  altarPedestalCanvas = c
+  return altarPedestalCanvas
+end
+
+local groundGradScratch = {
+  type = 2, x0 = 0, y0 = 0, r0 = 16, x1 = 0, y1 = 0, r1 = 190,
+  stopCount = 3, stops = nil, colors = nil, stopsId = 0,
+}
+
+function M.draw(world, player, frameCount, fonts, cam)
   if not world or not world.activeBloodAltar or world.bossMode or world.currentBoss then return end
   local altar = world.activeBloodAltar
+  local ax, ay = altar.x, altar.y
+  if cam then
+    local cullRad = (altar.ritualRadius or 190) + 120
+    if ax + cullRad < cam.x or ax - cullRad > cam.x + (cam.camViewW or 1280)
+      or ay + cullRad < cam.y or ay - cullRad > cam.y + (cam.camViewH or 720) then
+      return
+    end
+  end
   local lg = love.graphics
   local fc = frameCount or 0
   local baseAlpha = (altar.fadeAlpha ~= nil) and altar.fadeAlpha or 1.0
-  local ax, ay = altar.x, altar.y
 
   vg.push()
   vg.setAlpha(baseAlpha)
@@ -72,29 +233,22 @@ function M.draw(world, player, frameCount, fonts)
       or 0.06
     local edgeAlpha = isAct and (isWarn and 0.22 or 0.08) or 0.02
 
-    local groundGrad
+    -- A. Pre-baked zero-shader radial ground glow tinted by state
+    local rgTex = getRitualGroundTex()
+    local gTx, gTy = vg.transformPoint(ax, ay)
+    local prevGSh = lg.getShader()
+    if prevGSh then lg.setShader() end
     if isWarn then
-      groundGrad = vg.radialGradient(ax, ay, 16, ax, ay, rad, {
-        { 0.0,  { 1.0, 23 / 255, 68 / 255, centerAlpha } },
-        { 0.65, { 214 / 255, 48 / 255, 49 / 255, centerAlpha * 0.8 } },
-        { 1.0,  { 1.0, 82 / 255, 82 / 255, edgeAlpha } },
-      })
+      lg.setColor(1.0, 32 / 255, 68 / 255, centerAlpha * baseAlpha)
     elseif isClimax then
-      groundGrad = vg.radialGradient(ax, ay, 16, ax, ay, rad, {
-        { 0.0, { 243 / 255, 156 / 255, 18 / 255, centerAlpha } },
-        { 0.5, { 214 / 255, 48 / 255, 49 / 255, centerAlpha * 0.85 } },
-        { 1.0, { 1.0, 209 / 255, 102 / 255, edgeAlpha } },
-      })
+      lg.setColor(232 / 255, 118 / 255, 34 / 255, centerAlpha * baseAlpha)
     else
-      groundGrad = vg.radialGradient(ax, ay, 16, ax, ay, rad, {
-        { 0.0, { 180 / 255, 20 / 255, 36 / 255, centerAlpha } },
-        { 0.6, { 120 / 255, 12 / 255, 24 / 255, centerAlpha * 0.75 } },
-        { 1.0, { 1.0, 56 / 255, 56 / 255, edgeAlpha } },
-      })
+      lg.setColor(175 / 255, 24 / 255, 42 / 255, centerAlpha * baseAlpha)
     end
-    vg.setFillGradient(groundGrad)
-    vg.fillCircle(ax, ay, rad, 48)
-    vg.setFillGradient(nil)
+    local gSc = (rad * 2) / 128
+    lg.draw(rgTex, gTx, gTy, 0, gSc, gSc, 64, 64)
+    if prevGSh then lg.setShader(prevGSh) end
+    lg.setColor(1, 1, 1, 1)
 
     -- B. Arcane Rings (72px, 134px), Rotating Octagram & 8 Rotated White-Bordered Diamond Runes
     local ringCol = isWarn and { 1.0, 56 / 255, 56 / 255, 0.45 }
@@ -241,70 +395,28 @@ function M.draw(world, player, frameCount, fonts)
   vg.lineTo(ax, ay - beamH * 0.6)
   vg.stroke()
 
-  -- 3. Monolith / Two-Tier Obsidian Plinth, 4 Obelisks, Chalice & Floating Blood Crystal
-  vg.setFillColor(0, 0, 0, 0.68)
-  vg.fillEllipse(ax, ay + 8, 42, 18, 0, 28)
-
+  -- 3. Cached Two-Tier Obsidian Plinth, 4 Obelisks, Chalice + Live Flames & Blood Crystal
   vg.push()
   vg.translate(ax, ay)
+  local pedC = getAltarPedestalCanvas()
+  local pTx, pTy = vg.transformPoint(0, 0)
+  local prevPSh = lg.getShader()
+  local prevPB, prevPA = lg.getBlendMode()
+  if prevPSh then lg.setShader() end
+  lg.setBlendMode("alpha", "premultiplied")
+  lg.setColor(baseAlpha, baseAlpha, baseAlpha, baseAlpha)
+  lg.draw(pedC, pTx, pTy, 0, 1, 1, 56, 54)
+  lg.setBlendMode(prevPB, prevPA)
+  if prevPSh then lg.setShader(prevPSh) end
+  lg.setColor(1, 1, 1, 1)
 
-  -- Tier 1 Hex Plinth (36x20)
-  vg.setFillColor("#140609")
-  vg.setStrokeColor("#8e1b24")
-  vg.setLineWidth(2.4)
-  vg.beginPath()
-  for i = 0, 5 do
-    local a = (i * PI) / 3
-    if i == 0 then vg.moveTo(cos(a) * 36, sin(a) * 20) else vg.lineTo(cos(a) * 36, sin(a) * 20) end
-  end
-  vg.closePath()
-  vg.fill()
-  vg.stroke()
-
-  -- Tier 2 Pedestal (26x14, y - 6)
-  vg.setFillColor("#22090e")
-  vg.setStrokeColor("#c0392b")
-  vg.setLineWidth(2.0)
-  vg.beginPath()
-  for i = 0, 5 do
-    local a = (i * PI) / 3
-    if i == 0 then vg.moveTo(cos(a) * 26, sin(a) * 14 - 6) else vg.lineTo(cos(a) * 26, sin(a) * 14 - 6) end
-  end
-  vg.closePath()
-  vg.fill()
-  vg.stroke()
-
-  -- 4 Mini-Obelisks with floating crimson flames
+  -- 4 animated crimson flames above the mini-obelisks
+  vg.setFillColor("#ff7675")
   for o = 0, 3 do
     local oAng = (o * PI * 0.5) + PI * 0.25
     local ox, oy = cos(oAng) * 28, sin(oAng) * 16
-    vg.setFillColor("#18070b")
-    vg.setStrokeColor("#ff3838")
-    vg.setLineWidth(1)
-    vg.beginPath()
-    vg.moveTo(ox - 3, oy); vg.lineTo(ox, oy - 14); vg.lineTo(ox + 3, oy)
-    vg.closePath()
-    vg.fill()
-    vg.stroke()
-    vg.setFillColor("#ff7675")
-    vg.fillCircle(ox, oy - 18 + sin(fc * 0.12 + o * 1.5) * 2, 2.4, 12)
+    vg.fillCircle(ox, oy - 18 + sin(fc * 0.12 + o * 1.5) * 2, 2.4, 10)
   end
-
-  -- Sacrificial Chalice with diagonal linear gradient & carved blood grooves (chevron + vertical stem)
-  vg.setFillGradient(vg.linearGradientCompiled(-15, -26, 15, 0, CHALICE_GRAD_STOPS))
-  roundRectCustomPath(-15, -26, 30, 22, 5, 5, 2, 2)
-  vg.fill()
-  vg.setFillGradient(nil)
-  vg.setStrokeColor("#ff3838")
-  vg.setLineWidth(1.6)
-  vg.stroke()
-
-  vg.setStrokeColor(1.0, 75 / 255, 75 / 255, 0.85)
-  vg.setLineWidth(1.2)
-  vg.beginPath()
-  vg.moveTo(-9, -20); vg.lineTo(0, -10); vg.lineTo(9, -20)
-  vg.moveTo(0, -22); vg.lineTo(0, -7)
-  vg.stroke()
 
   -- Floating Blood Crystal (3-stop radial halo + faceted octahedron + bright 3D facet)
   local heartFloat = -38 + sin(fc * 0.08) * 3.5
@@ -313,9 +425,14 @@ function M.draw(world, player, frameCount, fonts)
   vg.translate(0, heartFloat)
   vg.scale(heartPulse, heartPulse)
 
-  vg.setFillGradient(vg.radialGradientCompiled(0, 0, 2, 0, 0, 18, CRYSTAL_GLOW_STOPS))
-  vg.fillCircle(0, 0, 18, 24)
-  vg.setFillGradient(nil)
+  local cgTex = getCrystalGlowTex()
+  local cTx, cTy = vg.transformPoint(0, 0)
+  local prevCSh = lg.getShader()
+  if prevCSh then lg.setShader() end
+  lg.setColor(1, 1, 1, vg.getAlpha())
+  lg.draw(cgTex, cTx, cTy, 0, (36 * heartPulse) / 64, (36 * heartPulse) / 64, 32, 32)
+  if prevCSh then lg.setShader(prevCSh) end
+  lg.setColor(1, 1, 1, 1)
 
   vg.setFillColor("#ff1744")
   vg.setStrokeColor("#ffffff")

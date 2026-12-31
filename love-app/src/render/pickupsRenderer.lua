@@ -511,6 +511,168 @@ function M.drawPropsDropsChests(world, frameCount, cam)
   lg.setColor(1, 1, 1, 1)
 end
 
+-- Pre-baked 320x64 HiDPI gem atlas + SpriteBatch (1 GPU draw call for all gems & ground shadows)
+local gemAtlas = nil
+local gemBatch = nil
+local gemQuads = {}
+local GEM_CANON_R = 10.0
+
+local function ensureGemBatch()
+  if gemBatch then return gemBatch end
+  local lg = love.graphics
+  local c = lg.newCanvas(320, 64, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+
+  -- Cell 0: Ground contact shadow ellipse centered at (32, 32)
+  lg.setColor(0, 0, 0, 0.30)
+  lg.ellipse("fill", 32, 32, 20, 7, 16)
+  gemQuads[0] = lg.newQuad(0, 0, 64, 64, 320, 64)
+
+  local rx = GEM_CANON_R * 0.95
+  local ry = GEM_CANON_R * 1.32
+
+  -- Cell 1: Tier 1 Cyan
+  do
+    local gx, gy = 64 + 32, 32
+    drawSoftGlow(gx, gy, GEM_CANON_R * 2.2, 0, 210 / 255, 211 / 255, 0.28)
+    lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+    lg.setLineWidth(2.6)
+    lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
+    lg.setColor(0.49, 0.98, 1.0, 1)
+    lg.polygon("fill", gx, gy - ry, gx - rx, gy, gx, gy)
+    lg.setColor(0.78, 1.0, 1.0, 1)
+    lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy)
+    lg.setColor(0.0, 0.55, 0.55, 1)
+    lg.polygon("fill", gx, gy + ry, gx - rx, gy, gx, gy)
+    lg.setColor(0.0, 0.77, 0.78, 1)
+    lg.polygon("fill", gx, gy + ry, gx + rx, gy, gx, gy)
+    lg.setColor(0.86, 1.0, 1.0, 0.85)
+    lg.setLineWidth(1.0)
+    lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
+    lg.setColor(1, 1, 1, 0.96)
+    lg.polygon("fill", gx, gy - ry * 0.36, gx + rx * 0.36, gy, gx, gy + ry * 0.36, gx - rx * 0.36, gy)
+    gemQuads[1] = lg.newQuad(64, 0, 64, 64, 320, 64)
+  end
+
+  -- Cell 2: Tier 2 Green
+  do
+    local gx, gy = 128 + 32, 32
+    drawSoftGlow(gx, gy, GEM_CANON_R * 2.2, 46 / 255, 204 / 255, 113 / 255, 0.28)
+    local hx, hy = rx * 0.92, ry * 0.44
+    local p0x, p0y = gx, gy - ry
+    local p1x, p1y = gx + hx, gy - hy
+    local p2x, p2y = gx + hx, gy + hy
+    local p3x, p3y = gx, gy + ry
+    local p4x, p4y = gx - hx, gy + hy
+    local p5x, p5y = gx - hx, gy - hy
+    lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+    lg.setLineWidth(2.6)
+    lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y)
+    lg.setColor(0.48, 0.93, 0.62, 1)
+    lg.polygon("fill", gx, gy, p5x, p5y, p0x, p0y)
+    lg.setColor(0.72, 1.0, 0.82, 1)
+    lg.polygon("fill", gx, gy, p0x, p0y, p1x, p1y)
+    lg.setColor(0.11, 0.54, 0.31, 1)
+    lg.polygon("fill", gx, gy, p3x, p3y, p4x, p4y, p5x, p5y)
+    lg.setColor(0.18, 0.80, 0.44, 1)
+    lg.polygon("fill", gx, gy, p1x, p1y, p2x, p2y, p3x, p3y)
+    lg.setColor(0.85, 1.0, 0.92, 0.85)
+    lg.setLineWidth(1.0)
+    lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y)
+    lg.setColor(1, 1, 1, 0.92)
+    lg.polygon("fill", gx, gy - ry * 0.40, gx + hx * 0.36, gy, gx, gy + ry * 0.40, gx - hx * 0.36, gy)
+    gemQuads[2] = lg.newQuad(128, 0, 64, 64, 320, 64)
+  end
+
+  -- Cell 3: Tier 3 Gold
+  do
+    local gx, gy = 192 + 32, 32
+    drawSoftGlow(gx, gy, GEM_CANON_R * 2.2, 241 / 255, 196 / 255, 15 / 255, 0.34)
+    lg.setColor(1, 232 / 255, 128 / 255, 0.38)
+    lg.setLineWidth(1.1)
+    lg.circle("line", gx, gy, GEM_CANON_R * 1.48, 24)
+    lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+    lg.setLineWidth(2.6)
+    lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
+    lg.setColor(1.0, 0.90, 0.43, 1)
+    lg.polygon("fill", gx, gy - ry, gx - rx, gy, gx, gy)
+    lg.setColor(1.0, 0.97, 0.80, 1)
+    lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy)
+    lg.setColor(0.72, 0.43, 0.01, 1)
+    lg.polygon("fill", gx, gy + ry, gx - rx, gy, gx, gy)
+    lg.setColor(0.90, 0.61, 0.00, 1)
+    lg.polygon("fill", gx, gy + ry, gx + rx, gy, gx, gy)
+    lg.setColor(1, 243 / 255, 176 / 255, 0.65)
+    lg.setLineWidth(0.9)
+    lg.line(gx, gy - ry, gx, gy + ry)
+    lg.setColor(184 / 255, 109 / 255, 3 / 255, 0.55)
+    lg.line(gx - rx, gy, gx + rx, gy)
+    lg.setColor(1, 243 / 255, 176 / 255, 0.95)
+    lg.setLineWidth(1.1)
+    lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
+    local crx, cry = rx * 0.36, ry * 0.36
+    lg.setColor(1, 1, 1, 0.96)
+    lg.polygon("fill", gx, gy - cry * 0.72, gx + crx * 0.72, gy, gx, gy + cry * 0.72, gx - crx * 0.72, gy)
+    gemQuads[3] = lg.newQuad(192, 0, 64, 64, 320, 64)
+  end
+
+  -- Cell 4: Tier 4 Super Violet Orb
+  do
+    local gx, gy = 256 + 32, 32
+    drawSoftGlow(gx, gy, GEM_CANON_R * 2.55, 224 / 255, 86 / 255, 253 / 255, 0.42)
+    local ox1, oy1 = rx * 0.58, ry * 0.72
+    local p0x, p0y = gx, gy - ry
+    local p1x, p1y = gx + ox1, gy - oy1
+    local p2x, p2y = gx + rx, gy
+    local p3x, p3y = gx + ox1, gy + oy1
+    local p4x, p4y = gx, gy + ry
+    local p5x, p5y = gx - ox1, gy + oy1
+    local p6x, p6y = gx - rx, gy
+    local p7x, p7y = gx - ox1, gy - oy1
+    lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
+    lg.setLineWidth(2.6)
+    lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y, p6x, p6y, p7x, p7y)
+    lg.setColor(0.82, 0.36, 0.98, 1)
+    lg.polygon("fill", gx, gy, p6x, p6y, p7x, p7y, p0x, p0y)
+    lg.setColor(0.98, 0.72, 1.0, 1)
+    lg.polygon("fill", gx, gy, p0x, p0y, p1x, p1y, p2x, p2y)
+    lg.setColor(0.56, 0.14, 0.74, 1)
+    lg.polygon("fill", gx, gy, p4x, p4y, p5x, p5y, p6x, p6y)
+    lg.setColor(0.76, 0.25, 0.92, 1)
+    lg.polygon("fill", gx, gy, p2x, p2y, p3x, p3y, p4x, p4y)
+    lg.setColor(1, 0.90, 1, 0.92)
+    lg.setLineWidth(1.1)
+    lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y, p6x, p6y, p7x, p7y)
+    drawStar4(gx, gy, GEM_CANON_R * 0.62, 1, 1, 1, 0.98)
+    gemQuads[4] = lg.newQuad(256, 0, 64, 64, 320, 64)
+  end
+
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  gemAtlas = c
+  gemBatch = lg.newSpriteBatch(gemAtlas, 512, "stream")
+  return gemBatch
+end
+
+function M.onLowMemory()
+  if gemBatch then gemBatch:release(); gemBatch = nil end
+  if gemAtlas then gemAtlas:release(); gemAtlas = nil end
+end
+
 -- Pass 2 (drawn AFTER puddles & Ignis/Kael ground, matching renderer.js:283)
 function M.drawGems(world, frameCount, cam)
   if not world or not world.gems or #world.gems == 0 then return end
@@ -520,6 +682,99 @@ function M.drawGems(world, frameCount, cam)
   local gemCount = #gems
   local simpleEffects = graphicsQuality.isPerformance()
   local vL, vR, vT, vB = getBounds(cam)
+
+  if not simpleEffects then
+    local batch = ensureGemBatch()
+    batch:clear()
+    batch:setColor(1, 1, 1, 1)
+    local hasSpecial = false
+    for i = 1, gemCount do
+      local g = gems[i]
+      local gx, gy = g.x, g.y
+      if not vL or (gx >= vL and gx <= vR and gy >= vT and gy <= vB) then
+        local isSuper = not not (g.isSuper or g.isSuperOrb or (g.tier == 4))
+        local baseColor = g.color
+        local tierIdx
+        if isSuper then tierIdx = 4
+        elseif g.tier == 3 or baseColor == "#f1c40f" then tierIdx = 3
+        elseif g.tier == 2 or baseColor == "#2ecc71" then tierIdx = 2
+        else tierIdx = 1 end
+        local baseR = g.radius or (tierIdx == 4 and 10.5 or (tierIdx == 3 and 6.5 or (tierIdx == 2 and 5.0 or 3.5)))
+        local pulseOff = g.pulseOffset or (i * 0.7)
+        local z = min(0, g.z or 0)
+        local bob = sin(fc * 0.10 + pulseOff) * (isSuper and 1.8 or 1.25)
+        local cy = gy + bob + z
+        local pulse = sin(fc * 0.15 + pulseOff) * (isSuper and 1.4 or 0.7)
+        local rad = max(3.2, baseR + pulse)
+        local hOff = max(0, -z - bob)
+        local shSc = max(0.42, 1 - hOff * 0.03)
+        batch:add(gemQuads[0], gx, gy + baseR * 1.18, 0, (baseR * 0.85 * shSc) / 20, (baseR * 0.30 * shSc) / 7, 32, 32)
+        local sc = rad / GEM_CANON_R
+        batch:add(gemQuads[tierIdx], gx, cy, 0, sc, sc, 32, 32)
+        if isSuper or (g.magnetized and g.pullStage == "PULL" and g.trailX) then
+          hasSpecial = true
+        end
+      end
+    end
+    if batch:getCount() > 0 then
+      local prevSh = lg.getShader()
+      local prevB, prevA = lg.getBlendMode()
+      if prevSh then lg.setShader() end
+      lg.setBlendMode("alpha", "premultiplied")
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(batch)
+      lg.setBlendMode(prevB, prevA)
+      if prevSh then lg.setShader(prevSh) end
+    end
+    if hasSpecial then
+      for i = 1, gemCount do
+        local g = gems[i]
+        local gx, gy = g.x, g.y
+        if not vL or (gx >= vL and gx <= vR and gy >= vT and gy <= vB) then
+          local isSuper = not not (g.isSuper or g.isSuperOrb or (g.tier == 4))
+          local isGold = (not isSuper) and (g.tier == 3 or g.color == "#f1c40f")
+          local isGreen = (not isSuper) and (not isGold) and (g.tier == 2 or g.color == "#2ecc71")
+          local baseR = g.radius or (isSuper and 10.5 or (isGold and 6.5 or (isGreen and 5.0 or 3.5)))
+          local pulseOff = g.pulseOffset or (i * 0.7)
+          local z = min(0, g.z or 0)
+          local bob = sin(fc * 0.10 + pulseOff) * (isSuper and 1.8 or 1.25)
+          local cy = gy + bob + z
+          local pulse = sin(fc * 0.15 + pulseOff) * (isSuper and 1.4 or 0.7)
+          local rad = max(3.2, baseR + pulse)
+          if g.magnetized and g.pullStage == "PULL" and g.trailX then
+            local hr, hg, hb = isSuper and (224 / 255) or (isGold and (241 / 255) or (isGreen and (46 / 255) or 0)),
+              isSuper and (86 / 255) or (isGold and (196 / 255) or (isGreen and (204 / 255) or (210 / 255))),
+              isSuper and (253 / 255) or (isGold and (15 / 255) or (isGreen and (113 / 255) or (211 / 255)))
+            drawFlightTrail(g.trailX, g.trailY, gx, cy, hr, hg, hb, isSuper and 5.6 or (isGold and 4.2 or 3.0))
+          end
+          if isSuper then
+            local ringR1 = rad * 1.65
+            local ringR2 = rad * 1.32
+            local ang1 = fc * 0.11 + pulseOff
+            local ang2 = -fc * 0.15 + pulseOff
+            lg.setColor(243 / 255, 164 / 255, 252 / 255, 0.50)
+            lg.setLineWidth(1.0)
+            lg.circle("line", gx, cy, ringR1, 24)
+            lg.setColor(1, 1, 1, 0.42)
+            lg.setLineWidth(0.85)
+            lg.ellipse("line", gx, cy, ringR2, ringR2 * 0.48, 22)
+            if gemCount <= 55 then
+              for sIdx = 0, 2 do
+                local sa = ang1 + sIdx * (TAU / 3)
+                drawStar4(gx + cos(sa) * ringR1, cy + sin(sa) * ringR1, 2.2, 1, 1, 1, 0.95)
+              end
+              local sa2 = ang2
+              lg.setColor(0.95, 0.72, 1, 0.95)
+              lg.circle("fill", gx + cos(sa2) * ringR2, cy + sin(sa2) * ringR2 * 0.48, 1.4, 8)
+            end
+          end
+        end
+      end
+    end
+    lg.setLineWidth(1)
+    lg.setColor(1, 1, 1, 1)
+    return
+  end
 
   for i = 1, gemCount do
     local g = gems[i]
@@ -534,215 +789,26 @@ function M.drawGems(world, frameCount, cam)
         else baseColor = "#00d2d3" end
       end
       local isGold = (not isSuper) and (g.tier == 3 or baseColor == "#f1c40f")
-      local isGreen = (not isSuper) and (not isGold) and (g.tier == 2 or baseColor == "#2ecc71")
       local br, bg, bb = hexToRgb(baseColor)
-      local baseR = g.radius or (isSuper and 10.5 or (isGold and 6.5 or (isGreen and 5.0 or 3.5)))
-
-      if simpleEffects then
-        local rx = baseR * 0.95
-        local ry = baseR * 1.35
-        -- Crisp gothic #0c101a outline for readability on any terrain
-        lg.setColor(12 / 255, 16 / 255, 26 / 255, 0.95)
-        lg.setLineWidth(2.0)
-        lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
-        if isGold then
-          lg.setColor(214 / 255, 137 / 255, 16 / 255, 1)
-          lg.polygon("fill", gx, gy - ry, gx - rx, gy, gx, gy + ry)
-          lg.setColor(255 / 255, 229 / 255, 102 / 255, 1)
-          lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy + ry)
-        else
-          lg.setColor(br, bg, bb, 1)
-          lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
-        end
-        if isSuper or isGold then
-          lg.setColor(1, isGold and 0.95 or 1, isGold and 0.69 or 1, 0.95)
-          lg.setLineWidth(1.0)
-          lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
-        end
+      local baseR = g.radius or (isSuper and 10.5 or (isGold and 6.5 or ((g.tier == 2) and 5.0 or 3.5)))
+      local rx = baseR * 0.95
+      local ry = baseR * 1.35
+      lg.setColor(12 / 255, 16 / 255, 26 / 255, 0.95)
+      lg.setLineWidth(2.0)
+      lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
+      if isGold then
+        lg.setColor(214 / 255, 137 / 255, 16 / 255, 1)
+        lg.polygon("fill", gx, gy - ry, gx - rx, gy, gx, gy + ry)
+        lg.setColor(255 / 255, 229 / 255, 102 / 255, 1)
+        lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy + ry)
       else
-        local pulseOff = g.pulseOffset or (i * 0.7)
-        local z = min(0, g.z or 0)
-        local bob = sin(fc * 0.10 + pulseOff) * (isSuper and 1.8 or 1.25)
-        local cy = gy + bob + z
-        local pulse = sin(fc * 0.15 + pulseOff) * (isSuper and 1.4 or 0.7)
-        local rad = max(3.2, baseR + pulse)
-        local rx = rad * 0.95
-        local ry = rad * 1.32
-
-        local hrGlow, hgGlow, hbGlow = br, bg, bb
-        if isSuper then hrGlow, hgGlow, hbGlow = 224 / 255, 86 / 255, 253 / 255
-        elseif isGold then hrGlow, hgGlow, hbGlow = 241 / 255, 196 / 255, 15 / 255
-        elseif isGreen then hrGlow, hgGlow, hbGlow = 46 / 255, 204 / 255, 113 / 255
-        else hrGlow, hgGlow, hbGlow = 0, 210 / 255, 211 / 255 end
-
-        -- 1. Luminous flight streak when magnetized & accelerating toward player
-        if g.magnetized and g.pullStage == "PULL" and g.trailX then
-          drawFlightTrail(g.trailX, g.trailY, gx, cy, hrGlow, hgGlow, hbGlow, isSuper and 5.6 or (isGold and 4.2 or 3.0))
-        end
-
-        -- 2. Ground contact shadow scaled by levitation & bounce height
-        local hOff = max(0, -z - bob)
-        local shSc = max(0.42, 1 - hOff * 0.03)
-        lg.setColor(0, 0, 0, 0.30 * shSc)
-        lg.ellipse("fill", gx, gy + baseR * 1.18, baseR * 0.85 * shSc, baseR * 0.30 * shSc, 12)
-
-        -- 3. Smooth pre-baked radial luminescence (1 draw call — zero stepped rings!)
-        drawSoftGlow(gx, cy, rad * (isSuper and 2.55 or 2.2), hrGlow, hgGlow, hbGlow, isSuper and 0.42 or (isGold and 0.34 or 0.28))
-
-        if isSuper then
-          -- Tier 4: Super Orbe Violeta — Dual counter-rotating orbital rings + octagonal faceted prism
-          local ringR1 = rad * 1.65
-          local ringR2 = rad * 1.32
-          local ang1 = fc * 0.11 + pulseOff
-          local ang2 = -fc * 0.15 + pulseOff
-          lg.setColor(243 / 255, 164 / 255, 252 / 255, 0.50)
-          lg.setLineWidth(1.0)
-          lg.circle("line", gx, cy, ringR1, 24)
-          lg.setColor(1, 1, 1, 0.42)
-          lg.setLineWidth(0.85)
-          lg.ellipse("line", gx, cy, ringR2, ringR2 * 0.48, 22)
-
-          -- 3 orbiting stars
-          if gemCount <= 55 then
-            for sIdx = 0, 2 do
-              local sa = ang1 + sIdx * (TAU / 3)
-              drawStar4(gx + cos(sa) * ringR1, cy + sin(sa) * ringR1, 2.2, 1, 1, 1, 0.95)
-            end
-            local sa2 = ang2
-            lg.setColor(0.95, 0.72, 1, 0.95)
-            lg.circle("fill", gx + cos(sa2) * ringR2, cy + sin(sa2) * ringR2 * 0.48, 1.4, 8)
-          end
-
-          -- Faceted octagonal prism with #0c101a gothic ink outline
-          local ox1, oy1 = rx * 0.58, ry * 0.72
-          local p0x, p0y = gx, cy - ry
-          local p1x, p1y = gx + ox1, cy - oy1
-          local p2x, p2y = gx + rx, cy
-          local p3x, p3y = gx + ox1, cy + oy1
-          local p4x, p4y = gx, cy + ry
-          local p5x, p5y = gx - ox1, cy + oy1
-          local p6x, p6y = gx - rx, cy
-          local p7x, p7y = gx - ox1, cy - oy1
-
-          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
-          lg.setLineWidth(2.6)
-          lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y, p6x, p6y, p7x, p7y)
-
-          -- 4-quadrant prism shading
-          lg.setColor(0.82, 0.36, 0.98, 1)
-          lg.polygon("fill", gx, cy, p6x, p6y, p7x, p7y, p0x, p0y)
-          lg.setColor(0.98, 0.72, 1.0, 1)
-          lg.polygon("fill", gx, cy, p0x, p0y, p1x, p1y, p2x, p2y)
-          lg.setColor(0.56, 0.14, 0.74, 1)
-          lg.polygon("fill", gx, cy, p4x, p4y, p5x, p5y, p6x, p6y)
-          lg.setColor(0.76, 0.25, 0.92, 1)
-          lg.polygon("fill", gx, cy, p2x, p2y, p3x, p3y, p4x, p4y)
-
-          -- Inner ridge rim + incandescent star core
-          lg.setColor(1, 0.90, 1, 0.92)
-          lg.setLineWidth(1.1)
-          lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y, p6x, p6y, p7x, p7y)
-          drawStar4(gx, cy, rad * 0.62, 1, 1, 1, 0.98)
-
-        elseif isGold then
-          -- Tier 3: Ouro — Royal 4-facet diamond + thin golden ring + 2 orbiting sparkles
-          local ringR = rad * 1.48
-          lg.setColor(1, 232 / 255, 128 / 255, 0.38)
-          lg.setLineWidth(0.9)
-          lg.circle("line", gx, cy, ringR, 20)
-          if gemCount <= 55 then
-            local orbAng = fc * 0.10 + pulseOff
-            lg.setColor(1, 245 / 255, 192 / 255, 0.95)
-            lg.circle("fill", gx + cos(orbAng) * ringR, cy + sin(orbAng) * ringR, 1.35, 8)
-            lg.circle("fill", gx + cos(orbAng + PI) * ringR, cy + sin(orbAng + PI) * ringR, 1.15, 8)
-          end
-
-          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
-          lg.setLineWidth(2.4)
-          lg.polygon("line", gx, cy - ry, gx + rx, cy, gx, cy + ry, gx - rx, cy)
-
-          lg.setColor(1.0, 0.90, 0.43, 1)
-          lg.polygon("fill", gx, cy - ry, gx - rx, cy, gx, cy)
-          lg.setColor(1.0, 0.97, 0.80, 1)
-          lg.polygon("fill", gx, cy - ry, gx + rx, cy, gx, cy)
-          lg.setColor(0.72, 0.43, 0.01, 1)
-          lg.polygon("fill", gx, cy + ry, gx - rx, cy, gx, cy)
-          lg.setColor(0.90, 0.61, 0.00, 1)
-          lg.polygon("fill", gx, cy + ry, gx + rx, cy, gx, cy)
-
-          lg.setColor(1, 243 / 255, 176 / 255, 0.65)
-          lg.setLineWidth(0.75)
-          lg.line(gx, cy - ry, gx, cy + ry)
-          lg.setColor(184 / 255, 109 / 255, 3 / 255, 0.55)
-          lg.line(gx - rx, cy, gx + rx, cy)
-
-          lg.setColor(1, 243 / 255, 176 / 255, 0.95)
-          lg.setLineWidth(1.05)
-          lg.polygon("line", gx, cy - ry, gx + rx, cy, gx, cy + ry, gx - rx, cy)
-
-          local crx, cry = rx * 0.36, ry * 0.36
-          lg.setColor(1, 1, 1, 0.96)
-          lg.polygon("fill", gx, cy - cry * 0.72, gx + crx * 0.72, cy, gx, cy + cry * 0.72, gx - crx * 0.72, cy)
-
-        elseif isGreen then
-          -- Tier 2: Esmeralda — 6-vertex elongated hexagonal crystal with 4 shaded facets
-          local hx = rx * 0.92
-          local hy = ry * 0.44
-          local p0x, p0y = gx, cy - ry
-          local p1x, p1y = gx + hx, cy - hy
-          local p2x, p2y = gx + hx, cy + hy
-          local p3x, p3y = gx, cy + ry
-          local p4x, p4y = gx - hx, cy + hy
-          local p5x, p5y = gx - hx, cy - hy
-
-          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
-          lg.setLineWidth(2.3)
-          lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y)
-
-          lg.setColor(0.48, 0.93, 0.62, 1) -- top-left #7bed9f
-          lg.polygon("fill", gx, cy, p5x, p5y, p0x, p0y)
-          lg.setColor(0.72, 1.0, 0.82, 1) -- top-right #b8ffd0
-          lg.polygon("fill", gx, cy, p0x, p0y, p1x, p1y)
-          lg.setColor(0.11, 0.54, 0.31, 1) -- bottom-left #1b8a4e
-          lg.polygon("fill", gx, cy, p3x, p3y, p4x, p4y, p5x, p5y)
-          lg.setColor(0.18, 0.80, 0.44, 1) -- bottom-right #2ecc71
-          lg.polygon("fill", gx, cy, p1x, p1y, p2x, p2y, p3x, p3y)
-
-          lg.setColor(0.85, 1.0, 0.92, 0.85)
-          lg.setLineWidth(0.9)
-          lg.polygon("line", p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, p5x, p5y)
-          lg.setColor(1, 1, 1, 0.92)
-          lg.polygon("fill", gx, cy - ry * 0.40, gx + hx * 0.36, cy, gx, cy + ry * 0.40, gx - hx * 0.36, cy)
-
-        else
-          -- Tier 1: Ciano — Crisp 4-facet ether shard with #0c101a gothic ink outline
-          lg.setColor(12 / 255, 16 / 255, 26 / 255, 1)
-          lg.setLineWidth(2.2)
-          lg.polygon("line", gx, cy - ry, gx + rx, cy, gx, cy + ry, gx - rx, cy)
-
-          lg.setColor(0.49, 0.98, 1.0, 1) -- top-left #7ef9ff
-          lg.polygon("fill", gx, cy - ry, gx - rx, cy, gx, cy)
-          lg.setColor(0.78, 1.0, 1.0, 1) -- top-right #c8ffff
-          lg.polygon("fill", gx, cy - ry, gx + rx, cy, gx, cy)
-          lg.setColor(0.0, 0.55, 0.55, 1) -- bottom-left #008b8d
-          lg.polygon("fill", gx, cy + ry, gx - rx, cy, gx, cy)
-          lg.setColor(0.0, 0.77, 0.78, 1) -- bottom-right #00c4c7
-          lg.polygon("fill", gx, cy + ry, gx + rx, cy, gx, cy)
-
-          lg.setColor(0.86, 1.0, 1.0, 0.85)
-          lg.setLineWidth(0.85)
-          lg.polygon("line", gx, cy - ry, gx + rx, cy, gx, cy + ry, gx - rx, cy)
-          lg.setColor(1, 1, 1, 0.96)
-          lg.polygon("fill", gx, cy - ry * 0.36, gx + rx * 0.36, cy, gx, cy + ry * 0.36, gx - rx * 0.36, cy)
-        end
-
-        -- 4. 4-point star sparkle glint (LOD capped above 38 gems)
-        local allowGlint = gemCount <= 38 or isSuper or isGold or ((i - 1) % 3 == 0)
-        local glintPhase = allowGlint and sin(fc * 0.22 + pulseOff) or -1
-        if glintPhase > 0.30 then
-          local gs = (isSuper and 4.6 or (isGold and 3.8 or 2.8)) * glintPhase
-          drawStar4(gx - rx * 0.24, cy - ry * 0.38, gs, 1, 1, 1, 0.98)
-        end
+        lg.setColor(br, bg, bb, 1)
+        lg.polygon("fill", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
+      end
+      if isSuper or isGold then
+        lg.setColor(1, isGold and 0.95 or 1, isGold and 0.69 or 1, 0.95)
+        lg.setLineWidth(1.0)
+        lg.polygon("line", gx, gy - ry, gx + rx, gy, gx, gy + ry, gx - rx, gy)
       end
     end
   end
@@ -856,19 +922,26 @@ function M.drawOverlayFX(world, fontSmall, cam)
     end
   end
 
-  -- 3. Centered parabolic damage numbers (font-grouped: at most 2 setFont calls + cached widths)
+  -- 3. Centered parabolic damage numbers (batched via reusable love.graphics.Text, zero-GC)
   local texts = world.damageTexts or {}
   if #texts > 0 then
-    local prevFont = lg.getFont()
     local critFont = theme.font("outfit", 32, 700)
     local normFont = theme.font("outfit", 24, 700)
-    local critDirs = (#texts > 8) and 4 or #CRIT_OUTLINE_DIRS
+    local critDirs = (#texts > 10) and 2 or ((#texts > 6) and 4 or #CRIT_OUTLINE_DIRS)
     local normHH = normFont:getHeight() * 0.25
     local critHH = critFont:getHeight() * 0.25
     local hasCrits = false
+    if not M._normDmgText then M._normDmgText = lg.newText(normFont) end
+    if not M._critDmgText then M._critDmgText = lg.newText(critFont) end
+    if not M._dmgColScratch then M._dmgColScratch = { { 1, 1, 1, 1 }, "" } end
+    local normTxt = M._normDmgText
+    local critTxt = M._critDmgText
+    local colPair = M._dmgColScratch
+    local colTbl = colPair[1]
+    normTxt:clear()
+    critTxt:clear()
+    local normAdded, critAdded = 0, 0
 
-    -- Pass A: Normal damage texts (1 setFont call)
-    local normFontSet = false
     for i = 1, #texts do
       local dt = texts[i]
       if dt.isCrit then
@@ -877,10 +950,6 @@ function M.drawOverlayFX(world, fontSmall, cam)
         local maxL = max(1, dt.maxLife or 30)
         local alpha = max(0, (dt.life or 0) / maxL) * fxAlpha
         if alpha > 0.01 then
-          if not normFontSet then
-            lg.setFont(normFont)
-            normFontSet = true
-          end
           local txt = dt._txt
           if txt == nil then
             txt = tostring(dt.text or "")
@@ -888,25 +957,21 @@ function M.drawOverlayFX(world, fontSmall, cam)
             dt._hw = normFont:getWidth(txt) * 0.25
           end
           local cr, cg, cb = hexToRgb(dt.color or "#ffffff")
-          lg.setColor(cr, cg, cb, alpha)
-          lg.print(txt, dt.x - dt._hw, dt.y - normHH, 0, 0.5, 0.5)
+          colTbl[1], colTbl[2], colTbl[3], colTbl[4] = cr, cg, cb, alpha
+          colPair[2] = txt
+          normTxt:add(colPair, dt.x - dt._hw, dt.y - normHH, 0, 0.5, 0.5)
+          normAdded = normAdded + 1
         end
       end
     end
 
-    -- Pass B: Critical damage texts (1 setFont call + symmetric 4-tap outline when busy)
     if hasCrits then
-      local critFontSet = false
       for i = 1, #texts do
         local dt = texts[i]
         if dt.isCrit and (not vLeft or (dt.x >= vLeft and dt.x <= vRight and dt.y >= vTop and dt.y <= vBottom)) then
           local maxL = max(1, dt.maxLife or 38)
           local alpha = max(0, (dt.life or 0) / maxL) * fxAlpha
           if alpha > 0.01 then
-            if not critFontSet then
-              lg.setFont(critFont)
-              critFontSet = true
-            end
             local txt = dt._txt
             if txt == nil then
               txt = tostring(dt.text or "")
@@ -915,18 +980,30 @@ function M.drawOverlayFX(world, fontSmall, cam)
             end
             local cr, cg, cb = hexToRgb(dt.color or "#f1c40f")
             local dx, dy = dt.x - dt._hw, dt.y - critHH
-            lg.setColor(211 / 255, 84 / 255, 0, alpha) -- #d35400
-            for dIdx = 1, critDirs do
-              local d = CRIT_OUTLINE_DIRS[dIdx]
-              lg.print(txt, dx + d[1], dy + d[2], 0, 0.5, 0.5)
+            colPair[2] = txt
+            colTbl[1], colTbl[2], colTbl[3], colTbl[4] = 211 / 255, 84 / 255, 0, alpha
+            if critDirs == 2 then
+              critTxt:add(colPair, dx + 1.0, dy + 1.0, 0, 0.5, 0.5)
+              critTxt:add(colPair, dx - 1.0, dy - 0.8, 0, 0.5, 0.5)
+            else
+              for dIdx = 1, critDirs do
+                local d = CRIT_OUTLINE_DIRS[dIdx]
+                critTxt:add(colPair, dx + d[1], dy + d[2], 0, 0.5, 0.5)
+              end
             end
-            lg.setColor(cr, cg, cb, alpha)
-            lg.print(txt, dx, dy, 0, 0.5, 0.5)
+            colTbl[1], colTbl[2], colTbl[3], colTbl[4] = cr, cg, cb, alpha
+            critTxt:add(colPair, dx, dy, 0, 0.5, 0.5)
+            critAdded = critAdded + 1
           end
         end
       end
     end
-    if prevFont then lg.setFont(prevFont) end
+
+    if normAdded > 0 or critAdded > 0 then
+      lg.setColor(1, 1, 1, 1)
+      if normAdded > 0 then lg.draw(normTxt) end
+      if critAdded > 0 then lg.draw(critTxt) end
+    end
   end
 
   lg.setColor(1, 1, 1, 1)
@@ -970,33 +1047,41 @@ function M.drawPlayerChestArrows(world, player, frameCount)
         local x2 = player.x + cos(angle) * (orbitR - 6)
         local y2 = player.y + sin(angle) * (orbitR - 6)
 
-        -- 1. Pre-compiled 4-stop linear gradient light beam (zero GC)
-        vg.push()
-        vg.setIdentity()
-        vg.setAlpha(trailAlpha)
-        local comp = isAltar and ARROW_BEAM_STOPS.ALTAR or (isMini and ARROW_BEAM_STOPS.MINI or ARROW_BEAM_STOPS.BOSS)
-        arrowBeamGrad.x0, arrowBeamGrad.y0 = x1, y1
-        arrowBeamGrad.x1, arrowBeamGrad.y1 = x2, y2
-        arrowBeamGrad.stopCount = comp.stopCount
-        arrowBeamGrad.stops = comp.stops
-        arrowBeamGrad.colors = comp.colors
-        arrowBeamGrad.stopsId = comp.stopsId
-        vg.setStrokeGradient(arrowBeamGrad)
-        vg.setLineWidth(isMini and 2.2 or 2.8)
-        vg.setLineCap("round")
-        vg.beginPath()
-        vg.moveTo(x1, y1)
-        vg.lineTo(x2, y2)
-        vg.stroke()
-        vg.setStrokeGradient(nil)
-        vg.beginPath()
-        vg.pop()
+        -- 1. Zero-shader 4-vert gradient beam mesh (zero GC, zero shader switches)
+        local lg = love.graphics
+        if not M._arrowBeamMesh then
+          M._arrowBeamMesh = lg.newMesh(4, "strip", "stream")
+          M._arrowBeamVerts = {
+            { 0, 0, 0, 0, 1, 1, 1, 0 },
+            { 0, 0, 0, 0, 1, 1, 1, 0 },
+            { 0, 0, 0, 0, 1, 1, 1, 1 },
+            { 0, 0, 0, 0, 1, 1, 1, 1 },
+          }
+        end
+        local halfW = isMini and 1.1 or 1.4
+        local px, py = -sin(angle) * halfW, cos(angle) * halfW
+        local bv = M._arrowBeamVerts
+        local a0 = 0.05 * trailAlpha
+        local a1 = trailAlpha
+        bv[1][1], bv[1][2] = x1 + px, y1 + py
+        bv[1][5], bv[1][6], bv[1][7], bv[1][8] = pr, pg, pb, a0
+        bv[2][1], bv[2][2] = x1 - px, y1 - py
+        bv[2][5], bv[2][6], bv[2][7], bv[2][8] = pr, pg, pb, a0
+        bv[3][1], bv[3][2] = x2 + px, y2 + py
+        bv[3][5], bv[3][6], bv[3][7], bv[3][8] = pr, pg, pb, a1
+        bv[4][1], bv[4][2] = x2 - px, y2 - py
+        bv[4][5], bv[4][6], bv[4][7], bv[4][8] = pr, pg, pb, a1
+        M._arrowBeamMesh:setVertices(bv)
+        local prevSh = lg.getShader()
+        if prevSh then lg.setShader() end
+        lg.setColor(1, 1, 1, 1)
+        lg.draw(M._arrowBeamMesh)
+        if prevSh then lg.setShader(prevSh) end
 
         -- 2. Runic spear chevron on orbit
         local ax = player.x + cos(angle) * orbitR
         local ay = player.y + sin(angle) * orbitR
         local arrowAlpha = (0.9 + sin(fc * 0.18) * 0.1) * proximityAlpha
-        local lg = love.graphics
         lg.push()
         lg.translate(ax, ay)
         lg.rotate(angle)

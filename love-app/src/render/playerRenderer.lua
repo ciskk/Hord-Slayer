@@ -47,6 +47,99 @@ local function getAuraGradient(isEvolved, radius)
   return grad
 end
 
+local auraCanvasCache = {}
+local orbitalRingCache = {}
+
+local function getAuraCanvas(isEvolved)
+  local key = isEvolved and 2 or 1
+  if auraCanvasCache[key] then return auraCanvasCache[key] end
+  local sz = 256
+  local cx, cy = 128, 128
+  local r = 120
+  local c = love.graphics.newCanvas(sz, sz, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local lg = love.graphics
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(cx, cy)
+  vg.setFillGradient(getAuraGradient(isEvolved, r))
+  vg.fillCircle(0, 0, r)
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(isEvolved and "rgba(241, 196, 15, 0.28)" or "rgba(241, 196, 15, 0.18)")
+  vg.setLineWidth(isEvolved and 1.6 or 1.0)
+  vg.strokeCircle(0, 0, r)
+  local innerRingR = r * (isEvolved and 0.82 or 0.86)
+  vg.setStrokeColor(isEvolved and "rgba(255, 215, 0, 0.14)" or "rgba(241, 196, 15, 0.09)")
+  vg.setLineWidth(0.8)
+  vg.setLineDash({ 3, 9 })
+  vg.strokeCircle(0, 0, innerRingR)
+  vg.setLineDash(nil)
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  auraCanvasCache[key] = c
+  return c
+end
+
+local function getOrbitalRingCanvas(isEvolved)
+  local key = isEvolved and 2 or 1
+  if orbitalRingCache[key] then return orbitalRingCache[key] end
+  local sz = 220
+  local cx, cy = 110, 110
+  local orbDist = isEvolved and 88 or 72
+  local c = love.graphics.newCanvas(sz, sz, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local lg = love.graphics
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(cx, cy)
+  vg.setStrokeColor(isEvolved and "rgba(241, 196, 15, 0.28)" or "rgba(52, 152, 219, 0.20)")
+  vg.setLineWidth(isEvolved and 2.2 or 1.4)
+  vg.strokeCircle(0, 0, orbDist)
+  vg.setStrokeColor(isEvolved and "rgba(243, 156, 18, 0.18)" or "rgba(41, 128, 185, 0.14)")
+  vg.setLineWidth(1)
+  vg.setLineDash({ 4, 8 })
+  vg.strokeCircle(0, 0, orbDist + (isEvolved and 6 or 4))
+  vg.setLineDash(nil)
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  orbitalRingCache[key] = c
+  return c
+end
+
 function M.drawPlayerAura(player, frameCount)
   if not player or ((player.auraLvl or 0) <= 0 and not player.evolvedAura) then return end
 
@@ -54,89 +147,92 @@ function M.drawPlayerAura(player, frameCount)
   local baseRadius = (isEvolved and 150 or 65) + (player.auraLvl or 0) * 18
   local breathing = math_sin(frameCount * 0.05) * 2.5
   local auraRadius = math_max(10, baseRadius + breathing)
+  local px, py = player.x, player.y
+  local effA = vg.getAlpha()
+  local lg = love.graphics
+  local prevShader = lg.getShader()
+  local prevBlend, prevAlphaMode = lg.getBlendMode()
+  if prevShader then lg.setShader() end
 
-  vg.push()
-  vg.translate(player.x, player.y)
+  -- 1-3. Pre-baked Celestial Light Field + Outer Rim + Inner Dashed Rune Ring (1 premultiplied draw)
+  local auraC = getAuraCanvas(isEvolved)
+  local sc = auraRadius / 120
+  lg.setBlendMode("alpha", "premultiplied")
+  lg.setColor(effA, effA, effA, effA)
+  lg.draw(auraC, px, py, 0, sc, sc, 128, 128)
 
-  -- 1. Celestial Light Field
-  vg.setFillGradient(getAuraGradient(isEvolved, auraRadius))
-  vg.fillCircle(0, 0, auraRadius)
-
-  -- 2. Outer Thin Rim
-  vg.setStrokeColor(isEvolved and "rgba(241, 196, 15, 0.28)" or "rgba(241, 196, 15, 0.18)")
-  vg.setLineWidth(isEvolved and 1.6 or 1.0)
-  vg.strokeCircle(0, 0, auraRadius)
-
-  -- 3. Inner Dashed Rune Ring & 4 Rotating Cardinal Nodes
-  local innerRingR = auraRadius * (isEvolved and 0.82 or 0.86)
-  vg.setStrokeColor(isEvolved and "rgba(255, 215, 0, 0.14)" or "rgba(241, 196, 15, 0.09)")
-  vg.setLineWidth(0.8)
-  vg.setLineDash({ 3, 9 })
-  vg.strokeCircle(0, 0, innerRingR)
-  vg.setLineDash(nil)
-
+  -- Dynamic overlays in native LÖVE calls (zero shader, zero table allocs)
+  lg.setBlendMode("alpha", "alphamultiply")
   local cardAngle = frameCount * 0.008
-  vg.setFillColor(isEvolved and "rgba(255, 235, 150, 0.35)" or "rgba(241, 196, 15, 0.25)")
+  if isEvolved then
+    lg.setColor(1, 235 / 255, 150 / 255, 0.35 * effA)
+  else
+    lg.setColor(241 / 255, 196 / 255, 15 / 255, 0.25 * effA)
+  end
+  local dotR = isEvolved and 2.2 or 1.5
   for k = 0, 3 do
-    local ang = cardAngle + (k * math_pi / 2)
-    vg.fillCircle(math_cos(ang) * auraRadius, math_sin(ang) * auraRadius, isEvolved and 2.2 or 1.5)
+    local ang = cardAngle + (k * math_pi * 0.5)
+    lg.circle("fill", px + math_cos(ang) * auraRadius, py + math_sin(ang) * auraRadius, dotR, 8)
   end
 
   -- 4. Purification Tick Wave
   if player.auraTickFlash and player.auraTickFlash > 0.01 then
     local flashProgress = 1 - player.auraTickFlash
     local waveRadius = auraRadius * (0.25 + flashProgress * 0.75)
-    local waveAlpha = player.auraTickFlash * (isEvolved and 0.35 or 0.22)
+    local waveAlpha = player.auraTickFlash * (isEvolved and 0.35 or 0.22) * effA
     if isEvolved then
-      vg.setStrokeColor({ 1, 235 / 255, 150 / 255, waveAlpha })
+      lg.setColor(1, 235 / 255, 150 / 255, waveAlpha)
     else
-      vg.setStrokeColor({ 241 / 255, 196 / 255, 15 / 255, waveAlpha })
+      lg.setColor(241 / 255, 196 / 255, 15 / 255, waveAlpha)
     end
-    vg.setLineWidth(1.6)
-    vg.strokeCircle(0, 0, waveRadius)
+    lg.setLineWidth(1.6)
+    lg.circle("line", px, py, waveRadius, 40)
   end
 
   -- 5. Floating Divine Sparks
   local sparkCount = isEvolved and 4 or 2
+  local sparkR = isEvolved and 1.4 or 1.0
   for s = 0, sparkCount - 1 do
     local seed = s * 73.13
     local sparkDist = ((frameCount * 0.45 + seed * 19) % (auraRadius * 0.72)) + 14
     local sparkAng = seed + math_sin(frameCount * 0.015 + s) * 0.6
-    local sx = math_cos(sparkAng) * sparkDist
-    local sy = math_sin(sparkAng) * sparkDist - ((frameCount * 0.3 + seed) % 18)
+    local sx = px + math_cos(sparkAng) * sparkDist
+    local sy = py + math_sin(sparkAng) * sparkDist - ((frameCount * 0.3 + seed) % 18)
     local lifeRatio = sparkDist / (auraRadius * 0.72)
-    local sparkAlpha = math_sin(lifeRatio * math_pi) * (isEvolved and 0.32 or 0.20)
+    local sparkAlpha = math_sin(lifeRatio * math_pi) * (isEvolved and 0.32 or 0.20) * effA
     if sparkAlpha > 0.02 then
       if isEvolved then
-        vg.setFillColor({ 1, 250 / 255, 200 / 255, sparkAlpha })
+        lg.setColor(1, 250 / 255, 200 / 255, sparkAlpha)
       else
-        vg.setFillColor({ 1, 235 / 255, 160 / 255, sparkAlpha })
+        lg.setColor(1, 235 / 255, 160 / 255, sparkAlpha)
       end
-      vg.fillCircle(sx, sy, isEvolved and 1.4 or 1.0)
+      lg.circle("fill", sx, sy, sparkR, 8)
     end
   end
 
   -- 6. Celestial Sanctuary Evolved 8-Point Star Rune
   if isEvolved then
-    vg.push()
-    vg.rotate(frameCount * 0.003)
-    vg.setStrokeColor("rgba(255, 215, 0, 0.06)")
-    vg.setLineWidth(0.8)
+    lg.push()
+    lg.translate(px, py)
+    lg.rotate(frameCount * 0.003)
+    lg.setColor(1, 215 / 255, 0, 0.06 * effA)
+    lg.setLineWidth(0.8)
     local starR = auraRadius * 0.38
-    vg.beginPath()
-    for p = 0, 7 do
-      local a1 = p * math_pi / 4
-      local sr = (p % 2 == 0) and starR or (starR * 0.55)
-      local px = math_cos(a1) * sr
-      local py = math_sin(a1) * sr
-      if p == 0 then vg.moveTo(px, py) else vg.lineTo(px, py) end
-    end
-    vg.closePath()
-    vg.stroke()
-    vg.pop()
+    lg.polygon("line",
+      starR, 0,
+      starR * 0.55 * 0.7071, starR * 0.55 * 0.7071,
+      0, starR,
+      -starR * 0.55 * 0.7071, starR * 0.55 * 0.7071,
+      -starR, 0,
+      -starR * 0.55 * 0.7071, -starR * 0.55 * 0.7071,
+      0, -starR,
+      starR * 0.55 * 0.7071, -starR * 0.55 * 0.7071)
+    lg.pop()
   end
 
-  vg.pop()
+  lg.setBlendMode(prevBlend, prevAlphaMode)
+  if prevShader then lg.setShader(prevShader) end
+  lg.setColor(1, 1, 1, 1)
 end
 
 local bookSpriteCache = {}
@@ -233,68 +329,79 @@ function M.drawPlayerOrbitals(player)
 
   local orbDist = player.evolvedOrbitals and 88 or 72
   local isEvolved = not not player.evolvedOrbitals
+  local px, py = player.x, player.y
+  local effA = vg.getAlpha()
+  local lg = love.graphics
+  local prevShader = lg.getShader()
+  local prevBlend, prevAlphaMode = lg.getBlendMode()
+  if prevShader then lg.setShader() end
 
-  vg.setStrokeColor(isEvolved and "rgba(241, 196, 15, 0.28)" or "rgba(52, 152, 219, 0.20)")
-  vg.setLineWidth(isEvolved and 2.2 or 1.4)
-  vg.strokeCircle(player.x, player.y, orbDist)
+  -- Pre-baked solid + outer dashed orbital rings (1 premultiplied draw, zero shader/dash allocs)
+  local ringC = getOrbitalRingCanvas(isEvolved)
+  lg.setBlendMode("alpha", "premultiplied")
+  lg.setColor(effA, effA, effA, effA)
+  lg.draw(ringC, px, py, 0, 1, 1, 110, 110)
 
-  vg.setStrokeColor(isEvolved and "rgba(243, 156, 18, 0.18)" or "rgba(41, 128, 185, 0.14)")
-  vg.setLineWidth(1)
-  vg.setLineDash({ 4, 8 })
-  vg.strokeCircle(player.x, player.y, orbDist + (isEvolved and 6 or 4))
-  vg.setLineDash(nil)
-
+  lg.setBlendMode("alpha", "alphamultiply")
   local orbitalAngle = player.orbitalAngle or 0
   if player.orbitals == 3 then
-    vg.setStrokeColor(isEvolved and "rgba(241, 196, 15, 0.16)" or "rgba(52, 152, 219, 0.12)")
-    vg.setLineWidth(isEvolved and 1.4 or 1.0)
-    vg.beginPath()
-    for oIdx = 0, 2 do
-      local a = orbitalAngle + (oIdx * (TAU / 3))
-      local bx = player.x + math_cos(a) * orbDist
-      local by = player.y + math_sin(a) * orbDist
-      if oIdx == 0 then vg.moveTo(bx, by) else vg.lineTo(bx, by) end
+    if isEvolved then
+      lg.setColor(241 / 255, 196 / 255, 15 / 255, 0.16 * effA)
+    else
+      lg.setColor(52 / 255, 152 / 255, 219 / 255, 0.12 * effA)
     end
-    vg.closePath()
-    vg.stroke()
+    lg.setLineWidth(isEvolved and 1.4 or 1.0)
+    local a0, a1, a2 = orbitalAngle, orbitalAngle + TAU / 3, orbitalAngle + (TAU * 2) / 3
+    lg.polygon("line",
+      px + math_cos(a0) * orbDist, py + math_sin(a0) * orbDist,
+      px + math_cos(a1) * orbDist, py + math_sin(a1) * orbDist,
+      px + math_cos(a2) * orbDist, py + math_sin(a2) * orbDist)
   elseif player.orbitals == 2 then
-    vg.setStrokeColor(isEvolved and "rgba(241, 196, 15, 0.14)" or "rgba(52, 152, 219, 0.10)")
-    vg.setLineWidth(1.0)
+    if isEvolved then
+      lg.setColor(241 / 255, 196 / 255, 15 / 255, 0.14 * effA)
+    else
+      lg.setColor(52 / 255, 152 / 255, 219 / 255, 0.10 * effA)
+    end
+    lg.setLineWidth(1.0)
     local a1 = orbitalAngle
     local a2 = orbitalAngle + math_pi
-    vg.beginPath()
-    vg.moveTo(player.x + math_cos(a1) * orbDist, player.y + math_sin(a1) * orbDist)
-    vg.lineTo(player.x + math_cos(a2) * orbDist, player.y + math_sin(a2) * orbDist)
-    vg.stroke()
+    lg.line(
+      px + math_cos(a1) * orbDist, py + math_sin(a1) * orbDist,
+      px + math_cos(a2) * orbDist, py + math_sin(a2) * orbDist)
   end
 
   local bookSprite = getBookSprite(isEvolved)
   local trailLength = isEvolved and 0.36 or 0.22
 
+  -- Draw all trail dots first (alpha), then all books (premultiplied) to minimize blend flips
   for oIdx = 0, player.orbitals - 1 do
     local angle = orbitalAngle + (oIdx * (TAU / player.orbitals))
-    local ox = player.x + math_cos(angle) * orbDist
-    local oy = player.y + math_sin(angle) * orbDist
-
     for s = 1, 2 do
       local tAngle = angle - (trailLength * (s / 2))
-      local tx = player.x + math_cos(tAngle) * orbDist
-      local ty = player.y + math_sin(tAngle) * orbDist
-      local alpha = (1 - s / 2.5) * (isEvolved and 0.30 or 0.20)
+      local tx = px + math_cos(tAngle) * orbDist
+      local ty = py + math_sin(tAngle) * orbDist
+      local alpha = (1 - s / 2.5) * (isEvolved and 0.30 or 0.20) * effA
       if isEvolved then
-        vg.setFillColor({ 241 / 255, 196 / 255, 15 / 255, alpha })
+        lg.setColor(241 / 255, 196 / 255, 15 / 255, alpha)
       else
-        vg.setFillColor({ 0, 206 / 255, 201 / 255, alpha })
+        lg.setColor(0, 206 / 255, 201 / 255, alpha)
       end
-      vg.fillCircle(tx, ty, (isEvolved and 5.5 or 4.0) * (1 - s / 2.5))
+      lg.circle("fill", tx, ty, (isEvolved and 5.5 or 4.0) * (1 - s / 2.5), 10)
     end
-
-    love.graphics.setShader()
-    love.graphics.setBlendMode("alpha", "premultiplied")
-    love.graphics.setColor(1, 1, 1, 1)
-    love.graphics.draw(bookSprite, ox, oy, angle + math_pi * 0.5, 0.5, 0.5, 64, 64)
-    love.graphics.setBlendMode("alpha", "alphamultiply")
   end
+
+  lg.setBlendMode("alpha", "premultiplied")
+  lg.setColor(effA, effA, effA, effA)
+  for oIdx = 0, player.orbitals - 1 do
+    local angle = orbitalAngle + (oIdx * (TAU / player.orbitals))
+    local ox = px + math_cos(angle) * orbDist
+    local oy = py + math_sin(angle) * orbDist
+    lg.draw(bookSprite, ox, oy, angle + math_pi * 0.5, 0.5, 0.5, 64, 64)
+  end
+
+  lg.setBlendMode(prevBlend, prevAlphaMode)
+  if prevShader then lg.setShader(prevShader) end
+  lg.setColor(1, 1, 1, 1)
 end
 
 local BARBARIAN_DRAW_MAX = 58
@@ -512,6 +619,30 @@ local HERO_CANVAS_H = 160
 local HERO_ANCHOR_X = 80
 local HERO_ANCHOR_Y = 92
 local heroSpriteCanvas = nil
+local HERO_ATLAS_COLS = 4
+local HERO_ATLAS_ROWS = 5
+local HERO_ATLAS_W = HERO_CANVAS_W * HERO_ATLAS_COLS
+local HERO_ATLAS_H = HERO_CANVAS_H * HERO_ATLAS_ROWS
+local heroPoseAtlas = nil
+local atlasQuads = {}
+local atlasCellBaked = {}
+local atlasHero = nil
+local atlasDpi = -1
+local atlasStaticMask = -1
+
+for idx = 0, (HERO_ATLAS_COLS * HERO_ATLAS_ROWS) - 1 do
+  local col = idx % HERO_ATLAS_COLS
+  local row = math_floor(idx / HERO_ATLAS_COLS)
+  atlasQuads[idx] = love.graphics.newQuad(col * HERO_CANVAS_W, row * HERO_CANVAS_H, HERO_CANVAS_W, HERO_CANVAS_H, HERO_ATLAS_W, HERO_ATLAS_H)
+  atlasCellBaked[idx] = false
+end
+
+local function clearAtlasCells()
+  for idx = 0, (HERO_ATLAS_COLS * HERO_ATLAS_ROWS) - 1 do
+    atlasCellBaked[idx] = false
+  end
+end
+
 local lastKeyHero = nil
 local lastKeyDpi = -1
 local lastKeyTick = -1
@@ -525,6 +656,9 @@ local lastKeyCinemaStasis = false
 function M.invalidateHeroCache()
   lastKeyHero = nil
   lastKeyTick = -1
+  atlasHero = nil
+  atlasStaticMask = -1
+  clearAtlasCells()
 end
 
 function M.onLowMemory()
@@ -532,16 +666,160 @@ function M.onLowMemory()
     heroSpriteCanvas:release()
     heroSpriteCanvas = nil
   end
+  if heroPoseAtlas then
+    heroPoseAtlas:release()
+    heroPoseAtlas = nil
+  end
+  for k, c in pairs(auraCanvasCache) do
+    c:release()
+    auraCanvasCache[k] = nil
+  end
+  for k, c in pairs(orbitalRingCache) do
+    c:release()
+    orbitalRingCache[k] = nil
+  end
   M.invalidateHeroCache()
 end
 
 function M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress, cinemaStasis)
   if not player or isDying or isDead or matchIntroActive
     or (fallProgress or 0) > 0 or (evaporateProgress or 0) > 0 then
-    return nil, 0, 0
+    return nil, 0, 0, nil, 1
   end
 
   local dpi = graphicsQuality.isLowQuality() and 1 or 2
+  local hs = populateHeroState(player, heroKey, frameCount, bullets, false, false, false, 0, 0, false, cinemaStasis)
+  local facing = (hs.facing and hs.facing < 0) and -1 or 1
+  local moving = hs.isMoving == true
+  local stasis = not not cinemaStasis
+
+  local staticMask =
+      (hs.evolvedHammer and 1 or 0)
+    + (hs.evolvedSword and 2 or 0)
+    + (hs.evolvedStaff and 4 or 0)
+    + (hs.evolvedPotion and 8 or 0)
+    + (hs.evolvedAxe and 16 or 0)
+    + (hs.evolvedAura and 32 or 0)
+    + (hs.evolvedOrbitals and 64 or 0)
+    + (((player.axeCount or 0) > 0) and 128 or 0)
+
+  local hasTransientPose = stasis or ((hs.berserkTimer or 0) > 0) or ((hs.invisTimer or 0) > 0)
+  if not hasTransientPose then
+    if heroKey == "MAGE" then
+      hasTransientPose = ((hs.ignisBeamTimer or 0) > 0) or ((hs.ignisDashDuration or 0) > 0)
+    elseif heroKey == "KNIGHT" then
+      hasTransientPose = hs.isHammerAttacking or ((hs.hammerAttackTimer or 0) > 0) or ((hs.dashDuration or 0) > 0) or hs.isRetaliating or ((hs.iFrames or 0) > 12)
+    elseif heroKey == "ROGUE" then
+      hasTransientPose = hs.isSwordAttacking or ((hs.swordAttackTimer or 0) > 0) or hs.isPhasing
+    elseif heroKey == "BARBARIAN" then
+      hasTransientPose = hs.isBerserk or ((player.axeDrawTimer or 0) > 0)
+    elseif heroKey == "ALCHEMIST" then
+      hasTransientPose = hs.isThrowingPotion or ((hs.potionThrowTimer or 0) > 0) or hs.isAlchemistSkill or ((hs.alchemistSkillTimer or 0) > 0)
+    end
+  end
+
+  -- Fast Path: 4x5 pose atlas (0..11 walk, 12..15 idle, 16..19 MAGE staff-casting walk)
+  if not hasTransientPose then
+    if heroPoseAtlas and atlasDpi ~= dpi then
+      heroPoseAtlas:release()
+      heroPoseAtlas = nil
+      atlasHero = nil
+    end
+    if not heroPoseAtlas then
+      heroPoseAtlas = love.graphics.newCanvas(HERO_ATLAS_W, HERO_ATLAS_H, { msaa = 0, dpiscale = dpi })
+      heroPoseAtlas:setFilter("linear", "linear")
+      atlasDpi = dpi
+      atlasHero = nil
+    end
+    if atlasHero ~= heroKey or atlasStaticMask ~= staticMask then
+      atlasHero = heroKey
+      atlasStaticMask = staticMask
+      clearAtlasCells()
+    end
+
+    local isMageCast = (heroKey == "MAGE") and (hs.isStaffCasting or ((hs.staffCastTimer or 0) > 0))
+    local cellIdx
+    if isMageCast then
+      local wc = (hs.walkCycle or 0) % TAU
+      cellIdx = 16 + (math_floor((wc / TAU) * 4) % 4)
+    elseif moving then
+      local wc = (hs.walkCycle or 0) % TAU
+      cellIdx = math_floor((wc / TAU) * 12) % 12
+    else
+      cellIdx = 12 + (math_floor((frameCount or 0) / 8) % 4)
+    end
+
+    if not atlasCellBaked[cellIdx] then
+      local col = cellIdx % HERO_ATLAS_COLS
+      local row = math_floor(cellIdx / HERO_ATLAS_COLS)
+      local ox = col * HERO_CANVAS_W
+      local oy = row * HERO_CANVAS_H
+      local lg = love.graphics
+      local prevC = lg.getCanvas()
+      local prevShader = lg.getShader()
+      local prevSx, prevSy, prevSw, prevSh = lg.getScissor()
+      local prevBlend, prevAlphaMode = lg.getBlendMode()
+      local pr, pg, pb, pa = lg.getColor()
+
+      lg.push("all")
+      lg.setShader()
+      lg.setCanvas({ heroPoseAtlas, stencil = true })
+      lg.origin()
+      lg.setScissor(ox, oy, HERO_CANVAS_W, HERO_CANVAS_H)
+      lg.clear(0, 0, 0, 0)
+      lg.setBlendMode("alpha", "alphamultiply")
+
+      vg.push()
+      vg.setIdentity()
+      hs.x = ox + HERO_ANCHOR_X
+      hs.y = oy + HERO_ANCHOR_Y
+      hs.facing = 1
+      hs.showShadow = false
+      -- Explicitly clear cross-hero attack states so atlas cells stay pristine
+      hs.isHammerAttacking = false
+      hs.hammerAttackTimer = 0
+      hs.isSwordAttacking = false
+      hs.swordAttackTimer = 0
+      hs.isThrowingPotion = false
+      hs.potionThrowTimer = 0
+      hs.isAlchemistSkill = false
+      hs.alchemistSkillTimer = 0
+      if cellIdx >= 16 then
+        hs.isMoving = true
+        hs.isStaffCasting = true
+        hs.staffCastTimer = 10
+        hs.walkCycle = ((cellIdx - 16 + 0.5) / 4) * TAU
+        hs.frameCount = (cellIdx - 16) * 4
+      elseif cellIdx < 12 then
+        hs.isMoving = true
+        hs.isStaffCasting = false
+        hs.staffCastTimer = 0
+        hs.walkCycle = ((cellIdx + 0.5) / 12) * TAU
+        hs.frameCount = cellIdx * 4
+      else
+        hs.isMoving = false
+        hs.isStaffCasting = false
+        hs.staffCastTimer = 0
+        hs.walkCycle = 0
+        hs.frameCount = (cellIdx - 12) * 8
+      end
+      hs.tFrame = hs.frameCount
+      heroIndex.renderHeroModel(heroKey, hs)
+      vg.pop()
+
+      lg.pop()
+      if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+      lg.setShader(prevShader)
+      if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh) else lg.setScissor() end
+      lg.setBlendMode(prevBlend, prevAlphaMode)
+      lg.setColor(pr, pg, pb, pa)
+      atlasCellBaked[cellIdx] = true
+    end
+
+    return heroPoseAtlas, HERO_ANCHOR_X, HERO_ANCHOR_Y, atlasQuads[cellIdx], facing
+  end
+
+  -- Dynamic 30Hz Fallback Path for transient attacks/casts/dashes/stasis
   if heroSpriteCanvas and lastKeyDpi ~= dpi then
     heroSpriteCanvas:release()
     heroSpriteCanvas = nil
@@ -554,42 +832,30 @@ function M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, matchIntroA
     lastKeyHero = nil
   end
 
-  local hs = populateHeroState(player, heroKey, frameCount, bullets, false, false, false, 0, 0, false, cinemaStasis)
-  local animTick = math_floor(frameCount or 0)
-  local facing = hs.facing or 1
-  local moving = hs.isMoving == true
-  local walkQ = moving and math_floor((hs.walkCycle or 0) * 16) or 0
-  local stasis = not not cinemaStasis
+  local animTick = math_floor((frameCount or 0) * 0.5)
+  local walkQ = moving and math_floor((hs.walkCycle or 0) * 3) or 0
 
-  local flags =
-      (hs.evolvedHammer and 1 or 0)
-    + (hs.evolvedSword and 2 or 0)
-    + (hs.evolvedStaff and 4 or 0)
-    + (hs.evolvedPotion and 8 or 0)
-    + (hs.evolvedAxe and 16 or 0)
-    + (hs.evolvedAura and 32 or 0)
-    + (hs.evolvedOrbitals and 64 or 0)
-    + (hs.isHammerAttacking and 128 or 0)
-    + (hs.isStaffCasting and 256 or 0)
-    + (hs.isSwordAttacking and 512 or 0)
-    + (hs.isThrowingPotion and 1024 or 0)
-    + (hs.isAlchemistSkill and 2048 or 0)
-    + (hs.isDashing and 4096 or 0)
-    + (hs.isPhasing and 8192 or 0)
-    + (hs.isBerserk and 16384 or 0)
-    + (((hs.ignisBeamTimer or 0) > 0) and 32768 or 0)
-    + (hs.isRetaliating and 65536 or 0)
-    + (((player.axeCount or 0) > 0) and 131072 or 0)
+  local flags = staticMask
+    + (hs.isHammerAttacking and 256 or 0)
+    + (hs.isStaffCasting and 512 or 0)
+    + (hs.isSwordAttacking and 1024 or 0)
+    + (hs.isThrowingPotion and 2048 or 0)
+    + (hs.isAlchemistSkill and 4096 or 0)
+    + (hs.isDashing and 8192 or 0)
+    + (hs.isPhasing and 16384 or 0)
+    + (hs.isBerserk and 32768 or 0)
+    + (((hs.ignisBeamTimer or 0) > 0) and 65536 or 0)
+    + (hs.isRetaliating and 131072 or 0)
 
   local tHash =
-      math_floor((player.axeDrawTimer or 0) * 2) * 31
-    + math_floor((player.hammerAttackTimer or 0) * 2) * 17
-    + math_floor((player.swordAttackTimer or 0) * 2) * 13
-    + math_floor((player.potionThrowTimer or 0) * 2) * 7
-    + math_floor((player.staffCastTimer or 0) * 2) * 5
-    + math_floor(player.ignisBeamTimer or 0) * 3
-    + math_floor((player.ignisBeamAngle or 0) * 20) * 29
-    + math_floor((player.axeAngle or 0) * 10) * 23
+      math_floor((player.axeDrawTimer or 0) * 0.5) * 31
+    + math_floor((player.hammerAttackTimer or 0) * 0.5) * 17
+    + math_floor((player.swordAttackTimer or 0) * 0.5) * 13
+    + math_floor((player.potionThrowTimer or 0) * 0.5) * 7
+    + math_floor((player.staffCastTimer or 0) * 0.5) * 5
+    + math_floor((player.ignisBeamTimer or 0) * 0.5) * 3
+    + math_floor((player.ignisBeamAngle or 0) * 10) * 29
+    + math_floor((player.axeAngle or 0) * 6) * 23
 
   if lastKeyHero ~= heroKey or lastKeyTick ~= animTick or lastKeyFacing ~= facing
     or lastKeyMoving ~= moving or lastKeyWalkQ ~= walkQ or lastKeyFlags ~= flags
@@ -614,6 +880,8 @@ function M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, matchIntroA
     hs.x = HERO_ANCHOR_X
     hs.y = HERO_ANCHOR_Y
     hs.showShadow = false
+    hs.frameCount = animTick * 2
+    hs.tFrame = hs.frameCount
     heroIndex.renderHeroModel(heroKey, hs)
     vg.pop()
 
@@ -634,7 +902,7 @@ function M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, matchIntroA
     lastKeyCinemaStasis = stasis
   end
 
-  return heroSpriteCanvas, HERO_ANCHOR_X, HERO_ANCHOR_Y
+  return heroSpriteCanvas, HERO_ANCHOR_X, HERO_ANCHOR_Y, nil, 1
 end
 
 function M.drawPlayerSilhouetteBody(player, heroKey, frameCount, bullets, matchIntroActive, isDying, isDead, fallProgress, evaporateProgress)
@@ -660,7 +928,7 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
   local showShadow = graphicsQuality.isMobShadowsEnabled() and (not useSil)
 
   if not isIntro and not deadOrDying then
-    local hc, ax, ay = M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, false, false, false, 0, 0, stasis)
+    local hc, ax, ay, quad, flipX = M.getOrBakeHeroCanvas(player, heroKey, frameCount, bullets, false, false, false, 0, 0, stasis)
     if hc then
       local lg = love.graphics
       local effA = vg.getAlpha() * (isInvulnBlink and 0.35 or 1.0)
@@ -675,7 +943,11 @@ function M.drawPlayerCharacter(player, heroKey, frameCount, bullets, matchIntroA
       end
       lg.setBlendMode("alpha", "premultiplied")
       lg.setColor(effA, effA, effA, effA)
-      lg.draw(hc, tx, ty, 0, 1, 1, ax, ay)
+      if quad then
+        lg.draw(hc, quad, tx, ty, 0, flipX or 1, 1, ax, ay)
+      else
+        lg.draw(hc, tx, ty, 0, 1, 1, ax, ay)
+      end
       lg.setBlendMode(prevBlend, prevAlphaMode)
       if prevShader then lg.setShader(prevShader) end
       lg.setColor(1, 1, 1, 1)

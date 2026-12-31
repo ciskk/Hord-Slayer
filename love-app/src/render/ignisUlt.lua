@@ -1656,49 +1656,220 @@ local function drawScorchTrails(left, right, top, bottom)
   end
 end
 
+-- Pre-baked atlas + SpriteBatch for Ignis scorch footprints & step-air flames (eliminates ~190 Bezier polys + ~130 lines/frame)
+local ignisStepAtlas = nil
+local ignisStepBatch = nil
+local ignisMarkQuads = {}
+local ignisFlameQuads = {}
+
+local function ensureIgnisStepBatch()
+  if ignisStepBatch then return ignisStepBatch end
+  local lg = love.graphics
+  local c = lg.newCanvas(128, 64, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+
+  -- Row 0: 3 scorch footprint crack variants (42x28 each, centered at (21, 14))
+  for v = 0, 2 do
+    local ox = v * 42 + 21
+    local oy = 14
+    vg.push()
+    vg.setIdentity()
+    vg.translate(ox, oy)
+    vg.setFillColor("#23171599")
+    vg.fillEllipse(0, 0, 17, 9, 0)
+    vg.setLineJoin("round")
+    vg.setLineCap("round")
+    local nodes = crackShapes[v + 1]
+    local sign = (v % 2 == 1) and 1 or -1
+    local layers = {
+      { "#160f13", 4.0, 1.0 },
+      { "#ab3624", 2.6, 1.0 },
+      { "#ff963e", 1.2, 0.85 },
+      { "#ffe8ab", 0.45, 0.72 },
+    }
+    for li = 1, 4 do
+      local lay = layers[li]
+      vg.setStrokeColor(lay[1])
+      vg.mulAlpha(lay[3])
+      vg.setLineWidth(lay[2])
+      vg.beginPath()
+      vg.moveTo(nodes[1], nodes[2])
+      for n = 3, #nodes, 2 do
+        vg.lineTo(nodes[n], nodes[n + 1])
+      end
+      vg.moveTo(nodes[5], nodes[6])
+      vg.lineTo(nodes[5] + 3, sign * (6 + v * 0.4))
+      vg.lineTo(nodes[5] + 1, sign * (9 + v * 0.5))
+      if v % 3 == 0 then
+        vg.moveTo(nodes[9], nodes[10])
+        vg.lineTo(nodes[9] - 3, -sign * 6)
+      end
+      vg.stroke()
+    end
+    vg.pop()
+    ignisMarkQuads[v] = lg.newQuad(v * 42, 0, 42, 28, 128, 64)
+  end
+
+  -- Row 1: 4 swaying dual-flame phases (32x36 each, base at (16, 28))
+  for p = 0, 3 do
+    local ox = p * 32 + 16
+    local oy = 56
+    local sway = math_sin(p * TAU / 4) * 3.0
+    local h = 11.0 + math_cos(p * TAU / 4) * 2.5
+    vg.push()
+    vg.setIdentity()
+    vg.translate(ox, oy)
+    M.drawIgnisFlame(0, 0, 5.0, h, sway, "#ed582b")
+    M.drawIgnisFlame(0, 0, 2.5, h * 0.65, sway * 0.6, "#ffd17c")
+    vg.pop()
+    ignisFlameQuads[p] = lg.newQuad(p * 32, 28, 32, 36, 128, 64)
+  end
+
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+
+  ignisStepAtlas = c
+  ignisStepBatch = lg.newSpriteBatch(ignisStepAtlas, 256, "stream")
+  return ignisStepBatch
+end
+
+local resFireAtlas = nil
+local resFireBatch = nil
+local resFireQuads = {}
+local resFireBatchActive = false
+
+local function ensureResFireBatch()
+  if resFireBatch then return resFireBatch end
+  local lg = love.graphics
+  local c = lg.newCanvas(256, 64, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+
+  local baseR = 18
+  for p = 0, 3 do
+    local ox = p * 64 + 32
+    local oy = 36
+    vg.push()
+    vg.setIdentity()
+    vg.translate(ox, oy)
+    vg.mulAlpha(0.65)
+    vg.setFillColor("#261619")
+    vg.fillEllipse(0, 0, baseR, baseR * 0.65, 0)
+    vg.setStrokeColor("#b64b2b")
+    vg.setLineWidth(1.2)
+    vg.beginPath()
+    for i = 0, 4 do
+      local a = i * TAU / 5 + p * 0.14
+      vg.moveTo(math_cos(a) * baseR * 0.3, math_sin(a) * baseR * 0.2)
+      vg.lineTo(math_cos(a + 0.2) * baseR * 0.55, math_sin(a + 0.2) * baseR * 0.38)
+      vg.lineTo(math_cos(a) * baseR * 0.88, math_sin(a) * baseR * 0.58)
+    end
+    vg.stroke()
+    vg.setAlpha(0.95)
+    for i = 0, 1 do
+      local fx = (i == 1 and 1 or -1) * baseR * 0.4
+      local fy = ((i == 1) and -1 or 1) * baseR * 0.14
+      local sway = math_sin(p * TAU / 4 + i * 2.0) * 3.0
+      local h = 9.0 + math_cos(p * TAU / 4 + i * 1.4) * 2.2
+      M.drawIgnisFlame(fx, fy, 3.5, h, sway, "#ee692f")
+      M.drawIgnisFlame(fx, fy, 1.5, h * 0.6, sway * 0.5, "#ffca79")
+    end
+    vg.pop()
+    resFireQuads[p] = lg.newQuad(p * 64, 0, 64, 64, 256, 64)
+  end
+
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  resFireAtlas = c
+  resFireBatch = lg.newSpriteBatch(resFireAtlas, 128, "stream")
+  return resFireBatch
+end
+
+function M.beginResidualFireBatch()
+  local b = ensureResFireBatch()
+  b:clear()
+  resFireBatchActive = true
+end
+
+function M.flushResidualFireBatch()
+  if not resFireBatchActive then return end
+  resFireBatchActive = false
+  if resFireBatch and resFireBatch:getCount() > 0 then
+    local lg = love.graphics
+    local prevSh = lg.getShader()
+    local prevB, prevA = lg.getBlendMode()
+    if prevSh then lg.setShader() end
+    lg.setBlendMode("alpha", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(resFireBatch)
+    lg.setBlendMode(prevB, prevA)
+    if prevSh then lg.setShader(prevSh) end
+  end
+end
+
+function M.onLowMemory()
+  if ignisStepBatch then ignisStepBatch:release(); ignisStepBatch = nil end
+  if ignisStepAtlas then ignisStepAtlas:release(); ignisStepAtlas = nil end
+  if resFireBatch then resFireBatch:release(); resFireBatch = nil end
+  if resFireAtlas then resFireAtlas:release(); resFireAtlas = nil end
+end
+
 function M.drawIgnisStepGround(left, right, top, bottom)
   drawScorchTrails(left, right, top, bottom)
-  for i = 1, #trail do
-    local mark = trail[i]
-    if isVisible(mark, left, right, top, bottom, 40) then
-      local age = TRAIL_LIFE - mark.life
-      local fade = math_min(1, mark.life / 30)
-      vg.push()
-      vg.translate(mark.x, mark.y)
-      vg.rotate(mark.angle)
-      vg.mulAlpha(fade)
-      vg.setFillColor("#23171599")
-      vg.fillEllipse(0, 0, 17, 9, 0)
-      vg.setLineJoin("round")
-      vg.setLineCap("round")
-      local nodes = crackShapes[mark.variant + 1]
-      local sign = (mark.variant % 2 == 1) and 1 or -1
-
-      local function strokeCrack(color, lw)
-        vg.setStrokeColor(color)
-        vg.setLineWidth(lw)
-        vg.beginPath()
-        vg.moveTo(nodes[1], nodes[2])
-        for n = 3, #nodes, 2 do
-          vg.lineTo(nodes[n], nodes[n + 1])
-        end
-        vg.moveTo(nodes[5], nodes[6])
-        vg.lineTo(nodes[5] + 3, sign * (6 + mark.variant * 0.4))
-        vg.lineTo(nodes[5] + 1, sign * (9 + mark.variant * 0.5))
-        if mark.variant % 3 == 0 then
-          vg.moveTo(nodes[9], nodes[10])
-          vg.lineTo(nodes[9] - 3, -sign * 6)
-        end
-        vg.stroke()
+  if #trail > 0 then
+    local lg = love.graphics
+    local batch = ensureIgnisStepBatch()
+    batch:clear()
+    local effA = vg.getAlpha()
+    for i = 1, #trail do
+      local mark = trail[i]
+      if isVisible(mark, left, right, top, bottom, 40) then
+        local fade = math_min(1, mark.life / 30) * effA
+        local q = ignisMarkQuads[(mark.variant or 0) % 3]
+        batch:setColor(fade, fade, fade, fade)
+        batch:add(q, mark.x, mark.y, mark.angle or 0, 1, 1, 21, 14)
       end
-
-      strokeCrack("#160f13", 4)
-      strokeCrack("#ab3624", 2.6)
-      vg.mulAlpha(0.75 + math_sin(age * 0.19) * 0.15)
-      strokeCrack("#ff963e", 1.2)
-      vg.mulAlpha(math_max(0.15, 1 - age / TRAIL_LIFE))
-      strokeCrack("#ffe8ab", 0.45)
-      vg.pop()
+    end
+    if batch:getCount() > 0 then
+      local prevSh = lg.getShader()
+      local prevB, prevA = lg.getBlendMode()
+      if prevSh then lg.setShader() end
+      lg.setBlendMode("alpha", "premultiplied")
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(batch)
+      lg.setBlendMode(prevB, prevA)
+      if prevSh then lg.setShader(prevSh) end
     end
   end
   for i = 1, #bursts do
@@ -1720,30 +1891,25 @@ function M.drawIgnisFlame(x, y, width, height, sway, color)
 end
 
 function M.drawIgnisResidualFire(x, y, radius, fade, t)
-  vg.push()
-  vg.translate(x, y)
-  vg.mulAlpha(fade * 0.65)
-  vg.setFillColor("#261619")
-  vg.fillEllipse(0, 0, radius, radius * 0.65, 0)
-  vg.setStrokeColor("#b64b2b")
-  vg.setLineWidth(1.2)
-  vg.beginPath()
-  for i = 0, 4 do
-    local a = i * TAU / 5 + x * 0.01
-    vg.moveTo(math_cos(a) * radius * 0.3, math_sin(a) * radius * 0.2)
-    vg.lineTo(math_cos(a + 0.2) * radius * 0.55, math_sin(a + 0.2) * radius * 0.38)
-    vg.lineTo(math_cos(a) * radius * 0.88, math_sin(a) * radius * 0.58)
+  ensureResFireBatch()
+  local phase = math_floor(((t or 0) * 0.14 + (x or 0) * 0.05) % 4)
+  local sc = (radius or 18) / 18
+  local a = math_max(0, math_min(1, (fade or 1) * 0.92)) * vg.getAlpha()
+  if resFireBatchActive and resFireBatch then
+    resFireBatch:setColor(a, a, a, a)
+    resFireBatch:add(resFireQuads[phase], x, y, 0, sc, sc, 32, 36)
+    return
   end
-  vg.stroke()
-  for i = 0, 1 do
-    local fx = (i == 1 and 1 or -1) * radius * 0.4
-    local fy = math_sin(x + i) * radius * 0.22
-    local sway = math_sin(t * 0.17 + x + i * 2) * 3
-    local h = (8 + math_sin(t * 0.23 + y + i) * 2) * fade
-    M.drawIgnisFlame(fx, fy, 3.5, h, sway, "#ee692f")
-    M.drawIgnisFlame(fx, fy, 1.5, h * 0.6, sway * 0.5, "#ffca79")
-  end
-  vg.pop()
+  local lg = love.graphics
+  local prevSh = lg.getShader()
+  local prevB, prevA = lg.getBlendMode()
+  if prevSh then lg.setShader() end
+  lg.setBlendMode("alpha", "premultiplied")
+  lg.setColor(a, a, a, a)
+  lg.draw(resFireAtlas, resFireQuads[phase], x, y, 0, sc, sc, 32, 36)
+  lg.setBlendMode(prevB, prevA)
+  if prevSh then lg.setShader(prevSh) end
+  lg.setColor(1, 1, 1, 1)
 end
 
 local function drawThermalAfterimage(age, facing)
@@ -1916,23 +2082,50 @@ end
 
 function M.drawIgnisStepAir(left, right, top, bottom)
   drawScorchAirEffects(left, right, top, bottom)
-  for i = 1, #trail do
-    local mark = trail[i]
-    if isVisible(mark, left, right, top, bottom, 40) then
-      local age = TRAIL_LIFE - mark.life
-      vg.push()
-      vg.translate(mark.x, mark.y)
-      vg.mulAlpha(math_min(1, mark.life / 36) * 0.8)
-      local sway = math_sin(age * 0.24 + (i - 1) * 2.1) * 3
-      local height = (9 + math_sin(age * 0.33 + (i - 1)) * 3) * math_min(1, mark.life / 35)
-      M.drawIgnisFlame(0, 0, 5, height, sway, "#ed582b")
-      M.drawIgnisFlame(0, 0, 2.5, height * 0.65, sway * 0.6, "#ffd17c")
-      vg.setFillColor("#ffd9a0")
-      local p = ((age + (i - 1) * 7) % 30) / 30
-      vg.mulAlpha(math_sin(p * math_pi))
-      vg.fillRect(sway * 2, -p * 25, 1.2, 1.8)
-      vg.pop()
+  if #trail > 0 then
+    local lg = love.graphics
+    local batch = ensureIgnisStepBatch()
+    batch:clear()
+    local effA = vg.getAlpha()
+    for i = 1, #trail do
+      local mark = trail[i]
+      if isVisible(mark, left, right, top, bottom, 40) then
+        local age = TRAIL_LIFE - mark.life
+        local a = math_min(1, mark.life / 36) * 0.8 * effA
+        local hScale = math_min(1, mark.life / 35)
+        local phase = math_floor((age * 0.18 + (i - 1) * 1.1) % 4)
+        batch:setColor(a, a, a, a)
+        batch:add(ignisFlameQuads[phase], mark.x, mark.y, 0, 1.0, 0.72 + 0.35 * hScale, 16, 28)
+      end
     end
+    if batch:getCount() > 0 then
+      local prevSh = lg.getShader()
+      local prevB, prevA = lg.getBlendMode()
+      if prevSh then lg.setShader() end
+      lg.setBlendMode("alpha", "premultiplied")
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(batch)
+      lg.setBlendMode(prevB, prevA)
+      if prevSh then lg.setShader(prevSh) end
+    end
+    -- Rising sparks (native small rects, zero shader/push-pop)
+    local prevSh = lg.getShader()
+    if prevSh then lg.setShader() end
+    for i = 1, #trail do
+      local mark = trail[i]
+      if isVisible(mark, left, right, top, bottom, 40) then
+        local age = TRAIL_LIFE - mark.life
+        local sway = math_sin(age * 0.24 + (i - 1) * 2.1) * 3
+        local p = ((age + (i - 1) * 7) % 30) / 30
+        local sa = math_min(1, mark.life / 36) * 0.8 * math_sin(p * math_pi) * effA
+        if sa > 0.02 then
+          lg.setColor(1, 217 / 255, 160 / 255, sa)
+          lg.rectangle("fill", mark.x + sway * 2, mark.y - p * 25, 1.2, 1.8)
+        end
+      end
+    end
+    if prevSh then lg.setShader(prevSh) end
+    lg.setColor(1, 1, 1, 1)
   end
   for i = 1, #bursts do
     local b = bursts[i]

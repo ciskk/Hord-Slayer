@@ -1028,23 +1028,80 @@ local function drawGlassLensSheen()
   lg.setColor(1, 1, 1, 1)
 end
 
+local ultParticleAtlas = nil
+local ultParticleDotQuad = nil
+local ultParticleBubbleQuad = nil
+local ultParticleBatch = nil
+
+local function ensureUltParticleBatch()
+  if ultParticleBatch then return ultParticleBatch end
+  local lg = love.graphics
+  local c = lg.newCanvas(32, 16, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas(c)
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.circle("fill", 8, 8, 6, 14)
+  lg.setLineWidth(1.5)
+  lg.circle("line", 24, 8, 5.5, 16)
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  ultParticleAtlas = c
+  ultParticleDotQuad = lg.newQuad(0, 0, 16, 16, 32, 16)
+  ultParticleBubbleQuad = lg.newQuad(16, 0, 16, 16, 32, 16)
+  ultParticleBatch = lg.newSpriteBatch(ultParticleAtlas, 64, "stream")
+  return ultParticleBatch
+end
+
 local function drawParticlesPool(alphaMul)
   if activeParticleCount <= 0 then return end
+  local lg = love.graphics
+  local batch = ensureUltParticleBatch()
+  batch:clear()
+  local effA = vg.getAlpha() * alphaMul
+  local rx, ry = vg.transformPoint(1, 0)
+  local ox, oy = vg.transformPoint(0, 0)
+  local wScale = math.sqrt((rx - ox) * (rx - ox) + (ry - oy) * (ry - oy))
   for i = 1, MAX_PARTICLES do
     local p = particlePool[i]
     if p.active then
-      local a = p.alpha * alphaMul
+      local a = p.alpha * effA
+      local tx, ty = vg.transformPoint(p.x, p.y)
       if p.ptype == "bubble" then
-        vg.setStrokeColor(p.r, p.g, p.b, a)
-        vg.setLineWidth(1.0)
-        vg.strokeCircle(p.x, p.y, p.size, 12)
-        vg.setFillColor(1, 1, 1, a)
-        vg.fillCircle(p.x - p.size * 0.3, p.y - p.size * 0.3, p.size * 0.35, 8)
+        local sc = (p.size * wScale) / 5.5
+        batch:setColor(p.r * a, p.g * a, p.b * a, a)
+        batch:add(ultParticleBubbleQuad, tx, ty, 0, sc, sc, 8, 8)
+        local sc2 = (p.size * 0.35 * wScale) / 6
+        batch:setColor(a, a, a, a)
+        batch:add(ultParticleDotQuad, tx - p.size * 0.3 * wScale, ty - p.size * 0.3 * wScale, 0, sc2, sc2, 8, 8)
       else
-        vg.setFillColor(p.r, p.g, p.b, a)
-        vg.fillCircle(p.x, p.y, p.size, 10)
+        local sc = (p.size * wScale) / 6
+        batch:setColor(p.r * a, p.g * a, p.b * a, a)
+        batch:add(ultParticleDotQuad, tx, ty, 0, sc, sc, 8, 8)
       end
     end
+  end
+  if batch:getCount() > 0 then
+    local prevSh = lg.getShader()
+    local prevB, prevA = lg.getBlendMode()
+    if prevSh then lg.setShader() end
+    lg.setBlendMode("alpha", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(batch)
+    lg.setBlendMode(prevB, prevA)
+    if prevSh then lg.setShader(prevSh) end
   end
 end
 

@@ -23,6 +23,7 @@ local lastMobCactusSfxTime = 0
 local CELL_SIZE = 75
 local GRID_OFFSET = 16384
 local GRID_STRIDE = 32768
+local sepFrameParity = 0
 
 local FLYING_TYPES = {
   BAT = true,
@@ -54,13 +55,15 @@ function M.update(world, player, dt60, combat, onDeathFn, audioMod, cam)
   local px, py = player.x, player.y
 
   -- 1. Soft separation between nearby enemies (direct SpatialGrid bucket iteration, zero buffer copy)
+  sepFrameParity = 1 - sepFrameParity
   for i = 1, count do
     local a = enemies[i]
     if a and not a.dead and a.hp > 0 then
       local ax, ay = a.x, a.y
       local dxP = ax - px
       local dyP = ay - py
-      if dxP * dxP + dyP * dyP <= 750 * 750 then
+      local d2P = dxP * dxP + dyP * dyP
+      if d2P <= 750 * 750 and (d2P <= 380 * 380 or ((i + sepFrameParity) % 2 == 0)) then
         local skipA = (a.baseType == "BAT")
           or a.isBossSubTarget
           or (a.baseType == "STALKER" and a.isTargetable == false)

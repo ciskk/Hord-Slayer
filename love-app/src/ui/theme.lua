@@ -322,6 +322,96 @@ function M.measureTrackedText(text, font, tracking)
   return getTrackedTextEntry(str, font, tr).width
 end
 
+local trackedShadowCache = {}
+local trackedShadowCacheCount = 0
+local TRACKED_SHADOW_CACHE_LIMIT = 200
+
+local function getTrackedShadowEntry(str, font, tr, rQ, gQ, bQ, shQ)
+  local key = tostring(tr) .. "|" .. tostring(rQ) .. "|" .. tostring(gQ) .. "|" .. tostring(bQ) .. "|" .. tostring(shQ) .. "|" .. str
+  local byFont = trackedShadowCache[font]
+  if byFont then
+    local entry = byFont[key]
+    if entry then return entry end
+  end
+  if trackedShadowCacheCount >= TRACKED_SHADOW_CACHE_LIMIT then
+    for _, tbl in pairs(trackedShadowCache) do
+      for _, entry in pairs(tbl) do
+        if entry.text then entry.text:release() end
+      end
+    end
+    trackedShadowCache = {}
+    trackedShadowCacheCount = 0
+    byFont = nil
+  end
+  local chars = getGlyphList(str)
+  local n = #chars
+  local txtObj = love.graphics.newText(font)
+  local shCol = { 0, 0, 0, shQ / 100 }
+  local fgCol = { rQ / 100, gQ / 100, bQ / 100, 1 }
+  local coloredPair = { shCol, "" }
+  local total = 0
+  local prev = nil
+  for i = 1, n do
+    local ch = chars[i]
+    if prev then
+      total = total + font:getKerning(prev, ch) + tr
+    end
+    coloredPair[1] = shCol
+    coloredPair[2] = ch
+    txtObj:add(coloredPair, total, 1)
+    coloredPair[1] = fgCol
+    txtObj:add(coloredPair, total, 0)
+    total = total + font:getWidth(ch)
+    prev = ch
+  end
+  local entry = { text = txtObj, width = total }
+  if not byFont then
+    byFont = {}
+    trackedShadowCache[font] = byFont
+  end
+  byFont[key] = entry
+  trackedShadowCacheCount = trackedShadowCacheCount + 1
+  return entry
+end
+
+function M.drawTrackedTextShadowed(text, x, y, maxW, font, color, align, tracking, shadowAlpha)
+  local str = tostring(text or "")
+  if str == "" then return end
+  font = font or M.font("outfit", 12)
+  local r = (color and color[1]) or 1
+  local g = (color and color[2]) or 1
+  local b = (color and color[3]) or 1
+  local a = (color and color[4]) or 1
+  local shA = shadowAlpha or 0.92
+  local tr = tracking or 0
+  if tr == 0 then
+    love.graphics.setFont(font)
+    love.graphics.setColor(0, 0, 0, shA * a)
+    if maxW then love.graphics.printf(str, x, y + 1, maxW, align or "left")
+    else love.graphics.print(str, x, y + 1) end
+    love.graphics.setColor(r, g, b, a)
+    if maxW then love.graphics.printf(str, x, y, maxW, align or "left")
+    else love.graphics.print(str, x, y) end
+    return
+  end
+  local rQ = math.floor(r * 100 + 0.5)
+  local gQ = math.floor(g * 100 + 0.5)
+  local bQ = math.floor(b * 100 + 0.5)
+  local shQ = math.floor(shA * 100 + 0.5)
+  local entry = getTrackedShadowEntry(str, font, tr, rQ, gQ, bQ, shQ)
+  local startX = x
+  if maxW then
+    local al = align or "left"
+    if al == "center" then
+      startX = x + (maxW - entry.width) * 0.5
+    elseif al == "right" then
+      startX = x + (maxW - entry.width)
+    end
+  end
+  love.graphics.setColor(1, 1, 1, a)
+  love.graphics.draw(entry.text, startX, y)
+end
+
 function M.drawTrackedText(text, x, y, maxW, font, color, align, tracking)
   local str = tostring(text or "")
   if str == "" then return end

@@ -32,6 +32,143 @@ local swordRightY = {}
 local swordOptsScratch = {}
 local potionOptsScratch = {}
 
+local projTrailMesh = nil
+local projTrailVerts = {}
+for i = 1, MAX_SWORD_TRAIL_PTS * 2 do
+  projTrailVerts[i] = { 0, 0, 0, 0, 1, 1, 1, 1 }
+end
+local projGlowTex = nil
+
+local function ensureProjGlowTex()
+  if projGlowTex then return projGlowTex end
+  local sz = 64
+  local id = love.image.newImageData(sz, sz)
+  local half = sz * 0.5
+  id:mapPixel(function(x, y)
+    local dx = (x + 0.5 - half) / half
+    local dy = (y + 0.5 - half) / half
+    local d = sqrt(dx * dx + dy * dy)
+    if d >= 1 then return 1, 1, 1, 0 end
+    local a = (1 - d) * (1 - d)
+    return 1, 1, 1, a
+  end)
+  projGlowTex = love.graphics.newImage(id)
+  projGlowTex:setFilter("linear", "linear")
+  id:release()
+  return projGlowTex
+end
+
+local function drawProjGlow(r, g, b, a, radius)
+  local lg = love.graphics
+  local tex = ensureProjGlowTex()
+  local tx, ty = vg.transformPoint(0, 0)
+  local prevSh = lg.getShader()
+  if prevSh then lg.setShader() end
+  lg.setColor(r, g, b, a * vg.getAlpha())
+  local sc = (radius * 2) / 64
+  lg.draw(tex, tx, ty, 0, sc, sc, 32, 32)
+  if prevSh then lg.setShader(prevSh) end
+  lg.setColor(1, 1, 1, 1)
+end
+
+local function drawProjRibbonMesh(numPts, r0, g0, b0, a0, r1, g1, b1, a1)
+  if numPts < 2 then return end
+  local lg = love.graphics
+  if not projTrailMesh then
+    projTrailMesh = lg.newMesh(MAX_SWORD_TRAIL_PTS * 2, "strip", "stream")
+  end
+  local denom = max(1, numPts - 1)
+  local effA = vg.getAlpha()
+  local vCount = 0
+  for ti = 1, numPts do
+    local t = (ti - 1) / denom
+    local r = r0 + (r1 - r0) * t
+    local g = g0 + (g1 - g0) * t
+    local b = b0 + (b1 - b0) * t
+    local a = (a0 + (a1 - a0) * t) * effA
+    vCount = vCount + 1
+    local vl = projTrailVerts[vCount]
+    vl[1], vl[2], vl[5], vl[6], vl[7], vl[8] = swordLeftX[ti], swordLeftY[ti], r, g, b, a
+    vCount = vCount + 1
+    local vr = projTrailVerts[vCount]
+    vr[1], vr[2], vr[5], vr[6], vr[7], vr[8] = swordRightX[ti], swordRightY[ti], r, g, b, a
+  end
+  projTrailMesh:setVertices(projTrailVerts, 1, vCount)
+  projTrailMesh:setDrawRange(1, vCount)
+  local prevSh = lg.getShader()
+  if prevSh then lg.setShader() end
+  lg.setColor(1, 1, 1, 1)
+  lg.draw(projTrailMesh)
+  if prevSh then lg.setShader(prevSh) end
+end
+
+local function drawLocalTaperMesh(xTail, xHead, halfW, r0, g0, b0, a0, r1, g1, b1, a1)
+  local lg = love.graphics
+  if not projTrailMesh then
+    projTrailMesh = lg.newMesh(MAX_SWORD_TRAIL_PTS * 2, "strip", "stream")
+  end
+  local effA = vg.getAlpha()
+  local midX = xTail + (xHead - xTail) * 0.65
+  local mr, mg, mb, ma = (r0 + r1) * 0.5, (g0 + g1) * 0.5, (b0 + b1) * 0.5, (a0 + a1) * 0.5 * effA
+  local v1, v2, v3, v4, v5, v6 = projTrailVerts[1], projTrailVerts[2], projTrailVerts[3], projTrailVerts[4], projTrailVerts[5], projTrailVerts[6]
+  v1[1], v1[2] = vg.transformPoint(xTail, 0); v1[5], v1[6], v1[7], v1[8] = r0, g0, b0, a0 * effA
+  v2[1], v2[2] = vg.transformPoint(xTail, 0); v2[5], v2[6], v2[7], v2[8] = r0, g0, b0, a0 * effA
+  v3[1], v3[2] = vg.transformPoint(midX, -halfW); v3[5], v3[6], v3[7], v3[8] = mr, mg, mb, ma
+  v4[1], v4[2] = vg.transformPoint(midX,  halfW); v4[5], v4[6], v4[7], v4[8] = mr, mg, mb, ma
+  v5[1], v5[2] = vg.transformPoint(xHead, 0); v5[5], v5[6], v5[7], v5[8] = r1, g1, b1, a1 * effA
+  v6[1], v6[2] = vg.transformPoint(xHead, 0); v6[5], v6[6], v6[7], v6[8] = r1, g1, b1, a1 * effA
+  projTrailMesh:setVertices(projTrailVerts, 1, 6)
+  projTrailMesh:setDrawRange(1, 6)
+  local prevSh = lg.getShader()
+  if prevSh then lg.setShader() end
+  lg.setColor(1, 1, 1, 1)
+  lg.draw(projTrailMesh)
+  if prevSh then lg.setShader(prevSh) end
+end
+
+local sniperArrowCanvas = nil
+local sniperArrowBatch = nil
+
+local function ensureSniperArrowBatch()
+  if sniperArrowBatch then return sniperArrowBatch end
+  local c = love.graphics.newCanvas(64, 24, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local lg = love.graphics
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(36, 12)
+  drawLocalTaperMesh(-26, 8, 2.5, 162 / 255, 155 / 255, 254 / 255, 0.0, 224 / 255, 86 / 255, 253 / 255, 0.78)
+  vg.setStrokeColor("#dfe4ea"); vg.setLineWidth(2.0)
+  vg.beginPath(); vg.moveTo(-16, 0); vg.lineTo(8, 0); vg.stroke()
+  vg.setFillColor("#a29bfe")
+  vg.beginPath(); vg.moveTo(-16, 0); vg.lineTo(-22, -4); vg.lineTo(-18, 0); vg.lineTo(-22, 4); vg.closePath(); vg.fill()
+  vg.setFillColor("#e056fd"); vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.2)
+  vg.beginPath(); vg.moveTo(8, -4); vg.lineTo(16, 0); vg.lineTo(8, 4); vg.lineTo(6, 0); vg.closePath(); vg.fill(); vg.stroke()
+  vg.setFillColor("#ffffff"); vg.fillRect(8, -1, 3, 2)
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  sniperArrowCanvas = c
+  sniperArrowBatch = lg.newSpriteBatch(sniperArrowCanvas, 128, "stream")
+  return sniperArrowBatch
+end
+
 local POTION_RIBBON_NORMAL = vg.compileStops({
   { 0.0, "rgba(214, 162, 232, 0.78)" },
   { 0.48, "rgba(155, 89, 182, 0.42)" },
@@ -2476,6 +2613,7 @@ function M.drawGroundHazards(world, frameCount, cam)
   if puddleCount > 0 then
     local simpleEffects = graphicsQuality.isPerformance()
     vg.reset()
+    ignisUlt.beginResidualFireBatch()
     for i = 1, puddleCount do
       local p = puddles[i]
       local maxR = (p.radius or 35) * (p.isFire and 1.7 or 1) + 5
@@ -2972,6 +3110,7 @@ function M.drawGroundHazards(world, frameCount, cam)
         end
       end
     end
+    ignisUlt.flushResidualFireBatch()
     vg.reset()
     lg.setShader()
     lg.setColor(1, 1, 1, 1)
@@ -3646,18 +3785,13 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
               end
 
               vg.push()
-              vg.beginPath()
-              vg.moveTo(swordLeftX[1], swordLeftY[1])
-              for ti = 2, numPts do
-                vg.lineTo(swordLeftX[ti], swordLeftY[ti])
+              if isSpectral then
+                drawProjRibbonMesh(numPts, 243 / 255, 232 / 255, 1.0, 0.92, 124 / 255, 58 / 255, 237 / 255, 0.0)
+              elseif isEvolved then
+                drawProjRibbonMesh(numPts, 254 / 255, 240 / 255, 138 / 255, 0.88, 217 / 255, 119 / 255, 6 / 255, 0.0)
+              else
+                drawProjRibbonMesh(numPts, 192 / 255, 132 / 255, 252 / 255, 0.85, 88 / 255, 28 / 255, 135 / 255, 0.0)
               end
-              for ti = numPts, 1, -1 do
-                vg.lineTo(swordRightX[ti], swordRightY[ti])
-              end
-              vg.closePath()
-              local ribbonStops = isSpectral and SWORD_RIBBON_SPECTRAL or (isEvolved and SWORD_RIBBON_EVOLVED or SWORD_RIBBON_NORMAL)
-              vg.setFillGradient(vg.linearGradientCompiled(b.x, b.y, swordTrailX[numPts], swordTrailY[numPts], ribbonStops))
-              vg.fill()
 
               -- Razor white inner streak
               vg.setStrokeColor(1, 1, 1, 0.92)
@@ -3738,17 +3872,11 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
               end
 
               vg.push()
-              vg.beginPath()
-              vg.moveTo(swordLeftX[1], swordLeftY[1])
-              for ti = 2, numPts do
-                vg.lineTo(swordLeftX[ti], swordLeftY[ti])
+              if isEvo then
+                drawProjRibbonMesh(numPts, 224 / 255, 205 / 255, 1.0, 0.84, 108 / 255, 92 / 255, 231 / 255, 0.0)
+              else
+                drawProjRibbonMesh(numPts, 214 / 255, 162 / 255, 232 / 255, 0.78, 108 / 255, 52 / 255, 131 / 255, 0.0)
               end
-              for ti = numPts, 1, -1 do
-                vg.lineTo(swordRightX[ti], swordRightY[ti])
-              end
-              vg.closePath()
-              vg.setFillGradient(vg.linearGradientCompiled(b.x, b.y, swordTrailX[numPts], swordTrailY[numPts], isEvo and POTION_RIBBON_EVOLVED or POTION_RIBBON_NORMAL))
-              vg.fill()
 
               -- Two subtle trailing acid droplets
               vg.setFillColor(isEvo and 224 / 255 or 214 / 255, isEvo and 205 / 255 or 162 / 255, isEvo and 1.0 or 232 / 255, 0.72)
@@ -4004,6 +4132,8 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
     vg.reset()
     vg.push()
     vg.setAlpha(projAlpha)
+    local sBatch = ensureSniperArrowBatch()
+    sBatch:clear()
     for i = 1, #ebList do
       local eb = ebList[i]
       local bType = eb.bulletType or eb.kind or "DEFAULT"
@@ -4045,6 +4175,18 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
       local ang = eb.angle or math.atan2(eb.vy or 0, eb.vx or 1)
       local bRad = eb.radius or 5
 
+      if bType == "SNIPER_ARROW" then
+        local fadeA = eb.fadeAlpha
+        local effA = projAlpha
+        local fScale = 1.0
+        if fadeA ~= nil and fadeA < 0.999 then
+          if fadeA < 0 then fadeA = 0 end
+          effA = effA * fadeA
+          fScale = 0.78 + 0.22 * fadeA
+        end
+        sBatch:setColor(effA, effA, effA, effA)
+        sBatch:add(eb.x, eb.y, ang, fScale, fScale, 36, 12)
+      else
       vg.push()
       vg.translate(eb.x, eb.y)
       local fadeA = eb.fadeAlpha
@@ -4070,15 +4212,13 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
         local baseR = r + sin(fc * 0.3 + eb.x * 0.05) * 0.6
 
         vg.rotate(ang)
-        vg.setFillGradient(vg.linearGradientCompiled(-tailLen, 0, 4, 0, tailStops))
-        vg.beginPath()
-        vg.moveTo(-tailLen, 0); vg.lineTo(-3, -r * 0.75); vg.lineTo(r, 0); vg.lineTo(-3, r * 0.75)
-        vg.closePath(); vg.fill()
-        vg.setFillGradient(nil)
-
-        vg.setFillGradient(vg.radialGradientCompiled(0, 0, 1, 0, 0, baseR * 1.8, haloStops))
-        vg.fillCircle(0, 0, baseR * 1.8, 18)
-        vg.setFillGradient(nil)
+        if isRed then
+          drawLocalTaperMesh(-tailLen, r, r * 0.75, 1.0, 71 / 255, 87 / 255, 0.0, 1.0, 107 / 255, 129 / 255, 0.78)
+          drawProjGlow(1.0, 71 / 255, 87 / 255, 0.55, baseR * 1.8)
+        else
+          drawLocalTaperMesh(-tailLen, r, r * 0.75, 0.0, 206 / 255, 201 / 255, 0.0, 129 / 255, 236 / 255, 236 / 255, 0.78)
+          drawProjGlow(0.0, 206 / 255, 201 / 255, 0.55, baseR * 1.8)
+        end
 
         vg.push()
         vg.rotate(fc * 0.16 + eb.x * 0.02)
@@ -4097,10 +4237,11 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
         local mainColor = isRed and "#ff4757" or "#00cec9"
         local lightColor = isRed and "#ff6b81" or "#81ecec"
         vg.rotate(ang)
-        vg.setFillGradient(vg.linearGradientCompiled(-22, 0, 6, 0, isRed and ASTRAL_RED_TRAIL or ASTRAL_CYAN_TRAIL))
-        vg.beginPath()
-        vg.moveTo(-22, 0); vg.quadraticCurveTo(-6, -8, 8, 0); vg.quadraticCurveTo(-6, 8, -22, 0)
-        vg.fill(); vg.setFillGradient(nil)
+        if isRed then
+          drawLocalTaperMesh(-22, 8, 6.5, 1.0, 71 / 255, 87 / 255, 0.0, 1.0, 107 / 255, 129 / 255, 0.80)
+        else
+          drawLocalTaperMesh(-22, 8, 6.5, 0.0, 206 / 255, 201 / 255, 0.0, 129 / 255, 236 / 255, 236 / 255, 0.80)
+        end
 
         vg.setFillColor(isRed and "#2b0610" or "#072027")
         vg.setStrokeColor(lightColor); vg.setLineWidth(1.8)
@@ -4212,23 +4353,13 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
       elseif bType == "CHAOS" then
         local cPulse = 1.0 + sin(fc * 0.25 + eb.x * 0.05) * 0.14
         local r = max(5.5, bRad)
-        -- Short flaming chaos tail aligned to travel direction
+        -- Short flaming chaos tail aligned to travel direction (zero shader)
         vg.push()
         vg.rotate(ang)
-        useLinGrad(-r * 2.8, 0, r * 0.5, 0, CHAOS_TAIL_STOPS)
-        vg.beginPath()
-        vg.moveTo(-r * 2.8, 0)
-        vg.quadraticCurveTo(-r * 0.9, -r * 0.85, r * 0.4, -r * 0.35)
-        vg.lineTo(r * 0.4, r * 0.35)
-        vg.quadraticCurveTo(-r * 0.9, r * 0.85, -r * 2.8, 0)
-        vg.closePath()
-        vg.fill()
-        vg.setFillGradient(nil)
+        drawLocalTaperMesh(-r * 2.8, r * 0.4, r * 0.72, 197 / 255, 108 / 255, 240 / 255, 0.0, 1.0, 71 / 255, 87 / 255, 0.80)
         vg.pop()
         if not simpleEffects then
-          useRadGrad(0, 0, 1, 0, 0, r * 2.05 * cPulse, CHAOS_HALO_STOPS)
-          vg.fillCircle(0, 0, r * 2.05 * cPulse, 16)
-          vg.setFillGradient(nil)
+          drawProjGlow(1.0, 71 / 255, 87 / 255, 0.55, r * 2.05 * cPulse)
         end
         -- Counter-rotating chaotic energy arcs
         vg.push()
@@ -4320,9 +4451,7 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
 
       elseif bType == "VAMPIRE_BAT" then
         vg.rotate(ang)
-        vg.setFillGradient(vg.linearGradientCompiled(-18, 0, 0, 0, VAMPIRE_BAT_TAIL))
-        vg.beginPath(); vg.moveTo(-18, 0); vg.lineTo(-4, -4); vg.lineTo(2, 0); vg.lineTo(-4, 4); vg.closePath(); vg.fill()
-        vg.setFillGradient(nil)
+        drawLocalTaperMesh(-18, 2, 4, 1.0, 23 / 255, 68 / 255, 0.0, 1.0, 23 / 255, 68 / 255, 0.65)
         local flap = sin(fc * 0.5 + eb.x * 0.1) * 6
         vg.setFillColor("#120206"); vg.setStrokeColor("#ff1744"); vg.setLineWidth(1.4)
         vg.beginPath()
@@ -4333,8 +4462,7 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
 
       elseif bType == "BLOOD_ORB" then
         local orbR = bRad + sin(fc * 0.28 + eb.x * 0.05) * 1.8
-        vg.setFillGradient(vg.radialGradientCompiled(0, 0, 2, 0, 0, orbR * 1.8, BLOOD_ORB_HALO))
-        vg.fillCircle(0, 0, orbR * 1.8, 18); vg.setFillGradient(nil)
+        drawProjGlow(1.0, 23 / 255, 68 / 255, 0.58, orbR * 1.8)
         vg.setFillColor("#200207"); vg.fillCircle(0, 0, orbR, 14)
         vg.setStrokeColor("#ff1744"); vg.setLineWidth(2.0); vg.strokeCircle(0, 0, orbR, 14)
         vg.setStrokeColor("rgba(255, 107, 129, 0.8)"); vg.setLineWidth(1.2)
@@ -4343,9 +4471,7 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
 
       elseif bType == "BLOOD_CLAW" or bType == "BLOOD" then
         vg.rotate(ang)
-        vg.setFillGradient(vg.linearGradientCompiled(-16, 0, 10, 0, BLOOD_CLAW_TRAIL))
-        vg.beginPath(); vg.moveTo(-16, 0); vg.quadraticCurveTo(-4, -8, 8, 0); vg.quadraticCurveTo(-4, 8, -16, 0); vg.fill()
-        vg.setFillGradient(nil)
+        drawLocalTaperMesh(-16, 8, 6.0, 1.0, 23 / 255, 68 / 255, 0.0, 1.0, 23 / 255, 68 / 255, 0.78)
         vg.setFillColor("#ff1744"); vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.4)
         vg.beginPath(); vg.moveTo(10, 0); vg.lineTo(-4, -6); vg.quadraticCurveTo(0, 0, -4, 6); vg.closePath(); vg.fill(); vg.stroke()
 
@@ -4525,9 +4651,7 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
 
       elseif bType == "SNIPER_ARROW" then
         vg.rotate(ang)
-        vg.setFillGradient(vg.linearGradientCompiled(-26, 0, 8, 0, SNIPER_ARROW_TRAIL))
-        vg.beginPath(); vg.moveTo(-26, 0); vg.lineTo(-4, -2.5); vg.lineTo(8, 0); vg.lineTo(-4, 2.5); vg.closePath(); vg.fill()
-        vg.setFillGradient(nil)
+        drawLocalTaperMesh(-26, 8, 2.5, 162 / 255, 155 / 255, 254 / 255, 0.0, 224 / 255, 86 / 255, 253 / 255, 0.78)
         vg.setStrokeColor("#dfe4ea"); vg.setLineWidth(2.0)
         vg.beginPath(); vg.moveTo(-16, 0); vg.lineTo(8, 0); vg.stroke()
         vg.setFillColor("#a29bfe")
@@ -4794,9 +4918,20 @@ function M.drawProjectiles(world, frameCount, playerRef, cam)
 
       vg.pop()
       end
+      end
     end
     vg.pop()
     vg.reset()
+    if sBatch:getCount() > 0 then
+      local prevSh = lg.getShader()
+      local prevB, prevA = lg.getBlendMode()
+      if prevSh then lg.setShader() end
+      lg.setBlendMode("alpha", "premultiplied")
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(sBatch)
+      lg.setBlendMode(prevB, prevA)
+      if prevSh then lg.setShader(prevSh) end
+    end
   end
 
   lg.setColor(1, 1, 1, 1)

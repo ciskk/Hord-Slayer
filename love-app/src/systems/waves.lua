@@ -198,11 +198,11 @@ M.WAVE_DEFS = {
   },
   [9] = {
     index = 9, startTime = 300, duration = 40, name = "Tempestade do Vazio",
-    spawnInterval = 20, maxEnemies = 122, eliteChance = 0.30,
+    spawnInterval = 22, maxEnemies = 92, eliteChance = 0.30,
     entries = {
-      { type = "VOID_SCAVENGER", minPct = 0.0, weight = 6 },
-      { type = "SNIPER_CULTIST", minPct = 0.0, weight = 6 },
-      { type = "DULLAHAN_VANGUARD", minPct = 0.35, weight = 7 },
+      { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 10 },
+      { type = "VOID_SCAVENGER", minPct = 0.0, weight = 6, maxActive = 14 },
+      { type = "SNIPER_CULTIST", minPct = 0.15, weight = 5, maxActive = 12 },
       { type = "CURSED_CHEST", minPct = 0.65, weight = 3, maxActive = 2 },
     },
     squads = {
@@ -213,12 +213,12 @@ M.WAVE_DEFS = {
   },
   [10] = {
     index = 10, startTime = 340, duration = 45, name = "O Julgamento Final",
-    spawnInterval = 17, maxEnemies = 138, eliteChance = 0.38,
+    spawnInterval = 20, maxEnemies = 98, eliteChance = 0.38,
     entries = {
       { type = "DULLAHAN_VANGUARD", minPct = 0.0, weight = 10 },
       { type = "GRAVE_GORGON", minPct = 0.0, weight = 8 },
-      { type = "MIRROR_BANSHEE", minPct = 0.35, weight = 5, maxActive = 10 },
-      { type = "MAIDEN_THORNS", minPct = 0.65, weight = 5, maxActive = 10 },
+      { type = "MIRROR_BANSHEE", minPct = 0.35, weight = 5, maxActive = 8 },
+      { type = "MAIDEN_THORNS", minPct = 0.65, weight = 5, maxActive = 8 },
       { type = "CURSED_CHEST", minPct = 0.65, weight = 3, maxActive = 2 },
     },
     squads = {

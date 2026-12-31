@@ -234,6 +234,69 @@ function M.updateDyingEnemies(world, dt60)
 end
 
 -- Exact 1:1 port of src/render/enemies/deathEffects.js:drawDeathResidue
+local deathResAtlas = nil
+local deathResCircleQuad = nil
+local deathResSquareQuad = nil
+local deathResRuneQuad = nil
+local deathResBatch = nil
+local deathResBatchActive = false
+
+local function ensureDeathResBatch()
+  if deathResBatch then return deathResBatch end
+  local lg = love.graphics
+  local c = lg.newCanvas(48, 16, { msaa = 0, dpiscale = 2 })
+  c:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas(c)
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  lg.circle("fill", 8, 8, 6, 14)
+  lg.rectangle("fill", 18, 2, 12, 12)
+  lg.setLineWidth(1.4)
+  lg.polygon("line", 40, 2, 44.5, 8, 40, 14, 35.5, 8)
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  deathResAtlas = c
+  deathResCircleQuad = lg.newQuad(0, 0, 16, 16, 48, 16)
+  deathResSquareQuad = lg.newQuad(16, 0, 16, 16, 48, 16)
+  deathResRuneQuad = lg.newQuad(32, 0, 16, 16, 48, 16)
+  deathResBatch = lg.newSpriteBatch(deathResAtlas, 384, "stream")
+  return deathResBatch
+end
+
+function M.beginDeathResidueBatch()
+  local b = ensureDeathResBatch()
+  b:clear()
+  deathResBatchActive = true
+end
+
+function M.flushDeathResidueBatch()
+  if not deathResBatchActive then return end
+  deathResBatchActive = false
+  if deathResBatch and deathResBatch:getCount() > 0 then
+    local lg = love.graphics
+    local prevSh = lg.getShader()
+    local prevB, prevA = lg.getBlendMode()
+    if prevSh then lg.setShader() end
+    lg.setBlendMode("alpha", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(deathResBatch)
+    lg.setBlendMode(prevB, prevA)
+    if prevSh then lg.setShader(prevSh) end
+  end
+end
+
 function M.drawDeathResidue(de, t, mobAlpha)
   if not graphicsQuality.isDeathResidueEnabled() then return end
   local lg = love.graphics
@@ -246,18 +309,47 @@ function M.drawDeathResidue(de, t, mobAlpha)
   local fade = max(0, 1 - max(0, (t - 0.65) / 0.35))
 
   -- Ground shadow spreading beneath the collapsing body (#080a10)
-  lg.setColor(8 / 255, 10 / 255, 16 / 255, 0.22 * (1 - t) * aMul)
-  lg.ellipse("fill", de.x, de.y + R * 0.8, R * (0.8 + t * 0.6), R * 0.25)
+  local shA = 0.22 * (1 - t) * aMul
+  local shRx = R * (0.8 + t * 0.6)
+  local shRy = R * 0.25
+  if deathResBatchActive and deathResBatch then
+    deathResBatch:setColor((8 / 255) * shA, (10 / 255) * shA, (16 / 255) * shA, shA)
+    deathResBatch:add(deathResCircleQuad, de.x, de.y + R * 0.8, 0, shRx / 6, shRy / 6, 8, 8)
+  else
+    lg.setColor(8 / 255, 10 / 255, 16 / 255, shA)
+    lg.ellipse("fill", de.x, de.y + R * 0.8, shRx, shRy)
+  end
 
   if spread <= 0 or fade <= 0 then return end
 
   local r, g, b = hexToRgb(prof.color)
-  lg.setColor(r, g, b, fade * 0.75 * aMul)
-  lg.setLineWidth(1.2)
-
+  local fa = fade * 0.75 * aMul
   local hitAng = de.hitAngle or 0
   local airborne = (material == "ember" or material == "mist" or material == "rune")
 
+  if deathResBatchActive and deathResBatch then
+    deathResBatch:setColor(r * fa, g * fa, b * fa, fa)
+    for i = 0, count - 1 do
+      local angle = i * 2.39996 + hitAng
+      local distance = R * (0.5 + spread * (1.1 + (i % 3) * 0.4))
+      local fx = de.x + cos(angle) * distance
+      local fy = de.y + sin(angle) * distance * 0.45
+        + (airborne and (-spread * R * 1.6) or (R * (spread * spread - spread * 0.7)))
+      local size = (de.isMiniBoss and 3.0 or 1.8) * (1 - spread * 0.55)
+      if material == "rune" then
+        deathResBatch:add(deathResRuneQuad, fx, fy, 0, (size * 2) / 9, (size * 3.6) / 12, 8, 8)
+      elseif material == "metal" or material == "stone" then
+        deathResBatch:add(deathResSquareQuad, fx, fy, angle + spread * 4, (size * 2) / 12, size / 12, 8, 8)
+      else
+        local circR = max(0.4, (material == "mist" or material == "dust") and (size * (1 + spread * 2)) or size)
+        deathResBatch:add(deathResCircleQuad, fx, fy, 0, circR / 6, circR / 6, 8, 8)
+      end
+    end
+    return
+  end
+
+  lg.setColor(r, g, b, fa)
+  lg.setLineWidth(1.2)
   for i = 0, count - 1 do
     local angle = i * 2.39996 + hitAng
     local distance = R * (0.5 + spread * (1.1 + (i % 3) * 0.4))

@@ -7023,15 +7023,60 @@ local function runUnitAssertions()
     local a2 = cfMod.applyObstacleAvoidance(testMob, 0, prW, 1.0)
     assert(a2 == a2, "applyObstacleAvoidance throttled tick must return finite angle")
 
-    -- Round 3 assertions: hero sprite cache reuse + invalidation, zero-tri MAGE ULT button
+    -- Round 3, 4 & 5 assertions: 4x5 hero pose atlas (incl. MAGE casting cells), beam fallback, zero-shader bullets
     local mockH = { x = 40, y = 60, facing = 1, radius = 14, isMoving = false, walkCycle = 0, evolvedStaff = true }
     playerRenderer.invalidateHeroCache()
-    local hc1, ax1, ay1 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
-    local hc2, ax2, ay2 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
-    assert(hc1 ~= nil and hc1 == hc2 and ax1 == ax2 and ay1 == ay2, "getOrBakeHeroCanvas must cache & reuse canvas on same tick")
+    local hc1, ax1, ay1, q1, fx1 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
+    local hc2, ax2, ay2, q2, fx2 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
+    assert(hc1 ~= nil and hc1 == hc2 and ax1 == ax2 and ay1 == ay2 and q1 ~= nil and q1 == q2 and fx1 == 1 and fx2 == 1,
+      "getOrBakeHeroCanvas idle must cache & reuse pose atlas cell")
+    mockH.facing = -1; mockH.isMoving = true; mockH.walkCycle = 1.2
+    local hc3, _, _, q3, fx3 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
+    assert(hc3 == hc1 and q3 ~= nil and fx3 == -1, "getOrBakeHeroCanvas walk facing=-1 must reuse pose atlas with flipX=-1")
+    mockH.staffCastTimer = 10
+    local hc4, _, _, q4 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
+    assert(hc4 == hc1 and q4 ~= nil, "getOrBakeHeroCanvas MAGE casting must reuse 4x5 pose atlas casting cells")
+    mockH.staffCastTimer = 0; mockH.ignisBeamTimer = 10
+    local hc5, _, _, q5, fx5 = playerRenderer.getOrBakeHeroCanvas(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
+    assert(hc5 ~= nil and q5 == nil and fx5 == 1, "getOrBakeHeroCanvas MAGE beam must use dynamic fallback canvas")
+    mockH.ignisBeamTimer = 0; mockH.facing = 1; mockH.isMoving = false
     vg.reset(); vg.setAlpha(0.75)
     playerRenderer.drawPlayerCharacter(mockH, "MAGE", 10, {}, false, false, false, 0, 0, false)
     assert(math.abs(vg.getAlpha() - 0.75) < 1e-4, "drawPlayerCharacter cached blit must preserve vg alpha")
+
+    -- Zero-shader SNIPER_ARROW + CHAOS enemy bullets check
+    local projW = {
+      enemyBullets = {
+        { x = 40, y = 40, vx = 5, vy = 0, radius = 6, bulletType = "SNIPER_ARROW", kind = "SNIPER_ARROW" },
+        { x = 80, y = 40, vx = -4, vy = 2, radius = 7, bulletType = "CHAOS", kind = "CHAOS" },
+      },
+    }
+    local sProj0 = love.graphics.getStats()
+    hazardsRenderer.drawProjectiles(projW, 12, mockH, { x = -100, y = -100, camViewW = 640, camViewH = 360 })
+    local sProj1 = love.graphics.getStats()
+    assert((sProj1.shaderswitches or 0) == (sProj0.shaderswitches or 0), "SNIPER_ARROW + CHAOS bullets must use 0 shader switches")
+
+    -- Blood altar off-screen frustum culling check
+    local altarWorld = { activeBloodAltar = { x = 5000, y = 5000, state = "ACTIVE", ritualRadius = 190, timer = 8, maxTimer = 10, fadeAlpha = 1 } }
+    local altarCam = { x = 0, y = 0, camViewW = 1280, camViewH = 720 }
+    local sAltar0 = love.graphics.getStats()
+    bloodAltarRenderer.draw(altarWorld, mockH, 10, fonts, altarCam)
+    local sAltar1 = love.graphics.getStats()
+    assert((sAltar1.drawcalls or 0) == (sAltar0.drawcalls or 0), "bloodAltarRenderer.draw must cull off-screen altar")
+
+    -- Gems SpriteBatch & ChestArrow Mesh zero-shader/zero-tri check
+    local gemW = {
+      gems = {
+        { x = 20, y = 20, tier = 1 }, { x = 40, y = 20, tier = 2 },
+        { x = 60, y = 20, tier = 3 }, { x = 80, y = 20, tier = 4, isSuper = true },
+      },
+      chests = { { x = 200, y = 200, tier = "BOSS" } },
+    }
+    local sGem0 = love.graphics.getStats()
+    pickupsRenderer.drawGems(gemW, 12, altarCam)
+    pickupsRenderer.drawPlayerChestArrows(gemW, mockH, 12)
+    local sGem1 = love.graphics.getStats()
+    assert((sGem1.shaderswitches or 0) == (sGem0.shaderswitches or 0), "drawGems + drawPlayerChestArrows must use 0 shader switches")
 
     local ultBtnMod = require("src.render.ultButtonRenderer")
     local triUlt = 0
@@ -7303,6 +7348,7 @@ local function stepWorldSimulation(dt60, qaAutoPick)
     world.boss2RelicRemains.mistTimer = math_max(0, world.boss2RelicRemains.mistTimer - dt60)
   end
 
+  local preWaveEnemyN = #(world.enemies or {})
   local prevWave = world.waveLevel or 1
   waves.update(world, worldMod, spawner, p, dt60, audioMod, cam)
   if (world.waveLevel or 1) > prevWave then
@@ -7322,7 +7368,11 @@ local function stepWorldSimulation(dt60, qaAutoPick)
   local isChannelHeld = (not qa.isActive()) and (love.keyboard.isDown("f") or mobileAltarHolding or (altarTouchId ~= nil))
   worldEvents.update(world, p, dt60, combat, audioMod, cam, isChannelHeld)
 
-  world.grid:rebuild(world.enemies)
+  local curEnemyN = #(world.enemies or {})
+  if world._gridNeedsRebuild or curEnemyN ~= preWaveEnemyN or (world.grid.totalItems or -1) ~= curEnemyN then
+    world.grid:rebuild(world.enemies)
+    world._gridNeedsRebuild = false
+  end
   playerMod.update(dt60, tFrame, input, cam, audioMod, world.bullets, world.acidPuddles, world.arenaBounds, world.pulseRings, world.arenaTheme)
   require("src.render.environment.structureRenderer").updateFades(dt60, world.arenaTheme, cam, p)
 
@@ -8860,7 +8910,7 @@ local function drawWorldScene()
 
   -- Stage B: Lit World Scene (2.5D Y-Sorted Structures, Horde, Hero & Bosses)
   if world then
-    bloodAltarRenderer.draw(world, p, tFrame, fonts)
+    bloodAltarRenderer.draw(world, p, tFrame, fonts, cam)
     if world.boss5PostDeathStorm and world.boss5PostDeathStorm.x then
       require("src.render.bosses.apophisDeath").drawPostDeathAshCleft(world.boss5PostDeathStorm, tFrame)
     end
@@ -12597,7 +12647,11 @@ local function handleFocusLost()
   end
 end
 
+local appHasFocus = true
+local appIsVisible = true
+
 function love.focus(hasFocus)
+  appHasFocus = not not hasFocus
   if not hasFocus then
     handleFocusLost()
   else
@@ -12606,6 +12660,7 @@ function love.focus(hasFocus)
 end
 
 function love.visible(isVisible)
+  appIsVisible = not not isVisible
   if not isVisible then handleFocusLost() end
 end
 
@@ -12613,6 +12668,9 @@ function love.lowmemory()
   naturalTerrain.clearCache()
   environment.clearStructureCache()
   playerRenderer.onLowMemory()
+  if ignisUlt.onLowMemory then ignisUlt.onLowMemory() end
+  if pickupsRenderer.onLowMemory then pickupsRenderer.onLowMemory() end
+  if ultButtonRenderer.onLowMemory then ultButtonRenderer.onLowMemory() end
   postfx.onLowMemory()
   worldPipeline.onLowMemory()
   collectgarbage("collect")
@@ -12962,5 +13020,52 @@ function love.errorhandler(msg)
   end
   if defaultErrorHandler then
     return defaultErrorHandler(msg)
+  end
+end
+
+function love.run()
+  if love.load then love.load(love.arg.parseGameArguments(arg), arg) end
+  if love.timer then love.timer.step() end
+  local dt = 0
+  return function()
+    if love.event then
+      love.event.pump()
+      for name, a, b, c, d, e, f in love.event.poll() do
+        if name == "quit" then
+          if not love.quit or not love.quit() then
+            return a or 0
+          end
+        end
+        love.handlers[name](a, b, c, d, e, f)
+      end
+    end
+    if love.timer then dt = love.timer.step() end
+    if love.update then love.update(dt) end
+    if love.graphics and love.graphics.isActive() then
+      love.graphics.origin()
+      love.graphics.clear(love.graphics.getBackgroundColor())
+      if love.draw then love.draw() end
+      love.graphics.present()
+    end
+    if love.timer then
+      if not appIsVisible or not (love.graphics and love.graphics.isActive()) then
+        love.timer.sleep(0.016)
+      else
+        local activeUncapped = appHasFocus
+          and not (qa and qa.isActive and qa.isActive())
+          and (uiScreen == "PLAYING")
+          and world ~= nil
+          and not world.isPaused
+          and not world.isLevelUpOpen
+          and (world.chestModal == nil)
+          and not world.isGameOver
+          and not world.isVictory
+          and not world.victoryOverlay
+          and not (devConsoleModal and devConsoleModal.isOpen and devConsoleModal.isOpen())
+        if not activeUncapped then
+          love.timer.sleep(0.001)
+        end
+      end
+    end
   end
 end

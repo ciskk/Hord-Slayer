@@ -139,14 +139,20 @@ local bloodCount = 0
 local recentV1, recentV2, recentV3 = 0, 0, 0
 
 local atlasImage = nil
+local bloodBatch = nil
 local renderShader = nil
 local variantQuads = {}
+local tintedScratch = {}
 local tf = love.math.newTransform()
 local tintScratch = { 0, 0, 0 }
 local lightDirScratch = { -0.55, -0.68, 0.48 }
 local lightTintScratch = { 1.0, 1.0, 1.0 }
 
 function M.init(whiteImg)
+  if bloodBatch then
+    bloodBatch:release()
+    bloodBatch = nil
+  end
   if atlasImage then
     atlasImage:release()
     atlasImage = nil
@@ -408,8 +414,14 @@ function M.render(cam, alphaMul)
   renderShader:send("u_lightTint", lightTintScratch)
 
   local tintActive = false
+  local tintedN = 0
   local halfTile = TILE_SIZE * 0.5
   local fadeSpan = math_max(0.001, MAX_BLOOD_LIFE - FADE_START)
+
+  if not bloodBatch and atlasImage then
+    bloodBatch = love.graphics.newSpriteBatch(atlasImage, MAX_BLOOD_SPLATS, "stream")
+  end
+  if bloodBatch then bloodBatch:clear() end
 
   for i = 1, bloodCount do
     local b = bloodSplats[i]
@@ -427,32 +439,66 @@ function M.render(cam, alphaMul)
       local effFade = fade * aMul * (b.hasCustomColor and b.ca or 1.0)
 
       if effFade > 0.001 then
-        local rotNorm = ((b.rot % TAU) + TAU) % TAU / TAU
-        local gPacked = (b.bloodType + 0.12 + b.shadeVar * 0.76) / 8.0
-        local bPacked = ((b.flipY < 0) and 0.5 or 0.0) + (rotNorm * 0.48 + 0.01)
-        local s = (b.baseScale * growScale) / halfTile
-
-        tf:reset()
-        tf:translate(b.x, b.y)
-        tf:scale(1, GROUND_Y_SQUASH)
-        tf:rotate(b.rot)
-        tf:scale(s * b.aspectX, s * b.aspectY * b.flipY)
-        tf:translate(-halfTile, -halfTile)
-
         if b.hasCustomColor then
-          tintScratch[1], tintScratch[2], tintScratch[3] = b.cr, b.cg, b.cb
-          renderShader:send("u_useTint", 1)
-          renderShader:send("u_tintColor", tintScratch)
-          tintActive = true
-        elseif tintActive then
-          renderShader:send("u_useTint", 0)
-          tintActive = false
+          tintedN = tintedN + 1
+          tintedScratch[tintedN] = b
+        else
+          local rotNorm = ((b.rot % TAU) + TAU) % TAU / TAU
+          local gPacked = (b.bloodType + 0.12 + b.shadeVar * 0.76) / 8.0
+          local bPacked = ((b.flipY < 0) and 0.5 or 0.0) + (rotNorm * 0.48 + 0.01)
+          local s = (b.baseScale * growScale) / halfTile
+          tf:reset()
+          tf:translate(b.x, b.y)
+          tf:scale(1, GROUND_Y_SQUASH)
+          tf:rotate(b.rot)
+          tf:scale(s * b.aspectX, s * b.aspectY * b.flipY)
+          tf:translate(-halfTile, -halfTile)
+          if bloodBatch then
+            bloodBatch:setColor(dryness, gPacked, bPacked, effFade)
+            bloodBatch:add(variantQuads[b.variant], tf)
+          else
+            love.graphics.setColor(dryness, gPacked, bPacked, effFade)
+            love.graphics.draw(atlasImage, variantQuads[b.variant], tf)
+          end
         end
-
-        love.graphics.setColor(dryness, gPacked, bPacked, effFade)
-        love.graphics.draw(atlasImage, variantQuads[b.variant], tf)
       end
     end
+  end
+
+  if bloodBatch and bloodBatch:getCount() > 0 then
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(bloodBatch)
+  end
+
+  for ti = 1, tintedN do
+    local b = tintedScratch[ti]
+    tintedScratch[ti] = nil
+    local age = b.age
+    local maxLife = b.maxLife
+    local growT = math_min(1, age / GROW_DURATION)
+    local inv = 1 - growT
+    local growScale = 0.65 + 0.35 * (1 - inv * inv * inv)
+    local dryness = math_max(0, math_min(1, (age - DRY_START) / DRY_DURATION))
+    local fadeStart = (maxLife == MAX_BLOOD_LIFE) and FADE_START or (maxLife * 0.70)
+    local span = (maxLife == MAX_BLOOD_LIFE) and fadeSpan or math_max(0.001, maxLife - fadeStart)
+    local fade = (age <= fadeStart) and 1.0 or math_max(0, (maxLife - age) / span)
+    local effFade = fade * aMul * (b.ca or 1.0)
+    local rotNorm = ((b.rot % TAU) + TAU) % TAU / TAU
+    local gPacked = (b.bloodType + 0.12 + b.shadeVar * 0.76) / 8.0
+    local bPacked = ((b.flipY < 0) and 0.5 or 0.0) + (rotNorm * 0.48 + 0.01)
+    local s = (b.baseScale * growScale) / halfTile
+    tf:reset()
+    tf:translate(b.x, b.y)
+    tf:scale(1, GROUND_Y_SQUASH)
+    tf:rotate(b.rot)
+    tf:scale(s * b.aspectX, s * b.aspectY * b.flipY)
+    tf:translate(-halfTile, -halfTile)
+    tintScratch[1], tintScratch[2], tintScratch[3] = b.cr, b.cg, b.cb
+    renderShader:send("u_useTint", 1)
+    renderShader:send("u_tintColor", tintScratch)
+    tintActive = true
+    love.graphics.setColor(dryness, gPacked, bPacked, effFade)
+    love.graphics.draw(atlasImage, variantQuads[b.variant], tf)
   end
 
   if tintActive then

@@ -2523,6 +2523,21 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
     local vRight = vLeft + ((cam and cam.camViewW) or 1280)
     local vBottom = vTop + ((cam and cam.camViewH) or 720)
     local prevShader = nil
+    -- Pass 1B-i: Batch all death residues below corpses in 1 premultiplied draw call
+    enemyDeaths.beginDeathResidueBatch()
+    for i = 1, #dying do
+      local de = dying[i]
+      if de and not de.banishMode then
+        local er = de.radius or 14
+        local margin = er * 6 + (de.deathJumpZ or 0) + 32
+        if de.x + margin >= vLeft and de.x - margin <= vRight and de.y + margin >= vTop and de.y - margin <= vBottom then
+          local t = enemyDeaths.getProgress(de)
+          enemyDeaths.drawDeathResidue(de, t, mobAlpha)
+        end
+      end
+    end
+    enemyDeaths.flushDeathResidueBatch()
+    -- Pass 1B-ii: Dying corpses
     for i = 1, #dying do
       local de = dying[i]
       if de then
@@ -2607,7 +2622,6 @@ function M.draw(world, player, cam, frameCount, interleaveOpts)
             lg.setColor(1, 1, 1, 1)
           else
             local t = enemyDeaths.getProgress(de)
-            enemyDeaths.drawDeathResidue(de, t, mobAlpha)
 
             if de.baseType == "VAMPIRE_GARGOYLE" then
               if prevShader ~= nil then
