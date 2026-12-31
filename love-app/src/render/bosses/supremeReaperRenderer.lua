@@ -100,8 +100,8 @@ local RIB_CURVE_PTS = {
   { thick = 2.5, pts = { 3.8, -7.6,0.78,  6.4, -5.0,1.00,  9.2, -5.2,0.98, 10.8, -7.2,0.88, 10.2, -8.8,0.70 } },
 }
 
--- Posições verticais dos 6 sulcos dentários da arcada superior/inferior
-local TOOTH_X = { -2.2, -1.32, -0.44, 0.44, 1.32, 2.2 }
+-- 9 sulcos verticais em perspectiva formando 8 dentes superiores/inferiores
+local TOOTH_X = { -3.90, -3.10, -2.20, -1.15, 0.00, 1.15, 2.20, 3.10, 3.90 }
 
 -- Stubs no-op para compatibilidade com chamadas legadas em M.BODY_PARTS
 local function noopPart() end
@@ -124,9 +124,9 @@ end
 
 -- Olhos sombrios & sangue escorrendo (P1/Vuln vazios, P2 micro-ponto sem halo, P3 sangue completo)
 local function drawEyeBloodTears(ex, ey, side, fc, pal)
-  local x0 = ex - side * 0.4
-  local y0 = ey + 1.8
-  local len = 7.8 + ((side > 0) and 1.4 or 0.0)
+  local x0 = ex - side * 0.45
+  local y0 = ey + 2.0
+  local len = 8.4 + ((side > 0) and 1.2 or 0.0)
   local x1 = x0 - side * 0.35
   local y1 = y0 + len
 
@@ -150,11 +150,11 @@ local function drawEyeBloodTears(ex, ey, side, fc, pal)
   vg.pop()
 
   -- Fio secundário mais curto na borda externa
-  local sx0 = ex + side * 1.4
-  local sy0 = ey + 1.9
+  local sx0 = ex + side * 1.6
+  local sy0 = ey + 2.0
   POLY_TRI[1], POLY_TRI[2] = sx0 - 0.36, sy0
   POLY_TRI[3], POLY_TRI[4] = sx0 + 0.36, sy0
-  POLY_TRI[5], POLY_TRI[6] = sx0 + side * 0.25, sy0 + 3.8
+  POLY_TRI[5], POLY_TRI[6] = sx0 + side * 0.25, sy0 + 4.0
   vg.setFillColor(pal.bloodTear, 0.88)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
@@ -164,7 +164,7 @@ local function drawEyeBloodTears(ex, ey, side, fc, pal)
   local dropA = sin(dp * PI) * 0.92
   if dropA > 0.04 then
     local dropX = lerp(x0, x1, dp)
-    local dropY = ey + 2.2 + dp * 7.4
+    local dropY = ey + 2.3 + dp * 8.0
     vg.setFillColor(pal.bloodTear, dropA)
     vg.fillEllipse(dropX, dropY, 0.72, 1.05, 0, 8)
   end
@@ -177,19 +177,19 @@ local function drawSkullEyesAndBlood(ex, ey, side, fc, isVuln, isEnraged, isP3, 
   -- P2: apenas um pequeno ponto vermelho escuro no fundo da órbita (ZERO halo radial)
   if isEnraged and not isP3 then
     local px = ex + side * 0.12
-    local py = ey - 0.12
+    local py = ey - 0.10
     vg.setFillColor(pal.eyePinpoint, 0.90)
-    vg.fillCircle(px, py, 0.78, 10)
+    vg.fillCircle(px, py, 0.85, 10)
     vg.setFillColor(pal.eyePinpointCore, 0.95)
-    vg.fillCircle(px, py, 0.36, 8)
+    vg.fillCircle(px, py, 0.40, 8)
     return
   end
 
   -- P3: órbita inteiramente vermelho-escuro coagulado + fios de sangue escuro escorrendo
   vg.push()
   vg.translate(ex, ey)
-  vg.rotate(side * 0.16)
-  vg.scale(2.20, 1.90)
+  vg.rotate(side * -0.14)
+  vg.scale(2.50, 2.00)
   vg.setFillGradient(setRad(gr.eyeBlood, 0, 0, 0.05, 0, 0, 1.0))
   vg.fillCircle(0, 0, 1.0, 12)
   vg.setFillGradient(nil)
@@ -197,7 +197,7 @@ local function drawSkullEyesAndBlood(ex, ey, side, fc, isVuln, isEnraged, isP3, 
 
   vg.setStrokeColor(pal.eyeVoid)
   vg.setLineWidth(0.65)
-  vg.strokeEllipse(ex, ey, 2.35, 2.05, side * 0.16, 12)
+  vg.strokeEllipse(ex, ey, 2.65, 2.15, side * -0.14, 14)
 
   drawEyeBloodTears(ex, ey, side, fc, pal)
 end
@@ -1171,7 +1171,7 @@ local function drawSkeletonArms(e, bob, fc, _isVuln, isP3, collapseProg, pal, is
 end
 
 -- ============================================================================
--- 9. Capuz Fundo Pontudo-Suave & Crânio Anatômico (órbita negra vazia na P1/Vuln)
+-- 9. Capuz Ogival & Crânio Anatômico Detalhado (órbita negra vazia na P1/Vuln)
 -- ============================================================================
 local function drawHoodAndSkull(e, bob, fc, isVuln, isEnraged, isP3, collapseProg, pal, gr, isShadowPass)
   local headY = SKULL_LOCAL_Y + (bob or 0) + (collapseProg or 0) * 10.0
@@ -1182,152 +1182,275 @@ local function drawHoodAndSkull(e, bob, fc, isVuln, isEnraged, isP3, collapsePro
   vg.translate(0, headY)
   vg.rotate(headTilt)
 
-  -- Capuz esquerdo (pentágono estritamente convexo)
-  POLY_HOOD[1],  POLY_HOOD[2]  =   0.0, -17.0
-  POLY_HOOD[3],  POLY_HOOD[4]  =  -9.8, -11.5
-  POLY_HOOD[5],  POLY_HOOD[6]  = -16.8,   3.0
-  POLY_HOOD[7],  POLY_HOOD[8]  = -15.2,  13.5
-  POLY_HOOD[9],  POLY_HOOD[10] =   0.0,  14.0
+  -- Capuz ogival esquerdo (hexágono estritamente convexo; ápice em -58.0u absoluto)
+  POLY_HOOD[1],  POLY_HOOD[2]  =   0.0, -21.0
+  POLY_HOOD[3],  POLY_HOOD[4]  =  -5.4, -18.8
+  POLY_HOOD[5],  POLY_HOOD[6]  =  -9.8, -14.0
+  POLY_HOOD[7],  POLY_HOOD[8]  = -16.0,   1.5
+  POLY_HOOD[9],  POLY_HOOD[10] = -13.6,   7.8
+  POLY_HOOD[11], POLY_HOOD[12] =   0.0,  10.8
   if isShadowPass then
     vg.setFillColor(pal.ink)
-    tracePolyN(POLY_HOOD, 10); vg.fill()
-    POLY_HOOD[3], POLY_HOOD[4] =  9.8, -11.5
-    POLY_HOOD[5], POLY_HOOD[6] = 16.8,   3.0
-    POLY_HOOD[7], POLY_HOOD[8] = 15.2,  13.5
-    tracePolyN(POLY_HOOD, 10); vg.fill()
+    tracePolyN(POLY_HOOD, 12); vg.fill()
+    POLY_HOOD[3], POLY_HOOD[4] =  5.4, -18.8
+    POLY_HOOD[5], POLY_HOOD[6] =  9.8, -14.0
+    POLY_HOOD[7], POLY_HOOD[8] = 16.0,   1.5
+    POLY_HOOD[9], POLY_HOOD[10] = 13.6,  7.8
+    tracePolyN(POLY_HOOD, 12); vg.fill()
     vg.pop()
     return
   end
 
-  vg.setFillGradient(setLin(gr.cloakShawl, -16.8, -17.0, 0.0, 14.0))
-  tracePolyN(POLY_HOOD, 10); vg.fill()
+  vg.setFillGradient(setLin(gr.cloakShawl, -16.0, -20.5, 0.0, 10.5))
+  tracePolyN(POLY_HOOD, 12); vg.fill()
   vg.setFillGradient(nil)
 
-  -- Capuz direito sombreado (pentágono estritamente convexo)
-  POLY_HOOD[3], POLY_HOOD[4] =  9.8, -11.5
-  POLY_HOOD[5], POLY_HOOD[6] = 16.8,   3.0
-  POLY_HOOD[7], POLY_HOOD[8] = 15.2,  13.5
-  vg.setFillColor(pal.robeDeep)
-  tracePolyN(POLY_HOOD, 10); vg.fill()
+  -- Capuz ogival direito (hexágono estritamente convexo)
+  POLY_HOOD[3], POLY_HOOD[4] =  5.4, -18.8
+  POLY_HOOD[5], POLY_HOOD[6] =  9.8, -14.0
+  POLY_HOOD[7], POLY_HOOD[8] = 16.0,   1.5
+  POLY_HOOD[9], POLY_HOOD[10] = 13.6,  7.8
+  vg.setFillColor(pal.robeMid)
+  tracePolyN(POLY_HOOD, 12); vg.fill()
 
-  -- 2 dobras sutis + realce de borda esquerda + contorno externo contínuo
+  -- Faceta de sombra direita no capuz
+  POLY_QUAD[1], POLY_QUAD[2] =  6.2, -16.0
+  POLY_QUAD[3], POLY_QUAD[4] =  9.8, -14.0
+  POLY_QUAD[5], POLY_QUAD[6] = 16.0,   1.5
+  POLY_QUAD[7], POLY_QUAD[8] = 11.8,   3.2
+  vg.setFillColor(pal.robeDeep, 0.78)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+
+  -- 2 abas internas dobradas ao redor da abertura facial
+  POLY_QUAD[1], POLY_QUAD[2] =  -5.6, -15.2
+  POLY_QUAD[3], POLY_QUAD[4] =  -1.0, -11.4
+  POLY_QUAD[5], POLY_QUAD[6] =  -9.2,   0.5
+  POLY_QUAD[7], POLY_QUAD[8] = -13.4,   1.2
+  vg.setFillColor(pal.robeDeep)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+
+  POLY_QUAD[1], POLY_QUAD[2] =  1.0, -11.4
+  POLY_QUAD[3], POLY_QUAD[4] =  5.6, -15.2
+  POLY_QUAD[5], POLY_QUAD[6] = 13.4,   1.2
+  POLY_QUAD[7], POLY_QUAD[8] =  9.2,   0.5
+  vg.setFillColor(pal.robeDeep)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+
+  -- Realce superior esquerdo/direito, 2 vincos de tecido e contorno ogival contínuo
   vg.push()
   vg.setLineJoin("round"); vg.setLineCap("round")
-  vg.setStrokeColor(pal.robeRim); vg.setLineWidth(1.0)
+  vg.setStrokeColor(pal.robeRim); vg.setLineWidth(1.05)
   vg.beginPath()
-  vg.moveTo(0.0, -16.6); vg.lineTo(-9.5, -11.2); vg.lineTo(-16.2, 2.8)
+  vg.moveTo(0.0, -20.5); vg.lineTo(-5.2, -18.4); vg.lineTo(-9.4, -13.7); vg.lineTo(-15.4, 1.3)
+  vg.moveTo(0.4, -20.5); vg.lineTo( 5.2, -18.4); vg.lineTo( 9.4, -13.7)
   vg.stroke()
 
   vg.setStrokeColor(pal.robeInk); vg.setLineWidth(1.1)
   vg.beginPath()
-  vg.moveTo(-7.2, -12.6); vg.lineTo(-12.6, 5.2)
-  vg.moveTo( 7.6, -12.2); vg.lineTo( 12.8, 5.8)
+  vg.moveTo(-6.2, -16.0); vg.lineTo(-11.6, 1.4); vg.lineTo(-10.2, 6.8)
+  vg.moveTo( 6.2, -16.0); vg.lineTo( 11.6, 1.4); vg.lineTo( 10.2, 6.8)
   vg.stroke()
 
-  vg.setStrokeColor(pal.robeInk); vg.setLineWidth(1.9)
+  vg.setStrokeColor(pal.robeInk); vg.setLineWidth(1.85)
   vg.beginPath()
-  vg.moveTo(0.0, -17.0); vg.lineTo(-9.8, -11.5); vg.lineTo(-16.8, 3.0); vg.lineTo(-15.2, 13.5)
-  vg.lineTo(0.0, 14.0); vg.lineTo(15.2, 13.5); vg.lineTo(16.8, 3.0); vg.lineTo(9.8, -11.5)
+  vg.moveTo(  0.0, -21.0)
+  vg.lineTo( -5.4, -18.8)
+  vg.lineTo( -9.8, -14.0)
+  vg.lineTo(-16.0,   1.5)
+  vg.lineTo(-13.6,   7.8)
+  vg.lineTo(  0.0,  10.8)
+  vg.lineTo( 13.6,   7.8)
+  vg.lineTo( 16.0,   1.5)
+  vg.lineTo(  9.8, -14.0)
+  vg.lineTo(  5.4, -18.8)
   vg.closePath()
   vg.stroke()
   vg.pop()
 
-  -- Cavidade ogival interna funda (polígono convexo simétrico em pal.robeInk)
-  vg.setFillColor(pal.robeInk)
+  -- Abertura facial rente ao crânio (decágono estritamente convexo em pal.robeInside)
+  vg.setFillColor(pal.robeInside)
   vg.beginPath()
-  vg.moveTo( 0.0, -11.8)
-  vg.lineTo( 6.8,  -7.8)
-  vg.lineTo( 9.8,  -1.2)
-  vg.lineTo( 8.8,   8.2)
-  vg.lineTo( 4.6,  11.4)
-  vg.lineTo(-4.6,  11.4)
-  vg.lineTo(-8.8,   8.2)
-  vg.lineTo(-9.8,  -1.2)
-  vg.lineTo(-6.8,  -7.8)
+  vg.moveTo( 0.0, -11.2)
+  vg.lineTo( 5.6,  -7.8)
+  vg.lineTo( 8.8,  -0.6)
+  vg.lineTo( 7.6,   5.2)
+  vg.lineTo( 4.0,   8.8)
+  vg.lineTo( 0.0,  10.2)
+  vg.lineTo(-4.0,   8.8)
+  vg.lineTo(-7.6,   5.2)
+  vg.lineTo(-8.8,  -0.6)
+  vg.lineTo(-5.6,  -7.8)
   vg.closePath()
   vg.fill()
+  vg.setStrokeColor(pal.robeInk); vg.setLineWidth(1.2)
+  vg.stroke()
 
-  -- Crânio anatômico (~12u × 16u) com sombra funda do capuz sobre a testa
-  vg.setFillGradient(setLin(gr.skullShade, 0, -8.5, 0, 7.6))
-  vg.fillEllipse(0, -2.5, 6.2, 5.6, 0, 16)
+  -- Crânio anatômico (14.8u × 18.4u, rel_y = -9.8 .. +8.6)
+  local jOff = jawDrop * 4.0
 
-  POLY_HEX[1],  POLY_HEX[2]  = -5.8, -1.5
-  POLY_HEX[3],  POLY_HEX[4]  =  5.8, -1.5
-  POLY_HEX[5],  POLY_HEX[6]  =  5.0,  2.8
-  POLY_HEX[7],  POLY_HEX[8]  =  3.4,  5.2
-  POLY_HEX[9],  POLY_HEX[10] = -3.4,  5.2
-  POLY_HEX[11], POLY_HEX[12] = -5.0,  2.8
+  -- Ramos laterais da mandíbula (gonion) atrás das bochechas
+  POLY_HEX[1],  POLY_HEX[2]  = -5.8, 0.5
+  POLY_HEX[3],  POLY_HEX[4]  =  5.8, 0.5
+  POLY_HEX[5],  POLY_HEX[6]  =  5.3, 4.6 + jOff * 0.7
+  POLY_HEX[7],  POLY_HEX[8]  =  3.2, 8.2 + jOff
+  POLY_HEX[9],  POLY_HEX[10] = -3.2, 8.2 + jOff
+  POLY_HEX[11], POLY_HEX[12] = -5.3, 4.6 + jOff * 0.7
+  vg.setFillColor(pal.boneRecessedDark)
+  tracePolyN(POLY_HEX, 12); vg.fill()
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.10); vg.stroke()
+
+  -- Calota craniana + bloco zigomático-maxilar (sombra funda sob o capuz)
+  vg.setFillGradient(setLin(gr.skullShade, 0, -9.8, 0, 6.2))
+  vg.fillEllipse(0, -4.4, 6.8, 5.4, 0, 18)
+
+  POLY_HEX[1],  POLY_HEX[2]  = -6.8, -3.6
+  POLY_HEX[3],  POLY_HEX[4]  =  6.8, -3.6
+  POLY_HEX[5],  POLY_HEX[6]  =  7.2,  0.2
+  POLY_HEX[7],  POLY_HEX[8]  =  4.6,  5.0
+  POLY_HEX[9],  POLY_HEX[10] = -4.6,  5.0
+  POLY_HEX[11], POLY_HEX[12] = -7.2,  0.2
   tracePolyN(POLY_HEX, 12); vg.fill()
   vg.setFillGradient(nil)
 
-  -- Sombra sutil sob os ossos zigomáticos
-  vg.setFillColor(pal.boneShadow, 0.55)
-  vg.fillEllipse(-3.6, 2.5, 1.5, 1.1, 0.35, 8)
-  vg.fillEllipse( 3.6, 2.5, 1.5, 1.1, -0.35, 8)
+  -- Modelagem facial: fossas sub-zigomáticas, sombra lateral, glabela e maçãs iluminadas
+  vg.setFillColor(pal.boneRecessedDark, 0.78)
+  vg.fillEllipse(-5.3, 2.4, 1.65, 1.35,  0.45, 8)
+  vg.fillEllipse( 5.3, 2.4, 1.65, 1.35, -0.45, 8)
 
-  -- Contorno externo superior do crânio
+  POLY_TRI[1], POLY_TRI[2] = 0.6, -2.5
+  POLY_TRI[3], POLY_TRI[4] = 7.0,  0.2
+  POLY_TRI[5], POLY_TRI[6] = 4.5,  4.9
+  vg.setFillColor(pal.boneShadow, 0.26)
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  POLY_QUAD[1], POLY_QUAD[2] = -0.90, -4.3
+  POLY_QUAD[3], POLY_QUAD[4] =  0.90, -4.3
+  POLY_QUAD[5], POLY_QUAD[6] =  0.75, -1.2
+  POLY_QUAD[7], POLY_QUAD[8] = -0.75, -1.2
+  vg.setFillColor(pal.skullLit, 0.82)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+
+  vg.setFillColor(pal.skullLit, 0.70)
+  vg.fillEllipse(-4.9, 0.3, 1.45, 0.85, -0.25, 8)
+  vg.fillEllipse( 4.9, 0.3, 1.45, 0.85,  0.25, 8)
+
+  -- Contorno externo esculpido do crânio superior
   vg.push()
   vg.setLineJoin("round"); vg.setLineCap("round")
-  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.15)
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.25)
   vg.beginPath()
-  vg.arc(0, -2.5, 5.9, PI * 1.05, PI * 1.95, false, 14)
-  vg.lineTo(5.8, -1.5); vg.lineTo(5.0, 2.8); vg.lineTo(3.4, 5.2)
-  vg.lineTo(-3.4, 5.2); vg.lineTo(-5.0, 2.8); vg.lineTo(-5.8, -1.5)
+  vg.arc(0, -4.4, 6.7, PI * 1.06, PI * 1.94, false, 16)
+  vg.lineTo( 6.8, -3.6)
+  vg.lineTo( 7.2,  0.2)
+  vg.lineTo( 5.0,  2.6)
+  vg.lineTo( 4.5,  5.0)
+  vg.lineTo(-4.5,  5.0)
+  vg.lineTo(-5.0,  2.6)
+  vg.lineTo(-7.2,  0.2)
+  vg.lineTo(-6.8, -3.6)
   vg.closePath()
   vg.stroke()
 
   -- Fenda oral escura quando a mandíbula desce
-  local jOff = jawDrop * 4.2
   if jawDrop > 0.04 then
     vg.setFillColor(pal.eyeVoid)
-    vg.fillEllipse(0, 5.2 + jawDrop * 1.8, 3.0, max(0.8, jawDrop * 2.2), 0, 10)
+    vg.fillEllipse(0, 5.1 + jawDrop * 1.8, 3.8, max(0.9, jawDrop * 2.4), 0, 10)
   end
 
-  -- Mandíbula inferior articulada (fechada em jawDrop == 0)
-  POLY_PENT[1],  POLY_PENT[2]  = -3.5, 5.3 + jOff
-  POLY_PENT[3],  POLY_PENT[4]  =  3.5, 5.3 + jOff
-  POLY_PENT[5],  POLY_PENT[6]  =  2.7, 7.8 + jOff
-  POLY_PENT[7],  POLY_PENT[8]  =  0.0, 8.4 + jOff
-  POLY_PENT[9],  POLY_PENT[10] = -2.7, 7.8 + jOff
-  vg.setFillColor(pal.boneMid)
-  tracePolyN(POLY_PENT, 10); vg.fill()
-  vg.setFillColor(pal.boneShade, 0.72)
-  POLY_TRI[1], POLY_TRI[2] = 0.0, 5.3 + jOff
-  POLY_TRI[3], POLY_TRI[4] = 3.5, 5.3 + jOff
-  POLY_TRI[5], POLY_TRI[6] = 2.7, 7.8 + jOff
-  tracePolyN(POLY_TRI, 6); vg.fill()
-  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.10)
-  tracePolyN(POLY_PENT, 10); vg.stroke()
+  -- Mandíbula inferior + queixo trapezoidal esculpido (+4.4 .. +8.5)
+  POLY_HEX[1],  POLY_HEX[2]  = -4.2, 4.4 + jOff
+  POLY_HEX[3],  POLY_HEX[4]  =  4.2, 4.4 + jOff
+  POLY_HEX[5],  POLY_HEX[6]  =  3.9, 6.8 + jOff
+  POLY_HEX[7],  POLY_HEX[8]  =  2.5, 8.5 + jOff
+  POLY_HEX[9],  POLY_HEX[10] = -2.5, 8.5 + jOff
+  POLY_HEX[11], POLY_HEX[12] = -3.9, 6.8 + jOff
+  vg.setFillColor(pal.skullMid)
+  tracePolyN(POLY_HEX, 12); vg.fill()
 
-  -- Arcada dentária (6 dentes estreitos separados por sulcos escuros)
-  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.68)
+  POLY_QUAD[1], POLY_QUAD[2] = -2.0, 6.4 + jOff
+  POLY_QUAD[3], POLY_QUAD[4] =  2.0, 6.4 + jOff
+  POLY_QUAD[5], POLY_QUAD[6] =  1.7, 8.2 + jOff
+  POLY_QUAD[7], POLY_QUAD[8] = -1.7, 8.2 + jOff
+  vg.setFillColor(pal.skullLit)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+
+  POLY_TRI[1], POLY_TRI[2] = 1.2, 4.5 + jOff
+  POLY_TRI[3], POLY_TRI[4] = 4.2, 4.5 + jOff
+  POLY_TRI[5], POLY_TRI[6] = 2.5, 8.4 + jOff
+  vg.setFillColor(pal.boneShadow, 0.72)
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.15)
+  tracePolyN(POLY_HEX, 12); vg.stroke()
+
+  -- Arcada dentária de 8 dentes superiores + 8 inferiores com curva de oclusão ascendente
+  POLY_QUAD[1], POLY_QUAD[2] = -3.9, 3.3
+  POLY_QUAD[3], POLY_QUAD[4] =  3.9, 3.3
+  POLY_QUAD[5], POLY_QUAD[6] =  3.8, 4.8
+  POLY_QUAD[7], POLY_QUAD[8] = -3.8, 4.8
+  vg.setFillColor(pal.skullLit, 0.78)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+
+  vg.setStrokeColor(pal.boneShadow); vg.setLineWidth(0.55)
   vg.beginPath()
-  vg.moveTo(-2.9, 5.25 + jOff * 0.15)
-  vg.lineTo( 2.9, 5.25 + jOff * 0.15)
-  for ti = 1, 6 do
+  vg.moveTo(-3.8, 3.0); vg.lineTo(0.0, 3.55); vg.lineTo(3.8, 3.0)
+  vg.stroke()
+
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.85)
+  vg.beginPath()
+  vg.moveTo(-4.0, 4.38); vg.lineTo(-2.2, 4.92); vg.lineTo(0.0, 5.15); vg.lineTo(2.2, 4.92); vg.lineTo(4.0, 4.38)
+  if jawDrop > 0.04 then
+    vg.moveTo(-4.0, 4.38 + jOff); vg.lineTo(-2.2, 4.92 + jOff); vg.lineTo(0.0, 5.15 + jOff); vg.lineTo(2.2, 4.92 + jOff); vg.lineTo(4.0, 4.38 + jOff)
+  end
+  vg.stroke()
+
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.65)
+  vg.beginPath()
+  for ti = 1, 9 do
     local tx = TOOTH_X[ti]
-    vg.moveTo(tx, 3.8)
-    vg.lineTo(tx, 5.3)
-    vg.moveTo(tx, 5.3 + jOff)
-    vg.lineTo(tx, 6.45 + jOff)
+    local yo = 5.15 - (tx * tx) * 0.048
+    vg.moveTo(tx, yo - 1.55)
+    vg.lineTo(tx, yo)
+    vg.moveTo(tx, yo + jOff)
+    vg.lineTo(tx, yo + 1.30 + jOff)
   end
   vg.stroke()
   vg.pop()
 
-  -- Fenda nasal triangular invertida estreita
+  -- Cavidade nasal estreita em pêra com septo central
+  POLY_HEX[1],  POLY_HEX[2]  =  0.00, -1.5
+  POLY_HEX[3],  POLY_HEX[4]  =  0.95,  0.2
+  POLY_HEX[5],  POLY_HEX[6]  =  1.35,  1.9
+  POLY_HEX[7],  POLY_HEX[8]  =  0.00,  2.2
+  POLY_HEX[9],  POLY_HEX[10] = -1.35,  1.9
+  POLY_HEX[11], POLY_HEX[12] = -0.95,  0.2
   vg.setFillColor(pal.eyeVoid)
-  POLY_TRI[1], POLY_TRI[2] =  0.00, 0.8
-  POLY_TRI[3], POLY_TRI[4] = -1.15, 3.2
-  POLY_TRI[5], POLY_TRI[6] =  1.15, 3.2
-  tracePolyN(POLY_TRI, 6); vg.fill()
+  tracePolyN(POLY_HEX, 12); vg.fill()
 
-  -- Órbitas oculares grandes e levemente inclinadas (100% negras e vazias em P1 e Vuln)
+  vg.push()
+  vg.setLineCap("round")
+  vg.setStrokeColor(pal.skullMid); vg.setLineWidth(0.45)
+  vg.beginPath(); vg.moveTo(0.0, 0.2); vg.lineTo(0.0, 2.1); vg.stroke()
+  vg.pop()
+
+  -- Órbitas oculares grandes e severas + arcos supraorbitais (100% negras e vazias em P1 e Vuln)
   for sIdx = 1, 2 do
     local side = SIDES[sIdx]
-    local ex = side * 2.95
-    local ey = -0.35
+    local ex = side * 3.35
+    local ey = -2.4
     vg.setFillColor(pal.eyeVoid)
-    vg.fillEllipse(ex, ey, 2.35, 2.05, side * 0.16, 12)
+    vg.fillEllipse(ex, ey, 2.65, 2.15, side * -0.14, 14)
+
+    vg.push()
+    vg.setLineCap("round"); vg.setLineJoin("round")
+    vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.10)
+    vg.beginPath()
+    vg.moveTo(side * 0.8, -4.1)
+    vg.lineTo(side * 3.4, -4.7)
+    vg.lineTo(side * 6.0, -3.8)
+    vg.stroke()
+    vg.pop()
+
     drawSkullEyesAndBlood(ex, ey, side, fc, isVuln, isEnraged, isP3, pal, gr)
   end
 

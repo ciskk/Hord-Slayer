@@ -144,12 +144,13 @@ for i = 1, 10 do
   }
 end
 
--- 3 costelas soltas sobre os trapos do manto desabado (Ato 3–4)
+-- 3 costelas soltas grossas sobre os trapos do manto desabado (Ato 3–4)
 local COLLAPSED_RIBS = {
-  { cx = -34, cy = 4,  rot = -0.32, hw = 14.0, hh = 2.6 },
-  { cx =  26, cy = 2,  rot =  0.24, hw = 15.5, hh = 2.7 },
-  { cx =  14, cy = 10, rot = -0.14, hw = 12.5, hh = 2.4 },
+  { cx = -34, cy = 4,  rot = -0.32, hw = 14.5, hh = 3.3 },
+  { cx =  26, cy = 2,  rot =  0.24, hw = 16.0, hh = 3.5 },
+  { cx =  14, cy = 10, rot = -0.14, hw = 13.0, hh = 3.1 },
 }
+local DEATH_TOOTH_X = { -3.90, -3.10, -2.20, -1.15, 0.00, 1.15, 2.20, 3.10, 3.90 }
 
 -- Mocks reutilizáveis (zero GC por frame)
 local MOCK_BODY = {
@@ -469,48 +470,106 @@ local function drawCollapsedCloak(p, pal, gr)
     vg.pop()
   end
 
-  -- Crânio anatômico repousando sobre o manto rasgado (órbita negra vazia)
+  -- Crânio anatômico repousando sobre o manto rasgado (alinhado ao novo crânio da Fase 4)
   vg.push()
   vg.translate(-12, -12)
   vg.rotate(-0.24)
-  vg.scale(1.45, 1.45)
+  vg.scale(1.38, 1.38)
 
-  vg.setFillColor(pal.boneMid)
-  vg.fillEllipse(0, -2.5, 6.2, 5.6, 0, 14)
-  POLY_HEX[1],  POLY_HEX[2]  = -5.8, -1.5
-  POLY_HEX[3],  POLY_HEX[4]  =  5.8, -1.5
-  POLY_HEX[5],  POLY_HEX[6]  =  5.0,  2.8
-  POLY_HEX[7],  POLY_HEX[8]  =  3.4,  5.2
-  POLY_HEX[9],  POLY_HEX[10] = -3.4,  5.2
-  POLY_HEX[11], POLY_HEX[12] = -5.0,  2.8
+  -- Ramos laterais da mandíbula (gonion)
+  POLY_HEX[1],  POLY_HEX[2]  = -5.8, 0.5
+  POLY_HEX[3],  POLY_HEX[4]  =  5.8, 0.5
+  POLY_HEX[5],  POLY_HEX[6]  =  5.3, 4.6
+  POLY_HEX[7],  POLY_HEX[8]  =  3.2, 8.2
+  POLY_HEX[9],  POLY_HEX[10] = -3.2, 8.2
+  POLY_HEX[11], POLY_HEX[12] = -5.3, 4.6
+  vg.setFillColor(pal.boneRecessedDark)
   tracePolyN(POLY_HEX, 12); vg.fill()
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.05); vg.stroke()
 
-  vg.setFillColor(pal.boneShade, 0.72)
-  POLY_TRI[1], POLY_TRI[2] = 0.0, -1.5
-  POLY_TRI[3], POLY_TRI[4] = 5.8, -1.5
-  POLY_TRI[5], POLY_TRI[6] = 3.4,  5.2
+  -- Calota craniana + bloco zigomático-maxilar
+  vg.setFillGradient(setLin(gr.skullShade, 0, -9.8, 0, 6.2))
+  vg.fillEllipse(0, -4.4, 6.8, 5.4, 0, 14)
+  POLY_HEX[1],  POLY_HEX[2]  = -6.8, -3.6
+  POLY_HEX[3],  POLY_HEX[4]  =  6.8, -3.6
+  POLY_HEX[5],  POLY_HEX[6]  =  7.2,  0.2
+  POLY_HEX[7],  POLY_HEX[8]  =  4.6,  5.0
+  POLY_HEX[9],  POLY_HEX[10] = -4.6,  5.0
+  POLY_HEX[11], POLY_HEX[12] = -7.2,  0.2
+  tracePolyN(POLY_HEX, 12); vg.fill()
+  vg.setFillGradient(nil)
+
+  -- Fossas sub-zigomáticas + sombra lateral sutil
+  vg.setFillColor(pal.boneRecessedDark, 0.72)
+  vg.fillEllipse(-5.3, 2.4, 1.65, 1.35,  0.45, 8)
+  vg.fillEllipse( 5.3, 2.4, 1.65, 1.35, -0.45, 8)
+
+  POLY_TRI[1], POLY_TRI[2] = 0.6, -2.5
+  POLY_TRI[3], POLY_TRI[4] = 7.0,  0.2
+  POLY_TRI[5], POLY_TRI[6] = 4.5,  4.9
+  vg.setFillColor(pal.boneShadow, 0.28)
   tracePolyN(POLY_TRI, 6); vg.fill()
 
-  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.05)
+  -- Contorno externo esculpido do crânio superior
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.15)
   vg.beginPath()
-  vg.arc(0, -2.5, 5.9, PI * 1.05, PI * 1.95, false, 14)
-  vg.lineTo(5.8, -1.5); vg.lineTo(5.0, 2.8); vg.lineTo(3.4, 5.2)
-  vg.lineTo(-3.4, 5.2); vg.lineTo(-5.0, 2.8); vg.lineTo(-5.8, -1.5)
+  vg.arc(0, -4.4, 6.7, PI * 1.06, PI * 1.94, false, 14)
+  vg.lineTo( 6.8, -3.6); vg.lineTo( 7.2,  0.2); vg.lineTo( 5.0,  2.6); vg.lineTo( 4.5,  5.0)
+  vg.lineTo(-4.5,  5.0); vg.lineTo(-5.0,  2.6); vg.lineTo(-7.2,  0.2); vg.lineTo(-6.8, -3.6)
   vg.closePath(); vg.stroke()
 
-  -- Órbitas vazias, fenda nasal e dentes
-  vg.setFillColor(pal.eyeVoid)
-  vg.fillEllipse(-2.95, -0.35, 2.25, 1.95, -0.16, 10)
-  vg.fillEllipse( 2.95, -0.35, 2.25, 1.95,  0.16, 10)
-  POLY_TRI[1], POLY_TRI[2] = 0.0, 0.9; POLY_TRI[3], POLY_TRI[4] = -1.1, 3.1; POLY_TRI[5], POLY_TRI[6] = 1.1, 3.1
-  tracePolyN(POLY_TRI, 6); vg.fill()
+  -- Mandíbula e queixo trapezoidal
+  POLY_HEX[1],  POLY_HEX[2]  = -4.2, 4.4
+  POLY_HEX[3],  POLY_HEX[4]  =  4.2, 4.4
+  POLY_HEX[5],  POLY_HEX[6]  =  3.9, 6.8
+  POLY_HEX[7],  POLY_HEX[8]  =  2.5, 8.5
+  POLY_HEX[9],  POLY_HEX[10] = -2.5, 8.5
+  POLY_HEX[11], POLY_HEX[12] = -3.9, 6.8
+  vg.setFillColor(pal.skullMid)
+  tracePolyN(POLY_HEX, 12); vg.fill()
 
-  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.65)
+  POLY_QUAD[1], POLY_QUAD[2] = -2.0, 6.4
+  POLY_QUAD[3], POLY_QUAD[4] =  2.0, 6.4
+  POLY_QUAD[5], POLY_QUAD[6] =  1.7, 8.2
+  POLY_QUAD[7], POLY_QUAD[8] = -1.7, 8.2
+  vg.setFillColor(pal.skullLit)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.05)
+  tracePolyN(POLY_HEX, 12); vg.stroke()
+
+  -- Arcada de 8 dentes com curva de oclusão ascendente
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.75)
   vg.beginPath()
-  vg.moveTo(-2.0, 3.8); vg.lineTo(-2.0, 5.1)
-  vg.moveTo(-0.7, 3.8); vg.lineTo(-0.7, 5.2)
-  vg.moveTo( 0.7, 3.8); vg.lineTo( 0.7, 5.2)
-  vg.moveTo( 2.0, 3.8); vg.lineTo( 2.0, 5.1)
+  vg.moveTo(-4.0, 4.38); vg.lineTo(-2.2, 4.92); vg.lineTo(0.0, 5.15); vg.lineTo(2.2, 4.92); vg.lineTo(4.0, 4.38)
+  vg.stroke()
+
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(0.60)
+  vg.beginPath()
+  for ti = 1, 9 do
+    local tx = DEATH_TOOTH_X[ti]
+    local yo = 5.15 - (tx * tx) * 0.048
+    vg.moveTo(tx, yo - 1.50); vg.lineTo(tx, yo + 1.25)
+  end
+  vg.stroke()
+
+  -- Cavidade nasal em pêra + órbitas severas vazias + arcos supraorbitais
+  POLY_HEX[1],  POLY_HEX[2]  =  0.00, -1.5
+  POLY_HEX[3],  POLY_HEX[4]  =  0.95,  0.2
+  POLY_HEX[5],  POLY_HEX[6]  =  1.35,  1.9
+  POLY_HEX[7],  POLY_HEX[8]  =  0.00,  2.2
+  POLY_HEX[9],  POLY_HEX[10] = -1.35,  1.9
+  POLY_HEX[11], POLY_HEX[12] = -0.95,  0.2
+  vg.setFillColor(pal.eyeVoid)
+  tracePolyN(POLY_HEX, 12); vg.fill()
+
+  vg.fillEllipse(-3.35, -2.4, 2.65, 2.15,  0.14, 12)
+  vg.fillEllipse( 3.35, -2.4, 2.65, 2.15, -0.14, 12)
+
+  vg.setStrokeColor(pal.boneInk); vg.setLineWidth(1.0)
+  vg.beginPath()
+  vg.moveTo(-0.8, -4.1); vg.lineTo(-3.4, -4.7); vg.lineTo(-6.0, -3.8)
+  vg.moveTo( 0.8, -4.1); vg.lineTo( 3.4, -4.7); vg.lineTo( 6.0, -3.8)
   vg.stroke()
 
   vg.pop()
