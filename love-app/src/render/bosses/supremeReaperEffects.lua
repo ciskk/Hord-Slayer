@@ -1038,7 +1038,7 @@ function M.drawHarvestField(e, frameCount)
   vg.setLineWidth(2)
   for a = 0, 2 do
     local baseAng = spin + (a * TAU / 3)
-    vg.setStrokeColor({ 129 / 255, 236 / 255, 236 / 255, 0.2 + ((a % 2 == 0) and 0.25 or 0.1) })
+    vg.setStrokeColor(129 / 255, 236 / 255, 236 / 255, 0.2 + ((a % 2 == 0) and 0.25 or 0.1))
     vg.beginPath()
     for step = 0, 15 do
       local sr = maxR * (1 - step / 16)
@@ -1201,7 +1201,7 @@ function M.drawSoulWells(e, frameCount)
         local wPhase = (fc * 0.06 + w * 0.25) % 1
         local wX = math_sin(fc * 0.1 + w * 1.5) * (wellR * 0.55)
         local wY = -wPhase * 45
-        vg.setFillColor({ 129 / 255, 236 / 255, 236 / 255, math_sin(wPhase * PI) * 0.8 })
+        vg.setFillColor(129 / 255, 236 / 255, 236 / 255, math_sin(wPhase * PI) * 0.8)
         vg.fillCircle(wX, wY, 2.5 * (1 - wPhase * 0.4), 8)
       end
     else
@@ -1215,7 +1215,7 @@ function M.drawSoulWells(e, frameCount)
       vg.fillCircle(0, 0, wellR, 24)
       vg.setFillGradient(nil)
 
-      vg.setStrokeColor({ 0, 206 / 255, 201 / 255, 0.35 * miasmaProg })
+      vg.setStrokeColor(0, 206 / 255, 201 / 255, 0.35 * miasmaProg)
       vg.setLineWidth(1.6)
       vg.setLineDash(D_6_6, 0)
       vg.strokeCircle(0, 0, wellR, 24)
@@ -1224,7 +1224,7 @@ function M.drawSoulWells(e, frameCount)
 
       for b = 0, 2 do
         local bPhase = (fc * 0.04 + b * 0.33) % 1
-        vg.setFillColor({ 0, 206 / 255, 201 / 255, 0.35 * miasmaProg * (1 - bPhase) })
+        vg.setFillColor(0, 206 / 255, 201 / 255, 0.35 * miasmaProg * (1 - bPhase))
         vg.fillCircle(math_cos(b * 2.1) * (wellR * 0.4), -bPhase * 30, 3 * (1 - bPhase * 0.5), 8)
       end
     end
@@ -1301,20 +1301,19 @@ function M.drawDeathTollRings(e, frameCount)
         local endSafe = gc + gapHalf
         local nextStartSafe = (gc + step) - gapHalf
 
-        -- Lethal golden/crimson arc
-        local col = ring.hitPlayer and "#ff4757" or "#f1c40f"
-        vg.setShadow(12, col, 0, 0)
-        vg.setStrokeColor(ring.hitPlayer and { 1, 71 / 255, 87 / 255, ringAlpha * 0.85 } or { 241 / 255, 196 / 255, 15 / 255, ringAlpha * 0.90 })
-        vg.setLineWidth(5.5)
-        vg.beginPath(); vg.arc(bx, by, r, endSafe, nextStartSafe, false, 24); vg.stroke()
-        vg.clearShadow()
+        -- Lethal golden/crimson arc (2-pass luminous stroke, zero vg.setShadow)
+        local ar, ag, ab = ring.hitPlayer and 1 or (241 / 255), ring.hitPlayer and (71 / 255) or (196 / 255), ring.hitPlayer and (87 / 255) or (15 / 255)
+        local aa = ring.hitPlayer and (ringAlpha * 0.85) or (ringAlpha * 0.90)
+        vg.beginPath(); vg.arc(bx, by, r, endSafe, nextStartSafe, false, 24)
+        vg.setStrokeColor(ar, ag, ab, aa * 0.34); vg.setLineWidth(11.0); vg.stroke()
+        vg.setStrokeColor(ar, ag, ab, aa); vg.setLineWidth(5.5); vg.stroke()
 
-        vg.setStrokeColor({ 1, 1, 1, ringAlpha })
+        vg.setStrokeColor(1, 1, 1, ringAlpha)
         vg.setLineWidth(1.8)
         vg.beginPath(); vg.arc(bx, by, r, endSafe, nextStartSafe, false, 24); vg.stroke()
 
         -- Emerald safe gap + boundary pips
-        vg.setStrokeColor({ 46 / 255, 204 / 255, 113 / 255, ringAlpha * 0.80 })
+        vg.setStrokeColor(46 / 255, 204 / 255, 113 / 255, ringAlpha * 0.80)
         vg.setLineWidth(3.5)
         vg.setLineDash(D_6_6)
         vg.setLineDashOffset(-fc * 0.08)
@@ -1322,7 +1321,7 @@ function M.drawDeathTollRings(e, frameCount)
         vg.setLineDash(nil)
         vg.setLineDashOffset(0)
 
-        vg.setFillColor({ 46 / 255, 204 / 255, 113 / 255, ringAlpha })
+        vg.setFillColor(46 / 255, 204 / 255, 113 / 255, ringAlpha)
         vg.fillCircle(bx + math_cos(startSafe) * r, by + math_sin(startSafe) * r, 3.5, 10)
         vg.fillCircle(bx + math_cos(endSafe) * r, by + math_sin(endSafe) * r, 3.5, 10)
       end
@@ -1351,13 +1350,13 @@ function M.drawVeilCleaves(e, frameCount)
       local w = math_max(4, (vc.width or 114) * progress)
       local perpX, perpY = -sinA * (w * 0.5), cosA * (w * 0.5)
 
-      vg.setFillColor({ cr, cg, cb, 0.12 + progress * 0.18 })
+      vg.setFillColor(cr, cg, cb, 0.12 + progress * 0.18)
       vg.beginPath()
       vg.moveTo(x1 + perpX, y1 + perpY); vg.lineTo(x2 + perpX, y2 + perpY)
       vg.lineTo(x2 - perpX, y2 - perpY); vg.lineTo(x1 - perpX, y1 - perpY)
       vg.closePath(); vg.fill()
 
-      vg.setStrokeColor({ cr, cg, cb, 0.45 + progress * 0.45 })
+      vg.setStrokeColor(cr, cg, cb, 0.45 + progress * 0.45)
       vg.setLineWidth(1.8)
       vg.setLineDash(D_8_6)
       vg.setLineDashOffset(-fc * 0.1)
@@ -1368,16 +1367,15 @@ function M.drawVeilCleaves(e, frameCount)
       vg.setLineDash(nil)
       vg.setLineDashOffset(0)
 
-      vg.setShadow(10, baseColor, 0, 0)
-      vg.setStrokeColor(baseColor); vg.setLineWidth(3 + pulse * 2.5)
-      vg.beginPath(); vg.moveTo(x1, y1); vg.lineTo(x2, y2); vg.stroke()
-      vg.clearShadow()
+      vg.beginPath(); vg.moveTo(x1, y1); vg.lineTo(x2, y2)
+      vg.setStrokeColor(cr, cg, cb, 0.34); vg.setLineWidth((3 + pulse * 2.5) * 2.1); vg.stroke()
+      vg.setStrokeColor(baseColor); vg.setLineWidth(3 + pulse * 2.5); vg.stroke()
 
       vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.5)
       vg.beginPath(); vg.moveTo(x1, y1); vg.lineTo(x2, y2); vg.stroke()
 
       if progress > 0.3 then
-        vg.setStrokeColor({ cr, cg, cb, 0.5 + pulse * 0.3 })
+        vg.setStrokeColor(cr, cg, cb, 0.5 + pulse * 0.3)
         vg.setLineWidth(1.5)
         local arrowDist = (1 - ((fc * 0.05) % 1)) * (w * 0.6 + 10)
         vg.beginPath()
@@ -1392,13 +1390,15 @@ function M.drawVeilCleaves(e, frameCount)
       end
     else
       local fadeAlpha = math_max(0, (vc.fadeTimer or 0) / 24)
-      vg.setShadow(14, baseColor, 0, 0)
-      vg.setStrokeColor({ 1, 1, 1, fadeAlpha })
+      vg.beginPath(); vg.moveTo(x1, y1); vg.lineTo(x2, y2)
+      vg.setStrokeColor(cr, cg, cb, fadeAlpha * 0.32)
+      vg.setLineWidth(math_max(2, (vc.width or 114) * fadeAlpha * 1.65))
+      vg.stroke()
+      vg.setStrokeColor(1, 1, 1, fadeAlpha)
       vg.setLineWidth(math_max(1, (vc.width or 114) * fadeAlpha * 1.2))
-      vg.beginPath(); vg.moveTo(x1, y1); vg.lineTo(x2, y2); vg.stroke()
-      vg.clearShadow()
+      vg.stroke()
 
-      vg.setStrokeColor({ cr, cg, cb, fadeAlpha * 0.8 })
+      vg.setStrokeColor(cr, cg, cb, fadeAlpha * 0.8)
       vg.setLineWidth(math_max(1, (vc.width or 114) * fadeAlpha * 0.6))
       vg.beginPath(); vg.moveTo(x1, y1); vg.lineTo(x2, y2); vg.stroke()
     end
@@ -1418,13 +1418,11 @@ function M.drawPurgatoryChains(e, frameCount)
     if a1 and a2 and a1.active and a2.active then
       if k == (P.shatteredLinkIndex or 0) then
         local pulse = math_sin(fc * 0.25) * 0.35 + 0.65
-        vg.setShadow(14, "#00cec9", 0, 0)
-        vg.setStrokeColor({ 129 / 255, 236 / 255, 236 / 255, pulse })
-        vg.setLineWidth(4.5)
         vg.setLineDash(D_8_6)
         vg.setLineDashOffset(-fc * 0.18)
-        vg.beginPath(); vg.moveTo(a1.x, a1.y); vg.lineTo(a2.x, a2.y); vg.stroke()
-        vg.clearShadow()
+        vg.beginPath(); vg.moveTo(a1.x, a1.y); vg.lineTo(a2.x, a2.y)
+        vg.setStrokeColor(0, 206 / 255, 201 / 255, pulse * 0.36); vg.setLineWidth(9.5); vg.stroke()
+        vg.setStrokeColor(129 / 255, 236 / 255, 236 / 255, pulse); vg.setLineWidth(4.5); vg.stroke()
 
         vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.0)
         vg.beginPath(); vg.moveTo(a1.x, a1.y); vg.lineTo(a2.x, a2.y); vg.stroke()
@@ -1441,10 +1439,9 @@ function M.drawPurgatoryChains(e, frameCount)
         vg.setFillColor("#ffffff")
         vg.fillCircle(midX, midY, 3, 10)
       else
-        vg.setShadow(8, "#8e44ad", 0, 0)
-        vg.setStrokeColor("rgba(142, 68, 173, 0.75)"); vg.setLineWidth(5.0)
-        vg.beginPath(); vg.moveTo(a1.x, a1.y); vg.lineTo(a2.x, a2.y); vg.stroke()
-        vg.clearShadow()
+        vg.beginPath(); vg.moveTo(a1.x, a1.y); vg.lineTo(a2.x, a2.y)
+        vg.setStrokeColor(142 / 255, 68 / 255, 173 / 255, 0.30); vg.setLineWidth(10.0); vg.stroke()
+        vg.setStrokeColor(142 / 255, 68 / 255, 173 / 255, 0.75); vg.setLineWidth(5.0); vg.stroke()
 
         vg.setStrokeColor("#a29bfe"); vg.setLineWidth(1.8)
         vg.setLineDash(D_5_8)
@@ -1626,7 +1623,7 @@ function M.drawWallOfRestless(e, frameCount)
     vg.setFillGradient(nil)
 
     local pulse = math_sin(fc * 0.25 + g.center) * 0.3 + 0.7
-    vg.setStrokeColor({ 46 / 255, 204 / 255, 113 / 255, pulse })
+    vg.setStrokeColor(46 / 255, 204 / 255, 113 / 255, pulse)
     vg.setLineWidth(3.0)
     vg.setLineDash(D_8_6)
     vg.setLineDashOffset(-fc * 0.2)

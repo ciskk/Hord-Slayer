@@ -12,6 +12,9 @@ local M = {}
 
 local BODY_SCALE = mats.BODY_SCALE
 local INTRO_DURATION = mats.INTRO_DURATION
+local LANTERN_ORBIT_Y = mats.LANTERN_ORBIT_Y
+local LANTERN_ORBIT_ASPECT = mats.LANTERN_ORBIT_ASPECT
+local LANTERN_ORBIT_DIST = mats.LANTERN_ORBIT_DIST
 local WING_DEFS = mats.WING_DEFS
 local RIB_DEFS = mats.RIB_DEFS
 local SHARD_ORBIT_DEFS = mats.SHARD_ORBIT_DEFS
@@ -44,6 +47,7 @@ local drawFacetedBone = mats.drawFacetedBone
 local drawClothPanel = mats.drawClothPanel
 local drawSoulGem = mats.drawSoulGem
 local drawReliquaryStud = mats.drawReliquaryStud
+local drawSpectralEnergyStroke = mats.drawSpectralEnergyStroke
 local drawLinkChain = mats.drawLinkChain
 
 -- Buffers scratch pré-alocados (zero GC por frame)
@@ -61,6 +65,7 @@ local POLY_RIB      = mats.POLY.RIB
 local POLY_PAULDRON = mats.POLY.PAULDRON
 local POLY_SLEEVE   = mats.POLY.SLEEVE
 local POLY_GAUNTLET = mats.POLY.GAUNTLET
+local POLY_LANTERN  = mats.POLY.LANTERN
 
 local CRACK_ANGLES = { 0.15, 0.78, 1.45, 2.25, 3.05, 3.85, 4.65, 5.55 }
 local INTRO_FAKE_BOSS = { scytheAngle = 0, scytheGlow = 1.0, crankAngle = 0, _forceSingleScythe = true }
@@ -1248,107 +1253,202 @@ M.BODY_PARTS = {
 }
 
 -- ============================================================================
--- 12. Lanternas & Clones (Zero-GC; redesign reliquário + Z-sort na Fase 4)
+-- 12. Lanternas Reliquárias 2.5D com Z-Sort (BACK/FRONT) & Clones Zero-GC
 -- ============================================================================
-local function drawGothicLanterns(e, bob, fc, isEnraged, pal, gr)
+local function lanternLocalPos(l, bob)
+  local dist = l.dist or LANTERN_ORBIT_DIST
+  local ang = l.angle or 0
+  local sa = sin(ang)
+  return cos(ang) * dist, LANTERN_ORBIT_Y + sa * (dist * LANTERN_ORBIT_ASPECT) + bob + (l.sway or 0), sa
+end
+
+local function drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, layer, pal, gr)
   local list = e.lanterns
   if not list or #list == 0 then return end
   local n = #list
+  local isBackLayer = (layer == "BACK")
 
+  -- 1. Feixes da Rede Espiritual (filtrados pelo lado orbital BACK/FRONT)
   if n > 1 then
     for i = 1, n do
       local la = list[i]
       local lb = list[(i % n) + 1]
-      if la.active and lb.active then
-        local lxA = cos(la.angle) * la.dist
-        local lyA = sin(la.angle) * (la.dist * 0.48) + bob + (la.sway or 0)
-        local lxB = cos(lb.angle) * lb.dist
-        local lyB = sin(lb.angle) * (lb.dist * 0.48) + bob + (lb.sway or 0)
-        local bp = (sin(fc * 0.2 + (i - 1)) + 1) * 0.5
+      if la and lb and la.active and lb.active then
+        local lxA, lyA, saA = lanternLocalPos(la, bob)
+        local lxB, lyB, saB = lanternLocalPos(lb, bob)
+        local beamIsBack = (saA + saB) < 0
+        if beamIsBack == isBackLayer then
+          local bp = (sin(fc * 0.2 + (i - 1)) + 1) * 0.5
+          local beamAlpha = isVuln and 0.45 or (0.72 + bp * 0.25)
+          vg.beginPath()
+          vg.moveTo(lxA, lyA)
+          vg.lineTo(lxB, lyB)
+          drawSpectralEnergyStroke(pal, 2.2 + bp * 1.1, 0.42, beamAlpha)
 
-        if isEnraged then
-          vg.setStrokeColor(1, 71 / 255, 87 / 255, 0.30 + bp * 0.35)
-        else
-          vg.setStrokeColor(0, 206 / 255, 201 / 255, 0.30 + bp * 0.35)
+          if not isVuln then
+            local st = (fc * 0.035 + (i - 1) * 0.28) % 1
+            drawDiamondAt(lxA + (lxB - lxA) * st, lyA + (lyB - lyA) * st, 2.2, 3.2, pal.soulCore, nil, 0)
+          end
         end
-        vg.setLineWidth(6.0 + bp * 2.5)
-        vg.beginPath(); vg.moveTo(lxA, lyA); vg.lineTo(lxB, lyB); vg.stroke()
-        vg.setStrokeColor(pal.soulGlow); vg.setLineWidth(2.4); vg.stroke()
-        vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.0); vg.stroke()
-
-        local st = (fc * 0.035 + (i - 1) * 0.28) % 1
-        vg.setFillColor("#ffffff")
-        vg.fillCircle(lxA + (lxB - lxA) * st, lyA + (lyB - lyA) * st, 2.5, 8)
       end
     end
   end
 
+  -- 2. Lanternas Reliquárias 2.5D individuais com corrente gótica & arco segmentado
+  local dorsalY = (-16 + bob) * BODY_SCALE
   for i = 1, n do
     local l = list[i]
-    if l.active then
-      local lx = cos(l.angle) * l.dist
-      local ly = sin(l.angle) * (l.dist * 0.48) + bob + (l.sway or 0)
-      local lr = l.radius or 16
+    if l and l.active then
+      local lx, ly, sa = lanternLocalPos(l, bob)
+      local itemIsBack = (sa < 0)
+      if itemIsBack == isBackLayer then
+        local lr = l.radius or 16
+        local sc = isBackLayer and 0.88 or 1.04
+        local alpha = isBackLayer and 0.90 or 1.00
 
-      vg.setStrokeColor(pal.soulBright, 0.50)
-      vg.setLineWidth(1.8)
-      vg.setLineDash(DASH.D_4_4, 0)
-      vg.beginPath(); vg.moveTo(0, (-18 + bob) * BODY_SCALE); vg.lineTo(lx, ly - lr - 8); vg.stroke()
-      vg.setLineDash(nil)
+        -- Corrente física gótica até o pivô dorsal (zero setLineDash / zero GC)
+        drawLinkChain(0, dorsalY, lx, ly - lr * 1.24 * sc, 4, 6, pal)
 
-      vg.push()
-      vg.translate(lx, ly)
-      if (l.hitFlash or 0) > 0 then
-        vg.setFillColor("#ffffff")
-        vg.fillCircle(0, 0, lr + 3, 16)
-      else
-        vg.setFillColor(pal.steelDark)
-        vg.setStrokeColor(pal.soulBright); vg.setLineWidth(1.8)
-        vg.beginPath()
-        vg.moveTo(-lr * 0.7, -lr); vg.lineTo(lr * 0.7, -lr); vg.lineTo(lr * 0.9, lr * 0.65)
-        vg.lineTo(0, lr * 1.25); vg.lineTo(-lr * 0.9, lr * 0.65); vg.closePath()
-        vg.fill(); vg.stroke()
+        vg.push()
+        vg.translate(lx, ly)
+        vg.scale(sc, sc)
+        vg.mulAlpha(alpha)
 
-        vg.beginPath()
-        vg.moveTo(-lr * 0.35, -lr); vg.lineTo(-lr * 0.45, lr * 0.65)
-        vg.moveTo(lr * 0.35, -lr); vg.lineTo(lr * 0.45, lr * 0.65)
-        vg.moveTo(0, -lr); vg.lineTo(0, lr * 1.25)
-        vg.stroke()
+        if (l.hitFlash or 0) > 0 then
+          drawDiamondAt(0, 0, lr * 1.05, lr * 1.28, "#ffffff", pal.soulCore, 1.4)
+        else
+          -- Halo radial suave atrás da gaiola
+          if not isVuln then
+            vg.setFillGradient(setRad(gr.lanternAura, 0, 0, 2, 0, 0, lr * 1.55))
+            vg.fillCircle(0, 0, lr * 1.55, 16)
+            vg.setFillGradient(nil)
+          end
 
-        vg.setFillColor(pal.soulBright)
-        vg.beginPath(); vg.moveTo(0, -lr - 6); vg.lineTo(4, -lr); vg.lineTo(-4, -lr); vg.closePath(); vg.fill()
+          -- Argola de suspensão superior
+          vg.setStrokeColor(pal.goldShadow); vg.setLineWidth(2.4); vg.strokeCircle(0, -lr * 1.38, 2.6, 10)
+          vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.1); vg.strokeCircle(0, -lr * 1.38, 2.6, 10)
 
-        local wR = lr * 0.62
-        vg.setFillGradient(setRad(gr.lanternCore, 0, 0, 1, 0, 0, wR))
-        vg.fillCircle(0, 0, wR, 14)
-        vg.setFillGradient(nil)
+          -- Câmara de vidro escura chanfrada (quad estritamente convexo)
+          POLY_LANTERN[1], POLY_LANTERN[2] = -lr * 0.66, -lr * 0.72
+          POLY_LANTERN[3], POLY_LANTERN[4] =  lr * 0.66, -lr * 0.72
+          POLY_LANTERN[5], POLY_LANTERN[6] =  lr * 0.78,  lr * 0.56
+          POLY_LANTERN[7], POLY_LANTERN[8] = -lr * 0.78,  lr * 0.56
+          vg.setFillColor(pal.robeVoid)
+          tracePolyN(POLY_LANTERN, 8); vg.fill()
+          vg.setStrokeColor(pal.steelInk); vg.setLineWidth(1.6); vg.stroke()
 
-        local wAng = fc * 0.12 + (l.flickerPhase or 0)
-        vg.setFillColor("#ffffff")
-        vg.fillCircle(cos(wAng) * wR * 0.5, sin(wAng) * wR * 0.5, 2.2, 8)
+          -- Chama de alma facetada interna
+          local wR = lr * 0.56
+          vg.setFillGradient(setRad(gr.lanternCore, 0, -lr * 0.04, 1, 0, -lr * 0.04, wR))
+          vg.fillCircle(0, -lr * 0.04, wR, 14)
+          vg.setFillGradient(nil)
 
-        if l.isTargetable ~= false then
+          local swayX = sin(fc * 0.14 + (l.flickerPhase or 0)) * (lr * 0.16)
+          POLY_QUAD[1], POLY_QUAD[2] = swayX, -lr * 0.52
+          POLY_QUAD[3], POLY_QUAD[4] = lr * 0.30, 0
+          POLY_QUAD[5], POLY_QUAD[6] = 0, lr * 0.36
+          POLY_QUAD[7], POLY_QUAD[8] = -lr * 0.30, 0
+          vg.setFillColor(pal.soulGlow)
+          tracePolyN(POLY_QUAD, 8); vg.fill()
+          drawDiamondAt(swayX * 0.45, -lr * 0.08, lr * 0.14, lr * 0.24, pal.soulCore, nil, 0)
+
+          if not isVuln then
+            local wAng = fc * 0.12 + (l.flickerPhase or 0)
+            drawDiamondAt(cos(wAng) * wR * 0.52, sin(wAng) * wR * 0.52, 1.5, 2.0, pal.soulCore, nil, 0)
+          end
+
+          -- Grades verticais de ferro forjado / ouro
+          vg.setStrokeColor(pal.steelMid); vg.setLineWidth(1.5)
+          vg.beginPath()
+          vg.moveTo(-lr * 0.34, -lr * 0.72); vg.lineTo(-lr * 0.38, lr * 0.56)
+          vg.moveTo(0, -lr * 0.72); vg.lineTo(0, lr * 0.56)
+          vg.moveTo(lr * 0.34, -lr * 0.72); vg.lineTo(lr * 0.38, lr * 0.56)
+          vg.stroke()
+
+          -- Moldura chanfrada superior e inferior
+          vg.setStrokeColor(pal.goldLit); vg.setLineWidth(1.4)
+          vg.beginPath()
+          vg.moveTo(-lr * 0.76, -lr * 0.72); vg.lineTo(lr * 0.76, -lr * 0.72)
+          vg.moveTo(-lr * 0.80,  lr * 0.56); vg.lineTo(lr * 0.80,  lr * 0.56)
+          vg.stroke()
+
+          -- Tampa gótica pontiaguda (triângulo convexo)
+          POLY_TRI[1], POLY_TRI[2] = -lr * 0.84, -lr * 0.72
+          POLY_TRI[3], POLY_TRI[4] =  0,         -lr * 1.32
+          POLY_TRI[5], POLY_TRI[6] =  lr * 0.84, -lr * 0.72
+          drawBeveledReliquaryPlate(POLY_TRI, 6, gr.steelPlate, -lr * 0.84, -lr * 1.32, lr * 0.84, -lr * 0.72, pal, 1.2, nil, 0, 1, 3, nil, nil, 0)
+
+          -- Finial inferior pontiagudo + rebite dourado
+          POLY_TRI[1], POLY_TRI[2] = -lr * 0.78, lr * 0.56
+          POLY_TRI[3], POLY_TRI[4] =  lr * 0.78, lr * 0.56
+          POLY_TRI[5], POLY_TRI[6] =  0,         lr * 1.26
+          drawBeveledReliquaryPlate(POLY_TRI, 6, gr.steelPlate, -lr * 0.78, lr * 0.56, lr * 0.78, lr * 1.26, pal, 1.15, nil, 0, 1, 5, nil, nil, 0)
+          drawReliquaryStud(0, lr * 1.24, 1.6, pal, 0)
+        end
+
+        -- Arco de HP segmentado temático (ESTRITAMENTE oculto salvo l.isTargetable == true)
+        if l.isTargetable == true then
           local hpPct = clamp01((l.hp or 0) / max(1, l.maxHp or 1))
           if hpPct > 0.005 then
-            vg.setStrokeColor(pal.hpArcFill); vg.setLineWidth(2.4)
-            vg.beginPath(); vg.arc(0, 0, lr + 6, -PI * 0.5, -PI * 0.5 + TAU * hpPct, false, 18); vg.stroke()
+            local arcR = lr + 6.5
+            vg.setStrokeColor(pal.hpArcBg); vg.setLineWidth(3.2)
+            vg.strokeCircle(0, 0, arcR, 24)
+            vg.setStrokeColor(pal.hpArcRim, 0.45); vg.setLineWidth(0.9)
+            vg.strokeCircle(0, 0, arcR + 1.8, 24)
+
+            local segCount = 6
+            local segStep = TAU / segCount
+            local segGap = 0.07
+            local endAng = -PI * 0.5 + TAU * hpPct
+            for s = 0, segCount - 1 do
+              local a0 = -PI * 0.5 + s * segStep + segGap * 0.5
+              local a1 = -PI * 0.5 + (s + 1) * segStep - segGap * 0.5
+              if a0 < endAng then
+                local clampedEnd = min(a1, endAng)
+                if clampedEnd > a0 + 0.02 then
+                  vg.setStrokeColor(pal.hpArcFill); vg.setLineWidth(2.4)
+                  vg.beginPath(); vg.arc(0, 0, arcR, a0, clampedEnd, false, 6); vg.stroke()
+                  vg.setStrokeColor(pal.soulCore, 0.85); vg.setLineWidth(0.85)
+                  vg.beginPath(); vg.arc(0, 0, arcR, a0, clampedEnd, false, 6); vg.stroke()
+                end
+              end
+            end
           end
         end
+
+        vg.pop()
       end
-      vg.pop()
     end
   end
 end
 
-local function drawTriadClones(e, fc)
+M.BODY_PARTS.lanternsLayer = drawGothicLanternsLayer
+
+local function drawTriadClones(e, fc, isEnraged, isP3)
   local list = e.triadClones
   if not list or #list == 0 then return end
-  local pal, gr = mats.PALS.p1, mats.GRADS.p1
+  local pal, gr = selectPalette(false, isEnraged, isP3)
   for i = 1, #list do
     local clone = list[i]
     local sa = clone.slashAngle or 0
     local cFacing = (cos(sa) >= 0) and 1 or -1
-    local cBob = sin(fc * 0.12) * 4
+    local cBob = sin(fc * 0.12 + i) * 4
+
+    CLONE_BOSS._forceSingleScythe = true
+    CLONE_BOSS.hasDualScythes = false
+    CLONE_BOSS.isPhase3 = isP3 == true
+    CLONE_BOSS.isEnraged = isEnraged == true
+    CLONE_BOSS.isUnarmed = false
+    CLONE_BOSS.scytheAngle = 0.25 + sin(fc * 0.14 + i) * 0.08
+    CLONE_BOSS.scytheGlow = 0.90
+    CLONE_BOSS.crankAngle = sin(fc * 0.18 + i) * 0.22
+    CLONE_BOSS.clothWavePhase = (fc * 0.02 + i * 0.3) % 1
+    CLONE_BOSS.jawDrop = 0.18
+    CLONE_BOSS.wingFlap = sin(fc * 0.16 + i) * 0.06
+    CLONE_BOSS.tilt = 0.08
+    CLONE_BOSS.headTilt = 0.02
+    CLONE_BOSS.eyePulse = 0.80
+    CLONE_BOSS.haloAngle = fc * 0.04 + i
 
     vg.push()
     vg.translate(clone.x, clone.y)
@@ -1357,21 +1457,22 @@ local function drawTriadClones(e, fc)
 
     vg.push()
     vg.scale(BODY_SCALE, BODY_SCALE)
-    drawReaperShadow(e, cBob, false, 0, pal)
-    drawSpectralWings(e, cBob, false, false, false, 0, 0.88, pal, gr, false)
-    drawReaperRobe(e, cBob, fc, false, false, false, 0, 0, pal, gr, false)
-    drawHoodMaskAndHorns(e, cBob, fc, false, false, false, 0, pal, gr, false)
-    vg.push()
-    vg.translate(28, -12 + cBob); vg.rotate(0.35)
-    scythe.drawOrnateScythe(CLONE_BOSS, 0, false, false, 0, fc, false, false)
-    vg.pop()
+    M.BODY_PARTS.shadow(e, cBob, false, 0, pal)
+    M.BODY_PARTS.wings(CLONE_BOSS, cBob, false, isEnraged, isP3, CLONE_BOSS.wingFlap, 0.88, pal, gr, false)
+    M.BODY_PARTS.dorsal(cBob, false, 0, pal, false)
+    M.BODY_PARTS.robe(CLONE_BOSS, cBob, fc, false, isEnraged, isP3, CLONE_BOSS.tilt, 0, pal, gr, false)
+    M.BODY_PARTS.nexusRibs(cBob, fc, false, isEnraged, isP3, 0, pal, gr, false)
+    M.BODY_PARTS.shoulders(cBob, fc, false, isEnraged, isP3, 0, pal, gr, false)
+    M.BODY_PARTS.arms(CLONE_BOSS, cBob, fc, false, isEnraged, isP3, 0, pal, gr, false)
+    M.BODY_PARTS.head(CLONE_BOSS, cBob, fc, false, isEnraged, isP3, 0, pal, gr, false)
+    scythe.drawOrnateScythe(CLONE_BOSS, cBob, false, isEnraged, 0, fc, isP3, false)
     vg.pop()
 
     if not clone.slashed then
       local relAng = (cFacing == -1) and (PI - sa) or sa
       local arc = PI * 0.45
-      vg.setFillColor(0, 206 / 255, 201 / 255, 0.16)
-      vg.setStrokeColor(129 / 255, 236 / 255, 236 / 255, 0.75)
+      vg.setFillColor(pal.soulBright, 0.16)
+      vg.setStrokeColor(pal.soulGlow, 0.78)
       vg.setLineWidth(2.0)
       vg.beginPath(); vg.moveTo(0, 0); vg.arc(0, 0, 175, relAng - arc * 0.5, relAng + arc * 0.5, false, 22); vg.closePath()
       vg.fill(); vg.stroke()
@@ -1483,16 +1584,14 @@ local function drawReaperIntroBody(e, fc, progress)
     if e.lanterns then
       for i = 1, #e.lanterns do
         local l = e.lanterns[i]
-        local lx = cos(l.angle) * (l.dist * act2)
-        local ly = sin(l.angle) * (l.dist * 0.48 * act2)
-        vg.setStrokeColor(0, 206 / 255, 201 / 255, 0.75); vg.setLineWidth(2.2)
-        vg.setLineDash(DASH.D_5_5, 0)
-        vg.beginPath(); vg.moveTo(0, 30); vg.lineTo(lx, ly); vg.stroke()
-        vg.setLineDash(nil)
+        local dist = (l.dist or LANTERN_ORBIT_DIST) * act2
+        local lx = cos(l.angle) * dist
+        local ly = LANTERN_ORBIT_Y * act2 + sin(l.angle) * (dist * LANTERN_ORBIT_ASPECT)
+        drawLinkChain(0, 30, lx, ly, 4, 5, pal)
 
         vg.setFillColor(pal.steelDark); vg.fillRect(lx - 6, ly - 8, 12, 16)
         vg.setStrokeColor(pal.soulBright); vg.setLineWidth(1.6); vg.strokeRect(lx - 6, ly - 8, 12, 16)
-        vg.setFillColor(pal.soulGlow); vg.fillCircle(lx, ly, 4, 10)
+        drawDiamondAt(lx, ly, 3.2, 4.4, pal.soulGlow, nil, 0)
       end
     end
 
@@ -1533,12 +1632,13 @@ local function drawReaperIntroBody(e, fc, progress)
     vg.setFillColor(3 / 255, 10 / 255, 18 / 255, (1 - act3) * 0.55)
     vg.fillEllipse(0, 0, 75, 95, 0, 24)
 
+    drawGothicLanternsLayer(e, bob, fc, false, false, false, "BACK", pal, gr)
     vg.push()
     vg.scale(BODY_SCALE, BODY_SCALE)
     drawBodyCore(e, fc, bob, false, false, false, 0, pal, gr, false, wingSpan)
     scythe.drawOrnateScythe(e, bob, false, false, 0, fc, false, false)
     vg.pop()
-    drawGothicLanterns(e, bob, fc, false, pal, gr)
+    drawGothicLanternsLayer(e, bob, fc, false, false, false, "FRONT", pal, gr)
     return
   end
 
@@ -1555,12 +1655,13 @@ local function drawReaperIntroBody(e, fc, progress)
     vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.0); vg.stroke()
   end
 
+  drawGothicLanternsLayer(e, bob, fc, false, false, false, "BACK", pal, gr)
   vg.push()
   vg.scale(BODY_SCALE, BODY_SCALE)
   drawBodyCore(e, fc, bob, false, false, false, 0, pal, gr, false, 1.24)
   scythe.drawOrnateScythe(e, bob, false, false, 0, fc, false, false)
   vg.pop()
-  drawGothicLanterns(e, bob, fc, false, pal, gr)
+  drawGothicLanternsLayer(e, bob, fc, false, false, false, "FRONT", pal, gr)
 end
 
 -- ============================================================================
@@ -1631,7 +1732,7 @@ function M.draw(e, frameCount, world)
   fx.drawReaperRanged(e, fc)
   fx.drawSoulWells(e, fc)
   scythe.drawBoomerangScythe(e, fc)
-  drawTriadClones(e, fc)
+  drawTriadClones(e, fc, isEnraged, isP3)
   fx.drawSoulShards(e, fc)
   fx.drawDeathTollRings(e, fc)
   fx.drawDeathTollBell(e, fc)
@@ -1640,7 +1741,7 @@ function M.draw(e, frameCount, world)
   fx.drawSinnerShadow(e, fc)
   fx.drawWallOfRestless(e, fc)
 
-  -- 3. LAYER 2: Elementos centrados no boss
+  -- 3. LAYER 2 (BACK): Efeitos de fundo & lanternas atrás do corpo
   vg.push()
   vg.translate(e.x or 0, e.y or 0)
   if isHarvest then fx.drawHarvestField(e, fc) end
@@ -1650,7 +1751,7 @@ function M.draw(e, frameCount, world)
   drawGhostTrail(e)
   drawAfterImages(e)
   drawEyeTrails(e)
-  drawGothicLanterns(e, bob, fc, isEnraged, pal, gr)
+  drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, "BACK", pal, gr)
   if isVuln then fx.drawRecoveryGliph(e, fc) end
   vg.pop()
 
@@ -1693,6 +1794,13 @@ function M.draw(e, frameCount, world)
   end
 
   vg.pop()
+
+  -- 5. LAYER 2 (FRONT): Lanternas na frente do corpo (abaixo do rosto via LANTERN_ORBIT_Y)
+  vg.push()
+  vg.translate(e.x or 0, e.y or 0)
+  drawGothicLanternsLayer(e, bob, fc, isVuln, isEnraged, isP3, "FRONT", pal, gr)
+  vg.pop()
+
   vg.pop()
 end
 
@@ -1821,6 +1929,130 @@ function M.runPhase2UnitTest()
     return false
   end
   print(string.format("[UNIT BOSS4 FASE2 ZERO-GC] OK 120f delta=%.2fKB tri=%d smoke=P1/P2/P3/Vuln/Shadow/Intro4", deltaKb, triCalls))
+  return true
+end
+
+-- ============================================================================
+-- 16. Auto-teste Headless Zero-GC (Fase 4 — Lanternas Z-Sort & Clones)
+-- ============================================================================
+function M.runPhase4UnitTest()
+  local lg = love.graphics
+  local testC = nil
+  local origTri = love.math.triangulate
+  local origSetShadow = vg.setShadow
+  local prevC = lg.getCanvas()
+  local prevJit = jit and jit.status and jit.status()
+  local triCalls = 0
+  local shadowCalls = 0
+  local deltaKb = 0
+
+  local ok, err = pcall(function()
+    assert(type(M.BODY_PARTS.lanternsLayer) == "function", "BODY_PARTS.lanternsLayer missing")
+    testC = lg.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+    lg.setCanvas(testC)
+
+    vg.setShadow = function(...)
+      shadowCalls = shadowCalls + 1
+      return origSetShadow(...)
+    end
+
+    local mock = {
+      x = 128, y = 140, radius = 44, facing = 1,
+      actionState = "IDLE", wingSpan = 0.85, wingFlap = 0.05,
+      scytheAngle = -0.35, crankAngle = 0.05, jawDrop = 0.25,
+      eyePulse = 0.6, haloAngle = 0.4, clothWavePhase = 0.35,
+      tilt = 0.08, headTilt = 0.04, floatBob = 2.0, collapseProgress = 0.0,
+      lanterns = {
+        { active = true, angle = -1.2, dist = LANTERN_ORBIT_DIST, radius = 16, hp = 3000, maxHp = 4000, isTargetable = false, hitFlash = 0, sway = 1.2, flickerPhase = 0.5 },
+        { active = true, angle =  0.8, dist = LANTERN_ORBIT_DIST, radius = 16, hp = 2600, maxHp = 4000, isTargetable = true,  hitFlash = 0, sway = -1.0, flickerPhase = 2.1 },
+        { active = true, angle =  2.3, dist = LANTERN_ORBIT_DIST, radius = 16, hp = 4000, maxHp = 4000, isTargetable = true,  hitFlash = 2, sway = 0.8, flickerPhase = 4.2 },
+        { active = true, angle = -2.4, dist = LANTERN_ORBIT_DIST, radius = 16, hp = 1800, maxHp = 4000, isTargetable = false, hitFlash = 0, sway = 0.2, flickerPhase = 5.1 },
+      },
+      triadClones = {
+        { x = 90,  y = 140, slashAngle = 0.35,  alpha = 0.85, slashed = false },
+        { x = 168, y = 140, slashAngle = 2.75,  alpha = 0.65, slashed = true  },
+      },
+      ghostTrail = {}, afterImages = {}, eyeTrails = {}, soulWells = {}, soulShards = {}, veilCleaves = {},
+    }
+
+    -- Smoke: lanternas BACK/FRONT em P1/P2/P3/Vuln + clones P1/P2/P3
+    local states = {
+      { isVuln = false, isEnraged = false, isP3 = false },
+      { isVuln = false, isEnraged = true,  isP3 = false },
+      { isVuln = false, isEnraged = true,  isP3 = true  },
+      { isVuln = true,  isEnraged = false, isP3 = false },
+    }
+    for i = 1, #states do
+      local st = states[i]
+      local pal, gr = selectPalette(st.isVuln, st.isEnraged, st.isP3)
+      vg.reset(); vg.push(); vg.translate(128, 140)
+      drawGothicLanternsLayer(mock, 2, 30 + i * 7, st.isVuln, st.isEnraged, st.isP3, "BACK", pal, gr)
+      drawGothicLanternsLayer(mock, 2, 30 + i * 7, st.isVuln, st.isEnraged, st.isP3, "FRONT", pal, gr)
+      vg.pop()
+      if not st.isVuln then
+        vg.reset()
+        drawTriadClones(mock, 30 + i * 7, st.isEnraged, st.isP3)
+      end
+    end
+    assert(shadowCalls == 0, "Expected shadowCalls=0 in Phase 4 lanterns/clones, got " .. tostring(shadowCalls))
+
+    -- Zero-GC & Convexidade estrita (lanternas BACK+FRONT + hitFlash + targetable + clones)
+    local function runStep(f)
+      local m = f % 4
+      local isV = (m == 3)
+      local isE = (m == 1 or m == 2)
+      local isP = (m == 2)
+      local pal, gr = selectPalette(isV, isE, isP)
+      local bob = sin(f * 0.08) * 4
+      for li = 1, 4 do
+        mock.lanterns[li].angle = mock.lanterns[li].angle + 0.04
+        mock.lanterns[li].hitFlash = (f % 11 == 0 and li == 3) and 2 or 0
+        mock.lanterns[li].hp = 1200 + ((f * 50) % 2800)
+      end
+      vg.reset(); vg.push(); vg.translate(128, 140)
+      drawGothicLanternsLayer(mock, bob, f, isV, isE, isP, "BACK", pal, gr)
+      drawGothicLanternsLayer(mock, bob, f, isV, isE, isP, "FRONT", pal, gr)
+      vg.pop()
+      if not isV then
+        vg.reset()
+        drawTriadClones(mock, f, isE, isP)
+      end
+    end
+
+    if jit and jit.off then jit.off(); jit.flush() end
+    collectgarbage("collect")
+    collectgarbage("collect")
+    for w = 1, 20 do runStep(w) end
+
+    love.math.triangulate = function(...)
+      triCalls = triCalls + 1
+      return origTri(...)
+    end
+    collectgarbage("stop")
+    local memBefore = collectgarbage("count")
+    for f = 1, 120 do runStep(20 + f) end
+    local memAfter = collectgarbage("count")
+    collectgarbage("restart")
+    if prevJit and jit and jit.on then jit.on() end
+
+    deltaKb = memAfter - memBefore
+    if deltaKb < 0 then deltaKb = 0 end
+    assert(triCalls == 0, "Expected tri=0 in Phase 4 lanterns/clones, got " .. tostring(triCalls))
+    assert(deltaKb <= 0.15, string.format("Expected Zero-GC <= 0.15KB, got %.2fKB", deltaKb))
+  end)
+
+  collectgarbage("restart")
+  if prevJit and jit and jit.on then jit.on() end
+  love.math.triangulate = origTri
+  vg.setShadow = origSetShadow
+  lg.setCanvas(prevC)
+  if testC then testC:release() end
+
+  if not ok then
+    print("[UNIT BOSS4 FASE4 ERR] " .. tostring(err))
+    return false
+  end
+  print(string.format("[UNIT BOSS4 FASE4 ZERO-GC] OK 120f delta=%.2fKB tri=%d shadow=%d smoke=LanternsZSort/HP/Clones", deltaKb, triCalls, shadowCalls))
   return true
 end
 

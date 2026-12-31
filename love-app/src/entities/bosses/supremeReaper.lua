@@ -3,6 +3,7 @@
 -- Death Toll rings w/ 3 safe gaps, 15 active skills (dt60 accumulators) & procedural 6-wing Reaper render.
 
 local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
+local mats = require("src.render.bosses.supremeReaperMaterials")
 local supremeReaperRenderer = require("src.render.bosses.supremeReaperRenderer")
 
 local M = {}
@@ -45,6 +46,9 @@ end
 local function spawnLanterns(e, world, count, hp)
   e.lanterns = {}
   local isIntro = (e.actionState == "SPAWN_INTRO")
+  local dist = mats.LANTERN_ORBIT_DIST
+  local oy = mats.LANTERN_ORBIT_Y
+  local asp = mats.LANTERN_ORBIT_ASPECT
   for i = 1, count do
     local ang = ((i - 1) / count) * TAU
     local o = {
@@ -57,11 +61,11 @@ local function spawnLanterns(e, world, count, hp)
       isTargetable = not isIntro,
       orbitAngle = ang,
       angle = ang,
-      dist = 110,
+      dist = dist,
       sway = 0,
       flickerPhase = i * 2.1,
-      x = e.x + cos(ang) * 110,
-      y = e.y + sin(ang) * 110 * 0.48,
+      x = e.x + cos(ang) * dist,
+      y = e.y + oy + sin(ang) * dist * asp,
       vx = 0, vy = 0,
       radius = 16,
       hp = hp,
@@ -405,10 +409,10 @@ local function updateSubsystems(world, player, e, dt60, combat, bossHazards, aud
     if l.active and not l.dead and l.hp > 0 then
       l.orbitAngle = (l.orbitAngle or l.angle or 0) + (e.lanternAngularSpeed or 0.026) * dt60
       l.angle = l.orbitAngle
-      l.dist = l.dist or 110
+      l.dist = l.dist or mats.LANTERN_ORBIT_DIST
       l.sway = sin(fc * 0.09 + i * 1.9) * 3.2
       l.x = e.x + cos(l.orbitAngle) * l.dist
-      l.y = e.y + sin(l.orbitAngle) * l.dist * 0.48 + bob + l.sway
+      l.y = e.y + mats.LANTERN_ORBIT_Y + sin(l.orbitAngle) * l.dist * mats.LANTERN_ORBIT_ASPECT + bob + l.sway
       activeL[#activeL + 1] = l
     elseif l.active and (l.dead or l.hp <= 0) then
       l.active = false

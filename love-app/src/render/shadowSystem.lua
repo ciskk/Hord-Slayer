@@ -436,8 +436,8 @@ function M.render(world, player, cam, frameCount, postfx)
       silShader:send("u_alphaMin", 0.48)
       silShader:send("u_alphaMax", 0.78)
       local bId = boss.bossId or 1
-      local bossFootOff = (bId == 2 and 68) or (bId == 3 and 48) or (bId == 4 and 46) or 44
-      local airOff = (bId == 4 or bId == 2) and 10 or 6
+      local bossFootOff = (bId == 2 and 68) or (bId == 3 and 54) or (bId == 4 and 46) or 44
+      local airOff = (bId == 4 or bId == 2 or bId == 3) and 10 or 6
       local shadowMul = 1.0
       if bId == 1 then
         local st = boss.actionState
