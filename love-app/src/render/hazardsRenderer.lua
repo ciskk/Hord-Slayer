@@ -3,6 +3,7 @@
 local staffRenderer = require("src.render.projectiles.staffRenderer")
 local kaelHero = require("src.render.heroes.kael")
 local valeriaHero = require("src.render.heroes.valeria")
+local supremeReaperScythe = require("src.render.bosses.supremeReaperScythe")
 local vg = require("src.render.vg")
 local ignisUlt = require("src.render.ignisUlt")
 local graphicsQuality = require("src.core.graphicsQuality")
@@ -851,176 +852,49 @@ local function hashUnit(n)
   return s - floor(s)
 end
 
+local SCYTHE_WHIRL_CRIMSON = vg.compileStops({
+  { 0.0, "rgba(180, 20, 40, 0.34)" },
+  { 0.55, "rgba(65, 8, 18, 0.22)" },
+  { 1.0, "rgba(10, 4, 6, 0)" },
+})
+local SCYTHE_WHIRL_RETURN = vg.compileStops({
+  { 0.0, "rgba(235, 59, 80, 0.44)" },
+  { 0.55, "rgba(120, 14, 28, 0.28)" },
+  { 1.0, "rgba(10, 4, 6, 0)" },
+})
+local SCYTHE_WHIRL_DESC_OUT = vg.radialGradientCompiled(0, 0, 1, 0, 0, 2, SCYTHE_WHIRL_CRIMSON)
+local SCYTHE_WHIRL_DESC_RET = vg.radialGradientCompiled(0, 0, 1, 0, 0, 2, SCYTHE_WHIRL_RETURN)
+local D_SCYTHE_RET = { 6, 6 }
+
 local function drawSoulScythe(bp, t, projAlpha)
   local isRet = bp.isReturning == true
   local r = bp.radius or 20
-  local tealCol = isRet and "#ff4757" or "#00cec9"
-  local rubyCol = isRet and "#ff4757" or "#c0392b"
+  local whirl = isRet and SCYTHE_WHIRL_DESC_RET or SCYTHE_WHIRL_DESC_OUT
+  local sc = r / 50.0
 
   vg.push()
   vg.setAlpha(projAlpha)
   vg.translate(bp.x, bp.y)
   vg.rotate(bp.angle or t)
 
-  -- 1. Motion-blur whirl halo
-  vg.setFillGradient(vg.radialGradientCompiled(0, 0, r * 0.3, 0, 0, r * 1.45, isRet and SCYTHE_WHIRL_RED or SCYTHE_WHIRL_CYAN))
-  vg.fillCircle(0, 0, r * 1.45, 28)
+  -- 1. Motion-blur crimson whirl halo (Zero-GC)
+  whirl.r0 = r * 0.30
+  whirl.r1 = max(0.001, r * 1.45)
+  vg.setFillGradient(whirl)
+  vg.fillCircle(0, 0, r * 1.45, 24)
   vg.setFillGradient(nil)
 
   if isRet then
-    vg.setStrokeColor("rgba(255, 71, 87, 0.6)")
-    vg.setLineWidth(2.4)
-    vg.setLineDash({ 6, 6 })
-    vg.strokeCircle(0, 0, r * 1.35, 28)
+    vg.setStrokeColor("rgba(235, 59, 80, 0.65)")
+    vg.setLineWidth(2.2)
+    vg.setLineDash(D_SCYTHE_RET)
+    vg.strokeCircle(0, 0, r * 1.35, 24)
     vg.setLineDash(nil)
   end
 
-  -- 2. Shaft, teal collars, serrated crank & pommel orb
-  vg.setFillColor("#141a1f")
-  vg.fillRect(-1.5, -r * 0.95, 3, r * 1.75)
+  -- 2. Nova foice carmesim gótica compartilhada com Thanatos
+  supremeReaperScythe.drawFreeScythe(0, 8 * sc, 0, sc, false, false, isRet, false, false, false)
 
-  vg.setStrokeColor(tealCol)
-  vg.setLineWidth(0.9)
-  vg.strokeRect(-2.8, -r * 0.45, 5.6, 3)
-  vg.strokeRect(-2.8, r * 0.25, 5.6, 3)
-
-  vg.setStrokeColor(tealCol)
-  vg.setLineWidth(1.0)
-  vg.beginPath()
-  vg.moveTo(0, r * 0.8)
-  vg.lineTo(-r * 0.25, r * 1.0)
-  vg.lineTo(-r * 0.25, r * 1.35)
-  vg.lineTo(-r * 0.45, r * 1.45)
-  vg.stroke()
-
-  vg.setFillColor("#222d36")
-  for s = 0, 2 do
-    local sy = r * (1.05 + s * 0.1)
-    vg.beginPath()
-    vg.moveTo(-r * 0.25, sy)
-    vg.lineTo(-r * 0.08, sy + r * 0.04)
-    vg.lineTo(-r * 0.25, sy + r * 0.08)
-    vg.closePath()
-    vg.fill()
-    vg.stroke()
-  end
-
-  vg.setFillColor(tealCol)
-  vg.fillCircle(-r * 0.45, r * 1.45, 2.5, 10)
-
-  -- Blade & rear counter-claw at 50% scale anchored near socket
-  vg.push()
-  vg.translate(0, -r * 0.95)
-  vg.scale(0.5, 0.5)
-  vg.translate(0, r * 0.95)
-
-  -- 3. Rear counter-claw with ruby inlay
-  vg.setFillColor("#1e2b36")
-  vg.beginPath()
-  vg.moveTo(r * 0.1, -r * 1.0)
-  vg.bezierCurveTo(r * 0.35, -r * 1.1, r * 0.55, -r * 0.88, r * 0.65, -r * 0.35)
-  vg.bezierCurveTo(r * 0.48, -r * 0.55, r * 0.28, -r * 0.75, r * 0.1, -r * 0.86)
-  vg.closePath()
-  vg.fill()
-  vg.setStrokeColor(tealCol)
-  vg.setLineWidth(1.8)
-  vg.stroke()
-
-  vg.setFillColor(rubyCol)
-  vg.beginPath()
-  vg.moveTo(r * 0.18, -r * 0.95)
-  vg.lineTo(r * 0.36, -r * 1.0)
-  vg.lineTo(r * 0.52, -r * 0.80)
-  vg.lineTo(r * 0.32, -r * 0.82)
-  vg.closePath()
-  vg.fill()
-
-  vg.setStrokeColor("#ffffff")
-  vg.setLineWidth(1.8)
-  vg.beginPath()
-  vg.moveTo(r * 0.65, -r * 0.35)
-  vg.bezierCurveTo(r * 0.48, -r * 0.55, r * 0.28, -r * 0.75, r * 0.1, -r * 0.86)
-  vg.stroke()
-
-  -- 4A. Crystal stalactites under junction
-  vg.setFillColor(rubyCol)
-  vg.beginPath()
-  vg.moveTo(-r * 0.35, -r * 0.74); vg.lineTo(-r * 0.42, -r * 0.46); vg.lineTo(-r * 0.48, -r * 0.74)
-  vg.closePath(); vg.fill()
-  vg.beginPath()
-  vg.moveTo(-r * 0.48, -r * 0.74); vg.lineTo(-r * 0.53, -r * 0.58); vg.lineTo(-r * 0.58, -r * 0.74)
-  vg.closePath(); vg.fill()
-
-  -- 4B. Monumental blade body with domed crest & 3 dorsal spikes
-  vg.setFillColor("#1e2b36")
-  vg.beginPath()
-  vg.moveTo(-r * 0.1, -r * 1.0)
-  vg.quadraticCurveTo(-r * 0.2, -r * 1.16, -r * 0.32, -r * 1.24)
-  vg.quadraticCurveTo(-r * 0.42, -r * 1.20, -r * 0.5, -r * 1.14)
-  vg.quadraticCurveTo(-r * 0.54, -r * 1.25, -r * 0.58, -r * 1.26)
-  vg.lineTo(-r * 0.64, -r * 1.16)
-  vg.lineTo(-r * 0.7, -r * 1.12)
-  vg.quadraticCurveTo(-r * 0.74, -r * 1.22, -r * 0.8, -r * 1.22)
-  vg.lineTo(-r * 0.86, -r * 1.12)
-  vg.lineTo(-r * 0.92, -r * 1.06)
-  vg.quadraticCurveTo(-r * 0.96, -r * 1.14, -r * 1.02, -r * 1.14)
-  vg.lineTo(-r * 1.08, -r * 1.04)
-  vg.lineTo(-r * 1.15, -r * 0.96)
-  vg.bezierCurveTo(-r * 1.45, -r * 0.86, -r * 1.72, -r * 0.55, -r * 1.86, -r * 0.14)
-  vg.bezierCurveTo(-r * 1.96, r * 0.20, -r * 1.94, r * 0.44, -r * 1.86, r * 0.58)
-  vg.bezierCurveTo(-r * 1.82, r * 0.36, -r * 1.74, r * 0.14, -r * 1.64, -r * 0.08)
-  vg.bezierCurveTo(-r * 1.48, -r * 0.38, -r * 1.18, -r * 0.62, -r * 0.6, -r * 0.74)
-  vg.lineTo(-r * 0.25, -r * 0.70)
-  vg.lineTo(-r * 0.16, -r * 0.60)
-  vg.lineTo(-r * 0.1, -r * 0.86)
-  vg.closePath()
-  vg.fill()
-  vg.setStrokeColor("#0e1419")
-  vg.setLineWidth(2.4)
-  vg.stroke()
-
-  -- 4C. Faceted ruby channel
-  vg.setFillColor(rubyCol)
-  vg.beginPath()
-  vg.moveTo(-r * 0.25, -r * 0.95)
-  vg.lineTo(-r * 0.65, -r * 0.95)
-  vg.lineTo(-r * 1.15, -r * 0.78)
-  vg.lineTo(-r * 1.55, -r * 0.40)
-  vg.lineTo(-r * 1.78, r * 0.15)
-  vg.lineTo(-r * 1.70, r * 0.25)
-  vg.lineTo(-r * 1.50, -r * 0.20)
-  vg.lineTo(-r * 1.10, -r * 0.52)
-  vg.lineTo(-r * 0.60, -r * 0.74)
-  vg.closePath()
-  vg.fill()
-
-  vg.setStrokeColor(isRet and "#ff7675" or "#ff4d61")
-  vg.setLineWidth(1.4)
-  vg.beginPath()
-  vg.moveTo(-r * 0.65, -r * 0.95); vg.lineTo(-r * 0.60, -r * 0.74)
-  vg.moveTo(-r * 1.15, -r * 0.78); vg.lineTo(-r * 1.10, -r * 0.52)
-  vg.moveTo(-r * 1.55, -r * 0.40); vg.lineTo(-r * 1.50, -r * 0.20)
-  vg.stroke()
-
-  -- 4D. Beveled steel edge gradient + incandescent white edge + tip glint
-  vg.setStrokeGradient(vg.linearGradientCompiled(-r * 0.6, -r * 0.74, -r * 1.86, r * 0.58, SCYTHE_BLADE_STEEL))
-  vg.setLineWidth(3.6)
-  vg.setLineCap("round")
-  vg.beginPath()
-  vg.moveTo(-r * 1.86, r * 0.58)
-  vg.bezierCurveTo(-r * 1.82, r * 0.36, -r * 1.74, r * 0.14, -r * 1.64, -r * 0.08)
-  vg.bezierCurveTo(-r * 1.48, -r * 0.38, -r * 1.18, -r * 0.62, -r * 0.6, -r * 0.74)
-  vg.stroke()
-  vg.setStrokeGradient(nil)
-
-  vg.setStrokeColor("#ffffff")
-  vg.setLineWidth(1.8)
-  vg.stroke()
-
-  vg.setFillColor("#ffffff")
-  vg.fillRect(-r * 1.86 - 2, r * 0.58 - 2, 4, 4)
-
-  vg.pop()
   vg.pop()
 end
 

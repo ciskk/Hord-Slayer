@@ -400,6 +400,22 @@ M.PALS = {
     filamentMid     = "rgba(190, 210, 220, 0)",
     filamentCore    = "rgba(220, 235, 242, 0)",
     filamentBlood   = "rgba(122, 16, 24, 0)",
+
+    -- Foice carmesim gótica (P1: fiel 1:1 à referência)
+    scytheInk       = "#0e0608",
+    scytheBladeDeep = "#4d050e",
+    scytheBladeDark = "#750815",
+    scytheBladeMid  = "#9c0b1c",
+    scytheBladeLit  = "#cc162b",
+    scytheBladeHi   = "#eb3b50",
+    scytheBladeGlint = "#ff9ea9",
+    scytheShaftDark = "#261619",
+    scytheShaftMid  = "#693e43",
+    scytheShaftLit  = "#9e6a70",
+    scytheShaftHi   = "#cfa0a5",
+    scytheIronDark  = "#180d10",
+    scytheIronMid   = "#3d2429",
+    scytheIronLit   = "#6e464d",
   },
 
   p2 = {
@@ -498,6 +514,22 @@ M.PALS = {
     filamentMid     = "rgba(190, 210, 220, 0)",
     filamentCore    = "rgba(220, 235, 242, 0)",
     filamentBlood   = "rgba(122, 16, 24, 0)",
+
+    -- Foice carmesim gótica (P2: Véu Negro — arterial sombrio, zero neon)
+    scytheInk       = "#0a0406",
+    scytheBladeDeep = "#38030a",
+    scytheBladeDark = "#590610",
+    scytheBladeMid  = "#7d0916",
+    scytheBladeLit  = "#ab1223",
+    scytheBladeHi   = "#d43345",
+    scytheBladeGlint = "#f0808e",
+    scytheShaftDark = "#1c1012",
+    scytheShaftMid  = "#4f2e32",
+    scytheShaftLit  = "#7d5157",
+    scytheShaftHi   = "#ad7e84",
+    scytheIronDark  = "#12090b",
+    scytheIronMid   = "#2f1b1f",
+    scytheIronLit   = "#57363c",
   },
 
   p3 = {
@@ -596,6 +628,22 @@ M.PALS = {
     filamentMid     = "rgba(92, 22, 32, 0.30)",
     filamentCore    = "rgba(155, 164, 178, 0.36)",
     filamentBlood   = "rgba(128, 20, 30, 0.42)",
+
+    -- Foice carmesim gótica (P3: Abismo — foices duplas sombrias)
+    scytheInk       = "#080305",
+    scytheBladeDeep = "#2d0208",
+    scytheBladeDark = "#4a040d",
+    scytheBladeMid  = "#690713",
+    scytheBladeLit  = "#940e1d",
+    scytheBladeHi   = "#bf283a",
+    scytheBladeGlint = "#e06c7a",
+    scytheShaftDark = "#150c0e",
+    scytheShaftMid  = "#3e2327",
+    scytheShaftLit  = "#664046",
+    scytheShaftHi   = "#91676d",
+    scytheIronDark  = "#0d0709",
+    scytheIronMid   = "#251518",
+    scytheIronLit   = "#472c31",
   },
 
   vuln = {
@@ -692,6 +740,22 @@ M.PALS = {
     filamentMid     = "rgba(0, 0, 0, 0)",
     filamentCore    = "rgba(0, 0, 0, 0)",
     filamentBlood   = "rgba(0, 0, 0, 0)",
+
+    -- Foice carmesim gótica (Vuln: Recovery — carmesim-ferrugem dessaturado)
+    scytheInk       = "#110f12",
+    scytheBladeDeep = "#291e21",
+    scytheBladeDark = "#3d2c30",
+    scytheBladeMid  = "#543b40",
+    scytheBladeLit  = "#6e4f55",
+    scytheBladeHi   = "#8a6b70",
+    scytheBladeGlint = "#b0969a",
+    scytheShaftDark = "#211d1f",
+    scytheShaftMid  = "#423a3d",
+    scytheShaftLit  = "#635a5d",
+    scytheShaftHi   = "#857c7f",
+    scytheIronDark  = "#191618",
+    scytheIronMid   = "#332d30",
+    scytheIronLit   = "#524a4d",
   },
 }
 
@@ -832,6 +896,8 @@ local function buildPhaseGrads(pal)
     wingPlume    = makeLinDesc(vg.compileStops({ { 0.00, pal.wingSpine }, { 0.45, pal.wingEdge }, { 1.00, "rgba(0, 0, 0, 0)" } })),
     scytheEdge   = makeLinDesc(vg.compileStops({ { 0.00, pal.steelMid }, { 0.36, pal.steelEdge }, { 0.74, pal.boneHi }, { 1.00, "#ffffff" } })),
     scythePlasma = makeLinDesc(vg.compileStops({ { 0.00, pal.crystalGlint }, { 0.45, pal.crystalBright }, { 1.00, "rgba(0, 0, 0, 0)" } })),
+    scytheShaft  = makeLinDesc(vg.compileStops({ { 0.00, pal.scytheShaftLit }, { 0.45, pal.scytheShaftMid }, { 1.00, pal.scytheShaftDark } })),
+    scytheIron   = makeLinDesc(vg.compileStops({ { 0.00, pal.scytheIronLit }, { 0.48, pal.scytheIronMid }, { 1.00, pal.scytheIronDark } })),
     lanternCore  = makeRadDesc(vg.compileStops({ { 0.00, pal.soulCore }, { 0.42, pal.soulGlow }, { 0.88, pal.soulBright }, { 1.00, pal.soulDeep } })),
     lanternAura  = makeRadDesc(vg.compileStops({ { 0.00, pal.soulBright }, { 0.55, "rgba(0, 0, 0, 0.16)" }, { 1.00, "rgba(0, 0, 0, 0)" } })),
     haloGlow     = makeRadDesc(vg.compileStops({ { 0.00, pal.haloInner }, { 0.52, pal.haloCore }, { 1.00, "rgba(0, 0, 0, 0)" } })),
@@ -1868,12 +1934,17 @@ local REQUIRED_PAL_KEYS = {
   "eyeVoid", "eyePinpoint", "eyePinpointCore", "eyeBloodDeep", "eyeBloodMid", "eyeBloodBright",
   "bloodTear", "bloodTearDark", "mistCore", "mistMid", "mistOuter",
   "filamentAura", "filamentMid", "filamentCore", "filamentBlood",
+  -- Novas chaves da foice carmesim gótica (14)
+  "scytheInk", "scytheBladeDeep", "scytheBladeDark", "scytheBladeMid",
+  "scytheBladeLit", "scytheBladeHi", "scytheBladeGlint",
+  "scytheShaftDark", "scytheShaftMid", "scytheShaftLit", "scytheShaftHi",
+  "scytheIronDark", "scytheIronMid", "scytheIronLit",
 }
 
 local REQUIRED_GRAD_KEYS = {
   "robeLit", "robeMid", "robeShade", "hoodInner", "steelPlate", "goldTrim",
   "boneLit", "boneShade", "hornGrad", "soulCore", "soulAura", "eyeGlow",
-  "mouthFlame", "wingPlume", "scytheEdge", "scythePlasma",
+  "mouthFlame", "wingPlume", "scytheEdge", "scythePlasma", "scytheShaft", "scytheIron",
   "lanternCore", "lanternAura", "haloGlow",
   -- Novos gradientes obscuros / anatômicos (6)
   "mistPlume", "mistGround", "eyeBlood", "cloakBack", "cloakShawl", "skullShade",
@@ -1942,8 +2013,9 @@ function M.runPhase1UnitTest()
       assert(type(M.POLY[bk]) == "table" and #M.POLY[bk] >= 6, "Invalid POLY buffer " .. bk)
     end
 
-    -- 5. Garantir cristal P1 ≠ P2 (P1 ciano lapidado vs P2 turquesa-sepulcral)
+    -- 5. Garantir cristal P1 ≠ P2 (P1 ciano lapidado vs P2 turquesa-sepulcral) e foice P1 ≠ Vuln
     assert(M.PALS.p1.crystalBright ~= M.PALS.p2.crystalBright, "P1 and P2 crystal colors must differ")
+    assert(M.PALS.p1.scytheBladeLit ~= M.PALS.vuln.scytheBladeLit, "P1 and Vuln scythe blade colors must differ")
 
     -- 6. Teste Zero-GC, Convexidade & Zero vg.setShadow (120 frames em canvas 128x128)
     testC = lg.newCanvas(128, 128, { msaa = 0, dpiscale = 1 })

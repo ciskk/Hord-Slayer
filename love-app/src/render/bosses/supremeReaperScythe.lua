@@ -1,9 +1,13 @@
 -- love-app/src/render/bosses/supremeReaperScythe.lua
 -- Boss 4 (fila de combate / bossId = 3): Thanatos, o Ceifador Supremo
--- Fase 2 (Rework Colossal): Foice 100% fiel à referência (lâmina crescente limpa
--- com 2 micro-chanfros, cristal ciano lapidado, contra-lâmina traseira, broche
--- losangular dourado, haste com 2 pares de anéis + amarrações em X e pomo em nó
--- celta dourado vazado).
+-- Foice Carmesim Gótica fiel à referência:
+--   • Grande lâmina crescente carmesim com vão aberto até a haste, talão chanfrado,
+--     barba inferior pontiaguda e sombreamento anime em 3 faixas + brilho especular.
+--   • Duas travessas góticas espinhosas + esporão traseiro escuro + contra-lâmina
+--     curva carmesim.
+--   • Ponteira superior estendida em cruz espinhosa gótica.
+--   • Haste segmentada em ferro-ameixa com 4 juntas bulbosas (sem amarrações/anéis dourados).
+--   • Colarinho espinhoso + pomo em ponta de lança triangular genuinamente vazada.
 -- 100% Zero-GC, estritamente convexa (tri = 0), zero vg.setShadow, zero vg.setLineDash.
 
 local vg = require("src.render.vg")
@@ -12,6 +16,8 @@ local mats = require("src.render.bosses.supremeReaperMaterials")
 local M = {}
 
 M.BASE_REST_ROT = -0.30
+M.BLADE_TIP_X = -100.5
+M.BLADE_TIP_Y = -7.5
 
 local sin = math.sin
 local cos = math.cos
@@ -36,119 +42,163 @@ local tracePolyN = mats.tracePolyN
 local selectPalette = mats.selectPalette
 
 -- ============================================================================
--- 1. Dados Geométricos Estáticos (escala 1:1 limpa, empunhadura em (0, 0))
+-- 1. Dados Geométricos Estáticos (empunhadura em (0, 0), haste em x = 0)
 --    Todos os polígonos são triângulos ou quads estritamente convexos (tri = 0).
 -- ============================================================================
-local SHAFT_HW = 3.2
+local SHAFT_HW = 2.65
 local SHAFT_TOP_Y = -70.0
-local SHAFT_BOT_Y = 64.0
+local SHAFT_BOT_Y = 50.0
 local SHAFT_EMBED_BOT_Y = 48.0
 
--- 3 amarrações em X acima da mão + 3 abaixo da mão
-local WRAP_Y = { -36.0, -26.0, -16.0, 15.0, 25.0, 35.0 }
+-- 4 juntas/nós bulbosos segmentados ao longo da haste (livre na empunhadura em y = 0)
+local SHAFT_KNUCKLES = { -43.0, -21.0, 12.0, 34.0 }
 
--- 2 pares de anéis dourados (superior e inferior)
-local GOLD_RINGS = { -48.0, -42.5, 43.5, 49.0 }
-
--- Trança celta dourada em 3 níveis (y = 66.8 .. 77.0) — segmentos traseiros e frontais
-local CELTIC_BACK_BARS = {
-  { x0 = -3.0, y0 = 66.8, x1 =  3.0, y1 = 70.4 },
-  { x0 =  3.0, y0 = 70.2, x1 = -3.0, y1 = 73.8 },
-  { x0 = -3.0, y0 = 73.6, x1 =  3.0, y1 = 77.0 },
-}
-local CELTIC_FRONT_BARS = {
-  { x0 =  3.0, y0 = 66.8, x1 = -3.0, y1 = 70.4 },
-  { x0 = -3.0, y0 = 70.2, x1 =  3.0, y1 = 73.8 },
-  { x0 =  3.0, y0 = 73.6, x1 = -3.0, y1 = 77.0 },
+-- Ponteira superior gótica estendida (y = -70.0 .. -98.0) com cruz dupla de espinhos
+local FINIAL_SPIKES = {
+  -- Par superior largo em cruz (y ≈ -88.5, x = ±6.6)
+  { { -1.25, -89.8, -6.6, -88.5, -1.35, -86.9 } },
+  { {  1.25, -89.8,  6.6, -88.5,  1.35, -86.9 } },
+  -- Par inferior menor curvado para baixo (y ≈ -84.0, x = ±3.8)
+  { { -1.40, -86.3, -3.8, -83.4, -1.45, -84.5 } },
+  { {  1.40, -86.3,  3.8, -83.4,  1.45, -84.5 } },
+  -- Micro-golas na base da ponta de lança (y ≈ -91.5)
+  { { -0.95, -92.0, -2.5, -90.6, -1.15, -90.1 } },
+  { {  0.95, -92.0,  2.5, -90.6,  1.15, -90.1 } },
 }
 
--- Losango vazado inferior do pomo celta (y = 76.4 .. 85.8, centro oco em (0, 81.1))
-local CELTIC_DIAMOND_BARS = {
-  { pts = { -5.8, 81.1,  0.0, 76.4,  0.0, 78.6, -3.3, 81.1 }, c = "goldHi"   },
-  { pts = {  0.0, 76.4,  5.8, 81.1,  3.3, 81.1,  0.0, 78.6 }, c = "goldLit"  },
-  { pts = {  5.8, 81.1,  0.0, 85.8,  0.0, 83.6,  3.3, 81.1 }, c = "goldDark" },
-  { pts = {  0.0, 85.8, -5.8, 81.1, -3.3, 81.1,  0.0, 83.6 }, c = "goldMid"  },
+-- Colarinho espinhoso + pomo em ponta de lança triangular genuinamente vazada (y = 48 .. 86.5)
+local POMMEL_THORNS = {
+  -- 3 pares de espinhos góticos laterais (maior no meio em y ≈ 52 .. 55)
+  { -2.9, 49.0, -5.8, 50.6, -3.0, 51.3 },
+  {  2.9, 49.0,  5.8, 50.6,  3.0, 51.3 },
+  { -3.1, 52.0, -7.8, 54.4, -3.2, 55.4 },
+  {  3.1, 52.0,  7.8, 54.4,  3.2, 55.4 },
+  { -3.1, 56.4, -6.3, 58.6, -3.0, 59.4 },
+  {  3.1, 56.4,  6.3, 58.6,  3.0, 59.4 },
+  -- Micro-barbas na transição para a lança
+  { -3.6, 60.4, -6.8, 61.5, -3.2, 62.6 },
+  {  3.6, 60.4,  6.8, 61.5,  3.2, 62.6 },
 }
 
--- Grande lâmina crescente esquerda (8 nós + ponta em (-90.0, -0.5))
-local BLADE_BACK_OUTER = {
-  {  -3.0, -79.0 },
-  { -17.5, -89.0 },
-  { -36.0, -90.5 },
-  { -54.5, -84.0 },
-  { -71.5, -70.0 },
-  { -83.5, -51.0 },
-  { -90.0, -30.0 },
-  { -91.0, -13.5 },
+-- Ponta de lança triangular vazada em 4 polígonos estritamente convexos
+-- (vão triangular real: (-2.5, 63.4) - (2.5, 63.4) - (0.0, 77.2))
+local POMMEL_SPEAR_PARTS = {
+  { pts = { -4.4, 60.6,  4.4, 60.6,  2.5, 63.4, -2.5, 63.4 }, c = "scytheIronMid"  }, -- ponte superior
+  { pts = { -4.4, 60.6, -2.5, 63.4,  0.0, 77.2, -2.6, 78.8 }, c = "scytheIronLit"  }, -- haste esquerda iluminada
+  { pts = {  4.4, 60.6,  2.6, 78.8,  0.0, 77.2,  2.5, 63.4 }, c = "scytheIronDark" }, -- haste direita sombreada
+  { pts = { -2.6, 78.8,  0.0, 77.2,  2.6, 78.8,  0.0, 86.5 }, c = "scytheIronMid"  }, -- ponta sólida inferior
 }
-local BLADE_BACK_MID = {
-  {  -4.5, -73.5 },
-  { -19.0, -82.5 },
-  { -36.0, -83.8 },
-  { -52.2, -77.5 },
-  { -67.0, -64.5 },
-  { -78.0, -47.2 },
-  { -85.2, -28.0 },
-  { -88.2, -13.0 },
+
+-- Espinhos da travessa superior e inferior + esporão traseiro escuro
+local CROSSBAR_THORNS = {
+  -- Travessa superior (vão esquerdo entre haste x=-2.65 e talão x=-7.6)
+  { -4.6, -71.3, -5.6, -74.0, -6.5, -71.3 },
+  { -4.5, -68.7, -5.5, -66.1, -6.4, -68.7 },
+  -- Colarinho direito (raiz da contra-lâmina: 2 espinhos superiores + 1 gancho inferior)
+  {  2.6, -71.4,  4.8, -75.2,  5.6, -71.4 },
+  {  6.6, -71.2,  8.6, -74.2,  9.4, -71.0 },
+  {  3.8, -68.6,  6.2, -65.4,  7.4, -68.6 },
+  -- Travessa inferior (junção da haste em y ≈ -59.0)
+  { -4.6, -60.3, -5.9, -63.0, -6.7, -60.3 },
+  { -4.6, -57.7, -5.8, -55.0, -6.6, -57.7 },
+  {  2.6, -60.2,  5.2, -62.4,  5.0, -59.2 },
+  {  2.5, -57.2,  4.4, -54.0,  5.4, -56.8 },
 }
-local BLADE_EDGE_INNER = {
-  {  -6.5, -67.0 },
-  { -21.0, -72.0 },
-  { -36.0, -72.5 },
-  { -49.5, -66.5 },
-  { -61.5, -55.0 },
-  { -72.0, -41.0 },
-  { -80.8, -25.2 },
-  { -86.2, -12.2 },
+
+-- Grande lâmina crescente carmesim (9 estações estritamente convexas + ponta (-100.5, -7.5))
+-- Talão em x = -8.2 .. -10.8 (deixa vão limpo ~3.5u até a haste em x = -2.65)
+local MAIN_OUTER = {
+  {  -8.4, -76.4 }, -- 1: base do dorso perto do talão aflorado
+  { -20.5, -75.2 }, -- 2
+  { -35.5, -72.0 }, -- 3
+  { -51.5, -65.8 }, -- 4
+  { -66.5, -56.4 }, -- 5
+  { -79.5, -44.2 }, -- 6
+  { -89.8, -30.5 }, -- 7
+  { -96.2, -17.8 }, -- 8
+  { -99.2, -11.2 }, -- 9
 }
-local BLADE_TIP_X, BLADE_TIP_Y = -90.0, -0.5
+local MAIN_BEVEL = {
+  {  -9.8, -72.6 },
+  { -21.2, -71.6 },
+  { -35.4, -68.5 },
+  { -50.6, -62.6 },
+  { -65.0, -53.6 },
+  { -77.6, -42.0 },
+  { -87.9, -29.2 },
+  { -94.9, -17.2 },
+  { -98.5, -10.9 },
+}
+local MAIN_CORE = {
+  { -11.2, -63.0 },
+  { -22.2, -62.6 },
+  { -35.4, -60.4 },
+  { -49.2, -55.4 },
+  { -62.5, -47.8 },
+  { -74.6, -37.8 },
+  { -85.0, -26.5 },
+  { -92.8, -16.0 },
+  { -97.6, -10.2 },
+}
+local MAIN_INNER = {
+  { -10.2, -54.8 },
+  { -23.0, -56.0 },
+  { -35.6, -54.4 },
+  { -48.2, -50.2 },
+  { -60.6, -43.4 },
+  { -72.4, -34.6 },
+  { -82.8, -24.6 },
+  { -91.2, -15.0 },
+  { -96.8,  -9.6 },
+}
+local BLADE_TIP_X, BLADE_TIP_Y = M.BLADE_TIP_X, M.BLADE_TIP_Y
 
--- Dois micro-chanfros em V no dorso metálico (decomposição estritamente convexa)
-local N2A_X, N2A_Y     = -25.5, -89.8
-local N2TIP_X, N2TIP_Y = -26.8, -88.2
-local N2B_X, N2B_Y     = -28.0, -90.0
-local MMID2_X, MMID2_Y = -27.5, -83.2
+-- Talão aflorado superior (-5.2, -78.0) e barba inferior (-7.4, -51.5) como triângulos/quads convexos
+local HEEL_TOP_EAR = { -5.2, -78.0, -8.4, -76.4, -9.8, -72.6, -6.9, -73.0 }
+local HEEL_BOT_BEARD = { -9.5, -56.8, -7.4, -51.5, -10.2, -54.8 }
+local HEEL_FRONT_STRIP = { -6.9, -73.0, -9.8, -72.6, -11.2, -63.0, -8.2, -63.2 }
+local HEEL_LOWER_STRIP = { -8.2, -63.2, -11.2, -63.0, -10.2, -54.8, -8.4, -55.6 }
 
-local N5A_X, N5A_Y     = -77.0, -61.5
-local N5TIP_X, N5TIP_Y = -76.4, -59.5
-local N5B_X, N5B_Y     = -78.4, -59.2
-local MMID5_X, MMID5_Y = -72.5, -55.8
+-- Cores das 3 faixas anime/carmesim da lâmina principal (8 segmentos)
+local MAIN_OUTER_COLS = {
+  "scytheBladeHi", "scytheBladeHi", "scytheBladeHi", "scytheBladeLit",
+  "scytheBladeLit", "scytheBladeMid", "scytheBladeMid", "scytheBladeDark",
+}
+local MAIN_MID_COLS = {
+  "scytheBladeLit", "scytheBladeLit", "scytheBladeMid", "scytheBladeMid",
+  "scytheBladeMid", "scytheBladeDark", "scytheBladeDark", "scytheBladeDeep",
+}
+local MAIN_INNER_COLS = {
+  "scytheBladeMid", "scytheBladeDark", "scytheBladeDark", "scytheBladeDark",
+  "scytheBladeDeep", "scytheBladeDeep", "scytheBladeDeep", "scytheBladeDeep",
+}
 
--- Linha mediana facetada pré-computada do cristal (6 nós p/ os 5 segmentos duplos)
-local BLADE_CRYS_MID = {}
-for i = 1, 6 do
-  local t = (i % 2 == 0) and 0.46 or 0.54
-  BLADE_CRYS_MID[i] = {
-    lerp(BLADE_BACK_MID[i][1], BLADE_EDGE_INNER[i][1], t),
-    lerp(BLADE_BACK_MID[i][2], BLADE_EDGE_INNER[i][2], t),
-  }
-end
-
--- Paleta planejada das facetas do miolo cristalino (10 biséis + 2 pontas = 12 quads)
-local CRYS_OUTER_COLS = { "crystalBright", "crystalHigh", "crystalBright", "crystalMid", "crystalHigh" }
-local CRYS_INNER_COLS = { "crystalMid", "crystalDark", "crystalMid", "crystalBright", "crystalMid" }
-
--- Contra-lâmina traseira direita (4 nós = 3 quads + ponta triangular)
+-- Contra-lâmina curva carmesim direita (5 estações + ponta (38.0, -47.5))
 local REAR_OUTER = {
-  {  1.0, -76.5 },
-  { 13.0, -77.5 },
-  { 23.5, -66.5 },
-  { 29.8, -51.0 },
+  {  8.6, -71.8 },
+  { 16.5, -70.6 },
+  { 24.5, -66.8 },
+  { 31.2, -60.6 },
+  { 35.6, -53.6 },
 }
 local REAR_MID = {
-  {  2.5, -72.0 },
-  { 11.8, -72.0 },
-  { 20.2, -63.0 },
-  { 26.6, -49.5 },
+  {  9.4, -69.2 },
+  { 16.4, -68.0 },
+  { 23.6, -64.6 },
+  { 30.0, -59.2 },
+  { 34.8, -52.8 },
 }
 local REAR_INNER = {
-  {  4.0, -66.5 },
-  { 11.5, -65.0 },
-  { 18.0, -58.5 },
-  { 24.8, -48.0 },
+  { 10.2, -66.2 },
+  { 16.4, -65.2 },
+  { 22.8, -62.4 },
+  { 29.0, -57.6 },
+  { 34.1, -52.0 },
 }
-local REAR_TIP_X, REAR_TIP_Y = 32.5, -36.5
-local REAR_CRYS_COLS = { "crystalHigh", "crystalBright", "crystalMid" }
+local REAR_TIP_X, REAR_TIP_Y = 38.0, -47.5
+
+local REAR_UPPER_COLS = { "scytheBladeHi", "scytheBladeLit", "scytheBladeLit", "scytheBladeMid" }
+local REAR_LOWER_COLS = { "scytheBladeMid", "scytheBladeDark", "scytheBladeDark", "scytheBladeDeep" }
 
 -- Mocks pré-alocados (single scythe obrigatório no boomerang)
 local GHOST_BOSS    = { scytheAngle = 0, scytheGlow = 0.0, _forceSingleScythe = true }
@@ -157,18 +207,6 @@ local SPINNING_BOSS = { scytheAngle = 0, scytheGlow = 0.0, _forceSingleScythe = 
 -- ============================================================================
 -- 2. Helpers Internos (Zero-GC, estritamente convexos)
 -- ============================================================================
-local function writeBarQuad(x0, y0, x1, y1, hw, buf)
-  local dx, dy = x1 - x0, y1 - y0
-  local len = sqrt(dx * dx + dy * dy)
-  if len < 0.05 then return false end
-  local nx, ny = (-dy / len) * hw, (dx / len) * hw
-  buf[1], buf[2] = x0 + nx, y0 + ny
-  buf[3], buf[4] = x1 + nx, y1 + ny
-  buf[5], buf[6] = x1 - nx, y1 - ny
-  buf[7], buf[8] = x0 - nx, y0 - ny
-  return true
-end
-
 local function writeExpandedQuad(x0, y0, x1, y1, x2, y2, x3, y3, pad, buf)
   if pad <= 0 then
     buf[1], buf[2] = x0, y0
@@ -237,6 +275,20 @@ local function drawDiamond(cx, cy, rx, ry, fillCol, strokeCol, lw)
   end
 end
 
+local function fillTriRaw(x0, y0, x1, y1, x2, y2, fillCol, strokeCol, lw)
+  POLY_TRI[1], POLY_TRI[2] = x0, y0
+  POLY_TRI[3], POLY_TRI[4] = x1, y1
+  POLY_TRI[5], POLY_TRI[6] = x2, y2
+  vg.setFillColor(fillCol)
+  tracePolyN(POLY_TRI, 6)
+  vg.fill()
+  if strokeCol and lw and lw > 0 then
+    vg.setStrokeColor(strokeCol)
+    vg.setLineWidth(lw)
+    vg.stroke()
+  end
+end
+
 -- ============================================================================
 -- 3. API de Acoplamento de Pegada & Mão Frontal (Zero-GC)
 -- ============================================================================
@@ -268,7 +320,7 @@ function M.drawGripHandAt(gx, gy, gripRot, shaftHalfW, isOffhand, pal, isShadowP
   vg.translate(gx or 0, gy or 0)
   if gripRot and gripRot ~= 0 then vg.rotate(gripRot) end
   if isOffhand then vg.scale(-1, 1) end
-  mats.drawBoneHandGrip(0, 0, shaftHalfW or 3.6, usePal, isShadowPass == true)
+  mats.drawBoneHandGrip(0, 0, shaftHalfW or 3.15, usePal, isShadowPass == true)
   vg.pop()
 end
 
@@ -282,489 +334,578 @@ function M.drawGripHandOverlay(e, bob, isDual, collapseProg, isOffhand, frameCou
     pal = selectPalette(isVuln, isEnraged, isP3)
   end
   local gx, gy, gripRot = M.getGripPosition(e, bob, isDual, collapseProg, isOffhand, fc)
-  M.drawGripHandAt(gx, gy, gripRot, isDual and 3.15 or 3.6, isOffhand, pal, isShadowPass)
+  M.drawGripHandAt(gx, gy, gripRot, isDual and 2.75 or 3.15, isOffhand, pal, isShadowPass)
 end
 
 -- ============================================================================
--- 4. Sub-rotinas da Foice Colossal (Fill-Slices + Silhouette Ink Outline)
+-- 4. Sub-rotinas da Foice Carmesim Gótica (Strictly Convex + Silhouette Ink)
 -- ============================================================================
-local function drawCelticPommel(pal, gr, isShadowPass)
-  -- Colarinho dourado de transição (y = 63.0 .. 66.8)
-  POLY_QUAD[1], POLY_QUAD[2] = -4.4, 63.0
-  POLY_QUAD[3], POLY_QUAD[4] =  4.4, 63.0
-  POLY_QUAD[5], POLY_QUAD[6] =  4.0, 66.8
-  POLY_QUAD[7], POLY_QUAD[8] = -4.0, 66.8
+local function drawSegmentedShaft(shaftBotY, pal, gr, isShadowPass)
+  -- Haste principal em ferro-ameixa (y = -70 .. shaftBotY, hw = 2.65)
+  POLY_QUAD[1], POLY_QUAD[2] = -SHAFT_HW, SHAFT_TOP_Y
+  POLY_QUAD[3], POLY_QUAD[4] =  SHAFT_HW, SHAFT_TOP_Y
+  POLY_QUAD[5], POLY_QUAD[6] =  SHAFT_HW, shaftBotY
+  POLY_QUAD[7], POLY_QUAD[8] = -SHAFT_HW, shaftBotY
 
   if isShadowPass then
     vg.setFillColor(pal.ink)
     tracePolyN(POLY_QUAD, 8)
     vg.fill()
-    for i = 1, 3 do
-      local b = CELTIC_BACK_BARS[i]
-      if writeBarQuad(b.x0, b.y0, b.x1, b.y1, 0.90, POLY_QUAD) then
-        tracePolyN(POLY_QUAD, 8)
-        vg.fill()
+  else
+    vg.setFillGradient(setLin(gr.scytheShaft, -SHAFT_HW, 0, SHAFT_HW, 0))
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    vg.setFillGradient(nil)
+
+    -- Realce sutil longitudinal na face esquerda iluminada da haste
+    vg.setStrokeColor(pal.scytheShaftHi, 0.55)
+    vg.setLineWidth(0.75)
+    vg.beginPath()
+    vg.moveTo(-SHAFT_HW + 0.90, SHAFT_TOP_Y + 2.0)
+    vg.lineTo(-SHAFT_HW + 0.90, shaftBotY - 1.5)
+    vg.stroke()
+
+    vg.setStrokeColor(pal.scytheInk)
+    vg.setLineWidth(1.30)
+    tracePolyN(POLY_QUAD, 8)
+    vg.stroke()
+  end
+
+  -- 4 juntas bulbosas segmentadas (3 quads convexos por junta: 2.65 -> 3.65 -> 2.65)
+  for i = 1, #SHAFT_KNUCKLES do
+    local ky = SHAFT_KNUCKLES[i]
+    if ky + 3.0 <= shaftBotY then
+      local kw0 = SHAFT_HW + 0.05
+      local kw1 = 3.70
+      local colFill = isShadowPass and pal.ink or nil
+
+      -- Faixa superior (alarga de kw0 para kw1)
+      POLY_QUAD[1], POLY_QUAD[2] = -kw0, ky - 2.9
+      POLY_QUAD[3], POLY_QUAD[4] =  kw0, ky - 2.9
+      POLY_QUAD[5], POLY_QUAD[6] =  kw1, ky - 0.9
+      POLY_QUAD[7], POLY_QUAD[8] = -kw1, ky - 0.9
+      if isShadowPass then
+        vg.setFillColor(colFill); tracePolyN(POLY_QUAD, 8); vg.fill()
+      else
+        vg.setFillGradient(setLin(gr.scytheShaft, -kw1, ky, kw1, ky))
+        tracePolyN(POLY_QUAD, 8); vg.fill()
+        vg.setFillGradient(nil)
       end
-      local f = CELTIC_FRONT_BARS[i]
-      if writeBarQuad(f.x0, f.y0, f.x1, f.y1, 0.90, POLY_QUAD) then
-        tracePolyN(POLY_QUAD, 8)
-        vg.fill()
+
+      -- Anel central bulboso
+      POLY_QUAD[1], POLY_QUAD[2] = -kw1, ky - 0.95
+      POLY_QUAD[3], POLY_QUAD[4] =  kw1, ky - 0.95
+      POLY_QUAD[5], POLY_QUAD[6] =  kw1, ky + 0.95
+      POLY_QUAD[7], POLY_QUAD[8] = -kw1, ky + 0.95
+      if isShadowPass then
+        vg.setFillColor(colFill); tracePolyN(POLY_QUAD, 8); vg.fill()
+      else
+        vg.setFillGradient(setLin(gr.scytheShaft, -kw1, ky, kw1, ky))
+        tracePolyN(POLY_QUAD, 8); vg.fill()
+        vg.setFillGradient(nil)
+      end
+
+      -- Faixa inferior (estreita de kw1 para kw0)
+      POLY_QUAD[1], POLY_QUAD[2] = -kw1, ky + 0.9
+      POLY_QUAD[3], POLY_QUAD[4] =  kw1, ky + 0.9
+      POLY_QUAD[5], POLY_QUAD[6] =  kw0, ky + 2.9
+      POLY_QUAD[7], POLY_QUAD[8] = -kw0, ky + 2.9
+      if isShadowPass then
+        vg.setFillColor(colFill); tracePolyN(POLY_QUAD, 8); vg.fill()
+      else
+        vg.setFillGradient(setLin(gr.scytheShaft, -kw1, ky, kw1, ky))
+        tracePolyN(POLY_QUAD, 8); vg.fill()
+        vg.setFillGradient(nil)
+
+        -- Contorno externo unificado da junta + vinco transversal discreto
+        vg.setStrokeColor(pal.scytheInk)
+        vg.setLineWidth(1.10)
+        vg.beginPath()
+        vg.moveTo(-kw0, ky - 2.9); vg.lineTo(-kw1, ky - 0.9); vg.lineTo(-kw1, ky + 0.9); vg.lineTo(-kw0, ky + 2.9)
+        vg.moveTo( kw0, ky - 2.9); vg.lineTo( kw1, ky - 0.9); vg.lineTo( kw1, ky + 0.9); vg.lineTo( kw0, ky + 2.9)
+        vg.stroke()
+
+        vg.setStrokeColor(pal.scytheShaftHi, 0.58)
+        vg.setLineWidth(0.65)
+        vg.beginPath()
+        vg.moveTo(-kw1 + 1.0, ky - 0.85)
+        vg.lineTo( 0.4,       ky - 0.85)
+        vg.stroke()
+
+        vg.setStrokeColor(pal.scytheInk, 0.65)
+        vg.setLineWidth(0.75)
+        vg.beginPath()
+        vg.moveTo(-kw1 + 0.5, ky + 0.75)
+        vg.lineTo( kw1 - 0.5, ky + 0.75)
+        vg.stroke()
       end
     end
-    for i = 1, 4 do
-      local p = CELTIC_DIAMOND_BARS[i].pts
+  end
+end
+
+local function drawTopFinialSpire(pal, gr, isShadowPass)
+  -- Haste superior afunilada (y = -70.0 .. -90.5) + ponta de lança (-90.5 .. -98.0)
+  POLY_QUAD[1], POLY_QUAD[2] = -2.25, -70.0
+  POLY_QUAD[3], POLY_QUAD[4] =  2.25, -70.0
+  POLY_QUAD[5], POLY_QUAD[6] =  1.20, -90.5
+  POLY_QUAD[7], POLY_QUAD[8] = -1.20, -90.5
+
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+    fillTriRaw(-1.35, -90.5, 0.0, -98.0, 1.35, -90.5, pal.ink, nil, 0)
+    for i = 1, #FINIAL_SPIKES do
+      local p = FINIAL_SPIKES[i][1]
+      fillTriRaw(p[1], p[2], p[3], p[4], p[5], p[6], pal.ink, nil, 0)
+    end
+    return
+  end
+
+  vg.setFillGradient(setLin(gr.scytheIron, -2.25, -80.0, 2.25, -80.0))
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.scytheInk)
+  vg.setLineWidth(1.15)
+  vg.stroke()
+
+  -- Espinhos em cruz gótica
+  for i = 1, #FINIAL_SPIKES do
+    local p = FINIAL_SPIKES[i][1]
+    fillTriRaw(p[1], p[2], p[3], p[4], p[5], p[6], (i % 2 == 1) and pal.scytheIronLit or pal.scytheIronMid, pal.scytheInk, 1.0)
+  end
+
+  -- Ponta de lança superior (facetada em 2 triângulos convexos)
+  fillTriRaw(-1.45, -90.2, 0.0, -98.0, 0.0, -89.8, pal.scytheIronLit, nil, 0)
+  fillTriRaw( 0.0,  -89.8, 0.0, -98.0, 1.45, -90.2, pal.scytheIronDark, nil, 0)
+  vg.setStrokeColor(pal.scytheInk)
+  vg.setLineWidth(1.15)
+  vg.beginPath()
+  vg.moveTo(-1.45, -90.2); vg.lineTo(0.0, -98.0); vg.lineTo(1.45, -90.2)
+  vg.stroke()
+
+  -- Realce fino esquerdo na agulha superior
+  vg.setStrokeColor(pal.scytheShaftHi, 0.65)
+  vg.setLineWidth(0.60)
+  vg.beginPath()
+  vg.moveTo(-0.85, -72.0); vg.lineTo(-0.55, -89.5)
+  vg.stroke()
+end
+
+local function drawHollowSpearPommel(pal, gr, isShadowPass)
+  -- Colarinho metálico escuro alargando (y = 48.0 .. 61.5)
+  POLY_QUAD[1], POLY_QUAD[2] = -2.8, 48.0
+  POLY_QUAD[3], POLY_QUAD[4] =  2.8, 48.0
+  POLY_QUAD[5], POLY_QUAD[6] =  4.2, 61.4
+  POLY_QUAD[7], POLY_QUAD[8] = -4.2, 61.4
+
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+    for i = 1, #POMMEL_THORNS do
+      local t = POMMEL_THORNS[i]
+      fillTriRaw(t[1], t[2], t[3], t[4], t[5], t[6], pal.ink, nil, 0)
+    end
+    for i = 1, #POMMEL_SPEAR_PARTS do
+      local p = POMMEL_SPEAR_PARTS[i].pts
       POLY_QUAD[1], POLY_QUAD[2] = p[1], p[2]
       POLY_QUAD[3], POLY_QUAD[4] = p[3], p[4]
       POLY_QUAD[5], POLY_QUAD[6] = p[5], p[6]
       POLY_QUAD[7], POLY_QUAD[8] = p[7], p[8]
-      tracePolyN(POLY_QUAD, 8)
-      vg.fill()
+      tracePolyN(POLY_QUAD, 8); vg.fill()
     end
     return
   end
 
-  -- Colarinho dourado
-  vg.setFillGradient(setLin(gr.goldTrim, -4.4, 63.0, 4.4, 63.0))
-  tracePolyN(POLY_QUAD, 8)
-  vg.fill()
+  -- 3 pares de espinhos góticos laterais + micro-barbas
+  for i = 1, #POMMEL_THORNS do
+    local t = POMMEL_THORNS[i]
+    fillTriRaw(t[1], t[2], t[3], t[4], t[5], t[6], (i % 2 == 1) and pal.scytheIronLit or pal.scytheIronDark, pal.scytheInk, 1.0)
+  end
+
+  -- Colarinho central
+  vg.setFillGradient(setLin(gr.scytheIron, -4.2, 54.0, 4.2, 54.0))
+  tracePolyN(POLY_QUAD, 8); vg.fill()
   vg.setFillGradient(nil)
-  vg.setStrokeColor(pal.steelInk)
-  vg.setLineWidth(1.2)
+  vg.setStrokeColor(pal.scytheInk)
+  vg.setLineWidth(1.25)
   vg.stroke()
 
-  -- Trança celta em 3 níveis: primeiro fitas traseiras (mais escuras), depois frontais
-  for i = 1, 3 do
-    local b = CELTIC_BACK_BARS[i]
-    if writeBarQuad(b.x0, b.y0, b.x1, b.y1, 0.80, POLY_QUAD) then
-      vg.setFillColor(pal.goldMid)
-      tracePolyN(POLY_QUAD, 8)
-      vg.fill()
-      vg.setStrokeColor(pal.steelInk)
-      vg.setLineWidth(1.05)
-      vg.stroke()
-    end
-  end
-  for i = 1, 3 do
-    local f = CELTIC_FRONT_BARS[i]
-    if writeBarQuad(f.x0, f.y0, f.x1, f.y1, 0.80, POLY_QUAD) then
-      vg.setFillColor(pal.goldLit)
-      tracePolyN(POLY_QUAD, 8)
-      vg.fill()
-      vg.setStrokeColor(pal.steelInk)
-      vg.setLineWidth(1.05)
-      vg.stroke()
-    end
-  end
-
-  -- Losango vazado inferior (4 barras trapezoidais convexas — fundo real aparece no centro)
-  for i = 1, 4 do
-    local bar = CELTIC_DIAMOND_BARS[i]
-    local p = bar.pts
+  -- Ponta de lança triangular genuinamente vazada (4 quads convexos)
+  for i = 1, #POMMEL_SPEAR_PARTS do
+    local part = POMMEL_SPEAR_PARTS[i]
+    local p = part.pts
     POLY_QUAD[1], POLY_QUAD[2] = p[1], p[2]
     POLY_QUAD[3], POLY_QUAD[4] = p[3], p[4]
     POLY_QUAD[5], POLY_QUAD[6] = p[5], p[6]
     POLY_QUAD[7], POLY_QUAD[8] = p[7], p[8]
-    vg.setFillColor(pal[bar.c])
-    tracePolyN(POLY_QUAD, 8)
-    vg.fill()
+    vg.setFillColor(pal[part.c])
+    tracePolyN(POLY_QUAD, 8); vg.fill()
   end
 
-  -- Contorno externo + contorno interno do vão vazado
-  vg.setStrokeColor(pal.steelInk)
-  vg.setLineWidth(1.1)
+  -- Realce metálico na haste esquerda da ponta vazada
+  vg.setStrokeColor(pal.scytheShaftHi, 0.55)
+  vg.setLineWidth(0.70)
   vg.beginPath()
-  vg.moveTo(-5.8, 81.1); vg.lineTo(0.0, 76.4); vg.lineTo(5.8, 81.1); vg.lineTo(0.0, 85.8)
-  vg.closePath()
+  vg.moveTo(-3.4, 62.0); vg.lineTo(-1.8, 78.0)
   vg.stroke()
 
-  vg.beginPath()
-  vg.moveTo(-3.3, 81.1); vg.lineTo(0.0, 78.6); vg.lineTo(3.3, 81.1); vg.lineTo(0.0, 83.6)
-  vg.closePath()
-  vg.stroke()
-end
-
-local function drawCentralBrooch(pal, isVuln, isShadowPass)
-  -- Broche losangular dourado centrado em (0, -72)
-  local cy = -72.0
-  local orx, ory = 7.4, 9.6
-  local irx, iry = 3.9, 5.4
-
-  if isShadowPass then
-    vg.setFillColor(pal.ink)
-    POLY_QUAD[1], POLY_QUAD[2] = 0, cy - ory
-    POLY_QUAD[3], POLY_QUAD[4] = orx, cy
-    POLY_QUAD[5], POLY_QUAD[6] = 0, cy + ory
-    POLY_QUAD[7], POLY_QUAD[8] = -orx, cy
-    tracePolyN(POLY_QUAD, 8)
-    vg.fill()
-    return
-  end
-
-  -- Moldura dourada em 4 facetas de bisel
-  POLY_TRI[1], POLY_TRI[2] = 0, cy - ory
-  POLY_TRI[3], POLY_TRI[4] = 0, cy
-  POLY_TRI[5], POLY_TRI[6] = -orx, cy
-  vg.setFillColor(pal.goldHi); tracePolyN(POLY_TRI, 6); vg.fill()
-
-  POLY_TRI[1], POLY_TRI[2] = 0, cy - ory
-  POLY_TRI[3], POLY_TRI[4] = orx, cy
-  POLY_TRI[5], POLY_TRI[6] = 0, cy
-  vg.setFillColor(pal.goldLit); tracePolyN(POLY_TRI, 6); vg.fill()
-
-  POLY_TRI[1], POLY_TRI[2] = -orx, cy
-  POLY_TRI[3], POLY_TRI[4] = 0, cy
-  POLY_TRI[5], POLY_TRI[6] = 0, cy + ory
-  vg.setFillColor(pal.goldMid); tracePolyN(POLY_TRI, 6); vg.fill()
-
-  POLY_TRI[1], POLY_TRI[2] = 0, cy
-  POLY_TRI[3], POLY_TRI[4] = orx, cy
-  POLY_TRI[5], POLY_TRI[6] = 0, cy + ory
-  vg.setFillColor(pal.goldShadow); tracePolyN(POLY_TRI, 6); vg.fill()
-
-  vg.setStrokeColor(pal.steelInk)
-  vg.setLineWidth(1.45)
-  vg.beginPath()
-  vg.moveTo(0, cy - ory); vg.lineTo(orx, cy); vg.lineTo(0, cy + ory); vg.lineTo(-orx, cy)
-  vg.closePath()
-  vg.stroke()
-
-  -- Gema losangular ciano central em 4 facetas
-  POLY_TRI[1], POLY_TRI[2] = 0, cy - iry
-  POLY_TRI[3], POLY_TRI[4] = 0, cy
-  POLY_TRI[5], POLY_TRI[6] = -irx, cy
-  vg.setFillColor(pal.crystalHigh); tracePolyN(POLY_TRI, 6); vg.fill()
-
-  POLY_TRI[1], POLY_TRI[2] = 0, cy - iry
-  POLY_TRI[3], POLY_TRI[4] = irx, cy
-  POLY_TRI[5], POLY_TRI[6] = 0, cy
-  vg.setFillColor(pal.crystalBright); tracePolyN(POLY_TRI, 6); vg.fill()
-
-  POLY_TRI[1], POLY_TRI[2] = -irx, cy
-  POLY_TRI[3], POLY_TRI[4] = 0, cy
-  POLY_TRI[5], POLY_TRI[6] = 0, cy + iry
-  vg.setFillColor(pal.crystalMid); tracePolyN(POLY_TRI, 6); vg.fill()
-
-  POLY_TRI[1], POLY_TRI[2] = 0, cy
-  POLY_TRI[3], POLY_TRI[4] = irx, cy
-  POLY_TRI[5], POLY_TRI[6] = 0, cy + iry
-  vg.setFillColor(pal.crystalDark); tracePolyN(POLY_TRI, 6); vg.fill()
-
-  vg.setStrokeColor(pal.steelInk)
-  vg.setLineWidth(1.2)
-  vg.beginPath()
-  vg.moveTo(0, cy - iry); vg.lineTo(irx, cy); vg.lineTo(0, cy + iry); vg.lineTo(-irx, cy)
-  vg.closePath()
-  vg.stroke()
-
-  if not isVuln then
-    vg.setStrokeColor(pal.crystalGlint, 0.72)
-    vg.setLineWidth(0.70)
-    vg.beginPath()
-    vg.moveTo(-irx * 0.52, cy - iry * 0.12)
-    vg.lineTo(-0.35, cy - iry * 0.68)
-    vg.stroke()
-  end
-end
-
-local function fillSteelQuad(x0, y0, x1, y1, x2, y2, x3, y3, pad, pal, gr, isShadowPass)
-  writeExpandedQuad(x0, y0, x1, y1, x2, y2, x3, y3, pad, POLY_BLADE)
-  if isShadowPass then
-    vg.setFillColor(pal.ink)
-    tracePolyN(POLY_BLADE, 8)
-    vg.fill()
-    return
-  end
-  vg.setFillGradient(setLin(gr.steelPlate, x0, y0, x2, y2))
-  tracePolyN(POLY_BLADE, 8)
-  vg.fill()
-  vg.setFillGradient(nil)
-end
-
-local function fillSteelTri(x0, y0, x1, y1, x2, y2, pad, pal, gr, isShadowPass)
-  writeExpandedTri(x0, y0, x1, y1, x2, y2, pad, POLY_TRI)
-  if isShadowPass then
-    vg.setFillColor(pal.ink)
-    tracePolyN(POLY_TRI, 6)
-    vg.fill()
-    return
-  end
-  vg.setFillGradient(setLin(gr.steelPlate, x0, y0, x2, y2))
-  tracePolyN(POLY_TRI, 6)
-  vg.fill()
-  vg.setFillGradient(nil)
-end
-
-local function drawMainCrescentBlade(pal, gr, isVuln, isEnraged, isP3, isShadowPass)
-  local steelPad = isShadowPass and 0.15 or 0.30
-  local notchPad = isShadowPass and 0.0 or 0.14
-  local crysPad  = isShadowPass and 0.10 or 0.28
-
-  -- 1. Raiz de acoplamento sob o broche (aço escuro)
-  fillSteelQuad(-0.2, -76.5, -3.0, -79.0, -4.5, -73.5, -0.2, -70.5, steelPad, pal, gr, isShadowPass)
-
-  -- 2. Dorso metálico escuro (8 nós + 2 micro-chanfros em V estritamente convexos)
-  for i = 1, 7 do
-    local o0, o1 = BLADE_BACK_OUTER[i], BLADE_BACK_OUTER[i + 1]
-    local m0, m1 = BLADE_BACK_MID[i], BLADE_BACK_MID[i + 1]
-    if i == 2 then
-      fillSteelQuad(o0[1], o0[2], N2A_X, N2A_Y, MMID2_X, MMID2_Y, m0[1], m0[2], notchPad, pal, gr, isShadowPass)
-      fillSteelTri(N2A_X, N2A_Y, N2TIP_X, N2TIP_Y, MMID2_X, MMID2_Y, notchPad, pal, gr, isShadowPass)
-      fillSteelTri(N2TIP_X, N2TIP_Y, N2B_X, N2B_Y, MMID2_X, MMID2_Y, notchPad, pal, gr, isShadowPass)
-      fillSteelQuad(N2B_X, N2B_Y, o1[1], o1[2], m1[1], m1[2], MMID2_X, MMID2_Y, notchPad, pal, gr, isShadowPass)
-    elseif i == 5 then
-      fillSteelQuad(o0[1], o0[2], N5A_X, N5A_Y, MMID5_X, MMID5_Y, m0[1], m0[2], notchPad, pal, gr, isShadowPass)
-      fillSteelTri(N5A_X, N5A_Y, N5TIP_X, N5TIP_Y, MMID5_X, MMID5_Y, notchPad, pal, gr, isShadowPass)
-      fillSteelTri(N5TIP_X, N5TIP_Y, N5B_X, N5B_Y, MMID5_X, MMID5_Y, notchPad, pal, gr, isShadowPass)
-      fillSteelQuad(N5B_X, N5B_Y, o1[1], o1[2], m1[1], m1[2], MMID5_X, MMID5_Y, notchPad, pal, gr, isShadowPass)
-    else
-      fillSteelQuad(o0[1], o0[2], o1[1], o1[2], m1[1], m1[2], m0[1], m0[2], steelPad, pal, gr, isShadowPass)
-    end
-  end
-
-  -- Ponta de aço da crescente
-  fillSteelTri(
-    BLADE_BACK_OUTER[8][1], BLADE_BACK_OUTER[8][2],
-    BLADE_TIP_X, BLADE_TIP_Y,
-    BLADE_BACK_MID[8][1], BLADE_BACK_MID[8][2],
-    notchPad, pal, gr, isShadowPass
-  )
-
-  -- 3. Miolo de cristal ciano lapidado (12 quads + raiz/ponta triangulares)
-  if isShadowPass then
-    vg.setFillColor(pal.ink)
-    writeExpandedTri(-0.2, -70.5, -4.5, -73.5, -6.5, -67.0, crysPad, POLY_TRI)
-    tracePolyN(POLY_TRI, 6); vg.fill()
-    for i = 1, 7 do
-      local m0, m1 = BLADE_BACK_MID[i], BLADE_BACK_MID[i + 1]
-      local e0, e1 = BLADE_EDGE_INNER[i], BLADE_EDGE_INNER[i + 1]
-      writeExpandedQuad(m0[1], m0[2], m1[1], m1[2], e1[1], e1[2], e0[1], e0[2], crysPad, POLY_FACET)
-      tracePolyN(POLY_FACET, 8); vg.fill()
-    end
-    writeExpandedTri(
-      BLADE_BACK_MID[8][1], BLADE_BACK_MID[8][2],
-      BLADE_TIP_X, BLADE_TIP_Y,
-      BLADE_EDGE_INNER[8][1], BLADE_EDGE_INNER[8][2],
-      0.0, POLY_TRI
-    )
-    tracePolyN(POLY_TRI, 6); vg.fill()
-    return
-  end
-
-  -- Triângulo de cristal na raiz sob o broche
-  vg.setFillColor(pal.crystalHigh)
-  writeExpandedTri(-0.2, -70.5, -4.5, -73.5, -6.5, -67.0, crysPad, POLY_TRI)
-  tracePolyN(POLY_TRI, 6); vg.fill()
-
-  -- Segmentos 1..5: bisel duplo prismático (10 facetas convexas)
-  for i = 1, 5 do
-    local m0, m1 = BLADE_BACK_MID[i], BLADE_BACK_MID[i + 1]
-    local c0, c1 = BLADE_CRYS_MID[i], BLADE_CRYS_MID[i + 1]
-    local e0, e1 = BLADE_EDGE_INNER[i], BLADE_EDGE_INNER[i + 1]
-
-    vg.setFillColor(pal[CRYS_OUTER_COLS[i]])
-    writeExpandedQuad(m0[1], m0[2], m1[1], m1[2], c1[1], c1[2], c0[1], c0[2], crysPad, POLY_FACET)
-    tracePolyN(POLY_FACET, 8); vg.fill()
-
-    vg.setFillColor(pal[CRYS_INNER_COLS[i]])
-    writeExpandedQuad(c0[1], c0[2], c1[1], c1[2], e1[1], e1[2], e0[1], e0[2], crysPad, POLY_FACET)
-    tracePolyN(POLY_FACET, 8); vg.fill()
-  end
-
-  -- Segmentos 6 e 7: afunilamento limpo até a ponta (2 facetas)
-  vg.setFillColor(pal.crystalBright)
-  writeExpandedQuad(
-    BLADE_BACK_MID[6][1], BLADE_BACK_MID[6][2],
-    BLADE_BACK_MID[7][1], BLADE_BACK_MID[7][2],
-    BLADE_EDGE_INNER[7][1], BLADE_EDGE_INNER[7][2],
-    BLADE_EDGE_INNER[6][1], BLADE_EDGE_INNER[6][2],
-    crysPad, POLY_FACET
-  )
-  tracePolyN(POLY_FACET, 8); vg.fill()
-
-  vg.setFillColor(pal.crystalMid)
-  writeExpandedQuad(
-    BLADE_BACK_MID[7][1], BLADE_BACK_MID[7][2],
-    BLADE_BACK_MID[8][1], BLADE_BACK_MID[8][2],
-    BLADE_EDGE_INNER[8][1], BLADE_EDGE_INNER[8][2],
-    BLADE_EDGE_INNER[7][1], BLADE_EDGE_INNER[7][2],
-    crysPad, POLY_FACET
-  )
-  tracePolyN(POLY_FACET, 8); vg.fill()
-
-  -- Ponta cristalina
-  vg.setFillColor(pal.crystalBright)
-  writeExpandedTri(
-    BLADE_BACK_MID[8][1], BLADE_BACK_MID[8][2],
-    BLADE_TIP_X, BLADE_TIP_Y,
-    BLADE_EDGE_INNER[8][1], BLADE_EDGE_INNER[8][2],
-    0.0, POLY_TRI
-  )
-  tracePolyN(POLY_TRI, 6); vg.fill()
-
-  -- Arestas internas de lapidação (nítidas na P1, suavizadas em P2/P3, ausentes em Vuln)
-  if not isVuln then
-    local facetLW = (isEnraged or isP3) and 0.45 or 0.80
-    local facetA  = (isEnraged or isP3) and 0.38 or 0.72
-    vg.setStrokeColor((isEnraged or isP3) and pal.crystalHigh or pal.crystalGlint, facetA)
-    vg.setLineWidth(facetLW)
-    vg.beginPath()
-    vg.moveTo(BLADE_CRYS_MID[1][1], BLADE_CRYS_MID[1][2])
-    for i = 2, 6 do
-      vg.lineTo(BLADE_CRYS_MID[i][1], BLADE_CRYS_MID[i][2])
-    end
-    vg.lineTo(lerp(BLADE_BACK_MID[7][1], BLADE_EDGE_INNER[7][1], 0.5), lerp(BLADE_BACK_MID[7][2], BLADE_EDGE_INNER[7][2], 0.5))
-    vg.lineTo(BLADE_EDGE_INNER[8][1] * 0.5 + BLADE_BACK_MID[8][1] * 0.5, BLADE_EDGE_INNER[8][2] * 0.5 + BLADE_BACK_MID[8][2] * 0.5)
-    vg.stroke()
-
-    -- Quebras transversais prismáticas
-    vg.setStrokeColor(pal.crystalHigh, facetA * 0.78)
-    vg.beginPath()
-    for i = 2, 6 do
-      vg.moveTo(BLADE_BACK_MID[i][1], BLADE_BACK_MID[i][2])
-      vg.lineTo(BLADE_CRYS_MID[i][1], BLADE_CRYS_MID[i][2])
-      vg.lineTo(BLADE_EDGE_INNER[i][1], BLADE_EDGE_INNER[i][2])
-    end
-    vg.stroke()
-  end
-
-  -- 4. Contornos unificados de tinta (zero stroke em costuras internas)
-  vg.setStrokeColor(pal.steelInk)
-  vg.setLineWidth(1.75)
-  vg.beginPath()
-  vg.moveTo(-0.2, -76.5)
-  vg.lineTo(BLADE_BACK_OUTER[1][1], BLADE_BACK_OUTER[1][2])
-  vg.lineTo(BLADE_BACK_OUTER[2][1], BLADE_BACK_OUTER[2][2])
-  vg.lineTo(N2A_X, N2A_Y); vg.lineTo(N2TIP_X, N2TIP_Y); vg.lineTo(N2B_X, N2B_Y)
-  vg.lineTo(BLADE_BACK_OUTER[3][1], BLADE_BACK_OUTER[3][2])
-  vg.lineTo(BLADE_BACK_OUTER[4][1], BLADE_BACK_OUTER[4][2])
-  vg.lineTo(BLADE_BACK_OUTER[5][1], BLADE_BACK_OUTER[5][2])
-  vg.lineTo(N5A_X, N5A_Y); vg.lineTo(N5TIP_X, N5TIP_Y); vg.lineTo(N5B_X, N5B_Y)
-  vg.lineTo(BLADE_BACK_OUTER[6][1], BLADE_BACK_OUTER[6][2])
-  vg.lineTo(BLADE_BACK_OUTER[7][1], BLADE_BACK_OUTER[7][2])
-  vg.lineTo(BLADE_BACK_OUTER[8][1], BLADE_BACK_OUTER[8][2])
-  vg.lineTo(BLADE_TIP_X, BLADE_TIP_Y)
-  vg.stroke()
-
-  -- Fio interno cortante
-  vg.setLineWidth(1.75)
-  vg.beginPath()
-  vg.moveTo(-0.2, -70.5)
-  vg.lineTo(BLADE_EDGE_INNER[1][1], BLADE_EDGE_INNER[1][2])
-  for i = 2, 8 do
-    vg.lineTo(BLADE_EDGE_INNER[i][1], BLADE_EDGE_INNER[i][2])
-  end
-  vg.lineTo(BLADE_TIP_X, BLADE_TIP_Y)
-  vg.stroke()
-
-  -- Divisória limpa aço / cristal
+  -- Contorno externo + contorno interno do vão triangular vazado
+  vg.setStrokeColor(pal.scytheInk)
   vg.setLineWidth(1.25)
   vg.beginPath()
-  vg.moveTo(-0.2, -73.0)
-  vg.lineTo(BLADE_BACK_MID[1][1], BLADE_BACK_MID[1][2])
-  for i = 2, 8 do
-    vg.lineTo(BLADE_BACK_MID[i][1], BLADE_BACK_MID[i][2])
-  end
-  vg.lineTo(BLADE_TIP_X, BLADE_TIP_Y)
+  vg.moveTo(-4.4, 60.6); vg.lineTo(4.4, 60.6); vg.lineTo(2.6, 78.8); vg.lineTo(0.0, 86.5); vg.lineTo(-2.6, 78.8)
+  vg.closePath()
   vg.stroke()
 
-  -- Micro-rachaduras sutis partindo dos 2 chanfros do dorso
-  vg.setLineWidth(0.85)
+  vg.setLineWidth(1.10)
   vg.beginPath()
-  vg.moveTo(N2TIP_X, N2TIP_Y); vg.lineTo(N2TIP_X - 0.3, N2TIP_Y + 2.2)
-  vg.moveTo(N5TIP_X, N5TIP_Y); vg.lineTo(N5TIP_X + 1.8, N5TIP_Y + 1.3)
+  vg.moveTo(-2.5, 63.4); vg.lineTo(2.5, 63.4); vg.lineTo(0.0, 77.2)
+  vg.closePath()
   vg.stroke()
 end
 
-local function drawRearCounterBlade(pal, gr, isVuln, isEnraged, isP3, isShadowPass)
-  local steelPad = isShadowPass and 0.15 or 0.30
-  local crysPad  = isShadowPass and 0.10 or 0.25
-
-  -- 1. Dorso metálico escuro (3 quads + ponta triangular)
-  for i = 1, 3 do
-    local o0, o1 = REAR_OUTER[i], REAR_OUTER[i + 1]
-    local m0, m1 = REAR_MID[i], REAR_MID[i + 1]
-    fillSteelQuad(o0[1], o0[2], o1[1], o1[2], m1[1], m1[2], m0[1], m0[2], steelPad, pal, gr, isShadowPass)
-  end
-  fillSteelTri(
-    REAR_OUTER[4][1], REAR_OUTER[4][2],
-    REAR_TIP_X, REAR_TIP_Y,
-    REAR_MID[4][1], REAR_MID[4][2],
-    isShadowPass and 0.0 or 0.15, pal, gr, isShadowPass
-  )
-
-  -- 2. Facetas prismáticas em cristal ciano
+local function drawGothicCrossbarsAndSpur(pal, gr, isShadowPass)
   if isShadowPass then
     vg.setFillColor(pal.ink)
-    for i = 1, 3 do
-      local m0, m1 = REAR_MID[i], REAR_MID[i + 1]
+    -- Travessa superior
+    POLY_QUAD[1], POLY_QUAD[2] = -7.8, -71.5
+    POLY_QUAD[3], POLY_QUAD[4] = 11.4, -71.3
+    POLY_QUAD[5], POLY_QUAD[6] = 11.2, -68.4
+    POLY_QUAD[7], POLY_QUAD[8] = -7.8, -68.5
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+
+    -- Travessa inferior
+    POLY_QUAD[1], POLY_QUAD[2] = -8.4, -60.4
+    POLY_QUAD[3], POLY_QUAD[4] =  5.4, -60.1
+    POLY_QUAD[5], POLY_QUAD[6] =  4.9, -57.0
+    POLY_QUAD[7], POLY_QUAD[8] = -8.4, -57.5
+    tracePolyN(POLY_QUAD, 8); vg.fill()
+
+    -- Esporão traseiro escuro reto até (21.5, -50.5)
+    fillTriRaw(4.8, -59.9, 21.5, -50.5, 3.8, -56.6, pal.ink, nil, 0)
+
+    for i = 1, #CROSSBAR_THORNS do
+      local t = CROSSBAR_THORNS[i]
+      fillTriRaw(t[1], t[2], t[3], t[4], t[5], t[6], pal.ink, nil, 0)
+    end
+    return
+  end
+
+  -- 1. Espinhos góticos das travessas
+  for i = 1, #CROSSBAR_THORNS do
+    local t = CROSSBAR_THORNS[i]
+    fillTriRaw(t[1], t[2], t[3], t[4], t[5], t[6], (i % 2 == 1) and pal.scytheIronLit or pal.scytheIronMid, pal.scytheInk, 1.0)
+  end
+
+  -- 2. Esporão traseiro direito escuro (facetado em 2 triângulos convexos)
+  fillTriRaw(4.8, -59.9, 21.5, -50.5, 4.3, -58.2, pal.scytheIronLit, nil, 0)
+  fillTriRaw(4.3, -58.2, 21.5, -50.5, 3.8, -56.6, pal.scytheIronDark, nil, 0)
+  vg.setStrokeColor(pal.scytheInk)
+  vg.setLineWidth(1.15)
+  vg.beginPath()
+  vg.moveTo(4.8, -59.9); vg.lineTo(21.5, -50.5); vg.lineTo(3.8, -56.6)
+  vg.stroke()
+
+  -- 3. Travessa superior (ponte do vão esquerdo + colarinho direito)
+  POLY_QUAD[1], POLY_QUAD[2] = -7.8, -71.5
+  POLY_QUAD[3], POLY_QUAD[4] = 11.4, -71.3
+  POLY_QUAD[5], POLY_QUAD[6] = 11.2, -68.4
+  POLY_QUAD[7], POLY_QUAD[8] = -7.8, -68.5
+  vg.setFillGradient(setLin(gr.scytheIron, 0, -71.5, 0, -68.4))
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.scytheInk)
+  vg.setLineWidth(1.20)
+  vg.stroke()
+
+  -- 4. Travessa inferior (ponte do vão esquerdo + base do esporão)
+  POLY_QUAD[1], POLY_QUAD[2] = -8.4, -60.4
+  POLY_QUAD[3], POLY_QUAD[4] =  5.4, -60.1
+  POLY_QUAD[5], POLY_QUAD[6] =  4.9, -57.0
+  POLY_QUAD[7], POLY_QUAD[8] = -8.4, -57.5
+  vg.setFillGradient(setLin(gr.scytheIron, 0, -60.4, 0, -57.0))
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.scytheInk)
+  vg.setLineWidth(1.20)
+  vg.stroke()
+
+  -- Nós de acoplamento discretos onde as travessas cruzam a haste
+  vg.setFillColor(pal.scytheIronMid)
+  POLY_QUAD[1], POLY_QUAD[2] = -3.4, -72.0
+  POLY_QUAD[3], POLY_QUAD[4] =  3.4, -72.0
+  POLY_QUAD[5], POLY_QUAD[6] =  3.4, -67.8
+  POLY_QUAD[7], POLY_QUAD[8] = -3.4, -67.8
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+  vg.setStrokeColor(pal.scytheInk); vg.setLineWidth(1.10); vg.stroke()
+
+  POLY_QUAD[1], POLY_QUAD[2] = -3.4, -60.9
+  POLY_QUAD[3], POLY_QUAD[4] =  3.4, -60.9
+  POLY_QUAD[5], POLY_QUAD[6] =  3.4, -56.6
+  POLY_QUAD[7], POLY_QUAD[8] = -3.4, -56.6
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+  vg.setStrokeColor(pal.scytheInk); vg.setLineWidth(1.10); vg.stroke()
+end
+
+local function drawRearCrimsonBlade(pal, isVuln, isShadowPass)
+  local pad = isShadowPass and 0.12 or 0.28
+
+  -- Colarinho metálico escuro na raiz da contra-lâmina
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    for i = 1, 4 do
+      local o0, o1 = REAR_OUTER[i], REAR_OUTER[i + 1]
       local e0, e1 = REAR_INNER[i], REAR_INNER[i + 1]
-      writeExpandedQuad(m0[1], m0[2], m1[1], m1[2], e1[1], e1[2], e0[1], e0[2], crysPad, POLY_FACET)
+      writeExpandedQuad(o0[1], o0[2], o1[1], o1[2], e1[1], e1[2], e0[1], e0[2], pad, POLY_FACET)
       tracePolyN(POLY_FACET, 8); vg.fill()
     end
     writeExpandedTri(
-      REAR_MID[4][1], REAR_MID[4][2],
+      REAR_OUTER[5][1], REAR_OUTER[5][2],
       REAR_TIP_X, REAR_TIP_Y,
-      REAR_INNER[4][1], REAR_INNER[4][2],
+      REAR_INNER[5][1], REAR_INNER[5][2],
       0.0, POLY_TRI
     )
     tracePolyN(POLY_TRI, 6); vg.fill()
     return
   end
 
-  for i = 1, 3 do
+  -- 2 faixas convexas: bisel superior luminoso + corpo inferior rubi escuro
+  for i = 1, 4 do
+    local o0, o1 = REAR_OUTER[i], REAR_OUTER[i + 1]
     local m0, m1 = REAR_MID[i], REAR_MID[i + 1]
     local e0, e1 = REAR_INNER[i], REAR_INNER[i + 1]
-    vg.setFillColor(pal[REAR_CRYS_COLS[i]])
-    writeExpandedQuad(m0[1], m0[2], m1[1], m1[2], e1[1], e1[2], e0[1], e0[2], crysPad, POLY_FACET)
+
+    vg.setFillColor(pal[REAR_UPPER_COLS[i]])
+    writeExpandedQuad(o0[1], o0[2], o1[1], o1[2], m1[1], m1[2], m0[1], m0[2], pad, POLY_FACET)
+    tracePolyN(POLY_FACET, 8); vg.fill()
+
+    vg.setFillColor(pal[REAR_LOWER_COLS[i]])
+    writeExpandedQuad(m0[1], m0[2], m1[1], m1[2], e1[1], e1[2], e0[1], e0[2], pad, POLY_FACET)
     tracePolyN(POLY_FACET, 8); vg.fill()
   end
 
-  vg.setFillColor(pal.crystalDark)
+  -- Ponta afilada da contra-lâmina
+  vg.setFillColor(pal.scytheBladeMid)
   writeExpandedTri(
-    REAR_MID[4][1], REAR_MID[4][2],
+    REAR_OUTER[5][1], REAR_OUTER[5][2],
     REAR_TIP_X, REAR_TIP_Y,
-    REAR_INNER[4][1], REAR_INNER[4][2],
+    REAR_MID[5][1], REAR_MID[5][2],
     0.0, POLY_TRI
   )
   tracePolyN(POLY_TRI, 6); vg.fill()
 
+  vg.setFillColor(pal.scytheBladeDeep)
+  writeExpandedTri(
+    REAR_MID[5][1], REAR_MID[5][2],
+    REAR_TIP_X, REAR_TIP_Y,
+    REAR_INNER[5][1], REAR_INNER[5][2],
+    0.0, POLY_TRI
+  )
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  -- Filete especular vítreo na crista superior (exceto Vuln)
   if not isVuln then
-    local facetLW = (isEnraged or isP3) and 0.45 or 0.72
-    local facetA  = (isEnraged or isP3) and 0.36 or 0.68
-    vg.setStrokeColor(pal.crystalHigh, facetA)
-    vg.setLineWidth(facetLW)
+    vg.setStrokeColor(pal.scytheBladeGlint, 0.72)
+    vg.setLineWidth(0.75)
     vg.beginPath()
-    vg.moveTo(REAR_MID[2][1], REAR_MID[2][2]); vg.lineTo(REAR_INNER[2][1], REAR_INNER[2][2])
-    vg.moveTo(REAR_MID[3][1], REAR_MID[3][2]); vg.lineTo(REAR_INNER[3][1], REAR_INNER[3][2])
+    vg.moveTo(REAR_MID[1][1] + 0.8, REAR_MID[1][2] - 0.5)
+    vg.lineTo(REAR_MID[2][1], REAR_MID[2][2] - 0.3)
+    vg.lineTo(REAR_MID[3][1], REAR_MID[3][2] - 0.2)
+    vg.lineTo(REAR_MID[4][1], REAR_MID[4][2])
     vg.stroke()
   end
 
-  -- 3. Contornos unificados em pal.steelInk
-  vg.setStrokeColor(pal.steelInk)
-  vg.setLineWidth(1.70)
+  -- Colarinho escuro na transição com a travessa
+  POLY_QUAD[1], POLY_QUAD[2] =  8.2, -72.0
+  POLY_QUAD[3], POLY_QUAD[4] = 10.6, -71.8
+  POLY_QUAD[5], POLY_QUAD[6] = 11.4, -65.9
+  POLY_QUAD[7], POLY_QUAD[8] =  9.0, -66.2
+  vg.setFillColor(pal.scytheIronMid)
+  tracePolyN(POLY_QUAD, 8); vg.fill()
+  vg.setStrokeColor(pal.scytheInk); vg.setLineWidth(1.15); vg.stroke()
+
+  -- Contorno externo unificado
+  vg.setStrokeColor(pal.scytheInk)
+  vg.setLineWidth(1.45)
   vg.beginPath()
   vg.moveTo(REAR_OUTER[1][1], REAR_OUTER[1][2])
-  for i = 2, 4 do
-    vg.lineTo(REAR_OUTER[i][1], REAR_OUTER[i][2])
-  end
+  for i = 2, 5 do vg.lineTo(REAR_OUTER[i][1], REAR_OUTER[i][2]) end
   vg.lineTo(REAR_TIP_X, REAR_TIP_Y)
+  for i = 5, 1, -1 do vg.lineTo(REAR_INNER[i][1], REAR_INNER[i][2]) end
   vg.stroke()
+end
 
-  vg.beginPath()
-  vg.moveTo(REAR_INNER[1][1], REAR_INNER[1][2])
-  for i = 2, 4 do
-    vg.lineTo(REAR_INNER[i][1], REAR_INNER[i][2])
-  end
-  vg.lineTo(REAR_TIP_X, REAR_TIP_Y)
-  vg.stroke()
+local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
+  local pad = isShadowPass and 0.14 or 0.32
 
-  vg.setLineWidth(1.15)
-  vg.beginPath()
-  vg.moveTo(REAR_MID[1][1], REAR_MID[1][2])
-  for i = 2, 4 do
-    vg.lineTo(REAR_MID[i][1], REAR_MID[i][2])
+  -- 1. Talão aflorado superior, faixa reta do talão e barba inferior pontiaguda
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    writeExpandedQuad(
+      HEEL_TOP_EAR[1], HEEL_TOP_EAR[2], HEEL_TOP_EAR[3], HEEL_TOP_EAR[4],
+      HEEL_TOP_EAR[5], HEEL_TOP_EAR[6], HEEL_TOP_EAR[7], HEEL_TOP_EAR[8],
+      pad, POLY_BLADE
+    )
+    tracePolyN(POLY_BLADE, 8); vg.fill()
+    writeExpandedQuad(
+      HEEL_FRONT_STRIP[1], HEEL_FRONT_STRIP[2], HEEL_FRONT_STRIP[3], HEEL_FRONT_STRIP[4],
+      HEEL_FRONT_STRIP[5], HEEL_FRONT_STRIP[6], HEEL_FRONT_STRIP[7], HEEL_FRONT_STRIP[8],
+      pad, POLY_BLADE
+    )
+    tracePolyN(POLY_BLADE, 8); vg.fill()
+    writeExpandedQuad(
+      HEEL_LOWER_STRIP[1], HEEL_LOWER_STRIP[2], HEEL_LOWER_STRIP[3], HEEL_LOWER_STRIP[4],
+      HEEL_LOWER_STRIP[5], HEEL_LOWER_STRIP[6], HEEL_LOWER_STRIP[7], HEEL_LOWER_STRIP[8],
+      pad, POLY_BLADE
+    )
+    tracePolyN(POLY_BLADE, 8); vg.fill()
+    writeExpandedTri(
+      HEEL_BOT_BEARD[1], HEEL_BOT_BEARD[2], HEEL_BOT_BEARD[3], HEEL_BOT_BEARD[4],
+      HEEL_BOT_BEARD[5], HEEL_BOT_BEARD[6],
+      0.0, POLY_TRI
+    )
+    tracePolyN(POLY_TRI, 6); vg.fill()
+
+    for i = 1, 8 do
+      local o0, o1 = MAIN_OUTER[i], MAIN_OUTER[i + 1]
+      local e0, e1 = MAIN_INNER[i], MAIN_INNER[i + 1]
+      writeExpandedQuad(o0[1], o0[2], o1[1], o1[2], e1[1], e1[2], e0[1], e0[2], pad, POLY_BLADE)
+      tracePolyN(POLY_BLADE, 8); vg.fill()
+    end
+    writeExpandedTri(
+      MAIN_OUTER[9][1], MAIN_OUTER[9][2],
+      BLADE_TIP_X, BLADE_TIP_Y,
+      MAIN_INNER[9][1], MAIN_INNER[9][2],
+      0.0, POLY_TRI
+    )
+    tracePolyN(POLY_TRI, 6); vg.fill()
+    return
   end
-  vg.lineTo(REAR_TIP_X, REAR_TIP_Y)
+
+  -- 2. Corpo da lâmina em 3 faixas convexas anime/carmesim (bisel dorsal + corpo rubi + fio escuro)
+  for i = 1, 8 do
+    local o0, o1 = MAIN_OUTER[i], MAIN_OUTER[i + 1]
+    local b0, b1 = MAIN_BEVEL[i], MAIN_BEVEL[i + 1]
+    local c0, c1 = MAIN_CORE[i],  MAIN_CORE[i + 1]
+    local e0, e1 = MAIN_INNER[i], MAIN_INNER[i + 1]
+
+    vg.setFillColor(pal[MAIN_OUTER_COLS[i]])
+    writeExpandedQuad(o0[1], o0[2], o1[1], o1[2], b1[1], b1[2], b0[1], b0[2], pad, POLY_BLADE)
+    tracePolyN(POLY_BLADE, 8); vg.fill()
+
+    vg.setFillColor(pal[MAIN_MID_COLS[i]])
+    writeExpandedQuad(b0[1], b0[2], b1[1], b1[2], c1[1], c1[2], c0[1], c0[2], pad, POLY_FACET)
+    tracePolyN(POLY_FACET, 8); vg.fill()
+
+    vg.setFillColor(pal[MAIN_INNER_COLS[i]])
+    writeExpandedQuad(c0[1], c0[2], c1[1], c1[2], e1[1], e1[2], e0[1], e0[2], pad, POLY_FACET)
+    tracePolyN(POLY_FACET, 8); vg.fill()
+  end
+
+  -- Ponta em agulha dividida em 2 triângulos convexos (superior carmesim, inferior sangue escuro)
+  vg.setFillColor(pal.scytheBladeMid)
+  writeExpandedTri(
+    MAIN_OUTER[9][1], MAIN_OUTER[9][2],
+    BLADE_TIP_X, BLADE_TIP_Y,
+    MAIN_CORE[9][1], MAIN_CORE[9][2],
+    0.0, POLY_TRI
+  )
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  vg.setFillColor(pal.scytheBladeDeep)
+  writeExpandedTri(
+    MAIN_CORE[9][1], MAIN_CORE[9][2],
+    BLADE_TIP_X, BLADE_TIP_Y,
+    MAIN_INNER[9][1], MAIN_INNER[9][2],
+    0.0, POLY_TRI
+  )
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  -- 3. Talão vertical chanfrado + canto superior direito aflorado + barba inferior
+  vg.setFillColor(pal.scytheBladeHi)
+  writeExpandedQuad(
+    HEEL_TOP_EAR[1], HEEL_TOP_EAR[2], HEEL_TOP_EAR[3], HEEL_TOP_EAR[4],
+    HEEL_TOP_EAR[5], HEEL_TOP_EAR[6], HEEL_TOP_EAR[7], HEEL_TOP_EAR[8],
+    pad, POLY_BLADE
+  )
+  tracePolyN(POLY_BLADE, 8); vg.fill()
+
+  vg.setFillColor(pal.scytheBladeHi)
+  writeExpandedQuad(
+    HEEL_FRONT_STRIP[1], HEEL_FRONT_STRIP[2], HEEL_FRONT_STRIP[3], HEEL_FRONT_STRIP[4],
+    HEEL_FRONT_STRIP[5], HEEL_FRONT_STRIP[6], HEEL_FRONT_STRIP[7], HEEL_FRONT_STRIP[8],
+    pad, POLY_BLADE
+  )
+  tracePolyN(POLY_BLADE, 8); vg.fill()
+
+  vg.setFillColor(pal.scytheBladeLit)
+  writeExpandedQuad(
+    HEEL_LOWER_STRIP[1], HEEL_LOWER_STRIP[2], HEEL_LOWER_STRIP[3], HEEL_LOWER_STRIP[4],
+    HEEL_LOWER_STRIP[5], HEEL_LOWER_STRIP[6], HEEL_LOWER_STRIP[7], HEEL_LOWER_STRIP[8],
+    pad, POLY_BLADE
+  )
+  tracePolyN(POLY_BLADE, 8); vg.fill()
+
+  vg.setFillColor(pal.scytheBladeDark)
+  writeExpandedTri(
+    HEEL_BOT_BEARD[1], HEEL_BOT_BEARD[2], HEEL_BOT_BEARD[3], HEEL_BOT_BEARD[4],
+    HEEL_BOT_BEARD[5], HEEL_BOT_BEARD[6],
+    0.0, POLY_TRI
+  )
+  tracePolyN(POLY_TRI, 6); vg.fill()
+
+  -- 4. Brilho especular anime/vítreo ao longo do bisel dorsal e da borda reta do talão
+  if not isVuln then
+    vg.setStrokeColor(pal.scytheBladeGlint, 0.86)
+    vg.setLineWidth(1.05)
+    vg.beginPath()
+    vg.moveTo(MAIN_BEVEL[1][1] + 0.4, MAIN_BEVEL[1][2] - 0.4)
+    for i = 2, 5 do
+      vg.lineTo(MAIN_BEVEL[i][1], MAIN_BEVEL[i][2])
+    end
+    vg.lineTo(MAIN_BEVEL[6][1], MAIN_BEVEL[6][2])
+    vg.stroke()
+
+    -- Filete especular fino acompanhando o chanfro vertical do talão
+    vg.setStrokeColor(pal.scytheBladeGlint, 0.78)
+    vg.setLineWidth(0.90)
+    vg.beginPath()
+    vg.moveTo(-6.3, -76.5)
+    vg.lineTo(-7.6, -72.8)
+    vg.lineTo(-9.0, -63.4)
+    vg.lineTo(-8.8, -56.4)
+    vg.stroke()
+
+    -- Linha sutil marcando a dobra entre bisel e corpo rubi
+    vg.setStrokeColor(pal.scytheBladeDeep, 0.42)
+    vg.setLineWidth(0.75)
+    vg.beginPath()
+    vg.moveTo(MAIN_CORE[1][1], MAIN_CORE[1][2])
+    for i = 2, 8 do
+      vg.lineTo(MAIN_CORE[i][1], MAIN_CORE[i][2])
+    end
+    vg.lineTo(BLADE_TIP_X + 2.5, BLADE_TIP_Y - 1.5)
+    vg.stroke()
+  end
+
+  -- 5. Contorno unificado em pal.scytheInk (zero stroke em emendas internas)
+  vg.setStrokeColor(pal.scytheInk)
+  vg.setLineWidth(1.75)
+  vg.beginPath()
+  vg.moveTo(HEEL_TOP_EAR[1], HEEL_TOP_EAR[2])
+  vg.lineTo(MAIN_OUTER[1][1], MAIN_OUTER[1][2])
+  for i = 2, 9 do
+    vg.lineTo(MAIN_OUTER[i][1], MAIN_OUTER[i][2])
+  end
+  vg.lineTo(BLADE_TIP_X, BLADE_TIP_Y)
+  for i = 9, 1, -1 do
+    vg.lineTo(MAIN_INNER[i][1], MAIN_INNER[i][2])
+  end
+  vg.lineTo(HEEL_BOT_BEARD[3], HEEL_BOT_BEARD[4])
+  vg.lineTo(HEEL_LOWER_STRIP[7], HEEL_LOWER_STRIP[8])
+  vg.lineTo(HEEL_FRONT_STRIP[7], HEEL_FRONT_STRIP[8])
+  vg.lineTo(HEEL_FRONT_STRIP[1], HEEL_FRONT_STRIP[2])
+  vg.closePath()
   vg.stroke()
 end
 
@@ -779,86 +920,15 @@ local function drawScytheModel(isEmbedded, isVuln, isEnraged, isP3, isShadowPass
     vg.scale(-1, 1)
   end
 
-  -- 1. Haste principal (y = -70 .. +64, ou +48 quando cravada na pedra)
-  POLY_QUAD[1], POLY_QUAD[2] = -SHAFT_HW, SHAFT_TOP_Y
-  POLY_QUAD[3], POLY_QUAD[4] =  SHAFT_HW, SHAFT_TOP_Y
-  POLY_QUAD[5], POLY_QUAD[6] =  SHAFT_HW, shaftBotY
-  POLY_QUAD[7], POLY_QUAD[8] = -SHAFT_HW, shaftBotY
-
-  if isShadowPass then
-    vg.setFillColor(pal.ink)
-    tracePolyN(POLY_QUAD, 8)
-    vg.fill()
-  else
-    vg.setFillGradient(setLin(gr.steelPlate, -SHAFT_HW, 0, SHAFT_HW, 0))
-    tracePolyN(POLY_QUAD, 8)
-    vg.fill()
-    vg.setFillGradient(nil)
-    vg.setStrokeColor(pal.steelInk)
-    vg.setLineWidth(1.45)
-    vg.stroke()
-
-    -- Realce sutil longitudinal na face esquerda da haste
-    vg.setStrokeColor(pal.steelEdge, 0.34)
-    vg.setLineWidth(0.75)
-    vg.beginPath()
-    vg.moveTo(-SHAFT_HW + 1.05, SHAFT_TOP_Y + 2.0)
-    vg.lineTo(-SHAFT_HW + 1.05, shaftBotY - 2.0)
-    vg.stroke()
-
-    -- 6 amarrações em X (3 acima, 3 abaixo da empunhadura)
-    for i = 1, #WRAP_Y do
-      local wy = WRAP_Y[i]
-      if not isEmbedded or (wy + 4.2 <= shaftBotY) then
-        if writeBarQuad(-3.5, wy - 4.0, 3.5, wy + 4.0, 0.85, POLY_QUAD) then
-          vg.setFillColor(pal.steelLit)
-          tracePolyN(POLY_QUAD, 8)
-          vg.fill()
-          vg.setStrokeColor(pal.steelInk)
-          vg.setLineWidth(0.95)
-          vg.stroke()
-        end
-        if writeBarQuad(-3.5, wy + 4.0, 3.5, wy - 4.0, 0.85, POLY_QUAD) then
-          vg.setFillColor(pal.steelLit)
-          tracePolyN(POLY_QUAD, 8)
-          vg.fill()
-          vg.setStrokeColor(pal.steelInk)
-          vg.setLineWidth(0.95)
-          vg.stroke()
-        end
-      end
-    end
-
-    -- 2 pares de anéis dourados
-    for i = 1, #GOLD_RINGS do
-      local ry = GOLD_RINGS[i]
-      if not isEmbedded or ry < 40.0 then
-        POLY_QUAD[1], POLY_QUAD[2] = -4.0, ry - 1.4
-        POLY_QUAD[3], POLY_QUAD[4] =  4.0, ry - 1.4
-        POLY_QUAD[5], POLY_QUAD[6] =  4.0, ry + 1.4
-        POLY_QUAD[7], POLY_QUAD[8] = -4.0, ry + 1.4
-        vg.setFillGradient(setLin(gr.goldTrim, -4.0, ry, 4.0, ry))
-        tracePolyN(POLY_QUAD, 8)
-        vg.fill()
-        vg.setFillGradient(nil)
-        vg.setStrokeColor(pal.steelInk)
-        vg.setLineWidth(1.1)
-        vg.stroke()
-      end
-    end
-  end
-
-  -- 2. Pomo em nó celta dourado vazado (oculto quando cravada no solo)
+  -- Ordem: haste segmentada → ponteira superior → pomo vazado → travessas/esporão → contra-lâmina → lâmina principal
+  drawSegmentedShaft(shaftBotY, pal, gr, isShadowPass)
+  drawTopFinialSpire(pal, gr, isShadowPass)
   if not isEmbedded then
-    drawCelticPommel(pal, gr, isShadowPass)
+    drawHollowSpearPommel(pal, gr, isShadowPass)
   end
-
-  -- 3. Contra-lâmina traseira direita + grande lâmina crescente esquerda
-  drawRearCounterBlade(pal, gr, isVuln, isEnraged, isP3, isShadowPass)
-  drawMainCrescentBlade(pal, gr, isVuln, isEnraged, isP3, isShadowPass)
-
-  -- 4. Broche losangular dourado com gema ciano central em (0, -72)
-  drawCentralBrooch(pal, isVuln, isShadowPass)
+  drawGothicCrossbarsAndSpur(pal, gr, isShadowPass)
+  drawRearCrimsonBlade(pal, isVuln, isShadowPass)
+  drawMainCrimsonBlade(pal, isVuln, isShadowPass)
 
   vg.pop()
 end
@@ -926,7 +996,7 @@ function M.drawBoomerangScythe(e, frameCount)
   vg.fillCircle(0, 0, r * 1.15, 20)
   vg.setFillGradient(nil)
 
-  -- 2. Ecos fantasma escuros/turquesa discretos
+  -- 2. Ecos fantasma escuros discretos
   for ghost = 2, 1, -1 do
     vg.push()
     vg.rotate((S.angle or 0) - ghost * 0.28)
@@ -937,7 +1007,7 @@ function M.drawBoomerangScythe(e, frameCount)
     vg.pop()
   end
 
-  -- 3. Anel fino de fumaça/turquesa sombrio (6 arcos rotativos, zero setLineDash)
+  -- 3. Anel fino de fumaça/carmesim sombrio (6 arcos rotativos, zero setLineDash)
   local ringRot = fc * 0.11
   vg.setLineCap("round")
   vg.setStrokeColor(pal.mistCore, 0.52)
@@ -948,7 +1018,7 @@ function M.drawBoomerangScythe(e, frameCount)
     vg.arc(0, 0, r, a0, a0 + 0.60, false, 6)
     vg.stroke()
   end
-  vg.setStrokeColor(pal.crystalBright, 0.50)
+  vg.setStrokeColor(pal.scytheBladeLit, 0.56)
   vg.setLineWidth(1.25)
   for sIdx = 0, 5 do
     local a0 = ringRot + sIdx * (TAU / 6)
@@ -965,7 +1035,7 @@ function M.drawBoomerangScythe(e, frameCount)
     vg.setFillGradient(nil)
 
     local tRot = fc * 0.42
-    vg.setStrokeColor(pal.crystalHigh, 0.48)
+    vg.setStrokeColor(pal.scytheBladeHi, 0.55)
     vg.setLineWidth(1.15)
     vg.beginPath()
     for t = 0, 11 do
@@ -982,7 +1052,7 @@ function M.drawBoomerangScythe(e, frameCount)
     local toBossAng = atan2((e.y or 0) - (S.y or 0), (e.x or 0) - (S.x or 0))
     local ca, sa = cos(toBossAng), sin(toBossAng)
     local phase = (fc * 0.08) % 1
-    vg.setStrokeColor(pal.crystalBright, 0.48)
+    vg.setStrokeColor(pal.scytheBladeLit, 0.56)
     vg.setLineWidth(2.0)
     vg.beginPath()
     for sIdx = 0, 2 do
@@ -994,7 +1064,7 @@ function M.drawBoomerangScythe(e, frameCount)
     vg.stroke()
   end
 
-  -- 6. Foice colossal girando em escala 0.62 (single-scythe)
+  -- 6. Foice carmesim colossal girando em escala 0.62 (single-scythe)
   vg.push()
   vg.rotate(S.angle or 0)
   vg.translate(-pivX, -pivY)
@@ -1084,7 +1154,7 @@ function M.drawUnarmedSoulFlames(e, bob, frameCount)
 end
 
 -- ============================================================================
--- 6. Auto-teste Headless Zero-GC (Fase 2 — Foice Colossal & Mão Frontal)
+-- 6. Auto-teste Headless Zero-GC (Fase 2 — Foice Carmesim & Mão Frontal)
 -- ============================================================================
 function M.runPhase3UnitTest()
   local lg = love.graphics
@@ -1100,6 +1170,7 @@ function M.runPhase3UnitTest()
   local ok, err = pcall(function()
     -- 1. Verificação da API de pegada (BASE_REST_ROT, single vs dual P3 simétrica)
     assert(M.BASE_REST_ROT == -0.30, "Expected BASE_REST_ROT == -0.30")
+    assert(M.BLADE_TIP_X == -100.5 and M.BLADE_TIP_Y == -7.5, "Expected updated blade tip constants")
     assert(type(M.drawGripHandOverlay) == "function", "drawGripHandOverlay missing")
 
     local sgx, sgy, srot = M.getGripPosition({ scytheAngle = 0 }, 2, false, 0, false, 0)

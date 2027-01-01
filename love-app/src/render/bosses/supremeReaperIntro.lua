@@ -244,8 +244,8 @@ local INTRO_LANTERN_SLOTS = {
 local INTRO_LANTERN_HOST = { lanterns = INTRO_LANTERN_SLOTS }
 
 local SLASH_PTS = { 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0 }
-local BLADE_TIP_LX = -90.0
-local BLADE_TIP_LY = -0.5
+local BLADE_TIP_LX = scythe.BLADE_TIP_X or -100.5
+local BLADE_TIP_LY = scythe.BLADE_TIP_Y or -7.5
 
 local function evalAct4ScythePose(tp)
   local u = seg(tp, 0.73, 0.86)
@@ -677,10 +677,10 @@ local function drawScytheFlourishArc(sc, p, fc, pal)
     vg.stroke()
   end
 
-  -- 2. Corpo crescente ciano sepulcral afilado
+  -- 2. Corpo crescente carmesim afilado
   for q = 0, 6 do
     local t = 1.0 - (q / 7)
-    vg.setStrokeColor(pal.crystalBright, 0.88 * a * t)
+    vg.setStrokeColor(pal.scytheBladeLit, 0.90 * a * t)
     vg.setLineWidth(max(0.5, 2.8 * t))
     vg.beginPath()
     vg.moveTo(SLASH_PTS[q * 2 + 1], SLASH_PTS[q * 2 + 2])
@@ -691,7 +691,7 @@ local function drawScytheFlourishArc(sc, p, fc, pal)
   -- 3. Fio especular brilhante afilado na crista do golpe
   for q = 0, 3 do
     local t = 1.0 - (q / 4)
-    vg.setStrokeColor(pal.crystalGlint, 0.96 * a * t)
+    vg.setStrokeColor(pal.scytheBladeGlint, 0.96 * a * t)
     vg.setLineWidth(max(0.4, 1.25 * t))
     vg.beginPath()
     vg.moveTo(SLASH_PTS[q * 2 + 1], SLASH_PTS[q * 2 + 2])
@@ -711,7 +711,7 @@ local function drawScytheFlourishArc(sc, p, fc, pal)
     local sx = SLASH_PTS[1] + tx * (2.0 + travel * 7.0) + nx * side
     local sy = SLASH_PTS[2] + ty * (2.0 + travel * 7.0) + ny * side
     local dr = ((k == 0) and 2.3 or ((k == 1) and 1.8 or 1.5)) * a
-    drawDiamond(sx, sy, dr * 0.85, dr * 1.35, (k == 1) and pal.goldLit or pal.crystalGlint, 0.92 * a, nil, 0)
+    drawDiamond(sx, sy, dr * 0.85, dr * 1.35, (k == 1) and pal.scytheBladeHi or pal.scytheBladeGlint, 0.92 * a, nil, 0)
   end
 
   vg.pop()
@@ -1360,11 +1360,11 @@ function M.draw(e, frameCount)
     scythe.drawFreeScythe(sc.x, sc.y, sc.rot, sc.scale, sc.isEmbedded, false, false, false, false, false)
     if sc.handRGrip then
       local gxR, gyR = scythe.getShaftPoint(sc.x, sc.y, sc.rot, sc.scale, sc.handRGripY)
-      scythe.drawGripHandAt(gxR, gyR, sc.rot, 3.6, false, pal, false)
+      scythe.drawGripHandAt(gxR, gyR, sc.rot, 3.15, false, pal, false)
     end
     if sc.handLGrip then
       local gxL, gyL = scythe.getShaftPoint(sc.x, sc.y, sc.rot, sc.scale, sc.handLGripY)
-      scythe.drawGripHandAt(gxL, gyL, sc.rot, 3.6, true, pal, false)
+      scythe.drawGripHandAt(gxL, gyL, sc.rot, 3.15, true, pal, false)
     end
     if pushedS then vg.pop() end
   end
