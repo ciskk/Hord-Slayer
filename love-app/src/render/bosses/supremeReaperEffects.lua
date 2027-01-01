@@ -802,7 +802,7 @@ function M.drawBlinkAimIndicator(e, frameCount)
   vg.fillRect(5, -28, 3, 3)
 
   vg.push()
-  vg.translate(22, -18); vg.rotate(0.35)
+  vg.translate(14, 4); vg.rotate(-1.25)
   vg.setStrokeColor("#00cec9"); vg.setLineWidth(2.5)
   vg.beginPath(); vg.moveTo(0, -45); vg.lineTo(0, 35); vg.stroke()
   vg.setFillColor("rgba(0, 206, 201, 0.45)")
@@ -898,7 +898,8 @@ function M.drawSoulTetherBeam(e, bob, world, frameCount)
 
   local fc = frameCount or 0
   local targetX, targetY = ptx - e.x, pty - e.y
-  local originY = -12 + (bob or 0)
+  local originX = e._tetherOriginX or 0
+  local originY = e._tetherOriginY or (-12 + (bob or 0))
   local tension = e.tetherTension or 0
   local isHigh = tension > 0.45
   local maxR = e.tetherMaxDist or 310
@@ -924,13 +925,13 @@ function M.drawSoulTetherBeam(e, bob, world, frameCount)
   vg.setLineWidth(3.5 + tension * 2.2)
   vg.setLineDash(D_10_6)
   vg.setLineDashOffset(-fc * (0.7 + tension * 1.4))
-  vg.beginPath(); vg.moveTo(0, originY); vg.lineTo(targetX + jx, targetY + jy); vg.stroke()
+  vg.beginPath(); vg.moveTo(originX, originY); vg.lineTo(targetX + jx, targetY + jy); vg.stroke()
 
   vg.setStrokeColor("#ffffff")
   vg.setLineWidth(1.6 + tension * 0.8)
   vg.setLineDash(D_6_10)
   vg.setLineDashOffset(fc * 0.85)
-  vg.beginPath(); vg.moveTo(0, originY); vg.lineTo(targetX + jx, targetY + jy); vg.stroke()
+  vg.beginPath(); vg.moveTo(originX, originY); vg.lineTo(targetX + jx, targetY + jy); vg.stroke()
   vg.setLineDash(nil)
   vg.setLineDashOffset(0)
 

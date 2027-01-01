@@ -336,6 +336,19 @@ function M.getShaftPoint(sx, sy, rot, scale, localY)
   return (sx or 0) - d * sin(r), (sy or 0) + d * cos(r)
 end
 
+function M.getBladeTip(sx, sy, rot, scale, outwardFlip)
+  local sc = scale or 1.0
+  local lx = (outwardFlip and -M.BLADE_TIP_X or M.BLADE_TIP_X) * sc
+  local ly = M.BLADE_TIP_Y * sc
+  local r = rot or 0.0
+  local cr, sr = cos(r), sin(r)
+  return (sx or 0) + lx * cr - ly * sr, (sy or 0) + lx * sr + ly * cr
+end
+
+function M.getPommelTip(sx, sy, rot, scale)
+  return M.getShaftPoint(sx, sy, rot, scale, 86.5)
+end
+
 function M.drawGripHandAt(gx, gy, gripRot, shaftHalfW, isOffhand, pal, isShadowPass)
   local usePal = pal or mats.PALS.p1
   vg.push()
@@ -1195,6 +1208,14 @@ function M.runPhase3UnitTest()
     assert(M.BASE_REST_ROT == -0.30, "Expected BASE_REST_ROT == -0.30")
     assert(M.BLADE_TIP_X == -117.2 and M.BLADE_TIP_Y == -7.8, "Expected updated blade tip constants")
     assert(type(M.drawGripHandOverlay) == "function", "drawGripHandOverlay missing")
+    assert(type(M.getBladeTip) == "function" and type(M.getPommelTip) == "function", "blade/pommel tip helpers missing")
+
+    local tx0, ty0 = M.getBladeTip(10, 20, 0, 1.0, false)
+    assert(abs(tx0 - (10 + M.BLADE_TIP_X)) < 1e-5 and abs(ty0 - (20 + M.BLADE_TIP_Y)) < 1e-5, "getBladeTip normal mismatch")
+    local tx1, ty1 = M.getBladeTip(10, 20, 0, 1.0, true)
+    assert(abs(tx1 - (10 - M.BLADE_TIP_X)) < 1e-5 and abs(ty1 - (20 + M.BLADE_TIP_Y)) < 1e-5, "getBladeTip flipped mismatch")
+    local px0, py0 = M.getPommelTip(10, 20, 0, 1.0)
+    assert(abs(px0 - 10) < 1e-5 and abs(py0 - 106.5) < 1e-5, "getPommelTip mismatch")
 
     local sgx, sgy, srot = M.getGripPosition({ scytheAngle = 0 }, 2, false, 0, false, 0)
     assert(sgx == mats.SCYTHE_PIVOT_X and sgy == mats.SCYTHE_PIVOT_Y + 2 and abs(srot - M.BASE_REST_ROT) < 1e-6, "single rest grip mismatch")

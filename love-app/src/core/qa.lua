@@ -124,6 +124,12 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss3_walk_p1_passing",
   "v1_boss3_walk_p2_stride",
   "v1_boss3_walk_p3_dual",
+  "v1_boss3_attack_cleave1",
+  "v1_boss3_attack_cleave2_p3",
+  "v1_boss3_attack_vortex",
+  "v1_boss3_attack_death_toll",
+  "v1_boss3_attack_triad",
+  "v1_boss3_attack_boomerang",
   "v1_boss3_death_act1",
   "v1_boss3_death_act2",
   "v1_boss3_death_act3",
@@ -603,6 +609,137 @@ local function applyBoss3IntroQaState(b, cfg, p)
   b.introBeatFall = true; b.introBeatSlam = true; b.introBeatBell1 = true
   b.introBeatSpine = true; b.introBeatNeck = true; b.introBeatGrab = true
   b.introBeatBell2 = true; b.introBeatPull = true; b.introBeatBell3 = true
+end
+
+local BOSS3_ATTACK_SCENES = {
+  v1_boss3_attack_cleave1 = true,
+  v1_boss3_attack_cleave2_p3 = true,
+  v1_boss3_attack_vortex = true,
+  v1_boss3_attack_death_toll = true,
+  v1_boss3_attack_triad = true,
+  v1_boss3_attack_boomerang = true,
+}
+
+local function applyBoss3AttackQaState(scene, world, b, p, bossHazards)
+  local isPortrait = love.graphics.getHeight() > love.graphics.getWidth()
+  b.isTargetable = true
+  b.isVulnerable = false
+  b.titleTimer = 0
+  b.enrageBarkSent = true
+  b.phase3BarkSent = true
+  b.collapseProgress = 0
+  b.floatBob = 0
+  b.walkPhase = 0
+  b.moveSpeedNorm = 0
+  b.walkFwdNorm = 0
+  b.walkVertNorm = 0
+  b.tilt = 0
+  b.tiltTarget = 0
+  b.scytheAngle = 0
+  b.scytheTargetAngle = 0
+  b.prevScytheAngle = 0
+  b.crankAngle = 0
+  b.jawDrop = 0
+  b.jawTarget = 0
+  b.clothWavePhase = 0.42
+  b.orbitalHitCd = 99
+  b.ghostTrail = {}
+  b.afterImages = {}
+  b.triadClones = {}
+  b.lanterns = {}
+  b.deathToll = nil
+  b.boomerangScythe = nil
+  b.isUnarmed = false
+  world.bossTelegraphs = {}
+  world.enemyBullets = {}
+
+  b.x = isPortrait and (p.x + 18) or (p.x + 210)
+  b.y = isPortrait and (p.y - 120) or (p.y - 8)
+  b.facing = -1
+
+  local a = b.attackAnim
+  if not a then
+    a = {}
+    b.attackAnim = a
+  end
+  a.active = true
+  a.aimLocal = 0
+  a.pulseTimer = 0
+  a.pulseDur = 16
+  a.blend = 1.0
+  a.spinAngle = 0
+  a.spinSpeed = 0
+
+  if scene == "v1_boss3_attack_cleave1" then
+    b.isEnraged = false; b.hasEnraged = false; b.isPhase3 = false; b.hasDualScythes = false
+    b.actionState = "DOUBLE_CLEAVE_ACTIVE"; b.cleaveStep = 15; b.actionTimer = 5
+    b.hp = math.floor(b.maxHp * 0.82)
+    a.skill = "DOUBLE_CLEAVE"; a.phase = "STRIKE"; a.t = 0.62; a.elapsed = 6.2; a.duration = 10; a.step = 1
+    if bossHazards and bossHazards.addTelegraph then
+      bossHazards.addTelegraph(world, {
+        type = "SCYTHE_CLEAVE", x = b.x, y = b.y, angle = math.pi, radius = 180, arcHalf = math.pi * 0.52,
+        timer = 6, maxTimer = 42, damage = 0, color = "#00cec9", boss = b, followBoss = true
+      })
+    end
+  elseif scene == "v1_boss3_attack_cleave2_p3" then
+    b.isEnraged = true; b.hasEnraged = true; b.isPhase3 = true; b.hasDualScythes = true
+    b.actionState = "DOUBLE_CLEAVE_ACTIVE"; b.cleaveStep = 25; b.actionTimer = 5
+    b.hp = math.floor(b.maxHp * 0.16)
+    a.skill = "DOUBLE_CLEAVE"; a.phase = "STRIKE"; a.t = 0.52; a.elapsed = 6.2; a.duration = 12; a.step = 2
+    if bossHazards and bossHazards.addTelegraph then
+      bossHazards.addTelegraph(world, {
+        type = "SCYTHE_CLEAVE", x = b.x, y = b.y, angle = math.pi - 0.38, radius = 215, arcHalf = math.pi * 0.55,
+        timer = 6, maxTimer = 26, damage = 0, color = "#ff4757", boss = b, followBoss = true
+      })
+    end
+  elseif scene == "v1_boss3_attack_vortex" then
+    b.isEnraged = true; b.hasEnraged = true; b.isPhase3 = false; b.hasDualScythes = false
+    b.actionState = "VORTEX_HARVEST"; b.actionTimer = 28
+    b.hp = math.floor(b.maxHp * 0.36)
+    a.skill = "VORTEX_HARVEST"; a.phase = "CHANNEL"; a.t = 0.62; a.elapsed = 46; a.duration = 75; a.step = 1
+    a.spinAngle = 0.92; a.spinSpeed = 0.48
+  elseif scene == "v1_boss3_attack_death_toll" then
+    b.isEnraged = false; b.hasEnraged = false; b.isPhase3 = false; b.hasDualScythes = false
+    b.actionState = "DEATH_TOLL_ACTIVE"
+    b.hp = math.floor(b.maxHp * 0.72)
+    a.skill = "DEATH_TOLL"; a.phase = "STRIKE"; a.t = 0.52; a.elapsed = 12.5; a.duration = 24; a.step = 1
+    b.deathToll = {
+      active = true, x = b.x, y = b.y - 210, bellAlpha = 1.0, bellScale = 1.0,
+      chimeCount = 1, maxChimes = 3, chimesLeft = 2, nextChimeTimer = 50,
+      rings = {
+        { x = b.x, y = b.y, r = 185, radius = 185, maxR = 680, maxRadius = 680, baseGapAngle = 1.1, gapCount = 3, gapHalfWidth = 0.585, hitPlayer = false }
+      }
+    }
+  elseif scene == "v1_boss3_attack_triad" then
+    b.isEnraged = true; b.hasEnraged = true; b.isPhase3 = false; b.hasDualScythes = false
+    b.actionState = "TRIAD_SLASH_ACTIVE"; b.triadPhase = 2; b.actionTimer = 7
+    b.x = p.x + 215; b.y = p.y - 16; b.facing = -1
+    b.hp = math.floor(b.maxHp * 0.34)
+    a.skill = "PHANTOM_TRIAD_SLASH"; a.phase = "STRIKE"; a.t = 0.52; a.elapsed = 7.3; a.duration = 14; a.step = 1
+    for c = 1, 2 do
+      local ca = c * (math.pi * 2 / 3)
+      local cx = p.x + math.cos(ca) * 215
+      local cy = p.y + math.sin(ca) * 215
+      b.triadClones[c] = {
+        x = cx, y = cy, slashAngle = math.atan2(p.y - cy, p.x - cx),
+        timer = 0, maxTimer = 36, strikeTimer = 10, strikeMaxTimer = 20,
+        telegraphed = true, slashed = true, fadeTimer = 20, alpha = 0.90
+      }
+    end
+  elseif scene == "v1_boss3_attack_boomerang" then
+    b.isEnraged = true; b.hasEnraged = true; b.isPhase3 = false; b.hasDualScythes = false
+    b.actionState = "BOOMERANG_ACTIVE"; b.actionTimer = 120; b.isUnarmed = true; b.unarmedDartTimer = 3
+    b.hp = math.floor(b.maxHp * 0.32)
+    a.skill = "SCYTHE_BOOMERANG"; a.phase = "UNARMED_CAST"; a.t = 0.35; a.elapsed = 60; a.duration = 180; a.step = 1
+    a.pulseTimer = 10; a.pulseDur = 14
+    b.boomerangScythe = {
+      active = true,
+      x = isPortrait and (b.x - 52) or (b.x - 210),
+      y = isPortrait and (b.y + 130) or (b.y - 26),
+      sx = b.x, sy = b.y, moveAngle = math.pi, angle = 1.1, phase = "GRINDING", state = "GRINDING",
+      maxDist = 260, timer = 22, rot = 1.1, radius = 34, dartAcc = 10
+    }
+  end
 end
 
 local BOSS3_DEATH_SCENES = {
@@ -2513,6 +2650,19 @@ function qa.setupParityScene(scene, deps)
     boss.orbitalHitCd = 99
     barks.clear(world); world.grid:rebuild(world.enemies)
     p.iFrames = 999999
+    return true
+
+  elseif BOSS3_ATTACK_SCENES[scene] then
+    deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.evolvedSword = true; p.orbitals = 0
+    world.props = {}; world.gems = {}
+    local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 3
+    applyBoss3AttackQaState(scene, world, boss, p, bossHazards)
+    barks.clear(world); world.waveAnnouncement = nil; world.grid:rebuild(world.enemies)
+    p.iFrames = 999999; p.bossIFrames = 999999
     return true
 
   elseif scene == "v1_bestiary_thanatos" then
@@ -4452,6 +4602,19 @@ function qa.stepParityScript(scene, frame, deps)
           l.x = b.x + math.cos(ang) * 168
           l.y = b.y + 34 + math.sin(ang) * 168 * 0.42
         end
+      end
+    end
+  elseif BOSS3_ATTACK_SCENES[scene] then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.bossIFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      local b = world.currentBoss
+      if b and p then
+        applyBoss3AttackQaState(scene, world, b, p, deps.bossHazards)
       end
     end
   elseif scene == "v1_boss3_reaper" then

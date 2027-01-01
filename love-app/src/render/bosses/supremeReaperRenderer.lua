@@ -2280,9 +2280,72 @@ end
 
 local deathFx = require("src.render.bosses.supremeReaperDeath")
 local introFx = require("src.render.bosses.supremeReaperIntro")
+local attacks = require("src.render.bosses.supremeReaperAttacks")
 M.BODY_PARTS.lanternsLayer = drawGothicLanternsLayer
 deathFx.bindParts(M.BODY_PARTS)
 introFx.bindParts(M.BODY_PARTS)
+attacks.bindParts(M.BODY_PARTS)
+
+local function drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, isShadowPass, activePose)
+  local hasDual = (e and (e.hasDualScythes or isP3) and not (e and e._forceSingleScythe)) == true
+  if activePose and activePose.useFreeScythe then
+    if not e.isUnarmed then
+      if activePose.scytheRVisible ~= false and activePose.scytheRBehindBody then
+        scythe.drawFreeScythe(activePose.scytheRX, activePose.scytheRY, activePose.scytheRRot, activePose.scytheRScale, activePose.scytheREmbedded, isVuln, isEnraged, isP3, isShadowPass, activePose.scytheRFlipX)
+      end
+      if hasDual and activePose.scytheLVisible ~= false and activePose.scytheLBehindBody then
+        scythe.drawFreeScythe(activePose.scytheLX, activePose.scytheLY, activePose.scytheLRot, activePose.scytheLScale or 0.86, activePose.scytheLEmbedded, isVuln, isEnraged or isP3, isP3, isShadowPass, activePose.scytheLFlipX)
+      end
+    end
+
+    if not isShadowPass then
+      attacks.drawGroundSlamEffect(activePose, pal)
+    end
+
+    drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, isShadowPass, nil, activePose)
+
+    if e.isUnarmed then
+      if not isShadowPass then
+        scythe.drawUnarmedSoulFlames(e, bob, fc, activePose)
+      end
+    else
+      if activePose.scytheRVisible ~= false and not activePose.scytheRBehindBody then
+        scythe.drawFreeScythe(activePose.scytheRX, activePose.scytheRY, activePose.scytheRRot, activePose.scytheRScale, activePose.scytheREmbedded, isVuln, isEnraged, isP3, isShadowPass, activePose.scytheRFlipX)
+      end
+      if activePose.scytheRVisible ~= false then
+        scythe.drawGripHandAt(activePose.handRGripX, activePose.handRGripY, activePose.handRGripRot, hasDual and 2.75 or 3.15, false, pal, isShadowPass)
+      end
+      if activePose.twoHandGrip and not hasDual then
+        scythe.drawGripHandAt(activePose.handLGripX, activePose.handLGripY, activePose.handLGripRot, 3.15, true, pal, isShadowPass)
+      end
+      if hasDual and activePose.scytheLVisible ~= false and not activePose.scytheLBehindBody then
+        scythe.drawFreeScythe(activePose.scytheLX, activePose.scytheLY, activePose.scytheLRot, activePose.scytheLScale or 0.86, activePose.scytheLEmbedded, isVuln, isEnraged or isP3, isP3, isShadowPass, activePose.scytheLFlipX)
+      end
+      if hasDual and activePose.scytheLVisible ~= false then
+        scythe.drawGripHandAt(activePose.handLGripX, activePose.handLGripY, activePose.handLGripRot, 2.75, true, pal, isShadowPass)
+      end
+    end
+
+    if not isShadowPass then
+      attacks.drawAttackSlashTrails(e, activePose, fc, isVuln, isEnraged, isP3, pal)
+    end
+    return
+  end
+
+  drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, isShadowPass, nil, activePose)
+  if e.isUnarmed then
+    if not isShadowPass then
+      scythe.drawUnarmedSoulFlames(e, bob, fc, activePose)
+    end
+  else
+    scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, isShadowPass, activePose)
+    scythe.drawGripHandOverlay(e, bob, hasDual, effCollapse, false, fc, pal, isShadowPass, activePose)
+    if hasDual then
+      scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, isShadowPass, activePose)
+      scythe.drawGripHandOverlay(e, bob, true, effCollapse, true, fc, pal, isShadowPass, activePose)
+    end
+  end
+end
 
 local function drawTriadClones(e, fc, isEnraged, isP3)
   local list = e.triadClones
@@ -2292,20 +2355,22 @@ local function drawTriadClones(e, fc, isEnraged, isP3)
     local clone = list[i]
     local sa = clone.slashAngle or 0
     local cFacing = (cos(sa) >= 0) and 1 or -1
-    local cBob = sin(fc * 0.12 + i) * 1.5
+    local cBob = 0
 
-    CLONE_BOSS._forceSingleScythe = true
-    CLONE_BOSS.hasDualScythes = false
+    CLONE_BOSS._forceSingleScythe = not isP3
+    CLONE_BOSS.hasDualScythes = isP3 == true
     CLONE_BOSS.isPhase3 = isP3 == true
     CLONE_BOSS.isEnraged = isEnraged == true
     CLONE_BOSS.isUnarmed = false
-    CLONE_BOSS.scytheAngle = 0.25 + sin(fc * 0.14 + i) * 0.08
+    CLONE_BOSS.scytheAngle = 0.0
     CLONE_BOSS.walkPhase = 0
     CLONE_BOSS.moveSpeedNorm = 0
     CLONE_BOSS.clothWavePhase = (fc * 0.02 + i * 0.3) % 1
     CLONE_BOSS.jawDrop = 0
-    CLONE_BOSS.tilt = 0.06
-    CLONE_BOSS.headTilt = 0.02
+    CLONE_BOSS.tilt = 0
+    CLONE_BOSS.headTilt = 0
+
+    local cPose = attacks.evalClonePose(clone, fc, isEnraged, isP3)
 
     vg.push()
     vg.translate(clone.x, clone.y)
@@ -2314,9 +2379,7 @@ local function drawTriadClones(e, fc, isEnraged, isP3)
 
     vg.push()
     vg.scale(BODY_SCALE, BODY_SCALE)
-    drawBodyCore(CLONE_BOSS, fc, cBob, false, isEnraged, isP3, 0, pal, gr, false, nil)
-    scythe.drawOrnateScythe(CLONE_BOSS, cBob, false, isEnraged, 0, fc, isP3, false)
-    scythe.drawGripHandOverlay(CLONE_BOSS, cBob, false, 0, false, fc, pal, false)
+    drawRigWithScythes(CLONE_BOSS, fc, cBob, false, isEnraged, isP3, 0, pal, gr, false, cPose)
     vg.pop()
 
     if not clone.slashed then
@@ -2351,34 +2414,50 @@ function M.draw(e, frameCount, world)
   local isP3 = (e.isPhase3 == true) or (targetPhase == 3 and morph > 0.05)
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
 
-  -- Ancoragem de solo: pés não flutuam quando parado; marcha IK assume o eixo vertical
+  -- Ancoragem de solo: pés não flutuam quando parado; marcha IK / ataque assume o eixo vertical
   local collapseProg = e.collapseProgress or 0
   local effCollapse = isVuln and max(collapseProg, 0.35) or collapseProg
   local walkPose = (not isVuln and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE")
     and evalWalkPose(e, fc, isVuln, isEnraged, isP3, effCollapse) or nil
-  local bob = (isVuln or walkPose ~= nil) and 0 or ((e.floatBob or 0) * 0.25)
+  local attackPose = (not isVuln and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE")
+    and attacks.evalAttackPose(e, fc, isVuln, isEnraged, isP3, effCollapse, walkPose) or nil
+  local activePose = attackPose or walkPose
+  local bob = (isVuln or activePose ~= nil) and 0 or ((e.floatBob or 0) * 0.25)
+
+  -- Exporta origem da corrente SOUL_TETHER na ponta real da foice (mundo relativo a e.x/e.y)
+  if not isShadowPass and e.tetherActive then
+    local fSign = ((e.facing or 1) < 0) and -1 or 1
+    local tLocalX, tLocalY
+    if activePose and activePose.tetherTipX ~= nil then
+      tLocalX, tLocalY = activePose.tetherTipX, activePose.tetherTipY
+    elseif activePose and activePose.useFreeScythe and activePose.scytheRVisible ~= false then
+      tLocalX, tLocalY = scythe.getBladeTip(activePose.scytheRX, activePose.scytheRY, activePose.scytheRRot, activePose.scytheRScale, activePose.scytheRFlipX)
+    elseif not e.isUnarmed then
+      local hasDual = (e.hasDualScythes or isP3) == true
+      local gx, gy, grAng = scythe.getGripPosition(e, bob, hasDual, effCollapse, false, fc, activePose)
+      tLocalX, tLocalY = scythe.getBladeTip(gx, gy, grAng, hasDual and 0.86 or 1.0, hasDual)
+    end
+    if tLocalX ~= nil then
+      e._tetherOriginX = tLocalX * fSign * BODY_SCALE
+      e._tetherOriginY = tLocalY * BODY_SCALE
+    else
+      e._tetherOriginX = nil
+      e._tetherOriginY = nil
+    end
+  end
 
   vg.push()
   vg.setIdentity()
   vg.setAlpha(mobAlpha)
 
-  -- Caminho rápido & limpo para silhueta de sombra projetada (zero VFX, zero halos, zero lanternas)
+  -- Caminho rápido & limpo para silhueta de sombra projetada (acompanha pose de ataque!)
   if isShadowPass then
     vg.push()
     vg.translate(e.x or 0, e.y or 0)
     if (e.facing or 1) == -1 then vg.scale(-1, 1) end
     vg.scale(BODY_SCALE, BODY_SCALE)
     if e.tilt and e.tilt ~= 0 then vg.rotate(e.tilt) end
-    drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, true, nil, walkPose)
-    if not e.isUnarmed then
-      local hasDual = (e.hasDualScythes or isP3) == true
-      scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, true, walkPose)
-      scythe.drawGripHandOverlay(e, bob, hasDual, effCollapse, false, fc, pal, true, walkPose)
-      if hasDual then
-        scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, true, walkPose)
-        scythe.drawGripHandOverlay(e, bob, true, effCollapse, true, fc, pal, true, walkPose)
-      end
-    end
+    drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, true, activePose)
     vg.pop()
     vg.pop()
     return
@@ -2398,9 +2477,8 @@ function M.draw(e, frameCount, world)
     return
   end
 
-  local st = e.actionState
-  local isWindup = (st == "WINDUP_RANGED" or st == "WINDUP" or st == "WINDUP_BOOMERANG"
-    or st == "WINDUP_EXECUTION" or st == "WINDUP_SOUL_WELLS" or st == "WINDUP_TRIAD_SLASH")
+  local st = e.actionState or ""
+  local isWindup = (st == "WINDUP" or st:sub(1, 7) == "WINDUP_")
   local isHarvest = (st == "VORTEX_HARVEST")
   local isAimingBlink = (st == "BLINK_AIM")
 
@@ -2443,8 +2521,10 @@ function M.draw(e, frameCount, world)
   if isAimingBlink then
     vg.mulAlpha(0.65 + sin(fc * 0.3) * 0.25)
   end
-  if isWindup or isHarvest then
-    vg.translate(sin(fc * 7.13) * 1.45, cos(fc * 9.37) * 1.45)
+  if isHarvest then
+    vg.translate(sin(fc * 7.13) * 0.55, cos(fc * 9.37) * 0.55)
+  elseif isWindup and e.attackAnim and (e.attackAnim.t or 0) > 0.72 then
+    vg.translate(sin(fc * 7.13) * 0.55, cos(fc * 9.37) * 0.55)
   end
   if e.tilt and e.tilt ~= 0 then
     vg.rotate(e.tilt)
@@ -2468,19 +2548,7 @@ function M.draw(e, frameCount, world)
   drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "BACK", pal, gr)
   drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "BACK", pal)
 
-  drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, false, nil, walkPose)
-
-  if e.isUnarmed then
-    scythe.drawUnarmedSoulFlames(e, bob, fc, walkPose)
-  else
-    local hasDual = (e.hasDualScythes or isP3) == true
-    scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, false, walkPose)
-    scythe.drawGripHandOverlay(e, bob, hasDual, effCollapse, false, fc, pal, false, walkPose)
-    if hasDual then
-      scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, false, walkPose)
-      scythe.drawGripHandOverlay(e, bob, true, effCollapse, true, fc, pal, false, walkPose)
-    end
-  end
+  drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, false, activePose)
 
   drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "FRONT", pal, gr)
   drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "FRONT", pal)

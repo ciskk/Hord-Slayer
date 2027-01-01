@@ -41,6 +41,88 @@ local function clamp01(v)
   return v
 end
 
+local function resetAttackAnim(e)
+  local a = e and e.attackAnim
+  if not a then return end
+  a.active = false
+  a.skill = nil
+  a.phase = "NONE"
+  a.t = 0
+  a.elapsed = 0
+  a.duration = 1
+  a.step = 1
+  a.aimLocal = 0
+  a.spinAngle = 0
+  a.spinSpeed = 0
+  a.pulseTimer = 0
+  a.pulseDur = 18
+  a.blend = 0
+  a.holdAfter = 0
+end
+
+local function setAttackAnim(e, skill, phase, duration, step)
+  local a = e and e.attackAnim
+  if not a then return end
+  a.active = true
+  a.skill = skill
+  a.phase = phase
+  a.elapsed = 0
+  a.t = 0
+  a.duration = max(1, duration or 1)
+  a.step = step or 1
+  if a.blend < 0.35 then a.blend = 0.35 end
+  local f = ((e.facing or 1) < 0) and -1 or 1
+  local aim = e.aimAngle or 0
+  local localAng = atan2(sin(aim), cos(aim) * f)
+  a.aimLocal = max(-1.2, min(1.2, localAng))
+end
+
+local function triggerAnimPulse(e, dur)
+  local a = e and e.attackAnim
+  if not a then return end
+  a.pulseDur = max(1, dur or 16)
+  a.pulseTimer = a.pulseDur
+end
+
+local function updateAttackAnim(e, dt60)
+  local a = e and e.attackAnim
+  if not a then return end
+  if a.pulseTimer > 0 then
+    a.pulseTimer = max(0, a.pulseTimer - dt60)
+  end
+  if not a.active then
+    if a.blend > 0 then a.blend = max(0, a.blend - 0.10 * dt60) end
+    return
+  end
+  a.elapsed = a.elapsed + dt60
+  a.t = clamp01(a.elapsed / max(1, a.duration))
+  if a.skill == "VORTEX_HARVEST" and a.phase == "CHANNEL" then
+    a.spinSpeed = a.spinSpeed + (0.62 - a.spinSpeed) * min(1, 0.04 * dt60)
+    a.spinAngle = (a.spinAngle or 0) + a.spinSpeed * dt60
+  end
+  if a.phase == "RECOVER" then
+    a.blend = max(0, 1.0 - a.t)
+    if a.t >= 1.0 then
+      resetAttackAnim(e)
+    end
+  else
+    if a.blend < 1.0 then
+      a.blend = min(1.0, a.blend + 0.20 * dt60)
+    end
+  end
+end
+
+local function cancelBossCleaves(world, e)
+  local tels = world and world.bossTelegraphs
+  if not tels or not e then return end
+  for j = #tels, 1, -1 do
+    local t = tels[j]
+    if t and t.boss == e and t.type == "SCYTHE_CLEAVE" then
+      table.remove(tels, j)
+    end
+  end
+end
+
 local function emitDeathLightFlash(x, y, radius, r, g, b, intensity, duration)
   local ls = package.loaded["src.render.lightingSystem"]
   if ls and ls.addImpactFlash then
@@ -94,6 +176,14 @@ function M.cleanupEntities(world, e, combatMod)
   e.afterImages = {}
   e.afterimages = e.afterImages
   e.eyeTrails = {}
+  resetAttackAnim(e)
+  e.cleaveStep = 0
+  e.blinkStrikePhase = 0
+  e.triadPhase = 0
+  e.boomerangLaunchAnimTimer = 0
+  e.wallLaunchAnimTimer = 0
+  e._tetherOriginX = nil
+  e._tetherOriginY = nil
   if e.stepPuffs then
     for j = 1, #e.stepPuffs do
       e.stepPuffs[j].active = false
@@ -272,6 +362,7 @@ local function beginReaperRanged(e, player, skill)
   e.facing = (cos(angle) >= 0) and 1 or -1
   e.actionState = "WINDUP_RANGED"
   e.actionTimer = cfg.warning
+  setAttackAnim(e, skill, "WINDUP", cfg.warning, 1)
 end
 
 local function updateReaperRanged(world, e, dt60, player, combat, bossHazards, audioMod, cam)
@@ -279,6 +370,7 @@ local function updateReaperRanged(world, e, dt60, player, combat, bossHazards, a
   if not a then return end
   if e.hp <= 0 or e.isVulnerable or (e.actionState ~= "WINDUP_RANGED" and e.actionState ~= "RANGED_ATTACK") then
     cancelReaperRanged(e)
+    resetAttackAnim(e)
     return
   end
   local previous = a.elapsed
@@ -297,6 +389,29 @@ local function updateReaperRanged(world, e, dt60, player, combat, bossHazards, a
   if a.elapsed < 0 then return end
   e.actionState = "RANGED_ATTACK"
   if previous < 0 and audioMod and audioMod.play then audioMod.play("boss") end
+  if a.skill == "SOUL_LANCES" then
+    local waves = (a.phase == 3) and 3 or 2
+    for wv = 0, waves - 1 do
+      local wt = wv * 22
+      if previous < wt and a.elapsed >= wt then
+        setAttackAnim(e, "SOUL_LANCES", "STRIKE", 18, wv + 1)
+        triggerAnimPulse(e, 16)
+        if audioMod and audioMod.play then audioMod.play("vamp_scythe_draw") end
+      end
+    end
+  elseif a.skill == "GRAVE_CROSS" then
+    if previous < 0 and a.elapsed >= 0 then
+      setAttackAnim(e, "GRAVE_CROSS", "STRIKE", 20, 1)
+      if audioMod and audioMod.play then audioMod.play("axe_cleave") end
+    elseif previous < 22 and a.elapsed >= 22 then
+      setAttackAnim(e, "GRAVE_CROSS", "STRIKE", 22, 2)
+      if audioMod and audioMod.play then audioMod.play("axe_cleave") end
+    end
+  elseif a.skill == "WAILING_RING" then
+    if previous < 0 and a.elapsed >= 0 then
+      setAttackAnim(e, "WAILING_RING", "CHANNEL", min(75, a.duration or 75), 1)
+    end
+  end
   local baseDmg = e.dmg or M.CONFIG.damage
   local function hitTarget(target)
     if not target.hit and player and player.hp > 0 and (player.bossIFrames or 0) <= 0 then
@@ -339,7 +454,9 @@ local function updateReaperRanged(world, e, dt60, player, combat, bossHazards, a
     end
   end
   if a.elapsed >= a.duration then
+    local prevSk = a.skill
     cancelReaperRanged(e)
+    setAttackAnim(e, prevSk, "RECOVER", 16, 1)
     e.actionState = "POST_ATTACK_RECOVERY"
     e.actionTimer = e.isPhase3 and 12 or 18
   end
@@ -435,6 +552,18 @@ function M.init(e, world)
   e.afterImages = {}
   e.afterimages = e.afterImages
   e.eyeTrails = {}
+  e.attackAnim = {
+    active = false, skill = nil, phase = "NONE", t = 0, elapsed = 0,
+    duration = 1, step = 1, aimLocal = 0, spinAngle = 0, spinSpeed = 0,
+    pulseTimer = 0, pulseDur = 18, blend = 0, holdAfter = 0,
+  }
+  e.cleaveStep = 0
+  e.blinkStrikePhase = 0
+  e.triadPhase = 0
+  e.boomerangLaunchAnimTimer = 0
+  e.wallLaunchAnimTimer = 0
+  e._tetherOriginX = nil
+  e._tetherOriginY = nil
   if e.stepPuffs then
     for j = 1, #e.stepPuffs do
       e.stepPuffs[j].active = false
@@ -538,6 +667,12 @@ function M.skipIntro(world, player, e, audioMod, _cam)
   e.jawTarget = 0
   e.scytheAngle = 0
   e.scytheTargetAngle = 0
+  resetAttackAnim(e)
+  e.cleaveStep = 0
+  e.blinkStrikePhase = 0
+  e.triadPhase = 0
+  e.boomerangLaunchAnimTimer = 0
+  e.wallLaunchAnimTimer = 0
 
   local env = package.loaded["src.render.environment"]
   if env and env.setTransitionProgress then
@@ -582,14 +717,17 @@ local function breakPurgatoryChains(e, world, stunned, combat, audioMod, cam)
   end
   e.purgatoryChains = nil
   e.sinnerShadow = nil
+  cancelBossCleaves(world, e)
   if audioMod and audioMod.play then audioMod.play("shatter") end
   if cam and cam.triggerShake then cam.triggerShake(14) end
   if stunned then
     e.actionState = "RECOVERY"
     e.recoveryTimer = 72
     e.isVulnerable = true
+    setAttackAnim(e, "PARRICIDE_STUN", "STRIKE", 20, 1)
     combat.addDamageText(world, e.x, e.y - e.radius - 20, "PARRICÍDIO!", "#00cec9", true)
   else
+    resetAttackAnim(e)
     e.actionState = "POST_ATTACK_RECOVERY"
     e.actionTimer = 18
   end
@@ -629,6 +767,8 @@ local function updateSubsystems(world, player, e, dt60, combat, bossHazards, aud
     if e.actionState == "SPAWN_INTRO" then
       e.pendingCollapse = true
     else
+      cancelBossCleaves(world, e)
+      resetAttackAnim(e)
       e.actionState = "RECOVERY"
       e.recoveryTimer = 120
       e.isVulnerable = true
@@ -787,24 +927,30 @@ local function updateSubsystems(world, player, e, dt60, combat, bossHazards, aud
     end
   end
 
-  -- 6. Triad Clones
+  -- 6. Triad Clones (guilhotina sincronizada com o Thanatos real)
   for i = #e.triadClones, 1, -1 do
     local cl = e.triadClones[i]
     if not cl.slashed then
       cl.timer = cl.timer - dt60
-      cl.slashAngle = atan2(player.y - cl.y, player.x - cl.x)
+      if not cl.telegraphed then
+        cl.slashAngle = atan2(player.y - cl.y, player.x - cl.x)
+      end
       if cl.timer <= 0 then
         cl.slashed = true
-        cl.fadeTimer = 20
-        bossHazards.addTelegraph(world, {
-          type = "SCYTHE_CLEAVE", x = cl.x, y = cl.y, angle = cl.slashAngle,
-          radius = 175, arcHalf = PI * 0.50, timer = 36, maxTimer = 36, damage = floor(baseDmg * 0.32 + 0.5), color = "#00cec9"
-        })
+        cl.strikeTimer = cl.strikeMaxTimer or 20
+        cl.fadeTimer = 22
+        if not cl.telegraphed then
+          bossHazards.addTelegraph(world, {
+            type = "SCYTHE_CLEAVE", x = cl.x, y = cl.y, angle = cl.slashAngle,
+            radius = 175, arcHalf = PI * 0.50, timer = 1, maxTimer = 1, damage = floor(baseDmg * 0.32 + 0.5), color = "#00cec9"
+          })
+        end
         if audioMod and audioMod.play then audioMod.play("crit") end
       end
     else
-      cl.fadeTimer = (cl.fadeTimer or 20) - dt60
-      cl.alpha = max(0, cl.fadeTimer / 20)
+      cl.strikeTimer = max(0, (cl.strikeTimer or 0) - dt60)
+      cl.fadeTimer = (cl.fadeTimer or 22) - dt60
+      cl.alpha = max(0, cl.fadeTimer / 22)
       if cl.fadeTimer <= 0 then table.remove(e.triadClones, i) end
     end
   end
@@ -849,23 +995,35 @@ local function updateSubsystems(world, player, e, dt60, combat, bossHazards, aud
       e.y = e.y + (dy / dist) * spd * dt60
     end
     pc.cleaveCd = (pc.cleaveCd or 40) - dt60
-    if dist <= 145 and pc.cleaveCd <= 0 then
-      pc.cleaveCd = e.isEnraged and 45 or 60
-      local aim = atan2(dy, dx)
-      bossHazards.addTelegraph(world, {
-        type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim, radius = 180, arcHalf = PI * 0.55,
-        timer = e.isEnraged and 36 or 44, maxTimer = e.isEnraged and 36 or 44, damage = floor(baseDmg * 0.45 + 0.5), color = "#8e44ad",
-        boss = e, followBoss = true
-      })
-      -- Cleave Parricide check on anchors
-      for i = 1, 4 do
-        local an = anchors[i]
-        if an and not an.dead and (an.x - e.x)^2 + (an.y - e.y)^2 <= 185 * 185 then
-          an.hp = 0; an.dead = true
-          breakPurgatoryChains(e, world, true, combat, audioMod, cam)
-          return
+    if (pc.pendingCleaveTimer or 0) > 0 then
+      pc.pendingCleaveTimer = pc.pendingCleaveTimer - dt60
+      if pc.pendingCleaveTimer <= 0 then
+        pc.pendingCleaveTimer = 0
+        setAttackAnim(e, "PURGATORY_CLEAVE", "STRIKE", 14, 1)
+        if audioMod and audioMod.play then audioMod.play("axe_cleave") end
+        -- Cleave Parricide check on anchors sincronizado ao impacto da lâmina
+        for i = 1, 4 do
+          local an = anchors[i]
+          if an and not an.dead and (an.x - e.x)^2 + (an.y - e.y)^2 <= 185 * 185 then
+            an.hp = 0; an.dead = true
+            breakPurgatoryChains(e, world, true, combat, audioMod, cam)
+            return
+          end
         end
       end
+    elseif dist <= 145 and pc.cleaveCd <= 0 then
+      local tCleave = e.isEnraged and 36 or 44
+      pc.cleaveCd = e.isEnraged and 55 or 72
+      pc.pendingCleaveTimer = tCleave
+      local aim = atan2(dy, dx)
+      e.aimAngle = aim
+      e.facing = (cos(aim) >= 0) and 1 or -1
+      setAttackAnim(e, "PURGATORY_CLEAVE", "WINDUP", tCleave, 1)
+      bossHazards.addTelegraph(world, {
+        type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim, radius = 180, arcHalf = PI * 0.55,
+        timer = tCleave, maxTimer = tCleave, damage = floor(baseDmg * 0.45 + 0.5), color = "#8e44ad",
+        boss = e, followBoss = true
+      })
     end
 
     -- Sinner Shadow fixed-60Hz history + trail + puddle drop
@@ -922,22 +1080,16 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
   local sk = e.currentSkill
 
   if sk == "DOUBLE_CLEAVE" then
+    local t1 = enr and 34 or 42
+    e.actionState = "DOUBLE_CLEAVE_ACTIVE"
+    e.cleaveStep = 1
+    e.actionTimer = t1
     bossHazards.addTelegraph(world, {
       type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim, radius = 180, arcHalf = PI * 0.52,
-      timer = 36, maxTimer = 36, damage = floor(baseDmg * 0.35 + 0.5), color = "#00cec9",
+      timer = t1, maxTimer = t1, damage = floor(baseDmg * 0.35 + 0.5), color = "#00cec9",
       boss = e, followBoss = true
     })
-    e.delayedActions[#e.delayedActions + 1] = {
-      timer = 20,
-      fn = function()
-        bossHazards.addTelegraph(world, {
-          type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim + 0.38 * (e.facing or 1), radius = 215, arcHalf = PI * 0.55,
-          timer = 38, maxTimer = 38, damage = floor(baseDmg * 0.42 + 0.5), color = "#ff4757",
-          boss = e, followBoss = true
-        })
-      end
-    }
-    e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 18
+    setAttackAnim(e, "DOUBLE_CLEAVE", "WINDUP", t1, 1)
 
   elseif sk == "SOUL_SCYTHES" then
     local count = isP3 and 7 or (enr and 5 or 3)
@@ -950,7 +1102,8 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
         damage = floor(baseDmg * 0.28 + 0.5), life = 140, maxLife = 140, angle = a, color = "#00cec9"
       })
     end
-    if audioMod and audioMod.play then audioMod.play("shoot") end
+    setAttackAnim(e, "SOUL_SCYTHES", "STRIKE", 16, 1)
+    if audioMod and audioMod.play then audioMod.play("shoot"); audioMod.play("vamp_scythe_draw") end
     e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 16
 
   elseif sk == "SOUL_TETHER" then
@@ -959,12 +1112,19 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.tetherTimer = 160
     e.tetherMaxDist = 310
     e.tetherTension = 0
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    setAttackAnim(e, "SOUL_TETHER", "STRIKE", 14, 1)
+    if audioMod and audioMod.play then audioMod.play("boss"); audioMod.play("vamp_scythe_draw") end
     e.actionState = "CHASE"; e.skillCooldown = 18
 
   elseif sk == "VORTEX_HARVEST" then
+    local dur = enr and 75 or 95
     e.actionState = "VORTEX_HARVEST"
-    e.actionTimer = enr and 75 or 95
+    e.actionTimer = dur
+    setAttackAnim(e, "VORTEX_HARVEST", "CHANNEL", dur, 1)
+    if e.attackAnim then
+      e.attackAnim.spinSpeed = 0.24
+      e.attackAnim.spinAngle = 0
+    end
     if audioMod and audioMod.play then audioMod.play("boss") end
 
   elseif sk == "PHANTOM_BLINK" then
@@ -985,15 +1145,21 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.x, e.y = tx, ty
     e.prevBossX, e.prevBossY = tx, ty
     e.pushVx, e.pushVy = 0, 0
+    e.aimAngle = cleaveAim
+    e.facing = (cos(cleaveAim) >= 0) and 1 or -1
     e.blinkTarget = nil
     e.scytheGlow = 1.0
+    local telTimer = enr and 28 or 34
     bossHazards.addTelegraph(world, {
       type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = cleaveAim, radius = 170, arcHalf = PI * 0.50,
-      timer = enr and 28 or 34, maxTimer = enr and 28 or 34, damage = floor(baseDmg * 0.55 + 0.5), color = "#00cec9",
+      timer = telTimer, maxTimer = telTimer, damage = floor(baseDmg * 0.55 + 0.5), color = "#00cec9",
       boss = e, followBoss = true
     })
     if audioMod and audioMod.play then audioMod.play("boss") end
-    e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 20
+    e.actionState = "BLINK_STRIKE_ACTIVE"
+    e.blinkStrikePhase = 1
+    e.actionTimer = telTimer
+    setAttackAnim(e, "PHANTOM_BLINK", "WINDUP", telTimer, 2)
 
   elseif sk == "SCYTHE_BOOMERANG" then
     e.actionState = "BOOMERANG_ACTIVE"
@@ -1001,11 +1167,15 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.scytheGlow = 0
     e.unarmedDartTimer = 30
     e.actionTimer = 180
+    e.boomerangLaunchAnimTimer = 10
     local maxD = max(220, min(520, sqrt((player.x - e.x)^2 + (player.y - e.y)^2) + 60))
     e.boomerangScythe = {
-      active = true, x = e.x, y = e.y, sx = e.x, sy = e.y, angle = aim, phase = "OUT", state = "OUT",
+      active = true, x = e.x, y = e.y, sx = e.x, sy = e.y,
+      moveAngle = aim, angle = 0, phase = "OUT", state = "OUT",
       maxDist = maxD, timer = 0, rot = 0, radius = 34, dartAcc = 0
     }
+    setAttackAnim(e, "SCYTHE_BOOMERANG", "STRIKE", 10, 1)
+    if audioMod and audioMod.play then audioMod.play("vamp_scythe_draw") end
 
   elseif sk == "SOUL_WELLS" then
     local cnt = enr and 6 or 5
@@ -1021,7 +1191,8 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
       local fz = 36 + w * 4
       e.soulWells[#e.soulWells + 1] = { x = wx, y = wy, radius = 44, fuse = fz, maxFuse = fz, timer = fz, maxTimer = fz, detonated = false }
     end
-    if audioMod and audioMod.play then audioMod.play("singularity") end
+    setAttackAnim(e, "SOUL_WELLS", "STRIKE", 16, 1)
+    if audioMod and audioMod.play then audioMod.play("singularity"); audioMod.play("altar_stone_thud") end
     e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 16
 
   elseif sk == "PHANTOM_TRIAD_SLASH" then
@@ -1029,21 +1200,34 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.x, e.y = player.x + cos(baseA) * 215, player.y + sin(baseA) * 215
     e.prevBossX, e.prevBossY = e.x, e.y
     e.pushVx, e.pushVy = 0, 0
+    local realAim = atan2(player.y - e.y, player.x - e.x)
+    e.aimAngle = realAim
+    e.facing = (cos(realAim) >= 0) and 1 or -1
     bossHazards.addTelegraph(world, {
-      type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = atan2(player.y - e.y, player.x - e.x),
+      type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = realAim,
       radius = 185, arcHalf = PI * 0.50, timer = 36, maxTimer = 36, damage = floor(baseDmg * 0.40 + 0.5), color = "#ff4757",
       boss = e, followBoss = true
     })
     for c = 1, 2 do
       local ca = baseA + c * (TAU / 3)
       local cx, cy = player.x + cos(ca) * 215, player.y + sin(ca) * 215
+      local clAim = atan2(player.y - cy, player.x - cx)
+      bossHazards.addTelegraph(world, {
+        type = "SCYTHE_CLEAVE", x = cx, y = cy, angle = clAim,
+        radius = 175, arcHalf = PI * 0.50, timer = 36, maxTimer = 36, damage = floor(baseDmg * 0.32 + 0.5), color = "#00cec9",
+        boss = e, followBoss = false
+      })
       e.triadClones[#e.triadClones + 1] = {
-        x = cx, y = cy, slashAngle = atan2(player.y - cy, player.x - cx),
-        timer = 36, slashed = false, fadeTimer = 20, alpha = 0.95
+        x = cx, y = cy, slashAngle = clAim,
+        timer = 36, maxTimer = 36, strikeTimer = 0, strikeMaxTimer = 20,
+        telegraphed = true, slashed = false, fadeTimer = 22, alpha = 0.95
       }
     end
+    e.actionState = "TRIAD_SLASH_ACTIVE"
+    e.triadPhase = 1
+    e.actionTimer = 36
+    setAttackAnim(e, "PHANTOM_TRIAD_SLASH", "WINDUP", 36, 1)
     if audioMod and audioMod.play then audioMod.play("warp") end
-    e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 18
 
   elseif sk == "SOUL_LANCES" or sk == "GRAVE_CROSS" or sk == "WAILING_RING" then
     beginReaperRanged(e, player, sk)
@@ -1052,10 +1236,11 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
   elseif sk == "DEATH_TOLL" then
     e.actionState = "DEATH_TOLL_ACTIVE"
     e.deathToll = {
-      active = true, x = e.x, y = e.y - 155, bellAlpha = 1.0, bellScale = 1.0,
+      active = true, x = e.x, y = e.y - 200, bellAlpha = 1.0, bellScale = 1.0,
       chimeCount = 0, maxChimes = 3, timer = 10, interval = 63,
       chimesLeft = 3, nextChimeTimer = 10, rings = {}
     }
+    setAttackAnim(e, "DEATH_TOLL", "CHANNEL", 60, 1)
     if audioMod and audioMod.play then audioMod.play("singularity") end
 
   elseif sk == "VEIL_CLEAVE" then
@@ -1069,7 +1254,8 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
         isEnraged = enr or isP3
       }
     end
-    if audioMod and audioMod.play then audioMod.play("warp") end
+    setAttackAnim(e, "VEIL_CLEAVE", "STRIKE", 18, 1)
+    if audioMod and audioMod.play then audioMod.play("warp"); audioMod.play("axe_cleave") end
     e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 18
 
   elseif sk == "PURGATORY_CHAINS" then
@@ -1088,9 +1274,10 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
       world.enemies[#world.enemies + 1] = an
     end
     world.grid:rebuild(world.enemies)
-    e.purgatoryChains = { active = true, cx = cx, cy = cy, radius = rad, anchors = anchors, timer = 720, maxTimer = 720, shatteredLinkIndex = random(0, 3), cleaveCd = 40 }
+    e.purgatoryChains = { active = true, cx = cx, cy = cy, radius = rad, anchors = anchors, timer = 720, maxTimer = 720, shatteredLinkIndex = random(0, 3), cleaveCd = 40, pendingCleaveTimer = 0 }
     e.sinnerShadow = { active = true, history = {}, trail = {}, sampleAcc = 0, puddleAcc = 0 }
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    setAttackAnim(e, "PURGATORY_CHAINS", "STRIKE", 20, 1)
+    if audioMod and audioMod.play then audioMod.play("boss"); audioMod.play("axe_cleave") end
     e.actionState = "PURGATORY_CHAINS_ACTIVE"
 
   elseif sk == "WALL_OF_RESTLESS" then
@@ -1105,7 +1292,9 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
       gap1 = g1, gap2 = g2,
       safeGates = { { centerOffset = g1, width = 90 }, { centerOffset = g2, width = 90 } }
     }
-    if audioMod and audioMod.play then audioMod.play("boss") end
+    e.wallLaunchAnimTimer = 18
+    setAttackAnim(e, "WALL_OF_RESTLESS", "STRIKE", 18, 1)
+    if audioMod and audioMod.play then audioMod.play("boss"); audioMod.play("axe_cleave") end
   end
 end
 
@@ -1239,6 +1428,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.jawDrop = (e.jawDrop or 0) + ((e.jawTarget or (e.isEnraged and 0.18 or 0)) - (e.jawDrop or 0)) * lerpK
   e.haloAngle = (e.haloAngle or 0) + (e.isPhase3 and 0.04 or 0.018) * dt60
   e.astrolabeAngle = (e.astrolabeAngle or 0) + (e.astrolabeSpeed or 0.04) * dt60
+  updateAttackAnim(e, dt60)
 
   -- Deslocamento local (facing-aware) com proteção contra picos de teleporte
   local moveDx = (e.x or 0) - (e.prevBossX or e.x or 0)
@@ -1366,6 +1556,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if ratio < 0.45 and not e.hasEnraged and bossPhaseCinematic.isBossPhaseReady(e, 2) then
       e.hasEnraged = true; e.isEnraged = true; e.speed = M.CONFIG.speed * 1.32; e.lanternAngularSpeed = 0.026 * 1.5
       e.isVulnerable = false; e.actionState = "ENRAGE_TRANSITION"; e.actionTimer = 65
+      cancelBossCleaves(world, e)
+      setAttackAnim(e, "ENRAGE_TRANSITION", "CHANNEL", 65, 1)
       breakPurgatoryChains(e, world, false, combat, audioMod, cam)
       bossHazards.addShockwave(world, { x = e.x, y = e.y, radius = 18, maxRadius = 340, speed = 6.5, damage = floor((e.dmg or 246) * 0.42 + 0.5), isReaperWave = true, color = "#ff4757", colorRgb = "255, 71, 87" })
       if e.lanterns then
@@ -1377,6 +1569,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       return
     elseif ratio < 0.20 and not e.isPhase3 and bossPhaseCinematic.isBossPhaseReady(e, 3) then
       e.isPhase3 = true; e.hasDualScythes = true; e.speed = e.speed * 1.25; e.lanternAngularSpeed = e.lanternAngularSpeed * 1.4
+      cancelBossCleaves(world, e)
+      setAttackAnim(e, "ENRAGE_TRANSITION", "CHANNEL", 45, 1)
       breakPurgatoryChains(e, world, false, combat, audioMod, cam)
       bossHazards.addShockwave(world, { x = e.x, y = e.y, radius = 20, maxRadius = 420, speed = 7.5, damage = floor((e.dmg or 246) * 0.45 + 0.5), isReaperWave = true, color = "#ff4757", colorRgb = "255, 71, 87" })
       if cam and cam.triggerShake then cam.triggerShake(20) end
@@ -1489,12 +1683,13 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   elseif st == "ENRAGE_TRANSITION" then
     e.actionTimer = e.actionTimer - dt60
-    if e.actionTimer <= 0 then e.actionState = "CHASE"; e.skillCooldown = 25 end
+    if e.actionTimer <= 0 then resetAttackAnim(e); e.actionState = "CHASE"; e.skillCooldown = 25 end
     return
 
   elseif st == "RECOVERY" then
     e.isVulnerable = true; e.recoveryTimer = e.recoveryTimer - dt60
     if e.recoveryTimer <= 0 then
+      resetAttackAnim(e)
       e.isVulnerable = false; e.actionState = "CHASE"; e.skillCooldown = e.isEnraged and 12 or 18
       if audioMod and audioMod.play then audioMod.play("boss") end
     end
@@ -1503,6 +1698,77 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif st == "POST_ATTACK_RECOVERY" then
     e.actionTimer = e.actionTimer - dt60 * (e.isPhase3 and 1.5 or 1.0)
     if e.actionTimer <= 0 then e.actionState = "CHASE"; e.skillCooldown = e.isPhase3 and 8 or (e.isEnraged and 12 or 18) end
+    return
+
+  elseif st == "DOUBLE_CLEAVE_ACTIVE" then
+    e.actionTimer = (e.actionTimer or 0) - dt60
+    if e.cleaveStep == 1 and e.actionTimer <= 0 then
+      local aim = e.aimAngle or atan2(dy, dx)
+      e.pushVx = (e.pushVx or 0) + cos(aim) * 3.2
+      e.pushVy = (e.pushVy or 0) + sin(aim) * 3.2
+      setAttackAnim(e, "DOUBLE_CLEAVE", "STRIKE", 10, 1)
+      if audioMod and audioMod.play then audioMod.play("axe_cleave"); audioMod.play("vamp_scythe_draw") end
+      e.cleaveStep = 15
+      e.actionTimer = 10
+    elseif e.cleaveStep == 15 and e.actionTimer <= 0 then
+      local aim2 = (e.aimAngle or atan2(dy, dx)) + 0.38 * (e.facing or 1)
+      local t2 = e.isEnraged and 26 or 32
+      e.aimAngle = aim2
+      bossHazards.addTelegraph(world, {
+        type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim2, radius = 215, arcHalf = PI * 0.55,
+        timer = t2, maxTimer = t2, damage = floor((e.dmg or 246) * 0.42 + 0.5), color = "#ff4757",
+        boss = e, followBoss = true
+      })
+      setAttackAnim(e, "DOUBLE_CLEAVE", "WINDUP", t2, 2)
+      e.cleaveStep = 2
+      e.actionTimer = t2
+    elseif e.cleaveStep == 2 and e.actionTimer <= 0 then
+      local aim2 = e.aimAngle or atan2(dy, dx)
+      e.pushVx = (e.pushVx or 0) + cos(aim2) * 3.6
+      e.pushVy = (e.pushVy or 0) + sin(aim2) * 3.6
+      setAttackAnim(e, "DOUBLE_CLEAVE", "STRIKE", 12, 2)
+      if audioMod and audioMod.play then audioMod.play("axe_cleave") end
+      e.cleaveStep = 25
+      e.actionTimer = 12
+    elseif e.cleaveStep == 25 and e.actionTimer <= 0 then
+      setAttackAnim(e, "DOUBLE_CLEAVE", "RECOVER", 16, 2)
+      e.cleaveStep = 0
+      e.actionState = "POST_ATTACK_RECOVERY"
+      e.actionTimer = 16
+    end
+    return
+
+  elseif st == "BLINK_STRIKE_ACTIVE" then
+    e.actionTimer = (e.actionTimer or 0) - dt60
+    if e.blinkStrikePhase == 1 and e.actionTimer <= 0 then
+      local aim = e.aimAngle or atan2(dy, dx)
+      e.pushVx = (e.pushVx or 0) + cos(aim) * 3.4
+      e.pushVy = (e.pushVy or 0) + sin(aim) * 3.4
+      setAttackAnim(e, "PHANTOM_BLINK", "STRIKE", 12, 2)
+      if audioMod and audioMod.play then audioMod.play("vamp_scythe_draw"); audioMod.play("axe_cleave") end
+      e.blinkStrikePhase = 2
+      e.actionTimer = 12
+    elseif e.blinkStrikePhase == 2 and e.actionTimer <= 0 then
+      setAttackAnim(e, "PHANTOM_BLINK", "RECOVER", 16, 2)
+      e.blinkStrikePhase = 0
+      e.actionState = "POST_ATTACK_RECOVERY"
+      e.actionTimer = 16
+    end
+    return
+
+  elseif st == "TRIAD_SLASH_ACTIVE" then
+    e.actionTimer = (e.actionTimer or 0) - dt60
+    if e.triadPhase == 1 and e.actionTimer <= 0 then
+      setAttackAnim(e, "PHANTOM_TRIAD_SLASH", "STRIKE", 14, 1)
+      if audioMod and audioMod.play then audioMod.play("axe_cleave") end
+      e.triadPhase = 2
+      e.actionTimer = 14
+    elseif e.triadPhase == 2 and e.actionTimer <= 0 then
+      setAttackAnim(e, "PHANTOM_TRIAD_SLASH", "RECOVER", 16, 1)
+      e.triadPhase = 0
+      e.actionState = "POST_ATTACK_RECOVERY"
+      e.actionTimer = 16
+    end
     return
 
   elseif st == "VORTEX_HARVEST" then
@@ -1523,7 +1789,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           radius = 7, dmg = floor((e.dmg or 246) * 0.28 + 0.5), life = 120, color = "#00cec9", kind = "REAPER_SOUL_ORB", isBoss = true, bossId = 3, owner = e
         }
       end
-      if audioMod and audioMod.play then audioMod.play("boss") end
+      setAttackAnim(e, "VORTEX_HARVEST", "STRIKE", 22, 1)
+      if audioMod and audioMod.play then audioMod.play("boss"); audioMod.play("tombstone_slam") end
       e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 22
     end
     return
@@ -1531,6 +1798,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif st == "BOOMERANG_ACTIVE" and e.boomerangScythe then
     local bs = e.boomerangScythe
     e.actionTimer = e.actionTimer - dt60
+    if (e.boomerangLaunchAnimTimer or 0) > 0 then
+      e.boomerangLaunchAnimTimer = max(0, e.boomerangLaunchAnimTimer - dt60)
+      if e.boomerangLaunchAnimTimer <= 0 then
+        setAttackAnim(e, "SCYTHE_BOOMERANG", "UNARMED_CAST", 180, 1)
+      end
+    end
     if dist > 120 then
       e.x = e.x + (dx / dist) * (e.speed * 0.70) * dt60
       e.y = e.y + (dy / dist) * (e.speed * 0.70) * dt60
@@ -1538,6 +1811,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     bs.dartAcc = (bs.dartAcc or 0) + dt60
     if bs.dartAcc >= (e.isEnraged and 24 or 32) then
       bs.dartAcc = 0
+      triggerAnimPulse(e, 14)
       local aim = atan2(dy, dx)
       for s = -1, 1, 2 do
         local a = aim + s * 0.25
@@ -1550,7 +1824,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if bs.phase == "OUT" then
       bs.rot = bs.rot + 0.38 * dt60
       bs.angle = bs.rot
-      bs.x = bs.x + cos(bs.angle) * 9.5 * dt60; bs.y = bs.y + sin(bs.angle) * 9.5 * dt60
+      local mAng = bs.moveAngle or 0
+      bs.x = bs.x + cos(mAng) * 9.5 * dt60; bs.y = bs.y + sin(mAng) * 9.5 * dt60
       if sqrt((bs.x - bs.sx)^2 + (bs.y - bs.sy)^2) >= bs.maxDist then bs.phase = "GRINDING"; bs.state = "GRINDING"; bs.timer = 42 end
     elseif bs.phase == "GRINDING" then
       bs.rot = bs.rot + 0.65 * dt60; bs.angle = bs.rot; bs.timer = bs.timer - dt60
@@ -1561,6 +1836,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       bs.x = bs.x + cos(ra) * 11.875 * dt60; bs.y = bs.y + sin(ra) * 11.875 * dt60
       if (e.x - bs.x)^2 + (e.y - bs.y)^2 <= 42 * 42 then
         e.boomerangScythe = nil; e.isUnarmed = false; e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = 14
+        setAttackAnim(e, "SCYTHE_BOOMERANG", "CATCH", 14, 1)
+        if audioMod and audioMod.play then audioMod.play("vamp_scythe_draw") end
         return
       end
     end
@@ -1570,13 +1847,16 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if (player.x - bs.x)^2 + (player.y - bs.y)^2 <= (34 + (player.radius or 14))^2 then
       bossHazards.applyHazardDamage(world, player, floor((e.dmg or 246) * 0.25 + 0.5), { source = "SCYTHE_BOOMERANG", bossIFrames = 20, audioMod = audioMod, cam = cam }, combat)
     end
-    if e.actionTimer <= 0 then e.boomerangScythe = nil; e.isUnarmed = false; e.actionState = "CHASE"; e.skillCooldown = 14 end
+    if e.actionTimer <= 0 then
+      e.boomerangScythe = nil; e.isUnarmed = false; e.actionState = "CHASE"; e.skillCooldown = 14
+      setAttackAnim(e, "SCYTHE_BOOMERANG", "CATCH", 14, 1)
+    end
     return
 
   elseif st == "DEATH_TOLL_ACTIVE" and e.deathToll then
     local dtObj = e.deathToll
     if dtObj.active then
-      dtObj.x = e.x; dtObj.y = e.y - 155
+      dtObj.x = e.x; dtObj.y = e.y - 200
     end
     if (dtObj.chimesLeft or 0) > 0 then
       dtObj.nextChimeTimer = (dtObj.nextChimeTimer or 0) - dt60
@@ -1589,9 +1869,13 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           x = e.x, y = e.y, r = 25, radius = 25, maxR = 680, maxRadius = 680,
           safeOffset = idx * 1.1, baseGapAngle = idx * 1.1, gapCount = 3, gapHalfWidth = 0.585, hitPlayer = false
         }
-        if audioMod and audioMod.play then audioMod.play("boss") end
+        setAttackAnim(e, "DEATH_TOLL", "STRIKE", 24, idx)
+        if audioMod and audioMod.play then audioMod.play("boss"); audioMod.play("altar_stone_thud"); audioMod.play("bell_toll") end
         if cam and cam.triggerShake then cam.triggerShake(10 + idx * 2) end
       end
+    end
+    if e.attackAnim and e.attackAnim.skill == "DEATH_TOLL" and e.attackAnim.phase == "STRIKE" and e.attackAnim.t >= 0.99 then
+      setAttackAnim(e, "DEATH_TOLL", "CHANNEL", 40, dtObj.chimeCount or 1)
     end
     for i = #dtObj.rings, 1, -1 do
       local rg = dtObj.rings[i]
@@ -1623,6 +1907,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if curR >= maxR then table.remove(dtObj.rings, i) end
     end
     if (dtObj.chimesLeft or 0) <= 0 and #dtObj.rings == 0 then
+      setAttackAnim(e, "DEATH_TOLL", "RECOVER", 16, 3)
       e.deathToll = nil; e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = e.isEnraged and 14 or 18
     end
     return
@@ -1630,6 +1915,12 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif st == "WALL_OF_RESTLESS_ACTIVE" and e.wallOfRestless then
     local wl = e.wallOfRestless
     wl.life = wl.life - dt60
+    if (e.wallLaunchAnimTimer or 0) > 0 then
+      e.wallLaunchAnimTimer = max(0, e.wallLaunchAnimTimer - dt60)
+      if e.wallLaunchAnimTimer <= 0 then
+        setAttackAnim(e, "WALL_OF_RESTLESS", "CHANNEL", 120, 1)
+      end
+    end
     wl.x = wl.x + cos(wl.angle) * 3.5 * dt60
     wl.y = wl.y + sin(wl.angle) * 3.5 * dt60
     local ca, sa = cos(wl.angle), sin(wl.angle)
@@ -1645,6 +1936,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     wl.shardAcc = (wl.shardAcc or 0) + dt60
     if wl.shardAcc >= (e.isPhase3 and 34 or 46) then
       wl.shardAcc = 0
+      triggerAnimPulse(e, 16)
       local aim = atan2(dy, dx)
       world.enemyBullets[#world.enemyBullets + 1] = {
         x = e.x, y = e.y, vx = cos(aim) * 5.2, vy = sin(aim) * 5.2, angle = aim,
@@ -1652,7 +1944,10 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       }
       if audioMod and audioMod.play then audioMod.play("shoot") end
     end
-    if wl.life <= 0 then e.wallOfRestless = nil; e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = e.isPhase3 and 12 or 16 end
+    if wl.life <= 0 then
+      setAttackAnim(e, "WALL_OF_RESTLESS", "RECOVER", 16, 1)
+      e.wallOfRestless = nil; e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = e.isPhase3 and 12 or 16
+    end
     return
 
   elseif st == "PURGATORY_CHAINS_ACTIVE" then
@@ -1700,6 +1995,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     if sk == "SOUL_LANCES" or sk == "GRAVE_CROSS" or sk == "WAILING_RING" then
       beginReaperRanged(e, player, sk)
       if audioMod and audioMod.play then audioMod.play("charge") end
+    elseif sk == "DOUBLE_CLEAVE" then
+      executeSkill(world, player, e, combat, bossHazards, audioMod, cam)
     elseif sk == "PHANTOM_BLINK" then
       local lead = enr and 26 or 18
       local px, py = player.x + (player.vx or 0) * lead, player.y + (player.vy or 0) * lead
@@ -1708,8 +2005,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       e.blinkTarget = { x = tx, y = ty, angle = flank, cleaveAngle = atan2(py - ty, px - tx) }
       e.actionState = "BLINK_AIM"
       e.actionTimer = enr and 36 or 46
+      setAttackAnim(e, "PHANTOM_BLINK", "WINDUP", e.actionTimer, 1)
     else
-      e.actionTimer = enr and 36 or 44
+      e.actionTimer = (sk == "PHANTOM_TRIAD_SLASH") and (enr and 18 or 24) or (enr and 36 or 44)
       if sk == "SCYTHE_BOOMERANG" then e.actionState = "WINDUP_BOOMERANG"
       elseif sk == "SOUL_WELLS" then e.actionState = "WINDUP_SOUL_WELLS"
       elseif sk == "PHANTOM_TRIAD_SLASH" then e.actionState = "WINDUP_TRIAD_SLASH"
@@ -1718,6 +2016,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       elseif sk == "PURGATORY_CHAINS" then e.actionState = "WINDUP_PURGATORY_CHAINS"
       elseif sk == "WALL_OF_RESTLESS" then e.actionState = "WINDUP_WALL_OF_RESTLESS"
       else e.actionState = "WINDUP" end
+      setAttackAnim(e, sk, "WINDUP", e.actionTimer, 1)
     end
   end
 end
@@ -1816,6 +2115,124 @@ function M.runIntroUnitTest(worldMod, playerMod, spawner, cam, environment, comb
 
   environment.setThemeImmediate(prevTheme)
   print("[UNIT BOSS4 INTRO LIFECYCLE] OK 360f sfx=9beats skip=OK")
+  return true
+end
+
+function M.runAttacksUnitTest(worldMod, playerMod, spawner, cam, environment, combat, bossHazards)
+  local prevTheme = environment.getTheme()
+  environment.setThemeImmediate("REAPER")
+  local mockAudio = { play = function() end }
+
+  -- 1. SCYTHE_BOOMERANG: trajetória real OUT (>= maxDist-12) -> GRINDING -> RETURNING -> CATCH
+  do
+    local w = worldMod.new({ arenaTheme = "REAPER", sandboxMode = true })
+    local p = { x = 320, y = 0, radius = 14, hp = 500, maxHp = 500, iFrames = 9999, bossIFrames = 9999, characterKey = "KNIGHT" }
+    local b = spawner.spawnBoss(w, p, 3, nil, cam, combat)
+    w.currentBoss = b
+    b.x, b.y = 0, 0; b.actionState = "CHASE"; b.isTargetable = true; b.isEnraged = true; b.hasEnraged = true; b.cinematicCompletedPhase = 2
+    b.currentSkill = "SCYTHE_BOOMERANG"; b.aimAngle = 0
+    executeSkill(w, p, b, combat, bossHazards, mockAudio, cam)
+    assert(b.boomerangScythe ~= nil and b.boomerangScythe.moveAngle == 0, "Boomerang must preserve moveAngle")
+    local maxReached = 0
+    local sawGrind, sawReturn, caught = false, false, false
+    for _ = 1, 200 do
+      if not b.boomerangScythe then
+        caught = true
+        break
+      end
+      local d = sqrt((b.boomerangScythe.x - b.boomerangScythe.sx)^2 + (b.boomerangScythe.y - b.boomerangScythe.sy)^2)
+      if d > maxReached then maxReached = d end
+      if b.boomerangScythe.phase == "GRINDING" then sawGrind = true end
+      if b.boomerangScythe.phase == "RETURNING" then sawReturn = true end
+      M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+    end
+    assert(maxReached >= 320, "Boomerang did not travel far enough (bug regression!): " .. tostring(maxReached))
+    assert(sawGrind and sawReturn and caught, "Boomerang did not complete GRINDING -> RETURNING -> CATCH")
+    assert(b.isUnarmed == false and b.attackAnim.phase == "CATCH", "Boomerang catch did not reset armed state/anim")
+  end
+
+  -- 2. DOUBLE_CLEAVE sincronizado + cancelamento seguro em RECOVERY
+  do
+    local w = worldMod.new({ arenaTheme = "REAPER", sandboxMode = true })
+    local p = { x = 140, y = 0, radius = 14, hp = 500, maxHp = 500, iFrames = 9999, bossIFrames = 9999, characterKey = "KNIGHT" }
+    local b = spawner.spawnBoss(w, p, 3, nil, cam, combat)
+    w.currentBoss = b
+    b.x, b.y = 0, 0; b.actionState = "CHASE"; b.isTargetable = true; b.cinematicCompletedPhase = 3
+    b.currentSkill = "DOUBLE_CLEAVE"; b.aimAngle = 0
+    executeSkill(w, p, b, combat, bossHazards, mockAudio, cam)
+    assert(b.actionState == "DOUBLE_CLEAVE_ACTIVE" and b.cleaveStep == 1, "DOUBLE_CLEAVE must enter DOUBLE_CLEAVE_ACTIVE step 1")
+    local sawHit1Strike, sawHit2Windup, sawHit2Strike = false, false, false
+    for _ = 1, 140 do
+      M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+      local a = b.attackAnim
+      if a.skill == "DOUBLE_CLEAVE" and a.step == 1 and a.phase == "STRIKE" then sawHit1Strike = true end
+      if a.skill == "DOUBLE_CLEAVE" and a.step == 2 and a.phase == "WINDUP" then sawHit2Windup = true end
+      if a.skill == "DOUBLE_CLEAVE" and a.step == 2 and a.phase == "STRIKE" then sawHit2Strike = true end
+      if b.actionState == "CHASE" then break end
+    end
+    assert(sawHit1Strike and sawHit2Windup and sawHit2Strike, "DOUBLE_CLEAVE did not play synchronized Hit1/Hit2 states")
+    assert(#(b.delayedActions or {}) == 0, "DOUBLE_CLEAVE must not use orphan delayedActions")
+
+    -- Interrupção no meio do combo por quebra de lanternas
+    b.currentSkill = "DOUBLE_CLEAVE"; b.aimAngle = 0
+    executeSkill(w, p, b, combat, bossHazards, mockAudio, cam)
+    for i = 1, #(b.lanterns or {}) do b.lanterns[i].hp = 0; b.lanterns[i].dead = true end
+    M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+    assert(b.actionState == "RECOVERY" and b.attackAnim.active == false, "Lantern break must cancel DOUBLE_CLEAVE cleanly")
+    local leftover = 0
+    for i = 1, #(w.bossTelegraphs or {}) do
+      if w.bossTelegraphs[i].boss == b and w.bossTelegraphs[i].type == "SCYTHE_CLEAVE" then leftover = leftover + 1 end
+    end
+    assert(leftover == 0, "Lantern break must cancel pending SCYTHE_CLEAVE telegraphs")
+  end
+
+  -- 3. PHANTOM_BLINK & PHANTOM_TRIAD_SLASH sincronizados + PURGATORY_CHAINS Parricídio
+  do
+    local w = worldMod.new({ arenaTheme = "REAPER", sandboxMode = true })
+    local p = { x = 220, y = 0, radius = 14, hp = 500, maxHp = 500, iFrames = 9999, bossIFrames = 9999, characterKey = "KNIGHT" }
+    local b = spawner.spawnBoss(w, p, 3, nil, cam, combat)
+    w.currentBoss = b
+    b.x, b.y = 0, 0; b.actionState = "CHASE"; b.isTargetable = true; b.isEnraged = true; b.hasEnraged = true; b.cinematicCompletedPhase = 2
+
+    b.currentSkill = "PHANTOM_BLINK"; b.aimAngle = 0
+    executeSkill(w, p, b, combat, bossHazards, mockAudio, cam)
+    assert(b.actionState == "BLINK_STRIKE_ACTIVE", "PHANTOM_BLINK must enter BLINK_STRIKE_ACTIVE")
+    for _ = 1, 70 do
+      M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+      if b.actionState == "CHASE" then break end
+    end
+
+    b.currentSkill = "PHANTOM_TRIAD_SLASH"; b.aimAngle = 0
+    executeSkill(w, p, b, combat, bossHazards, mockAudio, cam)
+    assert(b.actionState == "TRIAD_SLASH_ACTIVE" and #b.triadClones == 2, "PHANTOM_TRIAD_SLASH must spawn 2 clones & enter TRIAD_SLASH_ACTIVE")
+    assert(b.triadClones[1].telegraphed == true, "Triad clones must spawn telegraphs in sync")
+    local sawTriadStrike = false
+    for _ = 1, 70 do
+      M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+      if b.attackAnim.skill == "PHANTOM_TRIAD_SLASH" and b.attackAnim.phase == "STRIKE" then sawTriadStrike = true end
+      if b.actionState == "CHASE" then break end
+    end
+    assert(sawTriadStrike, "PHANTOM_TRIAD_SLASH must play STRIKE")
+
+    b.currentSkill = "PURGATORY_CHAINS"; b.aimAngle = 0
+    executeSkill(w, p, b, combat, bossHazards, mockAudio, cam)
+    assert(b.purgatoryChains ~= nil, "PURGATORY_CHAINS must initialize cage")
+    -- Posiciona âncora ao alcance do cleave interno e valida Parricídio sincronizado
+    b.purgatoryChains.shatteredLinkIndex = 2
+    b.purgatoryChains.anchors[1].x = b.x + 100
+    b.purgatoryChains.anchors[1].y = b.y
+    b.purgatoryChains.cleaveCd = 0
+    p.iFrames = 0; p.x = b.x + 80; p.y = b.y
+    local sawParricide = false
+    for _ = 1, 60 do
+      M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+      if b.actionState == "RECOVERY" and b.isVulnerable then sawParricide = true; break end
+    end
+    assert(sawParricide, "PURGATORY_CHAINS cleave must trigger Parricide stun when anchor is in range")
+  end
+
+  environment.setThemeImmediate(prevTheme)
+  print("[UNIT BOSS4 ATTACKS LIFECYCLE] OK boomerang=OUT/GRIND/RET/CATCH double_cleave=SYNC/CANCEL blink/triad/parricide=OK")
   return true
 end
 
