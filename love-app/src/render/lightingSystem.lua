@@ -362,63 +362,95 @@ function M.getBoss1IntroLightParams(boss)
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 end
 
--- Zero-GC dynamic light envelope synchronized to Boss 3's 4-act 360f SPAWN_INTRO
+-- Zero-GC dynamic light envelope synchronized to Boss 3's 5-act 360f SPAWN_INTRO ("A Montagem Macabra")
 function M.getBoss3IntroLightParams(boss)
   local bl = BOSS_LIGHTS[3]
   local bx = (boss and boss.x) or 0
   local by = (boss and boss.y) or 0
+  local facing = ((boss and boss.facing or 1) < 0) and -1 or 1
+  local embedX = bx + facing * 72
+  local p1AuxX = bx - facing * 125
+  local p1AuxY = by - 145
   local introMax = max(1, (boss and boss.introDuration) or 360)
   local p = clamp01(1 - (((boss and boss.introTimer) or 0) / introMax))
 
   local ly, rad, r, g, b, intensity
-  local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
+  local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 
-  if p < 0.25 then
-    -- Act 1: Sepulchral seal opening on abbey stone
-    local u = seg(p, 0.00, 0.25)
-    ly = by + 105
-    rad = lerp(140, 235, u)
-    r, g, b = lerp(0.12, 0.18, u), lerp(0.56, 0.74, u), lerp(0.64, 0.82, u)
-    intensity = lerp(0.18, 0.36, u)
-  elseif p < 0.50 then
-    -- Act 2: Colossal scythe slams down, dark mist & lanterns emerge
-    local u = seg(p, 0.25, 0.50)
-    local slam = (p >= 0.30 and p <= 0.42) and sin(seg(p, 0.30, 0.42) * PI) or 0
-    ly = by + lerp(105, 24, smoothstep(u))
-    rad = lerp(235, 320, u) + 64 * slam
-    r = lerp(0.18, 0.22, u) + 0.12 * slam
-    g = min(0.92, lerp(0.74, 0.84, u) + 0.06 * slam)
-    b = min(0.96, lerp(0.82, 0.90, u) + 0.04 * slam)
-    intensity = min(0.72, lerp(0.36, 0.52, u) + 0.18 * slam)
-    auxX, auxY = bx + 28, by + 115
-    auxRad = 170
-    auxR, auxG, auxB = 0.20, 0.80, 0.86
-    auxInt = 0.18 + 0.16 * slam
-  elseif p < 0.75 then
-    -- Act 3: Colossal skeleton & scythe materialize out of dark mist
-    local u = seg(p, 0.50, 0.75)
-    ly = by + lerp(24, -18, smoothstep(u))
-    rad = lerp(320, 380, u)
-    r, g, b = lerp(0.22, 0.24, u), lerp(0.84, 0.86, u), lerp(0.90, 0.92, u)
-    intensity = lerp(0.52, 0.60, u)
-    auxX, auxY = bx, by + 95
-    auxRad = lerp(170, 140, u)
-    auxR, auxG, auxB = 0.16, 0.70, 0.78
-    auxInt = lerp(0.18, 0.08, u)
+  if p < 0.18 then
+    -- Act 1: Falling & embedded anchor scythe on abbey stone
+    local u = seg(p, 0.00, 0.18)
+    local fallU = smoothstep(seg(p, 0.00, 0.13))
+    local slam = (p >= 0.12 and p <= 0.18) and sin(seg(p, 0.12, 0.18) * PI) or 0
+    ly = by + lerp(110, 96, smoothstep(u))
+    rad = lerp(155, 225, u) + 46 * slam
+    r = lerp(0.18, 0.34, u) + 0.12 * slam
+    g = lerp(0.56, 0.72, u) + 0.10 * slam
+    b = lerp(0.64, 0.76, u) + 0.08 * slam
+    intensity = min(0.72, lerp(0.18, 0.34, u) + 0.22 * slam)
+    auxX = embedX
+    auxY = by + lerp(-120, 115, fallU)
+    auxRad = lerp(100, 165, fallU) + 38 * slam
+    auxR, auxG, auxB = 0.20, 0.84, 0.90
+    auxInt = lerp(0.10, 0.24, fallU) + 0.18 * slam
+  elseif p < 0.42 then
+    -- Act 2: Bone-by-bone reassembly rising toward torso
+    local ez = smoothstep(seg(p, 0.18, 0.42))
+    ly = by + lerp(96, 36, ez)
+    rad = lerp(225, 270, ez)
+    r = lerp(0.34, 0.74, ez)
+    g = lerp(0.72, 0.76, ez)
+    b = lerp(0.76, 0.72, ez)
+    intensity = lerp(0.34, 0.40, ez)
+    auxX = embedX
+    auxY = by + lerp(115, 64, ez)
+    auxRad = lerp(165, 150, ez)
+    auxR, auxG, auxB = 0.20, 0.84, 0.90
+    auxInt = lerp(0.24, 0.22, ez)
+  elseif p < 0.66 then
+    -- Act 3: Full-body lever pull up along embedded shaft
+    local ez = smoothstep(seg(p, 0.42, 0.66))
+    ly = by + lerp(36, -6, ez)
+    rad = lerp(270, 305, ez)
+    r = lerp(0.74, bl[1], ez)
+    g = lerp(0.76, bl[2], ez)
+    b = lerp(0.72, bl[3], ez)
+    intensity = lerp(0.40, 0.45, ez)
+    auxX = embedX
+    auxY = by + lerp(64, -20, ez)
+    auxRad = lerp(150, 145, ez)
+    auxR, auxG, auxB = 0.20, 0.86, 0.92
+    auxInt = lerp(0.22, 0.24, ez)
+  elseif p < 0.86 then
+    -- Act 4: Two-handed pullout, overhead flourish arc & lantern ignition
+    local ez = smoothstep(seg(p, 0.66, 0.86))
+    local pullFlare = (p >= 0.72 and p <= 0.86) and sin(seg(p, 0.72, 0.86) * PI) or 0
+    local arcU = smoothstep(seg(p, 0.73, 0.86))
+    local omt = 1 - arcU
+    ly = by + lerp(-6, -18, ez)
+    rad = lerp(305, 345, ez) + 42 * pullFlare
+    r = bl[1]
+    g = min(0.92, bl[2] + 0.08 * pullFlare)
+    b = min(0.94, bl[3] + 0.16 * pullFlare)
+    intensity = min(0.68, lerp(0.45, 0.52, ez) + 0.16 * pullFlare)
+    auxX = omt * omt * embedX + 2 * omt * arcU * bx + arcU * arcU * p1AuxX
+    auxY = omt * omt * (by - 20) + 2 * omt * arcU * (by - 210) + arcU * arcU * p1AuxY
+    auxRad = lerp(145, 130, ez) + 34 * pullFlare
+    auxR, auxG, auxB = 0.20, 0.86, 0.92
+    auxInt = min(0.48, lerp(0.24, 0.28, ez) + 0.18 * pullFlare)
   else
-    -- Act 4: Shockwave crest -> smooth convergence to BOSS_LIGHTS[3]
-    local ez = smoothstep(seg(p, 0.75, 1.00))
-    local crest = (p <= 0.86) and sin(seg(p, 0.75, 0.86) * PI) or 0
-    ly = by + lerp(-18, -42, ez)
-    rad = lerp(380, bl[4], ez) + 48 * crest
-    r = lerp(0.24, bl[1], ez)
-    g = lerp(0.86, bl[2], ez)
-    b = lerp(0.92, bl[3], ez)
-    intensity = min(0.74, lerp(0.60, bl[5], ez) + 0.12 * crest)
-    auxX, auxY = bx, by + 95
-    auxRad = 140
-    auxR, auxG, auxB = 0.16, 0.70, 0.78
-    auxInt = lerp(0.08, 0.0, ez)
+    -- Act 5: Silent verdict -> exact convergence to P1 combat profile
+    local ez = smoothstep(seg(p, 0.86, 1.00))
+    local wavePulse = (p <= 0.94) and sin(seg(p, 0.86, 0.94) * PI) or 0
+    ly = by + lerp(-18, -6, ez)
+    rad = lerp(345, bl[4], ez) + 28 * wavePulse
+    r, g, b = bl[1], bl[2], bl[3]
+    intensity = min(0.64, lerp(0.52, bl[5], ez) + 0.08 * wavePulse)
+    auxX = p1AuxX
+    auxY = p1AuxY
+    auxRad = lerp(130, 115, ez)
+    auxR, auxG, auxB = 0.20, 0.86, 0.92
+    auxInt = lerp(0.28, 0.22, ez)
   end
 
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt

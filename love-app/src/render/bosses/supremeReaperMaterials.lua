@@ -44,6 +44,30 @@ local function hashUnit(n)
   return s - floor(s)
 end
 
+local function solveTwoBoneIK(sx, sy, tx, ty, l1, l2, bendDir)
+  local dx, dy = tx - sx, ty - sy
+  local dist = sqrt(dx * dx + dy * dy)
+  local ux, uy
+  if dist < 1e-4 then
+    ux, uy = 0.0, 1.0
+    dist = 1e-4
+  else
+    ux, uy = dx / dist, dy / dist
+  end
+  local minD = abs(l1 - l2) + 0.25
+  local maxD = (l1 + l2) * 0.996
+  local d = min(maxD, max(minD, dist))
+  local ex = sx + ux * d
+  local ey = sy + uy * d
+  local a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+  local h2 = l1 * l1 - a * a
+  local h = (h2 > 0) and sqrt(h2) or 0.0
+  local bSign = (bendDir and bendDir < 0) and -1.0 or 1.0
+  local jx = sx + ux * a + (-uy * bSign) * h
+  local jy = sy + uy * a + ( ux * bSign) * h
+  return jx, jy, ex, ey
+end
+
 -- ============================================================================
 -- 1. Constantes de Geometria, Rig Colossal (+50%) & Ritmo de Animação
 -- ============================================================================
@@ -768,6 +792,7 @@ M.lerp = lerp
 M.smoothstep = smoothstep
 M.seg = seg
 M.hashUnit = hashUnit
+M.solveTwoBoneIK = solveTwoBoneIK
 M.makeLinDesc = makeLinDesc
 M.makeRadDesc = makeRadDesc
 M.makeDynRadDesc = makeDynRadDesc
@@ -1377,7 +1402,7 @@ function M.drawAnatomicalBone(x0, y0, x1, y1, shaftW, cond0, cond1, pal, isShado
 end
 
 -- 2. Mão esquelética aberta ampliada com carpo, metacarpos e 5 dedos em 3 segmentos (silhouette-first)
-function M.drawBoneHandOpen(wx, wy, dirSign, scale, pal, isShadowPass)
+local function drawBoneHandOpenImpl(wx, wy, dirSign, scale, pal, isShadowPass)
   local dir = (dirSign and dirSign < 0) and -1 or 1
   local sc = scale or 1.0
   local ds = dir * sc
@@ -1545,6 +1570,18 @@ function M.drawBoneHandOpen(wx, wy, dirSign, scale, pal, isShadowPass)
   vg.pop()
 end
 
+function M.drawBoneHandOpen(wx, wy, dirSign, scale, pal, isShadowPass, rot)
+  if rot and rot ~= 0 then
+    vg.push()
+    vg.translate(wx, wy)
+    vg.rotate(rot)
+    drawBoneHandOpenImpl(0, 0, dirSign, scale, pal, isShadowPass)
+    vg.pop()
+    return
+  end
+  drawBoneHandOpenImpl(wx, wy, dirSign, scale, pal, isShadowPass)
+end
+
 -- 3. Mão frontal robusta abraçando a haste da foice (4 dedos largos + polegar oposto, silhouette-first)
 function M.drawBoneHandGrip(cx, cy, shaftHalfW, pal, isShadowPass)
   local sw = shaftHalfW or 3.6
@@ -1664,7 +1701,7 @@ function M.drawBoneHandGrip(cx, cy, shaftHalfW, pal, isShadowPass)
 end
 
 -- 4. Pé esquelético amplo (14.5u x 18.5u): calcanhar discreto, tarso arredondado em domo e 5 raios longos em leque (silhouette-first)
-function M.drawBoneFoot(ax, ay, side, pal, isShadowPass)
+local function drawBoneFootImpl(ax, ay, side, pal, isShadowPass)
   local s = (side and side < 0) and -1 or 1
 
   POLY_PENT[1],  POLY_PENT[2]  = ax - 2.6 * s, ay
@@ -1795,6 +1832,18 @@ function M.drawBoneFoot(ax, ay, side, pal, isShadowPass)
   end
 
   vg.pop()
+end
+
+function M.drawBoneFoot(ax, ay, side, pal, isShadowPass, rot)
+  if rot and rot ~= 0 then
+    vg.push()
+    vg.translate(ax, ay)
+    vg.rotate(rot)
+    drawBoneFootImpl(0, 0, side, pal, isShadowPass)
+    vg.pop()
+    return
+  end
+  drawBoneFootImpl(ax, ay, side, pal, isShadowPass)
 end
 
 -- ============================================================================

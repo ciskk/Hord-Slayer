@@ -112,6 +112,11 @@ local EXTRA_QA_SCENARIOS = {
   "boss1_mist_dash_qa",
   "v1_boss1_mist_combat",
   "v1_boss3_intro",
+  "v1_boss3_intro_act1",
+  "v1_boss3_intro_act2",
+  "v1_boss3_intro_act3",
+  "v1_boss3_intro_act4",
+  "v1_boss3_intro_act5",
   "v1_boss3_reaper_p1",
   "v1_boss3_reaper_p2",
   "v1_boss3_reaper_vuln",
@@ -570,6 +575,31 @@ local BOSS1_INTRO_SCENES = {
   v1_boss1_intro_skip       = { progress = 0.65,  titleTimer = 126, addShockwave = false, addBloodPools = false, forceSkipHint = true },
   v1_boss1_intro_end        = { progress = 0.97,  titleTimer = 0,   addShockwave = false, addBloodPools = true  },
 }
+
+local BOSS3_INTRO_SCENES = {
+  v1_boss3_intro      = { progress = 0.795, titleTimer = 155, titleMaxTimer = 175 },
+  v1_boss3_intro_act1 = { progress = 0.14,  titleTimer = 0,   titleMaxTimer = 175 },
+  v1_boss3_intro_act2 = { progress = 0.34,  titleTimer = 0,   titleMaxTimer = 175 },
+  v1_boss3_intro_act3 = { progress = 0.56,  titleTimer = 0,   titleMaxTimer = 175 },
+  v1_boss3_intro_act4 = { progress = 0.795, titleTimer = 155, titleMaxTimer = 175 },
+  v1_boss3_intro_act5 = { progress = 0.96,  titleTimer = 0,   titleMaxTimer = 175 },
+}
+
+local function applyBoss3IntroQaState(b, cfg, p)
+  b.x = p.x + 200; b.y = p.y - 10; b.facing = -1
+  b.actionState = "SPAWN_INTRO"
+  b.introDuration = 360
+  b.introTimer = 360 * (1 - cfg.progress)
+  b.introAnimFrame = 45
+  b.isTargetable = false
+  b.walkPhase = 0; b.moveSpeedNorm = 0; b.jawDrop = 0; b.jawTarget = 0
+  b.tilt = 0; b.scytheAngle = 0
+  b.titleTimer = cfg.titleTimer; b.titleMaxTimer = cfg.titleMaxTimer
+  b.hasTriggeredTitle = (cfg.titleTimer > 0)
+  b.introBeatFall = true; b.introBeatSlam = true; b.introBeatBell1 = true
+  b.introBeatSpine = true; b.introBeatNeck = true; b.introBeatGrab = true
+  b.introBeatBell2 = true; b.introBeatPull = true; b.introBeatBell3 = true
+end
 
 local BOSS3_DEATH_SCENES = {
   v1_boss3_death_act1 = { progress = 0.14 },
@@ -2319,7 +2349,9 @@ function qa.setupParityScene(scene, deps)
     p.iFrames = 999999
     return true
 
-  elseif scene == "v1_boss3_intro" then
+  elseif BOSS3_INTRO_SCENES[scene] then
+    local cfg = BOSS3_INTRO_SCENES[scene]
+    local introMod = require("src.render.bosses.supremeReaperIntro")
     deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
     local world = deps.getWorld()
     local p = playerMod.player
@@ -2328,18 +2360,8 @@ function qa.setupParityScene(scene, deps)
     world.gems = {}
     local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 3
-    boss.x = p.x + 200; boss.y = p.y - 10; boss.facing = -1
-    boss.actionState = "SPAWN_INTRO"
-    boss.introDuration = 360
-    boss.introTimer = 360 * (1 - 0.65)
-    boss.introAnimFrame = 45
-    boss.isTargetable = false
-    boss.walkPhase = 0; boss.moveSpeedNorm = 0; boss.jawDrop = 0; boss.jawTarget = 0
-    boss.titleTimer = 110; boss.titleMaxTimer = 180; boss.hasTriggeredTitle = true
-    boss.s1 = true; boss.s2 = true; boss.s3 = true
-    local isPortrait = cam.viewH > cam.viewW
-    local fZoom = cam.baseZoom * (isPortrait and 0.81 or 0.76)
-    local fX, fY = boss.x, boss.y - (isPortrait and 14 or 20)
+    applyBoss3IntroQaState(boss, cfg, p)
+    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
     cam.cinematic.isCinematic = true
     cam.cinematic.returningToPlayer = false
     cam.cinematic.letterboxProgress = 1.0
@@ -4288,7 +4310,8 @@ function qa.stepParityScript(scene, frame, deps)
         end
       end
     end
-  elseif scene == "v1_boss3_intro" then
+  elseif BOSS3_INTRO_SCENES[scene] then
+    local cfg = BOSS3_INTRO_SCENES[scene]
     input.x = 0; input.y = 0
     if p then
       p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
@@ -4299,11 +4322,7 @@ function qa.stepParityScript(scene, frame, deps)
       world.waveAnnouncement = nil
       local b = world.currentBoss
       if b and p then
-        b.x = p.x + 200; b.y = p.y - 10; b.facing = -1
-        b.actionState = "SPAWN_INTRO"; b.introDuration = 360; b.introTimer = 360 * (1 - 0.65)
-        b.introAnimFrame = 45; b.isTargetable = false
-        b.walkPhase = 0; b.moveSpeedNorm = 0; b.jawDrop = 0; b.jawTarget = 0
-        b.hasTriggeredTitle = true; b.titleTimer = 110; b.titleMaxTimer = 180
+        applyBoss3IntroQaState(b, cfg, p)
       end
     end
   elseif scene == "v1_boss4_intro" then

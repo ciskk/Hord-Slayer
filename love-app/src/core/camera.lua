@@ -229,6 +229,7 @@ end
 local abyssSovereignIntroDeath = require("src.render.bosses.abyssSovereignIntroDeath")
 local abyssalMonolithIntro = require("src.render.bosses.abyssalMonolithIntro")
 local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
+local supremeReaperIntro = require("src.render.bosses.supremeReaperIntro")
 local apophisIntro = require("src.render.bosses.apophisIntro")
 
 -- Smooth boss SPAWN_INTRO / DEATH_COLLAPSE camera framing + graceful ease-back to player
@@ -421,21 +422,10 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
       focusX = fX
       focusY = fY
     elseif boss.bossId == 3 and st == "SPAWN_INTRO" then
-      local isPortrait = cam.viewH > cam.viewW
-      local prog = math_min(1, math_max(0, 1 - (boss.introTimer or 0) / math_max(1, boss.introDuration or 360)))
-      local zA = isPortrait and 0.78 or 0.80
-      local zB = isPortrait and 0.82 or 0.76
-      local zC = isPortrait and 0.79 or 0.75
-      local zMult
-      if prog < 0.50 then
-        local u = prog / 0.50; u = u * u * (3 - 2 * u)
-        zMult = zA + (zB - zA) * u
-      else
-        local u = math_min(1, (prog - 0.50) / 0.50); u = u * u * (3 - 2 * u)
-        zMult = zB + (zC - zB) * u
-      end
-      targetZoom = cam.baseZoom * zMult
-      focusY = boss.y - (isPortrait and (10 + 6 * prog) or (16 + 6 * prog))
+      local fZoom, fX, fY = supremeReaperIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+      targetZoom = fZoom
+      focusX = fX
+      focusY = fY
     elseif boss.bossId == 5 and st == "SPAWN_INTRO" then
       local fZoom, fX, fY, customDecay = apophisIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, player)
       targetZoom = fZoom

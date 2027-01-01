@@ -255,6 +255,23 @@ function M.getGripPosition(e, bob, isDual, collapseProg, isOffhand, frameCount)
   return -mats.DUAL_SCYTHE_PIVOT_X, mats.DUAL_SCYTHE_PIVOT_Y + b + cp * 10, -0.16 - baseAng * 0.6 + sin(fc * 0.08) * 0.03
 end
 
+function M.getShaftPoint(sx, sy, rot, scale, localY)
+  local sc = scale or 1.0
+  local r = rot or 0.0
+  local d = (localY or 0.0) * sc
+  return (sx or 0) - d * sin(r), (sy or 0) + d * cos(r)
+end
+
+function M.drawGripHandAt(gx, gy, gripRot, shaftHalfW, isOffhand, pal, isShadowPass)
+  local usePal = pal or mats.PALS.p1
+  vg.push()
+  vg.translate(gx or 0, gy or 0)
+  if gripRot and gripRot ~= 0 then vg.rotate(gripRot) end
+  if isOffhand then vg.scale(-1, 1) end
+  mats.drawBoneHandGrip(0, 0, shaftHalfW or 3.6, usePal, isShadowPass == true)
+  vg.pop()
+end
+
 function M.drawGripHandOverlay(e, bob, isDual, collapseProg, isOffhand, frameCount, pal, isShadowPass)
   local fc = frameCount or 0
   if isShadowPass == nil then isShadowPass = (e and e._isShadowPass) == true end
@@ -265,16 +282,7 @@ function M.drawGripHandOverlay(e, bob, isDual, collapseProg, isOffhand, frameCou
     pal = selectPalette(isVuln, isEnraged, isP3)
   end
   local gx, gy, gripRot = M.getGripPosition(e, bob, isDual, collapseProg, isOffhand, fc)
-
-  vg.push()
-  vg.translate(gx, gy)
-  vg.rotate(gripRot)
-  if isOffhand then
-    vg.scale(-1, 1)
-  end
-  local shaftHalf = isDual and 3.15 or 3.6
-  mats.drawBoneHandGrip(0, 0, shaftHalf, pal, isShadowPass)
-  vg.pop()
+  M.drawGripHandAt(gx, gy, gripRot, isDual and 3.15 or 3.6, isOffhand, pal, isShadowPass)
 end
 
 -- ============================================================================
@@ -760,9 +768,8 @@ local function drawRearCounterBlade(pal, gr, isVuln, isEnraged, isP3, isShadowPa
   vg.stroke()
 end
 
-local function drawScytheModel(e, isVuln, isEnraged, isP3, isShadowPass, outwardFlip)
+local function drawScytheModel(isEmbedded, isVuln, isEnraged, isP3, isShadowPass, outwardFlip)
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
-  local isEmbedded = (e and e._isEmbedded) == true
   local shaftBotY = isEmbedded and SHAFT_EMBED_BOT_Y or SHAFT_BOT_Y
 
   vg.push()
@@ -859,6 +866,16 @@ end
 -- ============================================================================
 -- 5. API Pública de Renderização das Foices & Chamas Desarmadas
 -- ============================================================================
+function M.drawFreeScythe(x, y, rot, scale, isEmbedded, isVuln, isEnraged, isP3, isShadowPass, outwardFlip)
+  local sc = scale or 1.0
+  vg.push()
+  vg.translate(x or 0, y or 0)
+  if rot and rot ~= 0 then vg.rotate(rot) end
+  if sc ~= 1.0 then vg.scale(sc, sc) end
+  drawScytheModel(isEmbedded == true, isVuln == true, isEnraged == true, isP3 == true, isShadowPass == true, outwardFlip == true)
+  vg.pop()
+end
+
 function M.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount, isP3, isShadowPass)
   local fc = frameCount or (e and e.clothWavePhase and floor(e.clothWavePhase * 30)) or 0
   if isP3 == nil then isP3 = (e and e.isPhase3) == true end
@@ -870,7 +887,7 @@ function M.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount,
   vg.translate(gx, gy)
   vg.rotate(gripRot)
   if isDual then vg.scale(0.86, 0.86) end
-  drawScytheModel(e, isVuln, isEnraged, isP3, isShadowPass, isDual)
+  drawScytheModel((e and e._isEmbedded) == true, isVuln, isEnraged, isP3, isShadowPass, isDual)
   vg.pop()
 end
 
@@ -884,7 +901,7 @@ function M.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount
   vg.translate(gx, gy)
   vg.rotate(gripRot)
   vg.scale(0.86, 0.86)
-  drawScytheModel(e, isVuln, isEnraged or isP3, isP3, isShadowPass, false)
+  drawScytheModel((e and e._isEmbedded) == true, isVuln, isEnraged or isP3, isP3, isShadowPass, false)
   vg.pop()
 end
 

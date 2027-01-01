@@ -5151,7 +5151,7 @@ local function runUnitAssertions()
       lines = {}, bolts = { { angle = 1.2, delay = 0, speed = 4.33, start = 70, radius = 11, range = 400, hit = false } } }
     local states = {
       { actionState = "SPAWN_INTRO", introTimer = 330, lanterns = mkL(3) },
-      { actionState = "SPAWN_INTRO", introTimer = 216, lanterns = mkL(3), introScytheEmbedded = true },
+      { actionState = "SPAWN_INTRO", introTimer = 216, lanterns = mkL(3) },
       { actionState = "SPAWN_INTRO", introTimer = 115, lanterns = mkL(3) },
       { actionState = "SPAWN_INTRO", introTimer = 36, lanterns = mkL(3) },
       { actionState = "CHASE", wingSpan = 1.15, lanterns = mkL(3) },
@@ -8278,13 +8278,16 @@ function love.load(args)
       local rMats = require("src.render.bosses.supremeReaperMaterials")
       local rRen = require("src.render.bosses.supremeReaperRenderer")
       local rScythe = require("src.render.bosses.supremeReaperScythe")
+      local rIntro = require("src.render.bosses.supremeReaperIntro")
       local rDeath = require("src.render.bosses.supremeReaperDeath")
       local rEnt = require("src.entities.bosses.supremeReaper")
       local okR = rMats.runPhase1UnitTest()
         and rRen.runPhase2UnitTest()
         and rScythe.runPhase3UnitTest()
         and rRen.runPhase4UnitTest()
+        and rIntro.runUnitTest()
         and rDeath.runUnitTest()
+        and rEnt.runIntroUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
         and rEnt.runDeathUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
       assert(okR == true, "Boss 4 (Thanatos) unit tests failed")
       local prevQ = graphicsQuality.getVisualQuality()
@@ -11527,7 +11530,7 @@ function love.draw()
       -- Q1: SPAWN_INTRO 4 Acts (Portal/Seal, Scythe Impact, Unfolding, Discharge)
       drawQ(0, 0, 0.62, function()
         sr.draw({ bossId = 3, x = -340, y = 40, radius = 44, introDuration = 360, facing = 1, actionState = "SPAWN_INTRO", introTimer = 332, lanterns = mkL(3, 95) }, 45, nil)
-        sr.draw({ bossId = 3, x = -115, y = 40, radius = 44, introDuration = 360, facing = 1, actionState = "SPAWN_INTRO", introTimer = 216, introScytheEmbedded = true, lanterns = mkL(3, 95) }, 45, nil)
+        sr.draw({ bossId = 3, x = -115, y = 40, radius = 44, introDuration = 360, facing = 1, actionState = "SPAWN_INTRO", introTimer = 216, lanterns = mkL(3, 95) }, 45, nil)
         sr.draw({ bossId = 3, x = 115, y = 40, radius = 44, introDuration = 360, facing = -1, actionState = "SPAWN_INTRO", introTimer = 115, lanterns = mkL(3, 95) }, 45, nil)
         sr.draw({ bossId = 3, x = 345, y = 40, radius = 44, introDuration = 360, facing = -1, actionState = "SPAWN_INTRO", introTimer = 46, lanterns = mkL(3, 95) }, 45, nil)
       end)

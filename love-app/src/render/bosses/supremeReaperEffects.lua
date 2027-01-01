@@ -1,6 +1,5 @@
 -- love-app/src/render/bosses/supremeReaperEffects.lua
--- 1:1 GPU vector port of Thanatos's intro rituals, ranged attacks & sub-mechanics:
---   introEffects.js (108L)
+-- 1:1 GPU vector port of Thanatos's ranged attacks & sub-mechanics:
 --   rangedEffects.js (371L)
 --   render.js sub-mechanics: lines 668-694, 2218-3191, 3398-3512
 
@@ -24,11 +23,6 @@ local function clamp01(v)
   return v
 end
 
-local function smoothstep(x)
-  local t = clamp01(x)
-  return t * t * (3 - 2 * t)
-end
-
 -- Reusable dashes
 local D_3_10 = { 3, 10 }
 local D_4_14 = { 4, 14 }
@@ -44,7 +38,6 @@ local D_10_6 = { 10, 6 }
 
 -- Pre-compiled static gradients
 local G = {
-  introGate = vg.compileStops({ { 0, "#031219" }, { 0.6, "#020408" }, { 1, "#164c50" } }),
   effigyMetal = vg.compileStops({
     { 0, "#73518e" }, { 0.4, "#241a3e" }, { 0.5, "#e7dafa" }, { 0.6, "#493260" }, { 1, "#b593d2" },
   }),
@@ -86,7 +79,7 @@ local G = {
 }
 
 -- Reusable descriptors (zero GC)
-local descLin = vg.linearGradientCompiled(0, 0, 1, 0, G.introGate)
+local descLin = vg.linearGradientCompiled(0, 0, 1, 0, G.effigyMetal)
 local descRad = vg.radialGradientCompiled(0, 0, 0, 0, 0, 1, G.bellHalo)
 
 -- Dynamic-alpha descriptors (stopsId = nil guarantees shader re-upload when alphas vary per frame)
@@ -142,168 +135,6 @@ local function drawGlow(x, y, radius, colorHex, alpha)
   vg.fillCircle(x, y, radius, 20)
   vg.setFillGradient(nil)
   vg.pop()
-end
-
--- =========================================================================
--- INTRO RITUAL & DISCHARGE (introEffects.js)
--- =========================================================================
-function M.drawReaperIntroRitual(progress)
-  local time = progress * 360
-  local appear = smoothstep(progress / 0.14)
-  local fade = 1 - smoothstep((progress - 0.80) / 0.20)
-  vg.push()
-  vg.mulAlpha(appear * fade)
-  -- Escala colossal alargada (1.56× × 1.48×) com base alinhada ao plano dos pés (~126px)
-  vg.translate(0, 58)
-  vg.scale(1.56, 1.48)
-
-  -- Gothic doorway behind emerging figure
-  local opening = smoothstep((progress - 0.15) / 0.35)
-  if opening > 0 then
-    vg.push()
-    vg.scale(0.12 + opening * 0.88, 1)
-    useLin(0, -190, 0, 55, G.introGate)
-    vg.setStrokeColor("#325254")
-    vg.setLineWidth(2)
-    vg.beginPath()
-    vg.moveTo(-88, 55); vg.lineTo(-88, -65)
-    vg.bezierCurveTo(-88, -136, -32, -164, 0, -198)
-    vg.bezierCurveTo(32, -164, 88, -136, 88, -65)
-    vg.lineTo(88, 55); vg.closePath()
-    vg.fill()
-    vg.setFillGradient(nil)
-    vg.stroke()
-
-    vg.setStrokeColor("#3a6d70")
-    vg.setLineWidth(1)
-    vg.beginPath()
-    vg.moveTo(-77, 49); vg.lineTo(-77, -64)
-    vg.quadraticCurveTo(-76, -126, 0, -181)
-    vg.quadraticCurveTo(76, -126, 77, -64)
-    vg.lineTo(77, 49)
-    vg.stroke()
-
-    for side = -1, 1, 2 do
-      local x = side * 82
-      vg.beginPath()
-      for i = 0, 6 do
-        local y = 26 - i * 20
-        vg.moveTo(x - 3, y - 4); vg.lineTo(x + 3, y); vg.lineTo(x - 3, y + 4)
-      end
-      vg.stroke()
-    end
-    vg.pop()
-  end
-
-  -- 3 counter-rotating inscribed rune circles
-  vg.push()
-  vg.translate(0, 44)
-  vg.scale(1, 0.42)
-  for layer = 0, 2 do
-    local radius = 108 + layer * 20
-    local reveal = smoothstep((progress - layer * 0.03) / 0.24)
-    local revealRaw = clamp01((progress - layer * 0.03) / 0.24)
-    vg.push()
-    vg.rotate(time * ((layer % 2 == 1) and -0.004 or 0.003))
-    vg.setStrokeColor(layer == 1 and "#c9b478" or "#58bdb7")
-    vg.setLineWidth(layer == 1 and 1 or 1.6)
-    if reveal > 0.005 then
-      vg.beginPath()
-      vg.arc(0, 0, radius, 0, TAU * reveal, false, 36)
-      vg.stroke()
-    end
-    for i = 0, 23 do
-      if i / 24 > revealRaw then break end
-      vg.push()
-      vg.rotate(i * TAU / 24)
-      vg.translate(radius, 0)
-      vg.beginPath()
-      vg.moveTo(-4, -4); vg.lineTo(4, 0); vg.lineTo(-4, 4)
-      vg.moveTo(0, -5); vg.lineTo(0, 5)
-      vg.stroke()
-      vg.pop()
-    end
-    vg.pop()
-  end
-  vg.pop()
-
-  -- Procession of 18 spiraling souls
-  for i = 0, 17 do
-    local p = (progress * 2 + i / 18) % 1
-    local angle = i * 2.4 + p * 2.7
-    local radius = 175 * (1 - p) + 22
-    local x = math_cos(angle) * radius
-    local y = 32 + math_sin(angle) * radius * 0.38 - p * 112
-    vg.push()
-    vg.mulAlpha(math_sin(p * PI) * 0.75)
-    vg.translate(x, y)
-    vg.rotate(angle + PI * 0.5)
-    vg.setFillColor("#80cfc8")
-    vg.beginPath()
-    vg.moveTo(-3, 0)
-    vg.quadraticCurveTo(-10, 12, math_sin(time * 0.035 + i) * 5, 24)
-    vg.quadraticCurveTo(3, 9, 3, 0)
-    vg.closePath()
-    vg.fill()
-    vg.setFillColor("#c8f4e8")
-    vg.fillEllipse(0, -1, 4, 5, 0, 12)
-    vg.setFillColor("#103b40")
-    vg.fillRect(-2.5, -2, 1.5, 2)
-    vg.fillRect(1, -2, 1.5, 2)
-    vg.pop()
-  end
-
-  -- 12 rising/scattering gravestone fragments
-  local rise = smoothstep((progress - 0.18) / 0.25)
-  local scatter = smoothstep((progress - 0.75) / 0.2)
-  for i = 0, 11 do
-    local angle = i * TAU / 12
-    local radius = 127 + scatter * 110
-    local x = math_cos(angle) * radius
-    local y = 44 + math_sin(angle) * radius * 0.42 - rise * (18 + (i % 3) * 10) + scatter * 60
-    vg.push()
-    vg.translate(x, y)
-    vg.rotate(angle + time * 0.004)
-    vg.setFillColor("#172d36")
-    vg.setStrokeColor("#5b9292")
-    vg.setLineWidth(1)
-    vg.beginPath()
-    vg.moveTo(-5, -7); vg.lineTo(5, -4); vg.lineTo(3, 6); vg.lineTo(-6, 3); vg.closePath()
-    vg.fill(); vg.stroke()
-    vg.setStrokeColor("#aad7bf")
-    vg.beginPath()
-    vg.moveTo(-2, -3); vg.lineTo(2, 1); vg.lineTo(-1, 3)
-    vg.stroke()
-    vg.pop()
-  end
-
-  vg.pop()
-end
-
-function M.drawReaperIntroDischarge(progress)
-  for idx = 1, 2 do
-    local impact = (idx == 1) and 0.3375 or 0.75
-    local age = (progress - impact) / 0.16
-    if age >= 0 and age < 1 then
-      vg.push()
-      vg.translate((impact < 0.5) and 28 or 0, 126)
-      vg.mulAlpha((1 - age) * 0.55)
-      local radius = (20 + age * 235) * 1.42
-      vg.setStrokeColor("#78b8b2")
-      vg.setLineWidth((1 - age) * 2.8 + 0.5)
-      vg.strokeEllipse(0, 0, radius, radius * 0.42, 0, 40)
-      for i = 0, 21 do
-        local angle = i * TAU / 22
-        local x = math_cos(angle) * radius
-        local y = math_sin(angle) * radius * 0.42 - math_sin(age * PI) * (14 + (i % 4) * 8) * 1.42
-        vg.setStrokeColor((i % 3 == 0) and "#c9b478" or "#589c98")
-        vg.beginPath()
-        vg.moveTo(x * 0.87, y + 4); vg.lineTo(x, y)
-        vg.stroke()
-      end
-      vg.pop()
-    end
-  end
 end
 
 -- =========================================================================
