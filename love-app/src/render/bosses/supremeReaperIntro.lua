@@ -244,8 +244,8 @@ local INTRO_LANTERN_SLOTS = {
 local INTRO_LANTERN_HOST = { lanterns = INTRO_LANTERN_SLOTS }
 
 local SLASH_PTS = { 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0 }
-local BLADE_TIP_LX = scythe.BLADE_TIP_X or -100.5
-local BLADE_TIP_LY = scythe.BLADE_TIP_Y or -7.5
+local BLADE_TIP_LX = scythe.BLADE_TIP_X or -117.2
+local BLADE_TIP_LY = scythe.BLADE_TIP_Y or -7.8
 
 local function evalAct4ScythePose(tp)
   local u = seg(tp, 0.73, 0.86)

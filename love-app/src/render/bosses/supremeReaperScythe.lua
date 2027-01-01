@@ -16,8 +16,8 @@ local mats = require("src.render.bosses.supremeReaperMaterials")
 local M = {}
 
 M.BASE_REST_ROT = -0.30
-M.BLADE_TIP_X = -100.5
-M.BLADE_TIP_Y = -7.5
+M.BLADE_TIP_X = -117.2
+M.BLADE_TIP_Y = -7.8
 
 local sin = math.sin
 local cos = math.cos
@@ -46,12 +46,12 @@ local selectPalette = mats.selectPalette
 --    Todos os polígonos são triângulos ou quads estritamente convexos (tri = 0).
 -- ============================================================================
 local SHAFT_HW = 2.65
-local SHAFT_TOP_Y = -70.0
+local SHAFT_TOP_Y = -67.2
 local SHAFT_BOT_Y = 50.0
 local SHAFT_EMBED_BOT_Y = 48.0
 
 -- 4 juntas/nós bulbosos segmentados ao longo da haste (livre na empunhadura em y = 0)
-local SHAFT_KNUCKLES = { -43.0, -21.0, 12.0, 34.0 }
+local SHAFT_KNUCKLES = { -40.0, -20.0, 12.0, 34.0 }
 
 -- Ponteira superior gótica estendida (y = -70.0 .. -98.0) com cruz dupla de espinhos
 local FINIAL_SPIKES = {
@@ -89,113 +89,128 @@ local POMMEL_SPEAR_PARTS = {
   { pts = { -2.6, 78.8,  0.0, 77.2,  2.6, 78.8,  0.0, 86.5 }, c = "scytheIronMid"  }, -- ponta sólida inferior
 }
 
--- Espinhos da travessa superior e inferior + esporão traseiro escuro
+-- Espinhos da travessa superior (y ≈ -67.2) e inferior (y ≈ -52.8) + esporão traseiro escuro
 local CROSSBAR_THORNS = {
-  -- Travessa superior (vão esquerdo entre haste x=-2.65 e talão x=-7.6)
-  { -4.6, -71.3, -5.6, -74.0, -6.5, -71.3 },
-  { -4.5, -68.7, -5.5, -66.1, -6.4, -68.7 },
+  -- Travessa superior (vão esquerdo entre haste x=-2.65 e talão x=-6.8)
+  { -4.2, -68.5, -5.0, -71.0, -5.8, -68.5 },
+  { -4.2, -65.9, -5.0, -63.4, -5.8, -65.9 },
   -- Colarinho direito (raiz da contra-lâmina: 2 espinhos superiores + 1 gancho inferior)
-  {  2.6, -71.4,  4.8, -75.2,  5.6, -71.4 },
-  {  6.6, -71.2,  8.6, -74.2,  9.4, -71.0 },
-  {  3.8, -68.6,  6.2, -65.4,  7.4, -68.6 },
-  -- Travessa inferior (junção da haste em y ≈ -59.0)
-  { -4.6, -60.3, -5.9, -63.0, -6.7, -60.3 },
-  { -4.6, -57.7, -5.8, -55.0, -6.6, -57.7 },
-  {  2.6, -60.2,  5.2, -62.4,  5.0, -59.2 },
-  {  2.5, -57.2,  4.4, -54.0,  5.4, -56.8 },
+  {  2.8, -68.6,  4.8, -72.2,  5.6, -68.6 },
+  {  6.4, -68.4,  8.2, -71.4,  9.0, -68.4 },
+  {  3.6, -65.8,  5.9, -62.6,  7.1, -65.8 },
+  -- Travessa inferior (junção da haste em y ≈ -52.8)
+  { -4.4, -54.0, -5.5, -56.6, -6.3, -54.0 },
+  { -4.4, -51.5, -5.5, -48.9, -6.3, -51.5 },
+  {  2.6, -54.0,  4.9, -56.1,  4.8, -53.2 },
+  {  2.5, -51.5,  4.3, -48.6,  5.2, -51.2 },
 }
 
--- Grande lâmina crescente carmesim (9 estações estritamente convexas + ponta (-100.5, -7.5))
--- Talão em x = -8.2 .. -10.8 (deixa vão limpo ~3.5u até a haste em x = -2.65)
+-- Grande lâmina crescente carmesim (12 estações estritamente convexas + ponta (-117.2, -7.8))
+-- Proporções e angulação da ponta fiéis 1:1 à imagem de referência.
 local MAIN_OUTER = {
-  {  -8.4, -76.4 }, -- 1: base do dorso perto do talão aflorado
-  { -20.5, -75.2 }, -- 2
-  { -35.5, -72.0 }, -- 3
-  { -51.5, -65.8 }, -- 4
-  { -66.5, -56.4 }, -- 5
-  { -79.5, -44.2 }, -- 6
-  { -89.8, -30.5 }, -- 7
-  { -96.2, -17.8 }, -- 8
-  { -99.2, -11.2 }, -- 9
+  {   -9.2, -72.8 }, -- 1
+  {  -18.5, -73.0 }, -- 2
+  {  -30.5, -72.6 }, -- 3
+  {  -43.5, -71.2 }, -- 4
+  {  -56.5, -68.2 }, -- 5
+  {  -68.8, -63.0 }, -- 6
+  {  -79.8, -56.4 }, -- 7
+  {  -89.8, -48.6 }, -- 8
+  {  -98.4, -40.2 }, -- 9
+  { -105.4, -31.6 }, -- 10
+  { -111.4, -22.2 }, -- 11
+  { -115.4, -13.4 }, -- 12
 }
 local MAIN_BEVEL = {
-  {  -9.8, -72.6 },
-  { -21.2, -71.6 },
-  { -35.4, -68.5 },
-  { -50.6, -62.6 },
-  { -65.0, -53.6 },
-  { -77.6, -42.0 },
-  { -87.9, -29.2 },
-  { -94.9, -17.2 },
-  { -98.5, -10.9 },
+  {   -9.31, -68.32 },
+  {  -18.44, -69.04 },
+  {  -30.23, -68.86 },
+  {  -42.84, -67.59 },
+  {  -55.28, -64.84 },
+  {  -67.12, -60.12 },
+  {  -77.90, -54.10 },
+  {  -87.82, -46.99 },
+  {  -96.56, -39.17 },
+  { -103.94, -30.93 },
+  { -110.47, -21.74 },
+  { -114.92, -13.16 },
 }
 local MAIN_CORE = {
-  { -11.2, -63.0 },
-  { -22.2, -62.6 },
-  { -35.4, -60.4 },
-  { -49.2, -55.4 },
-  { -62.5, -47.8 },
-  { -74.6, -37.8 },
-  { -85.0, -26.5 },
-  { -92.8, -16.0 },
-  { -97.6, -10.2 },
+  {   -9.66, -54.86 },
+  {  -18.27, -58.10 },
+  {  -29.53, -59.33 },
+  {  -41.29, -59.09 },
+  {  -52.63, -57.53 },
+  {  -63.73, -54.32 },
+  {  -74.36, -49.81 },
+  {  -84.41, -44.20 },
+  {  -93.63, -37.53 },
+  { -101.79, -29.93 },
+  { -109.20, -21.10 },
+  { -114.31, -12.86 },
 }
 local MAIN_INNER = {
-  { -10.2, -54.8 },
-  { -23.0, -56.0 },
-  { -35.6, -54.4 },
-  { -48.2, -50.2 },
-  { -60.6, -43.4 },
-  { -72.4, -34.6 },
-  { -82.8, -24.6 },
-  { -91.2, -15.0 },
-  { -96.8,  -9.6 },
+  {   -9.8, -49.2 },
+  {  -18.2, -53.2 },
+  {  -29.2, -54.8 },
+  {  -40.5, -54.8 },
+  {  -51.2, -53.6 },
+  {  -61.8, -51.0 },
+  {  -72.2, -47.2 },
+  {  -82.2, -42.4 },
+  {  -91.6, -36.4 },
+  { -100.2, -29.2 },
+  { -108.2, -20.6 },
+  { -113.8, -12.6 },
 }
 local BLADE_TIP_X, BLADE_TIP_Y = M.BLADE_TIP_X, M.BLADE_TIP_Y
 
--- Talão aflorado superior (-5.2, -78.0) e barba inferior (-7.4, -51.5) como triângulos/quads convexos
-local HEEL_TOP_EAR = { -5.2, -78.0, -8.4, -76.4, -9.8, -72.6, -6.9, -73.0 }
-local HEEL_BOT_BEARD = { -9.5, -56.8, -7.4, -51.5, -10.2, -54.8 }
-local HEEL_FRONT_STRIP = { -6.9, -73.0, -9.8, -72.6, -11.2, -63.0, -8.2, -63.2 }
-local HEEL_LOWER_STRIP = { -8.2, -63.2, -11.2, -63.0, -10.2, -54.8, -8.4, -55.6 }
+-- Talão chanfrado + canto superior aflorado + barba inferior pontiaguda (estritamente convexos)
+local HEEL_TOP_EAR     = { -4.6, -74.6, -9.2, -72.8,  -9.31, -68.32, -6.0, -68.4 }
+local HEEL_MID_STRIP   = { -6.0, -68.4, -9.31, -68.32, -9.66, -54.86, -7.4, -56.2 }
+local HEEL_LOWER_STRIP = { -7.4, -56.2, -9.66, -54.86, -9.8,  -49.2,  -7.6, -50.8 }
+local HEEL_BOT_BEARD   = { -7.6, -50.8, -9.8,  -49.2,  -4.8,  -45.2 }
 
--- Cores das 3 faixas anime/carmesim da lâmina principal (8 segmentos)
+-- Cores das 3 faixas anime/carmesim da lâmina principal (11 segmentos)
 local MAIN_OUTER_COLS = {
-  "scytheBladeHi", "scytheBladeHi", "scytheBladeHi", "scytheBladeLit",
-  "scytheBladeLit", "scytheBladeMid", "scytheBladeMid", "scytheBladeDark",
+  "scytheBladeHi", "scytheBladeHi", "scytheBladeHi", "scytheBladeHi",
+  "scytheBladeLit", "scytheBladeLit", "scytheBladeLit",
+  "scytheBladeMid", "scytheBladeMid", "scytheBladeDark", "scytheBladeDark",
 }
 local MAIN_MID_COLS = {
-  "scytheBladeLit", "scytheBladeLit", "scytheBladeMid", "scytheBladeMid",
-  "scytheBladeMid", "scytheBladeDark", "scytheBladeDark", "scytheBladeDeep",
+  "scytheBladeLit", "scytheBladeLit", "scytheBladeLit",
+  "scytheBladeMid", "scytheBladeMid", "scytheBladeMid",
+  "scytheBladeDark", "scytheBladeDark", "scytheBladeDark",
+  "scytheBladeDeep", "scytheBladeDeep",
 }
 local MAIN_INNER_COLS = {
-  "scytheBladeMid", "scytheBladeDark", "scytheBladeDark", "scytheBladeDark",
-  "scytheBladeDeep", "scytheBladeDeep", "scytheBladeDeep", "scytheBladeDeep",
+  "scytheBladeDark", "scytheBladeDark", "scytheBladeDark", "scytheBladeDark", "scytheBladeDark",
+  "scytheBladeDeep", "scytheBladeDeep", "scytheBladeDeep", "scytheBladeDeep", "scytheBladeDeep", "scytheBladeDeep",
 }
 
--- Contra-lâmina curva carmesim direita (5 estações + ponta (38.0, -47.5))
+-- Contra-lâmina direita em estilete afilado (5 estações + ponta (44.0, -61.0))
 local REAR_OUTER = {
-  {  8.6, -71.8 },
-  { 16.5, -70.6 },
-  { 24.5, -66.8 },
-  { 31.2, -60.6 },
-  { 35.6, -53.6 },
+  {  9.0, -70.2 },
+  { 16.5, -69.5 },
+  { 24.5, -67.8 },
+  { 32.5, -65.2 },
+  { 39.0, -62.9 },
 }
 local REAR_MID = {
-  {  9.4, -69.2 },
-  { 16.4, -68.0 },
-  { 23.6, -64.6 },
-  { 30.0, -59.2 },
-  { 34.8, -52.8 },
+  {  9.17, -67.60 },
+  { 16.50, -67.44 },
+  { 24.37, -66.29 },
+  { 32.29, -64.32 },
+  { 38.83, -62.52 },
 }
 local REAR_INNER = {
-  { 10.2, -66.2 },
-  { 16.4, -65.2 },
-  { 22.8, -62.4 },
-  { 29.0, -57.6 },
-  { 34.1, -52.0 },
+  {  9.4, -64.0 },
+  { 16.5, -64.6 },
+  { 24.2, -64.2 },
+  { 32.0, -63.1 },
+  { 38.6, -62.0 },
 }
-local REAR_TIP_X, REAR_TIP_Y = 38.0, -47.5
+local REAR_TIP_X, REAR_TIP_Y = 44.0, -61.0
 
 local REAR_UPPER_COLS = { "scytheBladeHi", "scytheBladeLit", "scytheBladeLit", "scytheBladeMid" }
 local REAR_LOWER_COLS = { "scytheBladeMid", "scytheBladeDark", "scytheBladeDark", "scytheBladeDeep" }
@@ -444,9 +459,9 @@ local function drawSegmentedShaft(shaftBotY, pal, gr, isShadowPass)
 end
 
 local function drawTopFinialSpire(pal, gr, isShadowPass)
-  -- Haste superior afunilada (y = -70.0 .. -90.5) + ponta de lança (-90.5 .. -98.0)
-  POLY_QUAD[1], POLY_QUAD[2] = -2.25, -70.0
-  POLY_QUAD[3], POLY_QUAD[4] =  2.25, -70.0
+  -- Haste superior afunilada (y = -67.2 .. -90.5) + ponta de lança (-90.5 .. -98.0)
+  POLY_QUAD[1], POLY_QUAD[2] = -2.25, -67.2
+  POLY_QUAD[3], POLY_QUAD[4] =  2.25, -67.2
   POLY_QUAD[5], POLY_QUAD[6] =  1.20, -90.5
   POLY_QUAD[7], POLY_QUAD[8] = -1.20, -90.5
 
@@ -567,22 +582,22 @@ end
 local function drawGothicCrossbarsAndSpur(pal, gr, isShadowPass)
   if isShadowPass then
     vg.setFillColor(pal.ink)
-    -- Travessa superior
-    POLY_QUAD[1], POLY_QUAD[2] = -7.8, -71.5
-    POLY_QUAD[3], POLY_QUAD[4] = 11.4, -71.3
-    POLY_QUAD[5], POLY_QUAD[6] = 11.2, -68.4
-    POLY_QUAD[7], POLY_QUAD[8] = -7.8, -68.5
+    -- Travessa superior (y = -68.6 .. -65.8)
+    POLY_QUAD[1], POLY_QUAD[2] = -6.8, -68.6
+    POLY_QUAD[3], POLY_QUAD[4] = 10.2, -68.6
+    POLY_QUAD[5], POLY_QUAD[6] = 10.2, -65.8
+    POLY_QUAD[7], POLY_QUAD[8] = -6.8, -65.8
     tracePolyN(POLY_QUAD, 8); vg.fill()
 
-    -- Travessa inferior
-    POLY_QUAD[1], POLY_QUAD[2] = -8.4, -60.4
-    POLY_QUAD[3], POLY_QUAD[4] =  5.4, -60.1
-    POLY_QUAD[5], POLY_QUAD[6] =  4.9, -57.0
-    POLY_QUAD[7], POLY_QUAD[8] = -8.4, -57.5
+    -- Travessa inferior (y = -54.1 .. -51.4)
+    POLY_QUAD[1], POLY_QUAD[2] = -7.8, -54.1
+    POLY_QUAD[3], POLY_QUAD[4] =  4.8, -54.1
+    POLY_QUAD[5], POLY_QUAD[6] =  4.4, -51.4
+    POLY_QUAD[7], POLY_QUAD[8] = -7.8, -51.4
     tracePolyN(POLY_QUAD, 8); vg.fill()
 
-    -- Esporão traseiro escuro reto até (21.5, -50.5)
-    fillTriRaw(4.8, -59.9, 21.5, -50.5, 3.8, -56.6, pal.ink, nil, 0)
+    -- Esporão traseiro reto e fino até (19.5, -51.0)
+    fillTriRaw(4.0, -54.0, 19.5, -51.0, 3.6, -51.4, pal.ink, nil, 0)
 
     for i = 1, #CROSSBAR_THORNS do
       local t = CROSSBAR_THORNS[i]
@@ -597,52 +612,52 @@ local function drawGothicCrossbarsAndSpur(pal, gr, isShadowPass)
     fillTriRaw(t[1], t[2], t[3], t[4], t[5], t[6], (i % 2 == 1) and pal.scytheIronLit or pal.scytheIronMid, pal.scytheInk, 1.0)
   end
 
-  -- 2. Esporão traseiro direito escuro (facetado em 2 triângulos convexos)
-  fillTriRaw(4.8, -59.9, 21.5, -50.5, 4.3, -58.2, pal.scytheIronLit, nil, 0)
-  fillTriRaw(4.3, -58.2, 21.5, -50.5, 3.8, -56.6, pal.scytheIronDark, nil, 0)
+  -- 2. Esporão traseiro direito escuro reto e fino (facetado em 2 triângulos convexos)
+  fillTriRaw(4.0, -54.0, 19.5, -51.0, 3.8, -52.7, pal.scytheIronLit, nil, 0)
+  fillTriRaw(3.8, -52.7, 19.5, -51.0, 3.6, -51.4, pal.scytheIronDark, nil, 0)
   vg.setStrokeColor(pal.scytheInk)
-  vg.setLineWidth(1.15)
+  vg.setLineWidth(1.10)
   vg.beginPath()
-  vg.moveTo(4.8, -59.9); vg.lineTo(21.5, -50.5); vg.lineTo(3.8, -56.6)
+  vg.moveTo(4.0, -54.0); vg.lineTo(19.5, -51.0); vg.lineTo(3.6, -51.4)
   vg.stroke()
 
   -- 3. Travessa superior (ponte do vão esquerdo + colarinho direito)
-  POLY_QUAD[1], POLY_QUAD[2] = -7.8, -71.5
-  POLY_QUAD[3], POLY_QUAD[4] = 11.4, -71.3
-  POLY_QUAD[5], POLY_QUAD[6] = 11.2, -68.4
-  POLY_QUAD[7], POLY_QUAD[8] = -7.8, -68.5
-  vg.setFillGradient(setLin(gr.scytheIron, 0, -71.5, 0, -68.4))
+  POLY_QUAD[1], POLY_QUAD[2] = -6.8, -68.6
+  POLY_QUAD[3], POLY_QUAD[4] = 10.2, -68.6
+  POLY_QUAD[5], POLY_QUAD[6] = 10.2, -65.8
+  POLY_QUAD[7], POLY_QUAD[8] = -6.8, -65.8
+  vg.setFillGradient(setLin(gr.scytheIron, 0, -68.6, 0, -65.8))
   tracePolyN(POLY_QUAD, 8); vg.fill()
   vg.setFillGradient(nil)
   vg.setStrokeColor(pal.scytheInk)
-  vg.setLineWidth(1.20)
+  vg.setLineWidth(1.15)
   vg.stroke()
 
   -- 4. Travessa inferior (ponte do vão esquerdo + base do esporão)
-  POLY_QUAD[1], POLY_QUAD[2] = -8.4, -60.4
-  POLY_QUAD[3], POLY_QUAD[4] =  5.4, -60.1
-  POLY_QUAD[5], POLY_QUAD[6] =  4.9, -57.0
-  POLY_QUAD[7], POLY_QUAD[8] = -8.4, -57.5
-  vg.setFillGradient(setLin(gr.scytheIron, 0, -60.4, 0, -57.0))
+  POLY_QUAD[1], POLY_QUAD[2] = -7.8, -54.1
+  POLY_QUAD[3], POLY_QUAD[4] =  4.8, -54.1
+  POLY_QUAD[5], POLY_QUAD[6] =  4.4, -51.4
+  POLY_QUAD[7], POLY_QUAD[8] = -7.8, -51.4
+  vg.setFillGradient(setLin(gr.scytheIron, 0, -54.1, 0, -51.4))
   tracePolyN(POLY_QUAD, 8); vg.fill()
   vg.setFillGradient(nil)
   vg.setStrokeColor(pal.scytheInk)
-  vg.setLineWidth(1.20)
+  vg.setLineWidth(1.15)
   vg.stroke()
 
   -- Nós de acoplamento discretos onde as travessas cruzam a haste
   vg.setFillColor(pal.scytheIronMid)
-  POLY_QUAD[1], POLY_QUAD[2] = -3.4, -72.0
-  POLY_QUAD[3], POLY_QUAD[4] =  3.4, -72.0
-  POLY_QUAD[5], POLY_QUAD[6] =  3.4, -67.8
-  POLY_QUAD[7], POLY_QUAD[8] = -3.4, -67.8
+  POLY_QUAD[1], POLY_QUAD[2] = -3.2, -69.1
+  POLY_QUAD[3], POLY_QUAD[4] =  3.2, -69.1
+  POLY_QUAD[5], POLY_QUAD[6] =  3.2, -65.2
+  POLY_QUAD[7], POLY_QUAD[8] = -3.2, -65.2
   tracePolyN(POLY_QUAD, 8); vg.fill()
   vg.setStrokeColor(pal.scytheInk); vg.setLineWidth(1.10); vg.stroke()
 
-  POLY_QUAD[1], POLY_QUAD[2] = -3.4, -60.9
-  POLY_QUAD[3], POLY_QUAD[4] =  3.4, -60.9
-  POLY_QUAD[5], POLY_QUAD[6] =  3.4, -56.6
-  POLY_QUAD[7], POLY_QUAD[8] = -3.4, -56.6
+  POLY_QUAD[1], POLY_QUAD[2] = -3.2, -54.6
+  POLY_QUAD[3], POLY_QUAD[4] =  3.2, -54.6
+  POLY_QUAD[5], POLY_QUAD[6] =  3.2, -50.8
+  POLY_QUAD[7], POLY_QUAD[8] = -3.2, -50.8
   tracePolyN(POLY_QUAD, 8); vg.fill()
   vg.setStrokeColor(pal.scytheInk); vg.setLineWidth(1.10); vg.stroke()
 end
@@ -716,17 +731,17 @@ local function drawRearCrimsonBlade(pal, isVuln, isShadowPass)
   end
 
   -- Colarinho escuro na transição com a travessa
-  POLY_QUAD[1], POLY_QUAD[2] =  8.2, -72.0
-  POLY_QUAD[3], POLY_QUAD[4] = 10.6, -71.8
-  POLY_QUAD[5], POLY_QUAD[6] = 11.4, -65.9
-  POLY_QUAD[7], POLY_QUAD[8] =  9.0, -66.2
+  POLY_QUAD[1], POLY_QUAD[2] =  8.0, -70.4
+  POLY_QUAD[3], POLY_QUAD[4] = 10.2, -70.2
+  POLY_QUAD[5], POLY_QUAD[6] = 10.6, -63.8
+  POLY_QUAD[7], POLY_QUAD[8] =  8.4, -64.0
   vg.setFillColor(pal.scytheIronMid)
   tracePolyN(POLY_QUAD, 8); vg.fill()
-  vg.setStrokeColor(pal.scytheInk); vg.setLineWidth(1.15); vg.stroke()
+  vg.setStrokeColor(pal.scytheInk); vg.setLineWidth(1.10); vg.stroke()
 
   -- Contorno externo unificado
   vg.setStrokeColor(pal.scytheInk)
-  vg.setLineWidth(1.45)
+  vg.setLineWidth(1.30)
   vg.beginPath()
   vg.moveTo(REAR_OUTER[1][1], REAR_OUTER[1][2])
   for i = 2, 5 do vg.lineTo(REAR_OUTER[i][1], REAR_OUTER[i][2]) end
@@ -736,7 +751,7 @@ local function drawRearCrimsonBlade(pal, isVuln, isShadowPass)
 end
 
 local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
-  local pad = isShadowPass and 0.14 or 0.32
+  local pad = isShadowPass and 0.14 or 0.28
 
   -- 1. Talão aflorado superior, faixa reta do talão e barba inferior pontiaguda
   if isShadowPass then
@@ -748,8 +763,8 @@ local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
     )
     tracePolyN(POLY_BLADE, 8); vg.fill()
     writeExpandedQuad(
-      HEEL_FRONT_STRIP[1], HEEL_FRONT_STRIP[2], HEEL_FRONT_STRIP[3], HEEL_FRONT_STRIP[4],
-      HEEL_FRONT_STRIP[5], HEEL_FRONT_STRIP[6], HEEL_FRONT_STRIP[7], HEEL_FRONT_STRIP[8],
+      HEEL_MID_STRIP[1], HEEL_MID_STRIP[2], HEEL_MID_STRIP[3], HEEL_MID_STRIP[4],
+      HEEL_MID_STRIP[5], HEEL_MID_STRIP[6], HEEL_MID_STRIP[7], HEEL_MID_STRIP[8],
       pad, POLY_BLADE
     )
     tracePolyN(POLY_BLADE, 8); vg.fill()
@@ -766,16 +781,16 @@ local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
     )
     tracePolyN(POLY_TRI, 6); vg.fill()
 
-    for i = 1, 8 do
+    for i = 1, 11 do
       local o0, o1 = MAIN_OUTER[i], MAIN_OUTER[i + 1]
       local e0, e1 = MAIN_INNER[i], MAIN_INNER[i + 1]
       writeExpandedQuad(o0[1], o0[2], o1[1], o1[2], e1[1], e1[2], e0[1], e0[2], pad, POLY_BLADE)
       tracePolyN(POLY_BLADE, 8); vg.fill()
     end
     writeExpandedTri(
-      MAIN_OUTER[9][1], MAIN_OUTER[9][2],
+      MAIN_OUTER[12][1], MAIN_OUTER[12][2],
       BLADE_TIP_X, BLADE_TIP_Y,
-      MAIN_INNER[9][1], MAIN_INNER[9][2],
+      MAIN_INNER[12][1], MAIN_INNER[12][2],
       0.0, POLY_TRI
     )
     tracePolyN(POLY_TRI, 6); vg.fill()
@@ -783,7 +798,7 @@ local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
   end
 
   -- 2. Corpo da lâmina em 3 faixas convexas anime/carmesim (bisel dorsal + corpo rubi + fio escuro)
-  for i = 1, 8 do
+  for i = 1, 11 do
     local o0, o1 = MAIN_OUTER[i], MAIN_OUTER[i + 1]
     local b0, b1 = MAIN_BEVEL[i], MAIN_BEVEL[i + 1]
     local c0, c1 = MAIN_CORE[i],  MAIN_CORE[i + 1]
@@ -805,18 +820,18 @@ local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
   -- Ponta em agulha dividida em 2 triângulos convexos (superior carmesim, inferior sangue escuro)
   vg.setFillColor(pal.scytheBladeMid)
   writeExpandedTri(
-    MAIN_OUTER[9][1], MAIN_OUTER[9][2],
+    MAIN_OUTER[12][1], MAIN_OUTER[12][2],
     BLADE_TIP_X, BLADE_TIP_Y,
-    MAIN_CORE[9][1], MAIN_CORE[9][2],
+    MAIN_CORE[12][1], MAIN_CORE[12][2],
     0.0, POLY_TRI
   )
   tracePolyN(POLY_TRI, 6); vg.fill()
 
   vg.setFillColor(pal.scytheBladeDeep)
   writeExpandedTri(
-    MAIN_CORE[9][1], MAIN_CORE[9][2],
+    MAIN_CORE[12][1], MAIN_CORE[12][2],
     BLADE_TIP_X, BLADE_TIP_Y,
-    MAIN_INNER[9][1], MAIN_INNER[9][2],
+    MAIN_INNER[12][1], MAIN_INNER[12][2],
     0.0, POLY_TRI
   )
   tracePolyN(POLY_TRI, 6); vg.fill()
@@ -832,8 +847,8 @@ local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
 
   vg.setFillColor(pal.scytheBladeHi)
   writeExpandedQuad(
-    HEEL_FRONT_STRIP[1], HEEL_FRONT_STRIP[2], HEEL_FRONT_STRIP[3], HEEL_FRONT_STRIP[4],
-    HEEL_FRONT_STRIP[5], HEEL_FRONT_STRIP[6], HEEL_FRONT_STRIP[7], HEEL_FRONT_STRIP[8],
+    HEEL_MID_STRIP[1], HEEL_MID_STRIP[2], HEEL_MID_STRIP[3], HEEL_MID_STRIP[4],
+    HEEL_MID_STRIP[5], HEEL_MID_STRIP[6], HEEL_MID_STRIP[7], HEEL_MID_STRIP[8],
     pad, POLY_BLADE
   )
   tracePolyN(POLY_BLADE, 8); vg.fill()
@@ -857,31 +872,30 @@ local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
   -- 4. Brilho especular anime/vítreo ao longo do bisel dorsal e da borda reta do talão
   if not isVuln then
     vg.setStrokeColor(pal.scytheBladeGlint, 0.86)
-    vg.setLineWidth(1.05)
+    vg.setLineWidth(0.95)
     vg.beginPath()
     vg.moveTo(MAIN_BEVEL[1][1] + 0.4, MAIN_BEVEL[1][2] - 0.4)
-    for i = 2, 5 do
+    for i = 2, 7 do
       vg.lineTo(MAIN_BEVEL[i][1], MAIN_BEVEL[i][2])
     end
-    vg.lineTo(MAIN_BEVEL[6][1], MAIN_BEVEL[6][2])
     vg.stroke()
 
     -- Filete especular fino acompanhando o chanfro vertical do talão
     vg.setStrokeColor(pal.scytheBladeGlint, 0.78)
-    vg.setLineWidth(0.90)
+    vg.setLineWidth(0.85)
     vg.beginPath()
-    vg.moveTo(-6.3, -76.5)
-    vg.lineTo(-7.6, -72.8)
-    vg.lineTo(-9.0, -63.4)
-    vg.lineTo(-8.8, -56.4)
+    vg.moveTo(-5.6, -73.6)
+    vg.lineTo(-6.6, -68.4)
+    vg.lineTo(-8.0, -56.5)
+    vg.lineTo(-8.0, -51.4)
     vg.stroke()
 
     -- Linha sutil marcando a dobra entre bisel e corpo rubi
     vg.setStrokeColor(pal.scytheBladeDeep, 0.42)
-    vg.setLineWidth(0.75)
+    vg.setLineWidth(0.70)
     vg.beginPath()
     vg.moveTo(MAIN_CORE[1][1], MAIN_CORE[1][2])
-    for i = 2, 8 do
+    for i = 2, 11 do
       vg.lineTo(MAIN_CORE[i][1], MAIN_CORE[i][2])
     end
     vg.lineTo(BLADE_TIP_X + 2.5, BLADE_TIP_Y - 1.5)
@@ -890,21 +904,21 @@ local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
 
   -- 5. Contorno unificado em pal.scytheInk (zero stroke em emendas internas)
   vg.setStrokeColor(pal.scytheInk)
-  vg.setLineWidth(1.75)
+  vg.setLineWidth(1.45)
   vg.beginPath()
   vg.moveTo(HEEL_TOP_EAR[1], HEEL_TOP_EAR[2])
   vg.lineTo(MAIN_OUTER[1][1], MAIN_OUTER[1][2])
-  for i = 2, 9 do
+  for i = 2, 12 do
     vg.lineTo(MAIN_OUTER[i][1], MAIN_OUTER[i][2])
   end
   vg.lineTo(BLADE_TIP_X, BLADE_TIP_Y)
-  for i = 9, 1, -1 do
+  for i = 12, 1, -1 do
     vg.lineTo(MAIN_INNER[i][1], MAIN_INNER[i][2])
   end
-  vg.lineTo(HEEL_BOT_BEARD[3], HEEL_BOT_BEARD[4])
+  vg.lineTo(HEEL_BOT_BEARD[5], HEEL_BOT_BEARD[6])
   vg.lineTo(HEEL_LOWER_STRIP[7], HEEL_LOWER_STRIP[8])
-  vg.lineTo(HEEL_FRONT_STRIP[7], HEEL_FRONT_STRIP[8])
-  vg.lineTo(HEEL_FRONT_STRIP[1], HEEL_FRONT_STRIP[2])
+  vg.lineTo(HEEL_MID_STRIP[7], HEEL_MID_STRIP[8])
+  vg.lineTo(HEEL_TOP_EAR[7], HEEL_TOP_EAR[8])
   vg.closePath()
   vg.stroke()
 end
@@ -1170,7 +1184,7 @@ function M.runPhase3UnitTest()
   local ok, err = pcall(function()
     -- 1. Verificação da API de pegada (BASE_REST_ROT, single vs dual P3 simétrica)
     assert(M.BASE_REST_ROT == -0.30, "Expected BASE_REST_ROT == -0.30")
-    assert(M.BLADE_TIP_X == -100.5 and M.BLADE_TIP_Y == -7.5, "Expected updated blade tip constants")
+    assert(M.BLADE_TIP_X == -117.2 and M.BLADE_TIP_Y == -7.8, "Expected updated blade tip constants")
     assert(type(M.drawGripHandOverlay) == "function", "drawGripHandOverlay missing")
 
     local sgx, sgy, srot = M.getGripPosition({ scytheAngle = 0 }, 2, false, 0, false, 0)
