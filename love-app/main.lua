@@ -8290,6 +8290,7 @@ function love.load(args)
         and rEnt.runIntroUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
         and rEnt.runDeathUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
       assert(okR == true, "Boss 4 (Thanatos) unit tests failed")
+      assert(audio.hasSfx("reaper_step") == true, "Missing loaded bespoke Thanatos step WAV: reaper_step")
       local prevQ = graphicsQuality.getVisualQuality()
       for _, qm in ipairs({ "low", "medium", "high" }) do
         graphicsQuality.setVisualQuality(qm)

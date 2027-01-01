@@ -94,6 +94,12 @@ function M.cleanupEntities(world, e, combatMod)
   e.afterImages = {}
   e.afterimages = e.afterImages
   e.eyeTrails = {}
+  if e.stepPuffs then
+    for j = 1, #e.stepPuffs do
+      e.stepPuffs[j].active = false
+      e.stepPuffs[j].life = 0
+    end
+  end
 
   if world then
     if world.enemyBullets then
@@ -429,6 +435,12 @@ function M.init(e, world)
   e.afterImages = {}
   e.afterimages = e.afterImages
   e.eyeTrails = {}
+  if e.stepPuffs then
+    for j = 1, #e.stepPuffs do
+      e.stepPuffs[j].active = false
+      e.stepPuffs[j].life = 0
+    end
+  end
   e.ghostTrail = {}
   e.ghostTrailAcc = 0
   e.soulTether = nil
@@ -448,7 +460,19 @@ function M.init(e, world)
   e.knockbackMult = 0.10
   e.floatBob = 0
   e.walkPhase = 0
+  e.walkPrevPhase = 0
   e.moveSpeedNorm = 0
+  e.walkFwdNorm = 0
+  e.walkVertNorm = 0
+  e.stepPuffs = {
+    { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+    { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+    { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+    { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+    { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+    { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+  }
+  e.stepPuffCursor = 1
   e.wingSpan = 0.20
   e.wingTargetSpan = 0.20
   e.wingFlap = 0
@@ -504,7 +528,10 @@ function M.skipIntro(world, player, e, audioMod, _cam)
   e.titleTimer = 0
 
   e.walkPhase = 0
+  e.walkPrevPhase = 0
   e.moveSpeedNorm = 0
+  e.walkFwdNorm = 0
+  e.walkVertNorm = 0
   e.tilt = 0
   e.tiltTarget = 0
   e.jawDrop = 0
@@ -1197,7 +1224,6 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
     return
   end
-  e.floatBob = sin((world.frameCount or 0) * 0.08) * 5
   if (e.titleTimer or 0) > 0 then e.titleTimer = max(0, e.titleTimer - dt60) end
   local hpRatio = (player.hp or 100) / max(1, player.maxHp or 100)
   e.scalesTilt = (e.scalesTilt or 0) + ((hpRatio - 0.5) * 0.8 - (e.scalesTilt or 0)) * min(1, 0.1 * dt60)
@@ -1213,15 +1239,105 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   e.jawDrop = (e.jawDrop or 0) + ((e.jawTarget or (e.isEnraged and 0.18 or 0)) - (e.jawDrop or 0)) * lerpK
   e.haloAngle = (e.haloAngle or 0) + (e.isPhase3 and 0.04 or 0.018) * dt60
   e.astrolabeAngle = (e.astrolabeAngle or 0) + (e.astrolabeSpeed or 0.04) * dt60
-  e.clothWavePhase = ((e.clothWavePhase or 0) + 0.018 * dt60) % 1.0
+
+  -- Deslocamento local (facing-aware) com proteção contra picos de teleporte
   local moveDx = (e.x or 0) - (e.prevBossX or e.x or 0)
   local moveDy = (e.y or 0) - (e.prevBossY or e.y or 0)
   e.prevBossX, e.prevBossY = e.x or 0, e.y or 0
   local moveDist = sqrt(moveDx * moveDx + moveDy * moveDy)
-  local targetNorm = clamp01(moveDist / max(0.01, (e.speed or 2.1) * dt60))
-  e.moveSpeedNorm = (e.moveSpeedNorm or 0) + (targetNorm - (e.moveSpeedNorm or 0)) * lerpK
-  e.walkPhase = ((e.walkPhase or 0) + moveDist * 0.085) % TAU
-  e.tiltTarget = max(-0.18, min(0.18, moveDx * 0.03))
+  if moveDist > 40 then
+    moveDx, moveDy, moveDist = 0, 0, 0
+  end
+  local facing = ((e.facing or 1) < 0) and -1 or 1
+  local refSpd = max(0.01, (e.speed or 2.1) * dt60)
+  local targetNorm = clamp01(moveDist / refSpd)
+  local targetFwd = max(-1, min(1, (moveDx * facing) / refSpd))
+  local targetVert = max(-1, min(1, moveDy / refSpd))
+  local curNorm = e.moveSpeedNorm or 0
+  local normLerp = min(1, ((targetNorm > curNorm) and 0.16 or 0.12) * dt60)
+  e.moveSpeedNorm = curNorm + (targetNorm - curNorm) * normLerp
+  e.walkFwdNorm = (e.walkFwdNorm or 0) + (targetFwd - (e.walkFwdNorm or 0)) * normLerp
+  e.walkVertNorm = (e.walkVertNorm or 0) + (targetVert - (e.walkVertNorm or 0)) * normLerp
+
+  -- Respiração suave só quando parado; durante a marcha a curva vertical vem da pelve IK
+  e.floatBob = sin((world.frameCount or 0) * 0.055) * 2.2 * (1.0 - clamp01(e.moveSpeedNorm or 0))
+  local clothRate = 0.014 + (e.moveSpeedNorm or 0) * ((e.isEnraged or e.isPhase3) and 0.028 or 0.018)
+  e.clothWavePhase = ((e.clothWavePhase or 0) + clothRate * dt60) % 1.0
+
+  -- Cadência colossal e detecção exata de pouso dos pés (0 = esquerdo, PI = direito)
+  local phaseRate = e.isPhase3 and 0.037 or (e.isEnraged and 0.039 or 0.042)
+  local prevP = e.walkPhase or 0
+  local rawNextP = prevP + moveDist * phaseRate
+  local leftPlanted = (rawNextP >= TAU and prevP < TAU)
+  local rightPlanted = (prevP < PI and rawNextP >= PI)
+  e.walkPrevPhase = prevP
+  e.walkPhase = rawNextP % TAU
+
+  if (leftPlanted or rightPlanted) and (e.moveSpeedNorm or 0) >= 0.22
+    and not e.isVulnerable and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE" then
+    local footSide = leftPlanted and -1 or 1
+    local fwdBias = clamp01(abs(e.walkFwdNorm or 0) + 0.35)
+    local walkAmp = clamp01(e.moveSpeedNorm or 0)
+    local strideLocalX = (e.isPhase3 and 7.4 or (e.isEnraged and 6.8 or 6.2))
+      * walkAmp
+      * (0.45 + 0.55 * fwdBias)
+      * (((e.walkFwdNorm or 0) < -0.15) and -1 or 1)
+    local footLocalX = footSide * (9.2 + 2.2 * walkAmp) + strideLocalX
+    local pxWorld = (e.x or 0) + footLocalX * facing * mats.BODY_SCALE
+    local pyWorld = (e.y or 0) + (mats.FOOT_LOCAL_Y - 1.0) * mats.BODY_SCALE
+
+    if not e.stepPuffs then
+      e.stepPuffs = {
+        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
+      }
+      e.stepPuffCursor = 1
+    end
+    local idx = e.stepPuffCursor or 1
+    local pf = e.stepPuffs[idx]
+    pf.active = true
+    pf.x = pxWorld
+    pf.y = pyWorld
+    pf.life = 22
+    pf.maxLife = 22
+    pf.side = footSide * facing
+    pf.scale = e.isPhase3 and 1.18 or (e.isEnraged and 1.08 or 0.96)
+    pf.dark = (e.isEnraged or e.isPhase3) == true
+    e.stepPuffCursor = (idx % #e.stepPuffs) + 1
+
+    if audioMod and audioMod.play then
+      local pdx = (player and player.x or (e.x or 0)) - (e.x or 0)
+      local pdy = (player and player.y or (e.y or 0)) - (e.y or 0)
+      local dPlayer = sqrt(pdx * pdx + pdy * pdy)
+      if dPlayer < 950 then
+        local distGain = clamp01(1.0 - dPlayer / 950)
+        local phaseVol = e.isPhase3 and 0.28 or (e.isEnraged and 0.25 or 0.22)
+        local pitchBase = e.isPhase3 and 0.90 or (e.isEnraged and 0.93 or 0.96)
+        local pitch = pitchBase + (leftPlanted and -0.04 or 0.04)
+        audioMod.play("reaper_step", phaseVol * (0.35 + 0.65 * distGain), { pitch = pitch })
+      end
+    end
+  end
+
+  if e.stepPuffs then
+    for pi = 1, #e.stepPuffs do
+      local pf = e.stepPuffs[pi]
+      if pf.active then
+        pf.life = pf.life - dt60
+        if pf.life <= 0 then
+          pf.active = false
+          pf.life = 0
+        end
+      end
+    end
+  end
+
+  -- Inclinação corporal passa para pose.torsoLean (pivô na cintura, sempre p/ frente)
+  e.tiltTarget = 0
   e.tilt = (e.tilt or 0) + (e.tiltTarget - (e.tilt or 0)) * lerpK
   e.collapseProgress = e.isVulnerable and min(1, (e.collapseProgress or 0) + 0.05 * dt60) or max(0, (e.collapseProgress or 0) - 0.08 * dt60)
   if e.afterImages then
@@ -1280,7 +1396,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.introTimer = max(0, (e.introTimer or dur) - dt60)
     local p = clamp01(1 - (e.introTimer / dur))
 
-    e.walkPhase = 0; e.moveSpeedNorm = 0
+    e.walkPhase = 0; e.walkPrevPhase = 0; e.moveSpeedNorm = 0; e.walkFwdNorm = 0; e.walkVertNorm = 0
     e.tilt = 0; e.tiltTarget = 0
     e.jawDrop = 0; e.jawTarget = 0
     e.scytheAngle = 0; e.scytheTargetAngle = 0

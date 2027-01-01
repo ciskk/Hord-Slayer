@@ -120,6 +120,10 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss3_reaper_p1",
   "v1_boss3_reaper_p2",
   "v1_boss3_reaper_vuln",
+  "v1_boss3_walk_p1_contact",
+  "v1_boss3_walk_p1_passing",
+  "v1_boss3_walk_p2_stride",
+  "v1_boss3_walk_p3_dual",
   "v1_boss3_death_act1",
   "v1_boss3_death_act2",
   "v1_boss3_death_act3",
@@ -2438,7 +2442,9 @@ function qa.setupParityScene(scene, deps)
     barks.clear(world); world.waveAnnouncement = nil; world.grid:rebuild(world.enemies)
     return true
 
-  elseif scene == "v1_boss3_reaper_p1" or scene == "v1_boss3_reaper_p2" or scene == "v1_boss3_reaper_vuln" then
+  elseif scene == "v1_boss3_reaper_p1" or scene == "v1_boss3_reaper_p2" or scene == "v1_boss3_reaper_vuln"
+    or scene == "v1_boss3_walk_p1_contact" or scene == "v1_boss3_walk_p1_passing"
+    or scene == "v1_boss3_walk_p2_stride" or scene == "v1_boss3_walk_p3_dual" then
     deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
     local world = deps.getWorld()
     local p = playerMod.player
@@ -2454,18 +2460,37 @@ function qa.setupParityScene(scene, deps)
     boss.enrageBarkSent = true; boss.phase3BarkSent = true
     boss.scytheAngle = 0; boss.scytheTargetAngle = 0; boss.prevScytheAngle = 0
     boss.crankAngle = 0; boss.wingFlap = 0; boss.floatBob = 0; boss.walkPhase = 0; boss.moveSpeedNorm = 0; boss.tilt = 0; boss.tiltTarget = 0
-    local isP2 = (scene == "v1_boss3_reaper_p2")
+    local isWalk = (scene == "v1_boss3_walk_p1_contact" or scene == "v1_boss3_walk_p1_passing"
+      or scene == "v1_boss3_walk_p2_stride" or scene == "v1_boss3_walk_p3_dual")
+    local isP2 = (scene == "v1_boss3_reaper_p2" or scene == "v1_boss3_walk_p2_stride" or scene == "v1_boss3_walk_p3_dual")
+    local isP3 = (scene == "v1_boss3_walk_p3_dual")
     local isVuln = (scene == "v1_boss3_reaper_vuln")
     boss.isEnraged = isP2; boss.hasEnraged = isP2
-    boss.isPhase3 = false; boss.hasDualScythes = false
+    boss.isPhase3 = isP3; boss.hasDualScythes = isP3
     boss.isVulnerable = isVuln
-    boss.actionState = isVuln and "RECOVERY" or "IDLE"
+    boss.actionState = isVuln and "RECOVERY" or (isWalk and "CHASE" or "IDLE")
     boss.recoveryTimer = isVuln and 120 or 0
     boss.collapseProgress = isVuln and 0.85 or 0
-    boss.wingSpan = isVuln and 0.38 or (isP2 and 1.00 or 0.90)
+    boss.wingSpan = isVuln and 0.38 or (isP3 and 1.05 or (isP2 and 1.00 or 0.90))
     boss.wingTargetSpan = boss.wingSpan
-    boss.hp = floor(boss.maxHp * (isP2 and 0.36 or (isVuln and 0.62 or 0.85)))
+    boss.hp = floor(boss.maxHp * (isP3 and 0.16 or (isP2 and 0.36 or (isVuln and 0.62 or 0.85))))
     boss.jawDrop = isVuln and 0.14 or 0; boss.jawTarget = boss.jawDrop
+    if isWalk then
+      boss.moveSpeedNorm = 1.0
+      boss.walkFwdNorm = 1.0
+      boss.walkVertNorm = 0.0
+      boss.clothWavePhase = 0.42
+      if scene == "v1_boss3_walk_p1_contact" then
+        boss.facing = -1; boss.walkPhase = 0.12
+      elseif scene == "v1_boss3_walk_p1_passing" then
+        boss.facing = 1; boss.walkPhase = 1.95
+        boss.x = isPortrait and (p.x - 16) or (p.x - 210)
+      elseif scene == "v1_boss3_walk_p2_stride" then
+        boss.facing = -1; boss.walkPhase = 3.25
+      elseif scene == "v1_boss3_walk_p3_dual" then
+        boss.facing = -1; boss.walkPhase = 4.95
+      end
+    end
     local lCount = isP2 and 4 or 3
     if isVuln then
       boss.lanterns = {}
@@ -4364,7 +4389,9 @@ function qa.stepParityScript(scene, frame, deps)
         b.isTargetable = false; b.isVulnerable = false; b.titleTimer = 0
       end
     end
-  elseif scene == "v1_boss3_reaper_p1" or scene == "v1_boss3_reaper_p2" or scene == "v1_boss3_reaper_vuln" then
+  elseif scene == "v1_boss3_reaper_p1" or scene == "v1_boss3_reaper_p2" or scene == "v1_boss3_reaper_vuln"
+    or scene == "v1_boss3_walk_p1_contact" or scene == "v1_boss3_walk_p1_passing"
+    or scene == "v1_boss3_walk_p2_stride" or scene == "v1_boss3_walk_p3_dual" then
     input.x = 0; input.y = 0
     if p then
       p.iFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0
@@ -4374,19 +4401,51 @@ function qa.stepParityScript(scene, frame, deps)
       if deps.barks and deps.barks.clear then deps.barks.clear(world) end
       local b = world.currentBoss
       if b and p then
-        local isP2 = (scene == "v1_boss3_reaper_p2")
+        local isWalk = (scene == "v1_boss3_walk_p1_contact" or scene == "v1_boss3_walk_p1_passing"
+          or scene == "v1_boss3_walk_p2_stride" or scene == "v1_boss3_walk_p3_dual")
+        local isP2 = (scene == "v1_boss3_reaper_p2" or scene == "v1_boss3_walk_p2_stride" or scene == "v1_boss3_walk_p3_dual")
+        local isP3 = (scene == "v1_boss3_walk_p3_dual")
         local isVuln = (scene == "v1_boss3_reaper_vuln")
         local isPortrait = love.graphics.getHeight() > love.graphics.getWidth()
         b.x = isPortrait and (p.x + 16) or (p.x + 225)
         b.y = isPortrait and (p.y - 160) or (p.y - 8)
         b.facing = -1
-        b.actionState = isVuln and "RECOVERY" or "IDLE"; b.recoveryTimer = isVuln and 120 or 0; b.titleTimer = 0
-        b.isEnraged = isP2; b.hasEnraged = isP2; b.isPhase3 = false; b.hasDualScythes = false
+        b.actionState = isVuln and "RECOVERY" or (isWalk and "CHASE" or "IDLE"); b.recoveryTimer = isVuln and 120 or 0; b.titleTimer = 0
+        b.isEnraged = isP2; b.hasEnraged = isP2; b.isPhase3 = isP3; b.hasDualScythes = isP3
         b.isVulnerable = isVuln; b.collapseProgress = isVuln and 0.85 or 0
         b.scytheAngle = 0; b.scytheTargetAngle = 0; b.prevScytheAngle = 0; b.crankAngle = 0
-        b.wingSpan = isVuln and 0.38 or (isP2 and 1.00 or 0.90); b.wingTargetSpan = b.wingSpan; b.wingFlap = 0
-        b.floatBob = 0; b.walkPhase = 0; b.moveSpeedNorm = 0; b.jawDrop = isVuln and 0.14 or 0; b.jawTarget = b.jawDrop
+        b.wingSpan = isVuln and 0.38 or (isP3 and 1.05 or (isP2 and 1.00 or 0.90)); b.wingTargetSpan = b.wingSpan; b.wingFlap = 0
+        b.floatBob = 0; b.walkPhase = 0; b.moveSpeedNorm = 0; b.walkFwdNorm = 0; b.walkVertNorm = 0; b.jawDrop = isVuln and 0.14 or 0; b.jawTarget = b.jawDrop
         b.tilt = 0; b.tiltTarget = 0; b.ghostTrail = {}; b.orbitalHitCd = 99
+        if isWalk then
+          b.moveSpeedNorm = 1.0
+          b.walkFwdNorm = 1.0
+          b.walkVertNorm = 0.0
+          b.clothWavePhase = 0.42
+          if b.stepPuffs then
+            for pi = 1, #b.stepPuffs do b.stepPuffs[pi].active = false; b.stepPuffs[pi].life = 0 end
+          end
+          if scene == "v1_boss3_walk_p1_contact" then
+            b.facing = -1; b.walkPhase = 0.12
+            if b.stepPuffs and b.stepPuffs[1] then
+              local pf = b.stepPuffs[1]
+              pf.active = true; pf.x = b.x + (5.2) * 1.80; pf.y = b.y + 73.0 * 1.80
+              pf.life = 15; pf.maxLife = 22; pf.side = 1; pf.scale = 1.05; pf.dark = false
+            end
+          elseif scene == "v1_boss3_walk_p1_passing" then
+            b.facing = 1; b.walkPhase = 1.95
+            b.x = isPortrait and (p.x - 16) or (p.x - 210)
+          elseif scene == "v1_boss3_walk_p2_stride" then
+            b.facing = -1; b.walkPhase = 3.25
+            if b.stepPuffs and b.stepPuffs[1] then
+              local pf = b.stepPuffs[1]
+              pf.active = true; pf.x = b.x - (18.2) * 1.80; pf.y = b.y + 73.0 * 1.80
+              pf.life = 15; pf.maxLife = 22; pf.side = -1; pf.scale = 1.15; pf.dark = true
+            end
+          elseif scene == "v1_boss3_walk_p3_dual" then
+            b.facing = -1; b.walkPhase = 4.95
+          end
+        end
         for i, l in ipairs(b.lanterns or {}) do
           local ang = 0.35 + ((i - 1) / math.max(1, #b.lanterns)) * (math.pi * 2)
           l.orbitAngle = ang; l.angle = ang; l.dist = 168; l.sway = 0; l.orbitalHitCd = 99

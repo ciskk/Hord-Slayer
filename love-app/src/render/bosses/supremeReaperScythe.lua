@@ -307,7 +307,14 @@ end
 -- ============================================================================
 -- 3. API de Acoplamento de Pegada & Mão Frontal (Zero-GC)
 -- ============================================================================
-function M.getGripPosition(e, bob, isDual, collapseProg, isOffhand, frameCount)
+function M.getGripPosition(e, bob, isDual, collapseProg, isOffhand, frameCount, pose)
+  if pose then
+    if not isOffhand and pose.scytheRGripX ~= nil then
+      return pose.scytheRGripX, pose.scytheRGripY, pose.scytheRGripRot
+    elseif isOffhand and pose.scytheLGripX ~= nil then
+      return pose.scytheLGripX, pose.scytheLGripY, pose.scytheLGripRot
+    end
+  end
   local b = bob or 0
   local cp = collapseProg or 0
   local fc = frameCount or 0
@@ -339,7 +346,7 @@ function M.drawGripHandAt(gx, gy, gripRot, shaftHalfW, isOffhand, pal, isShadowP
   vg.pop()
 end
 
-function M.drawGripHandOverlay(e, bob, isDual, collapseProg, isOffhand, frameCount, pal, isShadowPass)
+function M.drawGripHandOverlay(e, bob, isDual, collapseProg, isOffhand, frameCount, pal, isShadowPass, pose)
   local fc = frameCount or 0
   if isShadowPass == nil then isShadowPass = (e and e._isShadowPass) == true end
   if not pal then
@@ -348,7 +355,7 @@ function M.drawGripHandOverlay(e, bob, isDual, collapseProg, isOffhand, frameCou
     local isEnraged = (e and e.isEnraged == true) or isP3
     pal = selectPalette(isVuln, isEnraged, isP3)
   end
-  local gx, gy, gripRot = M.getGripPosition(e, bob, isDual, collapseProg, isOffhand, fc)
+  local gx, gy, gripRot = M.getGripPosition(e, bob, isDual, collapseProg, isOffhand, fc, pose)
   M.drawGripHandAt(gx, gy, gripRot, isDual and 2.75 or 3.15, isOffhand, pal, isShadowPass)
 end
 
@@ -960,12 +967,12 @@ function M.drawFreeScythe(x, y, rot, scale, isEmbedded, isVuln, isEnraged, isP3,
   vg.pop()
 end
 
-function M.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount, isP3, isShadowPass)
+function M.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount, isP3, isShadowPass, pose)
   local fc = frameCount or (e and e.clothWavePhase and floor(e.clothWavePhase * 30)) or 0
   if isP3 == nil then isP3 = (e and e.isPhase3) == true end
   if isShadowPass == nil then isShadowPass = (e and e._isShadowPass) == true end
   local isDual = (e and (e.hasDualScythes or isP3)) and not (e and e._forceSingleScythe)
-  local gx, gy, gripRot = M.getGripPosition(e, bob, isDual, collapseProg, false, fc)
+  local gx, gy, gripRot = M.getGripPosition(e, bob, isDual, collapseProg, false, fc, pose)
 
   vg.push()
   vg.translate(gx, gy)
@@ -975,11 +982,11 @@ function M.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount,
   vg.pop()
 end
 
-function M.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount, isP3, isShadowPass)
+function M.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount, isP3, isShadowPass, pose)
   local fc = frameCount or 0
   if isP3 == nil then isP3 = (e and e.isPhase3) == true end
   if isShadowPass == nil then isShadowPass = (e and e._isShadowPass) == true end
-  local gx, gy, gripRot = M.getGripPosition(e, bob, true, collapseProg, true, fc)
+  local gx, gy, gripRot = M.getGripPosition(e, bob, true, collapseProg, true, fc, pose)
 
   vg.push()
   vg.translate(gx, gy)
@@ -1089,7 +1096,7 @@ function M.drawBoomerangScythe(e, frameCount)
   vg.pop()
 end
 
-function M.drawUnarmedSoulFlames(e, bob, frameCount)
+function M.drawUnarmedSoulFlames(e, bob, frameCount, pose)
   if not e or not e.isUnarmed then return end
   local fc = frameCount or 0
   local b = bob or 0
@@ -1100,9 +1107,11 @@ function M.drawUnarmedSoulFlames(e, bob, frameCount)
   local wispCol = (isEnraged or isP3) and pal.soulBright or pal.crystalBright
   local coreCol = (isEnraged or isP3) and pal.soulCore or pal.crystalHigh
 
-  -- Ancorado exatamente nas duas mãos ósseas (+28, -14) e (-25.5, +20)
-  local h0x, h0y = 28.0, -14.0 + b
-  local h1x, h1y = -25.5, 20.0 + b
+  -- Ancorado exatamente nas duas mãos ósseas (+28, -14) e (-25.5, +20) ou no IK da pose
+  local h0x = (pose and pose.armRX ~= nil) and pose.armRX or 28.0
+  local h0y = (pose and pose.armRY ~= nil) and pose.armRY or (-14.0 + b)
+  local h1x = (pose and pose.armLX ~= nil) and pose.armLX or -25.5
+  local h1y = (pose and pose.armLY ~= nil) and pose.armLY or (20.0 + b)
 
   vg.push()
   vg.setBlendMode("alpha")

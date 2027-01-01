@@ -49,7 +49,8 @@
     "worm_death_ash_omen": 300,
     "monolith_chain_snap": 200,
     "monolith_porcelain_crack": 180,
-    "monolith_collapse_seal": 300
+    "monolith_collapse_seal": 300,
+    "reaper_step": 180
   },
   "sfxKeys": [
     "shoot",
@@ -129,6 +130,7 @@
     "worm_death_ash_omen",
     "monolith_chain_snap",
     "monolith_porcelain_crack",
-    "monolith_collapse_seal"
+    "monolith_collapse_seal",
+    "reaper_step"
   ]
 }

@@ -759,6 +759,26 @@ M.PALS = {
   },
 }
 
+-- Sub-paletas estáticas da perna traseira (1 tom mais recuado p/ leitura 2.5D Zero-GC)
+M.BACK_LEG_PALS = {}
+for _, pk in ipairs({ "p1", "p2", "p3", "vuln" }) do
+  local src = M.PALS[pk]
+  local dst = {}
+  for k, v in pairs(src) do
+    dst[k] = v
+  end
+  dst.boneHi = src.boneLit
+  dst.boneLit = src.boneMid
+  dst.boneMid = src.boneShade
+  dst.boneShade = src.boneRecessed
+  dst.boneShadow = src.boneRecessedDark
+  M.BACK_LEG_PALS[pk] = dst
+end
+
+function M.selectBackLegPalette(pal)
+  return (pal and pal.key and M.BACK_LEG_PALS[pal.key]) or pal
+end
+
 -- ============================================================================
 -- 3. Construtores de Descritores de Gradiente (Zero-GC)
 -- ============================================================================

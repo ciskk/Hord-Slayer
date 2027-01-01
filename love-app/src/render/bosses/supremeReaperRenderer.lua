@@ -61,6 +61,73 @@ local POLY_BLOOD    = mats.POLY.BLOOD_TEAR
 local CLONE_BOSS = { scytheAngle = 0.25, scytheGlow = 0.0, walkPhase = 0, moveSpeedNorm = 0, jawDrop = 0, _forceSingleScythe = true }
 local SIDES = { -1, 1 }
 
+-- Pose scratch reutilizável para marcha biomecânica com IK (100% Zero-GC)
+local WALK_POSE_SCRATCH = {
+  shadowAlpha = 1.0, shadowOffsetX = 0.0, shadowScaleX = 1.0,
+  pelvisX = 0.0, pelvisY = 0.0, pelvisRot = 0.0, pelvisAlpha = 1.0,
+  spineAlpha = 1.0, legsAlpha = 1.0,
+  useLegIK = true,
+  footLX = -9.2, footLY = 60.0, footLRot = 0.0, kneeBendL = -1, footLDepth = 0.0, footLLiftFrac = 0.0,
+  footRX =  9.2, footRY = 60.0, footRRot = 0.0, kneeBendR = -1, footRDepth = 0.0, footRLiftFrac = 0.0,
+  vertDX = { 0.0, 0.0, 0.0, 0.0 },
+  vertDY = { 0.0, 0.0, 0.0, 0.0 },
+  vertAlpha = { 1.0, 1.0, 1.0, 1.0 },
+  torsoX = 0.0, torsoY = 0.0, torsoLean = 0.0, torsoAlpha = 1.0,
+  cloakAlpha = 1.0, cloakLift = 0.0, cloakDragX = 0.0,
+  shawlAlpha = 1.0, shawlLift = 0.0,
+  armsAlpha = 1.0,
+  armLMode = "OPEN", armLX = -24.2, armLY = 12.5, armLRot = 0.0, armLBend = 1, armLDir = -1, armLScale = 1.0, armLInFront = false,
+  armRMode = "GRIP", armRX =  28.0, armRY = -14.0, armRRot = 0.0, armRBend = 1, armRDir = 1, armRScale = 1.0, armRInFront = false,
+  scytheRGripX = nil, scytheRGripY = nil, scytheRGripRot = nil,
+  scytheLGripX = nil, scytheLGripY = nil, scytheLGripRot = nil,
+  headDetached = false, headX = 0.0, headY = 0.0, headTilt = 0.0, skullTilt = 0.0,
+  jawDrop = 0.0, hoodAlpha = 1.0, skullAlpha = 1.0,
+}
+
+local STANCE_FRAC = 0.58
+local SWING_FRAC = 1.0 - STANCE_FRAC
+local LEG_ORDER_LR = { -1, 1 }
+local LEG_ORDER_RL = { 1, -1 }
+
+local function evalLegCycle(phaseRad, side, walkAmp, strideX, liftH, depthBias)
+  local u = (phaseRad % TAU) / TAU
+  local offX, lift, footRot, depthY
+  if u < STANCE_FRAC then
+    local t = u / STANCE_FRAC
+    offX = lerp(strideX, -strideX, t)
+    lift = 0.0
+    if t < 0.22 then
+      footRot = lerp(-0.14, 0.0, t / 0.22)
+    elseif t < 0.72 then
+      footRot = 0.0
+    else
+      footRot = lerp(0.0, 0.17, (t - 0.72) / 0.28)
+    end
+    depthY = lerp(1.3, -1.6, t) * depthBias
+  else
+    local s = (u - STANCE_FRAC) / SWING_FRAC
+    local es = s * s * (3.0 - 2.0 * s)
+    offX = lerp(-strideX, strideX, es)
+    local arc = sin(s * PI)
+    lift = arc * sqrt(max(0.0, arc)) * liftH
+    if s < 0.60 then
+      local su = s / 0.60
+      footRot = lerp(0.17, 0.26, sin(su * PI * 0.5))
+    else
+      local su = (s - 0.60) / 0.40
+      footRot = lerp(0.26, -0.14, su * su * (3.0 - 2.0 * su))
+    end
+    depthY = lerp(-1.6, 1.3, es) * depthBias
+  end
+  local liftScaled = lift * walkAmp
+  local stanceBase = 9.2 + 2.2 * walkAmp
+  return side * stanceBase + offX * walkAmp,
+         60.0 + depthY * walkAmp - liftScaled,
+         footRot * walkAmp,
+         depthY * walkAmp,
+         clamp01(liftScaled / max(1.0, liftH))
+end
+
 -- Constantes anatômicas para IK de 2 segmentos e pivô do tronco (Zero-GC)
 local LEG_L1 = 21.9
 local LEG_L2 = 25.1
@@ -103,6 +170,186 @@ local function pushTorsoTransform(pose, bob, collapseProg)
   if lean ~= 0 then vg.rotate(lean) end
   vg.translate(tx - pivX, ty - pivY)
   return true
+end
+
+local function evalWalkPose(e, fc, isVuln, isEnraged, isP3, effCollapse)
+  if not e or isVuln or effCollapse >= 0.99 then return nil end
+  local speedNorm = clamp01(e.moveSpeedNorm or 0)
+  if speedNorm <= 0.005 then return nil end
+  local walkAmp = speedNorm * (1.0 - effCollapse)
+  if walkAmp <= 0.005 then return nil end
+
+  local p = WALK_POSE_SCRATCH
+  local walkP = e.walkPhase or 0.0
+  local fwdNorm = (e.walkFwdNorm ~= nil) and e.walkFwdNorm or 1.0
+  local vertNorm = e.walkVertNorm or 0.0
+  local fwdDir = (fwdNorm < -0.15) and -1.0 or 1.0
+  local horizWeight = clamp01(abs(fwdNorm) + 0.25 * (1.0 - abs(vertNorm)))
+
+  local baseStride = isP3 and 7.4 or (isEnraged and 6.8 or 6.2)
+  local strideX = lerp(3.2, baseStride, horizWeight) * fwdDir
+  local liftH = isP3 and 10.0 or (isEnraged and 9.2 or 8.4)
+  local depthBias = isP3 and 1.25 or 1.10
+
+  p.useLegIK = true
+  p.shadowAlpha = 1.0
+  p.pelvisAlpha = 1.0; p.spineAlpha = 1.0; p.legsAlpha = 1.0
+  p.torsoAlpha = 1.0; p.cloakAlpha = 1.0; p.shawlAlpha = 1.0
+  p.armsAlpha = 1.0; p.hoodAlpha = 1.0; p.skullAlpha = 1.0
+  p.kneeBendL = -1; p.kneeBendR = -1
+  p.armLInFront = false; p.armRInFront = false
+  p.headDetached = false
+  p.skullTilt = 0.0
+  p.jawDrop = (e.jawDrop ~= nil) and e.jawDrop or 0.0
+
+  -- Pernas em ciclo assimétrico de 4 tempos (58% apoio / 42% balanço com dupla sustentação)
+  p.footLX, p.footLY, p.footLRot, p.footLDepth, p.footLLiftFrac =
+    evalLegCycle(walkP, -1, walkAmp, strideX, liftH, depthBias)
+  p.footRX, p.footRY, p.footRRot, p.footRDepth, p.footRLiftFrac =
+    evalLegCycle(walkP + PI, 1, walkAmp, strideX, liftH, depthBias)
+
+  -- Pelve e coluna: desce logo após impacto (absorção) e sobe na passagem sobre a perna de apoio
+  local doubleWave = cos((walkP - 0.50) * 2.0)
+  p.pelvisY = (3.4 + doubleWave * 1.85) * walkAmp
+  local weightShift = sin(walkP - 0.35)
+  p.pelvisX = -weightShift * 2.3 * walkAmp
+  p.pelvisRot = weightShift * 0.055 * walkAmp
+
+  for i = 1, 4 do
+    local frac = (5 - i) * 0.25
+    p.vertDX[i] = sin(walkP - 0.35 - i * 0.16) * 0.85 * frac * walkAmp
+    p.vertDY[i] = doubleWave * 0.32 * frac * walkAmp
+    p.vertAlpha[i] = 1.0
+  end
+
+  -- Tronco inclinado para frente (sempre +X local, corrige bug ao andar para esquerda)
+  local baseLean = isP3 and 0.155 or (isEnraged and 0.125 or 0.075)
+  local torsoWave = cos((walkP - 0.94) * 2.0)
+  p.torsoLean = (baseLean * (0.55 + 0.45 * horizWeight) + torsoWave * 0.022) * walkAmp
+  p.torsoX = (1.4 + torsoWave * 0.5) * walkAmp * (0.4 + 0.6 * horizWeight)
+  p.torsoY = (0.5 + torsoWave * 0.75) * walkAmp
+
+  -- Estabilização do crânio (compensa ~68% da inclinação do tronco com leve aceno atrasado)
+  local headWave = cos((walkP - 1.15) * 2.0)
+  p.headX = 0.0
+  p.headY = headWave * 0.55 * walkAmp
+  p.headTilt = (-p.torsoLean * 0.68 + headWave * 0.028) * walkAmp
+
+  -- Manto e xale: arrasto para trás + ondulação atrasada ~45° no pouso
+  local clothLag = cos((walkP - 1.30) * 2.0)
+  p.cloakDragX = -(3.8 + (isEnraged and 1.8 or 0.0) + (isP3 and 1.0 or 0.0)) * walkAmp * (0.35 + 0.65 * max(0.0, fwdNorm))
+  p.cloakLift = (1.2 + clothLag * 2.2) * walkAmp
+  p.shawlLift = (0.8 + clothLag * 1.4) * walkAmp
+
+  -- Braços & Foices com contrafase e pêndulo atrasado (~35° follow-through)
+  local armCounter = cos(walkP - 0.20)
+  local scytheLag = cos(walkP - 0.80)
+  local wristLag = cos(walkP - 0.65)
+  local hasDual = (e.hasDualScythes or isP3) and not e.isUnarmed
+  local baseScytheAng = e.scytheAngle or 0.0
+
+  if e.isUnarmed then
+    local ltx, lty = transformTorsoPoint(-24.2 - armCounter * 5.2 * walkAmp, 12.2 - abs(armCounter) * 1.8 * walkAmp, p, 0, effCollapse)
+    local rtx, rty = transformTorsoPoint( 26.8 + armCounter * 5.2 * walkAmp,  -9.5 - abs(armCounter) * 1.6 * walkAmp, p, 0, effCollapse)
+    p.armLMode = "OPEN"; p.armLX = ltx; p.armLY = lty; p.armLRot = (p.torsoLean + wristLag * 0.14) * walkAmp; p.armLDir = -1; p.armLScale = 1.0
+    p.armRMode = "OPEN"; p.armRX = rtx; p.armRY = rty; p.armRRot = (p.torsoLean - wristLag * 0.14) * walkAmp; p.armRDir =  1; p.armRScale = 0.95
+    p.scytheRGripX = nil; p.scytheRGripY = nil; p.scytheRGripRot = nil
+    p.scytheLGripX = nil; p.scytheLGripY = nil; p.scytheLGripRot = nil
+  elseif hasDual then
+    local rGx, rGy = transformTorsoPoint(mats.DUAL_SCYTHE_PIVOT_X - armCounter * 2.2 * walkAmp, mats.DUAL_SCYTHE_PIVOT_Y + abs(armCounter) * 1.1 * walkAmp, p, 0, effCollapse)
+    local lGx, lGy = transformTorsoPoint(-mats.DUAL_SCYTHE_PIVOT_X + armCounter * 2.2 * walkAmp, mats.DUAL_SCYTHE_PIVOT_Y + abs(armCounter) * 1.1 * walkAmp, p, 0, effCollapse)
+    local rRot = 0.16 + baseScytheAng * 0.6 + (0.04 + scytheLag * 0.085) * walkAmp
+    local lRot = -0.16 - baseScytheAng * 0.6 + sin(fc * 0.08) * 0.03 + (-0.04 + scytheLag * 0.085) * walkAmp
+    p.armRMode = "GRIP"; p.armRX = rGx; p.armRY = rGy; p.armRRot = rRot
+    p.armLMode = "GRIP"; p.armLX = lGx; p.armLY = lGy; p.armLRot = lRot
+    p.scytheRGripX = rGx; p.scytheRGripY = rGy; p.scytheRGripRot = rRot
+    p.scytheLGripX = lGx; p.scytheLGripY = lGy; p.scytheLGripRot = lRot
+  else
+    local ltx, lty = transformTorsoPoint(-24.2 - armCounter * 5.8 * walkAmp, 12.2 - abs(armCounter) * 2.0 * walkAmp, p, 0, effCollapse)
+    p.armLMode = "OPEN"; p.armLX = ltx; p.armLY = lty; p.armLRot = (p.torsoLean + wristLag * 0.16) * walkAmp; p.armLDir = -1; p.armLScale = 1.0
+
+    local swingX = armCounter * 1.8 * walkAmp
+    local heaveY = (abs(armCounter) * 0.9 - scytheLag * 0.6) * walkAmp
+    local rGx, rGy = transformTorsoPoint(mats.SCYTHE_PIVOT_X + swingX, mats.SCYTHE_PIVOT_Y + heaveY, p, 0, effCollapse)
+    local phaseCant = isEnraged and 0.07 or 0.0
+    local pendAmp = isEnraged and 0.075 or 0.055
+    local rRot = scythe.BASE_REST_ROT + baseScytheAng + (phaseCant + scytheLag * pendAmp) * walkAmp
+    p.armRMode = "GRIP"; p.armRX = rGx; p.armRY = rGy; p.armRRot = rRot
+    p.scytheRGripX = rGx; p.scytheRGripY = rGy; p.scytheRGripRot = rRot
+    p.scytheLGripX = nil; p.scytheLGripY = nil; p.scytheLGripRot = nil
+  end
+
+  -- Acoplamento de sombra geral
+  p.shadowOffsetX = p.pelvisX * 0.5
+  p.shadowScaleX = 1.0 + (1.0 - doubleWave) * 0.04 * walkAmp
+  return p
+end
+
+-- Micro-puffs discretos de névoa escura e poeira de laje no pouso de cada pé (espaço de mundo, Zero-GC)
+local function drawStepPuffs(e, pal, gr)
+  local puffs = e and e.stepPuffs
+  if not puffs then return end
+  local dustLight = pal and pal.boneMid or "#9e9a98"
+  local dustCol = pal and pal.boneShadow or "#5a585c"
+  local speckCol = pal and pal.robeMid or "#343640"
+
+  vg.push()
+  vg.setBlendMode("alpha")
+  for i = 1, #puffs do
+    local pf = puffs[i]
+    if pf.active and pf.life > 0 then
+      local u = clamp01(1.0 - pf.life / max(1.0, pf.maxLife or 22.0))
+      local fade = (1.0 - u) * sin(min(1.0, u * 3.5) * PI * 0.5)
+      if fade > 0.02 then
+        local sc = pf.scale or 1.0
+        local cx, cy = pf.x, pf.y
+        local spread = (8.0 + u * 26.0) * sc
+        local rise = u * 9.0 * sc
+        local mistRx = (16.0 + u * 24.0) * sc
+        local mistRy = (6.0 + u * 6.5) * sc
+        local mistA = (pf.dark and 0.56 or 0.46) * fade
+
+        -- 2 nuvens baixas de névoa escura abrindo para os lados
+        for sIdx = 1, 2 do
+          local s = SIDES[sIdx]
+          vg.push()
+          vg.translate(cx + s * spread, cy - rise)
+          vg.scale(mistRx, mistRy)
+          vg.mulAlpha(mistA)
+          vg.setFillGradient(setRad(gr.mistGround, 0, 0, 0.04, 0, 0, 1.0))
+          vg.fillCircle(0, 0, 1.0, 10)
+          vg.setFillGradient(nil)
+          vg.pop()
+
+          -- Fio discreto de poeira cinza-osso rente à laje (leitura clara sobre pedra escura)
+          vg.setFillColor(dustLight, (pf.dark and 0.24 or 0.30) * fade)
+          vg.fillEllipse(cx + s * (spread * 0.92), cy - rise * 0.55 - 1.5 * sc, (10.0 + u * 14.0) * sc, (2.8 + u * 2.8) * sc, 0, 10)
+        end
+
+        -- 3 grãos pequenos de poeira da pedra em arco baixo
+        local dir = pf.side or 1
+        local sp1x = cx - dir * (6.0 + u * 22.0) * sc
+        local sp1y = cy - (3.0 + sin(u * PI) * 14.0) * sc
+        local sp2x = cx + dir * (9.0 + u * 28.0) * sc
+        local sp2y = cy - (2.0 + sin(u * PI) * 9.5) * sc
+        local sp3x = cx + dir * (2.0 - u * 14.0) * sc
+        local sp3y = cy - (4.0 + sin(u * PI) * 18.0) * sc
+
+        vg.setFillColor(dustLight, 0.65 * fade)
+        vg.fillCircle(sp1x, sp1y, 2.35 * sc * (1.0 - u * 0.30), 6)
+        vg.setFillColor(dustCol, 0.72 * fade)
+        vg.fillCircle(sp2x, sp2y, 2.05 * sc * (1.0 - u * 0.30), 6)
+        vg.setFillColor(speckCol, 0.68 * fade)
+        POLY_QUAD[1], POLY_QUAD[2] = sp3x, sp3y - 2.6 * sc
+        POLY_QUAD[3], POLY_QUAD[4] = sp3x + 2.0 * sc, sp3y
+        POLY_QUAD[5], POLY_QUAD[6] = sp3x, sp3y + 2.6 * sc
+        POLY_QUAD[7], POLY_QUAD[8] = sp3x - 2.0 * sc, sp3y
+        tracePolyN(POLY_QUAD, 8)
+        vg.fill()
+      end
+    end
+  end
+  vg.pop()
 end
 
 -- 3 pontas rasgadas assimétricas por flanco do manto traseiro (recuando na altura da pelve)
@@ -371,13 +618,19 @@ local function drawReaperShadow(_e, _bob, _isVuln, collapseProg, pal, pose)
   vg.setFillGradient(nil)
   vg.pop()
 
-  -- Sombra individual suave sob cada pé esquelético (alinhada ao leque de 5 dedos)
+  -- Sombra individual suave sob cada pé esquelético (alinhada ao leque de 5 dedos e à altura do passo)
   local col = pal and pal.ink or "#0a0b0f"
-  local fLX = (pose and pose.useLegIK and pose.footLX) and (pose.footLX - 3.8) or (-13.0 + sOffX)
-  local fRX = (pose and pose.useLegIK and pose.footRX) and (pose.footRX + 3.8) or ( 13.0 + sOffX)
-  vg.setFillColor(col, 0.28)
-  vg.fillEllipse(fLX, 73.5, 10.5, 2.8, 0, 12)
-  vg.fillEllipse(fRX, 73.5, 10.5, 2.8, 0, 12)
+  local useIK = (pose and pose.useLegIK == true)
+  local fLX = (useIK and pose.footLX) and (pose.footLX - 3.8) or (-13.0 + sOffX)
+  local fRX = (useIK and pose.footRX) and (pose.footRX + 3.8) or ( 13.0 + sOffX)
+  local fLY = 73.5 + ((useIK and pose.footLDepth) or 0)
+  local fRY = 73.5 + ((useIK and pose.footRDepth) or 0)
+  local liftLF = (useIK and pose.footLLiftFrac) or 0
+  local liftRF = (useIK and pose.footRLiftFrac) or 0
+  vg.setFillColor(col, 0.30 * (1.0 - liftLF * 0.55))
+  vg.fillEllipse(fLX, fLY, 10.5 * (1.0 - liftLF * 0.32), 2.8 * (1.0 - liftLF * 0.32), 0, 12)
+  vg.setFillColor(col, 0.30 * (1.0 - liftRF * 0.55))
+  vg.fillEllipse(fRX, fRY, 10.5 * (1.0 - liftRF * 0.32), 2.8 * (1.0 - liftRF * 0.32), 0, 12)
 
   if pushedA then vg.pop() end
 end
@@ -462,6 +715,7 @@ local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass, p
   local uY = (bob or 0) + (collapseProg or 0) * 10.0
   local wp = (e and e.clothWavePhase) or 0
   local cloakLift = (pose and pose.cloakLift) or 0
+  local dragX = (pose and pose.cloakDragX) or 0
 
   local pushedTorso = pushTorsoTransform(pose, bob, collapseProg)
   local pushedA = false
@@ -474,8 +728,8 @@ local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass, p
   -- Trapézio superior traseiro (recua na cintura em y = +3.5)
   POLY_QUAD[1], POLY_QUAD[2] = -18.0, -22.0 + uY
   POLY_QUAD[3], POLY_QUAD[4] =  18.0, -22.0 + uY
-  POLY_QUAD[5], POLY_QUAD[6] =  20.6,   3.5 + uY
-  POLY_QUAD[7], POLY_QUAD[8] = -20.6,   3.5 + uY
+  POLY_QUAD[5], POLY_QUAD[6] =  20.6 + dragX * 0.22,   3.5 + uY
+  POLY_QUAD[7], POLY_QUAD[8] = -20.6 + dragX * 0.22,   3.5 + uY
 
   if isShadowPass then
     vg.setFillColor(pal.ink)
@@ -489,12 +743,13 @@ local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass, p
   end
 
   -- 3 pontas rasgadas assimétricas em cada flanco (overlap de 0.35u em y = 3.15)
+  local hemDrag = dragX * 0.22
   for i = 1, 3 do
     local tL = BACK_CLOAK_FLANK_L[i]
     local swayL = sin(wp * TAU + i * 1.25) * 1.1 * tL.sw
-    POLY_TRI[1], POLY_TRI[2] = tL.x0, 3.15 + uY
-    POLY_TRI[3], POLY_TRI[4] = tL.x1, 3.15 + uY
-    POLY_TRI[5], POLY_TRI[6] = tL.xTip + swayL, tL.yTip + uY - cloakLift * tL.sw
+    POLY_TRI[1], POLY_TRI[2] = tL.x0 + hemDrag, 3.15 + uY
+    POLY_TRI[3], POLY_TRI[4] = tL.x1 + hemDrag, 3.15 + uY
+    POLY_TRI[5], POLY_TRI[6] = tL.xTip + swayL + dragX * tL.sw, tL.yTip + uY - cloakLift * tL.sw
     if isShadowPass then
       vg.setFillColor(pal.ink)
     else
@@ -505,9 +760,9 @@ local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass, p
 
     local tR = BACK_CLOAK_FLANK_R[i]
     local swayR = sin(wp * TAU + (i + 3) * 1.25) * 1.1 * tR.sw
-    POLY_TRI[1], POLY_TRI[2] = tR.x0, 3.15 + uY
-    POLY_TRI[3], POLY_TRI[4] = tR.x1, 3.15 + uY
-    POLY_TRI[5], POLY_TRI[6] = tR.xTip + swayR, tR.yTip + uY - cloakLift * tR.sw
+    POLY_TRI[1], POLY_TRI[2] = tR.x0 + hemDrag, 3.15 + uY
+    POLY_TRI[3], POLY_TRI[4] = tR.x1 + hemDrag, 3.15 + uY
+    POLY_TRI[5], POLY_TRI[6] = tR.xTip + swayR + dragX * tR.sw, tR.yTip + uY - cloakLift * tR.sw
     if isShadowPass then
       vg.setFillColor(pal.ink)
     else
@@ -518,10 +773,11 @@ local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass, p
   end
 
   -- Ponte central atrás da pelve (y = +3.0 .. +16.5)
-  POLY_CLOAK[1], POLY_CLOAK[2] = -8.0,  3.0 + uY
-  POLY_CLOAK[3], POLY_CLOAK[4] =  8.0,  3.0 + uY
-  POLY_CLOAK[5], POLY_CLOAK[6] =  7.4, 16.5 + uY
-  POLY_CLOAK[7], POLY_CLOAK[8] = -7.4, 16.5 + uY
+  local midDrag = dragX * 0.42
+  POLY_CLOAK[1], POLY_CLOAK[2] = -8.0 + hemDrag,  3.0 + uY
+  POLY_CLOAK[3], POLY_CLOAK[4] =  8.0 + hemDrag,  3.0 + uY
+  POLY_CLOAK[5], POLY_CLOAK[6] =  7.4 + midDrag, 16.5 + uY
+  POLY_CLOAK[7], POLY_CLOAK[8] = -7.4 + midDrag, 16.5 + uY
   vg.setFillColor(isShadowPass and pal.ink or pal.robeVoid)
   tracePolyN(POLY_CLOAK, 8)
   vg.fill()
@@ -529,31 +785,32 @@ local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass, p
   -- 2 caudas rasgadas assimétricas entre as coxas + 2 sub-dentes laterais
   local tailSwayL = sin(wp * TAU + 2.1) * 1.25
   local tailSwayR = sin(wp * TAU + 3.6) * 1.35
+  local tailDrag = dragX * 0.7
 
-  POLY_TRI[1], POLY_TRI[2] = -7.4, 16.1 + uY
-  POLY_TRI[3], POLY_TRI[4] = -4.8, 16.1 + uY
-  POLY_TRI[5], POLY_TRI[6] = -6.2 + tailSwayL * 0.6, 23.2 + uY - cloakLift * 0.7
+  POLY_TRI[1], POLY_TRI[2] = -7.4 + midDrag, 16.1 + uY
+  POLY_TRI[3], POLY_TRI[4] = -4.8 + midDrag, 16.1 + uY
+  POLY_TRI[5], POLY_TRI[6] = -6.2 + tailSwayL * 0.6 + tailDrag * 0.8, 23.2 + uY - cloakLift * 0.7
   vg.setFillColor(isShadowPass and pal.ink or pal.robeTail)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
 
-  POLY_TRI[1], POLY_TRI[2] = -5.4, 16.1 + uY
-  POLY_TRI[3], POLY_TRI[4] =  0.4, 16.1 + uY
-  POLY_TRI[5], POLY_TRI[6] = -3.4 + tailSwayL, 28.5 + uY - cloakLift
+  POLY_TRI[1], POLY_TRI[2] = -5.4 + midDrag, 16.1 + uY
+  POLY_TRI[3], POLY_TRI[4] =  0.4 + midDrag, 16.1 + uY
+  POLY_TRI[5], POLY_TRI[6] = -3.4 + tailSwayL + tailDrag, 28.5 + uY - cloakLift
   vg.setFillColor(isShadowPass and pal.ink or pal.robeDeep)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
 
-  POLY_TRI[1], POLY_TRI[2] =  0.8, 16.1 + uY
-  POLY_TRI[3], POLY_TRI[4] =  6.0, 16.1 + uY
-  POLY_TRI[5], POLY_TRI[6] =  4.8 + tailSwayR, 29.5 + uY - cloakLift
+  POLY_TRI[1], POLY_TRI[2] =  0.8 + midDrag, 16.1 + uY
+  POLY_TRI[3], POLY_TRI[4] =  6.0 + midDrag, 16.1 + uY
+  POLY_TRI[5], POLY_TRI[6] =  4.8 + tailSwayR + tailDrag, 29.5 + uY - cloakLift
   vg.setFillColor(isShadowPass and pal.ink or pal.robeDeep)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
 
-  POLY_TRI[1], POLY_TRI[2] =  5.2, 16.1 + uY
-  POLY_TRI[3], POLY_TRI[4] =  7.4, 16.1 + uY
-  POLY_TRI[5], POLY_TRI[6] =  7.6 + tailSwayR * 0.6, 22.8 + uY - cloakLift * 0.7
+  POLY_TRI[1], POLY_TRI[2] =  5.2 + midDrag, 16.1 + uY
+  POLY_TRI[3], POLY_TRI[4] =  7.4 + midDrag, 16.1 + uY
+  POLY_TRI[5], POLY_TRI[6] =  7.6 + tailSwayR * 0.6 + tailDrag * 0.8, 22.8 + uY - cloakLift * 0.7
   vg.setFillColor(isShadowPass and pal.ink or pal.robeTail)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
@@ -563,14 +820,14 @@ local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass, p
     vg.setFillColor(pal.robeInk, 0.36)
     POLY_QUAD[1], POLY_QUAD[2] = -13.5, -20.0 + uY
     POLY_QUAD[3], POLY_QUAD[4] = -10.0, -20.0 + uY
-    POLY_QUAD[5], POLY_QUAD[6] = -12.4,   3.0 + uY
-    POLY_QUAD[7], POLY_QUAD[8] = -16.2,   3.0 + uY
+    POLY_QUAD[5], POLY_QUAD[6] = -12.4 + hemDrag,   3.0 + uY
+    POLY_QUAD[7], POLY_QUAD[8] = -16.2 + hemDrag,   3.0 + uY
     tracePolyN(POLY_QUAD, 8); vg.fill()
 
     POLY_QUAD[1], POLY_QUAD[2] =  10.0, -20.0 + uY
     POLY_QUAD[3], POLY_QUAD[4] =  13.5, -20.0 + uY
-    POLY_QUAD[5], POLY_QUAD[6] =  16.2,   3.0 + uY
-    POLY_QUAD[7], POLY_QUAD[8] =  12.4,   3.0 + uY
+    POLY_QUAD[5], POLY_QUAD[6] =  16.2 + hemDrag,   3.0 + uY
+    POLY_QUAD[7], POLY_QUAD[8] =  12.4 + hemDrag,   3.0 + uY
     tracePolyN(POLY_QUAD, 8); vg.fill()
 
     -- 2 traços sutis de dobra nas caudas centrais
@@ -579,8 +836,8 @@ local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass, p
     vg.setStrokeColor(pal.robeMid, 0.65)
     vg.setLineWidth(0.9)
     vg.beginPath()
-    vg.moveTo(-2.8, 16.8 + uY); vg.lineTo(-3.3 + tailSwayL * 0.8, 25.8 + uY - cloakLift * 0.8)
-    vg.moveTo( 3.2, 16.8 + uY); vg.lineTo( 4.3 + tailSwayR * 0.8, 26.6 + uY - cloakLift * 0.8)
+    vg.moveTo(-2.8 + midDrag, 16.8 + uY); vg.lineTo(-3.3 + tailSwayL * 0.8 + tailDrag * 0.9, 25.8 + uY - cloakLift * 0.8)
+    vg.moveTo( 3.2 + midDrag, 16.8 + uY); vg.lineTo( 4.3 + tailSwayR * 0.8 + tailDrag * 0.9, 26.6 + uY - cloakLift * 0.8)
     vg.stroke()
 
     -- Contorno externo unificado em pal.robeInk (sem stroke em emendas internas)
@@ -589,31 +846,31 @@ local function drawCloakBack(e, bob, _fc, collapseProg, pal, gr, isShadowPass, p
     vg.setLineWidth(1.55)
     vg.beginPath()
     vg.moveTo(-18.0, -22.0 + uY)
-    vg.lineTo(-20.6,   3.5 + uY)
+    vg.lineTo(-20.6 + hemDrag,   3.5 + uY)
     for i = 1, 3 do
       local tL = BACK_CLOAK_FLANK_L[i]
       local swayL = sin(wp * TAU + i * 1.25) * 1.1 * tL.sw
-      vg.lineTo(tL.xTip + swayL, tL.yTip + uY - cloakLift * tL.sw)
-      vg.lineTo(tL.x1, 3.5 + uY)
+      vg.lineTo(tL.xTip + swayL + dragX * tL.sw, tL.yTip + uY - cloakLift * tL.sw)
+      vg.lineTo(tL.x1 + hemDrag, 3.5 + uY)
     end
-    vg.lineTo(-7.8,  3.5 + uY)
-    vg.lineTo(-7.4, 16.5 + uY)
-    vg.lineTo(-6.2 + tailSwayL * 0.6, 23.2 + uY - cloakLift * 0.7)
-    vg.lineTo(-5.1, 16.5 + uY)
-    vg.lineTo(-3.4 + tailSwayL, 28.5 + uY - cloakLift)
-    vg.lineTo( 0.6, 16.5 + uY)
-    vg.lineTo( 4.8 + tailSwayR, 29.5 + uY - cloakLift)
-    vg.lineTo( 5.6, 16.5 + uY)
-    vg.lineTo( 7.6 + tailSwayR * 0.6, 22.8 + uY - cloakLift * 0.7)
-    vg.lineTo( 7.4, 16.5 + uY)
-    vg.lineTo( 7.8,  3.5 + uY)
+    vg.lineTo(-7.8 + hemDrag,  3.5 + uY)
+    vg.lineTo(-7.4 + midDrag, 16.5 + uY)
+    vg.lineTo(-6.2 + tailSwayL * 0.6 + tailDrag * 0.8, 23.2 + uY - cloakLift * 0.7)
+    vg.lineTo(-5.1 + midDrag, 16.5 + uY)
+    vg.lineTo(-3.4 + tailSwayL + tailDrag, 28.5 + uY - cloakLift)
+    vg.lineTo( 0.6 + midDrag, 16.5 + uY)
+    vg.lineTo( 4.8 + tailSwayR + tailDrag, 29.5 + uY - cloakLift)
+    vg.lineTo( 5.6 + midDrag, 16.5 + uY)
+    vg.lineTo( 7.6 + tailSwayR * 0.6 + tailDrag * 0.8, 22.8 + uY - cloakLift * 0.7)
+    vg.lineTo( 7.4 + midDrag, 16.5 + uY)
+    vg.lineTo( 7.8 + hemDrag,  3.5 + uY)
     for i = 1, 3 do
       local tR = BACK_CLOAK_FLANK_R[i]
       local swayR = sin(wp * TAU + (i + 3) * 1.25) * 1.1 * tR.sw
-      vg.lineTo(tR.xTip + swayR, tR.yTip + uY - cloakLift * tR.sw)
-      vg.lineTo(tR.x1, 3.5 + uY)
+      vg.lineTo(tR.xTip + swayR + dragX * tR.sw, tR.yTip + uY - cloakLift * tR.sw)
+      vg.lineTo(tR.x1 + hemDrag, 3.5 + uY)
     end
-    vg.lineTo(20.6,   3.5 + uY)
+    vg.lineTo(20.6 + hemDrag,   3.5 + uY)
     vg.lineTo(18.0, -22.0 + uY)
     vg.stroke()
     vg.pop()
@@ -654,9 +911,25 @@ local function drawSkeletonLegs(e, _bob, _fc, collapseProg, pal, isShadowPass, p
     cRot, sRot = cos(pelRot), sin(pelRot)
   end
 
+  -- Ordenação de profundidade 2.5D: perna recuada primeiro (1 tom mais escura), dianteira depois
+  local legOrder = SIDES
+  local depthL = (useIK and pose.footLDepth) or 0
+  local depthR = (useIK and pose.footRDepth) or 0
+  local dimBack = false
+  if useIK and pose.footLDepth ~= nil and pose.footRDepth ~= nil then
+    if depthR < depthL - 0.35 then
+      legOrder = LEG_ORDER_RL
+      dimBack = not isShadowPass
+    elseif depthL < depthR - 0.35 then
+      legOrder = LEG_ORDER_LR
+      dimBack = not isShadowPass
+    end
+  end
+
   for sIdx = 1, 2 do
-    local side = SIDES[sIdx]
+    local side = legOrder[sIdx]
     local isLeft = (side < 0)
+    local legPal = (dimBack and sIdx == 1) and mats.selectBackLegPalette(pal) or pal
     local acetX, acetY, hipX, hipY, kneeX, kneeY, ankleX, ankleY, footRot
 
     if useIK then
@@ -686,11 +959,11 @@ local function drawSkeletonLegs(e, _bob, _fc, collapseProg, pal, isShadowPass, p
     end
 
     -- Cabeça femoral + colo + trocanter maior acoplando-se suavemente ao acetábulo da pelve
-    mats.drawAnatomicalBone(acetX, acetY, hipX + side * 0.4, hipY + 1.0, 2.5, 1.8, 2.1, pal, isShadowPass, side, 0.15)
+    mats.drawAnatomicalBone(acetX, acetY, hipX + side * 0.4, hipY + 1.0, 2.5, 1.8, 2.1, legPal, isShadowPass, side, 0.15)
 
     -- Fêmur e tíbia esculturais em ampulheta (sem fíbula solta artificial)
-    mats.drawAnatomicalBone(hipX + side * 0.4, hipY + 1.2, kneeX, kneeY - 1.2, 3.4, 2.55, 2.65, pal, isShadowPass, side, 1.15)
-    mats.drawAnatomicalBone(kneeX, kneeY + 2.2, ankleX, ankleY - 0.5, 3.0, 2.55, 2.40, pal, isShadowPass, side, 1.10)
+    mats.drawAnatomicalBone(hipX + side * 0.4, hipY + 1.2, kneeX, kneeY - 1.2, 3.4, 2.55, 2.65, legPal, isShadowPass, side, 1.15)
+    mats.drawAnatomicalBone(kneeX, kneeY + 2.2, ankleX, ankleY - 0.5, 3.0, 2.55, 2.40, legPal, isShadowPass, side, 1.10)
 
     -- Patela em escudo pentagonal arredondado encaixado entre fêmur e tíbia
     local kx, ky = kneeX, kneeY + 0.2
@@ -700,31 +973,31 @@ local function drawSkeletonLegs(e, _bob, _fc, collapseProg, pal, isShadowPass, p
     POLY_PENT[7],  POLY_PENT[8]  = kx,       ky + 2.5
     POLY_PENT[9],  POLY_PENT[10] = kx - 2.5, ky - 0.2
     if isShadowPass then
-      vg.setFillColor(pal.ink)
+      vg.setFillColor(legPal.ink)
       tracePolyN(POLY_PENT, 10)
       vg.fill()
     else
-      vg.setFillColor(pal.boneLit)
+      vg.setFillColor(legPal.boneLit)
       tracePolyN(POLY_PENT, 10)
       vg.fill()
 
       POLY_TRI[1], POLY_TRI[2] = kx - 2.3, ky - 0.1
       POLY_TRI[3], POLY_TRI[4] = kx + 2.3, ky - 0.1
       POLY_TRI[5], POLY_TRI[6] = kx,       ky + 2.4
-      vg.setFillColor(pal.boneShade, 0.85)
+      vg.setFillColor(legPal.boneShade, 0.85)
       tracePolyN(POLY_TRI, 6)
       vg.fill()
 
       POLY_TRI[1], POLY_TRI[2] = kx,              ky - 2.1
       POLY_TRI[3], POLY_TRI[4] = kx + side * 1.4, ky - 2.1
       POLY_TRI[5], POLY_TRI[6] = kx + side * 2.3, ky - 0.1
-      vg.setFillColor(pal.boneMid, 0.65)
+      vg.setFillColor(legPal.boneMid, 0.65)
       tracePolyN(POLY_TRI, 6)
       vg.fill()
 
       vg.push()
       vg.setLineJoin("round")
-      vg.setStrokeColor(pal.boneInk)
+      vg.setStrokeColor(legPal.boneInk)
       vg.setLineWidth(0.95)
       tracePolyN(POLY_PENT, 10)
       vg.stroke()
@@ -732,7 +1005,7 @@ local function drawSkeletonLegs(e, _bob, _fc, collapseProg, pal, isShadowPass, p
     end
 
     -- Pé esquelético amplo de 5 dedos (toes em y = 74.0 quando lift == 0)
-    mats.drawBoneFoot(ankleX, ankleY, side, pal, isShadowPass, footRot)
+    mats.drawBoneFoot(ankleX, ankleY, side, legPal, isShadowPass, footRot)
   end
 
   if pushedA then vg.pop() end
@@ -1146,6 +1419,7 @@ local function drawCloakShoulders(e, bob, _fc, collapseProg, pal, gr, isShadowPa
   local uY = (bob or 0) + (collapseProg or 0) * 10.0
   local w = sin(((e and e.clothWavePhase) or 0) * TAU) * 1.0
   local shawlLift = (pose and pose.shawlLift) or 0
+  local dragX = (pose and pose.cloakDragX) or 0
 
   local pushedTorso = pushTorsoTransform(pose, bob, collapseProg)
   local pushedA = false
@@ -1193,7 +1467,7 @@ local function drawCloakShoulders(e, bob, _fc, collapseProg, pal, gr, isShadowPa
     local tL = SHAWL_TATTERS_L[i]
     POLY_TRI[1], POLY_TRI[2] = tL.x0, tL.y0 - 0.4 + uY
     POLY_TRI[3], POLY_TRI[4] = tL.x1, tL.y1 - 0.4 + uY
-    POLY_TRI[5], POLY_TRI[6] = tL.xt + w * tL.sw, tL.yt + uY - shawlLift * tL.sw
+    POLY_TRI[5], POLY_TRI[6] = tL.xt + w * tL.sw + dragX * tL.sw * 0.55, tL.yt + uY - shawlLift * tL.sw
     if isShadowPass then
       vg.setFillColor(pal.ink)
     else
@@ -1205,7 +1479,7 @@ local function drawCloakShoulders(e, bob, _fc, collapseProg, pal, gr, isShadowPa
     local tR = SHAWL_TATTERS_R[i]
     POLY_TRI[1], POLY_TRI[2] = tR.x0, tR.y0 - 0.4 + uY
     POLY_TRI[3], POLY_TRI[4] = tR.x1, tR.y1 - 0.4 + uY
-    POLY_TRI[5], POLY_TRI[6] = tR.xt + w * tR.sw, tR.yt + uY - shawlLift * tR.sw
+    POLY_TRI[5], POLY_TRI[6] = tR.xt + w * tR.sw + dragX * tR.sw * 0.55, tR.yt + uY - shawlLift * tR.sw
     if isShadowPass then
       vg.setFillColor(pal.ink)
     else
@@ -1249,10 +1523,10 @@ local function drawCloakShoulders(e, bob, _fc, collapseProg, pal, gr, isShadowPa
     vg.beginPath()
     vg.moveTo(-15.5, -27.2 + uY); vg.lineTo( -5.5, -24.4 + uY); vg.lineTo(  1.8, -22.8 + uY)
     vg.moveTo( 15.2, -27.0 + uY); vg.lineTo(  5.2, -24.4 + uY); vg.lineTo( -2.2, -22.5 + uY)
-    vg.moveTo(-18.5, -23.2 + uY); vg.lineTo(-23.8, -16.6 + uY - shawlLift * 0.6)
-    vg.moveTo(-13.8, -22.6 + uY); vg.lineTo(-18.0, -16.2 + uY - shawlLift * 0.5)
-    vg.moveTo( 17.2, -23.0 + uY); vg.lineTo( 20.6, -16.8 + uY - shawlLift * 0.5)
-    vg.moveTo( 12.6, -22.4 + uY); vg.lineTo( 15.4, -16.2 + uY - shawlLift * 0.4)
+    vg.moveTo(-18.5, -23.2 + uY); vg.lineTo(-23.8 + dragX * 0.35, -16.6 + uY - shawlLift * 0.6)
+    vg.moveTo(-13.8, -22.6 + uY); vg.lineTo(-18.0 + dragX * 0.25, -16.2 + uY - shawlLift * 0.5)
+    vg.moveTo( 17.2, -23.0 + uY); vg.lineTo( 20.6 + dragX * 0.25, -16.8 + uY - shawlLift * 0.5)
+    vg.moveTo( 12.6, -22.4 + uY); vg.lineTo( 15.4 + dragX * 0.18, -16.2 + uY - shawlLift * 0.4)
     vg.stroke()
 
     vg.setStrokeColor(pal.robeInk); vg.setLineWidth(1.65)
@@ -1262,14 +1536,14 @@ local function drawCloakShoulders(e, bob, _fc, collapseProg, pal, gr, isShadowPa
     vg.lineTo(-22.8, -17.4 + uY)
     for i = 1, #SHAWL_TATTERS_L do
       local tL = SHAWL_TATTERS_L[i]
-      vg.lineTo(tL.xt + w * tL.sw, tL.yt + uY - shawlLift * tL.sw)
+      vg.lineTo(tL.xt + w * tL.sw + dragX * tL.sw * 0.55, tL.yt + uY - shawlLift * tL.sw)
       vg.lineTo(tL.x1, tL.y1 + uY)
     end
     vg.lineTo(  0.0, -20.0 + uY)
     for i = #SHAWL_TATTERS_R, 1, -1 do
       local tR = SHAWL_TATTERS_R[i]
       vg.lineTo(tR.x1, tR.y1 + uY)
-      vg.lineTo(tR.xt + w * tR.sw, tR.yt + uY - shawlLift * tR.sw)
+      vg.lineTo(tR.xt + w * tR.sw + dragX * tR.sw * 0.55, tR.yt + uY - shawlLift * tR.sw)
     end
     vg.lineTo( 21.8, -17.6 + uY)
     vg.lineTo( 20.8, -24.5 + uY)
@@ -2077,12 +2351,12 @@ function M.draw(e, frameCount, world)
   local isP3 = (e.isPhase3 == true) or (targetPhase == 3 and morph > 0.05)
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
 
-  -- Ancoragem de solo: pés não flutuam quando parado (walkBounce só atua durante marcha)
-  local walkAmp = clamp01(e.moveSpeedNorm or 0)
-  local walkBounce = -abs(sin(e.walkPhase or 0)) * 1.4 * walkAmp
+  -- Ancoragem de solo: pés não flutuam quando parado; marcha IK assume o eixo vertical
   local collapseProg = e.collapseProgress or 0
   local effCollapse = isVuln and max(collapseProg, 0.35) or collapseProg
-  local bob = isVuln and 0 or ((e.floatBob or 0) * 0.25 + walkBounce)
+  local walkPose = (not isVuln and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE")
+    and evalWalkPose(e, fc, isVuln, isEnraged, isP3, effCollapse) or nil
+  local bob = (isVuln or walkPose ~= nil) and 0 or ((e.floatBob or 0) * 0.25)
 
   vg.push()
   vg.setIdentity()
@@ -2095,14 +2369,14 @@ function M.draw(e, frameCount, world)
     if (e.facing or 1) == -1 then vg.scale(-1, 1) end
     vg.scale(BODY_SCALE, BODY_SCALE)
     if e.tilt and e.tilt ~= 0 then vg.rotate(e.tilt) end
-    drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, true, nil)
+    drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, true, nil, walkPose)
     if not e.isUnarmed then
       local hasDual = (e.hasDualScythes or isP3) == true
-      scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, true)
-      scythe.drawGripHandOverlay(e, bob, hasDual, effCollapse, false, fc, pal, true)
+      scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, true, walkPose)
+      scythe.drawGripHandOverlay(e, bob, hasDual, effCollapse, false, fc, pal, true, walkPose)
       if hasDual then
-        scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, true)
-        scythe.drawGripHandOverlay(e, bob, true, effCollapse, true, fc, pal, true)
+        scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, true, walkPose)
+        scythe.drawGripHandOverlay(e, bob, true, effCollapse, true, fc, pal, true, walkPose)
       end
     end
     vg.pop()
@@ -2157,6 +2431,9 @@ function M.draw(e, frameCount, world)
   if isVuln then fx.drawRecoveryGliph(e, fc) end
   vg.pop()
 
+  -- Micro-puffs de névoa e poeira no chão ancorados nas lajes (espaço de mundo)
+  drawStepPuffs(e, pal, gr)
+
   -- 4. LAYER 3: Corpo esquelético completo colossal em BODY_SCALE = 1.80
   vg.push()
   vg.translate(e.x or 0, e.y or 0)
@@ -2191,17 +2468,17 @@ function M.draw(e, frameCount, world)
   drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "BACK", pal, gr)
   drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "BACK", pal)
 
-  drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, false, nil)
+  drawBodyCore(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, false, nil, walkPose)
 
   if e.isUnarmed then
-    scythe.drawUnarmedSoulFlames(e, bob, fc)
+    scythe.drawUnarmedSoulFlames(e, bob, fc, walkPose)
   else
     local hasDual = (e.hasDualScythes or isP3) == true
-    scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, false)
-    scythe.drawGripHandOverlay(e, bob, hasDual, effCollapse, false, fc, pal, false)
+    scythe.drawOrnateScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, false, walkPose)
+    scythe.drawGripHandOverlay(e, bob, hasDual, effCollapse, false, fc, pal, false, walkPose)
     if hasDual then
-      scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, false)
-      scythe.drawGripHandOverlay(e, bob, true, effCollapse, true, fc, pal, false)
+      scythe.drawOffhandScythe(e, bob, isVuln, isEnraged, effCollapse, fc, isP3, false, walkPose)
+      scythe.drawGripHandOverlay(e, bob, true, effCollapse, true, fc, pal, false, walkPose)
     end
   end
 
@@ -2302,39 +2579,58 @@ function M.runPhase2UnitTest()
     end
     assert(shadowCalls == 0, "Expected shadowCalls=0 in skeleton renderer smoke, got " .. tostring(shadowCalls))
 
-    -- Zero-GC & Convexidade estrita no drawBodyCore + drawGripHandOverlay (4 paletas + marcha + shadow pass)
-    mock.actionState = "IDLE"
+    -- Zero-GC & Convexidade estrita no drawBodyCore + evalWalkPose + stepPuffs + grip overlay
+    -- (4 paletas + marcha P1/P2/P3/Desarmado + facing ±1 + shadow pass)
+    mock.actionState = "CHASE"
+    mock.stepPuffs = {
+      { active = true, x = 112, y = 195, life = 16, maxLife = 22, side = -1, scale = 1.0, dark = false },
+      { active = true, x = 148, y = 196, life = 10, maxLife = 22, side =  1, scale = 1.15, dark = true },
+    }
     local function runCoreStep(f)
-      local m = f % 5
+      local m = f % 6
       local isV = (m == 3)
       local isE = (m == 1 or m == 2)
       local isP = (m == 2)
       local isSh = (m == 4)
+      local isUn = (m == 5)
       local pal, gr = selectPalette(isV, isE, isP)
       local cp = isV and 0.35 or 0.0
-      local walkP = f * 0.14
+      local walkP = ((f * 0.14) % TAU)
       local walkAmp = (m == 0) and 0.0 or 1.0
+      mock.facing = (f % 2 == 0) and -1 or 1
       mock.hasDualScythes = isP
       mock.isPhase3 = isP
       mock.isEnraged = isE
       mock.isVulnerable = isV
+      mock.isUnarmed = isUn
       mock.walkPhase = walkP
       mock.moveSpeedNorm = walkAmp
+      mock.walkFwdNorm = (m == 5) and 0.25 or 1.0
+      mock.walkVertNorm = (m == 5) and 0.9 or 0.0
       mock.collapseProgress = cp
-      mock.tilt = sin(f * 0.17) * 0.10
+      mock.tilt = 0
       mock.jawDrop = isV and 0.15 or (0.0 + max(0, sin(f * 0.13)) * 0.25)
       mock.clothWavePhase = (f * 0.025) % 1
+      local wp = (not isV) and evalWalkPose(mock, f, isV, isE, isP, cp) or nil
       vg.reset()
+      if not isSh then
+        drawStepPuffs(mock, pal, gr)
+      end
       vg.push()
       vg.translate(128, 120)
+      if mock.facing == -1 then vg.scale(-1, 1) end
       if not isSh then
         drawDarkMistLayer(mock, 0, f, isE, isP, isV, "BACK", pal, gr)
         drawPhase3AbyssalFilaments(mock, 0, f, isP, isV, "BACK", pal)
       end
-      drawBodyCore(mock, f, 0, isV, isE, isP, cp, pal, gr, isSh, nil)
-      scythe.drawGripHandOverlay(mock, 0, isP, cp, false, f, pal, isSh)
-      if isP then
-        scythe.drawGripHandOverlay(mock, 0, true, cp, true, f, pal, isSh)
+      drawBodyCore(mock, f, 0, isV, isE, isP, cp, pal, gr, isSh, nil, wp)
+      if isUn and not isSh then
+        scythe.drawUnarmedSoulFlames(mock, 0, f, wp)
+      elseif not isUn then
+        scythe.drawGripHandOverlay(mock, 0, isP, cp, false, f, pal, isSh, wp)
+        if isP then
+          scythe.drawGripHandOverlay(mock, 0, true, cp, true, f, pal, isSh, wp)
+        end
       end
       if not isSh then
         drawDarkMistLayer(mock, 0, f, isE, isP, isV, "FRONT", pal, gr)
@@ -2361,8 +2657,8 @@ function M.runPhase2UnitTest()
 
     deltaKb = memAfter - memBefore
     if deltaKb < 0 then deltaKb = 0 end
-    assert(triCalls == 0, "Expected tri=0 in drawBodyCore + grip overlay, got " .. tostring(triCalls))
-    assert(shadowCalls == 0, "Expected shadow=0 in drawBodyCore + grip overlay, got " .. tostring(shadowCalls))
+    assert(triCalls == 0, "Expected tri=0 in drawBodyCore + walkPose + grip overlay, got " .. tostring(triCalls))
+    assert(shadowCalls == 0, "Expected shadow=0 in drawBodyCore + walkPose + grip overlay, got " .. tostring(shadowCalls))
     assert(deltaKb <= 0.15, string.format("Expected Zero-GC <= 0.15KB, got %.2fKB", deltaKb))
   end)
 
