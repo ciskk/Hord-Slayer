@@ -8,6 +8,7 @@ local outDir = nil
 local qaCreatureOverride = nil
 local qaFacingOverride = nil
 local qualityOverride = nil
+local skipUnits = false
 local targetW = 1280
 local targetH = 720
 local active = false
@@ -213,11 +214,13 @@ local function parseArgs(args)
         local n = math.max(35, tonumber(fr) or 90)
         totalFrames = n
       end
+      if v == "--skip-units" then skipUnits = true end
     end
   end
 end
 
 function qa.init(args)
+  skipUnits = false
   parseArgs(args)
   active = scenario ~= nil
   frameIdx = 0
@@ -236,6 +239,10 @@ end
 
 function qa.getQualityOverride()
   return qualityOverride
+end
+
+function qa.shouldSkipUnits()
+  return skipUnits
 end
 
 function qa.registerChecks(fn)

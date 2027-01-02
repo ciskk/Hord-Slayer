@@ -1804,6 +1804,17 @@ local function runBoss1ReworkUnitTest()
 end
 
 local function runUnitAssertions()
+  local function presentCleanQaBackbuffer()
+    if love.graphics.isActive() and not love.graphics.getCanvas() then
+      love.graphics.origin()
+      love.graphics.setScissor()
+      love.graphics.setShader()
+      love.graphics.setBlendMode("alpha", "alphamultiply")
+      love.graphics.clear(0.03, 0.035, 0.05, 1)
+      love.graphics.present()
+    end
+  end
+
   local chars = playerMod.getCharacters()
   local heroCount = 0
   for _, k in ipairs(playerMod.HERO_KEYS) do
@@ -2230,6 +2241,18 @@ local function runUnitAssertions()
   postfx.onLowMemory()
   if not phase3PipelineOk then print("[UNIT PHASE3 ERR]", tostring(phase3Err)) end
 
+  -- Isolar blocos visuais V2–V18 em canvas offscreen (nunca poluir o backbuffer da janela QA)
+  local prevUnitCanvas = love.graphics.getCanvas()
+  local unitOffCanvas = love.graphics.newCanvas(1280, 720, { msaa = 0, dpiscale = 1 })
+  local function bindUnitOffCanvas()
+    love.graphics.setScissor()
+    love.graphics.setShader()
+    love.graphics.setCanvas({ unitOffCanvas, stencil = true })
+    love.graphics.origin()
+    love.graphics.clear(0, 0, 0, 1)
+  end
+  bindUnitOffCanvas()
+
   -- 16. Phase V2 Unit Check: vg.lua table color unpacking, caps/joins/dash/shadow/blend + 5 postfx shaders
   vg.reset()
   vg.setFillColor({ 0.2, 0.4, 0.6, 0.5 })
@@ -2405,6 +2428,7 @@ local function runUnitAssertions()
   vg.reset()
 
   -- 20. Phase V6 Unit Check: All 5 heroes (IDLE/ATTACK/ULT/isDying), Ignis explicit stencil vg.fill, playerRenderer equipment & Z-order
+  bindUnitOffCanvas()
   local v6HeroesOk, v6Err = pcall(function()
     vg.reset()
     vg.setAlpha(0.75)
@@ -3065,6 +3089,7 @@ local function runUnitAssertions()
   if not v12Ok then print("[UNIT V12 ERR]", tostring(v12Err)) end
 
   -- 27. Phase V13 Unit Check: Boss 1 Vampire Lord 1:1 renderer, all states, facing/frameCount sweep, vg stack balance & FSM fields
+  bindUnitOffCanvas()
   local v13Ok, v13Err = pcall(function()
     local vl = bossRegistry.getBossModule(1)
     assert(vl and type(vl.init) == "function" and type(vl.update) == "function" and type(vl.draw) == "function", "vampireLord module valid")
@@ -4039,6 +4064,7 @@ local function runUnitAssertions()
   if not v13Ok then print("[UNIT V13 ERR]", tostring(v13Err)) end
 
   -- 28. Phase V14 Unit Check: Boss 2 Abyssal Monolith 1:1 renderer, FSM sync, all states, vg stack balance & world=nil
+  bindUnitOffCanvas()
   local v14Ok, v14Err = pcall(function()
     local am = bossRegistry.getBossModule(2)
     assert(am and type(am.init) == "function" and type(am.update) == "function" and type(am.draw) == "function", "abyssalMonolith module valid")
@@ -5114,6 +5140,7 @@ local function runUnitAssertions()
   if not v14Ok then print("[UNIT V14 ERR]", tostring(v14Err)) end
 
   -- 29. Phase V15 Unit Check: Boss 3 (Thanatos, Supreme Reaper 1:1 renderer, ranged, sub-mechanics & VG balance)
+  bindUnitOffCanvas()
   local v15Ok, v15Err = pcall(function()
     local sr = require("src.entities.bosses.supremeReaper")
     local dummy = { id = 993, bossId = 3, x = 0, y = 0, radius = 64, hp = 140000, maxHp = 140000, dmg = 246, facing = 1 }
@@ -5195,6 +5222,7 @@ local function runUnitAssertions()
   if not v15Ok then print("[UNIT V15 ERR]", tostring(v15Err)) end
 
   -- 30. Phase V16 Unit Check: Boss 4 Soberano do Abismo 1:1 (all acts, phases, arena patterns, skills & vg stack integrity)
+  bindUnitOffCanvas()
   local v16Ok, v16Err = pcall(function()
     local b4m = require("src.entities.bosses.abyssSovereign")
     local dummyBase = { bossId = 4, x = 0, y = 0, arenaCenterX = 0, arenaCenterY = 0, arenaRadius = 520, targetArenaRadius = 520, radius = 52, hp = 309400, maxHp = 309400, phase = 1, eyeAperture = 1.0, idleBlend = 0.0, tentacleExtension = 1.0, defeatMaxTimer = 540, introDuration = 560 }
@@ -5268,6 +5296,7 @@ local function runUnitAssertions()
   if not v16Ok then print("[UNIT V16 ERR]", tostring(v16Err)) end
 
   -- 31. Phase V17 Unit Check: 4 Boss Banners, Phase Cinematic Spotlight, Wave Announcement, Barks & Match Intro
+  bindUnitOffCanvas()
   local v17Ok, v17Err = pcall(function()
     local bossBanners = require("src.render.bosses.bossBanners")
     local b4m = require("src.entities.bosses.abyssSovereign")
@@ -5364,6 +5393,7 @@ local function runUnitAssertions()
   if not v17Ok then print("[UNIT V17 ERR]", tostring(v17Err)) end
 
   -- 32) Phase V18: Combat HUD (Desktop / Portrait / Landscape Short), Altar HUD & 5-Hero ULT Buttons
+  bindUnitOffCanvas()
   local v18Ok, v18Err = pcall(function()
     local ultR = require("src.render.ultButtonRenderer")
     local heroes = { "KNIGHT", "MAGE", "ROGUE", "BARBARIAN", "ALCHEMIST" }
@@ -5428,6 +5458,12 @@ local function runUnitAssertions()
     i18n.setLanguage(prevLang)
   end)
   if not v18Ok then print("[UNIT V18 ERR]", tostring(v18Err)) end
+  love.graphics.setScissor()
+  love.graphics.setShader()
+  if prevUnitCanvas then love.graphics.setCanvas({ prevUnitCanvas, stencil = true }) else love.graphics.setCanvas() end
+  love.graphics.origin()
+  unitOffCanvas:release()
+  vg.reset()
 
   -- 33. Phase V19: Altar 3D Stage, Arcane Rosette, 500ms Kinetic Transition & Poses
   local v19Ok, v19Err = pcall(function()
@@ -6415,7 +6451,7 @@ local function runUnitAssertions()
     print("[UNIT IGNIS ULT FASE4 CERT] OK (5 QA scenes + Z-order + death cleanup + 5.0s expiry)")
   end)
   if not ignisFase4Ok then print("[UNIT IGNIS ULT FASE4 ERR]", tostring(ignisFase4Err)) end
-  if love.graphics.isActive() and not love.graphics.getCanvas() then love.graphics.present() end
+  presentCleanQaBackbuffer()
 
   -- #40 Biome-themed destructible props, resolution scaling pipeline & hover SFX removal
   local uiPropsResOk, uiPropsResErr = pcall(function()
@@ -7090,7 +7126,7 @@ local function runUnitAssertions()
     prCanvas:release()
   end)
   if not reworkOk then print("[UNIT REWORK ERR]", tostring(reworkErr)) end
-  if love.graphics.isActive() and not love.graphics.getCanvas() then love.graphics.present() end
+  presentCleanQaBackbuffer()
 
   -- Boss 5 (Apófis) Phase 3A visual renderer & stencil check
   local apophisVisOk, apophisVisErr = pcall(function()
@@ -7186,7 +7222,7 @@ local function runUnitAssertions()
   end)
   vg.reset()
   if not apophisVisOk then print("[UNIT APOPHIS 3A ERR]", tostring(apophisVisErr)) end
-  if love.graphics.isActive() and not love.graphics.getCanvas() then love.graphics.present() end
+  presentCleanQaBackbuffer()
 
   progression.resetInMemory()
   playerMod.reset("KNIGHT")
@@ -8267,56 +8303,78 @@ function love.load(args)
   cam.updateDimensions(w, h)
 
   if qa.isActive() then
-    runUnitAssertions()
-    unitChecks.dev_console_w5_full_parity = runDevConsoleUnitTest()
-    unitChecks.boss1_rework_gargoyles_knockback_barks = runBoss1ReworkUnitTest()
-    unitChecks.arena_obstacles_horde_ai_bat_teleport = runArenaObstaclesAndHordeAiUnitTest()
-    unitChecks.gameover_attacking_preview_and_owners = runGameOverPreviewUnitTest()
-    unitChecks.kael_ult_parity = runKaelUltParityUnitTest()
-    unitChecks.boss_bark_redesign_and_timing = runBossBarkRedesignAndTimingUnitTest()
-    unitChecks.desert_cactus_hazards = runDesertCactusHazardUnitTest()
-    unitChecks.boss_spawn_intro_slowmo = require("src.systems.bossPhaseCinematic").runSpawnIntroSlowMoUnitTest(worldMod, playerMod, spawner, cam, environment)
-    unitChecks.boss2_death_phase1 = require("src.entities.bosses.abyssalMonolith").runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment)
-    do
-      local rMats = require("src.render.bosses.supremeReaperMaterials")
-      local rRen = require("src.render.bosses.supremeReaperRenderer")
-      local rScythe = require("src.render.bosses.supremeReaperScythe")
-      local rThrone = require("src.render.bosses.supremeReaperThrone")
-      local rAtk = require("src.render.bosses.supremeReaperAttacks")
-      local rIntro = require("src.render.bosses.supremeReaperIntro")
-      local rDeath = require("src.render.bosses.supremeReaperDeath")
-      local rEnt = require("src.entities.bosses.supremeReaper")
-      local okR = rMats.runPhase1UnitTest()
-        and rRen.runPhase2UnitTest()
-        and rScythe.runPhase3UnitTest()
-        and rThrone.runUnitTest()
-        and rRen.runPhase4UnitTest()
-        and rAtk.runUnitTest()
-        and rIntro.runUnitTest()
-        and rDeath.runUnitTest()
-        and rEnt.runIntroUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
-        and rEnt.runDeathUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
-        and rEnt.runAttacksUnitTest(worldMod, playerMod, spawner, cam, environment, combat, require("src.systems.bossHazards"))
-        and rEnt.runPhase3ThroneUnitTest(worldMod, playerMod, spawner, cam, environment, combat, require("src.systems.bossHazards"))
-      assert(okR == true, "Boss 4 (Thanatos) unit tests failed")
-      assert(audio.hasSfx("reaper_step") == true, "Missing loaded bespoke Thanatos step WAV: reaper_step")
-      local prevQ = graphicsQuality.getVisualQuality()
-      for _, qm in ipairs({ "low", "medium", "high" }) do
-        graphicsQuality.setVisualQuality(qm)
-        local smokeMock = { bossId = 3, x = 0, y = 0, facing = 1, radius = 44, actionState = "IDLE", lanterns = {} }
-        vg.reset(); rRen.draw(smokeMock, 30, nil)
+    local function presentCleanLoadFrame()
+      if love.graphics.isActive() and not love.graphics.getCanvas() then
+        love.graphics.origin()
+        love.graphics.setScissor()
+        love.graphics.setShader()
+        love.graphics.setBlendMode("alpha", "alphamultiply")
+        love.graphics.clear(0.03, 0.035, 0.05, 1)
+        love.graphics.present()
       end
-      graphicsQuality.setVisualQuality(prevQ)
-      unitChecks.boss4_reaper_zero_gc = true
-      print("[UNIT BOSS4 REAPER ZERO-GC] OK")
     end
-    if love.graphics.isActive() and not love.graphics.getCanvas() then love.graphics.present() end
-    unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
-    unitChecks.phase5_dynamic_lighting = ls.runUnitTest(worldPipeline, graphicsQuality, postfx)
-    unitChecks.phase6_cinematic_fx = cfx.runUnitTest(worldPipeline, graphicsQuality, postfx)
-    unitChecks.phase7_quality_modes_matrix = graphicsQuality.runPhase7CertificationTest(worldPipeline, postfx, ss, ls, cfx)
-    progression.resetInMemory()
-    playerMod.reset("KNIGHT")
+    presentCleanLoadFrame()
+    if not qa.shouldSkipUnits() then
+      runUnitAssertions()
+      unitChecks.dev_console_w5_full_parity = runDevConsoleUnitTest()
+      unitChecks.boss1_rework_gargoyles_knockback_barks = runBoss1ReworkUnitTest()
+      unitChecks.arena_obstacles_horde_ai_bat_teleport = runArenaObstaclesAndHordeAiUnitTest()
+      unitChecks.gameover_attacking_preview_and_owners = runGameOverPreviewUnitTest()
+      unitChecks.kael_ult_parity = runKaelUltParityUnitTest()
+      unitChecks.boss_bark_redesign_and_timing = runBossBarkRedesignAndTimingUnitTest()
+      unitChecks.desert_cactus_hazards = runDesertCactusHazardUnitTest()
+      unitChecks.boss_spawn_intro_slowmo = require("src.systems.bossPhaseCinematic").runSpawnIntroSlowMoUnitTest(worldMod, playerMod, spawner, cam, environment)
+      unitChecks.boss2_death_phase1 = require("src.entities.bosses.abyssalMonolith").runDeathPhase1UnitTest(worldMod, playerMod, spawner, cam, environment)
+      do
+        local rMats = require("src.render.bosses.supremeReaperMaterials")
+        local rRen = require("src.render.bosses.supremeReaperRenderer")
+        local rScythe = require("src.render.bosses.supremeReaperScythe")
+        local rThrone = require("src.render.bosses.supremeReaperThrone")
+        local rAtk = require("src.render.bosses.supremeReaperAttacks")
+        local rIntro = require("src.render.bosses.supremeReaperIntro")
+        local rDeath = require("src.render.bosses.supremeReaperDeath")
+        local rEnt = require("src.entities.bosses.supremeReaper")
+        local okR = rMats.runPhase1UnitTest()
+          and rRen.runPhase2UnitTest()
+          and rScythe.runPhase3UnitTest()
+          and rThrone.runUnitTest()
+          and rRen.runPhase4UnitTest()
+          and rAtk.runUnitTest()
+          and rIntro.runUnitTest()
+          and rDeath.runUnitTest()
+          and rEnt.runIntroUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
+          and rEnt.runDeathUnitTest(worldMod, playerMod, spawner, cam, environment, combat)
+          and rEnt.runAttacksUnitTest(worldMod, playerMod, spawner, cam, environment, combat, require("src.systems.bossHazards"))
+          and rEnt.runPhase3ThroneUnitTest(worldMod, playerMod, spawner, cam, environment, combat, require("src.systems.bossHazards"))
+        assert(okR == true, "Boss 4 (Thanatos) unit tests failed")
+        assert(audio.hasSfx("reaper_step") == true, "Missing loaded bespoke Thanatos step WAV: reaper_step")
+        local prevQ = graphicsQuality.getVisualQuality()
+        local prevSmokeC = love.graphics.getCanvas()
+        local smokeC = love.graphics.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
+        love.graphics.setCanvas({ smokeC, stencil = true })
+        love.graphics.clear(0, 0, 0, 1)
+        for _, qm in ipairs({ "low", "medium", "high" }) do
+          graphicsQuality.setVisualQuality(qm)
+          local smokeMock = { bossId = 3, x = 0, y = 0, facing = 1, radius = 44, actionState = "IDLE", lanterns = {} }
+          vg.reset(); rRen.draw(smokeMock, 30, nil)
+        end
+        if prevSmokeC then love.graphics.setCanvas({ prevSmokeC, stencil = true }) else love.graphics.setCanvas() end
+        smokeC:release()
+        graphicsQuality.setVisualQuality(prevQ)
+        unitChecks.boss4_reaper_zero_gc = true
+        print("[UNIT BOSS4 REAPER ZERO-GC] OK")
+      end
+      presentCleanLoadFrame()
+      unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
+      unitChecks.phase5_dynamic_lighting = ls.runUnitTest(worldPipeline, graphicsQuality, postfx)
+      unitChecks.phase6_cinematic_fx = cfx.runUnitTest(worldPipeline, graphicsQuality, postfx)
+      unitChecks.phase7_quality_modes_matrix = graphicsQuality.runPhase7CertificationTest(worldPipeline, postfx, ss, ls, cfx)
+      progression.resetInMemory()
+      playerMod.reset("KNIGHT")
+      presentCleanLoadFrame()
+    else
+      print("[QA] --skip-units active: skipping startup unit test suite")
+    end
   end
   if not qa.isActive() then
     local rs = progression.getSettings()
@@ -8555,6 +8613,25 @@ function love.load(args)
   end
 
   qa.registerChecks(function(metrics)
+    if qa.shouldSkipUnits() then
+      local okSkip = (metrics.fps_avg >= 120)
+      if qaScene == "phase2_boss60s_stress" then
+        okSkip = okSkip and (world ~= nil) and (world.bossMode == true) and (world.arenaTheme == "VAMPIRE") and (world.currentBoss ~= nil)
+      elseif qaScene == "phase5_stress_500mobs" then
+        okSkip = okSkip and (world ~= nil) and (#(world.enemies or {}) >= 100)
+      elseif qaScene == "phase5_pause_settings_mobile" then
+        okSkip = okSkip and (world ~= nil) and (world.isPaused == true)
+      end
+      return {
+        passed = okSkip,
+        checks = {
+          units_skipped = true,
+          scene_boss_mode = world and world.bossMode or false,
+          scene_theme = world and world.arenaTheme or nil,
+          fps_avg = metrics.fps_avg,
+        },
+      }
+    end
     local ok = (unitChecks.heroes_loaded == 5)
       and (unitChecks.total_arenas == 10)
       and (unitChecks.valeria_flag_before == false)
