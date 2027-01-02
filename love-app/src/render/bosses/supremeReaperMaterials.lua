@@ -187,21 +187,21 @@ for i = 1, 36 do
     if layer == "FRONT" then
       -- Lateraliza e suaviza puffs frontais para manter pés 100% legíveis em P2/P3
       local side = (i % 2 == 0) and 1 or -1
-      bx = side * lerp(24, 48, h1)
-      by = lerp(68, 78, h2)
-      rx = lerp(18, 28, h3)
-      ry = lerp(8, 13, h4)
-      alphaMax = lerp(0.18, 0.28, h4)
+      bx = side * lerp(28, 54, h1)
+      by = lerp(70, 78, h2)
+      rx = lerp(16, 26, h3)
+      ry = lerp(6, 9, h4)
+      alphaMax = lerp(0.12, 0.20, h4)
     else
       local slot = (i - 1) / 13
-      bx = lerp(-46, 46, slot) + (h1 - 0.5) * 6.0
-      by = lerp(66, 78, h2)
-      rx = lerp(22, 38, h3)
-      ry = lerp(10, 18, h4)
-      alphaMax = lerp(0.42, 0.60, h4)
+      bx = lerp(-54, 54, slot) + (h1 - 0.5) * 6.0
+      by = lerp(68, 78, h2)
+      rx = lerp(18, 30, h3)
+      ry = lerp(6, 11, h4)
+      alphaMax = lerp(0.20, 0.32, h4)
     end
     driftX = lerp(-6, 6, h5)
-    riseY = lerp(6, 16, h2)
+    riseY = lerp(5, 14, h2)
     speed = lerp(0.012, 0.022, h3)
   elseif i <= 28 then
     zone = "TORSO"
@@ -210,18 +210,18 @@ for i = 1, 36 do
     if layer == "FRONT" then
       -- Lateraliza e suaviza puffs frontais para nunca apagar costelas/pelve em P2/P3
       local side = (i % 2 == 0) and 1 or -1
-      bx = side * lerp(22, 42, h1)
+      bx = side * lerp(26, 46, h1)
       by = lerp(-12, 46, h2)
-      rx = lerp(14, 22, h3)
-      ry = lerp(12, 20, h4)
-      alphaMax = lerp(0.18, 0.28, h4)
+      rx = lerp(13, 20, h3)
+      ry = lerp(10, 18, h4)
+      alphaMax = lerp(0.08, 0.14, h4)
     else
       local slot = (i - 15) / 13
-      bx = lerp(-40, 40, slot) + (h1 - 0.5) * 6.0
+      bx = lerp(-44, 44, slot) + (h1 - 0.5) * 6.0
       by = lerp(-16, 48, h2)
-      rx = lerp(18, 30, h3)
-      ry = lerp(16, 28, h4)
-      alphaMax = lerp(0.36, 0.56, h4)
+      rx = lerp(16, 26, h3)
+      ry = lerp(14, 24, h4)
+      alphaMax = lerp(0.16, 0.26, h4)
     end
     driftX = lerp(-8, 8, h5)
     riseY = lerp(18, 34, h2)
@@ -233,12 +233,12 @@ for i = 1, 36 do
     if layer == "FRONT" then
       -- Enquadra ombros/capuz lateralmente sem encobrir o rosto do crânio
       local side = (i % 2 == 0) and 1 or -1
-      bx = side * lerp(22, 38, h1)
-      alphaMax = lerp(0.18, 0.26, h4)
+      bx = side * lerp(24, 40, h1)
+      alphaMax = lerp(0.08, 0.14, h4)
     else
       local slot = (i - 29) / 4
-      bx = lerp(-34, 34, slot) + (h1 - 0.5) * 5.0
-      alphaMax = lerp(0.34, 0.52, h4)
+      bx = lerp(-36, 36, slot) + (h1 - 0.5) * 5.0
+      alphaMax = lerp(0.16, 0.26, h4)
     end
     by = lerp(-52, -16, h2)
     rx = lerp(16, 26, h3)
@@ -299,6 +299,67 @@ for i = 1, 14 do
     isBloodTint = (i % 2 == 0),
   }
 end
+
+-- 10 línguas ascendentes de sombra/nanquim do Véu Vivo (7 BACK + 3 FRONT lateralizadas)
+M.VEIL_TONGUES = {
+  -- BACK (7): brotando da barra rasgada, flancos da caixa torácica, ombros e laterais do capuz
+  { x0 = -20.0, y0 =  12.0, len = 46.0, baseW = 6.4, swayAmp = 4.6, swayFreq = 1.4, speed = 0.042, phase = 0.08, layer = "BACK",  p2Active = true,  rimBias = -1 },
+  { x0 =  20.0, y0 =  12.0, len = 44.0, baseW = 6.2, swayAmp = 4.4, swayFreq = 1.5, speed = 0.045, phase = 0.34, layer = "BACK",  p2Active = true,  rimBias =  1 },
+  { x0 = -15.0, y0 = -12.0, len = 48.0, baseW = 6.0, swayAmp = 5.0, swayFreq = 1.3, speed = 0.038, phase = 0.52, layer = "BACK",  p2Active = true,  rimBias = -1 },
+  { x0 =  15.0, y0 = -12.0, len = 50.0, baseW = 6.2, swayAmp = 4.8, swayFreq = 1.4, speed = 0.040, phase = 0.78, layer = "BACK",  p2Active = true,  rimBias =  1 },
+  { x0 = -23.0, y0 = -22.0, len = 38.0, baseW = 5.2, swayAmp = 4.2, swayFreq = 1.6, speed = 0.048, phase = 0.21, layer = "BACK",  p2Active = true,  rimBias = -1 },
+  { x0 =  23.0, y0 = -22.0, len = 36.0, baseW = 5.0, swayAmp = 4.0, swayFreq = 1.5, speed = 0.046, phase = 0.63, layer = "BACK",  p2Active = false, rimBias =  1 },
+  { x0 =   0.0, y0 = -44.0, len = 34.0, baseW = 5.8, swayAmp = 3.8, swayFreq = 1.3, speed = 0.036, phase = 0.89, layer = "BACK",  p2Active = true,  rimBias = -1 },
+  -- FRONT (3): estritamente lateralizadas (|x0| >= 20) para nunca obstruir crânio ou costelas
+  { x0 = -24.0, y0 =  10.0, len = 32.0, baseW = 4.2, swayAmp = 3.6, swayFreq = 1.6, speed = 0.050, phase = 0.14, layer = "FRONT", p2Active = true,  rimBias = -1 },
+  { x0 =  24.0, y0 =   8.0, len = 30.0, baseW = 4.0, swayAmp = 3.5, swayFreq = 1.5, speed = 0.048, phase = 0.47, layer = "FRONT", p2Active = true,  rimBias =  1 },
+  { x0 = -21.0, y0 = -16.0, len = 28.0, baseW = 3.8, swayAmp = 3.2, swayFreq = 1.7, speed = 0.052, phase = 0.72, layer = "FRONT", p2Active = false, rimBias = -1 },
+}
+
+-- 16 micro-cinzas carvão e brasas arteriais/douradas subindo suavemente (10 BACK + 6 FRONT)
+M.VEIL_EMBERS = {}
+for i = 1, 16 do
+  local h1 = hashUnit(i * 3.13 + 0.27)
+  local h2 = hashUnit(i * 5.47 + 0.61)
+  local h3 = hashUnit(i * 7.89 + 0.15)
+  local h4 = hashUnit(i * 9.31 + 0.83)
+  local layer = (i <= 10) and "BACK" or "FRONT"
+  local side = (i % 2 == 0) and 1 or -1
+  local bx
+  if layer == "FRONT" then
+    bx = side * lerp(19.0, 38.0, h1)
+  else
+    bx = side * lerp(8.0, 42.0, h1)
+  end
+  M.VEIL_EMBERS[i] = {
+    bx = bx,
+    by = lerp(-24.0, 64.0, h2),
+    riseY = lerp(24.0, 56.0, h3),
+    driftX = lerp(-8.0, 8.0, h4),
+    sz = lerp(1.15, 2.35, h2),
+    speed = lerp(0.011, 0.024, h3),
+    phase = hashUnit(i * 12.71 + 0.39),
+    layer = layer,
+    p2Active = (i <= 12),
+    isHot = (i % 3 ~= 0),
+  }
+end
+
+-- 10 filamentos abissais ancorados nas costelas douradas e coroa do Trono na P3 (6 BACK + 4 FRONT)
+M.THRONE_FILAMENTS = {
+  -- BACK (6): costelas 1-3 e coroa-crânio fluindo para o arco dorsal
+  { x0 = -36.0, y0 = -24.0, x1 = -16.0, y1 = -46.0, curveAmp = 5.2, freq = 1.3, speed = 0.055, lifeSpeed = 0.014, phase = 0.06, width = 1.10, layer = "BACK",  isGold = true  },
+  { x0 =  36.0, y0 = -24.0, x1 =  16.0, y1 = -46.0, curveAmp = 5.2, freq = 1.3, speed = 0.055, lifeSpeed = 0.014, phase = 0.28, width = 1.10, layer = "BACK",  isGold = true  },
+  { x0 = -41.0, y0 = -40.0, x1 = -14.0, y1 = -62.0, curveAmp = 6.0, freq = 1.2, speed = 0.060, lifeSpeed = 0.015, phase = 0.44, width = 1.25, layer = "BACK",  isGold = false },
+  { x0 =  41.0, y0 = -40.0, x1 =  14.0, y1 = -62.0, curveAmp = 6.0, freq = 1.2, speed = 0.060, lifeSpeed = 0.015, phase = 0.67, width = 1.25, layer = "BACK",  isGold = false },
+  { x0 = -17.0, y0 = -87.0, x1 =   0.0, y1 = -52.0, curveAmp = 4.6, freq = 1.4, speed = 0.050, lifeSpeed = 0.013, phase = 0.18, width = 0.95, layer = "BACK",  isGold = true  },
+  { x0 =  17.0, y0 = -87.0, x1 =   0.0, y1 = -52.0, curveAmp = 4.6, freq = 1.4, speed = 0.050, lifeSpeed = 0.013, phase = 0.82, width = 0.95, layer = "BACK",  isGold = true  },
+  -- FRONT (4): costelas externas 3-4 puxando energia em direção aos flancos sem cruzar o rosto
+  { x0 = -44.0, y0 = -55.0, x1 = -24.0, y1 = -16.0, curveAmp = 6.2, freq = 1.3, speed = 0.062, lifeSpeed = 0.016, phase = 0.12, width = 1.05, layer = "FRONT", isGold = false },
+  { x0 =  44.0, y0 = -55.0, x1 =  24.0, y1 = -16.0, curveAmp = 6.2, freq = 1.3, speed = 0.062, lifeSpeed = 0.016, phase = 0.56, width = 1.05, layer = "FRONT", isGold = false },
+  { x0 = -37.0, y0 = -70.0, x1 = -30.0, y1 = -26.0, curveAmp = 4.8, freq = 1.5, speed = 0.058, lifeSpeed = 0.014, phase = 0.36, width = 0.90, layer = "FRONT", isGold = true  },
+  { x0 =  37.0, y0 = -70.0, x1 =  30.0, y1 = -26.0, curveAmp = 4.8, freq = 1.5, speed = 0.058, lifeSpeed = 0.014, phase = 0.74, width = 0.90, layer = "FRONT", isGold = true  },
+}
 
 -- ============================================================================
 -- 2. 4 Paletas Obscuras Gothic-Ink (P1 Ref. Exata, P2 Véu Negro, P3 Abismo, Vuln)
@@ -426,6 +487,17 @@ M.PALS = {
     throneGoldHi    = "#f2de9b",
     throneStoneDark = "#1b1d24",
     throneStoneMid  = "#2d303a",
+
+    -- Núcleo torácico, véu vivo e telecinese (P1: brasa apagada)
+    chestEmberCore   = "rgba(0, 0, 0, 0)",
+    chestEmberMid    = "rgba(0, 0, 0, 0)",
+    chestEmberGlow   = "rgba(0, 0, 0, 0)",
+    veilCore         = "#11151d",
+    veilMid          = "#1c232d",
+    veilRim          = "#2f8e96",
+    bladeAwakeEdge   = "#eb3b50",
+    telekinesisOuter = "#1f9fa8",
+    telekinesisInner = "#93f5f5",
   },
 
   p2 = {
@@ -525,14 +597,14 @@ M.PALS = {
     filamentCore    = "rgba(220, 235, 242, 0)",
     filamentBlood   = "rgba(122, 16, 24, 0)",
 
-    -- Foice carmesim gótica (P2: Véu Negro — arterial sombrio, zero neon)
+    -- Foice carmesim gótica (P2: Véu Negro desperto — gume vivo arterial)
     scytheInk       = "#0a0406",
-    scytheBladeDeep = "#38030a",
-    scytheBladeDark = "#590610",
-    scytheBladeMid  = "#7d0916",
-    scytheBladeLit  = "#ab1223",
-    scytheBladeHi   = "#d43345",
-    scytheBladeGlint = "#f0808e",
+    scytheBladeDeep = "#3d030b",
+    scytheBladeDark = "#630612",
+    scytheBladeMid  = "#940b1d",
+    scytheBladeLit  = "#cc152c",
+    scytheBladeHi   = "#f23d54",
+    scytheBladeGlint = "#ffb5bf",
     scytheShaftDark = "#1c1012",
     scytheShaftMid  = "#4f2e32",
     scytheShaftLit  = "#7d5157",
@@ -550,6 +622,17 @@ M.PALS = {
     throneGoldHi    = "#d9ba79",
     throneStoneDark = "#13141a",
     throneStoneMid  = "#21232b",
+
+    -- Núcleo torácico, véu vivo e telecinese (P2: brasa arterial desperta)
+    chestEmberCore   = "#ff6e7e",
+    chestEmberMid    = "#b81224",
+    chestEmberGlow   = "rgba(138, 12, 26, 0.44)",
+    veilCore         = "#07080d",
+    veilMid          = "#14151e",
+    veilRim          = "#9c1628",
+    bladeAwakeEdge   = "#ff4f66",
+    telekinesisOuter = "#9c1628",
+    telekinesisInner = "#ff7c8c",
   },
 
   p3 = {
@@ -649,14 +732,14 @@ M.PALS = {
     filamentCore    = "rgba(155, 164, 178, 0.36)",
     filamentBlood   = "rgba(128, 20, 30, 0.42)",
 
-    -- Foice carmesim gótica (P3: Abismo — foices duplas sombrias)
+    -- Foice carmesim gótica (P3: Abismo — foices duplas despertas)
     scytheInk       = "#080305",
-    scytheBladeDeep = "#2d0208",
-    scytheBladeDark = "#4a040d",
-    scytheBladeMid  = "#690713",
-    scytheBladeLit  = "#940e1d",
-    scytheBladeHi   = "#bf283a",
-    scytheBladeGlint = "#e06c7a",
+    scytheBladeDeep = "#320209",
+    scytheBladeDark = "#560510",
+    scytheBladeMid  = "#850919",
+    scytheBladeLit  = "#bd1328",
+    scytheBladeHi   = "#e8344b",
+    scytheBladeGlint = "#ffa6b2",
     scytheShaftDark = "#150c0e",
     scytheShaftMid  = "#3e2327",
     scytheShaftLit  = "#664046",
@@ -674,6 +757,17 @@ M.PALS = {
     throneGoldHi    = "#e3c278",
     throneStoneDark = "#101117",
     throneStoneMid  = "#1c1e26",
+
+    -- Núcleo torácico, véu vivo e telecinese (P3: ouro-relicário & abismo arterial)
+    chestEmberCore   = "#ffe09c",
+    chestEmberMid    = "#c41428",
+    chestEmberGlow   = "rgba(166, 28, 34, 0.50)",
+    veilCore         = "#050509",
+    veilMid          = "#111119",
+    veilRim          = "#c4943e",
+    bladeAwakeEdge   = "#ff6478",
+    telekinesisOuter = "#b51a2d",
+    telekinesisInner = "#f0cf82",
   },
 
   vuln = {
@@ -796,6 +890,17 @@ M.PALS = {
     throneGoldHi    = "#bab2a2",
     throneStoneDark = "#1c1e24",
     throneStoneMid  = "#2c2f38",
+
+    -- Núcleo torácico, véu vivo e telecinese (Vuln: apagado)
+    chestEmberCore   = "rgba(0, 0, 0, 0)",
+    chestEmberMid    = "rgba(0, 0, 0, 0)",
+    chestEmberGlow   = "rgba(0, 0, 0, 0)",
+    veilCore         = "#1a1e24",
+    veilMid          = "#262b33",
+    veilRim          = "#5b646e",
+    bladeAwakeEdge   = "#6e4f55",
+    telekinesisOuter = "#49545f",
+    telekinesisInner = "#8d949c",
   },
 }
 
@@ -1004,6 +1109,13 @@ local function buildPhaseGrads(pal)
       { 0.0, pal.throneStoneMid },
       { 0.58, pal.throneStoneDark },
       { 1.0, pal.throneInk },
+    })),
+    -- Núcleo sepulcral dentro da caixa torácica (P2/P3)
+    chestEmber = makeRadDesc(vg.compileStops({
+      { 0.00, pal.chestEmberCore },
+      { 0.42, pal.chestEmberMid },
+      { 0.78, pal.chestEmberGlow },
+      { 1.00, "rgba(0, 0, 0, 0)" },
     })),
   }
 end
@@ -2034,6 +2146,10 @@ local REQUIRED_PAL_KEYS = {
   -- Novas chaves do Trono de Ossos Dourados (8)
   "throneInk", "throneGoldDeep", "throneGoldShade", "throneGoldMid",
   "throneGoldLit", "throneGoldHi", "throneStoneDark", "throneStoneMid",
+  -- Novas chaves de núcleo torácico, véu vivo e telecinese (9)
+  "chestEmberCore", "chestEmberMid", "chestEmberGlow",
+  "veilCore", "veilMid", "veilRim",
+  "bladeAwakeEdge", "telekinesisOuter", "telekinesisInner",
 }
 
 local REQUIRED_GRAD_KEYS = {
@@ -2045,6 +2161,8 @@ local REQUIRED_GRAD_KEYS = {
   "mistPlume", "mistGround", "eyeBlood", "cloakBack", "cloakShawl", "skullShade",
   -- Novos gradientes do Trono de Ossos Dourados (2)
   "throneGoldBone", "throneDais",
+  -- Núcleo sepulcral torácico (1)
+  "chestEmber",
 }
 
 local REQUIRED_POLY_KEYS = {
@@ -2174,6 +2292,8 @@ function M.runPhase1UnitTest()
       vg.fillRect(14, 70, 28, 12)
       vg.setFillGradient(setLin(gr.throneDais, 14, 84, 14, 96))
       vg.fillRect(14, 84, 48, 12)
+      vg.setFillGradient(setRad(gr.chestEmber, 64, 58, 0.5, 64, 58, 10))
+      vg.fillCircle(64, 58, 10, 12)
       vg.setFillGradient(nil)
       -- 4 novas primitivas ósseas (normal + shadow pass + flareMul escultural)
       M.drawAnatomicalBone(24, 36, 24, 72, 3.6, 3.0, 3.2, pal, false, 1, 1.15)

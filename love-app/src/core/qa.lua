@@ -4690,7 +4690,7 @@ function qa.stepParityScript(scene, frame, deps)
         b.scytheAngle = 0; b.scytheTargetAngle = 0; b.prevScytheAngle = 0; b.crankAngle = 0
         b.wingSpan = isVuln and 0.38 or (isP3 and 1.05 or (isP2 and 1.00 or 0.90)); b.wingTargetSpan = b.wingSpan; b.wingFlap = 0
         b.floatBob = 0; b.walkPhase = 0; b.moveSpeedNorm = 0; b.walkFwdNorm = 0; b.walkVertNorm = 0; b.jawDrop = isVuln and 0.14 or 0; b.jawTarget = b.jawDrop
-        b.tilt = 0; b.tiltTarget = 0; b.ghostTrail = {}; b.orbitalHitCd = 99
+        b.tilt = 0; b.tiltTarget = 0; b.orbitalHitCd = 99
         if isWalk then
           b.moveSpeedNorm = 1.0
           b.walkFwdNorm = 1.0
@@ -4716,6 +4716,20 @@ function qa.stepParityScript(scene, frame, deps)
               pf.active = true; pf.x = b.x - (18.2) * 1.80; pf.y = b.y + 73.0 * 1.80
               pf.life = 15; pf.maxLife = 22; pf.side = -1; pf.scale = 1.15; pf.dark = true
             end
+            -- Nós determinísticos atrás do boss (facing=-1 -> atrás é +X) p/ validar fitas e rastro ocular rubi
+            b.ghostTrail = {
+              { x = b.x + 88, y = b.y + 6, facing = -1, life = 6,  alpha = 0.12, enraged = true },
+              { x = b.x + 62, y = b.y + 4, facing = -1, life = 10, alpha = 0.20, enraged = true },
+              { x = b.x + 38, y = b.y + 2, facing = -1, life = 14, alpha = 0.28, enraged = true },
+              { x = b.x + 14, y = b.y,     facing = -1, life = 18, alpha = 0.35, enraged = true },
+            }
+            local eyeY = b.y - 37.0 * 1.80
+            b.eyeTrails = {
+              { x = b.x + 66, y = eyeY + 2, facing = -1, life = 5,  maxLife = 14 },
+              { x = b.x + 44, y = eyeY + 1, facing = -1, life = 8,  maxLife = 14 },
+              { x = b.x + 22, y = eyeY,     facing = -1, life = 11, maxLife = 14 },
+              { x = b.x + 2,  y = eyeY,     facing = -1, life = 14, maxLife = 14 },
+            }
           elseif scene == "v1_boss3_walk_p3_dual" then
             b.facing = -1; b.walkPhase = 4.95
           end

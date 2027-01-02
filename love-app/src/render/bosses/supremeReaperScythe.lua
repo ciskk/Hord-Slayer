@@ -682,7 +682,7 @@ local function drawGothicCrossbarsAndSpur(pal, gr, isShadowPass)
   vg.setStrokeColor(pal.scytheInk); vg.setLineWidth(1.10); vg.stroke()
 end
 
-local function drawRearCrimsonBlade(pal, isVuln, isShadowPass)
+local function drawRearCrimsonBlade(pal, isVuln, isEnraged, isP3, isShadowPass)
   local pad = isShadowPass and 0.12 or 0.28
 
   -- Colarinho metálico escuro na raiz da contra-lâmina
@@ -750,6 +750,17 @@ local function drawRearCrimsonBlade(pal, isVuln, isShadowPass)
     vg.stroke()
   end
 
+  -- Filete desperto arterial na contra-lâmina (P2/P3)
+  if (isEnraged or isP3) and not isVuln then
+    vg.setStrokeColor(pal.bladeAwakeEdge, 0.72)
+    vg.setLineWidth(1.05)
+    vg.beginPath()
+    vg.moveTo(REAR_INNER[1][1], REAR_INNER[1][2])
+    for i = 2, 5 do vg.lineTo(REAR_INNER[i][1], REAR_INNER[i][2]) end
+    vg.lineTo(REAR_TIP_X, REAR_TIP_Y)
+    vg.stroke()
+  end
+
   -- Colarinho escuro na transição com a travessa
   POLY_QUAD[1], POLY_QUAD[2] =  8.0, -70.4
   POLY_QUAD[3], POLY_QUAD[4] = 10.2, -70.2
@@ -770,7 +781,7 @@ local function drawRearCrimsonBlade(pal, isVuln, isShadowPass)
   vg.stroke()
 end
 
-local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
+local function drawMainCrimsonBlade(pal, isVuln, isEnraged, isP3, isShadowPass, fc)
   local pad = isShadowPass and 0.14 or 0.28
 
   -- 1. Talão aflorado superior, faixa reta do talão e barba inferior pontiaguda
@@ -922,6 +933,40 @@ local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
     vg.stroke()
   end
 
+  -- 4b. Gume desperto arterial + 3 micro-cinzas/gotículas de véu na ponta (P2/P3)
+  if (isEnraged or isP3) and not isVuln then
+    local pulse = 0.5 + 0.5 * sin((fc or 0) * 0.14)
+    vg.beginPath()
+    vg.moveTo(MAIN_INNER[1][1], MAIN_INNER[1][2])
+    for i = 2, 12 do
+      vg.lineTo(MAIN_INNER[i][1], MAIN_INNER[i][2])
+    end
+    vg.lineTo(BLADE_TIP_X, BLADE_TIP_Y)
+
+    vg.setStrokeColor(pal.bladeAwakeEdge, 0.42 + 0.16 * pulse)
+    vg.setLineWidth(1.45)
+    vg.stroke()
+    vg.setStrokeColor(pal.scytheBladeGlint, 0.78 + 0.18 * pulse)
+    vg.setLineWidth(0.60)
+    vg.stroke()
+
+    local f = fc or 0
+    for k = 0, 2 do
+      local u = (f * 0.022 + k * 0.333) % 1.0
+      local fade = sin(u * PI)
+      if fade > 0.05 then
+        local dx = BLADE_TIP_X + (k - 1) * 2.2 - u * 4.5
+        local dy = BLADE_TIP_Y + u * (15.0 + k * 3.5)
+        local sz = (1.35 + (1.0 - u) * 1.15)
+        local col = (k % 2 == 0) and pal.bladeAwakeEdge or pal.veilCore
+        local prevA = vg.getAlpha()
+        vg.setAlpha(prevA * fade * 0.88)
+        drawDiamond(dx, dy, sz * 0.65, sz * 1.35, col, nil, 0)
+        vg.setAlpha(prevA)
+      end
+    end
+  end
+
   -- 5. Contorno unificado em pal.scytheInk (zero stroke em emendas internas)
   vg.setStrokeColor(pal.scytheInk)
   vg.setLineWidth(1.45)
@@ -943,7 +988,7 @@ local function drawMainCrimsonBlade(pal, isVuln, isShadowPass)
   vg.stroke()
 end
 
-local function drawScytheModel(isEmbedded, isVuln, isEnraged, isP3, isShadowPass, outwardFlip)
+local function drawScytheModel(isEmbedded, isVuln, isEnraged, isP3, isShadowPass, outwardFlip, fc)
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
   local shaftBotY = isEmbedded and SHAFT_EMBED_BOT_Y or SHAFT_BOT_Y
 
@@ -961,8 +1006,8 @@ local function drawScytheModel(isEmbedded, isVuln, isEnraged, isP3, isShadowPass
     drawHollowSpearPommel(pal, gr, isShadowPass)
   end
   drawGothicCrossbarsAndSpur(pal, gr, isShadowPass)
-  drawRearCrimsonBlade(pal, isVuln, isShadowPass)
-  drawMainCrimsonBlade(pal, isVuln, isShadowPass)
+  drawRearCrimsonBlade(pal, isVuln, isEnraged, isP3, isShadowPass)
+  drawMainCrimsonBlade(pal, isVuln, isEnraged, isP3, isShadowPass, fc)
 
   vg.pop()
 end
@@ -970,13 +1015,13 @@ end
 -- ============================================================================
 -- 5. API Pública de Renderização das Foices & Chamas Desarmadas
 -- ============================================================================
-function M.drawFreeScythe(x, y, rot, scale, isEmbedded, isVuln, isEnraged, isP3, isShadowPass, outwardFlip)
+function M.drawFreeScythe(x, y, rot, scale, isEmbedded, isVuln, isEnraged, isP3, isShadowPass, outwardFlip, fc)
   local sc = scale or 1.0
   vg.push()
   vg.translate(x or 0, y or 0)
   if rot and rot ~= 0 then vg.rotate(rot) end
   if sc ~= 1.0 then vg.scale(sc, sc) end
-  drawScytheModel(isEmbedded == true, isVuln == true, isEnraged == true, isP3 == true, isShadowPass == true, outwardFlip == true)
+  drawScytheModel(isEmbedded == true, isVuln == true, isEnraged == true, isP3 == true, isShadowPass == true, outwardFlip == true, fc or 0)
   vg.pop()
 end
 
@@ -991,7 +1036,7 @@ function M.drawOrnateScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount,
   vg.translate(gx, gy)
   vg.rotate(gripRot)
   if isDual then vg.scale(0.86, 0.86) end
-  drawScytheModel((e and e._isEmbedded) == true, isVuln, isEnraged, isP3, isShadowPass, isDual)
+  drawScytheModel((e and e._isEmbedded) == true, isVuln, isEnraged, isP3, isShadowPass, isDual, fc)
   vg.pop()
 end
 
@@ -1005,7 +1050,7 @@ function M.drawOffhandScythe(e, bob, isVuln, isEnraged, collapseProg, frameCount
   vg.translate(gx, gy)
   vg.rotate(gripRot)
   vg.scale(0.86, 0.86)
-  drawScytheModel((e and e._isEmbedded) == true, isVuln, isEnraged or isP3, isP3, isShadowPass, false)
+  drawScytheModel((e and e._isEmbedded) == true, isVuln, isEnraged or isP3, isP3, isShadowPass, false, fc)
   vg.pop()
 end
 

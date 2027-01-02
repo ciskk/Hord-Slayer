@@ -27,6 +27,8 @@ local BIOME_CINEMATIC = {
 }
 
 local SANDWORM_P2_CINEMATIC = { rayColor = { 0.54, 0.88, 0.50 }, rayStrength = 0.082, bloomStrength = 0.45, threshold = 0.71, knee = 0.22 }
+local REAPER_P2_CINEMATIC = { rayColor = { 0.84, 0.38, 0.48 }, rayStrength = 0.090, bloomStrength = 0.46, threshold = 0.70, knee = 0.22 }
+local REAPER_P3_CINEMATIC = { rayColor = { 0.96, 0.76, 0.42 }, rayStrength = 0.105, bloomStrength = 0.48, threshold = 0.69, knee = 0.22 }
 
 local extractShader = nil
 local blurShader = nil
@@ -144,6 +146,63 @@ function M.getActiveParams(world)
         bloomStrength = bloomStrength + (c2.bloomStrength - bloomStrength) * pm
         threshold = threshold + (c2.threshold - threshold) * pm
         knee = knee + (c2.knee - knee) * pm
+      end
+    end
+  end
+
+  local reaperWeight = 0.0
+  if curTheme == "REAPER" and prevTheme == "REAPER" then
+    reaperWeight = 1.0
+  elseif curTheme == "REAPER" then
+    reaperWeight = t
+  elseif prevTheme == "REAPER" then
+    reaperWeight = 1.0 - t
+  end
+  if reaperWeight > 0.001 and world then
+    local boss = world.currentBoss
+    if boss and not boss.dead and boss.bossId == 3 then
+      local rw2, rw3 = 0.0, 0.0
+      local pc = boss.phaseCinematic
+      if boss.isPhase3 then
+        rw3 = 1.0
+      elseif pc and pc.phase == 3 then
+        rw3 = max(0, min(1, pc.morphProgress or 0))
+        rw2 = boss.isEnraged and (1.0 - rw3) or 0.0
+      elseif boss.isEnraged then
+        rw2 = 1.0
+      elseif pc and pc.phase == 2 then
+        rw2 = max(0, min(1, pc.morphProgress or 0))
+      end
+      if boss.actionState == "DEATH_COLLAPSE" then
+        local dp = max(0, min(1, boss.deathProgress or 0))
+        if dp > 0.65 then
+          local u = min(1, (dp - 0.65) / 0.30)
+          local fade = 1.0 - u * u * (3 - 2 * u)
+          rw2 = rw2 * fade
+          rw3 = rw3 * fade
+        end
+      end
+      local pm2 = rw2 * rw2 * (3 - 2 * rw2) * reaperWeight
+      local pm3 = rw3 * rw3 * (3 - 2 * rw3) * reaperWeight
+      if pm2 > 0.001 then
+        local c2 = REAPER_P2_CINEMATIC
+        rr = rr + (c2.rayColor[1] - rr) * pm2
+        rg = rg + (c2.rayColor[2] - rg) * pm2
+        rb = rb + (c2.rayColor[3] - rb) * pm2
+        rayStrength = rayStrength + (c2.rayStrength - rayStrength) * pm2
+        bloomStrength = bloomStrength + (c2.bloomStrength - bloomStrength) * pm2
+        threshold = threshold + (c2.threshold - threshold) * pm2
+        knee = knee + (c2.knee - knee) * pm2
+      end
+      if pm3 > 0.001 then
+        local c3 = REAPER_P3_CINEMATIC
+        rr = rr + (c3.rayColor[1] - rr) * pm3
+        rg = rg + (c3.rayColor[2] - rg) * pm3
+        rb = rb + (c3.rayColor[3] - rb) * pm3
+        rayStrength = rayStrength + (c3.rayStrength - rayStrength) * pm3
+        bloomStrength = bloomStrength + (c3.bloomStrength - bloomStrength) * pm3
+        threshold = threshold + (c3.threshold - threshold) * pm3
+        knee = knee + (c3.knee - knee) * pm3
       end
     end
   end
@@ -291,6 +350,17 @@ function M.runUnitTest(worldPipeline, graphicsQualityArg, postfx)
     wSw.currentBoss.phase = 2; wSw.currentBoss.morphProgress = 1.0
     local swR2, swG2 = M.getActiveParams(wSw)
     assert(swG2 > swR2, "SANDWORM F2 god rays must shift emerald-ochre (g > r)")
+
+    environment.setThemeImmediate("REAPER")
+    local wRp = { currentBoss = { bossId = 3, isEnraged = false, isPhase3 = false, dead = false } }
+    local rpR1, _, rpB1 = M.getActiveParams(wRp)
+    assert(rpB1 > rpR1, "REAPER P1 god rays must be cyan-cool (b > r)")
+    wRp.currentBoss.isEnraged = true
+    local rpR2, _, rpB2 = M.getActiveParams(wRp)
+    assert(rpR2 > rpB2, "REAPER P2 god rays must shift crimson (r > b)")
+    wRp.currentBoss.isPhase3 = true
+    local rpR3, rpG3, rpB3 = M.getActiveParams(wRp)
+    assert(rpR3 > rpG3 and rpG3 > rpB3, "REAPER P3 god rays must shift antique gold (r > g > b)")
 
     local qCam = {
       x = -320, y = -180, viewW = 640, viewH = 360, camViewW = 640, camViewH = 360, zoom = 1.0, baseZoom = 1.0,

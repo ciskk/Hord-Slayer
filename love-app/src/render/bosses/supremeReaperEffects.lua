@@ -57,6 +57,16 @@ local G = {
     { 0.65, "rgba(5, 20, 28, 0.60)" },
     { 1, "rgba(2, 6, 12, 0)" },
   }),
+  wellPoolP2 = vg.compileStops({
+    { 0, "rgba(196, 36, 56, 0.42)" },
+    { 0.65, "rgba(28, 6, 12, 0.62)" },
+    { 1, "rgba(6, 2, 4, 0)" },
+  }),
+  wellPoolP3 = vg.compileStops({
+    { 0, "rgba(217, 168, 76, 0.42)" },
+    { 0.65, "rgba(42, 10, 16, 0.64)" },
+    { 1, "rgba(8, 2, 4, 0)" },
+  }),
   wallDanger = vg.compileStops({
     { 0, "rgba(10, 0, 8, 0)" },
     { 0.25, "rgba(180, 20, 40, 0.70)" },
@@ -749,20 +759,45 @@ end
 -- =========================================================================
 function M.drawRecoveryGliph(e, frameCount)
   local fc = frameCount or 0
-  local R = (e.radius or 48) * 1.25 + math_sin(fc * 0.18) * 3.5
-  vg.setFillColor("rgba(0, 206, 201, 0.12)")
-  vg.fillEllipse(0, 54, R, 24, 0, 32)
-  vg.setStrokeColor("#81ecec")
-  vg.setLineWidth(2.4)
-  vg.strokeEllipse(0, 54, R, 24, 0, 32)
-  local rot = fc * 0.02
-  vg.beginPath()
-  for k = 0, 7 do
-    local a = rot + (k * TAU / 8)
-    local rx, ry = math_cos(a) * R, 54 + math_sin(a) * 24
-    vg.moveTo(rx - 3, ry - 3); vg.lineTo(rx + 3, ry + 3)
+  local gy = 133.2 -- FOOT_LOCAL_Y (74.0) * BODY_SCALE (1.80): ancorado no solo real
+  local R = (e.radius or 52) * 1.28 + math_sin(fc * 0.14) * 2.5
+  local rot = fc * 0.018
+
+  vg.push()
+  vg.translate(0, gy)
+  vg.scale(1.0, 0.42)
+
+  -- Sombra sutil de base + disco suave
+  vg.setFillColor(12 / 255, 16 / 255, 22 / 255, 0.24)
+  vg.fillCircle(0, 0, R, 28)
+
+  -- 4 arcos quebrados rotativos em aço-ouro apagado + filete ciano suave
+  vg.setLineCap("round")
+  for k = 0, 3 do
+    local a0 = rot + k * (PI * 0.5) + 0.14
+    local a1 = a0 + 1.18
+    vg.setStrokeColor(14 / 255, 16 / 255, 20 / 255, 0.72)
+    vg.setLineWidth(5.4)
+    vg.beginPath(); vg.arc(0, 0, R, a0, a1, false, 12); vg.stroke()
+
+    vg.setStrokeColor(141 / 255, 148 / 255, 156 / 255, 0.85)
+    vg.setLineWidth(2.6)
+    vg.beginPath(); vg.arc(0, 0, R, a0, a1, false, 12); vg.stroke()
+
+    vg.setStrokeColor(129 / 255, 236 / 255, 236 / 255, 0.48)
+    vg.setLineWidth(1.2)
+    vg.beginPath(); vg.arc(0, 0, R * 0.76, a0 + 0.08, a1 - 0.12, false, 10); vg.stroke()
+
+    -- Losango pequeno na quebra de cada arco
+    local bx = math_cos(a0 - 0.07) * R
+    local by = math_sin(a0 - 0.07) * R
+    vg.setFillColor(129 / 255, 236 / 255, 236 / 255, 0.75)
+    vg.beginPath()
+    vg.moveTo(bx, by - 5.0); vg.lineTo(bx + 3.5, by); vg.lineTo(bx, by + 5.0); vg.lineTo(bx - 3.5, by)
+    vg.closePath(); vg.fill()
   end
-  vg.stroke()
+
+  vg.pop()
 end
 
 function M.drawBlinkAimIndicator(e, frameCount)
@@ -770,9 +805,16 @@ function M.drawBlinkAimIndicator(e, frameCount)
   local fc = frameCount or 0
   local bt = e.blinkTarget
   local dx, dy = bt.x - e.x, bt.y - e.y
+  local isDark = (e.isEnraged == true) or (e.isPhase3 == true)
+  local lineCol = isDark and "rgba(196, 43, 60, 0.62)" or "rgba(0, 206, 201, 0.55)"
+  local mainCol = isDark and "#c42b3c" or "#00cec9"
+  local hiCol = isDark and "#ff6b7a" or "#81ecec"
+  local fillRing = isDark and "rgba(18, 6, 10, 0.58)" or "rgba(3, 7, 13, 0.55)"
+  local coneFill = isDark and "rgba(196, 43, 60, 0.18)" or "rgba(0, 206, 201, 0.18)"
+  local coneEdge = isDark and "rgba(255, 107, 122, 0.68)" or "rgba(0, 206, 201, 0.65)"
 
   vg.push()
-  vg.setStrokeColor("rgba(0, 206, 201, 0.55)")
+  vg.setStrokeColor(lineCol)
   vg.setLineWidth(2.2)
   vg.setLineDash(D_8_6)
   vg.setLineDashOffset(-fc * 1.8)
@@ -782,36 +824,45 @@ function M.drawBlinkAimIndicator(e, frameCount)
 
   vg.translate(dx, dy)
   local ringR = 44 + math_sin(fc * 0.22) * 5
-  vg.setFillColor("rgba(3, 7, 13, 0.55)")
+  vg.setFillColor(fillRing)
   vg.fillEllipse(0, 0, ringR, ringR * 0.52, 0, 28)
-  vg.setStrokeColor("#00cec9"); vg.setLineWidth(2.8)
+  vg.setStrokeColor(mainCol); vg.setLineWidth(2.8)
   vg.strokeEllipse(0, 0, ringR, ringR * 0.52, 0, 28)
-  vg.setStrokeColor("rgba(129, 236, 236, 0.6)"); vg.setLineWidth(1.6)
+  vg.setStrokeColor(hiCol, 0.62); vg.setLineWidth(1.6)
   vg.strokeEllipse(0, 0, ringR * 0.65, ringR * 0.32, 0, 24)
 
-  -- Translucent hooded hologram
+  -- Projeção Gothic-Ink afiada (capuz ogival + ombros rasgados + lâmina crescente)
   vg.push()
-  vg.mulAlpha(0.35 + math_sin(fc * 0.25) * 0.12)
-  vg.setFillColor("#00cec9")
+  vg.mulAlpha(0.46 + math_sin(fc * 0.25) * 0.14)
+  -- Ombros e manto rasgado
+  vg.setFillColor(isDark and "#16070c" or "#062126")
+  vg.setStrokeColor(mainCol)
+  vg.setLineWidth(1.5)
   vg.beginPath()
-  vg.moveTo(0, -48); vg.quadraticCurveTo(-26, -10, -18, 20)
-  vg.lineTo(18, 20); vg.quadraticCurveTo(26, -10, 0, -48); vg.closePath()
-  vg.fill()
-  vg.setFillColor("#ffffff")
-  vg.fillRect(-5, -28, 3, 3)
-  vg.fillRect(5, -28, 3, 3)
+  vg.moveTo(-26, 20); vg.lineTo(-22, -16); vg.lineTo(0, -56); vg.lineTo(22, -16)
+  vg.lineTo(26, 20); vg.lineTo(14, 8); vg.lineTo(0, 24); vg.lineTo(-14, 8)
+  vg.closePath(); vg.fill(); vg.stroke()
+  -- Capuz ogival interno
+  vg.setFillColor(isDark and "#080305" or "#030c10")
+  vg.beginPath()
+  vg.moveTo(0, -48); vg.lineTo(9, -32); vg.lineTo(7, -18); vg.lineTo(0, -14); vg.lineTo(-7, -18); vg.lineTo(-9, -32)
+  vg.closePath(); vg.fill()
+  -- Órbitas afiadas com brasa
+  vg.setFillColor(hiCol)
+  vg.fillCircle(-3.2, -31, 1.5, 8)
+  vg.fillCircle( 3.2, -31, 1.5, 8)
 
+  -- Lâmina crescente afiada estilo foice atual
   vg.push()
-  vg.translate(14, 4); vg.rotate(-1.25)
-  vg.setStrokeColor("#00cec9"); vg.setLineWidth(2.5)
-  vg.beginPath(); vg.moveTo(0, -45); vg.lineTo(0, 35); vg.stroke()
-  vg.setFillColor("rgba(0, 206, 201, 0.45)")
-  vg.setStrokeColor("#ffffff"); vg.setLineWidth(1.8)
+  vg.translate(16, -2); vg.rotate(-0.92)
+  vg.setStrokeColor(mainCol); vg.setLineWidth(2.6)
+  vg.beginPath(); vg.moveTo(0, -42); vg.lineTo(0, 32); vg.stroke()
+  vg.setFillColor(mainCol, 0.52)
+  vg.setStrokeColor(hiCol); vg.setLineWidth(1.5)
   vg.beginPath()
-  vg.moveTo(0, -45); vg.lineTo(-12, -58); vg.lineTo(-30, -52); vg.lineTo(-44, -20)
-  vg.quadraticCurveTo(-48, 10, -40, 25); vg.quadraticCurveTo(-34, 0, -28, -15)
-  vg.quadraticCurveTo(-18, -35, 0, -40); vg.closePath()
-  vg.fill(); vg.stroke()
+  vg.moveTo(-3, -44); vg.quadraticCurveTo(-28, -46, -54, -8)
+  vg.quadraticCurveTo(-28, -28, -3, -32)
+  vg.closePath(); vg.fill(); vg.stroke()
   vg.pop()
   vg.pop()
 
@@ -819,12 +870,12 @@ function M.drawBlinkAimIndicator(e, frameCount)
   if bt.cleaveAngle ~= nil then
     local arc = PI * 0.52
     local a0, a1 = bt.cleaveAngle - arc, bt.cleaveAngle + arc
-    vg.setFillColor("rgba(0, 206, 201, 0.18)")
-    vg.setStrokeColor("rgba(0, 206, 201, 0.65)")
+    vg.setFillColor(coneFill)
+    vg.setStrokeColor(coneEdge)
     vg.setLineWidth(2.2)
     vg.beginPath(); vg.moveTo(0, 0); vg.arc(0, 0, 170, a0, a1, false, 28); vg.closePath()
     vg.fill(); vg.stroke()
-    vg.setStrokeColor("#ffffff"); vg.setLineWidth(2.8)
+    vg.setStrokeColor(hiCol); vg.setLineWidth(2.8)
     vg.beginPath(); vg.arc(0, 0, 170, a0, a1, false, 28); vg.stroke()
   end
 
@@ -859,10 +910,15 @@ function M.drawHarvestField(e, frameCount)
   local maxR = 330
   local maxTime = e.isEnraged and 75 or 95
   local progress = clamp01(1 - ((e.actionTimer or maxTime) / maxTime))
+  local isDark = (e.isEnraged == true) or (e.isPhase3 == true)
+  local fillCol = isDark and "rgba(184, 24, 42, 0.08)" or "rgba(0, 206, 201, 0.07)"
+  local ringCol = isDark and "rgba(212, 48, 66, 0.42)" or "rgba(0, 206, 201, 0.35)"
+  local spR, spG, spB = isDark and 1 or (129 / 255), isDark and (90 / 255) or (236 / 255), isDark and (104 / 255) or (236 / 255)
+  local shrinkCol = isDark and "#ff4f66" or "#00cec9"
 
-  vg.setFillColor("rgba(0, 206, 201, 0.07)")
+  vg.setFillColor(fillCol)
   vg.fillCircle(0, 0, maxR, 44)
-  vg.setStrokeColor("rgba(0, 206, 201, 0.35)")
+  vg.setStrokeColor(ringCol)
   vg.setLineWidth(2)
   vg.setLineDash(D_8_8, 0)
   vg.strokeCircle(0, 0, maxR, 44)
@@ -872,7 +928,7 @@ function M.drawHarvestField(e, frameCount)
   vg.setLineWidth(2)
   for a = 0, 2 do
     local baseAng = spin + (a * TAU / 3)
-    vg.setStrokeColor(129 / 255, 236 / 255, 236 / 255, 0.2 + ((a % 2 == 0) and 0.25 or 0.1))
+    vg.setStrokeColor(spR, spG, spB, 0.2 + ((a % 2 == 0) and 0.25 or 0.1))
     vg.beginPath()
     for step = 0, 15 do
       local sr = maxR * (1 - step / 16)
@@ -884,7 +940,7 @@ function M.drawHarvestField(e, frameCount)
   end
 
   local shrinkR = math_max(24, maxR * (1 - progress))
-  vg.setStrokeColor((progress > 0.82) and "#ffffff" or "#00cec9")
+  vg.setStrokeColor((progress > 0.82) and "#ffffff" or shrinkCol)
   vg.setLineWidth((progress > 0.82) and 3.5 or 2.4)
   vg.strokeCircle(0, 0, shrinkR, 36)
 end
@@ -987,6 +1043,16 @@ function M.drawSoulWells(e, frameCount)
   local list = e and e.soulWells
   if not list or #list == 0 then return end
   local fc = frameCount or 0
+  local isP3 = (e and e.isPhase3) == true
+  local isP2 = (not isP3) and ((e and e.isEnraged) == true)
+  local poolGrad = isP3 and G.wellPoolP3 or (isP2 and G.wellPoolP2 or G.wellPool)
+  local ringCol = isP3 and "#d9a84c" or (isP2 and "#ff4757" or "#00cec9")
+  local runeCol = isP3 and "#ffe09c" or (isP2 and "#ff9aa6" or "#81ecec")
+  local coreCol = isP3 and "#ff4757" or (isP2 and "#ff4757" or "#00cec9")
+  local wR0, wG0, wB0 = isP3 and (240 / 255) or (isP2 and 1 or (129 / 255)), isP3 and (207 / 255) or (isP2 and (140 / 255) or (236 / 255)), isP3 and (130 / 255) or (isP2 and (154 / 255) or (236 / 255))
+  local mR0, mG0, mB0 = isP3 and (217 / 255) or (isP2 and (196 / 255) or 0), isP3 and (168 / 255) or (isP2 and (36 / 255) or (206 / 255)), isP3 and (76 / 255) or (isP2 and (56 / 255) or (201 / 255))
+  local mR1, mG1, mB1 = isP3 and (42 / 255) or (isP2 and (28 / 255) or (6 / 255)), isP3 and (10 / 255) or (isP2 and (6 / 255) or (32 / 255)), isP3 and (16 / 255) or (isP2 and (12 / 255) or (40 / 255))
+
   for i = 1, #list do
     local well = list[i]
     local wellR = well.radius or 44
@@ -1002,16 +1068,16 @@ function M.drawSoulWells(e, frameCount)
 
       vg.push()
       vg.scale(1, 0.48)
-      useRad(0, 0, 4, 0, 0, wellR, G.wellPool)
+      useRad(0, 0, 4, 0, 0, wellR, poolGrad)
       vg.fillCircle(0, 0, wellR, 28)
       vg.setFillGradient(nil)
 
-      vg.setStrokeColor(isCrit and "#ffffff" or "#00cec9")
+      vg.setStrokeColor(isCrit and "#ffffff" or ringCol)
       vg.setLineWidth(isCrit and 3.0 or 2.0)
       vg.strokeCircle(0, 0, wellR, 28)
 
       local rAng = fc * 0.04
-      vg.setStrokeColor("#81ecec"); vg.setLineWidth(1.4)
+      vg.setStrokeColor(runeCol); vg.setLineWidth(1.4)
       vg.beginPath()
       for k = 0, 7 do
         local a = rAng + (k * TAU / 8)
@@ -1023,12 +1089,12 @@ function M.drawSoulWells(e, frameCount)
 
       if hasTimer then
         local shrinkR = math_max(4, wellR * (1 - chargeProg))
-        vg.setStrokeColor(isCrit and "#ffffff" or "#81ecec")
+        vg.setStrokeColor(isCrit and "#ffffff" or runeCol)
         vg.setLineWidth(isCrit and 3.2 or 1.8)
         vg.strokeCircle(0, 0, shrinkR, 24)
       end
 
-      vg.setFillColor(isCrit and "#ffffff" or "#00cec9")
+      vg.setFillColor(isCrit and "#ffffff" or coreCol)
       vg.fillCircle(0, 0, math_max(1, 4 + pulse * 0.5), 14)
       vg.pop()
 
@@ -1036,7 +1102,7 @@ function M.drawSoulWells(e, frameCount)
         local wPhase = (fc * 0.06 + w * 0.25) % 1
         local wX = math_sin(fc * 0.1 + w * 1.5) * (wellR * 0.55)
         local wY = -wPhase * 45
-        vg.setFillColor(129 / 255, 236 / 255, 236 / 255, math_sin(wPhase * PI) * 0.8)
+        vg.setFillColor(wR0, wG0, wB0, math_sin(wPhase * PI) * 0.8)
         vg.fillCircle(wX, wY, 2.5 * (1 - wPhase * 0.4), 8)
       end
     else
@@ -1044,13 +1110,13 @@ function M.drawSoulWells(e, frameCount)
       vg.push()
       vg.scale(1, 0.48)
       dynMiasmaRad.r1 = math_max(0.001, wellR)
-      dynMiasmaRad.colors[1][4] = 0.45 * miasmaProg
-      dynMiasmaRad.colors[2][4] = 0.35 * miasmaProg
+      dynMiasmaRad.colors[1][1], dynMiasmaRad.colors[1][2], dynMiasmaRad.colors[1][3], dynMiasmaRad.colors[1][4] = mR0, mG0, mB0, 0.45 * miasmaProg
+      dynMiasmaRad.colors[2][1], dynMiasmaRad.colors[2][2], dynMiasmaRad.colors[2][3], dynMiasmaRad.colors[2][4] = mR1, mG1, mB1, 0.35 * miasmaProg
       vg.setFillGradient(dynMiasmaRad)
       vg.fillCircle(0, 0, wellR, 24)
       vg.setFillGradient(nil)
 
-      vg.setStrokeColor(0, 206 / 255, 201 / 255, 0.35 * miasmaProg)
+      vg.setStrokeColor(mR0, mG0, mB0, 0.35 * miasmaProg)
       vg.setLineWidth(1.6)
       vg.setLineDash(D_6_6, 0)
       vg.strokeCircle(0, 0, wellR, 24)
@@ -1059,7 +1125,7 @@ function M.drawSoulWells(e, frameCount)
 
       for b = 0, 2 do
         local bPhase = (fc * 0.04 + b * 0.33) % 1
-        vg.setFillColor(0, 206 / 255, 201 / 255, 0.35 * miasmaProg * (1 - bPhase))
+        vg.setFillColor(mR0, mG0, mB0, 0.35 * miasmaProg * (1 - bPhase))
         vg.fillCircle(math_cos(b * 2.1) * (wellR * 0.4), -bPhase * 30, 3 * (1 - bPhase * 0.5), 8)
       end
     end

@@ -63,6 +63,24 @@ local SANDWORM_P2_PROFILE = {
   saturation = 1.09,
 }
 
+local REAPER_P2_PROFILE = {
+  ambient    = { 0.38, 0.42, 0.48 },
+  skyTint    = { 0.86, 0.56, 0.62 },
+  skyGrad    = 0.16,
+  litBoost   = 1.44,
+  contrast   = 1.11,
+  saturation = 1.09,
+}
+
+local REAPER_P3_PROFILE = {
+  ambient    = { 0.34, 0.33, 0.39 },
+  skyTint    = { 0.96, 0.78, 0.54 },
+  skyGrad    = 0.18,
+  litBoost   = 1.48,
+  contrast   = 1.13,
+  saturation = 1.11,
+}
+
 local BOSS5_SPINE_LIGHT_NODES = {
   { idx = 1,  rad = 250, r = 0.26, g = 0.96, b = 0.42, int = 0.50, isHead = true },
   { idx = 6,  rad = 190, r = 0.24, g = 0.96, b = 0.42, int = 0.36, isHead = false },
@@ -841,6 +859,33 @@ local function getBoss5PhaseMorph(world)
 end
 M.getBoss5PhaseMorph = getBoss5PhaseMorph
 
+local function getBoss3PhaseWeights(world)
+  local boss = world and world.currentBoss
+  if not boss or boss.dead or boss.bossId ~= 3 then return 0.0, 0.0 end
+  local pc = boss.phaseCinematic
+  local w2, w3 = 0.0, 0.0
+  if boss.isPhase3 then
+    w3 = 1.0
+  elseif pc and pc.phase == 3 then
+    w3 = clamp01(pc.morphProgress or 0.0)
+    w2 = boss.isEnraged and (1.0 - w3) or 0.0
+  elseif boss.isEnraged then
+    w2 = 1.0
+  elseif pc and pc.phase == 2 then
+    w2 = clamp01(pc.morphProgress or 0.0)
+  end
+  if boss.actionState == "DEATH_COLLAPSE" then
+    local dp = clamp01(boss.deathProgress or 0.0)
+    if dp > 0.65 then
+      local fade = 1.0 - smoothstep(seg(dp, 0.65, 0.95))
+      w2 = w2 * fade
+      w3 = w3 * fade
+    end
+  end
+  return w2, w3
+end
+M.getBoss3PhaseWeights = getBoss3PhaseWeights
+
 function M.getActiveLightingParams(world)
   local prevTheme, curTheme, prog = environment.getTransitionState()
   local pA = BIOME_PROFILES[prevTheme] or BIOME_PROFILES.CEMETERY
@@ -888,6 +933,46 @@ function M.getActiveLightingParams(world)
       litBoost = lerp(litBoost, p2.litBoost,   pm)
       contrast = lerp(contrast, p2.contrast,   pm)
       sat      = lerp(sat,      p2.saturation, pm)
+    end
+  end
+
+  local reaperWeight = 0.0
+  if curTheme == "REAPER" and prevTheme == "REAPER" then
+    reaperWeight = 1.0
+  elseif curTheme == "REAPER" then
+    reaperWeight = t
+  elseif prevTheme == "REAPER" then
+    reaperWeight = 1.0 - t
+  end
+  if reaperWeight > 0.001 and world then
+    local rw2, rw3 = getBoss3PhaseWeights(world)
+    local pm2 = smoothstep(rw2) * reaperWeight
+    local pm3 = smoothstep(rw3) * reaperWeight
+    if pm2 > 0.001 then
+      local p2 = REAPER_P2_PROFILE
+      ar = lerp(ar, p2.ambient[1], pm2)
+      ag = lerp(ag, p2.ambient[2], pm2)
+      ab = lerp(ab, p2.ambient[3], pm2)
+      sr = lerp(sr, p2.skyTint[1], pm2)
+      sg = lerp(sg, p2.skyTint[2], pm2)
+      sb = lerp(sb, p2.skyTint[3], pm2)
+      skyGrad  = lerp(skyGrad,  p2.skyGrad,    pm2)
+      litBoost = lerp(litBoost, p2.litBoost,   pm2)
+      contrast = lerp(contrast, p2.contrast,   pm2)
+      sat      = lerp(sat,      p2.saturation, pm2)
+    end
+    if pm3 > 0.001 then
+      local p3 = REAPER_P3_PROFILE
+      ar = lerp(ar, p3.ambient[1], pm3)
+      ag = lerp(ag, p3.ambient[2], pm3)
+      ab = lerp(ab, p3.ambient[3], pm3)
+      sr = lerp(sr, p3.skyTint[1], pm3)
+      sg = lerp(sg, p3.skyTint[2], pm3)
+      sb = lerp(sb, p3.skyTint[3], pm3)
+      skyGrad  = lerp(skyGrad,  p3.skyGrad,    pm3)
+      litBoost = lerp(litBoost, p3.litBoost,   pm3)
+      contrast = lerp(contrast, p3.contrast,   pm3)
+      sat      = lerp(sat,      p3.saturation, pm3)
     end
   end
 
@@ -1074,13 +1159,29 @@ local function collectLights(world, player, cam, fc)
         bRad = 195
         bInt = 0.28
       elseif boss.isPhase3 then
-        br, bg, bb = 0.56, 0.38, 0.40
-        bRad = 260
-        bInt = 0.36
+        -- P3: ouro-relicário no Trono + carmesim arterial no crânio/tórax
+        bLightX = boss.x
+        bLightY = boss.y - 10
+        bRad = 345
+        br, bg, bb = 0.96, 0.74, 0.36
+        bInt = 0.52
+        auxX = boss.x
+        auxY = boss.y - 42
+        auxRad = 175
+        auxR, auxG, auxB = 0.90, 0.18, 0.26
+        auxInt = 0.34
       elseif boss.isEnraged then
-        br, bg, bb = 0.48, 0.50, 0.52
-        bRad = 230
-        bInt = 0.32
+        -- P2: carmesim-sombria no peito + recorte frio-prata no topo do capuz/foice
+        bLightX = boss.x
+        bLightY = boss.y - 12
+        bRad = 285
+        br, bg, bb = 0.84, 0.22, 0.30
+        bInt = 0.42
+        auxX = boss.x - (boss.facing or 1) * 55
+        auxY = boss.y - 115
+        auxRad = 150
+        auxR, auxG, auxB = 0.66, 0.74, 0.84
+        auxInt = 0.24
       else
         -- P1: warm-neutral body fill compensating REAPER cyan ambient + cyan aux light strictly on outer blade tip
         bLightX = boss.x
@@ -1123,6 +1224,16 @@ local function collectLights(world, player, cam, fc)
       end
       if auxInt > 0.01 then
         pushLight(auxX, auxY, auxRad, auxR, auxG, auxB, auxInt)
+      end
+      if bid == 3 and boss.throneOrbitScythes and boss.throneOrbitScythes.active then
+        local orb = boss.throneOrbitScythes
+        local oR = orb.radius or 135
+        local oAng = orb.angle or 0
+        local oBx, oBy = boss.x or 0, boss.y or 0
+        for si = 0, 1 do
+          local a = oAng + si * PI
+          pushLight(oBx + cos(a) * oR, oBy + sin(a) * oR, 128, 0.96, 0.28, 0.34, 0.44)
+        end
       end
     elseif boss.actionState ~= "SPAWN_INTRO" and not boss.isSubmerged and boss.actionState ~= "SUBTERRANEAN" and boss.actionState ~= "BURROW_CHASE" and boss.actionState ~= "BREACH_WINDUP" and boss.actionState ~= "CATACLYSM_BREACH_WINDUP" and boss.actionState ~= "CATACLYSM_BURROW_REPOSITION" and not boss.isExposed and boss.actionState ~= "STAGGERED_EXPOSED" and (boss.morphProgress or 0) <= 0.15 and boss.phase ~= 2 and not boss.isEnraged then
       pushLight(bLightX, bLightY, bRad * bp, br, bg, bb, bInt)
@@ -1887,6 +1998,21 @@ function M.runUnitTest(worldPipeline, graphicsQuality, postfx)
       assert(lastLightCount >= 3, "Expected >=3 lights in VAMPIRE MIST_DASH, got " .. tostring(lastLightCount))
       assert(lg.getShader() == nil and (lg.getBlendMode()) == "alpha", "State leak after VAMPIRE MIST_DASH lighting pass")
       postfx.endWorldCaptureAndDraw(640, 360, nil)
+    end
+
+    -- REAPER P1/P2/P3 dynamic atmosphere verification
+    do
+      environment.setThemeImmediate("REAPER")
+      local wr = { currentBoss = { bossId = 3, x = 0, y = 0, hp = 165000, maxHp = 165000, isEnraged = false, isPhase3 = false, actionState = "IDLE" } }
+      local r1a, r1b, r1c = M.getActiveLightingParams(wr)
+      assert(math.abs(r1a - 0.49) < 1e-3 and math.abs(r1b - 0.61) < 1e-3 and math.abs(r1c - 0.67) < 1e-3, "REAPER P1 ambient mismatch")
+      wr.currentBoss.isEnraged = true
+      local r2a, r2b, r2c, _, _, _, _, _, _, lb2 = M.getActiveLightingParams(wr)
+      assert(math.abs(r2a - 0.38) < 1e-3 and math.abs(r2b - 0.42) < 1e-3 and math.abs(r2c - 0.48) < 1e-3 and lb2 > 1.40, "REAPER P2 ambient mismatch")
+      wr.currentBoss.isPhase3 = true
+      local r3a, r3b, r3c, r3sr, _, r3sb, _, _, _, lb3 = M.getActiveLightingParams(wr)
+      assert(math.abs(r3a - 0.34) < 1e-3 and math.abs(r3b - 0.33) < 1e-3 and math.abs(r3c - 0.39) < 1e-3 and r3sr > r3sb and lb3 > 1.45, "REAPER P3 ambient/skyTint mismatch")
+      environment.setThemeImmediate("SANDWORM")
     end
 
     w5.currentBoss.actionState = "SUBTERRANEAN"; w5.currentBoss.isSubmerged = true

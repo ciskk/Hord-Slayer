@@ -330,12 +330,20 @@ local function beginReaperRanged(e, player, skill)
   local px, py = player and player.x or (e.x + 260), player and player.y or e.y
   local angle = atan2(py - e.y, px - e.x)
   local phase = e.isPhase3 and 3 or (e.isEnraged and 2 or 1)
+  local rColor = cfg.color
+  if skill == "SOUL_LANCES" then
+    rColor = (phase == 3) and "#f0c878" or ((phase == 2) and "#ff7b8a" or cfg.color)
+  elseif skill == "GRAVE_CROSS" then
+    rColor = (phase == 3) and "#f0b878" or cfg.color
+  elseif skill == "WAILING_RING" then
+    rColor = (phase >= 2) and "#ff6b7a" or cfg.color
+  end
   local attack = {
     skill = skill,
     name = cfg.name,
     warning = cfg.warning,
     duration = cfg.duration,
-    color = cfg.color,
+    color = rColor,
     damage = cfg.damage,
     x = e.x,
     y = e.y,
@@ -1152,7 +1160,8 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     e.actionTimer = t1
     bossHazards.addTelegraph(world, {
       type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim, radius = 180, arcHalf = PI * 0.52,
-      timer = t1, maxTimer = t1, damage = floor(baseDmg * 0.35 + 0.5), color = "#00cec9",
+      timer = t1, maxTimer = t1, damage = floor(baseDmg * 0.35 + 0.5),
+      color = isP3 and "#d9a84c" or (enr and "#ff4757" or "#00cec9"),
       boss = e, followBoss = true
     })
     setAttackAnim(e, "DOUBLE_CLEAVE", "WINDUP", t1, 1)
@@ -1160,12 +1169,13 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
   elseif sk == "SOUL_SCYTHES" then
     local count = isP3 and 7 or (enr and 5 or 3)
     local arc = enr and (0.65 * PI) or (0.45 * PI)
+    local scColor = isP3 and "#d9a84c" or (enr and "#ff4757" or "#00cec9")
     for k = 0, count - 1 do
       local a = aim + (k / max(1, count - 1) - 0.5) * arc
       bossHazards.addBossProjectile(world, {
         type = "SOUL_SCYTHE", x = e.x + cos(a) * 24, y = e.y + sin(a) * 24,
         vx = cos(a) * 6.5, vy = sin(a) * 6.5, radius = 20,
-        damage = floor(baseDmg * 0.28 + 0.5), life = 140, maxLife = 140, angle = a, color = "#00cec9"
+        damage = floor(baseDmg * 0.28 + 0.5), life = 140, maxLife = 140, angle = a, color = scColor
       })
     end
     setAttackAnim(e, "SOUL_SCYTHES", "STRIKE", 16, 1)
@@ -1206,8 +1216,25 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
       tx, ty = px + cos(flank) * 195, py + sin(flank) * 195
       cleaveAim = atan2(player.y - ty, player.x - tx)
     end
+    local oldX, oldY = e.x, e.y
+    local oldFacing = e.facing or 1
     e.afterImages = e.afterImages or {}
-    e.afterImages[#e.afterImages + 1] = { x = e.x, y = e.y, facing = e.facing or 1, life = 22, maxLife = 22, alpha = 0.7 }
+    e.afterImages[#e.afterImages + 1] = { x = oldX, y = oldY, facing = oldFacing, life = 22, maxLife = 22, alpha = 0.7 }
+    if (enr or isP3) then
+      e.eyeTrails = e.eyeTrails or {}
+      local eyeOffY = mats.SKULL_LOCAL_Y * mats.BODY_SCALE
+      for k = 0, 2 do
+        local f = k / 2
+        e.eyeTrails[#e.eyeTrails + 1] = {
+          x = oldX + (tx - oldX) * f,
+          y = oldY + (ty - oldY) * f + eyeOffY,
+          facing = oldFacing,
+          life = 14,
+          maxLife = 14,
+        }
+        if #e.eyeTrails > 8 then table.remove(e.eyeTrails, 1) end
+      end
+    end
     e.x, e.y = tx, ty
     e.prevBossX, e.prevBossY = tx, ty
     e.pushVx, e.pushVy = 0, 0
@@ -1218,7 +1245,8 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
     local telTimer = enr and 28 or 34
     bossHazards.addTelegraph(world, {
       type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = cleaveAim, radius = 170, arcHalf = PI * 0.50,
-      timer = telTimer, maxTimer = telTimer, damage = floor(baseDmg * 0.55 + 0.5), color = "#00cec9",
+      timer = telTimer, maxTimer = telTimer, damage = floor(baseDmg * 0.55 + 0.5),
+      color = isP3 and "#d9a84c" or (enr and "#ff4757" or "#00cec9"),
       boss = e, followBoss = true
     })
     if audioMod and audioMod.play then audioMod.play("boss") end
@@ -2193,18 +2221,58 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
   end
 
-  -- Ghost trail sampled at fixed ~60Hz
+  -- Ghost trail somente durante deslocamento real (fim do oval empilhado no centro)
   e.ghostTrailAcc = (e.ghostTrailAcc or 0) + dt60
+  local canEmitGhost = (not e.isThronePhase)
+    and e.throneState ~= "SEATED" and e.throneState ~= "REASSEMBLING"
+    and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE" and e.actionState ~= "RECOVERY"
+    and ((e.moveSpeedNorm or 0) > 0.25 or moveDist > 1.2)
   if e.ghostTrailAcc >= 3 then
     e.ghostTrailAcc = e.ghostTrailAcc - 3
-    e.ghostTrail[#e.ghostTrail + 1] = { x = e.x, y = e.y, life = 18, alpha = 0.35, enraged = e.isEnraged or e.isPhase3 }
-    if #e.ghostTrail > 8 then table.remove(e.ghostTrail, 1) end
+    if canEmitGhost then
+      local gtList = e.ghostTrail
+      local prevPt = gtList[#gtList]
+      local farEnough = true
+      if prevPt then
+        local gdx, gdy = (e.x or 0) - prevPt.x, (e.y or 0) - prevPt.y
+        farEnough = (gdx * gdx + gdy * gdy) >= 100
+      end
+      if farEnough then
+        gtList[#gtList + 1] = { x = e.x, y = e.y, facing = facing, life = 18, alpha = 0.35, enraged = e.isEnraged or e.isPhase3 }
+        if #gtList > 8 then table.remove(gtList, 1) end
+      end
+    end
   end
   for i = #e.ghostTrail, 1, -1 do
     local gt = e.ghostTrail[i]
     gt.life = gt.life - dt60
     gt.alpha = max(0, (gt.life / 18) * 0.35)
     if gt.life <= 0 then table.remove(e.ghostTrail, i) end
+  end
+
+  -- Eye trails ativos em P2/P3 durante movimento ou golpe (2 fios finos de brasa rubi)
+  e.eyeTrails = e.eyeTrails or {}
+  for i = #e.eyeTrails, 1, -1 do
+    local pt = e.eyeTrails[i]
+    pt.life = (pt.life or 0) - dt60
+    if pt.life <= 0 then table.remove(e.eyeTrails, i) end
+  end
+  local isStrikingAnim = e.attackAnim and e.attackAnim.active and e.attackAnim.phase == "STRIKE"
+  if (e.isEnraged or e.isPhase3) and not e.isVulnerable
+    and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE"
+    and (moveDist > 1.0 or isStrikingAnim) then
+    e.eyeTrailAcc = (e.eyeTrailAcc or 0) + dt60
+    if e.eyeTrailAcc >= 2 then
+      e.eyeTrailAcc = e.eyeTrailAcc - 2
+      e.eyeTrails[#e.eyeTrails + 1] = {
+        x = e.x,
+        y = e.y + mats.SKULL_LOCAL_Y * mats.BODY_SCALE,
+        facing = facing,
+        life = 14,
+        maxLife = 14,
+      }
+      if #e.eyeTrails > 8 then table.remove(e.eyeTrails, 1) end
+    end
   end
 
   local ratio = e.hp / max(1, e.maxHp)

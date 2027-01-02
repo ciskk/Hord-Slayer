@@ -36,6 +36,8 @@ local BIOME_PROFILES = {
 }
 
 local SANDWORM_P2_SHADOW = { skewX = 1.04, flatY = 0.27, color = { 0.10, 0.09, 0.08 }, alpha = 0.52 }
+local REAPER_P2_SHADOW   = { skewX = 0.80, flatY = 0.32, color = { 0.06, 0.03, 0.06 }, alpha = 0.50 }
+local REAPER_P3_SHADOW   = { skewX = 0.86, flatY = 0.30, color = { 0.07, 0.04, 0.05 }, alpha = 0.52 }
 
 local silShader = nil
 local compShader = nil
@@ -178,6 +180,61 @@ function M.getActiveShadowParams(world)
         g = g + (s2.color[2] - g) * pm
         b = b + (s2.color[3] - b) * pm
         a = a + (s2.alpha - a) * pm
+      end
+    end
+  end
+
+  local reaperWeight = 0.0
+  if curTheme == "REAPER" and prevTheme == "REAPER" then
+    reaperWeight = 1.0
+  elseif curTheme == "REAPER" then
+    reaperWeight = t
+  elseif prevTheme == "REAPER" then
+    reaperWeight = 1.0 - t
+  end
+  if reaperWeight > 0.001 and world then
+    local boss = world.currentBoss
+    if boss and not boss.dead and boss.bossId == 3 then
+      local rw2, rw3 = 0.0, 0.0
+      local pc = boss.phaseCinematic
+      if boss.isPhase3 then
+        rw3 = 1.0
+      elseif pc and pc.phase == 3 then
+        rw3 = max(0, min(1, pc.morphProgress or 0))
+        rw2 = boss.isEnraged and (1.0 - rw3) or 0.0
+      elseif boss.isEnraged then
+        rw2 = 1.0
+      elseif pc and pc.phase == 2 then
+        rw2 = max(0, min(1, pc.morphProgress or 0))
+      end
+      if boss.actionState == "DEATH_COLLAPSE" then
+        local dp = max(0, min(1, boss.deathProgress or 0))
+        if dp > 0.65 then
+          local u = min(1, (dp - 0.65) / 0.30)
+          local fade = 1.0 - u * u * (3 - 2 * u)
+          rw2 = rw2 * fade
+          rw3 = rw3 * fade
+        end
+      end
+      local pm2 = rw2 * rw2 * (3 - 2 * rw2) * reaperWeight
+      local pm3 = rw3 * rw3 * (3 - 2 * rw3) * reaperWeight
+      if pm2 > 0.001 then
+        local s2 = REAPER_P2_SHADOW
+        skewX = skewX + (s2.skewX - skewX) * pm2
+        flatY = flatY + (s2.flatY - flatY) * pm2
+        r = r + (s2.color[1] - r) * pm2
+        g = g + (s2.color[2] - g) * pm2
+        b = b + (s2.color[3] - b) * pm2
+        a = a + (s2.alpha - a) * pm2
+      end
+      if pm3 > 0.001 then
+        local s3 = REAPER_P3_SHADOW
+        skewX = skewX + (s3.skewX - skewX) * pm3
+        flatY = flatY + (s3.flatY - flatY) * pm3
+        r = r + (s3.color[1] - r) * pm3
+        g = g + (s3.color[2] - g) * pm3
+        b = b + (s3.color[3] - b) * pm3
+        a = a + (s3.alpha - a) * pm3
       end
     end
   end
@@ -596,6 +653,17 @@ function M.runUnitTest(worldPipeline, graphicsQuality)
     local sk2, _, _, _, _, al2 = M.getActiveShadowParams(w5)
     assert(sk2 > 0.98 and al2 > 0.50, "SANDWORM F2 shadow must elongate and deepen contrast")
     w5.currentBoss.morphProgress = 0.0; w5.currentBoss.phase = 1; w5.currentBoss.isEnraged = false
+
+    -- REAPER P1/P2/P3 shadow evolution check
+    environment.setThemeImmediate("REAPER")
+    local wRp = { currentBoss = { bossId = 3, isEnraged = false, isPhase3 = false, dead = false } }
+    local rsk1, _, _, _, _, ral1 = M.getActiveShadowParams(wRp)
+    wRp.currentBoss.isEnraged = true
+    local rsk2, _, _, _, _, ral2 = M.getActiveShadowParams(wRp)
+    wRp.currentBoss.isPhase3 = true
+    local rsk3, _, _, _, _, ral3 = M.getActiveShadowParams(wRp)
+    assert(rsk2 > rsk1 and ral2 > ral1 and rsk3 > rsk2 and ral3 > ral2, "REAPER shadow must elongate and deepen across P1 -> P2 -> P3")
+    environment.setThemeImmediate("SANDWORM")
     lg.setCanvas({ testC, stencil = true }); lg.clear(0, 0, 0, 1)
     assert(worldPipeline.runGroundShadowsPass(w5, playerMod.player, qCam, 60) == true, "SANDWORM Boss 5 shadow pass must execute")
     assert(lg.getShader() == nil and (lg.getBlendMode()) == "alpha", "State leak after Boss 5 shadow pass")

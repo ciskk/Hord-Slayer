@@ -3249,6 +3249,8 @@ function M.runZeroGcUnitTest()
     assert(triCalls == 0, "Apophis zero-GC 600f triggered love.math.triangulate " .. tostring(triCalls) .. " times")
     assert(memDelta600 < 0.5, string.format("Apophis zero-GC 600f memory drift too high: %.2f KB", memDelta600))
 
+    lg.setCanvas(); if lg.isActive() then lg.present() end; lg.setCanvas({ testC, stencil = true })
+
     -- Phase C: Separate 60-frame verification for low, medium and high (setVisualQuality outside GC stop)
     for mIdx = 1, 3 do
       local qm = modes[mIdx]

@@ -6415,6 +6415,7 @@ local function runUnitAssertions()
     print("[UNIT IGNIS ULT FASE4 CERT] OK (5 QA scenes + Z-order + death cleanup + 5.0s expiry)")
   end)
   if not ignisFase4Ok then print("[UNIT IGNIS ULT FASE4 ERR]", tostring(ignisFase4Err)) end
+  if love.graphics.isActive() and not love.graphics.getCanvas() then love.graphics.present() end
 
   -- #40 Biome-themed destructible props, resolution scaling pipeline & hover SFX removal
   local uiPropsResOk, uiPropsResErr = pcall(function()
@@ -7089,6 +7090,7 @@ local function runUnitAssertions()
     prCanvas:release()
   end)
   if not reworkOk then print("[UNIT REWORK ERR]", tostring(reworkErr)) end
+  if love.graphics.isActive() and not love.graphics.getCanvas() then love.graphics.present() end
 
   -- Boss 5 (Apófis) Phase 3A visual renderer & stencil check
   local apophisVisOk, apophisVisErr = pcall(function()
@@ -7184,6 +7186,7 @@ local function runUnitAssertions()
   end)
   vg.reset()
   if not apophisVisOk then print("[UNIT APOPHIS 3A ERR]", tostring(apophisVisErr)) end
+  if love.graphics.isActive() and not love.graphics.getCanvas() then love.graphics.present() end
 
   progression.resetInMemory()
   playerMod.reset("KNIGHT")
@@ -8307,6 +8310,7 @@ function love.load(args)
       unitChecks.boss4_reaper_zero_gc = true
       print("[UNIT BOSS4 REAPER ZERO-GC] OK")
     end
+    if love.graphics.isActive() and not love.graphics.getCanvas() then love.graphics.present() end
     unitChecks.phase4_silhouette_shadows = ss.runUnitTest(worldPipeline, graphicsQuality)
     unitChecks.phase5_dynamic_lighting = ls.runUnitTest(worldPipeline, graphicsQuality, postfx)
     unitChecks.phase6_cinematic_fx = cfx.runUnitTest(worldPipeline, graphicsQuality, postfx)

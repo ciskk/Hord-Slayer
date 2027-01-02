@@ -423,16 +423,20 @@ local function drawDais(pc, pal, gr, isShadowPass, isP3)
   vg.stroke()
 
   if isP3 then
-    vg.setStrokeColor(pal.bloodTear, 0.72)
-    vg.setLineWidth(0.65)
+    vg.setStrokeColor(pal.bloodTear, 0.85)
+    vg.setLineWidth(0.95)
     vg.beginPath()
     vg.moveTo(-hw * 0.34, -hh + 0.4)
     vg.lineTo(-hw * 0.28, hh - 0.3)
     vg.moveTo(hw * 0.26, -hh + 0.4)
     vg.lineTo(hw * 0.31, hh - 0.3)
+    vg.moveTo(-hw * 0.62, -hh + 0.5)
+    vg.lineTo(-hw * 0.56, hh - 0.4)
+    vg.moveTo(hw * 0.58, -hh + 0.5)
+    vg.lineTo(hw * 0.64, hh - 0.4)
     vg.stroke()
-    vg.setStrokeColor(pal.throneGoldHi, 0.55)
-    vg.setLineWidth(0.35)
+    vg.setStrokeColor(pal.throneGoldHi, 0.78)
+    vg.setLineWidth(0.45)
     vg.stroke()
   end
 
@@ -871,10 +875,12 @@ local function drawCrownSkull(pal, gr, isShadowPass, isP3)
     vg.setFillColor(pal.throneInk)
     vg.fillEllipse(ex, ey, 2.25, 2.1, s * -0.12, 10)
     if isP3 then
-      vg.setFillColor(pal.eyePinpoint, 0.90)
-      vg.fillCircle(ex, ey, 0.95, 8)
-      vg.setFillColor(pal.throneGoldHi, 0.85)
-      vg.fillCircle(ex, ey, 0.42, 6)
+      vg.setFillColor(pal.eyeBloodMid, 0.90)
+      vg.fillCircle(ex, ey, 1.35, 8)
+      vg.setFillColor(pal.eyePinpointCore, 0.96)
+      vg.fillCircle(ex, ey, 0.85, 8)
+      vg.setFillColor(pal.throneGoldHi, 0.95)
+      vg.fillCircle(ex, ey, 0.45, 6)
     end
   end
 
@@ -1017,8 +1023,12 @@ local function drawFinialSkull(pc, pal, gr, isShadowPass, isP3)
     vg.setFillColor(pal.throneInk)
     vg.fillEllipse(ex, ey, 1.45, 1.35, 0, 8)
     if isP3 then
-      vg.setFillColor(pal.eyePinpoint, 0.90)
-      vg.fillCircle(ex, ey, 0.58, 6)
+      vg.setFillColor(pal.eyeBloodMid, 0.88)
+      vg.fillCircle(ex, ey, 0.92, 6)
+      vg.setFillColor(pal.eyePinpointCore, 0.95)
+      vg.fillCircle(ex, ey, 0.56, 6)
+      vg.setFillColor(pal.throneGoldHi, 0.90)
+      vg.fillCircle(ex, ey, 0.28, 6)
     end
   end
 
@@ -1392,8 +1402,8 @@ function M.evalSeatedPose(poseOut, e, fc, isP3, sitBlend, lookBias)
   end
 
   poseOut.useLegIK      = true
-  poseOut.footLX        = lerp(-9.2, -13.0, b)
-  poseOut.footRX        = lerp( 9.2,  13.0, b)
+  poseOut.footLX        = lerp(-9.2, -11.4, b)
+  poseOut.footRX        = lerp( 9.2,  11.4, b)
   poseOut.footLY        = lerp(60.0,  59.0, b)
   poseOut.footRY        = lerp(60.0,  59.0, b)
   poseOut.footLRot      = 0.0
@@ -1426,21 +1436,21 @@ function M.evalSeatedPose(poseOut, e, fc, isP3, sitBlend, lookBias)
   poseOut.hoodAlpha    = 1.0
   poseOut.skullAlpha   = 1.0
 
-  -- Mãos repousadas sobre os crânios-apoio (±30.5, 7.0), cotovelos simétricos para fora/baixo
+  -- Mãos repousadas SOBRE o topo dos crânios-apoio (±31.0, 2.2), cotovelos simétricos para fora/baixo
   poseOut.armsAlpha   = 1.0
   poseOut.armLMode    = "OPEN"
-  poseOut.armLX       = lerp(-24.2, -30.5, b)
-  poseOut.armLY       = lerp( 12.5,   7.0, b)
-  poseOut.armLRot     = lerp(  0.0, -0.10, b)
+  poseOut.armLX       = lerp(-24.2, -31.0, b)
+  poseOut.armLY       = lerp( 12.5,   2.2, b)
+  poseOut.armLRot     = lerp(  0.0,   0.14, b)
   poseOut.armLBend    = -1
   poseOut.armLDir     = -1
   poseOut.armLScale   = 1.0
   poseOut.armLInFront = (b > 0.25)
 
   poseOut.armRMode    = "OPEN"
-  poseOut.armRX       = lerp( 28.0,  30.5, b)
-  poseOut.armRY       = lerp(-14.0,   7.0, b)
-  poseOut.armRRot     = lerp(  0.0,  0.10, b)
+  poseOut.armRX       = lerp( 28.0,  31.0, b)
+  poseOut.armRY       = lerp(-14.0,   2.2, b)
+  poseOut.armRRot     = lerp(  0.0,  -0.14, b)
   poseOut.armRBend    = 1
   poseOut.armRDir     = 1
   poseOut.armRScale   = 1.0

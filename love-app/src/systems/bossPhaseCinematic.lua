@@ -539,20 +539,22 @@ function M.draw(world, cam, _fonts, viewW, viewH)
   vg.setFillGradient(nil)
 
   -- 2. Slow-motion radial metamorphosis aura
+  local isBoss3 = (boss.bossId == 3)
   local baseRad = isApophisBody and 96 or (boss.radius or 45)
   local auraR = max(12, baseRad * zoom * (1.1 + morph * 0.9 + sin((pc.elapsed or 0) * 0.08) * 0.15))
   G_AURA.x0, G_AURA.y0, G_AURA.r0 = bx, by, 10
   G_AURA.x1, G_AURA.y1, G_AURA.r1 = bx, by, auraR
   local c1, c2 = G_AURA.colors[1], G_AURA.colors[2]
-  c1[1], c1[2], c1[3], c1[4] = col[1], col[2], col[3], 0.45 * sinP
-  c2[1], c2[2], c2[3], c2[4] = col[1], col[2], col[3], 0.20 * sinP
+  local aScale = isBoss3 and 0.44 or 1.0
+  c1[1], c1[2], c1[3], c1[4] = col[1], col[2], col[3], 0.45 * sinP * aScale
+  c2[1], c2[2], c2[3], c2[4] = col[1], col[2], col[3], 0.20 * sinP * aScale
   vg.setFillGradient(G_AURA)
   vg.fillCircle(bx, by, auraR, 38)
   vg.setFillGradient(nil)
 
   -- 3. Two counter-rotating dashed runic rings
   if morph > 0.05 and morph < 0.95 then
-    local ringA = sin(morph * PI) * 0.65
+    local ringA = sin(morph * PI) * (isBoss3 and 0.32 or 0.65)
     local ringRot = (pc.elapsed or 0) * 0.025
     local ringR = auraR * 1.05
 

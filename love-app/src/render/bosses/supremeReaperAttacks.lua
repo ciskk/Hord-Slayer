@@ -1026,14 +1026,14 @@ local function evalSkillState(skill, phase, t, step, aimLocal, isP3, isEnraged, 
     end
 
   elseif skill == "ENRAGE_TRANSITION" or skill == "PHASE_CINEMATIC" then
-    local amp = sin(t * PI)
-    p.footLX = -13.0; p.footRX = 13.0
-    p.pelvisY = -amp * 1.5
-    p.torsoLean = -0.14 * amp
-    p.headTilt = -0.10 * amp
-    p.jawDrop = 0.45 * amp
-    p.cloakLift = 6.0 * amp; p.shawlLift = 4.5 * amp
     if useDual then
+      local amp = sin(t * PI)
+      p.footLX = -13.0; p.footRX = 13.0
+      p.pelvisY = -amp * 1.5
+      p.torsoLean = -0.14 * amp
+      p.headTilt = -0.10 * amp
+      p.jawDrop = 0.45 * amp
+      p.cloakLift = 6.0 * amp; p.shawlLift = 4.5 * amp
       -- Guarda cruzada em X de duas foices (transição Fase 3)
       local crossU = smoothstep(min(1.0, t * 1.6))
       sFlip = true; sx = lerp(DUAL_RX, 20.0, crossU); sy = lerp(DUAL_RY, -18.0, crossU); srot = lerp(0.16, -0.85, crossU)
@@ -1041,9 +1041,41 @@ local function evalSkillState(skill, phase, t, step, aimLocal, isP3, isEnraged, 
       p.slashRAlpha = sin(t * PI) * 0.65; p.slashRKind = "CRIMSON"; p.slashRWidth = 1.1
       p.slashLAlpha = sin(t * PI) * 0.65; p.slashLKind = "CRIMSON"; p.slashLWidth = 1.1
     else
-      sFlip = false; sx = 24.0; sy = lerp(REST_RY, -36.0, amp); srot = lerp(REST_ROT, -0.05, amp)
-      handRY = lerp(0.0, 20.0, amp)
-      openLeft = true; oLX = -28.0; oLY = -16.0 - amp * 6.0; oLRot = -0.60
+      -- Transição P1 -> P2 em 3 tempos: ergue -> crava o pomo com onda carmesim -> ergue foice desperta
+      p.footLX = -13.5; p.footRX = 13.5
+      if t < 0.38 then
+        local u = smoothstep(seg(t, 0.0, 0.38))
+        p.pelvisY = -u * 2.5
+        p.torsoLean = -0.16 * u
+        p.headTilt = -0.12 * u
+        p.jawDrop = 0.18 * u
+        p.cloakLift = 3.0 * u; p.shawlLift = 2.5 * u
+        sFlip = false; sx = lerp(REST_RX, 26.0, u); sy = lerp(REST_RY, -38.0, u); srot = lerp(REST_ROT, -0.06, u)
+        handRY = lerp(0.0, 22.0, u)
+        openLeft = true; oLX = lerp(-24.2, -29.0, u); oLY = lerp(12.5, -18.0, u); oLRot = lerp(0.0, -0.58, u)
+      elseif t < 0.72 then
+        local u = seg(t, 0.38, 0.72)
+        local slam = easeInCubic(min(1.0, u / 0.28))
+        p.pelvisY = lerp(-2.5, 4.5, slam)
+        p.torsoLean = lerp(-0.16, 0.14, slam)
+        p.headTilt = lerp(-0.12, -0.04, slam)
+        p.jawDrop = 0.52 * sin(clamp01(u * 1.15) * PI)
+        p.cloakLift = 9.0 * (0.4 + 0.6 * slam); p.shawlLift = 6.5 * (0.4 + 0.6 * slam)
+        sFlip = false; sx = 26.0; sy = lerp(-38.0, -8.0, slam); srot = 0.02
+        handRY = lerp(22.0, 14.0, slam)
+        p.slamImpactU = seg(u, 0.22, 1.0); p.slamX = 26.0; p.slamY = GROUND_LOCAL_Y; p.slamKind = "CRIMSON"
+        openLeft = true; oLX = -30.0; oLY = -20.0 - sin(u * PI) * 5.0; oLRot = -0.68
+      else
+        local u = smoothstep(seg(t, 0.72, 1.0))
+        p.pelvisY = lerp(4.5, 0.0, u)
+        p.torsoLean = lerp(0.14, -0.04, u)
+        p.headTilt = lerp(-0.04, 0.0, u)
+        p.jawDrop = lerp(0.28, 0.06, u)
+        p.cloakLift = lerp(9.0, 2.0, u); p.shawlLift = lerp(6.5, 1.5, u)
+        sFlip = false; sx = lerp(26.0, REST_RX, u); sy = lerp(-8.0, REST_RY - 8.0, u); srot = lerp(0.02, REST_ROT - 0.12, u)
+        handRY = lerp(14.0, 0.0, u)
+        openLeft = true; oLX = lerp(-30.0, -25.0, u); oLY = lerp(-20.0, 8.0, u); oLRot = lerp(-0.68, -0.10, u)
+      end
     end
   else
     -- Fallback seguro
@@ -1136,7 +1168,7 @@ local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, 
     if step == 1 then
       if phase == "WINDUP" then
         local u = smoothstep(t)
-        p.armRX = lerp(30.5, 34.0, u); p.armRY = lerp(7.0, -14.0, u); p.armRRot = lerp(0.10, -0.55, u)
+        p.armRX = lerp(31.0, 34.0, u); p.armRY = lerp(2.2, -14.0, u); p.armRRot = lerp(-0.14, -0.55, u)
         p.torsoLean = lerp(-0.04, -0.10, u)
         p.jawDrop = 0.06 + u * 0.14
         p.scytheRX = lerp(50.0, 58.0, u); p.scytheRY = lerp(idleRY, -32.0, u)
@@ -1152,7 +1184,7 @@ local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, 
         p.slashRAlpha = sin(t * PI); p.slashRKind = "CRIMSON"; p.slashRWidth = 1.45
       else
         local u = smoothstep(t)
-        p.armRX = lerp(10.0, 30.5, u); p.armRY = lerp(4.0, 7.0, u); p.armRRot = lerp(0.55, 0.10, u)
+        p.armRX = lerp(10.0, 31.0, u); p.armRY = lerp(4.0, 2.2, u); p.armRRot = lerp(0.55, -0.14, u)
         p.torsoLean = lerp(0.10, -0.04, u)
         p.scytheRX = lerp(18.0, 50.0, u); p.scytheRY = lerp(8.0, idleRY, u)
         p.scytheRRot = lerp(1.45, idleRRot, u); p.scytheRScale = lerp(0.90, DUAL_SCALE, u)
@@ -1160,10 +1192,10 @@ local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, 
     else
       if phase == "WINDUP" then
         local u = smoothstep(t)
-        p.armRX = lerp(10.0, 30.5, u); p.armRY = lerp(4.0, 7.0, u); p.armRRot = lerp(0.55, 0.10, u)
+        p.armRX = lerp(10.0, 31.0, u); p.armRY = lerp(4.0, 2.2, u); p.armRRot = lerp(0.55, -0.14, u)
         p.scytheRX = lerp(18.0, 50.0, u); p.scytheRY = lerp(8.0, idleRY, u)
         p.scytheRRot = lerp(1.45, idleRRot, u); p.scytheRScale = lerp(0.90, DUAL_SCALE, u)
-        p.armLX = lerp(-30.5, -34.0, u); p.armLY = lerp(7.0, -14.0, u); p.armLRot = lerp(-0.10, 0.55, u)
+        p.armLX = lerp(-31.0, -34.0, u); p.armLY = lerp(2.2, -14.0, u); p.armLRot = lerp(0.14, 0.55, u)
         p.torsoLean = lerp(0.10, -0.10, u)
         p.jawDrop = 0.06 + u * 0.14
         p.scytheLX = lerp(-50.0, -58.0, u); p.scytheLY = lerp(idleLY, -32.0, u)
@@ -1179,7 +1211,7 @@ local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, 
         p.slashLAlpha = sin(t * PI); p.slashLKind = "CRIMSON"; p.slashLWidth = 1.45
       else
         local u = smoothstep(t)
-        p.armLX = lerp(-10.0, -30.5, u); p.armLY = lerp(4.0, 7.0, u); p.armLRot = lerp(-0.55, -0.10, u)
+        p.armLX = lerp(-10.0, -31.0, u); p.armLY = lerp(4.0, 2.2, u); p.armLRot = lerp(-0.55, 0.14, u)
         p.torsoLean = lerp(0.10, -0.04, u)
         p.scytheLX = lerp(-18.0, -50.0, u); p.scytheLY = lerp(8.0, idleLY, u)
         p.scytheLRot = lerp(-1.45, idleLRot, u); p.scytheLScale = lerp(0.90, DUAL_SCALE, u)
@@ -1189,8 +1221,8 @@ local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, 
   elseif skill == "THRONE_SCISSOR_GUILLOTINE" then
     if phase == "WINDUP" then
       local u = smoothstep(t)
-      p.armRX = lerp(30.5, 42.0, u); p.armRY = lerp(7.0, -4.0, u); p.armRRot = lerp(0.10, -0.35, u)
-      p.armLX = lerp(-30.5, -42.0, u); p.armLY = lerp(7.0, -4.0, u); p.armLRot = lerp(-0.10, 0.35, u)
+      p.armRX = lerp(31.0, 42.0, u); p.armRY = lerp(2.2, -4.0, u); p.armRRot = lerp(-0.14, -0.35, u)
+      p.armLX = lerp(-31.0, -42.0, u); p.armLY = lerp(2.2, -4.0, u); p.armLRot = lerp(0.14, 0.35, u)
       p.torsoLean = lerp(-0.04, -0.12, u)
       p.headTilt = lerp(lb * 0.14, 0.0, u)
       p.jawDrop = 0.08 + u * 0.16
@@ -1214,8 +1246,8 @@ local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, 
       p.slashLAlpha = sa; p.slashLKind = "CRIMSON"; p.slashLWidth = 1.45
     else
       local u = smoothstep(t)
-      p.armRX = lerp(-6.0, 30.5, u); p.armRY = lerp(2.0, 7.0, u); p.armRRot = lerp(0.75, 0.10, u)
-      p.armLX = lerp(6.0, -30.5, u); p.armLY = lerp(4.0, 7.0, u); p.armLRot = lerp(-0.75, -0.10, u)
+      p.armRX = lerp(-6.0, 31.0, u); p.armRY = lerp(2.0, 2.2, u); p.armRRot = lerp(0.75, -0.14, u)
+      p.armLX = lerp(6.0, -31.0, u); p.armLY = lerp(4.0, 2.2, u); p.armLRot = lerp(-0.75, 0.14, u)
       p.torsoLean = lerp(0.14, -0.04, u)
       p.scytheRX = lerp(-10.0, 50.0, u); p.scytheRY = lerp(14.0, idleRY, u)
       p.scytheRRot = lerp(1.38, idleRRot, u); p.scytheRScale = lerp(0.92, DUAL_SCALE, u)
@@ -1246,8 +1278,8 @@ local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, 
       p.slamImpactU = seg(t, 0.12, 0.95); p.slamX = 0.0; p.slamY = GROUND_LOCAL_Y; p.slamKind = "GOLD"
     else
       local u = smoothstep(t)
-      p.armRX = lerp(28.0, 30.5, u); p.armRY = lerp(-23.0, 7.0, u); p.armRRot = lerp(-0.35, 0.10, u)
-      p.armLX = lerp(-28.0, -30.5, u); p.armLY = lerp(-23.0, 7.0, u); p.armLRot = lerp(0.35, -0.10, u)
+      p.armRX = lerp(28.0, 31.0, u); p.armRY = lerp(-23.0, 2.2, u); p.armRRot = lerp(-0.35, -0.14, u)
+      p.armLX = lerp(-28.0, -31.0, u); p.armLY = lerp(-23.0, 2.2, u); p.armLRot = lerp(0.35, 0.14, u)
       p.torsoLean = lerp(-0.10, -0.04, u)
       p.headTilt = lerp(-0.12, lb * 0.14, u)
       p.scytheRX = lerp(54.0, 50.0, u); p.scytheRY = lerp(-26.0, idleRY, u); p.scytheRRot = lerp(0.08, idleRRot, u)
@@ -1256,8 +1288,8 @@ local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, 
 
   elseif skill == "THRONE_WELL_RING" then
     local hold = sin(t * PI)
-    p.armRX = lerp(30.5, 34.0, hold); p.armRY = lerp(7.0, 16.0, hold); p.armRRot = lerp(0.10, 0.42, hold)
-    p.armLX = lerp(-30.5, -34.0, hold); p.armLY = lerp(7.0, 16.0, hold); p.armLRot = lerp(-0.10, -0.42, hold)
+    p.armRX = lerp(31.0, 34.0, hold); p.armRY = lerp(2.2, 16.0, hold); p.armRRot = lerp(-0.14, 0.42, hold)
+    p.armLX = lerp(-31.0, -34.0, hold); p.armLY = lerp(2.2, 16.0, hold); p.armLRot = lerp(0.14, -0.42, hold)
     p.torsoLean = lerp(-0.04, 0.10, hold)
     p.jawDrop = 0.08 + hold * 0.22
     p.cloakLift = hold * 4.5
@@ -1268,8 +1300,8 @@ local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, 
   elseif skill == "THRONE_ORBIT_SCYTHES" then
     if phase == "RECOVER" then
       local u = smoothstep(t)
-      p.armRX = lerp(37.0, 30.5, u); p.armRY = lerp(-6.0, 7.0, u); p.armRRot = lerp(-0.25, 0.10, u)
-      p.armLX = lerp(-37.0, -30.5, u); p.armLY = lerp(-6.0, 7.0, u); p.armLRot = lerp(0.25, -0.10, u)
+      p.armRX = lerp(37.0, 31.0, u); p.armRY = lerp(-6.0, 2.2, u); p.armRRot = lerp(-0.25, -0.14, u)
+      p.armLX = lerp(-37.0, -31.0, u); p.armLY = lerp(-6.0, 2.2, u); p.armLRot = lerp(0.25, 0.14, u)
       p.scytheRVisible = true; p.scytheLVisible = true
       p.scytheRX = lerp(72.0, 50.0, u); p.scytheRY = lerp(-10.0, idleRY, u); p.scytheRRot = lerp(0.45, idleRRot, u)
       p.scytheLX = lerp(-72.0, -50.0, u); p.scytheLY = lerp(-10.0, idleLY, u); p.scytheLRot = lerp(-0.45, idleLRot, u)
