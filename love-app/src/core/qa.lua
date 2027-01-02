@@ -591,28 +591,32 @@ local BOSS1_INTRO_SCENES = {
 }
 
 local BOSS3_INTRO_SCENES = {
-  v1_boss3_intro      = { progress = 0.82, titleTimer = 155, titleMaxTimer = 175 },
-  v1_boss3_intro_act1 = { progress = 0.12, titleTimer = 0,   titleMaxTimer = 175 },
-  v1_boss3_intro_act2 = { progress = 0.35, titleTimer = 0,   titleMaxTimer = 175 },
-  v1_boss3_intro_act3 = { progress = 0.60, titleTimer = 0,   titleMaxTimer = 175 },
-  v1_boss3_intro_act4 = { progress = 0.82, titleTimer = 155, titleMaxTimer = 175 },
-  v1_boss3_intro_act5 = { progress = 0.96, titleTimer = 0,   titleMaxTimer = 175 },
+  v1_boss3_intro      = { progress = 0.78, titleTimer = 150, titleMaxTimer = 185 },
+  v1_boss3_intro_act1 = { progress = 0.14, titleTimer = 0,   titleMaxTimer = 185 },
+  v1_boss3_intro_act2 = { progress = 0.34, titleTimer = 0,   titleMaxTimer = 185 },
+  v1_boss3_intro_act3 = { progress = 0.56, titleTimer = 0,   titleMaxTimer = 185 },
+  v1_boss3_intro_act4 = { progress = 0.78, titleTimer = 150, titleMaxTimer = 185 },
+  v1_boss3_intro_act5 = { progress = 0.95, titleTimer = 0,   titleMaxTimer = 185 },
 }
 
 local function applyBoss3IntroQaState(b, cfg, p)
-  b.x = p.x + 200; b.y = p.y - 10; b.facing = -1
+  b.x = p.x + 230; b.y = p.y - 16; b.facing = -1
   b.actionState = "SPAWN_INTRO"
-  b.introDuration = 360
-  b.introTimer = 360 * (1 - cfg.progress)
+  b.introDuration = 420
+  b.introTimer = 420 * (1 - cfg.progress)
   b.introAnimFrame = 45
   b.isTargetable = false
   b.walkPhase = 0; b.moveSpeedNorm = 0; b.jawDrop = 0; b.jawTarget = 0
   b.tilt = 0; b.scytheAngle = 0
   b.titleTimer = cfg.titleTimer; b.titleMaxTimer = cfg.titleMaxTimer
   b.hasTriggeredTitle = (cfg.titleTimer > 0)
-  b.introBeatThroneBell = true; b.introBeatRiseStep = true
-  b.introBeatCollapse = true; b.introBeatCollapse2 = true
+  b.introBeatBell1 = true; b.introBeatPierce = true
+  b.introBeatTear = true; b.introBeatStep = true
   b.introBeatTitle = true; b.introBeatLanterns = true; b.introBeatFinal = true
+  if b.introThroneDebris then
+    b.introThroneDebris.active = false
+    b.introThroneDebris.fade = 0
+  end
 end
 
 local BOSS3_ATTACK_SCENES = {
@@ -2602,9 +2606,10 @@ function qa.setupParityScene(scene, deps)
     local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 3
     applyBoss3IntroQaState(boss, cfg, p)
-    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+    local fZoom, fX, fY = introMod.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, p)
     cam.cinematic.isCinematic = true
     cam.cinematic.returningToPlayer = false
+    cam.cinematic.lastCinematicBossId = 3
     cam.cinematic.letterboxProgress = 1.0
     cam.cinematic.bossZoom = fZoom; cam.cinematic.panX = fX; cam.cinematic.panY = fY
     cam.setZoom(fZoom); cam.followTarget(fX, fY)

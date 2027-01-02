@@ -208,13 +208,13 @@ end
 
 function cam.getBossIntroHudAlpha(world)
   local boss = world and world.currentBoss
-  local isB1Intro = (boss ~= nil and not boss.dead and boss.bossId == 1 and boss.actionState == "SPAWN_INTRO")
-  local isB1Return = (cam.cinematic.returningToPlayer == true and cam.cinematic.lastCinematicBossId == 1)
-  if not isB1Intro and not isB1Return then
+  local isCineIntro = (boss ~= nil and not boss.dead and (boss.bossId == 1 or boss.bossId == 3) and boss.actionState == "SPAWN_INTRO")
+  local isCineReturn = (cam.cinematic.returningToPlayer == true and (cam.cinematic.lastCinematicBossId == 1 or cam.cinematic.lastCinematicBossId == 3))
+  if not isCineIntro and not isCineReturn then
     return 1.0
   end
   local lb = math_min(1.0, math_max(0.0, cam.cinematic.letterboxProgress or 0))
-  if isB1Intro and lb >= 0.65 then
+  if isCineIntro and lb >= 0.65 then
     return 0.0
   end
   local t = math_min(1.0, math_max(0.0, lb / 0.65))
@@ -422,7 +422,7 @@ function cam.updateBossChoreography(dt60, world, player, qaScene)
       focusX = fX
       focusY = fY
     elseif boss.bossId == 3 and st == "SPAWN_INTRO" then
-      local fZoom, fX, fY = supremeReaperIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH)
+      local fZoom, fX, fY = supremeReaperIntro.getIntroFraming(boss, cam.baseZoom, cam.viewW, cam.viewH, player)
       targetZoom = fZoom
       focusX = fX
       focusY = fY

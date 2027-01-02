@@ -7,6 +7,7 @@ local deathAnimation = require("src.render.deathAnimation")
 local arenaObstacles = require("src.world.arenaObstacles")
 local apophisIntro = require("src.render.bosses.apophisIntro")
 local vampireLordIntro = require("src.render.bosses.vampireLordIntro")
+local supremeReaperIntro = require("src.render.bosses.supremeReaperIntro")
 local ignisUlt = require("src.render.ignisUlt")
 
 local M = {}
@@ -380,90 +381,108 @@ function M.getBoss1IntroLightParams(boss)
   return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 end
 
--- Zero-GC dynamic light envelope synchronized to Boss 3's 5-act 360f SPAWN_INTRO ("A Montagem Macabra")
+-- Zero-GC dynamic light envelope synchronized to Boss 3's 5-act 420f SPAWN_INTRO ("O Rasgo do Véu")
 function M.getBoss3IntroLightParams(boss)
   local bl = BOSS_LIGHTS[3]
   local bx = (boss and boss.x) or 0
   local by = (boss and boss.y) or 0
   local facing = ((boss and boss.facing or 1) < 0) and -1 or 1
-  local embedX = bx + facing * 72
+  local portalX = bx + facing * (-12.0 * 1.80)
   local p1AuxX = bx - facing * 125
   local p1AuxY = by - 145
-  local introMax = max(1, (boss and boss.introDuration) or 360)
+  local introMax = max(1, (boss and boss.introDuration) or 420)
   local p = clamp01(1 - (((boss and boss.introTimer) or 0) / introMax))
 
-  local ly, rad, r, g, b, intensity
+  local lx, ly, rad, r, g, b, intensity
   local auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 
-  if p < 0.18 then
-    -- Act 1: Falling & embedded anchor scythe on abbey stone
-    local u = seg(p, 0.00, 0.18)
-    local fallU = smoothstep(seg(p, 0.00, 0.13))
-    local slam = (p >= 0.12 and p <= 0.18) and sin(seg(p, 0.12, 0.18) * PI) or 0
-    ly = by + lerp(110, 96, smoothstep(u))
-    rad = lerp(155, 225, u) + 46 * slam
-    r = lerp(0.18, 0.34, u) + 0.12 * slam
-    g = lerp(0.56, 0.72, u) + 0.10 * slam
-    b = lerp(0.64, 0.76, u) + 0.08 * slam
-    intensity = min(0.72, lerp(0.18, 0.34, u) + 0.22 * slam)
-    auxX = embedX
-    auxY = by + lerp(-120, 115, fallU)
-    auxRad = lerp(100, 165, fallU) + 38 * slam
-    auxR, auxG, auxB = 0.20, 0.84, 0.90
-    auxInt = lerp(0.10, 0.24, fallU) + 0.18 * slam
-  elseif p < 0.42 then
-    -- Act 2: Bone-by-bone reassembly rising toward torso
-    local ez = smoothstep(seg(p, 0.18, 0.42))
-    ly = by + lerp(96, 36, ez)
-    rad = lerp(225, 270, ez)
-    r = lerp(0.34, 0.74, ez)
-    g = lerp(0.72, 0.76, ez)
-    b = lerp(0.76, 0.72, ez)
-    intensity = lerp(0.34, 0.40, ez)
-    auxX = embedX
-    auxY = by + lerp(115, 64, ez)
-    auxRad = lerp(165, 150, ez)
-    auxR, auxG, auxB = 0.20, 0.84, 0.90
-    auxInt = lerp(0.24, 0.22, ez)
-  elseif p < 0.66 then
-    -- Act 3: Full-body lever pull up along embedded shaft
-    local ez = smoothstep(seg(p, 0.42, 0.66))
-    ly = by + lerp(36, -6, ez)
-    rad = lerp(270, 305, ez)
-    r = lerp(0.74, bl[1], ez)
-    g = lerp(0.76, bl[2], ez)
-    b = lerp(0.72, bl[3], ez)
-    intensity = lerp(0.40, 0.45, ez)
-    auxX = embedX
-    auxY = by + lerp(64, -20, ez)
-    auxRad = lerp(150, 145, ez)
-    auxR, auxG, auxB = 0.20, 0.86, 0.92
-    auxInt = lerp(0.22, 0.24, ez)
-  elseif p < 0.86 then
-    -- Act 4: Two-handed pullout, overhead flourish arc & lantern ignition
-    local ez = smoothstep(seg(p, 0.66, 0.86))
-    local pullFlare = (p >= 0.72 and p <= 0.86) and sin(seg(p, 0.72, 0.86) * PI) or 0
-    local arcU = smoothstep(seg(p, 0.73, 0.86))
-    local omt = 1 - arcU
-    ly = by + lerp(-6, -18, ez)
-    rad = lerp(305, 345, ez) + 42 * pullFlare
+  if p < 0.20 then
+    -- Ato 1: Luz fria estreita na fenda vertical no ar (zero luz aux solta)
+    local ez = smoothstep(seg(p, 0.00, 0.20))
+    lx = portalX
+    ly = by - 14
+    rad = lerp(70, 165, ez)
+    r, g, b = 0.16, 0.62, 0.70
+    intensity = lerp(0.04, 0.28, ez)
+    auxX, auxY, auxRad, auxR, auxG, auxB, auxInt = 0, 0, 0, 0, 0, 0, 0
+  elseif p < 0.44 then
+    -- Ato 2: Perfuração carmesim no topo (0.20..0.27) + talho vertical descendente (0.27..0.44)
+    lx = portalX
+    ly = by - 14
+    if p < 0.27 then
+      local u = smoothstep(seg(p, 0.20, 0.27))
+      rad = lerp(165, 225, u)
+      r = lerp(0.16, 0.48, u)
+      g = lerp(0.62, 0.34, u)
+      b = lerp(0.70, 0.42, u)
+      intensity = lerp(0.28, 0.36, u)
+      auxX = portalX + facing * 32
+      auxY = by - 82
+      auxRad = lerp(95, 165, u)
+      auxR, auxG, auxB = 0.94, 0.20, 0.30
+      auxInt = lerp(0.08, 0.48, u)
+    else
+      local u = seg(p, 0.27, 0.44)
+      local ez = smoothstep(u)
+      local flare = sin(seg(u, 0.0, 0.68) * PI)
+      rad = lerp(225, 275, ez) + 28 * flare
+      r = lerp(0.48, 0.62, ez)
+      g = lerp(0.34, 0.48, ez)
+      b = lerp(0.42, 0.56, ez)
+      intensity = min(0.62, lerp(0.34, 0.44, ez) + 0.14 * flare)
+      auxX = portalX + facing * lerp(32, 18, ez)
+      auxY = lerp(by - 82, by + 95, ez)
+      auxRad = lerp(165, 130, ez) + 24 * flare
+      auxR = lerp(0.94, 0.20, smoothstep(seg(u, 0.55, 1.0)))
+      auxG = lerp(0.20, 0.80, smoothstep(seg(u, 0.55, 1.0)))
+      auxB = lerp(0.30, 0.88, smoothstep(seg(u, 0.55, 1.0)))
+      auxInt = lerp(0.48, 0.22, ez) + 0.12 * flare
+    end
+  elseif p < 0.68 then
+    -- Ato 3: Travessia do portal (luz principal acompanha portalX -> bx, aux discreta no rasgo)
+    local ez = smoothstep(seg(p, 0.44, 0.68))
+    lx = lerp(portalX, bx, ez)
+    ly = lerp(by - 14, by - 18, ez)
+    rad = lerp(275, 310, ez)
+    r = lerp(0.62, bl[1], ez)
+    g = lerp(0.48, bl[2], ez)
+    b = lerp(0.56, bl[3], ez)
+    intensity = lerp(0.44, 0.50, ez)
+    auxX = portalX
+    auxY = by - 20
+    auxRad = lerp(130, 108, ez)
+    auxR, auxG, auxB = 0.20, 0.80, 0.88
+    auxInt = lerp(0.24, 0.16, ez)
+  elseif p < 0.88 then
+    -- Ato 4: Floreio 180° da foice + ignição em cascata das 3 lanternas
+    local u = seg(p, 0.68, 0.88)
+    local ez = smoothstep(u)
+    local flare = sin(seg(u, 0.10, 0.90) * PI)
+    local omt = 1.0 - ez
+    lx = bx
+    ly = lerp(by - 18, by - 14, ez)
+    rad = lerp(310, 350, ez) + 36 * flare
     r = bl[1]
-    g = min(0.92, bl[2] + 0.08 * pullFlare)
-    b = min(0.94, bl[3] + 0.16 * pullFlare)
-    intensity = min(0.68, lerp(0.45, 0.52, ez) + 0.16 * pullFlare)
-    auxX = omt * omt * embedX + 2 * omt * arcU * bx + arcU * arcU * p1AuxX
-    auxY = omt * omt * (by - 20) + 2 * omt * arcU * (by - 210) + arcU * arcU * p1AuxY
-    auxRad = lerp(145, 130, ez) + 34 * pullFlare
-    auxR, auxG, auxB = 0.20, 0.86, 0.92
-    auxInt = min(0.48, lerp(0.24, 0.28, ez) + 0.18 * pullFlare)
+    g = min(0.92, bl[2] + 0.08 * flare)
+    b = min(0.94, bl[3] + 0.14 * flare)
+    intensity = min(0.66, lerp(0.50, 0.54, ez) + 0.12 * flare)
+    auxX = omt * omt * portalX + 2 * omt * ez * (bx + facing * 30) + ez * ez * p1AuxX
+    auxY = omt * omt * (by - 20) + 2 * omt * ez * (by - 190) + ez * ez * p1AuxY
+    auxRad = lerp(115, 130, ez) + 26 * flare
+    local toCyan = smoothstep(seg(u, 0.20, 0.85))
+    auxR = lerp(0.90, 0.20, toCyan)
+    auxG = lerp(0.22, 0.86, toCyan)
+    auxB = lerp(0.32, 0.92, toCyan)
+    auxInt = min(0.44, lerp(0.18, 0.28, ez) + 0.16 * flare)
   else
-    -- Act 5: Silent verdict -> exact convergence to P1 combat profile
-    local ez = smoothstep(seg(p, 0.86, 1.00))
-    local wavePulse = (p <= 0.94) and sin(seg(p, 0.86, 0.94) * PI) or 0
-    ly = by + lerp(-18, -6, ez)
-    rad = lerp(345, bl[4], ez) + 28 * wavePulse
+    -- Ato 5: Convergência exata ao perfil de combate P1
+    local ez = smoothstep(seg(p, 0.88, 1.00))
+    local wavePulse = (p <= 0.95) and sin(seg(p, 0.88, 0.95) * PI) or 0
+    lx = bx
+    ly = lerp(by - 14, by - 6, ez)
+    rad = lerp(350, bl[4], ez) + 24 * wavePulse
     r, g, b = bl[1], bl[2], bl[3]
-    intensity = min(0.64, lerp(0.52, bl[5], ez) + 0.08 * wavePulse)
+    intensity = min(0.64, lerp(0.54, bl[5], ez) + 0.08 * wavePulse)
     auxX = p1AuxX
     auxY = p1AuxY
     auxRad = lerp(130, 115, ez)
@@ -471,7 +490,7 @@ function M.getBoss3IntroLightParams(boss)
     auxInt = lerp(0.28, 0.22, ez)
   end
 
-  return bx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
+  return lx, ly, rad, r, g, b, intensity, auxX, auxY, auxRad, auxR, auxG, auxB, auxInt
 end
 
 -- Zero-GC dynamic light envelope synchronized to Boss 3's 360f 4-act DEATH_COLLAPSE
@@ -1073,9 +1092,14 @@ local function collectLights(world, player, cam, fc)
   local heroFocusMul = 1.0
   local heroRadMul = 1.0
   local activeBossForFocus = world.currentBoss
-  if activeBossForFocus and not activeBossForFocus.dead and activeBossForFocus.bossId == 1 and activeBossForFocus.actionState == "SPAWN_INTRO" then
-    heroFocusMul = vampireLordIntro.getHeroFocusAttenuation(activeBossForFocus)
-    heroRadMul = 0.72 + 0.28 * heroFocusMul
+  if activeBossForFocus and not activeBossForFocus.dead and activeBossForFocus.actionState == "SPAWN_INTRO" then
+    if activeBossForFocus.bossId == 1 then
+      heroFocusMul = vampireLordIntro.getHeroFocusAttenuation(activeBossForFocus)
+      heroRadMul = 0.72 + 0.28 * heroFocusMul
+    elseif activeBossForFocus.bossId == 3 then
+      heroFocusMul = supremeReaperIntro.getHeroFocusAttenuation(activeBossForFocus)
+      heroRadMul = 0.72 + 0.28 * heroFocusMul
+    end
   end
 
   if player and not isDying and not isGameOver and heroVis > 0.02 then
@@ -1317,20 +1341,41 @@ local function collectLights(world, player, cam, fc)
       else
         lR, lG, lB, lRad, lInt = 0.20, 0.82, 0.88, 76, 0.24
       end
+      local isIntro3 = (boss.actionState == "SPAWN_INTRO")
+      local introP3 = isIntro3 and supremeReaperIntro.getIntroProgress(boss) or 1.0
       local lanterns = boss.lanterns
-      if lanterns and #lanterns > 0 then
+      if lanterns and #lanterns > 0 and (not isIntro3 or introP3 >= 0.70) then
         local lCount = 0
         for li = 1, #lanterns do
           if lCount >= 4 or count >= budget then break end
           local l = lanterns[li]
           if l and l.active and not l.dead and (l.hp or 1) > 0 then
-            local ang = l.angle or l.orbitAngle or 0
-            local dist = l.dist or 168
-            local lx = l.x or (boss.x + cos(ang) * dist)
-            local ly = l.y or (boss.y + 34 + sin(ang) * dist * 0.42)
-            local pulseL = 0.94 + 0.06 * sin(fc * 0.11 + (l.flickerPhase or li))
-            pushLight(lx, ly, lRad * pulseL, lR, lG, lB, lInt)
-            lCount = lCount + 1
+            local realAng = l.angle or l.orbitAngle or 0
+            local realDist = l.dist or 168
+            local lx, ly, liRad, liInt
+            if isIntro3 then
+              local startP = 0.70 + (li - 1) * 0.03
+              local uL = seg(introP3, startP, startP + 0.11)
+              if uL > 0.01 then
+                local ez = smoothstep(uL)
+                local dist = lerp(42.0, realDist, ez)
+                local ang = realAng - (1.0 - ez) * 1.10
+                lx = boss.x + cos(ang) * dist
+                ly = boss.y + 34 + sin(ang) * dist * 0.42
+                liRad = lRad * lerp(0.55, 1.0, ez)
+                liInt = lInt * ez
+              end
+            else
+              lx = l.x or (boss.x + cos(realAng) * realDist)
+              ly = l.y or (boss.y + 34 + sin(realAng) * realDist * 0.42)
+              liRad = lRad
+              liInt = lInt
+            end
+            if liInt and liInt > 0.005 then
+              local pulseL = 0.94 + 0.06 * sin(fc * 0.11 + (l.flickerPhase or li))
+              pushLight(lx, ly, liRad * pulseL, lR, lG, lB, liInt)
+              lCount = lCount + 1
+            end
           end
         end
       end

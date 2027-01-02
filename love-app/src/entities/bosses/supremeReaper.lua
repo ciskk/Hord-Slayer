@@ -41,7 +41,7 @@ M.CONFIG = {
   damage = 246,
   xp = 2400,
   color = "#00cec9",
-  introDuration = 360,
+  introDuration = mats.INTRO_DURATION,
   deathDuration = mats.DEATH_DURATION,
 }
 
@@ -675,10 +675,10 @@ function M.init(e, world)
   e.tiltTarget = 0
   e.collapseProgress = 0
   e.introAct = 1
-  e.introBeatThroneBell = false
-  e.introBeatRiseStep = false
-  e.introBeatCollapse = false
-  e.introBeatCollapse2 = false
+  e.introBeatBell1 = false
+  e.introBeatPierce = false
+  e.introBeatTear = false
+  e.introBeatStep = false
   e.introBeatTitle = false
   e.introBeatLanterns = false
   e.introBeatFinal = false
@@ -712,10 +712,10 @@ end
 
 function M.skipIntro(world, player, e, audioMod, _cam)
   if not e or e.dead or e.actionState ~= "SPAWN_INTRO" then return false end
-  e.introBeatThroneBell = true
-  e.introBeatRiseStep = true
-  e.introBeatCollapse = true
-  e.introBeatCollapse2 = true
+  e.introBeatBell1 = true
+  e.introBeatPierce = true
+  e.introBeatTear = true
+  e.introBeatStep = true
   e.introBeatTitle = true
   e.introBeatLanterns = true
   e.introBeatFinal = true
@@ -2343,7 +2343,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   if st == "SPAWN_INTRO" then
     e.isTargetable = false
-    local dur = max(1, e.introDuration or M.CONFIG.introDuration or 360)
+    local dur = max(1, e.introDuration or M.CONFIG.introDuration or mats.INTRO_DURATION)
     e.introTimer = max(0, (e.introTimer or dur) - dt60)
     local p = clamp01(1 - (e.introTimer / dur))
 
@@ -2352,75 +2352,81 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.jawDrop = 0; e.jawTarget = 0
     e.scytheAngle = 0; e.scytheTargetAngle = 0
 
-    if p < 0.22 then e.introAct = 1
-    elseif p < 0.46 then e.introAct = 2
-    elseif p < 0.74 then e.introAct = 3
-    elseif p < 0.90 then e.introAct = 4
+    if p < 0.20 then e.introAct = 1
+    elseif p < 0.44 then e.introAct = 2
+    elseif p < 0.68 then e.introAct = 3
+    elseif p < 0.88 then e.introAct = 4
     else e.introAct = 5 end
 
     local facing = ((e.facing or 1) < 0) and -1 or 1
-    local slamX = e.x + facing * (45.0 * mats.BODY_SCALE)
-    local slamY = e.y + mats.FOOT_LOCAL_Y * mats.BODY_SCALE
+    local portalWorldX = e.x + facing * (-12.0 * mats.BODY_SCALE)
+    local footWorldY = e.y + mats.FOOT_LOCAL_Y * mats.BODY_SCALE
 
-    if p >= 0.04 and not e.introBeatThroneBell then
-      e.introBeatThroneBell = true
+    if p >= 0.03 and not e.introBeatBell1 then
+      e.introBeatBell1 = true
       if audioMod and audioMod.play then audioMod.play("bell_toll") end
+      if audioMod and audioMod.triggerVacuum then audioMod.triggerVacuum(0.24) end
+      if cam and cam.triggerShake then cam.triggerShake(3.5) end
     end
-    if p >= 0.26 and not e.introBeatRiseStep then
-      e.introBeatRiseStep = true
+    if p >= 0.21 and not e.introBeatPierce then
+      e.introBeatPierce = true
+      if audioMod and audioMod.play then audioMod.play("vamp_scythe_draw") end
+      if cam and cam.triggerShake then cam.triggerShake(6) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, portalWorldX, e.y - 82, "#eb3b50", 10)
+      end
+      emitDeathLightFlash(portalWorldX, e.y - 82, 260, 0.92, 0.18, 0.28, 0.72, 18)
+    end
+    if p >= 0.28 and not e.introBeatTear then
+      e.introBeatTear = true
+      if audioMod and audioMod.play then
+        audioMod.play("parry_slice")
+        audioMod.play("shatter")
+      end
+      if cam and cam.triggerShake then cam.triggerShake(14) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, portalWorldX, e.y, "#eb3b50", 12)
+        combat.addHitParticles(world, portalWorldX, e.y, "#3ad6db", 10)
+      end
+      emitDeathLightFlash(portalWorldX, e.y, 380, 0.88, 0.20, 0.34, 0.82, 26)
+    end
+    if p >= 0.56 and not e.introBeatStep then
+      e.introBeatStep = true
       if audioMod and audioMod.play then
         audioMod.play("reaper_step")
         audioMod.play("altar_stone_thud")
       end
-      if cam and cam.triggerShake then cam.triggerShake(5) end
-    end
-    if p >= 0.46 and not e.introBeatCollapse then
-      e.introBeatCollapse = true
-      if audioMod and audioMod.play then
-        audioMod.play("tombstone_slam")
-        audioMod.play("monolith_porcelain_crack")
-      end
-      if cam and cam.triggerShake then cam.triggerShake(15) end
+      if cam and cam.triggerShake then cam.triggerShake(8) end
       if combat and combat.addHitParticles then
-        combat.addHitParticles(world, slamX, slamY, "#dfc17a", 14)
-        combat.addHitParticles(world, slamX, slamY, "#00cec9", 8)
-      end
-      emitDeathLightFlash(slamX, slamY, 350, 0.85, 0.72, 0.36, 0.74, 24)
-    end
-    if p >= 0.56 and not e.introBeatCollapse2 then
-      e.introBeatCollapse2 = true
-      if audioMod and audioMod.play then audioMod.play("monolith_porcelain_crack") end
-      if cam and cam.triggerShake then cam.triggerShake(7) end
-      if combat and combat.addHitParticles then
-        combat.addHitParticles(world, e.x, slamY, "#dfc17a", 10)
+        combat.addHitParticles(world, e.x, footWorldY, "#9e9a98", 10)
       end
     end
-    if p >= 0.62 and not e.introBeatTitle then
+    if p >= 0.68 and not e.introBeatTitle then
       e.introBeatTitle = true
-      e.titleTimer = 175
-      e.titleMaxTimer = 175
+      e.titleTimer = 185
+      e.titleMaxTimer = 185
       e.hasTriggeredTitle = true
       if audioMod and audioMod.play then audioMod.play("bell_toll") end
     end
-    if p >= 0.74 and not e.introBeatLanterns then
+    if p >= 0.71 and not e.introBeatLanterns then
       e.introBeatLanterns = true
       if audioMod and audioMod.play then
         audioMod.play("vamp_scythe_draw")
         audioMod.play("shatter")
       end
-      if cam and cam.triggerShake then cam.triggerShake(12) end
+      if cam and cam.triggerShake then cam.triggerShake(11) end
       if combat and combat.addHitParticles then
-        combat.addHitParticles(world, e.x, e.y - 36, "#00cec9", 12)
+        combat.addHitParticles(world, e.x, e.y - 32, "#3ad6db", 12)
       end
-      emitDeathLightFlash(e.x, e.y - 36, 380, 0.22, 0.88, 0.94, 0.72, 24)
+      emitDeathLightFlash(e.x, e.y - 32, 360, 0.22, 0.86, 0.92, 0.74, 24)
     end
-    if p >= 0.90 and not e.introBeatFinal then
+    if p >= 0.89 and not e.introBeatFinal then
       e.introBeatFinal = true
       if audioMod and audioMod.play then
         audioMod.play("bell_toll")
         audioMod.play("boss")
       end
-      if cam and cam.triggerShake then cam.triggerShake(14) end
+      if cam and cam.triggerShake then cam.triggerShake(13) end
       if bossHazards and bossHazards.addShockwave then
         bossHazards.addShockwave(world, { x = e.x, y = e.y + 128, radius = 20, maxRadius = 360, speed = 9.0, damage = 0, isReaperWave = true, color = "#00cec9", colorRgb = "0, 206, 201" })
       end
@@ -2428,12 +2434,8 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
     if e.introTimer <= 0 then
       if e.introThroneDebris then
-        e.introThroneDebris.active = true
-        e.introThroneDebris.x = e.x or 0
-        e.introThroneDebris.y = e.y or 0
-        e.introThroneDebris.facing = facing
-        e.introThroneDebris.fade = 0.45
-        e.introThroneDebris.dur = 150
+        e.introThroneDebris.active = false
+        e.introThroneDebris.fade = 0
       end
       for i = 1, #(e.lanterns or {}) do e.lanterns[i].isTargetable = true end
       e.isTargetable = true
@@ -2868,44 +2870,34 @@ function M.runIntroUnitTest(worldMod, playerMod, spawner, cam, environment, comb
   local sfxLog = {}
   local mockAudio = { play = function(name) sfxLog[name] = (sfxLog[name] or 0) + 1 end }
 
-  for _ = 1, 370 do
+  for _ = 1, 440 do
     if boss.actionState ~= "SPAWN_INTRO" then break end
     M.update(w, p, boss, 1.0, combat, nil, mockAudio, cam)
   end
-  assert(boss.actionState == "CHASE", "Boss 3 must transition to CHASE after 360f intro")
+  assert(boss.introDuration == 420, "Boss 3 introDuration must be 420")
+  assert(boss.actionState == "CHASE", "Boss 3 must transition to CHASE after 420f intro")
   assert(boss.isTargetable == true, "Boss 3 must be targetable after intro")
   assert(boss.hasTriggeredTitle == true, "Boss 3 intro must trigger title banner")
-  assert(boss.introBeatThroneBell == true, "Missing introBeatThroneBell")
-  assert(boss.introBeatRiseStep == true, "Missing introBeatRiseStep")
-  assert(boss.introBeatCollapse == true, "Missing introBeatCollapse")
-  assert(boss.introBeatCollapse2 == true, "Missing introBeatCollapse2")
+  assert(boss.introBeatBell1 == true, "Missing introBeatBell1")
+  assert(boss.introBeatPierce == true, "Missing introBeatPierce")
+  assert(boss.introBeatTear == true, "Missing introBeatTear")
+  assert(boss.introBeatStep == true, "Missing introBeatStep")
   assert(boss.introBeatTitle == true, "Missing introBeatTitle")
   assert(boss.introBeatLanterns == true, "Missing introBeatLanterns")
   assert(boss.introBeatFinal == true, "Missing introBeatFinal")
   for i = 1, #(boss.lanterns or {}) do
     assert(boss.lanterns[i].isTargetable == true, "Lantern " .. i .. " must be targetable after intro")
   end
-  assert((sfxLog.vamp_scythe_draw or 0) >= 1, "Expected >=1 vamp_scythe_draw SFX in intro")
-  assert((sfxLog.reaper_step or 0) >= 1, "Expected >=1 reaper_step SFX in intro")
-  assert((sfxLog.tombstone_slam or 0) >= 1, "Expected >=1 tombstone_slam SFX in intro")
   assert((sfxLog.bell_toll or 0) >= 3, "Expected >=3 bell_toll SFX in intro")
-  assert((sfxLog.monolith_porcelain_crack or 0) >= 2, "Expected >=2 monolith_porcelain_crack SFX in intro")
+  assert((sfxLog.vamp_scythe_draw or 0) >= 2, "Expected >=2 vamp_scythe_draw SFX in intro")
+  assert((sfxLog.parry_slice or 0) >= 1, "Expected >=1 parry_slice SFX in intro")
+  assert((sfxLog.shatter or 0) >= 2, "Expected >=2 shatter SFX in intro")
+  assert((sfxLog.reaper_step or 0) >= 1, "Expected >=1 reaper_step SFX in intro")
   assert((sfxLog.altar_stone_thud or 0) >= 1, "Expected >=1 altar_stone_thud SFX in intro")
-  assert((sfxLog.shatter or 0) >= 1, "Expected >=1 shatter SFX in intro")
   assert((sfxLog.boss or 0) >= 1, "Expected >=1 boss SFX in intro")
 
-  -- Continuidade dos destroços do Trono pós-intro (fade 0.45 -> 1.0 em ~150f)
-  assert(boss.introThroneDebris and boss.introThroneDebris.active == true, "introThroneDebris must be active right after intro")
-  assert(abs((boss.introThroneDebris.fade or 0) - 0.45) < 1e-4, "introThroneDebris fade must start at 0.45")
-  boss.skillCooldown = 9999
-  for _ = 1, 20 do
-    M.update(w, p, boss, 1.0, combat, nil, mockAudio, cam)
-  end
-  assert(boss.introThroneDebris.active == true and (boss.introThroneDebris.fade or 0) > 0.55, "introThroneDebris must keep fading during early CHASE")
-  for _ = 1, 130 do
-    M.update(w, p, boss, 1.0, combat, nil, mockAudio, cam)
-  end
-  assert(boss.introThroneDebris.active == false and (boss.introThroneDebris.fade or 0) >= 1.0, "introThroneDebris must finish fading cleanly within ~150f")
+  -- Trono preservado exclusivamente para a Fase 3 (zero destroços após a intro)
+  assert(boss.introThroneDebris and boss.introThroneDebris.active == false, "introThroneDebris must remain inactive after Veil intro")
 
   -- Skip intro test
   local w2 = worldMod.new({ arenaTheme = "REAPER", sandboxMode = true })
@@ -2928,7 +2920,7 @@ function M.runIntroUnitTest(worldMod, playerMod, spawner, cam, environment, comb
   assert(M.skipIntro(w2, p2, boss2, mockAudio, cam) == false, "skipIntro must return false once in CHASE")
 
   environment.setThemeImmediate(prevTheme)
-  print("[UNIT BOSS4 INTRO LIFECYCLE] OK 360f sfx=7beats debrisFade=OK skip=OK")
+  print("[UNIT BOSS4 INTRO LIFECYCLE] OK 420f sfx=7beats veil=OK thronePreserved=OK skip=OK")
   return true
 end
 

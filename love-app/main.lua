@@ -8821,6 +8821,7 @@ function love.update(dt)
   local subSteps = (simSpeed > 1.5) and math.ceil(simSpeed) or 1
   local stepDt60 = (dt60 * simSpeed) / subSteps
   local wasB1Intro = (world ~= nil and world.currentBoss ~= nil and world.currentBoss.bossId == 1 and world.currentBoss.actionState == "SPAWN_INTRO")
+  local wasB3Intro = (world ~= nil and world.currentBoss ~= nil and world.currentBoss.bossId == 3 and world.currentBoss.actionState == "SPAWN_INTRO")
   local simSlowMo = false
   for _ = 1, subSteps do
     if stepWorldSimulation(stepDt60, autoPick) == "slowmo" then
@@ -8829,6 +8830,9 @@ function love.update(dt)
   end
   if wasB1Intro and not qa.isActive() and world and world.currentBoss and world.currentBoss.bossId == 1 and world.currentBoss.actionState ~= "SPAWN_INTRO" then
     progression.markBossIntroSeen(1)
+  end
+  if wasB3Intro and not qa.isActive() and world and world.currentBoss and world.currentBoss.bossId == 3 and world.currentBoss.actionState ~= "SPAWN_INTRO" then
+    progression.markBossIntroSeen(3)
   end
   if simSlowMo then
     tFrame = tFrame - dt60 + dt60 * bossPhaseCinematic.SLOW_MO_SCALE
@@ -8854,6 +8858,11 @@ function love.update(dt)
       and b1 ~= nil and not b1.dead and b1.bossId == 1 and b1.actionState == "SPAWN_INTRO"
       and (progression.hasSeenBossIntro(1) or world.bossIntroSkipHintForce == true)
       and (vampireLordIntro.getIntroProgress(b1) >= 0.08 and vampireLordIntro.getIntroProgress(b1) < 0.92)
+    world._canSkipBoss3Intro = (uiScreen == "PLAYING")
+      and not world.isPaused and not world.isGameOver and not world.isLevelUpOpen and not world.chestModal
+      and b1 ~= nil and not b1.dead and b1.bossId == 3 and b1.actionState == "SPAWN_INTRO"
+      and (progression.hasSeenBossIntro(3) or world.bossIntroSkipHintForce == true)
+      and (require("src.render.bosses.supremeReaperIntro").getIntroProgress(b1) >= 0.08 and require("src.render.bosses.supremeReaperIntro").getIntroProgress(b1) < 0.90)
     world._canSkipBoss2Death = (uiScreen == "PLAYING")
       and not world.isPaused and not world.isGameOver and not world.isLevelUpOpen and not world.chestModal
       and b1 ~= nil and not b1.dead and b1.bossId == 2
@@ -8882,6 +8891,25 @@ local function trySkipBoss1Intro()
   if not mod or not mod.skipIntro then return false end
   local ok = mod.skipIntro(world, playerMod.player, world.currentBoss, activeAudio(), cam)
   vampireLordIntro.clearSkipHint()
+  return ok
+end
+
+local function canSkipBoss3Intro()
+  if uiScreen ~= "PLAYING" or not world then return false end
+  if world.isPaused or world.isGameOver or world.isLevelUpOpen or world.chestModal then return false end
+  local boss = world.currentBoss
+  if not boss or boss.dead or boss.bossId ~= 3 or boss.actionState ~= "SPAWN_INTRO" then return false end
+  local p = require("src.render.bosses.supremeReaperIntro").getIntroProgress(boss)
+  if p < 0.08 or p >= 0.90 then return false end
+  return progression.hasSeenBossIntro(3) or (world.bossIntroSkipHintForce == true)
+end
+
+local function trySkipBoss3Intro()
+  if not canSkipBoss3Intro() then return false end
+  local mod = bossRegistry.getBossModule(3)
+  if not mod or not mod.skipIntro then return false end
+  local ok = mod.skipIntro(world, playerMod.player, world.currentBoss, activeAudio(), cam)
+  require("src.render.bosses.supremeReaperIntro").clearSkipHint()
   return ok
 end
 
@@ -12584,6 +12612,8 @@ function love.draw()
     postfx.drawVignette(w, h, 1.0)
     if world and world.currentBoss and not world.currentBoss.dead and world.currentBoss.bossId == 1 and world.currentBoss.actionState == "SPAWN_INTRO" then
       vampireLordIntro.drawEclipseOverlay(world.currentBoss, cam, w, h)
+    elseif world and world.currentBoss and not world.currentBoss.dead and world.currentBoss.bossId == 3 and world.currentBoss.actionState == "SPAWN_INTRO" then
+      require("src.render.bosses.supremeReaperIntro").drawEclipseOverlay(world.currentBoss, cam, w, h)
     end
     if world and world.isGameOver then
       postfx.drawBloodFilter(w, h, gameOverModal.getOverlayAlpha(), tFrame / 60)
@@ -12607,6 +12637,12 @@ function love.draw()
       vampireLordIntro.drawSkipHint(world.currentBoss, cam, w, h, fonts, i18n, tFrame, isTouchUi, world._canSkipBoss1Intro == true or world.bossIntroSkipHintForce == true)
     else
       vampireLordIntro.clearSkipHint()
+    end
+    if world and not world.isGameOver and world.currentBoss and world.currentBoss.bossId == 3 and world.currentBoss.actionState == "SPAWN_INTRO" then
+      local isTouchUi = (love._os == "Android" or love._os == "iOS" or (w < h and w <= 540))
+      require("src.render.bosses.supremeReaperIntro").drawSkipHint(world.currentBoss, cam, w, h, fonts, i18n, tFrame, isTouchUi, world._canSkipBoss3Intro == true or world.bossIntroSkipHintForce == true)
+    else
+      require("src.render.bosses.supremeReaperIntro").clearSkipHint()
     end
     if world and not world.isGameOver and world.currentBoss and world.currentBoss.bossId == 2 and world.currentBoss.actionState == "DEATH_COLLAPSE" then
       local isTouchUi = (love._os == "Android" or love._os == "iOS" or (w < h and w <= 540))
@@ -12774,6 +12810,11 @@ function love.keypressed(key, scancode, isrepeat)
     return
   end
 
+  if not isrepeat and canSkipBoss3Intro() and (key == "space" or key == "return" or key == "kpenter") then
+    trySkipBoss3Intro()
+    return
+  end
+
   if not isrepeat and world and world._canSkipBoss2Death and (key == "space" or key == "return" or key == "kpenter" or key == "escape") then
     bossRegistry.getBossModule(2).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
     return
@@ -12916,6 +12957,7 @@ function love.mousepressed(x, y, btn, istouch)
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
   if btn == 1 and canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
+  if btn == 1 and canSkipBoss3Intro() and require("src.render.bosses.supremeReaperIntro").isPointInSkipHint(x, y) then trySkipBoss3Intro(); return end
   if btn == 1 and world and world._canSkipBoss2Death and require("src.render.bosses.abyssalMonolithDeath").isPointInSkipHint(x, y) then
     bossRegistry.getBossModule(2).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
     return
@@ -12972,6 +13014,7 @@ function love.touchpressed(id, x, y)
   if cam.matchIntro.active then cam.skipMatchIntro(); return end
   if deathAnimation.isActive(world) then deathAnimation.skip(world, cam); return end
   if canSkipBoss1Intro() and vampireLordIntro.isPointInSkipHint(x, y) then trySkipBoss1Intro(); return end
+  if canSkipBoss3Intro() and require("src.render.bosses.supremeReaperIntro").isPointInSkipHint(x, y) then trySkipBoss3Intro(); return end
   if world and world._canSkipBoss2Death and require("src.render.bosses.abyssalMonolithDeath").isPointInSkipHint(x, y) then
     bossRegistry.getBossModule(2).skipDeathCollapse(world, playerMod.player, world.currentBoss, activeAudio(), cam)
     return

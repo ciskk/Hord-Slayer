@@ -3227,7 +3227,7 @@ function M.runPhase2UnitTest()
     assert(type(M.BODY_PARTS.head) == "function" and type(M.BODY_PARTS.wings) == "function" and type(M.BODY_PARTS.halo) == "function", "BODY_PARTS incomplete")
 
     testC = lg.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
-    lg.setCanvas(testC)
+    lg.setCanvas({ testC, stencil = true })
 
     vg.setShadow = function(...)
       shadowCalls = shadowCalls + 1
@@ -3403,7 +3403,7 @@ function M.runPhase4UnitTest()
   local ok, err = pcall(function()
     assert(type(M.BODY_PARTS.lanternsLayer) == "function", "BODY_PARTS.lanternsLayer missing")
     testC = lg.newCanvas(256, 256, { msaa = 0, dpiscale = 1 })
-    lg.setCanvas(testC)
+    lg.setCanvas({ testC, stencil = true })
 
     vg.setShadow = function(...)
       shadowCalls = shadowCalls + 1

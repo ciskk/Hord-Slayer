@@ -558,6 +558,13 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
     bx, by = breachX, breachY
     facing = -side
     player.facing = side
+  elseif bossId == 3 then
+    local side = (player.facing == -1) and -1 or 1
+    breachX = player.x + side * 230
+    breachY = player.y - 16
+    bx, by = breachX, breachY
+    facing = -side
+    player.facing = side
   elseif bossId == 5 then
     introPlayerX, introPlayerY = player.x, player.y
     introBreachX, introBreachY = breachX, breachY
@@ -634,6 +641,9 @@ function M.spawnBoss(world, player, bossId, audioMod, cam, combat)
   elseif bossId == 2 then
     if audioMod and audioMod.play then audioMod.play("boss") end
     if cam and cam.triggerShake then cam.triggerShake(16) end
+  elseif bossId == 3 then
+    -- Calibrated to Beat 1 (introBeatBell1); avoids competing with bell_toll SFX
+    if cam and cam.triggerShake then cam.triggerShake(3.5) end
   elseif bossId == 5 then
     if cam and cam.triggerShake then cam.triggerShake(3.5) end
   else

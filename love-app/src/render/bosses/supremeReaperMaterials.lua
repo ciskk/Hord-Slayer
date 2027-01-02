@@ -72,7 +72,7 @@ end
 -- 1. Constantes de Geometria, Rig Colossal (+50%) & Ritmo de Animação
 -- ============================================================================
 M.BODY_SCALE = 1.80           -- +50% exato sobre 1.20
-M.INTRO_DURATION = 360
+M.INTRO_DURATION = 420
 M.DEATH_DURATION = 360
 
 M.FOOT_LOCAL_Y = 74           -- plano dos pés no solo (74 * 1.80 = 133.2px)
@@ -1219,6 +1219,19 @@ M.SHARED = {
     { 0.00, "rgba(2, 6, 12, 0.85)" },
     { 0.52, "rgba(4, 18, 26, 0.58)" },
     { 1.00, "rgba(0, 0, 0, 0)" },
+  })),
+  veilPortalVoid = makeLinDesc(vg.compileStops({
+    { 0.00, "#020307" },
+    { 0.24, "#060b12" },
+    { 0.50, "#020408" },
+    { 0.78, "#08131d" },
+    { 1.00, "#122633" },
+  })),
+  veilEclipseVig = makeRadDesc(vg.compileStops({
+    { 0.00, { 0.015, 0.025, 0.035, 0.00 } },
+    { 0.48, { 0.012, 0.022, 0.034, 0.18 } },
+    { 0.80, { 0.008, 0.015, 0.024, 0.58 } },
+    { 1.00, { 0.004, 0.008, 0.014, 0.84 } },
   })),
   deathSoulMist = makeRadDesc(vg.compileStops({
     { 0.00, "rgba(6, 28, 36, 0.82)" },
