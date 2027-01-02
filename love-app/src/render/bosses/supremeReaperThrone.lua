@@ -33,15 +33,85 @@ local POLY_TRI  = mats.POLY.TRI
 local POLY_QUAD = mats.POLY.QUAD
 local POLY_PENT = mats.POLY.PENT
 local POLY_HEX  = mats.POLY.HEX
+local POLY_OCT  = mats.POLY.OCT
 local POLY_RIB  = mats.POLY.RIB
+
+-- Tabelas estáticas Zero-GC dos mosaicos de ossuário (espaço local de cada peça)
+local BACKWALL_LOWER_SKULLS = {
+  { -21.0, -5.5, 4.3, 4.5, -0.08 },
+  {  21.0, -5.5, 4.3, 4.5,  0.08 },
+  { -20.5,  6.5, 4.4, 4.6,  0.06 },
+  {  20.5,  6.5, 4.4, 4.6, -0.06 },
+  {  -9.0,  2.0, 4.0, 4.2, -0.05 },
+  {   9.0,  2.0, 4.0, 4.2,  0.05 },
+}
+
+local BACKWALL_MID_SKULLS = {
+  { -21.5, -9.0, 4.4, 4.6, -0.10 },
+  {  21.5, -9.0, 4.4, 4.6,  0.10 },
+  { -22.0,  0.5, 4.5, 4.7,  0.05 },
+  {  22.0,  0.5, 4.5, 4.7, -0.05 },
+  { -21.0,  9.5, 4.3, 4.5, -0.06 },
+  {  21.0,  9.5, 4.3, 4.5,  0.06 },
+}
+
+local BACKWALL_UPPER_SKULLS = {
+  { -20.5,   7.0, 4.2, 4.4, -0.14 },
+  {  20.5,   7.0, 4.2, 4.4,  0.14 },
+  { -12.0,  -2.5, 4.3, 4.5, -0.10 },
+  {  12.0,  -2.5, 4.3, 4.5,  0.10 },
+  {   0.0, -10.0, 4.4, 4.6,  0.00 },
+}
+
+local UNDERSEAT_SKULLS = {
+  { -17.0, -7.0, 4.5, 4.7, -0.06 },
+  {  -5.8, -7.2, 4.6, 4.8,  0.04 },
+  {   5.8, -7.2, 4.6, 4.8, -0.04 },
+  {  17.0, -7.0, 4.5, 4.7,  0.06 },
+  { -19.5,  7.5, 4.4, 4.6,  0.07 },
+  {  -9.8,  7.8, 4.5, 4.7, -0.04 },
+  {   0.0,  7.4, 4.6, 4.8,  0.00 },
+  {   9.8,  7.8, 4.5, 4.7,  0.04 },
+  {  19.5,  7.5, 4.4, 4.6, -0.07 },
+}
+
+local SIDE_PANEL_SKULLS_Y = { -11.5, 10.5 }
+local SEAT_SKULL_X = { -16.5, 0.0, 16.5 }
+local SEAT_DIAMOND_X = { -8.2, 8.2 }
 
 local BODY_SCALE = mats.BODY_SCALE
 M.FOOT_LOCAL_Y = mats.FOOT_LOCAL_Y -- 74.0
 M.SEAT_LOCAL_Y = 22.0
 local GROUND_Y = M.FOOT_LOCAL_Y * BODY_SCALE -- 133.2
 
+-- Cache offscreen Zero-GC (padrão ignis.lua / roland.lua)
+local BAKE_DPI = 3
+local BACK_CANVAS_W, BACK_CANVAS_H, BACK_ANCHOR_X, BACK_ANCHOR_Y = 140, 200, 70, 112
+local FRONT_CANVAS_W, FRONT_CANVAS_H, FRONT_ANCHOR_X, FRONT_ANCHOR_Y = 104, 106, 52, 14
+local LAYER_CACHE = {} -- [palKey][shIdx][layerIdx] = Canvas
+local PIECE_CACHE = {} -- [palKey][shIdx][pieceIdx] = Canvas
+
+local function releaseNestedCache(tbl)
+  for _, byShadow in pairs(tbl) do
+    for _, byItem in pairs(byShadow) do
+      for k, c in pairs(byItem) do
+        if c and c.release then c:release() end
+        byItem[k] = nil
+      end
+    end
+  end
+  for k in pairs(tbl) do
+    tbl[k] = nil
+  end
+end
+
+function M.clearCache()
+  releaseNestedCache(LAYER_CACHE)
+  releaseNestedCache(PIECE_CACHE)
+end
+
 -- ============================================================================
--- 1. Construção Estática das 26 Peças Anatômicas (18 BACK + 8 FRONT)
+-- 1. Construção Estática das 34 Peças Anatômicas (26 BACK + 8 FRONT)
 -- ============================================================================
 local function makeRibPiece(id, ax, ay, side, thick, n1x, n1y, w1, n2x, n2y, w2, n3x, n3y, w3, n4x, n4y, w4, n5x, n5y, w5)
   local s = side
@@ -66,7 +136,7 @@ local function makeRibPiece(id, ax, ay, side, thick, n1x, n1y, w1, n2x, n2y, w2,
 end
 
 local THRONE_PIECES = {
-  -- ── Camada BACK (18 peças — atrás de Thanatos, ordem pintor trás → frente) ──
+  -- ── Camada BACK (26 peças — atrás de Thanatos, ordem pintor trás → frente) ──
   {
     id = "dais_lower", layer = "BACK", kind = "DAIS", tier = 1,
     ax = 0.0, ay = 73.0, arot = 0.0, side = 0,
@@ -77,6 +147,46 @@ local THRONE_PIECES = {
     ax = 0.0, ay = 68.0, arot = 0.0, side = 0,
     hw = 38.0, topW = 34.0, hh = 3.0,
   },
+  -- Paredes-ossuário sólidas do espaldar (zero buracos de chão)
+  {
+    id = "backwall_lower", layer = "BACK", kind = "BACKWALL", tier = 1,
+    ax = 0.0, ay = 8.0, arot = 0.0, side = 0,
+    hw = 30.0, hh = 16.0,
+    bakeW = 72, bakeH = 44, bakeAx = 36, bakeAy = 22,
+  },
+  {
+    id = "backwall_mid", layer = "BACK", kind = "BACKWALL", tier = 2,
+    ax = 0.0, ay = -21.0, arot = 0.0, side = 0,
+    topW = 31.5, botW = 30.0, hh = 16.0,
+    bakeW = 74, bakeH = 44, bakeAx = 37, bakeAy = 22,
+  },
+  {
+    id = "backwall_upper", layer = "BACK", kind = "BACKWALL", tier = 3,
+    ax = 0.0, ay = -50.0, arot = 0.0, side = 0,
+    hw = 31.5, hh = 21.0,
+    bakeW = 74, bakeH = 50, bakeAx = 37, bakeAy = 27,
+  },
+  -- Pedestal frontal fechado sob o assento + painéis laterais
+  {
+    id = "underseat_core", layer = "BACK", kind = "UNDERSEAT_CORE",
+    ax = 0.0, ay = 47.0, arot = 0.0, side = 0,
+    hw = 28.5, hh = 20.5,
+    bakeW = 68, bakeH = 52, bakeAx = 34, bakeAy = 26,
+  },
+  {
+    id = "side_panel_L", layer = "BACK", kind = "SIDE_PANEL",
+    ax = -29.5, ay = 39.5, arot = 0.0, side = -1,
+    hw = 5.0, hh = 27.5,
+    bakeW = 20, bakeH = 66, bakeAx = 10, bakeAy = 33,
+  },
+  {
+    id = "side_panel_R", layer = "BACK", kind = "SIDE_PANEL",
+    ax = 29.5, ay = 39.5, arot = 0.0, side = 1,
+    hw = 5.0, hh = 27.5,
+    bakeW = 20, bakeH = 66, bakeAx = 10, bakeAy = 33,
+  },
+  { id = "underseat_arch_L", layer = "BACK", kind = "UNDERSEAT_ARCH", ax = -17.0, ay = 46.5, arot = 0.0, side = -1, bakeW = 34, bakeH = 52, bakeAx = 17, bakeAy = 26 },
+  { id = "underseat_arch_R", layer = "BACK", kind = "UNDERSEAT_ARCH", ax =  17.0, ay = 46.5, arot = 0.0, side =  1, bakeW = 34, bakeH = 52, bakeAx = 17, bakeAy = 26 },
   {
     id = "pillar_back_L", layer = "BACK", kind = "PILLAR",
     ax = -28.0, ay = 9.5, arot = 0.0, side = -1,
@@ -108,7 +218,8 @@ local THRONE_PIECES = {
   {
     id = "seat", layer = "BACK", kind = "SEAT",
     ax = 0.0, ay = 26.0, arot = 0.0, side = 0,
-    hw = 26.0, hh = 6.0,
+    hw = 29.0, hh = 6.0,
+    bakeW = 68, bakeH = 22, bakeAx = 34, bakeAy = 11,
   },
 
   -- ── Camada FRONT (8 peças — à frente da pelve/coxas para profundidade 2.5D) ──
@@ -141,8 +252,14 @@ for i = 1, #THRONE_PIECES do
   local fallDelay
   if k == "CROWN_SKULL" then
     fallDelay = 0.00
+  elseif k == "BACKWALL" and pc.tier == 3 then
+    fallDelay = lerp(0.06, 0.16, h1)
   elseif id == "rib_4L" or id == "rib_4R" or id == "rib_3L" or id == "rib_3R" or id == "vert_4" or id == "vert_3" then
     fallDelay = lerp(0.03, 0.18, h1)
+  elseif k == "BACKWALL" then
+    fallDelay = lerp(0.18, 0.34, h1)
+  elseif k == "UNDERSEAT_CORE" or k == "UNDERSEAT_ARCH" or k == "SIDE_PANEL" then
+    fallDelay = lerp(0.28, 0.44, h1)
   elseif k == "SEAT" or k == "CLAW_FOOT" or k == "DAIS" then
     fallDelay = lerp(0.32, 0.52, h1)
   else
@@ -161,6 +278,16 @@ for i = 1, #THRONE_PIECES do
     landY = lerp(70.0, 74.0, h3)
     landRot = dir * lerp(0.18, 0.36, h4)
     bounceH = lerp(4.2, 5.8, h5)
+  elseif k == "BACKWALL" or k == "UNDERSEAT_CORE" then
+    landX = pc.ax + dir * lerp(4.0, 14.0, h2)
+    landY = lerp(70.0, 75.5, h3)
+    landRot = dir * lerp(0.12, 0.34, h4)
+    bounceH = lerp(3.6, 5.2, h5)
+  elseif k == "SIDE_PANEL" or k == "UNDERSEAT_ARCH" then
+    landX = max(-54.0, min(54.0, pc.ax + dir * lerp(8.0, 18.0, h2)))
+    landY = lerp(70.5, 76.0, h3)
+    landRot = dir * lerp(0.75, 1.35, h4)
+    bounceH = lerp(4.0, 6.0, h5)
   elseif k == "PILLAR" or k == "FRONT_PILLAR" then
     landX = max(-54.0, min(54.0, pc.ax + dir * lerp(8.0, 18.0, h2)))
     landY = lerp(71.0, 76.0, h3)
@@ -190,9 +317,15 @@ for i = 1, #THRONE_PIECES do
   if k == "DAIS" or k == "CLAW_FOOT" then
     riseDelay = lerp(0.22, 0.26, h1)
     riseEnd = riseDelay + 0.13
+  elseif k == "UNDERSEAT_CORE" or k == "UNDERSEAT_ARCH" or k == "SIDE_PANEL" then
+    riseDelay = lerp(0.28, 0.33, h1)
+    riseEnd = riseDelay + 0.14
   elseif k == "PILLAR" or k == "FRONT_PILLAR" or k == "SEAT" then
     riseDelay = lerp(0.30, 0.34, h1)
     riseEnd = riseDelay + 0.14
+  elseif k == "BACKWALL" then
+    riseDelay = lerp(0.38, 0.44, h1)
+    riseEnd = riseDelay + 0.15
   elseif k == "VERTEBRA" or k == "RIB" then
     riseDelay = lerp(0.40, 0.45, h1)
     riseEnd = riseDelay + 0.15
@@ -204,6 +337,8 @@ for i = 1, #THRONE_PIECES do
   local brokenRot
   if k == "PILLAR" or k == "FRONT_PILLAR" then
     brokenRot = dir * lerp(1.15, 1.50, h2)
+  elseif k == "BACKWALL" or k == "UNDERSEAT_CORE" then
+    brokenRot = dir * lerp(0.15, 0.42, h2)
   elseif k == "DAIS" then
     brokenRot = dir * lerp(0.06, 0.16, h2)
   else
@@ -537,6 +672,430 @@ local function drawDais(pc, pal, gr, isShadowPass, isP3)
   vg.pop()
 end
 
+local function drawBackwall(pc, pal, gr, isShadowPass, _isP3)
+  local tier = pc.tier
+  if tier == 1 then
+    local hw, hh = pc.hw, pc.hh
+    POLY_QUAD[1], POLY_QUAD[2] = -hw, -hh
+    POLY_QUAD[3], POLY_QUAD[4] =  hw, -hh
+    POLY_QUAD[5], POLY_QUAD[6] =  hw,  hh
+    POLY_QUAD[7], POLY_QUAD[8] = -hw,  hh
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      tracePolyN(POLY_QUAD, 8)
+      vg.fill()
+      return
+    end
+
+    vg.setFillGradient(setLin(gr.throneGoldRecessed, -hw, 0.0, hw, 0.0))
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    vg.setFillGradient(nil)
+
+    -- 2 pares diagonais de ossos cruzados flanqueando o centro + 2 travessas recuadas
+    mats.drawGoldBone(-27.0, -12.0, -11.0,  11.0, 3.6, 2.8, 2.8, pal, gr, false, -1, 0.85, true)
+    mats.drawGoldBone(-11.0, -12.0, -27.0,  11.0, 3.4, 2.6, 2.6, pal, gr, false,  1, 0.85, true)
+    mats.drawGoldBone( 27.0, -12.0,  11.0,  11.0, 3.6, 2.8, 2.8, pal, gr, false,  1, 0.85, true)
+    mats.drawGoldBone( 11.0, -12.0,  27.0,  11.0, 3.4, 2.6, 2.6, pal, gr, false, -1, 0.85, true)
+    mats.drawGoldBone(-26.0,  -9.0,  26.0,  -9.0, 2.8, 2.2, 2.2, pal, gr, false,  1, 0.60, true)
+    mats.drawGoldBone(-26.0,   1.0,  26.0,   1.0, 2.8, 2.2, 2.2, pal, gr, false,  1, 0.60, true)
+
+    -- 6 crânios em baixo-relevo no ossuário inferior
+    for i = 1, #BACKWALL_LOWER_SKULLS do
+      local sk = BACKWALL_LOWER_SKULLS[i]
+      mats.drawGoldSkullMini(sk[1], sk[2], sk[3], sk[4], sk[5], pal, gr, false, true, false)
+    end
+
+    -- Nicho de oclusão central atrás do tronco/manto de Thanatos
+    POLY_QUAD[1], POLY_QUAD[2] = -16.0, -hh
+    POLY_QUAD[3], POLY_QUAD[4] =  16.0, -hh
+    POLY_QUAD[5], POLY_QUAD[6] =  16.0,  hh
+    POLY_QUAD[7], POLY_QUAD[8] = -16.0,  hh
+    vg.setFillColor(pal.throneInk, 0.42)
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+
+    -- Contorno apenas nas laterais externas (sem barra grossa na emenda superior)
+    vg.push()
+    vg.setLineCap("round")
+    vg.setStrokeColor(pal.throneGoldMid, 0.85)
+    vg.setLineWidth(0.85)
+    vg.beginPath()
+    vg.moveTo(-hw + 1.2, -hh); vg.lineTo(-hw + 1.2, hh)
+    vg.moveTo( hw - 1.2, -hh); vg.lineTo( hw - 1.2, hh)
+    vg.stroke()
+    vg.setStrokeColor(pal.throneInk)
+    vg.setLineWidth(1.35)
+    vg.beginPath()
+    vg.moveTo(-hw, -hh); vg.lineTo(-hw, hh)
+    vg.moveTo( hw, -hh); vg.lineTo( hw, hh)
+    vg.stroke()
+    vg.pop()
+  elseif tier == 2 then
+    local topW, botW, hh = pc.topW, pc.botW, pc.hh
+    POLY_QUAD[1], POLY_QUAD[2] = -topW, -hh
+    POLY_QUAD[3], POLY_QUAD[4] =  topW, -hh
+    POLY_QUAD[5], POLY_QUAD[6] =  botW,  hh
+    POLY_QUAD[7], POLY_QUAD[8] = -botW,  hh
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      tracePolyN(POLY_QUAD, 8)
+      vg.fill()
+      return
+    end
+
+    vg.setFillGradient(setLin(gr.throneGoldRecessed, -topW, 0.0, topW, 0.0))
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    vg.setFillGradient(nil)
+
+    -- Feixes de fêmures cruzados nas laterais (x = ±10..±27)
+    mats.drawGoldBone(-27.0, -13.0, -10.5,  12.0, 3.6, 2.8, 2.8, pal, gr, false, -1, 0.85, true)
+    mats.drawGoldBone(-10.5, -13.0, -27.0,  12.0, 3.4, 2.6, 2.6, pal, gr, false,  1, 0.85, true)
+    mats.drawGoldBone( 27.0, -13.0,  10.5,  12.0, 3.6, 2.8, 2.8, pal, gr, false,  1, 0.85, true)
+    mats.drawGoldBone( 10.5, -13.0,  27.0,  12.0, 3.4, 2.6, 2.6, pal, gr, false, -1, 0.85, true)
+    mats.drawGoldBone(-28.0,  -4.0,  28.0,  -4.0, 2.6, 2.0, 2.0, pal, gr, false,  1, 0.55, true)
+    mats.drawGoldBone(-28.0,   6.0,  28.0,   6.0, 2.6, 2.0, 2.0, pal, gr, false,  1, 0.55, true)
+
+    -- 6 crânios flanqueando o capuz e visíveis entre rib_1..rib_3
+    for i = 1, #BACKWALL_MID_SKULLS do
+      local sk = BACKWALL_MID_SKULLS[i]
+      mats.drawGoldSkullMini(sk[1], sk[2], sk[3], sk[4], sk[5], pal, gr, false, true, false)
+    end
+
+    -- Sombra central atrás do capuz de Thanatos
+    POLY_QUAD[1], POLY_QUAD[2] = -15.0, -hh
+    POLY_QUAD[3], POLY_QUAD[4] =  15.0, -hh
+    POLY_QUAD[5], POLY_QUAD[6] =  15.0,  hh
+    POLY_QUAD[7], POLY_QUAD[8] = -15.0,  hh
+    vg.setFillColor(pal.throneInk, 0.44)
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+
+    -- Bordas laterais externas chanfradas
+    vg.push()
+    vg.setLineCap("round")
+    vg.setStrokeColor(pal.throneGoldHi, 0.55)
+    vg.setLineWidth(0.65)
+    vg.beginPath()
+    vg.moveTo(-topW + 1.8, -hh); vg.lineTo(-botW + 1.8, hh)
+    vg.stroke()
+
+    vg.setStrokeColor(pal.throneGoldMid, 0.85)
+    vg.setLineWidth(0.95)
+    vg.beginPath()
+    vg.moveTo(-topW + 1.1, -hh); vg.lineTo(-botW + 1.1, hh)
+    vg.moveTo( topW - 1.1, -hh); vg.lineTo( botW - 1.1, hh)
+    vg.stroke()
+
+    vg.setStrokeColor(pal.throneInk)
+    vg.setLineWidth(1.35)
+    vg.beginPath()
+    vg.moveTo(-topW, -hh); vg.lineTo(-botW, hh)
+    vg.moveTo( topW, -hh); vg.lineTo( botW, hh)
+    vg.stroke()
+    vg.pop()
+  else
+    -- Tier 3: arco ogival gótico heptagonal estritamente convexo (14 floats em POLY_OCT)
+    POLY_OCT[1],  POLY_OCT[2]  = -31.5,  17.0
+    POLY_OCT[3],  POLY_OCT[4]  = -30.0,   1.0
+    POLY_OCT[5],  POLY_OCT[6]  = -21.0, -11.0
+    POLY_OCT[7],  POLY_OCT[8]  =   0.0, -21.0
+    POLY_OCT[9],  POLY_OCT[10] =  21.0, -11.0
+    POLY_OCT[11], POLY_OCT[12] =  30.0,   1.0
+    POLY_OCT[13], POLY_OCT[14] =  31.5,  17.0
+    if isShadowPass then
+      vg.setFillColor(pal.ink)
+      tracePolyN(POLY_OCT, 14)
+      vg.fill()
+      return
+    end
+
+    vg.setFillGradient(setLin(gr.throneGoldRecessed, -31.5, -18.0, 31.5, 14.0))
+    tracePolyN(POLY_OCT, 14)
+    vg.fill()
+    vg.setFillGradient(nil)
+
+    -- 4 ossos longos radiando em leque para o ápice
+    mats.drawGoldBone(-26.0, 13.0, -5.0, -14.0, 3.6, 2.8, 2.6, pal, gr, false, -1, 0.85, true)
+    mats.drawGoldBone( 26.0, 13.0,  5.0, -14.0, 3.6, 2.8, 2.6, pal, gr, false,  1, 0.85, true)
+    mats.drawGoldBone(-17.0, 14.0,  0.0, -15.0, 3.2, 2.4, 2.4, pal, gr, false, -1, 0.75, true)
+    mats.drawGoldBone( 17.0, 14.0,  0.0, -15.0, 3.2, 2.4, 2.4, pal, gr, false,  1, 0.75, true)
+
+    -- 5 crânios acompanhando o arco ogival superior
+    for i = 1, #BACKWALL_UPPER_SKULLS do
+      local sk = BACKWALL_UPPER_SKULLS[i]
+      mats.drawGoldSkullMini(sk[1], sk[2], sk[3], sk[4], sk[5], pal, gr, false, true, false)
+    end
+
+    -- Sombra sutil central vertical atrás da coluna
+    POLY_QUAD[1], POLY_QUAD[2] = -9.5, -12.0
+    POLY_QUAD[3], POLY_QUAD[4] =  9.5, -12.0
+    POLY_QUAD[5], POLY_QUAD[6] = 11.5,  17.0
+    POLY_QUAD[7], POLY_QUAD[8] = -11.5, 17.0
+    vg.setFillColor(pal.throneInk, 0.34)
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+
+    -- Moldura gótica do arco superior (sem linha grossa na base)
+    vg.push()
+    vg.setLineJoin("round")
+    vg.setLineCap("round")
+
+    vg.setStrokeColor(pal.throneInk)
+    vg.setLineWidth(1.6)
+    vg.beginPath()
+    vg.moveTo(-31.5,  17.0)
+    vg.lineTo(-30.0,   1.0)
+    vg.lineTo(-21.0, -11.0)
+    vg.lineTo(  0.0, -21.0)
+    vg.lineTo( 21.0, -11.0)
+    vg.lineTo( 30.0,   1.0)
+    vg.lineTo( 31.5,  17.0)
+    vg.stroke()
+
+    vg.setStrokeColor(pal.throneGoldMid, 0.92)
+    vg.setLineWidth(1.3)
+    vg.beginPath()
+    vg.moveTo(-30.0,  16.0)
+    vg.lineTo(-28.6,   1.4)
+    vg.lineTo(-20.0, -10.0)
+    vg.lineTo(  0.0, -19.5)
+    vg.lineTo( 20.0, -10.0)
+    vg.lineTo( 28.6,   1.4)
+    vg.lineTo( 30.0,  16.0)
+    vg.stroke()
+
+    vg.setStrokeColor(pal.throneGoldSpec, 0.85)
+    vg.setLineWidth(0.75)
+    vg.beginPath()
+    vg.moveTo(-28.0,   1.6)
+    vg.lineTo(-19.6,  -9.6)
+    vg.lineTo( -0.6, -18.8)
+    vg.stroke()
+    vg.pop()
+  end
+end
+
+local function drawUnderseatCore(pc, pal, gr, isShadowPass, _isP3)
+  local hw, hh = pc.hw, pc.hh
+  POLY_QUAD[1], POLY_QUAD[2] = -hw, -hh
+  POLY_QUAD[3], POLY_QUAD[4] =  hw, -hh
+  POLY_QUAD[5], POLY_QUAD[6] =  hw,  hh
+  POLY_QUAD[7], POLY_QUAD[8] = -hw,  hh
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    return
+  end
+
+  vg.setFillGradient(setLin(gr.throneGoldRecessed, -hw, 0.0, hw, 0.0))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+
+  -- 2 grandes fêmures cruzados em X ao fundo do nicho
+  mats.drawGoldBone(-23.0, -15.0,  23.0, 15.0, 4.4, 3.4, 3.4, pal, gr, false,  1, 0.90, true)
+  mats.drawGoldBone( 23.0, -15.0, -23.0, 15.0, 4.4, 3.4, 3.4, pal, gr, false, -1, 0.90, true)
+
+  -- Travessa divisória horizontal gravada em y = 0.2
+  POLY_QUAD[1], POLY_QUAD[2] = -27.5, -0.9
+  POLY_QUAD[3], POLY_QUAD[4] =  27.5, -0.9
+  POLY_QUAD[5], POLY_QUAD[6] =  27.5,  1.3
+  POLY_QUAD[7], POLY_QUAD[8] = -27.5,  1.3
+  vg.setFillGradient(setLin(gr.throneGoldPlate, -27.5, 0.2, 27.5, 0.2))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(0.95)
+  vg.stroke()
+  vg.push()
+  vg.setLineCap("round")
+  vg.setStrokeColor(pal.throneGoldHi, 0.65)
+  vg.setLineWidth(0.55)
+  vg.beginPath()
+  vg.moveTo(-26.5, -0.5); vg.lineTo(26.5, -0.5)
+  vg.stroke()
+  vg.pop()
+
+  -- 9 crânios empilhados em 2 fileiras fechando 100% do nicho
+  for i = 1, #UNDERSEAT_SKULLS do
+    local sk = UNDERSEAT_SKULLS[i]
+    mats.drawGoldSkullMini(sk[1], sk[2], sk[3], sk[4], sk[5], pal, gr, false, true, false)
+  end
+
+  -- Sombra projetada pelo balanço do assento no topo
+  POLY_QUAD[1], POLY_QUAD[2] = -hw, -hh
+  POLY_QUAD[3], POLY_QUAD[4] =  hw, -hh
+  POLY_QUAD[5], POLY_QUAD[6] =  hw, -hh + 6.5
+  POLY_QUAD[7], POLY_QUAD[8] = -hw, -hh + 6.5
+  vg.setFillColor(pal.throneInk, 0.62)
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+
+  -- Véu de oclusão central atrás das pernas de Thanatos
+  POLY_QUAD[1], POLY_QUAD[2] = -15.0, -hh + 2.0
+  POLY_QUAD[3], POLY_QUAD[4] =  15.0, -hh + 2.0
+  POLY_QUAD[5], POLY_QUAD[6] =  15.0,  hh - 3.0
+  POLY_QUAD[7], POLY_QUAD[8] = -15.0,  hh - 3.0
+  vg.setFillColor(pal.throneInk, 0.34)
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+
+  -- Moldura inferior chanfrada assentando sem folga no dais_upper
+  POLY_QUAD[1], POLY_QUAD[2] = -hw, hh - 3.0
+  POLY_QUAD[3], POLY_QUAD[4] =  hw, hh - 3.0
+  POLY_QUAD[5], POLY_QUAD[6] =  hw, hh
+  POLY_QUAD[7], POLY_QUAD[8] = -hw, hh
+  vg.setFillGradient(setLin(gr.throneGoldPlate, -hw, hh - 1.5, hw, hh - 1.5))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(1.0)
+  vg.stroke()
+
+  -- Contorno externo
+  POLY_QUAD[1], POLY_QUAD[2] = -hw, -hh
+  POLY_QUAD[3], POLY_QUAD[4] =  hw, -hh
+  POLY_QUAD[5], POLY_QUAD[6] =  hw,  hh
+  POLY_QUAD[7], POLY_QUAD[8] = -hw,  hh
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(1.30)
+  tracePolyN(POLY_QUAD, 8)
+  vg.stroke()
+end
+
+local function drawUnderseatArch(pc, pal, gr, isShadowPass, _isP3)
+  local s = pc.side
+  vg.push()
+  if s < 0 then vg.scale(-1.0, 1.0) end
+
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    -- Mísula superior convexa
+    POLY_QUAD[1], POLY_QUAD[2] = -7.5, -19.5
+    POLY_QUAD[3], POLY_QUAD[4] = 10.5, -19.5
+    POLY_QUAD[5], POLY_QUAD[6] = 10.5, -12.5
+    POLY_QUAD[7], POLY_QUAD[8] = -3.5, -12.5
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    -- Braço diagonal convexo
+    POLY_QUAD[1], POLY_QUAD[2] =  1.0, -13.0
+    POLY_QUAD[3], POLY_QUAD[4] = 10.5, -13.0
+    POLY_QUAD[5], POLY_QUAD[6] = 10.5,  -2.5
+    POLY_QUAD[7], POLY_QUAD[8] =  5.5,  -7.0
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    mats.drawGoldBone(8.5, -17.5, 9.0, 18.0, 4.4, 3.6, 3.8, pal, gr, true, 1, 1.0, false)
+    vg.pop()
+    return
+  end
+
+  -- Mísula superior chanfrada (estritamente convexa)
+  POLY_QUAD[1], POLY_QUAD[2] = -7.5, -19.5
+  POLY_QUAD[3], POLY_QUAD[4] = 10.5, -19.5
+  POLY_QUAD[5], POLY_QUAD[6] = 10.5, -12.5
+  POLY_QUAD[7], POLY_QUAD[8] = -3.5, -12.5
+  vg.setFillGradient(setLin(gr.throneGoldPlate, -7.5, -19.5, 10.5, -12.5))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(1.05)
+  vg.stroke()
+
+  -- Braço diagonal da abóbada (estritamente convexo)
+  POLY_QUAD[1], POLY_QUAD[2] =  1.0, -13.0
+  POLY_QUAD[3], POLY_QUAD[4] = 10.5, -13.0
+  POLY_QUAD[5], POLY_QUAD[6] = 10.5,  -2.5
+  POLY_QUAD[7], POLY_QUAD[8] =  5.5,  -7.0
+  vg.setFillGradient(setLin(gr.throneGoldPlate, 1.0, -13.0, 10.5, -2.5))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(1.05)
+  vg.stroke()
+
+  -- Osso-coluna vertical externo em ouro forjado
+  mats.drawGoldBone(8.5, -17.5, 9.0, 18.0, 4.4, 3.6, 3.8, pal, gr, false, 1, 1.0, false)
+
+  -- Aresta especular chanfrada na curva interna do arco
+  vg.push()
+  vg.setLineCap("round")
+  vg.setLineJoin("round")
+  vg.setStrokeColor(pal.throneGoldSpec, 0.86)
+  vg.setLineWidth(0.75)
+  vg.beginPath()
+  vg.moveTo(-2.8, -13.2)
+  vg.lineTo( 1.2, -13.0)
+  vg.lineTo( 5.4,  -7.6)
+  vg.stroke()
+  vg.pop()
+
+  vg.pop()
+end
+
+local function drawSidePanel(pc, pal, gr, isShadowPass, _isP3)
+  local s = pc.side
+  local hw, hh = pc.hw, pc.hh
+  POLY_QUAD[1], POLY_QUAD[2] = -hw, -hh
+  POLY_QUAD[3], POLY_QUAD[4] =  hw, -hh
+  POLY_QUAD[5], POLY_QUAD[6] =  hw,  hh
+  POLY_QUAD[7], POLY_QUAD[8] = -hw,  hh
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    return
+  end
+
+  vg.setFillGradient(setLin(gr.throneGoldRecessed, -hw, 0.0, hw, 0.0))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+
+  -- Ossos cruzados verticais/diagonais recuados
+  mats.drawGoldBone(-2.8, -23.0,  2.8,  -3.5, 2.8, 2.1, 2.1, pal, gr, false, s, 0.75, true)
+  mats.drawGoldBone( 2.8, -23.0, -2.8,  -3.5, 2.6, 2.0, 2.0, pal, gr, false, -s, 0.75, true)
+  mats.drawGoldBone(-2.8,   1.5,  2.8,  18.5, 2.8, 2.1, 2.1, pal, gr, false, s, 0.75, true)
+  mats.drawGoldBone( 2.8,   1.5, -2.8,  18.5, 2.6, 2.0, 2.0, pal, gr, false, -s, 0.75, true)
+
+  -- 2 crânios laterais em relevo
+  for i = 1, #SIDE_PANEL_SKULLS_Y do
+    mats.drawGoldSkullMini(0.0, SIDE_PANEL_SKULLS_Y[i], 3.4, 3.8, s * 0.08, pal, gr, false, true, false)
+  end
+
+  -- 2 cintas horizontais de ouro chanfrado
+  for i = 1, 2 do
+    local cy = (i == 1) and -2.0 or 20.0
+    POLY_QUAD[1], POLY_QUAD[2] = -hw, cy - 1.5
+    POLY_QUAD[3], POLY_QUAD[4] =  hw, cy - 1.5
+    POLY_QUAD[5], POLY_QUAD[6] =  hw, cy + 1.5
+    POLY_QUAD[7], POLY_QUAD[8] = -hw, cy + 1.5
+    vg.setFillGradient(setLin(gr.throneGoldPlate, -hw, cy, hw, cy))
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    vg.setFillGradient(nil)
+    vg.setStrokeColor(pal.throneInk)
+    vg.setLineWidth(0.85)
+    vg.stroke()
+  end
+
+  -- Contorno externo
+  POLY_QUAD[1], POLY_QUAD[2] = -hw, -hh
+  POLY_QUAD[3], POLY_QUAD[4] =  hw, -hh
+  POLY_QUAD[5], POLY_QUAD[6] =  hw,  hh
+  POLY_QUAD[7], POLY_QUAD[8] = -hw,  hh
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(1.15)
+  tracePolyN(POLY_QUAD, 8)
+  vg.stroke()
+end
+
 local function drawSeat(pc, pal, gr, isShadowPass, isP3)
   local hw, hh = pc.hw, pc.hh
   if isShadowPass then
@@ -552,71 +1111,70 @@ local function drawSeat(pc, pal, gr, isShadowPass, isP3)
     return
   end
 
-  -- Avental inferior escuro em sombra profunda
-  POLY_QUAD[1], POLY_QUAD[2] = -hw + 3.0,  1.2
-  POLY_QUAD[3], POLY_QUAD[4] =  hw - 3.0,  1.2
-  POLY_QUAD[5], POLY_QUAD[6] =  hw - 4.8,  hh
-  POLY_QUAD[7], POLY_QUAD[8] = -hw + 4.8,  hh
-  vg.setFillColor(pal.throneStoneDark)
+  -- Avental inferior em ouro-bronze profundo (projeção de sombra sobre o sub-assento)
+  POLY_QUAD[1], POLY_QUAD[2] = -hw + 1.8,  1.2
+  POLY_QUAD[3], POLY_QUAD[4] =  hw - 1.8,  1.2
+  POLY_QUAD[5], POLY_QUAD[6] =  hw - 3.0,  hh
+  POLY_QUAD[7], POLY_QUAD[8] = -hw + 3.0,  hh
+  vg.setFillGradient(setLin(gr.throneGoldRecessed, -hw, 3.6, hw, 3.6))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setFillColor(pal.throneGoldAbyss, 0.50)
   tracePolyN(POLY_QUAD, 8)
   vg.fill()
   vg.setStrokeColor(pal.throneInk)
   vg.setLineWidth(1.10)
   vg.stroke()
 
-  -- Laje superior chanfrada em pedra escura
-  POLY_HEX[1],  POLY_HEX[2]  = -hw + 2.6, -hh
-  POLY_HEX[3],  POLY_HEX[4]  =  hw - 2.6, -hh
+  -- Tampo chanfrado superior em ouro-bronze escuro rico (zero pedra cinza)
+  POLY_HEX[1],  POLY_HEX[2]  = -hw + 2.4, -hh
+  POLY_HEX[3],  POLY_HEX[4]  =  hw - 2.4, -hh
   POLY_HEX[5],  POLY_HEX[6]  =  hw,       -2.2
-  POLY_HEX[7],  POLY_HEX[8]  =  hw - 1.4,  2.2
-  POLY_HEX[9],  POLY_HEX[10] = -hw + 1.4,  2.2
+  POLY_HEX[7],  POLY_HEX[8]  =  hw - 1.2,  2.4
+  POLY_HEX[9],  POLY_HEX[10] = -hw + 1.2,  2.4
   POLY_HEX[11], POLY_HEX[12] = -hw,       -2.2
-  vg.setFillGradient(setLin(gr.throneDais, 0.0, -hh, 0.0, 2.2))
+  vg.setFillGradient(setLin(gr.throneGoldRecessed, -hw, -hh, hw, 2.2))
   tracePolyN(POLY_HEX, 12)
   vg.fill()
   vg.setFillGradient(nil)
 
-  -- Borda frontal em ouro metálico forjado (NMM 7-stops)
-  POLY_QUAD[1], POLY_QUAD[2] = -hw + 0.8, -1.8
-  POLY_QUAD[3], POLY_QUAD[4] =  hw - 0.8, -1.8
-  POLY_QUAD[5], POLY_QUAD[6] =  hw - 1.6,  2.0
-  POLY_QUAD[7], POLY_QUAD[8] = -hw + 1.6,  2.0
+  -- Travessa frontal forjada em ouro metálico (NMM 7-stops)
+  POLY_QUAD[1], POLY_QUAD[2] = -hw + 0.8, -1.9
+  POLY_QUAD[3], POLY_QUAD[4] =  hw - 0.8, -1.9
+  POLY_QUAD[5], POLY_QUAD[6] =  hw - 1.4,  2.2
+  POLY_QUAD[7], POLY_QUAD[8] = -hw + 1.4,  2.2
   vg.setFillGradient(setLin(gr.throneGoldPlate, -hw, 0.0, hw, 0.0))
   tracePolyN(POLY_QUAD, 8)
   vg.fill()
   vg.setFillGradient(nil)
 
   -- Sombreamento sutil no lado direito do friso
-  POLY_QUAD[1], POLY_QUAD[2] = 6.0, -1.8
-  POLY_QUAD[3], POLY_QUAD[4] = hw - 0.8, -1.8
-  POLY_QUAD[5], POLY_QUAD[6] = hw - 1.6,  2.0
-  POLY_QUAD[7], POLY_QUAD[8] = 6.0,  2.0
-  vg.setFillColor(pal.throneGoldAbyss, 0.38)
+  POLY_QUAD[1], POLY_QUAD[2] = 7.0, -1.9
+  POLY_QUAD[3], POLY_QUAD[4] = hw - 0.8, -1.9
+  POLY_QUAD[5], POLY_QUAD[6] = hw - 1.4,  2.2
+  POLY_QUAD[7], POLY_QUAD[8] = 7.0,  2.2
+  vg.setFillColor(pal.throneGoldAbyss, 0.34)
   tracePolyN(POLY_QUAD, 8)
   vg.fill()
 
-  -- 3 rebites/relíquias facetados na travessa frontal
-  for i = 1, 3 do
-    local bx = SEAT_BOSS_X[i]
-    drawFacetedDiamond(
-      bx, 0.15,
-      (i == 2) and 2.8 or 2.0,
-      (i == 2) and 2.2 or 1.6,
-      (i == 2) and pal.throneGoldSpec or pal.throneGoldHi,
-      pal.throneGoldDeep,
-      pal.throneInk, 0.75
-    )
+  -- 2 losangos facetados alternando com os 3 mini crânios esculpidos
+  for i = 1, #SEAT_DIAMOND_X do
+    drawFacetedDiamond(SEAT_DIAMOND_X[i], 0.15, 2.1, 1.65, pal.throneGoldHi, pal.throneGoldDeep, pal.throneInk, 0.65)
+  end
+  for i = 1, #SEAT_SKULL_X do
+    mats.drawGoldSkullMini(SEAT_SKULL_X[i], 0.1, 2.5, 2.4, 0.0, pal, gr, false, false, isP3)
   end
 
   vg.push()
   vg.setLineJoin("round")
   vg.setLineCap("round")
   -- Realce superior metálico especular
-  vg.setStrokeColor(pal.throneGoldSpec, 0.88)
-  vg.setLineWidth(0.80)
+  vg.setStrokeColor(pal.throneGoldSpec, 0.90)
+  vg.setLineWidth(0.85)
   vg.beginPath()
-  vg.moveTo(-hw + 3.0, -hh + 0.55)
-  vg.lineTo( hw - 3.0, -hh + 0.55)
+  vg.moveTo(-hw + 2.8, -hh + 0.55)
+  vg.lineTo( hw - 2.8, -hh + 0.55)
   vg.stroke()
 
   if isP3 then
@@ -1284,6 +1842,14 @@ local function drawPiece(pc, pal, gr, isShadowPass, isP3)
   local k = pc.kind
   if k == "DAIS" then
     drawDais(pc, pal, gr, isShadowPass, isP3)
+  elseif k == "BACKWALL" then
+    drawBackwall(pc, pal, gr, isShadowPass, isP3)
+  elseif k == "UNDERSEAT_CORE" then
+    drawUnderseatCore(pc, pal, gr, isShadowPass, isP3)
+  elseif k == "UNDERSEAT_ARCH" then
+    drawUnderseatArch(pc, pal, gr, isShadowPass, isP3)
+  elseif k == "SIDE_PANEL" then
+    drawSidePanel(pc, pal, gr, isShadowPass, isP3)
   elseif k == "SEAT" then
     drawSeat(pc, pal, gr, isShadowPass, isP3)
   elseif k == "PILLAR" then
@@ -1386,10 +1952,108 @@ local function evalPieceTransform(pc, idx, mode, prog, fadeProg, fc)
   return pc.ax, pc.ay, pc.arot, 1.0, 0.0, 0.0
 end
 
+local function bakeCanvas(w, h, ax, ay, drawFn, a1, a2, a3, a4, a5)
+  local lg = love.graphics
+  local c = lg.newCanvas(w, h, { msaa = 0, dpiscale = BAKE_DPI })
+  c:setFilter("linear", "linear")
+  local prevC = lg.getCanvas()
+  local prevSh = lg.getShader()
+  local prevSx, prevSy, prevSw, prevSh2 = lg.getScissor()
+  local prevB, prevA = lg.getBlendMode()
+  local pr, pg, pb, pa = lg.getColor()
+  lg.push("all")
+  lg.setScissor()
+  lg.setShader()
+  lg.setCanvas({ c, stencil = true })
+  lg.clear(0, 0, 0, 0)
+  lg.origin()
+  lg.setBlendMode("alpha", "alphamultiply")
+  vg.push()
+  vg.setIdentity()
+  vg.translate(ax, ay)
+  drawFn(a1, a2, a3, a4, a5)
+  vg.pop()
+  lg.pop()
+  if prevC then lg.setCanvas({ prevC, stencil = true }) else lg.setCanvas() end
+  lg.setShader(prevSh)
+  if prevSx then lg.setScissor(prevSx, prevSy, prevSw, prevSh2) else lg.setScissor() end
+  lg.setBlendMode(prevB, prevA)
+  lg.setColor(pr, pg, pb, pa)
+  vg.syncGraphicsState()
+  return c
+end
+
+local function renderIntactLayerDirect(layer, p, g, isShadowPass, isP3)
+  for i = 1, #THRONE_PIECES do
+    local pc = THRONE_PIECES[i]
+    if pc.layer == layer then
+      vg.push()
+      vg.translate(pc.ax, pc.ay)
+      if pc.arot ~= 0.0 then vg.rotate(pc.arot) end
+      drawPiece(pc, p, g, isShadowPass, isP3)
+      vg.pop()
+    end
+  end
+end
+
+local function getCacheSlot(root, pk, shIdx)
+  local byShadow = root[pk]
+  if not byShadow then
+    byShadow = {}
+    root[pk] = byShadow
+  end
+  local byItem = byShadow[shIdx]
+  if not byItem then
+    byItem = {}
+    byShadow[shIdx] = byItem
+  end
+  return byItem
+end
+
+local function getIntactLayerCanvas(layer, p, g, isShadowPass, isP3)
+  local pk = p.key or "p1"
+  local shIdx = isShadowPass and 2 or 1
+  local layerIdx = (layer == "BACK") and 1 or 2
+  local slot = getCacheSlot(LAYER_CACHE, pk, shIdx)
+  local c = slot[layerIdx]
+  if c then return c end
+  local w, h, ax, ay
+  if layer == "BACK" then
+    w, h, ax, ay = BACK_CANVAS_W, BACK_CANVAS_H, BACK_ANCHOR_X, BACK_ANCHOR_Y
+  else
+    w, h, ax, ay = FRONT_CANVAS_W, FRONT_CANVAS_H, FRONT_ANCHOR_X, FRONT_ANCHOR_Y
+  end
+  c = bakeCanvas(w, h, ax, ay, renderIntactLayerDirect, layer, p, g, isShadowPass, isP3)
+  slot[layerIdx] = c
+  return c
+end
+
+local function getPieceCanvas(pc, idx, p, g, isShadowPass, isP3)
+  local pk = p.key or "p1"
+  local shIdx = isShadowPass and 2 or 1
+  local slot = getCacheSlot(PIECE_CACHE, pk, shIdx)
+  local c = slot[idx]
+  if c then return c end
+  c = bakeCanvas(pc.bakeW, pc.bakeH, pc.bakeAx, pc.bakeAy, drawPiece, pc, p, g, isShadowPass, isP3)
+  slot[idx] = c
+  return c
+end
+
 local function drawLayer(layer, _e, fc, mode, prog, fadeProg, pal, gr, isShadowPass)
   local p = pal or mats.PALS.p1
   local g = gr or mats.GRADS[p.key] or mats.GRADS.p1
   local isP3 = (p.key == "p3")
+
+  -- Caminho rápido INTACT: 1 único drawCanvas por camada (Zero-GC, ~10x menos draw calls)
+  if mode == nil or mode == "INTACT" then
+    local c = getIntactLayerCanvas(layer, p, g, isShadowPass, isP3)
+    if layer == "BACK" then
+      vg.drawCanvas(c, BACK_ANCHOR_X, BACK_ANCHOR_Y, 1, 1)
+    else
+      vg.drawCanvas(c, FRONT_ANCHOR_X, FRONT_ANCHOR_Y, 1, 1)
+    end
+    return
+  end
 
   for i = 1, #THRONE_PIECES do
     local pc = THRONE_PIECES[i]
@@ -1400,7 +2064,12 @@ local function drawLayer(layer, _e, fc, mode, prog, fadeProg, pal, gr, isShadowP
         if alpha < 0.999 then vg.mulAlpha(alpha) end
         vg.translate(px, py)
         if prot ~= 0.0 then vg.rotate(prot) end
-        drawPiece(pc, p, g, isShadowPass, isP3)
+        if pc.bakeW ~= nil then
+          local c = getPieceCanvas(pc, i, p, g, isShadowPass, isP3)
+          vg.drawCanvas(c, pc.bakeAx, pc.bakeAy, 1, 1)
+        else
+          drawPiece(pc, p, g, isShadowPass, isP3)
+        end
         vg.pop()
 
         if not isShadowPass then
@@ -1672,8 +2341,8 @@ function M.runUnitTest()
   local deltaKb = 0
 
   local ok, err = pcall(function()
-    -- 1. Invariantes estruturais das 26 peças e física pré-calculada
-    assert(#M.PIECES == 26, "Expected 26 throne pieces, got " .. tostring(#M.PIECES))
+    -- 1. Invariantes estruturais das 34 peças e física pré-calculada
+    assert(#M.PIECES == 34, "Expected 34 throne pieces, got " .. tostring(#M.PIECES))
     local backCount, frontCount = 0, 0
     for i = 1, #M.PIECES do
       local pc = M.PIECES[i]
@@ -1687,7 +2356,7 @@ function M.runUnitTest()
       assert(pc.landY >= 67.0 and pc.landY <= 78.0, "Invalid landY on " .. tostring(pc.id))
       assert(pc.emergeY >= 68.0 and pc.emergeY <= 82.0, "Invalid emergeY on " .. tostring(pc.id))
     end
-    assert(backCount == 18, "Expected 18 BACK pieces, got " .. tostring(backCount))
+    assert(backCount == 26, "Expected 26 BACK pieces, got " .. tostring(backCount))
     assert(frontCount == 8, "Expected 8 FRONT pieces, got " .. tostring(frontCount))
 
     -- 2. Invariantes da pose sentada IK
@@ -1698,8 +2367,9 @@ function M.runUnitTest()
     assert(abs(TEST_POSE_SCRATCH.footLY - 59.0) < 1e-4 and abs(TEST_POSE_SCRATCH.footRY - 59.0) < 1e-4, "Expected footLY/RY == 59.0")
 
     -- 3. Canvas offscreen + ganchos de auditoria (convexidade, shadow, dash)
+    M.clearCache()
     testC = lg.newCanvas(384, 384, { msaa = 0, dpiscale = 1 })
-    lg.setCanvas(testC)
+    lg.setCanvas({ testC, stencil = true })
 
     love.math.triangulate = function(...)
       triCalls = triCalls + 1
@@ -1737,6 +2407,9 @@ function M.runUnitTest()
         assert(abs(vg.getAlpha() - 0.73) < 1e-4, "vg.getAlpha leaked in mode " .. mode)
       end
     end
+    assert(triCalls == 0, "Expected tri=0 during bake smoke test, got " .. tostring(triCalls))
+    assert(shadowCalls == 0, "Expected shadow=0 during bake smoke test, got " .. tostring(shadowCalls))
+    assert(dashCalls == 0, "Expected dash=0 during bake smoke test, got " .. tostring(dashCalls))
 
     -- 5. Benchmark Zero-GC estrito (120 frames, GC parado)
     local function runStep(f)
@@ -1801,7 +2474,7 @@ function M.runUnitTest()
     print("[UNIT BOSS4 THRONE ERR] " .. tostring(err))
     return false
   end
-  print(string.format("[UNIT BOSS4 THRONE ZERO-GC] OK 120f delta=%.2fKB tri=%d shadow=%d dash=%d pieces=26", deltaKb, triCalls, shadowCalls, dashCalls))
+  print(string.format("[UNIT BOSS4 THRONE ZERO-GC] OK 120f delta=%.2fKB tri=%d shadow=%d dash=%d pieces=34", deltaKb, triCalls, shadowCalls, dashCalls))
   return true
 end
 
