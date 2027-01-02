@@ -10,6 +10,7 @@
 local vg = require("src.render.vg")
 local mats = require("src.render.bosses.supremeReaperMaterials")
 local scythe = require("src.render.bosses.supremeReaperScythe")
+local throne = require("src.render.bosses.supremeReaperThrone")
 
 local M = {}
 
@@ -169,6 +170,28 @@ local MOCK_EMBEDDED_SCYTHE = {
   hasDualScythes = false, isPhase3 = false,
 }
 
+local DEATH_POSE_SCRATCH = {
+  shadowAlpha = 1.0, shadowOffsetX = 0.0, shadowScaleX = 1.0,
+  pelvisX = 0.0, pelvisY = 0.0, pelvisRot = 0.0, pelvisAlpha = 1.0,
+  spineAlpha = 1.0, legsAlpha = 1.0,
+  useLegIK = true,
+  footLX = -13.0, footLY = 59.0, footLRot = 0.0, kneeBendL = 1, footLDepth = 0.0, footLLiftFrac = 0.0,
+  footRX =  13.0, footRY = 59.0, footRRot = 0.0, kneeBendR = -1, footRDepth = 0.0, footRLiftFrac = 0.0,
+  vertDX = { 0.0, 0.0, 0.0, 0.0 },
+  vertDY = { 0.0, 0.0, 0.0, 0.0 },
+  vertAlpha = { 1.0, 1.0, 1.0, 1.0 },
+  torsoX = 0.0, torsoY = 0.0, torsoLean = 0.0, torsoAlpha = 1.0,
+  cloakAlpha = 1.0, cloakLift = 0.0, cloakDragX = 0.0,
+  shawlAlpha = 1.0, shawlLift = 0.0,
+  armsAlpha = 1.0,
+  armLMode = "OPEN", armLX = -30.5, armLY = 7.0, armLRot = -0.10, armLBend = -1, armLDir = -1, armLScale = 1.0, armLInFront = true,
+  armRMode = "OPEN", armRX =  30.5, armRY = 7.0, armRRot =  0.10, armRBend =  1, armRDir =  1, armRScale = 1.0, armRInFront = true,
+  scytheRGripX = nil, scytheRGripY = nil, scytheRGripRot = nil,
+  scytheLGripX = nil, scytheLGripY = nil, scytheLGripRot = nil,
+  headDetached = false, headX = 0.0, headY = 0.0, headTilt = 0.0, skullTilt = 0.0,
+  jawDrop = 0.0, hoodAlpha = 1.0, skullAlpha = 1.0,
+}
+
 -- ============================================================================
 -- 2. Helpers Convexos Internos
 -- ============================================================================
@@ -259,13 +282,13 @@ local function drawCrackedSeal(embedX, p, palSoul, fc)
   vg.pop()
 end
 
-local function drawShatterAndLanterns(e, p, palStart, palSoul, fc)
+local function drawShatterAndLanterns(e, p, palStart, palSoul, fc, diedOnThrone)
   if p >= 0.46 then return end
   local angles = e.deathLanternAngles
   local nAng = (angles and #angles > 0) and #angles or #DEFAULT_LANTERN_ANGLES
 
-  -- Colapso rápido do fio espectral entre lanternas (p < 0.12, sóbrio)
-  if p < 0.12 and nAng >= 2 then
+  -- Colapso rápido do fio espectral entre lanternas (p < 0.12, sóbrio) — omitido na morte entronizada
+  if not diedOnThrone and p < 0.12 and nAng >= 2 then
     local netA = 1.0 - seg(p, 0.00, 0.12)
     vg.beginPath()
     for i = 1, nAng do
@@ -284,8 +307,8 @@ local function drawShatterAndLanterns(e, p, palStart, palSoul, fc)
     vg.stroke()
   end
 
-  -- Anéis de estouro das lanternas no Ato 1
-  if p < 0.26 then
+  -- Anéis de estouro das lanternas no Ato 1 (omitido quando já absorvidas na Fase 3)
+  if not diedOnThrone and p < 0.26 then
     for i = 1, nAng do
       local a = (angles and angles[i]) or DEFAULT_LANTERN_ANGLES[i]
       local trigger = 0.04 + (i - 1) * 0.035
@@ -305,7 +328,8 @@ local function drawShatterAndLanterns(e, p, palStart, palSoul, fc)
   end
 
   -- Estilhaços de lanterna (1–12) e lascas de osso (13–20, sem auréola)
-  for i = 1, 20 do
+  local startIdx = diedOnThrone and 13 or 1
+  for i = startIdx, 20 do
     local s = SHARDS[i]
     if p >= s.tStart and p <= s.tStart + s.tDur then
       local u = seg(p, s.tStart, s.tStart + s.tDur)
@@ -335,14 +359,14 @@ local function drawShatterAndLanterns(e, p, palStart, palSoul, fc)
   end
 end
 
-local function drawMaskCracksAndPlume(p, fc, palSoul, collapseProg)
+local function drawMaskCracksAndPlume(p, fc, palSoul, headOffsetLocalY)
   if p < 0.28 or p >= 0.66 then return end
   local envIn = smoothstep(seg(p, 0.28, 0.36))
   local envOut = 1.0 - smoothstep(seg(p, 0.56, 0.66))
   local a = envIn * envOut
   if a <= 0.01 then return end
 
-  local headY = (mats.SKULL_LOCAL_Y + collapseProg * 10) * BODY_SCALE
+  local headY = (mats.SKULL_LOCAL_Y + (headOffsetLocalY or 0)) * BODY_SCALE
 
   -- Coluna vertical de alma escapando do crânio (círculo unitário escalado -> feathering suave)
   local plumeH = 95 + smoothstep(seg(p, 0.30, 0.58)) * 110
@@ -641,7 +665,8 @@ function M.draw(e, frameCount)
   local fc = frameCount or 0
   local maxT = max(1, e.deathMaxTimer or M.DURATION)
   local p = clamp01(e.deathProgress or (1 - ((e.deathTimer or 0) / maxT)))
-  local facing = ((e.facing or 1) < 0) and -1 or 1
+  local diedOnThrone = (e.diedOnThrone == true)
+  local facing = diedOnThrone and 1 or (((e.facing or 1) < 0) and -1 or 1)
   local palStart, grStart = selectPalette(false, e.isEnraged == true, e.isPhase3 == true)
   local palSoul, grSoul = mats.PALS.p1, mats.GRADS.p1
   local embedX = EMBED_X
@@ -657,6 +682,14 @@ function M.draw(e, frameCount)
   -- 2. Almas distantes (Tier 1 atrás do manto e da foice)
   drawSoulLayer(1, p, fc, palSoul)
 
+  -- 2B. Trono BACK rachando e desmoronando (quando derrotado na Fase 3 entronizada)
+  if diedOnThrone then
+    vg.push()
+    vg.scale(BODY_SCALE, BODY_SCALE)
+    throne.drawBack(e, fc, "SHATTER_DEATH", p, 0.0, palStart, grStart, false)
+    vg.pop()
+  end
+
   -- 3. Corpo principal (Atos 1–2 + fade out em Ato 3) ou manto colapsado (Atos 3–4)
   if p < 0.68 then
     local bodyFade = (p < 0.54) and 1.0 or (1.0 - smoothstep(seg(p, 0.54, 0.68)))
@@ -669,58 +702,128 @@ function M.draw(e, frameCount)
     local sx = (shakeAmp > 0) and (sin(fc * 2.13) * shakeAmp) or 0
     local sy = (shakeAmp > 0) and (cos(fc * 2.87) * shakeAmp * 0.65) or 0
 
-    local collapseP, jawDrop, scytheAng
-    if p < 0.25 then
-      local u1 = smoothstep(p / 0.25)
-      collapseP = u1 * 0.42
-      jawDrop = u1 * 0.45
-      scytheAng = lerp(0.0, 0.22, u1)
-    elseif p < 0.55 then
-      local u2 = smoothstep(seg(p, 0.25, 0.55))
-      collapseP = lerp(0.42, 0.88, u2)
-      jawDrop = lerp(0.45, 0.25, u2)
-      scytheAng = 0.0
-    else
-      collapseP = 0.94
-      jawDrop = 0.20
-      scytheAng = 0.0
-    end
+    local usePal = (p < 0.56) and palStart or palSoul
+    local useGr = (p < 0.56) and grStart or grSoul
 
-    MOCK_BODY.collapseProgress = collapseP
-    MOCK_BODY.jawDrop = jawDrop
-    MOCK_BODY.scytheAngle = scytheAng
     MOCK_BODY.walkPhase = 0
     MOCK_BODY.moveSpeedNorm = 0
     MOCK_BODY.clothWavePhase = (fc * 0.025) % 1
-    MOCK_BODY.tilt = sin(fc * 0.19) * 0.05 * (1 - seg(p, 0.35, 0.65))
-    MOCK_BODY.headTilt = collapseP * 0.16
-    MOCK_BODY.isUnarmed = (p >= 0.25)
     MOCK_BODY.isEnraged = e.isEnraged == true
     MOCK_BODY.isPhase3 = e.isPhase3 == true
     MOCK_BODY.hasDualScythes = false
 
-    local usePal = (p < 0.56) and palStart or palSoul
-    local useGr = (p < 0.56) and grStart or grSoul
+    local headOffsetLocalY = 0.0
+    if diedOnThrone then
+      local u1, u2
+      MOCK_BODY.collapseProgress = 0.0
+      MOCK_BODY.scytheAngle = 0.0
+      MOCK_BODY.tilt = 0.0
+      MOCK_BODY.headTilt = 0.0
+      MOCK_BODY.isUnarmed = true
 
-    vg.push()
-    vg.translate(sx, sy)
-    vg.scale(BODY_SCALE, BODY_SCALE)
-    vg.mulAlpha(bodyFade)
-    BODY_PARTS.drawBodyCore(MOCK_BODY, fc, 0, false, MOCK_BODY.isEnraged, MOCK_BODY.isPhase3, collapseP, usePal, useGr, false, nil)
-    if p < 0.25 then
-      scythe.drawOrnateScythe(MOCK_BODY, 0, false, MOCK_BODY.isEnraged, collapseP, fc, false, false)
-      scythe.drawGripHandOverlay(MOCK_BODY, 0, false, collapseP, false, fc, usePal, false)
+      if p < 0.25 then
+        u1 = smoothstep(p / 0.25)
+        MOCK_BODY.jawDrop = u1 * 0.45
+        throne.evalSeatedPose(DEATH_POSE_SCRATCH, MOCK_BODY, fc, true, 1.0, 0.0)
+        DEATH_POSE_SCRATCH.torsoLean = lerp(-0.04, 0.28, u1)
+        DEATH_POSE_SCRATCH.torsoY = DEATH_POSE_SCRATCH.torsoY + u1 * 3.5
+        DEATH_POSE_SCRATCH.headTilt = lerp(0.0, 0.24, u1)
+        DEATH_POSE_SCRATCH.jawDrop = u1 * 0.45
+        DEATH_POSE_SCRATCH.armRX = lerp(30.5, 29.0, u1)
+        DEATH_POSE_SCRATCH.armRY = lerp(7.0, 9.5, u1)
+        DEATH_POSE_SCRATCH.armLX = lerp(-30.5, -29.0, u1)
+        DEATH_POSE_SCRATCH.armLY = lerp(7.0, 9.5, u1)
+      else
+        u2 = smoothstep(seg(p, 0.25, 0.55))
+        local sitB = lerp(1.0, 0.35, u2)
+        MOCK_BODY.jawDrop = lerp(0.45, 0.25, u2)
+        throne.evalSeatedPose(DEATH_POSE_SCRATCH, MOCK_BODY, fc, true, sitB, 0.0)
+        DEATH_POSE_SCRATCH.pelvisY = lerp(14.5, 22.0, u2)
+        DEATH_POSE_SCRATCH.torsoY = DEATH_POSE_SCRATCH.torsoY + lerp(3.5, 11.0, u2)
+        DEATH_POSE_SCRATCH.torsoLean = lerp(0.28, 0.42, u2)
+        DEATH_POSE_SCRATCH.headTilt = lerp(0.24, 0.34, u2)
+        DEATH_POSE_SCRATCH.jawDrop = lerp(0.45, 0.25, u2)
+        DEATH_POSE_SCRATCH.armLX = lerp(-29.0, -21.0, u2)
+        DEATH_POSE_SCRATCH.armLY = lerp(9.5, 28.0, u2)
+        DEATH_POSE_SCRATCH.armLRot = lerp(-0.10, -0.55, u2)
+        DEATH_POSE_SCRATCH.armRX = lerp(29.0, 21.0, u2)
+        DEATH_POSE_SCRATCH.armRY = lerp(9.5, 28.0, u2)
+        DEATH_POSE_SCRATCH.armRRot = lerp(0.10, 0.55, u2)
+      end
+
+      headOffsetLocalY = (DEATH_POSE_SCRATCH.pelvisY or 0) + (DEATH_POSE_SCRATCH.torsoY or 0) + (DEATH_POSE_SCRATCH.headY or 0)
+
+      vg.push()
+      vg.translate(sx, sy)
+      vg.scale(BODY_SCALE, BODY_SCALE)
+      vg.mulAlpha(bodyFade)
+      BODY_PARTS.drawBodyCore(MOCK_BODY, fc, 0, false, MOCK_BODY.isEnraged, MOCK_BODY.isPhase3, 0.0, usePal, useGr, false, nil, DEATH_POSE_SCRATCH)
+      if p < 0.25 then
+        -- 2 foices flutuantes perdendo o controle telecinético (sem mão falsa)
+        scythe.drawFreeScythe(lerp(50.0, 56.0, u1), lerp(-18.0, -4.0, u1), lerp(0.14, 0.55, u1), 0.86, false, false, true, true, false, true)
+        local lFade = 1.0 - smoothstep(seg(p, 0.12, 0.25))
+        if lFade > 0.01 then
+          vg.push()
+          vg.mulAlpha(lFade)
+          scythe.drawFreeScythe(lerp(-50.0, -56.0, u1), lerp(-18.0, -6.0, u1), lerp(-0.14, -0.48, u1), 0.86, false, false, true, true, false, false)
+          vg.pop()
+        end
+      end
+      vg.pop()
+    else
+      local collapseP, jawDrop, scytheAng
+      if p < 0.25 then
+        local u1 = smoothstep(p / 0.25)
+        collapseP = u1 * 0.42
+        jawDrop = u1 * 0.45
+        scytheAng = lerp(0.0, 0.22, u1)
+      elseif p < 0.55 then
+        local u2 = smoothstep(seg(p, 0.25, 0.55))
+        collapseP = lerp(0.42, 0.88, u2)
+        jawDrop = lerp(0.45, 0.25, u2)
+        scytheAng = 0.0
+      else
+        collapseP = 0.94
+        jawDrop = 0.20
+        scytheAng = 0.0
+      end
+
+      MOCK_BODY.collapseProgress = collapseP
+      MOCK_BODY.jawDrop = jawDrop
+      MOCK_BODY.scytheAngle = scytheAng
+      MOCK_BODY.tilt = sin(fc * 0.19) * 0.05 * (1 - seg(p, 0.35, 0.65))
+      MOCK_BODY.headTilt = collapseP * 0.16
+      MOCK_BODY.isUnarmed = (p >= 0.25)
+      headOffsetLocalY = collapseP * 10.0
+
+      vg.push()
+      vg.translate(sx, sy)
+      vg.scale(BODY_SCALE, BODY_SCALE)
+      vg.mulAlpha(bodyFade)
+      BODY_PARTS.drawBodyCore(MOCK_BODY, fc, 0, false, MOCK_BODY.isEnraged, MOCK_BODY.isPhase3, collapseP, usePal, useGr, false, nil)
+      if p < 0.25 then
+        scythe.drawOrnateScythe(MOCK_BODY, 0, false, MOCK_BODY.isEnraged, collapseP, fc, false, false)
+        scythe.drawGripHandOverlay(MOCK_BODY, 0, false, collapseP, false, fc, usePal, false)
+      end
+      vg.pop()
     end
-    vg.pop()
 
-    drawMaskCracksAndPlume(p, fc, palSoul, collapseP)
+    drawMaskCracksAndPlume(p, fc, palSoul, headOffsetLocalY)
+  end
+
+  -- 3B. Trono FRONT (rachaduras douradas no Ato 1, ossos caindo e sumindo nos Atos 2–4)
+  if diedOnThrone then
+    vg.push()
+    vg.scale(BODY_SCALE, BODY_SCALE)
+    throne.drawFront(e, fc, "SHATTER_DEATH", p, 0.0, palStart, grStart, false)
+    vg.pop()
   end
 
   -- 4. Capa rasgada desabada + costelas soltas + crânio (Atos 3–4)
   drawCollapsedCloak(p, palSoul, grSoul)
 
   -- 5. Estilhaçamento das lanternas e lascas de osso (Atos 1–2) + cinzas (Ato 3)
-  drawShatterAndLanterns(e, p, palStart, palSoul, fc)
+  drawShatterAndLanterns(e, p, palStart, palSoul, fc, diedOnThrone)
   drawCinders(p, fc, palSoul)
 
   -- 6. Foice colossal cravada como monumento (Atos 2–4)
@@ -768,18 +871,22 @@ function M.runUnitTest()
       deathLanternAngles = { 0.2, 2.3, 4.4 },
     }
 
-    -- Varredura em 16 instantes pelos 4 Atos + preservação de alpha
-    for i = 0, 15 do
-      mock.deathProgress = i / 15
-      mock.deathTimer = M.DURATION * (1 - mock.deathProgress)
-      vg.reset(); vg.setAlpha(0.80)
-      M.draw(mock, 20 + i * 12)
-      assert(abs(vg.getAlpha() - 0.80) < 1e-4, "vg alpha leaked in death frame " .. i)
+    -- Varredura em 16 instantes pelos 4 Atos (em pé e entronizado) + preservação de alpha
+    for mode = 0, 1 do
+      mock.diedOnThrone = (mode == 1)
+      for i = 0, 15 do
+        mock.deathProgress = i / 15
+        mock.deathTimer = M.DURATION * (1 - mock.deathProgress)
+        vg.reset(); vg.setAlpha(0.80)
+        M.draw(mock, 20 + i * 12)
+        assert(abs(vg.getAlpha() - 0.80) < 1e-4, "vg alpha leaked in death frame " .. i .. " throne=" .. tostring(mock.diedOnThrone))
+      end
     end
     assert(shadowCalls == 0, "Expected shadowCalls=0 in supremeReaperDeath, got " .. tostring(shadowCalls))
 
-    -- Zero-GC & Convexidade estrita por 120 frames
+    -- Zero-GC & Convexidade estrita por 120 frames (alternando morte em pé e no trono)
     local function runStep(f)
+      mock.diedOnThrone = (f % 2 == 0)
       mock.deathProgress = ((f - 1) % 120) / 119
       mock.deathTimer = M.DURATION * (1 - mock.deathProgress)
       vg.reset()

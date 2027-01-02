@@ -416,6 +416,16 @@ M.PALS = {
     scytheIronDark  = "#180d10",
     scytheIronMid   = "#3d2429",
     scytheIronLit   = "#6e464d",
+
+    -- Trono de Ossos Dourados (Ouro-Relicário envelhecido / Gothic-Ink)
+    throneInk       = "#120c05",
+    throneGoldDeep  = "#4d3512",
+    throneGoldShade = "#785620",
+    throneGoldMid   = "#ad8237",
+    throneGoldLit   = "#d9b464",
+    throneGoldHi    = "#f2de9b",
+    throneStoneDark = "#1b1d24",
+    throneStoneMid  = "#2d303a",
   },
 
   p2 = {
@@ -530,6 +540,16 @@ M.PALS = {
     scytheIronDark  = "#12090b",
     scytheIronMid   = "#2f1b1f",
     scytheIronLit   = "#57363c",
+
+    -- Trono de Ossos Dourados (Véu Negro)
+    throneInk       = "#0d0804",
+    throneGoldDeep  = "#3e290d",
+    throneGoldShade = "#634418",
+    throneGoldMid   = "#8f6829",
+    throneGoldLit   = "#ba9349",
+    throneGoldHi    = "#d9ba79",
+    throneStoneDark = "#13141a",
+    throneStoneMid  = "#21232b",
   },
 
   p3 = {
@@ -644,6 +664,16 @@ M.PALS = {
     scytheIronDark  = "#0d0709",
     scytheIronMid   = "#251518",
     scytheIronLit   = "#472c31",
+
+    -- Trono de Ossos Dourados (Trono Desperto)
+    throneInk       = "#090603",
+    throneGoldDeep  = "#38230b",
+    throneGoldShade = "#5e3e15",
+    throneGoldMid   = "#8c6222",
+    throneGoldLit   = "#bf9343",
+    throneGoldHi    = "#e3c278",
+    throneStoneDark = "#101117",
+    throneStoneMid  = "#1c1e26",
   },
 
   vuln = {
@@ -756,6 +786,16 @@ M.PALS = {
     scytheIronDark  = "#191618",
     scytheIronMid   = "#332d30",
     scytheIronLit   = "#524a4d",
+
+    -- Trono de Ossos Dourados (Apagado / Recovery)
+    throneInk       = "#141210",
+    throneGoldDeep  = "#3c3934",
+    throneGoldShade = "#5a554c",
+    throneGoldMid   = "#787266",
+    throneGoldLit   = "#999182",
+    throneGoldHi    = "#bab2a2",
+    throneStoneDark = "#1c1e24",
+    throneStoneMid  = "#2c2f38",
   },
 }
 
@@ -777,6 +817,27 @@ end
 
 function M.selectBackLegPalette(pal)
   return (pal and pal.key and M.BACK_LEG_PALS[pal.key]) or pal
+end
+
+-- Sub-paletas estáticas do Trono de Ossos Dourados (proxy Zero-GC p/ M.drawAnatomicalBone)
+M.THRONE_BONE_PALS = {}
+for _, pk in ipairs({ "p1", "p2", "p3", "vuln" }) do
+  local src = M.PALS[pk]
+  local dst = {}
+  for k, v in pairs(src) do
+    dst[k] = v
+  end
+  dst.boneInk    = src.throneInk
+  dst.boneShadow = src.throneGoldDeep
+  dst.boneShade  = src.throneGoldShade
+  dst.boneMid    = src.throneGoldMid
+  dst.boneLit    = src.throneGoldLit
+  dst.boneHi     = src.throneGoldHi
+  M.THRONE_BONE_PALS[pk] = dst
+end
+
+function M.selectThroneBonePalette(pal)
+  return (pal and pal.key and M.THRONE_BONE_PALS[pal.key]) or M.THRONE_BONE_PALS.p1
 end
 
 -- ============================================================================
@@ -932,6 +993,17 @@ local function buildPhaseGrads(pal)
       { 0.40, pal.skullForehead },
       { 0.74, pal.skullMid },
       { 1.00, pal.skullLit },
+    })),
+    -- Gradientes do Trono de Ossos Dourados (2)
+    throneGoldBone = makeLinDesc(vg.compileStops({
+      { 0.0, pal.throneGoldHi },
+      { 0.46, pal.throneGoldLit },
+      { 1.0, pal.throneGoldShade },
+    })),
+    throneDais = makeLinDesc(vg.compileStops({
+      { 0.0, pal.throneStoneMid },
+      { 0.58, pal.throneStoneDark },
+      { 1.0, pal.throneInk },
     })),
   }
 end
@@ -1959,6 +2031,9 @@ local REQUIRED_PAL_KEYS = {
   "scytheBladeLit", "scytheBladeHi", "scytheBladeGlint",
   "scytheShaftDark", "scytheShaftMid", "scytheShaftLit", "scytheShaftHi",
   "scytheIronDark", "scytheIronMid", "scytheIronLit",
+  -- Novas chaves do Trono de Ossos Dourados (8)
+  "throneInk", "throneGoldDeep", "throneGoldShade", "throneGoldMid",
+  "throneGoldLit", "throneGoldHi", "throneStoneDark", "throneStoneMid",
 }
 
 local REQUIRED_GRAD_KEYS = {
@@ -1968,6 +2043,8 @@ local REQUIRED_GRAD_KEYS = {
   "lanternCore", "lanternAura", "haloGlow",
   -- Novos gradientes obscuros / anatômicos (6)
   "mistPlume", "mistGround", "eyeBlood", "cloakBack", "cloakShawl", "skullShade",
+  -- Novos gradientes do Trono de Ossos Dourados (2)
+  "throneGoldBone", "throneDais",
 }
 
 local REQUIRED_POLY_KEYS = {
@@ -2028,6 +2105,21 @@ function M.runPhase1UnitTest()
     assert(M.selectPalette(false, true, false).key == "p2", "selectPalette p2 failed")
     assert(M.selectPalette(false, false, false).key == "p1", "selectPalette p1 failed")
 
+    -- 3b. Proxy Zero-GC do Trono de Ossos Dourados
+    for _, pk in ipairs({ "p1", "p2", "p3", "vuln" }) do
+      local pal = M.PALS[pk]
+      local tPal = M.selectThroneBonePalette(pal)
+      assert(tPal == M.THRONE_BONE_PALS[pk], "selectThroneBonePalette mismatch for " .. pk)
+      assert(tPal.boneInk == pal.throneInk, "throne boneInk mismatch for " .. pk)
+      assert(tPal.boneShadow == pal.throneGoldDeep, "throne boneShadow mismatch for " .. pk)
+      assert(tPal.boneShade == pal.throneGoldShade, "throne boneShade mismatch for " .. pk)
+      assert(tPal.boneMid == pal.throneGoldMid, "throne boneMid mismatch for " .. pk)
+      assert(tPal.boneLit == pal.throneGoldLit, "throne boneLit mismatch for " .. pk)
+      assert(tPal.boneHi == pal.throneGoldHi, "throne boneHi mismatch for " .. pk)
+    end
+    assert(M.selectThroneBonePalette(nil) == M.THRONE_BONE_PALS.p1, "selectThroneBonePalette nil fallback failed")
+    assert(M.PALS.p1.throneGoldLit ~= M.PALS.vuln.throneGoldLit, "P1 and Vuln throne gold colors must differ")
+
     -- 4. Buffers scratch
     for _, bk in ipairs(REQUIRED_POLY_KEYS) do
       assert(type(M.POLY[bk]) == "table" and #M.POLY[bk] >= 6, "Invalid POLY buffer " .. bk)
@@ -2078,10 +2170,16 @@ function M.runPhase1UnitTest()
       vg.fillRect(96, 12, 18, 36)
       vg.setFillGradient(setLin(gr.skullShade, 54, 10, 54, 34))
       vg.fillCircle(54, 22, 10, 12)
+      vg.setFillGradient(setLin(gr.throneGoldBone, 14, 70, 42, 70))
+      vg.fillRect(14, 70, 28, 12)
+      vg.setFillGradient(setLin(gr.throneDais, 14, 84, 14, 96))
+      vg.fillRect(14, 84, 48, 12)
       vg.setFillGradient(nil)
       -- 4 novas primitivas ósseas (normal + shadow pass + flareMul escultural)
       M.drawAnatomicalBone(24, 36, 24, 72, 3.6, 3.0, 3.2, pal, false, 1, 1.15)
       M.drawAnatomicalBone(36, 36, 36, 72, 3.6, 3.0, 3.2, pal, true, -1, 1.15)
+      local thronePal = M.selectThroneBonePalette(pal)
+      M.drawAnatomicalBone(108, 36, 108, 72, 3.6, 3.0, 3.2, thronePal, false, 1, 1.15)
       M.drawBoneHandOpen(48, 32, -1, 1.0, pal, false)
       M.drawBoneHandOpen(62, 32, 1, 1.0, pal, true)
       M.drawBoneHandGrip(78, 48, 3.6, pal, false)

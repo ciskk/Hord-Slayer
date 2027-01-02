@@ -7,8 +7,17 @@
 local vg = require("src.render.vg")
 local mats = require("src.render.bosses.supremeReaperMaterials")
 local scythe = require("src.render.bosses.supremeReaperScythe")
+local throne = require("src.render.bosses.supremeReaperThrone")
 
 local M = {}
+
+local IS_THRONE_SKILL = {
+  THRONE_IDLE = true,
+  THRONE_DUAL_SWEEP = true,
+  THRONE_SCISSOR_GUILLOTINE = true,
+  THRONE_WELL_RING = true,
+  THRONE_ORBIT_SCYTHES = true,
+}
 
 local sin = math.sin
 local cos = math.cos
@@ -73,6 +82,8 @@ local function makePoseTable()
 
     -- Campos estendidos de foice livre & 2 mãos
     useFreeScythe = true,
+    freeFloatScythes = false,
+    _isThronePose = false,
     twoHandGrip = false,
     scytheRVisible = true,
     scytheRX = REST_RX, scytheRY = REST_RY, scytheRRot = REST_ROT, scytheRScale = 1.0,
@@ -139,6 +150,8 @@ local function resetPose(p)
   p.jawDrop = 0.0; p.hoodAlpha = 1.0; p.skullAlpha = 1.0
 
   p.useFreeScythe = true
+  p.freeFloatScythes = false
+  p._isThronePose = false
   p.twoHandGrip = false
   p.scytheRVisible = true
   p.scytheRX = REST_RX; p.scytheRY = REST_RY; p.scytheRRot = REST_ROT; p.scytheRScale = 1.0
@@ -1089,12 +1102,273 @@ local function copyLegsFromWalk(p, walkPose)
 end
 
 -- ============================================================================
+-- 3B. Coreografia Sentada no Trono (Fase 3 — 5 Ataques & Foices Flutuantes)
+-- ============================================================================
+local function evalThroneAttackPose(skill, phase, t, step, _aimLocal, fc, e, p, anim)
+  resetPose(p)
+  local lb = (e and e.throneLookBias) or 0.0
+  throne.evalSeatedPose(p, e, fc, true, 1.0, lb)
+  t = clamp01(t or 0)
+  step = step or 1
+  local f = fc or 0.0
+  local pulseU = 0.0
+  if anim and (anim.pulseTimer or 0) > 0 and (anim.pulseDur or 0) > 0 then
+    pulseU = clamp01(anim.pulseTimer / anim.pulseDur)
+  end
+
+  local idleRY = -18.0 + sin(f * 0.05 + 1.2) * 4.0
+  local idleLY = -18.0 + sin(f * 0.05 - 1.2) * 4.0
+  local idleRRot =  0.14 + sin(f * 0.04 + 0.5) * 0.03
+  local idleLRot = -0.14 - sin(f * 0.04 - 0.5) * 0.03
+
+  p.useFreeScythe = true
+  p.freeFloatScythes = true
+  p._isThronePose = true
+  p.twoHandGrip = false
+  p.scytheRVisible = true
+  p.scytheRX = 50.0; p.scytheRY = idleRY; p.scytheRRot = idleRRot
+  p.scytheRScale = DUAL_SCALE; p.scytheRFlipX = true; p.scytheRBehindBody = false; p.scytheREmbedded = false
+  p.scytheLVisible = true
+  p.scytheLX = -50.0; p.scytheLY = idleLY; p.scytheLRot = idleLRot
+  p.scytheLScale = DUAL_SCALE; p.scytheLFlipX = false; p.scytheLBehindBody = false; p.scytheLEmbedded = false
+
+  if skill == "THRONE_DUAL_SWEEP" then
+    if step == 1 then
+      if phase == "WINDUP" then
+        local u = smoothstep(t)
+        p.armRX = lerp(30.5, 34.0, u); p.armRY = lerp(7.0, -14.0, u); p.armRRot = lerp(0.10, -0.55, u)
+        p.torsoLean = lerp(-0.04, -0.10, u)
+        p.jawDrop = 0.06 + u * 0.14
+        p.scytheRX = lerp(50.0, 58.0, u); p.scytheRY = lerp(idleRY, -32.0, u)
+        p.scytheRRot = lerp(idleRRot, -1.05, u); p.scytheRScale = 0.90
+      elseif phase == "STRIKE" then
+        local u = easeInOutQuad(t)
+        p.armRX = lerp(34.0, 10.0, u); p.armRY = lerp(-14.0, 4.0, u); p.armRRot = lerp(-0.55, 0.55, u)
+        p.torsoLean = lerp(-0.10, 0.10, u)
+        p.jawDrop = 0.10 + sin(t * PI) * 0.28
+        p.cloakLift = sin(t * PI) * 4.5
+        p.scytheRX = lerp(58.0, 18.0, u); p.scytheRY = lerp(-32.0, 8.0, u)
+        p.scytheRRot = lerp(-1.05, 1.45, u); p.scytheRScale = 0.90
+        p.slashRAlpha = sin(t * PI); p.slashRKind = "CRIMSON"; p.slashRWidth = 1.45
+      else
+        local u = smoothstep(t)
+        p.armRX = lerp(10.0, 30.5, u); p.armRY = lerp(4.0, 7.0, u); p.armRRot = lerp(0.55, 0.10, u)
+        p.torsoLean = lerp(0.10, -0.04, u)
+        p.scytheRX = lerp(18.0, 50.0, u); p.scytheRY = lerp(8.0, idleRY, u)
+        p.scytheRRot = lerp(1.45, idleRRot, u); p.scytheRScale = lerp(0.90, DUAL_SCALE, u)
+      end
+    else
+      if phase == "WINDUP" then
+        local u = smoothstep(t)
+        p.armRX = lerp(10.0, 30.5, u); p.armRY = lerp(4.0, 7.0, u); p.armRRot = lerp(0.55, 0.10, u)
+        p.scytheRX = lerp(18.0, 50.0, u); p.scytheRY = lerp(8.0, idleRY, u)
+        p.scytheRRot = lerp(1.45, idleRRot, u); p.scytheRScale = lerp(0.90, DUAL_SCALE, u)
+        p.armLX = lerp(-30.5, -34.0, u); p.armLY = lerp(7.0, -14.0, u); p.armLRot = lerp(-0.10, 0.55, u)
+        p.torsoLean = lerp(0.10, -0.10, u)
+        p.jawDrop = 0.06 + u * 0.14
+        p.scytheLX = lerp(-50.0, -58.0, u); p.scytheLY = lerp(idleLY, -32.0, u)
+        p.scytheLRot = lerp(idleLRot, 1.05, u); p.scytheLScale = 0.90
+      elseif phase == "STRIKE" then
+        local u = easeInOutQuad(t)
+        p.armLX = lerp(-34.0, -10.0, u); p.armLY = lerp(-14.0, 4.0, u); p.armLRot = lerp(0.55, -0.55, u)
+        p.torsoLean = lerp(-0.10, 0.10, u)
+        p.jawDrop = 0.10 + sin(t * PI) * 0.28
+        p.cloakLift = sin(t * PI) * 4.5
+        p.scytheLX = lerp(-58.0, -18.0, u); p.scytheLY = lerp(-32.0, 8.0, u)
+        p.scytheLRot = lerp(1.05, -1.45, u); p.scytheLScale = 0.90
+        p.slashLAlpha = sin(t * PI); p.slashLKind = "CRIMSON"; p.slashLWidth = 1.45
+      else
+        local u = smoothstep(t)
+        p.armLX = lerp(-10.0, -30.5, u); p.armLY = lerp(4.0, 7.0, u); p.armLRot = lerp(-0.55, -0.10, u)
+        p.torsoLean = lerp(0.10, -0.04, u)
+        p.scytheLX = lerp(-18.0, -50.0, u); p.scytheLY = lerp(8.0, idleLY, u)
+        p.scytheLRot = lerp(-1.45, idleLRot, u); p.scytheLScale = lerp(0.90, DUAL_SCALE, u)
+      end
+    end
+
+  elseif skill == "THRONE_SCISSOR_GUILLOTINE" then
+    if phase == "WINDUP" then
+      local u = smoothstep(t)
+      p.armRX = lerp(30.5, 42.0, u); p.armRY = lerp(7.0, -4.0, u); p.armRRot = lerp(0.10, -0.35, u)
+      p.armLX = lerp(-30.5, -42.0, u); p.armLY = lerp(7.0, -4.0, u); p.armLRot = lerp(-0.10, 0.35, u)
+      p.torsoLean = lerp(-0.04, -0.12, u)
+      p.headTilt = lerp(lb * 0.14, 0.0, u)
+      p.jawDrop = 0.08 + u * 0.16
+      p.scytheRX = lerp(50.0, 66.0, u); p.scytheRY = lerp(idleRY, -28.0, u)
+      p.scytheRRot = lerp(idleRRot, -0.78, u); p.scytheRScale = 0.90
+      p.scytheLX = lerp(-50.0, -66.0, u); p.scytheLY = lerp(idleLY, -28.0, u)
+      p.scytheLRot = lerp(idleLRot, 0.78, u); p.scytheLScale = 0.90
+    elseif phase == "STRIKE" then
+      local u = easeOutCubic(t)
+      p.armRX = lerp(42.0, -6.0, u); p.armRY = lerp(-4.0, 2.0, u); p.armRRot = lerp(-0.35, 0.75, u)
+      p.armLX = lerp(-42.0, 6.0, u); p.armLY = lerp(-4.0, 4.0, u); p.armLRot = lerp(0.35, -0.75, u)
+      p.torsoLean = lerp(-0.12, 0.14, u)
+      p.jawDrop = 0.10 + sin(t * PI) * 0.34
+      p.cloakLift = sin(t * PI) * 5.0
+      p.scytheRX = lerp(66.0, -10.0, u); p.scytheRY = lerp(-28.0, 14.0, u)
+      p.scytheRRot = lerp(-0.78, 1.38, u); p.scytheRScale = 0.92
+      p.scytheLX = lerp(-66.0, 10.0, u); p.scytheLY = lerp(-28.0, 14.0, u)
+      p.scytheLRot = lerp(0.78, -1.38, u); p.scytheLScale = 0.92
+      local sa = sin(t * PI)
+      p.slashRAlpha = sa; p.slashRKind = "CRIMSON"; p.slashRWidth = 1.45
+      p.slashLAlpha = sa; p.slashLKind = "CRIMSON"; p.slashLWidth = 1.45
+    else
+      local u = smoothstep(t)
+      p.armRX = lerp(-6.0, 30.5, u); p.armRY = lerp(2.0, 7.0, u); p.armRRot = lerp(0.75, 0.10, u)
+      p.armLX = lerp(6.0, -30.5, u); p.armLY = lerp(4.0, 7.0, u); p.armLRot = lerp(-0.75, -0.10, u)
+      p.torsoLean = lerp(0.14, -0.04, u)
+      p.scytheRX = lerp(-10.0, 50.0, u); p.scytheRY = lerp(14.0, idleRY, u)
+      p.scytheRRot = lerp(1.38, idleRRot, u); p.scytheRScale = lerp(0.92, DUAL_SCALE, u)
+      p.scytheLX = lerp(10.0, -50.0, u); p.scytheLY = lerp(14.0, idleLY, u)
+      p.scytheLRot = lerp(-1.38, idleLRot, u); p.scytheLScale = lerp(0.92, DUAL_SCALE, u)
+    end
+
+  elseif skill == "DEATH_TOLL" then
+    if phase == "CHANNEL" or phase == "WINDUP" then
+      local pl = sin(f * 0.14) * 2.0
+      p.armRX = 28.0; p.armRY = -23.0 + pl; p.armRRot = -0.35
+      p.armLX = -28.0; p.armLY = -23.0 + pl; p.armLRot = 0.35
+      p.torsoLean = -0.10
+      p.headTilt = -0.12
+      p.skullTilt = -0.06
+      p.jawDrop = 0.14 + 0.08 * sin(f * 0.12)
+      p.scytheRX = 54.0; p.scytheRY = -26.0 + sin(f * 0.08) * 3.0; p.scytheRRot = 0.08
+      p.scytheLX = -54.0; p.scytheLY = -26.0 - sin(f * 0.08) * 3.0; p.scytheLRot = -0.08
+    elseif phase == "STRIKE" then
+      local cp = sin(min(1.0, t * 1.45) * PI)
+      p.armRX = 28.0 + cp * 5.0; p.armRY = -23.0 + cp * 10.0; p.armRRot = -0.35 + cp * 0.30
+      p.armLX = -28.0 - cp * 5.0; p.armLY = -23.0 + cp * 10.0; p.armLRot = 0.35 - cp * 0.30
+      p.torsoLean = -0.10 + cp * 0.14
+      p.headTilt = -0.14 + cp * 0.08
+      p.jawDrop = 0.16 + cp * 0.32
+      p.scytheRX = 54.0 + cp * 8.0; p.scytheRY = -26.0 + cp * 12.0; p.scytheRRot = 0.08 + cp * 0.24
+      p.scytheLX = -54.0 - cp * 8.0; p.scytheLY = -26.0 + cp * 12.0; p.scytheLRot = -0.08 - cp * 0.24
+      p.slamImpactU = seg(t, 0.12, 0.95); p.slamX = 0.0; p.slamY = GROUND_LOCAL_Y; p.slamKind = "GOLD"
+    else
+      local u = smoothstep(t)
+      p.armRX = lerp(28.0, 30.5, u); p.armRY = lerp(-23.0, 7.0, u); p.armRRot = lerp(-0.35, 0.10, u)
+      p.armLX = lerp(-28.0, -30.5, u); p.armLY = lerp(-23.0, 7.0, u); p.armLRot = lerp(0.35, -0.10, u)
+      p.torsoLean = lerp(-0.10, -0.04, u)
+      p.headTilt = lerp(-0.12, lb * 0.14, u)
+      p.scytheRX = lerp(54.0, 50.0, u); p.scytheRY = lerp(-26.0, idleRY, u); p.scytheRRot = lerp(0.08, idleRRot, u)
+      p.scytheLX = lerp(-54.0, -50.0, u); p.scytheLY = lerp(-26.0, idleLY, u); p.scytheLRot = lerp(-0.08, idleLRot, u)
+    end
+
+  elseif skill == "THRONE_WELL_RING" then
+    local hold = sin(t * PI)
+    p.armRX = lerp(30.5, 34.0, hold); p.armRY = lerp(7.0, 16.0, hold); p.armRRot = lerp(0.10, 0.42, hold)
+    p.armLX = lerp(-30.5, -34.0, hold); p.armLY = lerp(7.0, 16.0, hold); p.armLRot = lerp(-0.10, -0.42, hold)
+    p.torsoLean = lerp(-0.04, 0.10, hold)
+    p.jawDrop = 0.08 + hold * 0.22
+    p.cloakLift = hold * 4.5
+    p.scytheRX = 50.0 + hold * 8.0; p.scytheRY = idleRY + hold * 10.0; p.scytheRRot = idleRRot + hold * 0.22
+    p.scytheLX = -50.0 - hold * 8.0; p.scytheLY = idleLY + hold * 10.0; p.scytheLRot = idleLRot - hold * 0.22
+    p.slamImpactU = seg(t, 0.10, 0.95); p.slamX = 0.0; p.slamY = GROUND_LOCAL_Y; p.slamKind = "CYAN"
+
+  elseif skill == "THRONE_ORBIT_SCYTHES" then
+    if phase == "RECOVER" then
+      local u = smoothstep(t)
+      p.armRX = lerp(37.0, 30.5, u); p.armRY = lerp(-6.0, 7.0, u); p.armRRot = lerp(-0.25, 0.10, u)
+      p.armLX = lerp(-37.0, -30.5, u); p.armLY = lerp(-6.0, 7.0, u); p.armLRot = lerp(0.25, -0.10, u)
+      p.scytheRVisible = true; p.scytheLVisible = true
+      p.scytheRX = lerp(72.0, 50.0, u); p.scytheRY = lerp(-10.0, idleRY, u); p.scytheRRot = lerp(0.45, idleRRot, u)
+      p.scytheLX = lerp(-72.0, -50.0, u); p.scytheLY = lerp(-10.0, idleLY, u); p.scytheLRot = lerp(-0.45, idleLRot, u)
+    else
+      local lev = sin(f * 0.10) * 3.0
+      p.armRX = 37.0 + pulseU * 3.5; p.armRY = -6.0 + lev - pulseU * 3.0; p.armRRot = -0.25 - pulseU * 0.18
+      p.armLX = -37.0 - pulseU * 3.5; p.armLY = -6.0 - lev - pulseU * 3.0; p.armLRot = 0.25 + pulseU * 0.18
+      p.torsoLean = -0.06 + pulseU * 0.10
+      p.jawDrop = 0.10 + pulseU * 0.24
+      p.shawlLift = 2.0 + pulseU * 3.0
+      p.cloakLift = 3.0 + sin(f * 0.12) * 1.5
+      p.scytheRVisible = false
+      p.scytheLVisible = false
+    end
+  end
+end
+
+-- ============================================================================
 -- 4. API Pública de Avaliação de Pose
 -- ============================================================================
 function M.evalAttackPose(e, fc, isVuln, isEnraged, isP3, effCollapse, walkPose)
   if not e or isVuln then return nil end
   local st = e.actionState
   if st == "SPAWN_INTRO" or st == "DEATH_COLLAPSE" or st == "RECOVERY" then return nil end
+
+  -- Fase 3: Remontagem do Trono (nunca sobrescrever com PHASE_CINEMATIC em pé)
+  if e.throneState == "REASSEMBLING" then
+    local tp = e.throneProgress or 0.0
+    if tp >= 0.75 then
+      evalThroneAttackPose("THRONE_IDLE", "IDLE", 0.0, 1, 0.0, fc or 0, e, ATTACK_POSE_SCRATCH, nil)
+      local uSpread = smoothstep(seg(tp, 0.75, 0.90))
+      ATTACK_POSE_SCRATCH.scytheRX = lerp(34.0, ATTACK_POSE_SCRATCH.scytheRX, uSpread)
+      ATTACK_POSE_SCRATCH.scytheRY = lerp(-26.0, ATTACK_POSE_SCRATCH.scytheRY, uSpread)
+      ATTACK_POSE_SCRATCH.scytheRRot = lerp(0.05, ATTACK_POSE_SCRATCH.scytheRRot, uSpread)
+      ATTACK_POSE_SCRATCH.scytheLX = lerp(-34.0, ATTACK_POSE_SCRATCH.scytheLX, uSpread)
+      ATTACK_POSE_SCRATCH.scytheLY = lerp(-26.0, ATTACK_POSE_SCRATCH.scytheLY, uSpread)
+      ATTACK_POSE_SCRATCH.scytheLRot = lerp(-0.05, ATTACK_POSE_SCRATCH.scytheLRot, uSpread)
+      ATTACK_POSE_SCRATCH._animSkill = "THRONE_IDLE"
+      ATTACK_POSE_SCRATCH._animPhase = "IDLE"
+      ATTACK_POSE_SCRATCH._animT = 0.0
+      ATTACK_POSE_SCRATCH._animStep = 1
+      ATTACK_POSE_SCRATCH._animAimLocal = 0.0
+      ATTACK_POSE_SCRATCH._animEnraged = true
+      ATTACK_POSE_SCRATCH._animP3 = true
+      ATTACK_POSE_SCRATCH._animSpinAngle = 0.0
+      ATTACK_POSE_SCRATCH._animPulseTimer = 0.0
+      ATTACK_POSE_SCRATCH._animPulseDur = 18
+      ATTACK_POSE_SCRATCH._isThronePose = true
+      return ATTACK_POSE_SCRATCH
+    end
+    return nil
+  end
+
+  local anim = e.attackAnim
+  -- Fase 3: Sentado no Trono (gestos régios + 2 foices flutuantes livres)
+  if e.isThronePhase == true or e.throneState == "SEATED" or (anim and anim.active and IS_THRONE_SKILL[anim.skill]) then
+    local sk, ph, tVal, stepVal, aimVal, animRef
+    if anim and anim.active and anim.skill and (anim.blend or 1.0) > 0.01 then
+      sk = anim.skill
+      ph = anim.phase or "IDLE"
+      tVal = anim.t or 0.0
+      stepVal = anim.step or 1
+      aimVal = anim.aimLocal or 0.0
+      animRef = anim
+    elseif st == "THRONE_ORBIT_ACTIVE" or (e.throneOrbitScythes and e.throneOrbitScythes.active) then
+      sk = "THRONE_ORBIT_SCYTHES"
+      ph = "CHANNEL"
+      tVal = 0.0
+      stepVal = 1
+      aimVal = 0.0
+      animRef = nil
+    else
+      sk = "THRONE_IDLE"
+      ph = "IDLE"
+      tVal = 0.0
+      stepVal = 1
+      aimVal = 0.0
+      animRef = nil
+    end
+
+    evalThroneAttackPose(sk, ph, tVal, stepVal, aimVal, fc or 0, e, ATTACK_POSE_SCRATCH, animRef)
+    if e.throneOrbitScythes and e.throneOrbitScythes.active then
+      ATTACK_POSE_SCRATCH.scytheRVisible = false
+      ATTACK_POSE_SCRATCH.scytheLVisible = false
+    end
+
+    ATTACK_POSE_SCRATCH._animSkill = sk
+    ATTACK_POSE_SCRATCH._animPhase = ph
+    ATTACK_POSE_SCRATCH._animT = tVal
+    ATTACK_POSE_SCRATCH._animStep = stepVal
+    ATTACK_POSE_SCRATCH._animAimLocal = aimVal
+    ATTACK_POSE_SCRATCH._animEnraged = true
+    ATTACK_POSE_SCRATCH._animP3 = true
+    ATTACK_POSE_SCRATCH._animSpinAngle = (animRef and animRef.spinAngle) or 0.0
+    ATTACK_POSE_SCRATCH._animPulseTimer = (animRef and animRef.pulseTimer) or 0.0
+    ATTACK_POSE_SCRATCH._animPulseDur = (animRef and animRef.pulseDur) or 18
+    ATTACK_POSE_SCRATCH._isThronePose = true
+    return ATTACK_POSE_SCRATCH
+  end
 
   local pc = e.phaseCinematic
   if pc and (pc.morphProgress or 0) > 0.05 then
@@ -1109,10 +1383,10 @@ function M.evalAttackPose(e, fc, isVuln, isEnraged, isP3, effCollapse, walkPose)
     ATTACK_POSE_SCRATCH._animEnraged = isEnraged or (pc.phase or 1) >= 2
     ATTACK_POSE_SCRATCH._animP3 = isP3 or pc.phase == 3
     ATTACK_POSE_SCRATCH._animSpinAngle = 0
+    ATTACK_POSE_SCRATCH._isThronePose = false
     return ATTACK_POSE_SCRATCH
   end
 
-  local anim = e.attackAnim
   if not anim or not anim.active or not anim.skill then return nil end
   local blend = anim.blend or 1.0
   if blend <= 0.01 then return nil end
@@ -1136,6 +1410,7 @@ function M.evalAttackPose(e, fc, isVuln, isEnraged, isP3, effCollapse, walkPose)
   ATTACK_POSE_SCRATCH._animSpinAngle = anim.spinAngle or 0
   ATTACK_POSE_SCRATCH._animPulseTimer = anim.pulseTimer or 0
   ATTACK_POSE_SCRATCH._animPulseDur = anim.pulseDur or 18
+  ATTACK_POSE_SCRATCH._isThronePose = false
 
   if walkPose and (anim.skill == "PURGATORY_CLEAVE" or anim.skill == "SOUL_TETHER" or anim.phase == "UNARMED_CAST" or anim.phase == "RECOVER") then
     copyLegsFromWalk(ATTACK_POSE_SCRATCH, walkPose)
@@ -1168,6 +1443,7 @@ function M.evalClonePose(clone, fc, isEnraged, isP3)
   CLONE_POSE_SCRATCH._animEnraged = (isEnraged == true)
   CLONE_POSE_SCRATCH._animP3 = (isP3 == true)
   CLONE_POSE_SCRATCH._animSpinAngle = 0
+  CLONE_POSE_SCRATCH._isThronePose = false
   return CLONE_POSE_SCRATCH
 end
 
@@ -1288,6 +1564,7 @@ function M.drawAttackSlashTrails(e, pose, fc, isVuln, isEnraged, isP3, pal)
   local curSpin = pose._animSpinAngle or 0
   local isSpin = (skill == "VORTEX_HARVEST" and phase == "CHANNEL")
   local isWallPulse = (skill == "WALL_OF_RESTLESS" and phase == "CHANNEL")
+  local isThronePose = (pose._isThronePose == true)
   local dtStep = isSpin and 0.13 or 0.036
 
   -- Amostra analítica de 17 pontos direto na curva da pose (curva lisa, Zero-GC)
@@ -1306,6 +1583,9 @@ function M.drawAttackSlashTrails(e, pose, fc, isVuln, isEnraged, isP3, pal)
     elseif isWallPulse then
       TRAIL_ANIM_SCRATCH.pulseTimer = max(0.0, (pose._animPulseTimer or 0) - q * 0.65)
       evalSkillState(skill, phase, curT, step, aimLocal, p3, enr, fc, TRAIL_ANIM_SCRATCH, TRAIL_POSE_SCRATCH, false, 0, 0)
+    elseif isThronePose then
+      local tp = max(0.0, curT - q * dtStep)
+      evalThroneAttackPose(skill, phase, tp, step, aimLocal, fc, e, TRAIL_POSE_SCRATCH, TRAIL_ANIM_SCRATCH)
     else
       local tp = max(0.0, curT - q * dtStep)
       if skill == "VEIL_CLEAVE" and (enr or p3) and curT >= 0.48 and tp < 0.48 then
@@ -1387,6 +1667,8 @@ local ALL_TEST_SKILLS = {
   "SOUL_WELLS", "PURGATORY_CHAINS", "PURGATORY_CLEAVE", "PARRICIDE_STUN",
   "SOUL_TETHER", "SOUL_LANCES", "GRAVE_CROSS", "WAILING_RING",
   "WALL_OF_RESTLESS", "ENRAGE_TRANSITION",
+  "THRONE_DUAL_SWEEP", "THRONE_SCISSOR_GUILLOTINE", "THRONE_WELL_RING",
+  "THRONE_ORBIT_SCYTHES", "THRONE_IDLE",
 }
 
 function M.runUnitTest()
@@ -1429,16 +1711,22 @@ function M.runUnitTest()
     }
     local cloneMock = { x = 128, y = 140, slashAngle = 0, timer = 18, maxTimer = 36, strikeTimer = 10, strikeMaxTimer = 20, slashed = false }
 
-    -- Smoke em todas as 15+ skills (P1/P2/P3/Vuln/Clone/Alpha)
+    -- Smoke em todas as 15+ skills (P1/P2/P3/Trono/Vuln/Clone/Alpha)
     for i = 1, #ALL_TEST_SKILLS do
       local sk = ALL_TEST_SKILLS[i]
+      local isThroneSk = (IS_THRONE_SKILL[sk] == true)
       for m = 0, 2 do
-        local isP3 = (m == 2)
-        local isEnr = (m >= 1)
+        local isP3 = isThroneSk or (m == 2)
+        local isEnr = isThroneSk or (m >= 1)
         mock.isPhase3 = isP3; mock.hasDualScythes = isP3; mock.isEnraged = isEnr
-        mock.isUnarmed = (sk == "SCYTHE_BOOMERANG" and m == 1)
+        mock.isThronePhase = isThroneSk
+        mock.throneState = isThroneSk and "SEATED" or "NONE"
+        mock.throneLookBias = 0.25
+        mock.isUnarmed = (not isThroneSk and sk == "SCYTHE_BOOMERANG" and m == 1)
         mockAnim.skill = sk
-        mockAnim.phase = (sk == "VORTEX_HARVEST" or sk == "WAILING_RING") and "CHANNEL" or (mock.isUnarmed and "UNARMED_CAST" or "STRIKE")
+        mockAnim.phase = (sk == "VORTEX_HARVEST" or sk == "WAILING_RING" or sk == "THRONE_ORBIT_SCYTHES") and "CHANNEL"
+          or (sk == "THRONE_IDLE" and "IDLE")
+          or (mock.isUnarmed and "UNARMED_CAST" or "STRIKE")
         mockAnim.t = 0.55
         mockAnim.step = (m % 2) + 1
         mockAnim.spinAngle = i * 0.7
@@ -1454,6 +1742,23 @@ function M.runUnitTest()
         assert(abs(vg.getAlpha() - 0.75) < 1e-4, "vg alpha leaked in skill " .. sk)
       end
     end
+    -- Smoke adicional para DEATH_TOLL sentado no trono
+    mock.isPhase3 = true; mock.hasDualScythes = true; mock.isEnraged = true
+    mock.isThronePhase = true; mock.throneState = "SEATED"; mock.throneLookBias = 0.15; mock.isUnarmed = false
+    mockAnim.skill = "DEATH_TOLL"; mockAnim.phase = "STRIKE"; mockAnim.t = 0.5; mockAnim.step = 2
+    do
+      local pal, gr = selectPalette(false, true, true)
+      vg.reset(); vg.setAlpha(0.75)
+      local pose = M.evalAttackPose(mock, 60, false, true, true, 0, nil)
+      assert(pose ~= nil and pose._isThronePose == true and pose.freeFloatScythes == true, "seated DEATH_TOLL pose mismatch")
+      vg.push(); vg.translate(128, 140)
+      drawBodyCore(mock, 60, 0, false, true, true, 0, pal, gr, false, nil, pose)
+      M.drawGroundSlamEffect(pose, pal)
+      M.drawAttackSlashTrails(mock, pose, 60, false, true, true, pal)
+      vg.pop()
+      assert(abs(vg.getAlpha() - 0.75) < 1e-4, "vg alpha leaked in seated DEATH_TOLL")
+    end
+    mock.isThronePhase = false; mock.throneState = "NONE"
     cloneMock.slashed = true
     local cp = M.evalClonePose(cloneMock, 30, true, true)
     assert(cp ~= nil, "evalClonePose returned nil")
@@ -1461,14 +1766,20 @@ function M.runUnitTest()
     -- Zero-GC 120f + Convexidade estrita (tri = 0, shadow = 0)
     local function runStep(f)
       local sk = ALL_TEST_SKILLS[(f % #ALL_TEST_SKILLS) + 1]
+      local isThroneSk = (IS_THRONE_SKILL[sk] == true)
       local m = f % 4
-      local isP3 = (m == 2)
-      local isEnr = (m == 1 or m == 2)
+      local isP3 = isThroneSk or (m == 2)
+      local isEnr = isThroneSk or (m == 1 or m == 2)
       local isSh = (m == 3)
       mock.isPhase3 = isP3; mock.hasDualScythes = isP3; mock.isEnraged = isEnr
-      mock.isUnarmed = (sk == "SCYTHE_BOOMERANG" and m == 1)
+      mock.isThronePhase = isThroneSk
+      mock.throneState = isThroneSk and "SEATED" or "NONE"
+      mock.throneLookBias = 0.2
+      mock.isUnarmed = (not isThroneSk and sk == "SCYTHE_BOOMERANG" and m == 1)
       mockAnim.skill = sk
-      mockAnim.phase = (sk == "VORTEX_HARVEST" or sk == "WAILING_RING") and "CHANNEL" or (mock.isUnarmed and "UNARMED_CAST" or ((f % 2 == 0) and "STRIKE" or "WINDUP"))
+      mockAnim.phase = (sk == "VORTEX_HARVEST" or sk == "WAILING_RING" or sk == "THRONE_ORBIT_SCYTHES") and "CHANNEL"
+        or (sk == "THRONE_IDLE" and "IDLE")
+        or (mock.isUnarmed and "UNARMED_CAST" or ((f % 2 == 0) and "STRIKE" or "WINDUP"))
       mockAnim.t = ((f * 7) % 100) / 100.0
       mockAnim.step = (f % 2) + 1
       mockAnim.spinAngle = f * 0.38
@@ -1478,16 +1789,21 @@ function M.runUnitTest()
       vg.reset(); vg.push(); vg.translate(128, 140)
       drawBodyCore(mock, f, 0, false, isEnr, isP3, 0, pal, gr, isSh, nil, pose)
       if not isSh and pose then
+        local isFreeFloat = (pose.freeFloatScythes == true)
         if pose.scytheRVisible and not mock.isUnarmed then
           scythe.drawFreeScythe(pose.scytheRX, pose.scytheRY, pose.scytheRRot, pose.scytheRScale, pose.scytheREmbedded, false, isEnr, isP3, false, pose.scytheRFlipX)
-          scythe.drawGripHandAt(pose.handRGripX, pose.handRGripY, pose.handRGripRot, isP3 and 2.75 or 3.15, false, pal, false)
+          if not isFreeFloat then
+            scythe.drawGripHandAt(pose.handRGripX, pose.handRGripY, pose.handRGripRot, isP3 and 2.75 or 3.15, false, pal, false)
+          end
         end
-        if pose.twoHandGrip and not isP3 then
+        if pose.twoHandGrip and not isP3 and not isFreeFloat then
           scythe.drawGripHandAt(pose.handLGripX, pose.handLGripY, pose.handLGripRot, 3.15, true, pal, false)
         end
         if isP3 and pose.scytheLVisible then
           scythe.drawFreeScythe(pose.scytheLX, pose.scytheLY, pose.scytheLRot, pose.scytheLScale, pose.scytheLEmbedded, false, isEnr, isP3, false, pose.scytheLFlipX)
-          scythe.drawGripHandAt(pose.handLGripX, pose.handLGripY, pose.handLGripRot, 2.75, true, pal, false)
+          if not isFreeFloat then
+            scythe.drawGripHandAt(pose.handLGripX, pose.handLGripY, pose.handLGripRot, 2.75, true, pal, false)
+          end
         end
         M.drawGroundSlamEffect(pose, pal)
         M.drawAttackSlashTrails(mock, pose, f, false, isEnr, isP3, pal)

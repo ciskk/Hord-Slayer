@@ -1484,4 +1484,157 @@ function M.drawWallOfRestless(e, frameCount)
   vg.pop()
 end
 
+-- =========================================================================
+-- PHASE 3 THRONE GRAVITY FIELD (Zero-GC, ZERO setLineDash, ZERO setShadow)
+-- =========================================================================
+local THRONE_GRAV_STREAMS = {}
+local GRAV_TETHER_ANCHORS = { -56.0, 56.0 }
+for i = 1, 20 do
+  local h1 = math_sin(i * 12.9898 + 78.233) * 43758.5453
+  h1 = h1 - math_floor(h1)
+  local h2 = math_sin(i * 39.3468 + 11.135) * 24634.6345
+  h2 = h2 - math_floor(h2)
+  local h3 = math_sin(i * 73.1561 + 41.271) * 18457.2113
+  h3 = h3 - math_floor(h3)
+  local ang = ((i - 1) * (TAU / 20)) + (h1 - 0.5) * 0.22
+  THRONE_GRAV_STREAMS[i] = {
+    ca = math_cos(ang),
+    sa = math_sin(ang),
+    speed = 0.0085 + h2 * 0.0075,
+    phase = h3,
+    len = 22.0 + h1 * 18.0,
+    isGold = (i % 2 == 0),
+    width = 1.0 + h2 * 0.75,
+  }
+end
+
+function M.drawThroneGravityField(e, world, frameCount)
+  if not e then return end
+  local fc = frameCount or 0
+  local bx = e.throneX or e.x or 0
+  local by = e.throneY or e.y or 0
+  local intensity = clamp01(e.thronePullIntensity or 0.0)
+  local phaseTime = e.throneFieldPhase or fc
+  local pulse = (math_sin(fc * 0.09) + 1.0) * 0.5
+
+  vg.push()
+  vg.translate(bx, by)
+
+  -- 1. Três anéis concêntricos no solo (130 zona morta, 240 órbita, 400 limite do Decreto)
+  vg.setStrokeColor(92 / 255, 194 / 255, 199 / 255, 0.18)
+  vg.setLineWidth(1.5)
+  vg.strokeCircle(0, 0, 130, 40)
+
+  vg.setStrokeColor(191 / 255, 147 / 255, 67 / 255, 0.26)
+  vg.setLineWidth(1.8)
+  vg.strokeCircle(0, 0, 240, 48)
+
+  -- 8 marcadores discretos de astrolábio no anel de órbita ideal (r = 240)
+  local tickRot = fc * 0.0035
+  vg.setStrokeColor(227 / 255, 194 / 255, 120 / 255, 0.30)
+  vg.setLineWidth(1.4)
+  vg.beginPath()
+  for k = 0, 7 do
+    local a = tickRot + k * (TAU / 8)
+    local ca, sa = math_cos(a), math_sin(a)
+    vg.moveTo(ca * 233, sa * 233)
+    vg.lineTo(ca * 247, sa * 247)
+  end
+  vg.stroke()
+
+  -- Anel externo r = 400 (ouro envelhecido -> carmesim arterial conforme intensidade do puxão)
+  local outR = 191 / 255 + (158 / 255 - 191 / 255) * intensity
+  local outG = 147 / 255 + (28 / 255 - 147 / 255) * intensity
+  local outB = 67 / 255 + (38 / 255 - 67 / 255) * intensity
+  local outA = 0.38 + (0.30 * intensity * (0.65 + 0.35 * pulse))
+
+  vg.setStrokeColor(9 / 255, 6 / 255, 3 / 255, outA * 0.72)
+  vg.setLineWidth(5.2)
+  vg.strokeCircle(0, 0, 400, 64)
+
+  vg.setStrokeColor(outR, outG, outB, outA)
+  vg.setLineWidth(2.4 + intensity * 0.9)
+  vg.strokeCircle(0, 0, 400, 64)
+
+  vg.setStrokeColor(227 / 255, 194 / 255, 120 / 255, outA * 0.55)
+  vg.setLineWidth(1.0)
+  vg.strokeCircle(0, 0, 396, 64)
+
+  -- 2. 20 filetes determinísticos fluindo radialmente de r = 415 -> 95
+  vg.push()
+  vg.setLineCap("round")
+  for i = 1, 20 do
+    local st = THRONE_GRAV_STREAMS[i]
+    local t = (phaseTime * st.speed + st.phase) % 1.0
+    local rHead = 415.0 - t * 320.0
+    local rTail = math_min(415.0, rHead + st.len * (0.85 + 0.65 * intensity))
+    local env = math_sin(t * PI)
+    local a = env * (0.20 + 0.30 * intensity)
+    if a > 0.02 then
+      if st.isGold then
+        vg.setStrokeColor(217 / 255, 180 / 255, 100 / 255, a)
+      else
+        vg.setStrokeColor(110 / 255, 22 / 255, 32 / 255, a * 1.15)
+      end
+      vg.setLineWidth(st.width)
+      vg.beginPath()
+      vg.moveTo(st.ca * rTail, st.sa * rTail)
+      vg.lineTo(st.ca * rHead, st.sa * rHead)
+      vg.stroke()
+    end
+  end
+  vg.pop()
+
+  -- 3. 2 fios etéreos de sentença saindo dos braços do trono até o jogador quando dist > 150px
+  local player = world and world.player or nil
+  if player and (player.hp or 0) > 0 then
+    local tx = (player.x or 0) - bx
+    local ty = (player.y or 0) - by
+    local dist = math_sqrt(tx * tx + ty * ty)
+    if dist > 150.0 then
+      local threadA = (0.22 + 0.56 * intensity) * clamp01((dist - 150.0) / 80.0)
+      local vib = (1.2 + intensity * 3.2)
+      vg.push()
+      vg.setLineCap("round")
+      vg.setLineJoin("round")
+      for si = 1, 2 do
+        local ax = GRAV_TETHER_ANCHORS[si]
+        local ay = 14.0
+        local sideSign = (si == 1) and -1.0 or 1.0
+        local dx, dy = tx - ax, ty - ay
+        local dlen = math_max(1.0, math_sqrt(dx * dx + dy * dy))
+        local nx, ny = -dy / dlen, dx / dlen
+        local bow = sideSign * (14.0 * (1.0 - intensity * 0.55))
+
+        vg.beginPath()
+        vg.moveTo(ax, ay)
+        for segIdx = 1, 3 do
+          local f = segIdx * 0.25
+          local arc = math_sin(f * PI)
+          local wave = math_sin(fc * 0.26 + segIdx * 2.1 + si * 1.7) * vib * arc
+          local px = ax + dx * f + nx * (bow * arc + wave)
+          local py = ay + dy * f + ny * (bow * arc + wave)
+          vg.lineTo(px, py)
+        end
+        vg.lineTo(tx, ty)
+
+        vg.setStrokeColor(158 / 255, 28 / 255, 38 / 255, threadA * 0.42)
+        vg.setLineWidth(3.4 + intensity * 1.4)
+        vg.stroke()
+
+        vg.setStrokeColor(227 / 255, 194 / 255, 120 / 255, threadA)
+        vg.setLineWidth(1.25 + intensity * 0.65)
+        vg.stroke()
+      end
+      vg.pop()
+
+      vg.setStrokeColor(217 / 255, 168 / 255, 76 / 255, threadA * 0.65)
+      vg.setLineWidth(1.5)
+      vg.strokeCircle(tx, ty, 19.0 + intensity * 4.0, 20)
+    end
+  end
+
+  vg.pop()
+end
+
 return M

@@ -44,8 +44,8 @@ local SEQUENCES = {
     { phase = 3, hpRatio = 0.25, strict = true,  flag = "isPhase3",           titleKey = "match.phase.fusion",      color = { 255/255, 71/255, 87/255 },   hex = "#ff4757", duration = 180 }
   },
   [3] = {
-    { phase = 2, hpRatio = 0.45, strict = true,  flag = "hasEnraged",         titleKey = "match.phase.reaper",      color = { 124/255, 42/255, 54/255 },  hex = "#7c2a36", duration = 160 },
-    { phase = 3, hpRatio = 0.20, strict = true,  flag = "isPhase3",           titleKey = "match.phase.dance",       color = { 154/255, 36/255, 48/255 },  hex = "#9a2430", duration = 180 }
+    { phase = 2, hpRatio = 0.60, strict = true,  flag = "hasEnraged",         titleKey = "match.phase.reaper",      color = { 124/255, 42/255, 54/255 },  hex = "#7c2a36", duration = 160 },
+    { phase = 3, hpRatio = 0.30, strict = true,  flag = "isPhase3",           titleKey = "match.phase.throne",      color = { 217/255, 168/255, 76/255 }, hex = "#d9a84c", duration = 210 }
   },
   [4] = {
     { phase = 2, hpRatio = 0.70, strict = false, flag = "hasTriggeredPhase2", titleKey = "match.phase.horizon",     color = { 232/255, 67/255, 147/255 },  hex = "#e84393", duration = 160 },
@@ -280,6 +280,9 @@ function M.runSpawnIntroSlowMoUnitTest(worldMod, playerMod, spawner, cam, enviro
 end
 
 local function getBossCinematicFocus(boss)
+  if boss and boss.bossId == 3 and boss.throneState == "REASSEMBLING" and boss.throneX ~= nil and boss.throneY ~= nil then
+    return boss.throneX, boss.throneY, false
+  end
   if boss and boss.bossId == 5 and boss.segments and #boss.segments >= 12 then
     local segs = boss.segments
     local sumX, sumY, cnt = 0, 0, 0
@@ -343,6 +346,11 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
             if apophisMod and apophisMod.clearPropsForTransition then
               apophisMod.clearPropsForTransition(world, boss, combat)
             end
+          elseif boss.bossId == 3 and s.phase == 3 then
+            local reaperMod = package.loaded["src.entities.bosses.supremeReaper"]
+            if reaperMod and reaperMod.prepareThroneTransition then
+              reaperMod.prepareThroneTransition(world, boss, player, combat)
+            end
           end
           world.phaseCinematic = {
             boss = boss,
@@ -395,6 +403,11 @@ function M.update(world, player, cam, dt60, audioMod, combat, bossHazards)
     local apophisMod = package.loaded["src.entities.bosses.apophis"]
     if apophisMod and apophisMod.applyEcdiseCinematicPose then
       apophisMod.applyEcdiseCinematicPose(boss, p, morph, (world.frameCount or 0) + floor(pc.elapsed))
+    end
+  elseif boss.bossId == 3 and pc.phase == 3 then
+    local reaperMod = package.loaded["src.entities.bosses.supremeReaper"]
+    if reaperMod and reaperMod.applyThroneCinematicPose then
+      reaperMod.applyThroneCinematicPose(world, boss, p, morph, (world.frameCount or 0) + floor(pc.elapsed), audioMod, cam, combat)
     end
   end
   boss.morphPhase = pc.phase

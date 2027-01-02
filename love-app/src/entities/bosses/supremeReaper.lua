@@ -1,6 +1,6 @@
 -- Boss 3: Thanatos, o Ceifador Supremo (src/entities/bosses/supremeReaper/*)
--- 3 Phases (100% -> <45% -> <20% Dual Scythes), Spirit Lanterns + Lattice, Purgatory Chains 4-Anchor Cage,
--- Death Toll rings w/ 3 safe gaps, 15 active skills (dt60 accumulators) & procedural 6-wing Reaper render.
+-- 3 Phases (100% -> <60% -> <30% Throne & Dual Scythes), Spirit Lanterns + Lattice, Purgatory Chains 4-Anchor Cage,
+-- Death Toll rings w/ 3 safe gaps, active skills (dt60 accumulators) & procedural Reaper render.
 
 local bossPhaseCinematic = require("src.systems.bossPhaseCinematic")
 local mats = require("src.render.bosses.supremeReaperMaterials")
@@ -19,6 +19,16 @@ local floor = math.floor
 local random = math.random
 local PI = math.pi
 local TAU = PI * 2
+
+local SCISSOR_ORB_OFFSETS = { -1.05, -0.72, 0.72, 1.05 }
+local ORBIT_ORB_OFFSETS = { -0.35, 0.0, 0.35 }
+local THRONE_SKILLS = {
+  "THRONE_DUAL_SWEEP",
+  "THRONE_SCISSOR_GUILLOTINE",
+  "DEATH_TOLL",
+  "THRONE_WELL_RING",
+  "THRONE_ORBIT_SCYTHES",
+}
 
 M.CONFIG = {
   bossId = 3,
@@ -40,6 +50,8 @@ local function clamp01(v)
   if v > 1 then return 1 end
   return v
 end
+local smoothstep = mats.smoothstep
+local seg = mats.seg
 
 local function resetAttackAnim(e)
   local a = e and e.attackAnim
@@ -182,6 +194,14 @@ function M.cleanupEntities(world, e, combatMod)
   e.triadPhase = 0
   e.boomerangLaunchAnimTimer = 0
   e.wallLaunchAnimTimer = 0
+  e.throneSweepStep = 0
+  e.throneScissorStep = 0
+  e.throneNextCooldown = nil
+  if e.throneOrbitScythes then
+    e.throneOrbitScythes.active = false
+    e.throneOrbitScythes.timer = 0
+    e.throneOrbitScythes.orbAcc = 0
+  end
   e._tetherOriginX = nil
   e._tetherOriginY = nil
   if e.stepPuffs then
@@ -190,6 +210,11 @@ function M.cleanupEntities(world, e, combatMod)
       e.stepPuffs[j].life = 0
     end
   end
+  if e.introThroneDebris then
+    e.introThroneDebris.active = false
+    e.introThroneDebris.fade = 0
+  end
+  e.glideMistAcc = 0
 
   if world then
     if world.enemyBullets then
@@ -562,6 +587,14 @@ function M.init(e, world)
   e.triadPhase = 0
   e.boomerangLaunchAnimTimer = 0
   e.wallLaunchAnimTimer = 0
+  e.throneSweepStep = 0
+  e.throneScissorStep = 0
+  e.throneNextCooldown = nil
+  if e.throneOrbitScythes then
+    e.throneOrbitScythes.active = false
+    e.throneOrbitScythes.timer = 0
+    e.throneOrbitScythes.orbAcc = 0
+  end
   e._tetherOriginX = nil
   e._tetherOriginY = nil
   if e.stepPuffs then
@@ -570,6 +603,11 @@ function M.init(e, world)
       e.stepPuffs[j].life = 0
     end
   end
+  if e.introThroneDebris then
+    e.introThroneDebris.active = false
+    e.introThroneDebris.fade = 0
+  end
+  e.glideMistAcc = 0
   e.ghostTrail = {}
   e.ghostTrailAcc = 0
   e.soulTether = nil
@@ -602,6 +640,8 @@ function M.init(e, world)
     { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
   }
   e.stepPuffCursor = 1
+  e.glideMistAcc = 0
+  e.introThroneDebris = { active = false, x = 0, y = 0, facing = 1, fade = 0, dur = 150 }
   e.wingSpan = 0.20
   e.wingTargetSpan = 0.20
   e.wingFlap = 0
@@ -627,30 +667,50 @@ function M.init(e, world)
   e.tiltTarget = 0
   e.collapseProgress = 0
   e.introAct = 1
-  e.introBeatFall = false
-  e.introBeatSlam = false
-  e.introBeatBell1 = false
-  e.introBeatSpine = false
-  e.introBeatNeck = false
-  e.introBeatGrab = false
-  e.introBeatBell2 = false
-  e.introBeatPull = false
-  e.introBeatBell3 = false
+  e.introBeatThroneBell = false
+  e.introBeatRiseStep = false
+  e.introBeatCollapse = false
+  e.introBeatCollapse2 = false
+  e.introBeatTitle = false
+  e.introBeatLanterns = false
+  e.introBeatFinal = false
   e.hasTriggeredTitle = false
+  e.isThronePhase = false
+  e.throneState = nil
+  e.throneX = nil
+  e.throneY = nil
+  e.throneStartX = nil
+  e.throneStartY = nil
+  e.throneProgress = 0
+  e.throneSitBlend = 0
+  e.throneLookBias = 0
+  e.thronePullIntensity = 0
+  e.thronePlayerDist = 0
+  e.throneFieldPhase = 0
+  e.diedOnThrone = false
+  e.throneSweepStep = 0
+  e.throneSweepDir = 1
+  e.throneScissorStep = 0
+  e.throneWellToggle = false
+  e.throneNextCooldown = nil
+  e.throneOrbitScythes = { active = false, timer = 0, maxTimer = 160, baseAngle = 0, angle = 0, radius = 135, orbAcc = 0 }
+  e._throneBeatCrack = false
+  e._throneBeatWave1 = false
+  e._throneBeatWave2 = false
+  e._throneBeatSit = false
+  e._throneBeatSeal = false
   spawnLanterns(e, world, 3, 4000)
 end
 
 function M.skipIntro(world, player, e, audioMod, _cam)
   if not e or e.dead or e.actionState ~= "SPAWN_INTRO" then return false end
-  e.introBeatFall = true
-  e.introBeatSlam = true
-  e.introBeatBell1 = true
-  e.introBeatSpine = true
-  e.introBeatNeck = true
-  e.introBeatGrab = true
-  e.introBeatBell2 = true
-  e.introBeatPull = true
-  e.introBeatBell3 = true
+  e.introBeatThroneBell = true
+  e.introBeatRiseStep = true
+  e.introBeatCollapse = true
+  e.introBeatCollapse2 = true
+  e.introBeatTitle = true
+  e.introBeatLanterns = true
+  e.introBeatFinal = true
   e.hasTriggeredTitle = true
   e.introAct = 5
   e.introTimer = 0
@@ -661,6 +721,11 @@ function M.skipIntro(world, player, e, audioMod, _cam)
   e.moveSpeedNorm = 0
   e.walkFwdNorm = 0
   e.walkVertNorm = 0
+  e.glideMistAcc = 0
+  if e.introThroneDebris then
+    e.introThroneDebris.active = false
+    e.introThroneDebris.fade = 0
+  end
   e.tilt = 0
   e.tiltTarget = 0
   e.jawDrop = 0
@@ -762,7 +827,8 @@ local function updateSubsystems(world, player, e, dt60, combat, bossHazards, aud
     end
   end
 
-  if #activeL == 0 and #lanterns > 0 and e.actionState ~= "RECOVERY" and e.actionState ~= "ENRAGE_TRANSITION" then
+  if #activeL == 0 and #lanterns > 0 and e.actionState ~= "RECOVERY" and e.actionState ~= "ENRAGE_TRANSITION"
+    and not e.isThronePhase and e.actionState ~= "THRONE_TRANSITION" then
     e.lanterns = {}
     if e.actionState == "SPAWN_INTRO" then
       e.pendingCollapse = true
@@ -780,7 +846,7 @@ local function updateSubsystems(world, player, e, dt60, combat, bossHazards, aud
     for i = 1, #activeL do
       local a, b = activeL[i], activeL[(i % #activeL) + 1]
       local d = distToSeg(player.x, player.y, a.x, a.y, b.x, b.y)
-      if d <= 7 + (player.radius or 14) and (player.bossIFrames or 0) <= 0 then
+      if d <= 7 + (player.radius or 14) and (player.bossIFrames or 0) <= 0 and bossHazards and bossHazards.applyHazardDamage then
         bossHazards.applyHazardDamage(world, player, floor(baseDmg * 0.20 + 0.5), {
           source = "SPIRIT_LATTICE", attacker = e, bossIFrames = 22, audioMod = audioMod, cam = cam
         }, combat)
@@ -1298,6 +1364,586 @@ local function executeSkill(world, player, e, combat, bossHazards, audioMod, cam
   end
 end
 
+local function clampToThroneArena(world, x, y)
+  local tx, ty = x or 0, y or 0
+  local ab = world and world.arenaBounds
+  if ab and ab.type == "circle" then
+    local acx = ab.cx or 0
+    local acy = ab.cy or 0
+    local maxR = max(0, (ab.radius or 620) - 260)
+    local dx = tx - acx
+    local dy = ty - acy
+    local d = sqrt(dx * dx + dy * dy)
+    if d > maxR and d > 1e-4 then
+      tx = acx + (dx / d) * maxR
+      ty = acy + (dy / d) * maxR
+    end
+  end
+  return tx, ty
+end
+
+function M.prepareThroneTransition(world, boss, _player, _combat)
+  if not boss then return end
+
+  -- Cancela ataques ativos e âncoras de Purgatory Chains sem acionar RECOVERY
+  if boss.purgatoryChains and boss.purgatoryChains.anchors then
+    for j = 1, #boss.purgatoryChains.anchors do
+      local a = boss.purgatoryChains.anchors[j]
+      if a then
+        a.active = false
+        a.isTargetable = false
+        a.hp = 0
+        a.dead = true
+        a.deathProcessed = true
+      end
+    end
+  end
+  boss.purgatoryChains = nil
+  boss.sinnerShadow = nil
+  boss.soulTether = nil
+  boss.tetherActive = false
+  boss.tetherTension = 0
+  boss.boomerangScythe = nil
+  boss.isUnarmed = false
+  boss.rangedAttack = nil
+  boss.deathToll = nil
+  boss.wallOfRestless = nil
+  boss.veilCleaves = {}
+  boss.triadClones = {}
+  boss.blinkTarget = nil
+  boss.delayedActions = {}
+  boss.cleaveStep = 0
+  boss.blinkStrikePhase = 0
+  boss.triadPhase = 0
+  boss.boomerangLaunchAnimTimer = 0
+  boss.wallLaunchAnimTimer = 0
+  boss.throneSweepStep = 0
+  boss.throneScissorStep = 0
+  boss.throneNextCooldown = nil
+  if boss.throneOrbitScythes then
+    boss.throneOrbitScythes.active = false
+    boss.throneOrbitScythes.timer = 0
+    boss.throneOrbitScythes.orbAcc = 0
+  end
+  boss._tetherOriginX = nil
+  boss._tetherOriginY = nil
+  resetAttackAnim(boss)
+
+  -- Absorve/dissolve lanternas remanescentes sem backlash de HP nem RECOVERY
+  if boss.lanterns then
+    for j = 1, #boss.lanterns do
+      local l = boss.lanterns[j]
+      if l then
+        l.active = false
+        l.isTargetable = false
+        l.hp = 0
+        l.dead = true
+        l.deathProcessed = true
+      end
+    end
+  end
+  boss.lanterns = {}
+
+  if boss.introThroneDebris then
+    boss.introThroneDebris.active = false
+    boss.introThroneDebris.fade = 0
+  end
+
+  if world then
+    if world.bossTelegraphs then
+      for j = #world.bossTelegraphs, 1, -1 do
+        local t = world.bossTelegraphs[j]
+        if t and t.boss == boss then table.remove(world.bossTelegraphs, j) end
+      end
+    end
+    if world.bossProjectiles then
+      for j = #world.bossProjectiles, 1, -1 do
+        local bp = world.bossProjectiles[j]
+        if bp and (bp.owner == boss or bp.bossId == 3 or bp.type == "SOUL_SCYTHE") then
+          table.remove(world.bossProjectiles, j)
+        end
+      end
+    end
+    if world.enemyBullets then
+      for j = #world.enemyBullets, 1, -1 do
+        local b = world.enemyBullets[j]
+        if b and (b.owner == boss or b.bossId == 3) then table.remove(world.enemyBullets, j) end
+      end
+    end
+    local enemies = world.enemies
+    if enemies then
+      for j = 1, #enemies do
+        local m = enemies[j]
+        if m and m ~= boss and not m.dead and (m.parentBoss == boss or m.baseType == "LANTERNA" or m.baseType == "PURGATORY_ANCHOR") then
+          m.active = false
+          m.isTargetable = false
+          m.hp = 0
+          m.dead = true
+          m.deathProcessed = true
+        end
+      end
+    end
+  end
+
+  local tx, ty = clampToThroneArena(world, boss.x, boss.y)
+  boss.throneX = tx
+  boss.throneY = ty
+  boss.throneStartX = boss.x or tx
+  boss.throneStartY = boss.y or ty
+  boss.throneState = "REASSEMBLING"
+  boss.throneProgress = 0.0
+  boss.throneSitBlend = 0.0
+  boss.throneLookBias = 0.0
+  boss.thronePullIntensity = 0.0
+  boss.facing = 1
+  boss.knockbackMult = 0
+  boss.pushVx = 0
+  boss.pushVy = 0
+  boss.vx = 0
+  boss.vy = 0
+  boss.moveSpeedNorm = 0
+  boss.isVulnerable = false
+  boss.pendingCollapse = false
+  boss.actionState = "THRONE_TRANSITION"
+  boss._throneBeatCrack = false
+  boss._throneBeatWave1 = false
+  boss._throneBeatWave2 = false
+  boss._throneBeatSit = false
+  boss._throneBeatSeal = false
+end
+
+function M.applyThroneCinematicPose(world, boss, p, _morph, _fc, audioMod, cam, combat)
+  if not boss then return end
+  local prog = clamp01(p or 0.0)
+  boss.throneProgress = prog
+  boss.facing = 1
+  boss.pushVx = 0
+  boss.pushVy = 0
+  boss.vx = 0
+  boss.vy = 0
+  boss.moveSpeedNorm = 0
+
+  local tx = boss.throneX or boss.x or 0
+  local ty = boss.throneY or boss.y or 0
+  local sx = boss.throneStartX or tx
+  local sy = boss.throneStartY or ty
+  local groundY = ty + mats.FOOT_LOCAL_Y * mats.BODY_SCALE
+
+  -- 0.00..0.45: fendas douradas e emersão dos ossos quebrados
+  if prog >= 0.06 and not boss._throneBeatCrack then
+    boss._throneBeatCrack = true
+    if audioMod and audioMod.play then audioMod.play("monolith_porcelain_crack") end
+    if cam and cam.triggerShake then cam.triggerShake(6) end
+    if combat and combat.addHitParticles then
+      combat.addHitParticles(world, tx, groundY, "#d9a84c", 12)
+    end
+  end
+  -- 0.22..0.72: remontagem escalonada em 4 ondas
+  if prog >= 0.28 and not boss._throneBeatWave1 then
+    boss._throneBeatWave1 = true
+    if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
+    if cam and cam.triggerShake then cam.triggerShake(7) end
+    if combat and combat.addHitParticles then
+      combat.addHitParticles(world, tx, groundY, "#d9a84c", 14)
+    end
+  end
+  if prog >= 0.50 and not boss._throneBeatWave2 then
+    boss._throneBeatWave2 = true
+    if audioMod and audioMod.play then audioMod.play("monolith_porcelain_crack") end
+    if cam and cam.triggerShake then cam.triggerShake(8) end
+    if combat and combat.addHitParticles then
+      combat.addHitParticles(world, tx, ty + 20, "#dfc17a", 16)
+    end
+  end
+
+  -- 0.45..0.75: Thanatos desliza até (throneX, throneY) e se senta
+  if prog < 0.45 then
+    boss.x = sx
+    boss.y = sy
+    boss.throneSitBlend = 0.0
+  elseif prog < 0.75 then
+    local uSlide = smoothstep(seg(prog, 0.45, 0.75))
+    boss.x = sx + (tx - sx) * uSlide
+    boss.y = sy + (ty - sy) * uSlide
+    boss.throneSitBlend = smoothstep(seg(prog, 0.50, 0.75))
+  else
+    boss.x = tx
+    boss.y = ty
+    boss.throneSitBlend = 1.0
+  end
+  boss.prevBossX = boss.x
+  boss.prevBossY = boss.y
+
+  if prog >= 0.70 and not boss._throneBeatSit then
+    boss._throneBeatSit = true
+    if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
+    if cam and cam.triggerShake then cam.triggerShake(9) end
+  end
+
+  -- 0.75: Clímax — selo do Trono e manifestação das 2 foices flanqueando o chefe
+  if prog >= 0.75 and not boss._throneBeatSeal then
+    boss._throneBeatSeal = true
+    boss.hasDualScythes = true
+    if audioMod and audioMod.play then audioMod.play("bell_toll") end
+    if cam and cam.triggerShake then cam.triggerShake(16) end
+    emitDeathLightFlash(tx, ty, 380, 0.85, 0.66, 0.30, 0.76, 26)
+  end
+
+  -- 0.85..1.00: estabilização dos anéis gravitacionais
+  if prog >= 0.85 then
+    boss.thronePullIntensity = smoothstep(seg(prog, 0.85, 1.00)) * 0.35
+  else
+    boss.thronePullIntensity = 0.0
+  end
+end
+
+local function updateThroneGravityPull(_world, player, e, dt60)
+  if not e or not e.isThronePhase or e.throneState ~= "SEATED" or e.actionState == "DEATH_COLLAPSE" then
+    return
+  end
+  if not player or (player.hp or 0) <= 0 then
+    return
+  end
+
+  if e.throneX ~= nil and e.throneY ~= nil then
+    e.x = e.throneX
+    e.y = e.throneY
+    e.prevBossX = e.x
+    e.prevBossY = e.y
+  end
+  e.pushVx = 0
+  e.pushVy = 0
+  e.vx = 0
+  e.vy = 0
+  e.facing = 1
+  e.moveSpeedNorm = 0
+
+  -- Acompanhamento suave do olhar em direção ao jogador sem espelhar o trono
+  local targetBias = max(-1.0, min(1.0, ((player.x or 0) - (e.x or 0)) / 280.0))
+  e.throneLookBias = (e.throneLookBias or 0.0) + (targetBias - (e.throneLookBias or 0.0)) * min(1.0, 0.10 * dt60)
+
+  local dx = (e.x or 0) - (player.x or 0)
+  local dy = (e.y or 0) - (player.y or 0)
+  local dist = sqrt(dx * dx + dy * dy)
+
+  -- Curva elástica contínua em 4 faixas (px/frame a 60Hz, ZERO dano direto)
+  local pull = 0.0
+  if dist > 130.0 then
+    if dist <= 240.0 then
+      local u = (dist - 130.0) / 110.0
+      pull = 0.45 + (1.15 - 0.45) * u
+    elseif dist <= 400.0 then
+      local u = (dist - 240.0) / 160.0
+      pull = 1.15 + (u ^ 1.6) * 3.15
+    else
+      pull = 4.30 + min(3.80, (dist - 400.0) * 0.035)
+    end
+  end
+
+  if (player.dashDuration or 0) > 0 or (player.ignisDashDuration or 0) > 0 or (player.invisTimer or 0) > 0 then
+    pull = pull * 0.35
+  end
+
+  if pull > 0.0 and dist > 1e-4 then
+    local step = min(pull * dt60, max(0.0, dist - 130.0))
+    player.x = (player.x or 0) + (dx / dist) * step
+    player.y = (player.y or 0) + (dy / dist) * step
+  end
+
+  e.thronePullIntensity = clamp01((dist - 130.0) / 270.0)
+  e.thronePlayerDist = dist
+  e.throneFieldPhase = (e.throneFieldPhase or 0.0) + dt60 * (1.0 + e.thronePullIntensity * 1.4)
+end
+
+local function selectThroneSkill(e, dist, _player)
+  local last = e.lastUsedSkill
+  local total = 0
+  for i = 1, #THRONE_SKILLS do
+    local sk = THRONE_SKILLS[i]
+    if sk ~= last then
+      local w
+      if sk == "THRONE_DUAL_SWEEP" then w = (dist < 280) and 42 or 32
+      elseif sk == "THRONE_SCISSOR_GUILLOTINE" then w = 28
+      elseif sk == "DEATH_TOLL" then w = 26
+      elseif sk == "THRONE_WELL_RING" then w = 24
+      else w = 26 end
+      total = total + w
+    end
+  end
+  if total <= 0 then return "THRONE_DUAL_SWEEP" end
+  local roll = random() * total
+  local acc = 0
+  for i = 1, #THRONE_SKILLS do
+    local sk = THRONE_SKILLS[i]
+    if sk ~= last then
+      local w
+      if sk == "THRONE_DUAL_SWEEP" then w = (dist < 280) and 42 or 32
+      elseif sk == "THRONE_SCISSOR_GUILLOTINE" then w = 28
+      elseif sk == "DEATH_TOLL" then w = 26
+      elseif sk == "THRONE_WELL_RING" then w = 24
+      else w = 26 end
+      acc = acc + w
+      if roll <= acc then return sk end
+    end
+  end
+  return "THRONE_DUAL_SWEEP"
+end
+
+local function executeThroneSkill(world, _player, e, sk, aim, _combat, bossHazards, audioMod, _cam)
+  local baseDmg = e.dmg or M.CONFIG.damage
+  e.currentSkill = sk
+  e.lastUsedSkill = sk
+  e.aimAngle = aim
+  e.facing = 1
+
+  if sk == "THRONE_DUAL_SWEEP" then
+    e.actionState = "THRONE_DUAL_SWEEP_ACTIVE"
+    e.throneSweepDir = (random() < 0.5) and 1 or -1
+    e.throneSweepStep = 1
+    e.actionTimer = 40
+    bossHazards.addTelegraph(world, {
+      type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim,
+      radius = 245, arcHalf = 1.44, timer = 40, maxTimer = 40,
+      damage = floor(baseDmg * 0.38 + 0.5), color = "#d9a84c",
+      boss = e, followBoss = true,
+    })
+    setAttackAnim(e, "THRONE_DUAL_SWEEP", "WINDUP", 40, 1)
+
+  elseif sk == "THRONE_SCISSOR_GUILLOTINE" then
+    e.actionState = "THRONE_SCISSOR_ACTIVE"
+    e.throneScissorStep = 1
+    e.actionTimer = 44
+    bossHazards.addTelegraph(world, {
+      type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim - 0.42,
+      radius = 310, arcHalf = 0.32, timer = 44, maxTimer = 44,
+      damage = floor(baseDmg * 0.44 + 0.5), color = "#ff4757",
+      boss = e, followBoss = true,
+    })
+    bossHazards.addTelegraph(world, {
+      type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim + 0.42,
+      radius = 310, arcHalf = 0.32, timer = 44, maxTimer = 44,
+      damage = floor(baseDmg * 0.44 + 0.5), color = "#ff4757",
+      boss = e, followBoss = true,
+    })
+    setAttackAnim(e, "THRONE_SCISSOR_GUILLOTINE", "WINDUP", 44, 1)
+
+  elseif sk == "DEATH_TOLL" then
+    e.actionState = "DEATH_TOLL_ACTIVE"
+    e.deathToll = {
+      active = true, x = e.x, y = e.y - 235, bellAlpha = 1.0, bellScale = 1.0,
+      chimeCount = 0, maxChimes = 3, timer = 10, interval = 63,
+      chimesLeft = 3, nextChimeTimer = 10, rings = {},
+    }
+    setAttackAnim(e, "DEATH_TOLL", "CHANNEL", 60, 1)
+    if audioMod and audioMod.play then audioMod.play("singularity") end
+
+  elseif sk == "THRONE_WELL_RING" then
+    e.throneWellToggle = not e.throneWellToggle
+    local isInner = e.throneWellToggle
+    local cnt = isInner and 6 or 8
+    local ringR = isInner and 160 or 285
+    local wellR = isInner and 44 or 48
+    local stepMul = isInner and 3 or 2
+    local baseAng = random() * TAU
+    for i = 1, cnt do
+      local a = baseAng + ((i - 1) / cnt) * TAU
+      local wx = e.x + cos(a) * ringR
+      local wy = e.y + sin(a) * ringR
+      local fz = 48 + i * stepMul
+      e.soulWells[#e.soulWells + 1] = {
+        x = wx, y = wy, radius = wellR,
+        fuse = fz, maxFuse = fz, timer = fz, maxTimer = fz,
+        detonated = false,
+      }
+    end
+    setAttackAnim(e, "THRONE_WELL_RING", "STRIKE", 24, 1)
+    if audioMod and audioMod.play then
+      audioMod.play("singularity")
+      audioMod.play("altar_stone_thud")
+    end
+    e.actionState = "POST_ATTACK_RECOVERY"
+    e.actionTimer = 24
+    e.throneNextCooldown = 32
+
+  elseif sk == "THRONE_ORBIT_SCYTHES" then
+    e.actionState = "THRONE_ORBIT_ACTIVE"
+    if not e.throneOrbitScythes then
+      e.throneOrbitScythes = { active = false, timer = 0, maxTimer = 160, baseAngle = 0, angle = 0, radius = 135, orbAcc = 0 }
+    end
+    local orb = e.throneOrbitScythes
+    orb.active = true
+    orb.timer = 160
+    orb.maxTimer = 160
+    orb.baseAngle = aim
+    orb.angle = aim
+    orb.radius = 135
+    orb.orbAcc = 0
+    setAttackAnim(e, "THRONE_ORBIT_SCYTHES", "CHANNEL", 160, 1)
+    if audioMod and audioMod.play then
+      audioMod.play("vamp_scythe_draw")
+      audioMod.play("boss")
+    end
+  end
+end
+
+local function updateThroneCombat(world, player, e, dt60, dx, dy, dist, combat, bossHazards, audioMod, cam)
+  local baseDmg = e.dmg or M.CONFIG.damage
+  local st = e.actionState
+  e.isTargetable = true
+  e.isVulnerable = false
+  e.facing = 1
+
+  if st == "THRONE_IDLE" then
+    e.skillCooldown = (e.skillCooldown or 30) - dt60
+    if e.skillCooldown <= 0 then
+      local sk = selectThroneSkill(e, dist, player)
+      local aim = atan2(dy, dx)
+      executeThroneSkill(world, player, e, sk, aim, combat, bossHazards, audioMod, cam)
+    end
+    return
+
+  elseif st == "THRONE_DUAL_SWEEP_ACTIVE" then
+    e.actionTimer = (e.actionTimer or 0) - dt60
+    if e.throneSweepStep == 1 and e.actionTimer <= 0 then
+      setAttackAnim(e, "THRONE_DUAL_SWEEP", "STRIKE", 12, 1)
+      if audioMod and audioMod.play then
+        audioMod.play("axe_cleave")
+        audioMod.play("vamp_scythe_draw")
+      end
+      if cam and cam.triggerShake then cam.triggerShake(8) end
+      e.throneSweepStep = 15
+      e.actionTimer = 12
+    elseif e.throneSweepStep == 15 and e.actionTimer <= 0 then
+      local aim2 = (e.aimAngle or atan2(dy, dx)) + 1.35 * (e.throneSweepDir or 1)
+      e.aimAngle = aim2
+      bossHazards.addTelegraph(world, {
+        type = "SCYTHE_CLEAVE", x = e.x, y = e.y, angle = aim2,
+        radius = 265, arcHalf = 1.52, timer = 28, maxTimer = 28,
+        damage = floor(baseDmg * 0.42 + 0.5), color = "#ff4757",
+        boss = e, followBoss = true,
+      })
+      setAttackAnim(e, "THRONE_DUAL_SWEEP", "WINDUP", 28, 2)
+      e.throneSweepStep = 2
+      e.actionTimer = 28
+    elseif e.throneSweepStep == 2 and e.actionTimer <= 0 then
+      setAttackAnim(e, "THRONE_DUAL_SWEEP", "STRIKE", 12, 2)
+      if audioMod and audioMod.play then audioMod.play("axe_cleave") end
+      if cam and cam.triggerShake then cam.triggerShake(10) end
+      e.throneSweepStep = 25
+      e.actionTimer = 12
+    elseif e.throneSweepStep == 25 and e.actionTimer <= 0 then
+      setAttackAnim(e, "THRONE_DUAL_SWEEP", "RECOVER", 18, 2)
+      e.throneSweepStep = 0
+      e.actionState = "POST_ATTACK_RECOVERY"
+      e.actionTimer = 18
+      e.throneNextCooldown = 28
+    end
+    return
+
+  elseif st == "THRONE_SCISSOR_ACTIVE" then
+    e.actionTimer = (e.actionTimer or 0) - dt60
+    if e.throneScissorStep == 1 and e.actionTimer <= 0 then
+      local aim = e.aimAngle or atan2(dy, dx)
+      setAttackAnim(e, "THRONE_SCISSOR_GUILLOTINE", "STRIKE", 16, 1)
+      if audioMod and audioMod.play then
+        audioMod.play("axe_cleave")
+        audioMod.play("tombstone_slam")
+      end
+      if cam and cam.triggerShake then cam.triggerShake(12) end
+      local orbDmg = floor(baseDmg * 0.24 + 0.5)
+      for k = 1, #SCISSOR_ORB_OFFSETS do
+        local a = aim + SCISSOR_ORB_OFFSETS[k]
+        world.enemyBullets[#world.enemyBullets + 1] = {
+          x = e.x + cos(a) * 48, y = e.y + sin(a) * 48,
+          vx = cos(a) * 3.8, vy = sin(a) * 3.8,
+          radius = 7, dmg = orbDmg, life = 140,
+          color = "#d9a84c", kind = "REAPER_SOUL_ORB", isBoss = true, bossId = 3, owner = e,
+        }
+      end
+      e.throneScissorStep = 2
+      e.actionTimer = 16
+    elseif e.throneScissorStep == 2 and e.actionTimer <= 0 then
+      setAttackAnim(e, "THRONE_SCISSOR_GUILLOTINE", "RECOVER", 20, 1)
+      e.throneScissorStep = 0
+      e.actionState = "POST_ATTACK_RECOVERY"
+      e.actionTimer = 20
+      e.throneNextCooldown = 30
+    end
+    return
+
+  elseif st == "THRONE_ORBIT_ACTIVE" then
+    local orb = e.throneOrbitScythes
+    if not orb or not orb.active then
+      e.actionState = "THRONE_IDLE"
+      e.skillCooldown = 28
+      return
+    end
+    orb.timer = max(0, orb.timer - dt60)
+    local u = 1.0 - (orb.timer / max(1, orb.maxTimer or 160))
+    orb.angle = orb.angle + 0.068 * dt60
+    orb.radius = 135 + sin(u * PI) * 170
+
+    -- Colisão das 2 foices opostas (angle e angle + PI) com o jogador
+    local hitR = 34 + (player.radius or 14)
+    local hitR2 = hitR * hitR
+    local orbScytheDmg = floor(baseDmg * 0.30 + 0.5)
+    for si = 0, 1 do
+      local ang = orb.angle + si * PI
+      local sx = e.x + cos(ang) * orb.radius
+      local sy = e.y + sin(ang) * orb.radius
+      local pdx = (player.x or 0) - sx
+      local pdy = (player.y or 0) - sy
+      if (pdx * pdx + pdy * pdy) <= hitR2 and (player.bossIFrames or 0) <= 0 then
+        bossHazards.applyHazardDamage(world, player, orbScytheDmg, {
+          source = "THRONE_ORBIT_SCYTHES", attacker = e, bossIFrames = 24, audioMod = audioMod, cam = cam,
+        }, combat)
+        break
+      end
+    end
+
+    -- Rajada periódica de 3 orbes lentos a cada 56f
+    orb.orbAcc = (orb.orbAcc or 0) + dt60
+    if orb.orbAcc >= 56 then
+      orb.orbAcc = orb.orbAcc - 56
+      triggerAnimPulse(e, 14)
+      local aim = atan2(dy, dx)
+      local orbDmg = floor(baseDmg * 0.22 + 0.5)
+      for k = 1, #ORBIT_ORB_OFFSETS do
+        local a = aim + ORBIT_ORB_OFFSETS[k]
+        world.enemyBullets[#world.enemyBullets + 1] = {
+          x = e.x + cos(a) * 44, y = e.y + sin(a) * 44,
+          vx = cos(a) * 3.9, vy = sin(a) * 3.9,
+          radius = 6.5, dmg = orbDmg, life = 135,
+          color = "#d9a84c", kind = "REAPER_SOUL_ORB", isBoss = true, bossId = 3, owner = e,
+        }
+      end
+      if audioMod and audioMod.play then audioMod.play("shoot") end
+    end
+
+    if orb.timer <= 0 then
+      orb.active = false
+      setAttackAnim(e, "THRONE_ORBIT_SCYTHES", "RECOVER", 18, 1)
+      e.actionState = "POST_ATTACK_RECOVERY"
+      e.actionTimer = 18
+      e.throneNextCooldown = 30
+    end
+    return
+
+  elseif st == "POST_ATTACK_RECOVERY" then
+    e.actionTimer = (e.actionTimer or 0) - dt60
+    if e.actionTimer <= 0 then
+      e.actionState = "THRONE_IDLE"
+      e.skillCooldown = e.throneNextCooldown or 30
+      e.throneNextCooldown = nil
+    end
+    return
+  end
+
+  -- Fallback seguro para nunca escapar para CHASE enquanto entronizado
+  e.actionState = "THRONE_IDLE"
+  e.skillCooldown = max(12, e.skillCooldown or 24)
+end
+
 function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   if not e or e.dead then return end
 
@@ -1335,6 +1981,19 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
     e.deathLanternAngles = angles
 
+    e.diedOnThrone = (e.isThronePhase == true or e.throneState == "SEATED")
+    if e.diedOnThrone then
+      e.facing = 1
+      e.x = (e.throneX ~= nil) and e.throneX or e.x
+      e.y = (e.throneY ~= nil) and e.throneY or e.y
+      e.prevBossX = e.x
+      e.prevBossY = e.y
+      e.pushVx = 0
+      e.pushVy = 0
+      e.vx = 0
+      e.vy = 0
+    end
+
     M.cleanupEntities(world, e, combat)
     if player then
       player.iFrames = max(player.iFrames or 0, 90)
@@ -1347,6 +2006,9 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif e.actionState == "DEATH_COLLAPSE" then
     e.isTargetable = false
     e.isVulnerable = false
+    if e.diedOnThrone then
+      e.facing = 1
+    end
     if player then
       player.iFrames = max(player.iFrames or 0, 75)
       player.bossIFrames = max(player.bossIFrames or 0, 75)
@@ -1454,63 +2116,48 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   local clothRate = 0.014 + (e.moveSpeedNorm or 0) * ((e.isEnraged or e.isPhase3) and 0.028 or 0.018)
   e.clothWavePhase = ((e.clothWavePhase or 0) + clothRate * dt60) % 1.0
 
-  -- Cadência colossal e detecção exata de pouso dos pés (0 = esquerdo, PI = direito)
+  -- Cadência espectral e rastro contínuo de névoa fria (mantém walkPhase por retrocompatibilidade)
   local phaseRate = e.isPhase3 and 0.037 or (e.isEnraged and 0.039 or 0.042)
   local prevP = e.walkPhase or 0
   local rawNextP = prevP + moveDist * phaseRate
-  local leftPlanted = (rawNextP >= TAU and prevP < TAU)
-  local rightPlanted = (prevP < PI and rawNextP >= PI)
   e.walkPrevPhase = prevP
   e.walkPhase = rawNextP % TAU
 
-  if (leftPlanted or rightPlanted) and (e.moveSpeedNorm or 0) >= 0.22
-    and not e.isVulnerable and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE" then
-    local footSide = leftPlanted and -1 or 1
-    local fwdBias = clamp01(abs(e.walkFwdNorm or 0) + 0.35)
-    local walkAmp = clamp01(e.moveSpeedNorm or 0)
-    local strideLocalX = (e.isPhase3 and 7.4 or (e.isEnraged and 6.8 or 6.2))
-      * walkAmp
-      * (0.45 + 0.55 * fwdBias)
-      * (((e.walkFwdNorm or 0) < -0.15) and -1 or 1)
-    local footLocalX = footSide * (9.2 + 2.2 * walkAmp) + strideLocalX
-    local pxWorld = (e.x or 0) + footLocalX * facing * mats.BODY_SCALE
-    local pyWorld = (e.y or 0) + (mats.FOOT_LOCAL_Y - 1.0) * mats.BODY_SCALE
+  if (e.moveSpeedNorm or 0) >= 0.22
+    and not e.isVulnerable and not e.isThronePhase
+    and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE" then
+    e.glideMistAcc = (e.glideMistAcc or 0) + dt60
+    if e.glideMistAcc >= 18 then
+      e.glideMistAcc = e.glideMistAcc - 18
+      local trailLocalX = -8.0 * clamp01(e.moveSpeedNorm or 0)
+      local pxWorld = (e.x or 0) + trailLocalX * facing * mats.BODY_SCALE
+      local pyWorld = (e.y or 0) + (mats.FOOT_LOCAL_Y - 1.5) * mats.BODY_SCALE
 
-    if not e.stepPuffs then
-      e.stepPuffs = {
-        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
-        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
-        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
-        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
-        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
-        { active = false, x = 0, y = 0, life = 0, maxLife = 22, side = 1, scale = 1.0, dark = false },
-      }
-      e.stepPuffCursor = 1
-    end
-    local idx = e.stepPuffCursor or 1
-    local pf = e.stepPuffs[idx]
-    pf.active = true
-    pf.x = pxWorld
-    pf.y = pyWorld
-    pf.life = 22
-    pf.maxLife = 22
-    pf.side = footSide * facing
-    pf.scale = e.isPhase3 and 1.18 or (e.isEnraged and 1.08 or 0.96)
-    pf.dark = (e.isEnraged or e.isPhase3) == true
-    e.stepPuffCursor = (idx % #e.stepPuffs) + 1
-
-    if audioMod and audioMod.play then
-      local pdx = (player and player.x or (e.x or 0)) - (e.x or 0)
-      local pdy = (player and player.y or (e.y or 0)) - (e.y or 0)
-      local dPlayer = sqrt(pdx * pdx + pdy * pdy)
-      if dPlayer < 950 then
-        local distGain = clamp01(1.0 - dPlayer / 950)
-        local phaseVol = e.isPhase3 and 0.28 or (e.isEnraged and 0.25 or 0.22)
-        local pitchBase = e.isPhase3 and 0.90 or (e.isEnraged and 0.93 or 0.96)
-        local pitch = pitchBase + (leftPlanted and -0.04 or 0.04)
-        audioMod.play("reaper_step", phaseVol * (0.35 + 0.65 * distGain), { pitch = pitch })
+      if not e.stepPuffs then
+        e.stepPuffs = {
+          { active = false, x = 0, y = 0, life = 0, maxLife = 24, side = 1, scale = 1.0, dark = false },
+          { active = false, x = 0, y = 0, life = 0, maxLife = 24, side = 1, scale = 1.0, dark = false },
+          { active = false, x = 0, y = 0, life = 0, maxLife = 24, side = 1, scale = 1.0, dark = false },
+          { active = false, x = 0, y = 0, life = 0, maxLife = 24, side = 1, scale = 1.0, dark = false },
+          { active = false, x = 0, y = 0, life = 0, maxLife = 24, side = 1, scale = 1.0, dark = false },
+          { active = false, x = 0, y = 0, life = 0, maxLife = 24, side = 1, scale = 1.0, dark = false },
+        }
+        e.stepPuffCursor = 1
       end
+      local idx = e.stepPuffCursor or 1
+      local pf = e.stepPuffs[idx]
+      pf.active = true
+      pf.x = pxWorld
+      pf.y = pyWorld
+      pf.life = 24
+      pf.maxLife = 24
+      pf.side = -facing
+      pf.scale = e.isEnraged and 1.12 or 0.96
+      pf.dark = (e.isEnraged or e.isPhase3) == true
+      e.stepPuffCursor = (idx % #e.stepPuffs) + 1
     end
+  else
+    e.glideMistAcc = 0
   end
 
   if e.stepPuffs then
@@ -1523,6 +2170,15 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
           pf.life = 0
         end
       end
+    end
+  end
+
+  if e.introThroneDebris and e.introThroneDebris.active then
+    local dur = max(1, e.introThroneDebris.dur or 150)
+    e.introThroneDebris.fade = (e.introThroneDebris.fade or 0) + (dt60 / dur)
+    if e.introThroneDebris.fade >= 1.0 then
+      e.introThroneDebris.fade = 1.0
+      e.introThroneDebris.active = false
     end
   end
 
@@ -1553,7 +2209,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   local ratio = e.hp / max(1, e.maxHp)
   if e.actionState ~= "SPAWN_INTRO" then
-    if ratio < 0.45 and not e.hasEnraged and bossPhaseCinematic.isBossPhaseReady(e, 2) then
+    if ratio < 0.60 and not e.hasEnraged and bossPhaseCinematic.isBossPhaseReady(e, 2) then
       e.hasEnraged = true; e.isEnraged = true; e.speed = M.CONFIG.speed * 1.32; e.lanternAngularSpeed = 0.026 * 1.5
       e.isVulnerable = false; e.actionState = "ENRAGE_TRANSITION"; e.actionTimer = 65
       cancelBossCleaves(world, e)
@@ -1567,18 +2223,51 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       if cam and cam.triggerShake then cam.triggerShake(18) end
       if audioMod and audioMod.play then audioMod.play("boss") end
       return
-    elseif ratio < 0.20 and not e.isPhase3 and bossPhaseCinematic.isBossPhaseReady(e, 3) then
-      e.isPhase3 = true; e.hasDualScythes = true; e.speed = e.speed * 1.25; e.lanternAngularSpeed = e.lanternAngularSpeed * 1.4
-      cancelBossCleaves(world, e)
-      setAttackAnim(e, "ENRAGE_TRANSITION", "CHANNEL", 45, 1)
-      breakPurgatoryChains(e, world, false, combat, audioMod, cam)
-      bossHazards.addShockwave(world, { x = e.x, y = e.y, radius = 20, maxRadius = 420, speed = 7.5, damage = floor((e.dmg or 246) * 0.45 + 0.5), isReaperWave = true, color = "#ff4757", colorRgb = "255, 71, 87" })
-      if cam and cam.triggerShake then cam.triggerShake(20) end
-      if audioMod and audioMod.play then audioMod.play("boss") end
+    elseif ratio < 0.30 and not e.isPhase3 and bossPhaseCinematic.isBossPhaseReady(e, 3) then
+      -- Fallback seguro caso disparado sem bossPhaseCinematic (ex.: testes unitários)
+      if e.throneX == nil or e.throneY == nil or e.throneState ~= "REASSEMBLING" then
+        M.prepareThroneTransition(world, e, player, combat)
+      end
+      e.isPhase3 = true
+      e.isEnraged = true
+      e.hasEnraged = true
+      e.isThronePhase = true
+      e.hasDualScythes = true
+      e.throneState = "SEATED"
+      e.throneSitBlend = 1.0
+      e.throneProgress = 1.0
+      e.x = e.throneX or e.x
+      e.y = e.throneY or e.y
+      e.prevBossX = e.x
+      e.prevBossY = e.y
+      e.facing = 1
+      e.knockbackMult = 0
+      e.speed = 0
+      e.pushVx = 0
+      e.pushVy = 0
+      e.moveSpeedNorm = 0
+      e.isVulnerable = false
+      e.actionState = "THRONE_IDLE"
+      e.skillCooldown = 36
+      if bossHazards and bossHazards.addShockwave then
+        bossHazards.addShockwave(world, { x = e.x, y = e.y, radius = 22, maxRadius = 420, speed = 8.0, damage = 0, isReaperWave = true, color = "#d9a84c", colorRgb = "217, 168, 76" })
+      end
+      if cam and cam.triggerShake then cam.triggerShake(18) end
+      if audioMod and audioMod.play then audioMod.play("bell_toll") end
+      return
     end
   end
 
   updateSubsystems(world, player, e, dt60, combat, bossHazards, audioMod, cam)
+  if e.isThronePhase and e.throneState == "SEATED" then
+    updateThroneGravityPull(world, player, e, dt60)
+    if e.actionState ~= "DEATH_TOLL_ACTIVE" or not e.deathToll then
+      local tdx, tdy = player.x - e.x, player.y - e.y
+      local tdist = max(1, sqrt(tdx * tdx + tdy * tdy))
+      updateThroneCombat(world, player, e, dt60, tdx, tdy, tdist, combat, bossHazards, audioMod, cam)
+      return
+    end
+  end
 
   local dx, dy = player.x - e.x, player.y - e.y
   local dist = max(1, sqrt(dx * dx + dy * dy))
@@ -1595,71 +2284,70 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     e.jawDrop = 0; e.jawTarget = 0
     e.scytheAngle = 0; e.scytheTargetAngle = 0
 
-    if p < 0.18 then e.introAct = 1
-    elseif p < 0.42 then e.introAct = 2
-    elseif p < 0.66 then e.introAct = 3
-    elseif p < 0.86 then e.introAct = 4
+    if p < 0.22 then e.introAct = 1
+    elseif p < 0.46 then e.introAct = 2
+    elseif p < 0.74 then e.introAct = 3
+    elseif p < 0.90 then e.introAct = 4
     else e.introAct = 5 end
 
     local facing = ((e.facing or 1) < 0) and -1 or 1
-    local embedX = e.x + facing * 72
-    local embedY = e.y + 133
+    local slamX = e.x + facing * (45.0 * mats.BODY_SCALE)
+    local slamY = e.y + mats.FOOT_LOCAL_Y * mats.BODY_SCALE
 
-    if p >= 0.03 and not e.introBeatFall then
-      e.introBeatFall = true
-      if audioMod and audioMod.play then audioMod.play("vamp_scythe_draw") end
+    if p >= 0.04 and not e.introBeatThroneBell then
+      e.introBeatThroneBell = true
+      if audioMod and audioMod.play then audioMod.play("bell_toll") end
     end
-    if p >= 0.13 and not e.introBeatSlam then
-      e.introBeatSlam = true
-      if audioMod and audioMod.play then audioMod.play("tombstone_slam") end
-      if cam and cam.triggerShake then cam.triggerShake(18) end
-      if combat and combat.addHitParticles then
-        combat.addHitParticles(world, embedX, embedY, "#00cec9", 14)
-        combat.addHitParticles(world, embedX, embedY, "#dfc17a", 8)
+    if p >= 0.26 and not e.introBeatRiseStep then
+      e.introBeatRiseStep = true
+      if audioMod and audioMod.play then
+        audioMod.play("reaper_step")
+        audioMod.play("altar_stone_thud")
       end
-      emitDeathLightFlash(embedX, embedY, 340, 0.24, 0.84, 0.88, 0.72, 24)
-    end
-    if p >= 0.19 and not e.introBeatBell1 then
-      e.introBeatBell1 = true
-      if audioMod and audioMod.play then audioMod.play("bell_toll") end
-    end
-    if p >= 0.27 and not e.introBeatSpine then
-      e.introBeatSpine = true
-      if audioMod and audioMod.play then audioMod.play("monolith_porcelain_crack") end
       if cam and cam.triggerShake then cam.triggerShake(5) end
     end
-    if p >= 0.37 and not e.introBeatNeck then
-      e.introBeatNeck = true
+    if p >= 0.46 and not e.introBeatCollapse then
+      e.introBeatCollapse = true
+      if audioMod and audioMod.play then
+        audioMod.play("tombstone_slam")
+        audioMod.play("monolith_porcelain_crack")
+      end
+      if cam and cam.triggerShake then cam.triggerShake(15) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, slamX, slamY, "#dfc17a", 14)
+        combat.addHitParticles(world, slamX, slamY, "#00cec9", 8)
+      end
+      emitDeathLightFlash(slamX, slamY, 350, 0.85, 0.72, 0.36, 0.74, 24)
+    end
+    if p >= 0.56 and not e.introBeatCollapse2 then
+      e.introBeatCollapse2 = true
       if audioMod and audioMod.play then audioMod.play("monolith_porcelain_crack") end
-      if cam and cam.triggerShake then cam.triggerShake(5) end
+      if cam and cam.triggerShake then cam.triggerShake(7) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, e.x, slamY, "#dfc17a", 10)
+      end
     end
-    if p >= 0.48 and not e.introBeatGrab then
-      e.introBeatGrab = true
-      if audioMod and audioMod.play then audioMod.play("altar_stone_thud") end
-      if cam and cam.triggerShake then cam.triggerShake(4) end
-    end
-    if p >= 0.66 and not e.introBeatBell2 then
-      e.introBeatBell2 = true
-      if audioMod and audioMod.play then audioMod.play("bell_toll") end
-    end
-    if p >= 0.73 and not e.introBeatPull then
-      e.introBeatPull = true
+    if p >= 0.62 and not e.introBeatTitle then
+      e.introBeatTitle = true
       e.titleTimer = 175
       e.titleMaxTimer = 175
       e.hasTriggeredTitle = true
-      if audioMod and audioMod.play then
-        audioMod.play("shatter")
-        audioMod.play("vamp_scythe_draw")
-      end
-      if cam and cam.triggerShake then cam.triggerShake(16) end
-      if combat and combat.addHitParticles then
-        combat.addHitParticles(world, embedX, embedY, "#00cec9", 16)
-        combat.addHitParticles(world, embedX, embedY, "#dfc17a", 10)
-      end
-      emitDeathLightFlash(e.x, e.y - 36, 390, 0.22, 0.88, 0.94, 0.78, 26)
+      if audioMod and audioMod.play then audioMod.play("bell_toll") end
     end
-    if p >= 0.86 and not e.introBeatBell3 then
-      e.introBeatBell3 = true
+    if p >= 0.74 and not e.introBeatLanterns then
+      e.introBeatLanterns = true
+      if audioMod and audioMod.play then
+        audioMod.play("vamp_scythe_draw")
+        audioMod.play("shatter")
+      end
+      if cam and cam.triggerShake then cam.triggerShake(12) end
+      if combat and combat.addHitParticles then
+        combat.addHitParticles(world, e.x, e.y - 36, "#00cec9", 12)
+      end
+      emitDeathLightFlash(e.x, e.y - 36, 380, 0.22, 0.88, 0.94, 0.72, 24)
+    end
+    if p >= 0.90 and not e.introBeatFinal then
+      e.introBeatFinal = true
       if audioMod and audioMod.play then
         audioMod.play("bell_toll")
         audioMod.play("boss")
@@ -1671,6 +2359,14 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
 
     if e.introTimer <= 0 then
+      if e.introThroneDebris then
+        e.introThroneDebris.active = true
+        e.introThroneDebris.x = e.x or 0
+        e.introThroneDebris.y = e.y or 0
+        e.introThroneDebris.facing = facing
+        e.introThroneDebris.fade = 0.45
+        e.introThroneDebris.dur = 150
+      end
       for i = 1, #(e.lanterns or {}) do e.lanterns[i].isTargetable = true end
       e.isTargetable = true
       if e.pendingCollapse or #(e.lanterns or {}) == 0 then
@@ -1678,6 +2374,20 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
       else
         e.actionState = "CHASE"; e.skillCooldown = 75
       end
+    end
+    return
+
+  elseif st == "THRONE_TRANSITION" or st == "THRONE_IDLE" then
+    e.facing = 1
+    e.pushVx = 0
+    e.pushVy = 0
+    e.moveSpeedNorm = 0
+    e.isTargetable = (st ~= "THRONE_TRANSITION")
+    if st == "THRONE_IDLE" and e.throneX ~= nil and e.throneY ~= nil then
+      e.x = e.throneX
+      e.y = e.throneY
+      e.prevBossX = e.x
+      e.prevBossY = e.y
     end
     return
 
@@ -1697,7 +2407,15 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
 
   elseif st == "POST_ATTACK_RECOVERY" then
     e.actionTimer = e.actionTimer - dt60 * (e.isPhase3 and 1.5 or 1.0)
-    if e.actionTimer <= 0 then e.actionState = "CHASE"; e.skillCooldown = e.isPhase3 and 8 or (e.isEnraged and 12 or 18) end
+    if e.actionTimer <= 0 then
+      if e.isThronePhase then
+        e.actionState = "THRONE_IDLE"
+        e.skillCooldown = e.throneNextCooldown or 30
+        e.throneNextCooldown = nil
+      else
+        e.actionState = "CHASE"; e.skillCooldown = e.isPhase3 and 8 or (e.isEnraged and 12 or 18)
+      end
+    end
     return
 
   elseif st == "DOUBLE_CLEAVE_ACTIVE" then
@@ -1856,7 +2574,7 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
   elseif st == "DEATH_TOLL_ACTIVE" and e.deathToll then
     local dtObj = e.deathToll
     if dtObj.active then
-      dtObj.x = e.x; dtObj.y = e.y - 200
+      dtObj.x = e.x; dtObj.y = e.y - (e.isThronePhase and 235 or 200)
     end
     if (dtObj.chimesLeft or 0) > 0 then
       dtObj.nextChimeTimer = (dtObj.nextChimeTimer or 0) - dt60
@@ -1908,7 +2626,13 @@ function M.update(world, player, e, dt60, combat, bossHazards, audioMod, cam)
     end
     if (dtObj.chimesLeft or 0) <= 0 and #dtObj.rings == 0 then
       setAttackAnim(e, "DEATH_TOLL", "RECOVER", 16, 3)
-      e.deathToll = nil; e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = e.isEnraged and 14 or 18
+      e.deathToll = nil
+      if e.isThronePhase then
+        e.actionState = "THRONE_IDLE"
+        e.skillCooldown = 28
+      else
+        e.actionState = "POST_ATTACK_RECOVERY"; e.actionTimer = e.isEnraged and 14 or 18
+      end
     end
     return
 
@@ -2083,16 +2807,37 @@ function M.runIntroUnitTest(worldMod, playerMod, spawner, cam, environment, comb
   assert(boss.actionState == "CHASE", "Boss 3 must transition to CHASE after 360f intro")
   assert(boss.isTargetable == true, "Boss 3 must be targetable after intro")
   assert(boss.hasTriggeredTitle == true, "Boss 3 intro must trigger title banner")
+  assert(boss.introBeatThroneBell == true, "Missing introBeatThroneBell")
+  assert(boss.introBeatRiseStep == true, "Missing introBeatRiseStep")
+  assert(boss.introBeatCollapse == true, "Missing introBeatCollapse")
+  assert(boss.introBeatCollapse2 == true, "Missing introBeatCollapse2")
+  assert(boss.introBeatTitle == true, "Missing introBeatTitle")
+  assert(boss.introBeatLanterns == true, "Missing introBeatLanterns")
+  assert(boss.introBeatFinal == true, "Missing introBeatFinal")
   for i = 1, #(boss.lanterns or {}) do
     assert(boss.lanterns[i].isTargetable == true, "Lantern " .. i .. " must be targetable after intro")
   end
-  assert((sfxLog.vamp_scythe_draw or 0) >= 2, "Expected >=2 vamp_scythe_draw SFX in intro")
+  assert((sfxLog.vamp_scythe_draw or 0) >= 1, "Expected >=1 vamp_scythe_draw SFX in intro")
+  assert((sfxLog.reaper_step or 0) >= 1, "Expected >=1 reaper_step SFX in intro")
   assert((sfxLog.tombstone_slam or 0) >= 1, "Expected >=1 tombstone_slam SFX in intro")
   assert((sfxLog.bell_toll or 0) >= 3, "Expected >=3 bell_toll SFX in intro")
   assert((sfxLog.monolith_porcelain_crack or 0) >= 2, "Expected >=2 monolith_porcelain_crack SFX in intro")
   assert((sfxLog.altar_stone_thud or 0) >= 1, "Expected >=1 altar_stone_thud SFX in intro")
   assert((sfxLog.shatter or 0) >= 1, "Expected >=1 shatter SFX in intro")
   assert((sfxLog.boss or 0) >= 1, "Expected >=1 boss SFX in intro")
+
+  -- Continuidade dos destroços do Trono pós-intro (fade 0.45 -> 1.0 em ~150f)
+  assert(boss.introThroneDebris and boss.introThroneDebris.active == true, "introThroneDebris must be active right after intro")
+  assert(abs((boss.introThroneDebris.fade or 0) - 0.45) < 1e-4, "introThroneDebris fade must start at 0.45")
+  boss.skillCooldown = 9999
+  for _ = 1, 20 do
+    M.update(w, p, boss, 1.0, combat, nil, mockAudio, cam)
+  end
+  assert(boss.introThroneDebris.active == true and (boss.introThroneDebris.fade or 0) > 0.55, "introThroneDebris must keep fading during early CHASE")
+  for _ = 1, 130 do
+    M.update(w, p, boss, 1.0, combat, nil, mockAudio, cam)
+  end
+  assert(boss.introThroneDebris.active == false and (boss.introThroneDebris.fade or 0) >= 1.0, "introThroneDebris must finish fading cleanly within ~150f")
 
   -- Skip intro test
   local w2 = worldMod.new({ arenaTheme = "REAPER", sandboxMode = true })
@@ -2108,13 +2853,14 @@ function M.runIntroUnitTest(worldMod, playerMod, spawner, cam, environment, comb
   assert(boss2.titleTimer == 0, "skipIntro must clear titleTimer")
   assert((boss2.skillCooldown or 0) >= 45, "skipIntro must give skillCooldown breather")
   assert((p2.iFrames or 0) >= 75 and (p2.bossIFrames or 0) >= 75, "skipIntro must grant player grace iFrames")
+  assert(boss2.introThroneDebris and boss2.introThroneDebris.active == false, "skipIntro must clear introThroneDebris")
   for i = 1, #(boss2.lanterns or {}) do
     assert(boss2.lanterns[i].isTargetable == true, "Lantern " .. i .. " must be targetable after skipIntro")
   end
   assert(M.skipIntro(w2, p2, boss2, mockAudio, cam) == false, "skipIntro must return false once in CHASE")
 
   environment.setThemeImmediate(prevTheme)
-  print("[UNIT BOSS4 INTRO LIFECYCLE] OK 360f sfx=9beats skip=OK")
+  print("[UNIT BOSS4 INTRO LIFECYCLE] OK 360f sfx=7beats debrisFade=OK skip=OK")
   return true
 end
 
@@ -2233,6 +2979,139 @@ function M.runAttacksUnitTest(worldMod, playerMod, spawner, cam, environment, co
 
   environment.setThemeImmediate(prevTheme)
   print("[UNIT BOSS4 ATTACKS LIFECYCLE] OK boomerang=OUT/GRIND/RET/CATCH double_cleave=SYNC/CANCEL blink/triad/parricide=OK")
+  return true
+end
+
+function M.runPhase3ThroneUnitTest(worldMod, playerMod, spawner, cam, environment, combat, bossHazards)
+  local prevTheme = environment.getTheme()
+  environment.setThemeImmediate("REAPER")
+  local mockAudio = { play = function() end }
+
+  -- 1. Limiares 0.60 (P2) e 0.30 (P3)
+  local w = worldMod.new({ arenaTheme = "REAPER", sandboxMode = true })
+  local p = { x = 200, y = 0, radius = 14, hp = 500, maxHp = 500, iFrames = 9999, bossIFrames = 9999, dashDuration = 0, characterKey = "KNIGHT" }
+  local b = spawner.spawnBoss(w, p, 3, nil, cam, combat)
+  w.currentBoss = b
+  b.x, b.y = 0, 0
+  b.actionState = "CHASE"
+  b.isTargetable = true
+  b.cinematicCompletedPhase = 3
+  b.skillCooldown = 9999
+
+  b.hp = floor(b.maxHp * 0.62)
+  M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  assert(not b.hasEnraged and not b.isEnraged, "Boss 3 must stay P1 above 60% HP")
+
+  b.hp = floor(b.maxHp * 0.59)
+  M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  assert(b.hasEnraged == true and b.isEnraged == true and not b.isPhase3, "Boss 3 must enter P2 below 60% HP")
+
+  b.hp = floor(b.maxHp * 0.32)
+  b.skillCooldown = 9999
+  M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  assert(not b.isPhase3 and not b.isThronePhase, "Boss 3 must stay P2 above 30% HP")
+
+  b.hp = floor(b.maxHp * 0.29)
+  M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  assert(b.isPhase3 == true and b.isThronePhase == true and b.throneState == "SEATED", "Boss 3 must enter P3 seated throne below 30% HP")
+  assert(b.actionState == "THRONE_IDLE" and b.facing == 1 and b.knockbackMult == 0, "Seated throne must lock THRONE_IDLE, facing=1, knockbackMult=0")
+
+  -- 2. prepareThroneTransition: absorve lanternas sem RECOVERY + clamp radial + facing=1
+  do
+    local w2 = worldMod.new({ arenaTheme = "REAPER", sandboxMode = true })
+    w2.arenaBounds = { type = "circle", cx = 0, cy = 0, radius = 900 }
+    local p2 = { x = 220, y = 0, radius = 14, hp = 500, maxHp = 500, iFrames = 9999, bossIFrames = 9999, characterKey = "KNIGHT" }
+    local b2 = spawner.spawnBoss(w2, p2, 3, nil, cam, combat)
+    w2.currentBoss = b2
+    b2.x = 1200; b2.y = 0; b2.facing = -1; b2.actionState = "CHASE"
+    M.prepareThroneTransition(w2, b2, p2, combat)
+    assert(b2.throneState == "REASSEMBLING", "prepareThroneTransition must set throneState=REASSEMBLING")
+    assert(b2.facing == 1 and b2.knockbackMult == 0, "prepareThroneTransition must lock facing=1 and knockbackMult=0")
+    assert(#(b2.lanterns or {}) == 0, "prepareThroneTransition must absorb lanterns")
+    assert(b2.actionState ~= "RECOVERY" and b2.isVulnerable == false, "prepareThroneTransition must not trigger RECOVERY")
+    local radDist = sqrt((b2.throneX or 0)^2 + (b2.throneY or 0)^2)
+    assert(radDist <= (900 - 260 + 1), "throneX/Y must clamp to radius - 260, got " .. tostring(radDist))
+
+    -- 3. applyThroneCinematicPose 0 -> 1 sem erro e travado em throneX/Y
+    for i = 0, 20 do
+      local pr = i / 20
+      M.applyThroneCinematicPose(w2, b2, pr, pr, i, mockAudio, cam, combat)
+    end
+    assert(b2.hasDualScythes == true, "applyThroneCinematicPose must enable dual scythes")
+    assert(b2.throneSitBlend == 1.0, "applyThroneCinematicPose must finish with throneSitBlend=1.0")
+    assert(abs(b2.x - b2.throneX) < 1e-4 and abs(b2.y - b2.throneY) < 1e-4, "applyThroneCinematicPose must seat boss at throneX/Y")
+    assert(b2.facing == 1, "applyThroneCinematicPose must lock facing=1")
+  end
+
+  -- 4. Curva de puxão gravitacional elástico (4 faixas, dash 0.35x, ZERO dano passivo)
+  b.throneX = 0; b.throneY = 0; b.x = 0; b.y = 0
+  b.actionState = "THRONE_IDLE"; b.skillCooldown = 9999
+  p.hp = 500; p.maxHp = 500; p.iFrames = 0; p.bossIFrames = 0; p.dashDuration = 0
+
+  p.x = 110; p.y = 0
+  M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  assert(abs(p.x - 110) < 1e-5 and p.hp == 500, "Dead-zone (<=130px) must exert zero pull and zero damage")
+
+  p.x = 200; p.y = 0; b.skillCooldown = 9999
+  M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  local pull200 = 200 - p.x
+  assert(pull200 > 0.60 and pull200 < 1.20 and p.hp == 500, "Moderate pull at 200px out of range: " .. tostring(pull200))
+
+  p.x = 380; p.y = 0; b.skillCooldown = 9999
+  M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  local pull380 = 380 - p.x
+  assert(pull380 >= 3.2 and p.hp == 500, "Strong pull at 380px must be >=3.2 px/f, got " .. tostring(pull380))
+
+  p.x = 380; p.y = 0; p.dashDuration = 12; b.skillCooldown = 9999
+  M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  local pullDash = 380 - p.x
+  assert(abs(pullDash - pull380 * 0.35) < 0.05 and p.hp == 500, "Dash pull must be 0.35x, got " .. tostring(pullDash))
+  p.dashDuration = 0
+
+  p.x = 420; p.y = 0
+  for _ = 1, 60 do
+    b.skillCooldown = 9999
+    M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  end
+  assert(p.hp == 500, "Gravity pull must deal zero passive damage")
+  assert(p.x >= 130 - 1e-4, "Gravity pull must never drag player past 130px dead-zone, got " .. tostring(p.x))
+
+  -- 5. Execução e retorno a THRONE_IDLE das 5 skills de Trono
+  for i = 1, #THRONE_SKILLS do
+    local sk = THRONE_SKILLS[i]
+    b.actionState = "THRONE_IDLE"; b.skillCooldown = 9999
+    b.x = 0; b.y = 0; b.throneX = 0; b.throneY = 0
+    p.x = 240; p.y = 0; p.iFrames = 9999; p.bossIFrames = 9999
+    executeThroneSkill(w, p, b, sk, 0, combat, bossHazards, mockAudio, cam)
+    assert(b.actionState ~= "THRONE_IDLE", sk .. " must leave THRONE_IDLE")
+    if sk == "THRONE_ORBIT_SCYTHES" then
+      assert(b.throneOrbitScythes and b.throneOrbitScythes.active == true, "THRONE_ORBIT_SCYTHES must activate orbit scythes")
+    end
+    for _ = 1, 480 do
+      M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+      if b.actionState == "THRONE_IDLE" then break end
+    end
+    assert(b.actionState == "THRONE_IDLE", sk .. " must return to THRONE_IDLE, got " .. tostring(b.actionState))
+    assert(b.facing == 1, sk .. " must keep facing=1")
+    assert(#(b.delayedActions or {}) == 0, sk .. " must not leave orphan delayedActions")
+    if sk == "THRONE_ORBIT_SCYTHES" then
+      assert(b.throneOrbitScythes.active == false, "THRONE_ORBIT_SCYTHES must deactivate orbit scythes on finish")
+    end
+  end
+
+  -- 6. diedOnThrone == true e limpeza de throneOrbitScythes no DEATH_COLLAPSE
+  b.actionState = "THRONE_IDLE"; b.skillCooldown = 9999
+  executeThroneSkill(w, p, b, "THRONE_ORBIT_SCYTHES", 0, combat, bossHazards, mockAudio, cam)
+  assert(b.throneOrbitScythes and b.throneOrbitScythes.active == true, "Expected orbit scythes active before death")
+  b.hp = 0
+  M.update(w, p, b, 1.0, combat, bossHazards, mockAudio, cam)
+  assert(b.actionState == "DEATH_COLLAPSE", "Boss 3 must enter DEATH_COLLAPSE on hp=0")
+  assert(b.diedOnThrone == true, "Boss 3 defeated while seated must set diedOnThrone=true")
+  assert(b.facing == 1, "Enthroned death must lock facing=1")
+  assert(b.throneOrbitScythes.active == false, "DEATH_COLLAPSE must deactivate throneOrbitScythes")
+
+  environment.setThemeImmediate(prevTheme)
+  print("[UNIT BOSS4 P3 THRONE LIFECYCLE] OK thresholds=0.60/0.30 clamp=OK pull=4bands/0dmg skills=5/5 death=OK")
   return true
 end
 

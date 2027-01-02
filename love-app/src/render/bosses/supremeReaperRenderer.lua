@@ -9,6 +9,7 @@ local deathAnimation = require("src.render.deathAnimation")
 local mats = require("src.render.bosses.supremeReaperMaterials")
 local scythe = require("src.render.bosses.supremeReaperScythe")
 local fx = require("src.render.bosses.supremeReaperEffects")
+local throne = require("src.render.bosses.supremeReaperThrone")
 
 local M = {}
 
@@ -37,6 +38,8 @@ local TAU = PI * 2
 
 local clamp01 = mats.clamp01
 local lerp = mats.lerp
+local smoothstep = mats.smoothstep
+local seg = mats.seg
 local tracePolyN = mats.tracePolyN
 local setLin = mats.setLin
 local setRad = mats.setRad
@@ -84,49 +87,31 @@ local WALK_POSE_SCRATCH = {
   jawDrop = 0.0, hoodAlpha = 1.0, skullAlpha = 1.0,
 }
 
-local STANCE_FRAC = 0.58
-local SWING_FRAC = 1.0 - STANCE_FRAC
+-- Pose scratch reutilizável para o Trono de Ossos Dourados na Fase 3 (100% Zero-GC)
+local THRONE_POSE_SCRATCH = {
+  shadowAlpha = 1.0, shadowOffsetX = 0.0, shadowScaleX = 1.0,
+  pelvisX = 0.0, pelvisY = 0.0, pelvisRot = 0.0, pelvisAlpha = 1.0,
+  spineAlpha = 1.0, legsAlpha = 1.0,
+  useLegIK = true,
+  footLX = -13.0, footLY = 59.0, footLRot = 0.0, kneeBendL = 1, footLDepth = 0.0, footLLiftFrac = 0.0,
+  footRX =  13.0, footRY = 59.0, footRRot = 0.0, kneeBendR = -1, footRDepth = 0.0, footRLiftFrac = 0.0,
+  vertDX = { 0.0, 0.0, 0.0, 0.0 },
+  vertDY = { 0.0, 0.0, 0.0, 0.0 },
+  vertAlpha = { 1.0, 1.0, 1.0, 1.0 },
+  torsoX = 0.0, torsoY = 0.0, torsoLean = 0.0, torsoAlpha = 1.0,
+  cloakAlpha = 1.0, cloakLift = 0.0, cloakDragX = 0.0,
+  shawlAlpha = 1.0, shawlLift = 0.0,
+  armsAlpha = 1.0,
+  armLMode = "OPEN", armLX = -30.5, armLY = 7.0, armLRot = -0.10, armLBend = -1, armLDir = -1, armLScale = 1.0, armLInFront = true,
+  armRMode = "OPEN", armRX =  30.5, armRY = 7.0, armRRot =  0.10, armRBend =  1, armRDir =  1, armRScale = 1.0, armRInFront = true,
+  scytheRGripX = nil, scytheRGripY = nil, scytheRGripRot = nil,
+  scytheLGripX = nil, scytheLGripY = nil, scytheLGripRot = nil,
+  headDetached = false, headX = 0.0, headY = 0.0, headTilt = 0.0, skullTilt = 0.0,
+  jawDrop = 0.0, hoodAlpha = 1.0, skullAlpha = 1.0,
+}
+
 local LEG_ORDER_LR = { -1, 1 }
 local LEG_ORDER_RL = { 1, -1 }
-
-local function evalLegCycle(phaseRad, side, walkAmp, strideX, liftH, depthBias)
-  local u = (phaseRad % TAU) / TAU
-  local offX, lift, footRot, depthY
-  if u < STANCE_FRAC then
-    local t = u / STANCE_FRAC
-    offX = lerp(strideX, -strideX, t)
-    lift = 0.0
-    if t < 0.22 then
-      footRot = lerp(-0.14, 0.0, t / 0.22)
-    elseif t < 0.72 then
-      footRot = 0.0
-    else
-      footRot = lerp(0.0, 0.17, (t - 0.72) / 0.28)
-    end
-    depthY = lerp(1.3, -1.6, t) * depthBias
-  else
-    local s = (u - STANCE_FRAC) / SWING_FRAC
-    local es = s * s * (3.0 - 2.0 * s)
-    offX = lerp(-strideX, strideX, es)
-    local arc = sin(s * PI)
-    lift = arc * sqrt(max(0.0, arc)) * liftH
-    if s < 0.60 then
-      local su = s / 0.60
-      footRot = lerp(0.17, 0.26, sin(su * PI * 0.5))
-    else
-      local su = (s - 0.60) / 0.40
-      footRot = lerp(0.26, -0.14, su * su * (3.0 - 2.0 * su))
-    end
-    depthY = lerp(-1.6, 1.3, es) * depthBias
-  end
-  local liftScaled = lift * walkAmp
-  local stanceBase = 9.2 + 2.2 * walkAmp
-  return side * stanceBase + offX * walkAmp,
-         60.0 + depthY * walkAmp - liftScaled,
-         footRot * walkAmp,
-         depthY * walkAmp,
-         clamp01(liftScaled / max(1.0, liftH))
-end
 
 -- Constantes anatômicas para IK de 2 segmentos e pivô do tronco (Zero-GC)
 local LEG_L1 = 21.9
@@ -172,116 +157,107 @@ local function pushTorsoTransform(pose, bob, collapseProg)
   return true
 end
 
-local function evalWalkPose(e, fc, isVuln, isEnraged, isP3, effCollapse)
+local function evalGlidePose(e, fc, isVuln, isEnraged, isP3, effCollapse)
   if not e or isVuln or effCollapse >= 0.99 then return nil end
   local speedNorm = clamp01(e.moveSpeedNorm or 0)
   if speedNorm <= 0.005 then return nil end
-  local walkAmp = speedNorm * (1.0 - effCollapse)
-  if walkAmp <= 0.005 then return nil end
+  local glideAmp = smoothstep(speedNorm) * (1.0 - effCollapse)
+  if glideAmp <= 0.005 then return nil end
 
   local p = WALK_POSE_SCRATCH
-  local walkP = e.walkPhase or 0.0
+  local f = fc or 0.0
   local fwdNorm = (e.walkFwdNorm ~= nil) and e.walkFwdNorm or 1.0
   local vertNorm = e.walkVertNorm or 0.0
-  local fwdDir = (fwdNorm < -0.15) and -1.0 or 1.0
   local horizWeight = clamp01(abs(fwdNorm) + 0.25 * (1.0 - abs(vertNorm)))
-
-  local baseStride = isP3 and 7.4 or (isEnraged and 6.8 or 6.2)
-  local strideX = lerp(3.2, baseStride, horizWeight) * fwdDir
-  local liftH = isP3 and 10.0 or (isEnraged and 9.2 or 8.4)
-  local depthBias = isP3 and 1.25 or 1.10
+  local driftBack = clamp01(abs(fwdNorm) + 0.35 * (1.0 - abs(vertNorm))) * ((fwdNorm < -0.15) and -1.0 or 1.0)
+  local hoverY = (-6.5 + sin(f * 0.085) * 2.0) * glideAmp
 
   p.useLegIK = true
-  p.shadowAlpha = 1.0
   p.pelvisAlpha = 1.0; p.spineAlpha = 1.0; p.legsAlpha = 1.0
   p.torsoAlpha = 1.0; p.cloakAlpha = 1.0; p.shawlAlpha = 1.0
   p.armsAlpha = 1.0; p.hoodAlpha = 1.0; p.skullAlpha = 1.0
-  p.kneeBendL = -1; p.kneeBendR = -1
   p.armLInFront = false; p.armRInFront = false
   p.headDetached = false
   p.skullTilt = 0.0
   p.jawDrop = (e.jawDrop ~= nil) and e.jawDrop or 0.0
 
-  -- Pernas em ciclo assimétrico de 4 tempos (58% apoio / 42% balanço com dupla sustentação)
-  p.footLX, p.footLY, p.footLRot, p.footLDepth, p.footLLiftFrac =
-    evalLegCycle(walkP, -1, walkAmp, strideX, liftH, depthBias)
-  p.footRX, p.footRY, p.footRRot, p.footRDepth, p.footRLiftFrac =
-    evalLegCycle(walkP + PI, 1, walkAmp, strideX, liftH, depthBias)
-
-  -- Pelve e coluna: desce logo após impacto (absorção) e sobe na passagem sobre a perna de apoio
-  local doubleWave = cos((walkP - 0.50) * 2.0)
-  p.pelvisY = (3.4 + doubleWave * 1.85) * walkAmp
-  local weightShift = sin(walkP - 0.35)
-  p.pelvisX = -weightShift * 2.3 * walkAmp
-  p.pelvisRot = weightShift * 0.055 * walkAmp
+  -- Pelve e coluna: elevação espectral suave (sem bob de passada)
+  p.pelvisX = -1.8 * glideAmp
+  p.pelvisY = hoverY
+  p.pelvisRot = (-0.035 + sin(f * 0.06) * 0.015) * glideAmp
 
   for i = 1, 4 do
     local frac = (5 - i) * 0.25
-    p.vertDX[i] = sin(walkP - 0.35 - i * 0.16) * 0.85 * frac * walkAmp
-    p.vertDY[i] = doubleWave * 0.32 * frac * walkAmp
+    p.vertDX[i] = sin(f * 0.06 - i * 0.22) * 0.45 * frac * glideAmp
+    p.vertDY[i] = sin(f * 0.085 - i * 0.18) * 0.25 * frac * glideAmp
     p.vertAlpha[i] = 1.0
   end
 
-  -- Tronco inclinado para frente (sempre +X local, corrige bug ao andar para esquerda)
-  local baseLean = isP3 and 0.155 or (isEnraged and 0.125 or 0.075)
-  local torsoWave = cos((walkP - 0.94) * 2.0)
-  p.torsoLean = (baseLean * (0.55 + 0.45 * horizWeight) + torsoWave * 0.022) * walkAmp
-  p.torsoX = (1.4 + torsoWave * 0.5) * walkAmp * (0.4 + 0.6 * horizWeight)
-  p.torsoY = (0.5 + torsoWave * 0.75) * walkAmp
+  -- Perna traseira pendente (recuada em profundidade 2.5D)
+  p.footLX = lerp(-9.2, -10.2 - driftBack * 3.8, glideAmp)
+  p.footLY = lerp(60.0, 52.8, glideAmp) + hoverY * 0.45 + sin(f * 0.075) * 1.4 * glideAmp
+  p.footLRot = 0.28 * glideAmp
+  p.kneeBendL = 1
+  p.footLDepth = -1.5 * glideAmp
+  p.footLLiftFrac = 0.78 * glideAmp
 
-  -- Estabilização do crânio (compensa ~68% da inclinação do tronco com leve aceno atrasado)
-  local headWave = cos((walkP - 1.15) * 2.0)
+  -- Perna dianteira relaxada (mais estendida)
+  p.footRX = lerp(9.2, 8.4 - driftBack * 1.8, glideAmp)
+  p.footRY = lerp(60.0, 56.2, glideAmp) + hoverY * 0.35 + sin(f * 0.075 + 1.1) * 1.2 * glideAmp
+  p.footRRot = 0.18 * glideAmp
+  p.kneeBendR = -1
+  p.footRDepth = 1.0 * glideAmp
+  p.footRLiftFrac = 0.68 * glideAmp
+
+  -- Tronco levemente inclinado para o deslize e crânio estabilizado
+  p.torsoLean = (isEnraged and 0.135 or 0.095) * glideAmp * (0.45 + 0.55 * horizWeight)
+  p.torsoX = 1.6 * glideAmp
+  p.torsoY = 0.0
+
   p.headX = 0.0
-  p.headY = headWave * 0.55 * walkAmp
-  p.headTilt = (-p.torsoLean * 0.68 + headWave * 0.028) * walkAmp
+  p.headY = sin(f * 0.085 - 0.4) * 0.45 * glideAmp
+  p.headTilt = -p.torsoLean * 0.70 + sin(f * 0.085 - 0.6) * 0.02 * glideAmp
 
-  -- Manto e xale: arrasto para trás + ondulação atrasada ~45° no pouso
-  local clothLag = cos((walkP - 1.30) * 2.0)
-  p.cloakDragX = -(3.8 + (isEnraged and 1.8 or 0.0) + (isP3 and 1.0 or 0.0)) * walkAmp * (0.35 + 0.65 * max(0.0, fwdNorm))
-  p.cloakLift = (1.2 + clothLag * 2.2) * walkAmp
-  p.shawlLift = (0.8 + clothLag * 1.4) * walkAmp
+  -- Manto e xale arrastando pela inércia do deslize
+  p.cloakDragX = -(5.5 + (isEnraged and 2.2 or 0.0)) * glideAmp
+  p.cloakLift = (2.4 + sin(f * 0.11) * 1.2) * glideAmp
+  p.shawlLift = (1.6 + sin(f * 0.11 + 0.5) * 0.9) * glideAmp
 
-  -- Braços & Foices com contrafase e pêndulo atrasado (~35° follow-through)
-  local armCounter = cos(walkP - 0.20)
-  local scytheLag = cos(walkP - 0.80)
-  local wristLag = cos(walkP - 0.65)
+  -- Braços & Foices flutuando relaxados com inércia suave
   local hasDual = (e.hasDualScythes or isP3) and not e.isUnarmed
   local baseScytheAng = e.scytheAngle or 0.0
 
   if e.isUnarmed then
-    local ltx, lty = transformTorsoPoint(-24.2 - armCounter * 5.2 * walkAmp, 12.2 - abs(armCounter) * 1.8 * walkAmp, p, 0, effCollapse)
-    local rtx, rty = transformTorsoPoint( 26.8 + armCounter * 5.2 * walkAmp,  -9.5 - abs(armCounter) * 1.6 * walkAmp, p, 0, effCollapse)
-    p.armLMode = "OPEN"; p.armLX = ltx; p.armLY = lty; p.armLRot = (p.torsoLean + wristLag * 0.14) * walkAmp; p.armLDir = -1; p.armLScale = 1.0
-    p.armRMode = "OPEN"; p.armRX = rtx; p.armRY = rty; p.armRRot = (p.torsoLean - wristLag * 0.14) * walkAmp; p.armRDir =  1; p.armRScale = 0.95
+    local ltx, lty = transformTorsoPoint(-24.2 - 3.6 * glideAmp, 12.5 + sin(f * 0.08) * 1.6 * glideAmp, p, 0, effCollapse)
+    local rtx, rty = transformTorsoPoint( 26.8 - 1.4 * glideAmp, -9.5 + sin(f * 0.08 + 0.7) * 1.4 * glideAmp, p, 0, effCollapse)
+    p.armLMode = "OPEN"; p.armLX = ltx; p.armLY = lty; p.armLRot = (p.torsoLean + 0.12) * glideAmp; p.armLDir = -1; p.armLScale = 1.0
+    p.armRMode = "OPEN"; p.armRX = rtx; p.armRY = rty; p.armRRot = (p.torsoLean - 0.10) * glideAmp; p.armRDir =  1; p.armRScale = 0.95
     p.scytheRGripX = nil; p.scytheRGripY = nil; p.scytheRGripRot = nil
     p.scytheLGripX = nil; p.scytheLGripY = nil; p.scytheLGripRot = nil
   elseif hasDual then
-    local rGx, rGy = transformTorsoPoint(mats.DUAL_SCYTHE_PIVOT_X - armCounter * 2.2 * walkAmp, mats.DUAL_SCYTHE_PIVOT_Y + abs(armCounter) * 1.1 * walkAmp, p, 0, effCollapse)
-    local lGx, lGy = transformTorsoPoint(-mats.DUAL_SCYTHE_PIVOT_X + armCounter * 2.2 * walkAmp, mats.DUAL_SCYTHE_PIVOT_Y + abs(armCounter) * 1.1 * walkAmp, p, 0, effCollapse)
-    local rRot = 0.16 + baseScytheAng * 0.6 + (0.04 + scytheLag * 0.085) * walkAmp
-    local lRot = -0.16 - baseScytheAng * 0.6 + sin(fc * 0.08) * 0.03 + (-0.04 + scytheLag * 0.085) * walkAmp
+    local rGx, rGy = transformTorsoPoint(mats.DUAL_SCYTHE_PIVOT_X - 1.2 * glideAmp, mats.DUAL_SCYTHE_PIVOT_Y + sin(f * 0.08) * 0.8 * glideAmp, p, 0, effCollapse)
+    local lGx, lGy = transformTorsoPoint(-mats.DUAL_SCYTHE_PIVOT_X - 1.6 * glideAmp, mats.DUAL_SCYTHE_PIVOT_Y + sin(f * 0.08 + 0.9) * 0.8 * glideAmp, p, 0, effCollapse)
+    local rRot = 0.16 + baseScytheAng * 0.6 + (0.08 + sin(f * 0.075 - 0.5) * 0.03) * glideAmp
+    local lRot = -0.16 - baseScytheAng * 0.6 + (0.06 + sin(f * 0.075 + 0.6) * 0.03) * glideAmp
     p.armRMode = "GRIP"; p.armRX = rGx; p.armRY = rGy; p.armRRot = rRot
     p.armLMode = "GRIP"; p.armLX = lGx; p.armLY = lGy; p.armLRot = lRot
     p.scytheRGripX = rGx; p.scytheRGripY = rGy; p.scytheRGripRot = rRot
     p.scytheLGripX = lGx; p.scytheLGripY = lGy; p.scytheLGripRot = lRot
   else
-    local ltx, lty = transformTorsoPoint(-24.2 - armCounter * 5.8 * walkAmp, 12.2 - abs(armCounter) * 2.0 * walkAmp, p, 0, effCollapse)
-    p.armLMode = "OPEN"; p.armLX = ltx; p.armLY = lty; p.armLRot = (p.torsoLean + wristLag * 0.16) * walkAmp; p.armLDir = -1; p.armLScale = 1.0
+    local ltx, lty = transformTorsoPoint(-24.2 - 3.6 * glideAmp, 12.5 + sin(f * 0.08) * 1.6 * glideAmp, p, 0, effCollapse)
+    p.armLMode = "OPEN"; p.armLX = ltx; p.armLY = lty; p.armLRot = (p.torsoLean + 0.12) * glideAmp; p.armLDir = -1; p.armLScale = 1.0
 
-    local swingX = armCounter * 1.8 * walkAmp
-    local heaveY = (abs(armCounter) * 0.9 - scytheLag * 0.6) * walkAmp
-    local rGx, rGy = transformTorsoPoint(mats.SCYTHE_PIVOT_X + swingX, mats.SCYTHE_PIVOT_Y + heaveY, p, 0, effCollapse)
-    local phaseCant = isEnraged and 0.07 or 0.0
-    local pendAmp = isEnraged and 0.075 or 0.055
-    local rRot = scythe.BASE_REST_ROT + baseScytheAng + (phaseCant + scytheLag * pendAmp) * walkAmp
+    local rGx, rGy = transformTorsoPoint(mats.SCYTHE_PIVOT_X - 1.4 * glideAmp, mats.SCYTHE_PIVOT_Y + sin(f * 0.08) * 0.7 * glideAmp, p, 0, effCollapse)
+    local rRot = scythe.BASE_REST_ROT + baseScytheAng + 0.09 * glideAmp + sin(f * 0.075 - 0.5) * 0.035 * glideAmp
     p.armRMode = "GRIP"; p.armRX = rGx; p.armRY = rGy; p.armRRot = rRot
     p.scytheRGripX = rGx; p.scytheRGripY = rGy; p.scytheRGripRot = rRot
     p.scytheLGripX = nil; p.scytheLGripY = nil; p.scytheLGripRot = nil
   end
 
-  -- Acoplamento de sombra geral
-  p.shadowOffsetX = p.pelvisX * 0.5
-  p.shadowScaleX = 1.0 + (1.0 - doubleWave) * 0.04 * walkAmp
+  -- Sombra acoplada à elevação espectral
+  p.shadowScaleX = 1.0 - 0.10 * glideAmp
+  p.shadowAlpha = 1.0 - 0.18 * glideAmp
+  p.shadowOffsetX = -1.6 * glideAmp
   return p
 end
 
@@ -2289,6 +2265,7 @@ attacks.bindParts(M.BODY_PARTS)
 local function drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, isShadowPass, activePose)
   local hasDual = (e and (e.hasDualScythes or isP3) and not (e and e._forceSingleScythe)) == true
   if activePose and activePose.useFreeScythe then
+    local isFreeFloat = (activePose.freeFloatScythes == true)
     if not e.isUnarmed then
       if activePose.scytheRVisible ~= false and activePose.scytheRBehindBody then
         scythe.drawFreeScythe(activePose.scytheRX, activePose.scytheRY, activePose.scytheRRot, activePose.scytheRScale, activePose.scytheREmbedded, isVuln, isEnraged, isP3, isShadowPass, activePose.scytheRFlipX)
@@ -2312,16 +2289,16 @@ local function drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollap
       if activePose.scytheRVisible ~= false and not activePose.scytheRBehindBody then
         scythe.drawFreeScythe(activePose.scytheRX, activePose.scytheRY, activePose.scytheRRot, activePose.scytheRScale, activePose.scytheREmbedded, isVuln, isEnraged, isP3, isShadowPass, activePose.scytheRFlipX)
       end
-      if activePose.scytheRVisible ~= false then
+      if activePose.scytheRVisible ~= false and not isFreeFloat then
         scythe.drawGripHandAt(activePose.handRGripX, activePose.handRGripY, activePose.handRGripRot, hasDual and 2.75 or 3.15, false, pal, isShadowPass)
       end
-      if activePose.twoHandGrip and not hasDual then
+      if activePose.twoHandGrip and not hasDual and not isFreeFloat then
         scythe.drawGripHandAt(activePose.handLGripX, activePose.handLGripY, activePose.handLGripRot, 3.15, true, pal, isShadowPass)
       end
       if hasDual and activePose.scytheLVisible ~= false and not activePose.scytheLBehindBody then
         scythe.drawFreeScythe(activePose.scytheLX, activePose.scytheLY, activePose.scytheLRot, activePose.scytheLScale or 0.86, activePose.scytheLEmbedded, isVuln, isEnraged or isP3, isP3, isShadowPass, activePose.scytheLFlipX)
       end
-      if hasDual and activePose.scytheLVisible ~= false then
+      if hasDual and activePose.scytheLVisible ~= false and not isFreeFloat then
         scythe.drawGripHandAt(activePose.handLGripX, activePose.handLGripY, activePose.handLGripRot, 2.75, true, pal, isShadowPass)
       end
     end
@@ -2396,6 +2373,98 @@ local function drawTriadClones(e, fc, isEnraged, isP3)
   end
 end
 
+local function drawThroneOrbitScythes(e, fc, pal, gr, pass)
+  local orb = e and e.throneOrbitScythes
+  if not orb or not orb.active then return end
+  local env = 1.0
+  local maxT = orb.maxTimer or 0
+  if orb.timer ~= nil and maxT > 0 then
+    local u = clamp01(1.0 - (orb.timer / maxT))
+    env = clamp01(min(u / 0.06, (1.0 - u) / 0.06))
+  end
+  if env <= 0.01 then return end
+
+  local bx = e.x or 0
+  local by = e.y or 0
+  local r = orb.radius or 135
+  local baseAng = orb.angle or 0
+  local f = fc or 0
+  local p = pal or selectPalette(false, true, true)
+  local g = gr or mats.GRADS[p.key] or mats.GRADS.p3
+
+  vg.push()
+  vg.translate(bx, by)
+  vg.setLineCap("round")
+
+  -- Anel guia sutil em espaço de mundo sob a silhueta do trono
+  if pass == nil or pass == "BACK" then
+    vg.setStrokeColor(p.throneInk or p.robeInk, 0.36 * env)
+    vg.setLineWidth(3.2)
+    vg.strokeCircle(0, 0, r, 48)
+    vg.setStrokeColor(p.throneGoldLit or p.goldLit, 0.36 * env)
+    vg.setLineWidth(1.25)
+    vg.strokeCircle(0, 0, r, 48)
+
+    local mRot = f * 0.04
+    vg.setStrokeColor(p.scytheBladeLit, 0.46 * env)
+    vg.setLineWidth(1.5)
+    for k = 0, 7 do
+      local a0 = mRot + k * (TAU / 8)
+      vg.beginPath()
+      vg.arc(0, 0, r, a0, a0 + 0.24, false, 6)
+      vg.stroke()
+    end
+  end
+
+  -- 2 foices carmesins opostas girando em alta rotação (profundidade 2.5D)
+  for si = 0, 1 do
+    local ang = baseAng + si * PI
+    local sSin = sin(ang)
+    local drawThis = (pass == nil) or (pass == "BACK" and sSin < 0) or (pass == "FRONT" and sSin >= 0)
+    if drawThis then
+      local sx = cos(ang) * r
+      local sy = sSin * r
+      local spin = f * 0.28 + si * PI
+
+      vg.push()
+      vg.translate(sx, sy)
+      if env < 0.999 then vg.mulAlpha(env) end
+
+      -- Névoa escura sutil sob a lâmina giratória
+      vg.push()
+      vg.mulAlpha(0.30)
+      vg.setFillGradient(setRad(g.mistPlume, 0, 0, 4, 0, 0, 38))
+      vg.fillCircle(0, 0, 38, 18)
+      vg.setFillGradient(nil)
+      vg.pop()
+
+      -- 4 arcos finos de leitura de hitbox (raio 34px, zero setLineDash)
+      local ringRot = f * 0.22 + si * 0.8
+      vg.setStrokeColor(p.mistCore, 0.45)
+      vg.setLineWidth(2.6)
+      for aIdx = 0, 3 do
+        local a0 = ringRot + aIdx * (TAU / 4)
+        vg.beginPath()
+        vg.arc(0, 0, 34, a0, a0 + 0.72, false, 6)
+        vg.stroke()
+      end
+      vg.setStrokeColor(p.scytheBladeLit, 0.58)
+      vg.setLineWidth(1.25)
+      for aIdx = 0, 3 do
+        local a0 = ringRot + aIdx * (TAU / 4)
+        vg.beginPath()
+        vg.arc(0, 0, 34, a0, a0 + 0.66, false, 6)
+        vg.stroke()
+      end
+
+      scythe.drawFreeScythe(0, 0, spin, 0.64, false, false, true, true, false, false)
+      vg.pop()
+    end
+  end
+
+  vg.pop()
+end
+
 -- ============================================================================
 -- 12. ENTRY POINT PRINCIPAL (suporte limpo a _isShadowPass)
 -- ============================================================================
@@ -2414,14 +2483,34 @@ function M.draw(e, frameCount, world)
   local isP3 = (e.isPhase3 == true) or (targetPhase == 3 and morph > 0.05)
   local pal, gr = selectPalette(isVuln, isEnraged, isP3)
 
-  -- Ancoragem de solo: pés não flutuam quando parado; marcha IK / ataque assume o eixo vertical
+  -- Estado do Trono de Ossos Dourados ativo (Fase 3: REASSEMBLING / SEATED)
+  local throneMode = nil
+  local throneProg = 1.0
+  local throneSitBlend = 0.0
+  if e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE" then
+    if e.throneState == "REASSEMBLING" then
+      throneMode = "REASSEMBLE"
+      throneProg = clamp01(e.throneProgress or 0.0)
+      throneSitBlend = clamp01(e.throneSitBlend or 0.0)
+    elseif e.throneState == "SEATED" or e.isThronePhase == true then
+      throneMode = "INTACT"
+      throneProg = 1.0
+      throneSitBlend = 1.0
+    end
+  end
+  local throneX = (e.throneX ~= nil) and e.throneX or (e.x or 0)
+  local throneY = (e.throneY ~= nil) and e.throneY or (e.y or 0)
+
+  -- Ancoragem de solo: pés não flutuam quando parado; levitação IK / trono / ataque assume o eixo vertical
   local collapseProg = e.collapseProgress or 0
   local effCollapse = isVuln and max(collapseProg, 0.35) or collapseProg
-  local walkPose = (not isVuln and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE")
-    and evalWalkPose(e, fc, isVuln, isEnraged, isP3, effCollapse) or nil
+  local walkPose = (not isVuln and throneMode == nil and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE")
+    and evalGlidePose(e, fc, isVuln, isEnraged, isP3, effCollapse) or nil
+  local thronePose = (not isVuln and throneMode ~= nil)
+    and throne.evalSeatedPose(THRONE_POSE_SCRATCH, e, fc, isP3, throneSitBlend, e.throneLookBias or 0.0) or nil
   local attackPose = (not isVuln and e.actionState ~= "SPAWN_INTRO" and e.actionState ~= "DEATH_COLLAPSE")
     and attacks.evalAttackPose(e, fc, isVuln, isEnraged, isP3, effCollapse, walkPose) or nil
-  local activePose = attackPose or walkPose
+  local activePose = attackPose or thronePose or walkPose
   local bob = (isVuln or activePose ~= nil) and 0 or ((e.floatBob or 0) * 0.25)
 
   -- Exporta origem da corrente SOUL_TETHER na ponta real da foice (mundo relativo a e.x/e.y)
@@ -2450,15 +2539,35 @@ function M.draw(e, frameCount, world)
   vg.setIdentity()
   vg.setAlpha(mobAlpha)
 
-  -- Caminho rápido & limpo para silhueta de sombra projetada (acompanha pose de ataque!)
+  -- Caminho rápido & limpo para silhueta de sombra projetada (acompanha pose de ataque e trono!)
   if isShadowPass then
-    vg.push()
-    vg.translate(e.x or 0, e.y or 0)
-    if (e.facing or 1) == -1 then vg.scale(-1, 1) end
-    vg.scale(BODY_SCALE, BODY_SCALE)
-    if e.tilt and e.tilt ~= 0 then vg.rotate(e.tilt) end
-    drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, true, activePose)
-    vg.pop()
+    if throneMode ~= nil then
+      vg.push()
+      vg.translate(throneX, throneY)
+      vg.scale(BODY_SCALE, BODY_SCALE)
+      throne.drawBack(e, fc, throneMode, throneProg, 0.0, pal, gr, true)
+      vg.pop()
+
+      vg.push()
+      vg.translate(e.x or 0, e.y or 0)
+      vg.scale(BODY_SCALE, BODY_SCALE)
+      drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, true, activePose)
+      vg.pop()
+
+      vg.push()
+      vg.translate(throneX, throneY)
+      vg.scale(BODY_SCALE, BODY_SCALE)
+      throne.drawFront(e, fc, throneMode, throneProg, 0.0, pal, gr, true)
+      vg.pop()
+    else
+      vg.push()
+      vg.translate(e.x or 0, e.y or 0)
+      if (e.facing or 1) == -1 then vg.scale(-1, 1) end
+      vg.scale(BODY_SCALE, BODY_SCALE)
+      if e.tilt and e.tilt ~= 0 then vg.rotate(e.tilt) end
+      drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, true, activePose)
+      vg.pop()
+    end
     vg.pop()
     return
   end
@@ -2512,48 +2621,117 @@ function M.draw(e, frameCount, world)
   -- Micro-puffs de névoa e poeira no chão ancorados nas lajes (espaço de mundo)
   drawStepPuffs(e, pal, gr)
 
-  -- 4. LAYER 3: Corpo esquelético completo colossal em BODY_SCALE = 1.80
-  vg.push()
-  vg.translate(e.x or 0, e.y or 0)
-  if (e.facing or 1) == -1 then vg.scale(-1, 1) end
-  vg.scale(BODY_SCALE, BODY_SCALE)
-
-  if isAimingBlink then
-    vg.mulAlpha(0.65 + sin(fc * 0.3) * 0.25)
-  end
-  if isHarvest then
-    vg.translate(sin(fc * 7.13) * 0.55, cos(fc * 9.37) * 0.55)
-  elseif isWindup and e.attackAnim and (e.attackAnim.t or 0) > 0.72 then
-    vg.translate(sin(fc * 7.13) * 0.55, cos(fc * 9.37) * 0.55)
-  end
-  if e.tilt and e.tilt ~= 0 then
-    vg.rotate(e.tilt)
+  -- Destroços do Trono de Ossos Dourados em fade pós-intro (espaço de mundo, fora de scale(facing))
+  if e.introThroneDebris and e.introThroneDebris.active then
+    throne.drawWorldDebris(e.introThroneDebris, fc, pal, gr)
   end
 
-  if pc and morph > 0.05 then
-    local mistAlpha = sin(morph * PI) * 0.65
-    local r = 126 * (0.8 + 0.45 * morph)
+  -- Palco do Trono ativo (fissuras na remontagem / campo gravitacional elástico quando sentado)
+  if throneMode == "REASSEMBLE" then
+    local fissGrow = smoothstep(seg(throneProg, 0.02, 0.25))
+    local fissAlpha = 1.0 - smoothstep(seg(throneProg, 0.72, 0.96))
     vg.push()
-    vg.setBlendMode("alpha")
-    setDynRadRGBA(SHARED.dynAuraRad, 0, -4 + bob, 12, 0, -4 + bob, r, 5 / 255, 6 / 255, 9 / 255, mistAlpha, 0)
-    vg.setFillGradient(SHARED.dynAuraRad)
-    vg.fillCircle(0, -4 + bob, r, 28)
-    vg.setFillGradient(nil)
-    vg.setStrokeColor((targetPhase == 3) and pal.bloodTear or pal.mistMid, mistAlpha * 0.55)
-    vg.setLineWidth(1.6)
-    vg.strokeCircle(0, -4 + bob, r * 0.78, 28)
+    vg.translate(throneX, throneY)
+    throne.drawFloorFissures(fissGrow, fissAlpha, pal, fc)
+    vg.pop()
+  elseif throneMode == "INTACT" then
+    fx.drawThroneGravityField(e, world, fc)
+    drawThroneOrbitScythes(e, fc, pal, gr, "BACK")
+  end
+
+  -- 4. LAYER 3: Corpo esquelético completo colossal em BODY_SCALE = 1.80
+  if throneMode ~= nil then
+    -- Trono BACK em (throneX, throneY), facing = 1 travado
+    vg.push()
+    vg.translate(throneX, throneY)
+    vg.scale(BODY_SCALE, BODY_SCALE)
+    throne.drawBack(e, fc, throneMode, throneProg, 0.0, pal, gr, false)
+    vg.pop()
+
+    -- Corpo + névoa traseira + rig (facing = 1 travado)
+    vg.push()
+    vg.translate(e.x or 0, e.y or 0)
+    vg.scale(BODY_SCALE, BODY_SCALE)
+    if pc and morph > 0.05 then
+      local mistAlpha = sin(morph * PI) * 0.65
+      local r = 126 * (0.8 + 0.45 * morph)
+      vg.push()
+      vg.setBlendMode("alpha")
+      setDynRadRGBA(SHARED.dynAuraRad, 0, -4 + bob, 12, 0, -4 + bob, r, 5 / 255, 6 / 255, 9 / 255, mistAlpha, 0)
+      vg.setFillGradient(SHARED.dynAuraRad)
+      vg.fillCircle(0, -4 + bob, r, 28)
+      vg.setFillGradient(nil)
+      vg.setStrokeColor((targetPhase == 3) and pal.bloodTear or pal.mistMid, mistAlpha * 0.55)
+      vg.setLineWidth(1.6)
+      vg.strokeCircle(0, -4 + bob, r * 0.78, 28)
+      vg.pop()
+    end
+    drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "BACK", pal, gr)
+    drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "BACK", pal)
+    drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, false, activePose)
+    vg.pop()
+
+    -- Trono FRONT à frente da pelve/coxas para profundidade 2.5D
+    vg.push()
+    vg.translate(throneX, throneY)
+    vg.scale(BODY_SCALE, BODY_SCALE)
+    throne.drawFront(e, fc, throneMode, throneProg, 0.0, pal, gr, false)
+    vg.pop()
+
+    -- Névoa e filamentos frontais
+    vg.push()
+    vg.translate(e.x or 0, e.y or 0)
+    vg.scale(BODY_SCALE, BODY_SCALE)
+    drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "FRONT", pal, gr)
+    drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "FRONT", pal)
+    vg.pop()
+  else
+    vg.push()
+    vg.translate(e.x or 0, e.y or 0)
+    if (e.facing or 1) == -1 then vg.scale(-1, 1) end
+    vg.scale(BODY_SCALE, BODY_SCALE)
+
+    if isAimingBlink then
+      vg.mulAlpha(0.65 + sin(fc * 0.3) * 0.25)
+    end
+    if isHarvest then
+      vg.translate(sin(fc * 7.13) * 0.55, cos(fc * 9.37) * 0.55)
+    elseif isWindup and e.attackAnim and (e.attackAnim.t or 0) > 0.72 then
+      vg.translate(sin(fc * 7.13) * 0.55, cos(fc * 9.37) * 0.55)
+    end
+    if e.tilt and e.tilt ~= 0 then
+      vg.rotate(e.tilt)
+    end
+
+    if pc and morph > 0.05 then
+      local mistAlpha = sin(morph * PI) * 0.65
+      local r = 126 * (0.8 + 0.45 * morph)
+      vg.push()
+      vg.setBlendMode("alpha")
+      setDynRadRGBA(SHARED.dynAuraRad, 0, -4 + bob, 12, 0, -4 + bob, r, 5 / 255, 6 / 255, 9 / 255, mistAlpha, 0)
+      vg.setFillGradient(SHARED.dynAuraRad)
+      vg.fillCircle(0, -4 + bob, r, 28)
+      vg.setFillGradient(nil)
+      vg.setStrokeColor((targetPhase == 3) and pal.bloodTear or pal.mistMid, mistAlpha * 0.55)
+      vg.setLineWidth(1.6)
+      vg.strokeCircle(0, -4 + bob, r * 0.78, 28)
+      vg.pop()
+    end
+
+    drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "BACK", pal, gr)
+    drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "BACK", pal)
+
+    drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, false, activePose)
+
+    drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "FRONT", pal, gr)
+    drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "FRONT", pal)
+
     vg.pop()
   end
 
-  drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "BACK", pal, gr)
-  drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "BACK", pal)
-
-  drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, false, activePose)
-
-  drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "FRONT", pal, gr)
-  drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "FRONT", pal)
-
-  vg.pop()
+  if throneMode == "INTACT" then
+    drawThroneOrbitScythes(e, fc, pal, gr, "FRONT")
+  end
 
   -- 5. LAYER 2 (FRONT): Lanternas na frente do corpo (abaixo do crânio via LANTERN_ORBIT_Y)
   vg.push()
@@ -2647,8 +2825,8 @@ function M.runPhase2UnitTest()
     end
     assert(shadowCalls == 0, "Expected shadowCalls=0 in skeleton renderer smoke, got " .. tostring(shadowCalls))
 
-    -- Zero-GC & Convexidade estrita no drawBodyCore + evalWalkPose + stepPuffs + grip overlay
-    -- (4 paletas + marcha P1/P2/P3/Desarmado + facing ±1 + shadow pass)
+    -- Zero-GC & Convexidade estrita no drawBodyCore + evalGlidePose + stepPuffs + grip overlay
+    -- (4 paletas + levitação espectral P1/P2/P3/Desarmado + facing ±1 + shadow pass)
     mock.actionState = "CHASE"
     mock.stepPuffs = {
       { active = true, x = 112, y = 195, life = 16, maxLife = 22, side = -1, scale = 1.0, dark = false },
@@ -2679,7 +2857,7 @@ function M.runPhase2UnitTest()
       mock.tilt = 0
       mock.jawDrop = isV and 0.15 or (0.0 + max(0, sin(f * 0.13)) * 0.25)
       mock.clothWavePhase = (f * 0.025) % 1
-      local wp = (not isV) and evalWalkPose(mock, f, isV, isE, isP, cp) or nil
+      local wp = (not isV) and evalGlidePose(mock, f, isV, isE, isP, cp) or nil
       vg.reset()
       if not isSh then
         drawStepPuffs(mock, pal, gr)

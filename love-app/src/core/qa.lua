@@ -130,6 +130,10 @@ local EXTRA_QA_SCENARIOS = {
   "v1_boss3_attack_death_toll",
   "v1_boss3_attack_triad",
   "v1_boss3_attack_boomerang",
+  "v1_boss3_p3_throne_reassemble",
+  "v1_boss3_p3_throne_seated",
+  "v1_boss3_p3_throne_sweep",
+  "v1_boss3_p3_throne_orbit",
   "v1_boss3_death_act1",
   "v1_boss3_death_act2",
   "v1_boss3_death_act3",
@@ -587,12 +591,12 @@ local BOSS1_INTRO_SCENES = {
 }
 
 local BOSS3_INTRO_SCENES = {
-  v1_boss3_intro      = { progress = 0.795, titleTimer = 155, titleMaxTimer = 175 },
-  v1_boss3_intro_act1 = { progress = 0.14,  titleTimer = 0,   titleMaxTimer = 175 },
-  v1_boss3_intro_act2 = { progress = 0.34,  titleTimer = 0,   titleMaxTimer = 175 },
-  v1_boss3_intro_act3 = { progress = 0.56,  titleTimer = 0,   titleMaxTimer = 175 },
-  v1_boss3_intro_act4 = { progress = 0.795, titleTimer = 155, titleMaxTimer = 175 },
-  v1_boss3_intro_act5 = { progress = 0.96,  titleTimer = 0,   titleMaxTimer = 175 },
+  v1_boss3_intro      = { progress = 0.82, titleTimer = 155, titleMaxTimer = 175 },
+  v1_boss3_intro_act1 = { progress = 0.12, titleTimer = 0,   titleMaxTimer = 175 },
+  v1_boss3_intro_act2 = { progress = 0.35, titleTimer = 0,   titleMaxTimer = 175 },
+  v1_boss3_intro_act3 = { progress = 0.60, titleTimer = 0,   titleMaxTimer = 175 },
+  v1_boss3_intro_act4 = { progress = 0.82, titleTimer = 155, titleMaxTimer = 175 },
+  v1_boss3_intro_act5 = { progress = 0.96, titleTimer = 0,   titleMaxTimer = 175 },
 }
 
 local function applyBoss3IntroQaState(b, cfg, p)
@@ -606,9 +610,9 @@ local function applyBoss3IntroQaState(b, cfg, p)
   b.tilt = 0; b.scytheAngle = 0
   b.titleTimer = cfg.titleTimer; b.titleMaxTimer = cfg.titleMaxTimer
   b.hasTriggeredTitle = (cfg.titleTimer > 0)
-  b.introBeatFall = true; b.introBeatSlam = true; b.introBeatBell1 = true
-  b.introBeatSpine = true; b.introBeatNeck = true; b.introBeatGrab = true
-  b.introBeatBell2 = true; b.introBeatPull = true; b.introBeatBell3 = true
+  b.introBeatThroneBell = true; b.introBeatRiseStep = true
+  b.introBeatCollapse = true; b.introBeatCollapse2 = true
+  b.introBeatTitle = true; b.introBeatLanterns = true; b.introBeatFinal = true
 end
 
 local BOSS3_ATTACK_SCENES = {
@@ -739,6 +743,102 @@ local function applyBoss3AttackQaState(scene, world, b, p, bossHazards)
       sx = b.x, sy = b.y, moveAngle = math.pi, angle = 1.1, phase = "GRINDING", state = "GRINDING",
       maxDist = 260, timer = 22, rot = 1.1, radius = 34, dartAcc = 10
     }
+  end
+end
+
+local BOSS3_THRONE_SCENES = {
+  v1_boss3_p3_throne_reassemble = true,
+  v1_boss3_p3_throne_seated = true,
+  v1_boss3_p3_throne_sweep = true,
+  v1_boss3_p3_throne_orbit = true,
+}
+
+local function applyBoss3ThroneQaState(scene, world, b, p, bossHazards)
+  local isPortrait = love.graphics.getHeight() > love.graphics.getWidth()
+  b.titleTimer = 0
+  b.enrageBarkSent = true
+  b.phase3BarkSent = true
+  b.collapseProgress = 0
+  b.floatBob = 0
+  b.walkPhase = 0
+  b.moveSpeedNorm = 0
+  b.walkFwdNorm = 0
+  b.walkVertNorm = 0
+  b.tilt = 0
+  b.tiltTarget = 0
+  b.scytheAngle = 0
+  b.scytheTargetAngle = 0
+  b.prevScytheAngle = 0
+  b.crankAngle = 0
+  b.jawDrop = 0
+  b.jawTarget = 0
+  b.clothWavePhase = 0.42
+  b.orbitalHitCd = 99
+  b.ghostTrail = {}
+  b.afterImages = {}
+  b.triadClones = {}
+  b.lanterns = {}
+  b.deathToll = nil
+  b.boomerangScythe = nil
+  b.isUnarmed = false
+  world.bossTelegraphs = {}
+  world.enemyBullets = {}
+
+  b.isEnraged = true; b.hasEnraged = true; b.isPhase3 = true
+  b.isVulnerable = false; b.facing = 1; b.knockbackMult = 0; b.cinematicCompletedPhase = 3
+
+  local a = b.attackAnim
+  if not a then
+    a = {}
+    b.attackAnim = a
+  end
+
+  if scene == "v1_boss3_p3_throne_reassemble" then
+    b.x = isPortrait and p.x or (p.x + 200); b.y = isPortrait and (p.y - 150) or (p.y - 10)
+    b.throneX = b.x; b.throneY = b.y
+    b.isTargetable = false; b.hasDualScythes = false; b.isThronePhase = false
+    b.throneState = "REASSEMBLING"; b.throneProgress = 0.48; b.throneSitBlend = 0.0
+    b.throneLookBias = 0.0; b.thronePullIntensity = 0.0; b.thronePlayerDist = 200; b.throneFieldPhase = 0
+    b.hp = math.floor(b.maxHp * 0.29); b.actionState = "THRONE_TRANSITION"
+    a.active = false; a.skill = nil
+    b.throneOrbitScythes = { active = false, timer = 0, maxTimer = 160, baseAngle = 0, angle = 0, radius = 135, orbAcc = 0 }
+  elseif scene == "v1_boss3_p3_throne_seated" then
+    b.x = isPortrait and p.x or (p.x + 270); b.y = isPortrait and (p.y - 270) or (p.y - 8)
+    b.throneX = b.x; b.throneY = b.y
+    b.isTargetable = true; b.hasDualScythes = true; b.isThronePhase = true
+    b.throneState = "SEATED"; b.throneProgress = 1.0; b.throneSitBlend = 1.0
+    b.throneLookBias = isPortrait and 0.0 or -0.85; b.thronePullIntensity = 0.52; b.thronePlayerDist = 270; b.throneFieldPhase = 48
+    b.hp = math.floor(b.maxHp * 0.24); b.actionState = "THRONE_IDLE"
+    a.active = false; a.skill = nil
+    b.throneOrbitScythes = { active = false, timer = 0, maxTimer = 160, baseAngle = 0, angle = 0, radius = 135, orbAcc = 0 }
+  elseif scene == "v1_boss3_p3_throne_sweep" then
+    b.x = isPortrait and p.x or (p.x + 215); b.y = isPortrait and (p.y - 210) or (p.y - 8)
+    b.throneX = b.x; b.throneY = b.y
+    b.isTargetable = true; b.hasDualScythes = true; b.isThronePhase = true
+    b.throneState = "SEATED"; b.throneProgress = 1.0; b.throneSitBlend = 1.0
+    b.throneLookBias = isPortrait and 0.0 or -0.70; b.thronePullIntensity = 0.36; b.thronePlayerDist = 215; b.throneFieldPhase = 64
+    b.hp = math.floor(b.maxHp * 0.22); b.actionState = "THRONE_DUAL_SWEEP_ACTIVE"; b.throneSweepStep = 15; b.actionTimer = 6
+    a.active = true; a.skill = "THRONE_DUAL_SWEEP"; a.phase = "STRIKE"; a.t = 0.55; a.elapsed = 6.6; a.duration = 12; a.step = 1
+    a.aimLocal = 0; a.blend = 1.0; a.pulseTimer = 0; a.pulseDur = 16; a.spinAngle = 0; a.spinSpeed = 0
+    b.throneOrbitScythes = { active = false, timer = 0, maxTimer = 160, baseAngle = 0, angle = 0, radius = 135, orbAcc = 0 }
+    if bossHazards and bossHazards.addTelegraph then
+      bossHazards.addTelegraph(world, {
+        type = "SCYTHE_CLEAVE", x = b.x, y = b.y,
+        angle = isPortrait and (math.pi * 0.5) or math.pi,
+        radius = 245, arcHalf = 1.44, timer = 6, maxTimer = 40, damage = 0, color = "#d9a84c",
+        boss = b, followBoss = true
+      })
+    end
+  elseif scene == "v1_boss3_p3_throne_orbit" then
+    b.x = isPortrait and p.x or (p.x + 195); b.y = isPortrait and (p.y - 165) or (p.y - 6)
+    b.throneX = b.x; b.throneY = b.y
+    b.isTargetable = true; b.hasDualScythes = true; b.isThronePhase = true
+    b.throneState = "SEATED"; b.throneProgress = 1.0; b.throneSitBlend = 1.0
+    b.throneLookBias = isPortrait and 0.0 or -0.60; b.thronePullIntensity = 0.32; b.thronePlayerDist = 195; b.throneFieldPhase = 82
+    b.hp = math.floor(b.maxHp * 0.18); b.actionState = "THRONE_ORBIT_ACTIVE"
+    a.active = true; a.skill = "THRONE_ORBIT_SCYTHES"; a.phase = "CHANNEL"; a.t = 0.50; a.elapsed = 80; a.duration = 160; a.step = 1
+    a.aimLocal = 0; a.blend = 1.0; a.pulseTimer = 0; a.pulseDur = 14; a.spinAngle = 0; a.spinSpeed = 0
+    b.throneOrbitScythes = { active = true, timer = 80, maxTimer = 160, baseAngle = 0.55, angle = 0.55, radius = 230, orbAcc = 12 }
   end
 end
 
@@ -2557,7 +2657,9 @@ function qa.setupParityScene(scene, deps)
     world.props = {}; world.gems = {}
     local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 3
-    boss.x = 60; boss.y = -10; boss.facing = -1
+    boss.x = 60; boss.y = -10; boss.facing = 1
+    boss.diedOnThrone = true; boss.isThronePhase = true
+    boss.throneX = boss.x; boss.throneY = boss.y
     boss.hp = 0
     boss.actionState = "DEATH_COLLAPSE"
     boss.deathMaxTimer = 360
@@ -2661,6 +2763,26 @@ function qa.setupParityScene(scene, deps)
     local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
     world.bossMode = true; world.bossIndex = 3
     applyBoss3AttackQaState(scene, world, boss, p, bossHazards)
+    barks.clear(world); world.waveAnnouncement = nil; world.grid:rebuild(world.enemies)
+    p.iFrames = 999999; p.bossIFrames = 999999
+    return true
+
+  elseif BOSS3_THRONE_SCENES[scene] then
+    deps.startNewMatch("ROGUE", { theme = "REAPER", sandboxMode = true, noInitialWave = true })
+    local world = deps.getWorld()
+    local p = playerMod.player
+    p.evolvedSword = true; p.orbitals = 0; p.vx = 0; p.vy = 0; p.facing = 1
+    world.props = {}; world.gems = {}
+    local boss = spawner.spawnBoss(world, p, 3, nil, cam, combat)
+    world.bossMode = true; world.bossIndex = 3
+    applyBoss3ThroneQaState(scene, world, boss, p, bossHazards)
+    if scene == "v1_boss3_p3_throne_reassemble" then
+      local isPortrait = cam.viewH > cam.viewW
+      cam.cinematic.isCinematic = true; cam.cinematic.returningToPlayer = false; cam.cinematic.letterboxProgress = 1.0
+      cam.cinematic.bossZoom = cam.baseZoom * (isPortrait and 0.85 or 0.92)
+      cam.cinematic.panX = boss.x; cam.cinematic.panY = boss.y - 12
+      cam.setZoom(cam.cinematic.bossZoom); cam.followTarget(boss.x, boss.y - 12)
+    end
     barks.clear(world); world.waveAnnouncement = nil; world.grid:rebuild(world.enemies)
     p.iFrames = 999999; p.bossIFrames = 999999
     return true
@@ -4529,7 +4651,9 @@ function qa.stepParityScript(scene, frame, deps)
       world.waveAnnouncement = nil
       local b = world.currentBoss
       if b then
-        b.x = 60; b.y = -10; b.facing = -1
+        b.x = 60; b.y = -10; b.facing = 1
+        b.diedOnThrone = true; b.isThronePhase = true
+        b.throneX = b.x; b.throneY = b.y
         b.hp = 0; b.actionState = "DEATH_COLLAPSE"
         b.deathMaxTimer = 360; b.deathTimer = 360 * (1 - cfg.progress)
         b.deathProgress = cfg.progress; b.defeatProgress = cfg.progress
@@ -4615,6 +4739,20 @@ function qa.stepParityScript(scene, frame, deps)
       local b = world.currentBoss
       if b and p then
         applyBoss3AttackQaState(scene, world, b, p, deps.bossHazards)
+      end
+    end
+  elseif BOSS3_THRONE_SCENES[scene] then
+    input.x = 0; input.y = 0
+    if p then
+      p.iFrames = 999999; p.bossIFrames = 999999; p.hp = p.maxHp; p.vx = 0; p.vy = 0; p.facing = 1
+      for _, wItem in ipairs(p.weapons or {}) do wItem.timer = 0 end
+    end
+    if world then
+      if deps.barks and deps.barks.clear then deps.barks.clear(world) end
+      world.waveAnnouncement = nil
+      local b = world.currentBoss
+      if b and p then
+        applyBoss3ThroneQaState(scene, world, b, p, deps.bossHazards)
       end
     end
   elseif scene == "v1_boss3_reaper" then
