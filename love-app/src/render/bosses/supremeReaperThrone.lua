@@ -78,6 +78,10 @@ local UNDERSEAT_SKULLS = {
 local SIDE_PANEL_SKULLS_Y = { -11.5, 10.5 }
 local SEAT_SKULL_X = { -16.5, 0.0, 16.5 }
 local SEAT_DIAMOND_X = { -8.2, 8.2 }
+local DAIS_LOWER_SKULL_X   = { -35.0, -21.0, -7.0, 7.0, 21.0, 35.0 }
+local DAIS_LOWER_DIAMOND_X = { -28.0, -14.0, 0.0, 14.0, 28.0 }
+local DAIS_UPPER_SKULL_X   = { -27.5, -14.0, 0.0, 14.0, 27.5 }
+local DAIS_UPPER_DIAMOND_X = { -20.8, -7.0, 7.0, 20.8 }
 
 local BODY_SCALE = mats.BODY_SCALE
 M.FOOT_LOCAL_Y = mats.FOOT_LOCAL_Y -- 74.0
@@ -139,13 +143,15 @@ local THRONE_PIECES = {
   -- ── Camada BACK (34 peças — atrás de Thanatos, ordem pintor trás → frente) ──
   {
     id = "dais_lower", layer = "BACK", kind = "DAIS", tier = 1,
-    ax = 0.0, ay = 73.0, arot = 0.0, side = 0,
-    hw = 46.0, topW = 42.0, hh = 3.0,
+    ax = 0.0, ay = 73.5, arot = 0.0, side = 0,
+    hw = 48.0, topW = 44.0, hh = 3.8,
+    bakeW = 108, bakeH = 20, bakeAx = 54, bakeAy = 10,
   },
   {
     id = "dais_upper", layer = "BACK", kind = "DAIS", tier = 2,
-    ax = 0.0, ay = 68.0, arot = 0.0, side = 0,
-    hw = 38.0, topW = 34.0, hh = 3.0,
+    ax = 0.0, ay = 67.8, arot = 0.0, side = 0,
+    hw = 39.5, topW = 35.5, hh = 3.6,
+    bakeW = 90, bakeH = 20, bakeAx = 45, bakeAy = 10,
   },
   -- Paredes-ossuário sólidas do espaldar (zero buracos de chão)
   {
@@ -234,14 +240,14 @@ local THRONE_PIECES = {
   },
 
   -- ── Camada FRONT (8 peças — à frente da pelve/coxas para profundidade 2.5D) ──
-  { id = "pillar_front_L", layer = "FRONT", kind = "FRONT_PILLAR", ax = -31.0, ay = 41.5, arot = 0.0, side = -1, halfLen = 25.5 },
-  { id = "pillar_front_R", layer = "FRONT", kind = "FRONT_PILLAR", ax =  31.0, ay = 41.5, arot = 0.0, side =  1, halfLen = 25.5 },
-  { id = "claw_foot_L",    layer = "FRONT", kind = "CLAW_FOOT",    ax = -33.0, ay = 72.0, arot = 0.0, side = -1 },
-  { id = "claw_foot_R",    layer = "FRONT", kind = "CLAW_FOOT",    ax =  33.0, ay = 72.0, arot = 0.0, side =  1 },
-  { id = "armrest_L",      layer = "FRONT", kind = "ARMREST",      ax = -29.0, ay = 12.5, arot = 0.0, side = -1 },
-  { id = "armrest_R",      layer = "FRONT", kind = "ARMREST",      ax =  29.0, ay = 12.5, arot = 0.0, side =  1 },
-  { id = "finial_skull_L", layer = "FRONT", kind = "FINIAL_SKULL", ax = -31.0, ay =  8.0, arot = 0.0, side = -1 },
-  { id = "finial_skull_R", layer = "FRONT", kind = "FINIAL_SKULL", ax =  31.0, ay =  8.0, arot = 0.0, side =  1 },
+  { id = "pillar_front_L", layer = "FRONT", kind = "FRONT_PILLAR", ax = -31.0, ay = 41.5, arot = 0.0, side = -1, halfLen = 25.5, bakeW = 20, bakeH = 66, bakeAx = 10, bakeAy = 33 },
+  { id = "pillar_front_R", layer = "FRONT", kind = "FRONT_PILLAR", ax =  31.0, ay = 41.5, arot = 0.0, side =  1, halfLen = 25.5, bakeW = 20, bakeH = 66, bakeAx = 10, bakeAy = 33 },
+  { id = "claw_foot_L",    layer = "FRONT", kind = "CLAW_FOOT",    ax = -33.0, ay = 72.0, arot = 0.0, side = -1, bakeW = 24, bakeH = 18, bakeAx = 12, bakeAy = 9 },
+  { id = "claw_foot_R",    layer = "FRONT", kind = "CLAW_FOOT",    ax =  33.0, ay = 72.0, arot = 0.0, side =  1, bakeW = 24, bakeH = 18, bakeAx = 12, bakeAy = 9 },
+  { id = "armrest_L",      layer = "FRONT", kind = "ARMREST",      ax = -29.0, ay = 13.5, arot = 0.0, side = -1, bakeW = 26, bakeH = 26, bakeAx = 13, bakeAy = 13 },
+  { id = "armrest_R",      layer = "FRONT", kind = "ARMREST",      ax =  29.0, ay = 13.5, arot = 0.0, side =  1, bakeW = 26, bakeH = 26, bakeAx = 13, bakeAy = 13 },
+  { id = "finial_skull_L", layer = "FRONT", kind = "FINIAL_SKULL", ax = -31.0, ay =  8.0, arot = 0.0, side = -1, bakeW = 22, bakeH = 24, bakeAx = 11, bakeAy = 12 },
+  { id = "finial_skull_R", layer = "FRONT", kind = "FINIAL_SKULL", ax =  31.0, ay =  8.0, arot = 0.0, side =  1, bakeW = 22, bakeH = 24, bakeAx = 11, bakeAy = 12 },
 }
 
 M.PIECES = THRONE_PIECES
@@ -418,11 +424,11 @@ local LOCK_PULSE_ANCHORS = {
   {   0.0,  26.0, 0.95 },
 }
 
--- Dados estáticos para os 4 colares metálicos dos pilares traseiros e 2 dos frontais
+-- Dados estáticos para os 4 colares metálicos dos pilares traseiros e 3 dos frontais
 local BACK_COLLAR_Y  = { -42.0, -14.0, 14.0, 44.0 }
-local FRONT_COLLAR_Y = { -11.0, 13.0 }
+local FRONT_COLLAR_Y = { -16.0, 0.0, 16.0 }
 local SEAT_BOSS_X    = { -15.0, 0.0, 15.0 }
-local CLAW_TALON_X   = { -4.2, 0.0, 4.2 }
+local CLAW_TALON_X   = { -4.6, 0.0, 4.6 }
 local SIDES          = { -1, 1 }
 
 -- ============================================================================
@@ -618,10 +624,10 @@ local function drawDais(pc, pal, gr, isShadowPass, isP3)
   local hw, topW, hh = pc.hw, pc.topW, pc.hh
   POLY_HEX[1],  POLY_HEX[2]  = -topW, -hh
   POLY_HEX[3],  POLY_HEX[4]  =  topW, -hh
-  POLY_HEX[5],  POLY_HEX[6]  =  hw,   -0.4
+  POLY_HEX[5],  POLY_HEX[6]  =  hw,   -0.5
   POLY_HEX[7],  POLY_HEX[8]  =  hw,    hh
   POLY_HEX[9],  POLY_HEX[10] = -hw,    hh
-  POLY_HEX[11], POLY_HEX[12] = -hw,   -0.4
+  POLY_HEX[11], POLY_HEX[12] = -hw,   -0.5
 
   if isShadowPass then
     vg.setFillColor(pal.ink)
@@ -630,33 +636,58 @@ local function drawDais(pc, pal, gr, isShadowPass, isP3)
     return
   end
 
-  vg.setFillGradient(setLin(gr.throneDais, 0.0, -hh, 0.0, hh))
+  -- Corpo em ouro-bronze escuro (fim da pedra cinza lisa)
+  vg.setFillGradient(setLin(gr.throneGoldRecessed, -hw, -hh, hw, hh))
   tracePolyN(POLY_HEX, 12)
   vg.fill()
   vg.setFillGradient(nil)
 
-  -- Friso horizontal em ouro metálico chanfrado (NMM 7-stops)
-  POLY_QUAD[1], POLY_QUAD[2] = -hw + 2.0, -1.0
-  POLY_QUAD[3], POLY_QUAD[4] =  hw - 2.0, -1.0
-  POLY_QUAD[5], POLY_QUAD[6] =  hw - 2.0,  0.65
-  POLY_QUAD[7], POLY_QUAD[8] = -hw + 2.0,  0.65
-  vg.setFillGradient(setLin(gr.throneGoldPlate, -hw, 0.0, hw, 0.0))
+  -- Sombra inferior de contato firme no solo
+  POLY_QUAD[1], POLY_QUAD[2] = -hw, hh - 1.5
+  POLY_QUAD[3], POLY_QUAD[4] =  hw, hh - 1.5
+  POLY_QUAD[5], POLY_QUAD[6] =  hw, hh
+  POLY_QUAD[7], POLY_QUAD[8] = -hw, hh
+  vg.setFillColor(pal.throneInk, 0.45)
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+
+  -- 2 vigas ósseas horizontais fundidas dentro do degrau
+  mats.drawGoldBone(-hw + 4.0, 0.5, -4.0,     0.5, 2.4, 1.8, 1.8, pal, gr, false, 1, 0.65, true)
+  mats.drawGoldBone( 4.0,      0.5,  hw - 4.0, 0.5, 2.4, 1.8, 1.8, pal, gr, false, 1, 0.65, true)
+
+  -- Rebordo superior em ouro forjado
+  POLY_QUAD[1], POLY_QUAD[2] = -topW, -hh
+  POLY_QUAD[3], POLY_QUAD[4] =  topW, -hh
+  POLY_QUAD[5], POLY_QUAD[6] =  topW + 1.4, -hh + 1.5
+  POLY_QUAD[7], POLY_QUAD[8] = -topW - 1.4, -hh + 1.5
+  vg.setFillGradient(setLin(gr.throneGoldPlate, -topW, -hh, topW, -hh))
   tracePolyN(POLY_QUAD, 8)
   vg.fill()
   vg.setFillGradient(nil)
 
-  -- 3 losangos facetados em ouro polido no degrau
-  local stepX = hw * 0.55
-  drawFacetedDiamond(-stepX, -0.15, 2.2, 1.35, pal.throneGoldHi,   pal.throneGoldDeep, pal.throneInk, 0.65)
-  drawFacetedDiamond(   0.0, -0.15, 2.8, 1.65, pal.throneGoldSpec, pal.throneGoldDeep, pal.throneInk, 0.70)
-  drawFacetedDiamond( stepX, -0.15, 2.2, 1.35, pal.throneGoldHi,   pal.throneGoldDeep, pal.throneInk, 0.65)
+  -- Fileira de crânios e losangos facetados fundidos no degrau
+  if pc.tier == 1 then
+    for i = 1, #DAIS_LOWER_DIAMOND_X do
+      drawFacetedDiamond(DAIS_LOWER_DIAMOND_X[i], 0.4, 2.0, 1.35, pal.throneGoldHi, pal.throneGoldDeep, pal.throneInk, 0.60)
+    end
+    for i = 1, #DAIS_LOWER_SKULL_X do
+      mats.drawGoldSkullMini(DAIS_LOWER_SKULL_X[i], 0.5, 2.9, 2.6, 0.0, pal, gr, false, true, false)
+    end
+  else
+    for i = 1, #DAIS_UPPER_DIAMOND_X do
+      drawFacetedDiamond(DAIS_UPPER_DIAMOND_X[i], 0.3, 1.9, 1.30, pal.throneGoldHi, pal.throneGoldDeep, pal.throneInk, 0.60)
+    end
+    for i = 1, #DAIS_UPPER_SKULL_X do
+      mats.drawGoldSkullMini(DAIS_UPPER_SKULL_X[i], 0.4, 2.8, 2.5, 0.0, pal, gr, false, false, false)
+    end
+  end
 
   -- Borda chanfrada superior especular e contorno escuro
   vg.push()
   vg.setLineJoin("round")
   vg.setLineCap("round")
-  vg.setStrokeColor(pal.throneGoldSpec, 0.85)
-  vg.setLineWidth(0.75)
+  vg.setStrokeColor(pal.throneGoldSpec, 0.90)
+  vg.setLineWidth(0.85)
   vg.beginPath()
   vg.moveTo(-topW + 1.0, -hh + 0.55)
   vg.lineTo( topW - 1.0, -hh + 0.55)
@@ -681,7 +712,7 @@ local function drawDais(pc, pal, gr, isShadowPass, isP3)
   end
 
   vg.setStrokeColor(pal.throneInk)
-  vg.setLineWidth(1.25)
+  vg.setLineWidth(1.30)
   tracePolyN(POLY_HEX, 12)
   vg.stroke()
   vg.pop()
@@ -1878,47 +1909,144 @@ end
 
 local function drawFrontPillar(pc, pal, gr, isShadowPass, isP3)
   local hl = pc.halfLen
-  if isShadowPass then
-    mats.drawGoldBone(0.0, -hl, 0.0, hl, 5.2, 4.4, 4.6, pal, gr, true, pc.side, 1.15, false)
-    return
-  end
-  mats.drawGoldBone(0.0, -hl, 0.0, hl, 5.2, 4.4, 4.6, pal, gr, false, pc.side, 1.15, false)
-  for i = 1, 2 do
-    drawBronzeCollar(FRONT_COLLAR_Y[i], 3.9, 1.55, pal, gr, isP3)
-  end
-end
-
-local function drawArmrest(pc, pal, gr, isShadowPass, isP3)
   local s = pc.side
   if isShadowPass then
-    mats.drawGoldBone(-7.0 * s, -1.2, 6.0 * s, 1.0, 5.0, 4.0, 4.4, pal, gr, true, 1, 0.85, false)
+    mats.drawGoldBone(-s * 2.4, -hl + 2.0, -s * 2.4, hl - 1.5, 3.2, 2.6, 2.6, pal, gr, true, s, 1.0, true)
+    mats.drawGoldBone( s * 0.6, -hl,        s * 0.6, hl,       5.4, 4.6, 4.8, pal, gr, true, s, 1.15, false)
     return
   end
 
-  -- Escora/mísula inferior em ouro-bronze recuado conectando ao pilar
-  POLY_QUAD[1], POLY_QUAD[2] = -6.0 * s, 0.8
-  POLY_QUAD[3], POLY_QUAD[4] =  4.5 * s, 0.8
-  POLY_QUAD[5], POLY_QUAD[6] =  2.8 * s, 4.2
-  POLY_QUAD[7], POLY_QUAD[8] = -4.0 * s, 3.2
-  vg.setFillGradient(setLin(gr.throneGoldRecessed, -6.0 * s, 2.5, 4.5 * s, 2.5))
+  -- Feixe duplo: osso auxiliar interno recuado + coluna principal em ouro polido
+  mats.drawGoldBone(-s * 2.4, -hl + 2.0, -s * 2.4, hl - 1.5, 3.2, 2.6, 2.6, pal, gr, false, s, 1.0, true)
+  mats.drawGoldBone( s * 0.6, -hl,        s * 0.6, hl,       5.4, 4.6, 4.8, pal, gr, false, s, 1.15, false)
+
+  -- 3 colares metálicos cingindo o feixe duplo + capitel superior de encaixe
+  for i = 1, #FRONT_COLLAR_Y do
+    drawBronzeCollar(FRONT_COLLAR_Y[i], 4.8, 1.70, pal, gr, isP3)
+  end
+  drawBronzeCollar(-hl + 0.5, 5.0, 1.55, pal, gr, isP3)
+end
+
+local function drawArmrest(pc, pal, gr, isShadowPass, _isP3)
+  local s = pc.side
+  vg.push()
+  if s < 0 then vg.scale(-1.0, 1.0) end
+
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    -- Escora / mísula inferior
+    POLY_QUAD[1], POLY_QUAD[2] = -6.5, 0.5
+    POLY_QUAD[3], POLY_QUAD[4] =  5.5, 0.5
+    POLY_QUAD[5], POLY_QUAD[6] =  3.8, 7.8
+    POLY_QUAD[7], POLY_QUAD[8] = -4.5, 5.2
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    -- Viga principal
+    POLY_QUAD[1], POLY_QUAD[2] = -7.2, -3.0
+    POLY_QUAD[3], POLY_QUAD[4] =  6.0, -2.0
+    POLY_QUAD[5], POLY_QUAD[6] =  6.8,  1.4
+    POLY_QUAD[7], POLY_QUAD[8] = -6.8,  1.8
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    -- Esporão gótico externo
+    POLY_TRI[1], POLY_TRI[2] = 5.6, -2.0
+    POLY_TRI[3], POLY_TRI[4] = 9.4, -0.3
+    POLY_TRI[5], POLY_TRI[6] = 5.8,  1.6
+    tracePolyN(POLY_TRI, 6)
+    vg.fill()
+    vg.pop()
+    return
+  end
+
+  -- 1. Escora / mísula inferior chanfrada com crânio medalhão em relevo
+  POLY_QUAD[1], POLY_QUAD[2] = -6.5, 0.5
+  POLY_QUAD[3], POLY_QUAD[4] =  5.5, 0.5
+  POLY_QUAD[5], POLY_QUAD[6] =  3.8, 7.8
+  POLY_QUAD[7], POLY_QUAD[8] = -4.5, 5.2
+  vg.setFillGradient(setLin(gr.throneGoldRecessed, -6.5, 4.0, 5.5, 4.0))
   tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(1.00)
+  vg.stroke()
+
+  mats.drawGoldSkullMini(0.0, 3.6, 2.4, 2.4, 0.0, pal, gr, false, true, false)
+
+  -- 2. Viga principal chanfrada de ouro forjado (fim do "ossinho cartoon")
+  POLY_QUAD[1], POLY_QUAD[2] = -7.2, -3.0
+  POLY_QUAD[3], POLY_QUAD[4] =  6.0, -2.0
+  POLY_QUAD[5], POLY_QUAD[6] =  6.8,  1.4
+  POLY_QUAD[7], POLY_QUAD[8] = -6.8,  1.8
+  vg.setFillGradient(setLin(gr.throneGoldPlate, -7.2, -3.0, 6.8, 1.8))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+
+  -- Face inferior sombreada para volume arquitetônico
+  POLY_QUAD[1], POLY_QUAD[2] = -6.8, 0.2
+  POLY_QUAD[3], POLY_QUAD[4] =  6.4, 0.0
+  POLY_QUAD[5], POLY_QUAD[6] =  6.8, 1.4
+  POLY_QUAD[7], POLY_QUAD[8] = -6.8, 1.8
+  vg.setFillColor(pal.throneGoldAbyss, 0.48)
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+
+  -- Contorno da viga + 2 cintas/frisos verticais gravados + especular superior
+  POLY_QUAD[1], POLY_QUAD[2] = -7.2, -3.0
+  POLY_QUAD[3], POLY_QUAD[4] =  6.0, -2.0
+  POLY_QUAD[5], POLY_QUAD[6] =  6.8,  1.4
+  POLY_QUAD[7], POLY_QUAD[8] = -6.8,  1.8
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(1.05)
+  tracePolyN(POLY_QUAD, 8)
+  vg.stroke()
+
+  vg.push()
+  vg.setLineCap("round")
+  vg.setStrokeColor(pal.throneInk, 0.90)
+  vg.setLineWidth(0.90)
+  vg.beginPath()
+  vg.moveTo(-3.2, -2.6); vg.lineTo(-3.2, 1.6)
+  vg.moveTo( 2.2, -2.2); vg.lineTo( 2.2, 1.5)
+  vg.stroke()
+
+  vg.setStrokeColor(pal.throneGoldHi, 0.85)
+  vg.setLineWidth(0.50)
+  vg.beginPath()
+  vg.moveTo(-2.5, -2.4); vg.lineTo(-2.5, 1.4)
+  vg.moveTo( 2.9, -2.0); vg.lineTo( 2.9, 1.3)
+  vg.stroke()
+
+  vg.setStrokeColor(pal.throneGoldSpec, 0.90)
+  vg.setLineWidth(0.85)
+  vg.beginPath()
+  vg.moveTo(-6.2, -2.5)
+  vg.lineTo( 5.2, -1.6)
+  vg.stroke()
+  vg.pop()
+
+  -- 3. Esporão gótico externo
+  POLY_TRI[1], POLY_TRI[2] = 5.6, -2.0
+  POLY_TRI[3], POLY_TRI[4] = 9.4, -0.3
+  POLY_TRI[5], POLY_TRI[6] = 5.8,  1.6
+  vg.setFillGradient(setLin(gr.throneGoldPlate, 5.6, -2.0, 9.4, 1.6))
+  tracePolyN(POLY_TRI, 6)
   vg.fill()
   vg.setFillGradient(nil)
   vg.setStrokeColor(pal.throneInk)
   vg.setLineWidth(0.95)
   vg.stroke()
 
-  mats.drawGoldBone(-7.0 * s, -1.2, 6.0 * s, 1.0, 5.0, 4.0, 4.4, pal, gr, false, 1, 0.85, false)
-
-  -- Filete superior especular de desgaste metálico
   vg.push()
   vg.setLineCap("round")
-  vg.setStrokeColor(isP3 and pal.throneGoldSpec or pal.throneGoldSpec, 0.88)
-  vg.setLineWidth(0.75)
+  vg.setStrokeColor(pal.throneGoldSpec, 0.88)
+  vg.setLineWidth(0.55)
   vg.beginPath()
-  vg.moveTo(-4.8 * s, -2.8)
-  vg.lineTo( 4.0 * s, -0.9)
+  vg.moveTo(6.0, -1.6); vg.lineTo(8.8, -0.4)
   vg.stroke()
+  vg.pop()
+
   vg.pop()
 end
 
@@ -1926,167 +2054,264 @@ local function drawFinialSkull(pc, pal, gr, isShadowPass, isP3)
   local s = pc.side
   if isShadowPass then
     vg.setFillColor(pal.ink)
-    vg.fillEllipse(0.0, -1.6, 5.4, 4.6, 0, 12)
-    POLY_HEX[1],  POLY_HEX[2]  = -4.8, -0.8
-    POLY_HEX[3],  POLY_HEX[4]  =  4.8, -0.8
-    POLY_HEX[5],  POLY_HEX[6]  =  4.2,  3.0
-    POLY_HEX[7],  POLY_HEX[8]  =  2.6,  5.2
-    POLY_HEX[9],  POLY_HEX[10] = -2.6,  5.2
-    POLY_HEX[11], POLY_HEX[12] = -4.2,  3.0
+    -- Colarinho/pedestal na base do maxilar
+    POLY_QUAD[1], POLY_QUAD[2] = -4.4, 4.4
+    POLY_QUAD[3], POLY_QUAD[4] =  4.4, 4.4
+    POLY_QUAD[5], POLY_QUAD[6] =  5.2, 6.6
+    POLY_QUAD[7], POLY_QUAD[8] = -5.2, 6.6
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    vg.fillEllipse(0.0, -1.6, 5.6, 4.7, 0, 12)
+    POLY_HEX[1],  POLY_HEX[2]  = -5.0, -0.8
+    POLY_HEX[3],  POLY_HEX[4]  =  5.0, -0.8
+    POLY_HEX[5],  POLY_HEX[6]  =  4.3,  3.1
+    POLY_HEX[7],  POLY_HEX[8]  =  2.8,  5.2
+    POLY_HEX[9],  POLY_HEX[10] = -2.8,  5.2
+    POLY_HEX[11], POLY_HEX[12] = -4.3,  3.1
     tracePolyN(POLY_HEX, 12)
     vg.fill()
     return
   end
 
-  -- Crânio-apoio em ouro forjado NMM
-  vg.setFillGradient(setLin(gr.throneGoldSkull, -5.4, -5.5, 5.4, 5.0))
-  vg.fillEllipse(0.0, -1.6, 5.4, 4.6, 0, 12)
+  -- Colarinho/pedestal dourado conectando ao braço sem folga
+  POLY_QUAD[1], POLY_QUAD[2] = -4.4, 4.4
+  POLY_QUAD[3], POLY_QUAD[4] =  4.4, 4.4
+  POLY_QUAD[5], POLY_QUAD[6] =  5.2, 6.6
+  POLY_QUAD[7], POLY_QUAD[8] = -5.2, 6.6
+  vg.setFillGradient(setLin(gr.throneGoldPlate, -5.0, 5.5, 5.0, 5.5))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(0.95)
+  vg.stroke()
 
-  POLY_HEX[1],  POLY_HEX[2]  = -4.8, -0.8
-  POLY_HEX[3],  POLY_HEX[4]  =  4.8, -0.8
-  POLY_HEX[5],  POLY_HEX[6]  =  4.2,  3.0
-  POLY_HEX[7],  POLY_HEX[8]  =  2.6,  5.2
-  POLY_HEX[9],  POLY_HEX[10] = -2.6,  5.2
-  POLY_HEX[11], POLY_HEX[12] = -4.2,  3.0
+  -- Crânio-guardião refinado em ouro forjado NMM
+  vg.setFillGradient(setLin(gr.throneGoldSkull, -5.6, -5.8, 5.6, 5.2))
+  vg.fillEllipse(0.0, -1.6, 5.6, 4.7, 0, 12)
+
+  POLY_HEX[1],  POLY_HEX[2]  = -5.0, -0.8
+  POLY_HEX[3],  POLY_HEX[4]  =  5.0, -0.8
+  POLY_HEX[5],  POLY_HEX[6]  =  4.3,  3.1
+  POLY_HEX[7],  POLY_HEX[8]  =  2.8,  5.2
+  POLY_HEX[9],  POLY_HEX[10] = -2.8,  5.2
+  POLY_HEX[11], POLY_HEX[12] = -4.3,  3.1
   tracePolyN(POLY_HEX, 12)
   vg.fill()
   vg.setFillGradient(nil)
 
   -- Sombra lateral profunda voltada para fora
   POLY_TRI[1], POLY_TRI[2] = s * 0.4, -1.0
-  POLY_TRI[3], POLY_TRI[4] = s * 4.7, -1.0
-  POLY_TRI[5], POLY_TRI[6] = s * 2.5,  5.0
-  vg.setFillColor(pal.throneGoldAbyss, 0.52)
+  POLY_TRI[3], POLY_TRI[4] = s * 4.8, -1.0
+  POLY_TRI[5], POLY_TRI[6] = s * 2.7,  5.0
+  vg.setFillColor(pal.throneGoldAbyss, 0.50)
   tracePolyN(POLY_TRI, 6)
   vg.fill()
+
+  -- Mini crista frontal gravada de baixo perfil (não atravessa a palma na P3)
+  POLY_QUAD[1], POLY_QUAD[2] = -3.6, -5.8
+  POLY_QUAD[3], POLY_QUAD[4] =  3.6, -5.8
+  POLY_QUAD[5], POLY_QUAD[6] =  4.2, -4.4
+  POLY_QUAD[7], POLY_QUAD[8] = -4.2, -4.4
+  vg.setFillGradient(setLin(gr.throneGoldPlate, -4.2, -5.1, 4.2, -5.1))
+  tracePolyN(POLY_QUAD, 8)
+  vg.fill()
+  vg.setFillGradient(nil)
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(0.75)
+  vg.stroke()
+
+  drawFacetedDiamond(0.0, -5.1, 1.15, 1.0, pal.throneGoldSpec, pal.throneGoldDeep, pal.throneInk, 0.50)
 
   vg.push()
   vg.setLineJoin("round")
   vg.setLineCap("round")
   vg.setStrokeColor(pal.throneInk)
-  vg.setLineWidth(1.05)
+  vg.setLineWidth(1.08)
   vg.beginPath()
-  vg.arc(0.0, -1.6, 5.2, PI * 1.06, PI * 1.94, false, 12)
-  vg.lineTo( 4.8, -0.8)
-  vg.lineTo( 4.2,  3.0)
-  vg.lineTo( 2.6,  5.2)
-  vg.lineTo(-2.6,  5.2)
-  vg.lineTo(-4.2,  3.0)
-  vg.lineTo(-4.8, -0.8)
+  vg.arc(0.0, -1.6, 5.4, PI * 1.06, PI * 1.94, false, 12)
+  vg.lineTo( 5.0, -0.8)
+  vg.lineTo( 4.3,  3.1)
+  vg.lineTo( 2.8,  5.2)
+  vg.lineTo(-2.8,  5.2)
+  vg.lineTo(-4.3,  3.1)
+  vg.lineTo(-5.0, -0.8)
   vg.closePath()
   vg.stroke()
 
-  -- Brilho especular na fronte e zigomáticos
-  vg.setStrokeColor(pal.throneGoldSpec, 0.92)
-  vg.setLineWidth(0.75)
+  -- Zigomáticos brilhantes em especular
+  vg.setStrokeColor(pal.throneGoldSpec, 0.90)
+  vg.setLineWidth(0.60)
   vg.beginPath()
-  vg.moveTo(-2.9, -4.4)
-  vg.lineTo( 1.2, -5.0)
-  vg.stroke()
-
-  vg.setStrokeColor(pal.throneGoldSpec, 0.85)
-  vg.setLineWidth(0.55)
-  vg.beginPath()
-  vg.moveTo(-4.0, 1.5); vg.lineTo(-2.9, 2.5)
-  vg.moveTo( 4.0, 1.5); vg.lineTo( 2.9, 2.5)
+  vg.moveTo(-4.2, 1.5); vg.lineTo(-3.0, 2.5)
+  vg.moveTo( 4.2, 1.5); vg.lineTo( 3.0, 2.5)
   vg.stroke()
   vg.pop()
 
-  -- Órbitas + micro-brasa arterial e centelha especular na P3
+  -- 2 arcos superciliares sutis acima das órbitas
   for i = 1, 2 do
     local side = SIDES[i]
-    local ex = side * 2.0
+    POLY_QUAD[1], POLY_QUAD[2] = side * 0.8, -2.0
+    POLY_QUAD[3], POLY_QUAD[4] = side * 3.8, -2.7
+    POLY_QUAD[5], POLY_QUAD[6] = side * 3.9, -1.7
+    POLY_QUAD[7], POLY_QUAD[8] = side * 0.9, -1.1
+    vg.setFillColor(pal.throneGoldLit)
+    tracePolyN(POLY_QUAD, 8)
+    vg.fill()
+    vg.setStrokeColor(pal.throneInk)
+    vg.setLineWidth(0.55)
+    vg.stroke()
+    vg.push()
+    vg.setLineCap("round")
+    vg.setStrokeColor(pal.throneGoldSpec, 0.88)
+    vg.setLineWidth(0.45)
+    vg.beginPath()
+    vg.moveTo(side * 1.0, -1.8); vg.lineTo(side * 3.6, -2.4)
+    vg.stroke()
+    vg.pop()
+  end
+
+  -- Órbitas inclinadas + micro-brasa arterial e centelha especular na P3
+  for i = 1, 2 do
+    local side = SIDES[i]
+    local ex = side * 2.1
     local ey = 0.0
     vg.setFillColor(pal.throneInk)
-    vg.fillEllipse(ex, ey, 1.45, 1.35, 0, 8)
+    vg.fillEllipse(ex, ey, 1.55, 1.40, side * -0.10, 8)
     if isP3 then
       vg.setFillColor(pal.eyeBloodMid, 0.88)
-      vg.fillCircle(ex, ey, 0.92, 6)
+      vg.fillCircle(ex, ey, 0.96, 6)
       vg.setFillColor(pal.eyePinpointCore, 0.95)
-      vg.fillCircle(ex, ey, 0.56, 6)
+      vg.fillCircle(ex, ey, 0.58, 6)
       vg.setFillColor(pal.throneGoldSpec, 0.95)
-      vg.fillCircle(ex, ey, 0.28, 6)
+      vg.fillCircle(ex, ey, 0.30, 6)
     end
   end
 
-  -- Nariz e 3 fendas dentárias
+  -- Cavidade nasal triangular e 4 sulcos dentários + linha oclusal
+  POLY_TRI[1], POLY_TRI[2] =  0.0, 0.8
+  POLY_TRI[3], POLY_TRI[4] =  0.85, 2.6
+  POLY_TRI[5], POLY_TRI[6] = -0.85, 2.6
   vg.setFillColor(pal.throneInk)
-  vg.fillCircle(0.0, 2.0, 0.65, 6)
+  tracePolyN(POLY_TRI, 6)
+  vg.fill()
+
   vg.push()
   vg.setLineCap("round")
-  vg.setStrokeColor(pal.throneInk, 0.88)
+  vg.setStrokeColor(pal.throneInk, 0.90)
   vg.setLineWidth(0.55)
   vg.beginPath()
-  vg.moveTo(-1.8, 3.2); vg.lineTo(-1.8, 4.9)
-  vg.moveTo( 0.0, 3.2); vg.lineTo( 0.0, 5.0)
-  vg.moveTo( 1.8, 3.2); vg.lineTo( 1.8, 4.9)
+  vg.moveTo(-2.3, 3.8); vg.lineTo( 2.3, 3.8)
+  vg.moveTo(-2.1, 3.1); vg.lineTo(-2.1, 4.9)
+  vg.moveTo(-0.7, 3.1); vg.lineTo(-0.7, 5.0)
+  vg.moveTo( 0.7, 3.1); vg.lineTo( 0.7, 5.0)
+  vg.moveTo( 2.1, 3.1); vg.lineTo( 2.1, 4.9)
   vg.stroke()
   vg.pop()
 end
 
 local function drawClawFoot(pc, pal, gr, isShadowPass)
   local s = pc.side
+  POLY_HEX[1],  POLY_HEX[2]  = -4.8, -3.4
+  POLY_HEX[3],  POLY_HEX[4]  =  4.8, -3.4
+  POLY_HEX[5],  POLY_HEX[6]  =  6.0, -0.4
+  POLY_HEX[7],  POLY_HEX[8]  =  4.6,  1.4
+  POLY_HEX[9],  POLY_HEX[10] = -4.6,  1.4
+  POLY_HEX[11], POLY_HEX[12] = -6.0, -0.4
+
   if isShadowPass then
     vg.setFillColor(pal.ink)
-    POLY_PENT[1],  POLY_PENT[2]  = -4.4, -3.0
-    POLY_PENT[3],  POLY_PENT[4]  =  4.4, -3.0
-    POLY_PENT[5],  POLY_PENT[6]  =  6.2,  1.2
-    POLY_PENT[7],  POLY_PENT[8]  =  0.0,  3.2
-    POLY_PENT[9],  POLY_PENT[10] = -6.2,  1.2
-    tracePolyN(POLY_PENT, 10)
+    tracePolyN(POLY_HEX, 12)
     vg.fill()
+    for i = 1, 3 do
+      local ox = CLAW_TALON_X[i] + s * 0.4
+      local spread = (i - 2) * 2.2
+      POLY_QUAD[1], POLY_QUAD[2] = ox - 1.6, -1.2
+      POLY_QUAD[3], POLY_QUAD[4] = ox + 1.6, -1.2
+      POLY_QUAD[5], POLY_QUAD[6] = ox + spread + 1.25, 1.6
+      POLY_QUAD[7], POLY_QUAD[8] = ox + spread - 1.25, 1.6
+      tracePolyN(POLY_QUAD, 8)
+      vg.fill()
+      POLY_TRI[1], POLY_TRI[2] = ox + spread - 1.15, 1.4
+      POLY_TRI[3], POLY_TRI[4] = ox + spread + 1.15, 1.4
+      POLY_TRI[5], POLY_TRI[6] = ox + spread * 1.32, 4.0
+      tracePolyN(POLY_TRI, 6)
+      vg.fill()
+    end
     return
   end
 
-  -- Base/nó articular da garra em ouro metálico chanfrado
-  POLY_PENT[1],  POLY_PENT[2]  = -4.2, -3.0
-  POLY_PENT[3],  POLY_PENT[4]  =  4.2, -3.0
-  POLY_PENT[5],  POLY_PENT[6]  =  5.4,  0.4
-  POLY_PENT[7],  POLY_PENT[8]  =  0.0,  1.4
-  POLY_PENT[9],  POLY_PENT[10] = -5.4,  0.4
-  vg.setFillGradient(setLin(gr.throneGoldPlate, -5.0, -3.0, 5.0, 1.4))
-  tracePolyN(POLY_PENT, 10)
+  -- Domo tarsal largo em ouro forjado
+  vg.setFillGradient(setLin(gr.throneGoldPlate, -5.8, -3.4, 5.8, 1.4))
+  tracePolyN(POLY_HEX, 12)
   vg.fill()
   vg.setFillGradient(nil)
   vg.setStrokeColor(pal.throneInk)
-  vg.setLineWidth(1.0)
+  vg.setLineWidth(1.05)
   vg.stroke()
 
-  -- 3 garras douradas abertas agarrando y = +3.0 (y = 75.0 no espaço do trono)
+  drawFacetedDiamond(0.0, -1.3, 2.0, 1.45, pal.throneGoldSpec, pal.throneGoldDeep, pal.throneInk, 0.65)
+
+  -- 3 falanges/garras articuladas em 2 estágios agarrando a borda do estrado
   for i = 1, 3 do
     local ox = CLAW_TALON_X[i] + s * 0.4
     local spread = (i - 2) * 2.2
-    POLY_QUAD[1], POLY_QUAD[2] = ox - 1.45, -1.2
-    POLY_QUAD[3], POLY_QUAD[4] = ox + 1.45, -1.2
-    POLY_QUAD[5], POLY_QUAD[6] = ox + spread + 1.15, 1.4
-    POLY_QUAD[7], POLY_QUAD[8] = ox + spread - 1.15, 1.4
-    vg.setFillGradient(setLin(gr.throneGoldCyl, ox - 1.5, 0.1, ox + 1.5 + spread, 0.1))
+
+    -- Falange proximal robusta
+    POLY_QUAD[1], POLY_QUAD[2] = ox - 1.6, -1.2
+    POLY_QUAD[3], POLY_QUAD[4] = ox + 1.6, -1.2
+    POLY_QUAD[5], POLY_QUAD[6] = ox + spread + 1.25, 1.6
+    POLY_QUAD[7], POLY_QUAD[8] = ox + spread - 1.25, 1.6
+    vg.setFillGradient(setLin(gr.throneGoldCyl, ox - 1.6, 0.2, ox + 1.6 + spread, 0.2))
     tracePolyN(POLY_QUAD, 8)
     vg.fill()
     vg.setFillGradient(nil)
     vg.setStrokeColor(pal.throneInk)
-    vg.setLineWidth(0.85)
+    vg.setLineWidth(0.90)
     vg.stroke()
 
     vg.push()
     vg.setLineCap("round")
-    vg.setStrokeColor(pal.throneGoldSpec, 0.85)
-    vg.setLineWidth(0.55)
+    vg.setStrokeColor(pal.throneGoldSpec, 0.86)
+    vg.setLineWidth(0.58)
     vg.beginPath()
-    vg.moveTo(ox - 0.55, -0.7)
-    vg.lineTo(ox + spread * 0.6 - 0.40, 1.0)
+    vg.moveTo(ox - 0.60, -0.7)
+    vg.lineTo(ox + spread * 0.65 - 0.40, 1.1)
     vg.stroke()
     vg.pop()
 
-    POLY_TRI[1], POLY_TRI[2] = ox + spread - 1.05, 1.2
-    POLY_TRI[3], POLY_TRI[4] = ox + spread + 1.05, 1.2
-    POLY_TRI[5], POLY_TRI[6] = ox + spread * 1.25, 3.0
-    vg.setFillColor(pal.throneGoldAbyss)
+    -- Garra distal afiada
+    POLY_TRI[1], POLY_TRI[2] = ox + spread - 1.15, 1.4
+    POLY_TRI[3], POLY_TRI[4] = ox + spread + 1.15, 1.4
+    POLY_TRI[5], POLY_TRI[6] = ox + spread * 1.32, 4.0
+    vg.setFillGradient(setLin(gr.throneGoldPlate, ox + spread - 1.15, 2.4, ox + spread + 1.15, 2.4))
+    tracePolyN(POLY_TRI, 6)
+    vg.fill()
+    vg.setFillGradient(nil)
+    POLY_TRI[1], POLY_TRI[2] = ox + spread, 1.4
+    POLY_TRI[3], POLY_TRI[4] = ox + spread + 1.15, 1.4
+    POLY_TRI[5], POLY_TRI[6] = ox + spread * 1.32, 4.0
+    vg.setFillColor(pal.throneGoldAbyss, 0.72)
     tracePolyN(POLY_TRI, 6)
     vg.fill()
     vg.setStrokeColor(pal.throneInk)
-    vg.setLineWidth(0.80)
+    vg.setLineWidth(0.85)
+    POLY_TRI[1], POLY_TRI[2] = ox + spread - 1.15, 1.4
+    POLY_TRI[3], POLY_TRI[4] = ox + spread + 1.15, 1.4
+    POLY_TRI[5], POLY_TRI[6] = ox + spread * 1.32, 4.0
+    tracePolyN(POLY_TRI, 6)
     vg.stroke()
+
+    -- Nó articular circular com glint especular
+    local jx = ox + spread * 0.85
+    local jy = 1.3
+    vg.setFillColor(pal.throneGoldLit)
+    vg.fillCircle(jx, jy, 1.05, 8)
+    vg.setStrokeColor(pal.throneInk)
+    vg.setLineWidth(0.60)
+    vg.strokeCircle(jx, jy, 1.05, 8)
+    vg.setFillColor(pal.throneGoldSpec, 0.92)
+    vg.fillCircle(jx - 0.25, jy - 0.28, 0.36, 6)
   end
 end
 
