@@ -478,15 +478,18 @@ M.PALS = {
     scytheIronMid   = "#3d2429",
     scytheIronLit   = "#6e464d",
 
-    -- Trono de Ossos Dourados (Ouro-Relicário envelhecido / Gothic-Ink)
-    throneInk       = "#120c05",
-    throneGoldDeep  = "#4d3512",
-    throneGoldShade = "#785620",
-    throneGoldMid   = "#ad8237",
-    throneGoldLit   = "#d9b464",
-    throneGoldHi    = "#f2de9b",
-    throneStoneDark = "#1b1d24",
-    throneStoneMid  = "#2d303a",
+    -- Trono de Ossos Dourados (Ouro Imperial Clássico NMM / Gothic-Ink)
+    throneInk        = "#120702",
+    throneGoldAbyss  = "#331604",
+    throneGoldDeep   = "#663209",
+    throneGoldShade  = "#945212",
+    throneGoldMid    = "#cf8b1c",
+    throneGoldLit    = "#f5c647",
+    throneGoldHi     = "#ffefad",
+    throneGoldSpec   = "#fffef2",
+    throneGoldBounce = "#b36217",
+    throneStoneDark  = "#181412",
+    throneStoneMid   = "#2c241e",
 
     -- Núcleo torácico, véu vivo e telecinese (P1: brasa apagada)
     chestEmberCore   = "rgba(0, 0, 0, 0)",
@@ -613,15 +616,18 @@ M.PALS = {
     scytheIronMid   = "#2f1b1f",
     scytheIronLit   = "#57363c",
 
-    -- Trono de Ossos Dourados (Véu Negro)
-    throneInk       = "#0d0804",
-    throneGoldDeep  = "#3e290d",
-    throneGoldShade = "#634418",
-    throneGoldMid   = "#8f6829",
-    throneGoldLit   = "#ba9349",
-    throneGoldHi    = "#d9ba79",
-    throneStoneDark = "#13141a",
-    throneStoneMid  = "#21232b",
+    -- Trono de Ossos Dourados (Ouro Véu Negro NMM)
+    throneInk        = "#0e0502",
+    throneGoldAbyss  = "#291103",
+    throneGoldDeep   = "#542707",
+    throneGoldShade  = "#7d430f",
+    throneGoldMid    = "#b87718",
+    throneGoldLit    = "#e6b43c",
+    throneGoldHi     = "#fae498",
+    throneGoldSpec   = "#fff9e0",
+    throneGoldBounce = "#995012",
+    throneStoneDark  = "#131012",
+    throneStoneMid   = "#221d1f",
 
     -- Núcleo torácico, véu vivo e telecinese (P2: brasa arterial desperta)
     chestEmberCore   = "#ff6e7e",
@@ -748,15 +754,18 @@ M.PALS = {
     scytheIronMid   = "#251518",
     scytheIronLit   = "#472c31",
 
-    -- Trono de Ossos Dourados (Trono Desperto)
-    throneInk       = "#090603",
-    throneGoldDeep  = "#38230b",
-    throneGoldShade = "#5e3e15",
-    throneGoldMid   = "#8c6222",
-    throneGoldLit   = "#bf9343",
-    throneGoldHi    = "#e3c278",
-    throneStoneDark = "#101117",
-    throneStoneMid  = "#1c1e26",
+    -- Trono de Ossos Dourados (Ouro Soberano Desperto NMM)
+    throneInk        = "#0b0402",
+    throneGoldAbyss  = "#260d03",
+    throneGoldDeep   = "#592508",
+    throneGoldShade  = "#8c4910",
+    throneGoldMid    = "#cc8418",
+    throneGoldLit    = "#f7c948",
+    throneGoldHi     = "#ffefa8",
+    throneGoldSpec   = "#fffef0",
+    throneGoldBounce = "#ad5214",
+    throneStoneDark  = "#120c0e",
+    throneStoneMid   = "#24191c",
 
     -- Núcleo torácico, véu vivo e telecinese (P3: ouro-relicário & abismo arterial)
     chestEmberCore   = "#ffe09c",
@@ -881,15 +890,18 @@ M.PALS = {
     scytheIronMid   = "#332d30",
     scytheIronLit   = "#524a4d",
 
-    -- Trono de Ossos Dourados (Apagado / Recovery)
-    throneInk       = "#141210",
-    throneGoldDeep  = "#3c3934",
-    throneGoldShade = "#5a554c",
-    throneGoldMid   = "#787266",
-    throneGoldLit   = "#999182",
-    throneGoldHi    = "#bab2a2",
-    throneStoneDark = "#1c1e24",
-    throneStoneMid  = "#2c2f38",
+    -- Trono de Ossos Dourados (Ouro Oxidado / Recovery)
+    throneInk        = "#12100e",
+    throneGoldAbyss  = "#26231f",
+    throneGoldDeep   = "#3d3830",
+    throneGoldShade  = "#5c5448",
+    throneGoldMid    = "#7d7463",
+    throneGoldLit    = "#a39985",
+    throneGoldHi     = "#c7beaa",
+    throneGoldSpec   = "#e3dccb",
+    throneGoldBounce = "#6e6454",
+    throneStoneDark  = "#1a1c21",
+    throneStoneMid   = "#2a2d35",
 
     -- Núcleo torácico, véu vivo e telecinese (Vuln: apagado)
     chestEmberCore   = "rgba(0, 0, 0, 0)",
@@ -1099,11 +1111,51 @@ local function buildPhaseGrads(pal)
       { 0.74, pal.skullMid },
       { 1.00, pal.skullLit },
     })),
-    -- Gradientes do Trono de Ossos Dourados (2)
+    -- Gradientes do Trono de Ossos Dourados (NMM 6-8 stops, Zero-GC)
     throneGoldBone = makeLinDesc(vg.compileStops({
-      { 0.0, pal.throneGoldHi },
-      { 0.46, pal.throneGoldLit },
-      { 1.0, pal.throneGoldShade },
+      { 0.00, pal.throneGoldDeep },
+      { 0.22, pal.throneGoldSpec },
+      { 0.40, pal.throneGoldLit },
+      { 0.65, pal.throneGoldAbyss },
+      { 0.85, pal.throneGoldDeep },
+      { 1.00, pal.throneGoldBounce },
+    })),
+    throneGoldCyl = makeLinDesc(vg.compileStops({
+      { 0.00, pal.throneGoldDeep },
+      { 0.14, pal.throneGoldMid },
+      { 0.30, pal.throneGoldSpec },
+      { 0.42, pal.throneGoldLit },
+      { 0.56, pal.throneGoldMid },
+      { 0.72, pal.throneGoldAbyss },
+      { 0.87, pal.throneGoldDeep },
+      { 1.00, pal.throneGoldBounce },
+    })),
+    throneGoldRecessed = makeLinDesc(vg.compileStops({
+      { 0.00, pal.throneInk },
+      { 0.18, pal.throneGoldAbyss },
+      { 0.35, pal.throneGoldShade },
+      { 0.46, pal.throneGoldMid },
+      { 0.62, pal.throneGoldAbyss },
+      { 0.84, pal.throneInk },
+      { 1.00, pal.throneGoldDeep },
+    })),
+    throneGoldPlate = makeLinDesc(vg.compileStops({
+      { 0.00, pal.throneGoldDeep },
+      { 0.18, pal.throneGoldLit },
+      { 0.32, pal.throneGoldSpec },
+      { 0.48, pal.throneGoldMid },
+      { 0.68, pal.throneGoldAbyss },
+      { 0.86, pal.throneGoldShade },
+      { 1.00, pal.throneGoldBounce },
+    })),
+    throneGoldSkull = makeLinDesc(vg.compileStops({
+      { 0.00, pal.throneGoldLit },
+      { 0.18, pal.throneGoldSpec },
+      { 0.34, pal.throneGoldHi },
+      { 0.52, pal.throneGoldMid },
+      { 0.72, pal.throneGoldAbyss },
+      { 0.88, pal.throneGoldDeep },
+      { 1.00, pal.throneGoldBounce },
     })),
     throneDais = makeLinDesc(vg.compileStops({
       { 0.0, pal.throneStoneMid },
@@ -1250,6 +1302,7 @@ M.POLY = {
 
 local POLY_TRI        = M.POLY.TRI
 local POLY_PENT       = M.POLY.PENT
+local POLY_HEX        = M.POLY.HEX
 local POLY_BONE_QUAD  = M.POLY.BONE_QUAD
 local POLY_BONE_SHADE = M.POLY.BONE_SHADE
 
@@ -2116,6 +2169,249 @@ function M.drawBoneFoot(ax, ay, side, pal, isShadowPass, rot)
   drawBoneFootImpl(ax, ay, side, pal, isShadowPass)
 end
 
+-- Epífise facetada hexagonal estritamente convexa para ossos de ouro forjado (Zero-GC)
+local function fillGoldCondyleHex(ex, ey, ox, oy, nx, ny, wCap, c, pad)
+  local w = max(0.2, wCap + pad)
+  local cl = max(0.2, c + pad * 1.1)
+  POLY_HEX[1]  = ex + nx * w * 0.82 - ox * cl * 0.42
+  POLY_HEX[2]  = ey + ny * w * 0.82 - oy * cl * 0.42
+  POLY_HEX[3]  = ex + nx * w * 1.04 + ox * cl * 0.08
+  POLY_HEX[4]  = ey + ny * w * 1.04 + oy * cl * 0.08
+  POLY_HEX[5]  = ex + nx * w * 0.54 + ox * cl * 0.56
+  POLY_HEX[6]  = ey + ny * w * 0.54 + oy * cl * 0.56
+  POLY_HEX[7]  = ex - nx * w * 0.54 + ox * cl * 0.56
+  POLY_HEX[8]  = ey - ny * w * 0.54 + oy * cl * 0.56
+  POLY_HEX[9]  = ex - nx * w * 1.04 + ox * cl * 0.08
+  POLY_HEX[10] = ey - ny * w * 1.04 + oy * cl * 0.08
+  POLY_HEX[11] = ex - nx * w * 0.82 - ox * cl * 0.42
+  POLY_HEX[12] = ey - ny * w * 0.82 - oy * cl * 0.42
+  tracePolyN(POLY_HEX, 12)
+  vg.fill()
+end
+
+-- 5. Osso anatômico forjado em ouro metálico NMM (8-stops, epífises chanfradas, Zero-GC)
+function M.drawGoldBone(x0, y0, x1, y1, shaftW, cond0, cond1, pal, gr, isShadowPass, shadedSide, flareMul, recessed)
+  local dx, dy = x1 - x0, y1 - y0
+  local len = sqrt(dx * dx + dy * dy)
+  if len < 0.2 then return end
+
+  local ux, uy = dx / len, dy / len
+  local nx, ny = uy, -ux
+  local s = (shadedSide and shadedSide < 0) and -1 or 1
+  local hw = max(0.35, (shaftW or 2.4) * 0.5)
+  local fm = (flareMul ~= nil) and flareMul or 1.0
+  local hwMid = max(0.30, hw * (1.0 - 0.12 * fm))
+  local c0 = max(0, cond0 or 0)
+  local c1 = max(0, cond1 or 0)
+  local hw0 = max(hw * (1.0 + 0.36 * fm), c0 * 0.72)
+  local hw1 = max(hw * (1.0 + 0.36 * fm), c1 * 0.72)
+  local wCap0 = max(hw0, c0 * 0.96)
+  local wCap1 = max(hw1, c1 * 0.96)
+
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    fillBoneShaft3(x0, y0, ux, uy, len, nx, ny, hw0, hwMid, hw1, 0, 0)
+    if c0 > 0.1 then
+      fillGoldCondyleHex(x0, y0, -ux, -uy, nx, ny, wCap0, c0, 0)
+    end
+    if c1 > 0.1 then
+      fillGoldCondyleHex(x1, y1, ux, uy, nx, ny, wCap1, c1, 0)
+    end
+    return
+  end
+
+  -- Passe 1: silhueta externa contínua em pal.throneInk
+  local inkPad = min(0.95, max(0.70, hw * 0.44))
+  vg.setFillColor(pal.throneInk)
+  fillBoneShaft3(x0, y0, ux, uy, len, nx, ny, hw0, hwMid, hw1, inkPad, 0)
+  if c0 > 0.1 then
+    fillGoldCondyleHex(x0, y0, -ux, -uy, nx, ny, wCap0, c0, inkPad)
+  else
+    vg.fillCircle(x0, y0, hw0 + inkPad, 8)
+  end
+  if c1 > 0.1 then
+    fillGoldCondyleHex(x1, y1, ux, uy, nx, ny, wCap1, c1, inkPad)
+  else
+    vg.fillCircle(x1, y1, hw1 + inkPad, 8)
+  end
+
+  -- Passe 2: gradiente metálico cilíndrico transversal (8 stops)
+  local grad = recessed and gr.throneGoldRecessed or gr.throneGoldCyl
+  local mx, my = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+  local span = max(0.5, max(wCap0, max(wCap1, hw * 1.25)))
+  vg.setFillGradient(setLin(
+    grad,
+    mx - nx * s * span, my - ny * s * span,
+    mx + nx * s * span, my + ny * s * span
+  ))
+  fillBoneShaft3(x0, y0, ux, uy, len, nx, ny, hw0, hwMid, hw1, 0, 0)
+  if c0 > 0.1 then
+    fillGoldCondyleHex(x0, y0, -ux, -uy, nx, ny, wCap0, c0, 0)
+  else
+    vg.fillCircle(x0, y0, hw0, 8)
+  end
+  if c1 > 0.1 then
+    fillGoldCondyleHex(x1, y1, ux, uy, nx, ny, wCap1, c1, 0)
+  else
+    vg.fillCircle(x1, y1, hw1, 8)
+  end
+  vg.setFillGradient(nil)
+
+  -- Passe 3: entalhe intercondilar e chanfro de luz nas epífises
+  local hiCol = recessed and pal.throneGoldMid or pal.throneGoldHi
+  vg.push()
+  vg.setLineCap("round")
+  if c0 > 0.1 then
+    vg.setStrokeColor(pal.throneInk, 0.78)
+    vg.setLineWidth(max(0.60, c0 * 0.16))
+    vg.beginPath()
+    vg.moveTo(x0 - ux * c0 * 0.50, y0 - uy * c0 * 0.50)
+    vg.lineTo(x0 + ux * c0 * 0.18, y0 + uy * c0 * 0.18)
+    vg.stroke()
+
+    vg.setStrokeColor(hiCol, recessed and 0.55 or 0.88)
+    vg.setLineWidth(0.62)
+    vg.beginPath()
+    vg.moveTo(x0 - nx * s * wCap0 * 0.84 + ux * c0 * 0.18, y0 - ny * s * wCap0 * 0.84 + uy * c0 * 0.18)
+    vg.lineTo(x0 - nx * s * wCap0 * 0.52 - ux * c0 * 0.46, y0 - ny * s * wCap0 * 0.52 - uy * c0 * 0.46)
+    vg.stroke()
+  end
+  if c1 > 0.1 then
+    vg.setStrokeColor(pal.throneInk, 0.78)
+    vg.setLineWidth(max(0.60, c1 * 0.16))
+    vg.beginPath()
+    vg.moveTo(x1 + ux * c1 * 0.50, y1 + uy * c1 * 0.50)
+    vg.lineTo(x1 - ux * c1 * 0.18, y1 - uy * c1 * 0.18)
+    vg.stroke()
+
+    vg.setStrokeColor(hiCol, recessed and 0.55 or 0.88)
+    vg.setLineWidth(0.62)
+    vg.beginPath()
+    vg.moveTo(x1 - nx * s * wCap1 * 0.84 - ux * c1 * 0.18, y1 - ny * s * wCap1 * 0.84 - uy * c1 * 0.18)
+    vg.lineTo(x1 - nx * s * wCap1 * 0.52 + ux * c1 * 0.46, y1 - ny * s * wCap1 * 0.52 + uy * c1 * 0.46)
+    vg.stroke()
+  end
+
+  -- Passe 4: especular metálico segmentado + luz rebatida cobre na borda sombreada
+  local hlOff = -s * hwMid * 0.40
+  local specCol = recessed and pal.throneGoldLit or pal.throneGoldSpec
+  vg.setStrokeColor(specCol, recessed and 0.55 or 0.94)
+  vg.setLineWidth(0.85)
+  vg.beginPath()
+  vg.moveTo(x0 + ux * (len * 0.14) + nx * hlOff, y0 + uy * (len * 0.14) + ny * hlOff)
+  vg.lineTo(x0 + ux * (len * 0.62) + nx * hlOff, y0 + uy * (len * 0.62) + ny * hlOff)
+  vg.moveTo(x0 + ux * (len * 0.72) + nx * hlOff, y0 + uy * (len * 0.72) + ny * hlOff)
+  vg.lineTo(x0 + ux * (len * 0.88) + nx * hlOff, y0 + uy * (len * 0.88) + ny * hlOff)
+  vg.stroke()
+
+  local bnOff = s * hwMid * 0.80
+  vg.setStrokeColor(pal.throneGoldBounce, recessed and 0.35 or 0.72)
+  vg.setLineWidth(0.55)
+  vg.beginPath()
+  vg.moveTo(x0 + ux * (len * 0.18) + nx * bnOff, y0 + uy * (len * 0.18) + ny * bnOff)
+  vg.lineTo(x0 + ux * (len * 0.82) + nx * bnOff, y0 + uy * (len * 0.82) + ny * bnOff)
+  vg.stroke()
+  vg.pop()
+end
+
+-- 6. Crânio dourado compacto para mosaicos de ossuário e relevos (Zero-GC, convexo)
+function M.drawGoldSkullMini(cx, cy, rx, ry, rot, pal, gr, isShadowPass, recessed, isP3)
+  local sx = max(1.0, rx or 4.0)
+  local sy = max(1.0, ry or 4.2)
+
+  vg.push()
+  vg.translate(cx, cy)
+  if rot and rot ~= 0 then vg.rotate(rot) end
+
+  POLY_HEX[1],  POLY_HEX[2]  = -sx * 0.86, -sy * 0.08
+  POLY_HEX[3],  POLY_HEX[4]  =  sx * 0.86, -sy * 0.08
+  POLY_HEX[5],  POLY_HEX[6]  =  sx * 0.74,  sy * 0.48
+  POLY_HEX[7],  POLY_HEX[8]  =  sx * 0.46,  sy * 0.92
+  POLY_HEX[9],  POLY_HEX[10] = -sx * 0.46,  sy * 0.92
+  POLY_HEX[11], POLY_HEX[12] = -sx * 0.74,  sy * 0.48
+
+  if isShadowPass then
+    vg.setFillColor(pal.ink)
+    vg.fillEllipse(0.0, -sy * 0.22, sx, sy * 0.76, 0, 10)
+    tracePolyN(POLY_HEX, 12)
+    vg.fill()
+    vg.pop()
+    return
+  end
+
+  local grad = recessed and gr.throneGoldRecessed or gr.throneGoldSkull
+  vg.setFillGradient(setLin(grad, -sx, -sy, sx, sy))
+  vg.fillEllipse(0.0, -sy * 0.22, sx, sy * 0.76, 0, 12)
+  tracePolyN(POLY_HEX, 12)
+  vg.fill()
+  vg.setFillGradient(nil)
+
+  -- Contorno unificado em pal.throneInk
+  vg.setLineJoin("round")
+  vg.setLineCap("round")
+  vg.setStrokeColor(pal.throneInk)
+  vg.setLineWidth(max(0.75, sx * 0.18))
+  vg.beginPath()
+  vg.arc(0.0, -sy * 0.22, sx * 0.98, PI * 1.06, PI * 1.94, false, 10)
+  vg.lineTo( sx * 0.86, -sy * 0.08)
+  vg.lineTo( sx * 0.74,  sy * 0.48)
+  vg.lineTo( sx * 0.46,  sy * 0.92)
+  vg.lineTo(-sx * 0.46,  sy * 0.92)
+  vg.lineTo(-sx * 0.74,  sy * 0.48)
+  vg.lineTo(-sx * 0.86, -sy * 0.08)
+  vg.closePath()
+  vg.stroke()
+
+  -- Órbitas inclinadas
+  local eRx = sx * 0.27
+  local eRy = sy * 0.24
+  local eY  = -sy * 0.02
+  for s = -1, 1, 2 do
+    local ex = s * sx * 0.37
+    vg.setFillColor(pal.throneInk)
+    vg.fillEllipse(ex, eY, eRx, eRy, s * -0.14, 8)
+    if isP3 and not recessed then
+      vg.setFillColor(pal.eyeBloodMid, 0.90)
+      vg.fillCircle(ex, eY, min(eRx, eRy) * 0.65, 6)
+      vg.setFillColor(pal.throneGoldSpec, 0.95)
+      vg.fillCircle(ex, eY, min(eRx, eRy) * 0.28, 6)
+    end
+  end
+
+  -- Cavidade nasal triangular
+  POLY_TRI[1], POLY_TRI[2] =  0.0,       sy * 0.14
+  POLY_TRI[3], POLY_TRI[4] =  sx * 0.16, sy * 0.46
+  POLY_TRI[5], POLY_TRI[6] = -sx * 0.16, sy * 0.46
+  vg.setFillColor(pal.throneInk)
+  tracePolyN(POLY_TRI, 6)
+  vg.fill()
+
+  -- 3 sulcos dentários verticais
+  vg.setStrokeColor(pal.throneInk, 0.88)
+  vg.setLineWidth(0.50)
+  vg.beginPath()
+  vg.moveTo(-sx * 0.24, sy * 0.58); vg.lineTo(-sx * 0.24, sy * 0.88)
+  vg.moveTo( 0.0,       sy * 0.58); vg.lineTo( 0.0,       sy * 0.90)
+  vg.moveTo( sx * 0.24, sy * 0.58); vg.lineTo( sx * 0.24, sy * 0.88)
+  vg.stroke()
+
+  -- Arco especular na fronte e 2 micro-glints zigomáticos
+  local specCol = recessed and pal.throneGoldLit or pal.throneGoldSpec
+  vg.setStrokeColor(specCol, recessed and 0.52 or 0.90)
+  vg.setLineWidth(max(0.50, sx * 0.13))
+  vg.beginPath()
+  vg.moveTo(-sx * 0.52, -sy * 0.60)
+  vg.lineTo(-sx * 0.06, -sy * 0.78)
+  vg.lineTo( sx * 0.34, -sy * 0.68)
+  vg.stroke()
+
+  vg.setFillColor(specCol, recessed and 0.48 or 0.88)
+  vg.fillCircle(-sx * 0.56, sy * 0.28, max(0.35, sx * 0.08), 6)
+  vg.fillCircle( sx * 0.56, sy * 0.28, max(0.35, sx * 0.08), 6)
+
+  vg.pop()
+end
+
 -- ============================================================================
 -- 7. Auto-teste Headless Zero-GC (Fase 1)
 -- ============================================================================
@@ -2143,9 +2439,10 @@ local REQUIRED_PAL_KEYS = {
   "scytheBladeLit", "scytheBladeHi", "scytheBladeGlint",
   "scytheShaftDark", "scytheShaftMid", "scytheShaftLit", "scytheShaftHi",
   "scytheIronDark", "scytheIronMid", "scytheIronLit",
-  -- Novas chaves do Trono de Ossos Dourados (8)
-  "throneInk", "throneGoldDeep", "throneGoldShade", "throneGoldMid",
-  "throneGoldLit", "throneGoldHi", "throneStoneDark", "throneStoneMid",
+  -- Novas chaves do Trono de Ossos Dourados (11)
+  "throneInk", "throneGoldAbyss", "throneGoldDeep", "throneGoldShade", "throneGoldMid",
+  "throneGoldLit", "throneGoldHi", "throneGoldSpec", "throneGoldBounce",
+  "throneStoneDark", "throneStoneMid",
   -- Novas chaves de núcleo torácico, véu vivo e telecinese (9)
   "chestEmberCore", "chestEmberMid", "chestEmberGlow",
   "veilCore", "veilMid", "veilRim",
@@ -2159,8 +2456,8 @@ local REQUIRED_GRAD_KEYS = {
   "lanternCore", "lanternAura", "haloGlow",
   -- Novos gradientes obscuros / anatômicos (6)
   "mistPlume", "mistGround", "eyeBlood", "cloakBack", "cloakShawl", "skullShade",
-  -- Novos gradientes do Trono de Ossos Dourados (2)
-  "throneGoldBone", "throneDais",
+  -- Novos gradientes do Trono de Ossos Dourados (6)
+  "throneGoldBone", "throneGoldCyl", "throneGoldRecessed", "throneGoldPlate", "throneGoldSkull", "throneDais",
   -- Núcleo sepulcral torácico (1)
   "chestEmber",
 }
@@ -2290,6 +2587,14 @@ function M.runPhase1UnitTest()
       vg.fillCircle(54, 22, 10, 12)
       vg.setFillGradient(setLin(gr.throneGoldBone, 14, 70, 42, 70))
       vg.fillRect(14, 70, 28, 12)
+      vg.setFillGradient(setLin(gr.throneGoldCyl, 14, 56, 42, 56))
+      vg.fillRect(14, 56, 28, 10)
+      vg.setFillGradient(setLin(gr.throneGoldRecessed, 46, 56, 74, 56))
+      vg.fillRect(46, 56, 28, 10)
+      vg.setFillGradient(setLin(gr.throneGoldPlate, 46, 70, 74, 70))
+      vg.fillRect(46, 70, 28, 10)
+      vg.setFillGradient(setLin(gr.throneGoldSkull, 78, 70, 104, 70))
+      vg.fillRect(78, 70, 26, 10)
       vg.setFillGradient(setLin(gr.throneDais, 14, 84, 14, 96))
       vg.fillRect(14, 84, 48, 12)
       vg.setFillGradient(setRad(gr.chestEmber, 64, 58, 0.5, 64, 58, 10))
@@ -2300,6 +2605,14 @@ function M.runPhase1UnitTest()
       M.drawAnatomicalBone(36, 36, 36, 72, 3.6, 3.0, 3.2, pal, true, -1, 1.15)
       local thronePal = M.selectThroneBonePalette(pal)
       M.drawAnatomicalBone(108, 36, 108, 72, 3.6, 3.0, 3.2, thronePal, false, 1, 1.15)
+      -- Primitivas de ouro metálico NMM (normal, shadow, recessed, P3)
+      M.drawGoldBone(16, 18, 16, 52, 4.4, 3.6, 3.8, pal, gr, false, 1, 1.15, false)
+      M.drawGoldBone(28, 18, 28, 52, 4.4, 3.6, 3.8, pal, gr, true, -1, 1.15, false)
+      M.drawGoldBone(40, 18, 40, 52, 4.4, 3.6, 3.8, pal, gr, false, 1, 1.15, true)
+      M.drawGoldSkullMini(84, 24, 6.0, 6.4, 0.0, pal, gr, false, false, false)
+      M.drawGoldSkullMini(100, 24, 6.0, 6.4, 0.08, pal, gr, true, false, false)
+      M.drawGoldSkullMini(84, 42, 6.0, 6.4, -0.06, pal, gr, false, true, false)
+      M.drawGoldSkullMini(100, 42, 6.0, 6.4, 0.0, pal, gr, false, false, true)
       M.drawBoneHandOpen(48, 32, -1, 1.0, pal, false)
       M.drawBoneHandOpen(62, 32, 1, 1.0, pal, true)
       M.drawBoneHandGrip(78, 48, 3.6, pal, false)
