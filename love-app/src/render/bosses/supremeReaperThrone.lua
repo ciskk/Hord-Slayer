@@ -1,6 +1,6 @@
 -- Boss 4 (fila de combate / bossId = 3): Thanatos, o Ceifador Supremo
--- Trono de Ossos Dourados (Partes 1 & 2 — Arquitetura Base, 26 Peças Anatômicas,
--- Camadas BACK/FRONT, Pose Sentada IK, Dinâmica Determinística COLLAPSE /
+-- Trono de Ossos Dourados (42 Peças Anatômicas: 34 BACK + 8 FRONT, Ouro Metálico NMM 8-stops,
+-- Cache Offscreen Zero-GC, Pose Sentada IK, Dinâmica Determinística COLLAPSE /
 -- REASSEMBLE / SHATTER_DEATH, Fissuras, Destroços em Mundo e Auto-Teste Zero-GC).
 -- Espaço local do corpo antes de BODY_SCALE = 1.80 (solo FOOT_LOCAL_Y = 74.0, assento = 22.0).
 -- 100% Zero-GC, estritamente convexo (tri = 0), zero vg.setShadow, zero vg.setLineDash,
@@ -408,26 +408,29 @@ for i = 1, 10 do
   }
 end
 
--- 4 rachaduras luminosas no trono durante SHATTER_DEATH (p < 0.25)
+-- 6 rachaduras luminosas estruturais no trono durante SHATTER_DEATH (p < 0.25)
 local DEATH_CRACKS = {
-  {  -6.0, -54.0, -18.0, -36.0, -26.0, -18.0, -30.0,  4.0 },
-  {   5.0, -58.0,  16.0, -38.0,  28.0, -20.0,  24.0, 12.0 },
-  {   0.0, -64.0,  -3.0, -32.0,   2.0,   0.0,  -4.0, 24.0 },
-  { -16.0,  24.0,   0.0,  32.0,  14.0,  52.0,  22.0, 72.0 },
+  { -12.0, -70.0, -20.0, -48.0, -28.0, -26.0, -29.0,  2.0 },
+  {  12.0, -70.0,  21.0, -46.0,  28.0, -22.0,  27.0,  8.0 },
+  {   0.0, -78.0,  -2.5, -46.0,   2.5, -14.0,  -2.0, 24.0 },
+  { -28.0, -34.0, -10.0, -26.0,  10.0, -30.0,  28.0, -18.0 },
+  { -22.0,  26.0, -14.0,  40.0, -20.0,  56.0, -26.0, 73.0 },
+  {  20.0,  26.0,  10.0,  42.0,  18.0,  58.0,  24.0, 73.0 },
 }
 
--- 4 pontos-chave de brilho metálico de travamento (REASSEMBLE p ∈ [0.72, 0.92])
+-- 6 pontos-chave de brilho metálico de travamento (REASSEMBLE p ∈ [0.72, 0.92])
 local LOCK_PULSE_ANCHORS = {
-  {   0.0, -68.0, 1.20 },
-  { -31.0,   8.0, 0.85 },
-  {  31.0,   8.0, 0.85 },
+  {   0.0, -68.5, 1.25 },
+  { -15.5, -64.0, 0.78 },
+  {  15.5, -64.0, 0.78 },
+  { -31.0,   8.0, 0.90 },
+  {  31.0,   8.0, 0.90 },
   {   0.0,  26.0, 0.95 },
 }
 
 -- Dados estáticos para os 4 colares metálicos dos pilares traseiros e 3 dos frontais
 local BACK_COLLAR_Y  = { -42.0, -14.0, 14.0, 44.0 }
 local FRONT_COLLAR_Y = { -16.0, 0.0, 16.0 }
-local SEAT_BOSS_X    = { -15.0, 0.0, 15.0 }
 local CLAW_TALON_X   = { -4.6, 0.0, 4.6 }
 local SIDES          = { -1, 1 }
 
@@ -2564,8 +2567,10 @@ local function drawLayer(layer, _e, fc, mode, prog, fadeProg, pal, gr, isShadowP
           if sparkU > 0.01 then
             local sEnv = sin(sparkU * PI) * 0.88
             local sz = 5.5 + sparkU * 4.5
-            drawDiamond(pc.ax, pc.ay, sz * 0.28, sz, p.throneGoldHi, nil, 0, sEnv)
-            drawDiamond(pc.ax, pc.ay, sz, sz * 0.28, p.throneGoldHi, nil, 0, sEnv)
+            drawDiamond(pc.ax, pc.ay, sz * 0.28, sz, p.throneGoldHi, nil, 0, sEnv * 0.85)
+            drawDiamond(pc.ax, pc.ay, sz, sz * 0.28, p.throneGoldHi, nil, 0, sEnv * 0.85)
+            drawDiamond(pc.ax, pc.ay, sz * 0.16, sz * 0.62, p.throneGoldSpec, nil, 0, sEnv)
+            drawDiamond(pc.ax, pc.ay, sz * 0.62, sz * 0.16, p.throneGoldSpec, nil, 0, sEnv)
           end
         end
       end
@@ -2576,11 +2581,14 @@ local function drawLayer(layer, _e, fc, mode, prog, fadeProg, pal, gr, isShadowP
     local pv = prog or 0.0
     if layer == "FRONT" and mode == "REASSEMBLE" and pv >= 0.72 and pv <= 0.92 then
       local pulse = sin(seg(pv, 0.72, 0.92) * PI) * 0.82
+      local specA = min(1.0, pulse * 1.15)
       for i = 1, #LOCK_PULSE_ANCHORS do
         local anc = LOCK_PULSE_ANCHORS[i]
         local sz = (8.0 + pulse * 5.5) * anc[3]
         drawDiamond(anc[1], anc[2], sz * 0.24, sz, p.throneGoldHi, nil, 0, pulse)
         drawDiamond(anc[1], anc[2], sz, sz * 0.24, p.throneGoldHi, nil, 0, pulse)
+        drawDiamond(anc[1], anc[2], sz * 0.14, sz * 0.60, p.throneGoldSpec, nil, 0, specA)
+        drawDiamond(anc[1], anc[2], sz * 0.60, sz * 0.14, p.throneGoldSpec, nil, 0, specA)
       end
     elseif layer == "BACK" and mode == "SHATTER_DEATH" and pv < 0.25 then
       local crackA = smoothstep(seg(pv, 0.03, 0.24))
@@ -2601,8 +2609,8 @@ local function drawLayer(layer, _e, fc, mode, prog, fadeProg, pal, gr, isShadowP
           vg.setStrokeColor(p.throneGoldLit, crackA * 0.85)
           vg.setLineWidth(1.8)
           vg.stroke()
-          vg.setStrokeColor(p.throneGoldHi, crackA * 0.96)
-          vg.setLineWidth(0.75)
+          vg.setStrokeColor(p.throneGoldSpec, crackA * 0.96)
+          vg.setLineWidth(0.85)
           vg.stroke()
         end
         vg.pop()
@@ -2677,8 +2685,8 @@ function M.drawFloorFissures(prog, alpha, pal, fc)
     vg.setStrokeColor(p.throneGoldLit, a * 0.68 * shimmer)
     vg.setLineWidth(1.9)
     vg.stroke()
-    vg.setStrokeColor(p.throneGoldHi, a * 0.86 * shimmer)
-    vg.setLineWidth(0.80)
+    vg.setStrokeColor(p.throneGoldSpec, a * 0.86 * shimmer)
+    vg.setLineWidth(0.75)
     vg.stroke()
   end
 

@@ -728,11 +728,11 @@ local function drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, layer, pal)
         for k = 3, 17, 2 do
           vg.lineTo(pts[k], pts[k + 1])
         end
-        vg.setStrokeColor(f.isGold and pal.throneGoldMid or pal.filamentBlood, env * 0.58)
-        vg.setLineWidth(f.width * 2.2)
+        vg.setStrokeColor(f.isGold and pal.throneGoldMid or pal.filamentBlood, env * 0.44)
+        vg.setLineWidth(f.width * 2.0)
         vg.stroke()
-        vg.setStrokeColor(f.isGold and pal.throneGoldHi or pal.bladeAwakeEdge, env * 0.80)
-        vg.setLineWidth(f.width * 0.78)
+        vg.setStrokeColor(f.isGold and pal.throneGoldSpec or pal.bladeAwakeEdge, env * 0.72)
+        vg.setLineWidth(f.width * 0.68)
         vg.stroke()
       end
     end
@@ -3114,6 +3114,9 @@ function M.draw(e, frameCount, world)
     vg.push()
     vg.translate(throneX, throneY)
     vg.scale(BODY_SCALE, BODY_SCALE)
+    if throneMode == "INTACT" then
+      drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "BACK", pal)
+    end
     throne.drawBack(e, fc, throneMode, throneProg, 0.0, pal, gr, false)
     vg.pop()
 
@@ -3125,7 +3128,9 @@ function M.draw(e, frameCount, world)
       drawPhaseMorphVeilBurst(bob, morph, fc, targetPhase, pal)
     end
     drawDarkMistLayer(e, bob, fc, isEnraged, isP3, isVuln, "BACK", pal, gr)
-    drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "BACK", pal)
+    if throneMode ~= "INTACT" then
+      drawPhase3AbyssalFilaments(e, bob, fc, isP3, isVuln, "BACK", pal)
+    end
     drawRigWithScythes(e, fc, bob, isVuln, isEnraged, isP3, effCollapse, pal, gr, false, activePose)
     vg.pop()
 

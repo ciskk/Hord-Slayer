@@ -345,20 +345,21 @@ for i = 1, 16 do
   }
 end
 
--- 10 filamentos abissais ancorados nas costelas douradas e coroa do Trono na P3 (6 BACK + 4 FRONT)
+-- 10 filamentos abissais emoldurando as bordas externas das costelas e coroa na P3 (6 BACK + 4 FRONT)
+-- Nenhum filamento cruza o rosto do crânio-coroa (|x| < 22, y ∈ [-86, -50]) nem o centro das costelas.
 M.THRONE_FILAMENTS = {
-  -- BACK (6): costelas 1-3 e coroa-crânio fluindo para o arco dorsal
-  { x0 = -36.0, y0 = -24.0, x1 = -16.0, y1 = -46.0, curveAmp = 5.2, freq = 1.3, speed = 0.055, lifeSpeed = 0.014, phase = 0.06, width = 1.10, layer = "BACK",  isGold = true  },
-  { x0 =  36.0, y0 = -24.0, x1 =  16.0, y1 = -46.0, curveAmp = 5.2, freq = 1.3, speed = 0.055, lifeSpeed = 0.014, phase = 0.28, width = 1.10, layer = "BACK",  isGold = true  },
-  { x0 = -41.0, y0 = -40.0, x1 = -14.0, y1 = -62.0, curveAmp = 6.0, freq = 1.2, speed = 0.060, lifeSpeed = 0.015, phase = 0.44, width = 1.25, layer = "BACK",  isGold = false },
-  { x0 =  41.0, y0 = -40.0, x1 =  14.0, y1 = -62.0, curveAmp = 6.0, freq = 1.2, speed = 0.060, lifeSpeed = 0.015, phase = 0.67, width = 1.25, layer = "BACK",  isGold = false },
-  { x0 = -17.0, y0 = -87.0, x1 =   0.0, y1 = -52.0, curveAmp = 4.6, freq = 1.4, speed = 0.050, lifeSpeed = 0.013, phase = 0.18, width = 0.95, layer = "BACK",  isGold = true  },
-  { x0 =  17.0, y0 = -87.0, x1 =   0.0, y1 = -52.0, curveAmp = 4.6, freq = 1.4, speed = 0.050, lifeSpeed = 0.013, phase = 0.82, width = 0.95, layer = "BACK",  isGold = true  },
-  -- FRONT (4): costelas externas 3-4 puxando energia em direção aos flancos sem cruzar o rosto
-  { x0 = -44.0, y0 = -55.0, x1 = -24.0, y1 = -16.0, curveAmp = 6.2, freq = 1.3, speed = 0.062, lifeSpeed = 0.016, phase = 0.12, width = 1.05, layer = "FRONT", isGold = false },
-  { x0 =  44.0, y0 = -55.0, x1 =  24.0, y1 = -16.0, curveAmp = 6.2, freq = 1.3, speed = 0.062, lifeSpeed = 0.016, phase = 0.56, width = 1.05, layer = "FRONT", isGold = false },
-  { x0 = -37.0, y0 = -70.0, x1 = -30.0, y1 = -26.0, curveAmp = 4.8, freq = 1.5, speed = 0.058, lifeSpeed = 0.014, phase = 0.36, width = 0.90, layer = "FRONT", isGold = true  },
-  { x0 =  37.0, y0 = -70.0, x1 =  30.0, y1 = -26.0, curveAmp = 4.8, freq = 1.5, speed = 0.058, lifeSpeed = 0.014, phase = 0.74, width = 0.90, layer = "FRONT", isGold = true  },
+  -- BACK (6): corona abissal-dourada irradiando por trás dos chifres da coroa e pontas das costelas
+  { x0 = -20.0, y0 = -82.0, x1 = -35.0, y1 = -95.0, curveAmp = 3.2, freq = 1.2, speed = 0.048, lifeSpeed = 0.013, phase = 0.08, width = 0.85, layer = "BACK",  isGold = true  },
+  { x0 =  20.0, y0 = -82.0, x1 =  35.0, y1 = -95.0, curveAmp = 3.2, freq = 1.2, speed = 0.048, lifeSpeed = 0.013, phase = 0.58, width = 0.85, layer = "BACK",  isGold = true  },
+  { x0 = -36.0, y0 = -66.0, x1 = -52.0, y1 = -76.0, curveAmp = 3.8, freq = 1.2, speed = 0.054, lifeSpeed = 0.015, phase = 0.24, width = 0.95, layer = "BACK",  isGold = false },
+  { x0 =  36.0, y0 = -66.0, x1 =  52.0, y1 = -76.0, curveAmp = 3.8, freq = 1.2, speed = 0.054, lifeSpeed = 0.015, phase = 0.74, width = 0.95, layer = "BACK",  isGold = false },
+  { x0 = -41.0, y0 = -44.0, x1 = -56.0, y1 = -52.0, curveAmp = 3.6, freq = 1.3, speed = 0.052, lifeSpeed = 0.014, phase = 0.40, width = 0.90, layer = "BACK",  isGold = true  },
+  { x0 =  41.0, y0 = -44.0, x1 =  56.0, y1 = -52.0, curveAmp = 3.6, freq = 1.3, speed = 0.052, lifeSpeed = 0.014, phase = 0.90, width = 0.90, layer = "BACK",  isGold = true  },
+  -- FRONT (4): trilhas sutis contornando as pontas externas das costelas 1–5 sem cobrir o ouro esculpido
+  { x0 = -46.0, y0 = -46.0, x1 = -39.0, y1 = -16.0, curveAmp = 2.8, freq = 1.3, speed = 0.056, lifeSpeed = 0.015, phase = 0.14, width = 0.78, layer = "FRONT", isGold = false },
+  { x0 =  46.0, y0 = -46.0, x1 =  39.0, y1 = -16.0, curveAmp = 2.8, freq = 1.3, speed = 0.056, lifeSpeed = 0.015, phase = 0.64, width = 0.78, layer = "FRONT", isGold = false },
+  { x0 = -42.0, y0 = -68.0, x1 = -48.0, y1 = -36.0, curveAmp = 2.6, freq = 1.4, speed = 0.050, lifeSpeed = 0.013, phase = 0.34, width = 0.72, layer = "FRONT", isGold = true  },
+  { x0 =  42.0, y0 = -68.0, x1 =  48.0, y1 = -36.0, curveAmp = 2.6, freq = 1.4, speed = 0.050, lifeSpeed = 0.013, phase = 0.84, width = 0.72, layer = "FRONT", isGold = true  },
 }
 
 -- ============================================================================
